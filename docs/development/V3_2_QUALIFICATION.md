@@ -259,6 +259,53 @@ Executed on a headless CPU-only Linux environment on `release/3.2` (`package.jso
 - `node scripts/extract-dependency-inventory.js --list` & `RELEASE_LEGAL_DIR=<tmp> node scripts/stage-release-legal-assets.js` (FFmpeg `8.1.2` source SHA-256 verified, `avanevis-legal-3.1.0.zip` staged cleanly in temp dir and cleaned up): exited `0`.
 - `.venv/bin/python scripts/agents/validate_setup.py`: exited `0`.
 
+## CachyOS Linux Dependency Upgrade & Full E2E Qualification (2026-11-29)
+
+Executed on CachyOS Linux x86_64 (kernel `7.3.6-3-cachyos`, Hyprland/Wayland, PipeWire `1.6.12`, NVIDIA GeForce RTX 4070 `12,282 MiB` VRAM, driver `620.73.04`, Node `v26.13.1`, npm `11.20.0`, `.venv` Python `3.11.16`, Rust `1.89.0`) starting from `release/3.2` `1ab5ad0`. All E2E runs used isolated temporary profiles (`~/.config/avanevis` untouched); `package.json` stays at `3.1.0` pending cross-platform release cut.
+
+### Dependency upgrades & confirmed holds
+
+- **Upgraded (`requirements-linux-build.txt`, `requirements-windows-build.txt`, `requirements-macos-build.txt`, `legal/PYTHON-BUNDLED-PACKAGES.md`):**
+  - `filelock` `4.3.1` → `4.3.2` (`py3-none-any`, `>=3.11`, zero deps).
+  - `httpx` `0.28.1` → `0.29.0` (`py3-none-any`, `>=3.10`).
+  - `ctranslate2` `4.8.5` → `4.9.1` (`requirements-linux-build.txt`, `requirements-windows-build.txt`; adds Blackwell CUDA 12 targets). Verified exact 4-segment & text parity against `4.8.5` baseline on `tests/fixtures/speakrs-two-speaker-16k.wav` in both CPU (`int8`) and managed CUDA 12 (`float16`); native Windows hardware parity remains a Windows-host check.
+  - Regenerated `legal/PYTHON-BUNDLED-PACKAGES.md` (`68` direct pins).
+- **Rust (`native/speakrs-cli/Cargo.lock`, `native/speakrs-cpu-smoke/Cargo.lock`):** Updated compatible patch crates under `cargo +1.89.0` (`allocator-api2 0.2.22`, `cc 1.12.0`, `crc32fast 1.5.6`, `find-msvc-tools 0.1.16`, `pest* 2.9.7`, `zlib-rs 0.6.9`) while keeping `speakrs = "=0.7.0"`. `cargo +1.89.0 test --locked` (`8` unit + `1` integration), `cargo audit --deny warnings` (`0` findings on `110` and `72` crate deps), and `RUSTUP_TOOLCHAIN=1.89.0 node scripts/run-speakrs-cpu-smoke.js` (`6` segments) passed.
+- **Confirmed holds (`0` npm/Dependabot/PyPI/Rust advisories):** Electron `46.0.0-alpha.11` (npm `latest: 45.5.0`, `alpha-46-x-y: 46.0.0-alpha.14`; no stable 46.x), FFmpeg `8.1.2` (`shaka-project` tops at `n8.1.2-2`), CPython `3.11.18+20261124` & `pip 26.3`, `onnxruntime 1.31.1` (Windows ETW gate), `speakrs =0.7.0` (`0.8.1` uses `ort ^2.0.0-rc.15`), macOS-compiled wheels (`pyobjc-* 12.2.2`, `mlx`/`mlx-metal 0.32.4`, `charset-normalizer 3.5.2`, `regex 2026.11.19`), Python 3.11 ceilings, and `llama.cpp` `b12631`.
+
+### Automated suites, audits & Linux packaging (after edits)
+
+- `npm run test:all`: exit `0` — JS `1,421 passed, 0 failed, 1 skipped` of `1,422` (including all `4` real Chromium `BrowserWindow` suites); Python `1,022 passed, 4 skipped`; JS and Python syntax checks clean.
+- `.venv/bin/python scripts/agents/validate_setup.py`: exit `0`.
+- `.venv/bin/python scripts/check-build-requirements-closure.py linux windows`: exit `0`.
+- `npm audit --omit=dev` & `npm audit`: `0` vulnerabilities.
+- `pip_audit_inventory.py`: `0` findings across `requirements-linux-build.txt`, `requirements-windows-build.txt`, `requirements-macos-build.txt`, `parakeet-linux-cuda`, `parakeet-macos-metal`, `parakeet-windows-cuda`, `pyannote-win32-x64`, `pyannote-darwin-arm64`, and `bootstrap`; canary `--expect-findings` exited `0`.
+- `.venv/bin/python scripts/qualify-onnx-vad.py --worker --candidate-version 1.31.1`: exit `0`.
+- Electron `46.0.0-alpha.11` `safeStorage` fixture (`gnome_libsecret` active): `async-roundtrip`, `async-write`, and `restart` reported `available: true, protectedByAppPolicy: true, roundTrip: true, format: "v11"`; `basic_text` (`v10`) and unavailable-D-Bus (`v10`) reported `protectedByAppPolicy: false`.
+- `RUSTUP_TOOLCHAIN=1.89.0 npm run build:linux` & `npm run verify:linux:packaged`: exit `0`; `RELEASE_LEGAL_DIR=<tmp> node scripts/stage-release-legal-assets.js` exit `0` (`avanevis-legal-3.1.0.zip` + FFmpeg `8.1.2`). Packaged Python verified: `3.11.18`, `OpenSSL 3.5.9`, `SQLite 3.54.1`, `expat_2.11.0`, `filelock 4.3.2`, `httpx 0.29.0`, `ctranslate2 4.9.1`, `onnxruntime 1.31.1`, `faster_whisper 1.2.1`.
+
+| Pre-cut `3.1.0` Artifact | Bytes | SHA-256 |
+|---|---:|---|
+| `AvaNevis-Setup-3.1.0.AppImage` | 364,988,526 | `3af902a85d151942316ddbd1621b263260396e63c0b117cde78fd15aced31ad3` |
+| `AvaNevis-Setup-3.1.0.pkg.tar.zst` | 333,166,179 | `de9ea90e901231b5a0a002aef3127fcb6bf2c299294b6cca0a83906c61c36d20` |
+| `AvaNevis-Setup-3.1.0.deb` | 274,959,112 | `fe65d9d3ee55edc3693b624a1da34a5c4e7112e0205c16b91559e9a88d8994e1` |
+
+### Hardware, local model & live packaged UI acceptance (isolated profile)
+
+- **PipeWire capture & recovery:** Packaged `audio.linux_recorder` + FFmpeg `8.1.2` recorded `6.61s` from `pulse-monitor:avanevis_e2e_sink.monitor` (`Integrity check: OK (6.6s, opus)`), `meeting_manager.py scan` registered the recording, `cancel` discard left no `.opus`, and `SIGKILL` mid-capture recovered `3.008s` via `audio.capture_recovery` (`Integrity check: OK (3.0s, opus)`).
+- **Whisper & Speakrs 0.7.0 CUDA:** Packaged `faster_whisper_transcriber` produced matching `4`-cue transcripts on CPU (`int8`) and managed CUDA 12 (`device: cuda`, `computeType: float16`), and failed closed when `AVANEVIS_LINUX_CUDA_REQUIRED=1` was invoked with `--device cpu`. Packaged `speakrs-cli` `0.7.0` CUDA (`exclusive_speaker_diarization`) ran via `diarization.guided_transcription` on the `14.22s` fixture (`1` speaker label, `6` segments, `.captions.json` + `.speakers.json`).
+- **RTX 4070 (`12,282 MiB`) device fit & `bonsai-2.5-27b-q2-0` native 32k qualification (`b12631` CUDA 12.8):**
+  - `getSummaryModelFit` classified `qwen3.5-9b-q4-k-m`, `qwen3.5-4b-q4-k-m`, `bonsai-2-9b-q2-0`, `gemma-4-e4b`, `gemma-4-12b`, and `bonsai-2.5-27b-q2-0` as `likely_fits`, `ministral-3-14b` as `tight`, and `gemma-4-26b-a4b`, `qwen3.8-27b`, and `inkling-2-mini` as `needs_more_memory` (`blocked: true`).
+  - `setupSummaryModel` downloaded and SHA-256-verified `llama-b12631-bin-ubuntu-cuda-12.8-x64.tar.gz`, `cudart-llama-b12631-bin-ubuntu-cuda-12.8-x64.tar.gz`, and `Ternary-Bonsai-2.5-27B-Q2_0.gguf` (`7,673,194,848` B) and passed the 32,768-context smoke (`status: "ready"`).
+  - `llama-cli` 32k CUDA returned `READY` (`160.1 t/s` prompt, `37.3 t/s` gen). Loopback `llama-server` (`127.0.0.1`, `LLAMA_API_KEY`) used `9,550 MiB` VRAM at 32k (`minLinuxCudaRuntimeBytes: 9550 * MiB` recorded in `src/ai-addon-state.js`), returned HTTP `401` when unauthenticated, passed Grounded Chat (`answered`, `1` `[E1]` citation), follow-up Grounded Chat (`answered`, `1` `[E1]` citation), and General Chat (`answered`, `0` citations), and exited `0` on `SIGTERM`.
+  - English summary probe (`tests/fixtures/summary-context-qualification-en.md`) produced valid structured JSON (`topics` preserved `"before Tuesday"`; `action_items` shortened `due` to `'Tuesday'`, matching Bonsai 2; English summaries remain gated in `summary-language-v4`).
+- **`gemma-4-12b`, `qwen3.5-9b-q4-k-m`, `summary-process-slot` (`A4`), & exports:**
+  - `gemma-4-12b` on `b12631` CUDA 12.8 (`8,204 MiB` VRAM at 32k) passed Grounded QA, General Chat, and `SIGTERM` exit `0`.
+  - `qwen3.5-9b-q4-k-m` generated valid English summaries in both `other` and `meeting` templates.
+  - `createSummaryProcessSlot` with resident `gemma-4-12b` reported `2,814 MiB` free VRAM and resident-model guidance; `ensureExited` after `SIGTERM` released the slot cleanly (`11,021 MiB` free VRAM).
+  - `serializeTranscriptToJson` (`schemaVersion: 1`, `format: "avanevis-transcript"`) verified `includeSpeakers: true/false`, speaker rename `summary.stale: true`, `4` caption cues, and zero host paths (`/home/`, `/tmp/`); `.srt` (`438` B) and `.vtt` (`446` B, `<v Hazel>`) verified.
+- **Live packaged Electron & AppImage on Hyprland/Wayland:** `dist/linux-unpacked/avanevis` booted against the isolated profile, rendered `Design Review Sync` in History, `Bonsai 2.5 27B` / `Gemma 4 12B` / RTX 4070 CUDA in Settings, and `Chat` with `0` console errors and `0` exceptions; `AvaNevis-Setup-3.1.0.AppImage` ran cleanly for `10s` without host `fuse2`, with zero orphaned processes.
+
 ## Return-to-PC/Mac Ordered Qualification Runbook
 
 Run the steps below on each target hardware host before cutting `v3.2.0` (while `package.json` stays `3.1.0` for pre-cut verification, then repeat final release-version checks after the authorized bump to `3.2.0`):

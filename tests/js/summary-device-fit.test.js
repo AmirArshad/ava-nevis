@@ -89,9 +89,9 @@ test('Inkling fit depends on the CUDA device memory', () => {
   assert.equal(larger.blocked, false);
 });
 
-test('Bonsai 2.5 27B fits nominal 12 GiB NVIDIA CUDA and 48 GiB Apple Silicon without invented runtime floor', () => {
+test('Bonsai 2.5 27B uses measured 9,550 MiB Linux CUDA floor on nominal 12 GiB NVIDIA CUDA and advisory 16 GiB on Apple Silicon', () => {
   const model = getModelById('summary', 'bonsai-2.5-27b-q2-0');
-  assert.equal(model.memoryGuidance.minLinuxCudaRuntimeBytes, undefined);
+  assert.equal(model.memoryGuidance.minLinuxCudaRuntimeBytes, 9550 * MiB);
   assert.equal(model.memoryGuidance.minRuntimeBytes, undefined);
 
   const linuxFit = getSummaryModelFit({
@@ -104,6 +104,17 @@ test('Bonsai 2.5 27B fits nominal 12 GiB NVIDIA CUDA and 48 GiB Apple Silicon wi
   });
   assert.equal(linuxFit.blocked, false);
   assert.equal(linuxFit.status, 'likely_fits');
+
+  const linuxSmallFit = getSummaryModelFit({
+    model,
+    artifact: getSummaryArtifactForPlatform('bonsai-2.5-27b-q2-0', 'linux', 'x64'),
+    runtimeArtifact: getSummaryRuntimeArtifactForPlatform('linux', 'x64', undefined, 'bonsai-2.5-27b-q2-0'),
+    availability: { supported: true },
+    deviceMemory: { totalBytes: 8 * GiB, availableBytes: 7600 * MiB },
+    platform: 'linux',
+  });
+  assert.equal(linuxSmallFit.blocked, true);
+  assert.equal(linuxSmallFit.status, 'needs_more_memory');
 
   const macFit = getSummaryModelFit({
     model,

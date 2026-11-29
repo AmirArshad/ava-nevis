@@ -844,7 +844,7 @@ const AI_MODEL_CATALOG = deepFreeze({
         label: 'Bonsai 2.5 27B',
         description: 'Ternary 27B model for more involved questions and longer recordings.',
         tier: 'balanced',
-        memoryGuidance: { gpu: 12, unified: 16 },
+        memoryGuidance: { gpu: 12, unified: 16, minLinuxCudaRuntimeBytes: 9550 * MiB },
         family: 'Bonsai 2.5',
         runtime: 'llama.cpp',
         runtimeCatalog: 'b12631',

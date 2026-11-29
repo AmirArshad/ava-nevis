@@ -73,8 +73,9 @@ for structured responses, whereas `inkling-2-mini` on `b12631` passes
 (with `[Start thinking]...[End thinking]` output stripping).
 The catalog uses text weights with a 32,768-token context window. Memory tiers
 are advisory, and Linux CUDA fit uses measured allocation floors for Bonsai 2
-`9B` (and legacy `bonsai-2-27b-q2-0`); `bonsai-2.5-27b-q2-0` uses advisory
-`12 GiB GPU / 16 GiB unified` guidance pending native device measurements. The
+`9B`, legacy `bonsai-2-27b-q2-0`, and `bonsai-2.5-27b-q2-0` (`9,550 MiB` at
+32k on `b12631`), while Apple Silicon unified guidance (`16 GiB`) for
+`bonsai-2.5-27b-q2-0` remains advisory pending native Mac RSS measurement. The
 [qualification record](V3_2_QUALIFICATION.md) lists verified pins,
 measurements and platform checks.
 
