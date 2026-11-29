@@ -326,14 +326,6 @@ const DIARIZATION_DEPENDENCY_ARTIFACTS = deepFreeze({
   },
 });
 
-const LEGACY_GEMMA_LLAMA_CPP_RUNTIME = deepFreeze({
-  runtime: 'llama.cpp',
-  version: 'b12606',
-  repository: 'ggml-org/llama.cpp',
-  commit: 'e412c6f468b7b9e0f16f2540244236f8ad68e9ae',
-  releaseUrl: 'https://github.com/ggml-org/llama.cpp/releases/tag/b12606',
-});
-
 const B12631_LLAMA_CPP_RUNTIME = deepFreeze({
   runtime: 'llama.cpp',
   version: 'b12631',
@@ -461,16 +453,7 @@ const B12631_SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
 });
 
 const GEMMA_SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
-  'win32-x64': {
-    ...SUMMARY_RUNTIME_ARTIFACTS['win32-x64'], ...LEGACY_GEMMA_LLAMA_CPP_RUNTIME,
-    id: 'llama-cpp-b12606-win32-x64-cuda-12.4',
-    label: 'llama.cpp b12606 for Windows CUDA 12.4',
-    artifacts: [
-      llamaRuntimeArchive('llama-b12606-bin-win-cuda-12.4-x64.zip', 357938811, '23d08378e6771e5a4b8daf139d6ee53191d0ab2acd2cf7777ae9cefc74c9d958', 833257245,
-        'https://github.com/ggml-org/llama.cpp/releases/download/b12606/llama-b12606-bin-win-cuda-12.4-x64.zip'),
-      { ...SUMMARY_RUNTIME_ARTIFACTS['win32-x64'].artifacts[1], expandedBytes: 574138880 },
-    ],
-  },
+  'win32-x64': B12631_SUMMARY_RUNTIME_ARTIFACTS['win32-x64'],
   'darwin-arm64': B12631_SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'],
   'linux-x64': B12631_SUMMARY_RUNTIME_ARTIFACTS['linux-x64'],
 });

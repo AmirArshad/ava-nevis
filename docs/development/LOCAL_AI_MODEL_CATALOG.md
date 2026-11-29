@@ -80,10 +80,10 @@ measured `b12631` Metal 32k peak RSS floor (`10,332,700,672` B / `9.62 GiB` in
 [qualification record](V3_2_QUALIFICATION.md) lists verified pins,
 measurements and platform checks.
 
-Gemma 4 E4B and 12B use official `ggml-org/llama.cpp` `b12631` on both macOS
-arm64 Metal and Linux x64 CUDA 12.8. Gemma 4 E4B and 12B keep `b12606` only on
-Windows x64 CUDA 12.4 while the pinned `b12631` build awaits native Windows
-qualification.
+Gemma 4 E4B and 12B use official `ggml-org/llama.cpp` `b12631` on macOS
+arm64 Metal, Windows x64 CUDA 12.4, and Linux x64 CUDA 12.8. Windows 11
+RTX 4070 32k runtime comparisons and their limits are recorded in the
+[qualification record](V3_2_QUALIFICATION.md).
 Bonsai 2 (`9B`), Bonsai 2.5 (`27B`), Ministral 3 14B, Gemma 4 26B-A4B, Qwen 3.8 27B, and
 Inkling 2 Mini share the official `b12631` runtime across Windows, macOS, and
 Linux. Qwen3.5 retains its qualified runtime pins (`b9173` on Windows/macOS,

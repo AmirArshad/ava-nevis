@@ -30,7 +30,7 @@ const {
 } = require('../../src/ai-addon-state');
 
 test('Gemma uses its platform runtimes and Inkling uses the shared b12631 runtime', () => {
-  for (const [platform, arch, version] of [['darwin', 'arm64', 'b12631'], ['win32', 'x64', 'b12606'], ['linux', 'x64', 'b12631']]) {
+  for (const [platform, arch, version] of [['darwin', 'arm64', 'b12631'], ['win32', 'x64', 'b12631'], ['linux', 'x64', 'b12631']]) {
     const e4b = getSummaryArtifactForPlatform('gemma-4-e4b', platform, arch);
     const twelve = getSummaryArtifactForPlatform('gemma-4-12b', platform, arch);
     assert.equal(e4b.inference.contextTokens, 32768);
@@ -53,6 +53,7 @@ test('Gemma uses its platform runtimes and Inkling uses the shared b12631 runtim
     const inklingArtifact = getSummaryArtifactForPlatform('inkling-2-mini', platform, arch);
     const inklingRuntime = getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, 'inkling-2-mini');
     assert.equal(inklingRuntime.version, 'b12631');
+    assert.deepEqual(runtime, inklingRuntime);
     assert.equal(inklingArtifact.llamaCpp.commit, inklingRuntime.commit);
   }
   const inkling = getModelById('summary', 'inkling-2-mini');
