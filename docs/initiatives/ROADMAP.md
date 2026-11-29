@@ -8,10 +8,10 @@ This document outlines what's shipped, what's in flight, and what's planned. Ava
 
 - **Dual audio capture** — microphone + desktop audio recorded in parallel and mixed after the recording stops. WASAPI loopback on Windows; native Swift helper on macOS using CoreAudio process taps on macOS 14.2+ with Swift/PyObjC ScreenCaptureKit fallback; Pulse/PipeWire on Linux.
 - **Local transcription** — `faster-whisper` on Windows and Linux (optional managed CUDA 12), `lightning-whisper-mlx` on Apple Silicon with Metal, plus optional English-only **Parakeet v2** on supported GPUs.
-- **Local AI add-ons (optional)** — speaker diarization (**Speakrs** token-free on Windows CUDA, macOS CoreML, and Linux CUDA; or **Pyannote** on Windows CUDA / macOS MPS) and **Summaries & Chat** (`llama.cpp` with Qwen3.5 9B/4B and Gemma 4 E4B/12B; Inkling 2 Mini gated) with explicit setup, device memory fit checks, single-slot memory release, and local-only execution.
-- **Local History search & grounded Chat (v3.0.0+)** — disposable SQLite FTS5 full-text search across transcripts and summaries without AI add-ons, plus threaded local Q&A with clickable timestamp citations (`llama-server` with `llama-cli` fallback) and manual/idle memory unload.
+- **Local AI add-ons (optional)** — speaker diarization (**Speakrs** token-free on Windows CUDA, macOS CoreML, and Linux CUDA; or **Pyannote** on Windows CUDA / macOS MPS) and **Summaries & Chat** (`llama.cpp` with Qwen3.5 9B/4B, Bonsai 2 9B, Bonsai 2.5 27B, Gemma 4 E4B/12B/26B-A4B, Ministral 3 14B, Qwen 3.8 27B, and Inkling 2 Mini across Compact/Balanced/High-Capability tiers) with explicit setup, device memory fit checks, unload-before-download prompts, single-slot memory release, and local-only execution.
+- **Local History search & grounded Chat (v3.0.0+)** — disposable SQLite FTS5 full-text search across transcripts and summaries without AI add-ons, plus threaded local Q&A with a 3-tier context router, optional recording-free General chat, clickable timestamp and `Title · Summary` citations (`llama-server` with `llama-cli` fallback), and manual/idle memory unload.
 - **Import local audio** — add WAV, MP3 or Opus to History and queue local transcription while preserving the source file.
-- **Recording history & subtitle exports** — persisted under the user-data folder with a unique ID, browseable list, transcript viewer, synchronized audio playback, and `.md`/`.txt`/`.srt`/`.vtt` exports.
+- **Recording history & transcript exports** — persisted under the user-data folder with a unique ID, browseable list, transcript viewer, synchronized audio playback, and `.md`/`.txt`/`.json`/`.srt`/`.vtt` exports.
 - **Cross-platform installers & in-app updater (v3.0.0+)** — Windows NSIS, macOS DMG/ZIP, and Linux x86_64 AppImage/pacman/experimental `.deb` packages with bundled runtimes and differential in-app updates (plus copyable `pacman`/`apt` commands for system packages and manual `.dmg` fallback for ad-hoc macOS builds).
 - **GPU acceleration** — CUDA on Windows and managed Linux CUDA 12, Metal/MLX on Apple Silicon.
 - **Opus compression** — ~95% size reduction vs WAV (≈ 23 MB for a 40-minute recording), with WAV fallback if ffmpeg fails or output verification fails.
@@ -32,7 +32,7 @@ This document outlines what's shipped, what's in flight, and what's planned. Ava
 - **Custom audio scrubber** built on the native `<audio>` element with rAF-driven progress updates for stutter-free seeking.
 - **Markdown transcript rendering** in the History viewer (headings, lists, links, inline code, blockquotes, bold/italic) with `[mm:ss - mm:ss]` timestamp lines styled as accent pill chips. The raw `.md` is preserved as the source of truth for copy and save.
 - **Inline recording rename** in both History detail and Activity, backed by the `update-meeting` IPC and `MeetingManager.update_meeting` that mutates only the title — filenames stay anchored to the recording ID.
-- **Export Transcript** via Electron's native save dialog with sanitized default filenames and `.md`, `.txt`, `.srt`, and `.vtt` formats, available from History detail.
+- **Export Transcript** via Electron's native save dialog with sanitized default filenames and `.md`, `.txt`, `.json`, `.srt`, and `.vtt` formats, available from History detail.
 - **Multi-select + bulk delete** for the history list, plus full-text History search, tag filters, relative-time recording timestamps, and a developer console drawer for inspecting backend logs.
 - **Slimmer waveform container** (28 px high, denser buffer, gentler glow and peak cap) for a less-dominant visualizer.
 
@@ -70,7 +70,11 @@ This document outlines what's shipped, what's in flight, and what's planned. Ava
 
 ---
 
-## Current release: v3.1.0
+## Current release: v3.2.0
+
+- **v3.2.0 (November 29, 2026)** — 3-tier local Chat context router (direct full-transcript fit, follow-up carry-over, rolling compaction) with recording-free **General chat** (`scope.type = 'none'`) and `Title · Summary` citations; expanded 10-model Summaries & Chat library across Compact/Balanced/High-Capability tiers on unified `llama.cpp` `b12631` (enabling Inkling 2 Mini and adding Bonsai 2 9B, Bonsai 2.5 27B, Ministral 3 14B, Gemma 4 26B-A4B, and Qwen 3.8 27B); refined 12 GB VRAM fit checks (`likely_fits` / `tight` / `needs_more_memory`) and **Unload & Continue** prompts; ≥5-second speaker voice samples; always-available **Summary format** picker; schema-v1 **Structured JSON** (`.json`) transcript export; and CPython/npm/Python/Rust security updates. See the [v3.2.0 release notes](../releases/v3.2.0.md) and [v3.2 qualification record](../development/V3_2_QUALIFICATION.md).
+
+### Earlier v3.1.0 release
 
 - **v3.1.0 (November 22, 2026)** — Streaming grounded Chat with smart date/entity/tag retrieval, follow-up continuity, and actionable recovery notices; 11 canonical recording tags with dedicated per-tag summary templates; non-destructive inline speaker naming with timestamped voice previews across History, Activity, and Prepare summary; the multi-model Summaries & Chat library (Qwen3.5 9B/4B, Gemma 4 E4B/12B, gated Inkling 2 Mini) with device-fit checks and single-slot memory release; UI polish; and Phase 5 dependency/security updates. See the [v3.1.0 release notes](../releases/v3.1.0.md) and [v3.1 qualification record](../development/V3_1_QUALIFICATION.md).
 
@@ -120,16 +124,6 @@ historical evidence.
 
 ## Planned
 
-### Next release: v3.2.0 (planned)
-
-Full implementation plan: [v3.2.0 release plan](../superpowers/plans/2026-11-22-v3.2-release-plan.md).
-
-- **Model compatibility & install UX** — Fix device compatibility assessment (`likely_fits` / `tight` / `needs_more_memory` / `unknown` separation, nominal GPU-tier rounding tolerance so 12 GB GPUs reporting `12,282 MiB` pass, hardened Linux `nvidia-smi` probing), recalibrate Gemma 4 12B for 12 GB VRAM, and prompt to unload a resident Chat model before downloading or switching models instead of throwing a VRAM error.
-- **Smarter Chat context, precise citations & optional general chat** — Add a 3-tier local context router (direct full-transcript fit for single/small scopes within 32k context, conversation-aware two-stage retrieval with follow-up entity carry-over, and rolling history compaction), keep evidence chunks timestamp-granular with `Title · Summary` pill labels, and add an explicit recording-free **General chat** mode (`scope.type = 'none'`) plus a **Clear recording context** option with clear visual/citation guardrails.
-- **Speaker samples, Summary format picker & Structured JSON export** — Pick ≥5-second speaker voice samples (falling back to the longest available segment) with a subtle `"Sample"` caption below the preview button, make the **Summary format** dropdown always available in Prepare summary for both tagged and untagged recordings without silently mutating the recording tag, and add schema-versioned **Structured JSON** (`.json`) transcript export (recording details, speaker-resolved Markdown & plain text, validated caption cues when fresh, and completed summary data without leaking host file paths).
-- **Unified `llama.cpp >= b12631` runtime, Inkling 2 Mini & expanded model library** — Pin official `ggml-org/llama.cpp >= b12631` binaries across macOS arm64, Windows CUDA 12.4, and Linux CUDA 12.8 to unblock **Inkling 2 Mini** across all three platforms, and expand the curated catalog with **Bonsai 2** (`9B` `Q2_0`) & **Bonsai 2.5** (`27B` `Q2_0` on stock `llama.cpp`) plus mainstream peers (**Gemma 4 26B-A4B**, **Qwen 3.8 27B**, **Ministral 3 14B**, evaluating **Qwen 3.6 35B-A3B**).
-- **Platform & dependency sweep** — Migrate Electron `46.0.0-alpha.11` toward stable `46.x` with cross-platform `safeStorage` verification, recheck matched cross-platform FFmpeg `> 8.1.2`, qualify held Python/Rust updates (`onnxruntime`, `ctranslate2`, `pyobjc`, `speakrs`), and verify zero `npm`/`pip`/`cargo` audit findings.
-
 ### Transcription
 
 - **Real-time transcription.** Live captions during the recording itself. Trade-off: requires a streaming Whisper implementation, raises CPU/GPU usage during capture, and accuracy is below post-processing.
@@ -137,8 +131,8 @@ Full implementation plan: [v3.2.0 release plan](../superpowers/plans/2026-11-22-
 
 ### Summaries & Chat
 
-- **Inkling 2 Mini qualification (scheduled for v3.2.0).** Official `ggml-org/llama.cpp` `b12631` includes the loop-layer scale fix and publishes macOS arm64, Windows CUDA 12.4, and Linux CUDA 12.8 archives; qualify natively across all three platforms and resolve the English summary language check.
-- **Expanded Gemma 4 & new-model language checks.** Extend Gemma 4 summaries beyond Apple Silicon English and qualify Bonsai 2 / Bonsai 2.5 / new catalog models per platform.
+- **24+ GiB CUDA Inkling 2 Mini & high-capability host qualification.** Inkling 2 Mini, Gemma 4 26B-A4B, and Qwen 3.8 27B passed Apple Silicon Metal 32k qualification on `b12631`; complete native 24+ GiB Windows/Linux CUDA host checks.
+- **Expanded Gemma 4 & new-model language checks.** Extend Gemma 4 summaries beyond Apple Silicon English and qualify summary languages (`summary-language-v4+`) for Bonsai 2 9B, Bonsai 2.5 27B, Inkling 2 Mini, and peer catalog models per platform.
 
 ### Audio
 
@@ -182,7 +176,7 @@ Longer horizon, lower priority:
 - **Minor (1.X.0)** — New features, backwards compatible.
 - **Patch (1.2.X)** — Bug fixes and minor improvements.
 
-**Current release version:** v3.1.0 (`v3.2.0` planned). Hardware acceptance and its limits are recorded separately from CI.
+**Current release version:** v3.2.0. Hardware acceptance and its limits are recorded separately from CI.
 
 The v2.0 rebrand introduced a new Electron `productName`, which changes the user-data folder. Existing Meeting Transcriber installs won't see their old recordings until the user manually moves the data folder, so that release used a major version bump.
 

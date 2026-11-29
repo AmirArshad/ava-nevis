@@ -149,7 +149,7 @@ ambient `LD_LIBRARY_PATH` behavior.
 - [ ] Unsafe ZIP entries that escape the extraction directory are rejected before extraction.
 - [ ] Summary generation failure leaves transcript files unchanged.
 
-## v3.1 Summaries & Chat Model Library, Tags, Speaker Naming & Streaming Chat
+## Historical v3.1 Summaries & Chat Model Library, Tags, Speaker Naming & Streaming Chat
 
 - [ ] **Model library (Settings → AI Add-ons → Summaries & Chat):** Download Qwen3.5 9B and a second model (e.g., Qwen3.5 4B or Gemma 4 E4B on Apple Silicon), confirm shared runtime reuse, switch **Default** with **Set as default**, and confirm **Inkling 2 Mini** stays gated (`Unavailable`).
 - [ ] **Memory fit & single-slot switching:** Verify memory fit guidance displays cleanly, switch models between Chat threads and **Prepare summary**, confirm the prior model process releases memory before the next loads, and confirm **Free memory** / Chat **Unload** release the resident server.
@@ -157,3 +157,11 @@ ambient `LD_LIBRARY_PATH` behavior.
 - [ ] **Recording tags & templates:** Assign tags from Record, Import, Activity, History, and Prepare summary; filter History and Chat by tag; generate a summary and verify the tag-specific sections and non-blocking tag-mismatch **Regenerate** banner after changing tags.
 - [ ] **Speaker naming:** Use **Name speakers** from Activity/toast or the History **Speakers** bar with timestamped voice previews; verify names propagate to History, FTS5 search, Chat citations, summaries, and `.md`/`.txt`/`.srt`/`.vtt` exports without modifying the raw `.md` transcript on disk.
 - [ ] **Streaming Chat & honest recovery:** Ask a question with live streaming (`Stop` cancels cleanly), verify clickable `[Title · MM:SS]` citations seek playback, and verify date-filter / `no_matching_excerpts` / `insufficient_evidence` notices offer actionable recovery buttons (**Search all recordings**, **Reset filters**, **Retry**).
+
+## v3.2 Model Compatibility, General Chat, Format Picker & Structured JSON Export
+
+- [ ] **Tiered 10-model catalog & device fit:** Run **Check this device** in **Settings → AI Add-ons → Summaries & Chat**; confirm **Compact**, **Balanced**, and **High-Capability** sections render with plain fit badges (**Verified fit**, **Compatible**, **Tight fit**, **Needs more memory**) and 12 GB GPUs (`12,282 MiB`) classify `gemma-4-12b` and `bonsai-2.5-27b-q2-0` as **Compatible** rather than blocked.
+- [ ] **Unload-before-download & check prompt:** While a Chat model is loaded in memory, trigger **Download**, **Check setup**, or **Set as default** on another model; confirm the **Unload loaded model?** modal appears, **Cancel** preserves focus without tearing down the list, and **Unload & Continue** releases VRAM before proceeding.
+- [ ] **3-tier Chat router, `Title · Summary` citations & General chat:** Verify full-transcript fit on a 1–3 recording scope, conversational follow-up resolution (`"Go deeper..."`), `Title · Summary` citation pills opening the History Summary tab, and **No recordings (General chat)** / **Clear recording context** / **Ask without recordings** answering locally with zero citations and mode-switch history isolation.
+- [ ] **≥5 s speaker voice samples & Summary format picker:** Verify speaker rows display **Sample** below the timestamp play button using a ≥5 s speech segment when available, and confirm **Prepare summary** always shows **Summary format** for both tagged and untagged recordings without modifying the recording's saved tag.
+- [ ] **Structured JSON (`.json`) export:** Export a recording via **Save transcript as → Structured JSON (`.json`)** with **Include speaker labels** both checked and unchecked; confirm `schemaVersion: 1` (`avanevis-transcript`), valid caption cues (or graceful `missing`/`stale` degradation), completed summary data, speaker-hash omission when speakers are excluded, and zero host filesystem paths.

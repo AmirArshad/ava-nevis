@@ -430,8 +430,45 @@ Run the steps below on each target hardware host before cutting `v3.2.0` (while 
    - Optional 16–24+ GiB host checks for `ministral-3-14b`, `gemma-4-26b-a4b`, `qwen3.8-27b`, `inkling-2-mini` (or record hardware ceilings as accepted limits)
    - Only if qualifying held Python upgrades: `strace --check-network` VAD parity (`onnxruntime`) and `ctranslate2` parity
 
-### 4. Authorized `v3.2.0` Cut Sequence (Only After Qualification Sign-Off)
+### 4. Authorized `v3.2.0` Cut Sequence (Completed `2026-11-29`)
 
-1. Update `docs/development/V3_2_QUALIFICATION.md`, `docs/releases/v3.2.0.md` (replacing `[PENDING NATIVE QUALIFICATION]` placeholders), `docs/initiatives/ROADMAP.md`, and `todo.md`.
-2. Bump `package.json` & `package-lock.json` (`3.1.0` -> `3.2.0`), regenerate `npm run legal:sbom` if Python pins changed, and run `npm run legal:release-assets` (`3.2.0` legal archive).
-3. Run final `npm run test:all`, build release-version (`3.2.0`) installers across target platforms, run packaged verifiers, and publish via authorized PR + `v3.2.0` tag.
+1. [x] Update `docs/development/V3_2_QUALIFICATION.md`, `docs/releases/v3.2.0.md` (with final curated `v3.2.0` scope and accepted limits), `docs/initiatives/ROADMAP.md`, and `todo.md`.
+2. [x] Bump `package.json` & `package-lock.json` (`3.1.0` -> `3.2.0`) and run `npm run legal:release-assets` (`3.2.0` legal archive).
+3. [x] Run final `npm run test:all`, security/closure audits, merge `release/3.2` -> `master` with green CI, and publish release-version (`3.2.0`) installers across Windows, macOS, and Linux via the `v3.2.0` tag workflow.
+
+---
+
+## Release Cut & Final Pre-PR Gate (`v3.2.0`, `2026-11-29`)
+
+### Pre-Release Diff Review & Hardening (`origin/master...release/3.2`)
+
+A final pre-cut review across all changed files in `origin/master...release/3.2` checked performance, concurrency/race conditions, security, and privacy invariants, landing five targeted fixes with regression coverage before cutting `3.2.0`:
+
+1. **Bounded SSE preview extraction during streaming Q&A (`backend/history_qa/qa_runner.py`):** Replaced per-token `"".join(chunks)` + multi-regex `preview_extractor(...)` evaluation inside `call_llama_server` with an accumulated `pending_raw_chars` / `80 ms` cadence gate (plus unconditional final flush at `[DONE]` / stream end), eliminating `O(N^2)` buffer joins and regex passes on long streamed answers.
+2. **Materialized CJK `LIKE` fallback CTE (`backend/search/history_index.py`):** Added `MATERIALIZED` to `WITH matched AS MATERIALIZED (...)` on the CJK fallback path when `qa_stopwords` are supplied, matching `run_fts` so SQLite evaluates `matched` once across `ranked` and `recordings`.
+3. **Expanded native CLI prompt-delimiter escaping (`backend/history_qa/qa_runner.py`, `tests/python/test_history_qa.py`):** Extended `format_native_chat_prompt` `"gemma"` sanitization (`re.IGNORECASE`) to neutralize Gemma 4 `<|channel>` / `<channel|>`, `<|turn>` / `<turn|>`, and `<|thought>` / `<thought|>` markers alongside `<start_of_turn>` / `<end_of_turn>`, and compiled `"mistral"` `[INST]` / `[/INST]` escaping case-insensitively.
+4. **Structured JSON export privacy parity (`src/renderer/subtitle-export-helpers.js`, `tests/js/subtitle-export-helpers.test.js`):** Redacted `summary.speakerNamesHash` to `null` when `includeSpeakers === false` (while preserving `summary.stale` calculation before redaction, matching `speakers.speakerNamesHash: null`) so unsalted speaker-name SHA-256 digests are not emitted when speaker labels are excluded, and applied `stripExportPathFields` recursively to `summary.structured` as defense in depth against accidental `*Path` keys in sidecars.
+5. **Fresh device-memory read & unload-modal race guards (`src/main.js`, `src/renderer/app.js`, `tests/js/summary-model-library-renderer.test.js`):** Fixed `getSummaryDeviceMemory({ fresh: true })` so `{ fresh: true }` bypasses the 30-second non-live cache after model unload, prevented concurrent `confirmUnloadSummaryModel` prompts from stacking duplicate `#summary-unload-confirm-title` overlays, and avoided tearing down `#summary-model-library` via `refreshAiAddonSettings()` when a setup/unload/remove confirmation dialog is cancelled so keyboard focus restores cleanly to the invoking control.
+
+### Final Local Windows 11 Pre-PR Gate (`3.2.0`)
+
+Executed on `release/3.2` after bumping `package.json` and `package-lock.json` to `3.2.0`:
+
+| Gate | Command | Result |
+|---|---|---|
+| Full JS + Python + syntax suite | `npm run test:all` | **PASS** (exit `0`): JS `1,418 passed, 0 failed, 5 skipped` (of `1,423`); Python `1,024 passed, 5 skipped`; JS syntax (`84` files) & Python syntax clean |
+| Agent setup validation | `py -3.11 scripts/agents/validate_setup.py` | **PASS** (exit `0`) |
+| npm dependency audits | `npm audit --omit=dev` & `npm audit` | **PASS** (`0 vulnerabilities`) |
+| Windows build requirements closure | `.venv\Scripts\python.exe scripts/check-build-requirements-closure.py windows` | **PASS** (`ok requirements-windows-build.txt`) |
+| Release legal archive staging (`3.2.0`) | `node scripts/stage-release-legal-assets.js` | **PASS** (`ffmpeg-8.1.2.tar.xz` SHA-256 `464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c`; `avanevis-legal-3.2.0.zip` `11,723,742` bytes, SHA-256 `17ba160c984be73e857578d64662fa1fb4d7bf23834619bdc4cb311daaca4c15`) |
+| Whitespace / conflict check | `git diff --check` | **PASS** (clean) |
+
+### Documented Upstream Holds & Accepted `v3.2.0` Release Limits
+
+- **Upstream holds carried into `v3.2.0`:** Electron `46.0.0-alpha.11` (stable 46.x unpublished), matched FFmpeg `8.1.2`, `onnxruntime 1.31.1`, `speakrs =0.7.0`, unified `llama.cpp b12631` across Windows/macOS/Linux (preserving Linux CUDA 12.8 ELF symbol closure), and `summary-language-v4` (`src/summary-language-policy.js`).
+- **Explicitly accepted `v3.2.0` hardware/platform limits (deferred post-`v3.2.0`):**
+  - Windows 10 host checks, macOS 15 host checks, and physical Omarchy desktop hardware acceptance (CachyOS RTX 4070, macOS 26.5 M4 Pro, and Windows 11 RTX 4070 gates recorded above).
+  - Native 16–24+ GiB Windows/Linux CUDA checks for `ministral-3-14b` (32k), `gemma-4-26b-a4b`, `qwen3.8-27b`, and `inkling-2-mini` (qualified on 24 GB Apple Silicon Metal; gated by runtime VRAM admission on 12 GB GPUs).
+  - Remaining Windows interactive permutations (multi-timestamp citations, tagged summary overrides, broader physical capture devices, and per-model mid-stream cancellation sweeps) beyond the recorded packaged & fixture checks.
+  - Cross-platform summary-language expansion beyond `summary-language-v4` (Inkling 2 Mini remains Chat-only on Apple Silicon; Bonsai 2 9B, Bonsai 2.5 27B, Gemma 4, and peer models remain Chat-only until per-language structured summary validation completes).
+  - Optional Windows Authenticode signing, Apple Developer ID signing/notarization (`vars.REQUIRE_SIGNED_RELEASE` unset/false), and live signed in-place updater verification across Windows NSIS, macOS `.zip`, and Linux `AppImage`.
