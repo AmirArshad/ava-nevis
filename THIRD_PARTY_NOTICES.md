@@ -20,8 +20,8 @@ These components are included when you build installers via
 | [Electron](https://www.electronjs.org/) | Desktop shell | MIT | |
 | [electron-updater](https://www.electron.build/auto-update) (`6.8.11`) | Differential in-app update checks and downloads | MIT | Bundled inside `app.asar` |
 | [adm-zip](https://github.com/cthackers/adm-zip) (`0.6.1`) | Safe ZIP archive inspection and extraction | MIT | Bundled inside `app.asar` |
-| [marked](https://marked.js.org/) (`18.2.1`) | Offline Markdown parsing for Chat responses and release notes | MIT | Bundled inside `app.asar` |
-| [DOMPurify](https://github.com/cure53/DOMPurify) (`3.4.18`) | HTML sanitization for rendered Markdown | Apache-2.0 (or MPL-2.0) | Bundled inside `app.asar` |
+| [marked](https://marked.js.org/) (`18.3.0`) | Offline Markdown parsing for Chat responses and release notes | MIT | Bundled inside `app.asar` |
+| [DOMPurify](https://github.com/cure53/DOMPurify) (`3.5.0`) | HTML sanitization for rendered Markdown | Apache-2.0 (or MPL-2.0) | Bundled inside `app.asar` |
 | [Python](https://www.python.org/) | Embedded / standalone runtime in installer | PSF License | See python.org license page |
 | [ffmpeg](https://ffmpeg.org/) | Opus compression after recording | **GPLv3** (typical third-party builds) | See [legal/ffmpeg-SOURCE-OFFER.txt](legal/ffmpeg-SOURCE-OFFER.txt) and [legal/FFMPEG-COMPLIANCE.json](legal/FFMPEG-COMPLIANCE.json). Windows: gyan.dev essentials build. macOS: shaka-project/static-ffmpeg-binaries arm64 static build. Linux (when packaged): shaka-project `ffmpeg-linux-x64` static build. Windows builds may include `legal/ffmpeg-upstream-*` copied from the gyan.dev archive. |
 | Python packages in `requirements-*-build.txt` | Recording, transcription, HF downloads | Mostly MIT / BSD / Apache-2.0 | Non-exhaustive list below |
@@ -106,14 +106,17 @@ same source notices are installed under
 
 | Item | License (typical) | Source |
 |------|-------------------|--------|
-| Qwen3 / Qwen3.5 GGUF weights (catalog pins) | **Apache-2.0** | e.g. [Qwen/Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), community GGUF repos such as `unsloth/Qwen3.5-9B-GGUF` |
-| Gemma 4 E4B and 12B GGUF weights | **Apache-2.0** | [Gemma 4 E4B](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF), [Gemma 4 12B](https://huggingface.co/ggml-org/gemma-4-12B-it-GGUF) |
+| Qwen3 / Qwen3.5 / Qwen3.8 GGUF weights (catalog pins) | **Apache-2.0** | e.g. [Qwen/Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), community GGUF repos such as `unsloth/Qwen3.5-9B-GGUF` and [`unsloth/Qwen3.8-27B-GGUF`](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF) |
+| Gemma 4 E4B, 12B, and 26B-A4B GGUF weights | **Apache-2.0** | [Gemma 4 E4B](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF), [Gemma 4 12B](https://huggingface.co/ggml-org/gemma-4-12B-it-GGUF), [Gemma 4 26B-A4B](https://huggingface.co/ggml-org/gemma-4-26B-A4B-it-GGUF) |
+| Prism ML Bonsai 2 (`9B` `Q2_0`) and Bonsai 2.5 (`27B` `Q2_0`) GGUF weights | **Apache-2.0** | [prism-ml/Ternary-Bonsai-2-9B-gguf](https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf), [prism-ml/Ternary-Bonsai-2.5-27B-GGUF](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF) (Copyright 2026-present Prism ML, Inc.; built from `Qwen/Qwen3.8-27B`, Copyright 2026 Alibaba Cloud, Apache-2.0; “Created using Bonsai by Prism ML”) |
+| Mistral AI Ministral 3 14B GGUF weights | **Apache-2.0** | [`unsloth/Ministral-3-14B-Instruct-2512-GGUF`](https://huggingface.co/unsloth/Ministral-3-14B-Instruct-2512-GGUF) |
 | Inkling 2 Mini GGUF weights (where supported) | **Apache-2.0** | [ggml-org/Inkling-2-Mini-GGUF](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF) |
-| [llama.cpp](https://github.com/ggml-org/llama.cpp) runtime binaries | MIT | Downloaded from pinned GitHub releases during summary setup |
-| [ai-dock/llama.cpp-cuda](https://github.com/ai-dock/llama.cpp-cuda) Linux CUDA build scripts | MIT | The Linux summary runtimes are pinned to the v0.3.0 (Qwen) and v1.0.0 (Gemma 4) builds; the contained llama.cpp binaries remain MIT |
-| NVIDIA CUDA runtime and [NCCL](https://pypi.org/project/nvidia-nccl-cu12/2.31.2/) archives | NVIDIA Software License Agreement (the NCCL wheel's `nvidia/nccl/lib/LICENSE.txt`) | Downloaded only as part of optional user-triggered managed CUDA runtime and Linux summary setup; the pinned wheel is recorded in the catalog |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) runtime binaries | MIT | Downloaded from pinned GitHub releases during summary setup. Windows/macOS use `b9173` for legacy Qwen3.5. Official `b12631` is shared across Gemma 4 E4B/12B on Windows, macOS and Linux, and Bonsai 2 (9B), Bonsai 2.5 (27B), Ministral 3 14B, Gemma 4 26B-A4B, Qwen 3.8 27B, and Inkling 2 Mini. |
+| [ai-dock/llama.cpp-cuda](https://github.com/ai-dock/llama.cpp-cuda) Linux CUDA build scripts | MIT | Used by the legacy Linux Qwen3.5 summary runtime (`v0.3.0`); the contained llama.cpp binaries remain MIT |
+| NVIDIA CUDA runtime | [NVIDIA CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html) | Used in optional user-triggered managed CUDA runtime and Linux/Windows summary setup. The official `b12631` CUDA runtime pins are `cudart-llama-b12631-bin-ubuntu-cuda-12.8-x64.tar.gz` and `cudart-llama-bin-win-cuda-12.4-x64.zip`. |
+| [NVIDIA NCCL wheel](https://pypi.org/project/nvidia-nccl-cu12/2.31.2/) | NVIDIA Software License Agreement (`nvidia/nccl/lib/LICENSE.txt`) | Used only by the legacy Linux Qwen3.5 summary runtime. |
 
-**Trademark:** “Qwen” is associated with Alibaba Cloud; “Gemma” with Google; and “Inkling” with Thinking Machines Lab. AvaNevis is not affiliated with or endorsed by these organizations.
+**Trademark:** “Qwen” is associated with Alibaba Cloud; “Gemma” with Google; “Bonsai” with Prism ML; “Mistral” and “Ministral” with Mistral AI; and “Inkling” with Thinking Machines Lab. AvaNevis is not affiliated with or endorsed by these organizations.
 
 ---
 
@@ -125,7 +128,7 @@ same source notices are installed under
 
 ## 4. Trademarks
 
-Names such as **Whisper**, **Parakeet**, **Qwen**, **Gemma**, **Inkling**, **pyannote**, **Speakrs**, **Hugging Face**, **Electron**, **NVIDIA**, and **CUDA** are trademarks of their respective owners. AvaNevis uses them only to describe compatible components and does not claim endorsement.
+Names such as **Whisper**, **Parakeet**, **Qwen**, **Gemma**, **Bonsai**, **Mistral**, **Ministral**, **Inkling**, **pyannote**, **Speakrs**, **Hugging Face**, **Electron**, **NVIDIA**, and **CUDA** are trademarks of their respective owners. AvaNevis uses them only to describe compatible components and does not claim endorsement.
 
 ---
 
@@ -147,4 +150,4 @@ Installers intentionally omit the full source tarball to save size; the release 
 
 For license questions about AvaNevis itself, open a GitHub Discussion or Issue on the project repository. For legal advice about your specific distribution, consult a qualified attorney.
 
-*Last updated for AvaNevis 3.1.x.*
+*Last updated for AvaNevis 3.2.x.*

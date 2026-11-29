@@ -108,8 +108,8 @@ Transcripts can be exported to disk via Electron's native save dialog:
 
 - Available from the history detail view (Export / Save button next to the transcript header).
 - The default filename is derived from the recording title with filesystem-unsafe characters sanitized.
-- Supported formats: Markdown (`.md`), Plain Text (`.txt`), SubRip Subtitles (`.srt`), and WebVTT Subtitles (`.vtt`).
-- Wired through the `save-transcript-as` IPC, which uses `dialog.showSaveDialog` and writes via `fs.promises.writeFile`. The raw `.md` content from disk is preserved as the export source so the user always gets the original Markdown formatting.
+- Supported formats: Markdown (`.md`), Plain Text (`.txt`), Structured JSON (`.json`), SubRip Subtitles (`.srt`), and WebVTT Subtitles (`.vtt`).
+- Wired through the `save-transcript-as` IPC, which uses `dialog.showSaveDialog` and writes via `fs.promises.writeFile`. The raw `.md` content from disk is preserved as the export source so `.md` exports keep the original Markdown formatting, while `.json` bundles recording details, optional speaker overlays, Markdown and plain-text transcript with `sourceTranscriptHash`, validated caption cues when fresh, and completed summary data without exposing host file paths.
 
 ## Transcript Retry And Derived Output (v2.10)
 
@@ -119,22 +119,22 @@ speaker sidecars carry the committed transcript hash; summaries use speaker text
 only when that hash matches the current Markdown. Legacy or mismatched speaker
 sidecars are not used as the source for new summaries.
 
-## Recording Tags & Summary Formats (v3.1)
+## Recording Tags & Summary Formats (v3.1+)
 
 Recordings can carry an optional tag from 11 canonical types: **Meeting**, **Appointment**, **Phone / Support Call**, **Interview**, **Lecture / Study**, **Podcast**, **Video**, **Voice Note**, **Brainstorm**, **Music**, or **Other**.
 
-- Assign or change a tag from **Record**, **Import audio**, **Activity**, the **History** detail header, or **Prepare summary** (when untagged).
+- Assign or change a tag from **Record**, **Import audio**, **Activity**, or the **History** detail header.
 - Filter the **History** list and **Chat** search scope by tag.
 - Changing a tag updates metadata only (`meetings.json`) and never renames files or marks transcripts stale.
-- Each tag selects a dedicated summary template when generating a summary (untagged recordings use the **Other** general format). If a recording already has a summary under an older tag, the Summary panel offers a non-blocking **Regenerate** banner without overwriting the existing summary.
+- **Prepare summary** always shows a **Summary format** selector (defaulting to the recording's tag, a previously matching format, or **General (Other)** when untagged) so you can pick any of the 11 formats for a summary run without changing the recording's saved tag. If a recording's tag later differs from its saved summary tag and format, the Summary panel offers a non-blocking **Regenerate** banner without overwriting the existing summary.
 
-## Speaker Naming (v3.1)
+## Speaker Naming (v3.1+)
 
 When speaker identification finds speakers (`Speaker 1`, `Speaker 2`, etc.):
 
 - Use the inline **Speakers** bar above the History transcript—or the optional **Speaker names** section inside **Prepare summary**—to assign real names.
-- Each speaker row includes a 1-line transcript quote and a timestamped play button so you can identify voices quickly before naming them.
-- Saving names updates `ai.diarization.speakerNames` in metadata, refreshing History display, full-text search, Chat attribution, summaries, and `.md`/`.txt`/`.srt`/`.vtt` exports while keeping the underlying `.md` transcript file untouched.
+- Each speaker row prefers a ≥5-second speech segment (capped at 12 seconds of preview playback, falling back to the longest timed segment) and shows a 1-line transcript quote plus a timestamped play button labeled **Sample** so you can identify voices quickly before naming them.
+- Saving names updates `ai.diarization.speakerNames` in metadata, refreshing History display, full-text search, Chat attribution, summaries, and `.md`/`.txt`/`.json`/`.srt`/`.vtt` exports while keeping the underlying `.md` transcript file untouched.
 
 ## Current Limitations
 

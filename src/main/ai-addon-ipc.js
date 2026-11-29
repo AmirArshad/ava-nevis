@@ -29,15 +29,21 @@ const {
 } = require('../ai-addon/summary-setup');
 const {
   buildSummaryRuntimeEnv: defaultBuildSummaryRuntimeEnv,
+  loadManifest,
   setDefaultSummaryModel,
 } = require('../ai-addon/manifest-store');
 const {
   getDiarizationAvailability,
+  getKnownSummaryModelById,
   getModelById,
+  getRetiredSummaryModelById,
   getSummaryAvailability,
   getSummaryArtifactForPlatform,
+  getSummaryRuntimeArtifactForPlatform,
+  resolveModelId,
 } = require('../ai-addon-state');
 const { getSummaryModelFit } = require('../ai-addon/summary-device-fit');
+const { managedLinuxCudaRuntimeExists } = require('../main-process/linux-cuda-runtime-helpers');
 const {
   TOKEN_KEYS,
   deleteAiAddonToken,
@@ -119,6 +125,8 @@ function createAiAddonIpc(deps) {
     getCachedCudaStatus = () => null,
     resolveCudaStatusForTranscription = null,
     getSummaryDeviceMemory = async () => null,
+    getResidentSummaryModelState = () => null,
+    releaseSummaryModel = async () => ensureSummaryProcessExited(),
     runExclusiveSummaryMutation = (action) => action(),
   } = deps;
 
@@ -253,6 +261,8 @@ function createAiAddonIpc(deps) {
     return options;
   }
 
+  let passiveCudaRefresh = null;
+
   async function resolveCudaStatusForAddonStatus(checkDevice) {
     if (checkDevice && process.platform === 'linux' && process.arch === 'x64') {
       return enqueueGpuResourceAction(() => {
@@ -326,6 +336,120 @@ function createAiAddonIpc(deps) {
       throw createUnknownDiarizationEngineError();
     }
     return engine;
+  }
+
+  function createSummaryModelLoadedInMemoryError({ loadedModelId, loadedModelName } = {}) {
+    const loadedLabel = loadedModelName || loadedModelId || 'A local model';
+    const error = new Error(
+      `${loadedLabel} is currently loaded in memory. Unload it to free graphics memory and continue. [SUMMARY_MODEL_LOADED_IN_MEMORY${loadedModelId ? `:${loadedModelId}` : ''}]`,
+    );
+    error.code = 'SUMMARY_MODEL_LOADED_IN_MEMORY';
+    error.loadedModelId = loadedModelId || null;
+    error.loadedModelName = loadedModelName || null;
+    return error;
+  }
+
+  function isFitBlockedSolelyByLowAvailableVram(fit) {
+    return Boolean(
+      fit
+      && fit.blocked === true
+      && fit.status === 'needs_more_memory'
+      && fit.memoryType !== 'unified memory'
+      && fit.minimumRuntimeBytes != null
+      && fit.totalMemoryBytes != null
+      && fit.totalMemoryBytes >= fit.minimumRuntimeBytes
+      && fit.availableMemoryBytes != null
+      && fit.availableMemoryBytes < fit.minimumRuntimeBytes,
+    );
+  }
+
+  function resolveTargetSummaryModelId(requestedModelId) {
+    if (requestedModelId) {
+      return getKnownSummaryModelById(requestedModelId) ? requestedModelId : null;
+    }
+    const manifest = loadManifest({ userDataDir: app.getPath('userData'), fsModule: fs });
+    const defaultId = manifest.summaryLibrary.defaultModelId;
+    return defaultId && getKnownSummaryModelById(defaultId) ? defaultId : resolveModelId('summary', defaultId);
+  }
+
+  function attachResidentModelToDeviceMemory(deviceMemory) {
+    if (!deviceMemory || typeof deviceMemory !== 'object') {
+      return deviceMemory;
+    }
+    const resident = getResidentSummaryModelState();
+    if (resident?.status === 'loaded') {
+      return {
+        ...deviceMemory,
+        residentModelId: resident.modelId,
+        residentModelName: resident.modelName,
+      };
+    }
+    return deviceMemory;
+  }
+
+  function assertNotBlockedByResidentSummaryModel({ modelId, cudaStatus, deviceMemory }) {
+    const resident = getResidentSummaryModelState();
+    if (!resident || resident.status !== 'loaded') return;
+    const targetModelId = resolveTargetSummaryModelId(modelId);
+    if (!targetModelId) return;
+    const model = getKnownSummaryModelById(targetModelId);
+    const artifact = getSummaryArtifactForPlatform(targetModelId, process.platform, process.arch);
+    const runtimeArtifact = getSummaryRuntimeArtifactForPlatform(process.platform, process.arch, undefined, targetModelId);
+    const availability = getSummaryAvailability(process.platform, process.arch, { cudaStatus });
+    const fit = getSummaryModelFit({
+      model,
+      artifact,
+      availability,
+      runtimeArtifact,
+      deviceMemory,
+      platform: process.platform,
+    });
+    if (isFitBlockedSolelyByLowAvailableVram(fit)) {
+      throw createSummaryModelLoadedInMemoryError({
+        loadedModelId: resident.modelId,
+        loadedModelName: resident.modelName,
+      });
+    }
+  }
+
+  function assertSummaryModelActionCanRun(cancelSignal) {
+    if (isQuitCommitted()) {
+      const error = new Error('Cannot change the local model while AvaNevis is quitting.');
+      error.code = 'QUIT_IN_PROGRESS';
+      throw error;
+    }
+    if (cancelSignal?.aborted) {
+      throw createAiAddonCancelError('Summary model setup was canceled.');
+    }
+  }
+
+  async function readSummaryModelAdmission(options, { cancelSignal, cudaProbeLabel } = {}) {
+    const unloadLoadedModel = options.unloadLoadedModel === true;
+    const read = async () => {
+      assertSummaryModelActionCanRun(cancelSignal);
+      if (unloadLoadedModel) {
+        await releaseSummaryModel('summary_model_setup');
+        assertSummaryModelActionCanRun(cancelSignal);
+      }
+      const cudaStatus = cudaProbeLabel ? await runWallClockComputeAction({
+        timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
+        label: cudaProbeLabel,
+        terminateProcess: terminateProcessBestEffort,
+        action: (registerProcess, { signal } = {}) => {
+          const combinedSignal = cancelSignal && signal && typeof AbortSignal?.any === 'function'
+            ? AbortSignal.any([cancelSignal, signal])
+            : (signal || cancelSignal);
+          return resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal: combinedSignal });
+        },
+      }) : undefined;
+      assertSummaryModelActionCanRun(cancelSignal);
+      const deviceMemory = await getSummaryDeviceMemory({ live: true, fresh: true });
+      assertSummaryModelActionCanRun(cancelSignal);
+      return { cudaStatus, deviceMemory };
+    };
+    // Setup and smoke validation acquire the GPU queue separately; Linux CUDA probes serialize here.
+    const needsGpuQueue = unloadLoadedModel || Boolean(cudaProbeLabel && process.platform === 'linux');
+    return needsGpuQueue ? enqueueGpuResourceAction(read) : read();
   }
 
   function assertAddonDiskMutationCanRun(feature, action = 'remove') {
@@ -549,14 +673,20 @@ function createAiAddonIpc(deps) {
       cancelMessage: 'Summary model setup was canceled.',
       action: async () => {
         const platform = process.platform;
-        const deviceMemory = await getSummaryDeviceMemory({ live: true });
+        if (isQuitCommitted() || cancelSignal?.aborted) {
+          throw createAiAddonCancelError('Summary model setup was canceled.');
+        }
+        const deviceMemory = await getSummaryDeviceMemory({ live: true, fresh: true });
+        if (isQuitCommitted() || cancelSignal?.aborted) {
+          throw createAiAddonCancelError('Summary model setup was canceled.');
+        }
         const effectiveCudaStatus = cudaStatus !== undefined
           ? cudaStatus
           : (typeof getCachedCudaStatus === 'function'
             ? (getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus())
             : null);
         const fit = getSummaryModelFit({
-          model: getModelById('summary', modelId), artifact, runtimeArtifact, deviceMemory, platform,
+          model: getKnownSummaryModelById(modelId), artifact, runtimeArtifact, deviceMemory, platform,
           availability: getSummaryAvailability(platform, process.arch, { cudaStatus: effectiveCudaStatus }),
         });
         if (deviceMemory && fit.blocked) throw new Error(fit.reason);
@@ -654,9 +784,21 @@ function createAiAddonIpc(deps) {
     ipcMain.handle('get-ai-addon-status', async (event, options = {}) => {
       const checkDevice = options?.checkDevice === true;
       if (checkDevice) assertTrustedRendererSender(event);
+      const userDataDir = app.getPath('userData');
       const cudaStatus = await resolveCudaStatusForAddonStatus(checkDevice);
+      const cudaStatusPending = !checkDevice && !cudaStatus && process.platform === 'linux'
+        && process.arch === 'x64' && !isQuitCommitted()
+        && typeof resolveCudaStatusForTranscription === 'function'
+        && managedLinuxCudaRuntimeExists(userDataDir, fs);
+      if (cudaStatusPending && !passiveCudaRefresh) {
+        passiveCudaRefresh = resolveCudaStatusForAddonStatus(true)
+          .catch(() => {})
+          .finally(() => { passiveCudaRefresh = null; });
+      }
+      const deviceMemory = await getSummaryDeviceMemory({ live: checkDevice });
+      const resident = checkDevice ? getResidentSummaryModelState() : null;
       return checkAiAddonSetupStatus({
-        userDataDir: app.getPath('userData'),
+        userDataDir,
         platform: process.platform,
         arch: process.arch,
         includeStorageSizes: Boolean(options?.includeStorageSizes),
@@ -664,7 +806,14 @@ function createAiAddonIpc(deps) {
         verifyChecksumsIfChanged: Boolean(options?.verifyChecksumsIfChanged),
         checkTokenEncryption: false,
         cudaStatus,
-        deviceMemory: await getSummaryDeviceMemory({ live: checkDevice }),
+        deviceMemory: {
+          ...deviceMemory,
+          cudaStatusPending,
+          ...(resident?.status === 'loaded' && {
+            residentModelId: resident.modelId,
+            residentModelName: resident.modelName,
+          }),
+        },
       });
     });
 
@@ -771,16 +920,27 @@ function createAiAddonIpc(deps) {
         throw new Error('Speaker identification setup is already running. Cancel it or wait for it to finish before validating.');
       }
 
-      return enqueueAiAddonAction(async () => validateDiarizationSetup(getAiAddonRuntimeOptions({
-        includeSafeStorage: true,
-        runtimeValidator: validateDiarizationRuntime,
-        cudaStatus: await runWallClockComputeAction({
-          timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
-          label: 'Linux CUDA admission',
-          terminateProcess: terminateProcessBestEffort,
-          action: (registerProcess) => resolveLinuxSpeakrsCudaStatus({ registerProcess }),
-        }),
-      })));
+      return enqueueAiAddonAction(async () => {
+        const probeCuda = () => {
+          if (isQuitCommitted()) {
+            throw new Error('Cannot check speaker identification setup while AvaNevis is quitting.');
+          }
+          return runWallClockComputeAction({
+            timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
+            label: 'Linux CUDA admission',
+            terminateProcess: terminateProcessBestEffort,
+            action: (registerProcess, { signal }) => resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal: signal }),
+          });
+        };
+        const cudaStatus = process.platform === 'linux'
+          ? await enqueueGpuResourceAction(probeCuda)
+          : await probeCuda();
+        return validateDiarizationSetup(getAiAddonRuntimeOptions({
+          includeSafeStorage: true,
+          runtimeValidator: validateDiarizationRuntime,
+          cudaStatus,
+        }));
+      });
     });
 
     ipcMain.handle('remove-diarization-setup', async (event) => {
@@ -807,22 +967,42 @@ function createAiAddonIpc(deps) {
 
     ipcMain.handle('setup-summary-model', async (event, options = {}) => {
       assertTrustedRendererSender(event);
+      const safeOptions = options && typeof options === 'object' ? options : {};
       return runCancellableAiAddonSetup('summary', async (cancelSignal) => {
+        const requestedRetired = safeOptions.modelId ? getRetiredSummaryModelById(safeOptions.modelId) : null;
+        if (requestedRetired) {
+          throw new Error(`${requestedRetired.label} has been replaced by ${requestedRetired.replacedByLabel || 'a newer model'}. Download ${requestedRetired.replacedByLabel || 'the replacement model'} in Settings instead.`);
+        }
+        if (safeOptions.modelId && !getModelById('summary', safeOptions.modelId)) {
+          throw new Error('Unknown summary model.');
+        }
+        const effectiveTargetId = resolveTargetSummaryModelId(safeOptions.modelId);
+        const targetRetired = effectiveTargetId ? getRetiredSummaryModelById(effectiveTargetId) : null;
+        if (targetRetired) {
+          throw new Error(`${targetRetired.label} has been replaced by ${targetRetired.replacedByLabel || 'a newer model'}. Download ${targetRetired.replacedByLabel || 'the replacement model'} in Settings instead.`);
+        }
+        const { cudaStatus, deviceMemory } = await readSummaryModelAdmission(safeOptions, {
+          cancelSignal,
+          cudaProbeLabel: 'Linux CUDA summary admission',
+        });
+        if (safeOptions.unloadLoadedModel !== true) {
+          assertNotBlockedByResidentSummaryModel({
+            modelId: safeOptions.modelId,
+            cudaStatus,
+            deviceMemory,
+          });
+        }
         return setupSummaryModel(getAiAddonRuntimeOptions({
-          modelId: options.modelId,
-          profile: options.profile,
+          modelId: safeOptions.modelId,
+          profile: safeOptions.profile,
           pythonExe: pythonConfig.pythonExe,
           backendPath: pythonConfig.backendPath,
           runtimeValidator: validateSummaryRuntimeSmoke,
           runExclusiveMutation: runExclusiveSummaryMutation,
-          deviceMemory: await getSummaryDeviceMemory({ live: true }),
+          deviceMemory: attachResidentModelToDeviceMemory(deviceMemory),
+          getDeviceMemory: async () => attachResidentModelToDeviceMemory(await getSummaryDeviceMemory({ live: true, fresh: true })),
           cancelSignal,
-          cudaStatus: await runWallClockComputeAction({
-            timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
-            label: 'Linux CUDA summary admission',
-            terminateProcess: terminateProcessBestEffort,
-            action: (registerProcess) => resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal }),
-          }),
+          cudaStatus,
         }));
       });
     });
@@ -834,30 +1014,56 @@ function createAiAddonIpc(deps) {
 
     ipcMain.handle('validate-summary-model', async (event, options = {}) => {
       assertTrustedRendererSender(event);
+      const safeOptions = options && typeof options === 'object' ? options : {};
       return runCancellableAiAddonSetup('summary', async (cancelSignal) => {
-        let resolvedCudaStatus = null;
+        let admission;
         try {
-          resolvedCudaStatus = await runWallClockComputeAction({
-            timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
-            label: 'Linux CUDA summary validation',
-            terminateProcess: terminateProcessBestEffort,
-            action: (registerProcess) => resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal }),
+          if (safeOptions.modelId) {
+            const knownModel = getKnownSummaryModelById(safeOptions.modelId);
+            if (!knownModel) {
+              throw new Error('Unknown summary model.');
+            }
+            if (knownModel.retired) {
+              const manifest = loadManifest({ userDataDir: app.getPath('userData'), fsModule: fs });
+              const retiredArtifact = getSummaryArtifactForPlatform(knownModel.id, process.platform, process.arch);
+              const retiredPath = retiredArtifact ? getSummaryArtifactPath(app.getPath('userData'), retiredArtifact) : null;
+              if (!manifest.summaryLibrary.models[knownModel.id] && !(retiredPath && fs.existsSync(retiredPath))) {
+                throw new Error('Unknown summary model.');
+              }
+            }
+          }
+          admission = await readSummaryModelAdmission(safeOptions, {
+            cancelSignal,
+            cudaProbeLabel: 'Linux CUDA summary validation',
           });
+          const { cudaStatus, deviceMemory } = admission;
+          if (safeOptions.unloadLoadedModel !== true) {
+            assertNotBlockedByResidentSummaryModel({
+              modelId: safeOptions.modelId,
+              cudaStatus,
+              deviceMemory,
+            });
+          }
           return await validateSummaryModel(getAiAddonRuntimeOptions({
-            modelId: options.modelId,
-            profile: options.profile,
+            modelId: safeOptions.modelId,
+            profile: safeOptions.profile,
             runtimeValidator: validateSummaryRuntimeSmoke,
             runExclusiveMutation: runExclusiveSummaryMutation,
-            deviceMemory: await getSummaryDeviceMemory({ live: true }),
+            deviceMemory: attachResidentModelToDeviceMemory(deviceMemory),
+            getDeviceMemory: async () => attachResidentModelToDeviceMemory(await getSummaryDeviceMemory({ live: true, fresh: true })),
             cancelSignal,
-            cudaStatus: resolvedCudaStatus,
+            cudaStatus,
           }));
         } catch (error) {
+          if (error.code === 'SUMMARY_MODEL_EXIT_UNCONFIRMED' || error.code === 'QUIT_IN_PROGRESS') throw error;
           if (!cancelSignal.aborted && error.code !== AI_ADDON_CANCEL_CODE) throw error;
-          emitAiAddonProgress({ feature: 'summary', phase: 'cancelled', modelId: options.modelId, message: 'Setup check canceled.' });
+          emitAiAddonProgress({ feature: 'summary', phase: 'cancelled', modelId: safeOptions.modelId, message: 'Setup check canceled.' });
+          const fallbackDeviceMemory = isQuitCommitted() || safeOptions.unloadLoadedModel === true
+            ? admission?.deviceMemory ?? null
+            : await getSummaryDeviceMemory({ live: true, fresh: true });
           return checkAiAddonSetupStatus(getAiAddonRuntimeOptions({
-            deviceMemory: await getSummaryDeviceMemory({ live: true }),
-            cudaStatus: resolvedCudaStatus || getCachedCudaStatus(),
+            deviceMemory: fallbackDeviceMemory ? attachResidentModelToDeviceMemory(fallbackDeviceMemory) : fallbackDeviceMemory,
+            cudaStatus: admission?.cudaStatus ?? getCachedCudaStatus(),
           }));
         }
       });
@@ -897,21 +1103,48 @@ function createAiAddonIpc(deps) {
 
     ipcMain.handle('set-default-summary-model', async (event, options = {}) => {
       assertTrustedRendererSender(event);
+      const safeOptions = options && typeof options === 'object' ? options : {};
       return enqueueAiAddonAction(async () => {
-        if (isQuitCommitted()) throw new Error('Cannot change the local model while AvaNevis is quitting.');
-        if (!getModelById('summary', options.modelId)) throw new Error('Unknown summary model.');
-        const deviceMemory = await getSummaryDeviceMemory({ live: true });
+        assertSummaryModelActionCanRun();
+        if (!getKnownSummaryModelById(safeOptions.modelId)) throw new Error('Unknown summary model.');
+        const hasCachedCudaStatus = typeof getCachedCudaStatus === 'function'
+          && Boolean(getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus());
+        const shouldProbeCuda = process.platform === 'linux'
+          && process.arch === 'x64'
+          && !hasCachedCudaStatus;
+        const { cudaStatus, deviceMemory } = await readSummaryModelAdmission(
+          safeOptions,
+          shouldProbeCuda ? { cudaProbeLabel: 'Linux CUDA summary default selection' } : undefined,
+        );
         const status = await checkAiAddonSetupStatus(getAiAddonRuntimeOptions({
-          summaryModelId: options.modelId,
+          summaryModelId: safeOptions.modelId,
+          ...(cudaStatus !== undefined ? { cudaStatus } : {}),
           deviceMemory,
         }));
         const model = status.features.summary;
-        if (model.modelId !== options.modelId || !model.setupComplete || model.fit?.blocked) {
+        if (
+          safeOptions.unloadLoadedModel !== true
+          && model.modelId === safeOptions.modelId
+          && model.setupComplete
+          && isFitBlockedSolelyByLowAvailableVram(model.fit)
+        ) {
+          const resident = getResidentSummaryModelState();
+          if (resident?.status === 'loaded') {
+            throw createSummaryModelLoadedInMemoryError({
+              loadedModelId: resident.modelId,
+              loadedModelName: resident.modelName,
+            });
+          }
+        }
+        if (model.modelId !== safeOptions.modelId || !model.setupComplete || model.fit?.blocked) {
           throw new Error(model.fit?.reason || model.error || 'Check setup for this model before setting it as the default.');
         }
-        if (isQuitCommitted()) throw new Error('Cannot change the local model while AvaNevis is quitting.');
-        setDefaultSummaryModel(getAiAddonRuntimeOptions({ modelId: options.modelId, fsModule: fs }));
-        return checkAiAddonSetupStatus(getAiAddonRuntimeOptions({ deviceMemory }));
+        assertSummaryModelActionCanRun();
+        setDefaultSummaryModel(getAiAddonRuntimeOptions({ modelId: safeOptions.modelId, fsModule: fs }));
+        return checkAiAddonSetupStatus(getAiAddonRuntimeOptions({
+          ...(cudaStatus !== undefined ? { cudaStatus } : {}),
+          deviceMemory: attachResidentModelToDeviceMemory(deviceMemory),
+        }));
       });
     });
   }

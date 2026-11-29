@@ -4,41 +4,41 @@ sounddevice==0.5.6
 numpy==2.4.6
 # Shared spool finalization imports processor.StatefulResampler (soxr).
 soxr==1.1.0
-# Coordinated PyObjC set: do not bump one framework alone. ScreenCaptureKit 12.2.2
-# requires pyobjc-core / Cocoa / CoreMedia >=12.2.2. Cocoa stays because backend
+# Coordinated PyObjC set: do not bump one framework alone. ScreenCaptureKit 13.1
+# requires pyobjc-core / Cocoa / CoreMedia >=13.1. Cocoa stays because backend
 # imports Foundation (NSObject, NSRunLoop). Quartz is not imported by application
-# code, but pyobjc-framework-AVFoundation==12.2.2 requires it — keep the pin.
-pyobjc-framework-ScreenCaptureKit==12.2.2
-pyobjc-framework-CoreAudio==12.2.2
-pyobjc-framework-AVFoundation==12.2.2
-pyobjc-core==12.2.2
-pyobjc-framework-Cocoa==12.2.2
-pyobjc-framework-CoreMedia==12.2.2
-pyobjc-framework-Quartz==12.2.2
+# code, but pyobjc-framework-AVFoundation==13.1 requires it — keep the pin.
+pyobjc-framework-ScreenCaptureKit==13.1
+pyobjc-framework-CoreAudio==13.1
+pyobjc-framework-AVFoundation==13.1
+pyobjc-core==13.1
+pyobjc-framework-Cocoa==13.1
+pyobjc-framework-CoreMedia==13.1
+pyobjc-framework-Quartz==13.1
 lightning-whisper-mlx==0.0.10
 # Pinned for reproducibility; also installed transitively via lightning-whisper-mlx (not used by backend/).
 scipy==1.17.1
-filelock==4.2.12
+filelock==4.3.2
 cffi==2.1.1
 pycparser==3.12
 tiktoken==0.3.3
-regex==2026.11.19
+regex==2026.11.25
 requests==2.34.2
-charset-normalizer==3.5.2
+charset-normalizer==3.5.3
 idna==3.20
 # 2.8.0 fixes CVE-2026-97687/97688/97689 reported by the Mac build audit.
 urllib3==2.8.0
 certifi==2026.11.20
 huggingface-hub==1.33.0
 hf-xet==1.8.0
-httpx==0.28.1
+httpx==0.29.0
 httpcore==1.0.9
 fsspec==2026.9.0
 h11==0.16.0
-packaging==26.3
+packaging==26.4
 PyYAML==6.0.4
 tqdm==4.70.1
-typer==0.29.2
+typer==0.29.3
 annotated-types==0.8.0
 pydantic==2.14.4
 pydantic-core==2.50.5
@@ -52,9 +52,9 @@ mdurl==0.1.2
 shellingham==1.5.4
 typing-extensions==4.16.0
 anyio==4.16.0
-mlx==0.32.4
+mlx==0.32.5
 # Exact-version companion of mlx: upgrade both pins together. macOS only.
-mlx-metal==0.32.4
+mlx-metal==0.32.5
 more-itertools==11.2.1
 numba==0.68.1
 llvmlite==0.50.0

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { EventEmitter } = require('node:events');
 
@@ -48,6 +49,7 @@ function makeQaHarness({
   checkStatus = null,
   queueAction = null,
   getSummaryArtifactPath = null,
+  getSummaryArtifactForPlatform = null,
   getSummaryDeviceMemory = async () => null,
   ensureSummaryProcessExited = async () => {},
 } = {}) {
@@ -137,7 +139,7 @@ function makeQaHarness({
         },
       },
     })),
-    getSummaryArtifactForPlatform: () => ({ id: 'qwen-artifact', fileName: 'Qwen3.5-9B-Q4_K_M.gguf' }),
+    getSummaryArtifactForPlatform: getSummaryArtifactForPlatform || (() => ({ id: 'qwen-artifact', fileName: 'Qwen3.5-9B-Q4_K_M.gguf' })),
     getSummaryRuntimeArtifactForPlatform: () => ({ id: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8' }),
     getModelById: (feature, modelId) => {
       getModelByIdCalls.push([feature, modelId]);
@@ -426,15 +428,18 @@ test('cancel-history-qa aborts in-flight generation and forceKillOnShutdown clea
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-cancel-'));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
+  let signalGenerationStarted;
+  const generationStarted = new Promise((resolve) => { signalGenerationStarted = resolve; });
   const h = makeQaHarness({
     tmpDir,
     onQaRunnerPayload(_payload, _proc) {
       // Hold open until cancel-history-qa terminates it!
+      signalGenerationStarted();
     },
   });
 
   const pending = h.handlers.get('ask-history')({}, { question: 'Slow answer' });
-  await new Promise((r) => setTimeout(r, 30));
+  await generationStarted;
   const cancelRes = await h.handlers.get('cancel-history-qa')({});
   assert.equal(cancelRes.canceled, true);
 
@@ -1007,4 +1012,595 @@ test('ai-addon-ipc checks live VRAM, pre-validates removal, awaits process exit 
   assert.ok(canceledStatus.summaryLibrary);
   assert.equal(canceledStatus.canceled, undefined);
   assert.ok(memoryCalls.some((c) => c.live === true));
+});
+
+test('general chat (scope.type = none) bypasses FTS5/zero-hit gate, enforces CUDA gate, passes contextTokens, and isolates history across mode switches', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-general-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const runnerPayloads = [];
+  let turn = 0;
+  const h = makeQaHarness({
+    tmpDir,
+    onQaRunnerPayload(payload, proc) {
+      runnerPayloads.push(payload);
+      turn += 1;
+      if (payload.chatMode === 'general') {
+        proc.stdout.emit('data', Buffer.from(JSON.stringify({
+          status: 'answered',
+          chatMode: 'general',
+          answerMarkdown: `General answer ${turn}.`,
+          citations: [{ evidenceId: 'E1', meetingId: 'should-be-dropped' }],
+          searchedMeetingCount: 99,
+          evidenceCount: 99,
+        })));
+      } else {
+        // Cross the production verifier boundary before persisting the turn and testing its follow-up.
+        const root = path.resolve(__dirname, '../..');
+        const venv = path.join(root, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+        const python = fs.existsSync(venv) ? venv : (process.platform === 'win32' ? 'python' : 'python3');
+        const modelReply = {
+          answerMarkdown: `Grounded answer ${turn} [E1].`,
+          insufficientEvidence: false,
+          citations: [{ evidenceId: 'E1', passageKey: 'invented:7', startSec: 999 }],
+        };
+        const verified = JSON.parse(execFileSync(python, ['-c', [
+          'import json, sys',
+          'from backend.history_qa.citation_verifier import verify_grounded_response',
+          'reply, evidence = json.load(sys.stdin)',
+          'print(json.dumps(verify_grounded_response(json.dumps(reply), evidence)))',
+        ].join('\n')], { cwd: root, input: JSON.stringify([modelReply, payload.evidence]), encoding: 'utf8' }));
+        proc.stdout.emit('data', Buffer.from(JSON.stringify({
+          ...verified,
+          chatMode: 'grounded',
+          retrievalMode: 'direct_full',
+          searchedMeetingCount: 1,
+          evidenceCount: payload.evidence.length,
+        })));
+      }
+      proc.emit('close', 0);
+    },
+  });
+
+  // 1. General chat with 0 indexed recordings / 0 evidence bypasses FTS5 sync and retrieval completely.
+  h.setRetrievalEvidence([], 0);
+  const gen1 = await h.handlers.get('ask-history')({}, {
+    question: 'Explain closures in JavaScript',
+    scope: { type: 'none' },
+  });
+  assert.equal(gen1.status, 'answered');
+  assert.equal(gen1.chatMode, 'general');
+  assert.equal(gen1.searchedMeetingCount, 0);
+  assert.equal(gen1.evidenceCount, 0);
+  assert.deepEqual(gen1.assistantMessage.citations, []);
+  assert.equal(gen1.assistantMessage.chatMode, 'general');
+  assert.equal(h.getSyncCalls(), 0);
+  assert.equal(h.spawnedPython.filter((e) => e.args.includes('history_qa.retrieval')).length, 0);
+  assert.equal(runnerPayloads[0].chatMode, 'general');
+  assert.equal(runnerPayloads[0].contextTokens, 32768);
+  assert.deepEqual(runnerPayloads[0].evidence, []);
+  assert.deepEqual(runnerPayloads[0].history, []);
+  assert.equal(
+    h.events.some((e) => e.channel === 'history-qa-progress' && e.payload.phase === 'retrieving'),
+    false,
+  );
+
+  // 2. Follow-up in general mode carries prior general turn cleanly.
+  const gen2 = await h.handlers.get('ask-history')({}, {
+    threadId: gen1.thread.id,
+    question: 'Give a short example',
+  });
+  assert.equal(gen2.chatMode, 'general');
+  assert.equal(h.getSyncCalls(), 0);
+  assert.equal(runnerPayloads[1].chatMode, 'general');
+  assert.equal(runnerPayloads[1].history.length, 2);
+  assert.equal(runnerPayloads[1].history[0].content, 'Explain closures in JavaScript');
+
+  // 3. Switching thread to grounded mode isolates prior general turns from history and retrieval context.
+  h.setRetrievalEvidence([
+    {
+      evidenceId: 'E1',
+      meetingId: 'm1',
+      meetingTitle: 'Launch Sync',
+      meetingDate: '2026-11-18T10:00:00',
+      startSec: 65,
+      endSec: 80,
+      speaker: 'Alice',
+      passageKey: 'm1:3',
+      kind: 'transcript',
+      excerpt: 'Beta launches December 4.',
+      text: 'Beta launches December 4.',
+      sourceTranscriptHash: 'sha256:123',
+    },
+  ], 1);
+  const gr1 = await h.handlers.get('ask-history')({}, {
+    threadId: gen1.thread.id,
+    question: 'When does beta launch?',
+    scope: { type: 'all' },
+  });
+  assert.equal(gr1.chatMode, 'grounded');
+  assert.equal(gr1.assistantMessage.chatMode, 'grounded');
+  assert.equal(gr1.assistantMessage.retrievalMode, 'direct_full');
+  assert.equal(gr1.assistantMessage.citations[0].startSec, 65);
+  assert.equal(h.getSyncCalls(), 1);
+  assert.equal(runnerPayloads[2].chatMode, 'grounded');
+  assert.deepEqual(runnerPayloads[2].history, []);
+  const retrievalSpawns = () => h.spawnedPython.filter((e) => e.args.includes('history_qa.retrieval'));
+  const firstGroundedRetrieval = JSON.parse(retrievalSpawns()[0].proc._stdinText);
+  assert.equal(firstGroundedRetrieval.contextTokens, 32768);
+  assert.equal(firstGroundedRetrieval.threadContext, undefined);
+  assert.equal(firstGroundedRetrieval.priorTurnContext, undefined);
+
+  // 4. Second grounded turn passes priorTurnContext (passageKey, speaker, summary) and grounded history.
+  const gr2 = await h.handlers.get('ask-history')({}, {
+    threadId: gen1.thread.id,
+    question: 'What else did she say?',
+  });
+  assert.equal(gr2.chatMode, 'grounded');
+  assert.equal(runnerPayloads[3].history.length, 2);
+  const secondGroundedRetrieval = JSON.parse(retrievalSpawns()[1].proc._stdinText);
+  assert.deepEqual(secondGroundedRetrieval.priorTurnContext, {
+    lastQuestion: 'When does beta launch?',
+    lastCitedMeetingIds: ['m1'],
+    lastCitedPassageKeys: ['m1:3'],
+    speakers: ['Alice'],
+    lastAssistantSummary: 'Grounded answer 3.',
+  });
+
+  // 5. Switching back to scope.type = none clears grounded history from the prompt and skips retrieval again.
+  const gen3 = await h.handlers.get('ask-history')({}, {
+    threadId: gen1.thread.id,
+    question: 'Write a haiku about snow',
+    scope: { type: 'none' },
+  });
+  assert.equal(gen3.chatMode, 'general');
+  assert.equal(h.getSyncCalls(), 2);
+  assert.equal(retrievalSpawns().length, 2);
+  assert.equal(runnerPayloads[4].chatMode, 'general');
+  assert.deepEqual(runnerPayloads[4].history, []);
+
+  // 6. General chat still fails closed on Linux when CUDA 12 runtime is not ready.
+  const tmpNoCuda = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-gen-nocuda-'));
+  t.after(() => fs.rmSync(tmpNoCuda, { recursive: true, force: true }));
+  const badCuda = makeQaHarness({ tmpDir: tmpNoCuda, cudaReady: false });
+  await assert.rejects(
+    () => badCuda.handlers.get('ask-history')({}, { question: 'Hello', scope: { type: 'none' } }),
+    /CUDA 12 runtime/,
+  );
+  assert.equal(badCuda.spawnedServers.length, 0);
+});
+
+test('ensureServerRunning passes valid reasoningEffort before reasoningBudget and retrieval preflight receives grounded history', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-effort-hist-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const runnerPayloads = [];
+  const h = makeQaHarness({
+    tmpDir,
+    getSummaryArtifactForPlatform: () => ({
+      id: 'qwen-artifact',
+      fileName: 'Qwen3.5-9B-Q4_K_M.gguf',
+      inference: {
+        contextTokens: 32768,
+        family: 'qwen',
+        promptFormat: 'chatml',
+        disableThinking: false,
+        reasoningEffort: 'low',
+        reasoningBudget: 256,
+      },
+    }),
+    onQaRunnerPayload(payload, proc) {
+      runnerPayloads.push(payload);
+      proc.stdout.emit('data', Buffer.from(JSON.stringify({
+        status: 'answered',
+        chatMode: 'grounded',
+        retrievalMode: 'direct_full',
+        answerMarkdown: `Answer ${runnerPayloads.length} [E1].`,
+        citations: payload.evidence,
+        searchedMeetingCount: 1,
+        evidenceCount: payload.evidence.length,
+      })));
+      proc.emit('close', 0);
+    },
+  });
+
+  const turn1 = await h.handlers.get('ask-history')({}, { question: 'When does beta launch?' });
+  assert.equal(turn1.status, 'answered');
+  const serverArgs = h.spawnedServers[0].args;
+  const effortIdx = serverArgs.indexOf('--reasoning-effort');
+  const budgetIdx = serverArgs.indexOf('--reasoning-budget');
+  assert.notEqual(effortIdx, -1);
+  assert.equal(serverArgs[effortIdx + 1], 'low');
+  assert.ok(effortIdx < budgetIdx);
+  assert.equal(serverArgs[budgetIdx + 1], '256');
+
+  const retrievalSpawns = () => h.spawnedPython.filter((e) => e.args.includes('history_qa.retrieval'));
+  const firstRetrievalPayload = JSON.parse(retrievalSpawns()[0].proc._stdinText);
+  assert.equal(firstRetrievalPayload.history, undefined);
+
+  await h.handlers.get('ask-history')({}, {
+    threadId: turn1.thread.id,
+    question: 'What else did Alice mention?',
+  });
+  const secondRetrievalPayload = JSON.parse(retrievalSpawns()[1].proc._stdinText);
+  assert.deepEqual(secondRetrievalPayload.history, runnerPayloads[1].history);
+  assert.equal(secondRetrievalPayload.history.length, 2);
+  assert.equal(secondRetrievalPayload.history[0].content, 'When does beta launch?');
+  assert.deepEqual(secondRetrievalPayload.history[1].citations, [{ meetingTitle: 'Launch Sync' }]);
+
+  // Invalid or missing reasoningEffort must not emit --reasoning-effort.
+  const tmpBad = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-effort-bad-'));
+  t.after(() => fs.rmSync(tmpBad, { recursive: true, force: true }));
+  const hBad = makeQaHarness({
+    tmpDir: tmpBad,
+    getSummaryArtifactForPlatform: () => ({
+      id: 'qwen-artifact',
+      fileName: 'Qwen3.5-9B-Q4_K_M.gguf',
+      inference: {
+        contextTokens: 32768,
+        family: 'qwen',
+        promptFormat: 'chatml',
+        reasoningEffort: 'extreme',
+      },
+    }),
+  });
+  await hBad.handlers.get('ask-history')({}, { question: 'Hello', scope: { type: 'none' } });
+  assert.equal(hBad.spawnedServers[0].args.includes('--reasoning-effort'), false);
+});
+
+test('retired bonsai-2-27b-q2-0 threads stay usable when installed, migrate to bonsai-2.5-27b-q2-0 when replaced, and cannot be newly created uninstalled', async (t) => {
+  const { getModelById, getRetiredSummaryModelById, getSummaryArtifactForPlatform } = require('../../src/ai-addon-state');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-bonsai-mig-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const model2Path = path.join(tmpDir, 'Ternary-Bonsai-2-27B-Q2_0.gguf');
+  const model25Path = path.join(tmpDir, 'Ternary-Bonsai-2.5-27B-Q2_0.gguf');
+  fs.writeFileSync(model2Path, 'gguf2');
+  fs.writeFileSync(model25Path, 'gguf25');
+
+  const extractDir = path.join(tmpDir, 'runtime', 'extract');
+  fs.mkdirSync(extractDir, { recursive: true });
+  fs.mkdirSync(path.join(tmpDir, 'ai-addons', 'cuda', 'python'), { recursive: true });
+  fs.writeFileSync(path.join(extractDir, 'llama-cli'), 'cli');
+  const serverPath = path.join(extractDir, 'llama-server');
+  fs.writeFileSync(serverPath, 'srv');
+  const serverBytes = fs.readFileSync(serverPath);
+
+  let installedModels = new Set(['bonsai-2-27b-q2-0']);
+  const chatThreadStore = createChatThreadStore({ app: { getPath: () => tmpDir }, path, fs });
+  const handlers = new Map();
+  const service = createHistoryQaService({
+    app: { getPath: () => tmpDir },
+    path,
+    fs,
+    platform: 'linux',
+    arch: 'x64',
+    pinnedLinuxServer: {
+      runtimeId: 'llama-cpp-b12631-linux-x64-cuda-12.8',
+      sha256: createHash('sha256').update(serverBytes).digest('hex'),
+      sizeBytes: serverBytes.length,
+    },
+    pythonConfig: { backendPath: path.join(tmpDir, 'backend') },
+    getBackendModuleArgs: (mod, args) => ['-m', mod, ...args],
+    getAiAddonRuntimeOptions: (opts) => opts || {},
+    checkAiAddonSetupStatus: async (opts = {}) => {
+      const id = opts.summaryModelId || 'qwen3.5-9b-q4-k-m';
+      const ready = installedModels.has(id);
+      return {
+        features: {
+          summary: {
+            status: ready ? 'ready' : 'notConfigured',
+            setupComplete: ready,
+            modelId: id,
+            cache: { valid: ready },
+            runtimeCache: {
+              valid: true,
+              runtimeDir: path.dirname(extractDir),
+              runtimeArtifact: { id: 'llama-cpp-b12631-linux-x64-cuda-12.8' },
+            },
+          },
+        },
+        summaryLibrary: { defaultModelId: 'qwen3.5-9b-q4-k-m', models: [] },
+      };
+    },
+    getSummaryArtifactForPlatform: (id, p, a) => getSummaryArtifactForPlatform(id, p, a),
+    getSummaryRuntimeArtifactForPlatform: () => ({ id: 'llama-cpp-b12631-linux-x64-cuda-12.8' }),
+    getModelById: (feature, id) => getModelById(feature, id),
+    getRetiredSummaryModelById: (id) => getRetiredSummaryModelById(id),
+    getSummaryArtifactPath: (_dir, artifact) => (artifact.modelId === 'bonsai-2-27b-q2-0' ? model2Path : model25Path),
+    getSummaryRuntimeDir: () => path.dirname(extractDir),
+    buildSummaryRuntimeEnv: () => ({}),
+    resolveCudaStatusForTranscription: async () => ({
+      statusCode: 'ready',
+      installed: true,
+      deviceAvailable: true,
+      runtimeLoadable: true,
+      missingLibraries: [],
+      matchedProfile: 'cuda12',
+    }),
+    historySearchService: {
+      getGeneration: () => 1,
+      enqueueOperation: (action) => action(),
+      retainProcessUntilExit: () => {},
+      getIndexPath: () => path.join(tmpDir, 'search.sqlite'),
+      async ensureSynced() { return { synced: true }; },
+    },
+    chatThreadStore,
+    enqueueAiComputeAction: (fn) => fn(),
+    allocateLoopbackPort: async () => 45123,
+    probeServerHealth: async () => true,
+    spawnServerProcess: () => {
+      const proc = createFakeProcess();
+      proc.pid = 4242;
+      return proc;
+    },
+    spawnTrackedPython: (_args) => {
+      const proc = createFakeProcess();
+      process.nextTick(() => {
+        proc.stdout.emit('data', Buffer.from(JSON.stringify({
+          status: 'answered',
+          chatMode: 'general',
+          answerMarkdown: 'OK',
+          citations: [],
+        })));
+        proc.emit('close', 0);
+      });
+      return proc;
+    },
+    collectPythonProcessOutput(python) {
+      let stdout = '';
+      let stderr = '';
+      python.stdout.on('data', (d) => { stdout += String(d); });
+      python.stderr.on('data', (d) => { stderr += String(d); });
+      return {
+        getStdout: () => stdout,
+        getStderr: () => stderr,
+        assertStdoutWithinLimit() {},
+      };
+    },
+    terminateProcessBestEffort: async (proc) => {
+      if (proc && typeof proc.kill === 'function') {
+        proc.kill('SIGTERM');
+      }
+    },
+  });
+  service.registerIpc({ handle: (ch, fn) => handlers.set(ch, fn) });
+
+  // Installed legacy Bonsai 2 27B thread continues to run without migration.
+  const created = await handlers.get('create-chat-thread')({}, { modelId: 'bonsai-2-27b-q2-0', scope: { type: 'none' } });
+  assert.equal(created.thread.modelId, 'bonsai-2-27b-q2-0');
+  const turn1 = await handlers.get('ask-history')({}, {
+    threadId: created.thread.id,
+    modelId: 'bonsai-2-27b-q2-0',
+    question: 'Hi',
+  });
+  assert.equal(turn1.thread.modelId, 'bonsai-2-27b-q2-0');
+  assert.equal(turn1.thread.messages.at(-1).modelId, 'bonsai-2-27b-q2-0');
+
+  // After removing Bonsai 2 27B and installing Bonsai 2.5 27B, eligibility and thread migrate cleanly.
+  installedModels = new Set(['bonsai-2.5-27b-q2-0']);
+  const elig = await handlers.get('get-history-qa-eligibility')({}, { modelId: 'bonsai-2-27b-q2-0' });
+  assert.equal(elig.eligible, true);
+  assert.equal(elig.modelId, 'bonsai-2.5-27b-q2-0');
+
+  const turn2 = await handlers.get('ask-history')({}, {
+    threadId: created.thread.id,
+    modelId: 'bonsai-2-27b-q2-0',
+    question: 'Follow up',
+  });
+  assert.equal(turn2.thread.modelId, 'bonsai-2.5-27b-q2-0');
+  assert.equal(turn2.thread.messages.at(-1).modelId, 'bonsai-2.5-27b-q2-0');
+
+  // Creating or updating a thread to an uninstalled retired ID is rejected.
+  await assert.rejects(() => handlers.get('create-chat-thread')({}, { modelId: 'bonsai-2-27b-q2-0' }), /Invalid Chat model selection/);
+  await assert.rejects(() => handlers.get('update-chat-thread-model')({}, { threadId: created.thread.id, modelId: 'bonsai-2-27b-q2-0' }), /Invalid Chat model selection/);
+
+  await service.unloadModel('test_cleanup');
+});
+
+test('installed legacy bonsai-2-27b-q2-0 thread preserves thread.modelId on transient ineligibility and migrates only once uninstalled', async (t) => {
+  const { getModelById, getRetiredSummaryModelById, getSummaryArtifactForPlatform } = require('../../src/ai-addon-state');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-bonsai-repair-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const model2Path = path.join(tmpDir, 'Ternary-Bonsai-2-27B-Q2_0.gguf');
+  const model25Path = path.join(tmpDir, 'Ternary-Bonsai-2.5-27B-Q2_0.gguf');
+  fs.writeFileSync(model2Path, 'gguf2');
+  fs.writeFileSync(model25Path, 'gguf25');
+
+  const extractDir = path.join(tmpDir, 'runtime', 'extract');
+  fs.mkdirSync(extractDir, { recursive: true });
+  fs.mkdirSync(path.join(tmpDir, 'ai-addons', 'cuda', 'python'), { recursive: true });
+  fs.writeFileSync(path.join(extractDir, 'llama-cli'), 'cli');
+  const serverPath = path.join(extractDir, 'llama-server');
+  fs.writeFileSync(serverPath, 'srv');
+  const serverBytes = fs.readFileSync(serverPath);
+
+  let model2State = { status: 'ready', setupComplete: true, installed: true, valid: true };
+  const chatThreadStore = createChatThreadStore({ app: { getPath: () => tmpDir }, path, fs });
+  const handlers = new Map();
+  const service = createHistoryQaService({
+    app: { getPath: () => tmpDir },
+    path,
+    fs,
+    platform: 'linux',
+    arch: 'x64',
+    pinnedLinuxServer: {
+      runtimeId: 'llama-cpp-b12631-linux-x64-cuda-12.8',
+      sha256: createHash('sha256').update(serverBytes).digest('hex'),
+      sizeBytes: serverBytes.length,
+    },
+    pythonConfig: { backendPath: path.join(tmpDir, 'backend') },
+    getBackendModuleArgs: (mod, args) => ['-m', mod, ...args],
+    getAiAddonRuntimeOptions: (opts) => opts || {},
+    checkAiAddonSetupStatus: async (opts = {}) => {
+      const id = opts.summaryModelId || 'qwen3.5-9b-q4-k-m';
+      const isLegacy = id === 'bonsai-2-27b-q2-0';
+      const summaryEntry = isLegacy
+        ? {
+            status: model2State.status,
+            setupComplete: model2State.setupComplete,
+            modelId: id,
+            cache: { installed: model2State.installed, valid: model2State.valid },
+            runtimeCache: {
+              valid: true,
+              runtimeDir: path.dirname(extractDir),
+              runtimeArtifact: { id: 'llama-cpp-b12631-linux-x64-cuda-12.8' },
+            },
+          }
+        : {
+            status: 'ready',
+            setupComplete: true,
+            modelId: id,
+            cache: { installed: true, valid: true },
+            runtimeCache: {
+              valid: true,
+              runtimeDir: path.dirname(extractDir),
+              runtimeArtifact: { id: 'llama-cpp-b12631-linux-x64-cuda-12.8' },
+            },
+          };
+      return {
+        features: { summary: summaryEntry },
+        summaryLibrary: {
+          defaultModelId: 'bonsai-2.5-27b-q2-0',
+          models: [
+            {
+              modelId: 'bonsai-2-27b-q2-0',
+              installed: model2State.installed,
+              setupComplete: model2State.setupComplete,
+              status: model2State.status,
+            },
+            {
+              modelId: 'bonsai-2.5-27b-q2-0',
+              installed: true,
+              setupComplete: true,
+              status: 'ready',
+            },
+          ],
+        },
+      };
+    },
+    getSummaryArtifactForPlatform: (id, p, a) => getSummaryArtifactForPlatform(id, p, a),
+    getSummaryRuntimeArtifactForPlatform: () => ({ id: 'llama-cpp-b12631-linux-x64-cuda-12.8' }),
+    getModelById: (feature, id) => getModelById(feature, id),
+    getRetiredSummaryModelById: (id) => getRetiredSummaryModelById(id),
+    getSummaryArtifactPath: (_dir, artifact) => (artifact.modelId === 'bonsai-2-27b-q2-0' ? model2Path : model25Path),
+    getSummaryRuntimeDir: () => path.dirname(extractDir),
+    buildSummaryRuntimeEnv: () => ({}),
+    resolveCudaStatusForTranscription: async () => ({
+      statusCode: 'ready',
+      installed: true,
+      deviceAvailable: true,
+      runtimeLoadable: true,
+      missingLibraries: [],
+      matchedProfile: 'cuda12',
+    }),
+    historySearchService: {
+      getGeneration: () => 1,
+      enqueueOperation: (action) => action(),
+      retainProcessUntilExit: () => {},
+      getIndexPath: () => path.join(tmpDir, 'search.sqlite'),
+      async ensureSynced() { return { synced: true }; },
+    },
+    chatThreadStore,
+    enqueueAiComputeAction: (fn) => fn(),
+    allocateLoopbackPort: async () => 45124,
+    probeServerHealth: async () => true,
+    spawnServerProcess: () => {
+      const proc = createFakeProcess();
+      proc.pid = 4243;
+      return proc;
+    },
+    spawnTrackedPython: () => {
+      const proc = createFakeProcess();
+      process.nextTick(() => {
+        proc.stdout.emit('data', Buffer.from(JSON.stringify({
+          status: 'answered',
+          chatMode: 'general',
+          answerMarkdown: 'OK',
+          citations: [],
+        })));
+        proc.emit('close', 0);
+      });
+      return proc;
+    },
+    collectPythonProcessOutput(python) {
+      let stdout = '';
+      let stderr = '';
+      python.stdout.on('data', (d) => { stdout += String(d); });
+      python.stderr.on('data', (d) => { stderr += String(d); });
+      return {
+        getStdout: () => stdout,
+        getStderr: () => stderr,
+        assertStdoutWithinLimit() {},
+      };
+    },
+    terminateProcessBestEffort: async (proc) => {
+      if (proc && typeof proc.kill === 'function') {
+        proc.kill('SIGTERM');
+      }
+    },
+  });
+  service.registerIpc({ handle: (ch, fn) => handlers.set(ch, fn) });
+
+  // Create a thread while legacy bonsai-2-27b-q2-0 is ready.
+  const created = await handlers.get('create-chat-thread')({}, { modelId: 'bonsai-2-27b-q2-0', scope: { type: 'none' } });
+  assert.equal(created.thread.modelId, 'bonsai-2-27b-q2-0');
+
+  // Transient/repair-needed ineligibility (installed: true, valid: false, status: 'error')
+  // while bonsai-2.5-27b-q2-0 is also installed must not overwrite thread.modelId.
+  model2State = { status: 'error', setupComplete: false, installed: true, valid: false };
+
+  const blockedElig = await handlers.get('get-history-qa-eligibility')({}, { modelId: 'bonsai-2-27b-q2-0' });
+  assert.equal(blockedElig.eligible, false);
+  assert.equal(blockedElig.modelId, 'bonsai-2-27b-q2-0');
+  assert.match(blockedElig.reason, /Install or repair/i);
+  assert.equal(Object.hasOwn(blockedElig, 'modelInstalled'), false);
+
+  await assert.rejects(
+    () => handlers.get('ask-history')({}, {
+      threadId: created.thread.id,
+      modelId: 'bonsai-2-27b-q2-0',
+      question: 'Still broken?',
+    }),
+    /Install or repair/i,
+  );
+  const persistedBeforeUninstall = await chatThreadStore.getThread(created.thread.id);
+  assert.equal(persistedBeforeUninstall.modelId, 'bonsai-2-27b-q2-0');
+
+  // Draft thread with broken retired modelId must reject without creating a thread.
+  await assert.rejects(
+    () => handlers.get('ask-history')({}, {
+      threadModelId: 'bonsai-2-27b-q2-0',
+      scope: { type: 'none' },
+      question: 'Draft broken?',
+    }),
+    /Invalid Chat model selection/,
+  );
+  assert.equal((await chatThreadStore.listThreads()).length, 1);
+
+  // Once bonsai-2-27b-q2-0 is uninstalled, eligibility and existing thread migrate cleanly.
+  model2State = { status: 'notConfigured', setupComplete: false, installed: false, valid: false };
+  const migratedElig = await handlers.get('get-history-qa-eligibility')({}, { modelId: 'bonsai-2-27b-q2-0' });
+  assert.equal(migratedElig.eligible, true);
+  assert.equal(migratedElig.modelId, 'bonsai-2.5-27b-q2-0');
+
+  const migratedTurn = await handlers.get('ask-history')({}, {
+    threadId: created.thread.id,
+    modelId: 'bonsai-2-27b-q2-0',
+    question: 'Now uninstalled',
+  });
+  assert.equal(migratedTurn.thread.modelId, 'bonsai-2.5-27b-q2-0');
+  assert.equal(migratedTurn.thread.messages.at(-1).modelId, 'bonsai-2.5-27b-q2-0');
+
+  await assert.rejects(
+    () => handlers.get('ask-history')({}, {
+      threadModelId: 'bonsai-2-27b-q2-0',
+      scope: { type: 'none' },
+      question: 'Draft after uninstall?',
+    }),
+    /Invalid Chat model selection/,
+  );
+
+  await service.unloadModel('test_cleanup');
 });

@@ -8,15 +8,17 @@ Linux Speakrs and Summaries & Chat are CUDA-only, explicit setup paths: no CPU, 
 
 v2.10 added optional English-only Parakeet with pinned runtime/model/VAD integrity
 checks and managed CUDA admission (Whisper remains the default; Parakeet has no
-CPU/cloud fallback), plus confirmed transcript-language Qwen summaries. v3.0 and
-v3.1 add local SQLite FTS5 History search (no AI add-on required), `.srt`/`.vtt`
-subtitle exports, differential AppImage updates, streaming grounded Chat, 11
-recording tags with dedicated summary templates, non-destructive speaker naming
-with voice previews, and the multi-model Summaries & Chat library (Qwen3.5 9B/4B
-and Gemma 4 E4B/12B; Inkling 2 Mini remains gated pending compatible runtimes).
+CPU/cloud fallback), plus confirmed transcript-language Qwen summaries. v3.0–v3.2
+add local SQLite FTS5 History search (no AI add-on required), `.json`/`.srt`/`.vtt`
+exports, differential AppImage updates, streaming 3-tier Chat with optional
+recording-free General chat, 11 recording tags with an always-available Summary
+format selector, non-destructive speaker naming with ≥5-second voice samples,
+and a 10-model Summaries & Chat library across Compact/Balanced/High-Capability
+tiers on unified `llama.cpp` `b12631` CUDA 12.8 (device-gated by detected VRAM).
 See the [v3.0 notes](../releases/v3.0.0.md),
-[v3.0 qualification](../development/V3_0_QUALIFICATION.md), and
-[v3.1 qualification](../development/V3_1_QUALIFICATION.md).
+[v3.0 qualification](../development/V3_0_QUALIFICATION.md),
+[v3.1 qualification](../development/V3_1_QUALIFICATION.md), and
+[v3.2 qualification](../development/V3_2_QUALIFICATION.md).
 The support tiers below are unchanged.
 
 Friend hardware evidence uses [tests/manual/linux-experimental-beta-checklist.md](../../tests/manual/linux-experimental-beta-checklist.md). Automated packaging tests do not count as distro validation.

@@ -260,7 +260,12 @@ let summaryDeviceMemorySnapshot = null;
 let summaryDeviceMemoryReadAt = 0;
 let summaryWindowsGpuCompatibility = null;
 
-async function getSummaryDeviceMemory({ live = false } = {}) {
+async function getSummaryDeviceMemory({ live = false, fresh = false } = {}) {
+  if (fresh) {
+    // A shared probe may have sampled VRAM before the model process exited.
+    if (summaryDeviceMemoryProbe) await summaryDeviceMemoryProbe;
+    if (isQuitCommitted()) return null;
+  }
   const systemTotalBytes = os.totalmem();
   // Free memory is a transient, conservative reading (it may exclude reclaimable cache).
   const systemAvailableBytes = live ? os.freemem() : null;
@@ -283,8 +288,9 @@ async function getSummaryDeviceMemory({ live = false } = {}) {
   if (process.platform === 'darwin') {
     return withSystemMemory({ totalBytes: systemTotalBytes, availableBytes: null });
   }
-  if (!live && Date.now() - summaryDeviceMemoryReadAt < 30000) {
-    return withSystemMemory(summaryDeviceMemorySnapshot && { totalBytes: summaryDeviceMemorySnapshot.totalBytes });
+  if (!live && !fresh && Date.now() - summaryDeviceMemoryReadAt < 30000) {
+    const snapshot = summaryDeviceMemorySnapshot;
+    return withSystemMemory(snapshot && { ...snapshot, availableBytes: null });
   }
   if (!summaryDeviceMemoryProbe) {
     const candidates = process.platform === 'win32'
@@ -292,8 +298,9 @@ async function getSummaryDeviceMemory({ live = false } = {}) {
         process.env.SystemRoot && path.join(process.env.SystemRoot, 'System32', 'nvidia-smi.exe'),
         process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'NVIDIA Corporation', 'NVSMI', 'nvidia-smi.exe'),
       ]
-      : ['/usr/bin/nvidia-smi'];
-    const executable = candidates.find((candidate) => candidate && fs.existsSync(candidate));
+      : ['/usr/bin/nvidia-smi', '/usr/local/bin/nvidia-smi', '/opt/cuda/bin/nvidia-smi'];
+    const executable = candidates.find((candidate) => candidate && fs.existsSync(candidate))
+      || (process.platform === 'linux' ? 'nvidia-smi' : null);
     if (!executable) {
       summaryDeviceMemorySnapshot = null;
       summaryDeviceMemoryReadAt = Date.now();
@@ -301,16 +308,16 @@ async function getSummaryDeviceMemory({ live = false } = {}) {
     }
     summaryDeviceMemoryProbe = new Promise((resolve) => {
       execFile(executable, ['--query-gpu=index,uuid,memory.total,memory.free', '--format=csv,noheader,nounits'], {
-        timeout: 3000, windowsHide: true,
+        timeout: 10000, windowsHide: true,
       }, (error, stdout) => {
         summaryDeviceMemorySnapshot = error ? null : parseNvidiaMemory(stdout, process.env.CUDA_VISIBLE_DEVICES);
-        summaryDeviceMemoryReadAt = Date.now();
+        summaryDeviceMemoryReadAt = summaryDeviceMemorySnapshot ? Date.now() : 0;
         resolve(summaryDeviceMemorySnapshot);
       });
     }).finally(() => { summaryDeviceMemoryProbe = null; });
   }
   const snapshot = await summaryDeviceMemoryProbe;
-  return withSystemMemory(live ? snapshot : snapshot && { totalBytes: snapshot.totalBytes });
+  return withSystemMemory(live || !snapshot ? snapshot : { ...snapshot, availableBytes: null });
 }
 
 function spawnSummaryPython(args, options) {
@@ -532,6 +539,9 @@ function markQuitCommitted() {
 function clearQuitCommitted() {
   quitCommitted = false;
   pendingUpdateInstall = false;
+  if (updaterService && typeof updaterService.cancelPendingInstall === 'function') {
+    updaterService.cancelPendingInstall();
+  }
 }
 
 function abortInFlightAiSetup() {
@@ -903,6 +913,8 @@ aiAddonIpc = createAiAddonIpc({
   getCachedCudaStatus,
   resolveCudaStatusForTranscription,
   getSummaryDeviceMemory,
+  getResidentSummaryModelState: () => historyQaService?.getModelState(),
+  releaseSummaryModel,
   runExclusiveSummaryMutation: enqueueGpuResourceActionWithUnload,
   buildSummaryArgs,
   summarizeDiarizationError,
@@ -1222,7 +1234,7 @@ function buildManagedPythonModuleArgs(moduleName, extraArgs = [], managedSitePac
   ];
 }
 
-function buildSummaryArgs({ meetingId, transcriptPath, runtimeDir, modelPath, outputJson, outputMarkdown, speakersJsonPath, profile, modelLabel, modelId, transcriptLanguage, sourceTranscriptHash, tag = null, speakerNames, validateRuntime = false, inferenceDescriptor }) {
+function buildSummaryArgs({ meetingId, transcriptPath, runtimeDir, modelPath, outputJson, outputMarkdown, speakersJsonPath, profile, modelLabel, modelId, transcriptLanguage, sourceTranscriptHash, tag = null, template, speakerNames, validateRuntime = false, inferenceDescriptor }) {
   const args = [
     '--meeting-id', meetingId,
     '--runtime-dir', runtimeDir,
@@ -1249,6 +1261,9 @@ function buildSummaryArgs({ meetingId, transcriptPath, runtimeDir, modelPath, ou
     }
     if (tag) {
       args.push('--tag', String(tag));
+    }
+    if (template) {
+      args.push('--template', template);
     }
   }
 

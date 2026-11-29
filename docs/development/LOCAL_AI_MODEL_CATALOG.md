@@ -15,12 +15,14 @@ The installed `qwen3.5-9b-q4-k-m` model has bounded local synthetic evidence for
 `en/es/fr/de/zh/ja/it/pa/hi/ko/pt`, including Chinese and Panjabi script cases.
 See [the recorded checks and limits](V2_10_SUMMARY_QUALIFICATION.md).
 `src/summary-language-policy.js` owns eligibility and policy revision
-(`summary-language-v3`); add-on status exposes it without inference or downloads.
-`qwen3.5-4b-q4-k-m` is installable for local Chat, while its summary languages
-remain gated pending qualification. Gemma 4 E4B and 12B offer English summaries
-on Apple Silicon after the [v3.1 checks](V3_1_QUALIFICATION.md). Other Gemma
-language and platform combinations remain gated. Existing platform runtime
-admission still applies.
+(`summary-language-v4`); add-on status exposes it without inference or downloads.
+`qwen3.5-4b-q4-k-m`, Bonsai 2 (`9B`), Bonsai 2.5 (`27B`), Ministral 3 14B, Gemma 4 26B-A4B,
+Qwen 3.8 27B, and Inkling 2 Mini support local Chat after the device passes
+32k setup. Their summary languages require separate native qualification.
+Gemma 4 E4B and 12B
+offer English summaries on Apple Silicon after the [v3.1 checks](V3_1_QUALIFICATION.md).
+Other Gemma language and platform combinations remain gated. Existing platform
+runtime admission still applies.
 Generation requires transcript-language confirmation tied to its hash; chunk,
 merge and repair share that language, and the selected local model checks prose
 language before committing sidecars.
@@ -30,7 +32,7 @@ language before committing sidecars.
 - Keep AvaNevis local-only: no cloud diarization, cloud summarization, telemetry, or background uploads.
 - Summary model and runtime downloads must be explicit user-triggered setup actions.
 - Speaker diarization setup must be explicit and stays under Electron `userData`. Speakrs 0.7 uses direct model files at an immutable upstream revision; pyannote uses its managed Python dependencies and Hugging Face cache.
-- Speaker diarization is accelerator-only: Windows uses CUDA; macOS uses Apple Silicon CoreML for Speakrs or PyTorch Metal/MPS for pyannote. Linux is Speakrs-only, CUDA-only on x86_64 after the accepted managed CUDA 12 preflight, and has no CPU fallback. Pyannote is not a Linux product option. Linux Summaries & Chat (Qwen3.5 and Gemma 4; Inkling 2 Mini gated) are CUDA-only and remain unavailable unless managed CUDA 12 admission, pinned runtime/model integrity, and platform gates pass. Linux Speakrs 0.7 requires the same live managed CUDA 12 admission before native inference.
+- Speaker diarization is accelerator-only: Windows uses CUDA; macOS uses Apple Silicon CoreML for Speakrs or PyTorch Metal/MPS for pyannote. Linux is Speakrs-only, CUDA-only on x86_64 after the accepted managed CUDA 12 preflight, and has no CPU fallback. Pyannote is not a Linux product option. Linux Summaries & Chat are CUDA-only and require managed CUDA 12 admission and pinned runtime/model integrity checks. Linux Speakrs 0.7 requires the same live managed CUDA 12 admission before native inference.
 - Setup downloads must emit redacted progress, support cancellation, clean partial `.download` files, and preserve any previously valid install when cancellation happens during validation. Redaction must cover bearer tokens, legacy `Authorization: token ...`, `token=` / `access_token=` / `api_key=` query parameters, `X-Api-Key`, and URL credentials.
 - Pin every downloadable summary model and runtime artifact by immutable URL, filename, and SHA-256 checksum.
 - Summary model/runtime download URLs must use HTTPS and an allowed artifact host. The allowlist is derived from catalog **download-related** keys only (`downloadUrl`, `url`, `indexUrl`, `extraIndexUrls`) plus known GitHub/Hugging Face/PyPI redirect hosts listed explicitly in `DOWNLOAD_REDIRECT_HOSTS` (`src/ai-addon/download-helpers.js`). `licenseUrl` / `releaseUrl` / docs links must not expand the allowlist. Do **not** wildcard `*.hf.co` / `*.huggingface.co`; when HF/Xet rotates CDN subdomains, add the new host to that set. HF-hosted summary models normally download via bundled Python `huggingface_hub` HTTP (bypassing the JS allowlist) and still require pinned SHA-256 verification. Arbitrary HTTPS hosts remain blocked.
@@ -43,39 +45,85 @@ language before committing sidecars.
 
 ### Summaries & Chat model library
 
-The two Qwen3.5 weights retain their existing pins. Gemma 4 E4B and 12B use the
-official ggml-org instruction-tuned `Q4_0` weights and a 32,768-token context.
-The pinned upstream repositories publish that quantization, with download sizes
-of 4,590,807,392 and 7,219,673,216 bytes respectively. Only text weights are used.
+The catalog is organized into three hardware tiers (`Compact`, `Balanced`, and
+`High-Capability`) so Settings stays scannable across 10 curated models:
 
-Gemma uses `b12606` on macOS arm64 and Windows x64 CUDA and the ai-dock CUDA
-12.8 x64 `v1.0.0` build on Linux. Qwen retains its qualified runtime pins
-while the library shares each runtime version among compatible models. Existing
-private runtimes remain readable until verified adoption. Check the hardware
-results and remaining gates in the [v3.1 qualification record](V3_1_QUALIFICATION.md).
+- **Compact:** `qwen3.5-4b-q4-k-m` (2.74 GB) and Prism ML `bonsai-2-9b-q2-0`
+  (`prism-ml/Ternary-Bonsai-2-9B-gguf` `Q2_0`, 2,556,640,128 bytes).
+- **Balanced:** `qwen3.5-9b-q4-k-m` (5.68 GB, default), official ggml-org
+  `gemma-4-e4b` (`Q4_0`, 4,590,807,392 bytes) and `gemma-4-12b` (`Q4_0`,
+  7,219,673,216 bytes), Prism ML `bonsai-2.5-27b-q2-0`
+  (`prism-ml/Ternary-Bonsai-2.5-27B-GGUF` `Q2_0`, 7,673,194,848 bytes; replaces
+  `bonsai-2-27b-q2-0`, which remains usable for existing installs until removed
+  and migrates uninstalled Chat threads), and
+  Mistral AI `ministral-3-14b` (`unsloth/Ministral-3-14B-Instruct-2512-GGUF`
+  `Q4_K_M`, 8,239,067,840 bytes).
+- **High-Capability:** official ggml-org `gemma-4-26b-a4b` (`Q4_0`,
+  14,618,145,824 bytes), `qwen3.8-27b` (`unsloth/Qwen3.8-27B-GGUF` `UD-Q4_K_M`,
+  16,564,259,744 bytes), and `inkling-2-mini` (`IQ4_NL`, 17,627,940,768 bytes).
 
-Inkling 2 Mini uses the official ggml-org `IQ4_NL` pin. Each platform gate
-requires a distributable runtime that includes both initial support and the
-loop-layer scale fix, plus native validation with the pinned 32,768-token context.
-The newest numbered release checked, `b12608`, predates the fix. Apple Silicon
-source-build evidence and the separate Windows and Linux CUDA blockers are in
-the [v3.1 qualification record](V3_1_QUALIFICATION.md). Working-memory figures
-remain planning estimates until measured on representative supported hosts.
+Bonsai 2 (`9B` — the smallest tier available upstream; Bonsai 2.5 shipped at `27B`
+only) and Bonsai 2.5 (`27B`) use stock `Q2_0` on upstream `llama.cpp b12631`
+(while `PTQ1_0`, `PQ2_0`, and `-mtp` speculative variants target the custom
+`PrismML-Eng/llama.cpp` fork). Both Bonsai models (`2 9B` and `2.5 27B`) and
+`qwen3.8-27b` pass `--reasoning off`,
+`--reasoning-effort none`, and `--reasoning-budget 0` to preserve output tokens
+for structured responses, whereas `inkling-2-mini` on `b12631` passes
+`--reasoning auto`, `--reasoning-effort minimal`, and `--reasoning-budget 256`
+(with `[Start thinking]...[End thinking]` output stripping).
+The catalog uses text weights with a 32,768-token context window. Memory tiers
+are advisory, Linux CUDA fit uses measured allocation floors for Bonsai 2
+`9B`, legacy `bonsai-2-27b-q2-0`, and `bonsai-2.5-27b-q2-0` (`9,550 MiB` at
+32k on `b12631`), and Apple Silicon fit for `bonsai-2.5-27b-q2-0` uses its
+measured `b12631` Metal 32k peak RSS floor (`10,332,700,672` B / `9.62 GiB` in
+`src/ai-addon-state.js`, alongside its `16 GiB` advisory unified tier). The
+[qualification record](V3_2_QUALIFICATION.md) lists verified pins,
+measurements and platform checks.
+
+Gemma 4 E4B and 12B use official `ggml-org/llama.cpp` `b12631` on macOS
+arm64 Metal, Windows x64 CUDA 12.4, and Linux x64 CUDA 12.8. Windows 11
+RTX 4070 32k runtime comparisons and their limits are recorded in the
+[qualification record](V3_2_QUALIFICATION.md).
+Bonsai 2 (`9B`), Bonsai 2.5 (`27B`), Ministral 3 14B, Gemma 4 26B-A4B, Qwen 3.8 27B, and
+Inkling 2 Mini share the official `b12631` runtime across Windows, macOS, and
+Linux. Qwen3.5 retains its qualified runtime pins (`b9173` on Windows/macOS,
+ai-dock `v0.3.0` on Linux) for zero-redownload continuity while the library
+shares each runtime version among compatible models. Existing private runtimes
+remain readable until verified adoption. Check the hardware results and
+remaining gates in the [v3.1 qualification record](V3_1_QUALIFICATION.md) and
+[v3.2 qualification record](V3_2_QUALIFICATION.md).
+
+Inkling 2 Mini uses the official ggml-org `IQ4_NL` pin and is wired to the
+shared `b12631` runtime (20 commits ahead of the loop-layer scale fix
+`690b87d8`) with 32,768-token context, bounded minimal-reasoning `b12631`
+settings (`--reasoning auto`, `--reasoning-effort minimal`,
+`--reasoning-budget 256`), `check_summary_language` reasoning-budget token
+headroom (`96 + min(reasoningBudget, 512)`), and truncated single-line CLI
+prompt-echo stripping (`17.88 GiB` peak RSS verified on Apple Silicon M4 Pro
+Metal 32k). The memory recommendation is 24 GiB VRAM or 32 GiB unified memory.
+Setup checks the device's reported memory and validates full GPU offload at 32k
+before enabling Chat. Working-memory recommendations remain advisory.
+[v3.2 qualification record](V3_2_QUALIFICATION.md)
 
 ### Linux Qwen and Gemma 4 summary runtime pins
 
-The active Linux Qwen summary lane uses the catalog entry
+The active Linux Qwen3.5 summary lane uses the catalog entry
 `llama-cpp-v0.3.0-linux-x64-cuda-12.8`: ai-dock's MIT llama.cpp v0.3.0
-CUDA 12.8 amd64 release, and the Linux Gemma 4 lane uses
-`llama-cpp-v1.0.0-linux-x64-cuda-12.8` (ai-dock's v1.0.0 CUDA 12.8 amd64
-release), both paired with the pinned NVIDIA CUDA runtime and NCCL wheels.
+CUDA 12.8 amd64 release paired with the pinned NVIDIA CUDA runtime and NCCL
+wheels. The NCCL wheel is used only by the legacy Linux Qwen3.5 summary
+runtime and carries the NVIDIA Software License Agreement at
+`nvidia/nccl/lib/LICENSE.txt`. The Linux Gemma 4 and v3.2 shared
+summary lane uses `llama-cpp-b12631-linux-x64-cuda-12.8`: official
+`ggml-org/llama.cpp` `b12631` Ubuntu CUDA 12.8 x64 paired with its official
+`cudart-llama-b12631-bin-ubuntu-cuda-12.8-x64.tar.gz` archive (`libcudart.so.12`,
+`libcublas.so.12`, `libcublasLt.so.12`; no NCCL dependency). The Windows
+`b12631` candidate pairs with `cudart-llama-bin-win-cuda-12.4-x64.zip`.
+Both official CUDA archives are covered by the
+[NVIDIA CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html).
 The release archives, wheel sizes, SHA-256 values, extracted regular-file pins,
-and license links live in `src/ai-addon-state.js` and the v2.9 / v3.1
-qualification records. The NCCL wheel's applicable notice is
-`nvidia/nccl/lib/LICENSE.txt`. NCCL is kept with the summary runtime rather than broadened into the
-Task 2 transcription runtime catalog. Linux status stays `unsupported` unless
-the managed CUDA 12 admission, all local artifact checks, and native hardware
-qualification pass.
+and license links live in `src/ai-addon-state.js` and the v2.9 / v3.1 / v3.2
+qualification records. Linux requires managed CUDA 12 admission and local
+artifact verification before setup or compute.
 
 ## Runtime Cache Locations
 
@@ -143,7 +191,7 @@ inference smoke record.
 4. Keep runtime archive URLs under trusted release hosts covered by the setup download host allowlist; setup rejects unallowed hosts even when SHA-256 metadata exists.
 5. Keep `executableName` (`llama-cli`) and `serverExecutableName` (`llama-server`) aligned with the extracted layout under `ai-addons/runtimes/llama-cpp/<runtime-id>/extract/` so Windows DLLs, Linux `.so` libraries, and macOS dylibs remain beside the executables. Shared runtimes are reused across models pinned to the same runtime ID.
 6. For ZIP and `tar.gz` archives, keep extraction paths relative and safe; shared validation lives in `src/ai-addon-archive-helpers.js`. On-disk runtime archives extract off the main thread (`src/ai-addon-zip-extractor-worker.js` on Windows, `src/ai-addon-tar-extractor-worker.js` on macOS/Linux). Setup creates the extraction directory and rejects unsafe or unparseable archive entries before extraction.
-7. Confirm the pinned runtime supports the non-interactive CLI flags used by setup/generation (`--no-warmup`, `--single-turn`, `--simple-io`, and the model's reasoning flag) and `llama-server` loopback flags (`--no-webui`, `--parallel 1`, `--reasoning off`, `LLAMA_API_KEY` env) before changing runtime pins.
+7. Confirm the pinned runtime supports the non-interactive CLI flags used by setup/generation (`--no-warmup`, `--single-turn`, `--simple-io`, and the model's reasoning flags) and `llama-server` loopback flags (`--no-webui`, `--parallel 1`, `--reasoning off|auto`, optional `--reasoning-effort`, optional `--reasoning-budget`, `LLAMA_API_KEY` env) before changing runtime pins.
 8. Run `npm test` and `npm run test:python`.
 
 ## Validation Checklist

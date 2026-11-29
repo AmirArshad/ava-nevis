@@ -533,3 +533,165 @@ def test_custom_speaker_labels_without_words_do_not_count_as_speech():
     labels = "Alexandra Rivera:\n[00:01] Benjamin Martin:\n[00:05 - 00:09] Dr. Li: ... 42"
     assert not transcript_chunk_has_speech(labels)
     assert transcript_chunk_has_speech(labels + "\nMorgan: Approved calibration yesterday.")
+
+
+def test_summary_runner_uses_format_override_and_preserves_recording_tag(tmp_path, monkeypatch):
+    from backend.summaries import summary_runner
+
+    transcript = tmp_path / 'recording.md'
+    transcript.write_text('[00:00] Hello', encoding='utf-8')
+    monkeypatch.setattr(summary_runner, 'resolve_llama_runtime', lambda **kwargs: {})
+
+    def summarize(**kwargs):
+        assert kwargs['tag'] == 'brainstorm'
+        return {'summary': 'Overview', 'problem_or_goal': [{'goal': 'Ship release'}]}
+
+    monkeypatch.setattr(summary_runner, 'generate_summary_from_segments', summarize)
+    result = summary_runner.generate_summary(
+        meeting_id='recording',
+        transcript_path=str(transcript),
+        runtime_dir='runtime',
+        model_path='model.gguf',
+        tag='meeting',
+        template='brainstorm',
+    )
+
+    assert result['metadata']['tag'] == 'meeting'
+    assert result['metadata']['template'] == 'brainstorm'
+    markdown = render_summary_markdown(result['summary'], result['metadata'])
+    assert '**Tag:** Meeting' in markdown
+    assert '**Format:** Brainstorm' in markdown
+    assert 'Ship release' in markdown
+    assert '**Format:**' not in render_summary_markdown({'summary': 'Overview'}, {'tag': 'meeting', 'template': 'meeting'})
+    assert '**Format:**' not in render_summary_markdown({'summary': 'Overview'}, {'tag': None, 'template': 'other'})
+
+
+def test_summary_runner_untagged_format_selection_and_strict_validation(tmp_path, monkeypatch):
+    from backend.summaries import summary_runner
+
+    transcript = tmp_path / 'recording.md'
+    transcript.write_text('[00:00] Hello', encoding='utf-8')
+    monkeypatch.setattr(summary_runner, 'resolve_llama_runtime', lambda **kwargs: {})
+
+    def summarize(**kwargs):
+        assert kwargs['tag'] == 'interview'
+        return {'summary': 'Overview'}
+
+    monkeypatch.setattr(summary_runner, 'generate_summary_from_segments', summarize)
+    result = summary_runner.generate_summary(
+        meeting_id='recording',
+        transcript_path=str(transcript),
+        runtime_dir='runtime',
+        model_path='model.gguf',
+        tag=None,
+        template='interview',
+    )
+
+    assert result['metadata']['tag'] is None
+    assert result['metadata']['template'] == 'interview'
+    markdown = render_summary_markdown(result['summary'], result['metadata'])
+    assert '**Tag:**' not in markdown
+    assert '**Format:** Interview' in markdown
+
+    for bad_template in ('unknown', 'Interview', '', ' '):
+        with pytest.raises(ValueError):
+            summary_runner.generate_summary(
+                meeting_id='recording',
+                transcript_path=str(transcript),
+                runtime_dir='runtime',
+                model_path='model.gguf',
+                tag=None,
+                template=bad_template,
+            )
+
+
+def test_inkling_reasoning_auto_and_strip_model_reasoning():
+    from summaries.llama_runtime import build_llama_cli_args
+    from summaries.summary_pipeline import _strip_model_reasoning
+
+    assert _strip_model_reasoning("[Start thinking]\nplan\n[End thinking]\n\n{\"summary\": \"ok\"}") == '{"summary": "ok"}'
+    assert _strip_model_reasoning("[Start thinking]\nunclosed") == ""
+
+    auto_args = build_llama_cli_args(
+        {
+            "executable": "/tmp/llama-cli",
+            "modelPath": "/tmp/inkling.gguf",
+            "inference": {"disableThinking": False, "reasoningBudget": 256, "singleTurnOnly": True},
+        },
+        prompt_path="/tmp/prompt.txt",
+    )
+    assert auto_args[auto_args.index("--reasoning") + 1] == "auto"
+    assert auto_args[auto_args.index("--reasoning-budget") + 1] == "256"
+
+    off_args = build_llama_cli_args(
+        {
+            "executable": "/tmp/llama-cli",
+            "modelPath": "/tmp/qwen.gguf",
+            "inference": {"disableThinking": True, "reasoningBudget": 0, "singleTurnOnly": True},
+        },
+        prompt_path="/tmp/prompt.txt",
+    )
+    assert off_args[off_args.index("--reasoning") + 1] == "off"
+
+
+def test_render_summary_markdown_localizes_format_label():
+    from backend.summaries.language_labels import FORMAT_META_LABELS, LANGUAGE_LABELS, get_localized_labels
+
+    assert set(FORMAT_META_LABELS.keys()) == set(LANGUAGE_LABELS.keys())
+    for lang, expected in FORMAT_META_LABELS.items():
+        assert get_localized_labels(lang)["format"] == expected
+
+    es_md = render_summary_markdown(
+        {"summary": "Resumen breve."},
+        {"language": "es", "tag": "meeting", "template": "brainstorm"},
+    )
+    assert "**Formato:** Lluvia de ideas" in es_md
+
+    ja_md = render_summary_markdown(
+        {"summary": "短い要約。"},
+        {"language": "ja", "tag": "meeting", "template": "lecture"},
+    )
+    assert "**フォーマット:** 講義・学習" in ja_md
+
+
+def test_mid_body_start_thinking_quote_is_preserved_and_leading_blocks_stripped():
+    from summaries.summary_pipeline import _strip_model_reasoning, extract_json_object
+
+    quoted = '{"summary": "Speaker read [Start thinking] aloud before <think> note.", "topics": []}'
+    assert extract_json_object(quoted)["summary"] == "Speaker read [Start thinking] aloud before <think> note."
+
+    closed_then_unclosed = "<think>draft</think>\n   [Start thinking]\nstill going"
+    assert _strip_model_reasoning(closed_then_unclosed) == ""
+
+    closed_then_quoted = '<think>draft</think>\n{"summary": "Quoted [Start thinking] marker.", "topics": []}'
+    assert extract_json_object(closed_then_quoted)["summary"] == "Quoted [Start thinking] marker."
+
+
+def test_sanitize_prompt_control_tokens_strips_inkling_and_mistral_tokens():
+    from summaries.summary_pipeline import sanitize_prompt_control_tokens
+
+    tokens = (
+        "<|message_system|>",
+        "<|message_user|>",
+        "<|message_model|>",
+        "<|content_thinking|>",
+        "<|end_message|>",
+        "[Start thinking]",
+        "[End thinking]",
+        "[INST]",
+        "[/INST]",
+        "[SYSTEM_PROMPT]",
+        "[/SYSTEM_PROMPT]",
+        "[AVAILABLE_TOOLS]",
+        "[/AVAILABLE_TOOLS]",
+        "[TOOL_CALLS]",
+        "[TOOL_RESULTS]",
+        "[/TOOL_RESULTS]",
+        "<s>",
+        "</s>",
+    )
+    raw = "prefix " + " ".join(tokens) + " suffix"
+    cleaned = sanitize_prompt_control_tokens(raw)
+    for token in tokens:
+        assert token not in cleaned
+    assert "prefix" in cleaned and "suffix" in cleaned

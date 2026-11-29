@@ -50,14 +50,17 @@ The native picker returns the basename of one selected MP3, WAV or Opus file. Ma
 ### Summary language payload
 
 `generate-summary` requires `{ meetingId, transcriptLanguage,
-sourceTranscriptHash, profile? }`, with optional `modelId` constrained to an
-installed ready model. Main validates eligibility and the current on-disk transcript
-and reads the recording's authoritative `tag` from `meeting_manager get`;
-it passes `--language`, `--source-transcript-hash`, `--model-id`, and optional
-`--tag` to the local runner. Successful `ai.summary` metadata may add
+sourceTranscriptHash, profile?, template? }`, with optional `modelId` constrained
+to an installed ready model. Main validates eligibility and the current on-disk
+transcript and reads the recording's authoritative `tag` from `meeting_manager
+get`. It passes `--language`, `--source-transcript-hash`, `--model-id`, and
+optional `--tag` to the local runner. The optional `template` must be a canonical
+slug. Main passes it as `--template`, defaulting to the recording tag or `other`.
+Successful `ai.summary` metadata may add
 `language`, `languageSource` (`userConfirmed`), `modelId`,
 `languagePolicyVersion`, `tag` (canonical slug or `null` for untagged recordings),
-and `templateVersion`. Main passes the recording's speaker-name snapshot to
+`template` (the format used), and `templateVersion`. Choosing a format leaves the
+recording tag intact. Main passes the recording's speaker-name snapshot to
 the runner for attribution, and completed summary metadata stores
 `speakerNamesHash` alongside the transcript hash.
 Missing fields mean legacy/unconfirmed output. Channel names and preload export
@@ -70,23 +73,27 @@ shape are unchanged.
 An empty attempt ID represents a recording with no committed attempt ID.
 Ready `transcription-queue-state` jobs include `speakerCount` when speaker
 identification found speakers. Transcript exports with a meeting ID apply the
-current speaker names to Markdown, text, and subtitle output.
+current speaker names to Markdown, text, structured JSON (unless `includeSpeakers` is `false`), and subtitle output.
 
 ### Transcript & subtitle export
 
-`save-transcript-as` accepts `{ format, suggestedName, title?, content?, meetingId? }`, where `format` is one of `md`, `txt`, `srt`, or `vtt`, and sanitizes the dialog filename with `buildSafeSaveDialogDefaultPath` (`WINDOWS_RESERVED_FILE_BASENAME`, preserving dotted directories via `path.parse` / `path.win32.basename`). For `srt` and `vtt`, main verifies `meetingId` and compares the current on-disk Markdown SHA-256 with `sourceTranscriptHash` in the sidecar at `captionsPath`, falling back to `{audioStem}.captions.json` for legacy metadata. Export reports `CAPTIONS_MISSING` or `CAPTIONS_STALE` when timings are absent or stale and serializes valid cues via the shared `src/renderer/subtitle-export-helpers.js` UMD module. Summary Save As uses the title and summary from one read of the meeting selected when export starts and saves Markdown.
+`save-transcript-as` accepts `{ format, suggestedName, title?, content?, meetingId?, includeSpeakers?, useVoiceTags?, isPlainText? }`, where `format` is one of `md`, `txt`, `json`, `srt`, or `vtt`, and sanitizes the dialog filename with `buildSafeSaveDialogDefaultPath` (`WINDOWS_RESERVED_FILE_BASENAME`, preserving dotted directories when deriving legacy `{audioStem}.captions.json` via `resolveMeetingCaptionsSidecarPath` / `path.parse`). For `srt` and `vtt`, main verifies `meetingId` and compares the current on-disk Markdown SHA-256 with `sourceTranscriptHash` in the sidecar at `captionsPath`, falling back to `{audioStem}.captions.json` for legacy metadata. Export reports `CAPTIONS_MISSING` or `CAPTIONS_STALE` when timings are absent or stale and serializes valid cues via the shared `src/renderer/subtitle-export-helpers.js` UMD module. For `json`, main builds a schema-v1 (`avanevis-transcript`) structured document via `serializeTranscriptToJson` containing safe recording metadata, speaker-name mapping (unless `includeSpeakers: false`), Markdown and plain-text transcript with `sourceTranscriptHash`, optional validated caption cues (or `captions.available: false` with `missing`/`stale`/`invalid` status when absent or outdated without failing export), and completed summary metadata/content — enforcing `recordings` path-jail and non-symlink checks on all read files and omitting host filesystem paths from exported JSON. Summary Save As uses the title and summary from one read of the meeting selected when export starts and saves Markdown.
 
 ### Local History search & threaded Chat
 
-`history-search-service.js` owns the disposable SQLite FTS5 cache (`userData/search/history-index.sqlite`) and exposes `search-history` (debounced renderer search supporting optional `tags` filtering and returning BM25-ranked meetings with highlighted `snippetParts` and `[MM:SS]` timestamp jump coordinates), `rebuild-history-index`, and `get-history-index-status`. `history-qa-service.js` owns `userData/chat/threads.json` (`chat-thread-store.js`, where `scope` supports `{ type, meetingIds, dateFrom, dateTo, tags }`) and exposes `list-chat-threads`, `get-chat-thread`, `create-chat-thread`, `rename-chat-thread`, `delete-chat-thread`, `update-chat-thread-scope`, `get-history-qa-eligibility`, `get-history-qa-model-state`, `unload-history-qa-model`, `ask-history`, `cancel-history-qa`, plus renderer push listeners `onHistoryQaModelState` (`history-qa-model-state`) and `onHistoryQaProgress` (`history-qa-progress`). Recording creation/update payloads (`add-meeting`, `update-meeting`, `finalize-recording-transcription`, `start-import-audio`) accept optional canonical `tag` values validated symmetrically in main and Python (`meeting_manager.py`). The renderer renders Chat responses exclusively via bundled offline `marked` + strict-allowlist `DOMPurify` (`src/renderer/markdown-render-helpers.js`) and never sends bearer tokens, ports, or arbitrary file paths over IPC.
+`history-search-service.js` owns the disposable SQLite FTS5 cache (`userData/search/history-index.sqlite`) and exposes `search-history` (debounced renderer search supporting optional `tags` filtering and returning BM25-ranked meetings with highlighted `snippetParts` and `[MM:SS]` timestamp jump coordinates), `rebuild-history-index`, and `get-history-index-status`. `history-qa-service.js` owns `userData/chat/threads.json` (`chat-thread-store.js`, where `scope` supports `{ type, meetingIds, dateFrom, dateTo, tags }` with canonical `type` values `'all'`, `'selected_meetings'`, and `'none'` for General chat without recordings, while corrupt saved scopes still fail closed to `{ type: 'selected_meetings', meetingIds: [] }`) and exposes `list-chat-threads`, `get-chat-thread`, `create-chat-thread`, `rename-chat-thread`, `delete-chat-thread`, `update-chat-thread-scope`, `get-history-qa-eligibility`, `get-history-qa-model-state`, `unload-history-qa-model`, `ask-history`, `cancel-history-qa`, plus renderer push listeners `onHistoryQaModelState` (`history-qa-model-state`) and `onHistoryQaProgress` (`history-qa-progress`). Assistant messages retain `chatMode` (`'general'` / `'grounded'`) and grounded `retrievalMode` (`'direct_full'` / `'overview'` / `'targeted'`). Recording creation/update payloads (`add-meeting`, `update-meeting`, `finalize-recording-transcription`, `start-import-audio`) accept optional canonical `tag` values validated symmetrically in main and Python (`meeting_manager.py`). The renderer renders Chat responses exclusively via bundled offline `marked` + strict-allowlist `DOMPurify` (`src/renderer/markdown-render-helpers.js`) and never sends bearer tokens, ports, or arbitrary file paths over IPC.
 
 ### Summaries & Chat model library
 
 `get-ai-addon-status` includes `summaryLibrary` with the saved default,
 model-specific installation, fit, language, download and reclaimable storage,
-and total managed/shared storage. `set-default-summary-model` takes `{modelId}`.
-Summary setup, validation and removal take a catalog `modelId`. Removal also
-accepts `replacementModelId` when the default is being removed. Main owns all
+and total managed/shared storage. `set-default-summary-model` takes `{modelId,
+unloadLoadedModel?}`. Summary setup and validation take `{modelId?, profile?,
+unloadLoadedModel?}`; removal takes a catalog `modelId` and also accepts
+`replacementModelId` when the default is being removed. Passing
+`unloadLoadedModel: true` releases any resident local model before live VRAM
+probing; omitting it when free VRAM is blocked solely by AvaNevis's own loaded
+model rejects with structured `SUMMARY_MODEL_LOADED_IN_MEMORY`. Main owns all
 resolved paths and checks readiness before applying a default.
 
 `update-chat-thread-model` takes `{threadId, modelId}`. Null follows the shared

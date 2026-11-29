@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const https = require('node:https');
 const { PassThrough } = require('node:stream');
@@ -434,6 +435,8 @@ test('progress events preserve bounded byte counters', () => {
 
 test('download URL validation allows configured HTTPS hosts and expected redirects', () => {
   assert.equal(isAllowedDownloadUrl('https://github.com/ggml-org/llama.cpp/releases/download/b9173/runtime.zip'), true);
+  assert.equal(isAllowedDownloadUrl('https://api.github.com/repos/ggml-org/llama.cpp/releases/assets/778478489'), true);
+  assert.equal(isAllowedDownloadUrl('https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b12631'), false);
   assert.equal(isAllowedDownloadUrl('https://github.com/AmirArshad/meeting-transcriber/releases/download/speakrs-models-5d24ffe-r1/speakrs-models-5d24ffe-win32-x64-cuda.tar.gz'), true);
   assert.equal(isAllowedDownloadUrl('https://objects.githubusercontent.com/github-production-release-asset-2e65be/runtime.zip'), true);
   assert.equal(isAllowedDownloadUrl('https://release-assets.githubusercontent.com/github-production-release-asset/runtime.tar.gz'), true);
@@ -451,6 +454,39 @@ test('download URL validation allows configured HTTPS hosts and expected redirec
   assert.equal(isAllowedDownloadUrl('https://example.test/model.gguf'), false);
   assert.equal(isAllowedDownloadUrl('https://evil.hf.co/model.gguf'), false);
   assert.equal(isAllowedDownloadUrl('https://attacker.huggingface.co/model.gguf'), false);
+  assert.equal(isAllowedDownloadUrl('https://user:pass@github.com/ggml-org/llama.cpp/releases/download/b9173/runtime.zip'), false);
+  assert.equal(isAllowedDownloadUrl('https://token@api.github.com/repos/ggml-org/llama.cpp/releases/assets/778478489'), false);
+  assert.equal(isAllowedDownloadUrl('https://:pass@huggingface.co/unsloth/model/resolve/main/model.gguf'), false);
+  assert.equal(isAllowedDownloadUrl('https://api.github.com/repos/ggml-org/llama.cpp/releases/assets/778478489?access_token=abc'), false);
+  assert.equal(isAllowedDownloadUrl('https://api.github.com/repos/ggml-org/llama.cpp/releases/assets/778478489#fragment'), false);
+});
+
+test('downloadFile requests GitHub asset bytes and follows the allowlisted CDN redirect', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-release-asset-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const destinationPath = path.join(directory, 'runtime.tar.gz');
+  const assetUrl = 'https://api.github.com/repos/ggml-org/llama.cpp/releases/assets/778478489';
+  const cdnUrl = 'https://release-assets.githubusercontent.com/runtime.tar.gz';
+  const requests = [];
+  t.mock.method(https, 'get', (url, options, callback) => {
+    const isAssetRequest = url.href === assetUrl;
+    const response = new PassThrough();
+    response.statusCode = isAssetRequest ? 302 : 200;
+    response.headers = isAssetRequest ? { location: cdnUrl } : { 'content-length': '3' };
+    requests.push([url.href, options?.headers]);
+    process.nextTick(() => {
+      (callback || options)(response);
+      response.end(isAssetRequest ? undefined : 'abc');
+    });
+    return { setTimeout() {}, on() {}, destroy() {} };
+  });
+
+  await downloadFile({ url: assetUrl, destinationPath, expectedSizeBytes: 3 });
+  assert.deepEqual(requests, [
+    [assetUrl, { Accept: 'application/octet-stream', 'User-Agent': 'AvaNevis' }],
+    [cdnUrl, undefined],
+  ]);
+  assert.equal(fs.readFileSync(destinationPath, 'utf8'), 'abc');
 });
 
 test('downloadFile removes partial destination when request fails', async () => {
@@ -3704,6 +3740,34 @@ test('summary removal returns status using supplied Linux CUDA and device memory
   assert.equal(status.features.summary.availability.supported, true);
 });
 
+test('Linux device check reports compatible catalog models on nominal 12 GB VRAM', async () => {
+  const MiB = 1024 ** 2;
+  const status = await checkAiAddonSetupStatus({
+    userDataDir: '/tmp/AvaNevis', fsModule: createMemoryFs(), platform: 'linux', arch: 'x64',
+    cudaStatus: {
+      statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true,
+      missingLibraries: [], matchedProfile: 'cuda12',
+    },
+    deviceMemory: { totalBytes: 12282 * MiB, availableBytes: 12000 * MiB },
+  });
+  for (const modelId of ['qwen3.5-9b-q4-k-m', 'qwen3.5-4b-q4-k-m', 'gemma-4-e4b', 'gemma-4-12b']) {
+    const { fit } = status.summaryLibrary.models.find((model) => model.modelId === modelId);
+    assert.equal(fit.status, 'likely_fits', modelId);
+    assert.equal(fit.blocked, false, modelId);
+  }
+});
+
+test('cold managed Linux CUDA status reports checking', async () => {
+  const status = await checkAiAddonSetupStatus({
+    userDataDir: '/tmp/AvaNevis', fsModule: createMemoryFs(), platform: 'linux', arch: 'x64',
+    cudaStatus: null,
+    deviceMemory: { cudaStatusPending: true },
+  });
+  const { fit } = status.summaryLibrary.models.find((model) => model.modelId === DEFAULT_SUMMARY_MODEL_ID);
+  assert.equal(fit.status, 'runtime_checking');
+  assert.equal(fit.blocked, true);
+});
+
 test('runtime peak space uses pinned expanded size with a legacy fallback', () => {
   const { getSummaryRuntimePeakBytes } = require('../../src/ai-addon/manifest-store');
   assert.equal(getSummaryRuntimePeakBytes({ artifacts: [{ sizeBytes: 10, expandedBytes: 90 }, { sizeBytes: 20 }] }), 160);
@@ -3772,12 +3836,12 @@ test('stale notConfigured entries do not block shared runtime removal or reclaim
   assert.equal(afterRemove.summaryLibrary.sharedRuntimeBytes, 0);
 });
 
-test('getSharedSummaryRuntimeDir returns null for gated artifacts and status walks shared runtimes once', async () => {
+test('getSharedSummaryRuntimeDir handles unsupported architectures and status walks shared runtimes once', async () => {
   const { getSharedSummaryRuntimeDir, buildSummaryRuntimeEnv, getSummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
   const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
   const userDataDir = '/tmp/AvaNevis';
   assert.equal(getSharedSummaryRuntimeDir(userDataDir, null, AI_MODEL_CATALOG), null);
-  assert.equal(getSharedSummaryRuntimeDir(userDataDir, getSummaryArtifactForPlatform('inkling-2-mini', 'win32', 'x64', AI_MODEL_CATALOG), AI_MODEL_CATALOG), null);
+  assert.equal(getSharedSummaryRuntimeDir(userDataDir, getSummaryArtifactForPlatform('inkling-2-mini', 'darwin', 'x64', AI_MODEL_CATALOG), AI_MODEL_CATALOG), null);
 
   const fsModule = createMemoryFs();
   const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
@@ -3834,4 +3898,315 @@ test('verified shared runtime cleans up unreferenced legacy private runtime dire
   assert.equal(exclusiveCalls, 1);
   assert.equal(fsModule.existsSync(legacyRuntime), false);
   assert.equal(fsModule.existsSync(path.join(sharedRuntime, 'extract', 'llama-cli.exe')), true);
+});
+
+test('setupSummaryModel hands off fresh post-unload deviceMemory to final validateSummaryModel status', async () => {
+  const GiB = 1024 ** 3;
+  const fsModule = createMemoryFs();
+  const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  const userDataDir = '/tmp/AvaNevis';
+  let modelUnloaded = false;
+  let memoryReads = 0;
+
+  const status = await setupSummaryModel({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'summary-model',
+    fsModule,
+    catalog,
+    deviceMemory: { totalBytes: 12 * GiB, availableBytes: 5 * GiB },
+    getDeviceMemory: async () => {
+      memoryReads += 1;
+      return modelUnloaded
+        ? { totalBytes: 12 * GiB, availableBytes: 11 * GiB }
+        : { totalBytes: 12 * GiB, availableBytes: 5 * GiB };
+    },
+    downloader: async ({ url, destinationPath }) => {
+      fsModule.writeFileSync(destinationPath, url.endsWith('/runtime.zip') ? 'runtime archive\n' : 'checksum target\n');
+    },
+    extractor: async (_archive, extractDir) => {
+      fsModule.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'bin');
+    },
+    runExclusiveMutation: async (operation) => {
+      modelUnloaded = true;
+      return operation();
+    },
+    runtimeValidator: async () => ({ ok: true }),
+  });
+
+  assert.equal(status.features.summary.status, 'ready');
+  assert.equal(memoryReads, 1);
+  const entry = status.summaryLibrary.models.find((item) => item.modelId === 'summary-model');
+  assert.equal(entry.fit.availableMemoryBytes, 11 * GiB);
+});
+
+test('validateSummaryModel re-reads fresh deviceMemory after runtimeValidator finishes', async () => {
+  const GiB = 1024 ** 3;
+  const fsModule = createMemoryFs();
+  const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  const userDataDir = '/tmp/AvaNevis';
+  const artifact = getSummaryArtifactForPlatform('summary-model', 'win32', 'x64', catalog);
+  fsModule.writeFileSync(getSummaryArtifactPath(userDataDir, artifact), 'checksum target\n');
+  const runtimeExecutable = getSummaryRuntimeExecutablePath(userDataDir, artifact, catalog.summary.runtimeArtifacts['win32-x64']);
+  fsModule.writeFileSync(runtimeExecutable, 'bin');
+
+  let validated = false;
+  const status = await validateSummaryModel({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'summary-model',
+    fsModule,
+    catalog,
+    deviceMemory: { totalBytes: 12 * GiB, availableBytes: 2 * GiB },
+    getDeviceMemory: async () => (
+      validated
+        ? { totalBytes: 12 * GiB, availableBytes: 11 * GiB }
+        : { totalBytes: 12 * GiB, availableBytes: 2 * GiB }
+    ),
+    runtimeValidator: async () => {
+      validated = true;
+      return { ok: true };
+    },
+  });
+
+  assert.equal(status.features.summary.status, 'ready');
+  assert.equal(status.features.summary.fit.availableMemoryBytes, 11 * GiB);
+});
+
+test('setupSummaryModel uses getDeviceMemory for pre-check when static deviceMemory is omitted', async () => {
+  const GiB = 1024 ** 3;
+  const fsModule = createMemoryFs();
+  const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  catalog.summary.models[0].artifact.estimatedSizeBytes = 6 * GiB;
+  catalog.summary.models[0].artifact.platformArtifacts['win32-x64'].estimatedSizeBytes = 6 * GiB;
+  let downloads = 0;
+
+  await assert.rejects(
+    setupSummaryModel({
+      userDataDir: '/tmp/AvaNevis',
+      platform: 'win32',
+      arch: 'x64',
+      modelId: 'summary-model',
+      fsModule,
+      catalog,
+      getDeviceMemory: async () => ({ totalBytes: 4 * GiB, availableBytes: 3 * GiB }),
+      downloader: async () => {
+        downloads += 1;
+      },
+    }),
+    /more graphics memory/i,
+  );
+  assert.equal(downloads, 0);
+});
+
+test('validateSummaryRuntimeArtifact accepts qualified and candidate runtime pins', () => {
+  const { validateSummaryRuntimeArtifact } = require('../../src/ai-addon/manifest-store');
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  for (const [platform, arch] of [['darwin', 'arm64'], ['win32', 'x64'], ['linux', 'x64']]) {
+    const runtime = getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, 'gemma-4-e4b');
+    assert.equal(validateSummaryRuntimeArtifact(runtime), null);
+    const candidate = AI_MODEL_CATALOG.summary.b12631RuntimeArtifacts[`${platform}-${arch}`];
+    assert.equal(candidate.version, 'b12631');
+    assert.equal(validateSummaryRuntimeArtifact(candidate), null);
+    for (const archive of candidate.artifacts) {
+      assert.match(archive.downloadUrl, /^https:\/\/api\.github\.com\/repos\/ggml-org\/llama\.cpp\/releases\/assets\/\d+$/);
+    }
+  }
+  const legacyLinux = getSummaryRuntimeArtifactForPlatform('linux', 'x64', AI_MODEL_CATALOG, 'qwen3.5-9b-q4-k-m');
+  assert.equal(validateSummaryRuntimeArtifact(legacyLinux), null);
+  const missingNccl = structuredClone(legacyLinux);
+  missingNccl.artifacts = missingNccl.artifacts.filter((archive) => archive.kind !== 'nccl-wheel');
+  assert.match(validateSummaryRuntimeArtifact(missingNccl), /NCCL/);
+});
+
+test('validateSummaryRuntimeArtifact requires the audited Linux CUDA archive and library closure', () => {
+  const { validateSummaryRuntimeArtifact } = require('../../src/ai-addon/manifest-store');
+  const candidate = getSummaryRuntimeArtifactForPlatform('linux', 'x64', undefined, 'gemma-4-e4b');
+
+  const missingArchive = structuredClone(candidate);
+  missingArchive.artifacts = missingArchive.artifacts.filter((archive) => archive.kind !== 'cuda-runtime-archive');
+  missingArchive.requiredDynamicLibraries = [{ fileName: 'libm.so.6', source: 'system' }];
+  assert.match(validateSummaryRuntimeArtifact(missingArchive), /CUDA 12\.8 archive/);
+
+  const missingPin = structuredClone(candidate);
+  const cudaArchive = missingPin.artifacts.find((archive) => archive.kind === 'cuda-runtime-archive');
+  cudaArchive.requiredFiles = cudaArchive.requiredFiles.filter((file) => !file.path.endsWith('/libcublasLt.so.12'));
+  assert.match(validateSummaryRuntimeArtifact(missingPin), /libcublasLt\.so\.12/);
+
+  const wrongSource = structuredClone(candidate);
+  wrongSource.requiredDynamicLibraries.find((library) => library.fileName === 'libcudart.so.12').source = 'system';
+  assert.match(validateSummaryRuntimeArtifact(wrongSource), /libcudart\.so\.12/);
+
+  const missingDriver = structuredClone(candidate);
+  missingDriver.requiredDynamicLibraries = missingDriver.requiredDynamicLibraries.filter((library) => library.source !== 'nvidia-driver');
+  assert.match(validateSummaryRuntimeArtifact(missingDriver), /NVIDIA driver/);
+
+  assert.match(validateSummaryRuntimeArtifact({ ...candidate, commit: '0'.repeat(40) }), /NCCL/);
+});
+
+test('retired bonsai-2-27b-q2-0 is hidden on fresh profiles, stays valid when installed, blocks setup, and cleans up safely', async () => {
+  const { saveAiAddonManifest, getSharedSummaryRuntimeDir, getSummaryModelCacheDir } = require('../../src/ai-addon/manifest-store');
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+
+  const freshFs = createMemoryFs();
+  const userDataDir = '/tmp/AvaNevis';
+  const freshStatus = await checkAiAddonSetupStatus({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    fsModule: freshFs,
+    catalog: AI_MODEL_CATALOG,
+  });
+  assert.equal(freshStatus.summaryLibrary.models.some((m) => m.modelId === 'bonsai-2-27b-q2-0'), false);
+  assert.equal(freshStatus.summaryLibrary.models.some((m) => m.modelId === 'bonsai-2.5-27b-q2-0'), true);
+
+  // Build a fast-hashing catalog preserving real retiredModels / b12631 structure.
+  const fsModule = createMemoryFs();
+  const baseCatalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  const baseModel = baseCatalog.summary.models[0];
+  const bonsai25 = {
+    ...structuredClone(baseModel),
+    id: 'bonsai-2.5-27b-q2-0',
+    label: 'Bonsai 2.5 27B',
+    artifact: {
+      ...structuredClone(baseModel.artifact),
+      fileName: 'Ternary-Bonsai-2.5-27B-Q2_0.gguf',
+      platformArtifacts: {
+        ...structuredClone(baseModel.artifact.platformArtifacts),
+        'win32-x64': {
+          ...structuredClone(baseModel.artifact.platformArtifacts['win32-x64']),
+          id: 'bonsai-2.5-27b-q2-0-gguf-win32-x64-cuda',
+          fileName: 'Ternary-Bonsai-2.5-27B-Q2_0.gguf',
+        },
+      },
+    },
+  };
+  const retiredBonsai2 = {
+    ...structuredClone(baseModel),
+    id: 'bonsai-2-27b-q2-0',
+    label: 'Bonsai 2 27B',
+    retired: true,
+    replacedByModelId: 'bonsai-2.5-27b-q2-0',
+    replacedByLabel: 'Bonsai 2.5 27B',
+    artifact: {
+      ...structuredClone(baseModel.artifact),
+      fileName: 'Ternary-Bonsai-2-27B-Q2_0.gguf',
+      platformArtifacts: {
+        ...structuredClone(baseModel.artifact.platformArtifacts),
+        'win32-x64': {
+          ...structuredClone(baseModel.artifact.platformArtifacts['win32-x64']),
+          id: 'bonsai-2-27b-q2-0-gguf-win32-x64-cuda',
+          fileName: 'Ternary-Bonsai-2-27B-Q2_0.gguf',
+        },
+      },
+    },
+  };
+  const catalog = {
+    ...baseCatalog,
+    summary: {
+      ...baseCatalog.summary,
+      models: [baseModel, bonsai25],
+      retiredModels: [retiredBonsai2],
+    },
+  };
+
+  // Install Bonsai 2.5 27B and pre-populate an existing ready Bonsai 2 27B install sharing the same runtime.
+  await setupSummaryModel({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'bonsai-2.5-27b-q2-0',
+    fsModule,
+    catalog,
+    downloader: async ({ url, destinationPath }) => fsModule.writeFileSync(destinationPath, url.endsWith('/runtime.zip') ? 'runtime archive\n' : 'checksum target\n'),
+    extractor: async (_archive, extractDir) => fsModule.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'bin'),
+  });
+  const retiredArtifact = getSummaryArtifactForPlatform('bonsai-2-27b-q2-0', 'win32', 'x64', catalog);
+  fsModule.writeFileSync(getSummaryArtifactPath(userDataDir, retiredArtifact), 'checksum target\n');
+  saveAiAddonManifest({
+    userDataDir,
+    fsModule,
+    catalog,
+    manifest: {
+      features: { summary: { status: 'ready', modelId: 'bonsai-2-27b-q2-0' } },
+      summaryLibrary: {
+        defaultModelId: 'bonsai-2-27b-q2-0',
+        models: {
+          'bonsai-2-27b-q2-0': { status: 'ready', modelId: 'bonsai-2-27b-q2-0' },
+          'bonsai-2.5-27b-q2-0': { status: 'ready', modelId: 'bonsai-2.5-27b-q2-0' },
+        },
+      },
+    },
+  });
+
+  const installedStatus = await checkAiAddonSetupStatus({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    fsModule,
+    catalog,
+    verifyChecksums: true,
+  });
+  assert.equal(installedStatus.summaryLibrary.defaultModelId, 'bonsai-2-27b-q2-0');
+  const retiredEntry = installedStatus.summaryLibrary.models.find((m) => m.modelId === 'bonsai-2-27b-q2-0');
+  assert.ok(retiredEntry);
+  assert.equal(retiredEntry.retired, true);
+  assert.equal(retiredEntry.replacedByModelId, 'bonsai-2.5-27b-q2-0');
+  assert.equal(retiredEntry.setupComplete, true);
+
+  // Check setup works for existing retired install.
+  const validated = await validateSummaryModel({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'bonsai-2-27b-q2-0',
+    fsModule,
+    catalog,
+    runtimeValidator: async () => ({ ok: true }),
+  });
+  assert.equal(validated.summaryLibrary.models.find((m) => m.modelId === 'bonsai-2-27b-q2-0').status, 'ready');
+
+  // New downloads of retired model are blocked without touching disk or manifest.
+  await assert.rejects(
+    () => setupSummaryModel({
+      userDataDir,
+      platform: 'win32',
+      arch: 'x64',
+      modelId: 'bonsai-2-27b-q2-0',
+      fsModule,
+      catalog,
+    }),
+    /replaced by Bonsai 2\.5 27B/i,
+  );
+
+  // Uninstalled retired ID cannot be validated onto disk/manifest.
+  await assert.rejects(
+    () => validateSummaryModel({
+      userDataDir,
+      platform: 'win32',
+      arch: 'x64',
+      modelId: 'bonsai-2-27b-q2-0',
+      fsModule: createMemoryFs(),
+      catalog,
+    }),
+    /Unknown summary model/i,
+  );
+
+  // Removing retired model with replacement preserves shared runtime and omits retired card afterward.
+  const sharedRuntimeDir = getSharedSummaryRuntimeDir(userDataDir, retiredArtifact, catalog);
+  const afterRemove = await removeSummaryModel({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'bonsai-2-27b-q2-0',
+    replacementModelId: 'bonsai-2.5-27b-q2-0',
+    fsModule,
+    catalog,
+  });
+  assert.equal(afterRemove.summaryLibrary.defaultModelId, 'bonsai-2.5-27b-q2-0');
+  assert.equal(afterRemove.summaryLibrary.models.some((m) => m.modelId === 'bonsai-2-27b-q2-0'), false);
+  assert.equal(fsModule.existsSync(getSummaryModelCacheDir(userDataDir, 'bonsai-2-27b-q2-0')), false);
+  assert.equal(fsModule.existsSync(path.join(sharedRuntimeDir, 'extract', 'llama-cli.exe')), true);
 });

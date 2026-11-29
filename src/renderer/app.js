@@ -159,6 +159,8 @@ const {
   buildExportFormatOptions,
 } = window.subtitleExportHelpers;
 const {
+  formatCitationSeconds,
+  isUntimedSummaryCitation,
   renderGroundedMarkdown,
 } = window.markdownRenderHelpers;
 const {
@@ -166,6 +168,7 @@ const {
   buildModelMemoryPillView,
   buildStarterPrompts,
   filterChatThreads,
+  formatAssistantTurnMeta,
   formatChatScopeLabel,
   formatScopeMeetingDate,
   formatScopeMeetingDateTooltip,
@@ -1561,8 +1564,10 @@ function playSpeakerSample(button, player, sample, updateButton) {
     return;
   }
   stopSpeakerPreview?.();
-  const endSec = Number.isFinite(sample.endSec) && sample.endSec > sample.startSec
-    ? sample.endSec : sample.startSec + 4;
+  const MAX_SPEAKER_SAMPLE_PLAYBACK_SEC = 12;
+  const rawEndSec = Number.isFinite(sample.endSec) && sample.endSec > sample.startSec
+    ? sample.endSec : sample.startSec + 5;
+  const endSec = Math.min(rawEndSec, sample.startSec + MAX_SPEAKER_SAMPLE_PLAYBACK_SEC);
   const stop = () => {
     stopSpeakerPreview = null;
     pendingAudioSeekCleanup?.();
@@ -1612,13 +1617,15 @@ function buildSpeakerRow(prefix, sample, names, player, signal) {
   field.value = names[sample.speaker] || '';
   row.append(label, field);
   if (player?.getAttribute('src') && !player.error && sample.startSec !== null) {
+    const control = document.createElement('div');
+    control.className = 'speaker-preview-control';
     const preview = document.createElement('button');
     preview.type = 'button';
     preview.className = 'btn btn-small speaker-preview';
     const timestamp = formatJumpTimestamp(sample.startSec);
     const update = (playing) => {
       preview.setAttribute('aria-pressed', String(playing));
-      preview.setAttribute('aria-label', `Voice preview for ${sample.speaker} at ${timestamp}`);
+      preview.setAttribute('aria-label', `Play voice sample for ${sample.speaker} at ${timestamp}`);
       preview.textContent = `${playing ? '❚❚' : '▶'} ${timestamp}`;
     };
     update(false);
@@ -1627,7 +1634,12 @@ function buildSpeakerRow(prefix, sample, names, player, signal) {
       preview.disabled = true;
       preview.title = 'Recording audio is unavailable';
     }, { once: true, signal });
-    row.appendChild(preview);
+    const previewLabel = document.createElement('span');
+    previewLabel.className = 'speaker-preview-label';
+    previewLabel.setAttribute('aria-hidden', 'true');
+    previewLabel.textContent = 'Sample';
+    control.append(preview, previewLabel);
+    row.appendChild(control);
   }
   if (sample.excerpt) {
     const excerpt = document.createElement('p');
@@ -2167,7 +2179,7 @@ function highlightTranscriptSegmentAtTime(startSec) {
   }, 3600);
 }
 
-async function openMeetingAtTimestamp(meetingId, startSec = null) {
+async function openMeetingAtTimestamp(meetingId, startSec = null, detailTab = 'transcript') {
   const targetId = String(meetingId || '').trim();
   if (!targetId) {
     return false;
@@ -2184,7 +2196,7 @@ async function openMeetingAtTimestamp(meetingId, startSec = null) {
   }
 
   activateTab('history');
-  activateHistoryDetailTab('transcript');
+  activateHistoryDetailTab(detailTab);
 
   if (String(currentMeetingId || '') !== targetId) {
     await selectMeeting(targetId);
@@ -5534,8 +5546,10 @@ function updateSummaryLanguageCaptions(meeting) {
     ['transcript-summary-language-caption', helpers.formatTranscriptLanguageCaption(meeting && meeting.language)],
     ['summary-language-caption', (() => {
       const caption = helpers.formatSummaryLanguageCaption(meeting);
-      const modelId = meeting?.ai?.summary?.modelId;
+      const { modelId, template } = meeting?.ai?.summary || {};
       if (caption.visible && modelId && typeof summaryModelName === 'function') caption.value += ` · ${summaryModelName(modelId)}`;
+      const format = getTagMeta(template);
+      if (caption.visible && format) caption.value += ` · ${format.slug === 'other' ? 'General (Other)' : format.label} format`;
       return caption;
     })()],
   ];
@@ -5618,8 +5632,7 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
   const message = document.getElementById('summary-language-message');
   const speakerFieldset = document.getElementById('summary-speaker-fieldset');
   const speakerRows = document.getElementById('summary-speaker-rows');
-  const tagField = document.getElementById('summary-recording-type');
-  const tagSelect = document.getElementById('summary-recording-tag');
+  const formatSelect = document.getElementById('summary-recording-tag');
   const formatPreview = document.getElementById('summary-format-preview');
   const fields = new Map();
   const names = meeting.ai?.diarization?.speakerNames || {};
@@ -5632,14 +5645,14 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
   if (dedicatedPlayer) dedicatedPlayer.src = window.electronAPI.buildFileUrl(meeting.audioPath);
   speakerRows.replaceChildren();
   speakerFieldset.hidden = !showSpeakers;
-  tagField.hidden = Boolean(normalizeTag(meeting.tag));
-  tagSelect.replaceChildren(new Option('None (use general format)', ''));
-  for (const tag of RECORDING_TAGS) tagSelect.add(new Option(tag.label, tag.slug));
+  formatSelect.replaceChildren(...RECORDING_TAGS.map(({ label, slug }) =>
+    new Option(slug === 'other' ? 'General (Other)' : label, slug)));
+  const savedTemplate = !getSummaryTagMismatch(meeting) ? normalizeTag(meeting.ai?.summary?.template) : null;
+  formatSelect.value = savedTemplate || normalizeTag(meeting.tag) || 'other';
   const updateFormat = () => {
-    const tag = getTagMeta(tagSelect.value || 'other');
-    formatPreview.textContent = `${tag.label} format · ${tag.formatPreview}`;
+    formatPreview.textContent = getTagMeta(formatSelect.value).formatPreview;
   };
-  tagSelect.addEventListener('change', updateFormat, { signal: controller.signal });
+  formatSelect.addEventListener('change', updateFormat, { signal: controller.signal });
   updateFormat();
   if (!speakerFieldset.hidden) {
     const player = useHistoryPlayer ? historyPlayer : dedicatedPlayer;
@@ -5711,6 +5724,7 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
       if (saving || submit.disabled) return;
       const transcriptLanguage = select.value;
       const selectedModelId = modelSelect?.value || null;
+      const template = formatSelect.value;
       const editedNames = { ...names };
       for (const [speaker, field] of fields) editedNames[speaker] = field.value;
       const speakerNames = diffSpeakerNames(names, editedNames);
@@ -5720,7 +5734,6 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
         updates.expectedSourceTranscriptHash = sourceTranscriptHash;
         updates.expectedTranscriptionAttemptId = meeting.transcriptionResult?.attemptId || '';
       }
-      if (!tagField.hidden && tagSelect.value) updates.tag = tagSelect.value;
       if (Object.keys(updates).length) {
         saving = true;
         submit.disabled = true;
@@ -5728,10 +5741,6 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
         try {
           const updated = await window.electronAPI.updateMeeting(meeting.id, updates);
           if (closed) return;
-          if (Object.hasOwn(updates, 'tag')) {
-            const id = String(updated.id);
-            meetingTagMutationVersions.set(id, (meetingTagMutationVersions.get(id) || 0) + 1);
-          }
           syncMeetingInList(updated);
           if (meetingIdsEqual(currentMeetingId, updated.id)) {
             applyTagPillView(document.getElementById('meeting-tag-btn'), document.getElementById('meeting-tag-btn-label'), updated.tag);
@@ -5763,7 +5772,7 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
           return;
         }
       }
-      close(library ? { transcriptLanguage, modelId: selectedModelId } : transcriptLanguage);
+      close({ transcriptLanguage, modelId: selectedModelId, template });
     };
     const onCancel = () => close(null);
     const onKey = (event) => {
@@ -5860,7 +5869,7 @@ async function generateSummaryForMeeting(meetingId) {
     if (summaryGenerationCancelling || summaryGenerationMeetingId !== normalizedMeetingId || rendererQuitCommitted) throw new Error('Summary generation cancelled.');
     const preferredLanguage = window.summaryLanguageHelpers.reusableSummaryLanguage(meeting, sourceTranscriptHash, policy);
     const selection = await confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, sourceTranscriptHash, library);
-    const transcriptLanguage = typeof selection === 'string' ? selection : selection?.transcriptLanguage;
+    const transcriptLanguage = selection?.transcriptLanguage;
     if (!transcriptLanguage || summaryGenerationCancelling || summaryGenerationMeetingId !== normalizedMeetingId || rendererQuitCommitted) {
       await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary generation cancelled. Transcript is unchanged.', { showTab: false });
       return;
@@ -5872,7 +5881,8 @@ async function generateSummaryForMeeting(meetingId) {
       meetingId: normalizedMeetingId,
       transcriptLanguage,
       sourceTranscriptHash,
-      modelId: selection?.modelId || undefined,
+      modelId: selection.modelId || undefined,
+      template: selection.template,
       profile: (summaryProfileSelect && summaryProfileSelect.value) || summaryStatus.profile || DEFAULT_SUMMARY_PROFILE,
     });
 
@@ -6351,8 +6361,8 @@ function updateTranscriptExportSubtitleControls() {
   if (!form || !prefsEl) return;
   const selected = form.querySelector('input[name="transcript-export-format"]:checked');
   const format = selected ? selected.value : 'md';
-  const isSubtitle = format === 'srt' || format === 'vtt';
-  prefsEl.hidden = !isSubtitle;
+  const showSpeakerToggle = format === 'srt' || format === 'vtt' || format === 'json';
+  prefsEl.hidden = !showSpeakerToggle;
   if (vttVoiceRow) {
     vttVoiceRow.hidden = format !== 'vtt';
   }
@@ -7417,7 +7427,7 @@ function summaryLibrary() {
 }
 
 function usableSummaryModels(library = summaryLibrary()) {
-  return (library?.models || []).filter((model) => model.installed && model.setupComplete && model.status === 'ready' && model.fit?.blocked !== true);
+  return (library?.models || []).filter((model) => model.installed && model.setupComplete && model.status === 'ready' && (model.fit?.blocked !== true || (typeof isSummaryModelBlockedOnlyByLoadedModel === 'function' && isSummaryModelBlockedOnlyByLoadedModel(model))));
 }
 
 function summaryModelName(id, library = summaryLibrary()) {
@@ -7430,9 +7440,59 @@ function summaryModelHasFiles(model) {
 
 let summaryDeviceCheckSnapshot = null;
 let summaryDeviceCheckPending = false;
+let summaryDeviceCheckGeneration = 0;
+let summaryRuntimeCheckingTimer = null;
+let summaryRuntimeCheckingAttempts = 0;
+
+function syncSummaryRuntimeCheckingPoll(status) {
+  const quitting = typeof rendererQuitCommitted !== 'undefined' && rendererQuitCommitted;
+  const pending = !quitting
+    && Array.isArray(status?.summaryLibrary?.models)
+    && status.summaryLibrary.models.some((model) => model?.fit?.status === 'runtime_checking');
+  if (!pending) {
+    if (summaryRuntimeCheckingTimer !== null) {
+      clearTimeout(summaryRuntimeCheckingTimer);
+      summaryRuntimeCheckingTimer = null;
+    }
+    summaryRuntimeCheckingAttempts = 0;
+    return;
+  }
+  if (pending && summaryRuntimeCheckingTimer === null && summaryRuntimeCheckingAttempts < 20 && typeof setTimeout === 'function') {
+    summaryRuntimeCheckingAttempts += 1;
+    summaryRuntimeCheckingTimer = setTimeout(() => {
+      summaryRuntimeCheckingTimer = null;
+      if (typeof refreshAiAddonSettings === 'function') void refreshAiAddonSettings();
+    }, 600);
+    summaryRuntimeCheckingTimer?.unref?.();
+  }
+}
+
+function onSummaryModelUnloaded() {
+  summaryDeviceCheckGeneration += 1;
+  summaryDeviceCheckSnapshot = null;
+  aiAddonStatusRefreshPromise = null;
+}
+
+async function unloadSummaryModelFromUi() {
+  const generation = summaryDeviceCheckGeneration;
+  const result = await window.electronAPI.unloadHistoryQaModel();
+  if (generation !== summaryDeviceCheckGeneration) return false;
+  if (result?.modelState) chatState.modelState = result.modelState;
+  onSummaryModelUnloaded();
+  return true;
+}
 
 function summaryFitLabel(status) {
-  return ({ fits: 'Fits this device', needs_more_memory: 'May need more memory', runtime_needed: 'Runtime setup needed', unavailable: 'Unavailable on this device', unknown: 'Couldn’t check memory' })[status] || 'Compatibility not checked';
+  return ({
+    fits: 'Verified fit',
+    likely_fits: 'Compatible',
+    tight: 'Tight fit',
+    needs_more_memory: 'Needs more memory',
+    runtime_needed: 'Runtime setup needed',
+    runtime_checking: 'Checking CUDA runtime…',
+    unavailable: 'Unavailable on this device',
+    unknown: 'Couldn’t check memory',
+  })[status] || 'Compatibility not checked';
 }
 
 function summaryDownloadConfirmation(model, library) {
@@ -7490,11 +7550,17 @@ function formatSummaryModelStateBadge(model, { activeModel, progress, removalInc
   }
   if (model.status === 'error') return { text: 'Download failed', tone: 'error' };
   const fitStatus = model.fit?.status;
-  if (fitStatus === 'fits') return { text: 'Fits this device', tone: 'ready' };
-  if (fitStatus === 'needs_more_memory') return { text: model.fit?.blocked ? 'Needs more memory' : 'May need more memory', tone: 'error' };
-  if (fitStatus === 'runtime_needed') return { text: 'Runtime setup needed', tone: 'error' };
+  const fitTone = {
+    fits: 'ready',
+    likely_fits: 'ready',
+    tight: 'warning',
+    needs_more_memory: 'error',
+    runtime_needed: 'error',
+    runtime_checking: 'working',
+    unknown: '',
+  }[fitStatus];
   if (fitStatus === 'unavailable') return { text: 'Unavailable', tone: 'muted' };
-  if (fitStatus === 'unknown') return { text: 'Couldn’t check memory', tone: '' };
+  if (fitTone !== undefined) return { text: summaryFitLabel(fitStatus), tone: fitTone };
   return { text: 'Available', tone: '' };
 }
 
@@ -7603,6 +7669,116 @@ function updateSummaryModelLibraryProgressInPlace(library) {
   }
 }
 
+function parseSummaryModelLoadedInMemoryError(error) {
+  if (!error) return null;
+  if (error.code === 'SUMMARY_MODEL_LOADED_IN_MEMORY') {
+    return {
+      loadedModelId: error.loadedModelId || null,
+      loadedModelName: error.loadedModelName || null,
+    };
+  }
+  const message = typeof error.message === 'string' ? error.message : '';
+  const match = message.match(/\[SUMMARY_MODEL_LOADED_IN_MEMORY(?::([^\]]+))?\]/);
+  if (!match) return null;
+  return {
+    loadedModelId: match[1] || null,
+    loadedModelName: null,
+  };
+}
+
+function isSummaryModelBlockedOnlyByLoadedModel(model) {
+  const modelState = typeof chatState !== 'undefined' ? chatState?.modelState : null;
+  const fit = model?.fit;
+  return Boolean(
+    modelState?.status === 'loaded'
+    && fit?.blocked === true
+    && fit?.status === 'needs_more_memory'
+    && fit?.memoryType !== 'unified memory'
+    && fit?.minimumRuntimeBytes != null
+    && fit?.totalMemoryBytes != null
+    && fit.totalMemoryBytes >= fit.minimumRuntimeBytes
+    && fit?.availableMemoryBytes != null
+    && fit.availableMemoryBytes < fit.minimumRuntimeBytes,
+  );
+}
+
+let activeSummaryUnloadConfirmDismiss = null;
+
+function confirmUnloadSummaryModel({ loadedModelName, targetModelName }) {
+  if (typeof activeSummaryUnloadConfirmDismiss === 'function') {
+    activeSummaryUnloadConfirmDismiss();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const previousFocus = document.activeElement;
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    const dialog = document.createElement('div');
+    dialog.className = 'modal-content';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'summary-unload-confirm-title');
+    const header = document.createElement('div');
+    header.className = 'modal-header';
+    const heading = document.createElement('h2');
+    heading.id = 'summary-unload-confirm-title';
+    heading.textContent = 'Unload loaded model?';
+    header.appendChild(heading);
+    const body = document.createElement('div');
+    body.className = 'modal-body';
+    const text = document.createElement('p');
+    text.className = 'setting-description';
+    text.textContent = `“${loadedModelName || 'A local model'}” is currently loaded in memory. Unload it to free graphics memory and continue with “${targetModelName || 'this model'}”?`;
+    body.appendChild(text);
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn btn-secondary';
+    cancel.textContent = 'Cancel';
+    const confirmBtn = document.createElement('button');
+    confirmBtn.type = 'button';
+    confirmBtn.className = 'btn btn-primary';
+    confirmBtn.textContent = 'Unload & Continue';
+    actions.appendChild(cancel);
+    actions.appendChild(confirmBtn);
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (activeSummaryUnloadConfirmDismiss === dismiss) {
+        activeSummaryUnloadConfirmDismiss = null;
+      }
+      overlay.remove();
+      if (previousFocus?.isConnected) previousFocus.focus();
+      resolve(value);
+    };
+    const dismiss = () => finish(false);
+    activeSummaryUnloadConfirmDismiss = dismiss;
+    cancel.onclick = () => finish(false);
+    confirmBtn.onclick = () => finish(true);
+    overlay.onkeydown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        finish(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const controls = [cancel, confirmBtn];
+      const index = controls.indexOf(document.activeElement);
+      if ((event.shiftKey && index <= 0) || (!event.shiftKey && index === controls.length - 1)) {
+        event.preventDefault();
+        controls[event.shiftKey ? controls.length - 1 : 0].focus();
+      }
+    };
+    dialog.appendChild(header);
+    dialog.appendChild(body);
+    dialog.appendChild(actions);
+    overlay.appendChild(dialog);
+    document.body.appendChild(overlay);
+    confirmBtn.focus();
+  });
+}
+
 function renderSummaryModelLibrary(library) {
   const container = document.getElementById('summary-model-library');
   if (!container) return;
@@ -7637,18 +7813,22 @@ function renderSummaryModelLibrary(library) {
   checkDevice.textContent = summaryDeviceCheckPending ? 'Checking device…' : 'Check this device';
   checkDevice.addEventListener('click', async () => {
     if (summaryDeviceCheckPending) return;
+    const generation = summaryDeviceCheckGeneration;
     summaryDeviceCheckPending = true;
     checkDevice.disabled = true;
     checkDevice.textContent = 'Checking device…';
     try {
       const status = await window.electronAPI.getAiAddonStatus({ includeStorageSizes: false, checkDevice: true });
+      if (generation !== summaryDeviceCheckGeneration) return;
       summaryDeviceCheckSnapshot = new Map((status?.summaryLibrary?.models || []).map((model) => [model.modelId, { fit: model.fit, storageFit: model.storageFit }]));
       aiAddonStatusSnapshot = status;
       summaryDeviceCheckPending = false;
       updateAiAddonSettings(status);
       updateHomeAiAddonCTA(status);
     } catch (error) {
-      showAppToast(error.message || 'Could not check this device. Try again.', 'error');
+      if (generation === summaryDeviceCheckGeneration) {
+        showAppToast(error.message || 'Could not check this device. Try again.', 'error');
+      }
     } finally {
       summaryDeviceCheckPending = false;
       const currentButton = document.getElementById('summary-check-device') || checkDevice;
@@ -7657,14 +7837,19 @@ function renderSummaryModelLibrary(library) {
     }
   });
   container.appendChild(checkDevice);
-  for (const [heading, installed] of [['Installed', true], ['Available to download', false]]) {
-    const models = (library.models || []).filter((model) => summaryModelHasFiles(model) === installed);
-    if (!models.length) continue;
-    const title = document.createElement('h4'); title.className = 'summary-library-section-title'; title.textContent = heading; container.appendChild(title);
-    for (const model of models) {
+  const tierOrder = ['compact', 'balanced', 'high-capability'];
+  const tierLabels = {
+    compact: 'Compact',
+    balanced: 'Balanced',
+    'high-capability': 'High-Capability',
+  };
+  const resolveModelTier = (model) => tierOrder.includes(model.tier) ? model.tier : null;
+  const renderModelCard = (model, installed) => {
       const card = document.createElement('div');
       const isDefault = model.modelId === library.defaultModelId;
-      const isUnavailable = !installed && model.fit?.blocked === true;
+      const blockedOnlyByLoadedModel = isSummaryModelBlockedOnlyByLoadedModel(model);
+      const fitBlocked = model.fit?.blocked === true && !blockedOnlyByLoadedModel;
+      const isUnavailable = !installed && fitBlocked;
       card.className = `summary-library-model${isDefault ? ' is-default' : ''}${isUnavailable ? ' is-unavailable' : ''}`;
       if (card.dataset) card.dataset.modelId = model.modelId;
       const header = document.createElement('div'); header.className = 'summary-library-model-header';
@@ -7677,6 +7862,13 @@ function renderSummaryModelLibrary(library) {
         ? formatSummaryModelStateBadge(model, { activeModel, progress, removalIncomplete, installed })
         : { text: activeModel ? (progress.cancelling ? 'Cancelling…' : (progress.message || 'Preparing setup…')) : removalIncomplete ? 'Removal incomplete' : model.status === 'ready' ? 'Ready' : model.status === 'error' ? 'Needs attention' : 'Available', tone: '' };
       const badges = document.createElement('span'); badges.className = 'summary-library-badges';
+      const tier = resolveModelTier(model);
+      if (tier) {
+        const tierBadge = document.createElement('span');
+        tierBadge.className = `summary-library-badge summary-library-tier-badge is-tier-${tier}`;
+        tierBadge.textContent = tierLabels[tier];
+        badges.appendChild(tierBadge);
+      }
       const stateBadge = document.createElement('span');
       stateBadge.className = `summary-library-badge summary-library-state-badge${stateBadgeInfo.tone ? ` is-${stateBadgeInfo.tone}` : ''}`;
       stateBadge.textContent = stateBadgeInfo.text;
@@ -7686,6 +7878,12 @@ function renderSummaryModelLibrary(library) {
         defaultBadge.className = 'summary-library-badge is-default';
         defaultBadge.textContent = 'Default';
         badges.appendChild(defaultBadge);
+      }
+      if (model.retired) {
+        const legacyBadge = document.createElement('span');
+        legacyBadge.className = 'summary-library-badge';
+        legacyBadge.textContent = 'Legacy';
+        badges.appendChild(legacyBadge);
       }
       if (chatState.modelState.modelId === model.modelId && chatState.modelState.status === 'loaded') {
         const loadedBadge = document.createElement('span');
@@ -7731,7 +7929,11 @@ function renderSummaryModelLibrary(library) {
         const measured = (value) => value == null ? 'unknown' : formatBytes(value);
         const recommendation = (value) => value == null ? '' : `, ${formatBytes(value)} recommended`;
         const unified = fit.memoryType === 'unified memory';
-        const memory = `${unified ? 'Unified memory' : 'Graphics memory'} — ${measured(fit.totalMemoryBytes)} total, ${measured(unified ? fit.systemAvailableBytes : fit.availableMemoryBytes)} free${recommendation(fit.workingMemoryBytes)}`;
+        const residentNote = !unified && fit.residentModelId && fit.availableMemoryBytes != null
+          && fit.minimumRuntimeBytes != null && fit.availableMemoryBytes < fit.minimumRuntimeBytes
+          ? ` (${fit.residentModelName || 'A local model'} is loaded. Unloading frees graphics memory.)`
+          : '';
+        const memory = `${unified ? 'Unified memory' : 'Graphics memory'} — ${measured(fit.totalMemoryBytes)} total, ${measured(unified ? fit.systemAvailableBytes : fit.availableMemoryBytes)} free${residentNote}${recommendation(fit.workingMemoryBytes)}`;
         const system = unified ? null : `System RAM — ${measured(fit.systemTotalBytes)} total, ${measured(fit.systemAvailableBytes)} free${fit.systemRecommendedBytes == null ? ', minimum unverified' : recommendation(fit.systemRecommendedBytes)}`;
         let storage = null;
         if (activeStorageFit) {
@@ -7741,7 +7943,8 @@ function renderSummaryModelLibrary(library) {
         }
         const deviceDetails = document.createElement('p');
         deviceDetails.className = 'setting-description summary-library-model-device';
-        deviceDetails.textContent = ['Last device check', memory, system, storage, fit.reason, storageFit.reason].filter(Boolean).join(' · ');
+        const fitLabel = fit.status ? summaryFitLabel(fit.status) : null;
+        deviceDetails.textContent = ['Last device check', fitLabel, memory, system, storage, fit.reason, storageFit.reason].filter(Boolean).join(' · ');
         card.appendChild(deviceDetails);
       }
       if (model.storageFit?.blocked && model.storageFit.reason && model.storageFit.reason !== activeStorageFit?.reason) {
@@ -7755,7 +7958,7 @@ function renderSummaryModelLibrary(library) {
       const showFitNote = Boolean(
         model.fit?.reason && model.fit.reason !== checked?.fit?.reason
         && (
-          model.fit?.blocked === true || ['needs_more_memory', 'runtime_needed', 'unavailable'].includes(fitStatus)
+          model.fit?.blocked === true || fitStatus === 'tight'
           || (!installed && fitStatus === 'unknown')
         ),
       );
@@ -7800,52 +8003,174 @@ function renderSummaryModelLibrary(library) {
         if (button.dataset) button.dataset.baseDisabled = disabled ? 'true' : 'false';
         button.disabled = disabled || aiAddonDownloadState.summary.active;
         button.addEventListener('click', async () => {
+          const wasFocused = document.activeElement === button;
+          let canceled = false;
           button.disabled = true;
-          try { await action(); await refreshAiAddonSettings(); await refreshChatEligibility(); }
+          try {
+            if ((await action()) === false) {
+              canceled = true;
+              return;
+            }
+            await refreshAiAddonSettings();
+            await refreshChatEligibility();
+          }
           catch (error) { showAppToast(error.message || 'Could not update the model.', 'error'); await refreshAiAddonSettings(); }
-          finally { button.disabled = false; }
+          finally {
+            button.disabled = false;
+            if (canceled && wasFocused && button.isConnected && typeof button.focus === 'function') {
+              button.focus();
+            }
+          }
         });
         actions.appendChild(button);
       };
+      const resolveLibraryModelName = (id) => (
+        library?.models?.find((item) => item.modelId === id)?.modelName || id || 'A local model'
+      );
       const confirmSetup = async () => {
-        if (!window.confirm(summaryDownloadConfirmation(model, library))) return;
-        setAiAddonProgressState('summary', { active: true, terminal: false, modelId: model.modelId, percent: 0, message: 'Preparing setup…' });
-        try { await window.electronAPI.setupSummaryModel({ modelId: model.modelId }); }
-        catch (error) {
-          setAiAddonProgressState('summary', { active: true, terminal: true, modelId: model.modelId, message: error.message || 'Setup failed.' });
-          hideAiAddonProgressSoon('summary', 5000);
-          throw error;
+        if (!window.confirm(summaryDownloadConfirmation(model, library))) return false;
+        let unloadLoadedModel = false;
+        if (chatState.modelState?.status === 'loaded' && chatState.modelState.modelId !== model.modelId) {
+          const loadedModelName = chatState.modelState.modelName || resolveLibraryModelName(chatState.modelState.modelId);
+          const confirmed = await confirmUnloadSummaryModel({
+            loadedModelName,
+            targetModelName: model.modelName,
+          });
+          if (!confirmed) return false;
+          unloadLoadedModel = true;
+        }
+        const runSetup = async (shouldUnload) => {
+          setAiAddonProgressState('summary', { active: true, terminal: false, modelId: model.modelId, percent: 0, message: 'Preparing setup…' });
+          try {
+            await window.electronAPI.setupSummaryModel({
+              modelId: model.modelId,
+              ...(shouldUnload ? { unloadLoadedModel: true } : {}),
+            });
+          } catch (error) {
+            const loadedConflict = !shouldUnload ? parseSummaryModelLoadedInMemoryError(error) : null;
+            if (loadedConflict) {
+              setAiAddonProgressState('summary', { active: false, terminal: false, modelId: null, message: '' });
+              const loadedModelName = loadedConflict.loadedModelName
+                || (loadedConflict.loadedModelId ? resolveLibraryModelName(loadedConflict.loadedModelId) : null)
+                || chatState.modelState?.modelName
+                || 'A local model';
+              const confirmed = await confirmUnloadSummaryModel({
+                loadedModelName,
+                targetModelName: model.modelName,
+              });
+              if (!confirmed) return false;
+              return runSetup(true);
+            }
+            setAiAddonProgressState('summary', { active: true, terminal: true, modelId: model.modelId, message: error.message || 'Setup failed.' });
+            hideAiAddonProgressSoon('summary', 5000);
+            throw error;
+          }
+          return true;
+        };
+        return runSetup(unloadLoadedModel);
+      };
+      const runWithUnloadPrompt = async ({ requireOtherModel, invoke }) => {
+        let unloadLoadedModel = false;
+        if (chatState.modelState?.status === 'loaded' && (!requireOtherModel || chatState.modelState.modelId !== model.modelId)) {
+          const loadedModelName = chatState.modelState.modelName || resolveLibraryModelName(chatState.modelState.modelId);
+          const confirmed = await confirmUnloadSummaryModel({
+            loadedModelName,
+            targetModelName: model.modelName,
+          });
+          if (!confirmed) return false;
+          unloadLoadedModel = true;
+        }
+        try {
+          await invoke(unloadLoadedModel);
+          return true;
+        } catch (error) {
+          const loadedConflict = !unloadLoadedModel ? parseSummaryModelLoadedInMemoryError(error) : null;
+          if (!loadedConflict) throw error;
+          const loadedModelName = loadedConflict.loadedModelName
+            || (loadedConflict.loadedModelId ? resolveLibraryModelName(loadedConflict.loadedModelId) : null)
+            || chatState.modelState?.modelName
+            || 'A local model';
+          const confirmed = await confirmUnloadSummaryModel({
+            loadedModelName,
+            targetModelName: model.modelName,
+          });
+          if (!confirmed) return false;
+          await invoke(true);
+          return true;
         }
       };
-      const setupBlocked = model.fit?.blocked === true || model.storageFit?.blocked === true || (!model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes);
+      const setupBlocked = fitBlocked || model.storageFit?.blocked === true || (!model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes);
       if (!installed) {
         addAction(model.status === 'error' ? 'Retry download' : 'Download', confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
       } else {
         if (!removalIncomplete) {
-          if (model.modelId !== library.defaultModelId) addAction('Set as default', () => window.electronAPI.setDefaultSummaryModel({ modelId: model.modelId }), !usableSummaryModels(library).includes(model), 'secondary');
-          addAction('Check setup', () => window.electronAPI.validateSummaryModel({ modelId: model.modelId }), false, 'secondary');
-          if (!model.setupComplete && model.status === 'error') addAction('Repair', confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
+          if (model.modelId !== library.defaultModelId) {
+            const canSetAsDefault = usableSummaryModels(library).includes(model)
+              || (model.installed && model.setupComplete && model.status === 'ready' && blockedOnlyByLoadedModel);
+            addAction('Set as default', () => runWithUnloadPrompt({
+              requireOtherModel: false,
+              invoke: (unloadLoadedModel) => window.electronAPI.setDefaultSummaryModel({
+                modelId: model.modelId,
+                ...(unloadLoadedModel ? { unloadLoadedModel: true } : {}),
+              }),
+            }), !canSetAsDefault, 'secondary');
+          }
+          addAction('Check setup', () => runWithUnloadPrompt({
+            requireOtherModel: true,
+            invoke: (unloadLoadedModel) => window.electronAPI.validateSummaryModel({
+              modelId: model.modelId,
+              ...(unloadLoadedModel ? { unloadLoadedModel: true } : {}),
+            }),
+          }), false, 'secondary');
+          if (!model.retired && !model.setupComplete && model.status === 'error') addAction('Repair', confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
         }
         if ((chatState.modelState.status === 'loaded' && chatState.modelState.modelId === model.modelId)
           || (chatState.modelState.status === 'release_error' && releaseModelId === model.modelId)) {
-          addAction('Free memory', () => window.electronAPI.unloadHistoryQaModel(), false, 'secondary');
+          addAction('Free memory', unloadSummaryModelFromUi, false, 'secondary');
         }
         addAction(removalIncomplete ? 'Retry removal' : 'Remove model', async () => {
-          const others = usableSummaryModels(library).filter((item) => item.modelId !== model.modelId);
+          const others = usableSummaryModels(library)
+            .filter((item) => item.modelId !== model.modelId)
+            .sort((a, b) => (b.modelId === model.replacedByModelId ? 1 : 0) - (a.modelId === model.replacedByModelId ? 1 : 0));
           let replacementModelId = null;
           if (model.modelId === library.defaultModelId && others.length > 1) {
             replacementModelId = await chooseSummaryReplacement(model, others);
-            if (!replacementModelId) return;
+            if (!replacementModelId) return false;
           } else {
             replacementModelId = others[0]?.modelId || null;
             const replacement = model.modelId === library.defaultModelId ? `\n${others.length ? `${others[0].modelName} will become the default.` : 'There will be no default model.'}` : '';
-            if (!window.confirm(`Remove ${model.modelName}? About ${formatBytes(model.reclaimableBytes || 0)} can be freed. Saved summaries and conversations stay available.${replacement}`)) return;
+            if (!window.confirm(`Remove ${model.modelName}? About ${formatBytes(model.reclaimableBytes || 0)} can be freed. Saved summaries and conversations stay available.${replacement}`)) return false;
           }
           await window.electronAPI.removeSummaryModel({ modelId: model.modelId, replacementModelId });
+          return true;
         }, false, 'danger');
       }
       card.appendChild(actions); container.appendChild(card);
+  };
+  for (const [heading, installed] of [['Installed', true], ['Available to download', false]]) {
+    const models = (library.models || []).filter((model) => summaryModelHasFiles(model) === installed);
+    if (!models.length) continue;
+    const title = document.createElement('h4'); title.className = 'summary-library-section-title'; title.textContent = heading; container.appendChild(title);
+    if (installed) {
+      for (const model of models) renderModelCard(model, installed);
+      continue;
     }
+    const untiered = models.filter((model) => !resolveModelTier(model));
+    const hasTiered = models.length > untiered.length;
+    if (!hasTiered) {
+      for (const model of models) renderModelCard(model, installed);
+      continue;
+    }
+    for (const tier of tierOrder) {
+      const tierModels = models.filter((model) => resolveModelTier(model) === tier);
+      if (!tierModels.length) continue;
+      const tierHeading = document.createElement('h5');
+      tierHeading.className = `summary-library-tier-heading is-tier-${tier}`;
+      tierHeading.textContent = tierLabels[tier];
+      container.appendChild(tierHeading);
+      for (const model of tierModels) renderModelCard(model, installed);
+    }
+    for (const model of untiered) renderModelCard(model, installed);
   }
 }
 
@@ -7907,21 +8232,31 @@ function renderChatModelChoice() {
   const usable = usableSummaryModels(library);
   let saved = (chatState.activeThread ? chatState.activeThread.modelId : chatState.pendingModelId) || '';
   const savedModel = library.models?.find((model) => model.modelId === saved);
-  if (saved && !summaryModelHasFiles(savedModel || {}) && usable.some((model) => model.modelId === library.defaultModelId)) {
+  const replacementModel = saved && !summaryModelHasFiles(savedModel || {}) && saved === 'bonsai-2-27b-q2-0'
+    ? usable.find((model) => model.modelId === 'bonsai-2.5-27b-q2-0')
+    : null;
+  if (saved && !summaryModelHasFiles(savedModel || {}) && (replacementModel || usable.some((model) => model.modelId === library.defaultModelId))) {
+    const nextModelId = replacementModel
+      ? (replacementModel.modelId === library.defaultModelId ? null : replacementModel.modelId)
+      : null;
     const thread = chatState.activeThread;
     if (thread && chatState.resettingRemovedModelThreadId !== thread.id) {
       chatState.resettingRemovedModelThreadId = thread.id;
-      void window.electronAPI.updateChatThreadModel({ threadId: thread.id, modelId: null }).then((result) => {
+      void window.electronAPI.updateChatThreadModel({ threadId: thread.id, modelId: nextModelId }).then((result) => {
         if (chatState.activeThread?.id === thread.id) {
-          chatState.activeThread = result?.thread || { ...thread, modelId: null };
+          chatState.activeThread = result?.thread || { ...thread, modelId: nextModelId };
           chatState.resettingRemovedModelThreadId = null;
-          showAppToast(`The removed model was replaced by the default, ${summaryModelName(library.defaultModelId, library)}.`);
+          showAppToast(
+            replacementModel
+              ? `Bonsai 2 27B was replaced by ${replacementModel.modelName}.`
+              : `The removed model was replaced by the default, ${summaryModelName(library.defaultModelId, library)}.`,
+          );
           renderChatOnboardingAndComposer();
         }
       }).catch((error) => showAppToast(`Could not reset the removed model: ${error.message}`, 'error'))
         .finally(() => { chatState.resettingRemovedModelThreadId = null; });
-    } else if (!thread) chatState.pendingModelId = null;
-    saved = '';
+    } else if (!thread) chatState.pendingModelId = nextModelId;
+    saved = nextModelId || '';
   }
   const defaultUsable = usable.some((model) => model.modelId === library.defaultModelId);
   const hasUnavailableSaved = Boolean(saved && !usable.some((model) => model.modelId === saved));
@@ -7972,6 +8307,7 @@ function renderChatModelChoice() {
 }
 
 function updateAiAddonSettings(status) {
+  if (typeof syncSummaryRuntimeCheckingPoll === 'function') syncSummaryRuntimeCheckingPoll(status);
   if (typeof renderSummaryModelLibrary === 'function') renderSummaryModelLibrary(status?.summaryLibrary);
   if (typeof renderChatModelChoice === 'function') renderChatModelChoice();
   const diarization = status && status.features && status.features.diarization;
@@ -8125,9 +8461,11 @@ async function refreshAiAddonSettings() {
     return aiAddonStatusRefreshPromise;
   }
 
+  const generation = summaryDeviceCheckGeneration;
   aiAddonStatusRefreshPromise = (async () => {
     try {
       const status = await window.electronAPI.getAiAddonStatus({ includeStorageSizes: false });
+      if (generation !== summaryDeviceCheckGeneration) return null;
       aiAddonStatusSnapshot = status;
       updateAiAddonSettings(status);
       updateHomeAiAddonCTA(status);
@@ -8137,6 +8475,8 @@ async function refreshAiAddonSettings() {
       }
       return status;
     } catch (error) {
+      if (generation !== summaryDeviceCheckGeneration) return null;
+      if (typeof syncSummaryRuntimeCheckingPoll === 'function') syncSummaryRuntimeCheckingPoll(null);
       addLog(`Failed to check AI add-ons: ${error.message}`, 'error');
       setStatusBadge(document.getElementById('ai-addons-status-badge'), 'error');
       updateHomeAiAddonCTA(null);
@@ -8146,7 +8486,7 @@ async function refreshAiAddonSettings() {
       }
       return null;
     } finally {
-      aiAddonStatusRefreshPromise = null;
+      if (generation === summaryDeviceCheckGeneration) aiAddonStatusRefreshPromise = null;
     }
   })();
 
@@ -8154,15 +8494,20 @@ async function refreshAiAddonSettings() {
 }
 
 async function refreshHomeAiAddonPrompt() {
+  const generation = summaryDeviceCheckGeneration;
   try {
     const status = await window.electronAPI.getAiAddonStatus({ includeStorageSizes: false });
+    if (generation !== summaryDeviceCheckGeneration) return null;
     aiAddonStatusSnapshot = status;
+    if (typeof syncSummaryRuntimeCheckingPoll === 'function') syncSummaryRuntimeCheckingPoll(status);
     if (typeof renderSummaryModelLibrary === 'function') renderSummaryModelLibrary(status?.summaryLibrary);
     if (typeof renderChatOnboardingAndComposer === 'function') renderChatOnboardingAndComposer();
     updateHomeAiAddonCTA(status);
     updateSummaryGenerationButtons();
     return status;
   } catch (error) {
+    if (generation !== summaryDeviceCheckGeneration) return null;
+    if (typeof syncSummaryRuntimeCheckingPoll === 'function') syncSummaryRuntimeCheckingPoll(null);
     console.warn('Could not refresh home AI add-on prompt:', error);
     updateHomeAiAddonCTA(null);
     updateSummaryGenerationButtons();
@@ -10812,7 +11157,7 @@ const chatState = {
   eligibility: null,
   modelState: { status: 'unloaded', modelId: null, modelName: null },
   sending: false,
-  noticeActionPending: false,
+  scopeUpdatePending: false,
   optimisticQuestion: null,
   streamingDraft: '',
   progress: null,
@@ -10919,7 +11264,11 @@ function renderChatOnboardingAndComposer() {
   const input = document.getElementById('chat-input');
   const headerTitle = document.getElementById('chat-thread-title');
   const headerScope = document.getElementById('chat-header-scope');
+  const scopeBtn = document.getElementById('chat-scope-btn');
   const scopeLabel = document.getElementById('chat-scope-btn-label');
+  const emptyKicker = document.getElementById('chat-empty-kicker');
+  const emptyHeading = document.getElementById('chat-empty-heading');
+  const emptySubtitle = document.getElementById('chat-empty-subtitle');
 
   renderChatModelChoice();
   const library = summaryLibrary();
@@ -10931,11 +11280,14 @@ function renderChatOnboardingAndComposer() {
     && usableSummaryModels(library).some((model) => model.modelId === library.defaultModelId),
   );
   const eligible = isChatModelEligible(library);
+  const currentScope = getCurrentChatScope();
+  const isGeneralMode = currentScope.type === 'none';
   if (onboarding) {
     onboarding.hidden = eligible || resettingRemovedOverride;
   }
   for (const starter of document.getElementById('chat-starter-prompts')?.children || []) {
-    starter.disabled = !eligible || meetings.length === 0 || chatThreadDetailPending();
+    starter.disabled = !eligible || (!isGeneralMode && meetings.length === 0)
+      || chatState.scopeUpdatePending || chatThreadDetailPending();
   }
   if (reasonEl) {
     const selected = library?.models?.find((model) => model.modelId === selectedModelId);
@@ -10944,18 +11296,43 @@ function renderChatOnboardingAndComposer() {
   }
 
   const scopeText = formatChatScopeLabel(
-    getCurrentChatScope(),
+    currentScope,
     getMeetingsMapById(),
     (slug) => getTagMeta(slug)?.label || slug,
   );
   if (headerTitle) {
-    headerTitle.textContent = chatState.activeThread ? chatState.activeThread.title : 'Ask your recordings';
+    headerTitle.textContent = chatState.activeThread
+      ? chatState.activeThread.title
+      : (isGeneralMode ? 'General chat' : 'Ask your recordings');
   }
   if (headerScope) {
-    headerScope.textContent = scopeText;
+    const generalLabel = 'General chat (no recordings)';
+    headerScope.textContent = isGeneralMode
+      ? (selectedModelId ? `${summaryModelName(selectedModelId, library)} · ${generalLabel}` : generalLabel)
+      : scopeText;
+    headerScope.classList.toggle('is-general-mode', isGeneralMode);
+  }
+  if (scopeBtn) {
+    scopeBtn.classList.toggle('is-general-mode', isGeneralMode);
+    scopeBtn.disabled = chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending();
   }
   if (scopeLabel) {
     scopeLabel.textContent = scopeText;
+  }
+  if (emptyKicker) {
+    emptyKicker.textContent = isGeneralMode
+      ? 'Local only · No recordings attached'
+      : 'Local only · Linked to timestamps';
+  }
+  if (emptyHeading) {
+    emptyHeading.textContent = isGeneralMode
+      ? 'General chat'
+      : 'Ask about your recordings';
+  }
+  if (emptySubtitle) {
+    emptySubtitle.textContent = isGeneralMode
+      ? 'Answers use your local model’s general knowledge without searching your recordings or adding citations. Switch scope anytime to ask about your transcripts.'
+      : 'Answers use only your saved transcripts and link directly to matching timestamps. The local model loads on demand and can be unloaded anytime to free memory.';
   }
 
   if (sendBtn) {
@@ -10968,11 +11345,16 @@ function renderChatOnboardingAndComposer() {
       sendBtn.textContent = 'Send';
       sendBtn.classList.remove('btn-danger');
       sendBtn.classList.add('btn-primary');
-      sendBtn.disabled = !eligible || chatThreadDetailPending();
+      sendBtn.disabled = !eligible || chatState.scopeUpdatePending || chatThreadDetailPending();
     }
   }
   if (input) {
     input.disabled = false;
+    input.placeholder = isGeneralMode ? 'Ask anything (no recordings attached)…' : 'Ask a question…';
+    input.setAttribute(
+      'aria-label',
+      isGeneralMode ? 'Ask a general question without recordings' : 'Ask a question about your recordings',
+    );
   }
 }
 
@@ -11130,7 +11512,11 @@ function handleChatCitationClick(citation) {
   if (!citation || !citation.meetingId) {
     return;
   }
-  void openMeetingAtTimestamp(citation.meetingId, citation.startSec);
+  if (isUntimedSummaryCitation(citation)) {
+    void openMeetingAtTimestamp(citation.meetingId, null, 'summary');
+  } else {
+    void openMeetingAtTimestamp(citation.meetingId, citation.startSec);
+  }
 }
 
 function renderChatStream() {
@@ -11154,13 +11540,15 @@ function renderChatStream() {
   if (!hasMessages && starterGrid) {
     clearElement(starterGrid);
     const eligible = isChatModelEligible();
-    const prompts = buildStarterPrompts(meetings, getCurrentChatScope());
+    const currentScope = getCurrentChatScope();
+    const isGeneralMode = currentScope.type === 'none';
+    const prompts = buildStarterPrompts(meetings, currentScope);
     for (const promptText of prompts) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'chat-starter-btn';
       btn.textContent = promptText;
-      btn.disabled = !eligible || meetings.length === 0 || chatThreadDetailPending();
+      btn.disabled = !eligible || (!isGeneralMode && meetings.length === 0) || chatThreadDetailPending();
       btn.addEventListener('click', () => {
         const input = document.getElementById('chat-input');
         if (!input) return;
@@ -11192,49 +11580,14 @@ function renderChatStream() {
   };
 
   const handleNoticeAction = async (actionId, precedingQuestion) => {
-    if (!precedingQuestion || chatState.sending || chatState.noticeActionPending || chatThreadDetailPending()) {
+    if (!precedingQuestion || chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending()) {
       return;
-    }
-    if (chatState.popoverOpen) {
-      toggleChatScopePopover(false);
     }
     const navigation = chatState.navigation;
     const nextScope = resolveNoticeActionScope(actionId, getCurrentChatScope());
-    if (nextScope) {
-      if (chatState.activeThread && window.electronAPI?.updateChatThreadScope) {
-        let updated = false;
-        chatState.noticeActionPending = true;
-        renderChatStream();
-        try {
-          const res = await window.electronAPI.updateChatThreadScope(chatState.activeThread.id, nextScope);
-          if (navigation !== chatState.navigation) {
-            void refreshChatThreadList();
-            return;
-          }
-          if (res && res.thread) {
-            chatState.activeThread = res.thread;
-          }
-          updated = true;
-        } catch (error) {
-          if (navigation === chatState.navigation) {
-            showAppToast(`Could not update scope: ${error.message}`, 'error');
-          }
-        } finally {
-          chatState.noticeActionPending = false;
-        }
-        if (!updated) {
-          if (navigation === chatState.navigation) {
-            renderChatStream();
-          }
-          return;
-        }
-      } else {
-        chatState.pendingScope = nextScope;
-      }
-    }
-    if (navigation !== chatState.navigation) {
-      return;
-    }
+    if (nextScope && !(await applyChatScope(nextScope))) return;
+    if (navigation !== chatState.navigation) return;
+    if (chatState.popoverOpen) toggleChatScopePopover(false);
     await sendChatQuestionText(precedingQuestion, { overrideScope: nextScope });
   };
 
@@ -11258,6 +11611,13 @@ function renderChatStream() {
       titleEl.textContent = notice.title;
       callout.appendChild(titleEl);
 
+      if (notice.explanation) {
+        const explanationEl = document.createElement('p');
+        explanationEl.className = 'chat-callout-explanation';
+        explanationEl.textContent = notice.explanation;
+        callout.appendChild(explanationEl);
+      }
+
       if (notice.detail) {
         const detailEl = document.createElement('p');
         detailEl.className = 'chat-callout-detail';
@@ -11274,7 +11634,7 @@ function renderChatStream() {
           btn.type = 'button';
           btn.className = 'btn btn-small btn-secondary chat-callout-action-btn';
           btn.textContent = action.label;
-          btn.disabled = chatState.sending || chatState.noticeActionPending || chatThreadDetailPending();
+          btn.disabled = chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending();
           btn.addEventListener('click', () => {
             void handleNoticeAction(action.id, precedingQuestion);
           });
@@ -11325,10 +11685,13 @@ function renderChatStream() {
         const jumpPill = document.createElement('button');
         jumpPill.type = 'button';
         jumpPill.className = 'chat-citation-pill';
-        const tsLabel = formatJumpTimestamp(citation.startSec);
+        const tsLabel = formatCitationSeconds(citation.startSec);
+        const isSummaryCitation = isUntimedSummaryCitation(citation);
         jumpPill.textContent = tsLabel
           ? `${citation.meetingTitle || 'Recording'} · ${tsLabel}`
-          : (citation.meetingTitle || 'Recording');
+          : (isSummaryCitation
+            ? `${citation.meetingTitle || 'Recording'} · Summary`
+            : (citation.meetingTitle || 'Recording'));
         jumpPill.addEventListener('click', () => handleChatCitationClick(citation));
         head.appendChild(jumpPill);
 
@@ -11363,18 +11726,14 @@ function renderChatStream() {
       wrap.appendChild(details);
     }
 
-    const metaParts = [];
-    if (msg.modelId || msg.modelName) {
-      metaParts.push(msg.modelName || summaryModelName(msg.modelId));
-    }
-    if (Number.isFinite(msg.searchedMeetingCount) && msg.searchedMeetingCount > 0) {
-      metaParts.push(`Searched ${msg.searchedMeetingCount} recording${msg.searchedMeetingCount === 1 ? '' : 's'}`);
-      metaParts.push(`${msg.evidenceCount || 0} matching excerpt${(msg.evidenceCount || 0) === 1 ? '' : 's'}`);
-    }
-    if (metaParts.length > 0) {
+    const metaText = formatAssistantTurnMeta(msg, summaryModelName);
+    if (metaText) {
       const meta = document.createElement('div');
       meta.className = 'chat-turn-meta-row';
-      meta.textContent = metaParts.join(' · ');
+      if (msg.chatMode === 'general') {
+        meta.classList.add('is-general-mode');
+      }
+      meta.textContent = metaText;
       wrap.appendChild(meta);
     }
 
@@ -11458,13 +11817,18 @@ async function startNewChatThread(scope = null) {
   switchChatDraft(chatState.newDraftKey);
   chatState.activeThread = null;
   if (scope && typeof scope === 'object') {
-    chatState.pendingScope = {
-      type: scope.type === 'selected_meetings' ? 'selected_meetings' : 'all',
-      meetingIds: Array.isArray(scope.meetingIds) ? [...scope.meetingIds] : [],
-      dateFrom: scope.dateFrom || null,
-      dateTo: scope.dateTo || null,
-      tags: Array.isArray(scope.tags) ? [...scope.tags] : [],
-    };
+    const normalizedType = scope.type === 'selected_meetings'
+      ? 'selected_meetings'
+      : (scope.type === 'none' ? 'none' : 'all');
+    chatState.pendingScope = normalizedType === 'none'
+      ? { type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] }
+      : {
+        type: normalizedType,
+        meetingIds: Array.isArray(scope.meetingIds) ? [...scope.meetingIds] : [],
+        dateFrom: scope.dateFrom || null,
+        dateTo: scope.dateTo || null,
+        tags: Array.isArray(scope.tags) ? [...scope.tags] : [],
+      };
   }
   closeChatMobileSidebar();
   renderChatThreadSidebar();
@@ -11490,17 +11854,28 @@ async function deleteChatThreadWithConfirm(threadId, title) {
 function renderScopePopover(focusedTag) {
   const allBtn = document.getElementById('chat-scope-all-btn');
   const selBtn = document.getElementById('chat-scope-selected-btn');
+  const noneBtn = document.getElementById('chat-scope-none-btn');
+  const noneNote = document.getElementById('chat-scope-none-note');
   const selPanel = document.getElementById('chat-scope-selected-panel');
+  const tagsSection = document.getElementById('chat-scope-tags-section');
+  const datesRow = document.getElementById('chat-scope-dates-row');
+  const clearContextBtn = document.getElementById('chat-scope-clear-context-btn');
   const listEl = document.getElementById('chat-scope-meetings-list');
   const tagsRow = document.getElementById('chat-scope-tags-row');
   const tagsToggleBtn = document.getElementById('chat-scope-tags-toggle-btn');
   const fromEl = document.getElementById('chat-scope-date-from');
   const toEl = document.getElementById('chat-scope-date-to');
   const draft = chatState.scopeDraft || getCurrentChatScope();
+  const isNone = draft.type === 'none';
 
-  if (allBtn) allBtn.classList.toggle('is-selected', draft.type !== 'selected_meetings');
+  if (allBtn) allBtn.classList.toggle('is-selected', draft.type === 'all');
   if (selBtn) selBtn.classList.toggle('is-selected', draft.type === 'selected_meetings');
+  if (noneBtn) noneBtn.classList.toggle('is-selected', isNone);
+  if (noneNote) noneNote.hidden = !isNone;
   if (selPanel) selPanel.hidden = draft.type !== 'selected_meetings';
+  if (tagsSection) tagsSection.hidden = isNone;
+  if (datesRow) datesRow.hidden = isNone;
+  if (clearContextBtn) clearContextBtn.hidden = isNone;
   if (fromEl) fromEl.value = draft.dateFrom ? String(draft.dateFrom).slice(0, 10) : '';
   if (toEl) toEl.value = draft.dateTo ? String(draft.dateTo).slice(0, 10) : '';
 
@@ -11619,6 +11994,40 @@ function renderScopePopover(focusedTag) {
   }
 }
 
+async function applyChatScope(nextScope) {
+  if (chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending()) return false;
+
+  const navigation = chatState.navigation;
+  toggleChatScopePopover(false);
+  if (!chatState.activeThread) {
+    chatState.pendingScope = nextScope;
+    renderChatOnboardingAndComposer();
+    renderChatStream();
+    return true;
+  }
+
+  chatState.scopeUpdatePending = true;
+  renderChatOnboardingAndComposer();
+  renderChatStream();
+  try {
+    const { thread } = await window.electronAPI.updateChatThreadScope(chatState.activeThread.id, nextScope);
+    if (navigation === chatState.navigation) chatState.activeThread = thread;
+    try {
+      await refreshChatThreadList();
+    } catch (error) {
+      showAppToast(`Could not refresh chats: ${error.message}`, 'error');
+    }
+    return navigation === chatState.navigation;
+  } catch (error) {
+    if (navigation === chatState.navigation) showAppToast(`Could not update scope: ${error.message}`, 'error');
+    return false;
+  } finally {
+    chatState.scopeUpdatePending = false;
+    renderChatOnboardingAndComposer();
+    renderChatStream();
+  }
+}
+
 function toggleChatScopePopover(forceOpen = null) {
   const popover = document.getElementById('chat-scope-popover');
   const btn = document.getElementById('chat-scope-btn');
@@ -11629,14 +12038,19 @@ function toggleChatScopePopover(forceOpen = null) {
   btn.setAttribute('aria-expanded', String(open));
   if (open) {
     const cur = getCurrentChatScope();
+    const curType = cur.type === 'selected_meetings'
+      ? 'selected_meetings'
+      : (cur.type === 'none' ? 'none' : 'all');
     chatState.showAllScopeTags = false;
-    chatState.scopeDraft = {
-      type: cur.type === 'selected_meetings' ? 'selected_meetings' : 'all',
-      meetingIds: Array.isArray(cur.meetingIds) ? [...cur.meetingIds] : [],
-      dateFrom: cur.dateFrom || null,
-      dateTo: cur.dateTo || null,
-      tags: Array.isArray(cur.tags) ? [...cur.tags] : [],
-    };
+    chatState.scopeDraft = curType === 'none'
+      ? { type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] }
+      : {
+        type: curType,
+        meetingIds: Array.isArray(cur.meetingIds) ? [...cur.meetingIds] : [],
+        dateFrom: cur.dateFrom || null,
+        dateTo: cur.dateTo || null,
+        tags: Array.isArray(cur.tags) ? [...cur.tags] : [],
+      };
     renderScopePopover();
   }
 }
@@ -11646,7 +12060,7 @@ function closeChatMobileSidebar() {
 }
 
 async function sendChatQuestionText(rawQuestion, { overrideScope = null, restoreInputOnError = false } = {}) {
-  if (chatState.sending || chatState.noticeActionPending || chatThreadDetailPending()) {
+  if (chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending()) {
     return;
   }
   const question = String(rawQuestion || '').replace(/\s+/g, ' ').trim();
@@ -11680,7 +12094,9 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
   chatState.sendingKey = originKey;
   chatState.optimisticQuestion = question;
   chatState.streamingDraft = '';
-  chatState.progress = { phase: 'retrieving', message: 'Searching your transcripts…' };
+  chatState.progress = scope.type === 'none'
+    ? { phase: 'generating', message: 'Thinking locally…' }
+    : { phase: 'retrieving', message: 'Searching your transcripts…' };
   renderChatOnboardingAndComposer();
   renderChatStream();
 
@@ -11744,7 +12160,7 @@ async function sendCurrentChatQuestion() {
     return;
   }
 
-  if (chatThreadDetailPending()) return;
+  if (chatState.scopeUpdatePending || chatThreadDetailPending()) return;
   const input = document.getElementById('chat-input');
   if (!input) return;
   const question = input.value.replace(/\s+/g, ' ').trim();
@@ -11831,9 +12247,17 @@ function setupChatWorkspace() {
   if (window.electronAPI && typeof window.electronAPI.onHistoryQaModelState === 'function') {
     registerCleanup(window.electronAPI.onHistoryQaModelState((state) => {
       if (state) {
+        const prevStatus = chatState.modelState?.status;
+        const unloadedFromResident = (prevStatus === 'loaded' || prevStatus === 'unloading' || prevStatus === 'release_error')
+          && state.status === 'unloaded';
         chatState.modelState = state;
+        if (unloadedFromResident) onSummaryModelUnloaded();
         renderChatModelPill();
-        renderSummaryModelLibrary(summaryLibrary());
+        if (unloadedFromResident) {
+          void refreshAiAddonSettings();
+        } else {
+          renderSummaryModelLibrary(summaryLibrary());
+        }
         if (chatState.sending && state.status === 'unloading') {
           chatState.progress = { phase: 'releasing', message: `Releasing ${state.modelName || 'model'}…` };
           syncChatProgressBanner();
@@ -11916,11 +12340,11 @@ function setupChatWorkspace() {
 
   document.getElementById('chat-unload-model-btn')?.addEventListener('click', async () => {
     try {
-      const res = await window.electronAPI.unloadHistoryQaModel();
-      if (res && res.modelState) {
-        chatState.modelState = res.modelState;
+      const needsRefresh = await unloadSummaryModelFromUi();
+      if (needsRefresh) {
+        renderChatModelPill();
+        void refreshAiAddonSettings();
       }
-      renderChatModelPill();
       showAppToast('Local model unloaded from memory.', 'success');
     } catch (error) {
       showAppToast(`Could not unload model: ${error.message}`, 'error');
@@ -11969,6 +12393,16 @@ function setupChatWorkspace() {
     renderScopePopover();
   });
 
+  document.getElementById('chat-scope-none-btn')?.addEventListener('click', () => {
+    if (!chatState.scopeDraft) return;
+    chatState.scopeDraft = { type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] };
+    renderScopePopover();
+  });
+
+  document.getElementById('chat-scope-clear-context-btn')?.addEventListener('click', async () => {
+    await applyChatScope({ type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] });
+  });
+
   document.getElementById('chat-scope-meeting-filter')?.addEventListener('input', (e) => {
     chatState.scopeFilter = e.target.value || '';
     renderScopePopover();
@@ -11996,33 +12430,21 @@ function setupChatWorkspace() {
   });
 
   document.getElementById('chat-scope-apply-btn')?.addEventListener('click', async () => {
+    const draftType = chatState.scopeDraft?.type;
+    if (draftType === 'none') {
+      await applyChatScope({ type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] });
+      return;
+    }
     const fromVal = document.getElementById('chat-scope-date-from')?.value || null;
     const toVal = document.getElementById('chat-scope-date-to')?.value || null;
     const nextScope = {
-      type: chatState.scopeDraft?.type === 'selected_meetings' ? 'selected_meetings' : 'all',
+      type: draftType === 'selected_meetings' ? 'selected_meetings' : 'all',
       meetingIds: Array.isArray(chatState.scopeDraft?.meetingIds) ? [...chatState.scopeDraft.meetingIds] : [],
       dateFrom: fromVal || null,
       dateTo: toVal || null,
       tags: Array.isArray(chatState.scopeDraft?.tags) ? [...chatState.scopeDraft.tags] : [],
     };
-    if (chatState.activeThread && window.electronAPI?.updateChatThreadScope) {
-      try {
-        const navigation = chatState.navigation;
-        const res = await window.electronAPI.updateChatThreadScope(chatState.activeThread.id, nextScope);
-        if (navigation !== chatState.navigation) { void refreshChatThreadList(); return; }
-        if (res && res.thread) {
-          chatState.activeThread = res.thread;
-        }
-        await refreshChatThreadList({ selectThreadId: chatState.activeThread?.id || null });
-      } catch (error) {
-        showAppToast(`Could not update scope: ${error.message}`, 'error');
-      }
-    } else {
-      chatState.pendingScope = nextScope;
-      renderChatOnboardingAndComposer();
-      renderChatStream();
-    }
-    toggleChatScopePopover(false);
+    await applyChatScope(nextScope);
   });
 
   document.addEventListener('keydown', (event) => {

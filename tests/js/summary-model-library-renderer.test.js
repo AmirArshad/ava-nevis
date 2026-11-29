@@ -101,15 +101,16 @@ test('available library cards show plain fit badges and button hierarchy without
     defaultModelId: 'a',
     models: [
       { modelId: 'a', modelName: 'Installed Model', installed: true, setupComplete: true, status: 'ready', installedBytes: 10, fit: { status: 'fits' } },
-      { modelId: 'b', modelName: 'Available Fit', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 20, fit: { status: 'fits' } },
-      { modelId: 'c', modelName: 'Gated Model', installed: false, setupComplete: false, status: 'unsupported', downloadBytes: 30, fit: { status: 'unavailable', blocked: true, reason: 'Not available on macOS yet.' } },
+      { modelId: 'b', modelName: 'Available Fit', tier: 'compact', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 20, fit: { status: 'fits' } },
+      { modelId: 'c', modelName: 'Gated Model', tier: 'high-capability', installed: false, setupComplete: false, status: 'unsupported', downloadBytes: 30, fit: { status: 'unavailable', blocked: true, reason: 'Not available on macOS yet.' } },
     ],
   });
   const texts = elements.map((el) => el.textContent);
-  assert.ok(texts.includes('Fits this device'));
+  assert.ok(texts.includes('Verified fit'));
   assert.ok(texts.includes('Unavailable'));
   assert.equal(texts.includes('notConfigured'), false);
   assert.equal(texts.includes('unsupported'), false);
+  assert.deepEqual(elements.filter((el) => el.tag === 'h5').map((el) => el.textContent), ['Compact', 'High-Capability']);
   const downloadBtn = elements.find((el) => el.tag === 'button' && el.textContent === 'Download');
   const removeBtn = elements.find((el) => el.tag === 'button' && el.textContent === 'Remove model');
   assert.match(downloadBtn.className, /\bbtn-primary\b/);
@@ -449,4 +450,346 @@ test('rerender after device check reflects live storageFit and confirmation fall
   assert.equal(elements.some((el) => /Free 10 B\./.test(el.textContent)), false);
   const confirmText = ctx.summaryDownloadConfirmation(installedModel, { availableBytes: 50 });
   assert.match(confirmText, /Peak free space needed: 0 B \(Available: 50 B\)/);
+});
+
+test('usableSummaryModels retains ready model blocked only by loaded Chat model while rejecting total VRAM shortfall', () => {
+  const ctx = vm.createContext({
+    aiAddonStatusSnapshot: null,
+    chatState: { modelState: { status: 'loaded', modelId: 'loaded-chat' } },
+  });
+  vm.runInContext(helpers, ctx);
+  const library = {
+    models: [
+      {
+        modelId: 'blocked-only-by-loaded',
+        installed: true,
+        setupComplete: true,
+        status: 'ready',
+        fit: {
+          status: 'needs_more_memory',
+          blocked: true,
+          memoryType: 'graphics memory',
+          minimumRuntimeBytes: 6,
+          totalMemoryBytes: 8,
+          availableMemoryBytes: 3,
+        },
+      },
+      {
+        modelId: 'vram-shortfall',
+        installed: true,
+        setupComplete: true,
+        status: 'ready',
+        fit: {
+          status: 'needs_more_memory',
+          blocked: true,
+          memoryType: 'graphics memory',
+          minimumRuntimeBytes: 10,
+          totalMemoryBytes: 8,
+          availableMemoryBytes: 3,
+        },
+      },
+      {
+        modelId: 'unified-blocked',
+        installed: true,
+        setupComplete: true,
+        status: 'ready',
+        fit: {
+          status: 'needs_more_memory',
+          blocked: true,
+          memoryType: 'unified memory',
+          minimumRuntimeBytes: 6,
+          totalMemoryBytes: 8,
+          availableMemoryBytes: 3,
+        },
+      },
+    ],
+  };
+  assert.deepEqual(Array.from(ctx.usableSummaryModels(library), (model) => model.modelId), ['blocked-only-by-loaded']);
+  ctx.chatState.modelState.status = 'unloaded';
+  assert.deepEqual(ctx.usableSummaryModels(library), []);
+});
+
+test('syncSummaryRuntimeCheckingPoll schedules refresh on runtime_checking and stops once resolved', () => {
+  const scheduled = [];
+  const cleared = [];
+  let nextId = 1;
+  let refreshes = 0;
+  const ctx = vm.createContext({
+    aiAddonStatusSnapshot: null,
+    rendererQuitCommitted: false,
+    setTimeout(fn, delay) {
+      const handle = { id: nextId++, fn, delay, unrefCalled: false, unref() { this.unrefCalled = true; } };
+      scheduled.push(handle);
+      return handle;
+    },
+    clearTimeout(handle) {
+      cleared.push(handle.id);
+    },
+    refreshAiAddonSettings: async () => {
+      refreshes += 1;
+    },
+  });
+  vm.runInContext(helpers, ctx);
+
+  const pendingStatus = { summaryLibrary: { models: [{ modelId: 'a', fit: { status: 'runtime_checking' } }] } };
+  ctx.syncSummaryRuntimeCheckingPoll(pendingStatus);
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0].delay, 600);
+  assert.equal(scheduled[0].unrefCalled, true);
+
+  // Duplicate call while timer is active does not schedule another timer.
+  ctx.syncSummaryRuntimeCheckingPoll(pendingStatus);
+  assert.equal(scheduled.length, 1);
+
+  // Firing timer invokes refreshAiAddonSettings and allows the next poll.
+  scheduled[0].fn();
+  assert.equal(refreshes, 1);
+
+  // Pending status schedules again, and resolving clears the pending timer.
+  ctx.syncSummaryRuntimeCheckingPoll(pendingStatus);
+  assert.equal(scheduled.length, 2);
+  ctx.syncSummaryRuntimeCheckingPoll({ summaryLibrary: { models: [{ modelId: 'a', fit: { status: 'fits' } }] } });
+  assert.deepEqual(cleared, [2]);
+
+  // Resolved status or quit state does not schedule.
+  ctx.syncSummaryRuntimeCheckingPoll(null);
+  ctx.rendererQuitCommitted = true;
+  ctx.syncSummaryRuntimeCheckingPoll(pendingStatus);
+  assert.equal(scheduled.length, 2);
+});
+
+test('retired library cards show Legacy badge, omit Repair, prioritize Bonsai 2.5 replacement, and migrate uninstalled Chat model choice', async () => {
+  const elements = [];
+  const makeElement = (tag = 'div') => ({
+    tag,
+    className: '',
+    children: [],
+    dataset: {},
+    hidden: false,
+    disabled: false,
+    textContent: '',
+    value: '',
+    add(item) { this.children.push(item); },
+    appendChild(child) { this.children.push(child); return child; },
+    replaceChildren(...items) { this.children = [...items]; },
+    setAttribute() {},
+    addEventListener(type, fn) { this[type] = fn; },
+  });
+  const container = makeElement('div');
+  const chatEls = {
+    'summary-model-library': container,
+    'chat-model-select': makeElement('select'),
+    'chat-model-label': makeElement('span'),
+    'chat-manage-models': makeElement('button'),
+  };
+  let replacementCandidates = null;
+  const removedPayloads = [];
+  const threadUpdates = [];
+  const toasts = [];
+  const ctx = vm.createContext({
+    document: {
+      createElement: (tag) => { const el = makeElement(tag); elements.push(el); return el; },
+      getElementById: (id) => chatEls[id] || null,
+    },
+    Option: function Option(text, value) { this.text = text; this.value = value; },
+    aiAddonDownloadState: { summary: { active: false } },
+    aiAddonStatusSnapshot: null,
+    chatState: { modelState: {}, activeThread: null, pendingModelId: null, sending: false },
+    formatBytes: (n) => `${n} B`,
+    refreshAiAddonSettings: async () => {},
+    refreshChatEligibility: async () => {},
+    openSettingsAtAiAddons: () => {},
+    renderChatOnboardingAndComposer: () => {},
+    showAppToast: (msg) => { toasts.push(msg); },
+    window: {
+      confirm: () => true,
+      electronAPI: {
+        removeSummaryModel: async (payload) => { removedPayloads.push({ ...payload }); },
+        updateChatThreadModel: async (payload) => {
+          threadUpdates.push({ ...payload });
+          return { thread: { id: payload.threadId, modelId: payload.modelId } };
+        },
+      },
+    },
+  });
+  vm.runInContext(
+    source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('function updateAiAddonSettings(')),
+    ctx,
+  );
+  ctx.chooseSummaryReplacement = (_model, others) => {
+    replacementCandidates = others.map((item) => item.modelId);
+    return others[0]?.modelId || null;
+  };
+
+  // 1. Retired error/installed card renders Legacy badge, omits Repair, and sorts Bonsai 2.5 first on Remove model.
+  const retiredLibrary = {
+    defaultModelId: 'bonsai-2-27b-q2-0',
+    models: [
+      {
+        modelId: 'bonsai-2-27b-q2-0',
+        modelName: 'Bonsai 2 27B',
+        retired: true,
+        replacedByModelId: 'bonsai-2.5-27b-q2-0',
+        installed: true,
+        setupComplete: false,
+        status: 'error',
+        installedBytes: 100,
+        reclaimableBytes: 100,
+        fit: { status: 'fits' },
+      },
+      {
+        modelId: 'gemma-4-e4b',
+        modelName: 'Gemma 4 E4B',
+        installed: true,
+        setupComplete: true,
+        status: 'ready',
+        installedBytes: 50,
+        fit: { status: 'fits' },
+      },
+      {
+        modelId: 'bonsai-2.5-27b-q2-0',
+        modelName: 'Bonsai 2.5 27B',
+        installed: true,
+        setupComplete: true,
+        status: 'ready',
+        installedBytes: 120,
+        fit: { status: 'fits' },
+      },
+    ],
+  };
+  ctx.aiAddonStatusSnapshot = { summaryLibrary: retiredLibrary };
+  ctx.renderSummaryModelLibrary(retiredLibrary);
+  assert.ok(elements.some((el) => el.textContent === 'Legacy'));
+  assert.equal(elements.some((el) => el.textContent === 'Repair'), false);
+  const removeButtons = elements.filter((el) => el.tag === 'button' && el.textContent === 'Remove model');
+  assert.equal(removeButtons.length, 3);
+  await removeButtons[0].click();
+  assert.deepEqual(toasts, []);
+  assert.deepEqual(replacementCandidates, ['bonsai-2.5-27b-q2-0', 'gemma-4-e4b']);
+  assert.deepEqual(removedPayloads, [{ modelId: 'bonsai-2-27b-q2-0', replacementModelId: 'bonsai-2.5-27b-q2-0' }]);
+
+  // 2. Uninstalled Bonsai 2 27B Chat thread migrates to ready Bonsai 2.5 27B (and clears pendingModelId when Bonsai 2.5 is default).
+  const activeLibrary = {
+    defaultModelId: 'gemma-4-e4b',
+    models: [
+      {
+        modelId: 'gemma-4-e4b',
+        modelName: 'Gemma 4 E4B',
+        installed: true,
+        setupComplete: true,
+        status: 'ready',
+        fit: { status: 'fits' },
+      },
+      {
+        modelId: 'bonsai-2.5-27b-q2-0',
+        modelName: 'Bonsai 2.5 27B',
+        installed: true,
+        setupComplete: true,
+        status: 'ready',
+        fit: { status: 'fits' },
+      },
+    ],
+  };
+  ctx.aiAddonStatusSnapshot = { summaryLibrary: activeLibrary };
+  ctx.chatState.activeThread = { id: 'thread-legacy', modelId: 'bonsai-2-27b-q2-0' };
+  ctx.renderChatModelChoice();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(threadUpdates, [{ threadId: 'thread-legacy', modelId: 'bonsai-2.5-27b-q2-0' }]);
+  assert.equal(ctx.chatState.activeThread.modelId, 'bonsai-2.5-27b-q2-0');
+  assert.deepEqual(toasts, ['Bonsai 2 27B was replaced by Bonsai 2.5 27B.']);
+
+  // When Bonsai 2.5 27B is the library default, pendingModelId migrates cleanly to null (default).
+  activeLibrary.defaultModelId = 'bonsai-2.5-27b-q2-0';
+  ctx.chatState.activeThread = null;
+  ctx.chatState.pendingModelId = 'bonsai-2-27b-q2-0';
+  ctx.renderChatModelChoice();
+  assert.equal(ctx.chatState.pendingModelId, null);
+});
+
+test('canceling unload confirmation skips settings rerender, restores button focus, and prevents duplicate overlays', async () => {
+  const elements = [];
+  let activeElement = null;
+  const makeElement = (tag = 'div') => ({
+    tag,
+    className: '',
+    children: [],
+    dataset: {},
+    attributes: {},
+    hidden: false,
+    disabled: false,
+    isConnected: true,
+    textContent: '',
+    append(...items) { this.children.push(...items); },
+    appendChild(child) { this.children.push(child); return child; },
+    replaceChildren(...items) { this.children = [...items]; },
+    remove() {
+      this.removed = true;
+      const idx = document.body.children.indexOf(this);
+      if (idx !== -1) document.body.children.splice(idx, 1);
+    },
+    setAttribute(k, v) { this.attributes[k] = v; },
+    focus() { if (!this.disabled) activeElement = this; },
+    addEventListener(type, fn) { this[type] = fn; },
+  });
+  const container = makeElement('div');
+  const document = {
+    get activeElement() { return activeElement; },
+    body: makeElement('body'),
+    createElement: (tag) => { const el = makeElement(tag); elements.push(el); return el; },
+    getElementById: (id) => (id === 'summary-model-library' ? container : null),
+  };
+  let refreshCalls = 0;
+  let eligibilityCalls = 0;
+  let validateCalls = 0;
+  const ctx = vm.createContext({
+    document,
+    aiAddonDownloadState: { summary: { active: false } },
+    aiAddonStatusSnapshot: null,
+    chatState: { modelState: { status: 'loaded', modelId: 'qwen3.5-9b-q4-k-m', modelName: 'Qwen3.5 9B' } },
+    formatBytes: (n) => `${n} B`,
+    refreshAiAddonSettings: async () => { refreshCalls += 1; },
+    refreshChatEligibility: async () => { eligibilityCalls += 1; },
+    showAppToast: () => {},
+    window: {
+      confirm: () => true,
+      electronAPI: {
+        validateSummaryModel: async () => { validateCalls += 1; },
+      },
+    },
+  });
+  vm.runInContext(
+    source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('function chooseSummaryReplacement(')),
+    ctx,
+  );
+
+  // Opening a second unload modal dismisses the first so duplicate IDs never coexist.
+  const firstPrompt = ctx.confirmUnloadSummaryModel({ loadedModelName: 'Qwen3.5 9B', targetModelName: 'Gemma 4 E4B' });
+  const secondPrompt = ctx.confirmUnloadSummaryModel({ loadedModelName: 'Qwen3.5 9B', targetModelName: 'Bonsai 2 9B' });
+  assert.equal(await firstPrompt, false);
+  assert.equal(document.body.children.length, 1);
+  const [, , firstActions] = document.body.children[0].children[0].children;
+  firstActions.children[0].onclick();
+  assert.equal(await secondPrompt, false);
+  assert.equal(document.body.children.length, 0);
+
+  // Clicking Check setup while focused and canceling the unload modal keeps focus on the enabled button without rerendering.
+  ctx.renderSummaryModelLibrary({
+    defaultModelId: 'qwen3.5-9b-q4-k-m',
+    models: [
+      { modelId: 'gemma-4-e4b', modelName: 'Gemma 4 E4B', installed: true, setupComplete: true, status: 'ready', fit: { status: 'fits' } },
+    ],
+  });
+  const checkSetupBtn = elements.find((el) => el.tag === 'button' && el.textContent === 'Check setup');
+  checkSetupBtn.focus();
+  const clickPromise = checkSetupBtn.click();
+  assert.equal(document.body.children.length, 1);
+  const [, , modalActions] = document.body.children[0].children[0].children;
+  modalActions.children[0].onclick();
+  await clickPromise;
+  assert.equal(validateCalls, 0);
+  assert.equal(refreshCalls, 0);
+  assert.equal(eligibilityCalls, 0);
+  assert.equal(checkSetupBtn.disabled, false);
+  assert.equal(document.activeElement, checkSetupBtn);
 });

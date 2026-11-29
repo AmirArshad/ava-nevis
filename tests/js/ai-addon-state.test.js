@@ -29,20 +29,41 @@ const {
   resolveModelId,
 } = require('../../src/ai-addon-state');
 
-test('Gemma models share their verified platform runtimes while Inkling stays gated', () => {
-  for (const [platform, arch] of [['darwin', 'arm64'], ['win32', 'x64'], ['linux', 'x64']]) {
+test('Gemma uses its platform runtimes and Inkling uses the shared b12631 runtime', () => {
+  for (const [platform, arch, version] of [['darwin', 'arm64', 'b12631'], ['win32', 'x64', 'b12631'], ['linux', 'x64', 'b12631']]) {
     const e4b = getSummaryArtifactForPlatform('gemma-4-e4b', platform, arch);
     const twelve = getSummaryArtifactForPlatform('gemma-4-12b', platform, arch);
     assert.equal(e4b.inference.contextTokens, 32768);
     assert.equal(e4b.source.sizeBytes, 4590807392);
     assert.equal(twelve.source.sizeBytes, 7219673216);
     const runtime = getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, e4b.modelId);
+    assert.equal(runtime.version, version);
+    assert.equal(e4b.llamaCpp.version, version);
+    assert.equal(e4b.llamaCpp.commit, runtime.commit);
+    assert.deepEqual(twelve.llamaCpp, e4b.llamaCpp);
+    assert.equal(runtime.repository, 'ggml-org/llama.cpp');
     assert.equal(runtime.id, getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, twelve.modelId).id);
     assert.notEqual(runtime.id, getSummaryRuntimeArtifactForPlatform(platform, arch).id);
-    if (platform === 'linux') assert.ok(runtime.artifacts[0].requiredFiles.some((file) => file.path.endsWith('/llama-server')));
-    assert.equal(getSummaryArtifactForPlatform('inkling-2-mini', platform, arch), null);
-    assert.equal(getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, 'inkling-2-mini'), null);
+    if (platform === 'linux') {
+      assert.equal(runtime.id, 'llama-cpp-b12631-linux-x64-cuda-12.8');
+      assert.ok(runtime.artifacts[0].requiredFiles.some((file) => file.path === 'llama-b12631/llama-server'));
+      assert.ok(runtime.artifacts[1].requiredFiles.some((file) => file.path.endsWith('/libcudart.so.12')));
+      assert.equal(runtime.requiredDynamicLibraries.some((lib) => lib.fileName === 'libnccl.so.2'), false);
+    }
+    const inklingArtifact = getSummaryArtifactForPlatform('inkling-2-mini', platform, arch);
+    const inklingRuntime = getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, 'inkling-2-mini');
+    assert.equal(inklingRuntime.version, 'b12631');
+    assert.deepEqual(runtime, inklingRuntime);
+    assert.equal(inklingArtifact.llamaCpp.commit, inklingRuntime.commit);
   }
+  const inkling = getModelById('summary', 'inkling-2-mini');
+  assert.equal(inkling.runtimeCatalog, 'b12631');
+  assert.equal(inkling.artifact.llamaCpp.version, 'b12631');
+  assert.equal(inkling.artifact.llamaCpp.commit, 'e300919cc704ddde3a8a8346a8714f57eeeee71b');
+  assert.equal(inkling.inference.disableThinking, false);
+  assert.equal(inkling.inference.reasoningEffort, 'minimal');
+  assert.equal(inkling.inference.reasoningBudget, 256);
+  assert.equal(inkling.inference.singleTurnOnly, true);
 });
 
 test('both managed Pyannote environments require the patched certificate bundle', () => {
@@ -519,7 +540,18 @@ test('summary library preserves independent models and migrates a legacy ready d
 test('catalog excludes legacy qwen3-14b placeholder and keeps features.summary synced to defaultModelId', () => {
   assert.deepEqual(
     AI_MODEL_CATALOG.summary.models.map((model) => model.id),
-    ['qwen3.5-9b-q4-k-m', 'qwen3.5-4b-q4-k-m', 'gemma-4-e4b', 'gemma-4-12b', 'inkling-2-mini'],
+    [
+      'qwen3.5-9b-q4-k-m',
+      'qwen3.5-4b-q4-k-m',
+      'bonsai-2-9b-q2-0',
+      'gemma-4-e4b',
+      'gemma-4-12b',
+      'bonsai-2.5-27b-q2-0',
+      'ministral-3-14b',
+      'gemma-4-26b-a4b',
+      'qwen3.8-27b',
+      'inkling-2-mini',
+    ],
   );
   assert.equal(getModelById('summary', 'qwen3-14b-q4-k-m'), null);
   const normalized = normalizeAiAddonManifest({
@@ -534,4 +566,154 @@ test('catalog excludes legacy qwen3-14b placeholder and keeps features.summary s
   });
   assert.equal(normalized.features.summary.modelId, 'qwen3.5-9b-q4-k-m');
   assert.equal(normalized.features.summary.status, 'ready');
+});
+
+test('Bonsai 2 and v3.2 peer models pin immutable HF artifacts on shared b12631 with tier metadata and reasoning-off flags', () => {
+  const { SUMMARY_LANGUAGE_POLICY_VERSION, getSummaryLanguagePolicy } = require('../../src/summary-language-policy');
+  assert.equal(SUMMARY_LANGUAGE_POLICY_VERSION, 'summary-language-v4');
+
+  const expectedPeers = [
+    {
+      id: 'bonsai-2-9b-q2-0', tier: 'compact', sizeBytes: 2556640128,
+      repo: 'prism-ml/Ternary-Bonsai-2-9B-gguf',
+      fileName: 'Ternary-Bonsai-2-9B-Q2_0.gguf',
+      revision: '82265ccc78ddaac4700286a35e9badcc32376dd9',
+      sha256: '1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d',
+      reasoningBudget: 0, reasoningEffort: 'none',
+    },
+    {
+      id: 'bonsai-2.5-27b-q2-0', tier: 'balanced', sizeBytes: 7673194848,
+      repo: 'prism-ml/Ternary-Bonsai-2.5-27B-GGUF',
+      fileName: 'Ternary-Bonsai-2.5-27B-Q2_0.gguf',
+      revision: '28a7093cc25bc151cc2b284c5570f12ce343fdcf',
+      sha256: '84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa',
+      reasoningBudget: 0, reasoningEffort: 'none', minRuntimeBytes: 10332700672,
+    },
+    {
+      id: 'ministral-3-14b', tier: 'balanced', sizeBytes: 8239067840,
+      repo: 'unsloth/Ministral-3-14B-Instruct-2512-GGUF',
+      fileName: 'Ministral-3-14B-Instruct-2512-Q4_K_M.gguf',
+      revision: '9b948841b705cc11285ff274b84ba6c885908b19',
+      sha256: '76ce697c065f2e40f1e8e958118b02cab38e2c10a6015f7d7908036a292dc8c8',
+      reasoningBudget: undefined, reasoningEffort: undefined,
+    },
+    {
+      id: 'gemma-4-26b-a4b', tier: 'high-capability', sizeBytes: 14618145824,
+      repo: 'ggml-org/gemma-4-26B-A4B-it-GGUF',
+      fileName: 'gemma-4-26B-A4B-it-Q4_0.gguf',
+      revision: '1ca99aae748b4b01f609fa51eb23682ee5f00b85',
+      sha256: 'd208665ab1cd3a69f7a9a4bc59430e8448c8093d9b06334f566ac59d6d504a03',
+      reasoningBudget: undefined, reasoningEffort: undefined,
+    },
+    {
+      id: 'qwen3.8-27b', tier: 'high-capability', sizeBytes: 16564259744,
+      repo: 'unsloth/Qwen3.8-27B-GGUF',
+      fileName: 'Qwen3.8-27B-UD-Q4_K_M.gguf',
+      revision: '4af51b3542f775b0a8e4b310bfb3f17e01c306c9',
+      sha256: '1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529',
+      reasoningBudget: 0, reasoningEffort: 'none',
+    },
+  ];
+
+  for (const model of AI_MODEL_CATALOG.summary.models) {
+    assert.ok(['compact', 'balanced', 'high-capability'].includes(model.tier), `${model.id} must declare a valid tier`);
+  }
+
+  for (const spec of expectedPeers) {
+    const model = getModelById('summary', spec.id);
+    assert.ok(model, `${spec.id} must exist in catalog`);
+    assert.equal(model.tier, spec.tier);
+    assert.equal(model.runtimeCatalog, 'b12631');
+    assert.equal(model.inference.contextTokens, 32768);
+    assert.equal(model.inference.disableThinking, true);
+    assert.equal(model.inference.singleTurnOnly, true);
+    assert.equal(model.inference.reasoningBudget, spec.reasoningBudget);
+    assert.equal(model.inference.reasoningEffort, spec.reasoningEffort);
+    assert.equal(model.memoryGuidance.minRuntimeBytes, spec.minRuntimeBytes);
+    assert.equal(model.artifact.source.repo, spec.repo);
+    assert.equal(model.artifact.source.fileName, spec.fileName);
+    assert.equal(model.artifact.source.sizeBytes, spec.sizeBytes);
+    assert.equal(model.artifact.source.revision, spec.revision);
+    assert.equal(model.artifact.source.lfsSha256, spec.sha256);
+    assert.equal(model.artifact.source.gated, false);
+    assert.equal(model.artifact.source.license, 'apache-2.0');
+    assert.equal(model.artifact.validationStatus, 'ready');
+    assert.equal(model.artifact.downloadUrl, `https://huggingface.co/${spec.repo}/resolve/${spec.revision}/${spec.fileName}`);
+
+    for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64']]) {
+      const artifact = getSummaryArtifactForPlatform(spec.id, platform, arch);
+      const runtime = getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, spec.id);
+      assert.ok(artifact, `${spec.id} artifact must resolve on ${platform}-${arch}`);
+      assert.ok(runtime, `${spec.id} runtime must resolve on ${platform}-${arch}`);
+      assert.equal(runtime.version, 'b12631');
+      assert.equal(artifact.llamaCpp.version, 'b12631');
+      assert.equal(artifact.llamaCpp.commit, runtime.commit);
+      const policy = getSummaryLanguagePolicy(spec.id, platform, arch);
+      assert.equal(policy.version, 'summary-language-v4');
+      assert.equal(policy.chatReady, true);
+      assert.deepEqual(policy.languages, []);
+    }
+  }
+  const inklingPolicy = getSummaryLanguagePolicy('inkling-2-mini', 'darwin', 'arm64');
+  assert.equal(inklingPolicy.chatReady, true);
+  assert.deepEqual(inklingPolicy.languages, []);
+  assert.equal(getSummaryLanguagePolicy('inkling-2-mini', 'darwin', 'x64').chatReady, false);
+  assert.equal(getSummaryLanguagePolicy('unknown', 'linux', 'x64').chatReady, false);
+});
+
+test('retired bonsai-2-27b-q2-0 stays resolvable for existing installs and normalizes safely', () => {
+  const {
+    getKnownSummaryModelById,
+    getRetiredSummaryModelById,
+    getRetiredSummaryModelList,
+  } = require('../../src/ai-addon-state');
+  const { getSummaryLanguagePolicy } = require('../../src/summary-language-policy');
+
+  assert.equal(getModelById('summary', 'bonsai-2-27b-q2-0'), null);
+  const retired = getRetiredSummaryModelById('bonsai-2-27b-q2-0');
+  assert.ok(retired);
+  assert.equal(retired.retired, true);
+  assert.equal(retired.replacedByModelId, 'bonsai-2.5-27b-q2-0');
+  assert.equal(getKnownSummaryModelById('bonsai-2-27b-q2-0').id, 'bonsai-2-27b-q2-0');
+  assert.equal(getRetiredSummaryModelList().length, 1);
+
+  for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64']]) {
+    const artifact = getSummaryArtifactForPlatform('bonsai-2-27b-q2-0', platform, arch);
+    const runtime = getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, 'bonsai-2-27b-q2-0');
+    assert.equal(artifact.modelId, 'bonsai-2-27b-q2-0');
+    assert.equal(runtime.version, 'b12631');
+    assert.equal(getSummaryLanguagePolicy('bonsai-2-27b-q2-0', platform, arch).chatReady, true);
+  }
+
+  // Legacy ready manifest without summaryLibrary preserves retired Bonsai 2 27B without migration/download.
+  const legacyReady = normalizeAiAddonManifest({
+    features: { summary: { status: 'ready', modelId: 'bonsai-2-27b-q2-0' } },
+  });
+  assert.equal(legacyReady.summaryLibrary.defaultModelId, 'bonsai-2-27b-q2-0');
+  assert.equal(legacyReady.summaryLibrary.models['bonsai-2-27b-q2-0'].status, 'ready');
+  assert.equal(legacyReady.features.summary.modelId, 'bonsai-2-27b-q2-0');
+
+  // Existing library ready entry stays intact; notConfigured retired entry is pruned and mapped to replacement.
+  const libraryPreserved = normalizeAiAddonManifest({
+    features: { summary: { status: 'ready', modelId: 'bonsai-2-27b-q2-0' } },
+    summaryLibrary: {
+      defaultModelId: 'bonsai-2-27b-q2-0',
+      models: {
+        'bonsai-2-27b-q2-0': { status: 'ready', modelId: 'bonsai-2-27b-q2-0' },
+        'bonsai-2.5-27b-q2-0': { status: 'ready', modelId: 'bonsai-2.5-27b-q2-0' },
+      },
+    },
+  });
+  assert.equal(libraryPreserved.summaryLibrary.defaultModelId, 'bonsai-2-27b-q2-0');
+  assert.equal(libraryPreserved.summaryLibrary.models['bonsai-2-27b-q2-0'].status, 'ready');
+
+  const postRemoval = normalizeAiAddonManifest({
+    features: { summary: { status: 'notConfigured', modelId: 'bonsai-2-27b-q2-0' } },
+    summaryLibrary: {
+      defaultModelId: null,
+      models: { 'bonsai-2-27b-q2-0': { status: 'notConfigured', modelId: 'bonsai-2-27b-q2-0' } },
+    },
+  });
+  assert.equal(Object.hasOwn(postRemoval.summaryLibrary.models, 'bonsai-2-27b-q2-0'), false);
+  assert.equal(postRemoval.features.summary.modelId, 'bonsai-2.5-27b-q2-0');
 });

@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 
 from .templates import get_template
 
-LANGUAGE_POLICY_VERSION = "summary-language-v3"
+LANGUAGE_POLICY_VERSION = "summary-language-v4"
 # A model-estimated share is approximate. Require a clear majority, rather than
 # treating language identity confidence as evidence that mixed input is dominant.
 INPUT_MIN_LANGUAGE_SHARE = 0.6
@@ -111,8 +111,14 @@ def check_summary_language(summary, language, runtime, run_prompt, work_path, na
         raise SummaryLanguageError("Summary language is indeterminate: too little substantive prose.")
     path = work_path / f"{name}-language.prompt.txt"
     path.write_text(build_language_check_prompt(prose, transcript=transcript), encoding="utf-8")
+    max_tokens = 96
+    inference = runtime.get("inference") if isinstance(runtime, dict) else None
+    if isinstance(inference, dict) and inference.get("disableThinking") is False:
+        reasoning_budget = inference.get("reasoningBudget")
+        if isinstance(reasoning_budget, int) and not isinstance(reasoning_budget, bool) and reasoning_budget > 0:
+            max_tokens += min(reasoning_budget, 512)
     try:
-        result = extract_json_object(run_prompt(runtime, str(path), 96))
+        result = extract_json_object(run_prompt(runtime, str(path), max_tokens))
     except ValueError as exc:
         raise SummaryLanguageError("Summary language check was indeterminate.") from exc
     share = result.get("share")

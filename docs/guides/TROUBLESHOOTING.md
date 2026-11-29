@@ -178,7 +178,7 @@ If you still see "faster-whisper (CPU fallback)", report an issue on GitHub.
 
 **Symptom:** Setting up a model in **Settings → AI Add-ons → Summaries & Chat** is slow while downloading, or **Cancel setup** appears to wait briefly.
 
-**Cause:** Local summary/Chat models range from ~2.7 GB (**Qwen3.5 4B**) to ~7.2 GB (**Gemma 4 12B**) plus platform `llama.cpp` runtime archives. AvaNevis uses the bundled Python `huggingface_hub` HTTP downloader with native Xet acceleration disabled (`HF_HUB_DISABLE_XET=1`) for Hugging Face-hosted models, so download speed depends on your connection, disk speed, and Hugging Face availability.
+**Cause:** Local summary/Chat models range from ~2.6 GB (**Bonsai 2 9B** / **Qwen3.5 4B**) up to ~17.6 GB (**Inkling 2 Mini**) plus platform `llama.cpp` runtime archives. AvaNevis uses the bundled Python `huggingface_hub` HTTP downloader with native Xet acceleration disabled (`HF_HUB_DISABLE_XET=1`) for Hugging Face-hosted models, so download speed depends on your connection, disk speed, and Hugging Face availability.
 
 **Expected behavior:** No Hugging Face token is required for public Summaries & Chat models, and AvaNevis does not reuse the speaker-identification token. **Cancel setup** stops the download subprocess, waits briefly for cleanup, and removes partial files while preserving any older ready models and runtimes.
 
@@ -188,13 +188,13 @@ If you still see "faster-whisper (CPU fallback)", report an issue on GitHub.
 
 ### Model Memory & Switching In Summaries & Chat
 
-**Symptom:** A model card shows **Needs more memory**, **May need more memory**, **Chat only on this device**, or switching models pauses briefly before answering.
+**Symptom:** A model card shows **Needs more memory**, **Tight fit**, **Unload loaded model?**, **Chat only on this device**, or switching models pauses briefly before answering.
 
-**Cause:** AvaNevis keeps one local Summaries & Chat model loaded in memory at a time across Chat and summary generation. Before loading another model (or validating setup), it waits for the previous model process to exit and release memory. Some models may also be Chat-only for certain languages or platforms until summary language checks pass.
+**Cause:** AvaNevis keeps one local Summaries & Chat model loaded in memory at a time across Chat and summary generation. Before loading, validating, or downloading another model that needs graphics memory, it can prompt **Unload & Continue** and waits for the previous model process to exit and release memory. Some models may also be Chat-only for certain languages or platforms until summary language checks pass.
 
 **What to do:**
-- Click **Unload** in the Chat header (or **Free memory** on the model card in Settings) if you want to release memory right away.
-- Choose a smaller installed model (such as **Qwen3.5 4B**) if your GPU or unified memory is tight.
+- Click **Unload & Continue** when prompted, or click **Unload** in the Chat header (or **Free memory** on the model card in Settings) to release memory right away.
+- Choose a smaller **Compact** or **Balanced** model (such as **Bonsai 2 9B** or **Qwen3.5 4B**) if your GPU or unified memory is tight.
 - If a model is **Chat only on this device**, pick another installed model (such as **Qwen3.5 9B**) in **Prepare summary** to generate summaries.
 
 ---
@@ -203,10 +203,11 @@ If you still see "faster-whisper (CPU fallback)", report an issue on GitHub.
 
 **Symptom:** A question in **Chat** returns a notice about no matching excerpts, insufficient evidence, or citation verification failing.
 
-**Cause:** Local Chat answers only from retrieved transcripts and summaries inside the active scope (selected recordings, date range, or recording tags) and verifies every factual claim against retrieved `[Ek]` passages before showing an answer.
+**Cause:** Grounded Chat answers only from retrieved transcripts and summaries inside the active scope (selected recordings, date range, or recording tags) and verifies every factual claim against retrieved `[Ek]` passages before showing an answer.
 
 **What to do:**
 - Click **Search all recordings** or **Reset filters** on the notice if a date, tag, or single-recording filter excluded the recording you meant.
+- Click **Ask without recordings** (or choose **No recordings (General chat)** / **Clear recording context** in the scope menu) if you want a general local AI answer without searching recordings or adding citations.
 - Confirm the recording has finished transcribing in **History** (untranscribed audio is not indexed).
 - Click **Retry** if citation verification failed, or try naming a specific topic, speaker, or date from the recording.
 

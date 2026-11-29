@@ -37,6 +37,7 @@ const {
   getSummaryArtifactForPlatform: defaultGetSummaryArtifactForPlatform,
   getSummaryRuntimeArtifactForPlatform: defaultGetSummaryRuntimeArtifactForPlatform,
   getModelById: defaultGetModelById,
+  getRetiredSummaryModelById: defaultGetRetiredSummaryModelById,
 } = require('../ai-addon-state');
 const {
   buildSummaryRuntimeEnv: defaultBuildSummaryRuntimeEnv,
@@ -49,6 +50,64 @@ const HISTORY_QA_PROGRESS_CHANNEL = 'history-qa-progress';
 const HISTORY_QA_CANCEL_CODE = 'HISTORY_QA_CANCELLED';
 const DEFAULT_IDLE_UNLOAD_MS = 10 * 60 * 1000;
 const DEFAULT_SERVER_STARTUP_TIMEOUT_MS = 120 * 1000;
+const GENERIC_SPEAKER_RE = /^(?:speaker(?:\s+|_)\d+|unknown)$/i;
+const INLINE_CITATION_RE = /\[E\d+(?:\s*[,;/]\s*E\d+)*\]/g;
+
+function getMessageChatMode(message) {
+  return message && message.chatMode === 'general' ? 'general' : 'grounded';
+}
+
+function sliceMessagesSinceModeSwitch(messages, chatMode) {
+  if (!Array.isArray(messages) || messages.length === 0) {
+    return [];
+  }
+  let boundaryIndex = 0;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i]?.role === 'assistant' && getMessageChatMode(messages[i]) !== chatMode) {
+      boundaryIndex = i + 1;
+      break;
+    }
+  }
+  return messages.slice(boundaryIndex);
+}
+
+function summarizeAssistantForContext(content) {
+  return String(content || '')
+    .replace(INLINE_CITATION_RE, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .trim()
+    .slice(0, 280);
+}
+
+function buildChatHistoryTurns(messages, chatMode) {
+  const isGeneralChat = chatMode === 'general';
+  const historyTurns = [];
+  for (let i = 0; i + 1 < messages.length; i += 2) {
+    const user = messages[i];
+    const assistant = messages[i + 1];
+    if (
+      user.role === 'user'
+      && assistant.role === 'assistant'
+      && assistant.status === 'answered'
+      && getMessageChatMode(assistant) === chatMode
+      && user.content
+      && assistant.content
+    ) {
+      const assistantTurn = { role: 'assistant', content: assistant.content };
+      if (!isGeneralChat && Array.isArray(assistant.citations) && assistant.citations.length > 0) {
+        const citationTitles = assistant.citations
+          .map((c) => (typeof c?.meetingTitle === 'string' && c.meetingTitle ? { meetingTitle: c.meetingTitle } : null))
+          .filter(Boolean);
+        if (citationTitles.length > 0) {
+          assistantTurn.citations = citationTitles;
+        }
+      }
+      historyTurns.push({ role: 'user', content: user.content }, assistantTurn);
+    }
+  }
+  return historyTurns;
+}
 
 const PINNED_LINUX_LLAMA_SERVER = Object.freeze({
   runtimeId: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8',
@@ -313,6 +372,7 @@ function createHistoryQaService(deps) {
     getSummaryArtifactForPlatform = defaultGetSummaryArtifactForPlatform,
     getSummaryRuntimeArtifactForPlatform = defaultGetSummaryRuntimeArtifactForPlatform,
     getModelById = defaultGetModelById,
+    getRetiredSummaryModelById = defaultGetRetiredSummaryModelById,
     getSummaryArtifactPath = defaultGetSummaryArtifactPath,
     getSummaryRuntimeDir = defaultGetSummaryRuntimeDir,
     buildSummaryRuntimeEnv = defaultBuildSummaryRuntimeEnv,
@@ -444,15 +504,23 @@ function createHistoryQaService(deps) {
           modelId: null,
           modelName: null,
           artifactId: null,
+          modelInstalled: false,
         };
       }
 
       const modelId = summaryStatus.modelId || null;
-      const modelFit = summaryStatus.fit || targetStatus.summaryLibrary?.models?.find((item) => item.modelId === modelId)?.fit;
+      const libraryItem = modelId
+        ? targetStatus.summaryLibrary?.models?.find((item) => item.modelId === modelId)
+        : null;
+      const modelInstalled = Boolean(
+        (summaryStatus.cache?.installed || summaryStatus.cache?.valid || libraryItem?.installed)
+        && !libraryItem?.removalPending,
+      );
+      const modelFit = summaryStatus.fit || libraryItem?.fit;
       if (checkFit && modelFit?.blocked === true) {
-        return { eligible: false, reason: modelFit.reason || 'This model cannot run safely on this device.', setupTarget: 'ai-addons', modelId };
+        return { eligible: false, reason: modelFit.reason || 'This model cannot run safely on this device.', setupTarget: 'ai-addons', modelId, modelInstalled };
       }
-      const modelMeta = modelId ? getModelById('summary', modelId) : null;
+      const modelMeta = modelId ? (getModelById('summary', modelId) || getRetiredSummaryModelById(modelId)) : null;
       const modelName = (modelMeta && (modelMeta.label || modelMeta.name)) || modelId || null;
       const artifact = modelId ? getSummaryArtifactForPlatform(modelId, platform, arch) : null;
       const runtimeArtifact = summaryStatus.runtimeCache?.runtimeArtifact || getSummaryRuntimeArtifactForPlatform(platform, arch, undefined, modelId);
@@ -468,6 +536,7 @@ function createHistoryQaService(deps) {
             modelId,
             modelName,
             artifactId: artifact ? (artifact.artifactId || artifact.id) : null,
+            modelInstalled,
           };
         }
         const cacheReady = summaryStatus.cache?.valid === true && summaryStatus.runtimeCache?.valid === true;
@@ -479,6 +548,7 @@ function createHistoryQaService(deps) {
             modelId,
             modelName,
             artifactId: artifact ? (artifact.artifactId || artifact.id) : null,
+            modelInstalled,
           };
         }
         return {
@@ -491,6 +561,7 @@ function createHistoryQaService(deps) {
           artifact,
           runtimeArtifact,
           runtimeDir,
+          modelInstalled,
         };
       }
 
@@ -504,6 +575,7 @@ function createHistoryQaService(deps) {
           modelId,
           modelName,
           artifactId: artifact ? (artifact.artifactId || artifact.id) : null,
+          modelInstalled,
         };
       }
 
@@ -515,6 +587,7 @@ function createHistoryQaService(deps) {
           modelId,
           modelName,
           artifactId: artifact ? (artifact.artifactId || artifact.id) : null,
+          modelInstalled,
         };
       }
 
@@ -528,6 +601,7 @@ function createHistoryQaService(deps) {
         artifact,
         runtimeArtifact,
         runtimeDir,
+        modelInstalled,
       };
     };
 
@@ -554,6 +628,19 @@ function createHistoryQaService(deps) {
       }
     }
     return primary;
+  }
+
+  async function resolveRetiredReplacementEligibility(requestedModelId, options = {}, { allowMigration = true } = {}) {
+    const primary = await resolveEligibility({ ...options, summaryModelId: requestedModelId });
+    const retired = requestedModelId ? getRetiredSummaryModelById(requestedModelId) : null;
+    if (!allowMigration || primary.eligible || primary.modelInstalled || !retired?.replacedByModelId) {
+      return { eligibility: primary, migratedFromModelId: null };
+    }
+    const replacement = await resolveEligibility({ ...options, summaryModelId: retired.replacedByModelId });
+    if (replacement.eligible) {
+      return { eligibility: replacement, migratedFromModelId: requestedModelId };
+    }
+    return { eligibility: primary, migratedFromModelId: null };
   }
 
   function sanitizeEligibilityResponse(full) {
@@ -772,8 +859,14 @@ function createHistoryQaService(deps) {
       '1',
       '--no-webui',
       '--reasoning',
-      'off',
+      artifact.inference?.disableThinking === false ? 'auto' : 'off',
     ];
+    if (typeof artifact.inference?.reasoningEffort === 'string' && ['none', 'minimal', 'low', 'medium', 'high'].includes(artifact.inference.reasoningEffort)) {
+      args.push('--reasoning-effort', artifact.inference.reasoningEffort);
+    }
+    if (Number.isInteger(artifact.inference?.reasoningBudget)) {
+      args.push('--reasoning-budget', String(artifact.inference.reasoningBudget));
+    }
     if (artifact.inference?.singleTurnOnly) args.push('--fit', 'off');
     const spawnEnv = buildRuntimeSpawnEnv({
       userDataDir,
@@ -1058,215 +1151,286 @@ function createHistoryQaService(deps) {
     try {
     checkCurrent();
     const requestedThreadModelId = options.threadModelId == null ? null : String(options.threadModelId).trim() || null;
-    if (requestedThreadModelId !== null && (typeof options.threadModelId !== 'string' || !getModelById('summary', requestedThreadModelId))) {
+    if (
+      requestedThreadModelId !== null
+      && (typeof options.threadModelId !== 'string'
+        || (!getModelById('summary', requestedThreadModelId) && !getRetiredSummaryModelById(requestedThreadModelId)))
+    ) {
       throw new Error('Invalid Chat model selection.');
     }
     if (options.threadId) {
       thread = await chatThreadStore.getThread(options.threadId);
     }
     const targetModelId = (thread ? thread.modelId : requestedThreadModelId) || null;
-    const eligibility = await awaitAbortable(resolveEligibility({
+    const allowRetiredMigration = Boolean(thread && targetModelId);
+    const { eligibility, migratedFromModelId } = await awaitAbortable(resolveRetiredReplacementEligibility(targetModelId, {
       verifyChecksums: true,
       verifyChecksumsIfChanged: true,
-      summaryModelId: targetModelId,
-    }), controller.signal);
-    if (!eligibility.eligible || (targetModelId && eligibility.modelId !== targetModelId)) {
+    }, { allowMigration: allowRetiredMigration }), controller.signal);
+    if (!eligibility.eligible || (targetModelId && eligibility.modelId !== targetModelId && migratedFromModelId !== targetModelId)) {
+      if (targetModelId && !getModelById('summary', targetModelId) && !allowRetiredMigration) {
+        throw new Error('Invalid Chat model selection.');
+      }
       throw new Error(eligibility.reason || 'The selected Chat model is unavailable. Choose another model in Settings.');
     }
-    if (options.modelId && options.modelId !== eligibility.modelId) {
+    if (options.modelId && options.modelId !== eligibility.modelId && options.modelId !== migratedFromModelId) {
       throw new Error('The Chat model changed. Review the model selection and retry.');
+    }
+    if (thread && migratedFromModelId) {
+      thread = await chatThreadStore.updateThreadModel(thread.id, eligibility.modelId);
     }
     if (!thread) {
       thread = await chatThreadStore.createThread({ scope: requestedScope, modelId: requestedThreadModelId });
     }
     const frozenModelId = eligibility.modelId;
     const frozenArtifact = JSON.stringify([eligibility.artifact, eligibility.runtimeArtifact, eligibility.runtimeDir]);
+    const activeContextTokens = Number(eligibility.artifact?.inference?.contextTokens) || 32768;
     checkCurrent();
     const effectiveScope = requestedScope ?? thread.scope;
+    const isGeneralChat = effectiveScope?.type === 'none';
+    const chatMode = isGeneralChat ? 'general' : 'grounded';
 
     activeQaRequest.threadId = thread.id;
-    activeQaRequest.phase = 'retrieving';
 
-      const preflightRegistrar = createCancellableProcessRegistrar({
-        cancelSignal: controller.signal,
-        terminateProcess: terminateProcessBestEffort,
-        registerProcess: (proc) => {
-          if (activeQaRequest && activeQaRequest.controller === controller) {
-            activeQaRequest.process = proc;
-          }
-          return proc;
-        },
-        createCancelError: () => createQaCancelError(),
-      });
-
-      emitQaProgress({
-        threadId: thread.id,
-        phase: 'retrieving',
-        message: 'Searching your transcripts…',
-        percent: 10,
-      });
-
-      const generation = historySearchService.getGeneration();
-      await historySearchService.ensureSynced();
-      preflightRegistrar.throwIfCancelled();
-      const assertFresh = () => {
-        checkCurrent();
-        if (historySearchService.getGeneration() !== generation) throw new Error('History changed while answering; please retry.');
-      };
-      const scopedSelectedIds = effectiveScope && effectiveScope.type === 'selected_meetings'
-        ? new Set((effectiveScope.meetingIds || []).map(String))
-        : null;
-      const scopedTags = Array.isArray(effectiveScope?.tags) && effectiveScope.tags.length
-        ? new Set(effectiveScope.tags)
-        : null;
-      const dateFrom = effectiveScope?.dateFrom || '';
-      const dateTo = effectiveScope?.dateTo || '';
-      const hasScopeFilter = scopedSelectedIds || scopedTags || dateFrom || dateTo;
-      const turnMatchesScope = (assistant) => {
-        if (!hasScopeFilter) return true;
-        if (!Array.isArray(assistant.citations) || !assistant.citations.length) return false;
-        return assistant.citations.every((citation) => {
-          if (!citation || typeof citation !== 'object') return false;
-          if (scopedSelectedIds && !scopedSelectedIds.has(String(citation.meetingId))) return false;
-          if (scopedTags && !scopedTags.has(citation.tag)) return false;
-          if (dateFrom || dateTo) {
-            const day = typeof citation.meetingDate === 'string' ? citation.meetingDate.slice(0, 10) : '';
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
-            if ((dateFrom && day < dateFrom) || (dateTo && day > dateTo)) return false;
-          }
-          return true;
-        });
-      };
       const messages = Array.isArray(thread.messages) ? thread.messages : [];
-      const existingMessages = hasScopeFilter ? messages.filter((message, index) => {
-        if (message.role === 'user') {
-          const next = messages[index + 1];
-          return next?.role === 'assistant' && next.status === 'answered' && turnMatchesScope(next);
-        }
-        return message.role === 'assistant' && message.status === 'answered'
-          && messages[index - 1]?.role === 'user' && turnMatchesScope(message);
-      }) : messages;
-      let lastCitedMeetingIds = [];
-      let lastQuestion = '';
-      let lastAnsweredIdx = -1;
-      for (let i = existingMessages.length - 1; i >= 0; i -= 1) {
-        const msg = existingMessages[i];
-        if (msg.role === 'assistant' && msg.status === 'answered') {
-          lastAnsweredIdx = i;
-          if (Array.isArray(msg.citations) && msg.citations.length > 0) {
-            lastCitedMeetingIds = [...new Set(msg.citations.map((c) => c.meetingId).filter(Boolean))];
+      const modeIsolatedMessages = sliceMessagesSinceModeSwitch(messages, chatMode);
+
+      let assertFresh = () => {
+        checkCurrent();
+      };
+      let existingMessages = modeIsolatedMessages;
+      let historyTurns = isGeneralChat ? buildChatHistoryTurns(existingMessages, chatMode) : [];
+      let evidence = [];
+      let searchedMeetingCount = 0;
+      let detectedDateFilter = '';
+      let retrievalMode = '';
+
+      if (!isGeneralChat) {
+        activeQaRequest.phase = 'retrieving';
+        const preflightRegistrar = createCancellableProcessRegistrar({
+          cancelSignal: controller.signal,
+          terminateProcess: terminateProcessBestEffort,
+          registerProcess: (proc) => {
+            if (activeQaRequest && activeQaRequest.controller === controller) {
+              activeQaRequest.process = proc;
+            }
+            return proc;
+          },
+          createCancelError: () => createQaCancelError(),
+        });
+
+        emitQaProgress({
+          threadId: thread.id,
+          phase: 'retrieving',
+          message: 'Searching your transcripts…',
+          percent: 10,
+        });
+
+        const generation = historySearchService.getGeneration();
+        await historySearchService.ensureSynced();
+        preflightRegistrar.throwIfCancelled();
+        assertFresh = () => {
+          checkCurrent();
+          if (historySearchService.getGeneration() !== generation) throw new Error('History changed while answering; please retry.');
+        };
+        const scopedSelectedIds = effectiveScope && effectiveScope.type === 'selected_meetings'
+          ? new Set((effectiveScope.meetingIds || []).map(String))
+          : null;
+        const scopedTags = Array.isArray(effectiveScope?.tags) && effectiveScope.tags.length
+          ? new Set(effectiveScope.tags)
+          : null;
+        const dateFrom = effectiveScope?.dateFrom || '';
+        const dateTo = effectiveScope?.dateTo || '';
+        const hasScopeFilter = scopedSelectedIds || scopedTags || dateFrom || dateTo;
+        const turnMatchesScope = (assistant) => {
+          if (!hasScopeFilter) return true;
+          if (!Array.isArray(assistant.citations) || !assistant.citations.length) return false;
+          return assistant.citations.every((citation) => {
+            if (!citation || typeof citation !== 'object') return false;
+            if (scopedSelectedIds && !scopedSelectedIds.has(String(citation.meetingId))) return false;
+            if (scopedTags && !scopedTags.has(citation.tag)) return false;
+            if (dateFrom || dateTo) {
+              const day = typeof citation.meetingDate === 'string' ? citation.meetingDate.slice(0, 10) : '';
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+              if ((dateFrom && day < dateFrom) || (dateTo && day > dateTo)) return false;
+            }
+            return true;
+          });
+        };
+        existingMessages = hasScopeFilter ? modeIsolatedMessages.filter((message, index) => {
+          if (message.role === 'user') {
+            const next = modeIsolatedMessages[index + 1];
+            return next?.role === 'assistant' && next.status === 'answered' && turnMatchesScope(next);
           }
-          break;
-        }
-      }
-      if (lastAnsweredIdx !== -1) {
-        for (let i = lastAnsweredIdx - 1; i >= 0; i -= 1) {
+          return message.role === 'assistant' && message.status === 'answered'
+            && modeIsolatedMessages[index - 1]?.role === 'user' && turnMatchesScope(message);
+        }) : modeIsolatedMessages;
+        historyTurns = buildChatHistoryTurns(existingMessages, chatMode);
+
+        let lastCitedMeetingIds = [];
+        let lastCitedPassageKeys = [];
+        let lastCitedSpeakers = [];
+        let lastAssistantSummary = '';
+        let lastQuestion = '';
+        let lastAnsweredIdx = -1;
+        let lastCitedMsg = null;
+        for (let i = existingMessages.length - 1; i >= 0; i -= 1) {
           const msg = existingMessages[i];
-          if (msg.role === 'user' && msg.content) {
-            lastQuestion = String(msg.content);
+          if (msg.role === 'assistant' && msg.status === 'answered') {
+            lastAnsweredIdx = i;
+            lastAssistantSummary = summarizeAssistantForContext(msg.content);
+            if (Array.isArray(msg.citations) && msg.citations.length > 0) {
+              lastCitedMsg = msg;
+              lastCitedMeetingIds = [...new Set(msg.citations.map((c) => c.meetingId).filter(Boolean))];
+            }
             break;
           }
         }
-        if (lastCitedMeetingIds.length === 0) {
+        if (lastAnsweredIdx !== -1) {
           for (let i = lastAnsweredIdx - 1; i >= 0; i -= 1) {
             const msg = existingMessages[i];
-            if (
-              msg.role === 'assistant'
-              && msg.status === 'answered'
-              && Array.isArray(msg.citations)
-              && msg.citations.length > 0
-            ) {
-              lastCitedMeetingIds = [...new Set(msg.citations.map((c) => c.meetingId).filter(Boolean))];
+            if (msg.role === 'user' && msg.content) {
+              lastQuestion = String(msg.content);
+              break;
+            }
+          }
+          if (lastCitedMeetingIds.length === 0) {
+            for (let i = lastAnsweredIdx - 1; i >= 0; i -= 1) {
+              const msg = existingMessages[i];
+              if (
+                msg.role === 'assistant'
+                && msg.status === 'answered'
+                && Array.isArray(msg.citations)
+                && msg.citations.length > 0
+              ) {
+                lastCitedMsg = msg;
+                lastCitedMeetingIds = [...new Set(msg.citations.map((c) => c.meetingId).filter(Boolean))];
+                break;
+              }
+            }
+          }
+        } else {
+          for (let i = existingMessages.length - 1; i >= 0; i -= 1) {
+            const msg = existingMessages[i];
+            if (msg.role === 'user' && msg.content) {
+              lastQuestion = String(msg.content);
               break;
             }
           }
         }
-      } else {
-        for (let i = existingMessages.length - 1; i >= 0; i -= 1) {
-          const msg = existingMessages[i];
-          if (msg.role === 'user' && msg.content) {
-            lastQuestion = String(msg.content);
-            break;
-          }
+        if (lastCitedMsg && Array.isArray(lastCitedMsg.citations)) {
+          lastCitedPassageKeys = [...new Set(
+            lastCitedMsg.citations
+              .map((c) => (typeof c?.passageKey === 'string' ? c.passageKey.trim() : ''))
+              .filter(Boolean),
+          )];
+          lastCitedSpeakers = [...new Set(
+            lastCitedMsg.citations
+              .map((c) => (typeof c?.speaker === 'string' ? c.speaker.trim() : ''))
+              .filter((spk) => spk && !GENERIC_SPEAKER_RE.test(spk)),
+          )];
         }
-      }
-      const threadContext = (lastCitedMeetingIds.length > 0 || lastQuestion)
-        ? { lastCitedMeetingIds, lastQuestion }
-        : null;
+        const mentionedText = `${lastQuestion} ${lastAssistantSummary}`.toLowerCase();
+        const hasOtherNamedSubject = /\s[A-Z][a-z]{2,}/.test(lastQuestion)
+          && !lastCitedSpeakers.some((spk) => mentionedText.includes(spk.toLowerCase()));
+        const hintedSpeakers = hasOtherNamedSubject ? [] : lastCitedSpeakers;
+        const threadContext = (lastCitedMeetingIds.length > 0 || lastQuestion)
+          ? { lastCitedMeetingIds, lastQuestion }
+          : null;
+        const hasPriorTurnHints = (
+          lastCitedPassageKeys.length > 0
+          || hintedSpeakers.length > 0
+          || Boolean(lastAssistantSummary)
+        );
+        const priorTurnContext = hasPriorTurnHints
+          ? {
+              ...(lastQuestion ? { lastQuestion } : {}),
+              ...(lastCitedMeetingIds.length > 0 ? { lastCitedMeetingIds } : {}),
+              ...(lastCitedPassageKeys.length > 0 ? { lastCitedPassageKeys } : {}),
+              ...(hintedSpeakers.length > 0 ? { speakers: hintedSpeakers } : {}),
+              ...(lastAssistantSummary ? { lastAssistantSummary } : {}),
+            }
+          : null;
 
-      const runRetrieval = () => runPythonStdinJson({
-        moduleName: 'history_qa.retrieval',
-        args: [
-          '--recordings-dir',
-          path.join(app.getPath('userData'), 'recordings'),
-          '--index-path',
-          historySearchService.getIndexPath(),
-          '--stdin-json',
-        ],
-        payload: {
-          question,
-          scope: effectiveScope,
-          ...(threadContext ? { threadContext } : {}),
-          sync: false,
-        },
-        timeoutMs: retrievalTimeoutMs,
-        registrar: preflightRegistrar,
-        threadId: thread.id,
-      });
-      const retrieval = await historySearchService.enqueueOperation(async () => {
-        assertFresh();
-        return runRetrieval();
-      });
-      assertFresh();
-      preflightRegistrar.cleanup();
-      preflightRegistrar.throwIfCancelled();
-
-      const evidence = Array.isArray(retrieval.evidence) ? retrieval.evidence : [];
-      const searchedMeetingCount = Number(retrieval.searchedMeetingCount) || 0;
-      const detectedDateFilter = typeof retrieval.detectedDateFilter === 'string'
-        ? retrieval.detectedDateFilter
-        : '';
-      const retrievalMode = typeof retrieval.retrievalMode === 'string'
-        ? retrieval.retrievalMode
-        : '';
-
-      // Zero-hit preflight gate: NEVER acquire compute queue or allocate VRAM!
-      if (evidence.length === 0) {
-        assertFresh();
-        const noMatchAnswer = searchedMeetingCount === 0
-          ? 'No indexed recordings match the selected filter yet.'
-          : (detectedDateFilter
-            ? `No matching excerpts were found for ${detectedDateFilter} in the selected recordings.`
-            : 'No matching excerpts were found in the selected recordings for that question.');
-        const persisted = await chatThreadStore.appendTurn(thread.id, {
-          question,
-          status: 'no_matching_excerpts',
-          failureReason: 'no_matching_excerpts',
-          detectedDateFilter: detectedDateFilter || null,
-          retrievalMode: retrievalMode || null,
-          answerMarkdown: noMatchAnswer,
-          citations: [],
-          searchedMeetingCount,
-          evidenceCount: 0,
-          scope: options.scope || null,
-        }, { beforeCommit: assertFresh });
-        assertFresh();
-        emitQaProgress({
+        const runRetrieval = () => runPythonStdinJson({
+          moduleName: 'history_qa.retrieval',
+          args: [
+            '--recordings-dir',
+            path.join(app.getPath('userData'), 'recordings'),
+            '--index-path',
+            historySearchService.getIndexPath(),
+            '--stdin-json',
+          ],
+          payload: {
+            question,
+            scope: effectiveScope,
+            contextTokens: activeContextTokens,
+            ...(historyTurns.length > 0 ? { history: historyTurns } : {}),
+            ...(threadContext ? { threadContext } : {}),
+            ...(priorTurnContext ? { priorTurnContext } : {}),
+            sync: false,
+          },
+          timeoutMs: retrievalTimeoutMs,
+          registrar: preflightRegistrar,
           threadId: thread.id,
-          phase: 'completed',
-          message: 'Done.',
-          percent: 100,
         });
-        return {
-          ...persisted,
-          status: 'no_matching_excerpts',
-          failureReason: 'no_matching_excerpts',
-          detectedDateFilter: detectedDateFilter || null,
-          retrievalMode: retrievalMode || null,
-          modelLoaded: isModelLoaded(),
-          searchedMeetingCount,
-          evidenceCount: 0,
-        };
+        const retrieval = await historySearchService.enqueueOperation(async () => {
+          assertFresh();
+          return runRetrieval();
+        });
+        assertFresh();
+        preflightRegistrar.cleanup();
+        preflightRegistrar.throwIfCancelled();
+
+        evidence = Array.isArray(retrieval.evidence) ? retrieval.evidence : [];
+        searchedMeetingCount = Number(retrieval.searchedMeetingCount) || 0;
+        detectedDateFilter = typeof retrieval.detectedDateFilter === 'string'
+          ? retrieval.detectedDateFilter
+          : '';
+        retrievalMode = typeof retrieval.retrievalMode === 'string'
+          ? retrieval.retrievalMode
+          : '';
+
+        // Zero-hit preflight gate: NEVER acquire compute queue or allocate VRAM!
+        if (evidence.length === 0) {
+          assertFresh();
+          const noMatchAnswer = searchedMeetingCount === 0
+            ? 'No indexed recordings match the selected filter yet.'
+            : (detectedDateFilter
+              ? `No matching excerpts were found for ${detectedDateFilter} in the selected recordings.`
+              : 'No matching excerpts were found in the selected recordings for that question.');
+          const persisted = await chatThreadStore.appendTurn(thread.id, {
+            question,
+            status: 'no_matching_excerpts',
+            failureReason: 'no_matching_excerpts',
+            detectedDateFilter: detectedDateFilter || null,
+            chatMode: 'grounded',
+            retrievalMode: retrievalMode || null,
+            answerMarkdown: noMatchAnswer,
+            citations: [],
+            searchedMeetingCount,
+            evidenceCount: 0,
+            scope: options.scope || null,
+          }, { beforeCommit: assertFresh });
+          assertFresh();
+          emitQaProgress({
+            threadId: thread.id,
+            phase: 'completed',
+            message: 'Done.',
+            percent: 100,
+          });
+          return {
+            ...persisted,
+            status: 'no_matching_excerpts',
+            chatMode: 'grounded',
+            failureReason: 'no_matching_excerpts',
+            detectedDateFilter: detectedDateFilter || null,
+            retrievalMode: retrievalMode || null,
+            modelLoaded: isModelLoaded(),
+            searchedMeetingCount,
+            evidenceCount: 0,
+          };
+        }
       }
 
       if (activeQaRequest && activeQaRequest.controller === controller) {
@@ -1282,20 +1446,6 @@ function createHistoryQaService(deps) {
       });
 
       const queueRunner = runQueuedCompute || ((action) => enqueueAiComputeAction(() => enqueueGpuResourceActionForQa(action)));
-      const historyTurns = [];
-      for (let i = 0; i + 1 < existingMessages.length; i += 2) {
-        const user = existingMessages[i];
-        const assistant = existingMessages[i + 1];
-        if (
-          user.role === 'user'
-          && assistant.role === 'assistant'
-          && assistant.status === 'answered'
-          && user.content
-          && assistant.content
-        ) {
-          historyTurns.push({ role: 'user', content: user.content }, { role: 'assistant', content: assistant.content });
-        }
-      }
 
       const qaResult = await awaitAbortable(queueRunner(async () => runWallClockComputeAction({
         timeoutMs: qaTimeoutMs,
@@ -1446,16 +1596,19 @@ function createHistoryQaService(deps) {
 
             try {
               assertFresh();
+              const runnerContextTokens = Number(admitted.artifact?.inference?.contextTokens) || activeContextTokens || 32768;
               const output = await runPythonStdinJson({
                 moduleName: 'history_qa.qa_runner',
                 args: ['--stdin-json'],
                 payload: {
                   question,
+                  chatMode,
                   evidence,
                   history: historyTurns,
                   searchedMeetingCount,
                   detectedDateFilter,
                   retrievalMode,
+                  contextTokens: runnerContextTokens,
                   executionMode,
                   inferenceDescriptor: admitted.artifact.inference || { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
                   stream: executionMode === 'server',
@@ -1483,22 +1636,34 @@ function createHistoryQaService(deps) {
       assertFresh();
       const finalStatus = qaResult.status || 'answered';
       const finalFailureReason = qaResult.failureReason || null;
-      const finalDateFilter = qaResult.detectedDateFilter || detectedDateFilter || null;
-      const finalRetrievalMode = qaResult.retrievalMode || retrievalMode || null;
-      const finalInspectedSources = Array.isArray(qaResult.inspectedSources) ? qaResult.inspectedSources : [];
+      const finalDateFilter = isGeneralChat ? null : (qaResult.detectedDateFilter || detectedDateFilter || null);
+      const finalRetrievalMode = isGeneralChat ? null : (qaResult.retrievalMode || retrievalMode || null);
+      const finalInspectedSources = isGeneralChat
+        ? []
+        : (Array.isArray(qaResult.inspectedSources) ? qaResult.inspectedSources : []);
+      const finalCitations = isGeneralChat
+        ? []
+        : (Array.isArray(qaResult.citations) ? qaResult.citations : []);
+      const finalSearchedMeetingCount = isGeneralChat
+        ? 0
+        : (Number(qaResult.searchedMeetingCount) || searchedMeetingCount);
+      const finalEvidenceCount = isGeneralChat
+        ? 0
+        : (Number(qaResult.evidenceCount) || evidence.length);
       const persisted = await chatThreadStore.appendTurn(thread.id, {
         question,
         status: finalStatus,
+        chatMode,
         failureReason: finalFailureReason,
         detectedDateFilter: finalDateFilter,
         retrievalMode: finalRetrievalMode,
         answerMarkdown: qaResult.answerMarkdown || '',
-        citations: Array.isArray(qaResult.citations) ? qaResult.citations : [],
+        citations: finalCitations,
         inspectedSources: finalInspectedSources,
         modelId: frozenModelId,
         modelName: eligibility.modelName,
-        searchedMeetingCount: Number(qaResult.searchedMeetingCount) || searchedMeetingCount,
-        evidenceCount: Number(qaResult.evidenceCount) || evidence.length,
+        searchedMeetingCount: finalSearchedMeetingCount,
+        evidenceCount: finalEvidenceCount,
         scope: options.scope || null,
       }, { beforeCommit: assertFresh });
       assertFresh();
@@ -1513,12 +1678,13 @@ function createHistoryQaService(deps) {
       return {
         ...persisted,
         status: finalStatus,
+        chatMode,
         failureReason: finalFailureReason,
         detectedDateFilter: finalDateFilter,
         retrievalMode: finalRetrievalMode,
         modelLoaded: isModelLoaded(),
-        searchedMeetingCount: Number(qaResult.searchedMeetingCount) || searchedMeetingCount,
-        evidenceCount: Number(qaResult.evidenceCount) || evidence.length,
+        searchedMeetingCount: finalSearchedMeetingCount,
+        evidenceCount: finalEvidenceCount,
       };
     } catch (error) {
       if (error && (error.name === 'AbortError' || error.code === HISTORY_QA_CANCEL_CODE)) {
@@ -1547,15 +1713,20 @@ function createHistoryQaService(deps) {
       const requestedModelId = typeof options?.modelId === 'string' && options.modelId.trim()
         ? options.modelId.trim()
         : null;
-      if (requestedModelId !== null && !getModelById('summary', requestedModelId)) {
+      if (requestedModelId !== null && !getModelById('summary', requestedModelId) && !getRetiredSummaryModelById(requestedModelId)) {
         throw new Error('Invalid Chat model selection.');
       }
-      const result = await resolveEligibility({
-        verifyChecksums: false,
-        verifyChecksumsIfChanged: true,
-        summaryModelId: requestedModelId,
-        fallbackToUsableLibraryModel: !requestedModelId,
-      });
+      const result = requestedModelId
+        ? (await resolveRetiredReplacementEligibility(requestedModelId, {
+          verifyChecksums: false,
+          verifyChecksumsIfChanged: true,
+        })).eligibility
+        : await resolveEligibility({
+          verifyChecksums: false,
+          verifyChecksumsIfChanged: true,
+          summaryModelId: null,
+          fallbackToUsableLibraryModel: true,
+        });
       return sanitizeEligibilityResponse(result);
     });
 
@@ -1598,8 +1769,19 @@ function createHistoryQaService(deps) {
     ipcMain.handle('create-chat-thread', async (event, options = {}) => {
       assertTrustedRendererSender(event);
       const modelId = options?.modelId ?? null;
-      if (modelId !== null && (typeof modelId !== 'string' || !getModelById('summary', modelId))) {
-        throw new Error('Invalid Chat model selection.');
+      if (modelId !== null) {
+        if (typeof modelId !== 'string') {
+          throw new Error('Invalid Chat model selection.');
+        }
+        if (!getModelById('summary', modelId)) {
+          if (!getRetiredSummaryModelById(modelId)) {
+            throw new Error('Invalid Chat model selection.');
+          }
+          const retiredStatus = await resolveEligibility({ verifyChecksums: false, summaryModelId: modelId });
+          if (!retiredStatus.eligible) {
+            throw new Error('Invalid Chat model selection.');
+          }
+        }
       }
       const thread = await chatThreadStore.createThread({ ...(options || {}), modelId });
       return { thread };
@@ -1620,8 +1802,19 @@ function createHistoryQaService(deps) {
     ipcMain.handle('update-chat-thread-model', async (event, options = {}) => {
       assertTrustedRendererSender(event);
       const modelId = options?.modelId;
-      if (modelId !== null && (typeof modelId !== 'string' || !getModelById('summary', modelId))) {
-        throw new Error('Invalid Chat model selection.');
+      if (modelId !== null) {
+        if (typeof modelId !== 'string') {
+          throw new Error('Invalid Chat model selection.');
+        }
+        if (!getModelById('summary', modelId)) {
+          if (!getRetiredSummaryModelById(modelId)) {
+            throw new Error('Invalid Chat model selection.');
+          }
+          const retiredStatus = await resolveEligibility({ verifyChecksums: false, summaryModelId: modelId });
+          if (!retiredStatus.eligible) {
+            throw new Error('Invalid Chat model selection.');
+          }
+        }
       }
       const thread = await chatThreadStore.updateThreadModel(options?.threadId, modelId);
       return { thread };

@@ -30,7 +30,9 @@ def apply_inference_descriptor(runtime: Dict[str, Any], descriptor: Optional[Dic
     prompt_format = descriptor.get("promptFormat", "chatml")
     if not isinstance(context, int) or isinstance(context, bool) or not 4096 <= context <= 131072:
         raise ValueError("Invalid inference context budget.")
-    if family not in ("qwen", "gemma", "inkling") or prompt_format not in ("chatml", "gemma"):
+    if (family, prompt_format) not in (
+        ("qwen", "chatml"), ("gemma", "gemma"), ("inkling", "chatml"), ("mistral", "mistral"),
+    ):
         raise ValueError("Unsupported inference format.")
     return {**runtime, "contextTokens": context, "inference": dict(descriptor)}
 
@@ -162,10 +164,19 @@ def build_llama_cli_args(
         # legacy switch; --single-turn is its equivalent.
         "--single-turn",
         "--simple-io",
-        "--reasoning",
-        "off",
     ]
-    if runtime.get("inference", {}).get("singleTurnOnly"):
+    inference = runtime.get("inference") or {}
+    args.extend((
+        "--reasoning",
+        "auto" if inference.get("disableThinking") is False else "off",
+    ))
+    reasoning_effort = inference.get("reasoningEffort")
+    if isinstance(reasoning_effort, str) and reasoning_effort in ("none", "minimal", "low", "medium", "high"):
+        args.extend(("--reasoning-effort", reasoning_effort))
+    reasoning_budget = inference.get("reasoningBudget")
+    if isinstance(reasoning_budget, int) and not isinstance(reasoning_budget, bool):
+        args.extend(("--reasoning-budget", str(reasoning_budget)))
+    if inference.get("singleTurnOnly"):
         args.extend(("--fit", "off"))
     elif runtime.get("platform") in ("win32", "darwin"):
         args.insert(args.index("--single-turn"), "--no-conversation")
@@ -277,8 +288,11 @@ def strip_llama_prompt_echo(raw_output: str, prompt_text: str) -> str:
     # do not land on the schema example `{` embedded earlier in the echoed prompt.
     first_line = next((line.strip() for line in prompt.splitlines() if line.strip()), "")
     if first_line:
-        marker = f"> {first_line}"
-        marker_index = output.find(marker)
+        marker_index = output.find(f"> {first_line}")
+        if marker_index == -1 and len(first_line) > 80:
+            candidate_index = output.find(f"> {first_line[:80]}")
+            if 0 <= candidate_index <= 8192 and re.search(r"\.\.\.\s*\(truncated\)", output[candidate_index:], flags=re.IGNORECASE):
+                marker_index = candidate_index
         if 0 <= marker_index <= 8192:
             after_marker = output[marker_index:]
             trunc_match = re.search(r"\.\.\.\s*\(truncated\)", after_marker, flags=re.IGNORECASE)
@@ -292,6 +306,7 @@ def strip_llama_prompt_echo(raw_output: str, prompt_text: str) -> str:
                 brace_index = search_region.find("{")
                 if brace_index != -1:
                     return search_region[brace_index:].strip()
+                return search_region.strip()
 
     return output.strip()
 

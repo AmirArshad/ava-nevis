@@ -104,7 +104,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getTranscriptionQueueState: () => ipcRenderer.invoke('get-transcription-queue-state'),
   transcribeAudioWithSpeakers: (options) => ipcRenderer.invoke('transcribe-audio-with-speakers', options),
   diarizeTranscript: (options) => ipcRenderer.invoke('diarize-transcript', options),
-  // Requires meetingId, transcriptLanguage and sourceTranscriptHash (confirmed snapshot).
+  /**
+   * @param {object} options
+   * @param {string} options.meetingId
+   * @param {string} options.transcriptLanguage
+   * @param {string} options.sourceTranscriptHash Confirmed transcript snapshot.
+   * @param {string} [options.modelId]
+   * @param {string} [options.profile]
+   * @param {string} [options.template] Canonical summary format slug.
+   */
   generateSummary: (options) => ipcRenderer.invoke('generate-summary', options),
   cancelSummaryGeneration: (options) => ipcRenderer.invoke('cancel-summary-generation', options),
 
@@ -123,6 +131,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updateMeetingAi: (meetingId, updates) => ipcRenderer.invoke('update-meeting-ai', { meetingId, updates }),
   saveTranscriptFile: (options) => ipcRenderer.invoke('save-transcript-file', options),
   saveSpeakerSegmentsFile: (options) => ipcRenderer.invoke('save-speaker-segments-file', options),
+  /**
+   * @param {object} options
+   * @param {string} [options.suggestedName]
+   * @param {string} [options.content]
+   * @param {string} [options.title]
+   * @param {'md'|'txt'|'json'|'srt'|'vtt'} [options.format]
+   * @param {string} [options.meetingId]
+   * @param {boolean} [options.includeSpeakers]
+   * @param {boolean} [options.useVoiceTags]
+   * @param {boolean} [options.isPlainText]
+   */
   saveTranscriptAs: (options) => ipcRenderer.invoke('save-transcript-as', options),
   scanRecordings: () => ipcRenderer.invoke('scan-recordings'),
   searchHistory: (options = {}) => ipcRenderer.invoke('search-history', options),
@@ -178,10 +197,27 @@ contextBridge.exposeInMainWorld('electronAPI', {
   cancelDiarizationSetup: () => ipcRenderer.invoke('cancel-diarization-setup'),
   validateDiarizationSetup: () => ipcRenderer.invoke('validate-diarization-setup'),
   removeDiarizationSetup: () => ipcRenderer.invoke('remove-diarization-setup'),
+  /**
+   * @param {object} [options]
+   * @param {string} [options.modelId]
+   * @param {string} [options.profile]
+   * @param {boolean} [options.unloadLoadedModel] - Unload any resident local model before checking VRAM and running setup.
+   */
   setupSummaryModel: (options) => ipcRenderer.invoke('setup-summary-model', options),
   cancelSummaryModelSetup: () => ipcRenderer.invoke('cancel-summary-model-setup'),
+  /**
+   * @param {object} [options]
+   * @param {string} [options.modelId]
+   * @param {string} [options.profile]
+   * @param {boolean} [options.unloadLoadedModel] - Unload any resident local model before checking VRAM and validating setup.
+   */
   validateSummaryModel: (options) => ipcRenderer.invoke('validate-summary-model', options),
   removeSummaryModel: (options) => ipcRenderer.invoke('remove-summary-model', options),
+  /**
+   * @param {object} options
+   * @param {string} options.modelId
+   * @param {boolean} [options.unloadLoadedModel] - Unload any resident local model before checking VRAM and changing the default model.
+   */
   setDefaultSummaryModel: (options) => ipcRenderer.invoke('set-default-summary-model', options),
 
   // Event listeners
