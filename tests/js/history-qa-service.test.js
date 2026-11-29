@@ -428,15 +428,18 @@ test('cancel-history-qa aborts in-flight generation and forceKillOnShutdown clea
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-cancel-'));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
+  let signalGenerationStarted;
+  const generationStarted = new Promise((resolve) => { signalGenerationStarted = resolve; });
   const h = makeQaHarness({
     tmpDir,
     onQaRunnerPayload(_payload, _proc) {
       // Hold open until cancel-history-qa terminates it!
+      signalGenerationStarted();
     },
   });
 
   const pending = h.handlers.get('ask-history')({}, { question: 'Slow answer' });
-  await new Promise((r) => setTimeout(r, 30));
+  await generationStarted;
   const cancelRes = await h.handlers.get('cancel-history-qa')({});
   assert.equal(cancelRes.canceled, true);
 
