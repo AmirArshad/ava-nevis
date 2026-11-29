@@ -288,8 +288,11 @@ def strip_llama_prompt_echo(raw_output: str, prompt_text: str) -> str:
     # do not land on the schema example `{` embedded earlier in the echoed prompt.
     first_line = next((line.strip() for line in prompt.splitlines() if line.strip()), "")
     if first_line:
-        marker = f"> {first_line}"
-        marker_index = output.find(marker)
+        marker_index = output.find(f"> {first_line}")
+        if marker_index == -1 and len(first_line) > 80:
+            candidate_index = output.find(f"> {first_line[:80]}")
+            if 0 <= candidate_index <= 8192 and re.search(r"\.\.\.\s*\(truncated\)", output[candidate_index:], flags=re.IGNORECASE):
+                marker_index = candidate_index
         if 0 <= marker_index <= 8192:
             after_marker = output[marker_index:]
             trunc_match = re.search(r"\.\.\.\s*\(truncated\)", after_marker, flags=re.IGNORECASE)

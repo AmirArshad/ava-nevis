@@ -471,15 +471,7 @@ const GEMMA_SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
       { ...SUMMARY_RUNTIME_ARTIFACTS['win32-x64'].artifacts[1], expandedBytes: 574138880 },
     ],
   },
-  'darwin-arm64': {
-    ...SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'], ...LEGACY_GEMMA_LLAMA_CPP_RUNTIME,
-    id: 'llama-cpp-b12606-darwin-arm64-metal',
-    label: 'llama.cpp b12606 for macOS Metal',
-    artifacts: [
-      llamaRuntimeArchive('llama-b12606-bin-macos-arm64.tar.gz', 16576375, '8d277d8a1289202e0553cf6489801303624973807ae6d07c666a61ea70a0e1c4', 42612678,
-        'https://github.com/ggml-org/llama.cpp/releases/download/b12606/llama-b12606-bin-macos-arm64.tar.gz'),
-    ],
-  },
+  'darwin-arm64': B12631_SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'],
   'linux-x64': B12631_SUMMARY_RUNTIME_ARTIFACTS['linux-x64'],
 });
 
@@ -844,7 +836,7 @@ const AI_MODEL_CATALOG = deepFreeze({
         label: 'Bonsai 2.5 27B',
         description: 'Ternary 27B model for more involved questions and longer recordings.',
         tier: 'balanced',
-        memoryGuidance: { gpu: 12, unified: 16, minLinuxCudaRuntimeBytes: 9550 * MiB },
+        memoryGuidance: { gpu: 12, unified: 16, minRuntimeBytes: 10332700672, minLinuxCudaRuntimeBytes: 9550 * MiB },
         family: 'Bonsai 2.5',
         runtime: 'llama.cpp',
         runtimeCatalog: 'b12631',

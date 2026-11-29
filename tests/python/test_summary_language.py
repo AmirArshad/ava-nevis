@@ -301,3 +301,24 @@ def test_model_language_policy_keeps_unqualified_models_disabled():
         assert is_model_language_supported(model, 'en', 'darwin', 'arm64')
         assert not is_model_language_supported(model, 'es', 'darwin', 'arm64')
         assert not is_model_language_supported(model, 'en', 'linux', 'x64')
+
+
+def test_check_summary_language_adds_bounded_reasoning_budget_headroom(tmp_path):
+    budgets = []
+
+    def run_prompt(_runtime, _path, max_tokens):
+        budgets.append(max_tokens)
+        return '{"language":"es","certain":true,"share":1}'
+
+    check_summary_language({'summary': SPANISH}, 'es', {}, run_prompt, tmp_path, 'default', transcript=True)
+    check_summary_language(
+        {'summary': SPANISH}, 'es',
+        {'inference': {'disableThinking': False, 'reasoningBudget': 256}},
+        run_prompt, tmp_path, 'inkling', transcript=True,
+    )
+    check_summary_language(
+        {'summary': SPANISH}, 'es',
+        {'inference': {'disableThinking': False, 'reasoningBudget': 4096}},
+        run_prompt, tmp_path, 'capped', transcript=True,
+    )
+    assert budgets == [96, 352, 608]

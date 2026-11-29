@@ -306,6 +306,61 @@ Executed on CachyOS Linux x86_64 (kernel `7.3.6-3-cachyos`, Hyprland/Wayland, Pi
   - `serializeTranscriptToJson` (`schemaVersion: 1`, `format: "avanevis-transcript"`) verified `includeSpeakers: true/false`, speaker rename `summary.stale: true`, `4` caption cues, and zero host paths (`/home/`, `/tmp/`); `.srt` (`438` B) and `.vtt` (`446` B, `<v Hazel>`) verified.
 - **Live packaged Electron & AppImage on Hyprland/Wayland:** `dist/linux-unpacked/avanevis` booted against the isolated profile, rendered `Design Review Sync` in History, `Bonsai 2.5 27B` / `Gemma 4 12B` / RTX 4070 CUDA in Settings, and `Chat` with `0` console errors and `0` exceptions; `AvaNevis-Setup-3.1.0.AppImage` ran cleanly for `10s` without host `fuse2`, with zero orphaned processes.
 
+## macOS arm64 Dependency Updates, Inkling 2 Mini Fix & Full E2E Qualification (2026-11-29)
+
+Executed on an **Apple M4 Pro (`48 GiB` unified RAM, `macOS 26.7.3` `25G342`)** host (`Node v26.13.1`, `npm 11.20.0`, `.venv` CPython `3.11.18`, Swift `6.4`, Rust `1.89.0`) on `release/3.2` (`package.json` still `3.1.0` for pre-cut qualification).
+
+### Applied macOS dependency updates & security/runtime baselines
+
+- **`requirements-macos-build.txt` + `legal/PYTHON-BUNDLED-PACKAGES.md` (`68` direct pins):**
+  - Updated coordinated PyObjC 7-package set (`pyobjc-framework-ScreenCaptureKit`, `CoreAudio`, `AVFoundation`, `pyobjc-core`, `Cocoa`, `CoreMedia`, `Quartz`) from `12.2.2` to `13.1`.
+  - Updated `mlx` & `mlx-metal` from `0.32.4` to `0.32.5`, `charset-normalizer` from `3.5.2` to `3.5.3`, and `regex` from `2026.11.19` to `2026.11.25`.
+  - Verified native PyObjC ScreenCaptureKit permission probe (`check_screen_recording_permission() -> True`), `backend/check_permissions.py --skip-screen-recording-check` (`all_granted: true`, `desktop_audio.backend: "swift"`), and MLX `0.32.5` (`Device(gpu, 0)`).
+  - Upstream holds unchanged: Electron `46.0.0-alpha.11` (`latest: 45.5.0`, `alpha-46-x-y: 46.0.0-alpha.14`), FFmpeg `8.1.2`, `onnxruntime==1.31.1`, `speakrs = "=0.7.0"`, `soxr==1.1.0`, `build/parakeet/macos-metal.lock.json`.
+- **Closure, audit, Rust & Electron Keychain gates:**
+  - `.venv/bin/python scripts/check-build-requirements-closure.py macos windows` -> `ok requirements-macos-build.txt`, `ok requirements-windows-build.txt`.
+  - `.venv/bin/python scripts/pip_audit_inventory.py` -> `0` findings across all 9 inventories (`requirements-*-build.txt`, `parakeet-*`, `pyannote-*`, `bootstrap`); canary `tests/fixtures/dependency-inventory/vulnerable-parakeet.lock.json` flagged all `8/8` expected CVEs.
+  - `npm audit --omit=dev` & `npm audit` -> `0 vulnerabilities`.
+  - `cd native/speakrs-cli && cargo +1.89.0 test --locked` (`8` unit + `1` integration passed), `cargo audit --deny warnings` (`0` findings on `speakrs-cli` `110` deps and `speakrs-cpu-smoke` `72` deps), `RUSTUP_TOOLCHAIN=1.89.0 node scripts/run-speakrs-cpu-smoke.js` (`6` segments passed).
+  - `tests/fixtures/electron/token-migration-smoke.js` (`async-roundtrip`, `async-write`, `restart`) -> exit `0`, Keychain `available: true, protectedByAppPolicy: true, roundTrip: true, format: "v10"`.
+
+### Inkling 2 Mini fixes & native `b12631` Metal 32k model qualification
+
+- **`llama.cpp` `b12631` vs `b12844` A/B check & Inkling 2 Mini root-cause fixes:**
+  - Tested `inkling-2-mini` side-by-side on `ggml-org/llama.cpp` `b12631` vs `b12844` Metal: even on `b12844`, `--reasoning off --reasoning-budget 0` still looped/failed on structured output (`141.64s` -> `malformed_json`), while `b12631` and `b12844` behaved identically under `--reasoning auto --reasoning-effort minimal --reasoning-budget 256`. Kept `b12631` pinned to preserve the audited Linux CUDA 12.8 ELF closure.
+  - **Root cause 1 (`backend/summaries/summary_language.py`):** `check_summary_language` fixed `--predict 96`, exhausting tokens inside `[Start thinking]` under `b12631` minimal reasoning (`SummaryLanguageError: Summary language check was indeterminate`). Fixed by adding bounded reasoning headroom (`96 + min(reasoningBudget, 512)`, i.e. `352` for Inkling) when `disableThinking is False`.
+  - **Root cause 2 (`backend/summaries/llama_runtime.py`):** `strip_llama_prompt_echo` matched full first-line prompt echoes and missed when `llama-cli` truncated single-line prompts at `>80` chars (`... (truncated)`), leaking banner noise. Added bounded 80-char prefix fallback gated on `... (truncated)`.
+  - Unit regression coverage added in `tests/python/test_summary_language.py` and `tests/python/test_summary_llama_runtime.py` (`178 passed` across summary test files).
+
+| Model ID | 32k Setup Smoke | Peak RSS (`MiB` / `GiB`) | Grounded Chat / Follow-up / General / `SIGTERM` | English Summary Probe (`summary-context-qualification-en.md`) | Catalog Action / Notes |
+|---|---|---|---|---|---|
+| `inkling-2-mini` | `7.57s` | `19,200,425,984 B` (`17.88 GiB`) | PASS (`401` check, `[E2] 00:18`, `[E1] 00:00`, follow-up `[E3] 00:36`, untimed `summary` cite, `0`-cite General, `llama-cli` fallback, `createSummaryProcessSlot` `hasOutstanding: false`) | `meeting` `50.29s`, `other` `51.16s` PASS (`"before Tuesday"` preserved) | Remains Chat-only in `summary-language-v4` pending Win/Linux language qualification |
+| `gemma-4-e4b` | `0.65s` | `5,378,392,064 B` (`5.01 GiB`) | PASS | `12.70s` PASS (`"before Tuesday"` preserved) | Promoted `darwin-arm64` from `b12606` to unified `b12631` in `src/ai-addon-state.js` |
+| `gemma-4-12b` | `1.02s` | `8,464,793,600 B` (`7.88 GiB`) | PASS | `27.54s` PASS (`"before Tuesday"` preserved) | Promoted `darwin-arm64` from `b12606` to unified `b12631` in `src/ai-addon-state.js` |
+| `bonsai-2.5-27b-q2-0` | `1.66s` | `10,332,700,672 B` (`9.62 GiB`) | PASS | `41.98s` PASS (`"before Tuesday"` preserved) | Recorded `minRuntimeBytes: 10332700672` in `src/ai-addon-state.js` |
+| `ministral-3-14b` | `3.78s` | `13,736,656,896 B` (`12.79 GiB`) | Grounded 1, General, `SIGTERM` PASS; Follow-up `"Go deeper on what Avery and Casey are doing."` triggered fail-closed `verification_failed` (`missing_citations` on uncited bullet list after repair pass) | `34.88s` (hallucinated year `2023-10-06` in `due`) | Remains summary-language-gated in `summary-language-v4`; fail-closed citation guard verified |
+| `gemma-4-26b-a4b` | `1.73s` | `15,774,154,752 B` (`14.69 GiB`) | PASS | `13.64s` PASS (`"before Tuesday"` preserved) | Remains summary-language-gated pending cross-platform language qualification |
+| `qwen3.8-27b` | `3.10s` | `13,512,998,912 B` (`12.58 GiB`) | PASS | `67.94s` PASS (`"before Tuesday"` preserved) | Remains summary-language-gated pending cross-platform language qualification |
+
+### Pre-cut `3.1.0` macOS arm64 installers (`RUSTUP_TOOLCHAIN=1.89.0`)
+
+`npm run build:mac`, `npm run verify:mac:packaged`, and `npm run verify:mac:installer` exited `0`. Packaged `AvaNevis.app/Contents/Resources/python/bin/python3` verified CPython `3.11.18`, `OpenSSL 3.5.9`, `SQLite 3.54.1`, `expat_2.11.0`, `pyobjc-* 13.1`, `mlx`/`mlx-metal 0.32.5`, `charset-normalizer 3.5.3`, `regex 2026.11.25`, `filelock 4.3.2`, `httpx 0.29.0`, `packaging 26.4`, `typer 0.29.3`, `soxr 1.1.0`, `sounddevice 0.5.6`, `certifi 2026.11.20`, with `torch` pruned (`ImportError`).
+
+| Artifact | Size (bytes) | SHA-256 |
+|---|---|---|
+| `AvaNevis-Setup-3.1.0.dmg` | 994,650,639 | `3e1ea0fadd91bd41a998d58b5c5e34fe75f1342a97f700edc0218b96842f693a` |
+| `AvaNevis-Setup-3.1.0.zip` | 960,577,736 | `338a91ee4bb27f01434577d1abd94624fa6c86a2932b1aa6b25014c8bfe6a831` |
+
+### Hardware audio, Speakrs CoreML & live packaged CDP UI acceptance (isolated profile)
+
+- **Packaged hardware capture & recovery:** Mic-only (`MacBook Pro Microphone`, id `1`) recorded `4.01s` (`45,814 B` valid `.opus`); desktop-only (`coreaudio_tap` via packaged Swift helper) recorded `10.09s` (`160,259 B`, `peakLevel: 0.7329`, `0` dropped chunks) + packaged MLX Whisper Small Metal transcription; mixed `mic-and-desktop` recorded `8.10s` (`103,273 B`, `peakLevel: 0.7142`, `0` dropped chunks) + MLX Whisper Small Metal transcription; cancel/discard exited `0` with no `.opus`; `SIGKILL` mid-capture recovered `2.99s` (`35,020 B` playable `.opus`) via `audio.capture_recovery`; `meeting_manager.py scan` exited `0`.
+- **Packaged Speakrs CoreML:** `setupDiarizationAddon` reached `ready`; packaged `diarization.guided_transcription --engine speakrs --require-device mps` exited `0` (`device: "coreml"`, `speakerCount: 1`, `segments: 1`, `captionsCount: 1`).
+- **Live packaged Electron CDP UI & screenshots (`0` console errors, `0` uncaught exceptions, `0` orphaned processes):**
+  - **Settings (`Summaries & Chat`):** `Check this device` reported `48.0 GB total` unified RAM, rendered all `10` cards across `Compact`, `Balanced`, and `High-Capability` with `Ready` badges on `Inkling 2 Mini` and `Bonsai 2.5 27B`; switching models while `Inkling 2 Mini` was loaded displayed `Free memory` and the `"Unload loaded model?"` confirmation modal (`#summary-unload-confirm-title`).
+  - **History & Modals:** Verified `Design Review Sync` (2 speakers, audio preview `00:01` toggle to `❚❚ 00:01` + `"Sample"` caption; untagged Prepare summary modal showing 11 summary formats defaulting to `other` plus explicit Chat-only policy notice for Inkling 2 Mini on `darwin-arm64`) and `Orion Pilot Sync` (tagged `Meeting`, Prepare summary defaulting to `meeting` with `interview` override, and **Save transcript as** modal showing `.md`, `.txt`, `.json`, `.srt`, `.vtt` all enabled).
+  - **Chat:** `Inkling 2 Mini` Grounded Chat + multi-turn follow-up rendered clickable citation pills in prose (`Orion Pilot Sync · 00:18`, `00:00`, `00:36`) and expandable `Sources` drawer with `Loaded · Inkling 2 Mini` + `Unload` pill; `Bonsai 2.5 27B` **General chat (no recordings)** returned an uncited answer and unloaded cleanly to `unloaded`.
+- **Structured JSON, SRT & VTT export (`src/main/file-export-ipc.js`):** Verified `save-transcript-as` `.json` (`schemaVersion: 1`, `format: "avanevis-transcript"`, `includeSpeakers: true/false`, `3` cues, zero `/Users/`, `/tmp/`, or `/private/` host paths), `.srt`, `.vtt` (`<v Speaker 1>`), and post-speaker-rename (`Speaker 1` -> `Avery Lin`) `.json` (`summary.stale: true`) & `.vtt` (`<v Avery Lin>`).
+
 ## Return-to-PC/Mac Ordered Qualification Runbook
 
 Run the steps below on each target hardware host before cutting `v3.2.0` (while `package.json` stays `3.1.0` for pre-cut verification, then repeat final release-version checks after the authorized bump to `3.2.0`):
@@ -323,18 +378,19 @@ Run the steps below on each target hardware host before cutting `v3.2.0` (while 
    - Interactive UI: device fit badges, unload-before-download modal, Chat direct fit / follow-ups / granular timestamps / General Chat mode, ≥5 s speaker voice samples + `"Sample"` caption, always-available Summary format dropdown, and **Save transcript as -> Structured JSON (`.json`)** native dialog + payload spot-check (confirm no host paths in exported JSON)
    - Only if qualifying held Python upgrades: `powershell -ExecutionPolicy Bypass -File scripts/qualify-windows-onnx.ps1` (ETW telemetry) and `ctranslate2` CPU/CUDA parity
 
-### 2. macOS arm64 (Apple Silicon, macOS 15+)
+### 2. macOS arm64 (Apple Silicon, macOS 15+) — Completed on pre-cut `3.1.0` (`2026-11-29`)
 
-1. `npm ci && npm run test:all` (exit `0`)
-2. `python3 scripts/agents/validate_setup.py` and `python3 scripts/check-build-requirements-closure.py macos` (native macOS closure gate)
-3. `npm audit --omit=dev && npm audit`
-4. Electron Keychain smoke: `node scripts/run-electron-token-migration-smoke.js`
-5. Pre-cut build & verifiers: `npm run build:mac` (verifying bundled standalone CPython `3.11.18+20261124`), `npm run verify:mac:packaged`, and `npm run verify:mac:installer`
-6. Native hardware / UI acceptance on isolated profile:
-   - Microphone-only and mixed-source (mic + system audio) hardware capture with microphone TCC permission granted
-   - Native Metal 32k checks on `b12631`: `bonsai-2.5-27b-q2-0`, `ministral-3-14b`, `gemma-4-26b-a4b`, `qwen3.8-27b`, and `gemma-4-e4b` / `gemma-4-12b` (for unified `b12631` adoption decision)
-   - Interactive UI: Settings device fit & library, History, Prepare summary format picker, Chat modes/citations, and **Save transcript as -> Structured JSON (`.json`)** save-dialog + payload spot-check
-   - Only if qualifying `pyobjc 13.x`: ScreenCaptureKit / CoreAudio permission smoke
+1. [x] `npm ci && npm run test:all` (exit `0`, re-run after all edits)
+2. [x] `.venv/bin/python scripts/agents/validate_setup.py` and `.venv/bin/python scripts/check-build-requirements-closure.py macos`
+3. [x] `npm audit --omit=dev && npm audit` (`0 vulnerabilities`)
+4. [x] Electron Keychain smoke: `tests/fixtures/electron/token-migration-smoke.js` (`async-roundtrip`, `async-write`, `restart`)
+5. [x] Pre-cut build & verifiers: `RUSTUP_TOOLCHAIN=1.89.0 npm run build:mac` (CPython `3.11.18`), `npm run verify:mac:packaged`, and `npm run verify:mac:installer`
+6. [x] Native hardware / UI acceptance on isolated profile:
+   - Microphone-only, desktop-only (`coreaudio_tap`), and mixed-source hardware capture + cancel/discard + `SIGKILL` recovery + MLX Whisper Small + Speakrs CoreML
+   - Native Metal 32k checks on `b12631` across `inkling-2-mini`, `gemma-4-e4b` & `gemma-4-12b` (promoted `darwin-arm64` to `b12631`), `bonsai-2.5-27b-q2-0` (`9.62 GiB` RSS recorded), `ministral-3-14b`, `gemma-4-26b-a4b`, and `qwen3.8-27b`
+   - Interactive UI via CDP: Settings device fit & library, History speakers, Prepare summary format picker, Chat modes/citations/unload, and Structured `.json` + `.srt` + `.vtt` exports
+   - ScreenCaptureKit / CoreAudio permission smoke with updated `pyobjc-* 13.1` (`mlx`/`mlx-metal 0.32.5`)
+7. [ ] Re-run `npm run build:mac`, `verify:mac:packaged`, and `verify:mac:installer` once `package.json` is bumped to `3.2.0` at release cut.
 
 ### 3. Linux x86_64 Desktop (CachyOS / Omarchy with NVIDIA CUDA)
 

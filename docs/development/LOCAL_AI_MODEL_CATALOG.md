@@ -72,16 +72,18 @@ for structured responses, whereas `inkling-2-mini` on `b12631` passes
 `--reasoning auto`, `--reasoning-effort minimal`, and `--reasoning-budget 256`
 (with `[Start thinking]...[End thinking]` output stripping).
 The catalog uses text weights with a 32,768-token context window. Memory tiers
-are advisory, and Linux CUDA fit uses measured allocation floors for Bonsai 2
+are advisory, Linux CUDA fit uses measured allocation floors for Bonsai 2
 `9B`, legacy `bonsai-2-27b-q2-0`, and `bonsai-2.5-27b-q2-0` (`9,550 MiB` at
-32k on `b12631`), while Apple Silicon unified guidance (`16 GiB`) for
-`bonsai-2.5-27b-q2-0` remains advisory pending native Mac RSS measurement. The
+32k on `b12631`), and Apple Silicon fit for `bonsai-2.5-27b-q2-0` uses its
+measured `b12631` Metal 32k peak RSS floor (`10,332,700,672` B / `9.62 GiB` in
+`src/ai-addon-state.js`, alongside its `16 GiB` advisory unified tier). The
 [qualification record](V3_2_QUALIFICATION.md) lists verified pins,
 measurements and platform checks.
 
-Gemma 4 E4B and 12B use official `ggml-org/llama.cpp` `b12631` on Linux x64
-CUDA 12.8. Gemma 4 E4B and 12B keep `b12606` on macOS arm64 Metal and Windows
-x64 CUDA 12.4 while the pinned `b12631` builds await native qualification.
+Gemma 4 E4B and 12B use official `ggml-org/llama.cpp` `b12631` on both macOS
+arm64 Metal and Linux x64 CUDA 12.8. Gemma 4 E4B and 12B keep `b12606` only on
+Windows x64 CUDA 12.4 while the pinned `b12631` build awaits native Windows
+qualification.
 Bonsai 2 (`9B`), Bonsai 2.5 (`27B`), Ministral 3 14B, Gemma 4 26B-A4B, Qwen 3.8 27B, and
 Inkling 2 Mini share the official `b12631` runtime across Windows, macOS, and
 Linux. Qwen3.5 retains its qualified runtime pins (`b9173` on Windows/macOS,
@@ -93,12 +95,15 @@ remaining gates in the [v3.1 qualification record](V3_1_QUALIFICATION.md) and
 
 Inkling 2 Mini uses the official ggml-org `IQ4_NL` pin and is wired to the
 shared `b12631` runtime (20 commits ahead of the loop-layer scale fix
-`690b87d8`) with 32,768-token context and bounded minimal-reasoning `b12631`
+`690b87d8`) with 32,768-token context, bounded minimal-reasoning `b12631`
 settings (`--reasoning auto`, `--reasoning-effort minimal`,
-`--reasoning-budget 256`). The memory recommendation is 24 GiB VRAM or 32 GiB
-unified memory. Setup checks the device's reported memory and validates full GPU
-offload at 32k before enabling Chat. Working-memory recommendations remain
-advisory. [v3.2 qualification record](V3_2_QUALIFICATION.md)
+`--reasoning-budget 256`), `check_summary_language` reasoning-budget token
+headroom (`96 + min(reasoningBudget, 512)`), and truncated single-line CLI
+prompt-echo stripping (`17.88 GiB` peak RSS verified on Apple Silicon M4 Pro
+Metal 32k). The memory recommendation is 24 GiB VRAM or 32 GiB unified memory.
+Setup checks the device's reported memory and validates full GPU offload at 32k
+before enabling Chat. Working-memory recommendations remain advisory.
+[v3.2 qualification record](V3_2_QUALIFICATION.md)
 
 ### Linux Qwen and Gemma 4 summary runtime pins
 

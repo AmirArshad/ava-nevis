@@ -89,10 +89,10 @@ test('Inkling fit depends on the CUDA device memory', () => {
   assert.equal(larger.blocked, false);
 });
 
-test('Bonsai 2.5 27B uses measured 9,550 MiB Linux CUDA floor on nominal 12 GiB NVIDIA CUDA and advisory 16 GiB on Apple Silicon', () => {
+test('Bonsai 2.5 27B uses measured 9,550 MiB Linux CUDA floor on nominal 12 GiB NVIDIA CUDA and measured 9.62 GiB floor on Apple Silicon', () => {
   const model = getModelById('summary', 'bonsai-2.5-27b-q2-0');
   assert.equal(model.memoryGuidance.minLinuxCudaRuntimeBytes, 9550 * MiB);
-  assert.equal(model.memoryGuidance.minRuntimeBytes, undefined);
+  assert.equal(model.memoryGuidance.minRuntimeBytes, 10332700672);
 
   const linuxFit = getSummaryModelFit({
     model,

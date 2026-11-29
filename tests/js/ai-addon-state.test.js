@@ -30,7 +30,7 @@ const {
 } = require('../../src/ai-addon-state');
 
 test('Gemma uses its platform runtimes and Inkling uses the shared b12631 runtime', () => {
-  for (const [platform, arch, version] of [['darwin', 'arm64', 'b12606'], ['win32', 'x64', 'b12606'], ['linux', 'x64', 'b12631']]) {
+  for (const [platform, arch, version] of [['darwin', 'arm64', 'b12631'], ['win32', 'x64', 'b12606'], ['linux', 'x64', 'b12631']]) {
     const e4b = getSummaryArtifactForPlatform('gemma-4-e4b', platform, arch);
     const twelve = getSummaryArtifactForPlatform('gemma-4-12b', platform, arch);
     assert.equal(e4b.inference.contextTokens, 32768);
@@ -586,7 +586,7 @@ test('Bonsai 2 and v3.2 peer models pin immutable HF artifacts on shared b12631 
       fileName: 'Ternary-Bonsai-2.5-27B-Q2_0.gguf',
       revision: '28a7093cc25bc151cc2b284c5570f12ce343fdcf',
       sha256: '84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa',
-      reasoningBudget: 0, reasoningEffort: 'none',
+      reasoningBudget: 0, reasoningEffort: 'none', minRuntimeBytes: 10332700672,
     },
     {
       id: 'ministral-3-14b', tier: 'balanced', sizeBytes: 8239067840,
@@ -628,7 +628,7 @@ test('Bonsai 2 and v3.2 peer models pin immutable HF artifacts on shared b12631 
     assert.equal(model.inference.singleTurnOnly, true);
     assert.equal(model.inference.reasoningBudget, spec.reasoningBudget);
     assert.equal(model.inference.reasoningEffort, spec.reasoningEffort);
-    assert.equal(model.memoryGuidance.minRuntimeBytes, undefined);
+    assert.equal(model.memoryGuidance.minRuntimeBytes, spec.minRuntimeBytes);
     assert.equal(model.artifact.source.repo, spec.repo);
     assert.equal(model.artifact.source.fileName, spec.fileName);
     assert.equal(model.artifact.source.sizeBytes, spec.sizeBytes);
