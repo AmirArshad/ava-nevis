@@ -7702,8 +7702,14 @@ function isSummaryModelBlockedOnlyByLoadedModel(model) {
   );
 }
 
+let activeSummaryUnloadConfirmDismiss = null;
+
 function confirmUnloadSummaryModel({ loadedModelName, targetModelName }) {
+  if (typeof activeSummaryUnloadConfirmDismiss === 'function') {
+    activeSummaryUnloadConfirmDismiss();
+  }
   return new Promise((resolve) => {
+    let settled = false;
     const previousFocus = document.activeElement;
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
@@ -7737,10 +7743,17 @@ function confirmUnloadSummaryModel({ loadedModelName, targetModelName }) {
     actions.appendChild(cancel);
     actions.appendChild(confirmBtn);
     const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (activeSummaryUnloadConfirmDismiss === dismiss) {
+        activeSummaryUnloadConfirmDismiss = null;
+      }
       overlay.remove();
       if (previousFocus?.isConnected) previousFocus.focus();
       resolve(value);
     };
+    const dismiss = () => finish(false);
+    activeSummaryUnloadConfirmDismiss = dismiss;
     cancel.onclick = () => finish(false);
     confirmBtn.onclick = () => finish(true);
     overlay.onkeydown = (event) => {
@@ -7990,10 +8003,24 @@ function renderSummaryModelLibrary(library) {
         if (button.dataset) button.dataset.baseDisabled = disabled ? 'true' : 'false';
         button.disabled = disabled || aiAddonDownloadState.summary.active;
         button.addEventListener('click', async () => {
+          const wasFocused = document.activeElement === button;
+          let canceled = false;
           button.disabled = true;
-          try { await action(); await refreshAiAddonSettings(); await refreshChatEligibility(); }
+          try {
+            if ((await action()) === false) {
+              canceled = true;
+              return;
+            }
+            await refreshAiAddonSettings();
+            await refreshChatEligibility();
+          }
           catch (error) { showAppToast(error.message || 'Could not update the model.', 'error'); await refreshAiAddonSettings(); }
-          finally { button.disabled = false; }
+          finally {
+            button.disabled = false;
+            if (canceled && wasFocused && button.isConnected && typeof button.focus === 'function') {
+              button.focus();
+            }
+          }
         });
         actions.appendChild(button);
       };
@@ -8001,7 +8028,7 @@ function renderSummaryModelLibrary(library) {
         library?.models?.find((item) => item.modelId === id)?.modelName || id || 'A local model'
       );
       const confirmSetup = async () => {
-        if (!window.confirm(summaryDownloadConfirmation(model, library))) return;
+        if (!window.confirm(summaryDownloadConfirmation(model, library))) return false;
         let unloadLoadedModel = false;
         if (chatState.modelState?.status === 'loaded' && chatState.modelState.modelId !== model.modelId) {
           const loadedModelName = chatState.modelState.modelName || resolveLibraryModelName(chatState.modelState.modelId);
@@ -8009,7 +8036,7 @@ function renderSummaryModelLibrary(library) {
             loadedModelName,
             targetModelName: model.modelName,
           });
-          if (!confirmed) return;
+          if (!confirmed) return false;
           unloadLoadedModel = true;
         }
         const runSetup = async (shouldUnload) => {
@@ -8031,15 +8058,16 @@ function renderSummaryModelLibrary(library) {
                 loadedModelName,
                 targetModelName: model.modelName,
               });
-              if (!confirmed) return;
+              if (!confirmed) return false;
               return runSetup(true);
             }
             setAiAddonProgressState('summary', { active: true, terminal: true, modelId: model.modelId, message: error.message || 'Setup failed.' });
             hideAiAddonProgressSoon('summary', 5000);
             throw error;
           }
+          return true;
         };
-        await runSetup(unloadLoadedModel);
+        return runSetup(unloadLoadedModel);
       };
       const runWithUnloadPrompt = async ({ requireOtherModel, invoke }) => {
         let unloadLoadedModel = false;
@@ -8049,11 +8077,12 @@ function renderSummaryModelLibrary(library) {
             loadedModelName,
             targetModelName: model.modelName,
           });
-          if (!confirmed) return;
+          if (!confirmed) return false;
           unloadLoadedModel = true;
         }
         try {
           await invoke(unloadLoadedModel);
+          return true;
         } catch (error) {
           const loadedConflict = !unloadLoadedModel ? parseSummaryModelLoadedInMemoryError(error) : null;
           if (!loadedConflict) throw error;
@@ -8065,8 +8094,9 @@ function renderSummaryModelLibrary(library) {
             loadedModelName,
             targetModelName: model.modelName,
           });
-          if (!confirmed) return;
+          if (!confirmed) return false;
           await invoke(true);
+          return true;
         }
       };
       const setupBlocked = fitBlocked || model.storageFit?.blocked === true || (!model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes);
@@ -8105,13 +8135,14 @@ function renderSummaryModelLibrary(library) {
           let replacementModelId = null;
           if (model.modelId === library.defaultModelId && others.length > 1) {
             replacementModelId = await chooseSummaryReplacement(model, others);
-            if (!replacementModelId) return;
+            if (!replacementModelId) return false;
           } else {
             replacementModelId = others[0]?.modelId || null;
             const replacement = model.modelId === library.defaultModelId ? `\n${others.length ? `${others[0].modelName} will become the default.` : 'There will be no default model.'}` : '';
-            if (!window.confirm(`Remove ${model.modelName}? About ${formatBytes(model.reclaimableBytes || 0)} can be freed. Saved summaries and conversations stay available.${replacement}`)) return;
+            if (!window.confirm(`Remove ${model.modelName}? About ${formatBytes(model.reclaimableBytes || 0)} can be freed. Saved summaries and conversations stay available.${replacement}`)) return false;
           }
           await window.electronAPI.removeSummaryModel({ modelId: model.modelId, replacementModelId });
+          return true;
         }, false, 'danger');
       }
       card.appendChild(actions); container.appendChild(card);

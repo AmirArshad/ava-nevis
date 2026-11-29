@@ -288,7 +288,7 @@ async function getSummaryDeviceMemory({ live = false, fresh = false } = {}) {
   if (process.platform === 'darwin') {
     return withSystemMemory({ totalBytes: systemTotalBytes, availableBytes: null });
   }
-  if (!live && Date.now() - summaryDeviceMemoryReadAt < 30000) {
+  if (!live && !fresh && Date.now() - summaryDeviceMemoryReadAt < 30000) {
     const snapshot = summaryDeviceMemorySnapshot;
     return withSystemMemory(snapshot && { ...snapshot, availableBytes: null });
   }

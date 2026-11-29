@@ -496,7 +496,33 @@
     };
   }
 
-  function buildSummaryExportSection(summary, { rec, resolvedTranscriptHash, speakerNamesHash }) {
+  function stripExportPathFields(value, seen = new WeakSet()) {
+    if (!value || typeof value !== 'object') {
+      return value;
+    }
+    if (seen.has(value)) {
+      return null;
+    }
+    seen.add(value);
+    if (Array.isArray(value)) {
+      return value.map((item) => stripExportPathFields(item, seen));
+    }
+    const cleaned = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (/(?:^path$|Path$)/i.test(key)) {
+        continue;
+      }
+      cleaned[key] = stripExportPathFields(entry, seen);
+    }
+    return cleaned;
+  }
+
+  function buildSummaryExportSection(summary, {
+    rec,
+    resolvedTranscriptHash,
+    speakerNamesHash,
+    includeSpeakers = true,
+  }) {
     const rawSummary = summary !== undefined
       ? summary
       : (rec?.ai?.summary || (typeof rec?.summary === 'string' && rec.summary.trim()
@@ -511,7 +537,7 @@
       ? normalizeLfText(rawSummary.markdown)
       : (typeof rec?.summary === 'string' ? normalizeLfText(rec.summary) : '');
     const structured = rawSummary.structured && typeof rawSummary.structured === 'object' && !Array.isArray(rawSummary.structured)
-      ? rawSummary.structured
+      ? stripExportPathFields(rawSummary.structured)
       : null;
 
     if (rawSummary.status && rawSummary.status !== 'completed') {
@@ -549,7 +575,7 @@
       templateVersion: normalizeOptionalString(rawSummary.templateVersion),
       generatedAt: normalizeOptionalString(rawSummary.generatedAt),
       sourceTranscriptHash: summarySourceHash,
-      speakerNamesHash: summarySpeakersHash,
+      speakerNamesHash: includeSpeakers ? summarySpeakersHash : null,
       stale,
     };
   }
@@ -658,6 +684,7 @@
       rec,
       resolvedTranscriptHash,
       speakerNamesHash: effectiveSpeakerNamesHash,
+      includeSpeakers: includeSpeakerLabels,
     });
 
     const payload = {

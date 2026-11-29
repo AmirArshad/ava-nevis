@@ -687,8 +687,21 @@ test('serializeTranscriptToJson detects summary speaker-name staleness from reco
     includeSpeakers: false,
     transcriptMarkdown,
     sourceTranscriptHash: transcriptHash,
+    summary: {
+      ...recording.ai.summary,
+      structured: {
+        summary: 'Summary text',
+        transcriptPath: '/Users/secret/recordings/leak.md',
+        items: [{ note: 'ok', audioPath: '/Users/secret/recordings/leak.opus' }],
+      },
+    },
   }));
   assert.equal(staleWithoutSpeakers.summary.stale, true);
+  assert.equal(staleWithoutSpeakers.summary.speakerNamesHash, null);
+  assert.deepEqual(staleWithoutSpeakers.summary.structured, {
+    summary: 'Summary text',
+    items: [{ note: 'ok' }],
+  });
 
   const freshParsed = JSON.parse(serializeTranscriptToJson({
     recording: {

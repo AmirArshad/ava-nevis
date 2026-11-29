@@ -706,3 +706,90 @@ test('retired library cards show Legacy badge, omit Repair, prioritize Bonsai 2.
   ctx.renderChatModelChoice();
   assert.equal(ctx.chatState.pendingModelId, null);
 });
+
+test('canceling unload confirmation skips settings rerender, restores button focus, and prevents duplicate overlays', async () => {
+  const elements = [];
+  let activeElement = null;
+  const makeElement = (tag = 'div') => ({
+    tag,
+    className: '',
+    children: [],
+    dataset: {},
+    attributes: {},
+    hidden: false,
+    disabled: false,
+    isConnected: true,
+    textContent: '',
+    append(...items) { this.children.push(...items); },
+    appendChild(child) { this.children.push(child); return child; },
+    replaceChildren(...items) { this.children = [...items]; },
+    remove() {
+      this.removed = true;
+      const idx = document.body.children.indexOf(this);
+      if (idx !== -1) document.body.children.splice(idx, 1);
+    },
+    setAttribute(k, v) { this.attributes[k] = v; },
+    focus() { if (!this.disabled) activeElement = this; },
+    addEventListener(type, fn) { this[type] = fn; },
+  });
+  const container = makeElement('div');
+  const document = {
+    get activeElement() { return activeElement; },
+    body: makeElement('body'),
+    createElement: (tag) => { const el = makeElement(tag); elements.push(el); return el; },
+    getElementById: (id) => (id === 'summary-model-library' ? container : null),
+  };
+  let refreshCalls = 0;
+  let eligibilityCalls = 0;
+  let validateCalls = 0;
+  const ctx = vm.createContext({
+    document,
+    aiAddonDownloadState: { summary: { active: false } },
+    aiAddonStatusSnapshot: null,
+    chatState: { modelState: { status: 'loaded', modelId: 'qwen3.5-9b-q4-k-m', modelName: 'Qwen3.5 9B' } },
+    formatBytes: (n) => `${n} B`,
+    refreshAiAddonSettings: async () => { refreshCalls += 1; },
+    refreshChatEligibility: async () => { eligibilityCalls += 1; },
+    showAppToast: () => {},
+    window: {
+      confirm: () => true,
+      electronAPI: {
+        validateSummaryModel: async () => { validateCalls += 1; },
+      },
+    },
+  });
+  vm.runInContext(
+    source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('function chooseSummaryReplacement(')),
+    ctx,
+  );
+
+  // Opening a second unload modal dismisses the first so duplicate IDs never coexist.
+  const firstPrompt = ctx.confirmUnloadSummaryModel({ loadedModelName: 'Qwen3.5 9B', targetModelName: 'Gemma 4 E4B' });
+  const secondPrompt = ctx.confirmUnloadSummaryModel({ loadedModelName: 'Qwen3.5 9B', targetModelName: 'Bonsai 2 9B' });
+  assert.equal(await firstPrompt, false);
+  assert.equal(document.body.children.length, 1);
+  const [, , firstActions] = document.body.children[0].children[0].children;
+  firstActions.children[0].onclick();
+  assert.equal(await secondPrompt, false);
+  assert.equal(document.body.children.length, 0);
+
+  // Clicking Check setup while focused and canceling the unload modal keeps focus on the enabled button without rerendering.
+  ctx.renderSummaryModelLibrary({
+    defaultModelId: 'qwen3.5-9b-q4-k-m',
+    models: [
+      { modelId: 'gemma-4-e4b', modelName: 'Gemma 4 E4B', installed: true, setupComplete: true, status: 'ready', fit: { status: 'fits' } },
+    ],
+  });
+  const checkSetupBtn = elements.find((el) => el.tag === 'button' && el.textContent === 'Check setup');
+  checkSetupBtn.focus();
+  const clickPromise = checkSetupBtn.click();
+  assert.equal(document.body.children.length, 1);
+  const [, , modalActions] = document.body.children[0].children[0].children;
+  modalActions.children[0].onclick();
+  await clickPromise;
+  assert.equal(validateCalls, 0);
+  assert.equal(refreshCalls, 0);
+  assert.equal(eligibilityCalls, 0);
+  assert.equal(checkSetupBtn.disabled, false);
+  assert.equal(document.activeElement, checkSetupBtn);
+});

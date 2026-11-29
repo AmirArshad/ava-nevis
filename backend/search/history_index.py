@@ -1507,8 +1507,9 @@ def _query_passages(
         where_parts = [*like_clauses, *scope_clauses]
         where_sql = " AND ".join(where_parts)
         body_check_sql = " OR ".join(body_check_clauses)
+        materialize = "MATERIALIZED" if qa_stopwords is not None else ""
         sql = f"""
-            WITH matched AS (
+            WITH matched AS {materialize} (
                 SELECT
                     p.passage_id,
                     p.meeting_id,

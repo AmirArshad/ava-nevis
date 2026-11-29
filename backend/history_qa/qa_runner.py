@@ -448,20 +448,27 @@ def format_chatml_prompt(messages: Sequence[Dict[str, str]]) -> str:
     return "\n".join(parts)
 
 
+_NATIVE_PROMPT_DELIMITERS: Dict[str, re.Pattern[str]] = {
+    "gemma": re.compile(
+        r"<start_of_turn>|<end_of_turn>|<\|channel>|<channel\|>|<\|turn>|<turn\|>|<\|thought>|<thought\|>",
+        re.IGNORECASE,
+    ),
+    "mistral": re.compile(
+        r"\[/?INST\]|\[/?SYSTEM_PROMPT\]|\[/?AVAILABLE_TOOLS\]|\[TOOL_CALLS\]|\[/?TOOL_RESULTS\]|</?s>",
+        re.IGNORECASE,
+    ),
+}
+
+
 def format_native_chat_prompt(messages: Sequence[Dict[str, str]], prompt_format: str) -> str:
     """Pass plain conversation text to llama-cli's native GGUF chat template."""
-    delimiters = {
-        "gemma": ("<start_of_turn>", "<end_of_turn>"),
-        "mistral": ("[INST]", "[/INST]", "[SYSTEM_PROMPT]", "[/SYSTEM_PROMPT]", "[AVAILABLE_TOOLS]",
-                    "[/AVAILABLE_TOOLS]", "[TOOL_CALLS]", "[TOOL_RESULTS]", "[/TOOL_RESULTS]", "<s>", "</s>"),
-    }[prompt_format]
+    delimiter_re = _NATIVE_PROMPT_DELIMITERS[prompt_format]
     parts = []
     for msg in messages:
         role = str(msg.get("role") or "user")
         content = str(msg.get("content") or "")
         # Prevent supplied content from impersonating template control tokens.
-        for delimiter in delimiters:
-            content = content.replace(delimiter, f"{delimiter[0]} {delimiter[1:]}")
+        content = delimiter_re.sub(lambda m: f"{m.group(0)[0]} {m.group(0)[1:]}", content)
         parts.append(f"{role.capitalize()}: {content}")
     return "\n\n".join(parts)
 
@@ -517,6 +524,8 @@ def call_llama_server(
                 last_emitted_preview = ""
                 last_emitted_len = 0
                 last_emit_time = 0.0
+                last_check_time = 0.0
+                pending_raw_chars = 0
 
                 for raw_line in response:
                     line = raw_line.decode("utf-8", errors="replace").strip()
@@ -545,17 +554,21 @@ def call_llama_server(
                     chunks.append(piece)
 
                     if on_draft_update is not None:
-                        preview = preview_extractor("".join(chunks))
+                        pending_raw_chars += len(piece)
                         now = time.monotonic()
-                        if (
-                            preview
-                            and preview != last_emitted_preview
-                            and (len(preview) - last_emitted_len >= 24 or (now - last_emit_time) >= 0.08)
-                        ):
-                            last_emitted_preview = preview
-                            last_emitted_len = len(preview)
-                            last_emit_time = now
-                            on_draft_update(preview)
+                        if pending_raw_chars >= 24 or (now - last_check_time) >= 0.08:
+                            pending_raw_chars = 0
+                            last_check_time = now
+                            preview = preview_extractor("".join(chunks))
+                            if (
+                                preview
+                                and preview != last_emitted_preview
+                                and (len(preview) - last_emitted_len >= 24 or (now - last_emit_time) >= 0.08)
+                            ):
+                                last_emitted_preview = preview
+                                last_emitted_len = len(preview)
+                                last_emit_time = now
+                                on_draft_update(preview)
 
                 full_content = "".join(chunks)
                 if on_draft_update is not None:
