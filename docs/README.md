@@ -2,16 +2,13 @@
 
 This directory separates current guides, maintainer references, completed implementation notes, and future initiatives.
 
-## Current Release
+## Current release
 
-- [AvaNevis v3.2.0 release notes](releases/v3.2.0.md) and [qualification](development/V3_2_QUALIFICATION.md)
-- [AvaNevis v3.1.0 release notes](releases/v3.1.0.md) and [qualification](development/V3_1_QUALIFICATION.md)
-- [AvaNevis v3.0.0 release notes](releases/v3.0.0.md) and [qualification](development/V3_0_QUALIFICATION.md)
-- [AvaNevis v2.12.0 release notes](releases/v2.12.0.md) and [qualification](development/V2_12_QUALIFICATION.md)
-- [AvaNevis v2.11.0 release notes](releases/v2.11.0.md) and [qualification](development/V2_11_SPEAKRS_ELECTRON_QUALIFICATION.md)
-- [Certificate trust maintenance and release gates](development/CERTIFICATE_TRUST_MAINTENANCE_2026-10.md)
-- [v2.10 qualification and manual acceptance](development/V2_10_LINUX_RELEASE_QUALIFICATION.md)
-- [Release scope/status](../todo.md)
+- [v0.3.2 release notes](releases/v0.3.2.md) — first public release. Install manually from internal 3.x builds.
+- [Release downloads](https://github.com/AmirArshad/ava-nevis/releases)
+- [Roadmap and open qualification](../todo.md)
+
+Earlier internal releases and their qualification records are retained as historical evidence, including [v3.2.0](releases/v3.2.0.md) and its [qualification](development/V3_2_QUALIFICATION.md).
 
 ## Current User Guides
 

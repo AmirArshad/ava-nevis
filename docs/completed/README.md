@@ -22,8 +22,8 @@ Implemented designs, completed feature plans, historical audits, remediation sum
 ## Historical References
 
 - [Full audit remediation archive](FULL_AUDIT_REMEDIATION_ARCHIVE.md)
-- [Git history cleanup notes](GIT_HISTORY_CLEANED.md)
 - [Session notes](SESSION_NOTES.md)
 - [Audits](audits/)
+- [Pre-public launch status archive](todo-archives/pre-public-launch.md)
 - [TODO archives](todo-archives/)
 - [Archived agent snapshot](archive/AGENT_GUIDE.md) — historical only; never restore as CLAUDE.md or AGENTS.md. Current owners are root AGENTS.md and docs/development/contracts/.
