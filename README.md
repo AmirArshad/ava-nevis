@@ -1,6 +1,8 @@
 # AvaNevis
 
-AvaNevis is a local-first desktop app for recording, transcribing, and revisiting audio. Capture your microphone, the sound playing on your computer, or both at once. You can also import audio you already have. Transcription runs on your device and requires no AvaNevis account.
+AvaNevis is a free, open-source audio recorder and transcription app for Windows, macOS, and Linux (Core Beta). Record meetings and interviews from your microphone and computer audio, or import an existing audio file. Transcription runs on your device, with no account or audio uploads required.
+
+[AvaNevis project overview](https://www.arshadnejad.com/#avanevis) · [Download the latest release](https://github.com/AmirArshad/ava-nevis/releases/latest)
 
 ![AvaNevis History with a sample recording and transcript](docs/assets/history-screen.png)
 
@@ -24,7 +26,7 @@ A transcript should be easy to make and useful long after the call ends. AvaNevi
 
 ## Install
 
-The first public release is **v0.3.2**. Download installers when available from [GitHub Releases](https://github.com/AmirArshad/ava-nevis/releases). See the [release notes](docs/releases/v0.3.2.md) for details and known limits.
+Download installers from [GitHub Releases](https://github.com/AmirArshad/ava-nevis/releases). The first public release is **v0.3.2**. See its [release notes](docs/releases/v0.3.2.md) for details and known limits.
 
 - **Windows 10/11 x64** — Run the `AvaNevis-Setup-<version>.exe` installer. Installers may be unsigned when signing credentials are not configured, and Windows SmartScreen may warn.
 - **macOS 15 or later, Apple Silicon** — Open the DMG and drag AvaNevis into Applications. Without signing credentials, the app is ad-hoc signed and not notarized. macOS may require **Open Anyway** in Privacy & Security. See the [macOS installation guide](docs/guides/MACOS_INSTALLATION.md).
