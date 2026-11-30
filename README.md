@@ -1,10 +1,26 @@
 # AvaNevis
 
-AvaNevis records microphone and desktop audio, imports audio files, and transcribes them on your device. Search recordings locally, export transcripts, and optionally add speaker labels, summaries, and Chat.
+AvaNevis is a local-first desktop app for recording, transcribing, and revisiting audio. Capture your microphone, the sound playing on your computer, or both at once. You can also import audio you already have. Transcription runs on your device and requires no AvaNevis account.
 
 ![AvaNevis History with a sample recording and transcript](docs/assets/history-screen.png)
 
 *History shown with sample recordings and a synthetic transcript.*
+
+## Why AvaNevis exists
+
+A transcript should be easy to make and useful long after the call ends. AvaNevis brings recording, transcription, and playback into one app, while keeping the audio and transcript on your computer. It can capture both sides of a call through your microphone and desktop audio, then take you back to the exact moment something was said.
+
+- **Meetings and calls** — Capture the discussion and jump back to a decision or action item later.
+- **Interviews and lectures** — Search for a quote or explanation and hear it in context.
+- **Podcasts and voice notes** — Import WAV, MP3, or Opus audio and export a transcript or timed subtitles.
+
+## What you can do
+
+- **Record long sessions** — Audio is written to disk as you record. Interrupted sessions can be recovered after relaunch.
+- **Transcribe on your device** — Use Whisper or optional English-only Parakeet on compatible hardware.
+- **Find the moment you need** — Tag recordings, search transcripts without an AI add-on, and click a timestamp to jump to the audio.
+- **Export in open formats** — Save transcripts as Markdown, plain text, or JSON, or export SRT and VTT subtitles.
+- **Add local AI when you want it** — Identify and rename speakers, generate summaries, and ask Chat questions about recordings with links back to the relevant transcript passages.
 
 ## Install
 
