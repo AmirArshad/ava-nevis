@@ -37,7 +37,7 @@ No lint/typecheck/E2E npm target. Setup/native checks: README.md and docs/develo
 - Keep supported Omarchy/CachyOS Hyprland/Wayland/PipeWire distinct from experimental tiers. Use compatibility evidence for acceptance claims; never infer hardware success from CI.
 - Change IPC owner, preload, every renderer caller and characterization tests together. Keep facade export key sets and AI_ADDON_PROGRESS_CHANNEL / AI_ADDON_CANCEL_CODE values.
 - UI/docs use `recording`/`audio`/`Summaries & Chat` in plain copy; internal modules, IPC, DOM IDs and on-disk `meetings.json`/`meeting_*` names stay until a dedicated refactor.
-- Never hand-edit generated build/resources, dist, native targets, Swift .build, caches or local data. Update manifests/lockfiles deliberately; never commit secrets or machine-local settings.
+- Never edit generated resources, dist, native targets, Swift .build, caches or local data. Update locks deliberately. Never commit secrets or local settings. Before commits/publication follow `.agents/README.md` privacy checks.
 - Read the applicable canonical contract before editing:
 
 | Surface | Read first |
@@ -51,11 +51,11 @@ No lint/typecheck/E2E npm target. Setup/native checks: README.md and docs/develo
 
 ## Working agreements
 
-- Work inline; delegate only when requested. Risk alone is not permission. Keep plans file-level; small fixes need a short inline plan. No automatic planning/review/TDD/handoff chain.
+- Work inline; delegate only when requested. Keep plans file-level; small fixes need a short inline plan. No automatic planning/review/TDD/handoff chain.
 - Preserve behavior before simplifying; extract behind stable interfaces and explicit platforms.
 - Iterate with focused tests; run `npm run test:all` before any PR and for cross-cutting, recorder, persistence, packaging or security changes. Instruction/docs/setup edits use their own checks. Use real types/bytes where fakes hide behavior.
 - Reuse passing evidence while code, deps and env are unchanged, including at commit/push. Inspect the final diff; repeat checks only for changed inputs or unresolved concerns. One lead owns full-suite/installer gates in parallel work.
-- Search paths/symbols before large reads; load contracts once. Read long plans by constraints, sequence and current tasks; query lockfile keys instead of dumping files. Skip generated/ignored trees unless diagnosing them.
+- Search paths/symbols before large reads; load contracts once. Read long plans selectively; query lockfile keys instead of dumping files. Skip generated/ignored trees unless diagnosing them.
 - Log verbose build/test output to ignored files, keep exit code, read summaries/failures. Wait for completion rather than short polls. Run one build per output tree unless inputs change.
 - Stage/commit/push/publish only with user authorization; editing permission is not enough.
 - Edit AGENTS.md, adapters or skill wiring only for explicit instruction/setup work. Keep runtime facts in contracts and status in todo.md.

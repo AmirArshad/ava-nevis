@@ -26,6 +26,14 @@ enabled = false
 
 [Codex documents project plugin overrides](https://developers.openai.com/plugins/build/plugins#enable-or-disable-a-plugin-for-a-repo) for trusted projects. Restart Codex in this checkout and inspect `/plugins` and `/skills` to confirm the duplicate workflow is absent and project skills remain. This does not uninstall the plugin or change other repositories. A different marketplace ID or enforced workspace policy needs its own matching setting. Existing sessions can retain loaded instructions; a valid TOML file alone is not runtime-discovery proof. Keep machine sandbox, model and authentication settings out of Git.
 
+## Privacy before sharing or publishing
+
+Treat credentials, personal email addresses, usernames, hostnames, absolute machine paths, local settings and user data as private. Do not put them in repository content, shared logs, commit messages, PRs or other public artifacts. Use fictional examples and portable paths; redact tool output before sharing. This also applies to screenshots, attachments and generated files.
+
+Before an authorized commit, inspect staged filenames and content, including generated or binary files, and verify that both author and committer identities use a user-approved public address. Before an authorized push, verify the destination and inspect every outgoing commit, including its diff, filenames, message and author/committer metadata. A later deletion does not remove data from earlier commits. Never assume an existing identity or remote is approved. Stop and ask the user privately if the destination, identity or data is uncertain.
+
+If exposure is suspected, stop publication and alert the user without repeating the private data. Do not rewrite shared history or rotate credentials without authorization. Instructions and ignore patterns are safeguards, not guarantees; ignored files can be forced into Git and previously tracked files remain tracked.
+
 ## Build and context discipline
 
 - Read root instructions once. Search filenames/symbols first, then relevant ranges. The 85 KB v2.11 plan and 0.7–1.3 MB Parakeet lockfiles are on-demand data, not startup instructions. Use plan headings/current status and JSON key queries instead of whole-file reads. Keep global constraints and applicable contracts in scope.
