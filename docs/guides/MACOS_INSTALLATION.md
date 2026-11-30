@@ -5,7 +5,7 @@ Complete guide for installing AvaNevis on macOS.
 ## Install AvaNevis
 
 The current AvaNevis release requires Apple Silicon and macOS 15 (Sequoia) or later.
-For macOS 14, the previous repository published [v2.10.3](https://github.com/AmirArshad/meeting-transcriber/releases/tag/v2.10.3).
+The current release does not support macOS 14. The earlier v2.10.3 installer was published in the private historical repository and requires archive access.
 
 1. Download the `AvaNevis-Setup-<version>.dmg` from [GitHub Releases](https://github.com/AmirArshad/ava-nevis/releases).
 2. Open the DMG and drag AvaNevis to Applications.

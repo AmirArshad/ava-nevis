@@ -8,7 +8,7 @@ This directory separates current guides, maintainer references, completed implem
 - [Release downloads](https://github.com/AmirArshad/ava-nevis/releases)
 - [Roadmap and open qualification](../todo.md)
 
-Earlier internal releases and their qualification records are retained as historical evidence, including [v3.2.0](releases/v3.2.0.md) and its [qualification](development/V3_2_QUALIFICATION.md).
+Earlier internal releases and their qualification records are retained as historical evidence. Links in those records to the former private repository may require archive access. These records include [v3.2.0](releases/v3.2.0.md) and its [qualification](development/V3_2_QUALIFICATION.md).
 
 ## Current User Guides
 

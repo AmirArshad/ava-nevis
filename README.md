@@ -2,6 +2,10 @@
 
 AvaNevis records microphone and desktop audio, imports audio files, and transcribes them on your device. Search recordings locally, export transcripts, and optionally add speaker labels, summaries, and Chat.
 
+![AvaNevis History with a sample recording and transcript](docs/assets/history-screen.png)
+
+*History shown with sample recordings and a synthetic transcript.*
+
 ## Install
 
 The first public release is **v0.3.2**. Download installers when available from [GitHub Releases](https://github.com/AmirArshad/ava-nevis/releases). See the [release notes](docs/releases/v0.3.2.md) for details and known limits.
@@ -13,6 +17,8 @@ The first public release is **v0.3.2**. Download installers when available from 
 The installers bundle the required runtime. A system Python installation is not needed. Windows and Linux AppImage offer in-app updates. Ad-hoc macOS builds open the DMG download, and Linux package installs provide upgrade commands.
 
 ## First recording
+
+![AvaNevis recording screen](docs/assets/record-screen.png)
 
 1. Open AvaNevis and grant microphone or desktop-audio permissions when requested.
 2. Choose the audio sources on the Record tab, start recording, and stop when finished. You can also choose **Import audio** from History or the navigation rail.

@@ -292,7 +292,7 @@ The smoke hook exits the app, so packaged builds require **both** variables. `AV
 
 Omarchy packaged UI (2026-08-28): Settings add-on cards stay greyed `unsupported`; Open third-party notices opens `resources/legal/THIRD_PARTY_NOTICES.md` inside the AppImage mount; a short AppImage recording transcribes with bundled `faster_whisper_transcriber --device cpu`. That is not a 60-minute soak. Ubuntu 24.04 **desktop** smoke is still open. Other distros are experimental betas — see [LINUX_EXPERIMENTAL.md](../guides/LINUX_EXPERIMENTAL.md).
 
-GitHub Release builds include AppImage, pacman, and experimental `.deb` after Gate B ([issue #76](https://github.com/AmirArshad/meeting-transcriber/issues/76)) closed on 2026-08-28. Certificate-less macOS builds explicitly use a complete ad-hoc bundle signature; Developer-ID signing/notarization remains a future enrollment step.
+GitHub Release builds include AppImage, pacman, and experimental `.deb` following the Gate B macOS packaging fix on 2026-08-28. Certificate-less macOS builds explicitly use a complete ad-hoc bundle signature; Developer-ID signing/notarization remains a future enrollment step.
 
 ### macOS packaged smoke (no Apple Developer account required)
 
@@ -306,7 +306,7 @@ Checks arm64 ffmpeg, ad-hoc codesign validity, `libopus` encode, bundled MLX imp
 
 ### macOS & Windows signing identity guards
 
-`package.json` keeps `build.mac.identity: "-"` and `build.mac.notarize: false` so certificate-less builds produce a **complete ad-hoc bundle signature** instead of electron-builder silently skipping signing (the Gate B / [issue #76](https://github.com/AmirArshad/meeting-transcriber/issues/76) root cause). `npm run build:mac` runs `scripts/check-mac-signing-identity.js --preflight` / `--run`, which:
+`package.json` keeps `build.mac.identity: "-"` and `build.mac.notarize: false` so certificate-less builds produce a **complete ad-hoc bundle signature** instead of electron-builder silently skipping signing (the Gate B signing fix). `npm run build:mac` runs `scripts/check-mac-signing-identity.js --preflight` / `--run`, which:
 
 - Uses ad-hoc signing (`identity: "-"`) for cert-less local/PR builds when `AVANEVIS_REQUIRE_SIGNED_RELEASE` is unset/`0`.
 - Fails closed if `identity: "-"` is invoked directly alongside signing env vars (`CSC_LINK`, `CSC_NAME`, `CSC_KEY_PASSWORD`, `APPLE_TEAM_ID`, `APPLEID`, `APPLE_API_KEY`) unless managed by `--preflight`/`--run` or acknowledged with `AVANEVIS_ALLOW_ADHOC_MAC_SIGNING=1`.
