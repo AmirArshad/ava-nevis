@@ -1,6 +1,6 @@
 name: Build & Release Installer
 
-# Updated to re-register workflow triggers with GitHub
+# Branch dispatch verifies installer builds. Pushing a version tag also publishes the release.
 on:
   push:
     tags:

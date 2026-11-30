@@ -1,5 +1,6 @@
 name: CI - Tests & Validation
 
+# Branch pushes run the standard checks. Manual dispatch can also qualify native installers.
 on:
   push:
     branches: [ master, main ]
