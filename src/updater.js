@@ -12,7 +12,7 @@ const { resolveExternalUrl, UPDATER_HTTP_RESPONSE_MAX_CHARS } = require('./main-
 
 // GitHub repository info
 const REPO_OWNER = 'AmirArshad';
-const REPO_NAME = 'meeting-transcriber';
+const REPO_NAME = 'ava-nevis';
 const GITHUB_API = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
 const INSTALLER_NAME_TOKEN = 'AvaNevis-Setup-';
 

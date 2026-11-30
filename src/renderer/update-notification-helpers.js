@@ -1,5 +1,5 @@
 (function attachUpdateNotificationHelpers(root) {
-  const TRUSTED_GITHUB_REPO_PATH_PREFIX = '/AmirArshad/meeting-transcriber';
+  const TRUSTED_GITHUB_REPO_PATH_PREFIX = '/AmirArshad/ava-nevis';
   const RAIL_UPDATE_RING_RADIUS = 15;
   const RAIL_UPDATE_RING_CIRCUMFERENCE = 2 * Math.PI * RAIL_UPDATE_RING_RADIUS;
 

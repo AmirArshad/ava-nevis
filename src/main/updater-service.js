@@ -11,7 +11,7 @@ const {
   openDownloadPage: defaultOpenDownloadPage,
 } = require('../updater');
 
-const REPO_URL_PREFIX = 'https://github.com/AmirArshad/meeting-transcriber';
+const REPO_URL_PREFIX = 'https://github.com/AmirArshad/ava-nevis';
 const DEFAULT_RELEASES_URL = `${REPO_URL_PREFIX}/releases/latest`;
 const PREFERENCES_FILENAME = 'updater-preferences.json';
 const STARTUP_CHECK_DELAY_MS = 5000;

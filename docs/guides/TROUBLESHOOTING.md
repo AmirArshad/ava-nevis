@@ -143,8 +143,8 @@ xattr -d com.apple.quarantine ~/Downloads/AvaNevis-Setup-*.dmg
 - This is **significantly slower** (10-20x slower than GPU)
 
 **Solution:**
-- This was fixed in version 1.6.2+
-- Update to the latest version from [GitHub Releases](https://github.com/AmirArshad/meeting-transcriber/releases)
+- This was fixed in earlier releases
+- Update to the latest version from [GitHub Releases](https://github.com/AmirArshad/ava-nevis/releases)
 - Or manually fix:
   1. Delete the app
   2. Download and reinstall the latest version
@@ -461,13 +461,13 @@ Use **Desktop Mode** and the AppImage from home storage. Do not disable the read
 
 ## Still Having Issues?
 
-1. **Check Existing Issues:** [GitHub Issues](https://github.com/AmirArshad/meeting-transcriber/issues)
+1. **Check Existing Issues:** [GitHub Issues](https://github.com/AmirArshad/ava-nevis/issues)
 2. **Enable Debug Mode:**
    - Windows: Run from Command Prompt
    - macOS: Run from Terminal with `open -a "AvaNevis"`
    - Linux: run the AppImage or `/opt/AvaNevis/avanevis` from a terminal and copy the sanitized `Linux environment diagnostics:` line
    - Check Console.app (macOS) or Event Viewer (Windows) for errors
-3. **Report a Bug:** [Create New Issue](https://github.com/AmirArshad/meeting-transcriber/issues/new)
+3. **Report a Bug:** [Create New Issue](https://github.com/AmirArshad/ava-nevis/issues/new)
    - Include OS version
    - Include error messages
    - Include steps to reproduce
@@ -476,8 +476,8 @@ Use **Desktop Mode** and the AppImage from home storage. Do not disable the read
 
 ## Contact
 
-- **GitHub Issues:** https://github.com/AmirArshad/meeting-transcriber/issues
-- **Documentation:** https://github.com/AmirArshad/meeting-transcriber/tree/master/docs
+- **GitHub Issues:** https://github.com/AmirArshad/ava-nevis/issues
+- **Documentation:** https://github.com/AmirArshad/ava-nevis/tree/master/docs
 
 ---
 

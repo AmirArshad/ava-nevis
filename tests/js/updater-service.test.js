@@ -203,8 +203,8 @@ test('ad-hoc macOS build uses manual .dmg download mode without Squirrel.Mac', a
     userDataPath,
     checkManualRelease: async () => ({
       version: '3.1.0',
-      releaseUrl: 'https://github.com/AmirArshad/meeting-transcriber/releases/tag/v3.1.0',
-      downloadUrl: 'https://github.com/AmirArshad/meeting-transcriber/releases/download/v3.1.0/AvaNevis-Setup-3.1.0.dmg',
+      releaseUrl: 'https://github.com/AmirArshad/ava-nevis/releases/tag/v3.1.0',
+      downloadUrl: 'https://github.com/AmirArshad/ava-nevis/releases/download/v3.1.0/AvaNevis-Setup-3.1.0.dmg',
       installerName: 'AvaNevis-Setup-3.1.0.dmg',
       releaseDate: '2026-11-21T00:00:00Z',
       releaseNotes: 'macOS release',
@@ -223,7 +223,7 @@ test('ad-hoc macOS build uses manual .dmg download mode without Squirrel.Mac', a
   const downloadRes = await service.downloadUpdate();
   assert.equal(downloadRes.ok, true);
   assert.deepEqual(openedUrls, [
-    'https://github.com/AmirArshad/meeting-transcriber/releases/download/v3.1.0/AvaNevis-Setup-3.1.0.dmg',
+    'https://github.com/AmirArshad/ava-nevis/releases/download/v3.1.0/AvaNevis-Setup-3.1.0.dmg',
   ]);
 });
 
@@ -338,7 +338,7 @@ test('in-app lifecycle transitions, throttled progress, cancellation, and monoto
   assert.equal(service.getState().availableVersion, '3.1.0');
   assert.equal(
     service.getState().releaseUrl,
-    'https://github.com/AmirArshad/meeting-transcriber/releases/tag/v3.1.0',
+    'https://github.com/AmirArshad/ava-nevis/releases/tag/v3.1.0',
   );
 
   // Start download
@@ -406,7 +406,7 @@ test('manual-package mode validates URLs, builds safe install command, and opens
     userDataPath,
     checkManualRelease: async () => ({
       version: '3.2.0',
-      releaseUrl: 'https://github.com/AmirArshad/meeting-transcriber/releases/tag/v3.2.0',
+      releaseUrl: 'https://github.com/AmirArshad/ava-nevis/releases/tag/v3.2.0',
       downloadUrl: 'https://evil.example.com/malware.pkg.tar.zst',
       releaseNotes: 'Linux release',
       releaseDate: '2026-11-20T00:00:00Z',
@@ -425,7 +425,7 @@ test('manual-package mode validates URLs, builds safe install command, and opens
   // Untrusted downloadUrl must be rejected and fall back to verified releaseUrl.
   assert.equal(
     checked.downloadUrl,
-    'https://github.com/AmirArshad/meeting-transcriber/releases/tag/v3.2.0',
+    'https://github.com/AmirArshad/ava-nevis/releases/tag/v3.2.0',
   );
   assert.equal(
     checked.manualInstallCommand,
@@ -434,11 +434,11 @@ test('manual-package mode validates URLs, builds safe install command, and opens
 
   const dl = await service.downloadUpdate();
   assert.equal(dl.ok, true);
-  assert.deepEqual(openedUrls, ['https://github.com/AmirArshad/meeting-transcriber/releases/tag/v3.2.0']);
+  assert.deepEqual(openedUrls, ['https://github.com/AmirArshad/ava-nevis/releases/tag/v3.2.0']);
 
   await service.openUpdateReleasePage();
   assert.equal(openedUrls.length, 2);
-  assert.equal(openedUrls[1], 'https://github.com/AmirArshad/meeting-transcriber/releases/tag/v3.2.0');
+  assert.equal(openedUrls[1], 'https://github.com/AmirArshad/ava-nevis/releases/tag/v3.2.0');
   service.dispose();
 });
 

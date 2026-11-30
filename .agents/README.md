@@ -78,8 +78,8 @@ The linker requires only POSIX sh, ln, readlink and basic POSIX utilities, inclu
 Preferred: enable Developer Mode (or use an elevated shell), then clone with real symlinks:
 
 ```powershell
-git -c core.symlinks=true clone https://github.com/AmirArshad/meeting-transcriber.git
-Set-Location meeting-transcriber
+git -c core.symlinks=true clone https://github.com/AmirArshad/ava-nevis.git
+Set-Location ava-nevis
 git config core.symlinks true
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/agents/link_skills.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/agents/link_skills.ps1 --check

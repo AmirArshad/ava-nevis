@@ -8,7 +8,7 @@ Linux Speakrs and Summaries & Chat are CUDA-only, explicit setup paths: no CPU, 
 
 v2.10 added optional English-only Parakeet with pinned runtime/model/VAD integrity
 checks and managed CUDA admission (Whisper remains the default; Parakeet has no
-CPU/cloud fallback), plus confirmed transcript-language Qwen summaries. v3.0–v3.2
+CPU/cloud fallback), plus confirmed transcript-language Qwen summaries. The earlier v3.0–v3.2 releases
 add local SQLite FTS5 History search (no AI add-on required), `.json`/`.srt`/`.vtt`
 exports, differential AppImage updates, streaming 3-tier Chat with optional
 recording-free General chat, 11 recording tags with an always-available Summary

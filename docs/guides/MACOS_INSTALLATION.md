@@ -4,10 +4,10 @@ Complete guide for installing AvaNevis on macOS.
 
 ## Install AvaNevis
 
-AvaNevis (v2.12 and later) requires Apple Silicon and macOS 15 (Sequoia) or later.
-On macOS 14, use [v2.10.3](https://github.com/AmirArshad/meeting-transcriber/releases/tag/v2.10.3).
+The current AvaNevis release requires Apple Silicon and macOS 15 (Sequoia) or later.
+For macOS 14, the previous repository published [v2.10.3](https://github.com/AmirArshad/meeting-transcriber/releases/tag/v2.10.3).
 
-1. Download the `AvaNevis-Setup-<version>.dmg` from [GitHub Releases](https://github.com/AmirArshad/meeting-transcriber/releases).
+1. Download the `AvaNevis-Setup-<version>.dmg` from [GitHub Releases](https://github.com/AmirArshad/ava-nevis/releases).
 2. Open the DMG and drag AvaNevis to Applications.
 3. Open AvaNevis from Applications. The app is ad-hoc signed and has no Apple notarization. If macOS blocks it because it cannot verify the developer, open **System Settings → Privacy & Security** after trying to launch the app and choose **Open Anyway**. [Apple’s instructions](https://support.apple.com/en-us/102445)
 
@@ -69,13 +69,13 @@ so the release artifact can be checked.
 
 ### Still having issues?
 
-See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) or [open an issue on GitHub](https://github.com/AmirArshad/meeting-transcriber/issues).
+See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) or [open an issue on GitHub](https://github.com/AmirArshad/ava-nevis/issues).
 
 ---
 
 ## 📋 macOS Version Requirements
 
-- **Minimum (v2.12+):** macOS 15 (Sequoia) on Apple Silicon
+- **Current minimum:** macOS 15 (Sequoia) on Apple Silicon
 - CoreAudio system-audio capture is available on this supported baseline; the helper retains its separate compatibility checks.
 - **Architecture:**
   - ✅ Apple Silicon (M1 or newer) — packaged target
@@ -101,8 +101,8 @@ Once installed and opened successfully:
 ## 📞 Need Help?
 
 - **Quick fixes:** [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
-- **Report bug:** [GitHub Issues](https://github.com/AmirArshad/meeting-transcriber/issues)
-- **Ask questions:** [GitHub Discussions](https://github.com/AmirArshad/meeting-transcriber/discussions)
+- **Report bug:** [GitHub Issues](https://github.com/AmirArshad/ava-nevis/issues)
+- **Ask questions:** [GitHub Issues](https://github.com/AmirArshad/ava-nevis/issues)
 
 ---
 

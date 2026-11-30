@@ -1695,7 +1695,7 @@ function createApplicationMenu() {
         {
           label: 'View on GitHub',
           click: () => {
-            void openTrustedExternalUrl('https://github.com/AmirArshad/meeting-transcriber').catch((error) => {
+            void openTrustedExternalUrl('https://github.com/AmirArshad/ava-nevis').catch((error) => {
               console.warn(error.message);
             });
           }
@@ -1703,7 +1703,7 @@ function createApplicationMenu() {
         {
           label: 'Report Issue',
           click: () => {
-            void openTrustedExternalUrl('https://github.com/AmirArshad/meeting-transcriber/issues').catch((error) => {
+            void openTrustedExternalUrl('https://github.com/AmirArshad/ava-nevis/issues').catch((error) => {
               console.warn(error.message);
             });
           }

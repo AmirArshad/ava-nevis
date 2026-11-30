@@ -59,17 +59,17 @@ The AUR package requires two files: `PKGBUILD` and `.SRCINFO`.
 
 ### `PKGBUILD`
 
-Create `PKGBUILD` in the repository root:
+Create `PKGBUILD` in the repository root. After the release asset is available, replace the checksum placeholder with its verified SHA-256 (for example using `updpkgsums`). If updating an existing AUR package from a higher version, coordinate its version ordering and `epoch` before publication.
 
 ```bash
 # Maintainer: Package Maintainer <maintainer@example.com>
 
 pkgname=avanevis-bin
-pkgver=2.9.0
+pkgver=0.3.2
 pkgrel=1
 pkgdesc="Private meeting recorder and local AI transcriber"
 arch=('x86_64')
-url="https://github.com/AmirArshad/meeting-transcriber"
+url="https://github.com/AmirArshad/ava-nevis"
 license=('MIT')
 depends=(
   'alsa-lib'
@@ -89,8 +89,8 @@ optdepends=(
 )
 provides=('avanevis')
 conflicts=('avanevis')
-source=("https://github.com/AmirArshad/meeting-transcriber/releases/download/v${pkgver}/AvaNevis-Setup-${pkgver}.pkg.tar.zst")
-sha256sums=('af2eded1d633a20c354508536642eb1542baeef59dc6a4655ea755f08701e5ba')
+source=("https://github.com/AmirArshad/ava-nevis/releases/download/v${pkgver}/AvaNevis-Setup-${pkgver}.pkg.tar.zst")
+sha256sums=('REPLACE_WITH_RELEASE_ASSET_SHA256')
 
 package() {
   # Copy packaged payload into the package destination
@@ -157,10 +157,10 @@ paru -S avanevis-bin
 
 ## Maintaining Future Releases
 
-For subsequent releases (e.g. `2.9.1`):
+For subsequent releases, follow these steps.
 
 1. **Update `pkgver`:**
-   Edit `pkgver=2.9.1` and reset `pkgrel=1` in `PKGBUILD`.
+   Edit `pkgver` to the new release version and reset `pkgrel=1` in `PKGBUILD`.
 
 2. **Update checksums:**
    Run `updpkgsums` to automatically download the new release and replace `sha256sums`:

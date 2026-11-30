@@ -4,7 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 
-const TRUSTED_GITHUB_PATH_PREFIX = '/AmirArshad/meeting-transcriber';
+const TRUSTED_GITHUB_PATH_PREFIX = '/AmirArshad/ava-nevis';
 const TRUSTED_GITHUB_EXACT_PATHS = new Set([
   '/avencera/speakrs',
   '/ggml-org/llama.cpp',

@@ -49,6 +49,8 @@ const {
 
 test('isNewerVersion compares semantic versions and SemVer prereleases correctly', () => {
   assert.equal(isNewerVersion('1.8.0', '1.7.18'), true);
+  assert.equal(isNewerVersion('0.3.2', '3.2.0'), false);
+  assert.equal(isNewerVersion('0.3.3', '0.3.2'), true);
   assert.equal(isNewerVersion('1.7.18', '1.7.18'), false);
   assert.equal(isNewerVersion('1.7.17', '1.7.18'), false);
 
@@ -68,7 +70,8 @@ test('checkForUpdates rethrows HTTP errors when throwOnError=true and stays sile
   const { EventEmitter } = require('node:events');
   const originalGet = https.get;
 
-  https.get = (_url, _options, callback) => {
+  https.get = (url, _options, callback) => {
+    assert.equal(url, 'https://api.github.com/repos/AmirArshad/ava-nevis/releases/latest');
     const req = new EventEmitter();
     process.nextTick(() => {
       const res = new EventEmitter();
@@ -227,10 +230,10 @@ test('openDownloadPage opens trusted GitHub release URLs', async () => {
     return Promise.resolve();
   });
 
-  await openDownloadPage('https://github.com/AmirArshad/meeting-transcriber/releases/download/v1.8.0/AvaNevis-Setup-1.8.0.exe');
+  await openDownloadPage('https://github.com/AmirArshad/ava-nevis/releases/download/v1.8.0/AvaNevis-Setup-1.8.0.exe');
 
   assert.deepEqual(openedUrls, [
-    'https://github.com/AmirArshad/meeting-transcriber/releases/download/v1.8.0/AvaNevis-Setup-1.8.0.exe',
+    'https://github.com/AmirArshad/ava-nevis/releases/download/v1.8.0/AvaNevis-Setup-1.8.0.exe',
   ]);
 });
 
@@ -243,7 +246,7 @@ test('openDownloadPage rejects untrusted update URLs', () => {
   });
 
   assert.throws(
-    () => openDownloadPage('http://github.com/AmirArshad/meeting-transcriber/releases'),
+    () => openDownloadPage('http://github.com/AmirArshad/ava-nevis/releases'),
     /Refusing to open untrusted update URL/,
   );
   assert.throws(
@@ -255,27 +258,27 @@ test('openDownloadPage rejects untrusted update URLs', () => {
     /Refusing to open untrusted update URL/,
   );
   assert.throws(
-    () => openDownloadPage('https://github.com.evil.tld/AmirArshad/meeting-transcriber/releases'),
+    () => openDownloadPage('https://github.com.evil.tld/AmirArshad/ava-nevis/releases'),
     /Refusing to open untrusted update URL/,
   );
   assert.throws(
-    () => openDownloadPage('https://github.com/AmirArshad/meeting-transcriber/..'),
+    () => openDownloadPage('https://github.com/AmirArshad/ava-nevis/..'),
     /Refusing to open untrusted update URL/,
   );
   assert.throws(
-    () => openDownloadPage('https://github.com/AmirArshad/meeting-transcriber/..%2fevil/repo'),
+    () => openDownloadPage('https://github.com/AmirArshad/ava-nevis/..%2fevil/repo'),
     /Refusing to open untrusted update URL/,
   );
   assert.throws(
-    () => openDownloadPage('https://github.com/AmirArshad/meeting-transcriber/%2e%2e%2fevil/repo'),
+    () => openDownloadPage('https://github.com/AmirArshad/ava-nevis/%2e%2e%2fevil/repo'),
     /Refusing to open untrusted update URL/,
   );
   assert.throws(
-    () => openDownloadPage('https://evil:pass@github.com/AmirArshad/meeting-transcriber/releases'),
+    () => openDownloadPage('https://evil:pass@github.com/AmirArshad/ava-nevis/releases'),
     /Refusing to open untrusted update URL/,
   );
   assert.throws(
-    () => openDownloadPage('https://github.com:8443/AmirArshad/meeting-transcriber/releases'),
+    () => openDownloadPage('https://github.com:8443/AmirArshad/ava-nevis/releases'),
     /Refusing to open untrusted update URL/,
   );
   assert.throws(
@@ -296,7 +299,7 @@ test('package.json configures electron-updater, GitHub publish, macOS zip+dmg, a
     {
       provider: 'github',
       owner: 'AmirArshad',
-      repo: 'meeting-transcriber',
+      repo: 'ava-nevis',
       releaseType: 'release',
     },
   ]);

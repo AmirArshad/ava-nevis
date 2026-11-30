@@ -1,6 +1,6 @@
 {
   "name": "avanevis",
-  "version": "3.2.0",
+  "version": "0.3.2",
   "description": "Local audio recorder and transcriber for microphone, desktop audio, and audio files",
   "main": "src/main.js",
   "scripts": {
@@ -36,7 +36,7 @@
     "recorder"
   ],
   "author": "AvaNevis",
-  "homepage": "https://github.com/AmirArshad/meeting-transcriber",
+  "homepage": "https://github.com/AmirArshad/ava-nevis",
   "desktopName": "avanevis",
   "license": "MIT",
   "dependencies": {
@@ -70,7 +70,7 @@
       {
         "provider": "github",
         "owner": "AmirArshad",
-        "repo": "meeting-transcriber",
+        "repo": "ava-nevis",
         "releaseType": "release"
       }
     ],
