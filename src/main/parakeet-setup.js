@@ -534,12 +534,28 @@ function isReparsePoint(target, fsModule) {
 }
 
 function unlinkReparsePoint(target, fsModule) {
+  if (typeof fsModule.unlinkSync === 'function') {
+    try {
+      fsModule.unlinkSync(target);
+      return;
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        return;
+      }
+    }
+  }
+  if (typeof fsModule.rmdirSync === 'function') {
+    try {
+      fsModule.rmdirSync(target);
+      return;
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        return;
+      }
+    }
+  }
   if (typeof fsModule.rmSync === 'function') {
     fsModule.rmSync(target, { recursive: false, force: true });
-    return;
-  }
-  if (typeof fsModule.unlinkSync === 'function') {
-    fsModule.unlinkSync(target);
   }
 }
 
