@@ -1,6 +1,7 @@
 name: CI - Tests & Validation
 
-# Branch pushes run the standard checks. Manual dispatch can also qualify native installers.
+# Branch pushes and human PRs run the standard checks. Dependabot PRs skip CI automatically
+# (trigger manually via workflow_dispatch if needed). Manual dispatch can also qualify native installers.
 on:
   push:
     branches: [ master, main ]
@@ -29,7 +30,7 @@ concurrency:
 jobs:
   test-backend-windows:
     name: Test Python Backend (Windows)
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: windows-latest
 
     steps:
@@ -75,7 +76,7 @@ jobs:
 
   test-backend-macos:
     name: Test Python Backend (macOS)
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: macos-26  # Apple Silicon runner
     timeout-minutes: 90
 
@@ -251,7 +252,7 @@ jobs:
 
   test-frontend:
     name: Test Electron Frontend & Build Smoke
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: windows-latest
     timeout-minutes: 90
 
@@ -376,7 +377,7 @@ jobs:
 
   test-packaging-linux:
     name: Test Python Backend and Linux Packaging (Ubuntu)
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-24.04 # Match the release AppImage build environment
     timeout-minutes: 90
 
@@ -474,6 +475,7 @@ jobs:
 
   security-audit:
     name: Security audit (${{ matrix.label }})
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -542,6 +544,7 @@ jobs:
 
   optional-runtime-audit:
     name: Security audit (Parakeet locks, bootstrap pip, native catalog)
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
 
     steps:
@@ -587,6 +590,7 @@ jobs:
 
   pyannote-closure-audit:
     name: Security audit (pyannote ${{ matrix.platform }} resolved closure)
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -621,6 +625,7 @@ jobs:
 
   cargo-audit:
     name: Security audit (speakrs-cli Cargo.lock)
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
 
     steps:
@@ -639,7 +644,7 @@ jobs:
 
   validate-docs:
     name: Validate Documentation
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-latest
 
     steps:
