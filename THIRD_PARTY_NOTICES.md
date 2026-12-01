@@ -99,7 +99,7 @@ same source notices are installed under
 | `hf-fetch` 0.1.2 | Speakrs contributors | [crate source](https://crates.io/crates/hf-fetch/0.1.2) | Apache-2.0 | Offline model layout metadata crate used by Speakrs (`online` transport feature compiled out). |
 | `speakrs-ptx-sm75`, `speakrs-ptx-sm80`, `speakrs-ptx-sm120` 0.8.1 | Speakrs contributors | [kernel source and build](https://github.com/avencera/speakrs/tree/v0.8.1) | Apache-2.0 | Embedded PTX from the checksum-pinned crates.io releases. |
 | Vendored `ndarray-npy` | ndarray-npy contributors | [local patch record](native/speakrs-cli/vendor/ndarray-npy/AVANEVIS-PATCH.md) | MIT OR Apache-2.0 | AvaNevis's patched dependency is shared by the native product and separate CPU smoke crates. |
-| ONNX Runtime 1.27.1 CUDA 12 | Microsoft Corporation | [release](https://github.com/microsoft/onnxruntime/releases/tag/v1.27.1) | MIT; Copyright (c) Microsoft Corporation | AvaNevis selectively extracts five required DLLs; binaries unmodified |
+| ONNX Runtime 1.27.1 CUDA 12 | Microsoft Corporation | [release](https://github.com/microsoft/onnxruntime/releases/tag/v1.27.1) | MIT; Copyright (c) Microsoft Corporation | Legacy Speakrs 0.5 only (earlier AvaNevis releases selectively extracted runtime libraries; Speakrs 0.8.1 uses native CUDA PTX / CoreML without ONNX Runtime) |
 
 **Attribution (CC BY 4.0):** When using Speakrs speaker identification, credit the CC BY pack components, for example:  
 *Speaker identification uses [Speakrs](https://github.com/avencera/speakrs) (Apache-2.0) with WeSpeaker embeddings and pyannote PLDA/VBx parameters (CC BY 4.0).*

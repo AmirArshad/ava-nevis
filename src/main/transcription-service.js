@@ -527,7 +527,7 @@ function createTranscriptionService(deps) {
     return runGuidedTranscriptionProcess({
       ...options,
       modelSize,
-      spawnProcess: windowsCudaDir
+      spawnProcess: (windowsCudaDir || (process.platform === 'win32' && resolvedEngine === 'speakrs'))
         ? (args, spawnOptions) => spawnTrackedPython(['-P', ...args], {
           ...spawnOptions,
           ...isolatedWindowsWhisperOptions(env),
@@ -2294,8 +2294,11 @@ function createTranscriptionService(deps) {
           label: jobLabel,
           meetingId,
           terminateProcess: terminateProcessBestEffort,
-          action: async (registerProcess) => {
+          action: async (registerProcess, { signal } = {}) => {
             throwIfJobBlocked(meetingId, epoch);
+            if (signal?.aborted) {
+              throw new Error(`${jobLabel} was aborted.`);
+            }
             upsertQueueJob(transcriptionQueueState, {
               meetingId,
               status: QUEUE_JOB_STATUSES.active,
@@ -2323,7 +2326,12 @@ function createTranscriptionService(deps) {
                   },
                   cwd: pythonConfig.backendPath,
                   windowsCudaDir,
-                  beforeSpawn: () => throwIfJobBlocked(meetingId, epoch),
+                  beforeSpawn: () => {
+                    throwIfJobBlocked(meetingId, epoch);
+                    if (signal?.aborted) {
+                      throw new Error(`${jobLabel} was aborted.`);
+                    }
+                  },
                   finalTranscriptPath: outputTranscriptPath,
                   tempTranscriptPath,
                   modelSize,
@@ -2332,6 +2340,12 @@ function createTranscriptionService(deps) {
                   terminateProcess: terminateProcessBestEffort,
                   summarizeError: summarizeDiarizationError,
                   onProgressLine: (line) => {
+                    if (signal?.aborted) return;
+                    try {
+                      throwIfJobBlocked(meetingId, epoch);
+                    } catch (_blockedError) {
+                      return;
+                    }
                     const progressEvent = parseAiBackendProgressLine(line, 'diarization');
                     if (progressEvent) {
                       if (Number.isFinite(Number(progressEvent.percent))) {
@@ -2366,6 +2380,10 @@ function createTranscriptionService(deps) {
                   || error.code === 'TRANSCRIPTION_QUIT_SKIPPED')) {
                   throw error;
                 }
+                throwIfJobBlocked(meetingId, epoch);
+                if (signal?.aborted) {
+                  throw error;
+                }
                 guidedTranscriptionError = error;
                 guidedDiarizationResult = null;
                 sendToRenderer(
@@ -2382,13 +2400,21 @@ function createTranscriptionService(deps) {
             }
 
             throwIfJobBlocked(meetingId, epoch);
+            if (signal?.aborted) {
+              throw new Error(`${jobLabel} was aborted.`);
+            }
             const innerResult = guidedDiarizationResult || await runNormalTranscriptionWithCudaFallback({
               audioFile,
               outputPath: jobRequest ? outputTranscriptPath : null,
               language,
               modelSize,
               registerProcess,
-              beforeSpawn: () => throwIfJobBlocked(meetingId, epoch),
+              beforeSpawn: () => {
+                throwIfJobBlocked(meetingId, epoch);
+                if (signal?.aborted) {
+                  throw new Error(`${jobLabel} was aborted.`);
+                }
+              },
             });
             throwIfJobBlocked(meetingId, epoch);
 

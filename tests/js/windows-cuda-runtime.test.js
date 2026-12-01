@@ -91,3 +91,68 @@ test('mergeCaseInsensitiveEnv strips mixed-case Windows aliases on override or u
   assert.equal('PYTHONHOME' in merged, false);
   assert.equal('HIP_PATH' in merged, false);
 });
+
+test('createPythonRuntime strips mixed-case Windows env aliases in buildPythonEnv and isolatedPythonEnv', () => {
+  const { createPythonRuntime } = require('../../src/main/python-runtime');
+  const captured = [];
+  const savedResourcesPath = process.resourcesPath;
+  const saved = {
+    Path: process.env.Path,
+    PythonHome: process.env.PythonHome,
+    Hip_Path: process.env.Hip_Path,
+  };
+  try {
+    process.resourcesPath = 'C:\\AvaNevis\\resources';
+    const runtime = createPythonRuntime({
+      app: { isPackaged: true },
+      spawn: (_exe, _args, options) => {
+        captured.push(options.env);
+        return { on: () => {} };
+      },
+      path: path.win32,
+      fs: { existsSync: () => false },
+      dirname: 'C:\\AvaNevis\\resources\\app\\src',
+      platform: 'win32',
+    });
+
+    process.env.Path = 'C:\\Ambient\\CUDA;C:\\Windows\\System32';
+    process.env.PythonHome = 'C:\\LegacyPython';
+    process.env.Hip_Path = 'C:\\ROCm';
+
+    const built = runtime.buildPythonEnv({
+      PATH: 'C:\\Windows\\System32',
+      HIP_PATH: undefined,
+      PythonPath: 'C:\\ManagedSitePackages',
+    });
+    assert.equal(Object.keys(built).some((key) => ['Path', 'PythonHome', 'Hip_Path', 'PythonPath'].includes(key)), false);
+    assert.equal(built.PATH, 'C:\\Windows\\System32');
+    assert.equal(built.PYTHONPATH, 'C:\\ManagedSitePackages;C:\\AvaNevis\\resources\\backend');
+    assert.equal(built.AVANEVIS_PACKAGED, '1');
+    assert.equal(built.ORT_DISABLE_TELEMETRY, '1');
+    assert.equal(built.ORT_RUNNING_UNIT_TESTS, '1');
+    assert.equal('PYTHONHOME' in built, false);
+    assert.equal('HIP_PATH' in built, false);
+
+    runtime.spawnTrackedPython(['-P'], {
+      isolatedPythonPath: true,
+      env: {
+        PATH: 'C:\\Windows\\System32',
+        PythonHome: 'C:\\LegacyPython',
+        PythonUserBase: 'C:\\LegacyUserBase',
+      },
+    });
+    const isolated = captured[0];
+    assert.equal(Object.keys(isolated).some((key) => ['PythonHome', 'PythonUserBase'].includes(key)), false);
+    assert.equal(isolated.PATH, 'C:\\Windows\\System32');
+    assert.equal(isolated.AVANEVIS_PACKAGED, '1');
+    assert.equal('PYTHONHOME' in isolated, false);
+    assert.equal('PYTHONUSERBASE' in isolated, false);
+  } finally {
+    if (savedResourcesPath === undefined) delete process.resourcesPath;
+    else process.resourcesPath = savedResourcesPath;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});

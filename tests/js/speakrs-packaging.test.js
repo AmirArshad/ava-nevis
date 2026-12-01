@@ -499,3 +499,34 @@ test('macOS speakrs-cli verification checks signature and entitlements', () => {
     },
   ]);
 });
+
+test('assertPackagedSpeakrsLayout reports checksum-mismatch instead of empty for modified fixture WAV', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-wav-mismatch-'));
+  try {
+    const binDir = path.join(tempDir, 'bin');
+    const cliName = getSpeakrsCliBinaryName(process.platform);
+    const cliPath = path.join(binDir, cliName);
+    const wavPath = path.join(binDir, SPEAKRS_VALIDATE_WAV_NAME);
+    if (process.platform === 'win32') {
+      writeMinimalPe(cliPath, WINDOWS_PE_MACHINE_AMD64);
+    } else if (process.platform === 'darwin') {
+      writeMinimalMachO(cliPath, MACHO_CPU_TYPE_ARM64);
+      fs.chmodSync(cliPath, 0o755);
+    } else {
+      writeMinimalElf(cliPath);
+      fs.chmodSync(cliPath, 0o755);
+    }
+    writeCanonicalFixture(wavPath, Buffer.from([0x52, 0x49, 0x46, 0x46, 0x01, 0x02, 0x03]));
+    writeSpeakrsPackagedIntegrityManifest(binDir, process.platform);
+
+    // Mutate the WAV after sealing the integrity manifest.
+    fs.writeFileSync(wavPath, Buffer.from([0x52, 0x49, 0x46, 0x46, 0x09, 0x08, 0x07]));
+
+    assert.throws(
+      () => assertPackagedSpeakrsLayout(tempDir),
+      /failed integrity checks \(checksum-mismatch\)/,
+    );
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

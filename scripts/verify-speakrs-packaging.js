@@ -289,7 +289,10 @@ function assertPackagedSpeakrsLayout(resourcesRoot = resolvePackagedResourcesRoo
     if (inspection.reason === 'missing') {
       fail(`Packaged Speakrs validation fixture WAV is missing at the canonical path: ${inspection.wavPath}`);
     }
-    fail(`Packaged Speakrs validation fixture WAV is empty: ${inspection.wavPath}`);
+    if (inspection.reason === 'empty' || inspection.reason === 'directory' || inspection.reason === 'not-a-file') {
+      fail(`Packaged Speakrs validation fixture WAV is empty: ${inspection.wavPath}`);
+    }
+    fail(`Packaged Speakrs validation fixture WAV failed integrity checks (${inspection.reason}): ${inspection.wavPath}`);
   }
 
   const cliPath = inspection.cliPath;

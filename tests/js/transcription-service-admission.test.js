@@ -2008,3 +2008,120 @@ test('runMeetingTranscriptionJob cleans up attempt captions candidate when commi
   assert.equal(existedDuringCommit, true);
   assert.equal(fs.existsSync(observedCandidateBeforeFailure), false);
 });
+
+test('cancelled guided transcription does not resurrect removed queue job or spawn fallback', async () => {
+  const fs = require('node:fs');
+  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+  const request = resolveTranscriptionRequest({ engine: 'whisper', language: 'en', modelSize: 'small' }, {
+    platform: process.platform, arch: process.arch,
+  }).request;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-guided-cancel-'));
+  const audioFile = path.join(tmpDir, 'meeting.opus');
+  const transcriptPath = path.join(tmpDir, 'meeting.md');
+  fs.writeFileSync(audioFile, 'audio');
+  const meeting = {
+    id: 'meeting_guided_cancel',
+    audioPath: audioFile,
+    transcriptPath,
+    transcriptionStatus: 'pending',
+    transcriptionRequest: { ...request },
+    title: 'Guided Cancel Test',
+  };
+
+  let spawnedFallback = false;
+  let guidedChild = null;
+  let resolveGuidedStarted = null;
+  const guidedStarted = new Promise((resolve) => {
+    resolveGuidedStarted = resolve;
+  });
+
+  const realQueue = createAsyncActionQueue();
+  let harness;
+  try {
+    harness = createServiceHarness({
+      fs,
+      app: { getPath: () => tmpDir, isPackaged: false },
+      getRecordingsDir: () => tmpDir,
+      enqueueAiComputeAction: (action) => realQueue.enqueue(action),
+      runWallClockComputeAction: (options) => runWallClockComputeAction({ ...options, timeoutMs: 1_000 }),
+      terminateProcessBestEffort: async (proc) => {
+        if (proc && typeof proc.kill === 'function') {
+          proc.kill();
+        }
+      },
+      getCachedCudaStatus: () => ({
+        statusCode: 'ready',
+        installed: true,
+        deviceAvailable: true,
+        runtimeLoadable: true,
+        missingLibraries: [],
+        matchedProfile: 'cuda12',
+        libraryDirs: ['/tmp/cuda'],
+      }),
+      resolveCudaStatusForTranscription: async () => ({
+        statusCode: 'ready',
+        installed: true,
+        deviceAvailable: true,
+        runtimeLoadable: true,
+        missingLibraries: [],
+        matchedProfile: 'cuda12',
+        libraryDirs: ['/tmp/cuda'],
+      }),
+      checkAiAddonSetupStatus: async () => ({
+        features: {
+          diarization: {
+            status: 'ready',
+            setupComplete: true,
+            engine: 'speakrs',
+            modelId: 'speakrs-community1-vbx',
+            modelRef: 'speakrs-community1-vbx',
+            requiredDevice: 'cuda',
+          },
+        },
+      }),
+      spawnTrackedPython: (args) => {
+        const child = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        child.kill = () => {
+          queueMicrotask(() => {
+            child.stderr.emit('data', Buffer.from('terminated by cancel\n'));
+            child.emit('close', 1);
+          });
+        };
+        if (args[0] === 'meeting_manager') {
+          queueMicrotask(() => {
+            child.stdout.emit('data', Buffer.from(JSON.stringify(meeting)));
+            child.emit('close', 0);
+          });
+        } else if (args[0] === 'diarization.guided_transcription') {
+          guidedChild = child;
+          resolveGuidedStarted();
+        } else {
+          spawnedFallback = true;
+          queueMicrotask(() => child.emit('close', 1));
+        }
+        return child;
+      },
+    });
+
+    const jobPromise = harness.service.admitMeetingTranscriptionJob({
+      meetingId: meeting.id,
+      language: 'en',
+      modelSize: 'small',
+      request,
+    });
+
+    await guidedStarted;
+    assert.ok(guidedChild);
+    await harness.service.cancelJobForDelete(meeting.id);
+    await assert.rejects(jobPromise, /cancelled|deleted|terminated/i);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    const queueSnapshot = harness.service.getTranscriptionQueueStatePayload();
+    assert.equal(queueSnapshot.jobs.some((job) => job.meetingId === meeting.id), false);
+    assert.equal(spawnedFallback, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

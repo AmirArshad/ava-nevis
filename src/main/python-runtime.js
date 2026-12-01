@@ -17,6 +17,7 @@ const {
   parakeetInterpreterCacheRoot,
   resolveParakeetPythonExecutable,
 } = require('./parakeet-runtime');
+const { mergeCaseInsensitiveEnv } = require('../main-process/windows-cuda-runtime');
 
 /**
  * Infer a virtualenv root from a resolved interpreter path (…/bin/python3 or
@@ -104,7 +105,7 @@ function resolveDevFfmpegPath({
  * @param {typeof import('fs')} deps.fs
  * @param {string} deps.dirname - Value of `__dirname` from the main entrypoint.
  */
-function createPythonRuntime({ app, spawn, path, fs, dirname }) {
+function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process.platform }) {
   // Single source of truth for spawned Python processes. Never copy this array;
   // callers must mutate the same reference (via spawnTrackedPython or drain).
   const activeProcesses = [];
@@ -116,7 +117,7 @@ function createPythonRuntime({ app, spawn, path, fs, dirname }) {
    */
   function getPythonConfig() {
     const isDev = !app.isPackaged;
-    const layout = resolvePythonRuntimeLayout(process.platform);
+    const layout = resolvePythonRuntimeLayout(platform);
 
     if (isDev) {
       const explicitPython = process.env.AVANEVIS_PYTHON || null;
@@ -170,7 +171,7 @@ function createPythonRuntime({ app, spawn, path, fs, dirname }) {
           dirname,
           path,
           fs,
-          platform: process.platform,
+          platform,
           env: process.env,
         }),
       };
@@ -194,22 +195,78 @@ function createPythonRuntime({ app, spawn, path, fs, dirname }) {
     return [...(pythonConfig.pythonArgsPrefix || []), ...args];
   }
 
+  function getCaseInsensitiveEnvValue(source, targetKey) {
+    if (!source || typeof source !== 'object') {
+      return undefined;
+    }
+    const lowerTarget = targetKey.toLowerCase();
+    let matched;
+    for (const [key, value] of Object.entries(source)) {
+      if (key.toLowerCase() === lowerTarget) {
+        matched = value;
+      }
+    }
+    return matched;
+  }
+
   function buildPythonEnv(extra = {}) {
-    const { PYTHONPATH: extraPythonPath, ...restExtra } = extra || {};
-    const separator = process.platform === 'win32' ? ';' : ':';
+    const isWindows = platform === 'win32';
+    const separator = isWindows ? ';' : ':';
+    const { PYTHONPATH: extraPythonPathDirect, ...restExtraDirect } = extra || {};
+    let extraPythonPath = extraPythonPathDirect;
+    let restExtra = restExtraDirect;
+    if (isWindows && extra && typeof extra === 'object') {
+      restExtra = {};
+      for (const [key, value] of Object.entries(extra)) {
+        if (key.toLowerCase() === 'pythonpath') {
+          extraPythonPath = value;
+        } else {
+          restExtra[key] = value;
+        }
+      }
+    }
     // Packaged children must not inherit a developer or attacker PYTHONPATH —
     // python-build-standalone honors it and would import pulsectl/numpy from
     // outside the bundle. Dev still concatenates ambient PYTHONPATH.
-    const ambientPythonPath = app.isPackaged ? '' : (process.env.PYTHONPATH || '');
+    const ambientPythonPath = app.isPackaged
+      ? ''
+      : (isWindows ? (getCaseInsensitiveEnvValue(process.env, 'PYTHONPATH') || '') : (process.env.PYTHONPATH || ''));
     const basePythonPath = pythonConfig.backendPath
       + (ambientPythonPath ? separator + ambientPythonPath : '');
+    const finalPythonPath = extraPythonPath ? `${extraPythonPath}${separator}${basePythonPath}` : basePythonPath;
+
+    if (isWindows) {
+      const overrides = {
+        ...restExtra,
+        PYTHONPATH: finalPythonPath,
+        // Suppress ONNX's uploader/device identifier before native initialization.
+        // The Python disable API can run after an initialization event was emitted.
+        ORT_DISABLE_TELEMETRY: '1',
+        // Pinned ORT 1.32's legacy Windows provider ignores the public opt-out.
+        // This telemetry-only internal switch skips ETW registration entirely;
+        // native Windows CI tests it with a collecting trace and positive control.
+        ORT_RUNNING_UNIT_TESTS: '1',
+        // hf-xet has a separate native TLS stack. Until its incident fix is
+        // qualified, use huggingface_hub's HTTP path with bundled patched certifi.
+        HF_HUB_DISABLE_XET: '1',
+      };
+      // Packaged children always see AVANEVIS_PACKAGED=1; callers cannot override it.
+      if (app.isPackaged) {
+        overrides.AVANEVIS_PACKAGED = '1';
+        overrides.PYTHONNOUSERSITE = '1';
+        overrides.PYTHONDONTWRITEBYTECODE = '1';
+        overrides.PYTHONHOME = undefined;
+        overrides.PYTHONUSERBASE = undefined;
+      }
+      return mergeCaseInsensitiveEnv(process.env, overrides);
+    }
 
     // Caller keys set to `undefined` are explicit unsets and must not inherit
     // from process.env after the merge (Speakrs must not see ambient HF caches).
     const env = {
       ...process.env,
       ...restExtra,
-      PYTHONPATH: extraPythonPath ? `${extraPythonPath}${separator}${basePythonPath}` : basePythonPath,
+      PYTHONPATH: finalPythonPath,
     };
     for (const [key, value] of Object.entries(restExtra)) {
       if (value === undefined) {
@@ -247,6 +304,21 @@ function createPythonRuntime({ app, spawn, path, fs, dirname }) {
    * Python is also isolated via an authored python313._pth containing backend and stdlib.
    */
   function isolatedPythonEnv(env) {
+    if (platform === 'win32') {
+      const forced = {
+        ORT_DISABLE_TELEMETRY: '1',
+        ORT_RUNNING_UNIT_TESTS: '1',
+        HF_HUB_DISABLE_XET: '1',
+      };
+      if (app.isPackaged) {
+        forced.AVANEVIS_PACKAGED = '1';
+        forced.PYTHONNOUSERSITE = '1';
+        forced.PYTHONDONTWRITEBYTECODE = '1';
+        forced.PYTHONHOME = undefined;
+        forced.PYTHONUSERBASE = undefined;
+      }
+      return mergeCaseInsensitiveEnv(env || {}, forced);
+    }
     const isolated = { ...(env || {}) };
     isolated.ORT_DISABLE_TELEMETRY = '1';
     isolated.ORT_RUNNING_UNIT_TESTS = '1';
@@ -262,7 +334,7 @@ function createPythonRuntime({ app, spawn, path, fs, dirname }) {
   }
 
   function spawnTrackedPython(args, options = {}) {
-    const usePosixProcessGroup = process.platform !== 'win32' && options.detached !== false;
+    const usePosixProcessGroup = platform !== 'win32' && options.detached !== false;
     const isolatedPythonPath = options.isolatedPythonPath === true;
     const executable = options.pythonExe || pythonConfig.pythonExe;
     const spawnOptions = { ...options };
