@@ -10,7 +10,8 @@ param(
 # model and public fixture. A positive control prevents an inactive collector
 # or automatic CI suppression from producing a false privacy pass.
 $ErrorActionPreference = 'Stop'
-if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP) {
+if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or
+    $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not $env:RUNNER_TEMP) {
     throw 'Run Windows ONNX qualification on a disposable GitHub Actions Windows runner.'
 }
 $provider = '{3a26b1ff-7484-7484-7484-15261f42614d}'
