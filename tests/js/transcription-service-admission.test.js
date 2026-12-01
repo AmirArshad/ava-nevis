@@ -2096,7 +2096,7 @@ test('cancelled guided transcription does not resurrect removed queue job or spa
             child.stdout.emit('data', Buffer.from(JSON.stringify(meeting)));
             child.emit('close', 0);
           });
-        } else if (args[0] === 'diarization.guided_transcription') {
+        } else if (args.includes('diarization.guided_transcription')) {
           guidedChild = child;
           resolveGuidedStarted();
         } else {
