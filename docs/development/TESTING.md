@@ -19,7 +19,7 @@ It does not yet include full end-to-end recorder automation with real audio devi
 ## Prerequisites
 
 - Node.js 22.12+; Node 24 is used in CI
-- Python 3.11 recommended
+- Python 3.13 recommended
 
 Verify versions:
 
@@ -36,7 +36,7 @@ python3 --version
 Windows:
 
 ```powershell
-py -3.11 --version
+py -3.13 --version
 ```
 
 ## Install Test Dependencies
@@ -52,7 +52,7 @@ npm ci
 #### Windows
 
 ```powershell
-py -3.11 -m pip install -r requirements-dev.txt
+py -3.13 -m pip install -r requirements-dev.txt
 ```
 
 #### macOS
@@ -74,7 +74,7 @@ Install the platform runtime requirements plus the test requirements if you also
 #### Windows
 
 ```bash
-py -3.11 -m pip install -r requirements-windows.txt -r requirements-dev.txt
+py -3.13 -m pip install -r requirements-windows.txt -r requirements-dev.txt
 ```
 
 #### macOS
@@ -104,7 +104,7 @@ This runs:
 
 ### Python Regression Tests
 
-Use this for routine validation; it selects `py -3.11` on Windows and `python3` on macOS/Linux when available.
+Use this for routine validation; it selects `py -3.13` on Windows and `python3` on macOS/Linux when available.
 
 Cross-platform wrapper:
 
@@ -129,7 +129,7 @@ python3 -m pytest tests/python
 Windows:
 
 ```powershell
-py -3.11 -m pytest tests/python
+py -3.13 -m pytest tests/python
 ```
 
 ### Run everything
@@ -149,7 +149,7 @@ From a clean Windows machine:
 
 ```powershell
 npm ci
-py -3.11 -m pip install -r requirements-windows.txt -r requirements-dev.txt
+py -3.13 -m pip install -r requirements-windows.txt -r requirements-dev.txt
 npm run test:all
 ```
 
@@ -157,7 +157,7 @@ If you only want the regression suite and not the full runtime stack:
 
 ```powershell
 npm ci
-py -3.11 -m pip install -r requirements-dev.txt
+py -3.13 -m pip install -r requirements-dev.txt
 npm test
 npm run test:python
 ```
@@ -233,7 +233,7 @@ python3 -m pip install -r requirements-dev.txt
 Use:
 
 ```powershell
-py -3.11 -m pytest tests/python
+py -3.13 -m pytest tests/python
 ```
 
 ### Recorder behavior passes tests but fails on real hardware
@@ -248,7 +248,7 @@ Check commands per toolchain — full setup lives in `README.md`:
 - JS: `npm test` (regression suite + `node --check` over all `src/**/*.js`)
 - Python: `npm run test:python`, `npm run test:python-syntax`
 - Everything: `npm run test:all`
-- Agent setup / instructions: `python3 scripts/agents/validate_setup.py` (Windows: `py -3.11`)
+- Agent setup / instructions: `python3 scripts/agents/validate_setup.py` (Windows: `py -3.13`)
 - Device smoke: `python backend/device_manager.py`
 - macOS helper: `swift build -c release --arch arm64` inside `swift/AudioCaptureHelper`
 

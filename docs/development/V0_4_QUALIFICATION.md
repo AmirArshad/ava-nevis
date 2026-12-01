@@ -50,6 +50,8 @@ Executed `dist/win-unpacked/resources/bin/speakrs-cli.exe` against `dist/win-unp
 
 ### 5. Remaining Open Checks
 
+*(Update: disposable-runner NSIS verification and Linux x86_64 CUDA Speakrs qualification were subsequently completed; see the [Open Cross-Platform Qualification Matrix (`v0.4.0`)](#open-cross-platform-qualification-matrix-v040) below.)*
+
 - Disposable-runner NSIS installer verification (`scripts/verify-windows-installer.ps1`) and Windows Authenticode signing.
 - Linux x86_64 CUDA qualification for Rust `1.100.1` + Speakrs `0.8.1` (macOS arm64 CoreML recorded below).
 - Representative multi-speaker speech acceptance across supported platforms.
@@ -102,6 +104,8 @@ Executed `dist/mac-arm64/AvaNevis.app/Contents/Resources/bin/speakrs-cli` with `
 - Fail-closed auto-only check (`SPEAKRS_NUM_SPEAKERS=2`): **PASS** (`exit=1`, `SPEAKRS_NUM_SPEAKERS is not supported; speakrs 0.8.1 is auto-only`).
 
 ### 5. Adjustments and Remaining Open Checks
+
+*(Update: Linux x86_64 CUDA Speakrs qualification was subsequently completed; see the [Open Cross-Platform Qualification Matrix (`v0.4.0`)](#open-cross-platform-qualification-matrix-v040) below.)*
 
 - **macOS-only code or packaging adjustments needed:** None.
 - **Remaining open checks:**
@@ -199,7 +203,7 @@ After aligning Python `3.13.18+20261124`, Electron `46.0.0-alpha.15`, Rust `1.10
 
 ## Linux x86_64 (CachyOS RTX 4070) Qualification — v0.4.0 Upgrades (`2026-12-01`)
 
-- **Target commit:** `aca5b8f` (`release/0.4.0`, HEAD)
+- **Target commit:** `aca5b8f` (`release/0.4.0`)
 - **Environment:** CachyOS Linux (`7.3.7-1-cachyos`, `x86_64`), Hyprland/Wayland (`WAYLAND_DISPLAY=wayland-1`) + PipeWire `1.6.12`, `gnome-keyring-daemon` (`org.freedesktop.secrets`), NVIDIA GeForce RTX 4070 (`12,282 MiB` VRAM, NVIDIA driver `620.73.04`, compute capability `8.9`), Node `v24.23.0` (`npm 11.21.3`), Electron `46.0.0-alpha.15`, Rust `1.100.1` (`x86_64-unknown-linux-gnu`), `cargo-audit 0.22.2`, `.venv` Python `3.13.15` (`onnxruntime==1.32.0`, `numpy==2.5.5`, `packaging==26.4`, `certifi==2026.11.20`, `pip-audit==2.10.1`), `ar`/`tar`/`zstd`/`fakeroot`.
 
 ### 1. Rust `1.100.1`, Speakrs `0.8.1` CUDA, and Automated Supply-Chain / ONNX Gates
@@ -250,3 +254,13 @@ After aligning Python `3.13.18+20261124`, Electron `46.0.0-alpha.15`, Rust `1.10
 - **Summaries & Chat (`llama.cpp b12631` CUDA 12.8):**
   - `setupSummaryModel({ modelId: 'gemma-4-e4b' })` & `validateSummaryModel({ modelId: 'gemma-4-e4b' })` reached `ready`; `generateSummary` wrote `.summary.md` (`1,013` bytes, `Model: Gemma 4 E4B`) and `.summary.json` (`1,893` bytes); grounded `askHistory` (`direct_full`) answered via loopback `llama-server` with `[E1]` citation (`status: "answered"`, `citations: 1`); general `askHistory` answered with `0` citations; `unloadHistoryQaModel()` unloaded cleanly (`status: "unloaded"`).
 - **Host preservation:** Confirmed zero leftover `AvaNevis` / `llama-server` / `speakrs-cli` processes and verified real `~/.config/avanevis/recordings/meetings.json` SHA-256 (`ac83cabebaaa046e821270c4ffcd8ec286282c381251b7278bbe9eb29f9f958e`) and `13` entries remained untouched.
+
+## Pre-Release Review Hardening & Release Cut Verification (`2026-12-01`)
+
+- **Hardening commit:** `27f029b` (`fix(release): harden guided cancel, Windows env isolation, and Speakrs verifier`, landed after `afa5272`, `aca5b8f`, and `a4ab98c`), followed by the `0.3.2 -> 0.4.0` release-cut prep on `release/0.4.0` (`package.json`, `package-lock.json`, `docs/releases/v0.4.0.md`, `THIRD_PARTY_NOTICES.md`, `README.md`, `docs/README.md`, `docs/guides/AUR_PACKAGE_GUIDE.md`, `docs/guides/MACOS_FEATURE_COMPATIBILITY.md`, `docs/development/LOCAL_AI_MODEL_CATALOG.md`, `docs/development/contracts/local-ai.md`, `docs/development/contracts/packaging.md`, `docs/development/V0_4_QUALIFICATION.md`, and `todo.md`).
+- **CachyOS Linux verification (post-`27f029b` + release-cut edits):**
+  - `WAYLAND_DISPLAY= npm run test:all`: **PASS** (`exit=0`; JS syntax clean, JS tests `1,440 passed, 0 failed, 3 skipped` out of `1,443`, Python tests `1,026 passed, 0 failed, 3 skipped`, recursive Python syntax clean under `backend/`).
+  - Targeted JS tests (`legal-notices.test.js`, `updater.test.js`, `linux-packaging.test.js`, `cross-platform-version-parity.test.js`, `speakrs-packaging.test.js`, `transcription-service-admission.test.js`, `windows-cuda-runtime.test.js`): **PASS** (`122 passed, 0 failed`).
+  - `npm run legal:release-assets`: **PASS** (`exit=0`; verified `ffmpeg-8.1.2.tar.xz` and staged `release-legal/avanevis-legal-0.4.0.zip` and `release-legal/legal/THIRD_PARTY_NOTICES.md`).
+  - `python3.13 scripts/agents/validate_setup.py`: **PASS** (`exit=0`).
+- **Scope note:** Post-`27f029b` Windows and macOS hardware smoke runs were not re-executed; `27f029b` is covered on CachyOS by the full cross-platform JS/Python unit and behavioral suite above (including the new tests in `tests/js/speakrs-packaging.test.js`, `tests/js/transcription-service-admission.test.js`, and `tests/js/windows-cuda-runtime.test.js`).

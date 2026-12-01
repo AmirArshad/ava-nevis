@@ -22,6 +22,10 @@ You should see your GPU listed with driver version and the maximum CUDA API vers
 
 ### Step 2: Install CUDA 12 Runtime Libraries for faster-whisper
 
+In packaged AvaNevis builds (Windows and Linux), Whisper transcription defaults to CPU (`int8`) until you explicitly install the managed CUDA 12 runtime in **Settings → GPU** (ambient user-site or system CUDA packages are not loaded by packaged Whisper).
+
+For **local source/development** runs (inside your repo `.venv`):
+
 ```bash
 pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 ```
@@ -104,7 +108,7 @@ Speaker identification and Summaries & Chat are separate: Speakrs uses native CU
 ## Still Having Issues?
 
 1. Check the [faster-whisper GitHub](https://github.com/SYSTRAN/faster-whisper) for latest updates
-2. On Windows, try CPU mode first to verify the rest works (the transcriber falls back to CPU if CUDA is unavailable). On Linux, an installed managed CUDA tree is fail-closed; use **Repair** or **Uninstall** in Settings to restore CUDA or return to CPU.
+2. On both Windows and Linux packaged builds, Whisper defaults to CPU until managed CUDA 12 is installed, and a broken or incompatible managed CUDA tree fails closed. Use **Repair** or **Uninstall** in **Settings → GPU** to restore CUDA or return to CPU.
 3. Report issues with full error logs
 
 ---

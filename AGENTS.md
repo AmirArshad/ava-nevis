@@ -1,10 +1,10 @@
 # AvaNevis Agent Guide
 
-AvaNevis records mic/desktop audio, imports audio files, and transcribes locally: Electron, plain HTML/CSS/JS, Python 3.11 subprocesses, Swift audio and Rust Speakrs CLI. Canonical guide; CLAUDE.md imports it. Runtime pins: package.json/native manifests. Platform rules: contracts below.
+AvaNevis records mic/desktop audio, imports audio files, and transcribes locally: Electron, plain HTML/CSS/JS, Python 3.13 subprocesses, Swift audio and Rust Speakrs CLI. Canonical guide; CLAUDE.md imports it. Runtime pins: package.json/native manifests. Platform rules: contracts below.
 
 ## Quick commands
 
-Run from repo root unless noted. Use npm with committed package-lock.json and repo-local Python 3.11 .venv.
+Run from repo root unless noted. Use npm with committed package-lock.json and repo-local Python 3.13 .venv.
 
 | Task | Command / expected signal |
 |---|---|
@@ -14,7 +14,7 @@ Run from repo root unless noted. Use npm with committed package-lock.json and re
 | Python regression / syntax | `npm run test:python` / `npm run test:python-syntax` — exit 0 |
 | Full pre-PR gate | `npm run test:all` — exit 0; hardware acceptance remains manual |
 | Windows / macOS / Linux installers | `npm run build` / `npm run build:mac` / `npm run build:linux` on the matching host — artifacts in dist/ |
-| Agent setup checks | `python3 scripts/agents/validate_setup.py` — exit 0 (Windows: `py -3.11`) |
+| Agent setup checks | `python3 scripts/agents/validate_setup.py` — exit 0 (Windows: `py -3.13`) |
 
 No lint/typecheck/E2E npm target. Setup/native checks: README.md and docs/development/TESTING.md. Install deps only when needed.
 

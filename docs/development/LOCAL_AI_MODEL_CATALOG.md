@@ -15,14 +15,15 @@ The installed `qwen3.5-9b-q4-k-m` model has bounded local synthetic evidence for
 `en/es/fr/de/zh/ja/it/pa/hi/ko/pt`, including Chinese and Panjabi script cases.
 See [the recorded checks and limits](V2_10_SUMMARY_QUALIFICATION.md).
 `src/summary-language-policy.js` owns eligibility and policy revision
-(`summary-language-v4`); add-on status exposes it without inference or downloads.
-`qwen3.5-4b-q4-k-m`, Bonsai 2 (`9B`), Bonsai 2.5 (`27B`), Ministral 3 14B, Gemma 4 26B-A4B,
-Qwen 3.8 27B, and Inkling 2 Mini support local Chat after the device passes
-32k setup. Their summary languages require separate native qualification.
-Gemma 4 E4B and 12B
-offer English summaries on Apple Silicon after the [v3.1 checks](V3_1_QUALIFICATION.md).
-Other Gemma language and platform combinations remain gated. Existing platform
-runtime admission still applies.
+(`summary-language-v5`); add-on status exposes it without inference or downloads.
+All 11 catalog models (`qwen3.5-9b-q4-k-m`, `qwen3.5-4b-q4-k-m`, `gemma-4-e4b`,
+`gemma-4-12b`, `bonsai-2-9b-q2-0`, `bonsai-2-27b-q2-0`, `bonsai-2.5-27b-q2-0`,
+`ministral-3-14b`, `gemma-4-26b-a4b`, `qwen3.8-27b`, and `inkling-2-mini`) now
+unlock local Summaries in all 11 supported languages (`en/es/fr/de/zh/ja/it/pa/hi/ko/pt`)
+on `win32/x64`, `darwin/arm64`, and `linux/x64` after device and runtime checks.
+Native per-model and per-platform summary-language qualification beyond
+`qwen3.5-9b-q4-k-m` and Apple Silicon Gemma 4 E4B/12B (see the [v3.1 checks](V3_1_QUALIFICATION.md))
+remains ongoing. Existing platform runtime admission still applies.
 Generation requires transcript-language confirmation tied to its hash; chunk,
 merge and repair share that language, and the selected local model checks prose
 language before committing sidecars.

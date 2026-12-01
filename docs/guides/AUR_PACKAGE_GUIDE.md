@@ -65,7 +65,7 @@ Create `PKGBUILD` in the repository root. After the release asset is available, 
 # Maintainer: Package Maintainer <maintainer@example.com>
 
 pkgname=avanevis-bin
-pkgver=0.3.2
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="Private meeting recorder and local AI transcriber"
 arch=('x86_64')
@@ -139,7 +139,7 @@ Commit only `PKGBUILD` and `.SRCINFO` (do not commit build artifacts, tarballs, 
 
 ```bash
 git add PKGBUILD .SRCINFO
-git commit -m "Release v2.9.0"
+git commit -m "Release v0.4.0"
 git push origin master
 ```
 
@@ -182,7 +182,7 @@ For subsequent releases, follow these steps.
 5. **Commit and push:**
    ```bash
    git add PKGBUILD .SRCINFO
-   git commit -m "Update to v2.9.1"
+   git commit -m "Update to v0.4.1"
    git push origin master
    ```
 

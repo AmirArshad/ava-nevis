@@ -18,9 +18,9 @@ The packaging flow is intentionally explicit:
 
 `build/download-manifest.js` pins build-time downloads and their SHA-256 hashes:
 
-- Windows standalone Python (Astral `python-build-standalone` `3.11.18+`)
-- macOS standalone Python (Astral `python-build-standalone` `3.11.18+`)
-- Linux standalone Python (Astral `python-build-standalone` `3.11.18+`, same release as Windows and macOS)
+- Windows standalone Python (Astral `python-build-standalone` `3.13.18+`)
+- macOS standalone Python (Astral `python-build-standalone` `3.13.18+`)
+- Linux standalone Python (Astral `python-build-standalone` `3.13.18+`, same release as Windows and macOS)
 - Windows ffmpeg (gyan.dev essentials)
 - macOS ffmpeg (shaka-project/static-ffmpeg-binaries `ffmpeg-osx-arm64`, arm64)
 - Linux ffmpeg (shaka-project/static-ffmpeg-binaries `ffmpeg-linux-x64`)
@@ -50,7 +50,7 @@ This avoids shipping stale prepared resources after build-time changes.
 - verifies the checksum
 - extracts Python into `build/resources/python` through traversal-guarded extraction
 - bootstraps pip from the pinned wheel
-- authors an isolated `python311._pth` so packaged imports resolve without inheriting ambient paths
+- authors an isolated `python313._pth` so packaged imports resolve without inheriting ambient paths
 - installs Windows runtime requirements (`requirements-windows-build.txt`)
 - stages `ffmpeg.exe`
 - builds and stages `speakrs-cli.exe` plus its validation fixture WAV and `speakrs-integrity.json` under `build/resources/bin`
@@ -89,7 +89,7 @@ Electron bundles these prepared resources via `package.json` `extraResources`.
 resources/
 ├── python/
 │   ├── python.exe
-│   ├── python311._pth
+│   ├── python313._pth
 │   ├── DLLs/
 │   └── Lib/site-packages/
 ├── ffmpeg/
@@ -174,7 +174,7 @@ Pacman installs the same tree under `/opt/AvaNevis/`.
 The main process also selects the platform transcriber and launches it with `python -m` so package-relative imports work in packaged builds:
 
 - Apple Silicon macOS packaged builds use `transcription.mlx_whisper_transcriber`
-- Windows and Linux use `transcription.faster_whisper_transcriber` (Linux defaults to CPU, with optional managed CUDA 12)
+- Windows and Linux use `transcription.faster_whisper_transcriber` (both default to CPU, with optional managed CUDA 12)
 - Intel Mac development runs can still fall back to `transcription.faster_whisper_transcriber`
 
 ## Installer Artifacts

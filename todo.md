@@ -1,17 +1,17 @@
 # AvaNevis roadmap and status
 
-**v0.3.2** is the first public release. See its [release notes](docs/releases/v0.3.2.md) and the [releases page](https://github.com/AmirArshad/ava-nevis/releases). Internal 3.x builds precede this public version. Installation from them is manual. The [pre-public launch archive](docs/completed/todo-archives/pre-public-launch.md) preserves earlier status and evidence, including historical version numbers.
+**v0.4.0** is the current release-prep target (see [v0.4.0 release notes](docs/releases/v0.4.0.md) and [v0.4.0 qualification](docs/development/V0_4_QUALIFICATION.md)). **v0.3.2** was the first public release; see its [release notes](docs/releases/v0.3.2.md) and the [releases page](https://github.com/AmirArshad/ava-nevis/releases). Internal 3.x builds precede this public version. Installation from them is manual. The [pre-public launch archive](docs/completed/todo-archives/pre-public-launch.md) preserves earlier status and evidence, including historical version numbers.
 
 ## Open qualification and maintenance
 
 The historical [v3.2 qualification record](docs/development/V3_2_QUALIFICATION.md) describes what was tested and the limits accepted at that time. Revalidate on the exact public artifacts and hardware before making broader support claims.
 
-- [ ] Complete Windows physical-device recording and end-to-end add-on setup, repair, and lifecycle acceptance. Qualify Windows 10 and a disposable-runner installer.
+- [ ] Complete Windows physical-device microphone quality, end-to-end historical NSIS/Parakeet upgrade, Windows 10, and Authenticode signing checks (disposable-runner unsigned NSIS install/uninstall passed in hosted CI `46695665705`).
 - [ ] Complete remaining macOS 15, permission-variant, Keychain migration, Pyannote, and representative-speech checks.
 - [ ] Complete Linux live AppImage update, interactive citation playback, and representative-speech acceptance. Maintain the supported and experimental desktop distinctions in the [Linux guide](docs/guides/LINUX_EXPERIMENTAL.md).
 - [ ] Qualify Speakrs multi-speaker separation with representative speech on each supported platform.
 - [ ] Complete Windows and Linux Inkling qualification, Windows CUDA checks for peer models, and platform-specific summary-language qualification before expanding model claims.
-- [ ] Reassess held Electron, FFmpeg, ONNX Runtime, Speakrs, and local model runtime updates with native compatibility and security evidence.
+- [ ] Reassess held Electron (`46.0.0-alpha.15` pre-release), FFmpeg, and local model runtime updates (`v0.4.0` updated Electron to `46.0.0-alpha.15`, ONNX Runtime to `1.32.0`, and Speakrs to `0.8.1`).
 - [x] Qualify base ONNX Runtime 1.32.0 against 1.31.1 on Windows. A disposable hosted Windows runner recorded 20 ETW events with both opt-outs absent and zero using the app's pre-import guard. The real Silero VAD matched speech probabilities and boundaries and returned no speech for silence. Windows and Linux base requirements now pin 1.32.0. [Hosted candidate qualification](https://github.com/AmirArshad/ava-nevis/actions/runs/46678917368/job/142754722880)
 - [x] Qualify Windows x64 Python 3.13.18/cp313 on RTX 4070 with NVIDIA driver 621.40 (2026-12-01).
   - Prior packaged evidence on RTX 4070 covers CPU and CUDA Whisper, Pyannote CUDA validation, and Parakeet CUDA transcription. A microphone-plus-Realtek-loopback recording captured and transcribed the speech fixture. Microphone speech quality still needs a separate check.
@@ -31,6 +31,7 @@ The historical [v3.2 qualification record](docs/development/V3_2_QUALIFICATION.m
   - Rust `1.100.1` (`speakrs-cli` & `speakrs-cpu-smoke` `cargo test --locked` + `cargo audit --deny warnings`, ELF `readelf -d`, `--check-product-modes`, `9/9` `cudaPins`), `check-build-requirements-closure.py linux`, `pip-audit` (`requirements-linux-build.txt` + `parakeet-linux-cuda`), ONNX `1.32.0` vs `1.31.1` Silero VAD parity (`--check-network` skipped locally without `strace`; passed on hosted Ubuntu `b520e32`), `WAYLAND_DISPLAY= npm run test:all` (`1,437` JS + `1,026` Python passed, `0` failed; `history-detail-interaction.test.js` CDP `:hover` raced under native Hyprland Wayland tiling), `npm run build:linux` (`AppImage` `380M`, `pacman` `344M`, `deb` `284M`), and `verify:linux:packaged -- --unpacked --appimage --pacman --deb` + `verify-speakrs-packaging.js --packaged` all passed.
   - Isolated `--user-data-dir` `AvaNevis-Setup-0.3.2.AppImage` hardware smoke passed non-FUSE2 `--appimage-help`, Electron `46.0.0-alpha.15` `safeStorage` (`v10` rejected, `v11` `gnome_libsecret` accepted), Wayland+PipeWire capture, CPU/CUDA Whisper, `cp311` fail-closed/Repair, Uninstall->CPU, Parakeet CUDA, Speakrs CUDA guided transcription + live `speakrs-cli` (`SPEAKRS_EXCLUSIVE=1`/`0` + fail-closed `SPEAKRS_NUM_SPEAKERS=2`), and `llama.cpp b12631` CUDA 12.8 `gemma-4-e4b` Summaries & Chat while keeping real `~/.config/avanevis/recordings/meetings.json` untouched.
   - Remaining open: local `strace` `--check-network` run, and representative multi-speaker speech acceptance.
+- [x] Complete `v0.4.0` pre-release review hardening (`27f029b`) and release-cut verification on CachyOS (`2026-12-01`): bumped version to `0.4.0`, authored `docs/releases/v0.4.0.md`, synced contracts/docs, and passed `npm run legal:release-assets`, `python3.13 scripts/agents/validate_setup.py`, and `WAYLAND_DISPLAY= npm run test:all` (`1,440` JS + `1,026` Python passed, `0` failed; `3` skips each). Post-`27f029b` Windows/macOS hardware smoke was not re-run.
 - [ ] Qualify Windows Authenticode and macOS Developer ID signing and notarization when signing accounts are available.
 
 ## Deferred work

@@ -92,8 +92,8 @@ git config core.symlinks true
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/agents/link_skills.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/agents/link_skills.ps1 --check
 npm ci
-py -3.11 scripts/agents/validate_setup.py
-py -3.11 -m unittest scripts.agents.test_validate_setup scripts.agents.test_link_skills
+py -3.13 scripts/agents/validate_setup.py
+py -3.13 -m unittest scripts.agents.test_validate_setup scripts.agents.test_link_skills
 ```
 
 In an existing clone, start with `git config core.symlinks true`; the script replaces exact symlink text stubs without rewriting unrelated files. Without symlink privilege the same PowerShell script falls back to directory junctions. For already tracked mode-120000 skill links it sets `git update-index --skip-worktree`; this is local index metadata and stages no content. Untracked links cannot receive that flag; the script warns to rerun after the migration is committed. After pulling added/removed skills, rerun setup and `--check`. Junctions use absolute local targets, so rerun after moving the checkout. To resume Git management of a junction entry, remove that junction only (never recursively delete its target), then run `git update-index --no-skip-worktree -- .claude/skills/<name>` and rerun the linker.
@@ -113,7 +113,7 @@ Clone on WSL's Linux filesystem and run the Linux commands inside WSL. Linux sym
 
 ## Verification and maintenance
 
-Run `python3 scripts/agents/validate_setup.py` (Windows `py -3.11 ...`) and the setup/link tests after changing instructions. The validator enforces an 8 KiB root guide, 3 KiB per core workflow skill and 12 KiB combined workflow budget, and checks manual invocation policies with real YAML parsing. Other domain resources stay on demand. The legacy `--migration-check` is only for the original relocation against its pre-migration HEAD; it deliberately rejects skill-body edits and is not a routine gate. Restart tool sessions after changes; existing sessions may retain earlier metadata.
+Run `python3 scripts/agents/validate_setup.py` (Windows `py -3.13 ...`) and the setup/link tests after changing instructions. The validator enforces an 8 KiB root guide, 3 KiB per core workflow skill and 12 KiB combined workflow budget, and checks manual invocation policies with real YAML parsing. Other domain resources stay on demand. The legacy `--migration-check` is only for the original relocation against its pre-migration HEAD; it deliberately rejects skill-body edits and is not a routine gate. Restart tool sessions after changes; existing sessions may retain earlier metadata.
 
 The [audit](../docs/development/AGENT_SETUP_AUDIT.md) records before/after evidence, preservation hashes, per-tool limits and platform verification gaps. The [implementation plan](../docs/superpowers/plans/2026-09-07-agent-setup.md) cites the live documentation. Prompt-cache hit rate depends on each tool's full prompt construction; this setup reduces stable prefix size but does not claim a measured cache-hit percentage.
 

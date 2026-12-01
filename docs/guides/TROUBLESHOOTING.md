@@ -154,7 +154,7 @@ xattr -d com.apple.quarantine ~/Downloads/AvaNevis-Setup-*.dmg
 Look for this in the console when loading a model:
 ```
 ✓ Model loaded successfully!
-  Backend: Lightning-Whisper-MLX
+  Backend: mlx-whisper
   Device: Metal GPU
 ```
 

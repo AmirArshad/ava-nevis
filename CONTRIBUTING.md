@@ -4,15 +4,15 @@ Thanks for helping improve AvaNevis. Please describe the problem and the platfor
 
 ## Development setup
 
-Install Node dependencies with `npm ci` and create a repository-local Python 3.11 virtual environment named `.venv`. Install the platform requirements and development requirements into it:
+Install Node dependencies with `npm ci` and create a repository-local Python 3.13 virtual environment named `.venv`. Install the platform requirements and development requirements into it:
 
 ```bash
-python3.11 -m venv .venv
+python3.13 -m venv .venv
 ./.venv/bin/python -m pip install -r requirements-linux.txt -r requirements-dev.txt
 npm start
 ```
 
-On macOS use `requirements-macos.txt`. On Windows use `py -3.11 -m venv .venv`, then `.\.venv\Scripts\python -m pip install -r requirements-windows.txt -r requirements-dev.txt`. Native audio capture requires a desktop session. See the [build instructions](docs/development/BUILD_INSTRUCTIONS.md) and [testing guide](docs/development/TESTING.md) for platform prerequisites.
+On macOS use `requirements-macos.txt`. On Windows use `py -3.13 -m venv .venv`, then `.\.venv\Scripts\python -m pip install -r requirements-windows.txt -r requirements-dev.txt`. Native audio capture requires a desktop session. See the [build instructions](docs/development/BUILD_INSTRUCTIONS.md) and [testing guide](docs/development/TESTING.md) for platform prerequisites.
 
 ## Checks
 

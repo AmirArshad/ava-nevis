@@ -152,4 +152,4 @@ Installers intentionally omit the full source tarball to save size; the release 
 
 For license questions about AvaNevis itself, open a GitHub Discussion or Issue on the project repository. For legal advice about your specific distribution, consult a qualified attorney.
 
-*Last updated for AvaNevis 3.2.x.*
+*Last updated for AvaNevis 0.4.x.*
