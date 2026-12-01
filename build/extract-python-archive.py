@@ -4,7 +4,7 @@ import sys
 import tarfile
 
 if not hasattr(tarfile, "data_filter"):
-    raise RuntimeError("Build Python must provide tarfile.data_filter; update Python 3.11")
+    raise RuntimeError("Build Python must provide tarfile.data_filter; update Python 3.13")
 
 def safe_member(member, destination):
     name = member.name

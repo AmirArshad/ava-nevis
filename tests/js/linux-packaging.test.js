@@ -273,7 +273,7 @@ test('assertLinuxPackagedLayout rejects duplicate Speakrs fixtures and stale pla
 });
 
 test('assertNotForbiddenPackagedPath allows CPU onnxruntime site-packages and rejects Speakrs CUDA ORT', () => {
-  assert.doesNotThrow(() => assertNotForbiddenPackagedPath('python/lib/python3.11/site-packages/onnxruntime/capi/onnxruntime_pybind11_state.so'));
+  assert.doesNotThrow(() => assertNotForbiddenPackagedPath('python/lib/python3.13/site-packages/onnxruntime/capi/onnxruntime_pybind11_state.so'));
   assert.doesNotThrow(() => assertNotForbiddenPackagedPath('bin/speakrs-cli'));
   assert.throws(
     () => assertNotForbiddenPackagedPath('python/onnxruntime-linux-x64-gpu_cuda12-1.27.1.tgz'),

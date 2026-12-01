@@ -6,6 +6,11 @@ const fs = require('fs');
 const path = require('path');
 const { Worker } = require('worker_threads');
 const { isWorldWritableMode } = require('./posix-file-mode');
+const {
+  SUPPORTED_PYTHON_ABI_TAG,
+  buildPythonAbiMismatchMessage,
+  findForeignPythonAbiExtensions,
+} = require('./python-abi-helpers');
 
 const ACCEPTED_LINUX_CUDA_OS_ID = 'cachyos';
 const ACCEPTED_LINUX_CUDA_GPU_NAMES = Object.freeze([
@@ -631,6 +636,27 @@ async function verifyLinuxCudaRuntimeIntegrity({
       statusCode: 'runtimeIntegrityFailed',
       missingLibraries: [],
       error: `Unexpected CUDA loader-directory files: ${unexpectedLoaderFiles.join(', ')}`,
+    };
+  }
+
+  const abiScan = findForeignPythonAbiExtensions(validatedRoot, {
+    expectedAbiTag: SUPPORTED_PYTHON_ABI_TAG,
+    fsModule,
+  });
+  if (abiScan.hasMismatch) {
+    return {
+      ok: false,
+      statusCode: 'runtimeIntegrityFailed',
+      pythonAbiMismatch: true,
+      expectedPythonAbi: abiScan.expectedAbiTag,
+      foundPythonAbis: abiScan.foundAbis,
+      missingLibraries: [],
+      error: buildPythonAbiMismatchMessage({
+        addonName: 'Managed CUDA 12 runtime',
+        foundAbis: abiScan.foundAbis,
+        expectedAbiTag: abiScan.expectedAbiTag,
+        repairGuidance: 'Use Repair or Uninstall in Settings to reinstall it for Python 3.13.',
+      }),
     };
   }
 

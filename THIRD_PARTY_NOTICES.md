@@ -33,7 +33,7 @@ These components are included when you build installers via
 | Package | License (typical) |
 |---------|-------------------|
 | faster-whisper, ctranslate2 | MIT |
-| lightning-whisper-mlx, mlx | MIT |
+| mlx-whisper, mlx | MIT |
 | numpy, scipy, soxr | BSD |
 | pulsectl, SoundCard | MIT / BSD-3-Clause |
 | pyaudiowpatch, sounddevice | MIT |
@@ -54,7 +54,7 @@ Users download these artifacts on first use or during explicit setup in Settings
 |------|-------------------|--------|
 | Whisper model weights | MIT | [openai/whisper](https://github.com/openai/whisper) |
 | Windows: Systran `faster-whisper-*` on Hugging Face | MIT (converted weights) | e.g. `Systran/faster-whisper-small` |
-| macOS: MLX Whisper models | MIT (derived from Whisper) | e.g. `mlx-community/whisper-small-mlx` via [lightning-whisper-mlx](https://github.com/mustafaaljadery/lightning-whisper-mlx) |
+| macOS: MLX Whisper models | MIT (derived from Whisper) | e.g. `mlx-community/whisper-small-mlx` via [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper) |
 
 **Trademark:** “Whisper” is associated with OpenAI. AvaNevis is not affiliated with or endorsed by OpenAI.
 

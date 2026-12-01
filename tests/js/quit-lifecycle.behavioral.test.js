@@ -1147,7 +1147,7 @@ test('F8: GPU repair-recommended marker persists and is consumed once', () => {
     appendSpawnLogBuffer: (b, c) => b + String(c),
     sendRedactedProgress() {},
     flushRedactedProgress() {},
-    getActivePythonVersion: async () => ({ parsed: { version: '3.11.0' }, output: '3.11.0' }),
+    getActivePythonVersion: async () => ({ parsed: { version: '3.13.18' }, output: '3.13.18' }),
     terminateProcessBestEffort() {},
     assertTrustedRendererSender() {},
     getDiarizationDependencySitePackagesPath: () => null,

@@ -13,7 +13,6 @@ These synthetic voices are not a substitute for consented natural-speech audio.
 from __future__ import annotations
 
 import argparse
-import audioop  # Python 3.11 is the supported project runtime.
 import ctypes
 import ctypes.util
 import hashlib
@@ -34,6 +33,30 @@ TEXTS = (
     'Agreed. Thank you everyone, and have a good afternoon.',
 )
 OUTPUT_RATE = 16000
+
+
+def _resample_mono_pcm16(samples: list[int], src_rate: int, dst_rate: int) -> bytes:
+    """Resample mono int16 PCM samples using linear interpolation."""
+    if not samples:
+        return b''
+    if src_rate <= 0 or dst_rate <= 0:
+        raise ValueError('Sample rates must be positive.')
+    if src_rate == dst_rate:
+        return struct.pack(f'<{len(samples)}h', *samples)
+    out_count = max(1, round(len(samples) * dst_rate / src_rate))
+    last_index = len(samples) - 1
+    scale = src_rate / dst_rate
+    resampled: list[int] = []
+    for i in range(out_count):
+        pos = i * scale
+        idx = int(pos)
+        if idx >= last_index:
+            val = samples[last_index]
+        else:
+            frac = pos - idx
+            val = round(samples[idx] * (1.0 - frac) + samples[idx + 1] * frac)
+        resampled.append(max(-32768, min(32767, int(val))))
+    return struct.pack(f'<{len(resampled)}h', *resampled)
 
 
 def generate(output: Path, library: str | None, data_dir: str | None) -> None:
@@ -104,8 +127,7 @@ def generate(output: Path, library: str | None, data_dir: str | None) -> None:
                 turns.append({'speaker': 'A' if index % 2 == 0 else 'B',
                               'start': round(start / rate, 3), 'end': round((start + len(clip)) / rate, 3),
                               'overlap_previous': bool(overlap), 'text': TEXTS[index]})
-        native_pcm = struct.pack(f'<{len(samples)}h', *samples)
-        pcm, _ = audioop.ratecv(native_pcm, 2, 1, rate, OUTPUT_RATE, None)
+        pcm = _resample_mono_pcm16(samples, rate, OUTPUT_RATE)
         wav_path = output / f'{name}.wav'
         with wave.open(str(wav_path), 'wb') as wav:
             wav.setnchannels(1)

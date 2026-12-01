@@ -3,19 +3,19 @@ const fs = require('fs');
 
 const BUILD_DOWNLOADS = Object.freeze({
   pythonWin: Object.freeze({
-    label: 'Windows standalone Python 3.11.18+20261124',
-    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.11.18+20261124-x86_64-pc-windows-msvc-install_only.tar.gz',
-    sha256: '3e4a35e3c238e5090d36bf95c041d9052bc82d6e298cb912ba7f70f6c66cf81a',
+    label: 'Windows standalone Python 3.13.18+20261124',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.13.18+20261124-x86_64-pc-windows-msvc-install_only.tar.gz',
+    sha256: '9c22438c8f107dc88505394a87a61aab3504d33d1ce4e22eb177381e5e9b244f',
   }),
   pythonMac: Object.freeze({
-    label: 'macOS standalone Python 3.11.18+20261124',
-    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.11.18+20261124-aarch64-apple-darwin-install_only.tar.gz',
-    sha256: '89ce773f5eb6f072ceea3a30d86258ecd5d02ea0f8e87fda0b940b9067aebf81',
+    label: 'macOS standalone Python 3.13.18+20261124',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.13.18+20261124-aarch64-apple-darwin-install_only.tar.gz',
+    sha256: 'ae7030747b3daddea6925f4e270918c5d977f0347fe5d03adae94ce3a630ed74',
   }),
   pythonLinux: Object.freeze({
-    label: 'Linux standalone Python 3.11.18+20261124',
-    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.11.18+20261124-x86_64-unknown-linux-gnu-install_only.tar.gz',
-    sha256: 'ef0764e884b5e123692281b91bf388f8ebfd0afb41d6a212bb4f2779e51abf0e',
+    label: 'Linux standalone Python 3.13.18+20261124',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.13.18+20261124-x86_64-unknown-linux-gnu-install_only.tar.gz',
+    sha256: '86ed5fcc8f99d3d85dad7336af68e914d9ce3559dc760dd6cf1f2d06df6601d5',
   }),
   ffmpegWin: Object.freeze({
     label: 'Windows ffmpeg 8.1.2 essentials build',

@@ -53,7 +53,7 @@ def resolve(path: Path, platforms: list[str]) -> dict[str, str]:
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "report.json"
         args = [sys.executable, "-m", "pip", "install", "--dry-run", "--quiet", "--ignore-installed",
-                "--only-binary=:all:", "--python-version", "3.11", "--implementation", "cp", "--abi", "cp311",
+                "--only-binary=:all:", "--python-version", "3.13", "--implementation", "cp", "--abi", "cp313",
                 "--target", str(Path(tmp) / "target"), "--report", str(report), "-r", str(path)]
         for platform in platforms:
             args += ["--platform", platform]

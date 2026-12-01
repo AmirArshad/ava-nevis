@@ -114,7 +114,7 @@ test('manifestsMatch detects Swift source changes through the resource manifest'
 test('buildResourceManifest tracks pinned packaged dependency requirements', () => {
   const manifest = buildResourceManifest();
 
-  assert.equal(manifest.version, 9);
+  assert.equal(manifest.version, 10);
   assert.equal(typeof manifest.inputs.requirementsMacosBuild, 'string');
   assert.equal(typeof manifest.inputs.requirementsWindowsBuild, 'string');
   assert.equal(typeof manifest.inputs.requirementsLinuxBuild, 'string');
@@ -145,8 +145,8 @@ test('macOS packaged Python resolves dependencies from macOS 14 arm64 wheels', (
     '-m', 'pip', 'download', '--only-binary=:all:',
     '--platform', 'macosx_14_0_arm64',
     '--implementation', 'cp',
-    '--python-version', '3.11',
-    '--abi', 'cp311',
+    '--python-version', '3.13',
+    '--abi', 'cp313',
     '--dest', '/tmp/avanevis-macos-wheels',
     '-r', '/repo/requirements-macos-build.txt',
   ]);
@@ -160,15 +160,15 @@ test('macOS packaged Python resolves dependencies from macOS 14 arm64 wheels', (
 
 test('Windows embedded Python path config enables pip and backend imports', () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-python-pth-'));
-  const pthFile = path.join(tempDir, 'python311._pth');
-  fs.writeFileSync(pthFile, 'python311.zip\n.\n#import site\n', 'utf8');
+  const pthFile = path.join(tempDir, 'python313._pth');
+  fs.writeFileSync(pthFile, 'python313.zip\n.\n#import site\n', 'utf8');
 
   ensureWindowsEmbeddedPythonPathConfig(pthFile);
 
   const lines = fs.readFileSync(pthFile, 'utf8').trim().split(/\r?\n/);
   assert.ok(lines.includes('../backend'));
   assert.ok(lines.includes('./Lib/site-packages'));
-  assert.ok(lines.includes('python311.zip'));
+  assert.ok(lines.includes('python313.zip'));
   assert.ok(lines.includes('.'));
   assert.equal(lines.at(-1), 'import site');
   assert.equal(lines.filter((line) => line === 'import site').length, 1);
@@ -176,12 +176,12 @@ test('Windows embedded Python path config enables pip and backend imports', () =
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-test('Windows Astral standalone Python path config creates python311._pth from scratch with Lib and DLLs', () => {
+test('Windows Astral standalone Python path config creates python313._pth from scratch with Lib and DLLs', () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-python-astral-pth-'));
   try {
     fs.mkdirSync(path.join(tempDir, 'Lib'), { recursive: true });
     fs.mkdirSync(path.join(tempDir, 'DLLs'), { recursive: true });
-    const pthFile = path.join(tempDir, 'python311._pth');
+    const pthFile = path.join(tempDir, 'python313._pth');
 
     ensureWindowsEmbeddedPythonPathConfig(pthFile);
 
@@ -191,7 +191,7 @@ test('Windows Astral standalone Python path config creates python311._pth from s
     assert.ok(lines.includes('./Lib'));
     assert.ok(lines.includes('./DLLs'));
     assert.ok(lines.includes('.'));
-    assert.equal(lines.includes('python311.zip'), false);
+    assert.equal(lines.includes('python313.zip'), false);
     assert.equal(lines.at(-1), 'import site');
     assert.equal(lines.filter((line) => line === 'import site').length, 1);
   } finally {
@@ -369,7 +369,7 @@ test('resolveArchiveExtractorPython probes Windows candidates in order and skips
       if (command === 'python') {
         return { status: 1 };
       }
-      if (command === 'py' && args[0] === '-3.11') {
+      if (command === 'py' && args[0] === '-3.13') {
         return { error: new Error('ENOENT'), status: null };
       }
       if (command === 'py' && args[0] === '-3') {
@@ -381,7 +381,7 @@ test('resolveArchiveExtractorPython probes Windows candidates in order and skips
   assert.deepEqual(fallbackResolved, { command: 'py', args: ['-3'] });
   assert.deepEqual(fallbackProbed, [
     ['python', []],
-    ['py', ['-3.11']],
+    ['py', ['-3.13']],
     ['py', ['-3']],
   ]);
 

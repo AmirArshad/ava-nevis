@@ -126,7 +126,7 @@ test('enrichCheckCudaStatus caches active Python version after first success', a
     flushRedactedProgress: () => {},
     getActivePythonVersion: async () => {
       versionCalls += 1;
-      return { output: 'Python 3.11.9', parsed: { version: '3.11.9', major: 3, minor: 11 } };
+      return { output: 'Python 3.13.18', parsed: { version: '3.13.18', major: 3, minor: 13 } };
     },
     terminateProcessBestEffort: () => {},
     assertTrustedRendererSender: () => {},
@@ -151,8 +151,8 @@ test('enrichCheckCudaStatus caches active Python version after first success', a
   });
 
   assert.equal(versionCalls, 1);
-  assert.equal(first.pythonVersion, '3.11.9');
-  assert.equal(second.pythonVersion, '3.11.9');
+  assert.equal(first.pythonVersion, '3.13.18');
+  assert.equal(second.pythonVersion, '3.13.18');
 });
 
 test('invalidateCachedCudaStatus clears TTL cache used by getCachedCudaStatus', () => {
@@ -166,7 +166,7 @@ test('invalidateCachedCudaStatus clears TTL cache used by getCachedCudaStatus', 
     appendSpawnLogBuffer: (buf, data) => `${buf}${data}`,
     sendRedactedProgress: () => {},
     flushRedactedProgress: () => {},
-    getActivePythonVersion: async () => ({ output: 'Python 3.11.9', parsed: { version: '3.11.9' } }),
+    getActivePythonVersion: async () => ({ output: 'Python 3.13.18', parsed: { version: '3.13.18' } }),
     terminateProcessBestEffort: () => {},
     assertTrustedRendererSender: () => {},
     getDiarizationDependencySitePackagesPath: () => null,
@@ -220,7 +220,7 @@ test('resolveCudaStatusForTranscription re-probes when GPU action is idle', asyn
     appendSpawnLogBuffer: (buf, data) => `${buf}${data}`,
     sendRedactedProgress: () => {},
     flushRedactedProgress: () => {},
-    getActivePythonVersion: async () => ({ output: 'Python 3.11.9', parsed: { version: '3.11.9' } }),
+    getActivePythonVersion: async () => ({ output: 'Python 3.13.18', parsed: { version: '3.13.18' } }),
     terminateProcessBestEffort: () => {},
     assertTrustedRendererSender: () => {},
     getDiarizationDependencySitePackagesPath: () => null,

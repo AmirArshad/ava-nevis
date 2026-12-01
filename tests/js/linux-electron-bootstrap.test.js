@@ -196,7 +196,7 @@ test('admitted Linux CUDA builds a contained managed loader environment and igno
       appendSpawnLogBuffer: (buffer) => buffer,
       sendRedactedProgress: () => {},
       flushRedactedProgress: () => {},
-      getActivePythonVersion: async () => ({ parsed: { version: '3.11.9' } }),
+      getActivePythonVersion: async () => ({ parsed: { version: '3.13.18' } }),
       terminateProcessBestEffort: () => {},
       assertTrustedRendererSender: () => {},
       getDiarizationDependencySitePackagesPath: () => null,
@@ -230,7 +230,7 @@ test('Linux CUDA loader env clears inherited LD_LIBRARY_PATH when no managed run
       appendSpawnLogBuffer: (buffer) => buffer,
       sendRedactedProgress: () => {},
       flushRedactedProgress: () => {},
-      getActivePythonVersion: async () => ({ parsed: { version: '3.11.9' } }),
+      getActivePythonVersion: async () => ({ parsed: { version: '3.13.18' } }),
       terminateProcessBestEffort: () => {},
       assertTrustedRendererSender: () => {},
       getDiarizationDependencySitePackagesPath: () => null,
@@ -306,7 +306,7 @@ test('Linux GPU IPC fails closed before Python probing or GPU runtime queue admi
         flushRedactedProgress: () => {},
         getActivePythonVersion: async () => {
           pythonVersionCalls += 1;
-          return { output: 'Python 3.11.9', parsed: { version: '3.11.9', major: 3, minor: 11 } };
+          return { output: 'Python 3.13.18', parsed: { version: '3.13.18', major: 3, minor: 13 } };
         },
         terminateProcessBestEffort: () => {},
         assertTrustedRendererSender: () => {},

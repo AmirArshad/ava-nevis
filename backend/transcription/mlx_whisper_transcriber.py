@@ -1,5 +1,5 @@
 """
-Transcription service using Lightning-Whisper-MLX for Apple Silicon.
+Transcription service using Apple MLX Whisper (`mlx-whisper`) for Apple Silicon.
 
 Provides methods for transcribing audio files to text with timestamps.
 Optimized for Apple M-series chips using the MLX framework with Metal GPU acceleration.
@@ -23,7 +23,7 @@ from .formatting import format_timestamp, merge_segments, save_transcript_markdo
 
 class MLXWhisperTranscriber(BaseTranscriber):
     """
-    Handles audio transcription using Lightning-Whisper-MLX on Apple Silicon.
+    Handles audio transcription using mlx-whisper on Apple Silicon.
 
     Features:
     - Multiple language support (all Whisper languages)
@@ -238,7 +238,6 @@ class MLXWhisperTranscriber(BaseTranscriber):
         self.cache_dir = self._get_cache_dir()
         self.model_key, self.model_repo, self.model_storage_dir = self._resolve_model_spec(model_size)
         self.model_dir = self.cache_dir / 'mlx_models' / self.model_storage_dir
-        self.batch_size = self._resolve_batch_size()
 
         # Validate language
         if language not in self.SUPPORTED_LANGUAGES:
@@ -325,29 +324,15 @@ class MLXWhisperTranscriber(BaseTranscriber):
         except OSError:
             return False
 
-    def _resolve_batch_size(self) -> int:
-        value = os.environ.get('AVANEVIS_MLX_WHISPER_BATCH_SIZE', '').strip()
-        if value:
-            try:
-                batch_size = int(value)
-            except ValueError:
-                batch_size = 1
-            return max(1, min(batch_size, 16))
-
-        # lightning-whisper-mlx 0.0.10 can drop earlier windows when batching
-        # multiple 30s chunks. Keep the safe default at 1 until the pinned
-        # runtime is validated with larger batches on real long meetings.
-        return 1
-
     def _transcribe_audio(self, audio_path: str) -> Dict[str, Any]:
         """Run MLX transcription against the prepared local model directory."""
-        from lightning_whisper_mlx.transcribe import transcribe_audio  # type: ignore[import-not-found]
+        import mlx_whisper  # type: ignore[import-not-found]
 
-        return transcribe_audio(
+        return mlx_whisper.transcribe(
             audio_path,
             path_or_hf_repo=str(self.model_dir),
             language=self.language,
-            batch_size=self.batch_size,
+            verbose=None,
         )
 
     @staticmethod
@@ -492,11 +477,11 @@ class MLXWhisperTranscriber(BaseTranscriber):
     def load_model(self):
         """Load the Whisper model via MLX. Call this once before transcribing."""
         try:
-            import lightning_whisper_mlx  # noqa: F401  # type: ignore[import-not-found]
+            import mlx_whisper  # noqa: F401  # type: ignore[import-not-found]
             import huggingface_hub  # noqa: F401  # type: ignore[import-not-found]
         except ImportError:
             raise ImportError(
-                "lightning-whisper-mlx not installed. Install with: pip install lightning-whisper-mlx"
+                "mlx-whisper not installed. Install with: pip install mlx-whisper"
             )
 
         print(f"Loading MLX Whisper model '{self.model_size}'...", file=sys.stderr)
@@ -535,7 +520,7 @@ class MLXWhisperTranscriber(BaseTranscriber):
             self.model_ready = True
 
             print(f"Model ready!", file=sys.stderr)
-            print(f"  Backend: Lightning-Whisper-MLX", file=sys.stderr)
+            print(f"  Backend: MLX-Whisper", file=sys.stderr)
             print(f"  Device: Metal GPU", file=sys.stderr)
             print(f"  Compute type: float16", file=sys.stderr)
             print(f"  Using Apple Silicon GPU acceleration - optimized for M-series chips!", file=sys.stderr)
@@ -547,7 +532,7 @@ class MLXWhisperTranscriber(BaseTranscriber):
             print(f"", file=sys.stderr)
             print(f"Troubleshooting:", file=sys.stderr)
             print(f"  1. Make sure you're running on an Apple Silicon Mac", file=sys.stderr)
-            print(f"  2. Try reinstalling: pip install lightning-whisper-mlx mlx", file=sys.stderr)
+            print(f"  2. Try reinstalling: pip install mlx-whisper mlx", file=sys.stderr)
             print(f"  3. Check that MLX is working: python -c 'import mlx'", file=sys.stderr)
             print(f"", file=sys.stderr)
             raise RuntimeError(f"Failed to load MLX transcription model: {mlx_error}")
@@ -695,7 +680,7 @@ class MLXWhisperTranscriber(BaseTranscriber):
     def get_model_info(self) -> Dict[str, Any]:
         """Return metadata about the configured model/runtime."""
         return {
-            'backend': 'lightning-whisper-mlx',
+            'backend': 'mlx-whisper',
             'model_size': self.model_size,
             'language': self.language,
             'device': self.device,

@@ -125,7 +125,7 @@ def build_isolated_sys_path(
 ) -> List[str]:
     """Return the only import roots a Parakeet child may use.
 
-    A Windows ``python311._pth`` file contributes its listed roots. Standard
+    A Windows ``python313._pth`` file contributes its listed roots. Standard
     library directories are added by identity. ``current_path`` is accepted so
     older callers keep working, and it is not an allowlist: ambient modules,
     ``site-packages``, and ``dist-packages`` are never copied in.

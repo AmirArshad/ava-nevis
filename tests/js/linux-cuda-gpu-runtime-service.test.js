@@ -184,8 +184,8 @@ function createLinuxGpuService(overrides = {}) {
     sendRedactedProgress: () => {},
     flushRedactedProgress: () => {},
     getActivePythonVersion: async () => ({
-      output: 'Python 3.11.9',
-      parsed: { version: '3.11.9', major: 3, minor: 11 },
+      output: 'Python 3.13.18',
+      parsed: { version: '3.13.18', major: 3, minor: 13 },
     }),
     terminateProcessBestEffort: () => {},
     assertTrustedRendererSender: () => {},

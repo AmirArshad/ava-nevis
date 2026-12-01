@@ -39,6 +39,11 @@ const {
   getLinuxCuda12RuntimeCatalog,
 } = require('../main-process/linux-cuda-runtime-catalog');
 const {
+  SUPPORTED_PYTHON_ABI_TAG,
+  buildPythonAbiMismatchMessage,
+  findForeignPythonAbiExtensions,
+} = require('../main-process/python-abi-helpers');
+const {
   buildLinuxCudaOfflineInstallArgs,
   buildProbeErrorStatus,
   collectUnexpectedLinuxCudaLoaderFiles,
@@ -220,6 +225,27 @@ function createGpuRuntimeService(deps) {
           statusCode: 'runtimeIntegrityFailed',
           missingLibraries: [],
           error: `Unexpected CUDA loader-directory files: ${unexpectedLoaderFiles.join(', ')}`,
+        };
+      }
+      const abiScan = findForeignPythonAbiExtensions(validatedRoot, {
+        expectedAbiTag: SUPPORTED_PYTHON_ABI_TAG,
+        fsModule,
+      });
+      if (abiScan.hasMismatch) {
+        linuxCudaIntegrityMemo = null;
+        return {
+          ok: false,
+          statusCode: 'runtimeIntegrityFailed',
+          pythonAbiMismatch: true,
+          expectedPythonAbi: abiScan.expectedAbiTag,
+          foundPythonAbis: abiScan.foundAbis,
+          missingLibraries: [],
+          error: buildPythonAbiMismatchMessage({
+            addonName: 'Managed CUDA 12 runtime',
+            foundAbis: abiScan.foundAbis,
+            expectedAbiTag: abiScan.expectedAbiTag,
+            repairGuidance: 'Use Repair or Uninstall in Settings to reinstall it for Python 3.13.',
+          }),
         };
       }
       fingerprints = collectLinuxCudaIntegrityFingerprint(validatedRoot, catalog, fsModule);

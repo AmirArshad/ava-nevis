@@ -67,7 +67,7 @@ function parsePythonVersion(output) {
 }
 
 function isSupportedCudaInstallPythonVersion(versionInfo) {
-  return Boolean(versionInfo && versionInfo.major === 3 && versionInfo.minor === 11);
+  return Boolean(versionInfo && versionInfo.major === 3 && versionInfo.minor === 13);
 }
 
 function getUnsupportedPlatformCudaProbeError(platform = process.platform) {
@@ -96,8 +96,8 @@ function buildUnsupportedCudaPythonMessage(versionOutput) {
   const versionInfo = parsePythonVersion(versionOutput);
   const version = versionInfo ? versionInfo.version : String(versionOutput || '').trim() || 'unknown';
   return [
-    `GPU acceleration setup requires AvaNevis' supported Python 3.11 runtime, but the current runtime is Python ${version}.`,
-    'Start dev mode from a Python 3.11 virtual environment, set AVANEVIS_PYTHON to a Python 3.11 executable, or install Python 3.11 so the Windows py launcher can resolve py -3.11.',
+    `GPU acceleration setup requires AvaNevis' supported Python 3.13 runtime, but the current runtime is Python ${version}.`,
+    'Start dev mode from a Python 3.13 virtual environment, set AVANEVIS_PYTHON to a Python 3.13 executable, or install Python 3.13 so the Windows py launcher can resolve py -3.13.',
   ].join(' ');
 }
 
@@ -114,7 +114,7 @@ function getPythonSitePackagesCandidates({ pythonExe = '', virtualEnv = '', appD
   return [
     pythonRootDir ? path.join(pythonRootDir, 'Lib', 'site-packages') : null,
     virtualEnv ? path.join(virtualEnv, 'Lib', 'site-packages') : null,
-    appData ? path.join(appData, 'Python', 'Python311', 'site-packages') : null,
+    appData ? path.join(appData, 'Python', 'Python313', 'site-packages') : null,
   ].filter(Boolean);
 }
 

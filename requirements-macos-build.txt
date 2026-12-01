@@ -1,7 +1,7 @@
 # Pinned dependencies used only for packaged macOS builds.
 # Keep local development requirements in requirements-macos.txt.
 sounddevice==0.5.6
-numpy==2.4.6
+numpy==2.5.5
 # Shared spool finalization imports processor.StatefulResampler (soxr).
 soxr==1.2.0
 # Coordinated PyObjC set: do not bump one framework alone. ScreenCaptureKit 13.1
@@ -15,13 +15,13 @@ pyobjc-core==13.1
 pyobjc-framework-Cocoa==13.1
 pyobjc-framework-CoreMedia==13.1
 pyobjc-framework-Quartz==13.1
-lightning-whisper-mlx==0.0.10
-# Pinned for reproducibility; also installed transitively via lightning-whisper-mlx (not used by backend/).
-scipy==1.17.1
+mlx-whisper==0.4.3
+# Pinned for reproducibility; used by mlx_whisper.timing (word timestamps).
+scipy==1.18.1
 filelock==4.3.2
 cffi==2.1.1
 pycparser==3.12
-tiktoken==0.3.3
+tiktoken==0.14.0
 regex==2026.11.30
 requests==2.34.2
 charset-normalizer==3.5.3
@@ -58,15 +58,15 @@ mlx-metal==0.32.5
 more-itertools==11.2.1
 numba==0.68.1
 llvmlite==0.50.0
-# Pinned for reproducible pip resolution; lightning-whisper-mlx requires torch but MLX inference
-# never imports torch_whisper.py, so prepare-resources removes torch after install.
+# Pinned for reproducible pip resolution; mlx-whisper declares torch in requires_dist
+# for unused torch_whisper.py, so prepare-resources removes torch after install.
 # torch==2.15.0 requires setuptools>=77.0.3 (no <82 cap). Keep in lockstep with Windows/Linux
 # setuptools==84.2.1. Torch remains in MACOS_RUNTIME_REMOVABLE_PACKAGES and is pruned after pip.
 # pip-audit: CVE-2025-3000 is patched in 2.13.0; do not ignore it. setuptools 84.2.1
 # is past PYSEC-2026-3447 (setuptools<83); setuptools is still pruned after install.
 torch==2.15.0
 setuptools==84.2.1
-networkx==3.6.1
+networkx==3.7
 sympy==1.14.0
 # sympy==1.14.0 requires mpmath<1.4.
 mpmath==1.3.0

@@ -246,9 +246,9 @@ def mlx_trial(
 ) -> dict[str, Any]:
     """Run the production MLX calls and expose only directly observable stages.
 
-    lightning-whisper-mlx loads its native model internally during
-    ``transcribe_audio``. That component cannot be separated without changing
-    the runtime, so it is deliberately recorded as unavailable.
+    mlx-whisper loads its native model internally during ``transcribe``. That
+    component cannot be separated without changing the runtime, so it is
+    deliberately recorded as unavailable.
     """
     expected_names = expected_names or []
     expected_numbers = expected_numbers or []
@@ -276,7 +276,7 @@ def mlx_trial(
     completed = monotonic_ms()
     validation = transcript_validation(results, reference_text, expected_names, expected_numbers)
     return {
-        "configuration": {"kind": "mlx-whisper", "process_mode": "fresh-process", "model": model, "language": language, "batch_size": transcriber.batch_size, "path": "standard"},
+        "configuration": {"kind": "mlx-whisper", "process_mode": "fresh-process", "model": model, "language": language, "path": "standard"},
         "outcome": "success" if output_path.is_file() and validation["timestamps"] == "present" else "failed",
         "measurements_ms": {
             "python_import_ms": imported_done - imported_at,
@@ -289,7 +289,7 @@ def mlx_trial(
         },
         "resources": {"cpu_time_ms": (time.process_time() - before_cpu) * 1000.0, "peak_rss_bytes": peak_rss_bytes(), "baseline_rss_bytes": before_rss, "peak_vram_bytes": None},
         "output": {"bytes": output_path.stat().st_size if output_path.is_file() else None, "duration_ms": float(results.get("duration", 0) or 0) * 1000.0, "segments": len(results.get("segments") or []), "device": results.get("device", transcriber.device), "compute_type": results.get("computeType", transcriber.compute_type)},
-        "runtime": {"backend": "lightning-whisper-mlx", "model_key": transcriber.model_key, "model_repo": transcriber.model_repo, "model_files": {name: sha256_file(transcriber.model_dir / name) for name in ("weights.npz", "config.json")}},
+        "runtime": {"backend": "mlx-whisper", "model_key": transcriber.model_key, "model_repo": transcriber.model_repo, "model_files": {name: sha256_file(transcriber.model_dir / name) for name in ("weights.npz", "config.json")}},
         "transcript_validation": validation,
     }
 
@@ -408,7 +408,7 @@ def run_mlx_worker(fixture_id: str, fixture: Path, model: str, language: str, re
     result = subprocess.run(command, text=True, capture_output=True, check=False)
     wall_ms = monotonic_ms() - started
     if result.returncode:
-        return {"fixture_id": fixture_id, "configuration": {"kind": "mlx-whisper", "process_mode": "fresh-process", "model": model, "language": language, "batch_size": 1, "path": "standard"}, "outcome": "failed", "measurements_ms": {"fresh_process_wall_ms": wall_ms, "process_startup_ms": None, "runtime_model_load_ms": None}, "resources": {}, "output": {}, "failure": "worker failed"}
+        return {"fixture_id": fixture_id, "configuration": {"kind": "mlx-whisper", "process_mode": "fresh-process", "model": model, "language": language, "path": "standard"}, "outcome": "failed", "measurements_ms": {"fresh_process_wall_ms": wall_ms, "process_startup_ms": None, "runtime_model_load_ms": None}, "resources": {}, "output": {}, "failure": "worker failed"}
     trial = json.loads(result.stdout)
     trial["measurements_ms"]["fresh_process_wall_ms"] = wall_ms
     return trial
@@ -477,7 +477,7 @@ def main() -> int:
     mlx_version = None
     if args.mlx:
         try:
-            mlx_version = importlib.metadata.version("lightning-whisper-mlx")
+            mlx_version = importlib.metadata.version("mlx-whisper")
         except importlib.metadata.PackageNotFoundError:
             mlx_version = UNAVAILABLE
     metadata = {"platform": platform.platform(), "machine": platform.machine(), "python": platform.python_version(), "app_revision": app_revision(), "ffmpeg_version": executable_version(args.ffmpeg) if args.ffmpeg else UNAVAILABLE, "mlx_runtime_version": mlx_version, "fixture_identities": [{"id": fixture_id, "sha256": sha256_file(fixture)} for fixture_id, fixture in args.fixture], "reference_identity": {"sha256": sha256_file(args.reference)} if args.reference else UNAVAILABLE, "process_modes": ["fresh-process"], "filesystem_cache": "state not controlled", "model_resident": False, "power_mode": UNAVAILABLE, "unavailable_measurements": ["queue_wait_ms", "admission_ms", "process_startup_ms", "runtime_model_load_ms", "peak_vram_bytes"]}

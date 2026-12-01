@@ -7,7 +7,7 @@ const { execFileSync, execSync, spawnSync } = require('child_process');
 const AdmZip = require('adm-zip');
 const { BUILD_DOWNLOADS, getBuildDownload, hashString, verifyFileChecksum } = require('./download-manifest');
 
-const PYTHON_VERSION = '3.11.18';
+const PYTHON_VERSION = '3.13.18';
 
 const BUILD_DIR = path.join(__dirname, 'resources');
 const PYTHON_DIR = path.join(BUILD_DIR, 'python');
@@ -16,7 +16,7 @@ const LEGAL_DIR = path.join(BUILD_DIR, 'legal');
 const BIN_DIR = path.join(BUILD_DIR, 'bin');
 const REPO_ROOT = path.join(__dirname, '..');
 const RESOURCE_MANIFEST_PATH = path.join(BUILD_DIR, 'resource-manifest.json');
-const RESOURCE_MANIFEST_VERSION = 9;
+const RESOURCE_MANIFEST_VERSION = 10;
 const REQUIREMENTS_MACOS_BUILD = path.join(__dirname, '..', 'requirements-macos-build.txt');
 const REQUIREMENTS_WINDOWS_BUILD = path.join(__dirname, '..', 'requirements-windows-build.txt');
 const REQUIREMENTS_LINUX_BUILD = path.join(__dirname, '..', 'requirements-linux-build.txt');
@@ -29,7 +29,7 @@ const MACOS_RUNTIME_REMOVABLE_PACKAGES = Object.freeze([
   'faster_whisper',
   'ctranslate2',
   'ctranslate2.libs',
-  // lightning-whisper-mlx declares torch but MLX inference never imports torch_whisper.py.
+  // mlx-whisper declares torch for unused torch_whisper.py; MLX inference never imports it.
   'torch',
   'torchgen',
   'caffe2',
@@ -247,15 +247,15 @@ async function stageFfmpegSourceArchive(targetDir = LEGAL_DIR) {
   return destPath;
 }
 
-function ensureWindowsEmbeddedPythonPathConfig(pthFile = path.join(PYTHON_DIR, 'python311._pth')) {
+function ensureWindowsEmbeddedPythonPathConfig(pthFile = path.join(PYTHON_DIR, 'python313._pth')) {
   const dirPath = path.dirname(pthFile);
   fs.mkdirSync(dirPath, { recursive: true });
   const pthContent = fs.existsSync(pthFile) ? fs.readFileSync(pthFile, 'utf8') : '';
   const lines = pthContent.split(/\r?\n/);
   const cleanedLines = lines.filter((line) => line.trim() !== '');
-  const hasZipEntry = cleanedLines.some((line) => line.trim().toLowerCase() === 'python311.zip');
+  const hasZipEntry = cleanedLines.some((line) => line.trim().toLowerCase() === 'python313.zip');
   const isLegacyEmbed = hasZipEntry
-    || (!fs.existsSync(path.join(dirPath, 'Lib')) && fs.existsSync(path.join(dirPath, 'python311.zip')));
+    || (!fs.existsSync(path.join(dirPath, 'Lib')) && fs.existsSync(path.join(dirPath, 'python313.zip')));
 
   const normalizedLines = [];
   const seen = new Set();
@@ -266,7 +266,7 @@ function ensureWindowsEmbeddedPythonPathConfig(pthFile = path.join(PYTHON_DIR, '
     if (trimmed === '#import site' || trimmed === 'import site') {
       continue;
     }
-    if (!isLegacyEmbed && trimmed.toLowerCase() === 'python311.zip') {
+    if (!isLegacyEmbed && trimmed.toLowerCase() === 'python313.zip') {
       continue;
     }
 
@@ -443,8 +443,8 @@ function buildMacOSPythonWheelhouseCommands(requirementsPath, wheelhousePath) {
       '-m', 'pip', 'download', '--only-binary=:all:',
       '--platform', MACOS_PYTHON_WHEEL_PLATFORM,
       '--implementation', 'cp',
-      '--python-version', '3.11',
-      '--abi', 'cp311',
+      '--python-version', '3.13',
+      '--abi', 'cp313',
       '--dest', wheelhousePath,
       '-r', requirementsPath,
     ],
@@ -513,8 +513,8 @@ function assertMacOSFfmpegBinaryArchitecture(ffmpegPath) {
 
 function assertMacOSPythonRuntimeImports(pythonExe) {
   const importCheck = [
-    'import lightning_whisper_mlx',
-    'from lightning_whisper_mlx.lightning import LightningWhisperMLX',
+    'import mlx_whisper',
+    'from mlx_whisper import transcribe',
     'import transcription.mlx_whisper_transcriber',
   ].join('; ');
 
@@ -796,9 +796,9 @@ function resolveArchiveExtractorPython({
     candidates.push([venvPython, []]);
   }
   if (isWin) {
-    candidates.push(['python', []], ['py', ['-3.11']], ['py', ['-3']]);
+    candidates.push(['python', []], ['py', ['-3.13']], ['py', ['-3']]);
   } else {
-    candidates.push(['python3.11', []], ['python3', []], ['python', []]);
+    candidates.push(['python3.13', []], ['python3', []], ['python', []]);
   }
 
   for (const [command, prefixArgs] of candidates) {
@@ -1292,7 +1292,7 @@ async function prepareResources() {
   if (existing.pythonExists) {
     console.log('✓ Python runtime already prepared');
     
-    // Always ensure python311._pth keeps isolated stdlib/site/backend paths current.
+    // Always ensure python313._pth keeps isolated stdlib/site/backend paths current.
     if (IS_WINDOWS) {
       ensureWindowsEmbeddedPythonPathConfig();
       console.log('');
@@ -1311,7 +1311,7 @@ async function prepareResources() {
       // Make python executable
       execSync(`chmod +x "${pythonExe}"`, { stdio: 'inherit' });
 
-      await ensurePipInstalled(pythonExe, path.join(PYTHON_DIR, 'lib', 'python3.11', 'site-packages'));
+      await ensurePipInstalled(pythonExe, path.join(PYTHON_DIR, 'lib', 'python3.13', 'site-packages'));
 
       console.log('[4/4] Installing Python dependencies...');
 
@@ -1329,11 +1329,11 @@ async function prepareResources() {
       }
 
       // Clean up bloated transitive dependencies to reduce bundle size.
-      // scipy stays bundled (lightning-whisper-mlx imports scipy.signal at runtime).
+      // scipy stays bundled (mlx_whisper.timing imports scipy.ndimage.median_filter).
       // torch and its transitive-only packages are installed for reproducible pip resolution
       // then removed because MLX inference never imports torch_whisper.py.
       console.log('[5/5] Cleaning up unused dependencies...');
-      const sitePackages = path.join(PYTHON_DIR, 'lib', 'python3.11', 'site-packages');
+      const sitePackages = path.join(PYTHON_DIR, 'lib', 'python3.13', 'site-packages');
       // Keep pip: explicit speaker diarization setup installs optional pyannote
       // dependencies into userData after the packaged app is installed.
       const packagesToRemove = getMacOSPythonRuntimeRemovablePackages();
@@ -1354,7 +1354,7 @@ async function prepareResources() {
       console.log('[3/4] Setting up pip...');
       const pythonExe = path.join(PYTHON_DIR, 'bin', 'python3');
       execSync(`chmod +x "${pythonExe}"`, { stdio: 'inherit' });
-      await ensurePipInstalled(pythonExe, path.join(PYTHON_DIR, 'lib', 'python3.11', 'site-packages'));
+      await ensurePipInstalled(pythonExe, path.join(PYTHON_DIR, 'lib', 'python3.13', 'site-packages'));
 
       console.log('[4/4] Installing Python dependencies...');
       const requirementsPath = fs.existsSync(REQUIREMENTS_LINUX_BUILD)
@@ -1366,7 +1366,7 @@ async function prepareResources() {
 
       console.log('✓ Python setup complete!\n');
     } else if (IS_WINDOWS) {
-      // Windows: Download Astral standalone Python 3.11.18+ (Lib/ + DLLs/ layout)
+      // Windows: Download Astral standalone Python 3.13.18+ (Lib/ + DLLs/ layout)
       console.log('[1/4] Downloading standalone Python for Windows (x64)...');
       await stageStandalonePythonArchive('pythonWin', 'python-windows.tar.gz');
 
@@ -1381,8 +1381,8 @@ async function prepareResources() {
         removeDirectoryIfExists(path.join(PYTHON_DIR, ...relPrune.split('/')), relPrune);
       }
 
-      console.log('[3/4] Setting up isolated python311._pth and pip...');
-      // Write an explicit python311._pth beside python.exe so packaged runs ignore
+      console.log('[3/4] Setting up isolated python313._pth and pip...');
+      // Write an explicit python313._pth beside python.exe so packaged runs ignore
       // ambient PYTHONPATH/user-site and resolve Lib, DLLs, site-packages, and ../backend,
       // while allowing Parakeet's private launcher to omit "import site".
       ensureWindowsEmbeddedPythonPathConfig();
@@ -1407,7 +1407,7 @@ async function prepareResources() {
   }
 
   if (IS_MAC) {
-    pruneMacOSPythonRuntimeDevelopmentFiles(path.join(PYTHON_DIR, 'lib', 'python3.11', 'site-packages'));
+    pruneMacOSPythonRuntimeDevelopmentFiles(path.join(PYTHON_DIR, 'lib', 'python3.13', 'site-packages'));
   }
 
   // Prepare ffmpeg

@@ -16,7 +16,7 @@ SPEAKRS_WAV_BIN="$APP_PATH/Contents/Resources/bin/speakrs-two-speaker-16k.wav"
 SPEAKRS_WAV_BACKEND="$APP_PATH/Contents/Resources/backend/diarization/fixtures/speakrs-two-speaker-16k.wav"
 PYTHON_PATH="$APP_PATH/Contents/Resources/python/bin/python3"
 FFMPEG_PATH="$APP_PATH/Contents/Resources/ffmpeg/ffmpeg"
-SITE_PACKAGES="$APP_PATH/Contents/Resources/python/lib/python3.11/site-packages"
+SITE_PACKAGES="$APP_PATH/Contents/Resources/python/lib/python3.13/site-packages"
 BACKEND_PATH="$APP_PATH/Contents/Resources/backend"
 
 echo "Verifying packaged macOS app: $APP_PATH"
@@ -113,8 +113,8 @@ if [[ -d "$SITE_PACKAGES/torch" ]]; then
 fi
 
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$BACKEND_PATH" "$PYTHON_PATH" -c "
-import lightning_whisper_mlx
-from lightning_whisper_mlx.lightning import LightningWhisperMLX
+import mlx_whisper
+from mlx_whisper import transcribe
 import transcription.mlx_whisper_transcriber
 "
 

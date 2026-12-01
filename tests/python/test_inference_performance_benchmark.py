@@ -133,7 +133,6 @@ def test_mlx_trial_reports_observable_stages_and_marks_hidden_runtime_load_unava
             self.language = language
             self.device = "metal"
             self.compute_type = "float16"
-            self.batch_size = 1
             self.model_key = "small"
             self.model_repo = "mlx-community/whisper-small-mlx"
             self.model_dir = model_dir
@@ -169,7 +168,7 @@ def test_mlx_trial_reports_observable_stages_and_marks_hidden_runtime_load_unava
     trial = benchmark.mlx_trial(fixture, "small", "en", output)
 
     assert trial["outcome"] == "success"
-    assert trial["configuration"] == {"kind": "mlx-whisper", "process_mode": "fresh-process", "model": "small", "language": "en", "batch_size": 1, "path": "standard"}
+    assert trial["configuration"] == {"kind": "mlx-whisper", "process_mode": "fresh-process", "model": "small", "language": "en", "path": "standard"}
     assert trial["measurements_ms"]["python_import_ms"] == 1.0
     assert trial["measurements_ms"]["production_load_model_ms"] == 1.0
     assert trial["measurements_ms"]["decode_transcription_ms"] == 1.0

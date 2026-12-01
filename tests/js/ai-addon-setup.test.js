@@ -1088,6 +1088,7 @@ test('ready diarization does not require secure token storage after setup', asyn
     path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', artifact.id, 'install.json'),
     JSON.stringify({
       artifactId: artifact.id,
+      pythonAbi: 'cp313',
       requirements: artifact.pip.requirements,
       sourceArtifacts: artifact.pip.sourceArtifacts.map((sourceArtifact) => ({
         package: sourceArtifact.package,
@@ -1132,6 +1133,7 @@ test('ready diarization can remain complete after stored token is removed', asyn
     path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', artifact.id, 'install.json'),
     JSON.stringify({
       artifactId: artifact.id,
+      pythonAbi: 'cp313',
       requirements: artifact.pip.requirements,
       sourceArtifacts: artifact.pip.sourceArtifacts.map((sourceArtifact) => ({
         package: sourceArtifact.package,
@@ -1212,6 +1214,7 @@ test('diarization dependency cache invalidates installs without patched certifi'
     artifactId: artifact.id,
     package: artifact.package,
     version: artifact.version,
+    pythonAbi: 'cp313',
     requirements: artifact.pip.requirements.filter((requirement) => !requirement.startsWith('certifi==')),
     sourceArtifacts: artifact.pip.sourceArtifacts.map((sourceArtifact) => ({
       package: sourceArtifact.package,

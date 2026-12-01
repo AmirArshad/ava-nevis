@@ -84,13 +84,13 @@ test('bootstrap args honor an embedded pth file and an isolated spawn drops ambi
   assert.deepEqual(buildParakeetBootstrapArgs({
     backendPath: 'C:\\backend',
     runtimeDir: 'C:\\runtime',
-    pthFile: 'C:\\python\\python311._pth',
+    pthFile: 'C:\\python\\python313._pth',
     ambientPythonPath: 'C:\\ambient',
     commandArgs: ['--probe-device', 'cuda'],
   }), [
     '--runtime', 'C:\\runtime',
     '--backend', 'C:\\backend',
-    '--pth', 'C:\\python\\python311._pth',
+    '--pth', 'C:\\python\\python313._pth',
     '--ambient-pythonpath', 'C:\\ambient',
     '--probe-device', 'cuda',
   ]);
@@ -223,7 +223,7 @@ test('Windows pth lines name the runtime and backend, and a finished child is no
   assert.deepEqual(windowsPthLines({
     runtimeDir: 'C:\\runtime',
     backendDir: 'C:\\backend',
-  }), ['python311.zip', '.', 'C:\\runtime', 'C:\\backend']);
+  }), ['python313.zip', '.', 'C:\\runtime', 'C:\\backend']);
   assert.equal(
     terminateLateRuntimeChild({ exitCode: 0 }, { timedOut: true, terminate() { throw new Error('late'); } }).terminated,
     false,
@@ -254,10 +254,10 @@ test('a site-enabled ._pth is replaced by a private interpreter that does not im
   try {
     const prefix = path.join(root, 'shared');
     const bin = path.join(prefix, 'bin');
-    const stdlib = path.join(prefix, 'lib', 'python3.11');
+    const stdlib = path.join(prefix, 'lib', 'python3.13');
     fs.mkdirSync(bin, { recursive: true });
     fs.mkdirSync(path.dirname(stdlib), { recursive: true });
-    fs.symlinkSync(path.join(path.dirname(path.dirname(realPython)), 'lib', 'python3.11'), stdlib);
+    fs.symlinkSync(path.join(path.dirname(path.dirname(realPython)), 'lib', 'python3.13'), stdlib);
     const sharedExe = path.join(bin, path.basename(realPython));
     try {
       fs.linkSync(realPython, sharedExe);
@@ -269,7 +269,7 @@ test('a site-enabled ._pth is replaced by a private interpreter that does not im
       path.join(bin, `${path.basename(sharedExe)}._pth`),
       `${stdlib}\n.\nimport site\n`,
     );
-    fs.writeFileSync(path.join(bin, 'python311.dll'), '');
+    fs.writeFileSync(path.join(bin, 'python313.dll'), '');
     const shared = spawnSync(sharedExe, ['-S', '-P', '-c', 'print("alive")'], { encoding: 'utf8' });
     // Python builds differ in whether they honor ._pth beside a Unix
     // executable. If honored, import site runs despite -S; if ignored, the
@@ -296,7 +296,7 @@ test('a site-enabled ._pth is replaced by a private interpreter that does not im
       assert.equal(body.split(/\r?\n/).some((line) => line.split('#')[0].trim() === 'import site'), false);
       assert.equal(body.split(/\r?\n/).includes('.'), false);
     }
-    assert.equal(fs.existsSync(path.join(home, 'python311.dll')), true);
+    assert.equal(fs.existsSync(path.join(home, 'python313.dll')), true);
     fs.writeFileSync(path.join(home, 'sitecustomize.py'), 'raise SystemExit("private-hook")\n');
     const child = spawnSync(isolated, ['-S', '-P', '-c', 'import sys; print("alive", "sitecustomize" in sys.modules)'], {
       encoding: 'utf8',
@@ -342,7 +342,7 @@ test('a site-enabled ._pth is replaced by a private interpreter that does not im
     assert.notEqual(path.resolve(calls[0].exe), path.resolve(sharedExe));
     assert.deepEqual(calls[0].args.slice(0, 2), ['-S', '-P']);
     const launchedPth = resolveEmbeddedPythonPth(calls[0].exe, fs);
-    assert.equal(launchedPth.endsWith('python311._pth'), true);
+    assert.equal(launchedPth.endsWith('python313._pth'), true);
     assert.equal(
       fs.readFileSync(launchedPth, 'utf8').split(/\r?\n/).some((line) => line.split('#')[0].trim() === 'import site'),
       false,
@@ -375,7 +375,7 @@ test('private Windows embedded Python can import native stdlib without importing
     ], { encoding: 'utf8' });
     assert.equal(child.status, 0, child.stderr);
     assert.match(child.stdout, /^8 /);
-    const unchanged = fs.readFileSync(path.join(embedded, 'python311._pth'), 'utf8');
+    const unchanged = fs.readFileSync(path.join(embedded, 'python313._pth'), 'utf8');
     assert.match(unchanged, /^import site$/m);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -385,9 +385,9 @@ test('private Windows embedded Python can import native stdlib without importing
 test('an interpreter without a site-enabled ._pth is launched unchanged', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'parakeet-plain-'));
   try {
-    const exe = path.join(root, 'python3.11');
+    const exe = path.join(root, 'python3.13');
     fs.writeFileSync(exe, '');
-    fs.writeFileSync(path.join(root, 'python3.11._pth'), '# import site\n/opt/lib/python3.11\n');
+    fs.writeFileSync(path.join(root, 'python3.13._pth'), '# import site\n/opt/lib/python3.13\n');
     const cacheRoot = path.join(root, 'cache');
     assert.equal(resolveParakeetPythonExecutable({
       pythonExe: exe,
@@ -401,7 +401,7 @@ test('an interpreter without a site-enabled ._pth is launched unchanged', () => 
     fs.mkdirSync(broken);
     const brokenExe = path.join(broken, 'python.exe');
     fs.writeFileSync(brokenExe, '');
-    fs.writeFileSync(path.join(broken, 'python311._pth'), 'import site\n');
+    fs.writeFileSync(path.join(broken, 'python313._pth'), 'import site\n');
     assert.throws(
       () => resolveParakeetPythonExecutable({
         pythonExe: brokenExe,
@@ -424,12 +424,12 @@ test('Astral Windows standalone Lib and DLLs stdlib layout isolates cleanly with
     fs.mkdirSync(libEncodings, { recursive: true });
     fs.mkdirSync(dllsDir, { recursive: true });
     fs.writeFileSync(path.join(dllsDir, '_ctypes.pyd'), '');
-    fs.writeFileSync(path.join(winPython, 'python311.dll'), '');
+    fs.writeFileSync(path.join(winPython, 'python313.dll'), '');
     fs.writeFileSync(path.join(winPython, 'vcruntime140.dll'), '');
     const exePath = path.join(winPython, 'python.exe');
     fs.writeFileSync(exePath, '');
     fs.writeFileSync(
-      path.join(winPython, 'python311._pth'),
+      path.join(winPython, 'python313._pth'),
       '../backend\n./Lib/site-packages\n./Lib\n./DLLs\n.\nimport site\n',
     );
 
@@ -442,9 +442,9 @@ test('Astral Windows standalone Lib and DLLs stdlib layout isolates cleanly with
     });
     assert.notEqual(path.resolve(isolated), path.resolve(exePath));
     const isolatedDir = path.dirname(isolated);
-    assert.equal(fs.existsSync(path.join(isolatedDir, 'python311.dll')), true);
+    assert.equal(fs.existsSync(path.join(isolatedDir, 'python313.dll')), true);
     assert.equal(fs.existsSync(path.join(isolatedDir, 'vcruntime140.dll')), true);
-    const isolatedPth = fs.readFileSync(path.join(isolatedDir, 'python311._pth'), 'utf8').trim().split(/\r?\n/);
+    const isolatedPth = fs.readFileSync(path.join(isolatedDir, 'python313._pth'), 'utf8').trim().split(/\r?\n/);
     assert.ok(isolatedPth.includes(path.join(winPython, 'Lib')));
     assert.ok(isolatedPth.includes(dllsDir));
     assert.ok(isolatedPth.includes(path.join(root, 'resources', 'backend')));

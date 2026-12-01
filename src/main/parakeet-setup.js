@@ -15,6 +15,12 @@ const {
   isPathInsideDirectory,
   resolveExistingRealPath,
 } = require('../main-process/path-safety-helpers');
+const {
+  SUPPORTED_PYTHON_VERSION,
+  buildPythonAbiMismatchMessage,
+  findForeignPythonAbiExtensions,
+  pythonVersionToAbiTag,
+} = require('../main-process/python-abi-helpers');
 
 const INSTALL_RECORD = 'install.json';
 const DEVICE_RECORD = 'device.json';
@@ -235,6 +241,41 @@ function publicStatus(status, extra = {}) {
   };
 }
 
+function listObsoleteRuntimeDirs(runtimePath, fsModule = fs) {
+  const parentDir = path.dirname(runtimePath);
+  const activeName = path.basename(runtimePath);
+  if (!fsModule.existsSync(parentDir)) {
+    return [];
+  }
+  const readdirSync = fsModule.readdirSync || fs.readdirSync;
+  const lstatSync = fsModule.lstatSync || fs.lstatSync;
+  const dirs = [];
+  for (const name of readdirSync(parentDir)) {
+    if (!name || name === activeName) continue;
+    const candidate = path.join(parentDir, name);
+    try {
+      const stat = lstatSync(candidate);
+      if (stat.isDirectory && stat.isDirectory() && !(stat.isSymbolicLink && stat.isSymbolicLink())) {
+        dirs.push(candidate);
+      }
+    } catch (_error) {
+      // Ignore unreadable entries.
+    }
+  }
+  return dirs;
+}
+
+function scanRuntimeAbiMismatch(dirs, expectedPythonAbi, fsModule) {
+  const foundAbis = new Set();
+  for (const dir of dirs) {
+    const scan = findForeignPythonAbiExtensions(dir, { expectedAbiTag: expectedPythonAbi, fsModule });
+    for (const abi of scan.foundAbis) {
+      foundAbis.add(abi);
+    }
+  }
+  return [...foundAbis].sort();
+}
+
 function getStatus({
   userDataDir,
   platform = process.platform,
@@ -244,6 +285,7 @@ function getStatus({
   lock = null,
   adapterId = null,
   device = null,
+  expectedPythonVersion = null,
 } = {}) {
   const target = resolveTarget({
     platform,
@@ -259,6 +301,9 @@ function getStatus({
       code: target.code || 'PARAKEET_SELECTION_UNAVAILABLE',
     });
   }
+  const expectedPythonAbi = pythonVersionToAbiTag(
+    expectedPythonVersion || (target.lock && target.lock.python) || SUPPORTED_PYTHON_VERSION,
+  );
   const records = componentRecords(target.lock);
   const modelPath = modelDir(userDataDir, target.artifactRevision);
   const runtimePath = runtimeDir(userDataDir, target.adapterId, target.lock.lockDigest);
@@ -266,21 +311,55 @@ function getStatus({
   const modelExists = fsModule.existsSync(modelPath);
   const runtimeExists = fsModule.existsSync(runtimePath);
   const vadExists = Boolean(vadPath && fsModule.existsSync(vadPath));
-  if (!modelExists && !runtimeExists && !vadExists) {
+  const obsoleteRuntimeDirs = listObsoleteRuntimeDirs(runtimePath, fsModule);
+  if (!modelExists && !runtimeExists && !vadExists && obsoleteRuntimeDirs.length === 0) {
     return publicStatus('not-installed', {
       adapterId: target.adapterId,
       downloadBytes: downloadTotalBytes(target.lock),
     });
+  }
+  if (runtimeExists) {
+    const activeAbiScan = findForeignPythonAbiExtensions(runtimePath, { expectedAbiTag: expectedPythonAbi, fsModule });
+    if (activeAbiScan.hasMismatch) {
+      return publicStatus('repair-required', {
+        adapterId: target.adapterId,
+        code: 'PARAKEET_ARTIFACT_INVALID',
+        installed: true,
+        abiMismatch: true,
+        expectedPythonAbi,
+        foundPythonAbis: activeAbiScan.foundAbis,
+        message: buildPythonAbiMismatchMessage({
+          addonName: 'Parakeet transcription runtime',
+          foundAbis: activeAbiScan.foundAbis,
+          expectedAbiTag: expectedPythonAbi,
+          repairGuidance: 'Use Repair in Settings to reinstall Parakeet for Python 3.13.',
+        }),
+      });
+    }
   }
   const modelOk = modelExists && inventoryMatches(modelPath, records.model, fsModule);
   const runtimeOk = runtimeExists && inventoryMatches(runtimePath, records.runtime, fsModule)
     && runtimeTreeMatches(runtimePath, target.lock, fsModule);
   const vadOk = !records.vad.length || (vadExists && inventoryMatches(vadPath, records.vad, fsModule));
   if (!modelOk || !runtimeOk || !vadOk) {
+    const obsoleteAbis = !runtimeExists && obsoleteRuntimeDirs.length > 0
+      ? scanRuntimeAbiMismatch(obsoleteRuntimeDirs, expectedPythonAbi, fsModule)
+      : [];
     return publicStatus('repair-required', {
       adapterId: target.adapterId,
       code: 'PARAKEET_ARTIFACT_INVALID',
       installed: true,
+      ...(obsoleteAbis.length > 0 ? {
+        abiMismatch: true,
+        expectedPythonAbi,
+        foundPythonAbis: obsoleteAbis,
+        message: buildPythonAbiMismatchMessage({
+          addonName: 'Parakeet transcription runtime',
+          foundAbis: obsoleteAbis,
+          expectedAbiTag: expectedPythonAbi,
+          repairGuidance: 'Use Repair in Settings to reinstall Parakeet for Python 3.13.',
+        }),
+      } : {}),
     });
   }
   const deviceRecord = readJson(path.join(runtimePath, DEVICE_RECORD), fsModule);
@@ -309,6 +388,26 @@ async function getComputeStatus(options = {}) {
   if (status.status !== 'ready') return status;
   const target = resolveTarget(options);
   const runtimePath = runtimeDir(options.userDataDir, target.adapterId, target.lock.lockDigest);
+  const expectedPythonAbi = pythonVersionToAbiTag(
+    options.expectedPythonVersion || (target.lock && target.lock.python) || SUPPORTED_PYTHON_VERSION,
+  );
+  const abiScan = findForeignPythonAbiExtensions(runtimePath, { expectedAbiTag: expectedPythonAbi, fsModule });
+  if (abiScan.hasMismatch) {
+    return publicStatus('repair-required', {
+      adapterId: target.adapterId,
+      code: 'PARAKEET_ARTIFACT_INVALID',
+      installed: true,
+      abiMismatch: true,
+      expectedPythonAbi,
+      foundPythonAbis: abiScan.foundAbis,
+      message: buildPythonAbiMismatchMessage({
+        addonName: 'Parakeet transcription runtime',
+        foundAbis: abiScan.foundAbis,
+        expectedAbiTag: expectedPythonAbi,
+        repairGuidance: 'Use Repair in Settings to reinstall Parakeet for Python 3.13.',
+      }),
+    });
+  }
   try {
     const runtimeFiles = verifyRuntimeTree(runtimePath, target.lock, fsModule);
     const groups = [

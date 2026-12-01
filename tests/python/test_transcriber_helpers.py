@@ -497,7 +497,7 @@ def test_mlx_lock_timeout_raises_helpful_runtime_error(monkeypatch):
     monkeypatch.setattr(service, '_get_download_lock_path', lambda: Path('/tmp/test-locks/whisper_mlx_model_small.lock'))
     monkeypatch.setattr('filelock.FileLock', DummyFileLock)
     monkeypatch.setattr('filelock.Timeout', DummyTimeout)
-    monkeypatch.setitem(__import__('sys').modules, 'lightning_whisper_mlx', types.SimpleNamespace())
+    monkeypatch.setitem(__import__('sys').modules, 'mlx_whisper', types.SimpleNamespace())
     monkeypatch.setitem(__import__('sys').modules, 'huggingface_hub', types.SimpleNamespace())
 
     with pytest.raises(RuntimeError, match='Timeout waiting for model download lock'):
@@ -777,7 +777,7 @@ def test_mlx_transcriber_get_model_info_reports_cache_and_repo(tmp_path, monkeyp
 
     info = service.get_model_info()
 
-    assert info['backend'] == 'lightning-whisper-mlx'
+    assert info['backend'] == 'mlx-whisper'
     assert info['model_key'] == 'large-v3'
     assert info['model_repo'] == 'mlx-community/whisper-large-v3-mlx'
     assert info['cache_dir'] == str(tmp_path / 'cache-root')
@@ -968,19 +968,19 @@ def test_mlx_transcriber_passes_requested_language_to_backend(tmp_path, monkeypa
     assert Path(captured['model_dir']).parts[-2:] == ('mlx_models', 'whisper-small-mlx')
 
 
-def test_mlx_transcriber_uses_safe_single_chunk_batch_size(monkeypatch):
+def test_mlx_transcriber_passes_local_model_dir_and_quiet_verbose(monkeypatch):
     service = cast(Any, MLXWhisperTranscriber(model_size='small', language='en'))
     captured = {}
 
-    def fake_transcribe_audio(audio_path, **kwargs):
+    def fake_transcribe(audio_path, **kwargs):
         captured['audio_path'] = audio_path
         captured.update(kwargs)
         return {'text': 'full transcript', 'segments': []}
 
     monkeypatch.setitem(
         __import__('sys').modules,
-        'lightning_whisper_mlx.transcribe',
-        types.SimpleNamespace(transcribe_audio=fake_transcribe_audio),
+        'mlx_whisper',
+        types.SimpleNamespace(transcribe=fake_transcribe),
     )
 
     result = service._transcribe_audio('/tmp/audio.opus')
@@ -989,15 +989,8 @@ def test_mlx_transcriber_uses_safe_single_chunk_batch_size(monkeypatch):
     assert captured['audio_path'] == '/tmp/audio.opus'
     assert captured['path_or_hf_repo'] == str(service.model_dir)
     assert captured['language'] == 'en'
-    assert captured['batch_size'] == 1
-
-
-def test_mlx_transcriber_allows_bounded_batch_size_override(monkeypatch):
-    monkeypatch.setenv('AVANEVIS_MLX_WHISPER_BATCH_SIZE', '64')
-
-    service = cast(Any, MLXWhisperTranscriber(model_size='small', language='en'))
-
-    assert service.batch_size == 16
+    assert captured['verbose'] is None
+    assert 'batch_size' not in captured
 
 
 def test_get_model_info_for_faster_whisper_includes_runtime_state():

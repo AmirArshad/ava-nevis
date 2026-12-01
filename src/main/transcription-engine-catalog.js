@@ -47,7 +47,7 @@ const MLX_MODEL_FILES = Object.freeze([
 const REQUIRED_WHEEL_HASHES = Object.freeze({
   [ADAPTERS.LINUX_CUDA]: Object.freeze({
     'onnx-asr': '5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a',
-    'onnxruntime-gpu': 'd76d1ac7a479ecc3ac54482eea4ba3b10d68e888a0f8b5f420f0bdf82c5eec59',
+    'onnxruntime-gpu': '1e8f75af5da07329d0c3a5006087f4051d8abd133b4be7c9bae8cdab7bea4c26',
     'nvidia-cublas-cu12': 'e4f53a8ca8c5d6e8c492d0d0a3d565ecb59a751b19cfdaa4f6da0ab2104c1702',
     'nvidia-cudnn-cu12': 'ce8603d4ea88d134be5a92c5e0833d513bea1ce0ee4bbc5d649fcb8718d51cbf',
     'nvidia-cuda-runtime-cu12': '25bba2dfb01d48a9b59ca474a1ac43c6ebf7011f1b0b8cc44f54eb6ac48a96c3',
@@ -55,7 +55,7 @@ const REQUIRED_WHEEL_HASHES = Object.freeze({
     'nvidia-cufft-cu12': 'c67884f2a7d276b4b80eb56a79322a95df592ae5e765cf1243693365ccab4e28',
     'nvidia-curand-cu12': '49b274db4780d421bd2ccd362e1415c13887c53c214f0d4b761752b8f9f6aa1e',
     'nvidia-nvjitlink-cu12': 'e3f1171dbdc83c5932a45f0f4c99180a70de9bd2718c1ab77d14104f6d7147f9',
-    numpy: '89cd468399cfd2504718f0ba50e410dca55a170b61a02ad92bb18c8a65186e93',
+    numpy: '824025655df929268bfe6b47ed91a00d14209a6f760847cf150be446829e1ce4',
     protobuf: '89f23aa53c24553a2416fd4fd1ec06f74fa42b14b546d8883128813f775bbfd2',
     flatbuffers: '7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4',
     packaging: 'd7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c',

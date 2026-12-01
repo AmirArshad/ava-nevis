@@ -3,7 +3,7 @@
 /**
  * Cross-platform wrapper for scripts/check_python_syntax.py.
  * Mirrors scripts/run-python-tests.js interpreter selection
- * (py -3.11 / python3.11 / python3).
+ * (py -3.13 / python3.13 / python3).
  */
 
 const { spawnSync } = require('node:child_process');
@@ -18,12 +18,12 @@ const winVenvPython = path.join(ROOT, '.venv', 'Scripts', 'python.exe');
 const candidates = process.platform === 'win32'
   ? [
     ...(fs.existsSync(winVenvPython) ? [{ command: winVenvPython, args: [SCRIPT] }] : []),
-    { command: 'py', args: ['-3.11', SCRIPT] },
+    { command: 'py', args: ['-3.13', SCRIPT] },
     { command: 'python', args: [SCRIPT] },
   ]
   : [
     ...(fs.existsSync(posixVenvPython) ? [{ command: posixVenvPython, args: [SCRIPT] }] : []),
-    { command: 'python3.11', args: [SCRIPT] },
+    { command: 'python3.13', args: [SCRIPT] },
     { command: 'python3', args: [SCRIPT] },
     { command: 'python', args: [SCRIPT] },
   ];
@@ -32,7 +32,7 @@ let lastFailure = null;
 
 function canStartInterpreter(candidate) {
   const probeArgs = candidate.command === 'py'
-    ? ['-3.11', '-c', 'import sys; print(sys.version)']
+    ? ['-3.13', '-c', 'import sys; print(sys.version)']
     : ['-c', 'import sys; print(sys.version)'];
   const probe = spawnSync(candidate.command, probeArgs, {
     stdio: 'ignore',
@@ -71,7 +71,7 @@ for (const candidate of candidates) {
   process.exit(result.status === null ? 1 : result.status);
 }
 
-console.error('No usable Python 3.11+ interpreter found for backend syntax check.');
+console.error('No usable Python 3.13+ interpreter found for backend syntax check.');
 if (lastFailure) {
   console.error(lastFailure.message || String(lastFailure));
 }

@@ -93,7 +93,7 @@ jobs:
       - name: Set up Python 3.11
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
+          python-version: "3.13"
 
       - name: Install Rust toolchain
         # dtolnay/rust-toolchain master as of 2026-11-03 (upstream revision update)

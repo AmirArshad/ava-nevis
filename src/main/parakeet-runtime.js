@@ -12,7 +12,7 @@ const DEFAULT_CHILD_CANCEL_GRACE_MS = 1500;
 // Neither flag wins when a ._pth file contains "import site": CPython applies
 // that line while building the path and command-line options cannot override it.
 // The Windows embeddable DLL is searched before the executable, so Whisper's
-// shared python311._pth still starts sitecustomize. Parakeet then uses a private
+// shared python313._pth still starts sitecustomize. Parakeet then uses a private
 // interpreter directory whose own ._pth files do not contain that line.
 const STARTUP_ISOLATION_FLAGS = ['-S', '-P'];
 
@@ -329,7 +329,7 @@ function stdlibCandidatesFromPyvenv(cfgPath, fsModule, pathModule) {
     return [];
   }
   const homeDir = homeMatch[1].trim();
-  const version = versionMatch ? versionMatch[1] : '3.11';
+  const version = versionMatch ? versionMatch[1] : '3.13';
   const parent = pathModule.dirname(homeDir);
   return [
     pathModule.join(homeDir, 'Lib'),
@@ -348,9 +348,12 @@ function discoverStdlibEntries(realExe, spawnExe, fsModule, pathModule) {
   ]);
   for (const exeDir of exeDirs) {
     const prefix = pathModule.dirname(exeDir);
+    addExistingStdlib(entries, seen, pathModule.join(prefix, 'lib', 'python3.13'), fsModule, pathModule);
     addExistingStdlib(entries, seen, pathModule.join(prefix, 'lib', 'python3.11'), fsModule, pathModule);
     addExistingStdlib(entries, seen, pathModule.join(prefix, 'Lib'), fsModule, pathModule);
     addExistingStdlib(entries, seen, pathModule.join(exeDir, 'Lib'), fsModule, pathModule);
+    addExistingStdlib(entries, seen, pathModule.join(exeDir, 'python313.zip'), fsModule, pathModule);
+    addExistingStdlib(entries, seen, pathModule.join(exeDir, 'python3.13.zip'), fsModule, pathModule);
     addExistingStdlib(entries, seen, pathModule.join(exeDir, 'python311.zip'), fsModule, pathModule);
     addExistingStdlib(entries, seen, pathModule.join(exeDir, 'python3.11.zip'), fsModule, pathModule);
     // Windows standalone Python keeps stdlib extensions under DLLs/ (added above)
@@ -374,7 +377,7 @@ function discoverStdlibEntries(realExe, spawnExe, fsModule, pathModule) {
 }
 
 function isolatedPthNames(executableName, siblingNames) {
-  const names = new Set(['python3.11._pth', 'python311._pth', 'python._pth']);
+  const names = new Set(['python3.13._pth', 'python313._pth', 'python._pth']);
   const stem = String(executableName || '').toLowerCase().endsWith('.exe')
     ? executableName.slice(0, -4)
     : executableName;
@@ -502,8 +505,8 @@ function resolveEmbeddedPythonPth(pythonExe, fsModule = fs, pathModule = path) {
   const dir = pathModule.dirname(pythonExe);
   const base = pathModule.basename(pythonExe);
   const stem = base.toLowerCase().endsWith('.exe') ? base.slice(0, -4) : base;
-  const names = ['python311._pth'];
-  if (stem && stem !== 'python311') {
+  const names = ['python313._pth'];
+  if (stem && stem !== 'python313') {
     names.push(`${stem}._pth`);
   }
   for (const name of names) {
@@ -703,7 +706,7 @@ function launchParakeetBootstrap({
 
 function windowsPthLines({ runtimeDir, backendDir } = {}) {
   return [
-    'python311.zip',
+    'python313.zip',
     '.',
     String(runtimeDir || ''),
     String(backendDir || ''),

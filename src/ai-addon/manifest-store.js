@@ -33,6 +33,11 @@ const {
   getManagedLinuxCudaRuntimeTarget,
 } = require('../main-process/cuda-runtime-helpers');
 const {
+  SUPPORTED_PYTHON_ABI_TAG,
+  buildPythonAbiMismatchMessage,
+  findForeignPythonAbiExtensions,
+} = require('../main-process/python-abi-helpers');
+const {
   buildContainedLinuxCudaLibraryPath,
   isWorldWritableMode,
   lstatRejectSymlink,
@@ -1111,6 +1116,11 @@ function doesDiarizationDependencyMarkerMatch(marker, artifact) {
     return false;
   }
 
+  const expectedPythonAbi = artifact.pythonAbi || SUPPORTED_PYTHON_ABI_TAG;
+  if (marker.pythonAbi !== expectedPythonAbi) {
+    return false;
+  }
+
   const expectedRequirements = normalizeMarkerStringList(artifact.pip?.requirements);
   const markerRequirements = normalizeMarkerStringList(marker.requirements);
   if (!areStringListsEqual(markerRequirements, expectedRequirements)) {
@@ -1139,23 +1149,47 @@ function checkDiarizationDependencyCache({
   const existsSync = bindFsMethod(fsModule, 'existsSync');
   const marker = artifact ? readDiarizationDependencyMarker({ userDataDir, artifact, fsModule }) : null;
   const hasSitePackages = Boolean(sitePackagesDir && existsSync && existsSync(sitePackagesDir));
-  const markerMatches = Boolean(hasSitePackages && doesDiarizationDependencyMarkerMatch(marker, artifact));
+  const expectedPythonAbi = (artifact && artifact.pythonAbi) || SUPPORTED_PYTHON_ABI_TAG;
+  const abiScan = hasSitePackages
+    ? findForeignPythonAbiExtensions(sitePackagesDir, { expectedAbiTag: expectedPythonAbi, fsModule })
+    : { hasMismatch: false, expectedAbiTag: expectedPythonAbi, foundAbis: [], sampleFiles: [] };
+  const markerAbiMismatch = Boolean(hasSitePackages && marker && marker.pythonAbi !== expectedPythonAbi);
+  const abiMismatch = Boolean(hasSitePackages && (abiScan.hasMismatch || markerAbiMismatch));
+  const markerMatches = Boolean(hasSitePackages && !abiMismatch && doesDiarizationDependencyMarkerMatch(marker, artifact));
   const installed = Boolean(hasSitePackages && markerMatches);
-  const partial = Boolean(dependencyDir && existsSync && existsSync(dependencyDir) && !installed);
+  const partial = Boolean(((dependencyDir && existsSync && existsSync(dependencyDir)) || abiMismatch) && !installed);
   const supersededInstall = Boolean(artifact && !hasSitePackages
     && hasSupersededDiarizationDependencyInstall({ userDataDir, artifact, fsModule }));
   const staleInstall = Boolean(((hasSitePackages && marker && !markerMatches) || supersededInstall) && !validationError);
+  const foundPythonAbis = abiScan.foundAbis.length > 0
+    ? abiScan.foundAbis
+    : markerAbiMismatch
+      ? [marker.pythonAbi || 'cp311']
+      : [];
+  const abiMismatchReason = abiMismatch
+    ? buildPythonAbiMismatchMessage({
+      addonName: 'Speaker identification dependencies',
+      foundAbis: foundPythonAbis,
+      expectedAbiTag: expectedPythonAbi,
+      repairGuidance: 'Disable and remove speaker identification setup, then enable it again to reinstall for Python 3.13.',
+    })
+    : null;
 
   return {
     supported: Boolean(artifact),
     installed,
     partial,
     valid: installed && !validationError,
-    validationStatus: validationError ? 'error' : installed ? 'ready' : 'notConfigured',
+    abiMismatch,
+    expectedPythonAbi,
+    foundPythonAbis,
+    validationStatus: validationError || abiMismatch ? 'error' : installed ? 'ready' : 'notConfigured',
     reason: validationError
-      || (installed ? null : staleInstall
-        ? 'Speaker identification dependencies are out of date. Disable and remove speaker identification setup, then enable it again.'
-        : 'Speaker identification dependencies are not installed.'),
+      || (installed ? null : abiMismatch
+        ? abiMismatchReason
+        : staleInstall
+          ? 'Speaker identification dependencies are out of date. Disable and remove speaker identification setup, then enable it again.'
+          : 'Speaker identification dependencies are not installed.'),
     artifact,
     artifactId: artifact && artifact.id,
     dependencyDir,

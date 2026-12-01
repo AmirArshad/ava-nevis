@@ -7,7 +7,7 @@ const script = path.join(__dirname, 'benchmark_finalization.py');
 const forwarded = process.argv.slice(2);
 const candidates = process.platform === 'win32'
   ? [
-    { command: 'py', args: ['-3.11', script, ...forwarded] },
+    { command: 'py', args: ['-3.13', script, ...forwarded] },
     { command: 'python', args: [script, ...forwarded] },
   ]
   : [

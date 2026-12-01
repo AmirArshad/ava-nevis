@@ -29,26 +29,14 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     ignore:
-      # Python 3.11 ceilings (packaged runtime stays 3.11 until the 3.13
-      # qualification lands; see docs/development/DEPENDENCY_MAINTENANCE_2026-10.md).
-      # Revisit every ceiling below as part of that migration.
-      - dependency-name: numpy
-        versions: [">=2.5"]       # 2.5 requires Python >=3.12
-      - dependency-name: scipy
-        versions: [">=1.18"]      # 1.18 requires Python >=3.12
       - dependency-name: av
-        versions: [">=19"]        # PyAV 19 drops Python 3.11
-      - dependency-name: networkx
-        versions: [">=3.7"]       # 3.7 requires Python >=3.12
+        versions: [">=19"]        # PyAV 19 removes av.open(metadata_errors=...) used by faster-whisper==1.2.1
       - dependency-name: librosa
         versions: [">=1"]
       - dependency-name: huggingface-hub
         versions: [">=2"]         # 2.x API migration is not qualified for the app
       - dependency-name: mpmath
         versions: [">=1.4"]       # sympy requires mpmath <1.4
-      # lightning-whisper-mlx pins tiktoken==0.3.3. Review by 2027-01-31 or
-      # when lightning-whisper-mlx is replaced.
-      - dependency-name: tiktoken
       - dependency-name: "pyobjc*"
         update-types:
           - version-update:semver-major

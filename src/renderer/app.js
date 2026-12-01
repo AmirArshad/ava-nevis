@@ -9437,7 +9437,7 @@ async function checkGPUStatus() {
           }
           gpuValue2.classList.add('warning');
           gpuValue3.textContent = cudaInfo.pythonSupportedForInstall === false && cudaInfo.pythonVersion
-            ? `Requires Python 3.11 (current: ${cudaInfo.pythonVersion})`
+            ? `Requires Python 3.13 (current: ${cudaInfo.pythonVersion})`
             : '~1 GB';
           if (gpuValue4) {
             const diagnostics = [];

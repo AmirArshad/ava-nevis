@@ -16,6 +16,9 @@ const {
   resolveModelId,
 } = require('../ai-addon-state');
 const {
+  SUPPORTED_PYTHON_ABI_TAG,
+} = require('../main-process/python-abi-helpers');
+const {
   TOKEN_KEYS,
   deleteAiAddonToken,
   getAiAddonToken,
@@ -1001,6 +1004,7 @@ async function installDiarizationDependencies({
     artifactId: artifact.id,
     package: artifact.package,
     version: artifact.version,
+    pythonAbi: artifact.pythonAbi || SUPPORTED_PYTHON_ABI_TAG,
     requirements: artifact.pip.requirements,
     sourceArtifacts: (artifact.pip.sourceArtifacts || []).map((sourceArtifact) => ({
       package: sourceArtifact.package,

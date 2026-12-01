@@ -29,25 +29,25 @@ def test_windows_pth_ignores_ambient_pythonpath(tmp_path: Path):
     backend = tmp_path / "backend"
     runtime.mkdir()
     backend.mkdir()
-    pth = tmp_path / "python311._pth"
-    pth.write_text("python311.zip\n.\n../dist-packages\nimport site\n", encoding="utf-8")
+    pth = tmp_path / "python313._pth"
+    pth.write_text("python313.zip\n.\n../dist-packages\nimport site\n", encoding="utf-8")
     ambient = str(tmp_path / "evil-ambient")
     paths = build_isolated_sys_path(
         runtime_dir=str(runtime),
         backend_dir=str(backend),
         pth_file=str(pth),
         current_path=[
-            "/usr/lib/python3.11",
+            "/usr/lib/python3.13",
             str(tmp_path / "other" / "site-packages"),
             "/usr/lib/python3/dist-packages",
             str(tmp_path / "ambient-modules"),
         ],
         ambient_pythonpath=ambient,
-        stdlib_paths=["/usr/lib/python3.11"],
+        stdlib_paths=["/usr/lib/python3.13"],
     )
     assert str(runtime.resolve()) in paths
     assert str(backend.resolve()) in paths
-    assert "/usr/lib/python3.11" in paths
+    assert "/usr/lib/python3.13" in paths
     assert ambient not in paths
     assert str(tmp_path / "ambient-modules") not in paths
     assert all("site-packages" not in entry and "dist-packages" not in entry for entry in paths)
@@ -62,11 +62,11 @@ def test_isolated_path_does_not_keep_ambient_sys_path(tmp_path: Path):
     paths = build_isolated_sys_path(
         runtime_dir=str(runtime),
         backend_dir=str(backend),
-        current_path=[str(ambient), "/usr/lib/python3/dist-packages", "/usr/lib/python3.11"],
-        stdlib_paths=["/usr/lib/python3.11", "/usr/lib/python3/dist-packages"],
+        current_path=[str(ambient), "/usr/lib/python3/dist-packages", "/usr/lib/python3.13"],
+        stdlib_paths=["/usr/lib/python3.13", "/usr/lib/python3/dist-packages"],
         ambient_pythonpath=str(ambient),
     )
-    assert paths == [str(runtime.resolve()), str(backend.resolve()), "/usr/lib/python3.11"]
+    assert paths == [str(runtime.resolve()), str(backend.resolve()), "/usr/lib/python3.13"]
 
 
 class _FakeArray:

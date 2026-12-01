@@ -1626,18 +1626,18 @@ test('buildPythonModuleArgs builds generic backend module entrypoints', () => {
 
 
 test('parsePythonVersion supports CUDA installer runtime checks', () => {
-  assert.deepEqual(parsePythonVersion('Python 3.11.9'), {
+  assert.deepEqual(parsePythonVersion('Python 3.13.18'), {
     major: 3,
-    minor: 11,
-    patch: 9,
-    version: '3.11.9',
+    minor: 13,
+    patch: 18,
+    version: '3.13.18',
   });
   assert.equal(parsePythonVersion('not python'), null);
-  assert.equal(isSupportedCudaInstallPythonVersion(parsePythonVersion('Python 3.11.9')), true);
-  assert.equal(isSupportedCudaInstallPythonVersion(parsePythonVersion('Python 3.13.2')), false);
+  assert.equal(isSupportedCudaInstallPythonVersion(parsePythonVersion('Python 3.13.18')), true);
+  assert.equal(isSupportedCudaInstallPythonVersion(parsePythonVersion('Python 3.11.9')), false);
   assert.match(
-    buildUnsupportedCudaPythonMessage('Python 3.13.2'),
-    /requires AvaNevis' supported Python 3\.11 runtime/,
+    buildUnsupportedCudaPythonMessage('Python 3.11.9'),
+    /requires AvaNevis' supported Python 3\.13 runtime/,
   );
 });
 
@@ -2088,7 +2088,7 @@ test('Python site-packages candidates support Windows Python layouts', () => {
     [
       path.join('C:', 'App', 'python', 'Lib', 'site-packages'),
       path.join('C:', 'venv', 'Lib', 'site-packages'),
-      path.join('C:', 'Users', 'Name', 'AppData', 'Roaming', 'Python', 'Python311', 'site-packages'),
+      path.join('C:', 'Users', 'Name', 'AppData', 'Roaming', 'Python', 'Python313', 'site-packages'),
     ],
   );
   assert.deepEqual(getPythonSitePackagesCandidates({ platform: 'darwin' }), []);

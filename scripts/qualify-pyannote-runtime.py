@@ -12,7 +12,7 @@ extension loading and GPU kernels -- not diarization accuracy.
 
 --resolve-only resolves the same closure with `pip install --dry-run --report`
 and audits it without installing or running the smoke, for CI on runners
-without a GPU. Run either mode with a Python 3.11 interpreter on the matching
+without a GPU. Run either mode with a Python 3.13 interpreter on the matching
 host OS so environment markers resolve as they do in the app.
 
 Exit codes: 0 clean, 1 audit findings, 2 audit did not run, 3 smoke failed,
