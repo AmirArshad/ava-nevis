@@ -354,7 +354,7 @@ test('packaged buildPythonEnv isolates PYTHONPATH and disables user site', () =>
 
     const extra = path.join(os.tmpdir(), 'avanevis-managed-site');
     const withExtra = runtime.buildPythonEnv({ PYTHONPATH: extra });
-    assert.equal(withExtra.PYTHONPATH.startsWith(`${extra}${path.delimiter}`), true);
+    assert.equal(withExtra.PYTHONPATH.startsWith(`${extra}:`), true);
     assert.equal(withExtra.PYTHONPATH.includes('hostile-pythonpath'), false);
   } finally {
     if (previousResources === undefined) {

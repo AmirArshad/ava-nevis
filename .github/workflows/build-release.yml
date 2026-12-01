@@ -66,7 +66,7 @@ jobs:
               dist/latest.yml
             artifact-name: avanevis-installer-windows
           - os: macOS
-            runner: macos-15 # Apple Silicon
+            runner: macos-26 # Apple Silicon
             rust-target: aarch64-apple-darwin
             build-script: npm run build:mac
             artifact-path: |
