@@ -291,7 +291,7 @@ jobs:
         with:
           name: ${{ matrix.artifact-name }}
           path: ${{ matrix.artifact-path }}
-          retention-days: 30
+          retention-days: 1
           if-no-files-found: error
 
   stage-release-legal:
@@ -314,7 +314,7 @@ jobs:
           name: release-legal
           path: release-legal/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
 
   publish-release:
     name: Publish GitHub Release
