@@ -49,10 +49,10 @@ Archive expansion uses measured pin metadata where available. Unqualified workin
 memory estimates are advisory. An unknown reading permits an explicit setup test
 on a supported runtime.
 
-Catalog models with pinned artifacts can use setup and Chat on supported
-platforms after local device and runtime checks. Maintainer hardware results
-record which configurations have been tested. Summary language eligibility
-requires separate qualification. Unified stock `llama.cpp` `b12631` runtime
+Catalog models with pinned artifacts can use setup, Summaries, and Chat on
+supported platforms (`win32/x64`, `darwin/arm64`, `linux/x64`) after local
+device and runtime checks. Maintainer hardware results record which
+configurations have been tested. Unified stock `llama.cpp` `b12631` runtime
 artifacts (`B12631_SUMMARY_RUNTIME_ARTIFACTS` in `src/ai-addon-state.js`) back
 Inkling 2 Mini, Bonsai 2 (`9B` `Q2_0`), Bonsai 2.5 (`27B` `Q2_0`), macOS and Linux Gemma 4, and v3.2 peer models; the
 audited Linux CUDA 12.8 `b12631` archive has no `libnccl.so.2` dependency and
@@ -63,7 +63,8 @@ older runtimes.
 **Check this device** reads the local machine before download. It probes current
 free GPU memory where the NVIDIA device can be identified (using a 10 s
 `nvidia-smi` timeout without 30 s negative caching on probe error on Windows and
-Linux, and `parseNvidiaMemory` supporting comma-separated `CUDA_VISIBLE_DEVICES`)
+Linux, `PATH` fallback on both platforms, and `parseNvidiaMemory` supporting
+comma-separated `CUDA_VISIBLE_DEVICES` and WDDM `[N/A]`/`[Not Supported]` free-memory readings)
 and reports host RAM separately on discrete GPUs. CUDA memory estimates use model weights and context
 headroom. A measured Linux CUDA allocation raises that estimate when available.
 Apple Silicon reports one unified pool and uses its measured model
@@ -72,8 +73,12 @@ is a snapshot. Discrete-GPU host RAM has no qualified per-model minimum. Fit
 classification separates `fits`, `likely_fits`, `tight`, `needs_more_memory`,
 `unknown`, `runtime_checking`, `runtime_needed`, and `unavailable`; discrete
 GPU tier checks apply a `0.94` nominal-VRAM tolerance so nominal cards (such as
-12 GiB GPUs reporting `12,282 MiB`) satisfy their nominal recommendation. An
-inconclusive hardware reading (`unknown`) leaves explicit setup available. Linux
+12 GiB GPUs reporting `12,282 MiB`) satisfy their nominal recommendation. Only
+total hardware memory shortfalls (`total < minimumRuntimeBytes` on discrete GPUs
+or exceeding `macSafeLimit` on Apple Silicon) hard-block download/setup as
+`needs_more_memory`; transient low free VRAM caused by external GPU apps when
+total VRAM is sufficient reports non-blocking `tight` advisory guidance instead.
+An inconclusive hardware reading (`unknown`) leaves explicit setup available. Linux
 refreshes its managed CUDA status on the resource queue for this check and
 reports resident local-model occupancy so low free VRAM caused by AvaNevis's own
 loaded model is distinguished from hardware insufficiency. `setup-summary-model`,

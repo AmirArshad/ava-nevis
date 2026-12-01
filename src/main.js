@@ -300,7 +300,7 @@ async function getSummaryDeviceMemory({ live = false, fresh = false } = {}) {
       ]
       : ['/usr/bin/nvidia-smi', '/usr/local/bin/nvidia-smi', '/opt/cuda/bin/nvidia-smi'];
     const executable = candidates.find((candidate) => candidate && fs.existsSync(candidate))
-      || (process.platform === 'linux' ? 'nvidia-smi' : null);
+      || (process.platform === 'win32' ? 'nvidia-smi.exe' : (process.platform === 'linux' ? 'nvidia-smi' : null));
     if (!executable) {
       summaryDeviceMemorySnapshot = null;
       summaryDeviceMemoryReadAt = Date.now();

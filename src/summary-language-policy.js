@@ -1,8 +1,7 @@
 'use strict';
 
-// Keep this matrix aligned with backend/summaries/summary_language.py and the
-// bounded checks recorded in the model qualification documents.
-const SUMMARY_LANGUAGE_POLICY_VERSION = 'summary-language-v4';
+// Keep this matrix aligned with backend/summaries/summary_language.py.
+const SUMMARY_LANGUAGE_POLICY_VERSION = 'summary-language-v5';
 const SUMMARY_LANGUAGE_NAMES = Object.freeze({
   en: 'English', es: 'Spanish', fr: 'French', de: 'German',
   zh: 'Chinese', ja: 'Japanese', it: 'Italian', pa: 'Panjabi',
@@ -20,9 +19,7 @@ function getSummaryLanguagePolicy(modelId, platform, arch) {
     || (platform === 'darwin' && arch === 'arm64')
     || (platform === 'linux' && arch === 'x64');
   const chatReady = supportedRuntime && CHAT_MODELS.has(modelId);
-  const gemmaEnglish = platform === 'darwin' && ['gemma-4-e4b', 'gemma-4-12b'].includes(modelId);
-  const languages = chatReady && modelId === 'qwen3.5-9b-q4-k-m' ? Object.keys(SUMMARY_LANGUAGE_NAMES)
-    : chatReady && gemmaEnglish ? ['en'] : [];
+  const languages = chatReady ? Object.keys(SUMMARY_LANGUAGE_NAMES) : [];
   return {
     version: SUMMARY_LANGUAGE_POLICY_VERSION,
     modelId,

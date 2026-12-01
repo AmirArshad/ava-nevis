@@ -28,14 +28,17 @@ test('nominal NVIDIA tiers tolerate reported VRAM below the advertised capacity'
   }
 });
 
-test('fit distinguishes unreadable, tight, and insufficient memory', () => {
+test('fit distinguishes unreadable, tight, transient low free VRAM, and insufficient total memory', () => {
   assert.equal(fit(null).status, 'unknown');
   const tight = fit({ totalBytes: 10 * GiB, availableBytes: 9 * GiB });
   assert.equal(tight.status, 'tight');
   assert.equal(tight.blocked, false);
+  const transientLowFree = fit({ totalBytes: 12 * GiB, availableBytes: 0 });
+  assert.equal(transientLowFree.status, 'tight');
+  assert.equal(transientLowFree.blocked, false);
+  assert.match(transientLowFree.reason, /other apps are using the GPU/i);
   for (const device of [
     { totalBytes: 7 * GiB },
-    { totalBytes: 12 * GiB, availableBytes: 0 },
     { totalBytes: 7 * GiB, availableBytes: 0, residentModelId: 'qwen' },
   ]) {
     const insufficient = fit(device);
@@ -44,14 +47,17 @@ test('fit distinguishes unreadable, tight, and insufficient memory', () => {
   }
 });
 
-test('measured Linux CUDA allocations raise the estimated VRAM floor', () => {
+test('measured Linux CUDA allocations raise the estimated VRAM floor without hard-blocking transient low free VRAM', () => {
   const device = { totalBytes: 12282 * MiB, availableBytes: 9000 * MiB };
   assert.equal(fit(device).blocked, false);
   const assessment = fit(device, { gpu: 12, minLinuxCudaRuntimeBytes: 9306 * MiB });
   assert.equal(assessment.minimumRuntimeBytes, 9306 * MiB);
-  assert.equal(assessment.status, 'needs_more_memory');
-  assert.equal(assessment.blocked, true);
+  assert.equal(assessment.status, 'tight');
+  assert.equal(assessment.blocked, false);
   assert.equal(fit(device, { gpu: 12, minLinuxCudaRuntimeBytes: 1 }).minimumRuntimeBytes, fit(device).minimumRuntimeBytes);
+  const smallerGpu = fit({ totalBytes: 9000 * MiB, availableBytes: 8500 * MiB }, { gpu: 12, minLinuxCudaRuntimeBytes: 9306 * MiB });
+  assert.equal(smallerGpu.status, 'needs_more_memory');
+  assert.equal(smallerGpu.blocked, true);
 });
 
 test('the 48 GiB Apple Silicon fit check admits the peers and Inkling', () => {
@@ -175,4 +181,12 @@ test('NVIDIA parsing skips noise and selects one valid adapter', () => {
     '1, GPU-bbb222, 12282, 12000',
   ].join('\n');
   assert.deepEqual(parseNvidiaMemory(uuidPrefixOutput, 'GPU-a,GPU-b'), large);
+  assert.deepEqual(parseNvidiaMemory('0, GPU-wddm, 12282, [N/A]'), {
+    totalBytes: 12282 * MiB,
+    availableBytes: null,
+  });
+  assert.deepEqual(parseNvidiaMemory('0, GPU-wddm, 12282, [Not Supported]'), {
+    totalBytes: 12282 * MiB,
+    availableBytes: null,
+  });
 });

@@ -45,7 +45,7 @@ test('a Windows launcher can be replaced only after its named job is released', 
   assert.equal(slot.hasOutstandingProcess(), false);
 });
 
-test('device fit blocks low free VRAM and keeps a below-recommended fit advisory', () => {
+test('device fit keeps low free VRAM and below-recommended fit advisory while blocking total VRAM shortfalls', () => {
   const inputs = {
     model: { memoryGuidance: { gpu: 8 } }, artifact: { estimatedSizeBytes: 4 * 1024 ** 3 },
     availability: { supported: true }, runtimeArtifact: {}, platform: 'linux',
@@ -59,7 +59,11 @@ test('device fit blocks low free VRAM and keeps a below-recommended fit advisory
   const fit = getSummaryModelFit({ ...inputs, deviceMemory: parseNvidiaMemory(oneGpu) });
   assert.equal(fit.status, 'tight');
   assert.equal(fit.blocked, false);
-  const blocked = getSummaryModelFit({ ...inputs, deviceMemory: parseNvidiaMemory('0, GPU-a, 8192, 0') });
+  const transientLowFree = getSummaryModelFit({ ...inputs, deviceMemory: parseNvidiaMemory('0, GPU-a, 8192, 0') });
+  assert.equal(transientLowFree.status, 'tight');
+  assert.equal(transientLowFree.blocked, false);
+  const blocked = getSummaryModelFit({ ...inputs, deviceMemory: parseNvidiaMemory('0, GPU-a, 4096, 4096') });
+  assert.equal(blocked.status, 'needs_more_memory');
   assert.equal(blocked.blocked, true);
 });
 
@@ -91,7 +95,8 @@ test('device fit enforces 32k runtime memory floor and macOS unified headroom', 
   });
   assert.notEqual(gpuFit('gemma-4-12b', 16384, 16384).minimumRuntimeBytes, gemma12On8G.minimumRuntimeBytes);
   assert.equal(gpuFit('gemma-4-e4b', 4800, 4800).blocked, true);
-  assert.equal(gpuFit('gemma-4-e4b', 8192, 4800).blocked, true);
+  assert.equal(gpuFit('gemma-4-e4b', 8192, 4800).blocked, false);
+  assert.equal(gpuFit('gemma-4-e4b', 8192, 4800).status, 'tight');
   assert.equal(gpuFit('gemma-4-e4b', 8192, 6000).blocked, false);
 });
 

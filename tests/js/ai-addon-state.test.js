@@ -569,8 +569,9 @@ test('catalog excludes legacy qwen3-14b placeholder and keeps features.summary s
 });
 
 test('Bonsai 2 and v3.2 peer models pin immutable HF artifacts on shared b12631 with tier metadata and reasoning-off flags', () => {
-  const { SUMMARY_LANGUAGE_POLICY_VERSION, getSummaryLanguagePolicy } = require('../../src/summary-language-policy');
-  assert.equal(SUMMARY_LANGUAGE_POLICY_VERSION, 'summary-language-v4');
+  const { SUMMARY_LANGUAGE_POLICY_VERSION, SUMMARY_LANGUAGE_NAMES, getSummaryLanguagePolicy } = require('../../src/summary-language-policy');
+  assert.equal(SUMMARY_LANGUAGE_POLICY_VERSION, 'summary-language-v5');
+  const allLanguages = Object.keys(SUMMARY_LANGUAGE_NAMES);
 
   const expectedPeers = [
     {
@@ -649,14 +650,14 @@ test('Bonsai 2 and v3.2 peer models pin immutable HF artifacts on shared b12631 
       assert.equal(artifact.llamaCpp.version, 'b12631');
       assert.equal(artifact.llamaCpp.commit, runtime.commit);
       const policy = getSummaryLanguagePolicy(spec.id, platform, arch);
-      assert.equal(policy.version, 'summary-language-v4');
+      assert.equal(policy.version, 'summary-language-v5');
       assert.equal(policy.chatReady, true);
-      assert.deepEqual(policy.languages, []);
+      assert.deepEqual(policy.languages, allLanguages);
     }
   }
   const inklingPolicy = getSummaryLanguagePolicy('inkling-2-mini', 'darwin', 'arm64');
   assert.equal(inklingPolicy.chatReady, true);
-  assert.deepEqual(inklingPolicy.languages, []);
+  assert.deepEqual(inklingPolicy.languages, allLanguages);
   assert.equal(getSummaryLanguagePolicy('inkling-2-mini', 'darwin', 'x64').chatReady, false);
   assert.equal(getSummaryLanguagePolicy('unknown', 'linux', 'x64').chatReady, false);
 });

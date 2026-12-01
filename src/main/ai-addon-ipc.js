@@ -352,8 +352,7 @@ function createAiAddonIpc(deps) {
   function isFitBlockedSolelyByLowAvailableVram(fit) {
     return Boolean(
       fit
-      && fit.blocked === true
-      && fit.status === 'needs_more_memory'
+      && fit.blocked !== true
       && fit.memoryType !== 'unified memory'
       && fit.minimumRuntimeBytes != null
       && fit.totalMemoryBytes != null

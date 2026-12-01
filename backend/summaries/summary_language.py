@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 
 from .templates import get_template
 
-LANGUAGE_POLICY_VERSION = "summary-language-v4"
+LANGUAGE_POLICY_VERSION = "summary-language-v5"
 # A model-estimated share is approximate. Require a clear majority, rather than
 # treating language identity confidence as evidence that mixed input is dominant.
 INPUT_MIN_LANGUAGE_SHARE = 0.6
@@ -29,18 +29,21 @@ LANGUAGE_NAMES = {
     "hi": "Hindi", "ko": "Korean", "pt": "Portuguese",
 }
 
+CHAT_MODELS = frozenset({
+    "qwen3.5-9b-q4-k-m", "qwen3.5-4b-q4-k-m", "gemma-4-e4b", "gemma-4-12b",
+    "bonsai-2-9b-q2-0", "bonsai-2-27b-q2-0", "bonsai-2.5-27b-q2-0", "ministral-3-14b",
+    "gemma-4-26b-a4b", "qwen3.8-27b", "inkling-2-mini",
+})
+
 
 class SummaryLanguageError(ValueError):
     """Language mismatch or insufficient evidence; never a runtime repair error."""
 
 
 def is_model_language_supported(model_id, language, platform=None, arch=None):
-    # Match src/summary-language-policy.js and the recorded platform qualification.
-    if model_id == "qwen3.5-9b-q4-k-m":
-        return ((platform, arch) in ((None, None), ("win32", "x64"), ("darwin", "arm64"), ("linux", "x64"))
-                and language in LANGUAGE_NAMES)
-    return ((platform, arch) == ("darwin", "arm64") and language == "en"
-            and model_id in ("gemma-4-e4b", "gemma-4-12b"))
+    # Match src/summary-language-policy.js.
+    supported_runtime = (platform, arch) in ((None, None), ("win32", "x64"), ("darwin", "arm64"), ("linux", "x64"))
+    return supported_runtime and model_id in CHAT_MODELS and language in LANGUAGE_NAMES
 
 
 def language_instruction(language):

@@ -16,17 +16,18 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
 
-test('checked language policy retains product languages and rejects replacements and unsupported runtimes', () => {
+test('checked language policy unlocks product languages for all chat-ready models and rejects unknown/unsupported runtimes', () => {
   assert.deepEqual(policy.languages, ['en', 'es', 'fr', 'de', 'zh', 'ja', 'it', 'pa', 'hi', 'ko', 'pt']);
   assert.equal(policy.languages.includes('fa'), false);
-  for (const id of ['unknown', 'qwen3.5-4b-q4-k-m', 'qwen3-14b-q4-k-m']) {
+  for (const id of ['unknown', 'qwen3-14b-q4-k-m']) {
     assert.deepEqual(getSummaryLanguagePolicy(id, 'win32', 'x64').languages, []);
   }
   assert.deepEqual(getSummaryLanguagePolicy(modelId, 'darwin', 'x64').languages, []);
   assert.deepEqual(getSummaryLanguagePolicy(modelId, 'linux', 'x64').languages, policy.languages);
-  for (const id of ['gemma-4-e4b', 'gemma-4-12b']) {
-    assert.deepEqual(getSummaryLanguagePolicy(id, 'darwin', 'arm64').languages, ['en']);
-    assert.deepEqual(getSummaryLanguagePolicy(id, 'linux', 'x64').languages, []);
+  for (const id of ['qwen3.5-4b-q4-k-m', 'gemma-4-e4b', 'gemma-4-12b', 'bonsai-2.5-27b-q2-0', 'inkling-2-mini']) {
+    for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64']]) {
+      assert.deepEqual(getSummaryLanguagePolicy(id, platform, arch).languages, policy.languages);
+    }
   }
 });
 

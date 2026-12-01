@@ -71,18 +71,22 @@ function getSummaryModelFit({ model, artifact, availability, runtimeArtifact, de
         true,
       );
     }
-  } else if (minimumRuntimeBytes && (total < minimumRuntimeBytes || (lowFreeVram && !residentModelId))) {
+  } else if (minimumRuntimeBytes && total < minimumRuntimeBytes) {
     return result(
       'needs_more_memory',
-      total < minimumRuntimeBytes
-        ? 'Needs more graphics memory than this GPU has. Choose a smaller model.'
-        : 'Not enough free graphics memory right now. Close other GPU apps, click Free memory, or choose a smaller model.',
+      'Needs more graphics memory than this GPU has. Choose a smaller model.',
       true,
     );
   }
   const retryAfterUnload = lowFreeVram && residentModelId
     ? 'Unload the model in memory and check again to confirm how much graphics memory is free.'
     : null;
+  const externalLowFreeVram = lowFreeVram && !residentModelId
+    ? 'Graphics memory is currently low because other apps are using the GPU. You can still download this model, or close other GPU apps before running Check setup.'
+    : null;
+  if (externalLowFreeVram) {
+    return result('tight', externalLowFreeVram);
+  }
   if (workingMemoryBytes && total < effectiveRecommendedBytes) {
     return result('tight', retryAfterUnload || `Below the recommended ${memoryType} for this model. Use Check setup to test it.`);
   }
@@ -106,10 +110,16 @@ function parseNvidiaMemory(output, visibleDevices) {
     const columns = row.split(',').map((part) => part.trim());
     if (columns.length !== 4) continue;
     const [index, uuid, total, free] = columns;
-    if (!/^\d+$/.test(index) || !uuid || !/^\d+$/.test(total) || !/^\d+$/.test(free)) continue;
+    if (!/^\d+$/.test(index) || !uuid || !/^\d+$/.test(total)) continue;
     const totalBytes = Number(total) * MiB;
-    const availableBytes = Number(free) * MiB;
-    if (!Number.isSafeInteger(totalBytes) || totalBytes <= 0 || availableBytes > totalBytes) continue;
+    if (!Number.isSafeInteger(totalBytes) || totalBytes <= 0) continue;
+    let availableBytes = null;
+    if (/^\d+$/.test(free)) {
+      availableBytes = Number(free) * MiB;
+      if (!Number.isSafeInteger(availableBytes) || availableBytes > totalBytes) continue;
+    } else if (!/^\[(?:N\/A|Not Supported)\]$/i.test(free)) {
+      continue;
+    }
     devices.push({ index, uuid, totalBytes, availableBytes });
   }
   const selector = typeof visibleDevices === 'string' ? visibleDevices.trim() : '';

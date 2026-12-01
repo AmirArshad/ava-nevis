@@ -3735,7 +3735,8 @@ test('summary removal returns status using supplied Linux CUDA and device memory
     deviceMemory: { totalBytes: 16 * 1024 ** 3, availableBytes: 1024 },
   });
   const fit = status.summaryLibrary.models.find((model) => model.modelId === 'qwen3.5-9b-q4-k-m').fit;
-  assert.equal(fit.status, 'needs_more_memory');
+  assert.equal(fit.status, 'tight');
+  assert.equal(fit.blocked, false);
   assert.equal(fit.availableMemoryBytes, 1024);
   assert.equal(status.features.summary.availability.supported, true);
 });
