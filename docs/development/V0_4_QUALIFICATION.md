@@ -114,18 +114,18 @@ After aligning Python `3.13.18+20261124`, Electron `46.0.0-alpha.15`, Rust `1.10
 
 | Platform | Qualified so far | Remaining open qualification |
 |---|---|---|
-| **Windows x64** (`win32/x64`, RTX 4070) | Rust `1.100.1` + Speakrs `0.8.1` CUDA; Python `3.13.18` / `cp313` migration & ABI guards; ONNX Runtime `1.32.0` ETW + Silero VAD; post-`d42a63d` local RTX 4070 re-qualification (`windows-cuda12-cp313-v2`, `v1`→`v2` Repair, Parakeet `numpy 2.5.5`/`packaging 26.4`, Pyannote `certifi==2026.11.20` split CUDA, Speakrs CUDA) | Commit/push & run hosted `CI - Tests & Validation` (`qualify_installers=true`) for final commit SHA + unsigned NSIS installer verification; Windows 10 + Authenticode signing |
+| **Windows x64** (`win32/x64`, RTX 4070) | Rust `1.100.1` + Speakrs `0.8.1` CUDA; Python `3.13.18` / `cp313` migration & ABI guards; ONNX Runtime `1.32.0` ETW + Silero VAD; post-`d42a63d` RTX 4070 hardware re-qualification (`windows-cuda12-cp313-v2`, `v1`→`v2` Repair, Parakeet `numpy 2.5.5`/`packaging 26.4`, Pyannote `certifi==2026.11.20` split CUDA, Speakrs CUDA) + hosted Windows CI & unsigned NSIS installer (`b520e32`) | Windows 10 + Authenticode signing (hosted `macos-15` CI jobs in run `46695665705` also remain open after runner queue cancellation) |
 | **macOS arm64** (`darwin/arm64`) | Rust `1.100.1` + Speakrs `0.8.1` CoreML at commit `4137892` (prior to Python `3.13` & `mlx-whisper` changes) | Full Python `3.13.18` / `cp313` qualification (`mlx-whisper 0.4.3` Metal transcription + guided Whisper, `macos-metal.lock.json` `cp313` Parakeet, Pyannote `cp313` ABI guard + `certifi==2026.11.20`, Electron `46.0.0-alpha.15`, `npm run build:mac` + `verify:mac:packaged` + `verify:mac:installer`, and `check-build-requirements-closure.py macos` / `qualify-pyannote-runtime.py`) |
-| **Linux x86_64** (`linux/x64`, CachyOS RTX 4070 + Omarchy) | Hosted Ubuntu `npm run test:all` + CPU Silero VAD parity (`1.32.0` vs `1.31.1`) + network syscall check (`dfa6630`) | Full Rust `1.100.1` + Speakrs `0.8.1` CUDA qualification (`cargo audit`, `verify-speakrs-packaging.js`, live CUDA diarization), Python `3.13.18` / `cp313`, `linux-cuda.lock.json` (`packaging 26.4`) Parakeet CUDA, managed CUDA 12 `cp311→cp313` ABI guard + live Whisper CUDA, Electron `46.0.0-alpha.15` `safeStorage` (`v11`/`v12`), and `npm run build:linux` + `npm run verify:linux:packaged` |
+| **Linux x86_64** (`linux/x64`, CachyOS RTX 4070 + Omarchy) | Hosted Ubuntu `npm run test:all` + CPU Silero VAD parity (`1.32.0` vs `1.31.1`) + network syscall check + Linux packaging (`b520e32`) | Full Rust `1.100.1` + Speakrs `0.8.1` CUDA qualification (`cargo audit`, `verify-speakrs-packaging.js`, live CUDA diarization), Python `3.13.18` / `cp313`, `linux-cuda.lock.json` (`packaging 26.4`) Parakeet CUDA, managed CUDA 12 `cp311→cp313` ABI guard + live Whisper CUDA, Electron `46.0.0-alpha.15` `safeStorage` (`v11`/`v12`), and `npm run build:linux` + `npm run verify:linux:packaged` |
 
 ## Windows x64 RTX 4070 Re-Qualification — Post-`d42a63d` Version Alignment (`2026-12-01`)
 
-- **Target state:** `release/0.4.0` working tree on top of `d42a63d` (pending commit/push authorization for final commit SHA and hosted CI run URLs)
+- **Target commit:** `b520e32e659662dae72cb2d617b229e60c340f63` (`release/0.4.0`, following `6c31ea4e37deb8aedb29a39efab58e5e5579fd25` with a test-only non-Windows mock order fix in `tests/python/test_transcriber_helpers.py`; production runtime unchanged from `6c31ea4`)
 - **Environment:** Windows x64, NVIDIA GeForce RTX 4070 (`12,282 MiB` VRAM, NVIDIA driver `621.40`), bundled Python `3.13.18` (`cp313`)
 
 ### 1. Local Automated Checks & Unpacked Build
 
-- `npm run test:all`: **PASS** (`exit=0`; JS syntax clean across `86` files under `src/`, JS tests `1,435 passed, 0 failed, 5 skipped` including `tests/js/cross-platform-version-parity.test.js` `6/6`, Python tests `1,024 passed, 0 failed, 5 skipped`, recursive Python syntax clean).
+- `npm run test:all` (`6c31ea4`): **PASS** (`exit=0`; JS syntax clean across `86` files under `src/`, JS tests `1,435 passed, 0 failed, 5 skipped` including `tests/js/cross-platform-version-parity.test.js` `6/6`, Python tests `1,024 passed, 0 failed, 5 skipped`, recursive Python syntax clean); after the test-only edit in `b520e32`, `npm run test:python` (`1,024 passed, 5 skipped`) and a non-Windows `WinDLL`-absent simulation re-passed.
 - `.\.venv\Scripts\python.exe scripts/check-build-requirements-closure.py windows`: **PASS** (`exit=0`, `requirements-windows-build.txt`).
 - `.\.venv\Scripts\python.exe scripts/agents/validate_setup.py`: **PASS** (`exit=0`).
 - `npm run build:dir`: **PASS** (`exit=0`, unsigned unpacked `dist/win-unpacked/AvaNevis.exe`).
@@ -141,6 +141,19 @@ After aligning Python `3.13.18+20261124`, Electron `46.0.0-alpha.15`, Rust `1.10
   - **Fail-closed `v1` & Repair to `v2`:** Initial `checkCUDA` (`runtimeIntegrityFailed`) and `transcribeAudio` (`WINDOWS_CUDA_UNAVAILABLE`) failed closed on the `windows-cuda12-cp313-v1` pointer with Repair guidance without falling back to CPU or ambient CUDA. `installGPU({ mode: 'repair' })` upgraded `active` cleanly to `windows-cuda12-cp313-v2`, removed the orphaned `v1` generation, restored `ready` and Whisper `cuda` / `float16`, and left all `27` ambient user-site NVIDIA DLLs and all `5` prior `.opus` recording hashes unchanged (`0` mismatches).
   - **Pyannote `certifi==2026.11.20` split guided transcription:** Detected stale `certifi==2026.10.19` while preserving the saved encrypted token; `setupDiarization` reinstalled pinned dependencies (`certifi-2026.11.20.dist-info`), passed `validateDiarizationSetup`, and `transcribeAudioWithSpeakers` with managed CUDA `v2` active completed Pyannote diarization on `cuda` (`6` segments) and Whisper `small` in its separate isolated `cuda` / `float16` process.
 
-### 3. Pending Hosted CI & Installer Verification
+### 3. Hosted GitHub Actions CI & NSIS Installer Verification (`b520e32`)
 
-- Trigger `CI - Tests & Validation` (`workflow_dispatch`, `qualify_installers=true`) after committing and pushing to `release/0.4.0`, and record the final commit SHA and job URLs here.
+- **Workflow run (`CI - Tests & Validation`, `workflow_dispatch`, `qualify_installers=true`):** [Run 46695665705](https://github.com/AmirArshad/ava-nevis/actions/runs/46695665705)
+- **Passed (`10/10` Windows, Ubuntu/Linux, audit, and documentation jobs):**
+  - `Test Python Backend (Windows)` (ONNX 1.32.0 ETW + CPU VAD): [Job 142814842675](https://github.com/AmirArshad/ava-nevis/actions/runs/46695665705/job/142814842675) (**PASS**)
+  - `Test Electron Frontend & Build Smoke` (unsigned Windows NSIS build + `verify-windows-installer.ps1` install/uninstall): [Job 142814842005](https://github.com/AmirArshad/ava-nevis/actions/runs/46695665705/job/142814842005) (**PASS**)
+  - `Test Python Backend and Linux Packaging (Ubuntu)`: [Job 142814842909](https://github.com/AmirArshad/ava-nevis/actions/runs/46695665705/job/142814842909) (**PASS**)
+  - `Security audit (pyannote win32-x64 resolved closure)` (`certifi==2026.11.20`): [Job 142814842478](https://github.com/AmirArshad/ava-nevis/actions/runs/46695665705/job/142814842478) (**PASS**)
+  - `Security audit (Parakeet locks, bootstrap pip, native catalog)`: [Job 142814842452](https://github.com/AmirArshad/ava-nevis/actions/runs/46695665705/job/142814842452) (**PASS**)
+  - `Security audit (windows-python)`: [Job 142814842492](https://github.com/AmirArshad/ava-nevis/actions/runs/46695665705/job/142814842492) (**PASS**)
+  - `Security audit (linux-python)`: [Job 142814842689](https://github.com/AmirArshad/ava-nevis/actions/runs/46695665705/job/142814842689) (**PASS**)
+  - `Security audit (npm)`: [Job 142814842739](https://github.com/AmirArshad/ava-nevis/actions/runs/46695665705/job/142814842739) (**PASS**)
+  - `Security audit (speakrs-cli Cargo.lock)`: [Job 142814842605](https://github.com/AmirArshad/ava-nevis/actions/runs/46695665705/job/142814842605) (**PASS**)
+  - `Validate Documentation`: [Job 142814842499](https://github.com/AmirArshad/ava-nevis/actions/runs/46695665705/job/142814842499) (**PASS**)
+- **Cancelled in runner queue (pending later rerun):**
+  - `Test Python Backend (macOS)` ([Job 142814842559](https://github.com/AmirArshad/ava-nevis/actions/runs/46695665705/job/142814842559)), `Security audit (macos-python)` ([Job 142814842535](https://github.com/AmirArshad/ava-nevis/actions/runs/46695665705/job/142814842535)), and `Security audit (pyannote darwin-arm64 resolved closure)` ([Job 142814842886](https://github.com/AmirArshad/ava-nevis/actions/runs/46695665705/job/142814842886)) timed out waiting for GitHub Actions `macos-15` runners (a subsequent `--failed` rerun was also cancelled at user request).
