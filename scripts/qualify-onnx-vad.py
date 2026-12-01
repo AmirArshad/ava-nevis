@@ -22,13 +22,23 @@ os.environ['ORT_DISABLE_TELEMETRY'] = '1'
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def worker(site_packages, windows_telemetry_guard=False):
+def worker(site_packages, windows_telemetry_guard=False, windows_telemetry_control=False):
+    if windows_telemetry_control and not (
+        sys.platform == 'win32'
+        and os.environ.get('GITHUB_ACTIONS') == 'true'
+        and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+        and os.environ.get('RUNNER_TEMP')
+    ):
+        raise RuntimeError('Windows ETW control requires a disposable GitHub Actions runner')
     # Exercise the app's opt-out instead of ORT's automatic CI suppression.
     for key in ('CI', 'TF_BUILD', 'GITHUB_ACTIONS', 'GITLAB_CI', 'CIRCLECI',
                 'TRAVIS', 'JENKINS_URL', 'CODEBUILD_BUILD_ID', 'BUILDKITE',
                 'TEAMCITY_VERSION', 'APPVEYOR', 'BITBUCKET_BUILD_NUMBER',
                 'SYSTEM_TEAMFOUNDATIONCOLLECTIONURI', 'ORT_RUNNING_UNIT_TESTS'):
         os.environ[key] = '0'
+    if windows_telemetry_control:
+        os.environ.pop('ORT_DISABLE_TELEMETRY', None)
+        os.environ.pop('ORT_RUNNING_UNIT_TESTS', None)
     if windows_telemetry_guard:
         assert sys.platform == 'win32', 'Windows telemetry qualification requires Windows'
         # Exercise the actual standalone application boundary after hostile
@@ -59,7 +69,7 @@ def worker(site_packages, windows_telemetry_guard=False):
             assert segments == [], 'Silence must remain empty'
         cases[name] = {'probabilities': probabilities.tolist(), 'segments': segments}
     return {'version': ort.__version__, 'pid': os.getpid(),
-            'telemetry_opt_out': os.environ['ORT_DISABLE_TELEMETRY'],
+            'telemetry_opt_out': os.environ.get('ORT_DISABLE_TELEMETRY'),
             'fixture_sha256': hashlib.sha256(audio.tobytes()).hexdigest(), 'cases': cases}
 
 
@@ -71,14 +81,19 @@ def main():
     parser.add_argument('--candidate-version', default='1.31.1')
     parser.add_argument('--check-network', action='store_true',
                         help='Require Linux strace and reject native network syscalls')
-    parser.add_argument('--windows-telemetry-guard', action='store_true',
-                        help='Exercise the pinned Windows pre-import ETW suppression')
+    windows_telemetry = parser.add_mutually_exclusive_group()
+    windows_telemetry.add_argument('--windows-telemetry-guard', action='store_true',
+                                   help='Exercise the pinned Windows pre-import ETW suppression')
+    windows_telemetry.add_argument('--windows-telemetry-control', action='store_true',
+                                   help='Disable both opt-outs in the hosted ETW control worker')
     parser.add_argument('--worker', action='store_true')
     parser.add_argument('--site-packages')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
+    if args.windows_telemetry_control and not args.worker:
+        parser.error('--windows-telemetry-control requires --worker')
     if args.worker:
-        result = worker(args.site_packages, args.windows_telemetry_guard)
+        result = worker(args.site_packages, args.windows_telemetry_guard, args.windows_telemetry_control)
         if args.output:
             args.output.write_text(json.dumps(result), encoding='utf-8')
         else:

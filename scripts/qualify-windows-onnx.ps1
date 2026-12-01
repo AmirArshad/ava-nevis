@@ -29,7 +29,11 @@ foreach ($mode in @('control', 'guarded')) {
     try {
         $workerArgs = @($helper, '--worker', '--output', $output)
         if ($CandidateSitePackages) { $workerArgs += @('--site-packages', $CandidateSitePackages) }
-        if ($mode -eq 'guarded') { $workerArgs += '--windows-telemetry-guard' }
+        if ($mode -eq 'guarded') {
+            $workerArgs += '--windows-telemetry-guard'
+        } else {
+            $workerArgs += '--windows-telemetry-control'
+        }
         & $Python @workerArgs
         if ($LASTEXITCODE -ne 0) { throw "VAD worker failed: $LASTEXITCODE" }
     } finally {
