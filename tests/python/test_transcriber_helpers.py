@@ -435,13 +435,19 @@ def test_windows_cuda_configure_managed_cuda_fails_cleanly_without_hash_or_dll(t
 
     runtime_dir = tmp_path / "cuda"
     runtime_dir.mkdir()
+    monkeypatch.setattr(windows_cuda, "_DLL_DIRECTORY_HANDLES", [])
+    monkeypatch.setattr(
+        windows_cuda.ctypes,
+        "WinDLL",
+        lambda *a, **kw: type("K32", (), {"SetDefaultDllDirectories": staticmethod(lambda _flags: 1)})(),
+        raising=False,
+    )
+    monkeypatch.setattr(windows_cuda.os, "add_dll_directory", lambda path: path, raising=False)
     with pytest.raises(RuntimeError, match="dispatcher hash is missing"):
         windows_cuda.configure_managed_cuda(str(runtime_dir), "")
 
     fake_ct2_dir = tmp_path / "ctranslate2"
     fake_ct2_dir.mkdir()
-    monkeypatch.setattr(windows_cuda.ctypes, "WinDLL", lambda *a, **kw: type("K32", (), {"SetDefaultDllDirectories": staticmethod(lambda _flags: 1)})())
-    monkeypatch.setattr(windows_cuda.os, "add_dll_directory", lambda path: path, raising=False)
     monkeypatch.setattr(
         windows_cuda.importlib.util,
         "find_spec",
