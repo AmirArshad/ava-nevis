@@ -73,11 +73,11 @@ test('missing hashes, sdists, CUDA 13, and shared cuDNN are rejected', () => {
 
   const abi = cloneLock(catalog.ADAPTERS.MACOS_METAL);
   const msgpack = abi.wheels.find((wheel) => wheel.packageName === 'msgpack');
-  msgpack.fileName = 'msgpack-1.2.3-cp312-cp312-macosx_11_0_arm64.whl';
-  assert.throws(() => catalog.assertParakeetLockIntegrity(abi), /CPython 3\.11/);
+  msgpack.fileName = 'msgpack-1.2.4-cp312-cp312-macosx_11_0_arm64.whl';
+  assert.throws(() => catalog.assertParakeetLockIntegrity(abi), /CPython 3\.13/);
 
   const platformWheel = cloneLock(catalog.ADAPTERS.MACOS_METAL);
-  platformWheel.wheels.find((wheel) => wheel.packageName === 'msgpack').fileName = 'msgpack-1.2.3-cp311-cp311-win_amd64.whl';
+  platformWheel.wheels.find((wheel) => wheel.packageName === 'msgpack').fileName = 'msgpack-1.2.4-cp313-cp313-win_amd64.whl';
   assert.throws(() => catalog.assertParakeetLockIntegrity(platformWheel), /darwin arm64/);
   assert.notEqual(
     catalog.loadLock(catalog.ADAPTERS.LINUX_CUDA).wheels.find((wheel) => wheel.packageName === 'nvidia-cudnn-cu12').sha256,

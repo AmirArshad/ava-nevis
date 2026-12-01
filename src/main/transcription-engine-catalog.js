@@ -70,8 +70,8 @@ const REQUIRED_WHEEL_HASHES = Object.freeze({
   }),
   [ADAPTERS.MACOS_METAL]: Object.freeze({
     'parakeet-mlx': '50afb6ddb62237a6486e214482c25ef12759832fda3cd514e159938fa5970d9c',
-    mlx: '238b50d2ee3917c836e73f9446011518b79ff094940eb0107fa6cd17d02a2eca',
-    'mlx-metal': '3825fff379dbc107dd3413e564a06caeaa24819910ec49c0439e454c06a1b9b8',
+    mlx: '4e073e8a5668bb957dbee82a571e7c8379bcd75f0a24a986228d661ab90bcd05',
+    'mlx-metal': 'c662c3543b9c5da2cbe121269cdf099d14447a48dac2d4d3e96965df3629c787',
   }),
 });
 
