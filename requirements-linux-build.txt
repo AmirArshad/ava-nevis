@@ -7,7 +7,7 @@ SoundCard==0.4.6
 cffi==2.1.1
 pycparser==3.12
 numpy==2.4.6
-soxr==1.1.0
+soxr==1.2.0
 faster-whisper==1.2.1
 filelock==4.3.2
 av==18.1.1
