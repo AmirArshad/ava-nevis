@@ -6,7 +6,7 @@ This guide explains how to package, test, publish, and maintain AvaNevis on the 
 
 ## Overview
 
-AvaNevis produces an official pacman package (`AvaNevis-Setup-<version>.pkg.tar.zst`) in each GitHub Release, containing the bundled Python 3.11 standalone runtime, ffmpeg, Electron application files, and desktop integrations.
+AvaNevis produces an official pacman package (`AvaNevis-Setup-<version>.pkg.tar.zst`) in each GitHub Release, containing the bundled Python 3.13 standalone runtime, ffmpeg, Electron application files, and desktop integrations.
 
 Per [Arch packaging standards](https://wiki.archlinux.org/title/Arch_User_Repository#Rules_of_submission), packages that repackage pre-built upstream binaries must be named with the **`-bin`** suffix. Therefore, the official package name on the AUR is:
 

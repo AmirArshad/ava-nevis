@@ -318,14 +318,14 @@ function runGuidedTranscriptionProcess({
 
     python.on('close', async (code) => {
       if (hasCompleted) return;
-      if (inputError) {
-        cleanupTemp();
-        finish(reject, new Error('Could not send speaker turns to guided transcription.'));
-        return;
-      }
       if (stdoutOverflowed) {
         cleanupTemp();
         finish(reject, new Error('Speaker-guided transcription output exceeded the maximum allowed size.'));
+        return;
+      }
+      if (code === 0 && inputError) {
+        cleanupTemp();
+        finish(reject, new Error('Could not send speaker turns to guided transcription.'));
         return;
       }
       if (code === 0) {
@@ -351,7 +351,7 @@ function runGuidedTranscriptionProcess({
 
       cleanupTemp();
       const reason = typeof summarizeError === 'function' ? summarizeError(errorOutput) : '';
-      finish(reject, new Error(reason || 'Speaker-guided transcription failed.'));
+      finish(reject, new Error(reason || (inputError ? 'Could not send speaker turns to guided transcription.' : 'Speaker-guided transcription failed.')));
     });
 
     python.on('error', (error) => {

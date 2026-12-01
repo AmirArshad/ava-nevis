@@ -1,26 +1,26 @@
 {
-  "id": "windows-cuda12-cp313-v1",
+  "id": "windows-cuda12-cp313-v2",
   "wheels": [
     {
-      "sizeBytes": 553153899,
-      "fileName": "nvidia_cublas_cu12-12.9.1.4-py3-none-win_amd64.whl",
-      "url": "https://files.pythonhosted.org/packages/45/a1/a17fade6567c57452cfc8f967a40d1035bb9301db52f27808167fbb2be2f/nvidia_cublas_cu12-12.9.1.4-py3-none-win_amd64.whl",
-      "sha256": "1e5fee10662e6e52bd71dec533fbbd4971bb70a5f24f3bc3793e5c2e9dc640bf",
+      "sizeBytes": 553162896,
+      "fileName": "nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/20/e2/fc9a0e985249d873150276d5afb02e39a66817fedbf1a385724393e505ed/nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl",
+      "sha256": "623f43027d40d44ceadf0043f002bd25cf353e8f13ce90b9a87057019f560661",
       "dlls": [
         {
           "path": "nvidia/cublas/bin/cublas64_12.dll",
           "sizeBytes": 102518272,
-          "sha256": "90052a83efd1b57a8e3616a6590b335855f81b814a4f16eecb7b5bf6d1b1d4eb"
+          "sha256": "52ce5ba0ec5327d39be6021f0f9362d2ed4d64d7206f9b5afc06398d827b8e82"
         },
         {
           "path": "nvidia/cublas/bin/cublasLt64_12.dll",
-          "sizeBytes": 668669952,
-          "sha256": "c3a05ea244c937314afec09f87b91f814c7e27977681f6c67eb51bb06ced3a4a"
+          "sizeBytes": 668673536,
+          "sha256": "71705a7cf0923f4ab034d0d2620bbfc989ff669ac3d79f868b7a7c597ca559c5"
         },
         {
           "path": "nvidia/cublas/bin/nvblas64_12.dll",
           "sizeBytes": 334848,
-          "sha256": "8849585e69ab5f98dfa3574d67e737d62579324ed9e39dd66043e3601d89a371"
+          "sha256": "f54ac264becdb8ac866cbc0cce74f1dfe0e0c1f6e60a0629f222490d210302cd"
         }
       ]
     },

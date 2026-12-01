@@ -8482,117 +8482,117 @@
     },
     {
       "packageName": "packaging",
-      "version": "26.3",
-      "fileName": "packaging-26.3-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl",
-      "sizeBytes": 129956,
-      "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+      "version": "26.4",
+      "fileName": "packaging-26.4-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl",
+      "sizeBytes": 140049,
+      "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
       "license": "Apache-2.0 OR BSD-2-Clause",
       "extractedFiles": [
         {
-          "path": "packaging-26.3.dist-info/METADATA",
-          "sizeBytes": 3544,
-          "sha256": "70fdb89fc4d4a9a043bf7372b8972bcc883fddff34ab55e9cf80d73875384763"
+          "path": "packaging-26.4.dist-info/METADATA",
+          "sizeBytes": 3520,
+          "sha256": "f2fe7a3440ed0e67f703ec9cf0275c9f9b27be0eae3844258606caa7b0c56d62"
         },
         {
-          "path": "packaging-26.3.dist-info/RECORD",
-          "sizeBytes": 2339,
-          "sha256": "49910a2cb1de4511589f678097f0fd771a2b4266f944806edb1b846f11af324c"
+          "path": "packaging-26.4.dist-info/RECORD",
+          "sizeBytes": 2369,
+          "sha256": "bfbc5e5080c4be987574d49656fc6f24c9c62d710d915cee44aba78dcb0dec1f"
         },
         {
-          "path": "packaging-26.3.dist-info/WHEEL",
-          "sizeBytes": 82,
-          "sha256": "1b68144734c4b66791f27add5d425f3620775585718a03d0f9b110ba3a4d88db"
+          "path": "packaging-26.4.dist-info/WHEEL",
+          "sizeBytes": 81,
+          "sha256": "acb244f0e2cf0596f3eedab1b35c83fb003e0036b511ce4fb9853e63f3cd5832"
         },
         {
-          "path": "packaging-26.3.dist-info/licenses/LICENSE",
+          "path": "packaging-26.4.dist-info/licenses/LICENSE",
           "sizeBytes": 197,
           "sha256": "cad1ef5bd340d73e074ba614d26f7deaca5c7940c3d8c34852e65c4909686c48"
         },
         {
-          "path": "packaging-26.3.dist-info/licenses/LICENSE.APACHE",
+          "path": "packaging-26.4.dist-info/licenses/LICENSE.APACHE",
           "sizeBytes": 10174,
           "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
         },
         {
-          "path": "packaging-26.3.dist-info/licenses/LICENSE.BSD",
+          "path": "packaging-26.4.dist-info/licenses/LICENSE.BSD",
           "sizeBytes": 1344,
           "sha256": "b70e7e9b742f1cc6f948b34c16aa39ffece94196364bc88ff0d2180f0028fac5"
         },
         {
           "path": "packaging/__init__.py",
           "sizeBytes": 494,
-          "sha256": "6e758cdd0028b2cad74c739b9adc9c9f06f054932306280b878bfe59d39219b5"
+          "sha256": "bc96e831f89f2d4dad2c2b71cb6ac4cd174bdd94f8e65ec84e4e988c30c1f6ee"
         },
         {
           "path": "packaging/_elffile.py",
-          "sizeBytes": 3236,
-          "sha256": "1f025f54c573f1a85740c4fbd908cc1d1fb0c177c14377ebf5f09d6cd5368780"
+          "sizeBytes": 3277,
+          "sha256": "01fad840bc2d83297b1f2cb3be54c1314aa76b13c3b3a60b4b738e8a7de5d0e7"
         },
         {
           "path": "packaging/_manylinux.py",
-          "sizeBytes": 10000,
-          "sha256": "5b6e84324c42538ab4cdb148e2430fdba36f04427b0efda55bea083a35fa6136"
+          "sizeBytes": 10058,
+          "sha256": "f82a68151c0f950ef235e04045f4a476a0909fb32385fb75f570930f69110486"
         },
         {
           "path": "packaging/_musllinux.py",
-          "sizeBytes": 2774,
-          "sha256": "0328fb827b1170c77df4c107d49be8df8d37262103490a61e8acad8a2f9cadff"
+          "sizeBytes": 2840,
+          "sha256": "e4bf2603703b17e280f7fae10a5017586d362d015cef2d632b99d64b8337b3f3"
         },
         {
           "path": "packaging/_parser.py",
-          "sizeBytes": 12639,
-          "sha256": "88a348115209327497e453b635e5db099fd592f9335d710c7313b29cdb30c50c"
+          "sizeBytes": 16126,
+          "sha256": "8f86bec4c6d5926f6f073387fab3f17b0786428f129eac2b1d12f92646a06e5b"
         },
         {
           "path": "packaging/_ranges.py",
-          "sizeBytes": 30850,
-          "sha256": "b7b595f2e692aeb3697c545b85c24cbbcb4552f2adc6d9059aa82d0877e816b7"
+          "sizeBytes": 27449,
+          "sha256": "a59fd878d3513944b60b666f51104dfd9876a07efbc0b7f8005de487561d7f6c"
         },
         {
           "path": "packaging/_structures.py",
-          "sizeBytes": 1109,
-          "sha256": "eb48d16c5efca7ccf930a9cd77a700a6b80e69d0891d5d03966526441a8565cb"
+          "sizeBytes": 2204,
+          "sha256": "d667e8762ff00f28fe14e54690532041bdd98bd35fb12489adcd5b17957e3d4f"
         },
         {
           "path": "packaging/_tokenizer.py",
-          "sizeBytes": 5573,
-          "sha256": "cc25e57c0d564c89e15073471d6e1c264299ca946fb17c0e1e4af54ef7713ee6"
+          "sizeBytes": 7329,
+          "sha256": "e5a9d4b3cada2e8ac4a7eebe35315cca6ae5d6e51775fde47ae104e1c198a0c0"
         },
         {
           "path": "packaging/dependency_groups.py",
-          "sizeBytes": 11224,
-          "sha256": "5309cc564ca3022dfb594816e9d593bb09cdf34208c1fb8c5ec9afb6c670278c"
+          "sizeBytes": 11302,
+          "sha256": "2e93125f81e523ed510ce054d64cfa2c41f676d82b5e3f57d259cd26bf97ca9b"
         },
         {
           "path": "packaging/direct_url.py",
-          "sizeBytes": 11645,
-          "sha256": "843baa95d04cbb49288de9d9fd77ee946e862cb603123e7e46a69e171fa7d06b"
+          "sizeBytes": 10741,
+          "sha256": "b1b0ad1a257afda1fad1fc6e7d965cd43ac1b5e4aded46134ba0f294e01b38ac"
         },
         {
           "path": "packaging/errors.py",
-          "sizeBytes": 2680,
-          "sha256": "ea17c461701ff2ffc817ae7e94569d24e30889e04fdb120ab721178c6d67188b"
+          "sizeBytes": 2699,
+          "sha256": "7ed0edac73bb994d36983b3ff7d4a8fecc7f0122a629ba86bbe1f9cb399546c6"
         },
         {
           "path": "packaging/licenses/__init__.py",
-          "sizeBytes": 7859,
-          "sha256": "590d12eee73ddbec53b4e9ee5bfc64d9cb3aacb4940e8ebcba260757ce56740b"
+          "sizeBytes": 8414,
+          "sha256": "e0184dcd384af0043325511a6871eabf6d49ce92d74fa90da678e28456373cb0"
         },
         {
           "path": "packaging/licenses/_spdx.py",
-          "sizeBytes": 51122,
-          "sha256": "596ec35e2ca0ebcba9fd8343ff0a51625af548786257815f24b41f7e08613314"
+          "sizeBytes": 51121,
+          "sha256": "3535b48e8ea739daed1fed42f5a1814f5e6537516f749fb04846c75766a32c68"
         },
         {
           "path": "packaging/markers.py",
-          "sizeBytes": 20554,
-          "sha256": "6cbe860d35d98d2b599e7f0ec73feab124e015711b30be9045e678c92940d9cc"
+          "sizeBytes": 28646,
+          "sha256": "920c8f5e43283d12b43541e1dd70b4ddc4f5a1b3931b1709bac4857fc2bfb001"
         },
         {
           "path": "packaging/metadata.py",
-          "sizeBytes": 42059,
-          "sha256": "934149f420a5449e6f376aa61d6f26a0823eb82cc7c6a1c8cde5aa7be43d0f63"
+          "sizeBytes": 42222,
+          "sha256": "4b6f9d57e9a0cdd3072feea3b2335e5998ecf03d73d0692088f6dceb9ac8e15d"
         },
         {
           "path": "packaging/py.typed",
@@ -8601,38 +8601,38 @@
         },
         {
           "path": "packaging/pylock.py",
-          "sizeBytes": 35232,
-          "sha256": "1bce0a9fe63e42b87e8ced05da272baf16a68aa704b3718405e2735a6112467c"
+          "sizeBytes": 32344,
+          "sha256": "5973120664ee86063b0f6108f0388c701097e10e3a8f4d4e9511fb60b0905e9b"
         },
         {
           "path": "packaging/ranges.py",
-          "sizeBytes": 83054,
-          "sha256": "b4781ce913e5dff9e07906f20585c54c3028e1f7ff56341828e79d522ddbfab6"
+          "sizeBytes": 97768,
+          "sha256": "9877e225c8fb5a5f0abd28a2d9c49145ec4afe0d3fb86e47c4b9abb57ea6e76e"
         },
         {
           "path": "packaging/requirements.py",
-          "sizeBytes": 7040,
-          "sha256": "459476eb2107fe30e6b1310051a5bdb44c7d3b7f78e0e87bada268282cba62f5"
+          "sizeBytes": 11951,
+          "sha256": "b1e2bf677652017106042dab243ce3ce4d88dbad3e9ceebb9abb20245ed49c01"
         },
         {
           "path": "packaging/specifiers.py",
-          "sizeBytes": 52798,
-          "sha256": "661ad31ddf45ffb861d2626734f4e3d66966029b8fdb79586bb105825d8d9d59"
+          "sizeBytes": 57854,
+          "sha256": "b47ebf492252df10f90527bb77561c97cedc0a087415a5bccd02c0347a206a2d"
         },
         {
           "path": "packaging/tags.py",
-          "sizeBytes": 38302,
-          "sha256": "0e717a082a79620d79cf0321b420df15593c4916fcda03c27cb9d82e07ef5d6e"
+          "sizeBytes": 39089,
+          "sha256": "fd10aeb10311d9cdaddd40c1041ed9ad13cdf022142e5fe0f2993b92dddf2fed"
         },
         {
           "path": "packaging/utils.py",
-          "sizeBytes": 12215,
-          "sha256": "a13742cd9994eeca5adfb0249d126408c478026eb1f48cb97afbf2fe9f28ecc6"
+          "sizeBytes": 12264,
+          "sha256": "8773e7b9e7a9edb162dfc197336f7eb5ccd683acf985e6cab8025c01c4adce9c"
         },
         {
           "path": "packaging/version.py",
-          "sizeBytes": 39040,
-          "sha256": "558b2fb50fd198c660a4c082f96b8919c565911b6b4b6e07f34b6b60c074be97"
+          "sizeBytes": 39799,
+          "sha256": "d3cd6d9d4b20aa3e85e6a768a3fdc4c799862055d3e16ad3c544e9495e54f859"
         }
       ]
     },
@@ -16824,5 +16824,5 @@
       ]
     }
   ],
-  "lockDigest": "b63137f57ffb585c32274086dcbc07938b76ec566b73df6263fc597aba183bce"
+  "lockDigest": "1cbf7c610537f397aa948ea242e88ddc270d9615f6fcc53d990ea26386595429"
 }

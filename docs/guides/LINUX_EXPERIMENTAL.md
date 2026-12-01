@@ -59,7 +59,7 @@ Capture is Pulse/PipeWire, not compositor-specific. Desktop differences are secr
 
 ## Install
 
-Release assets are `AvaNevis-Setup-<version>.AppImage`, `AvaNevis-Setup-<version>.pkg.tar.zst`, and `AvaNevis-Setup-<version>.deb` (plus `latest-linux.yml` and `*.blockmap`). Linux packages bundle Python 3.11, ffmpeg, backend, and staged `speakrs-cli`; Whisper models, Parakeet runtimes/models, Speakrs model files, llama.cpp/GGUF artifacts, and CUDA runtimes are explicit setup-time downloads. No ambient system CUDA libraries are trusted.
+Release assets are `AvaNevis-Setup-<version>.AppImage`, `AvaNevis-Setup-<version>.pkg.tar.zst`, and `AvaNevis-Setup-<version>.deb` (plus `latest-linux.yml` and `*.blockmap`). Linux packages bundle Python 3.13, ffmpeg, backend, and staged `speakrs-cli`; Whisper models, Parakeet runtimes/models, Speakrs model files, llama.cpp/GGUF artifacts, and CUDA runtimes are explicit setup-time downloads. No ambient system CUDA libraries are trusted.
 
 ### AppImage
 

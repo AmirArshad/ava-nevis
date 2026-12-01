@@ -69,7 +69,7 @@ test('Gemma uses its platform runtimes and Inkling uses the shared b12631 runtim
 test('both managed Pyannote environments require the patched certificate bundle', () => {
   for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64']]) {
     const artifact = getDiarizationDependencyArtifactForPlatform(platform, arch);
-    assert.ok(artifact.pip.requirements.includes('certifi==2026.10.19'));
+    assert.ok(artifact.pip.requirements.includes('certifi==2026.11.20'));
   }
 });
 

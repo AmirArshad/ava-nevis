@@ -5,9 +5,27 @@ const path = require('path');
 const catalog = require('./windows-cuda.lock.json');
 const { hashFileSha256 } = require('../main/parakeet-runtime');
 const { writeFileAtomicSync } = require('../ai-addon/manifest-store');
-const { extractPythonExtensionAbiTag, buildPythonAbiMismatchMessage } = require('./python-abi-helpers');
+const { SUPPORTED_PYTHON_ABI_TAG, extractPythonExtensionAbiTag, buildPythonAbiMismatchMessage } = require('./python-abi-helpers');
 
 const generationPattern = /^windows-cuda12-cp\d+-v\d+-[\da-f-]{36}$/;
+
+/**
+ * Merge `overrides` onto `baseEnv` case-insensitively so mixed-case Windows
+ * aliases (such as `Path` or `PythonHome`) cannot leak past uppercase overrides.
+ */
+function mergeCaseInsensitiveEnv(baseEnv = {}, overrides = {}) {
+  const merged = {};
+  const overrideKeys = new Set(Object.keys(overrides || {}).map((key) => key.toLowerCase()));
+  for (const [key, value] of Object.entries(baseEnv || {})) {
+    if (value === undefined || overrideKeys.has(key.toLowerCase())) continue;
+    merged[key] = value;
+  }
+  for (const [key, value] of Object.entries(overrides || {})) {
+    if (value === undefined) continue;
+    merged[key] = value;
+  }
+  return merged;
+}
 
 function lstatIfPresent(fs, filePath) {
   try {
@@ -72,7 +90,7 @@ function createWindowsCudaRuntime({ fs, getUserData, runtimeCatalog = catalog })
     for (const name of fs.readdirSync(active)) {
       if (dllNames.has(name)) continue;
       const abi = extractPythonExtensionAbiTag(name);
-      if (abi && abi !== 'cp313') {
+      if (abi && abi !== SUPPORTED_PYTHON_ABI_TAG) {
         throw new Error(buildPythonAbiMismatchMessage({
           addonName: 'Managed CUDA', foundAbis: [abi], repairGuidance: 'Repair CUDA in Settings.',
         }));
@@ -167,4 +185,4 @@ function createWindowsCudaRuntime({ fs, getUserData, runtimeCatalog = catalog })
   return { getActive, isPresent, verify, install, uninstall };
 }
 
-module.exports = { createWindowsCudaRuntime, catalog };
+module.exports = { createWindowsCudaRuntime, catalog, mergeCaseInsensitiveEnv };

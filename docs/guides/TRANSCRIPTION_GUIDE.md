@@ -12,7 +12,7 @@ This design keeps the recording pipeline reliable while still producing a single
 
 - Windows: `faster-whisper`
 - Linux: CPU `faster-whisper` by default; optional verified managed CUDA 12
-- macOS Apple Silicon: `lightning-whisper-mlx`
+- macOS Apple Silicon: `mlx-whisper`
 - Intel Mac development fallback: `faster-whisper` CPU path (selected via `getTranscriberModule` in `src/main-process/transcription-runtime-helpers.js`; packaged macOS builds are Apple Silicon only)
 
 ## Best Results

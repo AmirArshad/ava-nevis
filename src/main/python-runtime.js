@@ -219,7 +219,7 @@ function createPythonRuntime({ app, spawn, path, fs, dirname }) {
     // Suppress ONNX's uploader/device identifier before native initialization.
     // The Python disable API can run after an initialization event was emitted.
     env.ORT_DISABLE_TELEMETRY = '1';
-    // Pinned ORT 1.31's legacy Windows provider ignores the public opt-out.
+    // Pinned ORT 1.32's legacy Windows provider ignores the public opt-out.
     // This telemetry-only internal switch skips ETW registration entirely;
     // native Windows CI tests it with a collecting trace and positive control.
     env.ORT_RUNNING_UNIT_TESTS = '1';

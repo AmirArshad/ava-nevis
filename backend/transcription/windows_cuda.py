@@ -31,10 +31,14 @@ def configure_managed_cuda(runtime_dir: str, dispatcher_sha256: str) -> None:
 
     # CTranslate2 loads its own cuDNN dispatcher by absolute path. Its runtime
     # components must match this exact build, so reject version drift early.
+    if not dispatcher_sha256:
+        raise RuntimeError("Managed CUDA cuDNN dispatcher hash is missing. Repair AvaNevis.")
     spec = importlib.util.find_spec("ctranslate2")
     if not spec or not spec.origin:
         raise RuntimeError("CTranslate2 is missing from the transcription runtime.")
     dispatcher = Path(spec.origin).parent / "cudnn64_9.dll"
+    if not dispatcher.is_file():
+        raise RuntimeError("CTranslate2 is missing its bundled cuDNN dispatcher. Repair AvaNevis.")
     with dispatcher.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != dispatcher_sha256:
             raise RuntimeError("CTranslate2 uses an incompatible cuDNN dispatcher. Repair AvaNevis.")

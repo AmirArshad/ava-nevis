@@ -106,7 +106,6 @@ class MLXWhisperTranscriber(BaseTranscriber):
     model_repo: str
     model_storage_dir: str
     model_dir: Path
-    batch_size: int
 
     TIMEBASE_CANDIDATE_DIVISORS = (1000.0, 100.0)
     # Supported Whisper languages
@@ -572,7 +571,7 @@ class MLXWhisperTranscriber(BaseTranscriber):
         print(f"\nTranscribing: {audio_path}", file=sys.stderr)
         print(f"Language: {self.SUPPORTED_LANGUAGES[self.language]} ({self.language})", file=sys.stderr)
 
-        print(f"Transcribing with Lightning-Whisper-MLX...", file=sys.stderr)
+        print(f"Transcribing with MLX-Whisper...", file=sys.stderr)
 
         result = self._transcribe_audio(audio_path)
 

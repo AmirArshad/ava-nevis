@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { createWindowsCudaRuntime } = require('../../src/main-process/windows-cuda-runtime');
+const { createWindowsCudaRuntime, mergeCaseInsensitiveEnv } = require('../../src/main-process/windows-cuda-runtime');
 
 function pin(name, bytes) {
   return {
@@ -67,4 +67,27 @@ test('Windows CUDA activates after validation, preserves a prior generation on f
   runtime.uninstall();
   assert.equal(runtime.isPresent(), false);
   assert.equal(fs.readFileSync(path.join(external, 'cublas.dll'), 'utf8'), 'user-owned');
+});
+
+test('mergeCaseInsensitiveEnv strips mixed-case Windows aliases on override or unset', () => {
+  const merged = mergeCaseInsensitiveEnv(
+    {
+      Path: 'C:\\Ambient\\CUDA;C:\\Windows\\System32',
+      PythonHome: 'C:\\OldPython',
+      Hip_Path: 'C:\\ROCm',
+      KEEP_ME: 'yes',
+    },
+    {
+      PATH: 'C:\\Windows\\System32',
+      PYTHONHOME: undefined,
+      HIP_PATH: undefined,
+      AVANEVIS_WINDOWS_CUDA_REQUIRED: '1',
+    },
+  );
+  assert.equal(Object.keys(merged).some((key) => key === 'Path' || key === 'PythonHome' || key === 'Hip_Path'), false);
+  assert.equal(merged.PATH, 'C:\\Windows\\System32');
+  assert.equal(merged.AVANEVIS_WINDOWS_CUDA_REQUIRED, '1');
+  assert.equal(merged.KEEP_ME, 'yes');
+  assert.equal('PYTHONHOME' in merged, false);
+  assert.equal('HIP_PATH' in merged, false);
 });

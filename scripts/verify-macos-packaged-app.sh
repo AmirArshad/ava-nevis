@@ -113,6 +113,8 @@ if [[ -d "$SITE_PACKAGES/torch" ]]; then
 fi
 
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$BACKEND_PATH" "$PYTHON_PATH" -c "
+import sys
+assert sys.version_info[:3] >= (3, 13, 18), sys.version
 import mlx_whisper
 from mlx_whisper import transcribe
 import transcription.mlx_whisper_transcriber

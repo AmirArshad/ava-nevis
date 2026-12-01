@@ -289,13 +289,15 @@ function assertLinuxPackagedRuntimeIsolation(resourcesRoot, { env = {}, spawnSyn
     fs.writeFileSync(path.join(hostileDir, 'pulsectl.py'), 'raise RuntimeError("hostile PYTHONPATH won")\n');
     const result = spawnSyncFn(layout.pythonPath, ['-c', [
       'import os, sys',
+      'assert sys.version_info[:3] >= (3, 13, 18), sys.version',
       'assert os.environ.get("AVANEVIS_PACKAGED") == "1"',
       'assert os.environ.get("PYTHONNOUSERSITE") == "1"',
       'assert "PYTHONHOME" not in os.environ',
       'assert "PYTHONUSERBASE" not in os.environ',
       'backend = os.environ["PYTHONPATH"].split(os.pathsep)[0]',
       'assert os.path.isdir(os.path.join(backend, "audio"))',
-      'import audio, transcription.faster_whisper_transcriber',
+      'import audio, transcription.faster_whisper_transcriber, onnxruntime',
+      'assert onnxruntime.__version__ == "1.32.0", onnxruntime.__version__',
       'print(sys.executable)',
       'print(os.path.realpath(sys.executable))',
     ].join('; ')], {

@@ -314,13 +314,18 @@ test('getGuidedTranscriptionComputeTimeoutMs is model budget plus margin (outer 
 
 
 function createFakeGuidedProcess() {
-  const handlers = { stdout: {}, stderr: {}, process: {} };
+  const handlers = { stdout: {}, stderr: {}, stdin: {}, process: {} };
   return {
     stdout: { on: (event, callback) => { handlers.stdout[event] = callback; } },
     stderr: { on: (event, callback) => { handlers.stderr[event] = callback; } },
+    stdin: {
+      on: (event, callback) => { handlers.stdin[event] = callback; },
+      end: () => {},
+    },
     on: (event, callback) => { handlers.process[event] = callback; },
     emitStdout: (data) => handlers.stdout.data(Buffer.from(data)),
     emitStderr: (data) => handlers.stderr.data(Buffer.from(data)),
+    emitStdinError: (error) => handlers.stdin.error?.(error),
     close: (code) => handlers.process.close(code),
     error: (error) => handlers.process.error(error),
   };
@@ -461,6 +466,64 @@ test('runGuidedTranscriptionProcess terminates and cleans temp transcript on tim
     ['terminate'],
     ['rm', '/recordings/.meeting.guided.1.tmp.md', { force: true }],
   ]);
+});
+
+
+test('runGuidedTranscriptionProcess preserves stderr root cause when stdin EPIPE fires on non-zero exit', async () => {
+  const fakeProcess = createFakeGuidedProcess();
+  const run = runGuidedTranscriptionProcess({
+    spawnProcess: () => fakeProcess,
+    args: [],
+    cwd: '/backend',
+    env: {},
+    stdinJson: '{"speakerSegments":[]}',
+    finalTranscriptPath: '/recordings/meeting.md',
+    tempTranscriptPath: '/recordings/.meeting.guided.1.tmp.md',
+    modelSize: 'base',
+    fsPromises: {
+      rename: async () => {},
+      readFile: async () => '# transcript',
+      rm: async () => {},
+    },
+    terminateProcess: () => {},
+    summarizeError: (stderr) => stderr.trim(),
+    setTimer: () => 'timer',
+    clearTimer: () => {},
+  });
+
+  fakeProcess.emitStderr('Managed CUDA was not admitted. Repair CUDA in Settings.\n');
+  fakeProcess.emitStdinError(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
+  fakeProcess.close(1);
+  await assert.rejects(run, /Managed CUDA was not admitted/);
+});
+
+
+test('runGuidedTranscriptionProcess rejects on stdin error even if child exits 0', async () => {
+  const fakeProcess = createFakeGuidedProcess();
+  const run = runGuidedTranscriptionProcess({
+    spawnProcess: () => fakeProcess,
+    args: [],
+    cwd: '/backend',
+    env: {},
+    stdinJson: '{"speakerSegments":[]}',
+    finalTranscriptPath: '/recordings/meeting.md',
+    tempTranscriptPath: '/recordings/.meeting.guided.1.tmp.md',
+    modelSize: 'base',
+    fsPromises: {
+      rename: async () => {},
+      readFile: async () => '# transcript',
+      rm: async () => {},
+    },
+    terminateProcess: () => {},
+    summarizeError: () => '',
+    setTimer: () => 'timer',
+    clearTimer: () => {},
+  });
+
+  fakeProcess.emitStdinError(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
+  fakeProcess.emitStdout('{"text":"ok"}');
+  fakeProcess.close(0);
+  await assert.rejects(run, /Could not send speaker turns to guided transcription/);
 });
 
 

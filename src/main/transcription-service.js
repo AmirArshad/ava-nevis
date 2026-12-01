@@ -106,6 +106,7 @@ const {
 const transcriptionPolicy = require('../transcription-policy');
 const { normalizeTagStrict } = require('../renderer/tag-helpers');
 const { runDiarizationOnlyProcess } = require('../main-process/transcription-runtime-helpers');
+const { mergeCaseInsensitiveEnv } = require('../main-process/windows-cuda-runtime');
 
 /**
  * v2.10: curated Small/Medium/Large v3 + 11-language lists for NEW work.
@@ -492,17 +493,18 @@ function createTranscriptionService(deps) {
   function isolatedWindowsWhisperOptions(env) {
     return {
       isolatedPythonPath: true,
-      env: Object.fromEntries(Object.entries({
-        ...process.env,
+      env: mergeCaseInsensitiveEnv(process.env, {
         PYTHONPATH: pythonConfig.backendPath,
         ...env,
-      }).filter(([, value]) => value !== undefined)),
+      }),
     };
   }
 
   async function runAdmittedGuidedWhisper({ request, windowsCudaDir, beforeSpawn, ...options }) {
     const { engine, modelSize, requiredDevice } = request;
-    const split = Boolean(windowsCudaDir && engine === 'pyannote');
+    const resolvedEngine = resolveSpawnDiarizationEngine(engine);
+    const split = Boolean(windowsCudaDir && resolvedEngine === 'pyannote');
+    if (beforeSpawn) beforeSpawn();
     let stdinJson = null;
     if (split) {
       const turns = await runDiarizationOnlyProcess({
@@ -517,8 +519,8 @@ function createTranscriptionService(deps) {
         },
       });
       stdinJson = JSON.stringify(turns);
+      if (beforeSpawn) beforeSpawn();
     }
-    if (beforeSpawn) beforeSpawn();
     const env = split
       ? { ...getTranscriptionRuntimeEnv(modelSize, { windowsCudaDir }), ...buildClearedHuggingFaceTokenEnv() }
       : buildDiarizationChildEnv({ engine, modelSize, requiredDevice, includeTranscriptionRuntime: true, windowsCudaDir });

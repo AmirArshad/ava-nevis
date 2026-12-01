@@ -62,7 +62,7 @@ const {
 } = require('../main-process/linux-cuda-runtime-helpers');
 const { execFileSync: defaultExecFileSync } = require('child_process');
 const { downloadFile } = require('../ai-addon/download-helpers');
-const { createWindowsCudaRuntime, catalog: windowsCudaCatalog } = require('../main-process/windows-cuda-runtime');
+const { createWindowsCudaRuntime, catalog: windowsCudaCatalog, mergeCaseInsensitiveEnv } = require('../main-process/windows-cuda-runtime');
 
 /**
  * @param {object} deps
@@ -407,10 +407,10 @@ function createGpuRuntimeService(deps) {
         ['-P', ...getBackendModuleArgs('transcription.windows_cuda', args)],
         {
           isolatedPythonPath: true,
-          env: Object.fromEntries(Object.entries({
-            ...process.env,
-            ...buildCudaRuntimeEnv({ PYTHONPATH: pythonConfig.backendPath }, { windowsCudaDir: runtimeDir }),
-          }).filter(([, value]) => value !== undefined)),
+          env: mergeCaseInsensitiveEnv(
+            process.env,
+            buildCudaRuntimeEnv({ PYTHONPATH: pythonConfig.backendPath }, { windowsCudaDir: runtimeDir }),
+          ),
         },
       ));
       let output = '';
@@ -457,7 +457,13 @@ function createGpuRuntimeService(deps) {
         }),
         probe: (target) => probeWindowsCuda(target, registerProcess),
       });
-      return { success: true, mode };
+      return {
+        success: true,
+        mode,
+        message: mode === 'repair'
+          ? 'GPU runtime repair completed successfully.'
+          : 'GPU acceleration installed successfully.',
+      };
     } finally {
       flushRedactedProgress('gpu-install-progress', redactor);
       invalidateCachedCudaStatus();

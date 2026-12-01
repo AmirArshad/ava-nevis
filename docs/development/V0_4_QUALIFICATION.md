@@ -107,3 +107,40 @@ Executed `dist/mac-arm64/AvaNevis.app/Contents/Resources/bin/speakrs-cli` with `
 - **Remaining open checks:**
   - Linux x86_64 CUDA qualification for Rust `1.100.1` + Speakrs `0.8.1`.
   - Signed/notarized macOS `.dmg`/`.zip` installer verification (`scripts/verify-macos-installer.sh`) on release/CI with locked `npm ci` (`electron 46.0.0-alpha.15`).
+
+## Open Cross-Platform Qualification Matrix (`v0.4.0`)
+
+After aligning Python `3.13.18+20261124`, Electron `46.0.0-alpha.15`, Rust `1.100.1`, Speakrs `0.8.1`, `mlx-whisper 0.4.3`, `onnxruntime 1.32.0`, `nvidia-cublas-cu12 12.9.2.10`, Parakeet `cp313` locks (`numpy 2.5.5`, `packaging 26.4`), and Pyannote `certifi==2026.11.20`:
+
+| Platform | Qualified so far | Remaining open qualification |
+|---|---|---|
+| **Windows x64** (`win32/x64`, RTX 4070) | Rust `1.100.1` + Speakrs `0.8.1` CUDA; Python `3.13.18` / `cp313` migration & ABI guards; ONNX Runtime `1.32.0` ETW + Silero VAD; post-`d42a63d` local RTX 4070 re-qualification (`windows-cuda12-cp313-v2`, `v1`→`v2` Repair, Parakeet `numpy 2.5.5`/`packaging 26.4`, Pyannote `certifi==2026.11.20` split CUDA, Speakrs CUDA) | Commit/push & run hosted `CI - Tests & Validation` (`qualify_installers=true`) for final commit SHA + unsigned NSIS installer verification; Windows 10 + Authenticode signing |
+| **macOS arm64** (`darwin/arm64`) | Rust `1.100.1` + Speakrs `0.8.1` CoreML at commit `4137892` (prior to Python `3.13` & `mlx-whisper` changes) | Full Python `3.13.18` / `cp313` qualification (`mlx-whisper 0.4.3` Metal transcription + guided Whisper, `macos-metal.lock.json` `cp313` Parakeet, Pyannote `cp313` ABI guard + `certifi==2026.11.20`, Electron `46.0.0-alpha.15`, `npm run build:mac` + `verify:mac:packaged` + `verify:mac:installer`, and `check-build-requirements-closure.py macos` / `qualify-pyannote-runtime.py`) |
+| **Linux x86_64** (`linux/x64`, CachyOS RTX 4070 + Omarchy) | Hosted Ubuntu `npm run test:all` + CPU Silero VAD parity (`1.32.0` vs `1.31.1`) + network syscall check (`dfa6630`) | Full Rust `1.100.1` + Speakrs `0.8.1` CUDA qualification (`cargo audit`, `verify-speakrs-packaging.js`, live CUDA diarization), Python `3.13.18` / `cp313`, `linux-cuda.lock.json` (`packaging 26.4`) Parakeet CUDA, managed CUDA 12 `cp311→cp313` ABI guard + live Whisper CUDA, Electron `46.0.0-alpha.15` `safeStorage` (`v11`/`v12`), and `npm run build:linux` + `npm run verify:linux:packaged` |
+
+## Windows x64 RTX 4070 Re-Qualification — Post-`d42a63d` Version Alignment (`2026-12-01`)
+
+- **Target state:** `release/0.4.0` working tree on top of `d42a63d` (pending commit/push authorization for final commit SHA and hosted CI run URLs)
+- **Environment:** Windows x64, NVIDIA GeForce RTX 4070 (`12,282 MiB` VRAM, NVIDIA driver `621.40`), bundled Python `3.13.18` (`cp313`)
+
+### 1. Local Automated Checks & Unpacked Build
+
+- `npm run test:all`: **PASS** (`exit=0`; JS syntax clean across `86` files under `src/`, JS tests `1,435 passed, 0 failed, 5 skipped` including `tests/js/cross-platform-version-parity.test.js` `6/6`, Python tests `1,024 passed, 0 failed, 5 skipped`, recursive Python syntax clean).
+- `.\.venv\Scripts\python.exe scripts/check-build-requirements-closure.py windows`: **PASS** (`exit=0`, `requirements-windows-build.txt`).
+- `.\.venv\Scripts\python.exe scripts/agents/validate_setup.py`: **PASS** (`exit=0`).
+- `npm run build:dir`: **PASS** (`exit=0`, unsigned unpacked `dist/win-unpacked/AvaNevis.exe`).
+- `node scripts/verify-speakrs-packaging.js --packaged` & `--check-product-modes dist/win-unpacked/resources/bin/speakrs-cli.exe`: **PASS** (`exit=0`).
+
+### 2. Packaged Hardware Smoke (`dist/win-unpacked/AvaNevis.exe`, isolated `--user-data-dir`)
+
+- **Fresh profile (`windows-cuda12-cp313-v2` + Parakeet + Speakrs):**
+  - **Managed CUDA `v2`:** Baseline `checkCUDA` reported `runtimeUnavailable`; `installGPU` installed `windows-cuda12-cp313-v2` (`nvidia-cublas-cu12==12.9.2.10` + `nvidia-cudnn-cu12==9.10.2.21`), verified all `10/10` pinned DLLs against `src/main-process/windows-cuda.lock.json`, reached `ready`, and Whisper `small` transcribed the `14.22s` speech fixture on `cuda` / `float16`.
+  - **Parakeet Windows CUDA:** Setup and `validateTranscriptionEngine` reached `ready`; private runtime verified `numpy==2.5.5` and `packaging==26.4`; `finalizeRecordingTranscription` completed the fixture on `cuda` / `float32` (`parakeet-tdt-0.6b-v2`).
+  - **Speakrs CUDA guided transcription:** Setup and `validateDiarizationSetup` reached `ready`; `transcribeAudioWithSpeakers` completed with Speakrs on `cuda` (`exclusive_speaker_diarization`, `6` segments) and Whisper on `cuda` / `float16`.
+- **Existing `v1` profile (`v1 → v2` Repair + Pyannote `certifi==2026.11.20` split CUDA):**
+  - **Fail-closed `v1` & Repair to `v2`:** Initial `checkCUDA` (`runtimeIntegrityFailed`) and `transcribeAudio` (`WINDOWS_CUDA_UNAVAILABLE`) failed closed on the `windows-cuda12-cp313-v1` pointer with Repair guidance without falling back to CPU or ambient CUDA. `installGPU({ mode: 'repair' })` upgraded `active` cleanly to `windows-cuda12-cp313-v2`, removed the orphaned `v1` generation, restored `ready` and Whisper `cuda` / `float16`, and left all `27` ambient user-site NVIDIA DLLs and all `5` prior `.opus` recording hashes unchanged (`0` mismatches).
+  - **Pyannote `certifi==2026.11.20` split guided transcription:** Detected stale `certifi==2026.10.19` while preserving the saved encrypted token; `setupDiarization` reinstalled pinned dependencies (`certifi-2026.11.20.dist-info`), passed `validateDiarizationSetup`, and `transcribeAudioWithSpeakers` with managed CUDA `v2` active completed Pyannote diarization on `cuda` (`6` segments) and Whisper `small` in its separate isolated `cuda` / `float16` process.
+
+### 3. Pending Hosted CI & Installer Verification
+
+- Trigger `CI - Tests & Validation` (`workflow_dispatch`, `qualify_installers=true`) after committing and pushing to `release/0.4.0`, and record the final commit SHA and job URLs here.

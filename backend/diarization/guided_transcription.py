@@ -550,7 +550,8 @@ def transcribe_with_diarization_guidance(
         emit_progress("loading-transcriber", "Loading local transcription model.", percent=82)
         transcription_device_required = (
             "cuda"
-            if sys.platform.startswith("linux") and os.environ.get("AVANEVIS_LINUX_CUDA_REQUIRED") == "1"
+            if (sys.platform.startswith("linux") and os.environ.get("AVANEVIS_LINUX_CUDA_REQUIRED") == "1")
+            or (sys.platform == "win32" and os.environ.get("AVANEVIS_WINDOWS_CUDA_REQUIRED") == "1")
             else None
         )
         transcriber = create_transcriber(

@@ -136,7 +136,7 @@ xattr -d com.apple.quarantine ~/Downloads/AvaNevis-Setup-*.dmg
   Falling back to faster-whisper (CPU)...
 ```
 
-**Cause:** The lightning-whisper-mlx library tried to create a directory inside the app bundle, which is read-only on macOS.
+**Cause:** Older `lightning-whisper-mlx` builds tried to create a directory inside the app bundle, which is read-only on macOS.
 
 **Impact:**
 - Transcription will still work but uses **CPU fallback** instead of Metal GPU

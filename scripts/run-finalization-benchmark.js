@@ -11,6 +11,7 @@ const candidates = process.platform === 'win32'
     { command: 'python', args: [script, ...forwarded] },
   ]
   : [
+    { command: 'python3.13', args: [script, ...forwarded] },
     { command: 'python3', args: [script, ...forwarded] },
     { command: 'python', args: [script, ...forwarded] },
   ];

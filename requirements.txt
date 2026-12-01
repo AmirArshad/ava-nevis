@@ -5,6 +5,7 @@ soxr>=1.1.0              # For high-quality audio resampling (Windows recorder p
 
 # Transcription Dependencies
 faster-whisper>=1.0.0    # Fast, accurate Whisper implementation (CPU + GPU)
+av>=11,<19               # faster-whisper 1.2.1 uses metadata_errors, removed in PyAV 19
 filelock>=4.3.0         # Prevent race conditions during model downloads
 
 # GPU Acceleration (Optional but recommended for faster transcription)

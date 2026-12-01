@@ -430,6 +430,28 @@ def test_windows_whisper_uses_only_the_explicitly_admitted_runtime(monkeypatch):
         resolve_faster_whisper_device("cpu", platform="win32")
 
 
+def test_windows_cuda_configure_managed_cuda_fails_cleanly_without_hash_or_dll(tmp_path, monkeypatch):
+    from backend.transcription import windows_cuda
+
+    runtime_dir = tmp_path / "cuda"
+    runtime_dir.mkdir()
+    with pytest.raises(RuntimeError, match="dispatcher hash is missing"):
+        windows_cuda.configure_managed_cuda(str(runtime_dir), "")
+
+    fake_ct2_dir = tmp_path / "ctranslate2"
+    fake_ct2_dir.mkdir()
+    monkeypatch.setattr(windows_cuda.ctypes, "WinDLL", lambda *a, **kw: type("K32", (), {"SetDefaultDllDirectories": staticmethod(lambda _flags: 1)})())
+    monkeypatch.setattr(windows_cuda.os, "add_dll_directory", lambda path: path, raising=False)
+    monkeypatch.setattr(
+        windows_cuda.importlib.util,
+        "find_spec",
+        lambda name: type("Spec", (), {"origin": str(fake_ct2_dir / "__init__.py")})(),
+    )
+
+    with pytest.raises(RuntimeError, match="missing its bundled cuDNN dispatcher"):
+        windows_cuda.configure_managed_cuda(str(runtime_dir), "0" * 64)
+
+
 def test_cuda_probe_unsupported_profile_search_dedupes_path_entries(tmp_path):
     cuda_bin = tmp_path / 'cuda-bin'
     cuda_bin.mkdir()
