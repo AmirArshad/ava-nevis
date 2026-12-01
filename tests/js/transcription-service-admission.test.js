@@ -2057,6 +2057,7 @@ test('cancelled guided transcription does not resurrect removed queue job or spa
         missingLibraries: [],
         matchedProfile: 'cuda12',
         libraryDirs: ['/tmp/cuda'],
+        windowsCudaDir: tmpDir,
       }),
       resolveCudaStatusForTranscription: async () => ({
         statusCode: 'ready',
@@ -2066,6 +2067,7 @@ test('cancelled guided transcription does not resurrect removed queue job or spa
         missingLibraries: [],
         matchedProfile: 'cuda12',
         libraryDirs: ['/tmp/cuda'],
+        windowsCudaDir: tmpDir,
       }),
       checkAiAddonSetupStatus: async () => ({
         features: {
