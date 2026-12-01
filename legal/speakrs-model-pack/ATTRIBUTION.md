@@ -40,10 +40,10 @@ The complete license is in `LICENSES/CC-BY-4.0.txt`.
 
 ## Speakrs
 
-- Title: `speakrs` 0.7.0
+- Title: `speakrs` 0.8.1
 - Author: avencera / Praveen Perera
-- Source: https://github.com/avencera/speakrs/tree/v0.7.0
-- License: Apache License 2.0 — https://github.com/avencera/speakrs/blob/v0.7.0/LICENSE
+- Source: https://github.com/avencera/speakrs/tree/v0.8.1
+- License: Apache License 2.0 — https://github.com/avencera/speakrs/blob/v0.8.1/LICENSE
 - Copyright notice: Copyright 2026 Praveen Perera
 - Changes: AvaNevis uses an offline, platform-specific subset of the model files selected by Speakrs and repackages that subset with attribution; the model weights are unmodified by AvaNevis.
 

@@ -217,7 +217,7 @@ If you still see "faster-whisper (CPU fallback)", report an issue on GitHub.
 
 **Symptom:** Speaker identification fails with "model cache is missing or incomplete" after setup previously completed.
 
-**Cause:** Runs use the engine that was installed during setup. **Pyannote** loads from the local Hugging Face cache and does not re-download the gated model during recording processing. A related bug (fixed) could also misreport Hugging Face auth-path probe failures as a missing cache when `HF_TOKEN_PATH` was cleared to an empty string. **Speakrs** (0.7.0) uses its setup-time pinned native model files directly on CUDA/CoreML; it does not use a Hugging Face token.
+**Cause:** Runs use the engine that was installed during setup. **Pyannote** loads from the local Hugging Face cache and does not re-download the gated model during recording processing. A related bug (fixed) could also misreport Hugging Face auth-path probe failures as a missing cache when `HF_TOKEN_PATH` was cleared to an empty string. **Speakrs** (0.8.1) uses its setup-time pinned native model files directly on CUDA/CoreML; it does not use a Hugging Face token.
 
 **What to do:** First update to the latest app build and retry — do **not** remove CUDA or speaker setup unless Settings still shows speaker identification as not ready. If it still fails after updating, open Settings > AI Add-ons and run Validate (or setup again). For Pyannote, confirm the Hugging Face token still has access to `pyannote/speaker-diarization-community-1`. For Speakrs, re-run setup (or Repair) so the pinned model files can download again.
 

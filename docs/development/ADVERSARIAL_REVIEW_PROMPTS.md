@@ -33,7 +33,7 @@ If an area looks solid, say so briefly and stop. Prefer concrete patches over va
 ## Shared preamble
 
 ```text
-You are reviewing AvaNevis — a privacy-first Electron desktop app for recording mic/desktop audio, importing audio files, and transcribing locally. Windows: faster-whisper (+ optional CUDA). macOS Apple Silicon: MLX + Swift CoreAudio tap helper. Linux x86_64: PipeWire/Pulse + CPU faster-whisper (+ optional managed CUDA 12). Optional Parakeet v2, exclusive Speakrs 0.7 (token-free) or pyannote diarization, SQLite FTS5 History search, and multi-model llama.cpp Summaries & Chat (single-slot process runner, streaming Q&A with verified citations, 11 tag summary templates, non-destructive speaker names). No cloud transcription / no telemetry.
+You are reviewing AvaNevis — a privacy-first Electron desktop app for recording mic/desktop audio, importing audio files, and transcribing locally. Windows: faster-whisper (+ optional CUDA). macOS Apple Silicon: MLX + Swift CoreAudio tap helper. Linux x86_64: PipeWire/Pulse + CPU faster-whisper (+ optional managed CUDA 12). Optional Parakeet v2, exclusive Speakrs 0.8 (token-free) or pyannote diarization, SQLite FTS5 History search, and multi-model llama.cpp Summaries & Chat (single-slot process runner, streaming Q&A with verified citations, 11 tag summary templates, non-destructive speaker names). No cloud transcription / no telemetry.
 
 Canonical contracts: docs/development/contracts/, indexed by root AGENTS.md. Do not invent a second architecture.
 

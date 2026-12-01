@@ -52,7 +52,7 @@ This step downloads and prepares the packaged runtime resources for the current 
 - Bundled Python runtime
 - Python dependencies from the platform-specific requirements file
 - ffmpeg binary
-- Bundled `speakrs-cli` (built from `native/speakrs-cli`, Speakrs 0.7.0) plus its validation fixture WAV and integrity manifest (Windows, macOS, and Linux)
+- Bundled `speakrs-cli` (built from `native/speakrs-cli`, Speakrs 0.8.1) plus its validation fixture WAV and integrity manifest (Windows, macOS, and Linux)
 - macOS Swift `audiocapture-helper` binary when building on macOS
 
 ```bash
@@ -155,7 +155,7 @@ The installer includes:
 - ✅ Bundled CPython 3.11.18+ standalone runtime (`Lib/`, `DLLs/`, and isolated `python311._pth` on Windows)
 - ✅ Platform Python stack from `requirements-*-build.txt` (Windows: `faster-whisper`, `soxr`, `numpy`, …; macOS: `lightning-whisper-mlx`, `soxr`, `scipy`, `mlx`, …; Linux: `faster-whisper` CPU plus Pulse/SoundCard; `torch` is installed during macOS build then removed). See [installer size notes](../completed/INSTALLER_SIZE_NOTES.md).
 - ✅ ffmpeg binary
-- ✅ `speakrs-cli` (Speakrs 0.7.0; Windows and Linux x64 CUDA, macOS arm64 CoreML). Setup downloads the pinned model files separately.
+- ✅ `speakrs-cli` (Speakrs 0.8.1; Windows and Linux x64 CUDA, macOS arm64 CoreML). Setup downloads the pinned model files separately.
 - ✅ Backend Python scripts
 - ✅ Third-party notices under `resources/legal/`
 

@@ -80,7 +80,7 @@ Use this checklist when validating speaker identification or local summaries on 
 - [ ] Remove deletes only the active engine (and any saved Hugging Face token) and leaves `engine` as the last choice so re-setup is one click.
 - [ ] Setup/Remove/Switch is rejected while setup is running or compute/preload/GPU-runtime work is pending. A job that starts after setup is queued must not begin exclusive deletion.
 - [ ] Packaged missing bundled `speakrs-cli`: Home and Settings show the incomplete-install / Reinstall AvaNevis copy. Set Up is disabled for Speakrs (it cannot restore the bundled binary). Do not tell the user to re-run speaker setup. No Python `FileNotFoundError` or traceback. Dev-mode missing CLI keeps the dev copy and does not show Reinstall AvaNevis.
-- [ ] Windows Speakrs setup: no token field; downloads the pinned native Speakrs 0.7 model files; Ready; a new recording uses native CUDA guided transcription and writes `*.speakers.json` without token values.
+- [ ] Windows Speakrs setup: no token field; downloads the pinned native Speakrs 0.8 model files; Ready; a new recording uses native CUDA guided transcription and writes `*.speakers.json` without token values.
 - [ ] macOS Speakrs setup: Apple Silicon CoreML-only (no CPU fallback); no token field; Ready; a new recording uses `coreml` guided transcription and writes `*.speakers.json`.
 - [ ] Settings > About credits Speakrs (Apache-2.0) and pyannote (CC BY 4.0). Open third-party notices includes the Speakrs pack table and bundled `speakrs-cli`.
 

@@ -89,7 +89,7 @@ fn run() -> Result<(), String> {
 
     if env::var_os("SPEAKRS_NUM_SPEAKERS").is_some() {
         return Err(
-            "SPEAKRS_NUM_SPEAKERS is not supported; speakrs 0.7.0 is auto-only".to_string(),
+            "SPEAKRS_NUM_SPEAKERS is not supported; speakrs 0.8.1 is auto-only".to_string(),
         );
     }
 

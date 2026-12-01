@@ -78,9 +78,11 @@ function writeCanonicalFixture(filePath, contents = Buffer.from('RIFF-fixture'))
 }
 
 
-test('speakrs rust-toolchain stays pinned at 1.89.0', () => {
-  const toolchain = fs.readFileSync(path.join(ROOT, 'native', 'speakrs-cli', 'rust-toolchain.toml'), 'utf8');
-  assert.match(toolchain, /channel = "1\.89\.0"/);
+test('speakrs rust-toolchain stays pinned at 1.100.1', () => {
+  const cliToolchain = fs.readFileSync(path.join(ROOT, 'native', 'speakrs-cli', 'rust-toolchain.toml'), 'utf8');
+  assert.match(cliToolchain, /channel = "1\.100\.1"/);
+  const smokeToolchain = fs.readFileSync(path.join(ROOT, 'native', 'speakrs-cpu-smoke', 'rust-toolchain.toml'), 'utf8');
+  assert.match(smokeToolchain, /channel = "1\.100\.1"/);
 });
 
 

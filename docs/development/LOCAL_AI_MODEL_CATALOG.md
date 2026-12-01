@@ -31,8 +31,8 @@ language before committing sidecars.
 
 - Keep AvaNevis local-only: no cloud diarization, cloud summarization, telemetry, or background uploads.
 - Summary model and runtime downloads must be explicit user-triggered setup actions.
-- Speaker diarization setup must be explicit and stays under Electron `userData`. Speakrs 0.7 uses direct model files at an immutable upstream revision; pyannote uses its managed Python dependencies and Hugging Face cache.
-- Speaker diarization is accelerator-only: Windows uses CUDA; macOS uses Apple Silicon CoreML for Speakrs or PyTorch Metal/MPS for pyannote. Linux is Speakrs-only, CUDA-only on x86_64 after the accepted managed CUDA 12 preflight, and has no CPU fallback. Pyannote is not a Linux product option. Linux Summaries & Chat are CUDA-only and require managed CUDA 12 admission and pinned runtime/model integrity checks. Linux Speakrs 0.7 requires the same live managed CUDA 12 admission before native inference.
+- Speaker diarization setup must be explicit and stays under Electron `userData`. Speakrs 0.8 uses direct model files at an immutable upstream revision; pyannote uses its managed Python dependencies and Hugging Face cache.
+- Speaker diarization is accelerator-only: Windows uses CUDA; macOS uses Apple Silicon CoreML for Speakrs or PyTorch Metal/MPS for pyannote. Linux is Speakrs-only, CUDA-only on x86_64 after the accepted managed CUDA 12 preflight, and has no CPU fallback. Pyannote is not a Linux product option. Linux Summaries & Chat are CUDA-only and require managed CUDA 12 admission and pinned runtime/model integrity checks. Linux Speakrs 0.8 requires the same live managed CUDA 12 admission before native inference.
 - Setup downloads must emit redacted progress, support cancellation, clean partial `.download` files, and preserve any previously valid install when cancellation happens during validation. Redaction must cover bearer tokens, legacy `Authorization: token ...`, `token=` / `access_token=` / `api_key=` query parameters, `X-Api-Key`, and URL credentials.
 - Pin every downloadable summary model and runtime artifact by immutable URL, filename, and SHA-256 checksum.
 - Summary model/runtime download URLs must use HTTPS and an allowed artifact host. The allowlist is derived from catalog **download-related** keys only (`downloadUrl`, `url`, `indexUrl`, `extraIndexUrls`) plus known GitHub/Hugging Face/PyPI redirect hosts listed explicitly in `DOWNLOAD_REDIRECT_HOSTS` (`src/ai-addon/download-helpers.js`). `licenseUrl` / `releaseUrl` / docs links must not expand the allowlist. Do **not** wildcard `*.hf.co` / `*.huggingface.co`; when HF/Xet rotates CDN subdomains, add the new host to that set. HF-hosted summary models normally download via bundled Python `huggingface_hub` HTTP (bypassing the JS allowlist) and still require pinned SHA-256 verification. Arbitrary HTTPS hosts remain blocked.
@@ -148,7 +148,7 @@ artifact verification before setup or compute.
 
 ## Updating Speakrs model pins
 
-The active 0.7 upstream revision is `avencera/speakrs-models@67f963b6a1d94fcd4678948237b3cc8bd69bf1d8`. Keep the seven shared files, two CUDA/CPU safetensors, and 60 CoreML leaves in `src/ai-addon/speakrs-model-files.json`. Normal CoreML requires the bundle formats supported by macOS 15+.
+The active 0.8 upstream revision is `avencera/speakrs-models@67f963b6a1d94fcd4678948237b3cc8bd69bf1d8`. Keep the seven shared files, two CUDA/CPU safetensors, and 60 CoreML leaves in `src/ai-addon/speakrs-model-files.json`. Normal CoreML requires the bundle formats supported by macOS 15+.
 
 1. Derive the file sets from the exact upstream crate's backend requirements. Recompute each size and SHA-256 from actual downloaded bytes, preserving bundle-relative paths.
 2. Pin immutable public HTTPS URLs in the catalog and verify allowed redirect hosts. Run `node scripts/verify-speakrs-packaging.js --verify-pack-checksums` to check all distinct files.

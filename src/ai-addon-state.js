@@ -654,7 +654,7 @@ const AI_MODEL_CATALOG = deepFreeze({
         licenseUrls: {
           segmentation: 'https://github.com/pyannote/pyannote-audio/blob/develop/LICENSE',
           embeddingAndPlda: 'https://creativecommons.org/licenses/by/4.0/',
-          speakrs: 'https://github.com/avencera/speakrs/blob/v0.5.0/LICENSE',
+          speakrs: 'https://github.com/avencera/speakrs/blob/v0.8.1/LICENSE',
           onnxRuntime: 'https://github.com/microsoft/onnxruntime/blob/v1.27.1/LICENSE',
         },
         gated: false,
