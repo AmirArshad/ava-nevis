@@ -1171,7 +1171,7 @@ function checkDiarizationDependencyCache({
       addonName: 'Speaker identification dependencies',
       foundAbis: foundPythonAbis,
       expectedAbiTag: expectedPythonAbi,
-      repairGuidance: 'Disable and remove speaker identification setup, then enable it again to reinstall for Python 3.13.',
+      repairGuidance: 'Enable speaker identification again to reinstall for Python 3.13. Your saved token will be kept.',
     })
     : null;
 
@@ -1188,7 +1188,7 @@ function checkDiarizationDependencyCache({
       || (installed ? null : abiMismatch
         ? abiMismatchReason
         : staleInstall
-          ? 'Speaker identification dependencies are out of date. Disable and remove speaker identification setup, then enable it again.'
+          ? 'Speaker identification dependencies are out of date. Enable speaker identification again to reinstall them. Your saved token will be kept.'
           : 'Speaker identification dependencies are not installed.'),
     artifact,
     artifactId: artifact && artifact.id,

@@ -246,6 +246,8 @@ function runGuidedTranscriptionProcess({
   summarizeError,
   onProgressLine,
   registerProcess,
+  stdinJson = null,
+  requireCudaDevice = false,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
 } = {}) {
@@ -263,6 +265,7 @@ function runGuidedTranscriptionProcess({
     let output = '';
     let errorOutput = '';
     let stdoutOverflowed = false;
+    let inputError = null;
     let hasCompleted = false;
 
     const cleanupTemp = () => {
@@ -308,8 +311,18 @@ function runGuidedTranscriptionProcess({
       }
     });
 
+    if (stdinJson !== null) {
+      python.stdin.on('error', (error) => { inputError = error; });
+      python.stdin.end(stdinJson);
+    }
+
     python.on('close', async (code) => {
       if (hasCompleted) return;
+      if (inputError) {
+        cleanupTemp();
+        finish(reject, new Error('Could not send speaker turns to guided transcription.'));
+        return;
+      }
       if (stdoutOverflowed) {
         cleanupTemp();
         finish(reject, new Error('Speaker-guided transcription output exceeded the maximum allowed size.'));
@@ -318,6 +331,10 @@ function runGuidedTranscriptionProcess({
       if (code === 0) {
         try {
           const result = JSON.parse(output);
+          if (requireCudaDevice && (result.transcriptionDevice !== 'cuda'
+              || !['float16', 'int8_float16'].includes(result.transcriptionComputeType))) {
+            throw new Error('Admitted guided transcription did not report CUDA float16 execution.');
+          }
           await files.rename(tempTranscriptPath, finalTranscriptPath);
           const transcriptContent = await files.readFile(finalTranscriptPath, 'utf8');
           finish(resolve, {

@@ -985,7 +985,7 @@ test('removal confirmations and surfaced reasons use disable/enable wording', ()
   assert.match(appSource, /Disable and remove the Summaries & Chat model from this device\?/);
   assert.doesNotMatch(appSource, /confirm\('Remove the local summary model/);
   const manifestSource = readUtf8(path.join(ROOT, 'src', 'ai-addon', 'manifest-store.js'));
-  assert.match(manifestSource, /Disable and remove speaker identification setup, then enable it again\./);
+  assert.match(manifestSource, /Enable speaker identification again to reinstall them\. Your saved token will be kept\./);
   assert.doesNotMatch(manifestSource, /Remove and reinstall speaker identification setup/);
 });
 

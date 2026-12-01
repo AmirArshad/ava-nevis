@@ -1,0 +1,72 @@
+{
+  "id": "windows-cuda12-cp313-v1",
+  "wheels": [
+    {
+      "sizeBytes": 553153899,
+      "fileName": "nvidia_cublas_cu12-12.9.1.4-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/45/a1/a17fade6567c57452cfc8f967a40d1035bb9301db52f27808167fbb2be2f/nvidia_cublas_cu12-12.9.1.4-py3-none-win_amd64.whl",
+      "sha256": "1e5fee10662e6e52bd71dec533fbbd4971bb70a5f24f3bc3793e5c2e9dc640bf",
+      "dlls": [
+        {
+          "path": "nvidia/cublas/bin/cublas64_12.dll",
+          "sizeBytes": 102518272,
+          "sha256": "90052a83efd1b57a8e3616a6590b335855f81b814a4f16eecb7b5bf6d1b1d4eb"
+        },
+        {
+          "path": "nvidia/cublas/bin/cublasLt64_12.dll",
+          "sizeBytes": 668669952,
+          "sha256": "c3a05ea244c937314afec09f87b91f814c7e27977681f6c67eb51bb06ced3a4a"
+        },
+        {
+          "path": "nvidia/cublas/bin/nvblas64_12.dll",
+          "sizeBytes": 334848,
+          "sha256": "8849585e69ab5f98dfa3574d67e737d62579324ed9e39dd66043e3601d89a371"
+        }
+      ]
+    },
+    {
+      "fileName": "nvidia_cudnn_cu12-9.10.2.21-py3-none-win_amd64.whl",
+      "sizeBytes": 692992268,
+      "url": "https://files.pythonhosted.org/packages/3d/90/0bd6e586701b3a890fd38aa71c387dab4883d619d6e5ad912ccbd05bfd67/nvidia_cudnn_cu12-9.10.2.21-py3-none-win_amd64.whl",
+      "sha256": "c6288de7d63e6cf62988f0923f96dc339cea362decb1bf5b3141883392a7d65e",
+      "dlls": [
+        {
+          "path": "nvidia/cudnn/bin/cudnn_adv64_9.dll",
+          "sizeBytes": 282445872,
+          "sha256": "f202e8ff36209ac4292fe2ef79d4539487495b3b948f0c978cc63298f43a1850"
+        },
+        {
+          "path": "nvidia/cudnn/bin/cudnn_cnn64_9.dll",
+          "sizeBytes": 4618272,
+          "sha256": "3f03dec3b81f137f049e1d1c06ff469248eef54ff9424b3b9045fc0f69559d1a"
+        },
+        {
+          "path": "nvidia/cudnn/bin/cudnn_engines_precompiled64_9.dll",
+          "sizeBytes": 513926688,
+          "sha256": "ebc2c1f74366b029a4350f7f9a3b109ccd5aa9b4ae02527950793dd29f7b74fb"
+        },
+        {
+          "path": "nvidia/cudnn/bin/cudnn_engines_runtime_compiled64_9.dll",
+          "sizeBytes": 20201008,
+          "sha256": "93ab6351ca0f2b6ca842f83d284e56c427525778c14657229801a13cf8121bd8"
+        },
+        {
+          "path": "nvidia/cudnn/bin/cudnn_graph64_9.dll",
+          "sizeBytes": 2420256,
+          "sha256": "a933efeb280a3252297f92d79f7e83003bcbc6f665872d11645d1dbbab9cb598"
+        },
+        {
+          "path": "nvidia/cudnn/bin/cudnn_heuristic64_9.dll",
+          "sizeBytes": 56823328,
+          "sha256": "458175f12771a35de0ea39c04250d727c2424d42a7ffe0bc987ae81204748fba"
+        },
+        {
+          "path": "nvidia/cudnn/bin/cudnn_ops64_9.dll",
+          "sizeBytes": 126508576,
+          "sha256": "851d8f4191a24b322b0be738d191a3159455f0da4db47a19f5cc7ad6e55edf61"
+        }
+      ]
+    }
+  ],
+  "bundledDispatcher": "9edbcdff73b0af070eb160b2ce66e59feca04aa017351d8eedcc5e8e149967d2"
+}

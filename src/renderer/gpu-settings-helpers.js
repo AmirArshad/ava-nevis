@@ -99,10 +99,10 @@
   /**
    * Uninstall stays reachable whenever a Linux managed tree exists, including
    * corrupt/incomplete installs and leftover trees after the GPU disappears.
-   * Windows still keys Uninstall on a ready/installed runtime.
+   * Windows keeps the action available for an incompatible generation too.
    */
   function shouldShowGpuUninstallButton(platform, cudaInfo) {
-    if (platform === 'linux') {
+    if (platform === 'linux' || platform === 'win32') {
       return hasLinuxManagedCudaRuntime(cudaInfo);
     }
     return Boolean(cudaInfo && cudaInfo.installed === true);
@@ -123,7 +123,7 @@
     if (statusCode === 'unsupportedRuntimeMajor') {
       return true;
     }
-    return platform === 'linux' && isLinuxManagedCudaRuntimeBroken(cudaInfo);
+    return isCudaRuntimeSettingsSurface(platform, cudaInfo) && isLinuxManagedCudaRuntimeBroken(cudaInfo);
   }
 
   function shouldShowGpuHomeCta({ platform, gpuInfo, cudaInfo }) {
@@ -137,7 +137,7 @@
     if (!isCudaRuntimeSettingsSurface(platform, cudaInfo) || !cudaInfo) {
       return false;
     }
-    if (platform === 'linux' && isLinuxManagedCudaRuntimeBroken(cudaInfo)) {
+    if (isLinuxManagedCudaRuntimeBroken(cudaInfo)) {
       return true;
     }
     if (!gpuInfo || !gpuInfo.hasGPU) {

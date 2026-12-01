@@ -9358,7 +9358,7 @@ async function checkGPUStatus() {
       } else {
         gpuDescription.textContent = platform === 'linux'
           ? getLinuxCudaSettingsDescription()
-          : 'Use your NVIDIA GPU for faster transcription. Downloads only the CUDA libraries AvaNevis needs; other apps are unaffected.';
+          : 'Optional CUDA 12 acceleration for NVIDIA GPUs. AvaNevis uses CPU until you install its managed CUDA libraries. Uninstalling restores CPU transcription.';
         gpuLabel1.textContent = 'GPU Detected:';
         gpuLabel2.textContent = 'CUDA Libraries:';
         gpuLabel3.textContent = 'Download Size:';
@@ -9366,11 +9366,13 @@ async function checkGPUStatus() {
 
         const gpuInfo = await window.electronAPI.checkGPU();
         ctaState.gpuInfo = gpuInfo;
+        const cudaInfo = ctaState.cudaInfo || await window.electronAPI.checkCUDA();
+        ctaState.cudaInfo = cudaInfo;
 
         if (!gpuInfo.hasGPU) {
           gpuValue1.textContent = 'No NVIDIA GPU detected';
           gpuValue1.classList.add('error');
-          if (platform !== 'linux') {
+          if (platform !== 'linux' && !shouldShowGpuUninstallButton(platform, cudaInfo)) {
             gpuValue2.textContent = 'N/A';
             gpuValue3.textContent = 'N/A';
             if (gpuValue4) {
@@ -9387,11 +9389,6 @@ async function checkGPUStatus() {
           gpuValue1.textContent = gpuInfo.gpuName;
           gpuValue1.classList.add('success');
         }
-
-        const cudaInfo = platform === 'linux' && ctaState.cudaInfo
-          ? ctaState.cudaInfo
-          : await window.electronAPI.checkCUDA();
-        ctaState.cudaInfo = cudaInfo;
 
         if (cudaInfo.installed) {
           gpuValue2.textContent = 'Installed and ready';
@@ -9425,6 +9422,8 @@ async function checkGPUStatus() {
               : 'Unsupported CUDA runtime detected';
           } else if (statusCode === 'runtimeIntegrityFailed') {
             gpuValue2.textContent = 'CUDA runtime failed verification';
+          } else if (platform === 'win32' && !cudaInfo.managedRuntimePresent && gpuInfo.hasGPU) {
+            gpuValue2.textContent = 'CUDA runtime not installed';
           } else if (cudaInfo.deviceAvailable && cudaInfo.runtimeLoadable === false) {
             const missing = Array.isArray(cudaInfo.missingLibraries) && cudaInfo.missingLibraries.length
               ? `Missing: ${cudaInfo.missingLibraries.join(', ')}`
@@ -9438,7 +9437,7 @@ async function checkGPUStatus() {
           gpuValue2.classList.add('warning');
           gpuValue3.textContent = cudaInfo.pythonSupportedForInstall === false && cudaInfo.pythonVersion
             ? `Requires Python 3.13 (current: ${cudaInfo.pythonVersion})`
-            : '~1 GB';
+            : platform === 'win32' ? '~1.25 GB' : '~1 GB';
           if (gpuValue4) {
             const diagnostics = [];
             if (cudaInfo.repairRecommendedAfterQuit) {
@@ -9468,7 +9467,7 @@ async function checkGPUStatus() {
             if (cudaInfo.error) {
               diagnostics.push(`Error: ${String(cudaInfo.error).replace(/\s+/g, ' ').trim().slice(0, 180)}`);
             }
-            if (platform === 'linux' && shouldShowGpuUninstallButton(platform, cudaInfo)) {
+            if (shouldShowGpuUninstallButton(platform, cudaInfo)) {
               diagnostics.push('Uninstall this runtime to return transcription to CPU.');
             }
             gpuValue4.textContent = diagnostics.length
@@ -9479,7 +9478,7 @@ async function checkGPUStatus() {
           if (gpuRow4) gpuRow4.style.display = 'flex';
           statusBadge.textContent = 'Available';
           statusBadge.classList.add('disabled');
-          installBtn.disabled = cudaInfo.pythonSupportedForInstall === false;
+          installBtn.disabled = !gpuInfo.hasGPU || cudaInfo.pythonSupportedForInstall === false;
           installBtn.style.display = shouldShowGpuInstallOrRepairButton(cudaInfo) ? 'block' : 'none';
           uninstallBtn.style.display = shouldShowGpuUninstallButton(platform, cudaInfo) ? 'block' : 'none';
         }
@@ -9561,9 +9560,9 @@ function updateCudaRuntimeWarning({ platform, gpuInfo, cudaInfo }) {
 
   const missing = Array.isArray(cudaInfo.missingLibraries) ? cudaInfo.missingLibraries.filter(Boolean) : [];
   const statusCode = String(cudaInfo.statusCode || '').trim();
-  const linuxNoCpuFallback = platform === 'linux'
+  const managedCudaGuidance = cudaInfo.managedRuntimePresent
     ? getLinuxCudaBrokenRuntimeCopy()
-    : '';
+    : ' Transcription uses CPU until CUDA is installed.';
   if (cudaInfo.repairRecommendedAfterQuit) {
     warningSub.textContent = cudaInfo.repairRecommendedReason
       || 'GPU runtime setup was interrupted by a previous quit. Repair GPU compatibility in Settings before relying on CUDA transcription.';
@@ -9574,16 +9573,12 @@ function updateCudaRuntimeWarning({ platform, gpuInfo, cudaInfo }) {
     const detected = unsupportedProfiles.length
       ? `Detected ${unsupportedProfiles.join(', ')} runtime libraries, but this AvaNevis build currently supports ${Array.isArray(cudaInfo.supportedProfiles) ? cudaInfo.supportedProfiles.join(', ') : 'cuda12'}.`
       : 'Detected a newer CUDA runtime than this AvaNevis build currently supports.';
-    warningSub.textContent = platform === 'linux'
-      ? `${detected}${linuxNoCpuFallback}`
-      : `${detected} Transcription will fall back to CPU until supported GPU runtime libraries are installed.`;
+    warningSub.textContent = `${detected}${managedCudaGuidance}`;
   } else {
     const missingText = missing.length
       ? `Missing CUDA runtime libraries: ${missing.join(', ')}.`
       : 'CUDA runtime libraries are not loadable.';
-    warningSub.textContent = platform === 'linux'
-      ? `${missingText}${linuxNoCpuFallback}`
-      : `${missingText} Transcription will automatically fall back to CPU until CUDA is fixed.`;
+    warningSub.textContent = `${missingText}${managedCudaGuidance}`;
   }
   warning.style.display = 'flex';
 }
@@ -9722,7 +9717,7 @@ async function uninstallGPUAcceleration() {
   const platform = await window.electronAPI.getPlatform().catch(() => null);
   const confirmed = confirm(
     'Remove AvaNevis CUDA libraries? Other CUDA versions on this computer will not be modified.\n\n' +
-    (platform === 'linux'
+    (platform === 'linux' || platform === 'win32'
       ? getLinuxCudaUninstallConfirmSuffix()
       : 'Transcription will return to CPU.\n\n') +
     'Continue?'

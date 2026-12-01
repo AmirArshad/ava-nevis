@@ -91,8 +91,9 @@ def test_faster_whisper_linux_core_beta_stays_on_cpu():
     assert resolve_faster_whisper_device('auto', platform='linux') == 'cpu'
     assert resolve_faster_whisper_device('cuda', platform='linux') == 'cpu'
     assert resolve_faster_whisper_device('cpu', platform='linux') == 'cpu'
-    assert resolve_faster_whisper_device('auto', platform='win32') == 'auto'
-    assert resolve_faster_whisper_device('cuda', platform='win32') == 'cuda'
+    assert resolve_faster_whisper_device('auto', platform='win32') == 'cpu'
+    with pytest.raises(ValueError, match='Set up managed CUDA'):
+        resolve_faster_whisper_device('cuda', platform='win32')
 
 
 def test_faster_whisper_linux_cuda_admission_rejects_non_cuda_device(monkeypatch):
@@ -406,48 +407,27 @@ def test_cuda_probe_ctranslate2_init_failure_is_not_ready():
     assert 'CUDA runtime init failed' in report['error']
 
 
-def test_cuda_probe_module_invokes_nvidia_dll_loader_at_import():
-    from backend.transcription import cuda_probe as probe_module
+def test_windows_whisper_uses_only_the_explicitly_admitted_runtime(monkeypatch):
+    from backend.transcription import windows_cuda
 
-    # The probe must register pip-installed NVIDIA DLL directories before any
-    # ctypes.WinDLL load, otherwise installed CUDA 12 runtime wheels are
-    # invisible to the probe and the user sees a misleading
-    # "unsupportedRuntimeMajor" error.
-    assert probe_module.add_python_nvidia_bin_dirs_to_path is (
-        nvidia_dll_loader.add_python_nvidia_bin_dirs_to_path
-    )
-    source = Path(probe_module.__file__).read_text(encoding='utf-8')
-    assert 'add_python_nvidia_bin_dirs_to_path()' in source
+    calls = []
+    monkeypatch.setattr(nvidia_dll_loader.os, "name", "nt")
+    monkeypatch.setattr(windows_cuda, "configure_managed_cuda", lambda *args: calls.append(args))
+    monkeypatch.setenv("PATH", "ambient-cuda")
+    monkeypatch.setenv("AVANEVIS_WINDOWS_CUDA_DIR", "managed")
+    monkeypatch.setenv("AVANEVIS_WINDOWS_CUDNN_SHA256", "digest")
+    monkeypatch.delenv("AVANEVIS_WINDOWS_CUDA_REQUIRED", raising=False)
 
+    nvidia_dll_loader.configure_whisper_cuda()
+    assert calls == []
 
-@pytest.mark.skipif(
-    os.name != 'nt',
-    reason=(
-        'Forces os.name="nt" to exercise Windows-only NVIDIA DLL loading. '
-        'On non-Windows hosts pathlib can only build POSIX paths, so Path() '
-        'would raise NotImplementedError for WindowsPath while os.name is patched.'
-    ),
-)
-def test_nvidia_dll_loader_registers_site_package_bin_dirs(monkeypatch, tmp_path):
-    site_packages = tmp_path / 'site-packages'
-    cublas_bin = site_packages / 'nvidia' / 'cublas' / 'bin'
-    cudnn_bin = site_packages / 'nvidia' / 'cudnn' / 'bin'
-    cublas_bin.mkdir(parents=True)
-    cudnn_bin.mkdir(parents=True)
-    registered = []
-
-    monkeypatch.setattr(nvidia_dll_loader.os, 'name', 'nt')
-    monkeypatch.setattr(nvidia_dll_loader.site, 'getsitepackages', lambda: [str(site_packages)])
-    monkeypatch.setattr(nvidia_dll_loader.site, 'getusersitepackages', lambda: '')
-    monkeypatch.setattr(nvidia_dll_loader.sys, 'path', [])
-    monkeypatch.setattr(nvidia_dll_loader, '_NVIDIA_DLL_DIRECTORY_HANDLES', [])
-    monkeypatch.setattr(nvidia_dll_loader.os, 'add_dll_directory', lambda dll_dir: registered.append(dll_dir) or object(), raising=False)
-    monkeypatch.setenv('PATH', 'original')
-
-    nvidia_dll_loader.add_python_nvidia_bin_dirs_to_path()
-
-    assert registered == [str(cublas_bin), str(cudnn_bin)]
-    assert os.environ['PATH'].startswith(f'{cublas_bin}{os.pathsep}{cudnn_bin}{os.pathsep}')
+    monkeypatch.setenv("AVANEVIS_WINDOWS_CUDA_REQUIRED", "1")
+    nvidia_dll_loader.configure_whisper_cuda()
+    assert calls == [("managed", "digest")]
+    assert os.environ["PATH"] == "ambient-cuda"
+    assert resolve_faster_whisper_device("auto", platform="win32") == "cuda"
+    with pytest.raises(ValueError, match="requires the CUDA device"):
+        resolve_faster_whisper_device("cpu", platform="win32")
 
 
 def test_cuda_probe_unsupported_profile_search_dedupes_path_entries(tmp_path):
@@ -1004,7 +984,7 @@ def test_get_model_info_for_faster_whisper_includes_runtime_state():
 
 
 def test_load_model_internal_persists_cpu_fallback_device(monkeypatch):
-    monkeypatch.setattr(fw_transcriber.sys, 'platform', 'win32')
+    monkeypatch.setattr(fw_transcriber.sys, 'platform', 'darwin')
     service = TranscriberService(model_size='small', device='cuda', compute_type='float16')
     calls = {'n': 0}
 
@@ -1073,7 +1053,7 @@ def test_transcribe_file_includes_resolved_device_in_result(monkeypatch, tmp_pat
 
 
 def test_transcribe_file_retries_on_retryable_cuda_runtime_error(monkeypatch, tmp_path):
-    monkeypatch.setattr(fw_transcriber.sys, 'platform', 'win32')
+    monkeypatch.setattr(fw_transcriber.sys, 'platform', 'darwin')
     audio_path = tmp_path / 'sample.opus'
     audio_path.write_bytes(b'audio')
     service = TranscriberService(model_size='small', language='en', device='auto')
@@ -1126,7 +1106,7 @@ def test_linux_cuda_required_never_retries_transcription_on_cpu(monkeypatch, tmp
 
 
 def test_transcribe_file_retries_on_cuda13_runtime_error(monkeypatch, tmp_path):
-    monkeypatch.setattr(fw_transcriber.sys, 'platform', 'win32')
+    monkeypatch.setattr(fw_transcriber.sys, 'platform', 'darwin')
     audio_path = tmp_path / 'sample.opus'
     audio_path.write_bytes(b'audio')
     service = TranscriberService(model_size='small', language='en', device='auto')

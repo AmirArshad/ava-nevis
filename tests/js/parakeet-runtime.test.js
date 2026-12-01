@@ -371,7 +371,8 @@ test('private Windows embedded Python can import native stdlib without importing
     });
     assert.notEqual(isolated, pythonExe);
     const child = spawnSync(isolated, ['-S', '-P', '-c',
-      'import ctypes, ssl, sqlite3, sys; assert "site" not in sys.modules; assert not any("site-packages" in p for p in sys.path); print(ctypes.sizeof(ctypes.c_void_p), ssl.OPENSSL_VERSION, sqlite3.sqlite_version)',
+      'import ctypes, ssl, sqlite3, sys; assert "site" not in sys.modules; assert not any("site-packages" in p for p in sys.path); assert all(p.lower() in [x.lower() for x in sys.path] for p in sys.argv[1:]); print(ctypes.sizeof(ctypes.c_void_p), ssl.OPENSSL_VERSION, sqlite3.sqlite_version)',
+      embedded, ...(fs.existsSync(path.join(embedded, 'DLLs', '_ctypes.pyd')) ? [path.join(embedded, 'DLLs')] : []),
     ], { encoding: 'utf8' });
     assert.equal(child.status, 0, child.stderr);
     assert.match(child.stdout, /^8 /);

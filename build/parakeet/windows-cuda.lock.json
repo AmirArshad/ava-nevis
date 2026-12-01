@@ -3,7 +3,7 @@
   "adapterId": "parakeet-onnx-win-cuda-v1",
   "platform": "win32",
   "arch": "x64",
-  "python": "3.11",
+  "python": "3.13",
   "device": "cuda",
   "cudaMajor": 12,
   "executionPrecision": "float32",
@@ -818,16 +818,16 @@
     {
       "packageName": "numpy",
       "version": "2.4.6",
-      "fileName": "numpy-2.4.6-cp311-cp311-win_amd64.whl",
-      "url": "https://files.pythonhosted.org/packages/c5/31/7fc6239c12bce7e931463251cca4426c465e1876ba3cc785402ef4dd8f4e/numpy-2.4.6-cp311-cp311-win_amd64.whl",
-      "sizeBytes": 12608406,
-      "sha256": "1e254a00cdf42b1e4d5b3d68d33af63268d41340d8885df2ab6470f2e1500147",
+      "fileName": "numpy-2.4.6-cp313-cp313-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/b5/cd/9cc4dc876fb065d5c220aae4d5e14826b2715331bb7618ce1fb07a679d99/numpy-2.4.6-cp313-cp313-win_amd64.whl",
+      "sizeBytes": 12318598,
+      "sha256": "c4fc99836233ea196540b17ab0983aff60ed07941751930f5f4d05bc3b3b7359",
       "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
       "extractedFiles": [
         {
           "path": "numpy-2.4.6.dist-info/DELVEWHEEL",
           "sizeBytes": 462,
-          "sha256": "0399822db132f754a7e3ba5eac8e564e4049b30df55d53bfeba6d38b812de58d"
+          "sha256": "f1c8e83ae424ac6d3fced40c48a70e38be1148b225114d34291e145c9de50c00"
         },
         {
           "path": "numpy-2.4.6.dist-info/METADATA",
@@ -836,13 +836,13 @@
         },
         {
           "path": "numpy-2.4.6.dist-info/RECORD",
-          "sizeBytes": 98218,
-          "sha256": "d54a2bdd5a88f0e9583c1635c24ce0aec911591b65e31699f13e6735dc01e7c1"
+          "sizeBytes": 86465,
+          "sha256": "57983f5e7bdedb62c3d1c991840b8b42e967027fc418d636e7c1eff66d8f517e"
         },
         {
           "path": "numpy-2.4.6.dist-info/WHEEL",
           "sizeBytes": 85,
-          "sha256": "25d2d35a173bde827e96a4c16068225689edaffbe1cf0cdba403a29ffd9bc532"
+          "sha256": "b2eabc011af16e223b88b1f70602bef36bb3c50fb81e6fa6f30d35a02a24aed0"
         },
         {
           "path": "numpy-2.4.6.dist-info/entry_points.txt",
@@ -946,8 +946,8 @@
         },
         {
           "path": "numpy/__config__.py",
-          "sizeBytes": 5751,
-          "sha256": "7ff3893d0f50f52c748988bbc88bfe970a052fd81e4dfa65bc536d61d20ae18d"
+          "sizeBytes": 5749,
+          "sha256": "f5c32a098061ba3aab277d40752c94204bf3ee71118bb0553061127923f9f906"
         },
         {
           "path": "numpy/__config__.pyi",
@@ -1085,54 +1085,54 @@
           "sha256": "ecc7381fd3b729853d5700ac3a8f17d2aea683dbc3af64bac5bc2e27b3d73d7e"
         },
         {
-          "path": "numpy/_core/_multiarray_tests.cp311-win_amd64.lib",
+          "path": "numpy/_core/_multiarray_tests.cp313-win_amd64.lib",
           "sizeBytes": 2418,
-          "sha256": "16fc9dd99e8e3bd1b9ab9ece45369c26a3adc2b5094dbffb1221cbae0abfe8e0"
+          "sha256": "55c03e315d4599f8075710630acba2ea48cc7044321b5aef9d983022044abbac"
         },
         {
-          "path": "numpy/_core/_multiarray_tests.cp311-win_amd64.pyd",
-          "sizeBytes": 64512,
-          "sha256": "adf0e01de577f4ccc2a11099c817cb41c8a78b6174175356dd62e745075cfac8"
+          "path": "numpy/_core/_multiarray_tests.cp313-win_amd64.pyd",
+          "sizeBytes": 65024,
+          "sha256": "10216eb3d7fc2ebdab1b4416663927f48dd48dde0f28dc6ccde81209220b272d"
         },
         {
-          "path": "numpy/_core/_multiarray_umath.cp311-win_amd64.lib",
+          "path": "numpy/_core/_multiarray_umath.cp313-win_amd64.lib",
           "sizeBytes": 2192,
-          "sha256": "c9c36385607d27710eea6c32caf39c09733f83d34a16ad8e64438cc4d2c48db4"
+          "sha256": "2eefd11b6ca9622dd8a62ac2ddf95e05e4ffdc4e6fbdfc653adfda55be9fd057"
         },
         {
-          "path": "numpy/_core/_multiarray_umath.cp311-win_amd64.pyd",
-          "sizeBytes": 3703296,
-          "sha256": "4fb4c5d62a6bd766eea716350eaf5396580e33cf7dc159e305488d1b7d72dad2"
+          "path": "numpy/_core/_multiarray_umath.cp313-win_amd64.pyd",
+          "sizeBytes": 3713024,
+          "sha256": "322ad38e97638cc83da31ec28185dd65fc722f0ade096f8620660f08c7cd9dd4"
         },
         {
-          "path": "numpy/_core/_operand_flag_tests.cp311-win_amd64.lib",
+          "path": "numpy/_core/_operand_flag_tests.cp313-win_amd64.lib",
           "sizeBytes": 2228,
-          "sha256": "f0415611dcf12f9c41b5bf6f8542c1181000eafe13cc186a3d5840768b937587"
+          "sha256": "150559d7a42314ef7325292be5cdd66be8e6f38337e7cf780f1c35e1fbbfc94a"
         },
         {
-          "path": "numpy/_core/_operand_flag_tests.cp311-win_amd64.pyd",
+          "path": "numpy/_core/_operand_flag_tests.cp313-win_amd64.pyd",
           "sizeBytes": 12288,
-          "sha256": "a0cd2c78890a871bb255a0111f9ed7ec2c9fe30f56995b0a7fcebe4dd5d23a69"
+          "sha256": "2c3c1640801ccef814e4cd4dd6619b477ad6fb45bbc1248a1ef528a53ab97f0c"
         },
         {
-          "path": "numpy/_core/_rational_tests.cp311-win_amd64.lib",
+          "path": "numpy/_core/_rational_tests.cp313-win_amd64.lib",
           "sizeBytes": 2156,
-          "sha256": "fddd8148fba32865947bb15b8a48339fb67119fca8adfe3fe531e56cfb938ebc"
+          "sha256": "25e4a2af3a7c05478e3bf84151abfa1bc8acf06afee1dba2af8363218099f028"
         },
         {
-          "path": "numpy/_core/_rational_tests.cp311-win_amd64.pyd",
-          "sizeBytes": 39424,
-          "sha256": "b2c0167071fb5859a5cdc44d07cf9f825e618fcf47d6b54b9ad17aae182d3c0f"
+          "path": "numpy/_core/_rational_tests.cp313-win_amd64.pyd",
+          "sizeBytes": 39936,
+          "sha256": "b6a6ebfc4ea394e4f287d37515148eb31255455f0d3e5dd40689247a31adb4e3"
         },
         {
-          "path": "numpy/_core/_simd.cp311-win_amd64.lib",
+          "path": "numpy/_core/_simd.cp313-win_amd64.lib",
           "sizeBytes": 1976,
-          "sha256": "93ae60073f5cc93b267f9a9fd97326eee76668b119add2bd588272a06d060d37"
+          "sha256": "aaa87065ae05044c1e5f62003037836ffad11ede2e97e89de7a19b82a17f1a9b"
         },
         {
-          "path": "numpy/_core/_simd.cp311-win_amd64.pyd",
-          "sizeBytes": 832512,
-          "sha256": "cf64eb2c4af10e1b1795acf8056ec108da258ecf68d799353d86a7105c6238ac"
+          "path": "numpy/_core/_simd.cp313-win_amd64.pyd",
+          "sizeBytes": 832000,
+          "sha256": "92da099d22fe1aa5144c87eaced063492899eda393aa4f336c01b1abc9df072f"
         },
         {
           "path": "numpy/_core/_simd.pyi",
@@ -1150,14 +1150,14 @@
           "sha256": "6d3847ee27211a5ae643a3b7f27ef541c27b3a2fe644f51ff8314c53985d614d"
         },
         {
-          "path": "numpy/_core/_struct_ufunc_tests.cp311-win_amd64.lib",
+          "path": "numpy/_core/_struct_ufunc_tests.cp313-win_amd64.lib",
           "sizeBytes": 2228,
-          "sha256": "fbc8f78376ffbb511b7c9897248e9eb716fe8ec62c0010eb2780f5c1fe73554a"
+          "sha256": "a9499b5cc7b2c860e0e06afb9175e33baa35439921fc770298fa01b4b3c3b226"
         },
         {
-          "path": "numpy/_core/_struct_ufunc_tests.cp311-win_amd64.pyd",
+          "path": "numpy/_core/_struct_ufunc_tests.cp313-win_amd64.pyd",
           "sizeBytes": 14336,
-          "sha256": "76814ca65e5347e05b6d07a903152711f8656783f1efe47233a6e8175723a404"
+          "sha256": "b4e669ad829f8ef267feec8d426c30b7a12d7efd6b9cacd2b11a2cbfd0660942"
         },
         {
           "path": "numpy/_core/_type_aliases.py",
@@ -1180,14 +1180,14 @@
           "sha256": "16979ce7c755cc99ab2914a23ac9d666f752e70bb23913263e4ce83b2d796306"
         },
         {
-          "path": "numpy/_core/_umath_tests.cp311-win_amd64.lib",
+          "path": "numpy/_core/_umath_tests.cp313-win_amd64.lib",
           "sizeBytes": 2104,
-          "sha256": "e0fd42e5bfee1a1027e3aa9b35d1424282a45456e757e405005fc17d16a76d46"
+          "sha256": "9e437d362ac2c40590dd667393fae218d8b75f2b6914fc7203595fb669d8cceb"
         },
         {
-          "path": "numpy/_core/_umath_tests.cp311-win_amd64.pyd",
-          "sizeBytes": 32768,
-          "sha256": "d13b14e94223279dfff3171655fe6c55fb847459a2014ba3ba34bb951edbdd8c"
+          "path": "numpy/_core/_umath_tests.cp313-win_amd64.pyd",
+          "sizeBytes": 33280,
+          "sha256": "67d490d332a1dc64e7de8eacbf814315e47d6c56c6d78c45c07a41a94a8d0aca"
         },
         {
           "path": "numpy/_core/_umath_tests.pyi",
@@ -1417,7 +1417,7 @@
         {
           "path": "numpy/_core/lib/npymath.lib",
           "sizeBytes": 156690,
-          "sha256": "71ae2562b41c0b9a28ab998ababeb52370cbc071710f0eaac724afc5cf6efd98"
+          "sha256": "32fc8668c11000ef36fa89193fc29dc789a2c0cb8ed1f513f884695dddf1951c"
         },
         {
           "path": "numpy/_core/lib/pkgconfig/numpy.pc",
@@ -2358,646 +2358,6 @@
           "path": "numpy/ctypeslib/_ctypeslib.pyi",
           "sizeBytes": 8531,
           "sha256": "ed6c8f7eb7094667572a3880ad2186909f5ddcf7182538bcec25e0b5eb3b0115"
-        },
-        {
-          "path": "numpy/distutils/__init__.py",
-          "sizeBytes": 2138,
-          "sha256": "b21d5357dfda5b4616be61df04fb5b64a0917194cde819f1295fa62001b6bee6"
-        },
-        {
-          "path": "numpy/distutils/__init__.pyi",
-          "sizeBytes": 123,
-          "sha256": "e8a890207f39a545da225a30dca5b4e9ed7f64906871563a9481a084d696df70"
-        },
-        {
-          "path": "numpy/distutils/_shell_utils.py",
-          "sizeBytes": 2625,
-          "sha256": "4c373cb29f7ceac7665b4e89c0e68868de5756a1b6b781c47ecf12742a70539d"
-        },
-        {
-          "path": "numpy/distutils/armccompiler.py",
-          "sizeBytes": 988,
-          "sha256": "eac28da79e37abfe0d69f12b1e814e3cacfc47760947db280c2af559e16be579"
-        },
-        {
-          "path": "numpy/distutils/ccompiler.py",
-          "sizeBytes": 29536,
-          "sha256": "0c2cc54e30a73dcf8e6953731108de32668b41524a1cf1836355d833869ed2e6"
-        },
-        {
-          "path": "numpy/distutils/ccompiler_opt.py",
-          "sizeBytes": 103063,
-          "sha256": "efe590efbfbc755b496e52d511f1391185dedb2ab61a9f5174379dfa551f5bdb"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_asimd.c",
-          "sizeBytes": 845,
-          "sha256": "362b7836f62fa375d6b4129e57aae622ccdd34bbbd018f35b2a30509390a5c11"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_asimddp.c",
-          "sizeBytes": 448,
-          "sha256": "6d03f7d88cd064036ef5a16edea928bcb6095ca0a6d1b27ab2bb0ee47a3618a2"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_asimdfhm.c",
-          "sizeBytes": 548,
-          "sha256": "c498e611a920b662bdce5c767c84fa519e1e66b78bcdd0a839592418fcb35c50"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_asimdhp.c",
-          "sizeBytes": 394,
-          "sha256": "d1e4d9d84d46ca4dc6e577e4a52377db223d002dd2530c057adc803ad129e6ee"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_avx.c",
-          "sizeBytes": 799,
-          "sha256": "ebd682136f0402b57e0667452a1080e5d8e0359019b50836cdd79add5403f9ca"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_avx2.c",
-          "sizeBytes": 769,
-          "sha256": "db4ee1168878a23ccc00f439dee83f639a82148819d5ef12748d7ea368f3741e"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_avx512_clx.c",
-          "sizeBytes": 864,
-          "sha256": "09f3e3b9d91167dff1ca02d53b2492123a007e48e37eee22a6458ae2e09a85b5"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_avx512_cnl.c",
-          "sizeBytes": 972,
-          "sha256": "78a08f464ea9d41d1b3c0c8e634a1644a64c7daf9ce60fac92f2461a51b92386"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_avx512_icl.c",
-          "sizeBytes": 1030,
-          "sha256": "66df1739764bf390ece47bd9940c14562953ea619b3d4e38222af8e2e97acb66"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_avx512_knl.c",
-          "sizeBytes": 984,
-          "sha256": "d22b46360f6cf60163b23efda90bec651fb171e4d3729c38a9ad0e3809aafd28"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_avx512_knm.c",
-          "sizeBytes": 1162,
-          "sha256": "8957499d9e47639f57854bf81b3c2a611c33d84fe35899e4d6e4b3f7b32fc58d"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_avx512_skx.c",
-          "sizeBytes": 1036,
-          "sha256": "68e1e961d18f131d857270bb4ca7bd36bef04344165b6d14ab7c515526f853dd"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_avx512_spr.c",
-          "sizeBytes": 930,
-          "sha256": "ce24a6ccd419fe4de3e45ac059229f0005bf83797cb6af2de889d53d6114c7d6"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_avx512cd.c",
-          "sizeBytes": 779,
-          "sha256": "cc897b0095dfc6a9eab99c8742f5001abf4cfafb7ad93225ca585d96b83eaa41"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_avx512f.c",
-          "sizeBytes": 775,
-          "sha256": "89b5b4ce89fa5c662475f9d8113b8f7d11261393ad3b41dfb8b4ea5ccb28a8d0"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_f16c.c",
-          "sizeBytes": 890,
-          "sha256": "431c48def8a6500909e1e27cdef6b6999cd324e937c91388d397d5634ec7e53a"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_fma3.c",
-          "sizeBytes": 839,
-          "sha256": "0aad05fd4a552784981dcc577da628a87498bd6449cd9b01f0890e565f0adaba"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_fma4.c",
-          "sizeBytes": 314,
-          "sha256": "5f2d187d5a500c288538eac2587f91324bfb9ace5901b49abb09b6c44393f78a"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_lsx.c",
-          "sizeBytes": 221,
-          "sha256": "7a1b63aa568fc018bbf6a9bcc9bb6b9159104f475cc8faf31f7fd7b1b7e57a6a"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_neon.c",
-          "sizeBytes": 619,
-          "sha256": "23e47c0c713a25fcea98fa5a178353756c6ae61116fa52593e34a35bcca7160a"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_neon_fp16.c",
-          "sizeBytes": 262,
-          "sha256": "ea1772917edc44bdebb9e8e02b76dffc85c6416a25f0e5084cf123bdbcffd477"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_neon_vfpv4.c",
-          "sizeBytes": 630,
-          "sha256": "218e1c4f4dc64ebcc464a2dded42272ad602d03960ba01461ab9124dfc30be65"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_popcnt.c",
-          "sizeBytes": 1081,
-          "sha256": "264b259b90e2bb16c8f9f05c0888098f18e2766f8fb3fc9f01bfe32486689c4f"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_rvv.c",
-          "sizeBytes": 313,
-          "sha256": "85733c7372448c34527f5be7dc8586d154ae9e8ed02eb5254de815bd75e9606e"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_sse.c",
-          "sizeBytes": 706,
-          "sha256": "5e2b4b66efeac570c834da5b7dc5002fb89db93d48eb71e3360b7213bd92084a"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_sse2.c",
-          "sizeBytes": 717,
-          "sha256": "389a50cec86a092e82a7d5f5235caa87664f6b46f60284a6267e87740a4ecd89"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_sse3.c",
-          "sizeBytes": 709,
-          "sha256": "026664bd3a577280807d57245e0bf0968bad2390931e4c07243f3aa58b27b609"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_sse41.c",
-          "sizeBytes": 695,
-          "sha256": "e46be98313dc0cbdfd8b27548cac92e967333a25d3b35e0a797be55953abe8b4"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_sse42.c",
-          "sizeBytes": 712,
-          "sha256": "f1e63386abae5e34511a9de2b135f470d515de95c04c43dcf89f820d84e04da5"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_ssse3.c",
-          "sizeBytes": 725,
-          "sha256": "41758a473e5f190bf96e7dbcd9b24be21ffddbecaa1c51bf1a9e6e2cabdc037e"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_sve.c",
-          "sizeBytes": 301,
-          "sha256": "4200494c9fdc4c3cfce592d2314edc41ba5a8aff01c1be8c6b51df0a85f79797"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_vsx.c",
-          "sizeBytes": 499,
-          "sha256": "8315a976790c7a86810b3954fe3e7a6eb077f0a168e08b45b23ca2ca8dd8aca9"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_vsx2.c",
-          "sizeBytes": 276,
-          "sha256": "c9c2a8297b33ad99040989a89f329ded381f96967255cd57abe82d26ac8f2b1b"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_vsx3.c",
-          "sizeBytes": 263,
-          "sha256": "a4d038c36a1dc28fa651f4a72a75e5e52558d73da73b13d965c342f8bd985f5c"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_vsx4.c",
-          "sizeBytes": 319,
-          "sha256": "49139862355573c80f94ce0444efbef43936333bc079c67327118a3bf453bcf3"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_vx.c",
-          "sizeBytes": 477,
-          "sha256": "bf5519323efc3ce08deec6c5996e8dd0633fa90494c07c62175e4b418003214b"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_vxe.c",
-          "sizeBytes": 813,
-          "sha256": "d70f00bd2eb1f2cff34e072b0c418c290992aa92515f634ba6b752bbf89bca39"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_vxe2.c",
-          "sizeBytes": 645,
-          "sha256": "7d8f4fd9f5a8f9bd3c772e1d9ae34d73fc57dc4d2bb8f454f732cfcf3803f99f"
-        },
-        {
-          "path": "numpy/distutils/checks/cpu_xop.c",
-          "sizeBytes": 246,
-          "sha256": "b0f84ebf24fe99d95b7fa4656d9bccaec951c079d31603fe1d72e3b9e4bb9f05"
-        },
-        {
-          "path": "numpy/distutils/checks/extra_avx512bw_mask.c",
-          "sizeBytes": 654,
-          "sha256": "ec844edb89a972e5d1866deb79f1963fdd6ccb47ba4664a49944025b2c72fffd"
-        },
-        {
-          "path": "numpy/distutils/checks/extra_avx512dq_mask.c",
-          "sizeBytes": 520,
-          "sha256": "8c5b4e284b59977893a5f6e614d07ebb80d03575c1493dada0a0a9c4522311ad"
-        },
-        {
-          "path": "numpy/distutils/checks/extra_avx512f_reduce.c",
-          "sizeBytes": 1636,
-          "sha256": "8487022cc9bf6973dfae1cc2b2815d422af222b9ed3ea7c3c73d2d34e47df39c"
-        },
-        {
-          "path": "numpy/distutils/checks/extra_vsx3_half_double.c",
-          "sizeBytes": 366,
-          "sha256": "194f84eb240b77398e76f3b4e83d0a0a4bd4e181f2bb016fcb2762ad4ff50a59"
-        },
-        {
-          "path": "numpy/distutils/checks/extra_vsx4_mma.c",
-          "sizeBytes": 520,
-          "sha256": "f8fcffa90e7959f5a64d61931f486f2ab1535364b6923b1505f20adf0e6c7221"
-        },
-        {
-          "path": "numpy/distutils/checks/extra_vsx_asm.c",
-          "sizeBytes": 981,
-          "sha256": "6a7499b2484a64898d93496c489258ffc189434877743ae4ae6ac68ad952ec5c"
-        },
-        {
-          "path": "numpy/distutils/checks/test_flags.c",
-          "sizeBytes": 17,
-          "sha256": "eeb81579f54e28e05a79f1bfeab89abbfb53d88a88e0c16b6d23063459ea5014"
-        },
-        {
-          "path": "numpy/distutils/command/__init__.py",
-          "sizeBytes": 1073,
-          "sha256": "0c2c672aa4cbadab8e0f715cf1beea83d537815da4f520037af13f4371fbf278"
-        },
-        {
-          "path": "numpy/distutils/command/autodist.py",
-          "sizeBytes": 3866,
-          "sha256": "8b68a9d19aeef3f005c7794d4219597e3ea8fef83e450f32bb558db2d7086211"
-        },
-        {
-          "path": "numpy/distutils/command/bdist_rpm.py",
-          "sizeBytes": 731,
-          "sha256": "f6e65f3b3747574fcf4540fc7b134dc1a7dcd2a52a5231ee4c3c507195cb21b8"
-        },
-        {
-          "path": "numpy/distutils/command/build.py",
-          "sizeBytes": 2675,
-          "sha256": "e886d883270670246bad610d501ab3004860b5484218b9d73559d30aede1c567"
-        },
-        {
-          "path": "numpy/distutils/command/build_clib.py",
-          "sizeBytes": 19782,
-          "sha256": "14815021368c730c7731099b5c25358bbdd38fb96f4648e5b805f4af99762e70"
-        },
-        {
-          "path": "numpy/distutils/command/build_ext.py",
-          "sizeBytes": 33731,
-          "sha256": "da231a7e8f9ebb71db9043ca284b093fb95a7a48eab71c057a6161a1f6b2985f"
-        },
-        {
-          "path": "numpy/distutils/command/build_py.py",
-          "sizeBytes": 1175,
-          "sha256": "c411d90adc7dd46aae71a9e32011133de5e647e83250a3c3cabd62331d404561"
-        },
-        {
-          "path": "numpy/distutils/command/build_scripts.py",
-          "sizeBytes": 1714,
-          "sha256": "00440b3663b6bf937e19797897077cbff9c796b6ae071f58f94b9d0dc742b3f0"
-        },
-        {
-          "path": "numpy/distutils/command/build_src.py",
-          "sizeBytes": 31947,
-          "sha256": "e5623dd8486e3c1d5af532ad110507c85c9edfacbeefb25aec1c4625d79aa5af"
-        },
-        {
-          "path": "numpy/distutils/command/config.py",
-          "sizeBytes": 21186,
-          "sha256": "20153ae95657bee3df118c4c5c8989a46f1bd075b550394d0682d5acbc8a2c30"
-        },
-        {
-          "path": "numpy/distutils/command/config_compiler.py",
-          "sizeBytes": 4497,
-          "sha256": "48a2e085a16c265d2e4134dd5e1dfa351b438a2ed8f2d23d8c0eabb40323947c"
-        },
-        {
-          "path": "numpy/distutils/command/develop.py",
-          "sizeBytes": 590,
-          "sha256": "e6ba3e4ae76df25e7c2692af1fd15ab87eaf21f611bf6a211cbcfef5e1f2b5b7"
-        },
-        {
-          "path": "numpy/distutils/command/egg_info.py",
-          "sizeBytes": 946,
-          "sha256": "9fab6b6e345f0f5a9673f851b4c164389b20f3604288bbdd97e35e5f2b9c7867"
-        },
-        {
-          "path": "numpy/distutils/command/install.py",
-          "sizeBytes": 3152,
-          "sha256": "88ae65b3ade8e96a953ab794fa61b91d94a4c7dd2a621310be5a3615a6905968"
-        },
-        {
-          "path": "numpy/distutils/command/install_clib.py",
-          "sizeBytes": 1439,
-          "sha256": "ab7cab7c963d1016b13886144288aedbe8ee34a2ca00a29f5c2d27adde2deb3d"
-        },
-        {
-          "path": "numpy/distutils/command/install_data.py",
-          "sizeBytes": 872,
-          "sha256": "afc1156c8697c8ddda3a646e813de4a7f178674dcfb155f697fc784634ce594e"
-        },
-        {
-          "path": "numpy/distutils/command/install_headers.py",
-          "sizeBytes": 945,
-          "sha256": "1d9a374e8ffbb6996cd99a260e76b174fdf6a1251542c15e0a36c3f230d95c56"
-        },
-        {
-          "path": "numpy/distutils/command/sdist.py",
-          "sizeBytes": 760,
-          "sha256": "5d0337f5bf8c30ed3c6df137489aebb435b05f45d59f3099a9f02856eb9a16e1"
-        },
-        {
-          "path": "numpy/distutils/conv_template.py",
-          "sizeBytes": 9865,
-          "sha256": "84bd030f2eed309fb923eeb70669169282cd5f67391a241d4218fe5cd1b74e6f"
-        },
-        {
-          "path": "numpy/distutils/core.py",
-          "sizeBytes": 8388,
-          "sha256": "e2fbcdce92f2ffd01f6a45e0cc2e8e21345384977839d7d29abcf1858bb8f457"
-        },
-        {
-          "path": "numpy/distutils/cpuinfo.py",
-          "sizeBytes": 23322,
-          "sha256": "9791bb9b25cdc04393ca7048122b47fa085a17c670e691d0023698a4f28db534"
-        },
-        {
-          "path": "numpy/distutils/exec_command.py",
-          "sizeBytes": 10598,
-          "sha256": "4e2f71149e98f3e938f274badef0652e718761b9ec29612140f0978594784479"
-        },
-        {
-          "path": "numpy/distutils/extension.py",
-          "sizeBytes": 3561,
-          "sha256": "538bc725e7a6e245ac2bfe4a5279a9d6a086d2a3ba3c8e7242372152f1e7c25c"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/__init__.py",
-          "sizeBytes": 41660,
-          "sha256": "52770e4aac2584774d3525622226eacb9d4faeb91de7cf5ed42d3ab13b67630c"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/absoft.py",
-          "sizeBytes": 5726,
-          "sha256": "76887be00bfa62fc421bddcc6c66517db61349af5a8124b411c448e5f059e292"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/arm.py",
-          "sizeBytes": 2161,
-          "sha256": "0697edb771e7989737232b7cfa7c2c36ff3a26a74560ad09330877082f273ff9"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/compaq.py",
-          "sizeBytes": 4023,
-          "sha256": "cb245ea8502ae36772d73b1c3005741aa55a616ec86a8d47b405299efe574de7"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/environment.py",
-          "sizeBytes": 3168,
-          "sha256": "3d54b56a5df06a10cd9e778d552975b1084c3dfcf67545da2035497f2d306415"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/fujitsu.py",
-          "sizeBytes": 1379,
-          "sha256": "8387532c315f2d10338586b2230c87181c35637e832ad3ce0987c0f36de574d0"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/g95.py",
-          "sizeBytes": 1372,
-          "sha256": "d5325ee08ca7598aaa601cbc809fa7cfc590fd36926eff24d94cd4218e44aea7"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/gnu.py",
-          "sizeBytes": 21027,
-          "sha256": "43f9d55ad7c8e9141978300ec8556f378a3d0f2eb3c05e5fccb7f4e593367d61"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/hpux.py",
-          "sizeBytes": 1394,
-          "sha256": "48b6c338f6208a2c6a137d86814ac0263a432c5cbd83b134d6f18d6421afe8f7"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/ibm.py",
-          "sizeBytes": 3631,
-          "sha256": "3fc34c79d306c650af551a15223e06285eb920fd5351eee39a5b7ed4ab1c558a"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/intel.py",
-          "sizeBytes": 6781,
-          "sha256": "ae59b4d7b7157328c8cb5fecf1ae2534727c8a5a3a4e261c200fedb8fa236a96"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/lahey.py",
-          "sizeBytes": 1372,
-          "sha256": "115dd9870abe8a8c1602ee011413effd4189f8807eab19719a2e96535a870ceb"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/mips.py",
-          "sizeBytes": 1768,
-          "sha256": "9a550d806ad148b9cd86dc505d655f0bd978fce3f618cbce9206d94300689f40"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/nag.py",
-          "sizeBytes": 2864,
-          "sha256": "169a034165bf6370279bdf8fb2697e78dc92086cc2a7dfe33f6123e3f0300f2f"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/none.py",
-          "sizeBytes": 786,
-          "sha256": "6ae30ada8bb55ad276d0b78c6f00992775e87e94fd0346186cc55dfbad8c8bf1"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/nv.py",
-          "sizeBytes": 1594,
-          "sha256": "e342187f19b9a69918b52697f2c78c83d346ca7bd7ad916470b0e89f16ca7d6e"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/pathf95.py",
-          "sizeBytes": 1094,
-          "sha256": "8a96da6483bcb2a3c9d65529a4ebab9dba224f047321ab1634026f2a692dbefe"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/pg.py",
-          "sizeBytes": 3696,
-          "sha256": "71571214cf684742a63b90086f839dc3d386b255bacef0c63fcf27fae130c6f4"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/sun.py",
-          "sizeBytes": 1628,
-          "sha256": "24c7457ca95d4d895f5b50f157b9d1d3d9393d9ca928b5a93fbc264339a59c7d"
-        },
-        {
-          "path": "numpy/distutils/fcompiler/vast.py",
-          "sizeBytes": 1719,
-          "sha256": "25418febc2463943814bd59b5dfb44faa095503d777e92f23e78691df4cbe72d"
-        },
-        {
-          "path": "numpy/distutils/from_template.py",
-          "sizeBytes": 8174,
-          "sha256": "04bfafca97c8d06349ad3a3e9cab38e399624d6d9075fbebb2ef113230132f90"
-        },
-        {
-          "path": "numpy/distutils/fujitsuccompiler.py",
-          "sizeBytes": 862,
-          "sha256": "25654f848d681f8bf688acc33fc5637272482985d91587180b07690f185446fc"
-        },
-        {
-          "path": "numpy/distutils/intelccompiler.py",
-          "sizeBytes": 4128,
-          "sha256": "d5937d25511e9a9f7c4be9319528e945aab1f9a504d58986807cb498542dacc7"
-        },
-        {
-          "path": "numpy/distutils/lib2def.py",
-          "sizeBytes": 3746,
-          "sha256": "2a759925a3acc66c79ecc109c6bb1d3c09596d0060bbedbb6d20a3c0ef1c23a9"
-        },
-        {
-          "path": "numpy/distutils/line_endings.py",
-          "sizeBytes": 2109,
-          "sha256": "86523bd6bf38d2685fbbc966cdd1cf559e0d166fa42430d4315de51136e55536"
-        },
-        {
-          "path": "numpy/distutils/log.py",
-          "sizeBytes": 2990,
-          "sha256": "6b9fac3f07197a2ee448fd194191f8b53ae54561e72fc8edccb09e5123c0ff4e"
-        },
-        {
-          "path": "numpy/distutils/mingw/gfortran_vs2003_hack.c",
-          "sizeBytes": 83,
-          "sha256": "1434c0e772984c886297dcadbd996870eaa0850569f4b69c2c79f522ead5d302"
-        },
-        {
-          "path": "numpy/distutils/mingw32ccompiler.py",
-          "sizeBytes": 23612,
-          "sha256": "de9452cf6809fb3b711cf3f85ae36505974a0796d2ce22202a6f8da27b91db91"
-        },
-        {
-          "path": "numpy/distutils/misc_util.py",
-          "sizeBytes": 91722,
-          "sha256": "73c2dd5f7d92bd051f6931174d9cb01a548ca68242798847533b4da706d1ba06"
-        },
-        {
-          "path": "numpy/distutils/msvc9compiler.py",
-          "sizeBytes": 2255,
-          "sha256": "6c2b42549986ac11cf9bdb0ea316b7a12addac45423501443393b985da97f077"
-        },
-        {
-          "path": "numpy/distutils/msvccompiler.py",
-          "sizeBytes": 2723,
-          "sha256": "82a43248ef8fe84824dea82b365c82177cdefd4e3b9483bd4ab6c526b09008ef"
-        },
-        {
-          "path": "numpy/distutils/npy_pkg_config.py",
-          "sizeBytes": 13459,
-          "sha256": "b76f8e1bf42b9d911e42c6a0a49178b0b37d0bb44c967586396e0af3cc04bf1d"
-        },
-        {
-          "path": "numpy/distutils/numpy_distribution.py",
-          "sizeBytes": 651,
-          "sha256": "9eb769f2b9728c4041575b73ce2e5c13e6987970795375fc4f9f86d1a9174a86"
-        },
-        {
-          "path": "numpy/distutils/pathccompiler.py",
-          "sizeBytes": 733,
-          "sha256": "dec84f723955db6e3175e05d6cca295b1365503ae97f2d5e446cca85fb3a4a79"
-        },
-        {
-          "path": "numpy/distutils/system_info.py",
-          "sizeBytes": 117149,
-          "sha256": "3b5d1da6a35b3bc9f827fe878ca090c1206998503a686c765d76c79db28a8dc5"
-        },
-        {
-          "path": "numpy/distutils/tests/__init__.py",
-          "sizeBytes": 0,
-          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        },
-        {
-          "path": "numpy/distutils/tests/test_build_ext.py",
-          "sizeBytes": 2853,
-          "sha256": "567ae8c12bada0b46bbf6d7c053e014387d9fbcc7b438a2d14bc85eb0563ba08"
-        },
-        {
-          "path": "numpy/distutils/tests/test_ccompiler_opt.py",
-          "sizeBytes": 29586,
-          "sha256": "60047bea228bb1122945f4b65e62ae9ecc876a20f3c862be4f8ee8348ed69b21"
-        },
-        {
-          "path": "numpy/distutils/tests/test_ccompiler_opt_conf.py",
-          "sizeBytes": 6523,
-          "sha256": "dcacaa2dea63de70b60b55189bc9efd4d7b93ba2adb9f0feec396f01826ebcea"
-        },
-        {
-          "path": "numpy/distutils/tests/test_exec_command.py",
-          "sizeBytes": 7598,
-          "sha256": "549dfcac43018af4cca49a4a988a6041065a4c5d97403ef1042e2b14f10b177a"
-        },
-        {
-          "path": "numpy/distutils/tests/test_fcompiler.py",
-          "sizeBytes": 1320,
-          "sha256": "492e4738b220d1eaa49994d129e5aaf7f6a15b6b6657d73da62c187f37013e67"
-        },
-        {
-          "path": "numpy/distutils/tests/test_fcompiler_gnu.py",
-          "sizeBytes": 2191,
-          "sha256": "46544765bc9ace0286635ecd99d6121777a13b4334c573785246ec273273e22f"
-        },
-        {
-          "path": "numpy/distutils/tests/test_fcompiler_intel.py",
-          "sizeBytes": 1088,
-          "sha256": "e1ca698cbba0a1af0fe1b8f361d88fc66c82cb098ff699573a47ec92586762c4"
-        },
-        {
-          "path": "numpy/distutils/tests/test_fcompiler_nagfor.py",
-          "sizeBytes": 1124,
-          "sha256": "9edcabf1ffbaedd348d0e17f97af9a793c2ef705bebe7c6985eaab7387170142"
-        },
-        {
-          "path": "numpy/distutils/tests/test_from_template.py",
-          "sizeBytes": 1147,
-          "sha256": "67351210fc99206e196a4dfe4c5aa64465c7329e7c68a4ee2ca6f4b7ee57a438"
-        },
-        {
-          "path": "numpy/distutils/tests/test_log.py",
-          "sizeBytes": 902,
-          "sha256": "ca57dd2f490191b8e3fd382ac78ed41b2900b6913f98990b9dd2f8d29d750187"
-        },
-        {
-          "path": "numpy/distutils/tests/test_mingw32ccompiler.py",
-          "sizeBytes": 1955,
-          "sha256": "c99897a2511efb469bb95830ab0b3db2010d8b9066aa5f095ce7587bcf04b4f1"
-        },
-        {
-          "path": "numpy/distutils/tests/test_misc_util.py",
-          "sizeBytes": 3452,
-          "sha256": "f7592833359b0d992d12f91f742072547cd58871d42e69f4591700fc3f984a34"
-        },
-        {
-          "path": "numpy/distutils/tests/test_npy_pkg_config.py",
-          "sizeBytes": 2641,
-          "sha256": "d69421fa60291e38f4cbd05adadaa7b3bf54f1db1f0e927dcdc3ddb1adaa6e9b"
-        },
-        {
-          "path": "numpy/distutils/tests/test_shell_utils.py",
-          "sizeBytes": 2193,
-          "sha256": "68ab725e91c460044db00abdab949e542d2aa8c7e6d60cef94debe9d739595a7"
-        },
-        {
-          "path": "numpy/distutils/tests/test_system_info.py",
-          "sizeBytes": 11717,
-          "sha256": "1458978e1526b7c01986082f7b1b2174a7578d6e6a5f8064dc152ab0e0c7fdc3"
-        },
-        {
-          "path": "numpy/distutils/tests/utilities.py",
-          "sizeBytes": 2377,
-          "sha256": "778f6cb8ccd1ff5b005d4d0e3b9903ee6b097c1b66befef2659082588c57298e"
-        },
-        {
-          "path": "numpy/distutils/unixccompiler.py",
-          "sizeBytes": 5567,
-          "sha256": "103fdeef21d5363e285cccdee8a63c4db3f18f2bc70c2ea8e15346024140e594"
         },
         {
           "path": "numpy/doc/ufuncs.py",
@@ -3945,14 +3305,14 @@
           "sha256": "92c24afd64e48423e8e1901f740a46237faea0ae96187dcd21baeb071d638399"
         },
         {
-          "path": "numpy/fft/_pocketfft_umath.cp311-win_amd64.lib",
+          "path": "numpy/fft/_pocketfft_umath.cp313-win_amd64.lib",
           "sizeBytes": 2176,
-          "sha256": "f62346d9d6316a8bb564670a5f74eefa084830de6ef601553564fb3227891c4a"
+          "sha256": "c3d677088508c089f77cbd99c172cb82fe43c7423390f1cc9f4c6075f579d02a"
         },
         {
-          "path": "numpy/fft/_pocketfft_umath.cp311-win_amd64.pyd",
+          "path": "numpy/fft/_pocketfft_umath.cp313-win_amd64.pyd",
           "sizeBytes": 276480,
-          "sha256": "e22ee51c9761e8cb2e153efc321d09cb656c5573488e55167f69d6e070d22466"
+          "sha256": "1d6e58ffb3a42baac76c7334009bbd113fc4705553d0da8bf62629ef3f5e3335"
         },
         {
           "path": "numpy/fft/tests/__init__.py",
@@ -4475,14 +3835,14 @@
           "sha256": "40398dd96e71f852516aa0b429d857567db4b248c88132a421e596e5cad186df"
         },
         {
-          "path": "numpy/linalg/_umath_linalg.cp311-win_amd64.lib",
+          "path": "numpy/linalg/_umath_linalg.cp313-win_amd64.lib",
           "sizeBytes": 2120,
-          "sha256": "21d958f8ef702e52d50d9ce7803f1cbd1d27d5bc78db0bf52fd87afaca25ac16"
+          "sha256": "5b56c35649960609803be089301c0fa2752cbbcb6fc42e4e6181f6c4ef81d483"
         },
         {
-          "path": "numpy/linalg/_umath_linalg.cp311-win_amd64.pyd",
+          "path": "numpy/linalg/_umath_linalg.cp313-win_amd64.pyd",
           "sizeBytes": 112128,
-          "sha256": "8742391ee3d6dfb4a6e41418626bb45048b102e05229d424279ddefb877d9cd6"
+          "sha256": "bebba591b563ff7dddb8f67956d68a303d7e5967cf08570cacb090b73826b13c"
         },
         {
           "path": "numpy/linalg/_umath_linalg.pyi",
@@ -4490,14 +3850,14 @@
           "sha256": "43a0abe8dbda784898ec62fd39ee7b6062e5d846f2f3b056e9bb303e6314a8a7"
         },
         {
-          "path": "numpy/linalg/lapack_lite.cp311-win_amd64.lib",
+          "path": "numpy/linalg/lapack_lite.cp313-win_amd64.lib",
           "sizeBytes": 2084,
-          "sha256": "cf255eb1c29dfe582950fcdd3628da5d6a2e90e8be2dd7d076dd1f67872fb590"
+          "sha256": "c69899f2d3b06c23ec1f42ff2a554b0154c0227dcc2f92b9be9e292447f2e875"
         },
         {
-          "path": "numpy/linalg/lapack_lite.cp311-win_amd64.pyd",
+          "path": "numpy/linalg/lapack_lite.cp313-win_amd64.pyd",
           "sizeBytes": 18944,
-          "sha256": "402813d0433d382d1bdbb24e51b87b008ef26e7479743b07a8b74207591894b0"
+          "sha256": "89da21d6a899832138207ba8b72d842e7677f7befc761002b286150ac6fc2cfe"
         },
         {
           "path": "numpy/linalg/lapack_lite.pyi",
@@ -4880,14 +4240,14 @@
           "sha256": "6aa04293f7e91197a813de1e3691aedfb17a6567da0da6a369cf5c58d9bded2a"
         },
         {
-          "path": "numpy/random/_bounded_integers.cp311-win_amd64.lib",
+          "path": "numpy/random/_bounded_integers.cp313-win_amd64.lib",
           "sizeBytes": 18000,
-          "sha256": "4896d34c52e6ab8cfc1fdf0007ed208102f5bbd3f28f5e8f3d0c5e47fb7f68e8"
+          "sha256": "77ba4816b92711ac112462caa94563c2774fd4bb433e0e6dfc1d17e5a95eabf3"
         },
         {
-          "path": "numpy/random/_bounded_integers.cp311-win_amd64.pyd",
-          "sizeBytes": 220160,
-          "sha256": "418dc5293b11f83a70c63ef77c3c9ca0dc4b9f20c7fadb4625805480305ddcef"
+          "path": "numpy/random/_bounded_integers.cp313-win_amd64.pyd",
+          "sizeBytes": 207360,
+          "sha256": "c256907646433d9a5fb083465750ccd1c08f4f256c8c45c6d70ad284a70729b1"
         },
         {
           "path": "numpy/random/_bounded_integers.pxd",
@@ -4900,14 +4260,14 @@
           "sha256": "3c5aff574c584215a32a4e6873cddc620fc970d676144293b235e59f19a4c81f"
         },
         {
-          "path": "numpy/random/_common.cp311-win_amd64.lib",
+          "path": "numpy/random/_common.cp313-win_amd64.lib",
           "sizeBytes": 2012,
-          "sha256": "88e242b5b999c04f302e5022c8be1d8c32dbac04c0201b60e792a8f468f7a297"
+          "sha256": "2369170f8057538b51a570681d01f4c5ee65e6fc741f97fb641830eb6b9468e7"
         },
         {
-          "path": "numpy/random/_common.cp311-win_amd64.pyd",
-          "sizeBytes": 169984,
-          "sha256": "f2cdbaa3d3d0dd8f5b74b7b4630470d609be4e4d31f8e37f8681e6c3c5aca895"
+          "path": "numpy/random/_common.cp313-win_amd64.pyd",
+          "sizeBytes": 167936,
+          "sha256": "e4af22f738da47fbd7b7295808d7df76389253f48734cae49b6d7ce3a365a741"
         },
         {
           "path": "numpy/random/_common.pxd",
@@ -4955,14 +4315,14 @@
           "sha256": "bd076184ea6e1a5a46f2193e98a5afecb8b7fabc2f7a5bfed5cebba1dbabb7da"
         },
         {
-          "path": "numpy/random/_generator.cp311-win_amd64.lib",
+          "path": "numpy/random/_generator.cp313-win_amd64.lib",
           "sizeBytes": 18400,
-          "sha256": "bc5cec821f09b8c528a9ff70cfd0fb844ce568856cf0cfca71913cc41d860d7b"
+          "sha256": "ecc0fae170d9a4a18f2c0c1f9df7c820b3d944efa55d90b6ee06ba1a3179619f"
         },
         {
-          "path": "numpy/random/_generator.cp311-win_amd64.pyd",
-          "sizeBytes": 608768,
-          "sha256": "91f53ff9a803213ea5fa38b73be057b448be1728b4a353586d10f08d4f2c021c"
+          "path": "numpy/random/_generator.cp313-win_amd64.pyd",
+          "sizeBytes": 584192,
+          "sha256": "d7596499179429c584ae662296ef85738df3432c396f41f4ea5b1fe629b41f75"
         },
         {
           "path": "numpy/random/_generator.pyi",
@@ -4970,14 +4330,14 @@
           "sha256": "f3d4e7cf1e128b632d0b56aa17c3175ece61ebab26d4290153ab9791e73f7828"
         },
         {
-          "path": "numpy/random/_mt19937.cp311-win_amd64.lib",
+          "path": "numpy/random/_mt19937.cp313-win_amd64.lib",
           "sizeBytes": 2032,
-          "sha256": "154cae8c47daa10687077b047a7bd99a2a69a317e7fcab05644aab76d545f85b"
+          "sha256": "a2d4ec4bf11ce7bc1877833accfb86c7020ff370c5a6a59b2d611dafb358d376"
         },
         {
-          "path": "numpy/random/_mt19937.cp311-win_amd64.pyd",
-          "sizeBytes": 84992,
-          "sha256": "e66de88dbf0b9a2ae67576cf2f4e7c220e10729d445403787bc8b58f4e8a6750"
+          "path": "numpy/random/_mt19937.cp313-win_amd64.pyd",
+          "sizeBytes": 83968,
+          "sha256": "f7ac94f39338c4b0262fb7a63ab9799ae367cf789b00e20f2501c5c9c26b92fe"
         },
         {
           "path": "numpy/random/_mt19937.pyi",
@@ -4985,14 +4345,14 @@
           "sha256": "e74112fc8f91a0fbeaa80602aa6de05fc35572ed11ecee51bb92d22e912e1f38"
         },
         {
-          "path": "numpy/random/_pcg64.cp311-win_amd64.lib",
+          "path": "numpy/random/_pcg64.cp313-win_amd64.lib",
           "sizeBytes": 1996,
-          "sha256": "2eaa46ad7b87cb6cf883e3d83b570ca4f8117881a74e05897c744f50917a1ad5"
+          "sha256": "39723418a44fc65b75c84bd48b7d9b7504b0c4d1101a37ed5370d78a93fd20f3"
         },
         {
-          "path": "numpy/random/_pcg64.cp311-win_amd64.pyd",
-          "sizeBytes": 96768,
-          "sha256": "16e4f9401783c502d82bce06263d98c985c841f3115d301741b22413bbbff851"
+          "path": "numpy/random/_pcg64.cp313-win_amd64.pyd",
+          "sizeBytes": 92672,
+          "sha256": "964e758fee35f006e25cfc58bfa61f47421ca5185a935f0df01e977f056897d8"
         },
         {
           "path": "numpy/random/_pcg64.pyi",
@@ -5000,14 +4360,14 @@
           "sha256": "3f266f797804304a07469ae35dc7b21410b01e435cb717274b193eb54584cd71"
         },
         {
-          "path": "numpy/random/_philox.cp311-win_amd64.lib",
+          "path": "numpy/random/_philox.cp313-win_amd64.lib",
           "sizeBytes": 2012,
-          "sha256": "406789b881d89be202d61663ee0156ee703c8dc642d25e2808802dd0029c66db"
+          "sha256": "4f428e5a5d00ba3d352bc352dcf35efa38a5264f6ebdae77c52684dbef17f5c3"
         },
         {
-          "path": "numpy/random/_philox.cp311-win_amd64.pyd",
-          "sizeBytes": 79872,
-          "sha256": "56c44540e500dfb820e5a75004b5cf9945a648a87d0e40d64672325dd22fa3c1"
+          "path": "numpy/random/_philox.cp313-win_amd64.pyd",
+          "sizeBytes": 78336,
+          "sha256": "ae59fc2578517c2d58eff8a482a0a7715fafb1b7def686d04c608f7ae60bcea8"
         },
         {
           "path": "numpy/random/_philox.pyi",
@@ -5025,14 +4385,14 @@
           "sha256": "863d6805ab2bfde8d2794953dfeabb96ec02e03405aa008f5c82f4c31b858ede"
         },
         {
-          "path": "numpy/random/_sfc64.cp311-win_amd64.lib",
+          "path": "numpy/random/_sfc64.cp313-win_amd64.lib",
           "sizeBytes": 1996,
-          "sha256": "183760427ece9ef70425800f14a4a847c348ad0b90dbb2c65342a93109c301af"
+          "sha256": "40639a08fae6915f556c58a7c23b811563e93594a38687e3f2b4ddc99413b06c"
         },
         {
-          "path": "numpy/random/_sfc64.cp311-win_amd64.pyd",
-          "sizeBytes": 59392,
-          "sha256": "23f03f25c5528ca51c11846bcbb5aaaee7c1c518897249865c47dca913c43863"
+          "path": "numpy/random/_sfc64.cp313-win_amd64.pyd",
+          "sizeBytes": 58880,
+          "sha256": "17d499abff6ae232e77b3bdc96511d3f44df532680a162e26aedbf190addd83e"
         },
         {
           "path": "numpy/random/_sfc64.pyi",
@@ -5040,14 +4400,14 @@
           "sha256": "a86c1081298fdbf4546be0b6cb4afdde8f554ccc499c3d6fa7f2d5816b13002f"
         },
         {
-          "path": "numpy/random/bit_generator.cp311-win_amd64.lib",
+          "path": "numpy/random/bit_generator.cp313-win_amd64.lib",
           "sizeBytes": 2120,
-          "sha256": "005163a6aba2838c37b68617af67c83586ac5e3b95cb57f003e6d3daf6fa80f7"
+          "sha256": "2db4e497abcb2a38efb59acbd4689b322965ef66cfe060a908e8e006c2e78152"
         },
         {
-          "path": "numpy/random/bit_generator.cp311-win_amd64.pyd",
-          "sizeBytes": 165888,
-          "sha256": "eafa63966c1b3e34397bec8fef991dee5a7944b09058b38afd9f2de40acfd141"
+          "path": "numpy/random/bit_generator.cp313-win_amd64.pyd",
+          "sizeBytes": 157696,
+          "sha256": "7cf498318e1d84e20b2b2a4aee9eb59d13c3c87dd4af8c962c53d78d15bfd770"
         },
         {
           "path": "numpy/random/bit_generator.pxd",
@@ -5067,17 +4427,17 @@
         {
           "path": "numpy/random/lib/npyrandom.lib",
           "sizeBytes": 149644,
-          "sha256": "cf714569312f67f7c8ff83c50c4988bb0c4b679279aa223ee4bae72f97a7d12c"
+          "sha256": "7d5fb6c8c1058e3aa6fa3dc96edb2a5a946fda29287e8ad34b4a677170fef58f"
         },
         {
-          "path": "numpy/random/mtrand.cp311-win_amd64.lib",
+          "path": "numpy/random/mtrand.cp313-win_amd64.lib",
           "sizeBytes": 17122,
-          "sha256": "2ab8d47712577d80d4ea7cecde8356af4ef2ba4179f53cf19cd1f7d070eecea0"
+          "sha256": "06dd1da6a91048a6c24140881a60243b7ee7942bdf13118cfbb816153b73f3c8"
         },
         {
-          "path": "numpy/random/mtrand.cp311-win_amd64.pyd",
-          "sizeBytes": 512512,
-          "sha256": "6f8a3d3ce835c6cd4fea9e4425b757b268ad69b0cef201a225f6cbd1b453182a"
+          "path": "numpy/random/mtrand.cp313-win_amd64.pyd",
+          "sizeBytes": 488960,
+          "sha256": "106352ea29423e822f05931d0591f82299a99c9a8a9aeb09a3ef6f9842c9e49e"
         },
         {
           "path": "numpy/random/mtrand.pyi",
@@ -7527,10 +6887,10 @@
     {
       "packageName": "onnxruntime-gpu",
       "version": "1.23.2",
-      "fileName": "onnxruntime_gpu-1.23.2-cp311-cp311-win_amd64.whl",
-      "url": "https://files.pythonhosted.org/packages/a9/5c/dba7c009e73dcce02e7f714574345b5e607c5c75510eb8d7bef682b45e5d/onnxruntime_gpu-1.23.2-cp311-cp311-win_amd64.whl",
-      "sizeBytes": 244506823,
-      "sha256": "054282614c2fc9a4a27d74242afbae706a410f1f63cc35bc72f99709029a5ba4",
+      "fileName": "onnxruntime_gpu-1.23.2-cp313-cp313-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/b6/3b/418300438063d403384c79eaef1cb13c97627042f2247b35a887276a355a/onnxruntime_gpu-1.23.2-cp313-cp313-win_amd64.whl",
+      "sizeBytes": 244507535,
+      "sha256": "7f1b3f49e5e126b99e23ec86b4203db41c2a911f6165f7624f2bc8267aaca767",
       "license": "MIT License",
       "extractedFiles": [
         {
@@ -7595,8 +6955,8 @@
         },
         {
           "path": "onnxruntime/capi/onnxruntime.dll",
-          "sizeBytes": 15551032,
-          "sha256": "415ec6dc86464ba88cb2172a34d795c6c1040652e7a97d66802ba4f12ef62feb"
+          "sizeBytes": 15551008,
+          "sha256": "c0382d5246dddaf9c60e0520034603b9f12802e0e89916263a0ef16de9bd22fe"
         },
         {
           "path": "onnxruntime/capi/onnxruntime_collect_build_info.py",
@@ -7610,23 +6970,23 @@
         },
         {
           "path": "onnxruntime/capi/onnxruntime_providers_cuda.dll",
-          "sizeBytes": 366219832,
-          "sha256": "65559264a0ac1a90ea8c734c0eef25ac039ced79550ad5ab2ee307a39df81b9a"
+          "sizeBytes": 366219320,
+          "sha256": "e1f34882cf5d2987195aaef463d495643a7625b92f67e1011b0d8c3d87f15014"
         },
         {
           "path": "onnxruntime/capi/onnxruntime_providers_shared.dll",
-          "sizeBytes": 22048,
-          "sha256": "4a2439106e19e70d7de6fae28f2d31c056c3f7f946c1f762b67d7f3ca61f78c1"
+          "sizeBytes": 22088,
+          "sha256": "9c98f5524a9e0af6857fd9ac5845653f5767e98b3f1e17c447bee1cbddea6cf7"
         },
         {
           "path": "onnxruntime/capi/onnxruntime_providers_tensorrt.dll",
-          "sizeBytes": 849992,
-          "sha256": "831d7d6d51affeebf40fb445a9e215da4fadbce5fd20913f4b90ed455258979c"
+          "sizeBytes": 849976,
+          "sha256": "297bfa544dfd658acf0c60c4676d3c2c95549cedd97b11d279a00e5b9a89e096"
         },
         {
           "path": "onnxruntime/capi/onnxruntime_pybind11_state.pyd",
-          "sizeBytes": 19444280,
-          "sha256": "dc874f091e7f3ef6afe9c9e7d15f42c05320c4ecf97f86ed86f178b7a310d550"
+          "sizeBytes": 19462216,
+          "sha256": "975bcead6d9ff6a8270e970baaa54c098d2d442df4aae4f8a298f5bf255c9345"
         },
         {
           "path": "onnxruntime/capi/onnxruntime_validation.py",
@@ -9125,18 +8485,18 @@
         },
         {
           "path": "onnxruntime_gpu-1.23.2.dist-info/METADATA",
-          "sizeBytes": 5389,
-          "sha256": "8f2d4c3ddca976e274774cf07c6bb466872e0791adf094be9ac4451f29475929"
+          "sizeBytes": 5645,
+          "sha256": "3a56c1c889facafa265cea550c488e33129f4ba5fce7af744e7b343e4d38bd04"
         },
         {
           "path": "onnxruntime_gpu-1.23.2.dist-info/RECORD",
           "sizeBytes": 35276,
-          "sha256": "f7821b42ba13ad9b1e4a1c51b0478757d7a6abe09e04d21ef74cbac4186385dd"
+          "sha256": "4f22daf50cabe5a3ef3cc7eb4e7ccc6e08db124e0be49a8eaf50ffe3a8fd6ef6"
         },
         {
           "path": "onnxruntime_gpu-1.23.2.dist-info/WHEEL",
-          "sizeBytes": 102,
-          "sha256": "cb89fdffaebd7386502f24f9e8c1e373f2546e7c2d6997cc54cc9cc1e379e7ba"
+          "sizeBytes": 101,
+          "sha256": "a95d0420f9638f55c2fefb926ad4568e7d369d9233dcdd6df23b19cfb1c1af65"
         },
         {
           "path": "onnxruntime_gpu-1.23.2.dist-info/entry_points.txt",
@@ -17755,5 +17115,5 @@
       ]
     }
   ],
-  "lockDigest": "f7a3e6ef1876e2932d7d4f7d63df9b3bf2c04268634d0d3d916146172c91c3e9"
+  "lockDigest": "3a9c7d960fce3a941acc55b927bd0ae93e84f679612870002583628f8253fd15"
 }

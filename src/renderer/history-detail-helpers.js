@@ -173,15 +173,18 @@
       return '';
     }
     const text = String(reason || '').toLowerCase();
+    if (text.includes('enable speaker identification again to reinstall')) {
+      return '';
+    }
     if (/\b(?:token|model terms|unauthorized|forbidden|gated|authenticated|authentication|permission)\b/.test(text)
       || /\b(?:model|repository) access\b/.test(text)
       || /\baccess (?:denied|token|to (?:the )?(?:model|repository))\b/.test(text)) {
       return 'Check your Hugging Face token and accepted pyannote model terms, then check setup again.';
     }
     if (/dependency|runtime|pyannote\.audio|torch|torchvision|torchaudio|module|import|installed/.test(text)) {
-      return 'Disable and remove speaker identification setup, then enable it again and check setup.';
+      return 'Enable speaker identification again or check setup.';
     }
-    return 'Check setup again or disable and remove speaker identification setup, then enable it again.';
+    return 'Check setup again or enable speaker identification again.';
   }
 
   function getDiarizationSetupMessage(feature) {

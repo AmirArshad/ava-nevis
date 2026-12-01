@@ -360,7 +360,10 @@ function discoverStdlibEntries(realExe, spawnExe, fsModule, pathModule) {
     // and legacy embeddable layouts kept them beside python.exe.
     // The private launcher copies DLLs, but loads .pyd modules from
     // their original stdlib directory without enabling site-packages.
-    if (!seen.has(exeDir) && fsModule.existsSync(pathModule.join(exeDir, '_ctypes.pyd'))) {
+    if (!seen.has(exeDir) && (
+      fsModule.existsSync(pathModule.join(exeDir, '_ctypes.pyd'))
+      || fsModule.existsSync(pathModule.join(exeDir, 'DLLs', '_ctypes.pyd'))
+    )) {
       seen.add(exeDir);
       entries.push(exeDir);
     }

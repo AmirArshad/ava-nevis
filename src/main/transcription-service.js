@@ -27,7 +27,6 @@ const {
   createLineChunkRedactor,
   isModelDownloadErrorOutput,
   isRetryableCudaTranscriptionError,
-  shouldForceCpuTranscriptionFromCudaStatus,
   redactSensitiveText,
   AI_COMPUTE_TIMEOUT_MS,
   getTranscriptionComputeTimeoutMs,
@@ -382,6 +381,7 @@ function createTranscriptionService(deps) {
     modelSize,
     requiredDevice,
     includeTranscriptionRuntime = false,
+    windowsCudaDir = null,
   } = {}) {
     const resolvedEngine = resolveSpawnDiarizationEngine(engine);
     if (resolvedEngine === 'speakrs') {
@@ -400,7 +400,7 @@ function createTranscriptionService(deps) {
     if (resolvedEngine === 'speakrs') {
       const linuxCudaEnabled = process.platform === 'linux' && requiredDevice === 'cuda';
       const baseEnv = includeTranscriptionRuntime
-        ? getTranscriptionRuntimeEnv(modelSize, { includeManagedDiarization: false, linuxCudaEnabled })
+        ? getTranscriptionRuntimeEnv(modelSize, { includeManagedDiarization: false, linuxCudaEnabled, windowsCudaDir })
         : buildScopedCudaRuntimeEnv(
           linuxCudaEnabled ? { AVANEVIS_LINUX_CUDA_REQUIRED: '1' } : {},
           { includeManagedDiarization: false },
@@ -454,7 +454,7 @@ function createTranscriptionService(deps) {
     return 'faster';
   }
 
-  function buildManagedDiarizationGuidedTranscriptionArgs({ audioPath, outputTranscript, outputJson, language, modelSize, modelRef, speakerCount, requiredDevice, engine, diarizationOnly = false }) {
+  function buildManagedDiarizationGuidedTranscriptionArgs({ audioPath, outputTranscript, outputJson, language, modelSize, modelRef, speakerCount, requiredDevice, engine, diarizationOnly = false, precomputed = false }) {
     const args = ['--audio', audioPath];
     if (!diarizationOnly) {
       args.push(
@@ -470,6 +470,8 @@ function createTranscriptionService(deps) {
       '--ffmpeg', pythonConfig.ffmpegPath,
     );
 
+    if (precomputed) args.push('--speaker-turns-stdin');
+
     if (outputJson) {
       args.push('--output-json', outputJson);
     }
@@ -483,8 +485,57 @@ function createTranscriptionService(deps) {
     }
 
     const resolvedEngine = appendDiarizationEngineArg(args, engine);
-    const sitePackagesPath = resolvedEngine === 'speakrs' ? null : getDiarizationDependencySitePackagesPath();
+    const sitePackagesPath = precomputed || resolvedEngine === 'speakrs' ? null : getDiarizationDependencySitePackagesPath();
     return buildManagedPythonModuleArgs('diarization.guided_transcription', args, sitePackagesPath);
+  }
+
+  function isolatedWindowsWhisperOptions(env) {
+    return {
+      isolatedPythonPath: true,
+      env: Object.fromEntries(Object.entries({
+        ...process.env,
+        PYTHONPATH: pythonConfig.backendPath,
+        ...env,
+      }).filter(([, value]) => value !== undefined)),
+    };
+  }
+
+  async function runAdmittedGuidedWhisper({ request, windowsCudaDir, beforeSpawn, ...options }) {
+    const { engine, modelSize, requiredDevice } = request;
+    const split = Boolean(windowsCudaDir && engine === 'pyannote');
+    let stdinJson = null;
+    if (split) {
+      const turns = await runDiarizationOnlyProcess({
+        spawnProcess: spawnTrackedPython,
+        args: buildManagedDiarizationGuidedTranscriptionArgs({ ...request, diarizationOnly: true }),
+        cwd: options.cwd,
+        env: buildDiarizationChildEnv({ engine, requiredDevice }),
+        registerProcess: options.registerProcess,
+        summarizeError: options.summarizeError,
+        onProgressLine: (line) => {
+          if (parseAiBackendProgressLine(line, 'diarization')?.phase !== 'completed') options.onProgressLine?.(line);
+        },
+      });
+      stdinJson = JSON.stringify(turns);
+    }
+    if (beforeSpawn) beforeSpawn();
+    const env = split
+      ? { ...getTranscriptionRuntimeEnv(modelSize, { windowsCudaDir }), ...buildClearedHuggingFaceTokenEnv() }
+      : buildDiarizationChildEnv({ engine, modelSize, requiredDevice, includeTranscriptionRuntime: true, windowsCudaDir });
+    return runGuidedTranscriptionProcess({
+      ...options,
+      modelSize,
+      spawnProcess: windowsCudaDir
+        ? (args, spawnOptions) => spawnTrackedPython(['-P', ...args], {
+          ...spawnOptions,
+          ...isolatedWindowsWhisperOptions(env),
+        })
+        : spawnTrackedPython,
+      args: buildManagedDiarizationGuidedTranscriptionArgs({ ...request, precomputed: split }),
+      env,
+      stdinJson,
+      requireCudaDevice: Boolean(windowsCudaDir),
+    });
   }
 
   function runTranscriptionProcess({
@@ -494,10 +545,11 @@ function createTranscriptionService(deps) {
     modelSize,
     device = 'auto',
     linuxCudaEnabled = false,
+    windowsCudaDir = null,
     registerProcess,
   } = {}) {
     return new Promise((resolve, reject) => {
-      const python = spawnTrackedPython(buildTranscriptionCliArgs({
+      const args = buildTranscriptionCliArgs({
         platform: process.platform,
         arch: process.arch,
         audioFile,
@@ -506,9 +558,12 @@ function createTranscriptionService(deps) {
         modelSize,
         device,
         linuxCudaEnabled,
-      }), {
+      });
+      const windows = process.platform === 'win32';
+      const env = getTranscriptionRuntimeEnv(modelSize, { linuxCudaEnabled, windowsCudaDir });
+      const python = spawnTrackedPython(windows ? ['-P', ...args] : args, {
         cwd: pythonConfig.backendPath,
-        env: getTranscriptionRuntimeEnv(modelSize, linuxCudaEnabled ? { linuxCudaEnabled: true } : {}),
+        ...(windows ? isolatedWindowsWhisperOptions(env) : { env }),
       });
 
       if (typeof registerProcess === 'function') {
@@ -545,12 +600,12 @@ function createTranscriptionService(deps) {
           try {
             const result = JSON.parse(output);
             if (result.text !== undefined || result.segments !== undefined) {
-              if (linuxCudaEnabled) {
+              if (linuxCudaEnabled || windowsCudaDir) {
                 const reportedDevice = typeof result.device === 'string' ? result.device.trim().toLowerCase() : '';
                 const reportedComputeType = typeof result.computeType === 'string' ? result.computeType.trim().toLowerCase() : '';
                 if (reportedDevice !== 'cuda' || !['float16', 'int8_float16'].includes(reportedComputeType)) {
-                  const cudaError = new Error('Admitted Linux CUDA transcription did not report CUDA float16 execution.');
-                  cudaError.code = 'LINUX_CUDA_DEVICE_MISMATCH';
+                  const cudaError = new Error('Admitted CUDA transcription did not report CUDA float16 execution.');
+                  cudaError.code = linuxCudaEnabled ? 'LINUX_CUDA_DEVICE_MISMATCH' : 'WINDOWS_CUDA_DEVICE_MISMATCH';
                   reject(cudaError);
                   return;
                 }
@@ -613,17 +668,16 @@ function createTranscriptionService(deps) {
     }
   }
 
-  async function shouldPreemptiveCpuAtJobStart(registerProcess) {
-    if (process.platform !== 'win32') {
-      return false;
+  async function resolveWindowsCudaDir(registerProcess) {
+    if (process.platform !== 'win32' || typeof resolveCudaStatusForTranscription !== 'function') return null;
+    const status = await resolveCudaStatusForTranscription({ registerProcess });
+    if (!status) return null;
+    if (!status.installed || !status.windowsCudaDir) {
+      const error = new Error(status.error || 'Managed CUDA is unavailable. Repair CUDA in Settings, or uninstall it to use CPU.');
+      error.code = 'WINDOWS_CUDA_UNAVAILABLE';
+      throw error;
     }
-    let status = null;
-    if (typeof resolveCudaStatusForTranscription === 'function') {
-      status = await resolveCudaStatusForTranscription({ registerProcess });
-    } else if (typeof getCachedCudaStatus === 'function') {
-      status = getCachedCudaStatus();
-    }
-    return shouldForceCpuTranscriptionFromCudaStatus(status);
+    return status.windowsCudaDir;
   }
 
   // Single in-flight Whisper download (FTUE / Settings). Cancel clears this ref.
@@ -1559,9 +1613,16 @@ function createTranscriptionService(deps) {
     registerProcess,
     beforeSpawn = null,
   }) {
-    // Linux CUDA is opt-in via the managed runtime, unlike Windows' optional
-    // acceleration. No managed tree keeps Core Beta CPU. A present tree must
-    // never turn a non-ready status into auto/CPU; uninstall restores CPU.
+    if (process.platform === 'win32') {
+      const windowsCudaDir = await resolveWindowsCudaDir(registerProcess);
+      if (typeof beforeSpawn === 'function') beforeSpawn();
+      return runTranscriptionProcess({
+        audioFile, outputPath, language, modelSize, windowsCudaDir, registerProcess,
+        device: windowsCudaDir ? 'cuda' : 'cpu',
+      });
+    }
+    // No managed tree keeps Linux Core Beta on CPU. A present tree with
+    // a non-ready status fails closed; uninstall restores CPU.
     if (process.platform === 'linux') {
       if (process.arch !== 'x64') {
         if (typeof beforeSpawn === 'function') beforeSpawn();
@@ -1591,13 +1652,6 @@ function createTranscriptionService(deps) {
       if (typeof beforeSpawn === 'function') beforeSpawn();
       return runTranscriptionProcess({ audioFile, outputPath, language, modelSize, device: 'cpu', registerProcess });
     }
-    const shouldPreemptiveCpuRetry = await shouldPreemptiveCpuAtJobStart(registerProcess);
-    if (shouldPreemptiveCpuRetry) {
-      sendToRenderer(
-        'transcription-progress',
-        'CUDA runtime is not loadable on this system. Starting transcription on CPU.\n',
-      );
-    }
     if (typeof beforeSpawn === 'function') {
       beforeSpawn();
     }
@@ -1607,7 +1661,7 @@ function createTranscriptionService(deps) {
         outputPath,
         language,
         modelSize,
-        device: shouldPreemptiveCpuRetry ? 'cpu' : 'auto',
+        device: 'auto',
         registerProcess,
       });
     } catch (error) {
@@ -2252,10 +2306,10 @@ function createTranscriptionService(deps) {
 
             if (canRunGuidedTranscription) {
               try {
+                const windowsCudaDir = await resolveWindowsCudaDir(registerProcess);
                 const tempTranscriptPath = buildGuidedTranscriptTempPath({ finalTranscriptPath: outputTranscriptPath });
-                guidedDiarizationResult = await runGuidedTranscriptionProcess({
-                  spawnProcess: spawnTrackedPython,
-                  args: buildManagedDiarizationGuidedTranscriptionArgs({
+                guidedDiarizationResult = await runAdmittedGuidedWhisper({
+                  request: {
                     audioPath: audioFile,
                     outputTranscript: tempTranscriptPath,
                     language,
@@ -2264,14 +2318,10 @@ function createTranscriptionService(deps) {
                     speakerCount: preferredSpeakerCount || guidedDiarizationStatus.speakerCount || 'auto',
                     requiredDevice: guidedDiarizationStatus.requiredDevice,
                     engine: guidedDiarizationStatus.engine,
-                  }),
+                  },
                   cwd: pythonConfig.backendPath,
-                  env: buildDiarizationChildEnv({
-                    engine: guidedDiarizationStatus.engine,
-                    modelSize,
-                    requiredDevice: guidedDiarizationStatus.requiredDevice,
-                    includeTranscriptionRuntime: true,
-                  }),
+                  windowsCudaDir,
+                  beforeSpawn: () => throwIfJobBlocked(meetingId, epoch),
                   finalTranscriptPath: outputTranscriptPath,
                   tempTranscriptPath,
                   modelSize,
@@ -3826,9 +3876,9 @@ function createTranscriptionService(deps) {
           terminateProcess: terminateProcessBestEffort,
           action: async (registerProcess) => {
             const admitted = await requireDiarizationComputeAdmission(guidedEngine, { registerProcess });
-            const guidedResult = await runGuidedTranscriptionProcess({
-            spawnProcess: spawnTrackedPython,
-            args: buildManagedDiarizationGuidedTranscriptionArgs({
+            const windowsCudaDir = await resolveWindowsCudaDir(registerProcess);
+            const guidedResult = await runAdmittedGuidedWhisper({
+            request: {
               audioPath: resolvedAudioPath,
               outputTranscript: tempTranscriptPath,
               language,
@@ -3837,14 +3887,9 @@ function createTranscriptionService(deps) {
               speakerCount: speakerCount || admitted.diarizationStatus.speakerCount || 'auto',
               requiredDevice: admitted.requiredDevice,
               engine: admitted.engine,
-            }),
+            },
             cwd: pythonConfig.backendPath,
-            env: buildDiarizationChildEnv({
-              engine: admitted.engine,
-              modelSize,
-              requiredDevice: admitted.requiredDevice,
-              includeTranscriptionRuntime: true,
-            }),
+            windowsCudaDir,
             finalTranscriptPath,
             tempTranscriptPath,
             modelSize,

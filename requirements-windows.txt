@@ -5,6 +5,8 @@ soxr>=1.1.0              # Resampling in backend/audio/processor.py (Windows rec
 
 # Transcription Dependencies
 faster-whisper>=1.0.0    # Fast, accurate Whisper implementation (CPU + GPU)
+ctranslate2==4.9.1      # Windows managed cuDNN components match its bundled dispatcher
+av>=11,<19               # faster-whisper 1.2.1 uses metadata_errors, removed in PyAV 19
 filelock>=4.3.0         # Prevent race conditions during model downloads
 
 # Optional local speaker identification add-on
@@ -12,13 +14,7 @@ filelock>=4.3.0         # Prevent race conditions during model downloads
 # For backend-only development, install pyannote.audio separately in a Python 3.13 env.
 # Set AVANEVIS_SKIP_MANAGED_DIARIZATION_DEPS=1 to use your active env instead.
 
-# GPU Acceleration (Optional but recommended for faster transcription)
-# For NVIDIA GPU users with CUDA installed:
-# Install CuBLAS and cuDNN for faster-whisper/CTranslate2:
-#    pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
-#
-# Note: Speaker diarization uses a separate managed PyTorch CUDA setup only when
-# the user explicitly enables that add-on.
+# GPU acceleration is an explicit app-managed CUDA setup in AvaNevis Settings.
 
 # Patched CA bundle for explicit model/add-on HTTPS downloads (November 2026).
 certifi>=2026.11.20

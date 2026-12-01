@@ -32,6 +32,7 @@ const {
   saveAiAddonManifest,
 } = require('../../src/ai-addon/manifest-store');
 const parakeetSetup = require('../../src/main/parakeet-setup');
+const { installDiarizationDependencies } = require('../../src/ai-addon/diarization-setup');
 const catalog = require('../../src/main/transcription-engine-catalog');
 
 function makeTempDir(prefix) {
@@ -144,6 +145,7 @@ test('Pyannote cp311 userData dependency cache fails closed on Python 3.13 and e
     assert.deepEqual(cache.foundPythonAbis, ['cp311']);
     assert.match(cache.reason, /Python 3\.11 \(cp311\)/);
     assert.match(cache.reason, /reinstall for Python 3\.13/i);
+    assert.match(cache.reason, /saved token will be kept/i);
 
     const status = await checkAiAddonSetupStatus({
       userDataDir,
@@ -154,24 +156,15 @@ test('Pyannote cp311 userData dependency cache fails closed on Python 3.13 and e
     assert.equal(status.features.diarization.status, 'error');
     assert.match(status.features.diarization.error, /Python 3\.11 \(cp311\)/);
 
-    // Clean cp313 marker + extensions should pass.
-    fs.rmSync(depDir, { recursive: true, force: true });
-    fs.mkdirSync(path.join(sitePackagesDir, 'torch'), { recursive: true });
-    fs.writeFileSync(path.join(sitePackagesDir, 'torch', '_C.cp313-win_amd64.pyd'), 'cp313');
-    fs.writeFileSync(markerPath, JSON.stringify({
-      artifactId: artifact.id,
-      package: artifact.package,
-      version: artifact.version,
-      pythonAbi: 'cp313',
-      requirements: artifact.pip.requirements,
-      sourceArtifacts: artifact.pip.sourceArtifacts.map((item) => ({
-        package: item.package,
-        version: item.version,
-        fileName: item.fileName,
-        sha256: item.sha256,
-      })),
-      installedAt: '2026-12-01T00:00:00.000Z',
-    }, null, 2));
+    // Setup replaces the incompatible tree instead of overlaying native extensions.
+    await installDiarizationDependencies({
+      userDataDir, platform: 'win32', arch: 'x64',
+      dependencyInstaller: async ({ targetDir }) => {
+        assert.equal(fs.existsSync(path.join(targetDir, 'torch', '_C.cp311-win_amd64.pyd')), false);
+        fs.mkdirSync(path.join(targetDir, 'torch'), { recursive: true });
+        fs.writeFileSync(path.join(targetDir, 'torch', '_C.cp313-win_amd64.pyd'), 'cp313');
+      },
+    });
     const cleanCache = checkDiarizationDependencyCache({
       userDataDir,
       platform: 'win32',

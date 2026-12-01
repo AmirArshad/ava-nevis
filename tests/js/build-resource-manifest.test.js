@@ -24,6 +24,20 @@ const {
   pruneMacOSPythonRuntimeDevelopmentFiles,
 } = require('../../build/prepare-resources');
 
+test('prepared Windows Python includes faster-whisper without the user site', (t) => {
+  const { spawnSync } = require('node:child_process');
+  const python = path.resolve(__dirname, '../../build/resources/python/python.exe');
+  if (process.platform !== 'win32' || !fs.existsSync(python)) {
+    t.skip('prepared Windows Python is unavailable');
+    return;
+  }
+  const result = spawnSync(python, ['-I', '-c',
+    'import site, faster_whisper; assert not site.ENABLE_USER_SITE; print(faster_whisper.__file__)'],
+  { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(path.resolve(result.stdout.trim()).toLowerCase().startsWith(path.dirname(python).toLowerCase() + path.sep));
+});
+
 test('pinned pip replaces bundled pip and stale metadata without removing other packages', () => {
   const AdmZip = require('adm-zip');
   const { execFileSync } = require('node:child_process');
@@ -114,7 +128,7 @@ test('manifestsMatch detects Swift source changes through the resource manifest'
 test('buildResourceManifest tracks pinned packaged dependency requirements', () => {
   const manifest = buildResourceManifest();
 
-  assert.equal(manifest.version, 10);
+  assert.equal(manifest.version, 11);
   assert.equal(typeof manifest.inputs.requirementsMacosBuild, 'string');
   assert.equal(typeof manifest.inputs.requirementsWindowsBuild, 'string');
   assert.equal(typeof manifest.inputs.requirementsLinuxBuild, 'string');

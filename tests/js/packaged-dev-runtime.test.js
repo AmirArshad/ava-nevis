@@ -186,35 +186,22 @@ test('invalidateCachedCudaStatus clears TTL cache used by getCachedCudaStatus', 
   assert.equal(service.getCachedCudaStatus(), null);
 });
 
-test('resolveCudaStatusForTranscription re-probes when GPU action is idle', async () => {
+test('Windows transcription ignores cached CUDA readiness after managed runtime damage', async (t) => {
+  if (process.platform !== 'win32' || process.arch !== 'x64') {
+    t.skip('requires Windows x64 CUDA admission');
+    return;
+  }
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-managed-cuda-admission-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   let probeSpawns = 0;
   const service = createGpuRuntimeService({
-    app: makeFakeApp(),
+    app: { getPath: () => root },
     path,
     fs,
     pythonConfig: { pythonExe: '/fake/python', backendPath: '/fake/backend' },
     spawnTrackedPython: () => {
       probeSpawns += 1;
-      const proc = new EventEmitter();
-      proc.stdout = new EventEmitter();
-      proc.stderr = new EventEmitter();
-      setImmediate(() => {
-        proc.stdout.emit('data', Buffer.from(JSON.stringify({
-          deviceAvailable: true,
-          runtimeLoadable: false,
-          missingLibraries: ['cublas64_12.dll'],
-          runtime: 'ctranslate2',
-          matchedProfile: '',
-          installedProfile: '',
-          unsupportedDetectedProfiles: [],
-          supportedProfiles: ['cuda12'],
-          recommendedInstallProfile: 'cuda12',
-          statusCode: 'missingLibraries',
-          error: '',
-        })));
-        proc.emit('close', 0);
-      });
-      return proc;
+      throw new Error('Incompatible CUDA must never reach the Python loader');
     },
     getBackendModuleArgs: (_module, args) => args || [],
     appendSpawnLogBuffer: (buf, data) => `${buf}${data}`,
@@ -226,8 +213,13 @@ test('resolveCudaStatusForTranscription re-probes when GPU action is idle', asyn
     getDiarizationDependencySitePackagesPath: () => null,
   });
 
-  // Seed an expired-looking cache by writing then invalidating age via direct update
-  // with an old checkedAt — getCachedCudaStatus would return null, but resolve must re-probe.
+  assert.equal(await service.resolveCudaStatusForTranscription(), null);
+  const { catalog } = require('../../src/main-process/windows-cuda-runtime');
+  const cudaRoot = path.join(root, 'ai-addons', 'cuda', 'windows');
+  const generation = catalog.id + '-00000000-0000-0000-0000-000000000000';
+  fs.mkdirSync(path.join(cudaRoot, generation), { recursive: true });
+  fs.writeFileSync(path.join(cudaRoot, 'active'), generation);
+  fs.writeFileSync(path.join(cudaRoot, generation, 'native.cp311-win_amd64.pyd'), '');
   service.updateCachedCudaStatus({
     installed: true,
     deviceAvailable: true,
@@ -235,24 +227,11 @@ test('resolveCudaStatusForTranscription re-probes when GPU action is idle', asyn
     missingLibraries: [],
     statusCode: 'ready',
   });
-  // Force TTL expiry
-  const cached = service.getCachedCudaStatus();
-  assert.ok(cached);
-  // Manually age the cache by re-writing through update then monkeypatching checkedAt
-  // is not exposed; instead invalidate so UI cache is null and resolve must probe.
-  service.invalidateCachedCudaStatus();
-  assert.equal(service.getCachedCudaStatus(), null);
-
-  if (process.platform !== 'win32') {
-    const status = await service.resolveCudaStatusForTranscription();
-    assert.equal(status, null);
-    assert.equal(probeSpawns, 0);
-    return;
-  }
-
+  assert.equal(service.getCachedCudaStatus().runtimeLoadable, true);
   const status = await service.resolveCudaStatusForTranscription();
-  assert.equal(probeSpawns, 1);
-  assert.equal(status.deviceAvailable, true);
+  assert.equal(probeSpawns, 0);
+  assert.equal(status.managedRuntimePresent, true);
   assert.equal(status.runtimeLoadable, false);
-  assert.equal(status.statusCode, 'missingLibraries');
+  assert.equal(status.statusCode, 'runtimeIntegrityFailed');
+  assert.match(status.error, /cp311.*Repair CUDA/);
 });

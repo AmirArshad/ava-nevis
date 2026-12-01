@@ -57,9 +57,11 @@ if ($SignaturesOnly -or $requireSigned) {
     }
 }
 
-if ($env:CI -ne 'true' -or $env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP) {
+if ($env:CI -ne 'true' -or $env:GITHUB_ACTIONS -ne 'true' -or
+    $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not $env:RUNNER_TEMP) {
     throw 'Installer qualification requires a disposable GitHub Actions runner'
 }
+Write-Host "Windows installer Authenticode status: $((Get-AuthenticodeSignature -FilePath $installer).Status)"
 
 $installDir = Join-Path $env:RUNNER_TEMP ('avanevis-install-' + [guid]::NewGuid().ToString('N'))
 $uninstaller = Join-Path $installDir 'Uninstall AvaNevis.exe'
@@ -87,7 +89,7 @@ try {
     $env:PYTHONNOUSERSITE = '1'
     $env:PYTHONDONTWRITEBYTECODE = '1'
     $env:ORT_DISABLE_TELEMETRY = '1'
-    & (Join-Path $installDir 'resources/python/python.exe') -c "import os, sys; assert sys.version_info[:3] >= (3, 13, 18), sys.version; os.environ['ORT_RUNNING_UNIT_TESTS']='0'; import transcription; assert os.environ['ORT_RUNNING_UNIT_TESTS']=='1'; import onnxruntime, faster_whisper; assert onnxruntime.__version__=='1.31.1'; print(sys.version.split()[0], onnxruntime.__version__)"
+    & (Join-Path $installDir 'resources/python/python.exe') -c "import os, sys; assert sys.version_info[:3] >= (3, 13, 18), sys.version; os.environ['ORT_RUNNING_UNIT_TESTS']='0'; import transcription; assert os.environ['ORT_RUNNING_UNIT_TESTS']=='1'; import onnxruntime, faster_whisper; assert onnxruntime.__version__=='1.32.0'; print(sys.version.split()[0], onnxruntime.__version__)"
     if ($LASTEXITCODE -ne 0) { throw 'Installed Python runtime imports failed' }
     & (Join-Path $installDir 'resources/ffmpeg/ffmpeg.exe') -version
     if ($LASTEXITCODE -ne 0) { throw 'Installed FFmpeg failed' }

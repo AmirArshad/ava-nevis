@@ -7,7 +7,7 @@ native import. ONNX's Python disable
 API alone is too late for initialization telemetry; retain the process-start
 opt-out when changing CPU VAD or managed ONNX runtimes.
 Legacy Windows TraceLogging ignores the public 1DS opt-out. For the pinned
-base ONNX 1.31.1 wheel, the internal `ORT_RUNNING_UNIT_TESTS` signal skips ETW
+base ONNX 1.32.0 wheel, the internal `ORT_RUNNING_UNIT_TESTS` signal skips ETW
 provider registration; an audit of upstream C++/Python sources found only
 telemetry uses in production. Keep native Windows CI's active ETW collector, unsuppressed
 positive control and guarded real VAD run when changing that pin: this internal
@@ -189,7 +189,9 @@ the compute-only flag, so an incomplete cache can finish downloading. Diarizatio
 loads pyannote with `local_files_only=True`; summary generation uses
 `buildHuggingFaceOfflineEnv()` when artifacts are installed.
 
-**Windows CUDA profile.** Packaged transcription supports a CUDA 12 profile (`nvidia-cublas-cu12`, `nvidia-cudnn-cu12`) and probes matching DLLs before GPU use. If only a newer CUDA major is present (CUDA 13 DLL names), surface a runtime-major mismatch and stay on CPU. Install/repair/uninstall/ensure are serialized through a main-process lock with a wall-clock timeout, separate from `aiAddonActionQueue` and `aiComputeActionQueue`.
+**Windows CUDA profile.** Explicit GPU setup installs pinned CUDA 12 DLLs into a versioned generation under `userData/ai-addons/cuda/windows`. Setup verifies the wheel and DLL hashes, probes the staged runtime, and atomically commits its active generation after validation. Failed setup or repair preserves the active generation. Repair and uninstall own only app-managed CUDA files. Existing CUDA packages in Python environments and system CUDA installations remain available to their owners. Ordinary Whisper uses CPU before explicit setup. A present but incompatible managed generation fails closed with Repair and Uninstall available in Settings. A live check verifies the active loader files before CUDA admission. The Whisper process uses System32 and the admitted managed directory for dynamic DLL search. The pinned cuDNN components match the dispatcher shipped with CTranslate2.
+
+Windows Pyannote uses its private dependencies for diarization. When managed CUDA is active, guided Whisper runs in a separate child with the ordinary Windows Whisper CUDA admission. This keeps the PyTorch and CTranslate2 CUDA DLLs in separate processes. Without managed CUDA, Pyannote can still identify speakers on CUDA and its guided Whisper pass uses CPU. An incompatible Pyannote dependency tree can be reinstalled with **Enable** and the saved token. **Disable and remove** deletes the saved token.
 
 ### GPU compute serialization and timeouts
 
@@ -218,7 +220,7 @@ One main-process queue (`aiComputeActionQueue`, from `src/main/ai-compute-queue.
 
 `AI_COMPUTE_TIMEOUT_MS.modelDownloadIdleWait` and `.gpuRuntimeComputeIdleWait` (both 15 min) are retained for documentation only — the live path uses between-job `gpuResourceActionQueue` admission instead.
 
-**Gotcha:** the preemptive CUDA→CPU decision must be evaluated when the queued job **starts**, not at enqueue, and must **re-probe** via `resolveCudaStatusForTranscription` — not the 5-minute UI `getCachedCudaStatus` TTL — so a stale or null cache cannot silently skip the CPU UX path. `uninstall-gpu` and failed installs invalidate `cachedCudaStatus`. The result JSON carries the **actual** `device`; main sets `transcriptionDevice` from that field, not from intent.
+Windows and Linux Whisper resolve managed CUDA at queued job start via `resolveCudaStatusForTranscription`. A missing installation uses CPU. A present installation requires a fresh managed runtime check and CUDA execution. Uninstall and failed setup invalidate `cachedCudaStatus`. Main records the actual `device` and compute type from the result JSON.
 
 **Queue-state sequencing.** `transcription-queue-state` payloads carry a monotonically increasing `seq`. Renderer init snapshots and pushes with `seq <= lastAppliedTranscriptionQueueSeq` are ignored **completely**, including terminal-transition side effects. The `transcription-progress` string payload is unchanged — leave it alone.
 

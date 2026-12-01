@@ -19,7 +19,7 @@ from .captions import (
     write_captions_sidecar_atomic,
 )
 from .formatting import format_timestamp, merge_segments, save_transcript_markdown
-from .nvidia_dll_loader import add_python_nvidia_bin_dirs_to_path
+from .nvidia_dll_loader import configure_whisper_cuda
 from common.hf_runtime import hugging_face_offline_mode
 
 
@@ -48,7 +48,22 @@ def resolve_faster_whisper_device(device: str, platform: Optional[str] = None) -
             return "cuda"
         if device != "cpu":
             return "cpu"
+    if plat == "win32":
+        if os.environ.get("AVANEVIS_WINDOWS_CUDA_REQUIRED") == "1":
+            if device not in {"auto", "cuda"}:
+                raise ValueError("Managed Windows CUDA requires the CUDA device.")
+            return "cuda"
+        if device == "auto" or os.environ.get("AVANEVIS_WINDOWS_WHISPER_CPU") == "1":
+            return "cpu"
+        if device == "cuda":
+            raise ValueError("Set up managed CUDA in AvaNevis Settings first.")
     return device
+
+
+def managed_cuda_required() -> bool:
+    return linux_cuda_required() or (
+        sys.platform == "win32" and os.environ.get("AVANEVIS_WINDOWS_CUDA_REQUIRED") == "1"
+    )
 
 
 def linux_cuda_required() -> bool:
@@ -128,7 +143,7 @@ def whisper_model_supports_download_root(whisper_model_cls: Any) -> bool:
     return "download_root" in parameters or any(parameter.kind == Parameter.VAR_KEYWORD for parameter in parameters.values())
 
 
-add_python_nvidia_bin_dirs_to_path()
+configure_whisper_cuda()
 
 
 class TranscriberService(BaseTranscriber):
@@ -364,6 +379,8 @@ class TranscriberService(BaseTranscriber):
         except Exception as e:
             if linux_cuda_required():
                 raise RuntimeError("Linux CUDA transcription could not load the admitted managed runtime; refusing CPU fallback.") from e
+            if managed_cuda_required():
+                raise
             # If GPU fails (missing CUDA libraries), fall back to CPU
             if device != "cpu":
                 error_msg = str(e).lower()
@@ -548,7 +565,7 @@ class TranscriberService(BaseTranscriber):
         try:
             results = self._run_transcription_attempt(audio_path)
         except Exception as error:
-            if linux_cuda_required() or not retry_device or not self._is_retryable_cuda_runtime_error(error):
+            if managed_cuda_required() or not retry_device or not self._is_retryable_cuda_runtime_error(error):
                 raise
 
             print(

@@ -125,13 +125,15 @@ test('setup messages explain graceful degradation paths', () => {
     status: 'error',
     error: "partially initialized module 'torchvision' has no attribute 'extension'",
   });
-  assert.match(runtimeFailure, /disable and remove speaker identification setup/i);
+  assert.match(runtimeFailure, /enable speaker identification again or check setup/i);
   assert.doesNotMatch(runtimeFailure, /token.*model terms/i);
   const localCacheFailure = getDiarizationSetupMessage({
     status: 'error',
     error: 'Could not access local cache directory.',
   });
-  assert.match(localCacheFailure, /check setup again or disable and remove/i);
+  assert.match(localCacheFailure, /check setup again or enable speaker identification again/i);
+  const abiReason = 'Speaker identification dependencies are incompatible. Enable speaker identification again to reinstall for Python 3.13. Your saved token will be kept.';
+  assert.equal(getDiarizationSetupMessage({ status: 'error', error: abiReason }), abiReason);
   assert.doesNotMatch(localCacheFailure, /token.*model terms/i);
 });
 

@@ -131,9 +131,10 @@ test('Linux leftover managed CUDA keeps Uninstall after the GPU disappears', () 
   }), true);
 });
 
-test('Windows GPU Uninstall still requires an installed runtime', () => {
-  assert.equal(shouldShowGpuUninstallButton('win32', { installed: true }), true);
-  assert.equal(shouldShowGpuUninstallButton('win32', { installed: false, managedRuntimePresent: true }), false);
+test('Windows GPU Uninstall and Repair stay available for a broken managed runtime', () => {
+  assert.equal(shouldShowGpuUninstallButton('win32', { installed: true, managedRuntimePresent: true }), true);
+  assert.equal(shouldShowGpuUninstallButton('win32', { installed: false, managedRuntimePresent: true }), true);
+  assert.equal(shouldUseGpuRepairButton('win32', { installed: false, managedRuntimePresent: true }), true);
   assert.equal(shouldShowGpuInstallOrRepairButton({ installed: false }), true);
   assert.equal(shouldShowGpuInstallOrRepairButton({ installed: true }), false);
 });

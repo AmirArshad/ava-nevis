@@ -16,7 +16,7 @@ const LEGAL_DIR = path.join(BUILD_DIR, 'legal');
 const BIN_DIR = path.join(BUILD_DIR, 'bin');
 const REPO_ROOT = path.join(__dirname, '..');
 const RESOURCE_MANIFEST_PATH = path.join(BUILD_DIR, 'resource-manifest.json');
-const RESOURCE_MANIFEST_VERSION = 10;
+const RESOURCE_MANIFEST_VERSION = 11;
 const REQUIREMENTS_MACOS_BUILD = path.join(__dirname, '..', 'requirements-macos-build.txt');
 const REQUIREMENTS_WINDOWS_BUILD = path.join(__dirname, '..', 'requirements-windows-build.txt');
 const REQUIREMENTS_LINUX_BUILD = path.join(__dirname, '..', 'requirements-linux-build.txt');
@@ -454,6 +454,10 @@ function buildMacOSPythonWheelhouseCommands(requirementsPath, wheelhousePath) {
       '-r', requirementsPath,
     ],
   };
+}
+
+function buildWindowsPythonInstallArgs(requirementsPath) {
+  return ['-I', '-m', 'pip', '--isolated', 'install', '--only-binary=:all:', '-r', requirementsPath, '--no-warn-script-location'];
 }
 
 function macOSHelperEntitlementsIncludeInherit(entitlementsOutput) {
@@ -1396,7 +1400,7 @@ async function prepareResources() {
         : path.join(__dirname, '..', 'requirements-windows.txt');
       execFileSync(
         pythonExe,
-        ['-m', 'pip', 'install', '--only-binary=:all:', '-r', requirementsPath, '--no-warn-script-location'],
+        buildWindowsPythonInstallArgs(requirementsPath),
         { stdio: 'inherit' }
       );
 
@@ -1571,6 +1575,7 @@ module.exports = {
   getMacOSPythonRuntimeRemovablePackages,
   buildMacOSHelperVerificationCommands,
   buildMacOSPythonWheelhouseCommands,
+  buildWindowsPythonInstallArgs,
   macOSHelperEntitlementsIncludeInherit,
   getSpeakrsCargoFeatures,
   getSpeakrsCargoTargetTriple,

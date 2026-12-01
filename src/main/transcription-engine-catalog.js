@@ -65,7 +65,7 @@ const REQUIRED_WHEEL_HASHES = Object.freeze({
     mpmath: 'a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c',
   }),
   [ADAPTERS.WINDOWS_CUDA]: Object.freeze({
-    'onnxruntime-gpu': '054282614c2fc9a4a27d74242afbae706a410f1f63cc35bc72f99709029a5ba4',
+    'onnxruntime-gpu': '7f1b3f49e5e126b99e23ec86b4203db41c2a911f6165f7624f2bc8267aaca767',
     'nvidia-cudnn-cu12': '010abb90f513fc6e2b6e9278d56f594b87922fff80737434ab415da609db8311',
   }),
   [ADAPTERS.MACOS_METAL]: Object.freeze({

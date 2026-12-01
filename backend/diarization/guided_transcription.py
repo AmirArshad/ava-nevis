@@ -498,6 +498,7 @@ def transcribe_with_diarization_guidance(
     hf_token: Optional[str] = None,
     required_device: Optional[str] = None,
     engine: Optional[str] = None,
+    precomputed_diarization: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     source_audio = Path(audio_path)
     if not source_audio.exists():
@@ -509,11 +510,23 @@ def transcribe_with_diarization_guidance(
     with tempfile.TemporaryDirectory(prefix="avanevis-guided-transcription-") as work_dir_name:
         work_dir = Path(work_dir_name)
 
-        emit_progress("preparing-audio", "Preparing audio for speaker-guided transcription.", percent=8)
+        if precomputed_diarization is None:
+            emit_progress("preparing-audio", "Preparing audio for speaker-guided transcription.", percent=8)
         prepared_audio = prepare_diarization_audio(str(source_audio), work_dir_name, ffmpeg_path=ffmpeg_path)
         audio_duration = get_audio_duration_seconds(prepared_audio)
 
-        if resolved_engine == "speakrs":
+        if precomputed_diarization is not None:
+            if (
+                precomputed_diarization.get("audioPath") != str(source_audio)
+                or precomputed_diarization.get("diarizationEngine") != resolved_engine
+                or precomputed_diarization.get("modelRef") != effective_model_ref
+                or (required_device and precomputed_diarization.get("device") != required_device)
+            ):
+                raise ValueError("Precomputed speaker turns do not match the guided transcription request.")
+            speaker_segments = normalize_speaker_turns(precomputed_diarization["speakerSegments"])
+            annotation_source = precomputed_diarization["annotationSource"]
+            device = precomputed_diarization["device"]
+        elif resolved_engine == "speakrs":
             from .speakrs_runner import run_speakrs_diarization
 
             speaker_segments, annotation_source, device = run_speakrs_diarization(
@@ -737,6 +750,7 @@ def main() -> None:
         action="store_true",
         help="Run only speaker identification and return validated speaker turns.",
     )
+    parser.add_argument("--speaker-turns-stdin", action="store_true", help="Read precomputed speaker turns as JSON from stdin")
     parser.add_argument("--ffmpeg", default="ffmpeg", help="ffmpeg executable path")
     args = parser.parse_args()
 
@@ -764,6 +778,7 @@ def main() -> None:
                 ffmpeg_path=args.ffmpeg,
                 required_device=args.require_device,
                 engine=args.engine,
+                precomputed_diarization=json.load(sys.stdin) if args.speaker_turns_stdin else None,
             )
         print(json.dumps(result, ensure_ascii=True))
     except Exception as exc:

@@ -10,11 +10,8 @@
  */
 
 const {
-  buildTranscriptionCudaInstallArgs,
-  buildTranscriptionCudaUninstallArgs,
   buildUnsupportedCudaPythonMessage,
   getGpuRuntimeEnsurePlan,
-  getPythonSitePackagesCandidates,
   getPyTorchCudaBinCandidates,
   isSupportedCudaInstallPythonVersion,
   parseCheckCudaStatus,
@@ -65,6 +62,7 @@ const {
 } = require('../main-process/linux-cuda-runtime-helpers');
 const { execFileSync: defaultExecFileSync } = require('child_process');
 const { downloadFile } = require('../ai-addon/download-helpers');
+const { createWindowsCudaRuntime, catalog: windowsCudaCatalog } = require('../main-process/windows-cuda-runtime');
 
 /**
  * @param {object} deps
@@ -114,6 +112,7 @@ function createGpuRuntimeService(deps) {
     // NVIDIA GPU (or leftover managed runtime) is present on linux x64.
     isLinuxCudaProfileEnabled = () => false,
     downloadLinuxCudaWheel = downloadFile,
+    downloadWindowsCudaWheel = downloadFile,
     verifyLinuxCudaIntegrity = verifyLinuxCudaRuntimeIntegrity,
     getLinuxCudaCatalog = getLinuxCuda12RuntimeCatalog,
     execFileSyncFn = defaultExecFileSync,
@@ -141,9 +140,11 @@ function createGpuRuntimeService(deps) {
   // Setup, repair, and install still full-hash. Driver presence is still
   // live-probed on every checkCudaRuntimeStatus call.
   let linuxCudaIntegrityMemo = null;
+  let windowsCudaUiProbe = null;
+  const windowsCuda = createWindowsCudaRuntime({ fs, getUserData: () => app.getPath('userData') });
 
   function isSupportedCudaPlatform() {
-    return process.platform === 'win32'
+    return (process.platform === 'win32' && process.arch === 'x64')
       || (process.platform === 'linux' && process.arch === 'x64' && isLinuxCudaProfileEnabled() === true);
   }
 
@@ -306,7 +307,7 @@ function createGpuRuntimeService(deps) {
       }
       return checkCudaRuntimeStatus({ registerProcess, cancelSignal });
     }
-    if (!isSupportedCudaPlatform()) {
+    if (!isSupportedCudaPlatform() || !windowsCuda.isPresent()) {
       return null;
     }
     // Transcription enters through gpuResourceActionQueue, so any runtime action
@@ -322,7 +323,7 @@ function createGpuRuntimeService(deps) {
     return cachedActivePythonVersion;
   }
 
-  function buildCudaRuntimeEnv(extra = {}, { includeManagedDiarization = false } = {}) {
+  function buildCudaRuntimeEnv(extra = {}, { includeManagedDiarization = false, windowsCudaDir = null } = {}) {
     if (process.platform !== 'win32' && process.platform !== 'linux') {
       return extra;
     }
@@ -366,27 +367,101 @@ function createGpuRuntimeService(deps) {
       }
     }
 
-    const candidateSitePackagesDirs = [
-      ...getPythonSitePackagesCandidates({
-        pythonExe: pythonConfig.pythonExe,
-        virtualEnv: pythonConfig.virtualEnv || process.env.VIRTUAL_ENV,
-        appData: process.env.APPDATA,
-        platform: process.platform,
-      }),
-      includeManagedDiarization ? getDiarizationDependencySitePackagesPath() : null,
-    ].filter(Boolean);
-
-    const cudaBinDirs = getPyTorchCudaBinCandidates(candidateSitePackagesDirs)
-      .filter((candidate, index, candidates) => fs.existsSync(candidate) && candidates.indexOf(candidate) === index);
-
-    if (!cudaBinDirs.length) {
-      return extra;
-    }
-
-    return {
+    const cleared = {
       ...extra,
-      PATH: `${cudaBinDirs.join(path.delimiter)}${path.delimiter}${extra.PATH || process.env.PATH || ''}`,
+      AVANEVIS_WINDOWS_CUDA_DIR: undefined,
+      AVANEVIS_WINDOWS_CUDNN_SHA256: undefined,
+      AVANEVIS_WINDOWS_CUDA_REQUIRED: undefined,
+      AVANEVIS_WINDOWS_WHISPER_CPU: '1',
     };
+    if (includeManagedDiarization) {
+      // Pyannote owns its private native runtime. Its guided Whisper pass uses
+      // CPU to avoid loading incompatible CUDA DLLs into the same process.
+      const sitePackages = getDiarizationDependencySitePackagesPath();
+      const dllDirs = getPyTorchCudaBinCandidates(sitePackages ? [sitePackages] : [])
+        .filter((candidate) => fs.existsSync(candidate));
+      return {
+        ...cleared,
+        PATH: [...dllDirs, extra.PATH || process.env.PATH || ''].join(path.delimiter),
+      };
+    }
+    return {
+      ...cleared,
+      PATH: path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'),
+      HIP_PATH: undefined,
+      PYTHONHOME: undefined,
+      PYTHONUSERBASE: undefined,
+      PYTHONNOUSERSITE: '1',
+      ...(windowsCudaDir ? {
+        AVANEVIS_WINDOWS_CUDA_DIR: windowsCudaDir,
+        AVANEVIS_WINDOWS_CUDNN_SHA256: windowsCudaCatalog.bundledDispatcher,
+        AVANEVIS_WINDOWS_CUDA_REQUIRED: '1',
+        AVANEVIS_WINDOWS_WHISPER_CPU: undefined,
+      } : {}),
+    };
+  }
+
+  function runWindowsCudaChild(args, { registerProcess, runtimeDir = null, showProgress = false }) {
+    return new Promise((resolve, reject) => {
+      const child = registerProcess(spawnTrackedPython(
+        ['-P', ...getBackendModuleArgs('transcription.windows_cuda', args)],
+        {
+          isolatedPythonPath: true,
+          env: Object.fromEntries(Object.entries({
+            ...process.env,
+            ...buildCudaRuntimeEnv({ PYTHONPATH: pythonConfig.backendPath }, { windowsCudaDir: runtimeDir }),
+          }).filter(([, value]) => value !== undefined)),
+        },
+      ));
+      let output = '';
+      let stderr = '';
+      const redactor = createLineChunkRedactor();
+      child.stdout.on('data', (data) => { output = appendSpawnLogBuffer(output, data); });
+      child.stderr.on('data', (data) => {
+        stderr = appendSpawnLogBuffer(stderr, data);
+        if (showProgress) sendRedactedProgress('gpu-install-progress', data.toString(), redactor);
+      });
+      child.once('error', reject);
+      child.once('close', (code) => {
+        if (showProgress) flushRedactedProgress('gpu-install-progress', redactor);
+        if (code === 0) resolve(output);
+        else reject(new Error(stderr || `Windows CUDA operation exited with code ${code}.`));
+      });
+    });
+  }
+
+  async function probeWindowsCuda(runtimeDir, registerProcess) {
+    const output = await runWindowsCudaChild(['probe'], { registerProcess, runtimeDir });
+    return parseCheckCudaStatus(output);
+  }
+
+  async function runWindowsCudaPackageInstall({ registerProcess, signal, mode }) {
+    const redactor = createLineChunkRedactor();
+    try {
+      await windowsCuda.install({
+        signal,
+        checkCancelled: () => throwIfGpuRuntimeCancelled(signal),
+        download: (wheel, destinationPath) => downloadWindowsCudaWheel({
+          url: wheel.url,
+          destinationPath,
+          expectedSizeBytes: wheel.sizeBytes,
+          cancelSignal: signal,
+          onProgress: ({ percent }) => {
+            if (Number.isFinite(percent)) {
+              sendRedactedProgress('gpu-install-progress', `Downloading ${wheel.fileName}: ${Math.round(percent)}%\n`, redactor);
+            }
+          },
+        }),
+        extract: (target, wheels) => runWindowsCudaChild(['extract', target, JSON.stringify(wheels)], {
+          registerProcess, showProgress: true,
+        }),
+        probe: (target) => probeWindowsCuda(target, registerProcess),
+      });
+      return { success: true, mode };
+    } finally {
+      flushRedactedProgress('gpu-install-progress', redactor);
+      invalidateCachedCudaStatus();
+    }
   }
 
   function getDefaultTranscriptionCudaPackages() {
@@ -415,7 +490,11 @@ function createGpuRuntimeService(deps) {
         throw error;
       }
       return runWallClockComputeAction({
-        action: (registerProcess, { signal } = {}) => actionFn(registerProcess, { signal }),
+        action: async (registerProcess, { signal } = {}) => {
+          if (windowsCudaUiProbe) await windowsCudaUiProbe.catch(() => {});
+          throwIfGpuRuntimeCancelled(signal);
+          return actionFn(registerProcess, { signal });
+        },
         timeoutMs: gpuRuntimeActionTimeoutMs,
         settleGraceMs: gpuRuntimeSettleGraceMs,
         label: 'GPU runtime setup',
@@ -484,7 +563,7 @@ function createGpuRuntimeService(deps) {
     if (!status || typeof status !== 'object') {
       return status;
     }
-    let managedRuntimePresent = false;
+    let managedRuntimePresent = process.platform === 'win32' && windowsCuda.isPresent();
     if (process.platform === 'linux') {
       try {
         managedRuntimePresent = managedLinuxCudaRuntimeExists(app.getPath('userData'), fs);
@@ -518,10 +597,20 @@ function createGpuRuntimeService(deps) {
     }
 
     return new Promise((resolve) => {
+      const locations = [
+        path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'nvidia-smi.exe'),
+        path.join(process.env.ProgramFiles || 'C:\\Program Files', 'NVIDIA Corporation', 'NVSMI', 'nvidia-smi.exe'),
+      ];
+      const executable = locations.find((candidate) => fs.existsSync(candidate));
+      if (!executable) {
+        resolve({ hasGPU: false, gpuName: null });
+        return;
+      }
       const python = registerProcess(spawnTrackedPython([
         '-c',
-        'import subprocess; result = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True); print(result.stdout.strip() if result.returncode == 0 else "None")'
-      ]));
+        'import subprocess, sys; result = subprocess.run([sys.argv[1], "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True, timeout=10); print(result.stdout.strip() if result.returncode == 0 else "None")',
+        executable,
+      ], { env: buildCudaRuntimeEnv() }));
 
       let output = '';
       python.stdout.on('data', (data) => {
@@ -750,55 +839,10 @@ function createGpuRuntimeService(deps) {
     signal = null,
   } = {}) {
     const normalizedMode = String(mode || 'install').trim().toLowerCase() === 'repair' ? 'repair' : 'install';
-    const isRepairMode = normalizedMode === 'repair';
-
     if (process.platform === 'linux') {
       return runLinuxCudaPackageInstall({ mode: normalizedMode, registerProcess, signal });
     }
-
-    throwIfGpuRuntimeCancelled(signal);
-    return new Promise((resolve, reject) => {
-      const python = registerProcess(spawnTrackedPython(buildTranscriptionCudaInstallArgs({
-        forceReinstall: isRepairMode,
-        noCache: isRepairMode,
-      })));
-
-      let errorOutput = '';
-      const progressRedactor = createLineChunkRedactor();
-
-      python.stdout.on('data', (data) => {
-        const text = data.toString();
-        sendRedactedProgress('gpu-install-progress', text, progressRedactor);
-      });
-
-      python.stderr.on('data', (data) => {
-        const text = data.toString();
-        errorOutput = appendSpawnLogBuffer(errorOutput, text);
-        sendRedactedProgress('gpu-install-progress', text, progressRedactor);
-      });
-
-      python.on('close', (code) => {
-        flushRedactedProgress('gpu-install-progress', progressRedactor);
-        if (code === 0) {
-          resolve({
-            success: true,
-            mode: normalizedMode,
-            message: isRepairMode
-              ? 'GPU runtime repair completed successfully.'
-              : 'GPU acceleration installed successfully.',
-          });
-          return;
-        }
-        invalidateCachedCudaStatus();
-        reject(new Error(`Failed to install CUDA libraries: ${errorOutput}`));
-      });
-
-      python.on('error', (error) => {
-        flushRedactedProgress('gpu-install-progress', progressRedactor);
-        invalidateCachedCudaStatus();
-        reject(error);
-      });
-    });
+    return runWindowsCudaPackageInstall({ mode: normalizedMode, registerProcess, signal });
   }
 
   async function checkCudaRuntimeStatus({
@@ -807,6 +851,38 @@ function createGpuRuntimeService(deps) {
   } = {}) {
     if (!isSupportedCudaPlatform()) {
       return attachManagedRuntimePresence(buildUnsupportedPlatformCudaStatus(process.platform));
+    }
+
+    if (process.platform === 'win32') {
+      let status;
+      let runtimeDir = null;
+      try {
+        runtimeDir = windowsCuda.getActive();
+        if (runtimeDir) {
+          await windowsCuda.verify(runtimeDir, { cancelSignal });
+          throwIfGpuRuntimeCancelled(cancelSignal);
+          status = await probeWindowsCuda(runtimeDir, registerProcess);
+        } else {
+          status = {
+            ...buildProbeErrorStatus('Set up CUDA in Settings to use GPU transcription.'),
+            statusCode: 'runtimeUnavailable',
+            deviceAvailable: (await checkNvidiaGpuAvailability({ registerProcess })).hasGPU,
+          };
+        }
+      } catch (error) {
+        throwIfGpuRuntimeCancelled(cancelSignal);
+        status = {
+          ...buildProbeErrorStatus(error.message),
+          statusCode: 'runtimeIntegrityFailed',
+        };
+      }
+      throwIfGpuRuntimeCancelled(cancelSignal);
+      status = attachManagedRuntimePresence({
+        ...status,
+        windowsCudaDir: status.installed ? runtimeDir : null,
+      });
+      updateCachedCudaStatus(status);
+      return status;
     }
 
     if (process.platform === 'linux') {
@@ -1052,7 +1128,12 @@ function createGpuRuntimeService(deps) {
             probeDeferredDuringGpuAction: true,
           });
         }
-        const status = await enrichCheckCudaStatus(await checkCudaRuntimeStatus());
+        if (process.platform === 'win32' && !windowsCudaUiProbe) {
+          windowsCudaUiProbe = checkCudaRuntimeStatus().finally(() => {
+            windowsCudaUiProbe = null;
+          });
+        }
+        const status = await enrichCheckCudaStatus(await (windowsCudaUiProbe || checkCudaRuntimeStatus()));
         const quitInterrupted = consumeGpuRepairRecommendedMarker();
         if (quitInterrupted && !status.runtimeLoadable) {
           return {
@@ -1153,30 +1234,14 @@ function createGpuRuntimeService(deps) {
             });
           return;
         }
-        const python = registerProcess(spawnTrackedPython(buildTranscriptionCudaUninstallArgs()));
-
-        let errorOutput = '';
-
-        python.stderr.on('data', (data) => {
-          errorOutput = appendSpawnLogBuffer(errorOutput, data);
-        });
-
-        python.on('close', (code) => {
-          // Always drop the cache: a successful uninstall leaves a stale
-          // "loadable" status, and a failed uninstall may have partially removed packages.
-          invalidateCachedCudaStatus();
-          if (code === 0) {
-            resolve({ success: true });
-          } else {
-            const errorMsg = errorOutput.trim() || 'Unknown error';
-            reject(new Error(`Failed to uninstall GPU packages: ${errorMsg}`));
-          }
-        });
-
-        python.on('error', (error) => {
-          invalidateCachedCudaStatus();
+        try {
+          windowsCuda.uninstall();
+          resolve({ success: true });
+        } catch (error) {
           reject(error);
-        });
+        } finally {
+          invalidateCachedCudaStatus();
+        }
       }));
     });
   }
