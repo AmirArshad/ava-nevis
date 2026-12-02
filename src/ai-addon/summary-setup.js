@@ -71,7 +71,13 @@ async function installSummaryRuntime({
   extractor = extractRuntimeArchive,
   cancelSignal,
   runtimeDirOverride = null,
+  percentStart = 0,
+  percentEnd = 95,
 } = {}) {
+  const mapRuntimePercent = (stagePercent) => {
+    const clampedStage = Math.max(0, Math.min(100, Number(stagePercent) || 0));
+    return Math.round((percentStart + ((percentEnd - percentStart) * clampedStage) / 100) * 100) / 100;
+  };
   throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
   const sourceArtifact = getSummaryArtifactForPlatform(modelId, platform, arch, catalog);
   const runtimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, modelId);
@@ -130,14 +136,20 @@ async function installSummaryRuntime({
     const completedRuntimeBytes = runtimeArtifact.artifacts
       .slice(0, index)
       .reduce((total, archive) => total + (Number(archive.sizeBytes) || 0), 0);
-    const runtimeArchiveStartPercent = clampPercent(totalRuntimeBytes ? (completedRuntimeBytes / totalRuntimeBytes) * 100 : (index / runtimeArtifact.artifacts.length) * 100);
-    const runtimeArchiveCompletePercent = clampPercent(totalRuntimeBytes ? ((completedRuntimeBytes + (Number(runtimeArchive.sizeBytes) || 0)) / totalRuntimeBytes) * 100 : ((index + 1) / runtimeArtifact.artifacts.length) * 100);
+    const archiveSizeBytes = Math.max(0, Number(runtimeArchive.sizeBytes) || 0);
+    const sliceStart = totalRuntimeBytes > 0
+      ? (completedRuntimeBytes / totalRuntimeBytes) * 100
+      : (index / runtimeArtifact.artifacts.length) * 100;
+    const sliceEnd = totalRuntimeBytes > 0
+      ? ((completedRuntimeBytes + archiveSizeBytes) / totalRuntimeBytes) * 100
+      : ((index + 1) / runtimeArtifact.artifacts.length) * 100;
+    const sliceSpan = Math.max(0, sliceEnd - sliceStart);
     emitSafeProgress(emitProgress, {
       feature: 'summary',
       phase: 'downloading-runtime',
       message: 'Downloading local summary runtime.',
       modelId,
-      percent: runtimeArchiveStartPercent,
+      percent: mapRuntimePercent(sliceStart),
       downloadedBytes: clampBytes(completedRuntimeBytes, totalRuntimeBytes),
       totalBytes: totalRuntimeBytes || undefined,
     });
@@ -147,17 +159,21 @@ async function installSummaryRuntime({
         destinationPath: tempPath,
         expectedSizeBytes: runtimeArchive.sizeBytes,
         cancelSignal,
-        onProgress: (progress) => emitSafeProgress(emitProgress, {
-          feature: 'summary',
-          phase: 'downloading-runtime',
-          message: 'Downloading local summary runtime.',
-          percent: clampPercent(totalRuntimeBytes
-            ? ((completedRuntimeBytes + (progress.downloaded || 0)) / totalRuntimeBytes) * 100
-            : ((index + (progress.percent || 0) / 100) / runtimeArtifact.artifacts.length) * 100),
-          downloadedBytes: clampBytes(completedRuntimeBytes + (progress.downloaded || 0), totalRuntimeBytes || progress.total),
-          totalBytes: totalRuntimeBytes || progress.total,
-          modelId,
-        }),
+        onProgress: (progress) => {
+          if (cancelSignal && cancelSignal.aborted) return;
+          const archiveFraction = archiveSizeBytes > 0 && Number.isFinite(progress.downloaded)
+            ? Math.max(0, Math.min(1, progress.downloaded / archiveSizeBytes))
+            : (Number.isFinite(progress.percent) ? Math.max(0, Math.min(1, progress.percent / 100)) : 0);
+          emitSafeProgress(emitProgress, {
+            feature: 'summary',
+            phase: 'downloading-runtime',
+            message: 'Downloading local summary runtime.',
+            percent: mapRuntimePercent(sliceStart + sliceSpan * 0.9 * archiveFraction),
+            downloadedBytes: clampBytes(completedRuntimeBytes + (progress.downloaded || 0), totalRuntimeBytes || progress.total),
+            totalBytes: totalRuntimeBytes || progress.total,
+            modelId,
+          });
+        },
       });
     } catch (downloadError) {
       if (unlinkSync) {
@@ -176,7 +192,7 @@ async function installSummaryRuntime({
         phase: 'validating',
         message: 'Verifying local summary runtime download.',
         modelId,
-        percent: runtimeArchiveCompletePercent,
+        percent: mapRuntimePercent(sliceStart + sliceSpan * 0.95),
       });
       throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
     } catch (cancelError) {
@@ -218,7 +234,7 @@ async function installSummaryRuntime({
       phase: 'extracting-runtime',
       message: 'Installing local summary runtime.',
       modelId,
-      percent: 95,
+      percent: mapRuntimePercent(sliceEnd),
     });
     try {
       await extractor(archivePath, extractDir, runtimeArchive.archiveFormat, { cancelSignal });
@@ -370,6 +386,7 @@ async function validateSummaryModel({
   deviceMemory,
   getDeviceMemory = null,
   runExclusiveMutation = async (operation) => operation(),
+  validationPercent = 95,
 } = {}) {
   const requestedId = modelId || loadManifest({ userDataDir, fsModule, catalog }).summaryLibrary.defaultModelId;
   const knownModel = requestedId ? getKnownSummaryModelById(requestedId, catalog) : null;
@@ -391,7 +408,7 @@ async function validateSummaryModel({
     phase: 'validating',
     message: 'Validating local summary model.',
     modelId: selectedModelId,
-    percent: 95,
+    percent: validationPercent,
   });
 
   const availability = getSummaryAvailability(platform, arch, { cudaStatus });
@@ -527,6 +544,7 @@ async function setupSummaryModel({
   deviceMemory,
   getDeviceMemory = null,
   runExclusiveMutation = async (operation) => operation(),
+  validationPercent = 95,
 } = {}) {
   const requestedRetired = modelId ? getRetiredSummaryModelById(modelId, catalog) : null;
   if (requestedRetired) {
@@ -751,6 +769,14 @@ async function setupSummaryModel({
     }
   }
 
+  const totalRuntimeBytes = (runtimeArtifact?.artifacts || []).reduce((sum, item) => sum + (Number(item.sizeBytes) || 0), 0);
+  const expectedModelBytes = Math.max(0, Number(artifact?.estimatedSizeBytes || artifact?.source?.sizeBytes) || 0);
+  const runtimeEndPercent = cache.valid
+    ? 95
+    : ((totalRuntimeBytes > 0 && expectedModelBytes > 0)
+      ? Math.min(45, Math.max(5, Math.round((totalRuntimeBytes / (totalRuntimeBytes + expectedModelBytes)) * 95)))
+      : 15);
+
   if (!runtimeCache.valid) {
     try {
       throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
@@ -760,7 +786,8 @@ async function setupSummaryModel({
       fsModule.rmSync(staging, { recursive: true, force: true });
       try {
         await installSummaryRuntime({ userDataDir, platform, arch, modelId: selectedModelId, fsModule, catalog,
-          emitProgress, downloader, extractor, cancelSignal, runtimeDirOverride: staging });
+          emitProgress, downloader, extractor, cancelSignal, runtimeDirOverride: staging,
+          percentStart: 0, percentEnd: runtimeEndPercent });
         await runExclusiveMutation(async () => {
           throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
           if (!fsModule.existsSync(target) && fsModule.existsSync(backup)) fsModule.renameSync(backup, target);
@@ -866,6 +893,7 @@ async function setupSummaryModel({
     }
 
     try {
+      const modelStartPercent = !runtimeCache.valid ? runtimeEndPercent : 0;
       const selectedDownloader = isHuggingFaceSummaryArtifact(artifact) && pythonExe && backendPath
         ? (options) => huggingFaceDownloader({ ...options, artifact, userDataDir, pythonExe, backendPath, fsModule })
         : downloader;
@@ -874,17 +902,32 @@ async function setupSummaryModel({
         destinationPath: tempPath,
         expectedSizeBytes: artifact.estimatedSizeBytes,
         cancelSignal,
-        onProgress: (progress) => emitSafeProgress(emitProgress, {
-          feature: 'summary',
-          phase: 'downloading',
-          message: isHuggingFaceSummaryArtifact(artifact)
-            ? 'Downloading local summary model through Hugging Face accelerated transfer.'
-            : 'Downloading local summary setup artifact.',
-          percent: progress.percent,
-          downloadedBytes: progress.downloaded,
-          totalBytes: progress.total || artifact.estimatedSizeBytes,
-          modelId: selectedModelId,
-        }),
+        onProgress: (progress) => {
+          if (cancelSignal && cancelSignal.aborted) return;
+          const isValidating = progress.phase === 'validating' || progress.phase === 'downloaded';
+          let percent;
+          if (isValidating) {
+            const rawVal = progress.percent ?? 100;
+            percent = Math.round((modelStartPercent + ((100 - modelStartPercent) * clampPercent(rawVal)) / 100) * 100) / 100;
+          } else if (Number.isFinite(progress.percent)) {
+            percent = Math.round((modelStartPercent + ((100 - modelStartPercent) * clampPercent(progress.percent)) / 100) * 100) / 100;
+          } else {
+            percent = undefined;
+          }
+          emitSafeProgress(emitProgress, {
+            feature: 'summary',
+            phase: isValidating ? 'validating' : 'downloading',
+            message: isValidating
+              ? 'Verifying local summary model download.'
+              : (isHuggingFaceSummaryArtifact(artifact)
+                ? 'Downloading local summary model through Hugging Face accelerated transfer.'
+                : 'Downloading local summary setup artifact.'),
+            percent,
+            downloadedBytes: progress.downloaded,
+            totalBytes: progress.total || artifact.estimatedSizeBytes,
+            modelId: selectedModelId,
+          });
+        },
       });
     } catch (downloadError) {
       if (unlinkSync) {
@@ -1073,6 +1116,7 @@ async function setupSummaryModel({
       deviceMemory: initialDeviceMemory,
       getDeviceMemory,
       runExclusiveMutation,
+      validationPercent: cache.valid ? 95 : 100,
     });
   } catch (validationError) {
     if (isAiAddonCancelError(validationError)) {

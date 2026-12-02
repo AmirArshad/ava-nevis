@@ -868,3 +868,126 @@ test('compute caches only successful catalog hashes while explicit validation al
     assert.equal(hashes, 2);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('setupParakeet streams monotonic intra-file download progress and stops emitting on cancel', async () => {
+  const root = userData();
+  const lock = fixtureLock();
+  const events = [];
+  const controller = new AbortController();
+  const totalBytes = lock.bytes.modelBytes.length + lock.bytes.wheelBytes.length;
+  try {
+    await setupParakeet(setupOptions(root, lock, {
+      cancelSignal: controller.signal,
+      emitProgress: (event) => events.push(event),
+      downloader: async ({ destinationPath, expectedSizeBytes, onProgress }) => {
+        const name = path.basename(destinationPath.replace(/\.partial$/, ''));
+        const bytes = bytesFor(lock, name);
+        if (typeof onProgress === 'function') {
+          onProgress({ downloaded: 1, total: expectedSizeBytes });
+          onProgress({ downloaded: expectedSizeBytes + 999, total: expectedSizeBytes });
+          onProgress({ downloaded: 0, total: expectedSizeBytes });
+        }
+        fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
+        fs.writeFileSync(destinationPath, bytes);
+        return {};
+      },
+    }));
+    const downloading = events.filter((e) => e.phase === 'downloading');
+    assert.ok(downloading.length >= 3, 'expected intra-file progress events');
+    for (let i = 1; i < downloading.length; i += 1) {
+      assert.ok(downloading[i].downloadedBytes >= downloading[i - 1].downloadedBytes);
+    }
+    assert.equal(downloading.at(-1).downloadedBytes, totalBytes);
+    assert.equal(downloading.at(-1).totalBytes, totalBytes);
+
+    const canceledEvents = [];
+    const cancelController = new AbortController();
+    await assert.rejects(
+      setupParakeet(setupOptions(root, lock, {
+        operation: 'repair',
+        operationId: 'op-cancel-progress',
+        cancelSignal: cancelController.signal,
+        emitProgress: (event) => canceledEvents.push(event),
+        downloader: async ({ destinationPath, expectedSizeBytes, onProgress }) => {
+          cancelController.abort();
+          onProgress({ downloaded: 1, total: expectedSizeBytes });
+          return {};
+        },
+      })),
+      (error) => error.code === 'AI_ADDON_SETUP_CANCELLED',
+    );
+    assert.equal(canceledEvents.filter((e) => e.downloadedBytes > 0).length, 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('setupParakeet emits monotonic intra-file progress across 3-group ONNX+VAD+wheel and VAD-less MLX plans', async () => {
+  // 1. 3-group ONNX + VAD + wheel plan (Windows/Linux shape)
+  const onnxRoot = userData();
+  const onnxLock = fixtureLock();
+  const vadBytes = Buffer.from('vad-bytes-payload');
+  onnxLock.vad = {
+    repository: 'istupakov/silero-vad-onnx',
+    revision: 'b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6',
+    files: [{ path: 'silero_vad.onnx', sizeBytes: vadBytes.length, sha256: sha256(vadBytes) }],
+  };
+  onnxLock.bytes.vadBytes = vadBytes;
+  const onnxTotal = onnxLock.bytes.modelBytes.length + vadBytes.length + onnxLock.bytes.wheelBytes.length;
+  const onnxEvents = [];
+
+  // 2. VAD-less MLX plan (macOS shape)
+  const mlxRoot = userData();
+  const mlxLock = fixtureLock();
+  const mlxTotal = mlxLock.bytes.modelBytes.length + mlxLock.bytes.wheelBytes.length;
+  const mlxEvents = [];
+
+  const runWithProgress = (lock, events, overrides = {}) => setupOptions(
+    overrides.userDataDir,
+    lock,
+    {
+      emitProgress: (event) => events.push(event),
+      downloader: async ({ destinationPath, expectedSizeBytes, onProgress }) => {
+        const name = path.basename(destinationPath.replace(/\.partial$/, ''));
+        const bytes = bytesFor(lock, name);
+        if (typeof onProgress === 'function' && expectedSizeBytes > 1) {
+          onProgress({ downloaded: 1, total: expectedSizeBytes });
+          onProgress({ downloaded: Math.floor(expectedSizeBytes / 2), total: expectedSizeBytes });
+          onProgress({ downloaded: expectedSizeBytes, total: expectedSizeBytes });
+        }
+        fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
+        fs.writeFileSync(destinationPath, bytes);
+        return {};
+      },
+      ...overrides,
+    },
+  );
+
+  try {
+    await setupParakeet(runWithProgress(onnxLock, onnxEvents, { userDataDir: onnxRoot }));
+    const onnxDownloading = onnxEvents.filter((e) => e.phase === 'downloading');
+    assert.ok(onnxDownloading.length >= 4);
+    for (let i = 1; i < onnxDownloading.length; i += 1) {
+      assert.ok(onnxDownloading[i].downloadedBytes >= onnxDownloading[i - 1].downloadedBytes);
+    }
+    assert.equal(onnxDownloading.at(-1).downloadedBytes, onnxTotal);
+    assert.equal(onnxDownloading.at(-1).totalBytes, onnxTotal);
+
+    await setupParakeet(runWithProgress(mlxLock, mlxEvents, {
+      userDataDir: mlxRoot,
+      adapterId: 'parakeet-mlx-darwin-arm64-v1',
+      device: 'metal',
+      probeDevice: async () => ({ deviceAvailable: true, device: 'metal' }),
+    }));
+    const mlxDownloading = mlxEvents.filter((e) => e.phase === 'downloading');
+    assert.ok(mlxDownloading.length >= 3);
+    for (let i = 1; i < mlxDownloading.length; i += 1) {
+      assert.ok(mlxDownloading[i].downloadedBytes >= mlxDownloading[i - 1].downloadedBytes);
+    }
+    assert.equal(mlxDownloading.at(-1).downloadedBytes, mlxTotal);
+    assert.equal(mlxDownloading.at(-1).totalBytes, mlxTotal);
+  } finally {
+    fs.rmSync(onnxRoot, { recursive: true, force: true });
+    fs.rmSync(mlxRoot, { recursive: true, force: true });
+  }
+});

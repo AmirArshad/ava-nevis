@@ -450,6 +450,7 @@ async function receiveDownload({
   downloader,
   cancelSignal,
   fsModule,
+  onProgress,
 }) {
   if (!isAllowedDownloadUrl(file.url)) {
     throw fail('PARAKEET_ARTIFACT_INVALID', 'Parakeet download URL is not on the allowlist.', 'redirect');
@@ -462,6 +463,7 @@ async function receiveDownload({
     destinationPath: partial,
     expectedSizeBytes: file.sizeBytes,
     cancelSignal,
+    onProgress,
   });
   throwIfCanceled(cancelSignal);
   if (result && result.finalUrl && !isAllowedDownloadUrl(result.finalUrl)) {
@@ -727,24 +729,55 @@ async function setupParakeet({
     fsModule.mkdirSync(stage, { recursive: true });
     const plan = downloadPlan(target.lock);
     let completed = 0;
+    let highestEmittedBytes = 0;
     const total = downloadTotalBytes(target.lock);
     for (const file of plan) {
       assertSetupMayProceed();
       emitProgress({
         operationId,
         phase: 'downloading',
-        downloadedBytes: completed,
+        downloadedBytes: highestEmittedBytes,
         totalBytes: total,
       });
+      const expectedFileBytes = Math.max(0, Number(file.sizeBytes) || 0);
       await receiveDownload({
         file,
         stagingRoot: stage,
         downloader,
         cancelSignal,
         fsModule,
+        onProgress: (progress) => {
+          if (cancelSignal && cancelSignal.aborted) {
+            return;
+          }
+          const rawDownloaded = Math.max(0, Math.floor(Number(progress && progress.downloaded) || 0));
+          const fileDownloaded = expectedFileBytes > 0
+            ? Math.min(rawDownloaded, expectedFileBytes)
+            : rawDownloaded;
+          const nextDownloaded = Math.min(completed + fileDownloaded, total);
+          if (nextDownloaded > highestEmittedBytes) {
+            highestEmittedBytes = nextDownloaded;
+            emitProgress({
+              operationId,
+              phase: 'downloading',
+              downloadedBytes: highestEmittedBytes,
+              totalBytes: total,
+            });
+          }
+        },
       });
       assertSetupMayProceed();
       completed += Number(file.sizeBytes) || 0;
+      const completedClamped = Math.min(completed, total);
+      if (completedClamped > highestEmittedBytes) {
+        highestEmittedBytes = completedClamped;
+        emitProgress({
+          operationId,
+          phase: 'downloading',
+          downloadedBytes: highestEmittedBytes,
+          totalBytes: total,
+        });
+      }
     }
     assertSetupMayProceed();
     emitProgress({

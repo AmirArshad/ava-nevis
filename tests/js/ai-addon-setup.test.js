@@ -2253,6 +2253,231 @@ test('setup summary model uses Hugging Face downloader for pinned Hugging Face m
   assert.equal(status.features.summary.status, 'ready');
 });
 
+test('downloadHuggingFaceSummaryArtifact forwards progress metadata and ignores result lines', async () => {
+  const fsModule = createMemoryFs();
+  const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  const artifact = getSummaryArtifactForPlatform('summary-model', 'win32', 'x64', catalog);
+  fsModule.writeFileSync('/tmp/model.gguf', 'fixture');
+  fsModule.__spawn = () => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    setImmediate(() => {
+      child.stdout.emit('data', `${JSON.stringify({
+        type: 'progress',
+        phase: 'downloading',
+        message: 'Downloading',
+        downloadedBytes: 500,
+        totalBytes: 1000,
+        percent: 50,
+      })}\n${JSON.stringify({
+        type: 'result',
+        status: 'ok',
+        path: '/tmp/model.gguf',
+        sizeBytes: 1000,
+      })}\n`);
+      child.emit('close', 0);
+    });
+    return child;
+  };
+  const updates = [];
+  await downloadHuggingFaceSummaryArtifact({
+    artifact,
+    destinationPath: '/tmp/model.gguf',
+    expectedSizeBytes: 1000,
+    userDataDir: '/tmp',
+    pythonExe: '/python',
+    backendPath: '/app/backend',
+    fsModule,
+    onProgress: (p) => updates.push(p),
+  });
+  assert.equal(updates.length, 1);
+  assert.deepEqual(updates[0], {
+    downloaded: 500,
+    total: 1000,
+    percent: 50,
+    phase: 'downloading',
+    message: 'Downloading',
+  });
+});
+
+test('setupSummaryModel keeps validating phase and avoids 100->95 percent regression after HF download', async () => {
+  const fsModule = createMemoryFs();
+  const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  const events = [];
+  await setupSummaryModel({
+    userDataDir: '/tmp/AvaNevis',
+    platform: 'win32',
+    arch: 'x64',
+    engine: 'pyannote',
+    modelId: 'summary-model',
+    safeStorage: createSafeStorage(),
+    fsModule,
+    catalog,
+    pythonExe: '/python/python.exe',
+    backendPath: '/app/backend',
+    emitProgress: (event) => events.push(event),
+    downloader: async ({ destinationPath }) => {
+      fsModule.writeFileSync(destinationPath, 'runtime archive\n');
+    },
+    huggingFaceDownloader: async ({ destinationPath, onProgress }) => {
+      onProgress({ downloaded: 600, total: 1234, percent: 48.62, phase: 'downloading' });
+      onProgress({ downloaded: 1234, total: 1234, percent: 100, phase: 'validating' });
+      fsModule.writeFileSync(destinationPath, 'checksum target\n');
+    },
+    extractor: async (_archivePath, extractDir) => {
+      fsModule.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'bin');
+    },
+  });
+  const validatingEvents = events.filter((e) => e.phase === 'validating' && e.message === 'Verifying local summary model download.');
+  assert.ok(validatingEvents.length >= 2);
+  const postDownloadValidating = events.find((e) => e.message === 'Validating local summary model.');
+  assert.equal(postDownloadValidating.percent, 100);
+});
+
+test('downloadHuggingFaceSummaryArtifact handles CRLF split across chunks and suppresses progress after abort', async () => {
+  const fsModule = createMemoryFs();
+  const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  const artifact = getSummaryArtifactForPlatform('summary-model', 'win32', 'x64', catalog);
+  fsModule.writeFileSync('/tmp/model.gguf', 'fixture');
+
+  const crlfLine = JSON.stringify({
+    type: 'progress',
+    phase: 'downloading',
+    message: 'Downloading',
+    downloadedBytes: 250,
+    totalBytes: 1000,
+    percent: 25,
+  });
+  fsModule.__spawn = () => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    setImmediate(() => {
+      // Split \r\n across two chunks.
+      child.stdout.emit('data', `${crlfLine}\r`);
+      child.stdout.emit('data', '\n');
+      child.emit('close', 0);
+    });
+    return child;
+  };
+  const updates = [];
+  await downloadHuggingFaceSummaryArtifact({
+    artifact,
+    destinationPath: '/tmp/model.gguf',
+    expectedSizeBytes: 1000,
+    userDataDir: '/tmp',
+    pythonExe: '/python',
+    backendPath: '/app/backend',
+    fsModule,
+    onProgress: (p) => updates.push(p),
+  });
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].percent, 25);
+
+  // Now verify cancelSignal.abort() suppresses both in-flight and buffered close-time stdout progress.
+  const controller = new AbortController();
+  const canceledUpdates = [];
+  const cancelChild = new EventEmitter();
+  cancelChild.stdout = new EventEmitter();
+  cancelChild.stderr = new EventEmitter();
+  cancelChild.kill = () => {
+    setImmediate(() => {
+      cancelChild.stdout.emit('data', JSON.stringify({
+        type: 'progress',
+        phase: 'downloading',
+        message: 'Downloading',
+        downloadedBytes: 500,
+        totalBytes: 1000,
+        percent: 50,
+      }));
+      cancelChild.emit('close', null, 'SIGTERM');
+    });
+    return true;
+  };
+  fsModule.__spawn = () => cancelChild;
+  const cancelPromise = downloadHuggingFaceSummaryArtifact({
+    artifact,
+    destinationPath: '/tmp/model.gguf',
+    expectedSizeBytes: 1000,
+    userDataDir: '/tmp',
+    pythonExe: '/python',
+    backendPath: '/app/backend',
+    fsModule,
+    cancelSignal: controller.signal,
+    onProgress: (p) => canceledUpdates.push(p),
+  });
+  controller.abort();
+  await assert.rejects(cancelPromise, /canceled/i);
+  assert.equal(canceledUpdates.length, 0);
+});
+
+test('setupSummaryModel emits strictly non-decreasing percent across multi-archive runtime and HF model download', async () => {
+  const fsModule = createMemoryFs();
+  const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  const archive1Bytes = Buffer.from('runtime archive 1\n');
+  const archive2Bytes = Buffer.from('runtime archive 2\n');
+  const archive1Sha = crypto.createHash('sha256').update(archive1Bytes).digest('hex');
+  const archive2Sha = crypto.createHash('sha256').update(archive2Bytes).digest('hex');
+  catalog.summary.runtimeArtifacts['win32-x64'].artifacts = [
+    {
+      fileName: 'runtime-part1.zip',
+      archiveFormat: 'zip',
+      sha256: archive1Sha,
+      sizeBytes: 100,
+      downloadUrl: 'https://github.com/example/runtime-part1.zip',
+    },
+    {
+      fileName: 'runtime-part2.zip',
+      archiveFormat: 'zip',
+      sha256: archive2Sha,
+      sizeBytes: 300,
+      downloadUrl: 'https://github.com/example/runtime-part2.zip',
+    },
+  ];
+
+  const events = [];
+  await setupSummaryModel({
+    userDataDir: '/tmp/AvaNevis',
+    platform: 'win32',
+    arch: 'x64',
+    engine: 'pyannote',
+    modelId: 'summary-model',
+    safeStorage: createSafeStorage(),
+    fsModule,
+    catalog,
+    pythonExe: '/python/python.exe',
+    backendPath: '/app/backend',
+    emitProgress: (event) => events.push(event),
+    downloader: async ({ url, destinationPath, expectedSizeBytes, onProgress }) => {
+      onProgress({ downloaded: Math.floor(expectedSizeBytes / 2), total: expectedSizeBytes, percent: 50 });
+      onProgress({ downloaded: expectedSizeBytes, total: expectedSizeBytes, percent: 100 });
+      fsModule.writeFileSync(destinationPath, url.includes('part1') ? archive1Bytes : archive2Bytes);
+    },
+    huggingFaceDownloader: async ({ destinationPath, onProgress }) => {
+      onProgress({ downloaded: 0, total: 1234, percent: 0, phase: 'downloading' });
+      onProgress({ downloaded: 617, total: 1234, percent: 50, phase: 'downloading' });
+      onProgress({ downloaded: 1234, total: 1234, percent: 100, phase: 'validating' });
+      fsModule.writeFileSync(destinationPath, 'checksum target\n');
+    },
+    extractor: async (_archivePath, extractDir) => {
+      fsModule.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'bin');
+    },
+  });
+
+  const percents = events.map((e) => e.percent).filter((p) => Number.isFinite(p));
+  assert.ok(percents.length >= 8);
+  assert.equal(percents[0], 0);
+  assert.equal(percents.at(-1), 100);
+  assert.equal(events.at(-1).phase, 'ready');
+  for (let i = 1; i < percents.length; i += 1) {
+    assert.ok(
+      percents[i] >= percents[i - 1],
+      `Expected non-decreasing percent at index ${i}: ${percents[i - 1]} -> ${percents[i]}`,
+    );
+  }
+});
+
 test('setup summary model records downloader failures and removes temp model downloads', async () => {
   const fsModule = createMemoryFs();
   const catalog = createCatalogWithPinnedSummaryArtifact({

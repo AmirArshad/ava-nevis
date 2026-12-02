@@ -129,3 +129,155 @@ def test_hf_model_downloader_help_exits_successfully():
 
     assert result.returncode == 0, result.stderr
     assert 'Download a pinned Hugging Face summary model artifact' in result.stdout
+
+
+def test_hugging_face_downloader_streams_tqdm_progress_and_validating_phase(tmp_path, monkeypatch, capsys):
+    destination = tmp_path / 'cache' / 'model.gguf'
+    payload = b'x' * 100
+    expected_sha = hashlib.sha256(payload).hexdigest()
+
+    def fake_download(**kwargs):
+        tqdm_cls = kwargs.get('tqdm_class')
+        assert tqdm_cls is not None
+        bar = tqdm_cls(total=100, initial=0)
+        with bar:
+            bar.update(25)
+            bar.update(25)
+            # Negative rollback (e.g., Range 200 retry) must not break tracking.
+            bar.update(-10)
+            bar.update(60)
+        source = tmp_path / 'cache' / 'model.gguf.hf-download' / 'model.gguf'
+        assert kwargs['local_dir'] == str(source.parent)
+        source.write_bytes(payload)
+        return str(source)
+
+    import sys
+    import types
+    monkeypatch.setitem(sys.modules, 'huggingface_hub', types.SimpleNamespace(hf_hub_download=fake_download))
+
+    result = hf_model_downloader.download_hugging_face_file(
+        repo='owner/model',
+        revision='abc123',
+        filename='model.gguf',
+        destination=str(destination),
+        destination_root=str(destination.parent),
+        expected_size=100,
+        expected_sha256=expected_sha,
+    )
+
+    assert result['status'] == 'ok'
+    import json
+    events = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines() if line.strip()]
+    downloading = [e for e in events if e.get('phase') == 'downloading']
+    assert any(e['downloadedBytes'] == 25 and e['percent'] == 25.0 for e in downloading)
+    assert any(e['downloadedBytes'] == 100 and e['percent'] == 100.0 for e in downloading)
+    assert any(e.get('phase') == 'validating' and e.get('percent') == 100 for e in events)
+    assert events[-1]['phase'] == 'downloaded'
+
+
+def test_progress_tracker_bypasses_hf_disable_progress_bars_in_create_progress_bar(monkeypatch):
+    import importlib
+    import logging
+    hf_tqdm = importlib.import_module('huggingface_hub.utils.tqdm')
+
+    monkeypatch.setenv('HF_HUB_DISABLE_PROGRESS_BARS', '1')
+    tracker_cls = hf_model_downloader._build_progress_tracker(expected_size=200)
+    assert not issubclass(tracker_cls, hf_tqdm.tqdm)
+    bar = hf_tqdm._create_progress_bar(
+        cls=tracker_cls,
+        log_level=logging.INFO,
+        name='huggingface_hub.http_get',
+        total=200,
+        initial=0,
+        desc='model.gguf',
+    )
+    assert isinstance(bar, tracker_cls)
+    assert bar.total == 200
+
+
+def test_progress_tracker_resume_initial_and_unknown_total_and_post_close(capsys):
+    import json
+
+    tracker_cls = hf_model_downloader._build_progress_tracker(expected_size=200, interval_seconds=0.0)
+    bar = tracker_cls(total=200, initial=50)
+    assert bar.n == 50
+    with bar:
+        bar.update(50)
+    # Post-close update must be a no-op.
+    bar.update(25)
+    assert bar.n == 100
+
+    out_events = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines() if line.strip()]
+    assert len(out_events) == 1
+    assert out_events[0]['downloadedBytes'] == 100
+    assert out_events[0]['totalBytes'] == 200
+    assert out_events[0]['percent'] == 50.0
+
+    # total=None with expected_size=0 must emit percent=None without ZeroDivisionError.
+    unknown_cls = hf_model_downloader._build_progress_tracker(expected_size=0, interval_seconds=0.0)
+    unknown_bar = unknown_cls(total=None, initial=0)
+    with unknown_bar:
+        unknown_bar.update(64)
+    unknown_events = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines() if line.strip()]
+    assert len(unknown_events) == 1
+    assert unknown_events[0]['downloadedBytes'] == 64
+    assert unknown_events[0]['totalBytes'] is None
+    assert unknown_events[0]['percent'] is None
+
+
+def test_progress_tracker_xet_single_bar_compatibility(capsys):
+    import json
+    import logging
+    import types
+    from huggingface_hub.utils._xet_progress_reporting import XetDownloadProgressReporter
+
+    tracker_cls = hf_model_downloader._build_progress_tracker(expected_size=100, interval_seconds=0.0)
+    reporter = XetDownloadProgressReporter(
+        reconstruction_desc='model.gguf',
+        total=100,
+        log_level=logging.INFO,
+        tqdm_class=tracker_cls,
+    )
+    assert reporter.transfer_bar is reporter.reconstruction_bar
+    assert reporter._owns_transfer_bar is False
+
+    reporter.update_progress(types.SimpleNamespace(
+        total_bytes=100,
+        total_bytes_completed=40,
+        total_transfer_bytes_completed=40,
+        total_bytes_completion_rate=1024.0,
+        total_transfer_bytes_completion_rate=1024.0,
+    ))
+    reporter.close()
+
+    events = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines() if line.strip()]
+    assert any(e['downloadedBytes'] == 40 and e['percent'] == 40.0 for e in events)
+
+
+def test_main_sets_hf_hub_disable_xet_before_download(tmp_path, monkeypatch):
+    import os
+    import sys
+
+    destination = tmp_path / 'cache' / 'model.gguf'
+    monkeypatch.delenv('HF_HUB_DISABLE_XET', raising=False)
+    monkeypatch.setattr(
+        hf_model_downloader,
+        'download_hugging_face_file',
+        lambda **_kwargs: {'status': 'ok', 'path': str(destination), 'sizeBytes': 10},
+    )
+    monkeypatch.setattr(
+        sys,
+        'argv',
+        [
+            'hf_model_downloader.py',
+            '--repo', 'owner/model',
+            '--revision', 'abc123',
+            '--filename', 'model.gguf',
+            '--destination', str(destination),
+            '--destination-root', str(destination.parent),
+            '--expected-sha256', 'a' * 64,
+        ],
+    )
+
+    hf_model_downloader.main()
+    assert os.environ.get('HF_HUB_DISABLE_XET') == '1'

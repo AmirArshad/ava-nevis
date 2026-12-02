@@ -246,16 +246,18 @@ async function downloadHuggingFaceSummaryArtifact({ artifact, destinationPath, e
       callback(value);
     };
     const handleStdoutLine = (line) => {
-      if (!line.trim()) {
+      if (!line.trim() || settled || cancelError || (cancelSignal && cancelSignal.aborted)) {
         return;
       }
       try {
         const event = JSON.parse(line);
-        if ((event.type === 'progress' || event.type === 'result') && typeof onProgress === 'function') {
+        if (event.type === 'progress' && typeof onProgress === 'function') {
           onProgress({
             downloaded: event.downloadedBytes,
             total: event.totalBytes || expectedSizeBytes,
             percent: event.percent,
+            phase: event.phase,
+            message: event.message,
           });
         }
       } catch (error) {
@@ -273,7 +275,7 @@ async function downloadHuggingFaceSummaryArtifact({ artifact, destinationPath, e
     child.stderr.on('data', (data) => { stderrOutput += data.toString(); });
     child.on('error', (error) => finish(reject, cancelError || error));
     child.on('close', (code) => {
-      if (stdoutBuffer) {
+      if (stdoutBuffer && !cancelError) {
         handleStdoutLine(stdoutBuffer);
       }
       if (cancelError) {

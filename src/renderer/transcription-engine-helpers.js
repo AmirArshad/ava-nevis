@@ -220,7 +220,7 @@
         : null;
       let progressText = statusTexts[state] || 'Could not check Parakeet. Recheck its status.';
       if (hasDownloadProgress) {
-        progressText = `${formatBytes(downloadedBytes)} of ${formatBytes(totalBytes)} downloaded`;
+        progressText = `${formatBytes(downloadedBytes)} of ${formatBytes(totalBytes)} downloaded (${progressPercent}%)`;
       }
       const activeUnavailable = currentEngine === 'parakeet'
         && state !== 'ready'

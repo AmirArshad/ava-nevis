@@ -14,14 +14,119 @@ import os
 import re
 import shutil
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any, Dict
 
 from common.sensitive_text import redact_sensitive_text
 
+PROGRESS_INTERVAL_SECONDS = 0.25
+
 
 def _emit(event: Dict[str, Any]) -> None:
     print(json.dumps(event, ensure_ascii=True), flush=True)
+
+
+def _build_progress_tracker(expected_size: int = 0, interval_seconds: float = PROGRESS_INTERVAL_SECONDS):
+    # Do not subclass huggingface_hub.utils.tqdm: _create_progress_bar disables
+    # subclasses of huggingface_hub.utils.tqdm when HF_HUB_DISABLE_PROGRESS_BARS=1.
+    class _DownloadProgressBar:
+        def __init__(self, *args: Any, total: int | None = None, initial: int = 0, **kwargs: Any) -> None:
+            resolved_total = int(total) if total and int(total) > 0 else (
+                int(expected_size) if expected_size and int(expected_size) > 0 else None
+            )
+            self.total = resolved_total
+            self.n = max(0, int(initial or 0))
+            self._lock = threading.Lock()
+            self._last_emit_time = 0.0
+            self._last_emitted_n = -1
+            self._emitted_nonzero = False
+            self._closed = False
+
+        def __enter__(self) -> "_DownloadProgressBar":
+            return self
+
+        def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
+            self.close()
+            return False
+
+        def update(self, n: int | float = 1) -> None:
+            with self._lock:
+                if self._closed:
+                    return
+                delta = int(n or 0)
+                self.n = max(0, self.n + delta)
+                self._maybe_emit(force=delta < 0)
+
+        def update_transfer(self, n: int | float = 1) -> None:
+            return None
+
+        def set_transfer_postfix_str(self, *args: Any, **kwargs: Any) -> None:
+            return None
+
+        def close(self) -> None:
+            with self._lock:
+                if self._closed:
+                    return
+                self._closed = True
+                if self.n != self._last_emitted_n:
+                    self._maybe_emit(force=True)
+
+        def refresh(self, *args: Any, **kwargs: Any) -> None:
+            return None
+
+        def set_description(self, *args: Any, **kwargs: Any) -> None:
+            return None
+
+        def set_postfix_str(self, *args: Any, **kwargs: Any) -> None:
+            return None
+
+        def clear(self, *args: Any, **kwargs: Any) -> None:
+            return None
+
+        def reset(self, total: int | None = None) -> None:
+            with self._lock:
+                self.n = 0
+                if total is not None:
+                    self.total = int(total) if int(total) > 0 else None
+
+        @property
+        def format_dict(self) -> Dict[str, Any]:
+            return {"rate": None}
+
+        def _maybe_emit(self, *, force: bool = False) -> None:
+            total_bytes = self.total or (expected_size if expected_size > 0 else None)
+            downloaded = min(self.n, total_bytes) if total_bytes else self.n
+            complete = bool(total_bytes and downloaded >= total_bytes)
+            first_nonzero = downloaded > 0 and not self._emitted_nonzero
+            now = time.monotonic()
+            if (
+                not force
+                and not complete
+                and not first_nonzero
+                and (
+                    downloaded == self._last_emitted_n
+                    or (self._last_emit_time and now - self._last_emit_time < interval_seconds)
+                )
+            ):
+                return
+
+            percent = round(min(100.0, (downloaded / total_bytes) * 100.0), 2) if total_bytes else None
+            _emit({
+                "type": "progress",
+                "phase": "downloading",
+                "message": "Downloading local summary model through Hugging Face accelerated transfer.",
+                "downloadedBytes": downloaded,
+                "totalBytes": total_bytes,
+                "percent": percent,
+            })
+            self._last_emit_time = now
+            self._last_emitted_n = downloaded
+            if downloaded > 0:
+                self._emitted_nonzero = True
+
+    return _DownloadProgressBar
 
 
 def _safe_error(exc: BaseException) -> str:
@@ -94,6 +199,7 @@ def download_hugging_face_file(
             revision=revision,
             local_dir=str(download_dir),
             token=False,
+            tqdm_class=_build_progress_tracker(expected_size),
         )
         source_path = Path(downloaded_path).resolve()
         if not _is_path_inside(source_path, download_dir):
@@ -105,6 +211,14 @@ def download_hugging_face_file(
         size = source_path.stat().st_size
         if expected_size and size > int(expected_size * 1.1):
             raise RuntimeError("Hugging Face download is larger than the pinned expected size.")
+        _emit({
+            "type": "progress",
+            "phase": "validating",
+            "message": "Verifying local summary model download.",
+            "downloadedBytes": size,
+            "totalBytes": expected_size or size,
+            "percent": 100,
+        })
         actual_sha256 = _sha256_file(source_path)
         if actual_sha256.lower() != expected_sha256.lower():
             raise RuntimeError("Hugging Face download checksum does not match the pinned checksum.")
@@ -149,6 +263,7 @@ def main() -> None:
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
     os.environ.setdefault("DO_NOT_TRACK", "1")
     os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 
     try:
         result = download_hugging_face_file(

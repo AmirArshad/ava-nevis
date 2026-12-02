@@ -148,13 +148,15 @@ test('Parakeet settings view covers all documented setup and removal states', ()
 test('download, verification, validation wait, validation, and removal expose the right progress actions', () => {
   const { buildParakeetSettingsView } = requireHelpers();
   const cases = [
-    [{ phase: 'downloading', downloadedBytes: 25, totalBytes: 100 }, 'downloading', 25],
-    [{ phase: 'verifying', downloadedBytes: 100, totalBytes: 100 }, 'verifying', null],
-    [{ phase: 'waiting-for-validation' }, 'waiting-for-validation', null],
-    [{ phase: 'validating' }, 'validating', null],
+    [{ phase: 'downloading' }, 'downloading', null, 'Downloading Parakeet model and GPU runtime…'],
+    [{ phase: 'downloading', downloadedBytes: 0, totalBytes: 100 }, 'downloading', 0, '0 B of 100 B downloaded (0%)'],
+    [{ phase: 'downloading', downloadedBytes: 25, totalBytes: 100 }, 'downloading', 25, '25 B of 100 B downloaded (25%)'],
+    [{ phase: 'verifying', downloadedBytes: 100, totalBytes: 100 }, 'verifying', null, null],
+    [{ phase: 'waiting-for-validation' }, 'waiting-for-validation', null, null],
+    [{ phase: 'validating' }, 'validating', null, null],
   ];
 
-  for (const [progress, state, percent] of cases) {
+  for (const [progress, state, percent, expectedText] of cases) {
     const view = buildParakeetSettingsView({
       status: { status: 'not-installed' },
       activeEngine: 'whisper',
@@ -164,6 +166,9 @@ test('download, verification, validation wait, validation, and removal expose th
     assert.equal(view.state, state);
     assert.ok(view.actions.includes('cancel'));
     assert.equal(view.progressPercent, percent);
+    if (expectedText !== null) {
+      assert.equal(view.progressText, expectedText);
+    }
   }
 
   const validating = buildParakeetSettingsView({

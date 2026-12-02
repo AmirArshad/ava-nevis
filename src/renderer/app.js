@@ -7166,13 +7166,15 @@ function handleAiAddonProgress(progress) {
   const percent = Number.isFinite(progress.percent)
     ? progress.percent
     : aiAddonDownloadState[progress.feature].percent;
-  const fallbackPercent = progress.phase === 'extracting-runtime' ? 90 : percent;
+  const fallbackPercent = progress.phase === 'extracting-runtime' && !Number.isFinite(progress.percent) ? 90 : percent;
   const isActive = isAiAddonProgressPhase(progress) && progress.status !== 'ready';
   const isCancelled = progress.phase === 'cancelled';
   const isTerminal = progress.status === 'ready'
     || progress.status === 'error'
+    || progress.status === 'notConfigured'
     || isCancelled
     || progress.phase === 'cancelled'
+    || progress.phase === 'notConfigured'
     || progress.phase === 'unsupported'
     || progress.phase === 'needsAccount';
 
@@ -7205,6 +7207,9 @@ function handleAiAddonProgress(progress) {
   }
 
   if (isActive) {
+    if (aiAddonDownloadState[progress.feature].cancelling) {
+      return;
+    }
     clearAiAddonProgressHideTimer(progress.feature);
     setAiAddonProgressState(progress.feature, {
       active: true,
@@ -7402,7 +7407,9 @@ function shouldLogAiAddonProgress(progress) {
   const now = Date.now();
   const terminal = progress.status === 'ready'
     || progress.status === 'error'
+    || progress.status === 'notConfigured'
     || progress.phase === 'cancelled'
+    || progress.phase === 'notConfigured'
     || progress.phase === 'unsupported'
     || progress.phase === 'needsAccount';
 
@@ -7581,11 +7588,30 @@ function createSummaryCardCancelButton() {
   return cancel;
 }
 
-function createSummaryCardProgressBox(progress) {
+function formatSummaryCardProgressText(progress) {
+  if (progress?.cancelling) {
+    return 'Cancelling and cleaning up partial files…';
+  }
+  const base = progress?.message || 'Preparing setup…';
+  if (!progress?.terminal && Number.isFinite(progress?.percent) && !/\b\d+%/.test(base)) {
+    return `${base} · ${Math.round(progress.percent)}%`;
+  }
+  return base;
+}
+
+function createSummaryCardProgressBox(progress, modelName = '') {
   const box = document.createElement('div');
   box.className = 'summary-library-card-progress';
   const barWrap = document.createElement('div');
   barWrap.className = 'progress-bar-container';
+  const clampedPercent = Math.max(0, Math.min(100, Math.round(progress?.percent || 0)));
+  if (typeof barWrap.setAttribute === 'function') {
+    barWrap.setAttribute('role', 'progressbar');
+    barWrap.setAttribute('aria-label', modelName ? `${modelName} setup progress` : 'Model setup progress');
+    barWrap.setAttribute('aria-valuemin', '0');
+    barWrap.setAttribute('aria-valuemax', '100');
+    barWrap.setAttribute('aria-valuenow', String(clampedPercent));
+  }
   const bar = document.createElement('div');
   bar.className = 'progress-bar';
   if (bar.style) bar.style.width = `${Math.max(0, Math.min(100, progress?.percent || 0))}%`;
@@ -7593,7 +7619,7 @@ function createSummaryCardProgressBox(progress) {
   const progressText = document.createElement('p');
   progressText.className = 'progress-text';
   progressText.setAttribute('role', 'status');
-  progressText.textContent = `${progress?.message || 'Preparing setup…'}${Number.isFinite(progress?.percent) ? ` · ${Math.round(progress.percent)}%` : ''}`;
+  progressText.textContent = formatSummaryCardProgressText(progress);
   box.appendChild(barWrap);
   box.appendChild(progressText);
   return box;
@@ -7631,16 +7657,25 @@ function updateSummaryModelLibraryProgressInPlace(library) {
     let progressBox = card.querySelector('.summary-library-card-progress');
     if (activeModel) {
       if (!progressBox) {
-        progressBox = createSummaryCardProgressBox(progress);
+        progressBox = createSummaryCardProgressBox(progress, model.modelName);
         if (actions && typeof card.insertBefore === 'function') card.insertBefore(progressBox, actions);
         else card.appendChild(progressBox);
       }
       progressBox.hidden = false;
+      const barWrap = progressBox.querySelector('.progress-bar-container');
+      const clampedPercent = Math.max(0, Math.min(100, Math.round(progress.percent || 0)));
+      if (typeof barWrap?.setAttribute === 'function') {
+        barWrap.setAttribute('role', 'progressbar');
+        barWrap.setAttribute('aria-label', model.modelName ? `${model.modelName} setup progress` : 'Model setup progress');
+        barWrap.setAttribute('aria-valuemin', '0');
+        barWrap.setAttribute('aria-valuemax', '100');
+        barWrap.setAttribute('aria-valuenow', String(clampedPercent));
+      }
       const bar = progressBox.querySelector('.progress-bar');
       if (bar?.style) bar.style.width = `${Math.max(0, Math.min(100, progress.percent || 0))}%`;
       const progressText = progressBox.querySelector('.progress-text');
       if (progressText) {
-        progressText.textContent = `${progress.cancelling ? 'Cancelling and cleaning up partial files…' : (progress.message || 'Preparing setup…')}${Number.isFinite(progress.percent) ? ` · ${Math.round(progress.percent)}%` : ''}`;
+        progressText.textContent = formatSummaryCardProgressText(progress);
       }
     } else if (progressBox) {
       progressBox.hidden = true;
@@ -7990,7 +8025,7 @@ function renderSummaryModelLibrary(library) {
         card.appendChild(warning);
       }
       if (activeModel) {
-        card.appendChild(createSummaryCardProgressBox(progress));
+        card.appendChild(createSummaryCardProgressBox(progress, model.modelName));
       }
       const actions = document.createElement('div'); actions.className = 'ai-addon-actions';
       if (activeModel && !progress.cancelling && !progress.terminal) {
@@ -8040,16 +8075,20 @@ function renderSummaryModelLibrary(library) {
           unloadLoadedModel = true;
         }
         const runSetup = async (shouldUnload) => {
-          setAiAddonProgressState('summary', { active: true, terminal: false, modelId: model.modelId, percent: 0, message: 'Preparing setup…' });
+          setAiAddonProgressState('summary', { active: true, terminal: false, cancelling: false, modelId: model.modelId, percent: 0, message: 'Preparing setup…' });
           try {
             await window.electronAPI.setupSummaryModel({
               modelId: model.modelId,
               ...(shouldUnload ? { unloadLoadedModel: true } : {}),
             });
+            if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
+              setAiAddonProgressState('summary', { terminal: true, cancelling: false });
+              hideAiAddonProgressSoon('summary', 2500);
+            }
           } catch (error) {
             const loadedConflict = !shouldUnload ? parseSummaryModelLoadedInMemoryError(error) : null;
             if (loadedConflict) {
-              setAiAddonProgressState('summary', { active: false, terminal: false, modelId: null, message: '' });
+              setAiAddonProgressState('summary', { active: false, terminal: false, cancelling: false, modelId: null, message: '' });
               const loadedModelName = loadedConflict.loadedModelName
                 || (loadedConflict.loadedModelId ? resolveLibraryModelName(loadedConflict.loadedModelId) : null)
                 || chatState.modelState?.modelName
@@ -8061,8 +8100,19 @@ function renderSummaryModelLibrary(library) {
               if (!confirmed) return false;
               return runSetup(true);
             }
-            setAiAddonProgressState('summary', { active: true, terminal: true, modelId: model.modelId, message: error.message || 'Setup failed.' });
+            const wasCancelled = Boolean(error && (error.code === 'AI_ADDON_SETUP_CANCELLED' || error.name === 'AbortError' || /cancell?ed/i.test(error.message || '')));
+            setAiAddonProgressState('summary', {
+              active: true,
+              terminal: true,
+              cancelling: false,
+              percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
+              modelId: model.modelId,
+              message: error.message || (wasCancelled ? 'Summary model setup was canceled.' : 'Setup failed.'),
+            });
             hideAiAddonProgressSoon('summary', 5000);
+            if (wasCancelled) {
+              return true;
+            }
             throw error;
           }
           return true;
@@ -8117,10 +8167,38 @@ function renderSummaryModelLibrary(library) {
           }
           addAction('Check setup', () => runWithUnloadPrompt({
             requireOtherModel: true,
-            invoke: (unloadLoadedModel) => window.electronAPI.validateSummaryModel({
-              modelId: model.modelId,
-              ...(unloadLoadedModel ? { unloadLoadedModel: true } : {}),
-            }),
+            invoke: async (unloadLoadedModel) => {
+              try {
+                await window.electronAPI.validateSummaryModel({
+                  modelId: model.modelId,
+                  ...(unloadLoadedModel ? { unloadLoadedModel: true } : {}),
+                });
+                if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
+                  setAiAddonProgressState('summary', { terminal: true, cancelling: false });
+                  hideAiAddonProgressSoon('summary', 2500);
+                }
+              } catch (error) {
+                if (!unloadLoadedModel && parseSummaryModelLoadedInMemoryError(error)) {
+                  throw error;
+                }
+                if (aiAddonDownloadState.summary.active) {
+                  const wasCancelled = Boolean(error && (error.code === 'AI_ADDON_SETUP_CANCELLED' || error.name === 'AbortError' || /cancell?ed/i.test(error.message || '')));
+                  setAiAddonProgressState('summary', {
+                    active: true,
+                    terminal: true,
+                    cancelling: false,
+                    percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
+                    modelId: model.modelId,
+                    message: error.message || (wasCancelled ? 'Setup check canceled.' : 'Validation failed.'),
+                  });
+                  hideAiAddonProgressSoon('summary', 5000);
+                  if (wasCancelled) {
+                    return;
+                  }
+                }
+                throw error;
+              }
+            },
           }), false, 'secondary');
           if (!model.retired && !model.setupComplete && model.status === 'error') addAction('Repair', confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
         }
@@ -8440,7 +8518,7 @@ function updateAiAddonSettings(status) {
     if (statusText) {
       statusText.textContent = getSummarySetupMessage(summary);
     }
-    if (aiAddonDownloadState.summary.active && isAiAddonTerminalStatus(summary.status) && !aiAddonProgressHideTimers.summary) {
+    if (aiAddonDownloadState.summary.active && (!library || aiAddonDownloadState.summary.terminal) && isAiAddonTerminalStatus(summary.status) && !aiAddonProgressHideTimers.summary) {
       hideAiAddonProgressSoon('summary', 2500);
     }
     updateSummaryFootprint(summary);

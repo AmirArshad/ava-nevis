@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
+const { formatAiAddonProgressText } = require('../../src/renderer/formatters');
 
 const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
 const helpers = source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('function renderSummaryModelLibrary('));
@@ -792,4 +793,428 @@ test('canceling unload confirmation skips settings rerender, restores button foc
   assert.equal(eligibilityCalls, 0);
   assert.equal(checkSetupBtn.disabled, false);
   assert.equal(document.activeElement, checkSetupBtn);
+});
+
+test('library progress text avoids duplicate percentages, preserves 95% extracting-runtime, and does not auto-hide mid-download', () => {
+  function makeDomElement(tag = 'div') {
+    return {
+      tag,
+      className: '',
+      children: [],
+      dataset: {},
+      style: {},
+      attributes: {},
+      hidden: false,
+      disabled: false,
+      textContent: '',
+      classList: { toggle() {}, add() {}, remove() {} },
+      get firstChild() { return this.children[0] || null; },
+      appendChild(child) { this.children.push(child); return child; },
+      insertBefore(child, ref) {
+        const idx = ref ? this.children.indexOf(ref) : -1;
+        if (idx === -1) this.children.push(child);
+        else this.children.splice(idx, 0, child);
+        return child;
+      },
+      replaceChildren(...items) { this.children = [...items]; },
+      remove() { this.removed = true; },
+      setAttribute(k, v) { this.attributes[k] = String(v); },
+      addEventListener() {},
+      matchesClass(sel) {
+        const cls = sel.startsWith('.') ? sel.slice(1) : sel;
+        return this.className.split(/\s+/).includes(cls);
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (node) => {
+          for (const child of node.children || []) {
+            if (sel === 'button' ? child.tag === 'button' : child.matchesClass?.(sel)) out.push(child);
+            walk(child);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+    };
+  }
+  const byId = {
+    'summary-model-library': makeDomElement('div'),
+    'summary-progress': makeDomElement('div'),
+    'cancel-summary-btn': makeDomElement('button'),
+    'summary-addon-card': makeDomElement('div'),
+    'summary-status-badge': makeDomElement('span'),
+    'ai-addons-status-badge': makeDomElement('span'),
+    'summary-profile-select': makeDomElement('select'),
+    'summary-status-text': makeDomElement('p'),
+    'setup-summary-btn': makeDomElement('button'),
+    'validate-summary-btn': makeDomElement('button'),
+    'remove-summary-btn': makeDomElement('button'),
+    'summary-footprint': makeDomElement('div'),
+  };
+  let hideCalls = 0;
+  const library = {
+    defaultModelId: 'qwen3.5-9b-q4-k-m',
+    models: [
+      { modelId: 'qwen3.5-9b-q4-k-m', modelName: 'Qwen3.5 9B', installed: true, setupComplete: true, status: 'ready', fit: { status: 'fits' } },
+      { modelId: 'gemma-4-e4b', modelName: 'Gemma 4 E4B', installed: false, setupComplete: false, status: 'notConfigured', fit: { status: 'fits' } },
+    ],
+  };
+  const state = { active: true, terminal: false, cancelling: false, modelId: 'gemma-4-e4b', percent: 0, message: 'Preparing setup…' };
+  const ctx = vm.createContext({
+    document: {
+      createElement: (tag) => makeDomElement(tag),
+      getElementById: (id) => byId[id] || null,
+    },
+    aiAddonDownloadState: { summary: state, diarization: { active: false } },
+    aiAddonStatusSnapshot: { summaryLibrary: library },
+    chatState: { modelState: {}, activeThread: null, pendingModelId: null },
+    formatBytes: (n) => `${n} B`,
+    formatAiAddonProgressText,
+    isAiAddonProgressPhase: (p) => p.phase === 'downloading' || p.phase === 'extracting-runtime' || p.phase === 'validating',
+    DEFAULT_SUMMARY_PROFILE: 'balanced',
+    isAiAddonSetupLockingControls: ({ progressActive }) => Boolean(progressActive),
+    setStatusBadge: () => {},
+    buildAiAddonControlState: () => ({ canConfigure: false }),
+    loadSettings: () => ({ summaryProfile: 'balanced' }),
+    applyAiAddonButtonState: () => {},
+    getSummarySetupButtonLabel: () => 'Enable',
+    getAiAddonValidateButtonLabel: () => 'Check',
+    getAiAddonRemoveButtonLabel: () => 'Remove',
+    getSummarySetupMessage: () => '',
+    isAiAddonTerminalStatus: (s) => s === 'ready' || s === 'notConfigured',
+    updateSummaryFootprint: () => {},
+    updateAiAddonFootprintWarning: () => {},
+    updateSummaryGenerationButtons: () => {},
+    historyLanguageCaptionMeeting: null,
+    openSettingsAtAiAddons: () => {},
+    renderChatOnboardingAndComposer: () => {},
+    window: { electronAPI: { cancelSummaryModelSetup: async () => {} } },
+  });
+  vm.runInContext(
+    source.slice(source.indexOf('function renderAiAddonProgress('), source.indexOf('function renderFootprintRows('))
+    + '\n'
+    + source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('async function refreshAiAddonSettings(')),
+    ctx,
+  );
+  ctx.hideAiAddonProgressSoon = () => { hideCalls += 1; };
+
+  ctx.renderSummaryModelLibrary(library);
+  ctx.handleAiAddonProgress({
+    feature: 'summary',
+    phase: 'downloading',
+    modelId: 'gemma-4-e4b',
+    message: 'Downloading',
+    downloadedBytes: 50,
+    totalBytes: 100,
+    percent: 50,
+  });
+  const text = byId['summary-model-library'].querySelector('.progress-text').textContent;
+  assert.equal(text, 'Downloading 50 B of 100 B (50%)');
+  assert.equal(byId['summary-model-library'].querySelector('.progress-bar-container').attributes['aria-valuenow'], '50');
+  assert.equal(byId['summary-model-library'].querySelector('.progress-bar-container').attributes['aria-label'], 'Gemma 4 E4B setup progress');
+
+  ctx.handleAiAddonProgress({
+    feature: 'summary',
+    phase: 'extracting-runtime',
+    modelId: 'gemma-4-e4b',
+    message: 'Installing',
+    downloadedBytes: 95,
+    totalBytes: 100,
+    percent: 95,
+  });
+  assert.equal(ctx.aiAddonDownloadState.summary.percent, 95);
+
+  ctx.updateAiAddonSettings({
+    summaryLibrary: library,
+    features: { summary: { status: 'ready' } },
+  });
+  assert.equal(hideCalls, 0);
+});
+
+function createLibraryLifecycleHarness(overrides = {}) {
+  function makeDomElement(tag = 'div') {
+    return {
+      tag,
+      className: '',
+      children: [],
+      dataset: {},
+      style: {},
+      attributes: {},
+      hidden: false,
+      disabled: false,
+      textContent: '',
+      isConnected: true,
+      classList: { toggle() {}, add() {}, remove() {} },
+      get firstChild() { return this.children[0] || null; },
+      appendChild(child) { this.children.push(child); return child; },
+      insertBefore(child, ref) {
+        const idx = ref ? this.children.indexOf(ref) : -1;
+        if (idx === -1) this.children.push(child);
+        else this.children.splice(idx, 0, child);
+        return child;
+      },
+      replaceChildren(...items) { this.children = [...items]; },
+      remove() { this.removed = true; },
+      setAttribute(k, v) { this.attributes[k] = String(v); },
+      focus() {},
+      addEventListener(type, fn) { this[type] = fn; },
+      matchesClass(sel) {
+        const cls = sel.startsWith('.') ? sel.slice(1) : sel;
+        return this.className.split(/\s+/).includes(cls);
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (node) => {
+          for (const child of node.children || []) {
+            if (sel === 'button' ? child.tag === 'button' : child.matchesClass?.(sel)) out.push(child);
+            walk(child);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+    };
+  }
+
+  const byId = {
+    'summary-model-library': makeDomElement('div'),
+    'summary-progress': makeDomElement('div'),
+    'cancel-summary-btn': makeDomElement('button'),
+    'summary-addon-card': makeDomElement('div'),
+    'summary-status-badge': makeDomElement('span'),
+    'ai-addons-status-badge': makeDomElement('span'),
+    'summary-profile-select': makeDomElement('select'),
+    'summary-status-text': makeDomElement('p'),
+    'setup-summary-btn': makeDomElement('button'),
+    'validate-summary-btn': makeDomElement('button'),
+    'remove-summary-btn': makeDomElement('button'),
+    'summary-footprint': makeDomElement('div'),
+  };
+  const legacyActions = makeDomElement('div');
+  legacyActions.appendChild(byId['setup-summary-btn']);
+  byId['setup-summary-btn'].parentElement = legacyActions;
+
+  let nextTimerId = 1;
+  const timers = new Map();
+  const fakeSetTimeout = (fn, delayMs) => {
+    const id = nextTimerId++;
+    timers.set(id, { fn, delayMs });
+    return id;
+  };
+  const fakeClearTimeout = (id) => {
+    timers.delete(id);
+  };
+  const flushTimers = () => {
+    const pending = [...timers.entries()];
+    timers.clear();
+    for (const [, entry] of pending) {
+      entry.fn();
+    }
+  };
+
+  const toasts = [];
+  const library = overrides.library || {
+    defaultModelId: 'qwen3.5-9b-q4-k-m',
+    models: [
+      { modelId: 'qwen3.5-9b-q4-k-m', modelName: 'Qwen3.5 9B', installed: true, setupComplete: true, status: 'ready', fit: { status: 'fits' } },
+      { modelId: 'gemma-4-e4b', modelName: 'Gemma 4 E4B', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 100, fit: { status: 'fits' } },
+    ],
+  };
+
+  const ctx = vm.createContext({
+    document: {
+      activeElement: null,
+      createElement: (tag) => makeDomElement(tag),
+      getElementById: (id) => byId[id] || null,
+    },
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    aiAddonDownloadState: {
+      summary: { active: false, terminal: false, cancelling: false, modelId: null, percent: 0, message: '' },
+      diarization: { active: false, terminal: false, cancelling: false, modelId: null, percent: 0, message: '' },
+    },
+    aiAddonStatusSnapshot: { summaryLibrary: library, features: { summary: { status: 'ready' } } },
+    chatState: { modelState: {}, activeThread: null, pendingModelId: null },
+    formatBytes: (n) => `${n} B`,
+    formatAiAddonProgressText,
+    isAiAddonProgressPhase: (p) => p.phase === 'downloading' || p.phase === 'extracting-runtime' || p.phase === 'validating',
+    DEFAULT_SUMMARY_PROFILE: 'balanced',
+    isAiAddonSetupLockingControls: ({ progressActive }) => Boolean(progressActive),
+    setStatusBadge: () => {},
+    buildAiAddonControlState: () => ({ canConfigure: false }),
+    loadSettings: () => ({ summaryProfile: 'balanced' }),
+    applyAiAddonButtonState: () => {},
+    getSummarySetupButtonLabel: () => 'Enable',
+    getAiAddonValidateButtonLabel: () => 'Check',
+    getAiAddonRemoveButtonLabel: () => 'Remove',
+    getSummarySetupMessage: () => '',
+    isAiAddonTerminalStatus: (s) => s === 'ready' || s === 'notConfigured' || s === 'error',
+    updateSummaryFootprint: () => {},
+    updateAiAddonFootprintWarning: () => {},
+    updateSummaryGenerationButtons: () => {},
+    updateHomeAiAddonCTA: () => {},
+    refreshAiAddonSettings: async () => {},
+    refreshChatEligibility: async () => {},
+    showAppToast: (message, tone) => { toasts.push({ message, tone }); },
+    historyLanguageCaptionMeeting: null,
+    openSettingsAtAiAddons: () => {},
+    renderChatOnboardingAndComposer: () => {},
+    window: {
+      confirm: () => true,
+      electronAPI: {
+        setupSummaryModel: async () => {},
+        validateSummaryModel: async () => {},
+        cancelSummaryModelSetup: async () => {},
+        ...overrides.electronAPI,
+      },
+    },
+  });
+
+  vm.runInContext(
+    source.slice(source.indexOf('function renderAiAddonProgress('), source.indexOf('function renderFootprintRows('))
+    + '\n'
+    + source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('async function refreshAiAddonSettings(')),
+    ctx,
+  );
+  ctx.updateHomeAiAddonCTA = () => {};
+
+  return { ctx, byId, library, toasts, flushTimers };
+}
+
+test('late downloading progress after Cancel setup preserves cancelling state and cancel UI', async () => {
+  const { ctx, byId, library } = createLibraryLifecycleHarness();
+  ctx.setAiAddonProgressState('summary', {
+    active: true,
+    terminal: false,
+    cancelling: false,
+    modelId: 'gemma-4-e4b',
+    percent: 40,
+    message: 'Downloading 40 B of 100 B (40%)',
+  });
+  ctx.renderSummaryModelLibrary(library);
+
+  const cancelBtn = byId['summary-model-library'].querySelector('.summary-library-cancel-btn');
+  assert.ok(cancelBtn);
+  await cancelBtn.click();
+
+  assert.equal(ctx.aiAddonDownloadState.summary.cancelling, true);
+  assert.equal(cancelBtn.disabled, true);
+  assert.equal(cancelBtn.textContent, 'Cancelling…');
+  assert.equal(byId['summary-model-library'].querySelector('.progress-text').textContent, 'Cancelling and cleaning up partial files…');
+
+  ctx.handleAiAddonProgress({
+    feature: 'summary',
+    phase: 'downloading',
+    modelId: 'gemma-4-e4b',
+    message: 'Downloading',
+    downloadedBytes: 55,
+    totalBytes: 100,
+    percent: 55,
+  });
+
+  assert.equal(ctx.aiAddonDownloadState.summary.cancelling, true);
+  assert.equal(cancelBtn.disabled, true);
+  assert.equal(cancelBtn.textContent, 'Cancelling…');
+  assert.equal(byId['summary-model-library'].querySelector('.progress-text').textContent, 'Cancelling and cleaning up partial files…');
+});
+
+test('Cancel setup followed by AI_ADDON_SETUP_CANCELLED rejection suppresses error toast and re-enables library buttons on timer fire', async () => {
+  let rejectSetup;
+  const setupPromise = new Promise((_resolve, reject) => {
+    rejectSetup = reject;
+  });
+  const { ctx, byId, library, toasts, flushTimers } = createLibraryLifecycleHarness({
+    electronAPI: {
+      setupSummaryModel: () => setupPromise,
+    },
+  });
+  ctx.renderSummaryModelLibrary(library);
+
+  const downloadBtn = byId['summary-model-library'].querySelectorAll('button').find((btn) => btn.textContent === 'Download');
+  assert.ok(downloadBtn);
+  const clickPromise = downloadBtn.click();
+  await Promise.resolve();
+
+  const cancelBtn = byId['summary-model-library'].querySelector('.summary-library-cancel-btn');
+  assert.ok(cancelBtn);
+  await cancelBtn.click();
+  assert.equal(ctx.aiAddonDownloadState.summary.cancelling, true);
+
+  const cancelError = new Error('Summary model setup was canceled.');
+  cancelError.code = 'AI_ADDON_SETUP_CANCELLED';
+  rejectSetup(cancelError);
+  await clickPromise;
+
+  assert.equal(ctx.aiAddonDownloadState.summary.cancelling, false);
+  assert.equal(ctx.aiAddonDownloadState.summary.terminal, true);
+  assert.equal(toasts.length, 0);
+
+  flushTimers();
+  assert.equal(ctx.aiAddonDownloadState.summary.active, false);
+  const buttons = byId['summary-model-library'].querySelectorAll('button');
+  assert.ok(buttons.some((btn) => btn.textContent === 'Download' && btn.disabled === false));
+});
+
+test('Check setup transitions terminal and hides progress bar on notConfigured progress or validation error', async () => {
+  const { ctx, byId, library, toasts, flushTimers } = createLibraryLifecycleHarness({
+    electronAPI: {
+      validateSummaryModel: async () => {
+        ctx.handleAiAddonProgress({
+          feature: 'summary',
+          phase: 'validating',
+          modelId: 'qwen3.5-9b-q4-k-m',
+          message: 'Checking model',
+          percent: 95,
+        });
+        ctx.handleAiAddonProgress({
+          feature: 'summary',
+          phase: 'notConfigured',
+          status: 'notConfigured',
+          modelId: 'qwen3.5-9b-q4-k-m',
+          message: 'Model is not configured.',
+        });
+      },
+    },
+  });
+  ctx.renderSummaryModelLibrary(library);
+
+  const checkBtn = byId['summary-model-library'].querySelectorAll('button').find((btn) => btn.textContent === 'Check setup');
+  assert.ok(checkBtn);
+  await checkBtn.click();
+
+  assert.equal(ctx.aiAddonDownloadState.summary.terminal, true);
+  assert.equal(ctx.aiAddonDownloadState.summary.cancelling, false);
+  flushTimers();
+  assert.equal(ctx.aiAddonDownloadState.summary.active, false);
+  assert.equal(byId['summary-model-library'].querySelector('.summary-library-card-progress').hidden, true);
+  assert.equal(toasts.length, 0);
+
+  const errorHarness = createLibraryLifecycleHarness({
+    electronAPI: {
+      validateSummaryModel: async () => {
+        throw new Error('Validation check failed.');
+      },
+    },
+  });
+  errorHarness.ctx.renderSummaryModelLibrary(errorHarness.library);
+  const errCheckBtn = errorHarness.byId['summary-model-library'].querySelectorAll('button').find((btn) => btn.textContent === 'Check setup');
+  errorHarness.ctx.handleAiAddonProgress({
+    feature: 'summary',
+    phase: 'validating',
+    modelId: 'qwen3.5-9b-q4-k-m',
+    message: 'Checking model',
+    percent: 95,
+  });
+  await errCheckBtn.click();
+
+  assert.equal(errorHarness.ctx.aiAddonDownloadState.summary.terminal, true);
+  assert.equal(errorHarness.ctx.aiAddonDownloadState.summary.cancelling, false);
+  assert.equal(errorHarness.toasts.length, 1);
+  assert.equal(errorHarness.toasts[0].message, 'Validation check failed.');
+  errorHarness.flushTimers();
+  assert.equal(errorHarness.ctx.aiAddonDownloadState.summary.active, false);
+  const errorProgressBox = errorHarness.byId['summary-model-library'].querySelector('.summary-library-card-progress');
+  assert.ok(!errorProgressBox || errorProgressBox.hidden === true);
 });
