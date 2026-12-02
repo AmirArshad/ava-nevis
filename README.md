@@ -26,7 +26,7 @@ A transcript should be easy to make and useful long after the call ends. AvaNevi
 
 ## Install
 
-Download installers from [GitHub Releases](https://github.com/AmirArshad/ava-nevis/releases). The latest release is **v0.4.0** (see its [release notes](docs/releases/v0.4.0.md)); the first public release was **v0.3.2** ([release notes](docs/releases/v0.3.2.md)).
+Download installers from [GitHub Releases](https://github.com/AmirArshad/ava-nevis/releases). The latest release is **v0.4.1** (see its [release notes](docs/releases/v0.4.1.md)); previous public releases include **v0.4.0** ([release notes](docs/releases/v0.4.0.md)) and **v0.3.2** ([release notes](docs/releases/v0.3.2.md)).
 
 - **Windows 10/11 x64** — Run the `AvaNevis-Setup-<version>.exe` installer. Installers may be unsigned when signing credentials are not configured, and Windows SmartScreen may warn.
 - **macOS 15 or later, Apple Silicon** — Open the DMG and drag AvaNevis into Applications. Without signing credentials, the app is ad-hoc signed and not notarized. macOS may require **Open Anyway** in Privacy & Security. See the [macOS installation guide](docs/guides/MACOS_INSTALLATION.md).

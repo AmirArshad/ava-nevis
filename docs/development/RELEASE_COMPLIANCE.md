@@ -29,7 +29,7 @@ On tag push, the publish job:
 node scripts/generate-python-sbom.js
 
 # Dry-run legal assets (downloads ffmpeg source; requires network)
-RELEASE_VERSION=v0.4.0 node scripts/stage-release-legal-assets.js
+RELEASE_VERSION=v0.4.1 node scripts/stage-release-legal-assets.js
 ```
 
 ## Installer contents

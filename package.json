@@ -1,6 +1,6 @@
 {
   "name": "avanevis",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Local audio recorder and transcriber for microphone, desktop audio, and audio files",
   "main": "src/main.js",
   "scripts": {
