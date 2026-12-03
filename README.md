@@ -2,7 +2,7 @@
 
 AvaNevis is a free, open-source audio recorder and transcription app for Windows, macOS, and Linux (Core Beta). Record meetings and interviews from your microphone and computer audio, or import an existing audio file. Transcription runs on your device, with no account or audio uploads required.
 
-[AvaNevis project overview](https://www.arshadnejad.com/#avanevis) · [Download the latest release](https://github.com/AmirArshad/ava-nevis/releases/latest)
+**[Visit the AvaNevis website](https://avanevis.com/)** · [Download the latest release on GitHub](https://github.com/AmirArshad/ava-nevis/releases/latest)
 
 ![AvaNevis History with a sample recording and transcript](docs/assets/history-screen.png)
 

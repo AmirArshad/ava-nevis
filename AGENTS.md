@@ -63,7 +63,7 @@ No lint/typecheck/E2E npm target. Setup/native checks: README.md and docs/develo
 
 ## Skills index
 
-Canonical bodies: `.agents/skills/<name>/SKILL.md`. Load matching skills once; prefer repo adaptations to global duplicates. Explicit-only skills must not auto-run. Discovery grants no publish/discard/delegation permission. Plugin setup: `.agents/README.md`.
+Load `.agents/skills/<name>/SKILL.md` once per match. Prefer repo adaptations to global duplicates. Explicit-only skills must not auto-run. Discovery grants no publish/discard/delegation permission.
 
 | Skill | Trigger |
 |---|---|
@@ -83,6 +83,7 @@ Canonical bodies: `.agents/skills/<name>/SKILL.md`. Load matching skills once; p
 | to-spec | Explicitly requested spec synthesis and issue publication |
 | skill-creator | Author or update a project skill |
 | release-runbook | Sequenced build/review prompts with model routing |
+| update-release-website | Preparing or publishing a public release |
 | frontend-design | Visual, layout, HTML or CSS work in src/renderer |
 
 ## Deeper docs

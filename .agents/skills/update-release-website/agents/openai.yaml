@@ -1,0 +1,4 @@
+interface:
+  display_name: "Update the release website"
+  short_description: "Keep the AvaNevis website current for releases"
+  default_prompt: "Use $update-release-website to update avanevis.com for this AvaNevis release."

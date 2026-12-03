@@ -4,6 +4,8 @@ Use this before publishing a **version tag** (`v*.*.*`) that triggers `.github/w
 
 This is maintainer guidance only, not legal advice.
 
+For a public release, use [`update-release-website`](../../.agents/skills/update-release-website/SKILL.md) during preparation. Complete the website update after GitHub publishes the verified release assets.
+
 ## Automated (CI)
 
 On tag push, the publish job:
