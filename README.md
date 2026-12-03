@@ -19,18 +19,18 @@ A transcript should be easy to make and useful long after the call ends. AvaNevi
 ## What you can do
 
 - **Record long sessions** — Audio is written to disk as you record. Interrupted sessions can be recovered after relaunch.
-- **Transcribe on your device** — Use Whisper or optional English-only Parakeet on compatible hardware.
+- **Transcribe on your device** — Use Whisper or optional English-only Parakeet v2 on compatible hardware.
 - **Find the moment you need** — Tag recordings, search transcripts without an AI add-on, and click a timestamp to jump to the audio.
 - **Export in open formats** — Save transcripts as Markdown, plain text, or JSON, or export SRT and VTT subtitles.
-- **Add local AI when you want it** — Identify and rename speakers, generate summaries, and ask Chat questions about recordings with links back to the relevant transcript passages.
+- **Add local AI when you want it** — Identify and rename speakers, generate summaries, and ask Chat questions about recordings with verified citations that link back to the transcript.
 
 ## Install
 
-Download installers from [GitHub Releases](https://github.com/AmirArshad/ava-nevis/releases). The latest release is **v0.4.1** (see its [release notes](docs/releases/v0.4.1.md)); previous public releases include **v0.4.0** ([release notes](docs/releases/v0.4.0.md)) and **v0.3.2** ([release notes](docs/releases/v0.3.2.md)).
+Choose an installer on the [AvaNevis download page](https://avanevis.com/#download). The latest release is **v0.4.1** (see its [release notes](docs/releases/v0.4.1.md)); previous public releases include **v0.4.0** ([release notes](docs/releases/v0.4.0.md)) and **v0.3.2** ([release notes](docs/releases/v0.3.2.md)).
 
 - **Windows 10/11 x64** — Run the `AvaNevis-Setup-<version>.exe` installer. Installers may be unsigned when signing credentials are not configured, and Windows SmartScreen may warn.
 - **macOS 15 or later, Apple Silicon** — Open the DMG and drag AvaNevis into Applications. Without signing credentials, the app is ad-hoc signed and not notarized. macOS may require **Open Anyway** in Privacy & Security. See the [macOS installation guide](docs/guides/MACOS_INSTALLATION.md).
-- **Linux x86_64 Core Beta** — Omarchy 4 and CachyOS on Hyprland/Wayland with PipeWire are the supported tier. Use the pacman package or AppImage. Other Linux desktops and distributions are experimental. See the [Linux guide](docs/guides/LINUX_EXPERIMENTAL.md) for the matrix and limitations.
+- **Linux x86_64 Core Beta** — Omarchy 4 and CachyOS on Hyprland/Wayland with PipeWire are the supported tier. Use the pacman package or AppImage. The `.deb` package is experimental, as are other Linux desktops and distributions. See the [Linux guide](docs/guides/LINUX_EXPERIMENTAL.md) for the matrix and limitations.
 
 The installers bundle the required runtime. A system Python installation is not needed. Windows and Linux AppImage offer in-app updates. Ad-hoc macOS builds open the DMG download, and Linux package installs provide upgrade commands.
 
@@ -40,13 +40,13 @@ The installers bundle the required runtime. A system Python installation is not 
 
 1. Open AvaNevis and grant microphone or desktop-audio permissions when requested.
 2. Choose the audio sources on the Record tab, start recording, and stop when finished. You can also choose **Import audio** from History or the navigation rail.
-3. Transcribe locally. First-Time Setup downloads and caches the default Whisper model. Choosing other models may require additional downloads. Search, review, and export the resulting transcript from History.
+3. Transcribe locally. First-Time Setup downloads and caches the default Whisper model (about 500 MB). Choosing other models may require additional downloads. Search, review, and export the resulting transcript from History.
 
-Optional speaker identification and **Summaries & Chat** are installed explicitly in Settings. They require compatible hardware and additional model downloads. On Linux, Speakrs and Summaries & Chat require a managed CUDA runtime. They do not fall back to CPU or cloud processing. Pyannote speaker identification is available on Windows and macOS and requires your own Hugging Face token.
+Optional speaker identification and **Summaries & Chat** are installed explicitly in Settings. They require compatible hardware and additional model downloads. Speakrs runs locally without a token. Pyannote speaker identification is available on Windows and macOS and requires your own Hugging Face token. On Linux, Speakrs is the only speaker identification option. Both Speakrs and Summaries & Chat require managed CUDA on Linux, with no CPU or cloud fallback.
 
 ## Privacy and storage
 
-Recording, transcription, speaker identification, summaries, and Chat run locally. AvaNevis has no telemetry or background audio uploads. First-Time Setup downloads the default transcription model. Optional add-ons and their models are downloaded when you start setup. Update checks also use the network. Recordings, metadata, transcripts, and AI sidecars are stored in the app's user-data directory. See [recording history and storage](docs/guides/MEETING_TRANSCRIPTION.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+Recording, transcription, speaker identification, summaries, and Chat run locally. AvaNevis has no accounts, audio uploads, or telemetry. The app uses the network to download models and optional add-ons during setup and to check GitHub Releases for updates. Recordings, metadata, transcripts, and AI sidecars are stored in the app's user-data directory. See the [privacy policy](https://avanevis.com/privacy.html), [recording history and storage](docs/guides/MEETING_TRANSCRIPTION.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Migrating from internal 3.x builds
 
