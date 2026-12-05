@@ -55,3 +55,7 @@ v0.3.2 starts a new public release sequence and will not be offered as a newer a
 ## Develop and contribute
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks, the [documentation index](docs/README.md) for guides and contracts, and [todo.md](todo.md) for open work. AvaNevis is distributed under the [MIT license](LICENSE.txt).
+
+## Support
+
+Email [support@avanevis.com](mailto:support@avanevis.com) for support.
