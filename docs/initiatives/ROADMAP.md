@@ -7,7 +7,7 @@ This document outlines what's shipped, what's in flight, and what's planned. Ava
 ### Core
 
 - **Dual audio capture** — microphone + desktop audio recorded in parallel and mixed after the recording stops. WASAPI loopback on Windows; native Swift helper on macOS using CoreAudio process taps on macOS 14.2+ with Swift/PyObjC ScreenCaptureKit fallback; Pulse/PipeWire on Linux.
-- **Local transcription** — `faster-whisper` on Windows and Linux (optional managed CUDA 12), `lightning-whisper-mlx` on Apple Silicon with Metal, plus optional English-only **Parakeet v2** on supported GPUs.
+- **Local transcription** — `faster-whisper` on Windows and Linux (optional managed CUDA 12), `mlx-whisper` on Apple Silicon with Metal, plus optional English-only **Parakeet v2** on supported GPUs.
 - **Local AI add-ons (optional)** — speaker diarization (**Speakrs** token-free on Windows CUDA, macOS CoreML, and Linux CUDA; or **Pyannote** on Windows CUDA / macOS MPS) and **Summaries & Chat** (`llama.cpp` with Qwen3.5 9B/4B, Bonsai 2 9B, Bonsai 2.5 27B, Gemma 4 E4B/12B/26B-A4B, Ministral 3 14B, Qwen 3.8 27B, and Inkling 2 Mini across Compact/Balanced/High-Capability tiers) with explicit setup, device memory fit checks, unload-before-download prompts, single-slot memory release, and local-only execution.
 - **Local History search & grounded Chat (v3.0.0+)** — disposable SQLite FTS5 full-text search across transcripts and summaries without AI add-ons, plus threaded local Q&A with a 3-tier context router, optional recording-free General chat, clickable timestamp and `Title · Summary` citations (`llama-server` with `llama-cli` fallback), and manual/idle memory unload.
 - **Import local audio** — add WAV, MP3 or Opus to History and queue local transcription while preserving the source file.
@@ -51,7 +51,7 @@ This document outlines what's shipped, what's in flight, and what's planned. Ava
 
 ### Branding
 
-- **Renamed from Meeting Transcriber to AvaNevis** — display name, window title, tray tooltip, dialogs, NSIS shortcut and installer header, macOS Info.plist permission descriptions, Python permission and CLI strings, NPM package name, renderer localStorage keys, and the MLX cache directory all read AvaNevis. Installers ship as `AvaNevis-Setup-<version>.{exe,dmg}`. The GitHub repository slug stays `AmirArshad/meeting-transcriber` for compatibility with existing clones and release URLs.
+- **Renamed from Meeting Transcriber to AvaNevis** — display name, window title, tray tooltip, dialogs, NSIS shortcut and installer header, macOS Info.plist permission descriptions, Python permission and CLI strings, NPM package name, renderer localStorage keys, and the MLX cache directory all read AvaNevis. Installers ship as `AvaNevis-Setup-<version>.{exe,dmg,AppImage,pkg.tar.zst,deb}`. Public releases publish from `AmirArshad/ava-nevis` (replacing the former internal `AmirArshad/meeting-transcriber` repository).
 
 ### Historical milestones
 
@@ -70,7 +70,13 @@ This document outlines what's shipped, what's in flight, and what's planned. Ava
 
 ---
 
-## Current release: v3.2.0
+## Current release: v0.4.1 (next target: v0.5.0)
+
+- **v0.4.1 (December 2, 2026)** — Live byte-level Parakeet and Hugging Face summary download progress, summary card progress/cancel lifecycle fixes, CI Dependabot optimization, and clean security audits. See the [v0.4.1 release notes](../releases/v0.4.1.md).
+- **v0.4.0 (December 1, 2026)** — Python `3.13.18` runtime migration across all platforms, `mlx-whisper 0.4.3` on Apple Silicon, `ONNX Runtime 1.32.0`, `Speakrs 0.8.1` (`Rust 1.100.1`), `summary-language-v5` unlocking all catalog models across 11 languages, and updated qualification records. See the [v0.4.0 release notes](../releases/v0.4.0.md) and [v0.4.0 qualification record](../development/V0_4_QUALIFICATION.md).
+- **v0.3.2 (November 30, 2026)** — First public release on `AmirArshad/ava-nevis` following the internal 3.x series. See the [v0.3.2 release notes](../releases/v0.3.2.md).
+
+### Earlier internal v3.2.0 release
 
 - **v3.2.0 (November 29, 2026)** — 3-tier local Chat context router (direct full-transcript fit, follow-up carry-over, rolling compaction) with recording-free **General chat** (`scope.type = 'none'`) and `Title · Summary` citations; expanded 10-model Summaries & Chat library across Compact/Balanced/High-Capability tiers on unified `llama.cpp` `b12631` (enabling Inkling 2 Mini and adding Bonsai 2 9B, Bonsai 2.5 27B, Ministral 3 14B, Gemma 4 26B-A4B, and Qwen 3.8 27B); refined 12 GB VRAM fit checks (`likely_fits` / `tight` / `needs_more_memory`) and **Unload & Continue** prompts; ≥5-second speaker voice samples; always-available **Summary format** picker; schema-v1 **Structured JSON** (`.json`) transcript export; and CPython/npm/Python/Rust security updates. See the [v3.2.0 release notes](../releases/v3.2.0.md) and [v3.2 qualification record](../development/V3_2_QUALIFICATION.md).
 
@@ -139,9 +145,12 @@ historical evidence.
 - **Acoustic echo cancellation (AEC).** Remove echo when desktop audio bleeds into the mic. Requires real-time, frame-synchronized processing — a significant change to the current post-processing mix architecture. Workaround today: use headphones. Reference: [FEATURE_ECHO_CANCELLATION.md](FEATURE_ECHO_CANCELLATION.md).
 - **macOS advanced audio.** Stream audio to disk during capture (flat ~50 MB RAM), per-app capture (e.g. Zoom-only), and real-time mixing to remove the post-recording mix step. Reference: [MACOS_AUDIO_ARCHITECTURE.md](MACOS_AUDIO_ARCHITECTURE.md).
 
-### Packaging & Distribution
+### Packaging & Distribution (v0.5.0+)
 
-- **AUR package (`avanevis-bin`) & CI release automation.** The supported CachyOS/Omarchy install smoke is complete; revisit publishing automation in a future release. Reference: [AUR_PACKAGING_AND_AUTOMATION.md](AUR_PACKAGING_AND_AUTOMATION.md) and [AUR_PACKAGE_GUIDE.md](../guides/AUR_PACKAGE_GUIDE.md).
+- **v0.5.0 Pyannote removal, upgrades & store readiness.** Remove Pyannote across all platforms (standardizing on token-free Speakrs), bundle qualified dependency/runtime/model upgrades (`llama.cpp b13007+`, Cargo audit refresh, CPython/FFmpeg/Python/npm updates, Electron stable gate), and implement `distributionMode` (`direct` vs `store`) with zero runtime code downloads in store builds. See the [v0.5.0 Release, Upgrade, and App Store Distribution Plan](../superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md) and [Store Distribution Guide](../store/README.md).
+- **Microsoft Store (`MSIX`, target: January 2027).** Free individual Partner Center registration, MSIX packaging alongside NSIS, store-managed updates, and Windows system CUDA Toolkit + cuDNN detection without blocking CPU fallback on certification VMs.
+- **AUR (`avanevis-bin`) & Flathub (`Flatpak`).** Claim `avanevis-bin` using [AUR_PACKAGE_GUIDE.md](../guides/AUR_PACKAGE_GUIDE.md) and [AUR_PACKAGING_AND_AUTOMATION.md](AUR_PACKAGING_AND_AUTOMATION.md), then publish an offline reproducible Flatpak under domain-verified `com.avanevis.AvaNevis`.
+- **Apple Developer ID notarized DMG → Mac App Store (`MAS`) prototype.** Activate the existing Developer ID signing and notarization pipeline first, then run a time-boxed App Sandbox feasibility prototype before committing to App Store Connect submission.
 
 ---
 
@@ -163,8 +172,8 @@ Longer horizon, lower priority:
 
 ## Feature requests
 
-1. Check this roadmap and [GitHub Issues](https://github.com/AmirArshad/meeting-transcriber/issues) first.
-2. Open or join a [GitHub Discussion](https://github.com/AmirArshad/meeting-transcriber/discussions) for new ideas.
+1. Check this roadmap and [GitHub Issues](https://github.com/AmirArshad/ava-nevis/issues) first.
+2. Open or join a [GitHub Discussion](https://github.com/AmirArshad/ava-nevis/discussions) for new ideas.
 3. 👍 react to issues you want prioritized.
 4. PRs welcome — see [BUILD_INSTRUCTIONS.md](../development/BUILD_INSTRUCTIONS.md) and run `npm run test:all` before opening one.
 
@@ -176,7 +185,7 @@ Longer horizon, lower priority:
 - **Minor (1.X.0)** — New features, backwards compatible.
 - **Patch (1.2.X)** — Bug fixes and minor improvements.
 
-**Current release version:** v3.2.0. Hardware acceptance and its limits are recorded separately from CI.
+**Current release version:** v0.4.1 (next planned target: v0.5.0). Hardware acceptance and its limits are recorded separately from CI.
 
 The v2.0 rebrand introduced a new Electron `productName`, which changes the user-data folder. Existing Meeting Transcriber installs won't see their old recordings until the user manually moves the data folder, so that release used a major version bump.
 
