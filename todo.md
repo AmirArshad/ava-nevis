@@ -4,7 +4,7 @@
 
 ## Next release: v0.5.0 — Pyannote removal, upgrades & store readiness
 
-Full architectural audit, upgrade matrix, and store submission specifications live in [2026-12-05-v0.5.0-release-and-store-plan.md](docs/superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md).
+Full architectural audit, upgrade matrix, and store submission design live in [2026-12-05-v0.5.0-release-and-store-plan.md](docs/superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md), with step-by-step task specifications (`W1-1`–`MAC-6`) in [docs/store/RUNBOOK.md](docs/store/RUNBOOK.md). Store builds follow a **zero-nerf parity policy**: bundle trimmed non-NVIDIA runtimes instead of cutting features, and treat MAS App Sandbox as a strict No-Nerf Go/No-Go gate.
 
 ### Wave 1 — Pyannote removal & bundled dependency/runtime/model upgrades
 
@@ -17,7 +17,7 @@ Full architectural audit, upgrade matrix, and store submission specifications li
 ### Wave 2 — Store distribution architecture & Microsoft Store (`MSIX`, target: Jan 2027)
 
 - [ ] **Operational prerequisites** — configure `support@avanevis.com` (verify MX/SPF/DKIM/DMARC without breaking `avanevis.com` hosting), create a free individual Microsoft Partner Center account via `https://storedeveloper.microsoft.com`, reserve `"AvaNevis"` once code-ready, and capture Partner Center identity values using [docs/store/microsoft-identity.md](docs/store/microsoft-identity.md).
-- [ ] **Implement `distributionMode` (`direct` vs `store`) and Policy 10.2.2 compliance** — detect MSIX/MAS/Flatpak store installs, disable `electron-updater` and external GitHub update prompts in store mode, disable all runtime executable/wheel/binary downloads (`windows-cuda` wheel extraction, `llama.cpp` binary downloads, `parakeet` wheel extraction), and decide & implement Store-compliant packaging for `llama.cpp` (bundle trimmed binaries using user-installed CUDA vs gate) and Parakeet (bundle runtime vs gate).
+- [ ] **Implement `distributionMode` (`direct` vs `store`) and Policy 10.2.2 zero-nerf compliance (`MS-4`)** — detect MSIX/MAS/Flatpak store installs, disable `electron-updater` and external GitHub update prompts in store mode, disable all runtime executable/wheel/binary downloads (`windows-cuda`, `llama.cpp` archive downloads, `parakeet` wheel extraction), and bundle trimmed non-NVIDIA `llama.cpp` (`llama-server`/`llama-cli` + `ggml` libs without `cudart`) and Parakeet Python modules (`~269 MB` Win / `~138 MB` Mac, without NVIDIA CUDA wheels) so all features stay intact while model weights remain runtime data downloads.
 - [ ] **Build Windows system CUDA Toolkit + cuDNN 9 detection (Store mode)** — detect NVIDIA driver (`nvidia-smi`), installed CUDA 12/13 Toolkits (`CUDA_PATH`, Registry, standard folders), and cuDNN 9 libraries; prefer the newest backend-compatible Toolkit without breaking CUDA 12 machines; keep recording and bundled CPU Whisper (`int8`) working without a GPU so certification VMs pass cleanly while GPU features show clear NVIDIA Toolkit/cuDNN setup guidance and an on-demand Re-check button.
 - [ ] **Add MSIX target, visual assets & clean-VM audit** — create required MSIX tile/logo assets under `build/appx/`, add parameterized `npm run build:msix` (four-part `.0` version, `speakrs-integrity.json` post-pack verification, no bundled CUDA, NSIS unaffected), verify on a clean Windows VM with and without an NVIDIA GPU/Toolkit, submit the six Partner Center sections with certification notes, and add the Microsoft Store badge to `README.md` and `avanevis.com` once live.
 
@@ -29,7 +29,7 @@ Full architectural audit, upgrade matrix, and store submission specifications li
 ### Wave 4 — Apple distribution (Developer ID notarized DMG → MAS sandbox prototype)
 
 - [ ] **Enrol in Apple Developer Program & ship Developer ID notarized DMG** — activate the existing `scripts/check-mac-signing-identity.js`, `build/mac-sign.js`, `scripts/notarize-macos-dmg.sh`, and `verify:mac:packaged`/`verify:mac:installer` pipeline (keeping ad-hoc local/PR defaults intact) and verify clean-Mac Gatekeeper launch and Squirrel.Mac `in-app` updates.
-- [ ] **Run time-boxed Mac App Store App Sandbox feasibility prototype (Go/No-Go gate)** — build an isolated `entitlements.mas.plist` prototype testing CoreAudio tap / ScreenCaptureKit, signed bundled Python/MLX extensions (without `disable-library-validation`), signed helpers (`audiocapture-helper`, `speakrs-cli`, `ffmpeg`), container paths, and Guideline 2.5.2 compliance before investing in App Store Connect, TestFlight, and App Review.
+- [ ] **Run time-boxed Mac App Store App Sandbox feasibility prototype (No-Nerf Go/No-Go gate, `MAC-3`)** — build an isolated `entitlements.mas.plist` prototype testing CoreAudio tap / ScreenCaptureKit, signed bundled Python/MLX extensions (without `disable-library-validation`), signed helpers (`audiocapture-helper`, `speakrs-cli`, `ffmpeg`, bundled `llama.cpp` Metal), container paths, and Guideline 2.5.2 compliance; if App Sandbox forces cutting core features, stop at No-Go and ship notarized direct DMG (`MAC-2`) instead.
 
 ## Open qualification and maintenance
 

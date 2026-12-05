@@ -20,6 +20,7 @@ This directory tracks operational prerequisites, packaging metadata templates, a
 
 ## Store-Specific Files & Checklists
 
+- **Step-by-Step Execution Runbook:** [RUNBOOK.md](RUNBOOK.md) — complete reviewed task specifications (`W1-1`–`W1-3`, `MS-1`–`MS-8`, `LNX-0`–`LNX-6`, `MAC-1`–`MAC-6`).
 - **Microsoft Store Identity Template:** [microsoft-identity.md](microsoft-identity.md) — field mapping and environment variable placeholders for Partner Center MSIX values.
 - **Linux AUR:** [AUR Package Guide](../guides/AUR_PACKAGE_GUIDE.md) and [AUR Packaging & Automation](../initiatives/AUR_PACKAGING_AND_AUTOMATION.md).
 - **Flathub Verification:** Post-merge domain verification token deploys to `https://avanevis.com/.well-known/org.flathub.VerifiedApps.txt`.
@@ -27,6 +28,7 @@ This directory tracks operational prerequisites, packaging metadata templates, a
 
 ## Pre-Submission Policy Reminders
 
+- **No-Nerf Store Parity:** Do not cut core capabilities to fit a store policy. Bundle trimmed non-NVIDIA executable runtimes (`llama.cpp` without `cudart`, Parakeet Python modules without NVIDIA CUDA wheels) inside store packages while keeping multi-GB model weights as runtime data downloads and NVIDIA CUDA/cuDNN as user-installed system components. On macOS, treat the App Sandbox MAS prototype (`MAC-3`) as a strict No-Nerf Go/No-Go gate — if Apple's sandbox forces cutting core features, distribute exclusively via Developer ID notarized DMG (`MAC-2`).
 - **Microsoft Store Policy 10.2.2 & Apple Guideline 2.5.2:** Store packages must not download or execute executable code (`pip`, PyPI `.whl` extensions, `llama.cpp` binaries, or CUDA `.dll`/`.dylib`/`.so` archives) after install. Pure model weights (`.gguf`, `.safetensors`, `.onnx`, `.mlmodelc`, Whisper weights, Speakrs packs) are data files.
 - **Certification VM Testing (Microsoft Store):** Keep core recording and bundled CPU Whisper (`int8`) working without an NVIDIA GPU or CUDA Toolkit so certification reviewers on non-GPU VMs can test the application end-to-end while GPU acceleration and Summaries & Chat detect user-installed NVIDIA components cleanly.
 - **Store Updates:** Disable both `electron-updater` in-app updates and external GitHub release download prompts in store builds.
