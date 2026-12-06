@@ -3361,6 +3361,8 @@ footer {
   margin: 0;
 }
 
+.transcription-engine-status[hidden],
+.transcription-engine-actions[hidden],
 .transcription-engine-progress[hidden],
 .transcription-engine-download[hidden],
 .transcription-engine-active-warning[hidden],

@@ -337,10 +337,12 @@ function getStatus({
     adapterId,
     device,
   });
+  const storeMode = isStoreDistribution(distributionMode);
   if (!target.ok) {
     return publicStatus('unsupported', {
       message: target.message,
       code: target.code || 'PARAKEET_SELECTION_UNAVAILABLE',
+      ...(storeMode ? { bundledRuntime: true } : {}),
     });
   }
   const expectedPythonAbi = pythonVersionToAbiTag(
@@ -353,7 +355,7 @@ function getStatus({
   const vadExists = Boolean(vadPath && fsModule.existsSync(vadPath));
   const expectedDevice = target.device === 'metal' ? 'metal' : 'cuda';
 
-  if (isStoreDistribution(distributionMode)) {
+  if (storeMode) {
     const bundledDir = getBundledParakeetRuntimeDir(resourcesPath);
     let bundledCheck;
     try {
@@ -1310,7 +1312,11 @@ async function removeParakeet({
     if (target.lock.vad && target.lock.vad.revision) {
       removeTree(vadDir(userDataDir, target.lock.vad.revision), fsModule);
     }
-    return publicStatus('not-installed', { adapterId: target.adapterId, removed: true });
+    return publicStatus('not-installed', {
+      adapterId: target.adapterId,
+      removed: true,
+      ...(storeMode ? { bundledRuntime: true } : {}),
+    });
   } finally {
     release();
   }

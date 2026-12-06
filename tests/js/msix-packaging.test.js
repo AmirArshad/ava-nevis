@@ -156,10 +156,11 @@ test('verifyMsixVisualAssets fails closed on missing files, wrong dimensions, me
   }
 });
 
-test('package.json preserves direct NSIS packaging untouched and wires isolated build:msix script', () => {
+test('package.json preserves direct NSIS packaging untouched and wires isolated build:msix and verify:msix scripts', () => {
   assert.deepEqual(packageJson.build.win.target, [{ target: 'nsis', arch: ['x64'] }]);
   assert.equal('appx' in packageJson.build, false, 'package.json build must not embed appx options');
   assert.equal(packageJson.scripts['build:msix'], 'node scripts/build-msix.js');
+  assert.equal(packageJson.scripts['verify:msix'], 'node scripts/verify-msix-packaging.js');
   assert.equal(packageJson.build.artifactName, '${productName}-Setup-${version}.${ext}');
 });
 

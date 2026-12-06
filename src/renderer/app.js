@@ -249,6 +249,12 @@ let parakeetSetupCancelRequested = false;
 let parakeetSetupCancelSent = false;
 let parakeetEngineOperationError = '';
 let parakeetEngineSettingsBusy = false;
+let whisperModelDownloaded = null;
+let whisperModelCheckedSize = null;
+let whisperModelSetupBusy = false;
+let whisperModelOperationError = '';
+let whisperModelCheckEpoch = 0;
+let isFtueSetupRunning = false;
 let transcriptionEngineSettingsListenersBound = false;
 let whisperRetryMeetingId = null;
 let whisperRetryBusy = false;
@@ -2622,6 +2628,7 @@ function reportUnsupportedTranscriptionSelection(validation) {
 }
 
 function persistTranscriptionEnginePreferences(updates = {}) {
+  const previousModelSize = transcriptionEnginePreferences?.whisper?.modelSize;
   transcriptionEnginePreferences = updateTranscriptionEnginePreferences(
     transcriptionEnginePreferences,
     updates,
@@ -2629,7 +2636,17 @@ function persistTranscriptionEnginePreferences(updates = {}) {
   saveTranscriptionEnginePreferences(transcriptionEnginePreferences);
   syncWhisperPreferencesToControls();
   renderRecordingEngineControls();
+  if (previousModelSize !== transcriptionEnginePreferences.whisper?.modelSize) {
+    if (typeof whisperModelCheckEpoch !== 'undefined') whisperModelCheckEpoch += 1;
+    if (typeof whisperModelDownloaded !== 'undefined') whisperModelDownloaded = null;
+    if (typeof whisperModelCheckedSize !== 'undefined') whisperModelCheckedSize = null;
+    if (typeof whisperModelOperationError !== 'undefined') whisperModelOperationError = '';
+  }
   renderTranscriptionEngineSettings();
+  if (previousModelSize !== transcriptionEnginePreferences.whisper?.modelSize
+      && typeof refreshWhisperModelStatus === 'function') {
+    void refreshWhisperModelStatus();
+  }
   return transcriptionEnginePreferences;
 }
 
@@ -2871,18 +2888,33 @@ async function init() {
 
 // First-time setup: Download model with progress UI
 // First-time setup: Download model with progress UI
-async function showFirstTimeSetup(modelSize) {
-  addLog(`First-time setup: Downloading AI model (${modelSize})...`);
-
+async function showFirstTimeSetup(modelSize, { rethrowOnError = false } = {}) {
   const modal = document.getElementById('ftue-modal');
   const progressBar = document.getElementById('ftue-progress-bar');
   const progressText = document.getElementById('ftue-progress-text');
   const logOutput = document.getElementById('ftue-log-output');
 
   if (!modal) return;
+  const alreadyOpen = !modal.classList.contains('hidden')
+    || (typeof isFtueSetupRunning !== 'undefined' && isFtueSetupRunning);
+  if (alreadyOpen) {
+    if (rethrowOnError) {
+      const busyError = new Error('A Whisper model download is already in progress.');
+      busyError.canceled = false;
+      throw busyError;
+    }
+    return;
+  }
+
+  if (typeof isFtueSetupRunning !== 'undefined') {
+    isFtueSetupRunning = true;
+  }
+  addLog(`First-time setup: Downloading AI model (${modelSize})...`);
 
   modal.classList.remove('hidden');
-  progressText.textContent = 'Downloading Whisper model…';
+  if (progressBar) progressBar.style.width = '0%';
+  if (logOutput) logOutput.textContent = '';
+  if (progressText) progressText.textContent = 'Downloading Whisper model…';
 
   const cancelBtn = document.getElementById('ftue-cancel-download-btn');
   let downloadCanceled = false;
@@ -2891,7 +2923,7 @@ async function showFirstTimeSetup(modelSize) {
     if (cancelBtn) {
       cancelBtn.disabled = true;
     }
-    progressText.textContent = 'Cancelling download…';
+    if (progressText) progressText.textContent = 'Cancelling download…';
     try {
       await window.electronAPI.cancelDownloadModel();
     } catch (_error) {
@@ -2905,16 +2937,20 @@ async function showFirstTimeSetup(modelSize) {
 
   // Listen for progress updates
   const cleanupModelDownloadProgress = registerCleanup(window.electronAPI.onModelDownloadProgress((data) => {
-    logOutput.textContent += data;
-    logOutput.scrollTop = logOutput.scrollHeight;
+    if (logOutput) {
+      logOutput.textContent += data;
+      logOutput.scrollTop = logOutput.scrollHeight;
+    }
 
     // Update progress text with meaningful messages
-    if (data.includes('Loading')) {
-      progressText.textContent = 'Loading model configuration…';
-    } else if (data.includes('Downloading')) {
-      progressText.textContent = 'Downloading model files (this may take a few minutes)…';
-    } else if (data.includes('Model loaded') || data.includes('successfully')) {
-      progressText.textContent = 'Model ready.';
+    if (progressText) {
+      if (data.includes('Loading')) {
+        progressText.textContent = 'Loading model configuration…';
+      } else if (data.includes('Downloading')) {
+        progressText.textContent = 'Downloading model files (this may take a few minutes)…';
+      } else if (data.includes('Model loaded') || data.includes('successfully')) {
+        progressText.textContent = 'Model ready.';
+      }
     }
   }));
 
@@ -2923,7 +2959,7 @@ async function showFirstTimeSetup(modelSize) {
   const progressInterval = setInterval(() => {
     if (progress < 90) {
       progress += Math.random() * 3;
-      progressBar.style.width = `${Math.min(progress, 90)}%`;
+      if (progressBar) progressBar.style.width = `${Math.min(progress, 90)}%`;
     }
   }, 1000);
 
@@ -2933,23 +2969,24 @@ async function showFirstTimeSetup(modelSize) {
 
     // Complete
     clearInterval(progressInterval);
-    progressBar.style.width = '100%';
-    progressText.textContent = 'Setup complete.';
+    if (progressBar) progressBar.style.width = '100%';
+    if (progressText) progressText.textContent = 'Setup complete.';
 
     addLog('Whisper model downloaded.');
 
     // Wait a moment then remove overlay
     await new Promise(resolve => setTimeout(resolve, 1500));
     modal.classList.add('hidden');
-    if (recoveryPromptQueued) {
+    if (typeof recoveryPromptQueued !== 'undefined' && recoveryPromptQueued) {
       applyRecoveryPromptView();
     }
   } catch (error) {
     clearInterval(progressInterval);
     const canceled = downloadCanceled
+      || Boolean(error && error.canceled)
       || /canceled|cancelled/i.test(String(error && error.message ? error.message : error));
-    progressText.textContent = canceled ? 'Download cancelled' : 'Setup failed.';
-    logOutput.textContent += `\nERROR: ${error.message}`;
+    if (progressText) progressText.textContent = canceled ? 'Download cancelled' : 'Setup failed.';
+    if (logOutput) logOutput.textContent += `\nERROR: ${error && error.message ? error.message : error}`;
 
     addLog(
       canceled
@@ -2961,11 +2998,22 @@ async function showFirstTimeSetup(modelSize) {
     // Wait for user to see error, then continue anyway
     await new Promise(resolve => setTimeout(resolve, 3000));
     modal.classList.add('hidden');
-    if (recoveryPromptQueued) {
+    if (typeof recoveryPromptQueued !== 'undefined' && recoveryPromptQueued) {
       applyRecoveryPromptView();
+    }
+    if (rethrowOnError) {
+      const message = canceled
+        ? 'Download cancelled. You can try again when ready.'
+        : ((error && error.message) || 'Could not download the Whisper model.');
+      const setupError = new Error(message);
+      setupError.canceled = canceled;
+      throw setupError;
     }
   } finally {
     clearInterval(progressInterval);
+    if (typeof isFtueSetupRunning !== 'undefined') {
+      isFtueSetupRunning = false;
+    }
     if (cancelBtn) {
       cancelBtn.removeEventListener('click', onCancelClick);
       cancelBtn.disabled = false;
@@ -7336,11 +7384,19 @@ function updateSummaryFootprint(summary) {
   const runtimeLabel = summary && summary.artifact && summary.artifact.acceleration === 'metal'
     ? 'Apple Silicon (Metal)'
     : 'NVIDIA GPU (CUDA)';
+  const isStoreBuild = Boolean(
+    (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild)
+    || summary?.runtimeCache?.bundledRuntime
+    || summary?.bundledRuntime
+    || summary?.storage?.bundledRuntime,
+  );
   const downloadState = aiAddonDownloadState.summary;
   renderFootprintRows(document.getElementById('summary-footprint'), [
     { label: 'Model', value: summary && summary.artifact && summary.artifact.label },
     { label: 'Model download', value: estimatedModel ? formatBytes(estimatedModel) : null },
-    { label: 'Runtime download', value: estimatedRuntime ? formatBytes(estimatedRuntime) : null },
+    isStoreBuild
+      ? { label: 'Runtime', value: 'Included with app' }
+      : { label: 'Runtime download', value: estimatedRuntime ? formatBytes(estimatedRuntime) : null },
     { label: 'Progress', value: downloadState.active ? `${Math.round(downloadState.percent || 0)}%` : null },
     { label: 'Installed', value: installed ? formatBytes(installed) : (estimatedInstalled ? `about ${formatBytes(estimatedInstalled)}` : 'Not installed') },
     { label: 'Hardware', value: runtimeLabel },
@@ -7544,11 +7600,16 @@ function summaryDownloadConfirmation(model, library) {
     ? (model.storageFit.availableBytes ?? (required === 0 ? library.availableBytes : null))
     : library.availableBytes;
   const shortfall = available != null && required != null ? Math.max(0, required - available) : null;
+  const isStoreBuild = Boolean(
+    (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild)
+    || model?.runtimeBundled === true
+    || model?.bundledRuntime === true,
+  );
   return [
     `Download ${model.modelName}?`,
     '',
     `Model download: ${size(model.downloadBytes)}`,
-    `Runtime download: ${size(model.runtimeDownloadBytes)}`,
+    isStoreBuild ? 'Runtime: Included with app' : `Runtime download: ${size(model.runtimeDownloadBytes)}`,
     `Total additional download: ${size(model.additionalDownloadBytes)}`,
     `Peak free space needed: ${size(required)} (Available: ${size(available)})`,
     shortfall ? `Free another ${formatBytes(shortfall)} before setup.` : '',
@@ -8960,9 +9021,22 @@ function renderTranscriptionEngineSettings() {
   const downloadSize = document.getElementById('parakeet-download-size');
   if (!parakeetRow || !parakeetToggle || !parakeetStatusText) return;
 
+  if (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode === null && typeof getCachedDistributionMode === 'function') {
+    void getCachedDistributionMode().then(() => {
+      if (cachedDistributionMode !== null) {
+        renderTranscriptionEngineSettings();
+      }
+    });
+  }
+
   const preferences = transcriptionEnginePreferences;
   const whisper = preferences.whisper || {};
   const activeEngine = preferences.activeEngine;
+  const isStoreBuild = Boolean(
+    typeof cachedDistributionMode !== 'undefined'
+    && cachedDistributionMode
+    && cachedDistributionMode.isStoreBuild,
+  );
   const view = buildParakeetSettingsView({
     status: parakeetEngineStatus,
     activeEngine,
@@ -8970,6 +9044,7 @@ function renderTranscriptionEngineSettings() {
     progress: parakeetSetupProgress,
     error: parakeetEngineOperationError,
     formatBytes,
+    isStoreBuild,
   });
 
   if (whisperCard) whisperCard.classList.toggle('is-active', activeEngine === 'whisper');
@@ -8999,6 +9074,58 @@ function renderTranscriptionEngineSettings() {
     const storedModelName = [...modelSelect.options]
       .find((option) => option.value === whisper.modelSize)?.textContent || 'Small';
     whisperSummary.textContent = `${storedLanguageName} · ${storedModelName}`;
+  }
+  const whisperModelStatusText = document.getElementById('whisper-model-status-text');
+  const whisperModelError = document.getElementById('whisper-model-operation-error');
+  const whisperModelActions = document.getElementById('whisper-model-actions');
+  const whisperModelDownloadBtn = document.getElementById('whisper-model-download-btn');
+  const whisperModelRecheckBtn = document.getElementById('whisper-model-recheck-btn');
+  if (whisperModelStatusText || whisperModelActions) {
+    const selectedModelSize = whisper.modelSize || 'small';
+    const selectedModelLabel = (typeof modelSelect !== 'undefined' && modelSelect && modelSelect.options)
+      ? ([...modelSelect.options].find((option) => option.value === selectedModelSize)?.textContent || selectedModelSize)
+      : selectedModelSize;
+    const downloadedState = typeof whisperModelDownloaded !== 'undefined'
+      && typeof whisperModelCheckedSize !== 'undefined'
+      && whisperModelCheckedSize === selectedModelSize
+      ? whisperModelDownloaded
+      : null;
+    const whisperBusy = typeof whisperModelSetupBusy !== 'undefined' && Boolean(whisperModelSetupBusy);
+    const whisperErrorText = typeof whisperModelOperationError !== 'undefined' ? whisperModelOperationError : '';
+
+    if (whisperModelError) {
+      whisperModelError.textContent = whisperErrorText;
+      whisperModelError.hidden = !whisperErrorText;
+    }
+    if (whisperModelStatusText) {
+      if (whisperBusy) {
+        whisperModelStatusText.hidden = false;
+        whisperModelStatusText.textContent = `Downloading Whisper ${selectedModelLabel} model…`;
+      } else if (downloadedState === true) {
+        whisperModelStatusText.hidden = false;
+        whisperModelStatusText.textContent = `Whisper ${selectedModelLabel} model is ready on this device.`;
+      } else if (downloadedState === false) {
+        whisperModelStatusText.hidden = false;
+        whisperModelStatusText.textContent = `Whisper ${selectedModelLabel} model is not downloaded yet. Download it to transcribe recordings with Whisper.`;
+      } else {
+        whisperModelStatusText.hidden = true;
+        whisperModelStatusText.textContent = '';
+      }
+    }
+    if (whisperModelActions) {
+      const showActions = whisperBusy || downloadedState === false || Boolean(whisperErrorText);
+      whisperModelActions.hidden = !showActions;
+    }
+    if (whisperModelDownloadBtn) {
+      whisperModelDownloadBtn.hidden = downloadedState === true && !whisperBusy;
+      whisperModelDownloadBtn.disabled = whisperBusy;
+      whisperModelDownloadBtn.textContent = whisperBusy
+        ? 'Downloading…'
+        : `Download ${selectedModelLabel} model`;
+    }
+    if (whisperModelRecheckBtn) {
+      whisperModelRecheckBtn.disabled = whisperBusy;
+    }
   }
 
   if (parakeetBadge) {
@@ -9034,9 +9161,12 @@ function renderTranscriptionEngineSettings() {
 
   if (downloadSize) {
     downloadSize.hidden = view.state !== 'not-installed' || view.downloadBytes == null;
+    const runtimeBundled = Boolean(view.runtimeBundled || isStoreBuild);
     downloadSize.textContent = view.downloadBytes == null
       ? ''
-      : `Model and runtime download: ${formatBytes(view.downloadBytes)} total.`;
+      : (runtimeBundled
+        ? `Model download: ${formatBytes(view.downloadBytes)} (runtime included with app).`
+        : `Model and runtime download: ${formatBytes(view.downloadBytes)} total.`);
   }
 
   const actions = new Set(view.actions);
@@ -9066,7 +9196,68 @@ const ACTIVE_PARAKEET_UI_STATES = new Set([
   'downloading', 'verifying', 'waiting-for-validation', 'validating',
 ]);
 
+async function refreshWhisperModelStatus() {
+  const modelSize = transcriptionEnginePreferences?.whisper?.modelSize || 'small';
+  if (typeof window?.electronAPI?.checkModelDownloaded !== 'function') {
+    return null;
+  }
+  const epoch = typeof whisperModelCheckEpoch !== 'undefined'
+    ? (whisperModelCheckEpoch += 1)
+    : 0;
+  try {
+    const result = await window.electronAPI.checkModelDownloaded(modelSize);
+    const currentModelSize = transcriptionEnginePreferences?.whisper?.modelSize || 'small';
+    if ((typeof whisperModelCheckEpoch !== 'undefined' && epoch !== whisperModelCheckEpoch)
+        || currentModelSize !== modelSize) {
+      return null;
+    }
+    whisperModelCheckedSize = modelSize;
+    whisperModelDownloaded = Boolean(result && result.downloaded);
+    whisperModelOperationError = '';
+  } catch (error) {
+    const currentModelSize = transcriptionEnginePreferences?.whisper?.modelSize || 'small';
+    if ((typeof whisperModelCheckEpoch !== 'undefined' && epoch !== whisperModelCheckEpoch)
+        || currentModelSize !== modelSize) {
+      return null;
+    }
+    whisperModelCheckedSize = modelSize;
+    whisperModelDownloaded = null;
+    whisperModelOperationError = (error && error.message) || 'Could not check Whisper model status.';
+  }
+  renderTranscriptionEngineSettings();
+  return whisperModelDownloaded;
+}
+
+async function downloadSelectedWhisperModel() {
+  if (whisperModelSetupBusy) return;
+  const modelSize = transcriptionEnginePreferences?.whisper?.modelSize || 'small';
+  whisperModelSetupBusy = true;
+  whisperModelOperationError = '';
+  renderTranscriptionEngineSettings();
+  let operationError = '';
+  try {
+    await showFirstTimeSetup(modelSize, { rethrowOnError: true });
+  } catch (error) {
+    if (error && error.canceled === true) {
+      operationError = 'Download cancelled. You can try again when ready.';
+    } else {
+      operationError = (error && error.message) || 'Could not download the Whisper model.';
+    }
+  } finally {
+    whisperModelSetupBusy = false;
+    await refreshWhisperModelStatus();
+    if (operationError) {
+      whisperModelOperationError = operationError;
+      renderTranscriptionEngineSettings();
+    }
+  }
+}
+
 async function refreshTranscriptionEngineStatus() {
+  if (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode === null && typeof getCachedDistributionMode === 'function') {
+    await getCachedDistributionMode();
+  }
+  void refreshWhisperModelStatus();
   if (parakeetEngineSettingsBusy) return parakeetEngineStatus;
   parakeetEngineStatus = null;
   parakeetEngineOperationError = '';
@@ -9200,8 +9391,14 @@ async function validateParakeetEngine() {
 
 async function removeParakeetEngine() {
   if (parakeetEngineSettingsBusy) return;
+  const isStoreBuild = Boolean(
+    parakeetEngineStatus?.bundledRuntime
+    || (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild),
+  );
   const confirmed = confirm(
-    'Remove Parakeet and its GPU runtime from this device? Your recordings and Whisper models will be kept. If Parakeet is active, turn off Use Parakeet to switch back to Whisper.',
+    isStoreBuild
+      ? 'Remove the downloaded Parakeet model from this device? Your recordings and Whisper models will be kept. If Parakeet is active, turn off Use Parakeet to switch back to Whisper.'
+      : 'Remove Parakeet and its GPU runtime from this device? Your recordings and Whisper models will be kept. If Parakeet is active, turn off Use Parakeet to switch back to Whisper.',
   );
   if (!confirmed) return;
 
@@ -9264,6 +9461,12 @@ function setupTranscriptionEngineSettings() {
   });
   document.getElementById('parakeet-remove-btn')?.addEventListener('click', () => {
     void removeParakeetEngine();
+  });
+  document.getElementById('whisper-model-download-btn')?.addEventListener('click', () => {
+    void downloadSelectedWhisperModel();
+  });
+  document.getElementById('whisper-model-recheck-btn')?.addEventListener('click', () => {
+    void refreshWhisperModelStatus();
   });
   if (typeof window.electronAPI.onTranscriptionEngineSetupProgress === 'function') {
     registerCleanup(window.electronAPI.onTranscriptionEngineSetupProgress(handleParakeetSetupProgress));
@@ -9354,10 +9557,13 @@ async function getCachedDistributionMode() {
   if (!distributionModePromise) {
     distributionModePromise = Promise.resolve(window.electronAPI.getDistributionMode())
       .then((mode) => {
-        cachedDistributionMode = mode;
-        return mode;
+        if (mode && typeof mode === 'object') {
+          cachedDistributionMode = mode;
+          return mode;
+        }
+        return { distributionMode: 'unknown', isStoreBuild: false, allowsRuntimeCodeDownload: false, allowsSelfUpdate: false };
       })
-      .catch(() => ({ distributionMode: 'direct', isStoreBuild: false, allowsRuntimeCodeDownload: true, allowsSelfUpdate: true }))
+      .catch(() => ({ distributionMode: 'unknown', isStoreBuild: false, allowsRuntimeCodeDownload: false, allowsSelfUpdate: false }))
       .finally(() => {
         distributionModePromise = null;
       });

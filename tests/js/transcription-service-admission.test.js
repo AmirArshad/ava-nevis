@@ -2127,3 +2127,171 @@ test('cancelled guided transcription does not resurrect removed queue job or spa
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('missing Whisper cache under AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY classifies to WHISPER_MODEL_NOT_DOWNLOADED without downloading', async () => {
+  const fs = require('node:fs');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-whisper-missing-'));
+  try {
+    const audioPath = path.join(tmpDir, 'recordings', 'missing-model.opus');
+    fs.mkdirSync(path.dirname(audioPath), { recursive: true });
+    fs.writeFileSync(audioPath, 'audio');
+    const seenEnvs = [];
+    const immediateQueue = createAsyncActionQueue();
+    const harness = createServiceHarness({
+      os: { ...os, homedir: () => tmpDir },
+      enqueueAiComputeAction: (action) => immediateQueue.enqueue(action),
+      spawnTrackedPython: (_args, options) => {
+        seenEnvs.push(options.env);
+        const child = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        queueMicrotask(() => {
+          child.stderr.emit('data', Buffer.from(
+            'huggingface_hub.errors.LocalEntryNotFoundError: An error happened while trying to locate the files on the Hub and we cannot find the requested files in the local cache.\n',
+          ));
+          child.emit('close', 1);
+        });
+        return child;
+      },
+    });
+    const handlers = registerHandlers(harness);
+    await assert.rejects(
+      handlers['transcribe-audio']({}, {
+        audioFile: audioPath,
+        language: 'en',
+        modelSize: 'small',
+      }),
+      (error) => (
+        error
+        && error.code === 'WHISPER_MODEL_NOT_DOWNLOADED'
+        && /Whisper small model is not downloaded\. Download it in Settings/i.test(error.message)
+      ),
+    );
+    assert.equal(seenEnvs.length, 1);
+    assert.equal(seenEnvs[0].AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY, '1');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('missing Whisper cache during guided transcription classifies WHISPER_MODEL_NOT_DOWNLOADED and does not fall back to standard transcription', async () => {
+  const fs = require('node:fs');
+  const { runGuidedTranscriptionProcess } = require('../../src/main-process/transcription-runtime-helpers');
+  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+
+  // 1. Direct helper check
+  const directChild = new EventEmitter();
+  directChild.stdout = new EventEmitter();
+  directChild.stderr = new EventEmitter();
+  directChild.stdin = new EventEmitter();
+  directChild.stdin.end = () => {};
+  const directPromise = runGuidedTranscriptionProcess({
+    spawnProcess: () => directChild,
+    args: ['-m', 'diarization.guided_transcription'],
+    cwd: os.tmpdir(),
+    env: {},
+    finalTranscriptPath: path.join(os.tmpdir(), 'final.md'),
+    tempTranscriptPath: path.join(os.tmpdir(), 'temp.md'),
+    modelSize: 'medium',
+    fsPromises: { rm: async () => {} },
+    isModelCached: () => false,
+  });
+  queueMicrotask(() => {
+    directChild.stderr.emit('data', Buffer.from(
+      'ERROR: Whisper model cache is incomplete. Download the selected model in Settings, then retry transcription.\n',
+    ));
+    directChild.emit('close', 1);
+  });
+  await assert.rejects(directPromise, (err) => err && err.code === 'WHISPER_MODEL_NOT_DOWNLOADED');
+
+  // 2. Full job check: guided transcription fails with missing cache -> must NOT spawn normal fallback
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-guided-missing-cache-'));
+  try {
+    const audioFile = path.join(tmpDir, 'meeting.opus');
+    const transcriptPath = path.join(tmpDir, 'meeting.md');
+    fs.writeFileSync(audioFile, 'audio');
+    const request = resolveTranscriptionRequest({ engine: 'whisper', language: 'en', modelSize: 'small' }, {
+      platform: process.platform, arch: process.arch,
+    }).request;
+    const meeting = {
+      id: 'meeting_guided_missing',
+      audioPath: audioFile,
+      transcriptPath,
+      transcriptionStatus: 'pending',
+      transcriptionRequest: { ...request },
+      title: 'Guided Missing Cache Test',
+    };
+
+    let spawnedStandardFallback = false;
+    const progressMessages = [];
+    const failedUpdates = [];
+    const immediateQueue = createAsyncActionQueue();
+    const harness = createServiceHarness({
+      fs,
+      os: { ...os, homedir: () => tmpDir },
+      app: { getPath: () => tmpDir, isPackaged: false },
+      getRecordingsDir: () => tmpDir,
+      enqueueAiComputeAction: (action) => immediateQueue.enqueue(action),
+      sendToRenderer: (channel, payload) => {
+        if (channel === 'transcription-progress') progressMessages.push(String(payload));
+      },
+      failTranscriptionAttempt: async (_meetingId, attemptId, errorMessage) => {
+        failedUpdates.push({ attemptId, errorMessage });
+      },
+      checkAiAddonSetupStatus: async () => ({
+        features: {
+          diarization: {
+            status: 'ready',
+            setupComplete: true,
+            engine: 'speakrs',
+            modelId: 'speakrs-community1-vbx',
+            modelRef: 'speakrs-community1-vbx',
+            requiredDevice: 'cuda',
+          },
+        },
+      }),
+      spawnTrackedPython: (args) => {
+        const child = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        child.stdin = new EventEmitter();
+        child.stdin.end = () => {};
+        queueMicrotask(() => {
+          if (args[0] === 'meeting_manager') {
+            child.stdout.emit('data', Buffer.from(JSON.stringify(meeting)));
+            child.emit('close', 0);
+          } else if (args.includes('diarization.guided_transcription')) {
+            child.stderr.emit('data', Buffer.from(
+              'ERROR: Whisper model cache is incomplete. Download the selected model in Settings, then retry transcription.\n',
+            ));
+            child.emit('close', 1);
+          } else {
+            spawnedStandardFallback = true;
+            child.emit('close', 1);
+          }
+        });
+        return child;
+      },
+    });
+
+    await assert.rejects(
+      harness.service.admitMeetingTranscriptionJob({
+        meetingId: meeting.id,
+        language: 'en',
+        modelSize: 'small',
+        request,
+      }),
+      (err) => err && err.code === 'WHISPER_MODEL_NOT_DOWNLOADED',
+    );
+
+    assert.equal(spawnedStandardFallback, false);
+    assert.equal(
+      progressMessages.some((msg) => /retrying with standard transcription/i.test(msg)),
+      false,
+    );
+    assert.equal(failedUpdates.length, 1);
+    assert.equal(failedUpdates[0].errorMessage, 'WHISPER_MODEL_NOT_DOWNLOADED');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

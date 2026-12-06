@@ -529,9 +529,12 @@ test('Summaries & Chat in store mode forbids llama.cpp downloads/extraction, ver
     assert.equal(downloadedUrls[0], baseArtifact.downloadUrl);
     assert.equal(statusAfterSetup.features.summary.setupComplete, true);
     assert.equal(statusAfterSetup.features.summary.runtimeCache.bundledRuntime, true);
+    assert.equal(statusAfterSetup.features.summary.storage.bundledRuntime, true);
+    assert.equal(statusAfterSetup.features.summary.storage.estimatedRuntimeBytes, 0);
     assert.equal(statusAfterSetup.summaryLibrary.sharedRuntimeBytes, 0);
     const libEntry = statusAfterSetup.summaryLibrary.models.find((m) => m.modelId === modelId);
     assert.equal(libEntry.runtimeDownloadBytes, 0);
+    assert.equal(libEntry.runtimeBundled, true);
     assert.equal(libEntry.reclaimableBytes, fakeGgufBytes.length);
 
     // 5. removeSummaryModel removes ONLY userData .gguf weights and leaves bundled runtime intact!

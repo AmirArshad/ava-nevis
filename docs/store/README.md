@@ -21,6 +21,7 @@ This directory tracks operational prerequisites, packaging metadata templates, a
 ## Store-Specific Files & Checklists
 
 - **Step-by-Step Execution Runbook:** [RUNBOOK.md](RUNBOOK.md) — complete reviewed task specifications (`W1-1`–`W1-3`, `MS-1`–`MS-8`, `LNX-0`–`LNX-6`, `MAC-1`–`MAC-6`).
+- **Distribution Parity Matrix:** [DISTRIBUTION_PARITY_MATRIX.md](DISTRIBUTION_PARITY_MATRIX.md) — factual feature, policy, update, and qualification status across all six direct and store channels.
 - **Microsoft Store Identity Template:** [microsoft-identity.md](microsoft-identity.md) — field mapping and environment variable placeholders for Partner Center MSIX values.
 - **Microsoft Store Submission Draft:** [microsoft-submission.md](microsoft-submission.md) — Partner Center fields, listing copy, and certification notes pending Windows package qualification.
 - **Linux AUR:** [AUR Package Guide](../guides/AUR_PACKAGE_GUIDE.md) and [AUR Packaging & Automation](../initiatives/AUR_PACKAGING_AND_AUTOMATION.md).

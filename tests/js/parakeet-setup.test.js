@@ -1270,11 +1270,23 @@ test('store mode Parakeet setup, compute admission, validation, and removal use 
       distributionMode: storeCaps,
     });
     assert.equal(removed.status, 'not-installed');
+    assert.equal(removed.bundledRuntime, true);
     assert.equal(fs.existsSync(modelDir(root, lock.model.revision)), false);
     assert.equal(fs.existsSync(vadDir(root, lock.vad.revision)), false);
     assert.equal(fs.existsSync(deviceFile), false);
     assert.equal(fs.existsSync(bundledFile), true);
     assert.equal(fs.readFileSync(bundledFile, 'utf8'), 'bundled-ort');
+
+    // Unsupported platform status in Store mode still carries bundledRuntime: true
+    const unsupportedStore = getStatus({
+      userDataDir: root,
+      platform: 'freebsd',
+      arch: 'x64',
+      distributionMode: storeCaps,
+      resourcesPath: resourcesRoot,
+    });
+    assert.equal(unsupportedStore.status, 'unsupported');
+    assert.equal(unsupportedStore.bundledRuntime, true);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(resourcesRoot, { recursive: true, force: true });

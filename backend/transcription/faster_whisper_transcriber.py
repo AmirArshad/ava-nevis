@@ -143,6 +143,30 @@ def whisper_model_supports_download_root(whisper_model_cls: Any) -> bool:
     return "download_root" in parameters or any(parameter.kind == Parameter.VAR_KEYWORD for parameter in parameters.values())
 
 
+def _is_missing_local_model_error(error: Optional[BaseException]) -> bool:
+    """Return True when faster-whisper failed because local model weights are absent."""
+    seen: set[int] = set()
+    stack: list[Optional[BaseException]] = [error]
+    while stack:
+        current = stack.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        text = str(current or "")
+        name = type(current).__name__
+        lower = text.lower()
+        if (
+            name == "LocalEntryNotFoundError"
+            or "LocalEntryNotFoundError" in text
+            or "cannot find the requested files in the local cache" in lower
+            or "whisper model cache is incomplete" in lower
+        ):
+            return True
+        stack.append(getattr(current, "__cause__", None))
+        stack.append(getattr(current, "__context__", None))
+    return False
+
+
 configure_whisper_cuda()
 
 
@@ -377,6 +401,10 @@ class TranscriberService(BaseTranscriber):
             if device == "cuda":
                 print(f"  Using GPU acceleration - transcription will be 4-5x faster!", file=sys.stderr)
         except Exception as e:
+            if local_files_only and _is_missing_local_model_error(e):
+                raise RuntimeError(
+                    "Whisper model cache is incomplete. Download the selected model in Settings, then retry transcription."
+                ) from e
             if linux_cuda_required():
                 raise RuntimeError("Linux CUDA transcription could not load the admitted managed runtime; refusing CPU fallback.") from e
             if managed_cuda_required():

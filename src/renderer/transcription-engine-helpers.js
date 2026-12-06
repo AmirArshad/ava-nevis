@@ -143,8 +143,14 @@
       progress = null,
       error = null,
       formatBytes = formatBytesFallback,
+      isStoreBuild = false,
     } = {}) {
       const sourceStatus = status && typeof status === 'object' ? status : {};
+      const runtimeBundled = Boolean(
+        isStoreBuild === true
+        || sourceStatus.bundledRuntime === true
+        || sourceStatus.runtimeBundled === true,
+      );
       const currentEngine = ENGINE_NAMES.includes(activeEngine) ? activeEngine : 'whisper';
       const phase = String(progress && progress.phase || '').toLowerCase();
       let state = String(sourceStatus.status || 'checking').toLowerCase();
@@ -176,13 +182,19 @@
         checking: 'Checking Parakeet…',
         unsupported: sourceStatus.message || 'Parakeet is not supported on this system.',
         'device-unavailable': 'Compatible GPU not found. Recheck or repair Parakeet to use it.',
-        'not-installed': 'Download the Parakeet model and GPU runtime to use it on this device.',
-        downloading: 'Downloading Parakeet model and GPU runtime…',
+        'not-installed': runtimeBundled
+          ? 'Download the Parakeet model to use it on this device.'
+          : 'Download the Parakeet model and GPU runtime to use it on this device.',
+        downloading: runtimeBundled
+          ? 'Downloading Parakeet model…'
+          : 'Downloading Parakeet model and GPU runtime…',
         verifying: 'Verifying downloaded files…',
         'waiting-for-validation': 'Waiting for current transcription or AI work to finish…',
         validating: 'Testing Parakeet on your GPU…',
         ready: 'Ready. Transcribes English only.',
-        'repair-required': sourceStatus.message || 'Parakeet files are missing or damaged. Run Repair to reinstall them.',
+        'repair-required': sourceStatus.message || (runtimeBundled
+          ? 'Parakeet model files are missing or damaged. Run Repair to re-download the model.'
+          : 'Parakeet files are missing or damaged. Run Repair to reinstall them.'),
         removing: 'Removing Parakeet…',
       };
       if (!Object.hasOwn(statusTexts, state)) {
@@ -237,6 +249,7 @@
         downloadBytes: Number.isFinite(Number(sourceStatus.downloadBytes))
           ? Number(sourceStatus.downloadBytes)
           : null,
+        runtimeBundled,
         activeEngine: currentEngine,
         activeUnavailable,
         actions,

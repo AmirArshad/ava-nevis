@@ -315,3 +315,440 @@ test('Whisper retry dismisses its dialog while the job continues and does not st
   assert.ok(historyLoads > 0);
   assert.equal(selectedMeetings, 0);
 });
+
+test('Store-mode Parakeet download-size copy and removal confirmation omit runtime downloads', async () => {
+  const { buildParakeetSettingsView } = require('../../src/renderer/transcription-engine-helpers');
+  const makeNodes = () => new Map([
+    ['parakeet-engine-row', createNode()],
+    ['use-parakeet-engine-toggle', createNode()],
+    ['parakeet-status-text', createNode()],
+    ['parakeet-download-size', createNode({ hidden: true })],
+  ]);
+
+  // Store mode
+  const storeNodes = makeNodes();
+  const storePrompts = [];
+  const storeCtx = {
+    document: { getElementById: (id) => storeNodes.get(id) || null },
+    transcriptionEnginePreferences: { schemaVersion: 1, activeEngine: 'whisper', whisper: { language: 'en', modelSize: 'small' } },
+    parakeetEngineStatus: { status: 'not-installed', downloadBytes: 123456, bundledRuntime: true },
+    parakeetEngineOperation: null,
+    parakeetSetupProgress: null,
+    parakeetEngineOperationError: '',
+    parakeetEngineSettingsBusy: false,
+    parakeetSetupCancelRequested: false,
+    cachedDistributionMode: { distributionMode: 'store', isStoreBuild: true },
+    formatBytes: (bytes) => `${bytes} B`,
+    ACTIVE_PARAKEET_UI_STATES: new Set(['downloading', 'verifying', 'waiting-for-validation', 'validating']),
+    buildParakeetSettingsView,
+    confirm: (msg) => { storePrompts.push(msg); return false; },
+  };
+  vm.createContext(storeCtx);
+  vm.runInContext([
+    extractBalancedSource(appSource, 'function renderTranscriptionEngineSettings() {'),
+    extractBalancedSource(appSource, 'async function removeParakeetEngine() {'),
+  ].join('\n'), storeCtx);
+
+  storeCtx.renderTranscriptionEngineSettings();
+  assert.equal(storeNodes.get('parakeet-download-size').hidden, false);
+  assert.equal(storeNodes.get('parakeet-download-size').textContent, 'Model download: 123456 B (runtime included with app).');
+  assert.equal(storeNodes.get('parakeet-status-text').textContent, 'Download the Parakeet model to use it on this device.');
+
+  await storeCtx.removeParakeetEngine();
+  assert.equal(storePrompts[0], 'Remove the downloaded Parakeet model from this device? Your recordings and Whisper models will be kept. If Parakeet is active, turn off Use Parakeet to switch back to Whisper.');
+
+  // Direct mode preserves original wording
+  const directNodes = makeNodes();
+  const directPrompts = [];
+  const directCtx = {
+    document: { getElementById: (id) => directNodes.get(id) || null },
+    transcriptionEnginePreferences: { schemaVersion: 1, activeEngine: 'whisper', whisper: { language: 'en', modelSize: 'small' } },
+    parakeetEngineStatus: { status: 'not-installed', downloadBytes: 789000 },
+    parakeetEngineOperation: null,
+    parakeetSetupProgress: null,
+    parakeetEngineOperationError: '',
+    parakeetEngineSettingsBusy: false,
+    parakeetSetupCancelRequested: false,
+    cachedDistributionMode: { distributionMode: 'direct', isStoreBuild: false },
+    formatBytes: (bytes) => `${bytes} B`,
+    ACTIVE_PARAKEET_UI_STATES: new Set(['downloading', 'verifying', 'waiting-for-validation', 'validating']),
+    buildParakeetSettingsView,
+    confirm: (msg) => { directPrompts.push(msg); return false; },
+  };
+  vm.createContext(directCtx);
+  vm.runInContext([
+    extractBalancedSource(appSource, 'function renderTranscriptionEngineSettings() {'),
+    extractBalancedSource(appSource, 'async function removeParakeetEngine() {'),
+  ].join('\n'), directCtx);
+
+  directCtx.renderTranscriptionEngineSettings();
+  assert.equal(directNodes.get('parakeet-download-size').textContent, 'Model and runtime download: 789000 B total.');
+  assert.equal(directNodes.get('parakeet-status-text').textContent, 'Download the Parakeet model and GPU runtime to use it on this device.');
+  await directCtx.removeParakeetEngine();
+  assert.equal(directPrompts[0], 'Remove Parakeet and its GPU runtime from this device? Your recordings and Whisper models will be kept. If Parakeet is active, turn off Use Parakeet to switch back to Whisper.');
+});
+
+test('Settings Whisper card exposes download recovery when startup consent was dismissed', async () => {
+  let downloaded = false;
+  const downloadCalls = [];
+  const nodes = new Map([
+    ['parakeet-engine-row', createNode()],
+    ['use-parakeet-engine-toggle', createNode()],
+    ['parakeet-status-text', createNode()],
+    ['whisper-preferences-summary', createNode()],
+    ['whisper-model-status-text', createNode({ hidden: true })],
+    ['whisper-model-operation-error', createNode({ hidden: true })],
+    ['whisper-model-actions', createNode({ hidden: true })],
+    ['whisper-model-download-btn', createNode()],
+    ['whisper-model-recheck-btn', createNode()],
+  ]);
+  const ctx = {
+    document: { getElementById: (id) => nodes.get(id) || null },
+    window: {
+      electronAPI: {
+        checkModelDownloaded: async (modelSize) => ({ downloaded, modelSize }),
+      },
+    },
+    transcriptionEnginePreferences: {
+      schemaVersion: 1,
+      activeEngine: 'whisper',
+      whisper: { language: 'en', modelSize: 'small' },
+    },
+    languageSelect: { options: [{ value: 'en', textContent: 'English' }] },
+    modelSelect: { options: [{ value: 'small', textContent: 'Small' }] },
+    parakeetEngineStatus: { status: 'not-installed' },
+    parakeetEngineOperation: null,
+    parakeetSetupProgress: null,
+    parakeetEngineOperationError: '',
+    parakeetEngineSettingsBusy: false,
+    parakeetSetupCancelRequested: false,
+    whisperModelDownloaded: null,
+    whisperModelCheckedSize: null,
+    whisperModelSetupBusy: false,
+    whisperModelOperationError: '',
+    cachedDistributionMode: { distributionMode: 'store', isStoreBuild: true },
+    ACTIVE_PARAKEET_UI_STATES: new Set(['downloading', 'verifying', 'waiting-for-validation', 'validating']),
+    formatBytes: (bytes) => `${bytes} B`,
+    buildParakeetSettingsView: () => ({
+      state: 'not-installed',
+      activeUnavailable: false,
+      activeEngine: 'whisper',
+      statusLabel: 'Not set up',
+      statusText: 'Download Parakeet',
+      progressText: '',
+      progressPercent: null,
+      downloadBytes: null,
+      runtimeBundled: true,
+      actions: [],
+    }),
+    showFirstTimeSetup: async (modelSize) => {
+      downloadCalls.push(modelSize);
+      downloaded = true;
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext([
+    extractBalancedSource(appSource, 'function renderTranscriptionEngineSettings() {'),
+    extractBalancedSource(appSource, 'async function refreshWhisperModelStatus() {'),
+    extractBalancedSource(appSource, 'async function downloadSelectedWhisperModel() {'),
+  ].join('\n'), ctx);
+
+  await ctx.refreshWhisperModelStatus();
+  assert.equal(nodes.get('whisper-model-status-text').hidden, false);
+  assert.match(nodes.get('whisper-model-status-text').textContent, /not downloaded yet/i);
+  assert.equal(nodes.get('whisper-model-actions').hidden, false);
+  assert.equal(nodes.get('whisper-model-download-btn').hidden, false);
+  assert.equal(nodes.get('whisper-model-download-btn').textContent, 'Download Small model');
+
+  await ctx.downloadSelectedWhisperModel();
+  assert.deepEqual(downloadCalls, ['small']);
+  assert.match(nodes.get('whisper-model-status-text').textContent, /Small model is ready/i);
+  assert.equal(nodes.get('whisper-model-actions').hidden, true);
+});
+
+test('real showFirstTimeSetup + downloadSelectedWhisperModel surfaces failure and cancellation in #whisper-model-operation-error after #ftue-modal closes', async () => {
+  const { updateTranscriptionEnginePreferences } = require('../../src/renderer/transcription-engine-helpers');
+  function createFtueContext(downloadBehavior) {
+    const listeners = new Map();
+    const cancelBtn = createNode();
+    cancelBtn.addEventListener = (event, fn) => listeners.set(event, fn);
+    cancelBtn.removeEventListener = (event, fn) => {
+      if (listeners.get(event) === fn) listeners.delete(event);
+    };
+    cancelBtn.click = () => listeners.get('click')?.();
+
+    const ftueModal = createNode();
+    ftueModal.classList.add('hidden');
+
+    const nodes = new Map([
+      ['ftue-modal', ftueModal],
+      ['ftue-progress-bar', createNode()],
+      ['ftue-progress-text', createNode()],
+      ['ftue-log-output', createNode()],
+      ['ftue-cancel-download-btn', cancelBtn],
+      ['parakeet-engine-row', createNode()],
+      ['use-parakeet-engine-toggle', createNode()],
+      ['parakeet-status-text', createNode()],
+      ['whisper-preferences-summary', createNode()],
+      ['whisper-model-status-text', createNode({ hidden: true })],
+      ['whisper-model-operation-error', createNode({ hidden: true })],
+      ['whisper-model-actions', createNode({ hidden: true })],
+      ['whisper-model-download-btn', createNode()],
+      ['whisper-model-recheck-btn', createNode()],
+    ]);
+
+    let rejectDownload = null;
+    let cancelCalls = 0;
+    const ctx = {
+      document: { getElementById: (id) => nodes.get(id) || null },
+      window: {
+        electronAPI: {
+          checkModelDownloaded: async (modelSize) => ({ downloaded: false, modelSize }),
+          downloadModel: (modelSize) => downloadBehavior({
+            modelSize,
+            cancelBtn,
+            setReject(fn) { rejectDownload = fn; },
+          }),
+          cancelDownloadModel: async () => {
+            cancelCalls += 1;
+            if (rejectDownload) rejectDownload(new Error('Model download cancelled by user'));
+          },
+          onModelDownloadProgress: () => () => {},
+        },
+      },
+      transcriptionEnginePreferences: {
+        schemaVersion: 1,
+        activeEngine: 'whisper',
+        whisper: { language: 'en', modelSize: 'small' },
+      },
+      languageSelect: { options: [{ value: 'en', textContent: 'English' }] },
+      modelSelect: { options: [{ value: 'small', textContent: 'Small' }] },
+      parakeetEngineStatus: { status: 'not-installed' },
+      parakeetEngineOperation: null,
+      parakeetSetupProgress: null,
+      parakeetEngineOperationError: '',
+      parakeetEngineSettingsBusy: false,
+      parakeetSetupCancelRequested: false,
+      whisperModelDownloaded: null,
+      whisperModelCheckedSize: null,
+      whisperModelSetupBusy: false,
+      whisperModelOperationError: '',
+      whisperModelCheckEpoch: 0,
+      isFtueSetupRunning: false,
+      recoveryPromptQueued: false,
+      cachedDistributionMode: { distributionMode: 'store', isStoreBuild: true },
+      ACTIVE_PARAKEET_UI_STATES: new Set(['downloading', 'verifying', 'waiting-for-validation', 'validating']),
+      formatBytes: (bytes) => `${bytes} B`,
+      buildParakeetSettingsView: () => ({
+        state: 'not-installed',
+        activeUnavailable: false,
+        activeEngine: 'whisper',
+        statusLabel: 'Not set up',
+        statusText: 'Download Parakeet',
+        progressText: '',
+        progressPercent: null,
+        downloadBytes: null,
+        runtimeBundled: true,
+        actions: [],
+      }),
+      updateTranscriptionEnginePreferences,
+      registerCleanup: (fn) => fn,
+      addLog: () => {},
+      setTimeout: (fn) => { fn(); return 0; },
+      setInterval: () => 1,
+      clearInterval: () => {},
+    };
+    vm.createContext(ctx);
+    vm.runInContext([
+      extractBalancedSource(appSource, 'async function showFirstTimeSetup('),
+      extractBalancedSource(appSource, 'function renderTranscriptionEngineSettings() {'),
+      extractBalancedSource(appSource, 'async function refreshWhisperModelStatus() {'),
+      extractBalancedSource(appSource, 'async function downloadSelectedWhisperModel() {'),
+    ].join('\n'), ctx);
+    return {
+      ctx,
+      nodes,
+      ftueModal,
+      cancelBtn,
+      getCancelCalls: () => cancelCalls,
+    };
+  }
+
+  // 1. Download error surfaces in #whisper-model-operation-error after #ftue-modal closes
+  const failedHarness = createFtueContext(async () => {
+    throw new Error('Network unreachable while downloading Whisper');
+  });
+  await failedHarness.ctx.downloadSelectedWhisperModel();
+  assert.equal(failedHarness.ftueModal.classList.contains('hidden'), true);
+  assert.equal(failedHarness.ctx.whisperModelSetupBusy, false);
+  assert.equal(failedHarness.ctx.isFtueSetupRunning, false);
+  assert.equal(failedHarness.nodes.get('whisper-model-operation-error').hidden, false);
+  assert.match(failedHarness.nodes.get('whisper-model-operation-error').textContent, /Network unreachable/);
+  assert.equal(failedHarness.nodes.get('whisper-model-actions').hidden, false);
+
+  // 2. User cancel via button surfaces concise cancel message in #whisper-model-operation-error
+  const cancelHarness = createFtueContext(({ setReject }) => new Promise((_resolve, reject) => {
+    setReject(reject);
+    queueMicrotask(() => cancelHarness.cancelBtn.click());
+  }));
+  await cancelHarness.ctx.downloadSelectedWhisperModel();
+  assert.equal(cancelHarness.getCancelCalls(), 1);
+  assert.equal(cancelHarness.ftueModal.classList.contains('hidden'), true);
+  assert.equal(cancelHarness.nodes.get('whisper-model-operation-error').hidden, false);
+  assert.equal(
+    cancelHarness.nodes.get('whisper-model-operation-error').textContent,
+    'Download cancelled. You can try again when ready.',
+  );
+
+  // 3. Concurrent showFirstTimeSetup while modal is open rejects cleanly if rethrowOnError, bails cleanly otherwise
+  cancelHarness.ftueModal.classList.remove('hidden');
+  await assert.rejects(
+    cancelHarness.ctx.showFirstTimeSetup('small', { rethrowOnError: true }),
+    /already in progress/i,
+  );
+  await assert.doesNotReject(cancelHarness.ctx.showFirstTimeSetup('small'));
+});
+
+test('refreshWhisperModelStatus ignores out-of-order stale responses across rapid #model-select switches', async () => {
+  const { updateTranscriptionEnginePreferences } = require('../../src/renderer/transcription-engine-helpers');
+  const deferredByModel = new Map();
+  const nodes = new Map([
+    ['parakeet-engine-row', createNode()],
+    ['use-parakeet-engine-toggle', createNode()],
+    ['parakeet-status-text', createNode()],
+    ['whisper-preferences-summary', createNode()],
+    ['whisper-model-status-text', createNode({ hidden: true })],
+    ['whisper-model-operation-error', createNode({ hidden: true })],
+    ['whisper-model-actions', createNode({ hidden: true })],
+    ['whisper-model-download-btn', createNode()],
+    ['whisper-model-recheck-btn', createNode()],
+  ]);
+
+  const ctx = {
+    document: { getElementById: (id) => nodes.get(id) || null },
+    window: {
+      electronAPI: {
+        checkModelDownloaded: (modelSize) => new Promise((resolve, reject) => {
+          const queue = deferredByModel.get(modelSize) || [];
+          queue.push({ resolve, reject });
+          deferredByModel.set(modelSize, queue);
+        }),
+      },
+    },
+    transcriptionEnginePreferences: {
+      schemaVersion: 1,
+      activeEngine: 'whisper',
+      whisper: { language: 'en', modelSize: 'small' },
+    },
+    languageSelect: { options: [{ value: 'en', textContent: 'English' }] },
+    modelSelect: {
+      options: [
+        { value: 'small', textContent: 'Small' },
+        { value: 'medium', textContent: 'Medium' },
+        { value: 'large-v3', textContent: 'Large v3' },
+      ],
+    },
+    parakeetEngineStatus: { status: 'not-installed' },
+    parakeetEngineOperation: null,
+    parakeetSetupProgress: null,
+    parakeetEngineOperationError: '',
+    parakeetEngineSettingsBusy: false,
+    parakeetSetupCancelRequested: false,
+    whisperModelDownloaded: null,
+    whisperModelCheckedSize: null,
+    whisperModelSetupBusy: false,
+    whisperModelOperationError: '',
+    whisperModelCheckEpoch: 0,
+    cachedDistributionMode: { distributionMode: 'store', isStoreBuild: true },
+    ACTIVE_PARAKEET_UI_STATES: new Set(['downloading', 'verifying', 'waiting-for-validation', 'validating']),
+    formatBytes: (bytes) => `${bytes} B`,
+    buildParakeetSettingsView: () => ({
+      state: 'not-installed',
+      activeUnavailable: false,
+      activeEngine: 'whisper',
+      statusLabel: 'Not set up',
+      statusText: 'Download Parakeet',
+      progressText: '',
+      progressPercent: null,
+      downloadBytes: null,
+      runtimeBundled: true,
+      actions: [],
+    }),
+    updateTranscriptionEnginePreferences,
+    saveTranscriptionEnginePreferences: () => {},
+    syncWhisperPreferencesToControls: () => {},
+    renderRecordingEngineControls: () => {},
+  };
+  vm.createContext(ctx);
+  vm.runInContext([
+    extractBalancedSource(appSource, 'function persistTranscriptionEnginePreferences('),
+    extractBalancedSource(appSource, 'function renderTranscriptionEngineSettings() {'),
+    extractBalancedSource(appSource, 'async function refreshWhisperModelStatus() {'),
+  ].join('\n'), ctx);
+
+  // Switch rapidly: small -> medium -> large-v3
+  ctx.persistTranscriptionEnginePreferences({ whisper: { modelSize: 'medium' } });
+  ctx.persistTranscriptionEnginePreferences({ whisper: { modelSize: 'large-v3' } });
+
+  // Latest selection (large-v3) resolves first as downloaded: true
+  deferredByModel.get('large-v3')[0].resolve({ downloaded: true, modelSize: 'large-v3' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(ctx.whisperModelCheckedSize, 'large-v3');
+  assert.equal(ctx.whisperModelDownloaded, true);
+  assert.match(nodes.get('whisper-model-status-text').textContent, /Large v3 model is ready/i);
+
+  // Stale medium response resolves/rejects late -> must be ignored completely
+  deferredByModel.get('medium')[0].reject(new Error('stale medium check failed'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(ctx.whisperModelCheckedSize, 'large-v3');
+  assert.equal(ctx.whisperModelDownloaded, true);
+  assert.equal(ctx.whisperModelOperationError, '');
+  assert.equal(nodes.get('whisper-model-operation-error').hidden, true);
+});
+
+test('getCachedDistributionMode does not cache direct fallback on IPC rejection and preserves missing-API fallback', async () => {
+  let calls = 0;
+  let shouldReject = true;
+  const ctx = {
+    cachedDistributionMode: null,
+    distributionModePromise: null,
+    window: {
+      electronAPI: {
+        getDistributionMode: async () => {
+          calls += 1;
+          if (shouldReject) {
+            throw new Error('IPC failed');
+          }
+          return { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false, allowsSelfUpdate: false };
+        },
+      },
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(extractBalancedSource(appSource, 'async function getCachedDistributionMode() {'), ctx);
+
+  const rejectedResult = await ctx.getCachedDistributionMode();
+  assert.equal(calls, 1);
+  assert.equal(ctx.cachedDistributionMode, null);
+  assert.equal(rejectedResult.distributionMode, 'unknown');
+  assert.equal(rejectedResult.allowsRuntimeCodeDownload, false);
+  assert.equal(rejectedResult.allowsSelfUpdate, false);
+
+  shouldReject = false;
+  const recovered = await ctx.getCachedDistributionMode();
+  assert.equal(calls, 2);
+  assert.equal(recovered.distributionMode, 'store');
+  assert.equal(ctx.cachedDistributionMode.isStoreBuild, true);
+
+  // Missing API preserves dev/test fallback
+  const noApiCtx = {
+    cachedDistributionMode: null,
+    distributionModePromise: null,
+    window: {},
+  };
+  vm.createContext(noApiCtx);
+  vm.runInContext(extractBalancedSource(appSource, 'async function getCachedDistributionMode() {'), noApiCtx);
+  const noApiResult = await noApiCtx.getCachedDistributionMode();
+  assert.equal(noApiResult.distributionMode, 'direct');
+  assert.equal(noApiResult.allowsRuntimeCodeDownload, true);
+});

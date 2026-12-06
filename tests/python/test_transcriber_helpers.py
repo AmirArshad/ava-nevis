@@ -1342,3 +1342,63 @@ def test_mlx_transcriber_writes_hash_bound_captions_sidecar_with_pre_merge_cues(
     payload = json.loads(captions_json.read_text(encoding='utf-8'))
     expected_hash = hash_transcript_text(output_md.read_text(encoding='utf-8'))
     assert validate_captions_payload(payload, expected_transcript_hash=expected_hash, require_non_empty=True) == (True, None)
+
+
+def test_faster_whisper_local_files_only_missing_cache_fails_cleanly_without_cpu_retry(monkeypatch):
+    monkeypatch.setattr(fw_transcriber.sys, 'platform', 'darwin')
+    service = TranscriberService(model_size='small', device='cuda', compute_type='float16')
+    calls = {'n': 0}
+
+    class LocalEntryNotFoundError(Exception):
+        pass
+
+    def fake_create(_WhisperModel, *, device, compute_type, local_files_only):
+        calls['n'] += 1
+        assert local_files_only is True
+        raise LocalEntryNotFoundError('cannot find the requested files in the local cache')
+
+    monkeypatch.setitem(__import__('sys').modules, 'faster_whisper', types.SimpleNamespace(WhisperModel=object))
+    monkeypatch.setattr(service, '_create_whisper_model', fake_create)
+    monkeypatch.setattr(service, '_should_use_local_files_only', lambda: True)
+
+    with pytest.raises(RuntimeError, match='Whisper model cache is incomplete'):
+        service._load_model_internal()
+    assert calls['n'] == 1
+
+
+def test_is_missing_local_model_error_walks_cause_context_and_cycles(monkeypatch):
+    class LocalEntryNotFoundError(Exception):
+        pass
+
+    root = LocalEntryNotFoundError('cannot find the requested files in the local cache')
+    caused = RuntimeError('outer wrapper')
+    caused.__cause__ = root
+    assert fw_transcriber._is_missing_local_model_error(caused) is True
+
+    contextual = RuntimeError('implicit context wrapper')
+    contextual.__context__ = ValueError('Whisper model cache is incomplete')
+    assert fw_transcriber._is_missing_local_model_error(contextual) is True
+
+    # Cycle guard must terminate cleanly without RecursionError
+    cycle_a = RuntimeError('unrelated A')
+    cycle_b = RuntimeError('unrelated B')
+    cycle_a.__cause__ = cycle_b
+    cycle_b.__context__ = cycle_a
+    assert fw_transcriber._is_missing_local_model_error(cycle_a) is False
+
+    # End-to-end _load_model_internal with chained LocalEntryNotFoundError
+    monkeypatch.setattr(fw_transcriber.sys, 'platform', 'darwin')
+    service = TranscriberService(model_size='small', device='cpu', compute_type='int8')
+
+    def raise_chained(_WhisperModel, **_kwargs):
+        try:
+            raise LocalEntryNotFoundError('missing weights')
+        except LocalEntryNotFoundError as exc:
+            raise RuntimeError('model load failed') from exc
+
+    monkeypatch.setitem(__import__('sys').modules, 'faster_whisper', types.SimpleNamespace(WhisperModel=object))
+    monkeypatch.setattr(service, '_create_whisper_model', raise_chained)
+    monkeypatch.setattr(service, '_should_use_local_files_only', lambda: True)
+
+    with pytest.raises(RuntimeError, match='Whisper model cache is incomplete'):
+        service._load_model_internal()

@@ -223,3 +223,52 @@ test('ready activation is explicit and device-unavailable Parakeet keeps recover
   assert.ok(unavailable.actions.includes('use-whisper'));
   assert.ok(unavailable.actions.includes('recheck'));
 });
+
+test('buildParakeetSettingsView switches copy to model-only in Store mode while preserving Direct-mode strings', () => {
+  const { buildParakeetSettingsView } = requireHelpers();
+
+  const directNotInstalled = buildParakeetSettingsView({ status: { status: 'not-installed' } });
+  assert.equal(directNotInstalled.runtimeBundled, false);
+  assert.equal(directNotInstalled.statusText, 'Download the Parakeet model and GPU runtime to use it on this device.');
+
+  const directDownloading = buildParakeetSettingsView({
+    status: { status: 'not-installed' },
+    operation: 'install',
+    progress: { phase: 'downloading' },
+  });
+  assert.equal(directDownloading.runtimeBundled, false);
+  assert.equal(directDownloading.statusText, 'Downloading Parakeet model and GPU runtime…');
+
+  const directRepair = buildParakeetSettingsView({ status: { status: 'repair-required' } });
+  assert.equal(directRepair.runtimeBundled, false);
+  assert.equal(directRepair.statusText, 'Parakeet files are missing or damaged. Run Repair to reinstall them.');
+
+  for (const storeOpts of [
+    { isStoreBuild: true },
+    { status: { bundledRuntime: true } },
+    { status: { runtimeBundled: true } },
+  ]) {
+    const notInstalled = buildParakeetSettingsView({
+      ...storeOpts,
+      status: { ...(storeOpts.status || {}), status: 'not-installed' },
+    });
+    assert.equal(notInstalled.runtimeBundled, true);
+    assert.equal(notInstalled.statusText, 'Download the Parakeet model to use it on this device.');
+
+    const downloading = buildParakeetSettingsView({
+      ...storeOpts,
+      status: { ...(storeOpts.status || {}), status: 'not-installed' },
+      operation: 'install',
+      progress: { phase: 'downloading' },
+    });
+    assert.equal(downloading.runtimeBundled, true);
+    assert.equal(downloading.statusText, 'Downloading Parakeet model…');
+
+    const repair = buildParakeetSettingsView({
+      ...storeOpts,
+      status: { ...(storeOpts.status || {}), status: 'repair-required' },
+    });
+    assert.equal(repair.runtimeBundled, true);
+    assert.equal(repair.statusText, 'Parakeet model files are missing or damaged. Run Repair to re-download the model.');
+  }
+});

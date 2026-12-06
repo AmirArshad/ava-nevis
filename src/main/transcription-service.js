@@ -111,7 +111,10 @@ const {
 } = require('../ai-addon/manifest-store');
 const transcriptionPolicy = require('../transcription-policy');
 const { normalizeTagStrict } = require('../renderer/tag-helpers');
-const { runDiarizationOnlyProcess } = require('../main-process/transcription-runtime-helpers');
+const {
+  buildMissingWhisperModelError,
+  runDiarizationOnlyProcess,
+} = require('../main-process/transcription-runtime-helpers');
 const { mergeCaseInsensitiveEnv } = require('../main-process/windows-cuda-runtime');
 
 /**
@@ -533,6 +536,7 @@ function createTranscriptionService(deps) {
         : spawnTrackedPython,
       args: buildManagedDiarizationGuidedTranscriptionArgs({ ...request, engine: resolvedEngine }),
       env,
+      isModelCached: isTranscriptionModelCached,
       requireCudaDevice: hasWindowsCuda,
     });
   }
@@ -639,6 +643,16 @@ function createTranscriptionService(deps) {
 
         if (code === 0) {
           reject(new Error('Transcription produced no valid output'));
+          return;
+        }
+
+        const missingError = buildMissingWhisperModelError({
+          errorOutput,
+          modelSize,
+          isModelCached: isTranscriptionModelCached,
+        });
+        if (missingError) {
+          reject(missingError);
           return;
         }
 
@@ -2439,7 +2453,8 @@ function createTranscriptionService(deps) {
               } catch (error) {
                 if (error && (error.code === 'TRANSCRIPTION_CANCELLED'
                   || error.code === 'TRANSCRIPTION_DELETED'
-                  || error.code === 'TRANSCRIPTION_QUIT_SKIPPED')) {
+                  || error.code === 'TRANSCRIPTION_QUIT_SKIPPED'
+                  || error.code === 'WHISPER_MODEL_NOT_DOWNLOADED')) {
                   throw error;
                 }
                 throwIfJobBlocked(meetingId, epoch);
