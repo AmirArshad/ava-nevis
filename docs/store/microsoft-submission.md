@@ -1,0 +1,66 @@
+# Microsoft Store submission worksheet — draft
+
+This is draft copy based on the repository. Use it in Partner Center after completing the [MS-8 Windows package audit](RUNBOOK.md#task-ms-8-pre-submission-clean-vm-audit--post-launch-store-badge) and checking each claim against the exact MSIX. See the [Microsoft Partner Center checklist](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/create-app-submission).
+
+## 1. Pricing and availability
+
+- **Price:** Free.
+- **Markets, visibility, availability dates and distribution:** Choose in Partner Center for the intended release; do not assume selections in this draft. Confirm that all selected markets and listing languages are supported by the release.
+
+## 2. Properties
+
+- **Category:** Productivity. Select the closest available subcategory if Partner Center requires one.
+- **Privacy policy:** `https://avanevis.com/privacy`. Verify the live page and submission preview.
+- **Support information and other required properties:** Enter and verify the product's current public support details in Partner Center. Review package capabilities and disclosures against the exact artifact.
+
+## 3. Age ratings
+
+Complete the current Partner Center questionnaire from the actual application and its distributed content. Do not enter an inferred rating. Source-level inputs to evaluate: this is a local audio recording, import, transcription, and optional AI summary/chat tool; users can supply their own audio and text. The repository describes no app account or cloud processing. Inspect the exact package and questionnaire for interactive features, user-generated content, external links, purchases, and any other requested characteristics before answering. The rating authority determines the resulting ratings.
+
+## 4. Packages
+
+- Upload the exact verified **x64 MSIX** intended for release. The current build script targets x64 and sets minimum Windows version **10.0.19041.0** (Windows 10 build 19041); Windows 11 is also a target. Check the generated manifest, architecture and actual compatibility on Windows.
+- Match the package identity, publisher and display name to Partner Center; use the mapping in [microsoft-identity.md](microsoft-identity.md). Confirm the four-part package version ends in `.0`, visual assets, capabilities, signing, package size and upload validation for the actual file.
+- Record an artifact digest with the MS-8 evidence so the package audited is the package uploaded. Resolve any audit or upload failures before submission.
+
+## 5. Store listings
+
+The following is **planned wording**, subject to exact-artifact and listing-preview verification. Verify length limits, screenshots, supported formats and all disclosures before use.
+
+**Short description**
+
+Record, import and transcribe audio locally. Optional NVIDIA GPU acceleration requires compatible NVIDIA software.
+
+**Long description**
+
+Record microphone or desktop audio, or import an audio file, and transcribe it on your Windows 10 or 11 x64 PC. Whisper transcription can run on the CPU. Optional NVIDIA GPU features require a compatible NVIDIA GPU and driver. Summaries & Chat also require a matching CUDA Toolkit. Whisper and Parakeet GPU transcription require CUDA 12 and cuDNN 9. Speakrs speaker identification needs the compatible NVIDIA GPU and driver. The app shows which GPU features are ready.
+
+Transcription requires an initial model download and enough available storage and memory.
+
+Keep recordings and transcripts together in History, search them, and copy or save transcripts. Optional speaker identification, summaries and Chat add more ways to work with recordings. AI models are downloaded when set up; processing takes place on your device.
+
+**Other listing fields:** Supply verified screenshots from the exact package, language, product features, release notes and contact links. Do not use screenshots or feature claims from another distribution without checking Store parity.
+
+## 6. Submission options
+
+Preview the listing with the verified package attached. Choose the publishing hold and notification recipients for the release. Declare the restricted `runFullTrust` capability for the desktop app and describe the bundled recording, media conversion, and local AI subprocesses it supports. Use the final manifest to verify all capability disclosures, including microphone access. [Microsoft submission options](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/manage-submission-options)
+
+## Candidate notes for certification — verify before use
+
+The Store package is designed to bundle its executable runtimes. Certification notes should describe the observed network and file activity on the final package, including the model file types and what starts each download. Disclose the user-installed NVIDIA driver and, where required by the feature, CUDA Toolkit and cuDNN 9. Check the code-loading and external dependency disclosures against Microsoft's policies. [Microsoft Store Policies 10.2.2 and 10.2.4](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies)
+
+The current renderer automatically starts a Whisper model download on first launch when the model is missing. The Store runbook requires explicit action, so the package needs a startup change and a clean-VM check before the certification notes can make that claim.
+
+**Candidate reviewer walkthrough (confirm each screen on the exact package):**
+
+1. On a clean Windows 10/11 x64 machine or VM with no NVIDIA GPU, install and launch the submitted MSIX. Have internet access, adequate storage, and a short, clear speech audio file available.
+2. Complete first-run Whisper setup. Record the actual download prompt, size, and timing in the audit before finalizing this step.
+3. Open **Import audio** from the navigation rail or History and select the sample file. In the dialog choose **Whisper** as the engine, the spoken language and an available Whisper model. Leave the optional recording tag unset.
+4. Select **Import and transcribe**. Wait for processing, then select **Open recording** and open **Transcript**. Confirm recognizable sample speech appears and the imported audio plays. Confirm the original file is unchanged.
+5. Confirm CPU execution and that no GPU setup is needed; record the actual screens and results. If this flow fails or differs, fix the package or update these instructions before providing them to reviewers.
+
+## Evidence still required
+
+- Run the [MS-8 clean-VM audit](RUNBOOK.md#task-ms-8-pre-submission-clean-vm-audit--post-launch-store-badge) on the precise release MSIX: install, import/record, CPU transcription, optional GPU paths, model setup, network/filesystem activity, manifest, uninstall and privacy preview. Include a GPU machine with the applicable driver, Toolkit and cuDNN combinations.
+- Verify first-run model availability, prompts and file types; no-code-download and no-GitHub-updater assertions; app behavior with no GPU; and each backend's actual compatibility. The GPU distinctions above follow the intended MS-5 design and require artifact verification, not a claim that every system will work.
+- Run applicable Windows certification checks, including WACK if required, and resolve findings. A passing local check does not mean Microsoft has certified or accepted the submission.
