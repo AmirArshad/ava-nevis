@@ -49,12 +49,12 @@ Preview the listing with the verified package attached. Choose the publishing ho
 
 The Store package is designed to bundle its executable runtimes. Certification notes should describe the observed network and file activity on the final package, including the model file types and what starts each download. Disclose the user-installed NVIDIA driver and, where required by the feature, CUDA Toolkit and cuDNN 9. Check the code-loading and external dependency disclosures against Microsoft's policies. [Microsoft Store Policies 10.2.2 and 10.2.4](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies)
 
-The current renderer automatically starts a Whisper model download on first launch when the model is missing. The Store runbook requires explicit action, so the package needs a startup change and a clean-VM check before the certification notes can make that claim.
+Store startup asks before downloading a missing Whisper model. Bundled Whisper consumes model weights, configuration and tokenizer data. Verify the prompt and the download contents in the exact Windows package.
 
 **Candidate reviewer walkthrough (confirm each screen on the exact package):**
 
 1. On a clean Windows 10/11 x64 machine or VM with no NVIDIA GPU, install and launch the submitted MSIX. Have internet access, adequate storage, and a short, clear speech audio file available.
-2. Complete first-run Whisper setup. Record the actual download prompt, size, and timing in the audit before finalizing this step.
+2. Accept the Whisper model download prompt and let setup finish. In a separate fresh profile, dismiss the prompt and confirm that the app opens without starting the model download. Record the prompt, size, and timing in the audit.
 3. Open **Import audio** from the navigation rail or History and select the sample file. In the dialog choose **Whisper** as the engine, the spoken language and an available Whisper model. Leave the optional recording tag unset.
 4. Select **Import and transcribe**. Wait for processing, then select **Open recording** and open **Transcript**. Confirm recognizable sample speech appears and the imported audio plays. Confirm the original file is unchanged.
 5. Confirm CPU execution and that no GPU setup is needed; record the actual screens and results. If this flow fails or differs, fix the package or update these instructions before providing them to reviewers.
