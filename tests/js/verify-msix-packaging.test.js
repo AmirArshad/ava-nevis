@@ -1,0 +1,544 @@
+'use strict';
+
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const AdmZip = require('adm-zip');
+
+const {
+  DEFAULT_APPX_ASSETS_DIR,
+  MSIX_REQUIRED_ASSETS,
+  MSIX_TEST_IDENTITY,
+  stageStoreRuntimes,
+  writeStoreDistributionModeFile,
+} = require('../../scripts/build-msix');
+const {
+  runMsixVerify,
+  verifyAppxManifestXml,
+  verifyMsixArchive,
+  verifyUnpackedStoreDir,
+} = require('../../scripts/verify-msix-packaging');
+const {
+  SPEAKRS_VALIDATE_WAV_NAME,
+  getSpeakrsCliBinaryName,
+  writeSpeakrsPackagedIntegrityManifest,
+} = require('../../build/prepare-resources');
+
+const REPO_ROOT = path.resolve(__dirname, '..', '..');
+const VERIFY_SCRIPT = path.join(REPO_ROOT, 'scripts', 'verify-msix-packaging.js');
+
+function writeMinimalPeExecutable(filePath, trailingBytes = Buffer.from('unsigned'), machine = 0x8664) {
+  const header = Buffer.alloc(0x48, 0);
+  header.write('MZ', 0, 'ascii');
+  header.writeUInt32LE(0x40, 0x3c);
+  header.write('PE\0\0', 0x40, 'ascii');
+  header.writeUInt16LE(machine, 0x44);
+  const content = Buffer.concat([header, trailingBytes]);
+  if (filePath) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, content);
+  }
+  return content;
+}
+
+function makeCleanRuntimeSources(rootDir) {
+  const llamaSrc = path.join(rootDir, 'src-llama');
+  const parakeetSrc = path.join(rootDir, 'src-parakeet');
+  fs.mkdirSync(llamaSrc, { recursive: true });
+  fs.mkdirSync(path.join(parakeetSrc, 'onnxruntime', 'capi'), { recursive: true });
+  fs.mkdirSync(path.join(parakeetSrc, 'onnx_asr'), { recursive: true });
+
+  writeMinimalPeExecutable(path.join(llamaSrc, 'llama-cli.exe'), Buffer.from('llama-cli'));
+  writeMinimalPeExecutable(path.join(llamaSrc, 'llama-server.exe'), Buffer.from('llama-server'));
+  writeMinimalPeExecutable(path.join(llamaSrc, 'ggml-cuda.dll'), Buffer.from('ggml-cuda'));
+
+  fs.writeFileSync(path.join(parakeetSrc, 'onnx_asr', '__init__.py'), 'VERSION = "0.12.0"\n', 'utf8');
+  fs.writeFileSync(path.join(parakeetSrc, 'onnxruntime', '__init__.py'), '');
+  writeMinimalPeExecutable(
+    path.join(parakeetSrc, 'onnxruntime', 'capi', 'onnxruntime_pybind11_state.cp313-win_amd64.pyd'),
+    Buffer.from('ort-py'),
+  );
+  return { llamaSrc, parakeetSrc };
+}
+
+function createCleanUnpackedFixture(rootDir) {
+  const unpackedDir = path.join(rootDir, 'win-unpacked');
+  const resourcesDir = path.join(unpackedDir, 'resources');
+  const binDir = path.join(resourcesDir, 'bin');
+
+  writeStoreDistributionModeFile(resourcesDir);
+  writeMinimalPeExecutable(path.join(binDir, getSpeakrsCliBinaryName('win32')), Buffer.from('speakrs-cli'));
+  fs.writeFileSync(path.join(binDir, SPEAKRS_VALIDATE_WAV_NAME), Buffer.from('RIFF-fixture'));
+  writeSpeakrsPackagedIntegrityManifest(binDir, 'win32');
+
+  const firstPartyLoader = path.join(resourcesDir, 'backend', 'transcription', 'nvidia_dll_loader.py');
+  fs.mkdirSync(path.dirname(firstPartyLoader), { recursive: true });
+  fs.copyFileSync(path.join(REPO_ROOT, 'backend', 'transcription', 'nvidia_dll_loader.py'), firstPartyLoader);
+
+  const pythonDir = path.join(resourcesDir, 'python', 'Lib', 'site-packages', 'ctranslate2');
+  fs.mkdirSync(pythonDir, { recursive: true });
+  fs.writeFileSync(path.join(pythonDir, '__init__.py'), '');
+
+  const { llamaSrc, parakeetSrc } = makeCleanRuntimeSources(rootDir);
+  stageStoreRuntimes({
+    stagingRoot: resourcesDir,
+    llamaCppSourceDir: llamaSrc,
+    parakeetSourceDir: parakeetSrc,
+  });
+
+  return { unpackedDir, resourcesDir, binDir };
+}
+
+function buildAppxManifestXml({
+  name = 'ExampleOrg.AvaNevis',
+  publisher = 'CN=11111111-2222-3333-4444-555555555555',
+  publisherDisplayName = 'AvaNevis',
+  version = '0.5.0.0',
+  arch = 'x64',
+  capabilities = ['runFullTrust', 'microphone'],
+  targetDeviceFamily = '<TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />',
+  application = '<Application Id="AvaNevis" Executable="AvaNevis.exe" EntryPoint="Windows.FullTrustApplication" />',
+  extraXml = '',
+} = {}) {
+  const capLines = capabilities.map((cap) => (
+    cap === 'microphone'
+      ? `    <DeviceCapability Name="${cap}" />`
+      : `    <rescap:Capability Name="${cap}" />`
+  )).join('\n');
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities">',
+    `  <Identity Name="${name}" ProcessorArchitecture="${arch}" Publisher="${publisher}" Version="${version}" />`,
+    '  <Properties>',
+    '    <DisplayName>AvaNevis</DisplayName>',
+    `    <PublisherDisplayName>${publisherDisplayName}</PublisherDisplayName>`,
+    '  </Properties>',
+    '  <Dependencies>',
+    targetDeviceFamily ? `    ${targetDeviceFamily}` : '',
+    '  </Dependencies>',
+    '  <Capabilities>',
+    capLines,
+    '  </Capabilities>',
+    '  <Applications>',
+    application ? `    ${application}` : '',
+    '  </Applications>',
+    extraXml,
+    '</Package>',
+    '',
+  ].join('\n');
+}
+
+function writeMsixFromEntries(msixPath, entriesMap) {
+  const zip = new AdmZip();
+  for (const [entryPath, data] of entriesMap.entries()) {
+    zip.addFile(entryPath, Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8'));
+  }
+  zip.writeZip(msixPath);
+}
+
+function createCleanMsixEntries(rootDir, manifestOverrides = {}) {
+  const { unpackedDir } = createCleanUnpackedFixture(rootDir);
+  const entries = new Map();
+  entries.set('AppxManifest.xml', Buffer.from(buildAppxManifestXml(manifestOverrides), 'utf8'));
+
+  for (const spec of MSIX_REQUIRED_ASSETS) {
+    entries.set(
+      `assets/${spec.fileName}`,
+      fs.readFileSync(path.join(DEFAULT_APPX_ASSETS_DIR, spec.fileName)),
+    );
+  }
+
+  const stack = [unpackedDir];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const fullPath = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(fullPath);
+      } else if (entry.isFile()) {
+        const rel = path.relative(unpackedDir, fullPath).split(path.sep).join('/');
+        entries.set(`app/${rel}`, fs.readFileSync(fullPath));
+      }
+    }
+  }
+  return entries;
+}
+
+test('verify-msix-packaging --assets succeeds on repo build/appx and rejects missing flags', () => {
+  const cliResult = spawnSync(process.execPath, [VERIFY_SCRIPT, '--assets'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  });
+  assert.equal(cliResult.status, 0, cliResult.stderr);
+  assert.match(cliResult.stdout, /\[verify-msix\] OK/);
+  assert.match(cliResult.stdout, /"count": 45/);
+
+  assert.throws(() => runMsixVerify({ argv: [] }), { code: 'MSIX_VERIFY_CLI_INVALID' });
+});
+
+test('verifyUnpackedStoreDir passes on clean fixture and fails closed on tampered Speakrs, missing marker, leaked NVIDIA/pip, or tampered first-party loader', () => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-verify-unpacked-'));
+  try {
+    const { unpackedDir, resourcesDir, binDir } = createCleanUnpackedFixture(rootDir);
+    const okReport = verifyUnpackedStoreDir(unpackedDir);
+    assert.equal(okReport.ok, true);
+    assert.equal(okReport.llamaExecutable, 'resources/runtimes/llama-cpp/llama-cli.exe');
+
+    // Tampered speakrs-cli.exe
+    const cliPath = path.join(binDir, getSpeakrsCliBinaryName('win32'));
+    const originalCli = fs.readFileSync(cliPath);
+    writeMinimalPeExecutable(cliPath, Buffer.from('tampered-cli'));
+    assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_SPEAKRS_INTEGRITY_FAILED' });
+    fs.writeFileSync(cliPath, originalCli);
+
+    // Leaked cudnn64_9.dll
+    const cudnnLeak = path.join(resourcesDir, 'python', 'Lib', 'site-packages', 'ctranslate2', 'cudnn64_9.dll');
+    fs.writeFileSync(cudnnLeak, Buffer.from('cudnn-leak'));
+    assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' });
+    fs.rmSync(cudnnLeak);
+
+    // Leaked pip
+    const pipLeak = path.join(resourcesDir, 'python', 'Lib', 'site-packages', 'pip', '__init__.py');
+    fs.mkdirSync(path.dirname(pipLeak), { recursive: true });
+    fs.writeFileSync(pipLeak, '');
+    assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_FORBIDDEN_PIP_PAYLOAD' });
+    fs.rmSync(path.dirname(pipLeak), { recursive: true, force: true });
+
+    // Tampered allowlisted nvidia_dll_loader.py
+    const loaderPath = path.join(resourcesDir, 'backend', 'transcription', 'nvidia_dll_loader.py');
+    const originalLoader = fs.readFileSync(loaderPath);
+    fs.writeFileSync(loaderPath, '# tampered\n');
+    assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' });
+    fs.writeFileSync(loaderPath, originalLoader);
+
+    // Missing distribution-mode.json
+    const markerPath = path.join(resourcesDir, 'distribution-mode.json');
+    fs.rmSync(markerPath);
+    assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_DISTRIBUTION_MARKER_INVALID' });
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('verifyMsixArchive validates clean MSIX and rejects tampered Speakrs, leaked cuDNN/pip, missing marker, bad version, and test identity unless allowed', () => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-verify-msix-'));
+  try {
+    const cleanEntries = createCleanMsixEntries(path.join(rootDir, 'clean'));
+    const cleanMsix = path.join(rootDir, 'clean.msix');
+    writeMsixFromEntries(cleanMsix, cleanEntries);
+
+    const report = verifyMsixArchive(cleanMsix);
+    assert.equal(report.ok, true);
+    assert.equal(report.identityName, 'ExampleOrg.AvaNevis');
+    assert.equal(report.version, '0.5.0.0');
+    assert.equal(report.isTestIdentity, false);
+    assert.equal(report.visualAssetsVerified, 45);
+
+    // CLI --msix check on clean fixture
+    const cliOk = spawnSync(process.execPath, [VERIFY_SCRIPT, '--msix', cleanMsix], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
+    assert.equal(cliOk.status, 0, cliOk.stderr);
+
+    // 1. Test identity rejected by default and accepted only with --allow-test-identity
+    const testEntries = new Map(cleanEntries);
+    testEntries.set('AppxManifest.xml', Buffer.from(buildAppxManifestXml({
+      name: MSIX_TEST_IDENTITY.identityName,
+      publisher: MSIX_TEST_IDENTITY.publisher,
+      publisherDisplayName: MSIX_TEST_IDENTITY.publisherDisplayName,
+    }), 'utf8'));
+    const testMsix = path.join(rootDir, 'test-id.msix');
+    writeMsixFromEntries(testMsix, testEntries);
+    assert.throws(() => verifyMsixArchive(testMsix), { code: 'MSIX_TEST_IDENTITY_FORBIDDEN' });
+    const allowedReport = verifyMsixArchive(testMsix, { allowTestIdentity: true });
+    assert.equal(allowedReport.ok, true);
+    assert.equal(allowedReport.isTestIdentity, true);
+
+    const cliTestAllowed = spawnSync(
+      process.execPath,
+      [VERIFY_SCRIPT, '--msix', testMsix, '--allow-test-identity'],
+      { cwd: REPO_ROOT, encoding: 'utf8' },
+    );
+    assert.equal(cliTestAllowed.status, 0, cliTestAllowed.stderr);
+
+    // 2. Bad 3-part version and non-.0 4-part version fail closed
+    for (const badVersion of ['0.5.0', '0.5.0.1']) {
+      const badVerEntries = new Map(cleanEntries);
+      badVerEntries.set('AppxManifest.xml', Buffer.from(buildAppxManifestXml({ version: badVersion }), 'utf8'));
+      const badVerMsix = path.join(rootDir, `bad-ver-${badVersion}.msix`);
+      writeMsixFromEntries(badVerMsix, badVerEntries);
+      assert.throws(() => verifyMsixArchive(badVerMsix), { code: 'MSIX_MANIFEST_VERSION_INVALID' });
+    }
+
+    // 3. Tampered speakrs-cli.exe inside MSIX fails closed
+    const badSpeakrsEntries = new Map(cleanEntries);
+    badSpeakrsEntries.set('app/resources/bin/speakrs-cli.exe', writeMinimalPeExecutable(null, Buffer.from('evil-speakrs')));
+    const badSpeakrsMsix = path.join(rootDir, 'bad-speakrs.msix');
+    writeMsixFromEntries(badSpeakrsMsix, badSpeakrsEntries);
+    assert.throws(() => verifyMsixArchive(badSpeakrsMsix), { code: 'MSIX_SPEAKRS_INTEGRITY_FAILED' });
+
+    // 4. Leaked cudnn64_9.dll inside MSIX fails closed
+    const cudnnEntries = new Map(cleanEntries);
+    cudnnEntries.set('app/resources/python/Lib/site-packages/ctranslate2/cudnn64_9.dll', Buffer.from('cudnn'));
+    const cudnnMsix = path.join(rootDir, 'cudnn.msix');
+    writeMsixFromEntries(cudnnMsix, cudnnEntries);
+    assert.throws(() => verifyMsixArchive(cudnnMsix), { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' });
+
+    // 5. Leaked pip inside MSIX fails closed
+    const pipEntries = new Map(cleanEntries);
+    pipEntries.set('app/resources/python/Scripts/pip.exe', Buffer.from('pip'));
+    const pipMsix = path.join(rootDir, 'pip.msix');
+    writeMsixFromEntries(pipMsix, pipEntries);
+    assert.throws(() => verifyMsixArchive(pipMsix), { code: 'MSIX_FORBIDDEN_PIP_PAYLOAD' });
+
+    // 6. Tampered allowlisted nvidia_dll_loader.py inside MSIX fails closed
+    const tamperedLoaderEntries = new Map(cleanEntries);
+    tamperedLoaderEntries.set('app/resources/backend/transcription/nvidia_dll_loader.py', Buffer.from('# tampered'));
+    const tamperedLoaderMsix = path.join(rootDir, 'tampered-loader.msix');
+    writeMsixFromEntries(tamperedLoaderMsix, tamperedLoaderEntries);
+    assert.throws(() => verifyMsixArchive(tamperedLoaderMsix), { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' });
+
+    // 7. Missing distribution-mode.json inside MSIX fails closed
+    const noMarkerEntries = new Map(cleanEntries);
+    noMarkerEntries.delete('app/resources/distribution-mode.json');
+    const noMarkerMsix = path.join(rootDir, 'no-marker.msix');
+    writeMsixFromEntries(noMarkerMsix, noMarkerEntries);
+    assert.throws(() => verifyMsixArchive(noMarkerMsix), { code: 'MSIX_DISTRIBUTION_MARKER_INVALID' });
+
+    // 8. Missing capability or foreign cp311 in Parakeet fails closed
+    assert.throws(
+      () => verifyAppxManifestXml(buildAppxManifestXml({ capabilities: ['runFullTrust'] })),
+      { code: 'MSIX_MANIFEST_CAPABILITY_MISSING' },
+    );
+    const abiEntries = new Map(cleanEntries);
+    abiEntries.set(
+      'app/resources/runtimes/parakeet/legacy.cp311-win_amd64.pyd',
+      writeMinimalPeExecutable(null, Buffer.from('cp311')),
+    );
+    const abiMsix = path.join(rootDir, 'abi.msix');
+    writeMsixFromEntries(abiMsix, abiEntries);
+    assert.throws(() => verifyMsixArchive(abiMsix), { code: 'MSIX_PARAKEET_RUNTIME_INVALID' });
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('verifyUnpackedStoreDir rejects symlinks along or inside checked resource roots', () => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-verify-symlink-'));
+  try {
+    const { unpackedDir } = createCleanUnpackedFixture(rootDir);
+    const targets = [
+      path.join(unpackedDir, 'resources', 'distribution-mode.json'),
+      path.join(unpackedDir, 'resources', 'bin', 'speakrs-integrity.json'),
+      path.join(unpackedDir, 'resources', 'bin', 'speakrs-cli.exe'),
+      path.join(unpackedDir, 'resources', 'bin'),
+    ];
+    for (const symlinkTarget of targets) {
+      const normalizedTarget = path.resolve(symlinkTarget);
+      const symlinkFs = {
+        ...fs,
+        lstatSync(targetPath, ...rest) {
+          if (path.resolve(targetPath) === normalizedTarget) {
+            return {
+              isSymbolicLink: () => true,
+              isFile: () => false,
+              isDirectory: () => false,
+            };
+          }
+          return fs.lstatSync(targetPath, ...rest);
+        },
+      };
+      assert.throws(
+        () => verifyUnpackedStoreDir(unpackedDir, { fsModule: symlinkFs }),
+        { code: 'MSIX_FORBIDDEN_SYMLINK' },
+      );
+    }
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('verifyMsixArchive rejects unsafe ZIP paths, case-colliding duplicates, symlink attrs, and nested pip wheels', () => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-verify-zip-sec-'));
+  try {
+    const cleanEntries = createCleanMsixEntries(path.join(rootDir, 'clean'));
+
+    // 1. Unsafe ZIP entry paths rejected BEFORE normalization collapses them
+    for (const unsafeName of [
+      './app/extra.txt',
+      'app//extra.txt',
+      'app/./extra.txt',
+      'app/../evil.txt',
+      '..\\evil.txt',
+      'app\\..\\evil.txt',
+      '/app/extra.txt',
+      'C:extra.txt',
+      'C:/app/extra.txt',
+    ]) {
+      const zip = new AdmZip();
+      for (const [entryPath, data] of cleanEntries.entries()) {
+        zip.addFile(entryPath, data);
+      }
+      zip.addFile('placeholder-unsafe-entry.txt', Buffer.from('bad'));
+      const added = zip.getEntries().find((e) => e.entryName === 'placeholder-unsafe-entry.txt');
+      added.entryName = unsafeName;
+      const badPathMsix = path.join(rootDir, `unsafe-${Buffer.from(unsafeName).toString('hex')}.msix`);
+      zip.writeZip(badPathMsix);
+      assert.throws(() => verifyMsixArchive(badPathMsix), { code: 'MSIX_ARCHIVE_INVALID_ENTRY' }, unsafeName);
+    }
+
+    // 2. Case-colliding duplicate ZIP entries
+    for (const duplicateName of ['appxmanifest.xml', 'app/resources/DISTRIBUTION-MODE.JSON']) {
+      const zip = new AdmZip();
+      for (const [entryPath, data] of cleanEntries.entries()) {
+        zip.addFile(entryPath, data);
+      }
+      zip.addFile(duplicateName, Buffer.from('dup'));
+      const dupMsix = path.join(rootDir, `dup-${duplicateName.replace(/[^a-z0-9]/gi, '_')}.msix`);
+      zip.writeZip(dupMsix);
+      assert.throws(() => verifyMsixArchive(dupMsix), { code: 'MSIX_ARCHIVE_INVALID_ENTRY' }, duplicateName);
+    }
+
+    // 3. POSIX symlink external attributes (0o120000)
+    const symZip = new AdmZip();
+    for (const [entryPath, data] of cleanEntries.entries()) {
+      symZip.addFile(entryPath, data);
+    }
+    symZip.addFile('app/resources/link.txt', Buffer.from('../target.txt'));
+    const symEntry = symZip.getEntries().find((e) => e.entryName === 'app/resources/link.txt');
+    symEntry.header.attr = (0o120777 << 16) >>> 0;
+    const symMsix = path.join(rootDir, 'symlink.msix');
+    symZip.writeZip(symMsix);
+    assert.throws(() => verifyMsixArchive(symMsix), { code: 'MSIX_ARCHIVE_SYMLINK_ENTRY' });
+
+    // 4. Nested .whl / .zip smuggling pip/ or pip-*.dist-info/ under python/ or parakeet/
+    for (const [archivePath, memberPath] of [
+      ['app/resources/python/Lib/site-packages/smuggled-1.0-py3-none-any.whl', 'pip/__init__.py'],
+      ['app/resources/python/Lib/site-packages/smuggled-dist.zip', 'pip-24.0.dist-info/METADATA'],
+      ['app/resources/runtimes/parakeet/smuggled.whl', 'ensurepip/__init__.py'],
+    ]) {
+      const inner = new AdmZip();
+      inner.addFile(memberPath, Buffer.from('smuggled'));
+      const nestedEntries = new Map(cleanEntries);
+      nestedEntries.set(archivePath, inner.toBuffer());
+      const nestedMsix = path.join(rootDir, `nested-${path.basename(archivePath)}.msix`);
+      writeMsixFromEntries(nestedMsix, nestedEntries);
+      assert.throws(() => verifyMsixArchive(nestedMsix), { code: 'MSIX_FORBIDDEN_PIP_PAYLOAD' }, `${archivePath}:${memberPath}`);
+    }
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('verifyAppxManifestXml rejects XML comment spoofing, unclosed comments, missing TargetDeviceFamily/Application, and entity-encoded test identity', () => {
+  // Commented <Identity> and <DeviceCapability> must not satisfy requirements or cause false matches
+  const commentedCaps = buildAppxManifestXml({ capabilities: ['runFullTrust'] })
+    .replace('</Capabilities>', '    <!-- <DeviceCapability Name="microphone" /> -->\n  </Capabilities>');
+  assert.throws(() => verifyAppxManifestXml(commentedCaps), { code: 'MSIX_MANIFEST_CAPABILITY_MISSING' });
+
+  const extraCommentedIdentity = buildAppxManifestXml({
+    extraXml: '<!-- <Identity Name="AvaNevis.LocalTest" Publisher="CN=AvaNevisLocalTest" ProcessorArchitecture="x64" Version="0.5.0.0" /> -->',
+  });
+  assert.equal(verifyAppxManifestXml(extraCommentedIdentity).isTestIdentity, false);
+
+  // Duplicate active <Identity>
+  const dupIdentity = buildAppxManifestXml({
+    extraXml: '<Identity Name="ExampleOrg.Other" ProcessorArchitecture="x64" Publisher="CN=11111111-2222-3333-4444-555555555555" Version="0.5.0.0" />',
+  });
+  assert.throws(() => verifyAppxManifestXml(dupIdentity), { code: 'MSIX_MANIFEST_INVALID' });
+
+  // Unclosed comment
+  assert.throws(
+    () => verifyAppxManifestXml(`${buildAppxManifestXml()}\n<!-- unclosed`),
+    { code: 'MSIX_MANIFEST_INVALID' },
+  );
+
+  // Missing or invalid TargetDeviceFamily / Application
+  assert.throws(
+    () => verifyAppxManifestXml(buildAppxManifestXml({ targetDeviceFamily: '' })),
+    { code: 'MSIX_MANIFEST_INVALID' },
+  );
+  assert.throws(
+    () => verifyAppxManifestXml(buildAppxManifestXml({
+      targetDeviceFamily: '<TargetDeviceFamily Name="Windows.Desktop" MinVersion="6.3.0.0" MaxVersionTested="10.0.26100.0" />',
+    })),
+    { code: 'MSIX_MANIFEST_INVALID' },
+  );
+  assert.throws(
+    () => verifyAppxManifestXml(buildAppxManifestXml({ application: '' })),
+    { code: 'MSIX_MANIFEST_INVALID' },
+  );
+  assert.throws(
+    () => verifyAppxManifestXml(buildAppxManifestXml({
+      application: '<Application Id="AvaNevis" Executable="" />',
+    })),
+    { code: 'MSIX_MANIFEST_INVALID' },
+  );
+
+  // Entity-encoded and whitespace/case-varied test identity bypasses
+  const entityTestManifest = buildAppxManifestXml({
+    name: '&#65;vaNevis&#x2e;LocalTest',
+    publisher: '  cn =  AvaNevisLocalTest  ',
+    publisherDisplayName: 'AvaNevis &amp; Other',
+  });
+  assert.throws(() => verifyAppxManifestXml(entityTestManifest), { code: 'MSIX_TEST_IDENTITY_FORBIDDEN' });
+  assert.equal(verifyAppxManifestXml(entityTestManifest, { allowTestIdentity: true }).isTestIdentity, true);
+});
+
+test('verifyMsixArchive enforces case-insensitive runtime matching, ggml-cuda.dll presence, and AMD64 PE checks on all runtime binaries', () => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-verify-runtime-pe-'));
+  try {
+    const cleanEntries = createCleanMsixEntries(path.join(rootDir, 'clean'));
+
+    // 1. Missing ggml-cuda.dll fails closed
+    const noCudaEntries = new Map(cleanEntries);
+    noCudaEntries.delete('app/resources/runtimes/llama-cpp/ggml-cuda.dll');
+    const noCudaMsix = path.join(rootDir, 'no-ggml-cuda.msix');
+    writeMsixFromEntries(noCudaMsix, noCudaEntries);
+    assert.throws(() => verifyMsixArchive(noCudaMsix), { code: 'MSIX_LLAMA_RUNTIME_INVALID' });
+
+    // 2. Non-AMD64 (x86 0x014c) or empty DLL in llama-cpp fails closed
+    const badLlamaDllEntries = new Map(cleanEntries);
+    badLlamaDllEntries.set(
+      'app/resources/runtimes/llama-cpp/ggml-cuda.dll',
+      writeMinimalPeExecutable(null, Buffer.from('x86-dll'), 0x014c),
+    );
+    const badLlamaDllMsix = path.join(rootDir, 'bad-llama-dll.msix');
+    writeMsixFromEntries(badLlamaDllMsix, badLlamaDllEntries);
+    assert.throws(() => verifyMsixArchive(badLlamaDllMsix), { code: 'MSIX_LLAMA_RUNTIME_INVALID' });
+
+    const emptyLlamaDllEntries = new Map(cleanEntries);
+    emptyLlamaDllEntries.set('app/resources/runtimes/llama-cpp/ggml-base.dll', Buffer.alloc(0));
+    const emptyLlamaDllMsix = path.join(rootDir, 'empty-llama-dll.msix');
+    writeMsixFromEntries(emptyLlamaDllMsix, emptyLlamaDllEntries);
+    assert.throws(() => verifyMsixArchive(emptyLlamaDllMsix), { code: 'MSIX_LLAMA_RUNTIME_INVALID' });
+
+    // 3. Non-AMD64 .pyd or empty .dll in parakeet fails closed
+    const badParakeetPydEntries = new Map(cleanEntries);
+    badParakeetPydEntries.set(
+      'app/resources/runtimes/parakeet/onnxruntime/capi/onnxruntime_pybind11_state.cp313-win_amd64.pyd',
+      writeMinimalPeExecutable(null, Buffer.from('arm64-pyd'), 0xaa64),
+    );
+    const badParakeetPydMsix = path.join(rootDir, 'bad-parakeet-pyd.msix');
+    writeMsixFromEntries(badParakeetPydMsix, badParakeetPydEntries);
+    assert.throws(() => verifyMsixArchive(badParakeetPydMsix), { code: 'MSIX_PARAKEET_RUNTIME_INVALID' });
+
+    // 4. Case-insensitive runtime directory casing passes
+    const mixedCaseEntries = new Map();
+    for (const [entryPath, data] of cleanEntries.entries()) {
+      const remapped = entryPath.startsWith('app/resources/runtimes/llama-cpp/')
+        ? entryPath.replace('app/resources/runtimes/llama-cpp/', 'app/resources/runtimes/Llama-Cpp/')
+        : entryPath;
+      mixedCaseEntries.set(remapped, data);
+    }
+    const mixedCaseMsix = path.join(rootDir, 'mixed-case.msix');
+    writeMsixFromEntries(mixedCaseMsix, mixedCaseEntries);
+    assert.equal(verifyMsixArchive(mixedCaseMsix).ok, true);
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});

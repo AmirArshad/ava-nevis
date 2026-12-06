@@ -1218,3 +1218,56 @@ test('Check setup transitions terminal and hides progress bar on notConfigured p
   const errorProgressBox = errorHarness.byId['summary-model-library'].querySelector('.summary-library-card-progress');
   assert.ok(!errorProgressBox || errorProgressBox.hidden === true);
 });
+
+test('Store-mode summaryDownloadConfirmation and updateSummaryFootprint show Runtime: Included with app', () => {
+  const footprintRows = [];
+  const makeFootprintEl = () => ({
+    replaceChildren() { footprintRows.length = 0; },
+    appendChild(child) { footprintRows.push(child.textContent); },
+  });
+  const footprintEl = makeFootprintEl();
+  const ctx = vm.createContext({
+    document: {
+      getElementById: (id) => (id === 'summary-footprint' ? footprintEl : null),
+      createElement: () => ({ textContent: '' }),
+    },
+    clearElement: (el) => el.replaceChildren(),
+    getUnsupportedAiAddonFootprintRows: () => null,
+    aiAddonDownloadState: { summary: { active: false } },
+    cachedDistributionMode: { distributionMode: 'store', isStoreBuild: true },
+    formatBytes: (n) => `${n} B`,
+  });
+  vm.runInContext([
+    source.slice(source.indexOf('function renderFootprintRows('), source.indexOf('function updateAiAddonFootprintWarning(')),
+    source.slice(source.indexOf('function summaryDownloadConfirmation('), source.indexOf('function formatSummaryModelCapabilities(')),
+  ].join('\n'), ctx);
+
+  const confirmStore = ctx.summaryDownloadConfirmation(
+    { modelName: 'Gemma 4 E4B', downloadBytes: 100, runtimeDownloadBytes: 0, additionalDownloadBytes: 100, peakFreeBytes: 100, runtimeBundled: true },
+    { availableBytes: 500 },
+  );
+  assert.match(confirmStore, /Model download: 100 B/);
+  assert.match(confirmStore, /Runtime: Included with app/);
+  assert.equal(confirmStore.includes('Runtime download:'), false);
+
+  ctx.updateSummaryFootprint({
+    artifact: { label: 'Gemma 4 E4B', acceleration: 'cuda' },
+    runtimeCache: { bundledRuntime: true },
+    storage: { estimatedModelBytes: 100, estimatedRuntimeBytes: 0, installedBytes: 0, estimatedInstalledBytes: 100, bundledRuntime: true },
+  });
+  assert.ok(footprintRows.includes('Runtime: Included with app'));
+  assert.equal(footprintRows.some((line) => line.startsWith('Runtime download:')), false);
+
+  // Direct mode keeps Runtime download
+  ctx.cachedDistributionMode = { distributionMode: 'direct', isStoreBuild: false };
+  const confirmDirect = ctx.summaryDownloadConfirmation(
+    { modelName: 'Gemma 4 E4B', downloadBytes: 100, runtimeDownloadBytes: 50, additionalDownloadBytes: 150, peakFreeBytes: 200 },
+    { availableBytes: 500 },
+  );
+  assert.match(confirmDirect, /Runtime download: 50 B/);
+  ctx.updateSummaryFootprint({
+    artifact: { label: 'Gemma 4 E4B', acceleration: 'cuda' },
+    storage: { estimatedModelBytes: 100, estimatedRuntimeBytes: 50, installedBytes: 0, estimatedInstalledBytes: 150 },
+  });
+  assert.ok(footprintRows.includes('Runtime download: 50 B'));
+});

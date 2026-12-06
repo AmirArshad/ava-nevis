@@ -232,6 +232,22 @@ function buildGuidedTranscriptTempPath({ finalTranscriptPath, now = Date.now() }
   return path.join(parsedPath.dir || '.', `.${parsedPath.name || 'meeting'}.guided.${now}.tmp.md`);
 }
 
+const MISSING_WHISPER_MODEL_ERROR_RE = /LocalEntryNotFoundError|cannot find the requested files in the local cache|Whisper model cache is incomplete/i;
+
+function buildMissingWhisperModelError({ errorOutput, modelSize, isModelCached } = {}) {
+  if (!MISSING_WHISPER_MODEL_ERROR_RE.test(String(errorOutput || ''))) {
+    return null;
+  }
+  if (typeof isModelCached === 'function' && isModelCached(modelSize)) {
+    return null;
+  }
+  const error = new Error(
+    `Whisper ${modelSize || 'selected'} model is not downloaded. Download it in Settings, then retry transcription.`,
+  );
+  error.code = 'WHISPER_MODEL_NOT_DOWNLOADED';
+  return error;
+}
+
 function runGuidedTranscriptionProcess({
   spawnProcess,
   args,
@@ -245,6 +261,7 @@ function runGuidedTranscriptionProcess({
   summarizeError,
   onProgressLine,
   registerProcess,
+  isModelCached = null,
   stdinJson = null,
   requireCudaDevice = false,
   setTimer = setTimeout,
@@ -349,6 +366,15 @@ function runGuidedTranscriptionProcess({
       }
 
       cleanupTemp();
+      const missingError = buildMissingWhisperModelError({
+        errorOutput,
+        modelSize,
+        isModelCached,
+      });
+      if (missingError) {
+        finish(reject, missingError);
+        return;
+      }
       const reason = typeof summarizeError === 'function' ? summarizeError(errorOutput) : '';
       finish(reject, new Error(reason || (inputError ? 'Could not send speaker turns to guided transcription.' : 'Speaker-guided transcription failed.')));
     });
@@ -368,6 +394,7 @@ module.exports = {
   buildWhisperPreloadArgs,
   buildTranscriberArgs,
   buildGuidedTranscriptTempPath,
+  buildMissingWhisperModelError,
   runDiarizationOnlyProcess,
   runGuidedTranscriptionProcess,
   buildHuggingFaceOfflineEnv,
