@@ -162,7 +162,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
   2. Confirm `build/after-pack.js` preserves `resources/bin/speakrs-integrity.json` raw-byte integrity in the MSIX layout and confirm Electron `app.getPath('userData')` resolves safely under MSIX AppData virtualization.
 - **Implementation:**
   1. Generate required MSIX visual assets under `build/appx/` (`Square44x44Logo`, `Square150x150Logo`, `Wide310x150Logo`, `StoreLogo`, `SplashScreen`, targetsize variants) from the 1024px app icon.
-  2. Add isolated `npm run build:msix` script reading `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`, and `MSIX_PUBLISHER_DISPLAY_NAME` from environment variables (with clear validation errors if unset), four-part version (`0.5.0.0`), bundled trimmed Store runtimes (zero NVIDIA CUDA/cuDNN wheels), and privacy URL `https://avanevis.com/privacy`.
+  2. Add isolated `npm run build:msix` script reading `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`, and `MSIX_PUBLISHER_DISPLAY_NAME` from environment variables (with clear validation errors if unset), four-part version (`0.5.0.0`), and bundled trimmed Store runtimes (zero NVIDIA CUDA/cuDNN wheels). Enter `https://avanevis.com/privacy` in Partner Center.
   3. Confirm `npm run build` (NSIS) remains completely untouched and passes regression checks.
 - **Verification Gate:**
   - Build `.msix`, verify `verify-speakrs-packaging.js` passes, side-load on a clean Windows 11 VM/machine, test with and without CUDA/cuDNN installed, test uninstall, and verify NSIS build still passes.
@@ -185,7 +185,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 - **Pre-Submission Audit (exact `.msix` to upload):**
   1. Fresh install on clean Windows 11 VM (without GPU and with GPU + CUDA/cuDNN).
   2. Inspect network & filesystem activity during launch and model setup: prove zero executable/code downloads (model-weight data files only) and zero GitHub updater requests.
-  3. Verify `AppxManifest.xml` identity, 4-part `.0` version, privacy link (`https://avanevis.com/privacy`), recording, CPU & GPU transcription, Speakrs, Summaries & Chat, and clean uninstall.
+  3. Verify `AppxManifest.xml` identity, 4-part `.0` version, recording, CPU & GPU transcription, Speakrs, Summaries & Chat, and clean uninstall. Confirm the privacy link (`https://avanevis.com/privacy`) in the Partner Center submission preview.
   4. Record pass/fail evidence table; stop if any check fails.
 - **Post-Certification (only after Partner Center confirms live listing):**
   - Prepare draft diff adding the official Microsoft Store badge and live Store URL to `README.md` and `avanevis.com`.
