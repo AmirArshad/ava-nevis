@@ -1,0 +1,171 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const {
+  STORE_NVIDIA_URLS,
+  shouldShowStoreGpuStatusPanel,
+  buildStoreGpuStatusViewModel,
+} = require('../../src/renderer/gpu-status-helpers');
+const {
+  shouldShowGpuHomeCta,
+  shouldShowCudaRuntimeWarning,
+} = require('../../src/renderer/gpu-settings-helpers');
+const {
+  evaluateWindowsSystemCudaBackends,
+  isTrustedExternalUrl,
+} = require('../../src/main-process-helpers');
+
+function makeSystemCuda(overrides = {}) {
+  const driver = overrides.driver || { available: false, gpuName: null, driverVersion: null, maxCudaVersion: null, maxCudaMajor: null };
+  const cuda12 = overrides.cuda12 || null;
+  const cuda13 = overrides.cuda13 || null;
+  const cudnn9 = overrides.cudnn9 || { found: false, version: null, binDir: null, dllPath: null, cudaMajor: null, installations: [] };
+  const evaluated = evaluateWindowsSystemCudaBackends({ driver, cuda12, cuda13, cudnn9, active: true });
+  return {
+    active: true,
+    platform: 'win32',
+    driver,
+    cuda12,
+    cuda13,
+    cudnn9,
+    ...evaluated,
+    downloadUrls: STORE_NVIDIA_URLS,
+  };
+}
+
+test('shouldShowStoreGpuStatusPanel shows only for Windows Store builds and stays hidden for direct/other platforms', () => {
+  assert.equal(shouldShowStoreGpuStatusPanel({
+    platform: 'win32',
+    distributionMode: { distributionMode: 'store', isStoreBuild: true, storeChannel: 'microsoft-store' },
+  }), true);
+
+  assert.equal(shouldShowStoreGpuStatusPanel({
+    platform: 'win32',
+    distributionMode: { distributionMode: 'direct', isStoreBuild: false, storeChannel: 'direct' },
+  }), false);
+
+  assert.equal(shouldShowStoreGpuStatusPanel({
+    platform: 'darwin',
+    distributionMode: { distributionMode: 'store', isStoreBuild: true, storeChannel: 'mac-app-store' },
+  }), false);
+
+  assert.equal(shouldShowStoreGpuStatusPanel({
+    platform: 'linux',
+    distributionMode: { distributionMode: 'store', isStoreBuild: true, storeChannel: 'flathub' },
+  }), false);
+
+  // Direct-mode home GPU install banner and runtime warning are suppressed in Store mode
+  const storeDist = { distributionMode: 'store', isStoreBuild: true };
+  assert.equal(shouldShowGpuHomeCta({
+    platform: 'win32',
+    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
+    cudaInfo: { installed: false, windowsCudaMode: 'system' },
+    distributionMode: storeDist,
+  }), false);
+  assert.equal(shouldShowCudaRuntimeWarning({
+    platform: 'win32',
+    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
+    cudaInfo: { installed: false, deviceAvailable: true, runtimeLoadable: false, windowsCudaMode: 'system' },
+    distributionMode: storeDist,
+  }), false);
+});
+
+test('buildStoreGpuStatusViewModel covers all 6 Store GPU states with plain copy and trusted NVIDIA links', () => {
+  // 1. Clean Windows (no GPU)
+  const s1 = buildStoreGpuStatusViewModel(makeSystemCuda());
+  assert.equal(s1.badgeText, 'CPU Only');
+  assert.equal(s1.features.find((f) => f.id === 'recordingAndCpu').ready, true);
+  assert.equal(s1.features.find((f) => f.id === 'speakrs').ready, false);
+  assert.equal(s1.features.find((f) => f.id === 'llamaCpp').ready, false);
+  assert.equal(s1.features.find((f) => f.id === 'whisperGpu').ready, false);
+  assert.equal(s1.features.find((f) => f.id === 'parakeetGpu').ready, false);
+  assert.equal(s1.guidance.visible, true);
+
+  // 2. Driver only
+  const s2 = buildStoreGpuStatusViewModel(makeSystemCuda({
+    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '560.94', maxCudaVersion: '12.6', maxCudaMajor: 12 },
+  }));
+  assert.equal(s2.badgeText, 'Partial GPU');
+  assert.equal(s2.features.find((f) => f.id === 'speakrs').ready, true);
+  assert.equal(s2.features.find((f) => f.id === 'llamaCpp').ready, false);
+  assert.equal(s2.guidance.visible, true);
+  assert.match(s2.guidance.title, /CUDA 12 Toolkit/i);
+
+  // 3. CUDA 12 Toolkit without cuDNN 9
+  const s3 = buildStoreGpuStatusViewModel(makeSystemCuda({
+    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '566.36', maxCudaVersion: '12.7', maxCudaMajor: 12 },
+    cuda12: { major: 12, minor: 8, version: '12.8', binDir: 'C:\\CUDA\\v12.8\\bin' },
+  }));
+  assert.equal(s3.badgeText, 'Partial GPU');
+  assert.equal(s3.features.find((f) => f.id === 'speakrs').ready, true);
+  assert.equal(s3.features.find((f) => f.id === 'llamaCpp').ready, true);
+  assert.equal(s3.features.find((f) => f.id === 'whisperGpu').statusText, 'cuDNN 9 needed');
+  assert.equal(s3.features.find((f) => f.id === 'parakeetGpu').statusText, 'cuDNN 9 needed');
+  assert.match(s3.guidance.title, /cuDNN 9/i);
+
+  // 4. CUDA 13 Toolkit only (no CUDA 12, no cuDNN 9)
+  const s4 = buildStoreGpuStatusViewModel(makeSystemCuda({
+    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 5080', driverVersion: '585.10', maxCudaVersion: '13.1', maxCudaMajor: 13 },
+    cuda13: { major: 13, minor: 1, version: '13.1', binDir: 'C:\\CUDA\\v13.1\\bin' },
+  }));
+  assert.equal(s4.badgeText, 'Partial GPU');
+  assert.equal(s4.features.find((f) => f.id === 'llamaCpp').ready, true);
+  assert.equal(s4.features.find((f) => f.id === 'llamaCpp').statusText, 'Ready (CUDA 13)');
+  assert.equal(s4.features.find((f) => f.id === 'whisperGpu').statusText, 'CUDA 12 + cuDNN 9 needed');
+  assert.match(s4.guidance.body, /CUDA 12/i);
+
+  // 5. Full CUDA 12 + cuDNN 9 ready
+  const s5 = buildStoreGpuStatusViewModel(makeSystemCuda({
+    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '566.36', maxCudaVersion: '12.7', maxCudaMajor: 12 },
+    cuda12: { major: 12, minor: 8, version: '12.8', binDir: 'C:\\CUDA\\v12.8\\bin' },
+    cudnn9: { found: true, version: '9.10', binDir: 'C:\\CUDNN\\v9.10\\bin\\12.8', cudaMajor: 12, installations: [{ version: '9.10', binDir: 'C:\\CUDNN\\v9.10\\bin\\12.8', cudaMajor: 12 }] },
+  }));
+  assert.equal(s5.badgeText, 'GPU Ready');
+  assert.equal(s5.badgeClass, 'enabled');
+  assert.equal(s5.guidance.visible, false);
+  assert.equal(s5.features.every((f) => f.ready), true);
+
+  // 6. Re-checking state
+  const rechecking = buildStoreGpuStatusViewModel(makeSystemCuda(), { isRechecking: true });
+  assert.equal(rechecking.badgeText, 'Checking…');
+  assert.equal(rechecking.badgeClass, 'installing');
+  assert.equal(rechecking.recheckDisabled, true);
+
+  // Every guidance link across every scenario must be explicitly allowlisted and free of "meeting" copy
+  for (const vm of [s1, s2, s3, s4, s5]) {
+    const serialized = JSON.stringify(vm);
+    assert.doesNotMatch(serialized, /\bmeeting\b/i, 'user-facing copy must use recording/audio/Summaries & Chat');
+    for (const link of vm.guidance.links || []) {
+      assert.equal(isTrustedExternalUrl(link.url), true, `Untrusted NVIDIA guidance link: ${link.url}`);
+    }
+  }
+});
+
+test('index.html wires store-gpu-panel, recheck button, and loads gpu-status-helpers.js before app.js', () => {
+  const indexHtml = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'), 'utf8');
+  assert.match(indexHtml, /id="store-gpu-panel"/);
+  assert.match(indexHtml, /id="recheck-system-cuda-btn"/);
+  assert.match(indexHtml, /gpu-status-helpers\.js/);
+  assert.ok(indexHtml.indexOf('gpu-status-helpers.js') < indexHtml.indexOf('app.js'));
+});
+
+test('buildStoreGpuStatusViewModel surfaces visible recheckError guidance when re-check fails', () => {
+  const ready = makeSystemCuda({
+    driver: { available: true, gpuName: 'RTX 4070', driverVersion: '566.36', maxCudaVersion: '12.7', maxCudaMajor: 12 },
+    cuda12: { major: 12, minor: 8, version: '12.8', binDir: 'C:\\CUDA\\v12.8\\bin' },
+    cudnn9: { found: true, version: '9.10', binDir: 'C:\\CUDNN\\v9.10\\bin\\12.8', cudaMajor: 12 },
+  });
+
+  const failedVm = buildStoreGpuStatusViewModel(ready, {
+    isRechecking: false,
+    recheckError: 'Driver probe timed out.',
+  });
+  assert.equal(failedVm.recheckDisabled, false);
+  assert.equal(failedVm.guidance.visible, true);
+  assert.match(failedVm.guidance.title, /Could not re-check/i);
+  assert.match(failedVm.guidance.body, /Driver probe timed out/i);
+});

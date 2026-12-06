@@ -126,14 +126,20 @@
     return isCudaRuntimeSettingsSurface(platform, cudaInfo) && isLinuxManagedCudaRuntimeBroken(cudaInfo);
   }
 
-  function shouldShowGpuHomeCta({ platform, gpuInfo, cudaInfo }) {
+  function shouldShowGpuHomeCta({ platform, gpuInfo, cudaInfo, distributionMode = null }) {
+    if ((distributionMode && distributionMode.isStoreBuild === true) || (cudaInfo && cudaInfo.windowsCudaMode === 'system')) {
+      return false;
+    }
     return isCudaRuntimeSettingsSurface(platform, cudaInfo)
       && Boolean(gpuInfo && gpuInfo.hasGPU)
       && Boolean(cudaInfo)
       && cudaInfo.installed !== true;
   }
 
-  function shouldShowCudaRuntimeWarning({ platform, gpuInfo, cudaInfo }) {
+  function shouldShowCudaRuntimeWarning({ platform, gpuInfo, cudaInfo, distributionMode = null }) {
+    if ((distributionMode && distributionMode.isStoreBuild === true) || (cudaInfo && cudaInfo.windowsCudaMode === 'system')) {
+      return false;
+    }
     if (!isCudaRuntimeSettingsSurface(platform, cudaInfo) || !cudaInfo) {
       return false;
     }

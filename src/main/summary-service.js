@@ -130,6 +130,7 @@ function createSummaryService(deps) {
     getSummaryRuntimeDir = defaultGetSummaryRuntimeDir,
     resolveCudaStatusForTranscription = null,
     distributionMode = null,
+    getSystemCudaDllDirs = () => [],
     resourcesPath = process.resourcesPath,
     onSummaryCommitted = () => {},
   } = deps;
@@ -491,14 +492,19 @@ function createSummaryService(deps) {
           || admittedStatus.features.summary.runtimeCache?.runtimeDir !== aiStatus.features.summary.runtimeCache?.runtimeDir
           || admittedStatus.features.summary.modelId !== selectedModelId
           || admittedStatus.features.summary.artifactId !== aiStatus.features.summary.artifactId
+          || (admittedStatus.features.summary.availability && admittedStatus.features.summary.availability.supported === false)
           || (platform !== 'linux' && (admittedStatus.features.summary.status !== 'ready'
             || !admittedStatus.features.summary.setupComplete))
           || (platform === 'linux' && (admittedStatus.features.summary.cache?.valid !== true
             || admittedStatus.features.summary.runtimeCache?.valid !== true))) {
-          throw new Error('Summary installation changed while queued. Check Settings and retry.');
+          throw new Error(
+            (admittedStatus.features.summary.availability && admittedStatus.features.summary.availability.supported === false
+              && admittedStatus.features.summary.availability.reason)
+            || 'Summary installation changed while queued. Check Settings and retry.',
+          );
         }
         let summaryEnv = buildClearedHuggingFaceTokenEnv(buildHuggingFaceOfflineEnv());
-        if (platform === 'linux') {
+        if (platform === 'linux' || platform === 'win32') {
           summaryEnv = {
             ...summaryEnv,
             ...buildSummaryRuntimeEnv({
@@ -509,6 +515,9 @@ function createSummaryService(deps) {
               platform,
               arch,
               distributionMode,
+              windowsSystemCudaDirs: typeof getSystemCudaDllDirs === 'function'
+                ? getSystemCudaDllDirs('llamaCpp')
+                : [],
               resourcesPath,
             }),
           };

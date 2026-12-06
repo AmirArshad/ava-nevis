@@ -6,26 +6,9 @@ const catalog = require('./windows-cuda.lock.json');
 const { hashFileSha256 } = require('../main/parakeet-runtime');
 const { writeFileAtomicSync } = require('../ai-addon/manifest-store');
 const { SUPPORTED_PYTHON_ABI_TAG, extractPythonExtensionAbiTag, buildPythonAbiMismatchMessage } = require('./python-abi-helpers');
+const { mergeCaseInsensitiveEnv } = require('./path-safety-helpers');
 
 const generationPattern = /^windows-cuda12-cp\d+-v\d+-[\da-f-]{36}$/;
-
-/**
- * Merge `overrides` onto `baseEnv` case-insensitively so mixed-case Windows
- * aliases (such as `Path` or `PythonHome`) cannot leak past uppercase overrides.
- */
-function mergeCaseInsensitiveEnv(baseEnv = {}, overrides = {}) {
-  const merged = {};
-  const overrideKeys = new Set(Object.keys(overrides || {}).map((key) => key.toLowerCase()));
-  for (const [key, value] of Object.entries(baseEnv || {})) {
-    if (value === undefined || overrideKeys.has(key.toLowerCase())) continue;
-    merged[key] = value;
-  }
-  for (const [key, value] of Object.entries(overrides || {})) {
-    if (value === undefined) continue;
-    merged[key] = value;
-  }
-  return merged;
-}
 
 function lstatIfPresent(fs, filePath) {
   try {

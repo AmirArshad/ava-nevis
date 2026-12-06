@@ -87,6 +87,19 @@ const {
 } = require('./main-process/cuda-runtime-helpers');
 
 const {
+  CUDA_DRIVER_MIN_VERSIONS,
+  NVIDIA_OFFICIAL_URLS,
+  detectWindowsSystemCuda,
+  discoverWindowsCudaToolkits,
+  discoverWindowsCudnn9,
+  evaluateWindowsSystemCudaBackends,
+  isSafeAbsoluteSystemPath,
+  probeWindowsNvidiaDriver,
+  verifyRegularNonSymlinkDirectory,
+  verifyRegularNonSymlinkFile,
+} = require('./main-process/system-cuda-detector');
+
+const {
   parseAiBackendProgressLine,
   summarizeAiBackendError,
   redactSensitiveText,
@@ -260,6 +273,16 @@ module.exports = {
   getSupportedTranscriptionCudaProfileIds,
   getRequiredCudaRuntimeDlls,
   getTranscriptionCudaPackages,
+  CUDA_DRIVER_MIN_VERSIONS,
+  NVIDIA_OFFICIAL_URLS,
+  detectWindowsSystemCuda,
+  discoverWindowsCudaToolkits,
+  discoverWindowsCudnn9,
+  evaluateWindowsSystemCudaBackends,
+  isSafeAbsoluteSystemPath,
+  probeWindowsNvidiaDriver,
+  verifyRegularNonSymlinkDirectory,
+  verifyRegularNonSymlinkFile,
   isPathInsideDirectory,
   resolveExistingRealPath,
   isSafeRecordingsAudioPath,

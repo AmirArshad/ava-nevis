@@ -370,6 +370,7 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
     const {
       runtimeDir,
       cudaLibraryDirs,
+      windowsSystemCudaDirs,
       numbaCacheDir,
       cwd,
       ...spawnOptions
@@ -382,6 +383,7 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
       cudaLibraryDirs: Array.isArray(cudaLibraryDirs)
         ? cudaLibraryDirs
         : parakeetCudaLibraryDirs(runtimeDir, fs),
+      windowsSystemCudaDirs: Array.isArray(windowsSystemCudaDirs) ? windowsSystemCudaDirs : [],
       ...(numbaCacheDir ? { numbaCacheDir } : {}),
       baseEnv: process.env,
     });

@@ -269,6 +269,7 @@ function createTranscriptionService(deps) {
     checkAiAddonSetupStatus = defaultCheckAiAddonSetupStatus,
     resourcesPath = process.resourcesPath,
     distributionMode = null,
+    getSystemCudaDllDirs = () => [],
   } = deps;
 
   function isStoreDistributionMode() {
@@ -283,10 +284,18 @@ function createTranscriptionService(deps) {
   }
 
   function spawnParakeetWithStoreCache(args, options = {}) {
+    const storeMode = isStoreDistributionMode();
     const numbaCacheDir = getParakeetNumbaCacheDir();
+    const windowsSystemCudaDirs = (storeMode && process.platform === 'win32' && typeof getSystemCudaDllDirs === 'function')
+      ? getSystemCudaDllDirs('parakeetGpu')
+      : [];
     return spawnParakeetPython(args, {
       ...options,
+      ...(storeMode ? { storeMode: true } : {}),
       ...(numbaCacheDir ? { numbaCacheDir } : {}),
+      ...(Array.isArray(windowsSystemCudaDirs) && windowsSystemCudaDirs.length > 0
+        ? { windowsSystemCudaDirs }
+        : {}),
     });
   }
 
@@ -403,6 +412,7 @@ function createTranscriptionService(deps) {
     requiredDevice,
     includeTranscriptionRuntime = false,
     windowsCudaDir = null,
+    windowsSystemCudaDirs = null,
   } = {}) {
     const resolvedEngine = resolveSpawnDiarizationEngine(engine);
     assertSpeakrsOnlyEngine(resolvedEngine);
@@ -419,7 +429,7 @@ function createTranscriptionService(deps) {
     const clearedTokens = buildClearedHuggingFaceTokenEnv();
     const linuxCudaEnabled = process.platform === 'linux' && requiredDevice === 'cuda';
     const baseEnv = includeTranscriptionRuntime
-      ? getTranscriptionRuntimeEnv(modelSize, { linuxCudaEnabled, windowsCudaDir })
+      ? getTranscriptionRuntimeEnv(modelSize, { linuxCudaEnabled, windowsCudaDir, windowsSystemCudaDirs })
       : buildScopedCudaRuntimeEnv(
         linuxCudaEnabled ? { AVANEVIS_LINUX_CUDA_REQUIRED: '1' } : {},
       );
@@ -500,16 +510,17 @@ function createTranscriptionService(deps) {
     };
   }
 
-  async function runAdmittedGuidedWhisper({ request, windowsCudaDir, beforeSpawn, ...options }) {
+  async function runAdmittedGuidedWhisper({ request, windowsCudaDir, windowsSystemCudaDirs = null, beforeSpawn, ...options }) {
     const { engine = 'speakrs', modelSize, requiredDevice } = request;
     const resolvedEngine = resolveSpawnDiarizationEngine(engine);
     assertSpeakrsOnlyEngine(resolvedEngine);
     if (beforeSpawn) beforeSpawn();
-    const env = buildDiarizationChildEnv({ engine: resolvedEngine, modelSize, requiredDevice, includeTranscriptionRuntime: true, windowsCudaDir });
+    const hasWindowsCuda = Boolean(windowsCudaDir || (Array.isArray(windowsSystemCudaDirs) && windowsSystemCudaDirs.length > 0));
+    const env = buildDiarizationChildEnv({ engine: resolvedEngine, modelSize, requiredDevice, includeTranscriptionRuntime: true, windowsCudaDir, windowsSystemCudaDirs });
     return runGuidedTranscriptionProcess({
       ...options,
       modelSize,
-      spawnProcess: (windowsCudaDir || process.platform === 'win32')
+      spawnProcess: (hasWindowsCuda || process.platform === 'win32')
         ? (args, spawnOptions) => spawnTrackedPython(['-P', ...args], {
           ...spawnOptions,
           ...isolatedWindowsWhisperOptions(env),
@@ -517,7 +528,7 @@ function createTranscriptionService(deps) {
         : spawnTrackedPython,
       args: buildManagedDiarizationGuidedTranscriptionArgs({ ...request, engine: resolvedEngine }),
       env,
-      requireCudaDevice: Boolean(windowsCudaDir),
+      requireCudaDevice: hasWindowsCuda,
     });
   }
 
@@ -529,6 +540,7 @@ function createTranscriptionService(deps) {
     device = 'auto',
     linuxCudaEnabled = false,
     windowsCudaDir = null,
+    windowsSystemCudaDirs = null,
     registerProcess,
   } = {}) {
     return new Promise((resolve, reject) => {
@@ -543,7 +555,8 @@ function createTranscriptionService(deps) {
         linuxCudaEnabled,
       });
       const windows = process.platform === 'win32';
-      const env = getTranscriptionRuntimeEnv(modelSize, { linuxCudaEnabled, windowsCudaDir });
+      const hasWindowsCuda = Boolean(windowsCudaDir || (Array.isArray(windowsSystemCudaDirs) && windowsSystemCudaDirs.length > 0));
+      const env = getTranscriptionRuntimeEnv(modelSize, { linuxCudaEnabled, windowsCudaDir, windowsSystemCudaDirs });
       const python = spawnTrackedPython(windows ? ['-P', ...args] : args, {
         cwd: pythonConfig.backendPath,
         ...(windows ? isolatedWindowsWhisperOptions(env) : { env }),
@@ -583,7 +596,7 @@ function createTranscriptionService(deps) {
           try {
             const result = JSON.parse(output);
             if (result.text !== undefined || result.segments !== undefined) {
-              if (linuxCudaEnabled || windowsCudaDir) {
+              if (linuxCudaEnabled || hasWindowsCuda) {
                 const reportedDevice = typeof result.device === 'string' ? result.device.trim().toLowerCase() : '';
                 const reportedComputeType = typeof result.computeType === 'string' ? result.computeType.trim().toLowerCase() : '';
                 if (reportedDevice !== 'cuda' || !['float16', 'int8_float16'].includes(reportedComputeType)) {
@@ -651,16 +664,26 @@ function createTranscriptionService(deps) {
     }
   }
 
-  async function resolveWindowsCudaDir(registerProcess) {
-    if (process.platform !== 'win32' || typeof resolveCudaStatusForTranscription !== 'function') return null;
+  async function resolveWindowsCudaTarget(registerProcess) {
+    if (process.platform !== 'win32' || typeof resolveCudaStatusForTranscription !== 'function') {
+      return { windowsCudaDir: null, windowsSystemCudaDirs: null };
+    }
     const status = await resolveCudaStatusForTranscription({ registerProcess });
-    if (!status) return null;
+    if (!status) {
+      return { windowsCudaDir: null, windowsSystemCudaDirs: null };
+    }
+    if (status.windowsCudaMode === 'system') {
+      if (status.installed && Array.isArray(status.windowsSystemCudaDirs) && status.windowsSystemCudaDirs.length > 0) {
+        return { windowsCudaDir: null, windowsSystemCudaDirs: [...status.windowsSystemCudaDirs] };
+      }
+      return { windowsCudaDir: null, windowsSystemCudaDirs: null };
+    }
     if (!status.installed || !status.windowsCudaDir) {
       const error = new Error(status.error || 'Managed CUDA is unavailable. Repair CUDA in Settings, or uninstall it to use CPU.');
       error.code = 'WINDOWS_CUDA_UNAVAILABLE';
       throw error;
     }
-    return status.windowsCudaDir;
+    return { windowsCudaDir: status.windowsCudaDir, windowsSystemCudaDirs: null };
   }
 
   // Single in-flight Whisper download (FTUE / Settings). Cancel clears this ref.
@@ -1108,6 +1131,8 @@ function createTranscriptionService(deps) {
         error.code = 'LINUX_CUDA_RESOLVER_UNAVAILABLE';
         throw error;
       }
+    } else if (process.platform === 'win32' && isStoreDistributionMode() && typeof getCachedCudaStatus === 'function') {
+      cudaStatus = getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus();
     }
     return {
       availability: getDiarizationAvailability(process.platform, process.arch, { cudaStatus }),
@@ -1587,11 +1612,33 @@ function createTranscriptionService(deps) {
     beforeSpawn = null,
   }) {
     if (process.platform === 'win32') {
-      const windowsCudaDir = await resolveWindowsCudaDir(registerProcess);
+      const { windowsCudaDir, windowsSystemCudaDirs } = await resolveWindowsCudaTarget(registerProcess);
+      const hasWindowsCuda = Boolean(windowsCudaDir || (Array.isArray(windowsSystemCudaDirs) && windowsSystemCudaDirs.length > 0));
       if (typeof beforeSpawn === 'function') beforeSpawn();
+      if (isStoreDistributionMode() && !windowsCudaDir && hasWindowsCuda) {
+        try {
+          return await runTranscriptionProcess({
+            audioFile, outputPath, language, modelSize, windowsCudaDir, windowsSystemCudaDirs, registerProcess,
+            device: 'cuda',
+          });
+        } catch (error) {
+          if (!isRetryableCudaTranscriptionError(error && error.message)) {
+            throw error;
+          }
+          sendToRenderer(
+            'transcription-progress',
+            'GPU transcription failed because system CUDA runtime libraries could not be loaded. Retrying on CPU; this may take significantly longer.\n',
+          );
+          if (typeof beforeSpawn === 'function') beforeSpawn();
+          return runTranscriptionProcess({
+            audioFile, outputPath, language, modelSize, registerProcess,
+            device: 'cpu',
+          });
+        }
+      }
       return runTranscriptionProcess({
-        audioFile, outputPath, language, modelSize, windowsCudaDir, registerProcess,
-        device: windowsCudaDir ? 'cuda' : 'cpu',
+        audioFile, outputPath, language, modelSize, windowsCudaDir, windowsSystemCudaDirs, registerProcess,
+        device: hasWindowsCuda ? 'cuda' : 'cpu',
       });
     }
     // No managed tree keeps Linux Core Beta on CPU. A present tree with
@@ -1660,6 +1707,14 @@ function createTranscriptionService(deps) {
   }
 
   async function probeParakeetAtRuntime(runtimePath, expectedDevice, registerProcess) {
+    if (
+      process.platform === 'win32'
+      && isStoreDistributionMode()
+      && expectedDevice === 'cuda'
+      && (typeof getSystemCudaDllDirs !== 'function' || getSystemCudaDllDirs('parakeetGpu').length === 0)
+    ) {
+      return { device: 'cpu', deviceAvailable: false };
+    }
     const executable = resolveParakeetPythonExecutable({
       pythonExe: pythonConfig.pythonExe, backendPath: pythonConfig.backendPath,
       runtimeDir: runtimePath,
@@ -1782,6 +1837,18 @@ function createTranscriptionService(deps) {
       throw createParakeetError(
         'The exact saved Parakeet runtime or model is unavailable.',
         status.code || 'PARAKEET_SELECTION_UNAVAILABLE',
+      );
+    }
+
+    if (
+      process.platform === 'win32'
+      && isStoreDistributionMode()
+      && spec.device === 'cuda'
+      && (typeof getSystemCudaDllDirs !== 'function' || getSystemCudaDllDirs('parakeetGpu').length === 0)
+    ) {
+      throw createParakeetError(
+        'NVIDIA CUDA 12 Toolkit and cuDNN 9 are required for Parakeet GPU acceleration in Microsoft Store builds.',
+        'PARAKEET_GPU_UNAVAILABLE',
       );
     }
 
@@ -2294,7 +2361,7 @@ function createTranscriptionService(deps) {
 
             if (canRunGuidedTranscription) {
               try {
-                const windowsCudaDir = await resolveWindowsCudaDir(registerProcess);
+                const { windowsCudaDir, windowsSystemCudaDirs } = await resolveWindowsCudaTarget(registerProcess);
                 const tempTranscriptPath = buildGuidedTranscriptTempPath({ finalTranscriptPath: outputTranscriptPath });
                 guidedDiarizationResult = await runAdmittedGuidedWhisper({
                   request: {
@@ -2309,6 +2376,7 @@ function createTranscriptionService(deps) {
                   },
                   cwd: pythonConfig.backendPath,
                   windowsCudaDir,
+                  windowsSystemCudaDirs,
                   beforeSpawn: () => {
                     throwIfJobBlocked(meetingId, epoch);
                     if (signal?.aborted) {
@@ -3442,6 +3510,14 @@ function createTranscriptionService(deps) {
     }
 
     async function probeParakeetDevice({ runtimeDir, expectedDevice, cancelSignal = null }) {
+      if (
+        process.platform === 'win32'
+        && isStoreDistributionMode()
+        && expectedDevice === 'cuda'
+        && (typeof getSystemCudaDllDirs !== 'function' || getSystemCudaDllDirs('parakeetGpu').length === 0)
+      ) {
+        return { device: 'cpu', deviceAvailable: false };
+      }
       try {
         const stdout = await launchParakeet(['--probe-device', expectedDevice], runtimeDir, cancelSignal);
         return parseDeviceProbeStdout(stdout);
@@ -3890,7 +3966,7 @@ function createTranscriptionService(deps) {
           terminateProcess: terminateProcessBestEffort,
           action: async (registerProcess) => {
             const admitted = await requireDiarizationComputeAdmission(guidedEngine, { registerProcess });
-            const windowsCudaDir = await resolveWindowsCudaDir(registerProcess);
+            const { windowsCudaDir, windowsSystemCudaDirs } = await resolveWindowsCudaTarget(registerProcess);
             const guidedResult = await runAdmittedGuidedWhisper({
             request: {
               audioPath: resolvedAudioPath,
@@ -3904,6 +3980,7 @@ function createTranscriptionService(deps) {
             },
             cwd: pythonConfig.backendPath,
             windowsCudaDir,
+            windowsSystemCudaDirs,
             finalTranscriptPath,
             tempTranscriptPath,
             modelSize,

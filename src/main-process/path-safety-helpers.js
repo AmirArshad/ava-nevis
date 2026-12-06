@@ -144,7 +144,40 @@ function resolveTranscriptionAudioFile({ audioFile, recordingsDir, existsSync })
   return resolvedAudioFile;
 }
 
+function getCaseInsensitiveEnvValue(env = {}, targetKey = '') {
+  if (!env || typeof env !== 'object' || !targetKey) {
+    return '';
+  }
+  const lower = String(targetKey).toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === lower && typeof value === 'string') {
+      return value;
+    }
+  }
+  return '';
+}
+
+/**
+ * Merge `overrides` onto `baseEnv` case-insensitively so mixed-case Windows
+ * aliases (such as `Path` or `PythonHome`) cannot leak past uppercase overrides.
+ */
+function mergeCaseInsensitiveEnv(baseEnv = {}, overrides = {}) {
+  const merged = {};
+  const overrideKeys = new Set(Object.keys(overrides || {}).map((key) => key.toLowerCase()));
+  for (const [key, value] of Object.entries(baseEnv || {})) {
+    if (value === undefined || overrideKeys.has(key.toLowerCase())) continue;
+    merged[key] = value;
+  }
+  for (const [key, value] of Object.entries(overrides || {})) {
+    if (value === undefined) continue;
+    merged[key] = value;
+  }
+  return merged;
+}
+
 module.exports = {
+  getCaseInsensitiveEnvValue,
+  mergeCaseInsensitiveEnv,
   isPathInsideDirectory,
   resolveExistingRealPath,
   isSafeRecordingsAudioPath,

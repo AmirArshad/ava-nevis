@@ -43,6 +43,7 @@ const {
   buildSummaryRuntimeEnv: defaultBuildSummaryRuntimeEnv,
 } = require('../ai-addon/manifest-store');
 const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
+const { mergeCaseInsensitiveEnv } = require('../main-process/windows-cuda-runtime');
 const { redactSensitiveText } = require('../ai-progress-sanitizer');
 const { normalizeDistributionCapabilities } = require('./distribution-mode');
 
@@ -423,6 +424,7 @@ function createHistoryQaService(deps) {
     platform = process.platform,
     arch = process.arch,
     distributionMode = null,
+    getSystemCudaDllDirs = () => [],
     resourcesPath = process.resourcesPath,
     idleTimeoutMs = DEFAULT_IDLE_UNLOAD_MS,
     serverStartupTimeoutMs = DEFAULT_SERVER_STARTUP_TIMEOUT_MS,
@@ -603,7 +605,7 @@ function createHistoryQaService(deps) {
         };
       }
 
-      if (summaryStatus.status === 'unsupported') {
+      if (summaryStatus.status === 'unsupported' || summaryStatus.availability?.supported === false) {
         return {
           eligible: false,
           reason: (summaryStatus.availability && summaryStatus.availability.reason)
@@ -823,7 +825,7 @@ function createHistoryQaService(deps) {
 
   function buildRuntimeSpawnEnv({ userDataDir, artifact, runtimeArtifact, runtimeDir, serverToken = null }) {
     let runtimeEnv = {};
-    if (platform === 'linux') {
+    if (platform === 'linux' || platform === 'win32') {
       runtimeEnv = buildSummaryRuntimeEnv({
         userDataDir,
         artifact,
@@ -832,18 +834,22 @@ function createHistoryQaService(deps) {
         platform,
         arch,
         distributionMode,
+        windowsSystemCudaDirs: typeof getSystemCudaDllDirs === 'function'
+          ? getSystemCudaDllDirs('llamaCpp')
+          : [],
+        baseEnv,
         resourcesPath,
       });
     }
-    const merged = buildClearedHuggingFaceTokenEnv({
-      ...baseEnv,
+    const overrides = {
       ...buildHuggingFaceOfflineEnv(),
       ...runtimeEnv,
-    });
-    if (serverToken) {
-      merged.LLAMA_API_KEY = serverToken;
-    }
-    return merged;
+      ...(serverToken ? { LLAMA_API_KEY: serverToken } : {}),
+    };
+    const combined = platform === 'win32'
+      ? mergeCaseInsensitiveEnv(baseEnv, overrides)
+      : { ...baseEnv, ...overrides };
+    return buildClearedHuggingFaceTokenEnv(combined);
   }
 
   async function ensureServerRunning({

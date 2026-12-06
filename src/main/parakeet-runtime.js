@@ -8,7 +8,11 @@ const {
   STORE_BUNDLED_RUNTIME_MISSING,
   createStoreBundledRuntimeMissingError,
 } = require('./distribution-mode');
-const { isPathInsideDirectory } = require('../main-process/path-safety-helpers');
+const {
+  getCaseInsensitiveEnvValue,
+  isPathInsideDirectory,
+  mergeCaseInsensitiveEnv,
+} = require('../main-process/path-safety-helpers');
 const { findForeignPythonAbiExtensions } = require('../main-process/python-abi-helpers');
 
 const LIBRARY_NAME = /\.(?:dll|pyd|dylib|so)(?:\.\d+)*$/i;
@@ -311,13 +315,14 @@ function buildParakeetChildEnv({
   platform = process.platform,
   packaged = false,
   cudaLibraryDirs = [],
+  windowsSystemCudaDirs = [],
+  storeMode = false,
   baseEnv = process.env,
   numbaCacheDir = null,
 } = {}) {
   const separator = platform === 'win32' ? ';' : ':';
   const pythonPath = [runtimeDir, backendPath].filter(Boolean).join(separator);
-  const env = {
-    ...baseEnv,
+  const commonOverrides = {
     PYTHONNOUSERSITE: '1',
     PYTHONDONTWRITEBYTECODE: '1',
     PYTHONPATH: pythonPath,
@@ -330,6 +335,29 @@ function buildParakeetChildEnv({
     // Librosa uses Numba's on-disk JIT cache. Keep it beside the immutable
     // pinned runtime so inference never makes the install fail its tree check.
     NUMBA_CACHE_DIR: numbaCacheDir || (runtimeDir ? `${runtimeDir}-numba-cache` : ''),
+  };
+  if (platform === 'win32') {
+    const allowedWinDirs = (Array.isArray(windowsSystemCudaDirs) ? windowsSystemCudaDirs : [])
+      .map((entry) => String(entry || '').trim())
+      .filter(Boolean);
+    const winOverrides = {
+      ...commonOverrides,
+      PYTHONHOME: undefined,
+      PYTHONUSERBASE: undefined,
+      AVANEVIS_WINDOWS_SYSTEM_CUDA_DIRS: allowedWinDirs.length > 0 ? allowedWinDirs.join(';') : undefined,
+      ...(packaged ? { AVANEVIS_PACKAGED: '1' } : {}),
+    };
+    if (storeMode) {
+      const systemRoot = getCaseInsensitiveEnvValue(baseEnv, 'SystemRoot').trim() || 'C:\\Windows';
+      const joinWin = path.win32 && /^[A-Za-z]:[\\/]/.test(systemRoot) ? path.win32.join : path.join;
+      winOverrides.PATH = joinWin(systemRoot, 'System32');
+      winOverrides.AVANEVIS_WINDOWS_STORE_MODE = '1';
+    }
+    return mergeCaseInsensitiveEnv(baseEnv, winOverrides);
+  }
+  const env = {
+    ...baseEnv,
+    ...commonOverrides,
   };
   delete env.PYTHONHOME;
   delete env.PYTHONUSERBASE;

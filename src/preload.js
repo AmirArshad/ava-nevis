@@ -165,6 +165,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // GPU acceleration
   checkGPU: () => ipcRenderer.invoke('check-gpu'),
   checkCUDA: () => ipcRenderer.invoke('check-cuda'),
+  recheckSystemCuda: () => ipcRenderer.invoke('recheck-system-cuda'),
   installGPU: (options) => ipcRenderer.invoke('install-gpu', options),
   ensureCompatibleGpuRuntime: (options) => ipcRenderer.invoke('ensure-compatible-gpu-runtime', options),
   uninstallGPU: () => ipcRenderer.invoke('uninstall-gpu'),
