@@ -112,6 +112,7 @@ function createAiAddonIpc(deps) {
     resolveSpeakrsCliPath = null,
     resourcesPath = process.resourcesPath,
     distributionMode = null,
+    getSystemCudaDllDirs = () => [],
     getCachedCudaStatus = () => null,
     resolveCudaStatusForTranscription = null,
     getSummaryDeviceMemory = async () => null,
@@ -467,6 +468,12 @@ function createAiAddonIpc(deps) {
             const cudaStatus = await resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal });
             const availability = getDiarizationAvailability(process.platform, process.arch, { cudaStatus });
             if (!availability.supported) throw new Error(availability.reason);
+          } else if (process.platform === 'win32' && typeof getCachedCudaStatus === 'function') {
+            const cudaStatus = getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus();
+            if (cudaStatus && cudaStatus.windowsCudaMode === 'system') {
+              const availability = getDiarizationAvailability(process.platform, process.arch, { cudaStatus });
+              if (!availability.supported) throw new Error(availability.reason);
+            }
           }
           return new Promise((resolve, reject) => {
           if (cancelSignal && cancelSignal.aborted) {
@@ -578,9 +585,13 @@ function createAiAddonIpc(deps) {
           : (typeof getCachedCudaStatus === 'function'
             ? (getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus())
             : null);
+        const summaryAvailability = getSummaryAvailability(platform, process.arch, { cudaStatus: effectiveCudaStatus });
+        if (effectiveCudaStatus && effectiveCudaStatus.windowsCudaMode === 'system' && !summaryAvailability.supported) {
+          throw new Error(summaryAvailability.reason || 'Summaries & Chat is not supported on this system.');
+        }
         const fit = getSummaryModelFit({
           model: getKnownSummaryModelById(modelId), artifact, runtimeArtifact, deviceMemory, platform,
-          availability: getSummaryAvailability(platform, process.arch, { cudaStatus: effectiveCudaStatus }),
+          availability: summaryAvailability,
         });
         if (deviceMemory && fit.blocked) throw new Error(fit.reason);
         return runWallClockComputeAction({
@@ -604,6 +615,9 @@ function createAiAddonIpc(deps) {
                 platform: process.platform,
                 arch: process.arch,
                 distributionMode,
+                windowsSystemCudaDirs: typeof getSystemCudaDllDirs === 'function'
+                  ? getSystemCudaDllDirs('llamaCpp')
+                  : [],
                 resourcesPath,
               });
               const python = registerProcess(spawnSummaryPython(buildSummaryArgs({

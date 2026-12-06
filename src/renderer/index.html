@@ -1549,6 +1549,26 @@
                     </div>
                   </div>
 
+                  <!-- Store-mode System CUDA & GPU readiness panel (Windows Store only) -->
+                  <div class="store-gpu-panel" id="store-gpu-panel" hidden>
+                    <div class="store-gpu-components" id="store-gpu-components"></div>
+                    <div class="store-gpu-feature-list" id="store-gpu-feature-list" role="list"></div>
+                    <div class="store-gpu-guidance" id="store-gpu-guidance" hidden>
+                      <h4 class="store-gpu-guidance-title" id="store-gpu-guidance-title"></h4>
+                      <p class="store-gpu-guidance-body" id="store-gpu-guidance-body"></p>
+                      <div class="store-gpu-links" id="store-gpu-links"></div>
+                    </div>
+                    <div class="store-gpu-actions">
+                      <button
+                        type="button"
+                        id="recheck-system-cuda-btn"
+                        class="btn btn-secondary btn-small"
+                      >
+                        Re-check system CUDA
+                      </button>
+                    </div>
+                  </div>
+
                   <div class="gpu-actions" id="gpu-actions">
                     <button
                       id="install-gpu-btn"
@@ -1895,6 +1915,7 @@
     <script src="dom-helpers.js"></script>
     <script src="meeting-helpers.js"></script>
     <script src="gpu-settings-helpers.js"></script>
+    <script src="gpu-status-helpers.js"></script>
     <script src="platform-selection-helpers.js"></script>
     <script src="canvas-helpers.js"></script>
     <script src="keyboard-shortcut-helpers.js"></script>

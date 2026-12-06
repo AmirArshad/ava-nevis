@@ -205,6 +205,12 @@ test('isTrustedExternalUrl only allows explicit external destinations', () => {
   assert.equal(isTrustedExternalUrl('https://huggingface.co/prism-ml/Ternary-Bonsai-2-27B-gguf'), false);
   assert.equal(isTrustedExternalUrl('https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2'), true);
   assert.equal(isTrustedExternalUrl('https://creativecommons.org/licenses/by/4.0/'), true);
+  assert.equal(isTrustedExternalUrl('https://developer.nvidia.com/cuda-downloads'), true);
+  assert.equal(isTrustedExternalUrl('https://developer.nvidia.com/cuda-toolkit-archive'), true);
+  assert.equal(isTrustedExternalUrl('https://developer.nvidia.com/cudnn-downloads'), true);
+  assert.equal(isTrustedExternalUrl('https://www.nvidia.com/drivers'), true);
+  assert.equal(isTrustedExternalUrl('https://developer.nvidia.com/untrusted-page'), false);
+  assert.equal(isTrustedExternalUrl('https://sub.nvidia.com/cuda-downloads'), false);
   assert.equal(isTrustedExternalUrl('x-apple.systempreferences:com.apple.preference.security?Privacy'), true);
   assert.equal(isTrustedExternalUrl('https://example.com'), false);
   assert.equal(isTrustedExternalUrl('https://github.com/electron/electron'), false);

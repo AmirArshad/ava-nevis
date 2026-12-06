@@ -1524,6 +1524,22 @@ function getLinuxSpeakrsUnavailableReason({ arch, cudaStatus } = {}) {
 
 function getDiarizationAvailability(platform, arch, options = {}) {
   if (platform === 'win32' && arch === 'x64') {
+    const cudaStatus = options && options.cudaStatus;
+    if (cudaStatus && cudaStatus.windowsCudaMode === 'system') {
+      const speakrsBackend = cudaStatus.systemCuda && cudaStatus.systemCuda.backends
+        ? cudaStatus.systemCuda.backends.speakrs
+        : null;
+      if (!speakrsBackend || speakrsBackend.ready !== true) {
+        return {
+          supported: false,
+          reason: (speakrsBackend && (speakrsBackend.guidance || speakrsBackend.reason))
+            || 'Speaker identification requires a compatible NVIDIA GPU and driver.',
+          acceleration: 'unsupported',
+          runtimeDevice: null,
+          automaticAfterTranscription: false,
+        };
+      }
+    }
     return {
       supported: true,
       reason: null,
@@ -1600,7 +1616,30 @@ function getLinuxSummaryUnavailableReason({ arch, cudaStatus } = {}) {
 }
 
 function getSummaryAvailability(platform, arch, options = {}) {
-  if ((platform === 'win32' && arch === 'x64') || (platform === 'darwin' && arch === 'arm64')) {
+  if (platform === 'win32' && arch === 'x64') {
+    const cudaStatus = options && options.cudaStatus;
+    if (cudaStatus && cudaStatus.windowsCudaMode === 'system') {
+      const llamaBackend = cudaStatus.systemCuda && cudaStatus.systemCuda.backends
+        ? cudaStatus.systemCuda.backends.llamaCpp
+        : null;
+      if (!llamaBackend || llamaBackend.ready !== true) {
+        return {
+          supported: false,
+          reason: (llamaBackend && (llamaBackend.guidance || llamaBackend.reason))
+            || 'Summaries & Chat requires a compatible NVIDIA GPU, driver, and CUDA Toolkit 12 or 13 in Microsoft Store builds.',
+          runtime: 'unsupported',
+          userTriggeredOnly: true,
+        };
+      }
+    }
+    return {
+      supported: true,
+      reason: null,
+      runtime: 'llama.cpp',
+      userTriggeredOnly: true,
+    };
+  }
+  if (platform === 'darwin' && arch === 'arm64') {
     return {
       supported: true,
       reason: null,

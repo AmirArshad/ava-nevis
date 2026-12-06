@@ -28,6 +28,20 @@ const TRUSTED_CREATIVE_COMMONS_PATHS = new Set([
   '/licenses/by/4.0',
   '/licenses/by/4.0/',
 ]);
+const TRUSTED_NVIDIA_DEVELOPER_PATHS = new Set([
+  '/cuda-downloads',
+  '/cuda-downloads/',
+  '/cuda-toolkit-archive',
+  '/cuda-toolkit-archive/',
+  '/cudnn-downloads',
+  '/cudnn-downloads/',
+]);
+const TRUSTED_NVIDIA_MAIN_PATHS = new Set([
+  '/drivers',
+  '/drivers/',
+  '/en-us/drivers',
+  '/en-us/drivers/',
+]);
 
 function buildFileUrl(filePath) {
   const normalizedPath = String(filePath || '').trim();
@@ -106,6 +120,14 @@ function isTrustedExternalUrl(url) {
 
     if (parsedUrl.hostname === 'creativecommons.org') {
       return TRUSTED_CREATIVE_COMMONS_PATHS.has(parsedUrl.pathname);
+    }
+
+    if (parsedUrl.hostname === 'developer.nvidia.com') {
+      return TRUSTED_NVIDIA_DEVELOPER_PATHS.has(parsedUrl.pathname);
+    }
+
+    if (parsedUrl.hostname === 'www.nvidia.com') {
+      return TRUSTED_NVIDIA_MAIN_PATHS.has(parsedUrl.pathname);
     }
 
     return parsedUrl.hostname === 'huggingface.co' &&

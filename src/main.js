@@ -897,6 +897,7 @@ const {
   getCachedCudaStatus,
   resolveCudaStatusForTranscription,
   buildCudaRuntimeEnv,
+  getSystemCudaDllDirs,
 } = gpuRuntimeService;
 
 aiAddonIpc = createAiAddonIpc({
@@ -931,6 +932,7 @@ aiAddonIpc = createAiAddonIpc({
   enqueueGpuExclusiveRemovalAction,
   isQuitCommitted,
   distributionMode,
+  getSystemCudaDllDirs,
 });
 aiAddonIpc.registerIpc(ipcMain);
 const {
@@ -993,6 +995,7 @@ transcriptionService = createTranscriptionService({
   isQuitCommitted,
   resolveSpeakrsCliPath: resolveAppSpeakrsCliPath,
   distributionMode,
+  getSystemCudaDllDirs,
 });
 transcriptionService.registerIpc(ipcMain);
 const audioImportService = createAudioImportService({
@@ -1031,6 +1034,7 @@ summaryService = createSummaryService({
   summarizeSummaryValidationError,
   isQuitCommitted,
   distributionMode,
+  getSystemCudaDllDirs,
   onSummaryCommitted: () => {
     historySearchService.triggerBackgroundSync();
   },
@@ -1071,6 +1075,7 @@ historyQaService = createHistoryQaService({
   terminateProcessBestEffort,
   isQuitCommitted,
   distributionMode,
+  getSystemCudaDllDirs,
 });
 historyQaService.registerIpc(ipcMain);
 
@@ -1889,6 +1894,29 @@ app.whenReady().then(async () => {
 
   // Whisper model download is renderer-driven via download-model IPC (with
   // compute-queue idle wait) so FTUE gets progress feedback without VRAM contention.
+
+  // Passive Windows Store system CUDA + cuDNN detection once on startup (never blocks launch).
+  if (
+    distributionMode.isStoreBuild
+    && process.platform === 'win32'
+    && gpuRuntimeService
+    && typeof gpuRuntimeService.getSystemCudaStatus === 'function'
+  ) {
+    setImmediate(() => {
+      try {
+        const systemCuda = gpuRuntimeService.getSystemCudaStatus();
+        console.log('Windows Store system CUDA startup check:', JSON.stringify({
+          overallStatus: systemCuda.overallStatus,
+          driverAvailable: Boolean(systemCuda.driver && systemCuda.driver.available),
+          cuda12: systemCuda.cuda12 ? systemCuda.cuda12.version : null,
+          cuda13: systemCuda.cuda13 ? systemCuda.cuda13.version : null,
+          cudnn9: Boolean(systemCuda.cudnn9 && systemCuda.cudnn9.found),
+        }));
+      } catch (error) {
+        console.warn('Windows Store system CUDA startup check failed:', error?.message || error);
+      }
+    });
+  }
 
   // Start periodic update checks after app loads (5 second startup delay).
   if (updaterService) {

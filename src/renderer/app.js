@@ -126,6 +126,10 @@ const {
 const { clearElement } = window.domHelpers;
 const { meetingIdsEqual } = window.meetingHelpers;
 const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, getUnsupportedGpuSettingsCopy, isCudaRuntimeSettingsSurface, getLinuxCudaSettingsDescription, getLinuxCudaBrokenRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, shouldShowGpuInstallOrRepairButton, shouldUseGpuRepairButton, shouldShowGpuHomeCta, shouldShowCudaRuntimeWarning } = window.gpuSettingsHelpers;
+const { shouldShowStoreGpuStatusPanel, buildStoreGpuStatusViewModel } = window.gpuStatusHelpers || {
+  shouldShowStoreGpuStatusPanel: () => false,
+  buildStoreGpuStatusViewModel: () => null,
+};
 const {
   inferRendererHostFamily,
   getEmptyMicrophoneDeviceGuidance,
@@ -9041,6 +9045,10 @@ async function initSettingsTabOnce() {
   // Set up event listeners
   document.getElementById('install-gpu-btn').addEventListener('click', installGPUAcceleration);
   document.getElementById('uninstall-gpu-btn').addEventListener('click', uninstallGPUAcceleration);
+  const recheckSystemCudaBtn = document.getElementById('recheck-system-cuda-btn');
+  if (recheckSystemCudaBtn) {
+    recheckSystemCudaBtn.addEventListener('click', recheckStoreSystemCuda);
+  }
 
   // Listen for installation progress
   registerCleanup(window.electronAPI.onGPUInstallProgress((data) => {
@@ -9072,9 +9080,180 @@ async function initSettingsTabOnce() {
   }
 }
 
+let cachedDistributionMode = null;
+let lastStoreSystemCudaStatus = null;
+let isRecheckingSystemCuda = false;
+
+async function getCachedDistributionMode() {
+  if (cachedDistributionMode) {
+    return cachedDistributionMode;
+  }
+  if (!window.electronAPI || typeof window.electronAPI.getDistributionMode !== 'function') {
+    return { distributionMode: 'direct', isStoreBuild: false, allowsRuntimeCodeDownload: true, allowsSelfUpdate: true };
+  }
+  try {
+    cachedDistributionMode = await window.electronAPI.getDistributionMode();
+    return cachedDistributionMode;
+  } catch (_error) {
+    return { distributionMode: 'direct', isStoreBuild: false, allowsRuntimeCodeDownload: true, allowsSelfUpdate: true };
+  }
+}
+
+function renderStoreGpuStatusPanel(systemCuda, { isRechecking = false } = {}) {
+  const panel = document.getElementById('store-gpu-panel');
+  const statusBadge = document.getElementById('gpu-status-badge');
+  const gpuDescription = document.getElementById('gpu-description');
+  const gpuInfoEl = document.getElementById('gpu-info');
+  const gpuActions = document.getElementById('gpu-actions');
+  const componentsEl = document.getElementById('store-gpu-components');
+  const featuresEl = document.getElementById('store-gpu-feature-list');
+  const guidanceEl = document.getElementById('store-gpu-guidance');
+  const guidanceTitle = document.getElementById('store-gpu-guidance-title');
+  const guidanceBody = document.getElementById('store-gpu-guidance-body');
+  const linksEl = document.getElementById('store-gpu-links');
+  const recheckBtn = document.getElementById('recheck-system-cuda-btn');
+
+  if (!panel) {
+    return;
+  }
+
+  const vm = buildStoreGpuStatusViewModel(systemCuda, { isRechecking });
+  if (!vm) {
+    return;
+  }
+
+  if (gpuInfoEl) gpuInfoEl.style.display = 'none';
+  if (gpuActions) gpuActions.style.display = 'none';
+  panel.hidden = false;
+
+  if (statusBadge) {
+    statusBadge.textContent = vm.badgeText;
+    statusBadge.className = vm.badgeClass ? `setting-badge ${vm.badgeClass}` : 'setting-badge';
+  }
+  if (gpuDescription) {
+    gpuDescription.textContent = vm.description;
+  }
+
+  if (componentsEl) {
+    componentsEl.replaceChildren();
+    for (const item of vm.components) {
+      const card = document.createElement('div');
+      card.className = 'store-gpu-component-card';
+      card.dataset.componentId = item.id;
+
+      const label = document.createElement('span');
+      label.className = 'store-gpu-component-label';
+      label.textContent = item.label;
+
+      const value = document.createElement('span');
+      value.className = `store-gpu-component-value ${item.tone}`;
+      value.textContent = item.value;
+
+      card.append(label, value);
+      componentsEl.appendChild(card);
+    }
+  }
+
+  if (featuresEl) {
+    featuresEl.replaceChildren();
+    for (const feature of vm.features) {
+      const row = document.createElement('div');
+      row.className = 'store-gpu-feature-row';
+      row.setAttribute('role', 'listitem');
+      row.dataset.featureId = feature.id;
+
+      const main = document.createElement('div');
+      main.className = 'store-gpu-feature-main';
+
+      const label = document.createElement('span');
+      label.className = 'store-gpu-feature-label';
+      label.textContent = feature.label;
+
+      const detail = document.createElement('span');
+      detail.className = 'store-gpu-feature-detail';
+      detail.textContent = feature.detail;
+
+      main.append(label, detail);
+
+      const status = document.createElement('span');
+      status.className = `store-gpu-feature-status ${feature.tone}`;
+      status.textContent = feature.statusText;
+
+      row.append(main, status);
+      featuresEl.appendChild(row);
+    }
+  }
+
+  if (guidanceEl) {
+    if (vm.guidance && vm.guidance.visible) {
+      guidanceEl.hidden = false;
+      if (guidanceTitle) guidanceTitle.textContent = vm.guidance.title;
+      if (guidanceBody) guidanceBody.textContent = vm.guidance.body;
+      if (linksEl) {
+        linksEl.replaceChildren();
+        for (const link of vm.guidance.links || []) {
+          if (!link || typeof link.url !== 'string' || !link.url.startsWith('https://')) {
+            continue;
+          }
+          const anchor = document.createElement('a');
+          anchor.className = 'store-gpu-link';
+          anchor.href = link.url;
+          anchor.target = '_blank';
+          anchor.rel = 'noopener noreferrer';
+          anchor.textContent = link.label;
+          linksEl.appendChild(anchor);
+        }
+      }
+    } else {
+      guidanceEl.hidden = true;
+    }
+  }
+
+  if (recheckBtn) {
+    recheckBtn.textContent = vm.recheckButtonLabel;
+    recheckBtn.disabled = vm.recheckDisabled;
+  }
+}
+
+async function recheckStoreSystemCuda() {
+  if (isRecheckingSystemCuda || !window.electronAPI || typeof window.electronAPI.recheckSystemCuda !== 'function') {
+    return;
+  }
+  isRecheckingSystemCuda = true;
+  let recheckError = '';
+  renderStoreGpuStatusPanel(lastStoreSystemCudaStatus, { isRechecking: true });
+  try {
+    const refreshed = await window.electronAPI.recheckSystemCuda();
+    lastStoreSystemCudaStatus = refreshed;
+    const cudaInfo = await window.electronAPI.checkCUDA().catch(() => null);
+    const hasGpu = Boolean(refreshed && refreshed.driver && refreshed.driver.available);
+    homePromptContext = {
+      ...homePromptContext,
+      hasNvidiaGpu: hasGpu,
+      cudaInstalled: Boolean(cudaInfo && cudaInfo.installed),
+    };
+    if (typeof refreshTranscriptionEngineStatus === 'function') {
+      await refreshTranscriptionEngineStatus().catch(() => {});
+    }
+    if (typeof refreshAiAddonSettings === 'function') {
+      await refreshAiAddonSettings().catch(() => {});
+    }
+  } catch (error) {
+    console.error('Failed to re-check system CUDA:', error);
+    recheckError = error && error.message
+      ? String(error.message)
+      : 'Unable to re-check system CUDA right now.';
+  } finally {
+    isRecheckingSystemCuda = false;
+    renderStoreGpuStatusPanel(lastStoreSystemCudaStatus, { isRechecking: false, recheckError });
+  }
+}
+
 async function checkGPUStatus() {
   const statusBadge = document.getElementById('gpu-status-badge');
   const gpuDescription = document.getElementById('gpu-description');
+  const gpuInfoEl = document.getElementById('gpu-info');
+  const storeGpuPanel = document.getElementById('store-gpu-panel');
   const gpuLabel1 = document.getElementById('gpu-label-1');
   const gpuValue1 = document.getElementById('gpu-value-1');
   const gpuLabel2 = document.getElementById('gpu-label-2');
@@ -9088,7 +9267,7 @@ async function checkGPUStatus() {
   const installBtn = document.getElementById('install-gpu-btn');
   const uninstallBtn = document.getElementById('uninstall-gpu-btn');
   const gpuActions = document.getElementById('gpu-actions');
-  const ctaState = { platform: null, gpuInfo: null, cudaInfo: null };
+  const ctaState = { platform: null, gpuInfo: null, cudaInfo: null, distributionMode: null };
   const resetInstallButton = () => {
     installBtn.textContent = 'Install GPU acceleration';
     installBtn.dataset.mode = 'install';
@@ -9105,9 +9284,34 @@ async function checkGPUStatus() {
   statusBadge.className = 'setting-badge';
 
   try {
-    // Get platform info
+    // Get platform and distribution mode info
     const platform = await window.electronAPI.getPlatform();
+    const distributionMode = await getCachedDistributionMode();
     ctaState.platform = platform;
+    ctaState.distributionMode = distributionMode;
+
+    if (shouldShowStoreGpuStatusPanel({ platform, distributionMode })) {
+      const cudaInfo = await window.electronAPI.checkCUDA();
+      ctaState.cudaInfo = cudaInfo;
+      const systemCuda = (cudaInfo && cudaInfo.systemCuda)
+        || (typeof window.electronAPI.recheckSystemCuda === 'function'
+          ? await window.electronAPI.recheckSystemCuda()
+          : null);
+      lastStoreSystemCudaStatus = systemCuda;
+      ctaState.gpuInfo = {
+        hasGPU: Boolean(systemCuda && systemCuda.driver && systemCuda.driver.available),
+        gpuName: (systemCuda && systemCuda.driver && systemCuda.driver.gpuName) || null,
+      };
+      renderStoreGpuStatusPanel(systemCuda, { isRechecking: false });
+      return;
+    }
+
+    if (storeGpuPanel) {
+      storeGpuPanel.hidden = true;
+    }
+    if (gpuInfoEl) {
+      gpuInfoEl.style.display = '';
+    }
 
     if (platform === 'darwin') {
       // ============ macOS: Show Metal/MLX Status ============
@@ -9353,11 +9557,11 @@ async function checkGPUStatus() {
 // Show or hide the "Install CUDA" CTA on the Record (home) tab.
 // Shown when CUDA settings are offered, an NVIDIA GPU is visible, and CUDA is
 // not ready. Leftover Linux trees without a GPU stay on Settings Uninstall.
-function updateGPUCTA({ platform, gpuInfo, cudaInfo }) {
+function updateGPUCTA({ platform, gpuInfo, cudaInfo, distributionMode = null }) {
   const cta = document.getElementById('gpu-cta');
   if (!cta) return;
 
-  if (!shouldShowGpuHomeCta({ platform, gpuInfo, cudaInfo })) {
+  if (!shouldShowGpuHomeCta({ platform, gpuInfo, cudaInfo, distributionMode })) {
     cta.style.display = 'none';
     return;
   }
@@ -9386,14 +9590,14 @@ function updateGPUCTA({ platform, gpuInfo, cudaInfo }) {
   cta.style.display = 'flex';
 }
 
-function updateCudaRuntimeWarning({ platform, gpuInfo, cudaInfo }) {
+function updateCudaRuntimeWarning({ platform, gpuInfo, cudaInfo, distributionMode = null }) {
   const warning = document.getElementById('cuda-runtime-warning');
   const warningSub = document.getElementById('cuda-runtime-warning-sub');
   if (!warning || !warningSub) {
     return;
   }
 
-  if (!shouldShowCudaRuntimeWarning({ platform, gpuInfo, cudaInfo })) {
+  if (!shouldShowCudaRuntimeWarning({ platform, gpuInfo, cudaInfo, distributionMode })) {
     warning.style.display = 'none';
     return;
   }

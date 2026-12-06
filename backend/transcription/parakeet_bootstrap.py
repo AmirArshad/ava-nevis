@@ -25,6 +25,8 @@ _CUDA_PROBE_MODEL = bytes.fromhex(
     "066f7574707574120e0a0c080112080a0208010a020804"
 )
 _DLL_DIR_HANDLES: List[object] = []
+_REGISTERED_WINDOWS_DLL_DIRS: set[str] = set()
+_PRELOADED_WINDOWS_PROCESS_KEYS: dict[tuple[str, str, bool], List[str]] = {}
 # Load order matches ONNX Runtime 1.23 CUDA 12 preload: dependents after the
 # libraries they require. nvJitLink and NVRTC sit ahead of cuBLAS because the
 # CUDA 12 wheels load them as dependencies of cublas64.
@@ -237,22 +239,68 @@ def preload_windows_cuda_dlls(runtime_dir: str, *, loader=None, add_directory=No
     mapped. Missing files are skipped so a partial tree still fails closed in
     the CUDA session check.
     """
-    if not _running_on_windows() or not runtime_dir:
+    if not _running_on_windows():
         return []
     import ctypes
 
-    root = Path(runtime_dir)
+    if __package__:
+        from .windows_cuda import (
+            configure_system_cuda,
+            is_verified_regular_file,
+            lock_down_default_dll_directories,
+        )
+    else:
+        from transcription.windows_cuda import (
+            configure_system_cuda,
+            is_verified_regular_file,
+            lock_down_default_dll_directories,
+        )
+
+    system_dirs_raw = os.environ.get("AVANEVIS_WINDOWS_SYSTEM_CUDA_DIRS", "").strip()
+    store_mode = os.environ.get("AVANEVIS_WINDOWS_STORE_MODE", "").strip() == "1"
+    cache_key = (str(runtime_dir or ""), system_dirs_raw, store_mode)
+    if loader is None and add_directory is None and cache_key in _PRELOADED_WINDOWS_PROCESS_KEYS:
+        return list(_PRELOADED_WINDOWS_PROCESS_KEYS[cache_key])
+
+    verified_system_dirs: List[str] = []
+    if system_dirs_raw:
+        verified_system_dirs = configure_system_cuda(system_dirs_raw)
+    elif store_mode:
+        # Store fail-closed isolation: lock down DLL search even when no CUDA 12 + cuDNN 9
+        # toolkit dirs are present, preventing CWD/ambient PATH DLL loading.
+        lock_down_default_dll_directories()
+        if loader is None and add_directory is None:
+            _PRELOADED_WINDOWS_PROCESS_KEYS[cache_key] = []
+        return []
+
+    if not runtime_dir and not verified_system_dirs:
+        return []
+
+    root = Path(runtime_dir) if runtime_dir else None
     add_dir = add_directory if add_directory is not None else getattr(os, "add_dll_directory", None)
     load = loader or (lambda dll_path: ctypes.WinDLL(dll_path))
     loaded: List[str] = []
-    seen_dirs = set()
+    seen_dirs = {os.path.normcase(os.path.normpath(d)) for d in verified_system_dirs}
+    if add_directory is None:
+        seen_dirs.update(_REGISTERED_WINDOWS_DLL_DIRS)
     for parts in _WINDOWS_CUDA_DLLS:
-        dll = root.joinpath(*parts)
-        if not dll.is_file():
+        dll = root.joinpath(*parts) if root is not None else None
+        if dll is None or not is_verified_regular_file(dll):
+            dll = None
+            dll_name = parts[-1]
+            for sys_dir in verified_system_dirs:
+                candidate = Path(sys_dir) / dll_name
+                if is_verified_regular_file(candidate):
+                    dll = candidate
+                    break
+        if dll is None:
             continue
         directory = str(dll.parent)
-        if add_dir is not None and directory not in seen_dirs:
-            seen_dirs.add(directory)
+        dir_key = os.path.normcase(os.path.normpath(directory))
+        if add_dir is not None and dir_key not in seen_dirs:
+            seen_dirs.add(dir_key)
+            if add_directory is None:
+                _REGISTERED_WINDOWS_DLL_DIRS.add(dir_key)
             try:
                 handle = add_dir(directory)
             except OSError:
@@ -264,6 +312,8 @@ def preload_windows_cuda_dlls(runtime_dir: str, *, loader=None, add_directory=No
         except OSError:
             continue
         loaded.append(dll.name)
+    if loader is None and add_directory is None:
+        _PRELOADED_WINDOWS_PROCESS_KEYS[cache_key] = list(loaded)
     return loaded
 
 
@@ -276,8 +326,12 @@ def _retain_windows_dll_directories(runtime_dir: str) -> None:
         dirnames[:] = [name for name in dirnames if not (current / name).is_symlink()]
         if not any(name.lower().endswith(".dll") for name in filenames):
             continue
+        dir_key = os.path.normcase(os.path.normpath(dirpath))
+        if dir_key in _REGISTERED_WINDOWS_DLL_DIRS:
+            continue
         try:
             _DLL_DIR_HANDLES.append(os.add_dll_directory(dirpath))
+            _REGISTERED_WINDOWS_DLL_DIRS.add(dir_key)
         except OSError:
             continue
 

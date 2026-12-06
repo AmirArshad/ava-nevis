@@ -41,6 +41,9 @@ const {
   validateLinuxCudaManagedRoot,
 } = require('../main-process/linux-cuda-runtime-helpers');
 const {
+  verifyRegularNonSymlinkDirectory,
+} = require('../main-process/system-cuda-detector');
+const {
   getLinuxCudaDriverLibraryAllowlist,
   getLinuxCudaRequiredLibraries,
 } = require('../main-process/linux-cuda-runtime-catalog');
@@ -2312,10 +2315,55 @@ function buildSummaryRuntimeEnv({
   fsModule = fs,
   catalog = AI_MODEL_CATALOG,
   driverLibraryDirs = null,
+  windowsSystemCudaDirs = null,
+  baseEnv = process.env,
   runtimeDir: runtimeDirOverride = null,
   distributionMode = null,
   resourcesPath = process.resourcesPath,
 } = {}) {
+  const isStore = isStoreSummaryDistribution(distributionMode);
+  if (platform === 'win32') {
+    if (!isStore) {
+      return {};
+    }
+    const candidates = Array.isArray(windowsSystemCudaDirs) ? windowsSystemCudaDirs : [];
+    const verifiedDirs = [];
+    const seen = new Set();
+    for (const candidate of candidates) {
+      const check = verifyRegularNonSymlinkDirectory(candidate, {
+        fsModule,
+        pathModule: path,
+      });
+      if (!check.ok) {
+        continue;
+      }
+      const key = check.path.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        verifiedDirs.push(check.path);
+      }
+    }
+    if (verifiedDirs.length === 0) {
+      throw new Error('Summaries & Chat requires a compatible NVIDIA GPU and CUDA Toolkit 12 or 13 in Microsoft Store builds.');
+    }
+    let systemRoot = '';
+    if (baseEnv && typeof baseEnv === 'object') {
+      for (const [envKey, envValue] of Object.entries(baseEnv)) {
+        if (envKey.toLowerCase() === 'systemroot' && typeof envValue === 'string' && envValue.trim()) {
+          systemRoot = envValue.trim();
+          break;
+        }
+      }
+    }
+    if (!systemRoot) {
+      systemRoot = 'C:\\Windows';
+    }
+    const joinWin = path.win32 && /^[A-Za-z]:[\\/]/.test(systemRoot) ? path.win32.join : path.join;
+    const system32 = joinWin(systemRoot, 'System32');
+    return {
+      PATH: `${verifiedDirs.join(';')};${system32}`,
+    };
+  }
   if (platform !== 'linux') {
     return {};
   }
@@ -2327,7 +2375,6 @@ function buildSummaryRuntimeEnv({
   const runtimeTarget = selectedRuntimeArtifact?.id && artifact
     ? { ...artifact, runtimeArtifactId: selectedRuntimeArtifact.id }
     : artifact;
-  const isStore = isStoreSummaryDistribution(distributionMode);
   const runtimeDir = runtimeDirOverride
     || (isStore ? getBundledSummaryRuntimeDir(resourcesPath) : getSummaryRuntimeDir(userDataDir, runtimeTarget, fsModule, catalog));
   const realpathSync = bindFsMethod(fsModule, 'realpathSync');
