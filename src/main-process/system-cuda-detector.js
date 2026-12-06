@@ -270,13 +270,13 @@ function getNvidiaSmiCandidatePaths({ env = process.env, pathModule = path } = {
 }
 
 function parseNvidiaSmiMaxCuda(output) {
-  const match = String(output || '').match(/CUDA\s+Version:\s*(\d+)\.(\d+)/i);
+  const match = String(output || '').match(/CUDA(?:[ \t]+UMD)?[ \t]+Version:[ \t]*(\d+)\.(\d+)/i);
   if (!match) {
     return null;
   }
   const major = Number(match[1]);
   const minor = Number(match[2]);
-  if (!Number.isInteger(major) || !Number.isInteger(minor)) {
+  if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor) || major <= 0) {
     return null;
   }
   return {

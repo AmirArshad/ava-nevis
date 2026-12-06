@@ -6,6 +6,7 @@ This directory separates current guides, maintainer references, completed implem
 
 - [v0.4.1 release notes](releases/v0.4.1.md)
 - [v0.4.0 release notes](releases/v0.4.0.md)
+- [v0.5.0 qualification record (Windows in progress)](development/V0_5_QUALIFICATION.md)
 - [v0.4.0 qualification record](development/V0_4_QUALIFICATION.md)
 - [v0.3.2 release notes](releases/v0.3.2.md) — first public release. Install manually from internal 3.x builds.
 - [Release downloads](https://github.com/AmirArshad/ava-nevis/releases)

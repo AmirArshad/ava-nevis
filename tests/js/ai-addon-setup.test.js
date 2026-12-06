@@ -1542,10 +1542,14 @@ test('downloadHuggingFaceSummaryArtifact handles CRLF split across chunks and su
   // Now verify cancelSignal.abort() suppresses both in-flight and buffered close-time stdout progress.
   const controller = new AbortController();
   const canceledUpdates = [];
+  let killCalled = false;
   const cancelChild = new EventEmitter();
   cancelChild.stdout = new EventEmitter();
   cancelChild.stderr = new EventEmitter();
+  cancelChild.exitCode = null;
+  cancelChild.signalCode = null;
   cancelChild.kill = () => {
+    killCalled = true;
     setImmediate(() => {
       cancelChild.stdout.emit('data', JSON.stringify({
         type: 'progress',
@@ -1573,6 +1577,7 @@ test('downloadHuggingFaceSummaryArtifact handles CRLF split across chunks and su
   });
   controller.abort();
   await assert.rejects(cancelPromise, /canceled/i);
+  assert.equal(killCalled, true);
   assert.equal(canceledUpdates.length, 0);
 });
 
@@ -3095,13 +3100,13 @@ test('Linux b12631 legacy continuity verifies pinned files, builds runtime env, 
       return path.resolve(targetPath);
     },
   };
-  const userDataDir = '/tmp/AvaNevisLinuxLegacy';
+  const userDataDir = path.resolve('/tmp/AvaNevisLinuxLegacy');
   fsModule.mkdirSync(path.join(userDataDir, 'ai-addons', 'cuda', 'python', 'nvidia', 'cublas', 'lib'), { recursive: true });
   fsModule.mkdirSync(path.join(userDataDir, 'ai-addons', 'cuda', 'python', 'nvidia', 'cudnn', 'lib'), { recursive: true });
   const legacyRuntime = AI_MODEL_CATALOG.summary.b12631RuntimeArtifacts['linux-x64'];
   for (const library of legacyRuntime.requiredDynamicLibraries || []) {
     if (library.source === 'nvidia-driver' || library.source === 'system') {
-      fsModule.writeFileSync(path.join('/usr/lib', library.fileName), 'mock-system-lib');
+      fsModule.writeFileSync(path.resolve('/usr/lib', library.fileName), 'mock-system-lib');
     }
   }
 

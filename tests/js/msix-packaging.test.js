@@ -10,12 +10,14 @@ const AdmZip = require('adm-zip');
 const { createPackage } = require('@electron/asar');
 
 const { getConfig, validateConfiguration } = require('app-builder-lib/out/util/config/config');
+const { log: builderLog } = require('builder-util');
 const packageJson = require('../../package.json');
 const {
   DEFAULT_APPX_ASSETS_DIR,
   MSIX_DEFAULT_APPLICATION_ID,
   MSIX_DEFAULT_CAPABILITIES,
   MSIX_PRIVACY_POLICY_URL,
+  MSIX_PRUNED_PREPARED_RESOURCES,
   MSIX_REQUIRED_ASSETS,
   UNQUALIFIED_ASSET_CONFLICTS,
   assertNoForbiddenNvidiaPayload,
@@ -288,8 +290,17 @@ test('buildMsixElectronBuilderConfig emits schema-valid app-builder-lib MSIX con
   );
 
   // Confirm merged configuration passes real app-builder-lib JSON schema validation.
-  const merged = await getConfig(REPO_ROOT, null, structuredClone(result.builderConfig));
-  await validateConfiguration(merged, { add: () => {} });
+  // Silence builder-util stdout logging during node --test child-v8 IPC so
+  // multi-write stdout chunks cannot collide with V8 test-runner frames.
+  const originalLogStream = builderLog.stream;
+  builderLog.stream = { write() { return true; } };
+  let merged;
+  try {
+    merged = await getConfig(REPO_ROOT, null, structuredClone(result.builderConfig));
+    await validateConfiguration(merged, { add: () => {} });
+  } finally {
+    builderLog.stream = originalLogStream;
+  }
   assert.equal(merged.publish, null);
   assert.deepEqual(merged.extraResources, packageJson.build.extraResources);
   assert.deepEqual(pkgSnapshot, packageJson);
@@ -507,7 +518,59 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
     await hook({ electronPlatformName: 'win32', appOutDir: tempDir });
     assert.equal(inspectPackagedSpeakrsLayout({ platform: 'win32', resourcesPath }).ok, true);
 
-    // Injecting an NVIDIA CUDA DLL into packed resources fails closed.
+    // ctranslate2/cudnn64_9.dll is pruned inside the packed Store output so
+    // direct NSIS keeps build/resources intact while Store ships zero NVIDIA DLLs.
+    const ctranslateCudnn = path.join(resourcesPath, 'python', 'Lib', 'site-packages', 'ctranslate2', 'cudnn64_9.dll');
+    fs.mkdirSync(path.dirname(ctranslateCudnn), { recursive: true });
+    fs.writeFileSync(ctranslateCudnn, Buffer.from('nvidia-cudnn-shim'));
+    await hook({ electronPlatformName: 'win32', appOutDir: tempDir });
+    assert.equal(fs.existsSync(ctranslateCudnn), false);
+    assert.deepEqual(MSIX_PRUNED_PREPARED_RESOURCES, ['python/Lib/site-packages/ctranslate2/cudnn64_9.dll']);
+
+    // First-party backend/transcription/nvidia_dll_loader.py is allowed at its exact path
+    // only when its SHA-256 matches the repository source file.
+    const firstPartyLoader = path.join(resourcesPath, 'backend', 'transcription', 'nvidia_dll_loader.py');
+    fs.mkdirSync(path.dirname(firstPartyLoader), { recursive: true });
+    fs.copyFileSync(path.join(REPO_ROOT, 'backend', 'transcription', 'nvidia_dll_loader.py'), firstPartyLoader);
+    await hook({ electronPlatformName: 'win32', appOutDir: tempDir });
+
+    // Tampered content at the allowlisted path must fail closed.
+    fs.writeFileSync(firstPartyLoader, '# tampered payload\n');
+    await assert.rejects(
+      () => hook({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' },
+    );
+    fs.copyFileSync(path.join(REPO_ROOT, 'backend', 'transcription', 'nvidia_dll_loader.py'), firstPartyLoader);
+
+    // Same filename at any other location must fail closed.
+    const wrongLocationLoader = path.join(resourcesPath, 'nvidia_dll_loader.py');
+    fs.copyFileSync(firstPartyLoader, wrongLocationLoader);
+    await assert.rejects(
+      () => hook({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' },
+    );
+    fs.rmSync(wrongLocationLoader, { force: true });
+
+    // A directory or symlink at a pruned path must fail closed instead of bypassing.
+    fs.mkdirSync(ctranslateCudnn, { recursive: true });
+    await assert.rejects(
+      () => hook({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      { code: 'MSIX_FORBIDDEN_SYMLINK' },
+    );
+    fs.rmSync(ctranslateCudnn, { recursive: true, force: true });
+
+    // assertNoForbiddenNvidiaPayload ignoreRelativePaths honors only exact pruned paths.
+    fs.rmSync(firstPartyLoader, { force: true });
+    fs.writeFileSync(ctranslateCudnn, Buffer.from('nvidia-cudnn-shim'));
+    assert.equal(
+      assertNoForbiddenNvidiaPayload(resourcesPath, {
+        ignoreRelativePaths: new Set(MSIX_PRUNED_PREPARED_RESOURCES),
+      }).ok,
+      true,
+    );
+    fs.rmSync(ctranslateCudnn, { force: true });
+
+    // Injecting an NVIDIA CUDA DLL elsewhere into packed resources still fails closed.
     fs.writeFileSync(path.join(resourcesPath, 'cublas64_12.dll'), Buffer.from('nvidia'));
     await assert.rejects(
       () => hook({ electronPlatformName: 'win32', appOutDir: tempDir }),

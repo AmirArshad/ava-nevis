@@ -2,6 +2,7 @@
 'use strict';
 
 const { spawnSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -139,6 +140,20 @@ const UNQUALIFIED_ASSET_CONFLICTS = Object.freeze([
   'Wide310x150Logo.png',
   'LargeTile.png',
   'SplashScreen.png',
+]);
+
+// PyPI ctranslate2 wheels include NVIDIA's cudnn64_9.dll dispatcher. Direct NSIS
+// retains it for managed CUDA, whereas Store MSIX prunes it inside the packed
+// output so Store packages ship zero NVIDIA redistributables and rely on
+// user-installed system cuDNN 9.
+const MSIX_PRUNED_PREPARED_RESOURCES = Object.freeze([
+  'python/Lib/site-packages/ctranslate2/cudnn64_9.dll',
+]);
+
+// First-party MIT Python helper whose filename starts with `nvidia_`, allowed
+// strictly at its exact packed backend path (after symlink/containment checks).
+const MSIX_ALLOWED_FIRST_PARTY_PATHS = Object.freeze([
+  'resources/backend/transcription/nvidia_dll_loader.py',
 ]);
 
 // Forbidden NVIDIA proprietary CUDA / cuDNN / TensorRT / NCCL / driver payloads.
@@ -472,7 +487,7 @@ function verifyMsixVisualAssets(appxDir = DEFAULT_APPX_ASSETS_DIR, { fsModule = 
 
 function isContainedRealPath(rootRealPath, candidateRealPath) {
   const rel = path.relative(rootRealPath, candidateRealPath);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 function matchesForbiddenNvidiaName(entryName) {
@@ -505,10 +520,13 @@ function inspectArchiveEntries(names, archivePath, violations) {
  * @param {string} dirPath
  * @param {object} [options]
  */
-function assertNoForbiddenNvidiaPayload(dirPath, { fsModule = fs } = {}) {
+function assertNoForbiddenNvidiaPayload(dirPath, { fsModule = fs, ignoreRelativePaths = null } = {}) {
   if (typeof dirPath !== 'string' || !dirPath.trim()) {
     throw createError('MSIX_SCAN_INVALID_ROOT', 'Scan directory path is required.');
   }
+  const normalizedIgnoreSet = ignoreRelativePaths
+    ? new Set([...ignoreRelativePaths].map((rel) => String(rel || '').replace(/\\/g, '/').toLowerCase()))
+    : null;
   let rootLstat;
   try {
     rootLstat = fsModule.lstatSync(dirPath);
@@ -581,9 +599,13 @@ function assertNoForbiddenNvidiaPayload(dirPath, { fsModule = fs } = {}) {
       }
 
       scannedFiles += 1;
+      const lowerRelPosix = relPosix.toLowerCase();
+      if (normalizedIgnoreSet && normalizedIgnoreSet.has(lowerRelPosix)) {
+        continue;
+      }
       if (matchesForbiddenNvidiaName(entry.name)) {
         violations.push(relPosix);
-      } else if (relPosix === 'app.asar' || relPosix === 'resources/app.asar') {
+      } else if (lowerRelPosix === 'app.asar' || lowerRelPosix === 'resources/app.asar') {
         inspectArchiveEntries(listPackage(fullPath), relPosix, violations);
       } else if (ZIP_ARCHIVE.test(entry.name)) {
         const archive = new AdmZip(fsModule.readFileSync(fullPath));
@@ -922,15 +944,104 @@ function buildMsixElectronBuilderConfig({
   };
 }
 
+function pruneStorePreparedResources(resourcesPath, { fsModule = fs } = {}) {
+  let rootLstat;
+  try {
+    rootLstat = fsModule.lstatSync(resourcesPath);
+  } catch (_error) {
+    throw createError('MSIX_SCAN_INVALID_ROOT', `Store resources directory does not exist: ${resourcesPath}`);
+  }
+  if (!rootLstat || rootLstat.isSymbolicLink()) {
+    throw createError(
+      'MSIX_FORBIDDEN_SYMLINK',
+      `Store resources directory must not be a symbolic link: ${resourcesPath}`,
+    );
+  }
+  if (!rootLstat.isDirectory()) {
+    throw createError('MSIX_SCAN_INVALID_ROOT', `Store resources root must be a directory: ${resourcesPath}`);
+  }
+  const realResourcesRoot = path.resolve(fsModule.realpathSync(resourcesPath));
+  const pruned = [];
+  for (const relPosix of MSIX_PRUNED_PREPARED_RESOURCES) {
+    const targetPath = path.join(resourcesPath, ...relPosix.split('/'));
+    let lstat;
+    try {
+      lstat = fsModule.lstatSync(targetPath);
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        continue;
+      }
+      throw error;
+    }
+    if (!lstat || lstat.isSymbolicLink() || !lstat.isFile()) {
+      throw createError(
+        'MSIX_FORBIDDEN_SYMLINK',
+        `Expected a regular non-symlink file to prune in Store resources: ${relPosix}`,
+        { path: relPosix },
+      );
+    }
+    const realTarget = path.resolve(fsModule.realpathSync(targetPath));
+    if (!isContainedRealPath(realResourcesRoot, realTarget)) {
+      throw createError(
+        'MSIX_FORBIDDEN_SYMLINK',
+        `Store prune target resolves outside resources root: ${relPosix}`,
+        { path: relPosix },
+      );
+    }
+    fsModule.unlinkSync(targetPath);
+    pruned.push(relPosix);
+  }
+  return pruned;
+}
+
+function sha256Buffer(buffer) {
+  return crypto.createHash('sha256').update(buffer).digest('hex');
+}
+
+function verifyAllowedFirstPartyFiles(appOutDir, { fsModule = fs, repoRoot = REPO_ROOT } = {}) {
+  for (const relPosix of MSIX_ALLOWED_FIRST_PARTY_PATHS) {
+    const packedPath = path.join(appOutDir, ...relPosix.split('/'));
+    let packedLstat;
+    try {
+      packedLstat = fsModule.lstatSync(packedPath);
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        continue;
+      }
+      throw error;
+    }
+    if (!packedLstat || packedLstat.isSymbolicLink() || !packedLstat.isFile()) {
+      throw createError(
+        'MSIX_FORBIDDEN_SYMLINK',
+        `Allowed first-party Store path must be a regular non-symlink file: ${relPosix}`,
+        { path: relPosix },
+      );
+    }
+    const repoRel = relPosix.replace(/^resources\//, '');
+    const sourcePath = path.join(repoRoot, ...repoRel.split('/'));
+    const expectedHash = sha256Buffer(fsModule.readFileSync(sourcePath));
+    const actualHash = sha256Buffer(fsModule.readFileSync(packedPath));
+    if (actualHash !== expectedHash) {
+      throw createError(
+        'MSIX_FORBIDDEN_NVIDIA_PAYLOAD',
+        `Packed first-party allowlisted file failed SHA-256 integrity check against source: ${relPosix}`,
+        { path: relPosix, expectedHash, actualHash },
+      );
+    }
+  }
+}
+
 /**
  * Create an `afterPack` hook for MSIX builds that preserves `build/after-pack.js`
  * (Speakrs raw-byte integrity refresh + inspection), confirms the Store
- * `distribution-mode.json` marker is present inside packed resources, and
- * enforces zero forbidden NVIDIA payloads right before `makeappx.exe` runs.
+ * `distribution-mode.json` marker is present inside packed resources, prunes
+ * Store-excluded wheel shims inside the packed output, and enforces zero
+ * forbidden NVIDIA payloads right before `makeappx.exe` runs.
  */
 function createMsixAfterPackHook({
   baseAfterPack = require('../build/after-pack'),
   fsModule = fs,
+  repoRoot = REPO_ROOT,
 } = {}) {
   return async function msixAfterPack(context) {
     const manifestPath = await baseAfterPack(context);
@@ -954,7 +1065,12 @@ function createMsixAfterPackHook({
       );
     }
 
-    assertNoForbiddenNvidiaPayload(context.appOutDir, { fsModule });
+    pruneStorePreparedResources(resourcesPath, { fsModule });
+    assertNoForbiddenNvidiaPayload(context.appOutDir, {
+      fsModule,
+      ignoreRelativePaths: new Set(MSIX_ALLOWED_FIRST_PARTY_PATHS),
+    });
+    verifyAllowedFirstPartyFiles(context.appOutDir, { fsModule, repoRoot });
     verifyStagedLlamaCppRuntimeDir(path.join(resourcesPath, 'runtimes', 'llama-cpp'), { fsModule });
     verifyStagedParakeetRuntimeDir(path.join(resourcesPath, 'runtimes', 'parakeet'), 'cp313', fsModule);
     return manifestPath;
@@ -1200,7 +1316,10 @@ async function runMsixBuild({
     }
 
     const preparedResourcesDir = path.join(repoRoot, 'build', 'resources');
-    assertNoForbiddenNvidiaPayload(preparedResourcesDir, { fsModule });
+    assertNoForbiddenNvidiaPayload(preparedResourcesDir, {
+      fsModule,
+      ignoreRelativePaths: new Set(MSIX_PRUNED_PREPARED_RESOURCES),
+    });
 
     const builder = electronBuilder || require('electron-builder');
     const targets = builder.Platform.WINDOWS.createTarget('appx', builder.Arch.x64);
@@ -1272,7 +1391,9 @@ module.exports = {
   MSIX_DEFAULT_MAX_VERSION_TESTED,
   MSIX_DEFAULT_MIN_VERSION,
   MSIX_DEFAULT_OUTPUT_DIR,
+  MSIX_ALLOWED_FIRST_PARTY_PATHS,
   MSIX_PRIVACY_POLICY_URL,
+  MSIX_PRUNED_PREPARED_RESOURCES,
   MSIX_REQUIRED_ASSETS,
   MSIX_TEST_IDENTITY,
   PACKAGE_JSON_PATH,

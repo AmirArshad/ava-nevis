@@ -932,3 +932,70 @@ test('a failed shared Store scan invalidates prior CUDA admission and can recove
   await retry;
   assert.deepEqual(await service.getSystemCudaDllDirs('llamaCpp'), [cuda12.binDir]);
 });
+
+test('probeWindowsNvidiaDriver parses both CUDA UMD Version (driver 621+) and legacy CUDA Version headers', (t) => {
+  const root = makeTempDir('avanevis-syscuda-umd-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const host = createFakeWindowsHost(root, { withNvidiaSmi: true });
+
+  const umdResult = probeWindowsNvidiaDriver({
+    platform: 'win32',
+    env: host.env,
+    fsModule: fs,
+    pathModule: path,
+    execFileSyncFn: (file, args) => {
+      assert.ok(file.endsWith('nvidia-smi.exe'));
+      if (args.includes('--query-gpu=name,driver_version')) {
+        return 'NVIDIA GeForce RTX 4070, 621.47\n';
+      }
+      return '| NVIDIA-SMI 621.47                 KMD Version: 621.47        CUDA UMD Version: 13.5     |\n';
+    },
+  });
+  assert.equal(umdResult.available, true);
+  assert.equal(umdResult.driverVersion, '621.47');
+  assert.equal(umdResult.maxCudaVersion, '13.5');
+  assert.equal(umdResult.maxCudaMajor, 13);
+  assert.equal(umdResult.maxCudaMinor, 5);
+
+  const legacyResult = probeWindowsNvidiaDriver({
+    platform: 'win32',
+    env: host.env,
+    fsModule: fs,
+    pathModule: path,
+    execFileSyncFn: (file, args) => {
+      assert.ok(file.endsWith('nvidia-smi.exe'));
+      if (args.includes('--query-gpu=name,driver_version')) {
+        return 'NVIDIA GeForce RTX 4070, 566.36\n';
+      }
+      return '| NVIDIA-SMI 566.36                 Driver Version: 566.36         CUDA Version: 12.8     |\n';
+    },
+  });
+  assert.equal(legacyResult.available, true);
+  assert.equal(legacyResult.driverVersion, '566.36');
+  assert.equal(legacyResult.maxCudaVersion, '12.8');
+  assert.equal(legacyResult.maxCudaMajor, 12);
+  assert.equal(legacyResult.maxCudaMinor, 8);
+
+  for (const malformedBanner of [
+    '| NVIDIA-SMI 621.47                 Driver Version: 621.47         CUDA Version: N/A     |\n',
+    '| NVIDIA-SMI 621.47                 Driver Version: 621.47         CUDA Version: -12.8   |\n',
+    '| NVIDIA-SMI 621.47                 Driver Version: 621.47         CUDA 12.8             |\n',
+    '| NVIDIA-SMI 621.47                 Driver Version: 621.47         CUDA\nVersion: 12.8  |\n',
+    '| NVIDIA-SMI 621.47                 Driver Version: 621.47         CUDA Version: 0.0     |\n',
+  ]) {
+    const badResult = probeWindowsNvidiaDriver({
+      platform: 'win32',
+      env: host.env,
+      fsModule: fs,
+      pathModule: path,
+      execFileSyncFn: (_file, args) => (
+        args.includes('--query-gpu=name,driver_version')
+          ? 'NVIDIA GeForce RTX 4070, 621.47\n'
+          : malformedBanner
+      ),
+    });
+    assert.equal(badResult.available, true);
+    assert.equal(badResult.maxCudaVersion, null);
+    assert.equal(badResult.maxCudaMajor, null);
+  }
+});
