@@ -56,6 +56,7 @@ const {
 const {
   buildAiAddonControlState,
   buildHomeAiAddonPrompt,
+  buildRecordingSpeakerSetupGuidance,
   canRunAiAddonControlAction,
   getDiarizationSetupMessage,
   getSummaryActionControlState,
@@ -116,6 +117,8 @@ const {
 const {
   getAiAddonRemoveButtonLabel,
   getAiAddonValidateButtonLabel,
+  getDiarizationDownloadConsentMessage,
+  getDiarizationHardwareRequirement,
   getDiarizationRemoveConfirmMessage,
   getDiarizationSetupButtonLabel,
   getSummarySetupButtonLabel,
@@ -317,8 +320,8 @@ const cleanupFns = [];
 let aiAddonStatusRefreshPromise = null;
 let aiAddonStatusSnapshot = null;
 const aiAddonDownloadState = {
-  diarization: { active: false, cancelling: false, percent: 0, message: '' },
-  summary: { active: false, cancelling: false, percent: 0, message: '' },
+  diarization: { active: false, cancelling: false, terminal: false, error: false, percent: 0, message: '' },
+  summary: { active: false, cancelling: false, terminal: false, error: false, percent: 0, message: '' },
 };
 const aiAddonProgressLogState = {
   diarization: { lastKey: '', lastPercent: -1, lastAt: 0 },
@@ -2104,6 +2107,23 @@ function openSettingsAtAiAddons() {
   }
 }
 
+function openSettingsAtDiarizationAddon() {
+  openSettingsAtAiAddons();
+  const card = document.getElementById('diarization-addon-card');
+  if (!card) {
+    return;
+  }
+  if (typeof card.scrollIntoView === 'function') {
+    card.scrollIntoView({ block: 'nearest', behavior: getPreferredScrollBehavior() });
+  }
+  const setupBtn = document.getElementById('setup-diarization-btn');
+  if (setupBtn && !setupBtn.disabled && typeof setupBtn.focus === 'function') {
+    setupBtn.focus();
+  } else if (typeof card.focus === 'function') {
+    card.focus();
+  }
+}
+
 function showAppToast(message, variant = 'info', durationMs = 4000) {
   const text = String(message || '').trim();
   if (!text) {
@@ -2398,11 +2418,14 @@ function getRendererPlatform() {
 function updateHomeAiAddonCTA(aiStatus) {
   const cta = document.getElementById('ai-addon-cta');
   const speakerPrompt = document.getElementById('diarization-setup-prompt');
+  const isStoreBuild = Boolean(typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild);
   const prompt = buildHomeAiAddonPrompt({
     aiStatus,
     platform: getRendererPlatform(),
     cudaInstalled: homePromptContext.cudaInstalled,
     hasNvidiaGpu: homePromptContext.hasNvidiaGpu,
+    progressActive: Boolean(aiAddonDownloadState.diarization.active),
+    isStoreBuild,
   });
 
   if (!prompt) {
@@ -2410,7 +2433,10 @@ function updateHomeAiAddonCTA(aiStatus) {
       cta.disabled = true;
       cta.style.display = 'none';
     }
-    if (speakerPrompt) speakerPrompt.style.display = 'none';
+    if (speakerPrompt) {
+      speakerPrompt.classList?.remove('is-error');
+      speakerPrompt.style.display = 'none';
+    }
     return;
   }
 
@@ -2421,30 +2447,46 @@ function updateHomeAiAddonCTA(aiStatus) {
     }
     const title = document.getElementById('diarization-setup-prompt-title');
     const message = document.getElementById('diarization-setup-prompt-message');
-    if (title) title.textContent = prompt.title;
-    if (message) message.textContent = prompt.message;
     const diarization = aiStatus && aiStatus.features ? aiStatus.features.diarization : null;
+    const progressError = Boolean(aiAddonDownloadState.diarization.active && aiAddonDownloadState.diarization.error);
+    const isErrorState = Boolean((diarization && diarization.status === 'error') || progressError);
+    if (title) title.textContent = prompt.title;
+    if (message) {
+      if (diarization && diarization.status === 'error') {
+        message.textContent = prompt.message;
+      } else if (progressError && aiAddonDownloadState.diarization.message) {
+        message.textContent = aiAddonDownloadState.diarization.message;
+      } else {
+        message.textContent = prompt.message;
+      }
+    }
+    speakerPrompt.classList?.toggle('is-error', isErrorState);
     const diarizationControlState = buildAiAddonControlState({
       feature: diarization,
       type: 'diarization',
       setupActive: isAiAddonSetupLockingControls({
         featureStatus: diarization && diarization.status,
         progressActive: aiAddonDownloadState.diarization.active,
+        progressTerminal: Boolean(aiAddonDownloadState.diarization.terminal),
       }),
       unsupported: diarization && diarization.status === 'unsupported',
     });
     applyAiAddonButtonState({
       setupButton: document.getElementById('home-setup-diarization-btn'),
       controlState: diarizationControlState,
-      setupLabel: getDiarizationSetupButtonLabel(),
+      setupLabel: isErrorState ? 'Retry setup' : getDiarizationSetupButtonLabel(),
       validateLabel: getAiAddonValidateButtonLabel(),
       removeLabel: getAiAddonRemoveButtonLabel(),
     });
+    renderAiAddonProgress('diarization');
     speakerPrompt.style.display = 'flex';
     return;
   }
 
-  if (speakerPrompt) speakerPrompt.style.display = 'none';
+  if (speakerPrompt) {
+    speakerPrompt.classList?.remove('is-error');
+    speakerPrompt.style.display = 'none';
+  }
   if (!cta) {
     return;
   }
@@ -2696,6 +2738,9 @@ async function init() {
   statusText.textContent = 'Initializing...';
 
   try {
+    if (typeof getCachedDistributionMode === 'function') {
+      void getCachedDistributionMode();
+    }
     startupCudaCheckPromise = checkGPUStatus().catch((error) => {
       console.warn('Startup CUDA/GPU check failed:', error);
     });
@@ -5395,15 +5440,90 @@ function writeTranscriptMarkdown({ meeting, transcriptionResult, diarizationResu
 }
 
 function renderMeetingDiarizationStatus(meeting, container) {
-  const diarization = meeting && meeting.ai && meeting.ai.diarization;
-  if (!diarization || diarization.status !== 'error') {
+  if (!container) {
+    return;
+  }
+  const existingBanner = typeof container.querySelector === 'function'
+    ? container.querySelector('.recording-speaker-banner')
+    : null;
+  if (existingBanner && typeof existingBanner.remove === 'function') {
+    existingBanner.remove();
+  }
+
+  if (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode === null && typeof getCachedDistributionMode === 'function') {
+    void getCachedDistributionMode().then(() => {
+      if (
+        cachedDistributionMode !== null
+        && (!meeting || typeof currentMeetingId === 'undefined' || currentMeetingId == null || meetingIdsEqual(meeting.id, currentMeetingId))
+      ) {
+        renderMeetingDiarizationStatus(meeting, container);
+      }
+    });
+  }
+
+  const diarization = aiAddonStatusSnapshot && aiAddonStatusSnapshot.features
+    ? aiAddonStatusSnapshot.features.diarization
+    : null;
+  const guidance = buildRecordingSpeakerSetupGuidance({
+    meeting,
+    diarization,
+    platform: getRendererPlatform(),
+    hasNvidiaGpu: Boolean(typeof homePromptContext !== 'undefined' && homePromptContext && homePromptContext.hasNvidiaGpu),
+    isStoreBuild: Boolean(typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild),
+  });
+  if (!guidance) {
     return;
   }
 
+  const banner = document.createElement('div');
+  banner.className = `recording-speaker-banner is-${guidance.kind === 'error' ? 'error' : 'hint'}`;
+  banner.setAttribute('role', guidance.kind === 'error' ? 'alert' : 'status');
+
+  const copy = document.createElement('div');
+  copy.className = 'recording-speaker-banner-copy';
+
   const message = document.createElement('p');
-  message.className = 'placeholder error';
-  message.textContent = `Speaker identification failed for this recording. ${diarization.error || 'The transcript was saved without speaker labels.'}`;
-  container.appendChild(message);
+  message.className = 'recording-speaker-banner-message';
+  message.textContent = guidance.message;
+  copy.appendChild(message);
+
+  if (guidance.recoveryHint) {
+    const hint = document.createElement('p');
+    hint.className = 'recording-speaker-banner-hint';
+    hint.textContent = guidance.recoveryHint;
+    copy.appendChild(hint);
+  }
+
+  const actionBtn = document.createElement('button');
+  actionBtn.type = 'button';
+  actionBtn.className = 'btn btn-small recording-speaker-banner-cta';
+  actionBtn.textContent = guidance.actionLabel;
+  actionBtn.addEventListener('click', openSettingsAtDiarizationAddon);
+
+  banner.appendChild(copy);
+  banner.appendChild(actionBtn);
+  if (typeof container.prepend === 'function') {
+    container.prepend(banner);
+  } else {
+    container.appendChild(banner);
+  }
+}
+
+function refreshOpenMeetingDiarizationBanner() {
+  if (typeof currentMeetingId === 'undefined' || currentMeetingId == null || currentMeetingId === '' || typeof findMeetingById !== 'function') {
+    return;
+  }
+  const openMeeting = findMeetingById(currentMeetingId);
+  const transcriptEl = document.getElementById('meeting-transcript');
+  if (!openMeeting || !transcriptEl) {
+    return;
+  }
+  const meetingWithTranscript = openMeeting.transcript
+    ? openMeeting
+    : (transcriptEl.dataset && transcriptEl.dataset.markdown
+      ? { ...openMeeting, transcript: transcriptEl.dataset.markdown }
+      : openMeeting);
+  renderMeetingDiarizationStatus(meetingWithTranscript, transcriptEl);
 }
 
 function syncMeetingInList(updatedMeeting) {
@@ -6994,25 +7114,38 @@ function renderAiAddonProgress(feature) {
     return;
   }
   const terminalMessage = /ready|failed|error|cancel|unsupported|not supported/i.test((state && state.message) || '');
-  const showCancel = Boolean(state && state.active && !(terminalMessage && !state.cancelling));
-  if (!state || !progressEl || !progressBar || !progressText) {
-    if (cancelButton) {
-      cancelButton.style.display = showCancel ? 'inline-flex' : 'none';
-      cancelButton.disabled = Boolean(state && state.cancelling);
-      cancelButton.toggleAttribute('aria-busy', Boolean(state && state.cancelling));
-    }
-    return;
-  }
+  const isTerminal = Boolean(state && (state.terminal || state.error)) || terminalMessage;
+  const showCancel = Boolean(state && state.active && !(state.terminal || state.error) && (!isTerminal || state.cancelling));
 
-  progressEl.style.display = state.active ? 'block' : 'none';
-  progressEl.setAttribute('aria-busy', state.active && !state.cancelling ? 'true' : 'false');
-  progressBar.style.width = `${Math.max(0, Math.min(100, state.percent || 0))}%`;
-  progressText.textContent = state.cancelling ? 'Cancelling and cleaning up partial files...' : (state.message || 'Starting...');
-  if (cancelButton) {
-    cancelButton.style.display = showCancel ? 'inline-flex' : 'none';
-    cancelButton.disabled = Boolean(state.cancelling);
-    cancelButton.textContent = state.cancelling ? 'Cancelling...' : 'Cancel Download';
-    cancelButton.toggleAttribute('aria-busy', Boolean(state.cancelling));
+  const syncProgressView = ({ el, bar, textEl, cancelEl }) => {
+    if (!state || !el || !bar || !textEl) {
+      if (cancelEl) {
+        cancelEl.style.display = showCancel ? 'inline-flex' : 'none';
+        cancelEl.disabled = Boolean(state && state.cancelling);
+        cancelEl.toggleAttribute?.('aria-busy', Boolean(state && state.cancelling));
+      }
+      return;
+    }
+    el.style.display = state.active ? 'block' : 'none';
+    el.setAttribute?.('aria-busy', state.active && !state.cancelling ? 'true' : 'false');
+    bar.style.width = `${Math.max(0, Math.min(100, state.percent || 0))}%`;
+    textEl.textContent = state.cancelling ? 'Cancelling and cleaning up partial files...' : (state.message || 'Starting...');
+    if (cancelEl) {
+      cancelEl.style.display = showCancel ? 'inline-flex' : 'none';
+      cancelEl.disabled = Boolean(state.cancelling);
+      cancelEl.textContent = state.cancelling ? 'Cancelling...' : 'Cancel Download';
+      cancelEl.toggleAttribute?.('aria-busy', Boolean(state.cancelling));
+    }
+  };
+
+  syncProgressView({ el: progressEl, bar: progressBar, textEl: progressText, cancelEl: cancelButton });
+  if (feature === 'diarization') {
+    syncProgressView({
+      el: document.getElementById('home-diarization-progress'),
+      bar: document.getElementById('home-diarization-progress-bar'),
+      textEl: document.getElementById('home-diarization-progress-text'),
+      cancelEl: document.getElementById('home-cancel-diarization-btn'),
+    });
   }
 }
 
@@ -7021,11 +7154,16 @@ function setAiAddonProgressState(feature, updates = {}) {
     return;
   }
 
+  const starting = updates.active === true && updates.terminal === undefined && updates.error === undefined;
   aiAddonDownloadState[feature] = {
     ...aiAddonDownloadState[feature],
+    ...(starting ? { terminal: false, error: false } : {}),
     ...updates,
   };
   renderAiAddonProgress(feature);
+  if (feature === 'diarization' && typeof updateHomeAiAddonCTA === 'function' && aiAddonStatusSnapshot) {
+    updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+  }
   if (feature === 'summary' && aiAddonStatusSnapshot?.summaryLibrary) {
     if (typeof updateSummaryModelLibraryProgressInPlace === 'function') {
       updateSummaryModelLibraryProgressInPlace(aiAddonStatusSnapshot.summaryLibrary);
@@ -7054,7 +7192,7 @@ function hideAiAddonProgressSoon(feature, delayMs = 2500) {
     aiAddonProgressHideTimers[feature] = null;
     const state = aiAddonDownloadState[feature];
     if (state && !state.cancelling) {
-      setAiAddonProgressState(feature, { active: false, cancelling: false });
+      setAiAddonProgressState(feature, { active: false, cancelling: false, terminal: false, error: false });
       if (aiAddonStatusSnapshot) {
         updateAiAddonSettings(aiAddonStatusSnapshot);
         updateHomeAiAddonCTA(aiAddonStatusSnapshot);
@@ -7074,8 +7212,9 @@ function handleAiAddonProgress(progress) {
   const fallbackPercent = progress.phase === 'extracting-runtime' && !Number.isFinite(progress.percent) ? 90 : percent;
   const isActive = isAiAddonProgressPhase(progress) && progress.status !== 'ready';
   const isCancelled = progress.phase === 'cancelled';
+  const isError = Boolean(progress.status === 'error' || progress.phase === 'error');
   const isTerminal = progress.status === 'ready'
-    || progress.status === 'error'
+    || isError
     || progress.status === 'notConfigured'
     || isCancelled
     || progress.phase === 'cancelled'
@@ -7084,11 +7223,11 @@ function handleAiAddonProgress(progress) {
 
   if (isTerminal) {
     const keepReadyProgress = progress.status === 'ready' && progress.phase !== 'cancelled';
-    const holdProgress = keepReadyProgress || progress.status === 'error';
+    const holdProgress = keepReadyProgress || isError;
     let terminalPercent = aiAddonDownloadState[progress.feature].percent || 0;
     if (keepReadyProgress) {
       terminalPercent = 100;
-    } else if (progress.status === 'error') {
+    } else if (isError) {
       terminalPercent = Math.max(terminalPercent, 100);
     } else if (isCancelled) {
       terminalPercent = 0;
@@ -7096,6 +7235,7 @@ function handleAiAddonProgress(progress) {
     setAiAddonProgressState(progress.feature, {
       active: holdProgress || isCancelled,
       terminal: true,
+      error: isError,
       cancelling: false,
       percent: terminalPercent,
       message: progress.message || '',
@@ -7118,6 +7258,7 @@ function handleAiAddonProgress(progress) {
     setAiAddonProgressState(progress.feature, {
       active: true,
       terminal: false,
+      error: false,
       cancelling: false,
       percent: Math.max(0, Math.min(100, fallbackPercent || 0)),
       message: formatAiAddonProgressText(progress),
@@ -7146,22 +7287,37 @@ function updateDiarizationFootprint(diarization) {
     return;
   }
 
+  if (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode === null && typeof getCachedDistributionMode === 'function') {
+    void getCachedDistributionMode().then(() => {
+      if (cachedDistributionMode !== null) {
+        updateDiarizationFootprint(aiAddonStatusSnapshot?.features?.diarization || diarization);
+      }
+    });
+  }
+
   const storage = diarization && diarization.storage;
   const estimatedDownload = storage && storage.estimatedDownloadBytes;
   const installed = storage && storage.installedBytes;
   const estimatedInstalled = storage && storage.estimatedInstalledBytes;
-  const runtimeLabel = diarization && diarization.availability && diarization.availability.acceleration === 'mps'
-    ? 'Apple Silicon (CoreML)'
-    : 'NVIDIA GPU (CUDA)';
-  const downloadFallback = diarization && diarization.availability && diarization.availability.acceleration === 'mps'
-    ? 'about 260 MB'
-    : 'about 31 MB';
+  const platform = typeof getRendererPlatform === 'function' ? getRendererPlatform() : undefined;
+  const acceleration = diarization && diarization.availability && diarization.availability.acceleration;
+  const isStoreBuild = Boolean(typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild);
+  const runtimeLabel = getDiarizationHardwareRequirement({ platform, acceleration, isStoreBuild });
+  const downloadFallback = typeof getDiarizationDownloadSizeLabel === 'function'
+    ? getDiarizationDownloadSizeLabel(
+      { ...(diarization || {}), storage: { ...(storage || {}), estimatedDownloadBytes: null } },
+      { platform },
+    )
+    : ((platform === 'darwin' || acceleration === 'mps' || acceleration === 'coreml')
+      ? 'about 260 MB'
+      : ((platform === 'win32' || platform === 'linux' || acceleration === 'cuda') ? 'about 31 MB' : ''));
   const downloadState = aiAddonDownloadState.diarization;
   renderFootprintRows(document.getElementById('diarization-footprint'), [
     { label: 'Download', value: estimatedDownload ? `up to ${formatBytes(estimatedDownload)}` : downloadFallback },
     { label: 'Progress', value: downloadState.active ? `${Math.round(downloadState.percent || 0)}%` : null },
     { label: 'Installed', value: installed ? formatBytes(installed) : (estimatedInstalled ? `about ${formatBytes(estimatedInstalled)}` : 'Not installed') },
     { label: 'Hardware', value: runtimeLabel },
+    { label: 'Saved data', value: 'Existing recordings and speaker names remain untouched' },
   ]);
 }
 
@@ -7230,21 +7386,25 @@ function setAiAddonControlsDisabled(disabled) {
 
 function applyAiAddonButtonState({ setupButton, validateButton, removeButton, controlState, setupLabel, validateLabel, removeLabel }) {
   const state = controlState || { canConfigure: false, canValidate: false, canRemove: false };
+  const isBusyButton = (button) => Boolean(button && (button.classList?.contains('is-loading') || button.dataset?.loading === 'true'));
   if (setupButton) {
-    setupButton.disabled = !state.canConfigure;
-    if (setupLabel) {
+    const busy = isBusyButton(setupButton);
+    setupButton.disabled = busy || !state.canConfigure;
+    if (setupLabel && !busy) {
       setupButton.textContent = setupLabel;
     }
   }
   if (validateButton) {
-    validateButton.disabled = !state.canValidate;
-    if (validateLabel) {
+    const busy = isBusyButton(validateButton);
+    validateButton.disabled = busy || !state.canValidate;
+    if (validateLabel && !busy) {
       validateButton.textContent = validateLabel;
     }
   }
   if (removeButton) {
-    removeButton.disabled = !state.canRemove;
-    if (removeLabel) {
+    const busy = isBusyButton(removeButton);
+    removeButton.disabled = busy || !state.canRemove;
+    if (removeLabel && !busy) {
       removeButton.textContent = removeLabel;
     }
   }
@@ -8272,10 +8432,12 @@ function updateAiAddonSettings(status) {
   const diarizationSetupLocking = isAiAddonSetupLockingControls({
     featureStatus: diarization && diarization.status,
     progressActive: aiAddonDownloadState.diarization.active,
+    progressTerminal: Boolean(aiAddonDownloadState.diarization.terminal),
   });
   const summarySetupLocking = isAiAddonSetupLockingControls({
     featureStatus: summary && summary.status,
     progressActive: aiAddonDownloadState.summary.active,
+    progressTerminal: Boolean(aiAddonDownloadState.summary.terminal),
   });
   const effectiveSummaryStatus = summarySetupLocking
     ? 'downloading'
@@ -8320,17 +8482,25 @@ function updateAiAddonSettings(status) {
       validateLabel: getAiAddonValidateButtonLabel(),
       removeLabel: getAiAddonRemoveButtonLabel(),
     });
-    applyAiAddonButtonState({
-      setupButton: document.getElementById('home-setup-diarization-btn'),
-      controlState: diarizationControlState,
-      setupLabel: getDiarizationSetupButtonLabel(),
-      validateLabel: getAiAddonValidateButtonLabel(),
-      removeLabel: getAiAddonRemoveButtonLabel(),
-    });
 
     const statusText = document.getElementById('diarization-status-text');
     if (statusText) {
-      statusText.textContent = getDiarizationSetupMessage(diarization);
+      const rendererPlatform = typeof getRendererPlatform === 'function' ? getRendererPlatform() : undefined;
+      const isStoreBuild = Boolean(typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild);
+      let statusMessage = getDiarizationSetupMessage(diarization, {
+        platform: rendererPlatform,
+        isStoreBuild,
+      });
+      if (
+        rendererPlatform === 'win32'
+        && !isStoreBuild
+        && diarization.status === 'notConfigured'
+        && typeof homePromptContext !== 'undefined'
+        && homePromptContext?.hasNvidiaGpu === false
+      ) {
+        statusMessage = `${statusMessage} No NVIDIA GPU was detected on this Windows PC; speaker identification requires an NVIDIA GPU (CUDA).`;
+      }
+      statusText.textContent = statusMessage;
     }
     if (aiAddonDownloadState.diarization.active && isAiAddonTerminalStatus(diarization.status) && !aiAddonProgressHideTimers.diarization) {
       hideAiAddonProgressSoon('diarization', 2500);
@@ -8392,11 +8562,17 @@ async function refreshAiAddonSettings() {
   const generation = summaryDeviceCheckGeneration;
   aiAddonStatusRefreshPromise = (async () => {
     try {
+      if (typeof getCachedDistributionMode === 'function') {
+        await getCachedDistributionMode();
+      }
       const status = await window.electronAPI.getAiAddonStatus({ includeStorageSizes: false });
       if (generation !== summaryDeviceCheckGeneration) return null;
       aiAddonStatusSnapshot = status;
       updateAiAddonSettings(status);
       updateHomeAiAddonCTA(status);
+      if (typeof refreshOpenMeetingDiarizationBanner === 'function') {
+        refreshOpenMeetingDiarizationBanner();
+      }
       const retryRow = document.getElementById('ai-addon-retry-row');
       if (retryRow) {
         retryRow.hidden = true;
@@ -8424,6 +8600,9 @@ async function refreshAiAddonSettings() {
 async function refreshHomeAiAddonPrompt() {
   const generation = summaryDeviceCheckGeneration;
   try {
+    if (typeof getCachedDistributionMode === 'function') {
+      await getCachedDistributionMode();
+    }
     const status = await window.electronAPI.getAiAddonStatus({ includeStorageSizes: false });
     if (generation !== summaryDeviceCheckGeneration) return null;
     aiAddonStatusSnapshot = status;
@@ -8432,6 +8611,9 @@ async function refreshHomeAiAddonPrompt() {
     if (typeof renderChatOnboardingAndComposer === 'function') renderChatOnboardingAndComposer();
     updateHomeAiAddonCTA(status);
     updateSummaryGenerationButtons();
+    if (typeof refreshOpenMeetingDiarizationBanner === 'function') {
+      refreshOpenMeetingDiarizationBanner();
+    }
     return status;
   } catch (error) {
     if (generation !== summaryDeviceCheckGeneration) return null;
@@ -8467,6 +8649,7 @@ async function withAiAddonAction(button, label, action) {
       updateHomeAiAddonCTA(latestStatus);
     } else if (aiAddonStatusSnapshot) {
       updateAiAddonSettings(aiAddonStatusSnapshot);
+      updateHomeAiAddonCTA(aiAddonStatusSnapshot);
     } else {
       setAiAddonControlsDisabled(false);
     }
@@ -8488,14 +8671,32 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
     console.error('AI add-on setup failed:', error);
     addLog(`AI add-on setup failed: ${error.message}`, 'error');
     appendAiAddonLog(`ERROR: ${error.message}`);
+    const wasCancelled = Boolean(
+      error?.code === 'AI_ADDON_SETUP_CANCELLED'
+      || aiAddonDownloadState[feature]?.cancelling,
+    );
+    if (wasCancelled) {
+      setAiAddonProgressState(feature, {
+        active: true,
+        terminal: true,
+        error: false,
+        cancelling: false,
+        percent: 0,
+        message: error?.message || 'Cancelled.',
+      });
+      hideAiAddonProgressSoon(feature, 2500);
+    } else {
+      setAiAddonProgressState(feature, {
+        active: true,
+        terminal: true,
+        error: true,
+        cancelling: false,
+        percent: 100,
+        message: error?.message || `${startMessage} failed.`,
+      });
+      hideAiAddonProgressSoon(feature, 5000);
+    }
     latestStatus = await refreshAiAddonSettings();
-    setAiAddonProgressState(feature, {
-      active: true,
-      cancelling: false,
-      percent: 100,
-      message: error.message || `${startMessage} failed.`,
-    });
-    hideAiAddonProgressSoon(feature, 5000);
   } finally {
     setButtonBusy(button, false);
     if (latestStatus) {
@@ -8504,6 +8705,7 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
       updateHomeAiAddonCTA(latestStatus);
     } else if (aiAddonStatusSnapshot) {
       updateAiAddonSettings(aiAddonStatusSnapshot);
+      updateHomeAiAddonCTA(aiAddonStatusSnapshot);
     } else {
       setAiAddonControlsDisabled(false);
     }
@@ -8526,6 +8728,7 @@ function setupAiAddonSettingsListeners() {
   const setupDiarizationBtn = document.getElementById('setup-diarization-btn');
   const homeSetupDiarizationBtn = document.getElementById('home-setup-diarization-btn');
   const cancelDiarizationBtn = document.getElementById('cancel-diarization-btn');
+  const homeCancelDiarizationBtn = document.getElementById('home-cancel-diarization-btn');
   const validateDiarizationBtn = document.getElementById('validate-diarization-btn');
   const removeDiarizationBtn = document.getElementById('remove-diarization-btn');
   const setupSummaryBtn = document.getElementById('setup-summary-btn');
@@ -8546,6 +8749,7 @@ function setupAiAddonSettingsListeners() {
       setupActive: isAiAddonSetupLockingControls({
         featureStatus: feature && feature.status,
         progressActive: Boolean(aiAddonDownloadState[featureName] && aiAddonDownloadState[featureName].active),
+        progressTerminal: Boolean(aiAddonDownloadState[featureName] && aiAddonDownloadState[featureName].terminal),
       }),
     });
   }
@@ -8554,11 +8758,63 @@ function setupAiAddonSettingsListeners() {
     if (!canRunControlAction('diarization', 'configure')) {
       return null;
     }
+    const diarization = aiAddonStatusSnapshot && aiAddonStatusSnapshot.features
+      ? aiAddonStatusSnapshot.features.diarization
+      : null;
+    const hasVerifiedLocalPack = Boolean(
+      diarization
+      && (
+        diarization.status === 'ready'
+        || (
+          diarization.packCache
+          && diarization.packCache.installed === true
+          && diarization.packCache.valid === true
+          && diarization.status !== 'error'
+          && diarization.validationStatus !== 'error'
+        )
+      ),
+    );
+    const needsDownloadConsent = !hasVerifiedLocalPack;
+    if (needsDownloadConsent) {
+      const distMode = (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode)
+        ? cachedDistributionMode
+        : (typeof getCachedDistributionMode === 'function' ? await getCachedDistributionMode() : null);
+      const consentMessage = getDiarizationDownloadConsentMessage({
+        feature: diarization,
+        platform: getRendererPlatform(),
+        isStoreBuild: Boolean(distMode && distMode.isStoreBuild),
+      });
+      if (!confirm(consentMessage)) {
+        return null;
+      }
+    }
     return withAiAddonSetupAction('diarization', button, 'Setting up...', 'Speaker identification setup', async () => {
+      setAiAddonProgressState('diarization', {
+        active: true,
+        terminal: false,
+        error: false,
+        cancelling: false,
+        percent: 0,
+        message: 'Starting speaker identification setup...',
+      });
       const status = await window.electronAPI.setupDiarization({ engine: 'speakrs' });
       addLog('Speaker identification setup checked.');
       return status;
     });
+  }
+
+  async function cancelDiarizationSetup() {
+    setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and cleaning up partial files...' });
+    try {
+      const result = await window.electronAPI.cancelDiarizationSetup();
+      if (!result || !result.canceled) {
+        setAiAddonProgressState('diarization', { active: false, cancelling: false, terminal: false, error: false });
+      }
+    } catch (error) {
+      addLog(`Failed to cancel speaker identification setup: ${error.message}`, 'error');
+      appendAiAddonLog(`ERROR: ${error.message}`);
+      setAiAddonProgressState('diarization', { cancelling: false });
+    }
   }
 
   if (setupDiarizationBtn) {
@@ -8569,19 +8825,10 @@ function setupAiAddonSettingsListeners() {
   }
 
   if (cancelDiarizationBtn) {
-    cancelDiarizationBtn.addEventListener('click', async () => {
-      setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and cleaning up partial files...' });
-      try {
-        const result = await window.electronAPI.cancelDiarizationSetup();
-        if (!result || !result.canceled) {
-          setAiAddonProgressState('diarization', { active: false, cancelling: false });
-        }
-      } catch (error) {
-        addLog(`Failed to cancel speaker identification setup: ${error.message}`, 'error');
-        appendAiAddonLog(`ERROR: ${error.message}`);
-        setAiAddonProgressState('diarization', { cancelling: false });
-      }
-    });
+    cancelDiarizationBtn.addEventListener('click', cancelDiarizationSetup);
+  }
+  if (homeCancelDiarizationBtn) {
+    homeCancelDiarizationBtn.addEventListener('click', cancelDiarizationSetup);
   }
 
   if (validateDiarizationBtn) {
@@ -8634,7 +8881,7 @@ function setupAiAddonSettingsListeners() {
       try {
         const result = await window.electronAPI.cancelSummaryModelSetup();
         if (!result || !result.canceled) {
-          setAiAddonProgressState('summary', { active: false, cancelling: false });
+          setAiAddonProgressState('summary', { active: false, cancelling: false, terminal: false, error: false });
         }
       } catch (error) {
         addLog(`Failed to cancel summary model setup: ${error.message}`, 'error');
@@ -9093,6 +9340,7 @@ async function initSettingsTabOnce() {
 }
 
 let cachedDistributionMode = null;
+let distributionModePromise = null;
 let lastStoreSystemCudaStatus = null;
 let isRecheckingSystemCuda = false;
 
@@ -9103,12 +9351,18 @@ async function getCachedDistributionMode() {
   if (!window.electronAPI || typeof window.electronAPI.getDistributionMode !== 'function') {
     return { distributionMode: 'direct', isStoreBuild: false, allowsRuntimeCodeDownload: true, allowsSelfUpdate: true };
   }
-  try {
-    cachedDistributionMode = await window.electronAPI.getDistributionMode();
-    return cachedDistributionMode;
-  } catch (_error) {
-    return { distributionMode: 'direct', isStoreBuild: false, allowsRuntimeCodeDownload: true, allowsSelfUpdate: true };
+  if (!distributionModePromise) {
+    distributionModePromise = Promise.resolve(window.electronAPI.getDistributionMode())
+      .then((mode) => {
+        cachedDistributionMode = mode;
+        return mode;
+      })
+      .catch(() => ({ distributionMode: 'direct', isStoreBuild: false, allowsRuntimeCodeDownload: true, allowsSelfUpdate: true }))
+      .finally(() => {
+        distributionModePromise = null;
+      });
   }
+  return distributionModePromise;
 }
 
 function renderStoreGpuStatusPanel(systemCuda, { isRechecking = false, recheckError = '' } = {}) {
@@ -9563,6 +9817,9 @@ async function checkGPUStatus() {
       cudaInstalled: Boolean(ctaState.cudaInfo && ctaState.cudaInfo.installed),
     };
     updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+    if (aiAddonStatusSnapshot && typeof updateAiAddonSettings === 'function') {
+      updateAiAddonSettings(aiAddonStatusSnapshot);
+    }
   }
 }
 

@@ -9,6 +9,8 @@ const {
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
   getAiAddonRemoveButtonLabel,
   getAiAddonValidateButtonLabel,
+  getDiarizationDownloadConsentMessage,
+  getDiarizationHardwareRequirement,
   getDiarizationRemoveConfirmMessage,
   getDiarizationSetupButtonLabel,
   getSummarySetupButtonLabel,
@@ -81,6 +83,16 @@ test('isAiAddonSetupLockingControls ignores leftover progress after Ready', () =
     progressActive: true,
   }), true);
   assert.equal(isAiAddonSetupLockingControls({
+    featureStatus: 'notConfigured',
+    progressActive: true,
+    progressTerminal: true,
+  }), false);
+  assert.equal(isAiAddonSetupLockingControls({
+    featureStatus: 'downloading',
+    progressActive: true,
+    progressTerminal: true,
+  }), true);
+  assert.equal(isAiAddonSetupLockingControls({
     featureStatus: 'ready',
     progressActive: false,
   }), false);
@@ -124,6 +136,7 @@ test('Settings and Home wire setup locking and Speakrs-only labels', () => {
   assert.match(appJs, /getAiAddonValidateButtonLabel/);
   assert.match(appJs, /getAiAddonRemoveButtonLabel/);
   assert.match(appJs, /isAiAddonSetupLockingControls/);
+  assert.match(appJs, /progressTerminal:/);
   assert.match(appJs, /setupActive:\s*diarizationSetupLocking/);
   assert.doesNotMatch(appJs, /setupActive:\s*aiAddonDownloadState\.diarization\.active/);
   assert.doesNotMatch(appJs, /diarization-token-input|diarization-speaker-count|diarization-engine-radio/);
@@ -135,4 +148,30 @@ test('Settings and Home show static Speakrs text without engine chooser or token
   assert.ok(statics.length >= 2);
   assert.match(html, /Engine:.*Speakrs/);
   assert.doesNotMatch(html, /diarization-engine-radio|diarization-token-input|diarization-speaker-count/);
+});
+
+test('getDiarizationDownloadConsentMessage states token-free pack, size, hardware, and untouched data', () => {
+  const winConsent = getDiarizationDownloadConsentMessage({
+    platform: 'win32',
+    isStoreBuild: true,
+    feature: { storage: { estimatedDownloadBytes: 31 * 1024 * 1024 } },
+  });
+  assert.match(winConsent, /token-free Speakrs/i);
+  assert.match(winConsent, /31 MB/);
+  assert.match(winConsent, /NVIDIA GPU and driver \(no CUDA Toolkit required\)/);
+  assert.match(winConsent, /speaker names remain untouched/i);
+
+  const macFallback = getDiarizationDownloadConsentMessage({
+    platform: 'darwin',
+    feature: { availability: { acceleration: 'mps' } },
+  });
+  assert.match(macFallback, /about 260 MB/);
+  assert.match(macFallback, /Apple Silicon \(CoreML\)/);
+
+  const linuxFallback = getDiarizationDownloadConsentMessage({
+    platform: 'linux',
+  });
+  assert.match(linuxFallback, /about 31 MB/);
+  assert.match(linuxFallback, /NVIDIA GPU and managed CUDA 12/);
+  assert.equal(getDiarizationHardwareRequirement({ platform: 'linux' }), 'NVIDIA GPU and managed CUDA 12');
 });

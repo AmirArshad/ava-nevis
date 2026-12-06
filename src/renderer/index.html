@@ -684,7 +684,14 @@
                 <p class="diarization-engine-static" data-speakrs-static><span class="diarization-engine-static-label">Engine:</span> Speakrs <span class="diarization-engine-static-meta">· No account needed</span></p>
                 <div class="ai-addon-actions">
                   <button id="home-setup-diarization-btn" class="btn btn-primary btn-small" disabled>Enable speaker identification</button>
+                  <button id="home-cancel-diarization-btn" class="btn btn-secondary btn-small cancel-download-btn" type="button">Cancel download</button>
                 </div>
+              </div>
+              <div class="ai-addon-progress home-diarization-progress" id="home-diarization-progress" style="display: none">
+                <div class="progress-bar-container">
+                  <div class="progress-bar" id="home-diarization-progress-bar"></div>
+                </div>
+                <p class="progress-text" id="home-diarization-progress-text">Starting&hellip;</p>
               </div>
             </section>
 
@@ -1623,7 +1630,7 @@
                   </div>
 
                   <div class="ai-addon-list">
-                    <div class="ai-addon-card" id="diarization-addon-card">
+                    <div class="ai-addon-card" id="diarization-addon-card" tabindex="-1">
                       <div class="ai-addon-card-header">
                         <div>
                           <h4>Speaker Identification</h4>

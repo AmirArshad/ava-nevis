@@ -1,11 +1,14 @@
 (function initHistoryDetailHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./speaker-label-helpers'));
+    module.exports = factory(require('./speaker-label-helpers'), require('./formatters'));
     return;
   }
 
-  root.historyDetailHelpers = factory(root.speakerLabelHelpers);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildHistoryDetailHelpers({ isCanonicalSpeakerKey, normalizeSpeakerName }) {
+  root.historyDetailHelpers = factory(
+    root.speakerLabelHelpers,
+    () => root.formatters,
+  );
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildHistoryDetailHelpers({ isCanonicalSpeakerKey, normalizeSpeakerName }, formattersOrGetter) {
   const HISTORY_DETAIL_TABS = new Set(['transcript', 'summary']);
   const TRANSCRIPT_TIMESTAMP_LINE_RE = /^(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?)\s+-\s+(\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(.*)$/;
   const SPEAKER_PREFIX_RE = /^(Speaker\s+\d+|SPEAKER_\d{2}|Unknown):\s*(.*)$/i;
@@ -168,7 +171,53 @@
     return /incomplete/i.test(text) && /Reinstall AvaNevis/.test(text);
   }
 
-  function getDiarizationErrorRecoveryHint(reason) {
+  function formatDownloadSize(bytes) {
+    const value = Number(bytes) || 0;
+    if (value <= 0) {
+      return '';
+    }
+    const fmt = typeof formattersOrGetter === 'function' ? formattersOrGetter() : formattersOrGetter;
+    if (fmt && typeof fmt.formatBytes === 'function') {
+      return fmt.formatBytes(value);
+    }
+    const mb = Math.round(value / (1024 * 1024));
+    return mb >= 1024 ? `${(value / (1024 ** 3)).toFixed(1)} GB` : `${Math.max(1, mb)} MB`;
+  }
+
+  function getDiarizationHardwareRequirement({ platform, acceleration, arch, isStoreBuild = false } = {}) {
+    void isStoreBuild;
+    if (platform === 'win32') {
+      return 'NVIDIA GPU and driver (no CUDA Toolkit required)';
+    }
+    if (
+      acceleration === 'mps'
+      || acceleration === 'coreml'
+      || (platform === 'darwin' && acceleration !== 'unsupported' && (!arch || arch === 'arm64'))
+    ) {
+      return 'Apple Silicon (CoreML)';
+    }
+    if (platform === 'linux') {
+      return 'NVIDIA GPU and managed CUDA 12';
+    }
+    return 'Supported GPU required';
+  }
+
+  function getDiarizationDownloadSizeLabel(feature, { platform, fallbackDefault = false } = {}) {
+    const estimatedBytes = Number(feature && feature.storage && feature.storage.estimatedDownloadBytes) || 0;
+    if (estimatedBytes > 0) {
+      return `about ${formatDownloadSize(estimatedBytes)}`;
+    }
+    const acceleration = feature && feature.availability && feature.availability.acceleration;
+    if (platform === 'darwin' || acceleration === 'mps' || acceleration === 'coreml') {
+      return 'about 260 MB';
+    }
+    if (platform === 'win32' || platform === 'linux' || acceleration === 'cuda' || fallbackDefault) {
+      return 'about 31 MB';
+    }
+    return '';
+  }
+
+  function getDiarizationErrorRecoveryHint(reason, { platform, isStoreBuild = false } = {}) {
     if (isSpeakrsPackagedCliMissingMessage(reason)) {
       return '';
     }
@@ -176,13 +225,22 @@
     if (text.includes('enable speaker identification again to reinstall')) {
       return '';
     }
-    if (/dependency|runtime|module|import|installed/.test(text)) {
-      return 'Enable speaker identification again or check setup.';
+    if (platform === 'win32' && isStoreBuild && /driver|nvidia|system cuda|gpu/i.test(text)) {
+      return 'Install or update your NVIDIA driver, then click Re-check system CUDA in GPU Acceleration or Check setup.';
     }
-    return 'Check setup again or enable speaker identification again.';
+    if (platform === 'linux' && /cuda|libcud|driver|nvidia|managed/i.test(text)) {
+      return 'Set up or repair the managed CUDA 12 runtime in GPU Acceleration, then retry or run Check setup.';
+    }
+    if (/download|network|timeout|checksum|hash|sha256|validat|corrupt|fetch|connect/i.test(text)) {
+      return 'Retry Enable speaker identification, run Check setup, or use Disable and remove to start fresh.';
+    }
+    if (/dependency|runtime|module|import|installed/.test(text)) {
+      return 'Enable speaker identification again or check setup, or use Disable and remove to start fresh.';
+    }
+    return 'Check setup again or enable speaker identification again, or use Disable and remove to start fresh.';
   }
 
-  function getDiarizationSetupMessage(feature) {
+  function getDiarizationSetupMessage(feature, { platform, isStoreBuild = false } = {}) {
     const status = feature && feature.status;
     const reason = featureReason(feature);
     if (isSpeakrsPackagedCliMissingMessage(reason) || (feature && feature.cliPresent === false && isSpeakrsPackagedCliMissingMessage(feature.cliMissingMessage))) {
@@ -195,13 +253,25 @@
       return reason || 'Speaker identification is not supported on this platform.';
     }
     if (status === 'notConfigured') {
-      return reason || 'Enable speaker identification to add speaker labels to new transcripts.';
+      if (reason) {
+        return reason;
+      }
+      const acceleration = feature && feature.availability && feature.availability.acceleration;
+      const sizeLabel = getDiarizationDownloadSizeLabel(feature, { platform });
+      if (platform || acceleration) {
+        const requirement = getDiarizationHardwareRequirement({ platform, acceleration, isStoreBuild });
+        return `Enable speaker identification to add speaker labels to new transcripts automatically. One-time token-free Speakrs model download (${sizeLabel ? `${sizeLabel}, ` : ''}requires ${requirement}).`;
+      }
+      return 'Enable speaker identification to add speaker labels to new transcripts automatically. One-time token-free Speakrs model download.';
+    }
+    if (status === 'downloading') {
+      return 'Downloading Speakrs speaker identification model pack…';
     }
     if (status === 'validating') {
       return 'Checking speaker identification setup…';
     }
     if (status === 'error') {
-      const hint = getDiarizationErrorRecoveryHint(reason);
+      const hint = getDiarizationErrorRecoveryHint(reason, { platform, isStoreBuild });
       return `${reason || 'Speaker identification setup failed.'}${hint ? ` ${hint}` : ''}`;
     }
     return reason || 'Speaker identification setup is available only on supported platforms.';
@@ -378,6 +448,22 @@
     return diarization.status === 'notConfigured' || diarization.status === 'error';
   }
 
+  function shouldShowHomeSpeakerPrompt({ diarization, platform, hasNvidiaGpu, progressActive = false } = {}) {
+    if (!diarization || diarization.status === 'ready' || diarization.setupComplete) {
+      return false;
+    }
+    if (!diarization.availability || diarization.availability.supported !== true) {
+      return false;
+    }
+    if (platform === 'win32' && !hasNvidiaGpu) {
+      return false;
+    }
+    if (progressActive && (diarization.status === 'downloading' || diarization.status === 'validating')) {
+      return true;
+    }
+    return diarization.status === 'notConfigured' || diarization.status === 'error';
+  }
+
   function shouldShowSummarySetupPrompt(summary) {
     if (!summary || summary.status === 'ready' || summary.setupComplete) {
       return false;
@@ -388,20 +474,43 @@
     return summary.status === 'notConfigured' || summary.status === 'error';
   }
 
-  function buildHomeAiAddonPrompt({ aiStatus, platform, cudaInstalled = false, hasNvidiaGpu = false } = {}) {
+  function buildHomeAiAddonPrompt({
+    aiStatus,
+    platform,
+    cudaInstalled = false,
+    hasNvidiaGpu = false,
+    progressActive = false,
+    isStoreBuild = false,
+  } = {}) {
+    void cudaInstalled;
     const diarization = aiStatus && aiStatus.features && aiStatus.features.diarization;
     const summary = aiStatus && aiStatus.features && aiStatus.features.summary;
 
-    if (shouldShowSpeakerSetupPrompt({ diarization, platform, cudaInstalled, hasNvidiaGpu })) {
+    if (shouldShowHomeSpeakerPrompt({ diarization, platform, hasNvidiaGpu, progressActive })) {
       const missingCliMessage = diarization
         && diarization.cliPresent === false
         && (diarization.cliMissingMessage || diarization.error);
+      let message = missingCliMessage;
+      if (!message) {
+        if (diarization.status === 'error') {
+          message = getDiarizationSetupMessage(diarization, { platform, isStoreBuild });
+        } else {
+          const acceleration = diarization && diarization.availability && diarization.availability.acceleration;
+          const sizeLabel = getDiarizationDownloadSizeLabel(diarization, { platform });
+          const hasHardwareHint = Boolean(platform || acceleration);
+          const details = [
+            sizeLabel,
+            'no account needed',
+            hasHardwareHint ? getDiarizationHardwareRequirement({ platform, acceleration, isStoreBuild }) : '',
+          ].filter(Boolean);
+          message = `Set up once (${details.join(' · ')}). Speaker labels are added automatically to new transcripts.`;
+        }
+      }
       return {
         feature: 'diarization',
         engine: 'speakrs',
         title: 'Label speakers automatically',
-        message: missingCliMessage
-          || 'Set up once. Speaker labels are added automatically to new transcripts.',
+        message,
       };
     }
 
@@ -414,6 +523,73 @@
     }
 
     return null;
+  }
+
+  function buildRecordingSpeakerSetupGuidance({
+    meeting,
+    diarization,
+    platform,
+    hasNvidiaGpu = false,
+    isStoreBuild = false,
+  } = {}) {
+    if (!meeting || meeting.transcriptionStatus === 'pending') {
+      return null;
+    }
+    const meetingDiarization = meeting.ai && meeting.ai.diarization;
+    const speakerNames = meetingDiarization && meetingDiarization.speakerNames;
+    const hasSpeakerNames = Boolean(
+      speakerNames
+      && typeof speakerNames === 'object'
+      && Object.values(speakerNames).some((name) => Boolean(normalizeSpeakerName(name))),
+    );
+    const transcript = String(meeting.transcript || '');
+    const hasSpeakerSegments = Boolean(
+      transcript.trim()
+      && parseTranscriptMarkdownSegments(transcript, speakerNames || {}).some((segment) => Boolean(segment && segment.speaker)),
+    );
+    if (hasSpeakerNames || hasSpeakerSegments) {
+      return null;
+    }
+
+    if (meetingDiarization && meetingDiarization.status === 'error') {
+      const rawError = String(meetingDiarization.error || '').trim();
+      const recoveryHint = diarization && diarization.status === 'ready'
+        ? 'Speaker identification is set up on this device. Retry transcription or check available GPU memory if it fails again.'
+        : (diarization
+          ? getDiarizationSetupMessage(diarization, { platform, isStoreBuild })
+          : 'Open Settings to review speaker identification setup.');
+      return {
+        kind: 'error',
+        message: `Speaker identification failed for this recording. ${rawError || 'The transcript was saved without speaker labels.'}`,
+        actionLabel: 'Open speaker setup',
+        recoveryHint,
+      };
+    }
+
+    const isAwaitingPlaceholder = /^# Recording Awaiting Transcription\s*\n/.test(transcript)
+      && transcript.includes('The recording was saved successfully, but a transcript is not available yet.');
+    const hasCompletedTranscript = Boolean(transcript.trim())
+      && !isAwaitingPlaceholder
+      && meeting.transcriptionStatus !== 'pending'
+      && meeting.transcriptionStatus !== 'failed';
+    if (!hasCompletedTranscript) {
+      return null;
+    }
+
+    if (!shouldShowSpeakerSetupPrompt({ diarization, platform, hasNvidiaGpu })) {
+      return null;
+    }
+
+    const requirement = getDiarizationHardwareRequirement({
+      platform,
+      acceleration: diarization && diarization.availability && diarization.availability.acceleration,
+      isStoreBuild,
+    });
+    return {
+      kind: 'setup-hint',
+      message: `Enable Speakrs speaker identification to add speaker labels automatically to new recordings (${requirement}).`,
+      actionLabel: 'Set up speaker labels',
+    };
   }
 
   function isUnownedDocumentFocus(activeElement, doc = null) {
@@ -463,9 +639,12 @@
   return {
     buildAiAddonControlState,
     buildHomeAiAddonPrompt,
+    buildRecordingSpeakerSetupGuidance,
     canRunAiAddonControlAction,
     cleanMarkdownText,
     hasDiarizationLocalState,
+    getDiarizationDownloadSizeLabel,
+    getDiarizationHardwareRequirement,
     getDiarizationSetupMessage,
     getSummaryActionControlState,
     getSummaryGenerationButtonView,
@@ -476,6 +655,7 @@
     parseTranscriptMarkdownSegments,
     shouldRestoreInlineEditorFocus,
     shouldSkipMeetingReselect,
+    shouldShowHomeSpeakerPrompt,
     shouldShowSpeakerSetupPrompt,
     shouldShowSummarySetupPrompt,
   };

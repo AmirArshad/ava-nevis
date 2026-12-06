@@ -5,16 +5,19 @@ const {
   buildAiAddonControlState,
   canRunAiAddonControlAction,
   getUnsupportedAiAddonFootprintRows,
+  getDiarizationHardwareRequirement,
   getDiarizationSetupMessage,
   getSummaryActionControlState,
   getSummaryGenerationButtonView,
   getSummarySetupMessage,
   buildHomeAiAddonPrompt,
+  buildRecordingSpeakerSetupGuidance,
   hasDiarizationLocalState,
   normalizeHistoryDetailTab,
   parseTranscriptMarkdownSegments,
   shouldRestoreInlineEditorFocus,
   shouldSkipMeetingReselect,
+  shouldShowHomeSpeakerPrompt,
   shouldShowSpeakerSetupPrompt,
 } = require('../../src/renderer/history-detail-helpers');
 const {
@@ -656,4 +659,193 @@ test('mixes custom untimed speakers with plain paragraphs and skips empty speake
     { start: null, end: null, speaker: 'Dr. Lee', text: 'Hello Followed by more details' },
     { start: null, end: null, speaker: '', text: 'Plain closing' },
   ]);
+});
+
+test('getDiarizationHardwareRequirement returns platform-accurate Speakrs prerequisites', () => {
+  assert.equal(
+    getDiarizationHardwareRequirement({ platform: 'win32', isStoreBuild: false }),
+    'NVIDIA GPU and driver (no CUDA Toolkit required)',
+  );
+  assert.equal(
+    getDiarizationHardwareRequirement({ platform: 'win32', isStoreBuild: true }),
+    'NVIDIA GPU and driver (no CUDA Toolkit required)',
+  );
+  assert.equal(
+    getDiarizationHardwareRequirement({ platform: 'darwin', arch: 'arm64' }),
+    'Apple Silicon (CoreML)',
+  );
+  assert.equal(
+    getDiarizationHardwareRequirement({ platform: 'darwin', acceleration: 'mps' }),
+    'Apple Silicon (CoreML)',
+  );
+  assert.equal(
+    getDiarizationHardwareRequirement({ platform: 'linux' }),
+    'NVIDIA GPU and managed CUDA 12',
+  );
+  assert.equal(
+    getDiarizationHardwareRequirement({}),
+    'Supported GPU required',
+  );
+});
+
+test('getDiarizationSetupMessage includes platform-aware notConfigured and error recovery copy', () => {
+  const winNotConfigured = getDiarizationSetupMessage(
+    { status: 'notConfigured', storage: { estimatedDownloadBytes: 31 * 1024 * 1024 } },
+    { platform: 'win32', isStoreBuild: false },
+  );
+  assert.match(winNotConfigured, /token-free Speakrs/i);
+  assert.match(winNotConfigured, /31 MB/);
+  assert.match(winNotConfigured, /no CUDA Toolkit required/);
+
+  const storeDriverError = getDiarizationSetupMessage(
+    { status: 'error', error: 'NVIDIA driver could not be detected.' },
+    { platform: 'win32', isStoreBuild: true },
+  );
+  assert.match(storeDriverError, /Install or update your NVIDIA driver/i);
+  assert.match(storeDriverError, /Re-check system CUDA/i);
+
+  const linuxCudaError = getDiarizationSetupMessage(
+    { status: 'error', error: 'libcuda.so.1 missing from managed CUDA runtime.' },
+    { platform: 'linux' },
+  );
+  assert.match(linuxCudaError, /managed CUDA 12/i);
+
+  const transientError = getDiarizationSetupMessage(
+    { status: 'error', error: 'Download checksum verification failed.' },
+    { platform: 'darwin' },
+  );
+  assert.match(transientError, /Retry Enable speaker identification.*Check setup.*Disable and remove/i);
+});
+
+test('buildHomeAiAddonPrompt includes prerequisite and download size for Speakrs', () => {
+  const prompt = buildHomeAiAddonPrompt({
+    platform: 'win32',
+    hasNvidiaGpu: true,
+    aiStatus: {
+      features: {
+        diarization: {
+          status: 'notConfigured',
+          setupComplete: false,
+          availability: { supported: true, acceleration: 'cuda' },
+          storage: { estimatedDownloadBytes: 31 * 1024 * 1024 },
+        },
+      },
+    },
+  });
+  assert.equal(prompt.feature, 'diarization');
+  assert.equal(prompt.engine, 'speakrs');
+  assert.equal(prompt.title, 'Label speakers automatically');
+  assert.match(prompt.message, /31 MB/);
+  assert.match(prompt.message, /no account needed/i);
+  assert.match(prompt.message, /NVIDIA GPU and driver/i);
+});
+
+test('shouldShowHomeSpeakerPrompt keeps prompt visible while active and hides on ready', () => {
+  const downloading = {
+    status: 'downloading',
+    setupComplete: false,
+    availability: { supported: true },
+  };
+  assert.equal(shouldShowSpeakerSetupPrompt({ diarization: downloading, platform: 'darwin' }), false);
+  assert.equal(shouldShowHomeSpeakerPrompt({ diarization: downloading, platform: 'darwin', progressActive: true }), true);
+  assert.equal(shouldShowHomeSpeakerPrompt({
+    diarization: { status: 'validating', setupComplete: false, availability: { supported: true } },
+    platform: 'win32',
+    hasNvidiaGpu: true,
+    progressActive: true,
+  }), true);
+  assert.equal(shouldShowHomeSpeakerPrompt({
+    diarization: { status: 'ready', setupComplete: true, availability: { supported: true } },
+    platform: 'win32',
+    hasNvidiaGpu: true,
+    progressActive: true,
+  }), false);
+});
+
+test('buildRecordingSpeakerSetupGuidance handles error, setup-hint, and historical speaker preservation', () => {
+  const plainTranscriptMeeting = {
+    id: 'm1',
+    transcriptionStatus: 'completed',
+    transcript: '# Audio Transcript\n\n**[00:00 - 00:05]** Hello world.',
+  };
+  const notConfiguredSpeakrs = {
+    status: 'notConfigured',
+    setupComplete: false,
+    availability: { supported: true, acceleration: 'mps' },
+  };
+
+  const hint = buildRecordingSpeakerSetupGuidance({
+    meeting: plainTranscriptMeeting,
+    diarization: notConfiguredSpeakrs,
+    platform: 'darwin',
+  });
+  assert.equal(hint.kind, 'setup-hint');
+  assert.equal(hint.actionLabel, 'Set up speaker labels');
+  assert.match(hint.message, /Apple Silicon \(CoreML\)/);
+
+  // Windows without NVIDIA GPU does not suggest Speakrs setup
+  assert.equal(buildRecordingSpeakerSetupGuidance({
+    meeting: plainTranscriptMeeting,
+    diarization: { status: 'notConfigured', availability: { supported: true } },
+    platform: 'win32',
+    hasNvidiaGpu: false,
+  }), null);
+
+  // Recording-level error without speaker labels shows recovery banner
+  const failedRecording = {
+    id: 'm2',
+    transcriptionStatus: 'completed',
+    transcript: '# Audio Transcript\n\n**[00:00 - 00:05]** Hello world.',
+    ai: { diarization: { status: 'error', error: 'Driver reset during run.' } },
+  };
+  const errGuidance = buildRecordingSpeakerSetupGuidance({
+    meeting: failedRecording,
+    diarization: { status: 'error', error: 'NVIDIA driver reset.', availability: { supported: true } },
+    platform: 'win32',
+    hasNvidiaGpu: true,
+    isStoreBuild: true,
+  });
+  assert.equal(errGuidance.kind, 'error');
+  assert.equal(errGuidance.actionLabel, 'Open speaker setup');
+  assert.match(errGuidance.message, /Driver reset during run/);
+  assert.match(errGuidance.recoveryHint, /NVIDIA driver/);
+
+  // Legacy Pyannote or named speaker recording suppresses banner so #history-speaker-bar stays primary
+  assert.equal(buildRecordingSpeakerSetupGuidance({
+    meeting: {
+      id: 'm3',
+      transcriptionStatus: 'completed',
+      transcript: '**[00:00 - 00:05]** **Speaker 1:** Legacy Pyannote transcript.',
+      ai: { diarization: { engine: 'pyannote', status: 'ready', speakerNames: { 'Speaker 1': 'Alice' } } },
+    },
+    diarization: notConfiguredSpeakrs,
+    platform: 'darwin',
+  }), null);
+
+  // Pending re-transcription suppresses stale diarization error banner
+  assert.equal(buildRecordingSpeakerSetupGuidance({
+    meeting: {
+      id: 'm4',
+      transcriptionStatus: 'pending',
+      transcript: '',
+      ai: { diarization: { status: 'error', error: 'Previous run failed.' } },
+    },
+    diarization: { status: 'ready', setupComplete: true, availability: { supported: true } },
+    platform: 'win32',
+    hasNvidiaGpu: true,
+  }), null);
+
+  // Recording-level diarization error while global Speakrs is ready shows targeted recovery hint
+  const readyRecovery = buildRecordingSpeakerSetupGuidance({
+    meeting: failedRecording,
+    diarization: { status: 'ready', setupComplete: true, availability: { supported: true, acceleration: 'cuda' } },
+    platform: 'win32',
+    hasNvidiaGpu: true,
+  });
+  assert.equal(readyRecovery.kind, 'error');
+  assert.equal(
+    readyRecovery.recoveryHint,
+    'Speaker identification is set up on this device. Retry transcription or check available GPU memory if it fails again.',
+  );
+  assert.doesNotMatch(readyRecovery.recoveryHint, /added automatically to new transcripts/i);
 });
