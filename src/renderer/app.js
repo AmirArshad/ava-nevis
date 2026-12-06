@@ -2732,8 +2732,20 @@ async function init() {
           setTimeout(() => loadingScreen.remove(), 300);
         }
 
-        // First-time setup: Download the selected Whisper model.
-        await showFirstTimeSetup(modelSize);
+        // Only a known direct build retains the automatic first-time download.
+        // A Store build or unavailable distribution API requires user consent.
+        let isDirectBuild = false;
+        try {
+          if (typeof window.electronAPI.getDistributionMode === 'function') {
+            const mode = await window.electronAPI.getDistributionMode();
+            isDirectBuild = mode?.distributionMode === 'direct' && mode.isStoreBuild === false;
+          }
+        } catch (_error) {
+          // Ask for consent when the distribution cannot be determined.
+        }
+        if (isDirectBuild || window.confirm(`Download the Whisper ${modelSize} model for transcription? You can continue recording without downloading it now.`)) {
+          await showFirstTimeSetup(modelSize);
+        }
       }
     } else {
       addLog('Parakeet is selected. Its readiness is checked in Settings; setup never starts automatically.');
