@@ -4,6 +4,12 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const {
+  STORE_BUNDLED_RUNTIME_MISSING,
+  createStoreBundledRuntimeMissingError,
+} = require('./distribution-mode');
+const { isPathInsideDirectory } = require('../main-process/path-safety-helpers');
+const { findForeignPythonAbiExtensions } = require('../main-process/python-abi-helpers');
 
 const LIBRARY_NAME = /\.(?:dll|pyd|dylib|so)(?:\.\d+)*$/i;
 const RUNTIME_METADATA = new Set(['install.json', 'device.json']);
@@ -201,6 +207,104 @@ function buildParakeetProcessError(stderr, sanitizeError) {
   return error;
 }
 
+function getBundledParakeetRuntimeDir(resourcesPath = process.resourcesPath) {
+  if (typeof resourcesPath !== 'string' || !resourcesPath.trim()) {
+    return null;
+  }
+  return path.join(resourcesPath, 'runtimes', 'parakeet');
+}
+
+function verifyBundledParakeetRuntimeDir(bundledDir, { expectedPythonAbi = null, fsModule = fs } = {}) {
+  if (typeof bundledDir !== 'string' || !bundledDir.trim()) {
+    throw createStoreBundledRuntimeMissingError('Bundled Parakeet runtime directory is missing.');
+  }
+  const lstatSync = fsModule.lstatSync ? fsModule.lstatSync.bind(fsModule) : fs.lstatSync.bind(fs);
+  const realpathSync = fsModule.realpathSync ? fsModule.realpathSync.bind(fsModule) : fs.realpathSync.bind(fs);
+
+  let rootStat;
+  try {
+    rootStat = lstatSync(bundledDir);
+  } catch (error) {
+    if (error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) {
+      throw createStoreBundledRuntimeMissingError('Bundled Parakeet runtime directory is missing.');
+    }
+    throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime directory could not be inspected.');
+  }
+
+  if (
+    !rootStat
+    || (typeof rootStat.isSymbolicLink === 'function' && rootStat.isSymbolicLink())
+    || (typeof rootStat.isDirectory === 'function' && !rootStat.isDirectory())
+  ) {
+    throw createStoreBundledRuntimeMissingError('Bundled Parakeet runtime directory is missing or not a directory.');
+  }
+
+  let realRoot;
+  try {
+    realRoot = realpathSync(bundledDir);
+  } catch (error) {
+    if (error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) {
+      throw createStoreBundledRuntimeMissingError('Bundled Parakeet runtime directory is missing.');
+    }
+    throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime directory could not be resolved.');
+  }
+
+  let fileCount = 0;
+  for (const entry of walkRuntimeEntries(bundledDir, fsModule)) {
+    if (entry.kind === 'symlink' || entry.kind === 'other') {
+      throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime contains an unexpected link or special file.');
+    }
+    let stat;
+    try {
+      stat = lstatSync(entry.fullPath);
+    } catch (_error) {
+      throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime entry could not be inspected.');
+    }
+    if (
+      (typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink())
+      || (entry.kind === 'directory' && typeof stat.isDirectory === 'function' && !stat.isDirectory())
+      || (entry.kind === 'file' && typeof stat.isFile === 'function' && !stat.isFile())
+    ) {
+      throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime contains an unexpected link or special file.');
+    }
+    let entryReal;
+    try {
+      entryReal = realpathSync(entry.fullPath);
+    } catch (_error) {
+      throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime entry could not be resolved.');
+    }
+    if (entryReal === realRoot || !isPathInsideDirectory(entryReal, realRoot, fsModule)) {
+      throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime entry resolves outside the runtime directory.');
+    }
+    if (entry.kind === 'file') {
+      fileCount += 1;
+    }
+  }
+
+  if (fileCount === 0) {
+    throw createStoreBundledRuntimeMissingError('Bundled Parakeet runtime directory is empty.');
+  }
+
+  if (expectedPythonAbi) {
+    const abiScan = findForeignPythonAbiExtensions(bundledDir, {
+      expectedAbiTag: expectedPythonAbi,
+      fsModule,
+    });
+    if (abiScan && abiScan.hasMismatch) {
+      const error = fail(
+        'PARAKEET_RUNTIME_INVALID',
+        `Bundled Parakeet runtime contains incompatible Python ABI extensions (${abiScan.foundAbis.join(', ')} instead of ${abiScan.expectedAbiTag}).`,
+      );
+      error.abiMismatch = true;
+      error.expectedPythonAbi = abiScan.expectedAbiTag || expectedPythonAbi;
+      error.foundPythonAbis = abiScan.foundAbis;
+      throw error;
+    }
+  }
+
+  return { ok: true, runtimeDir: realRoot, fileCount };
+}
+
 function buildParakeetChildEnv({
   backendPath,
   runtimeDir,
@@ -208,6 +312,7 @@ function buildParakeetChildEnv({
   packaged = false,
   cudaLibraryDirs = [],
   baseEnv = process.env,
+  numbaCacheDir = null,
 } = {}) {
   const separator = platform === 'win32' ? ';' : ':';
   const pythonPath = [runtimeDir, backendPath].filter(Boolean).join(separator);
@@ -224,7 +329,7 @@ function buildParakeetChildEnv({
     TRANSFORMERS_OFFLINE: '1',
     // Librosa uses Numba's on-disk JIT cache. Keep it beside the immutable
     // pinned runtime so inference never makes the install fail its tree check.
-    NUMBA_CACHE_DIR: runtimeDir ? `${runtimeDir}-numba-cache` : '',
+    NUMBA_CACHE_DIR: numbaCacheDir || (runtimeDir ? `${runtimeDir}-numba-cache` : ''),
   };
   delete env.PYTHONHOME;
   delete env.PYTHONUSERBASE;
@@ -736,6 +841,7 @@ module.exports = {
   buildParakeetChildEnv,
   buildParakeetProcessError,
   expectedRuntimeFiles,
+  getBundledParakeetRuntimeDir,
   hashFileSha256,
   isLibraryName,
   launchParakeetBootstrap,
@@ -745,6 +851,7 @@ module.exports = {
   resolveEmbeddedPythonPth,
   resolveParakeetPythonExecutable,
   terminateLateRuntimeChild,
+  verifyBundledParakeetRuntimeDir,
   verifyRuntimeHashes,
   verifyRuntimeTree,
   windowsPthLines,

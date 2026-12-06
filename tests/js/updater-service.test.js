@@ -18,6 +18,7 @@ const {
 } = require('../../src/main/updater-service');
 
 const EXPECTED_UPDATE_STATE_KEYS = [
+  'allowsSelfUpdate',
   'autoDownload',
   'availableVersion',
   'currentVersion',
@@ -36,6 +37,7 @@ const EXPECTED_UPDATE_STATE_KEYS = [
   'releaseUrl',
   'seq',
   'status',
+  'storeChannel',
 ];
 
 function createFakeAutoUpdater() {
@@ -917,4 +919,150 @@ test('cancelPendingInstall restores ready-to-install after quit cancellation wit
 
   service.dispose();
   assert.equal(service.cancelPendingInstall(), false);
+});
+
+test('resolveUpdateMode returns store-managed for store channels and distributionMode objects', () => {
+  assert.deepEqual(
+    resolveUpdateMode({
+      isPackaged: true,
+      platform: 'win32',
+      processFlags: { windowsStore: true, mas: false },
+    }),
+    { mode: 'store-managed', manualPackageKind: null, storeChannel: 'microsoft-store' },
+  );
+  assert.deepEqual(
+    resolveUpdateMode({
+      isPackaged: true,
+      platform: 'darwin',
+      processFlags: { windowsStore: false, mas: true },
+    }),
+    { mode: 'store-managed', manualPackageKind: null, storeChannel: 'mac-app-store' },
+  );
+  assert.deepEqual(
+    resolveUpdateMode({
+      isPackaged: true,
+      platform: 'linux',
+      env: { FLATPAK_ID: 'org.avanevis.AvaNevis' },
+      processFlags: { windowsStore: false, mas: false },
+    }),
+    { mode: 'store-managed', manualPackageKind: null, storeChannel: 'flathub' },
+  );
+  assert.deepEqual(
+    resolveUpdateMode({
+      isPackaged: false,
+      platform: 'linux',
+      distributionMode: { isStoreBuild: true, storeChannel: 'flathub' },
+    }),
+    { mode: 'store-managed', manualPackageKind: null, storeChannel: 'flathub' },
+  );
+  assert.deepEqual(
+    resolveUpdateMode({
+      isPackaged: false,
+      platform: 'win32',
+      isStoreBuild: true,
+      storeChannel: 'microsoft-store',
+    }),
+    { mode: 'store-managed', manualPackageKind: null, storeChannel: 'microsoft-store' },
+  );
+  assert.deepEqual(
+    resolveUpdateMode({
+      isPackaged: true,
+      platform: 'win32',
+      distributionMode: { isStoreBuild: false, storeChannel: 'direct' },
+    }),
+    { mode: 'in-app', manualPackageKind: null },
+  );
+});
+
+test('createUpdaterService in store-managed mode suppresses autoUpdater, timers, network, FS, and URL side effects', async () => {
+  const userDataPath = makeTempUserData();
+  const prefsPath = path.join(userDataPath, 'updater-preferences.json');
+  fs.writeFileSync(prefsPath, JSON.stringify({ autoDownload: true }), 'utf8');
+
+  const fakeUpdater = createFakeAutoUpdater();
+  let manualCheckCalls = 0;
+  let openPageCalls = 0;
+  const pushed = [];
+
+  const service = createUpdaterService({
+    app: { isPackaged: true, getVersion: () => '3.0.0' },
+    platform: 'win32',
+    distributionMode: { isStoreBuild: true, storeChannel: 'microsoft-store' },
+    userDataPath,
+    autoUpdater: fakeUpdater,
+    CancellationToken: FakeCancellationToken,
+    checkManualRelease: async () => {
+      manualCheckCalls += 1;
+      return { version: '9.9.9' };
+    },
+    openDownloadPage: async () => {
+      openPageCalls += 1;
+    },
+    sendToRenderer: (channel, payload) => pushed.push({ channel, payload }),
+    startupDelayMs: 10,
+    periodicIntervalMs: 15,
+  });
+
+  const initialState = service.getState();
+  assert.deepEqual(Object.keys(initialState).sort(), EXPECTED_UPDATE_STATE_KEYS);
+  assert.equal(initialState.mode, 'store-managed');
+  assert.equal(initialState.storeChannel, 'microsoft-store');
+  assert.equal(initialState.allowsSelfUpdate, false);
+  assert.equal(initialState.autoDownload, false);
+  assert.equal(initialState.status, 'idle');
+  // autoUpdater must never have listeners or config mutated
+  assert.equal(fakeUpdater.listenerCount('checking-for-update'), 0);
+  assert.equal(fakeUpdater.autoInstallOnAppQuit, true);
+
+  service.startPeriodicChecks();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(manualCheckCalls, 0);
+  assert.equal(fakeUpdater.checkCalls, 0);
+
+  const checkRes = await service.checkForUpdates({ manual: true });
+  assert.equal(checkRes.mode, 'store-managed');
+  assert.equal(checkRes.status, 'idle');
+  assert.equal(checkRes.manualCheck, false);
+  assert.equal(manualCheckCalls, 0);
+  assert.equal(fakeUpdater.checkCalls, 0);
+
+  const dlRes = await service.downloadUpdate();
+  assert.equal(dlRes.ok, false);
+  assert.equal(dlRes.blocked, true);
+  assert.equal(dlRes.code, 'STORE_MANAGED_UPDATES');
+  assert.equal(dlRes.mode, 'store-managed');
+  assert.equal(dlRes.storeChannel, 'microsoft-store');
+  assert.equal(dlRes.allowsSelfUpdate, false);
+  assert.match(dlRes.message, /Microsoft Store/);
+  assert.equal(openPageCalls, 0);
+  assert.equal(fakeUpdater.downloadCalls.length, 0);
+
+  const cancelRes = await service.cancelUpdateDownload();
+  assert.equal(cancelRes.ok, false);
+  assert.equal(cancelRes.blocked, true);
+  assert.equal(cancelRes.code, 'STORE_MANAGED_UPDATES');
+
+  await assert.rejects(() => service.installUpdateNow(null), /must be a plain object/i);
+  const installRes = await service.installUpdateNow();
+  assert.equal(installRes.ok, false);
+  assert.equal(installRes.blocked, true);
+  assert.equal(installRes.code, 'STORE_MANAGED_UPDATES');
+  assert.equal(fakeUpdater.quitAndInstallCalls.length, 0);
+
+  await assert.rejects(() => service.setAutoDownloadUpdates('true'), /must be a boolean/i);
+  const autoDlRes = await service.setAutoDownloadUpdates(true);
+  assert.equal(autoDlRes.ok, false);
+  assert.equal(autoDlRes.blocked, true);
+  assert.equal(autoDlRes.code, 'STORE_MANAGED_UPDATES');
+  assert.equal(autoDlRes.autoDownload, false);
+  assert.deepEqual(JSON.parse(fs.readFileSync(prefsPath, 'utf8')), { autoDownload: true });
+
+  const openRes = await service.openUpdateReleasePage();
+  assert.equal(openRes.ok, false);
+  assert.equal(openRes.blocked, true);
+  assert.equal(openRes.code, 'STORE_MANAGED_UPDATES');
+  assert.equal(openPageCalls, 0);
+  assert.equal(pushed.length, 0);
+
+  service.dispose();
 });

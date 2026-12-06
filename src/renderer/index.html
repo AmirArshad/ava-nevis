@@ -1715,7 +1715,7 @@
                     <h3>Updates</h3>
                     <span class="setting-badge enabled" id="update-settings-badge">Up to date</span>
                   </div>
-                  <p class="setting-description">
+                  <p class="setting-description" id="update-settings-description">
                     Checks GitHub Releases for new versions. No usage data is sent.
                   </p>
                   <div class="gpu-info update-settings-meta">
@@ -1727,7 +1727,7 @@
                       <span class="info-label">Update method</span>
                       <span class="info-value" id="update-settings-mode">Automatic in-app</span>
                     </div>
-                    <div class="info-row">
+                    <div class="info-row" id="update-settings-last-checked-row">
                       <span class="info-label">Last checked</span>
                       <span class="info-value" id="update-settings-last-checked">Never</span>
                     </div>
@@ -1757,7 +1757,7 @@
                   </p>
                   <p id="update-settings-error" class="update-settings-notice update-notice-crimson" role="alert" hidden></p>
 
-                  <div class="update-settings-actions">
+                  <div class="update-settings-actions" id="update-settings-actions">
                     <button type="button" id="update-settings-primary-btn" class="btn btn-primary btn-small">
                       Check for updates
                     </button>
@@ -1766,7 +1766,7 @@
                     </button>
                   </div>
 
-                  <div class="update-settings-toggle-row">
+                  <div class="update-settings-toggle-row" id="update-settings-auto-download-row">
                     <div class="update-settings-toggle-copy">
                       <span class="update-settings-toggle-title">Automatically download updates in the background</span>
                       <p class="setting-description update-settings-toggle-desc" id="auto-download-updates-hint">

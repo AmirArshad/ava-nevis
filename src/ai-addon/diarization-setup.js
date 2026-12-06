@@ -49,6 +49,10 @@ const {
 } = require('./manifest-store');
 const { extractRuntimeArchive } = require('./archive-install');
 const {
+  createStoreRuntimeDownloadDisabledError,
+  normalizeDistributionCapabilities,
+} = require('../main/distribution-mode');
+const {
   SPEAKRS_DIARIZATION_ENGINES,
   getSpeakrsExtractedRuntimeDllPins,
   getSpeakrsRequiredRuntimeLibraryNames,
@@ -522,12 +526,16 @@ async function installSpeakrsArtifacts({
   extractor = extractRuntimeArchive,
   cancelSignal,
   replacement = null,
+  distributionMode = null,
 } = {}) {
   throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
   const artifact = getSpeakrsSetupArtifactsForPlatform(platform, arch, catalog);
   const modelPack = artifact?.modelPack;
   if (!artifact || !modelPack || !Array.isArray(artifact.modelFiles) || artifact.modelFiles.length === 0) {
     throw new Error('No Speakrs model pack is available for this platform.');
+  }
+  if (!normalizeDistributionCapabilities(distributionMode).allowsRuntimeCodeDownload && Array.isArray(artifact.runtimeArtifacts) && artifact.runtimeArtifacts.length > 0) {
+    throw createStoreRuntimeDownloadDisabledError('Downloading speaker runtime libraries is disabled in Store builds.');
   }
   if (
     !modelPack.fileName
@@ -761,6 +769,8 @@ async function validateDiarizationSetup({
   runtimeValidator,
   cancelSignal,
   env = process.env,
+  resourcesPath = process.resourcesPath,
+  distributionMode = null,
   cudaStatus = null,
 } = {}) {
   throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
@@ -806,7 +816,7 @@ async function validateDiarizationSetup({
       catalog,
       verifyChecksum: true,
     });
-    const cliPath = resolveSpeakrsCliPath({ platform, env, fsModule });
+    const cliPath = resolveSpeakrsCliPath({ platform, env, fsModule, resourcesPath });
     if (!packCache.valid) {
       status = packCache.validationStatus === 'error' ? 'error' : 'notConfigured';
       message = packCache.reason || 'Speakrs model pack is not installed.';
@@ -864,7 +874,17 @@ async function validateDiarizationSetup({
     percent: status === 'ready' ? 100 : undefined,
   });
 
-  return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus });
+  return checkAiAddonSetupStatus({
+    userDataDir,
+    platform,
+    arch,
+    fsModule,
+    catalog,
+    env,
+    cudaStatus,
+    distributionMode,
+    resourcesPath,
+  });
 }
 
 async function assertSpeakrsLocalPreflight({
@@ -929,6 +949,7 @@ async function setupDiarizationAddon({
   withExclusiveDiskMutation,
   env = process.env,
   resourcesPath = process.resourcesPath,
+  distributionMode = null,
   cudaStatus = null,
 } = {}) {
   throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
@@ -958,7 +979,7 @@ async function setupDiarizationAddon({
       }),
     });
     emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'error', status: 'error', message });
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus });
+    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, distributionMode, resourcesPath });
   }
   const selectedModelId = selected.modelId;
   const selectedEngine = selected.engine;
@@ -997,7 +1018,7 @@ async function setupDiarizationAddon({
       }),
     });
     emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'error', status: 'error', message, modelId: selectedModelId });
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus });
+    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, distributionMode, resourcesPath });
   }
 
   if (!availability.supported) {
@@ -1016,7 +1037,7 @@ async function setupDiarizationAddon({
       }),
     });
     emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'unsupported', status: 'unsupported', message, modelId: selectedModelId });
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus });
+    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, distributionMode, resourcesPath });
   }
 
   const packagedCliError = getPackagedSpeakrsCliPreflightError({
@@ -1053,7 +1074,7 @@ async function setupDiarizationAddon({
       });
       if (!canceled) throw error;
     }
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, resourcesPath });
+    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, distributionMode, resourcesPath });
   }
 
   if (hasLegacyState) {
@@ -1128,6 +1149,7 @@ async function setupDiarizationAddon({
       extractor,
       cancelSignal,
       replacement: speakrsReplacement,
+      distributionMode,
     });
   } catch (installError) {
     if (isAiAddonCancelError(installError)) {
@@ -1140,7 +1162,7 @@ async function setupDiarizationAddon({
         updates: buildSpeakrsCancellationUpdates(message),
       });
       emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
-      return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus });
+      return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, distributionMode, resourcesPath });
     }
     return markDiarizationError(installError.message || 'Speakrs speaker setup failed.');
   }
@@ -1158,6 +1180,8 @@ async function setupDiarizationAddon({
       runtimeValidator,
       cancelSignal,
       env,
+      resourcesPath,
+      distributionMode,
       cudaStatus,
     });
   } catch (validationError) {
@@ -1173,7 +1197,7 @@ async function setupDiarizationAddon({
       updates: buildSpeakrsCancellationUpdates(message),
     });
     emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus });
+    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, distributionMode, resourcesPath });
   }
 }
 
@@ -1186,6 +1210,8 @@ async function removeDiarizationSetup({
   now = () => new Date().toISOString(),
   emitProgress,
   env = process.env,
+  resourcesPath = process.resourcesPath,
+  distributionMode = null,
   cudaStatus = null,
 } = {}) {
   const manifest = loadManifest({ userDataDir, fsModule, catalog });
@@ -1230,7 +1256,7 @@ async function removeDiarizationSetup({
     modelId,
   });
 
-  return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus });
+  return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, distributionMode, resourcesPath });
 }
 
 module.exports = {

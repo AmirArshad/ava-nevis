@@ -10019,8 +10019,10 @@ function renderUpdateUi() {
 
   // Surface 3: Settings -> Updates card
   const settingsBadge = document.getElementById('update-settings-badge');
+  const settingsDescription = document.getElementById('update-settings-description');
   const settingsVersion = document.getElementById('update-settings-version');
   const settingsMode = document.getElementById('update-settings-mode');
+  const settingsLastCheckedRow = document.getElementById('update-settings-last-checked-row');
   const settingsLastChecked = document.getElementById('update-settings-last-checked');
   const settingsProgress = document.getElementById('update-settings-progress');
   const settingsProgressTrack = document.getElementById('update-settings-progress-track');
@@ -10030,19 +10032,31 @@ function renderUpdateUi() {
   const settingsProgressSpeed = document.getElementById('update-settings-progress-speed');
   const settingsBusyNotice = document.getElementById('update-settings-busy-notice');
   const settingsError = document.getElementById('update-settings-error');
+  const settingsActions = document.getElementById('update-settings-actions');
   const settingsPrimaryBtn = document.getElementById('update-settings-primary-btn');
+  const settingsGithubBtn = document.getElementById('update-settings-github-btn');
+  const settingsAutoDownloadRow = document.getElementById('update-settings-auto-download-row');
   const autoDownloadToggle = document.getElementById('auto-download-updates-toggle');
   const autoDownloadHint = document.getElementById('auto-download-updates-hint');
 
+  if (vm.settings.isStoreManaged && updatePopoverOpen) {
+    closeUpdatePopover({ restoreFocus: false });
+  }
   if (settingsBadge) {
     settingsBadge.textContent = vm.settings.badgeText;
     settingsBadge.className = `setting-badge ${vm.settings.badgeTone}`;
+  }
+  if (settingsDescription && vm.settings.descriptionText) {
+    settingsDescription.textContent = vm.settings.descriptionText;
   }
   if (settingsVersion) {
     settingsVersion.textContent = vm.settings.versionText;
   }
   if (settingsMode) {
     settingsMode.textContent = vm.settings.modeText;
+  }
+  if (settingsLastCheckedRow) {
+    settingsLastCheckedRow.hidden = vm.settings.showLastChecked === false;
   }
   if (settingsLastChecked) {
     settingsLastChecked.textContent = vm.settings.lastCheckedText;
@@ -10067,11 +10081,22 @@ function renderUpdateUi() {
     settingsError.hidden = !vm.settings.showError;
     settingsError.textContent = vm.settings.errorMessage;
   }
+  if (settingsActions) {
+    settingsActions.hidden = vm.settings.showActions === false;
+  }
   if (settingsPrimaryBtn) {
+    settingsPrimaryBtn.hidden = vm.settings.primaryAction.visible === false;
     settingsPrimaryBtn.textContent = vm.settings.primaryAction.label;
     settingsPrimaryBtn.disabled = Boolean(vm.settings.primaryAction.disabled);
     settingsPrimaryBtn.dataset.action = vm.settings.primaryAction.action || '';
     applyUpdateButtonVariant(settingsPrimaryBtn, vm.settings.primaryAction.variant);
+  }
+  if (settingsGithubBtn) {
+    settingsGithubBtn.hidden = vm.settings.showGithubLink === false;
+    settingsGithubBtn.disabled = Boolean(vm.settings.isStoreManaged);
+  }
+  if (settingsAutoDownloadRow) {
+    settingsAutoDownloadRow.hidden = vm.settings.showAutoDownloadRow === false;
   }
   if (autoDownloadToggle) {
     autoDownloadToggle.checked = vm.settings.autoDownload.checked;

@@ -60,6 +60,16 @@ const {
   finalizeInstalledRuntimeExecutable,
 } = require('./archive-install');
 
+const {
+  createStoreBundledRuntimeMissingError,
+  createStoreRuntimeDownloadDisabledError,
+  normalizeDistributionCapabilities,
+} = require('../main/distribution-mode');
+
+function isStoreSummaryDistribution(distributionMode) {
+  return !normalizeDistributionCapabilities(distributionMode).allowsRuntimeCodeDownload;
+}
+
 async function installSummaryRuntime({
   userDataDir,
   platform,
@@ -74,7 +84,12 @@ async function installSummaryRuntime({
   runtimeDirOverride = null,
   percentStart = 0,
   percentEnd = 95,
+  distributionMode = null,
+  resourcesPath = process.resourcesPath,
 } = {}) {
+  if (isStoreSummaryDistribution(distributionMode)) {
+    throw createStoreRuntimeDownloadDisabledError('Downloading llama.cpp runtime archives is disabled in Store builds.');
+  }
   const mapRuntimePercent = (stagePercent) => {
     const clampedStage = Math.max(0, Math.min(100, Number(stagePercent) || 0));
     return Math.round((percentStart + ((percentEnd - percentStart) * clampedStage) / 100) * 100) / 100;
@@ -416,7 +431,10 @@ async function validateSummaryModel({
   getDeviceMemory = null,
   runExclusiveMutation = async (operation) => operation(),
   validationPercent = 95,
+  distributionMode = null,
+  resourcesPath = process.resourcesPath,
 } = {}) {
+  const isStore = isStoreSummaryDistribution(distributionMode);
   const requestedId = modelId || loadManifest({ userDataDir, fsModule, catalog }).summaryLibrary.defaultModelId;
   const knownModel = requestedId ? getKnownSummaryModelById(requestedId, catalog) : null;
   if (modelId && !knownModel) throw new Error('Unknown summary model.');
@@ -458,6 +476,8 @@ async function validateSummaryModel({
     fsModule,
     catalog,
     verifyChecksum: true,
+    distributionMode,
+    resourcesPath,
   });
   let status = cache.valid ? 'ready' : 'error';
   let message = cache.valid ? 'Local summary model is ready.' : cache.reason;
@@ -506,7 +526,7 @@ async function validateSummaryModel({
     }),
   });
 
-  if (status === 'ready' && cache.artifact && runtimeCache.runtimeArtifact) {
+  if (!isStore && status === 'ready' && cache.artifact && runtimeCache.runtimeArtifact) {
     const sharedRuntimeDir = getSharedSummaryRuntimeDir(userDataDir, cache.artifact, catalog);
     if (sharedRuntimeDir && runtimeCache.runtimeDir === sharedRuntimeDir) {
       await cleanupAdoptedLegacySummaryRuntimes({
@@ -548,6 +568,8 @@ async function validateSummaryModel({
     cudaStatus,
     summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
     deviceMemory: finalDeviceMemory,
+    distributionMode,
+    resourcesPath,
   });
 }
 
@@ -574,7 +596,10 @@ async function setupSummaryModel({
   getDeviceMemory = null,
   runExclusiveMutation = async (operation) => operation(),
   validationPercent = 95,
+  distributionMode = null,
+  resourcesPath = process.resourcesPath,
 } = {}) {
+  const isStore = isStoreSummaryDistribution(distributionMode);
   const requestedRetired = modelId ? getRetiredSummaryModelById(modelId, catalog) : null;
   if (requestedRetired) {
     throw new Error(`${requestedRetired.label} has been replaced by ${requestedRetired.replacedByLabel || 'a newer model'}. Download ${requestedRetired.replacedByLabel || 'the replacement model'} in Settings instead.`);
@@ -637,12 +662,14 @@ async function setupSummaryModel({
       cudaStatus,
       deviceMemory: initialDeviceMemory,
       summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+      distributionMode,
+      resourcesPath,
     });
   }
 
   // Adopt a verified private runtime from a legacy installation without fetching it again.
-  const sharedRuntimeDir = getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
-  if (sharedRuntimeDir && !fsModule.existsSync(sharedRuntimeDir) && typeof fsModule.renameSync === 'function') {
+  const sharedRuntimeDir = isStore ? null : getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
+  if (!isStore && sharedRuntimeDir && !fsModule.existsSync(sharedRuntimeDir) && typeof fsModule.renameSync === 'function') {
     const manifest = loadManifest({ userDataDir, fsModule, catalog });
     for (const installedModelId of Object.keys(manifest.summaryLibrary.models)) {
       const candidate = await checkSummaryRuntimeCache({ userDataDir, platform, arch, modelId: installedModelId, fsModule, catalog, verifyChecksum: true });
@@ -663,7 +690,7 @@ async function setupSummaryModel({
       }
     }
   }
-  if (sharedRuntimeDir && fsModule.existsSync(sharedRuntimeDir)) {
+  if (!isStore && sharedRuntimeDir && fsModule.existsSync(sharedRuntimeDir)) {
     const sharedCheck = await checkSummaryRuntimeCache({
       userDataDir,
       platform,
@@ -697,26 +724,58 @@ async function setupSummaryModel({
     fsModule,
     catalog,
     verifyChecksum: true,
+    distributionMode,
+    resourcesPath,
   });
-  const storageFit = getSummaryStorageFit({ userDataDir, artifact, runtimeArtifact, cache, runtimeCache, fsModule, catalog });
+  if (isStore && !runtimeCache.valid) {
+    const message = runtimeCache.reason || 'The bundled Store llama.cpp runtime is missing or invalid. Reinstall AvaNevis from the store.';
+    updateManifestFeature({
+      userDataDir,
+      feature: 'summary',
+      fsModule,
+      catalog,
+      updates: buildFeatureUpdates({
+        status: 'error',
+        modelId: selectedModelId,
+        artifactId: artifact && artifact.artifactId,
+        profile,
+        validation: createValidation('error', message, now),
+        error: message,
+      }),
+    });
+    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
+    throw createStoreBundledRuntimeMissingError(message);
+  }
+  const storageFit = getSummaryStorageFit({
+    userDataDir,
+    artifact,
+    runtimeArtifact,
+    cache,
+    runtimeCache,
+    fsModule,
+    catalog,
+    distributionMode,
+  });
   if (storageFit?.blocked) {
     const shortfall = storageFit.requiredBytes - storageFit.availableBytes;
     throw new Error(`Not enough free disk space for the summary model download and setup. Free ${(shortfall / 1e9).toFixed(2)} GB and retry.`);
   }
   const hadValidModelBeforeSetup = cache.valid;
   const hadValidRuntimeBeforeSetup = runtimeCache.valid;
-  const initialRuntimeDir = getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
+  const initialRuntimeDir = isStore ? runtimeCache.runtimeDir : getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
   const hadRuntimeFilesBeforeSetup = Boolean(initialRuntimeDir && fsModule.existsSync(initialRuntimeDir));
-  const otherRuntimeReference = hasOtherActiveSummaryRuntimeReference({
-    userDataDir,
-    manifest: loadManifest({ userDataDir, fsModule, catalog }),
-    excludeModelId: selectedModelId,
-    runtimeId: runtimeArtifact?.id,
-    platform,
-    arch,
-    fsModule,
-    catalog,
-  });
+  const otherRuntimeReference = isStore
+    ? true
+    : hasOtherActiveSummaryRuntimeReference({
+      userDataDir,
+      manifest: loadManifest({ userDataDir, fsModule, catalog }),
+      excludeModelId: selectedModelId,
+      runtimeId: runtimeArtifact?.id,
+      platform,
+      arch,
+      fsModule,
+      catalog,
+    });
   const cleanupDownloadedSummaryArtifacts = async ({ includeModel = !hadValidModelBeforeSetup, includeRuntime = !hadValidRuntimeBeforeSetup } = {}) => {
     const rmSync = bindFsMethod(fsModule, 'rmSync');
     const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
@@ -731,7 +790,7 @@ async function setupSummaryModel({
       return;
     }
     await runExclusiveMutation(async () => {
-    if (includeRuntime && !hadRuntimeFilesBeforeSetup && !otherRuntimeReference) {
+    if (!isStore && includeRuntime && !hadRuntimeFilesBeforeSetup && !otherRuntimeReference) {
       const cleanupRuntimeDir = getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
       if (cleanupRuntimeDir) {
         rmSync(cleanupRuntimeDir, { recursive: true, force: true });
@@ -762,6 +821,8 @@ async function setupSummaryModel({
         deviceMemory: initialDeviceMemory,
         getDeviceMemory,
         runExclusiveMutation,
+        distributionMode,
+        resourcesPath,
       });
     } catch (validationError) {
       if (isAiAddonCancelError(validationError)) {
@@ -792,6 +853,8 @@ async function setupSummaryModel({
           cudaStatus,
           deviceMemory: await readLatestDeviceMemory(),
           summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+          distributionMode,
+          resourcesPath,
         });
       }
       throw validationError;
@@ -816,7 +879,7 @@ async function setupSummaryModel({
       try {
         await installSummaryRuntime({ userDataDir, platform, arch, modelId: selectedModelId, fsModule, catalog,
           emitProgress, downloader, extractor, cancelSignal, runtimeDirOverride: staging,
-          percentStart: 0, percentEnd: runtimeEndPercent });
+          percentStart: 0, percentEnd: runtimeEndPercent, distributionMode, resourcesPath });
         await runExclusiveMutation(async () => {
           throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
           if (!fsModule.existsSync(target) && fsModule.existsSync(backup)) fsModule.renameSync(backup, target);
@@ -878,6 +941,8 @@ async function setupSummaryModel({
           cudaStatus,
           deviceMemory: await readLatestDeviceMemory(),
           summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+          distributionMode,
+          resourcesPath,
         });
       }
 
@@ -907,6 +972,8 @@ async function setupSummaryModel({
         cudaStatus,
         deviceMemory: await readLatestDeviceMemory(),
         summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+        distributionMode,
+        resourcesPath,
       });
     }
   }
@@ -998,6 +1065,8 @@ async function setupSummaryModel({
           cudaStatus,
           deviceMemory: await readLatestDeviceMemory(),
           summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+          distributionMode,
+          resourcesPath,
         });
       }
       const message = downloadError.message || 'Local summary model download failed.';
@@ -1027,6 +1096,8 @@ async function setupSummaryModel({
         cudaStatus,
         deviceMemory: await readLatestDeviceMemory(),
         summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+        distributionMode,
+        resourcesPath,
       });
     }
 
@@ -1071,6 +1142,8 @@ async function setupSummaryModel({
         cudaStatus,
         deviceMemory: await readLatestDeviceMemory(),
         summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+        distributionMode,
+        resourcesPath,
       });
     }
 
@@ -1118,6 +1191,8 @@ async function setupSummaryModel({
         cudaStatus,
         deviceMemory: await readLatestDeviceMemory(),
         summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+        distributionMode,
+        resourcesPath,
       });
     }
 
@@ -1146,6 +1221,8 @@ async function setupSummaryModel({
       getDeviceMemory,
       runExclusiveMutation,
       validationPercent: cache.valid ? 95 : 100,
+      distributionMode,
+      resourcesPath,
     });
   } catch (validationError) {
     if (isAiAddonCancelError(validationError)) {
@@ -1187,6 +1264,8 @@ async function setupSummaryModel({
         cudaStatus,
         deviceMemory: await readLatestDeviceMemory(),
         summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+        distributionMode,
+        resourcesPath,
       });
     }
     throw validationError;
@@ -1230,7 +1309,10 @@ async function removeSummaryModel({
   replacementModelId, safeStorage, fsModule = fs, catalog = AI_MODEL_CATALOG,
   now = () => new Date().toISOString(), emitProgress, cudaStatus = null, deviceMemory,
   runExclusiveMutation = async (operation) => operation(),
+  distributionMode = null,
+  resourcesPath = process.resourcesPath,
 } = {}) {
+  const isStore = isStoreSummaryDistribution(distributionMode);
   const validated = validateSummaryModelRemovalRequest({
     userDataDir,
     modelId,
@@ -1258,6 +1340,9 @@ async function removeSummaryModel({
   try {
     await runExclusiveMutation(async () => {
       fsModule.rmSync(getSummaryModelCacheDir(userDataDir, selectedModelId), { recursive: true, force: true });
+      if (isStore) {
+        return;
+      }
       const artifact = getSummaryArtifactForPlatform(selectedModelId, platform, arch, catalog);
       const primaryRuntime = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, selectedModelId);
       const candidateRuntimes = [
@@ -1303,10 +1388,22 @@ async function removeSummaryModel({
     lastValidation: createValidation('notConfigured', 'Local summary model was removed.', now), error: null,
   };
   saveAiAddonManifest({ userDataDir, manifest, fsModule, catalog });
-  return checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, cudaStatus, deviceMemory });
+  return checkAiAddonSetupStatus({
+    userDataDir,
+    platform,
+    arch,
+    safeStorage,
+    fsModule,
+    catalog,
+    cudaStatus,
+    deviceMemory,
+    distributionMode,
+    resourcesPath,
+  });
 }
 
 module.exports = {
+  installSummaryRuntime,
   setupSummaryModel,
   validateSummaryModel,
   removeSummaryModel,

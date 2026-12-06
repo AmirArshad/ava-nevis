@@ -13,10 +13,12 @@ const { EventEmitter } = require('node:events');
 const {
   buildParakeetBootstrapArgs,
   buildParakeetChildEnv,
+  getBundledParakeetRuntimeDir,
   hashFileSha256,
   launchParakeetBootstrap,
   parseDeviceProbeStdout,
   terminateLateRuntimeChild,
+  verifyBundledParakeetRuntimeDir,
   verifyRuntimeTree,
   resolveEmbeddedPythonPth,
   resolveParakeetPythonExecutable,
@@ -481,4 +483,94 @@ test('Parakeet process errors retain explicit runtime codes and do not misclassi
   const missing = buildParakeetProcessError('Failed to load libcudnn.so: file not found.', sanitize);
   assert.equal(missing.code, 'PARAKEET_RUNTIME_INVALID');
   assert.match(missing.message, /libcudnn/);
+});
+
+test('getBundledParakeetRuntimeDir resolves resources/runtimes/parakeet or null', () => {
+  assert.equal(getBundledParakeetRuntimeDir(''), null);
+  assert.equal(getBundledParakeetRuntimeDir(null), null);
+  assert.equal(getBundledParakeetRuntimeDir(undefined), null);
+  const resolved = getBundledParakeetRuntimeDir('/opt/app/resources');
+  assert.equal(resolved, path.join('/opt/app/resources', 'runtimes', 'parakeet'));
+});
+
+test('verifyBundledParakeetRuntimeDir accepts valid trees and fails closed on missing, empty, symlink, or foreign ABI trees', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-bundled-parakeet-'));
+  try {
+    assert.throws(
+      () => verifyBundledParakeetRuntimeDir(null),
+      (error) => error.code === 'STORE_BUNDLED_RUNTIME_MISSING',
+    );
+    assert.throws(
+      () => verifyBundledParakeetRuntimeDir(path.join(root, 'missing')),
+      (error) => error.code === 'STORE_BUNDLED_RUNTIME_MISSING',
+    );
+
+    const fileInsteadOfDir = path.join(root, 'not-a-dir');
+    fs.writeFileSync(fileInsteadOfDir, 'x');
+    assert.throws(
+      () => verifyBundledParakeetRuntimeDir(fileInsteadOfDir),
+      (error) => error.code === 'STORE_BUNDLED_RUNTIME_MISSING',
+    );
+
+    const emptyDir = path.join(root, 'empty');
+    fs.mkdirSync(path.join(emptyDir, 'subdir'), { recursive: true });
+    assert.throws(
+      () => verifyBundledParakeetRuntimeDir(emptyDir),
+      (error) => error.code === 'STORE_BUNDLED_RUNTIME_MISSING',
+    );
+
+    const validDir = path.join(root, 'valid');
+    fs.mkdirSync(path.join(validDir, 'onnxruntime', 'capi'), { recursive: true });
+    fs.writeFileSync(path.join(validDir, 'onnxruntime', 'capi', 'ort.cpython-313-x86_64-linux-gnu.so'), 'ok');
+    fs.writeFileSync(path.join(validDir, 'onnxruntime', 'capi', 'abi3_helper.abi3.so'), 'ok');
+    const verified = verifyBundledParakeetRuntimeDir(validDir, { expectedPythonAbi: 'cp313' });
+    assert.equal(verified.ok, true);
+    assert.equal(verified.runtimeDir, fs.realpathSync(validDir));
+    assert.equal(verified.fileCount, 2);
+
+    const symlinkRoot = path.join(root, 'linked-root');
+    fs.symlinkSync(validDir, symlinkRoot);
+    assert.throws(
+      () => verifyBundledParakeetRuntimeDir(symlinkRoot),
+      (error) => error.code === 'STORE_BUNDLED_RUNTIME_MISSING',
+    );
+
+    const nestedSymlinkDir = path.join(root, 'nested-symlink');
+    fs.mkdirSync(path.join(nestedSymlinkDir, 'pkg'), { recursive: true });
+    fs.writeFileSync(path.join(nestedSymlinkDir, 'pkg', 'real.py'), 'ok');
+    fs.symlinkSync(fileInsteadOfDir, path.join(nestedSymlinkDir, 'pkg', 'escape.py'));
+    assert.throws(
+      () => verifyBundledParakeetRuntimeDir(nestedSymlinkDir),
+      (error) => error.code === 'PARAKEET_RUNTIME_INVALID',
+    );
+
+    const foreignAbiDir = path.join(root, 'foreign-abi');
+    fs.mkdirSync(path.join(foreignAbiDir, 'pkg'), { recursive: true });
+    fs.writeFileSync(path.join(foreignAbiDir, 'pkg', 'old.cpython-311-x86_64-linux-gnu.so'), 'old');
+    assert.throws(
+      () => verifyBundledParakeetRuntimeDir(foreignAbiDir, { expectedPythonAbi: 'cp313' }),
+      (error) => error.code === 'PARAKEET_RUNTIME_INVALID'
+        && error.abiMismatch === true
+        && error.expectedPythonAbi === 'cp313'
+        && Array.isArray(error.foundPythonAbis)
+        && error.foundPythonAbis.includes('cp311'),
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('buildParakeetChildEnv respects an explicit numbaCacheDir override', () => {
+  const customEnv = buildParakeetChildEnv({
+    backendPath: '/app/backend',
+    runtimeDir: '/app/resources/runtimes/parakeet',
+    numbaCacheDir: '/tmp/user-data/numba-cache',
+  });
+  assert.equal(customEnv.NUMBA_CACHE_DIR, '/tmp/user-data/numba-cache');
+
+  const defaultEnv = buildParakeetChildEnv({
+    backendPath: '/app/backend',
+    runtimeDir: '/app/runtime',
+  });
+  assert.equal(defaultEnv.NUMBA_CACHE_DIR, '/app/runtime-numba-cache');
 });

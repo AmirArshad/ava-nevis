@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const {
   RAIL_UPDATE_RING_CIRCUMFERENCE,
   buildUpdateViewModel,
+  formatStoreUpdatesDescription,
   formatUpdateBytes,
   formatUpdateLastChecked,
   formatUpdateModeLabel,
@@ -347,4 +348,91 @@ test('renderSafeReleaseNotes uses strict sanitizer and fails closed to plain tex
   assert.equal(fallbackContainer.children[0].tagName, 'P');
   assert.equal(fallbackContainer.children[0].textContent, 'First paragraph <img src=x onerror=alert(1)>');
   assert.equal(fallbackContainer.children[1].textContent, 'Second paragraph');
+});
+
+test('buildUpdateViewModel, formatStoreUpdatesDescription, and shouldAutoSurfaceUpdatePopover handle store-managed mode', () => {
+  assert.equal(formatStoreUpdatesDescription('microsoft-store'), 'Updates are managed by Microsoft Store.');
+  assert.equal(formatStoreUpdatesDescription('flathub'), 'Updates are managed by Flathub.');
+  assert.equal(formatStoreUpdatesDescription('mac-app-store'), 'Updates are managed by the App Store.');
+  assert.equal(formatStoreUpdatesDescription('unknown-store'), 'Updates are managed by the App Store.');
+
+  assert.equal(formatUpdateModeLabel('store-managed', null, 'microsoft-store'), 'Managed by Microsoft Store');
+  assert.equal(formatUpdateModeLabel('store-managed', null, 'flathub'), 'Managed by Flathub');
+  assert.equal(formatUpdateModeLabel('store-managed', null, 'mac-app-store'), 'Managed by Mac App Store');
+  assert.equal(formatUpdateModeLabel('store-managed', null, 'unknown-store'), 'Managed by App Store');
+
+  const storeChecking = makeBaseState({ seq: 1, mode: 'store-managed', storeChannel: 'flathub', status: 'checking', manualCheck: true });
+  const storeAvailable = makeBaseState({ seq: 2, mode: 'store-managed', storeChannel: 'flathub', status: 'available', manualCheck: true });
+  assert.equal(shouldAutoSurfaceUpdatePopover(storeChecking, storeAvailable, { isRecordingActive: false }), false);
+
+  const channels = [
+    {
+      channel: 'microsoft-store',
+      expectedDesc: 'Updates are managed by Microsoft Store.',
+      expectedMode: 'Managed by Microsoft Store',
+    },
+    {
+      channel: 'flathub',
+      expectedDesc: 'Updates are managed by Flathub.',
+      expectedMode: 'Managed by Flathub',
+    },
+    {
+      channel: 'mac-app-store',
+      expectedDesc: 'Updates are managed by the App Store.',
+      expectedMode: 'Managed by Mac App Store',
+    },
+    {
+      channel: 'unknown-store',
+      expectedDesc: 'Updates are managed by the App Store.',
+      expectedMode: 'Managed by App Store',
+    },
+  ];
+
+  for (const { channel, expectedDesc, expectedMode } of channels) {
+    const vm = buildUpdateViewModel(makeBaseState({
+      mode: 'store-managed',
+      storeChannel: channel,
+      status: 'available',
+      availableVersion: '9.9.9',
+      autoDownload: true,
+      error: { code: 'ERR', message: 'Should not show' },
+    }));
+
+    assert.equal(vm.rail.visible, false);
+    assert.equal(vm.rail.showDot, false);
+    assert.equal(vm.rail.showRing, false);
+    assert.equal(vm.rail.tone, 'neutral');
+    assert.equal(vm.rail.tooltip, expectedDesc);
+    assert.equal(vm.rail.ariaLabel, expectedDesc);
+
+    assert.equal(vm.popover.primaryAction.visible, false);
+    assert.equal(vm.popover.secondaryAction.visible, false);
+    assert.equal(vm.popover.tertiaryAction.visible, false);
+    assert.equal(vm.popover.showError, false);
+    assert.equal(vm.popover.showProgress, false);
+    assert.equal(vm.popover.showManualPackage, false);
+
+    assert.equal(vm.settings.isStoreManaged, true);
+    assert.equal(vm.settings.badgeText, 'Store managed');
+    assert.equal(vm.settings.badgeTone, 'enabled');
+    assert.equal(vm.settings.descriptionText, expectedDesc);
+    assert.equal(vm.settings.modeText, expectedMode);
+    assert.equal(vm.settings.showLastChecked, false);
+    assert.equal(vm.settings.showActions, false);
+    assert.equal(vm.settings.showGithubLink, false);
+    assert.equal(vm.settings.showAutoDownloadRow, false);
+    assert.equal(vm.settings.primaryAction.visible, false);
+    assert.equal(vm.settings.primaryAction.disabled, true);
+    assert.equal(vm.settings.autoDownload.checked, false);
+    assert.equal(vm.settings.autoDownload.disabled, true);
+    assert.equal(vm.settings.autoDownload.hint, expectedDesc);
+  }
+
+  const directVm = buildUpdateViewModel(makeBaseState({ mode: 'in-app', status: 'idle' }));
+  assert.equal(directVm.settings.isStoreManaged, false);
+  assert.equal(directVm.settings.showLastChecked, true);
+  assert.equal(directVm.settings.showActions, true);
+  assert.equal(directVm.settings.showGithubLink, true);
+  assert.equal(directVm.settings.showAutoDownloadRow, true);
+  assert.equal(directVm.settings.primaryAction.visible, true);
 });

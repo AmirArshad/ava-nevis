@@ -68,16 +68,21 @@ const {
   CAPTIONS_SCHEMA_VERSION,
   normalizeSubtitleCues,
 } = require('../renderer/subtitle-export-helpers');
-const { modelDir: parakeetModelDir, runtimeDir: parakeetRuntimeDir, vadDir: parakeetVadDir } = require('./parakeet-setup');
-const { getAdapterSpec } = require('./transcription-engine-catalog');
-const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
 const {
+  assertParakeetWheelDownloadAllowed,
   getStatus: getParakeetStatus,
   getComputeStatus: getParakeetComputeStatus,
+  modelDir: parakeetModelDir,
   removeParakeet,
+  resolveEffectiveRuntimeDir,
+  runtimeDir: parakeetRuntimeDir,
   setupParakeet,
+  vadDir: parakeetVadDir,
   validateParakeet,
 } = require('./parakeet-setup');
+const { normalizeDistributionCapabilities } = require('./distribution-mode');
+const { getAdapterSpec } = require('./transcription-engine-catalog');
+const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
 const {
   buildParakeetBootstrapArgs,
   buildParakeetProcessError,
@@ -263,7 +268,27 @@ function createTranscriptionService(deps) {
     resolveSpeakrsCliPath = null,
     checkAiAddonSetupStatus = defaultCheckAiAddonSetupStatus,
     resourcesPath = process.resourcesPath,
+    distributionMode = null,
   } = deps;
+
+  function isStoreDistributionMode() {
+    return !normalizeDistributionCapabilities(distributionMode).allowsRuntimeCodeDownload;
+  }
+
+  function getParakeetNumbaCacheDir() {
+    if (!isStoreDistributionMode()) {
+      return null;
+    }
+    return path.join(app.getPath('userData'), 'ai-addons', 'cache', 'parakeet-numba');
+  }
+
+  function spawnParakeetWithStoreCache(args, options = {}) {
+    const numbaCacheDir = getParakeetNumbaCacheDir();
+    return spawnParakeetPython(args, {
+      ...options,
+      ...(numbaCacheDir ? { numbaCacheDir } : {}),
+    });
+  }
 
   // Serialize cancel/delete control ops per meeting so concurrent clears cannot
   // drop a newer reservation while an older status write is still in flight.
@@ -1644,8 +1669,13 @@ function createTranscriptionService(deps) {
       buildParakeetBootstrapArgs({ backendPath: pythonConfig.backendPath,
         runtimeDir: runtimePath, pthFile: resolveEmbeddedPythonPth(executable, fs),
         commandArgs: ['--probe-device', expectedDevice] }));
-    const stdout = await launchParakeetBootstrap({ spawnParakeetPython, args,
-      runtimeDir: runtimePath, cwd: pythonConfig.backendPath, registerProcess });
+    const stdout = await launchParakeetBootstrap({
+      spawnParakeetPython: spawnParakeetPython ? spawnParakeetWithStoreCache : spawnParakeetPython,
+      args,
+      runtimeDir: runtimePath,
+      cwd: pythonConfig.backendPath,
+      registerProcess,
+    });
     return parseDeviceProbeStdout(stdout);
   }
 
@@ -1667,7 +1697,7 @@ function createTranscriptionService(deps) {
         runtimeDir: runtimePath,
         cacheRoot: parakeetInterpreterCacheRoot(app.getPath('userData'), path),
       });
-      const child = spawnParakeetPython(
+      const child = spawnParakeetWithStoreCache(
         getBackendModuleArgs('transcription.parakeet_bootstrap',
           buildParakeetBootstrapArgs({ backendPath: pythonConfig.backendPath,
             runtimeDir: runtimePath, pthFile: resolveEmbeddedPythonPth(executable, fs),
@@ -1733,11 +1763,19 @@ function createTranscriptionService(deps) {
   async function admitParakeetForAttempt(request, registerProcess) {
     const spec = getAdapterSpec(request.adapterId);
     const userDataDir = app.getPath('userData');
-    const runtimePath = parakeetRuntimeDir(userDataDir, request.adapterId, request.runtimeLockId);
     const status = await getParakeetStatusForJob({
       ...transcriptionTargetOptions(),
       userDataDir,
       adapterId: request.adapterId,
+      distributionMode,
+      resourcesPath,
+    });
+    const runtimePath = status.runtimeDir || resolveEffectiveRuntimeDir({
+      userDataDir,
+      adapterId: request.adapterId,
+      lockDigest: request.runtimeLockId,
+      distributionMode,
+      resourcesPath,
     });
     if (status.status !== 'ready' || status.runtimeLockId !== request.runtimeLockId
         || status.artifactRevision !== request.artifactRevision) {
@@ -3347,6 +3385,8 @@ function createTranscriptionService(deps) {
       platform: process.platform,
       arch: process.arch,
       osRelease: typeof os.release === 'function' ? os.release() : '',
+      distributionMode,
+      resourcesPath,
     };
   }
 
@@ -3393,7 +3433,7 @@ function createTranscriptionService(deps) {
 
     function launchParakeet(commandArgs, runtimeDir, cancelSignal = null) {
       return launchParakeetBootstrap({
-        spawnParakeetPython,
+        spawnParakeetPython: spawnParakeetPython ? spawnParakeetWithStoreCache : spawnParakeetPython,
         args: parakeetBootstrapArgs(runtimeDir, commandArgs),
         runtimeDir,
         cwd: pythonConfig.backendPath,
@@ -3413,6 +3453,7 @@ function createTranscriptionService(deps) {
     }
 
     async function materializeParakeetRuntime({ stagingRoot, runtimeDir, lock, cancelSignal = null }) {
+      assertParakeetWheelDownloadAllowed(distributionMode);
       const wheels = lock.wheels || [];
       for (const wheel of wheels) {
         const wheelPath = path.join(stagingRoot, 'wheels', wheel.fileName);

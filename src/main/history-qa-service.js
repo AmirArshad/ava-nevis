@@ -44,6 +44,7 @@ const {
 } = require('../ai-addon/manifest-store');
 const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
 const { redactSensitiveText } = require('../ai-progress-sanitizer');
+const { normalizeDistributionCapabilities } = require('./distribution-mode');
 
 const HISTORY_QA_MODEL_STATE_CHANNEL = 'history-qa-model-state';
 const HISTORY_QA_PROGRESS_CHANNEL = 'history-qa-progress';
@@ -213,27 +214,62 @@ function resolveLlamaServerBinary({
   fsModule,
   pathModule,
   pinnedLinuxServer = PINNED_LINUX_LLAMA_SERVER,
+  bundledRuntime = false,
 } = {}) {
-  const extractRoot = pathModule.join(runtimeDir, 'extract');
-  if (!fsModule.existsSync(extractRoot)) {
-    return { mode: 'none', executablePath: null, workingDir: null, reason: 'Runtime extract directory missing.' };
+  if (!runtimeDir || !fsModule.existsSync(runtimeDir)) {
+    return { mode: 'none', executablePath: null, workingDir: null, reason: 'Runtime directory missing.' };
   }
-
-  let realExtractRoot;
+  let realRuntimeDir;
   try {
-    realExtractRoot = pathModule.resolve(fsModule.realpathSync(extractRoot));
+    const runtimeStat = fsModule.lstatSync(runtimeDir);
+    if (!runtimeStat || runtimeStat.isSymbolicLink() || !runtimeStat.isDirectory()) {
+      return { mode: 'none', executablePath: null, workingDir: null, reason: 'Runtime directory is invalid.' };
+    }
+    realRuntimeDir = pathModule.resolve(fsModule.realpathSync(runtimeDir));
   } catch (_error) {
-    return { mode: 'none', executablePath: null, workingDir: null, reason: 'Cannot resolve extract directory.' };
+    return { mode: 'none', executablePath: null, workingDir: null, reason: 'Cannot resolve runtime directory.' };
   }
 
   const cliName = platform === 'win32' ? 'llama-cli.exe' : 'llama-cli';
   const serverName = platform === 'win32' ? 'llama-server.exe' : 'llama-server';
-  const cliPath = findRegularExecutableInExtractRoot({
-    fsModule,
-    pathModule,
-    realExtractRoot,
-    executableName: cliName,
-  });
+
+  let realExtractRoot = null;
+  let cliPath = null;
+  const extractCandidate = pathModule.join(runtimeDir, 'extract');
+  if (fsModule.existsSync(extractCandidate)) {
+    try {
+      const extractStat = fsModule.lstatSync(extractCandidate);
+      if (!extractStat || extractStat.isSymbolicLink() || !extractStat.isDirectory()) {
+        return { mode: 'none', executablePath: null, workingDir: null, reason: 'Runtime extract directory is invalid.' };
+      }
+      const resolvedExtract = pathModule.resolve(fsModule.realpathSync(extractCandidate));
+      const extractRel = pathModule.relative(realRuntimeDir, resolvedExtract);
+      if (!extractRel || extractRel.startsWith('..') || pathModule.isAbsolute(extractRel)) {
+        return { mode: 'none', executablePath: null, workingDir: null, reason: 'Runtime extract directory escaped runtime root.' };
+      }
+      realExtractRoot = resolvedExtract;
+      cliPath = findRegularExecutableInExtractRoot({
+        fsModule,
+        pathModule,
+        realExtractRoot,
+        executableName: cliName,
+      });
+    } catch (_error) {
+      return { mode: 'none', executablePath: null, workingDir: null, reason: 'Cannot resolve extract directory.' };
+    }
+  } else if (!bundledRuntime) {
+    return { mode: 'none', executablePath: null, workingDir: null, reason: 'Runtime extract directory missing.' };
+  }
+
+  if (!cliPath && bundledRuntime) {
+    realExtractRoot = realRuntimeDir;
+    cliPath = findRegularExecutableInExtractRoot({
+      fsModule,
+      pathModule,
+      realExtractRoot,
+      executableName: cliName,
+    });
+  }
 
   if (!cliPath) {
     return { mode: 'none', executablePath: null, workingDir: null, reason: 'llama-cli executable missing.' };
@@ -247,7 +283,7 @@ function resolveLlamaServerBinary({
       const realServer = pathModule.resolve(fsModule.realpathSync(candidateServer));
       const rel = pathModule.relative(realExtractRoot, realServer);
       if (rel && !rel.startsWith('..') && !pathModule.isAbsolute(rel)) {
-        if (platform === 'linux') {
+        if (platform === 'linux' && !bundledRuntime) {
           const requiredFiles = [
             ...(runtimeArtifact?.requiredFiles || []),
             ...(runtimeArtifact?.artifacts || []).flatMap((archive) => archive.requiredFiles || []),
@@ -386,6 +422,8 @@ function createHistoryQaService(deps) {
     hasInFlightAiAddonSetup = () => false,
     platform = process.platform,
     arch = process.arch,
+    distributionMode = null,
+    resourcesPath = process.resourcesPath,
     idleTimeoutMs = DEFAULT_IDLE_UNLOAD_MS,
     serverStartupTimeoutMs = DEFAULT_SERVER_STARTUP_TIMEOUT_MS,
     serverStopTimeoutMs = 6000,
@@ -793,6 +831,8 @@ function createHistoryQaService(deps) {
         runtimeDir,
         platform,
         arch,
+        distributionMode,
+        resourcesPath,
       });
     }
     const merged = buildClearedHuggingFaceTokenEnv({
@@ -1517,6 +1557,7 @@ function createHistoryQaService(deps) {
               fsModule: fs,
               pathModule: path,
               pinnedLinuxServer,
+              bundledRuntime: !normalizeDistributionCapabilities(distributionMode).allowsRuntimeCodeDownload,
             });
             if (binaryInfo.mode === 'none') {
               throw new Error('Local Q&A runtime executable could not be verified.');

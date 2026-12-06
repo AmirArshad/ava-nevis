@@ -129,6 +129,8 @@ function createSummaryService(deps) {
     getSummaryArtifactPath = defaultGetSummaryArtifactPath,
     getSummaryRuntimeDir = defaultGetSummaryRuntimeDir,
     resolveCudaStatusForTranscription = null,
+    distributionMode = null,
+    resourcesPath = process.resourcesPath,
     onSummaryCommitted = () => {},
   } = deps;
 
@@ -506,6 +508,8 @@ function createSummaryService(deps) {
               runtimeArtifact: admittedStatus.features.summary.runtimeCache?.runtimeArtifact,
               platform,
               arch,
+              distributionMode,
+              resourcesPath,
             }),
           };
         }

@@ -131,7 +131,31 @@
     return `${diffDays}d ago`;
   }
 
-  function formatUpdateModeLabel(mode, manualPackageKind = null) {
+  function formatStoreUpdatesDescription(storeChannel) {
+    switch (String(storeChannel || '').trim().toLowerCase()) {
+      case 'microsoft-store':
+        return 'Updates are managed by Microsoft Store.';
+      case 'flathub':
+        return 'Updates are managed by Flathub.';
+      case 'mac-app-store':
+      default:
+        return 'Updates are managed by the App Store.';
+    }
+  }
+
+  function formatUpdateModeLabel(mode, manualPackageKind = null, storeChannel = null) {
+    if (mode === 'store-managed') {
+      switch (String(storeChannel || '').trim().toLowerCase()) {
+        case 'microsoft-store':
+          return 'Managed by Microsoft Store';
+        case 'flathub':
+          return 'Managed by Flathub';
+        case 'mac-app-store':
+          return 'Managed by Mac App Store';
+        default:
+          return 'Managed by App Store';
+      }
+    }
     if (mode === 'dev-unpackaged') {
       return 'Development build';
     }
@@ -187,6 +211,9 @@
     if (!nextState || typeof nextState !== 'object') {
       return false;
     }
+    if (nextState.mode === 'store-managed') {
+      return false;
+    }
     if (nextState.manualCheck !== true) {
       return false;
     }
@@ -223,6 +250,8 @@
     const state = rawState && typeof rawState === 'object' ? rawState : {};
     const status = String(state.status || 'idle');
     const mode = String(state.mode || 'in-app');
+    const storeChannel = state.storeChannel ? String(state.storeChannel).trim() : null;
+    const isStoreManaged = mode === 'store-managed';
     const currentVersion = String(state.currentVersion || '').trim();
     const availableVersion = state.availableVersion ? String(state.availableVersion).trim() : null;
     const manualPackageKind = state.manualPackageKind || null;
@@ -234,6 +263,85 @@
     const nowMs = options.nowMs !== undefined ? options.nowMs : Date.now();
 
     const currentTag = formatVersionTag(currentVersion);
+
+    if (isStoreManaged) {
+      const storeDescription = formatStoreUpdatesDescription(storeChannel);
+      const storeModeLabel = formatUpdateModeLabel(mode, manualPackageKind, storeChannel);
+      return {
+        status,
+        mode,
+        currentVersion,
+        availableVersion: null,
+        versionDelta: currentTag || '',
+        progress: {
+          visible: false,
+          percent: 0,
+          percentText: '0%',
+          transferredText: '',
+          speedText: '',
+          ringDashArray: Number(RAIL_UPDATE_RING_CIRCUMFERENCE.toFixed(2)),
+          ringDashOffset: Number(RAIL_UPDATE_RING_CIRCUMFERENCE.toFixed(2)),
+        },
+        rail: {
+          visible: false,
+          showDot: false,
+          showRing: false,
+          tone: 'neutral',
+          iconKind: 'arrow-up',
+          tooltip: storeDescription,
+          ariaLabel: storeDescription,
+        },
+        popover: {
+          tone: 'neutral',
+          chipLabel: 'Store managed',
+          title: storeModeLabel,
+          versionDelta: currentTag || '',
+          hasReleaseNotes: false,
+          showProgress: false,
+          showRecordingNotice: false,
+          recordingNoticeText: 'Recording in progress — restart once recording stops.',
+          showAiConfirm: false,
+          showManualPackage: false,
+          manualGuidance: storeDescription,
+          manualInstallCommand: '',
+          showError: false,
+          errorMessage: '',
+          primaryAction: { visible: false, action: null, label: '', disabled: true, variant: 'secondary' },
+          secondaryAction: { visible: false, action: null, label: '', disabled: false },
+          tertiaryAction: { visible: false, action: null, label: '' },
+        },
+        settings: {
+          isStoreManaged: true,
+          badgeText: 'Store managed',
+          badgeTone: 'enabled',
+          versionText: currentTag || 'Unknown',
+          descriptionText: storeDescription,
+          modeText: storeModeLabel,
+          lastCheckedText: formatUpdateLastChecked(state.lastCheckedAt, nowMs),
+          showLastChecked: false,
+          showActions: false,
+          showGithubLink: false,
+          showAutoDownloadRow: false,
+          showProgress: false,
+          showRecordingNotice: false,
+          showError: false,
+          errorMessage: '',
+          primaryAction: {
+            visible: false,
+            action: null,
+            label: storeModeLabel,
+            disabled: true,
+            variant: 'secondary',
+          },
+          autoDownload: {
+            checked: false,
+            disabled: true,
+            hint: storeDescription,
+          },
+        },
+      };
+    }
+
     const availableTag = formatVersionTag(availableVersion);
     const versionDelta = currentTag && availableTag && currentTag !== availableTag
       ? `${currentTag} → ${availableTag}`
@@ -578,16 +686,25 @@
         tertiaryAction,
       },
       settings: {
+        isStoreManaged: false,
         badgeText: settingsBadgeText,
         badgeTone: settingsBadgeTone,
         versionText: currentTag || 'Unknown',
-        modeText: formatUpdateModeLabel(mode, manualPackageKind),
+        descriptionText: 'Checks GitHub Releases for new versions. No usage data is sent.',
+        modeText: formatUpdateModeLabel(mode, manualPackageKind, storeChannel),
         lastCheckedText: formatUpdateLastChecked(state.lastCheckedAt, nowMs),
+        showLastChecked: true,
+        showActions: true,
+        showGithubLink: true,
+        showAutoDownloadRow: true,
         showProgress: status === 'downloading',
         showRecordingNotice,
         showError: status === 'error',
         errorMessage,
-        primaryAction: settingsPrimaryAction,
+        primaryAction: {
+          visible: true,
+          ...settingsPrimaryAction,
+        },
         autoDownload: {
           checked: autoDownloadSupported && Boolean(state.autoDownload),
           disabled: !autoDownloadSupported,
@@ -650,6 +767,7 @@
     formatUpdateBytes,
     formatUpdateSpeed,
     formatUpdateLastChecked,
+    formatStoreUpdatesDescription,
     formatUpdateModeLabel,
     buildUpdateViewModel,
     shouldAutoSurfaceUpdatePopover,

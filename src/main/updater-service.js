@@ -5,6 +5,11 @@ const fs = require('fs');
 const path = require('path');
 const { resolveExternalUrl } = require('../main-process-helpers');
 const {
+  resolveDistributionMode,
+  getStoreChannelLabel,
+  normalizeDistributionCapabilities,
+} = require('./distribution-mode');
+const {
   checkForUpdates: defaultCheckManualRelease,
   resolveLinuxInstallerOrder,
   isNewerVersion,
@@ -76,7 +81,36 @@ function resolveUpdateMode({
   resourcesPath = process.resourcesPath,
   execPath = process.execPath,
   spawnSync: spawnSyncImpl = spawnSync,
+  distributionMode,
+  isStoreBuild,
+  storeChannel,
+  processFlags,
+  fsModule,
 } = {}) {
+  let resolvedDistribution;
+  if (distributionMode !== undefined && distributionMode !== null) {
+    resolvedDistribution = normalizeDistributionCapabilities(distributionMode);
+  } else if (typeof isStoreBuild === 'boolean') {
+    resolvedDistribution = normalizeDistributionCapabilities({ isStoreBuild, storeChannel });
+  } else {
+    resolvedDistribution = resolveDistributionMode({
+      isPackaged,
+      platform,
+      env,
+      processFlags: processFlags || { windowsStore: process.windowsStore, mas: process.mas },
+      resourcesPath,
+      fsModule,
+    });
+  }
+
+  if (resolvedDistribution.isStoreBuild === true) {
+    return {
+      mode: 'store-managed',
+      manualPackageKind: null,
+      storeChannel: resolvedDistribution.storeChannel,
+    };
+  }
+
   if (!isPackaged) {
     return { mode: 'dev-unpackaged', manualPackageKind: null };
   }
@@ -300,6 +334,10 @@ function createUpdaterService(deps = {}) {
     resourcesPath = process.resourcesPath,
     execPath = process.execPath,
     spawnSync: spawnSyncImpl = spawnSync,
+    distributionMode,
+    isStoreBuild,
+    storeChannel,
+    processFlags,
     userDataPath = typeof app.getPath === 'function' ? app.getPath('userData') : '',
     fs: fsImpl = fs,
     autoUpdater: injectedAutoUpdater = null,
@@ -325,7 +363,7 @@ function createUpdaterService(deps = {}) {
   const currentVersion = typeof app?.getVersion === 'function'
     ? String(app.getVersion() || '0.0.0')
     : '0.0.0';
-  const { mode, manualPackageKind } = resolveUpdateMode({
+  const resolvedMode = resolveUpdateMode({
     isPackaged,
     platform,
     env,
@@ -334,7 +372,16 @@ function createUpdaterService(deps = {}) {
     resourcesPath,
     execPath,
     spawnSync: spawnSyncImpl,
+    distributionMode,
+    isStoreBuild,
+    storeChannel,
+    processFlags,
+    fsModule: fsImpl,
   });
+  const { mode, manualPackageKind } = resolvedMode;
+  const resolvedStoreChannel = mode === 'store-managed'
+    ? (resolvedMode.storeChannel || 'unknown-store')
+    : null;
 
   function getPreferencesPath() {
     if (!userDataPath) {
@@ -377,12 +424,16 @@ function createUpdaterService(deps = {}) {
     fsImpl.renameSync(tmpPath, prefsPath);
   }
 
-  const initialPrefs = readPreferences();
+  const initialPrefs = mode === 'store-managed'
+    ? { autoDownload: false }
+    : readPreferences();
 
   let state = {
     seq: 1,
     status: 'idle',
     mode,
+    storeChannel: resolvedStoreChannel,
+    allowsSelfUpdate: mode !== 'store-managed',
     currentVersion,
     availableVersion: null,
     releaseDate: null,
@@ -393,7 +444,7 @@ function createUpdaterService(deps = {}) {
     manualPackageKind,
     manualInstallCommand: null,
     progress: null,
-    autoDownload: initialPrefs.autoDownload,
+    autoDownload: mode === 'store-managed' ? false : initialPrefs.autoDownload,
     installOnNextQuit: false,
     lastCheckedAt: null,
     manualCheck: false,
@@ -683,7 +734,24 @@ function createUpdaterService(deps = {}) {
 
   initInAppUpdater();
 
+  function buildStoreManagedBlockedResult(extra = {}) {
+    return {
+      ok: false,
+      blocked: true,
+      code: 'STORE_MANAGED_UPDATES',
+      mode: 'store-managed',
+      storeChannel: state.storeChannel,
+      allowsSelfUpdate: false,
+      message: `Updates are managed by ${getStoreChannelLabel(state.storeChannel)}.`,
+      ...extra,
+    };
+  }
+
   async function checkForUpdates({ manual = false } = {}) {
+    if (mode === 'store-managed') {
+      return cloneState();
+    }
+
     if (
       state.status === 'downloading'
       || state.status === 'ready-to-install'
@@ -809,6 +877,10 @@ function createUpdaterService(deps = {}) {
   }
 
   async function downloadUpdate() {
+    if (mode === 'store-managed') {
+      return buildStoreManagedBlockedResult({ state: cloneState() });
+    }
+
     if (mode !== 'in-app') {
       const targetUrl = resolveTrustedUpdateUrl(state.downloadUrl)
         || resolveTrustedUpdateUrl(state.releaseUrl)
@@ -881,6 +953,10 @@ function createUpdaterService(deps = {}) {
   }
 
   async function cancelUpdateDownload() {
+    if (mode === 'store-managed') {
+      return buildStoreManagedBlockedResult({ state: cloneState() });
+    }
+
     if (state.status !== 'downloading' && !activeCancellationToken) {
       return {
         ok: false,
@@ -918,6 +994,10 @@ function createUpdaterService(deps = {}) {
     const { confirmAiInterrupt = false } = options;
     if (typeof confirmAiInterrupt !== 'boolean') {
       throw new TypeError('confirmAiInterrupt must be a boolean.');
+    }
+
+    if (mode === 'store-managed') {
+      return buildStoreManagedBlockedResult({ state: cloneState() });
     }
 
     if (state.status !== 'ready-to-install') {
@@ -1067,6 +1147,9 @@ function createUpdaterService(deps = {}) {
     if (typeof enabled !== 'boolean') {
       throw new TypeError('autoDownload enabled flag must be a boolean.');
     }
+    if (mode === 'store-managed') {
+      return buildStoreManagedBlockedResult({ autoDownload: false, state: cloneState() });
+    }
     const normalized = enabled;
     writePreferences({ autoDownload: normalized });
     if (autoUpdater) {
@@ -1081,6 +1164,9 @@ function createUpdaterService(deps = {}) {
   }
 
   async function openUpdateReleasePage() {
+    if (mode === 'store-managed') {
+      return buildStoreManagedBlockedResult();
+    }
     const targetUrl = resolveTrustedUpdateUrl(state.releaseUrl) || DEFAULT_RELEASES_URL;
     await openDownloadPage(targetUrl);
     return { ok: true };
@@ -1092,6 +1178,9 @@ function createUpdaterService(deps = {}) {
 
   function startPeriodicChecks() {
     stopTimers();
+    if (mode === 'store-managed') {
+      return;
+    }
 
     startupTimer = setTimeout(() => {
       startupTimer = null;
