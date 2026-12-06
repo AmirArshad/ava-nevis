@@ -22,6 +22,7 @@ This directory tracks operational prerequisites, packaging metadata templates, a
 
 - **Step-by-Step Execution Runbook:** [RUNBOOK.md](RUNBOOK.md) — complete reviewed task specifications (`W1-1`–`W1-3`, `MS-1`–`MS-8`, `LNX-0`–`LNX-6`, `MAC-1`–`MAC-6`).
 - **Microsoft Store Identity Template:** [microsoft-identity.md](microsoft-identity.md) — field mapping and environment variable placeholders for Partner Center MSIX values.
+- **Microsoft Store Submission Draft:** [microsoft-submission.md](microsoft-submission.md) — Partner Center fields, listing copy, and certification notes pending Windows package qualification.
 - **Linux AUR:** [AUR Package Guide](../guides/AUR_PACKAGE_GUIDE.md) and [AUR Packaging & Automation](../initiatives/AUR_PACKAGING_AND_AUTOMATION.md).
 - **Flathub Verification:** Post-merge domain verification token deploys to `https://avanevis.com/.well-known/org.flathub.VerifiedApps.txt`.
 - **macOS Signing & Notarization:** Existing scripts and contract rules live in [Packaging Contract](../development/contracts/packaging.md) (`scripts/check-mac-signing-identity.js`, `build/mac-sign.js`, `scripts/notarize-macos-dmg.sh`, `scripts/verify-macos-packaged-app.sh`, `scripts/verify-macos-installer.sh`).
