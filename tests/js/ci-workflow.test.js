@@ -7,6 +7,11 @@ const yaml = require('js-yaml');
 const ROOT = path.resolve(__dirname, '../..');
 const CI_WORKFLOW_PATH = path.join(ROOT, '.github', 'workflows', 'ci.yml');
 const RELEASE_WORKFLOW_PATH = path.join(ROOT, '.github', 'workflows', 'build-release.yml');
+const ciSource = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
+const releaseSource = fs.readFileSync(RELEASE_WORKFLOW_PATH, 'utf8');
+const ci = yaml.load(ciSource);
+const release = yaml.load(releaseSource);
+const CACHE_ACTION = 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9';
 
 const DEPENDABOT_SKIP_CONDITION =
   "github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'";
@@ -25,8 +30,36 @@ const SCHEDULED_SECURITY_JOBS = [
   'cargo-audit',
 ];
 
+function getStep(job, name) {
+  const step = job.steps.find((candidate) => candidate.name === name);
+  assert.ok(step, `expected step ${name} in ${job.name}`);
+  return step;
+}
+
+function lines(value) {
+  return value.trim().split(/\r?\n/);
+}
+
+test('all external action and reusable workflow references have immutable SHAs', () => {
+  for (const workflow of [ci, release]) {
+    for (const job of Object.values(workflow.jobs)) {
+      for (const entry of [job, ...(job.steps ?? [])]) {
+        if (!entry.uses || entry.uses.startsWith('./')) continue;
+        assert.match(entry.uses, /^[^@]+@[0-9a-f]{40}$/, `${workflow.name}: ${entry.uses}`);
+      }
+    }
+  }
+});
+
+test('CI covers pushes and PRs targeting release branches', () => {
+  for (const event of ['push', 'pull_request']) {
+    assert.deepEqual(ci.on[event].branches, ['master', 'main', 'release/*']);
+  }
+  assert.equal(ci.on.workflow_dispatch.inputs.qualify_installers.default, false);
+  assert.equal('pull_request_target' in ci.on, false);
+});
+
 test('all CI workflow jobs skip Dependabot pull requests', () => {
-  const ci = yaml.load(fs.readFileSync(CI_WORKFLOW_PATH, 'utf8'));
   assert.ok(ci && ci.jobs && typeof ci.jobs === 'object');
 
   const jobNames = Object.keys(ci.jobs);
@@ -60,8 +93,166 @@ test('all CI workflow jobs skip Dependabot pull requests', () => {
 });
 
 test('release workflow does not trigger on pull_request events', () => {
-  const release = yaml.load(fs.readFileSync(RELEASE_WORKFLOW_PATH, 'utf8'));
   assert.ok(release && release.on && typeof release.on === 'object');
   assert.equal('pull_request' in release.on, false);
   assert.equal('pull_request_target' in release.on, false);
+});
+
+test('backend Python caches use only their platform and shared development requirements', () => {
+  for (const [job, platform] of [
+    ['test-backend-windows', 'windows'],
+    ['test-backend-macos', 'macos'],
+    ['test-packaging-linux', 'linux'],
+  ]) {
+    const setup = getStep(ci.jobs[job], 'Set up Python 3.13');
+    assert.equal(setup.with.cache, 'pip');
+    assert.deepEqual(lines(setup.with['cache-dependency-path']), [
+      `requirements-${platform}.txt`,
+      `requirements-${platform}-build.txt`,
+      'requirements-dev.txt',
+    ]);
+  }
+  assert.doesNotMatch(ciSource, /\bflake8\b/i);
+});
+
+test('build download caches are scoped by runner and pinned download manifest', () => {
+  for (const job of [
+    ci.jobs['test-frontend'],
+    ci.jobs['test-backend-macos'],
+    ci.jobs['test-packaging-linux'],
+    release.jobs['build-installer'],
+  ]) {
+    const cache = getStep(job, 'Cache verified build downloads');
+    assert.equal(cache.uses, CACHE_ACTION);
+    assert.equal(cache.with.path, '.cache/build-downloads');
+    assert.equal(job.env.AVANEVIS_DOWNLOAD_CACHE_DIR, cache.with.path);
+    assert.equal(cache.with.key, "build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js') }}");
+    assert.equal('restore-keys' in cache.with, false);
+  }
+});
+
+test('Swift helper caches use the same source and toolchain inputs in CI and release', () => {
+  const ciJob = ci.jobs['test-backend-macos'];
+  const releaseJob = release.jobs['build-installer'];
+  const ciCache = getStep(ciJob, 'Cache Swift helper build');
+  const releaseCache = getStep(releaseJob, 'Cache Swift helper build');
+  for (const [job, cache] of [[ciJob, ciCache], [releaseJob, releaseCache]]) {
+    assert.equal(cache.uses, CACHE_ACTION);
+    assert.equal(cache.with.path, 'swift/AudioCaptureHelper/.build');
+    assert.match(cache.with.key, /^swift-helper-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-/);
+    assert.ok(cache.with.key.includes("hashFiles('swift/AudioCaptureHelper/**', '!swift/AudioCaptureHelper/.build/**')"));
+    assert.ok(cache.with.key.includes('steps.swift-toolchain.outputs.fingerprint'));
+    assert.equal('restore-keys' in cache.with, false);
+    const fingerprint = getStep(job, 'Identify Swift toolchain');
+    assert.equal(fingerprint.id, 'swift-toolchain');
+    assert.match(fingerprint.run, /swift --version/);
+    assert.match(fingerprint.run, /xcodebuild -version/);
+    assert.match(fingerprint.run, /xcrun --sdk macosx --show-sdk-build-version/);
+    assert.ok(job.steps.indexOf(fingerprint) < job.steps.indexOf(cache));
+  }
+  assert.equal(releaseCache.with.key, ciCache.with.key);
+  assert.equal(releaseCache.if, "matrix.os == 'macOS'");
+  const smoke = getStep(ciJob, 'Build Swift AudioCaptureHelper');
+  assert.ok(ciJob.steps.indexOf(ciCache) < ciJob.steps.indexOf(smoke));
+  assert.match(smoke.run, /swift build -c release --arch arm64/);
+  assert.match(smoke.run, /strip -o "\$STRIPPED" "\$BINARY"/);
+});
+
+test('audit caches keep tool versions pinned and preserve the bootstrap audit and canary', () => {
+  const cargoJob = ci.jobs['cargo-audit'];
+  const cargoCache = getStep(cargoJob, 'Cache pinned cargo-audit binary');
+  assert.equal(cargoCache.uses, CACHE_ACTION);
+  assert.deepEqual(cargoCache.with, {
+    path: '~/.cargo/bin/cargo-audit',
+    key: 'cargo-audit-${{ runner.os }}-${{ runner.arch }}-0.22.2',
+  });
+  const cargoInstall = getStep(cargoJob, 'Install pinned cargo-audit');
+  assert.match(cargoInstall.run, /\[\[ -x "\$audit" \]\] && version=\$\("\$audit" --version\) && \[\[ "\$version" == 'cargo-audit 0\.22\.2' \]\]/);
+  assert.match(cargoInstall.run, /cargo install cargo-audit --version 0\.22\.2 --locked/);
+  assert.ok(cargoJob.steps.indexOf(cargoCache) < cargoJob.steps.indexOf(cargoInstall));
+
+  for (const name of ['security-audit', 'optional-runtime-audit']) {
+    const job = ci.jobs[name];
+    const cache = getStep(job, 'Cache pip-audit downloads');
+    assert.equal(cache.uses, CACHE_ACTION);
+    assert.deepEqual(cache.with, {
+      path: '${{ steps.pip-cache-dir.outputs.path }}',
+      key: 'pip-audit-${{ runner.os }}-${{ runner.arch }}-${{ steps.audit-python.outputs.python-version }}-2.10.1',
+    });
+    assert.match(getStep(job, 'Find pip cache directory').run, /python -m pip cache dir/);
+    const install = getStep(job, 'Install pinned audit tooling');
+    assert.equal(install.run, 'python -m pip install pip-audit==2.10.1');
+    assert.ok(job.steps.indexOf(cache) < job.steps.indexOf(install));
+  }
+  assert.equal(getStep(ci.jobs['security-audit'], 'Cache pip-audit downloads').if, "matrix.kind == 'pip'");
+  const runtimeAudit = ci.jobs['optional-runtime-audit'];
+  assert.match(getStep(runtimeAudit, 'Audit Parakeet wheel locks and the bootstrap pip wheel').run, /parakeet-windows-cuda bootstrap; do/);
+  assert.match(getStep(runtimeAudit, 'Canary - an intentionally vulnerable lock must produce findings').run, /--expect-findings/);
+});
+
+test('Windows workflows verify checked-in Store artwork offline before packaging', () => {
+  const ciJob = ci.jobs['test-frontend'];
+  const releaseJob = release.jobs['build-installer'];
+  for (const [job, buildStep] of [
+    [ciJob, 'Build packaged app smoke test'],
+    [releaseJob, 'Build installer (Windows)'],
+  ]) {
+    const verifier = getStep(job, 'Verify offline MSIX assets');
+    assert.equal(verifier.run, 'node scripts/verify-msix-packaging.js --assets');
+    assert.ok(job.steps.indexOf(verifier) < job.steps.indexOf(getStep(job, buildStep)));
+  }
+  assert.equal(getStep(releaseJob, 'Verify offline MSIX assets').if, "matrix.os == 'Windows'");
+  const icon = getStep(releaseJob, 'Verify committed Windows installer icon');
+  assert.equal(icon.if, "matrix.os == 'Windows'");
+  assert.match(icon.run, /Get-Item -LiteralPath 'build\/icon\.ico' -ErrorAction Stop/);
+  assert.match(icon.run, /\$icon\.PSIsContainer -or \$icon\.Length -le 0/);
+  assert.match(icon.run, /throw /);
+  assert.doesNotMatch(releaseSource, /icons8|placeholder icon/i);
+});
+
+test('release keeps the installer and updater inventory, verified legal assets, and signing gates', () => {
+  const build = release.jobs['build-installer'];
+  const patterns = build.strategy.matrix.include.flatMap((item) => lines(item['artifact-path']));
+  assert.deepEqual(patterns, [
+    'dist/AvaNevis-Setup-*.exe',
+    'dist/AvaNevis-Setup-*.exe.blockmap',
+    'dist/latest.yml',
+    'dist/AvaNevis-Setup-*.dmg',
+    'dist/AvaNevis-Setup-*.dmg.blockmap',
+    'dist/AvaNevis-Setup-*.zip',
+    'dist/AvaNevis-Setup-*.zip.blockmap',
+    'dist/latest-mac.yml',
+    'dist/AvaNevis-Setup-*.AppImage',
+    'dist/AvaNevis-Setup-*.pkg.tar.zst',
+    'dist/AvaNevis-Setup-*.deb',
+    'dist/latest-linux.yml',
+  ]);
+  assert.equal(getStep(build, 'Upload installer artifacts').with.path, '${{ matrix.artifact-path }}');
+  assert.match(build.env.AVANEVIS_REQUIRE_SIGNED_RELEASE, /inputs\.require_signed_release.*vars\.REQUIRE_SIGNED_RELEASE/);
+  assert.equal(getStep(build, 'Notarize and staple macOS DMG').run, 'bash scripts/notarize-macos-dmg.sh');
+  const legal = release.jobs['stage-release-legal'];
+  assert.equal(getStep(legal, 'Stage release legal assets').run, 'node scripts/stage-release-legal-assets.js');
+  const publish = release.jobs['publish-release'];
+  assert.ok(publish.needs.includes('stage-release-legal'));
+  const collect = getStep(publish, 'Collect release assets');
+  for (const artifact of patterns) {
+    const collectedName = path.posix.basename(artifact).replace('AvaNevis-Setup-*', '${installer}');
+    assert.ok(collect.run.includes(`/${collectedName}"`), `release must collect ${artifact}`);
+  }
+  assert.equal([...collect.run.matchAll(/^cp "\$\w+" release-upload\/$/gm)].length, patterns.length);
+  assert.deepEqual(lines(getStep(publish, 'Create or update GitHub Release').with.files), [
+    'release-upload/*',
+    'release-legal/legal/ffmpeg-8.1.2.tar.xz',
+    'release-legal/legal/THIRD_PARTY_NOTICES.md',
+    'release-legal/avanevis-legal-${{ steps.collect_assets.outputs.version }}.zip',
+  ]);
+});
+
+test('fallback direct release notes describe Speakrs-only speaker ID and Summaries & Chat', () => {
+  const notes = getStep(release.jobs['publish-release'], 'Build release notes').run;
+  assert.match(notes, /Speakrs is the only speaker identification engine on all platforms/);
+  assert.match(notes, /Set up Speakrs and Summaries & Chat in Settings/);
+  assert.match(notes, /Speakrs and Summaries & Chat also require managed CUDA 12 on Linux/);
+  assert.match(notes, /Whisper downloads its model on first use if it is missing/);
+  assert.doesNotMatch(notes, /pyannote|qwen summaries/i);
 });

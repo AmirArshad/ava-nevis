@@ -52,6 +52,7 @@ jobs:
     needs: verify-speakrs-release-artifacts
     env:
       AVANEVIS_REQUIRE_SIGNED_RELEASE: ${{ (inputs.require_signed_release == true || (startsWith(github.ref, 'refs/tags/') && (vars.REQUIRE_SIGNED_RELEASE == 'true' || vars.REQUIRE_SIGNED_RELEASE == '1'))) && '1' || '0' }}
+      AVANEVIS_DOWNLOAD_CACHE_DIR: .cache/build-downloads
     strategy:
       fail-fast: false
       matrix:
@@ -114,11 +115,22 @@ jobs:
           workspaces: native/speakrs-cli
           cache-on-failure: true
 
-      - name: Verify Swift version (macOS)
+      - name: Identify Swift toolchain
         if: matrix.os == 'macOS'
+        id: swift-toolchain
         run: |
-          swift --version
-          echo "Swift toolchain ready for AudioCaptureHelper build"
+          swift_version=$(swift --version)
+          xcode_version=$(xcodebuild -version)
+          sdk_build=$(xcrun --sdk macosx --show-sdk-build-version)
+          fingerprint=$(printf '%s\n' "$swift_version" "$xcode_version" "$sdk_build" | shasum -a 256 | cut -d ' ' -f 1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Swift helper build
+        if: matrix.os == 'macOS'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: swift/AudioCaptureHelper/.build
+          key: swift-helper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('swift/AudioCaptureHelper/**', '!swift/AudioCaptureHelper/.build/**') }}-${{ steps.swift-toolchain.outputs.fingerprint }}
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -135,42 +147,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends file zstd libarchive-tools libpulse0 fakeroot dpkg
 
-      - name: Create placeholder icon (if missing - Windows only)
+      - name: Verify committed Windows installer icon
         if: matrix.os == 'Windows'
         shell: pwsh
         run: |
-          # Ensure build directory exists
-          if (-not (Test-Path "build")) {
-            New-Item -ItemType Directory -Path "build" | Out-Null
+          $icon = Get-Item -LiteralPath 'build/icon.ico' -ErrorAction Stop
+          if ($icon.PSIsContainer -or $icon.Length -le 0) {
+            throw 'Missing or empty committed Windows installer icon (build/icon.ico)'
           }
 
-          if (-not (Test-Path "build/icon.ico")) {
-            Write-Host "Creating placeholder icon..."
-            # Download a placeholder microphone icon
-            $url = "https://raw.githubusercontent.com/icons8/flat-color-icons/master/png/256/microphone.png"
-            $png = "build/temp.png"
+      - name: Verify offline MSIX assets
+        if: matrix.os == 'Windows'
+        run: node scripts/verify-msix-packaging.js --assets
 
-            try {
-              Invoke-WebRequest -Uri $url -OutFile $png -ErrorAction Stop
-
-              # Convert PNG to ICO using PowerShell
-              Add-Type -AssemblyName System.Drawing
-              $img = [System.Drawing.Image]::FromFile((Resolve-Path $png))
-              $icon = [System.Drawing.Icon]::FromHandle($img.GetHicon())
-              $stream = [System.IO.File]::Create("build/icon.ico")
-              $icon.Save($stream)
-              $stream.Close()
-              $img.Dispose()
-
-              Remove-Item $png
-              Write-Host "Placeholder icon created!"
-            } catch {
-              Write-Host "Could not create icon, using fallback..."
-              # Create a minimal 1x1 ICO as absolute fallback
-              $bytes = @(0,0,1,0,1,0,16,16,0,0,1,0,32,0,104,4,0,0,22,0,0,0)
-              [System.IO.File]::WriteAllBytes("build/icon.ico", $bytes)
-            }
-          }
+      - name: Cache verified build downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/build-downloads
+          key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js') }}
 
       # Note: npm run build/build:mac includes prepare-build which:
       # 1. Cleans dist/ folder (prevents stale files from previous builds)
@@ -457,7 +451,7 @@ jobs:
 
           - Windows 10/11 x64
           - macOS 15+ on Apple Silicon
-          - Linux x86_64 Core Beta (Omarchy first; other distros are experimental betas)
+          - Linux x86_64 Core Beta on Omarchy 4 and CachyOS with Hyprland, Wayland, and PipeWire. Other Linux environments are experimental.
 
           ### Installation
 
@@ -469,18 +463,20 @@ jobs:
           **macOS**
           1. Download the \`.dmg\` file.
           2. Drag AvaNevis into Applications.
-          3. The app is ad-hoc signed and not notarized. If macOS blocks it, use System Settings → Privacy & Security → Open Anyway after attempting to open it. See https://support.apple.com/en-us/102445.
-          4. Grant microphone and screen recording permissions when prompted.
+          3. If macOS blocks an ad-hoc signed build, use System Settings → Privacy & Security → Open Anyway after attempting to open it. See https://support.apple.com/en-us/102445.
+          4. Grant microphone and desktop audio permissions when prompted.
 
           **Linux Core Beta**
-          1. On Omarchy/Arch install the pacman package, or run the AppImage. Debian-family friends can try the experimental \`.deb\`. See \`docs/guides/LINUX_EXPERIMENTAL.md\`.
-          2. Transcription uses CPU faster-whisper by default. Optional managed CUDA 12, Speakrs speaker identification, and CUDA-only Qwen summaries are explicit setup on supported NVIDIA x86_64 hosts.
+          1. On Omarchy or CachyOS, install the pacman package or run the AppImage. The experimental \`.deb\` is available for Debian-based distributions. See \`docs/guides/LINUX_EXPERIMENTAL.md\`.
+          2. Whisper transcription uses the CPU by default. Install managed CUDA 12 in Settings to enable GPU transcription on compatible NVIDIA hardware. Speakrs and Summaries & Chat also require managed CUDA 12 on Linux.
 
           ### Notes
 
           - The app records microphone and desktop audio locally, then transcribes on-device.
-          - Whisper models download on first use unless they are already cached locally.
-          - GPU acceleration is used automatically on Apple Silicon (Metal). Windows and Linux use CPU `faster-whisper` by default, with optional managed CUDA 12 in Settings.
+          - Whisper downloads its model on first use if it is missing. Previously downloaded models are available offline.
+          - Whisper uses MLX on Apple Silicon. Windows and Linux use CPU faster-whisper by default and offer managed CUDA 12 in Settings.
+          - Speakrs is the only speaker identification engine on all platforms. It uses CUDA on Windows, CoreML on Apple Silicon, and managed CUDA 12 on Linux.
+          - Set up Speakrs and Summaries & Chat in Settings. Both run locally on compatible hardware and download their models with your approval.
 
           ### Privacy
 

@@ -582,10 +582,6 @@ test('Ubuntu CI job builds Linux packages with SHA-pinned actions', () => {
     }
   }
   assert.doesNotMatch(CI_WORKFLOW, /libfuse2|fuse2/);
-  // Post-merge the Linux packaging job must run on the default branch, not on
-  // the retired release/linux feature branch.
-  assert.match(CI_WORKFLOW, /branches:\s*\[\s*master,\s*main\s*\]/);
-  assert.doesNotMatch(CI_WORKFLOW, /release\/linux/);
 });
 
 test('release workflow builds and publishes all three Linux Core Beta payload artifacts after Gate B', () => {
