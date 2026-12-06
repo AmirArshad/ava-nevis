@@ -254,3 +254,12 @@ than the literal `out of memory`. Persist bounded actionable memory/retry guidan
 for `PARAKEET_OUT_OF_MEMORY` without replacing previous output, retrying another
 engine or changing admission. Other explicit runtime codes retain their existing
 handling. This reporting behavior does not establish packaged UI acceptance.
+
+### Store distribution mode (zero runtime code downloads)
+
+When `resolveDistributionMode` (`src/main/distribution-mode.js`) resolves `distributionMode === 'store'` (`isStoreBuild: true`, `allowsRuntimeCodeDownload: false`), AvaNevis obeys store no-downloaded-executable-code policies without removing core features:
+
+- **CUDA runtime downloads:** `install-gpu`, `ensure-compatible-gpu-runtime`, and `uninstall-gpu` reject fail-closed with `STORE_RUNTIME_DOWNLOAD_DISABLED` without downloading or extracting CUDA wheels; passive `check-gpu` and `check-cuda` probes remain available.
+- **Summaries & Chat (`llama.cpp`):** Runtime archive downloads and archive extraction are disabled (`installSummaryRuntime` rejects with `STORE_RUNTIME_DOWNLOAD_DISABLED`). `checkSummaryRuntimeCache` and `setupSummaryModel` resolve and verify the bundled trimmed runtime under `resourcesPath/runtimes/llama-cpp` (non-symlink regular executables contained inside the bundled root, supporting both `<dir>/llama-cli[.exe]` and `<dir>/extract/llama-cli[.exe]`), failing closed with `STORE_BUNDLED_RUNTIME_MISSING` if absent or invalid. Pure `.gguf` model weights continue to download into `userData` on explicit user setup, and `removeSummaryModel` removes only `userData` weights without touching bundled resources or counting bundled files in `reclaimableBytes`/`sharedRuntimeBytes`.
+- **Parakeet:** PyPI wheel downloads and `parakeet_bootstrap.py` wheel extraction are disabled (`downloadPlan(..., { allowsRuntimeCodeDownload: false })` excludes wheels; `materializeParakeetRuntime` rejects with `STORE_RUNTIME_DOWNLOAD_DISABLED`). Status, setup, compute admission, and validation verify the bundled non-NVIDIA runtime under `resourcesPath/runtimes/parakeet` (non-symlink, contained regular files, Python ABI checked), download only pure model and Silero VAD weights into `userData`, persist `device.json` and `NUMBA_CACHE_DIR` under `userData` so `resourcesPath` stays read-only, and remove only `userData` weights and device evidence on uninstall.
+- **Direct builds (`distributionMode === 'direct'`):** Retain existing managed CUDA, `llama.cpp`, and Parakeet setup flows unchanged.

@@ -50,6 +50,10 @@ const {
   inspectPackagedSpeakrsLayout,
 } = require('./speakrs-cli-integrity');
 const { isAllowedDownloadUrl } = require('./download-helpers');
+const {
+  STORE_BUNDLED_RUNTIME_MISSING,
+  normalizeDistributionCapabilities,
+} = require('../main/distribution-mode');
 
 const HASH_YIELD_BYTES = 8 * 1024 * 1024;
 const HUGGING_FACE_ENV_KEY_PATTERN = /^(HF_|HUGGINGFACE_|HUGGING_FACE_|TRANSFORMERS_)/i;
@@ -594,17 +598,31 @@ function getReclaimableAllocatedBytes(target, device, fsModule = fs) {
 // Setup removes runtime staging before creating it again. Direct downloads
 // truncate their temporary file; HF downloads keep it until the new file has
 // been fetched and verified, so it cannot pay for that download.
-function getSummaryStorageFit({ userDataDir, artifact, runtimeArtifact, cache, runtimeCache, fsModule = fs, catalog = AI_MODEL_CATALOG }) {
+function getSummaryStorageFit({
+  userDataDir,
+  artifact,
+  runtimeArtifact,
+  cache,
+  runtimeCache,
+  fsModule = fs,
+  catalog = AI_MODEL_CATALOG,
+  distributionMode = null,
+}) {
   if (!artifact || !runtimeArtifact) return null;
+  const isStore = !normalizeDistributionCapabilities(distributionMode).allowsRuntimeCodeDownload
+    || Boolean(runtimeCache && runtimeCache.bundledRuntime);
   const modelPath = getSummaryArtifactPath(userDataDir, artifact);
-  const runtimeDir = getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
-  if (!modelPath || !runtimeDir) return null;
+  const runtimeDir = isStore ? null : getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
+  if (!modelPath || (!isStore && !runtimeDir)) return null;
   const modelBytes = Number(artifact.estimatedSizeBytes) || 0;
   const parts = [
     { target: path.dirname(modelPath), required: cache?.valid ? 0 : modelBytes,
-      reclaim: artifact.source?.provider === 'huggingface' || !runtimeCache?.valid ? null : `${modelPath}.download` },
-    { target: path.dirname(runtimeDir), required: runtimeCache?.valid ? 0 : getSummaryRuntimePeakBytes(runtimeArtifact),
-      reclaim: `${runtimeDir}.staging` },
+      reclaim: artifact.source?.provider === 'huggingface' || (!isStore && !runtimeCache?.valid) ? null : `${modelPath}.download` },
+    ...(isStore ? [] : [{
+      target: path.dirname(runtimeDir),
+      required: runtimeCache?.valid ? 0 : getSummaryRuntimePeakBytes(runtimeArtifact),
+      reclaim: `${runtimeDir}.staging`,
+    }]),
   ];
   const volumes = new Map();
   let unknownRequired = 0;
@@ -647,6 +665,17 @@ function getSummaryStorageFit({ userDataDir, artifact, runtimeArtifact, cache, r
   if (!groups.length) return { requiredBytes: 0, availableBytes: null, blocked: false, reason: null };
   const limiting = groups.reduce((a, b) => (b.requiredBytes - b.availableBytes > a.requiredBytes - a.availableBytes ? b : a));
   return { ...limiting, blocked: false, reason: null };
+}
+
+function getBundledSummaryRuntimeDir(resourcesPath = process.resourcesPath) {
+  if (typeof resourcesPath !== 'string' || !resourcesPath.trim()) {
+    return null;
+  }
+  return path.join(resourcesPath, 'runtimes', 'llama-cpp');
+}
+
+function isStoreSummaryDistribution(distributionMode) {
+  return !normalizeDistributionCapabilities(distributionMode).allowsRuntimeCodeDownload;
 }
 
 function getSharedSummaryRuntimeDir(userDataDir, artifact, catalog = AI_MODEL_CATALOG) {
@@ -889,19 +918,30 @@ function buildDiarizationStorageFootprint({
   };
 }
 
-function buildSummaryStorageFootprint({ userDataDir, modelId, cache, runtimeCache, fsModule = fs, includeSizes = false } = {}) {
+function buildSummaryStorageFootprint({
+  userDataDir,
+  modelId,
+  cache,
+  runtimeCache,
+  fsModule = fs,
+  includeSizes = false,
+  distributionMode = null,
+} = {}) {
+  const isBundledRuntime = Boolean(runtimeCache?.bundledRuntime) || isStoreSummaryDistribution(distributionMode);
   const modelCacheDir = cache?.modelCacheDir || getSummaryModelCacheDir(userDataDir, modelId);
   const runtimeDir = runtimeCache?.runtimeDir || null;
   const cacheBytes = includeSizes ? getDirectorySizeBytes(modelCacheDir, fsModule) : null;
-  const runtimeBytes = includeSizes ? getDirectorySizeBytes(runtimeDir, fsModule) : null;
+  const runtimeBytes = includeSizes ? (isBundledRuntime ? 0 : getDirectorySizeBytes(runtimeDir, fsModule)) : null;
   const artifactSize = includeSizes && cache?.installed && typeof cache?.artifactPath === 'string'
     ? getFileSizeBytes(cache.artifactPath, fsModule)
     : 0;
   const modelBytes = artifactSize || (cache?.installed ? cache?.estimatedSizeBytes || 0 : 0);
   const estimatedModelBytes = cache?.artifact?.estimatedSizeBytes || null;
-  const estimatedRuntimeBytes = Array.isArray(runtimeCache?.runtimeArtifact?.artifacts)
-    ? runtimeCache.runtimeArtifact.artifacts.reduce((total, artifact) => total + (Number(artifact.sizeBytes) || 0), 0)
-    : null;
+  const estimatedRuntimeBytes = isBundledRuntime
+    ? 0
+    : (Array.isArray(runtimeCache?.runtimeArtifact?.artifacts)
+      ? runtimeCache.runtimeArtifact.artifacts.reduce((total, artifact) => total + (Number(artifact.sizeBytes) || 0), 0)
+      : null);
   const estimatedInstalledBytes = (estimatedModelBytes || 0) + (estimatedRuntimeBytes || 0) || null;
 
   return {
@@ -1964,6 +2004,228 @@ async function evaluateSummaryRuntimeCacheAtDir({
   };
 }
 
+function isContainedRealPath(realRoot, realCandidate) {
+  const relative = path.relative(realRoot, realCandidate);
+  return Boolean(relative) && !relative.startsWith('..') && !path.isAbsolute(relative);
+}
+
+function isAllowedBundledLibrarySymlink(name, platform) {
+  if (platform === 'win32') {
+    return false;
+  }
+  return /\.so(?:\.\d+)*$/.test(name) || /\.dylib$/.test(name);
+}
+
+function inspectBundledSummaryRuntimeTree({
+  bundledDir,
+  platform = process.platform,
+  executableName,
+  serverExecutableName,
+  fsModule = fs,
+} = {}) {
+  const lstatSync = bindFsMethod(fsModule, 'lstatSync');
+  const statSync = bindFsMethod(fsModule, 'statSync');
+  const realpathSync = bindFsMethod(fsModule, 'realpathSync');
+  const readdirSync = bindFsMethod(fsModule, 'readdirSync');
+  const existsSync = bindFsMethod(fsModule, 'existsSync');
+  if (!bundledDir || !lstatSync || !statSync || !realpathSync || !readdirSync || !existsSync) {
+    return { ok: false, reason: 'The bundled Store llama.cpp runtime is missing or invalid.' };
+  }
+
+  let rootLstat;
+  try {
+    rootLstat = lstatSync(bundledDir);
+  } catch (_error) {
+    return { ok: false, reason: 'The bundled Store llama.cpp runtime directory is missing.' };
+  }
+  if (!rootLstat || rootLstat.isSymbolicLink?.() || !rootLstat.isDirectory?.()) {
+    return { ok: false, reason: 'The bundled Store llama.cpp runtime directory is invalid.' };
+  }
+
+  let realRoot;
+  try {
+    realRoot = path.resolve(realpathSync(bundledDir));
+  } catch (_error) {
+    return { ok: false, reason: 'Could not resolve the bundled Store llama.cpp runtime directory.' };
+  }
+
+  const visitedDirs = new Set();
+  const executableMatches = [];
+  const serverMatches = [];
+  const queue = [bundledDir];
+
+  while (queue.length > 0) {
+    const currentDir = queue.shift();
+    let realCurrentDir;
+    try {
+      realCurrentDir = path.resolve(realpathSync(currentDir));
+    } catch (_error) {
+      return { ok: false, reason: 'Bundled Store llama.cpp runtime directory could not be resolved.' };
+    }
+    if (realCurrentDir !== realRoot && !isContainedRealPath(realRoot, realCurrentDir)) {
+      return { ok: false, reason: 'Bundled Store llama.cpp runtime directory escaped its bundled root.' };
+    }
+    if (visitedDirs.has(realCurrentDir)) {
+      continue;
+    }
+    visitedDirs.add(realCurrentDir);
+
+    let entries;
+    try {
+      entries = readdirSync(currentDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    } catch (_error) {
+      return { ok: false, reason: 'Could not inspect the bundled Store llama.cpp runtime directory.' };
+    }
+
+    for (const entry of entries) {
+      const entryPath = path.join(currentDir, entry.name);
+      let entryLstat;
+      try {
+        entryLstat = lstatSync(entryPath);
+      } catch (_error) {
+        return { ok: false, reason: `Could not inspect bundled llama.cpp runtime entry: ${entry.name}` };
+      }
+      if (entryLstat.isSymbolicLink?.()) {
+        if (
+          entry.name === executableName
+          || entry.name === serverExecutableName
+          || !isAllowedBundledLibrarySymlink(entry.name, platform)
+        ) {
+          return { ok: false, reason: `Bundled llama.cpp runtime must not contain symbolic links: ${entry.name}` };
+        }
+        let realTarget;
+        try {
+          realTarget = path.resolve(realpathSync(entryPath));
+        } catch (_error) {
+          return { ok: false, reason: `Bundled llama.cpp runtime symlink is broken: ${entry.name}` };
+        }
+        if (!isContainedRealPath(realRoot, realTarget)) {
+          return { ok: false, reason: `Bundled llama.cpp runtime symlink escaped the bundled directory: ${entry.name}` };
+        }
+        if (statSync) {
+          let targetStat;
+          try {
+            targetStat = statSync(realTarget);
+          } catch (_error) {
+            return { ok: false, reason: `Bundled llama.cpp runtime symlink target is unreadable: ${entry.name}` };
+          }
+          if (!targetStat?.isFile?.()) {
+            return { ok: false, reason: `Bundled llama.cpp runtime symlink target must be a regular file: ${entry.name}` };
+          }
+        }
+        continue;
+      }
+      if (entryLstat.isDirectory?.()) {
+        queue.push(entryPath);
+        continue;
+      }
+      if (!entryLstat.isFile?.()) {
+        return { ok: false, reason: `Bundled llama.cpp runtime contains an unsupported file entry: ${entry.name}` };
+      }
+      let realFile;
+      try {
+        realFile = path.resolve(realpathSync(entryPath));
+      } catch (_error) {
+        return { ok: false, reason: `Could not resolve bundled llama.cpp runtime file: ${entry.name}` };
+      }
+      if (!isContainedRealPath(realRoot, realFile)) {
+        return { ok: false, reason: `Bundled llama.cpp runtime file escaped the bundled directory: ${entry.name}` };
+      }
+      if (entry.name === executableName) {
+        executableMatches.push(realFile);
+      } else if (entry.name === serverExecutableName) {
+        serverMatches.push(realFile);
+      }
+    }
+  }
+
+  const pickPreferred = (matches) => {
+    if (!matches.length) {
+      return null;
+    }
+    const extractPrefix = `${path.join(realRoot, 'extract')}${path.sep}`;
+    const inExtract = matches.find((candidate) => candidate.startsWith(extractPrefix));
+    if (inExtract) {
+      return inExtract;
+    }
+    const direct = matches.find((candidate) => path.dirname(candidate) === realRoot);
+    return direct || matches[0];
+  };
+
+  const executablePath = pickPreferred(executableMatches);
+  if (!executablePath) {
+    return { ok: false, reason: `Bundled Store llama.cpp runtime is missing ${executableName}.` };
+  }
+
+  const siblingServer = path.join(path.dirname(executablePath), serverExecutableName);
+  const serverExecutablePath = serverMatches.includes(siblingServer)
+    ? siblingServer
+    : pickPreferred(serverMatches);
+
+  return {
+    ok: true,
+    runtimeDir: realRoot,
+    executablePath,
+    serverExecutablePath: serverExecutablePath || null,
+    reason: null,
+  };
+}
+
+function evaluateBundledSummaryRuntimeCache({
+  platform = process.platform,
+  runtimeArtifact,
+  resourcesPath = process.resourcesPath,
+  fsModule = fs,
+} = {}) {
+  const bundledDir = getBundledSummaryRuntimeDir(resourcesPath);
+  const executableName = (runtimeArtifact && runtimeArtifact.executableName)
+    || (platform === 'win32' ? 'llama-cli.exe' : 'llama-cli');
+  const serverExecutableName = platform === 'win32' ? 'llama-server.exe' : 'llama-server';
+  const inspected = inspectBundledSummaryRuntimeTree({
+    bundledDir,
+    platform,
+    executableName,
+    serverExecutableName,
+    fsModule,
+  });
+
+  if (!inspected.ok) {
+    return {
+      installed: false,
+      partial: false,
+      valid: false,
+      bundledRuntime: true,
+      errorCode: STORE_BUNDLED_RUNTIME_MISSING,
+      validationStatus: 'error',
+      reason: inspected.reason || 'The bundled Store llama.cpp runtime is missing or invalid. Reinstall AvaNevis from the store.',
+      checksumSkippedUnchanged: false,
+      estimatedDownloadBytes: 0,
+      runtimeDir: bundledDir,
+      expectedExecutablePath: bundledDir ? path.join(bundledDir, executableName) : null,
+      executablePath: null,
+      serverExecutablePath: null,
+      runtimeArtifact,
+    };
+  }
+
+  return {
+    installed: true,
+    partial: false,
+    valid: true,
+    bundledRuntime: true,
+    errorCode: null,
+    validationStatus: 'ready',
+    reason: null,
+    checksumSkippedUnchanged: false,
+    estimatedDownloadBytes: 0,
+    runtimeDir: inspected.runtimeDir,
+    expectedExecutablePath: path.join(inspected.runtimeDir, executableName),
+    executablePath: inspected.executablePath,
+    serverExecutablePath: inspected.serverExecutablePath,
+    runtimeArtifact,
+  };
+}
+
 async function checkSummaryRuntimeCache({
   userDataDir,
   platform = process.platform,
@@ -1974,9 +2236,23 @@ async function checkSummaryRuntimeCache({
   verifyChecksum = false,
   verifyChecksumIfChanged = false,
   runtimeDirOverride = null,
+  distributionMode = null,
+  resourcesPath = process.resourcesPath,
 } = {}) {
   const sourceArtifact = getSummaryArtifactForPlatform(modelId, platform, arch, catalog);
   const runtimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, modelId);
+  if (isStoreSummaryDistribution(distributionMode) && !runtimeDirOverride) {
+    const bundled = evaluateBundledSummaryRuntimeCache({
+      platform,
+      runtimeArtifact,
+      resourcesPath,
+      fsModule,
+    });
+    return {
+      supported: Boolean(sourceArtifact && runtimeArtifact),
+      ...bundled,
+    };
+  }
   const artifact = sourceArtifact && { ...sourceArtifact, runtimeArtifactId: runtimeArtifact?.id, ...(runtimeDirOverride ? { runtimeDirOverride } : {}) };
   const runtimeDir = artifact ? getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog) : null;
   const primary = await evaluateSummaryRuntimeCacheAtDir({
@@ -2037,6 +2313,8 @@ function buildSummaryRuntimeEnv({
   catalog = AI_MODEL_CATALOG,
   driverLibraryDirs = null,
   runtimeDir: runtimeDirOverride = null,
+  distributionMode = null,
+  resourcesPath = process.resourcesPath,
 } = {}) {
   if (platform !== 'linux') {
     return {};
@@ -2049,13 +2327,41 @@ function buildSummaryRuntimeEnv({
   const runtimeTarget = selectedRuntimeArtifact?.id && artifact
     ? { ...artifact, runtimeArtifactId: selectedRuntimeArtifact.id }
     : artifact;
-  const runtimeDir = runtimeDirOverride || getSummaryRuntimeDir(userDataDir, runtimeTarget, fsModule, catalog);
-  const extractRoot = path.join(runtimeDir, 'extract');
+  const isStore = isStoreSummaryDistribution(distributionMode);
+  const runtimeDir = runtimeDirOverride
+    || (isStore ? getBundledSummaryRuntimeDir(resourcesPath) : getSummaryRuntimeDir(userDataDir, runtimeTarget, fsModule, catalog));
   const realpathSync = bindFsMethod(fsModule, 'realpathSync');
   const existsSync = bindFsMethod(fsModule, 'existsSync');
   if (!realpathSync || !existsSync) {
     throw new Error('File system cannot resolve the managed Linux summary runtime.');
   }
+  if (isStore) {
+    const inspected = inspectBundledSummaryRuntimeTree({
+      bundledDir: runtimeDir,
+      platform,
+      executableName: selectedRuntimeArtifact?.executableName || 'llama-cli',
+      serverExecutableName: 'llama-server',
+      fsModule,
+    });
+    if (!inspected.ok) {
+      throw new Error(inspected.reason || 'Bundled Linux summary runtime is not available.');
+    }
+    const executableDir = path.resolve(path.dirname(inspected.executablePath));
+    const executableDirStats = lstatRejectSymlink(executableDir, fsModule, 'summary runtime executable directory');
+    if (isWorldWritableMode(executableDirStats.mode)) {
+      throw new Error('Summary runtime executable directory must not be world-writable.');
+    }
+    const runtimeLibraryDirs = [executableDir];
+    let driverDirs = [];
+    try {
+      driverDirs = driverLibraryDirs || resolveLinuxCudaDriverLibraryDirs({ fsModule });
+    } catch (_driverError) {
+      driverDirs = [];
+    }
+    const parts = [...runtimeLibraryDirs, ...(Array.isArray(driverDirs) ? driverDirs : [])].filter(Boolean);
+    return parts.length > 0 ? { LD_LIBRARY_PATH: parts.join(path.delimiter) } : {};
+  }
+  const extractRoot = path.join(runtimeDir, 'extract');
   let realExtractRoot;
   try {
     realExtractRoot = path.resolve(realpathSync(extractRoot));
@@ -2359,10 +2665,12 @@ async function checkAiAddonSetupStatus({
   includeStorageSizes = false,
   env = process.env,
   resourcesPath = process.resourcesPath,
+  distributionMode = null,
   cudaStatus = null,
   summaryModelId,
   deviceMemory,
 } = {}) {
+  const isStore = isStoreSummaryDistribution(distributionMode);
   const { manifest, readError } = loadAiAddonManifest({
     userDataDir,
     existsSync: bindFsMethod(fsModule, 'existsSync'),
@@ -2448,6 +2756,8 @@ async function checkAiAddonSetupStatus({
     catalog,
     verifyChecksum: verifyChecksums,
     verifyChecksumIfChanged: Boolean(verifyChecksums && verifyChecksumsIfChanged),
+    distributionMode,
+    resourcesPath,
   });
   const diarization = deriveDiarizationStatus(
     status.features.diarization,
@@ -2497,6 +2807,7 @@ async function checkAiAddonSetupStatus({
     runtimeCache: summaryRuntimeCache,
     fsModule,
     includeSizes: includeStorageSizes,
+    distributionMode,
   });
 
   const verifyLibraryChecksums = Boolean(verifyChecksums && !summaryModelId && !verifySelectedSummaryOnly);
@@ -2530,6 +2841,8 @@ async function checkAiAddonSetupStatus({
       userDataDir, platform, arch, modelId: model.id, fsModule, catalog,
       verifyChecksum: verifyLibraryChecksums,
       verifyChecksumIfChanged: Boolean(verifyChecksumsIfChanged && verifyLibraryChecksums),
+      distributionMode,
+      resourcesPath,
     };
     const cache = model.id === summary.modelId ? summaryCache : await checkSummaryModelCache(modelOptions);
     const runtime = model.id === summary.modelId ? summaryRuntimeCache : await checkSummaryRuntimeCache(modelOptions);
@@ -2540,28 +2853,43 @@ async function checkAiAddonSetupStatus({
     const primaryRuntimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, model.id);
     const storageRuntimeArtifact = runtime.valid ? (runtime.runtimeArtifact || primaryRuntimeArtifact) : primaryRuntimeArtifact;
     const estimatedInstalledBytes = Number(artifact?.estimatedSizeBytes || model.artifact?.estimatedSizeBytes) || null;
-    const runtimeDownloadBytes = (storageRuntimeArtifact?.artifacts || []).reduce((sum, item) => sum + (Number(item.sizeBytes) || 0), 0);
-    const storageFit = getSummaryStorageFit({ userDataDir, artifact, runtimeArtifact: storageRuntimeArtifact, cache, runtimeCache: runtime, fsModule, catalog });
+    const runtimeDownloadBytes = isStore
+      ? 0
+      : (storageRuntimeArtifact?.artifacts || []).reduce((sum, item) => sum + (Number(item.sizeBytes) || 0), 0);
+    const storageFit = getSummaryStorageFit({
+      userDataDir,
+      artifact,
+      runtimeArtifact: storageRuntimeArtifact,
+      cache,
+      runtimeCache: runtime,
+      fsModule,
+      catalog,
+      distributionMode,
+    });
     const peakFreeBytes = storageFit?.requiredBytes ?? null;
     const fit = getSummaryModelFit({ model, artifact, availability: entry.availability, runtimeArtifact: storageRuntimeArtifact, deviceMemory, platform });
     const runtimeId = runtime.runtimeArtifact?.id;
-    const otherReference = hasOtherActiveSummaryRuntimeReference({
-      userDataDir,
-      manifest,
-      excludeModelId: model.id,
-      runtimeId,
-      platform,
-      arch,
-      fsModule,
-      catalog,
-      getModelDirBytes: getCachedModelDirSizeBytes,
-    });
-    const sharedDir = runtime.legacyRuntimeFallback && runtime.runtimeDir
-      ? runtime.runtimeDir
-      : getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
-    const runtimeOwnedBytes = getSharedRuntimeTreeSizeBytes(sharedDir);
+    const otherReference = isStore
+      ? true
+      : hasOtherActiveSummaryRuntimeReference({
+        userDataDir,
+        manifest,
+        excludeModelId: model.id,
+        runtimeId,
+        platform,
+        arch,
+        fsModule,
+        catalog,
+        getModelDirBytes: getCachedModelDirSizeBytes,
+      });
+    const sharedDir = isStore
+      ? null
+      : (runtime.legacyRuntimeFallback && runtime.runtimeDir
+        ? runtime.runtimeDir
+        : getSharedSummaryRuntimeDir(userDataDir, artifact, catalog));
+    const runtimeOwnedBytes = sharedDir ? getSharedRuntimeTreeSizeBytes(sharedDir) : 0;
     const ownsFilesOrActive = Boolean(cache.installed || bytes || entry.removalPending || manifest.summaryLibrary.models[model.id]?.status === 'ready');
-    const reclaimableBytes = bytes + (ownsFilesOrActive && !otherReference && sharedDir ? runtimeOwnedBytes : 0);
+    const reclaimableBytes = bytes + (!isStore && ownsFilesOrActive && !otherReference && sharedDir ? runtimeOwnedBytes : 0);
     return {
       modelId: model.id,
       modelName: model.label,
@@ -2603,7 +2931,9 @@ async function checkAiAddonSetupStatus({
       })
       .filter(Boolean),
   );
-  const sharedRuntimeBytes = [...sharedRuntimeDirs].reduce((sum, dir) => sum + getSharedRuntimeTreeSizeBytes(dir), 0);
+  const sharedRuntimeBytes = isStore
+    ? 0
+    : [...sharedRuntimeDirs].reduce((sum, dir) => sum + getSharedRuntimeTreeSizeBytes(dir), 0);
   let availableBytes = null;
   try {
     const addonRoot = getAiAddonPaths(userDataDir).rootDir;
@@ -2779,6 +3109,7 @@ module.exports = {
   getSummaryModelCacheDir,
   getSummaryRuntimeArchivePath,
   getSummaryRuntimeDir,
+  getBundledSummaryRuntimeDir,
   getSharedSummaryRuntimeDir,
   getLegacySummaryRuntimeDir,
   hasOtherActiveSummaryRuntimeReference,

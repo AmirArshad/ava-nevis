@@ -174,6 +174,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Platform detection
   getPlatform: () => ipcRenderer.invoke('get-platform'),
   getArch: () => ipcRenderer.invoke('get-arch'),
+  getDistributionMode: () => ipcRenderer.invoke('get-distribution-mode'),
   getMacOSPermissionStatus: () => ipcRenderer.invoke('get-macos-permission-status'),
   openSystemSettings: (type) => ipcRenderer.invoke('open-system-settings', type),
   buildFileUrl,

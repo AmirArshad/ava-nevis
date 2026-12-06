@@ -80,6 +80,7 @@ const {
   formatQueuedTranscriptionBusyMessage,
 } = require('./main-process-helpers');
 const { signalProcessTree, signalOwnedProcessGroup } = require('./main-process/quit-lifecycle-helpers');
+const { resolveDistributionMode } = require('./main/distribution-mode');
 const { createUpdaterService } = require('./main/updater-service');
 const {
   checkAiAddonSetupStatus,
@@ -721,6 +722,14 @@ function buildTranscriptionPlaceholderMarkdown({
 // this file.
 // ============================================================================
 const recordingsMaintenanceGate = createRecordingsMaintenanceGate();
+const distributionMode = resolveDistributionMode({
+  isPackaged: app.isPackaged,
+  platform: process.platform,
+  env: process.env,
+  processFlags: { windowsStore: process.windowsStore, mas: process.mas },
+  resourcesPath: process.resourcesPath,
+  fsModule: fs,
+});
 
 const historySearchService = createHistorySearchService({
   app,
@@ -880,6 +889,7 @@ gpuRuntimeService = createGpuRuntimeService({
   formatQueuedTranscriptionBusyMessage,
   enqueueGpuResourceAction: enqueueGpuResourceActionWithUnload,
   isQuitCommitted,
+  distributionMode,
   isLinuxCudaProfileEnabled: () => isLinuxCudaOffered({ userDataPath: app.getPath('userData') }),
 });
 gpuRuntimeService.registerIpc(ipcMain);
@@ -920,6 +930,7 @@ aiAddonIpc = createAiAddonIpc({
   enqueueGpuResourceAction: gpuResourceActionQueue.enqueue,
   enqueueGpuExclusiveRemovalAction,
   isQuitCommitted,
+  distributionMode,
 });
 aiAddonIpc.registerIpc(ipcMain);
 const {
@@ -981,6 +992,7 @@ transcriptionService = createTranscriptionService({
   listMeetings,
   isQuitCommitted,
   resolveSpeakrsCliPath: resolveAppSpeakrsCliPath,
+  distributionMode,
 });
 transcriptionService.registerIpc(ipcMain);
 const audioImportService = createAudioImportService({
@@ -1018,6 +1030,7 @@ summaryService = createSummaryService({
   terminateProcessBestEffort,
   summarizeSummaryValidationError,
   isQuitCommitted,
+  distributionMode,
   onSummaryCommitted: () => {
     historySearchService.triggerBackgroundSync();
   },
@@ -1057,6 +1070,7 @@ historyQaService = createHistoryQaService({
   assertTrustedRendererSender,
   terminateProcessBestEffort,
   isQuitCommitted,
+  distributionMode,
 });
 historyQaService.registerIpc(ipcMain);
 
@@ -1129,6 +1143,7 @@ updaterService = createUpdaterService({
   app,
   platform: process.platform,
   env: process.env,
+  distributionMode,
   userDataPath: app.getPath('userData'),
   fs,
   sendToRenderer,
@@ -1664,16 +1679,18 @@ function createApplicationMenu() {
     {
       label: 'Help',
       submenu: [
-        {
-          label: 'Check for Updates...',
-          click: () => {
-            showMainWindow();
-            if (updaterService) {
-              void updaterService.checkForUpdates({ manual: true });
+        ...(distributionMode.allowsSelfUpdate ? [
+          {
+            label: 'Check for Updates...',
+            click: () => {
+              showMainWindow();
+              if (updaterService) {
+                void updaterService.checkForUpdates({ manual: true });
+              }
             }
-          }
-        },
-        { type: 'separator' },
+          },
+          { type: 'separator' },
+        ] : []),
         {
           label: 'View on GitHub',
           click: () => {
@@ -2193,6 +2210,11 @@ ipcMain.handle('get-platform', async () => {
 
 ipcMain.handle('get-arch', async () => {
   return process.arch;
+});
+
+ipcMain.handle('get-distribution-mode', async (event) => {
+  assertTrustedRendererSender(event);
+  return distributionMode;
 });
 
 /**

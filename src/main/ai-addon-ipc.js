@@ -111,6 +111,7 @@ function createAiAddonIpc(deps) {
     isQuitCommitted = () => false,
     resolveSpeakrsCliPath = null,
     resourcesPath = process.resourcesPath,
+    distributionMode = null,
     getCachedCudaStatus = () => null,
     resolveCudaStatusForTranscription = null,
     getSummaryDeviceMemory = async () => null,
@@ -183,6 +184,8 @@ function createAiAddonIpc(deps) {
       platform: process.platform,
       arch: process.arch,
       emitProgress: emitAiAddonProgress,
+      resourcesPath,
+      distributionMode,
       cudaStatus: typeof getCachedCudaStatus === 'function'
         ? (getCachedCudaStatus() ?? getCachedCudaStatus({ allowStale: true }))
         : null,
@@ -600,6 +603,8 @@ function createAiAddonIpc(deps) {
                 runtimeDir,
                 platform: process.platform,
                 arch: process.arch,
+                distributionMode,
+                resourcesPath,
               });
               const python = registerProcess(spawnSummaryPython(buildSummaryArgs({
                 meetingId: 'setup-validation',
@@ -694,6 +699,8 @@ function createAiAddonIpc(deps) {
         includeStorageSizes: Boolean(options?.includeStorageSizes),
         verifyChecksums: Boolean(options?.verifyChecksums),
         verifyChecksumsIfChanged: Boolean(options?.verifyChecksumsIfChanged),
+        resourcesPath,
+        distributionMode,
         cudaStatus,
         deviceMemory: {
           ...deviceMemory,

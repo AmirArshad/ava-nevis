@@ -10,10 +10,19 @@ const path = require('path');
 const { createAsyncActionQueue } = require('../../src/main/ai-compute-queue');
 
 const {
+  assertParakeetWheelDownloadAllowed,
+  downloadPlan,
+  downloadTotalBytes,
+  getComputeStatus,
   getStatus,
+  modelDir,
   removeParakeet,
+  resolveEffectiveRuntimeDir,
+  runtimeDir,
   setupParakeet,
   stagingDir,
+  storeDeviceRecordPath,
+  vadDir,
   validateParakeet,
 } = require('../../src/main/parakeet-setup');
 const {
@@ -989,5 +998,285 @@ test('setupParakeet emits monotonic intra-file progress across 3-group ONNX+VAD+
   } finally {
     fs.rmSync(onnxRoot, { recursive: true, force: true });
     fs.rmSync(mlxRoot, { recursive: true, force: true });
+  }
+});
+
+test('downloadPlan and helpers enforce store-mode wheel exclusion and runtime path resolution', () => {
+  const lock = fixtureLock();
+  const vadBytes = Buffer.from('vad-store-bytes');
+  lock.vad = {
+    repository: 'istupakov/silero-vad-onnx',
+    revision: 'b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6',
+    files: [{ path: 'silero_vad.onnx', sizeBytes: vadBytes.length, sha256: sha256(vadBytes) }],
+  };
+
+  const directPlan = downloadPlan(lock);
+  assert.equal(directPlan.some((entry) => entry.kind === 'wheel'), true);
+  assert.equal(directPlan.filter((entry) => entry.kind === 'model' || entry.kind === 'vad').length, 2);
+
+  const storePlan = downloadPlan(lock, { allowsRuntimeCodeDownload: false });
+  assert.equal(storePlan.some((entry) => entry.kind === 'wheel'), false);
+  assert.deepEqual(storePlan.map((entry) => entry.kind), ['model', 'vad']);
+  assert.equal(
+    downloadTotalBytes(lock, { allowsRuntimeCodeDownload: false }),
+    lock.bytes.modelBytes.length + vadBytes.length,
+  );
+
+  const storeCaps = { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false };
+  assert.doesNotThrow(() => assertParakeetWheelDownloadAllowed(null));
+  assert.throws(
+    () => assertParakeetWheelDownloadAllowed(storeCaps),
+    (error) => error.code === 'STORE_RUNTIME_DOWNLOAD_DISABLED',
+  );
+
+  assert.equal(
+    resolveEffectiveRuntimeDir({
+      userDataDir: '/tmp/user-data',
+      adapterId: 'parakeet-onnx-win32-cuda-v1',
+      lockDigest: lock.lockDigest,
+      distributionMode: storeCaps,
+      resourcesPath: '/opt/app/resources',
+    }),
+    path.join('/opt/app/resources', 'runtimes', 'parakeet'),
+  );
+  assert.equal(
+    resolveEffectiveRuntimeDir({
+      userDataDir: '/tmp/user-data',
+      adapterId: 'parakeet-onnx-win32-cuda-v1',
+      lockDigest: lock.lockDigest,
+      distributionMode: null,
+      resourcesPath: '/opt/app/resources',
+    }),
+    runtimeDir('/tmp/user-data', 'parakeet-onnx-win32-cuda-v1', lock.lockDigest),
+  );
+});
+
+test('store mode fails closed when bundled Parakeet runtime is missing and never calls downloader', async () => {
+  const root = userData();
+  const resourcesRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-store-resources-missing-'));
+  const lock = fixtureLock();
+  const storeCaps = { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false };
+  let downloadCalls = 0;
+
+  try {
+    const status = getStatus({
+      userDataDir: root,
+      lock,
+      adapterId: 'parakeet-onnx-win32-cuda-v1',
+      device: 'cuda',
+      distributionMode: storeCaps,
+      resourcesPath: resourcesRoot,
+    });
+    assert.equal(status.status, 'repair-required');
+    assert.equal(status.code, 'STORE_BUNDLED_RUNTIME_MISSING');
+    assert.equal(status.bundledRuntime, true);
+    assert.equal(status.installed, false);
+
+    await assert.rejects(
+      setupParakeet(setupOptions(root, lock, {
+        adapterId: 'parakeet-onnx-win32-cuda-v1',
+        distributionMode: storeCaps,
+        resourcesPath: resourcesRoot,
+        downloader: async () => {
+          downloadCalls += 1;
+          return {};
+        },
+      })),
+      (error) => error.code === 'STORE_BUNDLED_RUNTIME_MISSING',
+    );
+    assert.equal(downloadCalls, 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(resourcesRoot, { recursive: true, force: true });
+  }
+});
+
+test('store mode Parakeet setup, compute admission, validation, and removal use bundled runtime without writing to resourcesPath', async () => {
+  const root = userData();
+  const resourcesRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-store-resources-'));
+  const bundledDir = path.join(resourcesRoot, 'runtimes', 'parakeet');
+  fs.mkdirSync(path.join(bundledDir, 'onnxruntime', 'capi'), { recursive: true });
+  const bundledFile = path.join(bundledDir, 'onnxruntime', 'capi', 'ort.cpython-313-x86_64-linux-gnu.so');
+  fs.writeFileSync(bundledFile, 'bundled-ort');
+  const bundledRealDir = fs.realpathSync(bundledDir);
+
+  const lock = fixtureLock();
+  const vadBytes = Buffer.from('vad-store-bytes');
+  lock.vad = {
+    repository: 'istupakov/silero-vad-onnx',
+    revision: 'b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6',
+    files: [{ path: 'silero_vad.onnx', sizeBytes: vadBytes.length, sha256: sha256(vadBytes) }],
+  };
+  lock.bytes.vadBytes = vadBytes;
+
+  const storeCaps = { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false };
+  const adapterId = 'parakeet-onnx-win32-cuda-v1';
+  const downloadedUrls = [];
+  let materializeCalls = 0;
+  const probedRuntimeDirs = [];
+
+  const guardNoResourceWritesFs = new Proxy(fs, {
+    get(target, prop, receiver) {
+      if (['writeFileSync', 'mkdirSync', 'renameSync', 'rmSync', 'rmdirSync', 'unlinkSync'].includes(prop)) {
+        return (...args) => {
+          for (const arg of args) {
+            if (typeof arg === 'string' && path.resolve(arg).startsWith(path.resolve(resourcesRoot))) {
+              throw new Error(`Unexpected write inside resourcesPath during ${prop}: ${arg}`);
+            }
+          }
+          return target[prop](...args);
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+
+  try {
+    const initialStatus = getStatus({
+      userDataDir: root,
+      lock,
+      adapterId,
+      device: 'cuda',
+      fsModule: guardNoResourceWritesFs,
+      distributionMode: storeCaps,
+      resourcesPath: resourcesRoot,
+    });
+    assert.equal(initialStatus.status, 'not-installed');
+    assert.equal(initialStatus.bundledRuntime, true);
+    assert.equal(initialStatus.runtimeDir, bundledRealDir);
+    assert.equal(initialStatus.downloadBytes, lock.bytes.modelBytes.length + vadBytes.length);
+
+    const setupResult = await setupParakeet(setupOptions(root, lock, {
+      adapterId,
+      fsModule: guardNoResourceWritesFs,
+      distributionMode: storeCaps,
+      resourcesPath: resourcesRoot,
+      downloader: async (req) => {
+        downloadedUrls.push(req.url);
+        return downloaderFor(lock)(req);
+      },
+      materializeRuntime: async () => {
+        materializeCalls += 1;
+      },
+      probeDevice: async ({ runtimeDir: probedDir }) => {
+        probedRuntimeDirs.push(probedDir);
+        return { deviceAvailable: true, device: 'cuda' };
+      },
+    }));
+
+    assert.equal(setupResult.status, 'ready');
+    assert.equal(setupResult.bundledRuntime, true);
+    assert.equal(setupResult.runtimeDir, bundledRealDir);
+    assert.equal(materializeCalls, 0);
+    assert.equal(downloadedUrls.some((url) => url.endsWith('.whl')), false);
+    assert.equal(downloadedUrls.length, 2);
+    assert.deepEqual(probedRuntimeDirs, [bundledRealDir]);
+
+    // Never creates userData/ai-addons/runtimes/parakeet or writes inside bundledDir
+    assert.equal(fs.existsSync(path.join(root, 'ai-addons', 'runtimes', 'parakeet')), false);
+    assert.equal(fs.existsSync(path.join(bundledDir, 'device.json')), false);
+    assert.equal(fs.existsSync(path.join(bundledDir, 'install.json')), false);
+
+    // Writes device.json inside userData
+    const deviceFile = storeDeviceRecordPath(root, adapterId);
+    assert.equal(fs.existsSync(deviceFile), true);
+    assert.deepEqual(JSON.parse(fs.readFileSync(deviceFile, 'utf8')), {
+      device: 'cuda',
+      deviceAvailable: true,
+    });
+
+    // Compute admission passes without wheel tree verification
+    const computeStatus = await getComputeStatus({
+      userDataDir: root,
+      lock,
+      adapterId,
+      device: 'cuda',
+      fsModule: guardNoResourceWritesFs,
+      distributionMode: storeCaps,
+      resourcesPath: resourcesRoot,
+    });
+    assert.equal(computeStatus.status, 'ready');
+
+    // Tampering model content fails compute admission
+    const modelFile = path.join(modelDir(root, lock.model.revision), 'config.json');
+    const originalModel = fs.readFileSync(modelFile);
+    fs.writeFileSync(modelFile, Buffer.alloc(originalModel.length, 99));
+    const future = new Date(Date.now() + 2000);
+    fs.utimesSync(modelFile, future, future);
+    const tamperedCompute = await getComputeStatus({
+      userDataDir: root,
+      lock,
+      adapterId,
+      device: 'cuda',
+      fsModule: guardNoResourceWritesFs,
+      distributionMode: storeCaps,
+      resourcesPath: resourcesRoot,
+    });
+    assert.equal(tamperedCompute.status, 'repair-required');
+    fs.writeFileSync(modelFile, originalModel);
+
+    // Explicit validation passes and probes bundled runtime
+    const validated = await validateParakeet({
+      userDataDir: root,
+      lock,
+      adapterId,
+      device: 'cuda',
+      fsModule: guardNoResourceWritesFs,
+      distributionMode: storeCaps,
+      resourcesPath: resourcesRoot,
+      probeDevice: async ({ runtimeDir: probedDir }) => {
+        probedRuntimeDirs.push(probedDir);
+        return { deviceAvailable: true, device: 'cuda' };
+      },
+    });
+    assert.equal(validated.status, 'ready');
+    assert.deepEqual(probedRuntimeDirs, [bundledRealDir, bundledRealDir]);
+
+    // Validation reporting CPU flips status to device-unavailable without deleting model/VAD
+    await assert.rejects(
+      validateParakeet({
+        userDataDir: root,
+        lock,
+        adapterId,
+        device: 'cuda',
+        fsModule: guardNoResourceWritesFs,
+        distributionMode: storeCaps,
+        resourcesPath: resourcesRoot,
+        probeDevice: async () => ({ deviceAvailable: false, device: 'cpu' }),
+      }),
+      (error) => error.code === 'PARAKEET_GPU_UNAVAILABLE',
+    );
+    assert.equal(
+      getStatus({
+        userDataDir: root,
+        lock,
+        adapterId,
+        device: 'cuda',
+        fsModule: guardNoResourceWritesFs,
+        distributionMode: storeCaps,
+        resourcesPath: resourcesRoot,
+      }).status,
+      'device-unavailable',
+    );
+
+    // Removal cleans only userData weights + device record and leaves bundled runtime intact
+    const removed = await removeParakeet({
+      userDataDir: root,
+      lock,
+      adapterId,
+      device: 'cuda',
+      fsModule: guardNoResourceWritesFs,
+      distributionMode: storeCaps,
+    });
+    assert.equal(removed.status, 'not-installed');
+    assert.equal(fs.existsSync(modelDir(root, lock.model.revision)), false);
+    assert.equal(fs.existsSync(vadDir(root, lock.vad.revision)), false);
+    assert.equal(fs.existsSync(deviceFile), false);
+    assert.equal(fs.existsSync(bundledFile), true);
+    assert.equal(fs.readFileSync(bundledFile, 'utf8'), 'bundled-ort');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(resourcesRoot, { recursive: true, force: true });
   }
 });

@@ -37,6 +37,7 @@ Not inferable from the tree, and the highest-risk surface in the repo. Renaming 
 | `gpu-runtime-service.js` | `check-gpu`, `check-cuda`, `install-gpu`, `ensure-compatible-gpu-runtime`, `uninstall-gpu` |
 | `ai-addon-ipc.js` | AI add-on status, diarization/summary setup/cancel/validate/remove, `set-default-summary-model` |
 | `updater-service.js` | `get-update-state`, `check-for-updates`, `download-update`, `cancel-update-download`, `install-update-now`, `set-auto-download-updates`, `open-update-release-page`, plus `update-state-changed` (event) |
+| `src/main.js` (platform/distribution) | `get-platform`, `get-arch`, `get-distribution-mode`, `get-system-info`, `open-system-settings` |
 | `ai-compute-queue.js` | none (no IPC) — owns the compute queue itself |
 | `summary-process-slot.js` | none (no IPC) — enforces one loaded Summaries & Chat model process across Chat, summaries, and setup smoke |
 | `recording-presence-service.js` | none — tray/Dock/taskbar presentation only |
@@ -101,9 +102,11 @@ default. Chat submission includes the effective `modelId` observed by the picker
 so the service can detect a changed preference. A summary uses its requested
 model for that run. Completed messages and summaries retain model provenance.
 
-### In-app auto-updater
+### In-app auto-updater and store distribution mode
 
-`updater-service.js` owns `electron-updater` lifecycle (`in-app` mode on packaged Windows NSIS, macOS `.zip`, and Linux AppImage), Linux `pacman`/`.deb` `manual-package` fallback (via `src/updater.js` release detection + strict filename-validated install command), and `userData/updater-preferences.json` (`autoDownload: false` by default). Every `update-state-changed` push and state snapshot carries a monotonically increasing `seq`. The renderer never passes feed URLs, versions, or paths over IPC, and renders release notes strictly through `markdown-render-helpers.js` (`STRICT_DOMPURIFY_CONFIG`). `install-update-now` rejects active recording (`UPDATE_BLOCKED_RECORDING`), active audio import (`UPDATE_BLOCKED_IMPORT_SAVE`), and summary `metadata` commits (`UPDATE_BLOCKED_SUMMARY_FINALIZING`), and prompts confirmation (`UPDATE_CONFIRM_AI_INTERRUPT`) before draining active local AI work and calling `quitAndInstall(false, true)`.
+`src/main/distribution-mode.js` resolves a frozen capability object (`{ distributionMode, isStoreBuild, storeChannel, allowsRuntimeCodeDownload, allowsSelfUpdate }`) exposed read-only via `get-distribution-mode` (`window.electronAPI.getDistributionMode()`).
+
+`updater-service.js` owns `electron-updater` lifecycle (`in-app` mode on packaged Windows NSIS, macOS `.zip`, and Linux AppImage), Linux `pacman`/`.deb` `manual-package` fallback (via `src/updater.js` release detection + strict filename-validated install command), `store-managed` suppression when `distributionMode.isStoreBuild === true` (exposing `storeChannel` and `allowsSelfUpdate: false`, never loading `electron-updater`, scheduling timers, querying GitHub Releases, or opening release URLs, and returning structured `STORE_MANAGED_UPDATES` blocked responses on mutating/external actions), and `userData/updater-preferences.json` (`autoDownload: false` by default). Every `update-state-changed` push and state snapshot carries a monotonically increasing `seq`. The renderer never passes feed URLs, versions, or paths over IPC, and renders release notes strictly through `markdown-render-helpers.js` (`STRICT_DOMPURIFY_CONFIG`). `install-update-now` rejects active recording (`UPDATE_BLOCKED_RECORDING`), active audio import (`UPDATE_BLOCKED_IMPORT_SAVE`), and summary `metadata` commits (`UPDATE_BLOCKED_SUMMARY_FINALIZING`), and prompts confirmation (`UPDATE_CONFIRM_AI_INTERRUPT`) before draining active local AI work and calling `quitAndInstall(false, true)`.
 
 ### Facades whose export shape is pinned
 

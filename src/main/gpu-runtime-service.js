@@ -62,6 +62,10 @@ const {
 const { execFileSync: defaultExecFileSync } = require('child_process');
 const { downloadFile } = require('../ai-addon/download-helpers');
 const { createWindowsCudaRuntime, catalog: windowsCudaCatalog, mergeCaseInsensitiveEnv } = require('../main-process/windows-cuda-runtime');
+const {
+  createStoreRuntimeDownloadDisabledError,
+  normalizeDistributionCapabilities,
+} = require('./distribution-mode');
 
 /**
  * @param {object} deps
@@ -105,6 +109,7 @@ function createGpuRuntimeService(deps) {
     ),
     enqueueGpuResourceAction = (action) => action(),
     isQuitCommitted = () => false,
+    distributionMode = null,
     // Default remains false. The composition root offers Linux CUDA when an
     // NVIDIA GPU (or leftover managed runtime) is present on linux x64.
     isLinuxCudaProfileEnabled = () => false,
@@ -139,6 +144,23 @@ function createGpuRuntimeService(deps) {
   let linuxCudaIntegrityMemo = null;
   let windowsCudaUiProbe = null;
   const windowsCuda = createWindowsCudaRuntime({ fs, getUserData: () => app.getPath('userData') });
+
+  function getDistributionCapabilities() {
+    const resolved = typeof distributionMode === 'function' ? distributionMode() : distributionMode;
+    return normalizeDistributionCapabilities(resolved);
+  }
+
+  function allowsRuntimeCodeDownload() {
+    return getDistributionCapabilities().allowsRuntimeCodeDownload !== false;
+  }
+
+  function assertRuntimeCodeDownloadAllowed(actionLabel = 'CUDA runtime download') {
+    if (!allowsRuntimeCodeDownload()) {
+      throw createStoreRuntimeDownloadDisabledError(
+        `${actionLabel} is disabled in Store builds. Install NVIDIA CUDA Toolkit and cuDNN directly from NVIDIA instead.`,
+      );
+    }
+  }
 
   function isSupportedCudaPlatform() {
     return (process.platform === 'win32' && process.arch === 'x64')
@@ -422,6 +444,7 @@ function createGpuRuntimeService(deps) {
   }
 
   async function runWindowsCudaPackageInstall({ registerProcess, signal, mode }) {
+    assertRuntimeCodeDownloadAllowed('CUDA runtime installation');
     const redactor = createLineChunkRedactor();
     try {
       await windowsCuda.install({
@@ -673,6 +696,7 @@ function createGpuRuntimeService(deps) {
     registerProcess = (proc) => proc,
     signal = null,
   } = {}) {
+    assertRuntimeCodeDownloadAllowed('CUDA runtime installation');
     const catalog = assertLinuxCudaCatalogIntegrity(getLinuxCudaCatalog());
     const userData = app.getPath('userData');
     const wheelhouse = getLinuxCudaWheelhousePath(userData);
@@ -824,11 +848,12 @@ function createGpuRuntimeService(deps) {
     };
   }
 
-  function runGpuPackageInstall({
+  async function runGpuPackageInstall({
     mode = 'install',
     registerProcess = (proc) => proc,
     signal = null,
   } = {}) {
+    assertRuntimeCodeDownloadAllowed('CUDA runtime installation');
     const normalizedMode = String(mode || 'install').trim().toLowerCase() === 'repair' ? 'repair' : 'install';
     if (process.platform === 'linux') {
       return runLinuxCudaPackageInstall({ mode: normalizedMode, registerProcess, signal });
@@ -996,6 +1021,7 @@ function createGpuRuntimeService(deps) {
   }
 
   async function ensureCompatibleGpuRuntime(options = {}) {
+    assertRuntimeCodeDownloadAllowed('CUDA runtime setup');
     const skipInstallIfReady = options.skipInstallIfReady !== false;
     const forceRepair = Boolean(options.forceRepair);
     const registerProcess = typeof options.registerProcess === 'function'
@@ -1153,6 +1179,7 @@ function createGpuRuntimeService(deps) {
 
     ipcMain.handle('install-gpu', async (event, options = {}) => {
       assertTrustedRendererSender(event);
+      assertRuntimeCodeDownloadAllowed('CUDA runtime installation');
       if (!isSupportedCudaPlatform()) {
         const error = new Error(getUnsupportedPlatformCudaProbeError(process.platform));
         error.code = 'unsupportedPlatform';
@@ -1175,6 +1202,7 @@ function createGpuRuntimeService(deps) {
 
     ipcMain.handle('ensure-compatible-gpu-runtime', async (event, options = {}) => {
       assertTrustedRendererSender(event);
+      assertRuntimeCodeDownloadAllowed('CUDA runtime setup');
       if (!isSupportedCudaPlatform()) {
         const error = new Error(getUnsupportedPlatformCudaProbeError(process.platform));
         error.code = 'unsupportedPlatform';
@@ -1189,6 +1217,7 @@ function createGpuRuntimeService(deps) {
 
     ipcMain.handle('uninstall-gpu', async (event) => {
       assertTrustedRendererSender(event);
+      assertRuntimeCodeDownloadAllowed('CUDA runtime removal');
       if (!isSupportedCudaPlatform()) {
         const error = new Error(getUnsupportedPlatformCudaProbeError(process.platform));
         error.code = 'unsupportedPlatform';
@@ -1252,6 +1281,8 @@ function createGpuRuntimeService(deps) {
     checkNvidiaGpuAvailability,
     enrichCheckCudaStatus,
     getCachedActivePythonVersion,
+    getDistributionCapabilities,
+    allowsRuntimeCodeDownload,
     runGpuPackageInstall,
     checkCudaRuntimeStatus,
     ensureCompatibleGpuRuntime,
