@@ -3,19 +3,19 @@ const fs = require('fs');
 
 const BUILD_DOWNLOADS = Object.freeze({
   pythonWin: Object.freeze({
-    label: 'Windows standalone Python 3.13.18+20261124',
-    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.13.18+20261124-x86_64-pc-windows-msvc-install_only.tar.gz',
-    sha256: '9c22438c8f107dc88505394a87a61aab3504d33d1ce4e22eb177381e5e9b244f',
+    label: 'Windows standalone Python 3.13.18+20261201',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.13.18+20261201-x86_64-pc-windows-msvc-install_only.tar.gz',
+    sha256: 'f8d22ea1ca7274e0f48910911c0082b5b0562b1dd254d1aafa56887a2b4eee10',
   }),
   pythonMac: Object.freeze({
-    label: 'macOS standalone Python 3.13.18+20261124',
-    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.13.18+20261124-aarch64-apple-darwin-install_only.tar.gz',
-    sha256: 'ae7030747b3daddea6925f4e270918c5d977f0347fe5d03adae94ce3a630ed74',
+    label: 'macOS standalone Python 3.13.18+20261201',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.13.18+20261201-aarch64-apple-darwin-install_only.tar.gz',
+    sha256: '2b0c3a141c5af9ea19383ecfc42fd52158e9ef74cfdaf5a18050534436bf27b1',
   }),
   pythonLinux: Object.freeze({
-    label: 'Linux standalone Python 3.13.18+20261124',
-    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.13.18+20261124-x86_64-unknown-linux-gnu-install_only.tar.gz',
-    sha256: '86ed5fcc8f99d3d85dad7336af68e914d9ce3559dc760dd6cf1f2d06df6601d5',
+    label: 'Linux standalone Python 3.13.18+20261201',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.13.18+20261201-x86_64-unknown-linux-gnu-install_only.tar.gz',
+    sha256: '74476ed07c13f985dec8d55715c71154c1b2e88c9bcd0ef3c3ed39e8e14fef0c',
   }),
   ffmpegWin: Object.freeze({
     label: 'Windows ffmpeg 8.1.2 essentials build',
@@ -25,14 +25,14 @@ const BUILD_DOWNLOADS = Object.freeze({
   }),
   ffmpegMac: Object.freeze({
     label: 'macOS ffmpeg n8.1.2 arm64 static (shaka-project/static-ffmpeg-binaries)',
-    url: 'https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-1/ffmpeg-osx-arm64',
-    sha256: 'e7b9fcd97f95f333512d6e8b8ac24d9dbc08f189f36047695499bd7b57214b22',
+    url: 'https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-2/ffmpeg-osx-arm64',
+    sha256: 'bae78d9849a6e99eadcc83872f4de68adbd149d0847290bbada612d25c12f15e',
     archiveFileName: 'ffmpeg-osx-arm64',
     requiredArch: 'arm64',
   }),
   ffmpegLinux: Object.freeze({
     label: 'Linux ffmpeg n8.1.2 x64 static (shaka-project/static-ffmpeg-binaries)',
-    url: 'https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-1/ffmpeg-linux-x64',
+    url: 'https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-2/ffmpeg-linux-x64',
     sha256: '9eac5b2b5076db5ff853a6fa0dcd6b8de7d0cac8481eadda6c47cd935825f1ee',
     archiveFileName: 'ffmpeg-linux-x64',
     requiredArch: 'x64',

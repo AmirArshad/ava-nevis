@@ -42,7 +42,7 @@ test('bundled Python and FFmpeg versions stay identical across Windows, macOS, a
   const macPy = BUILD_DOWNLOADS.pythonMac.url.match(pythonPattern)?.[1];
   const linPy = BUILD_DOWNLOADS.pythonLinux.url.match(pythonPattern)?.[1];
   assert.ok(winPy && macPy && linPy);
-  assert.equal(winPy, '3.13.18+20261124');
+  assert.equal(winPy, '3.13.18+20261201');
   assert.equal(macPy, winPy);
   assert.equal(linPy, winPy);
 

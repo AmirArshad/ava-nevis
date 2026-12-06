@@ -5,7 +5,7 @@ soxr>=1.1.0              # Resampling in backend/audio/processor.py (Windows rec
 
 # Transcription Dependencies
 faster-whisper>=1.0.0    # Fast, accurate Whisper implementation (CPU + GPU)
-ctranslate2==4.9.1      # Windows managed cuDNN components match its bundled dispatcher
+ctranslate2==4.9.2      # Windows managed cuDNN components match its bundled dispatcher
 av>=11,<19               # faster-whisper 1.2.1 uses metadata_errors, removed in PyAV 19
 filelock>=4.3.0         # Prevent race conditions during model downloads
 

@@ -15,30 +15,30 @@ const {
 test('BUILD_DOWNLOADS uses pinned direct download URLs', () => {
   assert.equal(
     BUILD_DOWNLOADS.pythonWin.url,
-    'https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.13.18+20261124-x86_64-pc-windows-msvc-install_only.tar.gz',
+    'https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.13.18+20261201-x86_64-pc-windows-msvc-install_only.tar.gz',
   );
-  assert.equal(BUILD_DOWNLOADS.pythonWin.sha256, '9c22438c8f107dc88505394a87a61aab3504d33d1ce4e22eb177381e5e9b244f');
+  assert.equal(BUILD_DOWNLOADS.pythonWin.sha256, 'f8d22ea1ca7274e0f48910911c0082b5b0562b1dd254d1aafa56887a2b4eee10');
   assert.equal(
     BUILD_DOWNLOADS.pythonMac.url,
-    'https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.13.18+20261124-aarch64-apple-darwin-install_only.tar.gz',
+    'https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.13.18+20261201-aarch64-apple-darwin-install_only.tar.gz',
   );
-  assert.equal(BUILD_DOWNLOADS.pythonMac.sha256, 'ae7030747b3daddea6925f4e270918c5d977f0347fe5d03adae94ce3a630ed74');
+  assert.equal(BUILD_DOWNLOADS.pythonMac.sha256, '2b0c3a141c5af9ea19383ecfc42fd52158e9ef74cfdaf5a18050534436bf27b1');
   assert.equal(BUILD_DOWNLOADS.ffmpegWin.url, 'https://github.com/GyanD/codexffmpeg/releases/download/8.1.2/ffmpeg-8.1.2-essentials_build.zip');
   assert.equal(BUILD_DOWNLOADS.ffmpegWin.sha256, 'db580001caa24ac104c8cb856cd113a87b0a443f7bdf47d8c12b1d740584a2ec');
   assert.equal(
     BUILD_DOWNLOADS.ffmpegMac.url,
-    'https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-1/ffmpeg-osx-arm64',
+    'https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-2/ffmpeg-osx-arm64',
   );
   assert.equal(BUILD_DOWNLOADS.ffmpegMac.requiredArch, 'arm64');
-  assert.equal(BUILD_DOWNLOADS.ffmpegMac.sha256, 'e7b9fcd97f95f333512d6e8b8ac24d9dbc08f189f36047695499bd7b57214b22');
+  assert.equal(BUILD_DOWNLOADS.ffmpegMac.sha256, 'bae78d9849a6e99eadcc83872f4de68adbd149d0847290bbada612d25c12f15e');
   assert.equal(
     BUILD_DOWNLOADS.pythonLinux.url,
-    'https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.13.18+20261124-x86_64-unknown-linux-gnu-install_only.tar.gz',
+    'https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.13.18+20261201-x86_64-unknown-linux-gnu-install_only.tar.gz',
   );
-  assert.equal(BUILD_DOWNLOADS.pythonLinux.sha256, '86ed5fcc8f99d3d85dad7336af68e914d9ce3559dc760dd6cf1f2d06df6601d5');
+  assert.equal(BUILD_DOWNLOADS.pythonLinux.sha256, '74476ed07c13f985dec8d55715c71154c1b2e88c9bcd0ef3c3ed39e8e14fef0c');
   assert.equal(
     BUILD_DOWNLOADS.ffmpegLinux.url,
-    'https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-1/ffmpeg-linux-x64',
+    'https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-2/ffmpeg-linux-x64',
   );
   assert.equal(BUILD_DOWNLOADS.ffmpegLinux.requiredArch, 'x64');
   assert.equal(BUILD_DOWNLOADS.ffmpegLinux.sha256, '9eac5b2b5076db5ff853a6fa0dcd6b8de7d0cac8481eadda6c47cd935825f1ee');
@@ -61,9 +61,9 @@ test('BUILD_DOWNLOADS does not pin speakrs or ort compile-time downloads', () =>
 
 
 test('getBuildDownload returns manifest entries and rejects unknown keys', () => {
-  assert.equal(getBuildDownload('pythonWin').label, 'Windows standalone Python 3.13.18+20261124');
-  assert.equal(getBuildDownload('pythonMac').label, 'macOS standalone Python 3.13.18+20261124');
-  assert.equal(getBuildDownload('pythonLinux').label, 'Linux standalone Python 3.13.18+20261124');
+  assert.equal(getBuildDownload('pythonWin').label, 'Windows standalone Python 3.13.18+20261201');
+  assert.equal(getBuildDownload('pythonMac').label, 'macOS standalone Python 3.13.18+20261201');
+  assert.equal(getBuildDownload('pythonLinux').label, 'Linux standalone Python 3.13.18+20261201');
   assert.throws(() => getBuildDownload('missing'), /Unknown build download/);
 });
 

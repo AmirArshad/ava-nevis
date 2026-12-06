@@ -17,7 +17,7 @@ foreach ($protected in @($repo, $env:APPDATA, $env:LOCALAPPDATA)) {
         throw 'ScratchDir must be outside the repository and app data directories.'
     }
 }
-New-Item -ItemType Directory -Path $scratch, (Join-Path $scratch 'src'), (Join-Path $scratch 'vendor'), (Join-Path $scratch 'models'), (Join-Path $scratch 'config') | Out-Null
+New-Item -ItemType Directory -Path $scratch, (Join-Path $scratch 'src'), (Join-Path $scratch 'models'), (Join-Path $scratch 'config') | Out-Null
 $evidence = Join-Path $scratch 'evidence.txt'
 function Record([string]$message) {
     Add-Content -LiteralPath $evidence -Value $message -Encoding UTF8
@@ -42,20 +42,12 @@ try {
     # Hash the uncommitted tracked patch without including its contents in evidence.
     $patchPath = Join-Path $scratch 'source.patch'
     New-Item -ItemType File -Path $patchPath | Out-Null
-    & git -C $repo diff --binary HEAD -- native/speakrs-cli/src/main.rs native/speakrs-cli/vendor/ndarray-npy | Set-Content -LiteralPath $patchPath -Encoding UTF8
+    & git -C $repo diff --binary HEAD -- native/speakrs-cli/src/main.rs | Set-Content -LiteralPath $patchPath -Encoding UTF8
     if ($LASTEXITCODE -ne 0) { throw 'Cannot capture source patch.' }
     Record ('adapter_patch_sha256=' + (Hash $patchPath))
     $source = Join-Path $repo 'native/speakrs-cli/src/main.rs'
-    $vendor = Join-Path $repo 'native/speakrs-cli/vendor/ndarray-npy'
     Copy-Item -LiteralPath $source -Destination (Join-Path $scratch 'src/main.rs')
-    Copy-Item -LiteralPath $vendor -Destination (Join-Path $scratch 'vendor/ndarray-npy') -Recurse
     Record ('adapter_sha256=' + (Hash (Join-Path $scratch 'src/main.rs')))
-    $vendorManifest = Join-Path $scratch 'vendor-sha256.txt'
-    Get-ChildItem -LiteralPath (Join-Path $scratch 'vendor/ndarray-npy') -File -Recurse | Sort-Object FullName | ForEach-Object {
-        $relative = $_.FullName.Substring((Join-Path $scratch 'vendor/ndarray-npy').Length).TrimStart('\').Replace('\', '/')
-        "$relative $(Hash $_.FullName)"
-    } | Set-Content -LiteralPath $vendorManifest -Encoding UTF8
-    Record ('vendor_inventory_sha256=' + (Hash $vendorManifest))
     $manifest = @'
 [package]
 name = "speakrs-v08-probe"
@@ -66,8 +58,6 @@ rust-version = "1.96"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 speakrs = { version = "=0.8.1", default-features = false, features = ["cuda"] }
-[patch.crates-io]
-ndarray-npy = { path = "vendor/ndarray-npy" }
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("ci-cpu-smoke"))'] }
 '@

@@ -21,7 +21,7 @@ These components are included when you build installers via
 | [electron-updater](https://www.electron.build/auto-update) (`6.8.12`) | Differential in-app update checks and downloads | MIT | Bundled inside `app.asar` |
 | [adm-zip](https://github.com/cthackers/adm-zip) (`0.6.1`) | Safe ZIP archive inspection and extraction | MIT | Bundled inside `app.asar` |
 | [marked](https://marked.js.org/) (`18.4.0`) | Offline Markdown parsing for Chat responses and release notes | MIT | Bundled inside `app.asar` |
-| [DOMPurify](https://github.com/cure53/DOMPurify) (`3.5.0`) | HTML sanitization for rendered Markdown | Apache-2.0 (or MPL-2.0) | Bundled inside `app.asar` |
+| [DOMPurify](https://github.com/cure53/DOMPurify) (`3.5.1`) | HTML sanitization for rendered Markdown | Apache-2.0 (or MPL-2.0) | Bundled inside `app.asar` |
 | [Python](https://www.python.org/) | Embedded / standalone runtime in installer | PSF License | See python.org license page |
 | [ffmpeg](https://ffmpeg.org/) | Opus compression after recording | **GPLv3** (typical third-party builds) | See [legal/ffmpeg-SOURCE-OFFER.txt](legal/ffmpeg-SOURCE-OFFER.txt) and [legal/FFMPEG-COMPLIANCE.json](legal/FFMPEG-COMPLIANCE.json). Windows: gyan.dev essentials build. macOS: shaka-project/static-ffmpeg-binaries arm64 static build. Linux (when packaged): shaka-project `ffmpeg-linux-x64` static build. Windows builds may include `legal/ffmpeg-upstream-*` copied from the gyan.dev archive. |
 | Python packages in `requirements-*-build.txt` | Recording, transcription, HF downloads | Mostly MIT / BSD / Apache-2.0 | Non-exhaustive list below |
@@ -88,7 +88,6 @@ same source notices are installed under
 | `cudakit-cudarc` 0.19.10 | cudarc / cudakit contributors | [crate source](https://crates.io/crates/cudakit-cudarc/0.19.10) | MIT OR Apache-2.0 | Dynamically loads NVIDIA CUDA driver APIs. License texts are under `legal/speakrs-model-pack/LICENSES/`. |
 | `hf-fetch` 0.1.2 | Speakrs contributors | [crate source](https://crates.io/crates/hf-fetch/0.1.2) | Apache-2.0 | Offline model layout metadata crate used by Speakrs (`online` transport feature compiled out). |
 | `speakrs-ptx-sm75`, `speakrs-ptx-sm80`, `speakrs-ptx-sm120` 0.8.1 | Speakrs contributors | [kernel source and build](https://github.com/avencera/speakrs/tree/v0.8.1) | Apache-2.0 | Embedded PTX from the checksum-pinned crates.io releases. |
-| Vendored `ndarray-npy` | ndarray-npy contributors | [local patch record](native/speakrs-cli/vendor/ndarray-npy/AVANEVIS-PATCH.md) | MIT OR Apache-2.0 | AvaNevis's patched dependency is shared by the native product and separate CPU smoke crates. |
 | ONNX Runtime 1.27.1 CUDA 12 | Microsoft Corporation | [release](https://github.com/microsoft/onnxruntime/releases/tag/v1.27.1) | MIT; Copyright (c) Microsoft Corporation | Legacy Speakrs 0.5 only (earlier AvaNevis releases selectively extracted runtime libraries; Speakrs 0.8.1 uses native CUDA PTX / CoreML without ONNX Runtime) |
 
 **Attribution (CC BY 4.0):** When using Speakrs speaker identification, credit the CC BY pack components, for example:  
