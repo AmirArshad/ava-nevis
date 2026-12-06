@@ -1902,19 +1902,16 @@ app.whenReady().then(async () => {
     && gpuRuntimeService
     && typeof gpuRuntimeService.getSystemCudaStatus === 'function'
   ) {
-    setImmediate(() => {
-      try {
-        const systemCuda = gpuRuntimeService.getSystemCudaStatus();
-        console.log('Windows Store system CUDA startup check:', JSON.stringify({
-          overallStatus: systemCuda.overallStatus,
-          driverAvailable: Boolean(systemCuda.driver && systemCuda.driver.available),
-          cuda12: systemCuda.cuda12 ? systemCuda.cuda12.version : null,
-          cuda13: systemCuda.cuda13 ? systemCuda.cuda13.version : null,
-          cudnn9: Boolean(systemCuda.cudnn9 && systemCuda.cudnn9.found),
-        }));
-      } catch (error) {
-        console.warn('Windows Store system CUDA startup check failed:', error?.message || error);
-      }
+    void gpuRuntimeService.getSystemCudaStatus().then((systemCuda) => {
+      console.log('Windows Store system CUDA startup check:', JSON.stringify({
+        overallStatus: systemCuda.overallStatus,
+        driverAvailable: Boolean(systemCuda.driver && systemCuda.driver.available),
+        cuda12: systemCuda.cuda12 ? systemCuda.cuda12.version : null,
+        cuda13: systemCuda.cuda13 ? systemCuda.cuda13.version : null,
+        cudnn9: Boolean(systemCuda.cudnn9 && systemCuda.cudnn9.found),
+      }));
+    }).catch((error) => {
+      console.warn('Windows Store system CUDA startup check failed:', error?.message || error);
     });
   }
 

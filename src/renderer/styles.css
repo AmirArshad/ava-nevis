@@ -4582,7 +4582,8 @@ footer {
   border: 1px solid var(--hairline);
 }
 
-.update-settings-notice[hidden] {
+.update-settings-notice[hidden],
+#updates-settings [hidden] {
   display: none;
 }
 

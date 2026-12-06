@@ -601,6 +601,9 @@ function createAiAddonIpc(deps) {
         action: async (registerProcess) => {
           let spawned = false;
           try {
+            const windowsSystemCudaDirs = typeof getSystemCudaDllDirs === 'function'
+              ? await getSystemCudaDllDirs('llamaCpp')
+              : [];
             return await new Promise((resolve, reject) => {
               if (cancelSignal && cancelSignal.aborted) {
                 reject(createAiAddonCancelError('Summary model setup was canceled.'));
@@ -615,9 +618,7 @@ function createAiAddonIpc(deps) {
                 platform: process.platform,
                 arch: process.arch,
                 distributionMode,
-                windowsSystemCudaDirs: typeof getSystemCudaDllDirs === 'function'
-                  ? getSystemCudaDllDirs('llamaCpp')
-                  : [],
+                windowsSystemCudaDirs,
                 resourcesPath,
               });
               const python = registerProcess(spawnSummaryPython(buildSummaryArgs({

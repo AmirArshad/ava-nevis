@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { Worker } = require('node:worker_threads');
+const { once } = require('node:events');
 
 const {
   CUDA_DRIVER_MIN_VERSIONS,
@@ -19,11 +21,16 @@ const {
   verifyRegularNonSymlinkDirectory,
   verifyRegularNonSymlinkFile,
 } = require('../../src/main-process-helpers');
+const { readStoreLlamaCudaMajor } = require('../../src/main-process/store-llama-cuda');
 const { createGpuRuntimeService } = require('../../src/main/gpu-runtime-service');
 const { resolveDistributionMode } = require('../../src/main/distribution-mode');
 const { buildSummaryRuntimeEnv } = require('../../src/ai-addon/manifest-store');
 const { buildParakeetChildEnv } = require('../../src/main/parakeet-runtime');
 const { getDiarizationAvailability, getSummaryAvailability } = require('../../src/ai-addon-state');
+
+function storeFixtureDetector(execFileSyncFn) {
+  return (options) => detectWindowsSystemCuda({ ...options, execFileSyncFn, llamaCudaMajor: 12 });
+}
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -150,6 +157,7 @@ test('Scenario 2: Driver only (no Toolkit, no cuDNN) -> Speakrs ready; llama.cpp
   const host = createFakeWindowsHost(root, { withNvidiaSmi: true });
 
   const result = detectWindowsSystemCuda({
+    llamaCudaMajor: 12,
     platform: 'win32',
     env: host.env,
     fsModule: fs,
@@ -184,6 +192,7 @@ test('Scenario 3: Driver + CUDA 12 Toolkit, no cuDNN 9 -> Speakrs + llama.cpp re
   const cuda12 = installFakeCudaToolkit(host.programFiles, '12.8', 12);
 
   const result = detectWindowsSystemCuda({
+    llamaCudaMajor: 12,
     platform: 'win32',
     env: { ...host.env, CUDA_PATH_V12_8: cuda12.rootDir },
     fsModule: fs,
@@ -219,6 +228,7 @@ test('Scenario 4: Driver + CUDA 13 Toolkit only (no CUDA 12, no cuDNN 9) -> Spea
   const cuda13 = installFakeCudaToolkit(host.programFiles, '13.1', 13);
 
   const result = detectWindowsSystemCuda({
+    llamaCudaMajor: 13,
     platform: 'win32',
     env: { ...host.env, CUDA_PATH_V13_1: cuda13.rootDir },
     fsModule: fs,
@@ -255,6 +265,7 @@ test('Scenario 5: Driver + CUDA 12 Toolkit + cuDNN 9 -> all backends ready with 
   const cudnn9 = installFakeCudnn9(host.programFiles, '9.10', '12.8');
 
   const result = detectWindowsSystemCuda({
+    llamaCudaMajor: 12,
     platform: 'win32',
     env: { ...host.env, CUDA_PATH: cuda12.rootDir, CUDNN_PATH: cudnn9.rootDir },
     fsModule: fs,
@@ -306,7 +317,7 @@ test('Scenario 6: Missing Toolkit -> Toolkit + cuDNN installed -> recheck-system
     platform: 'win32',
     arch: 'x64',
     systemCudaEnv: () => host.env,
-    execFileSyncFn: createMockExecRunner({ driverVersion: '566.36', maxCudaVersion: '12.7' }),
+    detectSystemCuda: storeFixtureDetector(createMockExecRunner({ driverVersion: '566.36', maxCudaVersion: '12.7' })),
   });
   service.registerIpc({ handle: (channel, fn) => handlers.set(channel, fn) });
 
@@ -354,7 +365,7 @@ test('Scenario 6: Missing Toolkit -> Toolkit + cuDNN installed -> recheck-system
     platform: 'win32',
     arch: 'x64',
     distributionMode: storeDist,
-    windowsSystemCudaDirs: service.getSystemCudaDllDirs('llamaCpp'),
+    windowsSystemCudaDirs: await service.getSystemCudaDllDirs('llamaCpp'),
     fsModule: fs,
     baseEnv: { PATH: 'C:\\Windows\\System32' },
   });
@@ -365,7 +376,7 @@ test('Scenario 6: Missing Toolkit -> Toolkit + cuDNN installed -> recheck-system
     platform: 'win32',
     arch: 'x64',
     distributionMode: { distributionMode: 'direct', isStoreBuild: false, allowsRuntimeCodeDownload: true },
-    windowsSystemCudaDirs: service.getSystemCudaDllDirs('llamaCpp'),
+    windowsSystemCudaDirs: await service.getSystemCudaDllDirs('llamaCpp'),
     fsModule: fs,
   });
   assert.deepEqual(directSummaryEnv, {});
@@ -374,7 +385,7 @@ test('Scenario 6: Missing Toolkit -> Toolkit + cuDNN installed -> recheck-system
     backendPath: root,
     runtimeDir: root,
     platform: 'win32',
-    windowsSystemCudaDirs: service.getSystemCudaDllDirs('parakeetGpu'),
+    windowsSystemCudaDirs: await service.getSystemCudaDllDirs('parakeetGpu'),
     baseEnv: {},
   });
   assert.equal(parakeetEnv.AVANEVIS_WINDOWS_SYSTEM_CUDA_DIRS, `${cuda12.binDir};${cudnn9.binDir}`);
@@ -389,6 +400,7 @@ test('Driver too old with CUDA 12 Toolkit installed fails closed on all GPU back
   installFakeCudnn9(host.programFiles, '9.10', '12.8');
 
   const result = detectWindowsSystemCuda({
+    llamaCudaMajor: 12,
     platform: 'win32',
     env: host.env,
     fsModule: fs,
@@ -523,6 +535,7 @@ test('Registry discovery finds verified CUDA Toolkit when env vars are absent an
   ].join('\r\n');
 
   const detected = detectWindowsSystemCuda({
+    llamaCudaMajor: 12,
     platform: 'win32',
     env: host.env,
     fsModule: fs,
@@ -708,11 +721,11 @@ test('Review hardening: Store backend gates, System32-only PATH isolation, case-
     platform: 'win32',
     arch: 'x64',
     systemCudaEnv: () => host.env,
-    execFileSyncFn: createMockExecRunner({ driverVersion: '566.36', maxCudaVersion: '12.7' }),
+    detectSystemCuda: storeFixtureDetector(createMockExecRunner({ driverVersion: '566.36', maxCudaVersion: '12.7' })),
   });
 
-  // Startup getSystemCudaStatus populates getCachedCudaStatus immediately
-  const initialSystemCuda = storeService.getSystemCudaStatus();
+  // Startup getSystemCudaStatus populates getCachedCudaStatus when the scan finishes
+  const initialSystemCuda = await storeService.getSystemCudaStatus();
   assert.equal(initialSystemCuda.overallStatus, 'ready');
   const initialCached = storeService.getCachedCudaStatus();
   assert.equal(initialCached.windowsCudaMode, 'system');
@@ -722,7 +735,7 @@ test('Review hardening: Store backend gates, System32-only PATH isolation, case-
 
   // Deleting cudnn_ops64_9.dll after startup invalidates stale cache in resolveCudaStatusForTranscription & getSystemCudaDllDirs
   fs.rmSync(path.join(cudnn9.binDir, 'cudnn_ops64_9.dll'));
-  assert.deepEqual(storeService.getSystemCudaDllDirs('whisperGpu'), []);
+  assert.deepEqual(await storeService.getSystemCudaDllDirs('whisperGpu'), []);
   assert.equal(await storeService.resolveCudaStatusForTranscription(), null);
   const degradedCached = storeService.getCachedCudaStatus();
   assert.equal(degradedCached.installed, false);
@@ -731,7 +744,7 @@ test('Review hardening: Store backend gates, System32-only PATH isolation, case-
 
   // Removing nvidia-smi fails closed on Speakrs and llamaCpp in Store mode while Direct mode stays unchanged
   fs.rmSync(host.nvidiaSmiPath);
-  storeService.recheckSystemCuda();
+  await storeService.recheckSystemCuda();
   const cpuCached = storeService.getCachedCudaStatus();
   assert.equal(getDiarizationAvailability('win32', 'x64', { cudaStatus: cpuCached }).supported, false);
   assert.equal(getSummaryAvailability('win32', 'x64', { cudaStatus: cpuCached }).supported, false);
@@ -759,8 +772,163 @@ test('Review hardening: Store backend gates, System32-only PATH isolation, case-
     execFileSyncFn: () => { directSubprocessCalls += 1; return ''; },
   });
   directService.updateCachedCudaStatus({ installed: true, statusCode: 'ok' });
-  const directRecheck = directService.recheckSystemCuda();
+  const directRecheck = await directService.recheckSystemCuda();
   assert.equal(directRecheck.overallStatus, 'inactive');
   assert.equal(directSubprocessCalls, 0);
   assert.equal(directService.getCachedCudaStatus().installed, true);
+});
+
+test('Store selects the bundled CUDA major even when both Toolkits are installed', async (t) => {
+  const root = makeTempDir('avanevis-llama-pe-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runtime = path.join(root, 'runtimes', 'llama-cpp', 'extract');
+  writeNonEmptyFile(path.join(runtime, 'llama-cli.exe'));
+  writeNonEmptyFile(path.join(runtime, 'llama-server.exe'));
+  const backend = path.join(runtime, 'ggml-cuda.dll');
+  const driver = { available: true, driverVersion: '585.10', maxCudaMajor: 13 };
+  const cuda12 = { version: '12.8', binDir: 'cuda12/bin' };
+  const cuda13 = { version: '13.1', binDir: 'cuda13/bin' };
+
+  function writePeImport(name, { delayed = false } = {}) {
+    const bytes = Buffer.alloc(0x500);
+    bytes.write('MZ');
+    bytes.writeUInt32LE(0x80, 0x3c);
+    bytes.write('PE\0\0', 0x80);
+    bytes.writeUInt16LE(0x8664, 0x84);
+    bytes.writeUInt16LE(1, 0x86);
+    bytes.writeUInt16LE(0xf0, 0x94);
+    bytes.writeUInt16LE(0x20b, 0x98);
+    bytes.writeUInt32LE(16, 0x98 + 108);
+    const directory = 0x98 + 112 + (delayed ? 13 : 1) * 8;
+    bytes.writeUInt32LE(0x1000, directory);
+    bytes.writeUInt32LE(delayed ? 64 : 40, directory + 4);
+    const section = 0x98 + 0xf0;
+    bytes.writeUInt32LE(0x1000, section + 12);
+    bytes.writeUInt32LE(0x300, section + 16);
+    bytes.writeUInt32LE(0x200, section + 20);
+    if (delayed) bytes.writeUInt32LE(1, 0x200);
+    bytes.writeUInt32LE(0x1080, 0x200 + (delayed ? 4 : 12));
+    bytes.write(name, 0x280, 'ascii');
+    fs.writeFileSync(backend, bytes);
+    return bytes;
+  }
+
+  for (const [major, importName, toolkit] of [[12, 'cublas64_12.dll', cuda12], [13, 'cudart64_13.dll', cuda13]]) {
+    writePeImport(importName, { delayed: major === 13 });
+    const llamaCudaMajor = readStoreLlamaCudaMajor(backend);
+    assert.equal(llamaCudaMajor, major);
+    const both = evaluateWindowsSystemCudaBackends({ driver, cuda12, cuda13, llamaCudaMajor });
+    assert.deepEqual(both.llamaDllSearchDirs, [toolkit.binDir]);
+    const wrongMajor = evaluateWindowsSystemCudaBackends({
+      driver, cuda12: major === 13 ? cuda12 : null, cuda13: major === 12 ? cuda13 : null, llamaCudaMajor,
+    });
+    assert.equal(wrongMajor.backends.llamaCpp.ready, false);
+    assert.equal(wrongMajor.backends.llamaCpp.cudaMajor, major);
+    assert.deepEqual(wrongMajor.llamaDllSearchDirs, []);
+    assert.equal(wrongMajor.backends.speakrs.ready, true);
+  }
+
+  const worker = new Worker(path.join(__dirname, '../../src/main-process/system-cuda-worker.js'), {
+    workerData: { platform: 'win32', resourcesPath: root, env: { SystemRoot: root, ProgramFiles: root } },
+  });
+  const [workerResult] = await once(worker, 'message');
+  assert.equal(workerResult.backends.llamaCpp.cudaMajor, 13);
+
+  const normalDirectory = 0x98 + 112 + 8;
+  const delayDirectory = 0x98 + 112 + 13 * 8;
+  const malformedImports = [
+    ['normal table missing its terminator', (bytes) => bytes.writeUInt32LE(20, normalDirectory + 4)],
+    ['short delay table after a valid normal table', (bytes) => {
+      bytes.writeUInt32LE(0x1040, delayDirectory);
+      bytes.writeUInt32LE(31, delayDirectory + 4);
+    }],
+    ['delay table missing its terminator', (bytes) => {
+      bytes.writeUInt32LE(0x1040, delayDirectory);
+      bytes.writeUInt32LE(32, delayDirectory + 4);
+      bytes.writeUInt32LE(1, 0x240);
+      bytes.writeUInt32LE(0x1080, 0x244);
+    }],
+    ['partially zero terminator', (bytes) => bytes.writeUInt32LE(1, 0x214)],
+    ['half-present directory', (bytes) => bytes.writeUInt32LE(0x1040, delayDirectory)],
+    ['truncated directory metadata', (bytes) => bytes.writeUInt16LE(0xd8, 0x94)],
+    ['table crosses the file-backed section boundary', (bytes) => {
+      bytes.writeUInt32LE(0x1040, delayDirectory);
+      bytes.writeUInt32LE(96, delayDirectory + 4);
+      bytes.writeUInt32LE(0x90, 0x98 + 0xf0 + 16);
+    }],
+  ];
+  for (const [label, corrupt] of malformedImports) {
+    const bytes = writePeImport('cublas64_12.dll');
+    corrupt(bytes);
+    fs.writeFileSync(backend, bytes);
+    assert.equal(readStoreLlamaCudaMajor(backend), null, label);
+  }
+  const truncated = writePeImport('cublas64_12.dll');
+  truncated.writeUInt32LE(0x1040, delayDirectory);
+  truncated.writeUInt32LE(96, delayDirectory + 4);
+  fs.writeFileSync(backend, truncated.subarray(0, 0x290));
+  assert.equal(readStoreLlamaCudaMajor(backend), null, 'declared delay table extends past EOF');
+
+  fs.writeFileSync(backend, 'not a PE file');
+  const llamaCudaMajor = readStoreLlamaCudaMajor(backend);
+  assert.equal(llamaCudaMajor, null);
+  const unknown = evaluateWindowsSystemCudaBackends({ driver, cuda12, cuda13, llamaCudaMajor });
+  assert.equal(unknown.backends.llamaCpp.code, 'LLAMA_CUDA_RUNTIME_UNVERIFIED');
+  assert.deepEqual(unknown.llamaDllSearchDirs, []);
+});
+
+test('a failed shared Store scan invalidates prior CUDA admission and can recover', async (t) => {
+  const root = makeTempDir('avanevis-syscuda-recheck-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const host = createFakeWindowsHost(root, { withNvidiaSmi: true });
+  const cuda12 = installFakeCudaToolkit(host.programFiles, '12.8', 12);
+  const cudnn9 = installFakeCudnn9(host.programFiles, '9.10', '12.8');
+  const detect = storeFixtureDetector(createMockExecRunner({ driverVersion: '566.36', maxCudaVersion: '12.7' }));
+  const scans = [];
+  const service = createGpuRuntimeService({
+    app: {},
+    fs,
+    path,
+    platform: 'win32',
+    arch: 'x64',
+    distributionMode: { distributionMode: 'store', isStoreBuild: true },
+    detectSystemCuda: () => new Promise((resolve, reject) => scans.push({ resolve, reject })),
+  });
+  const result = detect({ platform: 'win32', env: host.env, fsModule: fs, pathModule: path });
+  const startup = service.getSystemCudaStatus();
+  const recheck = service.recheckSystemCuda();
+  await Promise.resolve();
+  assert.equal(scans.length, 1);
+  assert.equal(service.getCachedCudaStatus(), null);
+  scans[0].resolve(result);
+  assert.equal(await startup, result);
+  assert.equal((await recheck).overallStatus, result.overallStatus);
+  assert.equal(service.getCachedCudaStatus().installed, true);
+  assert.deepEqual(await service.getSystemCudaDllDirs('llamaCpp'), [cuda12.binDir]);
+  assert.deepEqual(await service.getSystemCudaDllDirs('parakeetGpu'), [cuda12.binDir, cudnn9.binDir]);
+
+  const failed = service.recheckSystemCuda();
+  const transcription = service.resolveCudaStatusForTranscription();
+  await Promise.resolve();
+  scans[1].reject(new Error('Probe failed'));
+  await assert.rejects(failed, /Probe failed/);
+  assert.equal(await transcription, null);
+  assert.equal(service.getCachedCudaStatus({ allowStale: true }), null);
+
+  const llama = service.getSystemCudaDllDirs('llamaCpp');
+  const parakeet = service.getSystemCudaDllDirs('parakeetGpu');
+  const whisper = service.resolveCudaStatusForTranscription();
+  await Promise.resolve();
+  assert.equal(scans.length, 3);
+  scans[2].resolve(detectWindowsSystemCuda({ platform: 'inactive' }));
+  assert.deepEqual(await llama, []);
+  assert.deepEqual(await parakeet, []);
+  assert.equal(await whisper, null);
+
+  const retry = service.recheckSystemCuda();
+  await Promise.resolve();
+  assert.equal(scans.length, 4);
+  scans[3].resolve(result);
+  await retry;
+  assert.deepEqual(await service.getSystemCudaDllDirs('llamaCpp'), [cuda12.binDir]);
 });

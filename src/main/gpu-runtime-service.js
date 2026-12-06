@@ -9,6 +9,9 @@
  * uninstall-gpu.
  */
 
+const { join } = require('node:path');
+const { Worker } = require('node:worker_threads');
+
 const {
   buildUnsupportedCudaPythonMessage,
   getGpuRuntimeEnsurePlan,
@@ -72,6 +75,19 @@ const {
   verifyRegularNonSymlinkFile,
 } = require('../main-process/system-cuda-detector');
 
+function detectSystemCudaInWorker({ platform, env }) {
+  const cudaEnv = Object.fromEntries(Object.entries(env).filter(([key]) =>
+    /^(SystemRoot|ProgramFiles|CUDA_PATH(?:_V(?:12|13)_\d+)?|CUDNN_PATH)$/i.test(key)));
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(join(__dirname, '../main-process/system-cuda-worker.js'), {
+      workerData: { platform, env: cudaEnv, resourcesPath: process.resourcesPath },
+    });
+    worker.once('message', resolve);
+    worker.once('error', reject);
+    worker.once('exit', (code) => reject(new Error(`System CUDA check worker exited before returning a result (${code}).`)));
+  });
+}
+
 /**
  * @param {object} deps
  * @param {typeof import('path')} deps.path
@@ -117,7 +133,7 @@ function createGpuRuntimeService(deps) {
     distributionMode = null,
     platform: platformOverride = null,
     arch: archOverride = null,
-    detectSystemCuda = detectWindowsSystemCuda,
+    detectSystemCuda = detectSystemCudaInWorker,
     systemCudaEnv = () => process.env,
     // Default remains false. The composition root offers Linux CUDA when an
     // NVIDIA GPU (or leftover managed runtime) is present on linux x64.
@@ -153,6 +169,7 @@ function createGpuRuntimeService(deps) {
   let linuxCudaIntegrityMemo = null;
   let windowsCudaUiProbe = null;
   let cachedSystemCudaStatus = null;
+  let pendingSystemCudaStatus = null;
   const windowsCuda = createWindowsCudaRuntime({ fs, getUserData: () => app.getPath('userData') });
 
   function getServicePlatform() {
@@ -212,49 +229,51 @@ function createGpuRuntimeService(deps) {
     return true;
   }
 
-  function getSystemCudaStatus({ forceRefresh = false } = {}) {
+  async function getSystemCudaStatus({ forceRefresh = false } = {}) {
+    if (pendingSystemCudaStatus) return pendingSystemCudaStatus;
     if (!forceRefresh && cachedSystemCudaStatus) {
       if (isWindowsStoreMode() && !cachedCudaStatus) {
         updateCachedCudaStatus(buildStoreWindowsCheckCudaStatus(cachedSystemCudaStatus));
       }
       return cachedSystemCudaStatus;
     }
-    const resolvedEnv = typeof systemCudaEnv === 'function' ? systemCudaEnv() : (systemCudaEnv || process.env);
-    const detected = detectSystemCuda({
+    pendingSystemCudaStatus = Promise.resolve().then(() => detectSystemCuda({
       platform: getServicePlatform(),
-      env: resolvedEnv,
+      env: typeof systemCudaEnv === 'function' ? systemCudaEnv() : (systemCudaEnv || process.env),
       fsModule: fs,
       pathModule: path,
       execFileSyncFn,
+    })).then((detected) => {
+      if (isWindowsStoreMode()) {
+        updateCachedCudaStatus(buildStoreWindowsCheckCudaStatus(detected));
+      }
+      cachedSystemCudaStatus = detected;
+      return detected;
+    }).catch((error) => {
+      // Settings may display the last result, but backend admission must re-probe.
+      cachedSystemCudaStatus = null;
+      if (isWindowsStoreMode()) cachedCudaStatus = null;
+      throw error;
+    }).finally(() => {
+      pendingSystemCudaStatus = null;
     });
-    cachedSystemCudaStatus = detected;
-    if (isWindowsStoreMode()) {
-      updateCachedCudaStatus(buildStoreWindowsCheckCudaStatus(detected));
-    }
-    return detected;
+    return pendingSystemCudaStatus;
   }
 
-  function getSystemCudaDllDirs(backendKey = 'whisperGpu') {
-    if (!isWindowsStoreMode()) {
+  async function getSystemCudaDllDirs(backendKey = 'whisperGpu') {
+    if (!isWindowsStoreMode()) return [];
+    const detected = await getSystemCudaStatus();
+    const backend = detected?.backends?.[backendKey];
+    if (!backend?.ready) return [];
+    if (areSystemCudaDirsCurrentlyValid(backend.binDirs, getRequiredStoreDllsForBackend(backendKey, backend))) {
+      return [...backend.binDirs];
+    }
+    const refreshed = await getSystemCudaStatus({ forceRefresh: true });
+    const updated = refreshed?.backends?.[backendKey];
+    if (!updated?.ready || !areSystemCudaDirsCurrentlyValid(updated.binDirs, getRequiredStoreDllsForBackend(backendKey, updated))) {
       return [];
     }
-    let detected = getSystemCudaStatus({ forceRefresh: false });
-    let backend = detected && detected.backends ? detected.backends[backendKey] : null;
-    if (backend && backend.ready === true && Array.isArray(backend.binDirs) && backend.binDirs.length > 0) {
-      const requiredDlls = getRequiredStoreDllsForBackend(backendKey, backend);
-      if (!areSystemCudaDirsCurrentlyValid(backend.binDirs, requiredDlls)) {
-        detected = getSystemCudaStatus({ forceRefresh: true });
-        backend = detected && detected.backends ? detected.backends[backendKey] : null;
-      }
-    }
-    if (!backend || backend.ready !== true || !Array.isArray(backend.binDirs)) {
-      return [];
-    }
-    const requiredDlls = getRequiredStoreDllsForBackend(backendKey, backend);
-    if (!areSystemCudaDirsCurrentlyValid(backend.binDirs, requiredDlls)) {
-      return [];
-    }
-    return [...backend.binDirs];
+    return [...updated.binDirs];
   }
 
   function buildStoreWindowsCheckCudaStatus(systemCuda) {
@@ -302,10 +321,10 @@ function createGpuRuntimeService(deps) {
     };
   }
 
-  function recheckSystemCuda() {
+  async function recheckSystemCuda() {
     if (!isWindowsStoreMode()) {
       return {
-        ...detectSystemCuda({
+        ...detectWindowsSystemCuda({
           platform: getServicePlatform() === 'win32' ? 'inactive' : getServicePlatform(),
           env: {},
           fsModule: fs,
@@ -314,8 +333,7 @@ function createGpuRuntimeService(deps) {
         distributionMode: getDistributionCapabilities(),
       };
     }
-    invalidateCachedCudaStatus();
-    const detected = getSystemCudaStatus({ forceRefresh: true });
+    const detected = await getSystemCudaStatus({ forceRefresh: true });
     return {
       ...detected,
       distributionMode: getDistributionCapabilities(),
@@ -500,11 +518,11 @@ function createGpuRuntimeService(deps) {
       return checkCudaRuntimeStatus({ registerProcess, cancelSignal });
     }
     if (isWindowsStoreMode()) {
-      let systemCuda = getSystemCudaStatus({ forceRefresh: false });
+      let systemCuda = await getSystemCudaStatus().catch(() => null);
       let whisper = systemCuda && systemCuda.backends ? systemCuda.backends.whisperGpu : null;
       const requiredWhisperDlls = getRequiredStoreDllsForBackend('whisperGpu', whisper);
       if (whisper && whisper.ready === true && !areSystemCudaDirsCurrentlyValid(whisper.binDirs, requiredWhisperDlls)) {
-        systemCuda = getSystemCudaStatus({ forceRefresh: true });
+        systemCuda = await getSystemCudaStatus({ forceRefresh: true }).catch(() => null);
         whisper = systemCuda && systemCuda.backends ? systemCuda.backends.whisperGpu : null;
       }
       if (!whisper || whisper.ready !== true || !areSystemCudaDirsCurrentlyValid(whisper.binDirs, requiredWhisperDlls)) {
@@ -814,13 +832,12 @@ function createGpuRuntimeService(deps) {
     }
 
     if (isWindowsStoreMode()) {
-      const systemCuda = getSystemCudaStatus({ forceRefresh: false });
-      return Promise.resolve({
-        hasGPU: Boolean(systemCuda && systemCuda.driver && systemCuda.driver.available),
-        gpuName: (systemCuda && systemCuda.driver && systemCuda.driver.gpuName) || null,
-        driverVersion: (systemCuda && systemCuda.driver && systemCuda.driver.driverVersion) || null,
-        maxCudaVersion: (systemCuda && systemCuda.driver && systemCuda.driver.maxCudaVersion) || null,
-      });
+      return getSystemCudaStatus().then(({ driver }) => ({
+        hasGPU: Boolean(driver?.available),
+        gpuName: driver?.gpuName || null,
+        driverVersion: driver?.driverVersion || null,
+        maxCudaVersion: driver?.maxCudaVersion || null,
+      }));
     }
 
     return new Promise((resolve) => {
@@ -1083,7 +1100,7 @@ function createGpuRuntimeService(deps) {
     }
 
     if (isWindowsStoreMode()) {
-      const systemCuda = getSystemCudaStatus({ forceRefresh: false });
+      const systemCuda = await getSystemCudaStatus();
       const status = buildStoreWindowsCheckCudaStatus(systemCuda);
       updateCachedCudaStatus(status);
       return status;

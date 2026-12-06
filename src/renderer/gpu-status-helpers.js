@@ -202,9 +202,11 @@
         ready: llamaReady,
         statusText: llamaReady
           ? `Ready (CUDA ${backends.llamaCpp.cudaMajor || 12})`
-          : (backends.llamaCpp && backends.llamaCpp.status === 'driver_too_old'
+          : (backends.llamaCpp?.status === 'driver_too_old'
             ? 'Driver update needed'
-            : (hasDriver ? 'CUDA Toolkit needed' : 'NVIDIA GPU needed')),
+            : backends.llamaCpp?.code === 'MISSING_CUDA_TOOLKIT'
+              ? `CUDA ${backends.llamaCpp.cudaMajor} needed`
+              : (hasDriver ? 'Runtime unavailable' : 'NVIDIA GPU needed')),
         tone: llamaReady ? 'success' : (hasDriver ? 'warning' : 'muted'),
         detail: (backends.llamaCpp && backends.llamaCpp.reason)
           || 'Requires an NVIDIA GPU and CUDA Toolkit.',
@@ -249,6 +251,30 @@
             || 'Your installed NVIDIA driver is too old for the detected CUDA Toolkit. Update your driver from NVIDIA, then select Re-check.',
           links: [
             { label: 'Download NVIDIA Drivers', url: urls.nvidiaDrivers || STORE_NVIDIA_URLS.nvidiaDrivers },
+          ],
+        };
+      } else if (backends.llamaCpp?.code === 'LLAMA_CUDA_RUNTIME_UNVERIFIED') {
+        guidance = {
+          visible: true,
+          title: 'Summaries & Chat runtime unavailable',
+          body: backends.llamaCpp.guidance,
+          links: [],
+        };
+      } else if (backends.llamaCpp?.code === 'MISSING_CUDA_TOOLKIT') {
+        const needsCuda13 = backends.llamaCpp.cudaMajor === 13;
+        guidance = {
+          visible: true,
+          title: needsCuda13 && !hasCuda12 ? 'Install CUDA Toolkits for GPU features'
+            : needsCuda13 ? 'Install CUDA 13 Toolkit for Summaries & Chat'
+              : 'Install NVIDIA CUDA 12 Toolkit for GPU features',
+          body: [
+            backends.llamaCpp.guidance,
+            backends.whisperGpu?.ready ? '' : backends.whisperGpu?.guidance,
+          ].filter(Boolean).join(' '),
+          links: [
+            ...(needsCuda13 ? [{ label: 'CUDA Toolkit Downloads', url: urls.cudaToolkit || STORE_NVIDIA_URLS.cudaToolkit }] : []),
+            ...(!hasCuda12 ? [{ label: 'CUDA 12 Toolkit Archive', url: urls.cuda12Archive || STORE_NVIDIA_URLS.cuda12Archive }] : []),
+            ...(!hasCuda12Cudnn9 ? [{ label: 'Download cuDNN 9', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn }] : []),
           ],
         };
       } else if (hasCuda12 && !hasCuda12Cudnn9) {

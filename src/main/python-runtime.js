@@ -371,6 +371,7 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
       runtimeDir,
       cudaLibraryDirs,
       windowsSystemCudaDirs,
+      storeMode,
       numbaCacheDir,
       cwd,
       ...spawnOptions
@@ -378,8 +379,9 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
     const env = buildParakeetChildEnv({
       backendPath: pythonConfig.backendPath,
       runtimeDir,
-      platform: process.platform,
+      platform,
       packaged: Boolean(app.isPackaged),
+      storeMode,
       cudaLibraryDirs: Array.isArray(cudaLibraryDirs)
         ? cudaLibraryDirs
         : parakeetCudaLibraryDirs(runtimeDir, fs),

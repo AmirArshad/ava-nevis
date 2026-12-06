@@ -9111,7 +9111,7 @@ async function getCachedDistributionMode() {
   }
 }
 
-function renderStoreGpuStatusPanel(systemCuda, { isRechecking = false } = {}) {
+function renderStoreGpuStatusPanel(systemCuda, { isRechecking = false, recheckError = '' } = {}) {
   const panel = document.getElementById('store-gpu-panel');
   const statusBadge = document.getElementById('gpu-status-badge');
   const gpuDescription = document.getElementById('gpu-description');
@@ -9129,7 +9129,7 @@ function renderStoreGpuStatusPanel(systemCuda, { isRechecking = false } = {}) {
     return;
   }
 
-  const vm = buildStoreGpuStatusViewModel(systemCuda, { isRechecking });
+  const vm = buildStoreGpuStatusViewModel(systemCuda, { isRechecking, recheckError });
   if (!vm) {
     return;
   }

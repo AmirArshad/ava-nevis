@@ -823,7 +823,7 @@ function createHistoryQaService(deps) {
     }
   }
 
-  function buildRuntimeSpawnEnv({ userDataDir, artifact, runtimeArtifact, runtimeDir, serverToken = null }) {
+  async function buildRuntimeSpawnEnv({ userDataDir, artifact, runtimeArtifact, runtimeDir, serverToken = null }) {
     let runtimeEnv = {};
     if (platform === 'linux' || platform === 'win32') {
       runtimeEnv = buildSummaryRuntimeEnv({
@@ -835,7 +835,7 @@ function createHistoryQaService(deps) {
         arch,
         distributionMode,
         windowsSystemCudaDirs: typeof getSystemCudaDllDirs === 'function'
-          ? getSystemCudaDllDirs('llamaCpp')
+          ? await getSystemCudaDllDirs('llamaCpp')
           : [],
         baseEnv,
         resourcesPath,
@@ -914,13 +914,14 @@ function createHistoryQaService(deps) {
       args.push('--reasoning-budget', String(artifact.inference.reasoningBudget));
     }
     if (artifact.inference?.singleTurnOnly) args.push('--fit', 'off');
-    const spawnEnv = buildRuntimeSpawnEnv({
+    const spawnEnv = await buildRuntimeSpawnEnv({
       userDataDir,
       artifact,
       runtimeArtifact,
       runtimeDir,
       serverToken: token,
     });
+    if (cancelSignal?.aborted || isQuitCommitted() || hasInFlightAiAddonSetup()) throw cancelSignal?.reason || createQaCancelError();
 
     emitModelState({
       status: 'loading',
@@ -1633,15 +1634,13 @@ function createHistoryQaService(deps) {
               activeQaRequest.phase = 'generating';
             }
 
-            const runnerEnv = buildRuntimeSpawnEnv({
-              userDataDir,
-              artifact: admitted.artifact,
-              runtimeArtifact: admitted.runtimeArtifact,
-              runtimeDir,
-              serverToken: null,
-            });
-
             try {
+              const runnerEnv = await buildRuntimeSpawnEnv({
+                userDataDir,
+                artifact: admitted.artifact,
+                runtimeArtifact: admitted.runtimeArtifact,
+                runtimeDir,
+              });
               assertFresh();
               const runnerContextTokens = Number(admitted.artifact?.inference?.contextTokens) || activeContextTokens || 32768;
               const output = await runPythonStdinJson({

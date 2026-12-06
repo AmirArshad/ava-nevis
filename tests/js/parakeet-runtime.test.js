@@ -574,3 +574,28 @@ test('buildParakeetChildEnv respects an explicit numbaCacheDir override', () => 
   });
   assert.equal(defaultEnv.NUMBA_CACHE_DIR, '/app/runtime-numba-cache');
 });
+
+test('Windows Parakeet spawn applies Store isolation even without CUDA directories', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-parakeet-store-spawn-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const calls = [];
+  const runtime = createPythonRuntime({
+    app: { isPackaged: false },
+    spawn(exe, args, options) {
+      calls.push(options);
+      return new EventEmitter();
+    },
+    path,
+    fs,
+    dirname: root,
+    platform: 'win32',
+  });
+  const options = { runtimeDir: path.join(root, 'parakeet'), windowsSystemCudaDirs: [] };
+  runtime.spawnParakeetPython([], { ...options, storeMode: true });
+  runtime.spawnParakeetPython([], options);
+  assert.equal(calls[0].env.AVANEVIS_WINDOWS_STORE_MODE, '1');
+  assert.match(calls[0].env.PATH, /^[A-Z]:\\[^;]+\\System32$/i);
+  assert.equal(Object.keys(calls[0].env).filter((key) => key.toLowerCase() === 'path').length, 1);
+  assert.equal(calls[0].storeMode, undefined);
+  assert.equal(calls[1].env.AVANEVIS_WINDOWS_STORE_MODE, process.env.AVANEVIS_WINDOWS_STORE_MODE);
+});

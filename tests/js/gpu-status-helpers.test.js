@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const {
   STORE_NVIDIA_URLS,
@@ -24,7 +25,8 @@ function makeSystemCuda(overrides = {}) {
   const cuda12 = overrides.cuda12 || null;
   const cuda13 = overrides.cuda13 || null;
   const cudnn9 = overrides.cudnn9 || { found: false, version: null, binDir: null, dllPath: null, cudaMajor: null, installations: [] };
-  const evaluated = evaluateWindowsSystemCudaBackends({ driver, cuda12, cuda13, cudnn9, active: true });
+  const llamaCudaMajor = overrides.llamaCudaMajor === undefined ? 12 : overrides.llamaCudaMajor;
+  const evaluated = evaluateWindowsSystemCudaBackends({ driver, cuda12, cuda13, cudnn9, llamaCudaMajor, active: true });
   return {
     active: true,
     platform: 'win32',
@@ -109,6 +111,7 @@ test('buildStoreGpuStatusViewModel covers all 6 Store GPU states with plain copy
 
   // 4. CUDA 13 Toolkit only (no CUDA 12, no cuDNN 9)
   const s4 = buildStoreGpuStatusViewModel(makeSystemCuda({
+    llamaCudaMajor: 13,
     driver: { available: true, gpuName: 'NVIDIA GeForce RTX 5080', driverVersion: '585.10', maxCudaVersion: '13.1', maxCudaMajor: 13 },
     cuda13: { major: 13, minor: 1, version: '13.1', binDir: 'C:\\CUDA\\v13.1\\bin' },
   }));
@@ -168,4 +171,44 @@ test('buildStoreGpuStatusViewModel surfaces visible recheckError guidance when r
   assert.equal(failedVm.guidance.visible, true);
   assert.match(failedVm.guidance.title, /Could not re-check/i);
   assert.match(failedVm.guidance.body, /Driver probe timed out/i);
+});
+
+test('Settings displays the rejected recheck error alongside the last known GPU status', async () => {
+  const app = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const handlers = app.slice(app.indexOf('function renderStoreGpuStatusPanel('), app.indexOf('\nasync function ', app.indexOf('async function recheckStoreSystemCuda(') + 1));
+  const elements = {
+    'store-gpu-panel': { hidden: true },
+    'gpu-status-badge': {},
+    'store-gpu-guidance': { hidden: true },
+    'store-gpu-guidance-title': {},
+    'store-gpu-guidance-body': {},
+    'recheck-system-cuda-btn': {},
+  };
+  const lastStatus = { overallStatus: 'ready' };
+  const context = {
+    buildStoreGpuStatusViewModel,
+    document: { getElementById: (id) => elements[id] || null },
+    window: { electronAPI: { recheckSystemCuda: async () => { throw new Error('Probe timed out.'); } } },
+    console: { error() {} },
+    lastStoreSystemCudaStatus: lastStatus,
+    isRecheckingSystemCuda: false,
+  };
+  await vm.runInNewContext(`${handlers}
+recheckStoreSystemCuda();`, context);
+  assert.equal(elements['gpu-status-badge'].textContent, 'GPU Ready');
+  assert.equal(elements['store-gpu-guidance'].hidden, false);
+  assert.match(elements['store-gpu-guidance-body'].textContent, /Probe timed out.*Try selecting Re-check/);
+  assert.equal(elements['recheck-system-cuda-btn'].disabled, false);
+  assert.equal(context.lastStoreSystemCudaStatus, lastStatus);
+});
+
+test('Settings guidance follows the bundled CUDA major when only another Toolkit is installed', () => {
+  const status = buildStoreGpuStatusViewModel(makeSystemCuda({
+    llamaCudaMajor: 13,
+    driver: { available: true, driverVersion: '585.10', maxCudaMajor: 13 },
+    cuda12: { major: 12, version: '12.8', binDir: 'cuda12/bin' },
+  }));
+  assert.equal(status.features.find((feature) => feature.id === 'llamaCpp').statusText, 'CUDA 13 needed');
+  assert.match(status.guidance.body, /Install NVIDIA CUDA 13 Toolkit/i);
+  assert.doesNotMatch(status.guidance.body, /Summaries & Chat are ready/i);
 });

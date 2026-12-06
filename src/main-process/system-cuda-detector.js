@@ -920,6 +920,7 @@ function evaluateWindowsSystemCudaBackends({
   cuda12 = null,
   cuda13 = null,
   cudnn9 = null,
+  llamaCudaMajor = null,
   active = true,
 } = {}) {
   const recording = {
@@ -1014,92 +1015,54 @@ function evaluateWindowsSystemCudaBackends({
     };
   }
 
-  // 2. llama.cpp (Summaries & Chat): driver + compatible CUDA 12 OR CUDA 13 Toolkit
-  let llamaCpp;
+  // The packaged ggml backend fixes the CUDA major independently of the driver.
+  const knownLlamaMajor = SUPPORTED_TOOLKIT_MAJORS.includes(llamaCudaMajor);
+  const llamaToolkit = llamaCudaMajor === 12 ? cuda12 : cuda13;
+  const llamaCpp = {
+    ready: false,
+    label: 'Summaries & Chat',
+    cudaMajor: knownLlamaMajor ? llamaCudaMajor : null,
+    cudaVersion: null,
+    binDirs: [],
+  };
   if (!hasDriver) {
-    llamaCpp = {
-      ready: false,
+    Object.assign(llamaCpp, {
       status: 'unavailable',
       code: 'NO_NVIDIA_DRIVER',
-      label: 'Summaries & Chat',
       reason: 'Requires an NVIDIA GPU, driver, and CUDA Toolkit.',
       guidance: 'Recording and CPU transcription remain ready without an NVIDIA GPU.',
-      cudaMajor: null,
-      cudaVersion: null,
-      binDirs: [],
-    };
-  } else if (cuda12 && driverSupportsCuda12) {
-    llamaCpp = {
-      ready: true,
-      status: 'ready',
-      code: 'READY',
-      label: 'Summaries & Chat',
-      reason: `Ready with NVIDIA CUDA ${cuda12.version} Toolkit.`,
-      guidance: '',
-      cudaMajor: 12,
-      cudaVersion: cuda12.version,
-      binDirs: [cuda12.binDir],
-    };
-  } else if (cuda13 && driverSupportsCuda13) {
-    llamaCpp = {
-      ready: true,
-      status: 'ready',
-      code: 'READY',
-      label: 'Summaries & Chat',
-      reason: `Ready with NVIDIA CUDA ${cuda13.version} Toolkit.`,
-      guidance: '',
-      cudaMajor: 13,
-      cudaVersion: cuda13.version,
-      binDirs: [cuda13.binDir],
-    };
-  } else if (cuda12 && !driverSupportsCuda12) {
-    llamaCpp = {
-      ready: false,
+    });
+  } else if (!knownLlamaMajor) {
+    Object.assign(llamaCpp, {
+      status: 'runtime_unavailable',
+      code: 'LLAMA_CUDA_RUNTIME_UNVERIFIED',
+      reason: 'Could not identify the CUDA version required by the bundled runtime.',
+      guidance: 'Reinstall AvaNevis from the Microsoft Store, then select Re-check.',
+    });
+  } else if (!(llamaCudaMajor === 12 ? driverSupportsCuda12 : driverSupportsCuda13)) {
+    Object.assign(llamaCpp, {
       status: 'driver_too_old',
       code: 'DRIVER_TOO_OLD',
-      label: 'Summaries & Chat',
-      reason: `CUDA ${cuda12.version} Toolkit is installed, but NVIDIA driver ${driver.driverVersion || 'detected'} does not support CUDA 12.`,
-      guidance: `Update your NVIDIA driver to ${CUDA_DRIVER_MIN_VERSIONS.cuda12} or newer, then click Re-check.`,
-      cudaMajor: null,
-      cudaVersion: null,
-      binDirs: [],
-    };
-  } else if (cuda13 && !driverSupportsCuda13) {
-    llamaCpp = {
-      ready: false,
-      status: 'driver_too_old',
-      code: 'DRIVER_TOO_OLD',
-      label: 'Summaries & Chat',
-      reason: `CUDA ${cuda13.version} Toolkit is installed, but NVIDIA driver ${driver.driverVersion || 'detected'} does not support CUDA 13.`,
-      guidance: `Update your NVIDIA driver to ${CUDA_DRIVER_MIN_VERSIONS.cuda13} or newer (or install CUDA 12 Toolkit), then click Re-check.`,
-      cudaMajor: null,
-      cudaVersion: null,
-      binDirs: [],
-    };
-  } else if (!driverSupportsCuda12) {
-    llamaCpp = {
-      ready: false,
-      status: 'driver_too_old',
-      code: 'DRIVER_TOO_OLD',
-      label: 'Summaries & Chat',
-      reason: `NVIDIA driver ${driver.driverVersion || 'detected'} is too old for CUDA 12.`,
-      guidance: `Update your NVIDIA driver to ${CUDA_DRIVER_MIN_VERSIONS.cuda12} or newer and install NVIDIA CUDA 12 Toolkit.`,
-      cudaMajor: null,
-      cudaVersion: null,
-      binDirs: [],
-    };
-  } else {
-    llamaCpp = {
-      ready: false,
+      reason: `The bundled runtime requires a driver that supports CUDA ${llamaCudaMajor}.`,
+      guidance: `Update your NVIDIA driver to ${CUDA_DRIVER_MIN_VERSIONS[`cuda${llamaCudaMajor}`]} or newer, then select Re-check.`,
+    });
+  } else if (!llamaToolkit) {
+    Object.assign(llamaCpp, {
       status: 'missing_cuda_toolkit',
       code: 'MISSING_CUDA_TOOLKIT',
-      label: 'Summaries & Chat',
-      reason: 'NVIDIA CUDA Toolkit (12.x or 13.x) was not detected.',
-      guidance: 'Install NVIDIA CUDA 12 Toolkit (recommended for all GPU features) or CUDA 13 Toolkit, then click Re-check.',
-      cudaMajor: null,
-      cudaVersion: null,
-      binDirs: [],
-    };
+      reason: `The bundled runtime requires NVIDIA CUDA ${llamaCudaMajor} Toolkit.`,
+      guidance: `Install NVIDIA CUDA ${llamaCudaMajor} Toolkit, then select Re-check.`,
+    });
+  } else {
+    Object.assign(llamaCpp, {
+      ready: true,
+      status: 'ready',
+      code: 'READY',
+      reason: `Ready with NVIDIA CUDA ${llamaToolkit.version} Toolkit.`,
+      guidance: '',
+      cudaVersion: llamaToolkit.version,
+      binDirs: [llamaToolkit.binDir],
+    });
   }
 
   // 3 & 4. Whisper GPU and Parakeet GPU: driver + CUDA 12 Toolkit + cuDNN 9 (fail closed on CUDA 13-only or missing cuDNN 9)
@@ -1238,6 +1201,7 @@ function detectWindowsSystemCuda({
   pathModule = path,
   execFileSyncFn = defaultExecFileSync,
   hostPlatform = process.platform,
+  llamaCudaMajor = null,
 } = {}) {
   const checkedAt = Date.now();
 
@@ -1304,6 +1268,7 @@ function detectWindowsSystemCuda({
     cuda12,
     cuda13,
     cudnn9,
+    llamaCudaMajor,
     active: true,
   });
 

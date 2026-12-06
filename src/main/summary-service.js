@@ -516,7 +516,7 @@ function createSummaryService(deps) {
               arch,
               distributionMode,
               windowsSystemCudaDirs: typeof getSystemCudaDllDirs === 'function'
-                ? getSystemCudaDllDirs('llamaCpp')
+                ? await getSystemCudaDllDirs('llamaCpp')
                 : [],
               resourcesPath,
             }),

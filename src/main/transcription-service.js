@@ -283,19 +283,24 @@ function createTranscriptionService(deps) {
     return path.join(app.getPath('userData'), 'ai-addons', 'cache', 'parakeet-numba');
   }
 
-  function spawnParakeetWithStoreCache(args, options = {}) {
-    const storeMode = isStoreDistributionMode();
-    const numbaCacheDir = getParakeetNumbaCacheDir();
-    const windowsSystemCudaDirs = (storeMode && process.platform === 'win32' && typeof getSystemCudaDllDirs === 'function')
+  function requiresStoreParakeetCuda(device) {
+    return device === 'cuda' && process.platform === 'win32' && isStoreDistributionMode();
+  }
+
+  async function getParakeetSystemCudaDirs(device) {
+    return requiresStoreParakeetCuda(device) && typeof getSystemCudaDllDirs === 'function'
       ? getSystemCudaDllDirs('parakeetGpu')
       : [];
+  }
+
+  function spawnParakeetWithStoreCache(args, options, windowsSystemCudaDirs) {
+    const storeMode = isStoreDistributionMode();
+    const numbaCacheDir = getParakeetNumbaCacheDir();
     return spawnParakeetPython(args, {
       ...options,
       ...(storeMode ? { storeMode: true } : {}),
       ...(numbaCacheDir ? { numbaCacheDir } : {}),
-      ...(Array.isArray(windowsSystemCudaDirs) && windowsSystemCudaDirs.length > 0
-        ? { windowsSystemCudaDirs }
-        : {}),
+      ...(windowsSystemCudaDirs.length > 0 ? { windowsSystemCudaDirs } : {}),
     });
   }
 
@@ -1707,12 +1712,8 @@ function createTranscriptionService(deps) {
   }
 
   async function probeParakeetAtRuntime(runtimePath, expectedDevice, registerProcess) {
-    if (
-      process.platform === 'win32'
-      && isStoreDistributionMode()
-      && expectedDevice === 'cuda'
-      && (typeof getSystemCudaDllDirs !== 'function' || getSystemCudaDllDirs('parakeetGpu').length === 0)
-    ) {
+    const windowsSystemCudaDirs = await getParakeetSystemCudaDirs(expectedDevice);
+    if (requiresStoreParakeetCuda(expectedDevice) && windowsSystemCudaDirs.length === 0) {
       return { device: 'cpu', deviceAvailable: false };
     }
     const executable = resolveParakeetPythonExecutable({
@@ -1725,7 +1726,9 @@ function createTranscriptionService(deps) {
         runtimeDir: runtimePath, pthFile: resolveEmbeddedPythonPth(executable, fs),
         commandArgs: ['--probe-device', expectedDevice] }));
     const stdout = await launchParakeetBootstrap({
-      spawnParakeetPython: spawnParakeetPython ? spawnParakeetWithStoreCache : spawnParakeetPython,
+      spawnParakeetPython: spawnParakeetPython
+        ? (args, options) => spawnParakeetWithStoreCache(args, options, windowsSystemCudaDirs)
+        : spawnParakeetPython,
       args,
       runtimeDir: runtimePath,
       cwd: pythonConfig.backendPath,
@@ -1734,8 +1737,17 @@ function createTranscriptionService(deps) {
     return parseDeviceProbeStdout(stdout);
   }
 
-  function runParakeetProcess({ audioFile, candidatePath, request, runtimePath, modelPath,
-    vadPath, speakerTurnsPath = null, registerProcess }) {
+  async function runParakeetProcess({ audioFile, candidatePath, request, runtimePath, modelPath,
+    vadPath, speakerTurnsPath = null, registerProcess, beforeSpawn }) {
+    const expectedDevice = getAdapterSpec(request.adapterId).device;
+    const windowsSystemCudaDirs = await getParakeetSystemCudaDirs(expectedDevice);
+    if (requiresStoreParakeetCuda(expectedDevice) && windowsSystemCudaDirs.length === 0) {
+      throw createParakeetError(
+        'NVIDIA CUDA 12 Toolkit and cuDNN 9 are required for Parakeet GPU acceleration in Microsoft Store builds.',
+        'PARAKEET_GPU_UNAVAILABLE',
+      );
+    }
+    beforeSpawn();
     return new Promise((resolve, reject) => {
       const commandArgs = [
         '--run-module', 'transcription.parakeet_transcriber', '--module-args',
@@ -1758,6 +1770,7 @@ function createTranscriptionService(deps) {
             runtimeDir: runtimePath, pthFile: resolveEmbeddedPythonPth(executable, fs),
             commandArgs })),
         { runtimeDir: runtimePath, cwd: pythonConfig.backendPath },
+        windowsSystemCudaDirs,
       );
       if (typeof registerProcess === 'function') registerProcess(child);
       const output = collectPythonProcessOutput(child, { jsonResult: true });
@@ -1774,7 +1787,6 @@ function createTranscriptionService(deps) {
             throw buildParakeetProcessError(output.getStderr(), sanitizeTranscriptionError);
           }
           const result = JSON.parse(output.getStdout());
-          const expectedDevice = getAdapterSpec(request.adapterId).device;
           if (!result || result.engine !== 'parakeet' || result.device !== expectedDevice
               || result.computeType !== 'float32' || result.language !== 'en'
               || result.modelId !== request.modelId
@@ -1841,10 +1853,8 @@ function createTranscriptionService(deps) {
     }
 
     if (
-      process.platform === 'win32'
-      && isStoreDistributionMode()
-      && spec.device === 'cuda'
-      && (typeof getSystemCudaDllDirs !== 'function' || getSystemCudaDllDirs('parakeetGpu').length === 0)
+      requiresStoreParakeetCuda(spec.device)
+      && (await getParakeetSystemCudaDirs(spec.device)).length === 0
     ) {
       throw createParakeetError(
         'NVIDIA CUDA 12 Toolkit and cuDNN 9 are required for Parakeet GPU acceleration in Microsoft Store builds.',
@@ -2000,6 +2010,7 @@ function createTranscriptionService(deps) {
                     vadPath: admitted.vadPath,
                     speakerTurnsPath,
                     registerProcess,
+                    beforeSpawn: throwIfInterrupted,
                   });
                   const markdown = await fs.promises.readFile(candidatePath, 'utf8');
                   if (!markdown.trim() || !markdown.includes('## Transcript')) {
@@ -3499,9 +3510,11 @@ function createTranscriptionService(deps) {
       }));
     }
 
-    function launchParakeet(commandArgs, runtimeDir, cancelSignal = null) {
+    function launchParakeet(commandArgs, runtimeDir, cancelSignal = null, windowsSystemCudaDirs = []) {
       return launchParakeetBootstrap({
-        spawnParakeetPython: spawnParakeetPython ? spawnParakeetWithStoreCache : spawnParakeetPython,
+        spawnParakeetPython: spawnParakeetPython
+          ? (args, options) => spawnParakeetWithStoreCache(args, options, windowsSystemCudaDirs)
+          : spawnParakeetPython,
         args: parakeetBootstrapArgs(runtimeDir, commandArgs),
         runtimeDir,
         cwd: pythonConfig.backendPath,
@@ -3510,16 +3523,12 @@ function createTranscriptionService(deps) {
     }
 
     async function probeParakeetDevice({ runtimeDir, expectedDevice, cancelSignal = null }) {
-      if (
-        process.platform === 'win32'
-        && isStoreDistributionMode()
-        && expectedDevice === 'cuda'
-        && (typeof getSystemCudaDllDirs !== 'function' || getSystemCudaDllDirs('parakeetGpu').length === 0)
-      ) {
-        return { device: 'cpu', deviceAvailable: false };
-      }
       try {
-        const stdout = await launchParakeet(['--probe-device', expectedDevice], runtimeDir, cancelSignal);
+        const windowsSystemCudaDirs = await getParakeetSystemCudaDirs(expectedDevice);
+        if (requiresStoreParakeetCuda(expectedDevice) && windowsSystemCudaDirs.length === 0) {
+          return { device: 'cpu', deviceAvailable: false };
+        }
+        const stdout = await launchParakeet(['--probe-device', expectedDevice], runtimeDir, cancelSignal, windowsSystemCudaDirs);
         return parseDeviceProbeStdout(stdout);
       } catch (error) {
         if (cancelSignal && cancelSignal.aborted) throw error;

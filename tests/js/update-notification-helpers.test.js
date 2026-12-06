@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const {
   RAIL_UPDATE_RING_CIRCUMFERENCE,
@@ -435,4 +437,16 @@ test('buildUpdateViewModel, formatStoreUpdatesDescription, and shouldAutoSurface
   assert.equal(directVm.settings.showGithubLink, true);
   assert.equal(directVm.settings.showAutoDownloadRow, true);
   assert.equal(directVm.settings.primaryAction.visible, true);
+});
+
+
+test('Updates Settings preserves hidden on rows and buttons with author display rules', () => {
+  const renderer = path.join(__dirname, '../../src/renderer');
+  const html = fs.readFileSync(path.join(renderer, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(renderer, 'styles.css'), 'utf8');
+  const section = html.match(/<section\b[^>]*id="updates-settings"[^>]*>([\s\S]*?)<\/section>/)[1];
+  for (const id of ['last-checked-row', 'actions', 'primary-btn', 'github-btn', 'auto-download-row']) {
+    assert.ok(section.includes(`id="update-settings-${id}"`), id);
+  }
+  assert.match(css, /#updates-settings \[hidden\]\s*\{\s*display:\s*none;/);
 });
