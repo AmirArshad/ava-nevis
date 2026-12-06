@@ -16,7 +16,7 @@ const LEGAL_DIR = path.join(BUILD_DIR, 'legal');
 const BIN_DIR = path.join(BUILD_DIR, 'bin');
 const REPO_ROOT = path.join(__dirname, '..');
 const RESOURCE_MANIFEST_PATH = path.join(BUILD_DIR, 'resource-manifest.json');
-const RESOURCE_MANIFEST_VERSION = 12;
+const RESOURCE_MANIFEST_VERSION = 13;
 const REQUIREMENTS_MACOS_BUILD = path.join(__dirname, '..', 'requirements-macos-build.txt');
 const REQUIREMENTS_WINDOWS_BUILD = path.join(__dirname, '..', 'requirements-windows-build.txt');
 const REQUIREMENTS_LINUX_BUILD = path.join(__dirname, '..', 'requirements-linux-build.txt');
@@ -322,10 +322,6 @@ function buildResourceManifest() {
       speakrsToolchain: hashString(readTextOrEmpty(path.join(SPEAKRS_CLI_DIR, 'rust-toolchain.toml'))),
       speakrsSources: buildDirectoryManifest(
         path.join(SPEAKRS_CLI_DIR, 'src'),
-        SPEAKRS_CLI_DIR
-      ),
-      speakrsVendor: buildDirectoryManifest(
-        path.join(SPEAKRS_CLI_DIR, 'vendor'),
         SPEAKRS_CLI_DIR
       ),
       speakrsMacOSDeploymentTarget: IS_MAC ? SPEAKRS_MACOS_DEPLOYMENT_TARGET : null,

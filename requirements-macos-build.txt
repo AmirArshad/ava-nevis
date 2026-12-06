@@ -18,14 +18,14 @@ pyobjc-framework-Quartz==13.1
 mlx-whisper==0.4.3
 # Pinned for reproducibility; used by mlx_whisper.timing (word timestamps).
 scipy==1.18.1
-filelock==4.3.2
+filelock==4.3.3
 cffi==2.1.1
 pycparser==3.12
 tiktoken==0.14.0
-regex==2026.11.30
+regex==2026.12.2
 requests==2.34.2
 charset-normalizer==3.5.3
-idna==3.20
+idna==3.21
 # 2.8.0 fixes CVE-2026-97687/97688/97689 reported by the Mac build audit.
 urllib3==2.8.0
 certifi==2026.11.20

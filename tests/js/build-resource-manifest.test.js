@@ -198,7 +198,7 @@ test('manifestsMatch detects Swift source changes through the resource manifest'
 test('buildResourceManifest tracks pinned packaged dependency requirements', () => {
   const manifest = buildResourceManifest();
 
-  assert.equal(manifest.version, 12);
+  assert.equal(manifest.version, 13);
   assert.equal(typeof manifest.inputs.requirementsMacosBuild, 'string');
   assert.equal(typeof manifest.inputs.requirementsWindowsBuild, 'string');
   assert.equal(typeof manifest.inputs.requirementsLinuxBuild, 'string');
@@ -370,11 +370,16 @@ test('macOS helper entitlement parser requires inherit entitlement', () => {
 });
 
 
-test('resource manifest tracks the vendored Speakrs dependency patch', () => {
+test('resource manifest tracks Speakrs manifest and source inputs without vendored patch', () => {
   const manifest = buildResourceManifest();
-  assert.ok(manifest.inputs.speakrsVendor.some((entry) => entry.path === 'vendor/ndarray-npy/src/npz.rs'));
+  assert.equal(Object.hasOwn(manifest.inputs, 'speakrsVendor'), false);
+  assert.equal(typeof manifest.inputs.speakrsCargoToml, 'string');
+  assert.equal(manifest.inputs.speakrsCargoToml.length, 64);
+  assert.equal(typeof manifest.inputs.speakrsCargoLock, 'string');
+  assert.equal(manifest.inputs.speakrsCargoLock.length, 64);
+  assert.ok(manifest.inputs.speakrsSources.some((entry) => entry.path === 'src/main.rs'));
   const changed = structuredClone(manifest);
-  changed.inputs.speakrsVendor[0].sha256 = 'changed';
+  changed.inputs.speakrsCargoLock = 'changed';
   assert.equal(manifestsMatch(manifest, changed), false);
 });
 

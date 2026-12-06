@@ -405,6 +405,20 @@ dependencies = [
 [[package]]
 name = "ndarray-npy"
 version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "58e8a348bca0075000d999d750420d74434fd0d3e0993b456554f885e7657a11"
+dependencies = [
+ "byteorder",
+ "ndarray",
+ "num-traits",
+ "py_literal",
+]
+
+[[package]]
+name = "ndarray-npy"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "84837594eaa52f524d213d41130e52afe5a3896ea5a57468205a359f252f3e09"
 dependencies = [
  "byteorder",
  "ndarray",
@@ -657,9 +671,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "portable-atomic"
@@ -853,7 +867,7 @@ dependencies = [
  "kodama",
  "libloading",
  "ndarray",
- "ndarray-npy",
+ "ndarray-npy 0.10.0",
  "objc2",
  "objc2-core-ml",
  "objc2-foundation",
@@ -874,7 +888,7 @@ name = "speakrs-cli"
 version = "0.1.0"
 dependencies = [
  "ndarray",
- "ndarray-npy",
+ "ndarray-npy 0.11.0",
  "serde",
  "serde_json",
  "speakrs",

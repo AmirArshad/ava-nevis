@@ -25,17 +25,12 @@ speakrs = { version = "=0.8.1", default-features = false, features = [] }
 
 [dev-dependencies]
 ndarray = "0.17"
-ndarray-npy = "0.10"
+ndarray-npy = "0.11"
 
 [profile.release]
 lto = true
 codegen-units = 1
 strip = true
-
-# Temporary upstream compatibility patch: ndarray-npy 0.10 pins vulnerable zip 6.
-# Remove once ndarray-npy supports a RustSec-2026-0429 fixed zip release.
-[patch.crates-io]
-ndarray-npy = { path = "vendor/ndarray-npy" }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("ci-cpu-smoke"))'] }

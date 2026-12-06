@@ -10,10 +10,10 @@
     },
     "darwin": {
       "label": "shaka-project/static-ffmpeg-binaries ffmpeg n8.1.2 arm64",
-      "downloadUrl": "https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-1/ffmpeg-osx-arm64",
-      "sha256": "e7b9fcd97f95f333512d6e8b8ac24d9dbc08f189f36047695499bd7b57214b22",
+      "downloadUrl": "https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-2/ffmpeg-osx-arm64",
+      "sha256": "bae78d9849a6e99eadcc83872f4de68adbd149d0847290bbada612d25c12f15e",
       "requiredArch": "arm64",
-      "buildRelease": "n8.1.2-1",
+      "buildRelease": "n8.1.2-2",
       "buildRepository": "https://github.com/shaka-project/static-ffmpeg-binaries",
       "buildWorkflow": "https://github.com/shaka-project/static-ffmpeg-binaries/blob/main/.github/workflows/build.yml",
       "staticLinkedComponents": {
@@ -29,10 +29,10 @@
     },
     "linux": {
       "label": "shaka-project/static-ffmpeg-binaries ffmpeg n8.1.2 x64",
-      "downloadUrl": "https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-1/ffmpeg-linux-x64",
+      "downloadUrl": "https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-2/ffmpeg-linux-x64",
       "sha256": "9eac5b2b5076db5ff853a6fa0dcd6b8de7d0cac8481eadda6c47cd935825f1ee",
       "requiredArch": "x64",
-      "buildRelease": "n8.1.2-1",
+      "buildRelease": "n8.1.2-2",
       "buildRepository": "https://github.com/shaka-project/static-ffmpeg-binaries"
     }
   },
