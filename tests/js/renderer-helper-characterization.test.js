@@ -1077,3 +1077,34 @@ test('clearing Chat scope blocks competing updates and preserves a draft until t
   assert.deepEqual(updates, [['t1', scope]]);
   assert.deepEqual(submissions, [['A general question', scope]]);
 });
+
+test('Speaker setup UX surfaces, progress controls, and recording banners are wired cleanly', () => {
+  const html = readUtf8(INDEX_HTML);
+  const css = readUtf8(STYLES_CSS);
+  const appSource = readAppSource();
+
+  for (const elementId of [
+    'home-diarization-progress',
+    'home-diarization-progress-bar',
+    'home-diarization-progress-text',
+    'home-cancel-diarization-btn',
+    'diarization-addon-card',
+  ]) {
+    assert.ok(html.includes(`id="${elementId}"`), `expected #${elementId} in index.html`);
+  }
+
+  for (const selector of [
+    '.home-diarization-progress',
+    '.diarization-setup-prompt.is-error',
+    '.recording-speaker-banner',
+    '.recording-speaker-banner.is-hint',
+    '.recording-speaker-banner.is-error',
+  ]) {
+    assert.ok(css.includes(selector), `expected ${selector} in styles.css`);
+  }
+
+  assert.match(appSource, /function openSettingsAtDiarizationAddon\(\)/);
+  assert.match(appSource, /getDiarizationDownloadConsentMessage/);
+  assert.match(appSource, /buildRecordingSpeakerSetupGuidance/);
+  assert.match(appSource, /homeCancelDiarizationBtn\.addEventListener\('click', cancelDiarizationSetup\)/);
+});
