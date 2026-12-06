@@ -36,9 +36,11 @@ test('notices and model catalog agree on official and legacy summary runtime lic
   const catalog = fs.readFileSync(path.join(repoRoot, 'docs', 'development', 'LOCAL_AI_MODEL_CATALOG.md'), 'utf8');
   for (const document of [notices, catalog]) {
     assert.match(document, /ggml-org\/llama\.cpp/);
-    assert.match(document, /official [^\n]*`b12631`/i);
-    assert.match(document, /`cudart-llama-b12631-bin-ubuntu-cuda-12\.8-x64\.tar\.gz`/);
+    assert.match(document, /official [^\n]*`b13023`/i);
+    assert.match(document, /`cudart-llama-b13023-bin-ubuntu-cuda-12\.8-x64\.tar\.gz`/);
+    assert.match(document, /`cudart-llama-b13023-bin-ubuntu-cuda-13\.5-x64\.tar\.gz`/);
     assert.match(document, /`cudart-llama-bin-win-cuda-12\.4-x64\.zip`/);
+    assert.match(document, /`cudart-llama-bin-win-cuda-13\.5-x64\.zip`/);
     assert.match(document, /NVIDIA CUDA Toolkit EULA/);
   }
   assert.match(notices, /ai-dock\/llama\.cpp-cuda[^\n]*legacy Linux Qwen3\.5[^\n]*`v0\.3\.0`/);

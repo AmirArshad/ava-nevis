@@ -52,13 +52,20 @@ on a supported runtime.
 Catalog models with pinned artifacts can use setup, Summaries, and Chat on
 supported platforms (`win32/x64`, `darwin/arm64`, `linux/x64`) after local
 device and runtime checks. Maintainer hardware results record which
-configurations have been tested. Unified stock `llama.cpp` `b12631` runtime
-artifacts (`B12631_SUMMARY_RUNTIME_ARTIFACTS` in `src/ai-addon-state.js`) back
-Inkling 2 Mini, Bonsai 2 (`9B` `Q2_0`), Bonsai 2.5 (`27B` `Q2_0`), macOS and Linux Gemma 4, and v3.2 peer models; the
-audited Linux CUDA 12.8 `b12631` archive has no `libnccl.so.2` dependency and
-pins `libcudart.so.12`, `libcublas.so.12`, and `libcublasLt.so.12` from the
-official `cudart` archive while preserving the legacy NCCL validator path for
-older runtimes.
+configurations have been tested. Unified stock `llama.cpp` `b13023` runtime
+artifacts (`B13023_SUMMARY_RUNTIME_ARTIFACTS` in `src/ai-addon-state.js`,
+defaulting to CUDA 12 on Windows/Linux and Metal on macOS, alongside pinned
+CUDA 13.5 entries in `SUMMARY_RUNTIME_CUDA13_ARTIFACTS`) back Inkling 2 Mini,
+Bonsai 2 (`9B` `Q2_0`), Bonsai 2.5 (`27B` `Q2_0`), Windows, macOS, and Linux Gemma 4, and
+v3.2 peer models; the audited Linux `b13023` CUDA 12.8 (`libcudart.so.12`,
+`libcublas.so.12`, `libcublasLt.so.12`) and CUDA 13.5 (`libcudart.so.13`,
+`libcublas.so.13`, `libcublasLt.so.13`) archives have no `libnccl.so.2`
+dependency and pin runtime libraries from the official `cudart` archives.
+Legacy `b9173`/`v0.3.0` (Qwen3.5) and `b12631` runtime lookup continuity
+(`LEGACY_SUMMARY_RUNTIME_IDS`, `getSummaryRuntimeById`, and
+`checkSummaryRuntimeCache` fallback) keeps existing installs working without
+forced re-downloads while preserving the legacy NCCL validator path for
+`ai-dock v0.3.0`.
 
 **Check this device** reads the local machine before download. It probes current
 free GPU memory where the NVIDIA device can be identified (using a 10 s

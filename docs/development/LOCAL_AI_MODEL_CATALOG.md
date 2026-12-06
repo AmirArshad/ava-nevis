@@ -64,12 +64,12 @@ The catalog is organized into three hardware tiers (`Compact`, `Balanced`, and
   16,564,259,744 bytes), and `inkling-2-mini` (`IQ4_NL`, 17,627,940,768 bytes).
 
 Bonsai 2 (`9B` — the smallest tier available upstream; Bonsai 2.5 shipped at `27B`
-only) and Bonsai 2.5 (`27B`) use stock `Q2_0` on upstream `llama.cpp b12631`
-(while `PTQ1_0`, `PQ2_0`, and `-mtp` speculative variants target the custom
+only) and Bonsai 2.5 (`27B`) use stock `Q2_0` on upstream `llama.cpp` `b13023`
+(upgraded from `b12631`; while `PTQ1_0`, `PQ2_0`, and `-mtp` speculative variants target the custom
 `PrismML-Eng/llama.cpp` fork). Both Bonsai models (`2 9B` and `2.5 27B`) and
 `qwen3.8-27b` pass `--reasoning off`,
 `--reasoning-effort none`, and `--reasoning-budget 0` to preserve output tokens
-for structured responses, whereas `inkling-2-mini` on `b12631` passes
+for structured responses, whereas `inkling-2-mini` on `b13023` passes
 `--reasoning auto`, `--reasoning-effort minimal`, and `--reasoning-budget 256`
 (with `[Start thinking]...[End thinking]` output stripping).
 The catalog uses text weights with a 32,768-token context window. Memory tiers
@@ -81,23 +81,28 @@ measured `b12631` Metal 32k peak RSS floor (`10,332,700,672` B / `9.62 GiB` in
 [qualification record](V3_2_QUALIFICATION.md) lists verified pins,
 measurements and platform checks.
 
-Gemma 4 E4B and 12B use official `ggml-org/llama.cpp` `b12631` on macOS
-arm64 Metal, Windows x64 CUDA 12.4, and Linux x64 CUDA 12.8. Windows 11
+Gemma 4 E4B and 12B use official `ggml-org/llama.cpp` `b13023` on macOS
+arm64 Metal, Windows x64 CUDA 12.4, and Linux x64 CUDA 12.8 (with CUDA 13.5
+entries registered in `SUMMARY_RUNTIME_CUDA13_ARTIFACTS`). Windows 11
 RTX 4070 32k runtime comparisons and their limits are recorded in the
 [qualification record](V3_2_QUALIFICATION.md).
 Bonsai 2 (`9B`), Bonsai 2.5 (`27B`), Ministral 3 14B, Gemma 4 26B-A4B, Qwen 3.8 27B, and
-Inkling 2 Mini share the official `b12631` runtime across Windows, macOS, and
-Linux. Qwen3.5 retains its qualified runtime pins (`b9173` on Windows/macOS,
-ai-dock `v0.3.0` on Linux) for zero-redownload continuity while the library
-shares each runtime version among compatible models. Existing private runtimes
-remain readable until verified adoption. Check the hardware results and
-remaining gates in the [v3.1 qualification record](V3_1_QUALIFICATION.md) and
-[v3.2 qualification record](V3_2_QUALIFICATION.md).
+Inkling 2 Mini share the official `b13023` runtime across Windows, macOS, and
+Linux. Existing `b12631` shared runtime installations remain registered
+(`B12631_SUMMARY_RUNTIME_ARTIFACTS`, `LEGACY_SUMMARY_RUNTIME_IDS`,
+`getSummaryRuntimeById`) and accepted by `checkSummaryRuntimeCache` (with full
+pinned SHA-256 verification) so users upgrading from `v0.4.1` are not forced to
+re-download `b13023`, and Qwen3.5 retains its qualified runtime pins (`b9173` on
+Windows/macOS, ai-dock `v0.3.0` on Linux) for zero-redownload continuity while
+the library shares each runtime version among compatible models. Existing
+private runtimes remain readable until verified adoption. Check the hardware
+results and remaining gates in the [v3.1 qualification record](V3_1_QUALIFICATION.md)
+and [v3.2 qualification record](V3_2_QUALIFICATION.md).
 
 Inkling 2 Mini uses the official ggml-org `IQ4_NL` pin and is wired to the
-shared `b12631` runtime (20 commits ahead of the loop-layer scale fix
-`690b87d8`) with 32,768-token context, bounded minimal-reasoning `b12631`
-settings (`--reasoning auto`, `--reasoning-effort minimal`,
+shared `b13023` runtime (upgraded from `b12631`, which was 20 commits ahead of
+the loop-layer scale fix `690b87d8`) with 32,768-token context, bounded
+minimal-reasoning settings (`--reasoning auto`, `--reasoning-effort minimal`,
 `--reasoning-budget 256`), `check_summary_language` reasoning-budget token
 headroom (`96 + min(reasoningBudget, 512)`), and truncated single-line CLI
 prompt-echo stripping (`17.88 GiB` peak RSS verified on Apple Silicon M4 Pro
@@ -114,17 +119,34 @@ CUDA 12.8 amd64 release paired with the pinned NVIDIA CUDA runtime and NCCL
 wheels. The NCCL wheel is used only by the legacy Linux Qwen3.5 summary
 runtime and carries the NVIDIA Software License Agreement at
 `nvidia/nccl/lib/LICENSE.txt`. The Linux Gemma 4 and v3.2 shared
-summary lane uses `llama-cpp-b12631-linux-x64-cuda-12.8`: official
-`ggml-org/llama.cpp` `b12631` Ubuntu CUDA 12.8 x64 paired with its official
-`cudart-llama-b12631-bin-ubuntu-cuda-12.8-x64.tar.gz` archive (`libcudart.so.12`,
-`libcublas.so.12`, `libcublasLt.so.12`; no NCCL dependency). The Windows
-`b12631` candidate pairs with `cudart-llama-bin-win-cuda-12.4-x64.zip`.
-Both official CUDA archives are covered by the
+summary lane uses `llama-cpp-b13023-linux-x64-cuda-12.8`: official
+`ggml-org/llama.cpp` `b13023` Ubuntu CUDA 12.8 x64 paired with its official
+`cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64.tar.gz` archive (`libcudart.so.12`,
+`libcublas.so.12`, `libcublasLt.so.12`; no NCCL dependency), alongside the
+structured CUDA 13.5 entry `llama-cpp-b13023-linux-x64-cuda-13.5`
+(`SUMMARY_RUNTIME_CUDA13_ARTIFACTS`) paired with
+`cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64.tar.gz` (`libcudart.so.13`,
+`libcublas.so.13`, `libcublasLt.so.13`; no NCCL dependency). The Windows
+`b13023` runtime pairs with `cudart-llama-bin-win-cuda-12.4-x64.zip` (default)
+and `cudart-llama-bin-win-cuda-13.5-x64.zip` (`SUMMARY_RUNTIME_CUDA13_ARTIFACTS`).
+Legacy `b12631` runtime pins remain registered in `B12631_SUMMARY_RUNTIME_ARTIFACTS`
+/ `LEGACY_SUMMARY_RUNTIME_IDS` for existing-install continuity.
+All official CUDA archives are covered by the
 [NVIDIA CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html).
 The release archives, wheel sizes, SHA-256 values, extracted regular-file pins,
 and license links live in `src/ai-addon-state.js` and the v2.9 / v3.1 / v3.2
 qualification records. Linux requires managed CUDA 12 admission and local
 artifact verification before setup or compute.
+
+### v0.5.0 Runtime and Model Catalog Assessment (2026-12-06)
+
+- **`llama.cpp` `b13023` (Accept — CUDA 12 default + CUDA 13.5 cataloged):** Published `2026-12-05T22:51:14Z` at commit `7258196bf3df9cd7d78e8a00111f5412cf8c55da` (16 commits ahead of `b13007`; release `https://github.com/ggml-org/llama.cpp/releases/tag/b13023`). Unified default artifacts (`B13023_SUMMARY_RUNTIME_ARTIFACTS`): `llama-cpp-b13023-win32-x64-cuda-12.4` (`llama-b13023-bin-win-cuda-12.4-x64.zip` `375,825,095` B / expanded `877,344,029` B + `cudart-llama-bin-win-cuda-12.4-x64.zip` `391,443,627` B / expanded `574,138,880` B), `llama-cpp-b13023-darwin-arm64-metal` (`llama-b13023-bin-macos-arm64.tar.gz` `17,087,465` B / expanded `44,147,094` B), and `llama-cpp-b13023-linux-x64-cuda-12.8` (`llama-b13023-bin-ubuntu-cuda-12.8-x64.tar.gz` `229,947,602` B / expanded `293,707,678` B + `cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64.tar.gz` `594,373,365` B / expanded `868,893,264` B; no NCCL dependency). Structured CUDA 13.5 artifacts (`SUMMARY_RUNTIME_CUDA13_ARTIFACTS`): `llama-cpp-b13023-win32-x64-cuda-13.5` (`llama-b13023-bin-win-cuda-13.5-x64.zip` `234,970,348` B / expanded `293,111,581` B, trimmed core binaries+DLLs `280,256,512` B / `280 MB` vs `864,488,960` B / `864 MB` for CUDA 12.4 for Store bundling planning + `cudart-llama-bin-win-cuda-13.5-x64.zip` `426,314,199` B / expanded `554,866,512` B) and `llama-cpp-b13023-linux-x64-cuda-13.5` (`llama-b13023-bin-ubuntu-cuda-13.5-x64.tar.gz` `233,870,844` B / expanded `304,874,262` B + `cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64.tar.gz` `444,080,290` B / expanded `609,742,080` B; no NCCL dependency). Live CachyOS x86_64 + RTX 4070 (driver `620.85.02`, CUDA UMD `13.5`) hardware smoke passed on both `llama-b13023-bin-ubuntu-cuda-12.8-x64` and `llama-b13023-bin-ubuntu-cuda-13.5-x64` (`llama-cli --version` = `1.1.1-dev (build 13023, commit 7258196bf)`, `llama-cli --list-devices` = `CUDA0: NVIDIA GeForce RTX 4070`, `llama-server --version` OK, zero missing `ldd` deps, zero `libnccl.so.2`, all required CLI/server flags verified). Legacy `b9173`/`v0.3.0` (Qwen3.5) and `b12631` (`B12631_SUMMARY_RUNTIME_ARTIFACTS` / `LEGACY_SUMMARY_RUNTIME_IDS` / `getSummaryRuntimeById` / `checkSummaryRuntimeCache`) continuity is preserved.
+- **`ctranslate2==4.9.2` & direct CUDA 12 wheel pins (Hold `cu12` pins):** `ctranslate2 4.9.2` links CUDA 12 (`cublas64_12.dll` / `libcublas.so.12`) + cuDNN 9 (`cudnn64_9.dll` / `libcudnn.so.9`) with no CUDA 13 ABI/wheels; `nvidia-cublas-cu12 12.9.3.13` ships Linux wheels only (no `win_amd64` wheel), so `12.9.2.10` stays pinned across `windows-cuda.lock.json`, `linux-cuda-runtime-catalog.js`, and Parakeet locks for cross-platform parity; cuDNN refresh is deferred pending Windows + Linux hardware qualification.
+- **Parakeet runtime locks (`build/parakeet/*.lock.json`) — Hold `onnxruntime-gpu 1.23.2` & `parakeet-mlx 0.5.2`:** `onnxruntime-gpu 1.27.0–1.32.0` switched from CUDA 12 to CUDA 13 (`nvidia-cuda-runtime~=13.0`, `nvidia-cudnn-cu13~=9.0`), making `1.32.0` incompatible with AvaNevis's `cudaMajor: 12` stack; `onnx-asr 0.12.0` (already latest) excludes `1.24.1`, `1.25.*`, and `1.26.0`, so `1.23.2` remains the qualified CUDA 12 pin. `parakeet-mlx 0.8.0` has identical dependencies to `0.5.2` and is deferred until Apple Silicon hardware verification.
+- **`ggml-org/Inkling-2-Mini-GGUF` commit `0bdc5806` (Hold existing `e8a2cecf` pin):** `Inkling-2-Mini-IQ4_NL.gguf` is byte-identical (`17,627,940,768` B, SHA-256 `cbdf3fa9...`). Commits `669396b9` and `0bdc5806` only added `Inkling-2-Mini-NVFP4.gguf` and updated `README.md`/`.gitattributes`. Switching to `NVFP4` is deferred pending cross-backend GPU kernel qualification.
+- **`ggml-org/Qwen4-35B-A3B-GGUF` (Defer):** Apache-2.0 (`d41263c4`), `qwen4exp`/`qwen4_moe` (35B MoE, 3B active + 20B PLE n-gram = 55.5B params, 1M context, thinking on by default), shipped as 3 sharded GGUFs totaling `32.90 GB` (`Q4_K_M`) / `27.86 GB` (`Q2_K`) — ~1.9–2.3× larger than existing High-Capability peers (`14.6–17.6 GB`) and requires multi-shard download support plus 32–48 GB+ memory / `--lazy-mode auto` qualification.
+- **`ggml-org/Qwen3.8-Flash-Next-GGUF` (Reject / Defer):** Non-Apache `qwen-community-1.0` license (>100M MAU / $20M commercial clause), experimental `qwen4exp` 125B MoE (6B active + 51B n-gram = 176.9B params), 2-shard `IQ4_NL` is `102.05 GB` (`Q2_K` `83.13 GB`), requiring 128 GB+ unified memory.
+- **`parakeet-tdt-0.6b-v3` (Defer to `v0.6.0` / qualified candidate):** `cc-by-4.0`, 25 European languages; `istupakov/parakeet-tdt-0.6b-v3-onnx` (`8f23f0c0`, int8 `670.6 MB`, fp32 `2.55 GB`) and `mlx-community/parakeet-tdt-0.6b-v3` (`ed2b7e8c`, `2.51 GB`), supported by `onnx-asr 0.12.0` and `parakeet-mlx 0.8.0`. Deferred past `v0.5.0` Store packaging scope until multi-platform UI/IPC/hardware qualification.
 
 ## Runtime Cache Locations
 
@@ -172,8 +194,8 @@ inference smoke record.
 
 ## Updating llama.cpp Runtime Pins
 
-1. Update `PINNED_LLAMA_CPP_RUNTIME` (and model-specific runtime entries) in `src/ai-addon-state.js` with the release tag and commit.
-2. Update every platform entry in `SUMMARY_RUNTIME_ARTIFACTS`.
+1. Update `PINNED_LLAMA_CPP_RUNTIME` / `UNIFIED_LLAMA_CPP_RUNTIME` (and model-specific runtime entries) in `src/ai-addon-state.js` with the release tag and commit.
+2. Update every platform entry in `B13023_SUMMARY_RUNTIME_ARTIFACTS` / `SUMMARY_RUNTIME_CUDA13_ARTIFACTS` (and legacy `SUMMARY_RUNTIME_ARTIFACTS` where applicable).
 3. Include all runtime archives needed for the platform, including CUDA dependency archives when required.
 4. Keep runtime archive URLs under trusted release hosts covered by the setup download host allowlist; setup rejects unallowed hosts even when SHA-256 metadata exists.
 5. Keep `executableName` (`llama-cli`) and `serverExecutableName` (`llama-server`) aligned with the extracted layout under `ai-addons/runtimes/llama-cpp/<runtime-id>/extract/` so Windows DLLs, Linux `.so` libraries, and macOS dylibs remain beside the executables. Shared runtimes are reused across models pinned to the same runtime ID.
