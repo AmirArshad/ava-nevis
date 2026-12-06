@@ -13,12 +13,10 @@ const CHECKSUM_TARGET_SHA256 = 'a0700a1b17cb3f2328437cbc70a3ac543fab2c1e7d1d8014
 
 const {
   AI_ADDON_PROGRESS_CHANNEL,
-  buildDiarizationDependencyInstallArgs,
   checkAiAddonSetupStatus,
-  checkDiarizationDependencyCache,
-  checkMacOSCompilerToolchain,
   checkSummaryModelCache,
   checkSummaryRuntimeCache,
+  cleanupLegacyDiarizationArtifacts,
   createAiAddonProgressEvent,
   downloadFile,
   downloadHuggingFaceSummaryArtifact,
@@ -35,16 +33,12 @@ const {
   removeSummaryModel,
   setupDiarizationAddon,
   setupSummaryModel,
-  summarizePipProgress,
   validateSummaryModel,
-  getDiarizationTokenStatus,
 } = require('../../src/ai-addon-setup');
 const { TOKEN_KEYS, getTokenPath } = require('../../src/ai-addon-token-store');
 const {
   DEFAULT_SUMMARY_MODEL_ID,
-  PYANNOTE_DIARIZATION_MODEL_ID,
   SPEAKRS_DIARIZATION_MODEL_ID,
-  getDiarizationDependencyArtifactForPlatform,
   getSummaryArtifactForPlatform: getRawSummaryArtifactForPlatform,
   getSummaryRuntimeArtifactForPlatform,
 } = require('../../src/ai-addon-state');
@@ -57,7 +51,6 @@ function getSummaryArtifactForPlatform(modelId, platform, arch, catalog) {
 const {
   resolveDiarizationSetupTarget,
   uninstallSpeakrsLocalState,
-  uninstallPyannoteLocalState,
 } = require('../../src/ai-addon/diarization-setup');
 
 const SPEAKRS_TEST_BYTES = Buffer.from('speakrs-pack-bytes');
@@ -234,34 +227,6 @@ function createMemoryZip(entries) {
   };
 }
 
-function createSourceArtifactDownloader(fsModule) {
-  return async ({ url, destinationPath }) => {
-    if (url.endsWith('julius-0.2.7.tar.gz')) {
-      fsModule.writeFileSync(destinationPath, Buffer.from('mock julius source artifact'));
-      return;
-    }
-    fsModule.writeFileSync(destinationPath, Buffer.from(String(url)));
-  };
-}
-
-function createCatalogWithMockDiarizationSourceArtifact(platformKey = 'win32-x64') {
-  const [platform, arch] = platformKey.split('-');
-  const artifact = JSON.parse(JSON.stringify(getDiarizationDependencyArtifactForPlatform(platform, arch)));
-  artifact.pip.sourceArtifacts = artifact.pip.sourceArtifacts.map((sourceArtifact) => ({
-    ...sourceArtifact,
-    sha256: '196a4a6677ffcdfe7c3b1a4db8bc805647cef61137a2e67d0540f774523d6278',
-  }));
-  return {
-    version: 1,
-    diarization: {
-      defaultModelId: 'pyannote/speaker-diarization-community-1',
-      dependencyArtifacts: { [platformKey]: artifact },
-      models: [{ id: 'pyannote/speaker-diarization-community-1', runtime: { modelRef: 'pyannote/speaker-diarization-community-1' } }],
-    },
-    summary: { defaultModelId: 'summary-model', runtimeArtifacts: {}, models: [{ id: 'summary-model' }] },
-  };
-}
-
 function createSafeStorage() {
   return {
     getSelectedStorageBackend: () => 'gnome_libsecret',
@@ -383,20 +348,6 @@ function createCatalogWithPinnedSummaryArtifact({ sha256 = CHECKSUM_TARGET_SHA25
   };
 }
 
-async function stubDiarizationDependencyInstaller({ targetDir, artifact }) {
-  assert.ok(targetDir.includes(path.join('dependencies', 'diarization')));
-  assert.ok(artifact.id === 'pyannote-audio-4.0.7-win32-x64-cuda-12.6' || artifact.id === 'pyannote-audio-4.0.7-darwin-arm64-mps');
-}
-
-async function stubAnyDiarizationDependencyInstaller({ targetDir }) {
-  assert.ok(targetDir.includes(path.join('dependencies', 'diarization')));
-}
-
-async function stubAvailableToolchain({ platform }) {
-  assert.equal(platform, 'darwin');
-  return { available: true };
-}
-
 test('progress events redact known sensitive fields and token-looking values', () => {
   const event = createAiAddonProgressEvent({
     feature: 'summary',
@@ -447,8 +398,8 @@ test('download URL validation allows configured HTTPS hosts and expected redirec
   assert.equal(isAllowedDownloadUrl('https://cas-server.xethub.hf.co/reconstruction/model.gguf'), true);
   assert.equal(isAllowedDownloadUrl('https://transfer.xethub.hf.co/xorbs/model.gguf'), true);
   assert.equal(isAllowedDownloadUrl('https://cdn-lfs.huggingface.co/repos/model.gguf'), true);
-  assert.equal(isAllowedDownloadUrl('https://pypi.org/simple'), true);
-  assert.equal(isAllowedDownloadUrl('https://download.pytorch.org/whl/cu126'), true);
+  assert.equal(isAllowedDownloadUrl('https://pypi.org/simple'), false);
+  assert.equal(isAllowedDownloadUrl('https://download.pytorch.org/whl/cu126'), false);
   assert.equal(isAllowedDownloadUrl('https://files.pythonhosted.org/packages/example.whl'), true);
   assert.equal(isAllowedDownloadUrl('http://github.com/ggml-org/llama.cpp/releases/download/b9173/runtime.zip'), false);
   assert.equal(isAllowedDownloadUrl('https://example.test/model.gguf'), false);
@@ -977,24 +928,25 @@ test('tar.gz extraction rejects unsafe archive entries before extracting', async
   );
 });
 
-test('check status includes token and summary cache state without exposing token values', async () => {
+test('check status normalizes legacy diarization manifests and includes summary cache state without exposing token values', async () => {
   const fsModule = createMemoryFs();
-  const safeStorage = createSafeStorage();
   const userDataDir = '/tmp/AvaNevis';
   fsModule.writeFileSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace), Buffer.from('v11encrypted:hf_secret'));
   fsModule.writeFileSync(path.join(userDataDir, 'ai-addons', 'manifest.json'), JSON.stringify({
-    features: { diarization: { status: 'needsAccount', modelId: PYANNOTE_DIARIZATION_MODEL_ID } },
+    features: { diarization: { status: 'needsAccount', engine: 'pyannote', modelId: 'pyannote/speaker-diarization-community-1' } },
   }));
 
   const status = await checkAiAddonSetupStatus({
     userDataDir,
     platform: 'win32',
     arch: 'x64',
-    safeStorage,
     fsModule,
   });
 
-  assert.equal(status.features.diarization.tokenStatus.hasToken, true);
+  assert.equal(status.features.diarization.engine, 'speakrs');
+  assert.equal(status.features.diarization.modelId, SPEAKRS_DIARIZATION_MODEL_ID);
+  assert.equal(status.features.diarization.status, 'notConfigured');
+  assert.equal('tokenStatus' in status.features.diarization, false);
   assert.equal(status.features.summary.cache.installed, false);
   assert.equal(status.features.diarization.storage.installedBytes, null);
   assert.equal(status.features.summary.storage.installedBytes, null);
@@ -1009,7 +961,7 @@ test('passive add-on status does not query secure storage availability', async (
   const userDataDir = '/tmp/AvaNevis';
   fsModule.writeFileSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace), Buffer.from('v11encrypted:hf_secret'));
   fsModule.writeFileSync(path.join(userDataDir, 'ai-addons', 'manifest.json'), JSON.stringify({
-    features: { diarization: { status: 'needsAccount', modelId: PYANNOTE_DIARIZATION_MODEL_ID } },
+    features: { diarization: { status: 'notConfigured', engine: 'speakrs', modelId: SPEAKRS_DIARIZATION_MODEL_ID } },
   }));
   let encryptionChecks = 0;
   const safeStorage = {
@@ -1029,8 +981,7 @@ test('passive add-on status does not query secure storage availability', async (
     fsModule,
   });
 
-  assert.equal(status.features.diarization.tokenStatus.hasToken, true);
-  assert.equal(status.features.diarization.tokenStatus.encryptionAvailable, null);
+  assert.equal(status.features.diarization.engine, 'speakrs');
   assert.equal(encryptionChecks, 0);
 });
 
@@ -1045,8 +996,7 @@ test('passive add-on status does not walk storage cache directories', async () =
     userDataDir: '/tmp/AvaNevis',
     platform: 'win32',
     arch: 'x64',
-    engine: 'pyannote',
-    safeStorage: createSafeStorage(),
+    engine: 'speakrs',
     fsModule,
   });
 
@@ -1056,804 +1006,18 @@ test('passive add-on status does not walk storage cache directories', async () =
   fsModule.readdirSync = originalReaddirSync;
 });
 
-test('explicit token status can query secure storage availability', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
-  fsModule.writeFileSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace), Buffer.from('v11encrypted:hf_secret'));
-  let encryptionChecks = 0;
-  const safeStorage = {
-    getSelectedStorageBackend: () => 'gnome_libsecret',
-    isAsyncEncryptionAvailable: async () => {
-      encryptionChecks += 1;
-      return true;
-    },
-    encryptStringAsync: async () => Buffer.from('v11probe'),
-  };
-
-  const status = await getDiarizationTokenStatus({ userDataDir, safeStorage, fsModule });
-
-  assert.equal(status.hasToken, true);
-  assert.equal(status.encryptionAvailable, true);
-  assert.equal(encryptionChecks, 1);
-});
-
-test('ready diarization does not require secure token storage after setup', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
-  fsModule.writeFileSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace), Buffer.from('v11encrypted:hf_secret'));
-  const artifact = getDiarizationDependencyArtifactForPlatform('darwin', 'arm64');
-  const sitePackagesDir = path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', artifact.id, 'site-packages');
-  fsModule.mkdirSync(sitePackagesDir, { recursive: true });
-  fsModule.writeFileSync(
-    path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', artifact.id, 'install.json'),
-    JSON.stringify({
-      artifactId: artifact.id,
-      pythonAbi: 'cp313',
-      requirements: artifact.pip.requirements,
-      sourceArtifacts: artifact.pip.sourceArtifacts.map((sourceArtifact) => ({
-        package: sourceArtifact.package,
-        version: sourceArtifact.version,
-        fileName: sourceArtifact.fileName,
-        sha256: sourceArtifact.sha256,
-      })),
-    }),
-  );
-
-  const manifestPath = path.join(userDataDir, 'ai-addons', 'manifest.json');
-  fsModule.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  fsModule.writeFileSync(manifestPath, JSON.stringify({
-    manifestVersion: 1,
-    features: {
-      diarization: { status: 'ready', modelId: 'pyannote/speaker-diarization-community-1' },
-      summary: { status: 'notConfigured', modelId: 'qwen3.5-9b-q4-k-m' },
-    },
-  }));
-
-  const status = await checkAiAddonSetupStatus({
-    userDataDir,
-    platform: 'darwin',
-    arch: 'arm64',
-    safeStorage: createUnavailableSafeStorage(),
-    fsModule,
-    checkTokenEncryption: true,
-  });
-
-  assert.equal(status.features.diarization.tokenStatus.hasToken, true);
-  assert.equal(status.features.diarization.status, 'ready');
-  assert.equal(status.features.diarization.setupComplete, true);
-});
-
-test('ready diarization can remain complete after stored token is removed', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
-  const artifact = getDiarizationDependencyArtifactForPlatform('darwin', 'arm64');
-  const sitePackagesDir = path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', artifact.id, 'site-packages');
-  fsModule.mkdirSync(sitePackagesDir, { recursive: true });
-  fsModule.writeFileSync(
-    path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', artifact.id, 'install.json'),
-    JSON.stringify({
-      artifactId: artifact.id,
-      pythonAbi: 'cp313',
-      requirements: artifact.pip.requirements,
-      sourceArtifacts: artifact.pip.sourceArtifacts.map((sourceArtifact) => ({
-        package: sourceArtifact.package,
-        version: sourceArtifact.version,
-        fileName: sourceArtifact.fileName,
-        sha256: sourceArtifact.sha256,
-      })),
-    }),
-  );
-
-  const manifestPath = path.join(userDataDir, 'ai-addons', 'manifest.json');
-  fsModule.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  fsModule.writeFileSync(manifestPath, JSON.stringify({
-    manifestVersion: 1,
-    features: {
-      diarization: { status: 'ready', modelId: 'pyannote/speaker-diarization-community-1' },
-      summary: { status: 'notConfigured', modelId: 'qwen3.5-9b-q4-k-m' },
-    },
-  }));
-
-  const status = await checkAiAddonSetupStatus({
-    userDataDir,
-    platform: 'darwin',
-    arch: 'arm64',
-    safeStorage: createUnavailableSafeStorage(),
-    fsModule,
-    checkTokenEncryption: true,
-  });
-
-  assert.equal(status.features.diarization.tokenStatus.hasToken, false);
-  assert.equal(status.features.diarization.status, 'ready');
-  assert.equal(status.features.diarization.setupComplete, true);
-});
-
-test('diarization dependency cache uses managed userData path and pinned requirements', () => {
-  const fsModule = createMemoryFs();
-  const artifact = getDiarizationDependencyArtifactForPlatform('win32', 'x64');
-  const cache = checkDiarizationDependencyCache({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    fsModule,
-  });
-
-  assert.equal(cache.installed, false);
-  assert.equal(cache.partial, false);
-  assert.equal(cache.artifactId, 'pyannote-audio-4.0.7-win32-x64-cuda-12.6');
-  assert.equal(cache.sitePackagesDir, path.join('/tmp/AvaNevis', 'ai-addons', 'dependencies', 'diarization', artifact.id, 'site-packages'));
-  fsModule.mkdirSync(cache.dependencyDir);
-  const partialCache = checkDiarizationDependencyCache({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    fsModule,
-  });
-  assert.equal(partialCache.installed, false);
-  assert.equal(partialCache.partial, true);
-  assert.ok(artifact.pip.requirements.includes('pyannote.audio==4.0.7'));
-  assert.ok(artifact.pip.requirements.includes('torch==2.13.0+cu126'));
-  assert.ok(artifact.pip.requirements.includes('torchvision==0.28.0+cu126'));
-});
-
-test('diarization dependency cache invalidates installs without patched certifi', () => {
-  const fsModule = createMemoryFs();
-  const artifact = getDiarizationDependencyArtifactForPlatform('win32', 'x64');
-  const initialCache = checkDiarizationDependencyCache({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    fsModule,
-  });
-
-  fsModule.mkdirSync(initialCache.sitePackagesDir);
-  fsModule.writeFileSync(initialCache.markerPath, `${JSON.stringify({
-    artifactId: artifact.id,
-    package: artifact.package,
-    version: artifact.version,
-    pythonAbi: 'cp313',
-    requirements: artifact.pip.requirements.filter((requirement) => !requirement.startsWith('certifi==')),
-    sourceArtifacts: artifact.pip.sourceArtifacts.map((sourceArtifact) => ({
-      package: sourceArtifact.package,
-      version: sourceArtifact.version,
-      fileName: sourceArtifact.fileName,
-      sha256: sourceArtifact.sha256,
-    })),
-    installedAt: '2026-05-18T00:00:00.000Z',
-  })}\n`);
-
-  const cache = checkDiarizationDependencyCache({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    fsModule,
-  });
-
-  assert.equal(cache.installed, false);
-  assert.equal(cache.valid, false);
-  assert.equal(cache.partial, true);
-  assert.match(cache.reason, /out of date/i);
-});
-
-test('diarization dependency cache reports a superseded artifact install as out of date', () => {
-  const fsModule = createMemoryFs();
-  const artifact = getDiarizationDependencyArtifactForPlatform('win32', 'x64');
-  const dependencyRoot = path.join('/tmp/AvaNevis', 'ai-addons', 'dependencies', 'diarization');
-  const retiredDir = path.join(dependencyRoot, 'pyannote-audio-0.0.0-win32-x64-retired');
-  fsModule.mkdirSync(path.join(retiredDir, 'site-packages'));
-  fsModule.writeFileSync(path.join(retiredDir, 'install.json'), `${JSON.stringify({
-    artifactId: 'pyannote-audio-0.0.0-win32-x64-retired',
-    requirements: ['pyannote.audio==0.0.0'],
-    installedAt: '2026-01-01T00:00:00.000Z',
-  })}\n`);
-  fsModule.mkdirSync(path.join(dependencyRoot, 'empty-leftover'));
-
-  const cache = checkDiarizationDependencyCache({ userDataDir: '/tmp/AvaNevis', platform: 'win32', arch: 'x64', fsModule });
-  assert.equal(cache.installed, false);
-  assert.equal(cache.valid, false);
-  assert.equal(cache.partial, false);
-  assert.match(cache.reason, /out of date/i);
-
-  fsModule.rmSync(path.join(dependencyRoot, 'pyannote-audio-0.0.0-win32-x64-retired'));
-  const fresh = checkDiarizationDependencyCache({ userDataDir: '/tmp/AvaNevis', platform: 'win32', arch: 'x64', fsModule });
-  assert.match(fresh.reason, /not installed/i);
-  assert.ok(artifact.id);
-});
-
-test('unrelated and failed diarization directories are not obsolete installations', () => {
-  const fsModule = createMemoryFs();
-  const dependencyRoot = path.join('/tmp/AvaNevis', 'ai-addons', 'dependencies', 'diarization');
-  fsModule.mkdirSync(path.join(dependencyRoot, 'unrelated-backup', 'site-packages'));
-  const failedDir = path.join(dependencyRoot, 'pyannote-audio-failed-install');
-  fsModule.mkdirSync(path.join(failedDir, 'site-packages'));
-  fsModule.writeFileSync(path.join(failedDir, 'install.json'), '{');
-  fsModule.mkdirSync(path.join(dependencyRoot, 'pyannote-audio-partial', 'site-packages'));
-  fsModule.writeFileSync(path.join(dependencyRoot, 'pyannote-audio-partial', 'install.json'), `${JSON.stringify({
-    artifactId: 'pyannote-audio-partial',
-    requirements: ['pyannote.audio==0.0.0'],
-  })}\n`);
-
-  const cache = checkDiarizationDependencyCache({ userDataDir: '/tmp/AvaNevis', platform: 'win32', arch: 'x64', fsModule });
-  assert.equal(cache.installed, false);
-  assert.equal(cache.partial, false);
-  assert.match(cache.reason, /not installed/i);
-});
-
-test('macOS diarization dependency cache uses managed MPS artifact', () => {
-  const fsModule = createMemoryFs();
-  const artifact = getDiarizationDependencyArtifactForPlatform('darwin', 'arm64');
-  const cache = checkDiarizationDependencyCache({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'darwin',
-    arch: 'arm64',
-    engine: 'pyannote',
-    fsModule,
-  });
-
-  assert.equal(cache.installed, false);
-  assert.equal(cache.artifactId, 'pyannote-audio-4.0.7-darwin-arm64-mps');
-  assert.equal(cache.sitePackagesDir, path.join('/tmp/AvaNevis', 'ai-addons', 'dependencies', 'diarization', artifact.id, 'site-packages'));
-  assert.ok(artifact.pip.requirements.includes('pyannote.audio==4.0.7'));
-  assert.ok(artifact.pip.requirements.includes('torch==2.13.0'));
-  assert.equal(artifact.pip.requirements.includes('torch==2.13.0+cu126'), false);
-});
-
-test('diarization dependency cache rejects unallowed pip index hosts', () => {
-  const artifact = JSON.parse(JSON.stringify(getDiarizationDependencyArtifactForPlatform('win32', 'x64')));
-  artifact.pip.indexUrl = 'https://example.test/simple';
-  const catalog = {
-    version: 1,
-    diarization: {
-      defaultModelId: 'diarizer',
-      dependencyArtifacts: { 'win32-x64': artifact },
-      models: [{ id: 'diarizer' }],
-    },
-    summary: { defaultModelId: 'summary', runtimeArtifacts: {}, models: [] },
-  };
-
-  const cache = checkDiarizationDependencyCache({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    fsModule: createMemoryFs(),
-    catalog,
-  });
-
-  assert.equal(cache.valid, false);
-  assert.match(cache.reason, /index URL host is not allowed/);
-});
-
-test('diarization dependency installer builds pinned pip target args', () => {
-  const artifact = getDiarizationDependencyArtifactForPlatform('win32', 'x64');
-  const args = buildDiarizationDependencyInstallArgs({ artifact, targetDir: 'deps/site-packages' });
-
-  assert.deepEqual(args.slice(0, 8), ['-m', 'pip', 'install', '--upgrade', '--ignore-installed', '--target', 'deps/site-packages', '--no-warn-script-location']);
-  assert.equal(artifact.pip.allowSourceBuilds, false);
-  assert.ok(args.includes('--index-url'));
-  assert.ok(args.includes('https://pypi.org/simple'));
-  assert.ok(args.includes('--extra-index-url'));
-  assert.ok(args.includes('https://download.pytorch.org/whl/cu126'));
-  assert.equal(args.includes('--only-binary=:all:'), true);
-  assert.equal(args.includes('--no-binary=julius'), false);
-  assert.ok(args.includes('pyannote.audio==4.0.7'));
-  assert.ok(args.includes('torch==2.13.0+cu126'));
-  assert.ok(args.includes('torchvision==0.28.0+cu126'));
-  assert.ok(args.includes('torchaudio==2.11.0+cu126'));
-  assert.equal(args.includes('julius==0.2.7'), true);
-  assert.ok(artifact.pip.sourceArtifacts.some((sourceArtifact) => sourceArtifact.package === 'julius'));
-});
-
-test('diarization dependency installer allows only curated source artifacts', () => {
-  const artifact = JSON.parse(JSON.stringify(getDiarizationDependencyArtifactForPlatform('darwin', 'arm64')));
-  artifact.pip.sourceArtifacts = artifact.pip.sourceArtifacts.map((sourceArtifact) => ({
-    ...sourceArtifact,
-    localPath: `/tmp/${sourceArtifact.fileName}`,
-  }));
-  const args = buildDiarizationDependencyInstallArgs({ artifact, targetDir: 'deps/site-packages' });
-
-  assert.equal(args.includes('--only-binary=:all:'), true);
-  assert.equal(args.includes('--no-binary=julius'), true);
-  assert.equal(args.includes('julius==0.2.7'), false);
-  assert.ok(args.includes('/tmp/julius-0.2.7.tar.gz'));
-});
-
-test('macOS diarization dependency installer builds pinned MPS pip target args', () => {
-  const artifact = getDiarizationDependencyArtifactForPlatform('darwin', 'arm64');
-  const args = buildDiarizationDependencyInstallArgs({ artifact, targetDir: 'deps/site-packages' });
-
-  assert.equal(artifact.pip.allowSourceBuilds, false);
-  assert.ok(args.includes('--index-url'));
-  assert.ok(args.includes('https://pypi.org/simple'));
-  assert.equal(args.includes('--extra-index-url'), false);
-  assert.equal(args.includes('https://download.pytorch.org/whl/cu126'), false);
-  assert.equal(args.includes('--only-binary=:all:'), true);
-  assert.ok(args.includes('pyannote.audio==4.0.7'));
-  assert.ok(args.includes('torch==2.13.0'));
-  assert.ok(args.includes('torchaudio==2.11.0'));
-  assert.ok(args.includes('torchcodec==0.16.0'));
-  assert.equal(args.includes('julius==0.2.7'), true);
-});
-
-test('pip progress summarizer returns non-sensitive install milestones', () => {
-  assert.equal(summarizePipProgress('Collecting pyannote.audio==4.0.7\n'), 'Collecting pyannote.audio==4.0.7');
-  assert.equal(summarizePipProgress('Downloading torch-2.8.0.whl\n'), 'Downloading torch-2.8.0.whl');
-  assert.equal(summarizePipProgress('WARNING only\n'), null);
-});
-
-test('setup diarization stores token securely and writes ready manifest state', async () => {
-  const fsModule = createMemoryFs();
-  const progress = [];
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-  fsModule,
-  catalog: createCatalogWithMockDiarizationSourceArtifact('win32-x64'),
-  downloader: createSourceArtifactDownloader(fsModule),
-    now: () => '2026-05-16T00:00:00Z',
-    emitProgress: (event) => progress.push(event),
-    dependencyInstaller: stubDiarizationDependencyInstaller,
-  });
-
-  assert.equal(status.features.diarization.status, 'ready');
-  assert.equal(status.features.diarization.setupComplete, true);
-  assert.equal(status.features.diarization.dependencyCache.valid, true);
-  assert.equal(progress.at(-1).status, 'ready');
-  assert.equal(JSON.stringify(progress).includes('hf_validtoken123'), false);
-});
-
-test('setup diarization downloads pinned source artifacts before pip install', async () => {
-  const fsModule = createMemoryFs();
-  let installedArtifact = null;
-  let toolchainChecked = false;
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog: createCatalogWithMockDiarizationSourceArtifact('win32-x64'),
-    downloader: createSourceArtifactDownloader(fsModule),
-    dependencyInstaller: async ({ artifact }) => {
-      installedArtifact = artifact;
-    },
-    downloadSourceArtifacts: true,
-    toolchainChecker: async () => {
-      toolchainChecked = true;
-      return { available: true };
-    },
-  });
-
-  assert.equal(status.features.diarization.status, 'ready');
-  assert.equal(toolchainChecked, false);
-  assert.ok(installedArtifact.pip.sourceArtifacts[0].localPath.endsWith('julius-0.2.7.tar.gz'));
-  assert.equal(fsModule.existsSync(installedArtifact.pip.sourceArtifacts[0].localPath), true);
-});
-
-test('macOS curated diarization source artifacts require compiler toolchain', async () => {
-  const fsModule = createMemoryFs();
-  let installCalled = false;
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'darwin',
-    arch: 'arm64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog: createCatalogWithMockDiarizationSourceArtifact('darwin-arm64'),
-    downloader: createSourceArtifactDownloader(fsModule),
-    dependencyInstaller: async () => {
-      installCalled = true;
-    },
-    downloadSourceArtifacts: true,
-    toolchainChecker: async () => ({ available: false }),
-  });
-
-  assert.equal(status.features.diarization.status, 'error');
-  assert.match(status.features.diarization.error, /xcode-select --install/);
-  assert.equal(installCalled, false);
-});
-
-test('setup diarization installs dependencies before runtime validation', async () => {
-  const fsModule = createMemoryFs();
-  const calls = [];
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    dependencyInstaller: async ({ targetDir }) => {
-      calls.push(`install:${targetDir}`);
-    },
-    runtimeValidator: async (payload) => {
-      calls.push(`validate:${payload.dependencyCache.sitePackagesDir}`);
-    },
-  });
-
-  assert.equal(status.features.diarization.status, 'ready');
-  assert.equal(calls.length, 2);
-  assert.match(calls[0], /^install:/);
-  assert.match(calls[1], /^validate:/);
-});
-
-test('setup diarization reports dependency install failures before token validation', async () => {
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-    fsModule: createMemoryFs(),
-    dependencyInstaller: async () => {
-      throw new Error('julius source build failed');
-    },
-    runtimeValidator: async () => {
-      throw new Error('should not run');
-    },
-  });
-
-  assert.equal(status.features.diarization.status, 'error');
-  assert.match(status.features.diarization.error, /julius source build failed/);
-  assert.equal(status.features.diarization.setupComplete, false);
-});
-
-test('macOS diarization setup preflights broad source-build toolchain before pip install', async () => {
-  let installCalled = false;
-  const fsModule = createMemoryFs();
-  const artifact = JSON.parse(JSON.stringify(getDiarizationDependencyArtifactForPlatform('darwin', 'arm64')));
-  artifact.pip.allowSourceBuilds = true;
-  artifact.pip.sourceArtifacts = [];
-  const catalog = {
-    version: 1,
-    diarization: {
-      defaultModelId: 'pyannote/speaker-diarization-community-1',
-      dependencyArtifacts: { 'darwin-arm64': artifact },
-      models: [{ id: 'pyannote/speaker-diarization-community-1', runtime: { modelRef: 'pyannote/speaker-diarization-community-1' } }],
-    },
-    summary: { defaultModelId: 'summary-model', runtimeArtifacts: {}, models: [{ id: 'summary-model' }] },
-  };
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'darwin',
-    arch: 'arm64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog,
-    toolchainChecker: async () => ({ available: false }),
-    dependencyInstaller: async () => {
-      installCalled = true;
-    },
-  });
-
-  assert.equal(status.features.diarization.status, 'error');
-  assert.match(status.features.diarization.error, /xcode-select --install/);
-  assert.equal(installCalled, false);
-});
-
-test('macOS compiler toolchain checker reports xcode-select failure clearly', async () => {
-  const calls = [];
-  const result = await checkMacOSCompilerToolchain({
-    platform: 'darwin',
-    execFileFn(command, args, _options, callback) {
-      calls.push([command, args]);
-      callback(new Error('missing xcode'));
-    },
-  });
-
-  assert.deepEqual(calls, [['xcode-select', ['-p']]]);
-  assert.deepEqual(result, { available: false, reason: 'xcode-select' });
-});
-
-test('compiler toolchain checker is skipped outside macOS', async () => {
-  let called = false;
-  const result = await checkMacOSCompilerToolchain({
-    platform: 'win32',
-    execFileFn() {
-      called = true;
-    },
-  });
-
-  assert.equal(called, false);
-  assert.deepEqual(result, { available: true, skipped: true });
-});
-
-test('setup diarization cancellation cleans managed dependencies', async () => {
-  const fsModule = createMemoryFs();
-  const controller = new AbortController();
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    cancelSignal: controller.signal,
-    dependencyInstaller: async ({ targetDir }) => {
-      fsModule.writeFileSync(path.join(targetDir, 'partial.txt'), 'partial');
-      controller.abort();
-    },
-  });
-
-  assert.equal(status.features.diarization.status, 'notConfigured');
-  assert.equal(status.features.diarization.error, null);
-  assert.ok(fsModule.removed.some((targetPath) => targetPath.includes(path.join('dependencies', 'diarization'))));
-});
-
-test('setup diarization requires token before installing dependencies', async () => {
-  let installCalled = false;
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    safeStorage: createSafeStorage(),
-    fsModule: createMemoryFs(),
-    dependencyInstaller: async () => {
-      installCalled = true;
-    },
-  });
-
-  assert.equal(status.features.diarization.status, 'needsAccount');
-  assert.equal(status.features.diarization.setupComplete, false);
-  assert.equal(installCalled, false);
-});
-
-test('setup diarization reports unavailable secure token storage before installing dependencies', async () => {
-  let installCalled = false;
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createUnavailableSafeStorage(),
-    fsModule: createMemoryFs(),
-    dependencyInstaller: async () => {
-      installCalled = true;
-    },
-  });
-
-  assert.equal(status.features.diarization.status, 'error');
-  assert.match(status.features.diarization.error, /Secure token storage is unavailable/);
-  assert.equal(status.features.diarization.setupComplete, false);
-  assert.equal(installCalled, false);
-});
-
-test('setup diarization runs runtime validation before marking ready', async () => {
-  const validations = [];
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-    fsModule: createMemoryFs(),
-    dependencyInstaller: stubDiarizationDependencyInstaller,
-    runtimeValidator: async (payload) => validations.push(payload),
-  });
-
-  assert.equal(status.features.diarization.status, 'ready');
-  assert.equal(validations.length, 1);
-  assert.equal(validations[0].modelId, 'pyannote/speaker-diarization-community-1');
-  assert.equal(validations[0].modelRef, 'pyannote/speaker-diarization-community-1');
-  assert.equal(validations[0].token, 'hf_validtoken123');
-  assert.equal(validations[0].dependencyCache.valid, true);
-  assert.equal(validations[0].requiredDevice, 'cuda');
-});
-
-test('setup diarization does not decrypt a newly entered token for runtime validation', async () => {
-  const safeStorage = createCountingSafeStorage();
-  const validations = [];
-
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage,
-    fsModule: createMemoryFs(),
-    dependencyInstaller: stubDiarizationDependencyInstaller,
-    runtimeValidator: async (payload) => validations.push(payload),
-  });
-
-  assert.equal(status.features.diarization.status, 'ready');
-  assert.equal(validations.length, 1);
-  assert.equal(validations[0].token, 'hf_validtoken123');
-  assert.equal(safeStorage.counters.encrypt, 1);
-  assert.equal(safeStorage.counters.decrypt, 0);
-});
-
-test('setup diarization decrypts an existing token once for runtime validation', async () => {
-  const fsModule = createMemoryFs();
-  const safeStorage = createCountingSafeStorage();
-  const userDataDir = '/tmp/AvaNevis';
-  fsModule.writeFileSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace), Buffer.from('v11encrypted:hf_validtoken123'));
-  const validations = [];
-
-  const status = await setupDiarizationAddon({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    safeStorage,
-    fsModule,
-    dependencyInstaller: stubDiarizationDependencyInstaller,
-    runtimeValidator: async (payload) => validations.push(payload),
-  });
-
-  assert.equal(status.features.diarization.status, 'ready');
-  assert.equal(validations.length, 1);
-  assert.equal(validations[0].token, 'hf_validtoken123');
-  assert.equal(safeStorage.counters.encrypt, 0);
-  assert.equal(safeStorage.counters.decrypt, 1);
-});
-
-test('setup diarization reports runtime validation failures before first run', async () => {
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-    fsModule: createMemoryFs(),
-    dependencyInstaller: stubDiarizationDependencyInstaller,
-    runtimeValidator: async () => {
-      throw new Error('pyannote.audio is not installed for speaker diarization.');
-    },
-  });
-
-  assert.equal(status.features.diarization.status, 'error');
-  assert.match(status.features.diarization.error, /pyannote\.audio is not installed/);
-  assert.equal(status.features.diarization.setupComplete, false);
-});
-
-test('invalid diarization token keeps setup in needsAccount', async () => {
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: 'not-a-token',
-    safeStorage: createSafeStorage(),
-    fsModule: createMemoryFs(),
-  });
-
-  assert.equal(status.features.diarization.status, 'needsAccount');
-  assert.equal(status.features.diarization.setupComplete, false);
-});
-
-test('macOS diarization setup validates MPS before ready', async () => {
-  const validations = [];
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'darwin',
-    arch: 'arm64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-    fsModule: createMemoryFs(),
-    dependencyInstaller: stubAnyDiarizationDependencyInstaller,
-    toolchainChecker: stubAvailableToolchain,
-    runtimeValidator: async (payload) => validations.push(payload),
-  });
-
-  assert.equal(status.features.diarization.status, 'ready');
-  assert.equal(status.features.diarization.setupComplete, true);
-  assert.equal(status.features.diarization.availability.acceleration, 'mps');
-  assert.equal(validations.length, 1);
-  assert.equal(validations[0].requiredDevice, 'mps');
-  assert.equal(validations[0].modelRef, 'pyannote/speaker-diarization-community-1');
-});
-
-test('macOS diarization setup fails closed when MPS validation fails', async () => {
-  const status = await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'darwin',
-    arch: 'arm64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-    fsModule: createMemoryFs(),
-    dependencyInstaller: stubAnyDiarizationDependencyInstaller,
-    toolchainChecker: stubAvailableToolchain,
-    runtimeValidator: async ({ requiredDevice }) => {
-      assert.equal(requiredDevice, 'mps');
-      throw new Error('Speaker identification on macOS requires PyTorch Metal/MPS acceleration. CPU fallback is disabled.');
-    },
-  });
-
-  assert.equal(status.features.diarization.status, 'error');
-  assert.match(status.features.diarization.error, /Metal\/MPS acceleration/);
-  assert.equal(status.features.diarization.setupComplete, false);
-});
-
 test('Intel macOS diarization setup remains unsupported', async () => {
   const status = await setupDiarizationAddon({
     userDataDir: '/tmp/AvaNevis',
     platform: 'darwin',
     arch: 'x64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
+    engine: 'speakrs',
     fsModule: createMemoryFs(),
   });
 
   assert.equal(status.features.diarization.status, 'unsupported');
   assert.equal(status.features.diarization.setupComplete, false);
   assert.match(status.features.diarization.error, /Apple Silicon/i);
-});
-
-test('remove diarization setup deletes token and managed cache reference', async () => {
-  const fsModule = createMemoryFs();
-  await setupDiarizationAddon({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    dependencyInstaller: stubDiarizationDependencyInstaller,
-  });
-
-  const status = await removeDiarizationSetup({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    safeStorage: createSafeStorage(),
-    fsModule,
-  });
-
-  assert.equal(status.features.diarization.status, 'notConfigured');
-  assert.equal(status.features.diarization.tokenStatus.hasToken, false);
-  assert.ok(fsModule.removed.some((targetPath) => targetPath.includes(path.join('models', 'diarization'))));
-  assert.ok(fsModule.removed.some((targetPath) => targetPath.includes(path.join('dependencies', 'diarization'))));
-});
-
-test('diarization setup removes stale dependency artifact directories', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
-  const artifact = getDiarizationDependencyArtifactForPlatform('win32', 'x64');
-  const staleDependencyDir = path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', 'old-pyannote-artifact');
-  const currentDependencyDir = path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', artifact.id);
-  fsModule.mkdirSync(staleDependencyDir);
-  fsModule.writeFileSync(path.join(staleDependencyDir, 'old.whl'), 'stale');
-
-  await setupDiarizationAddon({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    dependencyInstaller: stubDiarizationDependencyInstaller,
-  });
-
-  assert.ok(fsModule.removed.includes(staleDependencyDir));
-  assert.equal(fsModule.existsSync(currentDependencyDir), true);
 });
 
 test('summary cache validation accepts pinned catalog artifact checksums', async () => {
@@ -2851,12 +2015,10 @@ function createSpeakrsTestCatalog({
   downloadUrl = 'https://github.com/AmirArshad/meeting-transcriber/releases/download/speakrs-test/speakrs-models-test.tar.gz',
 } = {}) {
   const [platform, arch] = platformKey.split('-');
-  const pyannoteArtifact = JSON.parse(JSON.stringify(getDiarizationDependencyArtifactForPlatform(platform, arch)));
   return {
     version: 1,
     diarization: {
       defaultModelId: SPEAKRS_DIARIZATION_MODEL_ID,
-      dependencyArtifacts: { [platformKey]: pyannoteArtifact },
       models: [
         {
           id: SPEAKRS_DIARIZATION_MODEL_ID,
@@ -2919,12 +2081,6 @@ function createSpeakrsTestCatalog({
             ],
           },
         },
-        {
-          id: PYANNOTE_DIARIZATION_MODEL_ID,
-          engine: 'pyannote',
-          tokenRequired: true,
-          runtime: { type: 'python-module', modelRef: PYANNOTE_DIARIZATION_MODEL_ID },
-        },
       ],
     },
     summary: { defaultModelId: 'summary-model', runtimeArtifacts: {}, models: [{ id: 'summary-model' }] },
@@ -2959,25 +2115,25 @@ function createProtectedSiblingFiles(fsModule, userDataDir) {
   return { cudaPip, whisperCache, bundledCli };
 }
 
-test('diarization setup target precedence is explicit request then manifest then catalog default', () => {
+test('diarization setup target resolves Speakrs and rejects non-Speakrs engines', () => {
   const catalog = createSpeakrsTestCatalog();
   const legacyManifest = {
     features: {
       diarization: {
         engine: 'pyannote',
-        modelId: PYANNOTE_DIARIZATION_MODEL_ID,
+        modelId: 'pyannote/speaker-diarization-community-1',
       },
     },
   };
 
   assert.deepEqual(
     resolveDiarizationSetupTarget({ manifest: legacyManifest, catalog }),
-    { engine: 'pyannote', modelId: PYANNOTE_DIARIZATION_MODEL_ID },
+    { engine: 'speakrs', modelId: SPEAKRS_DIARIZATION_MODEL_ID },
   );
   assert.deepEqual(
     resolveDiarizationSetupTarget({
       engine: 'speakrs',
-      modelId: PYANNOTE_DIARIZATION_MODEL_ID,
+      modelId: 'pyannote/speaker-diarization-community-1',
       manifest: legacyManifest,
       catalog,
     }),
@@ -2996,29 +2152,20 @@ test('diarization setup target precedence is explicit request then manifest then
     { engine: 'speakrs', modelId: SPEAKRS_DIARIZATION_MODEL_ID },
   );
   assert.throws(
+    () => resolveDiarizationSetupTarget({ engine: 'pyannote', manifest: legacyManifest, catalog }),
+    (error) => error.code === 'UNKNOWN_DIARIZATION_ENGINE',
+  );
+  assert.throws(
     () => resolveDiarizationSetupTarget({ engine: 'unknown', manifest: legacyManifest, catalog }),
     (error) => error.code === 'UNKNOWN_DIARIZATION_ENGINE',
   );
 });
 
-test('diarization setup target remains consistent with a pyannote-only catalog', () => {
-  const catalog = createSpeakrsTestCatalog();
-  catalog.diarization.defaultModelId = PYANNOTE_DIARIZATION_MODEL_ID;
-  catalog.diarization.models = catalog.diarization.models.filter((model) => model.engine === 'pyannote');
-
-  assert.deepEqual(
-    resolveDiarizationSetupTarget({ manifest: { features: { diarization: {} } }, catalog }),
-    { engine: 'pyannote', modelId: PYANNOTE_DIARIZATION_MODEL_ID },
-  );
-});
-
-test('token-free speakrs setup reaches ready and setupComplete without token-store calls', async () => {
+test('token-free speakrs setup reaches ready and setupComplete without touching secure storage', async () => {
   const fsModule = createMemoryFs();
   const userDataDir = '/tmp/AvaNevis';
   const catalog = createSpeakrsTestCatalog();
-  const safeStorage = createSafeStorage();
   const cliPath = writeSpeakrsCli(fsModule, userDataDir);
-  const tokenAccess = { status: 0, read: 0, write: 0 };
   const downloadUrls = [];
 
   const status = await setupDiarizationAddon({
@@ -3026,8 +2173,6 @@ test('token-free speakrs setup reaches ready and setupComplete without token-sto
     platform: 'win32',
     arch: 'x64',
     engine: 'speakrs',
-    token: 'hf_must_be_ignored',
-    safeStorage,
     fsModule,
     catalog,
     env: { SPEAKRS_CLI_PATH: cliPath },
@@ -3036,49 +2181,30 @@ test('token-free speakrs setup reaches ready and setupComplete without token-sto
       fsModule.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES);
     },
     extractor: createSpeakrsTestExtractor(fsModule),
-    tokenStatusReader: () => {
-      tokenAccess.status += 1;
-      throw new Error('Speakrs must not query token status.');
-    },
-    tokenReader: () => {
-      tokenAccess.read += 1;
-      throw new Error('Speakrs must not read tokens.');
-    },
-    tokenWriter: () => {
-      tokenAccess.write += 1;
-      throw new Error('Speakrs must not store tokens.');
-    },
   });
 
   assert.equal(status.features.diarization.engine, 'speakrs');
   assert.equal(status.features.diarization.status, 'ready', JSON.stringify(status.features.diarization));
   assert.equal(status.features.diarization.setupComplete, true);
   assert.equal(status.features.diarization.cliPresent, true);
-  assert.equal(status.features.diarization.tokenStatus.hasToken, false);
-  assert.deepEqual(tokenAccess, { status: 0, read: 0, write: 0 });
+  assert.equal('tokenStatus' in status.features.diarization, false);
   assert.equal(downloadUrls.filter((url) => url.includes('speakrs-models-test.tar.gz')).length, 1);
   assert.equal(downloadUrls.some((url) => url.includes('huggingface.co')), false);
   assert.equal(fsModule.existsSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace)), false);
 });
 
-test('speakrs status refresh never calls the token-status helper', async () => {
+test('speakrs status refresh never exposes token metadata', async () => {
   const fsModule = createMemoryFs();
-  let tokenStatusCalls = 0;
   const status = await checkAiAddonSetupStatus({
     userDataDir: '/tmp/AvaNevis',
     platform: 'win32',
     arch: 'x64',
     fsModule,
     catalog: createSpeakrsTestCatalog(),
-    tokenStatusReader: () => {
-      tokenStatusCalls += 1;
-      throw new Error('Speakrs status must not inspect token storage.');
-    },
   });
 
   assert.equal(status.features.diarization.engine, 'speakrs');
-  assert.equal(status.features.diarization.tokenStatus.hasToken, false);
-  assert.equal(tokenStatusCalls, 0);
+  assert.equal('tokenStatus' in status.features.diarization, false);
 });
 
 test('speakrs setup cancellation removes partial downloads', async () => {
@@ -3092,7 +2218,6 @@ test('speakrs setup cancellation removes partial downloads', async () => {
     platform: 'win32',
     arch: 'x64',
     engine: 'speakrs',
-    safeStorage: createSafeStorage(),
     fsModule,
     catalog,
     cancelSignal: controller.signal,
@@ -3124,7 +2249,6 @@ test('speakrs checksum mismatch never reaches ready', async () => {
     platform: 'win32',
     arch: 'x64',
     engine: 'speakrs',
-    safeStorage: createSafeStorage(),
     fsModule,
     catalog,
     env: { SPEAKRS_CLI_PATH: cliPath },
@@ -3136,26 +2260,24 @@ test('speakrs checksum mismatch never reaches ready', async () => {
   assert.match(status.features.diarization.error, /checksum/i);
 });
 
-test('setup speakrs deletes an existing pyannote tree first and keeps shared CUDA and Whisper caches', async () => {
+test('setup speakrs cleans up legacy diarization trees and token file while keeping shared CUDA and Whisper caches', async () => {
   const fsModule = createMemoryFs();
   const userDataDir = '/tmp/AvaNevis';
   const catalog = createSpeakrsTestCatalog();
   const cliPath = writeSpeakrsCli(fsModule, userDataDir);
   const protectedFiles = createProtectedSiblingFiles(fsModule, userDataDir);
-  const artifact = getDiarizationDependencyArtifactForPlatform('win32', 'x64');
-  const pyannoteDir = path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', artifact.id, 'site-packages');
-  const pyannoteHub = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'hub', 'models--pyannote--speaker-diarization-community-1', 'config.json');
-  fsModule.writeFileSync(path.join(pyannoteDir, 'pyannote.txt'), 'deps');
-  fsModule.writeFileSync(pyannoteHub, 'hub');
-  fsModule.writeFileSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace), Buffer.from('v11encrypted:hf_secret'));
+  const legacyDepDir = path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', 'legacy-artifact', 'site-packages');
+  const legacyHub = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'hub', 'models--legacy--diarizer', 'config.json');
+  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
+  fsModule.writeFileSync(path.join(legacyDepDir, 'legacy.txt'), 'deps');
+  fsModule.writeFileSync(legacyHub, 'hub');
+  fsModule.writeFileSync(tokenPath, Buffer.from('v11encrypted:hf_secret'));
 
   const status = await setupDiarizationAddon({
     userDataDir,
     platform: 'win32',
     arch: 'x64',
     engine: 'speakrs',
-    token: 'hf_validtoken123',
-    safeStorage: createCountingSafeStorage(),
     fsModule,
     catalog,
     env: { SPEAKRS_CLI_PATH: cliPath },
@@ -3166,8 +2288,7 @@ test('setup speakrs deletes an existing pyannote tree first and keeps shared CUD
   assert.equal(status.features.diarization.engine, 'speakrs');
   assert.equal(status.features.diarization.status, 'ready');
   assert.equal(status.features.diarization.setupComplete, true);
-  assert.equal(status.features.diarization.tokenStatus.hasToken, false);
-  assert.equal(fsModule.existsSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace)), true);
+  assert.equal(fsModule.existsSync(tokenPath), false);
   assert.ok(fsModule.removed.some((targetPath) => targetPath.includes(path.join('dependencies', 'diarization'))));
   assert.ok(fsModule.removed.some((targetPath) => targetPath.includes(path.join('models', 'diarization', 'hub'))));
   assert.equal(fsModule.existsSync(protectedFiles.cudaPip), true);
@@ -3175,46 +2296,15 @@ test('setup speakrs deletes an existing pyannote tree first and keeps shared CUD
   assert.equal(fsModule.existsSync(protectedFiles.bundledCli), true);
 });
 
-test('setup pyannote deletes an existing speakrs pack first and keeps shared CUDA and Whisper caches', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
-  const catalog = createSpeakrsTestCatalog();
-  const protectedFiles = createProtectedSiblingFiles(fsModule, userDataDir);
-  const speakrsFile = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'speakrs', '5d24ffee75f13fb061fa6d10944a64e2dc1d5e6f', 'model.bin');
-  const ortFile = path.join(userDataDir, 'ai-addons', 'runtimes', 'speakrs-ort', 'onnxruntime.dll');
-  fsModule.writeFileSync(speakrsFile, SPEAKRS_TEST_BYTES);
-  fsModule.writeFileSync(ortFile, 'ort');
-
-  const status = await setupDiarizationAddon({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog,
-    downloader: createSourceArtifactDownloader(fsModule),
-    dependencyInstaller: stubAnyDiarizationDependencyInstaller,
-  });
-
-  assert.equal(status.features.diarization.engine, 'pyannote');
-  assert.equal(status.features.diarization.status, 'ready');
-  assert.ok(fsModule.removed.some((targetPath) => targetPath.includes(path.join('models', 'diarization', 'speakrs'))));
-  assert.ok(fsModule.removed.some((targetPath) => targetPath.includes(path.join('runtimes', 'speakrs-ort'))));
-  assert.equal(fsModule.existsSync(protectedFiles.cudaPip), true);
-  assert.equal(fsModule.existsSync(protectedFiles.whisperCache), true);
-  assert.equal(fsModule.existsSync(protectedFiles.bundledCli), true);
-});
-
-test('exclusive switch reserves disk mutation only around delete and releases before download', async () => {
+test('speakrs setup reserves disk mutation only around legacy cleanup and releases before download', async () => {
   const fsModule = createMemoryFs();
   const userDataDir = '/tmp/AvaNevis';
   const catalog = createSpeakrsTestCatalog();
   const cliPath = writeSpeakrsCli(fsModule, userDataDir);
-  const pyannoteHub = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'hub', 'config.json');
-  fsModule.writeFileSync(pyannoteHub, 'hub');
-  fsModule.writeFileSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace), Buffer.from('v11encrypted:hf_secret'));
+  const legacyHub = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'hub', 'config.json');
+  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
+  fsModule.writeFileSync(legacyHub, 'hub');
+  fsModule.writeFileSync(tokenPath, Buffer.from('v11encrypted:hf_secret'));
 
   let reserved = false;
   let reservationEntered = false;
@@ -3226,7 +2316,6 @@ test('exclusive switch reserves disk mutation only around delete and releases be
     platform: 'win32',
     arch: 'x64',
     engine: 'speakrs',
-    safeStorage: createSafeStorage(),
     fsModule,
     catalog,
     env: { SPEAKRS_CLI_PATH: cliPath },
@@ -3255,222 +2344,20 @@ test('exclusive switch reserves disk mutation only around delete and releases be
   assert.equal(reservedDuringValidation, false);
   assert.equal(reserved, false);
   assert.equal(status.features.diarization.status, 'ready');
-  assert.equal(fsModule.existsSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace)), true);
-});
-
-test('token-only Pyannote state keeps the saved token when switching to Speakrs', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
-  const catalog = createSpeakrsTestCatalog();
-  const cliPath = writeSpeakrsCli(fsModule, userDataDir);
-  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
-  fsModule.writeFileSync(tokenPath, Buffer.from('v11encrypted:hf_secret'));
-
-  const status = await setupDiarizationAddon({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'speakrs',
-    token: 'hf_must_be_ignored',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog,
-    env: { SPEAKRS_CLI_PATH: cliPath },
-    downloader: async ({ destinationPath }) => fsModule.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES),
-    extractor: createSpeakrsTestExtractor(fsModule),
-  });
-
-  assert.equal(status.features.diarization.engine, 'speakrs');
-  assert.equal(status.features.diarization.status, 'ready');
-  assert.equal(fsModule.existsSync(tokenPath), true);
-});
-
-test('empty Pyannote token reuses the saved token after a Speakrs switch', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
-  const speakrsCatalog = createSpeakrsTestCatalog();
-  const pyannoteCatalog = createCatalogWithMockDiarizationSourceArtifact('win32-x64');
-  const cliPath = writeSpeakrsCli(fsModule, userDataDir);
-  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
-  fsModule.writeFileSync(tokenPath, Buffer.from('v11encrypted:hf_validtoken123'));
-
-  const speakrsStatus = await setupDiarizationAddon({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'speakrs',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog: speakrsCatalog,
-    env: { SPEAKRS_CLI_PATH: cliPath },
-    downloader: async ({ destinationPath }) => fsModule.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES),
-    extractor: createSpeakrsTestExtractor(fsModule),
-  });
-  assert.equal(speakrsStatus.features.diarization.status, 'ready');
-  assert.equal(fsModule.existsSync(tokenPath), true);
-
-  const pyannoteStatus = await setupDiarizationAddon({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: '',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog: pyannoteCatalog,
-    downloader: createSourceArtifactDownloader(fsModule),
-    dependencyInstaller: stubAnyDiarizationDependencyInstaller,
-  });
-
-  assert.equal(pyannoteStatus.features.diarization.engine, 'pyannote');
-  assert.equal(pyannoteStatus.features.diarization.status, 'ready');
-  assert.equal(pyannoteStatus.features.diarization.tokenStatus.hasToken, true);
-});
-
-test('failed Pyannote switch preflight leaves Speakrs ready and local files unchanged', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
-  const catalog = createSpeakrsTestCatalog();
-  const cliPath = writeSpeakrsCli(fsModule, userDataDir);
-  const protectedFiles = createProtectedSiblingFiles(fsModule, userDataDir);
-  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
-  let tokenWrites = 0;
-
-  const ready = await setupDiarizationAddon({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'speakrs',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog,
-    env: { SPEAKRS_CLI_PATH: cliPath },
-    downloader: async ({ destinationPath }) => fsModule.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES),
-    extractor: createSpeakrsTestExtractor(fsModule),
-  });
-  assert.equal(ready.features.diarization.status, 'ready');
-  assert.equal(ready.features.diarization.engine, 'speakrs');
-
-  const modelPath = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'speakrs', '5d24ffee75f13fb061fa6d10944a64e2dc1d5e6f', 'model.bin');
-  const runtimePath = path.join(userDataDir, 'ai-addons', 'runtimes', 'speakrs-ort', 'onnxruntime.dll');
-  const manifestPath = path.join(userDataDir, 'ai-addons', 'manifest.json');
-  const snapshot = {
-    model: fsModule.readFileSync(modelPath),
-    runtime: fsModule.readFileSync(runtimePath),
-    manifest: fsModule.readFileSync(manifestPath),
-    cudaPip: fsModule.readFileSync(protectedFiles.cudaPip),
-    whisperCache: fsModule.readFileSync(protectedFiles.whisperCache),
-  };
-
-  await assert.rejects(
-    () => setupDiarizationAddon({
-      userDataDir,
-      platform: 'win32',
-      arch: 'x64',
-      engine: 'pyannote',
-      safeStorage: createSafeStorage(),
-      fsModule,
-      catalog,
-      env: { SPEAKRS_CLI_PATH: cliPath },
-      tokenWriter: () => {
-        tokenWrites += 1;
-        throw new Error('token must not be persisted during failed preflight');
-      },
-      downloader: async () => {
-        throw new Error('download should not start');
-      },
-    }),
-    /Hugging Face token is required/,
-  );
-  assert.equal(tokenWrites, 0);
-
-  await assert.rejects(
-    () => setupDiarizationAddon({
-      userDataDir,
-      platform: 'win32',
-      arch: 'x64',
-      engine: 'pyannote',
-      token: 'not-a-token',
-      safeStorage: createSafeStorage(),
-      fsModule,
-      catalog,
-      env: { SPEAKRS_CLI_PATH: cliPath },
-      tokenWriter: () => {
-        tokenWrites += 1;
-        throw new Error('token must not be persisted during failed preflight');
-      },
-      downloader: async () => {
-        throw new Error('download should not start');
-      },
-    }),
-    /expected token format/,
-  );
-  assert.equal(tokenWrites, 0);
-
-  await assert.rejects(
-    () => setupDiarizationAddon({
-      userDataDir,
-      platform: 'win32',
-      arch: 'x64',
-      engine: 'pyannote',
-      token: 'hf_validtoken123',
-      safeStorage: {
-        getSelectedStorageBackend: () => 'gnome_libsecret',
-        isAsyncEncryptionAvailable: async () => false,
-        encryptStringAsync: async () => {
-          throw new Error('encrypt should not run');
-        },
-        decryptStringAsync: async () => {
-          throw new Error('decrypt should not run');
-        },
-      },
-      fsModule,
-      catalog,
-      env: { SPEAKRS_CLI_PATH: cliPath },
-      tokenWriter: () => {
-        tokenWrites += 1;
-        throw new Error('token must not be persisted during failed preflight');
-      },
-      downloader: async () => {
-        throw new Error('download should not start');
-      },
-    }),
-    /Secure token storage is unavailable/,
-  );
-  assert.equal(tokenWrites, 0);
-
-  const status = await checkAiAddonSetupStatus({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog,
-    env: { SPEAKRS_CLI_PATH: cliPath },
-  });
-  assert.equal(status.features.diarization.engine, 'speakrs');
-  assert.equal(status.features.diarization.status, 'ready');
-  assert.equal(status.features.diarization.setupComplete, true);
-  assert.deepEqual(fsModule.readFileSync(modelPath), snapshot.model);
-  assert.deepEqual(fsModule.readFileSync(runtimePath), snapshot.runtime);
-  assert.deepEqual(fsModule.readFileSync(manifestPath), snapshot.manifest);
-  assert.deepEqual(fsModule.readFileSync(protectedFiles.cudaPip), snapshot.cudaPip);
-  assert.deepEqual(fsModule.readFileSync(protectedFiles.whisperCache), snapshot.whisperCache);
   assert.equal(fsModule.existsSync(tokenPath), false);
-  assert.equal(fsModule.existsSync(protectedFiles.bundledCli), true);
 });
 
-test('failed Speakrs switch preflight leaves Pyannote token and files unchanged', async () => {
+test('failed Speakrs preflight with legacy state rejects cleanly and leaves protected files untouched', async () => {
   const fsModule = createMemoryFs();
   const userDataDir = '/tmp/AvaNevis';
   const catalog = createSpeakrsTestCatalog();
   const protectedFiles = createProtectedSiblingFiles(fsModule, userDataDir);
   const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
-  const pyannoteHub = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'hub', 'config.json');
-  fsModule.writeFileSync(pyannoteHub, 'hub');
+  const legacyHub = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'hub', 'config.json');
+  fsModule.writeFileSync(legacyHub, 'hub');
   fsModule.writeFileSync(tokenPath, Buffer.from('v11encrypted:hf_secret'));
   const snapshot = {
-    hub: fsModule.readFileSync(pyannoteHub),
+    hub: fsModule.readFileSync(legacyHub),
     token: fsModule.readFileSync(tokenPath),
     cudaPip: fsModule.readFileSync(protectedFiles.cudaPip),
     whisperCache: fsModule.readFileSync(protectedFiles.whisperCache),
@@ -3482,7 +2369,6 @@ test('failed Speakrs switch preflight leaves Pyannote token and files unchanged'
       platform: 'win32',
       arch: 'x64',
       engine: 'speakrs',
-      safeStorage: createSafeStorage(),
       fsModule,
       catalog,
       env: { AVANEVIS_PACKAGED: '1' },
@@ -3495,28 +2381,24 @@ test('failed Speakrs switch preflight leaves Pyannote token and files unchanged'
       && error.message === 'This AvaNevis install is incomplete. Reinstall AvaNevis.',
   );
 
-  assert.deepEqual(fsModule.readFileSync(pyannoteHub), snapshot.hub);
+  assert.deepEqual(fsModule.readFileSync(legacyHub), snapshot.hub);
   assert.deepEqual(fsModule.readFileSync(tokenPath), snapshot.token);
   assert.deepEqual(fsModule.readFileSync(protectedFiles.cudaPip), snapshot.cudaPip);
   assert.deepEqual(fsModule.readFileSync(protectedFiles.whisperCache), snapshot.whisperCache);
   assert.equal(fsModule.existsSync(path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'speakrs')), false);
 });
 
-test('remove speakrs setup leaves engine as the last choice', async () => {
+test('remove speakrs setup resets state and removes Speakrs files', async () => {
   const fsModule = createMemoryFs();
   const userDataDir = '/tmp/AvaNevis';
   const catalog = createSpeakrsTestCatalog();
   const cliPath = writeSpeakrsCli(fsModule, userDataDir);
-  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
-  const tokenBytes = Buffer.from('v11encrypted:hf_validtoken123');
-  fsModule.writeFileSync(tokenPath, tokenBytes);
 
   await setupDiarizationAddon({
     userDataDir,
     platform: 'win32',
     arch: 'x64',
     engine: 'speakrs',
-    safeStorage: createSafeStorage(),
     fsModule,
     catalog,
     env: { SPEAKRS_CLI_PATH: cliPath },
@@ -3528,7 +2410,6 @@ test('remove speakrs setup leaves engine as the last choice', async () => {
     userDataDir,
     platform: 'win32',
     arch: 'x64',
-    safeStorage: createSafeStorage(),
     fsModule,
     catalog,
     env: { SPEAKRS_CLI_PATH: cliPath },
@@ -3537,138 +2418,7 @@ test('remove speakrs setup leaves engine as the last choice', async () => {
   assert.equal(status.features.diarization.status, 'notConfigured');
   assert.equal(status.features.diarization.engine, 'speakrs');
   assert.equal(status.features.diarization.setupComplete, false);
-  assert.deepEqual(fsModule.readFileSync(tokenPath), tokenBytes);
-});
-
-test('remove speakrs setup with no saved token succeeds without creating one', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
-  const catalog = createSpeakrsTestCatalog();
-  const cliPath = writeSpeakrsCli(fsModule, userDataDir);
-  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
-
-  await setupDiarizationAddon({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'speakrs',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog,
-    env: { SPEAKRS_CLI_PATH: cliPath },
-    downloader: async ({ destinationPath }) => fsModule.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES),
-    extractor: createSpeakrsTestExtractor(fsModule),
-  });
-
-  assert.equal(fsModule.existsSync(tokenPath), false);
-
-  const status = await removeDiarizationSetup({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog,
-    env: { SPEAKRS_CLI_PATH: cliPath },
-  });
-
-  assert.equal(status.features.diarization.status, 'notConfigured');
-  assert.equal(fsModule.existsSync(tokenPath), false);
-});
-
-test('repeated speakrs removal preserves the saved token', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
-  const catalog = createSpeakrsTestCatalog();
-  const cliPath = writeSpeakrsCli(fsModule, userDataDir);
-  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
-  const tokenBytes = Buffer.from('v11encrypted:hf_validtoken123');
-  fsModule.writeFileSync(tokenPath, tokenBytes);
-
-  await setupDiarizationAddon({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'speakrs',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog,
-    env: { SPEAKRS_CLI_PATH: cliPath },
-    downloader: async ({ destinationPath }) => fsModule.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES),
-    extractor: createSpeakrsTestExtractor(fsModule),
-  });
-
-  await removeDiarizationSetup({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog,
-    env: { SPEAKRS_CLI_PATH: cliPath },
-  });
-  const status = await removeDiarizationSetup({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog,
-    env: { SPEAKRS_CLI_PATH: cliPath },
-  });
-
-  assert.equal(status.features.diarization.status, 'notConfigured');
-  assert.deepEqual(fsModule.readFileSync(tokenPath), tokenBytes);
-});
-
-test('pyannote to speakrs switch then speakrs removal preserves credentials', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
-  const catalog = createSpeakrsTestCatalog();
-  const cliPath = writeSpeakrsCli(fsModule, userDataDir);
-  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
-
-  await setupDiarizationAddon({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'pyannote',
-    token: 'hf_validtoken123',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog,
-    dependencyInstaller: stubDiarizationDependencyInstaller,
-  });
-  assert.equal(fsModule.existsSync(tokenPath), true);
-  const tokenBytes = fsModule.readFileSync(tokenPath);
-
-  await setupDiarizationAddon({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'speakrs',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog,
-    env: { SPEAKRS_CLI_PATH: cliPath },
-    downloader: async ({ destinationPath }) => fsModule.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES),
-    extractor: createSpeakrsTestExtractor(fsModule),
-  });
-  assert.deepEqual(fsModule.readFileSync(tokenPath), tokenBytes);
-
-  const status = await removeDiarizationSetup({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    safeStorage: createSafeStorage(),
-    fsModule,
-    catalog,
-    env: { SPEAKRS_CLI_PATH: cliPath },
-  });
-
-  assert.equal(status.features.diarization.status, 'notConfigured');
-  assert.equal(status.features.diarization.engine, 'speakrs');
-  assert.deepEqual(fsModule.readFileSync(tokenPath), tokenBytes);
+  assert.ok(fsModule.removed.some((targetPath) => targetPath.includes(path.join('models', 'diarization', 'speakrs'))));
 });
 
 test('packaged Speakrs setup rejects a missing bundled CLI before download', async () => {
@@ -3682,7 +2432,6 @@ test('packaged Speakrs setup rejects a missing bundled CLI before download', asy
     platform: 'win32',
     arch: 'x64',
     engine: 'speakrs',
-    safeStorage: createSafeStorage(),
     fsModule,
     catalog,
     env: { AVANEVIS_PACKAGED: '1' },
@@ -3701,18 +2450,19 @@ test('packaged Speakrs setup rejects a missing bundled CLI before download', asy
   assert.deepEqual(downloadUrls, []);
 });
 
-test('exclusive uninstall helpers never delete shared CUDA pip or Whisper caches', async () => {
+test('uninstall and legacy cleanup helpers never delete shared CUDA or Whisper caches', async () => {
   const fsModule = createMemoryFs();
   const userDataDir = '/tmp/AvaNevis';
   const protectedFiles = createProtectedSiblingFiles(fsModule, userDataDir);
   fsModule.writeFileSync(path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'speakrs', 'rev', 'model.bin'), 'pack');
   fsModule.writeFileSync(path.join(userDataDir, 'ai-addons', 'runtimes', 'speakrs-ort', 'onnxruntime.dll'), 'ort');
-  fsModule.writeFileSync(path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', 'pyannote', 'site-packages', 'ok'), 'deps');
+  fsModule.writeFileSync(path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', 'legacy', 'site-packages', 'ok'), 'deps');
   fsModule.writeFileSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace), Buffer.from('v11encrypted:hf_secret'));
 
   await uninstallSpeakrsLocalState({ userDataDir, fsModule });
-  await uninstallPyannoteLocalState({ userDataDir, modelId: PYANNOTE_DIARIZATION_MODEL_ID, fsModule });
+  const cleanup = await cleanupLegacyDiarizationArtifacts({ userDataDir, fsModule });
 
+  assert.deepEqual(cleanup.errors, []);
   assert.equal(fsModule.existsSync(protectedFiles.cudaPip), true);
   assert.equal(fsModule.existsSync(protectedFiles.whisperCache), true);
   assert.equal(fsModule.existsSync(protectedFiles.bundledCli), true);

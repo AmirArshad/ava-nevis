@@ -212,8 +212,8 @@ function createLinuxGpuService(overrides = {}) {
       if (typeof overrides.spawnTrackedPython === 'function') {
         return overrides.spawnTrackedPython(args, options);
       }
-      if (args.includes('pip') && args.includes('--no-index')) {
-        const target = args[args.indexOf('--target') + 1];
+      if (args[0] === '-c' && String(args[1] || '').includes('zipfile.ZipFile')) {
+        const target = args[2];
         for (const library of catalog.requiredLibraries) {
           const destination = path.join(target, ...library.relativePath.split('/'));
           fs.mkdirSync(path.dirname(destination), { recursive: true });
@@ -563,7 +563,7 @@ test('Linux CUDA uninstall rejects quit before touching the active runtime', asy
   });
 });
 
-test('Linux CUDA install downloads pinned wheels and pip-installs exact staged paths into a fresh target', async () => {
+test('Linux CUDA install downloads pinned wheels and extracts exact staged paths into a fresh target via zipfile', async () => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
     const { service, spawnCalls, downloads, catalog, userData, renamed, cleanup } = createLinuxGpuService();
     try {
@@ -571,12 +571,13 @@ test('Linux CUDA install downloads pinned wheels and pip-installs exact staged p
       await service.runGpuPackageInstall({ mode: 'install' });
       assert.equal(downloads.length, 1);
       assert.equal(downloads[0].url, catalog.wheels[0].downloadUrl);
-      const pipArgs = spawnCalls.find((call) => call.args.includes('--no-index'));
-      assert.ok(pipArgs, 'expected offline pip install');
-      assert.equal(pipArgs.args.includes('--find-links'), false);
-      assert.equal(pipArgs.args.some((item) => String(item).includes('nvidia-cublas-cu12==')), false);
-      assert.ok(pipArgs.args.some((item) => String(item).endsWith(catalog.wheels[0].fileName)));
-      const target = pipArgs.args[pipArgs.args.indexOf('--target') + 1];
+      const extractCall = spawnCalls.find((call) => call.args[0] === '-c' && String(call.args[1] || '').includes('zipfile.ZipFile'));
+      assert.ok(extractCall, 'expected offline zipfile wheel extraction');
+      assert.equal(extractCall.args.includes('pip'), false);
+      assert.equal(extractCall.args.includes('--find-links'), false);
+      assert.equal(extractCall.args.some((item) => String(item).includes('nvidia-cublas-cu12==')), false);
+      assert.ok(extractCall.args.some((item) => String(item).endsWith(catalog.wheels[0].fileName)));
+      const target = extractCall.args[2];
       assert.notEqual(target, active);
       assert.match(target, /\.staging-/);
       assert.ok(renamed.some((item) => item.to === active));
@@ -630,8 +631,8 @@ test('Linux CUDA repair installs into staging then atomically replaces a damaged
       assert.equal(before.statusCode, 'runtimeIntegrityFailed');
 
       await service.runGpuPackageInstall({ mode: 'repair' });
-      const pipArgs = spawnCalls.find((call) => call.args.includes('--no-index'));
-      assert.notEqual(pipArgs.args[pipArgs.args.indexOf('--target') + 1], active);
+      const extractCall = spawnCalls.find((call) => call.args[0] === '-c' && String(call.args[1] || '').includes('zipfile.ZipFile'));
+      assert.notEqual(extractCall.args[2], active);
       const repaired = fs.readFileSync(damagedPath);
       assert.equal(repaired.equals(original), true);
       const after = await service.checkCudaRuntimeStatus();
@@ -708,7 +709,7 @@ test('Linux check-gpu and install preflight use /proc NVIDIA when nvidia-smi is 
   });
 });
 
-test('Linux ensure skipInstallIfReady does not download or pip-install a ready runtime', async () => {
+test('Linux ensure skipInstallIfReady does not download or extract wheels for a ready runtime', async () => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
     const { service, spawnCalls, downloads, cleanup } = createLinuxGpuService();
     try {
@@ -716,7 +717,7 @@ test('Linux ensure skipInstallIfReady does not download or pip-install a ready r
       assert.equal(result.success, true);
       assert.equal(result.action, 'none');
       assert.equal(downloads.length, 0);
-      assert.equal(spawnCalls.some((call) => call.args.includes('pip')), false);
+      assert.equal(spawnCalls.some((call) => call.args[0] === '-c' && String(call.args[1] || '').includes('zipfile.ZipFile')), false);
     } finally {
       cleanup();
     }

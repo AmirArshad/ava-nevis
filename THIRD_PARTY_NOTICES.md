@@ -70,16 +70,6 @@ Users download these artifacts on first use or during explicit setup in Settings
 **Attribution (CC BY 4.0):** When using Parakeet transcription, credit the model, for example:  
 *Transcription uses NVIDIA Parakeet ([nvidia/parakeet-tdt-0.6b-v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2), CC BY 4.0).*
 
-### Optional speaker diarization — pyannote
-
-| Item | License | Terms |
-|------|---------|--------|
-| `pyannote/speaker-diarization-community-1` | **CC BY 4.0** | Gated on Hugging Face; users must accept model terms and provide their own Hugging Face token. AvaNevis does not ship model weights or maintainer tokens. |
-| `pyannote.audio`, PyTorch (CUDA/MPS) | MIT / BSD-style (+ NVIDIA CUDA redistribution terms when CUDA builds are installed) | Installed during explicit speaker setup into user data |
-
-**Attribution (CC BY 4.0):** When using speaker diarization, credit the model, for example:  
-*Speaker diarization uses [pyannote Speaker Diarization Community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) (CC BY 4.0).*
-
 ### Optional speaker diarization — Speakrs model packs
 
 The token-free Speakrs engine downloads a platform model pack from a dedicated

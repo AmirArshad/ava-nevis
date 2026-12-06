@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const {
-  PYANNOTE_DIARIZATION_MODEL_ID,
+  SPEAKRS_DIARIZATION_ENGINES,
   SPEAKRS_DIARIZATION_MODEL_ID,
   SPEAKRS_LINUX_REQUIRED_DYNAMIC_LIBRARIES,
   SPEAKRS_MODEL_PACK_REVISION,
@@ -218,9 +218,9 @@ test('speakrs pack script refuses a source tree that does not match pinned check
   }
 });
 
-test('speakrs and pyannote model ids stay distinct', () => {
+test('speakrs is the sole configured diarization engine and model id', () => {
   assert.equal(SPEAKRS_DIARIZATION_MODEL_ID, 'speakrs-community1-vbx');
-  assert.equal(PYANNOTE_DIARIZATION_MODEL_ID, 'pyannote/speaker-diarization-community-1');
+  assert.deepEqual(SPEAKRS_DIARIZATION_ENGINES, ['speakrs']);
 });
 
 test('speakrs model-pack paths reject absolute traversal and separator tricks', () => {

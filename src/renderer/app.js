@@ -58,7 +58,6 @@ const {
   buildHomeAiAddonPrompt,
   canRunAiAddonControlAction,
   getDiarizationSetupMessage,
-  hasDiarizationLocalState,
   getSummaryActionControlState,
   getSummaryGenerationButtonView,
   getSummarySetupMessage,
@@ -115,26 +114,14 @@ const {
   haveSummarySpeakerNamesChanged,
 } = window.summaryUiHelpers;
 const {
-  applyDiarizationEngineCardDomState,
-  buildDiarizationEngineCards,
-  coerceDiarizationEngineForPlatform,
   getAiAddonRemoveButtonLabel,
   getAiAddonValidateButtonLabel,
   getDiarizationRemoveConfirmMessage,
   getDiarizationSetupButtonLabel,
-  getDiarizationSwitchConfirmMessage,
-  getDiarizationTokenInputPlaceholder,
   getSummarySetupButtonLabel,
   isAiAddonProgressPhase,
   isAiAddonSetupLockingControls,
   isAiAddonTerminalStatus,
-  readDiarizationSetupToken,
-  resolveDiarizationSetupSource,
-  resolveSelectedDiarizationEngine,
-  shouldClearDiarizationTokenFields,
-  shouldConfirmDiarizationEngineSwitch,
-  shouldOfferDiarizationSetupFields,
-  shouldUseStaticSpeakrsEngineText,
 } = window.aiAddonUiHelpers;
 const { clearElement } = window.domHelpers;
 const { meetingIdsEqual } = window.meetingHelpers;
@@ -298,7 +285,6 @@ let summaryGenerationCancelling = false;
 let historyLanguageCaptionMeeting = null;
 let activeHistoryDetailTab = 'transcript';
 let homePromptContext = { platform: null, arch: null, hasNvidiaGpu: false, cudaInstalled: false };
-let selectedDiarizationEngine = null;
 let startupCudaCheckPromise = null;
 let meetings = [];
 let meetingHistoryRequestEpoch = 0;
@@ -2405,92 +2391,6 @@ function getRendererPlatform() {
   return homePromptContext.platform || inferRendererHostFamily(navigator.platform);
 }
 
-function getSelectedDiarizationEngine(diarization) {
-  return coerceDiarizationEngineForPlatform(
-    selectedDiarizationEngine || resolveSelectedDiarizationEngine(diarization),
-    getRendererPlatform(),
-  );
-}
-
-function applyDiarizationEngineCards({ selectedEngine, platform, arch }) {
-  const resolvedPlatform = platform || getRendererPlatform();
-  const useStaticSpeakrsText = shouldUseStaticSpeakrsEngineText({ platform: resolvedPlatform });
-  const cardNodes = Array.from(document.querySelectorAll('.diarization-engine-card'));
-  const states = applyDiarizationEngineCardDomState(
-    cardNodes.map((card) => ({ engine: card.dataset.engine })),
-    { selectedEngine, platform: resolvedPlatform, arch },
-  );
-  const catalog = buildDiarizationEngineCards({ platform: resolvedPlatform, arch });
-  document.querySelectorAll('.diarization-engine-selector').forEach((selector) => {
-    selector.classList.toggle('is-single-engine', catalog.length < 2);
-  });
-  document.querySelectorAll('[data-speakrs-static]').forEach((staticEl) => {
-    staticEl.hidden = !useStaticSpeakrsText;
-  });
-  cardNodes.forEach((card, index) => {
-    const state = states[index];
-    const radio = card.querySelector('.diarization-engine-radio');
-    if (useStaticSpeakrsText) {
-      card.hidden = true;
-      card.classList.remove('selected');
-      if (radio) {
-        radio.checked = false;
-        radio.disabled = true;
-        radio.tabIndex = -1;
-      }
-      return;
-    }
-    card.hidden = Boolean(state && state.hidden);
-    if (!state || state.hidden) {
-      card.classList.remove('selected');
-      if (radio) {
-        radio.checked = false;
-        radio.disabled = true;
-        radio.tabIndex = -1;
-      }
-      return;
-    }
-    card.classList.toggle('selected', state.selected);
-    if (radio) {
-      radio.checked = state.selected;
-      radio.removeAttribute('tabIndex');
-    }
-    const subtitle = card.querySelector('[data-engine-sub], .diarization-engine-card-sub');
-    const entry = catalog.find((item) => item.engine === state.engine);
-    if (subtitle && entry) {
-      subtitle.textContent = entry.subtitle;
-    }
-  });
-  document.querySelectorAll('[data-speakrs-recommended]').forEach((badge) => {
-    const speakrsCard = catalog.find((entry) => entry.engine === 'speakrs');
-    badge.hidden = !(speakrsCard && speakrsCard.recommended);
-  });
-}
-
-function applyDiarizationEngineFields(selectedEngine, { unsupported = false } = {}) {
-  const fields = shouldOfferDiarizationSetupFields({ engine: selectedEngine, unsupported });
-  const showToken = fields.showToken;
-  const showSpeakerCount = fields.showSpeakerCount;
-  ['diarization-token-field', 'home-diarization-token-field'].forEach((id) => {
-    const field = document.getElementById(id);
-    if (field) {
-      field.hidden = !showToken;
-    }
-  });
-  if (shouldClearDiarizationTokenFields({ selectedEngine })) {
-    ['diarization-token-input', 'home-diarization-token-input'].forEach((id) => {
-      const input = document.getElementById(id);
-      if (input) {
-        input.value = '';
-      }
-    });
-  }
-  const speakerCountField = document.getElementById('diarization-speaker-count-field');
-  if (speakerCountField) {
-    speakerCountField.hidden = !showSpeakerCount;
-  }
-}
-
 function updateHomeAiAddonCTA(aiStatus) {
   const cta = document.getElementById('ai-addon-cta');
   const speakerPrompt = document.getElementById('diarization-setup-prompt');
@@ -2519,16 +2419,7 @@ function updateHomeAiAddonCTA(aiStatus) {
     const message = document.getElementById('diarization-setup-prompt-message');
     if (title) title.textContent = prompt.title;
     if (message) message.textContent = prompt.message;
-    const selectedEngine = getSelectedDiarizationEngine({ engine: prompt.engine });
     const diarization = aiStatus && aiStatus.features ? aiStatus.features.diarization : null;
-    applyDiarizationEngineCards({
-      selectedEngine,
-      platform: getRendererPlatform(),
-      arch: homePromptContext.arch,
-    });
-    applyDiarizationEngineFields(selectedEngine, {
-      unsupported: diarization && diarization.status === 'unsupported',
-    });
     const diarizationControlState = buildAiAddonControlState({
       feature: diarization,
       type: 'diarization',
@@ -2537,13 +2428,11 @@ function updateHomeAiAddonCTA(aiStatus) {
         progressActive: aiAddonDownloadState.diarization.active,
       }),
       unsupported: diarization && diarization.status === 'unsupported',
-      selectedEngine,
     });
-    applyDiarizationEngineRadioState(diarizationControlState.canSelectEngine);
     applyAiAddonButtonState({
       setupButton: document.getElementById('home-setup-diarization-btn'),
       controlState: diarizationControlState,
-      setupLabel: getActiveDiarizationSetupLabel(diarization, selectedEngine),
+      setupLabel: getDiarizationSetupButtonLabel(),
       validateLabel: getAiAddonValidateButtonLabel(),
       removeLabel: getAiAddonRemoveButtonLabel(),
     });
@@ -7088,7 +6977,7 @@ function renderAiAddonProgress(feature) {
     }
     return;
   }
-  const terminalMessage = /ready|failed|error|cancel|unsupported|token|not supported/i.test((state && state.message) || '');
+  const terminalMessage = /ready|failed|error|cancel|unsupported|not supported/i.test((state && state.message) || '');
   const showCancel = Boolean(state && state.active && !(terminalMessage && !state.cancelling));
   if (!state || !progressEl || !progressBar || !progressText) {
     if (cancelButton) {
@@ -7175,8 +7064,7 @@ function handleAiAddonProgress(progress) {
     || isCancelled
     || progress.phase === 'cancelled'
     || progress.phase === 'notConfigured'
-    || progress.phase === 'unsupported'
-    || progress.phase === 'needsAccount';
+    || progress.phase === 'unsupported';
 
   if (isTerminal) {
     const keepReadyProgress = progress.status === 'ready' && progress.phase !== 'cancelled';
@@ -7246,19 +7134,12 @@ function updateDiarizationFootprint(diarization) {
   const estimatedDownload = storage && storage.estimatedDownloadBytes;
   const installed = storage && storage.installedBytes;
   const estimatedInstalled = storage && storage.estimatedInstalledBytes;
-  const engine = resolveSelectedDiarizationEngine(diarization);
-  const runtimeLabel = engine === 'speakrs'
-    ? (diarization && diarization.availability && diarization.availability.acceleration === 'mps'
-      ? 'Apple Silicon (CoreML)'
-      : 'NVIDIA GPU (CUDA)')
-    : (diarization && diarization.availability && diarization.availability.acceleration === 'mps'
-      ? 'Apple Silicon (Metal)'
-      : 'NVIDIA GPU (CUDA)');
-  const downloadFallback = engine === 'speakrs'
-    ? 'about 800 MB'
-    : (diarization && diarization.availability && diarization.availability.acceleration === 'mps'
-      ? 'about 2 GB'
-      : 'about 4 GB');
+  const runtimeLabel = diarization && diarization.availability && diarization.availability.acceleration === 'mps'
+    ? 'Apple Silicon (CoreML)'
+    : 'NVIDIA GPU (CUDA)';
+  const downloadFallback = diarization && diarization.availability && diarization.availability.acceleration === 'mps'
+    ? 'about 260 MB'
+    : 'about 31 MB';
   const downloadState = aiAddonDownloadState.diarization;
   renderFootprintRows(document.getElementById('diarization-footprint'), [
     { label: 'Download', value: estimatedDownload ? `up to ${formatBytes(estimatedDownload)}` : downloadFallback },
@@ -7315,9 +7196,6 @@ function updateAiAddonFootprintWarning(status) {
 
 function setAiAddonControlsDisabled(disabled) {
   [
-    'diarization-token-input',
-    'home-diarization-token-input',
-    'diarization-speaker-count',
     'setup-diarization-btn',
     'home-setup-diarization-btn',
     'validate-diarization-btn',
@@ -7331,9 +7209,6 @@ function setAiAddonControlsDisabled(disabled) {
     if (element) {
       element.disabled = disabled;
     }
-  });
-  document.querySelectorAll('.diarization-engine-radio').forEach((radio) => {
-    radio.disabled = disabled;
   });
 }
 
@@ -7357,21 +7232,6 @@ function applyAiAddonButtonState({ setupButton, validateButton, removeButton, co
       removeButton.textContent = removeLabel;
     }
   }
-}
-
-function applyDiarizationEngineRadioState(canSelectEngine) {
-  document.querySelectorAll('.diarization-engine-radio').forEach((radio) => {
-    const card = radio.closest('.diarization-engine-card');
-    radio.disabled = !canSelectEngine || Boolean(card && card.hidden);
-  });
-}
-
-function getActiveDiarizationSetupLabel(diarization, selectedEngine) {
-  return getDiarizationSetupButtonLabel({
-    selectedEngine,
-    installedEngine: resolveSelectedDiarizationEngine(diarization),
-    hasOtherEngineLocalState: hasDiarizationLocalState(diarization),
-  });
 }
 
 function appendAiAddonLog(text) {
@@ -7410,8 +7270,7 @@ function shouldLogAiAddonProgress(progress) {
     || progress.status === 'notConfigured'
     || progress.phase === 'cancelled'
     || progress.phase === 'notConfigured'
-    || progress.phase === 'unsupported'
-    || progress.phase === 'needsAccount';
+    || progress.phase === 'unsupported';
 
   if (terminal || key !== state.lastKey) {
     state.lastKey = key;
@@ -8429,51 +8288,26 @@ function updateAiAddonSettings(status) {
 
   if (diarization) {
     setStatusBadge(document.getElementById('diarization-status-badge'), diarization.status);
-    const selectedEngine = getSelectedDiarizationEngine(diarization);
     const diarizationControlState = buildAiAddonControlState({
       feature: diarization,
       type: 'diarization',
       setupActive: diarizationSetupLocking,
       unsupported: diarizationUnsupported,
-      selectedEngine,
     });
-    applyDiarizationEngineCards({
-      selectedEngine,
-      platform: getRendererPlatform(),
-      arch: homePromptContext.arch,
-    });
-    applyDiarizationEngineFields(selectedEngine, { unsupported: diarizationUnsupported });
-    applyDiarizationEngineRadioState(diarizationControlState.canSelectEngine);
-    const speakerCount = document.getElementById('diarization-speaker-count');
-    if (speakerCount) {
-      speakerCount.value = String(diarization.speakerCount || 'auto');
-      speakerCount.disabled = !diarizationControlState.canConfigure;
-    }
-
-    const tokenInput = document.getElementById('diarization-token-input');
-    if (tokenInput) {
-      tokenInput.disabled = !diarizationControlState.canConfigure;
-      tokenInput.placeholder = diarizationUnsupported ? 'Unavailable on this platform' : getDiarizationTokenInputPlaceholder();
-    }
-    const homeTokenInput = document.getElementById('home-diarization-token-input');
-    if (homeTokenInput) {
-      homeTokenInput.disabled = !diarizationControlState.canConfigure;
-      homeTokenInput.placeholder = diarizationUnsupported ? 'Unavailable on this platform' : getDiarizationTokenInputPlaceholder();
-    }
 
     applyAiAddonButtonState({
       setupButton: document.getElementById('setup-diarization-btn'),
       validateButton: document.getElementById('validate-diarization-btn'),
       removeButton: document.getElementById('remove-diarization-btn'),
       controlState: diarizationControlState,
-      setupLabel: getActiveDiarizationSetupLabel(diarization, selectedEngine),
+      setupLabel: getDiarizationSetupButtonLabel(),
       validateLabel: getAiAddonValidateButtonLabel(),
       removeLabel: getAiAddonRemoveButtonLabel(),
     });
     applyAiAddonButtonState({
       setupButton: document.getElementById('home-setup-diarization-btn'),
       controlState: diarizationControlState,
-      setupLabel: getActiveDiarizationSetupLabel(diarization, selectedEngine),
+      setupLabel: getDiarizationSetupButtonLabel(),
       validateLabel: getAiAddonValidateButtonLabel(),
       removeLabel: getAiAddonRemoveButtonLabel(),
     });
@@ -8684,7 +8518,7 @@ function setupAiAddonSettingsListeners() {
   const removeSummaryBtn = document.getElementById('remove-summary-btn');
   const summaryProfileSelect = document.getElementById('summary-profile-select');
 
-  function canRunControlAction(featureName, action, { selectedEngine } = {}) {
+  function canRunControlAction(featureName, action) {
     const feature = aiAddonStatusSnapshot && aiAddonStatusSnapshot.features
       ? aiAddonStatusSnapshot.features[featureName]
       : null;
@@ -8692,7 +8526,6 @@ function setupAiAddonSettingsListeners() {
       action,
       feature,
       type: featureName,
-      selectedEngine,
       unsupported: Boolean(feature && feature.status === 'unsupported'),
       setupActive: isAiAddonSetupLockingControls({
         featureStatus: feature && feature.status,
@@ -8701,82 +8534,16 @@ function setupAiAddonSettingsListeners() {
     });
   }
 
-  function selectDiarizationEngine(engine) {
-    selectedDiarizationEngine = coerceDiarizationEngineForPlatform(engine, getRendererPlatform());
-    const diarization = aiAddonStatusSnapshot && aiAddonStatusSnapshot.features
-      ? aiAddonStatusSnapshot.features.diarization
-      : { engine: selectedDiarizationEngine };
-    applyDiarizationEngineCards({
-      selectedEngine: selectedDiarizationEngine,
-      platform: getRendererPlatform(),
-      arch: homePromptContext.arch,
-    });
-    applyDiarizationEngineFields(selectedDiarizationEngine, {
-      unsupported: Boolean(diarization && diarization.status === 'unsupported'),
-    });
-    if (aiAddonStatusSnapshot) {
-      updateAiAddonSettings(aiAddonStatusSnapshot);
-      updateHomeAiAddonCTA(aiAddonStatusSnapshot);
-    }
-  }
-
   async function startDiarizationSetup(button) {
-    const diarization = aiAddonStatusSnapshot && aiAddonStatusSnapshot.features
-      ? aiAddonStatusSnapshot.features.diarization
-      : null;
-    const engine = getSelectedDiarizationEngine(diarization);
-    if (!canRunControlAction('diarization', 'configure', { selectedEngine: engine })) {
+    if (!canRunControlAction('diarization', 'configure')) {
       return null;
     }
-    if (shouldConfirmDiarizationEngineSwitch({
-      selectedEngine: engine,
-      installedEngine: resolveSelectedDiarizationEngine(diarization),
-      hasOtherEngineLocalState: hasDiarizationLocalState(diarization),
-    })) {
-      if (!window.confirm(getDiarizationSwitchConfirmMessage({
-        targetEngine: engine,
-        platform: homePromptContext.platform,
-      }))) {
-        return null;
-      }
-    }
     return withAiAddonSetupAction('diarization', button, 'Setting up...', 'Speaker identification setup', async () => {
-      const settingsToken = document.getElementById('diarization-token-input');
-      const homeToken = document.getElementById('home-diarization-token-input');
-      const source = resolveDiarizationSetupSource(button && button.id);
-      const token = readDiarizationSetupToken({
-        engine,
-        source,
-        homeToken: homeToken ? homeToken.value : '',
-        settingsToken: settingsToken ? settingsToken.value : '',
-      });
-      const speakerCount = document.getElementById('diarization-speaker-count');
-      try {
-        const status = await window.electronAPI.setupDiarization({
-          engine,
-          token,
-          speakerCount: engine === 'pyannote' && speakerCount ? speakerCount.value : 'auto',
-        });
-        addLog('Speaker identification setup checked.');
-        return status;
-      } finally {
-        if (settingsToken) {
-          settingsToken.value = '';
-        }
-        if (homeToken) {
-          homeToken.value = '';
-        }
-      }
+      const status = await window.electronAPI.setupDiarization({ engine: 'speakrs' });
+      addLog('Speaker identification setup checked.');
+      return status;
     });
   }
-
-  document.querySelectorAll('.diarization-engine-radio').forEach((radio) => {
-    radio.addEventListener('change', () => {
-      if (radio.checked && canRunControlAction('diarization', 'select')) {
-        selectDiarizationEngine(radio.value);
-      }
-    });
-  });
 
   if (setupDiarizationBtn) {
     setupDiarizationBtn.addEventListener('click', () => startDiarizationSetup(setupDiarizationBtn));
@@ -8819,12 +8586,7 @@ function setupAiAddonSettingsListeners() {
       if (!canRunControlAction('diarization', 'remove')) {
         return;
       }
-      const diarization = aiAddonStatusSnapshot && aiAddonStatusSnapshot.features
-        ? aiAddonStatusSnapshot.features.diarization
-        : null;
-      if (!confirm(getDiarizationRemoveConfirmMessage({
-        engine: resolveSelectedDiarizationEngine(diarization),
-      }))) {
+      if (!confirm(getDiarizationRemoveConfirmMessage())) {
         return;
       }
       withAiAddonAction(removeDiarizationBtn, 'Removing...', async () => {

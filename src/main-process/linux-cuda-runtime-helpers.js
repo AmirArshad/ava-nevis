@@ -934,6 +934,45 @@ function stageVerifiedLinuxCudaWheels({
   });
 }
 
+const LINUX_CUDA_WHEEL_EXTRACTOR_SCRIPT = [
+  'import os, pathlib, stat, sys, zipfile',
+  'target = pathlib.Path(sys.argv[1]).resolve()',
+  'target.mkdir(parents=True, exist_ok=True)',
+  'for wheel_path in sys.argv[2:]:',
+  '    with zipfile.ZipFile(wheel_path, "r") as zf:',
+  '        for info in zf.infolist():',
+  '            raw = info.filename',
+  '            if not raw or raw.endswith("/"):',
+  '                continue',
+  '            if "\\x00" in raw or "\\\\" in raw or raw.startswith("/"):',
+  '                raise ValueError(f"Unsafe wheel entry: {raw}")',
+  '            mode = (info.external_attr >> 16) & 0o170000',
+  '            if mode == stat.S_IFLNK or (mode != 0 and mode != stat.S_IFREG):',
+  '                raise ValueError(f"Non-regular wheel entry: {raw}")',
+  '            parts = raw.split("/")',
+  '            if any(part in ("", ".", "..") or ":" in part for part in parts):',
+  '                raise ValueError(f"Traversal wheel entry: {raw}")',
+  '            dest = target.joinpath(*parts)',
+  '            if dest.parent != target and target not in dest.parent.parents:',
+  '                raise ValueError(f"Escaped wheel entry: {raw}")',
+  '            cur = target',
+  '            for part in parts[:-1]:',
+  '                cur = cur / part',
+  '                if cur.is_symlink():',
+  '                    raise ValueError(f"Symlink in destination path: {cur}")',
+  '                cur.mkdir(exist_ok=True)',
+  '            if dest.is_symlink():',
+  '                raise ValueError(f"Symlink destination: {dest}")',
+  '            with zf.open(info, "r") as src, open(dest, "wb") as dst:',
+  '                while True:',
+  '                    chunk = src.read(1048576)',
+  '                    if not chunk:',
+  '                        break',
+  '                    dst.write(chunk)',
+  '            os.chmod(dest, 0o755 if (info.external_attr >> 16) & 0o111 else 0o644)',
+  '    print(f"Extracted CUDA wheel: {os.path.basename(wheel_path)}", flush=True)',
+].join('\n');
+
 function buildLinuxCudaOfflineInstallArgs({
   wheelPaths,
   target,
@@ -957,16 +996,8 @@ function buildLinuxCudaOfflineInstallArgs({
     return resolveLinuxRuntimePath(wheelPath, 'Linux CUDA wheel path');
   });
   return [
-    '-m',
-    'pip',
-    'install',
-    '--no-index',
-    '--no-deps',
-    '--no-compile',
-    '--only-binary=:all:',
-    '--no-cache-dir',
-    '--no-warn-script-location',
-    '--target',
+    '-c',
+    LINUX_CUDA_WHEEL_EXTRACTOR_SCRIPT,
     resolveLinuxRuntimePath(target, 'Linux CUDA install target'),
     ...resolvedWheels,
   ];

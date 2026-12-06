@@ -32,8 +32,8 @@ language before committing sidecars.
 
 - Keep AvaNevis local-only: no cloud diarization, cloud summarization, telemetry, or background uploads.
 - Summary model and runtime downloads must be explicit user-triggered setup actions.
-- Speaker diarization setup must be explicit and stays under Electron `userData`. Speakrs 0.8 uses direct model files at an immutable upstream revision; pyannote uses its managed Python dependencies and Hugging Face cache.
-- Speaker diarization is accelerator-only: Windows uses CUDA; macOS uses Apple Silicon CoreML for Speakrs or PyTorch Metal/MPS for pyannote. Linux is Speakrs-only, CUDA-only on x86_64 after the accepted managed CUDA 12 preflight, and has no CPU fallback. Pyannote is not a Linux product option. Linux Summaries & Chat are CUDA-only and require managed CUDA 12 admission and pinned runtime/model integrity checks. Linux Speakrs 0.8 requires the same live managed CUDA 12 admission before native inference.
+- Speaker diarization setup must be explicit and stays under Electron `userData`. Speakrs 0.8 uses direct model files at an immutable upstream revision.
+- Speaker diarization is Speakrs-only and accelerator-only: Windows uses CUDA (PTX JIT); macOS uses Apple Silicon CoreML; Linux is CUDA-only on x86_64 after the accepted managed CUDA 12 preflight, with no CPU fallback. Linux Summaries & Chat are CUDA-only and require managed CUDA 12 admission and pinned runtime/model integrity checks. Linux Speakrs 0.8 requires the same live managed CUDA 12 admission before native inference.
 - Setup downloads must emit redacted progress, support cancellation, clean partial `.download` files, and preserve any previously valid install when cancellation happens during validation. Redaction must cover bearer tokens, legacy `Authorization: token ...`, `token=` / `access_token=` / `api_key=` query parameters, `X-Api-Key`, and URL credentials.
 - Pin every downloadable summary model and runtime artifact by immutable URL, filename, and SHA-256 checksum.
 - Summary model/runtime download URLs must use HTTPS and an allowed artifact host. The allowlist is derived from catalog **download-related** keys only (`downloadUrl`, `url`, `indexUrl`, `extraIndexUrls`) plus known GitHub/Hugging Face/PyPI redirect hosts listed explicitly in `DOWNLOAD_REDIRECT_HOSTS` (`src/ai-addon/download-helpers.js`). `licenseUrl` / `releaseUrl` / docs links must not expand the allowlist. Do **not** wildcard `*.hf.co` / `*.huggingface.co`; when HF/Xet rotates CDN subdomains, add the new host to that set. HF-hosted summary models normally download via bundled Python `huggingface_hub` HTTP (bypassing the JS allowlist) and still require pinned SHA-256 verification. Arbitrary HTTPS hosts remain blocked.
@@ -41,7 +41,7 @@ language before committing sidecars.
 - Prefer official model-owner GGUF artifacts. If unavailable, use established community quantizations with immutable revision URLs.
 - Keep context, native prompt format and CLI flags bound to the model and its pinned runtime. Setups test explicitly selected models and inference stays local.
 - Store artifacts under Electron `userData` via the AI add-on cache helpers so app updates do not remove installed add-ons.
-- Pyannote diarization must use the user's own Hugging Face token stored through Electron `safeStorage` only. Speakrs is token-free and must not inspect, decrypt, or store Hugging Face tokens.
+- Speakrs is token-free and must not inspect, decrypt, or store Hugging Face tokens.
 - Adding or renaming a speaker engine must keep Settings About credits, `THIRD_PARTY_NOTICES.md`, and `tests/js/legal-notices.test.js` in sync.
 
 ### Summaries & Chat model library
@@ -129,23 +129,9 @@ artifact verification before setup or compute.
 ## Runtime Cache Locations
 
 - The canonical location is whatever `src/main.js` logs as `app.getPath("userData")` at startup. AI add-ons are stored below that path in `ai-addons/`.
-- On Windows `npm start`, local testing has placed the app-managed AI add-ons at `%APPDATA%\avanevis\Cache\avanevis\ai-addons`. Summary weights live under `models\summary`, shared llama.cpp builds under `runtimes\llama-cpp\<runtime-id>`, and older private builds under the model's `runtime`. Speakrs models live under `models\diarization\speakrs\<revision>\<install-id>`, and pyannote/PyTorch dependencies live under `dependencies\diarization`. Older Speakrs installations can also have a private ONNX Runtime under `runtimes\speakrs-ort`.
+- On Windows `npm start`, local testing has placed the app-managed AI add-ons at `%APPDATA%\avanevis\Cache\avanevis\ai-addons`. Summary weights live under `models\summary`, shared llama.cpp builds under `runtimes\llama-cpp\<runtime-id>`, and older private builds under the model's `runtime`. Speakrs models live under `models\diarization\speakrs\<revision>\<install-id>`. Older Speakrs installations can also have a private ONNX Runtime under `runtimes\speakrs-ort`. Obsolete legacy Pyannote directories (`dependencies\diarization` and `tokens\diarization-huggingface-token.bin`) are cleaned up automatically on load.
 - Packaged Windows installs may resolve the same physical profile path because Windows paths are case-insensitive. Do not delete `ai-addons` when you intend to preserve installed Qwen/diarization setup for the packaged app.
-- Safe cleanup candidates for duplicate downloads are transient caches such as `%LOCALAPPDATA%\pip\cache`, `%LOCALAPPDATA%\Temp\pip-*`, incomplete `*.download` files, and stale Hugging Face/Xet transfer staging directories. These are redownloadable and are not the installed model/runtime cache.
-
-## Updating Diarization Dependency Pins
-
-1. Update `DIARIZATION_DEPENDENCY_ARTIFACTS` in `src/ai-addon-state.js`.
-2. Keep dependency installs under `userData/ai-addons/dependencies/diarization` so app updates do not remove them.
-3. Keep any package indexes HTTPS-only, catalog-driven, and covered by the setup download host allowlist.
-4. Keep `runtime.modelRef` catalog-owned; renderer input must not decide which Hugging Face model is loaded.
-5. Keep platform pins accelerator-specific: `win32-x64` must remain CUDA-only and `darwin-arm64` must remain MPS-only. Do not add `darwin-x64` or CPU-only artifacts.
-6. Validate that setup calls the backend with a required device (`cuda` or `mps`) and refuses Ready when `torch.backends.mps.is_built()` / `torch.backends.mps.is_available()` or CUDA checks fail.
-7. Keep managed dependency installs under packaged Python with `pip` available. Source builds are allowed only through curated pinned source artifacts such as `julius`; do not enable broad transitive source builds. Keep the macOS Command Line Tools preflight and validate dependency resolution before changing this policy.
-8. Validate that packaged build requirements do not include `pyannote.audio` unless every transitive dependency fits the build policy.
-9. Confirm old artifact directories under `userData/ai-addons/dependencies/diarization` are cleaned when a new dependency artifact is installed.
-10. Confirm actual diarization runs load pyannote from the local Hugging Face cache only after setup; missing or incomplete cache should tell the user to re-run speaker setup.
-11. Run `npm test`, `npm run test:python`, and platform speaker setup smoke tests including cancel during dependency install.
+- Safe cleanup candidates for duplicate downloads are transient caches such as incomplete `*.download` files and stale Hugging Face/Xet transfer staging directories. These are redownloadable and are not the installed model/runtime cache.
 
 ## Updating Speakrs model pins
 
@@ -204,7 +190,7 @@ inference smoke record.
 - Cancel summary setup during the Hugging Face model download and confirm the downloader child process exits and partial files are removed
 - Confirm failed checksum/runtime validation keeps setup out of `ready`
 - Confirm canceling setup removes partial downloads and does not remove a previously valid model/runtime
-- Confirm Windows speaker setup still requires CUDA and macOS speaker setup still requires Apple Silicon MPS, with no CPU fallback on either platform
+- Confirm Windows speaker setup requires CUDA, macOS speaker setup requires Apple Silicon CoreML, and Linux speaker setup requires managed CUDA 12, with no CPU fallback on any platform
 - Confirm no transcript text, prompts, or tokens appear in progress events or logs
 - Confirm summary generation and diarization are serialized so concurrent local AI runs do not compete for GPU memory
 - Confirm meeting AI metadata only stores `diarization` and `summary`, with sidecar paths under recordings and concise string fields
@@ -219,4 +205,4 @@ inference smoke record.
 - Missing `llama-cli` or `llama-server`: inspect the runtime archive layout under `ai-addons/runtimes/llama-cpp/<runtime-id>/extract/` (or legacy `runtime/<platform-arch>/extract/`), cleaned extraction staging, and `executableName` before updating pins.
 - Unsupported platform: keep status `unsupported`; do not add fallback cloud behavior.
 - Missing accelerator: keep speaker setup out of `ready`; do not silently run CPU diarization.
-- Missing pyannote cache during diarization: keep runtime offline/local-only and ask the user to re-run speaker identification setup.
+- Missing Speakrs model pack during diarization: keep runtime offline/local-only and ask the user to re-run speaker identification setup.

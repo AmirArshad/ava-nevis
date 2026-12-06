@@ -11,8 +11,6 @@ const TRUSTED_GITHUB_EXACT_PATHS = new Set([
   '/ai-dock/llama.cpp-cuda',
 ]);
 const TRUSTED_HUGGING_FACE_PATHS = new Set([
-  '/pyannote/speaker-diarization-community-1',
-  '/settings/tokens',
   '/Qwen/Qwen3.5-9B',
   '/unsloth/Qwen3.8-27B-GGUF',
   '/ggml-org/gemma-4-E4B-it-GGUF',

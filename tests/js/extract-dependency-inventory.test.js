@@ -10,7 +10,6 @@ const {
   normalizePackageName,
   parakeetLockInventory,
   parseExactRequirement,
-  pyannoteInventories,
   toRequirements,
 } = require('../../scripts/extract-dependency-inventory');
 const { BUILD_DOWNLOADS } = require('../../build/download-manifest');
@@ -27,8 +26,6 @@ test('every shipped catalog yields a non-empty, exactly pinned inventory', () =>
     'parakeet-linux-cuda',
     'parakeet-macos-metal',
     'parakeet-windows-cuda',
-    'pyannote-win32-x64',
-    'pyannote-darwin-arm64',
     'bootstrap',
     'native',
   ]);
@@ -44,15 +41,9 @@ test('every shipped catalog yields a non-empty, exactly pinned inventory', () =>
 });
 
 test('audit output normalizes aliases and strips local version labels', () => {
-  assert.equal(normalizePackageName('pyannote.audio'), 'pyannote-audio');
+  assert.equal(normalizePackageName('ruamel.yaml'), 'ruamel-yaml');
   assert.equal(normalizePackageName('Annotated__Doc'), 'annotated-doc');
   assert.equal(normalizePackageName('PyYAML'), 'pyyaml');
-
-  const [windows] = pyannoteInventories({
-    'win32-x64': { id: 'fixture', pip: { requirements: ['pyannote.audio==4.0.7', 'torch==2.13.0+cu126'] } },
-  });
-  assert.equal(toRequirements(windows), 'pyannote-audio==4.0.7\ntorch==2.13.0\n');
-  assert.equal(windows.entries.find((entry) => entry.name === 'torch').version, '2.13.0+cu126');
 
   const lock = parakeetLockInventory({ wheels: [wheel('Annotated_Doc', '0.0.5', 'annotated_doc-0.0.5-py3-none-any.whl')] }, 'fixture');
   assert.equal(toRequirements(lock), 'annotated-doc==0.0.5\n');
@@ -84,7 +75,6 @@ test('unparseable or ambiguous catalog entries fail instead of shrinking the aud
   );
   assert.throws(() => parseExactRequirement('torch>=2.13', 'loose'), /not an exact pin/);
   assert.throws(() => parseExactRequirement('torch==2.13.*', 'wildcard'), /exact version/);
-  assert.throws(() => pyannoteInventories({ 'win32-x64': { id: 'x', pip: {} } }), /no pip requirements/);
 });
 
 test('native runtimes are inventoried for review, never passed to the PyPI audit, and FFmpeg binaries must match the source bundle', () => {

@@ -11,7 +11,6 @@ const {
   AI_MODEL_CATALOG,
   buildAiAddonStatus,
   getAiAddonPaths,
-  getDiarizationDependencyArtifactForPlatform,
   getKnownSummaryModelById,
   getRetiredSummaryModelList,
   getSpeakrsSetupArtifactsForPlatform,
@@ -33,11 +32,6 @@ const {
   getManagedLinuxCudaRuntimeTarget,
 } = require('../main-process/cuda-runtime-helpers');
 const {
-  SUPPORTED_PYTHON_ABI_TAG,
-  buildPythonAbiMismatchMessage,
-  findForeignPythonAbiExtensions,
-} = require('../main-process/python-abi-helpers');
-const {
   buildContainedLinuxCudaLibraryPath,
   isWorldWritableMode,
   lstatRejectSymlink,
@@ -54,7 +48,7 @@ const {
   getPackagedSpeakrsIntegrityError,
   inspectPackagedSpeakrsLayout,
 } = require('./speakrs-cli-integrity');
-const { getDiarizationTokenStatus, isAllowedDownloadUrl } = require('./download-helpers');
+const { isAllowedDownloadUrl } = require('./download-helpers');
 
 const HASH_YIELD_BYTES = 8 * 1024 * 1024;
 const HUGGING_FACE_ENV_KEY_PATTERN = /^(HF_|HUGGINGFACE_|HUGGING_FACE_|TRANSFORMERS_)/i;
@@ -271,7 +265,7 @@ function getPackagedSpeakrsCliPreflightError({
 } = {}) {
   const resolvedEngine = applyQaOverride
     ? resolveSpawnDiarizationEngine(engine, env)
-    : (engine === 'speakrs' || engine === 'pyannote' ? engine : null);
+    : (engine === 'speakrs' ? engine : null);
   if (resolvedEngine !== 'speakrs' || env?.AVANEVIS_PACKAGED !== '1') {
     return null;
   }
@@ -302,10 +296,10 @@ function resolveSpawnDiarizationEngine(manifestEngine, env = process.env) {
   return SPEAKRS_DIARIZATION_ENGINES.includes(engine) ? engine : null;
 }
 
-function assertLinuxSpeakrsOnlyEngine(engine, platform = process.platform) {
-  if (platform === 'linux' && engine !== 'speakrs') {
-    const error = new Error('Pyannote speaker identification is not available on Linux in this version.');
-    error.code = 'LINUX_PYANNOTE_UNAVAILABLE';
+function assertSpeakrsOnlyEngine(engine) {
+  if (engine !== 'speakrs') {
+    const error = new Error('Unknown speaker engine.');
+    error.code = 'UNKNOWN_DIARIZATION_ENGINE';
     throw error;
   }
   return engine;
@@ -330,17 +324,13 @@ function canStartGuidedDiarization({
   status,
   setupComplete,
   engine,
-  modelRef,
   env = process.env,
 } = {}) {
   if (status !== 'ready' || !setupComplete) {
     return false;
   }
   const resolvedEngine = resolveSpawnDiarizationEngine(engine, env);
-  if (resolvedEngine === 'speakrs') {
-    return true;
-  }
-  return Boolean(modelRef);
+  return resolvedEngine === 'speakrs';
 }
 
 function clearHuggingFaceEnvVars(target, extra = {}, env = process.env) {
@@ -564,91 +554,6 @@ function buildSpeakrsSpawnEnv({
     }
   }
   return speakrsEnv;
-}
-
-function getDiarizationDependencyDir(userDataDir, artifact) {
-  return path.join(getAiAddonPaths(userDataDir).diarizationDependencyCacheDir, safePathSegment(artifact && artifact.id));
-}
-
-function getDiarizationDependencySitePackagesDir(userDataDir, artifact) {
-  return path.join(getDiarizationDependencyDir(userDataDir, artifact), 'site-packages');
-}
-
-function getDiarizationDependencyMarkerPath(userDataDir, artifact) {
-  return path.join(getDiarizationDependencyDir(userDataDir, artifact), 'install.json');
-}
-
-function cleanupStaleDiarizationDependencyDirs({ userDataDir, artifact, fsModule = fs } = {}) {
-  const dependencyRoot = getAiAddonPaths(userDataDir).diarizationDependencyCacheDir;
-  const currentDirName = safePathSegment(artifact && artifact.id);
-  const existsSync = bindFsMethod(fsModule, 'existsSync');
-  const readdirSync = bindFsMethod(fsModule, 'readdirSync');
-  const rmSync = bindFsMethod(fsModule, 'rmSync');
-  if (!dependencyRoot || !currentDirName || !existsSync || !readdirSync || !rmSync || !existsSync(dependencyRoot)) {
-    return;
-  }
-
-  for (const entry of readdirSync(dependencyRoot, { withFileTypes: true })) {
-    const entryName = String(entry.name || '');
-    if (!entryName || entryName === currentDirName) {
-      continue;
-    }
-
-    const entryPath = path.join(dependencyRoot, entryName);
-    const isDirectory = typeof entry.isDirectory === 'function' ? entry.isDirectory() : true;
-    if (isDirectory) {
-      rmSync(entryPath, { recursive: true, force: true });
-    }
-  }
-}
-
-function readJsonObject(filePath, fsModule) {
-  const existsSync = bindFsMethod(fsModule, 'existsSync');
-  const readFileSync = bindFsMethod(fsModule, 'readFileSync');
-  if (!existsSync || !readFileSync || !existsSync(filePath)) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
-  } catch (error) {
-    return null;
-  }
-}
-
-function isCompletedForeignDiarizationInstall(marker, currentArtifactId) {
-  if (!marker) {
-    return false;
-  }
-  const artifactId = typeof marker.artifactId === 'string' ? marker.artifactId.trim() : '';
-  if (!artifactId || artifactId === currentArtifactId || !artifactId.startsWith('pyannote-audio-')) {
-    return false;
-  }
-  return Array.isArray(marker.requirements)
-    && marker.requirements.length > 0
-    && typeof marker.installedAt === 'string'
-    && marker.installedAt.trim().length > 0;
-}
-
-function hasSupersededDiarizationDependencyInstall({ userDataDir, artifact, fsModule = fs } = {}) {
-  const dependencyRoot = getAiAddonPaths(userDataDir).diarizationDependencyCacheDir;
-  const currentDirName = safePathSegment(artifact && artifact.id);
-  const currentArtifactId = artifact && artifact.id;
-  const existsSync = bindFsMethod(fsModule, 'existsSync');
-  const readdirSync = bindFsMethod(fsModule, 'readdirSync');
-  if (!dependencyRoot || !currentDirName || !existsSync || !readdirSync || !existsSync(dependencyRoot)) {
-    return false;
-  }
-  return readdirSync(dependencyRoot).some((entryName) => {
-    if (!entryName || entryName === currentDirName) {
-      return false;
-    }
-    const entryPath = path.join(dependencyRoot, String(entryName));
-    if (!existsSync(path.join(entryPath, 'site-packages'))) {
-      return false;
-    }
-    return isCompletedForeignDiarizationInstall(readJsonObject(path.join(entryPath, 'install.json'), fsModule), currentArtifactId);
-  });
 }
 
 function getSummaryArtifactPath(userDataDir, artifact) {
@@ -933,33 +838,26 @@ function updateManifestFeature({ userDataDir, feature, updates, fsModule = fs, c
   return saveAiAddonManifest({ userDataDir, manifest: nextManifest, fsModule, catalog });
 }
 
-function checkDiarizationCache({ userDataDir, modelId }) {
+function checkDiarizationCache({ userDataDir }) {
   return {
-    cacheDir: getDiarizationModelCacheDir(userDataDir, modelId),
+    cacheDir: getSpeakrsModelCacheDir(userDataDir),
     provider: 'huggingface',
-    managedBy: 'pyannote.audio',
+    managedBy: 'speakrs',
   };
 }
 
 function buildDiarizationStorageFootprint({
   userDataDir,
-  dependencyCache,
   packCache,
   runtimeCache,
-  engine = 'pyannote',
   fsModule = fs,
   includeSizes = false,
 } = {}) {
   const addonPaths = getAiAddonPaths(userDataDir);
-  const modelCacheDir = engine === 'speakrs'
-    ? addonPaths.speakrsModelCacheDir
-    : addonPaths.diarizationModelCacheDir;
-  const dependencyDir = dependencyCache && dependencyCache.dependencyDir;
-  const runtimeDir = engine === 'speakrs' ? addonPaths.speakrsOrtRuntimeDir : null;
+  const modelCacheDir = addonPaths.speakrsModelCacheDir;
+  const runtimeDir = addonPaths.speakrsOrtRuntimeDir;
   const modelCacheBytes = includeSizes ? getDirectorySizeBytes(modelCacheDir, fsModule) : null;
-  const dependencyBytes = includeSizes ? getDirectorySizeBytes(dependencyDir, fsModule) : null;
   const runtimeBytes = includeSizes ? getDirectorySizeBytes(runtimeDir, fsModule) : null;
-  const estimatedDependencyDownloadBytes = dependencyCache?.artifact?.estimatedDownloadBytes || null;
   const estimatedPackBytes = Array.isArray(packCache?.artifact?.modelFiles)
     ? packCache.artifact.modelFiles.reduce((total, file) => total + (Number(file.sizeBytes) || 0), 0)
     : null;
@@ -967,28 +865,22 @@ function buildDiarizationStorageFootprint({
   const estimatedRuntimeBytes = !directFiles && Array.isArray(runtimeCache?.artifact?.runtimeArtifacts)
     ? runtimeCache.artifact.runtimeArtifacts.reduce((total, file) => total + (Number(file.sizeBytes) || 0), 0)
     : null;
-  const runtimeFamilies = engine === 'speakrs'
-    ? (directFiles ? [] : ['speakrs-ort'])
-    : (dependencyCache?.artifact?.runtimeFamilies || []);
-  const estimatedInstalledBytes = engine === 'speakrs'
-    ? (estimatedPackBytes || 0) + (estimatedRuntimeBytes || 0) || null
-    : (dependencyCache?.installed && estimatedDependencyDownloadBytes ? estimatedDependencyDownloadBytes : null);
+  const runtimeFamilies = directFiles ? [] : ['speakrs-ort'];
+  const estimatedInstalledBytes = (estimatedPackBytes || 0) + (estimatedRuntimeBytes || 0) || null;
 
   return {
     modelCacheDir,
-    dependencyDir,
+    dependencyDir: null,
     runtimeDir,
     modelCacheBytes,
-    dependencyBytes,
+    dependencyBytes: null,
     runtimeBytes,
     installedBytes: includeSizes
-      ? (modelCacheBytes || 0) + (dependencyBytes || 0) + (runtimeBytes || 0)
+      ? (modelCacheBytes || 0) + (runtimeBytes || 0)
       : null,
     installedBytesAccuracy: includeSizes ? 'actual' : 'notScanned',
     estimatedInstalledBytes,
-    estimatedDownloadBytes: engine === 'speakrs'
-      ? (estimatedPackBytes || 0) + (estimatedRuntimeBytes || 0) || null
-      : estimatedDependencyDownloadBytes,
+    estimatedDownloadBytes: (estimatedPackBytes || 0) + (estimatedRuntimeBytes || 0) || null,
     runtimeFamilies,
   };
 }
@@ -1024,178 +916,11 @@ function buildSummaryStorageFootprint({ userDataDir, modelId, cache, runtimeCach
 }
 
 function buildGpuRuntimeFootprint({ platform, diarization, summary }) {
-  const warnings = [];
-  if (platform === 'win32') {
-    const runtimeFamilies = [
-      ...(diarization?.storage?.runtimeFamilies || []),
-      ...(summary?.storage?.runtimeFamilies || []),
-    ];
-    const usesPyTorchCuda = runtimeFamilies.includes('pytorch-cuda');
-    const usesLlamaCuda = runtimeFamilies.includes('llama-cpp-cuda');
-    if (usesPyTorchCuda && usesLlamaCuda) {
-      warnings.push('Speaker identification and summaries use separate CUDA runtimes; disk and VRAM use can add up. GPU-heavy work is serialized.');
-    }
-  }
-
   return {
     platform,
-    warnings,
+    warnings: [],
     totalInstalledBytes: (diarization?.storage?.installedBytes || 0) + (summary?.storage?.installedBytes || 0),
     estimatedTotalInstalledBytes: (diarization?.storage?.estimatedInstalledBytes || 0) + (summary?.storage?.estimatedInstalledBytes || 0),
-  };
-}
-
-function validateDiarizationDependencyArtifact(artifact) {
-  if (!artifact) {
-    return 'No speaker identification dependency setup is available for this platform.';
-  }
-  if (!artifact.id || !artifact.package || !artifact.version) {
-    return 'Speaker identification dependency metadata is incomplete.';
-  }
-  if (!artifact.pip || !Array.isArray(artifact.pip.requirements) || artifact.pip.requirements.length === 0) {
-    return 'Speaker identification dependency requirements are not configured.';
-  }
-  if (!artifact.pip.indexUrl || !isAllowedDownloadUrl(artifact.pip.indexUrl)) {
-    return 'Speaker identification dependency index URL host is not allowed.';
-  }
-  for (const extraIndexUrl of artifact.pip.extraIndexUrls || []) {
-    if (!isAllowedDownloadUrl(extraIndexUrl)) {
-      return 'Speaker identification dependency extra index URL host is not allowed.';
-    }
-  }
-  for (const sourceArtifact of artifact.pip.sourceArtifacts || []) {
-    if (!sourceArtifact.fileName || !sourceArtifact.url || !isPinnedSha256(sourceArtifact.sha256)) {
-      return 'Speaker identification dependency source artifact metadata is incomplete.';
-    }
-    if (!isAllowedDownloadUrl(sourceArtifact.url)) {
-      return 'Speaker identification dependency source artifact host is not allowed.';
-    }
-  }
-  return null;
-}
-
-function readDiarizationDependencyMarker({ userDataDir, artifact, fsModule = fs } = {}) {
-  const markerPath = getDiarizationDependencyMarkerPath(userDataDir, artifact);
-  const existsSync = bindFsMethod(fsModule, 'existsSync');
-  const readFileSync = bindFsMethod(fsModule, 'readFileSync');
-  if (!existsSync || !readFileSync || !existsSync(markerPath)) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(readFileSync(markerPath, 'utf8'));
-  } catch (error) {
-    return null;
-  }
-}
-
-function normalizeMarkerStringList(values) {
-  return Array.isArray(values)
-    ? values.map((value) => String(value || '').trim()).filter(Boolean)
-    : [];
-}
-
-function areStringListsEqual(left, right) {
-  if (left.length !== right.length) {
-    return false;
-  }
-  return left.every((value, index) => value === right[index]);
-}
-
-function getDiarizationSourceArtifactMarker(sourceArtifact) {
-  return {
-    package: String(sourceArtifact?.package || ''),
-    version: String(sourceArtifact?.version || ''),
-    fileName: String(sourceArtifact?.fileName || ''),
-    sha256: String(sourceArtifact?.sha256 || ''),
-  };
-}
-
-function doesDiarizationDependencyMarkerMatch(marker, artifact) {
-  if (!marker || !artifact || marker.artifactId !== artifact.id) {
-    return false;
-  }
-
-  const expectedPythonAbi = artifact.pythonAbi || SUPPORTED_PYTHON_ABI_TAG;
-  if (marker.pythonAbi !== expectedPythonAbi) {
-    return false;
-  }
-
-  const expectedRequirements = normalizeMarkerStringList(artifact.pip?.requirements);
-  const markerRequirements = normalizeMarkerStringList(marker.requirements);
-  if (!areStringListsEqual(markerRequirements, expectedRequirements)) {
-    return false;
-  }
-
-  const expectedSourceArtifacts = (artifact.pip?.sourceArtifacts || []).map(getDiarizationSourceArtifactMarker);
-  const markerSourceArtifacts = Array.isArray(marker.sourceArtifacts)
-    ? marker.sourceArtifacts.map(getDiarizationSourceArtifactMarker)
-    : [];
-  return JSON.stringify(markerSourceArtifacts) === JSON.stringify(expectedSourceArtifacts);
-}
-
-function checkDiarizationDependencyCache({
-  userDataDir,
-  platform = process.platform,
-  arch = process.arch,
-  fsModule = fs,
-  catalog = AI_MODEL_CATALOG,
-} = {}) {
-  const artifact = getDiarizationDependencyArtifactForPlatform(platform, arch, catalog);
-  const validationError = validateDiarizationDependencyArtifact(artifact);
-  const dependencyDir = artifact ? getDiarizationDependencyDir(userDataDir, artifact) : null;
-  const sitePackagesDir = artifact ? getDiarizationDependencySitePackagesDir(userDataDir, artifact) : null;
-  const markerPath = artifact ? getDiarizationDependencyMarkerPath(userDataDir, artifact) : null;
-  const existsSync = bindFsMethod(fsModule, 'existsSync');
-  const marker = artifact ? readDiarizationDependencyMarker({ userDataDir, artifact, fsModule }) : null;
-  const hasSitePackages = Boolean(sitePackagesDir && existsSync && existsSync(sitePackagesDir));
-  const expectedPythonAbi = (artifact && artifact.pythonAbi) || SUPPORTED_PYTHON_ABI_TAG;
-  const abiScan = hasSitePackages
-    ? findForeignPythonAbiExtensions(sitePackagesDir, { expectedAbiTag: expectedPythonAbi, fsModule })
-    : { hasMismatch: false, expectedAbiTag: expectedPythonAbi, foundAbis: [], sampleFiles: [] };
-  const markerAbiMismatch = Boolean(hasSitePackages && marker && marker.pythonAbi !== expectedPythonAbi);
-  const abiMismatch = Boolean(hasSitePackages && (abiScan.hasMismatch || markerAbiMismatch));
-  const markerMatches = Boolean(hasSitePackages && !abiMismatch && doesDiarizationDependencyMarkerMatch(marker, artifact));
-  const installed = Boolean(hasSitePackages && markerMatches);
-  const partial = Boolean(((dependencyDir && existsSync && existsSync(dependencyDir)) || abiMismatch) && !installed);
-  const supersededInstall = Boolean(artifact && !hasSitePackages
-    && hasSupersededDiarizationDependencyInstall({ userDataDir, artifact, fsModule }));
-  const staleInstall = Boolean(((hasSitePackages && marker && !markerMatches) || supersededInstall) && !validationError);
-  const foundPythonAbis = abiScan.foundAbis.length > 0
-    ? abiScan.foundAbis
-    : markerAbiMismatch
-      ? [marker.pythonAbi || 'cp311']
-      : [];
-  const abiMismatchReason = abiMismatch
-    ? buildPythonAbiMismatchMessage({
-      addonName: 'Speaker identification dependencies',
-      foundAbis: foundPythonAbis,
-      expectedAbiTag: expectedPythonAbi,
-      repairGuidance: 'Enable speaker identification again to reinstall for Python 3.13. Your saved token will be kept.',
-    })
-    : null;
-
-  return {
-    supported: Boolean(artifact),
-    installed,
-    partial,
-    valid: installed && !validationError,
-    abiMismatch,
-    expectedPythonAbi,
-    foundPythonAbis,
-    validationStatus: validationError || abiMismatch ? 'error' : installed ? 'ready' : 'notConfigured',
-    reason: validationError
-      || (installed ? null : abiMismatch
-        ? abiMismatchReason
-        : staleInstall
-          ? 'Speaker identification dependencies are out of date. Enable speaker identification again to reinstall them. Your saved token will be kept.'
-          : 'Speaker identification dependencies are not installed.'),
-    artifact,
-    artifactId: artifact && artifact.id,
-    dependencyDir,
-    sitePackagesDir,
-    markerPath,
-    marker,
   };
 }
 
@@ -1645,20 +1370,10 @@ function hasSpeakrsLocalState({ userDataDir, packCache, runtimeCache, fsModule =
   return Boolean(existsSync && ((modelDir && existsSync(modelDir)) || (runtimeDir && existsSync(runtimeDir))));
 }
 
-function hasPyannoteLocalState({ userDataDir, dependencyCache, tokenStatus, fsModule = fs } = {}) {
-  if (dependencyCache?.installed || dependencyCache?.partial || tokenStatus?.hasToken) {
-    return true;
-  }
+function hasLegacyDiarizationLocalState({ userDataDir, fsModule = fs } = {}) {
   const existsSync = bindFsMethod(fsModule, 'existsSync');
-  const paths = getAiAddonPaths(userDataDir);
-  const cacheRoot = paths.diarizationModelCacheDir;
-  return Boolean(existsSync && [
-    paths.diarizationDependencyCacheDir,
-    path.join(cacheRoot, 'hub'),
-    path.join(cacheRoot, 'xet'),
-    path.join(cacheRoot, '.locks'),
-    getPyannoteTokenPath(userDataDir),
-  ].some((candidate) => candidate && existsSync(candidate)));
+  return Boolean(existsSync && getLegacyDiarizationUninstallPaths(userDataDir)
+    .some((candidate) => candidate && existsSync(candidate)));
 }
 
 function getSpeakrsUninstallPaths(userDataDir) {
@@ -1668,11 +1383,11 @@ function getSpeakrsUninstallPaths(userDataDir) {
   ];
 }
 
-function getPyannoteTokenPath(userDataDir) {
+function getLegacyDiarizationTokenPath(userDataDir) {
   return path.join(getAiAddonPaths(userDataDir).rootDir, 'tokens', 'diarization-huggingface-token.bin');
 }
 
-function getPyannoteUninstallPaths(userDataDir) {
+function getLegacyDiarizationUninstallPaths(userDataDir) {
   const paths = getAiAddonPaths(userDataDir);
   const cacheRoot = paths.diarizationModelCacheDir;
   return [
@@ -1680,6 +1395,7 @@ function getPyannoteUninstallPaths(userDataDir) {
     path.join(cacheRoot, 'hub'),
     path.join(cacheRoot, 'xet'),
     path.join(cacheRoot, '.locks'),
+    getLegacyDiarizationTokenPath(userDataDir),
   ];
 }
 
@@ -2503,32 +2219,22 @@ async function checkSummaryModelCache({
   };
 }
 
-function deriveDiarizationStatus(featureStatus, tokenStatus, dependencyCache, packCache, runtimeCache, cliPresent, env = process.env) {
+function deriveDiarizationStatus(featureStatus, packCache, runtimeCache, cliPresent, env = process.env) {
   if (!featureStatus.availability.supported) {
     return { ...featureStatus, status: 'unsupported' };
   }
-  if (featureStatus.engine === 'speakrs') {
-    if (env?.AVANEVIS_PACKAGED === '1' && !cliPresent) {
-      return {
-        ...featureStatus,
-        status: 'error',
-        error: SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
-      };
-    }
-    if (featureStatus.status === 'ready' && (!packCache?.valid || !runtimeCache?.valid || !cliPresent)) {
-      return {
-        ...featureStatus,
-        status: 'error',
-        error: packCache?.reason || runtimeCache?.reason || getSpeakrsCliMissingMessage(env),
-      };
-    }
-    return featureStatus;
-  }
-  if (featureStatus.status === 'ready' && (!dependencyCache.installed || dependencyCache.valid === false)) {
+  if (env?.AVANEVIS_PACKAGED === '1' && !cliPresent) {
     return {
       ...featureStatus,
       status: 'error',
-      error: dependencyCache.reason || 'Speaker identification dependencies are not installed.',
+      error: SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
+    };
+  }
+  if (featureStatus.status === 'ready' && (!packCache?.valid || !runtimeCache?.valid || !cliPresent)) {
+    return {
+      ...featureStatus,
+      status: 'error',
+      error: packCache?.reason || runtimeCache?.reason || getSpeakrsCliMissingMessage(env),
     };
   }
   return featureStatus;
@@ -2566,7 +2272,6 @@ async function checkAiAddonSetupStatus({
   userDataDir,
   platform = process.platform,
   arch = process.arch,
-  safeStorage,
   fsModule = fs,
   catalog = AI_MODEL_CATALOG,
   verifyChecksums = false,
@@ -2574,10 +2279,8 @@ async function checkAiAddonSetupStatus({
   computeAdmission = false,
   verifySelectedSummaryOnly = false,
   includeStorageSizes = false,
-  checkTokenEncryption = false,
   env = process.env,
   resourcesPath = process.resourcesPath,
-  tokenStatusReader = getDiarizationTokenStatus,
   cudaStatus = null,
   summaryModelId,
   deviceMemory,
@@ -2610,18 +2313,6 @@ async function checkAiAddonSetupStatus({
   const computeAdmissionEngine = computeAdmission
     ? resolveSpawnDiarizationEngine(status.features.diarization.engine, env)
     : null;
-  const tokenStatus = status.features.diarization.engine === 'pyannote'
-    ? await tokenStatusReader({
-      userDataDir,
-      safeStorage,
-      fsModule,
-      checkEncryptionAvailability: checkTokenEncryption,
-    })
-    : {
-      hasToken: false,
-      encryptionAvailable: null,
-    };
-  const diarizationDependencyCache = checkDiarizationDependencyCache({ userDataDir, platform, arch, fsModule, catalog });
   const speakrsPackCache = await checkSpeakrsModelCache({
     userDataDir,
     platform,
@@ -2682,8 +2373,6 @@ async function checkAiAddonSetupStatus({
   });
   const diarization = deriveDiarizationStatus(
     status.features.diarization,
-    tokenStatus,
-    diarizationDependencyCache,
     speakrsPackCache,
     speakrsRuntimeCache,
     speakrsCliPresent,
@@ -2697,31 +2386,22 @@ async function checkAiAddonSetupStatus({
     && speakrsRuntimeCache.valid
     && speakrsCliPresent,
   );
-  const pyannoteReady = Boolean(
-    diarization.engine !== 'speakrs'
-    && diarization.status === 'ready'
-    && diarizationDependencyCache.valid,
-  );
   const diarizationWithStorage = {
     ...diarization,
-    engine: diarization.engine || 'speakrs',
-    recommended: diarization.engine === 'speakrs' && platform === 'darwin' && arch === 'arm64',
-    tokenStatus,
-    cache: checkDiarizationCache({ userDataDir, modelId: diarization.modelId }),
+    engine: 'speakrs',
+    recommended: platform === 'darwin' && arch === 'arm64',
+    cache: checkDiarizationCache({ userDataDir }),
     packCache: speakrsPackCache,
     runtimeCache: speakrsRuntimeCache,
     cliPresent: speakrsCliPresent,
     cliPath: speakrsCliPath,
     cliMissingMessage: speakrsCliPresent ? null : getSpeakrsCliMissingMessage(env),
-    dependencyCache: diarizationDependencyCache,
-    setupComplete: speakrsReady || pyannoteReady,
+    setupComplete: speakrsReady,
   };
   diarizationWithStorage.storage = buildDiarizationStorageFootprint({
     userDataDir,
-    dependencyCache: diarizationDependencyCache,
     packCache: speakrsPackCache,
     runtimeCache: speakrsRuntimeCache,
-    engine: diarizationWithStorage.engine,
     fsModule,
     includeSizes: includeStorageSizes,
   });
@@ -2977,20 +2657,18 @@ module.exports = {
   saveAiAddonManifest,
   setDefaultSummaryModel,
   checkAiAddonSetupStatus,
-  checkDiarizationDependencyCache,
   checkSummaryModelCache,
   checkSummaryRuntimeCache,
   buildSummaryRuntimeEnv,
-  getDiarizationDependencySitePackagesDir,
   getDiarizationModelCacheDir,
   getSpeakrsModelCacheDir,
   getSpeakrsModelRevisionDir,
   getSpeakrsOrtRuntimeDir,
   getSpeakrsSourceFilePath,
   getSpeakrsUninstallPaths,
-  getPyannoteUninstallPaths,
+  getLegacyDiarizationUninstallPaths,
   hasSpeakrsLocalState,
-  hasPyannoteLocalState,
+  hasLegacyDiarizationLocalState,
   resolveSpeakrsCliPath,
   resolveSpeakrsCliPathForSpawn,
   getSpeakrsCliExecutableName,
@@ -3000,7 +2678,7 @@ module.exports = {
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
   isNativeSpeakrsCliPath,
   resolveSpawnDiarizationEngine,
-  assertLinuxSpeakrsOnlyEngine,
+  assertSpeakrsOnlyEngine,
   resolveSpeakrsMode,
   canStartGuidedDiarization,
   buildSpeakrsSpawnEnv,
@@ -3021,9 +2699,6 @@ module.exports = {
   loadManifest,
   writeFileAtomicSync,
   updateManifestFeature,
-  getDiarizationDependencyDir,
-  getDiarizationDependencyMarkerPath,
-  cleanupStaleDiarizationDependencyDirs,
   getSummaryRuntimeExtractDir,
   getSummaryRuntimeArchiveDir,
   findRuntimeExecutablePath,
@@ -3032,7 +2707,6 @@ module.exports = {
   getNativeSpeakrsModelDir,
   validateSpeakrsModelTransport,
   inspectNativeSpeakrsPath,
-  validateDiarizationDependencyArtifact,
   validateSummaryRuntimeArtifact,
   isPinnedByteSize,
   validateSummarySetupArtifact,

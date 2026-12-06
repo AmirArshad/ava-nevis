@@ -131,23 +131,3 @@ test('Rust 1.100.1 and Speakrs 0.8.1 pins stay aligned across manifests and work
     assert.equal(/1\.89\.0/.test(content), false, `${wf} must not reference stale Rust 1.89.0`);
   }
 });
-
-test('Pyannote dependency artifacts stay aligned across Windows and macOS', () => {
-  const win = AI_MODEL_CATALOG.diarization.dependencyArtifacts['win32-x64'];
-  const mac = AI_MODEL_CATALOG.diarization.dependencyArtifacts['darwin-arm64'];
-  assert.equal(win.pythonAbi, 'cp313');
-  assert.equal(mac.pythonAbi, 'cp313');
-
-  const toMap = (reqs) => new Map(
-    reqs.map((req) => {
-      const [pkg, ver] = req.split('==');
-      return [pkg, ver.split('+')[0]];
-    }),
-  );
-  const winMap = toMap(win.pip.requirements);
-  const macMap = toMap(mac.pip.requirements);
-  for (const pkg of ['pyannote.audio', 'torch', 'torchaudio', 'torchcodec', 'julius', 'certifi']) {
-    assert.equal(winMap.get(pkg), macMap.get(pkg), `Pyannote ${pkg} mismatch between Windows and macOS`);
-  }
-  assert.equal(winMap.get('certifi'), '2026.11.20');
-});

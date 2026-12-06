@@ -9,8 +9,7 @@ const SPEAKRS_MODELS_REPO = 'avencera/speakrs-models';
 const SPEAKRS_MODEL_PACK_REVISION = '67f963b6a1d94fcd4678948237b3cc8bd69bf1d8';
 const SPEAKRS_MODEL_PACK_REVISION_SHORT = '67f963b';
 const SPEAKRS_DIARIZATION_MODEL_ID = 'speakrs-community1-vbx';
-const PYANNOTE_DIARIZATION_MODEL_ID = 'pyannote/speaker-diarization-community-1';
-const SPEAKRS_DIARIZATION_ENGINES = Object.freeze(['speakrs', 'pyannote']);
+const SPEAKRS_DIARIZATION_ENGINES = Object.freeze(['speakrs']);
 
 const SPEAKRS_ORT_DLL_NAMES = Object.freeze([
   'onnxruntime.dll',
@@ -642,7 +641,6 @@ assertPinnedRevision();
 assertSpeakrsLinuxRequiredDynamicLibraryClosure();
 
 module.exports = {
-  PYANNOTE_DIARIZATION_MODEL_ID,
   SPEAKRS_CUDA_RUNTIME_DLL_NAMES,
   SPEAKRS_CUDA_RUNTIME_SO_NAMES,
   SPEAKRS_DIARIZATION_ENGINES,
@@ -667,13 +665,6 @@ module.exports = {
   getSpeakrsRuntimeArtifacts,
   getSpeakrsSetupProgressCopy,
   getSpeakrsSetupTimeArtifactBasenames,
-  getSpeakrsSourceFiles,
-  getSpeakrsPackFileName,
-  getSpeakrsModelPackArtifact,
-  getSpeakrsRequiredRuntimeDllNames,
-  getSpeakrsRequiredRuntimeLibraryNames,
-  getSpeakrsRuntimeArtifacts,
-  getSpeakrsSetupProgressCopy,
   getSpeakrsSourceFiles,
   getSpeakrsSourceTotalBytes,
   isPinnedSha256,

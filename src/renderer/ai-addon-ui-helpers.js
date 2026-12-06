@@ -10,7 +10,6 @@
     return status === 'ready'
       || status === 'error'
       || status === 'notConfigured'
-      || status === 'needsAccount'
       || status === 'unsupported';
   }
 
@@ -36,127 +35,11 @@
     return featureStatus !== 'ready' && featureStatus !== 'error';
   }
 
-  function resolveSelectedDiarizationEngine(diarization, fallback = 'speakrs') {
-    const engine = diarization && typeof diarization.engine === 'string'
-      ? diarization.engine.trim().toLowerCase()
-      : '';
-    return engine === 'pyannote' || engine === 'speakrs' ? engine : fallback;
+  function resolveSelectedDiarizationEngine() {
+    return 'speakrs';
   }
 
-  function coerceDiarizationEngineForPlatform(engine, platform) {
-    if (platform !== 'win32' && platform !== 'darwin') {
-      return 'speakrs';
-    }
-    return engine === 'pyannote' ? 'pyannote' : 'speakrs';
-  }
-
-  function shouldUseStaticSpeakrsEngineText({ platform } = {}) {
-    return platform !== 'win32' && platform !== 'darwin';
-  }
-
-  function applyDiarizationEngineCardDomState(cardStates, { selectedEngine, platform, arch } = {}) {
-    const catalog = buildDiarizationEngineCards({ platform, arch });
-    const selected = coerceDiarizationEngineForPlatform(selectedEngine, platform);
-    const singleEngine = catalog.length < 2;
-    return (Array.isArray(cardStates) ? cardStates : []).map((card) => {
-      const engine = card && card.engine;
-      const entry = catalog.find((item) => item.engine === engine);
-      return {
-        engine,
-        hidden: !entry,
-        selected: Boolean(entry) && engine === selected,
-        radioDisabled: !entry || singleEngine,
-      };
-    });
-  }
-
-  function shouldShowDiarizationTokenUi(engine) {
-    return engine === 'pyannote';
-  }
-
-  function shouldShowDiarizationSpeakerCount(engine) {
-    return engine === 'pyannote';
-  }
-
-  function shouldOfferDiarizationSetupFields({ engine, unsupported = false } = {}) {
-    if (unsupported) {
-      return { showToken: false, showSpeakerCount: false };
-    }
-    return {
-      showToken: shouldShowDiarizationTokenUi(engine),
-      showSpeakerCount: shouldShowDiarizationSpeakerCount(engine),
-    };
-  }
-
-  function isSpeakrsRecommended({ platform, arch } = {}) {
-    return platform === 'darwin' && arch === 'arm64';
-  }
-
-  function getDiarizationEngineCard({ engine, platform, arch } = {}) {
-    if (engine === 'speakrs') {
-      return {
-        engine: 'speakrs',
-        title: 'Speakrs',
-        subtitle: platform === 'darwin'
-          ? 'Faster on Mac. No account needed.'
-          : 'No account needed.',
-        recommended: isSpeakrsRecommended({ platform, arch }),
-      };
-    }
-    if (engine === 'pyannote') {
-      return {
-        engine: 'pyannote',
-        title: 'Pyannote',
-        subtitle: platform === 'win32'
-          ? 'More accurate and faster on Windows. Needs a Hugging Face account.'
-          : 'Needs a Hugging Face account.',
-        recommended: false,
-      };
-    }
-    return null;
-  }
-
-  function buildDiarizationEngineCards({ platform, arch } = {}) {
-    const cards = [
-      getDiarizationEngineCard({ engine: 'speakrs', platform, arch }),
-    ];
-    if (platform === 'win32' || platform === 'darwin') {
-      cards.push(getDiarizationEngineCard({ engine: 'pyannote', platform, arch }));
-    }
-    return cards;
-  }
-
-  function shouldConfirmDiarizationEngineSwitch({
-    selectedEngine,
-    installedEngine,
-    hasOtherEngineLocalState,
-  } = {}) {
-    return Boolean(
-      selectedEngine
-      && installedEngine
-      && selectedEngine !== installedEngine
-      && hasOtherEngineLocalState,
-    );
-  }
-
-  function getDiarizationSetupButtonLabel({
-    selectedEngine,
-    installedEngine,
-    hasOtherEngineLocalState,
-  } = {}) {
-    if (shouldConfirmDiarizationEngineSwitch({
-      selectedEngine,
-      installedEngine,
-      hasOtherEngineLocalState,
-    })) {
-      if (selectedEngine === 'speakrs') {
-        return 'Switch to Speakrs';
-      }
-      if (selectedEngine === 'pyannote') {
-        return 'Switch to Pyannote';
-      }
-      return 'Switch engine';
-    }
+  function getDiarizationSetupButtonLabel() {
     return 'Enable speaker identification';
   }
 
@@ -172,29 +55,8 @@
     return 'Disable and remove…';
   }
 
-  function getDiarizationSwitchConfirmMessage({ targetEngine, platform } = {}) {
-    if (targetEngine === 'speakrs') {
-      return 'Switch to Speakrs? This removes Pyannote (about 2–4 GB). Your saved Hugging Face token is kept in case you switch back. Speakrs does not need an account.';
-    }
-    if (targetEngine === 'pyannote') {
-      const base = 'Switch to Pyannote? This removes Speakrs (about 800 MB). Pyannote needs a Hugging Face account and a larger download.';
-      return platform === 'win32' ? `${base} On Windows it is more accurate and faster.` : base;
-    }
-    return '';
-  }
-
-  function getDiarizationRemoveConfirmMessage({ engine } = {}) {
-    if (engine === 'pyannote') {
-      return 'Disable and remove Pyannote speaker identification and your saved Hugging Face token?';
-    }
-    if (engine === 'speakrs') {
-      return 'Disable and remove Speakrs speaker identification from this device?';
-    }
-    return 'Disable and remove speaker identification setup from this device?';
-  }
-
-  function getDiarizationTokenInputPlaceholder() {
-    return 'Leave blank to reuse a saved token, or paste a new one';
+  function getDiarizationRemoveConfirmMessage() {
+    return 'Disable and remove Speakrs speaker identification from this device?';
   }
 
   function isSpeakrsPackagedCliMissingMessage(value) {
@@ -206,49 +68,18 @@
     return buttonId === 'home-setup-diarization-btn' ? 'home' : 'settings';
   }
 
-  function readDiarizationSetupToken({
-    engine,
-    source,
-    homeToken = '',
-    settingsToken = '',
-  } = {}) {
-    if (engine !== 'pyannote') {
-      return '';
-    }
-    const raw = source === 'home' ? homeToken : source === 'settings' ? settingsToken : '';
-    return String(raw || '').trim();
-  }
-
-  function shouldClearDiarizationTokenFields({ selectedEngine, setupAttemptEnded = false } = {}) {
-    return selectedEngine !== 'pyannote' || setupAttemptEnded === true;
-  }
-
   return {
     SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
-    applyDiarizationEngineCardDomState,
-    buildDiarizationEngineCards,
-    coerceDiarizationEngineForPlatform,
     getAiAddonRemoveButtonLabel,
     getAiAddonValidateButtonLabel,
-    getDiarizationEngineCard,
     getDiarizationRemoveConfirmMessage,
     getDiarizationSetupButtonLabel,
-    getDiarizationSwitchConfirmMessage,
-    getDiarizationTokenInputPlaceholder,
     getSummarySetupButtonLabel,
     isAiAddonProgressPhase,
     isAiAddonSetupLockingControls,
     isAiAddonTerminalStatus,
     isSpeakrsPackagedCliMissingMessage,
-    isSpeakrsRecommended,
-    readDiarizationSetupToken,
     resolveDiarizationSetupSource,
     resolveSelectedDiarizationEngine,
-    shouldClearDiarizationTokenFields,
-    shouldConfirmDiarizationEngineSwitch,
-    shouldOfferDiarizationSetupFields,
-    shouldShowDiarizationSpeakerCount,
-    shouldShowDiarizationTokenUi,
-    shouldUseStaticSpeakrsEngineText,
   };
 }));

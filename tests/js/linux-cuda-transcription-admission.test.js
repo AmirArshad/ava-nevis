@@ -163,7 +163,6 @@ test('Linux guided admission preserves Speakrs integrity failure for fallback me
     assert.deepEqual(status, {
       engine: 'speakrs',
       modelId: 'speakrs-community1-vbx',
-      speakerCount: 'auto',
       modelRef: 'speakrs-community1-vbx',
       requiredDevice: 'cuda',
       error: 'Speakrs runtime integrity validation failed.',

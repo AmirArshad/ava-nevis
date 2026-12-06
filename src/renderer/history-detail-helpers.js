@@ -176,12 +176,7 @@
     if (text.includes('enable speaker identification again to reinstall')) {
       return '';
     }
-    if (/\b(?:token|model terms|unauthorized|forbidden|gated|authenticated|authentication|permission)\b/.test(text)
-      || /\b(?:model|repository) access\b/.test(text)
-      || /\baccess (?:denied|token|to (?:the )?(?:model|repository))\b/.test(text)) {
-      return 'Check your Hugging Face token and accepted pyannote model terms, then check setup again.';
-    }
-    if (/dependency|runtime|pyannote\.audio|torch|torchvision|torchaudio|module|import|installed/.test(text)) {
+    if (/dependency|runtime|module|import|installed/.test(text)) {
       return 'Enable speaker identification again or check setup.';
     }
     return 'Check setup again or enable speaker identification again.';
@@ -190,7 +185,7 @@
   function getDiarizationSetupMessage(feature) {
     const status = feature && feature.status;
     const reason = featureReason(feature);
-    if (isSpeakrsPackagedCliMissingMessage(reason) || (feature && feature.engine === 'speakrs' && feature.cliPresent === false && isSpeakrsPackagedCliMissingMessage(feature.cliMissingMessage))) {
+    if (isSpeakrsPackagedCliMissingMessage(reason) || (feature && feature.cliPresent === false && isSpeakrsPackagedCliMissingMessage(feature.cliMissingMessage))) {
       return reason || feature.cliMissingMessage;
     }
     if (status === 'ready' && feature && feature.setupComplete) {
@@ -201,9 +196,6 @@
     }
     if (status === 'notConfigured') {
       return reason || 'Enable speaker identification to add speaker labels to new transcripts.';
-    }
-    if (status === 'needsAccount') {
-      return 'Enter your Hugging Face token and accept the pyannote model terms before enabling Pyannote.';
     }
     if (status === 'validating') {
       return 'Checking speaker identification setup…';
@@ -256,12 +248,8 @@
       || feature.status === 'ready'
       || feature.status === 'downloading'
       || feature.status === 'validating'
-      || (feature.tokenStatus && feature.tokenStatus.hasToken)
-      || (feature.dependencyCache && feature.dependencyCache.installed)
-      || (feature.dependencyCache && feature.dependencyCache.partial)
       || (feature.packCache && (feature.packCache.installed || feature.packCache.partial))
       || (feature.runtimeCache && (feature.runtimeCache.installed || feature.runtimeCache.partial))
-      || (feature.storage && hasPositiveSize(feature.storage.dependencyBytes))
       || (feature.storage && hasPositiveSize(feature.storage.installedBytes))
     );
   }
@@ -285,31 +273,23 @@
     );
   }
 
-  function buildAiAddonControlState({ feature, type, setupActive = false, unsupported = false, selectedEngine } = {}) {
+  function buildAiAddonControlState({ feature, type, setupActive = false, unsupported = false } = {}) {
     const statusKnown = Boolean(feature && typeof feature.status === 'string');
     const hasLocalState = type === 'summary'
       ? hasSummaryLocalState(feature)
       : hasDiarizationLocalState(feature);
     const isBusy = Boolean(setupActive || (feature && (feature.status === 'downloading' || feature.status === 'validating')));
     const isUnsupported = Boolean(unsupported || (feature && feature.status === 'unsupported'));
-    const activeEngine = feature && typeof feature.engine === 'string' ? feature.engine : null;
-    const effectiveEngine = selectedEngine || activeEngine;
     const packagedCliUnrepairable = type !== 'summary'
-      && effectiveEngine === 'speakrs'
       && feature
       && feature.cliPresent === false
       && isSpeakrsPackagedCliMissingMessage(feature.cliMissingMessage || feature.error);
-    const selectedIsReady = Boolean(
-      feature
-      && (feature.setupComplete || feature.status === 'ready')
-      && (!selectedEngine || selectedEngine === activeEngine),
-    );
+    const isReady = Boolean(feature && (feature.setupComplete || feature.status === 'ready'));
 
     return {
-      canConfigure: statusKnown && !isUnsupported && !isBusy && !selectedIsReady && !packagedCliUnrepairable,
+      canConfigure: statusKnown && !isUnsupported && !isBusy && !isReady && !packagedCliUnrepairable,
       canValidate: statusKnown && !isUnsupported && !isBusy && hasLocalState,
       canRemove: statusKnown && !isUnsupported && !isBusy && hasLocalState,
-      canSelectEngine: statusKnown && !isUnsupported && !isBusy,
       hasLocalState,
       isBusy,
       isUnsupported,
@@ -326,9 +306,6 @@
     }
     if (action === 'remove') {
       return controlState.canRemove;
-    }
-    if (action === 'select') {
-      return controlState.canSelectEngine;
     }
     return false;
   }
@@ -388,17 +365,17 @@
     };
   }
 
-  function shouldShowSpeakerSetupPrompt({ diarization, platform, cudaInstalled, hasNvidiaGpu }) {
+  function shouldShowSpeakerSetupPrompt({ diarization, platform, hasNvidiaGpu }) {
     if (!diarization || diarization.status === 'ready' || diarization.setupComplete) {
       return false;
     }
     if (!diarization.availability || diarization.availability.supported !== true) {
       return false;
     }
-    if (platform === 'win32' && (!hasNvidiaGpu || !cudaInstalled)) {
+    if (platform === 'win32' && !hasNvidiaGpu) {
       return false;
     }
-    return diarization.status === 'notConfigured' || diarization.status === 'needsAccount' || diarization.status === 'error';
+    return diarization.status === 'notConfigured' || diarization.status === 'error';
   }
 
   function shouldShowSummarySetupPrompt(summary) {
@@ -416,14 +393,12 @@
     const summary = aiStatus && aiStatus.features && aiStatus.features.summary;
 
     if (shouldShowSpeakerSetupPrompt({ diarization, platform, cudaInstalled, hasNvidiaGpu })) {
-      const engine = diarization && diarization.engine === 'pyannote' ? 'pyannote' : 'speakrs';
       const missingCliMessage = diarization
-        && engine === 'speakrs'
         && diarization.cliPresent === false
         && (diarization.cliMissingMessage || diarization.error);
       return {
         feature: 'diarization',
-        engine,
+        engine: 'speakrs',
         title: 'Label speakers automatically',
         message: missingCliMessage
           || 'Set up once. Speaker labels are added automatically to new transcripts.',

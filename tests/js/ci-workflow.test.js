@@ -22,7 +22,6 @@ const NON_SCHEDULE_JOBS = [
 const SCHEDULED_SECURITY_JOBS = [
   'security-audit',
   'optional-runtime-audit',
-  'pyannote-closure-audit',
   'cargo-audit',
 ];
 

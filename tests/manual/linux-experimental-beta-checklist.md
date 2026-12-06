@@ -4,7 +4,7 @@ Hardware-only. Automated CI packaging checks are not evidence for these rows.
 
 **Supported** remains Omarchy 4 and CachyOS x86_64 Hyprland/Wayland (PipeWire/`pipewire-pulse`). Every other distro and desktop here is an **experimental beta** until a human fills the row. Ubuntu desktop recording/`safeStorage` smoke is still open. The Phase 3 60-minute soak was cancelled 2026-08-27 (not run). SteamOS testing is Desktop Mode AppImage only.
 
-**v2.9 Linux-AI status:** packaged CUDA Whisper is **accepted** on CachyOS x86_64 + NVIDIA RTX 4070. Linux CUDA setup is also **offered** on other NVIDIA x86_64 Linux as best-effort (same managed CUDA 12 profile). Default transcription stays CPU until the user installs CUDA; uninstall returns to CPU. While CUDA is installed, a broken runtime stays fail-closed until repair or uninstall. CUDA-only Qwen summary evidence is complete on the accepted host. Linux Speakrs Task 5 is **accepted** (2026-09-04), including the Windows x64 never-installed check; Linux Pyannote is out of product scope. See [`docs/development/V2_9_DEPENDENCY_COMPATIBILITY.md`](../../docs/development/V2_9_DEPENDENCY_COMPATIBILITY.md).
+**v2.9 Linux-AI status:** packaged CUDA Whisper is **accepted** on CachyOS x86_64 + NVIDIA RTX 4070. Linux CUDA setup is also **offered** on other NVIDIA x86_64 Linux as best-effort (same managed CUDA 12 profile). Default transcription stays CPU until the user installs CUDA; uninstall returns to CPU. While CUDA is installed, a broken runtime stays fail-closed until repair or uninstall. CUDA-only Qwen summary evidence is complete on the accepted host. Linux Speakrs Task 5 is **accepted** (2026-09-04), including the Windows x64 never-installed check; speaker identification is Speakrs-only across all platforms. See [`docs/development/V2_9_DEPENDENCY_COMPATIBILITY.md`](../../docs/development/V2_9_DEPENDENCY_COMPATIBILITY.md).
 
 User-facing install and failure notes: [docs/guides/LINUX_EXPERIMENTAL.md](../../docs/guides/LINUX_EXPERIMENTAL.md).
 
@@ -65,7 +65,7 @@ Independent of distro. Same shared product rows; record the desktop name from di
 
 ## v2.9 CachyOS CUDA Whisper (Task 3, 2026-09-02)
 
-Hardware acceptance for **this CachyOS x86_64 + NVIDIA RTX 4070 host**. CI and unit tests are not this gate. Other NVIDIA Linux x86_64 may install the same managed CUDA 12 profile as best-effort; that is not this hardware row. Pyannote remains unavailable; CUDA-only Speakrs and summaries are covered by the dedicated local-AI checklist and compatibility matrix.
+Hardware acceptance for **this CachyOS x86_64 + NVIDIA RTX 4070 host**. CI and unit tests are not this gate. Other NVIDIA Linux x86_64 may install the same managed CUDA 12 profile as best-effort; that is not this hardware row. CUDA-only Speakrs and summaries are covered by the dedicated local-AI checklist and compatibility matrix.
 
 Same-day follow-up: default transcription is CPU until CUDA is installed. Uninstall returns to CPU. A broken installed runtime stays fail-closed until repair or uninstall. The Task 3 uninstall/fail-closed rows below are **superseded pre-follow-up evidence** (profile required CUDA even after uninstall); current code restores CPU after uninstall and keeps Uninstall visible whenever `ai-addons/cuda/python` exists.
 
@@ -86,4 +86,4 @@ Commands and full hashes: [`docs/development/V2_9_DEPENDENCY_COMPATIBILITY.md`](
 - [ ] Corrupt one managed library: transcription fails closed, both Repair and Uninstall remain reachable, and Uninstall restores successful CPU/int8 transcription.
 - [ ] Remove GPU/driver visibility while the managed tree remains: Uninstall stays visible and restores CPU.
 - [ ] No managed tree plus hostile `LD_LIBRARY_PATH`: inspect the actual preload and transcription child environments and confirm CPU/int8 output.
-- [ ] Healthy runtime plus `skipInstallIfReady: true`: no wheel download or pip subprocess occurs.
+- [ ] Healthy runtime plus `skipInstallIfReady: true`: no wheel download or runtime extraction occurs.

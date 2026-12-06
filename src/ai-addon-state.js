@@ -3,7 +3,6 @@ const path = require('path');
 const { getSummaryLanguagePolicy } = require('./summary-language-policy');
 
 const {
-  PYANNOTE_DIARIZATION_MODEL_ID,
   SPEAKRS_DIARIZATION_ENGINES,
   SPEAKRS_DIARIZATION_MODEL_ID,
   SPEAKRS_MODEL_PACK_REVISION,
@@ -248,82 +247,6 @@ const SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
       { fileName: 'libdl.so.2', source: 'system', relativePath: null },
       { fileName: 'librt.so.1', source: 'system', relativePath: null },
     ],
-    validationStatus: 'ready',
-  },
-});
-
-const DIARIZATION_DEPENDENCY_ARTIFACTS = deepFreeze({
-  'win32-x64': {
-    id: 'pyannote-audio-4.0.7-win32-x64-cuda-12.6',
-    label: 'pyannote.audio 4.0.7 for Windows CUDA 12.6',
-    platform: 'win32',
-    arch: 'x64',
-    acceleration: 'cuda',
-    package: 'pyannote.audio',
-    version: '4.0.7',
-    pythonAbi: 'cp313',
-    installTarget: 'userData',
-    runtimeFamilies: ['pytorch-cuda'],
-    estimatedDownloadBytes: 4 * 1024 * 1024 * 1024,
-    pip: {
-      indexUrl: 'https://pypi.org/simple',
-      extraIndexUrls: ['https://download.pytorch.org/whl/cu126'],
-      allowSourceBuilds: false,
-      sourceArtifacts: [
-        {
-          package: 'julius',
-          version: '0.2.7',
-          fileName: 'julius-0.2.7.tar.gz',
-          url: 'https://files.pythonhosted.org/packages/a1/19/c9e1596b5572c786b93428d0904280e964c930fae7e6c9368ed9e1b63922/julius-0.2.7.tar.gz',
-          sha256: '3c0f5f5306d7d6016fcc95196b274cae6f07e2c9596eed314e4e7641554fbb08',
-        },
-      ],
-      requirements: [
-        'pyannote.audio==4.0.7',
-        'torch==2.13.0+cu126',
-        'torchvision==0.28.0+cu126',
-        'torchaudio==2.11.0+cu126',
-        'torchcodec==0.16.0',
-        'julius==0.2.7',
-        'certifi==2026.11.20',
-      ],
-    },
-    validationStatus: 'ready',
-  },
-  'darwin-arm64': {
-    id: 'pyannote-audio-4.0.7-darwin-arm64-mps',
-    label: 'pyannote.audio 4.0.7 for macOS Metal/MPS',
-    platform: 'darwin',
-    arch: 'arm64',
-    acceleration: 'mps',
-    package: 'pyannote.audio',
-    version: '4.0.7',
-    pythonAbi: 'cp313',
-    installTarget: 'userData',
-    runtimeFamilies: ['pytorch-mps'],
-    estimatedDownloadBytes: 2 * 1024 * 1024 * 1024,
-    pip: {
-      indexUrl: 'https://pypi.org/simple',
-      extraIndexUrls: [],
-      allowSourceBuilds: false,
-      sourceArtifacts: [
-        {
-          package: 'julius',
-          version: '0.2.7',
-          fileName: 'julius-0.2.7.tar.gz',
-          url: 'https://files.pythonhosted.org/packages/a1/19/c9e1596b5572c786b93428d0904280e964c930fae7e6c9368ed9e1b63922/julius-0.2.7.tar.gz',
-          sha256: '3c0f5f5306d7d6016fcc95196b274cae6f07e2c9596eed314e4e7641554fbb08',
-        },
-      ],
-      requirements: [
-        'pyannote.audio==4.0.7',
-        'torch==2.13.0',
-        'torchaudio==2.11.0',
-        'torchcodec==0.16.0',
-        'julius==0.2.7',
-        'certifi==2026.11.20',
-      ],
-    },
     validationStatus: 'ready',
   },
 });
@@ -644,7 +567,6 @@ const AI_MODEL_CATALOG = deepFreeze({
   version: 1,
   diarization: {
     defaultModelId: DEFAULT_DIARIZATION_MODEL_ID,
-    dependencyArtifacts: DIARIZATION_DEPENDENCY_ARTIFACTS,
     models: [
       {
         id: SPEAKRS_DIARIZATION_MODEL_ID,
@@ -654,7 +576,7 @@ const AI_MODEL_CATALOG = deepFreeze({
         license: 'MIT + CC-BY-4.0 + Apache-2.0 (see pack ATTRIBUTION.md)',
         licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
         licenseUrls: {
-          segmentation: 'https://github.com/pyannote/pyannote-audio/blob/develop/LICENSE',
+          attribution: `https://huggingface.co/${SPEAKRS_MODELS_REPO}/blob/${SPEAKRS_MODEL_PACK_REVISION}/ATTRIBUTION.md`,
           embeddingAndPlda: 'https://creativecommons.org/licenses/by/4.0/',
           speakrs: 'https://github.com/avencera/speakrs/blob/v0.8.1/LICENSE',
           onnxRuntime: 'https://github.com/microsoft/onnxruntime/blob/v1.27.1/LICENSE',
@@ -696,32 +618,6 @@ const AI_MODEL_CATALOG = deepFreeze({
           win32: { acceleration: 'cuda', status: 'enabled' },
           darwin: { acceleration: 'coreml', arch: 'arm64', status: 'enabled' },
           linux: { acceleration: 'cuda', arch: 'x64', status: 'enabled' },
-        },
-      },
-      {
-        id: PYANNOTE_DIARIZATION_MODEL_ID,
-        engine: 'pyannote',
-        label: 'pyannote Speaker Diarization Community-1',
-        provider: 'huggingface',
-        license: 'cc-by-4.0',
-        licenseUrl: 'https://huggingface.co/pyannote/speaker-diarization-community-1',
-        gated: true,
-        tokenRequired: true,
-        termsRequired: true,
-        telemetryEnvironment: { PYANNOTE_METRICS_ENABLED: '0' },
-        runtime: {
-          type: 'python-module',
-          package: 'pyannote.audio',
-          modelRef: 'pyannote/speaker-diarization-community-1',
-        },
-        cache: {
-          provider: 'huggingface',
-          gated: true,
-          tokenKey: 'diarization-huggingface-token',
-        },
-        supportedPlatforms: {
-          win32: { acceleration: 'cuda', status: 'enabled' },
-          darwin: { acceleration: 'mps', arch: 'arm64', status: 'enabled' },
         },
       },
     ],
@@ -1086,24 +982,6 @@ function getSummaryRuntimeArtifactForPlatform(platform = process.platform, arch 
   };
 }
 
-function getDiarizationDependencyArtifactForPlatform(platform = process.platform, arch = process.arch, catalog = AI_MODEL_CATALOG) {
-  const dependencyArtifacts = catalog?.diarization?.dependencyArtifacts || DIARIZATION_DEPENDENCY_ARTIFACTS;
-  const artifact = dependencyArtifacts[`${platform}-${arch}`];
-  if (!artifact) {
-    return null;
-  }
-
-  return {
-    ...artifact,
-    pip: {
-      ...(artifact.pip || {}),
-      extraIndexUrls: Array.isArray(artifact.pip?.extraIndexUrls) ? [...artifact.pip.extraIndexUrls] : [],
-      sourceArtifacts: Array.isArray(artifact.pip?.sourceArtifacts) ? artifact.pip.sourceArtifacts.map((sourceArtifact) => ({ ...sourceArtifact })) : [],
-      requirements: Array.isArray(artifact.pip?.requirements) ? [...artifact.pip.requirements] : [],
-    },
-  };
-}
-
 function resolveModelId(feature, requestedModelId, catalog = AI_MODEL_CATALOG) {
   const requested = typeof requestedModelId === 'string' && requestedModelId.trim()
     ? requestedModelId.trim()
@@ -1161,12 +1039,20 @@ function getCatalogDiarizationEngine(model) {
   if (model.runtime?.type === 'native-cli') {
     return 'speakrs';
   }
-  return 'pyannote';
+  return null;
 }
 
 function getDiarizationModelForEngine(engine, catalog = AI_MODEL_CATALOG) {
   return getModelList('diarization', catalog)
     .find((model) => getCatalogDiarizationEngine(model) === engine) || null;
+}
+
+function isLegacyPyannoteDiarizationState(state) {
+  const requestedEngine = typeof state.engine === 'string' ? state.engine.trim().toLowerCase() : '';
+  const requestedModelId = typeof state.modelId === 'string' ? state.modelId.trim().toLowerCase() : '';
+  return requestedEngine === 'pyannote'
+    || requestedModelId.startsWith('pyannote/')
+    || state.status === 'needsAccount';
 }
 
 function normalizeDiarizationSelection(state, catalog = AI_MODEL_CATALOG) {
@@ -1207,6 +1093,19 @@ function normalizeDiarizationSelection(state, catalog = AI_MODEL_CATALOG) {
 function normalizeDiarizationState(value, catalog = AI_MODEL_CATALOG) {
   const state = asPlainObject(value);
   const selection = normalizeDiarizationSelection(state, catalog);
+
+  // Legacy upgrade: any manifest persisted with the retired pyannote engine or
+  // model normalizes cleanly to unconfigured Speakrs across every platform.
+  if (isLegacyPyannoteDiarizationState(state)) {
+    return {
+      status: 'notConfigured',
+      engine: 'speakrs',
+      modelId: selection.modelId,
+      speakerCount: 'auto',
+      lastValidation: normalizeLastValidation(null),
+      error: null,
+    };
+  }
 
   return {
     status: normalizeStatus(state.status),
@@ -1297,7 +1196,6 @@ function getAiAddonPaths(userDataDir) {
 
 const LINUX_DIARIZATION_UNAVAILABLE_REASON = 'Speaker identification on Linux requires an NVIDIA GPU (x86_64) and the CUDA 12 runtime installed in GPU Acceleration. CPU mode is not supported.';
 const LINUX_SUMMARY_UNAVAILABLE_REASON = 'Summaries and Chat on Linux require an NVIDIA GPU (x86_64) and the CUDA 12 runtime installed in GPU Acceleration. CPU and cloud modes are not supported.';
-const LINUX_PYANNOTE_UNAVAILABLE_REASON = 'Pyannote is not available on Linux. Use Speakrs instead.';
 
 function getLinuxSpeakrsUnavailableReason({ arch, cudaStatus } = {}) {
   if (arch !== 'x64') {
@@ -1442,26 +1340,6 @@ function applyAvailability(state, availability) {
   };
 }
 
-function normalizeLinuxDiarizationState(state, platform) {
-  if (platform !== 'linux' || state?.engine !== 'pyannote') {
-    return state;
-  }
-
-  // A profile may have been created on Windows/macOS before it was opened on
-  // Linux. Do not leave the sole visible Speakrs card tied to that hidden,
-  // unsupported selection. This is a status projection only: setup still owns
-  // the exclusive-engine migration and its cleanup.
-  return {
-    ...state,
-    engine: 'speakrs',
-    modelId: SPEAKRS_DIARIZATION_MODEL_ID,
-    status: 'notConfigured',
-    setupComplete: false,
-    error: null,
-    lastValidation: null,
-  };
-}
-
 function buildManifestReadError(message, catalog = AI_MODEL_CATALOG) {
   return normalizeAiAddonManifest({
     features: {
@@ -1512,10 +1390,7 @@ function buildAiAddonStatus({
   const normalizedManifest = normalizeAiAddonManifest(manifest, catalog);
   const diarizationAvailability = getDiarizationAvailability(platform, arch, { cudaStatus });
   const summaryAvailability = getSummaryAvailability(platform, arch, { cudaStatus });
-  const diarizationState = normalizeLinuxDiarizationState(
-    normalizedManifest.features.diarization,
-    platform,
-  );
+  const diarizationState = normalizedManifest.features.diarization;
 
   return {
     manifestVersion: MANIFEST_VERSION,
@@ -1570,11 +1445,9 @@ module.exports = {
   AI_MODEL_CATALOG,
   CURATED_AI_MODELS,
   DEFAULT_DIARIZATION_MODEL_ID,
-  PYANNOTE_DIARIZATION_MODEL_ID,
   SPEAKRS_DIARIZATION_MODEL_ID,
   DEFAULT_SUMMARY_MODEL_ID,
   DEFAULT_SUMMARY_PROFILE,
-  DIARIZATION_DEPENDENCY_ARTIFACTS,
   MANIFEST_VERSION,
   PINNED_LLAMA_CPP_RUNTIME,
   SUMMARY_PROFILES,
@@ -1585,10 +1458,8 @@ module.exports = {
   getDefaultModelId,
   LINUX_DIARIZATION_UNAVAILABLE_REASON,
   getLinuxSummaryUnavailableReason,
-  LINUX_PYANNOTE_UNAVAILABLE_REASON,
   LINUX_SUMMARY_UNAVAILABLE_REASON,
   getDiarizationAvailability,
-  getDiarizationDependencyArtifactForPlatform,
   getDiarizationModelRef,
   getSpeakrsSetupArtifactsForPlatform,
   getModelById,

@@ -42,7 +42,7 @@ The installers bundle the required runtime. A system Python installation is not 
 2. Choose the audio sources on the Record tab, start recording, and stop when finished. You can also choose **Import audio** from History or the navigation rail.
 3. Transcribe locally. First-Time Setup downloads and caches the default Whisper model (about 500 MB). Choosing other models may require additional downloads. Search, review, and export the resulting transcript from History.
 
-Optional speaker identification and **Summaries & Chat** are installed explicitly in Settings. They require compatible hardware and additional model downloads. Speakrs runs locally without a token. Pyannote speaker identification is available on Windows and macOS and requires your own Hugging Face token. On Linux, Speakrs is the only speaker identification option. Both Speakrs and Summaries & Chat require managed CUDA on Linux, with no CPU or cloud fallback.
+Optional speaker identification (Speakrs) and **Summaries & Chat** are installed explicitly in Settings. They require compatible hardware and additional model downloads. Speakrs runs locally without a token on Windows (CUDA), macOS (Apple Silicon CoreML), and Linux (managed CUDA 12). Both Speakrs and Summaries & Chat require managed CUDA on Linux, with no CPU or cloud fallback.
 
 ## Privacy and storage
 

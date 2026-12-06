@@ -93,6 +93,7 @@ const {
   validateStoredRequest,
 } = require('./transcription-engine-resolver');
 const {
+  SPEAKRS_DIARIZATION_MODEL_ID,
   getDiarizationAvailability,
   getDiarizationModelRef,
 } = require('../ai-addon-state');
@@ -101,7 +102,7 @@ const {
   getPackagedSpeakrsCliPreflightError,
   canStartGuidedDiarization,
   resolveSpawnDiarizationEngine,
-  assertLinuxSpeakrsOnlyEngine,
+  assertSpeakrsOnlyEngine,
 } = require('../ai-addon/manifest-store');
 const transcriptionPolicy = require('../transcription-policy');
 const { normalizeTagStrict } = require('../renderer/tag-helpers');
@@ -178,9 +179,6 @@ function requireSelectableModelSize(modelSize) {
  * @param {Function} deps.resolveCudaStatusForTranscription
  * @param {Function} deps.buildCudaRuntimeEnv
  * @param {Function} deps.getAiAddonRuntimeOptions
- * @param {Function} deps.getDiarizationDependencyEnv
- * @param {Function} deps.getDiarizationCacheEnv
- * @param {Function} deps.getDiarizationDependencySitePackagesPath
  * @param {Function} deps.requireAllowedModelSize
  * @param {Function} deps.collectPythonProcessOutput
  * @param {Function} deps.sendToRenderer
@@ -225,9 +223,6 @@ function createTranscriptionService(deps) {
     resolveCudaStatusForTranscription = null,
     buildCudaRuntimeEnv,
     getAiAddonRuntimeOptions,
-    getDiarizationDependencyEnv,
-    getDiarizationCacheEnv,
-    getDiarizationDependencySitePackagesPath,
     requireAllowedModelSize,
     collectPythonProcessOutput,
     sendToRenderer,
@@ -378,63 +373,48 @@ function createTranscriptionService(deps) {
   }
 
   function buildDiarizationChildEnv({
-    engine,
+    engine = 'speakrs',
     modelSize,
     requiredDevice,
     includeTranscriptionRuntime = false,
     windowsCudaDir = null,
   } = {}) {
     const resolvedEngine = resolveSpawnDiarizationEngine(engine);
-    if (resolvedEngine === 'speakrs') {
-      const preflightError = getPackagedSpeakrsCliPreflightError({
-        engine: resolvedEngine,
-        env: process.env,
-        platform: process.platform,
-        resourcesPath,
-        fsModule: fs,
-      });
-      if (preflightError) {
-        throw preflightError;
-      }
+    assertSpeakrsOnlyEngine(resolvedEngine);
+    const preflightError = getPackagedSpeakrsCliPreflightError({
+      engine: resolvedEngine,
+      env: process.env,
+      platform: process.platform,
+      resourcesPath,
+      fsModule: fs,
+    });
+    if (preflightError) {
+      throw preflightError;
     }
     const clearedTokens = buildClearedHuggingFaceTokenEnv();
-    if (resolvedEngine === 'speakrs') {
-      const linuxCudaEnabled = process.platform === 'linux' && requiredDevice === 'cuda';
-      const baseEnv = includeTranscriptionRuntime
-        ? getTranscriptionRuntimeEnv(modelSize, { includeManagedDiarization: false, linuxCudaEnabled, windowsCudaDir })
-        : buildScopedCudaRuntimeEnv(
-          linuxCudaEnabled ? { AVANEVIS_LINUX_CUDA_REQUIRED: '1' } : {},
-          { includeManagedDiarization: false },
-        );
-      return {
-        ...buildSpeakrsSpawnEnv({
-          userDataDir: app.getPath('userData'),
-          requiredDevice,
-          extra: baseEnv,
-          cliPath: typeof resolveSpeakrsCliPath === 'function' ? resolveSpeakrsCliPath() : null,
-        }),
-        ...clearedTokens,
-      };
-    }
-
+    const linuxCudaEnabled = process.platform === 'linux' && requiredDevice === 'cuda';
     const baseEnv = includeTranscriptionRuntime
-      ? getTranscriptionRuntimeEnv(modelSize, { includeManagedDiarization: true })
-      : buildScopedCudaRuntimeEnv({}, { includeManagedDiarization: true });
+      ? getTranscriptionRuntimeEnv(modelSize, { linuxCudaEnabled, windowsCudaDir })
+      : buildScopedCudaRuntimeEnv(
+        linuxCudaEnabled ? { AVANEVIS_LINUX_CUDA_REQUIRED: '1' } : {},
+      );
     return {
-      ...getDiarizationDependencyEnv(),
-      ...getDiarizationCacheEnv(),
-      ...baseEnv,
+      ...buildSpeakrsSpawnEnv({
+        userDataDir: app.getPath('userData'),
+        requiredDevice,
+        extra: baseEnv,
+        cliPath: typeof resolveSpeakrsCliPath === 'function' ? resolveSpeakrsCliPath() : null,
+      }),
       ...clearedTokens,
     };
   }
 
-  function buildManagedDiarizationArgs({ audioPath, segmentsJsonPath, outputPath, modelRef, speakerCount, requiredDevice, engine }) {
+  function buildManagedDiarizationArgs({ audioPath, segmentsJsonPath, outputPath, modelRef, requiredDevice, engine = 'speakrs' }) {
     const args = [
       '--audio', audioPath,
       '--segments-json', segmentsJsonPath,
       '--output-json', outputPath,
-      '--model-ref', modelRef || 'pyannote/speaker-diarization-community-1',
-      '--speaker-count', speakerCount === undefined || speakerCount === null ? 'auto' : String(speakerCount),
+      '--model-ref', modelRef || SPEAKRS_DIARIZATION_MODEL_ID,
       '--ffmpeg', pythonConfig.ffmpegPath,
     ];
 
@@ -442,9 +422,8 @@ function createTranscriptionService(deps) {
       args.push('--require-device', requiredDevice);
     }
 
-    const resolvedEngine = appendDiarizationEngineArg(args, engine);
-    const sitePackagesPath = resolvedEngine === 'speakrs' ? null : getDiarizationDependencySitePackagesPath();
-    return buildManagedPythonModuleArgs('diarization.diarization_pipeline', args, sitePackagesPath);
+    appendDiarizationEngineArg(args, engine);
+    return buildManagedPythonModuleArgs('diarization.diarization_pipeline', args);
   }
 
   function getTranscriberBackendName() {
@@ -455,7 +434,7 @@ function createTranscriptionService(deps) {
     return 'faster';
   }
 
-  function buildManagedDiarizationGuidedTranscriptionArgs({ audioPath, outputTranscript, outputJson, language, modelSize, modelRef, speakerCount, requiredDevice, engine, diarizationOnly = false, precomputed = false }) {
+  function buildManagedDiarizationGuidedTranscriptionArgs({ audioPath, outputTranscript, outputJson, language, modelSize, modelRef, requiredDevice, engine = 'speakrs', diarizationOnly = false }) {
     const args = ['--audio', audioPath];
     if (!diarizationOnly) {
       args.push(
@@ -466,12 +445,9 @@ function createTranscriptionService(deps) {
       );
     }
     args.push(
-      '--model-ref', modelRef || 'pyannote/speaker-diarization-community-1',
-      '--speaker-count', speakerCount === undefined || speakerCount === null ? 'auto' : String(speakerCount),
+      '--model-ref', modelRef || SPEAKRS_DIARIZATION_MODEL_ID,
       '--ffmpeg', pythonConfig.ffmpegPath,
     );
-
-    if (precomputed) args.push('--speaker-turns-stdin');
 
     if (outputJson) {
       args.push('--output-json', outputJson);
@@ -485,9 +461,8 @@ function createTranscriptionService(deps) {
       args.push('--require-device', requiredDevice);
     }
 
-    const resolvedEngine = appendDiarizationEngineArg(args, engine);
-    const sitePackagesPath = precomputed || resolvedEngine === 'speakrs' ? null : getDiarizationDependencySitePackagesPath();
-    return buildManagedPythonModuleArgs('diarization.guided_transcription', args, sitePackagesPath);
+    appendDiarizationEngineArg(args, engine);
+    return buildManagedPythonModuleArgs('diarization.guided_transcription', args);
   }
 
   function isolatedWindowsWhisperOptions(env) {
@@ -501,41 +476,22 @@ function createTranscriptionService(deps) {
   }
 
   async function runAdmittedGuidedWhisper({ request, windowsCudaDir, beforeSpawn, ...options }) {
-    const { engine, modelSize, requiredDevice } = request;
+    const { engine = 'speakrs', modelSize, requiredDevice } = request;
     const resolvedEngine = resolveSpawnDiarizationEngine(engine);
-    const split = Boolean(windowsCudaDir && resolvedEngine === 'pyannote');
+    assertSpeakrsOnlyEngine(resolvedEngine);
     if (beforeSpawn) beforeSpawn();
-    let stdinJson = null;
-    if (split) {
-      const turns = await runDiarizationOnlyProcess({
-        spawnProcess: spawnTrackedPython,
-        args: buildManagedDiarizationGuidedTranscriptionArgs({ ...request, diarizationOnly: true }),
-        cwd: options.cwd,
-        env: buildDiarizationChildEnv({ engine, requiredDevice }),
-        registerProcess: options.registerProcess,
-        summarizeError: options.summarizeError,
-        onProgressLine: (line) => {
-          if (parseAiBackendProgressLine(line, 'diarization')?.phase !== 'completed') options.onProgressLine?.(line);
-        },
-      });
-      stdinJson = JSON.stringify(turns);
-      if (beforeSpawn) beforeSpawn();
-    }
-    const env = split
-      ? { ...getTranscriptionRuntimeEnv(modelSize, { windowsCudaDir }), ...buildClearedHuggingFaceTokenEnv() }
-      : buildDiarizationChildEnv({ engine, modelSize, requiredDevice, includeTranscriptionRuntime: true, windowsCudaDir });
+    const env = buildDiarizationChildEnv({ engine: resolvedEngine, modelSize, requiredDevice, includeTranscriptionRuntime: true, windowsCudaDir });
     return runGuidedTranscriptionProcess({
       ...options,
       modelSize,
-      spawnProcess: (windowsCudaDir || (process.platform === 'win32' && resolvedEngine === 'speakrs'))
+      spawnProcess: (windowsCudaDir || process.platform === 'win32')
         ? (args, spawnOptions) => spawnTrackedPython(['-P', ...args], {
           ...spawnOptions,
           ...isolatedWindowsWhisperOptions(env),
         })
         : spawnTrackedPython,
-      args: buildManagedDiarizationGuidedTranscriptionArgs({ ...request, precomputed: split }),
+      args: buildManagedDiarizationGuidedTranscriptionArgs({ ...request, engine: resolvedEngine }),
       env,
-      stdinJson,
       requireCudaDevice: Boolean(windowsCudaDir),
     });
   }
@@ -1218,17 +1174,15 @@ function createTranscriptionService(deps) {
       diarizationStatus = aiStatus && aiStatus.features && aiStatus.features.diarization;
       catalogModelRef = diarizationStatus ? getDiarizationModelRef(diarizationStatus.modelId) : null;
       engine = resolveSpawnDiarizationEngine(diarizationStatus && diarizationStatus.engine);
-      assertLinuxSpeakrsOnlyEngine(engine, process.platform);
+      assertSpeakrsOnlyEngine(engine);
       if (canStartGuidedDiarization({
         status: diarizationStatus && diarizationStatus.status,
         setupComplete: diarizationStatus && diarizationStatus.setupComplete,
         engine: diarizationStatus && diarizationStatus.engine,
-        modelRef: catalogModelRef,
       })) {
         return {
-          engine: engine || (diarizationStatus && diarizationStatus.engine) || null,
+          engine: engine || 'speakrs',
           modelId: diarizationStatus.modelId,
-          speakerCount: diarizationStatus.speakerCount || 'auto',
           modelRef: catalogModelRef || diarizationStatus.modelId || null,
           requiredDevice: diarizationAvailability.runtimeDevice,
         };
@@ -1242,19 +1196,13 @@ function createTranscriptionService(deps) {
         return {
           engine,
           modelId: diarizationStatus.modelId,
-          speakerCount: diarizationStatus.speakerCount || 'auto',
           modelRef: catalogModelRef || diarizationStatus.modelId || null,
           requiredDevice: diarizationAvailability.runtimeDevice,
           error: speakrsFailure,
         };
       }
     } catch (error) {
-      // Pyannote is deliberately hidden and unavailable on Linux, so the policy
-      // gate is an expected outcome, not a per-meeting fault. Announcing it on
-      // every recording is noise, and stamping durable `ai.diarization` error
-      // metadata for a hidden engine is wrong. Other errors keep their
-      // diagnostic progress line below.
-      if (error && error.code === 'LINUX_PYANNOTE_UNAVAILABLE') {
+      if (error && error.code === 'UNKNOWN_DIARIZATION_ENGINE') {
         return null;
       }
       sendToRenderer(
@@ -1268,7 +1216,6 @@ function createTranscriptionService(deps) {
         return {
           engine,
           modelId: diarizationStatus && diarizationStatus.modelId || null,
-          speakerCount: diarizationStatus && diarizationStatus.speakerCount || 'auto',
           modelRef: catalogModelRef || diarizationStatus && diarizationStatus.modelId || null,
           requiredDevice: diarizationAvailability.runtimeDevice,
           error: error.message,
@@ -1290,7 +1237,7 @@ function createTranscriptionService(deps) {
     const diarizationStatus = aiStatus && aiStatus.features && aiStatus.features.diarization;
     const catalogModelRef = diarizationStatus ? getDiarizationModelRef(diarizationStatus.modelId) : null;
     const engine = resolveSpawnDiarizationEngine(diarizationStatus && diarizationStatus.engine);
-    assertLinuxSpeakrsOnlyEngine(engine, process.platform);
+    assertSpeakrsOnlyEngine(engine);
     const speakrsRuntimeError = expectedEngine === 'speakrs' && diarizationStatus?.runtimeCache?.valid !== true
       ? diarizationStatus?.runtimeCache?.reason || 'Speakrs runtime integrity validation failed.'
       : null;
@@ -1298,7 +1245,6 @@ function createTranscriptionService(deps) {
       status: diarizationStatus && diarizationStatus.status,
       setupComplete: diarizationStatus && diarizationStatus.setupComplete,
       engine: diarizationStatus && diarizationStatus.engine,
-      modelRef: catalogModelRef,
     })) {
       throw new Error(
         speakrsRuntimeError
@@ -1825,7 +1771,6 @@ function createTranscriptionService(deps) {
       audioPath: audioFile,
       diarizationOnly: true,
       modelRef: diarizationStatus.modelRef,
-      speakerCount: diarizationStatus.speakerCount || 'auto',
       requiredDevice: diarizationStatus.requiredDevice,
       engine: diarizationStatus.engine,
     });
@@ -2284,7 +2229,7 @@ function createTranscriptionService(deps) {
           ? getGuidedTranscriptionComputeTimeoutMs(modelSize)
           : getTranscriptionComputeTimeoutMs(modelSize);
 
-        // Wall clock #1: transcription only (guided path includes pyannote and
+        // Wall clock #1: transcription only (guided path includes Speakrs and
         // budgets for it). Persistence and any post-pass run after this with
         // their own bounds so a slow speaker pass cannot burn the transcript's
         // budget or downgrade a finished transcript to `failed`.

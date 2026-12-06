@@ -83,10 +83,12 @@ const { signalProcessTree, signalOwnedProcessGroup } = require('./main-process/q
 const { createUpdaterService } = require('./main/updater-service');
 const {
   checkAiAddonSetupStatus,
+  cleanupLegacyDiarizationArtifacts,
   getSummaryArtifactPath,
   getSummaryRuntimeDir,
 } = require('./ai-addon-setup');
 const {
+  SPEAKRS_DIARIZATION_MODEL_ID,
   getDiarizationAvailability,
   getDiarizationModelRef,
   getSummaryArtifactForPlatform,
@@ -855,11 +857,6 @@ registerFileExportIpc(ipcMain, {
 // Transcription/summary/recorder lifecycle handlers stay in this file (Phase 3c).
 // ============================================================================
 
-// Forward-declared helpers used by GPU/AI services (function declarations are hoisted).
-function getDiarizationDependencySitePackagesPath(userDataDir) {
-  return aiAddonIpc.getDiarizationDependencySitePackagesPath(userDataDir);
-}
-
 gpuRuntimeService = createGpuRuntimeService({
   app,
   path,
@@ -873,7 +870,6 @@ gpuRuntimeService = createGpuRuntimeService({
   getActivePythonVersion,
   terminateProcessBestEffort,
   assertTrustedRendererSender,
-  getDiarizationDependencySitePackagesPath,
   waitForAiComputeQueueIdle,
   hasPendingAiComputeWork: () => aiComputeActionQueue.hasPendingWork(),
   getBusyTranscriptionJobCount: () => (
@@ -928,8 +924,6 @@ aiAddonIpc = createAiAddonIpc({
 aiAddonIpc.registerIpc(ipcMain);
 const {
   createAiAddonCancelError,
-  getDiarizationDependencyEnv,
-  getDiarizationCacheEnv,
   getAiAddonRuntimeOptions,
 } = aiAddonIpc;
 
@@ -961,9 +955,6 @@ transcriptionService = createTranscriptionService({
   resolveCudaStatusForTranscription,
   buildCudaRuntimeEnv,
   getAiAddonRuntimeOptions,
-  getDiarizationDependencyEnv,
-  getDiarizationCacheEnv,
-  getDiarizationDependencySitePackagesPath,
   requireAllowedModelSize,
   collectPythonProcessOutput,
   sendToRenderer,
@@ -1189,21 +1180,13 @@ function resolveAppSpeakrsCliPath() {
   }) || resolvePackagedSpeakrsCliPath();
 }
 
-function buildManagedDiarizationValidationArgs(modelRef, requiredDevice, engine) {
-  const resolvedEngine = resolveSpawnDiarizationEngine(engine);
+function buildManagedDiarizationValidationArgs(modelRef, requiredDevice, engine = 'speakrs') {
+  const resolvedEngine = resolveSpawnDiarizationEngine(engine) || 'speakrs';
   const args = [
     '--validate-setup',
+    '--model-ref', modelRef || SPEAKRS_DIARIZATION_MODEL_ID,
+    '--engine', resolvedEngine,
   ];
-
-  if (resolvedEngine !== 'speakrs') {
-    args.push('--token-stdin');
-  }
-
-  args.push('--model-ref', modelRef || 'pyannote/speaker-diarization-community-1');
-
-  if (resolvedEngine) {
-    args.push('--engine', resolvedEngine);
-  }
 
   if (requiredDevice) {
     args.push('--require-device', requiredDevice);
@@ -1212,7 +1195,6 @@ function buildManagedDiarizationValidationArgs(modelRef, requiredDevice, engine)
   return buildManagedPythonModuleArgs(
     'diarization.diarization_pipeline',
     args,
-    resolvedEngine === 'speakrs' ? null : getDiarizationDependencySitePackagesPath(),
   );
 }
 
@@ -1787,6 +1769,13 @@ app.whenReady().then(async () => {
   console.log('=== App Path Configuration ===');
   console.log('app.getPath("userData"):', app.getPath('userData'));
   console.log('app.getPath("appData"):', app.getPath('appData'));
+
+  // Best-effort cleanup of retired legacy diarization dependencies/token files
+  // without blocking startup or touching recordings/transcripts.
+  cleanupLegacyDiarizationArtifacts({ userDataDir: app.getPath('userData') })
+    .catch((error) => {
+      console.warn('Legacy diarization artifact cleanup failed:', error?.message || error);
+    });
   console.log('app.getPath("cache"):', app.getPath('cache'));
   console.log('app.getName():', app.getName());
   console.log('app.isPackaged:', app.isPackaged);

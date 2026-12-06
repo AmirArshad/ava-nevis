@@ -247,6 +247,14 @@ test('assertLinuxPackagedLayout requires Speakrs CLI and rejects deferred add-on
     fs.rmSync(path.join(resourcesRoot, 'bin', 'llama-cli'));
     writeFile(path.join(resourcesRoot, 'python', 'lib', 'onnxruntime-linux-x64-gpu_cuda12.so'), 'so');
     assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /deferred add-on/);
+    fs.rmSync(path.join(resourcesRoot, 'python', 'lib', 'onnxruntime-linux-x64-gpu_cuda12.so'));
+
+    writeFile(path.join(resourcesRoot, 'python', 'lib', 'python3.13', 'site-packages', 'pip', '__init__.py'), 'pip');
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /must not bundle pip/);
+    fs.rmSync(path.join(resourcesRoot, 'python', 'lib', 'python3.13', 'site-packages', 'pip'), { recursive: true, force: true });
+
+    writeFile(path.join(resourcesRoot, 'python', 'bin', 'pip3'), '#!/bin/sh\n');
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /must not bundle pip/);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

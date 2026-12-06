@@ -35,7 +35,7 @@ Not inferable from the tree, and the highest-risk surface in the repo. Renaming 
 | `device-ipc.js` | `validate-devices`, `check-disk-space`, `check-audio-output`, `get-audio-devices`, `warm-up-audio-system`, `get-macos-permission-status` |
 | `file-export-ipc.js` | `save-transcript-file`, `save-speaker-segments-file`, `save-transcript-as`, `open-legal-notices` |
 | `gpu-runtime-service.js` | `check-gpu`, `check-cuda`, `install-gpu`, `ensure-compatible-gpu-runtime`, `uninstall-gpu` |
-| `ai-addon-ipc.js` | AI add-on status, diarization token, diarization/summary setup/cancel/validate/remove, `set-default-summary-model` |
+| `ai-addon-ipc.js` | AI add-on status, diarization/summary setup/cancel/validate/remove, `set-default-summary-model` |
 | `updater-service.js` | `get-update-state`, `check-for-updates`, `download-update`, `cancel-update-download`, `install-update-now`, `set-auto-download-updates`, `open-update-release-page`, plus `update-state-changed` (event) |
 | `ai-compute-queue.js` | none (no IPC) — owns the compute queue itself |
 | `summary-process-slot.js` | none (no IPC) — enforces one loaded Summaries & Chat model process across Chat, summaries, and setup smoke |
@@ -107,4 +107,4 @@ model for that run. Completed messages and summaries retain model provenance.
 
 ### Facades whose export shape is pinned
 
-`src/main-process-helpers.js` (re-exports `src/main-process/`) and `src/ai-addon-setup.js` (re-exports `src/ai-addon/`) have characterization tests over their `module.exports` key sets. Keep the key sets stable, plus the `AI_ADDON_PROGRESS_CHANNEL` / `AI_ADDON_CANCEL_CODE` string values.
+`src/main-process-helpers.js` (re-exports `src/main-process/`) and `src/ai-addon-setup.js` (re-exports `src/ai-addon/`, with Pyannote dependency/pip/compiler/token helpers removed) have characterization tests over their `module.exports` key sets. Keep the updated key sets stable, plus the `AI_ADDON_PROGRESS_CHANNEL` / `AI_ADDON_CANCEL_CODE` string values.

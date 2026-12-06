@@ -22,6 +22,7 @@ const {
   macOSHelperEntitlementsIncludeInherit,
   manifestsMatch,
   pruneMacOSPythonRuntimeDevelopmentFiles,
+  prunePackagedPip,
 } = require('../../build/prepare-resources');
 
 test('prepared Windows Python includes faster-whisper without the user site', (t) => {
@@ -71,6 +72,75 @@ test('pinned pip replaces bundled pip and stale metadata without removing other 
     assert.ok(fs.existsSync(path.join(fresh, 'pip', '__init__.py')));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('prunePackagedPip removes pip packages, ensurepip, and wrappers on Windows, macOS, and Linux without touching other packages', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-prune-pip-'));
+  try {
+    // Windows layout
+    const winPython = path.join(tempDir, 'win-python');
+    fs.mkdirSync(path.join(winPython, 'Lib', 'ensurepip', '_bundled'), { recursive: true });
+    fs.mkdirSync(path.join(winPython, 'Lib', 'site-packages', 'pip'), { recursive: true });
+    fs.mkdirSync(path.join(winPython, 'Lib', 'site-packages', 'pip-26.3.dist-info'), { recursive: true });
+    fs.mkdirSync(path.join(winPython, 'Lib', 'site-packages', 'faster_whisper'), { recursive: true });
+    fs.mkdirSync(path.join(winPython, 'Scripts'), { recursive: true });
+    fs.writeFileSync(path.join(winPython, 'Lib', 'ensurepip', '_bundled', 'pip-26.3-py3-none-any.whl'), 'whl');
+    fs.writeFileSync(path.join(winPython, 'Lib', 'site-packages', 'pip', '__init__.py'), 'pip');
+    fs.writeFileSync(path.join(winPython, 'Lib', 'site-packages', 'pip-26.3.dist-info', 'METADATA'), 'pip');
+    fs.writeFileSync(path.join(winPython, 'Lib', 'site-packages', 'pip.pth'), 'pip');
+    fs.writeFileSync(path.join(winPython, 'Lib', 'site-packages', 'pipewire.pth'), 'keep');
+    fs.writeFileSync(path.join(winPython, 'Lib', 'site-packages', 'faster_whisper', '__init__.py'), 'keep');
+    fs.writeFileSync(path.join(winPython, 'Scripts', 'pip.exe'), 'exe');
+    fs.writeFileSync(path.join(winPython, 'Scripts', 'pip3.13.exe'), 'exe');
+    fs.writeFileSync(path.join(winPython, 'Scripts', 'other.exe'), 'keep');
+
+    const winRemoved = prunePackagedPip(winPython, { platform: 'win32' });
+    assert.equal(winRemoved.length, 6);
+    assert.equal(fs.existsSync(path.join(winPython, 'Lib', 'ensurepip')), false);
+    assert.equal(fs.existsSync(path.join(winPython, 'Lib', 'site-packages', 'pip')), false);
+    assert.equal(fs.existsSync(path.join(winPython, 'Lib', 'site-packages', 'pip-26.3.dist-info')), false);
+    assert.equal(fs.existsSync(path.join(winPython, 'Lib', 'site-packages', 'pip.pth')), false);
+    assert.equal(fs.existsSync(path.join(winPython, 'Lib', 'site-packages', 'pipewire.pth')), true);
+    assert.equal(fs.existsSync(path.join(winPython, 'Scripts', 'pip.exe')), false);
+    assert.equal(fs.existsSync(path.join(winPython, 'Scripts', 'pip3.13.exe')), false);
+    assert.equal(fs.existsSync(path.join(winPython, 'Lib', 'site-packages', 'faster_whisper', '__init__.py')), true);
+    assert.equal(fs.existsSync(path.join(winPython, 'Scripts', 'other.exe')), true);
+
+    // POSIX (macOS and Linux) layouts
+    for (const platform of ['darwin', 'linux']) {
+      const posixPython = path.join(tempDir, `${platform}-python`);
+      fs.mkdirSync(path.join(posixPython, 'lib', 'python3.13', 'ensurepip', '_bundled'), { recursive: true });
+      fs.mkdirSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip'), { recursive: true });
+      fs.mkdirSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip-26.3.dist-info'), { recursive: true });
+      fs.mkdirSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'numpy'), { recursive: true });
+      fs.mkdirSync(path.join(posixPython, 'bin'), { recursive: true });
+      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.13', 'ensurepip', '_bundled', 'pip-26.3-py3-none-any.whl'), 'whl');
+      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip', '__init__.py'), 'pip');
+      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip-26.3.dist-info', 'METADATA'), 'pip');
+      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip-26.3.pth'), 'pip');
+      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pipewire.pth'), 'keep');
+      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'numpy', '__init__.py'), 'keep');
+      fs.writeFileSync(path.join(posixPython, 'bin', 'pip'), 'sh');
+      fs.writeFileSync(path.join(posixPython, 'bin', 'pip3'), 'sh');
+      fs.writeFileSync(path.join(posixPython, 'bin', 'pip3.13'), 'sh');
+      fs.writeFileSync(path.join(posixPython, 'bin', 'python3'), 'keep');
+
+      const removed = prunePackagedPip(posixPython, { platform });
+      assert.equal(removed.length, 7);
+      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.13', 'ensurepip')), false);
+      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip')), false);
+      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip-26.3.dist-info')), false);
+      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip-26.3.pth')), false);
+      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pipewire.pth')), true);
+      assert.equal(fs.existsSync(path.join(posixPython, 'bin', 'pip')), false);
+      assert.equal(fs.existsSync(path.join(posixPython, 'bin', 'pip3')), false);
+      assert.equal(fs.existsSync(path.join(posixPython, 'bin', 'pip3.13')), false);
+      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'numpy', '__init__.py')), true);
+      assert.equal(fs.existsSync(path.join(posixPython, 'bin', 'python3')), true);
+    }
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
 
@@ -128,7 +198,7 @@ test('manifestsMatch detects Swift source changes through the resource manifest'
 test('buildResourceManifest tracks pinned packaged dependency requirements', () => {
   const manifest = buildResourceManifest();
 
-  assert.equal(manifest.version, 11);
+  assert.equal(manifest.version, 12);
   assert.equal(typeof manifest.inputs.requirementsMacosBuild, 'string');
   assert.equal(typeof manifest.inputs.requirementsWindowsBuild, 'string');
   assert.equal(typeof manifest.inputs.requirementsLinuxBuild, 'string');
@@ -138,7 +208,7 @@ test('buildResourceManifest tracks pinned packaged dependency requirements', () 
 });
 
 
-test('macOS packaged Python keeps pip for optional diarization setup', () => {
+test('macOS packaged Python removes unused build/torch packages via pip before pruning pip', () => {
   const removablePackages = getMacOSPythonRuntimeRemovablePackages();
 
   assert.equal(removablePackages.includes('pip'), false);
