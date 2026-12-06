@@ -387,7 +387,7 @@ function ensureNativeSpeakrsDirectory(userDataDir, directory, fsModule) {
 async function setupNativeSpeakrs({
   userDataDir, platform, arch, fsModule, catalog, artifact, modelId,
   now, downloader, emitProgress, cancelSignal, runtimeValidator, requiredDevice,
-  withExclusiveDiskMutation, previousDiarizationState, hasLegacyState,
+  withExclusiveDiskMutation, previousDiarizationState, hasLegacyState, onActivated,
 }) {
   const cancelMessage = 'Speaker identification setup was canceled.';
   const runtimeCache = await checkSpeakrsRuntimeCache({ userDataDir, platform, arch, fsModule, catalog });
@@ -488,6 +488,7 @@ async function setupNativeSpeakrs({
         },
       });
       activated = true;
+      onActivated?.();
       const previousDir = getNativeSpeakrsModelDir(userDataDir, artifact.revision, previousDiarizationState.speakrsInstallId);
       if (previousDir && previousDir !== destination) removePathBestEffort(previousDir, fsModule);
     };
@@ -947,6 +948,7 @@ async function setupDiarizationAddon({
   extractor = extractRuntimeArchive,
   cancelSignal,
   withExclusiveDiskMutation,
+  onActivated,
   env = process.env,
   resourcesPath = process.resourcesPath,
   distributionMode = null,
@@ -1062,7 +1064,7 @@ async function setupDiarizationAddon({
         now, downloader, emitProgress, cancelSignal, runtimeValidator,
         requiredDevice: nativeArtifact.runtime.modeByPlatform[`${platform}-${arch}`],
         withExclusiveDiskMutation, previousDiarizationState,
-        hasLegacyState,
+        hasLegacyState, onActivated,
       });
     } catch (error) {
       const canceled = isAiAddonCancelError(error);

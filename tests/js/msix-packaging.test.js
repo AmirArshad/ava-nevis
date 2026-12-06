@@ -7,6 +7,7 @@ const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const AdmZip = require('adm-zip');
+const { makeStoreLlamaPe } = require('./fixtures/store-llama-pe');
 const { createPackage } = require('@electron/asar');
 
 const { getConfig, validateConfiguration } = require('app-builder-lib/out/util/config/config');
@@ -70,7 +71,7 @@ function makeCleanRuntimeSources(rootDir) {
   writeMinimalPeExecutable(path.join(llamaSrc, 'llama-server.exe'), Buffer.from('llama-server'));
   fs.writeFileSync(path.join(llamaSrc, 'ggml.dll'), Buffer.from('ggml'));
   fs.writeFileSync(path.join(llamaSrc, 'ggml-base.dll'), Buffer.from('ggml-base'));
-  fs.writeFileSync(path.join(llamaSrc, 'ggml-cuda.dll'), Buffer.from('ggml-cuda'));
+  fs.writeFileSync(path.join(llamaSrc, 'ggml-cuda.dll'), makeStoreLlamaPe());
   fs.writeFileSync(path.join(llamaSrc, 'llama.dll'), Buffer.from('llama'));
 
   // Non-NVIDIA Parakeet Python modules + ONNX Runtime CUDA EP (links user CUDA/cuDNN).

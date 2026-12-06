@@ -873,3 +873,103 @@ test('updateDiarizationFootprint handles unsupported Linux/Store Windows, unknow
   const css = readUtf8(path.join(ROOT, 'src', 'renderer', 'styles.css'));
   assert.ok(css.includes('.recording-speaker-banner .recording-speaker-banner-message'));
 });
+
+test('late cancel refusal preserves a real terminal failure', async () => {
+  let rejectSetup, resolveCancel;
+  const ctx = createSpeakerSetupContext({
+    setupDiarizationImpl: () => new Promise((_resolve, reject) => { rejectSetup = reject; }),
+    cancelDiarizationImpl: () => new Promise((resolve) => { resolveCancel = resolve; }),
+  });
+  const setup = ctx.elements.get('home-setup-diarization-btn').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  const cancel = ctx.elements.get('home-cancel-diarization-btn').click();
+  rejectSetup(new Error('Driver probe failed.'));
+  await setup;
+  assert.equal(ctx.aiAddonDownloadState.diarization.error, true);
+  resolveCancel({ canceled: false });
+  await cancel;
+  assert.equal(ctx.aiAddonDownloadState.diarization.terminal, true);
+  assert.equal(ctx.aiAddonDownloadState.diarization.error, true);
+  assert.match(ctx.aiAddonDownloadState.diarization.message, /Driver probe failed/);
+  ctx.clearAiAddonProgressHideTimer('diarization');
+});
+
+test('serialized admission cancellation is not logged as setup failure', async () => {
+  const ctx = createSpeakerSetupContext({
+    setupDiarizationImpl: async () => { throw new Error("Error invoking remote method 'setup-diarization': Error: Speaker identification setup was canceled."); },
+  });
+  await ctx.elements.get('home-setup-diarization-btn').click();
+  assert.equal(ctx.aiAddonDownloadState.diarization.error, false);
+  assert.equal(ctx.logs.some((entry) => entry.level === 'error'), false);
+  ctx.clearAiAddonProgressHideTimer('diarization');
+});
+
+test('refused speaker cancel restores the active progress message', async () => {
+  let resolveSetup, resolveCancel;
+  const ctx = createSpeakerSetupContext({
+    setupDiarizationImpl: () => new Promise((resolve) => { resolveSetup = resolve; }),
+    cancelDiarizationImpl: () => new Promise((resolve) => { resolveCancel = resolve; }),
+  });
+  const setup = ctx.elements.get('home-setup-diarization-btn').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  ctx.handleAiAddonProgress({ feature: 'diarization', phase: 'validating', message: 'Checking the speaker model.' });
+  const previous = ctx.aiAddonDownloadState.diarization.message;
+  const cancel = ctx.elements.get('home-cancel-diarization-btn').click();
+  resolveCancel({ canceled: false });
+  await cancel;
+  assert.equal(ctx.aiAddonDownloadState.diarization.cancelling, false);
+  assert.equal(ctx.aiAddonDownloadState.diarization.message, previous);
+  resolveSetup({ features: { diarization: { status: 'ready', setupComplete: true }, summary: { status: 'ready' } } });
+  await setup;
+});
+
+test('rejected speaker cancel restores active progress and reports the error', async () => {
+  let resolveSetup, rejectCancel;
+  const ctx = createSpeakerSetupContext({
+    setupDiarizationImpl: () => new Promise((resolve) => { resolveSetup = resolve; }),
+    cancelDiarizationImpl: () => new Promise((_resolve, reject) => { rejectCancel = reject; }),
+  });
+  const setup = ctx.elements.get('home-setup-diarization-btn').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  ctx.handleAiAddonProgress({ feature: 'diarization', phase: 'validating', message: 'Checking the speaker model.' });
+  const previous = ctx.aiAddonDownloadState.diarization.message;
+  const cancel = ctx.elements.get('home-cancel-diarization-btn').click();
+  rejectCancel(new Error('Cancellation unavailable'));
+  await cancel;
+  assert.equal(ctx.aiAddonDownloadState.diarization.cancelling, false);
+  assert.equal(ctx.aiAddonDownloadState.diarization.message, previous);
+  assert.ok(ctx.logs.some((entry) => entry.level === 'error' && entry.msg.includes('Cancellation unavailable')));
+  resolveSetup({ features: { diarization: { status: 'ready', setupComplete: true }, summary: { status: 'ready' } } });
+  await setup;
+});
+
+test('rejected speaker cancel preserves a concurrent terminal result', async () => {
+  let resolveSetup, rejectCancel;
+  const ctx = createSpeakerSetupContext({
+    setupDiarizationImpl: () => new Promise((resolve) => { resolveSetup = resolve; }),
+    cancelDiarizationImpl: () => new Promise((_resolve, reject) => { rejectCancel = reject; }),
+  });
+  const setup = ctx.elements.get('home-setup-diarization-btn').click();
+  await new Promise((resolve) => setImmediate(resolve));
+  const cancel = ctx.elements.get('home-cancel-diarization-btn').click();
+  ctx.handleAiAddonProgress({ feature: 'diarization', phase: 'error', status: 'error', message: 'Validation failed.' });
+  rejectCancel(new Error('Cancellation unavailable'));
+  await cancel;
+  assert.equal(ctx.aiAddonDownloadState.diarization.terminal, true);
+  assert.equal(ctx.aiAddonDownloadState.diarization.error, true);
+  assert.equal(ctx.aiAddonDownloadState.diarization.message, 'Validation failed.');
+  resolveSetup({ features: { diarization: { status: 'error', setupComplete: false }, summary: { status: 'ready' } } });
+  await setup;
+  ctx.clearAiAddonProgressHideTimer('diarization');
+});
+
+test('shared setup handler retains summary cancellation behavior', async () => {
+  for (const [cancelling, message] of [[true, 'serialized failure'], [false, "Error invoking remote method: Error: Summary model setup was canceled."]]) {
+    const ctx = createSpeakerSetupContext();
+    ctx.aiAddonDownloadState.summary.cancelling = cancelling;
+    await ctx.withAiAddonSetupAction('summary', ctx.elements.get('setup-summary-btn'), 'Installing...', 'Summary model setup', async () => { throw new Error(message); });
+    assert.equal(ctx.aiAddonDownloadState.summary.terminal, true);
+    assert.equal(ctx.aiAddonDownloadState.summary.error, false);
+    ctx.clearAiAddonProgressHideTimer('summary');
+  }
+});

@@ -2513,6 +2513,24 @@ test('native Speakrs repair validates staged files and preserves the old manifes
     return { status: 'ready', device: 'coreml' };
   };
 
+  const transferController = new AbortController();
+  const transferProgress = [];
+  await setupDiarizationAddon({
+    ...options, cancelSignal: transferController.signal,
+    emitProgress: (event) => transferProgress.push(event),
+    downloader: async ({ destinationPath }) => {
+      fs.writeFileSync(destinationPath, 'partial');
+      transferController.abort();
+      const error = new Error('Download canceled');
+      error.name = 'AbortError';
+      throw error;
+    },
+    runtimeValidator,
+  });
+  assert.equal(transferProgress.at(-1).phase, 'cancelled');
+  assert.deepEqual(fs.readFileSync(manifestPath), oldManifest);
+  assert.deepEqual(fs.readdirSync(revisionDir), []);
+
   await assert.rejects(setupDiarizationAddon({
     ...options, runtimeValidator: async () => ({ status: 'ready', device: 'cpu' }),
   }), /required accelerator/);
@@ -2549,7 +2567,9 @@ test('native Speakrs repair validates staged files and preserves the old manifes
   fs.mkdirSync(unrelated);
   const beforeRepair = await checkAiAddonSetupStatus(options);
   assert.equal(beforeRepair.features.diarization.setupComplete, false);
-  const repaired = await setupDiarizationAddon({ ...options, runtimeValidator });
+  let activatedManifest;
+  const repaired = await setupDiarizationAddon({ ...options, runtimeValidator, onActivated: () => { activatedManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')); } });
+  assert.equal(activatedManifest.features.diarization.status, 'ready');
   assert.equal(fs.existsSync(orphan), false);
   assert.equal(fs.existsSync(interrupted), false);
   assert.equal(fs.existsSync(unrelated), true);
@@ -2567,6 +2587,17 @@ test('native Speakrs repair validates staged files and preserves the old manifes
     },
   });
   assert.equal(repeated.features.diarization.setupComplete, true);
+  const readyManifest = fs.readFileSync(manifestPath);
+  const readyController = new AbortController();
+  const cancelledReady = await setupDiarizationAddon({
+    ...options, cancelSignal: readyController.signal,
+    runtimeValidator: async () => {
+      readyController.abort();
+      return { status: 'ready', device: 'coreml' };
+    },
+  });
+  assert.equal(cancelledReady.features.diarization.setupComplete, true);
+  assert.deepEqual(fs.readFileSync(manifestPath), readyManifest);
 });
 
 test('submission hashes the default weights without reading unrelated model weights', async () => {

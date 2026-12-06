@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const AdmZip = require('adm-zip');
+const { readStoreLlamaCudaMajorBuffer } = require('../src/main-process/store-llama-cuda');
 const { listPackage } = require('@electron/asar');
 
 const {
@@ -531,13 +532,17 @@ function verifyUnpackedStoreDir(unpackedDir, { fsModule = fs, repoRoot = REPO_RO
     fsModule,
   );
 
+  // Runtime inspection returns canonical paths, so use the same root for reporting.
+  const realRoot = path.resolve(fsModule.realpathSync(resolvedDir));
+
   return {
     ok: true,
     unpackedDir: resolvedDir,
     scannedFiles: nvidiaScan.scannedFiles,
     scannedDirs: nvidiaScan.scannedDirs,
-    llamaExecutable: path.relative(resolvedDir, llamaInspection.executablePath).split(path.sep).join('/'),
-    llamaServerExecutable: path.relative(resolvedDir, llamaInspection.serverExecutablePath).split(path.sep).join('/'),
+    llamaExecutable: path.relative(realRoot, llamaInspection.executablePath).split(path.sep).join('/'),
+    llamaServerExecutable: path.relative(realRoot, llamaInspection.serverExecutablePath).split(path.sep).join('/'),
+    llamaCudaMajor: llamaInspection.cudaMajor,
     parakeetFileCount: parakeetInspection.fileCount,
   };
 }
@@ -744,6 +749,11 @@ function verifyMsixBundledRuntimesFromZip(entriesByPath) {
     }
   }
 
+  const llamaCudaMajor = readStoreLlamaCudaMajorBuffer(llamaLowerMap.get(matchedPair[2])[1].getData());
+  if (!llamaCudaMajor) {
+    throw createError('MSIX_LLAMA_RUNTIME_INVALID', 'MSIX ggml-cuda.dll must have valid, unambiguous CUDA 12 or 13 imports.');
+  }
+
   if (parakeetEntries.length === 0) {
     throw createError('MSIX_PARAKEET_RUNTIME_INVALID', 'MSIX archive is missing bundled app/resources/runtimes/parakeet/.');
   }
@@ -772,6 +782,7 @@ function verifyMsixBundledRuntimesFromZip(entriesByPath) {
 
   return {
     llamaFiles: llamaEntries.length,
+    llamaCudaMajor,
     parakeetFiles: parakeetEntries.length,
   };
 }

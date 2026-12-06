@@ -2222,6 +2222,7 @@ test('missing Whisper cache during guided transcription classifies WHISPER_MODEL
       title: 'Guided Missing Cache Test',
     };
 
+    let spawnedGuided = false;
     let spawnedStandardFallback = false;
     const progressMessages = [];
     const failedUpdates = [];
@@ -2232,6 +2233,16 @@ test('missing Whisper cache during guided transcription classifies WHISPER_MODEL
       app: { getPath: () => tmpDir, isPackaged: false },
       getRecordingsDir: () => tmpDir,
       enqueueAiComputeAction: (action) => immediateQueue.enqueue(action),
+      getCachedCudaStatus: () => ({
+        statusCode: 'ready', installed: true, deviceAvailable: true,
+        runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda12',
+        libraryDirs: ['/tmp/cuda'], windowsCudaDir: tmpDir,
+      }),
+      resolveCudaStatusForTranscription: async () => ({
+        statusCode: 'ready', installed: true, deviceAvailable: true,
+        runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda12',
+        libraryDirs: ['/tmp/cuda'], windowsCudaDir: tmpDir,
+      }),
       sendToRenderer: (channel, payload) => {
         if (channel === 'transcription-progress') progressMessages.push(String(payload));
       },
@@ -2261,6 +2272,7 @@ test('missing Whisper cache during guided transcription classifies WHISPER_MODEL
             child.stdout.emit('data', Buffer.from(JSON.stringify(meeting)));
             child.emit('close', 0);
           } else if (args.includes('diarization.guided_transcription')) {
+            spawnedGuided = true;
             child.stderr.emit('data', Buffer.from(
               'ERROR: Whisper model cache is incomplete. Download the selected model in Settings, then retry transcription.\n',
             ));
@@ -2284,6 +2296,7 @@ test('missing Whisper cache during guided transcription classifies WHISPER_MODEL
       (err) => err && err.code === 'WHISPER_MODEL_NOT_DOWNLOADED',
     );
 
+    assert.equal(spawnedGuided, true);
     assert.equal(spawnedStandardFallback, false);
     assert.equal(
       progressMessages.some((msg) => /retrying with standard transcription/i.test(msg)),

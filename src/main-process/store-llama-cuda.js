@@ -4,18 +4,8 @@ const fs = require('node:fs');
 
 // Inspect the x64 ggml CUDA backend without loading native code. Look at import
 // names (including delay imports), since the CLI and server load ggml indirectly.
-function readStoreLlamaCudaMajor(filePath) {
-  let fd;
+function parseStoreLlamaCudaMajor(read) {
   try {
-    fd = fs.openSync(filePath, 'r');
-    const read = (offset, length) => {
-      const bytes = Buffer.alloc(length);
-      if (fs.readSync(fd, bytes, 0, length, offset) !== length) {
-        throw new Error('Truncated PE data.');
-      }
-      return bytes;
-    };
-
     const dos = read(0, 64);
     if (dos.toString('ascii', 0, 2) !== 'MZ') return null;
     const peOffset = dos.readUInt32LE(0x3c);
@@ -73,9 +63,32 @@ function readStoreLlamaCudaMajor(filePath) {
     return majors.size === 1 && (major === 12 || major === 13) ? major : null;
   } catch {
     return null;
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 
-module.exports = { readStoreLlamaCudaMajor };
+function readStoreLlamaCudaMajor(filePath, fsModule = fs) {
+  let fd;
+  try {
+    fd = fsModule.openSync(filePath, 'r');
+    return parseStoreLlamaCudaMajor((offset, length) => {
+      const bytes = Buffer.alloc(length);
+      if (fsModule.readSync(fd, bytes, 0, length, offset) !== length) {
+        throw new Error('Truncated PE data.');
+      }
+      return bytes;
+    });
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) fsModule.closeSync(fd);
+  }
+}
+
+function readStoreLlamaCudaMajorBuffer(buffer) {
+  return parseStoreLlamaCudaMajor((offset, length) => {
+    if (offset > buffer.length || length > buffer.length - offset) throw new Error('Truncated PE data.');
+    return buffer.subarray(offset, offset + length);
+  });
+}
+
+module.exports = { readStoreLlamaCudaMajor, readStoreLlamaCudaMajorBuffer };

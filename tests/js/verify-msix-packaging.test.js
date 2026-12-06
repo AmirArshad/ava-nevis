@@ -7,6 +7,7 @@ const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const AdmZip = require('adm-zip');
+const { makeStoreLlamaPe } = require('./fixtures/store-llama-pe');
 
 const {
   DEFAULT_APPX_ASSETS_DIR,
@@ -53,7 +54,7 @@ function makeCleanRuntimeSources(rootDir) {
 
   writeMinimalPeExecutable(path.join(llamaSrc, 'llama-cli.exe'), Buffer.from('llama-cli'));
   writeMinimalPeExecutable(path.join(llamaSrc, 'llama-server.exe'), Buffer.from('llama-server'));
-  writeMinimalPeExecutable(path.join(llamaSrc, 'ggml-cuda.dll'), Buffer.from('ggml-cuda'));
+  fs.writeFileSync(path.join(llamaSrc, 'ggml-cuda.dll'), makeStoreLlamaPe());
 
   fs.writeFileSync(path.join(parakeetSrc, 'onnx_asr', '__init__.py'), 'VERSION = "0.12.0"\n', 'utf8');
   fs.writeFileSync(path.join(parakeetSrc, 'onnxruntime', '__init__.py'), '');
@@ -186,6 +187,7 @@ test('verifyUnpackedStoreDir passes on clean fixture and fails closed on tampere
     const okReport = verifyUnpackedStoreDir(unpackedDir);
     assert.equal(okReport.ok, true);
     assert.equal(okReport.llamaExecutable, 'resources/runtimes/llama-cpp/llama-cli.exe');
+    assert.equal(okReport.llamaServerExecutable, 'resources/runtimes/llama-cpp/llama-server.exe');
 
     // Tampered speakrs-cli.exe
     const cliPath = path.join(binDir, getSpeakrsCliBinaryName('win32'));
@@ -218,6 +220,20 @@ test('verifyUnpackedStoreDir passes on clean fixture and fails closed on tampere
     const markerPath = path.join(resourcesDir, 'distribution-mode.json');
     fs.rmSync(markerPath);
     assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_DISTRIBUTION_MARKER_INVALID' });
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('verifyUnpackedStoreDir reports both executable paths through a symlinked ancestor', () => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-verify-ancestor-'));
+  try {
+    createCleanUnpackedFixture(rootDir);
+    const alias = path.join(rootDir, 'ancestor-link');
+    fs.symlinkSync(rootDir, alias, 'junction');
+    const report = verifyUnpackedStoreDir(path.join(alias, 'win-unpacked'));
+    assert.equal(report.llamaExecutable, 'resources/runtimes/llama-cpp/llama-cli.exe');
+    assert.equal(report.llamaServerExecutable, 'resources/runtimes/llama-cpp/llama-server.exe');
   } finally {
     fs.rmSync(rootDir, { recursive: true, force: true });
   }
@@ -540,5 +556,78 @@ test('verifyMsixArchive enforces case-insensitive runtime matching, ggml-cuda.dl
     assert.equal(verifyMsixArchive(mixedCaseMsix).ok, true);
   } finally {
     fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('Store staging, unpacked, and archive verification require supported unambiguous CUDA imports', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-cuda-linkage-'));
+  try {
+    const entries = createCleanMsixEntries(path.join(root, 'fixture'));
+    const unpacked = path.join(root, 'fixture', 'win-unpacked');
+    const source = path.join(root, 'fixture', 'src-llama', 'ggml-cuda.dll');
+    const staged = path.join(unpacked, 'resources', 'runtimes', 'llama-cpp', 'ggml-cuda.dll');
+    const entryName = 'app/resources/runtimes/llama-cpp/ggml-cuda.dll';
+    const malformed = makeStoreLlamaPe();
+    malformed.writeUInt32LE(20, 0x98 + 112 + 8 + 4);
+    const cases = [
+      ['cuda12', makeStoreLlamaPe(), 12],
+      ['cuda13-delay', makeStoreLlamaPe({ imports: [], delays: ['cudart64_13.dll'] }), 13],
+      ['missing', makeStoreLlamaPe({ imports: ['kernel32.dll'] }), null],
+      ['unknown', makeStoreLlamaPe({ imports: ['cublas64_14.dll'] }), null],
+      ['mixed', makeStoreLlamaPe({ imports: ['cublas64_12.dll'], delays: ['cudart64_13.dll'] }), null],
+      ['malformed', malformed, null],
+    ];
+    for (const [label, bytes, major] of cases) {
+      fs.writeFileSync(source, bytes);
+      fs.writeFileSync(staged, bytes);
+      const stageRoot = fs.mkdtempSync(path.join(root, 'stage-'));
+      const runStage = () => stageStoreRuntimes({ stagingRoot: stageRoot, llamaCppSourceDir: path.dirname(source), parakeetSourceDir: path.join(root, 'fixture', 'src-parakeet') });
+      const archive = path.join(root, `${label}.msix`);
+      entries.set(entryName, bytes);
+      writeMsixFromEntries(archive, entries);
+      if (major) {
+        assert.equal(runStage().llamaCudaMajor, major, label);
+        assert.equal(verifyUnpackedStoreDir(unpacked).llamaCudaMajor, major, label);
+        assert.equal(verifyMsixArchive(archive).runtimes.llamaCudaMajor, major, label);
+      } else {
+        for (const verify of [runStage, () => verifyUnpackedStoreDir(unpacked), () => verifyMsixArchive(archive)]) {
+          assert.throws(verify, { code: 'MSIX_LLAMA_RUNTIME_INVALID' }, label);
+        }
+      }
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+
+test('Store CUDA linkage verification accepts the extract runtime layout', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-cuda-extract-'));
+  try {
+    const entries = createCleanMsixEntries(path.join(root, 'fixture'));
+    const prefix = 'app/resources/runtimes/llama-cpp/';
+    const unpacked = path.join(root, 'fixture', 'win-unpacked');
+    const runtime = path.join(unpacked, 'resources', 'runtimes', 'llama-cpp');
+    const source = path.join(root, 'fixture', 'src-llama');
+    for (const dir of [runtime, source]) {
+      fs.mkdirSync(path.join(dir, 'extract'));
+      for (const name of ['llama-cli.exe', 'llama-server.exe', 'ggml-cuda.dll']) {
+        fs.renameSync(path.join(dir, name), path.join(dir, 'extract', name));
+      }
+    }
+    for (const [name, bytes] of [...entries]) {
+      if (name.startsWith(prefix)) {
+        entries.delete(name);
+        entries.set(`${prefix}extract/${name.slice(prefix.length)}`, bytes);
+      }
+    }
+    const stageRoot = fs.mkdtempSync(path.join(root, 'stage-'));
+    assert.equal(stageStoreRuntimes({ stagingRoot: stageRoot, llamaCppSourceDir: source, parakeetSourceDir: path.join(root, 'fixture', 'src-parakeet') }).llamaCudaMajor, 12);
+    assert.equal(verifyUnpackedStoreDir(unpacked).llamaCudaMajor, 12);
+    const archive = path.join(root, 'extract.msix');
+    writeMsixFromEntries(archive, entries);
+    assert.equal(verifyMsixArchive(archive).runtimes.llamaCudaMajor, 12);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });

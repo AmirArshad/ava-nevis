@@ -13,6 +13,8 @@ const {
   WINDOWS_PE_MACHINE_AMD64,
 } = require('../src/ai-addon/speakrs-cli-integrity');
 const { resolveLlamaServerBinary } = require('../src/main/history-qa-service');
+const { verifyRegularNonSymlinkFile } = require('../src/main-process/system-cuda-detector');
+const { readStoreLlamaCudaMajor } = require('../src/main-process/store-llama-cuda');
 
 const {
   DISTRIBUTION_MODES,
@@ -773,7 +775,13 @@ function verifyStagedLlamaCppRuntimeDir(llamaCppDir, { fsModule = fs } = {}) {
   } catch (error) {
     throw createError('MSIX_LLAMA_RUNTIME_INVALID', `Invalid Store llama.cpp executable: ${error.message}`);
   }
-  return { executablePath, serverExecutablePath };
+  const backendPath = path.join(server.workingDir, 'ggml-cuda.dll');
+  const backend = verifyRegularNonSymlinkFile(backendPath, { fsModule, containingDir: server.workingDir });
+  const cudaMajor = backend.ok ? readStoreLlamaCudaMajor(backend.path, fsModule) : null;
+  if (!cudaMajor) {
+    throw createError('MSIX_LLAMA_RUNTIME_INVALID', 'Store ggml-cuda.dll must have valid, unambiguous CUDA 12 or 13 imports.');
+  }
+  return { executablePath, serverExecutablePath, cudaMajor };
 }
 
 function verifyStagedParakeetRuntimeDir(parakeetDir, expectedPythonAbi, fsModule) {
@@ -828,6 +836,7 @@ function stageStoreRuntimes({
     scannedDirs: scan.scannedDirs,
     llamaExecutablePath: llamaInspection.executablePath,
     llamaServerExecutablePath: llamaInspection.serverExecutablePath,
+    llamaCudaMajor: llamaInspection.cudaMajor,
     parakeetFileCount: parakeetInspection.fileCount,
   };
 }

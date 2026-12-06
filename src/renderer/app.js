@@ -8729,13 +8729,17 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
       latestStatus = await refreshAiAddonSettings();
     }
   } catch (error) {
-    console.error('AI add-on setup failed:', error);
-    addLog(`AI add-on setup failed: ${error.message}`, 'error');
-    appendAiAddonLog(`ERROR: ${error.message}`);
     const wasCancelled = Boolean(
       error?.code === 'AI_ADDON_SETUP_CANCELLED'
-      || aiAddonDownloadState[feature]?.cancelling,
+      || (feature === 'diarization' && /Speaker identification setup was canceled\./.test(error?.message || ''))
+      || (feature === 'summary' && (aiAddonDownloadState.summary?.cancelling
+        || /Summary model setup was canceled\./.test(error?.message || ''))),
     );
+    if (feature !== 'diarization' || !wasCancelled) {
+      console.error('AI add-on setup failed:', error);
+      addLog(`AI add-on setup failed: ${error.message}`, 'error');
+      appendAiAddonLog(`ERROR: ${error.message}`);
+    }
     if (wasCancelled) {
       setAiAddonProgressState(feature, {
         active: true,
@@ -8865,16 +8869,22 @@ function setupAiAddonSettingsListeners() {
   }
 
   async function cancelDiarizationSetup() {
+    const previousMessage = aiAddonDownloadState.diarization?.message || '';
+    const restoreProgress = () => {
+      if (!aiAddonDownloadState.diarization?.terminal && aiAddonDownloadState.diarization?.cancelling) {
+        setAiAddonProgressState('diarization', { cancelling: false, message: previousMessage });
+      }
+    };
     setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and cleaning up partial files...' });
     try {
       const result = await window.electronAPI.cancelDiarizationSetup();
       if (!result || !result.canceled) {
-        setAiAddonProgressState('diarization', { active: false, cancelling: false, terminal: false, error: false });
+        restoreProgress();
       }
     } catch (error) {
       addLog(`Failed to cancel speaker identification setup: ${error.message}`, 'error');
       appendAiAddonLog(`ERROR: ${error.message}`);
-      setAiAddonProgressState('diarization', { cancelling: false });
+      restoreProgress();
     }
   }
 

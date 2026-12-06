@@ -146,7 +146,7 @@ function createAiAddonIpc(deps) {
 
     return enqueueAiAddonAction(async () => {
       try {
-        return await action(controller.signal);
+        return await action(controller.signal, () => { controller.committed = true; });
       } finally {
         if (aiAddonSetupAbortControllers.get(feature) === controller) {
           aiAddonSetupAbortControllers.delete(feature);
@@ -157,7 +157,7 @@ function createAiAddonIpc(deps) {
 
   function cancelAiAddonSetup(feature) {
     const controller = aiAddonSetupAbortControllers.get(feature);
-    if (!controller) {
+    if (!controller || controller.committed) {
       return { canceled: false, message: 'No setup download is currently running.' };
     }
 
@@ -239,6 +239,11 @@ function createAiAddonIpc(deps) {
       });
       registrar.throwIfCancelled();
       return status;
+    } catch (error) {
+      if (cancelSignal?.aborted && error?.code === 'GPU_RUNTIME_ACTION_CANCELLED') {
+        throw createAiAddonCancelError('Speaker identification setup was canceled.');
+      }
+      throw error;
     } finally {
       registrar.cleanup();
     }
@@ -495,12 +500,15 @@ function createAiAddonIpc(deps) {
           let settled = false;
           const cleanupCancel = cancelSignal && typeof cancelSignal.addEventListener === 'function'
             ? (() => {
-              const handleAbort = () => {
-                if (settled) {
-                  return;
-                }
+              const handleAbort = async () => {
+                if (settled) return;
                 settled = true;
-                terminateProcessBestEffort(python);
+                try {
+                  await terminateProcessBestEffort(python);
+                } catch (_error) {
+                  // Termination is best effort; its implementation bounds the wait.
+                }
+                cleanupCancel();
                 reject(createAiAddonCancelError('Speaker identification setup was canceled.'));
               };
               cancelSignal.addEventListener('abort', handleAbort, { once: true });
@@ -519,8 +527,9 @@ function createAiAddonIpc(deps) {
             python.stdin.end();
           } catch (_error) {
           }
-          python.stdout.on('data', (data) => { output = appendSpawnLogBuffer(output, data); });
+          python.stdout.on('data', (data) => { if (!settled && !cancelSignal?.aborted) output = appendSpawnLogBuffer(output, data); });
           python.stderr.on('data', (data) => {
+            if (settled || cancelSignal?.aborted) return;
             const stderrChunk = data.toString();
             errorOutput = appendSpawnLogBuffer(errorOutput, stderrChunk);
             const { lines, remainder } = splitBufferedLines(stderrChunk, stderrRemainder);
@@ -533,6 +542,7 @@ function createAiAddonIpc(deps) {
             }
           });
           python.on('close', (code) => {
+            if (settled || cancelSignal?.aborted) return;
             if (stderrRemainder) {
               const progressEvent = parseAiBackendProgressLine(stderrRemainder, 'diarization');
               if (progressEvent) {
@@ -732,21 +742,30 @@ function createAiAddonIpc(deps) {
       assertTrustedRendererSender(event);
       const engine = resolveRequestedDiarizationEngine(options);
       assertAddonDiskMutationCanRun('diarization', 'setup');
-      return runCancellableAiAddonSetup('diarization', async (cancelSignal) => {
+      return runCancellableAiAddonSetup('diarization', async (cancelSignal, markCommitted) => {
         // Re-check when the queued setup begins so a job that started after IPC
         // admission cannot race exclusive deletion. Fail-fast: do not wait.
         assertAddonDiskMutationCanRun('diarization', 'setup');
-        const cudaStatus = await runWallClockComputeAction({
-          timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
-          label: 'Linux CUDA admission',
-          terminateProcess: terminateProcessBestEffort,
-          action: (registerProcess) => resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal }),
-        });
+        let cudaStatus;
+        try {
+          cudaStatus = await runWallClockComputeAction({
+            timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
+            label: 'Linux CUDA admission',
+            terminateProcess: terminateProcessBestEffort,
+            action: (registerProcess) => resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal }),
+          });
+        } catch (error) {
+          if (error?.code === AI_ADDON_CANCEL_CODE) {
+            emitAiAddonProgress({ feature: 'diarization', phase: 'cancelled', status: 'notConfigured', message: 'Speaker identification setup was canceled.' });
+          }
+          throw error;
+        }
         return setupDiarizationAddon(getAiAddonRuntimeOptions({
           engine,
           modelId: options.modelId,
           runtimeValidator: validateDiarizationRuntime,
           cancelSignal,
+          onActivated: markCommitted,
           cudaStatus,
           resourcesPath,
           withExclusiveDiskMutation: (action) => {

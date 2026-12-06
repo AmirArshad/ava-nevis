@@ -2642,6 +2642,20 @@ def test_speaker_names_patch_is_atomic_and_preserves_transcript(tmp_path):
     assert updated['ai']['diarization']['speakerNames'] == {'Speaker 1': 'Alice', 'SPEAKER_01': 'Bob'}
     assert updated['speakerNamesHash'] == speaker_names_hash(updated['ai']['diarization']['speakerNames'])
     assert manager.list_meetings()[0]['speakerNamesHash'] == updated['speakerNamesHash']
+    # A fresh process reads the same isolated user-data path after restart.
+    import subprocess
+    import sys
+    result = subprocess.run(
+        [sys.executable, '-c',
+         'import json, sys; sys.path.insert(0, sys.argv[3]); from backend.meeting_manager import MeetingManager; '
+         'print(json.dumps(MeetingManager(sys.argv[1]).get_meeting(sys.argv[2])))',
+         str(recordings.resolve()), meeting['id'], str(Path(__file__).resolve().parents[2] / 'backend')],
+        capture_output=True, text=True, check=True,
+    )
+    reopened = json.loads(result.stdout)
+    assert Path(reopened['transcriptPath']).resolve().is_relative_to(recordings.resolve())
+    assert reopened['ai']['diarization']['speakerNames'] == {'Speaker 1': 'Alice', 'SPEAKER_01': 'Bob'}
+    assert reopened['speakerNamesHash'] == updated['speakerNamesHash']
     updated = manager.update_meeting(meeting['id'], speaker_names={'Speaker 1': ''})
     assert updated['ai']['diarization']['speakerNames'] == {'SPEAKER_01': 'Bob'}
     with pytest.raises(ValueError, match='STALE_SOURCE_TRANSCRIPT'):

@@ -716,12 +716,13 @@ test('Linux Speakrs CUDA admission terminates a probe registered after cancel du
   });
   const registered = [];
   const terminated = [];
+  const progress = [];
   const service = createAiAddonIpc({
     app: { getPath: () => '/tmp/avanevis-linux-cancel-probe' },
     path,
     fs,
     pythonConfig: { backendPath: '/tmp/backend' },
-    sendToRenderer() {},
+    sendToRenderer(_channel, payload) { progress.push(payload); },
     assertTrustedRendererSender() {},
     terminateProcessBestEffort(proc) {
       terminated.push(proc);
@@ -763,10 +764,46 @@ test('Linux Speakrs CUDA admission terminates a probe registered after cancel du
   assert.equal(cancelResult.canceled, true);
   releaseHash();
   await assert.rejects(setupPromise, (error) => error && error.code === 'AI_ADDON_SETUP_CANCELLED');
+  assert.equal(progress.at(-1).phase, 'cancelled');
   assert.ok(terminated.length >= registered.length);
   assert.equal(registered.length <= 1, true);
   if (registered.length === 1) {
     assert.equal(terminated.includes(registered[0]), true);
+  }
+});
+
+test('Linux Speakrs admission normalizes GPU runtime abort only when setup was canceled', async () => {
+  for (const [cancel, failureCode] of [[true, 'GPU_RUNTIME_ACTION_CANCELLED'], [false, 'GPU_RUNTIME_ACTION_CANCELLED'], [true, 'CUDA_INTEGRITY_FAILED']]) {
+    let releaseProbe;
+    let probeStarted;
+    const gate = new Promise((resolve) => { releaseProbe = resolve; });
+    const started = new Promise((resolve) => { probeStarted = resolve; });
+    const progress = [];
+    const service = createAiAddonIpc({
+      app: { getPath: () => '/tmp/avanevis-linux-cancel-probe' }, path, fs,
+      pythonConfig: { backendPath: '/tmp/backend' },
+      sendToRenderer(_channel, payload) { progress.push(payload); },
+      assertTrustedRendererSender() {}, terminateProcessBestEffort() {},
+      resolveCudaStatusForTranscription: async ({ cancelSignal }) => {
+        probeStarted();
+        await gate;
+        const error = new Error(cancelSignal?.reason?.message || 'GPU runtime setup was canceled.');
+        error.name = 'AbortError';
+        error.code = failureCode;
+        throw error;
+      },
+    });
+    const handlers = {};
+    service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
+    await withProcessRuntimeAsync({ platform: 'linux', arch: 'x64' }, async () => {
+      const setup = handlers['setup-diarization']({ sender: {} }, { engine: 'speakrs' });
+      await started;
+      if (cancel) assert.equal((await handlers['cancel-diarization-setup']({ sender: {} })).canceled, true);
+      releaseProbe();
+      const normalized = cancel && failureCode === 'GPU_RUNTIME_ACTION_CANCELLED';
+      await assert.rejects(setup, { code: normalized ? 'AI_ADDON_SETUP_CANCELLED' : failureCode });
+      assert.equal(progress.some((event) => event.phase === 'cancelled'), normalized);
+    });
   }
 });
 

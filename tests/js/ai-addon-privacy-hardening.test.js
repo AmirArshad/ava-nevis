@@ -343,6 +343,63 @@ test('validateDiarizationRuntime reassembles progress JSON split across stderr c
   assert.ok(progressEvents.some((entry) => entry.payload && entry.payload.percent === 42));
 });
 
+test('cancelled speaker validation ignores late child progress and close output', async () => {
+  const { deps, spawned, progressEvents } = createValidationDeps();
+  const service = createAiAddonIpc(deps);
+  const controller = new AbortController();
+  const result = service.validateDiarizationRuntime({
+    engine: 'speakrs', modelRef: 'speakrs-community1-vbx', requiredDevice: 'cuda',
+    cancelSignal: controller.signal,
+  });
+  const { child } = await waitForSpawn(spawned);
+  const line = JSON.stringify({ type: 'progress', feature: 'diarization', phase: 'error', status: 'error', message: 'Speaker diarization failed.' });
+  child.stderr.emit('data', Buffer.from(line.slice(0, 30)));
+  controller.abort();
+  await assert.rejects(result, { code: 'AI_ADDON_SETUP_CANCELLED' });
+  child.stderr.emit('data', Buffer.from(`${line.slice(30)}\n`));
+  child.emit('close', 1);
+  assert.equal(progressEvents.length, 0);
+});
+
+test('speaker validation holds admission until aborted child termination settles', async () => {
+  let releaseTermination;
+  const termination = new Promise((resolve) => { releaseTermination = resolve; });
+  const { deps, spawned, progressEvents } = createValidationDeps({ terminateProcessBestEffort: () => termination });
+  const service = createAiAddonIpc(deps);
+  const controller = new AbortController();
+  let settled = false;
+  const result = service.validateDiarizationRuntime({ engine: 'speakrs', modelRef: 'model', requiredDevice: 'cuda', cancelSignal: controller.signal });
+  result.catch(() => { settled = true; });
+  const { child } = await waitForSpawn(spawned);
+  controller.abort();
+  child.stderr.emit('data', Buffer.from(`${JSON.stringify({ type: 'progress', feature: 'diarization', phase: 'error', status: 'error' })}\n`));
+  child.emit('close', 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false);
+  assert.equal(progressEvents.length, 0);
+  releaseTermination();
+  await assert.rejects(result, { code: 'AI_ADDON_SETUP_CANCELLED' });
+});
+
+test('committed speaker setup refuses cancellation while cleanup continues', async () => {
+  const { deps } = createValidationDeps();
+  const service = createAiAddonIpc(deps);
+  let release;
+  const cleanup = new Promise((resolve) => { release = resolve; });
+  let committed;
+  const started = new Promise((resolve) => { committed = resolve; });
+  const setup = service.runCancellableAiAddonSetup('diarization', async (signal, markCommitted) => {
+    markCommitted();
+    committed();
+    await cleanup;
+    assert.equal(signal.aborted, false);
+  });
+  await started;
+  assert.equal(service.cancelAiAddonSetup('diarization').canceled, false);
+  release();
+  await setup;
+});
+
 test('mutating setup, cancel, validate, and remove IPC channels assert trusted renderer sender', async () => {
   const { deps, trustedSenderCalls } = createValidationDeps();
   deps.assertTrustedRendererSender = (event) => {
