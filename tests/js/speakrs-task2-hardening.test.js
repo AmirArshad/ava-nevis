@@ -8,8 +8,6 @@ const { EventEmitter } = require('node:events');
 
 const {
   AI_MODEL_CATALOG,
-  LINUX_PYANNOTE_UNAVAILABLE_REASON,
-  PYANNOTE_DIARIZATION_MODEL_ID,
   SPEAKRS_DIARIZATION_MODEL_ID,
   getSpeakrsSetupArtifactsForPlatform,
 } = require('../../src/ai-addon-state');
@@ -19,14 +17,14 @@ const {
   checkSpeakrsRuntimeCache,
   checkSpeakrsModelCache,
   checkAiAddonSetupStatus,
-  getPyannoteUninstallPaths,
+  getLegacyDiarizationUninstallPaths,
   getSpeakrsModelRevisionDir,
   getSpeakrsOrtRuntimeDir,
   resolveSpeakrsCliPath,
   resolveSpeakrsCliPathForSpawn,
   buildSpeakrsSpawnEnv,
   canStartGuidedDiarization,
-  assertLinuxSpeakrsOnlyEngine,
+  assertSpeakrsOnlyEngine,
   resolveSpawnDiarizationEngine,
   getPackagedSpeakrsCliPreflightError,
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
@@ -37,8 +35,8 @@ const {
 const { createPythonRuntime } = require('../../src/main/python-runtime');
 const { TOKEN_KEYS, getTokenPath } = require('../../src/ai-addon-token-store');
 const {
+  cleanupLegacyDiarizationArtifacts,
   setupDiarizationAddon,
-  uninstallPyannoteLocalState,
   uninstallSpeakrsLocalState,
 } = require('../../src/ai-addon/diarization-setup');
 const {
@@ -128,7 +126,6 @@ function createPinnedTestCatalog(modelPath = 'model.bin') {
             ],
           },
         },
-        AI_MODEL_CATALOG.diarization.models.find((model) => model.id === PYANNOTE_DIARIZATION_MODEL_ID),
       ],
     },
     summary: AI_MODEL_CATALOG.summary,
@@ -187,7 +184,6 @@ function createPinnedLinuxTestCatalog(modelPath = 'model.bin') {
             ],
           },
         },
-        AI_MODEL_CATALOG.diarization.models.find((model) => model.id === PYANNOTE_DIARIZATION_MODEL_ID),
       ],
     },
     summary: AI_MODEL_CATALOG.summary,
@@ -521,20 +517,20 @@ test('buildPythonEnv unsets explicit undefined keys after merging process.env', 
   }
 });
 
-test('QA AVANEVIS_DIARIZATION_ENGINE overrides spawn dispatch only', () => {
+test('Speakrs-only spawn dispatch rejects non-speakrs engines', () => {
   assert.equal(resolveSpawnDiarizationEngine('pyannote', { AVANEVIS_DIARIZATION_ENGINE: 'speakrs' }), 'speakrs');
-  assert.equal(resolveSpawnDiarizationEngine('speakrs', { AVANEVIS_DIARIZATION_ENGINE: 'pyannote' }), 'pyannote');
+  assert.equal(resolveSpawnDiarizationEngine('speakrs', { AVANEVIS_DIARIZATION_ENGINE: 'pyannote' }), 'speakrs');
+  assert.equal(resolveSpawnDiarizationEngine('pyannote', {}), null);
   assert.throws(
-    () => assertLinuxSpeakrsOnlyEngine('pyannote', 'linux'),
-    (error) => error && error.code === 'LINUX_PYANNOTE_UNAVAILABLE',
+    () => assertSpeakrsOnlyEngine('pyannote'),
+    (error) => error && error.code === 'UNKNOWN_DIARIZATION_ENGINE',
   );
-  assert.equal(assertLinuxSpeakrsOnlyEngine('speakrs', 'linux'), 'speakrs');
+  assert.equal(assertSpeakrsOnlyEngine('speakrs'), 'speakrs');
   assert.equal(resolveSpawnDiarizationEngine('speakrs', {}), 'speakrs');
   assert.equal(canStartGuidedDiarization({
     status: 'ready',
     setupComplete: true,
     engine: 'speakrs',
-    modelRef: null,
   }), true);
 });
 
@@ -888,45 +884,7 @@ test('Speakrs compute admission caches unchanged DLL fingerprints and rehashes c
   }
 });
 
-test('Pyannote compute admission does not hash Speakrs runtime DLLs', async () => {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyannote-no-speakrs-hash-'));
-  const catalog = createPinnedTestCatalog();
-  try {
-    await installValidTestSetup(userDataDir, catalog);
-    const manifestPath = path.join(userDataDir, 'ai-addons', 'manifest.json');
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    manifest.features.diarization = {
-      ...manifest.features.diarization,
-      engine: 'pyannote',
-      modelId: PYANNOTE_DIARIZATION_MODEL_ID,
-    };
-    fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-
-    let runtimeHashReads = 0;
-    const fsModule = Object.create(fs);
-    Object.defineProperty(fsModule, 'createReadStream', {
-      value(filePath, ...args) {
-        if (RUNTIME_DLL_NAMES.includes(path.basename(filePath))) {
-          runtimeHashReads += 1;
-        }
-        return fs.createReadStream(filePath, ...args);
-      },
-    });
-    await checkAiAddonSetupStatus({
-      userDataDir,
-      platform: 'win32',
-      arch: 'x64',
-      fsModule,
-      catalog,
-      computeAdmission: true,
-    });
-    assert.equal(runtimeHashReads, 0);
-  } finally {
-    fs.rmSync(userDataDir, { recursive: true, force: true });
-  }
-});
-
-test('QA Speakrs compute admission hashes the runtime even when the manifest selects Pyannote', async () => {
+test('Speakrs compute admission hashes the runtime even when a legacy manifest listed Pyannote', async () => {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-speakrs-runtime-hash-'));
   const catalog = createPinnedTestCatalog();
   try {
@@ -936,7 +894,7 @@ test('QA Speakrs compute admission hashes the runtime even when the manifest sel
     manifest.features.diarization = {
       ...manifest.features.diarization,
       engine: 'pyannote',
-      modelId: PYANNOTE_DIARIZATION_MODEL_ID,
+      modelId: 'pyannote/speaker-diarization-community-1',
     };
     fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
@@ -950,15 +908,16 @@ test('QA Speakrs compute admission hashes the runtime even when the manifest sel
         return fs.createReadStream(filePath, ...args);
       },
     });
-    await checkAiAddonSetupStatus({
+    const status = await checkAiAddonSetupStatus({
       userDataDir,
       platform: 'win32',
       arch: 'x64',
       fsModule,
       catalog,
-      env: { AVANEVIS_DIARIZATION_ENGINE: 'speakrs' },
       computeAdmission: true,
     });
+    assert.equal(status.features.diarization.engine, 'speakrs');
+    assert.equal(status.features.diarization.status, 'notConfigured');
     assert.equal(runtimeHashReads, RUNTIME_DLL_NAMES.length);
   } finally {
     fs.rmSync(userDataDir, { recursive: true, force: true });
@@ -1327,72 +1286,46 @@ test('cancellation with no Speakrs artifact changes may restore previous ready',
   }
 });
 
-test('exclusive switch propagates real-filesystem deletion failures', async () => {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-delete-failure-'));
-  const speakrsRoot = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'speakrs');
-  const realFsWithDeletionFailure = {
-    ...fs,
-    rmSync(targetPath, options) {
-      if (path.resolve(targetPath) === path.resolve(speakrsRoot)) {
-        throw new Error('simulated locked directory');
-      }
-      return fs.rmSync(targetPath, options);
-    },
-    promises: {
-      ...fs.promises,
-      rm(targetPath, options) {
-        if (path.resolve(targetPath) === path.resolve(speakrsRoot)) {
-          return Promise.reject(new Error('simulated locked directory'));
-        }
-        return fs.promises.rm(targetPath, options);
-      },
-    },
-  };
-  try {
-    fs.mkdirSync(speakrsRoot, { recursive: true });
-    fs.writeFileSync(path.join(speakrsRoot, 'model.bin'), MODEL_BYTES);
-    await assert.rejects(
-      () => setupDiarizationAddon({
-        userDataDir,
-        platform: 'win32',
-        arch: 'x64',
-        engine: 'pyannote',
-        token: 'hf_validtoken123',
-        safeStorage: createSafeStorage(),
-        fsModule: realFsWithDeletionFailure,
-        catalog: createPinnedTestCatalog(),
-      }),
-      /simulated locked directory/,
-    );
-    assert.equal(fs.existsSync(speakrsRoot), true);
-  } finally {
-    fs.rmSync(userDataDir, { recursive: true, force: true });
-  }
-});
-
-test('pyannote uninstall roots are exact and exclude sanitized model-id paths', () => {
+test('legacy diarization cleanup roots are exact and exclude Speakrs and recordings paths', () => {
   const userDataDir = path.join('C:', 'Users', 'tester', 'AvaNevis');
-  assert.deepEqual(getPyannoteUninstallPaths(userDataDir), [
+  assert.deepEqual(getLegacyDiarizationUninstallPaths(userDataDir), [
     path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization'),
     path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'hub'),
     path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'xet'),
     path.join(userDataDir, 'ai-addons', 'models', 'diarization', '.locks'),
+    path.join(userDataDir, 'ai-addons', 'tokens', 'diarization-huggingface-token.bin'),
   ]);
   assert.equal(
-    getPyannoteUninstallPaths(userDataDir).some((entry) => entry.includes('pyannote_speaker-diarization')),
+    getLegacyDiarizationUninstallPaths(userDataDir).some((entry) => entry.includes('speakrs')),
     false,
   );
 });
 
-test('pyannote uninstall removes its exact roots even when they are empty directories', async () => {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyannote-empty-roots-'));
+test('legacy diarization cleanup removes obsolete dependency, cache, and token files safely without touching Speakrs or recordings', async () => {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'legacy-diarization-cleanup-'));
+  const speakrsFile = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'speakrs', 'keep.bin');
+  const recordingFile = path.join(userDataDir, 'recordings', 'meeting_1.md');
+  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
+  const depDir = path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', 'legacy');
+  const hubDir = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'hub');
   try {
-    const roots = getPyannoteUninstallPaths(userDataDir);
-    for (const root of roots) {
-      fs.mkdirSync(root, { recursive: true });
-    }
-    await uninstallPyannoteLocalState({ userDataDir });
-    assert.ok(roots.every((root) => !fs.existsSync(root)));
+    fs.mkdirSync(path.dirname(speakrsFile), { recursive: true });
+    fs.writeFileSync(speakrsFile, 'keep');
+    fs.mkdirSync(path.dirname(recordingFile), { recursive: true });
+    fs.writeFileSync(recordingFile, '# transcript');
+    fs.mkdirSync(path.dirname(tokenPath), { recursive: true });
+    fs.writeFileSync(tokenPath, Buffer.from('encrypted:legacy'));
+    fs.mkdirSync(depDir, { recursive: true });
+    fs.writeFileSync(path.join(depDir, 'old.pyd'), 'legacy');
+    fs.mkdirSync(hubDir, { recursive: true });
+
+    const result = await cleanupLegacyDiarizationArtifacts({ userDataDir });
+    assert.equal(result.errors.length, 0);
+    assert.equal(fs.existsSync(tokenPath), false);
+    assert.equal(fs.existsSync(path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization')), false);
+    assert.equal(fs.existsSync(hubDir), false);
+    assert.equal(fs.existsSync(speakrsFile), true);
+    assert.equal(fs.existsSync(recordingFile), true);
   } finally {
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }
@@ -1419,33 +1352,54 @@ test('uninstalling Speakrs never reaches shared CUDA, Whisper, or bundled CLI ro
   }
 });
 
-test('token-only Pyannote uninstall deletes the saved token and exact roots only', async () => {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyannote-token-only-'));
-  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
-  const cudaPip = path.join(userDataDir, 'Python', 'site-packages', 'nvidia', 'cublas', 'bin', 'cublas64_12.dll');
+test('legacy diarization cleanup records real-filesystem deletion errors without throwing', async () => {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'legacy-cleanup-error-'));
+  const depRoot = path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization');
+  const failingFs = {
+    ...fs,
+    promises: {
+      ...fs.promises,
+      rm(targetPath, options) {
+        if (path.resolve(targetPath) === path.resolve(depRoot)) {
+          return Promise.reject(new Error('simulated locked directory'));
+        }
+        return fs.promises.rm(targetPath, options);
+      },
+    },
+  };
   try {
-    fs.mkdirSync(path.dirname(tokenPath), { recursive: true });
-    fs.writeFileSync(tokenPath, Buffer.from('encrypted:hf_secret'));
-    fs.mkdirSync(path.dirname(cudaPip), { recursive: true });
-    fs.writeFileSync(cudaPip, 'keep');
-    await uninstallPyannoteLocalState({ userDataDir });
-    assert.equal(fs.existsSync(tokenPath), false);
-    assert.equal(fs.existsSync(cudaPip), true);
+    fs.mkdirSync(depRoot, { recursive: true });
+    const result = await cleanupLegacyDiarizationArtifacts({ userDataDir, fsModule: failingFs });
+    assert.equal(result.errors.length, 1);
+    assert.match(result.errors[0].message, /simulated locked directory/);
+    assert.equal(fs.existsSync(depRoot), true);
   } finally {
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }
 });
 
-test('Pyannote uninstall can keep the saved token when switching to Speakrs', async () => {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyannote-keep-token-'));
-  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
+test('legacy diarization cleanup refuses symlinked intermediate ancestor directories without deleting outside files', async (t) => {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'legacy-cleanup-ancestor-symlink-'));
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'legacy-cleanup-outside-'));
+  const outsideTarget = path.join(outsideDir, 'diarization', 'keep.txt');
+  const dependenciesLink = path.join(userDataDir, 'ai-addons', 'dependencies');
   try {
-    fs.mkdirSync(path.dirname(tokenPath), { recursive: true });
-    fs.writeFileSync(tokenPath, Buffer.from('encrypted:hf_secret'));
-    await uninstallPyannoteLocalState({ userDataDir, deleteToken: false });
-    assert.equal(fs.existsSync(tokenPath), true);
+    fs.mkdirSync(path.dirname(outsideTarget), { recursive: true });
+    fs.writeFileSync(outsideTarget, 'keep');
+    fs.mkdirSync(path.dirname(dependenciesLink), { recursive: true });
+    try {
+      fs.symlinkSync(outsideDir, dependenciesLink, 'dir');
+    } catch (_error) {
+      t.skip('Symlink ancestor hardening test requires directory symlink support.');
+      return;
+    }
+    const result = await cleanupLegacyDiarizationArtifacts({ userDataDir });
+    assert.equal(result.errors.length, 1);
+    assert.match(result.errors[0].message, /symlinked/i);
+    assert.equal(fs.existsSync(outsideTarget), true);
   } finally {
     fs.rmSync(userDataDir, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
   }
 });
 
@@ -1605,7 +1559,7 @@ test('Linux Speakrs setup stays unsupported without CUDA preflight', async () =>
   }
 });
 
-test('Linux Pyannote setup stays unavailable even when Speakrs CUDA is ready', async () => {
+test('Pyannote setup is rejected across all platforms including Linux with CUDA ready', async () => {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-pyannote-reject-'));
   try {
     const status = await setupDiarizationAddon({
@@ -1613,14 +1567,13 @@ test('Linux Pyannote setup stays unavailable even when Speakrs CUDA is ready', a
       platform: 'linux',
       arch: 'x64',
       engine: 'pyannote',
-      safeStorage: createSafeStorage(),
       cudaStatus: READY_LINUX_CUDA,
       downloader: async () => {
-        throw new Error('Linux Pyannote must not download');
+        throw new Error('Retired Pyannote engine must not download');
       },
     });
-    assert.equal(status.features.diarization.status, 'unsupported');
-    assert.equal(status.features.diarization.error, LINUX_PYANNOTE_UNAVAILABLE_REASON);
+    assert.equal(status.features.diarization.status, 'error');
+    assert.match(status.features.diarization.error, /Unknown speaker engine/);
   } finally {
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }

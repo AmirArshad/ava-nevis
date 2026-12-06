@@ -191,8 +191,8 @@ test('buildFileUrl preserves existing file URLs', () => {
 test('isTrustedExternalUrl only allows explicit external destinations', () => {
   assert.equal(isTrustedExternalUrl('https://github.com/AmirArshad/ava-nevis'), true);
   assert.equal(isTrustedExternalUrl('https://github.com/AmirArshad/ava-nevis/releases/download/v1.8.0/app.exe'), true);
-  assert.equal(isTrustedExternalUrl('https://huggingface.co/pyannote/speaker-diarization-community-1'), true);
-  assert.equal(isTrustedExternalUrl('https://huggingface.co/settings/tokens'), true);
+  assert.equal(isTrustedExternalUrl('https://huggingface.co/pyannote/speaker-diarization-community-1'), false);
+  assert.equal(isTrustedExternalUrl('https://huggingface.co/settings/tokens'), false);
   assert.equal(isTrustedExternalUrl('https://github.com/avencera/speakrs'), true);
   assert.equal(isTrustedExternalUrl('https://github.com/ggml-org/llama.cpp'), true);
   assert.equal(isTrustedExternalUrl('https://github.com/ai-dock/llama.cpp-cuda'), true);
@@ -418,13 +418,13 @@ test('runGuidedTranscriptionProcess cleans temp transcript on failure', async ()
       rm: async (filePath, options) => operations.push(['rm', filePath, options]),
     },
     terminateProcess: () => operations.push(['terminate']),
-    summarizeError: () => 'pyannote failed',
+    summarizeError: () => 'diarization failed',
     setTimer: () => 'timer',
     clearTimer: (timer) => operations.push(['clearTimer', timer]),
   });
 
   fakeProcess.close(1);
-  await assert.rejects(run, /pyannote failed/);
+  await assert.rejects(run, /diarization failed/);
   assert.deepEqual(operations, [
     ['rm', '/recordings/.meeting.guided.1.tmp.md', { force: true }],
     ['clearTimer', 'timer'],

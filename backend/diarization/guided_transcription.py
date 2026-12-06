@@ -22,15 +22,15 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from .diarization_pipeline import (
+    DEFAULT_ENGINE,
     DEFAULT_MODEL_REF,
     build_diarization_result,
     emit_progress,
     get_audio_duration_seconds,
     normalize_engine,
-    normalize_speaker_count,
     prepare_diarization_audio,
     resolve_diarization_model_ref,
-    run_pyannote_diarization,
+    run_diarization,
     save_diarization_result,
 )
 from .speaker_segments import (
@@ -483,6 +483,51 @@ def save_guided_markdown(
     )
 
 
+def diarize_for_guided_transcription(
+    *,
+    audio_path: str,
+    model_ref: str = DEFAULT_MODEL_REF,
+    ffmpeg_path: str = "ffmpeg",
+    required_device: Optional[str] = None,
+    engine: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Run the Speakrs speaker stage alone for a separately isolated ASR child (e.g., Parakeet)."""
+    source_audio = Path(audio_path)
+    if not source_audio.exists():
+        raise FileNotFoundError(f"Audio file not found: {source_audio}")
+
+    resolved_engine = normalize_engine(engine)
+    effective_model_ref = resolve_diarization_model_ref(resolved_engine, model_ref)
+    with tempfile.TemporaryDirectory(prefix="avanevis-guided-diarization-") as work_dir_name:
+        emit_progress("preparing-audio", "Preparing audio for speaker-guided transcription.", percent=8)
+        prepared_audio = prepare_diarization_audio(str(source_audio), work_dir_name, ffmpeg_path=ffmpeg_path)
+        audio_duration = get_audio_duration_seconds(prepared_audio)
+        speaker_segments, annotation_source, device = run_diarization(
+            prepared_audio,
+            engine=resolved_engine,
+            model_ref=effective_model_ref,
+            required_device=required_device,
+        )
+
+    normalized_segments = normalize_speaker_turns(speaker_segments)
+    usable_windows = build_diarization_guided_windows(
+        normalized_segments,
+        audio_duration=audio_duration,
+    )
+    emit_progress("completed", "Speaker identification completed.", percent=100)
+    return {
+        "audioPath": str(source_audio),
+        "duration": audio_duration,
+        "speakerSegments": normalized_segments,
+        "annotationSource": annotation_source,
+        "device": device,
+        "modelRef": effective_model_ref,
+        "diarizationEngine": resolved_engine,
+        "speakerCount": len({item["speaker"] for item in normalized_segments}),
+        "hasUsableWindows": bool(usable_windows),
+    }
+
+
 def transcribe_with_diarization_guidance(
     *,
     audio_path: str,
@@ -493,12 +538,9 @@ def transcribe_with_diarization_guidance(
     model_size: str = "small",
     transcriber_backend: str = "auto",
     model_ref: str = DEFAULT_MODEL_REF,
-    speaker_count: Optional[int] = None,
     ffmpeg_path: str = "ffmpeg",
-    hf_token: Optional[str] = None,
     required_device: Optional[str] = None,
     engine: Optional[str] = None,
-    precomputed_diarization: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     source_audio = Path(audio_path)
     if not source_audio.exists():
@@ -510,39 +552,16 @@ def transcribe_with_diarization_guidance(
     with tempfile.TemporaryDirectory(prefix="avanevis-guided-transcription-") as work_dir_name:
         work_dir = Path(work_dir_name)
 
-        if precomputed_diarization is None:
-            emit_progress("preparing-audio", "Preparing audio for speaker-guided transcription.", percent=8)
+        emit_progress("preparing-audio", "Preparing audio for speaker-guided transcription.", percent=8)
         prepared_audio = prepare_diarization_audio(str(source_audio), work_dir_name, ffmpeg_path=ffmpeg_path)
         audio_duration = get_audio_duration_seconds(prepared_audio)
 
-        if precomputed_diarization is not None:
-            if (
-                precomputed_diarization.get("audioPath") != str(source_audio)
-                or precomputed_diarization.get("diarizationEngine") != resolved_engine
-                or precomputed_diarization.get("modelRef") != effective_model_ref
-                or (required_device and precomputed_diarization.get("device") != required_device)
-            ):
-                raise ValueError("Precomputed speaker turns do not match the guided transcription request.")
-            speaker_segments = normalize_speaker_turns(precomputed_diarization["speakerSegments"])
-            annotation_source = precomputed_diarization["annotationSource"]
-            device = precomputed_diarization["device"]
-        elif resolved_engine == "speakrs":
-            from .speakrs_runner import run_speakrs_diarization
-
-            speaker_segments, annotation_source, device = run_speakrs_diarization(
-                prepared_audio,
-                required_device=required_device,
-                model_ref=effective_model_ref,
-            )
-        else:
-            token = hf_token or os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_HUB_TOKEN") or ""
-            speaker_segments, annotation_source, device = run_pyannote_diarization(
-                prepared_audio,
-                model_ref=effective_model_ref,
-                hf_token=token,
-                speaker_count=speaker_count,
-                required_device=required_device,
-            )
+        speaker_segments, annotation_source, device = run_diarization(
+            prepared_audio,
+            engine=resolved_engine,
+            model_ref=effective_model_ref,
+            required_device=required_device,
+        )
 
         emit_progress("building-speaker-windows", "Building speaker-guided transcription windows.", percent=81)
         windows = build_diarization_guided_windows(speaker_segments, audio_duration=audio_duration)
@@ -667,64 +686,6 @@ def transcribe_with_diarization_guidance(
     return result
 
 
-def diarize_for_guided_transcription(
-    *,
-    audio_path: str,
-    model_ref: str = DEFAULT_MODEL_REF,
-    speaker_count: Optional[int] = None,
-    ffmpeg_path: str = "ffmpeg",
-    hf_token: Optional[str] = None,
-    required_device: Optional[str] = None,
-    engine: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Run the speaker stage alone for a separately isolated ASR child."""
-    source_audio = Path(audio_path)
-    if not source_audio.exists():
-        raise FileNotFoundError(f"Audio file not found: {source_audio}")
-
-    resolved_engine = normalize_engine(engine)
-    effective_model_ref = resolve_diarization_model_ref(resolved_engine, model_ref)
-    with tempfile.TemporaryDirectory(prefix="avanevis-guided-diarization-") as work_dir_name:
-        emit_progress("preparing-audio", "Preparing audio for speaker-guided transcription.", percent=8)
-        prepared_audio = prepare_diarization_audio(str(source_audio), work_dir_name, ffmpeg_path=ffmpeg_path)
-        audio_duration = get_audio_duration_seconds(prepared_audio)
-        if resolved_engine == "speakrs":
-            from .speakrs_runner import run_speakrs_diarization
-
-            speaker_segments, annotation_source, device = run_speakrs_diarization(
-                prepared_audio,
-                required_device=required_device,
-                model_ref=effective_model_ref,
-            )
-        else:
-            token = hf_token or os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_HUB_TOKEN") or ""
-            speaker_segments, annotation_source, device = run_pyannote_diarization(
-                prepared_audio,
-                model_ref=effective_model_ref,
-                hf_token=token,
-                speaker_count=speaker_count,
-                required_device=required_device,
-            )
-
-    normalized_segments = normalize_speaker_turns(speaker_segments)
-    usable_windows = build_diarization_guided_windows(
-        normalized_segments,
-        audio_duration=audio_duration,
-    )
-    emit_progress("completed", "Speaker identification completed.", percent=100)
-    return {
-        "audioPath": str(source_audio),
-        "duration": audio_duration,
-        "speakerSegments": normalized_segments,
-        "annotationSource": annotation_source,
-        "device": device,
-        "modelRef": effective_model_ref,
-        "diarizationEngine": resolved_engine,
-        "speakerCount": len({item["speaker"] for item in normalized_segments}),
-        "hasUsableWindows": bool(usable_windows),
-    }
-
-
 def main() -> None:
     from common.process_priority import lower_process_priority
     lower_process_priority()
@@ -737,22 +698,20 @@ def main() -> None:
     parser.add_argument("--language", default="en", help="Whisper language code")
     parser.add_argument("--model", default="small", help="Whisper model size")
     parser.add_argument("--transcriber-backend", default="auto", help="auto, mlx, or faster")
-    parser.add_argument("--model-ref", default=DEFAULT_MODEL_REF, help="pyannote model reference")
-    parser.add_argument("--speaker-count", default="auto", help="Known speaker count or auto")
-    parser.add_argument("--require-device", default=None, help="Require accelerated torch device: cuda or mps")
+    parser.add_argument("--model-ref", default=DEFAULT_MODEL_REF, help="Speakrs model reference")
+    parser.add_argument("--require-device", default=None, help="Require accelerated device: cuda, mps, or coreml")
     parser.add_argument(
         "--engine",
-        choices=["speakrs", "pyannote"],
-        default="pyannote",
-        help="Diarization engine (default: pyannote)",
+        choices=["speakrs"],
+        default=DEFAULT_ENGINE,
+        help="Diarization engine (default: speakrs)",
     )
+    parser.add_argument("--ffmpeg", default="ffmpeg", help="ffmpeg executable path")
     parser.add_argument(
         "--diarization-only",
         action="store_true",
-        help="Run only speaker identification and return validated speaker turns.",
+        help="Run only Speakrs diarization and output JSON speaker turns (used by Parakeet guided transcription)",
     )
-    parser.add_argument("--speaker-turns-stdin", action="store_true", help="Read precomputed speaker turns as JSON from stdin")
-    parser.add_argument("--ffmpeg", default="ffmpeg", help="ffmpeg executable path")
     args = parser.parse_args()
 
     try:
@@ -760,27 +719,26 @@ def main() -> None:
             result = diarize_for_guided_transcription(
                 audio_path=args.audio,
                 model_ref=args.model_ref,
-                speaker_count=normalize_speaker_count(args.speaker_count),
                 ffmpeg_path=args.ffmpeg,
                 required_device=args.require_device,
                 engine=args.engine,
             )
-        else:
-            result = transcribe_with_diarization_guidance(
-                audio_path=args.audio,
-                output_transcript=args.output_transcript,
-                output_json=args.output_json,
-                output_captions=args.output_captions,
-                language=args.language,
-                model_size=args.model,
-                transcriber_backend=args.transcriber_backend,
-                model_ref=args.model_ref,
-                speaker_count=normalize_speaker_count(args.speaker_count),
-                ffmpeg_path=args.ffmpeg,
-                required_device=args.require_device,
-                engine=args.engine,
-                precomputed_diarization=json.load(sys.stdin) if args.speaker_turns_stdin else None,
-            )
+            print(json.dumps(result, ensure_ascii=True))
+            return
+
+        result = transcribe_with_diarization_guidance(
+            audio_path=args.audio,
+            output_transcript=args.output_transcript,
+            output_json=args.output_json,
+            output_captions=args.output_captions,
+            language=args.language,
+            model_size=args.model,
+            transcriber_backend=args.transcriber_backend,
+            model_ref=args.model_ref,
+            ffmpeg_path=args.ffmpeg,
+            required_device=args.require_device,
+            engine=args.engine,
+        )
         print(json.dumps(result, ensure_ascii=True))
     except Exception as exc:
         emit_progress("error", "Speaker-guided transcription failed.")

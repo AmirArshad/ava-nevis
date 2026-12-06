@@ -107,27 +107,6 @@ def test_assign_words_to_speaker_turns_drops_words_outside_unpadded_turns():
     ) == []
 
 
-def test_diarization_only_stage_returns_turns_without_loading_a_transcriber(monkeypatch, tmp_path):
-    audio_path = tmp_path / 'meeting.wav'
-    audio_path.write_bytes(b'audio')
-    monkeypatch.setattr(guided, 'prepare_diarization_audio', lambda *_args, **_kwargs: audio_path)
-    monkeypatch.setattr(guided, 'get_audio_duration_seconds', lambda _path: 4.0)
-    monkeypatch.setattr(
-        'backend.diarization.speakrs_runner.run_speakrs_diarization',
-        lambda *_args, **_kwargs: ([{'start': 0.5, 'end': 2.0, 'speaker': 'SPEAKER_00'}], 'exclusive', 'cuda'),
-    )
-    monkeypatch.setattr(guided, 'create_transcriber', lambda **_kwargs: pytest.fail('diarization stage must not load ASR'))
-
-    result = guided.diarize_for_guided_transcription(
-        audio_path=str(audio_path), engine='speakrs', required_device='cuda',
-    )
-
-    assert result['speakerSegments'] == [{'start': 0.5, 'end': 2.0, 'speaker': 'SPEAKER_00'}]
-    assert result['duration'] == 4.0
-    assert result['device'] == 'cuda'
-    assert result['hasUsableWindows'] is True
-
-
 def test_decode_process_output_replaces_invalid_bytes():
     assert guided.decode_process_output(bytearray(b'bad \xe2 byte')) == 'bad � byte'
 
@@ -184,14 +163,14 @@ def test_guided_transcription_runs_diarization_without_token(monkeypatch, tmp_pa
     monkeypatch.delenv('HUGGINGFACE_HUB_TOKEN', raising=False)
     monkeypatch.setattr(guided, 'prepare_diarization_audio', lambda _audio_path, _work_dir, ffmpeg_path='ffmpeg': audio_path)
     monkeypatch.setattr(guided, 'get_audio_duration_seconds', lambda _path: 2.0)
-    monkeypatch.setattr(guided, 'run_pyannote_diarization', lambda audio, **kwargs: calls.append((audio, kwargs)) or ([{'start': 0.0, 'end': 1.0, 'speaker': 'SPEAKER_00'}], 'exclusive_speaker_diarization', 'mps'))
+    monkeypatch.setattr(guided, 'run_diarization', lambda audio, **kwargs: calls.append((audio, kwargs)) or ([{'start': 0.0, 'end': 1.0, 'speaker': 'SPEAKER_00'}], 'exclusive_speaker_diarization', 'coreml'))
     monkeypatch.setattr(guided, 'create_transcriber', lambda **_kwargs: FakeTranscriber())
     monkeypatch.setattr(guided, 'extract_audio_window', lambda *args, **kwargs: None)
 
     result = guided.transcribe_with_diarization_guidance(
         audio_path=str(audio_path),
         output_transcript=str(output_path),
-        model_ref='pyannote/test-model',
+        model_ref='speakrs-community1-vbx',
         required_device='mps',
     )
 
@@ -200,9 +179,8 @@ def test_guided_transcription_runs_diarization_without_token(monkeypatch, tmp_pa
     assert result['transcriptionComputeType'] == 'float16'
     assert output_path.exists()
     assert calls == [(audio_path, {
-        'model_ref': 'pyannote/test-model',
-        'hf_token': '',
-        'speaker_count': None,
+        'engine': 'speakrs',
+        'model_ref': 'speakrs-community1-vbx',
         'required_device': 'mps',
     })]
 
@@ -284,8 +262,8 @@ def test_transcribe_with_diarization_guidance_progress_phases_are_pinned(monkeyp
     monkeypatch.setattr(guided, 'get_audio_duration_seconds', lambda _path: 2.0)
     monkeypatch.setattr(
         guided,
-        'run_pyannote_diarization',
-        lambda *_args, **_kwargs: ([{'start': 0.0, 'end': 1.0, 'speaker': 'SPEAKER_00'}], 'exclusive_speaker_diarization', 'mps'),
+        'run_diarization',
+        lambda *_args, **_kwargs: ([{'start': 0.0, 'end': 1.0, 'speaker': 'SPEAKER_00'}], 'exclusive_speaker_diarization', 'coreml'),
     )
     monkeypatch.setattr(guided, 'create_transcriber', lambda **_kwargs: FakeTranscriber())
     monkeypatch.setattr(guided, 'extract_audio_window', lambda *_args, **_kwargs: None)
@@ -306,7 +284,7 @@ def test_transcribe_with_diarization_guidance_progress_phases_are_pinned(monkeyp
     ]
 
 
-def test_guided_speakrs_engine_skips_pyannote_and_torch(monkeypatch, tmp_path):
+def test_guided_transcription_uses_speakrs_by_default(monkeypatch, tmp_path):
     audio_path = tmp_path / 'meeting.wav'
     audio_path.write_bytes(b'audio')
     output_path = tmp_path / 'meeting.md'
@@ -328,11 +306,6 @@ def test_guided_speakrs_engine_skips_pyannote_and_torch(monkeypatch, tmp_path):
     monkeypatch.setattr(guided, 'prepare_diarization_audio', lambda *_args, **_kwargs: audio_path)
     monkeypatch.setattr(guided, 'get_audio_duration_seconds', lambda _path: 2.0)
     monkeypatch.setattr(
-        guided,
-        'run_pyannote_diarization',
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError('pyannote must not run')),
-    )
-    monkeypatch.setattr(
         'backend.diarization.speakrs_runner.run_speakrs_diarization',
         lambda audio, **kwargs: speakrs_calls.append((audio, kwargs)) or (
             [{'start': 0.0, 'end': 1.0, 'speaker': 'SPEAKER_00'}],
@@ -347,7 +320,6 @@ def test_guided_speakrs_engine_skips_pyannote_and_torch(monkeypatch, tmp_path):
         audio_path=str(audio_path),
         output_transcript=str(output_path),
         required_device='mps',
-        engine='speakrs',
     )
 
     assert result['diarization']['device'] == 'coreml'
@@ -512,14 +484,14 @@ def test_transcribe_with_diarization_guidance_writes_hash_bound_speaker_captions
     monkeypatch.setattr(guided, 'get_audio_duration_seconds', lambda _path: 5.0)
     monkeypatch.setattr(
         guided,
-        'run_pyannote_diarization',
+        'run_diarization',
         lambda *_args, **_kwargs: (
             [
                 {'start': 0.0, 'end': 2.0, 'speaker': 'SPEAKER_00'},
                 {'start': 2.5, 'end': 4.5, 'speaker': 'SPEAKER_01'},
             ],
             'exclusive_speaker_diarization',
-            'cpu',
+            'cuda',
         ),
     )
     monkeypatch.setattr(guided, 'create_transcriber', lambda **_kwargs: FakeTranscriber())
@@ -564,3 +536,39 @@ def test_window_timed_content_entirely_outside_turn_does_not_fall_back():
         result = {"text": "padded fallback", **timed}
         assert guided.extract_window_caption_cues_for_turn(result, window) == []
         assert guided.extract_window_text_for_turn(result, window) == ""
+
+
+def test_diarization_only_stage_runs_speakrs_without_loading_transcriber(monkeypatch, tmp_path):
+    audio_path = tmp_path / "meeting.opus"
+    audio_path.write_bytes(b"audio")
+    prepared = tmp_path / "prepared.wav"
+    prepared.write_bytes(b"wav")
+
+    monkeypatch.setattr(guided, "prepare_diarization_audio", lambda *_args, **_kwargs: prepared)
+    monkeypatch.setattr(guided, "get_audio_duration_seconds", lambda _p: 4.0)
+    monkeypatch.setattr(
+        guided,
+        "run_diarization",
+        lambda _audio, **_kwargs: (
+            [{"start": 0.0, "end": 1.8, "speaker": "SPEAKER_00"}],
+            "exclusive_speaker_diarization",
+            "cuda",
+        ),
+    )
+    monkeypatch.setattr(
+        guided,
+        "create_transcriber",
+        lambda **_kwargs: (_ for _ in ()).throw(AssertionError("transcriber must not load")),
+    )
+
+    result = guided.diarize_for_guided_transcription(
+        audio_path=str(audio_path),
+        engine="speakrs",
+        required_device="cuda",
+    )
+
+    assert result["diarizationEngine"] == "speakrs"
+    assert result["device"] == "cuda"
+    assert result["speakerCount"] == 1
+    assert result["hasUsableWindows"] is True
+    assert result["speakerSegments"] == [{"start": 0.0, "end": 1.8, "speaker": "SPEAKER_00"}]

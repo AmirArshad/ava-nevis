@@ -10,9 +10,7 @@ av>=11,<19               # faster-whisper 1.2.1 uses metadata_errors, removed in
 filelock>=4.3.0         # Prevent race conditions during model downloads
 
 # Optional local speaker identification add-on
-# The desktop app installs pyannote.audio into userData during explicit speaker setup.
-# For backend-only development, install pyannote.audio separately in a Python 3.13 env.
-# Set AVANEVIS_SKIP_MANAGED_DIARIZATION_DEPS=1 to use your active env instead.
+# Windows speaker identification uses the bundled Speakrs add-on (CUDA-only).
 
 # GPU acceleration is an explicit app-managed CUDA setup in AvaNevis Settings.
 

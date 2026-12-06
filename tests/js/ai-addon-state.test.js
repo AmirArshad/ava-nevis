@@ -7,7 +7,6 @@ const {
   AI_MODEL_CATALOG,
   CURATED_AI_MODELS,
   DEFAULT_DIARIZATION_MODEL_ID,
-  PYANNOTE_DIARIZATION_MODEL_ID,
   SPEAKRS_DIARIZATION_MODEL_ID,
   DEFAULT_SUMMARY_MODEL_ID,
   DEFAULT_SUMMARY_PROFILE,
@@ -19,7 +18,6 @@ const {
   getAiAddonPaths,
   getAiAddonStatus,
   getDiarizationAvailability,
-  getDiarizationDependencyArtifactForPlatform,
   getDiarizationModelRef,
   getSpeakrsSetupArtifactsForPlatform,
   getModelById,
@@ -64,13 +62,6 @@ test('Gemma uses its platform runtimes and Inkling uses the shared b12631 runtim
   assert.equal(inkling.inference.reasoningEffort, 'minimal');
   assert.equal(inkling.inference.reasoningBudget, 256);
   assert.equal(inkling.inference.singleTurnOnly, true);
-});
-
-test('both managed Pyannote environments require the patched certificate bundle', () => {
-  for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64']]) {
-    const artifact = getDiarizationDependencyArtifactForPlatform(platform, arch);
-    assert.ok(artifact.pip.requirements.includes('certifi==2026.11.20'));
-  }
 });
 
 test('normalizes an empty AI add-on manifest with safe defaults', () => {
@@ -189,38 +180,6 @@ test('allows Windows x64 diarization candidate without changing transcription pa
   assert.equal(status.features.diarization.speakerCount, 3);
 });
 
-test('catalog exposes managed diarization dependency artifacts for Windows CUDA and macOS MPS', () => {
-  const windowsArtifact = getDiarizationDependencyArtifactForPlatform('win32', 'x64');
-  const macArtifact = getDiarizationDependencyArtifactForPlatform('darwin', 'arm64');
-
-  assert.equal(windowsArtifact.id, 'pyannote-audio-4.0.7-win32-x64-cuda-12.6');
-  assert.equal(windowsArtifact.acceleration, 'cuda');
-  assert.deepEqual(windowsArtifact.runtimeFamilies, ['pytorch-cuda']);
-  assert.equal(windowsArtifact.pip.allowSourceBuilds, false);
-  assert.ok(windowsArtifact.pip.requirements.includes('torch==2.13.0+cu126'));
-  assert.ok(windowsArtifact.pip.requirements.includes('torchvision==0.28.0+cu126'));
-  assert.ok(windowsArtifact.pip.requirements.includes('torchaudio==2.11.0+cu126'));
-  assert.ok(windowsArtifact.pip.sourceArtifacts.some((artifact) => artifact.package === 'julius' && artifact.sha256));
-  assert.equal(macArtifact.id, 'pyannote-audio-4.0.7-darwin-arm64-mps');
-  assert.equal(macArtifact.acceleration, 'mps');
-  assert.deepEqual(macArtifact.runtimeFamilies, ['pytorch-mps']);
-  assert.equal(macArtifact.pip.allowSourceBuilds, false);
-  assert.ok(macArtifact.pip.requirements.includes('torch==2.13.0'));
-  assert.ok(macArtifact.pip.requirements.includes('torchcodec==0.16.0'));
-  assert.ok(macArtifact.pip.sourceArtifacts.some((artifact) => artifact.package === 'julius' && artifact.sha256));
-  assert.equal(getDiarizationDependencyArtifactForPlatform('darwin', 'x64'), null);
-});
-
-test('managed pyannote runtimes stay at or above the Torch advisory fix floor and CUDA 12', () => {
-  for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64']]) {
-    const requirements = getDiarizationDependencyArtifactForPlatform(platform, arch).pip.requirements;
-    const torch = requirements.find((requirement) => requirement.startsWith('torch=='));
-    const [major, minor] = torch.slice('torch=='.length).split(/[.+]/).map(Number);
-    assert.ok(major > 2 || (major === 2 && minor >= 13), `${platform} pins ${torch}; Torch < 2.13.0 has published advisories`);
-    assert.equal(requirements.some((requirement) => /\+cu1[3-9]/.test(requirement)), false, 'pyannote stays on CUDA 12 wheels');
-  }
-});
-
 test('summary profiles reuse the curated default summary model', () => {
   const defaultSummaryModel = getModelById('summary', DEFAULT_SUMMARY_MODEL_ID);
   const profileIds = SUMMARY_PROFILES.map((profile) => profile.id);
@@ -236,7 +195,6 @@ test('model catalog exposes swappable v1 defaults', () => {
   assert.equal(getDefaultModelId('summary'), DEFAULT_SUMMARY_MODEL_ID);
 
   const speakrsModel = getModelById('diarization', SPEAKRS_DIARIZATION_MODEL_ID);
-  const diarizationModel = getModelById('diarization', PYANNOTE_DIARIZATION_MODEL_ID);
   const summaryModel = getModelById('summary', DEFAULT_SUMMARY_MODEL_ID);
 
   assert.equal(DEFAULT_DIARIZATION_MODEL_ID, SPEAKRS_DIARIZATION_MODEL_ID);
@@ -245,14 +203,8 @@ test('model catalog exposes swappable v1 defaults', () => {
   assert.equal(speakrsModel.runtime.modeByPlatform['linux-x64'], 'cuda');
   assert.equal(speakrsModel.supportedPlatforms.linux.acceleration, 'cuda');
   assert.equal(speakrsModel.supportedPlatforms.linux.arch, 'x64');
-  assert.equal(diarizationModel.supportedPlatforms.linux, undefined);
-  assert.equal(diarizationModel.engine, 'pyannote');
-  assert.equal(diarizationModel.runtime.modelRef, 'pyannote/speaker-diarization-community-1');
-  assert.equal(diarizationModel.license, 'cc-by-4.0');
   assert.equal(getDiarizationModelRef('renderer-supplied-id'), SPEAKRS_DIARIZATION_MODEL_ID);
-  assert.equal(getDiarizationModelRef(PYANNOTE_DIARIZATION_MODEL_ID), 'pyannote/speaker-diarization-community-1');
-  assert.equal(diarizationModel.supportedPlatforms.darwin.status, 'enabled');
-  assert.equal(diarizationModel.supportedPlatforms.darwin.acceleration, 'mps');
+  assert.equal(getDiarizationModelRef(SPEAKRS_DIARIZATION_MODEL_ID), SPEAKRS_DIARIZATION_MODEL_ID);
   assert.equal(summaryModel.inference.runtime, 'llama.cpp');
   assert.equal(summaryModel.inference.windowsAcceleration, 'cuda');
   assert.equal(summaryModel.inference.macosAcceleration, 'metal');
@@ -394,7 +346,7 @@ test('status exposes only setup metadata and no token fields', () => {
   });
   const serialized = JSON.stringify(status);
 
-  assert.equal(status.features.diarization.status, 'needsAccount');
+  assert.equal(status.features.diarization.status, 'notConfigured');
   assert.equal(serialized.includes('hf_secret'), false);
   assert.equal(serialized.includes('tokenRequired'), true);
   assert.equal(serialized.includes('hfToken'), false);
@@ -428,76 +380,44 @@ test('reports corrupt manifest without exposing raw contents', () => {
   assert.equal(JSON.stringify(status).includes('hf_secret'), false);
 });
 
-test('legacy pyannote manifests keep the pyannote engine', () => {
-  const manifest = normalizeAiAddonManifest({
-    features: {
-      diarization: {
-        status: 'ready',
-        modelId: PYANNOTE_DIARIZATION_MODEL_ID,
-      },
-    },
-  });
+test('legacy pyannote manifests normalize cleanly to unconfigured Speakrs across all platforms', () => {
+  for (const legacy of [
+    { status: 'ready', engine: 'pyannote', modelId: 'pyannote/speaker-diarization-community-1', speakerCount: 3 },
+    { status: 'ready', modelId: 'pyannote/speaker-diarization-community-1' },
+    { status: 'needsAccount', engine: 'pyannote' },
+  ]) {
+    const manifest = normalizeAiAddonManifest({ features: { diarization: legacy } });
+    assert.equal(manifest.features.diarization.engine, 'speakrs');
+    assert.equal(manifest.features.diarization.modelId, SPEAKRS_DIARIZATION_MODEL_ID);
+    assert.equal(manifest.features.diarization.status, 'notConfigured');
+    assert.equal(manifest.features.diarization.speakerCount, 'auto');
+    assert.equal(manifest.features.diarization.error, null);
+  }
 
-  assert.equal(manifest.features.diarization.engine, 'pyannote');
-  assert.equal(manifest.features.diarization.modelId, PYANNOTE_DIARIZATION_MODEL_ID);
+  for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64']]) {
+    const status = buildAiAddonStatus({
+      userDataDir: '/tmp/AvaNevis',
+      platform,
+      arch,
+      manifest: {
+        features: {
+          diarization: {
+            status: 'ready',
+            engine: 'pyannote',
+            modelId: 'pyannote/speaker-diarization-community-1',
+          },
+        },
+      },
+    });
+    assert.equal(status.features.diarization.engine, 'speakrs');
+    assert.equal(status.features.diarization.modelId, SPEAKRS_DIARIZATION_MODEL_ID);
+    assert.equal(status.features.diarization.status, platform === 'linux' ? 'unsupported' : 'notConfigured');
+  }
 });
 
-test('pyannote-only catalogs keep new and mismatched manifests internally consistent', () => {
-  const catalog = {
-    diarization: {
-      defaultModelId: PYANNOTE_DIARIZATION_MODEL_ID,
-      models: [{
-        id: PYANNOTE_DIARIZATION_MODEL_ID,
-        engine: 'pyannote',
-        runtime: { type: 'python-module', modelRef: PYANNOTE_DIARIZATION_MODEL_ID },
-      }],
-    },
-    summary: AI_MODEL_CATALOG.summary,
-  };
-
-  const emptyManifest = normalizeAiAddonManifest({}, catalog);
-  const mismatchedManifest = normalizeAiAddonManifest({
-    features: {
-      diarization: {
-        engine: 'speakrs',
-        modelId: PYANNOTE_DIARIZATION_MODEL_ID,
-      },
-    },
-  }, catalog);
-
-  assert.deepEqual(
-    {
-      engine: emptyManifest.features.diarization.engine,
-      modelId: emptyManifest.features.diarization.modelId,
-    },
-    { engine: 'pyannote', modelId: PYANNOTE_DIARIZATION_MODEL_ID },
-  );
-  assert.deepEqual(
-    {
-      engine: mismatchedManifest.features.diarization.engine,
-      modelId: mismatchedManifest.features.diarization.modelId,
-    },
-    { engine: 'pyannote', modelId: PYANNOTE_DIARIZATION_MODEL_ID },
-  );
-});
-
-test('manifest engine wins over a mismatched model and normalizes to that engine model', () => {
-  const manifest = normalizeAiAddonManifest({
-    features: {
-      diarization: {
-        engine: 'speakrs',
-        modelId: PYANNOTE_DIARIZATION_MODEL_ID,
-      },
-    },
-  });
-
-  assert.equal(manifest.features.diarization.engine, 'speakrs');
-  assert.equal(manifest.features.diarization.modelId, SPEAKRS_DIARIZATION_MODEL_ID);
-});
-
-test('catalog keeps both speakrs and pyannote diarization entries', () => {
+test('catalog exposes Speakrs as the sole diarization entry', () => {
   const modelIds = AI_MODEL_CATALOG.diarization.models.map((model) => model.id);
-  assert.deepEqual(modelIds, [SPEAKRS_DIARIZATION_MODEL_ID, PYANNOTE_DIARIZATION_MODEL_ID]);
+  assert.deepEqual(modelIds, [SPEAKRS_DIARIZATION_MODEL_ID]);
   assert.equal(AI_MODEL_CATALOG.diarization.defaultModelId, SPEAKRS_DIARIZATION_MODEL_ID);
 
   const windowsPack = getSpeakrsSetupArtifactsForPlatform('win32', 'x64');

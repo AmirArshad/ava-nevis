@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 /**
  * Extract auditable dependency inventories from catalogs that Dependabot and
- * pip-audit cannot read directly: the Parakeet wheel locks, the pyannote
- * dependency artifacts, the bootstrap pip wheel, and the native runtime
- * downloads (CPython, FFmpeg).
+ * pip-audit cannot read directly: the Parakeet wheel locks, the bootstrap pip
+ * wheel, and the native runtime downloads (CPython, FFmpeg).
  *
  *   node scripts/extract-dependency-inventory.js --list
  *   node scripts/extract-dependency-inventory.js --inventory parakeet-macos-metal --out reqs.txt
@@ -92,19 +91,6 @@ function parakeetLockInventory(lock, id) {
   return finishInventory(id, 'parakeet-lock', entries);
 }
 
-function pyannoteInventories(artifacts) {
-  return Object.entries(artifacts).map(([platformKey, artifact]) => {
-    const id = `pyannote-${platformKey}`;
-    const requirements = artifact && artifact.pip && artifact.pip.requirements;
-    if (!Array.isArray(requirements)) {
-      throw new Error(`${id}: artifact has no pip requirements`);
-    }
-    const inventory = finishInventory(id, 'pyannote-direct-pins',
-      requirements.map((requirement) => parseExactRequirement(requirement, `${id} (${artifact.id})`)));
-    return { ...inventory, note: 'Direct pins only; audit the resolved closure with scripts/qualify-pyannote-runtime.py --resolve-only.' };
-  });
-}
-
 function bootstrapInventory(downloads) {
   const wheel = downloads.pipWheel;
   if (!wheel || !wheel.url) {
@@ -156,7 +142,6 @@ function nativeInventory(downloads) {
 
 function loadInventories({ lockDir = PARAKEET_LOCK_DIR } = {}) {
   const { BUILD_DOWNLOADS } = require('../build/download-manifest');
-  const { AI_MODEL_CATALOG } = require('../src/ai-addon-state');
   const lockFiles = fs.readdirSync(lockDir).filter((name) => name.endsWith('.lock.json')).sort();
   if (lockFiles.length === 0) {
     throw new Error(`no Parakeet locks found in ${lockDir}`);
@@ -166,7 +151,6 @@ function loadInventories({ lockDir = PARAKEET_LOCK_DIR } = {}) {
       JSON.parse(fs.readFileSync(path.join(lockDir, fileName), 'utf8')),
       `parakeet-${fileName.replace(/\.lock\.json$/, '')}`,
     )),
-    ...pyannoteInventories(AI_MODEL_CATALOG.diarization.dependencyArtifacts),
     bootstrapInventory(BUILD_DOWNLOADS),
     nativeInventory(BUILD_DOWNLOADS),
   ];
@@ -238,7 +222,6 @@ module.exports = {
   normalizePackageName,
   parakeetLockInventory,
   parseExactRequirement,
-  pyannoteInventories,
   toRequirements,
   wheelNameAndVersion,
 };

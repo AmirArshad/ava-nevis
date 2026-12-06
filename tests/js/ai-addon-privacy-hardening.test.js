@@ -174,36 +174,6 @@ function createValidationDeps(overrides = {}) {
   return { deps, spawned, terminated, progressEvents, trustedSenderCalls };
 }
 
-test('validateDiarizationRuntime delivers token on stdin and clears all HF token env aliases', async () => {
-  const { deps, spawned } = createValidationDeps();
-  const service = createAiAddonIpc(deps);
-
-  const resultPromise = service.validateDiarizationRuntime({
-    modelRef: 'pyannote/speaker-diarization-community-1',
-    token: 'hf_testtoken123',
-    requiredDevice: 'cuda',
-  });
-
-  const { args, options, child } = await waitForSpawn(spawned);
-  assert.ok(args.includes('--token-stdin'));
-  assert.equal(args.some((arg) => String(arg).includes('hf_')), false);
-  assert.equal(child._stdinWritten, 'hf_testtoken123\n');
-  assert.equal(options.env.HF_TOKEN, '');
-  assert.equal(options.env.HUGGINGFACE_HUB_TOKEN, '');
-  assert.equal(options.env.HUGGING_FACE_HUB_TOKEN, '');
-  assert.ok(options.env.HF_TOKEN_PATH, 'HF_TOKEN_PATH must be set to a non-empty sentinel path');
-  assert.notEqual(options.env.HF_TOKEN_PATH, '');
-  assert.notEqual(options.env.HF_TOKEN_PATH, '.');
-  assert.equal(options.env.HF_TOKEN_PATH, require('node:os').devNull);
-
-  child.stdout.emit('data', Buffer.from(JSON.stringify({ ok: true })));
-  child.emit('close', 0);
-
-  await assert.doesNotReject(resultPromise);
-  const result = await resultPromise;
-  assert.deepEqual(result, { ok: true });
-});
-
 test('speakrs validation clears HF env and does not write a token to stdin', async () => {
   const { deps, spawned } = createValidationDeps();
   const service = createAiAddonIpc(deps);
@@ -236,6 +206,21 @@ test('speakrs validation clears HF env and does not write a token to stdin', asy
   child.emit('close', 0);
 
   await assert.doesNotReject(resultPromise);
+});
+
+test('validateDiarizationRuntime rejects non-speakrs engine before spawn', async () => {
+  const { deps, spawned } = createValidationDeps();
+  const service = createAiAddonIpc(deps);
+
+  await assert.rejects(
+    service.validateDiarizationRuntime({
+      engine: 'pyannote',
+      modelRef: 'speakrs-community1-vbx',
+      requiredDevice: 'cuda',
+    }),
+    (error) => error && error.code === 'UNKNOWN_DIARIZATION_ENGINE',
+  );
+  assert.equal(spawned.length, 0);
 });
 
 test('diarization validation explicitly scrubs the guided CUDA requirement flag', async () => {
@@ -330,54 +315,13 @@ test('Speakrs validation final spawn env drops ambient HF cache vars', async () 
   }
 });
 
-test('validateDiarizationRuntime terminates the child when stdin write fails', async () => {
-  const { deps, spawned, terminated } = createValidationDeps({
-    childOptions: { writeThrows: true },
-  });
-  const service = createAiAddonIpc(deps);
-
-  await assert.rejects(
-    service.validateDiarizationRuntime({
-      modelRef: 'pyannote/speaker-diarization-community-1',
-      token: 'hf_testtoken123',
-      requiredDevice: 'cuda',
-    }),
-    /Failed to deliver Hugging Face token to validation process/,
-  );
-
-  assert.equal(spawned.length, 1);
-  assert.equal(terminated.length, 1);
-  assert.equal(terminated[0], spawned[0].child);
-  assert.equal(spawned[0].child.killed, true);
-});
-
-test('validateDiarizationRuntime terminates the child on async stdin EPIPE', async () => {
-  const { deps, spawned, terminated } = createValidationDeps({
-    childOptions: { emitStdinError: true },
-  });
-  const service = createAiAddonIpc(deps);
-
-  await assert.rejects(
-    service.validateDiarizationRuntime({
-      modelRef: 'pyannote/speaker-diarization-community-1',
-      token: 'hf_testtoken123',
-      requiredDevice: 'cuda',
-    }),
-    /Failed to deliver Hugging Face token/,
-  );
-
-  assert.equal(spawned.length, 1);
-  assert.equal(terminated.length, 1);
-  assert.equal(spawned[0].child.killed, true);
-});
-
 test('validateDiarizationRuntime reassembles progress JSON split across stderr chunks', async () => {
   const { deps, spawned, progressEvents } = createValidationDeps();
   const service = createAiAddonIpc(deps);
 
   const resultPromise = service.validateDiarizationRuntime({
-    modelRef: 'pyannote/speaker-diarization-community-1',
-    token: 'hf_testtoken123',
+    engine: 'speakrs',
+    modelRef: 'speakrs-community1-vbx',
     requiredDevice: 'cuda',
   });
 
@@ -399,24 +343,7 @@ test('validateDiarizationRuntime reassembles progress JSON split across stderr c
   assert.ok(progressEvents.some((entry) => entry.payload && entry.payload.percent === 42));
 });
 
-test('passive token status never initializes storage and save errors omit secrets', async (t) => {
-  const { deps, progressEvents } = createValidationDeps();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-privacy-test-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  deps.app.getPath = () => dir;
-  let accesses = 0;
-  deps.getSafeStorage = () => { accesses += 1; throw new Error('synthetic-secret-diagnostic'); };
-  const handlers = new Map();
-  createAiAddonIpc(deps).registerIpc({ handle(channel, handler) { handlers.set(channel, handler); } });
-  const status = await handlers.get('get-diarization-token-status')({ sender: {} });
-  assert.deepEqual(status, { hasToken: false, encryptionAvailable: null });
-  assert.equal(accesses, 0);
-  const save = await handlers.get('store-diarization-token')({ sender: {} }, 'hf_syntheticToken1234567890123456789');
-  assert.equal(save.success, false);
-  assert.doesNotMatch(JSON.stringify({ save, progressEvents }), /hf_syntheticToken1234567890123456789|synthetic-secret-diagnostic/);
-});
-
-test('mutating token, setup, cancel, and validate IPC channels assert trusted renderer sender', async () => {
+test('mutating setup, cancel, validate, and remove IPC channels assert trusted renderer sender', async () => {
   const { deps, trustedSenderCalls } = createValidationDeps();
   deps.assertTrustedRendererSender = (event) => {
     trustedSenderCalls.push(event);
@@ -433,10 +360,8 @@ test('mutating token, setup, cancel, and validate IPC channels assert trusted re
   service.registerIpc(ipcMain);
 
   // Cancel/validate are state-mutating or enqueue compute work; keep them behind
-  // the same sender trust boundary as store/setup/remove.
+  // the same sender trust boundary as setup/remove.
   const mutatingChannels = [
-    'store-diarization-token',
-    'delete-diarization-token',
     'setup-diarization',
     'cancel-diarization-setup',
     'validate-diarization-setup',
@@ -446,6 +371,10 @@ test('mutating token, setup, cancel, and validate IPC channels assert trusted re
     'validate-summary-model',
     'remove-summary-model',
   ];
+
+  assert.equal(handlers.has('store-diarization-token'), false);
+  assert.equal(handlers.has('get-diarization-token-status'), false);
+  assert.equal(handlers.has('delete-diarization-token'), false);
 
   for (const channel of mutatingChannels) {
     assert.ok(handlers.has(channel), `missing handler for ${channel}`);
@@ -458,14 +387,14 @@ test('mutating token, setup, cancel, and validate IPC channels assert trusted re
   assert.equal(trustedSenderCalls.length, mutatingChannels.length);
 });
 
-test('setup-diarization requires a known engine and does not start setup', async () => {
+test('setup-diarization rejects unknown or retired engines and does not start setup', async () => {
   const { deps } = createValidationDeps();
   const service = createAiAddonIpc(deps);
   const handlers = new Map();
   service.registerIpc({ handle(channel, handler) { handlers.set(channel, handler); } });
 
   await assert.rejects(
-    handlers.get('setup-diarization')({ sender: {} }, {}),
+    handlers.get('setup-diarization')({ sender: {} }, { engine: 'pyannote' }),
     (error) => error && error.code === 'UNKNOWN_DIARIZATION_ENGINE',
   );
   await assert.rejects(
@@ -645,11 +574,10 @@ test('collectConfiguredDownloadHosts ignores licenseUrl and releaseUrl', () => {
   assert.equal(hosts.has('evil-license.example'), false);
 });
 
-test('live catalog host collection still includes download and pip hosts', () => {
+test('live catalog host collection includes pinned download hosts', () => {
   const hosts = collectConfiguredDownloadHosts(AI_MODEL_CATALOG);
   assert.equal(hosts.has('github.com'), true);
   assert.equal(hosts.has('huggingface.co'), true);
-  assert.equal(hosts.has('pypi.org'), true);
   assert.equal(hosts.has('files.pythonhosted.org'), true);
 });
 
@@ -782,6 +710,6 @@ test('main-process sources never assign HF_TOKEN_PATH to an empty string', () =>
   assert.deepEqual(
     offenders,
     [],
-    `HF_TOKEN_PATH: '' breaks offline pyannote loads; use buildClearedHuggingFaceTokenEnv(). Offenders: ${offenders.join(', ')}`,
+    `HF_TOKEN_PATH: '' breaks offline huggingface_hub loads; use buildClearedHuggingFaceTokenEnv(). Offenders: ${offenders.join(', ')}`,
   );
 });

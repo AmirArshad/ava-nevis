@@ -16,7 +16,7 @@ const LEGAL_DIR = path.join(BUILD_DIR, 'legal');
 const BIN_DIR = path.join(BUILD_DIR, 'bin');
 const REPO_ROOT = path.join(__dirname, '..');
 const RESOURCE_MANIFEST_PATH = path.join(BUILD_DIR, 'resource-manifest.json');
-const RESOURCE_MANIFEST_VERSION = 11;
+const RESOURCE_MANIFEST_VERSION = 12;
 const REQUIREMENTS_MACOS_BUILD = path.join(__dirname, '..', 'requirements-macos-build.txt');
 const REQUIREMENTS_WINDOWS_BUILD = path.join(__dirname, '..', 'requirements-windows-build.txt');
 const REQUIREMENTS_LINUX_BUILD = path.join(__dirname, '..', 'requirements-linux-build.txt');
@@ -571,6 +571,44 @@ function pruneMacOSPythonRuntimeDevelopmentFiles(sitePackagesDir) {
   if (removedAny) {
     console.log('  → Pruned macOS Python development files not needed at runtime');
   }
+}
+
+function prunePackagedPip(pythonDir = PYTHON_DIR, { platform = process.platform, fsModule = fs } = {}) {
+  const isWin = platform === 'win32';
+  const sitePackagesDir = isWin
+    ? path.join(pythonDir, 'Lib', 'site-packages')
+    : path.join(pythonDir, 'lib', 'python3.13', 'site-packages');
+  const ensurepipDir = isWin
+    ? path.join(pythonDir, 'Lib', 'ensurepip')
+    : path.join(pythonDir, 'lib', 'python3.13', 'ensurepip');
+  const scriptsDir = isWin
+    ? path.join(pythonDir, 'Scripts')
+    : path.join(pythonDir, 'bin');
+
+  const removed = [];
+  if (fsModule.existsSync(ensurepipDir)) {
+    fsModule.rmSync(ensurepipDir, { recursive: true, force: true });
+    removed.push(ensurepipDir);
+  }
+  if (fsModule.existsSync(sitePackagesDir)) {
+    for (const entry of fsModule.readdirSync(sitePackagesDir)) {
+      if (entry === 'pip' || /^pip-[^/\\]+\.(?:dist|egg)-info$/.test(entry) || /^pip(?:-[^/\\]+)?\.pth$/i.test(entry)) {
+        const target = path.join(sitePackagesDir, entry);
+        fsModule.rmSync(target, { recursive: true, force: true });
+        removed.push(target);
+      }
+    }
+  }
+  if (fsModule.existsSync(scriptsDir)) {
+    for (const entry of fsModule.readdirSync(scriptsDir)) {
+      if (/^pip(?:\d+(?:\.\d+)*)?(?:\.exe)?$/i.test(entry)) {
+        const target = path.join(scriptsDir, entry);
+        fsModule.rmSync(target, { recursive: true, force: true });
+        removed.push(target);
+      }
+    }
+  }
+  return removed;
 }
 
 function getMacOSPythonRuntimeRemovablePackages() {
@@ -1338,8 +1376,6 @@ async function prepareResources() {
       // then removed because MLX inference never imports torch_whisper.py.
       console.log('[5/5] Cleaning up unused dependencies...');
       const sitePackages = path.join(PYTHON_DIR, 'lib', 'python3.13', 'site-packages');
-      // Keep pip: explicit speaker diarization setup installs optional pyannote
-      // dependencies into userData after the packaged app is installed.
       const packagesToRemove = getMacOSPythonRuntimeRemovablePackages();
 
       for (const pkg of packagesToRemove) {
@@ -1347,6 +1383,7 @@ async function prepareResources() {
         removeDirectoryIfExists(pkgPath, pkg);
       }
 
+      prunePackagedPip(PYTHON_DIR, { platform: 'darwin' });
       pruneMacOSPythonRuntimeDevelopmentFiles(sitePackages);
       assertMacOSPythonRuntimeImports(pythonExe);
 
@@ -1368,6 +1405,7 @@ async function prepareResources() {
         stdio: 'inherit'
       });
 
+      prunePackagedPip(PYTHON_DIR, { platform: 'linux' });
       console.log('✓ Python setup complete!\n');
     } else if (IS_WINDOWS) {
       // Windows: Download Astral standalone Python 3.13.18+ (Lib/ + DLLs/ layout)
@@ -1404,6 +1442,7 @@ async function prepareResources() {
         { stdio: 'inherit' }
       );
 
+      prunePackagedPip(PYTHON_DIR, { platform: 'win32' });
       console.log('✓ Python setup complete!\n');
     } else {
       throw new Error(`Unsupported prepare-resources Python platform: ${process.platform}`);
@@ -1587,6 +1626,7 @@ module.exports = {
   listFilesRecursively,
   manifestsMatch,
   prepareResources,
+  prunePackagedPip,
   pruneMacOSPythonRuntimeDevelopmentFiles,
   downloadFile,
   readElfMachine,

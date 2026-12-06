@@ -17,7 +17,6 @@ const DIARIZE_REQUIRED_FLAGS = Object.freeze([
   '--segments-json',
   '--output-json',
   '--model-ref',
-  '--speaker-count',
   '--ffmpeg',
 ]);
 const GUIDED_REQUIRED_FLAGS = Object.freeze([
@@ -27,7 +26,6 @@ const GUIDED_REQUIRED_FLAGS = Object.freeze([
   '--model',
   '--transcriber-backend',
   '--model-ref',
-  '--speaker-count',
   '--ffmpeg',
 ]);
 const ENGINE_AGNOSTIC_OPTIONAL_FLAGS = Object.freeze([
@@ -118,23 +116,22 @@ function createService(overrides = {}) {
   });
 }
 
-test('diarize-transcript spawn flags stay engine-agnostic', () => {
+test('diarize-transcript spawn flags stay Speakrs-only', () => {
   const service = createService();
   const args = service.buildManagedDiarizationArgs({
     audioPath: '/tmp/meeting.opus',
     segmentsJsonPath: '/tmp/meeting.segments.json',
     outputPath: '/tmp/meeting.speakers.json',
-    modelRef: 'pyannote/speaker-diarization-community-1',
-    speakerCount: 'auto',
+    modelRef: 'speakrs-community1-vbx',
     requiredDevice: 'mps',
   });
 
   assertEngineAgnosticFlags(flagNames(args), DIARIZE_REQUIRED_FLAGS);
   assert.ok(flagNames(args).includes('--require-device'));
-  assert.equal(args.includes('--engine'), false);
+  assert.equal(args[args.indexOf('--engine') + 1], 'speakrs');
 });
 
-test('transcribe-audio-with-speakers spawn flags stay engine-agnostic', () => {
+test('transcribe-audio-with-speakers spawn flags stay Speakrs-only', () => {
   const service = createService();
   const args = service.buildManagedDiarizationGuidedTranscriptionArgs({
     audioPath: '/tmp/meeting.opus',
@@ -142,25 +139,23 @@ test('transcribe-audio-with-speakers spawn flags stay engine-agnostic', () => {
     outputJson: '/tmp/meeting.speakers.json',
     language: 'en',
     modelSize: 'small',
-    modelRef: 'pyannote/speaker-diarization-community-1',
-    speakerCount: 'auto',
+    modelRef: 'speakrs-community1-vbx',
     requiredDevice: 'mps',
   });
 
   assertEngineAgnosticFlags(flagNames(args), GUIDED_REQUIRED_FLAGS);
   assert.ok(flagNames(args).includes('--output-json'));
   assert.ok(flagNames(args).includes('--require-device'));
-  assert.equal(args.includes('--engine'), false);
+  assert.equal(args[args.indexOf('--engine') + 1], 'speakrs');
 });
 
-test('diarize and guided spawn flags accept additive --engine without changing field sets', () => {
+test('diarize and guided spawn flags pass --engine speakrs cleanly', () => {
   const service = createService();
   const diarizeArgs = service.buildManagedDiarizationArgs({
     audioPath: '/tmp/meeting.opus',
     segmentsJsonPath: '/tmp/meeting.segments.json',
     outputPath: '/tmp/meeting.speakers.json',
     modelRef: 'speakrs-community1-vbx',
-    speakerCount: 'auto',
     requiredDevice: 'cuda',
     engine: 'speakrs',
   });
@@ -171,7 +166,6 @@ test('diarize and guided spawn flags accept additive --engine without changing f
     language: 'en',
     modelSize: 'small',
     modelRef: 'speakrs-community1-vbx',
-    speakerCount: 'auto',
     requiredDevice: 'cuda',
     engine: 'speakrs',
   });
@@ -191,10 +185,6 @@ test('speakrs child env skips HF cache vars and does not inherit exclusive=0', (
       engine: 'speakrs',
       requiredDevice: 'cuda',
     });
-    const pyannoteEnv = service.buildDiarizationChildEnv({
-      engine: 'pyannote',
-      requiredDevice: 'cuda',
-    });
 
     assert.equal(speakrsEnv.HF_HOME, undefined);
     assert.equal(speakrsEnv.PYTHONPATH, undefined);
@@ -207,9 +197,10 @@ test('speakrs child env skips HF cache vars and does not inherit exclusive=0', (
         'guided Linux Speakrs must make Whisper fail closed on the admitted CUDA runtime',
       );
     }
-    assert.equal(pyannoteEnv.HF_HOME, '/tmp/should-not-leak-to-speakrs');
-    assert.equal(pyannoteEnv.PYTHONPATH, '/tmp/pyannote-site');
-    assert.equal(pyannoteEnv.SPEAKRS_CLI_PATH, undefined);
+    assert.throws(
+      () => service.buildDiarizationChildEnv({ engine: 'pyannote', requiredDevice: 'cuda' }),
+      (error) => error && error.code === 'UNKNOWN_DIARIZATION_ENGINE',
+    );
   } finally {
     if (previousExclusive === undefined) {
       delete process.env.SPEAKRS_EXCLUSIVE;
@@ -235,7 +226,6 @@ test('only admitted Linux Speakrs explicitly retains the CUDA-required child fla
       Object.defineProperty(process, 'platform', { configurable: true, value: platform });
       Object.defineProperty(process, 'arch', { configurable: true, value: 'x64' });
       service.getTranscriptionRuntimeEnv('small');
-      service.buildDiarizationChildEnv({ engine: 'pyannote', requiredDevice: 'cuda' });
       service.buildDiarizationChildEnv({ engine: 'speakrs', requiredDevice: 'cuda' });
     }
   } finally {
@@ -251,7 +241,7 @@ test('only admitted Linux Speakrs explicitly retains the CUDA-required child fla
       && input.AVANEVIS_LINUX_CUDA_REQUIRED === undefined,
   );
   assert.equal(retained.length, 1, 'only Linux Speakrs CUDA admission retains the flag');
-  assert.equal(explicitlyCleared.length, 8, 'ordinary, Pyannote, Windows, and macOS paths scrub ambient state');
+  assert.equal(explicitlyCleared.length, 5, 'ordinary, Windows, and macOS paths scrub ambient state');
 });
 
 test('packaged missing Speakrs CLI rejects child env before Python spawn', () => {
@@ -290,59 +280,18 @@ test('packaged missing Speakrs CLI rejects child env before Python spawn', () =>
   }
 });
 
-test('guided diarization can start for speakrs without a runtime.modelRef', () => {
+test('guided diarization admits Speakrs only', () => {
   const service = createService();
   assert.equal(service.canStartGuidedDiarization({
     status: 'ready',
     setupComplete: true,
     engine: 'speakrs',
-    modelRef: null,
   }), true);
   assert.equal(service.canStartGuidedDiarization({
     status: 'ready',
     setupComplete: true,
     engine: 'pyannote',
-    modelRef: null,
   }), false);
-  assert.equal(service.canStartGuidedDiarization({
-    status: 'ready',
-    setupComplete: true,
-    engine: 'pyannote',
-    modelRef: 'pyannote/speaker-diarization-community-1',
-  }), true);
-});
-
-test('pyannote child env keeps managed HF cache after spawn merge', () => {
-  const previousHome = process.env.HF_HOME;
-  const previousHub = process.env.HF_HUB_CACHE;
-  process.env.HF_HOME = path.join(os.tmpdir(), 'hostile-hf-home');
-  process.env.HF_HUB_CACHE = path.join(os.tmpdir(), 'hostile-hf-hub');
-  try {
-    const runtime = createPythonRuntime({
-      app: { isPackaged: false },
-      spawn: () => new EventEmitter(),
-      path,
-      fs,
-      dirname: path.join(__dirname, '..', '..', 'src'),
-    });
-    const merged = runtime.buildPythonEnv(createService().buildDiarizationChildEnv({
-      engine: 'pyannote',
-      requiredDevice: 'cuda',
-    }));
-    assert.equal(merged.HF_HOME, '/tmp/should-not-leak-to-speakrs');
-    assert.match(String(merged.PYTHONPATH || ''), /pyannote-site/);
-  } finally {
-    if (previousHome === undefined) {
-      delete process.env.HF_HOME;
-    } else {
-      process.env.HF_HOME = previousHome;
-    }
-    if (previousHub === undefined) {
-      delete process.env.HF_HUB_CACHE;
-    } else {
-      process.env.HF_HUB_CACHE = previousHub;
-    }
-  }
 });
 
 test('diarize-transcript Speakrs production spawn receives engine argv and isolated env', async () => {
@@ -523,7 +472,7 @@ test('diarize-transcript Speakrs production spawn receives engine argv and isola
     assert.equal(env.HF_TOKEN_PATH, os.devNull);
     assert.equal(String(env.PYTHONPATH || '').includes('pyannote-site'), false);
     assert.equal(cudaOptions.length > 0, true);
-    assert.equal(cudaOptions[0].includeManagedDiarization, false);
+    assert.equal(Boolean(cudaOptions[0].includeManagedDiarization), false);
     assert.equal(env.ORT_DYLIB_PATH, undefined);
     if (process.platform === 'win32') {
       assert.equal(options.detached, false);

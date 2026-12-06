@@ -1,6 +1,6 @@
 """Local speaker diarization helpers.
 
-Runtime integration with pyannote is intentionally separate from these pure
+Runtime integration with Speakrs is intentionally separate from these pure
 alignment helpers so timestamp merge behavior can be tested without model
 downloads or hardware-specific dependencies.
 """

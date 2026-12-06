@@ -114,18 +114,11 @@ function onAiAddonCancel(cancelSignal, callback) {
   return () => cancelSignal.removeEventListener('abort', handleAbort);
 }
 
-function summarizePipProgress(output) {
-  const lines = String(output || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  const relevantLine = [...lines].reverse().find((line) => /^(Collecting|Downloading|Installing|Successfully installed|Building wheel|Using cached)/.test(line));
-  return relevantLine || null;
-}
-
 module.exports = {
   AI_ADDON_PROGRESS_CHANNEL,
   AI_ADDON_CANCEL_CODE,
   createAiAddonProgressEvent,
   isAiAddonCancelError,
-  summarizePipProgress,
   // Private helpers used by setup flows / other ai-addon modules
   emitSafeProgress,
   clampPercent,

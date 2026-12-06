@@ -12,6 +12,7 @@ test('THIRD_PARTY_NOTICES.md exists and documents key optional models', () => {
   assert.equal(fs.existsSync(noticesPath), true);
 
   const contents = fs.readFileSync(noticesPath, 'utf8');
+  assert.doesNotMatch(contents, /^### Optional speaker diarization — pyannote$/m);
   assert.match(contents, /pyannote\/speaker-diarization-community-1/i);
   assert.match(contents, /CC BY 4\.0/i);
   assert.match(contents, /Speakrs/i);
@@ -80,7 +81,7 @@ test('Settings About credits identify speaker engines and optional model sources
   assert.match(aboutHtml, /https:\/\/github\.com\/avencera\/speakrs/);
   assert.match(aboutHtml, />Speakrs</);
   assert.match(aboutHtml, /Apache-2\.0/);
-  assert.match(aboutHtml, /pyannote Speaker Diarization Community-1/);
+  assert.doesNotMatch(aboutHtml, /pyannote Speaker Diarization Community-1/);
   assert.match(aboutHtml, /Prism ML Bonsai 2 9B/);
   assert.match(aboutHtml, /href="https:\/\/huggingface\.co\/prism-ml\/Ternary-Bonsai-2\.5-27B-GGUF"[^>]*>Bonsai 2\.5 27B</);
   assert.match(aboutHtml, /Mistral AI Ministral 3/);

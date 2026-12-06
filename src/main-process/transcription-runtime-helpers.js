@@ -105,10 +105,9 @@ function buildHuggingFaceOfflineEnv(extra = {}) {
  * Clear Hugging Face token discovery for spawned Python children.
  *
  * Important: do NOT set HF_TOKEN_PATH to "". huggingface_hub treats that as
- * Path(".") and raises PermissionError while probing auth — which our offline
- * pyannote loader used to misreport as a missing model cache, pushing users to
- * reinstall. Use os.devNull so shell-exported token files and the default
- * ~/.cache/huggingface/token cannot leak; read_text() yields "" → cleaned to None.
+ * Path(".") and raises PermissionError while probing auth. Use os.devNull so
+ * shell-exported token files and the default ~/.cache/huggingface/token cannot
+ * leak; read_text() yields "" -> cleaned to None.
  */
 function buildClearedHuggingFaceTokenEnv(extra = {}) {
   return {

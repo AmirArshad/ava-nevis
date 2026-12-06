@@ -12,7 +12,6 @@
 const {
   buildUnsupportedCudaPythonMessage,
   getGpuRuntimeEnsurePlan,
-  getPyTorchCudaBinCandidates,
   isSupportedCudaInstallPythonVersion,
   parseCheckCudaStatus,
   getCudaRuntimeProfiles,
@@ -77,7 +76,6 @@ const { createWindowsCudaRuntime, catalog: windowsCudaCatalog, mergeCaseInsensit
  * @param {Function} deps.getActivePythonVersion
  * @param {Function} deps.terminateProcessBestEffort
  * @param {Function} deps.assertTrustedRendererSender
- * @param {Function} deps.getDiarizationDependencySitePackagesPath
  * @param {Function} [deps.waitForAiComputeQueueIdle]
  * @param {Function} [deps.hasPendingAiComputeWork]
  * @param {Function} [deps.getBusyTranscriptionJobCount]
@@ -99,7 +97,6 @@ function createGpuRuntimeService(deps) {
     getActivePythonVersion,
     terminateProcessBestEffort,
     assertTrustedRendererSender,
-    getDiarizationDependencySitePackagesPath,
     waitForAiComputeQueueIdle = async () => {},
     hasPendingAiComputeWork = () => false,
     getBusyTranscriptionJobCount = () => 0,
@@ -323,7 +320,7 @@ function createGpuRuntimeService(deps) {
     return cachedActivePythonVersion;
   }
 
-  function buildCudaRuntimeEnv(extra = {}, { includeManagedDiarization = false, windowsCudaDir = null } = {}) {
+  function buildCudaRuntimeEnv(extra = {}, { windowsCudaDir = null } = {}) {
     if (process.platform !== 'win32' && process.platform !== 'linux') {
       return extra;
     }
@@ -374,17 +371,6 @@ function createGpuRuntimeService(deps) {
       AVANEVIS_WINDOWS_CUDA_REQUIRED: undefined,
       AVANEVIS_WINDOWS_WHISPER_CPU: '1',
     };
-    if (includeManagedDiarization) {
-      // Pyannote owns its private native runtime. Its guided Whisper pass uses
-      // CPU to avoid loading incompatible CUDA DLLs into the same process.
-      const sitePackages = getDiarizationDependencySitePackagesPath();
-      const dllDirs = getPyTorchCudaBinCandidates(sitePackages ? [sitePackages] : [])
-        .filter((candidate) => fs.existsSync(candidate));
-      return {
-        ...cleared,
-        PATH: [...dllDirs, extra.PATH || process.env.PATH || ''].join(path.delimiter),
-      };
-    }
     return {
       ...cleared,
       PATH: path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'),
@@ -745,21 +731,20 @@ function createGpuRuntimeService(deps) {
         cancelSignal: signal,
       });
       throwIfGpuRuntimeCancelled(signal);
-      const pipArgs = buildLinuxCudaOfflineInstallArgs({
+      const extractArgs = buildLinuxCudaOfflineInstallArgs({
         wheelPaths: verifiedWheelPaths,
         target: runtimeStage,
         catalog,
       });
-      console.log('Linux CUDA pip install:', JSON.stringify({
+      console.log('Linux CUDA wheel extraction:', JSON.stringify({
         wheelPaths: verifiedWheelPaths,
         stagingTarget: runtimeStage,
         activeTarget,
-        pipArgs,
       }));
 
       await new Promise((resolve, reject) => {
         throwIfGpuRuntimeCancelled(signal);
-        const python = registerProcess(spawnTrackedPython(pipArgs));
+        const python = registerProcess(spawnTrackedPython(extractArgs));
         let errorOutput = '';
         const progressRedactor = createLineChunkRedactor();
         python.stdout.on('data', (data) => {

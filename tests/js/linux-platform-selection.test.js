@@ -24,10 +24,8 @@ const {
   getSummaryAvailability,
   getSpeakrsSetupArtifactsForPlatform,
   getSummaryRuntimeArtifactForPlatform,
-  getDiarizationDependencyArtifactForPlatform,
   buildAiAddonStatus,
   LINUX_DIARIZATION_UNAVAILABLE_REASON,
-  LINUX_PYANNOTE_UNAVAILABLE_REASON,
   LINUX_SUMMARY_UNAVAILABLE_REASON,
 } = require('../../src/ai-addon-state');
 const {
@@ -490,7 +488,6 @@ test('Linux Speakrs and Qwen summary catalogs are present and CUDA-gated', () =>
   const missingNccl = JSON.parse(JSON.stringify(summaryRuntime));
   missingNccl.artifacts = missingNccl.artifacts.filter((archive) => archive.kind !== 'nccl-wheel');
   assert.match(validateSummaryRuntimeArtifact(missingNccl), /NCCL/);
-  assert.equal(getDiarizationDependencyArtifactForPlatform('linux', 'x64'), null);
 
   const status = buildAiAddonStatus({
     userDataDir: '/tmp/avanevis-linux-addons',
@@ -536,7 +533,6 @@ test('Linux Speakrs and Qwen summary catalogs are present and CUDA-gated', () =>
   assert.equal(admittedStatus.features.diarization.availability.supported, true);
   assert.equal(admittedStatus.features.summary.status, 'ready');
   assert.equal(admittedStatus.features.summary.availability.supported, true);
-  assert.match(LINUX_PYANNOTE_UNAVAILABLE_REASON, /Pyannote/);
 
   const stalePyannoteStatus = buildAiAddonStatus({
     userDataDir: '/tmp/avanevis-linux-addons',

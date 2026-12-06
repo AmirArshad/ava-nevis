@@ -681,35 +681,7 @@
                 <p id="diarization-setup-prompt-message">Set up once. Speaker labels are added automatically to new transcripts.</p>
               </div>
               <div class="diarization-setup-prompt-controls">
-                <div class="diarization-engine-selector" role="radiogroup" aria-label="Speaker engine">
-                  <label class="diarization-engine-card" data-engine="speakrs" data-prompt-engine="speakrs" id="home-diarization-engine-speakrs">
-                    <input type="radio" name="home-diarization-engine" value="speakrs" class="diarization-engine-radio" disabled />
-                    <span class="diarization-engine-card-title">
-                      <span>Speakrs</span>
-                      <span class="setting-badge diarization-engine-recommended" data-speakrs-recommended hidden>Recommended</span>
-                    </span>
-                    <span class="diarization-engine-card-sub" data-engine-sub="speakrs">No account needed.</span>
-                  </label>
-                  <label class="diarization-engine-card" data-engine="pyannote" data-prompt-engine="pyannote" id="home-diarization-engine-pyannote" hidden>
-                    <input type="radio" name="home-diarization-engine" value="pyannote" class="diarization-engine-radio" disabled />
-                    <span class="diarization-engine-card-title">
-                      <span>Pyannote</span>
-                    </span>
-                    <span class="diarization-engine-card-sub" data-engine-sub="pyannote">Needs a Hugging Face account.</span>
-                  </label>
-                </div>
-                <p class="diarization-engine-static" data-speakrs-static hidden><span class="diarization-engine-static-label">Engine:</span> Speakrs <span class="diarization-engine-static-meta">· No account needed</span></p>
-                <div class="ai-addon-field" id="home-diarization-token-field" hidden>
-                  <label for="home-diarization-token-input">Hugging Face token</label>
-                  <input
-                    type="password"
-                    id="home-diarization-token-input"
-                    class="settings-input"
-                    placeholder="Leave blank to reuse a saved token, or paste a new one"
-                    autocomplete="off"
-                    disabled
-                  />
-                </div>
+                <p class="diarization-engine-static" data-speakrs-static><span class="diarization-engine-static-label">Engine:</span> Speakrs <span class="diarization-engine-static-meta">· No account needed</span></p>
                 <div class="ai-addon-actions">
                   <button id="home-setup-diarization-btn" class="btn btn-primary btn-small" disabled>Enable speaker identification</button>
                 </div>
@@ -1624,7 +1596,7 @@
                   </div>
 
                   <p class="setting-description">
-                    Optional features that run locally on this device. Enabling an add-on downloads its model files; removing it deletes them. Models and tokens stay on this device.
+                    Optional features that run locally on this device. Enabling an add-on downloads its model files; removing it deletes them. Models stay on this device.
                   </p>
                   <div class="ai-addon-actions" id="ai-addon-retry-row" hidden>
                     <button id="retry-ai-addon-status-btn" class="btn btn-small" type="button">Retry</button>
@@ -1640,53 +1612,7 @@
                         <span class="setting-badge" id="diarization-status-badge">Checking&hellip;</span>
                       </div>
 
-                      <div class="diarization-engine-selector" role="radiogroup" aria-label="Speaker engine">
-                        <label class="diarization-engine-card" data-engine="speakrs" id="diarization-engine-speakrs">
-                          <input type="radio" name="settings-diarization-engine" value="speakrs" class="diarization-engine-radio" disabled />
-                          <span class="diarization-engine-card-title">
-                            <span>Speakrs</span>
-                            <span class="setting-badge diarization-engine-recommended" data-speakrs-recommended hidden>Recommended</span>
-                          </span>
-                          <span class="diarization-engine-card-sub" id="diarization-engine-speakrs-sub">No account needed.</span>
-                        </label>
-                        <label class="diarization-engine-card" data-engine="pyannote" id="diarization-engine-pyannote" hidden>
-                          <input type="radio" name="settings-diarization-engine" value="pyannote" class="diarization-engine-radio" disabled />
-                          <span class="diarization-engine-card-title">
-                            <span>Pyannote</span>
-                          </span>
-                          <span class="diarization-engine-card-sub" id="diarization-engine-pyannote-sub">Needs a Hugging Face account.</span>
-                        </label>
-                      </div>
-                      <p class="diarization-engine-static" data-speakrs-static hidden><span class="diarization-engine-static-label">Engine: Speakrs</span><span class="diarization-engine-static-meta">· No account needed · NVIDIA CUDA</span></p>
-
-                      <div class="ai-addon-field" id="diarization-token-field" hidden>
-                        <label for="diarization-token-input">Hugging Face token</label>
-                        <input
-                          type="password"
-                          id="diarization-token-input"
-                          class="settings-input"
-                          placeholder="Leave blank to reuse a saved token, or paste a new one"
-                          autocomplete="off"
-                          disabled
-                        />
-                        <p class="ai-addon-help">
-                          Create a Hugging Face read token and accept the pyannote model terms before setup. Leave blank to reuse a saved token.
-                          <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener noreferrer">Create token</a>
-                          <a href="https://huggingface.co/pyannote/speaker-diarization-community-1" target="_blank" rel="noopener noreferrer">Open model terms</a>
-                        </p>
-                      </div>
-
-                      <div class="ai-addon-field compact" id="diarization-speaker-count-field" hidden>
-                        <label for="diarization-speaker-count">Speakers</label>
-                        <select id="diarization-speaker-count" class="device-select" disabled>
-                          <option value="auto">Auto</option>
-                          <option value="2">2 speakers</option>
-                          <option value="3">3 speakers</option>
-                          <option value="4">4 speakers</option>
-                          <option value="5">5 speakers</option>
-                          <option value="6">6 speakers</option>
-                        </select>
-                      </div>
+                      <p class="diarization-engine-static" data-speakrs-static><span class="diarization-engine-static-label">Engine: Speakrs</span><span class="diarization-engine-static-meta">· No account needed</span></p>
 
                       <div class="ai-addon-footprint" id="diarization-footprint" aria-live="polite"></div>
                       <p class="ai-addon-status-text" id="diarization-status-text">Checking setup&hellip;</p>
@@ -1889,14 +1815,7 @@
                       rel="noopener noreferrer"
                       >Speakrs</a
                     >
-                    (Apache-2.0) or
-                    <a
-                      href="https://huggingface.co/pyannote/speaker-diarization-community-1"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      >pyannote Speaker Diarization Community-1</a
-                    >
-                    (CC BY 4.0, Windows and macOS). Optional summaries and Chat use
+                    (Apache-2.0). Optional summaries and Chat use
                     <a
                       href="https://huggingface.co/Qwen/Qwen3.5-9B"
                       target="_blank"

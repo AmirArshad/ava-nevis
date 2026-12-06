@@ -13,7 +13,7 @@ filelock>=4.3.0         # Prevent race conditions during model downloads (CVE-20
 # cffi is pulled in by SoundCard; packaged builds pin it in requirements-linux-build.txt.
 
 # Optional local speaker identification add-on
-# Linux speaker identification uses Speakrs (CUDA-only); pyannote.audio is not used on Linux.
+# Linux speaker identification uses Speakrs (CUDA-only).
 
 # Patched CA bundle for explicit model/add-on HTTPS downloads (November 2026).
 certifi>=2026.11.20

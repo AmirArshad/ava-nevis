@@ -1,6 +1,5 @@
 'use strict';
 
-const { execFile, spawn } = require('child_process');
 const { randomUUID } = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -8,69 +7,43 @@ const path = require('path');
 const {
   AI_MODEL_CATALOG,
   getDiarizationAvailability,
-  LINUX_PYANNOTE_UNAVAILABLE_REASON,
   getDiarizationModelRef,
-  getDiarizationDependencyArtifactForPlatform,
   getModelById,
   getSpeakrsSetupArtifactsForPlatform,
   resolveModelId,
 } = require('../ai-addon-state');
-const {
-  SUPPORTED_PYTHON_ABI_TAG,
-} = require('../main-process/python-abi-helpers');
-const {
-  TOKEN_KEYS,
-  deleteAiAddonToken,
-  getAiAddonToken,
-  isTokenEncryptionAvailable,
-  storeAiAddonToken,
-} = require('../ai-addon-token-store');
 
 const {
-  summarizePipProgress,
   emitSafeProgress,
-  createAiAddonCancelError,
-  forceKillChildProcess,
   throwIfAiAddonCanceled,
-  onAiAddonCancel,
   isAiAddonCancelError,
 } = require('./progress-events');
 
 const {
   downloadFile,
   isAllowedDownloadUrl,
-  isLikelyHuggingFaceToken,
-  getDiarizationTokenStatus,
 } = require('./download-helpers');
 
 const {
   checkAiAddonSetupStatus,
-  checkDiarizationDependencyCache,
   checkSpeakrsModelCache,
   checkSpeakrsRuntimeCache,
-  getDiarizationDependencySitePackagesDir,
   getSpeakrsModelRevisionDir,
   getSpeakrsOrtRuntimeDir,
   getSpeakrsUninstallPaths,
-  getPyannoteUninstallPaths,
-  hasSpeakrsLocalState,
-  hasPyannoteLocalState,
+  getLegacyDiarizationUninstallPaths,
+  hasLegacyDiarizationLocalState,
   resolveSpeakrsCliPath,
   getPackagedSpeakrsCliPreflightError,
   getSpeakrsCliMissingMessage,
   bindFsMethod,
   loadManifest,
-  writeFileAtomicSync,
   updateManifestFeature,
-  getDiarizationDependencyDir,
-  getDiarizationDependencyMarkerPath,
-  cleanupStaleDiarizationDependencyDirs,
   hashFileSha256,
   isPinnedSha256,
   getNativeSpeakrsModelDir,
   inspectNativeSpeakrsPath,
   validateSpeakrsModelTransport,
-  validateDiarizationDependencyArtifact,
   createValidation,
   buildFeatureUpdates,
 } = require('./manifest-store');
@@ -104,7 +77,7 @@ function resolveDiarizationSetupTarget({
     if (SPEAKRS_DIARIZATION_ENGINES.includes(model.engine)) {
       return model.engine;
     }
-    return model.runtime?.type === 'native-cli' ? 'speakrs' : 'pyannote';
+    return model.runtime?.type === 'native-cli' ? 'speakrs' : null;
   };
   const firstModelForEngine = (targetEngine) => (
     models.find((candidate) => modelEngine(candidate) === targetEngine) || null
@@ -164,6 +137,42 @@ function assertAiAddonUninstallPath(targetPath, userDataDir) {
   }
 }
 
+function assertSafeUninstallAncestors(targetPath, userDataDir, fsModule = fs) {
+  const lstatSync = bindFsMethod(fsModule, 'lstatSync');
+  if (!lstatSync) {
+    return { missingAncestor: false };
+  }
+  const resolvedRoot = path.resolve(userDataDir);
+  const resolvedParent = path.dirname(path.resolve(targetPath));
+  const parentRel = path.relative(resolvedRoot, resolvedParent);
+  if (!parentRel || parentRel === '.') {
+    return { missingAncestor: false };
+  }
+  let current = resolvedRoot;
+  for (const segment of parentRel.split(path.sep)) {
+    if (!segment || segment === '.') {
+      continue;
+    }
+    current = path.join(current, segment);
+    let stat;
+    try {
+      stat = lstatSync(current);
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        return { missingAncestor: true };
+      }
+      throw error;
+    }
+    if (
+      (typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink())
+      || (typeof stat.isDirectory === 'function' && !stat.isDirectory())
+    ) {
+      throw new Error('Refusing to traverse a symlinked or non-directory local AI add-on path.');
+    }
+  }
+  return { missingAncestor: false };
+}
+
 function bindFsRm(fsModule) {
   if (fsModule?.promises && typeof fsModule.promises.rm === 'function') {
     return (...args) => fsModule.promises.rm(...args);
@@ -183,14 +192,23 @@ function bindFsRm(fsModule) {
   };
 }
 
+function bindFsAsyncOrSync(fsModule, asyncName, syncName) {
+  if (fsModule?.promises && typeof fsModule.promises[asyncName] === 'function') {
+    return (...args) => fsModule.promises[asyncName](...args);
+  }
+  const syncFn = bindFsMethod(fsModule, syncName);
+  if (syncFn) {
+    return async (...args) => syncFn(...args);
+  }
+  return null;
+}
+
 async function removePathsStrict(targetPaths, { userDataDir, fsModule = fs } = {}) {
   const rm = bindFsRm(fsModule);
   const existsSync = bindFsMethod(fsModule, 'existsSync');
   const lstatSync = bindFsMethod(fsModule, 'lstatSync');
-  const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
-  const unlink = fsModule?.promises && typeof fsModule.promises.unlink === 'function'
-    ? (...args) => fsModule.promises.unlink(...args)
-    : (unlinkSync ? async (targetPath) => unlinkSync(targetPath) : null);
+  const unlink = bindFsAsyncOrSync(fsModule, 'unlink', 'unlinkSync');
+  const rmdir = bindFsAsyncOrSync(fsModule, 'rmdir', 'rmdirSync');
   if (!rm) {
     throw new Error('File system does not support removing the previous speaker engine.');
   }
@@ -199,17 +217,35 @@ async function removePathsStrict(targetPaths, { userDataDir, fsModule = fs } = {
       continue;
     }
     assertAiAddonUninstallPath(targetPath, userDataDir);
+    const ancestorCheck = assertSafeUninstallAncestors(targetPath, userDataDir, fsModule);
+    if (ancestorCheck.missingAncestor) {
+      continue;
+    }
     let stat = null;
     try {
       stat = typeof lstatSync === 'function' ? lstatSync(targetPath) : null;
-    } catch (_error) {
-      stat = null;
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        continue;
+      }
+      throw error;
     }
     if (stat && typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink()) {
-      if (!unlink) {
+      if (!unlink && !rmdir) {
         throw new Error('File system does not support removing a replaced speaker-engine path.');
       }
-      await unlink(targetPath);
+      try {
+        if (!unlink) {
+          throw Object.assign(new Error('No unlink available.'), { code: 'EPERM' });
+        }
+        await unlink(targetPath);
+      } catch (unlinkError) {
+        if (unlinkError && (unlinkError.code === 'EPERM' || unlinkError.code === 'EISDIR') && rmdir) {
+          await rmdir(targetPath);
+        } else {
+          throw unlinkError;
+        }
+      }
     } else {
       await rm(targetPath, { recursive: true, force: true });
     }
@@ -223,11 +259,45 @@ async function uninstallSpeakrsLocalState({ userDataDir, fsModule = fs } = {}) {
   await removePathsStrict(getSpeakrsUninstallPaths(userDataDir), { userDataDir, fsModule });
 }
 
-async function uninstallPyannoteLocalState({ userDataDir, fsModule = fs, deleteToken = true } = {}) {
-  if (deleteToken) {
-    await deleteAiAddonToken({ userDataDir, tokenKey: TOKEN_KEYS.diarizationHuggingFace, fsModule });
+async function cleanupLegacyDiarizationArtifacts({ userDataDir, fsModule = fs } = {}) {
+  const removed = [];
+  const errors = [];
+  if (!userDataDir) {
+    return { removed, errors };
   }
-  await removePathsStrict(getPyannoteUninstallPaths(userDataDir), { userDataDir, fsModule });
+  const existsSync = bindFsMethod(fsModule, 'existsSync');
+  const lstatSync = bindFsMethod(fsModule, 'lstatSync');
+  for (const targetPath of getLegacyDiarizationUninstallPaths(userDataDir)) {
+    if (!targetPath) {
+      continue;
+    }
+    try {
+      assertAiAddonUninstallPath(targetPath, userDataDir);
+      const ancestorCheck = assertSafeUninstallAncestors(targetPath, userDataDir, fsModule);
+      if (ancestorCheck.missingAncestor) {
+        continue;
+      }
+      let present = false;
+      try {
+        if (lstatSync) {
+          lstatSync(targetPath);
+          present = true;
+        } else {
+          present = Boolean(existsSync?.(targetPath));
+        }
+      } catch (_statError) {
+        present = false;
+      }
+      if (!present) {
+        continue;
+      }
+      await removePathsStrict([targetPath], { userDataDir, fsModule });
+      removed.push(targetPath);
+    } catch (error) {
+      errors.push({ path: targetPath, message: error?.message || String(error) });
+    }
+  }
+  return { removed, errors };
 }
 
 function removePathBestEffort(targetPath, fsModule = fs) {
@@ -311,9 +381,9 @@ function ensureNativeSpeakrsDirectory(userDataDir, directory, fsModule) {
 }
 
 async function setupNativeSpeakrs({
-  userDataDir, platform, arch, fsModule, catalog, artifact, modelId, speakerCount,
+  userDataDir, platform, arch, fsModule, catalog, artifact, modelId,
   now, downloader, emitProgress, cancelSignal, runtimeValidator, requiredDevice,
-  withExclusiveDiskMutation, previousDiarizationState, pyannoteState,
+  withExclusiveDiskMutation, previousDiarizationState, hasLegacyState,
 }) {
   const cancelMessage = 'Speaker identification setup was canceled.';
   const runtimeCache = await checkSpeakrsRuntimeCache({ userDataDir, platform, arch, fsModule, catalog });
@@ -407,7 +477,7 @@ async function setupNativeSpeakrs({
         userDataDir, feature: 'diarization', fsModule, catalog,
         updates: {
           ...buildFeatureUpdates({
-            status: 'ready', modelId, engine: 'speakrs', speakerCount,
+            status: 'ready', modelId, engine: 'speakrs',
             validation: createValidation('ready', 'Speaker identification setup is ready.', now),
           }),
           speakrsInstallId: installId,
@@ -422,10 +492,9 @@ async function setupNativeSpeakrs({
     } else {
       activate();
     }
-    if (pyannoteState) {
-      try {
-        await uninstallPyannoteLocalState({ userDataDir, fsModule, deleteToken: false });
-      } catch (_error) {
+    if (hasLegacyState) {
+      const cleanup = await cleanupLegacyDiarizationArtifacts({ userDataDir, fsModule });
+      if (cleanup.errors.length > 0) {
         emitSafeProgress(emitProgress, {
           feature: 'diarization', phase: 'warning',
           message: 'Speakrs is ready. Retry setup to finish removing old speaker files.',
@@ -681,362 +750,17 @@ async function installSpeakrsArtifacts({
   return { packCache, runtimeCache };
 }
 
-function buildDiarizationDependencyInstallArgs({ artifact, targetDir }) {
-  const pip = artifact && artifact.pip ? artifact.pip : {};
-  const installedSourceArtifacts = (pip.sourceArtifacts || [])
-    .filter((sourceArtifact) => sourceArtifact && sourceArtifact.localPath);
-  const sourceArtifactPaths = installedSourceArtifacts
-    .map((sourceArtifact) => sourceArtifact.localPath)
-    .filter(Boolean);
-  const sourceArtifactPackages = new Set(installedSourceArtifacts
-    .map((sourceArtifact) => String(sourceArtifact && sourceArtifact.package || '').toLowerCase())
-    .filter(Boolean));
-  const requirements = (pip.requirements || []).filter((requirement) => {
-    const packageName = String(requirement || '').split(/[<>=!~\[]/)[0].trim().toLowerCase();
-    return !sourceArtifactPackages.has(packageName);
-  });
-  const args = [
-    '-m',
-    'pip',
-    'install',
-    '--upgrade',
-    '--ignore-installed',
-    '--target',
-    targetDir,
-    '--no-warn-script-location',
-    '--index-url',
-    pip.indexUrl,
-  ];
-
-  for (const extraIndexUrl of pip.extraIndexUrls || []) {
-    args.push('--extra-index-url', extraIndexUrl);
-  }
-  if (!pip.allowSourceBuilds) {
-    args.push('--only-binary=:all:');
-  }
-  const sourceBuildPackages = installedSourceArtifacts
-    .map((sourceArtifact) => sourceArtifact && sourceArtifact.package)
-    .filter(Boolean);
-  if (sourceBuildPackages.length) {
-    args.push(`--no-binary=${sourceBuildPackages.join(',')}`);
-  }
-  args.push(...requirements, ...sourceArtifactPaths);
-  return args;
-}
-
-async function downloadDiarizationSourceArtifacts({ artifact, dependencyDir, downloader = downloadFile, fsModule = fs, emitProgress, cancelSignal } = {}) {
-  const sourceArtifacts = artifact && artifact.pip && Array.isArray(artifact.pip.sourceArtifacts)
-    ? artifact.pip.sourceArtifacts
-    : [];
-  if (!sourceArtifacts.length) {
-    return artifact;
-  }
-
-  const sourceDir = path.join(dependencyDir, 'source-artifacts');
-  const mkdirSync = bindFsMethod(fsModule, 'mkdirSync');
-  const renameSync = bindFsMethod(fsModule, 'renameSync');
-  const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
-  if (!mkdirSync || !renameSync) {
-    throw new Error('File system does not support installing speaker identification source artifacts.');
-  }
-  mkdirSync(sourceDir, { recursive: true });
-
-  const installedSourceArtifacts = [];
-  for (let index = 0; index < sourceArtifacts.length; index += 1) {
-    const sourceArtifact = sourceArtifacts[index];
-    const artifactPath = path.join(sourceDir, sourceArtifact.fileName);
-    const tempPath = `${artifactPath}.download`;
-    emitSafeProgress(emitProgress, {
-      feature: 'diarization',
-      phase: 'downloading-dependencies',
-      message: `Downloading pinned speaker dependency source artifact ${index + 1} of ${sourceArtifacts.length}.`,
-      percent: 8 + Math.round((index / sourceArtifacts.length) * 10),
-    });
-    try {
-      await downloader({
-        url: sourceArtifact.url,
-        destinationPath: tempPath,
-        cancelSignal,
-        onProgress: (progress) => emitSafeProgress(emitProgress, {
-          feature: 'diarization',
-          phase: 'downloading-dependencies',
-          message: `Downloading pinned speaker dependency source artifact ${index + 1} of ${sourceArtifacts.length}.`,
-          percent: 8 + Math.round(((index + ((progress.percent || 0) / 100)) / sourceArtifacts.length) * 10),
-          downloadedBytes: progress.downloaded,
-          totalBytes: progress.total,
-        }),
-      });
-      const actualSha256 = await hashFileSha256(tempPath, fsModule);
-      if (actualSha256 !== sourceArtifact.sha256) {
-        throw new Error(`Pinned speaker dependency source artifact checksum mismatch for ${sourceArtifact.fileName}.`);
-      }
-      renameSync(tempPath, artifactPath);
-      installedSourceArtifacts.push({ ...sourceArtifact, localPath: artifactPath });
-    } catch (error) {
-      if (unlinkSync) {
-        try {
-          unlinkSync(tempPath);
-        } catch (cleanupError) {
-          // Best effort cleanup only.
-        }
-      }
-      throw error;
-    }
-  }
-
-  return {
-    ...artifact,
-    pip: {
-      ...artifact.pip,
-      sourceArtifacts: installedSourceArtifacts,
-    },
-  };
-}
-
-function installDiarizationDependenciesWithPip({ pythonExe = 'python', artifact, targetDir, onProgress, cancelSignal } = {}) {
-  return new Promise((resolve, reject) => {
-    if (cancelSignal && cancelSignal.aborted) {
-      reject(createAiAddonCancelError('Speaker identification setup was canceled.'));
-      return;
-    }
-
-    const child = spawn(pythonExe, buildDiarizationDependencyInstallArgs({ artifact, targetDir }), { windowsHide: true });
-    const maxBufferedOutput = 64 * 1024;
-    let errorOutput = '';
-    let settled = false;
-    let cancelError = null;
-    let cancelFallbackTimer = null;
-
-    const cleanupCancel = onAiAddonCancel(cancelSignal, (abortError) => {
-      if (settled || cancelError) {
-        return;
-      }
-      cancelError = abortError;
-      forceKillChildProcess(child);
-      cancelFallbackTimer = setTimeout(() => finish(reject, cancelError), 5000);
-      cancelFallbackTimer.unref?.();
-    });
-
-    const finish = (callback, value) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      if (cancelFallbackTimer) {
-        clearTimeout(cancelFallbackTimer);
-      }
-      cleanupCancel();
-      callback(value);
-    };
-
-    const handleOutput = (data) => {
-      const text = data.toString();
-      errorOutput += text;
-      if (errorOutput.length > maxBufferedOutput) {
-        errorOutput = errorOutput.slice(-maxBufferedOutput);
-      }
-      const message = summarizePipProgress(text);
-      if (message && typeof onProgress === 'function') {
-        onProgress(message);
-      }
-    };
-
-    child.stdout.on('data', handleOutput);
-    child.stderr.on('data', handleOutput);
-    child.on('error', (error) => finish(reject, error));
-    child.on('close', (code) => {
-      if (cancelError) {
-        finish(reject, cancelError);
-        return;
-      }
-      if (code === 0) {
-        finish(resolve, { success: true });
-        return;
-      }
-      const reason = errorOutput.trim().split(/\r?\n/).filter(Boolean).slice(-1)[0];
-      finish(reject, new Error(reason || `Speaker identification dependency install failed with code ${code}.`));
-    });
-  });
-}
-
-function checkMacOSCompilerToolchain({ platform = process.platform, execFileFn = execFile } = {}) {
-  if (platform !== 'darwin') {
-    return Promise.resolve({ available: true, skipped: true });
-  }
-
-  return new Promise((resolve) => {
-    execFileFn('xcode-select', ['-p'], { timeout: 10000 }, (xcodeError) => {
-      if (xcodeError) {
-        resolve({ available: false, reason: 'xcode-select' });
-        return;
-      }
-      execFileFn('cc', ['--version'], { timeout: 10000 }, (compilerError) => {
-        resolve(compilerError
-          ? { available: false, reason: 'cc' }
-          : { available: true });
-      });
-    });
-  });
-}
-
-async function assertDiarizationSourceBuildToolchain({ platform = process.platform, artifact, toolchainChecker = checkMacOSCompilerToolchain } = {}) {
-  const hasCuratedSourceArtifacts = Boolean(artifact && artifact.pip && Array.isArray(artifact.pip.sourceArtifacts) && artifact.pip.sourceArtifacts.length > 0);
-  if (platform !== 'darwin' || !artifact || !artifact.pip || (!artifact.pip.allowSourceBuilds && !hasCuratedSourceArtifacts)) {
-    return;
-  }
-
-  const result = await toolchainChecker({ artifact, platform });
-  if (!result || result.available !== true) {
-    throw new Error('Speaker identification setup on macOS needs Apple Command Line Tools to build a source-only pyannote dependency. Install them with `xcode-select --install`, then try setup again.');
-  }
-}
-
-function estimatePipDownloadPercent(message) {
-  const text = String(message || '');
-  if (/^Collecting\b/.test(text)) {
-    return 12;
-  }
-  if (/^(Downloading|Using cached)\b/.test(text)) {
-    return 45;
-  }
-  if (/^(Installing|Building wheel)\b/.test(text)) {
-    return 70;
-  }
-  if (/^Successfully installed\b/.test(text)) {
-    return 82;
-  }
-  return 30;
-}
-
-async function installDiarizationDependencies({
-  userDataDir,
-  platform = process.platform,
-  arch = process.arch,
-  fsModule = fs,
-  catalog = AI_MODEL_CATALOG,
-  now = () => new Date().toISOString(),
-  emitProgress,
-  pythonExe,
-  downloader = downloadFile,
-  dependencyInstaller = installDiarizationDependenciesWithPip,
-  downloadSourceArtifacts = dependencyInstaller === installDiarizationDependenciesWithPip,
-  toolchainChecker = checkMacOSCompilerToolchain,
-  cancelSignal,
-} = {}) {
-  throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
-  const artifact = getDiarizationDependencyArtifactForPlatform(platform, arch, catalog);
-  const validationError = validateDiarizationDependencyArtifact(artifact);
-  if (validationError) {
-    throw new Error(validationError);
-  }
-
-  const dependencyDir = getDiarizationDependencyDir(userDataDir, artifact);
-  const sitePackagesDir = getDiarizationDependencySitePackagesDir(userDataDir, artifact);
-  const markerPath = getDiarizationDependencyMarkerPath(userDataDir, artifact);
-  const mkdirSync = bindFsMethod(fsModule, 'mkdirSync');
-  const rmSync = bindFsMethod(fsModule, 'rmSync');
-  const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
-  const existsSync = bindFsMethod(fsModule, 'existsSync');
-  cleanupStaleDiarizationDependencyDirs({ userDataDir, artifact, fsModule });
-
-  const existingCache = checkDiarizationDependencyCache({ userDataDir, platform, arch, fsModule, catalog });
-  if (existingCache.valid) {
-    return existingCache;
-  }
-
-  if (mkdirSync) {
-    mkdirSync(dependencyDir, { recursive: true });
-  }
-  if (unlinkSync && existsSync?.(markerPath)) {
-    unlinkSync(markerPath);
-  }
-  if (rmSync) {
-    rmSync(sitePackagesDir, { recursive: true, force: true });
-  }
-  if (mkdirSync) {
-    mkdirSync(sitePackagesDir, { recursive: true });
-  }
-
-  emitSafeProgress(emitProgress, {
-    feature: 'diarization',
-    phase: 'downloading-dependencies',
-    message: 'Installing local speaker identification dependencies.',
-    percent: 5,
-  });
-
-  try {
-    const installArtifact = downloadSourceArtifacts
-      ? await downloadDiarizationSourceArtifacts({
-        artifact,
-        dependencyDir,
-        downloader,
-        fsModule,
-        emitProgress,
-        cancelSignal,
-      })
-      : artifact;
-    await assertDiarizationSourceBuildToolchain({ platform, artifact: installArtifact, toolchainChecker });
-    await dependencyInstaller({
-      pythonExe,
-      artifact: installArtifact,
-      targetDir: sitePackagesDir,
-      cancelSignal,
-      onProgress: (message) => emitSafeProgress(emitProgress, {
-        feature: 'diarization',
-        phase: 'downloading-dependencies',
-        message,
-        percent: estimatePipDownloadPercent(message),
-      }),
-    });
-  } catch (error) {
-    if (rmSync) {
-      rmSync(sitePackagesDir, { recursive: true, force: true });
-    }
-    if (unlinkSync && existsSync?.(markerPath)) {
-      unlinkSync(markerPath);
-    }
-    throw error;
-  }
-
-  throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
-
-  writeFileAtomicSync(fsModule, markerPath, `${JSON.stringify({
-    artifactId: artifact.id,
-    package: artifact.package,
-    version: artifact.version,
-    pythonAbi: artifact.pythonAbi || SUPPORTED_PYTHON_ABI_TAG,
-    requirements: artifact.pip.requirements,
-    sourceArtifacts: (artifact.pip.sourceArtifacts || []).map((sourceArtifact) => ({
-      package: sourceArtifact.package,
-      version: sourceArtifact.version,
-      fileName: sourceArtifact.fileName,
-      sha256: sourceArtifact.sha256,
-    })),
-    installedAt: now(),
-  }, null, 2)}\n`);
-
-  const installedCache = checkDiarizationDependencyCache({ userDataDir, platform, arch, fsModule, catalog });
-  if (!installedCache.valid) {
-    throw new Error(installedCache.reason || 'Speaker identification dependency installation did not complete.');
-  }
-  return installedCache;
-}
-
 async function validateDiarizationSetup({
   userDataDir,
   platform = process.platform,
   arch = process.arch,
-  safeStorage,
   fsModule = fs,
   catalog = AI_MODEL_CATALOG,
   now = () => new Date().toISOString(),
   emitProgress,
   runtimeValidator,
-  existingToken,
   cancelSignal,
   env = process.env,
-  tokenStatusReader = getDiarizationTokenStatus,
-  tokenReader = getAiAddonToken,
   cudaStatus = null,
 } = {}) {
   throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
@@ -1057,7 +781,6 @@ async function validateDiarizationSetup({
   const modelId = selected.modelId;
   const engine = selected.engine;
   const availability = getDiarizationAvailability(platform, arch, { cudaStatus });
-  const dependencyCache = checkDiarizationDependencyCache({ userDataDir, platform, arch, fsModule, catalog });
   let status = 'ready';
   let message = 'Speaker identification setup is ready.';
   let error = null;
@@ -1066,11 +789,7 @@ async function validateDiarizationSetup({
     status = 'unsupported';
     message = availability.reason;
     error = availability.reason;
-  } else if (engine === 'pyannote' && platform === 'linux') {
-    status = 'unsupported';
-    message = LINUX_PYANNOTE_UNAVAILABLE_REASON;
-    error = LINUX_PYANNOTE_UNAVAILABLE_REASON;
-  } else if (engine === 'speakrs') {
+  } else {
     const packCache = await checkSpeakrsModelCache({
       userDataDir,
       platform,
@@ -1120,61 +839,6 @@ async function validateDiarizationSetup({
         error = message;
       }
     }
-  } else if (!dependencyCache.valid) {
-    status = dependencyCache.validationStatus === 'error' ? 'error' : 'notConfigured';
-    message = dependencyCache.reason || 'Speaker identification dependencies are not installed.';
-    error = message;
-  } else if (!(await tokenStatusReader({
-    userDataDir,
-    safeStorage,
-    fsModule,
-    checkEncryptionAvailability: false,
-  })).hasToken) {
-    status = 'needsAccount';
-    message = 'Hugging Face token is required for speaker identification setup.';
-    error = message;
-  } else {
-    try {
-      const token = existingToken || await tokenReader({
-        userDataDir,
-        tokenKey: TOKEN_KEYS.diarizationHuggingFace,
-        safeStorage,
-        fsModule,
-      });
-      throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
-      if (!isLikelyHuggingFaceToken(token)) {
-        status = 'needsAccount';
-        message = 'Stored Hugging Face token does not match the expected token format.';
-        error = message;
-      } else if (typeof runtimeValidator === 'function') {
-        try {
-          await runtimeValidator({
-            modelId,
-            modelRef: getDiarizationModelRef(modelId, catalog),
-            token,
-            dependencyCache,
-            requiredDevice: availability.runtimeDevice || null,
-            cancelSignal,
-          });
-        } catch (runtimeError) {
-          if (isAiAddonCancelError(runtimeError)) {
-            throw runtimeError;
-          }
-          status = 'error';
-          message = runtimeError.message || 'Speaker identification runtime validation failed.';
-          error = message;
-        }
-      }
-    } catch (validationError) {
-      if (isAiAddonCancelError(validationError)) {
-        throw validationError;
-      }
-      status = 'error';
-      message = validationError.message && validationError.message.includes('decrypt')
-        ? 'Stored Hugging Face token could not be decrypted.'
-        : validationError.message || 'Stored Hugging Face token could not be decrypted.';
-      error = message;
-    }
   }
 
   updateManifestFeature({
@@ -1186,7 +850,6 @@ async function validateDiarizationSetup({
       status,
       modelId,
       engine,
-      speakerCount: manifest.features.diarization.speakerCount,
       validation: createValidation(status, message, now),
       error,
     }),
@@ -1201,102 +864,51 @@ async function validateDiarizationSetup({
     percent: status === 'ready' ? 100 : undefined,
   });
 
-  return checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, env, cudaStatus });
+  return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus });
 }
 
-async function assertTargetEngineLocalPreflight({
-  selectedEngine,
+async function assertSpeakrsLocalPreflight({
   userDataDir,
   platform,
   arch,
-  token,
-  safeStorage,
   fsModule = fs,
   catalog = AI_MODEL_CATALOG,
   env = process.env,
   resourcesPath,
-  toolchainChecker = checkMacOSCompilerToolchain,
-  tokenStatusReader = getDiarizationTokenStatus,
-  tokenReader = getAiAddonToken,
 } = {}) {
-  if (selectedEngine === 'speakrs') {
-    const packagedCliError = getPackagedSpeakrsCliPreflightError({
-      engine: 'speakrs',
-      env,
-      platform,
-      resourcesPath,
-      fsModule,
-      applyQaOverride: false,
-    });
-    if (packagedCliError) {
-      throw packagedCliError;
-    }
-    const artifact = getSpeakrsSetupArtifactsForPlatform(platform, arch, catalog);
-    if (
-      !artifact
-      || !artifact.modelPack
-      || !artifact.modelPack.fileName
-      || !isPinnedSha256(artifact.modelPack.sha256)
-      || !Number(artifact.modelPack.sizeBytes)
-      || !Array.isArray(artifact.modelFiles)
-      || artifact.modelFiles.length === 0
-    ) {
-      throw new Error('Speakrs model-pack archive metadata is incomplete.');
-    }
-    if (platform === 'linux' && arch === 'x64' && !getSpeakrsExtractedRuntimeDllPins(artifact.runtimeArtifacts, platform, arch)) {
-      throw new Error('Speakrs runtime artifact metadata is incomplete.');
-    }
-    if (platform === 'win32' && arch === 'x64' && !getSpeakrsExtractedRuntimeDllPins(artifact.runtimeArtifacts, platform, arch)) {
-      throw new Error('Speakrs runtime artifact metadata is incomplete.');
-    }
-    getSpeakrsModelRevisionDir(userDataDir, artifact.revision);
-    getSpeakrsOrtRuntimeDir(userDataDir);
-    for (const file of artifact.modelFiles) {
-      resolveContainedSpeakrsPath(getSpeakrsModelRevisionDir(userDataDir, artifact.revision), file.path);
-    }
-    return;
-  }
-
-  if (selectedEngine !== 'pyannote') {
-    throw new Error('Unknown speaker engine.');
-  }
-
-  const artifact = getDiarizationDependencyArtifactForPlatform(platform, arch, catalog);
-  const metadataError = validateDiarizationDependencyArtifact(artifact);
-  if (metadataError) {
-    throw new Error(metadataError);
-  }
-  await assertDiarizationSourceBuildToolchain({ platform, artifact, toolchainChecker });
-
-  if (!await isTokenEncryptionAvailable({ safeStorage })) {
-    throw new Error('Secure token storage is unavailable right now. Unlock Keychain or restart AvaNevis and try again.');
-  }
-
-  const trimmedToken = typeof token === 'string' ? token.trim() : '';
-  if (trimmedToken) {
-    if (!isLikelyHuggingFaceToken(trimmedToken)) {
-      throw new Error('Hugging Face token does not match the expected token format.');
-    }
-    return;
-  }
-
-  const storedStatus = await tokenStatusReader({
-    userDataDir,
-    safeStorage,
+  const packagedCliError = getPackagedSpeakrsCliPreflightError({
+    engine: 'speakrs',
+    env,
+    platform,
+    resourcesPath,
     fsModule,
-    checkEncryptionAvailability: false,
+    applyQaOverride: false,
   });
-  if (!storedStatus.hasToken) {
-    throw new Error('Hugging Face token is required for speaker identification setup.');
+  if (packagedCliError) {
+    throw packagedCliError;
   }
-  const storedToken = await tokenReader({
-    userDataDir,
-    tokenKey: TOKEN_KEYS.diarizationHuggingFace,
-    safeStorage,
-    fsModule,
-  });
-  if (!isLikelyHuggingFaceToken(storedToken)) {
-    throw new Error('Stored Hugging Face token does not match the expected token format.');
+  const artifact = getSpeakrsSetupArtifactsForPlatform(platform, arch, catalog);
+  if (
+    !artifact
+    || !artifact.modelPack
+    || !artifact.modelPack.fileName
+    || !isPinnedSha256(artifact.modelPack.sha256)
+    || !Number(artifact.modelPack.sizeBytes)
+    || !Array.isArray(artifact.modelFiles)
+    || artifact.modelFiles.length === 0
+  ) {
+    throw new Error('Speakrs model-pack archive metadata is incomplete.');
+  }
+  if (platform === 'linux' && arch === 'x64' && !getSpeakrsExtractedRuntimeDllPins(artifact.runtimeArtifacts, platform, arch)) {
+    throw new Error('Speakrs runtime artifact metadata is incomplete.');
+  }
+  if (platform === 'win32' && arch === 'x64' && !getSpeakrsExtractedRuntimeDllPins(artifact.runtimeArtifacts, platform, arch)) {
+    throw new Error('Speakrs runtime artifact metadata is incomplete.');
+  }
+  getSpeakrsModelRevisionDir(userDataDir, artifact.revision);
+  getSpeakrsOrtRuntimeDir(userDataDir);
+  for (const file of artifact.modelFiles) {
+    resolveContainedSpeakrsPath(getSpeakrsModelRevisionDir(userDataDir, artifact.revision), file.path);
   }
 }
 
@@ -1306,26 +918,16 @@ async function setupDiarizationAddon({
   arch = process.arch,
   engine,
   modelId,
-  speakerCount = 'auto',
-  token,
-  safeStorage,
   fsModule = fs,
   catalog = AI_MODEL_CATALOG,
   now = () => new Date().toISOString(),
   emitProgress,
   runtimeValidator,
-  pythonExe,
   downloader = downloadFile,
   extractor = extractRuntimeArchive,
-  dependencyInstaller,
-  downloadSourceArtifacts,
-  toolchainChecker,
   cancelSignal,
   withExclusiveDiskMutation,
   env = process.env,
-  tokenStatusReader = getDiarizationTokenStatus,
-  tokenReader = getAiAddonToken,
-  tokenWriter = storeAiAddonToken,
   resourcesPath = process.resourcesPath,
   cudaStatus = null,
 } = {}) {
@@ -1351,18 +953,16 @@ async function setupDiarizationAddon({
       updates: buildFeatureUpdates({
         status: 'error',
         modelId: resolveModelId('diarization', modelId, catalog),
-        speakerCount,
         validation: createValidation('error', message, now),
         error: message,
       }),
     });
     emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'error', status: 'error', message });
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, env, cudaStatus });
+    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus });
   }
   const selectedModelId = selected.modelId;
   const selectedEngine = selected.engine;
   const availability = getDiarizationAvailability(platform, arch, { cudaStatus });
-  let tokenForValidation = null;
   const previousDiarizationState = manifest.features.diarization;
   const speakrsReplacement = { model: false, runtime: false };
 
@@ -1377,7 +977,6 @@ async function setupDiarizationAddon({
       status: 'notConfigured',
       modelId: selectedModelId,
       engine: selectedEngine,
-      speakerCount,
       validation: createValidation('notConfigured', message, now),
       error: null,
     });
@@ -1393,13 +992,12 @@ async function setupDiarizationAddon({
         status: 'error',
         modelId: selectedModelId,
         engine: selectedEngine,
-        speakerCount,
         validation: createValidation('error', message, now),
         error: message,
       }),
     });
     emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'error', status: 'error', message, modelId: selectedModelId });
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, env, cudaStatus });
+    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus });
   }
 
   if (!availability.supported) {
@@ -1413,74 +1011,25 @@ async function setupDiarizationAddon({
         status: 'unsupported',
         modelId: selectedModelId,
         engine: selectedEngine,
-        speakerCount,
         validation: createValidation('unsupported', message, now),
         error: message,
       }),
     });
     emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'unsupported', status: 'unsupported', message, modelId: selectedModelId });
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, env, cudaStatus });
+    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus });
   }
 
-  if (selectedEngine === 'pyannote' && platform === 'linux') {
-    const message = LINUX_PYANNOTE_UNAVAILABLE_REASON;
-    updateManifestFeature({
-      userDataDir,
-      feature: 'diarization',
-      fsModule,
-      catalog,
-      updates: buildFeatureUpdates({
-        status: 'unsupported',
-        modelId: selectedModelId,
-        engine: selectedEngine,
-        speakerCount,
-        validation: createValidation('unsupported', message, now),
-        error: message,
-      }),
-    });
-    emitSafeProgress(emitProgress, {
-      feature: 'diarization',
-      phase: 'unsupported',
-      status: 'unsupported',
-      message,
-      modelId: selectedModelId,
-    });
-    const status = await checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, env, cudaStatus });
-    return {
-      ...status,
-      features: {
-        ...status.features,
-        diarization: {
-          ...status.features.diarization,
-          engine: selectedEngine,
-          modelId: selectedModelId,
-          status: 'unsupported',
-          setupComplete: false,
-          error: message,
-          availability: {
-            ...status.features.diarization.availability,
-            supported: false,
-            reason: message,
-          },
-        },
-      },
-    };
-  }
+  const packagedCliError = getPackagedSpeakrsCliPreflightError({
+    engine: selectedEngine,
+    env,
+    platform,
+    resourcesPath,
+    fsModule,
+    applyQaOverride: false,
+  });
 
-  const packagedCliError = selectedEngine === 'speakrs'
-    ? getPackagedSpeakrsCliPreflightError({
-      engine: selectedEngine,
-      env,
-      platform,
-      resourcesPath,
-      fsModule,
-      applyQaOverride: false,
-    })
-    : null;
-
-  const nativeArtifact = selectedEngine === 'speakrs'
-    ? getSpeakrsSetupArtifactsForPlatform(platform, arch, catalog)
-    : null;
+  const nativeArtifact = getSpeakrsSetupArtifactsForPlatform(platform, arch, catalog);
+  const hasLegacyState = hasLegacyDiarizationLocalState({ userDataDir, fsModule });
   if (nativeArtifact?.modelPack?.transport === 'files') {
     try {
       if (packagedCliError) throw packagedCliError;
@@ -1489,10 +1038,10 @@ async function setupDiarizationAddon({
       }
       await setupNativeSpeakrs({
         userDataDir, platform, arch, fsModule, catalog, artifact: nativeArtifact, modelId: selectedModelId,
-        speakerCount, now, downloader, emitProgress, cancelSignal, runtimeValidator,
+        now, downloader, emitProgress, cancelSignal, runtimeValidator,
         requiredDevice: nativeArtifact.runtime.modeByPlatform[`${platform}-${arch}`],
         withExclusiveDiskMutation, previousDiarizationState,
-        pyannoteState: hasPyannoteLocalState({ userDataDir, fsModule, tokenStatus: { hasToken: false } }),
+        hasLegacyState,
       });
     } catch (error) {
       const canceled = isAiAddonCancelError(error);
@@ -1504,47 +1053,19 @@ async function setupDiarizationAddon({
       });
       if (!canceled) throw error;
     }
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, env, cudaStatus, resourcesPath });
+    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, resourcesPath });
   }
 
-  const tokenStatus = selectedEngine === 'pyannote'
-    ? await tokenStatusReader({
-      userDataDir,
-      safeStorage,
-      fsModule,
-      checkEncryptionAvailability: false,
-    })
-    : { hasToken: false, encryptionAvailable: null };
-  const speakrsState = hasSpeakrsLocalState({
-    userDataDir,
-    packCache: await checkSpeakrsModelCache({ userDataDir, platform, arch, fsModule, catalog }),
-    runtimeCache: await checkSpeakrsRuntimeCache({ userDataDir, platform, arch, fsModule, catalog }),
-    fsModule,
-  });
-  const pyannoteState = hasPyannoteLocalState({
-    userDataDir,
-    dependencyCache: checkDiarizationDependencyCache({ userDataDir, platform, arch, fsModule, catalog }),
-    tokenStatus,
-    fsModule,
-  });
-  const needsExclusiveDelete = (selectedEngine === 'speakrs' && pyannoteState)
-    || (selectedEngine === 'pyannote' && speakrsState);
-  if (needsExclusiveDelete) {
+  if (hasLegacyState) {
     try {
-      await assertTargetEngineLocalPreflight({
-        selectedEngine,
+      await assertSpeakrsLocalPreflight({
         userDataDir,
         platform,
         arch,
-        token,
-        safeStorage,
         fsModule,
         catalog,
         env,
         resourcesPath,
-        toolchainChecker,
-        tokenStatusReader,
-        tokenReader,
       });
     } catch (preflightError) {
       emitSafeProgress(emitProgress, {
@@ -1555,14 +1076,9 @@ async function setupDiarizationAddon({
       });
       throw preflightError;
     }
-    const mutateExclusiveEngine = async () => {
+    const mutateLegacyCleanup = async () => {
       throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
-      if (selectedEngine === 'speakrs' && pyannoteState) {
-        await uninstallPyannoteLocalState({ userDataDir, fsModule, deleteToken: false });
-      }
-      if (selectedEngine === 'pyannote' && speakrsState) {
-        await uninstallSpeakrsLocalState({ userDataDir, fsModule });
-      }
+      await cleanupLegacyDiarizationArtifacts({ userDataDir, fsModule });
       updateManifestFeature({
         userDataDir,
         feature: 'diarization',
@@ -1572,94 +1088,49 @@ async function setupDiarizationAddon({
           status: 'downloading',
           modelId: selectedModelId,
           engine: selectedEngine,
-          speakerCount,
-          validation: createValidation(
-            'downloading',
-            selectedEngine === 'speakrs'
-              ? 'Speakrs speaker model download started.'
-              : 'Pyannote speaker setup started.',
-            now,
-          ),
+          validation: createValidation('downloading', 'Speakrs speaker model download started.', now),
           error: null,
         }),
       });
     };
     if (typeof withExclusiveDiskMutation === 'function') {
-      await withExclusiveDiskMutation(mutateExclusiveEngine);
+      await withExclusiveDiskMutation(mutateLegacyCleanup);
     } else {
-      await mutateExclusiveEngine();
+      await mutateLegacyCleanup();
     }
   } else if (packagedCliError) {
     return markDiarizationError(packagedCliError.message);
   }
 
-  if (selectedEngine === 'speakrs') {
-    updateManifestFeature({
+  updateManifestFeature({
+    userDataDir,
+    feature: 'diarization',
+    fsModule,
+    catalog,
+    updates: buildFeatureUpdates({
+      status: 'downloading',
+      modelId: selectedModelId,
+      engine: selectedEngine,
+      validation: createValidation('downloading', 'Speakrs speaker model download started.', now),
+      error: null,
+    }),
+  });
+
+  try {
+    await installSpeakrsArtifacts({
       userDataDir,
-      feature: 'diarization',
+      platform,
+      arch,
       fsModule,
       catalog,
-      updates: buildFeatureUpdates({
-        status: 'downloading',
-        modelId: selectedModelId,
-        engine: selectedEngine,
-        speakerCount,
-        validation: createValidation('downloading', 'Speakrs speaker model download started.', now),
-        error: null,
-      }),
+      emitProgress,
+      downloader,
+      extractor,
+      cancelSignal,
+      replacement: speakrsReplacement,
     });
-
-    try {
-      await installSpeakrsArtifacts({
-        userDataDir,
-        platform,
-        arch,
-        fsModule,
-        catalog,
-        emitProgress,
-        downloader,
-        extractor,
-        cancelSignal,
-        replacement: speakrsReplacement,
-      });
-    } catch (installError) {
-      if (isAiAddonCancelError(installError)) {
-        const message = 'Speaker identification setup was canceled. Partial downloads were removed.';
-        updateManifestFeature({
-          userDataDir,
-          feature: 'diarization',
-          fsModule,
-          catalog,
-          updates: buildSpeakrsCancellationUpdates(message),
-        });
-        emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
-        return checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, env, cudaStatus });
-      }
-      return markDiarizationError(installError.message || 'Speakrs speaker setup failed.');
-    }
-
-    try {
-      throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
-      return await validateDiarizationSetup({
-        userDataDir,
-        platform,
-        arch,
-        safeStorage,
-        fsModule,
-        catalog,
-        now,
-        emitProgress,
-        runtimeValidator,
-        cancelSignal,
-        env,
-        tokenStatusReader,
-        tokenReader,
-        cudaStatus,
-      });
-    } catch (validationError) {
-      if (!isAiAddonCancelError(validationError)) {
-        throw validationError;
-      }
+  } catch (installError) {
+    if (isAiAddonCancelError(installError)) {
       const message = 'Speaker identification setup was canceled. Partial downloads were removed.';
       updateManifestFeature({
         userDataDir,
@@ -1669,179 +1140,9 @@ async function setupDiarizationAddon({
         updates: buildSpeakrsCancellationUpdates(message),
       });
       emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
-      return checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, env, cudaStatus });
+      return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus });
     }
-  }
-
-  const trimmedToken = typeof token === 'string' ? token.trim() : '';
-  if (trimmedToken) {
-    if (!isLikelyHuggingFaceToken(trimmedToken)) {
-      const message = 'Hugging Face token does not match the expected token format.';
-      updateManifestFeature({
-        userDataDir,
-        feature: 'diarization',
-        fsModule,
-        catalog,
-        updates: buildFeatureUpdates({
-          status: 'needsAccount',
-          modelId: selectedModelId,
-          engine: selectedEngine,
-          speakerCount,
-          validation: createValidation('needsAccount', message, now),
-          error: message,
-        }),
-      });
-      emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'needsAccount', status: 'needsAccount', message, modelId: selectedModelId });
-      return checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, env, cudaStatus });
-    }
-
-    try {
-      await tokenWriter({
-        userDataDir,
-        tokenKey: TOKEN_KEYS.diarizationHuggingFace,
-        token: trimmedToken,
-        safeStorage,
-        fsModule,
-      });
-      tokenForValidation = trimmedToken;
-    } catch (storageError) {
-      return markDiarizationError(storageError.message || 'Secure token storage is unavailable.');
-    }
-  }
-
-  throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
-  const storedTokenStatus = await tokenStatusReader({
-    userDataDir,
-    safeStorage,
-    fsModule,
-    checkEncryptionAvailability: false,
-  });
-  throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
-  if (!storedTokenStatus.hasToken) {
-    const message = 'Hugging Face token is required for speaker identification setup.';
-    updateManifestFeature({
-      userDataDir,
-      feature: 'diarization',
-      fsModule,
-      catalog,
-      updates: buildFeatureUpdates({
-        status: 'needsAccount',
-        modelId: selectedModelId,
-        engine: selectedEngine,
-        speakerCount,
-        validation: createValidation('needsAccount', message, now),
-        error: message,
-      }),
-    });
-    emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'needsAccount', status: 'needsAccount', message, modelId: selectedModelId });
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, env, cudaStatus });
-  }
-
-  updateManifestFeature({
-    userDataDir,
-    feature: 'diarization',
-    fsModule,
-    catalog,
-      updates: buildFeatureUpdates({
-        status: 'downloading',
-        modelId: selectedModelId,
-        engine: selectedEngine,
-        speakerCount,
-        validation: createValidation('downloading', 'Speaker identification dependency installation started.', now),
-        error: null,
-      }),
-  });
-
-  const dependencyCacheBeforeInstall = checkDiarizationDependencyCache({ userDataDir, platform, arch, fsModule, catalog });
-  const cleanupDownloadedDiarizationDependencies = () => {
-    const artifact = getDiarizationDependencyArtifactForPlatform(platform, arch, catalog);
-    const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
-    const existsSync = bindFsMethod(fsModule, 'existsSync');
-    const markerPath = artifact ? getDiarizationDependencyMarkerPath(userDataDir, artifact) : null;
-    if (markerPath && unlinkSync && existsSync?.(markerPath)) {
-      try {
-        unlinkSync(markerPath);
-      } catch (cleanupError) {
-        // Best effort cleanup.
-      }
-    }
-    if (dependencyCacheBeforeInstall.valid) {
-      return;
-    }
-    const rmSync = bindFsMethod(fsModule, 'rmSync');
-    if (artifact && rmSync) {
-      rmSync(getDiarizationDependencyDir(userDataDir, artifact), { recursive: true, force: true });
-    }
-  };
-
-  try {
-    await installDiarizationDependencies({
-      userDataDir,
-      platform,
-      arch,
-      fsModule,
-      catalog,
-      now,
-      emitProgress,
-      pythonExe,
-      downloader,
-      downloadSourceArtifacts,
-      dependencyInstaller,
-      toolchainChecker,
-      cancelSignal,
-    });
-  } catch (dependencyError) {
-    if (isAiAddonCancelError(dependencyError)) {
-      const message = 'Speaker identification setup was canceled. Partial downloads were removed.';
-      cleanupDownloadedDiarizationDependencies();
-      updateManifestFeature({
-        userDataDir,
-        feature: 'diarization',
-        fsModule,
-        catalog,
-          updates: buildFeatureUpdates({
-            status: 'notConfigured',
-            modelId: selectedModelId,
-            engine: selectedEngine,
-            speakerCount,
-            validation: createValidation('notConfigured', message, now),
-            error: null,
-          }),
-        });
-        emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
-        return checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, env, cudaStatus });
-      }
-
-      const message = dependencyError.message || 'Speaker identification dependency setup failed.';
-      updateManifestFeature({
-        userDataDir,
-        feature: 'diarization',
-        fsModule,
-        catalog,
-        updates: buildFeatureUpdates({
-          status: 'error',
-          modelId: selectedModelId,
-          engine: selectedEngine,
-          speakerCount,
-        validation: createValidation('error', message, now),
-        error: message,
-      }),
-    });
-    emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'error', status: 'error', message, modelId: selectedModelId });
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, env, cudaStatus });
-  }
-
-  if (!tokenForValidation) {
-    try {
-      tokenForValidation = await tokenReader({
-        userDataDir,
-        tokenKey: TOKEN_KEYS.diarizationHuggingFace,
-        safeStorage,
-        fsModule,
-      });
-    } catch (storageError) {
-      return markDiarizationError(storageError.message || 'Stored Hugging Face token could not be decrypted.');
-    }
+    return markDiarizationError(installError.message || 'Speakrs speaker setup failed.');
   }
 
   try {
@@ -1850,42 +1151,29 @@ async function setupDiarizationAddon({
       userDataDir,
       platform,
       arch,
-      safeStorage,
       fsModule,
       catalog,
       now,
       emitProgress,
       runtimeValidator,
-      existingToken: tokenForValidation,
       cancelSignal,
       env,
-      tokenStatusReader,
-      tokenReader,
       cudaStatus,
     });
   } catch (validationError) {
     if (!isAiAddonCancelError(validationError)) {
       throw validationError;
     }
-
     const message = 'Speaker identification setup was canceled. Partial downloads were removed.';
-    cleanupDownloadedDiarizationDependencies();
     updateManifestFeature({
       userDataDir,
       feature: 'diarization',
       fsModule,
       catalog,
-      updates: buildFeatureUpdates({
-        status: 'notConfigured',
-        modelId: selectedModelId,
-        engine: selectedEngine,
-        speakerCount,
-        validation: createValidation('notConfigured', message, now),
-        error: null,
-      }),
+      updates: buildSpeakrsCancellationUpdates(message),
     });
     emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, env, cudaStatus });
+    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus });
   }
 }
 
@@ -1893,7 +1181,6 @@ async function removeDiarizationSetup({
   userDataDir,
   platform = process.platform,
   arch = process.arch,
-  safeStorage,
   fsModule = fs,
   catalog = AI_MODEL_CATALOG,
   now = () => new Date().toISOString(),
@@ -1917,11 +1204,8 @@ async function removeDiarizationSetup({
     modelId,
   });
 
-  if (engine === 'speakrs') {
-    await uninstallSpeakrsLocalState({ userDataDir, fsModule });
-  } else {
-    await uninstallPyannoteLocalState({ userDataDir, modelId, fsModule });
-  }
+  await uninstallSpeakrsLocalState({ userDataDir, fsModule });
+  await cleanupLegacyDiarizationArtifacts({ userDataDir, fsModule });
 
   updateManifestFeature({
     userDataDir,
@@ -1946,18 +1230,14 @@ async function removeDiarizationSetup({
     modelId,
   });
 
-  return checkAiAddonSetupStatus({ userDataDir, platform, arch, safeStorage, fsModule, catalog, env, cudaStatus });
+  return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus });
 }
 
 module.exports = {
-  buildDiarizationDependencyInstallArgs,
-  installDiarizationDependencies,
-  downloadDiarizationSourceArtifacts,
+  cleanupLegacyDiarizationArtifacts,
   setupDiarizationAddon,
   validateDiarizationSetup,
   removeDiarizationSetup,
-  checkMacOSCompilerToolchain,
   resolveDiarizationSetupTarget,
   uninstallSpeakrsLocalState,
-  uninstallPyannoteLocalState,
 };

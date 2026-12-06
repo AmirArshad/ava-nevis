@@ -5,24 +5,19 @@ const {
   AI_ADDON_CANCEL_CODE,
   createAiAddonProgressEvent,
   isAiAddonCancelError,
-  summarizePipProgress,
 } = require('./ai-addon/progress-events');
 
 const {
   downloadFile,
   downloadHuggingFaceSummaryArtifact,
   isAllowedDownloadUrl,
-  isLikelyHuggingFaceToken,
-  getDiarizationTokenStatus,
 } = require('./ai-addon/download-helpers');
 
 const {
   saveAiAddonManifest,
   checkAiAddonSetupStatus,
-  checkDiarizationDependencyCache,
   checkSummaryModelCache,
   checkSummaryRuntimeCache,
-  getDiarizationDependencySitePackagesDir,
   getDiarizationModelCacheDir,
   getSummaryArtifactPath,
   getSummaryModelCacheDir,
@@ -39,13 +34,10 @@ const {
 } = require('./ai-addon/archive-install');
 
 const {
-  buildDiarizationDependencyInstallArgs,
-  installDiarizationDependencies,
-  downloadDiarizationSourceArtifacts,
+  cleanupLegacyDiarizationArtifacts,
   setupDiarizationAddon,
   validateDiarizationSetup,
   removeDiarizationSetup,
-  checkMacOSCompilerToolchain,
 } = require('./ai-addon/diarization-setup');
 
 const {
@@ -58,11 +50,9 @@ module.exports = {
   AI_ADDON_PROGRESS_CHANNEL,
   AI_ADDON_CANCEL_CODE,
   checkAiAddonSetupStatus,
-  checkDiarizationDependencyCache,
-  checkMacOSCompilerToolchain,
   checkSummaryModelCache,
   checkSummaryRuntimeCache,
-  buildDiarizationDependencyInstallArgs,
+  cleanupLegacyDiarizationArtifacts,
   createAiAddonProgressEvent,
   downloadFile,
   downloadHuggingFaceSummaryArtifact,
@@ -70,8 +60,6 @@ module.exports = {
   extractRuntimeArchive,
   extractTarGzArchive,
   validateTarListing,
-  getDiarizationTokenStatus,
-  getDiarizationDependencySitePackagesDir,
   getDiarizationModelCacheDir,
   getSummaryArtifactPath,
   getSummaryModelCacheDir,
@@ -80,15 +68,11 @@ module.exports = {
   getSummaryRuntimeExecutablePath,
   isAllowedDownloadUrl,
   isAiAddonCancelError,
-  isLikelyHuggingFaceToken,
-  installDiarizationDependencies,
-  downloadDiarizationSourceArtifacts,
   removeDiarizationSetup,
   removeSummaryModel,
   saveAiAddonManifest,
   setupDiarizationAddon,
   setupSummaryModel,
-  summarizePipProgress,
   validateDiarizationSetup,
   validateSummaryModel,
 };

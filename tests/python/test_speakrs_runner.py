@@ -565,7 +565,6 @@ def test_validate_speakrs_setup_smokes_fixture_without_token(monkeypatch, tmp_pa
     monkeypatch.delenv('AVANEVIS_PACKAGED', raising=False)
     monkeypatch.delenv('HF_TOKEN', raising=False)
     monkeypatch.delenv('HUGGINGFACE_HUB_TOKEN', raising=False)
-    monkeypatch.setattr(pipeline, 'assert_required_device_available', lambda _device: (_ for _ in ()).throw(AssertionError('torch')))
 
     result = runner.validate_speakrs_setup(required_device='cuda')
 

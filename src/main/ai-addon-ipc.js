@@ -3,17 +3,16 @@
 /**
  * AI add-on IPC service for the AvaNevis main process.
  *
- * Owns `diarizationDependencySitePackagesCache`, the separate `aiAddonActionQueue`
- * (setup downloads — NOT the compute queue), and `aiAddonSetupAbortControllers`.
- * Registers status/token/setup/cancel/validate/remove channels for diarization
- * and summary. Runtime validators enqueue on the injected compute-queue helpers.
+ * Owns the separate `aiAddonActionQueue` (setup downloads — NOT the compute queue)
+ * and `aiAddonSetupAbortControllers`. Registers status/setup/cancel/validate/remove
+ * channels for diarization and summary. Runtime validators enqueue on the injected
+ * compute-queue helpers.
  */
 
 const {
   AI_ADDON_PROGRESS_CHANNEL,
   AI_ADDON_CANCEL_CODE,
   checkAiAddonSetupStatus: defaultCheckAiAddonSetupStatus,
-  checkDiarizationDependencyCache,
   getSummaryArtifactPath,
   getSummaryRuntimeDir,
   removeDiarizationSetup,
@@ -22,7 +21,6 @@ const {
   setupSummaryModel,
   validateDiarizationSetup,
   validateSummaryModel,
-  isLikelyHuggingFaceToken,
 } = require('../ai-addon-setup');
 const {
   validateSummaryModelRemovalRequest,
@@ -44,14 +42,6 @@ const {
 } = require('../ai-addon-state');
 const { getSummaryModelFit } = require('../ai-addon/summary-device-fit');
 const { managedLinuxCudaRuntimeExists } = require('../main-process/linux-cuda-runtime-helpers');
-const {
-  TOKEN_KEYS,
-  deleteAiAddonToken,
-  getAiAddonToken,
-  hasAiAddonToken,
-  isTokenEncryptionAvailable,
-  storeAiAddonToken,
-} = require('../ai-addon-token-store');
 const {
   parseAiBackendProgressLine,
   AI_COMPUTE_TIMEOUT_MS,
@@ -103,7 +93,6 @@ function createAiAddonIpc(deps) {
     ensureSummaryProcessExited = async () => {},
     appendSpawnLogBuffer,
     sendToRenderer,
-    getSafeStorage,
     assertTrustedRendererSender,
     buildCudaRuntimeEnv,
     buildSummaryRuntimeEnv = defaultBuildSummaryRuntimeEnv,
@@ -129,9 +118,6 @@ function createAiAddonIpc(deps) {
     releaseSummaryModel = async () => ensureSummaryProcessExited(),
     runExclusiveSummaryMutation = (action) => action(),
   } = deps;
-
-  // Single shared cache reference — never copy this let into a stale local.
-  let diarizationDependencySitePackagesCache = null;
 
   const aiAddonActionQueue = injectedAiAddonActionQueue || createAsyncActionQueue();
   const enqueueAiAddonAction = aiAddonActionQueue.enqueue;
@@ -191,58 +177,8 @@ function createAiAddonIpc(deps) {
     return aiAddonSetupAbortControllers.size > 0 || aiAddonActionQueue.hasPendingWork();
   }
 
-  function clearDiarizationDependencySitePackagesCache() {
-    diarizationDependencySitePackagesCache = null;
-  }
-
-  function getDiarizationDependencySitePackagesCacheKey(userDataDir) {
-    return [userDataDir, process.platform, process.arch].join('\0');
-  }
-
-  function getDiarizationDependencyEnv(userDataDir = app.getPath('userData')) {
-    const sitePackagesDir = getDiarizationDependencySitePackagesPath(userDataDir);
-    return sitePackagesDir ? { PYTHONPATH: sitePackagesDir } : {};
-  }
-
-  function getDiarizationDependencySitePackagesPath(userDataDir = app.getPath('userData')) {
-    if (process.env.AVANEVIS_SKIP_MANAGED_DIARIZATION_DEPS === '1') {
-      return null;
-    }
-
-    const cacheKey = getDiarizationDependencySitePackagesCacheKey(userDataDir);
-    if (diarizationDependencySitePackagesCache && diarizationDependencySitePackagesCache.key === cacheKey) {
-      const cachedPath = diarizationDependencySitePackagesCache.sitePackagesDir;
-      if (!cachedPath || fs.existsSync(cachedPath)) {
-        return cachedPath;
-      }
-      clearDiarizationDependencySitePackagesCache();
-    }
-
-    const cache = checkDiarizationDependencyCache({
-      userDataDir,
-      platform: process.platform,
-      arch: process.arch,
-    });
-
-    const sitePackagesDir = cache.valid ? cache.sitePackagesDir : null;
-    diarizationDependencySitePackagesCache = { key: cacheKey, sitePackagesDir };
-    return sitePackagesDir;
-  }
-
-  function getDiarizationCacheEnv(userDataDir = app.getPath('userData')) {
-    const cacheRoot = path.join(userDataDir, 'ai-addons', 'models', 'diarization');
-    const hubCache = path.join(cacheRoot, 'hub');
-    return {
-      HF_HOME: cacheRoot,
-      HF_HUB_CACHE: hubCache,
-      HUGGINGFACE_HUB_CACHE: hubCache,
-      TRANSFORMERS_CACHE: hubCache,
-      PYANNOTE_METRICS_ENABLED: '0',
-    };
-  }
-
   function getAiAddonRuntimeOptions(extra = {}) {
-    const options = {
+    return {
       userDataDir: app.getPath('userData'),
       platform: process.platform,
       arch: process.arch,
@@ -252,13 +188,6 @@ function createAiAddonIpc(deps) {
         : null,
       ...extra,
     };
-
-    if (extra.includeSafeStorage) {
-      options.safeStorage = getSafeStorage();
-      delete options.includeSafeStorage;
-    }
-
-    return options;
   }
 
   let passiveCudaRefresh = null;
@@ -331,7 +260,8 @@ function createAiAddonIpc(deps) {
   }
 
   function resolveRequestedDiarizationEngine(options = {}) {
-    const engine = typeof options.engine === 'string' ? options.engine.trim().toLowerCase() : '';
+    const rawEngine = typeof options.engine === 'string' ? options.engine.trim().toLowerCase() : '';
+    const engine = rawEngine || 'speakrs';
     if (!SPEAKRS_DIARIZATION_ENGINES.includes(engine)) {
       throw createUnknownDiarizationEngineError();
     }
@@ -474,64 +404,49 @@ function createAiAddonIpc(deps) {
   }
 
   function buildDiarizationValidationEnv(engine, requiredDevice, stagedModelsDir) {
-    const resolvedEngine = resolveSpawnDiarizationEngine(engine);
-    if (resolvedEngine === 'speakrs') {
-      const preflightError = getPackagedSpeakrsCliPreflightError({
-        engine: resolvedEngine,
-        env: process.env,
-        platform: process.platform,
-        resourcesPath,
-        fsModule: fs,
-      });
-      if (preflightError) {
-        throw preflightError;
-      }
+    const resolvedEngine = resolveSpawnDiarizationEngine(engine || 'speakrs');
+    if (resolvedEngine !== 'speakrs') {
+      throw createUnknownDiarizationEngineError();
+    }
+    const preflightError = getPackagedSpeakrsCliPreflightError({
+      engine: resolvedEngine,
+      env: process.env,
+      platform: process.platform,
+      resourcesPath,
+      fsModule: fs,
+    });
+    if (preflightError) {
+      throw preflightError;
     }
     const clearedTokens = buildClearedHuggingFaceTokenEnv();
-    if (engine === 'speakrs') {
-      const cudaEnv = buildCudaRuntimeEnv({ AVANEVIS_LINUX_CUDA_REQUIRED: undefined }, { includeManagedDiarization: false });
-      return {
-        ...buildSpeakrsSpawnEnv({
-          userDataDir: app.getPath('userData'),
-          requiredDevice,
-          stagedModelsDir,
-          extra: cudaEnv,
-          cliPath: typeof resolveSpeakrsCliPath === 'function' ? resolveSpeakrsCliPath() : null,
-        }),
-        ...clearedTokens,
-      };
-    }
+    const cudaEnv = buildCudaRuntimeEnv({ AVANEVIS_LINUX_CUDA_REQUIRED: undefined });
     return {
-      ...getDiarizationDependencyEnv(),
-      ...getDiarizationCacheEnv(),
-      ...buildCudaRuntimeEnv({ AVANEVIS_LINUX_CUDA_REQUIRED: undefined }, { includeManagedDiarization: true }),
+      ...buildSpeakrsSpawnEnv({
+        userDataDir: app.getPath('userData'),
+        requiredDevice,
+        stagedModelsDir,
+        extra: cudaEnv,
+        cliPath: typeof resolveSpeakrsCliPath === 'function' ? resolveSpeakrsCliPath() : null,
+      }),
       ...clearedTokens,
     };
   }
 
-  async function validateDiarizationRuntime({ modelRef, token, requiredDevice, cancelSignal, engine, stagedModelsDir } = {}) {
-    clearDiarizationDependencySitePackagesCache();
+  async function validateDiarizationRuntime({ modelRef, requiredDevice, cancelSignal, engine = 'speakrs', stagedModelsDir } = {}) {
     const resolvedEngine = resolveSpawnDiarizationEngine(engine);
-    if (resolvedEngine === 'speakrs') {
-      const preflightError = getPackagedSpeakrsCliPreflightError({
-        engine: resolvedEngine,
-        env: process.env,
-        platform: process.platform,
-        resourcesPath,
-        fsModule: fs,
-      });
-      if (preflightError) {
-        return Promise.reject(preflightError);
-      }
+    if (resolvedEngine !== 'speakrs') {
+      return Promise.reject(createUnknownDiarizationEngineError());
     }
-    const isSpeakrs = resolvedEngine === 'speakrs';
-    const resolvedToken = isSpeakrs
-      ? null
-      : (token || await getAiAddonToken({
-        userDataDir: app.getPath('userData'),
-        tokenKey: TOKEN_KEYS.diarizationHuggingFace,
-        safeStorage: getSafeStorage(),
-      }));
+    const preflightError = getPackagedSpeakrsCliPreflightError({
+      engine: resolvedEngine,
+      env: process.env,
+      platform: process.platform,
+      resourcesPath,
+      fsModule: fs,
+    });
+    if (preflightError) {
+      return Promise.reject(preflightError);
+    }
     if (cancelSignal?.aborted) {
       throw createAiAddonCancelError('Speaker identification setup was canceled.');
     }
@@ -545,7 +460,7 @@ function createAiAddonIpc(deps) {
         label: 'Speaker identification validation',
         terminateProcess: terminateProcessBestEffort,
         action: async (registerProcess) => {
-          if (isSpeakrs && process.platform === 'linux') {
+          if (process.platform === 'linux') {
             const cudaStatus = await resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal });
             const availability = getDiarizationAvailability(process.platform, process.arch, { cudaStatus });
             if (!availability.supported) throw new Error(availability.reason);
@@ -590,33 +505,9 @@ function createAiAddonIpc(deps) {
             cleanupCancel();
             callback(value);
           };
-          const failTokenDelivery = (error, messagePrefix) => {
-            // Late EPIPE after a successful close must not taskkill a recycled PID.
-            if (settled) {
-              return;
-            }
-            // Stdin failure settles the job; wall-clock timeout will not fire, so kill the
-            // child that is otherwise blocked forever on sys.stdin.readline().
-            terminateProcessBestEffort(python);
-            finish(reject, new Error(`${messagePrefix}: ${error.message}`));
-          };
-          if (isSpeakrs) {
-            try {
-              python.stdin.end();
-            } catch (_error) {
-            }
-          } else {
-            // Async EPIPE if the child dies before reading stdin is not caught by try/catch.
-            python.stdin.on('error', (error) => {
-              failTokenDelivery(error, 'Failed to deliver Hugging Face token');
-            });
-            try {
-              python.stdin.write(resolvedToken ? `${resolvedToken}\n` : '\n');
-              python.stdin.end();
-            } catch (error) {
-              failTokenDelivery(error, 'Failed to deliver Hugging Face token to validation process');
-              return;
-            }
+          try {
+            python.stdin.end();
+          } catch (_error) {
           }
           python.stdout.on('data', (data) => { output = appendSpawnLogBuffer(output, data); });
           python.stderr.on('data', (data) => {
@@ -803,7 +694,6 @@ function createAiAddonIpc(deps) {
         includeStorageSizes: Boolean(options?.includeStorageSizes),
         verifyChecksums: Boolean(options?.verifyChecksums),
         verifyChecksumsIfChanged: Boolean(options?.verifyChecksumsIfChanged),
-        checkTokenEncryption: false,
         cudaStatus,
         deviceMemory: {
           ...deviceMemory,
@@ -813,53 +703,6 @@ function createAiAddonIpc(deps) {
             residentModelName: resident.modelName,
           }),
         },
-      });
-    });
-
-    ipcMain.handle('store-diarization-token', async (event, token) => {
-      assertTrustedRendererSender(event);
-
-      const trimmedToken = typeof token === 'string' ? token.trim() : '';
-      if (!trimmedToken) {
-        return { success: false, code: 'EMPTY_TOKEN', message: 'Token must not be empty.' };
-      }
-      if (!isLikelyHuggingFaceToken(trimmedToken)) {
-        return {
-          success: false,
-          code: 'INVALID_TOKEN',
-          message: 'Hugging Face token does not match the expected token format.',
-        };
-      }
-
-      try {
-        return await storeAiAddonToken({
-          userDataDir: app.getPath('userData'),
-          tokenKey: TOKEN_KEYS.diarizationHuggingFace,
-          token: trimmedToken,
-          safeStorage: getSafeStorage(),
-        });
-      } catch (_error) {
-        return {
-          success: false,
-          code: 'STORAGE_ERROR',
-          message: 'Secure token storage could not save the token. Check your secure storage and try again.',
-        };
-      }
-    });
-
-    ipcMain.handle('get-diarization-token-status', async () => ({
-      hasToken: hasAiAddonToken({
-        userDataDir: app.getPath('userData'),
-        tokenKey: TOKEN_KEYS.diarizationHuggingFace,
-      }),
-      encryptionAvailable: await isTokenEncryptionAvailable({ checkAvailability: false }),
-    }));
-
-    ipcMain.handle('delete-diarization-token', async (event) => {
-      assertTrustedRendererSender(event);
-      return deleteAiAddonToken({
-        userDataDir: app.getPath('userData'),
-        tokenKey: TOKEN_KEYS.diarizationHuggingFace,
       });
     });
 
@@ -878,12 +721,8 @@ function createAiAddonIpc(deps) {
           action: (registerProcess) => resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal }),
         });
         return setupDiarizationAddon(getAiAddonRuntimeOptions({
-          includeSafeStorage: true,
           engine,
           modelId: options.modelId,
-          speakerCount: options.speakerCount,
-          token: options.token,
-          pythonExe: pythonConfig.pythonExe,
           runtimeValidator: validateDiarizationRuntime,
           cancelSignal,
           cudaStatus,
@@ -935,7 +774,6 @@ function createAiAddonIpc(deps) {
           ? await enqueueGpuResourceAction(probeCuda)
           : await probeCuda();
         return validateDiarizationSetup(getAiAddonRuntimeOptions({
-          includeSafeStorage: true,
           runtimeValidator: validateDiarizationRuntime,
           cudaStatus,
         }));
@@ -954,13 +792,9 @@ function createAiAddonIpc(deps) {
         // Do not wait behind compute: removals have no cancel UI and must not
         // begin later during quit teardown.
         assertRemovalCanRun('diarization');
-        return enqueueGpuExclusiveRemovalAction(async () => {
-          try {
-            return await removeDiarizationSetup(getAiAddonRuntimeOptions());
-          } finally {
-            clearDiarizationDependencySitePackagesCache();
-          }
-        });
+        return enqueueGpuExclusiveRemovalAction(async () => (
+          removeDiarizationSetup(getAiAddonRuntimeOptions())
+        ));
       });
     });
 
@@ -1157,10 +991,6 @@ function createAiAddonIpc(deps) {
     hasInFlightAiAddonSetup,
     aiAddonActionQueue,
     enqueueAiAddonAction,
-    clearDiarizationDependencySitePackagesCache,
-    getDiarizationDependencyEnv,
-    getDiarizationDependencySitePackagesPath,
-    getDiarizationCacheEnv,
     getAiAddonRuntimeOptions,
     validateDiarizationRuntime,
     validateSummaryRuntimeSmoke,

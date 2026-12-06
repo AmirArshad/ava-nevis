@@ -5,7 +5,7 @@
  * Verify a packaged Linux AvaNevis layout (unpacked dir, AppImage, pacman, or deb).
  *
  * Core Beta capture plus installer-bundled Linux speakrs-cli. Setup-time Speakrs
- * ORT/CUDA, llama.cpp, and pyannote artifacts stay out of the package. CI Speakrs
+ * ORT/CUDA, llama.cpp, and build-time pip stay out of the package. CI Speakrs
  * checks are structural/non-GPU only.
  */
 
@@ -271,7 +271,15 @@ function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true }
   }
 
   for (const filePath of packagedFiles) {
-    assertNotForbiddenPackagedPath(path.relative(resourcesRoot, filePath));
+    const rel = path.relative(resourcesRoot, filePath).replace(/\\/g, '/');
+    if (
+      /^python\/lib\/python3\.13\/site-packages\/pip(?:\/|-[^/]+\.(?:dist|egg)-info\/|(?:-[^/]+)?\.pth$)/i.test(rel)
+      || /^python\/lib\/python3\.13\/ensurepip(?:\/|$)/i.test(rel)
+      || /^python\/bin\/pip(?:\d+(?:\.\d+)*)?$/i.test(rel)
+    ) {
+      fail(`Linux package must not bundle pip: ${rel}`);
+    }
+    assertNotForbiddenPackagedPath(rel);
   }
 
   return {

@@ -8,11 +8,6 @@ const path = require('path');
 
 const { AI_MODEL_CATALOG, getAiAddonPaths } = require('../ai-addon-state');
 const {
-  TOKEN_KEYS,
-  hasAiAddonToken,
-  isTokenEncryptionAvailable,
-} = require('../ai-addon-token-store');
-const {
   forceKillChildProcess,
   isAiAddonCancelError,
   onAiAddonCancel,
@@ -103,21 +98,6 @@ const ALLOWED_DOWNLOAD_HOSTS = new Set([
   ...collectConfiguredDownloadHosts(AI_MODEL_CATALOG),
   ...DOWNLOAD_REDIRECT_HOSTS,
 ]);
-
-function isLikelyHuggingFaceToken(token) {
-  return /^hf_[A-Za-z0-9_-]{8,}$/.test(String(token || '').trim());
-}
-
-async function getDiarizationTokenStatus({ userDataDir, safeStorage, fsModule = fs, checkEncryptionAvailability = true } = {}) {
-  return {
-    hasToken: hasAiAddonToken({
-      userDataDir,
-      tokenKey: TOKEN_KEYS.diarizationHuggingFace,
-      fsModule,
-    }),
-    encryptionAvailable: await isTokenEncryptionAvailable({ safeStorage, checkAvailability: checkEncryptionAvailability }),
-  };
-}
 
 function isAllowedDownloadUrl(url) {
   try {
@@ -539,8 +519,6 @@ module.exports = {
   downloadFile,
   downloadHuggingFaceSummaryArtifact,
   isAllowedDownloadUrl,
-  isLikelyHuggingFaceToken,
-  getDiarizationTokenStatus,
   // Private helpers used by setup flows / other ai-addon modules
   isHuggingFaceSummaryArtifact,
   isAllowedDownloadHost,

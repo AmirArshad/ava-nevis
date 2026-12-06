@@ -284,22 +284,94 @@ test('CUDA wheel staging worker copies and re-hashes a multi-chunk file off the 
   fs.rmSync(staging, { recursive: true, force: true });
 });
 
-test('Linux CUDA offline install args pass exact verified wheel paths, not package names', () => {
+test('Linux CUDA offline install args use stdlib zipfile extraction with exact verified wheel paths (no pip)', () => {
   const wheelPaths = [
     '/tmp/avanevis/ai-addons/cuda/wheel-stage/nvidia_cublas_cu12-12.9.2.10-py3-none-manylinux_2_27_x86_64.whl',
     '/tmp/avanevis/ai-addons/cuda/wheel-stage/nvidia_cudnn_cu12-9.22.0.52-py3-none-manylinux_2_27_x86_64.whl',
   ];
+  const target = '/tmp/avanevis/ai-addons/cuda/python.staging-1';
   const args = buildLinuxCudaOfflineInstallArgs({
     wheelPaths,
-    target: '/tmp/avanevis/ai-addons/cuda/python.staging-1',
+    target,
   });
-  assert.ok(args.includes('--no-index'));
-  assert.ok(args.includes('--target'));
-  assert.ok(args.includes('--no-cache-dir'));
+  assert.equal(args[0], '-c');
+  assert.match(args[1], /zipfile\.ZipFile/);
+  assert.equal(args[2], target);
+  assert.equal(args.includes('pip'), false);
   assert.equal(args.includes('--find-links'), false);
   assert.equal(args.some((item) => String(item).startsWith('nvidia-cublas-cu12')), false);
   assert.equal(args.some((item) => String(item).startsWith('nvidia-cudnn-cu12')), false);
   assert.ok(wheelPaths.every((wheelPath) => args.includes(wheelPath)));
+});
+
+test('Linux CUDA zipfile extractor extracts regular files and rejects traversal or symlink entries', () => {
+  const { spawnSync } = require('node:child_process');
+  const venvPython = path.join(
+    __dirname, '..', '..', '.venv',
+    process.platform === 'win32' ? path.join('Scripts', 'python.exe') : path.join('bin', 'python'),
+  );
+  const pythonCmd = fs.existsSync(venvPython)
+    ? venvPython
+    : (process.platform === 'win32' ? 'python' : 'python3');
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-cuda-zip-'));
+  const target = path.join(tempRoot, 'extracted');
+  const catalog = {
+    ...getLinuxCuda12RuntimeCatalog(),
+    wheels: [getLinuxCuda12RuntimeCatalog().wheels[0]],
+  };
+  const wheelPath = path.join(tempRoot, catalog.wheels[0].fileName);
+  try {
+    // Build a valid wheel containing a regular file.
+    const createOk = spawnSync(pythonCmd, ['-c', [
+      'import sys, zipfile',
+      'with zipfile.ZipFile(sys.argv[1], "w") as zf:',
+      '    info = zipfile.ZipInfo("nvidia/cublas/lib/libcublas.so.12")',
+      '    info.external_attr = (0o100755 << 16)',
+      '    zf.writestr(info, b"ELF-mock")',
+    ].join('\n'), wheelPath], { encoding: 'utf8' });
+    assert.equal(createOk.status, 0, createOk.stderr);
+
+    const args = buildLinuxCudaOfflineInstallArgs({ wheelPaths: [wheelPath], target, catalog });
+    const runOk = spawnSync(pythonCmd, args, { encoding: 'utf8' });
+    assert.equal(runOk.status, 0, runOk.stderr);
+    const extracted = path.join(target, 'nvidia', 'cublas', 'lib', 'libcublas.so.12');
+    assert.equal(fs.readFileSync(extracted, 'utf8'), 'ELF-mock');
+
+    // Reject traversal entries.
+    const badTraversalWheel = path.join(tempRoot, catalog.wheels[0].fileName);
+    const createBad = spawnSync(pythonCmd, ['-c', [
+      'import sys, zipfile',
+      'with zipfile.ZipFile(sys.argv[1], "w") as zf:',
+      '    zf.writestr("../escape.so", b"bad")',
+    ].join('\n'), badTraversalWheel], { encoding: 'utf8' });
+    assert.equal(createBad.status, 0, createBad.stderr);
+    const runBad = spawnSync(pythonCmd, buildLinuxCudaOfflineInstallArgs({ wheelPaths: [badTraversalWheel], target: path.join(tempRoot, 'out-bad'), catalog }), { encoding: 'utf8' });
+    assert.notEqual(runBad.status, 0);
+
+    // Reject symlink entries.
+    const createSymlink = spawnSync(pythonCmd, ['-c', [
+      'import sys, zipfile',
+      'with zipfile.ZipFile(sys.argv[1], "w") as zf:',
+      '    info = zipfile.ZipInfo("nvidia/cublas/lib/link.so")',
+      '    info.external_attr = (0o120777 << 16)',
+      '    zf.writestr(info, "/etc/passwd")',
+    ].join('\n'), badTraversalWheel], { encoding: 'utf8' });
+    assert.equal(createSymlink.status, 0, createSymlink.stderr);
+    const runSym = spawnSync(pythonCmd, buildLinuxCudaOfflineInstallArgs({ wheelPaths: [badTraversalWheel], target: path.join(tempRoot, 'out-sym'), catalog }), { encoding: 'utf8' });
+    assert.notEqual(runSym.status, 0);
+
+    // Reject dot or empty path segments instead of normalizing them silently.
+    const createDotSeg = spawnSync(pythonCmd, ['-c', [
+      'import sys, zipfile',
+      'with zipfile.ZipFile(sys.argv[1], "w") as zf:',
+      '    zf.writestr("nvidia/./cublas//lib.so", b"bad")',
+    ].join('\n'), badTraversalWheel], { encoding: 'utf8' });
+    assert.equal(createDotSeg.status, 0, createDotSeg.stderr);
+    const runDotSeg = spawnSync(pythonCmd, buildLinuxCudaOfflineInstallArgs({ wheelPaths: [badTraversalWheel], target: path.join(tempRoot, 'out-dot'), catalog }), { encoding: 'utf8' });
+    assert.notEqual(runDotSeg.status, 0);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
 });
 
 test('Linux CUDA tombstone path is beside the active runtime, not inside it', () => {
