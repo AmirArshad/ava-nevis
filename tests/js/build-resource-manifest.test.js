@@ -1,6 +1,9 @@
 const fs = require('node:fs');
+const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
+const { EventEmitter } = require('node:events');
+const { Readable } = require('node:stream');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const packageJson = require('../../package.json');
@@ -11,6 +14,7 @@ const {
   buildMacOSHelperVerificationCommands,
   buildMacOSPythonWheelhouseCommands,
   buildResourceManifest,
+  downloadFile,
   extractTarGz,
   resolveArchiveExtractorPython,
   ensureWindowsEmbeddedPythonPathConfig,
@@ -24,6 +28,136 @@ const {
   pruneMacOSPythonRuntimeDevelopmentFiles,
   prunePackagedPip,
 } = require('../../build/prepare-resources');
+
+function buildDownloadFixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-download-cache-'));
+  const cacheDir = path.join(dir, 'cache');
+  const destination = path.join(dir, 'destination.zip');
+  const contents = 'verified archive bytes';
+  const download = {
+    label: 'example build archive',
+    url: 'https://example.invalid/release/example.zip',
+    sha256: hashString(contents),
+  };
+  const entry = path.join(cacheDir, `${download.sha256}-example.zip`);
+  const previousCacheDir = process.env.AVANEVIS_DOWNLOAD_CACHE_DIR;
+  process.env.AVANEVIS_DOWNLOAD_CACHE_DIR = cacheDir;
+  fs.mkdirSync(cacheDir);
+  t.after(() => {
+    if (previousCacheDir === undefined) delete process.env.AVANEVIS_DOWNLOAD_CACHE_DIR;
+    else process.env.AVANEVIS_DOWNLOAD_CACHE_DIR = previousCacheDir;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  return { cacheDir, destination, contents, download, entry };
+}
+
+function mockBuildHttpsDownload(t, contents, beforeResponse = () => {}) {
+  return t.mock.method(https, 'get', (url, _options, callback) => {
+    beforeResponse(url);
+    const response = Readable.from([Buffer.from(contents)]);
+    response.statusCode = 200;
+    response.headers = { 'content-length': String(Buffer.byteLength(contents)) };
+    const request = new EventEmitter();
+    request.destroy = () => response.destroy();
+    process.nextTick(callback, response);
+    return request;
+  });
+}
+
+test('verified build archive cache hit replaces the destination without a network request', async (t) => {
+  const { cacheDir, destination, contents, download, entry } = buildDownloadFixture(t);
+  fs.writeFileSync(entry, contents);
+  fs.writeFileSync(destination, 'stale destination');
+  const get = t.mock.method(https, 'get', () => assert.fail('unexpected HTTPS request'));
+
+  await downloadFile(download, destination);
+
+  assert.equal(get.mock.callCount(), 0);
+  assert.equal(fs.readFileSync(destination, 'utf8'), contents);
+  assert.deepEqual(fs.readdirSync(cacheDir), [path.basename(entry)]);
+});
+
+test('tampered build archive is removed and replaced with a verified HTTPS download', async (t) => {
+  const { cacheDir, destination, contents, download, entry } = buildDownloadFixture(t);
+  fs.writeFileSync(entry, 'tampered');
+  const get = mockBuildHttpsDownload(t, contents, (url) => {
+    assert.equal(url, download.url);
+    assert.equal(fs.existsSync(entry), false);
+  });
+
+  await downloadFile(download, destination);
+
+  assert.equal(get.mock.callCount(), 1);
+  assert.equal(fs.readFileSync(destination, 'utf8'), contents);
+  assert.equal(fs.readFileSync(entry, 'utf8'), contents);
+  assert.deepEqual(fs.readdirSync(cacheDir), [path.basename(entry)]);
+});
+
+test('cache copy is rejected if the opened archive changes before publication', async (t) => {
+  const { destination, contents, download, entry } = buildDownloadFixture(t);
+  fs.writeFileSync(entry, contents);
+  fs.writeFileSync(destination, 'stale destination');
+  const createWriteStream = fs.createWriteStream;
+  t.mock.method(fs, 'createWriteStream', (target, options) => {
+    if (path.basename(target) === 'archive') fs.writeFileSync(entry, 'tampered');
+    return createWriteStream(target, options);
+  });
+  const get = mockBuildHttpsDownload(t, contents, () => {
+    assert.equal(fs.existsSync(entry), false);
+    assert.equal(fs.readFileSync(destination, 'utf8'), 'stale destination');
+  });
+
+  await downloadFile(download, destination);
+
+  assert.equal(get.mock.callCount(), 1);
+  assert.equal(fs.readFileSync(destination, 'utf8'), contents);
+  assert.equal(fs.readFileSync(entry, 'utf8'), contents);
+});
+
+test('symlinked build archive entries are rejected even if their target matches the pin', async (t) => {
+  const { cacheDir, destination, contents, download, entry } = buildDownloadFixture(t);
+  const target = path.join(cacheDir, 'target.zip');
+  fs.writeFileSync(target, contents);
+  try {
+    fs.symlinkSync(target, entry, 'file');
+  } catch (error) {
+    if (process.platform !== 'win32' || (error.code !== 'EPERM' && error.code !== 'EACCES')) throw error;
+    return t.skip('Windows session cannot create file symlinks');
+  }
+  const get = mockBuildHttpsDownload(t, contents, () => {
+    assert.equal(fs.existsSync(entry), false);
+    assert.equal(fs.readFileSync(target, 'utf8'), contents);
+  });
+
+  await downloadFile(download, destination);
+
+  assert.equal(get.mock.callCount(), 1);
+  assert.equal(fs.lstatSync(entry).isSymbolicLink(), false);
+  assert.equal(fs.readFileSync(destination, 'utf8'), contents);
+});
+
+test('without an explicit cache directory build archives are downloaded and verified normally', async (t) => {
+  const { cacheDir, destination, contents, download, entry } = buildDownloadFixture(t);
+  delete process.env.AVANEVIS_DOWNLOAD_CACHE_DIR;
+  fs.writeFileSync(entry, contents);
+  const get = mockBuildHttpsDownload(t, contents);
+
+  await downloadFile(download, destination);
+
+  assert.equal(get.mock.callCount(), 1);
+  assert.equal(fs.readFileSync(destination, 'utf8'), contents);
+  assert.deepEqual(fs.readdirSync(cacheDir), [path.basename(entry)]);
+});
+
+test('a download that fails checksum verification leaves no destination or cached archive', async (t) => {
+  const { cacheDir, destination, download } = buildDownloadFixture(t);
+  mockBuildHttpsDownload(t, 'invalid HTTPS response');
+
+  await assert.rejects(downloadFile(download, destination), /Checksum mismatch/);
+
+  assert.equal(fs.existsSync(destination), false);
+  assert.deepEqual(fs.readdirSync(cacheDir), []);
+});
 
 test('prepared Windows Python includes faster-whisper without the user site', (t) => {
   const { spawnSync } = require('node:child_process');

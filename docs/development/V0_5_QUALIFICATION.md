@@ -2,6 +2,36 @@
 
 This document records platform qualification results on `release/0.5.0` prior to the final `0.5.0` version cut (`package.json` remains `0.4.1` until cross-platform release cut).
 
+## Slice 3 workflow baseline and inventory
+
+The baseline is the first attempt of each 2026-12-02 run at `a56b376`. Durations are elapsed minutes and seconds from each job's GitHub Actions start and completion timestamps. All listed jobs succeeded. Parallel job times can overlap.
+
+**[CI run 46867896668](https://github.com/AmirArshad/ava-nevis/actions/runs/46867896668)**
+
+- Backend and packaging: Windows Python `2:22`, macOS Python and packaging `10:39`, Windows frontend and build smoke `4:54`, Ubuntu Python and Linux packaging `8:39`.
+- Dependency audits: npm `0:14`, Windows Python `0:45`, macOS Python `0:22`, Linux Python `0:20`, Speakrs Cargo locks `2:11`, Parakeet locks/bootstrap pip/native catalog `0:25`.
+- Documentation `0:34`. The historical Pyannote closure jobs ran for `1:12` on Windows and `0:33` on macOS, before the release branch retired them.
+
+**[Release run 46868336855](https://github.com/AmirArshad/ava-nevis/actions/runs/46868336855)**
+
+- Verify Speakrs release artifact checksums `0:13` and stage and verify release legal assets `0:25`.
+- Build installers: Windows `5:35`, macOS `12:17`, Linux `6:44`.
+- Publish GitHub Release `2:05`.
+- The published baseline contains twelve installer and updater assets and three legal assets. [v0.4.1 release assets](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.4.1)
+
+### Updated job and cache inventory
+
+- CI covers pushes to and PRs targeting `release/*`. It retains Windows and macOS backend jobs, the Windows frontend/build smoke, Ubuntu backend/packaging, documentation, and the npm, Python, Cargo, and optional-runtime audits with their existing schedules and Dependabot conditions.
+- The Windows and macOS backend pip keys use their respective platform requirements, platform build requirements, and shared development requirements. The audit jobs cache pip downloads for pinned `pip-audit==2.10.1`. The Cargo audit job caches its executable by OS, architecture, and version and checks the executable's version before reuse.
+- CI's three packaging hosts and the direct release build matrix cache SHA-256-verified archives by OS, architecture, and download manifest. Both macOS packaging jobs cache the Swift helper's incremental build using a key derived from its sources and Swift toolchain. The direct release keeps its separate Speakrs verification download cache.
+- Existing npm and Cargo caches remain in the packaging jobs that use them. CI also retains the Linux backend pip cache and the three packaging hosts' separate Speakrs CPU smoke caches.
+- CI's Windows frontend job and the direct release workflow run offline MSIX asset verification. The standalone Store manifest, bundled runtime, and exact MSIX artifact checks remain part of the Store qualification flow.
+- The direct release matrix produces twelve installer and updater assets: Windows `.exe`, its blockmap, and `latest.yml`; macOS `.dmg` and `.zip`, their blockmaps, and `latest-mac.yml`; Linux `.AppImage`, `.pkg.tar.zst`, `.deb`, and `latest-linux.yml`. The legal staging job supplies the FFmpeg source archive, third-party notices, and versioned legal ZIP. Signing enforcement, macOS notarization and stapling, and the separate Speakrs verification job remain release gates.
+
+When a restored build-download cache contains a missing or corrupt archive, resource preparation fetches and verifies a fresh copy on the runner. An exact-key hit leaves the hosted cache unchanged because GitHub Actions caches are immutable. If subsequent runs repeatedly download the same archive, delete the affected cache entry for the matching key and ref in the repository's Actions cache settings. A successful run on that ref can then repopulate the same key with verified archives. [GitHub Actions cache hits and misses](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-hits-and-misses)
+
+Post-change runner timings and cache hit rates require hosted runs. The local regression suite and offline asset verification leave signed installer, native hardware, clean-VM, and portal acceptance open.
+
 ## Windows x64 Qualification — Wave 1 & Store MSIX (`2026-12-06`)
 
 - **Base branch / starting commit:** `release/0.5.0` at `0f7fb8c`, plus Windows-host fixes on `release/0.5.0` (`parseNvidiaSmiMaxCuda` `CUDA UMD Version` support in `src/main-process/system-cuda-detector.js`, Store `ctranslate2/cudnn64_9.dll` pruning + exact-path `nvidia_dll_loader.py` SHA-256 check in `scripts/build-msix.js`, and test fixes in `tests/js/system-cuda-detector.test.js`, `tests/js/ai-addon-setup.test.js`, and `tests/js/msix-packaging.test.js`).

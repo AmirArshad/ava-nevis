@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
 const https = require('https');
+const { pipeline } = require('stream/promises');
 const { execFileSync, execSync, spawnSync } = require('child_process');
 const AdmZip = require('adm-zip');
 const { BUILD_DOWNLOADS, getBuildDownload, hashString, verifyFileChecksum } = require('./download-manifest');
@@ -634,8 +635,87 @@ function writeResourceManifest(manifest) {
   fs.writeFileSync(RESOURCE_MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-// Helper function to download files
-async function downloadFile(download, destination, { redirectDepth = 0 } = {}) {
+function getBuildDownloadCachePath(download) {
+  const cacheDir = process.env.AVANEVIS_DOWNLOAD_CACHE_DIR;
+  if (!cacheDir || !/^[a-f0-9]{64}$/i.test(download.sha256)) {
+    return null;
+  }
+
+  const archivePath = download.archiveFileName || new URL(download.url).pathname;
+  const basename = path.posix.basename(archivePath.replaceAll('\\', '/'))
+    .replace(/[^a-zA-Z0-9._+-]/g, '_')
+    .replace(/\.+$/, '') || 'archive';
+  return path.join(cacheDir, `${download.sha256.toLowerCase()}-${basename}`);
+}
+
+async function publishVerifiedDownloadCopy(download, destination, copyTo) {
+  const stagingDir = await fs.promises.mkdtemp(path.join(path.dirname(destination), '.avanevis-download-'));
+  const staged = path.join(stagingDir, 'archive');
+  try {
+    await copyTo(staged);
+    // Verify the private snapshot that will be renamed, even if the source changed during copying.
+    await verifyFileChecksum(staged, download);
+    await fs.promises.rename(staged, destination);
+  } finally {
+    await fs.promises.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function restoreCachedDownload(download, cachePath, destination) {
+  let entry;
+  try {
+    entry = await fs.promises.lstat(cachePath, { bigint: true });
+    if (!entry.isFile()) {
+      throw new Error('Cache entry is not a regular file');
+    }
+
+    const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    const input = await fs.promises.open(cachePath, O_RDONLY | (O_NOFOLLOW || 0) | (O_NONBLOCK || 0));
+    try {
+      const opened = await input.stat({ bigint: true });
+      // Windows can report a device ID only for the open handle.
+      if (!opened.isFile() || opened.ino !== entry.ino || (entry.dev !== 0n && opened.dev !== entry.dev)) {
+        throw new Error('Cache entry changed before it could be opened');
+      }
+      await publishVerifiedDownloadCopy(download, destination, (staged) =>
+        pipeline(input.createReadStream({ autoClose: false }), fs.createWriteStream(staged, { flags: 'wx' })));
+    } finally {
+      await input.close();
+    }
+
+    console.log(`Using verified cached download: ${download.label}`);
+    return true;
+  } catch (error) {
+    if (entry) {
+      await fs.promises.unlink(cachePath).catch(() => {});
+    }
+    if (error.code !== 'ENOENT') {
+      console.warn(`Ignoring build download cache entry for ${download.label}: ${error.message}`);
+    }
+    return false;
+  }
+}
+
+async function downloadFile(download, destination) {
+  const cachePath = getBuildDownloadCachePath(download);
+  if (cachePath && await restoreCachedDownload(download, cachePath, destination)) {
+    return;
+  }
+
+  await downloadFileFromHttps(download, destination);
+
+  if (cachePath) {
+    try {
+      await fs.promises.mkdir(path.dirname(cachePath), { recursive: true });
+      await publishVerifiedDownloadCopy(download, cachePath, (staged) =>
+        fs.promises.copyFile(destination, staged, fs.constants.COPYFILE_EXCL));
+    } catch (error) {
+      console.warn(`Could not cache verified download for ${download.label}: ${error.message}`);
+    }
+  }
+}
+
+async function downloadFileFromHttps(download, destination, redirectDepth = 0) {
   const maxRedirects = 5;
   const connectTimeoutMs = 30000;
   const idleTimeoutMs = 60000;
@@ -688,9 +768,8 @@ async function downloadFile(download, destination, { redirectDepth = 0 } = {}) {
         }
 
         settled = true;
-        return downloadFile({ ...download, url: redirectUrl }, destination, {
-          redirectDepth: redirectDepth + 1,
-        }).then(resolve).catch(reject);
+        return downloadFileFromHttps({ ...download, url: redirectUrl }, destination, redirectDepth + 1)
+          .then(resolve).catch(reject);
       }
 
       if (response.statusCode !== 200) {
@@ -1238,7 +1317,7 @@ function buildSwiftHelper() {
     throw new Error('Swift package not found');
   }
 
-  // Build in release mode
+  // SwiftPM reuses release objects in .build. Strip and sign only the staged copy below.
   console.log('  Building release configuration...');
   try {
     execSync('swift build -c release --arch arm64', {
