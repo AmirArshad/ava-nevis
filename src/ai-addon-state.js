@@ -377,10 +377,209 @@ const B12631_SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
   },
 });
 
+const B13023_LLAMA_CPP_RUNTIME = deepFreeze({
+  runtime: 'llama.cpp',
+  version: 'b13023',
+  repository: 'ggml-org/llama.cpp',
+  commit: '7258196bf3df9cd7d78e8a00111f5412cf8c55da',
+  releaseUrl: 'https://github.com/ggml-org/llama.cpp/releases/tag/b13023',
+});
+
+const UNIFIED_LLAMA_CPP_RUNTIME = B13023_LLAMA_CPP_RUNTIME;
+
+function ggmlRuntimeArchive(assetId, fileName, sizeBytes, sha256, expandedBytes) {
+  return llamaRuntimeArchive(fileName, sizeBytes, sha256, expandedBytes,
+    `https://api.github.com/repos/ggml-org/llama.cpp/releases/assets/${assetId}`);
+}
+
+const B13023_LINUX_COMMON_REQUIRED_FILES = deepFreeze([
+  { path: 'llama-b13023/LICENSE', sha256: '94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d', sizeBytes: 1078 },
+  { path: 'llama-b13023/libggml-base.so.1.2.0', sha256: 'a1399add0ebbc6af6c1d843fb5e2d0cde7cef4437f7bc99a3bf566cec8207142', sizeBytes: 983896 },
+  { path: 'llama-b13023/libggml-cpu-alderlake.so', sha256: 'c8e842d7e10a75a9a51916b078223ba9f80f2a2fec193f2edee6a06e83b971f9', sizeBytes: 1475928 },
+  { path: 'llama-b13023/libggml-cpu-cannonlake.so', sha256: '1f0957276072c9ae0d437a26ba4eaed54a75133c5bfaf252f4e48122711819fb', sizeBytes: 1663496 },
+  { path: 'llama-b13023/libggml-cpu-cascadelake.so', sha256: '3b3e99e8c36252e461465d928615a21730ba81a699619a99d9d8209fd1558d8f', sizeBytes: 1675488 },
+  { path: 'llama-b13023/libggml-cpu-cooperlake.so', sha256: '4480b61e522f502470c14be51d0276d2eba290ce1626f8f72090a51697cbca0c', sizeBytes: 1675656 },
+  { path: 'llama-b13023/libggml-cpu-haswell.so', sha256: '458fd2fac2b2006e1c5c74ea2960427b803d7fa62ece7fb376a46db6d9b763ad', sizeBytes: 1480024 },
+  { path: 'llama-b13023/libggml-cpu-icelake.so', sha256: 'bd1d33ac11a549eaf3c9499757df944d64949cf07eb5246a36dfc41b6fb8be10', sizeBytes: 1675488 },
+  { path: 'llama-b13023/libggml-cpu-ivybridge.so', sha256: 'c65cf101e3b4ce29179ab7bda975d304fddec6ef14bf6357f36055a915cd9121', sizeBytes: 1399264 },
+  { path: 'llama-b13023/libggml-cpu-piledriver.so', sha256: '9f018beb556ff2fd758890285269efcf4a4fe6b1591f9abec2cc5e33bef02af1', sizeBytes: 1395168 },
+  { path: 'llama-b13023/libggml-cpu-sandybridge.so', sha256: 'c99f0cf5026e5985a8c6ead9af8ce7e580ca768403210b39d084800acb0364f1', sizeBytes: 1376592 },
+  { path: 'llama-b13023/libggml-cpu-sapphirerapids.so', sha256: 'e3b0a605119e2875786de0c2252d3342eedcb9a3000f6708f9d0300e9377a17d', sizeBytes: 1921440 },
+  { path: 'llama-b13023/libggml-cpu-skylakex.so', sha256: '717c70fae38e3d7340d704559d9d19f27d4499f64ecd4f21efb55b2788e45b7b', sizeBytes: 1663496 },
+  { path: 'llama-b13023/libggml-cpu-sse42.so', sha256: '8c240dae96aee4d8ff8b94f5debd8d381411b73bea548eec8c469d8320010582', sizeBytes: 1045672 },
+  { path: 'llama-b13023/libggml-cpu-x64.so', sha256: '8d8fbfd91815e6a2c26ce535ae534e611fd8b4cf02bd888686ac7159d278f754', sizeBytes: 1050000 },
+  { path: 'llama-b13023/libggml-cpu-zen4.so', sha256: '356fb900c233ddab132261f16d77ad6bb866aa581fef56fdb39f2ab89f1b0200', sizeBytes: 1675656 },
+  { path: 'llama-b13023/libggml-rpc.so', sha256: 'ce0a60ec36bb9e82e033554eedc66f3f477aa4e34890271a1690a1bb0a6d9f75', sizeBytes: 343232 },
+  { path: 'llama-b13023/libggml.so.1.2.0', sha256: '9793733fafb658222f073e551128f2f5b5862070f063fcb401f4c2e5421cf108', sizeBytes: 55960 },
+  { path: 'llama-b13023/libllama-batched-bench-impl.so', sha256: '6fa06814f90fd01ab994d8c3d107117cde928223928a858b302423f20a40827a', sizeBytes: 44656 },
+  { path: 'llama-b13023/libllama-bench-impl.so', sha256: '05ed7595e66c107fcf7bf2481c0626e6338cf42ae253009b4a5988f64f346c13', sizeBytes: 490064 },
+  { path: 'llama-b13023/libllama-cli-impl.so', sha256: '7ae58d4c94abf20e7c659d03ecd04b203b7f094e188a522d96c3d4327348a8fd', sizeBytes: 268864 },
+  { path: 'llama-b13023/libllama-common.so.1.1.1', sha256: 'c757e743485e965ce405d0c1af32ec6fca8b8362885fb16aeb8efd52b9ec4d50', sizeBytes: 7270840 },
+  { path: 'llama-b13023/libllama-completion-impl.so', sha256: 'ab8c041951d5f2434d8e806b62ea33184004deabc0415a7deba4307cfd8ec316', sizeBytes: 143768 },
+  { path: 'llama-b13023/libllama-fit-params-impl.so', sha256: 'f4ca3bec7390bbb08e757a02a2adc1f3bf700c3320bf593cf7741b1c20f02555', sizeBytes: 44344 },
+  { path: 'llama-b13023/libllama-perplexity-impl.so', sha256: 'd7c501ce31b7632a03970149a25aeb728345b0a9c90488a9fdb78dd19164813a', sizeBytes: 164776 },
+  { path: 'llama-b13023/libllama-quantize-impl.so', sha256: '469f1af25dedb3541d8da0fa22e753f26f222ee77cb651c5020a9389559c4629', sizeBytes: 120592 },
+  { path: 'llama-b13023/libllama-server-impl.so', sha256: '0f14dc89b75d42fdb2cd617f49382c62b4fe638e10c91838e5e784e9e16d265a', sizeBytes: 8079168 },
+  { path: 'llama-b13023/libllama.so.1.1.1', sha256: 'eea323d16c8acec2d8fde957b41ffdca7ac89212ab39caa09de7a2ec68f823ce', sizeBytes: 6207488 },
+  { path: 'llama-b13023/libmtmd.so.1.1.1', sha256: '55dff74be112bdeb1f045729307f2e898c5bd68ad426a5ad9d3ce66d1b8c6225', sizeBytes: 3051368 },
+  { path: 'llama-b13023/llama-cli', sha256: '68b5fef7d3c55932fda607152cc69dc4656c0710aee8671a8e8b41453076c091', sizeBytes: 1559176 },
+  { path: 'llama-b13023/llama-server', sha256: '64b624651cdfdff29b73b582f047b108af287096e02d0c67d2528b26a442a30f', sizeBytes: 30872 },
+]);
+
+const B13023_LINUX_SYSTEM_LIBRARIES = deepFreeze([
+  { fileName: 'libcuda.so.1', source: 'nvidia-driver', relativePath: null },
+  { fileName: 'libssl.so.3', source: 'system', relativePath: null },
+  { fileName: 'libcrypto.so.3', source: 'system', relativePath: null },
+  { fileName: 'libstdc++.so.6', source: 'system', relativePath: null },
+  { fileName: 'libgcc_s.so.1', source: 'system', relativePath: null },
+  { fileName: 'libm.so.6', source: 'system', relativePath: null },
+  { fileName: 'libgomp.so.1', source: 'system', relativePath: null },
+  { fileName: 'libpthread.so.0', source: 'system', relativePath: null },
+  { fileName: 'libdl.so.2', source: 'system', relativePath: null },
+  { fileName: 'librt.so.1', source: 'system', relativePath: null },
+]);
+
+const B13023_SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
+  'win32-x64': {
+    ...SUMMARY_RUNTIME_ARTIFACTS['win32-x64'], ...B13023_LLAMA_CPP_RUNTIME,
+    id: 'llama-cpp-b13023-win32-x64-cuda-12.4',
+    label: 'llama.cpp b13023 for Windows CUDA 12.4',
+    cudaMajor: 12,
+    artifacts: [
+      ggmlRuntimeArchive(838561947, 'llama-b13023-bin-win-cuda-12.4-x64.zip', 375825095, '78a501b5dd5603aaa9228e50e91d18124e1ddd4f66525d9f7743e22cba670296', 877344029),
+      ggmlRuntimeArchive(838556562, 'cudart-llama-bin-win-cuda-12.4-x64.zip', 391443627, '8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6', 574138880),
+    ],
+  },
+  'darwin-arm64': {
+    ...SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'], ...B13023_LLAMA_CPP_RUNTIME,
+    id: 'llama-cpp-b13023-darwin-arm64-metal',
+    label: 'llama.cpp b13023 for macOS Metal',
+    artifacts: [
+      ggmlRuntimeArchive(838558836, 'llama-b13023-bin-macos-arm64.tar.gz', 17087465, 'aa01858e84cb7fd320f0f99283acdccc39e715d3b49c3fc3c93649bfb1ed76a4', 44147094),
+    ],
+  },
+  'linux-x64': {
+    id: 'llama-cpp-b13023-linux-x64-cuda-12.8',
+    label: 'llama.cpp b13023 for Linux CUDA 12.8',
+    ...B13023_LLAMA_CPP_RUNTIME,
+    platform: 'linux',
+    arch: 'x64',
+    acceleration: 'cuda',
+    cudaMajor: 12,
+    executableName: 'llama-cli',
+    runtimeFamilies: ['llama-cpp-cuda'],
+    artifacts: [
+      {
+        id: 'ggml-llama-cpp-b13023-linux-x64-cuda-12.8',
+        ...ggmlRuntimeArchive(838559235, 'llama-b13023-bin-ubuntu-cuda-12.8-x64.tar.gz', 229947602, 'de05c61d09e1d9f91305464ec7d645243c23b0de4ad8da5d8f25b44c584baa46', 293707678),
+        license: 'MIT',
+        licenseUrl: `https://github.com/ggml-org/llama.cpp/blob/${B13023_LLAMA_CPP_RUNTIME.commit}/LICENSE`,
+        architecture: 'x64',
+        cudaMajor: 12,
+        requiredFiles: [
+          ...B13023_LINUX_COMMON_REQUIRED_FILES,
+          { path: 'llama-b13023/libggml-cuda.so', sha256: '6e66224a03e3a3cd89904f40eaef244bc5d479b5c337dc200348e5f2eadc74e2', sizeBytes: 232788640 },
+        ],
+      },
+      {
+        id: 'ggml-llama-cpp-b13023-cudart-linux-x64-cuda-12.8',
+        kind: 'cuda-runtime-archive',
+        ...ggmlRuntimeArchive(838553858, 'cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64.tar.gz', 594373365, '697ff7e9c5acfcc49c01198fe888529afdc61cf7f0592e3ecd3be359ec3bdc3c', 868893264),
+        architecture: 'x64',
+        cudaMajor: 12,
+        dynamicLibraryDir: 'cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64',
+        license: 'NVIDIA proprietary',
+        licenseUrl: 'https://docs.nvidia.com/cuda/eula/index.html',
+        requiredFiles: [
+          { path: 'cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64/libcublas.so.12', sha256: '18a5df540d156e9aff0363776fefab7884b614f122847b51c3eb1da772048e5c', sizeBytes: 116388640 },
+          { path: 'cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64/libcublasLt.so.12', sha256: '974927b9af78cadc0412ea3ab296da791af02c2dd0de5a35b5f0fbb8dc5d0a4d', sizeBytes: 751775824 },
+          { path: 'cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64/libcudart.so.12', sha256: 'c3a75b33af334a3486d197dbd1584a2985183ba4688d237a2be5f2f679329920', sizeBytes: 728800 },
+        ],
+      },
+    ],
+    requiredDynamicLibraries: [
+      { fileName: 'libcudart.so.12', source: 'summary-runtime', relativePath: 'cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64/libcudart.so.12' },
+      { fileName: 'libcublas.so.12', source: 'summary-runtime', relativePath: 'cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64/libcublas.so.12' },
+      { fileName: 'libcublasLt.so.12', source: 'summary-runtime', relativePath: 'cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64/libcublasLt.so.12' },
+      ...B13023_LINUX_SYSTEM_LIBRARIES,
+    ],
+    validationStatus: 'ready',
+  },
+});
+
+const SUMMARY_RUNTIME_CUDA13_ARTIFACTS = deepFreeze({
+  'win32-x64': {
+    ...SUMMARY_RUNTIME_ARTIFACTS['win32-x64'], ...B13023_LLAMA_CPP_RUNTIME,
+    id: 'llama-cpp-b13023-win32-x64-cuda-13.5',
+    label: 'llama.cpp b13023 for Windows CUDA 13.5',
+    cudaMajor: 13,
+    artifacts: [
+      ggmlRuntimeArchive(838562655, 'llama-b13023-bin-win-cuda-13.5-x64.zip', 234970348, 'ecf64a108432d582b4a448455a3e26db29e05a31391337c9b7c094dfa00f48cf', 293111581),
+      ggmlRuntimeArchive(838557733, 'cudart-llama-bin-win-cuda-13.5-x64.zip', 426314199, 'c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba', 554866512),
+    ],
+  },
+  'linux-x64': {
+    id: 'llama-cpp-b13023-linux-x64-cuda-13.5',
+    label: 'llama.cpp b13023 for Linux CUDA 13.5',
+    ...B13023_LLAMA_CPP_RUNTIME,
+    platform: 'linux',
+    arch: 'x64',
+    acceleration: 'cuda',
+    cudaMajor: 13,
+    executableName: 'llama-cli',
+    runtimeFamilies: ['llama-cpp-cuda'],
+    artifacts: [
+      {
+        id: 'ggml-llama-cpp-b13023-linux-x64-cuda-13.5',
+        ...ggmlRuntimeArchive(838560130, 'llama-b13023-bin-ubuntu-cuda-13.5-x64.tar.gz', 233870844, '090c3e7d120b3f96553342b9627aee0c911d35546cde52394281a76dfd65db02', 304874262),
+        license: 'MIT',
+        licenseUrl: `https://github.com/ggml-org/llama.cpp/blob/${B13023_LLAMA_CPP_RUNTIME.commit}/LICENSE`,
+        architecture: 'x64',
+        cudaMajor: 13,
+        requiredFiles: [
+          ...B13023_LINUX_COMMON_REQUIRED_FILES,
+          { path: 'llama-b13023/libggml-cuda.so', sha256: 'b447b20e93d3f810d6834ad3368e746d6a0e832298bff0fc7fe8ca6c9f87cb47', sizeBytes: 243955224 },
+        ],
+      },
+      {
+        id: 'ggml-llama-cpp-b13023-cudart-linux-x64-cuda-13.5',
+        kind: 'cuda-runtime-archive',
+        ...ggmlRuntimeArchive(838555828, 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64.tar.gz', 444080290, 'dcaf53a77192b0a5f3e8831d89ec3467aa9b75729e54dd80f7b1d77eddb02666', 609742080),
+        architecture: 'x64',
+        cudaMajor: 13,
+        dynamicLibraryDir: 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64',
+        license: 'NVIDIA proprietary',
+        licenseUrl: 'https://docs.nvidia.com/cuda/eula/index.html',
+        requiredFiles: [
+          { path: 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64/libcublas.so.13', sha256: 'b43f57b2185afdc10537b8422177edc7c1436f98cced0d2dc216b5acf9eeb00c', sizeBytes: 57282152 },
+          { path: 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64/libcublasLt.so.13', sha256: '34e7a85fe998f33cff4e66968eb32b86ae973e10a66fc62e9ddb58d37763a1ff', sizeBytes: 551653208 },
+          { path: 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64/libcudart.so.13', sha256: 'be114eaabb3f3251cf30b6e334be5e8c3cf1b12c0a11c17295a810dd83cc141a', sizeBytes: 806720 },
+        ],
+      },
+    ],
+    requiredDynamicLibraries: [
+      { fileName: 'libcudart.so.13', source: 'summary-runtime', relativePath: 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64/libcudart.so.13' },
+      { fileName: 'libcublas.so.13', source: 'summary-runtime', relativePath: 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64/libcublas.so.13' },
+      { fileName: 'libcublasLt.so.13', source: 'summary-runtime', relativePath: 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64/libcublasLt.so.13' },
+      ...B13023_LINUX_SYSTEM_LIBRARIES,
+    ],
+    validationStatus: 'ready',
+  },
+});
+
+const LEGACY_SUMMARY_RUNTIME_IDS = Object.freeze([
+  SUMMARY_RUNTIME_ARTIFACTS['win32-x64'].id,
+  SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'].id,
+  SUMMARY_RUNTIME_ARTIFACTS['linux-x64'].id,
+  B12631_SUMMARY_RUNTIME_ARTIFACTS['win32-x64'].id,
+  B12631_SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'].id,
+  B12631_SUMMARY_RUNTIME_ARTIFACTS['linux-x64'].id,
+]);
+
 const GEMMA_SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
-  'win32-x64': B12631_SUMMARY_RUNTIME_ARTIFACTS['win32-x64'],
-  'darwin-arm64': B12631_SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'],
-  'linux-x64': B12631_SUMMARY_RUNTIME_ARTIFACTS['linux-x64'],
+  'win32-x64': B13023_SUMMARY_RUNTIME_ARTIFACTS['win32-x64'],
+  'darwin-arm64': B13023_SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'],
+  'linux-x64': B13023_SUMMARY_RUNTIME_ARTIFACTS['linux-x64'],
 });
 
 function buildHuggingFaceModelSource({ repo, revision, fileName, sha256, sizeBytes }) {
@@ -465,9 +664,11 @@ function buildSummaryArtifact({ modelId, label, runtimeArchitecture, runtimeCata
     source: source || null,
     validationStatus,
     llamaCpp: {
-      ...(runtimeCatalog === 'b12631' || runtimeArchitecture === 'gemma4' || runtimeArchitecture === 'inkling2_loop'
-        ? B12631_LLAMA_CPP_RUNTIME
-        : PINNED_LLAMA_CPP_RUNTIME),
+      ...(runtimeCatalog === 'b13023' || runtimeCatalog === 'gemma' || runtimeArchitecture === 'gemma4' || runtimeArchitecture === 'inkling2_loop'
+        ? B13023_LLAMA_CPP_RUNTIME
+        : runtimeCatalog === 'b12631'
+          ? B12631_LLAMA_CPP_RUNTIME
+          : PINNED_LLAMA_CPP_RUNTIME),
       validationStatus: 'ready',
     },
     platformArtifacts: {
@@ -542,7 +743,7 @@ const RETIRED_SUMMARY_MODELS = deepFreeze([
     memoryGuidance: { gpu: 12, unified: 16, minLinuxCudaRuntimeBytes: 9306 * MiB },
     family: 'Bonsai 2',
     runtime: 'llama.cpp',
-    runtimeCatalog: 'b12631',
+    runtimeCatalog: 'b13023',
     inference: {
       contextTokens: 32768,
       family: 'qwen',
@@ -557,7 +758,7 @@ const RETIRED_SUMMARY_MODELS = deepFreeze([
       modelId: 'bonsai-2-27b-q2-0',
       label: 'Bonsai 2 27B Q2_0 GGUF',
       runtimeArchitecture: 'qwen35',
-      runtimeCatalog: 'b12631',
+      runtimeCatalog: 'b13023',
     }),
     profiles: SUMMARY_PROFILES.map((profile) => profile.id),
   },
@@ -627,6 +828,8 @@ const AI_MODEL_CATALOG = deepFreeze({
     runtimeArtifacts: SUMMARY_RUNTIME_ARTIFACTS,
     gemmaRuntimeArtifacts: GEMMA_SUMMARY_RUNTIME_ARTIFACTS,
     b12631RuntimeArtifacts: B12631_SUMMARY_RUNTIME_ARTIFACTS,
+    b13023RuntimeArtifacts: B13023_SUMMARY_RUNTIME_ARTIFACTS,
+    cuda13RuntimeArtifacts: SUMMARY_RUNTIME_CUDA13_ARTIFACTS,
     retiredModels: RETIRED_SUMMARY_MODELS,
     models: [
       {
@@ -691,7 +894,7 @@ const AI_MODEL_CATALOG = deepFreeze({
         memoryGuidance: { gpu: 6, unified: 8, minLinuxCudaRuntimeBytes: 3429 * MiB },
         family: 'Bonsai 2',
         runtime: 'llama.cpp',
-        runtimeCatalog: 'b12631',
+        runtimeCatalog: 'b13023',
         inference: {
           contextTokens: 32768,
           family: 'qwen',
@@ -706,7 +909,7 @@ const AI_MODEL_CATALOG = deepFreeze({
           modelId: 'bonsai-2-9b-q2-0',
           label: 'Bonsai 2 9B Q2_0 GGUF',
           runtimeArchitecture: 'qwen35',
-          runtimeCatalog: 'b12631',
+          runtimeCatalog: 'b13023',
         }),
         profiles: SUMMARY_PROFILES.map((profile) => profile.id),
       },
@@ -720,7 +923,7 @@ const AI_MODEL_CATALOG = deepFreeze({
         memoryGuidance: { gpu: 12, unified: 16, minRuntimeBytes: 10332700672, minLinuxCudaRuntimeBytes: 9550 * MiB },
         family: 'Bonsai 2.5',
         runtime: 'llama.cpp',
-        runtimeCatalog: 'b12631',
+        runtimeCatalog: 'b13023',
         inference: {
           contextTokens: 32768,
           family: 'qwen',
@@ -735,7 +938,7 @@ const AI_MODEL_CATALOG = deepFreeze({
           modelId: 'bonsai-2.5-27b-q2-0',
           label: 'Bonsai 2.5 27B Q2_0 GGUF',
           runtimeArchitecture: 'qwen35',
-          runtimeCatalog: 'b12631',
+          runtimeCatalog: 'b13023',
         }),
         profiles: SUMMARY_PROFILES.map((profile) => profile.id),
       },
@@ -747,7 +950,7 @@ const AI_MODEL_CATALOG = deepFreeze({
         memoryGuidance: { gpu: 16, unified: 24 },
         family: 'Ministral 3',
         runtime: 'llama.cpp',
-        runtimeCatalog: 'b12631',
+        runtimeCatalog: 'b13023',
         inference: {
           contextTokens: 32768,
           family: 'mistral',
@@ -760,11 +963,11 @@ const AI_MODEL_CATALOG = deepFreeze({
           modelId: 'ministral-3-14b',
           label: 'Ministral 3 14B Q4_K_M GGUF',
           runtimeArchitecture: 'mistral3',
-          runtimeCatalog: 'b12631',
+          runtimeCatalog: 'b13023',
         }),
         profiles: SUMMARY_PROFILES.map((profile) => profile.id),
       },
-      gemmaSummaryModel('gemma-4-26b-a4b', 'Gemma 4 26B-A4B', 'Mixture-of-experts model with fast 4B-active decode for deeper cross-recording questions.', { gpu: 16, unified: 24 }, { tier: 'high-capability', runtimeCatalog: 'b12631' }),
+      gemmaSummaryModel('gemma-4-26b-a4b', 'Gemma 4 26B-A4B', 'Mixture-of-experts model with fast 4B-active decode for deeper cross-recording questions.', { gpu: 16, unified: 24 }, { tier: 'high-capability', runtimeCatalog: 'b13023' }),
       {
         id: 'qwen3.8-27b',
         label: 'Qwen 3.8 27B',
@@ -773,7 +976,7 @@ const AI_MODEL_CATALOG = deepFreeze({
         memoryGuidance: { gpu: 24, unified: 32 },
         family: 'Qwen3.8',
         runtime: 'llama.cpp',
-        runtimeCatalog: 'b12631',
+        runtimeCatalog: 'b13023',
         inference: {
           contextTokens: 32768,
           family: 'qwen',
@@ -788,7 +991,7 @@ const AI_MODEL_CATALOG = deepFreeze({
           modelId: 'qwen3.8-27b',
           label: 'Qwen 3.8 27B UD-Q4_K_M GGUF',
           runtimeArchitecture: 'qwen38',
-          runtimeCatalog: 'b12631',
+          runtimeCatalog: 'b13023',
         }),
         profiles: SUMMARY_PROFILES.map((profile) => profile.id),
       },
@@ -800,7 +1003,7 @@ const AI_MODEL_CATALOG = deepFreeze({
         memoryGuidance: { gpu: 24, unified: 32, minRuntimeBytes: 19217088512 },
         family: 'Inkling 2',
         runtime: 'llama.cpp',
-        runtimeCatalog: 'b12631',
+        runtimeCatalog: 'b13023',
         inference: {
           contextTokens: 32768,
           family: 'inkling',
@@ -810,7 +1013,7 @@ const AI_MODEL_CATALOG = deepFreeze({
           reasoningEffort: 'minimal',
           reasoningBudget: 256,
         },
-        artifact: buildSummaryArtifact({ modelId: 'inkling-2-mini', label: 'Inkling 2 Mini', runtimeArchitecture: 'inkling2_loop', runtimeCatalog: 'b12631' }),
+        artifact: buildSummaryArtifact({ modelId: 'inkling-2-mini', label: 'Inkling 2 Mini', runtimeArchitecture: 'inkling2_loop', runtimeCatalog: 'b13023' }),
         profiles: SUMMARY_PROFILES.map((profile) => profile.id),
       },
     ],
@@ -927,6 +1130,7 @@ function getSummaryArtifactForPlatform(modelId, platform = process.platform, arc
   }
 
   const selectedRuntime = (model.runtimeCatalog === 'gemma' && catalog.summary.gemmaRuntimeArtifacts?.[platformKey])
+    || (model.runtimeCatalog === 'b13023' && catalog.summary.b13023RuntimeArtifacts?.[platformKey])
     || (model.runtimeCatalog === 'b12631' && catalog.summary.b12631RuntimeArtifacts?.[platformKey]);
   const llamaCpp = selectedRuntime ? {
     runtime: selectedRuntime.runtime,
@@ -960,16 +1164,7 @@ function getSummaryArtifactForPlatform(modelId, platform = process.platform, arc
   };
 }
 
-function getSummaryRuntimeArtifactForPlatform(platform = process.platform, arch = process.arch, catalog = AI_MODEL_CATALOG, modelId) {
-  const model = modelId && getKnownSummaryModelById(modelId, catalog);
-  if (model?.supportedPlatforms && model.supportedPlatforms[platform]?.status !== 'enabled') return null;
-  let runtimeArtifacts = catalog?.summary?.runtimeArtifacts || SUMMARY_RUNTIME_ARTIFACTS;
-  if (model?.runtimeCatalog === 'gemma') {
-    runtimeArtifacts = catalog.summary.gemmaRuntimeArtifacts;
-  } else if (model?.runtimeCatalog === 'b12631') {
-    runtimeArtifacts = catalog.summary.b12631RuntimeArtifacts;
-  }
-  const runtimeArtifact = runtimeArtifacts?.[`${platform}-${arch}`];
+function cloneSummaryRuntimeArtifact(runtimeArtifact) {
   if (!runtimeArtifact) {
     return null;
   }
@@ -980,6 +1175,119 @@ function getSummaryRuntimeArtifactForPlatform(platform = process.platform, arch 
       ? runtimeArtifact.artifacts.map((artifact) => ({ ...artifact }))
       : [],
   };
+}
+
+function getSummaryRuntimeArtifactForPlatform(
+  platform = process.platform,
+  arch = process.arch,
+  catalog = AI_MODEL_CATALOG,
+  modelId,
+  options = {},
+) {
+  const model = modelId && getKnownSummaryModelById(modelId, catalog);
+  if (model?.supportedPlatforms && model.supportedPlatforms[platform]?.status !== 'enabled') return null;
+  const platformKey = `${platform}-${arch}`;
+  const requestedCudaMajor = Number(options?.cudaMajor) || null;
+  const usesUnifiedRuntime = model?.runtimeCatalog === 'gemma' || model?.runtimeCatalog === 'b13023';
+  if (requestedCudaMajor === 13 && (usesUnifiedRuntime || !modelId)) {
+    const cuda13Runtime = catalog?.summary?.cuda13RuntimeArtifacts?.[platformKey];
+    if (cuda13Runtime) {
+      return cloneSummaryRuntimeArtifact(cuda13Runtime);
+    }
+  }
+  let runtimeArtifacts = catalog?.summary?.runtimeArtifacts || SUMMARY_RUNTIME_ARTIFACTS;
+  if (model?.runtimeCatalog === 'gemma') {
+    runtimeArtifacts = catalog.summary.gemmaRuntimeArtifacts;
+  } else if (model?.runtimeCatalog === 'b13023') {
+    runtimeArtifacts = catalog.summary.b13023RuntimeArtifacts;
+  } else if (model?.runtimeCatalog === 'b12631') {
+    runtimeArtifacts = catalog.summary.b12631RuntimeArtifacts;
+  }
+  return cloneSummaryRuntimeArtifact(runtimeArtifacts?.[platformKey] || null);
+}
+
+function getSummaryRuntimeArtifactsForPlatform(
+  platform = process.platform,
+  arch = process.arch,
+  catalog = AI_MODEL_CATALOG,
+  modelId = null,
+) {
+  const results = [];
+  const seenIds = new Set();
+  const pushUnique = (entry) => {
+    if (!entry || !entry.id || seenIds.has(entry.id)) {
+      return;
+    }
+    seenIds.add(entry.id);
+    results.push(cloneSummaryRuntimeArtifact(entry));
+  };
+
+  const primary = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, modelId);
+  if (!primary) {
+    return results;
+  }
+  pushUnique(primary);
+
+  const platformKey = `${platform}-${arch}`;
+  const model = modelId ? getKnownSummaryModelById(modelId, catalog) : null;
+  const usesUnifiedRuntime = model?.runtimeCatalog === 'gemma' || model?.runtimeCatalog === 'b13023';
+  if (usesUnifiedRuntime || !modelId) {
+    if (!modelId) {
+      pushUnique(catalog?.summary?.b13023RuntimeArtifacts?.[platformKey]);
+    }
+    pushUnique(catalog?.summary?.cuda13RuntimeArtifacts?.[platformKey]);
+  }
+  return results;
+}
+
+function getCompatibleLegacySummaryRuntimes(
+  platform = process.platform,
+  arch = process.arch,
+  catalog = AI_MODEL_CATALOG,
+  modelId = null,
+) {
+  const model = modelId ? getKnownSummaryModelById(modelId, catalog) : null;
+  if (!model) {
+    return [];
+  }
+  const platformKey = `${platform}-${arch}`;
+  const primary = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, modelId);
+  if (!primary) {
+    return [];
+  }
+  if (model.runtimeCatalog === 'b13023' || model.runtimeCatalog === 'gemma') {
+    const legacyB12631 = catalog?.summary?.b12631RuntimeArtifacts?.[platformKey];
+    if (legacyB12631 && legacyB12631.id && legacyB12631.id !== primary?.id) {
+      return [cloneSummaryRuntimeArtifact(legacyB12631)];
+    }
+  }
+  return [];
+}
+
+function getSummaryRuntimeById(runtimeId, catalog = AI_MODEL_CATALOG) {
+  const requested = typeof runtimeId === 'string' ? runtimeId.trim() : '';
+  if (!requested) {
+    return null;
+  }
+  const summaryCatalog = catalog?.summary || AI_MODEL_CATALOG.summary;
+  const maps = [
+    summaryCatalog?.b13023RuntimeArtifacts,
+    summaryCatalog?.cuda13RuntimeArtifacts,
+    summaryCatalog?.gemmaRuntimeArtifacts,
+    summaryCatalog?.b12631RuntimeArtifacts,
+    summaryCatalog?.runtimeArtifacts,
+  ];
+  for (const runtimeMap of maps) {
+    if (!runtimeMap || typeof runtimeMap !== 'object') {
+      continue;
+    }
+    for (const candidate of Object.values(runtimeMap)) {
+      if (candidate && candidate.id === requested) {
+        return cloneSummaryRuntimeArtifact(candidate);
+      }
+    }
+  }
+  return null;
 }
 
 function resolveModelId(feature, requestedModelId, catalog = AI_MODEL_CATALOG) {
@@ -1443,18 +1751,26 @@ function getAiAddonStatus({
 module.exports = {
   AI_ADDON_STATUS_STATES,
   AI_MODEL_CATALOG,
+  B12631_LLAMA_CPP_RUNTIME,
+  B12631_SUMMARY_RUNTIME_ARTIFACTS,
+  B13023_LLAMA_CPP_RUNTIME,
+  B13023_SUMMARY_RUNTIME_ARTIFACTS,
   CURATED_AI_MODELS,
   DEFAULT_DIARIZATION_MODEL_ID,
   SPEAKRS_DIARIZATION_MODEL_ID,
   DEFAULT_SUMMARY_MODEL_ID,
   DEFAULT_SUMMARY_PROFILE,
+  LEGACY_SUMMARY_RUNTIME_IDS,
   MANIFEST_VERSION,
   PINNED_LLAMA_CPP_RUNTIME,
   SUMMARY_PROFILES,
   SUMMARY_RUNTIME_ARTIFACTS,
+  SUMMARY_RUNTIME_CUDA13_ARTIFACTS,
+  UNIFIED_LLAMA_CPP_RUNTIME,
   buildAiAddonStatus,
   getAiAddonPaths,
   getAiAddonStatus,
+  getCompatibleLegacySummaryRuntimes,
   getDefaultModelId,
   LINUX_DIARIZATION_UNAVAILABLE_REASON,
   getLinuxSummaryUnavailableReason,
@@ -1469,6 +1785,8 @@ module.exports = {
   getModelList,
   getSummaryArtifactForPlatform,
   getSummaryRuntimeArtifactForPlatform,
+  getSummaryRuntimeArtifactsForPlatform,
+  getSummaryRuntimeById,
   getSummaryAvailability,
   loadAiAddonManifest,
   normalizeAiAddonManifest,

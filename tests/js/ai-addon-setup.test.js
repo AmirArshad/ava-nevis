@@ -2980,24 +2980,233 @@ test('setupSummaryModel uses getDeviceMemory for pre-check when static deviceMem
   assert.equal(downloads, 0);
 });
 
-test('validateSummaryRuntimeArtifact accepts qualified and candidate runtime pins', () => {
+test('validateSummaryRuntimeArtifact accepts qualified b13023, CUDA 13.5, and legacy b12631 runtime pins', () => {
   const { validateSummaryRuntimeArtifact } = require('../../src/ai-addon/manifest-store');
   const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
   for (const [platform, arch] of [['darwin', 'arm64'], ['win32', 'x64'], ['linux', 'x64']]) {
     const runtime = getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, 'gemma-4-e4b');
+    assert.equal(runtime.version, 'b13023');
     assert.equal(validateSummaryRuntimeArtifact(runtime), null);
-    const candidate = AI_MODEL_CATALOG.summary.b12631RuntimeArtifacts[`${platform}-${arch}`];
-    assert.equal(candidate.version, 'b12631');
-    assert.equal(validateSummaryRuntimeArtifact(candidate), null);
-    for (const archive of candidate.artifacts) {
+    const current = AI_MODEL_CATALOG.summary.b13023RuntimeArtifacts[`${platform}-${arch}`];
+    assert.equal(current.version, 'b13023');
+    assert.equal(validateSummaryRuntimeArtifact(current), null);
+    const legacyB12631 = AI_MODEL_CATALOG.summary.b12631RuntimeArtifacts[`${platform}-${arch}`];
+    assert.equal(legacyB12631.version, 'b12631');
+    assert.equal(validateSummaryRuntimeArtifact(legacyB12631), null);
+    for (const archive of [...current.artifacts, ...legacyB12631.artifacts]) {
       assert.match(archive.downloadUrl, /^https:\/\/api\.github\.com\/repos\/ggml-org\/llama\.cpp\/releases\/assets\/\d+$/);
     }
   }
+  for (const [platform, arch] of [['win32', 'x64'], ['linux', 'x64']]) {
+    const cuda13 = AI_MODEL_CATALOG.summary.cuda13RuntimeArtifacts[`${platform}-${arch}`];
+    assert.equal(cuda13.version, 'b13023');
+    assert.equal(cuda13.cudaMajor, 13);
+    assert.equal(validateSummaryRuntimeArtifact(cuda13), null);
+    for (const archive of cuda13.artifacts) {
+      assert.match(archive.downloadUrl, /^https:\/\/api\.github\.com\/repos\/ggml-org\/llama\.cpp\/releases\/assets\/\d+$/);
+    }
+  }
+  const tamperedCuda13 = structuredClone(AI_MODEL_CATALOG.summary.cuda13RuntimeArtifacts['linux-x64']);
+  tamperedCuda13.commit = '0'.repeat(40);
+  assert.match(validateSummaryRuntimeArtifact(tamperedCuda13), /CUDA 12/);
+
+  const missingCuda13Lib = structuredClone(AI_MODEL_CATALOG.summary.cuda13RuntimeArtifacts['linux-x64']);
+  const cuda13Archive = missingCuda13Lib.artifacts.find((archive) => archive.kind === 'cuda-runtime-archive');
+  cuda13Archive.requiredFiles = cuda13Archive.requiredFiles.filter((file) => !file.path.endsWith('/libcublasLt.so.13'));
+  assert.match(validateSummaryRuntimeArtifact(missingCuda13Lib), /libcublasLt\.so\.13/);
+
   const legacyLinux = getSummaryRuntimeArtifactForPlatform('linux', 'x64', AI_MODEL_CATALOG, 'qwen3.5-9b-q4-k-m');
   assert.equal(validateSummaryRuntimeArtifact(legacyLinux), null);
   const missingNccl = structuredClone(legacyLinux);
   missingNccl.artifacts = missingNccl.artifacts.filter((archive) => archive.kind !== 'nccl-wheel');
   assert.match(validateSummaryRuntimeArtifact(missingNccl), /NCCL/);
+});
+
+test('checkSummaryRuntimeCache preserves installed legacy b12631 runtime for b13023 models without forced re-download', async () => {
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  const fsModule = createMemoryFs();
+  const userDataDir = '/tmp/AvaNevis';
+  const legacyB12631Dir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', 'llama-cpp-b12631-win32-x64-cuda-12.4', 'extract');
+  fsModule.mkdirSync(legacyB12631Dir, { recursive: true });
+  fsModule.writeFileSync(path.join(legacyB12631Dir, 'llama-cli.exe'), 'legacy-b12631-bin');
+
+  // With only legacy b12631 on disk, gemma-4-e4b (pinned to b13023) stays valid via legacy continuity.
+  const fallbackCache = await checkSummaryRuntimeCache({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'gemma-4-e4b',
+    fsModule,
+    catalog: AI_MODEL_CATALOG,
+    verifyChecksum: true,
+  });
+  assert.equal(fallbackCache.installed, true);
+  assert.equal(fallbackCache.valid, true);
+  assert.equal(fallbackCache.legacyRuntimeFallback, true);
+  assert.equal(fallbackCache.runtimeArtifact.id, 'llama-cpp-b12631-win32-x64-cuda-12.4');
+  assert.equal(fallbackCache.runtimeArtifact.version, 'b12631');
+
+  // Once b13023 is installed alongside it, b13023 takes precedence.
+  const currentB13023Dir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', 'llama-cpp-b13023-win32-x64-cuda-12.4', 'extract');
+  fsModule.mkdirSync(currentB13023Dir, { recursive: true });
+  fsModule.writeFileSync(path.join(currentB13023Dir, 'llama-cli.exe'), 'current-b13023-bin');
+
+  const upgradedCache = await checkSummaryRuntimeCache({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'gemma-4-e4b',
+    fsModule,
+    catalog: AI_MODEL_CATALOG,
+    verifyChecksum: true,
+  });
+  assert.equal(upgradedCache.installed, true);
+  assert.equal(upgradedCache.valid, true);
+  assert.equal(upgradedCache.legacyRuntimeFallback, undefined);
+  assert.equal(upgradedCache.runtimeArtifact.id, 'llama-cpp-b13023-win32-x64-cuda-12.4');
+  assert.equal(upgradedCache.runtimeArtifact.version, 'b13023');
+});
+
+test('Linux b12631 legacy continuity verifies pinned files, builds runtime env, and preserves/cleans up shared runtime across models', async () => {
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  const { buildSummaryRuntimeEnv, saveAiAddonManifest, getSummaryModelCacheDir } = require('../../src/ai-addon/manifest-store');
+  const baseFs = createMemoryFs();
+  const statSyncImpl = (targetPath) => {
+    if (!baseFs.existsSync(targetPath)) {
+      throw Object.assign(new Error(`ENOENT: ${targetPath}`), { code: 'ENOENT' });
+    }
+    const stat = baseFs.statSync(targetPath);
+    const isDir = stat.isDirectory();
+    return {
+      ...stat,
+      mode: isDir ? 0o040755 : 0o100644,
+      isFile: () => !isDir,
+      isSymbolicLink: () => false,
+    };
+  };
+  const fsModule = {
+    ...baseFs,
+    statSync: statSyncImpl,
+    lstatSync: statSyncImpl,
+    realpathSync(targetPath) {
+      if (!baseFs.existsSync(targetPath)) {
+        throw Object.assign(new Error(`ENOENT: ${targetPath}`), { code: 'ENOENT' });
+      }
+      return path.resolve(targetPath);
+    },
+  };
+  const userDataDir = '/tmp/AvaNevisLinuxLegacy';
+  fsModule.mkdirSync(path.join(userDataDir, 'ai-addons', 'cuda', 'python', 'nvidia', 'cublas', 'lib'), { recursive: true });
+  fsModule.mkdirSync(path.join(userDataDir, 'ai-addons', 'cuda', 'python', 'nvidia', 'cudnn', 'lib'), { recursive: true });
+  const legacyRuntime = AI_MODEL_CATALOG.summary.b12631RuntimeArtifacts['linux-x64'];
+  for (const library of legacyRuntime.requiredDynamicLibraries || []) {
+    if (library.source === 'nvidia-driver' || library.source === 'system') {
+      fsModule.writeFileSync(path.join('/usr/lib', library.fileName), 'mock-system-lib');
+    }
+  }
+
+  // Build a fast-hashing catalog with real b12631 Linux runtime ID and tiny pinned payloads.
+  const catalog = structuredClone(AI_MODEL_CATALOG);
+  const tinyPayload = (text) => {
+    const buf = Buffer.from(text);
+    return {
+      buf,
+      sizeBytes: buf.length,
+      sha256: crypto.createHash('sha256').update(buf).digest('hex'),
+    };
+  };
+  const customLegacy = catalog.summary.b12631RuntimeArtifacts['linux-x64'];
+  const libDir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', customLegacy.id, 'extract');
+  for (const archive of customLegacy.artifacts) {
+    archive.requiredFiles = archive.requiredFiles.map((file) => {
+      const content = tinyPayload(`tiny-${file.path}`);
+      const diskPath = path.join(libDir, ...file.path.split('/'));
+      fsModule.mkdirSync(path.dirname(diskPath), { recursive: true });
+      fsModule.writeFileSync(diskPath, content.buf);
+      return { path: file.path, sizeBytes: content.sizeBytes, sha256: content.sha256 };
+    });
+  }
+  const b12631Cli = path.join(libDir, 'llama-b12631', 'llama-cli');
+  const b12631CliPayload = tinyPayload('tiny-llama-b12631/llama-cli');
+  assert.equal(fsModule.existsSync(b12631Cli), true);
+  assert.equal(fsModule.statSync(b12631Cli).size, b12631CliPayload.sizeBytes);
+
+  const linuxFallback = await checkSummaryRuntimeCache({
+    userDataDir,
+    platform: 'linux',
+    arch: 'x64',
+    modelId: 'gemma-4-e4b',
+    fsModule,
+    catalog,
+    verifyChecksum: true,
+  });
+  assert.equal(linuxFallback.installed, true);
+  assert.equal(linuxFallback.valid, true);
+  assert.equal(linuxFallback.legacyRuntimeFallback, true);
+  assert.equal(linuxFallback.runtimeArtifact.id, legacyRuntime.id);
+
+  const artifact = getSummaryArtifactForPlatform('gemma-4-e4b', 'linux', 'x64', catalog);
+  const runtimeEnv = buildSummaryRuntimeEnv({
+    userDataDir,
+    artifact,
+    runtimeArtifact: linuxFallback.runtimeArtifact,
+    platform: 'linux',
+    arch: 'x64',
+    fsModule,
+    catalog,
+    driverLibraryDirs: ['/usr/lib'],
+  });
+  assert.ok(runtimeEnv.LD_LIBRARY_PATH.includes(path.join(libDir, 'llama-b12631')));
+  assert.ok(runtimeEnv.LD_LIBRARY_PATH.includes(path.join(libDir, 'cudart-llama-b12631-bin-ubuntu-cuda-12.8-x64')));
+
+  // Two unified models share legacy b12631; removing the first preserves it, removing the second cleans it up.
+  const gemmaArtifact = getSummaryArtifactForPlatform('gemma-4-e4b', 'linux', 'x64', catalog);
+  const inklingArtifact = getSummaryArtifactForPlatform('inkling-2-mini', 'linux', 'x64', catalog);
+  const gemmaPath = path.join(getSummaryModelCacheDir(userDataDir, 'gemma-4-e4b'), gemmaArtifact.fileName);
+  const inklingPath = path.join(getSummaryModelCacheDir(userDataDir, 'inkling-2-mini'), inklingArtifact.fileName);
+  fsModule.mkdirSync(path.dirname(gemmaPath), { recursive: true });
+  fsModule.mkdirSync(path.dirname(inklingPath), { recursive: true });
+  fsModule.writeFileSync(gemmaPath, 'gemma-weights');
+  fsModule.writeFileSync(inklingPath, 'inkling-weights');
+  saveAiAddonManifest({
+    userDataDir,
+    fsModule,
+    catalog,
+    manifest: {
+      version: 1,
+      features: { summary: { status: 'ready', modelId: 'gemma-4-e4b' } },
+      summaryLibrary: {
+        defaultModelId: 'gemma-4-e4b',
+        models: {
+          'gemma-4-e4b': { status: 'ready', modelId: 'gemma-4-e4b' },
+          'inkling-2-mini': { status: 'ready', modelId: 'inkling-2-mini' },
+        },
+      },
+    },
+  });
+
+  await removeSummaryModel({
+    userDataDir,
+    platform: 'linux',
+    arch: 'x64',
+    modelId: 'gemma-4-e4b',
+    replacementModelId: 'inkling-2-mini',
+    safeStorage: createSafeStorage(),
+    fsModule,
+    catalog,
+  });
+  assert.equal(fsModule.existsSync(path.dirname(libDir)), true, 'shared b12631 runtime must stay for remaining model');
+
+  await removeSummaryModel({
+    userDataDir,
+    platform: 'linux',
+    arch: 'x64',
+    modelId: 'inkling-2-mini',
+    safeStorage: createSafeStorage(),
+    fsModule,
+    catalog,
+  });
+  assert.equal(fsModule.existsSync(path.dirname(libDir)), false, 'shared b12631 runtime must be cleaned up after last model removal');
 });
 
 test('validateSummaryRuntimeArtifact requires the audited Linux CUDA archive and library closure', () => {

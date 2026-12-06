@@ -6,6 +6,7 @@ const { getSummaryModelFit } = require('./summary-device-fit');
 
 const {
   AI_MODEL_CATALOG,
+  getCompatibleLegacySummaryRuntimes,
   getKnownSummaryModelById,
   getRetiredSummaryModelById,
   getSummaryArtifactForPlatform,
@@ -334,6 +335,16 @@ async function cleanupAdoptedLegacySummaryRuntimes({
     ...Object.keys(manifest.summaryLibrary.models || {})
       .map((id) => getSummaryArtifactForPlatform(id, platform, arch, catalog)),
   ].filter(Boolean);
+  const allModelIds = new Set([
+    ...((catalog?.summary?.models || []).map((item) => item.id)),
+    ...((catalog?.summary?.retiredModels || []).map((item) => item.id)),
+    ...Object.keys(manifest.summaryLibrary.models || {}),
+  ]);
+  const primaryRuntimeIds = new Set(
+    [...allModelIds]
+      .map((id) => getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, id)?.id)
+      .filter(Boolean),
+  );
   const dirsToRemove = [];
   for (const candidateArtifact of candidateArtifacts) {
     if (getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, candidateArtifact.modelId)?.id !== runtimeArtifact.id) {
@@ -342,6 +353,24 @@ async function cleanupAdoptedLegacySummaryRuntimes({
     const legacyDir = getLegacySummaryRuntimeDir(userDataDir, candidateArtifact);
     if (legacyDir && legacyDir !== sharedRuntimeDir && fsModule.existsSync?.(legacyDir) && !dirsToRemove.includes(legacyDir)) {
       dirsToRemove.push(legacyDir);
+    }
+    for (const legacyRuntime of getCompatibleLegacySummaryRuntimes(platform, arch, catalog, candidateArtifact.modelId)) {
+      if (!legacyRuntime?.id || legacyRuntime.id === runtimeArtifact.id || primaryRuntimeIds.has(legacyRuntime.id)) {
+        continue;
+      }
+      const legacySharedDir = getSharedSummaryRuntimeDir(
+        userDataDir,
+        { ...candidateArtifact, runtimeArtifactId: legacyRuntime.id },
+        catalog,
+      );
+      if (!legacySharedDir || legacySharedDir === sharedRuntimeDir) {
+        continue;
+      }
+      for (const variant of [legacySharedDir, `${legacySharedDir}.staging`, `${legacySharedDir}.backup`, `${legacySharedDir}.adopting`]) {
+        if (fsModule.existsSync?.(variant) && !dirsToRemove.includes(variant)) {
+          dirsToRemove.push(variant);
+        }
+      }
     }
   }
   if (!dirsToRemove.length) {
@@ -1229,22 +1258,39 @@ async function removeSummaryModel({
   try {
     await runExclusiveMutation(async () => {
       fsModule.rmSync(getSummaryModelCacheDir(userDataDir, selectedModelId), { recursive: true, force: true });
-      const runtimeId = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, selectedModelId)?.id;
-      const otherReference = hasOtherActiveSummaryRuntimeReference({
-        userDataDir,
-        manifest,
-        excludeModelId: selectedModelId,
-        runtimeId,
-        platform,
-        arch,
-        fsModule,
-        catalog,
-      });
-      if (!otherReference) {
-        const artifact = getSummaryArtifactForPlatform(selectedModelId, platform, arch, catalog);
-        const shared = getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
-        if (shared) {
-          for (const dir of [shared, `${shared}.staging`, `${shared}.backup`, `${shared}.adopting`]) fsModule.rmSync(dir, { recursive: true, force: true });
+      const artifact = getSummaryArtifactForPlatform(selectedModelId, platform, arch, catalog);
+      const primaryRuntime = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, selectedModelId);
+      const candidateRuntimes = [
+        primaryRuntime,
+        ...getCompatibleLegacySummaryRuntimes(platform, arch, catalog, selectedModelId),
+      ].filter((runtime) => runtime && runtime.id);
+      const seenRuntimeIds = new Set();
+      for (const candidateRuntime of candidateRuntimes) {
+        if (seenRuntimeIds.has(candidateRuntime.id)) {
+          continue;
+        }
+        seenRuntimeIds.add(candidateRuntime.id);
+        const otherReference = hasOtherActiveSummaryRuntimeReference({
+          userDataDir,
+          manifest,
+          excludeModelId: selectedModelId,
+          runtimeId: candidateRuntime.id,
+          platform,
+          arch,
+          fsModule,
+          catalog,
+        });
+        if (!otherReference) {
+          const shared = getSharedSummaryRuntimeDir(
+            userDataDir,
+            artifact ? { ...artifact, runtimeArtifactId: candidateRuntime.id } : null,
+            catalog,
+          );
+          if (shared) {
+            for (const dir of [shared, `${shared}.staging`, `${shared}.backup`, `${shared}.adopting`]) {
+              fsModule.rmSync(dir, { recursive: true, force: true });
+            }
+          }
         }
       }
     });

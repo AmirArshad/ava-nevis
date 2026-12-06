@@ -11,6 +11,7 @@ const {
   AI_MODEL_CATALOG,
   buildAiAddonStatus,
   getAiAddonPaths,
+  getCompatibleLegacySummaryRuntimes,
   getKnownSummaryModelById,
   getRetiredSummaryModelList,
   getSpeakrsSetupArtifactsForPlatform,
@@ -685,7 +686,10 @@ function getSummaryRuntimeDir(userDataDir, artifact, fsModule = fs, catalog = AI
 
 function getSummaryRuntimeExecutablePath(userDataDir, artifact, runtimeArtifact, fsModule = fs, catalog = AI_MODEL_CATALOG) {
   const executableName = runtimeArtifact && runtimeArtifact.executableName;
-  const runtimeDir = executableName ? getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog) : null;
+  const runtimeTarget = runtimeArtifact?.id && artifact
+    ? { ...artifact, runtimeArtifactId: runtimeArtifact.id }
+    : artifact;
+  const runtimeDir = executableName ? getSummaryRuntimeDir(userDataDir, runtimeTarget, fsModule, catalog) : null;
   return runtimeDir && executableName ? path.join(runtimeDir, executableName) : null;
 }
 
@@ -1443,12 +1447,15 @@ function isPinnedByteSize(value) {
 }
 
 function validateBundledLinuxSummaryCuda(runtimeArtifact) {
+  const cudaMajor = Number(runtimeArtifact.cudaMajor) === 13 ? 13 : 12;
   const cudaArchive = runtimeArtifact.artifacts.find((archive) => archive.kind === 'cuda-runtime-archive');
   if (!cudaArchive?.dynamicLibraryDir || !Array.isArray(cudaArchive.requiredFiles)) {
-    return 'Linux summary runtime must include a pinned CUDA 12.8 archive.';
+    return cudaMajor === 13
+      ? 'Linux summary runtime must include a pinned CUDA 13.5 archive.'
+      : 'Linux summary runtime must include a pinned CUDA 12.8 archive.';
   }
   const libraries = runtimeArtifact.requiredDynamicLibraries;
-  for (const fileName of ['libcudart.so.12', 'libcublas.so.12', 'libcublasLt.so.12']) {
+  for (const fileName of [`libcudart.so.${cudaMajor}`, `libcublas.so.${cudaMajor}`, `libcublasLt.so.${cudaMajor}`]) {
     const relativePath = `${cudaArchive.dynamicLibraryDir}/${fileName}`;
     if (!libraries.some((library) => library.fileName === fileName
       && library.source === 'summary-runtime' && library.relativePath === relativePath)
@@ -1462,6 +1469,14 @@ function validateBundledLinuxSummaryCuda(runtimeArtifact) {
   return null;
 }
 
+function getAuditedLinuxSummaryRuntimes() {
+  return [
+    AI_MODEL_CATALOG.summary.b13023RuntimeArtifacts?.['linux-x64'],
+    AI_MODEL_CATALOG.summary.cuda13RuntimeArtifacts?.['linux-x64'],
+    AI_MODEL_CATALOG.summary.b12631RuntimeArtifacts?.['linux-x64'],
+  ].filter(Boolean);
+}
+
 function validateSummaryRuntimeArtifact(runtimeArtifact) {
   if (!runtimeArtifact) {
     return 'Pinned llama.cpp runtime artifact is not configured for this platform.';
@@ -1473,7 +1488,16 @@ function validateSummaryRuntimeArtifact(runtimeArtifact) {
     return 'Pinned llama.cpp runtime archives are not configured.';
   }
   if (runtimeArtifact.platform === 'linux') {
-    if (runtimeArtifact.arch !== 'x64' || runtimeArtifact.acceleration !== 'cuda' || runtimeArtifact.cudaMajor !== 12) {
+    const auditedRuntimes = getAuditedLinuxSummaryRuntimes();
+    const usesAuditedClosure = auditedRuntimes.some((audited) => (
+      runtimeArtifact.id === audited.id
+      && runtimeArtifact.repository === audited.repository
+      && runtimeArtifact.version === audited.version
+      && runtimeArtifact.commit === audited.commit
+      && runtimeArtifact.cudaMajor === audited.cudaMajor
+    ));
+    if (runtimeArtifact.arch !== 'x64' || runtimeArtifact.acceleration !== 'cuda'
+      || (runtimeArtifact.cudaMajor !== 12 && !(runtimeArtifact.cudaMajor === 13 && usesAuditedClosure))) {
       return 'Linux summary runtime must be pinned for x86_64 CUDA 12.';
     }
     const libraries = runtimeArtifact.requiredDynamicLibraries;
@@ -1481,11 +1505,6 @@ function validateSummaryRuntimeArtifact(runtimeArtifact) {
       || libraries.some((library) => !library?.fileName || !library.source)) {
       return 'Linux summary runtime must declare its required shared-library dependencies.';
     }
-    const auditedRuntime = AI_MODEL_CATALOG.summary.b12631RuntimeArtifacts['linux-x64'];
-    const usesAuditedClosure = runtimeArtifact.id === auditedRuntime.id
-      && runtimeArtifact.repository === auditedRuntime.repository
-      && runtimeArtifact.version === auditedRuntime.version
-      && runtimeArtifact.commit === auditedRuntime.commit;
     if (usesAuditedClosure) {
       if (libraries.some((library) => library.fileName === 'libnccl.so.2')) {
         return 'The audited Linux summary runtime does not use NCCL.';
@@ -1891,21 +1910,15 @@ async function verifySummaryRuntimeFiles(runtimeDir, runtimeArtifact, fsModule =
   return { ok: true, checksumSkippedUnchanged: verifyChecksumIfChanged && skippedAll, error: null };
 }
 
-async function checkSummaryRuntimeCache({
+async function evaluateSummaryRuntimeCacheAtDir({
   userDataDir,
-  platform = process.platform,
-  arch = process.arch,
-  modelId,
+  platform,
+  runtimeDir,
+  runtimeArtifact,
   fsModule = fs,
-  catalog = AI_MODEL_CATALOG,
   verifyChecksum = false,
   verifyChecksumIfChanged = false,
-  runtimeDirOverride = null,
 } = {}) {
-  const sourceArtifact = getSummaryArtifactForPlatform(modelId, platform, arch, catalog);
-  const runtimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, modelId);
-  const artifact = sourceArtifact && { ...sourceArtifact, runtimeArtifactId: runtimeArtifact?.id, ...(runtimeDirOverride ? { runtimeDirOverride } : {}) };
-  const runtimeDir = artifact ? getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog) : null;
   const expectedExecutablePath = runtimeDir && runtimeArtifact?.executableName
     ? path.join(runtimeDir, runtimeArtifact.executableName)
     : null;
@@ -1931,7 +1944,6 @@ async function checkSummaryRuntimeCache({
     : null;
 
   return {
-    supported: Boolean(artifact && runtimeArtifact),
     installed,
     partial,
     valid: installed && !validationError && runtimeIntegrity.ok && !runtimeDependencyError,
@@ -1949,6 +1961,69 @@ async function checkSummaryRuntimeCache({
     expectedExecutablePath,
     executablePath,
     runtimeArtifact,
+  };
+}
+
+async function checkSummaryRuntimeCache({
+  userDataDir,
+  platform = process.platform,
+  arch = process.arch,
+  modelId,
+  fsModule = fs,
+  catalog = AI_MODEL_CATALOG,
+  verifyChecksum = false,
+  verifyChecksumIfChanged = false,
+  runtimeDirOverride = null,
+} = {}) {
+  const sourceArtifact = getSummaryArtifactForPlatform(modelId, platform, arch, catalog);
+  const runtimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, modelId);
+  const artifact = sourceArtifact && { ...sourceArtifact, runtimeArtifactId: runtimeArtifact?.id, ...(runtimeDirOverride ? { runtimeDirOverride } : {}) };
+  const runtimeDir = artifact ? getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog) : null;
+  const primary = await evaluateSummaryRuntimeCacheAtDir({
+    userDataDir,
+    platform,
+    runtimeDir,
+    runtimeArtifact,
+    fsModule,
+    verifyChecksum,
+    verifyChecksumIfChanged,
+  });
+
+  if (!primary.installed && !runtimeDirOverride && sourceArtifact) {
+    const existsSync = bindFsMethod(fsModule, 'existsSync');
+    const legacyCandidates = getCompatibleLegacySummaryRuntimes(platform, arch, catalog, modelId);
+    for (const legacyRuntime of legacyCandidates) {
+      const legacySharedDir = path.join(
+        getAiAddonPaths(userDataDir).rootDir,
+        'runtimes',
+        'llama-cpp',
+        safePathSegment(legacyRuntime.id),
+      );
+      if (!existsSync?.(legacySharedDir)) {
+        continue;
+      }
+      const legacyResult = await evaluateSummaryRuntimeCacheAtDir({
+        userDataDir,
+        platform,
+        runtimeDir: legacySharedDir,
+        runtimeArtifact: legacyRuntime,
+        fsModule,
+        verifyChecksum,
+        verifyChecksumIfChanged,
+      });
+      if (legacyResult.installed) {
+        return {
+          supported: Boolean(sourceArtifact && legacyRuntime),
+          ...legacyResult,
+          legacyRuntimeFallback: true,
+        };
+      }
+    }
+  }
+
+  return {
+    supported: Boolean(artifact && runtimeArtifact),
+    ...primary,
   };
 }
 
@@ -1971,7 +2046,10 @@ function buildSummaryRuntimeEnv({
   }
   const selectedRuntimeArtifact = runtimeArtifact
     || getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, artifact?.modelId);
-  const runtimeDir = runtimeDirOverride || getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
+  const runtimeTarget = selectedRuntimeArtifact?.id && artifact
+    ? { ...artifact, runtimeArtifactId: selectedRuntimeArtifact.id }
+    : artifact;
+  const runtimeDir = runtimeDirOverride || getSummaryRuntimeDir(userDataDir, runtimeTarget, fsModule, catalog);
   const extractRoot = path.join(runtimeDir, 'extract');
   const realpathSync = bindFsMethod(fsModule, 'realpathSync');
   const existsSync = bindFsMethod(fsModule, 'existsSync');
@@ -2459,11 +2537,13 @@ async function checkAiAddonSetupStatus({
     const derived = deriveSummaryStatus(entry, cache, runtime);
     const bytes = getCachedModelDirSizeBytes(model.id);
     const artifact = getSummaryArtifactForPlatform(model.id, platform, arch, catalog);
+    const primaryRuntimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, model.id);
+    const storageRuntimeArtifact = runtime.valid ? (runtime.runtimeArtifact || primaryRuntimeArtifact) : primaryRuntimeArtifact;
     const estimatedInstalledBytes = Number(artifact?.estimatedSizeBytes || model.artifact?.estimatedSizeBytes) || null;
-    const runtimeDownloadBytes = (runtime.runtimeArtifact?.artifacts || []).reduce((sum, item) => sum + (Number(item.sizeBytes) || 0), 0);
-    const storageFit = getSummaryStorageFit({ userDataDir, artifact, runtimeArtifact: runtime.runtimeArtifact, cache, runtimeCache: runtime, fsModule, catalog });
+    const runtimeDownloadBytes = (storageRuntimeArtifact?.artifacts || []).reduce((sum, item) => sum + (Number(item.sizeBytes) || 0), 0);
+    const storageFit = getSummaryStorageFit({ userDataDir, artifact, runtimeArtifact: storageRuntimeArtifact, cache, runtimeCache: runtime, fsModule, catalog });
     const peakFreeBytes = storageFit?.requiredBytes ?? null;
-    const fit = getSummaryModelFit({ model, artifact, availability: entry.availability, runtimeArtifact: runtime.runtimeArtifact, deviceMemory, platform });
+    const fit = getSummaryModelFit({ model, artifact, availability: entry.availability, runtimeArtifact: storageRuntimeArtifact, deviceMemory, platform });
     const runtimeId = runtime.runtimeArtifact?.id;
     const otherReference = hasOtherActiveSummaryRuntimeReference({
       userDataDir,
@@ -2476,7 +2556,9 @@ async function checkAiAddonSetupStatus({
       catalog,
       getModelDirBytes: getCachedModelDirSizeBytes,
     });
-    const sharedDir = getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
+    const sharedDir = runtime.legacyRuntimeFallback && runtime.runtimeDir
+      ? runtime.runtimeDir
+      : getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
     const runtimeOwnedBytes = getSharedRuntimeTreeSizeBytes(sharedDir);
     const ownsFilesOrActive = Boolean(cache.installed || bytes || entry.removalPending || manifest.summaryLibrary.models[model.id]?.status === 'ready');
     const reclaimableBytes = bytes + (ownsFilesOrActive && !otherReference && sharedDir ? runtimeOwnedBytes : 0);
@@ -2511,7 +2593,14 @@ async function checkAiAddonSetupStatus({
   summaryWithStorage.fit = libraryModels.find((item) => item.modelId === summary.modelId)?.fit || null;
   const sharedRuntimeDirs = new Set(
     [...(catalog.summary?.models || []), ...getRetiredSummaryModelList(catalog)]
-      .map((model) => getSharedSummaryRuntimeDir(userDataDir, getSummaryArtifactForPlatform(model.id, platform, arch, catalog), catalog))
+      .flatMap((model) => {
+        const modelArtifact = getSummaryArtifactForPlatform(model.id, platform, arch, catalog);
+        const dirs = [getSharedSummaryRuntimeDir(userDataDir, modelArtifact, catalog)];
+        for (const legacyRuntime of getCompatibleLegacySummaryRuntimes(platform, arch, catalog, model.id)) {
+          dirs.push(path.join(getAiAddonPaths(userDataDir).rootDir, 'runtimes', 'llama-cpp', safePathSegment(legacyRuntime.id)));
+        }
+        return dirs;
+      })
       .filter(Boolean),
   );
   const sharedRuntimeBytes = [...sharedRuntimeDirs].reduce((sum, dir) => sum + getSharedRuntimeTreeSizeBytes(dir), 0);
@@ -2621,7 +2710,9 @@ function hasOtherActiveSummaryRuntimeReference({
     if (!id || id === excludeModelId) {
       continue;
     }
-    if (getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, id)?.id !== runtimeId) {
+    const matchesRuntime = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, id)?.id === runtimeId
+      || getCompatibleLegacySummaryRuntimes(platform, arch, catalog, id).some((legacy) => legacy.id === runtimeId);
+    if (!matchesRuntime) {
       continue;
     }
     const entry = libraryModels[id];
