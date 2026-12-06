@@ -231,6 +231,26 @@
       },
     ];
 
+    function stripTrailingRecheckPrompt(text) {
+      const cleaned = typeof text === 'string' ? text.trim() : '';
+      if (!cleaned) return '';
+      return cleaned
+        .replace(/,?\s*then\s+(?:select|click)\s+Re-check\.?$/i, '.')
+        .replace(/\s+Select\s+Re-check\s+after\s+installing\.?$/i, '')
+        .trim();
+    }
+
+    function buildCuda12MissingLinks() {
+      const missingLinks = [];
+      if (!hasCuda12) {
+        missingLinks.push({ label: 'CUDA 12 Toolkit Archive', url: urls.cuda12Archive || STORE_NVIDIA_URLS.cuda12Archive });
+      }
+      if (!hasCuda12Cudnn9) {
+        missingLinks.push({ label: 'Download cuDNN 9 (for CUDA 12)', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn });
+      }
+      return missingLinks;
+    }
+
     let guidance = { visible: false, title: '', body: '', links: [] };
     if (overallStatus !== 'ready') {
       if (!hasDriver) {
@@ -239,42 +259,60 @@
           title: 'Running in CPU mode',
           body: 'No NVIDIA GPU or driver was detected. Recording and CPU transcription work normally. Speaker ID, Summaries & Chat, and GPU transcription require an NVIDIA GPU.',
           links: [
-            { label: 'NVIDIA Drivers', url: urls.nvidiaDrivers || STORE_NVIDIA_URLS.nvidiaDrivers },
+            { label: 'Download NVIDIA Drivers', url: urls.nvidiaDrivers || STORE_NVIDIA_URLS.nvidiaDrivers },
           ],
         };
       } else if (driverTooOld) {
         guidance = {
           visible: true,
           title: 'Update your NVIDIA driver',
-          body: (backends.llamaCpp && backends.llamaCpp.guidance)
-            || (backends.whisperGpu && backends.whisperGpu.guidance)
-            || 'Your installed NVIDIA driver is too old for the detected CUDA Toolkit. Update your driver from NVIDIA, then select Re-check.',
+          body: (backends.llamaCpp && backends.llamaCpp.status === 'driver_too_old' && backends.llamaCpp.guidance)
+            || (backends.whisperGpu && backends.whisperGpu.status === 'driver_too_old' && backends.whisperGpu.guidance)
+            || (backends.speakrs && backends.speakrs.status === 'driver_too_old' && backends.speakrs.guidance)
+            || 'Your installed NVIDIA driver is too old for the required CUDA version. Update your driver from NVIDIA, then select Re-check.',
           links: [
             { label: 'Download NVIDIA Drivers', url: urls.nvidiaDrivers || STORE_NVIDIA_URLS.nvidiaDrivers },
           ],
         };
       } else if (backends.llamaCpp?.code === 'LLAMA_CUDA_RUNTIME_UNVERIFIED') {
+        const whisperLinks = !whisperGpuReady ? buildCuda12MissingLinks() : [];
+        const whisperGuidance = !whisperGpuReady ? (backends.whisperGpu?.guidance || '') : '';
+        const parts = [
+          whisperGuidance ? stripTrailingRecheckPrompt(backends.llamaCpp.guidance) : backends.llamaCpp.guidance,
+          whisperGuidance,
+        ].filter(Boolean);
         guidance = {
           visible: true,
           title: 'Summaries & Chat runtime unavailable',
-          body: backends.llamaCpp.guidance,
-          links: [],
+          body: parts.join(' '),
+          links: whisperLinks,
         };
       } else if (backends.llamaCpp?.code === 'MISSING_CUDA_TOOLKIT') {
         const needsCuda13 = backends.llamaCpp.cudaMajor === 13;
+        const whisperGuidance = backends.whisperGpu?.ready ? '' : (backends.whisperGpu?.guidance || '');
+        let body;
+        if (!needsCuda13 && !hasCuda12 && whisperGuidance) {
+          body = !hasCuda12Cudnn9
+            ? 'Install NVIDIA CUDA 12 Toolkit for Summaries & Chat, and add cuDNN 9 (for CUDA 12) for GPU Whisper and Parakeet, then select Re-check.'
+            : 'Install NVIDIA CUDA 12 Toolkit for Summaries & Chat and GPU transcription, then select Re-check.';
+        } else {
+          const llamaPart = whisperGuidance
+            ? stripTrailingRecheckPrompt(backends.llamaCpp.guidance)
+            : backends.llamaCpp.guidance;
+          const coexistenceNote = needsCuda13 && !hasCuda12
+            ? 'CUDA 12 and CUDA 13 Toolkits can be installed side-by-side.'
+            : '';
+          body = [llamaPart, whisperGuidance, coexistenceNote].filter(Boolean).join(' ');
+        }
         guidance = {
           visible: true,
           title: needsCuda13 && !hasCuda12 ? 'Install CUDA Toolkits for GPU features'
             : needsCuda13 ? 'Install CUDA 13 Toolkit for Summaries & Chat'
               : 'Install NVIDIA CUDA 12 Toolkit for GPU features',
-          body: [
-            backends.llamaCpp.guidance,
-            backends.whisperGpu?.ready ? '' : backends.whisperGpu?.guidance,
-          ].filter(Boolean).join(' '),
+          body,
           links: [
-            ...(needsCuda13 ? [{ label: 'CUDA Toolkit Downloads', url: urls.cudaToolkit || STORE_NVIDIA_URLS.cudaToolkit }] : []),
-            ...(!hasCuda12 ? [{ label: 'CUDA 12 Toolkit Archive', url: urls.cuda12Archive || STORE_NVIDIA_URLS.cuda12Archive }] : []),
-            ...(!hasCuda12Cudnn9 ? [{ label: 'Download cuDNN 9', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn }] : []),
+            ...(needsCuda13 ? [{ label: 'CUDA Toolkit Downloads (CUDA 13)', url: urls.cudaToolkit || STORE_NVIDIA_URLS.cudaToolkit }] : []),
+            ...buildCuda12MissingLinks(),
           ],
         };
       } else if (hasCuda12 && !hasCuda12Cudnn9) {
@@ -283,16 +321,10 @@
           title: 'Install cuDNN 9 for GPU transcription',
           body: 'Speaker ID and Summaries & Chat are ready. Install NVIDIA cuDNN 9 for CUDA 12 to enable GPU Whisper and Parakeet, then select Re-check.',
           links: [
-            { label: 'Download cuDNN 9', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn },
+            { label: 'Download cuDNN 9 (for CUDA 12)', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn },
           ],
         };
       } else if (!hasCuda12 && hasCuda13) {
-        const links = [
-          { label: 'CUDA 12 Toolkit Archive', url: urls.cuda12Archive || STORE_NVIDIA_URLS.cuda12Archive },
-        ];
-        if (!hasCuda12Cudnn9) {
-          links.push({ label: 'Download cuDNN 9', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn });
-        }
         guidance = {
           visible: true,
           title: hasCuda12Cudnn9
@@ -300,18 +332,23 @@
             : 'Install CUDA 12 Toolkit and cuDNN 9 for GPU transcription',
           body: hasCuda12Cudnn9
             ? 'Speaker ID and Summaries & Chat are ready with CUDA 13. GPU Whisper and Parakeet require CUDA 12 Toolkit alongside CUDA 13. Select Re-check after installing.'
-            : 'Speaker ID and Summaries & Chat are ready with CUDA 13. GPU Whisper and Parakeet require CUDA 12 Toolkit alongside CUDA 13 plus cuDNN 9. Select Re-check after installing.',
-          links,
+            : 'Speaker ID and Summaries & Chat are ready with CUDA 13. GPU Whisper and Parakeet require CUDA 12 Toolkit alongside CUDA 13 plus cuDNN 9 (for CUDA 12). Select Re-check after installing.',
+          links: buildCuda12MissingLinks(),
         };
       } else {
+        const llamaNeedsCuda13 = backends.llamaCpp?.cudaMajor === 13;
         guidance = {
           visible: true,
-          title: 'Install NVIDIA CUDA 12 Toolkit and cuDNN 9',
-          body: 'Speaker ID is ready with your NVIDIA driver. Install CUDA 12 Toolkit for Summaries & Chat, and add cuDNN 9 for GPU Whisper and Parakeet. Select Re-check after installing.',
+          title: llamaNeedsCuda13
+            ? 'Install CUDA Toolkits and cuDNN 9'
+            : 'Install NVIDIA CUDA 12 Toolkit and cuDNN 9',
+          body: llamaNeedsCuda13
+            ? 'Speaker ID is ready with your NVIDIA driver. Install CUDA 13 Toolkit for Summaries & Chat, and CUDA 12 Toolkit plus cuDNN 9 (for CUDA 12) for GPU Whisper and Parakeet. Select Re-check after installing.'
+            : 'Speaker ID is ready with your NVIDIA driver. Install CUDA 12 Toolkit for Summaries & Chat, and add cuDNN 9 (for CUDA 12) for GPU Whisper and Parakeet. Select Re-check after installing.',
           links: [
+            ...(llamaNeedsCuda13 ? [{ label: 'CUDA Toolkit Downloads (CUDA 13)', url: urls.cudaToolkit || STORE_NVIDIA_URLS.cudaToolkit }] : []),
             { label: 'CUDA 12 Toolkit Archive', url: urls.cuda12Archive || STORE_NVIDIA_URLS.cuda12Archive },
-            { label: 'CUDA Toolkit Downloads', url: urls.cudaToolkit || STORE_NVIDIA_URLS.cudaToolkit },
-            { label: 'Download cuDNN 9', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn },
+            { label: 'Download cuDNN 9 (for CUDA 12)', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn },
           ],
         };
       }

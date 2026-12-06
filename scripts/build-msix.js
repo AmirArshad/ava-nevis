@@ -750,6 +750,22 @@ function copyRegularDirectoryStrict(sourceDir, destinationDir, { fsModule = fs, 
 }
 
 function verifyStagedLlamaCppRuntimeDir(llamaCppDir, { fsModule = fs } = {}) {
+  let realLlamaRoot;
+  try {
+    realLlamaRoot = path.resolve(fsModule.realpathSync(llamaCppDir));
+  } catch (error) {
+    throw createError('MSIX_LLAMA_RUNTIME_INVALID', `Store llama.cpp runtime directory is missing or unreadable: ${error.message}`);
+  }
+  const realExtractRoot = path.join(realLlamaRoot, 'extract');
+  const requiredNames = ['llama-cli.exe', 'llama-server.exe', 'ggml-cuda.dll'];
+  const hasRootBinary = requiredNames.some((name) => fsModule.existsSync(path.join(realLlamaRoot, name)));
+  const hasExtractBinary = requiredNames.some((name) => fsModule.existsSync(path.join(realExtractRoot, name)));
+  if (hasRootBinary && hasExtractBinary) {
+    throw createError(
+      'MSIX_LLAMA_RUNTIME_INVALID',
+      'Store llama.cpp runtime must not mix root and extract/ binaries.',
+    );
+  }
   const options = {
     runtimeDir: llamaCppDir,
     platform: 'win32',
@@ -764,16 +780,38 @@ function verifyStagedLlamaCppRuntimeDir(llamaCppDir, { fsModule = fs } = {}) {
       'The Store llama.cpp runtime must include llama-cli.exe and llama-server.exe in the same directory.',
     );
   }
+  const realWorkingDir = path.resolve(fsModule.realpathSync(server.workingDir));
+  if (realWorkingDir !== realLlamaRoot && realWorkingDir !== realExtractRoot) {
+    throw createError(
+      'MSIX_LLAMA_RUNTIME_INVALID',
+      'Store llama.cpp binaries must reside directly under llama-cpp/ or llama-cpp/extract/.',
+    );
+  }
   const executablePath = path.join(server.workingDir, 'llama-cli.exe');
   const serverExecutablePath = server.executablePath;
+  const stack = [realLlamaRoot];
   try {
-    for (const executable of [executablePath, serverExecutablePath]) {
-      if (readWindowsPeMachine(executable, fsModule) !== WINDOWS_PE_MACHINE_AMD64) {
-        throw new Error('Expected a Windows x64 executable.');
+    while (stack.length > 0) {
+      const current = stack.pop();
+      for (const entry of fsModule.readdirSync(current, { withFileTypes: true })) {
+        const fullPath = path.join(current, entry.name);
+        const lstat = fsModule.lstatSync(fullPath);
+        if (lstat.isSymbolicLink()) {
+          throw new Error(`Symbolic link is not allowed in Store llama.cpp runtime: ${entry.name}`);
+        }
+        if (lstat.isDirectory()) {
+          stack.push(fullPath);
+          continue;
+        }
+        if (lstat.isFile() && /\.(?:exe|dll|pyd)$/i.test(entry.name)) {
+          if (readWindowsPeMachine(fullPath, fsModule) !== WINDOWS_PE_MACHINE_AMD64) {
+            throw new Error(`Expected a Windows x64 binary: ${entry.name}`);
+          }
+        }
       }
     }
   } catch (error) {
-    throw createError('MSIX_LLAMA_RUNTIME_INVALID', `Invalid Store llama.cpp executable: ${error.message}`);
+    throw createError('MSIX_LLAMA_RUNTIME_INVALID', `Invalid Store llama.cpp binary: ${error.message}`);
   }
   const backendPath = path.join(server.workingDir, 'ggml-cuda.dll');
   const backend = verifyRegularNonSymlinkFile(backendPath, { fsModule, containingDir: server.workingDir });

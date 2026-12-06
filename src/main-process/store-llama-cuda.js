@@ -7,10 +7,10 @@ const fs = require('node:fs');
 function parseStoreLlamaCudaMajor(read) {
   try {
     const dos = read(0, 64);
-    if (dos.toString('ascii', 0, 2) !== 'MZ') return null;
+    if (dos.toString('latin1', 0, 2) !== 'MZ') return null;
     const peOffset = dos.readUInt32LE(0x3c);
     const pe = read(peOffset, 24);
-    if (pe.toString('ascii', 0, 4) !== 'PE\0\0' || pe.readUInt16LE(4) !== 0x8664) return null;
+    if (pe.toString('latin1', 0, 4) !== 'PE\0\0' || pe.readUInt16LE(4) !== 0x8664) return null;
     const sectionCount = pe.readUInt16LE(6);
     const optionalSize = pe.readUInt16LE(20);
     if (sectionCount > 96 || optionalSize < 112) return null;
@@ -21,10 +21,15 @@ function parseStoreLlamaCudaMajor(read) {
     const sections = read(peOffset + pe.length + optionalSize, sectionCount * 40);
     const readRva = (rva, length) => {
       for (let section = 0; section < sections.length; section += 40) {
-        const relative = rva - sections.readUInt32LE(section + 12);
+        const virtualSize = sections.readUInt32LE(section + 8);
+        const virtualAddr = sections.readUInt32LE(section + 12);
         const rawSize = sections.readUInt32LE(section + 16);
-        if (relative >= 0 && relative < rawSize) {
-          return read(sections.readUInt32LE(section + 20) + relative, Math.min(length, rawSize - relative));
+        const rawPtr = sections.readUInt32LE(section + 20);
+        if (rawPtr === 0 || rawSize === 0) continue;
+        const mappedSize = virtualSize > 0 ? Math.min(rawSize, virtualSize) : rawSize;
+        const relative = rva - virtualAddr;
+        if (relative >= 0 && relative < mappedSize) {
+          return read(rawPtr + relative, Math.min(length, mappedSize - relative));
         }
       }
       throw new Error('PE import outside file sections.');
@@ -53,7 +58,7 @@ function parseStoreLlamaCudaMajor(read) {
         const nameBytes = readRva(nameRva, 256);
         const end = nameBytes.indexOf(0);
         if (end <= 0) return null;
-        const match = /^(?:cublas(?:lt)?|cudart)64_(\d+)\.dll$/i.exec(nameBytes.toString('ascii', 0, end));
+        const match = /^(?:cublas(?:lt)?|cudart)64_(\d+)\.dll$/i.exec(nameBytes.toString('latin1', 0, end));
         if (match) majors.add(Number(match[1]));
       }
       if (!terminated) return null;

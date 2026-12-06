@@ -631,3 +631,99 @@ test('Store CUDA linkage verification accepts the extract runtime layout', () =>
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('Store CUDA linkage verification rejects mixed layouts, non-lowercase binary names, bad sibling DLLs, and crafted PE imports', () => {
+  const { readStoreLlamaCudaMajorBuffer } = require('../../src/main-process/store-llama-cuda');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-cuda-adversarial-'));
+  try {
+    const entries = createCleanMsixEntries(path.join(root, 'fixture'));
+    const unpacked = path.join(root, 'fixture', 'win-unpacked');
+    const runtime = path.join(unpacked, 'resources', 'runtimes', 'llama-cpp');
+    const source = path.join(root, 'fixture', 'src-llama');
+    const parakeet = path.join(root, 'fixture', 'src-parakeet');
+
+    // 1. Mixed extract/ + root layout fails closed in archive and staging/unpacked
+    const mixedEntries = new Map(entries);
+    mixedEntries.set('app/resources/runtimes/llama-cpp/extract/llama-cli.exe', entries.get('app/resources/runtimes/llama-cpp/llama-cli.exe'));
+    const mixedArchive = path.join(root, 'mixed-layout.msix');
+    writeMsixFromEntries(mixedArchive, mixedEntries);
+    assert.throws(() => verifyMsixArchive(mixedArchive), { code: 'MSIX_LLAMA_RUNTIME_INVALID' });
+
+    fs.mkdirSync(path.join(source, 'extract'));
+    fs.copyFileSync(path.join(source, 'llama-cli.exe'), path.join(source, 'extract', 'llama-cli.exe'));
+    assert.throws(
+      () => stageStoreRuntimes({ stagingRoot: fs.mkdtempSync(path.join(root, 'stage-')), llamaCppSourceDir: source, parakeetSourceDir: parakeet }),
+      { code: 'MSIX_LLAMA_RUNTIME_INVALID' },
+    );
+    fs.rmSync(path.join(source, 'extract'), { recursive: true, force: true });
+
+    // 2. Non-lowercase binary name fails closed in archive
+    const wrongCaseEntries = new Map(entries);
+    const cudaDllBytes = wrongCaseEntries.get('app/resources/runtimes/llama-cpp/ggml-cuda.dll');
+    wrongCaseEntries.delete('app/resources/runtimes/llama-cpp/ggml-cuda.dll');
+    wrongCaseEntries.set('app/resources/runtimes/llama-cpp/GGML-CUDA.DLL', cudaDllBytes);
+    const wrongCaseArchive = path.join(root, 'wrong-case.msix');
+    writeMsixFromEntries(wrongCaseArchive, wrongCaseEntries);
+    assert.throws(() => verifyMsixArchive(wrongCaseArchive), { code: 'MSIX_LLAMA_RUNTIME_INVALID' });
+
+    // 3. Corrupt / non-AMD64 sibling DLL fails closed at staging and unpacked verification
+    fs.writeFileSync(path.join(source, 'ggml-base.dll'), writeMinimalPeExecutable(null, Buffer.from('x86'), 0x014c));
+    assert.throws(
+      () => stageStoreRuntimes({ stagingRoot: fs.mkdtempSync(path.join(root, 'stage-')), llamaCppSourceDir: source, parakeetSourceDir: parakeet }),
+      { code: 'MSIX_LLAMA_RUNTIME_INVALID' },
+    );
+    fs.rmSync(path.join(source, 'ggml-base.dll'));
+    fs.writeFileSync(path.join(runtime, 'ggml-base.dll'), Buffer.alloc(0));
+    assert.throws(() => verifyUnpackedStoreDir(unpacked), { code: 'MSIX_LLAMA_RUNTIME_INVALID' });
+    fs.rmSync(path.join(runtime, 'ggml-base.dll'));
+
+    // 4. PE parser rejects high-bit corrupted magic/name, unbacked PointerToRawData=0, and non-RVA delay imports
+    const highBitMagic = makeStoreLlamaPe();
+    highBitMagic[0] |= 0x80; // 'M' | 0x80
+    assert.equal(readStoreLlamaCudaMajorBuffer(highBitMagic), null);
+
+    const highBitName = makeStoreLlamaPe({ imports: ['cublas64_12.dll'] });
+    const nameIdx = highBitName.indexOf(Buffer.from('cublas64_12.dll', 'latin1'));
+    assert.ok(nameIdx > 0);
+    highBitName[nameIdx] |= 0x80;
+    assert.equal(readStoreLlamaCudaMajorBuffer(highBitName), null);
+
+    const zeroRawPtr = makeStoreLlamaPe();
+    zeroRawPtr.writeUInt32LE(0, 0x98 + 0xf0 + 20); // PointerToRawData = 0
+    assert.equal(readStoreLlamaCudaMajorBuffer(zeroRawPtr), null);
+
+    const nonRvaDelay = makeStoreLlamaPe({ imports: [], delays: ['cudart64_13.dll'] });
+    const delayRva = nonRvaDelay.readUInt32LE(0x98 + 112 + 13 * 8);
+    const delayFileOff = 0x200 + (delayRva - 0x1000);
+    nonRvaDelay.writeUInt32LE(0, delayFileOff); // grAttrs = 0 (VA, not RVA)
+    assert.equal(readStoreLlamaCudaMajorBuffer(nonRvaDelay), null);
+
+    // 5. Multi-section PE with non-zero VirtualSize parses cleanly
+    const multi = Buffer.alloc(0x600);
+    multi.write('MZ', 0, 'latin1');
+    multi.writeUInt32LE(0x80, 0x3c);
+    multi.write('PE\0\0', 0x80, 'latin1');
+    multi.writeUInt16LE(0x8664, 0x84);
+    multi.writeUInt16LE(2, 0x86); // 2 sections
+    multi.writeUInt16LE(0xf0, 0x94);
+    multi.writeUInt16LE(0x20b, 0x98);
+    multi.writeUInt32LE(16, 0x98 + 108);
+    multi.writeUInt32LE(0x2000, 0x98 + 112 + 8); // import table in section 1
+    multi.writeUInt32LE(40, 0x98 + 112 + 12);
+    // Section 0 (.text): unbacked / unrelated
+    multi.writeUInt32LE(0x100, 0x98 + 0xf0 + 8);
+    multi.writeUInt32LE(0x1000, 0x98 + 0xf0 + 12);
+    multi.writeUInt32LE(0, 0x98 + 0xf0 + 16);
+    multi.writeUInt32LE(0, 0x98 + 0xf0 + 20);
+    // Section 1 (.rdata): import table + DLL name
+    multi.writeUInt32LE(0x100, 0x98 + 0xf0 + 40 + 8); // VirtualSize
+    multi.writeUInt32LE(0x2000, 0x98 + 0xf0 + 40 + 12); // VirtualAddress
+    multi.writeUInt32LE(0x200, 0x98 + 0xf0 + 40 + 16); // SizeOfRawData
+    multi.writeUInt32LE(0x300, 0x98 + 0xf0 + 40 + 20); // PointerToRawData
+    multi.writeUInt32LE(0x2040, 0x300 + 12); // nameRva
+    multi.write('cublasLt64_13.dll\0', 0x340, 'latin1');
+    assert.equal(readStoreLlamaCudaMajorBuffer(multi), 13);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -718,31 +718,48 @@ function verifyMsixBundledRuntimesFromZip(entriesByPath) {
   if (llamaEntries.length === 0) {
     throw createError('MSIX_LLAMA_RUNTIME_INVALID', 'MSIX archive is missing bundled app/resources/runtimes/llama-cpp/.');
   }
-  const llamaPairs = [
-    [
-      `${llamaPrefix}extract/llama-cli.exe`,
-      `${llamaPrefix}extract/llama-server.exe`,
-      `${llamaPrefix}extract/ggml-cuda.dll`,
-    ],
-    [
-      `${llamaPrefix}llama-cli.exe`,
-      `${llamaPrefix}llama-server.exe`,
-      `${llamaPrefix}ggml-cuda.dll`,
-    ],
+  const extractTriplet = [
+    `${llamaPrefix}extract/llama-cli.exe`,
+    `${llamaPrefix}extract/llama-server.exe`,
+    `${llamaPrefix}extract/ggml-cuda.dll`,
   ];
-  const matchedPair = llamaPairs.find(([cli, srv]) => llamaLowerMap.has(cli) && llamaLowerMap.has(srv));
-  if (!matchedPair) {
+  const rootTriplet = [
+    `${llamaPrefix}llama-cli.exe`,
+    `${llamaPrefix}llama-server.exe`,
+    `${llamaPrefix}ggml-cuda.dll`,
+  ];
+  const hasAnyExtract = extractTriplet.some((p) => llamaLowerMap.has(p));
+  const hasAnyRoot = rootTriplet.some((p) => llamaLowerMap.has(p));
+  if (hasAnyExtract && hasAnyRoot) {
+    throw createError(
+      'MSIX_LLAMA_RUNTIME_INVALID',
+      'MSIX llama.cpp runtime must not mix root and extract/ binaries.',
+    );
+  }
+  const candidateTriplet = hasAnyExtract ? extractTriplet : rootTriplet;
+  if (!llamaLowerMap.has(candidateTriplet[0]) || !llamaLowerMap.has(candidateTriplet[1])) {
     throw createError(
       'MSIX_LLAMA_RUNTIME_INVALID',
       'MSIX llama.cpp runtime must include llama-cli.exe and llama-server.exe in the same directory.',
     );
   }
-  if (!llamaLowerMap.has(matchedPair[2])) {
+  if (!llamaLowerMap.has(candidateTriplet[2])) {
     throw createError(
       'MSIX_LLAMA_RUNTIME_INVALID',
-      `MSIX llama.cpp runtime is missing required ${matchedPair[2]}.`,
+      `MSIX llama.cpp runtime is missing required ${candidateTriplet[2]}.`,
     );
   }
+  const requiredExactBasenames = ['llama-cli.exe', 'llama-server.exe', 'ggml-cuda.dll'];
+  for (let i = 0; i < candidateTriplet.length; i += 1) {
+    const [actualEntryPath] = llamaLowerMap.get(candidateTriplet[i]);
+    if (path.posix.basename(actualEntryPath) !== requiredExactBasenames[i]) {
+      throw createError(
+        'MSIX_LLAMA_RUNTIME_INVALID',
+        `MSIX llama.cpp binary must use exact lowercase filename ${requiredExactBasenames[i]} (got ${actualEntryPath}).`,
+      );
+    }
+  }
+  const matchedPair = candidateTriplet;
   for (const [entryPath, entry] of llamaEntries) {
     if (/\.(?:exe|dll|pyd)$/i.test(entryPath)) {
       assertMsixWindowsPeAmd64(entryPath, entry, 'MSIX_LLAMA_RUNTIME_INVALID');

@@ -626,14 +626,14 @@
         <div class="tab-content">
           <!-- Record Tab -->
           <div class="tab-pane active" id="record-tab">
-            <!-- GPU Acceleration CTA (Windows only, hidden by default) -->
+            <!-- GPU Acceleration CTA (Windows/Linux direct builds, hidden by default) -->
             <button
               type="button"
               id="gpu-cta"
               class="gpu-cta"
               style="display: none"
-              title="Install CUDA for faster transcription on your NVIDIA GPU"
-              aria-label="Install CUDA for faster transcription"
+              title="Install AvaNevis's managed CUDA 12 libraries for faster Whisper transcription"
+              aria-label="Set up AvaNevis GPU runtime for faster Whisper transcription"
             >
               <span class="gpu-cta-icon" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -641,8 +641,8 @@
                 </svg>
               </span>
               <span class="gpu-cta-text">
-                <strong>Install CUDA for faster transcription</strong>
-                <span class="gpu-cta-sub">NVIDIA GPU detected — install CUDA for faster transcription</span>
+                <strong>Set up AvaNevis GPU runtime</strong>
+                <span class="gpu-cta-sub">NVIDIA GPU detected — add AvaNevis's managed CUDA 12 libraries for faster Whisper transcription</span>
               </span>
               <span class="gpu-cta-arrow" aria-hidden="true">→</span>
             </button>

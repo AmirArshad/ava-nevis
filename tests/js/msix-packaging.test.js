@@ -69,10 +69,10 @@ function makeCleanRuntimeSources(rootDir) {
   // MIT-licensed llama.cpp binaries and ggml-cuda backend (no NVIDIA cudart/cublas DLLs).
   writeMinimalPeExecutable(path.join(llamaSrc, 'llama-cli.exe'), Buffer.from('llama-cli'));
   writeMinimalPeExecutable(path.join(llamaSrc, 'llama-server.exe'), Buffer.from('llama-server'));
-  fs.writeFileSync(path.join(llamaSrc, 'ggml.dll'), Buffer.from('ggml'));
-  fs.writeFileSync(path.join(llamaSrc, 'ggml-base.dll'), Buffer.from('ggml-base'));
+  writeMinimalPeExecutable(path.join(llamaSrc, 'ggml.dll'), Buffer.from('ggml'));
+  writeMinimalPeExecutable(path.join(llamaSrc, 'ggml-base.dll'), Buffer.from('ggml-base'));
   fs.writeFileSync(path.join(llamaSrc, 'ggml-cuda.dll'), makeStoreLlamaPe());
-  fs.writeFileSync(path.join(llamaSrc, 'llama.dll'), Buffer.from('llama'));
+  writeMinimalPeExecutable(path.join(llamaSrc, 'llama.dll'), Buffer.from('llama'));
 
   // Non-NVIDIA Parakeet Python modules + ONNX Runtime CUDA EP (links user CUDA/cuDNN).
   fs.writeFileSync(path.join(parakeetSrc, 'onnx_asr', '__init__.py'), 'VERSION = "0.12.0"\n', 'utf8');

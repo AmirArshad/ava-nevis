@@ -211,4 +211,63 @@ test('Settings guidance follows the bundled CUDA major when only another Toolkit
   assert.equal(status.features.find((feature) => feature.id === 'llamaCpp').statusText, 'CUDA 13 needed');
   assert.match(status.guidance.body, /Install NVIDIA CUDA 13 Toolkit/i);
   assert.doesNotMatch(status.guidance.body, /Summaries & Chat are ready/i);
+  assert.ok(status.guidance.links.some((link) => /CUDA 13/i.test(link.label)));
+  assert.ok(status.guidance.links.some((link) => /cuDNN 9 \(for CUDA 12\)/i.test(link.label)));
+});
+
+test('Settings guidance preserves CUDA 12/cuDNN links when llama.cpp runtime is unverified and avoids duplicate Re-check copy', () => {
+  const unverified = buildStoreGpuStatusViewModel(makeSystemCuda({
+    llamaCudaMajor: null,
+    driver: { available: true, driverVersion: '585.10', maxCudaMajor: 13 },
+    cuda13: { major: 13, version: '13.5', binDir: 'cuda13/bin' },
+  }));
+  assert.equal(unverified.guidance.visible, true);
+  assert.equal(unverified.guidance.title, 'Summaries & Chat runtime unavailable');
+  assert.match(unverified.guidance.body, /Reinstall AvaNevis/i);
+  assert.match(unverified.guidance.body, /CUDA 12/i);
+  assert.ok(unverified.guidance.links.some((link) => link.url === STORE_NVIDIA_URLS.cuda12Archive));
+  assert.ok(unverified.guidance.links.some((link) => link.url === STORE_NVIDIA_URLS.cudnn));
+
+  const bothNeeded = buildStoreGpuStatusViewModel(makeSystemCuda({
+    llamaCudaMajor: 13,
+    driver: { available: true, driverVersion: '585.10', maxCudaMajor: 13 },
+  }));
+  assert.equal(bothNeeded.guidance.title, 'Install CUDA Toolkits for GPU features');
+  assert.match(bothNeeded.guidance.body, /side-by-side/i);
+  const recheckMatches = bothNeeded.guidance.body.match(/Re-check/gi) || [];
+  assert.equal(recheckMatches.length, 1, `Expected a single Re-check prompt: ${bothNeeded.guidance.body}`);
+  for (const link of [...unverified.guidance.links, ...bothNeeded.guidance.links]) {
+    assert.equal(isTrustedExternalUrl(link.url), true, `Untrusted link: ${link.url}`);
+  }
+});
+
+test('Settings guidance handles driver_too_old cleanly with and without a Toolkit', () => {
+  const oldDriverNoToolkit = buildStoreGpuStatusViewModel(makeSystemCuda({
+    llamaCudaMajor: 12,
+    driver: { available: true, gpuName: 'NVIDIA GeForce GTX 1080', driverVersion: '512.15', maxCudaVersion: '11.6', maxCudaMajor: 11 },
+  }));
+  assert.equal(oldDriverNoToolkit.badgeText, 'Driver Update Needed');
+  assert.equal(oldDriverNoToolkit.guidance.visible, true);
+  assert.equal(oldDriverNoToolkit.guidance.title, 'Update your NVIDIA driver');
+  assert.match(oldDriverNoToolkit.guidance.body, /527\.41/);
+  assert.match(oldDriverNoToolkit.guidance.body, /Re-check/i);
+  assert.ok(oldDriverNoToolkit.guidance.links.some((link) => link.url === STORE_NVIDIA_URLS.nvidiaDrivers));
+  assert.equal(isTrustedExternalUrl(oldDriverNoToolkit.guidance.links[0].url), true);
+
+  // CUDA 13 Store build on a CUDA 11 driver recommends the higher CUDA 13 driver minimum (580.00)
+  const oldDriverCuda13 = buildStoreGpuStatusViewModel(makeSystemCuda({
+    llamaCudaMajor: 13,
+    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '512.15', maxCudaVersion: '11.6', maxCudaMajor: 11 },
+  }));
+  assert.equal(oldDriverCuda13.badgeText, 'Driver Update Needed');
+  assert.match(oldDriverCuda13.guidance.body, /580\.00/);
+  assert.match(oldDriverCuda13.guidance.body, /Re-check/i);
+
+  // CUDA 12 Store build missing both CUDA 12 and cuDNN 9 emits one combined sentence without repeating Toolkit install
+  const cuda12MissingBoth = buildStoreGpuStatusViewModel(makeSystemCuda({
+    llamaCudaMajor: 12,
+    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '566.36', maxCudaVersion: '12.7', maxCudaMajor: 12 },
+  }));
+  const toolkitMatches = cuda12MissingBoth.guidance.body.match(/CUDA 12 Toolkit/gi) || [];
+  assert.equal(toolkitMatches.length, 1, `Expected single CUDA 12 Toolkit mention: ${cuda12MissingBoth.guidance.body}`);
 });

@@ -128,7 +128,7 @@ const {
 } = window.aiAddonUiHelpers;
 const { clearElement } = window.domHelpers;
 const { meetingIdsEqual } = window.meetingHelpers;
-const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, getUnsupportedGpuSettingsCopy, isCudaRuntimeSettingsSurface, getLinuxCudaSettingsDescription, getLinuxCudaBrokenRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, shouldShowGpuInstallOrRepairButton, shouldUseGpuRepairButton, shouldShowGpuHomeCta, shouldShowCudaRuntimeWarning } = window.gpuSettingsHelpers;
+const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, getUnsupportedGpuSettingsCopy, isCudaRuntimeSettingsSurface, getLinuxCudaSettingsDescription, getLinuxCudaBrokenRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, shouldShowGpuInstallOrRepairButton, shouldUseGpuRepairButton, shouldShowGpuHomeCta, buildGpuHomeCtaCopy, shouldShowCudaRuntimeWarning } = window.gpuSettingsHelpers;
 const { shouldShowStoreGpuStatusPanel, buildStoreGpuStatusViewModel } = window.gpuStatusHelpers || {
   shouldShowStoreGpuStatusPanel: () => false,
   buildStoreGpuStatusViewModel: () => null,
@@ -9884,7 +9884,7 @@ async function checkGPUStatus() {
       } else {
         gpuDescription.textContent = platform === 'linux'
           ? getLinuxCudaSettingsDescription()
-          : 'Optional CUDA 12 acceleration for NVIDIA GPUs. AvaNevis uses CPU until you install its managed CUDA libraries. Uninstalling restores CPU transcription.';
+          : 'Optional managed CUDA 12 runtime for faster Whisper transcription on NVIDIA GPUs. Recording, CPU transcription, and driver-only Speaker ID work without it, and any system CUDA 12 or 13 Toolkit on this PC is left untouched. Uninstalling restores CPU transcription.';
         gpuLabel1.textContent = 'GPU Detected:';
         gpuLabel2.textContent = 'CUDA Libraries:';
         gpuLabel3.textContent = 'Download Size:';
@@ -9949,7 +9949,7 @@ async function checkGPUStatus() {
           } else if (statusCode === 'runtimeIntegrityFailed') {
             gpuValue2.textContent = 'CUDA runtime failed verification';
           } else if (platform === 'win32' && !cudaInfo.managedRuntimePresent && gpuInfo.hasGPU) {
-            gpuValue2.textContent = 'CUDA runtime not installed';
+            gpuValue2.textContent = 'AvaNevis CUDA 12 runtime not installed';
           } else if (cudaInfo.deviceAvailable && cudaInfo.runtimeLoadable === false) {
             const missing = Array.isArray(cudaInfo.missingLibraries) && cudaInfo.missingLibraries.length
               ? `Missing: ${cudaInfo.missingLibraries.join(', ')}`
@@ -10053,25 +10053,15 @@ function updateGPUCTA({ platform, gpuInfo, cudaInfo, distributionMode = null }) 
 
   const sub = cta.querySelector('.gpu-cta-sub');
   const title = cta.querySelector('strong');
-  const statusCode = String((cudaInfo && cudaInfo.statusCode) || '').trim();
-  if (statusCode === 'unsupportedRuntimeMajor' || shouldUseGpuRepairButton(platform, cudaInfo)) {
-    if (title) {
-      title.textContent = 'Repair GPU runtime compatibility';
-    }
-    if (sub) {
-      sub.textContent = statusCode === 'unsupportedRuntimeMajor'
-        ? `${gpuInfo.gpuName || 'NVIDIA GPU'} detected - keep newer CUDA for other apps and add AvaNevis-compatible runtime libs`
-        : `${gpuInfo.gpuName || 'NVIDIA GPU'} detected - repair the managed CUDA runtime or uninstall to return to CPU`;
-    }
-    cta.style.display = 'flex';
-    return;
-  }
+  const copy = buildGpuHomeCtaCopy({ platform, gpuInfo, cudaInfo });
   if (title) {
-    title.textContent = 'Install CUDA for faster transcription';
+    title.textContent = copy.title;
   }
-  if (sub && gpuInfo.gpuName) {
-    sub.textContent = `${gpuInfo.gpuName} detected — install CUDA for faster transcription`;
+  if (sub) {
+    sub.textContent = copy.subtitle;
   }
+  cta.title = copy.tooltip;
+  cta.setAttribute('aria-label', copy.ariaLabel);
   cta.style.display = 'flex';
 }
 
@@ -10147,11 +10137,13 @@ async function installGPUAcceleration() {
 
   // Show confirmation
   const isRepairFlow = installBtn.dataset.mode === 'repair';
+  const platform = await window.electronAPI.getPlatform();
+  const downloadSizeCopy = platform === 'win32' ? 'about 1.25 GB' : 'about 1 GB';
   const confirmed = confirm(
     (isRepairFlow
-      ? 'Repair AvaNevis CUDA libraries (about 1 GB)?\n\n'
-      : 'Download and install CUDA libraries (about 1 GB) for faster transcription on your NVIDIA GPU?\n\n') +
-    'Other CUDA versions on this computer will not be modified. This may take several minutes depending on your connection.'
+      ? `Repair AvaNevis's managed CUDA 12 libraries (${downloadSizeCopy})?\n\n`
+      : `Download and install AvaNevis's managed CUDA 12 libraries (${downloadSizeCopy}) for faster Whisper transcription on your NVIDIA GPU?\n\n`) +
+    'Any existing system CUDA Toolkit (12 or 13) on this computer will not be modified. This may take several minutes depending on your connection.'
   );
 
   if (!confirmed) return;

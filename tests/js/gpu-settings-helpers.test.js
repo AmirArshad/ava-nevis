@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, resolveGpuSettingsSurface, getUnsupportedGpuSettingsCopy, isLinuxCudaSettingsOffered, isCudaRuntimeSettingsSurface, getLinuxCudaSettingsDescription, getLinuxCudaBrokenRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, shouldShowGpuInstallOrRepairButton, shouldUseGpuRepairButton, shouldShowGpuHomeCta, shouldShowCudaRuntimeWarning } = require('../../src/renderer/gpu-settings-helpers');
+const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, resolveGpuSettingsSurface, getUnsupportedGpuSettingsCopy, isLinuxCudaSettingsOffered, isCudaRuntimeSettingsSurface, getLinuxCudaSettingsDescription, getLinuxCudaBrokenRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, shouldShowGpuInstallOrRepairButton, shouldUseGpuRepairButton, shouldShowGpuHomeCta, buildGpuHomeCtaCopy, shouldShowCudaRuntimeWarning } = require('../../src/renderer/gpu-settings-helpers');
 
 test('isGpuRuntimeActionBusyError detects busy runtime messages', () => {
   assert.equal(isGpuRuntimeActionBusyError({ message: 'GPU_RUNTIME_ACTION_BUSY' }), true);
@@ -137,4 +137,64 @@ test('Windows GPU Uninstall and Repair stay available for a broken managed runti
   assert.equal(shouldUseGpuRepairButton('win32', { installed: false, managedRuntimePresent: true }), true);
   assert.equal(shouldShowGpuInstallOrRepairButton({ installed: false }), true);
   assert.equal(shouldShowGpuInstallOrRepairButton({ installed: true }), false);
+});
+
+test('buildGpuHomeCtaCopy clarifies AvaNevis managed CUDA 12 runtime and updates repair copy', () => {
+  const freshInstall = buildGpuHomeCtaCopy({
+    platform: 'win32',
+    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
+    cudaInfo: { installed: false, managedRuntimePresent: false, statusCode: 'runtimeUnavailable' },
+  });
+  assert.equal(freshInstall.title, 'Set up AvaNevis GPU runtime');
+  assert.match(freshInstall.subtitle, /RTX 4070 detected/);
+  assert.match(freshInstall.subtitle, /managed CUDA 12 libraries/i);
+  assert.doesNotMatch(freshInstall.title, /^Install CUDA/i);
+
+  const repair = buildGpuHomeCtaCopy({
+    platform: 'win32',
+    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
+    cudaInfo: { installed: false, managedRuntimePresent: true, statusCode: 'runtimeIntegrityFailed' },
+  });
+  assert.equal(repair.title, 'Repair GPU runtime compatibility');
+  assert.equal(repair.ariaLabel, 'Repair GPU runtime compatibility');
+  assert.match(repair.subtitle, /repair the managed CUDA runtime/i);
+});
+
+test('shouldShowCudaRuntimeWarning stays hidden on fresh direct opt-in installs without managed CUDA', () => {
+  assert.equal(shouldShowCudaRuntimeWarning({
+    platform: 'win32',
+    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
+    cudaInfo: {
+      installed: false,
+      managedRuntimePresent: false,
+      deviceAvailable: true,
+      runtimeLoadable: false,
+      statusCode: 'runtimeUnavailable',
+    },
+  }), false);
+
+  assert.equal(shouldShowCudaRuntimeWarning({
+    platform: 'win32',
+    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
+    cudaInfo: {
+      installed: false,
+      managedRuntimePresent: false,
+      deviceAvailable: true,
+      runtimeLoadable: false,
+      statusCode: 'unsupportedRuntimeMajor',
+    },
+  }), true);
+
+  assert.equal(shouldShowCudaRuntimeWarning({
+    platform: 'win32',
+    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
+    cudaInfo: {
+      installed: false,
+      managedRuntimePresent: false,
+      repairRecommendedAfterQuit: true,
+      deviceAvailable: true,
+      runtimeLoadable: false,
+      statusCode: 'runtimeUnavailable',
+    },
+  }), true);
 });

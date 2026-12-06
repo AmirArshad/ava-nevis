@@ -999,3 +999,30 @@ test('probeWindowsNvidiaDriver parses both CUDA UMD Version (driver 621+) and le
     assert.equal(badResult.maxCudaMajor, null);
   }
 });
+
+test('Store check-cuda reports driverTooOld without misleading missingLibraries when NVIDIA driver is too old', async (t) => {
+  const root = makeTempDir('avanevis-syscuda-olddriver-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const host = createFakeWindowsHost(root, { withNvidiaSmi: true });
+  const detect = storeFixtureDetector(createMockExecRunner({
+    gpuName: 'NVIDIA GeForce GTX 1080',
+    driverVersion: '512.15',
+    maxCudaVersion: '11.6',
+  }));
+  const service = createGpuRuntimeService({
+    app: {},
+    fs,
+    path,
+    platform: 'win32',
+    arch: 'x64',
+    distributionMode: { distributionMode: 'store', isStoreBuild: true },
+    detectSystemCuda: () => detect({ platform: 'win32', env: host.env, fsModule: fs, pathModule: path }),
+  });
+
+  const status = await service.checkCudaRuntimeStatus();
+  assert.equal(status.installed, false);
+  assert.equal(status.deviceAvailable, true);
+  assert.equal(status.statusCode, 'driverTooOld');
+  assert.deepEqual(status.missingLibraries, []);
+  assert.match(status.error, /driver/i);
+});

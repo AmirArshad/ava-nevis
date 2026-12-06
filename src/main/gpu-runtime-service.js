@@ -280,8 +280,9 @@ function createGpuRuntimeService(deps) {
     const whisper = systemCuda && systemCuda.backends ? systemCuda.backends.whisperGpu : null;
     const whisperReady = Boolean(whisper && whisper.ready === true);
     const hasDriver = Boolean(systemCuda && systemCuda.driver && systemCuda.driver.available);
+    const driverTooOld = Boolean(hasDriver && whisper && whisper.status === 'driver_too_old');
     const missingLibraries = [];
-    if (!whisperReady && hasDriver) {
+    if (!whisperReady && hasDriver && !driverTooOld) {
       if (!systemCuda.cuda12) {
         missingLibraries.push('cublas64_12.dll');
       }
@@ -294,6 +295,8 @@ function createGpuRuntimeService(deps) {
       statusCode = 'ready';
     } else if (!hasDriver) {
       statusCode = 'deviceUnavailable';
+    } else if (driverTooOld) {
+      statusCode = 'driverTooOld';
     } else if (whisper && whisper.status === 'incompatible_cuda_major') {
       statusCode = 'unsupportedRuntimeMajor';
     } else if (whisper && (whisper.status === 'missing_cudnn' || whisper.status === 'missing_cuda_toolkit')) {

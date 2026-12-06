@@ -136,6 +136,29 @@
       && cudaInfo.installed !== true;
   }
 
+  function buildGpuHomeCtaCopy({ platform, gpuInfo, cudaInfo } = {}) {
+    const gpuName = (gpuInfo && typeof gpuInfo.gpuName === 'string' && gpuInfo.gpuName.trim())
+      ? gpuInfo.gpuName.trim()
+      : 'NVIDIA GPU';
+    const statusCode = String((cudaInfo && cudaInfo.statusCode) || '').trim();
+    if (statusCode === 'unsupportedRuntimeMajor' || shouldUseGpuRepairButton(platform, cudaInfo)) {
+      return {
+        title: 'Repair GPU runtime compatibility',
+        subtitle: statusCode === 'unsupportedRuntimeMajor'
+          ? `${gpuName} detected — keep newer CUDA for other apps and add AvaNevis-compatible runtime libraries`
+          : `${gpuName} detected — repair the managed CUDA runtime or uninstall to return to CPU`,
+        ariaLabel: 'Repair GPU runtime compatibility',
+        tooltip: 'Repair AvaNevis managed CUDA 12 runtime libraries',
+      };
+    }
+    return {
+      title: 'Set up AvaNevis GPU runtime',
+      subtitle: `${gpuName} detected — add AvaNevis's managed CUDA 12 libraries for faster Whisper transcription`,
+      ariaLabel: 'Set up AvaNevis GPU runtime for faster Whisper transcription',
+      tooltip: "Install AvaNevis's managed CUDA 12 libraries for faster Whisper transcription",
+    };
+  }
+
   function shouldShowCudaRuntimeWarning({ platform, gpuInfo, cudaInfo, distributionMode = null }) {
     if ((distributionMode && distributionMode.isStoreBuild === true) || (cudaInfo && cudaInfo.windowsCudaMode === 'system')) {
       return false;
@@ -149,8 +172,16 @@
     if (!gpuInfo || !gpuInfo.hasGPU) {
       return false;
     }
-    return cudaInfo.repairRecommendedAfterQuit === true
-      || (cudaInfo.deviceAvailable && cudaInfo.runtimeLoadable === false);
+    const statusCode = String(cudaInfo.statusCode || '').trim();
+    if (cudaInfo.repairRecommendedAfterQuit === true || statusCode === 'unsupportedRuntimeMajor') {
+      return true;
+    }
+    // Opt-in managed CUDA is not installed yet on a fresh direct install; avoid
+    // flashing a "runtime issue" warning alongside the Home setup CTA.
+    if (cudaInfo.managedRuntimePresent === false) {
+      return false;
+    }
+    return Boolean(cudaInfo.deviceAvailable && cudaInfo.runtimeLoadable === false);
   }
 
   return {
@@ -169,6 +200,7 @@
     shouldShowGpuInstallOrRepairButton,
     shouldUseGpuRepairButton,
     shouldShowGpuHomeCta,
+    buildGpuHomeCtaCopy,
     shouldShowCudaRuntimeWarning,
   };
 }));
