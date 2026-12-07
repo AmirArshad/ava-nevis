@@ -57,7 +57,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
   1. Inspect latest qualified `ggml-org/llama.cpp` release (`b13007` or newer): verify macOS arm64 Metal, Windows x64 CUDA 12.4 + CUDA 13.5, and Ubuntu/Linux x64 CUDA 12.8 + CUDA 13.5 archives, licenses, and extracted `.so`/`.dll` lists.
   2. Check `ctranslate2 4.9.2` compatibility with refreshed `nvidia-cublas-cu12 12.9.3.13` / `nvidia-cudnn-cu12` (direct-download builds) and check whether upstream `ctranslate2` supports CUDA 13 ABI.
   3. Test `onnxruntime-gpu 1.32.0` (Windows/Linux Parakeet, verifying Windows ETW telemetry opt-out) and `parakeet-mlx 0.8.0` (macOS arm64 Parakeet) before regenerating `build/parakeet/*.lock.json`.
-  4. Inspect `ggml-org/Inkling-2-Mini-GGUF` commit `0bdc5806` (bump SHA only if GGUF weights changed). Evaluate `ggml-org/Qwen4-35B-A3B-GGUF`, `ggml-org/Qwen3.8-Flash-Next-GGUF`, and `parakeet-tdt-0.6b-v3` (25 European languages) for license, VRAM fit, and 32k grounded-chat quality.
+  4. Inspect `ggml-org/Inkling-2-Mini-GGUF` commit `0bdc5806` (held; `IQ4_NL` byte-identical). `ggml-org/Qwen4-35B-A3B-GGUF` and `ggml-org/Qwen3.8-Flash-Next-GGUF` remain deferred out of `v0.5.0`; **`parakeet-tdt-0.6b-v3`** (25 European languages) is promoted into `v0.5.0` (Workstream A in [2026-12-05-v0.5.0-release-and-store-plan.md](../superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md)).
 - **Implementation:**
   1. Pin upgraded `llama.cpp` archives (sizes, SHA-256s, Linux extracted file hashes) in `src/ai-addon-state.js` while preserving legacy installed runtime continuity (`b9173`/`b12631`).
   2. Apply only hardware-qualified Parakeet lockfile refreshes and approved model catalog updates; document every accept/defer decision in `docs/development/LOCAL_AI_MODEL_CATALOG.md`.
@@ -66,7 +66,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 
 ---
 
-## Wave 2 — Zero-Nerf Store Mode & Microsoft Store (`MSIX`, Target: January 2027)
+## Wave 2 — Zero-Nerf Store Mode & Microsoft Store (`MSIX`, Re-baselined: Feb–Mar 2027)
 
 ### Task MS-1: Product Support Mailbox Setup (`support@avanevis.com`)
 
