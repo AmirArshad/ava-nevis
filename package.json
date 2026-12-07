@@ -46,7 +46,7 @@
     "marked": "18.4.0"
   },
   "devDependencies": {
-    "electron": "46.0.0-alpha.15",
+    "electron": "46.0.0-alpha.16",
     "electron-builder": "^26.18.0"
   },
   "overrides": {
