@@ -1,0 +1,278 @@
+# AvaNevis v0.5.0 Bundle & Installer Size Audit (Workstream E)
+
+> **Audit Scope & Method:** Audit-only measurement pass on `release/0.5.0` (`package.json` version `0.4.1` prior to the `v0.5.0` version cut). No packaging, runtime, or source files were modified. Every byte count, file count, and SHA-256 digest below was measured directly from `dist/` and `build/resources/` on Linux x86_64, measured from SHA-256-verified pinned Windows/upstream archives, or explicitly cited from [V0_5_QUALIFICATION.md](V0_5_QUALIFICATION.md) and [V0_4_QUALIFICATION.md](V0_4_QUALIFICATION.md).
+
+---
+
+## 1. Cross-Platform Artifact Summary
+
+### 1.1 Platform Installer & Package Overview
+
+| Platform & Channel | Artifact / Target | Exact Size (Bytes) | Human Size | SHA-256 / Entry Count | Evidence Source |
+|---|---|---:|---|---|---|
+| **Linux Direct (`AppImage`)** | `dist/AvaNevis-Setup-0.4.1.AppImage` | `393,175,710` | `374.96 MiB` (`393.18 MB`) | `42c047e6d2113bcecf1604f2c126d7797647e43b5f16e44aaecff0359ea35743` | Measured (`dist/`) |
+| **Linux Direct (`pacman`)** | `dist/AvaNevis-Setup-0.4.1.pkg.tar.zst` | `355,224,991` | `338.77 MiB` (`355.22 MB`) | `5efa87843554a9fe20c884155ea06f14d5d7c55b66a62ecdf8aad6186ac7fa76` | Measured (`dist/`) |
+| **Linux Direct (`deb`)** | `dist/AvaNevis-Setup-0.4.1.deb` | `292,294,576` | `278.75 MiB` (`292.29 MB`) | `146c0535d71a6cbd329f613288e5119fd79931c1f2b9c5aed9a3a8cee258a005` | Measured (`dist/`) |
+| **Linux Updater Metadata** | `dist/latest-linux.yml` | `698` | `698 B` | `993a2d4be4f5453689f6e50a21be7b653d58dcadef73109e3572816a8e32f760` | Measured (`dist/`) |
+| **Linux Unpacked Tree** | `dist/linux-unpacked/` | `1,155,472,617` | `1,101.94 MiB` (`1,155.47 MB`) | `9,229` regular files, `1,048` symlinks, `779` dirs | Measured (`dist/`) |
+| **Windows Direct (`NSIS`)** | `dist/AvaNevis-Setup-0.4.1.exe` | `272,188,943` | `259.58 MiB` (`272.19 MB`) | `7f64d6a3e46d33e52b0b1721037f9b71d4c5c0f41166ac41a559d5280e7ba55c` | Cited ([V0_5_QUALIFICATION.md](V0_5_QUALIFICATION.md)) |
+| **Windows Store (`MSIX`)** | `dist/msix/AvaNevis-Store-0.4.1-x64.msix` *(S1-A CUDA 13.5, `--test-identity`)* | `891,271,536` | `849.98 MiB` (`891.27 MB`) | `2d192a6957fe31e91e050ab959ffdac301674d401f801808eae686488b0e60e1` (`11,656` zip entries) | Cited ([V0_5_QUALIFICATION.md](V0_5_QUALIFICATION.md)) |
+| **macOS DMG (post-Pyannote `v0.5.0`)** | **Pending Session 6 (macOS `arm64` host)** | *Pending* | *Pending* | Historical pre-Pyannote `v0.3.2` `.dmg` was `946M` (`946 MB` in `V0_4_QUALIFICATION.md`); **not** a `v0.5.0` measurement | Historical-only ([V0_4_QUALIFICATION.md](V0_4_QUALIFICATION.md)) |
+
+---
+
+### 1.2 Linux Unpacked Tree Breakdown (`dist/linux-unpacked/`)
+
+Total `dist/linux-unpacked/`: **`1,155,472,617` bytes** (`9,229` regular files, `1,048` symlinks, `779` directories).  
+Prepared `build/resources/` before packing: **`850,631,721` bytes** (`9,098` regular files, `1,048` symlinks).
+
+#### A. Top-Level `dist/linux-unpacked/` & Electron Runtime (`293,151,355` B across `23` files)
+
+| Entry | Exact Bytes | Share of Unpacked | Count |
+|---|---:|---:|---|
+| `resources/` | `862,321,262` | `74.63%` | `9,206` files, `1,048` symlinks |
+| `avanevis` (Electron binary) | `248,560,968` | `21.51%` | `1` file |
+| `resources.pak` | `13,289,880` | `1.15%` | `1` file |
+| `icudtl.dat` | `10,686,384` | `0.92%` | `1` file |
+| `LICENSES.chromium.html` | `5,813,468` | `0.50%` | `1` file |
+| `libvk_swiftshader.so` | `4,272,504` | `0.37%` | `1` file |
+| `libffmpeg.so` | `2,821,696` | `0.24%` | `1` file |
+| `libvulkan.so.1` | `2,529,984` | `0.22%` | `1` file |
+| `chrome_crashpad_handler` | `1,748,760` | `0.15%` | `1` file |
+| `locales/` | `881,670` | `0.08%` | `8` files |
+| `chrome_200_percent.pak` | `873,850` | `0.08%` | `1` file |
+| `v8_context_snapshot.bin` | `736,456` | `0.06%` | `1` file |
+| `chrome_100_percent.pak` | `543,756` | `0.05%` | `1` file |
+| `snapshot_blob.bin` | `359,672` | `0.03%` | `1` file |
+| `chrome-sandbox` | `31,104` | `<0.01%` | `1` file |
+| `LICENSE.electron.txt` | `1,096` | `<0.01%` | `1` file |
+| `vk_swiftshader_icd.json` | `107` | `<0.01%` | `1` file |
+
+#### B. `dist/linux-unpacked/resources/` Breakdown (`862,321,262` B)
+
+| Resource Subtree | Exact Bytes | Share of `resources/` | File / Symlink Count | Notes |
+|---|---:|---:|---|---|
+| `resources/python/` | `712,050,984` | `82.57%` | `9,081` files, `1,048` symlinks | Bundled CPython `3.13.18` + `site-packages` (details below) |
+| `resources/bin/` | `90,214,151` | `10.46%` | `3` files | `speakrs-cli` (`89,758,568` B stripped PIE ELF), `speakrs-two-speaker-16k.wav` (`455,230` B), `speakrs-integrity.json` (`353` B) |
+| `resources/ffmpeg/` | `48,299,480` | `5.60%` | `1` file | Static stripped `ffmpeg` (`n8.1.2-2` x64 ELF) |
+| `resources/app.asar` | `9,980,399` | `1.16%` | `1` archive (`417` inner files) | App JS/HTML/CSS, `node_modules`, `build/parakeet/*.lock.json`, `legal/` |
+| `resources/backend/` | `1,322,304` | `0.15%` | `94` files | Python backend (`audio/` `464,115` B, `transcription/` `222,063` B, `summaries/` `165,044` B, `history_qa/` `120,724` B, `meeting_manager.py` `80,497` B, `search/` `72,460` B, `diarization/` `64,101` B, `meetings/` `55,402` B, plus `3` `test_*.py` files totaling `24,855` B) |
+| `resources/icon.ico` | `361,102` | `0.04%` | `1` file | App icon |
+| `resources/legal/` | `71,646` | `0.01%` | `13` files | `THIRD_PARTY_NOTICES.md`, `FFMPEG-COMPLIANCE.json`, `PYTHON-BUNDLED-PACKAGES.md`, `speakrs-model-pack/` |
+| Tray icons & manifests | `21,196` | `<0.01%` | `12` files | `iconTrayLinux*.png` (`15,823` B), `requirements-linux*.txt` (`2,216` B), `recording-overlay.png` (`737` B), `iconTemplate*`/`iconRecording*` (`2,078` B), `apparmor-profile` (`229` B), `app-update.yml` (`110` B), `package-type` (`3` B) |
+
+#### C. `resources/app.asar` Internal Breakdown (`9,871,159` B raw across `417` files via `@electron/asar`)
+
+| Path inside `app.asar` | Raw Bytes | Files | Details |
+|---|---:|---:|---|
+| `node_modules/` | `4,461,422` | `306` | `dompurify` (`1,574,178` B, `22` files), `js-yaml` (`951,248` B, `35` files), `marked` (`608,922` B, `10` files), `electron-updater` (`554,673` B, `66` files), `builder-util-runtime` (`170,683` B, `30` files), `argparse` (`162,580` B, `5` files), `adm-zip` (`137,560` B, `18` files), remaining `13` transitive modules (`301,578` B) |
+| `build/` | `2,724,291` | `3` | `build/parakeet/macos-metal.lock.json` (`1,387,438` B), `windows-cuda.lock.json` (`674,897` B), `linux-cuda.lock.json` (`661,956` B) |
+| `src/` | `2,614,723` | `96` | Main, preload, renderer, and AI add-on JS/HTML/CSS |
+| `legal/` | `56,564` | `10` | License & compliance texts |
+| `THIRD_PARTY_NOTICES.md` | `13,317` | `1` | Third-party notices |
+| `package.json` | `842` | `1` | App manifest |
+
+#### D. `resources/python/` Internal Breakdown (`712,050,984` B; `9,081` files, `1,048` symlinks)
+
+- **Top-level layout:**
+  - `lib/`: `626,678,054` B (`6,958` files, `3` symlinks)
+  - `bin/`: `81,315,996` B (`25` files, `5` symlinks) — `bin/python3.13` alone is **`81,307,760` B** (`with debug_info, not stripped`)
+  - `share/`: `2,226,608` B (`1,834` files, `1,040` symlinks — `terminfo` database)
+  - `include/`: `1,830,326` B (`264` files — CPython headers)
+- **Inside `python/lib/`:**
+  - `lib/libpython3.13.so.1.0`: **`147,144,400` B** (`with debug_info, not stripped`)
+  - `lib/python3.13/` excluding `site-packages` (stdlib): `19,690,664` B (`851` files) — largest dirs: `lib-dynload/` (`3,157,169` B), `__pycache__/` (`2,781,225` B), `encodings/` (`1,476,503` B), `idlelib/` (`1,156,339` B), `email/` (`614,935` B), `pydoc_data/` (`579,685` B), `asyncio/` (`524,813` B), `logging/` (`396,177` B), `http/` (`393,672` B)
+  - Tcl/Tk libraries in `lib/` (`libtcl9tk9.0.so` `3,139,248` B, `libtcl9.0.so` `2,359,720` B, `tcl9.0/` `1,878,024` B, `tk9.0/` `817,569` B, `itcl4.3.8/` `344,469` B, `tcl9/` `339,894` B, `thread3.0.6/` `130,235` B): `9,009,159` B (`196` files)
+  - `lib/libpython3.so`: `10,785` B; `lib/pkgconfig/`: `610` B (`2` files, `2` symlinks)
+- **Inside `python/lib/python3.13/site-packages/` (`450,822,436` B, `5,907` files; `pip` and `ensurepip` absent):**
+  - `av.libs/`: `105,379,294` B (`30` files) — bundled shared libs for PyAV (`libx265` `20,686,929` B, `libavcodec` `19,090,977` B, `libSvtAv1Enc` `7,559,161` B, `libxcb*` across 4 X11 libs totaling `25,197,748` B, `libavfilter` `5,474,729` B, `libavformat` `2,988,857` B, etc.)
+  - `ctranslate2.libs/`: `86,656,610` B (`2` files) — `libctranslate2` (`84,541,753` B) + `libgomp` (`2,114,857` B)
+  - `onnxruntime/`: `79,890,746` B (`624` files) — `capi/` (`71,688,315` B: `onnxruntime_pybind11_state` `36,644,168` B + `libonnxruntime.so.1.32.0` `34,824,680` B + `libonnxruntime_providers_shared.so` `14,632` B), `transformers/` (`4,847,664` B, `314` files), `quantization/` (`1,694,426` B, `118` files), `tools/` (`1,244,988` B, `157` files)
+  - `numpy/`: `40,574,229` B (`1,309` files) + `numpy.libs/`: `23,848,649` B (`1` file)
+  - `av/`: `32,374,215` B (`279` files)
+  - `tokenizers/`: `11,609,229` B (`43` files)
+  - `hf_xet/`: `11,426,144` B (`3` files)
+  - `pygments/`: `8,494,046` B (`686` files)
+  - `huggingface_hub/`: `6,633,084` B (`373` files)
+  - `setuptools/`: `5,841,100` B (`566` files; `+59,808` B `.dist-info`)
+  - `pydantic_core/`: `5,447,628` B (`8` files) + `pydantic/`: `3,782,705` B (`214` files)
+  - `yaml/`: `3,264,172` B (`35` files)
+  - `ctranslate2/`: `2,693,361` B (`55` files)
+  - `rich/`: `2,561,156` B (`201` files); `google/`: `2,413,664` B (`117` files); `fsspec/`: `1,809,538` B (`116` files); `faster_whisper/`: `1,482,647` B (`19` files); `filelock/`: `1,440,724` B (`141` files); `anyio/`: `1,304,440` B (`93` files); `packaging/`: `1,050,674` B (`45` files); `typer/`: `974,981` B (`72` files); `click/`: `951,933` B (`35` files); `cffi/`: `809,869` B (`44` files)
+- **Cross-cutting overhead inside Linux `resources/python/`:**
+  - `__pycache__/` bytecode across `python/`: **`43,933,778` B** (`2,532` files)
+  - `site-packages` `test`/`tests`/`testing` directories: **`15,337,852` B**
+
+#### E. Flatpak Staging Implications (`Phase 5B` of [v0.5.0 Plan](../superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md))
+
+1. **BaseApp & SDK Deduplication (`~293.15 MB` uncompressed):** Using the Freedesktop SDK + `org.electronjs.Electron2.BaseApp` moves the Chromium/Electron runtime (`avanevis`, `resources.pak`, `icudtl.dat`, SwiftShader/Vulkan, `locales/`, `v8_context_snapshot.bin` = `293,151,355` B in `dist/linux-unpacked/`) out of the app-specific Flatpak OSTree layer into the shared runtime/BaseApp.
+2. **FFmpeg Extension (`48.30 MB` saved):** Phase 5B specifies `org.freedesktop.Platform.ffmpeg-full` (or pinned source build) in place of the bundled `resources/ffmpeg/ffmpeg` (`48,299,480` B) binary.
+3. **Offline Build vs Runtime Weight Downloads (`FLATPAK_ID` store mode):** Setting `distributionMode = 'store'` when `FLATPAK_ID` is present sets `allowsRuntimeCodeDownload = false` and `allowsSelfUpdate = false`. All npm dependencies (`flatpak-node-generator`), Python 3.13 + wheels (`flatpak-pip-generator`, Pyannote absent), and Rust crates (`flatpak-cargo-generator`) must be pinned offline at build time, while model weights (Whisper, Speakrs `67f963b`, Parakeet `.onnx`, `.gguf`) download at runtime via `--share=network` into XDG persistent storage.
+4. **Non-NVIDIA Runtime Bundling vs GPU Sandbox Gate (`LNX-3`):** Under no-runtime-code-download rules, enabling Parakeet and Summaries & Chat (`llama.cpp`) inside Flatpak requires bundling the non-NVIDIA Python Parakeet runtime (`~327.7 MB` estimated in the v0.5.0 plan) and trimmed `llama.cpp` binaries (`~150–305 MB` Linux CUDA builds without `cudart`) inside `/app`, unless `LNX-3` sandbox testing proves host NVIDIA CUDA/cuDNN cannot be reached reliably from inside the Flatpak sandbox (in which case GPU add-on behavior is documented/gated honestly at `LNX-3`).
+
+---
+
+### 1.3 Windows Direct NSIS & Store MSIX Staging
+
+#### A. Verified Windows Host Measurements (Cited from [V0_5_QUALIFICATION.md](V0_5_QUALIFICATION.md))
+
+- **Direct NSIS installer (`dist/AvaNevis-Setup-0.4.1.exe`):** `272,188,943` B (SHA-256 `7f64d6a3e46d33e52b0b1721037f9b71d4c5c0f41166ac41a559d5280e7ba55c`).
+- **Store MSIX (`dist/msix/AvaNevis-Store-0.4.1-x64.msix`, `--test-identity`, S1-A CUDA 13.5):** `891,271,536` B / `11,656` zip entries (SHA-256 `2d192a6957fe31e91e050ab959ffdac301674d401f801808eae686488b0e60e1`).
+- **Bundled `speakrs-cli.exe`:** `90,031,616` B (SHA-256 `f4f32624c7cbb1e7cff2e2e9b94fde73c19cc55196a6722838cc27324d91b4fb`); `speakrs-two-speaker-16k.wav`: `455,230` B.
+- **Direct NSIS `ctranslate2/cudnn64_9.dll`:** `266,288` B (SHA-256 `9edbcdff73b0af070eb160b2ce66e59feca04aa017351d8eedcc5e8e149967d2`; retained in Direct NSIS, pruned in Store MSIX by `scripts/build-msix.js`).
+- **Staged Store Parakeet non-NVIDIA runtime:** `487,046,730` B / `3,181` files.
+- **Staged Store trimmed `llama.cpp b13023` CUDA 13.5:** `279,247,645` B / `27` files.
+
+#### B. Pinned `pythonWin` & `ffmpegWin` Archive Inspection (`build/download-manifest.js`)
+
+Both archives were downloaded to a temporary audit directory, verified against `build/download-manifest.js` SHA-256 pins, inspected, and deleted after measurement:
+
+1. **`pythonWin` (`cpython-3.13.18+20261201-x86_64-pc-windows-msvc-install_only.tar.gz`):**
+   - Archive size: **`48,616,498` B** | Verified SHA-256: `f8d22ea1ca7274e0f48910911c0082b5b0562b1dd254d1aafa56887a2b4eee10`
+   - Total raw extracted tree: **`153,353,676` B** across **`3,427` files**
+   - Top-level breakdown: `DLLs/` (`78,890,832` B, `74` files), `Lib/` (`38,047,675` B, `1,805` files), `python313.pdb` (`19,296,256` B), `tcl/` (`6,925,566` B, `1,270` files), `python313.dll` (`6,158,336` B), `include/` (`1,793,800` B, `264` files), `libs/` (`563,604` B, `2` files), `pythonw.pdb` (`561,152` B), `python.pdb` (`552,960` B), `python3.pdb` (`126,976` B), `vcruntime140.dll` (`124,544` B), `python.exe` (`91,648` B), `pythonw.exe` (`90,112` B), `python3.dll` (`58,368` B), `vcruntime140_1.dll` (`49,792` B), `LICENSE.txt` (`22,055` B).
+   - **Pre-build pruning already performed by `build/prepare-resources.js`:** `Lib/test`, `Lib/idlelib`, `Lib/turtledemo` (`1,219,590` B, `112` files) + `Lib/ensurepip` (`1,960,101` B, `4` files) + `Lib/site-packages/pip*` (`11,668,186` B, `957` files) = **`14,847,877` B** (`1,073` files) removed before installing `requirements-windows-build.txt`. Remaining post-prune base Python (prior to `requirements-windows-build.txt`): **`138,505,799` B** (`2,354` files).
+   - **Major unpruned overhead inside `pythonWin`:**
+     - **`.pdb` debug symbol files (`41` files total):** **`89,542,656` B** (`58.39%` of raw `pythonWin`, `64.65%` of post-prune base Python) — led by `DLLs/libcrypto-3-x64.pdb` (`22,704,128` B), `python313.pdb` (`19,296,256` B), `DLLs/libssl-3-x64.pdb` (`5,320,704` B), `DLLs/sqlite3.pdb` (`5,296,128` B), `Lib/venv/scripts/nt/venvwlauncher.pdb` (`3,960,832` B), `Lib/venv/scripts/nt/venvlauncher.pdb` (`3,944,448` B), `DLLs/_testcapi.pdb` (`1,839,104` B), `DLLs/_decimal.pdb` (`1,642,496` B), `DLLs/_lzma.pdb` (`1,478,656` B), `DLLs/_ssl.pdb` (`1,355,776` B), `DLLs/_ctypes.pdb` (`1,273,856` B), `DLLs/pyexpat.pdb` (`1,273,856` B).
+     - **`tcl/` + `tk86t.dll` + `tcl86t.dll` + `_tkinter.pyd` + `Lib/tkinter` + `Lib/turtle.py` + `Lib/idlelib`:** `13,111,425` B (`1,314` files) total in archive (`11,955,086` B remaining after `idlelib` is pruned).
+     - **`Lib/venv/` (excluding the 2 `.pdb` files above):** `524,730` B (`10` files, including `venvlauncher.exe` and `venvwlauncher.exe`).
+     - **`include/` + `libs/` + `Lib/pydoc_data/` + `Lib/__pycache__/`:** `1,793,800` + `563,604` + `579,685` + `2,612,498` = `5,549,587` B.
+
+2. **`ffmpegWin` (`ffmpeg-8.1.2-essentials_build.zip`):**
+   - Archive size: **`109,728,040` B** | Verified SHA-256: `db580001caa24ac104c8cb856cd113a87b0a443f7bdf47d8c12b1d740584a2ec`
+   - Full archive uncompressed: `318,594,126` B (`45` files).
+   - **Staged subset (`build/prepare-resources.js`):** copies only `bin/ffmpeg.exe` (**`101,897,728` B** uncompressed; `35,710,575` B deflate-compressed in upstream zip) and `LICENSE` (`35,147` B); `ffplay.exe` (`103,382,528` B), `ffprobe.exe` (`101,692,928` B), `doc/`, and `presets/` are already discarded during resource preparation.
+
+#### C. Parakeet Non-NVIDIA Windows Wheels (`build/parakeet/windows-cuda.lock.json`)
+
+Per `build/parakeet/windows-cuda.lock.json` (`18` wheels total: `7` `nvidia-*` CUDA/cuDNN wheels excluded for Store bundling, `11` non-NVIDIA wheels retained under `resources/runtimes/parakeet/`):
+
+| # | Wheel Filename | `.whl` Compressed (B) | Extracted Uncompressed (B) | Files | Verified SHA-256 |
+|---:|---|---:|---:|---:|---|
+| 1 | `onnxruntime_gpu-1.23.2-cp313-cp313-win_amd64.whl` | `244,507,535` | `406,205,176` | `323` | `7f1b3f49e5e126b99e23ec86b4203db41c2a911f6165f7624f2bc8267aaca767` |
+| 2 | `numpy-2.5.5-cp313-cp313-win_amd64.whl` | `12,573,354` | `41,953,406` | `945` | `e0608d1585557b68dcb6a70a41654f7536567960afad79d91752d2863b242b68` |
+| 3 | `sympy-1.14.0-py3-none-any.whl` | `6,299,353` | `26,841,861` | `1,570` | `e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5` |
+| 4 | `onnx_asr-0.12.0-py3-none-any.whl` | `3,980,006` | `7,014,532` | `59` | `5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a` |
+| 5 | `mpmath-1.3.0-py3-none-any.whl` | `536,198` | `1,950,197` | `92` | `a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c` |
+| 6 | `protobuf-7.36.2-cp310-abi3-win_amd64.whl` | `456,514` | `1,711,365` | `63` | `a300819d441e078a5608c0d3c709796bb548136058fda017ae51d425b44fd353` |
+| 7 | `packaging-26.4-py3-none-any.whl` | `140,049` | `533,676` | `29` | `81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2` |
+| 8 | `pyreadline3-3.5.4-py3-none-any.whl` | `83,178` | `298,826` | `50` | `eaf8e6cc3c49bcccf145fc6067ba8643d1df34d604a1ec0eccbf7a18e6d3fae6` |
+| 9 | `humanfriendly-10.0-py2.py3-none-any.whl` | `86,794` | `298,660` | `22` | `1697e1a8a8f550fd43c2865cd84542fc175a61dcb779b6fee18cf6b6ccba1477` |
+| 10 | `coloredlogs-15.0.1-py2.py3-none-any.whl` | `46,018` | `151,043` | `14` | `612ee75c546f53e92e70049c9dbfcc18c935a2b9a53b66085ce9ef6a6e5c0934` |
+| 11 | `flatbuffers-25.12.19-py2.py3-none-any.whl` | `26,661` | `87,988` | `14` | `7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4` |
+| **Total** | **11 non-NVIDIA wheels** | **`268,735,660`** | **`487,046,730`** | **`3,181`** | Exact match to `V0_5_QUALIFICATION.md` (`487,046,730` B / `3,181` files) |
+
+**Internal Subtree Audit & Runtime Import Classification (`backend/transcription/parakeet_*.py` & `onnx_asr`):**
+
+`backend/transcription/parakeet_transcriber.py`, `parakeet_onnx.py`, and `parakeet_bootstrap.py` import only `onnxruntime`, `onnx_asr`, and `numpy`, using `CUDAExecutionProvider` exclusively (`onnx_asr.load_vad('silero', providers=['CUDAExecutionProvider'])` and `onnx_asr.load_model('nemo-parakeet-tdt-0.6b-v2', providers=['CUDAExecutionProvider'])`). Inspecting every `.py` file inside `onnx_asr-0.12.0` and core `onnxruntime/*.py` shows:
+
+| Package / Subtree | Uncompressed (B) | Wheel Deflate (B) | Files | Classification | Rationale from Actual Imports |
+|---|---:|---:|---:|---|---|
+| `onnxruntime/capi/onnxruntime_providers_cuda.dll` | `366,219,320` | `230,701,447` | `1` | **Required (GPU)** | Provides `CUDAExecutionProvider` (90.16% of `onnxruntime-gpu`); links user CUDA 12 + cuDNN 9 at runtime |
+| `onnxruntime/capi/onnxruntime_pybind11_state.pyd` | `19,462,216` | `6,807,863` | `1` | **Required** | Core Python C++ binding imported by `onnxruntime.capi._pybind_state` |
+| `onnxruntime/capi/onnxruntime.dll` | `15,551,008` | `5,744,434` | `1` | **Required** | Core ONNX Runtime engine |
+| `onnxruntime/capi/onnxruntime_providers_shared.dll` | `22,088` | `12,553` | `1` | **Required (GPU)** | Shared provider interface used by `onnxruntime_providers_cuda.dll` |
+| `onnxruntime/capi/onnxruntime_providers_tensorrt.dll` | `849,976` | `323,340` | `1` | **Potentially Trimmable** | Only referenced by `TensorrtExecutionProvider` in `onnxruntime_inference_collection.py`; AvaNevis never enables TensorRT |
+| `onnxruntime/transformers/` | `2,380,914` | `504,929` | `156` | **Potentially Trimmable** | Only referenced lazily at `onnxruntime/__init__.py:246` inside `get_device_info` (`try/except`) |
+| `onnxruntime/quantization/` | `741,456` | `163,918` | `58` | **Potentially Trimmable** | Zero imports from `onnxruntime/__init__.py`, `onnxruntime/capi/`, or `onnx_asr` |
+| `onnxruntime/tools/` | `499,408` | `114,672` | `79` | **Potentially Trimmable** | Zero imports from `onnxruntime/__init__.py`, `onnxruntime/capi/`, or `onnx_asr` |
+| `onnxruntime` tests / `.h` / `.hpp` / `.pyi` / `.lib` / `.pdb` | `0` | `0` | `0` | *(Already absent)* | Not shipped in `onnxruntime_gpu-1.23.2` wheel |
+| `sympy/` + `mpmath/` | `28,792,058` | `6,835,551` *(whl)* | `1,662` | **Potentially Trimmable** *(verify metadata)* | Declared in `onnxruntime_gpu` `Requires-Dist` for ONNX `training`/`dynamo` export; zero runtime imports in core `onnxruntime/*.py` or `onnx_asr`. Note `sympy/tests` (`9,716,717` B, `690` files) + `mpmath/tests` (`435,217` B, `36` files) alone are `10,151,934` B |
+| `coloredlogs` + `humanfriendly` + `pyreadline3` | `748,529` | `215,990` *(whl)* | `86` | **Potentially Trimmable** *(verify metadata)* | Zero imports in core `onnxruntime/*.py` or `onnx_asr` |
+| `numpy/tests/` | `7,208,922` | — | `505` | **Trimmable (Dead test suite)** | Unit tests only; never imported at runtime |
+| `numpy` headers/stubs/docs (`.h`/`.hpp`/`.pxd`/`.pyi`/`.lib`/`.a`/`.md`/`.rst`) | `2,939,605` | — | `341` | **Trimmable (Build/type metadata)** | C-API headers/stubs (`numpy/__init__.pyi` `293,248` B, `numpy/typing/` `731,419` B, etc.) |
+| `numpy` runtime (`numpy.libs/` `21,164,624` B + `numpy/_core` + `numpy/lib`, etc.) | `~31,804,879` | — | `99`+ | **Required** | Required by `onnx_asr` and `onnxruntime` |
+| `onnx_asr/preprocessors/` (`34` files) | `6,890,974` | — | `34` | **Partially Trimmable** | Bundles `.onnx` graphs for `kaldi` (`1,236,996` B), `whisper` (`1,636,551` B), `gigaam` (`1,252,404` B), `wespeaker` (`89,222` B), and resamplers alongside `nemo128`/`nemo80` (`2,559,528` B) |
+
+*(Note: Store-mode `verifyBundledParakeetRuntimeDir` checks non-symlink containment and `cp313` ABI rather than `windows-cuda.lock.json` file-by-file inventory, so any Store-only build-time pruning of `resources/runtimes/parakeet` would be isolated from direct-mode `verifyRuntimeTree`.)*
+
+---
+
+#### D. `llama.cpp b13023` Windows CUDA `13.5` vs `12.4` Full File & Trimming Audit
+
+Both official `ggml-org/llama.cpp` `b13023` archives (`53` files each) were downloaded, SHA-256 verified against `src/ai-addon-state.js`, and every file inspected:
+
+- **`llama-b13023-bin-win-cuda-13.5-x64.zip`:** `234,970,348` B archive (SHA-256 `ecf64a108432d582b4a448455a3e26db29e05a31391337c9b7c094dfa00f48cf`), `293,111,581` B uncompressed (`53` files).
+- **`llama-b13023-bin-win-cuda-12.4-x64.zip`:** `375,825,095` B archive (SHA-256 `78a501b5dd5603aaa9228e50e91d18124e1ddd4f66525d9f7743e22cba670296`), `877,344,029` B uncompressed (`53` files).
+
+**Exact 27-File Store Trimming Set (Measured Across Both Archives):**
+
+| # | File | CUDA 13.5 Uncomp (B) | CUDA 12.4 Uncomp (B) | Upstream ZIP Comp (B) | SHA-256 Match Across `13.5` & `12.4`? |
+|---:|---|---:|---:|---:|---|
+| 1 | `ggml-cuda.dll` | `225,788,928` | `810,021,376` | `208,554,933` (`13.5`) / `349,409,680` (`12.4`) | **No** (`c61f5056b62e...` vs `b7e1e3eb7b6f...`) |
+| 2 | `llama-server-impl.dll` | `10,164,224` | `10,164,224` | `5,339,466` | **Yes** (`ab921d68a2a8...`) |
+| 3 | `llama-common.dll` | `8,869,888` | `8,869,888` | `2,946,123` | **Yes** (`2962508fc866...`) |
+| 4 | `llama.dll` | `4,301,824` | `4,301,824` | `1,622,425` | **Yes** (`fb9f369a1bcc...`) |
+| 5 | `llama-cli-impl.dll` | `3,458,048` | `3,458,048` | `1,371,469` | **Yes** (`3054a500d3db...`) |
+| 6 | `mtmd.dll` | `3,096,064` | `3,096,064` | `1,060,567` | **Yes** (`4c76d5e8d22f...`) |
+| 7 | `ggml-cpu-sapphirerapids.dll` | `2,004,480` | `2,004,480` | `728,032` | **Yes** (`614b5b9cde77...`) |
+| 8 | `ggml-cpu-cannonlake.dll` | `1,747,456` | `1,747,456` | `648,316` | **Yes** (`82f185836726...`) |
+| 9 | `ggml-cpu-skylakex.dll` | `1,738,752` | `1,738,752` | `644,074` | **Yes** (`ed324b4d28c7...`) |
+| 10 | `ggml-cpu-zen4.dll` | `1,734,656` | `1,734,656` | `645,372` | **Yes** (`f3c6418cbad2...`) |
+| 11 | `ggml-cpu-cooperlake.dll` | `1,725,952` | `1,725,952` | `640,615` | **Yes** (`bcd423bd7ac3...`) |
+| 12 | `ggml-cpu-icelake.dll` | `1,724,928` | `1,724,928` | `642,313` | **Yes** (`c54c63fdf2cc...`) |
+| 13 | `ggml-cpu-cascadelake.dll` | `1,716,736` | `1,716,736` | `637,885` | **Yes** (`568642a6f897...`) |
+| 14 | `ggml-cpu-haswell.dll` | `1,518,080` | `1,518,080` | `581,073` | **Yes** (`628c377f96f6...`) |
+| 15 | `ggml-cpu-alderlake.dll` | `1,511,936` | `1,511,936` | `579,048` | **Yes** (`7ff0f622aec2...`) |
+| 16 | `ggml-cpu-ivybridge.dll` | `1,383,936` | `1,383,936` | `506,426` | **Yes** (`cb1a287fd9d9...`) |
+| 17 | `ggml-cpu-piledriver.dll` | `1,378,816` | `1,378,816` | `505,055` | **Yes** (`cdd9fc132df2...`) |
+| 18 | `ggml-cpu-sandybridge.dll` | `1,355,264` | `1,355,264` | `500,447` | **Yes** (`ba9cbacb755e...`) |
+| 19 | `ggml-cpu-sse42.dll` | `977,408` | `977,408` | `377,472` | **Yes** (`4892d919d1b6...`) |
+| 20 | `ggml-cpu-x64.dll` | `970,240` | `970,240` | `369,562` | **Yes** (`213bcf70e7b5...`) |
+| 21 | `ggml-base.dll` | `856,064` | `856,064` | `339,104` | **Yes** (`136cd43f8699...`) |
+| 22 | `libomp.dll` | `856,064` | `856,064` | `385,498` | **Yes** (`1e4222f195d8...`) |
+| 23 | `ggml-rpc.dll` | `249,344` | `249,344` | `98,032` | **Yes** (`f08788327613...`) |
+| 24 | `ggml.dll` | `78,848` | `78,848` | `31,417` | **Yes** (`00683cb1893c...`) |
+| 25 | `LICENSE-LLVM-OpenMP` | `19,741` | `19,741` | `5,962` | **Yes** (`fdad1758a9e1...`) |
+| 26 | `llama-server.exe` | `10,240` | `10,240` | `3,807` | **Yes** (`fb6373f102b4...`) |
+| 27 | `llama-cli.exe` | `9,728` | `9,728` | `3,793` | **Yes** (`521d61344338...`) |
+| — | **26 shared non-CUDA files subtotal** | **`53,458,717`** | **`53,458,717`** | **`21,213,353`** | **`26/26` byte-identical** *(incl. `14` `ggml-cpu-*.dll` = `21,488,640` B)* |
+| — | **Store 27-file total** | **`279,247,645`** | **`863,480,093`** | **`229,768,286` (`13.5`) / `370,623,033` (`12.4`)** | Exact match to `V0_5_QUALIFICATION.md` (`279,247,645` B for `13.5`) |
+
+- **Pruned 26 files (`13,863,936` B uncompressed / `5,193,296` B upstream ZIP compressed in both archives, byte-identical across both):** `llama-connect.exe` (`11,804,160` B), `llama-bench-impl.dll` (`408,576` B), `llama-imatrix.exe` (`256,512` B), `llama-perplexity-impl.dll` (`198,656` B), `llama-quantize-impl.dll` (`166,912` B), `llama-completion-impl.dll` (`142,848` B), `ggml-rpc-server.exe` (`121,344` B), `llama.exe` (`105,984` B), `llama-mtmd-cli.exe` (`98,304` B), `llama-batched-bench-impl.dll` (`62,976` B), `llama-gguf-split.exe` (`61,952` B), `llama-tokenize.exe` (`60,416` B), `llama-mtmd-debug.exe` (`57,344` B), `llama-tts.exe` (`49,664` B), `llama-fit-params-impl.dll` (`48,640` B), `llama-results.exe` (`48,128` B), `llama-gemma3-cli.exe` / `llama-llava-cli.exe` / `llama-minicpmv-cli.exe` / `llama-qwen2vl-cli.exe` (`27,648` B each), and `6` thin `.exe` wrappers (`9,728–10,240` B each).
+
+---
+
+## 2. Decision S1 Byte-Cost Matrix (`llama.cpp` CUDA-Major MSIX Bundling)
+
+All compression numbers below were measured directly on the actual extracted `b13023` binaries using `zlib` deflate level 6 (`wbits=-15`, matching standard ZIP / MSIX `makeappx` compression) plus exact ZIP header framing (`30 + nameLen` local + `46 + nameLen` central dir + `22` EOCD):
+
+| Option | Layout | Files | Uncompressed (B / MiB / MB) | Raw Deflate L6 (B / MiB) | ZIP L6 w/ Headers (B / MiB) | Upstream ZIP Comp Sum (B) | Est. MSIX Total Delta vs `S1-A` (`891.27 MB` baseline) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **S1-A** | Single-major CUDA `13.5` | `27` | `279,247,645` (`266.31 MiB` / `279.25 MB`) | `229,901,134` (`219.25 MiB`) | `229,904,160` (`219.25 MiB`) | `229,768,286` | `0 B` (**`891.27 MB` measured MSIX**) |
+| **S1-B** | Single-major CUDA `12.4` | `27` | `863,480,093` (`823.48 MiB` / `863.48 MB`) | `378,892,154` (`361.34 MiB`) | `378,895,180` (`361.34 MiB`) | `370,623,033` | **`+148.99 MB` (`+142.09 MiB`)** -> `~1.04 GB` MSIX (`+584.23 MB` unpacked) |
+| **S1-C(i)** | Dual separate dirs (`cuda12/` + `cuda13/`) | `54` | `1,142,727,738` (`1,089.79 MiB` / `1,142.73 MB`) | `608,793,288` (`580.59 MiB`) | `608,800,074` (`580.60 MiB`) | `600,391,319` | **`+378.90 MB` (`+361.34 MiB`)** -> `~1.27 GB` MSIX (`+863.48 MB` unpacked) |
+| **S1-C(ii)** | Shared `26` non-CUDA DLLs + dual `ggml-cuda.dll` | `28` | `1,089,269,021` (`1,038.81 MiB` / `1,089.27 MB`) | `587,618,740` (`560.40 MiB`) | `587,621,896` (`560.40 MiB`) | `579,177,966` | **`+357.72 MB` (`+341.15 MiB`)** -> `~1.25 GB` MSIX (`+810.02 MB` unpacked) |
+
+*(Note: `ggml-cuda.dll` for CUDA 12.4 is `810,021,376` B uncompressed but compresses by `55.84%` to `357,717,606` B at deflate L6, whereas CUDA 13.5 `ggml-cuda.dll` is `225,788,928` B uncompressed and compresses by `7.56%` to `208,726,586` B at deflate L6.)*
+
+### Operational Trade-Offs for Maintainer Decision `S1`
+
+1. **Package Size Headroom:** Microsoft Store MSIX allows up to `25 GB`. Even the largest dual option (**S1-C(i)** at `~1.27 GB` MSIX) sits at ~5% of the package ceiling, and **S1-C(ii)** saves only `21.18 MB` compressed (`53.46 MB` uncompressed) compared to **S1-C(i)** because the `26` shared files (`53,458,717` B uncompressed) deflate to just `21,174,548` B (`raw_deflate_L6`).
+2. **CUDA Toolkit Compatibility & First-Time User Friction:**
+   - **S1-A (CUDA 13.5 only):** Matches users installing the current NVIDIA CUDA 13.5 Toolkit for `llama.cpp` + driver-only Speakrs, but fails closed (`MISSING_CUDA_TOOLKIT`) on machines with CUDA 12.x Toolkit installed (including users who already installed CUDA 12.x + cuDNN 9 to satisfy Store Whisper GPU and Store Parakeet GPU!).
+   - **S1-B (CUDA 12.4 only):** Unifies all three Store GPU features (`llama.cpp`, Whisper CUDA via `ctranslate2`, Parakeet GPU via `onnxruntime-gpu`) around a single **CUDA 12 Toolkit** install, at a `+148.99 MB` MSIX download cost (`+584.23 MB` disk unpacked) — at the expense of users who already installed CUDA 13.x Toolkit.
+   - **S1-C(i) vs S1-C(ii) (Dual CUDA 12.4 + 13.5):** Eliminates the Toolkit-major mismatch across both CUDA 12 and CUDA 13 user bases (`~1.25–1.27 GB` MSIX total). **S1-C(i)** keeps `resolveLlamaServerBinary` and `scripts/build-msix.js` clean (two independent subdirectories `cuda12/` and `cuda13/` with zero cross-directory DLL search complexity, and safe even if a future `llama.cpp` release changes any of the 26 core DLLs between CUDA 12 and 13 builds). **S1-C(ii)** saves `21.18 MB` compressed today because all 26 non-CUDA files have identical SHA-256s in `b13023`, but requires explicit `SetDllDirectory` / `PATH` ordering so `ggml.dll` loads the intended `cuda12\ggml-cuda.dll` or `cuda13\ggml-cuda.dll` and breaks the current `verifyStagedLlamaCppRuntimeDir` / `system-cuda-worker.js` single-dir assumption.
+
+---
+
+## 3. Ranked Optimization Candidate Table
+
+Policy classification distinguishes **Store Policy 10.2.2 / Apple Guideline 2.5.2**:
+- **ILLEGAL in Store builds:** Runtime downloads of executable code, DLLs, `.pyd`/`.so` extensions, or Python packages after install.
+- **LEGAL:** Build-time pruning of unused debug symbols, test suites, headers, unused tools/libraries, or Flatpak runtime-extension deduplication.
+- **Direct-only on-demand download:** Retaining large optional runtimes as explicit user-triggered downloads in `direct` builds (`NSIS`, `DMG`, `AppImage`/`pacman`/`deb`).
+
+| Rank | Component | Target Channel(s) | Current Size (Bytes / MB) | Potential Saving (Bytes / MB) | Policy 10.2.2 / Guideline 2.5.2 Legality | Risk Level | `v0.5.0` Disposition |
+|---:|---|---|---:|---:|---|---|---|
+| **1** | Unstripped Linux CPython ELF (`libpython3.13.so.1.0` `147,144,400` B + `bin/python3.13` `81,307,760` B, `with debug_info, not stripped`) | Linux Direct & Flatpak | `228,452,160` B (`228.45 MB`) | Unmeasured post-strip delta *(multi-10s MB; test `strip --strip-debug` before quoting)* | **LEGAL** (build-time symbol stripping) | **Low** | **Defer to `v0.6.0`** (audit only in `v0.5.0` per plan Section 8 #5) |
+| **2** | Windows standalone Python `.pdb` debug symbols (`41` files across `pythonWin`, incl. `libcrypto-3-x64.pdb` `22.70 MB`, `python313.pdb` `19.30 MB`, `venv*launcher.pdb` `7.91 MB`) | Windows Direct NSIS & Store MSIX | `89,542,656` B (`89.54 MB` uncomp) | `89,542,656` B (`89.54 MB` uncomp) | **LEGAL** (build-time dead debug-file pruning) | **Low** | **Defer to `v0.6.0`** *(or low-risk build-time cleanup if approved separately)* |
+| **3** | Linux `av.libs/` bundled PyAV video/X11 codecs (`libx265` `20.69 MB`, `libxcb*` `25.20 MB`, `libSvtAv1Enc` `7.56 MB`, `libavcodec`/`filter`/`format` `27.55 MB`) | Linux Direct & Flatpak | `105,379,294` B (`105.38 MB`) | Up to `~105 MB` *(full removal if `faster_whisper` decodes via bundled `ffmpeg`)* or partial codec/X11 strip | **LEGAL** (build-time pruning / subprocess reuse) | **Medium–High** (`faster_whisper` imports `av` directly; PyAV `.so` links `av.libs`) | **Defer to `v0.6.0`** |
+| **4** | Linux `resources/ffmpeg/ffmpeg` (`48,299,480` B) replaced by `org.freedesktop.Platform.ffmpeg-full` | Linux Flathub (`Flatpak`) only | `48,299,480` B (`48.30 MB`) | `48,299,480` B (`48.30 MB`) | **LEGAL** (standard Flathub shared runtime extension) | **Low** | **Scheduled in `v0.5.0` Wave 3 Phase 5B** |
+| **5** | Linux `resources/python/__pycache__/` (`2,532` `.pyc` files) & Windows `Lib/__pycache__/` (`81` files; plus `site-packages` `.pyc` if generated) | Linux Direct/Flatpak & Windows NSIS/MSIX | `43,933,778` B Linux + `2,612,498` B Win base (`46,546,276` B) | `46,546,276` B (`46.55 MB` uncomp) | **LEGAL** (build-time bytecode pruning; `PYTHONDONTWRITEBYTECODE=1` already used) | **Low** (minor cold-start trade-off on Linux) | **Defer to `v0.6.0`** |
+| **6** | Parakeet Store dead Python dependencies (`sympy` `26.84 MB`, `mpmath` `1.95 MB`, `coloredlogs` `0.15 MB`, `humanfriendly` `0.30 MB`, `pyreadline3` `0.30 MB`) | Windows Store MSIX (and future MAS / Flatpak) | `29,540,587` B (`29.54 MB` uncomp) | `29,540,587` B (`29.54 MB` uncomp) | **LEGAL** (build-time unused-package pruning; **ILLEGAL** to download at runtime) | **Medium** (verify no `importlib.metadata` checks in `onnxruntime`) | **Defer to `v0.6.0`** |
+| **7** | `llama.cpp` `ggml-cpu-*.dll` ISA variants (`14` files, keeping `x64` + `sse42` or `haswell`) | Windows Store MSIX | `21,488,640` B uncomp (`7,990,522` B deflate L6) | Up to `~19.5 MB` uncomp (`~7.2 MB` deflate L6) | **LEGAL** (build-time backend pruning) | **Medium** (CPU fallback perf / loader check needed) | **Defer to `v0.6.0`** |
+| **8** | Parakeet Store test suites, C/type headers, & non-inference `onnxruntime` modules (`numpy/tests` `7.21 MB`, `numpy` headers/stubs `2.94 MB`, `onnxruntime/{transformers,quantization,tools}` `3.62 MB`, `onnxruntime_providers_tensorrt.dll` `0.85 MB`, plus `sympy`/`mpmath` tests `10.15 MB` if not dropped in #6) | Windows Store MSIX | `14,620,281` B *(excl. sympy/mpmath tests)* / `24,772,215` B *(incl.)* | `14.62–24.77 MB` uncomp | **LEGAL** (build-time dead-code/test pruning) | **Low** (`tests/`, `quantization/`, `tools/`, `tensorrt` DLL) to **Medium** (`transformers/machine_info`) | **Defer to `v0.6.0`** |
+| **9** | Windows & Linux `python` Tcl/Tk/IDLE/turtle/headers/libs/venv (`tcl/tk/tkinter/turtle` `11.96 MB` post-`idlelib` Win + `9.01 MB` + `1.16 MB` `idlelib` Linux; `include/` `1.79 MB` Win + `1.83 MB` Linux; `libs/` `0.56 MB` Win; `pydoc_data` `0.58 MB` Win + `0.58 MB` Linux; non-PDB `venv` `0.52 MB` Win; `share/` terminfo `2.23 MB` Linux) | Windows & Linux | `15,416,905` B Win + `14,802,117` B Linux | `~15.42 MB` Win / `~14.80 MB` Linux uncomp | **LEGAL** (build-time stdlib/UI-toolkit pruning) | **Low** (verify no `pydoc`/`venv`/`tkinter` imports in `backend/`) | **Defer to `v0.6.0`** |
+| **10** | Linux `site-packages` `tests/` (`15,337,852` B), `setuptools` (`5,900,908` B), and `app.asar` `build/parakeet/*.lock.json` (`2,724,291` B in Store builds) | Linux & Store builds | `23,963,051` B (`23.96 MB`) | `21.24 MB` Linux + `2.72 MB` Store `app.asar` | **LEGAL** (build-time pruning; direct builds still need `*.lock.json`) | **Low** | **Defer to `v0.6.0`** |
+| **11** | Parakeet `onnxruntime_providers_cuda.dll` (`366,219,320` B uncomp / `230,701,447` B deflate) & trimmed `llama.cpp` (`279.25–863.48 MB` uncomp) | Direct vs Store MSIX / MAS / Flatpak | `645.47–1,229.70 MB` uncomp | `0 B` in Store; already `0 B` bundled in Direct | **ILLEGAL** to download at runtime in Store MSIX / MAS / Flatpak (Policy 10.2.2 / Guideline 2.5.2); **Direct-only on-demand download** | **N/A** (policy boundary) | **Keep bundled in Store; keep on-demand in Direct (`v0.5.0`)** |

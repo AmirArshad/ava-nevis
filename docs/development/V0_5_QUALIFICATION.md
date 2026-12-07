@@ -32,6 +32,8 @@ When a restored build-download cache contains a missing or corrupt archive, reso
 
 Post-change runner timings and cache hit rates require hosted runs. The local regression suite and offline asset verification leave signed installer, native hardware, clean-VM, and portal acceptance open.
 
+For post-Slice-3 hosted CI comparisons (`release/0.5.0` runs `47717811778` and `47794423474`, cutting warm `Test Python Backend (macOS)` from `10:39` to `9:04` / `8:33` while post-Slice-3 hosted `build-release.yml` timings remain unmeasured) and the step-level `macos-26` bottleneck and speed-up audit, see [V0_5_CI_PIPELINE_AUDIT.md](V0_5_CI_PIPELINE_AUDIT.md).
+
 ## Windows x64 Qualification — Wave 1 & Store MSIX (`2026-12-06`)
 
 - **Base branch / starting commit:** `release/0.5.0` at `0f7fb8c`, plus Windows-host fixes on `release/0.5.0` (`parseNvidiaSmiMaxCuda` `CUDA UMD Version` support in `src/main-process/system-cuda-detector.js`, Store `ctranslate2/cudnn64_9.dll` pruning + exact-path `nvidia_dll_loader.py` SHA-256 check in `scripts/build-msix.js`, and test fixes in `tests/js/system-cuda-detector.test.js`, `tests/js/ai-addon-setup.test.js`, and `tests/js/msix-packaging.test.js`).
@@ -108,7 +110,78 @@ All smokes ran in isolated temporary user-data directories; the local user profi
   - Bundled Store `parakeet` passed `verifyBundledParakeetRuntimeDir` and `-S -P` bootstrap import (`onnxruntime 1.23.2`, `onnx_asr`).
   - Bundled Store `llama-cli.exe` (`STORE_OK`, `301.9` prompt t/s, `92.1` gen t/s) and `llama-server.exe` (`/health` + `/v1/chat/completions` HTTP `200`, `"OK"`) ran on RTX 4070 using only host CUDA `13.5` Toolkit `bin\x64` + `System32`.
 
-### 5. Remaining Open Gates (`v0.5.0`)
+## Linux x86_64 Qualification — Wave 1 (`2026-12-07`)
+
+- **Base branch / starting commit:** `release/0.5.0` at `70f9dea`.
+- **Environment:** `CachyOS Linux` x86_64 (`7.3.8-1-cachyos`), `AMD Ryzen 7 9850X3D` (`8` cores / `16` threads, `30.5 GiB` / `32.78 GB` RAM), `NVIDIA GeForce RTX 4070` (`Driver Version: 620.85.02`, `CUDA UMD Version: 13.5`), system `/opt/cuda` `13.5.37` Toolkit (`nvcc` `release 13.5, V13.5.37`, no system `libcudnn.so.9`), Node `v26.14.0` (`npm 11.21.3`), Electron `46.0.0-alpha.15`, Python `3.13.15` (`.venv`) / bundled standalone Python `3.13.18+20261201`, Rust `1.88.0` (`cargo 1.88.0`), `cargo-audit 0.22.2`.
+
+### 1. Automated Regression, Supply-Chain, Rust & Legal Gates
+
+- `npm run test:all`: **PASS** (`exit=0`)
+  - `test:syntax`: `91` JavaScript files checked under `src/`.
+  - `test:js`: `1,515` tests (`1,512 passed, 0 failed, 0 cancelled, 3 skipped`).
+  - `test:python`: `1,020 passed, 3 skipped` (`41.71s`).
+  - `test:python-syntax`: recursive check under `backend/` clean.
+- `python3 scripts/agents/validate_setup.py` & `.venv/bin/python scripts/agents/validate_setup.py`: **PASS** (`exit=0`, `18` canonical skills validated).
+- `.venv/bin/python scripts/check-build-requirements-closure.py linux`: **PASS** (`exit=0`, `ok requirements-linux-build.txt`).
+- `npm audit --omit=dev`: **PASS** (`exit=0`, `0` vulnerabilities).
+- `native/speakrs-cli`:
+  - `cargo test --locked`: **PASS** (`9` passed: `8` unit + `1` integration `npz_compat`).
+  - `cargo audit --deny warnings`: **FAIL** (`exit=1`, `118` crate dependencies scanned against `1,626` advisories; `2` advisories on `serde_json 1.0.154` published `2026-12-06`: `RUSTSEC-2026-0649`, `RUSTSEC-2026-0650`, solution `>=1.0.157`).
+- `native/speakrs-cpu-smoke`:
+  - `cargo test --locked`: **PASS** (`8` unit tests passed).
+  - `cargo audit --deny warnings`: **FAIL** (`exit=1`, `73` crate dependencies scanned against `1,626` advisories; same `2` advisories on `serde_json 1.0.154`: `RUSTSEC-2026-0649`, `RUSTSEC-2026-0650`, solution `>=1.0.157`).
+- `npm run legal:sbom` & `npm run legal:release-assets`: **PASS** (`exit=0`, `68` direct Python pins, `ffmpeg-8.1.2.tar.xz` SHA-256 `464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c` verified; `legal/PYTHON-BUNDLED-PACKAGES.md` timestamp-only diff restored so tracked files remain clean).
+
+### 2. Packaged Linux Build Verification (`dist/`)
+
+- Packaged artifacts verified (`dist/`):
+  - `dist/AvaNevis-Setup-0.4.1.AppImage`: `393,175,710` bytes, SHA-256 `42c047e6d2113bcecf1604f2c126d7797647e43b5f16e44aaecff0359ea35743`.
+  - `dist/AvaNevis-Setup-0.4.1.pkg.tar.zst`: `355,224,991` bytes, SHA-256 `5efa87843554a9fe20c884155ea06f14d5d7c55b66a62ecdf8aad6186ac7fa76`.
+  - `dist/AvaNevis-Setup-0.4.1.deb`: `292,294,576` bytes, SHA-256 `146c0535d71a6cbd329f613288e5119fd79931c1f2b9c5aed9a3a8cee258a005`.
+  - `dist/linux-unpacked/resources/bin/speakrs-cli`: `89,758,568` bytes, SHA-256 `8d649bdc9e0d7631e274492d90032ce386fe5053451f78946e4200701777c55a`.
+  - `dist/linux-unpacked/resources/bin/speakrs-two-speaker-16k.wav`: `455,230` bytes, SHA-256 `1eed9687badcdd0d554638c8229fdb48d5c80e21ed1393c3bb5621f0c83bd998`.
+- `node scripts/verify-linux-packaging.js --unpacked --appimage --pacman --deb`: **PASS** (`exit=0`).
+- `node scripts/verify-speakrs-packaging.js --packaged` & `--check-product-modes dist/linux-unpacked/resources/bin/speakrs-cli`: **PASS** (`exit=0`).
+- Bundled Python (`dist/linux-unpacked/resources/python/bin/python3`, `AVANEVIS_PACKAGED=1`, `PYTHONNOUSERSITE=1`):
+  - Version `3.13.18`, `ctranslate2==4.9.2`, `faster_whisper==1.2.1`, `onnxruntime==1.32.0` imported cleanly.
+  - Confirmed `pip` and `ensurepip` are absent (`importlib.util.find_spec` returned `None` for both).
+
+### 3. Wave 1 Isolated RTX 4070 Hardware Smokes
+
+All smokes ran in isolated `/tmp/avanevis-linux-smoke-*` directories (cleaned up afterward); user profile and Hugging Face caches remained untouched.
+
+- **Whisper CPU (`int8`) + Managed Linux CUDA 12 (`linux-x64-cuda12`) + `ctranslate2 4.9.2`:**
+  - Bundled Python transcribed `speakrs-two-speaker-16k.wav` offline (`HF_HUB_OFFLINE=1`, `AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY=1`, `ORT_DISABLE_TELEMETRY=1`, `ORT_RUNNING_UNIT_TESTS=1`) on CPU `int8` (`1` merged segment, `277` chars).
+  - `createGpuRuntimeService` installed pinned `LINUX_CUDA12_RUNTIME_CATALOG` (`nvidia-cublas-cu12==12.9.2.10` + `nvidia-cudnn-cu12==9.22.0.52`) via AvaNevis's stdlib-`zipfile` extractor into isolated `ai-addons/cuda/python`, verified all `13/13` `.so` SHA-256s via `verifyLinuxCudaRuntimeIntegrity`, stripped poisoned ambient `LD_LIBRARY_PATH` via `buildManagedLinuxCudaLibraryPath` (emitting only managed `nvidia/cublas/lib`, `nvidia/cudnn/lib`, and `/usr/lib`), probed `ctranslate2==4.9.2` CUDA ready (`statusCode: "ready"`, `matchedProfile: "cuda12"`), and transcribed `speakrs-two-speaker-16k.wav` on `cuda` / `float16` (`1` merged segment, `277` chars).
+  - `uninstall-gpu` removed the managed CUDA tree (`fs.existsSync === false`), `resolveCudaStatusForTranscription()` returned `null`, `checkCudaRuntimeStatus()` returned `statusCode: "missingLibraries"`, and CPU `int8` fallback transcribed cleanly (`1` merged segment, `277` chars).
+- **Speakrs `0.8.1` CUDA & legacy Pyannote migration:**
+  - `loadManifest` normalized a synthetic legacy `diarization.engine === 'pyannote'` manifest to `speakrs` / `notConfigured`.
+  - `setupDiarizationAddon` with packaged `speakrs-cli` and managed CUDA 12 `LD_LIBRARY_PATH` downloaded and validated `9/9` pinned Speakrs `0.8.1` model files on `cuda`, removed synthetic legacy `ai-addons/dependencies/diarization/` and `ai-addons/tokens/diarization-huggingface-token.bin`, and preserved `recordings/meetings.json` `ai.diarization` metadata.
+  - Packaged `speakrs-cli` on `speakrs-two-speaker-16k.wav` (cleared ambient `LD_LIBRARY_PATH` + managed CUDA 12 `LD_LIBRARY_PATH`): `SPEAKRS_EXCLUSIVE=1` (`device="cuda"`, `annotationSource="exclusive_speaker_diarization"`, `6` segments), `SPEAKRS_EXCLUSIVE=0` (`device="cuda"`, `annotationSource="speaker_diarization"`, `6` segments), `SPEAKRS_NUM_SPEAKERS=2` failed closed (`exit=1`, `SPEAKRS_NUM_SPEAKERS is not supported; speakrs 0.8.1 is auto-only`).
+- **`llama.cpp b13023` Linux CUDA `12.8` and `13.5` with `Qwen3.5-9B-Q4_K_M.gguf`:**
+  - Verified SHA-256 digests and byte sizes against `src/ai-addon-state.js` for `llama-b13023-bin-ubuntu-cuda-12.8-x64.tar.gz` (`229,947,602` B), `cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64.tar.gz` (`594,373,365` B), `llama-b13023-bin-ubuntu-cuda-13.5-x64.tar.gz` (`233,870,844` B), `cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64.tar.gz` (`444,080,290` B), all `32` common/CUDA runtime `requiredFiles` + `3` `cudart` `.so` files per variant, and `Qwen3.5-9B-Q4_K_M.gguf` (`5,680,522,464` B, SHA-256 `03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8`).
+  - `readelf -d` on `llama-cli`, `llama-server`, and `libggml-cuda.so` confirmed zero `libnccl.so.2` dependency (`libggml-cuda.so` links `libcudart.so.12`/`13`, `libcublas.so.12`/`13`, `libcublasLt.so.12`/`13`, and `libcuda.so.1`).
+  - Both `b13023` CUDA `12.8` and CUDA `13.5` passed live RTX 4070 (`-ngl 99`, cleared ambient `LD_LIBRARY_PATH` + explicit runtime/`/usr/lib` dirs):
+    - CUDA `12.8`: `llama-cli` (`--reasoning off --reasoning-effort none --reasoning-budget 0`) returned `READY` (`501.0` / `462.1` prompt t/s, `72.7` / `66.0` gen t/s); `llama-server` passed `/health` (`200`) + `/v1/chat/completions` (`200` with `LLAMA_API_KEY`, `content: "READY"`, `reasoningContent: null`).
+    - CUDA `13.5`: `llama-cli` returned `READY` (`492.4` / `491.4` prompt t/s, `72.1` / `71.1` gen t/s); `llama-server` passed `/health` (`200`) + `/v1/chat/completions` (`200` with `LLAMA_API_KEY`, `content: "READY"`, `reasoningContent: null`).
+
+### 4. Linux CUDA 13 Feasibility Notes
+
+- **Dependency & binary inspection:**
+  - `ctranslate2==4.9.2` (`libctranslate2-f05ccfd2.so.4.9.2`): `readelf -d` shows `$ORIGIN` `RPATH` with system/OpenMP `NEEDED` libraries; `strings` confirms it `dlopen`s `libcublas.so.12` (not `.so.13`).
+  - Parakeet Linux (`build/parakeet/linux-cuda.lock.json`): pins `cudaMajor: 12`, `onnxruntime-gpu==1.23.2`, and `nvidia-*-cu12` wheels (`nvidia-cublas-cu12==12.9.2.10`, `nvidia-cudnn-cu12==9.26.0.51`, `nvidia-cuda-nvrtc-cu12==12.9.86`, `nvidia-cuda-runtime-cu12==12.9.79`, `nvidia-cufft-cu12==11.4.1.4`, `nvidia-curand-cu12==10.3.10.19`, `nvidia-nvjitlink-cu12==12.9.86`).
+  - Packaged `speakrs-cli`: `readelf -d` shows only `libgcc_s.so.1`, `libm.so.6`, and `libc.so.6`. Empirically passed (`exit=0`, `device="cuda"`, `annotationSource="exclusive_speaker_diarization"`, `6` segments) under (a) cleared `LD_LIBRARY_PATH` (driver `libcuda.so.1` only), (b) `LD_LIBRARY_PATH=/opt/cuda/lib64:/usr/lib` (CUDA `13.5` Toolkit), and (c) managed CUDA 12 `LD_LIBRARY_PATH`. `LD_DEBUG=libs` confirmed `speakrs-cli` only `dlopen`ed `/usr/lib/libcuda.so.1` for its embedded PTX kernels on RTX 4070 (while its embedded `cudakit` strings also support `libcublas.so.12`/`13`, `libcublasLt.so.12`/`13`, `libcudnn.so.9`, and `libnvrtc.so.12`/`13`).
+  - `llama.cpp b13023` CUDA `13.5`: empirically ran `llama-cli` (`-ngl 99`) using host `/opt/cuda/lib64` alone (`LD_LIBRARY_PATH=<llama-dir>:/opt/cuda/lib64:/usr/lib`, without the `cudart-13.5` tarball) and returned `READY` (`461.3` / `482.4` prompt t/s, `67.3` / `65.9` gen t/s), matching the pinned `cudart-13.5` tarball run.
+- **Codebase admission blockers for Linux CUDA 13:**
+  - `src/main-process/cuda-runtime-helpers.js`: `CUDA_RUNTIME_PROFILES.cuda13.supported` is `false` and `SUPPORTED_TRANSCRIPTION_CUDA_PROFILE_IDS` is `['cuda12']`.
+  - `src/main-process/linux-cuda-runtime-catalog.js`: `LINUX_CUDA12_RUNTIME_CATALOG` pins only `cudaMajor: 12` (`13` required `.so` files) and lists `libcublas.so.13` / `libcublaslt.so.13` under `unsupportedLibraryPrefixes`.
+  - `src/main/gpu-runtime-service.js`: `getLinuxCudaCatalog` defaults to `getLinuxCuda12RuntimeCatalog`; `verifyLinuxCudaIntegrityForLiveProbe` and `checkCudaRuntimeStatus` reject CUDA 13 libraries (`unsupportedRuntimeMajor`), and `resolveLinuxCudaDriverLibraryDirs` allowlists only `/usr/lib`, `/usr/lib64`, and `/usr/lib/x86_64-linux-gnu` (excluding `/opt/cuda/lib64`). Both Linux Speakrs (`getLinuxSpeakrsUnavailableReason`) and Linux Summaries & Chat (`getLinuxSummaryUnavailableReason`) gate on `isLinuxCudaStatusReadyForAdmission(cudaStatus)`.
+  - `src/ai-addon-state.js` & `src/ai-addon/manifest-store.js`: `SUMMARY_RUNTIME_CUDA13_ARTIFACTS['linux-x64']` (`llama-cpp-b13023-linux-x64-cuda-13.5`) is pinned and audited by `validateSummaryRuntimeArtifact`, and `getSummaryRuntimeArtifactForPlatform` supports `options.cudaMajor === 13`, but no production caller passes `{ cudaMajor: 13 }` yet, so Linux remains on `b13023RuntimeArtifacts['linux-x64']` (`cuda-12.8`).
+- **v0.5.0 takeaway:** Linux Whisper (`ctranslate2 4.9.2`), Parakeet (`onnxruntime-gpu 1.23.2`), Speakrs admission, and default `llama.cpp b13023` stay pinned to managed CUDA 12 (`linux-x64-cuda12` + `cuda-12.8`) for `v0.5.0`; `b13023` CUDA `13.5` (`cudart-13.5` and host `/opt/cuda/lib64`) is empirically verified for future Linux CUDA 13 opt-in.
+
+## Remaining Open Gates (`v0.5.0`)
 
 - **Windows:** Signed MSIX sideload + launch + clean uninstall; clean Windows 11 non-GPU VM end-to-end audit (including first-run Store Whisper consent UI dismiss/accept, audio import, network/filesystem monitoring); Windows host with CUDA 12 Toolkit + cuDNN 9 verifying Store Whisper GPU and Store Parakeet GPU; Partner Center identity/submission (`MS-1`–`MS-3`, `MS-7`–`MS-8`) and WACK; Windows Authenticode signing, physical-device mic quality, and Windows 10 check.
-- **Cross-platform:** Pin and verify Electron 46. Stable is preferred, with the latest published 46 beta or, if no beta is available, the latest 46 alpha approved for the release cut. Linux `safeStorage` prefix verification and the full regression suite remain due on the final pin. Other open gates include packaged Speakrs smoke on macOS and Linux, macOS and Linux `b13023` / `ctranslate2 4.9.2` / Parakeet smokes, AUR (`avanevis-bin`), Flathub (`com.avanevis.AvaNevis`), Apple Developer ID notarized DMG, the MAS App Sandbox prototype (`MAC-3`), and `avanevis.com` sync on release.
+- **Linux:** Linux Parakeet (`parakeet-onnx-linux-cuda-v1`) hardware smoke; refresh `Cargo.lock` for `serde_json >=1.0.157` across `native/speakrs-cli` and `native/speakrs-cpu-smoke` (`RUSTSEC-2026-0649`, `RUSTSEC-2026-0650`); AUR (`avanevis-bin`) and Flathub (`com.avanevis.AvaNevis`).
+- **Cross-platform & macOS:** Pin and verify Electron 46 (stable preferred, or latest published 46 beta/alpha approved for the release cut), including Linux `safeStorage` prefix verification and full regression suite on the final pin; macOS packaged Speakrs, `b13023`, `ctranslate2 4.9.2`, and Parakeet smokes; Apple Developer ID notarized DMG and MAS App Sandbox prototype (`MAC-3`); `avanevis.com` sync on release.

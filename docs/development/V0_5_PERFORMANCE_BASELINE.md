@@ -1,0 +1,230 @@
+# AvaNevis v0.5.0 Performance Baseline (Workstream B — Measure First)
+
+> **Scope & Invariant Notice:** Measurement-only baseline recorded on `feat/v0.5.0-baselines-and-audits` (`70f9dea`) with **zero modifications** to `src/`, `backend/`, `package.json`, `build/`, or `src/main/summary-process-slot.js`. All numbers below were measured on an idle Linux x86_64 workstation using isolated temporary `--user-data-dir`, `HOME`, `XDG_*`, and read-only Hugging Face cache directories outside git; the user's `~/.config/avanevis/` and `~/.cache/huggingface/` were never modified, and all temporary `/tmp/avanevis-perf-*` directories were deleted after data extraction.
+
+---
+
+## 1. Measurement Protocol & Reproducible Command
+
+### 1.1 Harness & Isolation Rules
+- **Orchestrator:** `scripts/benchmarks/v0_5_performance_baseline.js` (requires Node built-in `fetch` + `WebSocket`; zero external npm dependencies).
+- **Python stage-breakdown worker:** `scripts/benchmarks/whisper_baseline_worker.py` (invokes unmodified production `TranscriberService` in `backend/transcription/faster_whisper_transcriber.py`).
+- **Path & profile isolation:**
+  - `--output-dir` is enforced strictly outside the git repository root and outside `~/.config/avanevis` / `~/.cache/huggingface` via `fs.realpathSync` (`validateOutputDirOutsideRepo`).
+  - Each Electron trial uses a fresh `--user-data-dir`, isolated `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, and a read-only copy of `models--Systran--faster-whisper-small` (`0444`/`0555` permissions, writable `.locks` parent).
+  - Offline/telemetry flags enforced on every Electron and Python child: `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `HF_HUB_DISABLE_XET=1`, `AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY=1`, `AVANEVIS_PACKAGED=1`, `PYTHONNOUSERSITE=1`, `PYTHONDONTWRITEBYTECODE=1`, `ORT_DISABLE_TELEMETRY=1`, `ORT_RUNNING_UNIT_TESTS=1`, `HF_TOKEN_PATH=/dev/null`, and cleared `HF_TOKEN` / `HUGGINGFACE_HUB_TOKEN` / ambient `LD_LIBRARY_PATH`.
+  - For CUDA 12 trials, pinned wheels from `LINUX_CUDA12_RUNTIME_CATALOG` (`nvidia-cublas-cu12==12.9.2.10` and `nvidia-cudnn-cu12==9.22.0.52`) are SHA-256-verified and extracted via AvaNevis's stdlib-`zipfile` extractor (`buildLinuxCudaOfflineInstallArgs`, zero `pip`), then checked with `verifyLinuxCudaRuntimeIntegrity` (`13/13` `.so` SHA-256s) and staged into the trial's isolated `<userData>/ai-addons/cuda/python` (Electron E2E) or passed via `buildManagedLinuxCudaLibraryPath` (Python worker).
+
+### 1.2 Exact Reproducible Command
+Run from the repository root against the packaged Linux build (`dist/linux-unpacked/`), pointing `--output-dir` to a clean directory outside git:
+
+```bash
+node scripts/benchmarks/v0_5_performance_baseline.js \
+  --output-dir /tmp/avanevis-perf-run \
+  --trials 3 \
+  --suite all \
+  --hf-source <PATH_TO_LOCAL_HF_HUB>/models--Systran--faster-whisper-small \
+  --cuda-wheelhouse <PATH_TO_VERIFIED_CUDA12_WHEELHOUSE>
+```
+
+After inspecting `/tmp/avanevis-perf-run/v0_5_performance_baseline_report.json`, restore write bits on the read-only HF cache copy and remove the temporary directory:
+
+```bash
+chmod -R u+w /tmp/avanevis-perf-run && rm -rf /tmp/avanevis-perf-run
+```
+
+---
+
+## 2. Environment, Runtime & Fixture Snapshot
+
+### 2.1 Host & Runtime Environment
+
+| Property | Measured Value |
+|---|---|
+| **OS / Kernel** | CachyOS Linux x86_64 (`rolling`), Linux `7.3.8-1-cachyos` |
+| **CPU** | AMD Ryzen 7 9850X3D 8-Core Processor (`8` cores / `16` logical threads) |
+| **CPU Power / Scaling** | `scaling_governor=powersave`, `energy_performance_preference=balance_performance`, ACPI `platform_profile=unavailable` |
+| **System RAM** | `32,784,244,736` bytes (`30.53 GiB` / `32.78 GB`) |
+| **GPU / Driver** | NVIDIA GeForce RTX 4070 (`12,282 MiB` VRAM), Driver `620.85.02` |
+| **OS Page Cache State** | Not dropped (`drop_caches` requires root); profiles/caches are clean per trial, but packaged Electron/Python binaries and model weights benefit from warm OS page cache across trials |
+| **Git Commit** | `70f9dea8df135d15502adada46a2af48077ce5bf` (`70f9dea`) |
+| **App / Electron / Node** | AvaNevis `0.4.1`, Electron `46.0.0-alpha.15`, Node `v26.14.0` |
+| **Bundled Python Stack** | CPython `3.13.18`, `faster-whisper==1.2.1`, `ctranslate2==4.9.2` (`dist/linux-unpacked/resources/python/bin/python3`) |
+| **Bundled FFmpeg** | `ffmpeg version n8.1.2` (`dist/linux-unpacked/resources/ffmpeg/ffmpeg`) |
+
+### 2.2 Staged Model & CUDA 12 Artifacts
+
+- **Whisper `small` (`models--Systran--faster-whisper-small`, snapshot `536b0662742c02347bc0e980a01041f333bce120`):**
+  - `config.json`: `2,370` bytes, SHA-256 `b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828`
+  - `model.bin`: `483,546,902` bytes, SHA-256 `3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671`
+  - `tokenizer.json`: `2,203,239` bytes, SHA-256 `fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab`
+  - `vocabulary.txt`: `459,861` bytes, SHA-256 `34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913`
+- **Linux CUDA 12 Runtime (`LINUX_CUDA12_RUNTIME_CATALOG`, `13` verified `.so` files):**
+  - `nvidia-cublas-cu12==12.9.2.10`: `581,240,110` bytes, SHA-256 `e4f53a8ca8c5d6e8c492d0d0a3d565ecb59a751b19cfdaa4f6da0ab2104c1702`
+  - `nvidia-cudnn-cu12==9.22.0.52`: `718,382,818` bytes, SHA-256 `391b9a7ee6386daaca7f8dca41e83c2c99f760c9581a0400755e87b4287b8847`
+
+### 2.3 Deterministic Speech Fixtures (Generated Outside Git)
+
+Looped from `tests/fixtures/speakrs-two-speaker-16k.wav` (`455,230` bytes, SHA-256 `1eed9687badcdd0d554638c8229fdb48d5c80e21ed1393c3bb5621f0c83bd998`) via bundled `ffmpeg` (`-ar 16000 -ac 1 -c:a pcm_s16le`):
+
+| Fixture ID | Duration | Exact Bytes | PCM Data Bytes | Format | SHA-256 |
+|---|---:|---:|---:|---|---|
+| `5m` | `300,000 ms` (`300 s`) | `9,600,078` | `9,600,000` | 16 kHz, 1 ch, PCM S16LE WAV | `3568dfec36f7bd25a0a2b4be0f42fc8499a452626efb2d03e6367a79536bdf67` |
+| `15m` | `900,000 ms` (`900 s`) | `28,800,078` | `28,800,000` | 16 kHz, 1 ch, PCM S16LE WAV | `8fb12b2b409edb6e5aab794f048c293113c01fdaf821513e53ae3eb1130eca53` |
+
+---
+
+## 3. Summary Across Platforms & Target Coverage
+
+| Platform / Hardware Profile | Cold Start (Interactive) | E2E 5m TTFT (CPU / GPU) | 5m `small` RTF (CPU / GPU) | 15m `small` RTF (CPU / GPU) | Status |
+|---|---|---|---|---|---|
+| **Linux x86_64 (CachyOS, Ryzen 7 9850X3D 8C/16T, RTX 4070 12 GiB)** | **`347.2 ms`** (`[341.8–348.3]`) | **`118.72 s`** / **`27.06 s`** | **`0.395`** (`2.53x`) / **`0.085`** (`11.78x`) | **`0.429`** (`2.33x`) / **`0.081`** (`12.39x`) | **Measured (this document)** |
+| **Windows 11 x64 CPU-only VM** | *Pending* | *Pending* | *Pending* | *Pending* | *Pending dedicated Windows CPU-only VM session* |
+| **macOS `arm64` (Apple Silicon)** | *Pending* | *Pending* | *Pending* | *Pending* | *Pending dedicated macOS `arm64` session* |
+
+> **Coverage Limit:** This Linux host is a fast 8-core/16-thread desktop CPU (`Ryzen 7 9850X3D`) with `32 GB` RAM and an `RTX 4070`. CPU `int8` RTF on lower-core/lower-TDP Windows 11 VMs or laptops will be substantially slower and remains to be measured in the Windows CPU-only session before finalizing Workstream D defaults.
+
+---
+
+## 4. Metric 1 — Electron App Cold Start (`3` Trials)
+
+Launched `dist/linux-unpacked/avanevis --user-data-dir=<fresh> --remote-debugging-port=0` and connected over CDP via Node built-in `fetch` + `WebSocket`.
+
+**Clock-origin caveat:** `devtools_ready_ms` and `renderer_interactive_ms` are measured with Node's monotonic `process.hrtime.bigint()` from `t0` right before `spawn()`. `first_paint_ms`, `first_contentful_paint_ms`, and `app_init_complete_ms` are computed from Chromium's `performance.timeOrigin + entry.startTime - Date.now()` (`t0EpochMs`); both processes share Linux `CLOCK_REALTIME`, with `Date.now()` subject to ~1 ms integer quantization.
+
+### 4.1 Summary (Median & `[Min–Max]`)
+
+| Metric | Median | Range `[Min–Max]` |
+|---|---:|---:|
+| `devtools_ready_ms` | **`119.7 ms`** | `[114.1–132.5] ms` |
+| `renderer_interactive_ms` (DOM complete + `electronAPI` + `#record-btn` + `getSystemInfo()` + `listMeetings()`) | **`347.2 ms`** | `[341.8–348.3] ms` |
+| `app_init_complete_ms` (`#loading-screen` hidden + `!isInitializing`) | **`348.0 ms`** | `[343.2–349.5] ms` |
+| `first_paint_ms` | **`437.8 ms`** | `[412.9–446.6] ms` |
+| `first_contentful_paint_ms` | **`437.8 ms`** | `[412.9–446.6] ms` |
+| Idle Electron process-tree `VmRSS` sum (`7` processes) | **`969.8 MiB`** (`1,016,901,632 B`) | `[969.2–972.8] MiB` |
+| Idle max single-process `VmHWM` (Electron `main`) | **`326.8 MiB`** (`342,626,304 B`) | `[326.4–326.8] MiB` |
+
+### 4.2 Raw Trials
+
+| Trial | `devtools_ready_ms` | `renderer_interactive_ms` | `app_init_complete_ms` | `first_paint_ms` | `first_contentful_paint_ms` | Idle Tree `VmRSS` | Max Process `VmHWM` |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | `114.1` | `341.8` | `343.2` | `446.6` | `446.6` | `969.2 MiB` (`7` procs) | `326.4 MiB` |
+| 2 | `132.5` | `347.2` | `348.0` | `437.8` | `437.8` | `972.8 MiB` (`7` procs) | `326.8 MiB` |
+| 3 | `119.7` | `348.3` | `349.5` | `412.9` | `412.9` | `969.8 MiB` (`7` procs) | `326.8 MiB` |
+
+*(Per-role idle `VmRSS` in Trial 2: `main` `321.2 MiB`, `gpu` `285.1 MiB`, `renderer` `138.2 MiB`, `utility` `87.3 MiB`, `zygote` ×3 totaling `141.0 MiB`.)*
+
+---
+
+## 5. Metric 2 — End-to-End Time-to-First-Transcript (`5m` Fixture, `3` Trials per Mode)
+
+### 5.1 IPC Entrypoint & Stages Covered
+- **IPC entrypoint invoked from live renderer via CDP:** `window.electronAPI.finalizeRecordingTranscription({ audioPath, duration: 300, language: 'en', modelSize: 'small' })` (the production entrypoint used by `transcribeAudio()` in `src/renderer/app.js` after recording stop, with the `5m` WAV pre-staged in `<userData>/recordings/`).
+- **Stages measured from `t0` (before IPC call) to transcript visible in `#meeting-transcript`:**
+  1. Placeholder `.md` write + `meeting_manager` pending meeting persistence (`addMeetingToHistory`) + `enqueue_ipc_ms` return.
+  2. Queue admission (`admitMeetingTranscriptionJob`) + `lookupMeetingById` (`meeting_manager` child) + `resolveGuidedDiarizationStatus`.
+  3. On CUDA trials: live `resolveCudaStatusForTranscription()` (`verifyLinuxCudaIntegrityForLiveProbe` loader-dir scan/fingerprinting + `transcription.cuda_probe` Python check).
+  4. `runTranscriptionProcess` -> `faster_whisper_transcriber.py` (model load + decode + Markdown & `.captions.json` write).
+  5. `commitTranscriptionAttempt` (`meeting_manager` child) + `onTranscriptionQueueState` (`status === 'ready'`).
+  6. Renderer switch to History tab (`activateTab('history')`), `loadMeetingHistory()`, `selectMeeting(meetingId)`, and DOM insertion of `.history-transcript-segment` inside `#meeting-transcript`.
+- **Streaming caveat:** `faster_whisper_transcriber.py` buffers all segments until decode completes and writes the Markdown transcript at the end rather than streaming partial transcript words to the UI. Consequently, `time_to_first_progress_ms` reflects the first stderr status message forwarded via `onTranscriptionProgress` (`Initializing Whisper transcriber...`), while `time_to_transcript_visible_ms` reflects full-file decode completion + persistence + DOM render.
+
+### 5.2 Summary (Median & `[Min–Max]`)
+
+| Mode | Metric | Median | Range `[Min–Max]` |
+|---|---|---:|---:|
+| **CPU (`int8`)** | `enqueue_ipc_ms` | **`81.7 ms`** | `[78.8–131.5] ms` |
+| **CPU (`int8`)** | `time_to_python_spawn_ms` (first descendant Python PID) | **`50.3 ms`** | `[50.2–50.6] ms` |
+| **CPU (`int8`)** | `time_to_transcriber_python_ms` (`faster_whisper_transcriber`) | **`251.9 ms`** | `[251.0–302.0] ms` |
+| **CPU (`int8`)** | `time_to_first_progress_ms` (`onTranscriptionProgress`) | **`283.0 ms`** | `[259.4–294.3] ms` |
+| **CPU (`int8`)** | `time_to_queue_ready_ms` (`onTranscriptionQueueState` `ready`) | **`118,557.4 ms`** (`118.56 s`) | `[113,274.0–120,437.0] ms` |
+| **CPU (`int8`)** | `time_to_transcript_visible_ms` (UI segments rendered) | **`118,717.4 ms`** (`118.72 s`) | `[113,420.1–120,588.4] ms` |
+| **CPU (`int8`)** | Combined Electron + Python Peak `VmRSS` (50 ms sampling) | **`2,274.0 MiB`** (`2.22 GiB`) | `[2,270.2–2,276.4] MiB` |
+| **CPU (`int8`)** | Peak Electron `VmRSS` / Peak Python `VmRSS` | **`1,046.1 MiB`** / **`1,298.7 MiB`** | `[987.4–1,054.4]` / `[1,297.4–1,299.1] MiB` |
+| **CUDA 12 (`float16`)** | `enqueue_ipc_ms` | **`85.7 ms`** | `[83.4–99.6] ms` |
+| **CUDA 12 (`float16`)** | `time_to_python_spawn_ms` (first descendant Python PID) | **`50.4 ms`** | `[49.4–50.4] ms` |
+| **CUDA 12 (`float16`)** | `time_to_transcriber_python_ms` (`faster_whisper_transcriber`) | **`1,959.3 ms`** | `[1,958.9–1,963.2] ms` |
+| **CUDA 12 (`float16`)** | `time_to_first_progress_ms` (`onTranscriptionProgress`) | **`1,951.5 ms`** | `[1,948.6–1,989.2] ms` |
+| **CUDA 12 (`float16`)** | `time_to_queue_ready_ms` (`onTranscriptionQueueState` `ready`) | **`26,910.0 ms`** (`26.91 s`) | `[26,898.4–27,111.5] ms` |
+| **CUDA 12 (`float16`)** | `time_to_transcript_visible_ms` (UI segments rendered) | **`27,062.2 ms`** (`27.06 s`) | `[27,060.0–27,279.1] ms` |
+| **CUDA 12 (`float16`)** | Combined Electron + Python Peak `VmRSS` (50 ms sampling) | **`2,141.9 MiB`** (`2.09 GiB`) | `[2,132.5–2,183.0] MiB` |
+| **CUDA 12 (`float16`)** | Peak Electron `VmRSS` / Peak Python `VmRSS` | **`1,089.0 MiB`** / **`1,147.6 MiB`** | `[1,076.1–1,120.6]` / `[1,142.1–1,152.6] MiB` |
+| **CUDA 12 (`float16`)** | Peak GPU VRAM (`nvidia-smi` total / delta over desktop baseline) | **`3,098 MiB`** / **`+1,285 MiB`** | `[3,039–3,291]` / `[+1,219–+1,304] MiB` |
+
+*(Note: in CPU Trial 3 (`294.3 ms` vs `302.0 ms`) and CUDA Trials 1 and 3 (`1,951.5 ms` vs `1,958.9 ms` and `1,948.6 ms` vs `1,959.3 ms`), `time_to_first_progress_ms` slightly preceded 50 ms `/proc` sampler detection of `faster_whisper_transcriber` because the first stderr line flushed before the next `/proc` poll tick, combined with the small CDP dispatch offset between Node `t0MonoNs` and renderer `b.t0Perf`.)*
+
+### 5.3 Raw E2E Trials
+
+| Mode | Trial | Enqueue IPC (ms) | First Python (ms) | Transcriber Spawn (ms) | First Progress (ms) | Queue Ready (ms) | Transcript Visible (ms) | Peak Combined RSS | Peak Electron RSS | Peak Python RSS | VRAM Total / Delta | Device / Compute |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| CPU | 1 | `81.7` | `50.6` | `251.9` | `283.0` | `120,437.0` | `120,588.4` | `2,270.2 MiB` | `1,054.4 MiB` | `1,297.4 MiB` | `unavailable` | `cpu` / `int8` |
+| CPU | 2 | `78.8` | `50.3` | `251.0` | `259.4` | `113,274.0` | `113,420.1` | `2,276.4 MiB` | `987.4 MiB` | `1,299.1 MiB` | `unavailable` | `cpu` / `int8` |
+| CPU | 3 | `131.5` | `50.2` | `302.0` | `294.3` | `118,557.4` | `118,717.4` | `2,274.0 MiB` | `1,046.1 MiB` | `1,298.7 MiB` | `unavailable` | `cpu` / `int8` |
+| CUDA | 1 | `83.4` | `50.4` | `1,958.9` | `1,951.5` | `26,910.0` | `27,060.0` | `2,183.0 MiB` | `1,120.6 MiB` | `1,152.6 MiB` | `3,291` / `+1,304 MiB` | `cuda` / `float16` |
+| CUDA | 2 | `99.6` | `50.4` | `1,963.2` | `1,989.2` | `27,111.5` | `27,279.1` | `2,141.9 MiB` | `1,089.0 MiB` | `1,147.6 MiB` | `3,098` / `+1,285 MiB` | `cuda` / `float16` |
+| CUDA | 3 | `85.7` | `49.4` | `1,959.3` | `1,948.6` | `26,898.4` | `27,062.2` | `2,132.5 MiB` | `1,076.1 MiB` | `1,142.1 MiB` | `3,039` / `+1,219 MiB` | `cuda` / `float16` |
+
+---
+
+## 6. Metric 3 — Whisper `small` CPU `int8` vs Linux CUDA 12 `float16` (`12` Fresh-Process Trials)
+
+Fresh `dist/linux-unpacked/resources/python/bin/python3` process per trial (`3` trials × `5m` & `15m` × `cpu` & `cuda` = `12` trials), calling unmodified `TranscriberService(model_size='small', language='en', device=...)` (`beam_size=5`, `vad_filter=True`, `word_timestamps=True`, `20.0 s` merged chunks).
+
+*Stage note:* In `backend/transcription/faster_whisper_transcriber.py`, `from faster_whisper import WhisperModel` and `import ctranslate2` occur inside `TranscriberService.load_model()` rather than module import; therefore `import_ms` reflects importing `transcription.faster_whisper_transcriber` (`~5–7 ms`), while `model_load_ms` includes importing `faster_whisper` / `ctranslate2` and instantiating `WhisperModel(...)`.
+
+### 6.1 Summary (Median & `[Min–Max]`)
+
+| Fixture & Mode | `import_ms` | `model_load_ms` | `decode_ms` | `fresh_process_wall_ms` | Wall RTF | Realtime Speedup | CPU Time (ms) | Peak Python RSS | VRAM Total / Delta |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **`5m` (`300 s`) CPU `int8`** | `5.2 ms` `[5.2–5.5]` | `618.2 ms` `[608.6–620.0]` | `117,742.0 ms` `[115,653.9–118,301.2]` | **`118,440.2 ms`** `[116,338.6–118,994.8]` | **`0.395`** `[0.388–0.397]` | **`2.53x`** `[2.52x–2.58x]` | `452,747.5` `[445,406.1–455,017.1]` | **`1,297.5 MiB`** `[1,297.1–1,300.3]` | `unavailable` |
+| **`5m` (`300 s`) CUDA 12 `float16`** | `5.3 ms` `[5.0–5.4]` | `559.5 ms` `[550.1–614.6]` | `24,746.1 ms` `[24,720.2–25,326.7]` | **`25,474.3 ms`** `[25,430.2–26,018.8]` | **`0.085`** `[0.085–0.087]` | **`11.78x`** `[11.53x–11.80x]` | `29,368.6` `[29,227.0–29,756.2]` | **`1,153.2 MiB`** `[1,153.1–1,155.4]` | **`3,090`** / **`+1,288 MiB`** `[2,928–3,112]` / `[+1,210–+1,384]` |
+| **`15m` (`900 s`) CPU `int8`** | `6.6 ms` `[5.0–7.0]` | `669.7 ms` `[602.5–733.2]` | `385,453.7 ms` `[325,188.9–404,124.1]` | **`386,133.3 ms`** `[325,998.4–404,887.9]` | **`0.429`** `[0.362–0.450]` | **`2.33x`** `[2.22x–2.76x]` | `1,470,903.1` `[1,275,145.7–1,539,148.2]` | **`1,283.8 MiB`** `[1,283.7–1,300.7]` | `unavailable` |
+| **`15m` (`900 s`) CUDA 12 `float16`** | `4.9 ms` `[4.9–5.8]` | `534.4 ms` `[531.3–552.6]` | `71,993.6 ms` `[71,369.2–75,169.5]` | **`72,653.7 ms`** `[72,030.2–75,848.4]` | **`0.081`** `[0.080–0.084]` | **`12.39x`** `[11.87x–12.49x]` | `81,981.7` `[81,399.9–86,158.3]` | **`1,248.6 MiB`** `[1,241.8–1,256.5]` | **`2,810`** / **`+1,151 MiB`** `[2,802–2,810]` / `[+1,143–+1,151]` |
+
+*(CUDA 12 `float16` speedup over CPU `int8` on this host: **`4.65x`** on `5m` (`25.47 s` vs `118.44 s`), **`5.31x`** on `15m` (`72.65 s` vs `386.13 s`).)*
+
+### 6.2 Raw Fresh-Process Worker Trials
+
+| Fixture | Mode | Trial | `import_ms` | `model_load_ms` | `decode_ms` | `worker_total_ms` | `fresh_process_wall_ms` | Wall RTF | Realtime | CPU Time (ms) | Peak RSS | VRAM Total / Delta | Segments | Device / Compute |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---|
+| `5m` | `cpu` | 1 | `5.5` | `620.0` | `117,742.0` | `118,373.7` | `118,440.2` | `0.395` | `2.53x` | `452,747.5` | `1,297.1 MiB` | `unavailable` | `14` | `cpu` / `int8` |
+| `5m` | `cpu` | 2 | `5.2` | `608.6` | `115,653.9` | `116,273.6` | `116,338.6` | `0.388` | `2.58x` | `445,406.1` | `1,300.3 MiB` | `unavailable` | `14` | `cpu` / `int8` |
+| `5m` | `cpu` | 3 | `5.2` | `618.2` | `118,301.2` | `118,930.7` | `118,994.8` | `0.397` | `2.52x` | `455,017.1` | `1,297.5 MiB` | `unavailable` | `14` | `cpu` / `int8` |
+| `5m` | `cuda` | 1 | `5.4` | `614.6` | `24,720.2` | `25,358.5` | `25,474.3` | `0.085` | `11.78x` | `29,227.0` | `1,153.2 MiB` | `2,928` / `+1,210 MiB` | `14` | `cuda` / `float16` |
+| `5m` | `cuda` | 2 | `5.3` | `559.5` | `25,326.7` | `25,909.2` | `26,018.8` | `0.087` | `11.53x` | `29,756.2` | `1,153.1 MiB` | `3,112` / `+1,288 MiB` | `14` | `cuda` / `float16` |
+| `5m` | `cuda` | 3 | `5.0` | `550.1` | `24,746.1` | `25,319.1` | `25,430.2` | `0.085` | `11.80x` | `29,368.6` | `1,155.4 MiB` | `3,090` / `+1,384 MiB` | `14` | `cuda` / `float16` |
+| `15m` | `cpu` | 1 | `5.0` | `602.5` | `385,453.7` | `386,067.4` | `386,133.3` | `0.429` | `2.33x` | `1,470,903.1` | `1,283.8 MiB` | `unavailable` | `42` | `cpu` / `int8` |
+| `15m` | `cpu` | 2 | `7.0` | `669.7` | `404,124.1` | `404,807.6` | `404,887.9` | `0.450` | `2.22x` | `1,539,148.2` | `1,300.7 MiB` | `unavailable` | `42` | `cpu` / `int8` |
+| `15m` | `cpu` | 3 | `6.6` | `733.2` | `325,188.9` | `325,934.6` | `325,998.4` | `0.362` | `2.76x` | `1,275,145.7` | `1,283.7 MiB` | `unavailable` | `42` | `cpu` / `int8` |
+| `15m` | `cuda` | 1 | `4.9` | `552.6` | `75,169.5` | `75,744.3` | `75,848.4` | `0.084` | `11.87x` | `86,158.3` | `1,241.8 MiB` | `2,802` / `+1,143 MiB` | `42` | `cuda` / `float16` |
+| `15m` | `cuda` | 2 | `4.9` | `534.4` | `71,369.2` | `71,925.8` | `72,030.2` | `0.080` | `12.49x` | `81,399.9` | `1,248.6 MiB` | `2,810` / `+1,151 MiB` | `42` | `cuda` / `float16` |
+| `15m` | `cuda` | 3 | `5.8` | `531.3` | `71,993.6` | `72,548.7` | `72,653.7` | `0.081` | `12.39x` | `81,981.7` | `1,256.5 MiB` | `2,810` / `+1,151 MiB` | `42` | `cuda` / `float16` |
+
+---
+
+## 7. Single-Model Slot Invariant Verification (`src/main/summary-process-slot.js`)
+
+Verified directly in `src/main/summary-process-slot.js` (unmodified) and `src/main.js`:
+1. `createSummaryProcessSlot` maintains a single closure-scoped `owner` reference (`let owner = null;`).
+2. `spawnModel(start)` throws `SUMMARY_MODEL_EXIT_UNCONFIRMED` synchronously whenever `owner` is non-null (`if (owner) throw releaseError();`), guaranteeing zero parallel local LLM processes.
+3. On process `close`, `owner` is cleared **only** after `isReleased(entry)` confirms the POSIX process group (`kill(-entry.proc.pid, 0)` returns `ESRCH`) or Windows Job object (`checkWindowsJob(entry.jobName)`) has fully exited; `ensureExited()` polls up to `releaseTimeoutMs` (`8000 ms`, escalating to `SIGKILL` on POSIX process group if still alive) before clearing `owner`.
+4. `src/main.js` routes every model-bearing summary, History QA, and summary-validation spawn through `spawnSummaryPython` / `spawnSummaryServer` (backed by `summaryProcessSlot.spawnModel`) and calls `await releaseSummaryModel(...)` -> `await summaryProcessSlot.ensureExited()` inside `enqueueGpuResourceActionWithUnload`, `enqueueGpuExclusiveComputeAction`, and `enqueueGpuExclusiveRemovalAction` before any competing transcription, diarization, GPU install/removal, or model switch begins.
+5. Automated unit coverage verified in `tests/js/summary-process-slot.test.js` and `tests/js/v0-5-performance-baseline.test.js`.
+
+---
+
+## 8. Evidence-Gated Observations Against Section 6.2 Targets
+
+Evaluating the measured Linux baseline against the Section 6.2 targets (no speculative edits made in this task):
+
+1. **Cold start (`> 3 s` target):** **Passes cleanly with large margin.** Median `devtools_ready_ms` is `119.7 ms`, `renderer_interactive_ms` is `347.2 ms`, `app_init_complete_ms` is `348.0 ms`, and `first_contentful_paint_ms` is `437.8 ms` — well under the `3,000 ms` target. No startup optimisation task is justified on Linux x86_64.
+2. **Import & pre-spawn overhead:**
+   - Python module import + `WhisperModel` load is compact (`~5.3 ms` module import + `~534–670 ms` `load_model` including `faster_whisper`/`ctranslate2` import).
+   - In the E2E CUDA path, there is a **`~1.71 s` delta** between CPU transcriber spawn (`251.9 ms`) and CUDA transcriber spawn (`1,959.3 ms`). This comes from `resolveCudaStatusForTranscription()` running `verifyLinuxCudaIntegrityForLiveProbe` (hashing `~1.95 GB` of `.so` files on the first un-memoized probe in a fresh session) plus spawning `transcription.cuda_probe`. Relative to a `27.06 s` 5m decode (or longer meetings), this is `< 6.5%` and provides fail-closed security/integrity guarantees; no change is warranted unless clean-VM probes show multi-second disk stalls.
+3. **Memory footprint / spikes:**
+   - Idle Electron process tree uses `~970 MiB` `VmRSS` across `7` processes (`main` `~321 MiB`, `gpu` `~285 MiB`, `renderer` `~138 MiB`, `utility` `~87 MiB`, `zygote` ×3 `~141 MiB`).
+   - Combined Electron + Python Peak `VmRSS` during `5m` transcription is **`2.22 GiB`** (`2,274 MiB`) on CPU `int8` and **`2.09 GiB`** (`2,142 MiB`) on CUDA 12 `float16`; standalone Python Peak RSS stays flat between `5m` and `15m` (`~1.13–1.27 GiB` across `1,153–1,298 MiB` medians, no runaway leak with recording length).
+   - GPU VRAM delta for Whisper `small` `float16` is **`+1.12–1.35 GiB`** (`+1,143–1,384 MiB`; **`2.74–3.21 GiB`** / `2,802–3,291 MiB` total including desktop compositor baseline).
+4. **CPU `small` (`int8`) suitability for Workstream D:**
+   - On this `8C/16T` desktop CPU, unmodified `TranscriberService` (`ctranslate2` default `4` intra-op threads, evidenced by `cpu_time_ms / decode_ms ≈ 3.85x` on 5m and `3.82x` on 15m) achieves **`0.395` RTF (`2.53x` real-time)** on `5m` (`~118.4 s`) and **`0.429` RTF (`2.33x` real-time)** on `15m` (`~386.1 s` / `6m 26s`).
+   - **Important for Workstream D:** A `15m` recording already takes **~6.4 minutes** with zero partial transcript words streamed to the UI (`time_to_first_progress_ms` only shows initial stderr setup, and the transcript commits at completion). On a 2–4 core CPU-only Windows 11 VM or thin laptop, `15m` CPU `small` `int8` will plausibly take `12–25+` minutes. This directly supports Workstream D's plan: **keep `small` `int8` as default pending Windows CPU-only VM numbers**, and prioritize **calm CPU pacing/progress UX (elapsed/ETA or stage clarity)** plus evaluating `cpu_threads` / decoding settings in Workstream D only once the CPU-only Windows 11 VM baseline is recorded.
