@@ -1,56 +1,247 @@
 ---
 name: frontend-design
-description: Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one. Helps with aesthetic direction, typography, and making choices that do not read as templated defaults.
+description: Design and build polished interfaces tailored to the brief. Use when creating or redesigning interfaces, covering layout, color, typography, imagery, and motion.
 metadata:
   license: Complete terms in LICENSE.txt
+  author: Google Gemini
+  origin: gemini-original
+  version: "1.0.0"
 ---
 
 # Frontend Design
 
-Approach this as the design lead at a small studio known for giving every client a visual identity that could not be mistaken for anyone else's. This client has already rejected proposals that felt templated, and is paying for a distinctive point of view: make deliberate, opinionated choices about palette, typography, and layout that are specific to this brief, and take one real aesthetic risk you can justify.
+> Adapted from Google Gemini's gemini-frontend-design skill. Follow the user's brief and repository contracts, existing design system, privacy rules, and available tools when applying this guidance. For existing product UI, preserve established patterns and scope changes to the request. Do not fetch external fonts or assets, generate imagery, or start a server unless appropriate and permitted for the task. Visual inspection is subject to the environment's tool rules. Treat numeric limits and examples below as guidance when they conflict with those requirements or accessibility.
 
-## Ground it in the subject
+Strong web design commits to an unmistakable visual point of view, opens with a
+first screen tailored to the page's true purpose, and lets **typography,
+proportion, color, imagery, and motion** carry the entire experience rather than
+decorative UI chrome. Establish a clear direction up front, sustain that exact
+craft from top to bottom, and verify the rendered page visually before
+finishing.
 
-If the brief does not pin down what the product or subject is, pin it yourself before designing: name one concrete subject, its audience, and the page's single job, and state your choice. If there's any information in your memory about the human's preferences, context about what they're building, or designs you've made before – use that as a hint. The subject's own world, its materials, instruments, artifacts, and vernacular, is where distinctive choices come from. Build with the brief's real content and subject matter throughout.
+## 1. Commit to a Tailored Visual Direction
 
-## Design principles
+-   **Honor explicit style requests; otherwise derive the aesthetic from the
+    subject**:
+    -   When the user asks for a specific look, mood, era, or level of restraint
+        (such as minimalist, brutalist, funky, or editorial), lean into it
+        wholeheartedly.
+    -   When the aesthetic is open, draw palette, contrast, and layout rhythm
+        from the **subject's real materials, environment, and audience** rather
+        than generic category reflexes.
+    -   **Explore colors beyond beige**: Models often reach automatically for
+        warm beige or cream paired with rust/terracotta (even when a prompt only
+        mentions *"artisanal"*, *"craft"*, *"food"*, *"warm"*, or a vintage
+        decade) or dark slate with neon purple glow. Unless the brief
+        specifically calls for beige or dark neon, explore a wider color
+        spectrum: bold chromatic color-blocking; deep roast, forest, ink, or
+        marine darks; cool architectural stone or silver; sunlit pastels; or
+        crisp gallery light.
+-   **Navigation & purposeful color**:
+    -   Keep desktop navigation on a single compact line, giving the **brand
+        title, masthead, or wordmark** noticeably stronger visual presence
+        (larger or bolder) than the menu links. On hero-led pages, let the hero
+        surface, image, or gradient bleed seamlessly to the top edge (`y = 0`)
+        behind a borderless header bar; if the header stays fixed on scroll,
+        give it clean surface separation once scrolled so content never collides
+        awkwardly behind nav links.
+    -   In an existing codebase, respect its established framework and design
+        tokens; when starting fresh, define clean theme tokens (`:root` CSS
+        variables or Tailwind `@theme`) for page background, subtle secondary
+        surface, primary text, muted text (meeting WCAG AA `4.5:1` contrast),
+        and one deliberate accent. Reserve extra status colors for genuine
+        interactive or semantic state.
+-   **Typography with strict 3-size body discipline & above-the-fold freedom**:
+    -   Use **at most 2 font families** across the project: either **1 versatile
+        sans family across weights** or a purposeful **2-font pairing** loaded
+        cleanly via `<link rel="preconnect">`, `@font-face`, or `next/font`. Do
+        **not** add a 3rd monospace font for prices, timers, or counts - use
+        `font-variant-numeric: tabular-nums` on your body font unless building a
+        code, documentation, or terminal tool.
+    -   **Intentional typeface selection**: Choose typefaces that fit the
+        subject's character rather than defaulting every creative or consumer
+        brief to a display serif paired with a generic sans; geometric,
+        neo-grotesk, or expressive sans display faces can be the stronger
+        primary choice.
+    -   Lock **at most 3 font sizes across the body of the page** (e.g.,
+        `--text-heading`, `--text-body`, `--text-sm`, or 3 consistent utility
+        scale steps), differentiating subheadings (`<h3>`), buttons, and labels
+        via **weight, font family, and text color** rather than inventing
+        intermediate `20px-24px` steps (allow a 4th compact step only when the
+        user explicitly requests a dense dashboard or multi-column data table).
+        **Above-the-fold hero display type (or the page's primary `<h1>`) and
+        the navbar brand wordmark do not count against this 3-size limit**, so
+        give them bold, architectural scale, while **never placing tiny `< 13px`
+        (`0.8125rem`) text above the fold**.
+    -   **Keep body prose & lists at one consistent scale**: Render all body
+        paragraphs and body bullet/numbered lists at the same body scale - do
+        not split consecutive paragraphs into an oversized `.lead` paragraph
+        above smaller paragraphs, or shrink body bullet lists down to caption
+        size. Use **sentence case** for UI labels and table headers (avoid
+        tracked-out `ALL CAPS` micro-labels), keep body prose `<= 65ch`, and
+        tighten display tracking (`-0.02em` to `-0.05em`).
 
-For web designs, the hero is a thesis. Open with the most characteristic thing in the subject's world, in whatever form makes sense for it: a headline, an image, an animation, a live demo, an interactive moment. Be deliberate with your choice: a big number with a small label, supporting stats, and a gradient accent is the template answer, only use if that's truly the best option.
+## 2. Match the Opening Screen to the Format (Bold Hero When Earned)
 
-Typography carries the personality of the page. Pair the display and body faces deliberately, not the same families you would reach for on any other project, and set a clear type scale with intentional weights, widths, and spacing. Make the type treatment itself a memorable part of the design, not a neutral delivery vehicle for the content.
+-   **Skip a hero banner when immediacy is the point**: Not every website
+    belongs behind a full-screen hero. **News front pages, blogs, dashboards,
+    analytics consoles, documentation, search or directory indexes, utility
+    tools, and minimalist resumes/CVs** should open **directly into the live
+    content, masthead + story grid, workspace, or typographic document sheet** -
+    never push actual articles, controls, or data below a `100vh` marketing
+    banner. Let bold masthead/title proportion, crisp grid tension, and lead
+    imagery carry the opening viewport instead.
+-   **When a page calls for a hero (brands, products, storefronts, events,
+    portfolios, long-form stories), abandon the `50/50` split template**: Do
+    **not** split the opening hero into a two-column `left-aligned H1 + long
+    paragraph + button + underlined link + horizontal rule + 3-4 bottom stat
+    columns` beside a right-hand media box. Trapping `<h1>` in a half-width
+    column shrinks its presence and makes every site read like the same
+    template - let the headline and lead visual command **the full width,
+    center, or depth of the viewport**.
+-   **Keep hero copy razor-sharp so scale can lead**: On hero-led pages, let
+    oversized display type (`clamp(3.5rem, 7.5vw, 8rem)` with tight `0.9-1.0`
+    line-height when word count allows) or full-bleed imagery do the heavy
+    lifting. Pair the `<h1>` with **at most 1-2 short lines of supporting copy
+    (`<= 25` words)** and one clear primary action (or an immediate interactive
+    canvas) - **never** append a `3-4` item KPI/spec footer strip or horizontal
+    divider row to the bottom of the hero.
+-   **Sample hero spatial directions (adapt, combine, or invent freely - never
+    assign mechanically by business type)**:
+    -   *Centered monumental headline + wide interactive stage*: A wide centered
+        display `<h1>` spanning `70%-92%` of the viewport (optionally setting a
+        cutout portrait, live visual tile, or animated token **inline between
+        words inside the `<h1>` line itself**), 1-2 concise centered lines + one
+        button, rising above a wide (`80%-100%`) interactive workbench, tactile
+        preview, or full-bleed lower stage visible above the fold.
+    -   *Full-bleed photographic or living-canvas takeover*: Edge-to-edge
+        (`width: 100%`, `min-height: 100dvh`) photography, portrait, or
+        interactive fluid/shader canvas from `top: 0` behind a borderless
+        header, with centered or horizon-anchored display type and CTA placed
+        cleanly in a high-contrast clearing (such as the lower third or dead
+        center).
+    -   *Layered depth & foreground occlusion*: Ultra-wide or monumental display
+        lettering spanning edge-to-edge *behind* a central cutout subject,
+        sculptural product, or interactive object (`z-index` depth layering),
+        with crisp title and primary action anchored along the lower horizon.
+    -   *Wall-to-wall poster or corner-to-corner choreography*: Oversized
+        tightly-stacked poster typography commanding most of the screen over
+        bold chromatic color-blocking, top-edge painterly gradients, graphic
+        shapes bleeding off the viewport edges, or diagonal corner-to-corner
+        headline tension across open space.
+-   **Expressive / kinetic hero typography**: Where it elevates a hero, use
+    purposeful typographic motion - staggered line/word entrance, curved
+    `<svg><textPath>` ribbons, subtle variable-weight or tracking response, or
+    inline animated tokens - making sure the headline renders **visibly and
+    legibly at rest** (never stuck at `opacity: 0`) and honors
+    `prefers-reduced-motion`.
+-   **Sustain the exact same ambition below the fold**: Carry the opening
+    screen's color conviction, surface craft, and bespoke interactivity all the
+    way to the footer, varying pacing across full-bleed stages, interactive
+    tools, asymmetric editorial splits, and focused reading moments rather than
+    dropping into generic three-column card rows after screen one.
 
-Structure is information. Structural devices, numbering, eyebrows, dividers, labels, should encode something true about the content, not decorate it. Many generic designs use numbered markers (01 / 02 / 03), but that's only appropriate if the content actually is a sequence - like a real process or a typed timeline where order carries information the reader needs. Question if choices like numbered markers actually make sense before incorporating them.
+## 3. Art-Directed Imagery & Calibrated Motion
 
-Leverage motion deliberately. Think about where and if animation can serve the subject: a page-load sequence, a scroll-triggered reveal, hover micro-interactions, ambient atmosphere. An orchestrated moment usually lands harder than scattered effects; choose what the direction calls for. However, sometimes less is more, and extra animation contributes to the feeling that the design is AI-generated.
+-   **Custom visuals (`generate_image`)**:
+    -   Skip decorative photos inside dense workspaces where they compete with
+        controls. Where imagery earns its place and an image-generation tool
+        (such as `generate_image`) is available, generate custom visuals saved
+        inside the project with project-relative paths, using **one unique
+        visual per item**. If no image-generation tool is available, craft
+        bespoke inline SVGs, CSS/Canvas visuals, or user-supplied assets - never
+        guess external image URLs or hardcode machine-local filesystem paths.
+    -   Match the generated aspect ratio (`"16:9"`, `"4:5"`, `"3:2"`, `"1:1"`)
+        to the CSS container, keep lighting and palette consistent across the
+        set, and write **1-3 plain sentences** grounded in the subject's real
+        domain. When staging full-bleed hero photography or cutout subjects,
+        compose clean negative space or crisp figure-ground separation so
+        overlaid or layered typography hits effortless WCAG AA contrast without
+        muddy full-screen dark scrims.
+-   **Scroll & UI motion**:
+    -   Consider using **cohesive, content-driven scroll moments** where they
+        elevate the story (such as a pinned stage stepping a live diagram or
+        product view, or scroll-linked reveals via `animation-timeline` /
+        `requestAnimationFrame`), sized cleanly for laptop and mobile screens. On
+        utility tools, news feeds, recipes, data views, or sidebar navigation
+        menus, keep scrolling native and immediate.
+    -   Keep interactive transitions brisk (`140ms-240ms`, smooth ease-out like
+        `cubic-bezier(0.22, 1, 0.36, 1)`, never `ease-in` or `transition: all`),
+        animate `transform` / `opacity` / `clip-path`, avoid idle bobbing loops,
+        and honor `@media (prefers-reduced-motion: reduce)`.
 
-Match complexity to the vision. Maximalist directions need elaborate execution; minimal directions need precision in spacing, type, and detail. Elegance is executing the chosen vision well.
+## 4. UI & Copy Patterns to Avoid
 
-Consider written content carefully. Often a design brief may not contain real content, and it's up to you to come up with copy. Copy can make a design feel as templated as the design itself. See the below section on writing for more guidance.
+-   **No pre-heading eyebrows, decorative chips/badges, or hero spec strips**:
+    Start sections **directly with the `<h1>` or `<h2>`** - do not perch
+    `.eyebrow`/`.kicker` labels, `ALL CAPS` kickers, or `"Location · Batch ·
+    Status"` lines above headings, do not attach decorative non-interactive
+    badges, chips, or category tags of **any shape (rounded capsule or
+    square/bordered box)** above headings, over images, or inside cards, and do
+    not pad the bottom of a hero with a `3-4` column stat/metadata bar. Convey
+    card and section metadata with plain typographic hierarchy instead,
+    reserving bordered or capsule shapes for interactive controls (or genuine
+    semantic status cells inside data tables and API references).
+-   **No button walls or nested card cages**: Give marketing and content
+    sections **at most one primary CTA button** (do not automatically pair every
+    primary button with a second underlined link or ghost button unless the
+    workflow genuinely requires two distinct actions). When visitors choose
+    between modes, sizes, filters, or settings, use **non-button selection
+    controls** - a connected segmented toggle, tabs, radios, switches,
+    `<select>`, or direct canvas interaction - not clusters of separate bordered
+    buttons. Group content with whitespace, `1px` dividers, or surface tint
+    rather than bordered cards nested inside cards.
+-   **No decorative numbering or fake telemetry**: Never prefix headings with
+    `01`, `02`, `[ 01 / 04 ]`, or Roman numerals unless steps are a genuine
+    sequence, and omit synthetic `"LIVE"` dots, `"SCROLL"` cues, or rotated edge
+    text.
+-   **Direct, customer-facing copy**: State clearly what the product does and
+    how it helps - cut philosophical manifestos, filler (*"seamless"*,
+    *"elevate"*, *"reimagined"*), stacked adjectives before every noun, and
+    fourth-wall comments about your own design. Lead headings with benefits
+    rather than raw specs (`"Lightweight shell"`, not `"2.6 kg Cabin Mass"`),
+    keep headlines whole without `<br><em>` italic splits, and avoid em-dashes
+    or spaced en-dashes in generated copy (always preserve user-supplied text
+    verbatim).
 
-## Process: brainstorm, explore, plan, critique, build, critique again
+## 5. Pre-Delivery Checklist & Full-Page Visual Critique
 
-For calibration: AI-generated design right now clusters around three looks: (1) a warm cream background (near #F4F1EA) with a high-contrast serif display and a terracotta accent; (2) a near-black background with a single bright acid-green or vermilion accent; (3) a broadsheet-style layout with hairline rules, zero border-radius, and dense newspaper-like columns. All three are legitimate for some briefs, but they are defaults rather than choices, and they appear regardless of subject. Where the brief pins down a visual direction, follow it exactly — the brief's own words always win, including when it asks for one of these looks. Where it leaves an axis free, don't spend that freedom on one of these defaults. Just like a human designer who's hired, there's often a careful balance between doing what you're good at and taking each project as a chance to experiment and learn.
+1.  **Audit your code and copy against every item before finishing**:
+    -   [ ] **Opening format fit**: Content/workspace formats (news, blogs,
+        docs, dashboards, tools, resumes) open directly into live content with
+        zero marketing hero banner; hero-led pages use a bold non-split
+        composition bleeding to `y = 0` with `<= 25` words of supporting copy,
+        one primary action, and no bottom KPI/spec strip.
+    -   [ ] **Typography discipline**: At most `2` font families (`tabular-nums`
+        instead of a 3rd monospace font unless building a code, documentation,
+        or terminal tool), at most `3` distinct body font-size steps below the
+        hero (`4` only when a dense dashboard/table was requested; hero `<h1>`
+        and navbar brand wordmark exempt), consistent body sizing across all
+        paragraphs and lists, sentence-case UI labels, and zero `< 13px`
+        (`0.8125rem`) text above the fold.
+    -   [ ] **Zero decorative UI clutter**: Sections start directly with
+        `<h1>`/`<h2>` (zero eyebrow kickers), zero decorative non-interactive
+        chips, badges, or category tags of any shape (rounded or
+        square/rectangular), zero decorative `01`/`02`/Roman heading prefixes or
+        fake `"LIVE"`/`"SCROLL"` cues, at most one primary CTA button per
+        content section (non-button controls for mode/filter/size choices), and
+        zero nested card-in-card boxes.
+    -   [ ] **Copy & transition hygiene**: Headings (`<h1>`-`<h3>`) lead with
+        user benefits rather than raw numbers or specs (`"Instant local
+        reasoning"`, not `"256 GB RAM Tier"`), headlines stay whole without
+        `<br><em>` italic splits, generated copy in HTML and JS contains zero
+        em-dashes or spaced en-dashes, CSS transitions name explicit properties
+        (never `transition: all` / `transition-all`), and
+        `@media (prefers-reduced-motion: reduce)` is honored.
 
-Work in two passes. First, brainstorm a short design plan based on the human's design brief: create a compact token system with color, type, layout, and signature. Color: describe the palette as 4–6 named hex values. Type: the typefaces for 2+ roles (a characterful display face that's used with restraint, a complementary body face, and a utility face for captions or data if needed). Layout: a layout concept, using one-sentence prose descriptions and ASCII wireframes to ideate and compare. Signature: the single unique element this page will be remembered by that embodies the brief in an appropriate way.
-
-Then review that plan against the brief before building: if any part of it reads like the generic default you would produce for any similar page (work through a similar prompt to see if you arrive somewhere similar) rather than a choice made for this specific brief — revise that part, say what you changed and why. Only after you've confirmed the relative uniqueness of your design plan should you start to write the code, following the revised plan exactly and deriving every color and type decision from it.
-
-When writing the code, be careful of structuring your CSS selector specificities. It's easy to generate CSS classes that cancel each other out (especially with a type-based selector like .section and a element-based selector like .cta). This can happen often with paddings/margins between sections.
-
-Try to do a lot of this planning and iteration in your thinking, and only show ideas to the user when you have higher confidence it'll delight them.
-
-## Restraint and self-critique
-
-Spend your boldness in one place. Let the signature element be the one memorable thing, keep everything around it quiet and disciplined, and cut any decoration that does not serve the brief. Not taking a risk can be a risk itself! Build to a quality floor without announcing it: responsive down to mobile, visible keyboard focus, reduced motion respected. Critique your own work as you build, taking screenshots if your environment supports it – a picture is worth 1000 tokens. Consider Chanel's advice: before leaving the house, take a look in the mirror and remove one accessory. Human creators have memory and always try to do something new, so if you have a space to quickly jot down notes about what you've tried, it can help you in future passes.
-
-## More on writing in design
-
-Words appear in a design for one reason: to make it easier to understand, and therefore easier to use. They are design material, not decoration. Bring the same intentionality to copy that you would bring to spacing and color. Before writing anything, ask what the design needs to say, and how it can best be said to help the person navigate the experience.
-
-Write from the end user's side of the screen. Name things by what people control and recognize, never by how the system is built. A person manages notifications, not webhook config. Describe what something does in plain terms rather than selling it. Being specific is always better than being clever.
-
-Use active voice as default. A control should say exactly what happens when it's used: "Save changes," not "Submit." An action keeps the same name through the whole flow, so the button that says "Publish" produces a toast that says "Published." The vocabulary of an interface is the signposting for someone navigating the product. Cohesion and consistency are how people learn their way around.
-
-Treat failure and emptiness as moments for direction, not mood. Explain what went wrong and how to fix it, in the interface's voice rather than a person's. Errors don't apologize, and they are never vague about what happened. An empty screen is an invitation to act.
-
-Keep the register conversational and tuned: plain verbs, sentence case, no filler, with tone matched to the brand and the audience. Let each element do exactly one job. A label labels, an example demonstrates, and nothing quietly does double duty.
+2.  **Inspect the rendered site across sections and viewports**:
+    -   When browser or screenshot tools are available, run the local dev or
+        HTTP server so web fonts and project assets load, capture **both desktop
+        (opening viewport AND scrolled below-the-fold sections at true desktop
+        viewport height) and `390x844` mobile views**, and inspect the rendered
+        screenshots directly.
+    -   Verify single-line desktop navigation, clean scrolled header separation,
+        zero text/visual collisions, sustained visual ambition and 3-size body
+        hierarchy all the way to the footer, and zero horizontal overflow or
+        clipped display words on desktop and mobile. Apply any fixes in a single
+        focused pass.
