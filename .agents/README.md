@@ -113,8 +113,16 @@ Clone on WSL's Linux filesystem and run the Linux commands inside WSL. Linux sym
 
 ## Verification and maintenance
 
-Run `python3 scripts/agents/validate_setup.py` (Windows `py -3.13 ...`) and the setup/link tests after changing instructions. The validator enforces an 8 KiB root guide, 3 KiB per core workflow skill and 12 KiB combined workflow budget, and checks manual invocation policies with real YAML parsing. Other domain resources stay on demand. The legacy `--migration-check` is only for the original relocation against its pre-migration HEAD; it deliberately rejects skill-body edits and is not a routine gate. Restart tool sessions after changes; existing sessions may retain earlier metadata.
+Run `python3 scripts/agents/validate_setup.py` (Windows `py -3.13 ...`) and the setup/link tests after changing instructions. The validator enforces an 8 KiB root guide, 3 KiB per core workflow skill and 12 KiB combined workflow budget, and checks manual invocation policies with real YAML parsing. These are instruction file-size guards, not execution token budgets or deadlines. Other domain resources stay on demand. The legacy `--migration-check` is only for the original relocation against its pre-migration HEAD; it deliberately rejects skill-body edits and is not a routine gate. Restart tool sessions after changes; existing sessions may retain earlier metadata.
 
 The [audit](../docs/development/AGENT_SETUP_AUDIT.md) records before/after evidence, preservation hashes, per-tool limits and platform verification gaps. The [implementation plan](../docs/superpowers/plans/2026-09-07-agent-setup.md) cites the live documentation. Prompt-cache hit rate depends on each tool's full prompt construction; this setup reduces stable prefix size but does not claim a measured cache-hit percentage.
 
 The follow-up [usage audit](../docs/development/AGENT_USAGE_AUDIT.md) separates observed session amplification from potential causes and records the current improvements.
+
+## Harness maintenance
+
+The [December harness audit](../docs/development/AGENT_HARNESS_AUDIT.md) records the remaining workflow fixes and an evaluation protocol. Prefer goals, reasons and completion criteria; keep process steps where ordering or a real boundary matters. Use actual available time/quota signals, not invented countdowns. Provider-specific advice is a hypothesis until representative repo tasks support it.
+
+When a tool or environment blocks work, report the attempted operation, relevant sanitized error, impact, workaround tried and what remains needed. Keep raw logs in ignored local files; do not upload transcripts, credentials, device paths or account details. Continue independent authorized work. Do not repeat an unchanged failing action without new evidence or a changed condition. An unattended runner should retain a local sanitized blocker summary for its operator; no new external reporting service is required.
+
+Evaluate workflow changes with comparable task outcomes, required checks, repeated calls, elapsed time and available usage counters. Record model/tool versions and task scope without personal settings. Compare correctness and completion before cost; report uncertainty rather than promising savings from smaller instructions alone.

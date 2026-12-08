@@ -7,19 +7,10 @@ metadata:
 
 # PR Comment Handler
 
-Guide to find the open PR for the current branch and address its comments with gh CLI. Run all `gh` commands with elevated network access.
+Find the open PR for the current branch and evaluate its unresolved comments using gh CLI. Verify `gh auth status`; request authentication only if access is missing. Use the environment's normal permissions rather than assuming escalation is needed.
 
-Prereq: ensure `gh` is authenticated (for example, run `gh auth login` once), then run `gh auth status` with escalated permissions (include workflow/repo scopes) so `gh` commands succeed. If sandboxing blocks `gh auth status`, rerun it with `sandbox_permissions=require_escalated`.
+1. Inspect comments with `scripts/fetch_comments.py`. Read the relevant diff and source; distinguish actionable defects from suggestions, already-resolved feedback and conflicting requirements.
+2. Honor the requested scope. If asked to address comments, fix actionable items directly. If asked only to review or summarize, report findings without edits. Ask for clarification only when ambiguity or a consequential disagreement blocks the fix; continue independent items.
+3. Verify affected behavior under the root guide and report addressed items, reasons for any deferred feedback, and validation evidence. Reuse unchanged passing checks.
 
-## 1) Inspect comments needing attention
-- Run scripts/fetch_comments.py which will print out all the comments and review threads on the PR
-
-## 2) Ask the user for clarification
-- Number all the review threads and comments and provide a short summary of what would be required to apply a fix for it
-- Ask the user which numbered comments should be addressed
-
-## 3) If user chooses comments
-- Apply fixes for the selected comments
-
-Notes:
-- If gh hits auth/rate issues mid-run, prompt the user to re-authenticate with `gh auth login`, then retry.
+Commit/push only within existing authorization and privacy requirements. Posting replies or resolving remote threads requires authorization for those actions; permission to edit code alone does not grant it. Diagnose auth/rate failures before retrying or asking the user to act.

@@ -27,7 +27,8 @@
       "source": "openai/skills",
       "sourceType": "github",
       "skillPath": "skills/.curated/gh-address-comments/SKILL.md",
-      "computedHash": "d37268fc7264390862129b554b13f3d35e1b7b9c16ea8d748261a480ace75300"
+      "computedHash": "d37268fc7264390862129b554b13f3d35e1b7b9c16ea8d748261a480ace75300",
+      "localModified": true
     },
     "gh-fix-ci": {
       "source": "openai/skills",

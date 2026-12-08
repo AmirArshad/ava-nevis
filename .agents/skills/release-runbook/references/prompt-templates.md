@@ -1,129 +1,48 @@
-# Release Runbook Prompt Templates & Subscription Mapping
+# Release runbook prompt templates
 
-Use these exact templates when emitting a release runbook. Replace every `<...>` field with concrete values from the plan and repository — never leave unfilled placeholders in the final runbook.
+Adapt these templates to the requested workflow. Replace fields with concrete repository facts before emitting a prompt. Include review, worktree or publication steps only when warranted and authorized. Do not emit shell setup that assumes a default branch, clean working tree or approval to pull, switch, push or merge.
 
-## Table of Contents
-
-- [Subscription Mapping Patterns (1, 2, or 3+ Plans)](#subscription-mapping-patterns-1-2-or-3-plans)
-- [Step 0 — Branch & Optional Worktree Setup](#step-0--branch--optional-worktree-setup)
-- [Build Prompt Template](#build-prompt-template)
-- [Diff-Only Review Prompt Template](#diff-only-review-prompt-template)
-- [Dependency Sweep Review Template](#dependency-sweep-review-template)
-- [Checkpoint Prompt Template](#checkpoint-prompt-template)
-- [Final Pre-Release Checkpoint Template](#final-pre-release-checkpoint-template)
-
----
-
-## Subscription Mapping Patterns (1, 2, or 3+ Plans)
-
-Map the four abstract tiers (`Fast`, `Balanced`, `Strict`, `Deep`) to whatever tools and models the user specifies:
-
-- **1 Subscription (`Provider A` with Fast / Balanced / Deep models):**
-  - Build trivial/mechanical + Checkpoints: `A · Fast · Low`
-  - Build standard slices: `A · Balanced · Medium`
-  - Build concurrency/algorithm slices: `A · Deep · High`
-  - Review standard slices: fresh thread `A · Balanced · Low`
-  - Review high-risk slices: fresh thread `A · Deep · High`
-- **2 Subscriptions (`Provider A` + `Provider B`):**
-  - Split build slices ~50/50 by strength (e.g., `A` for UI/multi-file/deep architecture, `B` for strict backend/IPC/edge-case slices; allow swapping on medium slices when one quota runs low).
-  - Always cross-review: `A builds → B reviews`, `B builds → A reviews`.
-- **3+ Subscriptions (`Provider A` + `Provider B` + `Provider C`):**
-  - Route `A` and `B` across primary build lanes (parallelizable waves) and assign `C` to independent cross-provider reviews + overflow slices, rotating high-risk reviews across the strongest available reasoning model not used as builder.
-
----
-
-## Step 0 — Branch & Optional Worktree Setup
-
-```bash
-git checkout master && git pull origin master
-git checkout -b <release-branch>
-git push -u origin <release-branch>
-```
-
-If the user runs parallel Git worktrees (e.g., T3 Code) in a repo with gitignored `node_modules` / `.venv`, include an idempotent setup script (for code slices only — never dependency/lockfile slices):
-
-```bash
-[ -e node_modules ] || ln -s <repo-abs-path>/node_modules node_modules
-[ -e .venv ] || ln -s <repo-abs-path>/.venv .venv
-```
-
----
-
-## Build Prompt Template
-
-Header format:
-`### <N>. Build <SliceID> — <Short Title>`
-`**<Provider> · \`<Model>\` · \`<Low|Medium|High>\` thinking** · <Worktree or Main repo | Main repo ONLY>`
+## Build task
 
 ```text
-Cut `<slice-branch>` from `<release-branch>`<optional: (with <prereq> merged)> and implement ONLY Slice <SliceID> (<Task ref>) from `<plan-path>`.
-
-Read ONLY <exact plan section(s) and contract section(s)> plus:
-- `<file-1>` (<specific functions or line ranges>)
-- `<file-2>` (<specific functions or line ranges>)
-- `<focused-test-file(s)>`
-
-Key invariants / edge cases:
-- <concrete invariant or edge case 1>
-- <concrete invariant or edge case 2>
-
-Do not touch unrelated files. Run ONLY <exact syntax + focused test command(s)> (no full suite). Commit on `<slice-branch>` and report `git diff <release-branch>...HEAD --stat` + test results.
+Implement <task and plan section> on <authorized branch/workspace>.
+Goal and completion criteria: <observable behavior and constraints>.
+Dependencies: <required earlier tasks or evidence>.
+Start with <relevant plan/contract sections, files and symbols>; follow related source and tests as needed to understand behavior.
+Preserve <task-specific invariants and unrelated work>.
+Run <focused validation>. Apply the root guide's required integrated gate for this surface; <lead> owns shared gates/installers. Reuse unchanged passing evidence.
+Report changed files, validation results and remaining blockers. Deliver <authorized commit/push or local diff>, following repo privacy checks where applicable.
 ```
 
----
+Use current branch/base facts. When independent worktrees are requested, specify their dependencies and integration owner. Share dependency trees only where tools do not mutate them; dependency/lockfile work needs isolated installs. Do not embed absolute device paths in saved runbooks.
 
-## Diff-Only Review Prompt Template
-
-Header format:
-`### <N>. Review <SliceID>`
-`**<Provider> · \`<Model>\` · \`<Low|Medium|High>\` thinking** · Main repo (fresh thread)`
+## Targeted review (conditional)
 
 ```text
-Perform a concise, diff-only <optional: security/concurrency/adversarial/guardrail> review of `<slice-branch>` against `<release-branch>` (<Task ref> in `<plan-path>`).
-
-Run `git diff <release-branch>...<slice-branch>` and review the diff directly (do not read unrelated files or run tests unless reproducing a bug).
-Check specifically:
-1. <slice-specific acceptance & edge-case check>
-2. <hard invariant / security / fail-closed / contract parity check>
-3. <focused test coverage check>
-
-Output ONLY `APPROVE` or a numbered list of concrete findings (`file:line` + exact fix).
+Review <actual implementation base and head or working diff> against <requirements>.
+Focus on <concrete risks, interfaces and failure paths>.
+Start with the diff, then inspect relevant surrounding source, contracts and dependency/lockfile changes. Run targeted checks when needed to resolve uncertainty; reuse available evidence.
+Report actionable findings with location, impact and suggested correction. If none remain, state the review scope and validation limits. Do not treat an approval label as proof of correctness.
 ```
 
-Follow immediately with a one-line merge reminder:
-`*(If findings appear, paste them into the builder thread at \`Low\` thinking to patch, then merge \`<slice-branch>\` → \`<release-branch>\`.)*`
+Use an independent reviewer only when requested or authorized and useful for the risk. Cross-provider review is an option, not a subscription-balancing requirement. Mechanical fixes can stay inline; changes that introduce a new risk may justify further review. Do not exclude lockfiles wholesale: use focused package/version/integrity queries for large dependency diffs.
 
----
-
-## Dependency Sweep Review Template
-
-Same as Diff-Only Review, but exclude noisy lockfiles from the diff command so review tokens stay tiny:
+## Integration checkpoint
 
 ```text
-Run `git diff <release-branch>...<slice-branch> -- . ':!package-lock.json' ':!**/Cargo.lock' ':!yarn.lock' ':!pnpm-lock.yaml'` and review the diff directly.
+Integrate <completed tasks> into <authorized target> if integration is authorized.
+Inspect the combined diff and interface contracts. Run <required integrated commands> for the current inputs unless matching passing evidence exists. Capture verbose output in ignored logs and preserve exit status.
+Update <status/qualification paths> with actual results, skips and remaining manual/native gates. Do not mark a task complete solely because its code landed.
+Deliver <authorized action or reviewable diff>; apply publication/privacy checks. Report unresolved failures with their evidence and next useful action.
 ```
 
----
-
-## Checkpoint Prompt Template
-
-Header format:
-`### <N>. Checkpoint <K> — Wave <Letter> Full Gate`
-`**<Provider> · \`<Model>\` · \`Low\` thinking** · Main repo on \`<release-branch>\``
+## Release qualification (when requested)
 
 ```text
-On `<release-branch>` (with <slices> merged), run `<full-test-command>` (log verbose output to an ignored file, keep exit code), confirm clean pass, and update `todo.md` to check off Wave <Letter> slices <slices>. Commit and push `<release-branch>`.
+Qualify <release and exact inputs> using <applicable release plan/contracts>.
+Run missing required regression, setup, security and legal checks for these inputs; reuse valid existing results.
+Build and verify <target packages> on matching hosts. Record evidence and limitations in <qualification/status paths>.
+Perform only the authorized delivery steps. Keep unresolved signing, hardware, store and release-cut decisions explicit; an automated pass cannot substitute for those gates.
 ```
 
-Follow with an optional 1–2 line manual/hardware spot-check note if UI, audio, or GPU behavior changed in that wave.
-
----
-
-## Final Pre-Release Checkpoint Template
-
-```text
-On `<release-branch>` with all Waves merged, run the final <version> pre-release gate (<Task ref>):
-1. Run `<full-test-command>` (log output to an ignored file, verify exit 0), `<setup-validator-command>`, `<security-audit-commands>`, and `<legal/release-asset-command>`.
-2. Build and verify target packages on this host (`<build-and-verify-commands>`) and record exact evidence + any accepted limits in `<qualification-doc>` and `todo.md`.
-3. Stop before bumping version files, merging to `master`, or tagging `<version>` — summarize gate results and wait for release-cut authorization.
-```
+Select available models and effort per task; adapt to real time/quota constraints. Do not hard-code effort caps or reduce reasoning automatically when fixes involve new design or risk.

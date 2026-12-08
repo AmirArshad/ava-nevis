@@ -46,11 +46,10 @@ Deliver an actionable AppSec-grade threat model that is specific to the reposito
 - Set overall priority (critical/high/medium/low) using likelihood x impact, adjusted for existing controls.
 - State which assumptions most influence the ranking.
 
-### 6) Validate service context and assumptions with the user
-- Summarize key assumptions that materially affect threat ranking or scope, then ask the user to confirm or correct them.
-- Ask 1–3 targeted questions to resolve missing context (service owner and environment, scale/users, deployment model, authn/authz, internet exposure, data sensitivity, multi-tenancy).
-- Pause and wait for user feedback before producing the final report.
-- If the user declines or can’t answer, state which assumptions remain and how they influence priority.
+### 6) Resolve material uncertainty
+- Use repository evidence and supplied context to establish exposure, deployment and trust assumptions.
+- Ask targeted questions only when missing context would materially change scope or ranking and cannot be represented usefully as a conditional finding. Continue independent analysis while awaiting answers.
+- Otherwise produce the report with explicit assumptions, their effect on priority and open questions. Do not insert a mandatory feedback pause into an already authorized report.
 
 ### 7) Recommend mitigations and focus paths
 - Distinguish existing mitigations (with evidence) from recommended mitigations.
@@ -62,7 +61,7 @@ Deliver an actionable AppSec-grade threat model that is specific to the reposito
 - Confirm all discovered entrypoints are covered.
 - Confirm each trust boundary is represented in threats.
 - Confirm runtime vs CI/dev separation.
-- Confirm user clarifications (or explicit non-responses) are reflected.
+- Confirm supplied clarifications and unresolved assumptions are reflected.
 - Confirm assumptions and open questions are explicit.
 - Confirm that the format of the report matches closely the required output format defined in prompt template: `references/prompt-template.md`
 - Write the final Markdown to a file named `<repo-or-dir-name>-threat-model.md` (use the basename of the repo root, or the in-scope directory if you were asked to model a subpath).

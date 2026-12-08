@@ -2,6 +2,10 @@
 
 **v0.5.0** is the next planned release (see the [v0.5.0 release, upgrade, and app store plan](docs/superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md) and [store distribution guide](docs/store/README.md)). **v0.4.1** is the latest released version (see [v0.4.1 release notes](docs/releases/v0.4.1.md), [v0.4.0 release notes](docs/releases/v0.4.0.md), and [v0.4.0 qualification](docs/development/V0_4_QUALIFICATION.md)). **v0.3.2** was the first public release; see its [release notes](docs/releases/v0.3.2.md) and the [releases page](https://github.com/AmirArshad/ava-nevis/releases). Internal 3.x builds precede this public version. Installation from them is manual. The [pre-public launch archive](docs/completed/todo-archives/pre-public-launch.md) preserves earlier status and evidence, including historical version numbers.
 
+## Development process
+
+- [x] **Audit agent harness guidance and remove remaining workflow friction** — updated release-runbook templates and authorization/clarification guidance; preserved verification and privacy gates. See the [audit and evaluation protocol](docs/development/AGENT_HARNESS_AUDIT.md) and [implementation plan](docs/superpowers/plans/2026-12-08-agent-harness-audit.md). Setup/link checks passed; task-level cost/quality comparison remains unmeasured.
+
 ## Next release: v0.5.0 — Pyannote removal, upgrades & store readiness
 
 Full architectural audit, upgrade matrix, and store submission design live in [2026-12-05-v0.5.0-release-and-store-plan.md](docs/superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md), with step-by-step task specifications (`W1-1`–`MAC-6`) in [docs/store/RUNBOOK.md](docs/store/RUNBOOK.md). Store builds follow a **zero-nerf parity policy**: bundle trimmed non-NVIDIA runtimes instead of cutting features, and treat MAS App Sandbox as a strict No-Nerf Go/No-Go gate.
