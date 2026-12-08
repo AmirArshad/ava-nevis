@@ -10,7 +10,25 @@ metadata:
 
 # Frontend Design
 
-> Adapted from Google Gemini's gemini-frontend-design skill. Follow the user's brief and repository contracts, existing design system, privacy rules, and available tools when applying this guidance. For existing product UI, preserve established patterns and scope changes to the request. Do not fetch external fonts or assets, generate imagery, or start a server unless appropriate and permitted for the task. Visual inspection is subject to the environment's tool rules. Treat numeric limits and examples below as guidance when they conflict with those requirements or accessibility.
+> Adapted from Google Gemini's gemini-frontend-design skill, with guidance from the previous project skill. Follow the user's brief, repository contracts, privacy rules, and available tools. Do not fetch external fonts or assets, generate imagery, or start a server unless appropriate and permitted for the task. Visual inspection is subject to the environment's tool rules.
+
+## Existing product UI comes first
+
+For AvaNevis, inspect the relevant existing UI and styles before editing. Reuse its components, spacing, typography, colors, interaction patterns, copy and accessibility conventions. Keep changes within the requested scope; do not introduce a new visual direction or redesign existing screens unless the user asks. Solve the user's task within the established design system, including for new features.
+
+The website-oriented sections and checklist below are optional ideas, not requirements for existing product UI. Their absolute wording, numeric limits, examples and prohibitions do not override this section, the brief, accessibility, or established patterns. Apply hero, navigation, imagery and page-wide rules only when appropriate to the actual surface and scope. Do not change unrelated UI to satisfy a checklist. For a new or explicitly redesigned surface, choose relevant ideas deliberately rather than applying them mechanically.
+
+## Design judgment and craft
+
+- Use restraint: match complexity to the existing design or requested direction, and remove decoration that does not help people understand or use the interface.
+- Make structure meaningful. Labels, dividers, badges, numbering and other devices should communicate real content or state; use them when appropriate rather than banning them categorically.
+- Write from the user's perspective. Name controls by their actions, keep terminology consistent across actions and feedback, explain errors and how to resolve them, and make empty states actionable.
+- Preserve visible keyboard focus, usable contrast, responsive behavior where applicable, and reduced-motion preferences. Check CSS specificity and interactions with existing selectors to avoid unintended overrides.
+- For a genuinely new visual direction, consider the subject, audience, layout, typography and palette together; critique the result against the brief before and during implementation. Keep iteration proportionate to the task.
+
+## Website reference ideas
+
+The following guidance and checklist are optional references, subject to the priorities above.
 
 Strong web design commits to an unmistakable visual point of view, opens with a
 first screen tailored to the page's true purpose, and lets **typography,
@@ -19,7 +37,7 @@ decorative UI chrome. Establish a clear direction up front, sustain that exact
 craft from top to bottom, and verify the rendered page visually before
 finishing.
 
-## 1. Commit to a Tailored Visual Direction
+### 1. Commit to a Tailored Visual Direction
 
 -   **Honor explicit style requests; otherwise derive the aesthetic from the
     subject**:
@@ -81,7 +99,7 @@ finishing.
         tracked-out `ALL CAPS` micro-labels), keep body prose `<= 65ch`, and
         tighten display tracking (`-0.02em` to `-0.05em`).
 
-## 2. Match the Opening Screen to the Format (Bold Hero When Earned)
+### 2. Match the Opening Screen to the Format (Bold Hero When Earned)
 
 -   **Skip a hero banner when immediacy is the point**: Not every website
     belongs behind a full-screen hero. **News front pages, blogs, dashboards,
@@ -141,7 +159,7 @@ finishing.
     tools, asymmetric editorial splits, and focused reading moments rather than
     dropping into generic three-column card rows after screen one.
 
-## 3. Art-Directed Imagery & Calibrated Motion
+### 3. Art-Directed Imagery & Calibrated Motion
 
 -   **Custom visuals (`generate_image`)**:
     -   Skip decorative photos inside dense workspaces where they compete with
@@ -170,7 +188,7 @@ finishing.
         animate `transform` / `opacity` / `clip-path`, avoid idle bobbing loops,
         and honor `@media (prefers-reduced-motion: reduce)`.
 
-## 4. UI & Copy Patterns to Avoid
+### 4. UI & Copy Patterns to Avoid
 
 -   **No pre-heading eyebrows, decorative chips/badges, or hero spec strips**:
     Start sections **directly with the `<h1>` or `<h2>`** - do not perch
@@ -204,7 +222,7 @@ finishing.
     or spaced en-dashes in generated copy (always preserve user-supplied text
     verbatim).
 
-## 5. Pre-Delivery Checklist & Full-Page Visual Critique
+### 5. Pre-Delivery Checklist & Full-Page Visual Critique
 
 1.  **Audit your code and copy against every item before finishing**:
     -   [ ] **Opening format fit**: Content/workspace formats (news, blogs,
