@@ -350,3 +350,20 @@ def test_parakeet_retry_invalidates_speakers_only_on_transcript_commit(tmp_path,
         assert updated['ai']['diarization']['status'] == 'completed'
         assert Path(updated['transcriptPath']).read_text() == '# Transcript\n\nhello'
     assert sidecar.exists()
+
+
+def test_parakeet_v3_inconclusive_detected_language_auto_is_absent():
+    base = {
+        **_result("parakeet"),
+        "modelId": "parakeet-tdt-0.6b-v3",
+        "artifactRevision": "8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce",
+        "language": "auto",
+        "languageSource": "parakeet-v3-auto",
+    }
+    inconclusive = normalize_transcription_result({**base, "detectedLanguage": "auto"})
+    assert "detectedLanguage" not in inconclusive
+    assert inconclusive["languageSource"] == "parakeet-v3-auto"
+    detected = normalize_transcription_result({**base, "detectedLanguage": "de"})
+    assert detected["detectedLanguage"] == "de"
+    with pytest.raises(TranscriptionMetadataError):
+        normalize_transcription_result({**base, "detectedLanguage": "xx"})

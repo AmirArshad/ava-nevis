@@ -129,7 +129,7 @@ test('sanitizePortableSettings preserves safe prefs and strips secrets, opaque I
   }
 });
 
-test('normalizePortableMeetingRecord converts recordings paths to portable relative paths and strips outside host paths', () => {
+test('normalizePortableMeetingRecord converts recordings paths to portable relative paths and strips outside host paths in path fields only', () => {
   const tempDir = makeTempDir();
   const recordingsDir = path.join(tempDir, 'recordings');
   fs.mkdirSync(recordingsDir, { recursive: true });
@@ -142,7 +142,7 @@ test('normalizePortableMeetingRecord converts recordings paths to portable relat
       transcriptPath: path.join(recordingsDir, 'meeting_1.md'),
       captionsPath: path.join(recordingsDir, 'meeting_1.captions.json'),
       sourceImportPath: '/Users/bob/Desktop/private-import.wav',
-      windowsLeak: 'C:\\Users\\alice\\secret\\clip.wav',
+      note: 'C:\\Users\\alice\\secret\\clip.wav was the original name',
       ai: {
         summary: {
           status: 'completed',
@@ -165,7 +165,8 @@ test('normalizePortableMeetingRecord converts recordings paths to portable relat
     assert.equal(normalized.ai.diarization.segmentsPath, 'recordings/meeting_1.segments.json');
     assert.deepEqual(normalized.ai.diarization.speakerNames, { 'Speaker 1': 'Alice' });
     assert.equal(normalized.sourceImportPath, undefined);
-    assert.equal(normalized.windowsLeak, undefined);
+    // Free text under non-path keys is user content and is never dropped.
+    assert.equal(normalized.note, 'C:\\Users\\alice\\secret\\clip.wav was the original name');
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
@@ -224,6 +225,12 @@ test('get-storage-usage, open-data-folder, and clear-transient-caches enforce sa
     path.join(homeDir, '.cache', 'huggingface', 'hub', 'models--Systran--faster-whisper-small', 'snapshots', '1', 'model.bin'),
     Buffer.alloc(3000, 7),
   );
+  // Resumable partial + its validator sidecar are cleared together.
+  writeFileEnsureDir(path.join(userDataDir, 'ai-addons', 'models', 'partial.download.meta.json'), Buffer.alloc(64, 8));
+  // Another application's model and in-flight download in the shared HF hub.
+  const foreignRepo = path.join(homeDir, '.cache', 'huggingface', 'hub', 'models--someone--other-model');
+  writeFileEnsureDir(path.join(foreignRepo, 'blobs', 'xyz.incomplete'), Buffer.alloc(111, 9));
+  writeFileEnsureDir(path.join(foreignRepo, 'snapshots', '1', 'weights.bin'), Buffer.alloc(5000, 9));
 
   let isBusy = true;
   const openedPaths = [];
@@ -258,8 +265,8 @@ test('get-storage-usage, open-data-folder, and clear-transient-caches enforce sa
   assert.equal(usage.chat.fileCount, 1);
   assert.equal(usage.searchIndex.bytes, 2048);
   assert.equal(usage.aiModels.bytes, 4096 + 3000);
-  assert.equal(usage.transientCaches.bytes, 512 + 256 + 128);
-  assert.equal(usage.transientCaches.fileCount, 3);
+  assert.equal(usage.transientCaches.bytes, 512 + 64 + 256 + 128);
+  assert.equal(usage.transientCaches.fileCount, 4);
   assert.equal(
     usage.totalBytes,
     usage.recordings.bytes + usage.chat.bytes + usage.searchIndex.bytes + usage.aiModels.bytes + usage.transientCaches.bytes,
@@ -281,8 +288,12 @@ test('get-storage-usage, open-data-folder, and clear-transient-caches enforce sa
   isBusy = false;
   const clearRes = await ipcMain.invoke('clear-transient-caches', {});
   assert.equal(clearRes.success, true);
-  assert.equal(clearRes.removedCount, 3);
-  assert.equal(clearRes.freedBytes, 512 + 256 + 128);
+  assert.equal(clearRes.removedCount, 4);
+  assert.equal(clearRes.freedBytes, 512 + 64 + 256 + 128);
+  assert.ok(!fs.existsSync(path.join(userDataDir, 'ai-addons', 'models', 'partial.download.meta.json')));
+  // Files outside AvaNevis-owned model folders are never touched.
+  assert.ok(fs.existsSync(path.join(foreignRepo, 'blobs', 'xyz.incomplete')));
+  assert.ok(fs.existsSync(path.join(foreignRepo, 'snapshots', '1', 'weights.bin')));
 
   // Completed models and recordings are untouched
   assert.ok(fs.existsSync(path.join(userDataDir, 'recordings', 'meeting_1.opus')));
@@ -577,44 +588,62 @@ test('export-user-data-zip rejects destinations inside userData or userData/reco
   }
 });
 
-test('export-user-data-zip sanitizes top-level array chat/threads.json for both JSON and readable Markdown', async (t) => {
+test('export-user-data-zip exports top-level array chat/threads.json verbatim plus readable Markdown', async (t) => {
   const rootDir = makeTempDir();
   t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
 
   const userDataDir = path.join(rootDir, 'userData');
   const exportTarget = path.join(rootDir, 'out', 'array-threads.zip');
 
-  writeFileEnsureDir(
-    path.join(userDataDir, 'chat', 'threads.json'),
-    JSON.stringify([
-      {
-        id: 'thread_arr_001',
-        title: 'Array Format Thread',
-        createdAt: '2026-04-03T10:00:00.000Z',
-        apiKey: 'sk-1234567890abcdef1234567890',
-        localHostPath: '/Users/alice/private/secret.txt',
-        genericToken: 'hf_abcdefghijklmnop',
-        scope: { type: 'all' },
-        messages: [
-          {
-            id: 'm1',
-            role: 'user',
-            content: 'Summarize our quarterly goals.',
-            createdAt: '2026-04-03T10:01:00.000Z',
-            secretHeader: 'Bearer supersecret',
-          },
-          {
-            id: 'm2',
-            role: 'assistant',
-            content: 'We focused on reliability and local exports.',
-            createdAt: '2026-04-03T10:01:05.000Z',
-            modelName: 'Qwen3-4B',
-            hostFile: '/Users/alice/Documents/notes.md',
-          },
-        ],
-      },
-    ], null, 2),
-  );
+  // Realistic chat-thread-store records (src/main/chat-thread-store.js shape).
+  const threads = [
+    {
+      id: 'thread_arr_001',
+      title: '/r/foo/bar notes',
+      createdAt: '2026-04-03T10:00:00.000Z',
+      updatedAt: '2026-04-03T10:01:05.000Z',
+      scope: { type: 'selected_meetings', meetingIds: ['meeting_1'], dateFrom: null, dateTo: null, tags: ['work'] },
+      modelId: 'qwen3-4b',
+      messages: [
+        {
+          id: 'm1',
+          role: 'user',
+          content: '/usr/local/bin is where the tool lives, right? Also what about ~/notes and C:\\Tools?',
+          createdAt: '2026-04-03T10:01:00.000Z',
+        },
+        {
+          id: 'm2',
+          role: 'assistant',
+          content: 'sk-style keys were discussed; the Bearer token rotation is covered in [E1].',
+          createdAt: '2026-04-03T10:01:05.000Z',
+          status: 'answered',
+          modelId: 'qwen3-4b',
+          modelName: 'Qwen3-4B',
+          chatMode: 'grounded',
+          retrievalMode: 'targeted',
+          searchedMeetingCount: 1,
+          evidenceCount: 1,
+          citations: [
+            {
+              evidenceId: 'E1',
+              meetingId: 'meeting_1',
+              meetingTitle: 'Security Sync',
+              meetingDate: '2026-04-01',
+              startSec: 12,
+              endSec: 20,
+              speaker: 'Alice',
+              tag: 'work',
+              kind: 'transcript',
+              passageKey: 'meeting_1:0012',
+              excerpt: '/etc/hosts and the Bearer header were both mentioned.',
+              sourceTranscriptHash: `sha256:${'a'.repeat(64)}`,
+            },
+          ],
+        },
+      ],
+    },
+  ];
+  writeFileEnsureDir(path.join(userDataDir, 'chat', 'threads.json'), JSON.stringify(threads, null, 2));
 
   const ipcMain = createFakeIpcMain();
   const service = createStorageExportService({
@@ -631,56 +660,65 @@ test('export-user-data-zip sanitizes top-level array chat/threads.json for both 
   const verified = extractAndVerifyZipWithPython(exportTarget, extractDir);
   assert.equal(verified.bad, null);
 
-  const exportedThreadsRaw = fs.readFileSync(path.join(extractDir, 'chat', 'threads.json'), 'utf8');
-  const exportedThreads = JSON.parse(exportedThreadsRaw);
-  assert.ok(Array.isArray(exportedThreads), 'Top-level array shape must be preserved in chat/threads.json');
-  assert.equal(exportedThreads.length, 1);
-  assert.equal(exportedThreads[0].title, 'Array Format Thread');
-  assert.equal(exportedThreads[0].messages.length, 2);
+  const exportedThreads = JSON.parse(fs.readFileSync(path.join(extractDir, 'chat', 'threads.json'), 'utf8'));
+  assert.deepEqual(exportedThreads, threads, 'Chat history must round-trip unchanged');
 
   const readableChatEntry = Object.keys(verified.entries).find((n) => n.startsWith('chat/readable/') && n.endsWith('.md'));
   assert.ok(readableChatEntry, 'Readable Markdown file must be generated for top-level array threads');
   const readableMd = fs.readFileSync(path.join(extractDir, ...readableChatEntry.split('/')), 'utf8');
-  assert.ok(readableMd.includes('# Array Format Thread'));
-  assert.ok(readableMd.includes('Summarize our quarterly goals.'));
-  assert.ok(readableMd.includes('We focused on reliability and local exports.'));
-
-  for (const leak of ['sk-1234567890', '/Users/alice', 'hf_abcdefgh', 'Bearer supersecret', 'apiKey', 'secretHeader']) {
-    assert.ok(!exportedThreadsRaw.includes(leak), `Leak "${leak}" found in chat/threads.json`);
-    assert.ok(!readableMd.includes(leak), `Leak "${leak}" found in ${readableChatEntry}`);
-  }
+  assert.ok(readableMd.includes('# /r/foo/bar notes'));
+  assert.ok(readableMd.includes('/usr/local/bin is where the tool lives'));
+  assert.ok(readableMd.includes('/etc/hosts and the Bearer header were both mentioned.'));
 });
 
-test('meetings.json normalization strips top-level secret/path sibling keys and token-shaped values under generic keys', async (t) => {
+test('meetings.json export round-trips realistic records and changes only host paths in path fields', async (t) => {
   const rootDir = makeTempDir();
   t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
 
   const userDataDir = path.join(rootDir, 'userData');
   const recordingsDir = path.join(userDataDir, 'recordings');
-  const exportTarget = path.join(rootDir, 'out', 'meetings-sanitized.zip');
+  const exportTarget = path.join(rootDir, 'out', 'meetings-roundtrip.zip');
 
   const audioPath = path.join(recordingsDir, 'meeting_1.opus');
+  const transcriptPath = path.join(recordingsDir, 'meeting_1.md');
   writeFileEnsureDir(audioPath, Buffer.alloc(256, 2));
-  writeFileEnsureDir(
-    path.join(recordingsDir, 'meetings.json'),
-    JSON.stringify({
-      schemaVersion: 2,
-      apiKey: 'sk-1234567890abcdef1234567890',
-      hostBackupDir: '/Users/bob/private/backups',
-      strayToken: 'hf_abcdefghijklmnop',
-      genericNote: 'ghp_1234567890123456789012345',
-      meetings: [
-        {
-          id: 'meeting_1',
-          title: 'Security Audit',
-          audioPath,
-          customField: 'sk-abcdef1234567890abcdef',
-          bearerNote: 'Bearer secret-value',
-          tags: ['audit', 'hf_1234567890abcdef', '/Users/bob/secret.txt'],
-        },
-      ],
-    }, null, 2),
-  );
+  writeFileEnsureDir(transcriptPath, '# Notes\n\n**[00:00 - 00:02]** Hi.\n');
+
+  const meeting = {
+    id: 'meeting_1',
+    title: '/r/foo/bar notes',
+    date: '2026-04-01T10:00:00',
+    duration: '0:02',
+    durationSeconds: 2,
+    tag: 'work',
+    tags: ['audit', '/Users/bob/secret.txt', 'hf_1234567890abcdef'],
+    language: 'en',
+    model: 'small',
+    audioPath,
+    transcriptPath,
+    sourceImportPath: '/Users/bob/Desktop/private-import.wav',
+    transcriptionStatus: 'completed',
+    transcriptionError: null,
+    transcriptionResult: { schemaVersion: 1, engine: 'whisper', language: 'en', device: 'cpu', computeType: 'int8' },
+    notes: 'sk-abcdef1234567890abcdef is just a label in this note; see ~/docs and C:\\Tools',
+    ai: {
+      summary: {
+        status: 'completed',
+        markdownPath: path.join(recordingsDir, 'meeting_1.summary.md'),
+        key_points: ['Ship on Friday', '/usr/local/bin cleanup'],
+        key_takeaways: [['nested', 'array'], ['kept']],
+        key_findings: [],
+        contextTokens: 4096,
+        estimatedTokens: 1200,
+      },
+      diarization: {
+        speakerNames: { 'Speaker 1': 'Alice' },
+        segmentsPath: path.join(recordingsDir, 'meeting_1.segments.json'),
+      },
+    },
+  };
+  const payload = { schemaVersion: 2, meetings: [meeting] };
+  writeFileEnsureDir(path.join(recordingsDir, 'meetings.json'), JSON.stringify(payload, null, 2));
 
   const ipcMain = createFakeIpcMain();
   const service = createStorageExportService({
@@ -697,24 +735,211 @@ test('meetings.json normalization strips top-level secret/path sibling keys and 
   const verified = extractAndVerifyZipWithPython(exportTarget, extractDir);
   assert.equal(verified.bad, null);
 
-  const exportedRaw = fs.readFileSync(path.join(extractDir, 'recordings', 'meetings.json'), 'utf8');
-  const exported = JSON.parse(exportedRaw);
-  assert.equal(exported.schemaVersion, 2);
-  assert.equal(exported.meetings[0].audioPath, 'recordings/meeting_1.opus');
-  assert.deepEqual(exported.meetings[0].tags, ['audit']);
+  const exported = JSON.parse(fs.readFileSync(path.join(extractDir, 'recordings', 'meetings.json'), 'utf8'));
+  const expectedMeeting = JSON.parse(JSON.stringify(meeting));
+  expectedMeeting.audioPath = 'recordings/meeting_1.opus';
+  expectedMeeting.transcriptPath = 'recordings/meeting_1.md';
+  delete expectedMeeting.sourceImportPath; // host path outside recordings
+  expectedMeeting.ai.summary.markdownPath = 'recordings/meeting_1.summary.md';
+  expectedMeeting.ai.diarization.segmentsPath = 'recordings/meeting_1.segments.json';
+  assert.deepEqual(exported, { schemaVersion: 2, meetings: [expectedMeeting] });
+  assert.ok(!JSON.stringify(exported).includes(userDataDir));
+});
 
-  for (const leak of [
-    'apiKey',
-    'sk-1234567890',
-    'sk-abcdef1234567890',
-    '/Users/bob',
-    'hf_abcdefgh',
-    'hf_1234567890',
-    'ghp_1234567890',
-    'Bearer secret-value',
-  ]) {
-    assert.ok(!exportedRaw.includes(leak), `Leak "${leak}" found in recordings/meetings.json`);
+test('export-user-data-zip keeps case-variant recording files distinct for case-insensitive extraction', async (t) => {
+  const rootDir = makeTempDir();
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+
+  const userDataDir = path.join(rootDir, 'userData');
+  const recordingsDir = path.join(userDataDir, 'recordings');
+  const upper = path.join(recordingsDir, 'Clip.opus');
+  const lower = path.join(recordingsDir, 'clip.opus');
+  writeFileEnsureDir(upper, Buffer.alloc(10, 1));
+  try {
+    writeFileEnsureDir(lower, Buffer.alloc(20, 2));
+  } catch (_) {
+    t.skip('Case-insensitive filesystem');
+    return;
   }
+  if (fs.readdirSync(recordingsDir).length < 2) {
+    t.skip('Case-insensitive filesystem');
+    return;
+  }
+  writeFileEnsureDir(path.join(recordingsDir, 'meetings.json'), JSON.stringify({
+    meetings: [{ id: 'a', audioPath: upper }, { id: 'b', audioPath: lower }],
+  }));
+  const exportTarget = path.join(rootDir, 'out', 'case.zip');
+  const service = createStorageExportService({
+    app: { getPath: () => userDataDir, getVersion: () => '0.5.0' },
+    dialog: { showSaveDialog: async () => ({ canceled: false, filePath: exportTarget }) },
+    shell: { openPath: async () => '' },
+  });
+  const res = await service.exportUserDataZip({}, {});
+  assert.equal(res.success, true);
+  const extractDir = path.join(rootDir, 'extracted');
+  const verified = extractAndVerifyZipWithPython(exportTarget, extractDir);
+  const names = Object.keys(verified.entries).filter((n) => n.toLowerCase().startsWith('recordings/clip'));
+  assert.deepEqual(names.sort(), ['recordings/Clip.opus', 'recordings/clip~2.opus']);
+  assert.equal(new Set(names.map((n) => n.toLowerCase())).size, 2);
+  const exportedMeetings = JSON.parse(fs.readFileSync(path.join(extractDir, 'recordings', 'meetings.json'), 'utf8'));
+  assert.equal(exportedMeetings.meetings[0].audioPath, 'recordings/Clip.opus');
+  assert.equal(exportedMeetings.meetings[1].audioPath, 'recordings/clip~2.opus');
+  assert.equal(verified.entries['recordings/clip~2.opus'].size, 20);
+  const manifest = JSON.parse(fs.readFileSync(path.join(extractDir, 'manifest.json'), 'utf8'));
+  const renamed = manifest.files.find((f) => f.path === 'recordings/clip~2.opus');
+  assert.equal(renamed.sourcePath, 'recordings/clip.opus');
+});
+
+test('cancel during the save dialog skips the scan; quit abort removes the partial archive', async (t) => {
+  const rootDir = makeTempDir();
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+  const userDataDir = path.join(rootDir, 'userData');
+  writeFileEnsureDir(path.join(userDataDir, 'recordings', 'clip.opus'), Buffer.alloc(64, 1));
+  const outDir = path.join(rootDir, 'out');
+  const exportTarget = path.join(outDir, 'export.zip');
+
+  // 1. Cancel while the native dialog is open: no scan, cancelled result.
+  const phases = [];
+  let service;
+  service = createStorageExportService({
+    app: { getPath: () => userDataDir, getVersion: () => '0.5.0' },
+    dialog: {
+      showSaveDialog: async () => {
+        service.cancelDataExport();
+        return { canceled: false, filePath: exportTarget };
+      },
+    },
+    shell: { openPath: async () => '' },
+    sendToRenderer: (channel, payload) => phases.push(payload.phase),
+  });
+  const cancelled = await service.exportUserDataZip({}, {});
+  assert.deepEqual(cancelled, { success: false, cancelled: true });
+  assert.ok(!phases.includes('scanning'));
+  assert.ok(!fs.existsSync(exportTarget));
+
+  // 2. Quit while archiving: the temp archive is removed and nothing is published.
+  let quitService;
+  let aborted = false;
+  quitService = createStorageExportService({
+    app: { getPath: () => userDataDir, getVersion: () => '0.5.0' },
+    dialog: { showSaveDialog: async () => ({ canceled: false, filePath: exportTarget }) },
+    shell: { openPath: async () => '' },
+    sendToRenderer: (channel, payload) => {
+      if (payload.phase === 'archiving' && !aborted) {
+        aborted = true;
+        assert.equal(quitService.abortActiveExportForQuit(), true);
+      }
+    },
+  });
+  const quitRes = await quitService.exportUserDataZip({}, {});
+  assert.equal(quitRes.cancelled, true);
+  assert.equal(quitService.abortActiveExportForQuit(), false, 'No active export after it settles');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(fs.existsSync(outDir) ? fs.readdirSync(outDir) : [], []);
+});
+
+test('quit abort while the destination folder is being created never opens a temp archive', async (t) => {
+  const rootDir = makeTempDir();
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+  const userDataDir = path.join(rootDir, 'userData');
+  writeFileEnsureDir(path.join(userDataDir, 'recordings', 'clip.opus'), Buffer.alloc(64, 1));
+  const outDir = path.join(rootDir, 'out');
+  const exportTarget = path.join(outDir, 'export.zip');
+
+  let service;
+  let createWriteStreamCalls = 0;
+  const fakeFs = Object.assign(Object.create(fs), {
+    createWriteStream(p) {
+      createWriteStreamCalls += 1;
+      return fs.createWriteStream(p);
+    },
+  });
+  Object.defineProperty(fakeFs, 'promises', {
+    value: Object.assign(Object.create(fs.promises), {
+      mkdir: async (dir, opts) => {
+        const result = await fs.promises.mkdir(dir, opts);
+        assert.equal(service.abortActiveExportForQuit(), true);
+        return result;
+      },
+    }),
+  });
+  const phases = [];
+  service = createStorageExportService({
+    app: { getPath: () => userDataDir, getVersion: () => '0.5.0' },
+    fs: fakeFs,
+    dialog: { showSaveDialog: async () => ({ canceled: false, filePath: exportTarget }) },
+    shell: { openPath: async () => '' },
+    sendToRenderer: (channel, payload) => phases.push(payload.phase),
+  });
+  const res = await service.exportUserDataZip({}, {});
+  assert.deepEqual(res, { success: false, cancelled: true });
+  assert.equal(createWriteStreamCalls, 0, 'No temp archive may be opened after a quit abort');
+  assert.equal(phases[phases.length - 1], 'cancelled');
+  assert.deepEqual(fs.readdirSync(outDir), []);
+});
+
+test('export renames the temp archive only after its file descriptor is closed', async (t) => {
+  const rootDir = makeTempDir();
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+  const userDataDir = path.join(rootDir, 'userData');
+  writeFileEnsureDir(path.join(userDataDir, 'recordings', 'clip.opus'), Buffer.alloc(64, 1));
+  const exportTarget = path.join(rootDir, 'out', 'export.zip');
+
+  let stream = null;
+  let closedAtRename = null;
+  const fakeFs = Object.assign(Object.create(fs), {
+    createWriteStream(p) {
+      stream = fs.createWriteStream(p);
+      return stream;
+    },
+  });
+  Object.defineProperty(fakeFs, 'promises', {
+    value: Object.assign(Object.create(fs.promises), {
+      rename: async (from, to) => {
+        closedAtRename = stream.closed;
+        return fs.promises.rename(from, to);
+      },
+    }),
+  });
+  const service = createStorageExportService({
+    app: { getPath: () => userDataDir, getVersion: () => '0.5.0' },
+    fs: fakeFs,
+    dialog: { showSaveDialog: async () => ({ canceled: false, filePath: exportTarget }) },
+    shell: { openPath: async () => '' },
+  });
+  const res = await service.exportUserDataZip({}, {});
+  assert.equal(res.success, true);
+  assert.equal(closedAtRename, true);
+});
+
+test('free-space check walks up to an existing ancestor when the destination folder does not exist yet', async (t) => {
+  const rootDir = makeTempDir();
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+  const userDataDir = path.join(rootDir, 'userData');
+  writeFileEnsureDir(path.join(userDataDir, 'recordings', 'clip.opus'), Buffer.alloc(1024, 9));
+  const exportTarget = path.join(rootDir, 'not', 'yet', 'created', 'export.zip');
+  const statted = [];
+  const fakeFs = Object.assign(Object.create(fs), {
+    statfsSync: (p) => {
+      if (!fs.existsSync(p)) {
+        const err = new Error('ENOENT');
+        err.code = 'ENOENT';
+        throw err;
+      }
+      statted.push(p);
+      return { bavail: 100, bsize: 4096 };
+    },
+  });
+  const service = createStorageExportService({
+    app: { getPath: () => userDataDir, getVersion: () => '0.5.0' },
+    fs: fakeFs,
+    dialog: { showSaveDialog: async () => ({ canceled: false, filePath: exportTarget }) },
+    shell: { openPath: async () => '' },
+  });
+  const res = await service.exportUserDataZip({}, {});
+  assert.equal(res.success, false);
+  assert.equal(res.code, 'INSUFFICIENT_DISK_SPACE');
+  assert.deepEqual(statted, [rootDir]);
 });
 
 test('export-user-data-zip avoids case-insensitive .TXT + .md collision when generating plain-text transcripts', async (t) => {

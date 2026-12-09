@@ -369,7 +369,11 @@ def normalize_transcription_result(value: object, *, attempt_id: Optional[str] =
     detected_language = value.get("detectedLanguage")
     if detected_language not in (None, ""):
         detected_language = _bounded_token(str(detected_language).lower(), pattern=_LANGUAGE_RE, code="INVALID_TRANSCRIPTION_RESULT")
-        if detected_language != "auto" and detected_language not in PARAKEET_SUPPORTED_LANGUAGES:
+        if detected_language == "auto":
+            # "auto" is a request mode, not a detected language; inconclusive
+            # detection is recorded as absent.
+            detected_language = None
+        elif detected_language not in PARAKEET_SUPPORTED_LANGUAGES:
             _reject("INVALID_TRANSCRIPTION_RESULT")
     else:
         detected_language = None

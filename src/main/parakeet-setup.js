@@ -1137,6 +1137,8 @@ async function setupParakeet({
   lock = null,
   adapterId = null,
   device = null,
+  gpuAvailable = undefined,
+  preferCpu = false,
   expectedPythonVersion = null,
   distributionMode = null,
   resourcesPath = process.resourcesPath,
@@ -1150,7 +1152,7 @@ async function setupParakeet({
     throw fail('PARAKEET_NOT_INSTALLED', 'Parakeet setup requires an explicit downloader.');
   }
   const target = resolveTarget({
-    userDataDir, platform, arch, osRelease, fsModule, lock, adapterId, device, distributionMode,
+    userDataDir, platform, arch, osRelease, fsModule, lock, adapterId, device, gpuAvailable, preferCpu, distributionMode,
   });
   if (!target.ok) {
     throw fail(target.code || 'PARAKEET_SELECTION_UNAVAILABLE', target.message);
@@ -1430,6 +1432,8 @@ async function validateParakeet({
   lock = null,
   adapterId = null,
   device = null,
+  gpuAvailable = undefined,
+  preferCpu = false,
   expectedPythonVersion = null,
   distributionMode = null,
   resourcesPath = process.resourcesPath,
@@ -1442,7 +1446,7 @@ async function validateParakeet({
   };
   assertValidationMayProceed();
   const target = resolveTarget({
-    userDataDir, platform, arch, osRelease, fsModule, lock, adapterId, device, distributionMode,
+    userDataDir, platform, arch, osRelease, fsModule, lock, adapterId, device, gpuAvailable, preferCpu, distributionMode,
   });
   if (!target.ok) {
     throw fail(target.code || 'PARAKEET_SELECTION_UNAVAILABLE', target.message);
@@ -1570,6 +1574,8 @@ async function removeParakeet({
   lock = null,
   adapterId = null,
   device = null,
+  gpuAvailable = undefined,
+  preferCpu = false,
   distributionMode = null,
 } = {}) {
   if (hasPendingWork()) {
@@ -1578,7 +1584,7 @@ async function removeParakeet({
   const release = reserveMutation();
   try {
     const target = resolveTarget({
-      userDataDir, platform, arch, osRelease, fsModule, lock, adapterId, device, distributionMode,
+      userDataDir, platform, arch, osRelease, fsModule, lock, adapterId, device, gpuAvailable, preferCpu, distributionMode,
     });
     if (!target.ok) {
       throw fail(target.code || 'PARAKEET_SELECTION_UNAVAILABLE', target.message);

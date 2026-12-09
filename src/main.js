@@ -2011,6 +2011,8 @@ app.on('before-quit', (event) => {
       isQuitting = true;
       markQuitCommitted();
       abortInFlightAiWork();
+      // Best-effort, synchronous: never delays quit, removes a partial export ZIP.
+      storageExportService.abortActiveExportForQuit();
 
       if (recorderService) {
         recorderService.forceKillRecordingOnShutdown();

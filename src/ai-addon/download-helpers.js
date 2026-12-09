@@ -487,7 +487,9 @@ function readResumeMetadata(destinationPath, expectedSanitizedUrl, expectedSizeB
     if (!etag && !lastModified) {
       return null;
     }
-    if (expectedSanitizedUrl && rawMeta.url && rawMeta.url !== expectedSanitizedUrl) {
+    // A sidecar without a recorded source URL cannot prove the partial came
+    // from this artifact, so it is never resumed.
+    if (expectedSanitizedUrl && rawMeta.url !== expectedSanitizedUrl) {
       return null;
     }
     return {

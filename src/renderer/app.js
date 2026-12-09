@@ -13857,7 +13857,7 @@ function setupStorageAndZipExportSettings() {
     clearCachesBtn.addEventListener('click', async () => {
       if (!window.electronAPI || typeof window.electronAPI.clearTransientCaches !== 'function') return;
       const confirmed = confirm(
-        'Clear transient caches?\n\nRecordings, transcripts, summaries, chat history, and downloaded AI models will not be affected.',
+        'Clear transient caches?\n\nThis removes leftover temporary download files. Any AI model download that was interrupted will start again from the beginning.\n\nRecordings, transcripts, summaries, chat history, and installed AI models will not be affected.',
       );
       if (!confirmed) return;
       clearCachesBtn.disabled = true;

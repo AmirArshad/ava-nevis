@@ -794,3 +794,13 @@ test('stripTimestampsFromTranscriptMarkdown and convertTranscriptMarkdownToPlain
     'Hello world',
   );
 });
+
+test('serializeTranscriptToJson exports an unidentified ("auto") recording language as null', () => {
+  const build = (language) => JSON.parse(serializeTranscriptToJson({
+    exportedAt: '2026-11-25T12:00:00.000Z',
+    recording: { id: 'r1', title: 'T', language },
+    transcriptMarkdown: '# T\n',
+  }));
+  assert.equal(build('auto').recording.language, null);
+  assert.equal(build('de').recording.language, 'de');
+});

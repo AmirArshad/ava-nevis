@@ -1437,3 +1437,22 @@ test('shared vadDir does not mark uninstalled sibling adapter repair-required an
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }
 });
+
+test('status and remove resolve the same adapter for the same gpuAvailable/preferCpu options', async () => {
+  const { ADAPTERS } = require('../../src/main/transcription-engine-catalog');
+  const root = userData();
+  try {
+    for (const options of [{ gpuAvailable: false }, { preferCpu: true }, {}]) {
+      const base = { userDataDir: root, platform: 'linux', arch: 'x64', ...options };
+      const status = getStatus(base);
+      const removed = await removeParakeet({ ...base, hasPendingWork: () => false });
+      assert.equal(removed.adapterId, status.adapterId, `remove must match status for ${JSON.stringify(options)}`);
+      const expected = options.gpuAvailable === false || options.preferCpu === true
+        ? ADAPTERS.LINUX_CPU
+        : status.adapterId;
+      assert.equal(removed.adapterId, expected);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

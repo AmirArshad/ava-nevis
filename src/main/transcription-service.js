@@ -3538,7 +3538,8 @@ function createTranscriptionService(deps) {
       resourcesPath,
       ...(options.adapterId ? { adapterId: options.adapterId } : {}),
       ...(options.device ? { device: options.device } : {}),
-      ...(options.gpuAvailable !== undefined ? { gpuAvailable: options.gpuAvailable } : {}),
+      ...(typeof options.gpuAvailable === 'boolean' ? { gpuAvailable: options.gpuAvailable } : {}),
+      ...(options.preferCpu === true ? { preferCpu: true } : {}),
     };
   }
 

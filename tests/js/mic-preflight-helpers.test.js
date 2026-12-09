@@ -9,6 +9,8 @@ const {
   computeRmsLevel,
   classifyMicPreflightResult,
   buildMicPreflightConstraints,
+  resolveMicPreflightTarget,
+  MIC_PREFLIGHT_MATCH,
   createMicPreflightController,
 } = require('../../src/renderer/mic-preflight-helpers');
 
@@ -384,4 +386,68 @@ test('createMicPreflightController awaits suspended AudioContext.resume() before
   assert.equal(trackStopped2, 1);
   assert.equal(contextClosed2, 1);
   assert.equal(controller2.getState().state, MIC_PREFLIGHT_STATES.IDLE);
+});
+
+test('resolveMicPreflightTarget reports how the selected mic was matched and refuses ambiguous partial labels', () => {
+  const inputs = [
+    { kind: 'audioinput', deviceId: 'b1', label: 'USB Mic' },
+    { kind: 'audioinput', deviceId: 'b2', label: 'USB Mic Pro' },
+    { kind: 'audioinput', deviceId: 'b3', label: 'Built-in Microphone (Analog Stereo)' },
+  ];
+  assert.deepEqual(resolveMicPreflightTarget({ selectedMicId: 'b2', browserAudioInputs: inputs }), {
+    constraints: { audio: { deviceId: { ideal: 'b2' } } },
+    match: MIC_PREFLIGHT_MATCH.DEVICE,
+  });
+  // Exact label wins even though it is also a prefix of another label.
+  assert.deepEqual(
+    resolveMicPreflightTarget({ selectedMicId: 'pulse-source:usb', selectedMicLabel: 'USB Mic', browserAudioInputs: inputs }),
+    { constraints: { audio: { deviceId: { ideal: 'b1' } } }, match: MIC_PREFLIGHT_MATCH.LABEL },
+  );
+  // A single unambiguous partial label match is accepted.
+  assert.equal(
+    resolveMicPreflightTarget({
+      selectedMicId: 'pulse-source:alsa_input.pci',
+      selectedMicLabel: 'Built-in Microphone',
+      browserAudioInputs: inputs,
+    }).match,
+    MIC_PREFLIGHT_MATCH.LABEL,
+  );
+  // "USB" is a prefix of two devices: ambiguous, so fall back to the system default and say so.
+  assert.deepEqual(
+    resolveMicPreflightTarget({ selectedMicId: 'pulse-source:usb2', selectedMicLabel: 'USB', browserAudioInputs: inputs }),
+    { constraints: { audio: true }, match: MIC_PREFLIGHT_MATCH.FALLBACK },
+  );
+  // Choosing the system default is tested as the default, not as a fallback.
+  assert.equal(resolveMicPreflightTarget({ selectedMicId: 'default', browserAudioInputs: inputs }).match, MIC_PREFLIGHT_MATCH.DEFAULT);
+});
+
+test('createMicPreflightController says the system default mic was tested when the selection could not be matched', async () => {
+  let scheduled = null;
+  let t = 0;
+  const controller = createMicPreflightController({
+    getUserMedia: async () => ({ getTracks: () => [] }),
+    enumerateDevices: async () => [{ kind: 'audioinput', deviceId: 'b1', label: 'Some Other Mic' }],
+    createAudioContext: () => ({
+      state: 'running',
+      createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
+      createAnalyser: () => ({ fftSize: 16, disconnect() {}, getFloatTimeDomainData: (buf) => buf.fill(0.25) }),
+      close: () => Promise.resolve(),
+    }),
+    setTimer: (fn) => { scheduled = fn; return 1; },
+    clearTimer: () => { scheduled = null; },
+    now: () => t,
+    minActiveSamples: 1,
+  });
+  await controller.start({
+    captureMode: 'mic-only',
+    selectedMicId: 'pulse-source:alsa_input.usb-Shure',
+    selectedMicLabel: 'Shure MV7',
+  });
+  t += 100;
+  scheduled();
+  const snap = controller.getState();
+  assert.equal(snap.state, MIC_PREFLIGHT_STATES.DETECTED);
+  assert.equal(snap.deviceMatch, MIC_PREFLIGHT_MATCH.FALLBACK);
+  assert.match(snap.message, /system default microphone/);
+  assert.doesNotMatch(snap.message, /your microphone is working/);
 });

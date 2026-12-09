@@ -712,3 +712,46 @@ test('downloadFile skips weak ETags in If-Range and rejects premature EOF while 
   assert.equal(fs.statSync(dest).size, 8);
   assert.equal(fs.existsSync(`${dest}.meta.json`), true);
 });
+
+test('downloadFile never resumes a partial whose sidecar has no recorded source URL', async (t) => {
+  const dir = makeTempDir(t);
+  const dest = path.join(dir, 'no-url.bin.download');
+  const fullPayload = Buffer.from('0123456789abcdefghij');
+  fs.writeFileSync(dest, Buffer.from('XXXXX'));
+  fs.writeFileSync(`${dest}.meta.json`, JSON.stringify({
+    url: '',
+    etag: '"strong-v1"',
+    lastModified: null,
+    totalBytes: fullPayload.length,
+  }));
+
+  const { EventEmitter } = require('events');
+  const seenHeaders = [];
+  const origGet = https.get;
+  https.get = (_url, options, callback) => {
+    const cb = typeof options === 'function' ? options : callback;
+    seenHeaders.push(typeof options === 'object' ? (options.headers || {}) : {});
+    const req = new EventEmitter();
+    req.setTimeout = () => {};
+    req.destroy = () => {};
+    process.nextTick(() => {
+      const res = new PassThrough();
+      res.statusCode = 200;
+      res.headers = { 'content-length': String(fullPayload.length), etag: '"strong-v1"' };
+      cb(res);
+      res.end(fullPayload);
+    });
+    return req;
+  };
+  t.after(() => { https.get = origGet; });
+
+  await downloadFile({
+    url: 'https://huggingface.co/test/no-url.bin',
+    destinationPath: dest,
+    expectedSizeBytes: fullPayload.length,
+  });
+  assert.equal(seenHeaders.length, 1);
+  assert.equal(seenHeaders[0].Range, undefined, 'Must not send a Range request for an unattributed partial');
+  assert.equal(seenHeaders[0]['If-Range'], undefined);
+  assert.deepEqual(fs.readFileSync(dest), fullPayload);
+});

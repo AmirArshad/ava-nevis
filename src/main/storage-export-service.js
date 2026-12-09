@@ -22,9 +22,12 @@ const {
   resolveExistingRealPath,
 } = require('../main-process/path-safety-helpers');
 const {
+  ALLOWED_WHISPER_MODELS,
   getModelDownloadCacheDir,
   getMacMLXCacheDir,
+  getModelDownloadPatterns,
 } = require('../main-process/transcription-model-helpers');
+const { checkFreeDiskSpace } = require('../ai-addon/download-helpers');
 const {
   applySpeakerNamesToMarkdown,
   convertTranscriptMarkdownToPlainText,
@@ -46,6 +49,10 @@ const FILE_URI_RE = /^file:\/\//i;
 const UNIX_KNOWN_ROOT_RE = /^\/(?:Users|home|root|Volumes|private|var|tmp|etc|opt|usr|mnt|media|Library|Applications|System|srv|run|proc|dev|bin|sbin)(?:\/|$)/i;
 const UNIX_MULTI_SEGMENT_ABS_RE = /^\/[^/\s]+\/[^/\s]+/;
 const TILDE_PATH_RE = /^~[\\/]/;
+
+// Resumable downloads keep a `<partial>.meta.json` validator sidecar next to
+// the partial file (src/ai-addon/download-helpers.js getDownloadMetaPath).
+const DOWNLOAD_META_SUFFIX = '.meta.json';
 
 const TRANSIENT_FILE_SUFFIXES = [
   '.download',
@@ -80,7 +87,11 @@ function looksLikeAbsoluteHostPath(value) {
 }
 
 function isSafeTransientCacheFile(fileName) {
-  const lower = String(fileName || '').toLowerCase();
+  let lower = String(fileName || '').toLowerCase();
+  if (lower.endsWith(DOWNLOAD_META_SUFFIX)) {
+    // A resume sidecar is transient only together with its partial download.
+    lower = lower.slice(0, -DOWNLOAD_META_SUFFIX.length);
+  }
   if (!lower) {
     return false;
   }
@@ -253,17 +264,37 @@ function tryRelativizeRecordingPath(rawPath, recordingsDir, { path = defaultPath
 }
 
 /**
- * Normalize a meeting record from `meetings.json` so all file paths inside
- * `recordingsDir` become portable `recordings/<relPath>` strings and any
- * absolute host paths outside `recordingsDir` are stripped.
+ * Normalize a meeting record from `meetings.json` for portable export.
+ *
+ * Only path-typed fields (`path` or keys ending in `Path`) are rewritten:
+ * values inside `recordingsDir` become portable `recordings/<relPath>` strings
+ * and absolute host paths outside it are dropped. Every other key and value,
+ * including free text that merely looks like a path, is preserved unchanged.
+ * `meetings.json` never stores credentials (tokens live in safeStorage), so no
+ * secret-pattern filtering is applied here.
+ *
+ * `opts.entryNameMap` optionally maps a portable path to the archive entry name
+ * it was renamed to (case-collision disambiguation).
  */
 function normalizePortableMeetingRecord(record, recordingsDir, opts = {}) {
-  if (!record || typeof record !== 'object' || Array.isArray(record)) {
+  if (!record || typeof record !== 'object') {
     return record;
   }
+  const entryNameMap = opts.entryNameMap instanceof Map ? opts.entryNameMap : null;
 
-  const visit = (node, seen = new WeakSet()) => {
-    if (node === null || node === undefined || typeof node !== 'object') {
+  const normalizePathValue = (value) => {
+    if (!value.trim()) {
+      return value;
+    }
+    const portable = tryRelativizeRecordingPath(value, recordingsDir, opts);
+    if (!portable) {
+      return undefined;
+    }
+    return entryNameMap && entryNameMap.has(portable) ? entryNameMap.get(portable) : portable;
+  };
+
+  const visit = (node, seen) => {
+    if (node === null || typeof node !== 'object') {
       return node;
     }
     if (seen.has(node)) {
@@ -272,44 +303,16 @@ function normalizePortableMeetingRecord(record, recordingsDir, opts = {}) {
     seen.add(node);
 
     if (Array.isArray(node)) {
-      return node.map((item) => {
-        if (typeof item === 'string') {
-          if (SECRET_VALUE_RE.test(item.trim())) {
-            return undefined;
-          }
-          if (looksLikeAbsoluteHostPath(item)) {
-            return tryRelativizeRecordingPath(item, recordingsDir, opts) ?? undefined;
-          }
-          return item;
-        }
-        return visit(item, seen);
-      }).filter((item) => item !== undefined);
+      return node.map((item) => visit(item, seen));
     }
 
     const out = {};
     for (const [key, value] of Object.entries(node)) {
-      if (SECRET_KEY_RE.test(key)) {
-        continue;
-      }
-      if (typeof value === 'string') {
-        if (SECRET_VALUE_RE.test(value.trim())) {
-          continue;
+      if (typeof value === 'string' && PATH_FIELD_KEY_RE.test(key)) {
+        const portable = normalizePathValue(value);
+        if (portable !== undefined) {
+          out[key] = portable;
         }
-        if (PATH_FIELD_KEY_RE.test(key)) {
-          const portable = tryRelativizeRecordingPath(value, recordingsDir, opts);
-          if (portable) {
-            out[key] = portable;
-          }
-          continue;
-        }
-        if (looksLikeAbsoluteHostPath(value)) {
-          const portable = tryRelativizeRecordingPath(value, recordingsDir, opts);
-          if (portable) {
-            out[key] = portable;
-          }
-          continue;
-        }
-        out[key] = value;
         continue;
       }
       out[key] = visit(value, seen);
@@ -317,7 +320,7 @@ function normalizePortableMeetingRecord(record, recordingsDir, opts = {}) {
     return out;
   };
 
-  return visit(record);
+  return visit(record, new WeakSet());
 }
 
 function sanitizeExportSlug(rawTitle, fallback = 'chat') {
@@ -457,6 +460,7 @@ function createStorageExportService(deps = {}) {
     assertTrustedRendererSender = null,
     hasActiveDownloadsOrCompute = () => false,
     platform = process.platform,
+    arch = process.arch,
     homeDir = null,
     nowFn = () => new Date(),
   } = deps;
@@ -471,15 +475,30 @@ function createStorageExportService(deps = {}) {
     return homeDir || os.homedir();
   }
 
+  /**
+   * App-owned AI storage roots. The shared Hugging Face hub cache is never a
+   * root itself: only the Whisper model repo folders AvaNevis downloads into it
+   * are included, so other applications' models and in-flight downloads are
+   * neither counted nor deleted.
+   */
   function getAiCacheRoots() {
     const userDataDir = getUserDataDir();
     const resolvedHome = getHomeDir();
-    const candidates = [
-      path.join(userDataDir, 'ai-addons'),
-      getModelDownloadCacheDir(resolvedHome),
-    ];
+    const candidates = [path.join(userDataDir, 'ai-addons')];
     if (platform === 'darwin') {
       candidates.push(getMacMLXCacheDir(resolvedHome));
+    }
+    if (!(platform === 'darwin' && arch === 'arm64')) {
+      const hubDir = getModelDownloadCacheDir(resolvedHome);
+      const repoNames = new Set();
+      for (const size of ALLOWED_WHISPER_MODELS) {
+        for (const pattern of getModelDownloadPatterns(platform, arch, size)) {
+          repoNames.add(pattern);
+        }
+      }
+      for (const repoName of repoNames) {
+        candidates.push(path.join(hubDir, repoName));
+      }
     }
 
     const seen = new Set();
@@ -689,28 +708,19 @@ function createStorageExportService(deps = {}) {
   }
 
   function checkDestinationFreeSpace(targetPath, requiredBytes) {
-    if (typeof fs.statfsSync !== 'function') {
+    // Walks up to the nearest existing ancestor, so a destination folder that
+    // does not exist yet is still checked on the right volume.
+    const check = checkFreeDiskSpace({ targetPath, requiredBytes, fsModule: fs });
+    if (check.ok) {
       return { ok: true };
     }
-    try {
-      const dir = path.dirname(targetPath);
-      const stats = fs.statfsSync(dir);
-      const availableBytes = Number(stats.bavail) * Number(stats.bsize);
-      if (Number.isFinite(availableBytes) && availableBytes < requiredBytes) {
-        const shortfallBytes = requiredBytes - availableBytes;
-        const shortfallGb = (shortfallBytes / (1024 ** 3)).toFixed(2);
-        return {
-          ok: false,
-          code: 'INSUFFICIENT_DISK_SPACE',
-          requiredBytes,
-          availableBytes,
-          error: `Not enough free disk space on the destination drive. Free at least ${shortfallGb} GB more space and try again.`,
-        };
-      }
-    } catch (_) {
-      // If statfsSync fails on an unusual mount, let the write surface any real I/O error.
-    }
-    return { ok: true };
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_DISK_SPACE',
+      requiredBytes: check.requiredBytes,
+      availableBytes: check.availableBytes,
+      error: `Not enough free disk space on the destination drive. Free at least ${check.shortfallGb} GB more space and try again.`,
+    };
   }
 
   async function readRegularUtf8File(filePath, jailDir) {
@@ -791,12 +801,52 @@ function createStorageExportService(deps = {}) {
     return false;
   }
 
-  async function buildExportPlan(settingsSnapshot) {
+  function throwIfExportAborted(signal) {
+    if (signal && signal.aborted) {
+      const abortErr = new Error('Export cancelled');
+      abortErr.name = 'AbortError';
+      abortErr.code = 'ABORT_ERR';
+      throw abortErr;
+    }
+  }
+
+  function isExportAbortError(err) {
+    return Boolean(err && (err.name === 'AbortError' || err.code === 'ABORT_ERR'));
+  }
+
+  /**
+   * Give each archive entry a name that stays unique when extracted on a
+   * case-insensitive filesystem (Windows/macOS). The first name in sorted
+   * order keeps its path; later case-variants get a deterministic `~N` suffix.
+   */
+  function allocateCaseSafeEntryName(entryName, usedLower) {
+    if (!usedLower.has(entryName.toLowerCase())) {
+      return entryName;
+    }
+    const slash = entryName.lastIndexOf('/');
+    const dir = entryName.slice(0, slash + 1);
+    const base = entryName.slice(slash + 1);
+    const dot = base.lastIndexOf('.');
+    const stem = dot > 0 ? base.slice(0, dot) : base;
+    const ext = dot > 0 ? base.slice(dot) : '';
+    for (let n = 2; ; n += 1) {
+      const candidate = `${dir}${stem}~${n}${ext}`;
+      if (!usedLower.has(candidate.toLowerCase())) {
+        return candidate;
+      }
+    }
+  }
+
+  async function buildExportPlan(settingsSnapshot, { signal = null } = {}) {
     const userDataDir = getUserDataDir();
     const recordingsDir = path.join(userDataDir, 'recordings');
     const chatDir = path.join(userDataDir, 'chat');
 
-    /** @type {Array<{ kind: 'file', entryName: string, filePath: string, sizeBytes: number, category: string } | { kind: 'buffer', entryName: string, buffer: Buffer, sizeBytes: number, category: string }>} */
+    /**
+     * kind 'file': streamed from disk; kind 'buffer': already in memory;
+     * kind 'lazy': generated at archive time by `produce()` (returns a Buffer or
+     * null to skip), with `sizeBytes` as an estimate for progress/disk checks.
+     */
     const items = [];
     const existingEntryNames = new Set();
     const existingEntryNamesLower = new Set();
@@ -806,6 +856,7 @@ function createStorageExportService(deps = {}) {
     };
 
     // 1. Collect safe regular files from userData/recordings/
+    const recordingFiles = [];
     await walkDirectory(recordingsDir, ({ fullPath, name, stats, isDirectory }) => {
       if (isDirectory) {
         return !isExcludedRecordingDirName(name);
@@ -820,21 +871,41 @@ function createStorageExportService(deps = {}) {
       if (!rel || rel.split('/').some((seg) => !seg || seg === '.' || seg === '..')) {
         return true;
       }
-      const entryName = `recordings/${rel}`;
+      recordingFiles.push({ portablePath: `recordings/${rel}`, filePath: fullPath, sizeBytes: stats.size });
+      return true;
+    });
+    throwIfExportAborted(signal);
+
+    // Reserve generated entry names first so recordings never take them.
+    trackEntryName('recordings/meetings.json');
+    trackEntryName('settings.json');
+    trackEntryName('manifest.json');
+    trackEntryName('chat/threads.json');
+
+    recordingFiles.sort((a, b) => (a.portablePath < b.portablePath ? -1 : (a.portablePath > b.portablePath ? 1 : 0)));
+    const entryNameMap = new Map();
+    for (const file of recordingFiles) {
+      const entryName = allocateCaseSafeEntryName(file.portablePath, existingEntryNamesLower);
+      if (entryName !== file.portablePath) {
+        entryNameMap.set(file.portablePath, entryName);
+      }
       trackEntryName(entryName);
       items.push({
         kind: 'file',
         entryName,
-        filePath: fullPath,
-        sizeBytes: stats.size,
+        sourcePath: entryName !== file.portablePath ? file.portablePath : null,
+        filePath: file.filePath,
+        sizeBytes: file.sizeBytes,
         category: 'recordings',
       });
-      return true;
-    });
+    }
 
-    // 2. Read & normalize recordings/meetings.json + generate readable .txt transcripts
+    const fileItemsByEntryName = new Map(items.map((item) => [item.entryName, item]));
+
+    // 2. Read & normalize recordings/meetings.json + plan readable .txt transcripts
     const meetingsJsonPath = path.join(recordingsDir, 'meetings.json');
     const rawMeetingsJson = await readRegularUtf8File(meetingsJsonPath, recordingsDir);
+    throwIfExportAborted(signal);
     if (rawMeetingsJson !== null) {
       let parsedMeetings = null;
       try {
@@ -844,19 +915,19 @@ function createStorageExportService(deps = {}) {
       }
 
       if (parsedMeetings && typeof parsedMeetings === 'object') {
+        const normalizeOpts = { path, fs, entryNameMap };
         let normalizedPayload;
         let meetingsList = [];
         if (Array.isArray(parsedMeetings)) {
           normalizedPayload = parsedMeetings.map((rec) =>
-            normalizePortableMeetingRecord(rec, recordingsDir, { path, fs }));
+            normalizePortableMeetingRecord(rec, recordingsDir, normalizeOpts));
           meetingsList = normalizedPayload;
         } else {
-          normalizedPayload = normalizePortableMeetingRecord(parsedMeetings, recordingsDir, { path, fs });
+          normalizedPayload = normalizePortableMeetingRecord(parsedMeetings, recordingsDir, normalizeOpts);
           meetingsList = Array.isArray(normalizedPayload.meetings) ? normalizedPayload.meetings : [];
         }
 
         const meetingsBuf = Buffer.from(`${JSON.stringify(normalizedPayload, null, 2)}\n`, 'utf8');
-        trackEntryName('recordings/meetings.json');
         items.push({
           kind: 'buffer',
           entryName: 'recordings/meetings.json',
@@ -865,48 +936,55 @@ function createStorageExportService(deps = {}) {
           category: 'recordings',
         });
 
-        // Generate human-readable plain-text <stem>.txt alongside each meeting's .md transcript
+        // Plan a human-readable plain-text <stem>.txt alongside each meeting's
+        // .md transcript. The text is generated lazily while archiving so large
+        // libraries are never held in memory all at once.
         for (const meeting of meetingsList) {
           if (!meeting || typeof meeting !== 'object' || typeof meeting.transcriptPath !== 'string') {
             continue;
           }
-          const portableTranscript = tryRelativizeRecordingPath(
-            meeting.transcriptPath,
-            recordingsDir,
-            { path, fs },
-          );
-          if (!portableTranscript || !portableTranscript.toLowerCase().endsWith('.md')) {
+          const portableTranscript = meeting.transcriptPath;
+          if (!portableTranscript.startsWith('recordings/') || !portableTranscript.toLowerCase().endsWith('.md')) {
             continue;
           }
-          const relFromRecordings = portableTranscript.slice('recordings/'.length);
-          const absTranscriptPath = path.join(recordingsDir, ...relFromRecordings.split('/'));
+          const mdItem = fileItemsByEntryName.get(portableTranscript);
+          if (!mdItem) {
+            continue;
+          }
           const txtEntryName = `${portableTranscript.slice(0, -3)}.txt`;
           if (existingEntryNames.has(txtEntryName) || existingEntryNamesLower.has(txtEntryName.toLowerCase())) {
             continue;
           }
-          const mdText = await readRegularUtf8File(absTranscriptPath, recordingsDir);
-          if (mdText === null) {
-            continue;
-          }
+          const absTranscriptPath = mdItem.filePath;
           const speakerNames = meeting.ai?.diarization?.speakerNames || {};
-          const resolvedMd = applySpeakerNamesToMarkdown(mdText, speakerNames);
-          const plainText = convertTranscriptMarkdownToPlainText(resolvedMd);
-          const txtBuf = Buffer.from(plainText, 'utf8');
           trackEntryName(txtEntryName);
           items.push({
-            kind: 'buffer',
+            kind: 'lazy',
             entryName: txtEntryName,
-            buffer: txtBuf,
-            sizeBytes: txtBuf.length,
+            produce: async () => {
+              const mdText = await readRegularUtf8File(absTranscriptPath, recordingsDir);
+              if (mdText === null) {
+                return null;
+              }
+              const resolvedMd = applySpeakerNamesToMarkdown(mdText, speakerNames);
+              return Buffer.from(convertTranscriptMarkdownToPlainText(resolvedMd), 'utf8');
+            },
+            // Plain text is never larger than the Markdown it is derived from
+            // by more than a few speaker-name substitutions.
+            sizeBytes: mdItem.sizeBytes,
             category: 'recordings',
           });
         }
       }
     }
+    throwIfExportAborted(signal);
 
-    // 3. Read chat/threads.json and generate readable Markdown chat exports
+    // 3. Read chat/threads.json and generate readable Markdown chat exports.
+    // Thread content is user data and is exported verbatim: the chat store
+    // holds no host paths or credentials (src/main/chat-thread-store.js).
     const threadsJsonPath = path.join(chatDir, 'threads.json');
     const rawThreadsJson = await readRegularUtf8File(threadsJsonPath, chatDir);
+    throwIfExportAborted(signal);
     if (rawThreadsJson !== null) {
       let parsedThreads = null;
       try {
@@ -916,11 +994,7 @@ function createStorageExportService(deps = {}) {
       }
 
       if (parsedThreads && typeof parsedThreads === 'object') {
-        const sanitizedThreads = Array.isArray(parsedThreads)
-          ? parsedThreads.map((entry) => sanitizePortableSettings(entry))
-          : sanitizePortableSettings(parsedThreads);
-        const threadsBuf = Buffer.from(`${JSON.stringify(sanitizedThreads, null, 2)}\n`, 'utf8');
-        trackEntryName('chat/threads.json');
+        const threadsBuf = Buffer.from(`${JSON.stringify(parsedThreads, null, 2)}\n`, 'utf8');
         items.push({
           kind: 'buffer',
           entryName: 'chat/threads.json',
@@ -929,9 +1003,9 @@ function createStorageExportService(deps = {}) {
           category: 'chat',
         });
 
-        const threadArray = Array.isArray(sanitizedThreads)
-          ? sanitizedThreads
-          : (Array.isArray(sanitizedThreads.threads) ? sanitizedThreads.threads : []);
+        const threadArray = Array.isArray(parsedThreads)
+          ? parsedThreads
+          : (Array.isArray(parsedThreads.threads) ? parsedThreads.threads : []);
         const usedChatNames = new Set();
         for (let i = 0; i < threadArray.length; i += 1) {
           const thread = threadArray[i];
@@ -966,7 +1040,6 @@ function createStorageExportService(deps = {}) {
     // 4. Sanitized portable settings.json
     const cleanSettings = sanitizePortableSettings(settingsSnapshot);
     const settingsBuf = Buffer.from(`${JSON.stringify(cleanSettings, null, 2)}\n`, 'utf8');
-    trackEntryName('settings.json');
     items.push({
       kind: 'buffer',
       entryName: 'settings.json',
@@ -990,7 +1063,8 @@ function createStorageExportService(deps = {}) {
     }
 
     const controller = new AbortController();
-    activeExport = { controller, tempPath: null };
+    activeExport = { controller, tempPath: null, writeStream: null };
+    const exportState = activeExport;
 
     const emitProgress = (payload) => {
       try {
@@ -1014,7 +1088,7 @@ function createStorageExportService(deps = {}) {
         ],
       });
 
-      if (!dialogResult || dialogResult.canceled || !dialogResult.filePath) {
+      if (!dialogResult || dialogResult.canceled || !dialogResult.filePath || controller.signal.aborted) {
         return { success: false, cancelled: true };
       }
 
@@ -1039,20 +1113,26 @@ function createStorageExportService(deps = {}) {
         currentFile: '',
       });
 
-      const { items, estimatedBytes } = await buildExportPlan(opts.settingsSnapshot);
-
-      if (controller.signal.aborted) {
+      let plan;
+      try {
+        plan = await buildExportPlan(opts.settingsSnapshot, { signal: controller.signal });
+        throwIfExportAborted(controller.signal);
+      } catch (planErr) {
+        if (!controller.signal.aborted && !isExportAbortError(planErr)) {
+          throw planErr;
+        }
         emitProgress({
           phase: 'cancelled',
           completedFiles: 0,
-          totalFiles: items.length,
+          totalFiles: plan ? plan.items.length : 0,
           bytesWritten: 0,
-          totalBytes: estimatedBytes,
+          totalBytes: plan ? plan.estimatedBytes : 0,
           percent: 0,
           currentFile: '',
         });
         return { success: false, cancelled: true };
       }
+      const { items, estimatedBytes } = plan;
 
       const requiredBytes = estimatedBytes + DISK_SPACE_HEADROOM_BYTES;
       const spaceCheck = checkDestinationFreeSpace(targetPath, requiredBytes);
@@ -1067,10 +1147,25 @@ function createStorageExportService(deps = {}) {
       }
 
       const tempPath = `${targetPath}.${process.pid}.${Date.now()}.zip.tmp`;
-      activeExport.tempPath = tempPath;
 
       await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+      if (controller.signal.aborted) {
+        // Cancelled (or app quitting) before the temp archive exists: never
+        // create a file that only asynchronous cleanup could remove.
+        emitProgress({
+          phase: 'cancelled',
+          completedFiles: 0,
+          totalFiles: items.length,
+          bytesWritten: 0,
+          totalBytes: estimatedBytes,
+          percent: 0,
+          currentFile: '',
+        });
+        return { success: false, cancelled: true };
+      }
       const writeStream = fs.createWriteStream(tempPath);
+      exportState.tempPath = tempPath;
+      exportState.writeStream = writeStream;
       let writeStreamError = null;
       const onWriteStreamError = (err) => {
         if (!writeStreamError) {
@@ -1112,12 +1207,7 @@ function createStorageExportService(deps = {}) {
 
       try {
         for (const item of items) {
-          if (controller.signal.aborted) {
-            const abortErr = new Error('Export cancelled');
-            abortErr.name = 'AbortError';
-            abortErr.code = 'ABORT_ERR';
-            throw abortErr;
-          }
+          throwIfExportAborted(controller.signal);
 
           reportProgress('archiving', item.entryName, true);
           let entryMeta;
@@ -1130,7 +1220,14 @@ function createStorageExportService(deps = {}) {
               },
             });
           } else {
-            entryMeta = await zip.addBuffer(item.entryName, item.buffer, {
+            const buffer = item.kind === 'lazy' ? await item.produce() : item.buffer;
+            throwIfExportAborted(controller.signal);
+            if (!buffer) {
+              // Source vanished since planning; skip the derived entry.
+              bytesWritten += item.sizeBytes;
+              continue;
+            }
+            entryMeta = await zip.addBuffer(item.entryName, buffer, {
               signal: controller.signal,
             });
             bytesWritten += entryMeta.sizeBytes;
@@ -1141,6 +1238,7 @@ function createStorageExportService(deps = {}) {
             sizeBytes: entryMeta.sizeBytes,
             sha256: entryMeta.sha256,
             category: item.category,
+            ...(item.sourcePath ? { sourcePath: item.sourcePath } : {}),
           });
           completedFiles += 1;
           reportProgress('archiving', item.entryName, true);
@@ -1169,9 +1267,18 @@ function createStorageExportService(deps = {}) {
         if (writeStreamError) {
           throw writeStreamError;
         }
+        // 'finish' only means data was flushed; rename after the descriptor is
+        // closed so Windows AV/indexers and the OS never see an open file.
+        if (!writeStream.closed) {
+          await new Promise((resolve) => writeStream.once('close', resolve));
+        }
+        if (writeStreamError) {
+          throw writeStreamError;
+        }
+        throwIfExportAborted(controller.signal);
 
         await fs.promises.rename(tempPath, targetPath);
-        activeExport.tempPath = null;
+        exportState.tempPath = null;
 
         emitProgress({
           phase: 'completed',
@@ -1199,7 +1306,7 @@ function createStorageExportService(deps = {}) {
           });
         }
         await fs.promises.unlink(tempPath).catch(() => {});
-        activeExport.tempPath = null;
+        exportState.tempPath = null;
 
         if (controller.signal.aborted || (err && (err.name === 'AbortError' || err.code === 'ABORT_ERR'))) {
           emitProgress({
@@ -1230,8 +1337,50 @@ function createStorageExportService(deps = {}) {
         };
       }
     } finally {
-      activeExport = null;
+      if (activeExport === exportState) {
+        activeExport = null;
+      }
     }
+  }
+
+  /**
+   * Quit hook: abort an in-flight export and remove its partial temp archive
+   * synchronously (best effort, never waits), so quitting never leaves a
+   * `<dest>.*.zip.tmp` file in the folder the user chose.
+   */
+  function abortActiveExportForQuit() {
+    const state = activeExport;
+    if (!state) {
+      return false;
+    }
+    if (state.controller && !state.controller.signal.aborted) {
+      state.controller.abort();
+    }
+    const { writeStream, tempPath } = state;
+    if (writeStream && tempPath && !writeStream.closed) {
+      // The descriptor may open (or close) after this synchronous pass; remove
+      // the file again once the stream has fully closed.
+      writeStream.once('close', () => {
+        fs.promises.rm(tempPath, { force: true }).catch(() => {});
+      });
+    }
+    if (writeStream && !writeStream.destroyed) {
+      try {
+        writeStream.destroy();
+      } catch (_) {
+        // Best effort.
+      }
+    }
+    if (tempPath) {
+      try {
+        fs.rmSync(tempPath, { force: true });
+        state.tempPath = null;
+      } catch (_) {
+        // A still-open handle on Windows can refuse the unlink; the export's own
+        // abort path retries asynchronously if the process lives long enough.
+      }
+    }
+    return true;
   }
 
   function cancelDataExport() {
@@ -1284,6 +1433,7 @@ function createStorageExportService(deps = {}) {
     clearTransientCaches,
     exportUserDataZip,
     cancelDataExport,
+    abortActiveExportForQuit,
     registerIpcHandlers,
   };
 }

@@ -417,6 +417,15 @@
     };
   }
 
+  // `auto` (and similar placeholders) means detection was requested but did
+  // not identify a language; export it as absent rather than as a code.
+  const UNIDENTIFIED_LANGUAGE_RE = /^(?:auto|und|unknown|none)$/i;
+
+  function normalizeIdentifiedLanguage(value) {
+    const normalized = normalizeOptionalString(value);
+    return normalized && !UNIDENTIFIED_LANGUAGE_RE.test(normalized) ? normalized : null;
+  }
+
   function normalizeOptionalString(value) {
     if (value === null || value === undefined) {
       return null;
@@ -744,7 +753,7 @@
         duration: normalizeOptionalString(rec.duration),
         durationSeconds: normalizeOptionalNumber(rec.durationSeconds),
         tag: normalizeOptionalString(rec.tag),
-        language: normalizeOptionalString(rec.language ?? rec.transcriptionResult?.language),
+        language: normalizeIdentifiedLanguage(rec.language ?? rec.transcriptionResult?.language),
         model: normalizeOptionalString(
           rec.model ?? rec.transcriptionResult?.modelSize ?? rec.transcriptionResult?.modelId,
         ),
