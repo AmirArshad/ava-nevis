@@ -95,7 +95,7 @@ test('electron-builder stays on 26.x and opts into the static FUSE-less AppImage
 });
 
 test('Electron uses the exact qualified 46 prerelease pin', () => {
-  assert.equal(packageJson.devDependencies.electron, '46.0.0-alpha.15');
+  assert.equal(packageJson.devDependencies.electron, '46.0.0-beta.1');
 });
 
 test('Electron packages the Parakeet adapter lock files used by the runtime catalog', () => {
@@ -578,7 +578,7 @@ test('Ubuntu CI job builds Linux packages with SHA-pinned actions', () => {
   assert.match(CI_WORKFLOW, /actions\/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0/);
   for (const workflow of [CI_WORKFLOW, RELEASE_WORKFLOW]) {
     for (const [, action] of workflow.matchAll(/^\s*(?:-\s*)?uses:\s*(\S+)/gm)) {
-      assert.match(action, /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/, `${action} must be pinned to a full commit SHA`);
+      assert.match(action, /^[\w.-]+\/[\w.-]+(?:\/[\w.-]+)*@[0-9a-f]{40}$/, `${action} must be pinned to a full commit SHA`);
     }
   }
   assert.doesNotMatch(CI_WORKFLOW, /libfuse2|fuse2/);

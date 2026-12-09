@@ -33,8 +33,6 @@ updates:
         versions: [">=19"]        # PyAV 19 removes av.open(metadata_errors=...) used by faster-whisper==1.2.1
       - dependency-name: librosa
         versions: [">=1"]
-      - dependency-name: huggingface-hub
-        versions: [">=2"]         # 2.x API migration is not qualified for the app
       - dependency-name: mpmath
         versions: [">=1.4"]       # sympy requires mpmath <1.4
       - dependency-name: "pyobjc*"
