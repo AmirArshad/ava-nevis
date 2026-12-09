@@ -86,10 +86,10 @@ test('recording selection snapshots one engine and does not change with later Se
     whisper: { language: 'de', modelSize: 'small' },
   });
 
-  assert.deepEqual(captured, { engine: 'parakeet', language: 'en' });
+  assert.deepEqual(captured, { engine: 'parakeet', language: 'auto' });
   assert.equal(changed.activeEngine, 'whisper');
   assert.deepEqual(changed.whisper, { language: 'de', modelSize: 'small' });
-  assert.deepEqual(captured, { engine: 'parakeet', language: 'en' });
+  assert.deepEqual(captured, { engine: 'parakeet', language: 'auto' });
 
   assert.deepEqual(snapshotTranscriptionSelection(changed), {
     engine: 'whisper', language: 'de', modelSize: 'small',
@@ -148,7 +148,7 @@ test('Parakeet settings view covers all documented setup and removal states', ()
 test('download, verification, validation wait, validation, and removal expose the right progress actions', () => {
   const { buildParakeetSettingsView } = requireHelpers();
   const cases = [
-    [{ phase: 'downloading' }, 'downloading', null, 'Downloading Parakeet model and GPU runtime…'],
+    [{ phase: 'downloading' }, 'downloading', null, 'Downloading Parakeet v3 model and runtime…'],
     [{ phase: 'downloading', downloadedBytes: 0, totalBytes: 100 }, 'downloading', 0, '0 B of 100 B downloaded (0%)'],
     [{ phase: 'downloading', downloadedBytes: 25, totalBytes: 100 }, 'downloading', 25, '25 B of 100 B downloaded (25%)'],
     [{ phase: 'verifying', downloadedBytes: 100, totalBytes: 100 }, 'verifying', null, null],
@@ -229,7 +229,7 @@ test('buildParakeetSettingsView switches copy to model-only in Store mode while 
 
   const directNotInstalled = buildParakeetSettingsView({ status: { status: 'not-installed' } });
   assert.equal(directNotInstalled.runtimeBundled, false);
-  assert.equal(directNotInstalled.statusText, 'Download the Parakeet model and GPU runtime to use it on this device.');
+  assert.equal(directNotInstalled.statusText, 'Download the Parakeet v3 model and runtime to use it on this device.');
 
   const directDownloading = buildParakeetSettingsView({
     status: { status: 'not-installed' },
@@ -237,7 +237,20 @@ test('buildParakeetSettingsView switches copy to model-only in Store mode while 
     progress: { phase: 'downloading' },
   });
   assert.equal(directDownloading.runtimeBundled, false);
-  assert.equal(directDownloading.statusText, 'Downloading Parakeet model and GPU runtime…');
+  assert.equal(directDownloading.statusText, 'Downloading Parakeet v3 model and runtime…');
+
+  const cpuReady = buildParakeetSettingsView({
+    status: {
+      status: 'ready',
+      device: 'cpu',
+      executionPrecision: 'int8',
+      legacyV2Installed: true,
+      legacyV2Bytes: 2 * 1024 * 1024,
+    },
+  });
+  assert.equal(cpuReady.statusText, 'Ready (CPU int8). Auto-detects 25 European languages.');
+  assert.equal(cpuReady.legacyV2Installed, true);
+  assert.match(cpuReady.legacyV2Notice, /Legacy Parakeet v2 files/);
 
   const directRepair = buildParakeetSettingsView({ status: { status: 'repair-required' } });
   assert.equal(directRepair.runtimeBundled, false);
@@ -253,7 +266,7 @@ test('buildParakeetSettingsView switches copy to model-only in Store mode while 
       status: { ...(storeOpts.status || {}), status: 'not-installed' },
     });
     assert.equal(notInstalled.runtimeBundled, true);
-    assert.equal(notInstalled.statusText, 'Download the Parakeet model to use it on this device.');
+    assert.equal(notInstalled.statusText, 'Download the Parakeet v3 model to use it on this device.');
 
     const downloading = buildParakeetSettingsView({
       ...storeOpts,
@@ -262,7 +275,7 @@ test('buildParakeetSettingsView switches copy to model-only in Store mode while 
       progress: { phase: 'downloading' },
     });
     assert.equal(downloading.runtimeBundled, true);
-    assert.equal(downloading.statusText, 'Downloading Parakeet model…');
+    assert.equal(downloading.statusText, 'Downloading Parakeet v3 model…');
 
     const repair = buildParakeetSettingsView({
       ...storeOpts,
@@ -316,4 +329,34 @@ test('buildParakeetSettingsView surfaces speed/ETA transfer stats and setup clar
     runtimeBundled: true,
   });
   assert.match(consentStore, /runtime included with app/i);
+});
+
+
+test('normalizeTranscriptionEnginePreferences and updateTranscriptionEnginePreferences preserve parakeet adapter selection', () => {
+  const normalized = helpers.normalizeTranscriptionEnginePreferences({
+    schemaVersion: 1,
+    activeEngine: 'parakeet',
+    whisper: { language: 'en', modelSize: 'small' },
+    parakeet: { adapterId: 'parakeet-onnx-win-cpu-v1', device: 'cpu' },
+  }, policy);
+  assert.deepEqual(normalized.preferences.parakeet, {
+    adapterId: 'parakeet-onnx-win-cpu-v1',
+    device: 'cpu',
+  });
+
+  const updated = helpers.updateTranscriptionEnginePreferences(normalized.preferences, {
+    activeEngine: 'whisper',
+  });
+  assert.deepEqual(updated.parakeet, {
+    adapterId: 'parakeet-onnx-win-cpu-v1',
+    device: 'cpu',
+  });
+
+  const snapshot = helpers.snapshotTranscriptionSelection(normalized.preferences);
+  assert.deepEqual(snapshot, {
+    engine: 'parakeet',
+    language: 'auto',
+    adapterId: 'parakeet-onnx-win-cpu-v1',
+    device: 'cpu',
+  });
 });

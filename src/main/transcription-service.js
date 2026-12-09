@@ -81,14 +81,20 @@ const {
   validateParakeet,
 } = require('./parakeet-setup');
 const { normalizeDistributionCapabilities } = require('./distribution-mode');
-const { getAdapterSpec } = require('./transcription-engine-catalog');
+const {
+  PARAKEET_SUPPORTED_LANGUAGES,
+  getAdapterSpec,
+} = require('./transcription-engine-catalog');
 const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
 const {
   buildParakeetBootstrapArgs,
+  buildParakeetDeviceProbeArgs,
   buildParakeetProcessError,
+  isCpuParakeetAdapter,
   launchParakeetBootstrap,
   parakeetInterpreterCacheRoot,
   parseDeviceProbeStdout,
+  resolveBundledSitePackagesDir,
   resolveEmbeddedPythonPth,
   resolveParakeetPythonExecutable,
 } = require('./parakeet-runtime');
@@ -1742,7 +1748,19 @@ function createTranscriptionService(deps) {
     }
   }
 
-  async function probeParakeetAtRuntime(runtimePath, expectedDevice, registerProcess) {
+  function resolveParakeetBundledSitePackages(adapterId) {
+    if (!isCpuParakeetAdapter(adapterId)) {
+      return '';
+    }
+    return resolveBundledSitePackagesDir({
+      pythonExe: pythonConfig.pythonExe,
+      platform: process.platform,
+      fsModule: fs,
+      pathModule: path,
+    }) || '';
+  }
+
+  async function probeParakeetAtRuntime(runtimePath, expectedDevice, registerProcess, { adapterId = null } = {}) {
     const windowsSystemCudaDirs = await getParakeetSystemCudaDirs(expectedDevice);
     if (requiresStoreParakeetCuda(expectedDevice) && windowsSystemCudaDirs.length === 0) {
       return { device: 'cpu', deviceAvailable: false };
@@ -1753,9 +1771,13 @@ function createTranscriptionService(deps) {
       cacheRoot: parakeetInterpreterCacheRoot(app.getPath('userData'), path),
     });
     const args = getBackendModuleArgs('transcription.parakeet_bootstrap',
-      buildParakeetBootstrapArgs({ backendPath: pythonConfig.backendPath,
-        runtimeDir: runtimePath, pthFile: resolveEmbeddedPythonPth(executable, fs),
-        commandArgs: ['--probe-device', expectedDevice] }));
+      buildParakeetBootstrapArgs({
+        backendPath: pythonConfig.backendPath,
+        runtimeDir: runtimePath,
+        pthFile: resolveEmbeddedPythonPth(executable, fs),
+        bundledSitePackages: resolveParakeetBundledSitePackages(adapterId),
+        commandArgs: buildParakeetDeviceProbeArgs(expectedDevice),
+      }));
     const stdout = await launchParakeetBootstrap({
       spawnParakeetPython: spawnParakeetPython
         ? (args, options) => spawnParakeetWithStoreCache(args, options, windowsSystemCudaDirs)
@@ -1770,7 +1792,9 @@ function createTranscriptionService(deps) {
 
   async function runParakeetProcess({ audioFile, candidatePath, request, runtimePath, modelPath,
     vadPath, speakerTurnsPath = null, registerProcess, beforeSpawn }) {
-    const expectedDevice = getAdapterSpec(request.adapterId).device;
+    const spec = getAdapterSpec(request.adapterId);
+    const expectedDevice = spec.device;
+    const expectedComputeType = spec.executionPrecision || 'float32';
     const windowsSystemCudaDirs = await getParakeetSystemCudaDirs(expectedDevice);
     if (requiresStoreParakeetCuda(expectedDevice) && windowsSystemCudaDirs.length === 0) {
       throw createParakeetError(
@@ -1786,6 +1810,7 @@ function createTranscriptionService(deps) {
         '--model-dir', modelPath, '--adapter-id', request.adapterId,
         '--artifact-revision', request.artifactRevision,
         '--runtime-lock-id', request.runtimeLockId,
+        '--model-id', request.modelId,
         '--ffmpeg', pythonConfig.ffmpegPath,
       ];
       if (vadPath) commandArgs.push('--vad-dir', vadPath);
@@ -1797,9 +1822,13 @@ function createTranscriptionService(deps) {
       });
       const child = spawnParakeetWithStoreCache(
         getBackendModuleArgs('transcription.parakeet_bootstrap',
-          buildParakeetBootstrapArgs({ backendPath: pythonConfig.backendPath,
-            runtimeDir: runtimePath, pthFile: resolveEmbeddedPythonPth(executable, fs),
-            commandArgs })),
+          buildParakeetBootstrapArgs({
+            backendPath: pythonConfig.backendPath,
+            runtimeDir: runtimePath,
+            pthFile: resolveEmbeddedPythonPth(executable, fs),
+            bundledSitePackages: resolveParakeetBundledSitePackages(request.adapterId),
+            commandArgs,
+          })),
         { runtimeDir: runtimePath, cwd: pythonConfig.backendPath },
         windowsSystemCudaDirs,
       );
@@ -1818,8 +1847,12 @@ function createTranscriptionService(deps) {
             throw buildParakeetProcessError(output.getStderr(), sanitizeTranscriptionError);
           }
           const result = JSON.parse(output.getStdout());
+          const resultLanguage = String(result && result.language || '').trim().toLowerCase();
+          const validLanguage = resultLanguage === 'auto'
+            || resultLanguage === 'en'
+            || PARAKEET_SUPPORTED_LANGUAGES.includes(resultLanguage);
           if (!result || result.engine !== 'parakeet' || result.device !== expectedDevice
-              || result.computeType !== 'float32' || result.language !== 'en'
+              || result.computeType !== expectedComputeType || !validLanguage
               || result.modelId !== request.modelId
               || result.boundaryPolicy !== request.boundaryPolicy
               || result.adapterId !== request.adapterId
@@ -1894,12 +1927,14 @@ function createTranscriptionService(deps) {
     }
 
     const probe = await (probeParakeetRuntime
-      ? probeParakeetRuntime(runtimePath, { expectedDevice: spec.device, registerProcess })
-      : probeParakeetAtRuntime(runtimePath, spec.device, registerProcess));
+      ? probeParakeetRuntime(runtimePath, { expectedDevice: spec.device, adapterId: request.adapterId, registerProcess })
+      : probeParakeetAtRuntime(runtimePath, spec.device, registerProcess, { adapterId: request.adapterId }));
     if (!probe || probe.deviceAvailable !== true || probe.device !== spec.device) {
       throw createParakeetError(
-        'The Parakeet GPU is unavailable for this attempt.',
-        'PARAKEET_GPU_UNAVAILABLE',
+        spec.device === 'cpu'
+          ? 'The Parakeet CPU runtime is unavailable for this attempt.'
+          : 'The Parakeet GPU is unavailable for this attempt.',
+        spec.device === 'cpu' ? 'PARAKEET_RUNTIME_INVALID' : 'PARAKEET_GPU_UNAVAILABLE',
       );
     }
 
@@ -1907,7 +1942,7 @@ function createTranscriptionService(deps) {
       spec,
       status,
       runtimePath,
-      modelPath: parakeetModelDir(userDataDir, request.artifactRevision),
+      modelPath: parakeetModelDir(userDataDir, request.artifactRevision, spec.executionPrecision),
       vadPath: spec.lock.vad ? parakeetVadDir(userDataDir, spec.lock.vad.revision) : null,
     };
   }
@@ -2136,6 +2171,9 @@ function createTranscriptionService(deps) {
             ...(captionsCandidatePath ? { captionsCandidatePath } : {}),
             result: {
               ...jobRequest,
+              language: childResult.detectedLanguage || childResult.language || jobRequest.language,
+              ...(childResult.detectedLanguage ? { detectedLanguage: childResult.detectedLanguage } : {}),
+              ...(childResult.languageSource ? { languageSource: childResult.languageSource } : {}),
               device: childResult.device === 'metal' ? 'mps' : childResult.device,
               computeType: childResult.computeType,
             },
@@ -3100,7 +3138,7 @@ function createTranscriptionService(deps) {
       return null;
     }
     const choices = {};
-    for (const key of ['engine', 'language', 'modelSize', 'model']) {
+    for (const key of ['engine', 'language', 'modelSize', 'model', 'adapterId', 'device']) {
       if (selection[key] != null && String(selection[key]).trim() !== '') {
         choices[key] = selection[key];
       }
@@ -3159,7 +3197,7 @@ function createTranscriptionService(deps) {
       transcriptionSelection: options.transcriptionSelection,
     });
     if (request.engine === 'parakeet') {
-      const status = await getParakeetStatusForImport(parakeetTargetOptions());
+      const status = await getParakeetStatusForImport(parakeetTargetOptions({ adapterId: request.adapterId }));
       if (status.status !== 'ready') throw Object.assign(new Error('Parakeet needs setup in Settings.'), { code: 'IMPORT_SETUP_REQUIRED' });
     } else if (!isTranscriptionModelCached(request.modelSize)) {
       throw Object.assign(new Error('The selected Whisper model needs setup in Settings.'), { code: 'IMPORT_SETUP_REQUIRED' });
@@ -3490,7 +3528,7 @@ function createTranscriptionService(deps) {
     };
   }
 
-  function parakeetTargetOptions() {
+  function parakeetTargetOptions(options = {}) {
     return {
       userDataDir: app.getPath('userData'),
       platform: process.platform,
@@ -3498,6 +3536,9 @@ function createTranscriptionService(deps) {
       osRelease: typeof os.release === 'function' ? os.release() : '',
       distributionMode,
       resourcesPath,
+      ...(options.adapterId ? { adapterId: options.adapterId } : {}),
+      ...(options.device ? { device: options.device } : {}),
+      ...(options.gpuAvailable !== undefined ? { gpuAvailable: options.gpuAvailable } : {}),
     };
   }
 
@@ -3526,7 +3567,7 @@ function createTranscriptionService(deps) {
       });
     }
 
-    function parakeetBootstrapArgs(runtimeDir, commandArgs) {
+    function parakeetBootstrapArgs(runtimeDir, commandArgs, { adapterId = null } = {}) {
       const launchExe = resolveParakeetPythonExecutable({
         pythonExe: pythonConfig.pythonExe,
         backendPath: pythonConfig.backendPath,
@@ -3537,30 +3578,37 @@ function createTranscriptionService(deps) {
         backendPath: pythonConfig.backendPath,
         runtimeDir,
         pthFile: resolveEmbeddedPythonPth(launchExe, fs),
+        bundledSitePackages: resolveParakeetBundledSitePackages(adapterId),
         ambientPythonPath: process.env.PYTHONPATH || '',
         commandArgs,
       }));
     }
 
-    function launchParakeet(commandArgs, runtimeDir, cancelSignal = null, windowsSystemCudaDirs = []) {
+    function launchParakeet(commandArgs, runtimeDir, cancelSignal = null, windowsSystemCudaDirs = [], { adapterId = null } = {}) {
       return launchParakeetBootstrap({
         spawnParakeetPython: spawnParakeetPython
           ? (args, options) => spawnParakeetWithStoreCache(args, options, windowsSystemCudaDirs)
           : spawnParakeetPython,
-        args: parakeetBootstrapArgs(runtimeDir, commandArgs),
+        args: parakeetBootstrapArgs(runtimeDir, commandArgs, { adapterId }),
         runtimeDir,
         cwd: pythonConfig.backendPath,
         cancelSignal,
       });
     }
 
-    async function probeParakeetDevice({ runtimeDir, expectedDevice, cancelSignal = null }) {
+    async function probeParakeetDevice({ runtimeDir, expectedDevice, adapterId = null, cancelSignal = null }) {
       try {
         const windowsSystemCudaDirs = await getParakeetSystemCudaDirs(expectedDevice);
         if (requiresStoreParakeetCuda(expectedDevice) && windowsSystemCudaDirs.length === 0) {
           return { device: 'cpu', deviceAvailable: false };
         }
-        const stdout = await launchParakeet(['--probe-device', expectedDevice], runtimeDir, cancelSignal, windowsSystemCudaDirs);
+        const stdout = await launchParakeet(
+          buildParakeetDeviceProbeArgs(expectedDevice),
+          runtimeDir,
+          cancelSignal,
+          windowsSystemCudaDirs,
+          { adapterId },
+        );
         return parseDeviceProbeStdout(stdout);
       } catch (error) {
         if (cancelSignal && cancelSignal.aborted) throw error;
@@ -3590,7 +3638,7 @@ function createTranscriptionService(deps) {
 
     ipcMain.handle('get-transcription-engine-status', async (event, options = {}) => {
       assertTrustedRendererSender(event);
-      return requireParakeetEngine(options) || getParakeetStatus(parakeetTargetOptions());
+      return requireParakeetEngine(options) || getParakeetStatus(parakeetTargetOptions(options));
     });
 
     ipcMain.handle('setup-transcription-engine', async (event, options = {}) => {
@@ -3611,7 +3659,7 @@ function createTranscriptionService(deps) {
       parakeetSetupControllers.set(operationId, controller);
       try {
         const status = await setupParakeetImplementation({
-          ...parakeetTargetOptions(),
+          ...parakeetTargetOptions(options),
           operationId,
           operation: options.operation === 'repair' ? 'repair' : 'install',
           cancelSignal: controller.signal,
@@ -3693,7 +3741,7 @@ function createTranscriptionService(deps) {
             assertParakeetOperationAllowed(controller.signal, 'validation');
             sendParakeetProgress(operationId, 'validating');
             return validateParakeetImplementation({
-              ...parakeetTargetOptions(),
+              ...parakeetTargetOptions(options),
               probeDevice: probeParakeetDevice,
               cancelSignal: controller.signal,
               isQuitCommitted,
@@ -3721,7 +3769,7 @@ function createTranscriptionService(deps) {
       }
       try {
         return await removeParakeet({
-          ...parakeetTargetOptions(),
+          ...parakeetTargetOptions(options),
           hasPendingWork: () => hasPendingAiComputeWork() || parakeetSetupControllers.size > 0,
         });
       } catch (error) {

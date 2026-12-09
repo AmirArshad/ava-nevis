@@ -164,7 +164,7 @@ test('production Parakeet setup probes through the isolated launcher', () => {
   assert.equal(source.includes("spawnTrackedPython(getBackendModuleArgs('transcription.parakeet_bootstrap'"), false);
   assert.equal(source.includes('probeDevice: probeParakeetDevice'), true);
   assert.equal(source.includes('materializeRuntime: materializeParakeetRuntime'), true);
-  assert.equal(source.includes("launchParakeet(['--probe-device', expectedDevice]"), true);
+  assert.equal(source.includes('buildParakeetDeviceProbeArgs(expectedDevice)'), true);
   const inference = source.slice(source.indexOf('function runParakeetProcess('),
     source.indexOf('function runParakeetProcess(') + 2200);
   assert.match(inference, /resolveParakeetPythonExecutable\(/);
@@ -598,4 +598,54 @@ test('Windows Parakeet spawn applies Store isolation even without CUDA directori
   assert.equal(Object.keys(calls[0].env).filter((key) => key.toLowerCase() === 'path').length, 1);
   assert.equal(calls[0].storeMode, undefined);
   assert.equal(calls[1].env.AVANEVIS_WINDOWS_STORE_MODE, process.env.AVANEVIS_WINDOWS_STORE_MODE);
+});
+
+
+test('Parakeet child env sets ORT telemetry opt-outs and CPU adapter helpers pass --bundled-site-packages and --probe-cpu', () => {
+  const {
+    buildParakeetBootstrapArgs,
+    buildParakeetChildEnv,
+    buildParakeetDeviceProbeArgs,
+    isCpuParakeetAdapter,
+    resolveBundledSitePackagesDir,
+  } = require('../../src/main/parakeet-runtime');
+  const { ADAPTERS } = require('../../src/main/transcription-engine-catalog');
+
+  const env = buildParakeetChildEnv({
+    backendPath: '/app/backend',
+    runtimeDir: '/app/runtime',
+    platform: 'linux',
+    baseEnv: {},
+  });
+  assert.equal(env.ORT_DISABLE_TELEMETRY, '1');
+  assert.equal(env.ORT_RUNNING_UNIT_TESTS, '1');
+
+  assert.equal(isCpuParakeetAdapter(ADAPTERS.WINDOWS_CPU), true);
+  assert.equal(isCpuParakeetAdapter(ADAPTERS.LINUX_CPU), true);
+  assert.equal(isCpuParakeetAdapter(ADAPTERS.LINUX_CUDA), false);
+  assert.equal(isCpuParakeetAdapter(ADAPTERS.MACOS_METAL), false);
+
+  assert.deepEqual(buildParakeetDeviceProbeArgs('cpu'), ['--probe-cpu']);
+  assert.deepEqual(buildParakeetDeviceProbeArgs('cuda'), ['--probe-device', 'cuda']);
+  assert.deepEqual(buildParakeetDeviceProbeArgs('metal'), ['--probe-device', 'metal']);
+
+  const cpuArgs = buildParakeetBootstrapArgs({
+    backendPath: '/app/backend',
+    runtimeDir: '/app/runtime',
+    bundledSitePackages: '/app/python/lib/python3.13/site-packages',
+    commandArgs: ['--probe-cpu'],
+  });
+  assert.equal(cpuArgs.includes('--bundled-site-packages'), true);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-site-pkgs-'));
+  try {
+    const fakeExe = path.join(root, 'bin', 'python3');
+    const sitePkgs = path.join(root, 'lib', 'python3.13', 'site-packages');
+    fs.mkdirSync(path.dirname(fakeExe), { recursive: true });
+    fs.mkdirSync(sitePkgs, { recursive: true });
+    fs.writeFileSync(fakeExe, '');
+    assert.equal(resolveBundledSitePackagesDir({ pythonExe: fakeExe, platform: 'linux' }), sitePkgs);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

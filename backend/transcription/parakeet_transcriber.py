@@ -23,10 +23,248 @@ from .parakeet_segments import (SAMPLE_RATE, InvalidParakeetOutput, assemble,
                                 build_caption_words, repair_seam, retain_owned, windows)
 
 
+_CPU_ADAPTER_IDS = frozenset({
+    'parakeet-onnx-win-cpu-v1',
+    'parakeet-onnx-linux-cpu-v1',
+})
+_LEGACY_MODEL_ID = 'parakeet-tdt-0.6b-v2'
+_DEFAULT_MODEL_ID = 'parakeet-tdt-0.6b-v3'
+
+_LANGUAGE_NAMES = {
+    'bg': 'Bulgarian',
+    'hr': 'Croatian',
+    'cs': 'Czech',
+    'da': 'Danish',
+    'nl': 'Dutch',
+    'en': 'English',
+    'et': 'Estonian',
+    'fi': 'Finnish',
+    'fr': 'French',
+    'de': 'German',
+    'el': 'Greek',
+    'hu': 'Hungarian',
+    'it': 'Italian',
+    'lv': 'Latvian',
+    'lt': 'Lithuanian',
+    'mt': 'Maltese',
+    'pl': 'Polish',
+    'pt': 'Portuguese',
+    'ro': 'Romanian',
+    'sk': 'Slovak',
+    'sl': 'Slovenian',
+    'es': 'Spanish',
+    'sv': 'Swedish',
+    'ru': 'Russian',
+    'uk': 'Ukrainian',
+}
+
+_CYRILLIC_STOPWORDS = {
+    'ru': frozenset({
+        'и', 'в', 'не', 'на', 'я', 'что', 'с', 'он', 'как', 'это',
+        'по', 'но', 'они', 'к', 'мы', 'из', 'у', 'за', 'для', 'от',
+    }),
+    'uk': frozenset({
+        'і', 'в', 'не', 'на', 'що', 'з', 'як', 'це', 'та', 'до',
+        'по', 'але', 'вони', 'ми', 'за', 'для', 'від', 'він', 'вона', 'чи',
+    }),
+    'bg': frozenset({
+        'и', 'в', 'на', 'да', 'за', 'от', 'с', 'се', 'че', 'не',
+        'е', 'съм', 'това', 'какво', 'като', 'но', 'аз', 'ние', 'те', 'по',
+    }),
+}
+
+_LATIN_STOPWORDS = {
+    'en': frozenset({
+        'the', 'and', 'is', 'are', 'was', 'were', 'have', 'has', 'that', 'this',
+        'with', 'for', 'you', 'not', 'from', 'they', 'would', 'there', 'their', 'what',
+        'will', 'about', 'which', 'when', 'your', 'just', 'should', 'could', 'been',
+        'to', 'of', 'at', 'we', 'it', 'our', 'but', 'all', 'today', 'everyone', 'morning',
+    }),
+    'fr': frozenset({
+        'le', 'la', 'les', 'des', 'une', 'est', 'sont', 'dans', 'pour', 'avec',
+        'sur', 'pas', 'que', 'qui', 'nous', 'vous', 'mais', 'cette', 'elle', 'être',
+        'tout', 'monde', 'aujourd', 'hui', 'très', 'aussi', 'comme', 'plus', 'fait',
+    }),
+    'de': frozenset({
+        'der', 'die', 'das', 'und', 'ist', 'sind', 'nicht', 'ein', 'eine', 'mit',
+        'für', 'auf', 'ich', 'sie', 'wir', 'auch', 'sich', 'von', 'werden', 'haben',
+        'heute', 'hallo', 'zusammen', 'oder', 'aber', 'kann', 'noch', 'nach', 'über',
+    }),
+    'es': frozenset({
+        'el', 'la', 'los', 'las', 'una', 'con', 'por', 'para', 'como', 'pero',
+        'más', 'este', 'esta', 'son', 'está', 'que', 'qué', 'del', 'todo', 'todos',
+        'muy', 'sobre', 'hoy', 'pasó', 'hola', 'estamos', 'tiene', 'también', 'cuando',
+    }),
+    'pt': frozenset({
+        'os', 'as', 'uma', 'com', 'por', 'para', 'não', 'mais', 'como', 'mas',
+        'isso', 'está', 'são', 'que', 'dos', 'das', 'nos', 'muito', 'você', 'também',
+        'hoje', 'bom', 'falar', 'tudo', 'sobre', 'onde', 'quando', 'ainda', 'pode',
+    }),
+    'it': frozenset({
+        'il', 'gli', 'una', 'che', 'con', 'per', 'sono', 'della', 'delle', 'questo',
+        'questa', 'anche', 'come', 'più', 'non', 'dal', 'nel', 'alla', 'essere', 'hanno',
+        'siamo', 'città', 'molto', 'oggi', 'ciao', 'tutti', 'bene', 'dove', 'quando',
+    }),
+    'nl': frozenset({
+        'de', 'het', 'een', 'van', 'en', 'dat', 'zijn', 'voor', 'met', 'niet',
+        'aan', 'maar', 'ook', 'wordt', 'heeft', 'deze', 'dit', 'naar', 'bij', 'uit',
+        'vandaag', 'wij', 'ons', 'jullie', 'waar', 'wanneer', 'alleen', 'moeten',
+    }),
+    'pl': frozenset({
+        'nie', 'jest', 'się', 'jak', 'ale', 'czy', 'tak', 'dla', 'przez', 'tego',
+        'być', 'może', 'bardzo', 'tylko', 'które', 'który', 'oraz', 'jako', 'wszystko', 'będzie',
+        'ten', 'na', 'do', 'to', 'po', 'od', 'za', 'ze', 'musimy', 'jutro',
+    }),
+    'cs': frozenset({
+        'jsou', 'není', 'jsem', 'jsme', 'který', 'která', 'které', 'také', 'ještě', 'pouze',
+        'velmi', 'však', 'proto', 'nebo', 'jako', 'tento', 'tato', 'bude', 'může', 'při',
+        'dobrý', 'den', 'jak', 'máte', 'dnes', 'ráno', 'ahoj', 'prosím', 'děkuji',
+    }),
+    'sk': frozenset({
+        'nie', 'som', 'sme', 'ktorý', 'ktorá', 'ktoré', 'tiež', 'ešte', 'veľmi', 'však',
+        'preto', 'alebo', 'ako', 'tento', 'táto', 'bude', 'môže', 'pri', 'ale', 'pre',
+    }),
+    'hu': frozenset({
+        'hogy', 'nem', 'egy', 'van', 'volt', 'vagy', 'már', 'még', 'csak', 'mint',
+        'ezért', 'nagyon', 'lesz', 'ezt', 'azt', 'minden', 'akkor', 'pedig', 'után',
+        'kérem', 'következő', 'beszéljünk', 'köszönöm', 'szia', 'igen', 'kell', 'vagyok',
+    }),
+    'ro': frozenset({
+        'este', 'sunt', 'care', 'pentru', 'sau', 'dar', 'mai', 'fost', 'foarte', 'acest',
+        'această', 'când', 'dacă', 'după', 'doar', 'într', 'către', 'poate', 'toate', 'asupra',
+    }),
+    'sv': frozenset({
+        'och', 'att', 'det', 'som', 'är', 'för', 'med', 'inte', 'har', 'till',
+        'på', 'från', 'om', 'men', 'kan', 'var', 'jag', 'vi', 'också', 'skulle',
+    }),
+    'da': frozenset({
+        'og', 'det', 'at', 'som', 'er', 'for', 'med', 'ikke', 'har', 'til',
+        'på', 'fra', 'om', 'men', 'kan', 'var', 'jeg', 'vi', 'også', 'skulle',
+    }),
+    'fi': frozenset({
+        'ja', 'on', 'ei', 'että', 'oli', 'olla', 'ole', 'mutta', 'kuin', 'kun',
+        'niin', 'vain', 'myös', 'hän', 'sen', 'tämä', 'nämä', 'ovat', 'sekä', 'kanssa',
+        'päivä', 'hyvä', 'sää', 'lämmin', 'kiitos', 'hei', 'tänään', 'meidän', 'voidaan',
+    }),
+    'et': frozenset({
+        'ja', 'on', 'ei', 'et', 'oli', 'ole', 'kui', 'aga', 'või', 'ning',
+        'ka', 'see', 'need', 'nad', 'oma', 'mis', 'kes', 'siis', 'väga', 'juba',
+    }),
+    'lv': frozenset({
+        'un', 'ir', 'nav', 'ka', 'par', 'ar', 'no', 'uz', 'bet', 'vai',
+        'arī', 'tas', 'šī', 'kas', 'kur', 'lai', 'tikai', 'ļoti', 'bija', 'būs',
+    }),
+    'lt': frozenset({
+        'ir', 'yra', 'kad', 'su', 'iš', 'į', 'bet', 'taip', 'tai', 'tas',
+        'šis', 'kas', 'kur', 'tik', 'labai', 'buvo', 'bus', 'tačiau',
+    }),
+    'hr': frozenset({
+        'je', 'su', 'nije', 'sam', 'smo', 'ali', 'ili', 'kao', 'što', 'koji',
+        'koja', 'koje', 'za', 'od', 'na', 'samo', 'vrlo', 'može', 'bude', 'također',
+    }),
+    'sl': frozenset({
+        'in', 'je', 'so', 'ni', 'sem', 'smo', 'ali', 'kot', 'kaj', 'ki',
+        'za', 'od', 'na', 'samo', 'zelo', 'lahko', 'bo', 'tudi', 'vendar', 'ker',
+    }),
+    'mt': frozenset({
+        'li', 'fil', 'fuq', 'minn', 'għal', 'biex', 'mhux', 'huwa', 'hija', 'kif',
+        'meta', 'jekk', 'iżda', 'wkoll', 'aktar', 'dan', 'din', 'kollha',
+    }),
+}
+
+# Strictly language-unique or near-unique Latin diacritics/letters only.
+# Pan-European vowels (é, è, à, ä, ö, ü, ó, etc.) are intentionally excluded
+# so they never override stopword evidence across Spanish/Italian/Portuguese/
+# Finnish/Hungarian/Czech/French/German.
+_LATIN_CHAR_HINTS = {
+    'mt': frozenset('ħġċ'),
+    'pl': frozenset('łąęśźżń'),
+    'ro': frozenset('ăîșțşţ'),
+    'hu': frozenset('őű'),
+    'cs': frozenset('ěřů'),
+    'sk': frozenset('ľĺŕ'),
+    'lv': frozenset('āēīūķļņģ'),
+    'lt': frozenset('ėįų'),
+    'et': frozenset('õ'),
+    'da': frozenset('æø'),
+    'de': frozenset('ß'),
+    'fr': frozenset('œ'),
+    'es': frozenset('ñ¿¡'),
+    'pt': frozenset('ã'),
+    'hr': frozenset('đ'),
+}
+
+
+def detect_parakeet_language(text: str) -> str | None:
+    """Conservatively detect one of Parakeet v3's 25 European languages."""
+    raw = str(text or '').strip()
+    if not raw:
+        return None
+    words = re.findall(r"[^\W\d_]+", raw.lower(), flags=re.UNICODE)
+    alpha_count = sum(len(w) for w in words)
+    if len(words) < 2 or alpha_count < 8:
+        return None
+
+    greek_chars = sum(1 for ch in raw if '\u0370' <= ch <= '\u03ff' or '\u1f00' <= ch <= '\u1fff')
+    cyrillic_chars = sum(1 for ch in raw if '\u0400' <= ch <= '\u04ff')
+    latin_chars = sum(1 for ch in raw if ('a' <= ch.lower() <= 'z') or ('\u00c0' <= ch <= '\u024f') or ('\u1e00' <= ch <= '\u1eff'))
+
+    if greek_chars > max(cyrillic_chars, latin_chars) and greek_chars >= 4:
+        return 'el'
+
+    if cyrillic_chars > max(greek_chars, latin_chars) and cyrillic_chars >= 4:
+        scores = {lang: 0 for lang in _CYRILLIC_STOPWORDS}
+        lowered = raw.lower()
+        for ch in lowered:
+            if ch in 'іїєґ':
+                scores['uk'] += 4
+            elif ch in 'ыэё':
+                scores['ru'] += 4
+            elif ch == 'ъ':
+                scores['bg'] += 2
+                scores['ru'] += 1
+        for word in words:
+            for lang, sw in _CYRILLIC_STOPWORDS.items():
+                if word in sw:
+                    scores[lang] += 2
+        ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+        best_lang, best_score = ranked[0]
+        second_score = ranked[1][1] if len(ranked) > 1 else 0
+        return best_lang if best_score > 0 and best_score > second_score else None
+
+    if latin_chars >= 4:
+        scores = {lang: 0 for lang in _LATIN_STOPWORDS}
+        char_bonus = {lang: 0 for lang in _LATIN_STOPWORDS}
+        lowered = raw.lower()
+        for ch in lowered:
+            for lang, hints in _LATIN_CHAR_HINTS.items():
+                if ch in hints and char_bonus[lang] < 2:
+                    char_bonus[lang] += 1
+                    scores[lang] += 1
+        for word in words:
+            for lang, sw in _LATIN_STOPWORDS.items():
+                if word in sw:
+                    scores[lang] += 3
+        ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+        best_lang, best_score = ranked[0]
+        second_score = ranked[1][1] if len(ranked) > 1 else 0
+        if best_score >= 3 and best_score > second_score:
+            return best_lang
+        return None
+
+    return None
+
+
+def _language_label(code: str | None) -> str:
+    if not code:
+        return 'Auto-detected'
+    return _LANGUAGE_NAMES.get(code, code.upper())
+
+
 class ParakeetTranscriber(BaseTranscriber):
     def __init__(self, *, model_dir: str, adapter_id: str, ffmpeg: str,
                  ffprobe: str = '', runtime_lock_id: str = '', artifact_revision: str = '',
-                 vad_dir: str = ''):
+                 vad_dir: str = '', model_id: str = _DEFAULT_MODEL_ID):
         self.model_dir = model_dir
         self.adapter_id = adapter_id
         self.ffmpeg = ffmpeg
@@ -34,12 +272,16 @@ class ParakeetTranscriber(BaseTranscriber):
         self.runtime_lock_id = runtime_lock_id
         self.artifact_revision = artifact_revision
         self.vad_dir = vad_dir
+        self.model_id = model_id or _DEFAULT_MODEL_ID
         self.adapter = None
 
     def load_model(self):
-        if self.adapter_id != 'parakeet-mlx-metal-v1':
+        if self.adapter_id in _CPU_ADAPTER_IDS:
+            from .parakeet_onnx import CpuParakeet
+            self.adapter = CpuParakeet(self.model_dir, self.vad_dir, model_id=self.model_id)
+        elif self.adapter_id != 'parakeet-mlx-metal-v1':
             from .parakeet_onnx import CudaParakeet
-            self.adapter = CudaParakeet(self.model_dir, self.vad_dir)
+            self.adapter = CudaParakeet(self.model_dir, self.vad_dir, model_id=self.model_id)
         else:
             from .parakeet_mlx import MetalParakeet
             self.adapter = MetalParakeet(self.model_dir)
@@ -181,10 +423,19 @@ class ParakeetTranscriber(BaseTranscriber):
                 speaker_runs.append(run)
         caption_cues, caption_precision = build_caption_cues(speaker_runs, audio_duration=duration)
         text = ' '.join(segment['text'] for segment in segments)
+        is_legacy_v2 = self.model_id == _LEGACY_MODEL_ID
+        detected_language = 'en' if is_legacy_v2 else detect_parakeet_language(text)
+        language = detected_language or 'auto'
+        language_source = 'parakeet-v2-en' if is_legacy_v2 else 'parakeet-v3-auto'
+        engine_label = 'Parakeet v2' if is_legacy_v2 else 'Parakeet v3'
+        compute_type = getattr(self.adapter, 'compute_type', None) or (
+            'int8' if self.adapter.device == 'cpu' else 'float32'
+        )
         if save_markdown and output_path:
-            markdown = build_transcript_markdown(audio_path=audio_path, language_label='English',
+            markdown = build_transcript_markdown(audio_path=audio_path,
+                                                 language_label=_language_label(detected_language),
                                                  duration=duration, segments=segments,
-                                                 engine_label='Parakeet v2',
+                                                 engine_label=engine_label,
                                                  include_speakers=diarization is not None)
             if not segments:
                 markdown += '\nNo speech transcribed.\n'
@@ -202,10 +453,13 @@ class ParakeetTranscriber(BaseTranscriber):
             'captionCues': caption_cues,
             'captionEngine': 'parakeet',
             'captionTimingPrecision': caption_precision,
-            'language': 'en', 'duration': duration,
+            'language': language,
+            'detectedLanguage': detected_language,
+            'languageSource': language_source,
+            'duration': duration,
             'output_file': output_path if save_markdown else None,
-            'device': self.adapter.device, 'computeType': 'float32',
-            'engine': 'parakeet', 'modelId': 'parakeet-tdt-0.6b-v2',
+            'device': self.adapter.device, 'computeType': compute_type,
+            'engine': 'parakeet', 'modelId': self.model_id,
             'artifactRevision': self.artifact_revision, 'adapterId': self.adapter_id,
             'runtimeLockId': self.runtime_lock_id,
             'boundaryPolicy': 'parakeet-boundaries-v1',
@@ -217,9 +471,14 @@ class ParakeetTranscriber(BaseTranscriber):
         return result
 
     def get_model_info(self):
-        return {'engine': 'parakeet', 'modelId': 'parakeet-tdt-0.6b-v2',
+        compute_type = None
+        if self.adapter is not None:
+            compute_type = getattr(self.adapter, 'compute_type', None) or (
+                'int8' if self.adapter.device == 'cpu' else 'float32'
+            )
+        return {'engine': 'parakeet', 'modelId': self.model_id,
                 'adapterId': self.adapter_id, 'device': self.adapter.device if self.adapter else None,
-                'computeType': 'float32'}
+                'computeType': compute_type}
 
 
 def main(argv=None):
@@ -231,6 +490,7 @@ def main(argv=None):
     parser.add_argument('--adapter-id', required=True)
     parser.add_argument('--artifact-revision', required=True)
     parser.add_argument('--runtime-lock-id', required=True)
+    parser.add_argument('--model-id', default=_DEFAULT_MODEL_ID)
     parser.add_argument('--ffmpeg', required=True)
     parser.add_argument('--ffprobe', default='')
     parser.add_argument('--speaker-turns-json', default='')
@@ -243,7 +503,8 @@ def main(argv=None):
     transcriber = ParakeetTranscriber(model_dir=args.model_dir, adapter_id=args.adapter_id,
                                      ffmpeg=args.ffmpeg, ffprobe=args.ffprobe,
                                      runtime_lock_id=args.runtime_lock_id,
-                                     artifact_revision=args.artifact_revision, vad_dir=args.vad_dir)
+                                     artifact_revision=args.artifact_revision, vad_dir=args.vad_dir,
+                                     model_id=args.model_id)
     result = transcriber.transcribe_file(
         args.file,
         args.output,

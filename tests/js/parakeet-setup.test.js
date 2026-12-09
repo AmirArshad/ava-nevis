@@ -1292,3 +1292,148 @@ test('store mode Parakeet setup, compute admission, validation, and removal use 
     fs.rmSync(resourcesRoot, { recursive: true, force: true });
   }
 });
+
+
+test('modelDir separates float32 and int8 directories and CPU int8 adapter setup/status/legacy-v2 cleanup work end-to-end', async () => {
+  const { ADAPTERS, EXECUTION_PRECISION, EXECUTION_PRECISION_INT8, LEGACY_PARAKEET_MODEL_REVISIONS } = require('../../src/main/transcription-engine-catalog');
+  const root = userData();
+  const v3Rev = '8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce';
+  assert.notEqual(
+    modelDir(root, v3Rev, EXECUTION_PRECISION),
+    modelDir(root, v3Rev, EXECUTION_PRECISION_INT8),
+  );
+  assert.equal(modelDir(root, v3Rev, EXECUTION_PRECISION_INT8).endsWith(`${v3Rev}-int8`), true);
+
+  const cpuLock = fixtureLock();
+  cpuLock.device = 'cpu';
+  cpuLock.executionPrecision = EXECUTION_PRECISION_INT8;
+  cpuLock.model.revision = v3Rev;
+
+  // Seed legacy v2 model directory
+  const legacyDir = path.join(root, 'ai-addons', 'models', 'transcription', 'parakeet', LEGACY_PARAKEET_MODEL_REVISIONS[0]);
+  fs.mkdirSync(legacyDir, { recursive: true });
+  fs.writeFileSync(path.join(legacyDir, 'encoder-model.onnx'), Buffer.alloc(128, 7));
+
+  try {
+    const initialStatus = getStatus({
+      userDataDir: root,
+      platform: 'linux',
+      arch: 'x64',
+      gpuAvailable: false,
+    });
+    assert.equal(initialStatus.status, 'not-installed');
+    assert.equal(initialStatus.adapterId, ADAPTERS.LINUX_CPU);
+    assert.equal(initialStatus.device, 'cpu');
+    assert.equal(initialStatus.executionPrecision, EXECUTION_PRECISION_INT8);
+    assert.equal(initialStatus.legacyV2Installed, true);
+    assert.equal(initialStatus.legacyV2Bytes, 128);
+    assert.equal(Array.isArray(initialStatus.availableAdapters), true);
+    assert.equal(initialStatus.availableAdapters.length, 2);
+
+    const setupResult = await setupParakeet({
+      userDataDir: root,
+      operationId: 'cpu-int8-setup',
+      platform: 'linux',
+      arch: 'x64',
+      lock: cpuLock,
+      adapterId: ADAPTERS.LINUX_CPU,
+      device: 'cpu',
+      downloader: downloaderFor(cpuLock),
+      materializeRuntime: materializeFor(cpuLock),
+      probeDevice: async ({ expectedDevice }) => {
+        assert.equal(expectedDevice, 'cpu');
+        return { device: 'cpu', deviceAvailable: true };
+      },
+    });
+    assert.equal(setupResult.status, 'ready');
+    assert.equal(setupResult.device, 'cpu');
+    assert.equal(setupResult.executionPrecision, EXECUTION_PRECISION_INT8);
+    assert.equal(setupResult.legacyV2Installed, false);
+    assert.equal(setupResult.legacyV2Bytes, 0);
+    assert.equal(fs.existsSync(legacyDir), false);
+    assert.equal(fs.existsSync(modelDir(root, v3Rev, EXECUTION_PRECISION_INT8)), true);
+
+    const validated = await validateParakeet({
+      userDataDir: root,
+      platform: 'linux',
+      arch: 'x64',
+      lock: cpuLock,
+      adapterId: ADAPTERS.LINUX_CPU,
+      device: 'cpu',
+      probeDevice: async () => ({ device: 'cpu', deviceAvailable: true }),
+    });
+    assert.equal(validated.status, 'ready');
+    assert.equal(validated.device, 'cpu');
+
+    // Re-seed legacy v2 and verify removeParakeet also cleans it up
+    fs.mkdirSync(legacyDir, { recursive: true });
+    fs.writeFileSync(path.join(legacyDir, 'encoder-model.onnx'), Buffer.alloc(64, 9));
+    const removed = await removeParakeet({
+      userDataDir: root,
+      platform: 'linux',
+      arch: 'x64',
+      lock: cpuLock,
+      adapterId: ADAPTERS.LINUX_CPU,
+      device: 'cpu',
+    });
+    assert.equal(removed.status, 'not-installed');
+    assert.equal(fs.existsSync(legacyDir), false);
+    assert.equal(fs.existsSync(modelDir(root, v3Rev, EXECUTION_PRECISION_INT8)), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+
+test('shared vadDir does not mark uninstalled sibling adapter repair-required and survives single-adapter removal', async () => {
+  const catalog = require('../../src/main/transcription-engine-catalog');
+  const setup = require('../../src/main/parakeet-setup');
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-parakeet-vad-'));
+  try {
+    const cudaLock = catalog.loadLock(catalog.ADAPTERS.WINDOWS_CUDA);
+    const cpuLock = catalog.loadLock(catalog.ADAPTERS.WINDOWS_CPU);
+    const vadPath = setup.vadDir(userDataDir, cudaLock.vad.revision);
+    fs.mkdirSync(vadPath, { recursive: true });
+    fs.writeFileSync(path.join(vadPath, 'silero_vad.onnx'), Buffer.alloc(16, 1));
+
+    // Only shared VAD exists; uninstalled CPU adapter must still report not-installed.
+    const cpuStatus = await setup.getStatus({
+      userDataDir,
+      platform: 'win32',
+      arch: 'x64',
+      adapterId: catalog.ADAPTERS.WINDOWS_CPU,
+      distributionMode: { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false },
+      resourcesPath: userDataDir,
+    });
+    // Bundled runtime missing returns repair-required; test direct mode with shared VAD only:
+    const directCpuStatus = await setup.getStatus({
+      userDataDir,
+      platform: 'win32',
+      arch: 'x64',
+      adapterId: catalog.ADAPTERS.WINDOWS_CPU,
+    });
+    assert.equal(directCpuStatus.status, 'not-installed');
+    assert.equal(directCpuStatus.adapterId, catalog.ADAPTERS.WINDOWS_CPU);
+    assert.ok(cpuStatus);
+
+    // When CUDA model dir exists alongside CPU model dir, removing CPU preserves shared VAD.
+    const cudaModelDir = setup.modelDir(userDataDir, cudaLock.model.revision, cudaLock.executionPrecision);
+    const cpuModelDir = setup.modelDir(userDataDir, cpuLock.model.revision, cpuLock.executionPrecision);
+    fs.mkdirSync(cudaModelDir, { recursive: true });
+    fs.mkdirSync(cpuModelDir, { recursive: true });
+    fs.writeFileSync(path.join(cudaModelDir, 'config.json'), '{}');
+    fs.writeFileSync(path.join(cpuModelDir, 'config.json'), '{}');
+
+    await setup.removeParakeet({
+      userDataDir,
+      platform: 'win32',
+      arch: 'x64',
+      adapterId: catalog.ADAPTERS.WINDOWS_CPU,
+    });
+    assert.equal(fs.existsSync(cpuModelDir), false);
+    assert.equal(fs.existsSync(cudaModelDir), true);
+    assert.equal(fs.existsSync(vadPath), true);
+  } finally {
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});

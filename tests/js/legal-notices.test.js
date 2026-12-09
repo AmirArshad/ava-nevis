@@ -79,7 +79,7 @@ test('Settings About credits identify speaker engines and optional model sources
   const aboutHtml = fs.readFileSync(path.join(repoRoot, 'src', 'renderer', 'index.html'), 'utf8');
   assert.match(aboutHtml, /class="about-credits"/);
   assert.match(aboutHtml, /NVIDIA Parakeet/);
-  assert.match(aboutHtml, /parakeet-tdt-0\.6b-v2/);
+  assert.match(aboutHtml, /parakeet-tdt-0\.6b-v3/);
   assert.match(aboutHtml, /https:\/\/github\.com\/avencera\/speakrs/);
   assert.match(aboutHtml, />Speakrs</);
   assert.match(aboutHtml, /Apache-2\.0/);

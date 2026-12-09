@@ -17,6 +17,21 @@
       'validating',
     ]);
 
+    function sanitizeParakeetPreference(value) {
+      if (!value || typeof value !== 'object') return null;
+      const adapterId = typeof value.adapterId === 'string' && value.adapterId.trim()
+        ? value.adapterId.trim()
+        : '';
+      const device = typeof value.device === 'string' && value.device.trim()
+        ? value.device.trim().toLowerCase()
+        : '';
+      if (!adapterId && !device) return null;
+      return {
+        ...(adapterId ? { adapterId } : {}),
+        ...(device ? { device } : {}),
+      };
+    }
+
     function normalizeTranscriptionEnginePreferences(savedSettings = {}, policy = null) {
       const settings = savedSettings && typeof savedSettings === 'object' ? savedSettings : {};
       const migrated = policy && typeof policy.migrateEnginePreferences === 'function'
@@ -28,6 +43,7 @@
       const rawLanguage = String(whisperSource.language == null ? '' : whisperSource.language)
         .trim()
         .toLowerCase();
+      const normalizedParakeet = sanitizeParakeetPreference(settings.parakeet);
       const preferences = {
         schemaVersion: 1,
         activeEngine: ENGINE_NAMES.includes(migrated.activeEngine) ? migrated.activeEngine : 'whisper',
@@ -39,6 +55,7 @@
             : (migrated.whisper?.language == null ? 'en' : migrated.whisper.language),
           modelSize: migrated.whisper?.modelSize == null ? 'small' : migrated.whisper.modelSize,
         },
+        ...(normalizedParakeet ? { parakeet: normalizedParakeet } : {}),
       };
       const alreadyVersioned = Number(settings.schemaVersion) === 1
         && settings.whisper
@@ -86,6 +103,9 @@
       const updateWhisper = updates.whisper && typeof updates.whisper === 'object'
         ? updates.whisper
         : {};
+      const nextParakeet = Object.prototype.hasOwnProperty.call(updates, 'parakeet')
+        ? sanitizeParakeetPreference(updates.parakeet)
+        : sanitizeParakeetPreference(current.parakeet);
       return {
         schemaVersion: 1,
         activeEngine,
@@ -97,6 +117,7 @@
             ? (currentWhisper.modelSize == null ? 'small' : String(currentWhisper.modelSize))
             : String(updateWhisper.modelSize),
         },
+        ...(nextParakeet ? { parakeet: nextParakeet } : {}),
       };
     }
 
@@ -105,7 +126,15 @@
         ? preferences.activeEngine
         : 'whisper';
       if (activeEngine === 'parakeet') {
-        return { engine: 'parakeet', language: 'en' };
+        const parakeet = preferences.parakeet && typeof preferences.parakeet === 'object'
+          ? preferences.parakeet
+          : {};
+        return {
+          engine: 'parakeet',
+          language: 'auto',
+          ...(parakeet.adapterId ? { adapterId: String(parakeet.adapterId) } : {}),
+          ...(parakeet.device ? { device: String(parakeet.device) } : {}),
+        };
       }
       const whisper = preferences.whisper && typeof preferences.whisper === 'object'
         ? preferences.whisper
@@ -165,33 +194,47 @@
         state = 'downloading';
       }
 
+      const isCpuMode = sourceStatus.device === 'cpu';
       const labels = {
         checking: 'Checking',
         unsupported: 'Unsupported',
-        'device-unavailable': 'GPU unavailable',
+        'device-unavailable': isCpuMode ? 'CPU unavailable' : 'GPU unavailable',
         'not-installed': 'Not set up',
         downloading: 'Downloading',
         verifying: 'Verifying',
         'waiting-for-validation': 'Waiting for AI work',
-        validating: 'Testing GPU',
+        validating: isCpuMode ? 'Testing CPU' : 'Testing GPU',
         ready: 'Ready',
         'repair-required': 'Repair required',
         removing: 'Removing',
       };
+      const readyModeLabel = sourceStatus.device === 'cpu'
+        ? 'Ready (CPU int8). Auto-detects 25 European languages.'
+        : (sourceStatus.device === 'metal'
+          ? 'Ready (Apple Silicon). Auto-detects 25 European languages.'
+          : (sourceStatus.device === 'cuda'
+            ? 'Ready (CUDA). Auto-detects 25 European languages.'
+            : 'Ready. Auto-detects 25 European languages.'));
       const statusTexts = {
         checking: 'Checking Parakeet…',
         unsupported: sourceStatus.message || 'Parakeet is not supported on this system.',
-        'device-unavailable': 'Compatible GPU not found. Recheck or repair Parakeet to use it.',
+        'device-unavailable': isCpuMode
+          ? 'CPU runtime unavailable. Recheck or repair Parakeet to use it.'
+          : 'Compatible GPU not found. Recheck or repair Parakeet to use it.',
         'not-installed': runtimeBundled
-          ? 'Download the Parakeet model to use it on this device.'
-          : 'Download the Parakeet model and GPU runtime to use it on this device.',
+          ? 'Download the Parakeet v3 model to use it on this device.'
+          : (isCpuMode
+            ? 'Download the Parakeet v3 CPU (int8) model and runtime to use it on this device.'
+            : 'Download the Parakeet v3 model and runtime to use it on this device.'),
         downloading: runtimeBundled
-          ? 'Downloading Parakeet model…'
-          : 'Downloading Parakeet model and GPU runtime…',
+          ? 'Downloading Parakeet v3 model…'
+          : 'Downloading Parakeet v3 model and runtime…',
         verifying: 'Verifying downloaded files…',
         'waiting-for-validation': 'Waiting for current transcription or AI work to finish…',
-        validating: 'Testing Parakeet on your GPU…',
-        ready: 'Ready. Transcribes English only.',
+        validating: isCpuMode
+          ? 'Testing Parakeet v3 on your CPU…'
+          : 'Testing Parakeet v3 on your GPU…',
+        ready: readyModeLabel,
         'repair-required': sourceStatus.message || (runtimeBundled
           ? 'Parakeet model files are missing or damaged. Run Repair to re-download the model.'
           : 'Parakeet files are missing or damaged. Run Repair to reinstall them.'),
@@ -267,6 +310,14 @@
         formatBytes,
       });
 
+      const legacyV2Installed = Boolean(sourceStatus.legacyV2Installed);
+      const legacyV2Bytes = Number.isFinite(Number(sourceStatus.legacyV2Bytes))
+        ? Math.max(0, Number(sourceStatus.legacyV2Bytes))
+        : 0;
+      const legacyV2Notice = legacyV2Installed
+        ? `Legacy Parakeet v2 files (${formatBytes(legacyV2Bytes)}) are still on disk and will be cleaned up automatically after upgrading to Parakeet v3 or removing Parakeet.`
+        : '';
+
       return {
         state,
         statusLabel: labels[state] || 'Unavailable',
@@ -283,6 +334,9 @@
         runtimeBundled,
         activeEngine: currentEngine,
         activeUnavailable,
+        legacyV2Installed,
+        legacyV2Bytes,
+        legacyV2Notice,
         actions,
       };
     }
@@ -355,7 +409,10 @@
         return 'Runs locally on this device — no cloud upload. Cancel stops setup and cleans up partial files without affecting saved recordings or any prior Ready install.';
       }
       if (state === 'not-installed' || state === 'repair-required') {
-        const scope = runtimeBundled ? 'model files' : 'model and GPU runtime files';
+        const isCpuMode = sourceStatus.device === 'cpu';
+        const scope = runtimeBundled
+          ? 'model files'
+          : (isCpuMode ? 'CPU (int8) model and runtime files' : 'model and runtime files');
         return `${diskNote}Downloads ${scope} to this device and runs locally with no cloud upload. You can cancel or retry at any time; saved recordings and any prior Ready install stay untouched.`;
       }
       if (state === 'ready') {
@@ -374,10 +431,13 @@
         ? Number(sourceStatus.downloadBytes)
         : null;
       const requiredFreeBytes = resolveParakeetRequiredFreeBytes(sourceStatus);
+      const isCpuMode = sourceStatus.device === 'cpu';
       const lines = [
         runtimeBundled
-          ? 'Download the Parakeet v2 model to this device?'
-          : 'Download the Parakeet v2 model and GPU runtime to this device?',
+          ? 'Download the Parakeet v3 model to this device?'
+          : (isCpuMode
+            ? 'Download the Parakeet v3 CPU (int8) model and runtime to this device?'
+            : 'Download the Parakeet v3 model and runtime to this device?'),
         '',
       ];
       if (downloadBytes != null) {
@@ -390,7 +450,10 @@
       if (requiredFreeBytes != null) {
         lines.push(`Free disk space needed: ${formatBytes(requiredFreeBytes)}`);
       }
-      lines.push('Runs locally on this device — no account or cloud upload.');
+      if (sourceStatus.legacyV2Installed) {
+        lines.push('Legacy Parakeet v2 model files will be cleaned up automatically after v3 is activated.');
+      }
+      lines.push('Auto-detects 25 European languages locally on this device — no account or cloud upload.');
       lines.push('You can cancel or retry at any time. Existing recordings and any prior Ready install remain untouched.');
       return lines.join('\n');
     }

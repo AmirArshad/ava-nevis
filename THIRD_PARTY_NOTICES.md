@@ -62,13 +62,13 @@ Users download these artifacts on first use or during explicit setup in Settings
 
 | Item | License | Source |
 |------|---------|--------|
-| NVIDIA Parakeet (`parakeet-tdt-0.6b-v2`) | **CC BY 4.0** | [nvidia/parakeet-tdt-0.6b-v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) |
-| Windows / Linux CUDA ONNX weights | **CC BY 4.0** (converted weights) | [`istupakov/parakeet-tdt-0.6b-v2-onnx`](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx) via `onnx-asr` |
-| macOS Apple Silicon MLX weights | **CC BY 4.0** (converted weights) | [`mlx-community/parakeet-tdt-0.6b-v2`](https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v2) via `parakeet-mlx` |
+| NVIDIA Parakeet (`parakeet-tdt-0.6b-v3`, legacy `parakeet-tdt-0.6b-v2`) | **CC BY 4.0** | [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) |
+| Windows / Linux CUDA (`fp32`) & CPU (`int8`) ONNX weights | **CC BY 4.0** (converted weights) | [`istupakov/parakeet-tdt-0.6b-v3-onnx`](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) via `onnx-asr` |
+| macOS Apple Silicon MLX weights | **CC BY 4.0** (converted weights) | [`mlx-community/parakeet-tdt-0.6b-v3`](https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3) via `parakeet-mlx` (`0.8.0`) |
 | Silero VAD ONNX | MIT | [`istupakov/silero-vad-onnx`](https://huggingface.co/istupakov/silero-vad-onnx) |
 
 **Attribution (CC BY 4.0):** When using Parakeet transcription, credit the model, for example:  
-*Transcription uses NVIDIA Parakeet ([nvidia/parakeet-tdt-0.6b-v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2), CC BY 4.0).*
+*Transcription uses NVIDIA Parakeet ([nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), CC BY 4.0).*
 
 ### Optional speaker diarization — Speakrs model packs
 

@@ -352,7 +352,7 @@ test('Store-mode Parakeet download-size copy and removal confirmation omit runti
   storeCtx.renderTranscriptionEngineSettings();
   assert.equal(storeNodes.get('parakeet-download-size').hidden, false);
   assert.equal(storeNodes.get('parakeet-download-size').textContent, 'Model download: 123456 B (runtime included with app).');
-  assert.equal(storeNodes.get('parakeet-status-text').textContent, 'Download the Parakeet model to use it on this device.');
+  assert.equal(storeNodes.get('parakeet-status-text').textContent, 'Download the Parakeet v3 model to use it on this device.');
 
   await storeCtx.removeParakeetEngine();
   assert.equal(storePrompts[0], 'Remove the downloaded Parakeet model from this device? Your recordings and Whisper models will be kept. If Parakeet is active, turn off Use Parakeet to switch back to Whisper.');
@@ -383,7 +383,7 @@ test('Store-mode Parakeet download-size copy and removal confirmation omit runti
 
   directCtx.renderTranscriptionEngineSettings();
   assert.equal(directNodes.get('parakeet-download-size').textContent, 'Model and runtime download: 789000 B total.');
-  assert.equal(directNodes.get('parakeet-status-text').textContent, 'Download the Parakeet model and GPU runtime to use it on this device.');
+  assert.equal(directNodes.get('parakeet-status-text').textContent, 'Download the Parakeet v3 model and runtime to use it on this device.');
   await directCtx.removeParakeetEngine();
   assert.equal(directPrompts[0], 'Remove Parakeet and its GPU runtime from this device? Your recordings and Whisper models will be kept. If Parakeet is active, turn off Use Parakeet to switch back to Whisper.');
 });

@@ -8,12 +8,14 @@ const resolver = require('../../src/main/transcription-engine-resolver');
 
 const LINUX = { platform: 'linux', arch: 'x64', generateAttemptId: () => 'attempt-1' };
 
-test('supported target matrix resolves one adapter per GPU platform', () => {
+test('supported target matrix resolves CUDA, CPU, and Metal adapters', () => {
   assert.deepEqual(
     catalog.listSupportedTargets().map((target) => [target.platform, target.arch, target.adapterId, target.device]),
     [
       ['win32', 'x64', catalog.ADAPTERS.WINDOWS_CUDA, 'cuda'],
+      ['win32', 'x64', catalog.ADAPTERS.WINDOWS_CPU, 'cpu'],
       ['linux', 'x64', catalog.ADAPTERS.LINUX_CUDA, 'cuda'],
+      ['linux', 'x64', catalog.ADAPTERS.LINUX_CPU, 'cpu'],
       ['darwin', 'arm64', catalog.ADAPTERS.MACOS_METAL, 'metal'],
     ],
   );
@@ -24,21 +26,31 @@ test('supported target matrix resolves one adapter per GPU platform', () => {
   assert.equal(catalog.resolveAdapterForTarget({ platform: 'darwin', arch: 'arm64', osRelease: '14.0' }).adapterId, catalog.ADAPTERS.MACOS_METAL);
 });
 
-test('Parakeet requests are English-only and catalog-pinned', () => {
-  const french = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: 'fr' }, LINUX);
-  assert.equal(french.ok, false);
-  assert.equal(french.code, 'PARAKEET_ENGLISH_ONLY');
+test('Parakeet v3 requests normalize supported languages to auto and reject Whisper-only languages', () => {
+  for (const whisperOnly of ['zh', 'ja', 'pa', 'hi', 'ko']) {
+    const rejected = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: whisperOnly }, LINUX);
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.code, 'PARAKEET_UNSUPPORTED_LANGUAGE');
+    assert.match(rejected.message, /Whisper/i);
+  }
 
-  const resolved = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, LINUX);
-  assert.equal(resolved.ok, true);
-  assert.equal(resolved.request.engine, 'parakeet');
-  assert.equal(resolved.request.language, 'en');
-  assert.equal(resolved.request.modelId, catalog.PARAKEET_MODEL_ID);
-  assert.equal(resolved.request.artifactRevision, catalog.ONNX_MODEL_REVISION);
-  assert.equal(resolved.request.adapterId, catalog.ADAPTERS.LINUX_CUDA);
-  assert.equal(resolved.request.boundaryPolicy, catalog.BOUNDARY_POLICY);
-  assert.equal(resolved.request.runtimeLockId, catalog.getAdapterSpec(catalog.ADAPTERS.LINUX_CUDA).runtimeLockId);
-  assert.equal(Object.hasOwn(resolved.request, 'modelSize'), false);
+  for (const inputLanguage of [undefined, 'auto', 'en', 'fr', 'pl', 'uk']) {
+    const resolved = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: inputLanguage }, LINUX);
+    assert.equal(resolved.ok, true);
+    assert.equal(resolved.request.engine, 'parakeet');
+    assert.equal(resolved.request.language, 'auto');
+    assert.equal(resolved.request.modelId, catalog.PARAKEET_MODEL_ID);
+    assert.equal(resolved.request.artifactRevision, catalog.ONNX_MODEL_REVISION);
+    assert.equal(resolved.request.adapterId, catalog.ADAPTERS.LINUX_CUDA);
+    assert.equal(resolved.request.boundaryPolicy, catalog.BOUNDARY_POLICY);
+    assert.equal(resolved.request.runtimeLockId, catalog.getAdapterSpec(catalog.ADAPTERS.LINUX_CUDA).runtimeLockId);
+    assert.equal(Object.hasOwn(resolved.request, 'modelSize'), false);
+  }
+
+  const cpuResolved = resolver.resolveTranscriptionRequest({ engine: 'parakeet', device: 'cpu' }, LINUX);
+  assert.equal(cpuResolved.ok, true);
+  assert.equal(cpuResolved.request.adapterId, catalog.ADAPTERS.LINUX_CPU);
+  assert.equal(cpuResolved.request.language, 'auto');
 });
 
 test('explicit unknown engines are rejected and missing engines stay legacy Whisper', () => {
@@ -81,15 +93,17 @@ test('adapter revisions are immutable and runtimes stay outside the Whisper CUDA
   assert.equal(spec.modelRelativeDir, `ai-addons/models/transcription/parakeet/${catalog.ONNX_MODEL_REVISION}`);
 });
 
-test('stored Parakeet resume requires the exact adapter and lock', () => {
-  const current = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, LINUX).request;
+test('stored Parakeet resume requires the exact adapter and lock without silent CPU/GPU substitution', () => {
+  const current = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: 'auto' }, LINUX).request;
   assert.equal(resolver.validateStoredRequest(current, LINUX).ok, true);
+  assert.equal(resolver.validateStoredRequest({ ...current, language: 'en' }, LINUX).ok, true);
   assert.equal(resolver.validateStoredRequest({ ...current, runtimeLockId: '0'.repeat(64) }, LINUX).code, 'PARAKEET_SELECTION_UNAVAILABLE');
   assert.equal(resolver.validateStoredRequest({ ...current, adapterId: catalog.ADAPTERS.MACOS_METAL }, LINUX).code, 'PARAKEET_SELECTION_UNAVAILABLE');
+  assert.equal(resolver.validateStoredRequest({ ...current, adapterId: catalog.ADAPTERS.LINUX_CPU }, LINUX).code, 'PARAKEET_SELECTION_UNAVAILABLE');
 });
 
-test('admission never substitutes CPU or Whisper', () => {
-  const request = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, LINUX).request;
+test('admission enforces exact device and computeType for GPU and CPU int8', () => {
+  const request = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: 'auto' }, LINUX).request;
   assert.equal(resolver.evaluateParakeetAdmission(request, { installed: false }).code, 'PARAKEET_NOT_INSTALLED');
   assert.equal(resolver.evaluateParakeetAdmission(request, {
     installed: true,
@@ -98,11 +112,27 @@ test('admission never substitutes CPU or Whisper', () => {
     deviceAvailable: true,
     device: 'cpu',
   }).code, 'PARAKEET_GPU_UNAVAILABLE');
-  assert.equal(resolver.evaluateParakeetAdmission(request, {
+  assert.deepEqual(resolver.evaluateParakeetAdmission(request, {
     installed: true,
     artifactValid: true,
     runtimeValid: true,
     deviceAvailable: true,
     device: 'cuda',
-  }).ok, true);
+  }), { ok: true, device: 'cuda', computeType: 'float32' });
+
+  const cpuRequest = resolver.resolveTranscriptionRequest({ engine: 'parakeet', device: 'cpu' }, LINUX).request;
+  assert.deepEqual(resolver.evaluateParakeetAdmission(cpuRequest, {
+    installed: true,
+    artifactValid: true,
+    runtimeValid: true,
+    deviceAvailable: true,
+    device: 'cpu',
+  }), { ok: true, device: 'cpu', computeType: 'int8' });
+  assert.equal(resolver.evaluateParakeetAdmission(cpuRequest, {
+    installed: true,
+    artifactValid: true,
+    runtimeValid: true,
+    deviceAvailable: false,
+    device: 'cpu',
+  }).code, 'PARAKEET_RUNTIME_INVALID');
 });

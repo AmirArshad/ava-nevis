@@ -98,20 +98,58 @@ function sameIfPresent(input, key, expected, label) {
   return null;
 }
 
+function isSupportedParakeetLanguage(language) {
+  return language === '' || language === 'auto' || catalog.PARAKEET_SUPPORTED_LANGUAGES.includes(language);
+}
+
+function resolveParakeetTargetAdapter(input, options) {
+  const requestedAdapterId = present(input, 'adapterId')
+    ? String(input.adapterId).trim()
+    : (present(options, 'adapterId') ? String(options.adapterId).trim() : null);
+  const requestedDevice = normalizeToken(input.device || options.device) || null;
+  if (requestedAdapterId) {
+    const available = catalog.resolveAdaptersForTarget({
+      platform: options.platform,
+      arch: options.arch,
+      osRelease: options.osRelease,
+    });
+    if (available.length === 0) {
+      return catalog.resolveAdapterForTarget({
+        platform: options.platform,
+        arch: options.arch,
+        osRelease: options.osRelease,
+      });
+    }
+    const match = available.find((item) => item.adapterId === requestedAdapterId);
+    if (!match) {
+      return failure('PARAKEET_SELECTION_UNAVAILABLE', 'Parakeet adapter does not match the installed Parakeet revision.');
+    }
+    if (requestedDevice && match.device !== requestedDevice) {
+      return failure('PARAKEET_SELECTION_UNAVAILABLE', 'Parakeet adapter does not match the requested device.');
+    }
+    return { ok: true, ...match };
+  }
+  return catalog.resolveAdapterForTarget({
+    platform: options.platform,
+    arch: options.arch,
+    osRelease: options.osRelease,
+    device: requestedDevice,
+  });
+}
+
 function resolveParakeet(input, options, attemptId) {
   const authority = rejectClientAuthority(input);
   if (authority) {
     return authority;
   }
-  const language = normalizeToken(input.language);
-  if (language !== 'en') {
-    return failure('PARAKEET_ENGLISH_ONLY', 'English only. Use Whisper for other languages.');
+  const rawLanguage = normalizeToken(input.language);
+  if (!isSupportedParakeetLanguage(rawLanguage)) {
+    return failure(
+      'PARAKEET_UNSUPPORTED_LANGUAGE',
+      'Parakeet v3 supports 25 European languages with automatic detection. Whisper is required for this language.',
+    );
   }
-  const target = catalog.resolveAdapterForTarget({
-    platform: options.platform,
-    arch: options.arch,
-    osRelease: options.osRelease,
-  });
+  const target = resolveParakeetTargetAdapter(input, options);
   if (!target.ok) {
     return target;
   }
@@ -137,7 +175,7 @@ function resolveParakeet(input, options, attemptId) {
       artifactRevision: spec.artifactRevision,
       adapterId: spec.adapterId,
       runtimeLockId: spec.runtimeLockId,
-      language: 'en',
+      language: 'auto',
       boundaryPolicy: spec.boundaryPolicy,
     },
   };
@@ -203,21 +241,37 @@ function validateStoredRequest(input, options = {}) {
   if (engine !== catalog.ENGINE_PARAKEET) {
     return failure('UNKNOWN_ENGINE', 'Unknown transcription engine.');
   }
-  const target = catalog.resolveAdapterForTarget({
+  const available = catalog.resolveAdaptersForTarget({
     platform: options.platform,
     arch: options.arch,
     osRelease: options.osRelease,
   });
-  if (!target.ok) {
+  if (available.length === 0) {
+    const target = catalog.resolveAdapterForTarget({
+      platform: options.platform,
+      arch: options.arch,
+      osRelease: options.osRelease,
+    });
     return failure('PARAKEET_SELECTION_UNAVAILABLE', target.message);
   }
-  const spec = catalog.getAdapterSpec(target.adapterId);
+  const matchedTarget = available.find((item) => item.adapterId === source.adapterId);
+  if (!matchedTarget) {
+    return failure('PARAKEET_SELECTION_UNAVAILABLE', 'Exact saved Parakeet adapter or revision is unavailable.');
+  }
+  if (present(options, 'adapterId') && String(options.adapterId).trim() !== matchedTarget.adapterId) {
+    return failure('PARAKEET_SELECTION_UNAVAILABLE', 'Exact saved Parakeet adapter or revision is unavailable.');
+  }
+  const spec = catalog.getAdapterSpec(matchedTarget.adapterId);
+  const storedLanguage = normalizeToken(source.language);
+  const languageValid = storedLanguage === 'auto'
+    || storedLanguage === 'en'
+    || catalog.PARAKEET_SUPPORTED_LANGUAGES.includes(storedLanguage);
   const identityMatches = source.modelId === spec.modelId
     && source.artifactRevision === spec.artifactRevision
     && source.adapterId === spec.adapterId
     && source.runtimeLockId === spec.runtimeLockId
     && source.boundaryPolicy === spec.boundaryPolicy
-    && normalizeToken(source.language) === 'en';
+    && languageValid;
   if (!identityMatches) {
     return failure('PARAKEET_SELECTION_UNAVAILABLE', 'Exact saved Parakeet adapter or revision is unavailable.');
   }
@@ -232,7 +286,7 @@ function validateStoredRequest(input, options = {}) {
       artifactRevision: spec.artifactRevision,
       adapterId: spec.adapterId,
       runtimeLockId: spec.runtimeLockId,
-      language: 'en',
+      language: storedLanguage,
       boundaryPolicy: spec.boundaryPolicy,
     },
   };
@@ -252,11 +306,24 @@ function evaluateParakeetAdmission(request, status = {}) {
   if (status.runtimeValid === false) {
     return failure('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime failed integrity checks.');
   }
-  const expectedDevice = source.adapterId === catalog.ADAPTERS.MACOS_METAL ? 'metal' : 'cuda';
+  const isCpuAdapter = source.adapterId === catalog.ADAPTERS.WINDOWS_CPU
+    || source.adapterId === catalog.ADAPTERS.LINUX_CPU;
+  const expectedDevice = source.adapterId === catalog.ADAPTERS.MACOS_METAL
+    ? 'metal'
+    : (isCpuAdapter ? 'cpu' : 'cuda');
+  const expectedComputeType = isCpuAdapter
+    ? catalog.EXECUTION_PRECISION_INT8
+    : catalog.EXECUTION_PRECISION;
+  if (isCpuAdapter) {
+    if (!status.deviceAvailable || status.device !== 'cpu') {
+      return failure('PARAKEET_RUNTIME_INVALID', 'Parakeet CPU runtime is unavailable.');
+    }
+    return { ok: true, device: 'cpu', computeType: expectedComputeType };
+  }
   if (!status.deviceAvailable || status.device === 'cpu' || status.device !== expectedDevice) {
     return failure('PARAKEET_GPU_UNAVAILABLE', 'Parakeet requires its GPU runtime. CPU and Whisper are not substituted.');
   }
-  return { ok: true, device: expectedDevice, computeType: catalog.EXECUTION_PRECISION };
+  return { ok: true, device: expectedDevice, computeType: expectedComputeType };
 }
 
 module.exports = {

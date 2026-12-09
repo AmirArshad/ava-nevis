@@ -101,9 +101,41 @@
     return { visible: true, label: 'Summary language', value: name };
   }
 
+  function resolveSummaryLanguageHandoff(meetingLanguage, policy = null) {
+    const raw = typeof meetingLanguage === 'string' ? meetingLanguage.trim().toLowerCase() : '';
+    const supported = Array.isArray(policy?.languages) && policy.languages.length > 0
+      ? policy.languages
+      : Object.keys(PRIMARY_LANGUAGE_NAMES);
+    const primary = raw ? raw.split(/[-_]/)[0] : '';
+    if (primary && supported.includes(primary)) {
+      return {
+        supported: true,
+        detectedLanguage: primary,
+        detectedLanguageName: PRIMARY_LANGUAGE_NAMES[primary] || resolveLanguageDisplayName(primary),
+        message: null,
+      };
+    }
+    const detectedLanguageName = resolveLanguageDisplayName(meetingLanguage);
+    if (detectedLanguageName) {
+      return {
+        supported: false,
+        detectedLanguage: primary || raw,
+        detectedLanguageName,
+        message: `Detected transcript language: ${detectedLanguageName}. Summaries currently support ${supported.length} languages — choose a supported summary output language.`,
+      };
+    }
+    return {
+      supported: false,
+      detectedLanguage: null,
+      detectedLanguageName: null,
+      message: `Transcript language was not identified. Summaries currently support ${supported.length} languages — choose a supported summary output language.`,
+    };
+  }
+
   return {
     reusableSummaryLanguage,
     resolveLanguageDisplayName,
+    resolveSummaryLanguageHandoff,
     formatTranscriptLanguageCaption,
     formatSummaryLanguageCaption,
   };

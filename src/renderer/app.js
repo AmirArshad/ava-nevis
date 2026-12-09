@@ -5835,9 +5835,13 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
     const name = policy.names?.[select.value];
     const available = languages.includes(select.value) && (!library || Boolean(model));
     submit.disabled = saving || !available;
+    const summaryHelpers = typeof window !== 'undefined' ? window.summaryLanguageHelpers : null;
+    const handoff = !name
+      ? summaryHelpers?.resolveSummaryLanguageHandoff?.(meeting?.detectedLanguage || meeting?.language, { ...policy, languages })
+      : null;
     message.textContent = library && !model ? 'The default model is unavailable. Choose an installed model.'
       : !languages.length ? 'This model is Chat-only on this device. Choose another model for summaries.'
-      : !name ? 'Choose the main language spoken in this recording.'
+      : !name ? (handoff?.message || 'Choose the main language spoken in this recording.')
       : available
         ? (chatOnlyDefaultName && model?.modelId === autoSelectedModelId
           ? `Summary will use ${name}. (${chatOnlyDefaultName} is Chat-only on this device.)`
@@ -6077,10 +6081,10 @@ async function generateSummaryForMeeting(meetingId) {
 async function transcribeAudio(options = {}) {
   const capturedSelection = options.transcriptionSelection || activeRecordingTranscriptionSelection;
   const language = capturedSelection?.engine === 'parakeet'
-    ? 'en'
+    ? 'auto'
     : (capturedSelection?.language || languageSelect.value);
   const modelSize = capturedSelection?.engine === 'parakeet'
-    ? 'Parakeet v2'
+    ? 'Parakeet v3'
     : (capturedSelection?.modelSize || capturedSelection?.model || modelSelect.value);
   const stopErrorNote = typeof options.stopErrorNote === 'string' ? options.stopErrorNote : '';
 
@@ -9111,6 +9115,7 @@ function renderTranscriptionEngineSettings() {
   const progressBar = document.getElementById('parakeet-progress-bar');
   const progressText = document.getElementById('parakeet-progress-text');
   const downloadSize = document.getElementById('parakeet-download-size');
+  const legacyV2Notice = document.getElementById('parakeet-legacy-v2-notice');
   if (!parakeetRow || !parakeetToggle || !parakeetStatusText) return;
 
   if (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode === null && typeof getCachedDistributionMode === 'function') {
@@ -9260,10 +9265,42 @@ function renderTranscriptionEngineSettings() {
         ? `Model download: ${formatBytes(view.downloadBytes)} (runtime included with app).`
         : `Model and runtime download: ${formatBytes(view.downloadBytes)} total.`);
   }
+  if (legacyV2Notice) {
+    legacyV2Notice.hidden = !view.legacyV2Installed || !view.legacyV2Notice;
+    legacyV2Notice.textContent = view.legacyV2Notice || '';
+  }
   const setupClarity = document.getElementById('parakeet-setup-clarity');
   if (setupClarity) {
     setupClarity.textContent = view.setupClarityText || '';
     setupClarity.hidden = !view.setupClarityText;
+  }
+
+  const adapterRow = document.getElementById('parakeet-adapter-row');
+  const adapterSelect = document.getElementById('parakeet-adapter-select');
+  const availableAdapters = Array.isArray(parakeetEngineStatus?.availableAdapters)
+    ? parakeetEngineStatus.availableAdapters
+    : [];
+  if (adapterRow && adapterSelect) {
+    if (availableAdapters.length > 1) {
+      adapterRow.hidden = false;
+      const activeAdapterId = transcriptionEnginePreferences?.parakeet?.adapterId
+        || parakeetEngineStatus?.adapterId
+        || availableAdapters[0].adapterId;
+      adapterSelect.innerHTML = '';
+      for (const item of availableAdapters) {
+        const option = document.createElement('option');
+        option.value = item.adapterId;
+        option.dataset.device = item.device || '';
+        option.textContent = item.device === 'cpu'
+          ? 'CPU (int8, 670.6 MB — no NVIDIA GPU required)'
+          : 'NVIDIA CUDA GPU (fp32, 2.55 GB — fastest)';
+        if (item.adapterId === activeAdapterId) option.selected = true;
+        adapterSelect.appendChild(option);
+      }
+      adapterSelect.disabled = parakeetEngineSettingsBusy;
+    } else {
+      adapterRow.hidden = true;
+    }
   }
 
   const actions = new Set(view.actions);
@@ -9350,12 +9387,27 @@ async function downloadSelectedWhisperModel() {
   }
 }
 
-async function refreshTranscriptionEngineStatus() {
+function buildParakeetIpcOptions(extra = {}) {
+  const saved = transcriptionEnginePreferences?.parakeet;
+  const adapterId = saved?.adapterId || parakeetEngineStatus?.adapterId || '';
+  const device = saved?.device || parakeetEngineStatus?.device || '';
+  return {
+    engine: 'parakeet',
+    ...(adapterId ? { adapterId } : {}),
+    ...(device ? { device } : {}),
+    ...extra,
+  };
+}
+
+async function refreshTranscriptionEngineStatus(overrideOptions = null) {
   if (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode === null && typeof getCachedDistributionMode === 'function') {
     await getCachedDistributionMode();
   }
   void refreshWhisperModelStatus();
   if (parakeetEngineSettingsBusy) return parakeetEngineStatus;
+  const queryOptions = overrideOptions && typeof overrideOptions === 'object'
+    ? { engine: 'parakeet', ...overrideOptions }
+    : buildParakeetIpcOptions();
   parakeetEngineStatus = null;
   parakeetEngineOperationError = '';
   renderTranscriptionEngineSettings();
@@ -9363,7 +9415,7 @@ async function refreshTranscriptionEngineStatus() {
     if (typeof window.electronAPI.getTranscriptionEngineStatus !== 'function') {
       throw new Error('Parakeet status is unavailable in this version.');
     }
-    parakeetEngineStatus = await window.electronAPI.getTranscriptionEngineStatus({ engine: 'parakeet' });
+    parakeetEngineStatus = await window.electronAPI.getTranscriptionEngineStatus(queryOptions);
   } catch (error) {
     parakeetEngineStatus = { status: 'unknown' };
     parakeetEngineOperationError = error.message || 'Could not check Parakeet status.';
@@ -9438,10 +9490,9 @@ async function setupParakeetEngine(operation = 'install') {
   renderTranscriptionEngineSettings();
   let setupResult = null;
   try {
-    setupResult = await window.electronAPI.setupTranscriptionEngine({
-      engine: 'parakeet',
+    setupResult = await window.electronAPI.setupTranscriptionEngine(buildParakeetIpcOptions({
       operation: parakeetEngineOperation,
-    });
+    }));
     if (setupResult && setupResult.status) parakeetEngineStatus = setupResult;
     if (setupResult && setupResult.ok === false
         && setupResult.code !== 'PARAKEET_SETUP_CANCELLED'
@@ -9487,7 +9538,7 @@ async function validateParakeetEngine() {
   parakeetEngineOperationError = '';
   renderTranscriptionEngineSettings();
   try {
-    const result = await window.electronAPI.validateTranscriptionEngine({ engine: 'parakeet' });
+    const result = await window.electronAPI.validateTranscriptionEngine(buildParakeetIpcOptions());
     if (result && result.status) parakeetEngineStatus = result;
     if (result && result.ok === false
         && result.code !== 'AI_ADDON_SETUP_CANCELLED'
@@ -9516,10 +9567,13 @@ async function removeParakeetEngine() {
     parakeetEngineStatus?.bundledRuntime
     || (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild),
   );
+  const isCpuParakeet = parakeetEngineStatus?.device === 'cpu';
   const confirmed = confirm(
     isStoreBuild
       ? 'Remove the downloaded Parakeet model from this device? Your recordings and Whisper models will be kept. If Parakeet is active, turn off Use Parakeet to switch back to Whisper.'
-      : 'Remove Parakeet and its GPU runtime from this device? Your recordings and Whisper models will be kept. If Parakeet is active, turn off Use Parakeet to switch back to Whisper.',
+      : (isCpuParakeet
+        ? 'Remove Parakeet and its CPU runtime from this device? Your recordings and Whisper models will be kept. If Parakeet is active, turn off Use Parakeet to switch back to Whisper.'
+        : 'Remove Parakeet and its GPU runtime from this device? Your recordings and Whisper models will be kept. If Parakeet is active, turn off Use Parakeet to switch back to Whisper.'),
   );
   if (!confirmed) return;
 
@@ -9528,7 +9582,7 @@ async function removeParakeetEngine() {
   parakeetEngineOperationError = '';
   renderTranscriptionEngineSettings();
   try {
-    const result = await window.electronAPI.removeTranscriptionEngine({ engine: 'parakeet' });
+    const result = await window.electronAPI.removeTranscriptionEngine(buildParakeetIpcOptions());
     if (result && result.status) parakeetEngineStatus = result;
     if (result && result.ok === false) {
       parakeetEngineOperationError = result.message || 'Parakeet could not be removed.';
@@ -9550,7 +9604,10 @@ async function removeParakeetEngine() {
 function activateTranscriptionEngine(engine) {
   if (engine === 'parakeet' && parakeetEngineStatus?.status !== 'ready') return;
   if (engine !== 'whisper' && engine !== 'parakeet') return;
-  persistTranscriptionEnginePreferences({ activeEngine: engine });
+  const parakeetUpdate = engine === 'parakeet' && parakeetEngineStatus?.adapterId
+    ? { parakeet: { adapterId: parakeetEngineStatus.adapterId, device: parakeetEngineStatus.device || '' } }
+    : {};
+  persistTranscriptionEnginePreferences({ activeEngine: engine, ...parakeetUpdate });
   addLog(`${engine === 'parakeet' ? 'Parakeet' : 'Whisper'} selected for future recordings.`);
 }
 
@@ -9564,6 +9621,15 @@ function setupTranscriptionEngineSettings() {
       return;
     }
     activateTranscriptionEngine(requestedEngine);
+  });
+  document.getElementById('parakeet-adapter-select')?.addEventListener('change', (event) => {
+    const select = event.target;
+    const adapterId = String(select?.value || '').trim();
+    const selectedOption = select?.selectedOptions?.[0];
+    const device = String(selectedOption?.dataset?.device || '').trim();
+    if (!adapterId) return;
+    persistTranscriptionEnginePreferences({ parakeet: { adapterId, device } });
+    void refreshTranscriptionEngineStatus({ adapterId, ...(device ? { device } : {}) });
   });
   document.getElementById('parakeet-setup-btn')?.addEventListener('click', () => {
     void setupParakeetEngine('install');
@@ -11672,7 +11738,14 @@ function setupAudioImport() {
   async function start() {
     if (phase !== 'confirm' && phase !== 'error') return;
     if (submit.disabled) return;
-    const selection = engine.value === 'parakeet' ? { engine: 'parakeet', language: 'en' }
+    const selection = engine.value === 'parakeet'
+      ? snapshotTranscriptionSelection({
+        ...transcriptionEnginePreferences,
+        activeEngine: 'parakeet',
+        ...(parakeetEngineStatus?.adapterId
+          ? { parakeet: { adapterId: parakeetEngineStatus.adapterId, device: parakeetEngineStatus.device || '' } }
+          : {}),
+      })
       : { engine: 'whisper', language: language.value, modelSize: model.value };
     phase = 'preparing'; byId('fields').hidden = true; submit.hidden = true; retry.hidden = true;
     cancel.textContent = 'Cancel import'; cancel.disabled = false;

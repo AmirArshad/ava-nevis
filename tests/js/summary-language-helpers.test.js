@@ -1024,3 +1024,33 @@ test('Prepare summary reuses saved template on regeneration unless recording tag
   await elements['summary-language-form'].dispatch('submit');
   assert.deepEqual({ ...await pending }, { transcriptLanguage: 'en', modelId: null, template: 'appointment' });
 });
+
+
+test('resolveSummaryLanguageHandoff guides users when detected language is outside the 11-language Summary catalog or auto', () => {
+  const { resolveSummaryLanguageHandoff } = require('../../src/renderer/summary-language-helpers');
+
+  const polish = resolveSummaryLanguageHandoff('pl', policy);
+  assert.equal(polish.supported, false);
+  assert.equal(polish.detectedLanguageName, 'Polish');
+  assert.match(polish.message, /Polish/);
+  assert.match(polish.message, /11 languages/);
+
+  const dutch = resolveSummaryLanguageHandoff('nl', policy);
+  assert.equal(dutch.supported, false);
+  assert.equal(dutch.detectedLanguageName, 'Dutch');
+  assert.match(dutch.message, /Dutch/);
+
+  const auto = resolveSummaryLanguageHandoff('auto', policy);
+  assert.equal(auto.supported, false);
+  assert.equal(auto.detectedLanguageName, null);
+  assert.match(auto.message, /not identified/i);
+
+  const missing = resolveSummaryLanguageHandoff(null, policy);
+  assert.equal(missing.supported, false);
+  assert.equal(missing.detectedLanguageName, null);
+
+  const english = resolveSummaryLanguageHandoff('en', policy);
+  assert.equal(english.supported, true);
+  assert.equal(english.detectedLanguageName, 'English');
+  assert.equal(english.message, null);
+});

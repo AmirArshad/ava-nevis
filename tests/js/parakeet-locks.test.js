@@ -14,14 +14,41 @@ test('shipped locks are complete closures with immutable revisions', () => {
   for (const adapterId of Object.values(catalog.ADAPTERS)) {
     const lock = catalog.loadLock(adapterId);
     assert.equal(catalog.assertParakeetLockIntegrity(lock), lock);
-    assert.equal(lock.executionPrecision, 'float32');
+    const expectedPrecision = (adapterId === catalog.ADAPTERS.WINDOWS_CPU || adapterId === catalog.ADAPTERS.LINUX_CPU)
+      ? 'int8'
+      : 'float32';
+    assert.equal(lock.executionPrecision, expectedPrecision);
     assert.equal(lock.model.id, catalog.PARAKEET_MODEL_ID);
     assert.ok(lock.wheels.every((wheel) => wheel.fileName.endsWith('.whl')));
     assert.ok(lock.wheels.every((wheel) => wheel.extractedFiles.length > 0));
   }
   assert.equal(catalog.loadLock(catalog.ADAPTERS.LINUX_CUDA).model.revision, catalog.ONNX_MODEL_REVISION);
+  assert.equal(catalog.loadLock(catalog.ADAPTERS.LINUX_CPU).model.revision, catalog.ONNX_MODEL_REVISION);
   assert.equal(catalog.loadLock(catalog.ADAPTERS.MACOS_METAL).model.revision, catalog.MLX_MODEL_REVISION);
   assert.equal(catalog.loadLock(catalog.ADAPTERS.WINDOWS_CUDA).wheels.some((wheel) => wheel.packageName === 'pyreadline3'), true);
+  assert.equal(catalog.loadLock(catalog.ADAPTERS.WINDOWS_CPU).usesBundledOnnxRuntime, true);
+  assert.equal(catalog.loadLock(catalog.ADAPTERS.LINUX_CPU).usesBundledOnnxRuntime, true);
+});
+
+test('target resolution and model dirs separate CUDA, CPU int8, and Metal', () => {
+  assert.equal(catalog.resolveAdapterForTarget({ platform: 'win32', arch: 'x64' }).adapterId, catalog.ADAPTERS.WINDOWS_CUDA);
+  assert.equal(catalog.resolveAdapterForTarget({ platform: 'win32', arch: 'x64', device: 'cpu' }).adapterId, catalog.ADAPTERS.WINDOWS_CPU);
+  assert.equal(catalog.resolveAdapterForTarget({ platform: 'linux', arch: 'x64' }).adapterId, catalog.ADAPTERS.LINUX_CUDA);
+  assert.equal(catalog.resolveAdapterForTarget({ platform: 'linux', arch: 'x64', device: 'cpu' }).adapterId, catalog.ADAPTERS.LINUX_CPU);
+  assert.equal(catalog.resolveAdapterForTarget({ platform: 'darwin', arch: 'arm64', device: 'cpu' }).adapterId, catalog.ADAPTERS.MACOS_METAL);
+  assert.deepEqual(
+    catalog.resolveAdaptersForTarget({ platform: 'linux', arch: 'x64' }).map((entry) => entry.adapterId),
+    [catalog.ADAPTERS.LINUX_CUDA, catalog.ADAPTERS.LINUX_CPU],
+  );
+  assert.deepEqual(
+    catalog.resolveAdaptersForTarget({ platform: 'darwin', arch: 'arm64', osRelease: '14.0' }).map((entry) => entry.adapterId),
+    [catalog.ADAPTERS.MACOS_METAL],
+  );
+  assert.notEqual(
+    catalog.getAdapterSpec(catalog.ADAPTERS.LINUX_CUDA).modelRelativeDir,
+    catalog.getAdapterSpec(catalog.ADAPTERS.LINUX_CPU).modelRelativeDir,
+  );
+  assert.ok(catalog.getAdapterSpec(catalog.ADAPTERS.LINUX_CPU).modelRelativeDir.endsWith('-int8'));
 });
 
 test('shipped locks stay at or above published advisory fix floors', () => {

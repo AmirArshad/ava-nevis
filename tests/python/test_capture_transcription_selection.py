@@ -40,11 +40,11 @@ def _parakeet_selection() -> dict:
         "schemaVersion": 1,
         "attemptId": "22222222-2222-4222-8222-222222222222",
         "engine": "parakeet",
-        "modelId": "parakeet-tdt-0.6b-v2",
+        "modelId": lock["model"]["id"],
         "artifactRevision": lock["model"]["revision"],
         "adapterId": lock["adapterId"],
         "runtimeLockId": lock["lockDigest"],
-        "language": "en",
+        "language": "auto",
         "boundaryPolicy": "parakeet-boundaries-v1",
     }
 

@@ -23,8 +23,10 @@ function wheel(packageName, version, fileName) {
 test('every shipped catalog yields a non-empty, exactly pinned inventory', () => {
   const inventories = loadInventories();
   assert.deepEqual(inventories.map((inventory) => inventory.id), [
+    'parakeet-linux-cpu',
     'parakeet-linux-cuda',
     'parakeet-macos-metal',
+    'parakeet-windows-cpu',
     'parakeet-windows-cuda',
     'bootstrap',
     'native',

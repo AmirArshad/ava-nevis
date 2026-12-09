@@ -37,9 +37,10 @@ def test_bounded_transcription_and_complete_output(tmp_path):
     assert max(call[0] for call in fake.calls) <= 18.7 * 16000 * 2
     assert result['device'] == 'metal'
     assert result['computeType'] == 'float32'
+    assert result['modelId'] == 'parakeet-tdt-0.6b-v3'
     assert result['duration'] == 37
     assert len(result['segments']) == 3
-    assert 'Parakeet v2' in output.read_text()
+    assert 'Parakeet v3' in output.read_text()
 
 
 def test_invalid_chunk_never_publishes_output(tmp_path):
@@ -172,7 +173,7 @@ def test_cuda_loader_uses_the_pinned_onnx_asr_api(monkeypatch, tmp_path):
 
     assert calls[:3] == [
         ('load_vad', 'silero', str(tmp_path / 'vad'), ['CUDAExecutionProvider']),
-        ('load_model', 'nemo-parakeet-tdt-0.6b-v2', str(tmp_path / 'model'), ['CUDAExecutionProvider']),
+        ('load_model', 'nemo-parakeet-tdt-0.6b-v3', str(tmp_path / 'model'), ['CUDAExecutionProvider']),
         ('with_vad', {
             'batch_size': 1,
             'threshold': .5,
@@ -350,3 +351,115 @@ def test_parakeet_unguided_writes_hash_bound_word_captions(tmp_path):
     payload = json.loads(captions_json.read_text(encoding='utf-8'))
     expected_hash = hash_transcript_text(output_md.read_text(encoding='utf-8'))
     assert validate_captions_payload(payload, expected_transcript_hash=expected_hash, require_non_empty=True) == (True, None)
+
+
+def test_cpu_loader_uses_int8_and_cpu_execution_provider(monkeypatch, tmp_path):
+    import sys
+    from types import ModuleType
+
+    from backend.transcription.parakeet_onnx import CpuParakeet
+
+    calls = []
+
+    class Session:
+        def get_providers(self):
+            return ['CPUExecutionProvider']
+
+        def run(self, *_args, **_kwargs):
+            return []
+
+        def disable_fallback(self):
+            calls.append(('disable_fallback',))
+
+    class Model:
+        def __init__(self):
+            self.asr = SimpleNamespace(_encoder=Session(), _decoder_joint=Session())
+
+        def with_vad(self, vad, **kwargs):
+            self.vad = SimpleNamespace(_model=vad)
+            calls.append(('with_vad', kwargs))
+            return self
+
+        def with_timestamps(self):
+            calls.append(('with_timestamps',))
+            return self
+
+    vad = Session()
+    model = Model()
+    onnx_asr = ModuleType('onnx_asr')
+
+    def load_vad(model_name='silero', path=None, *, quantization=None,
+                 sess_options=None, providers=None, provider_options=None):
+        calls.append(('load_vad', model_name, path, providers))
+        return vad
+
+    def load_model(model_name, path=None, *, quantization=None, sess_options=None,
+                   providers=None, provider_options=None, cpu_preprocessing=None,
+                   asr_config=None, preprocessor_config=None, resampler_config=None):
+        calls.append(('load_model', model_name, path, quantization, providers))
+        return model
+
+    onnx_asr.load_vad = load_vad
+    onnx_asr.load_model = load_model
+    onnxruntime = ModuleType('onnxruntime')
+    onnxruntime.get_available_providers = lambda: ['CPUExecutionProvider']
+    monkeypatch.setitem(sys.modules, 'onnx_asr', onnx_asr)
+    monkeypatch.setitem(sys.modules, 'onnxruntime', onnxruntime)
+
+    adapter = CpuParakeet(str(tmp_path / 'model'), str(tmp_path / 'vad'))
+    adapter.load_model()
+
+    assert calls[:2] == [
+        ('load_vad', 'silero', str(tmp_path / 'vad'), ['CPUExecutionProvider']),
+        ('load_model', 'nemo-parakeet-tdt-0.6b-v3', str(tmp_path / 'model'), 'int8', ['CPUExecutionProvider']),
+    ]
+    assert adapter.device == 'cpu'
+    assert adapter.compute_type == 'int8'
+    assert calls.count(('disable_fallback',)) == 3
+
+
+def test_detect_parakeet_language_covers_european_scripts_and_conservative_auto():
+    from backend.transcription.parakeet_transcriber import detect_parakeet_language
+
+    assert detect_parakeet_language('') is None
+    assert detect_parakeet_language('ok') is None
+    assert detect_parakeet_language('The team will review the notes and confirm with you.') == 'en'
+    assert detect_parakeet_language('Nous allons revoir les notes avec vous dans cette réunion.') == 'fr'
+    assert detect_parakeet_language('Wir müssen das Projekt für die nächste Woche besprechen.') == 'de'
+    assert detect_parakeet_language('Los datos están listos para la reunión con el equipo.') == 'es'
+    assert detect_parakeet_language('Ми обговоримо це питання на наступній зустрічі та підготуємо звіт.') == 'uk'
+    assert detect_parakeet_language('Мы обсудим этот вопрос на следующей встрече и подготовим отчёт.') == 'ru'
+    assert detect_parakeet_language('Ние ще обсъдим този въпрос и ще подготвим доклада за екипа.') == 'bg'
+    assert detect_parakeet_language('Θα συζητήσουμε αυτό το θέμα στην επόμενη συνάντηση.') == 'el'
+    assert detect_parakeet_language('Musimy omówić ten projekt i przygotować wszystko na jutro.') == 'pl'
+
+
+def test_legacy_v2_model_id_keeps_v2_header_and_english_metadata(tmp_path):
+    transcriber = ParakeetTranscriber(
+        model_dir='unused',
+        adapter_id='parakeet-mlx-metal-v1',
+        ffmpeg='ffmpeg',
+        model_id='parakeet-tdt-0.6b-v2',
+    )
+    transcriber.adapter = FakeAdapter()
+    transcriber._duration = lambda _: 2.0
+    transcriber._decode = lambda _audio, start, end: bytes(int((end - start) * 16000) * 2)
+    output_md = tmp_path / 'legacy.md'
+    result = transcriber.transcribe_file('audio.opus', str(output_md))
+    assert result['modelId'] == 'parakeet-tdt-0.6b-v2'
+    assert result['language'] == 'en'
+    assert result['languageSource'] == 'parakeet-v2-en'
+    assert 'Parakeet v2' in output_md.read_text(encoding='utf-8')
+
+
+def test_detect_parakeet_language_distinguishes_diacritic_overlapping_european_languages():
+    from backend.transcription.parakeet_transcriber import detect_parakeet_language
+
+    assert detect_parakeet_language('Qué pasó hoy en la reunión de tecnología') == 'es'
+    assert detect_parakeet_language('Questa è una città bellissima e siamo felici') == 'it'
+    assert detect_parakeet_language('É muito bom falar com você hoje') == 'pt'
+    assert detect_parakeet_language('Tämä päivä on hyvä ja sää on lämmin') == 'fi'
+    assert detect_parakeet_language('Kérem beszéljünk a következő lépésről') == 'hu'
+    assert detect_parakeet_language('Dobrý den, jak se máte dnes ráno') == 'cs'
+    assert detect_parakeet_language('Morning everyone, the design review starts at ten') == 'en'
+    assert detect_parakeet_language('alpha beta') is None

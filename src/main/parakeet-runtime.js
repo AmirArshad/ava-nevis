@@ -5,6 +5,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {
+  ADAPTERS,
+} = require('./transcription-engine-catalog');
+const {
   STORE_BUNDLED_RUNTIME_MISSING,
   createStoreBundledRuntimeMissingError,
 } = require('./distribution-mode');
@@ -332,6 +335,8 @@ function buildParakeetChildEnv({
     HF_TOKEN_PATH: os.devNull,
     HF_HUB_OFFLINE: '1',
     TRANSFORMERS_OFFLINE: '1',
+    ORT_DISABLE_TELEMETRY: '1',
+    ORT_RUNNING_UNIT_TESTS: '1',
     // Librosa uses Numba's on-disk JIT cache. Keep it beside the immutable
     // pinned runtime so inference never makes the install fail its tree check.
     NUMBA_CACHE_DIR: numbaCacheDir || (runtimeDir ? `${runtimeDir}-numba-cache` : ''),
@@ -694,16 +699,73 @@ function parakeetCudaLibraryDirs(runtimeDir, fsModule = fs) {
   return dirs;
 }
 
+function isCpuParakeetAdapter(adapterId) {
+  return adapterId === ADAPTERS.WINDOWS_CPU || adapterId === ADAPTERS.LINUX_CPU;
+}
+
+function buildParakeetDeviceProbeArgs(expectedDevice) {
+  return expectedDevice === 'cpu' ? ['--probe-cpu'] : ['--probe-device', String(expectedDevice || 'cuda')];
+}
+
+function resolveBundledSitePackagesDir({
+  pythonExe,
+  platform = process.platform,
+  fsModule = fs,
+  pathModule = path,
+} = {}) {
+  if (!pythonExe || typeof pythonExe !== 'string') {
+    return null;
+  }
+  let resolvedExe = pythonExe;
+  try {
+    if (fsModule.existsSync(pythonExe) && typeof fsModule.realpathSync === 'function') {
+      resolvedExe = fsModule.realpathSync(pythonExe);
+    }
+  } catch (_error) {
+    resolvedExe = pythonExe;
+  }
+  const exeDirs = [pathModule.dirname(pythonExe), pathModule.dirname(resolvedExe)];
+  const candidates = [];
+  for (const exeDir of exeDirs) {
+    const prefix = pathModule.dirname(exeDir);
+    if (platform === 'win32') {
+      candidates.push(
+        pathModule.join(exeDir, 'Lib', 'site-packages'),
+        pathModule.join(prefix, 'Lib', 'site-packages'),
+      );
+    } else {
+      candidates.push(
+        pathModule.join(prefix, 'lib', 'python3.13', 'site-packages'),
+        pathModule.join(exeDir, 'lib', 'python3.13', 'site-packages'),
+      );
+    }
+  }
+  for (const candidate of candidates) {
+    try {
+      if (fsModule.existsSync(candidate)) {
+        return candidate;
+      }
+    } catch (_error) {
+      // Ignore unreadable candidate.
+    }
+  }
+  return null;
+}
+
 function buildParakeetBootstrapArgs({
   backendPath,
   runtimeDir,
   pthFile = null,
+  bundledSitePackages = '',
   ambientPythonPath = '',
   commandArgs = [],
 } = {}) {
   const args = ['--runtime', String(runtimeDir || ''), '--backend', String(backendPath || '')];
   if (pthFile) {
     args.push('--pth', String(pthFile));
+  }
+  if (bundledSitePackages) {
+    args.push('--bundled-site-packages', String(bundledSitePackages));
   }
   if (ambientPythonPath) {
     args.push('--ambient-pythonpath', String(ambientPythonPath));
@@ -867,15 +929,18 @@ module.exports = {
   STARTUP_ISOLATION_FLAGS,
   buildParakeetBootstrapArgs,
   buildParakeetChildEnv,
+  buildParakeetDeviceProbeArgs,
   buildParakeetProcessError,
   expectedRuntimeFiles,
   getBundledParakeetRuntimeDir,
   hashFileSha256,
+  isCpuParakeetAdapter,
   isLibraryName,
   launchParakeetBootstrap,
   parakeetCudaLibraryDirs,
   parseDeviceProbeStdout,
   parakeetInterpreterCacheRoot,
+  resolveBundledSitePackagesDir,
   resolveEmbeddedPythonPth,
   resolveParakeetPythonExecutable,
   terminateLateRuntimeChild,

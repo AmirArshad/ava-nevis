@@ -124,6 +124,7 @@ def build_isolated_sys_path(
     ambient_pythonpath: str = "",
     stdlib_paths: Optional[Sequence[str]] = None,
     executable: Optional[str] = None,
+    bundled_site_packages: Optional[str] = None,
 ) -> List[str]:
     """Return the only import roots a Parakeet child may use.
 
@@ -131,6 +132,8 @@ def build_isolated_sys_path(
     library directories are added by identity. ``current_path`` is accepted so
     older callers keep working, and it is not an allowlist: ambient modules,
     ``site-packages``, and ``dist-packages`` are never copied in.
+    ``bundled_site_packages`` is only included when explicitly provided for the
+    CPU adapter so it can import the app's bundled CPU ONNX Runtime and NumPy.
     """
     del current_path
     runtime = str(Path(runtime_dir).resolve())
@@ -143,6 +146,10 @@ def build_isolated_sys_path(
 
     add(runtime)
     add(backend)
+    if bundled_site_packages:
+        bundled = str(Path(bundled_site_packages).resolve())
+        if bundled and bundled not in ordered:
+            ordered.append(bundled)
     if pth_file:
         for entry in read_pth_paths(Path(pth_file)):
             add(entry)
@@ -177,14 +184,22 @@ def _module_locations(module: object) -> List[str]:
     return locations
 
 
-def _location_is_allowed(location: str, allowed_roots: Sequence[str]) -> bool:
-    if _is_disallowed_import_root(location):
-        return False
+def _location_is_allowed(
+    location: str,
+    allowed_roots: Sequence[str],
+    explicit_roots: Sequence[str] = (),
+) -> bool:
     try:
         resolved = str(Path(location).resolve())
     except OSError:
         return False
-    if _is_disallowed_import_root(resolved):
+    for root in explicit_roots:
+        if not root:
+            continue
+        prefix = root if root.endswith(".zip") else root + os.sep
+        if resolved == root or resolved.startswith(prefix):
+            return True
+    if _is_disallowed_import_root(location) or _is_disallowed_import_root(resolved):
         return False
     for root in allowed_roots:
         if not root:
@@ -195,14 +210,20 @@ def _location_is_allowed(location: str, allowed_roots: Sequence[str]) -> bool:
     return False
 
 
-def discard_ambient_modules(allowed_roots: Sequence[str]) -> None:
+def discard_ambient_modules(
+    allowed_roots: Sequence[str],
+    explicit_roots: Sequence[str] = (),
+) -> None:
     """Drop modules imported before isolation, so later imports cannot reuse them.
 
     Builtins and frozen modules have no file and stay. Everything else must live
-    under an allowed root and must not be a site-packages or dist-packages path.
+    under an allowed root and must not be a site-packages or dist-packages path
+    unless explicitly permitted via ``explicit_roots``.
     """
     allowed = [str(Path(root).resolve()) if root and not str(root).endswith(".zip") else str(root)
                for root in allowed_roots if root]
+    explicit = [str(Path(root).resolve()) if root and not str(root).endswith(".zip") else str(root)
+                for root in explicit_roots if root]
     for name in list(sys.modules):
         module = sys.modules.get(name)
         if module is None:
@@ -210,7 +231,7 @@ def discard_ambient_modules(allowed_roots: Sequence[str]) -> None:
         locations = _module_locations(module)
         if not locations:
             continue
-        if any(not _location_is_allowed(location, allowed) for location in locations):
+        if any(not _location_is_allowed(location, allowed, explicit) for location in locations):
             sys.modules.pop(name, None)
 
 
@@ -388,12 +409,51 @@ def probe_metal_device(*, mlx_core=None) -> dict:
         return _unavailable_device()
 
 
+def probe_cpu_device(
+    *,
+    ort_module=None,
+    array_module=None,
+    asr_module=None,
+) -> dict:
+    """Verify onnx_asr and bundled CPU onnxruntime execute an Identity graph."""
+    os.environ["ORT_DISABLE_TELEMETRY"] = "1"
+    os.environ["ORT_RUNNING_UNIT_TESTS"] = "1"
+    try:
+        ort = ort_module
+        if ort is None:
+            import onnxruntime as ort  # type: ignore
+        numpy = array_module
+        if numpy is None:
+            import numpy as numpy  # type: ignore
+        asr = asr_module
+        if asr is None:
+            import onnx_asr as asr  # type: ignore
+        del asr
+    except Exception:
+        return _unavailable_device()
+    try:
+        if "CPUExecutionProvider" not in list(ort.get_available_providers()):
+            return _unavailable_device()
+        session = ort.InferenceSession(_CUDA_PROBE_MODEL, providers=["CPUExecutionProvider"])
+        providers = list(session.get_providers())
+        if not providers or providers[0] != "CPUExecutionProvider":
+            return _unavailable_device()
+        output = session.run(None, {"input": numpy.ones((1, 4), dtype=numpy.float32)})
+        if not output:
+            return _unavailable_device()
+        return {"device": "cpu", "deviceAvailable": True}
+    except Exception:
+        return _unavailable_device()
+
+
 def probe_device(expected: str, runtime_dir: str = "") -> dict:
     kind = str(expected or "").strip().lower()
     if kind == "cuda":
         return probe_cuda_device(runtime_dir)
     if kind == "metal":
         return probe_metal_device()
+    if kind == "cpu":
+        return probe_cpu_device()
     return _unavailable_device()
 
 
@@ -427,28 +487,35 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--runtime", required=True)
     parser.add_argument("--backend", required=True)
     parser.add_argument("--pth", default="")
+    parser.add_argument("--bundled-site-packages", default="")
     parser.add_argument("--ambient-pythonpath", default="")
     parser.add_argument("--expect-device", default="")
     parser.add_argument("--actual-device", default="")
     parser.add_argument("--probe-device", default="")
+    parser.add_argument("--probe-cpu", action="store_true")
     parser.add_argument("--run-module", default="")
     parser.add_argument("--module-args", nargs=argparse.REMAINDER, default=[])
     parser.add_argument("--extract-wheel", default="")
     parser.add_argument("--extract-dest", default="")
     args = parser.parse_args(argv)
 
+    explicit_roots = [args.bundled_site_packages] if args.bundled_site_packages else []
     paths = build_isolated_sys_path(
         runtime_dir=args.runtime,
         backend_dir=args.backend,
         pth_file=args.pth or None,
         ambient_pythonpath=args.ambient_pythonpath,
+        bundled_site_packages=args.bundled_site_packages or None,
     )
-    discard_ambient_modules(paths)
+    discard_ambient_modules(paths, explicit_roots=explicit_roots)
     apply_isolated_path(paths)
-    if os.name == "nt" and args.runtime and (args.probe_device or args.run_module):
+    if os.name == "nt" and args.runtime and (args.probe_device or args.probe_cpu or args.run_module):
         preload_windows_cuda_dlls(args.runtime)
     if args.extract_wheel:
         safe_extract_wheel(Path(args.extract_wheel), Path(args.extract_dest or args.runtime))
+        return 0
+    if args.probe_cpu:
+        sys.stdout.write(json.dumps(probe_cpu_device()) + "\n")
         return 0
     if args.probe_device:
         sys.stdout.write(json.dumps(probe_device(args.probe_device, args.runtime)) + "\n")

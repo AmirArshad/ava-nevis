@@ -29,7 +29,7 @@
                 <label for="import-audio-engine">Engine</label>
                 <select id="import-audio-engine" class="device-select">
                   <option value="whisper">Whisper</option>
-                  <option value="parakeet">Parakeet v2</option>
+                  <option value="parakeet">Parakeet v3</option>
                 </select>
               </div>
               <p id="import-audio-guidance" class="setting-description" aria-live="polite"></p>
@@ -43,7 +43,7 @@
                   <select id="import-audio-model" class="device-select"></select>
                 </div>
               </div>
-              <p id="import-audio-english" class="setting-description" hidden>Language: English only</p>
+              <p id="import-audio-english" class="setting-description" hidden>Language: Auto-detect (25 European languages)</p>
               <div class="ai-addon-field">
                 <label for="import-audio-tag">Recording tag (optional)</label>
                 <select id="import-audio-tag" class="device-select">
@@ -585,9 +585,9 @@
             <div class="setup-item transcription-engine-static" id="transcription-engine-static" hidden role="status" aria-live="polite">
               <span class="transcription-static-label">Transcription</span>
               <span class="transcription-static-value">
-                <strong id="transcription-static-model">Parakeet v2</strong>
+                <strong id="transcription-static-model">Parakeet v3</strong>
                 <span class="transcription-static-divider" aria-hidden="true">·</span>
-                <span id="transcription-static-language">English only</span>
+                <span id="transcription-static-language">Auto-detect (25 European languages)</span>
               </span>
             </div>
 
@@ -1459,7 +1459,7 @@
                     <span class="setting-badge enabled" id="transcription-active-engine-badge">Whisper active</span>
                   </div>
                   <p class="setting-description">
-                    Choose which local engine transcribes new recordings. Whisper supports 11 languages; Parakeet v2 is English-only and requires a compatible GPU. Each recording saves its own engine.
+                    Choose which local engine transcribes new recordings. Whisper supports 11 languages (including Chinese, Japanese, Panjabi, Hindi, and Korean); Parakeet v3 auto-detects 25 European languages on GPU or CPU (int8). Each recording saves its own engine.
                   </p>
 
                   <div class="transcription-engine-settings">
@@ -1485,10 +1485,10 @@
                       <div class="transcription-engine-row" id="parakeet-engine-row">
                         <div class="transcription-engine-row-copy">
                           <div class="transcription-engine-row-heading">
-                            <h4>Parakeet v2</h4>
+                            <h4>Parakeet v3</h4>
                             <span class="setting-badge" id="parakeet-status-badge">Checking…</span>
                           </div>
-                          <p class="transcription-engine-description" id="parakeet-engine-description">English only. Requires an NVIDIA CUDA GPU or Apple Silicon.</p>
+                          <p class="transcription-engine-description" id="parakeet-engine-description">Auto-detects 25 European languages. Runs on NVIDIA CUDA GPU (fp32), Apple Silicon (fp32), or CPU (int8). Switch to Whisper for Chinese, Japanese, Panjabi, Hindi, or Korean.</p>
                         </div>
                         <label class="transcription-engine-toggle" for="use-parakeet-engine-toggle">
                           <span>Use Parakeet</span>
@@ -1497,6 +1497,10 @@
                         </label>
                       </div>
                       <p class="transcription-engine-status" id="parakeet-status-text" role="status" aria-live="polite">Checking Parakeet…</p>
+                      <div class="ai-addon-field" id="parakeet-adapter-row" hidden>
+                        <label for="parakeet-adapter-select">Parakeet runtime</label>
+                        <select id="parakeet-adapter-select" class="device-select" aria-label="Parakeet runtime mode"></select>
+                      </div>
                       <p class="transcription-engine-active-warning" id="parakeet-active-warning" role="status" hidden>
                         Parakeet is selected but unavailable. Turn off Use Parakeet to switch back to Whisper; saved recordings stay in History.
                       </p>
@@ -1508,6 +1512,7 @@
                         <p class="progress-text" id="parakeet-progress-text">Starting…</p>
                       </div>
                       <p class="transcription-engine-download" id="parakeet-download-size" hidden></p>
+                      <p class="transcription-engine-legacy-notice setting-description" id="parakeet-legacy-v2-notice" role="status" hidden></p>
                       <p class="transcription-engine-clarity setting-description" id="parakeet-setup-clarity" hidden></p>
                       <div class="transcription-engine-actions">
                         <button type="button" id="parakeet-setup-btn" class="btn btn-primary btn-small" hidden>Set up Parakeet</button>
@@ -1519,7 +1524,7 @@
                       </div>
                       <details class="transcription-engine-evidence">
                         <summary>About Parakeet</summary>
-                        <p>Parakeet transcribes English faster than Whisper on supported GPUs, but uses more GPU memory. Whisper supports 11 languages and also runs on CPU.</p>
+                        <p>Parakeet v3 auto-detects 25 European languages faster than Whisper on supported GPUs and also supports CPU (int8, 670.6 MB) on Windows and Linux. Whisper is required for Chinese, Japanese, Panjabi, Hindi, and Korean.</p>
                       </details>
                     </div>
                   </div>
@@ -1843,7 +1848,7 @@
                     </div>
                   </div>
                   <p class="about-credits">
-                    Transcription uses OpenAI Whisper (MIT) or optional NVIDIA Parakeet (<code>parakeet-tdt-0.6b-v2</code>, CC BY 4.0). Optional speaker labels use
+                    Transcription uses OpenAI Whisper (MIT) or optional NVIDIA Parakeet TDT 0.6B v3 (<code>parakeet-tdt-0.6b-v3</code>, CC-BY-4.0, 25 European languages). Optional speaker labels use
                     <a
                       href="https://github.com/avencera/speakrs"
                       target="_blank"

@@ -1244,11 +1244,26 @@ class MeetingManager:
             meeting['transcriptionResult'] = normalized_result
             meeting['transcriptionStatus'] = 'completed'
             meeting['transcriptionError'] = None
-            meeting['language'] = normalized_result.get('language') or meeting.get('language')
+            meeting['language'] = (
+                normalized_result.get('detectedLanguage')
+                or normalized_result.get('language')
+                or meeting.get('language')
+            )
+            if normalized_result.get('detectedLanguage') is not None:
+                meeting['detectedLanguage'] = normalized_result.get('detectedLanguage')
+            else:
+                meeting.pop('detectedLanguage', None)
+            if normalized_result.get('languageSource') is not None:
+                meeting['languageSource'] = normalized_result.get('languageSource')
+            else:
+                meeting.pop('languageSource', None)
+            meeting['transcriptionEngine'] = normalized_result.get('engine')
             if normalized_result.get('engine') == 'parakeet':
                 meeting['model'] = normalized_result.get('modelId')
+                meeting['transcriptionModelId'] = normalized_result.get('modelId')
             else:
                 meeting['model'] = normalized_result.get('modelSize') or meeting.get('model')
+                meeting['transcriptionModelId'] = normalized_result.get('modelSize') or meeting.get('model')
             meeting['transcriptionDevice'] = normalized_result.get('device')
             meeting['transcriptionComputeType'] = normalized_result.get('computeType')
             meeting.pop('transcriptionAttemptGuard', None)

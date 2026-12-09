@@ -174,14 +174,31 @@ _TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 _ATTEMPT_FILE_RE = re.compile(r"^.+\.transcript-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.md$")
 
 WHISPER_MODEL_SIZES = {"tiny", "base", "small", "medium", "large", "large-v3"}
-PARAKEET_MODEL_ID = "parakeet-tdt-0.6b-v2"
+PARAKEET_MODEL_ID = "parakeet-tdt-0.6b-v3"
+LEGACY_PARAKEET_MODEL_ID = "parakeet-tdt-0.6b-v2"
+PARAKEET_MODEL_IDS = {PARAKEET_MODEL_ID, LEGACY_PARAKEET_MODEL_ID}
 PARAKEET_BOUNDARY_POLICY = "parakeet-boundaries-v1"
-ONNX_ARTIFACT_REVISION = "0bbb45a3365852604aef28b538a8f066f4ccaa85"
-MLX_ARTIFACT_REVISION = "8ae155301e23d820d82aa60d24817c900e69e487"
-PARAKEET_ADAPTERS = {
-    "parakeet-onnx-win-cuda-v1": ONNX_ARTIFACT_REVISION,
-    "parakeet-onnx-linux-cuda-v1": ONNX_ARTIFACT_REVISION,
-    "parakeet-mlx-metal-v1": MLX_ARTIFACT_REVISION,
+ONNX_ARTIFACT_REVISION = "8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce"
+MLX_ARTIFACT_REVISION = "ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15"
+LEGACY_ONNX_ARTIFACT_REVISION = "0bbb45a3365852604aef28b538a8f066f4ccaa85"
+LEGACY_MLX_ARTIFACT_REVISION = "8ae155301e23d820d82aa60d24817c900e69e487"
+PARAKEET_ADAPTER_REVISIONS = {
+    PARAKEET_MODEL_ID: {
+        "parakeet-onnx-win-cuda-v1": ONNX_ARTIFACT_REVISION,
+        "parakeet-onnx-win-cpu-v1": ONNX_ARTIFACT_REVISION,
+        "parakeet-onnx-linux-cuda-v1": ONNX_ARTIFACT_REVISION,
+        "parakeet-onnx-linux-cpu-v1": ONNX_ARTIFACT_REVISION,
+        "parakeet-mlx-metal-v1": MLX_ARTIFACT_REVISION,
+    },
+    LEGACY_PARAKEET_MODEL_ID: {
+        "parakeet-onnx-win-cuda-v1": LEGACY_ONNX_ARTIFACT_REVISION,
+        "parakeet-onnx-linux-cuda-v1": LEGACY_ONNX_ARTIFACT_REVISION,
+        "parakeet-mlx-metal-v1": LEGACY_MLX_ARTIFACT_REVISION,
+    },
+}
+PARAKEET_SUPPORTED_LANGUAGES = {
+    "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu",
+    "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk",
 }
 REQUEST_ENGINES = {"whisper", "parakeet"}
 RESULT_ENGINES = {"whisper", "parakeet", "unknown"}
@@ -255,11 +272,17 @@ def normalize_transcription_request(value: object, *, require_explicit: bool = F
     revision = _bounded_token(str(value.get("artifactRevision") or "").lower(), pattern=_HEX40_RE, code="INVALID_TRANSCRIPTION_REQUEST")
     runtime_lock_id = _bounded_token(str(value.get("runtimeLockId") or "").lower(), pattern=_HEX64_RE, code="INVALID_TRANSCRIPTION_REQUEST")
     boundary = _bounded_token(value.get("boundaryPolicy"), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
+    valid_revisions = PARAKEET_ADAPTER_REVISIONS.get(model_id, {})
+    valid_language = (
+        language == "en"
+        if model_id == LEGACY_PARAKEET_MODEL_ID
+        else (language == "auto" or language in PARAKEET_SUPPORTED_LANGUAGES)
+    )
     if (
-        language != "en"
-        or model_id != PARAKEET_MODEL_ID
-        or adapter_id not in PARAKEET_ADAPTERS
-        or PARAKEET_ADAPTERS[adapter_id] != revision
+        not valid_language
+        or model_id not in PARAKEET_MODEL_IDS
+        or adapter_id not in valid_revisions
+        or valid_revisions[adapter_id] != revision
         or boundary != PARAKEET_BOUNDARY_POLICY
     ):
         _reject("INVALID_TRANSCRIPTION_REQUEST")
@@ -329,14 +352,32 @@ def normalize_transcription_result(value: object, *, attempt_id: Optional[str] =
     revision = _bounded_token(str(value.get("artifactRevision") or "").lower(), pattern=_HEX40_RE, code="INVALID_TRANSCRIPTION_RESULT")
     runtime_lock_id = _bounded_token(str(value.get("runtimeLockId") or "").lower(), pattern=_HEX64_RE, code="INVALID_TRANSCRIPTION_RESULT")
     boundary = _bounded_token(value.get("boundaryPolicy"), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_RESULT")
+    valid_revisions = PARAKEET_ADAPTER_REVISIONS.get(model_id, {})
+    valid_language = (
+        language == "en"
+        if model_id == LEGACY_PARAKEET_MODEL_ID
+        else (language == "auto" or language in PARAKEET_SUPPORTED_LANGUAGES)
+    )
     if (
-        language != "en"
-        or model_id != PARAKEET_MODEL_ID
-        or adapter_id not in PARAKEET_ADAPTERS
-        or PARAKEET_ADAPTERS[adapter_id] != revision
+        not valid_language
+        or model_id not in PARAKEET_MODEL_IDS
+        or adapter_id not in valid_revisions
+        or valid_revisions[adapter_id] != revision
         or boundary != PARAKEET_BOUNDARY_POLICY
     ):
         _reject("INVALID_TRANSCRIPTION_RESULT")
+    detected_language = value.get("detectedLanguage")
+    if detected_language not in (None, ""):
+        detected_language = _bounded_token(str(detected_language).lower(), pattern=_LANGUAGE_RE, code="INVALID_TRANSCRIPTION_RESULT")
+        if detected_language != "auto" and detected_language not in PARAKEET_SUPPORTED_LANGUAGES:
+            _reject("INVALID_TRANSCRIPTION_RESULT")
+    else:
+        detected_language = None
+    language_source = value.get("languageSource")
+    if language_source not in (None, ""):
+        language_source = _bounded_token(str(language_source), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_RESULT")
+    else:
+        language_source = None
     result.update({
         "modelId": model_id,
         "artifactRevision": revision,
@@ -344,6 +385,10 @@ def normalize_transcription_result(value: object, *, attempt_id: Optional[str] =
         "runtimeLockId": runtime_lock_id,
         "boundaryPolicy": boundary,
     })
+    if detected_language is not None:
+        result["detectedLanguage"] = detected_language
+    if language_source is not None:
+        result["languageSource"] = language_source
     return result
 
 

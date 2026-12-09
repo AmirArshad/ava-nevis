@@ -1,15 +1,32 @@
-"""Pinned onnx-asr Parakeet CUDA adapter over bounded PCM windows."""
+"""Pinned onnx-asr Parakeet CUDA and CPU adapters over bounded PCM windows."""
 from __future__ import annotations
 
 from .parakeet_segments import InvalidParakeetOutput, token_words
 
+_ONNX_MODEL_NAMES = {
+    'parakeet-tdt-0.6b-v2': 'nemo-parakeet-tdt-0.6b-v2',
+    'nemo-parakeet-tdt-0.6b-v2': 'nemo-parakeet-tdt-0.6b-v2',
+    'parakeet-tdt-0.6b-v3': 'nemo-parakeet-tdt-0.6b-v3',
+    'nemo-parakeet-tdt-0.6b-v3': 'nemo-parakeet-tdt-0.6b-v3',
+}
 
-class CudaParakeet:
-    device = 'cuda'
 
-    def __init__(self, model_dir: str, vad_dir: str = ''):
+def _resolve_onnx_model_name(model_id: str) -> str:
+    key = str(model_id or 'parakeet-tdt-0.6b-v3').strip()
+    return _ONNX_MODEL_NAMES.get(key, 'nemo-parakeet-tdt-0.6b-v3')
+
+
+class _BaseOnnxParakeet:
+    device = ''
+    compute_type = 'float32'
+    _provider = ''
+    _quantization = None
+    _unavailable_code = 'PARAKEET_GPU_UNAVAILABLE'
+
+    def __init__(self, model_dir: str, vad_dir: str = '', *, model_id: str = 'parakeet-tdt-0.6b-v3'):
         self.model_dir = model_dir
         self.vad_dir = vad_dir
+        self.model_id = model_id
         self.model = None
 
     @staticmethod
@@ -26,25 +43,27 @@ class CudaParakeet:
                      '_decoder_joint'):
             child = getattr(value, name, None)
             if child is not None:
-                sessions.extend(CudaParakeet._sessions(child, seen))
+                sessions.extend(_BaseOnnxParakeet._sessions(child, seen))
         return sessions
 
     def load_model(self):
         import onnx_asr
         import onnxruntime as ort
-        if 'CUDAExecutionProvider' not in ort.get_available_providers():
-            raise RuntimeError('PARAKEET_GPU_UNAVAILABLE')
+        if self._provider not in ort.get_available_providers():
+            raise RuntimeError(self._unavailable_code)
         vad = onnx_asr.load_vad('silero', path=self.vad_dir,
-                                providers=['CUDAExecutionProvider'])
-        model = onnx_asr.load_model('nemo-parakeet-tdt-0.6b-v2', path=self.model_dir,
-                                    providers=['CUDAExecutionProvider'])
+                                providers=[self._provider])
+        load_kwargs = {'path': self.model_dir, 'providers': [self._provider]}
+        if self._quantization is not None:
+            load_kwargs['quantization'] = self._quantization
+        model = onnx_asr.load_model(_resolve_onnx_model_name(self.model_id), **load_kwargs)
         model = model.with_vad(vad, batch_size=1, threshold=.5, neg_threshold=.35,
                                min_speech_duration_ms=250, min_silence_duration_ms=500,
                                max_speech_duration_s=20, speech_pad_ms=30).with_timestamps()
         sessions = self._sessions(model)
-        if len(sessions) < 3 or any(session.get_providers()[0] != 'CUDAExecutionProvider'
+        if len(sessions) < 3 or any(session.get_providers()[0] != self._provider
                                     for session in sessions):
-            raise RuntimeError('PARAKEET_GPU_UNAVAILABLE')
+            raise RuntimeError(self._unavailable_code)
         for session in sessions:
             session.disable_fallback()
         self.model = model
@@ -70,3 +89,19 @@ class CudaParakeet:
                                      segment_start=float(segment.start),
                                      segment_end=float(segment.end), starts_only=True))
         return words
+
+
+class CudaParakeet(_BaseOnnxParakeet):
+    device = 'cuda'
+    compute_type = 'float32'
+    _provider = 'CUDAExecutionProvider'
+    _quantization = None
+    _unavailable_code = 'PARAKEET_GPU_UNAVAILABLE'
+
+
+class CpuParakeet(_BaseOnnxParakeet):
+    device = 'cpu'
+    compute_type = 'int8'
+    _provider = 'CPUExecutionProvider'
+    _quantization = 'int8'
+    _unavailable_code = 'PARAKEET_CPU_UNAVAILABLE'

@@ -10,21 +10,21 @@
   "decoding": "greedy",
   "attention": "full",
   "model": {
-    "id": "parakeet-tdt-0.6b-v2",
-    "repository": "mlx-community/parakeet-tdt-0.6b-v2",
-    "revision": "8ae155301e23d820d82aa60d24817c900e69e487",
+    "id": "parakeet-tdt-0.6b-v3",
+    "repository": "mlx-community/parakeet-tdt-0.6b-v3",
+    "revision": "ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15",
     "precision": "float32",
     "license": "CC-BY-4.0",
     "files": [
       {
         "path": "config.json",
-        "sizeBytes": 36176,
-        "sha256": "9bd323e60afe2615c983a5d9fc3a2c0470df2a03edf90c0f861bd59509d07264"
+        "sizeBytes": 244093,
+        "sha256": "f320f1292511f34ec47f513755fe20fd01dbfc09a925d42730e66059a6e1ef4c"
       },
       {
         "path": "model.safetensors",
-        "sizeBytes": 2471559904,
-        "sha256": "b958c37a6baa6874a279108755c8f2818e27bf647d72d54800a234a421341dfe"
+        "sizeBytes": 2508288736,
+        "sha256": "05e01c7f396c298cf7d23f61da7b504adeab698f0aaeafd9c82d198625464592"
       }
     ]
   },
@@ -17233,40 +17233,40 @@
     },
     {
       "packageName": "parakeet-mlx",
-      "version": "0.5.2",
-      "fileName": "parakeet_mlx-0.5.2-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/f4/54/09a3501c74f1ef54a36002534661cb89a0b2f098fcad87fe64f515a0dba7/parakeet_mlx-0.5.2-py3-none-any.whl",
-      "sizeBytes": 37353,
-      "sha256": "50afb6ddb62237a6486e214482c25ef12759832fda3cd514e159938fa5970d9c",
+      "version": "0.8.0",
+      "fileName": "parakeet_mlx-0.8.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/d9/b4/2d95239546f50db0c3419ee33405d85a7f7407d11c6de19aa0a373d83887/parakeet_mlx-0.8.0-py3-none-any.whl",
+      "sizeBytes": 42856,
+      "sha256": "8055de83bb75097d3286ce68168356db9abe72431bd8c0b719bc5661ec5b2f0c",
       "license": "Apache-2.0",
       "extractedFiles": [
         {
-          "path": "parakeet_mlx-0.5.2.dist-info/METADATA",
-          "sizeBytes": 11195,
-          "sha256": "345ff9d8086a0a4f3314c955d7045959603ec44ffae5e54b027584c81e4c9d95"
+          "path": "parakeet_mlx-0.8.0.dist-info/METADATA",
+          "sizeBytes": 15672,
+          "sha256": "b791ecaf3cb8fcbead26f80ecad0e7f21b3ccb912f552f9e17854b02964076e0"
         },
         {
-          "path": "parakeet_mlx-0.5.2.dist-info/RECORD",
-          "sizeBytes": 1476,
-          "sha256": "29f46f2983136db55c1771c13a16689f1a070ab2871edd4bf06072c2aec289ea"
+          "path": "parakeet_mlx-0.8.0.dist-info/RECORD",
+          "sizeBytes": 1554,
+          "sha256": "a45a7e42c0ac6048df6611cd853dfa4ec99ef12df83969af45d860b4f98b3245"
         },
         {
-          "path": "parakeet_mlx-0.5.2.dist-info/WHEEL",
+          "path": "parakeet_mlx-0.8.0.dist-info/WHEEL",
           "sizeBytes": 91,
-          "sha256": "69e6228a0d35958183cc1812f07c565ce837b95eb51bd8a33acba9fa4f68d6c9"
+          "sha256": "98e75747d0b7c0c568bfb71263c3d8f970b3a374a6996087bc642be5cb09a1aa"
         },
         {
-          "path": "parakeet_mlx-0.5.2.dist-info/entry_points.txt",
+          "path": "parakeet_mlx-0.8.0.dist-info/entry_points.txt",
           "sizeBytes": 54,
           "sha256": "809bcdcd21049fb0871cc43eaaf8e99423b9131ce88fda4dd4030917f98ccfe8"
         },
         {
-          "path": "parakeet_mlx-0.5.2.dist-info/licenses/LICENSE",
+          "path": "parakeet_mlx-0.8.0.dist-info/licenses/LICENSE",
           "sizeBytes": 11357,
           "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
         },
         {
-          "path": "parakeet_mlx-0.5.2.dist-info/top_level.txt",
+          "path": "parakeet_mlx-0.8.0.dist-info/top_level.txt",
           "sizeBytes": 13,
           "sha256": "e5491e94ea261f8aa755f153106b0902c8ec472b89409a3f67f5d437dae7ba6b"
         },
@@ -17277,28 +17277,33 @@
         },
         {
           "path": "parakeet_mlx/alignment.py",
-          "sizeBytes": 8751,
-          "sha256": "68e1fa4ac2d0303f8aecb70d9c8cdc9f0036514cb0f89a7ac06d15f7604097b5"
+          "sizeBytes": 9155,
+          "sha256": "59238563bdcffa6331c189a5d83bad0ad877c54ff6ee0fef9f66d4de0cf8837e"
         },
         {
           "path": "parakeet_mlx/attention.py",
           "sizeBytes": 21653,
-          "sha256": "1640db6abc1cced57b6c64a5258ddd639d4b5c43a2a2b85bfa3917afa2382318"
+          "sha256": "5f6918c32ca54e1a3d2ea3d01fca0215be1063fbd2ab7e6f9c1437a795da4543"
         },
         {
           "path": "parakeet_mlx/audio.py",
-          "sizeBytes": 5143,
-          "sha256": "88ea1d5210b3ff42ad31322691a4f6cbda7e6a3b281931b95ce6b954bcf89751"
+          "sizeBytes": 6246,
+          "sha256": "6c50116bb2f5b6512fc944cc8fd079f934aa3b24861a2a7c4610b70f64738243"
+        },
+        {
+          "path": "parakeet_mlx/boost.py",
+          "sizeBytes": 6506,
+          "sha256": "70d810054fa7328431dc8abb7b0145554c052cbfb452f16f717c17b45fe34b66"
         },
         {
           "path": "parakeet_mlx/cache.py",
           "sizeBytes": 5006,
-          "sha256": "c9feab8d0b907a0a4e3c0205ab1080ea2c9f2ca18101e8ee8e56c1bab8cf7c52"
+          "sha256": "3be54f1253952267957dfcb54308c299d38ddf102935825a456c7d5fa1c74698"
         },
         {
           "path": "parakeet_mlx/cli.py",
-          "sizeBytes": 16822,
-          "sha256": "a1d5a05d770f919ac99b1e724f104d45fad450a216d725e12af7a53e4f9e69ba"
+          "sizeBytes": 17637,
+          "sha256": "29407576aa52bf55d7d4261b4dda780b5334af7d91677824fa2b1acffff4bd29"
         },
         {
           "path": "parakeet_mlx/conformer.py",
@@ -17312,8 +17317,8 @@
         },
         {
           "path": "parakeet_mlx/parakeet.py",
-          "sizeBytes": 40181,
-          "sha256": "2a4208b051ed20356908848c76080ebee7df4a554be91fc338fbe6747b19fccb"
+          "sizeBytes": 53466,
+          "sha256": "ed953cb71c07061b4392ecead29f644974f806036abd654f42e6b90ed807fbd2"
         },
         {
           "path": "parakeet_mlx/rnnt.py",
@@ -17322,13 +17327,13 @@
         },
         {
           "path": "parakeet_mlx/tokenizer.py",
-          "sizeBytes": 200,
-          "sha256": "fa5f328359599f264a111d6279265f62a3c2864e5708f1df519ce961662ed46d"
+          "sizeBytes": 314,
+          "sha256": "3f4585637c79bf51da87a5da613abdc8bd42e508c8c11f873b0fcec210958b8c"
         },
         {
           "path": "parakeet_mlx/utils.py",
-          "sizeBytes": 2668,
-          "sha256": "62bba06c888428ac07748815e40093b25bf4c5bd5ab683b4448741c4eaab9e47"
+          "sizeBytes": 2657,
+          "sha256": "2aded16de23d0a4f3199ed46ba23e1bfb18221045aef40d8d2e58471bf50ff6d"
         }
       ]
     },
@@ -34194,5 +34199,5 @@
       ]
     }
   ],
-  "lockDigest": "904ad4753ac62fea14fc696c87a339659e46d8858ebedd07f59809d5844ff005"
+  "lockDigest": "ae7009b2dd19bcb3d2b5d0da87e73d563bb9f7aba26fa9229943da3c284a48c0"
 }

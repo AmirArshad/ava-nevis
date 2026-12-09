@@ -26,7 +26,7 @@ const {
 } = require('../src/main/transcription-engine-catalog');
 
 const LOCK_DIR = path.join(__dirname, '..', 'build', 'parakeet');
-const LOCK_NAMES = Object.freeze(['macos-metal', 'linux-cuda', 'windows-cuda']);
+const LOCK_NAMES = Object.freeze(['macos-metal', 'linux-cuda', 'linux-cpu', 'windows-cuda', 'windows-cpu']);
 const PYPI_FILE_HOST = 'https://files.pythonhosted.org/';
 
 function normalizePackageName(name) {

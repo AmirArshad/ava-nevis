@@ -65,7 +65,20 @@ recording tag intact. Main passes the recording's speaker-name snapshot to
 the runner for attribution, and completed summary metadata stores
 `speakerNamesHash` alongside the transcript hash.
 Missing fields mean legacy/unconfirmed output. Channel names and preload export
-shape are unchanged.
+shape are unchanged. When a Parakeet v3 recording's `detectedLanguage` is outside
+the 11-language Summary catalog (or `'auto'`), `resolveSummaryLanguageHandoff`
+surfaces the detected language name and requires an explicit supported language choice.
+
+### Parakeet v3 engine options & status
+
+`get-transcription-engine-status`, `setup-transcription-engine`,
+`validate-transcription-engine`, and `remove-transcription-engine` retain their
+channel names and preload signatures while forwarding optional `{ adapterId?,
+device?, gpuAvailable? }`. Status payloads expose `device`, `executionPrecision`
+(`'float32'` or `'int8'`), `modelId`, `availableAdapters`, `legacyV2Installed`,
+and `legacyV2Bytes`. Completed Parakeet v3 attempts persist `language`,
+`detectedLanguage`, `languageSource`, `transcriptionEngine`, `transcriptionModelId`,
+`transcriptionDevice`, and `transcriptionComputeType` in `meetings.json`.
 
 ### Speaker labels
 

@@ -8,31 +8,51 @@ const { LINUX_CUDA12_RUNTIME_CATALOG } = require('../main-process/linux-cuda-run
 
 const ENGINE_WHISPER = 'whisper';
 const ENGINE_PARAKEET = 'parakeet';
-const PARAKEET_MODEL_ID = 'parakeet-tdt-0.6b-v2';
+const PARAKEET_MODEL_ID = 'parakeet-tdt-0.6b-v3';
+const LEGACY_PARAKEET_MODEL_ID = 'parakeet-tdt-0.6b-v2';
+const LEGACY_PARAKEET_MODEL_REVISIONS = Object.freeze([
+  '0bbb45a3365852604aef28b538a8f066f4ccaa85',
+  '8ae155301e23d820d82aa60d24817c900e69e487',
+]);
+const PARAKEET_SUPPORTED_LANGUAGES = Object.freeze([
+  'bg', 'hr', 'cs', 'da', 'nl', 'en', 'et', 'fi', 'fr', 'de', 'el', 'hu',
+  'it', 'lv', 'lt', 'mt', 'pl', 'pt', 'ro', 'sk', 'sl', 'es', 'sv', 'ru', 'uk',
+]);
 const BOUNDARY_POLICY = 'parakeet-boundaries-v1';
 const EXECUTION_PRECISION = 'float32';
+const EXECUTION_PRECISION_INT8 = 'int8';
 const SCHEMA_VERSION = 1;
 
 const ADAPTERS = Object.freeze({
   WINDOWS_CUDA: 'parakeet-onnx-win-cuda-v1',
+  WINDOWS_CPU: 'parakeet-onnx-win-cpu-v1',
   LINUX_CUDA: 'parakeet-onnx-linux-cuda-v1',
+  LINUX_CPU: 'parakeet-onnx-linux-cpu-v1',
   MACOS_METAL: 'parakeet-mlx-metal-v1',
 });
 
-const ONNX_MODEL_REVISION = '0bbb45a3365852604aef28b538a8f066f4ccaa85';
-const ONNX_MODEL_REPOSITORY = 'istupakov/parakeet-tdt-0.6b-v2-onnx';
+const ONNX_MODEL_REVISION = '8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce';
+const ONNX_MODEL_REPOSITORY = 'istupakov/parakeet-tdt-0.6b-v3-onnx';
 const VAD_REVISION = 'b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6';
 const VAD_REPOSITORY = 'istupakov/silero-vad-onnx';
-const MLX_MODEL_REVISION = '8ae155301e23d820d82aa60d24817c900e69e487';
-const MLX_MODEL_REPOSITORY = 'mlx-community/parakeet-tdt-0.6b-v2';
+const MLX_MODEL_REVISION = 'ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15';
+const MLX_MODEL_REPOSITORY = 'mlx-community/parakeet-tdt-0.6b-v3';
 
 const ONNX_MODEL_FILES = Object.freeze([
   Object.freeze({ path: 'config.json', sizeBytes: 97, sha256: '666903c76b9798caf2c210afd4f6cd60b08a8dbf9800ec8d7a3bc0d2148ac466' }),
-  Object.freeze({ path: 'vocab.txt', sizeBytes: 9384, sha256: 'ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d' }),
+  Object.freeze({ path: 'vocab.txt', sizeBytes: 93939, sha256: 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d' }),
   Object.freeze({ path: 'nemo128.onnx', sizeBytes: 139764, sha256: 'a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f' }),
-  Object.freeze({ path: 'decoder_joint-model.onnx', sizeBytes: 35792059, sha256: 'cbb52a07bd70ab5b67f8439d4b3cd8704b18467b4430bcacb5adabe154b8d191' }),
-  Object.freeze({ path: 'encoder-model.onnx', sizeBytes: 41770866, sha256: '3987bcd28175d829d12888a996a84e8f62a0e374d9ffd640662c1515adc679d3' }),
-  Object.freeze({ path: 'encoder-model.onnx.data', sizeBytes: 2435420160, sha256: '4dab7362d4874d85965045b1e41b2d61dd2cc0fb25671a7f6b3dc47bf120cc41' }),
+  Object.freeze({ path: 'decoder_joint-model.onnx', sizeBytes: 72520893, sha256: 'e978ddf6688527182c10fde2eb4b83068421648985ef23f7a86be732be8706c1' }),
+  Object.freeze({ path: 'encoder-model.onnx', sizeBytes: 41770866, sha256: '98a74b21b4cc0017c1e7030319a4a96f4a9506e50f0708f3a516d02a77c96bb1' }),
+  Object.freeze({ path: 'encoder-model.onnx.data', sizeBytes: 2435420160, sha256: '9a22d372c51455c34f13405da2520baefb7125bd16981397561423ed32d24f36' }),
+]);
+
+const ONNX_INT8_MODEL_FILES = Object.freeze([
+  Object.freeze({ path: 'config.json', sizeBytes: 97, sha256: '666903c76b9798caf2c210afd4f6cd60b08a8dbf9800ec8d7a3bc0d2148ac466' }),
+  Object.freeze({ path: 'vocab.txt', sizeBytes: 93939, sha256: 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d' }),
+  Object.freeze({ path: 'nemo128.onnx', sizeBytes: 139764, sha256: 'a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f' }),
+  Object.freeze({ path: 'decoder_joint-model.int8.onnx', sizeBytes: 18202004, sha256: 'eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70' }),
+  Object.freeze({ path: 'encoder-model.int8.onnx', sizeBytes: 652183999, sha256: '6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09' }),
 ]);
 
 const VAD_FILES = Object.freeze([
@@ -40,8 +60,8 @@ const VAD_FILES = Object.freeze([
 ]);
 
 const MLX_MODEL_FILES = Object.freeze([
-  Object.freeze({ path: 'config.json', sizeBytes: 36176, sha256: '9bd323e60afe2615c983a5d9fc3a2c0470df2a03edf90c0f861bd59509d07264' }),
-  Object.freeze({ path: 'model.safetensors', sizeBytes: 2471559904, sha256: 'b958c37a6baa6874a279108755c8f2818e27bf647d72d54800a234a421341dfe' }),
+  Object.freeze({ path: 'config.json', sizeBytes: 244093, sha256: 'f320f1292511f34ec47f513755fe20fd01dbfc09a925d42730e66059a6e1ef4c' }),
+  Object.freeze({ path: 'model.safetensors', sizeBytes: 2508288736, sha256: '05e01c7f396c298cf7d23f61da7b504adeab698f0aaeafd9c82d198625464592' }),
 ]);
 
 const REQUIRED_WHEEL_HASHES = Object.freeze({
@@ -68,8 +88,14 @@ const REQUIRED_WHEEL_HASHES = Object.freeze({
     'onnxruntime-gpu': '7f1b3f49e5e126b99e23ec86b4203db41c2a911f6165f7624f2bc8267aaca767',
     'nvidia-cudnn-cu12': '010abb90f513fc6e2b6e9278d56f594b87922fff80737434ab415da609db8311',
   }),
+  [ADAPTERS.WINDOWS_CPU]: Object.freeze({
+    'onnx-asr': '5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a',
+  }),
+  [ADAPTERS.LINUX_CPU]: Object.freeze({
+    'onnx-asr': '5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a',
+  }),
   [ADAPTERS.MACOS_METAL]: Object.freeze({
-    'parakeet-mlx': '50afb6ddb62237a6486e214482c25ef12759832fda3cd514e159938fa5970d9c',
+    'parakeet-mlx': '8055de83bb75097d3286ce68168356db9abe72431bd8c0b719bc5661ec5b2f0c',
     mlx: '4e073e8a5668bb957dbee82a571e7c8379bcd75f0a24a986228d661ab90bcd05',
     'mlx-metal': 'c662c3543b9c5da2cbe121269cdf099d14447a48dac2d4d3e96965df3629c787',
   }),
@@ -77,13 +103,17 @@ const REQUIRED_WHEEL_HASHES = Object.freeze({
 
 const LOCK_FILE_NAMES = Object.freeze({
   [ADAPTERS.WINDOWS_CUDA]: 'windows-cuda.lock.json',
+  [ADAPTERS.WINDOWS_CPU]: 'windows-cpu.lock.json',
   [ADAPTERS.LINUX_CUDA]: 'linux-cuda.lock.json',
+  [ADAPTERS.LINUX_CPU]: 'linux-cpu.lock.json',
   [ADAPTERS.MACOS_METAL]: 'macos-metal.lock.json',
 });
 
 const TARGETS = Object.freeze([
   Object.freeze({ platform: 'win32', arch: 'x64', adapterId: ADAPTERS.WINDOWS_CUDA, device: 'cuda' }),
+  Object.freeze({ platform: 'win32', arch: 'x64', adapterId: ADAPTERS.WINDOWS_CPU, device: 'cpu' }),
   Object.freeze({ platform: 'linux', arch: 'x64', adapterId: ADAPTERS.LINUX_CUDA, device: 'cuda' }),
+  Object.freeze({ platform: 'linux', arch: 'x64', adapterId: ADAPTERS.LINUX_CPU, device: 'cpu' }),
   Object.freeze({ platform: 'darwin', arch: 'arm64', adapterId: ADAPTERS.MACOS_METAL, device: 'metal', minimumOsMajor: 14 }),
 ]);
 
@@ -140,6 +170,7 @@ function stableStringify(value) {
 function canonicalLockDigest(lock) {
   const payload = {
     adapterId: lock.adapterId,
+    executionPrecision: lock.executionPrecision || EXECUTION_PRECISION,
     modelRevision: lock.model && lock.model.revision,
     vadRevision: lock.vad ? lock.vad.revision : null,
     wheels: (lock.wheels || []).map((wheel) => ({
@@ -308,8 +339,8 @@ function assertParakeetLockIntegrity(lock) {
   if (!Object.values(ADAPTERS).includes(lock.adapterId)) {
     throw lockFailure('LOCK_ADAPTER', 'Parakeet lock adapter is unknown.');
   }
-  if (lock.executionPrecision !== EXECUTION_PRECISION) {
-    throw lockFailure('LOCK_PRECISION', 'Parakeet execution precision must be float32.');
+  if (lock.executionPrecision !== EXECUTION_PRECISION && lock.executionPrecision !== EXECUTION_PRECISION_INT8) {
+    throw lockFailure('LOCK_PRECISION', 'Parakeet execution precision must be float32 or int8.');
   }
   if (!Array.isArray(lock.wheels) || lock.wheels.length === 0) {
     throw lockFailure('LOCK_WHEEL_INCOMPLETE', 'Parakeet lock has no wheels.');
@@ -351,9 +382,48 @@ function assertParakeetLockIntegrity(lock) {
         throw lockFailure('LOCK_TARGET', `${packageName} must use a macOS 14 arm64 wheel.`);
       }
     }
+    if (lock.executionPrecision !== EXECUTION_PRECISION) {
+      throw lockFailure('LOCK_PRECISION', 'macOS Parakeet execution precision must be float32.');
+    }
     const parakeetWheel = lock.wheels.find((item) => item.packageName === 'parakeet-mlx');
-    if (!parakeetWheel || parakeetWheel.version !== '0.5.2') {
-      throw lockFailure('LOCK_TARGET', 'parakeet-mlx must stay pinned to 0.5.2.');
+    if (!parakeetWheel || parakeetWheel.version !== '0.8.0') {
+      throw lockFailure('LOCK_TARGET', 'parakeet-mlx must stay pinned to 0.8.0.');
+    }
+  } else if (lock.adapterId === ADAPTERS.WINDOWS_CPU || lock.adapterId === ADAPTERS.LINUX_CPU) {
+    const expectedPlatform = lock.adapterId === ADAPTERS.WINDOWS_CPU ? 'win32' : 'linux';
+    if (
+      lock.platform !== expectedPlatform
+      || lock.arch !== 'x64'
+      || lock.device !== 'cpu'
+      || lock.cudaMajor != null
+      || lock.executionPrecision !== EXECUTION_PRECISION_INT8
+    ) {
+      throw lockFailure('LOCK_TARGET', 'CPU ONNX Parakeet locks must target cpu int8 without CUDA.');
+    }
+    if (lock.usesBundledOnnxRuntime !== true) {
+      throw lockFailure('LOCK_TARGET', 'CPU ONNX Parakeet locks must use bundled ONNX Runtime.');
+    }
+    if (!lock.model || lock.model.repository !== ONNX_MODEL_REPOSITORY || lock.model.revision !== ONNX_MODEL_REVISION) {
+      throw lockFailure('LOCK_REVISION', 'ONNX Parakeet model revision is not the pinned community tree.');
+    }
+    if (!filesMatch(lock.model.files, ONNX_INT8_MODEL_FILES)) {
+      throw lockFailure('LOCK_REVISION', 'ONNX Parakeet int8 model files do not match the pinned community tree.');
+    }
+    if (!lock.vad || lock.vad.repository !== VAD_REPOSITORY || lock.vad.revision !== VAD_REVISION) {
+      throw lockFailure('LOCK_VAD', 'ONNX Parakeet VAD revision is not the pinned Silero tree.');
+    }
+    if (!filesMatch(lock.vad.files, VAD_FILES)) {
+      throw lockFailure('LOCK_VAD', 'ONNX Parakeet VAD file does not match the pinned Silero tree.');
+    }
+    for (const wheel of lock.wheels) {
+      const pkg = String(wheel.packageName || '').toLowerCase();
+      if (pkg === 'onnxruntime-gpu' || pkg.startsWith('nvidia-') || /cuda|cudnn|cublas|cufft|curand|nvrtc|nvjitlink/.test(pkg)) {
+        throw lockFailure('LOCK_TARGET', `CPU Parakeet lock must not include GPU/NVIDIA wheel ${wheel.packageName}.`);
+      }
+    }
+    const onnxAsrWheel = lock.wheels.find((item) => item.packageName === 'onnx-asr');
+    if (!onnxAsrWheel || onnxAsrWheel.version !== '0.12.0' || lock.wheels.length !== 1) {
+      throw lockFailure('LOCK_WHEEL_INCOMPLETE', 'CPU Parakeet lock must pin only onnx-asr 0.12.0.');
     }
   } else {
     if (lock.device !== 'cuda' || lock.cudaMajor !== 12 || lock.executionPrecision !== 'float32') {
@@ -411,16 +481,49 @@ function listSupportedTargets() {
   return TARGETS.map((target) => ({ ...target }));
 }
 
-function resolveAdapterForTarget({ platform, arch, osRelease } = {}) {
+function resolveAdaptersForTarget({ platform, arch, osRelease } = {}) {
   const normalizedPlatform = String(platform || '');
   const normalizedArch = String(arch || '');
-  const match = TARGETS.find((target) => target.platform === normalizedPlatform && target.arch === normalizedArch);
-  if (!match) {
+  const matches = TARGETS.filter((target) => target.platform === normalizedPlatform && target.arch === normalizedArch);
+  if (matches.length === 0) {
+    return [];
+  }
+  const results = [];
+  for (const match of matches) {
+    if (match.minimumOsMajor && osRelease != null && osRelease !== '') {
+      const major = Number.parseInt(String(osRelease).split('.')[0], 10);
+      if (!Number.isFinite(major) || major < match.minimumOsMajor) {
+        continue;
+      }
+    }
+    results.push({
+      adapterId: match.adapterId,
+      device: match.device,
+      platform: match.platform,
+      arch: match.arch,
+    });
+  }
+  return results;
+}
+
+function resolveAdapterForTarget({ platform, arch, osRelease, device } = {}) {
+  const normalizedPlatform = String(platform || '');
+  const normalizedArch = String(arch || '');
+  const matches = TARGETS.filter((target) => target.platform === normalizedPlatform && target.arch === normalizedArch);
+  if (matches.length === 0) {
     return {
       ok: false,
       code: 'PARAKEET_UNSUPPORTED_TARGET',
       message: unsupportedTargetMessage(normalizedPlatform, normalizedArch),
     };
+  }
+  let match;
+  if (normalizedPlatform === 'darwin' && normalizedArch === 'arm64') {
+    match = matches[0];
+  } else if (device === 'cpu') {
+    match = matches.find((target) => target.device === 'cpu') || matches[0];
+  } else {
+    match = matches.find((target) => target.device === 'cuda') || matches[0];
   }
   if (match.minimumOsMajor && osRelease != null && osRelease !== '') {
     const major = Number.parseInt(String(osRelease).split('.')[0], 10);
@@ -454,8 +557,11 @@ function unsupportedTargetMessage(platform, arch) {
   return `Parakeet is not available on ${platform || 'this'} ${arch || 'system'}.`;
 }
 
-function modelRelativeDir(revision) {
-  return path.posix.join('ai-addons/models/transcription/parakeet', String(revision || ''));
+function modelRelativeDir(revision, executionPrecision = EXECUTION_PRECISION) {
+  const suffix = executionPrecision === EXECUTION_PRECISION_INT8
+    ? `${String(revision || '')}-int8`
+    : String(revision || '');
+  return path.posix.join('ai-addons/models/transcription/parakeet', suffix);
 }
 
 function runtimeRelativeDir(adapterId, lockDigest) {
@@ -475,9 +581,10 @@ function getAdapterSpec(adapterId) {
     artifactRevision: lock.model.revision,
     runtimeLockId: lock.lockDigest,
     boundaryPolicy: BOUNDARY_POLICY,
-    executionPrecision: EXECUTION_PRECISION,
+    executionPrecision: lock.executionPrecision,
+    usesBundledOnnxRuntime: Boolean(lock.usesBundledOnnxRuntime),
     modelRepository: lock.model.repository,
-    modelRelativeDir: modelRelativeDir(lock.model.revision),
+    modelRelativeDir: modelRelativeDir(lock.model.revision, lock.executionPrecision),
     runtimeRelativeDir: runtimeRelativeDir(adapterId, lock.lockDigest),
     lock,
   });
@@ -489,9 +596,16 @@ module.exports = {
   ENGINE_PARAKEET,
   ENGINE_WHISPER,
   EXECUTION_PRECISION,
+  EXECUTION_PRECISION_INT8,
+  LEGACY_PARAKEET_MODEL_ID,
+  LEGACY_PARAKEET_MODEL_REVISIONS,
+  MLX_MODEL_FILES,
   MLX_MODEL_REVISION,
+  ONNX_INT8_MODEL_FILES,
+  ONNX_MODEL_FILES,
   ONNX_MODEL_REVISION,
   PARAKEET_MODEL_ID,
+  PARAKEET_SUPPORTED_LANGUAGES,
   TARGETS,
   VAD_REVISION,
   WHISPER_MANAGED_CUDA_ROOT,
@@ -504,5 +618,6 @@ module.exports = {
   loadLock,
   modelRelativeDir,
   resolveAdapterForTarget,
+  resolveAdaptersForTarget,
   runtimeRelativeDir,
 };

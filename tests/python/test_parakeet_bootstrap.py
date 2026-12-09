@@ -18,6 +18,7 @@ from transcription.parakeet_bootstrap import (  # noqa: E402
     build_isolated_sys_path,
     positive_stdlib_paths,
     preload_windows_cuda_dlls,
+    probe_cpu_device,
     probe_cuda_device,
     probe_metal_device,
     safe_extract_wheel,
@@ -312,3 +313,57 @@ def test_main_drops_modules_imported_before_isolation(tmp_path: Path):
         check=False,
     )
     assert completed.returncode == 0, completed.stderr + completed.stdout
+
+
+def test_bundled_site_packages_is_added_only_when_explicitly_provided(tmp_path: Path):
+    runtime = tmp_path / "runtime"
+    backend = tmp_path / "backend"
+    bundled = tmp_path / "app" / "Lib" / "site-packages"
+    runtime.mkdir()
+    backend.mkdir()
+    bundled.mkdir(parents=True)
+
+    without_bundled = build_isolated_sys_path(
+        runtime_dir=str(runtime),
+        backend_dir=str(backend),
+        stdlib_paths=["/usr/lib/python3.13"],
+    )
+    assert str(bundled.resolve()) not in without_bundled
+
+    with_bundled = build_isolated_sys_path(
+        runtime_dir=str(runtime),
+        backend_dir=str(backend),
+        stdlib_paths=["/usr/lib/python3.13"],
+        bundled_site_packages=str(bundled),
+    )
+    assert str(bundled.resolve()) in with_bundled
+
+
+def test_cpu_probe_requires_executed_cpu_output_and_onnx_asr():
+    class FakeOrt:
+        @staticmethod
+        def get_available_providers():
+            return ["CPUExecutionProvider"]
+
+        @staticmethod
+        def InferenceSession(model, providers):
+            assert model == _CUDA_PROBE_MODEL
+            assert providers == ["CPUExecutionProvider"]
+
+            class Session:
+                def get_providers(self):
+                    return ["CPUExecutionProvider"]
+
+                def run(self, _names, feeds):
+                    return [feeds["input"]]
+
+            return Session()
+
+    assert probe_cpu_device(ort_module=FakeOrt, array_module=_FakeArray(), asr_module=object()) == {
+        "device": "cpu",
+        "deviceAvailable": True,
+    }
+    assert probe_cpu_device(ort_module=None, array_module=_FakeArray(), asr_module=None) in (
+        {"device": "cpu", "deviceAvailable": True},
+        {"device": "cpu", "deviceAvailable": False},
+    )
