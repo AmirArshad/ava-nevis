@@ -51,7 +51,7 @@ No lint/typecheck/E2E npm target. Setup/native checks: README.md and docs/develo
 
 ## Working agreements
 
-- Work inline; delegate only when requested. Keep plans file-level; small fixes need a short inline plan. No automatic planning/review/TDD/handoff chain.
+- Default inline; delegate for independent high-context work or when requested. Keep plans file-level; skip plans for trivial fixes. No forced chains.
 - Preserve behavior before simplifying; extract behind stable interfaces and explicit platforms.
 - Iterate with focused tests; run `npm run test:all` before any PR and for cross-cutting, recorder, persistence, packaging or security changes. Instruction/docs/setup edits use their own checks. Use real types/bytes where fakes hide behavior.
 - Reuse passing evidence while code, deps and env are unchanged, including at commit/push. Inspect the final diff; repeat checks only for changed inputs or unresolved concerns. One lead owns full-suite/installer gates in parallel work.
@@ -63,7 +63,7 @@ No lint/typecheck/E2E npm target. Setup/native checks: README.md and docs/develo
 
 ## Skills index
 
-Load `.agents/skills/<name>/SKILL.md` once per match. Prefer repo adaptations to global duplicates. Explicit-only skills must not auto-run. Discovery grants no publish/discard/delegation permission.
+Load `.agents/skills/<name>/SKILL.md` once per match. Prefer repo adaptations to global duplicates. Explicit-only skills must not auto-run. Discovery grants no publish/discard permission.
 
 | Skill | Trigger |
 |---|---|

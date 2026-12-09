@@ -1,6 +1,6 @@
 ---
-description: Local AI add-ons — catalog, privacy, setup, and compute queue
-globs: src/ai-addon/**,src/main/*ai*.js,src/main/*gpu*.js,src/main/*summary*.js,src/main/*transcription*.js,src/main/history-qa-service.js,src/main/chat-thread-store.js,src/ai-addon*.js,src/summary-language-policy.js,backend/diarization/**,backend/summaries/**,backend/history_qa/**,backend/summary_process_tree.py,tests/js/ai-addon*.test.js,docs/development/LOCAL_AI_MODEL_CATALOG.md
+description: Local AI add-ons & model cache — catalog, privacy, setup, compute queue, and offline spawn policy
+globs: src/ai-addon/**,src/main.js,src/main/*ai*.js,src/main/*gpu*.js,src/main/*summary*.js,src/main/*transcription*.js,src/main/history-qa-service.js,src/main/chat-thread-store.js,src/main-process-helpers.js,src/main-process/transcription-*.js,src/ai-addon*.js,src/summary-language-policy.js,backend/transcription/**,backend/diarization/**,backend/summaries/**,backend/history_qa/**,backend/summary_process_tree.py,tests/js/ai-addon*.test.js,tests/js/main-process-helpers.test.js,tests/python/test_transcriber_helpers.py,docs/development/LOCAL_AI_MODEL_CATALOG.md
 alwaysApply: false
 ---
 

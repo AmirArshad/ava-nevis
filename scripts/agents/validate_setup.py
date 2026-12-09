@@ -9,7 +9,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPLICIT_SKILLS = {'grill-me', 'grill-with-docs', 'handoff', 'to-spec',
-                   'finishing-a-development-branch'}
+                   'finishing-a-development-branch',
+                   'security-best-practices', 'security-threat-model'}
 WORKFLOW_SKILLS = {'writing-plans', 'executing-plans', 'systematic-debugging',
                    'verification-before-completion', 'requesting-code-review',
                    'finishing-a-development-branch'}
@@ -49,13 +50,13 @@ def load_yaml(paths, *, frontmatter=False):
 
 def validate_context_budget(guide, skills):
     require(len(guide.encode('utf-8')) <= GUIDE_BYTE_LIMIT,
-            'AGENTS.md exceeds 8 KiB context budget')
+            'AGENTS.md exceeds 8 KiB instruction size guard')
     require(WORKFLOW_SKILLS <= skills.keys(), 'Missing core workflow skills')
     sizes = {name: len(skills[name].encode('utf-8')) for name in WORKFLOW_SKILLS}
     for name, size in sizes.items():
-        require(size <= WORKFLOW_BYTE_LIMIT, f'{name} exceeds 3 KiB context budget')
+        require(size <= WORKFLOW_BYTE_LIMIT, f'{name} exceeds 3 KiB instruction size guard')
     total = sum(sizes.values())
-    require(total <= WORKFLOW_TOTAL_BYTE_LIMIT, 'Workflow skills exceed 12 KiB combined context budget')
+    require(total <= WORKFLOW_TOTAL_BYTE_LIMIT, 'Workflow skills exceed 12 KiB combined instruction size guard')
     return total
 
 
@@ -107,12 +108,16 @@ def main():
     workflow_bytes = validate_context_budget(guide, {p.parent.name: p.read_text(encoding='utf-8') for p in skills})
     require((ROOT / 'CLAUDE.md').read_text() == '@AGENTS.md\n', 'Non-thin Claude adapter')
     require('instructions' not in json.loads((ROOT / 'opencode.json').read_text()), 'Unconditional OpenCode instructions')
-    for p in (ROOT / '.cursor/rules').glob('*.mdc'):
+    rule_targets = {}
+    for p in sorted((ROOT / '.cursor/rules').glob('*.mdc')):
         text = p.read_text()
         require('alwaysApply: false' in text and re.search(r'^globs: .+', text, re.M), f'Unscoped rule: {p}')
         body = text.split('---', 2)[2].strip()
         require(re.fullmatch(r'Read `[^`]+` before changing matching files\.', body), f'Non-pointer rule: {p}')
-        require((ROOT / body.split('`')[1]).is_file(), f'Dangling rule pointer: {p}')
+        target = body.split('`')[1]
+        require((ROOT / target).is_file(), f'Dangling rule pointer: {p}')
+        require(target not in rule_targets, f'Duplicate Cursor rule target {target}: {rule_targets.get(target)} and {p.name}')
+        rule_targets[target] = p.name
     for path in re.findall(r'`([^`]+)`', guide):
         if path.startswith(('docs/', 'tests/', 'src/', 'backend/', 'build/')) and not any(c in path for c in '*<> '):
             require((ROOT / path).exists(), f'Dangling root path: {path}')

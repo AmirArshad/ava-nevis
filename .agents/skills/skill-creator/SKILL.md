@@ -218,12 +218,12 @@ Skill creation involves these steps:
 
 1. Understand the skill with concrete examples
 2. Plan reusable skill contents (scripts, references, assets)
-3. Initialize the skill (run init_skill.py)
+3. Initialize the skill (run `init_skill.py` if scaffolding a new multi-resource skill)
 4. Edit the skill (implement resources and write SKILL.md)
-5. Validate the skill (run quick_validate.py)
+5. Validate the skill (`python3 scripts/agents/validate_setup.py`)
 6. Iterate based on real usage
 
-Follow these steps in order, skipping only if there is a clear reason why they are not applicable.
+Skip steps that do not apply (for example, initialization when editing an existing skill or creating a simple markdown-only skill).
 
 ### Skill Naming
 
@@ -280,7 +280,7 @@ At this point, it is time to actually create the skill.
 
 Skip this step only if the skill being developed already exists. In this case, continue to the next step.
 
-When creating a new skill from scratch, always run the `init_skill.py` script. The script conveniently generates a new template skill directory that automatically includes everything a skill requires, making the skill creation process much more efficient and reliable.
+When creating a new skill with scripts, references, or assets from scratch, `init_skill.py` can generate the directory skeleton and `agents/openai.yaml` boilerplate:
 
 Usage:
 
@@ -328,7 +328,7 @@ If you used `--examples`, delete any placeholder files that are not needed for t
 
 #### Update SKILL.md
 
-**Writing Guidelines:** Always use imperative/infinitive form.
+**Writing Guidelines:** Prefer concise imperative/infinitive form.
 
 ##### Frontmatter
 
@@ -359,7 +359,7 @@ the existing npm-installed YAML parser:
 python3 scripts/agents/validate_setup.py
 ```
 
-Use `py -3.11` on Windows. The bundled `scripts/quick_validate.py` is a generic
+Use `py -3.13` on Windows. The bundled `scripts/quick_validate.py` is a generic
 upstream helper for standalone skills; it does not support this repo's manual
 invocation metadata. Do not install extra parsers or remove supported fields to
 satisfy that helper. Fix reported repository validation issues and rerun the

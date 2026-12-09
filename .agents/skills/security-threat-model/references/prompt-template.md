@@ -115,7 +115,7 @@ In-scope code locations (if known):
 # Task
 Construct a repo-centric threat model that helps AppSec engineers understand the most important security risks and where to focus manual review.
 
-You MUST follow this process and reflect outputs in the final document:
+Follow this process and reflect outputs in the final document:
 
 ## Process
 1) Repo discovery (evidence collection)
@@ -166,11 +166,10 @@ You MUST follow this process and reflect outputs in the final document:
      * Overall priority: critical/high/medium/low (based on likelihood x impact, adjusted for existing controls)
    - Explicitly state which assumptions most affect risk.
 
-7) Validate assumptions and service context with the user (required before final report)
+7) Resolve material assumptions and service context
    - Summarize key assumptions that materially affect scope or risk ranking.
-   - Ask 1 to 3 targeted questions to resolve missing service meta-context (service owner/environment, scale/users, deployment model, authn/authz, internet exposure, data sensitivity, multi-tenancy).
-   - Pause and wait for user feedback before producing the final report.
-   - If the user cannot answer, proceed with explicit assumptions and mark any conditional conclusions.
+   - Ask 1 to 3 targeted questions only when missing service meta-context (service owner/environment, scale/users, deployment model, authn/authz, internet exposure, data sensitivity, multi-tenancy) would materially change scope or ranking and cannot be usefully represented as conditional findings.
+   - Otherwise proceed directly to the final report with explicit assumptions, their effect on priority, and open questions. Do not insert a mandatory feedback pause into an already authorized report.
 
 8) Mitigations and recommendations
    - For each high/critical threat:
@@ -192,10 +191,7 @@ You MUST follow this process and reflect outputs in the final document:
      * assumptions and open questions
 
 ## Required output format (exact)
-Before producing the final Markdown report, first provide an assumption-validation check-in:
-- List the key assumptions in 3 to 6 bullets.
-- Ask 1 to 3 targeted context questions.
-- Wait for the user response, then produce the final report below using the clarified context.
+If material context is missing and cannot be usefully handled via conditional findings, ask 1 to 3 targeted questions first while continuing independent analysis; otherwise emit the final Markdown report directly with explicit assumptions and open questions.
 
 Produce valid Markdown with these sections in this order:
 

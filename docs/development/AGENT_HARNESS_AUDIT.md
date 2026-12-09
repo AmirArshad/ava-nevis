@@ -37,3 +37,19 @@ Compare completion/correctness first, then work repeated without changed inputs,
 These are instruction-only changes. No application suite, installer, audio/GPU test or native platform acceptance is claimed. No controlled task-level quality, cost or time improvement has yet been measured. Existing sessions may retain old instructions; no personal/global settings were changed.
 
 See the [implementation plan](../superpowers/plans/2026-12-08-agent-harness-audit.md) for file scope and acceptance criteria.
+
+## Follow-up audit — 2026-12-09
+
+A second full-repo audit across all 18 skills, helper docs, `AGENTS.md`, `.cursor/rules/*.mdc`, and `scripts/agents/validate_setup.py` caught remaining friction left over from upstream skills and the Dec 8 pass:
+
+| Surface | Observed issue | Implemented response |
+|---|---|---|
+| `security-threat-model/references/prompt-template.md` | Still mandated the pre-report feedback pause and `MUST` booster removed from `SKILL.md` in `afe869a`. | Aligned template process and output format with `SKILL.md` (ask only for material missing context; otherwise emit report with explicit assumptions). |
+| `grill-me`, `grill-with-docs`, `to-spec` | Broken references to nonexistent `/grilling`, `/domain-modeling`, and `/setup-matt-pocock-skills`; `to-spec` hardcoded unauthorized tracker publish, `ready-for-agent`, and `LONG`/`NOT` boosters. | Replaced broken stubs with concise self-contained interview instructions; made `to-spec` seam checks conditional, required explicit authorization before publishing, and removed boosters. |
+| `security-best-practices` & `security-threat-model` | Listed as explicit-only in `AGENTS.md` without `disable-model-invocation` or Codex `allow_implicit_invocation: false`; `security-best-practices` had boosters, contradictory passive mode, and a report-then-wait stall. | Enforced explicit-only invocation in frontmatter, `agents/openai.yaml`, `validate_setup.py`, and `.agents/README.md`; removed passive mode, boosters, and stall on authorized fixes. |
+| `frontend-design` | Loaded ~235 lines of optional marketing-site rules and a duplicate pre-delivery checklist on every Electron UI edit. | Offloaded website aesthetics to on-demand `references/website-design-ideas.md` without the redundant checklist; kept Electron product-UI guidance in `SKILL.md`. |
+| `requesting-code-review/code-reviewer.md`, `writing-plans/plan-document-reviewer-prompt.md`, `systematic-debugging/*.md` | Persona filler, generic 22-bullet checklist, `## Critical Rules`, mandatory praise, `Dispatch after:` auto-review cue, redundant `dot` diagrams, and over-broad `EVERY layer` / `NEVER fix just the symptom` boosters. | Scoped reviewer template to AvaNevis contracts and `[TEST_EVIDENCE]`; marked plan reviewer optional; removed redundant `dot` diagrams and calibrated debugging/defense-in-depth helpers to real boundaries. |
+| `skill-creator`, `handoff`, `update-release-website` | Outdated `py -3.11` and `quick_validate.py` contradiction in `skill-creator`; minor over-prescription in `handoff` and `update-release-website`. | Updated to `py -3.13` and `validate_setup.py`; softened optional steps and scoped website review to affected surfaces. |
+| `AGENTS.md`, `.cursor/rules/*.mdc`, `validate_setup.py` | Blanket `"delegate only when requested"` rule; 4-rule Cursor fan-out on `src/renderer/**` and duplicate contract pointers; `"context budget"` error wording in validator. | Recalibrated sub-agent and trivial-plan wording in `AGENTS.md`; merged duplicate Cursor rules (`renderer-patterns` into `electron-ipc`, `transcription-model-cache` into `local-ai-addons`), narrowed `frontend-design-skill` and `meeting-metadata` globs, added duplicate-target check, and renamed validator messages to `"instruction size guard"`. |
+
+`opencode.json` (`"task": "ask"`) and archival files in `systematic-debugging/` were left untouched as non-destructive defaults.

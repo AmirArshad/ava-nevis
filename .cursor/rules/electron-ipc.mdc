@@ -1,6 +1,6 @@
 ---
-description: Electron IPC — keep main, preload, and renderer in sync
-globs: src/main.js,src/main/**/*.js,src/preload.js,src/renderer/**,src/main-process-helpers.js,src/main-process/**/*.js,src/ai-addon*.js
+description: Electron IPC & renderer — keep main, preload, renderer helpers, and regression tests in sync
+globs: src/main.js,src/main/**/*.js,src/preload.js,src/renderer/**,src/main-process-helpers.js,src/main-process/**/*.js,src/ai-addon*.js,tests/js/*-helpers.test.js,tests/js/summary-model-library-renderer.test.js
 alwaysApply: false
 ---
 

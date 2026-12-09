@@ -31,7 +31,7 @@ class ContextBudgetTests(unittest.TestCase):
         self.skills = dict.fromkeys(setup.WORKFLOW_SKILLS, 'x' * 2048)
         self.assertEqual(setup.validate_context_budget('', self.skills), setup.WORKFLOW_TOTAL_BYTE_LIMIT)
         self.skills['writing-plans'] += 'x'
-        with self.assertRaisesRegex(ValueError, 'combined context budget'):
+        with self.assertRaisesRegex(ValueError, 'combined instruction size guard'):
             setup.validate_context_budget('', self.skills)
 
     def test_missing_workflow_cannot_evade_budget(self):

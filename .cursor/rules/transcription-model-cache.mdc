@@ -1,7 +1,0 @@
----
-description: Whisper cache locations, completeness checks, and offline spawn policy
-globs: src/main-process-helpers.js,src/main-process/transcription-*.js,src/main.js,src/main/transcription-service.js,backend/transcription/**,tests/js/main-process-helpers.test.js,tests/python/test_transcriber_helpers.py
-alwaysApply: false
----
-
-Read `docs/development/contracts/local-ai.md` before changing matching files.

@@ -1,6 +1,6 @@
 ---
 description: Load the official frontend-design skill before visual changes to AvaNevis renderer surfaces.
-globs: src/renderer/**
+globs: src/renderer/**/*.html,src/renderer/**/*.css,src/renderer/app.js
 alwaysApply: false
 ---
 

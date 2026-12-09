@@ -4,7 +4,7 @@
 
 When you fix a bug caused by invalid data, adding validation at one place feels sufficient. But that single check can be bypassed by different code paths, refactoring, or mocks.
 
-**Core principle:** Validate at EVERY layer data passes through. Make the bug structurally impossible.
+**Core principle:** When invalid data crosses real trust or process boundaries (e.g., renderer/preload/main/Python IPC or destructive filesystem operations), validate at the boundaries where a bypass would cause harm.
 
 ## Why Multiple Layers
 
@@ -69,8 +69,8 @@ async function gitInit(directory: string) {
 }
 ```
 
-### Layer 4: Debug Instrumentation
-**Purpose:** Capture context for forensics
+### Layer 4: Debug Instrumentation (Optional / Temporary)
+**Purpose:** Capture context for forensics during diagnosis or around high-risk operations (remove temporary traces once fixed, and never log secrets, tokens, or user recordings)
 
 ```typescript
 async function gitInit(directory: string) {
@@ -86,12 +86,12 @@ async function gitInit(directory: string) {
 
 ## Applying the Pattern
 
-When you find a bug:
+When you find a bug where invalid data crosses multiple trust boundaries:
 
-1. **Trace the data flow** - Where does bad value originate? Where used?
-2. **Map all checkpoints** - List every point data passes through
-3. **Add validation at each layer** - Entry, business, environment, debug
-4. **Test each layer** - Try to bypass layer 1, verify layer 2 catches it
+1. **Trace the data flow** - Where does the bad value originate and where can it cause harm?
+2. **Identify real boundaries** - Entry/IPC boundary, core invariant, environment/destructive-op guard (skip redundant checks on trusted internal helpers).
+3. **Add targeted guards** - Validate at the boundaries where a bypass is plausible.
+4. **Test the boundary guards** - Verify downstream guards still protect if an upstream caller is bypassed.
 
 ## Example from Session
 
@@ -119,4 +119,4 @@ All four layers were necessary. During testing, each layer caught bugs the other
 - Edge cases on different platforms needed environment guards
 - Debug logging identified structural misuse
 
-**Don't stop at one validation point.** Add checks at every layer.
+When a single entry check can be bypassed by alternate callers or mocks, add targeted guards at the real trust boundaries rather than repeating checks on every internal helper.
