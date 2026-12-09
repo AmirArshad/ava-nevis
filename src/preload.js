@@ -172,6 +172,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getSystemInfo: () => ipcRenderer.invoke('get-system-info'),
   openLegalNotices: () => ipcRenderer.invoke('open-legal-notices'),
 
+  // Local storage & data export
+  getStorageUsage: () => ipcRenderer.invoke('get-storage-usage'),
+  openDataFolder: () => ipcRenderer.invoke('open-data-folder'),
+  clearTransientCaches: () => ipcRenderer.invoke('clear-transient-caches'),
+  exportUserDataZip: (options = {}) => ipcRenderer.invoke('export-user-data-zip', options),
+  cancelDataExport: () => ipcRenderer.invoke('cancel-data-export'),
+
   // Platform detection
   getPlatform: () => ipcRenderer.invoke('get-platform'),
   getArch: () => ipcRenderer.invoke('get-arch'),
@@ -239,4 +246,5 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onRecordingFailed: (callback) => addListener('recording-failed', callback),
   onRecordingRecoveryStateChanged: (callback) => addListener('recording-recovery-state-changed', callback),
   onUpdateStateChanged: (callback) => addListener('update-state-changed', callback),
+  onDataExportProgress: (callback) => addListener('data-export-progress', callback),
 });

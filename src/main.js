@@ -82,6 +82,7 @@ const {
 const { signalProcessTree, signalOwnedProcessGroup } = require('./main-process/quit-lifecycle-helpers');
 const { resolveDistributionMode } = require('./main/distribution-mode');
 const { createUpdaterService } = require('./main/updater-service');
+const { createStorageExportService } = require('./main/storage-export-service');
 const {
   checkAiAddonSetupStatus,
   cleanupLegacyDiarizationArtifacts,
@@ -1177,6 +1178,36 @@ updaterService = createUpdaterService({
   },
 });
 updaterService.registerIpcHandlers(ipcMain, assertTrustedRendererSender);
+
+const storageExportService = createStorageExportService({
+  app,
+  path,
+  fs,
+  os,
+  dialog,
+  BrowserWindow,
+  shell,
+  sendToRenderer,
+  assertTrustedRendererSender,
+  hasActiveDownloadsOrCompute: () => {
+    const recorderState = recorderService && typeof recorderService.getQuitInterceptInputs === 'function'
+      ? recorderService.getQuitInterceptInputs()
+      : null;
+    const isRecorderActive = Boolean(recorderState && (
+      recorderState.hasRecordingProcess || recorderState.stopInProgress || recorderState.cancelInProgress
+    ));
+    const hasBusyTranscription = Boolean(
+      transcriptionService && (
+        (typeof transcriptionService.getBusyTranscriptionJobCount === 'function'
+          && transcriptionService.getBusyTranscriptionJobCount() > 0)
+        || (typeof transcriptionService.hasActiveDownloadsOrSetup === 'function'
+          && transcriptionService.hasActiveDownloadsOrSetup())
+      ),
+    );
+    return isRecorderActive || hasBusyTranscription || hasInFlightAiWork();
+  },
+});
+storageExportService.registerIpcHandlers(ipcMain);
 
 function getBackendModuleArgs(moduleName, extraArgs = []) {
   return buildPythonModuleArgs(moduleName, extraArgs);

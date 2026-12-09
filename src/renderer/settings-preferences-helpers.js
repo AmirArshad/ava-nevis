@@ -1,0 +1,246 @@
+(function initSettingsPreferencesHelpers(root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+    return;
+  }
+
+  root.settingsPreferencesHelpers = factory();
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildSettingsPreferencesHelpers() {
+  'use strict';
+
+  const VALID_CAPTURE_MODES = Object.freeze([
+    'mic-and-desktop',
+    'mic-only',
+    'desktop-only',
+  ]);
+
+  const VALID_DEFAULT_EXPORT_FORMATS = Object.freeze([
+    'md',
+    'txt',
+    'json',
+    'srt',
+    'vtt',
+  ]);
+
+  const VALID_WHISPER_MODELS = Object.freeze([
+    'small',
+    'medium',
+    'large-v3',
+  ]);
+
+  const DEFAULT_SETTINGS_PREFERENCES = Object.freeze({
+    defaultCaptureMode: 'mic-and-desktop',
+    language: 'en',
+    model: 'small',
+    defaultExportFormat: 'md',
+    exportIncludeTimestamps: true,
+    exportIncludeSpeakers: true,
+  });
+
+  const SENSITIVE_OR_PATH_KEY_RE = /(?:token|secret|password|passwd|credential|auth|apikey|api_key|path|dir|directory|folder|filepath|file_path|filename|file_name|home|appdata|userdata)/i;
+
+  function normalizeCaptureModePreference(value) {
+    const normalized = String(value == null ? '' : value).trim().toLowerCase();
+    if (normalized === 'mic+desktop' || normalized === 'mic_and_desktop') {
+      return 'mic-and-desktop';
+    }
+    if (VALID_CAPTURE_MODES.includes(normalized)) {
+      return normalized;
+    }
+    return DEFAULT_SETTINGS_PREFERENCES.defaultCaptureMode;
+  }
+
+  function normalizeExportFormatPreference(value) {
+    const normalized = String(value == null ? '' : value).trim().toLowerCase().replace(/^\./, '');
+    if (VALID_DEFAULT_EXPORT_FORMATS.includes(normalized)) {
+      return normalized;
+    }
+    return DEFAULT_SETTINGS_PREFERENCES.defaultExportFormat;
+  }
+
+  function normalizeModelPreference(value) {
+    const normalized = String(value == null ? '' : value).trim().toLowerCase();
+    if (VALID_WHISPER_MODELS.includes(normalized)) {
+      return normalized;
+    }
+    if (normalized === 'large') {
+      return 'large-v3';
+    }
+    return DEFAULT_SETTINGS_PREFERENCES.model;
+  }
+
+  function normalizeLanguagePreference(value) {
+    const normalized = String(value == null ? '' : value).trim().toLowerCase();
+    return normalized || DEFAULT_SETTINGS_PREFERENCES.language;
+  }
+
+  function normalizeBooleanPreference(value, fallback) {
+    if (typeof value === 'boolean') {
+      return value;
+    }
+    return fallback;
+  }
+
+  function normalizeSettingsPreferences(raw) {
+    const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const whisperSource = source.whisper && typeof source.whisper === 'object' ? source.whisper : null;
+
+    const rawLanguage = source.language != null
+      ? source.language
+      : (whisperSource && whisperSource.language != null ? whisperSource.language : DEFAULT_SETTINGS_PREFERENCES.language);
+
+    const rawModel = source.model != null
+      ? source.model
+      : (source.modelSize != null
+        ? source.modelSize
+        : (whisperSource && whisperSource.modelSize != null ? whisperSource.modelSize : DEFAULT_SETTINGS_PREFERENCES.model));
+
+    return {
+      ...source,
+      defaultCaptureMode: normalizeCaptureModePreference(source.defaultCaptureMode),
+      language: normalizeLanguagePreference(rawLanguage),
+      model: normalizeModelPreference(rawModel),
+      defaultExportFormat: normalizeExportFormatPreference(source.defaultExportFormat),
+      exportIncludeTimestamps: normalizeBooleanPreference(
+        source.exportIncludeTimestamps,
+        DEFAULT_SETTINGS_PREFERENCES.exportIncludeTimestamps,
+      ),
+      exportIncludeSpeakers: normalizeBooleanPreference(
+        source.exportIncludeSpeakers,
+        DEFAULT_SETTINGS_PREFERENCES.exportIncludeSpeakers,
+      ),
+    };
+  }
+
+  function stripSensitiveAndPathFields(value, depth = 0) {
+    if (depth > 6 || value == null) {
+      return value;
+    }
+    if (Array.isArray(value)) {
+      return value
+        .map((item) => stripSensitiveAndPathFields(item, depth + 1))
+        .filter((item) => item !== undefined);
+    }
+    if (typeof value !== 'object') {
+      return value;
+    }
+    const clean = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (SENSITIVE_OR_PATH_KEY_RE.test(key)) {
+        continue;
+      }
+      if (entry === undefined) {
+        continue;
+      }
+      const cleanedEntry = stripSensitiveAndPathFields(entry, depth + 1);
+      if (cleanedEntry !== undefined) {
+        clean[key] = cleanedEntry;
+      }
+    }
+    return clean;
+  }
+
+  function buildPortableSettingsSnapshot(rawSettings) {
+    const normalized = normalizeSettingsPreferences(rawSettings);
+    const cleaned = stripSensitiveAndPathFields(normalized);
+    // Strip machine-local audio device IDs as well; keep portable user preferences.
+    delete cleaned.micId;
+    delete cleaned.desktopId;
+    return {
+      ...cleaned,
+      defaultCaptureMode: normalized.defaultCaptureMode,
+      language: normalized.language,
+      model: normalized.model,
+      defaultExportFormat: normalized.defaultExportFormat,
+      exportIncludeTimestamps: normalized.exportIncludeTimestamps,
+      exportIncludeSpeakers: normalized.exportIncludeSpeakers,
+    };
+  }
+
+  function formatStorageBytes(bytes) {
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value <= 0) {
+      return '0 B';
+    }
+    const kb = 1024;
+    const mb = kb * 1024;
+    const gb = mb * 1024;
+    const tb = gb * 1024;
+    if (value < kb) {
+      return `${Math.round(value)} B`;
+    }
+    if (value < mb) {
+      return `${(value / kb).toFixed(1)} KB`;
+    }
+    if (value < gb) {
+      return `${(value / mb).toFixed(1)} MB`;
+    }
+    if (value < tb) {
+      return `${(value / gb).toFixed(2)} GB`;
+    }
+    return `${(value / tb).toFixed(2)} TB`;
+  }
+
+  function readUsageBytes(entry) {
+    if (typeof entry === 'number') {
+      return Number.isFinite(entry) && entry > 0 ? entry : 0;
+    }
+    if (entry && typeof entry === 'object' && entry.bytes != null) {
+      const value = Number(entry.bytes);
+      return Number.isFinite(value) && value > 0 ? value : 0;
+    }
+    return 0;
+  }
+
+  function buildStorageBreakdownRows(usage) {
+    const source = usage && typeof usage === 'object' ? usage : {};
+    const definitions = [
+      {
+        id: 'recordings',
+        label: 'Recordings',
+        description: 'Saved audio, transcripts, summaries, and speaker metadata',
+      },
+      {
+        id: 'chat',
+        label: 'Chat history',
+        description: 'Local Chat conversations and citations',
+      },
+      {
+        id: 'searchIndex',
+        label: 'Search index',
+        description: 'Local full-text search database (rebuilt automatically)',
+      },
+      {
+        id: 'aiModels',
+        label: 'AI models & runtimes',
+        description: 'Downloaded Whisper, Parakeet, Speaker ID, and Summaries & Chat models',
+      },
+      {
+        id: 'transientCaches',
+        label: 'Transient caches',
+        description: 'Temporary files and staging caches safe to clear',
+      },
+    ];
+
+    return definitions.map((def) => {
+      const bytes = readUsageBytes(source[def.id]);
+      return {
+        id: def.id,
+        label: def.label,
+        description: def.description,
+        bytes,
+        formattedBytes: formatStorageBytes(bytes),
+      };
+    });
+  }
+
+  return {
+    VALID_CAPTURE_MODES,
+    VALID_DEFAULT_EXPORT_FORMATS,
+    DEFAULT_SETTINGS_PREFERENCES,
+    normalizeSettingsPreferences,
+    buildPortableSettingsSnapshot,
+    formatStorageBytes,
+    buildStorageBreakdownRows,
+  };
+}));

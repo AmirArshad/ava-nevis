@@ -1,0 +1,151 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  VALID_CAPTURE_MODES,
+  VALID_DEFAULT_EXPORT_FORMATS,
+  DEFAULT_SETTINGS_PREFERENCES,
+  normalizeSettingsPreferences,
+  buildPortableSettingsSnapshot,
+  formatStorageBytes,
+  buildStorageBreakdownRows,
+} = require('../../src/renderer/settings-preferences-helpers');
+
+test('exports expected capture modes, export formats, and defaults', () => {
+  assert.deepEqual(VALID_CAPTURE_MODES, ['mic-and-desktop', 'mic-only', 'desktop-only']);
+  assert.deepEqual(VALID_DEFAULT_EXPORT_FORMATS, ['md', 'txt', 'json', 'srt', 'vtt']);
+  assert.deepEqual(DEFAULT_SETTINGS_PREFERENCES, {
+    defaultCaptureMode: 'mic-and-desktop',
+    language: 'en',
+    model: 'small',
+    defaultExportFormat: 'md',
+    exportIncludeTimestamps: true,
+    exportIncludeSpeakers: true,
+  });
+});
+
+test('normalizeSettingsPreferences fills defaults and preserves unrelated keys', () => {
+  const normalized = normalizeSettingsPreferences({
+    hasRecordedBefore: true,
+    summaryProfile: 'detailed',
+    activeEngine: 'whisper',
+    whisper: { language: 'fr', modelSize: 'medium' },
+    defaultCaptureMode: 'mic-only',
+    defaultExportFormat: 'SRT',
+    exportIncludeTimestamps: false,
+    exportIncludeSpeakers: false,
+  });
+
+  assert.equal(normalized.defaultCaptureMode, 'mic-only');
+  assert.equal(normalized.language, 'fr');
+  assert.equal(normalized.model, 'medium');
+  assert.equal(normalized.defaultExportFormat, 'srt');
+  assert.equal(normalized.exportIncludeTimestamps, false);
+  assert.equal(normalized.exportIncludeSpeakers, false);
+  assert.equal(normalized.hasRecordedBefore, true);
+  assert.equal(normalized.summaryProfile, 'detailed');
+  assert.deepEqual(normalized.whisper, { language: 'fr', modelSize: 'medium' });
+});
+
+test('normalizeSettingsPreferences falls back safely on invalid values', () => {
+  const normalized = normalizeSettingsPreferences({
+    defaultCaptureMode: 'unknown-mode',
+    language: '   ',
+    model: 'tiny',
+    defaultExportFormat: 'docx',
+    exportIncludeTimestamps: 'yes',
+    exportIncludeSpeakers: null,
+  });
+
+  assert.equal(normalized.defaultCaptureMode, 'mic-and-desktop');
+  assert.equal(normalized.language, 'en');
+  assert.equal(normalized.model, 'small');
+  assert.equal(normalized.defaultExportFormat, 'md');
+  assert.equal(normalized.exportIncludeTimestamps, true);
+  assert.equal(normalized.exportIncludeSpeakers, true);
+});
+
+test('normalizeSettingsPreferences normalizes mic+desktop alias and large model', () => {
+  const normalized = normalizeSettingsPreferences({
+    defaultCaptureMode: 'mic+desktop',
+    model: 'large',
+    defaultExportFormat: '.vtt',
+  });
+
+  assert.equal(normalized.defaultCaptureMode, 'mic-and-desktop');
+  assert.equal(normalized.model, 'large-v3');
+  assert.equal(normalized.defaultExportFormat, 'vtt');
+
+  assert.equal(normalizeSettingsPreferences({ defaultExportFormat: 'JSON' }).defaultExportFormat, 'json');
+  assert.equal(normalizeSettingsPreferences({ defaultExportFormat: '.json' }).defaultExportFormat, 'json');
+});
+
+test('buildPortableSettingsSnapshot strips secrets, tokens, paths, and local device IDs', () => {
+  const snapshot = buildPortableSettingsSnapshot({
+    defaultCaptureMode: 'desktop-only',
+    language: 'de',
+    model: 'large-v3',
+    defaultExportFormat: 'txt',
+    exportIncludeTimestamps: false,
+    exportIncludeSpeakers: true,
+    summaryProfile: 'concise',
+    micId: 'alsa_input.pci-0000',
+    desktopId: 'alsa_output.pci-0000.monitor',
+    hfToken: 'hf_secret_123',
+    apiSecret: 'top-secret',
+    dataDir: '/Users/alice/Library/Application Support/AvaNevis',
+    exportPath: '/tmp/out.zip',
+    nested: {
+      safeFlag: true,
+      accessToken: 'abc',
+      cacheFolder: '/var/tmp',
+    },
+  });
+
+  assert.equal(snapshot.defaultCaptureMode, 'desktop-only');
+  assert.equal(snapshot.language, 'de');
+  assert.equal(snapshot.model, 'large-v3');
+  assert.equal(snapshot.defaultExportFormat, 'txt');
+  assert.equal(snapshot.exportIncludeTimestamps, false);
+  assert.equal(snapshot.exportIncludeSpeakers, true);
+  assert.equal(snapshot.summaryProfile, 'concise');
+  assert.equal(snapshot.micId, undefined);
+  assert.equal(snapshot.desktopId, undefined);
+  assert.equal(snapshot.hfToken, undefined);
+  assert.equal(snapshot.apiSecret, undefined);
+  assert.equal(snapshot.dataDir, undefined);
+  assert.equal(snapshot.exportPath, undefined);
+  assert.deepEqual(snapshot.nested, { safeFlag: true });
+});
+
+test('formatStorageBytes formats bytes across units accurately', () => {
+  assert.equal(formatStorageBytes(0), '0 B');
+  assert.equal(formatStorageBytes(-10), '0 B');
+  assert.equal(formatStorageBytes(Number.NaN), '0 B');
+  assert.equal(formatStorageBytes(512), '512 B');
+  assert.equal(formatStorageBytes(Math.round(12.4 * 1024)), '12.4 KB');
+  assert.equal(formatStorageBytes(Math.round(340.2 * 1024 * 1024)), '340.2 MB');
+  assert.equal(formatStorageBytes(Math.round(2.15 * 1024 * 1024 * 1024)), '2.15 GB');
+});
+
+test('buildStorageBreakdownRows builds structured display rows for all categories', () => {
+  const rows = buildStorageBreakdownRows({
+    recordings: 1024 * 1024 * 50,
+    chat: 1024 * 24,
+    searchIndex: 1024 * 512,
+    aiModels: 1024 * 1024 * 1024 * 2,
+    transientCaches: 0,
+  });
+
+  assert.equal(rows.length, 5);
+  assert.deepEqual(
+    rows.map((r) => [r.id, r.label, r.formattedBytes]),
+    [
+      ['recordings', 'Recordings', '50.0 MB'],
+      ['chat', 'Chat history', '24.0 KB'],
+      ['searchIndex', 'Search index', '512.0 KB'],
+      ['aiModels', 'AI models & runtimes', '2.00 GB'],
+      ['transientCaches', 'Transient caches', '0 B'],
+    ],
+  );
+});

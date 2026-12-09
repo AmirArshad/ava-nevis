@@ -7838,4 +7838,250 @@ button.history-transcript-timestamp:focus-visible {
   .summary-library-model {
     transition: none;
   }
+
+  .mic-preflight-meter-fill {
+    transition: none;
+  }
+}
+
+/* ============================================================================
+   v0.5.0 — Mic preflight, Search shortcut hint, GPU links, Settings & ZIP export
+   ============================================================================ */
+
+.mic-select-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mic-select-row .device-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mic-preflight-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.mic-preflight-btn.is-active {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.mic-preflight-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.mic-preflight-status[hidden] {
+  display: none;
+}
+
+.mic-preflight-meter {
+  width: 72px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--surface-4);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.mic-preflight-meter-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  transition: width 80ms linear, background-color 150ms var(--ease-out);
+}
+
+.mic-preflight-status[data-state="detected"] {
+  border-color: rgba(101, 173, 138, 0.45);
+  color: var(--emerald);
+}
+
+.mic-preflight-status[data-state="detected"] .mic-preflight-meter-fill {
+  background: var(--emerald);
+}
+
+.mic-preflight-status[data-state="silent"] {
+  border-color: rgba(210, 168, 92, 0.45);
+  color: var(--amber);
+}
+
+.mic-preflight-status[data-state="silent"] .mic-preflight-meter-fill {
+  background: var(--amber);
+}
+
+.mic-preflight-status[data-state="error"] {
+  border-color: rgba(223, 107, 107, 0.45);
+  color: var(--crimson);
+}
+
+.mic-preflight-status[data-state="error"] .mic-preflight-meter-fill {
+  background: var(--crimson);
+}
+
+.mic-preflight-text {
+  min-width: 0;
+  line-height: 1.35;
+}
+
+/* History search shortcut hint badge */
+.sidebar-search input#meeting-search {
+  padding-right: 54px;
+}
+
+.sidebar-search .search-shortcut-hint {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 1px 5px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--hairline);
+  background: var(--surface-3);
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.4;
+  pointer-events: none;
+  user-select: none;
+}
+
+.sidebar-search:focus-within .search-shortcut-hint {
+  opacity: 0.45;
+}
+
+/* Direct-mode & inline AI add-on GPU guidance links */
+.direct-gpu-guidance {
+  margin-top: 12px;
+  margin-bottom: 12px;
+}
+
+.inline-gpu-guidance {
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hairline);
+  border-left: 2px solid var(--amber);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inline-gpu-guidance[hidden] {
+  display: none;
+}
+
+.inline-gpu-guidance-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.inline-gpu-guidance-body {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.recording-speaker-banner-links {
+  margin-top: 4px;
+}
+
+/* Settings inline preference grids & checkboxes */
+.settings-inline-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.whisper-defaults-grid {
+  margin-top: 10px;
+  margin-bottom: 10px;
+}
+
+.settings-checkbox-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* Storage & Data settings */
+.storage-usage-list {
+  margin-top: 12px;
+  margin-bottom: 12px;
+}
+
+.storage-usage-total-row {
+  border-top: 1px solid var(--hairline);
+  padding-top: 8px;
+  margin-top: 4px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.storage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.storage-action-status {
+  margin-top: 8px;
+  margin-bottom: 0;
+}
+
+.storage-action-status[hidden] {
+  display: none;
+}
+
+/* ZIP64 Export Privacy Warning Modal */
+.data-export-zip-modal-content {
+  max-width: 480px;
+}
+
+.data-export-warning-box {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(210, 168, 92, 0.45);
+  border-left: 3px solid var(--amber);
+  background: var(--amber-soft);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+
+.data-export-warning-box p {
+  margin: 0;
+}
+
+.data-export-scope-note {
+  margin-bottom: 12px;
+  line-height: 1.55;
+}
+
+.data-export-progress {
+  margin-top: 12px;
+}
+
+.data-export-progress[hidden] {
+  display: none;
 }

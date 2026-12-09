@@ -7,10 +7,12 @@ const path = require('node:path');
 
 const {
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
+  buildAiAddonGpuGuidance,
   formatBytesCompact,
   formatEtaDuration,
   formatTransferStats,
   formatWhisperDownloadProgress,
+  getAiAddonPrerequisitePrompt,
   getAiAddonRemoveButtonLabel,
   getAiAddonValidateButtonLabel,
   getDiarizationDownloadConsentMessage,
@@ -25,6 +27,7 @@ const {
   resolveDiarizationSetupSource,
   resolveSelectedDiarizationEngine,
 } = require('../../src/renderer/ai-addon-ui-helpers');
+const { isTrustedExternalUrl } = require('../../src/main-process/url-and-legal-helpers');
 
 test('AI add-on controls are disabled in the initial HTML until status is known', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'), 'utf8');
@@ -260,4 +263,35 @@ test('formatWhisperDownloadProgress supports structured byte/speed/ETA payloads 
   assert.equal(stringEvent.isStructured, false);
   assert.equal(stringEvent.percent, null);
   assert.match(stringEvent.text, /Downloading model files/);
+});
+
+test('buildAiAddonGpuGuidance and getAiAddonPrerequisitePrompt expose exact missing prerequisites with allowlisted links', () => {
+  const winSpeakrs = getAiAddonPrerequisitePrompt({
+    featureType: 'diarization',
+    platform: 'win32',
+    gpuInfo: { hasGPU: false },
+  });
+  assert.ok(winSpeakrs);
+  assert.match(winSpeakrs.message, /no CUDA Toolkit or cuDNN/i);
+  assert.ok(winSpeakrs.links.length > 0);
+
+  const linuxSummary = buildAiAddonGpuGuidance({
+    featureType: 'summary',
+    platform: 'linux',
+    gpuInfo: { hasGPU: true },
+    cudaInfo: { installed: false },
+  });
+  assert.match(linuxSummary.missingComponent, /CUDA runtime/i);
+  assert.ok(linuxSummary.links.length >= 2);
+
+  const macReady = getAiAddonPrerequisitePrompt({
+    featureType: 'summary',
+    platform: 'darwin',
+    arch: 'arm64',
+  });
+  assert.equal(macReady, null);
+
+  for (const link of [...winSpeakrs.links, ...linuxSummary.links]) {
+    assert.equal(isTrustedExternalUrl(link.url), true, `Untrusted URL: ${link.url}`);
+  }
 });

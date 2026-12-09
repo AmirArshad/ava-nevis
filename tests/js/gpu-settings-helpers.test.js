@@ -3,7 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, resolveGpuSettingsSurface, getUnsupportedGpuSettingsCopy, isLinuxCudaSettingsOffered, isCudaRuntimeSettingsSurface, getLinuxCudaSettingsDescription, getLinuxCudaBrokenRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, shouldShowGpuInstallOrRepairButton, shouldUseGpuRepairButton, shouldShowGpuHomeCta, buildGpuHomeCtaCopy, shouldShowCudaRuntimeWarning } = require('../../src/renderer/gpu-settings-helpers');
+const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, resolveGpuSettingsSurface, getUnsupportedGpuSettingsCopy, isLinuxCudaSettingsOffered, isCudaRuntimeSettingsSurface, getLinuxCudaSettingsDescription, getLinuxCudaBrokenRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, shouldShowGpuInstallOrRepairButton, shouldUseGpuRepairButton, shouldShowGpuHomeCta, buildGpuHomeCtaCopy, shouldShowCudaRuntimeWarning, buildDirectGpuSettingsGuidance } = require('../../src/renderer/gpu-settings-helpers');
+const { isTrustedExternalUrl } = require('../../src/main-process/url-and-legal-helpers');
 
 test('isGpuRuntimeActionBusyError detects busy runtime messages', () => {
   assert.equal(isGpuRuntimeActionBusyError({ message: 'GPU_RUNTIME_ACTION_BUSY' }), true);
@@ -197,4 +198,42 @@ test('shouldShowCudaRuntimeWarning stays hidden on fresh direct opt-in installs 
       statusCode: 'runtimeUnavailable',
     },
   }), true);
+});
+
+test('buildDirectGpuSettingsGuidance returns per-platform wording and allowlisted NVIDIA links', () => {
+  const cases = [
+    buildDirectGpuSettingsGuidance({ platform: 'darwin', arch: 'arm64' }),
+    buildDirectGpuSettingsGuidance({ platform: 'darwin', arch: 'x64' }),
+    buildDirectGpuSettingsGuidance({ platform: 'win32', gpuInfo: { hasGPU: false }, cudaInfo: { installed: false } }),
+    buildDirectGpuSettingsGuidance({ platform: 'win32', gpuInfo: { hasGPU: true, gpuName: 'RTX 4070' }, cudaInfo: { installed: false, managedRuntimePresent: false } }),
+    buildDirectGpuSettingsGuidance({ platform: 'win32', gpuInfo: { hasGPU: true, gpuName: 'RTX 4070' }, cudaInfo: { installed: false, managedRuntimePresent: true, statusCode: 'runtimeIntegrityFailed' } }),
+    buildDirectGpuSettingsGuidance({ platform: 'win32', gpuInfo: { hasGPU: true, gpuName: 'RTX 4070' }, cudaInfo: { installed: true, managedRuntimePresent: true } }),
+    buildDirectGpuSettingsGuidance({ platform: 'linux', gpuInfo: { hasGPU: false }, cudaInfo: { installed: false } }),
+    buildDirectGpuSettingsGuidance({ platform: 'linux', gpuInfo: { hasGPU: true, gpuName: 'RTX 4070' }, cudaInfo: { installed: false, managedRuntimePresent: false } }),
+    buildDirectGpuSettingsGuidance({ platform: 'linux', gpuInfo: { hasGPU: true, gpuName: 'RTX 4070' }, cudaInfo: { installed: false, managedRuntimePresent: true } }),
+    buildDirectGpuSettingsGuidance({ platform: 'linux', gpuInfo: { hasGPU: true, gpuName: 'RTX 4070' }, cudaInfo: { installed: true, managedRuntimePresent: true } }),
+  ];
+
+  assert.equal(cases[0].statusLabel, 'Apple Silicon (Built-in)');
+  assert.match(cases[0].description, /Metal.*MLX.*CoreML/i);
+  assert.equal(cases[1].statusLabel, 'CPU Only');
+  assert.match(cases[1].guidanceBody, /Apple Silicon is required/i);
+
+  assert.equal(cases[2].statusLabel, 'CPU Only');
+  assert.ok(cases[2].links.length > 0);
+  assert.match(cases[3].description, /no system CUDA Toolkit install is required/i);
+  assert.equal(cases[4].statusLabel, 'Repair Needed');
+  assert.equal(cases[5].statusLabel, 'GPU Ready');
+
+  assert.equal(cases[6].statusLabel, 'CPU transcription');
+  assert.match(cases[6].guidanceBody, /CUDA-only/i);
+  assert.equal(cases[8].statusLabel, 'Repair Needed');
+  assert.equal(cases[9].statusLabel, 'CUDA 12 Ready');
+
+  for (const item of cases) {
+    assert.doesNotMatch(JSON.stringify(item), /\bmeeting\b/i);
+    for (const link of item.links) {
+      assert.equal(isTrustedExternalUrl(link.url), true, `Untrusted URL: ${link.url}`);
+    }
+  }
 });

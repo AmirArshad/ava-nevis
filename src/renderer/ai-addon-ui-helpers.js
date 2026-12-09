@@ -11,6 +11,7 @@
   );
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildAiAddonUiHelpers(historyDetailHelpers) {
   const {
+    buildAiAddonGpuGuidance,
     getDiarizationHardwareRequirement,
     getDiarizationDownloadSizeLabel,
   } = historyDetailHelpers;
@@ -224,13 +225,44 @@
     return buttonId === 'home-setup-diarization-btn' ? 'home' : 'settings';
   }
 
+  function getAiAddonPrerequisitePrompt({
+    featureType = 'diarization',
+    feature = null,
+    platform = '',
+    arch = '',
+    isStoreBuild = false,
+    gpuInfo = null,
+    cudaInfo = null,
+    systemCuda = null,
+  } = {}) {
+    if (typeof buildAiAddonGpuGuidance !== 'function') {
+      return null;
+    }
+    const guidance = buildAiAddonGpuGuidance({
+      featureType,
+      feature,
+      platform,
+      arch,
+      isStoreBuild,
+      gpuInfo,
+      cudaInfo,
+      systemCuda,
+    });
+    if (!guidance || !guidance.missingComponent) {
+      return null;
+    }
+    return guidance;
+  }
+
   return {
     SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
+    buildAiAddonGpuGuidance,
     formatBytesCompact,
     formatEtaDuration,
     formatTransferSpeed,
     formatTransferStats,
     formatWhisperDownloadProgress,
+    getAiAddonPrerequisitePrompt,
     getAiAddonRemoveButtonLabel,
     getAiAddonValidateButtonLabel,
     getDiarizationDownloadConsentMessage,

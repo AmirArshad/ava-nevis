@@ -112,7 +112,11 @@
               <div id="transcript-export-options" class="transcript-export-options" role="radiogroup" aria-label="Export format"></div>
             </fieldset>
             <div id="transcript-export-subtitle-prefs" class="transcript-export-subtitle-prefs" hidden>
-              <label class="transcript-export-checkbox">
+              <label id="transcript-export-include-timestamps-row" class="transcript-export-checkbox">
+                <input type="checkbox" id="transcript-export-include-timestamps" checked>
+                <span>Include timestamps</span>
+              </label>
+              <label id="transcript-export-include-speakers-row" class="transcript-export-checkbox">
                 <input type="checkbox" id="transcript-export-include-speakers" checked>
                 <span>Include speaker labels when available</span>
               </label>
@@ -132,6 +136,34 @@
             <button type="submit" id="transcript-export-confirm" class="btn btn-primary">Save as…</button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <div id="data-export-zip-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="data-export-zip-title" aria-describedby="data-export-zip-warning">
+      <div class="modal-content data-export-zip-modal-content">
+        <div class="modal-header"><h2 id="data-export-zip-title" tabindex="-1">Export data as ZIP</h2></div>
+        <div class="modal-body">
+          <div class="data-export-warning-box" role="alert">
+            <p id="data-export-zip-warning">This archive will contain your unencrypted meeting audio, transcripts, summaries, and chat history. Store it securely and do not share it publicly.</p>
+          </div>
+          <p class="setting-description data-export-scope-note">
+            <strong>Included:</strong> recordings, transcripts, summaries, speaker sidecars, chat history, and portable settings.
+            <br />
+            <strong>Excluded:</strong> AI models &amp; runtimes, search index, and stored tokens.
+          </p>
+          <div id="data-export-zip-progress" class="data-export-progress" hidden>
+            <div class="progress-bar-container" id="data-export-zip-progress-track" role="progressbar" aria-label="Data export progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div class="progress-bar" id="data-export-zip-progress-bar"></div>
+            </div>
+            <p class="progress-text" id="data-export-zip-progress-text">Preparing export&hellip;</p>
+          </div>
+          <p id="data-export-zip-error" class="whisper-retry-error" role="alert" hidden></p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="data-export-zip-cancel-btn" class="btn btn-secondary">Cancel</button>
+          <button type="button" id="data-export-zip-cancel-export-btn" class="btn btn-secondary" hidden>Cancel export</button>
+          <button type="button" id="data-export-zip-confirm-btn" class="btn btn-primary">Continue to Export&hellip;</button>
+        </div>
       </div>
     </div>
 
@@ -542,11 +574,21 @@
         <!-- Compact Audio Setup -->
         <section class="card setup-section compact">
           <div class="setup-row">
-            <div class="setup-item">
+            <div class="setup-item setup-item-mic">
               <label for="mic-select">Microphone</label>
-              <select id="mic-select" class="device-select">
-                <option value="">Loading&hellip;</option>
-              </select>
+              <div class="mic-select-row">
+                <select id="mic-select" class="device-select">
+                  <option value="">Loading&hellip;</option>
+                </select>
+                <button
+                  type="button"
+                  id="mic-preflight-btn"
+                  class="btn btn-secondary btn-small mic-preflight-btn"
+                  title="Check microphone signal before recording"
+                >
+                  Test mic
+                </button>
+              </div>
             </div>
 
             <div class="setup-item">
@@ -612,6 +654,18 @@
                 />
               </svg>
             </button>
+          </div>
+          <div
+            id="mic-preflight-status"
+            class="mic-preflight-status"
+            role="status"
+            aria-live="polite"
+            hidden
+          >
+            <div class="mic-preflight-meter" aria-hidden="true">
+              <div id="mic-preflight-meter-fill" class="mic-preflight-meter-fill"></div>
+            </div>
+            <span id="mic-preflight-text" class="mic-preflight-text"></span>
           </div>
         </section>
 
@@ -932,6 +986,7 @@
                     placeholder="Search recordings, transcripts, speakers…"
                     aria-label="Search recordings"
                   />
+                  <kbd id="meeting-search-shortcut-hint" class="search-shortcut-hint" aria-hidden="true">Ctrl+F</kbd>
                 </div>
 
                 <div
@@ -1152,7 +1207,7 @@
                           </div>
                           <div class="history-toolbar-group history-toolbar-export">
                             <button id="copy-transcript-btn" class="btn btn-small" type="button">Copy</button>
-                            <button id="save-meeting-transcript-btn" class="btn btn-small" type="button">Save</button>
+                            <button id="save-meeting-transcript-btn" class="btn btn-small" type="button" title="Export transcript as TXT, MD, SRT, or VTT">Export (TXT, MD, SRT, VTT)</button>
                           </div>
                         </div>
                       </div>
@@ -1444,8 +1499,10 @@
               <h2>Settings</h2>
               <nav class="settings-subnav" aria-label="Settings sections">
                 <a href="#transcription-settings">Transcription</a>
+                <a href="#recording-export-settings">Recording &amp; Export</a>
                 <a href="#gpu-settings">GPU Acceleration</a>
                 <a href="#ai-addons-settings">AI Add-ons</a>
+                <a href="#storage-data-settings">Storage &amp; Data</a>
                 <a href="#keyboard-shortcuts-settings">Keyboard Shortcuts</a>
                 <a href="#updates-settings" class="settings-subnav-link">Updates</a>
                 <a href="#about-settings">About</a>
@@ -1470,8 +1527,34 @@
                       </div>
                       <p class="transcription-engine-description">Default engine. Supports 11 languages and runs on CPU or GPU.</p>
                       <div class="transcription-whisper-summary">
-                        <span>Selected on Record page</span>
+                        <span>Synced with Record page</span>
                         <span class="transcription-engine-preferences" id="whisper-preferences-summary">English · Small</span>
+                      </div>
+                      <div class="settings-inline-grid whisper-defaults-grid">
+                        <div class="ai-addon-field">
+                          <label for="settings-default-language">Default language</label>
+                          <select id="settings-default-language" class="device-select">
+                            <option value="en">English</option>
+                            <option value="es">Spanish</option>
+                            <option value="fr">French</option>
+                            <option value="de">German</option>
+                            <option value="zh">Chinese (Mandarin/Cantonese)</option>
+                            <option value="ja">Japanese</option>
+                            <option value="it">Italian</option>
+                            <option value="pa">Panjabi</option>
+                            <option value="hi">Hindi</option>
+                            <option value="ko">Korean</option>
+                            <option value="pt">Portuguese</option>
+                          </select>
+                        </div>
+                        <div class="ai-addon-field">
+                          <label for="settings-default-model">Whisper model</label>
+                          <select id="settings-default-model" class="device-select" title="Large (v3) requires more download space, memory and processing time.">
+                            <option value="small">Small</option>
+                            <option value="medium">Medium</option>
+                            <option value="large-v3">Large (v3)</option>
+                          </select>
+                        </div>
                       </div>
                       <p class="transcription-engine-status" id="whisper-model-status-text" role="status" aria-live="polite" hidden></p>
                       <p class="transcription-engine-operation-error" id="whisper-model-operation-error" role="alert" hidden></p>
@@ -1514,6 +1597,7 @@
                       <p class="transcription-engine-download" id="parakeet-download-size" hidden></p>
                       <p class="transcription-engine-legacy-notice setting-description" id="parakeet-legacy-v2-notice" role="status" hidden></p>
                       <p class="transcription-engine-clarity setting-description" id="parakeet-setup-clarity" hidden></p>
+                      <div id="parakeet-gpu-guidance" class="inline-gpu-guidance" hidden></div>
                       <div class="transcription-engine-actions">
                         <button type="button" id="parakeet-setup-btn" class="btn btn-primary btn-small" hidden>Set up Parakeet</button>
                         <button type="button" id="parakeet-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
@@ -1527,6 +1611,46 @@
                         <p>Parakeet v3 auto-detects 25 European languages faster than Whisper on supported GPUs and also supports CPU (int8, 670.6 MB) on Windows and Linux. Whisper is required for Chinese, Japanese, Panjabi, Hindi, and Korean.</p>
                       </details>
                     </div>
+                  </div>
+                </div>
+
+                <!-- Recording & Export Defaults -->
+                <div class="settings-group" id="recording-export-settings">
+                  <div class="setting-header">
+                    <h3>Recording &amp; Export</h3>
+                  </div>
+                  <p class="setting-description">
+                    Choose your default recording source and transcript export preferences.
+                  </p>
+                  <div class="settings-inline-grid">
+                    <div class="ai-addon-field">
+                      <label for="settings-default-capture-mode">Default capture mode</label>
+                      <select id="settings-default-capture-mode" class="device-select">
+                        <option value="mic-and-desktop">Mic + Desktop audio</option>
+                        <option value="mic-only">Microphone only</option>
+                        <option value="desktop-only">Desktop audio only</option>
+                      </select>
+                    </div>
+                    <div class="ai-addon-field">
+                      <label for="settings-default-export-format">Default transcript export format</label>
+                      <select id="settings-default-export-format" class="device-select">
+                        <option value="md">Markdown (.md)</option>
+                        <option value="txt">Plain Text (.txt)</option>
+                        <option value="json">Structured JSON (.json)</option>
+                        <option value="srt">SubRip Subtitles (.srt)</option>
+                        <option value="vtt">WebVTT Subtitles (.vtt)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="settings-checkbox-group">
+                    <label class="transcript-export-checkbox">
+                      <input type="checkbox" id="settings-export-include-timestamps" checked />
+                      <span>Include timestamps by default</span>
+                    </label>
+                    <label class="transcript-export-checkbox">
+                      <input type="checkbox" id="settings-export-include-speakers" checked />
+                      <span>Include speaker labels by default</span>
+                    </label>
                   </div>
                 </div>
 
@@ -1566,6 +1690,13 @@
                       <span class="info-label" id="gpu-label-4">Diagnostics:</span>
                       <span class="info-value" id="gpu-value-4">None</span>
                     </div>
+                  </div>
+
+                  <!-- Direct-mode GPU guidance & official NVIDIA links -->
+                  <div class="store-gpu-guidance direct-gpu-guidance" id="direct-gpu-guidance" hidden>
+                    <h4 class="store-gpu-guidance-title" id="direct-gpu-guidance-title"></h4>
+                    <p class="store-gpu-guidance-body" id="direct-gpu-guidance-body"></p>
+                    <div class="store-gpu-links" id="direct-gpu-guidance-links"></div>
                   </div>
 
                   <!-- Store-mode System CUDA & GPU readiness panel (Windows Store only) -->
@@ -1655,6 +1786,7 @@
 
                       <div class="ai-addon-footprint" id="diarization-footprint" aria-live="polite"></div>
                       <p class="ai-addon-status-text" id="diarization-status-text">Checking setup&hellip;</p>
+                      <div id="diarization-gpu-guidance" class="inline-gpu-guidance" hidden></div>
                       <div class="ai-addon-progress" id="diarization-progress" style="display: none">
                         <div class="progress-bar-container">
                           <div class="progress-bar" id="diarization-progress-bar"></div>
@@ -1692,6 +1824,7 @@
                       <div id="summary-model-library" aria-live="polite"></div>
                       <div class="ai-addon-footprint" id="summary-footprint" aria-live="polite"></div>
                       <p class="ai-addon-status-text" id="summary-status-text">Checking setup&hellip;</p>
+                      <div id="summary-gpu-guidance" class="inline-gpu-guidance" hidden></div>
                       <div class="ai-addon-progress" id="summary-progress" style="display: none">
                         <div class="progress-bar-container">
                           <div class="progress-bar" id="summary-progress-bar"></div>
@@ -1715,13 +1848,56 @@
                   <p class="ai-addon-warning" id="ai-addon-footprint-warning" style="display: none"></p>
                 </div>
 
+                <!-- Storage & Data -->
+                <div class="settings-group" id="storage-data-settings">
+                  <div class="setting-header">
+                    <h3>Storage &amp; Data</h3>
+                    <button type="button" id="storage-refresh-btn" class="btn btn-secondary btn-small">Refresh</button>
+                  </div>
+                  <p class="setting-description">
+                    All recordings, transcripts, chat threads, and local AI models are stored on this device.
+                  </p>
+                  <div class="gpu-info storage-usage-list" id="storage-usage-list">
+                    <div class="info-row">
+                      <span class="info-label">Recordings</span>
+                      <span class="info-value" data-storage-category="recordings">Calculating&hellip;</span>
+                    </div>
+                    <div class="info-row">
+                      <span class="info-label">Chat history</span>
+                      <span class="info-value" data-storage-category="chat">Calculating&hellip;</span>
+                    </div>
+                    <div class="info-row">
+                      <span class="info-label">Search index</span>
+                      <span class="info-value" data-storage-category="searchIndex">Calculating&hellip;</span>
+                    </div>
+                    <div class="info-row">
+                      <span class="info-label">AI models &amp; runtimes</span>
+                      <span class="info-value" data-storage-category="aiModels">Calculating&hellip;</span>
+                    </div>
+                    <div class="info-row">
+                      <span class="info-label">Transient caches</span>
+                      <span class="info-value" data-storage-category="transientCaches">Calculating&hellip;</span>
+                    </div>
+                    <div class="info-row storage-usage-total-row">
+                      <span class="info-label">Total</span>
+                      <span class="info-value" id="storage-usage-total">Calculating&hellip;</span>
+                    </div>
+                  </div>
+                  <p id="storage-action-status" class="setting-description storage-action-status" role="status" aria-live="polite" hidden></p>
+                  <div class="storage-actions">
+                    <button type="button" id="storage-open-folder-btn" class="btn btn-secondary btn-small">Open data folder</button>
+                    <button type="button" id="storage-export-zip-btn" class="btn btn-primary btn-small">Export data as ZIP&hellip;</button>
+                    <button type="button" id="storage-clear-caches-btn" class="btn btn-secondary btn-small">Clear transient caches</button>
+                  </div>
+                </div>
+
                 <!-- Keyboard Shortcuts -->
                 <div class="settings-group" id="keyboard-shortcuts-settings">
                   <div class="setting-header">
                     <h3>Keyboard Shortcuts</h3>
                   </div>
                   <p class="setting-description" id="keyboard-shortcuts-note">Works while AvaNevis is focused. Start Recording captures mic and desktop audio; use its dropdown menu for single-source modes.</p>
-                  <div class="gpu-info keyboard-shortcuts-table" role="table" aria-label="Keyboard shortcuts">
+                  <div class="gpu-info keyboard-shortcuts-table" id="keyboard-shortcuts-table" role="table" aria-label="Keyboard shortcuts">
                     <div class="info-row" role="row">
                       <span class="info-label" role="cell">Record</span>
                       <span class="info-value" role="cell" data-shortcut-display="goto-record">Ctrl+Shift+1</span>
@@ -1745,6 +1921,10 @@
                     <div class="info-row" role="row">
                       <span class="info-label" role="cell">Stop and save recording</span>
                       <span class="info-value" role="cell" data-shortcut-display="stop-recording">Ctrl+Shift+S</span>
+                    </div>
+                    <div class="info-row" role="row">
+                      <span class="info-label" role="cell">Search recordings</span>
+                      <span class="info-value" role="cell" data-shortcut-display="focus-history-search">Ctrl+F</span>
                     </div>
                   </div>
                 </div>
@@ -1945,6 +2125,8 @@
     <script src="../../node_modules/dompurify/dist/purify.min.js"></script>
     <script src="markdown-render-helpers.js"></script>
     <script src="chat-helpers.js"></script>
+    <script src="mic-preflight-helpers.js"></script>
+    <script src="settings-preferences-helpers.js"></script>
     <script src="../transcription-policy.js"></script>
     <script src="app.js"></script>
   </body>

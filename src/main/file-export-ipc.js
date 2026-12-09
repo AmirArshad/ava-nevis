@@ -17,6 +17,8 @@ const {
   serializeCuesToSrt,
   serializeCuesToVtt,
   serializeTranscriptToJson,
+  stripTimestampsFromTranscriptMarkdown,
+  stripTimestampsFromTranscriptText,
   validateCaptionsSidecar,
 } = require('../renderer/subtitle-export-helpers');
 const {
@@ -557,6 +559,7 @@ function createFileExportIpc(deps) {
         throw new Error(`Unsupported export format: ${opts.format}`);
       }
 
+      const includeTimestamps = opts.includeTimestamps !== false;
       let outputText = content;
       if ((format === 'md' || format === 'txt') && opts.meetingId && typeof getMeeting === 'function') {
         try {
@@ -566,8 +569,16 @@ function createFileExportIpc(deps) {
           // Export the supplied transcript when metadata is unavailable.
         }
       }
-      if (format === 'txt') {
-        outputText = opts.isPlainText === true ? outputText : convertTranscriptMarkdownToPlainText(outputText);
+      if (format === 'md') {
+        if (!includeTimestamps) {
+          outputText = stripTimestampsFromTranscriptMarkdown(outputText);
+        }
+      } else if (format === 'txt') {
+        if (opts.isPlainText === true) {
+          outputText = includeTimestamps ? outputText : stripTimestampsFromTranscriptText(outputText);
+        } else {
+          outputText = convertTranscriptMarkdownToPlainText(outputText, { includeTimestamps });
+        }
       } else if (format === 'json') {
         const jsonResult = await resolveJsonExportContent({
           meetingId: typeof opts.meetingId === 'string' ? opts.meetingId.trim() : '',

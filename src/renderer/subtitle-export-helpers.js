@@ -213,8 +213,48 @@
     return `WEBVTT\n\n${blocks.join('\n\n')}\n`;
   }
 
-  function convertTranscriptMarkdownToPlainText(markdown) {
-    const lines = String(markdown || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const TIMESTAMP_MARKER_SOURCE = '(?:\\*\\*)?\\[\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s*-\\s*\\d{1,2}:\\d{2}(?::\\d{2})?)?\\](?:\\*\\*)?';
+  const STANDALONE_TIMESTAMP_LINE_RE = new RegExp(`^[ \\t]*${TIMESTAMP_MARKER_SOURCE}[ \\t]*$`);
+  const LEADING_TIMESTAMP_RE = new RegExp(`^([ \\t]*)${TIMESTAMP_MARKER_SOURCE}[ \\t]+`);
+  const INLINE_TIMESTAMP_RE = new RegExp(`[ \\t]*${TIMESTAMP_MARKER_SOURCE}[ \\t]*`, 'g');
+
+  function stripTimestampsFromTranscriptText(text) {
+    const source = String(text || '');
+    if (!source) {
+      return '';
+    }
+    const eol = /\r\n/.test(source) ? '\r\n' : '\n';
+    const lines = source.split(/\r?\n/);
+    const output = [];
+
+    for (const line of lines) {
+      if (STANDALONE_TIMESTAMP_LINE_RE.test(line)) {
+        continue;
+      }
+      let nextLine = line.replace(LEADING_TIMESTAMP_RE, '$1');
+      nextLine = nextLine.replace(INLINE_TIMESTAMP_RE, (match, offset, str) => {
+        const before = offset > 0 ? str[offset - 1] : '';
+        const after = offset + match.length < str.length ? str[offset + match.length] : '';
+        if (before && after && !/\s/.test(before) && !/[\s.,;:!?)]/.test(after)) {
+          return ' ';
+        }
+        return '';
+      });
+      output.push(nextLine);
+    }
+
+    return output.join(eol);
+  }
+
+  function stripTimestampsFromTranscriptMarkdown(markdown) {
+    return stripTimestampsFromTranscriptText(markdown);
+  }
+
+  function convertTranscriptMarkdownToPlainText(markdown, { includeTimestamps = true } = {}) {
+    const source = includeTimestamps === false
+      ? stripTimestampsFromTranscriptMarkdown(markdown)
+      : markdown;
+    const lines = String(source || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
     const output = [];
 
     for (const sourceLine of lines) {
@@ -228,17 +268,23 @@
         output.push(headingMatch[1].trim());
         continue;
       }
-      const tsMatch = /^(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?\s+-\s+\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(.*)$/.exec(trimmed);
+      const tsMatch = /^(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?(?:\s*-\s*\d{1,2}:\d{2}(?::\d{2})?)?)\](?:\*\*)?\s*(.*)$/.exec(trimmed);
       if (tsMatch) {
-        const range = `[${tsMatch[1]}]`;
         const rest = tsMatch[2].replace(/\*\*([^*]+)\*\*/g, '$1').trim();
+        if (includeTimestamps === false) {
+          if (rest) {
+            output.push(rest);
+          }
+          continue;
+        }
+        const range = `[${tsMatch[1]}]`;
         output.push(rest ? `${range} ${rest}` : range);
         continue;
       }
       const metaMatch = /^\*\*([^*]+):\*\*\s*(.*)$/.exec(trimmed);
       if (metaMatch) {
         const label = metaMatch[1].trim();
-        const value = metaMatch[2].trim();
+        const value = metaMatch[2].replace(/\*\*([^*]+)\*\*/g, '$1').trim();
         output.push(value ? `${label}: ${value}` : `${label}:`);
         continue;
       }
@@ -804,6 +850,8 @@
     serializeCuesToVtt,
     serializeTranscriptToJson,
     stripSpeakerPrefixesFromMarkdown,
+    stripTimestampsFromTranscriptMarkdown,
+    stripTimestampsFromTranscriptText,
     validateCaptionsSidecar,
   };
 }));

@@ -67,6 +67,8 @@ const EXPECTED_RENDERER_GLOBALS = [
   'subtitleExportHelpers',
   'markdownRenderHelpers',
   'chatHelpers',
+  'micPreflightHelpers',
+  'settingsPreferencesHelpers',
   // v2.10 Slice A shared policy (src/transcription-policy.js, UMD) loads
   // before app.js so Record UI + main use one curated source of truth.
   'transcriptionPolicy',
@@ -103,6 +105,8 @@ const EXPECTED_SCRIPT_ORDER = [
   '../../node_modules/dompurify/dist/purify.min.js',
   'markdown-render-helpers.js',
   'chat-helpers.js',
+  'mic-preflight-helpers.js',
+  'settings-preferences-helpers.js',
   '../transcription-policy.js',
   'app.js',
 ];
@@ -440,7 +444,7 @@ test('keyboard shortcuts dispatch through guarded actions without new IPC', () =
   assert.match(appSource, /function canRunKeyboardRecordingCommand\(action\)/);
   assert.match(appSource, /getRecordButtonAction\(recordingState\) === 'start'/);
   assert.match(appSource, /getRecordButtonAction\(recordingState\) === 'stop'/);
-  assert.match(appSource, /void startRecording\('mic-and-desktop'\)/);
+  assert.match(appSource, /void startRecording\(/);
   assert.match(appSource, /void stopRecording\(\)/);
   assert.match(appSource, /activateTabAndFocusHeading/);
   assert.match(appSource, /function setupKeyboardShortcuts\(\)/);

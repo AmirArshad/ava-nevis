@@ -120,6 +120,7 @@ const {
 const {
   formatTransferStats,
   formatWhisperDownloadProgress,
+  getAiAddonPrerequisitePrompt,
   getAiAddonRemoveButtonLabel,
   getAiAddonValidateButtonLabel,
   getDiarizationDownloadConsentMessage,
@@ -133,7 +134,7 @@ const {
 } = window.aiAddonUiHelpers;
 const { clearElement } = window.domHelpers;
 const { meetingIdsEqual } = window.meetingHelpers;
-const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, getUnsupportedGpuSettingsCopy, isCudaRuntimeSettingsSurface, getLinuxCudaSettingsDescription, getLinuxCudaBrokenRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, shouldShowGpuInstallOrRepairButton, shouldUseGpuRepairButton, shouldShowGpuHomeCta, buildGpuHomeCtaCopy, shouldShowCudaRuntimeWarning } = window.gpuSettingsHelpers;
+const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, getUnsupportedGpuSettingsCopy, isCudaRuntimeSettingsSurface, getLinuxCudaSettingsDescription, getLinuxCudaBrokenRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, shouldShowGpuInstallOrRepairButton, shouldUseGpuRepairButton, shouldShowGpuHomeCta, buildGpuHomeCtaCopy, shouldShowCudaRuntimeWarning, buildDirectGpuSettingsGuidance } = window.gpuSettingsHelpers;
 const { shouldShowStoreGpuStatusPanel, buildStoreGpuStatusViewModel } = window.gpuStatusHelpers || {
   shouldShowStoreGpuStatusPanel: () => false,
   buildStoreGpuStatusViewModel: () => null,
@@ -150,6 +151,7 @@ const {
 const { writeSignalTrace } = window.canvasHelpers;
 const {
   getKeyboardShortcutAria,
+  getKeyboardShortcutBindings,
   getKeyboardShortcutDisplay,
   resolveKeyboardShortcutAction,
   shouldSuppressKeyboardShortcut,
@@ -157,6 +159,18 @@ const {
 const {
   buildExportFormatOptions,
 } = window.subtitleExportHelpers;
+const {
+  MIC_PREFLIGHT_STATES,
+  isMicPreflightAvailable,
+  createMicPreflightController,
+} = window.micPreflightHelpers || {};
+const {
+  DEFAULT_SETTINGS_PREFERENCES,
+  normalizeSettingsPreferences,
+  buildPortableSettingsSnapshot,
+  formatStorageBytes,
+  buildStorageBreakdownRows,
+} = window.settingsPreferencesHelpers || {};
 const {
   formatCitationSeconds,
   isUntimedSummaryCitation,
@@ -2141,6 +2155,9 @@ function setupHistoryDetailTabs() {
 
 function activateTab(targetTab) {
   closeActiveTagPopover();
+  if (targetTab !== 'record' && typeof stopMicPreflight === 'function') {
+    void stopMicPreflight();
+  }
   const tabButtons = document.querySelectorAll('.tab-btn');
   const railButtons = document.querySelectorAll('.rail-btn[data-tab]');
   const tabPanes = document.querySelectorAll('.tab-pane');
@@ -2165,6 +2182,12 @@ function activateTab(targetTab) {
 
   if (targetTab === 'settings') {
     initSettingsTab().catch((error) => console.error('Failed to initialize settings tab:', error));
+    if (typeof syncRecordingAndExportSettingsControls === 'function') {
+      syncRecordingAndExportSettingsControls();
+    }
+    if (typeof refreshStorageUsage === 'function') {
+      void refreshStorageUsage();
+    }
   }
   if (targetTab === 'chat' && typeof initChatTab === 'function') {
     initChatTab().catch((error) => console.error('Failed to initialize chat tab:', error));
@@ -2400,13 +2423,28 @@ function handleKeyboardShortcut(event) {
     activateTabAndFocusHeading(targetTab);
     return;
   }
+  if (action === 'focus-history-search') {
+    event.preventDefault();
+    if (typeof activateTab === 'function') {
+      activateTab('history');
+    }
+    const searchInput = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+      ? document.getElementById('meeting-search')
+      : null;
+    if (searchInput) {
+      if (typeof searchInput.focus === 'function') searchInput.focus();
+      if (typeof searchInput.select === 'function') searchInput.select();
+    }
+    return;
+  }
   if (action === 'start-recording' || action === 'stop-recording') {
     if (!canRunKeyboardRecordingCommand(action)) {
       return;
     }
     event.preventDefault();
     if (action === 'start-recording') {
-      void startRecording('mic-and-desktop');
+      const mode = typeof getDefaultCaptureMode === 'function' ? getDefaultCaptureMode() : 'mic-and-desktop';
+      void startRecording(mode);
     } else {
       void stopRecording();
     }
@@ -2422,6 +2460,7 @@ function applyKeyboardShortcutDiscovery() {
     'goto-settings': getKeyboardShortcutDisplay('goto-settings', { platform }),
     'start-recording': getKeyboardShortcutDisplay('start-recording', { platform }),
     'stop-recording': getKeyboardShortcutDisplay('stop-recording', { platform }),
+    'focus-history-search': getKeyboardShortcutDisplay('focus-history-search', { platform }),
   };
   const railRecord = document.querySelector('.rail-btn[data-tab="record"]');
   if (railRecord) {
@@ -2448,6 +2487,37 @@ function applyKeyboardShortcutDiscovery() {
     const stopDisplay = displays['stop-recording'];
     recordBtn.setAttribute('aria-keyshortcuts', `${getKeyboardShortcutAria('start-recording', { platform })} ${getKeyboardShortcutAria('stop-recording', { platform })}`);
     recordBtn.title = `Start Recording (${startDisplay}) / Stop (${stopDisplay})`;
+  }
+  const searchInput = document.getElementById('meeting-search');
+  if (searchInput) {
+    searchInput.setAttribute('aria-keyshortcuts', getKeyboardShortcutAria('focus-history-search', { platform }));
+  }
+  const searchShortcutHint = document.getElementById('meeting-search-shortcut-hint');
+  if (searchShortcutHint) {
+    searchShortcutHint.textContent = platform === 'darwin' ? '⌘F' : 'Ctrl+F';
+  }
+  const shortcutsTable = document.getElementById('keyboard-shortcuts-table');
+  if (shortcutsTable && typeof getKeyboardShortcutBindings === 'function') {
+    const bindings = getKeyboardShortcutBindings({ platform });
+    if (Array.isArray(bindings) && bindings.length > 0) {
+      shortcutsTable.replaceChildren();
+      for (const binding of bindings) {
+        const row = document.createElement('div');
+        row.className = 'info-row';
+        row.setAttribute('role', 'row');
+        const label = document.createElement('span');
+        label.className = 'info-label';
+        label.setAttribute('role', 'cell');
+        label.textContent = binding.label;
+        const value = document.createElement('span');
+        value.className = 'info-value';
+        value.setAttribute('role', 'cell');
+        value.setAttribute('data-shortcut-display', binding.action);
+        value.textContent = binding.display;
+        row.append(label, value);
+        shortcutsTable.appendChild(row);
+      }
+    }
   }
   document.querySelectorAll('[data-shortcut-display]').forEach((el) => {
     const action = el.getAttribute('data-shortcut-display');
@@ -2731,6 +2801,28 @@ function syncWhisperPreferencesToControls() {
     languageSelect.value = preferences.language;
   }
   modelSelect.value = preferences.modelSize || 'small';
+  const settingsLangSelect = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+    ? document.getElementById('settings-default-language')
+    : null;
+  if (settingsLangSelect) {
+    if (!preferences.language) {
+      if (!settingsLangSelect.querySelector('option[value=""]')) {
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = 'Choose language…';
+        settingsLangSelect.prepend(placeholder);
+      }
+      settingsLangSelect.value = '';
+    } else {
+      settingsLangSelect.value = preferences.language;
+    }
+  }
+  const settingsModelSelect = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+    ? document.getElementById('settings-default-model')
+    : null;
+  if (settingsModelSelect) {
+    settingsModelSelect.value = preferences.modelSize || 'small';
+  }
 }
 
 function renderRecordingEngineControls() {
@@ -4208,6 +4300,9 @@ function setupEventListeners() {
   // Save settings when selections change
   micSelect.addEventListener('change', () => {
     saveSettings({ micId: micSelect.value });
+    if (typeof stopMicPreflight === 'function') {
+      void stopMicPreflight();
+    }
   });
 
   desktopSelect.addEventListener('change', () => {
@@ -4422,6 +4517,15 @@ function setupEventListeners() {
   }));
 
   initUpdateUi();
+  if (typeof setupMicPreflightControls === 'function') {
+    setupMicPreflightControls();
+  }
+  if (typeof setupRecordingAndExportSettings === 'function') {
+    setupRecordingAndExportSettings();
+  }
+  if (typeof setupStorageAndZipExportSettings === 'function') {
+    setupStorageAndZipExportSettings();
+  }
 
   // Check if user has recorded before (for timeout settings)
   const settings = loadSettings();
@@ -4437,7 +4541,7 @@ function handleRecordButtonClick() {
       if (!isRecordingCommandAdmitted('start')) {
         return;
       }
-      startRecording('mic-and-desktop');
+      startRecording(typeof getDefaultCaptureMode === 'function' ? getDefaultCaptureMode() : 'mic-and-desktop');
       break;
     case 'stop':
       if (!isRecordingCommandAdmitted('stop')) {
@@ -4969,6 +5073,9 @@ function updateControlsState() {
       closeRecordModeMenu({ restoreFocus: false });
     }
   }
+  if (typeof updateMicPreflightControlsVisibility === 'function') {
+    updateMicPreflightControlsVisibility();
+  }
 }
 
 async function runRecordingPreflightChecks({ micId, desktopId, captureMode }) {
@@ -4999,6 +5106,9 @@ async function runRecordingPreflightChecks({ micId, desktopId, captureMode }) {
 
 // Start recording with retry logic
 async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
+  if (typeof stopMicPreflight === 'function') {
+    await stopMicPreflight();
+  }
   // Normalize once at the renderer boundary so every downstream consumer
   // (device validation, preflight, start IPC, status copy, visualizer) sees the
   // same explicit closed value. Main normalizes and validates again.
@@ -5615,6 +5725,15 @@ function renderMeetingDiarizationStatus(meeting, container) {
     hint.className = 'recording-speaker-banner-hint';
     hint.textContent = guidance.recoveryHint;
     copy.appendChild(hint);
+  }
+
+  if (Array.isArray(guidance.links) && guidance.links.length > 0 && typeof renderOfficialGuidanceLinks === 'function') {
+    const linksWrap = document.createElement('div');
+    linksWrap.className = 'store-gpu-links recording-speaker-banner-links';
+    renderOfficialGuidanceLinks(linksWrap, guidance.links);
+    if (linksWrap.childNodes && linksWrap.childNodes.length > 0) {
+      copy.appendChild(linksWrap);
+    }
   }
 
   const actionBtn = document.createElement('button');
@@ -6509,12 +6628,25 @@ let transcriptExportBusy = false;
 function updateTranscriptExportSubtitleControls() {
   const form = document.getElementById('transcript-export-form');
   const prefsEl = document.getElementById('transcript-export-subtitle-prefs');
+  const timestampsRow = document.getElementById('transcript-export-include-timestamps-row');
+  const timestampsInput = document.getElementById('transcript-export-include-timestamps');
+  const speakersRow = document.getElementById('transcript-export-include-speakers-row');
   const vttVoiceRow = document.getElementById('transcript-export-vtt-voice-row');
   if (!form || !prefsEl) return;
   const selected = form.querySelector('input[name="transcript-export-format"]:checked');
   const format = selected ? selected.value : 'md';
+  const showTimestampToggle = format === 'md' || format === 'txt';
   const showSpeakerToggle = format === 'srt' || format === 'vtt' || format === 'json';
-  prefsEl.hidden = !showSpeakerToggle;
+  prefsEl.hidden = !showTimestampToggle && !showSpeakerToggle;
+  if (timestampsRow) {
+    timestampsRow.hidden = !showTimestampToggle;
+  }
+  if (timestampsInput) {
+    timestampsInput.disabled = !showTimestampToggle;
+  }
+  if (speakersRow) {
+    speakersRow.hidden = !showSpeakerToggle;
+  }
   if (vttVoiceRow) {
     vttVoiceRow.hidden = format !== 'vtt';
   }
@@ -6613,6 +6745,7 @@ function openTranscriptExportDialog({ suggestedName, content, meeting = null, tr
   const form = document.getElementById('transcript-export-form');
   const nameEl = document.getElementById('transcript-export-meeting-name');
   const errorEl = document.getElementById('transcript-export-error');
+  const includeTimestampsEl = document.getElementById('transcript-export-include-timestamps');
   const includeSpeakersEl = document.getElementById('transcript-export-include-speakers');
   const useVoiceTagsEl = document.getElementById('transcript-export-use-voice-tags');
   const confirmBtn = document.getElementById('transcript-export-confirm');
@@ -6634,8 +6767,17 @@ function openTranscriptExportDialog({ suggestedName, content, meeting = null, tr
   transcriptExportTriggerElement = triggerElement || document.activeElement;
   transcriptExportBusy = false;
 
+  const savedPrefs = typeof normalizeSettingsPreferences === 'function' && typeof loadSettings === 'function'
+    ? normalizeSettingsPreferences(loadSettings())
+    : { defaultExportFormat: config.defaultFormat, exportIncludeTimestamps: true, exportIncludeSpeakers: true };
+  const preferredFormatOption = Array.isArray(config.options)
+    ? config.options.find((opt) => opt.format === savedPrefs.defaultExportFormat && opt.available)
+    : null;
+  const initialFormat = preferredFormatOption ? preferredFormatOption.format : config.defaultFormat;
+
   if (nameEl) nameEl.textContent = suggestedName || 'Transcript';
-  if (includeSpeakersEl) includeSpeakersEl.checked = true;
+  if (includeTimestampsEl) includeTimestampsEl.checked = savedPrefs.exportIncludeTimestamps !== false;
+  if (includeSpeakersEl) includeSpeakersEl.checked = savedPrefs.exportIncludeSpeakers !== false;
   if (useVoiceTagsEl) useVoiceTagsEl.checked = false;
   if (errorEl) {
     errorEl.textContent = '';
@@ -6646,7 +6788,7 @@ function openTranscriptExportDialog({ suggestedName, content, meeting = null, tr
     confirmBtn.textContent = 'Save as…';
   }
 
-  renderTranscriptExportFormatOptions(config, config.defaultFormat);
+  renderTranscriptExportFormatOptions(config, initialFormat);
   modal.classList.remove('hidden');
 
   const checkedRadio = form.querySelector('input[name="transcript-export-format"]:checked');
@@ -6774,6 +6916,7 @@ function setupTranscriptExportDialog() {
     if (!activeTranscriptExportContext || transcriptExportBusy) return;
     const selectedRadio = form.querySelector('input[name="transcript-export-format"]:checked');
     const format = selectedRadio ? selectedRadio.value : 'md';
+    const includeTimestamps = Boolean(document.getElementById('transcript-export-include-timestamps')?.checked ?? true);
     const includeSpeakers = Boolean(document.getElementById('transcript-export-include-speakers')?.checked ?? true);
     const useVoiceTags = Boolean(document.getElementById('transcript-export-use-voice-tags')?.checked);
 
@@ -6793,6 +6936,7 @@ function setupTranscriptExportDialog() {
         content: activeTranscriptExportContext.content,
         format,
         meetingId: activeTranscriptExportContext.meetingId || undefined,
+        includeTimestamps,
         includeSpeakers,
         useVoiceTags,
       });
@@ -8653,6 +8797,24 @@ function updateAiAddonSettings(status) {
       hideAiAddonProgressSoon('diarization', 2500);
     }
     updateDiarizationFootprint(diarization);
+    const diarizationGpuGuidanceEl = document.getElementById('diarization-gpu-guidance');
+    if (diarizationGpuGuidanceEl && typeof renderInlineGpuGuidanceBox === 'function') {
+      if (diarization.status !== 'ready' && typeof getAiAddonPrerequisitePrompt === 'function') {
+        const prompt = getAiAddonPrerequisitePrompt({
+          featureType: 'diarization',
+          feature: diarization,
+          platform: typeof getRendererPlatform === 'function' ? getRendererPlatform() : '',
+          arch: typeof homePromptContext !== 'undefined' && homePromptContext ? homePromptContext.arch : '',
+          isStoreBuild: Boolean(typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild),
+          gpuInfo: typeof lastGpuCheckInfo !== 'undefined' ? lastGpuCheckInfo : null,
+          cudaInfo: typeof lastCudaCheckInfo !== 'undefined' ? lastCudaCheckInfo : null,
+          systemCuda: typeof lastStoreSystemCudaStatus !== 'undefined' ? lastStoreSystemCudaStatus : null,
+        });
+        renderInlineGpuGuidanceBox(diarizationGpuGuidanceEl, prompt);
+      } else {
+        renderInlineGpuGuidanceBox(diarizationGpuGuidanceEl, null);
+      }
+    }
   }
 
   if (summary) {
@@ -8689,6 +8851,24 @@ function updateAiAddonSettings(status) {
       hideAiAddonProgressSoon('summary', 2500);
     }
     updateSummaryFootprint(summary);
+    const summaryGpuGuidanceEl = document.getElementById('summary-gpu-guidance');
+    if (summaryGpuGuidanceEl && typeof renderInlineGpuGuidanceBox === 'function') {
+      if (effectiveSummaryStatus !== 'ready' && typeof getAiAddonPrerequisitePrompt === 'function') {
+        const prompt = getAiAddonPrerequisitePrompt({
+          featureType: 'summary',
+          feature: summary,
+          platform: typeof getRendererPlatform === 'function' ? getRendererPlatform() : '',
+          arch: typeof homePromptContext !== 'undefined' && homePromptContext ? homePromptContext.arch : '',
+          isStoreBuild: Boolean(typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild),
+          gpuInfo: typeof lastGpuCheckInfo !== 'undefined' ? lastGpuCheckInfo : null,
+          cudaInfo: typeof lastCudaCheckInfo !== 'undefined' ? lastCudaCheckInfo : null,
+          systemCuda: typeof lastStoreSystemCudaStatus !== 'undefined' ? lastStoreSystemCudaStatus : null,
+        });
+        renderInlineGpuGuidanceBox(summaryGpuGuidanceEl, prompt);
+      } else {
+        renderInlineGpuGuidanceBox(summaryGpuGuidanceEl, null);
+      }
+    }
   }
 
   renderAiAddonProgress('diarization');
@@ -9142,6 +9322,11 @@ function renderTranscriptionEngineSettings() {
     error: parakeetEngineOperationError,
     formatBytes,
     isStoreBuild,
+    platform: typeof getRendererPlatform === 'function' ? getRendererPlatform() : '',
+    arch: typeof homePromptContext !== 'undefined' && homePromptContext ? homePromptContext.arch : '',
+    gpuInfo: typeof lastGpuCheckInfo !== 'undefined' ? lastGpuCheckInfo : null,
+    cudaInfo: typeof lastCudaCheckInfo !== 'undefined' ? lastCudaCheckInfo : null,
+    systemCuda: typeof lastStoreSystemCudaStatus !== 'undefined' ? lastStoreSystemCudaStatus : null,
   });
 
   if (whisperCard) whisperCard.classList.toggle('is-active', activeEngine === 'whisper');
@@ -9239,6 +9424,14 @@ function renderTranscriptionEngineSettings() {
   if (operationError) {
     operationError.textContent = parakeetEngineOperationError;
     operationError.hidden = !parakeetEngineOperationError;
+  }
+  const parakeetGpuGuidanceEl = document.getElementById('parakeet-gpu-guidance');
+  if (parakeetGpuGuidanceEl && typeof renderInlineGpuGuidanceBox === 'function') {
+    const showParakeetGuidance = view.state !== 'ready'
+      && view.gpuGuidance
+      && Array.isArray(view.gpuGuidance.links)
+      && view.gpuGuidance.links.length > 0;
+    renderInlineGpuGuidanceBox(parakeetGpuGuidanceEl, showParakeetGuidance ? view.gpuGuidance : null);
   }
 
   const showProgress = ACTIVE_PARAKEET_UI_STATES.has(view.state) || view.state === 'removing';
@@ -9710,6 +9903,13 @@ async function initSettingsTabOnce() {
   setupAiAddonSettingsListeners();
   await refreshAiAddonSettings();
 
+  if (typeof syncRecordingAndExportSettingsControls === 'function') {
+    syncRecordingAndExportSettingsControls();
+  }
+  if (typeof refreshStorageUsage === 'function') {
+    await refreshStorageUsage().catch(() => {});
+  }
+
   if (typeof renderUpdateUi === 'function') {
     renderUpdateUi();
   }
@@ -9732,6 +9932,8 @@ async function initSettingsTabOnce() {
 let cachedDistributionMode = null;
 let distributionModePromise = null;
 let lastStoreSystemCudaStatus = null;
+let lastGpuCheckInfo = null;
+let lastCudaCheckInfo = null;
 let isRecheckingSystemCuda = false;
 
 async function getCachedDistributionMode() {
@@ -10215,6 +10417,17 @@ async function checkGPUStatus() {
       hasNvidiaGpu: Boolean(ctaState.gpuInfo && ctaState.gpuInfo.hasGPU),
       cudaInstalled: Boolean(ctaState.cudaInfo && ctaState.cudaInfo.installed),
     };
+    lastGpuCheckInfo = ctaState.gpuInfo || lastGpuCheckInfo;
+    lastCudaCheckInfo = ctaState.cudaInfo || lastCudaCheckInfo;
+    if (typeof renderDirectGpuSettingsGuidance === 'function') {
+      renderDirectGpuSettingsGuidance({
+        platform: ctaState.platform,
+        arch,
+        gpuInfo: ctaState.gpuInfo,
+        cudaInfo: ctaState.cudaInfo,
+        isStoreBuild: Boolean(ctaState.distributionMode && ctaState.distributionMode.isStoreBuild),
+      });
+    }
     if (typeof syncActivityPacingState === 'function') {
       syncActivityPacingState(transcriptionQueueState.jobs);
     }
@@ -13203,3 +13416,594 @@ function setupChatWorkspace() {
 }
 
 setupChatWorkspace();
+
+// ============================================================================
+// v0.5.0 Workstream F & G — GPU links, Mic preflight, Settings sync, Storage & ZIP export
+// ============================================================================
+
+function renderOfficialGuidanceLinks(container, links) {
+  if (!container) return;
+  container.replaceChildren();
+  const list = Array.isArray(links) ? links : [];
+  for (const link of list) {
+    if (!link || typeof link.url !== 'string' || !link.url.startsWith('https://')) {
+      continue;
+    }
+    const anchor = document.createElement('a');
+    anchor.className = 'store-gpu-link';
+    anchor.href = link.url;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    anchor.textContent = link.label || link.url;
+    container.appendChild(anchor);
+  }
+}
+
+function renderInlineGpuGuidanceBox(container, guidance) {
+  if (!container) return;
+  const links = Array.isArray(guidance && guidance.links)
+    ? guidance.links.filter((l) => l && typeof l.url === 'string' && l.url.startsWith('https://'))
+    : [];
+  if (!guidance || (!guidance.missingComponent && links.length === 0)) {
+    container.hidden = true;
+    container.replaceChildren();
+    return;
+  }
+  container.replaceChildren();
+  if (guidance.title) {
+    const titleEl = document.createElement('p');
+    titleEl.className = 'inline-gpu-guidance-title';
+    titleEl.textContent = guidance.title;
+    container.appendChild(titleEl);
+  }
+  if (guidance.message) {
+    const bodyEl = document.createElement('p');
+    bodyEl.className = 'inline-gpu-guidance-body';
+    bodyEl.textContent = guidance.message;
+    container.appendChild(bodyEl);
+  }
+  if (links.length > 0) {
+    const linksEl = document.createElement('div');
+    linksEl.className = 'store-gpu-links';
+    renderOfficialGuidanceLinks(linksEl, links);
+    container.appendChild(linksEl);
+  }
+  container.hidden = false;
+}
+
+function renderDirectGpuSettingsGuidance({ platform, arch, gpuInfo, cudaInfo, isStoreBuild = false } = {}) {
+  const container = document.getElementById('direct-gpu-guidance');
+  const titleEl = document.getElementById('direct-gpu-guidance-title');
+  const bodyEl = document.getElementById('direct-gpu-guidance-body');
+  const linksEl = document.getElementById('direct-gpu-guidance-links');
+  if (!container) return;
+  if (isStoreBuild || typeof buildDirectGpuSettingsGuidance !== 'function') {
+    container.hidden = true;
+    return;
+  }
+  const guidance = buildDirectGpuSettingsGuidance({ platform, arch, gpuInfo, cudaInfo });
+  const hasLinks = Boolean(guidance && Array.isArray(guidance.links) && guidance.links.length > 0);
+  if (!guidance || (!guidance.guidanceTitle && !hasLinks)) {
+    container.hidden = true;
+    if (linksEl) linksEl.replaceChildren();
+    return;
+  }
+  if (titleEl) titleEl.textContent = guidance.guidanceTitle || '';
+  if (bodyEl) bodyEl.textContent = guidance.guidanceBody || '';
+  if (linksEl) renderOfficialGuidanceLinks(linksEl, guidance.links || []);
+  container.hidden = false;
+}
+
+function getDefaultCaptureMode() {
+  if (typeof normalizeSettingsPreferences === 'function') {
+    return normalizeSettingsPreferences(loadSettings()).defaultCaptureMode;
+  }
+  return 'mic-and-desktop';
+}
+
+// ---- Record-page "Test mic" preflight check ----
+
+let micPreflightController = null;
+let micPreflightSnapshot = { state: 'idle', level: 0, message: '' };
+
+function isMicPreflightActiveState(state) {
+  return state === 'requesting' || state === 'listening';
+}
+
+function renderMicPreflightState(snapshot) {
+  micPreflightSnapshot = snapshot || { state: 'idle', level: 0, message: '' };
+  const btn = document.getElementById('mic-preflight-btn');
+  const statusEl = document.getElementById('mic-preflight-status');
+  const meterFill = document.getElementById('mic-preflight-meter-fill');
+  const textEl = document.getElementById('mic-preflight-text');
+
+  const active = isMicPreflightActiveState(micPreflightSnapshot.state);
+  if (btn) {
+    btn.textContent = active ? 'Stop test' : 'Test mic';
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  if (!statusEl) return;
+  if (!micPreflightSnapshot.state || micPreflightSnapshot.state === 'idle') {
+    statusEl.hidden = true;
+    statusEl.dataset.state = 'idle';
+    if (meterFill) meterFill.style.width = '0%';
+    if (textEl) textEl.textContent = '';
+    return;
+  }
+  statusEl.hidden = false;
+  statusEl.dataset.state = micPreflightSnapshot.state;
+  if (meterFill) {
+    const pct = Math.max(0, Math.min(100, Math.round((Number(micPreflightSnapshot.level) || 0) * 450)));
+    meterFill.style.width = `${pct}%`;
+  }
+  if (textEl) {
+    textEl.textContent = micPreflightSnapshot.message || '';
+  }
+}
+
+async function stopMicPreflight() {
+  if (micPreflightController && typeof micPreflightController.stop === 'function') {
+    return micPreflightController.stop();
+  }
+  renderMicPreflightState({ state: 'idle', level: 0, message: '' });
+  return undefined;
+}
+
+function updateMicPreflightControlsVisibility() {
+  const btn = document.getElementById('mic-preflight-btn');
+  if (!btn) return;
+  const captureMode = getDefaultCaptureMode();
+  const isDesktopOnly = captureMode === 'desktop-only';
+  const available = typeof isMicPreflightAvailable === 'function'
+    ? isMicPreflightAvailable({
+      captureMode,
+      isRecording: recordingState !== 'idle' && recordingState !== 'initializing',
+      isRecordingStopping: recordingState === 'stopping',
+      isRecordingCancelling: recordingState === 'cancelling',
+    })
+    : !isDesktopOnly && recordingState === 'idle';
+
+  btn.hidden = isDesktopOnly;
+  btn.disabled = !available || isInitializing || !recordingHydrated || rendererQuitCommitted;
+  if (isDesktopOnly || !available) {
+    if (isMicPreflightActiveState(micPreflightSnapshot.state)) {
+      void stopMicPreflight();
+    }
+  }
+}
+
+function setupMicPreflightControls() {
+  const btn = document.getElementById('mic-preflight-btn');
+  if (!btn || btn.dataset.bound === 'true') return;
+  btn.dataset.bound = 'true';
+
+  btn.addEventListener('click', async () => {
+    if (isMicPreflightActiveState(micPreflightSnapshot.state)) {
+      await stopMicPreflight();
+      return;
+    }
+    if (typeof createMicPreflightController !== 'function') {
+      return;
+    }
+    if (!micPreflightController) {
+      micPreflightController = createMicPreflightController({
+        getUserMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
+        enumerateDevices: () => (
+          navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === 'function'
+            ? navigator.mediaDevices.enumerateDevices()
+            : Promise.resolve([])
+        ),
+        createAudioContext: () => {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          return new AudioCtx();
+        },
+        onStateChange: renderMicPreflightState,
+      });
+    }
+    const selectedOption = micSelect && micSelect.options && micSelect.selectedIndex >= 0
+      ? micSelect.options[micSelect.selectedIndex]
+      : null;
+    await micPreflightController.start({
+      captureMode: getDefaultCaptureMode(),
+      isRecording: recordingState !== 'idle',
+      isRecordingStopping: recordingState === 'stopping',
+      isRecordingCancelling: recordingState === 'cancelling',
+      selectedMicId: micSelect ? micSelect.value : '',
+      selectedMicLabel: selectedOption ? selectedOption.textContent : '',
+    });
+  });
+
+  updateMicPreflightControlsVisibility();
+}
+
+// ---- Settings: Recording, Transcription, and Export Preferences Sync ----
+
+function syncRecordingAndExportSettingsControls() {
+  const prefs = typeof normalizeSettingsPreferences === 'function'
+    ? normalizeSettingsPreferences(loadSettings())
+    : {
+      defaultCaptureMode: 'mic-and-desktop',
+      language: 'en',
+      model: 'small',
+      defaultExportFormat: 'md',
+      exportIncludeTimestamps: true,
+      exportIncludeSpeakers: true,
+    };
+
+  const captureModeSelect = document.getElementById('settings-default-capture-mode');
+  if (captureModeSelect) captureModeSelect.value = prefs.defaultCaptureMode;
+
+  const exportFormatSelect = document.getElementById('settings-default-export-format');
+  if (exportFormatSelect) exportFormatSelect.value = prefs.defaultExportFormat;
+
+  const timestampsCheckbox = document.getElementById('settings-export-include-timestamps');
+  if (timestampsCheckbox) timestampsCheckbox.checked = prefs.exportIncludeTimestamps !== false;
+
+  const speakersCheckbox = document.getElementById('settings-export-include-speakers');
+  if (speakersCheckbox) speakersCheckbox.checked = prefs.exportIncludeSpeakers !== false;
+
+  syncWhisperPreferencesToControls();
+  updateMicPreflightControlsVisibility();
+}
+
+function setupRecordingAndExportSettings() {
+  const captureModeSelect = document.getElementById('settings-default-capture-mode');
+  if (captureModeSelect && captureModeSelect.dataset.bound !== 'true') {
+    captureModeSelect.dataset.bound = 'true';
+    captureModeSelect.addEventListener('change', () => {
+      const nextMode = captureModeSelect.value;
+      saveSettings({ defaultCaptureMode: nextMode });
+      if (nextMode === 'desktop-only') {
+        void stopMicPreflight();
+      }
+      updateMicPreflightControlsVisibility();
+    });
+  }
+
+  const settingsLangSelect = document.getElementById('settings-default-language');
+  if (settingsLangSelect && settingsLangSelect.dataset.bound !== 'true') {
+    settingsLangSelect.dataset.bound = 'true';
+    settingsLangSelect.addEventListener('change', () => {
+      persistTranscriptionEnginePreferences({ whisper: { language: settingsLangSelect.value } });
+    });
+  }
+
+  const settingsModelSelect = document.getElementById('settings-default-model');
+  if (settingsModelSelect && settingsModelSelect.dataset.bound !== 'true') {
+    settingsModelSelect.dataset.bound = 'true';
+    settingsModelSelect.addEventListener('change', () => {
+      persistTranscriptionEnginePreferences({ whisper: { modelSize: settingsModelSelect.value } });
+    });
+  }
+
+  const exportFormatSelect = document.getElementById('settings-default-export-format');
+  if (exportFormatSelect && exportFormatSelect.dataset.bound !== 'true') {
+    exportFormatSelect.dataset.bound = 'true';
+    exportFormatSelect.addEventListener('change', () => {
+      saveSettings({ defaultExportFormat: exportFormatSelect.value });
+    });
+  }
+
+  const timestampsCheckbox = document.getElementById('settings-export-include-timestamps');
+  if (timestampsCheckbox && timestampsCheckbox.dataset.bound !== 'true') {
+    timestampsCheckbox.dataset.bound = 'true';
+    timestampsCheckbox.addEventListener('change', () => {
+      saveSettings({ exportIncludeTimestamps: Boolean(timestampsCheckbox.checked) });
+    });
+  }
+
+  const speakersCheckbox = document.getElementById('settings-export-include-speakers');
+  if (speakersCheckbox && speakersCheckbox.dataset.bound !== 'true') {
+    speakersCheckbox.dataset.bound = 'true';
+    speakersCheckbox.addEventListener('change', () => {
+      saveSettings({ exportIncludeSpeakers: Boolean(speakersCheckbox.checked) });
+    });
+  }
+
+  syncRecordingAndExportSettingsControls();
+}
+
+// ---- Settings: Storage & Data + ZIP64 Export Privacy Modal ----
+
+let dataExportInProgress = false;
+let dataExportTriggerElement = null;
+
+function setStorageActionStatus(message, isError = false) {
+  const el = document.getElementById('storage-action-status');
+  if (!el) return;
+  if (!message) {
+    el.textContent = '';
+    el.hidden = true;
+    el.classList.remove('error');
+    return;
+  }
+  el.textContent = message;
+  el.hidden = false;
+  el.classList.toggle('error', Boolean(isError));
+}
+
+async function refreshStorageUsage() {
+  if (!window.electronAPI || typeof window.electronAPI.getStorageUsage !== 'function') {
+    return;
+  }
+  const refreshBtn = document.getElementById('storage-refresh-btn');
+  if (refreshBtn) refreshBtn.disabled = true;
+  try {
+    const usage = await window.electronAPI.getStorageUsage();
+    const rows = typeof buildStorageBreakdownRows === 'function'
+      ? buildStorageBreakdownRows(usage)
+      : [];
+    for (const row of rows) {
+      const valueEl = document.querySelector(`[data-storage-category="${row.id}"]`);
+      if (valueEl) {
+        valueEl.textContent = row.formattedBytes;
+      }
+    }
+    const totalEl = document.getElementById('storage-usage-total');
+    if (totalEl) {
+      const totalBytes = usage && usage.totalBytes != null
+        ? usage.totalBytes
+        : rows.reduce((sum, r) => sum + (r.bytes || 0), 0);
+      totalEl.textContent = typeof formatStorageBytes === 'function'
+        ? formatStorageBytes(totalBytes)
+        : String(totalBytes);
+    }
+  } catch (error) {
+    console.error('Failed to get storage usage:', error);
+    setStorageActionStatus(`Could not calculate storage usage: ${error.message || error}`, true);
+  } finally {
+    if (refreshBtn) refreshBtn.disabled = false;
+  }
+}
+
+function updateDataExportProgressUi(progress) {
+  const progressBar = document.getElementById('data-export-zip-progress-bar');
+  const progressTrack = document.getElementById('data-export-zip-progress-track');
+  const progressText = document.getElementById('data-export-zip-progress-text');
+  if (!progress || typeof progress !== 'object') return;
+  const pct = Number.isFinite(Number(progress.percent))
+    ? Math.max(0, Math.min(100, Math.round(Number(progress.percent))))
+    : 0;
+  if (progressBar) progressBar.style.width = `${pct}%`;
+  if (progressTrack) progressTrack.setAttribute('aria-valuenow', String(pct));
+  if (progressText) {
+    const completed = Number(progress.completedFiles) || 0;
+    const total = Number(progress.totalFiles) || 0;
+    const phaseLabel = progress.phase === 'finalizing'
+      ? 'Finalizing archive…'
+      : progress.phase === 'scanning'
+        ? 'Scanning local data…'
+        : total > 0
+          ? `Archiving (${completed}/${total}) — ${progress.currentFile || ''}`.trim()
+          : `Exporting… ${pct}%`;
+    progressText.textContent = phaseLabel;
+  }
+}
+
+function openDataExportZipModal(triggerElement = null) {
+  const modal = document.getElementById('data-export-zip-modal');
+  const progressEl = document.getElementById('data-export-zip-progress');
+  const errorEl = document.getElementById('data-export-zip-error');
+  const cancelBtn = document.getElementById('data-export-zip-cancel-btn');
+  const cancelExportBtn = document.getElementById('data-export-zip-cancel-export-btn');
+  const confirmBtn = document.getElementById('data-export-zip-confirm-btn');
+  if (!modal) return;
+
+  dataExportTriggerElement = triggerElement || document.activeElement;
+  dataExportInProgress = false;
+  if (progressEl) progressEl.hidden = true;
+  if (errorEl) {
+    errorEl.textContent = '';
+    errorEl.hidden = true;
+  }
+  if (cancelBtn) {
+    cancelBtn.hidden = false;
+    cancelBtn.disabled = false;
+  }
+  if (cancelExportBtn) {
+    cancelExportBtn.hidden = true;
+    cancelExportBtn.disabled = false;
+  }
+  if (confirmBtn) {
+    confirmBtn.hidden = false;
+    confirmBtn.disabled = false;
+  }
+  modal.classList.remove('hidden');
+  document.getElementById('data-export-zip-title')?.focus();
+}
+
+function closeDataExportZipModal({ restoreFocus = true } = {}) {
+  if (dataExportInProgress) return;
+  const modal = document.getElementById('data-export-zip-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  const trigger = dataExportTriggerElement;
+  dataExportTriggerElement = null;
+  if (restoreFocus && trigger && typeof trigger.focus === 'function' && !trigger.disabled) {
+    trigger.focus();
+  }
+}
+
+function setupStorageAndZipExportSettings() {
+  const refreshBtn = document.getElementById('storage-refresh-btn');
+  if (refreshBtn && refreshBtn.dataset.bound !== 'true') {
+    refreshBtn.dataset.bound = 'true';
+    refreshBtn.addEventListener('click', () => {
+      setStorageActionStatus('');
+      void refreshStorageUsage();
+    });
+  }
+
+  const openFolderBtn = document.getElementById('storage-open-folder-btn');
+  if (openFolderBtn && openFolderBtn.dataset.bound !== 'true') {
+    openFolderBtn.dataset.bound = 'true';
+    openFolderBtn.addEventListener('click', async () => {
+      if (!window.electronAPI || typeof window.electronAPI.openDataFolder !== 'function') return;
+      try {
+        const result = await window.electronAPI.openDataFolder();
+        if (result && result.success === false) {
+          setStorageActionStatus(`Could not open data folder: ${result.error || 'unknown error'}`, true);
+        }
+      } catch (error) {
+        setStorageActionStatus(`Could not open data folder: ${error.message || error}`, true);
+      }
+    });
+  }
+
+  const clearCachesBtn = document.getElementById('storage-clear-caches-btn');
+  if (clearCachesBtn && clearCachesBtn.dataset.bound !== 'true') {
+    clearCachesBtn.dataset.bound = 'true';
+    clearCachesBtn.addEventListener('click', async () => {
+      if (!window.electronAPI || typeof window.electronAPI.clearTransientCaches !== 'function') return;
+      const confirmed = confirm(
+        'Clear transient caches?\n\nRecordings, transcripts, summaries, chat history, and downloaded AI models will not be affected.',
+      );
+      if (!confirmed) return;
+      clearCachesBtn.disabled = true;
+      setStorageActionStatus('Clearing transient caches…');
+      try {
+        const result = await window.electronAPI.clearTransientCaches();
+        if (result && result.success) {
+          const freed = typeof formatStorageBytes === 'function'
+            ? formatStorageBytes(result.freedBytes)
+            : `${result.freedBytes || 0} B`;
+          const count = Number(result.removedCount) || 0;
+          setStorageActionStatus(
+            count > 0
+              ? `Cleared ${count} cached item${count === 1 ? '' : 's'} (${freed} freed).`
+              : 'Transient caches are already clean.',
+          );
+          await refreshStorageUsage();
+        } else {
+          setStorageActionStatus((result && result.error) || 'Could not clear transient caches right now.', true);
+        }
+      } catch (error) {
+        setStorageActionStatus(`Could not clear transient caches: ${error.message || error}`, true);
+      } finally {
+        clearCachesBtn.disabled = false;
+      }
+    });
+  }
+
+  const exportZipBtn = document.getElementById('storage-export-zip-btn');
+  if (exportZipBtn && exportZipBtn.dataset.bound !== 'true') {
+    exportZipBtn.dataset.bound = 'true';
+    exportZipBtn.addEventListener('click', () => {
+      openDataExportZipModal(exportZipBtn);
+    });
+  }
+
+  const modal = document.getElementById('data-export-zip-modal');
+  if (modal && modal.dataset.bound !== 'true') {
+    modal.dataset.bound = 'true';
+
+    const cancelBtn = document.getElementById('data-export-zip-cancel-btn');
+    const cancelExportBtn = document.getElementById('data-export-zip-cancel-export-btn');
+    const confirmBtn = document.getElementById('data-export-zip-confirm-btn');
+    const progressEl = document.getElementById('data-export-zip-progress');
+    const errorEl = document.getElementById('data-export-zip-error');
+
+    if (window.electronAPI && typeof window.electronAPI.onDataExportProgress === 'function') {
+      registerCleanup(window.electronAPI.onDataExportProgress((progress) => {
+        if (dataExportInProgress) {
+          updateDataExportProgressUi(progress);
+        }
+      }));
+    }
+
+    cancelBtn?.addEventListener('click', () => closeDataExportZipModal());
+
+    cancelExportBtn?.addEventListener('click', async () => {
+      if (!dataExportInProgress || !window.electronAPI || typeof window.electronAPI.cancelDataExport !== 'function') {
+        return;
+      }
+      cancelExportBtn.disabled = true;
+      cancelExportBtn.textContent = 'Cancelling…';
+      try {
+        await window.electronAPI.cancelDataExport();
+      } catch (_err) {
+        // Handled by export promise resolution.
+      }
+    });
+
+    confirmBtn?.addEventListener('click', async () => {
+      if (dataExportInProgress || !window.electronAPI || typeof window.electronAPI.exportUserDataZip !== 'function') {
+        return;
+      }
+      dataExportInProgress = true;
+      if (errorEl) {
+        errorEl.textContent = '';
+        errorEl.hidden = true;
+      }
+      if (progressEl) progressEl.hidden = false;
+      updateDataExportProgressUi({ phase: 'scanning', percent: 0, completedFiles: 0, totalFiles: 0 });
+      if (cancelBtn) cancelBtn.hidden = true;
+      if (confirmBtn) confirmBtn.hidden = true;
+      if (cancelExportBtn) {
+        cancelExportBtn.hidden = false;
+        cancelExportBtn.disabled = false;
+        cancelExportBtn.textContent = 'Cancel export';
+      }
+
+      const settingsSnapshot = typeof buildPortableSettingsSnapshot === 'function'
+        ? buildPortableSettingsSnapshot(loadSettings())
+        : {};
+
+      try {
+        const result = await window.electronAPI.exportUserDataZip({ settingsSnapshot });
+        dataExportInProgress = false;
+        if (result && result.cancelled) {
+          closeDataExportZipModal();
+          setStorageActionStatus('Data export cancelled.');
+          return;
+        }
+        if (result && result.success) {
+          closeDataExportZipModal();
+          const count = Number(result.fileCount) || 0;
+          const totalBytes = result.totalBytes != null ? result.totalBytes : result.totalUncompressedBytes;
+          const size = typeof formatStorageBytes === 'function' && totalBytes != null
+            ? ` (${formatStorageBytes(totalBytes)})`
+            : '';
+          const destination = result.filePath || result.path || 'ZIP archive';
+          setStorageActionStatus(`Exported ${count} files${size} to ${destination}.`);
+          return;
+        }
+        const message = (result && result.error) || 'Data export failed.';
+        if (errorEl) {
+          errorEl.textContent = message;
+          errorEl.hidden = false;
+        }
+      } catch (error) {
+        dataExportInProgress = false;
+        if (errorEl) {
+          errorEl.textContent = `Data export failed: ${error.message || error}`;
+          errorEl.hidden = false;
+        }
+      } finally {
+        dataExportInProgress = false;
+        if (progressEl) progressEl.hidden = true;
+        if (cancelBtn) cancelBtn.hidden = false;
+        if (confirmBtn) confirmBtn.hidden = false;
+        if (cancelExportBtn) {
+          cancelExportBtn.hidden = true;
+          cancelExportBtn.disabled = false;
+          cancelExportBtn.textContent = 'Cancel export';
+        }
+      }
+    });
+
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal && !dataExportInProgress) {
+        closeDataExportZipModal({ restoreFocus: false });
+      }
+    });
+
+    modal.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !dataExportInProgress) {
+        event.preventDefault();
+        closeDataExportZipModal();
+      }
+    });
+  }
+}

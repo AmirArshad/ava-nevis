@@ -35,24 +35,39 @@ function makeEvent(overrides = {}) {
   };
 }
 
-test('bindings expose six fixed actions with platform modifiers', () => {
-  assert.deepEqual([...ACTIONS].sort(), ['goto-chat', 'goto-history', 'goto-record', 'goto-settings', 'start-recording', 'stop-recording'].sort());
+test('bindings expose seven fixed actions with platform modifiers', () => {
+  assert.deepEqual(
+    [...ACTIONS].sort(),
+    ['focus-history-search', 'goto-chat', 'goto-history', 'goto-record', 'goto-settings', 'start-recording', 'stop-recording'].sort(),
+  );
   assert.equal(getKeyboardShortcutDisplay('goto-record', { platform: 'win32' }), 'Ctrl+Shift+1');
   assert.equal(getKeyboardShortcutDisplay('goto-chat', { platform: 'win32' }), 'Ctrl+Shift+3');
   assert.equal(getKeyboardShortcutDisplay('goto-settings', { platform: 'darwin' }), 'Command+4');
   assert.equal(getKeyboardShortcutDisplay('goto-record', { platform: 'darwin' }), 'Command+1');
   assert.equal(getKeyboardShortcutDisplay('start-recording', { platform: 'linux' }), 'Ctrl+Shift+R');
   assert.equal(getKeyboardShortcutDisplay('stop-recording', { platform: 'darwin' }), 'Command+Shift+S');
+  assert.equal(getKeyboardShortcutDisplay('focus-history-search', { platform: 'darwin' }), 'Command+F');
+  assert.equal(getKeyboardShortcutDisplay('focus-history-search', { platform: 'win32' }), 'Ctrl+F');
+  assert.equal(getKeyboardShortcutDisplay('focus-history-search', { platform: 'linux' }), 'Ctrl+F');
   assert.equal(getKeyboardShortcutAria('goto-chat', { platform: 'win32' }), 'Control+Shift+3');
   assert.equal(getKeyboardShortcutAria('goto-settings', { platform: 'darwin' }), 'Meta+4');
   assert.equal(getKeyboardShortcutAria('start-recording', { platform: 'win32' }), 'Control+Shift+R');
   assert.equal(getKeyboardShortcutAria('stop-recording', { platform: 'linux' }), 'Control+Shift+S');
   assert.equal(getKeyboardShortcutAria('goto-record', { platform: 'darwin' }), 'Meta+1');
   assert.equal(getKeyboardShortcutAria('start-recording', { platform: 'darwin' }), 'Meta+Shift+R');
+  assert.equal(getKeyboardShortcutAria('focus-history-search', { platform: 'darwin' }), 'Meta+F');
+  assert.equal(getKeyboardShortcutAria('focus-history-search', { platform: 'win32' }), 'Control+F');
+  assert.equal(getKeyboardShortcutAria('focus-history-search', { platform: 'linux' }), 'Control+F');
   assert.doesNotMatch(getKeyboardShortcutAria('start-recording', { platform: 'win32' }), /Ctrl/);
   assert.doesNotMatch(getKeyboardShortcutAria('start-recording', { platform: 'darwin' }), /Command/);
   const bindings = getKeyboardShortcutBindings({ platform: 'win32' });
-  assert.equal(bindings.length, 6);
+  assert.equal(bindings.length, 7);
+  const searchBinding = bindings.find((b) => b.action === 'focus-history-search');
+  assert.deepEqual(searchBinding, {
+    action: 'focus-history-search',
+    label: 'Search recordings',
+    display: 'Ctrl+F',
+  });
   for (const binding of bindings) {
     assert.ok(binding.action && binding.label && binding.display);
   }
@@ -120,4 +135,44 @@ test('macOS navigation uses Command with unshifted number keys', () => {
     assert.equal(resolveKeyboardShortcutAction(event, { platform: 'darwin' }), ['goto-record', 'goto-history', 'goto-chat', 'goto-settings'][i - 1]);
     assert.equal(resolveKeyboardShortcutAction({ ...event, shiftKey: true }, { platform: 'darwin' }), null);
   }
+});
+
+test('History search shortcut resolves Cmd+F on macOS and Ctrl+F on Windows/Linux without Shift', () => {
+  assert.equal(normalizeShortcutKey({ code: '', key: 'f' }), 'KeyF');
+  assert.equal(normalizeShortcutKey({ code: '', key: 'F' }), 'KeyF');
+
+  assert.equal(
+    resolveKeyboardShortcutAction(makeEvent({ code: 'KeyF', key: 'f', metaKey: true }), { platform: 'darwin' }),
+    'focus-history-search',
+  );
+  assert.equal(
+    resolveKeyboardShortcutAction(makeEvent({ code: '', key: 'f', ctrlKey: true }), { platform: 'win32' }),
+    'focus-history-search',
+  );
+  assert.equal(
+    resolveKeyboardShortcutAction(makeEvent({ code: 'KeyF', key: 'f', ctrlKey: true }), { platform: 'linux' }),
+    'focus-history-search',
+  );
+
+  // Reject Shift, wrong platform modifier, and Alt.
+  assert.equal(
+    resolveKeyboardShortcutAction(makeEvent({ code: 'KeyF', metaKey: true, shiftKey: true }), { platform: 'darwin' }),
+    null,
+  );
+  assert.equal(
+    resolveKeyboardShortcutAction(makeEvent({ code: 'KeyF', ctrlKey: true, shiftKey: true }), { platform: 'win32' }),
+    null,
+  );
+  assert.equal(
+    resolveKeyboardShortcutAction(makeEvent({ code: 'KeyF', ctrlKey: true }), { platform: 'darwin' }),
+    null,
+  );
+  assert.equal(
+    resolveKeyboardShortcutAction(makeEvent({ code: 'KeyF', metaKey: true }), { platform: 'win32' }),
+    null,
+  );
+  assert.equal(
+    resolveKeyboardShortcutAction(makeEvent({ code: 'KeyF', ctrlKey: true, altKey: true }), { platform: 'linux' }),
+    null,
+  );
 });

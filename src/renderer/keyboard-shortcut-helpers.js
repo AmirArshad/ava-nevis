@@ -13,6 +13,7 @@
     'goto-settings',
     'start-recording',
     'stop-recording',
+    'focus-history-search',
   ];
 
   function isMacPlatform(platform) {
@@ -35,6 +36,8 @@
         return `${mod}+Shift+R`;
       case 'stop-recording':
         return `${mod}+Shift+S`;
+      case 'focus-history-search':
+        return `${mod}+F`;
       default:
         return '';
     }
@@ -56,6 +59,8 @@
         return `${mod}+Shift+R`;
       case 'stop-recording':
         return `${mod}+Shift+S`;
+      case 'focus-history-search':
+        return `${mod}+F`;
       default:
         return '';
     }
@@ -69,6 +74,7 @@
       { action: 'goto-settings', label: 'Settings', display: getKeyboardShortcutDisplay('goto-settings', { platform }) },
       { action: 'start-recording', label: 'Start recording (Mic + Desktop)', display: getKeyboardShortcutDisplay('start-recording', { platform }) },
       { action: 'stop-recording', label: 'Stop and save recording', display: getKeyboardShortcutDisplay('stop-recording', { platform }) },
+      { action: 'focus-history-search', label: 'Search recordings', display: getKeyboardShortcutDisplay('focus-history-search', { platform }) },
     ];
   }
 
@@ -96,16 +102,22 @@
     if (lower === 's') {
       return 'KeyS';
     }
+    if (lower === 'f') {
+      return 'KeyF';
+    }
     return key;
   }
 
-  function hasExactShortcutModifiers(event, { platform, navigation = false } = {}) {
+  function hasExactShortcutModifiers(event, { platform, navigation = false, requireShift } = {}) {
     const mac = isMacPlatform(platform);
     const ctrl = Boolean(event && event.ctrlKey);
     const meta = Boolean(event && event.metaKey);
     const shift = Boolean(event && event.shiftKey);
     const alt = Boolean(event && event.altKey);
-    if (alt || (mac && navigation ? shift : !shift)) {
+    const needsShift = typeof requireShift === 'boolean'
+      ? requireShift
+      : !(mac && navigation);
+    if (alt || (needsShift ? !shift : shift)) {
       return false;
     }
     if (mac) {
@@ -148,7 +160,8 @@
     }
     const code = normalizeShortcutKey(event);
     const navigation = /^(Digit|Numpad)[1-4]$/.test(code);
-    if (!hasExactShortcutModifiers(event, { platform, navigation })) {
+    const isFind = code === 'KeyF';
+    if (!hasExactShortcutModifiers(event, { platform, navigation, ...(isFind ? { requireShift: false } : {}) })) {
       return null;
     }
     switch (code) {
@@ -168,6 +181,8 @@
         return 'start-recording';
       case 'KeyS':
         return 'stop-recording';
+      case 'KeyF':
+        return 'focus-history-search';
       default:
         return null;
     }

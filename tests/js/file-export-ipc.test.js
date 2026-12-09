@@ -1011,3 +1011,87 @@ test('save-transcript-as JSON skips summary sidecars when summary status is not 
   const parsed = JSON.parse(fs.readFileSync(result.filePath, 'utf8'));
   assert.equal(parsed.summary, null);
 });
+
+test('save-transcript-as respects includeTimestamps: false for md and txt while preserving default and subtitles', async (t) => {
+  const harness = createHarness(t, {
+    getMeeting: async () => ({
+      id: 'ts-meeting-1',
+      ai: { diarization: { speakerNames: { 'Speaker 1': 'Alice' } } },
+    }),
+  });
+
+  const markdown = [
+    '# Standup Notes',
+    '',
+    '**Date:** 2026-11-20',
+    '---',
+    '## Transcript',
+    '**[00:00 - 00:05]** **Speaker 1:** Hello **world**.',
+    '[01:02:03] Follow up at 10:30 AM.',
+  ].join('\n');
+
+  // Default (includeTimestamps omitted) keeps timestamps.
+  const mdDefault = await harness.handlers['save-transcript-as'](harness.fakeEvent, {
+    suggestedName: 'Standup Default',
+    content: markdown,
+    format: 'md',
+    meetingId: 'ts-meeting-1',
+  });
+  assert.equal(mdDefault.ok, true);
+  assert.match(fs.readFileSync(mdDefault.filePath, 'utf8'), /\*\*\[00:00 - 00:05\]\*\* \*\*Alice:\*\* Hello \*\*world\*\*\./);
+  assert.match(fs.readFileSync(mdDefault.filePath, 'utf8'), /\[01:02:03\] Follow up at 10:30 AM\./);
+
+  // includeTimestamps: false strips timestamps for Markdown while keeping speaker names.
+  const mdNoTs = await harness.handlers['save-transcript-as'](harness.fakeEvent, {
+    suggestedName: 'Standup No TS',
+    content: markdown,
+    format: 'md',
+    meetingId: 'ts-meeting-1',
+    includeTimestamps: false,
+  });
+  assert.equal(mdNoTs.ok, true);
+  assert.equal(
+    fs.readFileSync(mdNoTs.filePath, 'utf8'),
+    [
+      '# Standup Notes',
+      '',
+      '**Date:** 2026-11-20',
+      '---',
+      '## Transcript',
+      '**Alice:** Hello **world**.',
+      'Follow up at 10:30 AM.',
+    ].join('\n'),
+  );
+
+  // includeTimestamps: false strips timestamps for Plain Text (converted from Markdown).
+  const txtNoTs = await harness.handlers['save-transcript-as'](harness.fakeEvent, {
+    suggestedName: 'Standup Plain No TS',
+    content: markdown,
+    format: 'txt',
+    meetingId: 'ts-meeting-1',
+    includeTimestamps: false,
+  });
+  assert.equal(txtNoTs.ok, true);
+  assert.equal(
+    fs.readFileSync(txtNoTs.filePath, 'utf8'),
+    [
+      'Standup Notes',
+      '',
+      'Date: 2026-11-20',
+      'Transcript',
+      'Alice: Hello world.',
+      'Follow up at 10:30 AM.',
+      '',
+    ].join('\n'),
+  );
+
+  // includeTimestamps: false strips timestamps for Plain Text passthrough (isPlainText: true).
+  const plainPassthroughNoTs = await harness.handlers['save-transcript-as'](harness.fakeEvent, {
+    suggestedName: 'Plain Passthrough No TS',
+    content: '[00:12] Hello\n[01:02:03] World\n',
+    format: 'txt',
+    isPlainText: true,
+    includeTimestamps: false,
+  });
+  assert.equal(fs.readFileSync(plainPassthroughNoTs.filePath, 'utf8'), 'Hello\nWorld\n');
+});

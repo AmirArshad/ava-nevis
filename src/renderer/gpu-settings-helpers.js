@@ -1,11 +1,22 @@
 (function initGpuSettingsHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
+    module.exports = factory(() => require('./gpu-status-helpers'));
     return;
   }
 
-  root.gpuSettingsHelpers = factory();
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildGpuSettingsHelpers() {
+  root.gpuSettingsHelpers = factory(() => root.gpuStatusHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildGpuSettingsHelpers(getGpuStatusHelpers) {
+  const FALLBACK_NVIDIA_URLS = Object.freeze({
+    cudaToolkit: 'https://developer.nvidia.com/cuda-downloads',
+    cuda12Archive: 'https://developer.nvidia.com/cuda-toolkit-archive',
+    cudnn: 'https://developer.nvidia.com/cudnn-downloads',
+    nvidiaDrivers: 'https://www.nvidia.com/drivers',
+  });
+
+  function getNvidiaUrls() {
+    const mod = typeof getGpuStatusHelpers === 'function' ? getGpuStatusHelpers() : null;
+    return (mod && mod.STORE_NVIDIA_URLS) || FALLBACK_NVIDIA_URLS;
+  }
   function isGpuRuntimeActionBusyError(error) {
     const message = String(error && error.message ? error.message : '').toUpperCase();
     return message.includes('GPU_RUNTIME_ACTION_BUSY')
@@ -184,6 +195,138 @@
     return Boolean(cudaInfo.deviceAvailable && cudaInfo.runtimeLoadable === false);
   }
 
+  function buildDirectGpuSettingsGuidance({ platform = '', arch = '', gpuInfo = null, cudaInfo = null } = {}) {
+    const urls = getNvidiaUrls();
+    const driverLink = { label: 'Download NVIDIA Drivers', url: urls.nvidiaDrivers };
+    const cuda12Link = { label: 'CUDA 12 Toolkit Archive', url: urls.cuda12Archive };
+
+    if (platform === 'darwin') {
+      if (arch === 'arm64') {
+        return {
+          description: 'Apple Silicon Metal, MLX, and CoreML acceleration is built in for Whisper, Parakeet, Speaker ID, and Summaries & Chat. No NVIDIA driver or CUDA setup is needed.',
+          statusLabel: 'Apple Silicon (Built-in)',
+          guidanceTitle: '',
+          guidanceBody: '',
+          links: [],
+        };
+      }
+      return {
+        description: 'Intel Macs run in CPU-only mode. Apple Silicon is required for Metal, MLX, and CoreML acceleration.',
+        statusLabel: 'CPU Only',
+        guidanceTitle: 'CPU-only mode on Intel Mac',
+        guidanceBody: 'Recording and CPU transcription work normally. Apple Silicon is required for Metal, MLX, and CoreML acceleration.',
+        links: [],
+      };
+    }
+
+    if (platform === 'win32') {
+      const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
+      const gpuName = (gpuInfo && typeof gpuInfo.gpuName === 'string' && gpuInfo.gpuName.trim())
+        ? gpuInfo.gpuName.trim()
+        : 'NVIDIA GPU';
+      const cudaInstalled = Boolean(cudaInfo && cudaInfo.installed === true);
+      const needsRepair = shouldUseGpuRepairButton('win32', cudaInfo);
+      const statusCode = String((cudaInfo && cudaInfo.statusCode) || '').trim();
+
+      if (!hasGpu) {
+        return {
+          description: 'No NVIDIA GPU or driver was detected. Whisper uses CPU transcription and Parakeet ONNX CPU (int8) works without a GPU. Speaker ID and Summaries & Chat require an NVIDIA GPU and driver.',
+          statusLabel: 'CPU Only',
+          guidanceTitle: 'NVIDIA GPU and driver required for GPU features',
+          guidanceBody: "Install or update your NVIDIA driver to enable Speaker ID (driver-only, no CUDA Toolkit required), Summaries & Chat, and AvaNevis's managed CUDA 12 runtime for faster Whisper GPU transcription.",
+          links: [driverLink],
+        };
+      }
+
+      if (cudaInstalled) {
+        return {
+          description: `${gpuName} detected with AvaNevis's managed CUDA 12 runtime installed. Whisper GPU, Parakeet, Speaker ID (driver-only), and Summaries & Chat are ready — no system CUDA Toolkit install is required.`,
+          statusLabel: 'GPU Ready',
+          guidanceTitle: '',
+          guidanceBody: '',
+          links: [],
+        };
+      }
+
+      if (needsRepair) {
+        return {
+          description: `${gpuName} detected. AvaNevis's managed CUDA 12 runtime needs repair for Whisper GPU transcription (no system CUDA Toolkit install is required). Speaker ID uses your NVIDIA driver directly.`,
+          statusLabel: 'Repair Needed',
+          guidanceTitle: statusCode === 'unsupportedRuntimeMajor'
+            ? "Repair AvaNevis's managed CUDA 12 compatibility"
+            : "Repair AvaNevis's managed CUDA 12 runtime",
+          guidanceBody: "Repair AvaNevis's managed CUDA 12 runtime in Settings or uninstall it to return Whisper to CPU. If your NVIDIA driver is outdated, update it from NVIDIA.",
+          links: [driverLink],
+        };
+      }
+
+      return {
+        description: `${gpuName} detected. Install AvaNevis's managed CUDA 12 runtime for faster Whisper GPU transcription (no system CUDA Toolkit install is required). Speaker ID uses your NVIDIA driver directly, and Parakeet ONNX CPU (int8) works without CUDA.`,
+        statusLabel: 'Setup Available',
+        guidanceTitle: "Set up AvaNevis's managed CUDA 12 runtime",
+        guidanceBody: "Install AvaNevis's managed CUDA 12 runtime for faster Whisper GPU transcription — no system CUDA Toolkit or cuDNN install is required.",
+        links: [],
+      };
+    }
+
+    if (platform === 'linux') {
+      const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
+      const gpuName = (gpuInfo && typeof gpuInfo.gpuName === 'string' && gpuInfo.gpuName.trim())
+        ? gpuInfo.gpuName.trim()
+        : 'NVIDIA GPU';
+      const cudaInstalled = Boolean(cudaInfo && cudaInfo.installed === true);
+      const needsRepair = isLinuxManagedCudaRuntimeBroken(cudaInfo);
+
+      if (!hasGpu) {
+        const unsupported = getUnsupportedGpuSettingsCopy('linux');
+        return {
+          description: unsupported.description,
+          statusLabel: unsupported.statusLabel,
+          guidanceTitle: 'NVIDIA GPU and driver required for CUDA features',
+          guidanceBody: 'Whisper and Parakeet ONNX CPU (int8) work on CPU without a GPU. Speaker ID (CUDA-only) and Summaries & Chat require an NVIDIA GPU, driver, and CUDA 12.',
+          links: [driverLink, cuda12Link],
+        };
+      }
+
+      if (cudaInstalled) {
+        return {
+          description: `${gpuName} detected with AvaNevis's managed CUDA 12 runtime installed. Whisper GPU, Parakeet GPU, Speaker ID (CUDA-only), and Summaries & Chat can use CUDA 12. Uninstalling returns Whisper to CPU.`,
+          statusLabel: 'CUDA 12 Ready',
+          guidanceTitle: '',
+          guidanceBody: '',
+          links: [],
+        };
+      }
+
+      if (needsRepair) {
+        return {
+          description: `${getLinuxCudaSettingsDescription()}${getLinuxCudaBrokenRuntimeCopy()}`,
+          statusLabel: 'Repair Needed',
+          guidanceTitle: "Repair AvaNevis's managed CUDA 12 runtime",
+          guidanceBody: 'Repair the managed CUDA 12 runtime for Whisper GPU, Speaker ID (CUDA-only), and Summaries & Chat, or uninstall to return Whisper to CPU. Ensure your NVIDIA driver supports CUDA 12.',
+          links: [driverLink, cuda12Link],
+        };
+      }
+
+      return {
+        description: getLinuxCudaSettingsDescription(),
+        statusLabel: 'CPU transcription',
+        guidanceTitle: "Optional: Set up AvaNevis's managed CUDA 12 runtime",
+        guidanceBody: "Whisper and Parakeet ONNX CPU (int8) work on CPU. Install AvaNevis's managed CUDA 12 runtime to accelerate Whisper and unlock CUDA-only Speaker ID and Summaries & Chat.",
+        links: [driverLink],
+      };
+    }
+
+    const fallback = getUnsupportedGpuSettingsCopy(platform);
+    return {
+      description: fallback.description,
+      statusLabel: fallback.statusLabel,
+      guidanceTitle: '',
+      guidanceBody: fallback.diagnostics,
+      links: [],
+    };
+  }
+
   return {
     isGpuRuntimeActionBusyError,
     formatGpuRuntimeBusyAlertMessage,
@@ -202,5 +345,6 @@
     shouldShowGpuHomeCta,
     buildGpuHomeCtaCopy,
     shouldShowCudaRuntimeWarning,
+    buildDirectGpuSettingsGuidance,
   };
 }));

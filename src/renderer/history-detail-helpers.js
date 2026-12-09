@@ -1,14 +1,19 @@
 (function initHistoryDetailHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./speaker-label-helpers'), require('./formatters'));
+    module.exports = factory(
+      require('./speaker-label-helpers'),
+      require('./formatters'),
+      () => require('./gpu-status-helpers'),
+    );
     return;
   }
 
   root.historyDetailHelpers = factory(
     root.speakerLabelHelpers,
     () => root.formatters,
+    () => root.gpuStatusHelpers,
   );
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildHistoryDetailHelpers({ isCanonicalSpeakerKey, normalizeSpeakerName }, formattersOrGetter) {
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildHistoryDetailHelpers({ isCanonicalSpeakerKey, normalizeSpeakerName }, formattersOrGetter, gpuStatusHelpersOrGetter) {
   const HISTORY_DETAIL_TABS = new Set(['transcript', 'summary']);
   const TRANSCRIPT_TIMESTAMP_LINE_RE = /^(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?)\s+-\s+(\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(.*)$/;
   const SPEAKER_PREFIX_RE = /^(Speaker\s+\d+|SPEAKER_\d{2}|Unknown):\s*(.*)$/i;
@@ -277,7 +282,39 @@
     return reason || 'Speaker identification setup is available only on supported platforms.';
   }
 
-  function getSummarySetupMessage(feature) {
+  function resolveGpuStatusHelpers() {
+    return typeof gpuStatusHelpersOrGetter === 'function' ? gpuStatusHelpersOrGetter() : gpuStatusHelpersOrGetter;
+  }
+
+  function buildAiAddonGpuGuidance({
+    featureType = 'diarization',
+    feature = null,
+    platform = '',
+    arch = '',
+    isStoreBuild = false,
+    gpuInfo = null,
+    cudaInfo = null,
+    systemCuda = null,
+  } = {}) {
+    const gpuStatus = resolveGpuStatusHelpers();
+    if (!gpuStatus || typeof gpuStatus.buildBackendGpuGuidance !== 'function') {
+      return null;
+    }
+    const backend = featureType === 'summary' ? 'summary' : 'speakrs';
+    const availability = feature && feature.availability ? feature.availability : null;
+    return gpuStatus.buildBackendGpuGuidance({
+      backend,
+      platform,
+      arch,
+      isStoreBuild,
+      gpuInfo,
+      cudaInfo,
+      systemCuda,
+      availability,
+    });
+  }
+
+  function getSummarySetupMessage(feature, { platform = '', isStoreBuild = false } = {}) {
     if (!feature) {
       return 'Summary setup status is unavailable. Open Settings to check setup for the local summary model.';
     }
@@ -297,6 +334,16 @@
       return reason || 'Checking the local summary model. Try again once finished.';
     }
     if (status === 'error') {
+      const lower = String(reason || '').toLowerCase();
+      if (platform === 'win32' && isStoreBuild && /cuda|driver|nvidia|gpu/i.test(lower)) {
+        return `${reason} Install or update your NVIDIA driver and matching CUDA Toolkit, then click Re-check system CUDA in GPU Acceleration or Check setup.`;
+      }
+      if (platform === 'win32' && /driver|nvidia|gpu/i.test(lower)) {
+        return `${reason} Install or update your NVIDIA driver, then try Enable summaries again or Check setup.`;
+      }
+      if (platform === 'linux' && /cuda|driver|nvidia|gpu/i.test(lower)) {
+        return `${reason} Ensure your NVIDIA driver and CUDA runtime are ready in GPU Acceleration, then try Enable summaries again or Check setup.`;
+      }
       return `${reason || 'Summary model setup failed.'} Try Enable summaries again, Check setup, or Disable and remove to start fresh.`;
     }
     if (status === 'ready') {
@@ -558,11 +605,25 @@
         : (diarization
           ? getDiarizationSetupMessage(diarization, { platform, isStoreBuild })
           : 'Open Settings to review speaker identification setup.');
+      const combinedErrorText = `${rawError} ${featureReason(diarization)}`.toLowerCase();
+      let links = [];
+      if ((platform === 'win32' || platform === 'linux') && /driver|nvidia|cuda|gpu/i.test(combinedErrorText)) {
+        const gpuGuidance = buildAiAddonGpuGuidance({
+          featureType: 'diarization',
+          feature: diarization,
+          platform,
+          isStoreBuild,
+          gpuInfo: { hasGPU: false },
+          cudaInfo: { installed: false },
+        });
+        links = (gpuGuidance && Array.isArray(gpuGuidance.links)) ? gpuGuidance.links : [];
+      }
       return {
         kind: 'error',
         message: `Speaker identification failed for this recording. ${rawError || 'The transcript was saved without speaker labels.'}`,
         actionLabel: 'Open speaker setup',
         recoveryHint,
+        ...(links.length > 0 ? { links } : {}),
       };
     }
 
@@ -638,6 +699,7 @@
 
   return {
     buildAiAddonControlState,
+    buildAiAddonGpuGuidance,
     buildHomeAiAddonPrompt,
     buildRecordingSpeakerSetupGuidance,
     canRunAiAddonControlAction,

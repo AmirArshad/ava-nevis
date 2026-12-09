@@ -165,6 +165,36 @@
       return { operationId: operationId || null };
     }
 
+    function buildParakeetGpuGuidance({
+      platform = '',
+      arch = '',
+      isStoreBuild = false,
+      gpuInfo = null,
+      cudaInfo = null,
+      systemCuda = null,
+    } = {}) {
+      let gpuStatus = root.gpuStatusHelpers || null;
+      if (!gpuStatus && typeof require === 'function') {
+        try {
+          gpuStatus = require('./gpu-status-helpers');
+        } catch (_error) {
+          gpuStatus = null;
+        }
+      }
+      if (!gpuStatus || typeof gpuStatus.buildBackendGpuGuidance !== 'function') {
+        return null;
+      }
+      return gpuStatus.buildBackendGpuGuidance({
+        backend: 'parakeet',
+        platform,
+        arch,
+        isStoreBuild,
+        gpuInfo,
+        cudaInfo,
+        systemCuda,
+      });
+    }
+
     function buildParakeetSettingsView({
       status = null,
       activeEngine = 'whisper',
@@ -173,6 +203,11 @@
       error = null,
       formatBytes = formatBytesFallback,
       isStoreBuild = false,
+      platform = '',
+      arch = '',
+      gpuInfo = null,
+      cudaInfo = null,
+      systemCuda = null,
     } = {}) {
       const sourceStatus = status && typeof status === 'object' ? status : {};
       const runtimeBundled = Boolean(
@@ -318,6 +353,17 @@
         ? `Legacy Parakeet v2 files (${formatBytes(legacyV2Bytes)}) are still on disk and will be cleaned up automatically after upgrading to Parakeet v3 or removing Parakeet.`
         : '';
 
+      const gpuGuidance = (platform && (state === 'device-unavailable' || state === 'unsupported'))
+        ? buildParakeetGpuGuidance({
+          platform,
+          arch,
+          isStoreBuild,
+          gpuInfo,
+          cudaInfo,
+          systemCuda,
+        })
+        : null;
+
       return {
         state,
         statusLabel: labels[state] || 'Unavailable',
@@ -337,6 +383,7 @@
         legacyV2Installed,
         legacyV2Bytes,
         legacyV2Notice,
+        gpuGuidance,
         actions,
       };
     }
@@ -473,6 +520,7 @@
       buildOrdinaryRetryOptions,
       buildWhisperRetryOptions,
       buildSetupCancellationOptions,
+      buildParakeetGpuGuidance,
       buildParakeetSettingsView,
       buildParakeetSetupClarityText,
       getParakeetDownloadConsentMessage,

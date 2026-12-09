@@ -20,6 +20,8 @@ const {
   serializeCuesToVtt,
   serializeTranscriptToJson,
   stripSpeakerPrefixesFromMarkdown,
+  stripTimestampsFromTranscriptMarkdown,
+  stripTimestampsFromTranscriptText,
   validateCaptionsSidecar,
 } = require('../../src/renderer/subtitle-export-helpers');
 
@@ -719,4 +721,76 @@ test('serializeTranscriptToJson detects summary speaker-name staleness from reco
     sourceTranscriptHash: transcriptHash,
   }));
   assert.equal(freshParsed.summary.stale, false);
+});
+
+test('stripTimestampsFromTranscriptMarkdown and convertTranscriptMarkdownToPlainText strip timestamps when includeTimestamps is false', () => {
+  const markdown = [
+    '# Weekly Sync',
+    '',
+    '**Date:** 2026-11-20',
+    '**Note:** Meet at 10:30 AM [inaudible]',
+    '',
+    '---',
+    '',
+    '## Transcript',
+    '',
+    '**[00:00 - 00:13]** **Speaker 1:** We should **ship** this today.',
+    '**[01:02:03 - 01:02:15]** Sounds good.',
+    '[00:45] **Speaker 2:** Noted.',
+    '**[02:03:04]**',
+    '**Speaker 1:** Standalone timestamp above.',
+    'Inline [00:50] check [01:00:05].',
+  ].join('\n');
+
+  const strippedMd = stripTimestampsFromTranscriptMarkdown(markdown);
+  assert.equal(
+    strippedMd,
+    [
+      '# Weekly Sync',
+      '',
+      '**Date:** 2026-11-20',
+      '**Note:** Meet at 10:30 AM [inaudible]',
+      '',
+      '---',
+      '',
+      '## Transcript',
+      '',
+      '**Speaker 1:** We should **ship** this today.',
+      'Sounds good.',
+      '**Speaker 2:** Noted.',
+      '**Speaker 1:** Standalone timestamp above.',
+      'Inline check.',
+    ].join('\n'),
+  );
+
+  // Plain-text default preserves timestamps (100% backward compatible).
+  const plainWithTs = convertTranscriptMarkdownToPlainText(markdown);
+  assert.match(plainWithTs, /\[00:00 - 00:13\] Speaker 1: We should ship this today\./);
+  assert.match(plainWithTs, /\[01:02:03 - 01:02:15\] Sounds good\./);
+
+  // Plain-text with includeTimestamps: false strips all timestamp markers cleanly.
+  const plainWithoutTs = convertTranscriptMarkdownToPlainText(markdown, { includeTimestamps: false });
+  assert.equal(
+    plainWithoutTs,
+    [
+      'Weekly Sync',
+      '',
+      'Date: 2026-11-20',
+      'Note: Meet at 10:30 AM [inaudible]',
+      '',
+      'Transcript',
+      '',
+      'Speaker 1: We should ship this today.',
+      'Sounds good.',
+      'Speaker 2: Noted.',
+      'Speaker 1: Standalone timestamp above.',
+      'Inline check.',
+      '',
+    ].join('\n'),
+  );
+
+  assert.equal(
+    stripTimestampsFromTranscriptText('[00:10] Hello [01:02:03] world'),
+    'Hello world',
+  );
 });

@@ -4575,6 +4575,7 @@ function createTranscriptionService(deps) {
     cancelJobForDelete,
     clearMeetingDeleteGuard,
     getBusyTranscriptionJobCount,
+    hasActiveDownloadsOrSetup: () => Boolean(activeModelDownload) || parakeetSetupControllers.size > 0,
     getTranscriptionQueueStatePayload,
     publishTranscriptionQueueState,
     syncMeetingTitleToQueue,

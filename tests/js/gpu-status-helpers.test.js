@@ -10,6 +10,7 @@ const {
   STORE_NVIDIA_URLS,
   shouldShowStoreGpuStatusPanel,
   buildStoreGpuStatusViewModel,
+  buildBackendGpuGuidance,
 } = require('../../src/renderer/gpu-status-helpers');
 const {
   shouldShowGpuHomeCta,
@@ -270,4 +271,150 @@ test('Settings guidance handles driver_too_old cleanly with and without a Toolki
   }));
   const toolkitMatches = cuda12MissingBoth.guidance.body.match(/CUDA 12 Toolkit/gi) || [];
   assert.equal(toolkitMatches.length, 1, `Expected single CUDA 12 Toolkit mention: ${cuda12MissingBoth.guidance.body}`);
+});
+
+test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowlisted URLs across platforms', () => {
+  const allResults = [];
+
+  // Direct Windows
+  const winWhisperMissingManaged = buildBackendGpuGuidance({
+    backend: 'whisper',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
+    cudaInfo: { installed: false, managedRuntimePresent: false },
+  });
+  assert.match(winWhisperMissingManaged.missingComponent, /managed CUDA 12 runtime/i);
+  assert.match(winWhisperMissingManaged.message, /system CUDA Toolkit.*not required/i);
+  allResults.push(winWhisperMissingManaged);
+
+  const winWhisperNoGpu = buildBackendGpuGuidance({
+    backend: 'whisper',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: false },
+    cudaInfo: { installed: false },
+  });
+  assert.match(winWhisperNoGpu.missingComponent, /NVIDIA GPU and driver/i);
+  assert.equal(winWhisperNoGpu.links[0].url, STORE_NVIDIA_URLS.nvidiaDrivers);
+  allResults.push(winWhisperNoGpu);
+
+  const winParakeet = buildBackendGpuGuidance({
+    backend: 'parakeet',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true },
+    cudaInfo: { installed: false },
+  });
+  assert.match(winParakeet.missingComponent, /CUDA 12 runtime/i);
+  assert.match(winParakeet.message, /Parakeet ONNX CPU \(int8\)/i);
+  allResults.push(winParakeet);
+
+  const winSpeakrs = buildBackendGpuGuidance({
+    backend: 'speakrs',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: false },
+  });
+  assert.match(winSpeakrs.message, /no CUDA Toolkit or cuDNN/i);
+  assert.equal(winSpeakrs.links[0].url, STORE_NVIDIA_URLS.nvidiaDrivers);
+  allResults.push(winSpeakrs);
+
+  const winSummary = buildBackendGpuGuidance({
+    backend: 'summary',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: false },
+  });
+  assert.match(winSummary.missingComponent, /NVIDIA GPU and driver/i);
+  assert.equal(winSummary.links[0].url, STORE_NVIDIA_URLS.nvidiaDrivers);
+  allResults.push(winSummary);
+
+  // Direct Linux
+  const linuxWhisper = buildBackendGpuGuidance({
+    backend: 'whisper',
+    platform: 'linux',
+    gpuInfo: { hasGPU: true },
+    cudaInfo: { installed: false },
+  });
+  assert.match(linuxWhisper.message, /opt-in/i);
+  assert.match(linuxWhisper.missingComponent, /managed CUDA 12 runtime/i);
+  allResults.push(linuxWhisper);
+
+  const linuxParakeet = buildBackendGpuGuidance({
+    backend: 'parakeet',
+    platform: 'linux',
+    gpuInfo: { hasGPU: false },
+    cudaInfo: { installed: false },
+  });
+  assert.match(linuxParakeet.message, /Parakeet ONNX CPU \(int8\)/i);
+  allResults.push(linuxParakeet);
+
+  const linuxSpeakrs = buildBackendGpuGuidance({
+    backend: 'speakrs',
+    platform: 'linux',
+    gpuInfo: { hasGPU: true },
+    cudaInfo: { installed: false },
+  });
+  assert.match(linuxSpeakrs.message, /CUDA-only.*no CPU fallback/i);
+  assert.ok(linuxSpeakrs.links.some((l) => l.url === STORE_NVIDIA_URLS.nvidiaDrivers));
+  assert.ok(linuxSpeakrs.links.some((l) => l.url === STORE_NVIDIA_URLS.cuda12Archive));
+  allResults.push(linuxSpeakrs);
+
+  const linuxSummary = buildBackendGpuGuidance({
+    backend: 'summary',
+    platform: 'linux',
+    gpuInfo: { hasGPU: false },
+    cudaInfo: { installed: false },
+  });
+  assert.match(linuxSummary.missingComponent, /NVIDIA GPU and compatible CUDA runtime/i);
+  allResults.push(linuxSummary);
+
+  // Store Windows
+  const storeMissingCudnn = buildBackendGpuGuidance({
+    backend: 'whisper',
+    platform: 'win32',
+    isStoreBuild: true,
+    systemCuda: makeSystemCuda({
+      driver: { available: true, gpuName: 'RTX 4070', driverVersion: '566.36', maxCudaVersion: '12.7', maxCudaMajor: 12 },
+      cuda12: { major: 12, minor: 8, version: '12.8', binDir: 'C:\\CUDA\\v12.8\\bin' },
+    }),
+  });
+  assert.equal(storeMissingCudnn.missingComponent, 'cuDNN 9 (for CUDA 12)');
+  assert.equal(storeMissingCudnn.links[0].url, STORE_NVIDIA_URLS.cudnn);
+  allResults.push(storeMissingCudnn);
+
+  const storeCuda13Summary = buildBackendGpuGuidance({
+    backend: 'summary',
+    platform: 'win32',
+    isStoreBuild: true,
+    systemCuda: makeSystemCuda({
+      llamaCudaMajor: 13,
+      driver: { available: true, gpuName: 'RTX 5080', driverVersion: '585.10', maxCudaVersion: '13.1', maxCudaMajor: 13 },
+      cuda12: { major: 12, minor: 8, version: '12.8', binDir: 'C:\\CUDA\\v12.8\\bin' },
+    }),
+  });
+  assert.equal(storeCuda13Summary.missingComponent, 'CUDA 13 Toolkit');
+  assert.equal(storeCuda13Summary.links[0].url, STORE_NVIDIA_URLS.cudaToolkit);
+  allResults.push(storeCuda13Summary);
+
+  // macOS Apple Silicon & Intel
+  const macArm = buildBackendGpuGuidance({ backend: 'whisper', platform: 'darwin', arch: 'arm64' });
+  assert.equal(macArm.missingComponent, null);
+  assert.match(macArm.message, /Metal.*MLX.*CoreML/i);
+  assert.deepEqual(macArm.links, []);
+  allResults.push(macArm);
+
+  const macIntel = buildBackendGpuGuidance({ backend: 'whisper', platform: 'darwin', arch: 'x64' });
+  assert.equal(macIntel.missingComponent, 'Apple Silicon');
+  assert.match(macIntel.message, /CPU-only/i);
+  assert.deepEqual(macIntel.links, []);
+  allResults.push(macIntel);
+
+  for (const guidance of allResults) {
+    assert.doesNotMatch(JSON.stringify(guidance), /\bmeeting\b/i);
+    for (const link of guidance.links) {
+      assert.equal(isTrustedExternalUrl(link.url), true, `Untrusted URL: ${link.url}`);
+    }
+  }
 });
