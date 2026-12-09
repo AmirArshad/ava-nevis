@@ -24,11 +24,21 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
-const DEFAULT_APP_PATH = path.join(REPO_ROOT, 'dist', 'linux-unpacked', 'avanevis');
-const DEFAULT_PYTHON_EXE = path.join(REPO_ROOT, 'dist', 'linux-unpacked', 'resources', 'python', 'bin', 'python3');
-const DEFAULT_BACKEND_DIR = path.join(REPO_ROOT, 'dist', 'linux-unpacked', 'resources', 'backend');
-const DEFAULT_PACKAGED_FFMPEG = path.join(REPO_ROOT, 'dist', 'linux-unpacked', 'resources', 'ffmpeg', 'ffmpeg');
+const IS_DARWIN = process.platform === 'darwin';
+const DEFAULT_APP_PATH = IS_DARWIN
+  ? path.join(REPO_ROOT, 'dist', 'mac-arm64', 'AvaNevis.app', 'Contents', 'MacOS', 'AvaNevis')
+  : path.join(REPO_ROOT, 'dist', 'linux-unpacked', 'avanevis');
+const DEFAULT_PYTHON_EXE = IS_DARWIN
+  ? path.join(REPO_ROOT, 'dist', 'mac-arm64', 'AvaNevis.app', 'Contents', 'Resources', 'python', 'bin', 'python3')
+  : path.join(REPO_ROOT, 'dist', 'linux-unpacked', 'resources', 'python', 'bin', 'python3');
+const DEFAULT_BACKEND_DIR = IS_DARWIN
+  ? path.join(REPO_ROOT, 'dist', 'mac-arm64', 'AvaNevis.app', 'Contents', 'Resources', 'backend')
+  : path.join(REPO_ROOT, 'dist', 'linux-unpacked', 'resources', 'backend');
+const DEFAULT_PACKAGED_FFMPEG = IS_DARWIN
+  ? path.join(REPO_ROOT, 'dist', 'mac-arm64', 'AvaNevis.app', 'Contents', 'Resources', 'ffmpeg', 'ffmpeg')
+  : path.join(REPO_ROOT, 'dist', 'linux-unpacked', 'resources', 'ffmpeg', 'ffmpeg');
 const DEFAULT_BUILD_FFMPEG = path.join(REPO_ROOT, 'build', 'resources', 'ffmpeg', 'ffmpeg');
+const DEFAULT_MLX_SOURCE = path.join(os.homedir(), 'Library', 'Caches', 'avanevis', 'mlx_models', 'whisper-small-mlx');
 const DEFAULT_SOURCE_WAV = path.join(REPO_ROOT, 'tests', 'fixtures', 'speakrs-two-speaker-16k.wav');
 const DEFAULT_WORKER_SCRIPT = path.join(__dirname, 'whisper_baseline_worker.py');
 const VALID_SUITES = new Set(['all', 'fixtures', 'cold-start', 'e2e', 'whisper']);
@@ -62,7 +72,14 @@ function resolveWithExistingParentRealpath(targetPath, fsModule = fs) {
 
   while (true) {
     if (existsSync(cursor)) {
-      return path.resolve(realpathSync(cursor), ...tail);
+      try {
+        return path.resolve(realpathSync(cursor), ...tail);
+      } catch (error) {
+        if (error && (error.code === 'EPERM' || error.code === 'EACCES')) {
+          return path.resolve(cursor, ...tail);
+        }
+        throw error;
+      }
     }
 
     let lstat = null;
@@ -121,6 +138,8 @@ function validateOutputDirOutsideRepo(outputDir, {
   const protectedRoots = [
     path.join(homeDir, '.config', 'avanevis'),
     path.join(homeDir, '.cache', 'huggingface'),
+    path.join(homeDir, 'Library', 'Application Support', 'AvaNevis'),
+    path.join(homeDir, 'Library', 'Caches', 'avanevis'),
   ];
   for (const protectedRoot of protectedRoots) {
     const realProtected = resolveWithExistingParentRealpath(protectedRoot, fsModule);
@@ -207,6 +226,7 @@ function parseCliArgs(argv, defaults = {}) {
     ffmpegPath: defaults.ffmpegPath || (fs.existsSync(DEFAULT_PACKAGED_FFMPEG) ? DEFAULT_PACKAGED_FFMPEG : DEFAULT_BUILD_FFMPEG),
     sourceWav: defaults.sourceWav || DEFAULT_SOURCE_WAV,
     hfSource: defaults.hfSource || path.join(os.homedir(), '.cache', 'huggingface', 'hub', 'models--Systran--faster-whisper-small'),
+    mlxSource: defaults.mlxSource || DEFAULT_MLX_SOURCE,
     cudaWheelhouse: defaults.cudaWheelhouse || path.join(os.homedir(), '.config', 'avanevis', 'ai-addons', 'cuda', 'wheelhouse'),
     help: false,
   };
@@ -269,6 +289,9 @@ function parseCliArgs(argv, defaults = {}) {
         break;
       case '--hf-source':
         options.hfSource = path.resolve(nextValue());
+        break;
+      case '--mlx-source':
+        options.mlxSource = path.resolve(nextValue());
         break;
       case '--cuda-wheelhouse':
         options.cudaWheelhouse = path.resolve(nextValue());
@@ -461,6 +484,43 @@ function stageReadOnlyHfModel(outputDir, hfSourceDir) {
   };
 }
 
+function stageReadOnlyMlxModel(outputDir, mlxSourceDir) {
+  if (!fs.existsSync(mlxSourceDir)) {
+    throw new Error(`Source MLX Whisper small model cache missing: ${mlxSourceDir}`);
+  }
+  const modelFolderName = 'whisper-small-mlx';
+  const mlxRoot = path.join(outputDir, 'staged-mlx-cache');
+  const modelDest = path.join(mlxRoot, modelFolderName);
+  fs.mkdirSync(mlxRoot, { recursive: true });
+  if (fs.existsSync(modelDest)) {
+    chmodTreeWritable(modelDest);
+    fs.rmSync(modelDest, { recursive: true, force: true });
+  }
+  fs.cpSync(mlxSourceDir, modelDest, { recursive: true, verbatimSymlinks: true });
+
+  const modelFiles = {};
+  for (const name of ['weights.npz', 'config.json']) {
+    const filePath = path.join(modelDest, name);
+    if (!fs.existsSync(filePath)) {
+      throw new Error(`Missing required MLX Whisper small file: ${name}`);
+    }
+    const stats = fs.statSync(filePath);
+    if (!stats.isFile() || stats.size <= 0) {
+      throw new Error(`Required MLX Whisper small file is empty: ${name}`);
+    }
+    modelFiles[name] = {
+      bytes: stats.size,
+      sha256: sha256FileSync(filePath),
+    };
+  }
+  chmodTreeReadOnly(modelDest);
+  return {
+    modelDest,
+    modelFolderName,
+    modelFiles,
+  };
+}
+
 async function stageVerifiedLinuxCuda12(outputDir, wheelhouseDir, pythonExe) {
   const catalog = assertLinuxCudaCatalogIntegrity(getLinuxCuda12RuntimeCatalog());
   const cudaStagingRoot = path.join(outputDir, 'cuda-staging');
@@ -522,7 +582,7 @@ async function stageVerifiedLinuxCuda12(outputDir, wheelhouseDir, pythonExe) {
   };
 }
 
-function createIsolatedTrialWorkspace(baseDir, stagedHfModel = null) {
+function createIsolatedTrialWorkspace(baseDir, stagedHfModel = null, stagedMlxModel = null) {
   fs.mkdirSync(baseDir, { recursive: true });
   const userDataDir = path.join(baseDir, 'userData');
   const trialHome = path.join(baseDir, 'home');
@@ -539,6 +599,11 @@ function createIsolatedTrialWorkspace(baseDir, stagedHfModel = null) {
   }
   if (stagedHfModel && stagedHfModel.modelDest && stagedHfModel.modelFolderName) {
     fs.symlinkSync(stagedHfModel.modelDest, path.join(hfHubDir, stagedHfModel.modelFolderName), 'dir');
+  }
+  if (stagedMlxModel && stagedMlxModel.modelDest && stagedMlxModel.modelFolderName) {
+    const mlxModelsDir = path.join(trialHome, 'Library', 'Caches', 'avanevis', 'mlx_models');
+    fs.mkdirSync(mlxModelsDir, { recursive: true });
+    fs.symlinkSync(stagedMlxModel.modelDest, path.join(mlxModelsDir, stagedMlxModel.modelFolderName), 'dir');
   }
 
   return {
@@ -619,7 +684,113 @@ function classifyProcRole(pid, rootPid, cmdline) {
   return 'other';
 }
 
+function parsePsProcessTable(psOutput, rootPid) {
+  const byPid = new Map();
+  const childrenByPpid = new Map();
+
+  for (const line of String(psOutput || '').split(/\r?\n/)) {
+    const match = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/);
+    if (!match) continue;
+    const pid = Number(match[1]);
+    const ppid = Number(match[2]);
+    const rssKiB = Number(match[3]);
+    const cmdline = match[4].trim();
+    if (!Number.isFinite(pid) || !Number.isFinite(ppid) || !Number.isFinite(rssKiB)) continue;
+
+    byPid.set(pid, {
+      pid,
+      ppid,
+      vmRssBytes: rssKiB * 1024,
+      vmHwmBytes: null,
+      cmdline,
+    });
+    if (!childrenByPpid.has(ppid)) {
+      childrenByPpid.set(ppid, []);
+    }
+    childrenByPpid.get(ppid).push(pid);
+  }
+
+  const queue = [rootPid];
+  const treePids = new Set();
+  while (queue.length > 0) {
+    const pid = queue.shift();
+    if (treePids.has(pid) || !byPid.has(pid)) continue;
+    treePids.add(pid);
+    for (const childPid of (childrenByPpid.get(pid) || [])) {
+      queue.push(childPid);
+    }
+  }
+
+  let electronRssBytes = 0;
+  let pythonRssBytes = 0;
+  const processes = [];
+  for (const pid of treePids) {
+    const entry = byPid.get(pid);
+    const role = classifyProcRole(pid, rootPid, entry.cmdline);
+    if (role === 'python') {
+      pythonRssBytes += entry.vmRssBytes;
+    } else {
+      electronRssBytes += entry.vmRssBytes;
+    }
+    processes.push({
+      pid,
+      role,
+      cmdline: entry.cmdline,
+      vmRssBytes: entry.vmRssBytes,
+      vmHwmBytes: entry.vmHwmBytes,
+    });
+  }
+
+  return {
+    pidCount: processes.length,
+    electronRssBytes,
+    pythonRssBytes,
+    totalRssBytes: electronRssBytes + pythonRssBytes,
+    processes,
+  };
+}
+
+function sampleSinglePidRssBytes(pid) {
+  if (process.platform === 'darwin') {
+    try {
+      const stdout = execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], {
+        encoding: 'utf8',
+        timeout: 2000,
+      }).trim();
+      if (!stdout) return null;
+      const rssKiB = Number(stdout);
+      return Number.isFinite(rssKiB) && rssKiB >= 0 ? { vmRssBytes: rssKiB * 1024, vmHwmBytes: null } : null;
+    } catch (_error) {
+      return null;
+    }
+  }
+  try {
+    return parseProcStatusMemory(fs.readFileSync(`/proc/${pid}/status`, 'utf8'));
+  } catch (_error) {
+    return null;
+  }
+}
+
 function sampleProcessTree(rootPid) {
+  if (process.platform === 'darwin') {
+    try {
+      const stdout = execFileSync('ps', ['-axo', 'pid=,ppid=,rss=,command='], {
+        encoding: 'utf8',
+        timeout: 3000,
+        maxBuffer: 8 * 1024 * 1024,
+      });
+      return parsePsProcessTable(stdout, rootPid);
+    } catch (_error) {
+      return {
+        pidCount: 0,
+        electronRssBytes: 0,
+        pythonRssBytes: 0,
+        totalRssBytes: 0,
+        processes: [],
+      };
+    }
+  }
+
   const procEntries = fs.readdirSync('/proc');
   const childrenByPpid = new Map();
 
@@ -761,7 +932,7 @@ function startProcTreeSampler(rootPid, t0MonoNs, intervalMs = 50) {
         if (firstPythonSpawnMs === null) {
           firstPythonSpawnMs = nowMs;
         }
-        if (firstTranscriberPythonMs === null && /faster_whisper_transcriber/.test(proc.cmdline)) {
+        if (firstTranscriberPythonMs === null && /(?:faster_whisper_transcriber|mlx_whisper_transcriber)/.test(proc.cmdline)) {
           firstTranscriberPythonMs = nowMs;
         }
       }
@@ -1020,12 +1191,12 @@ async function terminateElectronTree(child) {
   }
 }
 
-async function runColdStartTrial(trialIndex, options, stagedHfModel) {
+async function runColdStartTrial(trialIndex, options, stagedHfModel, stagedMlxModel = null) {
   const trialDir = path.join(options.outputDir, 'trials', `cold-start-${trialIndex + 1}`);
   let session = null;
 
   try {
-    const workspace = createIsolatedTrialWorkspace(trialDir, stagedHfModel);
+    const workspace = createIsolatedTrialWorkspace(trialDir, stagedHfModel, stagedMlxModel);
     session = await launchElectronWithCdp(options.appPath, workspace, 45000);
     const { child, cdp, t0EpochMs, t0MonoNs, devtoolsReadyMs } = session;
     const rendererProbe = await cdp.evaluate(`(async () => {
@@ -1096,14 +1267,19 @@ async function runColdStartTrial(trialIndex, options, stagedHfModel) {
     // Allow idle processes to settle briefly then sample process tree RSS.
     await delay(500);
     const treeSnap = sampleProcessTree(child.pid);
-    const maxHwmBytes = treeSnap.processes.reduce(
-      (max, proc) => (proc.vmHwmBytes != null ? Math.max(max, proc.vmHwmBytes) : max),
-      0,
-    );
-    const sumHwmBytes = treeSnap.processes.reduce(
-      (sum, proc) => sum + (proc.vmHwmBytes || 0),
-      0,
-    );
+    const hasAnyHwm = treeSnap.processes.some((proc) => proc.vmHwmBytes != null);
+    const maxHwmBytes = hasAnyHwm
+      ? treeSnap.processes.reduce(
+        (max, proc) => (proc.vmHwmBytes != null ? Math.max(max, proc.vmHwmBytes) : max),
+        0,
+      )
+      : null;
+    const sumHwmBytes = hasAnyHwm
+      ? treeSnap.processes.reduce(
+        (sum, proc) => sum + (proc.vmHwmBytes || 0),
+        0,
+      )
+      : null;
 
     const firstPaintMs = postInteractive.paints['first-paint']
       ? Math.max(0, postInteractive.paints['first-paint'] - t0EpochMs)
@@ -1144,14 +1320,14 @@ async function runColdStartTrial(trialIndex, options, stagedHfModel) {
   }
 }
 
-async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, stagedCuda) {
+async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, stagedCuda, stagedMlxModel = null) {
   const trialDir = path.join(options.outputDir, 'trials', `e2e-${mode}-${trialIndex + 1}`);
   let session = null;
   let procSampler = null;
   let vramPoller = null;
 
   try {
-    const workspace = createIsolatedTrialWorkspace(trialDir, stagedHfModel);
+    const workspace = createIsolatedTrialWorkspace(trialDir, stagedHfModel, stagedMlxModel);
 
     const recordingAudioPath = path.join(workspace.userDataDir, 'recordings', 'bench-5m-16k-mono.wav');
     fs.copyFileSync(fixture5m.path, recordingAudioPath);
@@ -1301,6 +1477,9 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
     if (mode === 'cpu' && e2eResult.transcriptionDevice !== 'cpu') {
       throw new Error(`Expected CPU execution in E2E CPU trial, got device=${e2eResult.transcriptionDevice}`);
     }
+    if (mode === 'mps' && e2eResult.transcriptionDevice !== 'mps' && e2eResult.transcriptionDevice !== 'metal') {
+      throw new Error(`Expected MPS/Metal execution in E2E MPS trial, got device=${e2eResult.transcriptionDevice}`);
+    }
 
     return {
       trial: trialIndex + 1,
@@ -1344,9 +1523,9 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
   }
 }
 
-async function runWhisperWorkerTrial(trialIndex, fixture, mode, options, stagedHfModel, stagedCuda) {
+async function runWhisperWorkerTrial(trialIndex, fixture, mode, options, stagedHfModel, stagedCuda, stagedMlxModel = null) {
   const trialDir = path.join(options.outputDir, 'trials', `whisper-${fixture.id}-${mode}-${trialIndex + 1}`);
-  const workspace = createIsolatedTrialWorkspace(trialDir, stagedHfModel);
+  const workspace = createIsolatedTrialWorkspace(trialDir, stagedHfModel, stagedMlxModel);
   const outputMd = path.join(trialDir, 'transcript.md');
 
   const env = {
@@ -1403,16 +1582,13 @@ async function runWhisperWorkerTrial(trialIndex, fixture, mode, options, stagedH
 
       const sampler = setInterval(() => {
         if (!childProc || !childProc.pid) return;
-        try {
-          const mem = parseProcStatusMemory(fs.readFileSync(`/proc/${childProc.pid}/status`, 'utf8'));
-          if (mem.vmRssBytes != null && mem.vmRssBytes > peakSampledRssBytes) {
-            peakSampledRssBytes = mem.vmRssBytes;
-          }
-          if (mem.vmHwmBytes != null && mem.vmHwmBytes > peakSampledRssBytes) {
-            peakSampledRssBytes = mem.vmHwmBytes;
-          }
-        } catch (_error) {
-          // Process exited.
+        const mem = sampleSinglePidRssBytes(childProc.pid);
+        if (!mem) return;
+        if (mem.vmRssBytes != null && mem.vmRssBytes > peakSampledRssBytes) {
+          peakSampledRssBytes = mem.vmRssBytes;
+        }
+        if (mem.vmHwmBytes != null && mem.vmHwmBytes > peakSampledRssBytes) {
+          peakSampledRssBytes = mem.vmHwmBytes;
         }
       }, 50);
 
@@ -1454,8 +1630,8 @@ async function runWhisperWorkerTrial(trialIndex, fixture, mode, options, stagedH
     if (parsed.outcome !== 'success') {
       throw new Error(`Whisper worker reported failure: ${stdout}`);
     }
-    const expectedDevice = mode === 'cuda' ? 'cuda' : 'cpu';
-    const expectedCompute = mode === 'cuda' ? 'float16' : 'int8';
+    const expectedDevice = mode === 'cuda' ? 'cuda' : (mode === 'mps' ? 'mps' : 'cpu');
+    const expectedCompute = (mode === 'cuda' || mode === 'mps') ? 'float16' : 'int8';
     if (parsed.output.device !== expectedDevice || parsed.output.compute_type !== expectedCompute) {
       throw new Error(`Unexpected device/compute_type: ${parsed.output.device}/${parsed.output.compute_type}`);
     }
@@ -1518,6 +1694,36 @@ function collectHostSnapshot(options) {
     }
   };
 
+  if (process.platform === 'darwin') {
+    const productName = safeExec('sw_vers', ['-productName']);
+    const productVersion = safeExec('sw_vers', ['-productVersion']);
+    const buildVersion = safeExec('sw_vers', ['-buildVersion']);
+    const swVersParts = [productName, productVersion, buildVersion].filter((v) => v && v !== UNAVAILABLE);
+    const cpuBrand = safeExec('sysctl', ['-n', 'machdep.cpu.brand_string']);
+    const hwMemRaw = safeExec('sysctl', ['-n', 'hw.memsize']);
+    const hwMemBytes = Number(hwMemRaw);
+    return {
+      os_release: swVersParts.length > 0 ? swVersParts.join(' ') : UNAVAILABLE,
+      macos_product_name: productName,
+      macos_product_version: productVersion,
+      macos_build_version: buildVersion,
+      kernel: safeExec('uname', ['-r']),
+      arch: process.arch,
+      platform: process.platform,
+      cpu_model: (cpuBrand && cpuBrand !== UNAVAILABLE) ? cpuBrand : ((os.cpus()[0] && os.cpus()[0].model) || UNAVAILABLE),
+      cpu_logical_cores: os.cpus().length,
+      total_ram_bytes: Number.isFinite(hwMemBytes) && hwMemBytes > 0 ? hwMemBytes : os.totalmem(),
+      cpu_governor: UNAVAILABLE,
+      cpu_epp: UNAVAILABLE,
+      acpi_platform_profile: UNAVAILABLE,
+      gpu_info: cpuBrand !== UNAVAILABLE ? `${cpuBrand} (Apple Silicon Metal/MPS)` : 'Apple Silicon Metal/MPS',
+      node_version: process.version,
+      git_commit: safeExec('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD']),
+      ffmpeg_version: safeExec(options.ffmpegPath, ['-version']).split('\n')[0] || UNAVAILABLE,
+      os_page_cache_state: 'not dropped (clean-profile userData/MLX cache; warm OS page cache caveat documented)',
+    };
+  }
+
   return {
     os_release: safeRead('/etc/os-release'),
     kernel: safeExec('uname', ['-r']),
@@ -1553,7 +1759,7 @@ function summarizeColdStart(trials) {
 
 function summarizeE2e(trials) {
   const grouped = {};
-  for (const mode of ['cpu', 'cuda']) {
+  for (const mode of ['cpu', 'cuda', 'mps']) {
     const ok = trials.filter((t) => t.mode === mode && t.outcome === 'success');
     if (ok.length === 0) continue;
     grouped[mode] = {
@@ -1577,7 +1783,7 @@ function summarizeE2e(trials) {
 function summarizeWhisper(trials) {
   const grouped = {};
   for (const fixtureId of ['5m', '15m']) {
-    for (const mode of ['cpu', 'cuda']) {
+    for (const mode of ['cpu', 'cuda', 'mps']) {
       const ok = trials.filter((t) => t.fixture_id === fixtureId && t.mode === mode && t.outcome === 'success');
       if (ok.length === 0) continue;
       grouped[`${fixtureId}_${mode}`] = {
@@ -1617,6 +1823,7 @@ async function main() {
       '  --ffmpeg <path>          Bundled ffmpeg executable path',
       '  --source-wav <path>      Source WAV fixture used to loop 5m/15m fixtures',
       '  --hf-source <path>       Read-only Whisper small HF cache directory',
+      '  --mlx-source <path>      Read-only MLX Whisper small cache directory (macOS)',
       '  --cuda-wheelhouse <path> Read-only CUDA 12 wheelhouse directory',
     ].join('\n'));
     return 0;
@@ -1640,31 +1847,36 @@ async function main() {
   }
 
   let stagedHfModel = null;
-  if (options.suite === 'all' || options.suite === 'e2e' || options.suite === 'whisper') {
-    console.error('[baseline] Staging read-only Whisper small HF cache...');
-    stagedHfModel = stageReadOnlyHfModel(options.outputDir, options.hfSource);
-  }
-
+  let stagedMlxModel = null;
   let stagedCuda = null;
   if (options.suite === 'all' || options.suite === 'e2e' || options.suite === 'whisper') {
-    console.error('[baseline] Staging and verifying Linux CUDA 12 runtime...');
-    stagedCuda = await stageVerifiedLinuxCuda12(options.outputDir, options.cudaWheelhouse, options.pythonExe);
+    if (process.platform === 'darwin') {
+      console.error('[baseline] Staging read-only MLX Whisper small cache...');
+      stagedMlxModel = stageReadOnlyMlxModel(options.outputDir, options.mlxSource);
+    } else {
+      console.error('[baseline] Staging read-only Whisper small HF cache...');
+      stagedHfModel = stageReadOnlyHfModel(options.outputDir, options.hfSource);
+      console.error('[baseline] Staging and verifying Linux CUDA 12 runtime...');
+      stagedCuda = await stageVerifiedLinuxCuda12(options.outputDir, options.cudaWheelhouse, options.pythonExe);
+    }
   }
+
+  const modes = process.platform === 'darwin' ? ['mps'] : ['cpu', 'cuda'];
 
   const coldStartTrials = [];
   if (options.suite === 'all' || options.suite === 'cold-start') {
     for (let i = 0; i < options.trials; i += 1) {
       console.error(`[baseline] Cold start trial ${i + 1}/${options.trials}...`);
-      coldStartTrials.push(await runColdStartTrial(i, options, stagedHfModel));
+      coldStartTrials.push(await runColdStartTrial(i, options, stagedHfModel, stagedMlxModel));
     }
   }
 
   const e2eTrials = [];
   if (options.suite === 'all' || options.suite === 'e2e') {
-    for (const mode of ['cpu', 'cuda']) {
+    for (const mode of modes) {
       for (let i = 0; i < options.trials; i += 1) {
         console.error(`[baseline] E2E TTFT (${mode}) trial ${i + 1}/${options.trials}...`);
-        e2eTrials.push(await runE2eTrial(i, mode, fixtureManifest.fixtures['5m'], options, stagedHfModel, stagedCuda));
+        e2eTrials.push(await runE2eTrial(i, mode, fixtureManifest.fixtures['5m'], options, stagedHfModel, stagedCuda, stagedMlxModel));
       }
     }
   }
@@ -1672,7 +1884,7 @@ async function main() {
   const whisperTrials = [];
   if (options.suite === 'all' || options.suite === 'whisper') {
     for (const fixtureId of ['5m', '15m']) {
-      for (const mode of ['cpu', 'cuda']) {
+      for (const mode of modes) {
         for (let i = 0; i < options.trials; i += 1) {
           console.error(`[baseline] Whisper small (${fixtureId}, ${mode}) trial ${i + 1}/${options.trials}...`);
           whisperTrials.push(await runWhisperWorkerTrial(
@@ -1682,22 +1894,32 @@ async function main() {
             options,
             stagedHfModel,
             stagedCuda,
+            stagedMlxModel,
           ));
         }
       }
     }
   }
 
+  const stagedModelReport = stagedHfModel
+    ? {
+      folder: stagedHfModel.modelFolderName,
+      snapshot_revision: stagedHfModel.snapshotRevision,
+      files: stagedHfModel.modelFiles,
+    }
+    : (stagedMlxModel
+      ? {
+        folder: stagedMlxModel.modelFolderName,
+        files: stagedMlxModel.modelFiles,
+      }
+      : UNAVAILABLE);
+
   const report = {
     report_version: 1,
     generated_at_iso: new Date().toISOString(),
     host,
     fixtures: fixtureManifest || UNAVAILABLE,
-    staged_model: stagedHfModel ? {
-      folder: stagedHfModel.modelFolderName,
-      snapshot_revision: stagedHfModel.snapshotRevision,
-      files: stagedHfModel.modelFiles,
-    } : UNAVAILABLE,
+    staged_model: stagedModelReport,
     staged_cuda: stagedCuda ? {
       wheels: stagedCuda.wheels,
       verified_library_count: stagedCuda.verifiedLibraryCount,
@@ -1737,9 +1959,13 @@ module.exports = {
   computeRtf,
   computeRealtimeX,
   parseProcStatusMemory,
+  parsePsProcessTable,
   parseNvidiaSmiMemoryMiB,
   parseCliArgs,
   classifyProcRole,
+  stageReadOnlyMlxModel,
+  createIsolatedTrialWorkspace,
+  collectHostSnapshot,
   summarizeColdStart,
   summarizeE2e,
   summarizeWhisper,

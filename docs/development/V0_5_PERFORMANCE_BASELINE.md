@@ -80,7 +80,7 @@ Looped from `tests/fixtures/speakrs-two-speaker-16k.wav` (`455,230` bytes, SHA-2
 |---|---|---|---|---|---|
 | **Linux x86_64 (CachyOS, Ryzen 7 9850X3D 8C/16T, RTX 4070 12 GiB)** | **`347.2 ms`** (`[341.8–348.3]`) | **`118.72 s`** / **`27.06 s`** | **`0.395`** (`2.53x`) / **`0.085`** (`11.78x`) | **`0.429`** (`2.33x`) / **`0.081`** (`12.39x`) | **Measured (this document)** |
 | **Windows 11 x64 CPU-only VM** | *Pending* | *Pending* | *Pending* | *Pending* | *Pending dedicated Windows CPU-only VM session* |
-| **macOS `arm64` (Apple Silicon)** | *Pending* | *Pending* | *Pending* | *Pending* | *Pending dedicated macOS `arm64` session* |
+| **macOS `arm64` (Apple M4 Pro, 14C, 48 GiB unified RAM)** | **`622.5 ms`** (`[603.2–776.0]`) | **`30.16 s`** (`mps`, `[29.41–34.61]`) | **`0.130`** (`7.72x`, `mps`) | **`0.122`** (`8.22x`, `mps`) | **Measured (this document, Section 9)** |
 
 > **Coverage Limit:** This Linux host is a fast 8-core/16-thread desktop CPU (`Ryzen 7 9850X3D`) with `32 GB` RAM and an `RTX 4070`. CPU `int8` RTF on lower-core/lower-TDP Windows 11 VMs or laptops will be substantially slower and remains to be measured in the Windows CPU-only session before finalizing Workstream D defaults.
 
@@ -228,3 +228,58 @@ Evaluating the measured Linux baseline against the Section 6.2 targets (no specu
 4. **CPU `small` (`int8`) suitability for Workstream D:**
    - On this `8C/16T` desktop CPU, unmodified `TranscriberService` (`ctranslate2` default `4` intra-op threads, evidenced by `cpu_time_ms / decode_ms ≈ 3.85x` on 5m and `3.82x` on 15m) achieves **`0.395` RTF (`2.53x` real-time)** on `5m` (`~118.4 s`) and **`0.429` RTF (`2.33x` real-time)** on `15m` (`~386.1 s` / `6m 26s`).
    - **Important for Workstream D:** A `15m` recording already takes **~6.4 minutes** with zero partial transcript words streamed to the UI (`time_to_first_progress_ms` only shows initial stderr setup, and the transcript commits at completion). On a 2–4 core CPU-only Windows 11 VM or thin laptop, `15m` CPU `small` `int8` will plausibly take `12–25+` minutes. This directly supports Workstream D's plan: **keep `small` `int8` as default pending Windows CPU-only VM numbers**, and prioritize **calm CPU pacing/progress UX (elapsed/ETA or stage clarity)** plus evaluating `cpu_threads` / decoding settings in Workstream D only once the CPU-only Windows 11 VM baseline is recorded.
+
+---
+
+## 9. macOS Apple Silicon (`arm64`) Baseline Measurements
+
+Recorded on `feat/v0.5.0-macos-qualification` (`47cc0d5`) against the packaged ad-hoc `dist/mac-arm64/AvaNevis.app` using `node scripts/benchmarks/v0_5_performance_baseline.js --output-dir /tmp/avanevis-perf-macos-run --trials 3 --suite all` with isolated temporary `--user-data-dir`, isolated `HOME`, and a read-only copy of `whisper-small-mlx` (leaving `~/Library/Application Support/AvaNevis` and `~/Library/Caches/avanevis` untouched, and deleting `/tmp/avanevis-perf-macos-run` afterward).
+
+### 9.1 macOS Host, Runtime & Staged Model Snapshot
+
+| Property | Measured Value |
+|---|---|
+| **OS / Build / Kernel** | macOS `26.7.3` (`25G342`), Darwin `25.6.0` (`arm64`) |
+| **CPU / GPU** | Apple M4 Pro (`14` logical cores, Apple Silicon Metal/MPS) |
+| **Unified RAM** | `51,539,607,552` bytes (`48.00 GiB` / `51.54 GB`) |
+| **OS Page Cache State** | Not dropped (`clean-profile` `userData`/MLX cache per trial; warm OS page cache across trials) |
+| **Git Commit** | `47cc0d539b985801d4a794de53f3ce7c04167884` (`47cc0d5`) |
+| **App / Electron / Node** | AvaNevis `0.4.1`, Electron `46.0.0-beta.1`, Node `v26.14.0` |
+| **Bundled Python Stack** | CPython `3.13.18`, `mlx-whisper==0.4.3`, `sounddevice==0.5.6`, `numpy==2.5.5` (`dist/mac-arm64/AvaNevis.app/Contents/Resources/python/bin/python3`) |
+| **Bundled FFmpeg** | `ffmpeg version n8.1.2` (`dist/mac-arm64/AvaNevis.app/Contents/Resources/ffmpeg/ffmpeg`) |
+| **Staged `whisper-small-mlx`** | `weights.npz` (`481,307,592` B, SHA-256 `55b6674c9b339702d486e2b1573839a66f8ec8f821ed2886993ef717a86b09f5`), `config.json` (`266` B, SHA-256 `e8f58e638208af66d5d5d67801259dc7a12d199e971967a9f9d33a8e3635668e`) |
+| **Fixtures (`5m` / `15m`)** | Identical deterministic 16 kHz mono WAVs (`9,600,078` B SHA-256 `3568dfec...` / `28,800,078` B SHA-256 `8fb12b2b...`) |
+
+### 9.2 macOS Metric 1 — Packaged Electron Cold Start (`3` Trials)
+
+| Metric | Median | Range `[Min–Max]` |
+|---|---:|---:|
+| `devtools_ready_ms` | **`162.3 ms`** | `[156.0–260.3] ms` |
+| `renderer_interactive_ms` | **`622.5 ms`** | `[603.2–776.0] ms` |
+| `app_init_complete_ms` | **`778.5 ms`** | `[761.4–908.1] ms` |
+| `first_paint_ms` / `first_contentful_paint_ms` | **`467.3 ms`** | `[463.7–604.7] ms` |
+| Idle Electron process-tree RSS (`ps`, `4–5` procs) | **`496.0 MiB`** (`520,077,312 B`) | `[494.5–531.4] MiB` |
+
+*(Per-role idle RSS in Trial 1: `main` `188.6 MiB`, `renderer` `148.2 MiB`, `gpu` `108.8 MiB`, `utility` `47.9 MiB`, `other` `38.0 MiB`.)*
+
+### 9.3 macOS Metric 2 — End-to-End Time-to-First-Transcript (`5m` Fixture, `mlx-whisper` `mps` / `float16`, `3` Trials)
+
+| Metric | Median | Range `[Min–Max]` |
+|---|---:|---:|
+| `enqueue_ipc_ms` | **`240.5 ms`** | `[221.3–293.0] ms` |
+| `time_to_python_spawn_ms` | **`51.1 ms`** | `[51.1–51.4] ms` |
+| `time_to_transcriber_python_ms` (`mlx_whisper_transcriber`) | **`458.7 ms`** | `[458.3–509.0] ms` |
+| `time_to_first_progress_ms` (`onTranscriptionProgress`) | **`551.4 ms`** | `[533.0–600.1] ms` |
+| `time_to_queue_ready_ms` (`onTranscriptionQueueState` `ready`) | **`29,771.9 ms`** (`29.77 s`) | `[29,004.4–34,217.8] ms` |
+| `time_to_transcript_visible_ms` (UI segments rendered) | **`30,161.9 ms`** (`30.16 s`) | `[29,408.1–34,609.7] ms` |
+| Combined Electron + Python Peak RSS (`ps` 50 ms sampling) | **`1,461.6 MiB`** (`1.43 GiB`) | `[1,459.4–1,467.2] MiB` |
+| Peak Electron RSS / Peak Python RSS | **`557.7 MiB`** / **`961.9 MiB`** | `[548.3–577.3]` / `[959.6–963.3] MiB` |
+
+### 9.4 macOS Metric 3 — Fresh-Process `mlx-whisper` `small` (`mps` / `float16`, `6` Trials)
+
+| Fixture & Mode | `import_ms` | `model_load_ms` | `decode_ms` | `fresh_process_wall_ms` | Wall RTF | Realtime Speedup | CPU Time (ms) | Peak Python RSS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`5m` (`300 s`) Metal `float16`** | `25.5 ms` `[21.0–26.2]` | `2,471.2 ms` `[2,429.1–2,475.0]` | `36,183.6 ms` `[35,746.3–39,366.3]` | **`38,873.2 ms`** `[38,426.8–42,009.3]` | **`0.130`** `[0.128–0.140]` | **`7.72x`** `[7.14x–7.81x]` | `32,066.1` `[31,994.6–34,368.2]` | **`914.5 MiB`** `[908.5–932.1]` |
+| **`15m` (`900 s`) Metal `float16`** | `29.0 ms` `[23.7–34.9]` | `2,464.7 ms` `[2,365.8–2,488.6]` | `106,840.0 ms` `[105,285.7–115,581.0]` | **`109,546.4 ms`** `[107,982.5–118,176.7]` | **`0.122`** `[0.120–0.131]` | **`8.22x`** `[7.62x–8.33x]` | `95,339.0` `[92,145.4–99,987.7]` | **`926.9 MiB`** `[926.0–962.5]` |
+
+- **macOS observations:** Packaged cold start (`622.5 ms` interactive, `778.5 ms` app init) passes the `< 3 s` target with large margin, idle RSS is `~496 MiB`, E2E 5m TTFT is `30.16 s`, and `mlx-whisper` `small` sustains `~7.7x–8.2x` real-time (`0.122–0.130` RTF) at `< 1 GiB` peak Python RSS (`~1.43 GiB` combined with Electron) with flat memory scaling from `5m` to `15m`.

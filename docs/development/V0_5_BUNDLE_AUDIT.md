@@ -1,6 +1,6 @@
 # AvaNevis v0.5.0 Bundle & Installer Size Audit (Workstream E)
 
-> **Audit Scope & Method:** Audit-only measurement pass on `release/0.5.0` (`package.json` version `0.4.1` prior to the `v0.5.0` version cut). No packaging, runtime, or source files were modified. Every byte count, file count, and SHA-256 digest below was measured directly from `dist/` and `build/resources/` on Linux x86_64, measured from SHA-256-verified pinned Windows/upstream archives, or explicitly cited from [V0_5_QUALIFICATION.md](V0_5_QUALIFICATION.md) and [V0_4_QUALIFICATION.md](V0_4_QUALIFICATION.md).
+> **Audit Scope & Method:** Measurement pass on `release/0.5.0` (`package.json` version `0.4.1` prior to the `v0.5.0` version cut). Every byte count, file count, and SHA-256 digest below was measured directly from `dist/` and `build/resources/` on Linux x86_64 and Apple Silicon macOS `arm64`, measured from SHA-256-verified pinned Windows/upstream archives, or explicitly cited from [V0_5_QUALIFICATION.md](V0_5_QUALIFICATION.md) and [V0_4_QUALIFICATION.md](V0_4_QUALIFICATION.md).
 
 ---
 
@@ -17,7 +17,10 @@
 | **Linux Unpacked Tree** | `dist/linux-unpacked/` | `1,155,472,617` | `1,101.94 MiB` (`1,155.47 MB`) | `9,229` regular files, `1,048` symlinks, `779` dirs | Measured (`dist/`) |
 | **Windows Direct (`NSIS`)** | `dist/AvaNevis-Setup-0.4.1.exe` | `272,188,943` | `259.58 MiB` (`272.19 MB`) | `7f64d6a3e46d33e52b0b1721037f9b71d4c5c0f41166ac41a559d5280e7ba55c` | Cited ([V0_5_QUALIFICATION.md](V0_5_QUALIFICATION.md)) |
 | **Windows Store (`MSIX`)** | `dist/msix/AvaNevis-Store-0.4.1-x64.msix` *(S1-A CUDA 13.5, `--test-identity`)* | `891,271,536` | `849.98 MiB` (`891.27 MB`) | `2d192a6957fe31e91e050ab959ffdac301674d401f801808eae686488b0e60e1` (`11,656` zip entries) | Cited ([V0_5_QUALIFICATION.md](V0_5_QUALIFICATION.md)) |
-| **macOS DMG (post-Pyannote `v0.5.0`)** | **Pending Session 6 (macOS `arm64` host)** | *Pending* | *Pending* | Historical pre-Pyannote `v0.3.2` `.dmg` was `946M` (`946 MB` in `V0_4_QUALIFICATION.md`); **not** a `v0.5.0` measurement | Historical-only ([V0_4_QUALIFICATION.md](V0_4_QUALIFICATION.md)) |
+| **macOS Direct (`DMG`, post-Pyannote `v0.5.0`)** | `dist/AvaNevis-Setup-0.4.1.dmg` | `946,805,263` | `902.94 MiB` (`946.81 MB`) | `9972a7caa01d8343600a6a47f30a1d40e01c0a6643e682e3b09173e4808e3ae5` | Measured (`dist/`, macOS `arm64`) |
+| **macOS Direct (`ZIP`, Squirrel.Mac)** | `dist/AvaNevis-Setup-0.4.1.zip` | `919,313,319` | `876.73 MiB` (`919.31 MB`) | `b3e04b94c963362c03dddd44b9e8bb697f8a9f9199383947a21c9a96b10f8471` | Measured (`dist/`, macOS `arm64`) |
+| **macOS Updater Metadata** | `dist/latest-mac.yml` | `500` | `500 B` | `aa1a46aea8b5ffd3ff227c05de0167926bc1317d8b58f6fd98238a4ae742b9cf` | Measured (`dist/`, macOS `arm64`) |
+| **macOS App Bundle (`.app`)** | `dist/mac-arm64/AvaNevis.app` | `915,963,825` | `873.53 MiB` (`915.96 MB`) | `9,426` regular files, `23` symlinks, `1,033` dirs | Measured (`dist/`, macOS `arm64`) |
 
 ---
 
@@ -230,6 +233,29 @@ Both official `ggml-org/llama.cpp` `b13023` archives (`53` files each) were down
 | — | **Store 27-file total** | **`279,247,645`** | **`863,480,093`** | **`229,768,286` (`13.5`) / `370,623,033` (`12.4`)** | Exact match to `V0_5_QUALIFICATION.md` (`279,247,645` B for `13.5`) |
 
 - **Pruned 26 files (`13,863,936` B uncompressed / `5,193,296` B upstream ZIP compressed in both archives, byte-identical across both):** `llama-connect.exe` (`11,804,160` B), `llama-bench-impl.dll` (`408,576` B), `llama-imatrix.exe` (`256,512` B), `llama-perplexity-impl.dll` (`198,656` B), `llama-quantize-impl.dll` (`166,912` B), `llama-completion-impl.dll` (`142,848` B), `ggml-rpc-server.exe` (`121,344` B), `llama.exe` (`105,984` B), `llama-mtmd-cli.exe` (`98,304` B), `llama-batched-bench-impl.dll` (`62,976` B), `llama-gguf-split.exe` (`61,952` B), `llama-tokenize.exe` (`60,416` B), `llama-mtmd-debug.exe` (`57,344` B), `llama-tts.exe` (`49,664` B), `llama-fit-params-impl.dll` (`48,640` B), `llama-results.exe` (`48,128` B), `llama-gemma3-cli.exe` / `llama-llava-cli.exe` / `llama-minicpmv-cli.exe` / `llama-qwen2vl-cli.exe` (`27,648` B each), and `6` thin `.exe` wrappers (`9,728–10,240` B each).
+
+---
+
+### 1.4 macOS Apple Silicon (`.app` & `.dmg`) Breakdown (`dist/mac-arm64/AvaNevis.app`)
+
+Measured directly on Apple Silicon macOS (`arm64`, ad-hoc signed with `identity: "-"` and `notarize: false`, `package.json` `compression: "store"`):
+
+- **Baseline comparison vs `v0.3.2` (`946 MB` `.dmg`):**
+  - `dist/AvaNevis-Setup-0.4.1.dmg`: **`946,805,263` bytes** (`902.94 MiB` / `946.81 MB`, SHA-256 `9972a7caa01d8343600a6a47f30a1d40e01c0a6643e682e3b09173e4808e3ae5`) — essentially flat (`+0.81 MB` decimal vs the `946 MB` `v0.3.2` baseline) because `v0.3.2` already kept Pyannote out of the macOS DMG (it was an on-demand add-on) while `package.json` uses `compression: "store"` and Electron `46.0.0-beta.1` + `mlx`/`llvmlite`/`scipy`/`numba` dominate the bundle.
+  - `dist/AvaNevis-Setup-0.4.1.zip`: **`919,313,319` bytes** (`876.73 MiB` / `919.31 MB`, SHA-256 `b3e04b94c963362c03dddd44b9e8bb697f8a9f9199383947a21c9a96b10f8471`).
+  - `dist/mac-arm64/AvaNevis.app`: **`915,963,825` bytes** logical (`873.53 MiB` / `915.96 MB` across `9,426` regular files, `23` symlinks, `1,033` dirs; `du -sh` reports `929M` on APFS and `894M` on HFS+ inside the mounted DMG).
+  - Confirmed **zero `pyannote`**, **zero `pip`**, **zero `ensurepip`**, and **zero `torch`** in `Contents/Resources/python/`.
+
+| `AvaNevis.app` Subtree | Exact Bytes | Share of `.app` | Count / Key Contents |
+|---|---:|---:|---|
+| `Contents/Resources/python/` | `588,149,085` | `64.21%` | `9,234` files, `9` symlinks — CPython `3.13.18` + `site-packages` (`mlx` `183,773,950` B, `llvmlite` `130,571,470` B, `scipy` `98,266,589` B, `numpy` `32,707,093` B, `numba` `27,716,933` B, `hf_xet` `7,705,623` B, `huggingface_hub` `6,800,746` B, `tiktoken` `3,006,101` B, `objc` `2,871,809` B, `Quartz` `2,245,421` B, `AppKit` `2,171,287` B, `_sounddevice_data` `2,094,208` B, `mlx_whisper` `1,936,370` B) |
+| `Contents/Frameworks/` | `268,287,064` | `29.29%` | `72` files, `14` symlinks — Electron `46.0.0-beta.1` Framework, Helper apps, Squirrel/ReactiveObjC/Mantle |
+| `Contents/Resources/ffmpeg/` | `34,650,512` | `3.78%` | `1` file — `ffmpeg` `n8.1.2` `arm64` (SHA-256 `d5b36a35d77e228392f93f6f4945ce0dcd996eb632567d4450835bf56485676b`) |
+| `Contents/Resources/app.asar` | `10,295,326` | `1.12%` | `1` archive — App JS/HTML/CSS, `node_modules`, `build/parakeet/*.lock.json`, `legal/` |
+| `Contents/Resources/LICENSES.chromium.html` | `5,828,899` | `0.64%` | `1` file |
+| `Contents/_CodeSignature/` | `3,303,922` | `0.36%` | `1` file (`CodeResources`) |
+| `Contents/Resources/bin/` | `2,042,657` | `0.22%` | `4` files — `speakrs-cli` (`1,391,648` B, CoreML `arm64`, SHA-256 `71da632680c0fe7037c14c504067f6ce6231875dd504f298ec42917eab01f3e4`), `speakrs-two-speaker-16k.wav` (`455,230` B), `audiocapture-helper` (`195,424` B, SHA-256 `e1263640b47855a864d581df79962c3b1788cbcb51cca3014ec9fc2aa62a1067`), `speakrs-integrity.json` (`355` B) |
+| `Contents/Resources/icon.icns` + icons/legal/backend/plist/MacOS | `3,406,360` | `0.37%` | `icon.icns` (`1,623,030` B), `backend/` (`1,271,425` B, `85` files), `icon.ico` (`361,102` B), `legal/` (`71,784` B, `13` files), `MacOS/AvaNevis` (`54,928` B), tray icons & metadata |
 
 ---
 

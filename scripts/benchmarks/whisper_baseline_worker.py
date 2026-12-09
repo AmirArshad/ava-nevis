@@ -2,9 +2,10 @@
 """Fresh-process Whisper baseline worker for v0.5.0 performance measurement.
 
 Invokes the unmodified production ``TranscriberService`` from
-``backend/transcription/faster_whisper_transcriber.py`` inside an isolated
-process and emits stage timings, CPU time, peak RSS, and output metadata
-without retaining any transcript text or local user identifiers.
+``backend/transcription/faster_whisper_transcriber.py`` (or
+``backend/transcription/mlx_whisper_transcriber.py`` for ``--device mps``)
+inside an isolated process and emits stage timings, CPU time, peak RSS, and
+output metadata without retaining any transcript text or local user identifiers.
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--output", required=True, type=Path, help="Output Markdown transcript path")
     parser.add_argument("--model", default="small", help="Whisper model size (default: small)")
     parser.add_argument("--language", default="en", help="Language code (default: en)")
-    parser.add_argument("--device", default="cpu", choices=("cpu", "cuda"), help="Target device")
+    parser.add_argument("--device", default="cpu", choices=("cpu", "cuda", "mps"), help="Target device")
     return parser.parse_args(argv)
 
 
@@ -69,7 +70,10 @@ def run_trial(args: argparse.Namespace) -> dict[str, Any]:
     t_start = time.perf_counter()
 
     t_import0 = time.perf_counter()
-    from transcription.faster_whisper_transcriber import TranscriberService
+    if args.device == "mps":
+        from transcription.mlx_whisper_transcriber import TranscriberService
+    else:
+        from transcription.faster_whisper_transcriber import TranscriberService
 
     t_import1 = time.perf_counter()
 
@@ -98,12 +102,37 @@ def run_trial(args: argparse.Namespace) -> dict[str, Any]:
     after_proc = read_proc_status_bytes()
     ru_maxrss = peak_rss_bytes()
 
-    import ctranslate2  # type: ignore[import-not-found]
-    import faster_whisper  # type: ignore[import-not-found]
+    versions: dict[str, Any] = {
+        "python": sys.version.split()[0],
+        "packaged_env": os.environ.get("AVANEVIS_PACKAGED") == "1",
+        "hf_offline": os.environ.get("HF_HUB_OFFLINE") == "1",
+    }
+    if args.device == "mps":
+        import importlib.metadata
+        import mlx  # type: ignore[import-not-found]
+        import mlx.core as mx  # type: ignore[import-not-found]
+        import mlx_whisper  # type: ignore[import-not-found]
+
+        versions["mlx_whisper"] = getattr(mlx_whisper, "__version__", "unavailable")
+        mlx_version = getattr(mx, "__version__", None) or getattr(mlx, "__version__", None)
+        if not mlx_version:
+            try:
+                mlx_version = importlib.metadata.version("mlx")
+            except importlib.metadata.PackageNotFoundError:
+                mlx_version = "unavailable"
+        versions["mlx"] = mlx_version
+    else:
+        import ctranslate2  # type: ignore[import-not-found]
+        import faster_whisper  # type: ignore[import-not-found]
+
+        versions["faster_whisper"] = getattr(faster_whisper, "__version__", "unavailable")
+        versions["ctranslate2"] = getattr(ctranslate2, "__version__", "unavailable")
 
     duration_s = float(results.get("duration") or 0.0)
     segments = results.get("segments") or []
     text = str(results.get("text") or "")
+    raw_device = results.get("device", transcriber.device)
+    normalized_device = "mps" if raw_device in ("metal", "mps") else raw_device
 
     return {
         "outcome": "success" if args.output.is_file() and len(segments) > 0 else "failed",
@@ -126,17 +155,11 @@ def run_trial(args: argparse.Namespace) -> dict[str, Any]:
             "segment_count": len(segments),
             "text_char_count": len(text),
             "language": results.get("language"),
-            "device": results.get("device", transcriber.device),
+            "device": normalized_device,
             "compute_type": results.get("computeType", transcriber.compute_type),
             "output_bytes": args.output.stat().st_size if args.output.is_file() else 0,
         },
-        "versions": {
-            "python": sys.version.split()[0],
-            "faster_whisper": getattr(faster_whisper, "__version__", "unavailable"),
-            "ctranslate2": getattr(ctranslate2, "__version__", "unavailable"),
-            "packaged_env": os.environ.get("AVANEVIS_PACKAGED") == "1",
-            "hf_offline": os.environ.get("HF_HUB_OFFLINE") == "1",
-        },
+        "versions": versions,
     }
 
 

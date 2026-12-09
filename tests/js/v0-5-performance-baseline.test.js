@@ -14,9 +14,12 @@ const {
   computeRtf,
   computeRealtimeX,
   parseProcStatusMemory,
+  parsePsProcessTable,
   parseNvidiaSmiMemoryMiB,
   parseCliArgs,
   classifyProcRole,
+  summarizeE2e,
+  summarizeWhisper,
 } = require('../../scripts/benchmarks/v0_5_performance_baseline');
 const { createSummaryProcessSlot } = require('../../src/main/summary-process-slot');
 
@@ -64,7 +67,7 @@ test('validateOutputDirOutsideRepo refuses repo root, nested repo paths, and sym
   }
 });
 
-test('validateOutputDirOutsideRepo refuses protected user config and HF cache paths', () => {
+test('validateOutputDirOutsideRepo refuses protected user config, HF cache, and macOS Application Support/Caches paths', () => {
   const homeDir = os.homedir();
   assert.throws(
     () => validateOutputDirOutsideRepo(path.join(homeDir, '.config', 'avanevis')),
@@ -72,6 +75,14 @@ test('validateOutputDirOutsideRepo refuses protected user config and HF cache pa
   );
   assert.throws(
     () => validateOutputDirOutsideRepo(path.join(homeDir, '.cache', 'huggingface', 'hub')),
+    /protected user directory/,
+  );
+  assert.throws(
+    () => validateOutputDirOutsideRepo(path.join(homeDir, 'Library', 'Application Support', 'AvaNevis')),
+    /protected user directory/,
+  );
+  assert.throws(
+    () => validateOutputDirOutsideRepo(path.join(homeDir, 'Library', 'Caches', 'avanevis', 'mlx_models')),
     /protected user directory/,
   );
 });
@@ -115,11 +126,13 @@ test('parseCliArgs validates flags, trial counts, suites, and required --output-
     '--trials', '3',
     '--suite', 'whisper',
     '--timeout-ms', '60000',
+    '--mlx-source', '/tmp/custom-mlx/whisper-small-mlx',
   ]);
   assert.equal(parsed.outputDir, '/tmp/avanevis-perf-test');
   assert.equal(parsed.trials, 3);
   assert.equal(parsed.suite, 'whisper');
   assert.equal(parsed.timeoutMs, 60000);
+  assert.equal(parsed.mlxSource, path.resolve('/tmp/custom-mlx/whisper-small-mlx'));
 
   const helpOnly = parseCliArgs(['--help']);
   assert.equal(helpOnly.help, true);
@@ -143,6 +156,107 @@ test('parseProcStatusMemory, parseNvidiaSmiMemoryMiB, and classifyProcRole parse
   assert.equal(classifyProcRole(101, 100, '/opt/avanevis --type=renderer'), 'renderer');
   assert.equal(classifyProcRole(102, 100, '/opt/avanevis --type=gpu-process'), 'gpu');
   assert.equal(classifyProcRole(103, 100, '/opt/resources/python/bin/python3 -m transcription'), 'python');
+});
+
+test('parsePsProcessTable parses macOS ps output, filters to rootPid tree, and converts KiB RSS to bytes', () => {
+  const psOutput = [
+    '  100     1 120000 /Applications/AvaNevis.app/Contents/MacOS/AvaNevis --remote-debugging-port=0',
+    '  101   100  80000 /Applications/AvaNevis.app/Contents/Frameworks/AvaNevis Helper (Renderer).app/Contents/MacOS/AvaNevis Helper (Renderer) --type=renderer',
+    '  102   100  45000 /Applications/AvaNevis.app/Contents/Frameworks/AvaNevis Helper (GPU).app/Contents/MacOS/AvaNevis Helper (GPU) --type=gpu-process',
+    '  103   100  15000 /Applications/AvaNevis.app/Contents/Frameworks/AvaNevis Helper.app/Contents/MacOS/AvaNevis Helper --type=utility',
+    '  104   100 300000 /Applications/AvaNevis.app/Contents/Resources/python/bin/python3 -m transcription.mlx_whisper_transcriber',
+    '  999     1 999999 /usr/sbin/unrelated-daemon --flag',
+  ].join('\n');
+
+  const tree = parsePsProcessTable(psOutput, 100);
+  assert.equal(tree.pidCount, 5);
+  assert.equal(tree.electronRssBytes, (120000 + 80000 + 45000 + 15000) * 1024);
+  assert.equal(tree.pythonRssBytes, 300000 * 1024);
+  assert.equal(tree.totalRssBytes, (120000 + 80000 + 45000 + 15000 + 300000) * 1024);
+  assert.deepEqual(
+    tree.processes.map((p) => p.role),
+    ['main', 'renderer', 'gpu', 'utility', 'python'],
+  );
+  assert.equal(tree.processes[0].vmHwmBytes, null);
+});
+
+test('summarizeE2e and summarizeWhisper aggregate mps trials and omit missing modes', () => {
+  const e2eSummary = summarizeE2e([
+    {
+      mode: 'mps',
+      outcome: 'success',
+      measurements_ms: {
+        enqueue_ipc_ms: 10,
+        time_to_python_spawn_ms: 20,
+        time_to_transcriber_python_ms: 30,
+        time_to_first_progress_ms: 40,
+        time_to_queue_ready_ms: 500,
+        time_to_transcript_visible_ms: 550,
+      },
+      resources: {
+        peak_combined_rss_bytes: 1000,
+        peak_electron_rss_bytes: 400,
+        peak_python_rss_bytes: 600,
+        peak_vram_mib: 'unavailable',
+        delta_vram_mib: 'unavailable',
+      },
+    },
+    {
+      mode: 'mps',
+      outcome: 'success',
+      measurements_ms: {
+        enqueue_ipc_ms: 20,
+        time_to_python_spawn_ms: 40,
+        time_to_transcriber_python_ms: 60,
+        time_to_first_progress_ms: 80,
+        time_to_queue_ready_ms: 700,
+        time_to_transcript_visible_ms: 750,
+      },
+      resources: {
+        peak_combined_rss_bytes: 2000,
+        peak_electron_rss_bytes: 800,
+        peak_python_rss_bytes: 1200,
+        peak_vram_mib: 'unavailable',
+        delta_vram_mib: 'unavailable',
+      },
+    },
+  ]);
+
+  assert.deepEqual(Object.keys(e2eSummary), ['mps']);
+  assert.equal(e2eSummary.mps.trials, 2);
+  assert.equal(e2eSummary.mps.time_to_queue_ready_ms.median, 600);
+  assert.equal(e2eSummary.mps.peak_vram_mib, 'unavailable');
+
+  const whisperSummary = summarizeWhisper([
+    {
+      fixture_id: '5m',
+      mode: 'mps',
+      outcome: 'success',
+      measurements_ms: {
+        import_ms: 100,
+        model_load_ms: 200,
+        decode_ms: 3000,
+        worker_total_ms: 3300,
+        fresh_process_wall_ms: 3500,
+        cpu_time_ms: 1500,
+      },
+      metrics: {
+        rtf: 0.01,
+        decode_rtf: 0.009,
+        realtime_x: 100,
+      },
+      resources: {
+        peak_rss_bytes: 500000000,
+        peak_vram_mib: 'unavailable',
+        delta_vram_mib: 'unavailable',
+      },
+    },
+  ]);
+
+  assert.deepEqual(Object.keys(whisperSummary), ['5m_mps']);
+  assert.equal(whisperSummary['5m_mps'].trials, 1);
+  assert.equal(whisperSummary['5m_mps'].decode_ms.median, 3000);
+  assert.equal(whisperSummary['5m_mps'].peak_rss_bytes.median, 500000000);
 });
 
 test('summary-process-slot strictly enforces single-model-at-a-time invariant', async () => {

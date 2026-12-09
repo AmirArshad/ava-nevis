@@ -196,6 +196,53 @@ All smokes ran in isolated `/tmp/avanevis-linux-smoke-*` directories (cleaned up
   - In-flight transcription abort via `AbortController` terminated cleanly in `302 ms` (`AI_ADDON_SETUP_CANCELLED`) with zero partial `.md` or `.captions.json` output written.
   - In-flight `setupParakeet` abort terminated cleanly in `3 ms` (`AI_ADDON_SETUP_CANCELLED`) leaving status `not-installed`.
 
+## macOS Apple Silicon Qualification — Packaged Build & Hardware Smokes (`2026-12-09`)
+
+- **Base branch / starting commit:** `release/0.5.0` at `47cc0d5` (subbranch `feat/v0.5.0-macos-qualification`).
+- **Environment:** macOS `26.7.3` (`25G342`, Darwin `25.6.0`, `arm64`), Apple M4 Pro (`14` logical cores, `48.00 GiB` unified RAM), Node `v26.14.0` (`npm 11.21.3`), Electron `46.0.0-beta.1`, Python `3.13.18` (`.venv` and bundled standalone Python), Swift `6.4`, Rust `1.100.1` (`aarch64-apple-darwin`).
+
+### 1. Packaging Closure, Supply-Chain & Ad-Hoc Build Verification (`dist/`)
+
+- `.venv/bin/python scripts/check-build-requirements-closure.py macos`: **PASS** (`exit=0`, `ok requirements-macos-build.txt`).
+- `.venv/bin/pip-audit -r requirements-macos-build.txt --no-deps --disable-pip` (`pip-audit 2.10.1`): **PASS** (`exit=0`, `No known vulnerabilities found`).
+- `npm run build:mac` (ad-hoc signed; `package.json` `build.mac.identity: "-"` and `build.mac.notarize: false` preserved): **PASS** (`exit=0`).
+  - `dist/AvaNevis-Setup-0.4.1.dmg`: `946,805,263` bytes (`902.94 MiB` / `946.81 MB`), SHA-256 `9972a7caa01d8343600a6a47f30a1d40e01c0a6643e682e3b09173e4808e3ae5`.
+  - `dist/AvaNevis-Setup-0.4.1.zip`: `919,313,319` bytes (`876.73 MiB` / `919.31 MB`), SHA-256 `b3e04b94c963362c03dddd44b9e8bb697f8a9f9199383947a21c9a96b10f8471`.
+  - `dist/latest-mac.yml`: `500` bytes, SHA-256 `aa1a46aea8b5ffd3ff227c05de0167926bc1317d8b58f6fd98238a4ae742b9cf`.
+  - `dist/mac-arm64/AvaNevis.app`: `915,963,825` bytes logical (`873.53 MiB` / `915.96 MB`, `9,426` regular files, `23` symlinks, `1,033` dirs; `du -sh`: `929M` on APFS, `894M` on HFS+ inside DMG).
+  - Bundled binaries: `Contents/Resources/bin/speakrs-cli` (`1,391,648` B, SHA-256 `71da632680c0fe7037c14c504067f6ce6231875dd504f298ec42917eab01f3e4`), `Contents/Resources/bin/audiocapture-helper` (`195,424` B, SHA-256 `e1263640b47855a864d581df79962c3b1788cbcb51cca3014ec9fc2aa62a1067`), `Contents/Resources/ffmpeg/ffmpeg` (`34,650,512` B, SHA-256 `d5b36a35d77e228392f93f6f4945ce0dcd996eb632567d4450835bf56485676b`).
+- `npm run verify:mac:packaged`: **PASS** (`exit=0`, arm64 `ffmpeg`, arm64 `speakrs-cli`, Opus encode, MLX imports, codesigned app & helpers, zero bundled `torch`).
+- `npm run verify:mac:installer`: **PASS** (`exit=0`, `hdiutil verify` CRC32 valid, read-only DMG mount + full codesign/runtime verification, clean eject).
+- `node scripts/verify-speakrs-packaging.js --packaged` & `--check-product-modes dist/mac-arm64/AvaNevis.app/Contents/Resources/bin/speakrs-cli`: **PASS** (`exit=0`, CPU/fast modes rejected).
+- Bundled Python (`dist/mac-arm64/AvaNevis.app/Contents/Resources/python/bin/python3`, `AVANEVIS_PACKAGED=1`, `PYTHONNOUSERSITE=1`, `PYTHONDONTWRITEBYTECODE=1`):
+  - CPython `3.13.18`, `mlx_whisper==0.4.3`, `sounddevice==0.5.6`, `numpy==2.5.5` imported cleanly.
+  - Confirmed `pip`, `ensurepip`, and `pyannote` are absent (`importlib.util.find_spec` returned `None` for all three, and filesystem scan confirmed zero `pyannote`/`pip` packages).
+
+### 2. Isolated Packaged Apple Silicon Hardware Smokes
+
+All smokes ran against `dist/mac-arm64/AvaNevis.app` in disposable `/tmp/avanevis-macos-smoke-*` directories (cleaned up afterward); `~/Library/Application Support/AvaNevis` and `~/Library/Caches/avanevis` remained untouched.
+
+- **CoreAudio tap + `"Test mic"` preflight:**
+  - Packaged `check_permissions.py --skip-screen-recording-check`: **PASS** (`exit=0`, `macos_version: "26.7"`, `microphone.granted: true`, `screen_recording: { granted: null, skipped: true }`, `system_audio_recording: { granted: null, probed: false }`, `desktop_audio: { available: true, backend: "swift" }`, resolved bundled `Contents/Resources/bin/audiocapture-helper`).
+  - Packaged `audiocapture-helper`: **PASS** (`exit=0`, `captureBackend: "coreaudio_tap"`, `48000 Hz`, `2 ch`, `32-bit` interleaved float32 PCM, `786,432` PCM bytes / `192` samples / `0` dropped chunks / `0` screen frames over `2,215 ms`, clean stdin-EOF shutdown).
+  - Live packaged `AvaNevis.app` `"Test mic"` preflight (`#mic-preflight-btn` over CDP with disposable `--user-data-dir`): **PASS** button binding and state transitions (`"Test mic"` -> `"Stop test"`, `aria-pressed="true"`, `state="requesting"` -> `"Test mic"`, `aria-pressed="false"`, `state="idle"`). Live mic-level meter movement and browser-speech transcript verification under interactive TCC prompts remain manual acceptance items.
+- **`mlx-whisper`:**
+  - Packaged offline CLI (`transcription.mlx_whisper_transcriber --model small --language en --captions-output ...`, `AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY=1`, `HF_HUB_OFFLINE=1`) on `speakrs-two-speaker-16k.wav`: **PASS** (`exit=0`, `56.82 s` cold compile + decode, `513` B Markdown, `.captions.json` written with `4` cues).
+  - Packaged baseline across `9` trials (`3` E2E + `6` fresh-process `5m`/`15m`) recorded in [V0_5_PERFORMANCE_BASELINE.md](V0_5_PERFORMANCE_BASELINE.md) (E2E `5m` TTFT `30.16 s`, `5m` `0.130` RTF / `7.72x`, `15m` `0.122` RTF / `8.22x`, `< 1 GiB` peak Python RSS).
+- **Parakeet v3 MLX (`parakeet-mlx-metal-v1`, `parakeet-tdt-0.6b-v3`):**
+  - Packaged `setupParakeet` verified `53` wheels + `parakeet-tdt-0.6b-v3` (`ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15`) and passed live Metal probe (`status: "ready"`, `device: "metal"`).
+  - Packaged offline `parakeet_bootstrap.py -S -P` `auto-detect` on `speakrs-two-speaker-16k.wav`: **PASS** (`exit=0`, `15.29 s` cold compile + inference, `device: "metal"`, `computeType: "float32"`, `language: "en"`, `detectedLanguage: "en"`, `languageSource: "parakeet-v3-auto"`, `6` segments, `.captions.json` written with `6` cues and `sha256:` `sourceTranscriptHash`).
+- **Speakrs CoreML (`0.8.1`), legacy Pyannote migration & speaker-name persistence:**
+  - `loadManifest` normalized synthetic `features.diarization.engine === 'pyannote'` to `{ engine: "speakrs", status: "notConfigured", modelId: "speakrs-community1-vbx", speakerCount: "auto" }`.
+  - `setupDiarizationAddon` downloaded and validated all `67` pinned CoreML model files (`67f963b`) via packaged `speakrs-cli` in `40.22 s`, removed synthetic legacy `ai-addons/dependencies/diarization/` and `ai-addons/tokens/diarization-huggingface-token.bin`, and preserved historical `recordings/meetings.json` `ai.diarization` metadata.
+  - Packaged `speakrs-cli` (`SPEAKRS_MODE=coreml`) on `speakrs-two-speaker-16k.wav`: `SPEAKRS_EXCLUSIVE=1` (`exit=0`, `11.34 s` cold, `device: "coreml"`, `annotationSource: "exclusive_speaker_diarization"`, `6` segments), `SPEAKRS_EXCLUSIVE=0` (`exit=0`, `1.26 s` warm, `device: "coreml"`, `annotationSource: "speaker_diarization"`, `6` segments), `SPEAKRS_NUM_SPEAKERS=2` failed closed (`exit=1`, `SPEAKRS_NUM_SPEAKERS is not supported; speakrs 0.8.1 is auto-only`).
+  - Packaged `meeting_manager.py update --speaker-names-json` persisted `{ "SPEAKER_00": "Alice", "SPEAKER_01": "Bob" }` non-destructively under `ai.diarization.speakerNames` in `meetings.json` with transcript-hash validation.
+- **`llama.cpp b13023` Metal Summaries & Chat (`Ternary-Bonsai-2-9B-Q2_0.gguf`):**
+  - Verified SHA-256 digests against `src/ai-addon-state.js` for `llama-b13023-bin-macos-arm64.tar.gz` (`17,087,465` B, SHA-256 `aa01858e84cb7fd320f0f99283acdccc39e715d3b49c3fc3c93649bfb1ed76a4`) and `Ternary-Bonsai-2-9B-Q2_0.gguf` (`2,556,640,128` B, SHA-256 `1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d`).
+  - Live Metal (`-ngl 99`, `--reasoning off`) `llama-cli` returned `READY` (`123.1` prompt t/s, `26.4` gen t/s); loopback `llama-server` (`127.0.0.1`, `--no-webui --parallel 1`, `LLAMA_API_KEY`) passed `/health` (`200`) and `/v1/chat/completions` (`200`, `"READY"`).
+- **Streaming ZIP64 Export (`storage-export-service.js`):**
+  - `exportUserDataZip({ includeAudio: true })` against isolated `userData` wrote `317,168` B (`fileCount: 7`, `totalBytes: 455,797`), confirmed ZIP64 EOCD signature `0x06064b50`, and passed packaged Python `zipfile.ZipFile.testzip()` (`bad: null`) across all `8` archive entries (`manifest.json`, `settings.json`, `recordings/meetings.json`, audio/transcript/`.captions.json`, `chat/threads.json`, and `chat/readable/smoke-chat-t1.md`).
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows:**
@@ -204,4 +251,4 @@ All smokes ran in isolated `/tmp/avanevis-linux-smoke-*` directories (cleaned up
 - **Linux:**
   - **Pending hardware smoke (Parakeet v3):** RTX 4070 CUDA 12 `fp32` (`parakeet-onnx-linux-cuda-v1`, `istupakov/parakeet-tdt-0.6b-v3-onnx` @ `8f23f0c0`) + CPU `int8` (`parakeet-onnx-linux-cpu-v1`, `670.6 MB`) across English + non-English European fixtures, `.captions.json`, legacy v2 cleanup, and cancellation.
   - Refresh `Cargo.lock` for `serde_json >=1.0.157` across `native/speakrs-cli` and `native/speakrs-cpu-smoke` (`RUSTSEC-2026-0649`, `RUSTSEC-2026-0650`); AUR (`avanevis-bin`) and Flathub (`com.avanevis.AvaNevis`).
-- **Cross-platform & macOS:** Pin and verify Electron 46 (stable preferred, or latest published 46 beta/alpha approved for the release cut), including Linux `safeStorage` prefix verification and full regression suite on the final pin; macOS packaged Speakrs, `b13023`, and `ctranslate2 4.9.2` smokes; Apple Developer ID notarized DMG and MAS App Sandbox prototype (`MAC-3`); `avanevis.com` sync on release.
+- **Cross-platform & macOS:** Pin and verify Electron 46 (stable preferred, or latest published 46 beta/alpha approved for the release cut), including Linux `safeStorage` prefix verification and full regression suite on the final pin; macOS 15 host check, interactive TCC mic-level meter & browser-speech transcript acceptance, Apple Developer ID notarized DMG (`MAC-1`–`MAC-2`), and MAS App Sandbox prototype (`MAC-3`); `avanevis.com` sync on release.
