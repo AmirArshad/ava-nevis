@@ -139,14 +139,128 @@ function createTempDirManager(prefix) {
 NODE
 }
 
+submit_and_wait_notarization() {
+  local target_dmg="$1"
+  local poll_interval="${AVANEVIS_NOTARY_POLL_INTERVAL_SECONDS:-15}"
+  local max_wait_seconds="${AVANEVIS_NOTARY_TIMEOUT_SECONDS:-1800}"
+  local max_submit_attempts=3
+  local max_consecutive_poll_errors=10
+  local submission_id=""
+  local submit_output=""
+  local attempt=1
+
+  while [[ "$attempt" -le "$max_submit_attempts" ]]; do
+    echo "Submitting macOS DMG to Apple notarytool (attempt ${attempt}/${max_submit_attempts}): $target_dmg"
+    if submit_output="$(xcrun notarytool submit "$target_dmg" "${AUTH_ARGS[@]}" --output-format json 2>&1)"; then
+      submission_id="$(node -e '
+        const raw = process.argv[1] || "";
+        const start = raw.indexOf("{");
+        if (start === -1) process.exit(1);
+        const data = JSON.parse(raw.slice(start));
+        if (!data || typeof data.id !== "string" || !data.id.trim()) process.exit(1);
+        process.stdout.write(data.id.trim());
+      ' "$submit_output" 2>/dev/null || true)"
+      if [[ -n "$submission_id" ]]; then
+        echo "Apple notarytool submission ID: $submission_id"
+        break
+      fi
+    fi
+
+    echo "WARNING: notarytool submit attempt ${attempt} failed:" >&2
+    printf '%s\n' "$submit_output" >&2
+    if [[ "$attempt" -lt "$max_submit_attempts" ]]; then
+      sleep $((attempt * 10))
+    fi
+    attempt=$((attempt + 1))
+  done
+
+  if [[ -z "$submission_id" ]]; then
+    echo "ERROR: Failed to obtain Apple notarytool submission ID after ${max_submit_attempts} attempts." >&2
+    exit 1
+  fi
+
+  local started_at
+  started_at="$(date +%s)"
+  local consecutive_errors=0
+
+  while true; do
+    local now elapsed
+    now="$(date +%s)"
+    elapsed=$((now - started_at))
+    if [[ "$elapsed" -ge "$max_wait_seconds" ]]; then
+      echo "ERROR: Timed out after ${elapsed}s waiting for Apple notarization submission $submission_id." >&2
+      exit 1
+    fi
+
+    local info_output=""
+    local status=""
+    if info_output="$(xcrun notarytool info "$submission_id" "${AUTH_ARGS[@]}" --output-format json 2>&1)"; then
+      status="$(node -e '
+        const raw = process.argv[1] || "";
+        const start = raw.indexOf("{");
+        if (start === -1) process.exit(1);
+        const data = JSON.parse(raw.slice(start));
+        if (!data || typeof data.status !== "string" || !data.status.trim()) process.exit(1);
+        process.stdout.write(data.status.trim());
+      ' "$info_output" 2>/dev/null || true)"
+    fi
+
+    if [[ -z "$status" ]]; then
+      consecutive_errors=$((consecutive_errors + 1))
+      echo "WARNING: Transient notarytool info error (${consecutive_errors}/${max_consecutive_poll_errors}) for submission $submission_id:" >&2
+      printf '%s\n' "$info_output" >&2
+      if [[ "$consecutive_errors" -ge "$max_consecutive_poll_errors" ]]; then
+        echo "ERROR: Aborting notarization poll after ${consecutive_errors} consecutive errors." >&2
+        exit 1
+      fi
+      sleep "$poll_interval"
+      continue
+    fi
+
+    consecutive_errors=0
+    echo "Notarization status (${elapsed}s elapsed): $status"
+
+    case "$status" in
+      Accepted)
+        return 0
+        ;;
+      Invalid|Rejected)
+        echo "ERROR: Apple notarization failed with status '$status' for submission $submission_id." >&2
+        xcrun notarytool log "$submission_id" "${AUTH_ARGS[@]}" || true
+        exit 1
+        ;;
+      *)
+        sleep "$poll_interval"
+        ;;
+    esac
+  done
+}
+
+staple_with_retry() {
+  local target_dmg="$1"
+  local attempt=1
+  local max_attempts=3
+  while [[ "$attempt" -le "$max_attempts" ]]; do
+    if xcrun stapler staple "$target_dmg"; then
+      return 0
+    fi
+    echo "WARNING: stapler staple attempt ${attempt}/${max_attempts} failed; retrying..." >&2
+    if [[ "$attempt" -lt "$max_attempts" ]]; then
+      sleep $((attempt * 5))
+    fi
+    attempt=$((attempt + 1))
+  done
+  echo "ERROR: Failed to staple notarization ticket to $target_dmg after ${max_attempts} attempts." >&2
+  exit 1
+}
+
 echo "Codesigning macOS DMG with Developer ID Application + secure timestamp..."
 sign_dmg_with_developer_id "$DMG_PATH"
 
-echo "Submitting macOS DMG to Apple notarytool: $DMG_PATH"
-xcrun notarytool submit "$DMG_PATH" "${AUTH_ARGS[@]}" --wait
+submit_and_wait_notarization "$DMG_PATH"
 
 echo "Stapling notarization ticket to DMG: $DMG_PATH"
-xcrun stapler staple "$DMG_PATH"
+staple_with_retry "$DMG_PATH"
 xcrun stapler validate "$DMG_PATH"
 
 echo "Refreshing macOS DMG differential blockmap and latest-mac.yml metadata..."

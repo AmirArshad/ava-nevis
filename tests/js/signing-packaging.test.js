@@ -418,3 +418,13 @@ test('signing environment helpers strip empty-string GitHub Actions secrets whil
   assert.equal(winPreserved.WIN_CSC_LINK, 'base64-pfx');
   assert.equal(winPreserved.WIN_CSC_KEY_PASSWORD, 'secret');
 });
+
+test('notarize-macos-dmg.sh submits without fragile --wait, polls notarytool info with retries, and retries stapling', () => {
+  const notarizeScript = fs.readFileSync(path.join(ROOT, 'scripts', 'notarize-macos-dmg.sh'), 'utf8');
+  assert.match(notarizeScript, /xcrun notarytool submit "\$target_dmg" "\$\{AUTH_ARGS\[@\]\}" --output-format json/);
+  assert.doesNotMatch(notarizeScript, /xcrun notarytool submit[^\n]*--wait/);
+  assert.match(notarizeScript, /xcrun notarytool info "\$submission_id" "\$\{AUTH_ARGS\[@\]\}" --output-format json/);
+  assert.match(notarizeScript, /xcrun notarytool log "\$submission_id" "\$\{AUTH_ARGS\[@\]\}"/);
+  assert.match(notarizeScript, /staple_with_retry "\$DMG_PATH"/);
+  assert.match(notarizeScript, /xcrun stapler validate "\$DMG_PATH"/);
+});
