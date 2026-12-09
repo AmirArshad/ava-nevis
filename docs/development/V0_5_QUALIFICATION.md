@@ -243,6 +243,21 @@ All smokes ran against `dist/mac-arm64/AvaNevis.app` in disposable `/tmp/avanevi
 - **Streaming ZIP64 Export (`storage-export-service.js`):**
   - `exportUserDataZip({ includeAudio: true })` against isolated `userData` wrote `317,168` B (`fileCount: 7`, `totalBytes: 455,797`), confirmed ZIP64 EOCD signature `0x06064b50`, and passed packaged Python `zipfile.ZipFile.testzip()` (`bad: null`) across all `8` archive entries (`manifest.json`, `settings.json`, `recordings/meetings.json`, audio/transcript/`.captions.json`, `chat/threads.json`, and `chat/readable/smoke-chat-t1.md`).
 
+### 3. Hosted `build-release.yml` Dry-Run & macOS Developer ID Notarization (`2026-12-09`)
+
+- **Workflow run:** [Build & Release Installer run `48387994217`](https://github.com/AmirArshad/ava-nevis/actions/runs/48387994217) (`workflow_dispatch` on `release/0.5.0` @ `84a4907`, `require_signed_release=false`, no GitHub Release published).
+- **End-to-end job timings (post-Slice-3 & Phase A/B CI speed-ups):**
+  - `Stage and verify release legal assets`: **PASS** (`21s`, job `148603653060`)
+  - `Verify Speakrs release artifact checksums`: **PASS** (`13s`, job `148603653610`)
+  - `Build Windows Installer`: **PASS** (`4m11s`, job `148603816847`, vs `5m35s` `v0.4.1` baseline)
+  - `Build Linux Installer`: **PASS** (`6m36s`, job `148603842899`, vs `6m44s` `v0.4.1` baseline)
+  - `Build macOS Installer`: **PASS** (`25m0s`, job `148603825556`, including full Developer ID signing, Apple `.app` notarization, and Apple DMG notarization + stapling)
+- **macOS Developer ID signing, notarization, and Gatekeeper verification (`macos-26`):**
+  - `Build installer (macOS)` signed all nested binaries/helpers (`ffmpeg`, `audiocapture-helper`, `speakrs-cli`), refreshed `speakrs-integrity.json`, re-sealed `AvaNevis.app`, and completed Apple notarization (`notarization successful`).
+  - `Notarize and staple macOS DMG` (`scripts/notarize-macos-dmg.sh`, hardened in `84a4907` with resilient `notarytool submit` / `notarytool info` polling and `stapler` retries after earlier run `48366671358` hit a transient `NSURLErrorDomain -1009` runner poll drop) signed, notarized (`Accepted`), stapled, and validated `AvaNevis-Setup-0.4.1.dmg`.
+  - `verify-speakrs-packaging.js --packaged`, `verify:mac:packaged`, and `verify:mac:installer` all passed, confirming `codesign --verify --deep --strict`, `xcrun stapler validate` (`The validate action worked!`), and `spctl --assess` (`source=Notarized Developer ID`) on both `AvaNevis.app` and `AvaNevis-Setup-0.4.1.dmg`.
+  - Artifacts uploaded: `avanevis-installer-macos`, `avanevis-installer-windows`, `avanevis-installer-linux`, `release-legal`.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows:**
@@ -250,5 +265,5 @@ All smokes ran against `dist/mac-arm64/AvaNevis.app` in disposable `/tmp/avanevi
   - Signed MSIX sideload + launch + clean uninstall; clean Windows 11 non-GPU VM end-to-end audit (including first-run Store Whisper consent UI dismiss/accept, audio import, network/filesystem monitoring); Windows host with CUDA 12 Toolkit + cuDNN 9 verifying Store Whisper GPU and Store Parakeet GPU; Partner Center identity/submission (`MS-1`–`MS-3`, `MS-7`–`MS-8`) and WACK; Windows Authenticode signing, physical-device mic quality, and Windows 10 check.
 - **Linux:**
   - **Pending hardware smoke (Parakeet v3):** RTX 4070 CUDA 12 `fp32` (`parakeet-onnx-linux-cuda-v1`, `istupakov/parakeet-tdt-0.6b-v3-onnx` @ `8f23f0c0`) + CPU `int8` (`parakeet-onnx-linux-cpu-v1`, `670.6 MB`) across English + non-English European fixtures, `.captions.json`, legacy v2 cleanup, and cancellation.
-  - Refresh `Cargo.lock` for `serde_json >=1.0.157` across `native/speakrs-cli` and `native/speakrs-cpu-smoke` (`RUSTSEC-2026-0649`, `RUSTSEC-2026-0650`); AUR (`avanevis-bin`) and Flathub (`com.avanevis.AvaNevis`).
-- **Cross-platform & macOS:** Pin and verify Electron 46 (stable preferred, or latest published 46 beta/alpha approved for the release cut), including Linux `safeStorage` prefix verification and full regression suite on the final pin; macOS 15 host check, interactive TCC mic-level meter & browser-speech transcript acceptance, Apple Developer ID notarized DMG (`MAC-1`–`MAC-2`), and MAS App Sandbox prototype (`MAC-3`); `avanevis.com` sync on release.
+  - AUR (`avanevis-bin`) and Flathub (`com.avanevis.AvaNevis`).
+- **Cross-platform & macOS:** Pin and verify Electron 46 (stable preferred, or latest published 46 beta/alpha approved for the release cut), including Linux `safeStorage` prefix verification and full regression suite on the final pin; macOS 15 host check, interactive TCC mic-level meter & browser-speech transcript acceptance, clean-Mac interactive Gatekeeper launch & Squirrel.Mac `in-app` update smoke on the final `v0.5.0` notarized DMG, and MAS App Sandbox prototype (`MAC-3`); `avanevis.com` sync on release.

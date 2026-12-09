@@ -332,7 +332,7 @@ To enable signed/notarized CI builds in `.github/workflows/build-release.yml`, c
 
 Verification scripts:
 
-- `bash scripts/notarize-macos-dmg.sh` — signs DMG with `--timestamp` (when cert is available), submits to `xcrun notarytool submit --wait`, staples, and validates.
+- `bash scripts/notarize-macos-dmg.sh` — signs DMG with `--timestamp` (when cert is available), submits to `xcrun notarytool submit` (with upload retries), polls `xcrun notarytool info` with transient-network retry handling, staples with retry, and validates.
 - `bash scripts/verify-macos-packaged-app.sh` and `bash scripts/verify-macos-installer.sh` — verify `codesign --verify --deep --strict`, Developer ID `Authority`, `xcrun stapler validate`, and `spctl --assess` when Developer ID signed or `AVANEVIS_REQUIRE_SIGNED_RELEASE=1`.
 - `./scripts/verify-windows-installer.ps1 -SignaturesOnly` — validates `Get-AuthenticodeSignature` (`Valid` + RFC 3161 `TimeStamperCertificate`) on `AvaNevis-Setup-<ver>.exe`, `dist/win-unpacked/AvaNevis.exe`, and `resources/bin/speakrs-cli.exe`.
 
