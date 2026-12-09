@@ -434,10 +434,39 @@ function buildMacOSHelperVerificationCommands(helperPath) {
   ];
 }
 
-function buildMacOSPythonWheelhouseCommands(requirementsPath, wheelhousePath) {
+function normalizePythonPackageName(name) {
+  return String(name || '').trim().toLowerCase().replace(/[-_.]+/g, '-');
+}
+
+/**
+ * Filter removable macOS packages (e.g. torch and its transitive-only deps)
+ * out of the pinned build requirements so they are never downloaded or unpacked.
+ */
+function filterMacOSBuildRequirements(requirementsContents, removablePackages = MACOS_RUNTIME_REMOVABLE_PACKAGES) {
+  const normalizedRemovable = new Set(
+    Array.from(removablePackages, (pkg) => normalizePythonPackageName(pkg)).filter(Boolean)
+  );
+  const lines = String(requirementsContents || '').split(/\r?\n/);
+  const filteredLines = lines.filter((line) => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('-')) {
+      return true;
+    }
+    const match = /^([A-Za-z0-9][A-Za-z0-9._-]*)/.exec(trimmed);
+    if (!match) {
+      return true;
+    }
+    return !normalizedRemovable.has(normalizePythonPackageName(match[1]));
+  });
+  return `${filteredLines.join('\n').replace(/\n+$/, '')}\n`;
+}
+
+function buildMacOSPythonWheelhouseCommands(requirementsPath, wheelhousePath, { noDeps = true } = {}) {
+  const depFlags = noDeps ? ['--no-deps'] : [];
   return {
     download: [
       '-m', 'pip', 'download', '--only-binary=:all:',
+      ...depFlags,
       '--platform', MACOS_PYTHON_WHEEL_PLATFORM,
       '--implementation', 'cp',
       '--python-version', '3.13',
@@ -447,6 +476,7 @@ function buildMacOSPythonWheelhouseCommands(requirementsPath, wheelhousePath) {
     ],
     install: [
       '-m', 'pip', 'install', '--only-binary=:all:',
+      ...depFlags,
       '--no-index', '--find-links', wheelhousePath,
       '-r', requirementsPath,
     ],
@@ -1299,58 +1329,92 @@ function checkExistingResources() {
   return { pythonExists, ffmpegExists, swiftHelperExists };
 }
 
+/**
+ * Locate a prebuilt release Swift AudioCaptureHelper binary when AVANEVIS_SKIP_SWIFT_BUILD=1.
+ * Fails closed if neither standard SwiftPM release output path exists.
+ */
+function resolvePrebuiltSwiftHelperBinary(swiftHelperDir = SWIFT_HELPER_DIR, binaryName = SWIFT_HELPER_BINARY) {
+  const candidates = [
+    path.join(swiftHelperDir, '.build', 'arm64-apple-macosx', 'release', binaryName),
+    path.join(swiftHelperDir, '.build', 'release', binaryName),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      return candidate;
+    }
+  }
+  throw new Error(
+    `Prebuilt Swift AudioCaptureHelper binary not found under ${swiftHelperDir} (AVANEVIS_SKIP_SWIFT_BUILD=1). Checked: ${candidates.join(', ')}`
+  );
+}
+
 // Build Swift AudioCaptureHelper (macOS only)
 function buildSwiftHelper() {
-  console.log('[Swift] Building AudioCaptureHelper...');
+  const skipSwiftBuild = process.env.AVANEVIS_SKIP_SWIFT_BUILD === '1';
+  let sourceBinary;
 
-  // Check if Swift is available
-  try {
-    execSync('swift --version', { stdio: 'pipe' });
-  } catch (error) {
-    console.error('ERROR: Swift not found. Please install Xcode or Swift toolchain.');
-    throw new Error('Swift toolchain not available');
+  if (skipSwiftBuild) {
+    console.log('[Swift] Using prebuilt AudioCaptureHelper (AVANEVIS_SKIP_SWIFT_BUILD=1)...');
+    sourceBinary = resolvePrebuiltSwiftHelperBinary();
+  } else {
+    console.log('[Swift] Building AudioCaptureHelper...');
+
+    // Check if Swift is available
+    try {
+      execSync('swift --version', { stdio: 'pipe' });
+    } catch (error) {
+      console.error('ERROR: Swift not found. Please install Xcode or Swift toolchain.');
+      throw new Error('Swift toolchain not available');
+    }
+
+    // Check if Package.swift exists
+    if (!fs.existsSync(path.join(SWIFT_HELPER_DIR, 'Package.swift'))) {
+      console.error(`ERROR: Package.swift not found at ${SWIFT_HELPER_DIR}`);
+      throw new Error('Swift package not found');
+    }
+
+    // SwiftPM reuses release objects in .build. Strip and sign only the staged copy below.
+    console.log('  Building release configuration...');
+    try {
+      execSync('swift build -c release --arch arm64', {
+        cwd: SWIFT_HELPER_DIR,
+        stdio: 'inherit'
+      });
+    } catch (error) {
+      console.error('ERROR: Swift build failed');
+      throw error;
+    }
+
+    let binPath;
+    try {
+      binPath = execSync('swift build -c release --arch arm64 --show-bin-path', {
+        cwd: SWIFT_HELPER_DIR,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'inherit']
+      }).trim();
+    } catch (error) {
+      console.error('ERROR: Could not resolve Swift binary directory via --show-bin-path');
+      throw error;
+    }
+
+    sourceBinary = path.join(binPath, SWIFT_HELPER_BINARY);
+
+    if (!fs.existsSync(sourceBinary)) {
+      console.error(`ERROR: Built binary not found at resolved bin path: ${sourceBinary}`);
+      throw new Error('Swift binary not found after build');
+    }
   }
 
-  // Check if Package.swift exists
-  if (!fs.existsSync(path.join(SWIFT_HELPER_DIR, 'Package.swift'))) {
-    console.error(`ERROR: Package.swift not found at ${SWIFT_HELPER_DIR}`);
-    throw new Error('Swift package not found');
-  }
-
-  // SwiftPM reuses release objects in .build. Strip and sign only the staged copy below.
-  console.log('  Building release configuration...');
-  try {
-    execSync('swift build -c release --arch arm64', {
-      cwd: SWIFT_HELPER_DIR,
-      stdio: 'inherit'
-    });
-  } catch (error) {
-    console.error('ERROR: Swift build failed');
-    throw error;
+  const cpuType = readMachOCpuType(sourceBinary);
+  if (cpuType !== MACHO_CPU_TYPE_ARM64) {
+    throw new Error(
+      `Swift AudioCaptureHelper binary is not arm64 Mach-O (cputype 0x${cpuType.toString(16)}): ${sourceBinary}`
+    );
   }
 
   // Create bin directory if needed
   if (!fs.existsSync(BIN_DIR)) {
     fs.mkdirSync(BIN_DIR, { recursive: true });
-  }
-
-  let binPath;
-  try {
-    binPath = execSync('swift build -c release --arch arm64 --show-bin-path', {
-      cwd: SWIFT_HELPER_DIR,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'inherit']
-    }).trim();
-  } catch (error) {
-    console.error('ERROR: Could not resolve Swift binary directory via --show-bin-path');
-    throw error;
-  }
-
-  const sourceBinary = path.join(binPath, SWIFT_HELPER_BINARY);
-
-  if (!fs.existsSync(sourceBinary)) {
-    console.error(`ERROR: Built binary not found at resolved bin path: ${sourceBinary}`);
-    throw new Error('Swift binary not found after build');
   }
 
   // Copy to resources/bin
@@ -1436,8 +1500,19 @@ async function prepareResources() {
       const requirementsPath = fs.existsSync(REQUIREMENTS_MACOS_BUILD)
         ? REQUIREMENTS_MACOS_BUILD
         : path.join(__dirname, '..', 'requirements-macos.txt');
+      const isPinnedBuildRequirements = requirementsPath === REQUIREMENTS_MACOS_BUILD;
       const wheelhousePath = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-macos-wheels-'));
-      const wheelhouseCommands = buildMacOSPythonWheelhouseCommands(requirementsPath, wheelhousePath);
+      let installRequirementsPath = requirementsPath;
+      if (isPinnedBuildRequirements) {
+        installRequirementsPath = path.join(wheelhousePath, 'requirements-macos-runtime.txt');
+        const rawRequirements = fs.readFileSync(requirementsPath, 'utf8');
+        fs.writeFileSync(installRequirementsPath, filterMacOSBuildRequirements(rawRequirements), 'utf8');
+      }
+      const wheelhouseCommands = buildMacOSPythonWheelhouseCommands(
+        installRequirementsPath,
+        wheelhousePath,
+        { noDeps: isPinnedBuildRequirements },
+      );
       try {
         execFileSync(pythonExe, wheelhouseCommands.download, { stdio: 'inherit' });
         execFileSync(pythonExe, wheelhouseCommands.install, { stdio: 'inherit' });
@@ -1686,9 +1761,11 @@ module.exports = {
   resolveArchiveExtractorPython,
   validateTarArchiveEntries,
   installPinnedPipWheel,
+  filterMacOSBuildRequirements,
   getMacOSPythonRuntimeRemovablePackages,
   buildMacOSHelperVerificationCommands,
   buildMacOSPythonWheelhouseCommands,
+  resolvePrebuiltSwiftHelperBinary,
   buildWindowsPythonInstallArgs,
   macOSHelperEntitlementsIncludeInherit,
   getSpeakrsCargoFeatures,

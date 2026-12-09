@@ -48,7 +48,6 @@ jobs:
 
     - name: Install dependencies
       run: |
-        python -m pip install --upgrade pip
         # Constrain to the packaged pins so tests exercise the versions that ship.
         pip install -r requirements-windows.txt -r requirements-dev.txt -c requirements-windows-build.txt
 
@@ -76,7 +75,7 @@ jobs:
     name: Test Python Backend (macOS)
     if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: macos-26  # Apple Silicon runner
-    timeout-minutes: 90
+    timeout-minutes: 45
     env:
       AVANEVIS_DOWNLOAD_CACHE_DIR: .cache/build-downloads
 
@@ -95,9 +94,11 @@ jobs:
 
     - name: Install dependencies
       run: |
-        python -m pip install --upgrade pip
-        # Constrain to the packaged pins so tests exercise the versions that ship.
-        pip install -r requirements-macos.txt -r requirements-dev.txt -c requirements-macos-build.txt
+        # Install the pinned macOS runtime closure without torch and its transitive-only deps
+        # (zero tests/python tests import torch), then install shared dev dependencies.
+        grep -Eiv '^(torch|setuptools|networkx|sympy|mpmath|Jinja2|MarkupSafe)(==|[[:space:]]|$)' requirements-macos-build.txt > "$RUNNER_TEMP/requirements-macos-no-torch.txt"
+        pip install --no-deps -r "$RUNNER_TEMP/requirements-macos-no-torch.txt"
+        pip install -r requirements-dev.txt -c requirements-macos-build.txt
 
     - name: Run Python unit tests
       run: python -m pytest tests/python
@@ -138,6 +139,62 @@ jobs:
             sys.exit(1)
         "
 
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '24'
+        cache: 'npm'
+
+    - name: Install Node dependencies
+      run: npm ci
+
+    - name: Cache verified build downloads
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .cache/build-downloads
+        key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js') }}
+
+    - name: Stage ffmpeg for JS regression tests
+      run: |
+        node -e "
+          const fs = require('fs');
+          const path = require('path');
+          const { BUILD_DOWNLOADS } = require('./build/download-manifest');
+          const { downloadFile } = require('./build/prepare-resources');
+          (async () => {
+            const dest = path.join('build', 'resources', 'ffmpeg', 'ffmpeg');
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
+            await downloadFile(BUILD_DOWNLOADS.ffmpegMac, dest);
+            fs.chmodSync(dest, 0o755);
+          })().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+        "
+
+    - name: Run frontend regression tests
+      env:
+        AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg
+      run: npm run test:js
+
+  package-macos:
+    name: Build & Verify Packaged App (macOS)
+    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
+    runs-on: macos-26  # Apple Silicon runner
+    timeout-minutes: 90
+    env:
+      AVANEVIS_DOWNLOAD_CACHE_DIR: .cache/build-downloads
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Python 3.13
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.13'
+        cache: 'pip'
+        cache-dependency-path: requirements-macos-build.txt
+
     - name: Identify Swift toolchain
       id: swift-toolchain
       run: |
@@ -148,24 +205,36 @@ jobs:
         echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
 
     - name: Cache Swift helper build
+      id: swift-cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: swift/AudioCaptureHelper/.build
         key: swift-helper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('swift/AudioCaptureHelper/**', '!swift/AudioCaptureHelper/.build/**') }}-${{ steps.swift-toolchain.outputs.fingerprint }}
 
     - name: Build Swift AudioCaptureHelper
+      env:
+        SWIFT_CACHE_HIT: ${{ steps.swift-cache.outputs.cache-hit }}
       run: |
         echo "Building Swift AudioCaptureHelper..."
         cd swift/AudioCaptureHelper
-        swift build -c release --arch arm64
-        echo "✓ Swift helper built successfully"
 
-        # Find and verify binary
         BINARY=""
         if [ -f .build/release/audiocapture-helper ]; then
           BINARY=".build/release/audiocapture-helper"
         elif [ -f .build/arm64-apple-macosx/release/audiocapture-helper ]; then
           BINARY=".build/arm64-apple-macosx/release/audiocapture-helper"
+        fi
+
+        if [ "$SWIFT_CACHE_HIT" = "true" ] && [ -n "$BINARY" ]; then
+          echo "✓ Reusing cached Swift helper binary at $BINARY"
+        else
+          swift build -c release --arch arm64
+          echo "✓ Swift helper built successfully"
+          if [ -f .build/release/audiocapture-helper ]; then
+            BINARY=".build/release/audiocapture-helper"
+          elif [ -f .build/arm64-apple-macosx/release/audiocapture-helper ]; then
+            BINARY=".build/arm64-apple-macosx/release/audiocapture-helper"
+          fi
         fi
 
         if [ -n "$BINARY" ]; then
@@ -187,12 +256,12 @@ jobs:
       with:
         toolchain: '1.100.1'
         targets: aarch64-apple-darwin
-        components: rustfmt, clippy
 
     - name: Cache cargo
       # Swatinem/rust-cache v2.9.3
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       with:
+        shared-key: "speakrs"
         workspaces: |
           native/speakrs-cli
           native/speakrs-cpu-smoke
@@ -248,6 +317,7 @@ jobs:
         # identity "-" is ad-hoc; there is no Developer ID secret to leak.
         CSC_FOR_PULL_REQUEST: true
         AVANEVIS_QUALIFY_INSTALLERS: ${{ inputs.qualify_installers }}
+        AVANEVIS_SKIP_SWIFT_BUILD: '1'
       run: |
         echo "Open file limit before: $(ulimit -n)"
         ulimit -n 10240 || true
@@ -257,11 +327,6 @@ jobs:
         else
           npm run build:mac:dir
         fi
-
-    - name: Run frontend regression tests
-      env:
-        AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg
-      run: npm run test:js
 
     - name: Verify packaged macOS app smoke checks
       run: bash scripts/verify-macos-packaged-app.sh
@@ -293,12 +358,12 @@ jobs:
       with:
         toolchain: '1.100.1'
         targets: x86_64-pc-windows-msvc
-        components: rustfmt, clippy
 
     - name: Cache cargo
       # Swatinem/rust-cache v2.9.3
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       with:
+        shared-key: "speakrs"
         workspaces: |
           native/speakrs-cli
           native/speakrs-cpu-smoke
@@ -444,12 +509,12 @@ jobs:
       with:
         toolchain: '1.100.1'
         targets: x86_64-unknown-linux-gnu
-        components: rustfmt, clippy
 
     - name: Cache cargo
       # Swatinem/rust-cache v2.9.3
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       with:
+        shared-key: "speakrs"
         workspaces: |
           native/speakrs-cli
           native/speakrs-cpu-smoke
@@ -465,7 +530,6 @@ jobs:
 
     - name: Install Python dependencies
       run: |
-        python -m pip install --upgrade pip
         # Constrain to the packaged pins so tests exercise the versions that ship.
         pip install -r requirements-linux.txt -r requirements-dev.txt -c requirements-linux-build.txt
 

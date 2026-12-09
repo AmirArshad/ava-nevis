@@ -23,7 +23,8 @@ echo "Verifying packaged macOS app: $APP_PATH"
 echo ""
 
 # Inspect code signature mode and enforce strict release requirements when active.
-codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+# Full deep bundle verification runs once at the end after smoke checks to avoid
+# walking the sealed Python tree twice while still proving non-mutation.
 REQUIRE_SIGNED_RAW="$(printf '%s' "${AVANEVIS_REQUIRE_SIGNED_RELEASE:-0}" | tr '[:upper:]' '[:lower:]')"
 CODESIGN_INFO="$(codesign -dv --verbose=4 "$APP_PATH" 2>&1 || true)"
 IS_DEV_ID_SIGNED=0

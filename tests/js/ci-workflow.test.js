@@ -12,6 +12,7 @@ const releaseSource = fs.readFileSync(RELEASE_WORKFLOW_PATH, 'utf8');
 const ci = yaml.load(ciSource);
 const release = yaml.load(releaseSource);
 const CACHE_ACTION = 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9';
+const CACHE_RESTORE_ACTION = 'actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9';
 
 const DEPENDABOT_SKIP_CONDITION =
   "github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'";
@@ -19,6 +20,7 @@ const DEPENDABOT_SKIP_CONDITION =
 const NON_SCHEDULE_JOBS = [
   'test-backend-windows',
   'test-backend-macos',
+  'package-macos',
   'test-frontend',
   'test-packaging-linux',
   'validate-docs',
@@ -112,18 +114,53 @@ test('backend Python caches use only their platform and shared development requi
       'requirements-dev.txt',
     ]);
   }
+  const macPackageSetup = getStep(ci.jobs['package-macos'], 'Set up Python 3.13');
+  assert.equal(macPackageSetup.with.cache, 'pip');
+  assert.equal(macPackageSetup.with['cache-dependency-path'], 'requirements-macos-build.txt');
+
+  const releaseBuild = release.jobs['build-installer'];
+  const releasePythonSetup = getStep(releaseBuild, 'Set up Python 3.13');
+  assert.equal(releasePythonSetup.with.cache, 'pip');
+  assert.equal(releasePythonSetup.with['cache-dependency-path'], '${{ matrix.pip-cache-dependency-path }}');
+  assert.deepEqual(
+    releaseBuild.strategy.matrix.include.map((entry) => entry['pip-cache-dependency-path']),
+    [
+      'requirements-windows-build.txt',
+      'requirements-macos-build.txt',
+      'requirements-linux-build.txt',
+    ],
+  );
+
   assert.doesNotMatch(ciSource, /\bflake8\b/i);
+  assert.doesNotMatch(ciSource, /pip install --upgrade pip/);
 });
 
-test('build download caches are scoped by runner and pinned download manifest', () => {
+test('Rust toolchains omit unused components and share the speakrs cargo cache across CI and release', () => {
+  for (const source of [ciSource, releaseSource]) {
+    assert.doesNotMatch(source, /\brustfmt\b|\bclippy\b/);
+  }
   for (const job of [
+    ci.jobs['package-macos'],
     ci.jobs['test-frontend'],
-    ci.jobs['test-backend-macos'],
     ci.jobs['test-packaging-linux'],
     release.jobs['build-installer'],
   ]) {
+    const cache = getStep(job, 'Cache cargo');
+    assert.equal(cache.with['shared-key'], 'speakrs');
+    assert.equal(cache.with['cache-on-failure'], true);
+  }
+});
+
+test('build download caches are scoped by runner and pinned download manifest', () => {
+  for (const [job, expectedUses] of [
+    [ci.jobs['test-frontend'], CACHE_ACTION],
+    [ci.jobs['test-backend-macos'], CACHE_RESTORE_ACTION],
+    [ci.jobs['package-macos'], CACHE_ACTION],
+    [ci.jobs['test-packaging-linux'], CACHE_ACTION],
+    [release.jobs['build-installer'], CACHE_ACTION],
+  ]) {
     const cache = getStep(job, 'Cache verified build downloads');
-    assert.equal(cache.uses, CACHE_ACTION);
+    assert.equal(cache.uses, expectedUses);
     assert.equal(cache.with.path, '.cache/build-downloads');
     assert.equal(job.env.AVANEVIS_DOWNLOAD_CACHE_DIR, cache.with.path);
     assert.equal(cache.with.key, "build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js') }}");
@@ -132,11 +169,12 @@ test('build download caches are scoped by runner and pinned download manifest', 
 });
 
 test('Swift helper caches use the same source and toolchain inputs in CI and release', () => {
-  const ciJob = ci.jobs['test-backend-macos'];
+  const ciJob = ci.jobs['package-macos'];
   const releaseJob = release.jobs['build-installer'];
   const ciCache = getStep(ciJob, 'Cache Swift helper build');
   const releaseCache = getStep(releaseJob, 'Cache Swift helper build');
   for (const [job, cache] of [[ciJob, ciCache], [releaseJob, releaseCache]]) {
+    assert.equal(cache.id, 'swift-cache');
     assert.equal(cache.uses, CACHE_ACTION);
     assert.equal(cache.with.path, 'swift/AudioCaptureHelper/.build');
     assert.match(cache.with.key, /^swift-helper-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-/);
@@ -156,6 +194,11 @@ test('Swift helper caches use the same source and toolchain inputs in CI and rel
   assert.ok(ciJob.steps.indexOf(ciCache) < ciJob.steps.indexOf(smoke));
   assert.match(smoke.run, /swift build -c release --arch arm64/);
   assert.match(smoke.run, /strip -o "\$STRIPPED" "\$BINARY"/);
+  const macAppBuild = getStep(ciJob, 'Build packaged macOS app smoke test');
+  assert.equal(macAppBuild.env.AVANEVIS_SKIP_SWIFT_BUILD, '1');
+  const macReleaseBuild = getStep(releaseJob, 'Build installer (macOS)');
+  assert.match(macReleaseBuild.run, /AVANEVIS_SKIP_SWIFT_BUILD=1/);
+  assert.match(macReleaseBuild.run, /AVANEVIS_SKIP_SWIFT_BUILD=0/);
 });
 
 test('audit caches keep tool versions pinned and preserve the bootstrap audit and canary', () => {

@@ -16,7 +16,9 @@ const {
   buildResourceManifest,
   downloadFile,
   extractTarGz,
+  filterMacOSBuildRequirements,
   resolveArchiveExtractorPython,
+  resolvePrebuiltSwiftHelperBinary,
   ensureWindowsEmbeddedPythonPathConfig,
   validateTarArchiveEntries,
   installPinnedPipWheel,
@@ -353,7 +355,7 @@ test('macOS packaged Python removes unused build/torch packages via pip before p
 });
 
 
-test('macOS packaged Python resolves dependencies from macOS 14 arm64 wheels', () => {
+test('macOS packaged Python resolves dependencies from macOS 14 arm64 wheels with --no-deps', () => {
   const commands = buildMacOSPythonWheelhouseCommands(
     '/repo/requirements-macos-build.txt',
     '/tmp/avanevis-macos-wheels',
@@ -361,6 +363,7 @@ test('macOS packaged Python resolves dependencies from macOS 14 arm64 wheels', (
 
   assert.deepEqual(commands.download, [
     '-m', 'pip', 'download', '--only-binary=:all:',
+    '--no-deps',
     '--platform', 'macosx_14_0_arm64',
     '--implementation', 'cp',
     '--python-version', '3.13',
@@ -370,9 +373,64 @@ test('macOS packaged Python resolves dependencies from macOS 14 arm64 wheels', (
   ]);
   assert.deepEqual(commands.install, [
     '-m', 'pip', 'install', '--only-binary=:all:',
+    '--no-deps',
     '--no-index', '--find-links', '/tmp/avanevis-macos-wheels',
     '-r', '/repo/requirements-macos-build.txt',
   ]);
+});
+
+test('filterMacOSBuildRequirements excludes torch and removable transitive-only deps while keeping runtime pins', () => {
+  const rawRequirements = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'requirements-macos-build.txt'),
+    'utf8',
+  );
+  const filtered = filterMacOSBuildRequirements(rawRequirements);
+  const packageNames = filtered
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => line.split('==')[0].toLowerCase());
+
+  for (const excluded of ['torch', 'sympy', 'networkx', 'setuptools', 'mpmath', 'jinja2', 'markupsafe']) {
+    assert.equal(packageNames.includes(excluded), false, `expected ${excluded} to be filtered out`);
+  }
+
+  for (const required of [
+    'mlx-whisper',
+    'mlx',
+    'mlx-metal',
+    'scipy',
+    'numpy',
+    'sounddevice',
+    'soxr',
+    'pyobjc-framework-screencapturekit',
+    'numba',
+    'llvmlite',
+  ]) {
+    assert.ok(packageNames.includes(required), `expected ${required} to be preserved`);
+  }
+});
+
+test('resolvePrebuiltSwiftHelperBinary resolves arch-specific or fallback release binary and fails closed when missing', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-swift-prebuilt-'));
+  try {
+    assert.throws(
+      () => resolvePrebuiltSwiftHelperBinary(tempDir, 'audiocapture-helper'),
+      /Prebuilt Swift AudioCaptureHelper binary not found/,
+    );
+
+    const fallbackPath = path.join(tempDir, '.build', 'release', 'audiocapture-helper');
+    fs.mkdirSync(path.dirname(fallbackPath), { recursive: true });
+    fs.writeFileSync(fallbackPath, 'fallback-binary');
+    assert.equal(resolvePrebuiltSwiftHelperBinary(tempDir, 'audiocapture-helper'), fallbackPath);
+
+    const archSpecificPath = path.join(tempDir, '.build', 'arm64-apple-macosx', 'release', 'audiocapture-helper');
+    fs.mkdirSync(path.dirname(archSpecificPath), { recursive: true });
+    fs.writeFileSync(archSpecificPath, 'arm64-binary');
+    assert.equal(resolvePrebuiltSwiftHelperBinary(tempDir, 'audiocapture-helper'), archSpecificPath);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
 });
 
 
