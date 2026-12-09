@@ -57,7 +57,8 @@ test('validateOutputDirOutsideRepo refuses repo root, nested repo paths, and sym
 
     const allowedOut = path.join(tmpBase, 'external-perf-out');
     const resolved = validateOutputDirOutsideRepo(allowedOut);
-    assert.equal(resolved, path.resolve(fs.realpathSync(tmpBase), 'external-perf-out'));
+    const realpathSync = fs.realpathSync.native || fs.realpathSync;
+    assert.equal(resolved, path.resolve(realpathSync(tmpBase), 'external-perf-out'));
   } finally {
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
