@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 
 const {
   getMeetingTranscriptionStatusMessage,
+  getSummarySetupClarityText,
   shouldPromptSpeakerNamesBeforeSummary,
   haveSummarySpeakerNamesChanged,
   isMeetingTranscriptionRetryable,
@@ -70,4 +71,12 @@ test('completed summary compares snapshot hash with current names', () => {
   assert.equal(haveSummarySpeakerNamesChanged(meeting, 'sha256:new'), true);
   assert.equal(haveSummarySpeakerNamesChanged(meeting), false);
   assert.equal(haveSummarySpeakerNamesChanged({ ai: { summary: { status: 'completed' } } }, ''), false);
+});
+
+test('getSummarySetupClarityText explains local-only and cancel/retry safety', () => {
+  const copy = getSummarySetupClarityText();
+  assert.match(copy, /Runs locally on this device/i);
+  assert.match(copy, /no account or cloud upload/i);
+  assert.match(copy, /cancel or retry/i);
+  assert.match(copy, /Ready model/i);
 });

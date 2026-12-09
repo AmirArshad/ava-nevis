@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -22,13 +23,23 @@ from typing import Any, Dict
 from common.sensitive_text import redact_sensitive_text
 
 PROGRESS_INTERVAL_SECONDS = 0.25
+SPEED_SMOOTHING_ALPHA = 0.25
+SPEED_MIN_SAMPLE_SECONDS = 0.15
+
+
+class _ArtifactIntegrityError(RuntimeError):
+    """Raised when a downloaded artifact fails path, size, or checksum validation."""
 
 
 def _emit(event: Dict[str, Any]) -> None:
     print(json.dumps(event, ensure_ascii=True), flush=True)
 
 
-def _build_progress_tracker(expected_size: int = 0, interval_seconds: float = PROGRESS_INTERVAL_SECONDS):
+def _build_progress_tracker(
+    expected_size: int = 0,
+    interval_seconds: float = PROGRESS_INTERVAL_SECONDS,
+    clock=time.monotonic,
+):
     # Do not subclass huggingface_hub.utils.tqdm: _create_progress_bar disables
     # subclasses of huggingface_hub.utils.tqdm when HF_HUB_DISABLE_PROGRESS_BARS=1.
     class _DownloadProgressBar:
@@ -43,6 +54,9 @@ def _build_progress_tracker(expected_size: int = 0, interval_seconds: float = PR
             self._last_emitted_n = -1
             self._emitted_nonzero = False
             self._closed = False
+            self._last_speed_time = clock()
+            self._last_speed_bytes = self.n
+            self._smoothed_speed: float | None = None
 
         def __enter__(self) -> "_DownloadProgressBar":
             return self
@@ -56,8 +70,28 @@ def _build_progress_tracker(expected_size: int = 0, interval_seconds: float = PR
                 if self._closed:
                     return
                 delta = int(n or 0)
+                now = clock()
                 self.n = max(0, self.n + delta)
-                self._maybe_emit(force=delta < 0)
+                if delta < 0:
+                    # Rollback (e.g. Range 200 retry): reset speed baseline cleanly.
+                    self._last_speed_bytes = self.n
+                    self._last_speed_time = now
+                    self._smoothed_speed = None
+                elif delta > 0:
+                    elapsed = now - self._last_speed_time
+                    transferred = self.n - self._last_speed_bytes
+                    if elapsed >= SPEED_MIN_SAMPLE_SECONDS and transferred > 0:
+                        instant_rate = transferred / elapsed
+                        if self._smoothed_speed is None:
+                            self._smoothed_speed = instant_rate
+                        else:
+                            self._smoothed_speed = (
+                                (SPEED_SMOOTHING_ALPHA * instant_rate)
+                                + ((1.0 - SPEED_SMOOTHING_ALPHA) * self._smoothed_speed)
+                            )
+                        self._last_speed_bytes = self.n
+                        self._last_speed_time = now
+                self._maybe_emit(force=delta < 0, now=now)
 
         def update_transfer(self, n: int | float = 1) -> None:
             return None
@@ -90,38 +124,55 @@ def _build_progress_tracker(expected_size: int = 0, interval_seconds: float = PR
                 self.n = 0
                 if total is not None:
                     self.total = int(total) if int(total) > 0 else None
+                self._last_speed_bytes = 0
+                self._last_speed_time = clock()
+                self._smoothed_speed = None
 
         @property
         def format_dict(self) -> Dict[str, Any]:
-            return {"rate": None}
+            return {"rate": self._smoothed_speed}
 
-        def _maybe_emit(self, *, force: bool = False) -> None:
+        def _maybe_emit(self, *, force: bool = False, now: float | None = None) -> None:
             total_bytes = self.total or (expected_size if expected_size > 0 else None)
             downloaded = min(self.n, total_bytes) if total_bytes else self.n
             complete = bool(total_bytes and downloaded >= total_bytes)
             first_nonzero = downloaded > 0 and not self._emitted_nonzero
-            now = time.monotonic()
+            current_time = clock() if now is None else now
             if (
                 not force
                 and not complete
                 and not first_nonzero
                 and (
                     downloaded == self._last_emitted_n
-                    or (self._last_emit_time and now - self._last_emit_time < interval_seconds)
+                    or (self._last_emit_time and current_time - self._last_emit_time < interval_seconds)
                 )
             ):
                 return
 
             percent = round(min(100.0, (downloaded / total_bytes) * 100.0), 2) if total_bytes else None
-            _emit({
+            speed_bytes_per_sec = (
+                round(self._smoothed_speed)
+                if self._smoothed_speed is not None and math.isfinite(self._smoothed_speed) and self._smoothed_speed > 0
+                else None
+            )
+            eta_seconds: int | None = None
+            if speed_bytes_per_sec and total_bytes:
+                remaining = max(0, total_bytes - downloaded)
+                eta_seconds = 0 if remaining == 0 else max(1, math.ceil(remaining / speed_bytes_per_sec))
+            payload: Dict[str, Any] = {
                 "type": "progress",
                 "phase": "downloading",
                 "message": "Downloading local summary model through Hugging Face accelerated transfer.",
                 "downloadedBytes": downloaded,
                 "totalBytes": total_bytes,
                 "percent": percent,
-            })
-            self._last_emit_time = now
+            }
+            if speed_bytes_per_sec is not None:
+                payload["speedBytesPerSec"] = speed_bytes_per_sec
+            if eta_seconds is not None:
+                payload["etaSeconds"] = eta_seconds
+            _emit(payload)
+            self._last_emit_time = current_time
             self._last_emitted_n = downloaded
             if downloaded > 0:
                 self._emitted_nonzero = True
@@ -179,8 +230,10 @@ def download_hugging_face_file(
 
     from huggingface_hub import hf_hub_download  # type: ignore[import-not-found]
 
-    if download_dir.exists():
-        shutil.rmtree(download_dir, ignore_errors=True)
+    # Preserve existing download_dir so interrupted HF downloads can resume from
+    # .cache/huggingface/download/*.incomplete on retry. Explicit cancellation
+    # cleans up download_dir from the main process, and integrity failures wipe
+    # it below.
     download_dir.mkdir(parents=True, exist_ok=True)
 
     _emit({
@@ -203,14 +256,14 @@ def download_hugging_face_file(
         )
         source_path = Path(downloaded_path).resolve()
         if not _is_path_inside(source_path, download_dir):
-            raise RuntimeError("Hugging Face download resolved outside the temporary download directory.")
+            raise _ArtifactIntegrityError("Hugging Face download resolved outside the temporary download directory.")
         if source_path.name != filename:
-            raise RuntimeError("Hugging Face download did not produce the expected filename.")
+            raise _ArtifactIntegrityError("Hugging Face download did not produce the expected filename.")
         if not source_path.exists() or not source_path.is_file():
-            raise RuntimeError("Hugging Face download did not produce the expected file.")
+            raise _ArtifactIntegrityError("Hugging Face download did not produce the expected file.")
         size = source_path.stat().st_size
         if expected_size and size > int(expected_size * 1.1):
-            raise RuntimeError("Hugging Face download is larger than the pinned expected size.")
+            raise _ArtifactIntegrityError("Hugging Face download is larger than the pinned expected size.")
         _emit({
             "type": "progress",
             "phase": "validating",
@@ -221,11 +274,17 @@ def download_hugging_face_file(
         })
         actual_sha256 = _sha256_file(source_path)
         if actual_sha256.lower() != expected_sha256.lower():
-            raise RuntimeError("Hugging Face download checksum does not match the pinned checksum.")
+            raise _ArtifactIntegrityError("Hugging Face download checksum does not match the pinned checksum.")
         if destination_path.exists():
             destination_path.unlink()
         shutil.move(str(source_path), str(destination_path))
-    finally:
+    except _ArtifactIntegrityError:
+        shutil.rmtree(download_dir, ignore_errors=True)
+        raise
+    except KeyboardInterrupt:
+        shutil.rmtree(download_dir, ignore_errors=True)
+        raise
+    else:
         shutil.rmtree(download_dir, ignore_errors=True)
 
     final_size = destination_path.stat().st_size

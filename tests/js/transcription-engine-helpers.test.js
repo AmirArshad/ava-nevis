@@ -272,3 +272,48 @@ test('buildParakeetSettingsView switches copy to model-only in Store mode while 
     assert.equal(repair.statusText, 'Parakeet model files are missing or damaged. Run Repair to re-download the model.');
   }
 });
+
+test('buildParakeetSettingsView surfaces speed/ETA transfer stats and setup clarity copy', () => {
+  const {
+    buildParakeetSettingsView,
+    getParakeetDownloadConsentMessage,
+  } = requireHelpers();
+  const MB = 1024 * 1024;
+
+  const downloading = buildParakeetSettingsView({
+    status: { status: 'not-installed', downloadBytes: 480 * MB, requiredFreeBytes: 960 * MB },
+    operation: 'install',
+    progress: {
+      phase: 'downloading',
+      downloadedBytes: 142 * MB,
+      totalBytes: 480 * MB,
+      speedBytesPerSec: 12.4 * MB,
+      etaSeconds: 27,
+    },
+  });
+  assert.equal(downloading.progressPercent, 30);
+  assert.equal(downloading.progressText, '142 MB / 480 MB · 12.4 MB/s · 27s left (30%)');
+  assert.match(downloading.setupClarityText, /no cloud upload/i);
+  assert.match(downloading.setupClarityText, /prior Ready install/i);
+
+  const notInstalled = buildParakeetSettingsView({
+    status: { status: 'not-installed', downloadBytes: 480 * MB, requiredFreeBytes: 960 * MB },
+  });
+  assert.match(notInstalled.setupClarityText, /free disk space/i);
+  assert.match(notInstalled.setupClarityText, /cancel or retry/i);
+
+  const consentDirect = getParakeetDownloadConsentMessage({
+    status: { downloadBytes: 480 * MB, requiredFreeBytes: 960 * MB },
+    runtimeBundled: false,
+  });
+  assert.match(consentDirect, /Model and runtime download:/);
+  assert.match(consentDirect, /Free disk space needed:/);
+  assert.match(consentDirect, /no account or cloud upload/i);
+  assert.match(consentDirect, /prior Ready install remain untouched/i);
+
+  const consentStore = getParakeetDownloadConsentMessage({
+    status: { downloadBytes: 480 * MB },
+    runtimeBundled: true,
+  });
+  assert.match(consentStore, /runtime included with app/i);
+});

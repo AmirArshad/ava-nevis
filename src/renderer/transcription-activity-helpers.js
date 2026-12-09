@@ -52,6 +52,101 @@
     return `${Math.round(Math.max(0, Math.min(100, pct)))}%`;
   }
 
+  function isCpuTranscriptionJob(job = {}, hostContext = {}) {
+    if (!job || typeof job !== 'object') {
+      return false;
+    }
+    const explicitDevice = String(job.executionDevice || job.device || '').trim().toLowerCase();
+    if (explicitDevice === 'cpu') {
+      return true;
+    }
+    if (explicitDevice === 'cuda' || explicitDevice === 'gpu' || explicitDevice === 'metal' || explicitDevice === 'mps') {
+      return false;
+    }
+    const engine = String(
+      job.engine || (job.transcriptionRequest && job.transcriptionRequest.engine) || '',
+    ).trim().toLowerCase();
+    if (engine === 'parakeet') {
+      return false;
+    }
+    const platform = String(hostContext && hostContext.platform || '').trim().toLowerCase();
+    const arch = String(hostContext && hostContext.arch || '').trim().toLowerCase();
+    if (platform === 'darwin' && arch === 'arm64') {
+      return false;
+    }
+    if (hostContext && hostContext.cudaInstalled === true) {
+      return false;
+    }
+    if (platform === 'win32' || platform === 'linux') {
+      return true;
+    }
+    return false;
+  }
+
+  function formatPacingDuration(seconds) {
+    const value = Number(seconds);
+    if (!Number.isFinite(value) || value <= 0) {
+      return '';
+    }
+    const total = Math.max(1, Math.round(value));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    if (hours > 0) {
+      return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+    }
+    if (minutes > 0) {
+      return secs > 0 ? `${minutes}m ${secs}s` : `${minutes}m`;
+    }
+    return `${secs}s`;
+  }
+
+  function buildActivityPacingDetail(job = {}, {
+    nowMs = Date.now(),
+    startedAtMs = null,
+    hostContext = {},
+  } = {}) {
+    if (!job || typeof job !== 'object') {
+      return '';
+    }
+    const status = String(job.status || '');
+    const phase = String(job.phase || '');
+    if (status !== 'active' || (phase && phase !== 'transcribing')) {
+      return '';
+    }
+    if (!isCpuTranscriptionJob(job, hostContext)) {
+      return '';
+    }
+
+    const percentLabel = formatPercentLabel(job.percent);
+    const pct = Number(job.percent);
+    const hasPercent = job.percent != null && job.percent !== '' && Number.isFinite(pct) && pct >= 0 && pct <= 100;
+    const rawStart = job.startedAtMs != null ? job.startedAtMs : (job.startedAt != null ? job.startedAt : startedAtMs);
+    const effectiveStartMs = rawStart != null && rawStart !== '' ? Number(rawStart) : NaN;
+    const elapsedSec = Number.isFinite(effectiveStartMs) && effectiveStartMs > 0 && nowMs > effectiveStartMs
+      ? Math.floor((nowMs - effectiveStartMs) / 1000)
+      : null;
+    const etaSec = elapsedSec != null && elapsedSec >= 5 && hasPercent && pct >= 5 && pct < 100
+      ? Math.round(elapsedSec * ((100 - pct) / pct))
+      : null;
+
+    const timingParts = [];
+    if (elapsedSec != null && elapsedSec >= 5) {
+      timingParts.push(`Elapsed ${formatPacingDuration(elapsedSec)}`);
+    }
+    if (etaSec != null && etaSec >= 1) {
+      timingParts.push(`~${formatPacingDuration(etaSec)} left`);
+    }
+
+    const headline = percentLabel
+      ? `Transcribing on CPU · ${percentLabel}`
+      : 'Transcribing on CPU';
+    const calmNote = 'runs locally, longer recordings take a few minutes. You can keep using AvaNevis or start another recording.';
+    return timingParts.length
+      ? `${headline} (${timingParts.join(', ')}) — ${calmNote}`
+      : `${headline} — ${calmNote}`;
+  }
+
   function getActivityChipLabel(job = {}) {
     const status = String(job.status || '');
     const phase = String(job.phase || '');
@@ -238,7 +333,7 @@
     return { action: 'save', title: cleaned };
   }
 
-  function activityRowFromQueueJob(job) {
+  function activityRowFromQueueJob(job, pacingOptions = {}) {
     if (!job || !job.meetingId) {
       return null;
     }
@@ -256,11 +351,22 @@
     if (status === 'ready') {
       actions.push('open');
     }
+    const meetingId = String(job.meetingId);
+    const startedAtMap = pacingOptions && pacingOptions.jobStartedAtMap;
+    const startedAtMs = startedAtMap && typeof startedAtMap.get === 'function'
+      ? startedAtMap.get(meetingId)
+      : null;
+    const pacingDetail = buildActivityPacingDetail(job, {
+      nowMs: pacingOptions && Number.isFinite(pacingOptions.nowMs) ? pacingOptions.nowMs : Date.now(),
+      startedAtMs,
+      hostContext: (pacingOptions && pacingOptions.hostContext) || {},
+    });
     return {
-      meetingId: String(job.meetingId),
+      meetingId,
       title,
       durationLabel,
       chip,
+      pacingDetail,
       status,
       phase: job.phase || null,
       percent: job.percent != null && job.percent !== '' && Number.isFinite(Number(job.percent))
@@ -288,6 +394,7 @@
       title: String(meeting.title || 'Untitled recording').trim() || 'Untitled recording',
       durationLabel: formatDurationLabel(resolveMeetingDurationSeconds(meeting)),
       chip,
+      pacingDetail: '',
       status: status === 'failed' ? 'failed' : 'queued',
       phase: status === 'pending' ? 'queued' : 'failed',
       percent: null,
@@ -300,10 +407,24 @@
    * Project queue-state + durable pending/failed meetings into Activity rows.
    * Session Ready rows come from queue status=ready (cap SESSION_READY_CAP).
    */
-  function buildActivityRows({ queueState = {}, meetings = [] } = {}) {
+  function buildActivityRows({
+    queueState = {},
+    meetings = [],
+    nowMs = Date.now(),
+    jobStartedAtMap = null,
+    hostContext = {},
+  } = {}) {
     const jobs = Array.isArray(queueState.jobs) ? queueState.jobs : [];
     const seen = new Set();
     const rows = [];
+    const pacingOptions = { nowMs, jobStartedAtMap, hostContext };
+    const meetingsById = new Map();
+    for (const meeting of meetings || []) {
+      const id = String(meeting && meeting.id || '');
+      if (id) {
+        meetingsById.set(id, meeting);
+      }
+    }
 
     const readyJobs = [];
     for (const job of jobs) {
@@ -313,7 +434,21 @@
         continue;
       }
       if (status === 'queued' || status === 'active' || status === 'failed' || status === 'cancelled') {
-        const row = activityRowFromQueueJob(job);
+        let effectiveJob = job;
+        const jobId = String(job && job.meetingId || '');
+        const hasExplicitEngine = Boolean(
+          job && (job.engine || (job.transcriptionRequest && job.transcriptionRequest.engine)),
+        );
+        if (!hasExplicitEngine && jobId && meetingsById.has(jobId)) {
+          const matchedMeeting = meetingsById.get(jobId);
+          const meetingEngine = (matchedMeeting.transcriptionRequest && matchedMeeting.transcriptionRequest.engine)
+            || matchedMeeting.transcriptionEngine
+            || '';
+          if (meetingEngine) {
+            effectiveJob = { ...job, engine: meetingEngine };
+          }
+        }
+        const row = activityRowFromQueueJob(effectiveJob, pacingOptions);
         if (row) {
           seen.add(row.meetingId);
           rows.push(row);
@@ -326,7 +461,7 @@
       .slice()
       .reverse()
       .slice(0, SESSION_READY_CAP)
-      .map(activityRowFromQueueJob)
+      .map((job) => activityRowFromQueueJob(job, pacingOptions))
       .filter(Boolean);
     readyRows.forEach((row) => seen.add(row.meetingId));
 
@@ -375,6 +510,9 @@
     resolveMeetingDurationSeconds,
     formatDurationLabel,
     formatPercentLabel,
+    isCpuTranscriptionJob,
+    formatPacingDuration,
+    buildActivityPacingDetail,
     getActivityChipLabel,
     countBusyTranscriptionJobs,
     shouldApplyTranscriptionQueueState,

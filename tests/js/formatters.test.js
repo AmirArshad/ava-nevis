@@ -70,3 +70,26 @@ test('formatAiAddonProgressText includes percent and byte progress', () => {
   );
   assert.equal(formatAiAddonProgressText({}), 'Working...');
 });
+
+test('formatAiAddonProgressText surfaces speed and ETA when provided', () => {
+  const MB = 1024 * 1024;
+  assert.equal(
+    formatAiAddonProgressText({
+      message: 'Downloading model',
+      downloadedBytes: 142 * MB,
+      totalBytes: 480 * MB,
+      speedBytesPerSec: 12.4 * MB,
+      etaSeconds: 27,
+      percent: 30,
+    }),
+    'Downloading model · 142 MB / 480 MB · 12.4 MB/s · 27s left (30%)',
+  );
+  assert.equal(
+    formatAiAddonProgressText({
+      message: 'Downloading model',
+      downloadedBytes: 142 * MB,
+      speedBytesPerSec: 12.4 * MB,
+    }),
+    'Downloading model · 142 MB · 12.4 MB/s',
+  );
+});

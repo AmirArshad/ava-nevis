@@ -18,7 +18,8 @@ const {
   verifyRuntimeHashes,
   verifyRuntimeTree,
 } = require('./parakeet-runtime');
-const { isAllowedDownloadUrl } = require('../ai-addon/download-helpers');
+const { assertEnoughDiskSpace, isAllowedDownloadUrl } = require('../ai-addon/download-helpers');
+const { createTransferSpeedTracker } = require('../ai-addon/progress-events');
 const {
   isPathInsideDirectory,
   resolveExistingRealPath,
@@ -149,6 +150,19 @@ function downloadPlan(lock, { allowsRuntimeCodeDownload = true } = {}) {
 
 function downloadTotalBytes(lock, options) {
   return downloadPlan(lock, options).reduce((total, file) => total + (Number(file.sizeBytes) || 0), 0);
+}
+
+function estimateParakeetRequiredDiskBytes(lock, { allowsRuntimeCodeDownload = true } = {}) {
+  const downloadBytes = downloadTotalBytes(lock, { allowsRuntimeCodeDownload });
+  const extractedRuntimeBytes = allowsRuntimeCodeDownload !== false
+    ? expectedRuntimeFiles(lock || {}).reduce((total, file) => total + (Number(file.sizeBytes) || 0), 0)
+    : 0;
+  const baseBytes = downloadBytes + extractedRuntimeBytes;
+  if (baseBytes <= 0) {
+    return 0;
+  }
+  // Reserve 15% staging/extraction headroom on top of downloaded + extracted payload.
+  return Math.ceil(baseBytes * 1.15);
 }
 
 function readJson(filePath, fsModule) {
@@ -605,6 +619,7 @@ async function receiveDownload({
     url: file.url,
     destinationPath: partial,
     expectedSizeBytes: file.sizeBytes,
+    expectedSha256: file.sha256,
     cancelSignal,
     onProgress,
   });
@@ -917,6 +932,16 @@ async function setupParakeet({
     const bundledDir = getBundledParakeetRuntimeDir(resourcesPath);
     bundledCheck = verifyBundledParakeetRuntimeDir(bundledDir, { expectedPythonAbi, fsModule });
   }
+  const requiredDiskBytes = estimateParakeetRequiredDiskBytes(target.lock, {
+    allowsRuntimeCodeDownload: !storeMode,
+  });
+  assertEnoughDiskSpace({
+    targetPath: userDataDir,
+    requiredBytes: requiredDiskBytes,
+    label: 'the Parakeet download and setup',
+    code: 'INSUFFICIENT_DISK_SPACE',
+    fsModule,
+  });
   try {
     removeTree(stage, fsModule);
     fsModule.mkdirSync(stage, { recursive: true });
@@ -929,6 +954,24 @@ async function setupParakeet({
     let completed = 0;
     let highestEmittedBytes = 0;
     const total = downloadTotalBytes(target.lock, { allowsRuntimeCodeDownload: !storeMode });
+    const speedTracker = createTransferSpeedTracker();
+    const resolveAggregateTransferStats = (downloadedBytes, progress = null) => {
+      const tracked = speedTracker.update(downloadedBytes, total);
+      const speedBytesPerSec = Number.isFinite(progress?.speedBytesPerSec) && progress.speedBytesPerSec > 0
+        ? Math.round(progress.speedBytesPerSec)
+        : tracked.speedBytesPerSec;
+      let etaSeconds = tracked.etaSeconds;
+      if (speedBytesPerSec && total > 0) {
+        const remaining = Math.max(0, total - downloadedBytes);
+        etaSeconds = remaining === 0 ? 0 : Math.max(1, Math.ceil(remaining / speedBytesPerSec));
+      } else if (Number.isFinite(progress?.etaSeconds) && progress.etaSeconds >= 0) {
+        etaSeconds = Math.round(progress.etaSeconds);
+      }
+      return {
+        ...(speedBytesPerSec != null ? { speedBytesPerSec } : {}),
+        ...(etaSeconds != null ? { etaSeconds } : {}),
+      };
+    };
     for (const file of plan) {
       assertSetupMayProceed();
       emitProgress({
@@ -960,6 +1003,7 @@ async function setupParakeet({
               phase: 'downloading',
               downloadedBytes: highestEmittedBytes,
               totalBytes: total,
+              ...resolveAggregateTransferStats(highestEmittedBytes, progress),
             });
           }
         },
@@ -974,6 +1018,7 @@ async function setupParakeet({
           phase: 'downloading',
           downloadedBytes: highestEmittedBytes,
           totalBytes: total,
+          ...resolveAggregateTransferStats(highestEmittedBytes),
         });
       }
     }
@@ -1326,6 +1371,7 @@ module.exports = {
   assertParakeetWheelDownloadAllowed,
   downloadPlan,
   downloadTotalBytes,
+  estimateParakeetRequiredDiskBytes,
   getComputeStatus,
   getStatus,
   modelDir,

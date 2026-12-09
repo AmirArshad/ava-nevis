@@ -7,6 +7,9 @@ const {
   SESSION_READY_CAP,
   SOFT_QUEUE_DEPTH_WARNING,
   getActivityChipLabel,
+  isCpuTranscriptionJob,
+  formatPacingDuration,
+  buildActivityPacingDetail,
   countBusyTranscriptionJobs,
   shouldApplyTranscriptionQueueState,
   getIdleStatusPillText,
@@ -211,4 +214,74 @@ test('empty state and fail-fast / quit copy helpers', () => {
   assert.match(getActivityEmptyStateText(), /transcribe/i);
   assert.match(formatQueuedTranscriptionBusyMessage(2, 'installing'), /2 recordings are queued/);
   assert.match(formatQuitPendingTranscriptionDetail(1), /next time you open AvaNevis/);
+});
+
+test('CPU pacing helpers surface calm, honest progress without alarming non-GPU warnings', () => {
+  assert.equal(isCpuTranscriptionJob({ executionDevice: 'cpu' }), true);
+  assert.equal(isCpuTranscriptionJob({ device: 'cuda' }, { platform: 'win32', cudaInstalled: false }), false);
+  assert.equal(isCpuTranscriptionJob({ engine: 'parakeet' }, { platform: 'linux', cudaInstalled: false }), false);
+  assert.equal(isCpuTranscriptionJob({}, { platform: 'win32', cudaInstalled: false }), true);
+  assert.equal(isCpuTranscriptionJob({}, { platform: 'linux', cudaInstalled: true }), false);
+  assert.equal(isCpuTranscriptionJob({}, { platform: 'darwin', arch: 'arm64' }), false);
+
+  assert.equal(formatPacingDuration(27), '27s');
+  assert.equal(formatPacingDuration(90), '1m 30s');
+  assert.equal(formatPacingDuration(3660), '1h 1m');
+
+  const nowMs = 1_000_000;
+  const withTiming = buildActivityPacingDetail(
+    { status: 'active', phase: 'transcribing', percent: 42, executionDevice: 'cpu' },
+    { nowMs, startedAtMs: nowMs - 60_000 },
+  );
+  assert.match(withTiming, /Transcribing on CPU · 42%/);
+  assert.match(withTiming, /Elapsed 1m/);
+  assert.match(withTiming, /~1m 23s left/);
+  assert.match(withTiming, /runs locally, longer recordings take a few minutes/i);
+  assert.match(withTiming, /keep using AvaNevis or start another recording/i);
+  assert.doesNotMatch(withTiming, /warning|error|missing gpu|slow gpu/i);
+
+  const withoutTiming = buildActivityPacingDetail(
+    { status: 'active', phase: 'transcribing' },
+    { nowMs, hostContext: { platform: 'linux', cudaInstalled: false } },
+  );
+  assert.match(withoutTiming, /^Transcribing on CPU — /);
+
+  assert.equal(
+    buildActivityPacingDetail(
+      { status: 'active', phase: 'transcribing', percent: 50, executionDevice: 'cuda' },
+      { nowMs, startedAtMs: nowMs - 60_000 },
+    ),
+    '',
+  );
+  assert.equal(
+    buildActivityPacingDetail(
+      { status: 'active', phase: 'identifying_speakers', percent: 50, executionDevice: 'cpu' },
+      { nowMs, startedAtMs: nowMs - 60_000 },
+    ),
+    '',
+  );
+
+  const rows = buildActivityRows({
+    queueState: {
+      jobs: [{ meetingId: 'cpu-1', status: 'active', phase: 'transcribing', percent: 25, title: 'Standup', durationSeconds: 600 }],
+    },
+    meetings: [],
+    nowMs,
+    jobStartedAtMap: new Map([['cpu-1', nowMs - 30_000]]),
+    hostContext: { platform: 'win32', cudaInstalled: false },
+  });
+  assert.match(rows[0].pacingDetail, /Transcribing on CPU · 25%/);
+  assert.match(rows[0].pacingDetail, /Elapsed 30s/);
+
+  // Parakeet job whose engine is only on meeting metadata must NOT show "Transcribing on CPU"
+  const parakeetRows = buildActivityRows({
+    queueState: {
+      jobs: [{ meetingId: 'pk-1', status: 'active', phase: 'transcribing', percent: 30, title: 'Parakeet Call', durationSeconds: 600 }],
+    },
+    meetings: [{ id: 'pk-1', transcriptionRequest: { engine: 'parakeet' } }],
+    nowMs,
+    jobStartedAtMap: new Map([['pk-1', nowMs - 20_000]]),
+    hostContext: { platform: 'win32', cudaInstalled: false },
+  });
+  assert.equal(parakeetRows[0].pacingDetail, '');
 });

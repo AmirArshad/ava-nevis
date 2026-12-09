@@ -1,6 +1,7 @@
 'use strict';
 
 const { spawn } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const https = require('https');
 const os = require('os');
@@ -8,6 +9,7 @@ const path = require('path');
 
 const { AI_MODEL_CATALOG, getAiAddonPaths } = require('../ai-addon-state');
 const {
+  createTransferSpeedTracker,
   forceKillChildProcess,
   isAiAddonCancelError,
   onAiAddonCancel,
@@ -236,6 +238,12 @@ async function downloadHuggingFaceSummaryArtifact({ artifact, destinationPath, e
             downloaded: event.downloadedBytes,
             total: event.totalBytes || expectedSizeBytes,
             percent: event.percent,
+            ...(Number.isFinite(event.speedBytesPerSec) && event.speedBytesPerSec >= 0
+              ? { speedBytesPerSec: Math.round(event.speedBytesPerSec) }
+              : {}),
+            ...(Number.isFinite(event.etaSeconds) && event.etaSeconds >= 0
+              ? { etaSeconds: Math.round(event.etaSeconds) }
+              : {}),
             phase: event.phase,
             message: event.message,
           });
@@ -287,7 +295,318 @@ async function downloadHuggingFaceSummaryArtifact({ artifact, destinationPath, e
   }
 }
 
-async function downloadFile({ url, destinationPath, expectedSizeBytes, onProgress, redirectCount = 0, timeoutMs = DOWNLOAD_TIMEOUT_MS, cancelSignal }) {
+function checkFreeDiskSpace({ targetPath, requiredBytes, fsModule = fs } = {}) {
+  const required = Math.max(0, Math.ceil(Number(requiredBytes) || 0));
+  if (required <= 0) {
+    return { ok: true, checked: false, requiredBytes: 0, availableBytes: null, shortfallBytes: 0, shortfallGb: null };
+  }
+  const statfsSync = bindFsMethod(fsModule, 'statfsSync');
+  const existsSync = bindFsMethod(fsModule, 'existsSync');
+  if (!statfsSync || !targetPath) {
+    return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallGb: null };
+  }
+  let existing = path.resolve(String(targetPath));
+  try {
+    if (existsSync) {
+      while (!existsSync(existing)) {
+        const parent = path.dirname(existing);
+        if (parent === existing) {
+          return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallGb: null };
+        }
+        existing = parent;
+      }
+    }
+    const volume = statfsSync(existing);
+    if (!volume || typeof volume !== 'object') {
+      return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallGb: null };
+    }
+    const bsize = Number(volume.bsize);
+    const hasBlocks = volume.bavail != null || volume.bfree != null;
+    const blocks = volume.bavail != null ? Number(volume.bavail) : Number(volume.bfree);
+    if (!Number.isFinite(bsize) || bsize <= 0 || !hasBlocks || !Number.isFinite(blocks) || blocks < 0) {
+      return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallGb: null };
+    }
+    const availableBytes = blocks * bsize;
+    if (!Number.isFinite(availableBytes) || availableBytes < 0) {
+      return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallGb: null };
+    }
+    if (availableBytes < required) {
+      const shortfallBytes = Math.ceil(required - availableBytes);
+      const shortfallGb = Math.max(0.01, shortfallBytes / 1e9).toFixed(2);
+      return {
+        ok: false,
+        checked: true,
+        requiredBytes: required,
+        availableBytes,
+        shortfallBytes,
+        shortfallGb,
+      };
+    }
+    return {
+      ok: true,
+      checked: true,
+      requiredBytes: required,
+      availableBytes,
+      shortfallBytes: 0,
+      shortfallGb: null,
+    };
+  } catch (_error) {
+    // Gracefully handle unsupported/permission errors (e.g. ENOSYS/EPERM/ENOTSUP) without crashing.
+    return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallGb: null };
+  }
+}
+
+function assertEnoughDiskSpace({
+  targetPath,
+  requiredBytes,
+  label = 'this download',
+  code = 'INSUFFICIENT_DISK_SPACE',
+  fsModule = fs,
+} = {}) {
+  const check = checkFreeDiskSpace({ targetPath, requiredBytes, fsModule });
+  if (!check.ok) {
+    const error = new Error(`Not enough free disk space for ${label}. Free ${check.shortfallGb} GB and retry.`);
+    error.code = code;
+    error.requiredBytes = check.requiredBytes;
+    error.availableBytes = check.availableBytes;
+    error.shortfallBytes = check.shortfallBytes;
+    throw error;
+  }
+  return check;
+}
+
+function getDownloadMetaPath(destinationPath) {
+  return destinationPath ? `${destinationPath}.meta.json` : null;
+}
+
+function sanitizeResumeUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || ''));
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch (_error) {
+    return '';
+  }
+}
+
+function parseContentRangeHeader(headerValue) {
+  if (typeof headerValue !== 'string') {
+    return null;
+  }
+  const trimmed = headerValue.trim();
+  const unsatisfiedMatch = /^bytes\s+\*\/(\d+)$/i.exec(trimmed);
+  if (unsatisfiedMatch) {
+    return {
+      start: null,
+      end: null,
+      total: Number(unsatisfiedMatch[1]),
+      unsatisfied: true,
+    };
+  }
+  const rangeMatch = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(trimmed);
+  if (!rangeMatch) {
+    return null;
+  }
+  const start = Number(rangeMatch[1]);
+  const end = Number(rangeMatch[2]);
+  const total = rangeMatch[3] === '*' ? null : Number(rangeMatch[3]);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
+    return null;
+  }
+  if (total !== null && (!Number.isFinite(total) || end >= total)) {
+    return null;
+  }
+  return { start, end, total, unsatisfied: false };
+}
+
+function isStrongEtag(value) {
+  if (typeof value !== 'string') {
+    return false;
+  }
+  const trimmed = value.trim();
+  return Boolean(trimmed) && !/^W\//i.test(trimmed);
+}
+
+function isSymlinkPath(filePath, fsModule = fs) {
+  const lstatSync = bindFsMethod(fsModule, 'lstatSync');
+  if (!filePath || !lstatSync) {
+    return false;
+  }
+  try {
+    const stat = lstatSync(filePath);
+    return Boolean(stat && typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink());
+  } catch (_error) {
+    return false;
+  }
+}
+
+function unlinkIfSymlink(filePath, fsModule = fs) {
+  if (!isSymlinkPath(filePath, fsModule)) {
+    return;
+  }
+  const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
+  if (!unlinkSync) {
+    return;
+  }
+  try {
+    unlinkSync(filePath);
+  } catch (_error) {
+    // Best-effort symlink removal before write.
+  }
+}
+
+function readResumeMetadata(destinationPath, expectedSanitizedUrl, expectedSizeBytes, fsModule = fs) {
+  const existsSync = bindFsMethod(fsModule, 'existsSync');
+  const lstatSync = bindFsMethod(fsModule, 'lstatSync');
+  const statSync = bindFsMethod(fsModule, 'statSync');
+  const readFileSync = bindFsMethod(fsModule, 'readFileSync');
+  const metaPath = getDownloadMetaPath(destinationPath);
+  if (!destinationPath || !metaPath || !existsSync || (!lstatSync && !statSync) || !readFileSync) {
+    return null;
+  }
+  try {
+    if (!existsSync(destinationPath) || !existsSync(metaPath)) {
+      return null;
+    }
+    if (isSymlinkPath(destinationPath, fsModule) || isSymlinkPath(metaPath, fsModule)) {
+      return null;
+    }
+    const stat = (lstatSync || statSync)(destinationPath);
+    if (!stat || (typeof stat.isFile === 'function' && !stat.isFile()) || !(stat.size > 0)) {
+      return null;
+    }
+    if (expectedSizeBytes && stat.size > expectedSizeBytes * 1.1) {
+      return null;
+    }
+    const rawMeta = JSON.parse(readFileSync(metaPath, 'utf8'));
+    if (!rawMeta || typeof rawMeta !== 'object') {
+      return null;
+    }
+    const etag = isStrongEtag(rawMeta.etag) ? rawMeta.etag.trim() : null;
+    const lastModified = typeof rawMeta.lastModified === 'string' && rawMeta.lastModified.trim() ? rawMeta.lastModified.trim() : null;
+    // Never blindly resume without a strong validator (strong ETag or Last-Modified).
+    if (!etag && !lastModified) {
+      return null;
+    }
+    if (expectedSanitizedUrl && rawMeta.url && rawMeta.url !== expectedSanitizedUrl) {
+      return null;
+    }
+    return {
+      existingSize: stat.size,
+      etag,
+      lastModified,
+      totalBytes: Number.isFinite(Number(rawMeta.totalBytes)) && Number(rawMeta.totalBytes) > 0
+        ? Math.floor(Number(rawMeta.totalBytes))
+        : 0,
+    };
+  } catch (_error) {
+    return null;
+  }
+}
+
+function writeResumeMetadata(destinationPath, metadata, fsModule = fs) {
+  const writeFileSync = bindFsMethod(fsModule, 'writeFileSync');
+  const metaPath = getDownloadMetaPath(destinationPath);
+  if (!metaPath || !writeFileSync) {
+    return;
+  }
+  try {
+    unlinkIfSymlink(metaPath, fsModule);
+    writeFileSync(metaPath, JSON.stringify({
+      url: metadata.url || '',
+      etag: isStrongEtag(metadata.etag) ? metadata.etag.trim() : null,
+      lastModified: metadata.lastModified || null,
+      totalBytes: Number.isFinite(metadata.totalBytes) && metadata.totalBytes > 0 ? Math.floor(metadata.totalBytes) : 0,
+    }));
+  } catch (_error) {
+    // Best-effort sidecar write; download still proceeds.
+  }
+}
+
+function removeDownloadMeta(destinationPath, fsModule = fs) {
+  const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
+  const existsSync = bindFsMethod(fsModule, 'existsSync');
+  const metaPath = getDownloadMetaPath(destinationPath);
+  if (!metaPath || !unlinkSync) {
+    return;
+  }
+  try {
+    if (!existsSync || existsSync(metaPath)) {
+      unlinkSync(metaPath);
+    }
+  } catch (_error) {
+    // Best-effort cleanup.
+  }
+}
+
+function verifyDownloadedFileSha256(filePath, expectedSha256, fsModule = fs, { cancelSignal = null, onStream = null } = {}) {
+  const normalizedExpected = String(expectedSha256 || '').trim().toLowerCase();
+  if (!normalizedExpected) {
+    return Promise.resolve(true);
+  }
+  try {
+    throwIfAiAddonCanceled(cancelSignal, 'Download verification was canceled.');
+  } catch (cancelError) {
+    return Promise.reject(cancelError);
+  }
+  const createReadStream = bindFsMethod(fsModule, 'createReadStream');
+  if (createReadStream) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const hash = crypto.createHash('sha256');
+      const stream = createReadStream(filePath);
+      if (typeof onStream === 'function') {
+        onStream(stream);
+      }
+      const finish = (fn, value) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        cleanupCancel?.();
+        if (typeof onStream === 'function') {
+          onStream(null);
+        }
+        fn(value);
+      };
+      const cleanupCancel = onAiAddonCancel(cancelSignal, (cancelError) => {
+        if (settled) {
+          return;
+        }
+        try {
+          stream.destroy();
+        } catch (_destroyError) {}
+        finish(reject, cancelError);
+      });
+      stream.on('data', (chunk) => {
+        if (!settled) {
+          hash.update(chunk);
+        }
+      });
+      stream.on('error', (error) => finish(reject, error));
+      stream.on('end', () => finish(resolve, hash.digest('hex').toLowerCase() === normalizedExpected));
+    });
+  }
+  const readFileSync = bindFsMethod(fsModule, 'readFileSync');
+  if (readFileSync) {
+    const hash = crypto.createHash('sha256').update(readFileSync(filePath)).digest('hex').toLowerCase();
+    return Promise.resolve(hash === normalizedExpected);
+  }
+  return Promise.reject(new Error('File system does not support verifying downloaded artifact checksums.'));
+}
+
+async function downloadFile({
+  url,
+  destinationPath,
+  expectedSizeBytes,
+  expectedSha256 = null,
+  onProgress,
+  redirectCount = 0,
+  timeoutMs = DOWNLOAD_TIMEOUT_MS,
+  cancelSignal,
+  fsModule = fs,
+  _originUrl = null,
+  _rangeRetryCount = 0,
+}) {
   throwIfAiAddonCanceled(cancelSignal, 'Download was canceled.');
   const parsedUrl = new URL(url);
   const client = parsedUrl.protocol === 'https:' ? https : null;
@@ -301,27 +620,39 @@ async function downloadFile({ url, destinationPath, expectedSizeBytes, onProgres
     throw new Error('Summary setup artifact download followed too many redirects.');
   }
 
+  const originUrl = _originUrl || parsedUrl.toString();
+  const sanitizedOriginUrl = sanitizeResumeUrl(originUrl);
+  const resumeInfo = readResumeMetadata(destinationPath, sanitizedOriginUrl, expectedSizeBytes, fsModule);
+  const resumeValidator = resumeInfo ? (resumeInfo.etag || resumeInfo.lastModified) : null;
+
   return new Promise((resolve, reject) => {
     let settled = false;
     let request = null;
     let responseStream = null;
     let file = null;
+    let activeHashStream = null;
     let lastProgressEmitMs = 0;
     let lastProgress = null;
     let fileFinished = false;
     let completingLateAbort = false;
     let downloaded = 0;
-    let total = Number(expectedSizeBytes) || 0;
+    let total = Number(expectedSizeBytes) || (resumeInfo ? resumeInfo.totalBytes : 0) || 0;
+    let preservePartialOnNetworkError = Boolean(resumeInfo && resumeValidator);
+    const speedTracker = createTransferSpeedTracker({
+      initialBytes: resumeInfo ? resumeInfo.existingSize : 0,
+    });
+
     const emitDownloadProgress = (progress, force = false) => {
       if (typeof onProgress !== 'function') {
         return;
       }
-      const downloaded = Math.max(0, Math.floor(Number(progress.downloaded) || 0));
-      const total = Math.max(0, Math.floor(Number(progress.total) || 0));
+      const dl = Math.max(0, Math.floor(Number(progress.downloaded) || 0));
+      const tot = Math.max(0, Math.floor(Number(progress.total) || 0));
       const percent = Number.isFinite(progress.percent) ? Math.max(0, Math.min(100, progress.percent)) : undefined;
       const nowMs = Date.now();
-      const complete = total > 0 && downloaded >= total;
-      if (!force && lastProgress && lastProgress.downloaded === downloaded && lastProgress.total === total) {
+      const complete = tot > 0 && dl >= tot;
+      const speedSnapshot = speedTracker.update(dl, tot, nowMs);
+      if (!force && lastProgress && lastProgress.downloaded === dl && lastProgress.total === tot) {
         return;
       }
       if (!force && lastProgressEmitMs && nowMs - lastProgressEmitMs < DOWNLOAD_PROGRESS_INTERVAL_MS && !complete) {
@@ -329,22 +660,63 @@ async function downloadFile({ url, destinationPath, expectedSizeBytes, onProgres
       }
 
       lastProgressEmitMs = nowMs;
-      lastProgress = { downloaded, total };
-      onProgress({ downloaded, total, percent });
+      lastProgress = { downloaded: dl, total: tot };
+      onProgress({
+        downloaded: dl,
+        total: tot,
+        downloadedBytes: dl,
+        totalBytes: tot,
+        percent,
+        speedBytesPerSec: speedSnapshot.speedBytesPerSec ?? undefined,
+        etaSeconds: speedSnapshot.etaSeconds ?? undefined,
+      });
     };
+
     const removePartialFile = () => {
+      const existsSync = bindFsMethod(fsModule, 'existsSync');
+      const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
       try {
-        if (destinationPath && fs.existsSync(destinationPath)) {
-          fs.unlinkSync(destinationPath);
+        if (destinationPath && unlinkSync && (!existsSync || existsSync(destinationPath))) {
+          unlinkSync(destinationPath);
         }
       } catch (cleanupError) {}
+      removeDownloadMeta(destinationPath, fsModule);
     };
-    const closeAndRemovePartialFile = (done = () => {}) => {
+
+    const closeStreamOnly = (done = () => {}) => {
       if (!file) {
+        done();
+        return;
+      }
+      let closeDone = false;
+      const finishClose = () => {
+        if (closeDone) {
+          return;
+        }
+        closeDone = true;
+        done();
+      };
+      file.once('close', finishClose);
+      try {
+        file.end();
+      } catch (_endError) {
+        try {
+          file.destroy();
+        } catch (_destroyError) {}
+      }
+      setTimeout(finishClose, 250).unref?.();
+    };
+
+    const closeAndRemovePartialFile = (done = () => {}) => {
+      const streamsToClose = [file, activeHashStream].filter(Boolean);
+      file = null;
+      activeHashStream = null;
+      if (streamsToClose.length === 0) {
         removePartialFile();
         done();
         return;
       }
+      let remaining = streamsToClose.length;
       let cleanupDone = false;
       const finishCleanup = () => {
         if (cleanupDone) {
@@ -355,12 +727,25 @@ async function downloadFile({ url, destinationPath, expectedSizeBytes, onProgres
         setTimeout(removePartialFile, 1000).unref?.();
         done();
       };
-      file.once('close', finishCleanup);
-      try {
-        file.destroy();
-      } catch (cleanupError) {}
+      const onStreamClosed = () => {
+        remaining -= 1;
+        if (remaining <= 0) {
+          finishCleanup();
+        }
+      };
+      for (const stream of streamsToClose) {
+        if (stream.closed || stream.destroyed) {
+          onStreamClosed();
+          continue;
+        }
+        stream.once('close', onStreamClosed);
+        try {
+          stream.destroy();
+        } catch (cleanupError) {}
+      }
       setTimeout(finishCleanup, 250).unref?.();
     };
+
     const destroyActiveTransfer = (error) => {
       if (responseStream) {
         try {
@@ -378,6 +763,7 @@ async function downloadFile({ url, destinationPath, expectedSizeBytes, onProgres
         } catch (cleanupError) {}
       }
     };
+
     const cleanupCancel = onAiAddonCancel(cancelSignal, (cancelError) => {
       if (settled) {
         return;
@@ -387,15 +773,22 @@ async function downloadFile({ url, destinationPath, expectedSizeBytes, onProgres
       destroyActiveTransfer(cancelError);
       closeAndRemovePartialFile(() => reject(cancelError));
     });
-    const fail = (error) => {
+
+    const fail = (error, { keepPartial = false } = {}) => {
       if (settled) {
         return;
       }
       settled = true;
       cleanupCancel?.();
       destroyActiveTransfer(error);
+      const isCancel = isAiAddonCancelError(error) || Boolean(cancelSignal && cancelSignal.aborted);
+      if (keepPartial && !isCancel) {
+        closeStreamOnly(() => reject(error));
+        return;
+      }
       closeAndRemovePartialFile(() => reject(error));
     };
+
     const succeed = () => {
       if (settled) {
         return;
@@ -404,6 +797,73 @@ async function downloadFile({ url, destinationPath, expectedSizeBytes, onProgres
       cleanupCancel?.();
       resolve();
     };
+
+    const finalizeAndVerify = () => {
+      if (settled) {
+        return;
+      }
+      if (!expectedSha256) {
+        removeDownloadMeta(destinationPath, fsModule);
+        succeed();
+        return;
+      }
+      verifyDownloadedFileSha256(destinationPath, expectedSha256, fsModule, {
+        cancelSignal,
+        onStream: (stream) => {
+          activeHashStream = stream;
+        },
+      }).then((matched) => {
+        if (settled) {
+          return;
+        }
+        if (!matched) {
+          removePartialFile();
+          const checksumError = new Error('Downloaded artifact checksum does not match the pinned checksum.');
+          checksumError.code = 'CHECKSUM_MISMATCH';
+          settled = true;
+          cleanupCancel?.();
+          reject(checksumError);
+          return;
+        }
+        removeDownloadMeta(destinationPath, fsModule);
+        succeed();
+      }, (verifyError) => {
+        if (settled) {
+          return;
+        }
+        removePartialFile();
+        settled = true;
+        cleanupCancel?.();
+        reject(verifyError);
+      });
+    };
+
+    const restartFromZero = (fallbackError) => {
+      removePartialFile();
+      if (_rangeRetryCount >= 1) {
+        fail(fallbackError, { keepPartial: false });
+        return;
+      }
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanupCancel?.();
+      downloadFile({
+        url: originUrl,
+        destinationPath,
+        expectedSizeBytes,
+        expectedSha256,
+        onProgress,
+        redirectCount: 0,
+        timeoutMs,
+        cancelSignal,
+        fsModule,
+        _originUrl: originUrl,
+        _rangeRetryCount: _rangeRetryCount + 1,
+      }).then(resolve, reject);
+    };
+
     const hasCompleteDownload = () => Boolean(fileFinished || (total > 0 && downloaded >= total));
     const isLateDownloadAbort = (error) => Boolean(error && LATE_DOWNLOAD_ABORT_CODES.has(error.code) && hasCompleteDownload());
     const completeAfterLateDownloadAbort = (error) => {
@@ -437,25 +897,159 @@ async function downloadFile({ url, destinationPath, expectedSizeBytes, onProgres
       if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
         response.resume();
         const nextUrl = new URL(response.headers.location, parsedUrl).toString();
-        downloadFile({ url: nextUrl, destinationPath, expectedSizeBytes, onProgress, redirectCount: redirectCount + 1, timeoutMs, cancelSignal }).then(succeed, fail);
+        if (settled) {
+          return;
+        }
+        settled = true;
+        cleanupCancel?.();
+        downloadFile({
+          url: nextUrl,
+          destinationPath,
+          expectedSizeBytes,
+          expectedSha256,
+          onProgress,
+          redirectCount: redirectCount + 1,
+          timeoutMs,
+          cancelSignal,
+          fsModule,
+          _originUrl: originUrl,
+          _rangeRetryCount,
+        }).then(resolve, reject);
         return;
       }
 
-      if (response.statusCode !== 200) {
+      if (response.statusCode === 416) {
         response.resume();
-        fail(new Error(`Summary setup artifact download failed with HTTP ${response.statusCode}.`));
+        const parsedRange = parseContentRangeHeader(response.headers['content-range']);
+        if (
+          resumeInfo
+          && parsedRange
+          && parsedRange.unsatisfied
+          && parsedRange.total === resumeInfo.existingSize
+          && (!expectedSizeBytes || parsedRange.total === Number(expectedSizeBytes))
+        ) {
+          downloaded = resumeInfo.existingSize;
+          total = parsedRange.total;
+          emitDownloadProgress({ downloaded, total, percent: 100 }, true);
+          finalizeAndVerify();
+          return;
+        }
+        restartFromZero(new Error('Summary setup artifact download failed with HTTP 416.'));
         return;
       }
 
-      fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
-      file = fs.createWriteStream(destinationPath);
-      total = Number(response.headers['content-length']) || Number(expectedSizeBytes) || 0;
-
-      if (expectedSizeBytes && total && total > expectedSizeBytes * 1.1) {
+      let appendMode = false;
+      if (response.statusCode === 206) {
+        if (!resumeInfo || !resumeValidator) {
+          response.resume();
+          restartFromZero(new Error('Summary setup artifact download received unexpected HTTP 206 without an active resume range.'));
+          return;
+        }
+        const parsedRange = parseContentRangeHeader(response.headers['content-range']);
+        if (
+          !parsedRange
+          || parsedRange.unsatisfied
+          || parsedRange.start !== resumeInfo.existingSize
+          || (parsedRange.total !== null && parsedRange.end !== parsedRange.total - 1)
+        ) {
+          response.resume();
+          restartFromZero(new Error('Summary setup artifact download received a mismatched Content-Range header.'));
+          return;
+        }
+        if (parsedRange.total !== null && resumeInfo.totalBytes > 0 && parsedRange.total !== resumeInfo.totalBytes) {
+          response.resume();
+          restartFromZero(new Error('Summary setup artifact download total size changed during resume.'));
+          return;
+        }
+        const contentLength = Number(response.headers['content-length']) || 0;
+        total = parsedRange.total !== null
+          ? parsedRange.total
+          : (resumeInfo.totalBytes || (contentLength > 0 ? resumeInfo.existingSize + contentLength : 0) || Number(expectedSizeBytes) || 0);
+        if (expectedSizeBytes && total && total > expectedSizeBytes * 1.1) {
+          response.resume();
+          fail(new Error('Summary setup artifact is larger than the pinned expected size.'), { keepPartial: false });
+          return;
+        }
+        downloaded = resumeInfo.existingSize;
+        speedTracker.reset(resumeInfo.existingSize, Date.now());
+        appendMode = true;
+        const responseEtag = isStrongEtag(response.headers.etag)
+          ? response.headers.etag.trim()
+          : resumeInfo.etag;
+        const responseLastModified = typeof response.headers['last-modified'] === 'string' && response.headers['last-modified'].trim()
+          ? response.headers['last-modified'].trim()
+          : resumeInfo.lastModified;
+        writeResumeMetadata(destinationPath, {
+          url: sanitizedOriginUrl,
+          etag: responseEtag,
+          lastModified: responseLastModified,
+          totalBytes: total,
+        }, fsModule);
+        preservePartialOnNetworkError = true;
+      } else if (response.statusCode === 200) {
+        downloaded = 0;
+        speedTracker.reset(0, Date.now());
+        total = Number(response.headers['content-length']) || Number(expectedSizeBytes) || 0;
+        if (expectedSizeBytes && total && total > expectedSizeBytes * 1.1) {
+          response.resume();
+          fail(new Error('Summary setup artifact is larger than the pinned expected size.'), { keepPartial: false });
+          return;
+        }
+        const responseEtag = isStrongEtag(response.headers.etag)
+          ? response.headers.etag.trim()
+          : null;
+        const responseLastModified = typeof response.headers['last-modified'] === 'string' && response.headers['last-modified'].trim()
+          ? response.headers['last-modified'].trim()
+          : null;
+        if (responseEtag || responseLastModified) {
+          preservePartialOnNetworkError = true;
+        } else {
+          preservePartialOnNetworkError = false;
+          removeDownloadMeta(destinationPath, fsModule);
+        }
+      } else {
         response.resume();
-        fail(new Error('Summary setup artifact is larger than the pinned expected size.'));
+        const isTransientServerError = response.statusCode >= 500 && response.statusCode < 600;
+        fail(
+          new Error(`Summary setup artifact download failed with HTTP ${response.statusCode}.`),
+          { keepPartial: Boolean(isTransientServerError && resumeInfo && resumeValidator) },
+        );
         return;
       }
+
+      const mkdirSync = bindFsMethod(fsModule, 'mkdirSync');
+      if (mkdirSync) {
+        mkdirSync(path.dirname(destinationPath), { recursive: true });
+      }
+      if (!appendMode) {
+        // Synchronously remove any stale partial or symlink before writing new resume metadata
+        // so an early stream error cannot pair old partial bytes with a new validator.
+        const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
+        const existsSync = bindFsMethod(fsModule, 'existsSync');
+        if (unlinkSync && (isSymlinkPath(destinationPath, fsModule) || !existsSync || existsSync(destinationPath))) {
+          try {
+            unlinkSync(destinationPath);
+          } catch (_unlinkError) {}
+        }
+        if (preservePartialOnNetworkError) {
+          const responseEtag = isStrongEtag(response.headers.etag)
+            ? response.headers.etag.trim()
+            : null;
+          const responseLastModified = typeof response.headers['last-modified'] === 'string' && response.headers['last-modified'].trim()
+            ? response.headers['last-modified'].trim()
+            : null;
+          writeResumeMetadata(destinationPath, {
+            url: sanitizedOriginUrl,
+            etag: responseEtag,
+            lastModified: responseLastModified,
+            totalBytes: total,
+          }, fsModule);
+        }
+      } else {
+        unlinkIfSymlink(destinationPath, fsModule);
+      }
+
+      file = fsModule.createWriteStream(destinationPath, { flags: appendMode ? 'a' : 'w' });
 
       response.on('data', (chunk) => {
         if (settled) {
@@ -464,7 +1058,7 @@ async function downloadFile({ url, destinationPath, expectedSizeBytes, onProgres
         downloaded += chunk.length;
         if (expectedSizeBytes && downloaded > expectedSizeBytes * 1.1) {
           const sizeError = new Error('Summary setup artifact exceeded the pinned expected size.');
-          fail(sizeError);
+          fail(sizeError, { keepPartial: false });
           return;
         }
         if (total > 0) {
@@ -476,26 +1070,57 @@ async function downloadFile({ url, destinationPath, expectedSizeBytes, onProgres
         if (completeAfterLateDownloadAbort(error)) {
           return;
         }
-        fail(isAiAddonCancelError(error) ? error : new Error(`Summary setup artifact download stream failed: ${error.message}`));
+        fail(
+          isAiAddonCancelError(error) ? error : new Error(`Summary setup artifact download stream failed: ${error.message}`),
+          { keepPartial: preservePartialOnNetworkError },
+        );
       });
-      file.on('error', (error) => fail(isAiAddonCancelError(error) ? error : new Error(`Could not write summary setup artifact: ${error.message}`)));
+      file.on('error', (error) => fail(
+        isAiAddonCancelError(error) ? error : new Error(`Could not write summary setup artifact: ${error.message}`),
+        { keepPartial: false },
+      ));
       file.on('finish', () => {
         if (settled) {
           return;
         }
         fileFinished = true;
+        if (total > 0 && downloaded < total) {
+          fail(
+            new Error('Summary setup artifact download ended prematurely before all bytes were received.'),
+            { keepPartial: preservePartialOnNetworkError },
+          );
+          return;
+        }
         if (total > 0) {
           emitDownloadProgress({ downloaded, total, percent: Math.min((downloaded / total) * 100, 100) }, true);
         }
-        file.close(succeed);
+        const closedFile = file;
+        file = null;
+        if (closedFile) {
+          closedFile.close(() => {
+            finalizeAndVerify();
+          });
+        } else {
+          finalizeAndVerify();
+        }
       });
       response.pipe(file);
     };
 
+    const requestHeaders = {};
     // Request the numbered GitHub asset's bytes. Redirects select headers
     // again for their own host, so the CDN gets the usual download request.
-    request = parsedUrl.hostname === 'api.github.com'
-      ? client.get(parsedUrl, { headers: { Accept: 'application/octet-stream', 'User-Agent': 'AvaNevis' } }, handleResponse)
+    if (parsedUrl.hostname === 'api.github.com') {
+      requestHeaders.Accept = 'application/octet-stream';
+      requestHeaders['User-Agent'] = 'AvaNevis';
+    }
+    if (resumeInfo && resumeValidator) {
+      requestHeaders.Range = `bytes=${resumeInfo.existingSize}-`;
+      requestHeaders['If-Range'] = resumeValidator;
+    }
+
+    request = Object.keys(requestHeaders).length > 0
+      ? client.get(parsedUrl, { headers: requestHeaders }, handleResponse)
       : client.get(parsedUrl, handleResponse);
 
     request.setTimeout(timeoutMs, () => {
@@ -504,13 +1129,16 @@ async function downloadFile({ url, destinationPath, expectedSizeBytes, onProgres
     });
     request.on('error', (error) => {
       if (isAiAddonCancelError(error)) {
-        fail(error);
+        fail(error, { keepPartial: false });
         return;
       }
       if (completeAfterLateDownloadAbort(error)) {
         return;
       }
-      fail(new Error(`Summary setup artifact download failed from ${getDownloadHost(parsedUrl.toString())}: ${error.message}`));
+      fail(
+        new Error(`Summary setup artifact download failed from ${getDownloadHost(parsedUrl.toString())}: ${error.message}`),
+        { keepPartial: preservePartialOnNetworkError },
+      );
     });
   });
 }
@@ -523,6 +1151,10 @@ module.exports = {
   isHuggingFaceSummaryArtifact,
   isAllowedDownloadHost,
   getDownloadHost,
+  checkFreeDiskSpace,
+  assertEnoughDiskSpace,
+  getDownloadMetaPath,
+  parseContentRangeHeader,
   // Exported for characterization tests (host allowlist key filtering).
   collectConfiguredDownloadHosts,
 };

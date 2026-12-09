@@ -91,6 +91,49 @@
     return `${size.toFixed(precision)} ${units[unitIndex]}`;
   }
 
+  function formatCompactBytesForProgress(bytes) {
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value <= 0) {
+      return '0 B';
+    }
+    const kb = 1024;
+    const mb = kb * 1024;
+    const gb = mb * 1024;
+    if (value < kb) return `${Math.round(value)} B`;
+    if (value < mb) return `${Math.round(value / kb)} KB`;
+    if (value < gb) {
+      const mbs = value / mb;
+      return mbs < 10 ? `${mbs.toFixed(1)} MB` : `${Math.round(mbs)} MB`;
+    }
+    return `${(value / gb).toFixed(2)} GB`;
+  }
+
+  function formatSpeedForProgress(speedBytesPerSec) {
+    const speed = Number(speedBytesPerSec);
+    if (!Number.isFinite(speed) || speed <= 0) return '';
+    const kb = 1024;
+    const mb = kb * 1024;
+    const gb = mb * 1024;
+    if (speed < kb) return `${Math.round(speed)} B/s`;
+    if (speed < mb) return `${Math.round(speed / kb)} KB/s`;
+    if (speed < gb) return `${(speed / mb).toFixed(1)} MB/s`;
+    return `${(speed / gb).toFixed(2)} GB/s`;
+  }
+
+  function formatEtaForProgress(etaSeconds) {
+    if (etaSeconds == null || etaSeconds === '') return '';
+    const value = Number(etaSeconds);
+    if (!Number.isFinite(value) || value < 0) return '';
+    if (value < 1) return '< 1s left';
+    const total = Math.round(value);
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const seconds = total % 60;
+    if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m left` : `${hours}h left`;
+    if (minutes > 0) return seconds > 0 ? `${minutes}m ${seconds}s left` : `${minutes}m left`;
+    return `${seconds}s left`;
+  }
+
   function formatAiAddonProgressText(progress) {
     const message = progress && progress.message ? progress.message : 'Working...';
     const percent = Number.isFinite(progress && progress.percent)
@@ -98,9 +141,29 @@
       : null;
     const downloaded = Number(progress && progress.downloadedBytes) || 0;
     const total = Number(progress && progress.totalBytes) || 0;
+    const speedLabel = formatSpeedForProgress(progress && progress.speedBytesPerSec);
+    const etaLabel = total > 0 ? formatEtaForProgress(progress && progress.etaSeconds) : '';
+    const hasTransferMetrics = Boolean(speedLabel || etaLabel);
+
+    if (hasTransferMetrics && (downloaded > 0 || total > 0)) {
+      const parts = [
+        total > 0
+          ? `${formatCompactBytesForProgress(downloaded)} / ${formatCompactBytesForProgress(total)}`
+          : formatCompactBytesForProgress(downloaded),
+      ];
+      if (speedLabel) parts.push(speedLabel);
+      if (etaLabel) parts.push(etaLabel);
+      const pctSuffix = total > 0
+        ? ` (${Math.round(percent !== null ? percent : ((downloaded / total) * 100))}%)`
+        : '';
+      return `${message} · ${parts.join(' · ')}${pctSuffix}`;
+    }
 
     if (downloaded > 0 && total > 0) {
       return `${message} ${formatBytes(downloaded)} of ${formatBytes(total)} (${Math.round(percent || ((downloaded / total) * 100))}%)`;
+    }
+    if (downloaded > 0 && total <= 0) {
+      return `${message} · ${formatCompactBytesForProgress(downloaded)}`;
     }
     if (percent !== null) {
       return `${message} ${Math.round(percent)}%`;

@@ -424,21 +424,59 @@ async function setupNativeSpeakrs({
       }
       // The previous revision stays in place, so budget the entire candidate separately.
       if (typeof fsModule.statfsSync === 'function') {
-        const { bavail, bsize } = fsModule.statfsSync(path.dirname(staging), { bigint: true });
-        const requiredBytes = artifact.modelPack.files.reduce((total, file) => total + BigInt(file.sizeBytes), 0n);
-        if (bavail * bsize < requiredBytes + 1048576n) {
-          throw new Error('Not enough disk space to install the Speakrs models.');
+        let statResult = null;
+        try {
+          statResult = fsModule.statfsSync(path.dirname(staging), { bigint: true });
+        } catch (_statError) {
+          statResult = null;
+        }
+        if (
+          statResult
+          && statResult.bsize != null
+          && BigInt(statResult.bsize) > 0n
+          && (statResult.bavail != null || statResult.bfree != null)
+        ) {
+          const blocks = statResult.bavail != null ? BigInt(statResult.bavail) : BigInt(statResult.bfree);
+          const availableBytes = blocks * BigInt(statResult.bsize);
+          const requiredBytes = artifact.modelPack.files.reduce((total, file) => total + BigInt(file.sizeBytes), 0n) + 1048576n;
+          if (availableBytes < requiredBytes) {
+            const shortfallBytes = Number(requiredBytes - availableBytes);
+            const shortfallGb = Math.max(0.01, shortfallBytes / 1e9).toFixed(2);
+            const error = new Error(
+              `Not enough disk space to install the Speakrs models. Free ${shortfallGb} GB and retry.`,
+            );
+            error.code = 'INSUFFICIENT_DISK_SPACE';
+            throw error;
+          }
         }
       }
       fsModule.mkdirSync(staging);
       ownsStaging = true;
       let completedBytes = 0;
       const totalBytes = artifact.modelPack.files.reduce((total, file) => total + file.sizeBytes, 0);
-      const emitDownload = (bytes) => emitSafeProgress(emitProgress, {
-        feature: 'diarization', phase: 'downloading', status: 'downloading',
-        message: 'Downloading Speakrs speaker models.',
-        percent: Math.round(bytes / totalBytes * 80), downloadedBytes: bytes, totalBytes,
-      });
+      const emitDownload = (bytes, transfer = {}) => {
+        const speedBytesPerSec = Number.isFinite(transfer.speedBytesPerSec) && transfer.speedBytesPerSec >= 0
+          ? transfer.speedBytesPerSec
+          : undefined;
+        let etaSeconds = Number.isFinite(transfer.etaSeconds) && transfer.etaSeconds >= 0
+          ? transfer.etaSeconds
+          : undefined;
+        if (speedBytesPerSec && speedBytesPerSec > 0 && totalBytes > 0) {
+          const remaining = Math.max(0, totalBytes - bytes);
+          etaSeconds = remaining === 0 ? 0 : Math.max(1, Math.ceil(remaining / speedBytesPerSec));
+        }
+        return emitSafeProgress(emitProgress, {
+          feature: 'diarization',
+          phase: 'downloading',
+          status: 'downloading',
+          message: 'Downloading Speakrs speaker models.',
+          percent: Math.round(bytes / totalBytes * 80),
+          downloadedBytes: bytes,
+          totalBytes,
+          speedBytesPerSec,
+          etaSeconds,
+        });
+      };
       for (const file of artifact.modelPack.files) {
         throwIfAiAddonCanceled(cancelSignal, cancelMessage);
         const filePath = resolveContainedSpeakrsPath(staging, file.path);
@@ -448,8 +486,9 @@ async function setupNativeSpeakrs({
           url: file.downloadUrl,
           destinationPath: filePath,
           expectedSizeBytes: file.sizeBytes,
+          expectedSha256: file.sha256,
           cancelSignal,
-          onProgress: ({ downloaded }) => emitDownload(completedBytes + (Number(downloaded) || 0)),
+          onProgress: (progress) => emitDownload(completedBytes + (Number(progress?.downloaded) || 0), progress),
         });
         const stats = inspectNativeSpeakrsPath(userDataDir, filePath, fsModule);
         if (!stats.isFile() || stats.size !== file.sizeBytes || await hashFileSha256(filePath, fsModule) !== file.sha256) {
@@ -635,17 +674,33 @@ async function installSpeakrsArtifacts({
         url: item.file.downloadUrl,
         destinationPath: tempPath,
         expectedSizeBytes: item.file.sizeBytes,
+        expectedSha256: item.file.sha256,
         cancelSignal,
-        onProgress: (progress) => emitSafeProgress(emitProgress, {
-          feature: 'diarization',
-          phase: 'downloading',
-          message: progressCopy.downloading,
-          percent: totalBytes
-            ? Math.round(((completedBytes + (progress.downloaded || 0)) / totalBytes) * 80)
-            : Math.round(((index + ((progress.percent || 0) / 100)) / downloads.length) * 80),
-          downloadedBytes: progress.downloaded,
-          totalBytes: progress.total || item.file.sizeBytes || totalBytes,
-        }),
+        onProgress: (progress) => {
+          const speedBytesPerSec = Number.isFinite(progress?.speedBytesPerSec) && progress.speedBytesPerSec >= 0
+            ? progress.speedBytesPerSec
+            : undefined;
+          let etaSeconds = Number.isFinite(progress?.etaSeconds) && progress.etaSeconds >= 0
+            ? progress.etaSeconds
+            : undefined;
+          const aggregateDownloaded = completedBytes + (progress?.downloaded || 0);
+          if (speedBytesPerSec && speedBytesPerSec > 0 && totalBytes > 0) {
+            const remaining = Math.max(0, totalBytes - aggregateDownloaded);
+            etaSeconds = remaining === 0 ? 0 : Math.max(1, Math.ceil(remaining / speedBytesPerSec));
+          }
+          return emitSafeProgress(emitProgress, {
+            feature: 'diarization',
+            phase: 'downloading',
+            message: progressCopy.downloading,
+            percent: totalBytes
+              ? Math.round((aggregateDownloaded / totalBytes) * 80)
+              : Math.round(((index + ((progress?.percent || 0) / 100)) / downloads.length) * 80),
+            downloadedBytes: progress?.downloaded,
+            totalBytes: progress?.total || item.file.sizeBytes || totalBytes,
+            speedBytesPerSec,
+            etaSeconds,
+          });
+        },
       });
       const actualSha256 = await hashFileSha256(tempPath, fsModule);
       if (actualSha256 !== item.file.sha256) {
@@ -724,11 +779,13 @@ async function installSpeakrsArtifacts({
     removePathBestEffort(modelStagingDir, fsModule);
     removePathBestEffort(runtimeStagingDir, fsModule);
     for (const downloadPath of [modelDownloadPath, ...runtimeDownloadPaths]) {
-      if (unlinkSync && fsModule.existsSync?.(downloadPath)) {
-        try {
-          unlinkSync(downloadPath);
-        } catch (_error) {
-          removePathBestEffort(downloadPath, fsModule);
+      for (const candidatePath of [downloadPath, `${downloadPath}.meta.json`]) {
+        if (unlinkSync && fsModule.existsSync?.(candidatePath)) {
+          try {
+            unlinkSync(candidatePath);
+          } catch (_error) {
+            removePathBestEffort(candidatePath, fsModule);
+          }
         }
       }
     }

@@ -223,20 +223,49 @@
 
       const downloadedBytes = Number(progress && progress.downloadedBytes);
       const totalBytes = Number(progress && progress.totalBytes);
+      const hasDownloaded = progress && progress.downloadedBytes != null && progress.downloadedBytes !== ''
+        && Number.isFinite(downloadedBytes) && downloadedBytes >= 0;
+      const hasTotal = progress && progress.totalBytes != null && progress.totalBytes !== ''
+        && Number.isFinite(totalBytes) && totalBytes > 0;
       const hasDownloadProgress = state === 'downloading'
-        && Number.isFinite(downloadedBytes)
-        && Number.isFinite(totalBytes)
-        && totalBytes > 0;
+        && hasDownloaded
+        && hasTotal;
+      const explicitPercent = progress && progress.percent != null && progress.percent !== ''
+        && Number.isFinite(Number(progress.percent))
+        ? Math.max(0, Math.min(100, Math.round(Number(progress.percent))))
+        : null;
       const progressPercent = hasDownloadProgress
         ? Math.max(0, Math.min(100, Math.round((downloadedBytes / totalBytes) * 100)))
-        : null;
+        : (state === 'downloading' ? explicitPercent : null);
+      const speedBytesPerSec = Number(progress && progress.speedBytesPerSec);
+      const etaSeconds = Number(progress && progress.etaSeconds);
+      const hasSpeed = progress && progress.speedBytesPerSec != null && progress.speedBytesPerSec !== ''
+        && Number.isFinite(speedBytesPerSec) && speedBytesPerSec > 0;
+      const hasEta = progress && progress.etaSeconds != null && progress.etaSeconds !== ''
+        && Number.isFinite(etaSeconds) && etaSeconds >= 0;
       let progressText = statusTexts[state] || 'Could not check Parakeet. Recheck its status.';
-      if (hasDownloadProgress) {
+      if (state === 'downloading' && (hasSpeed || hasEta || (hasDownloaded && !hasTotal))) {
+        const stats = formatParakeetTransferStats({
+          downloadedBytes: hasDownloaded ? downloadedBytes : null,
+          totalBytes: hasTotal ? totalBytes : null,
+          speedBytesPerSec: hasSpeed ? speedBytesPerSec : null,
+          etaSeconds: hasEta ? etaSeconds : null,
+        });
+        if (stats) {
+          progressText = progressPercent != null ? `${stats} (${progressPercent}%)` : stats;
+        }
+      } else if (hasDownloadProgress) {
         progressText = `${formatBytes(downloadedBytes)} of ${formatBytes(totalBytes)} downloaded (${progressPercent}%)`;
       }
       const activeUnavailable = currentEngine === 'parakeet'
         && state !== 'ready'
         && state !== 'checking';
+      const setupClarityText = buildParakeetSetupClarityText({
+        state,
+        status: sourceStatus,
+        runtimeBundled,
+        formatBytes,
+      });
 
       return {
         state,
@@ -249,11 +278,121 @@
         downloadBytes: Number.isFinite(Number(sourceStatus.downloadBytes))
           ? Number(sourceStatus.downloadBytes)
           : null,
+        requiredFreeBytes: resolveParakeetRequiredFreeBytes(sourceStatus),
+        setupClarityText,
         runtimeBundled,
         activeEngine: currentEngine,
         activeUnavailable,
         actions,
       };
+    }
+
+    function resolveParakeetRequiredFreeBytes(status = {}) {
+      const candidate = status && (status.requiredFreeBytes ?? status.peakFreeBytes ?? status.diskSpaceBytes);
+      if (candidate == null || candidate === '') return null;
+      const num = Number(candidate);
+      return Number.isFinite(num) && num > 0 ? num : null;
+    }
+
+    function formatParakeetTransferStats(stats) {
+      if (root.aiAddonUiHelpers && typeof root.aiAddonUiHelpers.formatTransferStats === 'function') {
+        return root.aiAddonUiHelpers.formatTransferStats(stats);
+      }
+      const downloaded = Number(stats && stats.downloadedBytes);
+      const total = Number(stats && stats.totalBytes);
+      const hasDownloaded = stats && stats.downloadedBytes != null && Number.isFinite(downloaded) && downloaded >= 0;
+      const hasTotal = stats && stats.totalBytes != null && Number.isFinite(total) && total > 0;
+      if (!hasDownloaded && !hasTotal) return '';
+      const fmtCompact = (value) => {
+        const bytes = Math.max(0, Number(value) || 0);
+        if (bytes < 1024) return `${Math.round(bytes)} B`;
+        if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+        if (bytes < 1024 * 1024 * 1024) {
+          const mb = bytes / (1024 * 1024);
+          return mb < 10 ? `${mb.toFixed(1)} MB` : `${Math.round(mb)} MB`;
+        }
+        return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+      };
+      const parts = [
+        hasTotal ? `${fmtCompact(hasDownloaded ? downloaded : 0)} / ${fmtCompact(total)}` : fmtCompact(downloaded),
+      ];
+      const speed = Number(stats && stats.speedBytesPerSec);
+      if (Number.isFinite(speed) && speed > 0) {
+        if (speed < 1024) parts.push(`${Math.round(speed)} B/s`);
+        else if (speed < 1024 * 1024) parts.push(`${Math.round(speed / 1024)} KB/s`);
+        else if (speed < 1024 * 1024 * 1024) parts.push(`${(speed / (1024 * 1024)).toFixed(1)} MB/s`);
+        else parts.push(`${(speed / (1024 * 1024 * 1024)).toFixed(2)} GB/s`);
+      }
+      const eta = Number(stats && stats.etaSeconds);
+      if (hasTotal && stats && stats.etaSeconds != null && Number.isFinite(eta) && eta >= 0) {
+        if (eta < 1) parts.push('< 1s left');
+        else {
+          const totalSec = Math.round(eta);
+          const h = Math.floor(totalSec / 3600);
+          const m = Math.floor((totalSec % 3600) / 60);
+          const s = totalSec % 60;
+          if (h > 0) parts.push(m > 0 ? `${h}h ${m}m left` : `${h}h left`);
+          else if (m > 0) parts.push(s > 0 ? `${m}m ${s}s left` : `${m}m left`);
+          else parts.push(`${s}s left`);
+        }
+      }
+      return parts.join(' · ');
+    }
+
+    function buildParakeetSetupClarityText({
+      state = 'checking',
+      status = null,
+      runtimeBundled = false,
+      formatBytes = formatBytesFallback,
+    } = {}) {
+      const sourceStatus = status && typeof status === 'object' ? status : {};
+      const requiredFreeBytes = resolveParakeetRequiredFreeBytes(sourceStatus);
+      const diskNote = requiredFreeBytes != null
+        ? `Requires about ${formatBytes(requiredFreeBytes)} free disk space. `
+        : '';
+
+      if (ACTIVE_SETUP_STATES.has(state)) {
+        return 'Runs locally on this device — no cloud upload. Cancel stops setup and cleans up partial files without affecting saved recordings or any prior Ready install.';
+      }
+      if (state === 'not-installed' || state === 'repair-required') {
+        const scope = runtimeBundled ? 'model files' : 'model and GPU runtime files';
+        return `${diskNote}Downloads ${scope} to this device and runs locally with no cloud upload. You can cancel or retry at any time; saved recordings and any prior Ready install stay untouched.`;
+      }
+      if (state === 'ready') {
+        return 'Runs locally on this device with no cloud upload. Existing recordings stay in History.';
+      }
+      return '';
+    }
+
+    function getParakeetDownloadConsentMessage({
+      status = null,
+      runtimeBundled = false,
+      formatBytes = formatBytesFallback,
+    } = {}) {
+      const sourceStatus = status && typeof status === 'object' ? status : {};
+      const downloadBytes = Number.isFinite(Number(sourceStatus.downloadBytes)) && Number(sourceStatus.downloadBytes) > 0
+        ? Number(sourceStatus.downloadBytes)
+        : null;
+      const requiredFreeBytes = resolveParakeetRequiredFreeBytes(sourceStatus);
+      const lines = [
+        runtimeBundled
+          ? 'Download the Parakeet v2 model to this device?'
+          : 'Download the Parakeet v2 model and GPU runtime to this device?',
+        '',
+      ];
+      if (downloadBytes != null) {
+        lines.push(
+          runtimeBundled
+            ? `Model download: ${formatBytes(downloadBytes)} (runtime included with app)`
+            : `Model and runtime download: ${formatBytes(downloadBytes)}`,
+        );
+      }
+      if (requiredFreeBytes != null) {
+        lines.push(`Free disk space needed: ${formatBytes(requiredFreeBytes)}`);
+      }
+      lines.push('Runs locally on this device — no account or cloud upload.');
+      lines.push('You can cancel or retry at any time. Existing recordings and any prior Ready install remain untouched.');
+      return lines.join('\n');
     }
 
     function formatBytesFallback(value) {
@@ -272,6 +411,8 @@
       buildWhisperRetryOptions,
       buildSetupCancellationOptions,
       buildParakeetSettingsView,
+      buildParakeetSetupClarityText,
+      getParakeetDownloadConsentMessage,
     };
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this);

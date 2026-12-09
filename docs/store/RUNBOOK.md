@@ -183,7 +183,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 
 - **Type:** Release verification (manual submission in Partner Center) + post-launch website/README PR
 - **Pre-Submission Audit (exact `.msix` to upload):**
-  1. Fresh install on clean Windows 11 VM (without GPU and with GPU + CUDA/cuDNN).
+  1. Fresh install on clean Windows 11 VM (without GPU and with GPU + CUDA/cuDNN). **Mandatory CPU-only release gate** (mirrors `tests/manual/recording-smoke-checklist.md`): on the non-GPU VM with zero settings changes, verify clean install / first launch → explicit Whisper consent → record or import audio → CPU `small` (`int8`) transcription completes with calm pacing UX (no alarming GPU warnings) → transcript view & export.
   2. Inspect network & filesystem activity during launch and model setup: prove zero executable/code downloads (model-weight data files only) and zero GitHub updater requests.
   3. Verify `AppxManifest.xml` identity, 4-part `.0` version, recording, CPU & GPU transcription, Speakrs, Summaries & Chat, and clean uninstall. Confirm the privacy link (`https://avanevis.com/privacy`) in the Partner Center submission preview.
   4. Record pass/fail evidence table; stop if any check fails.
@@ -229,7 +229,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 - **Type:** Local verification & No-Nerf GPU checkpoint
 - **Steps:**
   1. Build completely offline (`flatpak-builder`, zero network during build), install locally, and launch.
-  2. Test real flows: mic + desktop PipeWire capture, CPU Whisper transcription, saving/opening recordings via portal, first-run model-weight download into persistent XDG data dir, and Store-managed updater suppression.
+  2. Test real flows: mic + desktop PipeWire capture, CPU Whisper transcription, saving/opening recordings via portal, first-run model-weight download into persistent XDG data dir, and Store-managed updater suppression. **Mandatory CPU-only release gate** (mirrors `tests/manual/recording-smoke-checklist.md`): verify clean install / first launch → explicit Whisper consent → record or import audio → CPU `small` (`int8`) transcription completes with calm pacing UX → transcript view & export with zero settings changes required.
   3. **Honest GPU/CUDA investigation:** Test whether host NVIDIA driver/CUDA is reachable from inside the Flatpak sandbox for Speakrs, Whisper CUDA, and `llama.cpp`; record exact pass/fail evidence, installed bundle size, and first-run download size.
   4. **Checkpoint:** Document exact GPU/CUDA behavior honestly (never quietly ship a broken GPU flow; decide whether full GPU parity works or requires a Flatpak CUDA extension/documented limitation).
 - **Verification Gate:** `flatpak-builder-lint` and `appstreamcli validate` clean + written pass/fail test report.

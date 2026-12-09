@@ -174,27 +174,47 @@ async function installSummaryRuntime({
         url: runtimeArchive.downloadUrl,
         destinationPath: tempPath,
         expectedSizeBytes: runtimeArchive.sizeBytes,
+        expectedSha256: runtimeArchive.sha256,
         cancelSignal,
         onProgress: (progress) => {
           if (cancelSignal && cancelSignal.aborted) return;
           const archiveFraction = archiveSizeBytes > 0 && Number.isFinite(progress.downloaded)
             ? Math.max(0, Math.min(1, progress.downloaded / archiveSizeBytes))
             : (Number.isFinite(progress.percent) ? Math.max(0, Math.min(1, progress.percent / 100)) : 0);
+          const aggregateDownloaded = clampBytes(completedRuntimeBytes + (progress.downloaded || 0), totalRuntimeBytes || progress.total);
+          const aggregateTotal = totalRuntimeBytes || progress.total;
+          const speedBytesPerSec = Number.isFinite(progress.speedBytesPerSec) && progress.speedBytesPerSec >= 0
+            ? progress.speedBytesPerSec
+            : undefined;
+          let etaSeconds = Number.isFinite(progress.etaSeconds) && progress.etaSeconds >= 0
+            ? progress.etaSeconds
+            : undefined;
+          if (speedBytesPerSec && speedBytesPerSec > 0 && aggregateTotal > 0) {
+            const remaining = Math.max(0, aggregateTotal - aggregateDownloaded);
+            etaSeconds = remaining === 0 ? 0 : Math.max(1, Math.ceil(remaining / speedBytesPerSec));
+          }
           emitSafeProgress(emitProgress, {
             feature: 'summary',
             phase: 'downloading-runtime',
             message: 'Downloading local summary runtime.',
             percent: mapRuntimePercent(sliceStart + sliceSpan * 0.9 * archiveFraction),
-            downloadedBytes: clampBytes(completedRuntimeBytes + (progress.downloaded || 0), totalRuntimeBytes || progress.total),
-            totalBytes: totalRuntimeBytes || progress.total,
+            downloadedBytes: aggregateDownloaded,
+            totalBytes: aggregateTotal,
+            speedBytesPerSec,
+            etaSeconds,
             modelId,
           });
         },
       });
     } catch (downloadError) {
-      if (unlinkSync) {
+      if (isAiAddonCancelError(downloadError) && unlinkSync) {
         try {
           unlinkSync(tempPath);
+        } catch (cleanupError) {
+          // Best effort cleanup only.
+        }
+        try {
+          unlinkSync(`${tempPath}.meta.json`);
         } catch (cleanupError) {
           // Best effort cleanup only.
         }
@@ -776,12 +796,21 @@ async function setupSummaryModel({
       fsModule,
       catalog,
     });
-  const cleanupDownloadedSummaryArtifacts = async ({ includeModel = !hadValidModelBeforeSetup, includeRuntime = !hadValidRuntimeBeforeSetup } = {}) => {
+  const cleanupDownloadedSummaryArtifacts = async ({
+    includeModel = !hadValidModelBeforeSetup,
+    includeRuntime = !hadValidRuntimeBeforeSetup,
+    includePartial = true,
+  } = {}) => {
     const rmSync = bindFsMethod(fsModule, 'rmSync');
     const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
-    if (unlinkSync && artifact) {
+    if (includePartial && unlinkSync && artifact) {
       try {
         unlinkSync(`${getSummaryArtifactPath(userDataDir, artifact)}.download`);
+      } catch (cleanupError) {
+        // Best effort cleanup.
+      }
+      try {
+        unlinkSync(`${getSummaryArtifactPath(userDataDir, artifact)}.download.meta.json`);
       } catch (cleanupError) {
         // Best effort cleanup.
       }
@@ -997,6 +1026,7 @@ async function setupSummaryModel({
         url: artifact.downloadUrl,
         destinationPath: tempPath,
         expectedSizeBytes: artifact.estimatedSizeBytes,
+        expectedSha256: artifact.sha256,
         cancelSignal,
         onProgress: (progress) => {
           if (cancelSignal && cancelSignal.aborted) return;
@@ -1021,14 +1051,25 @@ async function setupSummaryModel({
             percent,
             downloadedBytes: progress.downloaded,
             totalBytes: progress.total || artifact.estimatedSizeBytes,
+            speedBytesPerSec: Number.isFinite(progress.speedBytesPerSec) && progress.speedBytesPerSec >= 0
+              ? progress.speedBytesPerSec
+              : undefined,
+            etaSeconds: Number.isFinite(progress.etaSeconds) && progress.etaSeconds >= 0
+              ? progress.etaSeconds
+              : undefined,
             modelId: selectedModelId,
           });
         },
       });
     } catch (downloadError) {
-      if (unlinkSync) {
+      if (isAiAddonCancelError(downloadError) && unlinkSync) {
         try {
           unlinkSync(tempPath);
+        } catch (cleanupError) {
+          // Best effort cleanup only.
+        }
+        try {
+          unlinkSync(`${tempPath}.meta.json`);
         } catch (cleanupError) {
           // Best effort cleanup only.
         }
@@ -1084,7 +1125,16 @@ async function setupSummaryModel({
           error: message,
         }),
       });
-      await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
+      const hasResumableMeta = Boolean(
+        tempPath
+        && typeof fsModule.existsSync === 'function'
+        && fsModule.existsSync(`${tempPath}.meta.json`),
+      );
+      await cleanupDownloadedSummaryArtifacts({
+        includeModel: !hadValidModelBeforeSetup,
+        includeRuntime: !hadValidRuntimeBeforeSetup,
+        includePartial: !hasResumableMeta || (downloadError && downloadError.code === 'CHECKSUM_MISMATCH'),
+      });
       emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
       return checkAiAddonSetupStatus({
         userDataDir,

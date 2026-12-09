@@ -31,6 +31,7 @@ const {
   buildActivityRows,
   getActivityEmptyStateText,
   getActivityChipLabel,
+  isCpuTranscriptionJob,
   shouldApplyTranscriptionQueueState,
   buildCompletionToastView,
   buildBackgroundTranscriptionTipView,
@@ -45,6 +46,7 @@ const {
   buildWhisperRetryOptions,
   buildSetupCancellationOptions,
   buildParakeetSettingsView,
+  getParakeetDownloadConsentMessage,
 } = window.transcriptionEngineHelpers;
 const {
   getRecoveryPromptView,
@@ -109,12 +111,15 @@ const {
 } = window.formatters;
 const {
   getMeetingTranscriptionStatusMessage,
+  getSummarySetupClarityText,
   isMeetingTranscriptionRetryable,
   shouldAbortSummaryGenerationAfterPreflight,
   shouldPromptSpeakerNamesBeforeSummary,
   haveSummarySpeakerNamesChanged,
 } = window.summaryUiHelpers;
 const {
+  formatTransferStats,
+  formatWhisperDownloadProgress,
   getAiAddonRemoveButtonLabel,
   getAiAddonValidateButtonLabel,
   getDiarizationDownloadConsentMessage,
@@ -298,6 +303,8 @@ let summaryGenerationCancelling = false;
 let historyLanguageCaptionMeeting = null;
 let activeHistoryDetailTab = 'transcript';
 let homePromptContext = { platform: null, arch: null, hasNvidiaGpu: false, cudaInstalled: false };
+const activityJobStartedAt = new Map();
+let activityPacingRefreshTimer = null;
 let startupCudaCheckPromise = null;
 let meetings = [];
 let meetingHistoryRequestEpoch = 0;
@@ -918,6 +925,9 @@ function renderActivityList() {
   const rows = buildActivityRows({
     queueState: transcriptionQueueState,
     meetings,
+    nowMs: Date.now(),
+    jobStartedAtMap: typeof activityJobStartedAt !== 'undefined' ? activityJobStartedAt : null,
+    hostContext: typeof homePromptContext !== 'undefined' ? homePromptContext : null,
   });
   const activeBeforeRender = typeof document !== 'undefined' ? document.activeElement : null;
   const focusedRow = activeBeforeRender?.closest?.('.activity-row');
@@ -1095,6 +1105,13 @@ function renderActivityList() {
       meta.appendChild(rowTagAnchor);
     }
     main.appendChild(meta);
+    if (row.pacingDetail) {
+      const pacing = document.createElement('p');
+      pacing.className = 'activity-row-pacing';
+      pacing.setAttribute('role', 'status');
+      pacing.textContent = row.pacingDetail;
+      main.appendChild(pacing);
+    }
     item.appendChild(main);
 
     const actions = document.createElement('div');
@@ -1378,6 +1395,59 @@ function updateSoftQueueDepthWarning() {
   warningEl.textContent = view.message || '';
 }
 
+function syncActivityPacingState(jobs = []) {
+  const activeIds = new Set();
+  let hasActiveCpuJob = false;
+  const nowMs = Date.now();
+
+  for (const job of jobs) {
+    const id = String(job && job.meetingId || '').trim();
+    if (!id || String(job && job.status || '') !== 'active') {
+      continue;
+    }
+    activeIds.add(id);
+    if (!activityJobStartedAt.has(id)) {
+      const explicitStart = Number(job.startedAtMs ?? job.startedAt);
+      activityJobStartedAt.set(
+        id,
+        Number.isFinite(explicitStart) && explicitStart > 0 ? explicitStart : nowMs,
+      );
+    }
+    const phase = String(job.phase || '');
+    let effectiveJob = job;
+    const hasExplicitEngine = Boolean(
+      job && (job.engine || (job.transcriptionRequest && job.transcriptionRequest.engine)),
+    );
+    if (!hasExplicitEngine && typeof findMeetingById === 'function') {
+      const matchedMeeting = findMeetingById(id);
+      const meetingEngine = matchedMeeting
+        && ((matchedMeeting.transcriptionRequest && matchedMeeting.transcriptionRequest.engine)
+          || matchedMeeting.transcriptionEngine);
+      if (meetingEngine) {
+        effectiveJob = { ...job, engine: meetingEngine };
+      }
+    }
+    if ((!phase || phase === 'transcribing') && isCpuTranscriptionJob(effectiveJob, homePromptContext)) {
+      hasActiveCpuJob = true;
+    }
+  }
+
+  for (const id of [...activityJobStartedAt.keys()]) {
+    if (!activeIds.has(id)) {
+      activityJobStartedAt.delete(id);
+    }
+  }
+
+  if (hasActiveCpuJob && !activityPacingRefreshTimer) {
+    activityPacingRefreshTimer = setInterval(() => {
+      renderActivityList();
+    }, 5000);
+  } else if (!hasActiveCpuJob && activityPacingRefreshTimer) {
+    clearInterval(activityPacingRefreshTimer);
+    activityPacingRefreshTimer = null;
+  }
+}
+
 function applyTranscriptionQueueState(payload) {
   const seq = Number(payload && payload.seq) || 0;
   // Reject stale snapshots (e.g. init await completing after a fresher push).
@@ -1387,12 +1457,14 @@ function applyTranscriptionQueueState(payload) {
   if (seq > 0) {
     lastAppliedTranscriptionQueueSeq = seq;
   }
+  const jobs = Array.isArray(payload && payload.jobs) ? payload.jobs : [];
   transcriptionQueueState = {
-    jobs: Array.isArray(payload && payload.jobs) ? payload.jobs : [],
+    jobs,
     activeMeetingId: payload && payload.activeMeetingId ? String(payload.activeMeetingId) : null,
     busyCount: Number(payload && payload.busyCount) || 0,
     seq,
   };
+  syncActivityPacingState(jobs);
   renderActivityList();
   return true;
 }
@@ -2935,29 +3007,32 @@ async function showFirstTimeSetup(modelSize, { rethrowOnError = false } = {}) {
     cancelBtn.addEventListener('click', onCancelClick);
   }
 
-  // Listen for progress updates
+  // Listen for progress updates (supports both structured byte/speed/ETA payloads and plain log strings)
+  let hasRealProgress = false;
   const cleanupModelDownloadProgress = registerCleanup(window.electronAPI.onModelDownloadProgress((data) => {
-    if (logOutput) {
-      logOutput.textContent += data;
+    const parsed = typeof formatWhisperDownloadProgress === 'function'
+      ? formatWhisperDownloadProgress(data)
+      : { isStructured: false, text: '', percent: null, logLine: String(data || '') };
+
+    if (logOutput && parsed.logLine) {
+      logOutput.textContent += parsed.isStructured ? `${parsed.logLine}\n` : parsed.logLine;
       logOutput.scrollTop = logOutput.scrollHeight;
     }
 
-    // Update progress text with meaningful messages
-    if (progressText) {
-      if (data.includes('Loading')) {
-        progressText.textContent = 'Loading model configuration…';
-      } else if (data.includes('Downloading')) {
-        progressText.textContent = 'Downloading model files (this may take a few minutes)…';
-      } else if (data.includes('Model loaded') || data.includes('successfully')) {
-        progressText.textContent = 'Model ready.';
-      }
+    if (parsed.percent !== null) {
+      hasRealProgress = true;
+      if (progressBar) progressBar.style.width = `${parsed.percent}%`;
+    }
+
+    if (progressText && parsed.text) {
+      progressText.textContent = parsed.text;
     }
   }));
 
-  // Simulate progress (we don't get real download progress)
+  // Fallback simulated progress when structured percent updates are not emitted
   let progress = 0;
   const progressInterval = setInterval(() => {
-    if (progress < 90) {
+    if (!hasRealProgress && progress < 90) {
       progress += Math.random() * 3;
       if (progressBar) progressBar.style.width = `${Math.min(progress, 90)}%`;
     }
@@ -7309,6 +7384,10 @@ function handleAiAddonProgress(progress) {
       error: false,
       cancelling: false,
       percent: Math.max(0, Math.min(100, fallbackPercent || 0)),
+      downloadedBytes: progress.downloadedBytes,
+      totalBytes: progress.totalBytes,
+      speedBytesPerSec: progress.speedBytesPerSec,
+      etaSeconds: progress.etaSeconds,
       message: formatAiAddonProgressText(progress),
       modelId: progress.modelId || aiAddonDownloadState[progress.feature].modelId || null,
     });
@@ -7613,6 +7692,9 @@ function summaryDownloadConfirmation(model, library) {
     `Total additional download: ${size(model.additionalDownloadBytes)}`,
     `Peak free space needed: ${size(required)} (Available: ${size(available)})`,
     shortfall ? `Free another ${formatBytes(shortfall)} before setup.` : '',
+    '',
+    'Runs locally on this device — no account or cloud upload.',
+    'You can cancel or retry at any time; existing recordings and any Ready models stay untouched.',
   ].filter((line, index, arr) => line !== '' || index === 1 || (index < arr.length - 1 && arr[index + 1] !== '')).join('\n');
 }
 
@@ -9178,6 +9260,11 @@ function renderTranscriptionEngineSettings() {
         ? `Model download: ${formatBytes(view.downloadBytes)} (runtime included with app).`
         : `Model and runtime download: ${formatBytes(view.downloadBytes)} total.`);
   }
+  const setupClarity = document.getElementById('parakeet-setup-clarity');
+  if (setupClarity) {
+    setupClarity.textContent = view.setupClarityText || '';
+    setupClarity.hidden = !view.setupClarityText;
+  }
 
   const actions = new Set(view.actions);
   const setActionVisible = (id, key) => {
@@ -9308,8 +9395,11 @@ function handleParakeetSetupProgress(event) {
   if (operationId) parakeetSetupOperationId = operationId;
   parakeetSetupProgress = {
     phase: event.phase,
+    percent: event.percent,
     downloadedBytes: event.downloadedBytes,
     totalBytes: event.totalBytes,
+    speedBytesPerSec: event.speedBytesPerSec,
+    etaSeconds: event.etaSeconds,
   };
   if (parakeetSetupCancelRequested) void sendParakeetSetupCancellation();
   renderTranscriptionEngineSettings();
@@ -9317,6 +9407,27 @@ function handleParakeetSetupProgress(event) {
 
 async function setupParakeetEngine(operation = 'install') {
   if (parakeetEngineSettingsBusy) return;
+  if (operation !== 'repair'
+      && typeof confirm === 'function'
+      && typeof getParakeetDownloadConsentMessage === 'function') {
+    const isStoreBuild = Boolean(
+      typeof cachedDistributionMode !== 'undefined'
+      && cachedDistributionMode
+      && cachedDistributionMode.isStoreBuild,
+    );
+    const runtimeBundled = Boolean(
+      isStoreBuild
+      || (parakeetEngineStatus && (parakeetEngineStatus.bundledRuntime === true || parakeetEngineStatus.runtimeBundled === true)),
+    );
+    const consentMessage = getParakeetDownloadConsentMessage({
+      status: parakeetEngineStatus,
+      runtimeBundled,
+      formatBytes,
+    });
+    if (!confirm(consentMessage)) {
+      return;
+    }
+  }
   parakeetEngineSettingsBusy = true;
   parakeetEngineOperation = operation === 'repair' ? 'repair' : 'install';
   parakeetSetupProgress = null;
@@ -9714,6 +9825,12 @@ async function recheckStoreSystemCuda() {
       hasNvidiaGpu: hasGpu,
       cudaInstalled: Boolean(cudaInfo && cudaInfo.installed),
     };
+    if (typeof syncActivityPacingState === 'function') {
+      syncActivityPacingState(transcriptionQueueState.jobs);
+    }
+    if (typeof renderActivityList === 'function') {
+      renderActivityList();
+    }
     if (typeof refreshTranscriptionEngineStatus === 'function') {
       await refreshTranscriptionEngineStatus().catch(() => {});
     }
@@ -10032,6 +10149,12 @@ async function checkGPUStatus() {
       hasNvidiaGpu: Boolean(ctaState.gpuInfo && ctaState.gpuInfo.hasGPU),
       cudaInstalled: Boolean(ctaState.cudaInfo && ctaState.cudaInfo.installed),
     };
+    if (typeof syncActivityPacingState === 'function') {
+      syncActivityPacingState(transcriptionQueueState.jobs);
+    }
+    if (typeof renderActivityList === 'function') {
+      renderActivityList();
+    }
     updateHomeAiAddonCTA(aiAddonStatusSnapshot);
     if (aiAddonStatusSnapshot && typeof updateAiAddonSettings === 'function') {
       updateAiAddonSettings(aiAddonStatusSnapshot);

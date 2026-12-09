@@ -281,3 +281,84 @@ def test_main_sets_hf_hub_disable_xet_before_download(tmp_path, monkeypatch):
 
     hf_model_downloader.main()
     assert os.environ.get('HF_HUB_DISABLE_XET') == '1'
+
+
+def test_progress_tracker_emits_smoothed_speed_and_eta_without_resume_spike(capsys):
+    import json
+
+    now = [100.0]
+    tracker_cls = hf_model_downloader._build_progress_tracker(
+        expected_size=10_000_000,
+        interval_seconds=0.0,
+        clock=lambda: now[0],
+    )
+    # Resuming from 5 MB already downloaded must not count as transferred speed.
+    bar = tracker_cls(total=10_000_000, initial=5_000_000)
+    with bar:
+        now[0] += 1.0
+        bar.update(1_000_000)  # 1 MB in 1s -> 1_000_000 B/s, 4 MB left -> 4s ETA
+        now[0] += 1.0
+        bar.update(2_000_000)  # 2 MB in 1s -> EMA 1_250_000 B/s, 2 MB left -> 2s ETA
+        now[0] += 0.5
+        bar.update(-1_000_000)  # rollback resets speed cleanly
+
+    events = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines() if line.strip()]
+    assert len(events) >= 3
+    assert events[0]['downloadedBytes'] == 6_000_000
+    assert events[0]['speedBytesPerSec'] == 1_000_000
+    assert events[0]['etaSeconds'] == 4
+    assert events[1]['downloadedBytes'] == 8_000_000
+    assert events[1]['speedBytesPerSec'] == 1_250_000
+    assert events[1]['etaSeconds'] == 2
+    assert 'speedBytesPerSec' not in events[2]
+    assert 'etaSeconds' not in events[2]
+
+
+def test_hugging_face_downloader_preserves_staging_on_network_drop_and_wipes_on_checksum_mismatch(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    destination = tmp_path / 'cache' / 'model.gguf'
+    download_dir = tmp_path / 'cache' / 'model.gguf.hf-download'
+
+    def fake_network_drop(**kwargs):
+        partial_blob = download_dir / '.cache' / 'huggingface' / 'download' / 'blob.incomplete'
+        partial_blob.parent.mkdir(parents=True, exist_ok=True)
+        partial_blob.write_bytes(b'partial-bytes')
+        raise ConnectionError('simulated network reset')
+
+    monkeypatch.setitem(sys.modules, 'huggingface_hub', types.SimpleNamespace(hf_hub_download=fake_network_drop))
+    with pytest.raises(ConnectionError, match='simulated network reset'):
+        hf_model_downloader.download_hugging_face_file(
+            repo='owner/model',
+            revision='abc123',
+            filename='model.gguf',
+            destination=str(destination),
+            destination_root=str(destination.parent),
+            expected_sha256='a' * 64,
+        )
+
+    # Staging directory and incomplete blob must survive network drops for resume.
+    assert (download_dir / '.cache' / 'huggingface' / 'download' / 'blob.incomplete').exists()
+    assert not destination.exists()
+
+    # Checksum mismatch must wipe staging directory and fail closed.
+    def fake_corrupt_download(**kwargs):
+        source = download_dir / 'model.gguf'
+        source.write_bytes(b'corrupt-bytes')
+        return str(source)
+
+    monkeypatch.setitem(sys.modules, 'huggingface_hub', types.SimpleNamespace(hf_hub_download=fake_corrupt_download))
+    with pytest.raises(RuntimeError, match='checksum'):
+        hf_model_downloader.download_hugging_face_file(
+            repo='owner/model',
+            revision='abc123',
+            filename='model.gguf',
+            destination=str(destination),
+            destination_root=str(destination.parent),
+            expected_sha256='a' * 64,
+        )
+
+    assert not download_dir.exists()
+    assert not destination.exists()
+

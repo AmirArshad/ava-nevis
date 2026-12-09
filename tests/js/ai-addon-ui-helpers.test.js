@@ -7,6 +7,10 @@ const path = require('node:path');
 
 const {
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
+  formatBytesCompact,
+  formatEtaDuration,
+  formatTransferStats,
+  formatWhisperDownloadProgress,
   getAiAddonRemoveButtonLabel,
   getAiAddonValidateButtonLabel,
   getDiarizationDownloadConsentMessage,
@@ -174,4 +178,86 @@ test('getDiarizationDownloadConsentMessage states token-free pack, size, hardwar
   assert.match(linuxFallback, /about 31 MB/);
   assert.match(linuxFallback, /NVIDIA GPU and managed CUDA 12/);
   assert.equal(getDiarizationHardwareRequirement({ platform: 'linux' }), 'NVIDIA GPU and managed CUDA 12');
+});
+
+test('formatBytesCompact and formatEtaDuration format compact sizes and remaining times', () => {
+  assert.equal(formatBytesCompact(0), '0 B');
+  assert.equal(formatBytesCompact(512), '512 B');
+  assert.equal(formatBytesCompact(4096), '4 KB');
+  assert.equal(formatBytesCompact(3.2 * 1024 * 1024), '3.2 MB');
+  assert.equal(formatBytesCompact(142 * 1024 * 1024), '142 MB');
+  assert.equal(formatBytesCompact(1.2 * 1024 * 1024 * 1024), '1.20 GB');
+
+  assert.equal(formatEtaDuration(null), '');
+  assert.equal(formatEtaDuration(-5), '');
+  assert.equal(formatEtaDuration(0.4), '< 1s left');
+  assert.equal(formatEtaDuration(27), '27s left');
+  assert.equal(formatEtaDuration(60), '1m left');
+  assert.equal(formatEtaDuration(73), '1m 13s left');
+  assert.equal(formatEtaDuration(3665), '1h 1m left');
+});
+
+test('formatTransferStats covers known total, unknown total, and missing speed/ETA', () => {
+  const MB = 1024 * 1024;
+  const GB = 1024 * MB;
+
+  assert.equal(
+    formatTransferStats({
+      downloadedBytes: 142 * MB,
+      totalBytes: 480 * MB,
+      speedBytesPerSec: 12.4 * MB,
+      etaSeconds: 27,
+    }),
+    '142 MB / 480 MB · 12.4 MB/s · 27s left',
+  );
+  assert.equal(
+    formatTransferStats({
+      downloadedBytes: 1.2 * GB,
+      totalBytes: 2.55 * GB,
+      speedBytesPerSec: 18.5 * MB,
+      etaSeconds: 73,
+    }),
+    '1.20 GB / 2.55 GB · 18.5 MB/s · 1m 13s left',
+  );
+  assert.equal(
+    formatTransferStats({
+      downloadedBytes: 142 * MB,
+      totalBytes: 480 * MB,
+    }),
+    '142 MB / 480 MB',
+  );
+  assert.equal(
+    formatTransferStats({
+      downloadedBytes: 142 * MB,
+      speedBytesPerSec: 12.4 * MB,
+    }),
+    '142 MB · 12.4 MB/s',
+  );
+  assert.equal(
+    formatTransferStats({
+      downloadedBytes: 142 * MB,
+    }),
+    '142 MB',
+  );
+  assert.equal(formatTransferStats({}), '');
+});
+
+test('formatWhisperDownloadProgress supports structured byte/speed/ETA payloads and plain strings', () => {
+  const MB = 1024 * 1024;
+  const structured = formatWhisperDownloadProgress({
+    message: 'Downloading Whisper model...',
+    percent: 30,
+    downloadedBytes: 142 * MB,
+    totalBytes: 480 * MB,
+    speedBytesPerSec: 12.4 * MB,
+    etaSeconds: 27,
+  });
+  assert.equal(structured.isStructured, true);
+  assert.equal(structured.percent, 30);
+  assert.equal(structured.text, 'Downloading Whisper model · 142 MB / 480 MB · 12.4 MB/s · 27s left');
+
+  const stringEvent = formatWhisperDownloadProgress('Downloading model.bin...');
+  assert.equal(stringEvent.isStructured, false);
+  assert.equal(stringEvent.percent, null);
+  assert.match(stringEvent.text, /Downloading model files/);
 });

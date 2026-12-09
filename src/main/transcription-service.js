@@ -92,7 +92,7 @@ const {
   resolveEmbeddedPythonPth,
   resolveParakeetPythonExecutable,
 } = require('./parakeet-runtime');
-const { downloadFile } = require('../ai-addon/download-helpers');
+const { assertEnoughDiskSpace, downloadFile } = require('../ai-addon/download-helpers');
 const {
   resolveTranscriptionRequest,
   validateStoredRequest,
@@ -157,6 +157,23 @@ function resolveNewSelectionField(options, key, fallback) {
     return request[key];
   }
   return fallback;
+}
+
+// Known Whisper model download sizes plus 20% staging headroom for pre-download
+// disk-space checks (faster-whisper CTranslate2 & Apple Silicon MLX weights).
+const WHISPER_MODEL_DOWNLOAD_BYTES = Object.freeze({
+  tiny: 150 * 1024 * 1024,
+  base: 250 * 1024 * 1024,
+  small: 500 * 1024 * 1024,
+  medium: 1550 * 1024 * 1024,
+  large: 3100 * 1024 * 1024,
+  'large-v3': 3100 * 1024 * 1024,
+});
+
+function getWhisperRequiredDiskBytes(modelSize) {
+  const normalized = String(modelSize || 'small').trim().toLowerCase() || 'small';
+  const baseBytes = WHISPER_MODEL_DOWNLOAD_BYTES[normalized] || WHISPER_MODEL_DOWNLOAD_BYTES.small;
+  return Math.ceil(baseBytes * 1.2);
 }
 
 // Renderer-facing model setup (check/download) uses canonical selectable IDs.
@@ -3604,6 +3621,12 @@ function createTranscriptionService(deps) {
             phase: progress.phase,
             downloadedBytes: progress.downloadedBytes || 0,
             totalBytes: progress.totalBytes || 0,
+            ...(Number.isFinite(progress.speedBytesPerSec) && progress.speedBytesPerSec >= 0
+              ? { speedBytesPerSec: Math.round(progress.speedBytesPerSec) }
+              : {}),
+            ...(Number.isFinite(progress.etaSeconds) && progress.etaSeconds >= 0
+              ? { etaSeconds: Math.round(progress.etaSeconds) }
+              : {}),
           }),
           materializeRuntime: materializeParakeetRuntime,
           probeDevice: probeParakeetDevice,
@@ -3748,6 +3771,16 @@ function createTranscriptionService(deps) {
       }
       if (activeModelDownload) {
         throw new Error('A Whisper model download is already in progress. Cancel it or wait for it to finish.');
+      }
+      const preflightDownloadCheck = getTranscriptionModelDownloadCheck(model);
+      if (!isTranscriptionModelCached(model, preflightDownloadCheck)) {
+        assertEnoughDiskSpace({
+          targetPath: preflightDownloadCheck.cacheDir,
+          requiredBytes: getWhisperRequiredDiskBytes(model),
+          label: `the Whisper ${model} model download`,
+          code: 'INSUFFICIENT_DISK_SPACE',
+          fsModule: fs,
+        });
       }
       // Stay off the compute queue. Serialize with active transcription via
       // gpuResourceActionQueue so downloads run between jobs (Phase 2) without

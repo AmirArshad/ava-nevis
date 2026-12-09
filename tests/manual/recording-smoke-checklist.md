@@ -133,6 +133,7 @@ Evidence 2026-08-27 on `test host` (Omarchy 4.0.1) used the product recorder CLI
 
 ## Cross-platform
 
+- [ ] **Mandatory CPU-only release gate (Windows 11 x64 / Linux x86_64, no GPU):** On a clean CPU-only machine or VM with zero settings changes: clean install & first launch → accept explicit Whisper model download consent → record or import audio → confirm CPU `small` (`int8`) transcription completes with calm CPU pacing UX (no alarming GPU warnings; elapsed/remaining guidance shown in Activity while continuing to use the app or starting another recording remains available) → open completed transcript in History and export.
 - [x] Verify model preload/download state is reported correctly in the UI.
 - [x] Verify meeting history save/delete/scan still behaves correctly.
 - [x] Verify the app can be launched, record, stop, transcribe, and save a meeting end to end.
