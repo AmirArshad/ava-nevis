@@ -755,3 +755,95 @@ test('downloadFile never resumes a partial whose sidecar has no recorded source 
   assert.equal(seenHeaders[0]['If-Range'], undefined);
   assert.deepEqual(fs.readFileSync(dest), fullPayload);
 });
+
+test('downloadFile reports the pinned hash it fully verified, and nothing when no pin was given', async (t) => {
+  const { downloadResultVerifiedSha256 } = require('../../src/ai-addon/download-helpers');
+  const dir = makeTempDir(t);
+  const payload = Buffer.from('verified-payload-bytes');
+  const pin = crypto.createHash('sha256').update(payload).digest('hex');
+
+  const { EventEmitter } = require('events');
+  const origGet = https.get;
+  https.get = (_url, options, callback) => {
+    const cb = typeof options === 'function' ? options : callback;
+    const req = new EventEmitter();
+    req.setTimeout = () => {};
+    req.destroy = () => {};
+    process.nextTick(() => {
+      const res = new PassThrough();
+      res.statusCode = 200;
+      res.headers = { 'content-length': String(payload.length) };
+      cb(res);
+      res.end(payload);
+    });
+    return req;
+  };
+  t.after(() => { https.get = origGet; });
+
+  const pinned = await downloadFile({
+    url: 'https://huggingface.co/test/verified.bin',
+    destinationPath: path.join(dir, 'a.bin'),
+    expectedSizeBytes: payload.length,
+    expectedSha256: pin.toUpperCase(),
+  });
+  assert.deepEqual(pinned, { verifiedSha256: pin });
+  assert.equal(downloadResultVerifiedSha256(pinned, pin), true);
+
+  const unpinned = await downloadFile({
+    url: 'https://huggingface.co/test/verified.bin',
+    destinationPath: path.join(dir, 'b.bin'),
+    expectedSizeBytes: payload.length,
+  });
+  assert.equal(unpinned, undefined);
+  assert.equal(downloadResultVerifiedSha256(unpinned, pin), false);
+
+  // Anything other than an exact match against the caller's pin forces the caller's own hash.
+  assert.equal(downloadResultVerifiedSha256({ verifiedSha256: 'f'.repeat(64) }, pin), false);
+  assert.equal(downloadResultVerifiedSha256({ verifiedSha256: pin }, ''), false);
+  assert.equal(downloadResultVerifiedSha256({ finalUrl: 'https://huggingface.co/x' }, pin), false);
+});
+
+test('transcription service busy gate reports in-flight Parakeet setup (and never throws)', async () => {
+  let releaseSetup;
+  const handlers = new Map();
+  const service = createTranscriptionService({
+    app: { getPath: () => os.tmpdir() },
+    path,
+    fs,
+    os,
+    pythonConfig: { backendPath: path.join(ROOT, 'backend') },
+    spawnTrackedPython: () => { throw new Error('unexpected spawn'); },
+    getBackendModuleArgs: () => [],
+    enqueueAiComputeAction: (fn) => fn(),
+    getCachedCudaStatus: () => ({ available: false }),
+    buildCudaRuntimeEnv: (extra) => ({ ...extra }),
+    getAiAddonRuntimeOptions: () => ({}),
+    requireAllowedModelSize: (s) => s,
+    collectPythonProcessOutput: async () => ({}),
+    sendToRenderer: () => {},
+    sendRedactedProgress: () => {},
+    flushRedactedProgress: () => {},
+    appendSpawnLogBuffer: () => '',
+    appendSpawnJsonStdout: () => '',
+    assertTrustedRendererSender: () => {},
+    getRecordingsDir: () => os.tmpdir(),
+    assertSafeExistingRecordingAudioPath: (p) => p,
+    assertSafeExistingSegmentsPath: (p) => p,
+    assertSafeExistingTranscriptPath: (p) => p,
+    terminateProcessBestEffort: () => {},
+    summarizeDiarizationError: (e) => String(e),
+    sanitizeTranscriptionError: (e) => String(e),
+    buildTranscriptionPlaceholderMarkdown: () => '',
+    formatDurationForTranscript: () => '0:00',
+    setupParakeetImplementation: () => new Promise((resolve) => { releaseSetup = resolve; }),
+  });
+  service.registerIpc({ handle: (channel, fn) => handlers.set(channel, fn) });
+
+  assert.equal(service.hasActiveDownloadsOrSetup(), false);
+  const pending = handlers.get('setup-transcription-engine')({}, { engine: 'parakeet' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(service.hasActiveDownloadsOrSetup(), true, 'A live Parakeet download must block cache clearing');
+  releaseSetup({ status: 'ready' });
+  await pending;
+  assert.equal(service.hasActiveDownloadsOrSetup(), false);
+});

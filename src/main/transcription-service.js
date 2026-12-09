@@ -730,6 +730,9 @@ function createTranscriptionService(deps) {
 
   // Single in-flight Whisper download (FTUE / Settings). Cancel clears this ref.
   let activeModelDownload = null;
+  // Service-scoped so the storage busy gate (hasActiveDownloadsOrSetup) sees
+  // in-flight Parakeet setups started through registerIpc.
+  const parakeetSetupControllers = new Map();
 
   const transcriptionQueueState = createTranscriptionQueueState();
   // meetingId → in-flight job promise (admission lock; reject duplicate retry/resume).
@@ -3544,7 +3547,6 @@ function createTranscriptionService(deps) {
   }
 
   function registerIpc(ipcMain) {
-    const parakeetSetupControllers = new Map();
 
     function assertParakeetOperationAllowed(cancelSignal, operation) {
       if (cancelSignal && cancelSignal.aborted) {

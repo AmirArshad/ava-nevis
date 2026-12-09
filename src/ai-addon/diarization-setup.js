@@ -21,6 +21,7 @@ const {
 
 const {
   downloadFile,
+  downloadResultVerifiedSha256,
   isAllowedDownloadUrl,
 } = require('./download-helpers');
 
@@ -482,7 +483,7 @@ async function setupNativeSpeakrs({
         const filePath = resolveContainedSpeakrsPath(staging, file.path);
         ensureNativeSpeakrsDirectory(userDataDir, path.dirname(filePath), fsModule);
         emitDownload(completedBytes);
-        await downloader({
+        const downloadResult = await downloader({
           url: file.downloadUrl,
           destinationPath: filePath,
           expectedSizeBytes: file.sizeBytes,
@@ -491,7 +492,12 @@ async function setupNativeSpeakrs({
           onProgress: (progress) => emitDownload(completedBytes + (Number(progress?.downloaded) || 0), progress),
         });
         const stats = inspectNativeSpeakrsPath(userDataDir, filePath, fsModule);
-        if (!stats.isFile() || stats.size !== file.sizeBytes || await hashFileSha256(filePath, fsModule) !== file.sha256) {
+        if (
+          !stats.isFile()
+          || stats.size !== file.sizeBytes
+          || (!downloadResultVerifiedSha256(downloadResult, file.sha256)
+            && await hashFileSha256(filePath, fsModule) !== file.sha256)
+        ) {
           throw new Error(`Speakrs model file does not match the pinned size and checksum: ${file.path}.`);
         }
         completedBytes += file.sizeBytes;
@@ -670,7 +676,7 @@ async function installSpeakrsArtifacts({
         message: progressCopy.downloading,
         percent: totalBytes ? Math.round((completedBytes / totalBytes) * 80) : Math.round((index / downloads.length) * 80),
       });
-      await downloader({
+      const downloadResult = await downloader({
         url: item.file.downloadUrl,
         destinationPath: tempPath,
         expectedSizeBytes: item.file.sizeBytes,
@@ -702,7 +708,11 @@ async function installSpeakrsArtifacts({
           });
         },
       });
-      const actualSha256 = await hashFileSha256(tempPath, fsModule);
+      // downloadFile already full-hashed this exact file against the pin; any
+      // other downloader gets the full hash here.
+      const actualSha256 = downloadResultVerifiedSha256(downloadResult, item.file.sha256)
+        ? item.file.sha256
+        : await hashFileSha256(tempPath, fsModule);
       if (actualSha256 !== item.file.sha256) {
         throw new Error(`Speakrs download checksum does not match the pinned checksum: ${item.file.fileName}.`);
       }

@@ -18,7 +18,11 @@ const {
   verifyRuntimeHashes,
   verifyRuntimeTree,
 } = require('./parakeet-runtime');
-const { assertEnoughDiskSpace, isAllowedDownloadUrl } = require('../ai-addon/download-helpers');
+const {
+  assertEnoughDiskSpace,
+  downloadResultVerifiedSha256,
+  isAllowedDownloadUrl,
+} = require('../ai-addon/download-helpers');
 const { createTransferSpeedTracker } = require('../ai-addon/progress-events');
 const {
   isPathInsideDirectory,
@@ -876,7 +880,11 @@ async function receiveDownload({
   if (stat.size !== Number(file.sizeBytes)) {
     throw fail('PARAKEET_ARTIFACT_INVALID', 'Parakeet download was truncated.', 'truncated');
   }
-  const actual = await hashFileSha256(partial, fsModule, cancelSignal);
+  // downloadFile reports the pin it fully hashed; any other downloader result
+  // (or none) gets the full hash here.
+  const actual = downloadResultVerifiedSha256(result, file.sha256)
+    ? file.sha256
+    : await hashFileSha256(partial, fsModule, cancelSignal);
   if (actual !== file.sha256) {
     throw fail('PARAKEET_ARTIFACT_INVALID', 'Parakeet download checksum does not match the pinned lock.', 'checksum');
   }

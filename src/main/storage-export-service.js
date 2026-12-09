@@ -58,9 +58,14 @@ const TRANSIENT_FILE_SUFFIXES = [
   '.download',
   '.incomplete',
   '.part',
+  '.partial', // Parakeet model/VAD downloads (src/main/parakeet-setup.js)
   '.zip.tmp',
   '.tmp',
 ];
+
+// App-written partials whose suffix carries a per-attempt token:
+// Speakrs `<file>.download-<attemptId>` and atomic `<file>.tmp-<pid>-<ts>`.
+const TRANSIENT_FILE_TOKEN_SUFFIX_RE = /\.(?:download-[a-z0-9-]+|tmp-\d+-\d+)$/;
 
 const OS_JUNK_FILENAMES = new Set([
   '.ds_store',
@@ -95,7 +100,8 @@ function isSafeTransientCacheFile(fileName) {
   if (!lower) {
     return false;
   }
-  return TRANSIENT_FILE_SUFFIXES.some((suffix) => lower.endsWith(suffix));
+  return TRANSIENT_FILE_SUFFIXES.some((suffix) => lower.endsWith(suffix))
+    || TRANSIENT_FILE_TOKEN_SUFFIX_RE.test(lower);
 }
 
 function isExcludedRecordingDirName(dirName) {
@@ -263,6 +269,42 @@ function tryRelativizeRecordingPath(rawPath, recordingsDir, { path = defaultPath
   return null;
 }
 
+// App-written diagnostic text in meeting records. These may quote absolute host
+// paths (and so the OS user name) from failing subprocesses. User content
+// fields (titles, tags, speaker names, transcripts, summaries) are never here.
+const TOP_LEVEL_DIAGNOSTIC_KEYS = new Set(['transcriptionError']);
+const AI_FEATURE_DIAGNOSTIC_KEYS = new Set(['error']); // ai.summary.error, ai.diarization.error
+
+const DIAGNOSTIC_PATH_PATTERNS = [
+  /file:\/\/[^\s"'<>]+/gi,
+  /\\\\[^\s"'<>|]+/g, // UNC
+  /(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s"'<>|]*/g, // drive-letter
+  /(?<=^|[\s"'(=,:[])\/[^\s"'<>)\]]+\/[^\s"'<>)\]]+/g, // POSIX, 2+ segments
+];
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Redact absolute host paths inside app-written diagnostic text, keeping the
+ * rest of the message. Known private roots (home, userData) are replaced
+ * exactly first so user names containing spaces never survive.
+ */
+function redactHostPathsInDiagnosticText(text, { privateRoots = [], caseInsensitive = false } = {}) {
+  let out = String(text);
+  const roots = privateRoots
+    .filter((root) => typeof root === 'string' && root.length > 1)
+    .sort((a, b) => b.length - a.length);
+  for (const root of roots) {
+    out = out.replace(new RegExp(escapeRegExp(root), caseInsensitive ? 'gi' : 'g'), '[path]');
+  }
+  for (const pattern of DIAGNOSTIC_PATH_PATTERNS) {
+    out = out.replace(pattern, '[path]');
+  }
+  return out;
+}
+
 /**
  * Normalize a meeting record from `meetings.json` for portable export.
  *
@@ -275,6 +317,10 @@ function tryRelativizeRecordingPath(rawPath, recordingsDir, { path = defaultPath
  *
  * `opts.entryNameMap` optionally maps a portable path to the archive entry name
  * it was renamed to (case-collision disambiguation).
+ *
+ * App-written diagnostic text (`transcriptionError`, `ai.<feature>.error`) has
+ * absolute host paths redacted; `opts.privateRoots` lists exact roots (home,
+ * userData) to redact first.
  */
 function normalizePortableMeetingRecord(record, recordingsDir, opts = {}) {
   if (!record || typeof record !== 'object') {
@@ -293,7 +339,22 @@ function normalizePortableMeetingRecord(record, recordingsDir, opts = {}) {
     return entryNameMap && entryNameMap.has(portable) ? entryNameMap.get(portable) : portable;
   };
 
-  const visit = (node, seen) => {
+  const redactOpts = {
+    privateRoots: Array.isArray(opts.privateRoots) ? opts.privateRoots : [],
+    caseInsensitive: opts.caseInsensitivePaths === true,
+  };
+  // A meeting record sits at depth 0 (single record), or inside the
+  // `meetings` array / a top-level array of the payload.
+  const isDiagnosticField = (key, parentKeys) => {
+    const parent = parentKeys[parentKeys.length - 1];
+    const grandparent = parentKeys[parentKeys.length - 2];
+    if (TOP_LEVEL_DIAGNOSTIC_KEYS.has(key)) {
+      return parent === undefined || parent === '[]';
+    }
+    return AI_FEATURE_DIAGNOSTIC_KEYS.has(key) && grandparent === 'ai' && parent !== '[]';
+  };
+
+  const visit = (node, seen, parentKeys) => {
     if (node === null || typeof node !== 'object') {
       return node;
     }
@@ -303,7 +364,7 @@ function normalizePortableMeetingRecord(record, recordingsDir, opts = {}) {
     seen.add(node);
 
     if (Array.isArray(node)) {
-      return node.map((item) => visit(item, seen));
+      return node.map((item) => visit(item, seen, [...parentKeys, '[]']));
     }
 
     const out = {};
@@ -315,12 +376,16 @@ function normalizePortableMeetingRecord(record, recordingsDir, opts = {}) {
         }
         continue;
       }
-      out[key] = visit(value, seen);
+      if (typeof value === 'string' && isDiagnosticField(key, parentKeys)) {
+        out[key] = redactHostPathsInDiagnosticText(value, redactOpts);
+        continue;
+      }
+      out[key] = visit(value, seen, [...parentKeys, key]);
     }
     return out;
   };
 
-  return visit(record, new WeakSet());
+  return visit(record, new WeakSet(), []);
 }
 
 function sanitizeExportSlug(rawTitle, fallback = 'chat') {
@@ -915,7 +980,13 @@ function createStorageExportService(deps = {}) {
       }
 
       if (parsedMeetings && typeof parsedMeetings === 'object') {
-        const normalizeOpts = { path, fs, entryNameMap };
+        const normalizeOpts = {
+          path,
+          fs,
+          entryNameMap,
+          privateRoots: [userDataDir, getHomeDir()].filter(Boolean),
+          caseInsensitivePaths: platform === 'win32',
+        };
         let normalizedPayload;
         let meetingsList = [];
         if (Array.isArray(parsedMeetings)) {
@@ -1442,6 +1513,7 @@ module.exports = {
   createStorageExportService,
   sanitizePortableSettings,
   normalizePortableMeetingRecord,
+  redactHostPathsInDiagnosticText,
   renderChatThreadMarkdown,
   looksLikeAbsoluteHostPath,
   isSafeTransientCacheFile,

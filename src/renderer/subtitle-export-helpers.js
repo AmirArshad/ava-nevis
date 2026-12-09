@@ -216,8 +216,10 @@
   const TIMESTAMP_MARKER_SOURCE = '(?:\\*\\*)?\\[\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s*-\\s*\\d{1,2}:\\d{2}(?::\\d{2})?)?\\](?:\\*\\*)?';
   const STANDALONE_TIMESTAMP_LINE_RE = new RegExp(`^[ \\t]*${TIMESTAMP_MARKER_SOURCE}[ \\t]*$`);
   const LEADING_TIMESTAMP_RE = new RegExp(`^([ \\t]*)${TIMESTAMP_MARKER_SOURCE}[ \\t]+`);
-  const INLINE_TIMESTAMP_RE = new RegExp(`[ \\t]*${TIMESTAMP_MARKER_SOURCE}[ \\t]*`, 'g');
-
+  // Only the markers AvaNevis writes are removed: a timestamp at the start of a
+  // transcript line (optionally bold-wrapped) or alone on its own line.
+  // Bracketed times inside spoken text, e.g. "see [10:30] in the doc", are
+  // transcript content and are preserved.
   function stripTimestampsFromTranscriptText(text) {
     const source = String(text || '');
     if (!source) {
@@ -231,16 +233,7 @@
       if (STANDALONE_TIMESTAMP_LINE_RE.test(line)) {
         continue;
       }
-      let nextLine = line.replace(LEADING_TIMESTAMP_RE, '$1');
-      nextLine = nextLine.replace(INLINE_TIMESTAMP_RE, (match, offset, str) => {
-        const before = offset > 0 ? str[offset - 1] : '';
-        const after = offset + match.length < str.length ? str[offset + match.length] : '';
-        if (before && after && !/\s/.test(before) && !/[\s.,;:!?)]/.test(after)) {
-          return ' ';
-        }
-        return '';
-      });
-      output.push(nextLine);
+      output.push(line.replace(LEADING_TIMESTAMP_RE, '$1'));
     }
 
     return output.join(eol);

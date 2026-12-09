@@ -26,6 +26,7 @@ const {
 const {
   downloadFile,
   downloadHuggingFaceSummaryArtifact,
+  downloadResultVerifiedSha256,
   isHuggingFaceSummaryArtifact,
 } = require('./download-helpers');
 
@@ -169,8 +170,9 @@ async function installSummaryRuntime({
       downloadedBytes: clampBytes(completedRuntimeBytes, totalRuntimeBytes),
       totalBytes: totalRuntimeBytes || undefined,
     });
+    let runtimeDownloadResult;
     try {
-      await downloader({
+      runtimeDownloadResult = await downloader({
         url: runtimeArchive.downloadUrl,
         destinationPath: tempPath,
         expectedSizeBytes: runtimeArchive.sizeBytes,
@@ -242,7 +244,9 @@ async function installSummaryRuntime({
       throw cancelError;
     }
 
-    const actualSha256 = await hashFileSha256(tempPath, fsModule);
+    const actualSha256 = downloadResultVerifiedSha256(runtimeDownloadResult, runtimeArchive.sha256)
+      ? runtimeArchive.sha256
+      : await hashFileSha256(tempPath, fsModule);
     if (actualSha256 !== runtimeArchive.sha256) {
       if (unlinkSync) {
         try {
@@ -1017,12 +1021,13 @@ async function setupSummaryModel({
       mkdirSync(path.dirname(artifactPath), { recursive: true });
     }
 
+    let modelDownloadResult;
     try {
       const modelStartPercent = !runtimeCache.valid ? runtimeEndPercent : 0;
       const selectedDownloader = isHuggingFaceSummaryArtifact(artifact) && pythonExe && backendPath
         ? (options) => huggingFaceDownloader({ ...options, artifact, userDataDir, pythonExe, backendPath, fsModule })
         : downloader;
-      await selectedDownloader({
+      modelDownloadResult = await selectedDownloader({
         url: artifact.downloadUrl,
         destinationPath: tempPath,
         expectedSizeBytes: artifact.estimatedSizeBytes,
@@ -1205,7 +1210,11 @@ async function setupSummaryModel({
       percent: 100,
     });
 
-    const actualSha256 = await hashFileSha256(tempPath, fsModule);
+    // Skip the second full pass only when downloadFile itself hashed this file
+    // against the same pin; the Hugging Face and injected downloaders do not.
+    const actualSha256 = downloadResultVerifiedSha256(modelDownloadResult, artifact.sha256)
+      ? artifact.sha256
+      : await hashFileSha256(tempPath, fsModule);
     if (actualSha256 !== artifact.sha256) {
       if (unlinkSync) {
         try {

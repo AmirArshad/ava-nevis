@@ -1095,3 +1095,34 @@ test('save-transcript-as respects includeTimestamps: false for md and txt while 
   });
   assert.equal(fs.readFileSync(plainPassthroughNoTs.filePath, 'utf8'), 'Hello\nWorld\n');
 });
+
+test('save-transcript-as keeps bracketed times inside spoken text consistently for md, txt and plain-text exports', async (t) => {
+  const harness = createHarness(t, {
+    getMeeting: async () => ({ id: 'ts-meeting-2', ai: { diarization: { speakerNames: {} } } }),
+  });
+  const markdown = [
+    '## Transcript',
+    '**[00:00 - 00:05]** **Speaker 1:**',
+    'Please see [10:30] in the doc.',
+  ].join('\n');
+
+  const md = await harness.handlers['save-transcript-as'](harness.fakeEvent, {
+    suggestedName: 'Spoken Times', content: markdown, format: 'md', meetingId: 'ts-meeting-2', includeTimestamps: false,
+  });
+  assert.equal(fs.readFileSync(md.filePath, 'utf8'), '## Transcript\n**Speaker 1:**\nPlease see [10:30] in the doc.');
+
+  const txt = await harness.handlers['save-transcript-as'](harness.fakeEvent, {
+    suggestedName: 'Spoken Times Txt', content: markdown, format: 'txt', meetingId: 'ts-meeting-2', includeTimestamps: false,
+  });
+  assert.match(fs.readFileSync(txt.filePath, 'utf8'), /Please see \[10:30\] in the doc\./);
+  assert.doesNotMatch(fs.readFileSync(txt.filePath, 'utf8'), /00:00/);
+
+  const plain = await harness.handlers['save-transcript-as'](harness.fakeEvent, {
+    suggestedName: 'Spoken Times Plain',
+    content: '[00:00 - 00:05] Speaker 1:\nPlease see [10:30] in the doc.\n',
+    format: 'txt',
+    isPlainText: true,
+    includeTimestamps: false,
+  });
+  assert.equal(fs.readFileSync(plain.filePath, 'utf8'), 'Speaker 1:\nPlease see [10:30] in the doc.\n');
+});

@@ -1456,3 +1456,24 @@ test('status and remove resolve the same adapter for the same gpuAvailable/prefe
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('setup still full-hashes a download whose reported verified hash does not equal the pin', async () => {
+  const root = userData();
+  const lock = fixtureLock();
+  try {
+    await assert.rejects(
+      setupParakeet(setupOptions(root, lock, {
+        downloader: downloaderFor(lock, ({ name, assign, result }) => {
+          if (name === 'demo.whl') {
+            assign(Buffer.alloc(lock.bytes.wheelBytes.length, 1));
+            // A different (non-pinned) hash claim must never skip the caller's check.
+            result.verifiedSha256 = 'f'.repeat(64);
+          }
+        }),
+      })),
+      (error) => error.reason === 'checksum',
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

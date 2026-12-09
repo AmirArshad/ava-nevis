@@ -172,6 +172,34 @@ test('normalizePortableMeetingRecord converts recordings paths to portable relat
   }
 });
 
+test('normalizePortableMeetingRecord redacts host paths only inside app-written diagnostic fields', () => {
+  const home = path.join(os.tmpdir(), 'Jo Smith');
+  const payload = {
+    meetings: [{
+      id: 'm1',
+      title: '/home/jo/notes title stays',
+      tags: ['/Users/jo/tag'],
+      transcriptionError: `Model load failed: ${path.join(home, '.cache', 'x.bin')} not found (see /var/log/app/err.log)`,
+      ai: {
+        summary: { status: 'failed', error: 'llama-cli exited: C:\\Users\\jo\\AppData\\llama-cli.exe crashed' },
+        diarization: { status: 'failed', error: 'Speakrs failed reading /home/jo/rec.wav', speakerNames: { 'Speaker 1': '/home/jo' } },
+      },
+    }],
+  };
+  const out = normalizePortableMeetingRecord(payload, path.join(os.tmpdir(), 'recordings'), { privateRoots: [home] });
+  const m = out.meetings[0];
+  assert.equal(m.transcriptionError, `Model load failed: [path]${path.sep}.cache${path.sep}x.bin not found (see [path])`);
+  assert.ok(!m.transcriptionError.includes('Jo Smith'));
+  assert.equal(m.ai.summary.error, 'llama-cli exited: [path] crashed');
+  assert.equal(m.ai.diarization.error, 'Speakrs failed reading [path]');
+  // User content is untouched.
+  assert.equal(m.title, '/home/jo/notes title stays');
+  assert.deepEqual(m.tags, ['/Users/jo/tag']);
+  assert.deepEqual(m.ai.diarization.speakerNames, { 'Speaker 1': '/home/jo' });
+  // Source object is not mutated.
+  assert.ok(payload.meetings[0].transcriptionError.includes('Jo Smith'));
+});
+
 test('renderChatThreadMarkdown formats thread metadata, messages, and citations cleanly', () => {
   const md = renderChatThreadMarkdown({
     id: 'thread_abc12345',
@@ -227,6 +255,14 @@ test('get-storage-usage, open-data-folder, and clear-transient-caches enforce sa
   );
   // Resumable partial + its validator sidecar are cleared together.
   writeFileEnsureDir(path.join(userDataDir, 'ai-addons', 'models', 'partial.download.meta.json'), Buffer.alloc(64, 8));
+  // Parakeet staging partial + sidecar and a Speakrs per-attempt partial.
+  const parakeetStaging = path.join(userDataDir, 'ai-addons', 'staging', 'parakeet', 'op-1');
+  writeFileEnsureDir(path.join(parakeetStaging, 'encoder.onnx.partial'), Buffer.alloc(32, 1));
+  writeFileEnsureDir(path.join(parakeetStaging, 'encoder.onnx.partial.meta.json'), Buffer.alloc(16, 1));
+  writeFileEnsureDir(
+    path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'rev.pack.tar.zst.download-0f1e2d3c-aaaa'),
+    Buffer.alloc(8, 1),
+  );
   // Another application's model and in-flight download in the shared HF hub.
   const foreignRepo = path.join(homeDir, '.cache', 'huggingface', 'hub', 'models--someone--other-model');
   writeFileEnsureDir(path.join(foreignRepo, 'blobs', 'xyz.incomplete'), Buffer.alloc(111, 9));
@@ -265,8 +301,8 @@ test('get-storage-usage, open-data-folder, and clear-transient-caches enforce sa
   assert.equal(usage.chat.fileCount, 1);
   assert.equal(usage.searchIndex.bytes, 2048);
   assert.equal(usage.aiModels.bytes, 4096 + 3000);
-  assert.equal(usage.transientCaches.bytes, 512 + 64 + 256 + 128);
-  assert.equal(usage.transientCaches.fileCount, 4);
+  assert.equal(usage.transientCaches.bytes, 512 + 64 + 256 + 128 + 32 + 16 + 8);
+  assert.equal(usage.transientCaches.fileCount, 7);
   assert.equal(
     usage.totalBytes,
     usage.recordings.bytes + usage.chat.bytes + usage.searchIndex.bytes + usage.aiModels.bytes + usage.transientCaches.bytes,
@@ -288,8 +324,9 @@ test('get-storage-usage, open-data-folder, and clear-transient-caches enforce sa
   isBusy = false;
   const clearRes = await ipcMain.invoke('clear-transient-caches', {});
   assert.equal(clearRes.success, true);
-  assert.equal(clearRes.removedCount, 4);
-  assert.equal(clearRes.freedBytes, 512 + 64 + 256 + 128);
+  assert.equal(clearRes.removedCount, 7);
+  assert.equal(clearRes.freedBytes, 512 + 64 + 256 + 128 + 32 + 16 + 8);
+  assert.deepEqual(fs.readdirSync(parakeetStaging), []);
   assert.ok(!fs.existsSync(path.join(userDataDir, 'ai-addons', 'models', 'partial.download.meta.json')));
   // Files outside AvaNevis-owned model folders are never touched.
   assert.ok(fs.existsSync(path.join(foreignRepo, 'blobs', 'xyz.incomplete')));

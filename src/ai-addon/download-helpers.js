@@ -596,6 +596,23 @@ function verifyDownloadedFileSha256(filePath, expectedSha256, fsModule = fs, { c
   return Promise.reject(new Error('File system does not support verifying downloaded artifact checksums.'));
 }
 
+/**
+ * True when a downloader result proves the file was fully hashed against the
+ * exact pinned SHA-256. Injected downloaders that resolve nothing (or another
+ * hash) return false, so callers fall back to their own full hash.
+ */
+function downloadResultVerifiedSha256(result, pinnedSha256) {
+  const pinned = String(pinnedSha256 || '').trim().toLowerCase();
+  return Boolean(
+    pinned
+    && /^[0-9a-f]{64}$/.test(pinned)
+    && result
+    && typeof result === 'object'
+    && typeof result.verifiedSha256 === 'string'
+    && result.verifiedSha256 === pinned,
+  );
+}
+
 async function downloadFile({
   url,
   destinationPath,
@@ -791,13 +808,13 @@ async function downloadFile({
       closeAndRemovePartialFile(() => reject(error));
     };
 
-    const succeed = () => {
+    const succeed = (result = undefined) => {
       if (settled) {
         return;
       }
       settled = true;
       cleanupCancel?.();
-      resolve();
+      resolve(result);
     };
 
     const finalizeAndVerify = () => {
@@ -828,7 +845,10 @@ async function downloadFile({
           return;
         }
         removeDownloadMeta(destinationPath, fsModule);
-        succeed();
+        // Report the full-file hash this call verified so callers can skip a
+        // redundant second pass over the same multi-GB artifact. Only set when
+        // the complete file on disk was hashed and matched expectedSha256.
+        succeed({ verifiedSha256: String(expectedSha256).trim().toLowerCase() });
       }, (verifyError) => {
         if (settled) {
           return;
@@ -1157,6 +1177,7 @@ module.exports = {
   assertEnoughDiskSpace,
   getDownloadMetaPath,
   parseContentRangeHeader,
+  downloadResultVerifiedSha256,
   // Exported for characterization tests (host allowlist key filtering).
   collectConfiguredDownloadHosts,
 };

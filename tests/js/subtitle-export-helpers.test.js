@@ -759,7 +759,8 @@ test('stripTimestampsFromTranscriptMarkdown and convertTranscriptMarkdownToPlain
       'Sounds good.',
       '**Speaker 2:** Noted.',
       '**Speaker 1:** Standalone timestamp above.',
-      'Inline check.',
+      // Bracketed times inside spoken text are content, not app markers.
+      'Inline [00:50] check [01:00:05].',
     ].join('\n'),
   );
 
@@ -784,14 +785,23 @@ test('stripTimestampsFromTranscriptMarkdown and convertTranscriptMarkdownToPlain
       'Sounds good.',
       'Speaker 2: Noted.',
       'Speaker 1: Standalone timestamp above.',
-      'Inline check.',
+      'Inline [00:50] check [01:00:05].',
       '',
     ].join('\n'),
   );
 
   assert.equal(
     stripTimestampsFromTranscriptText('[00:10] Hello [01:02:03] world'),
-    'Hello world',
+    'Hello [01:02:03] world',
+  );
+  // App-written guided layout: marker line, then body text on the next line.
+  assert.equal(
+    stripTimestampsFromTranscriptMarkdown('**[00:05 - 00:09]** **Speaker 1:**\nPlease see [10:30] in the doc.\n**[00:09 - 00:12]**  \nOk.'),
+    '**Speaker 1:**\nPlease see [10:30] in the doc.\nOk.',
+  );
+  assert.equal(
+    convertTranscriptMarkdownToPlainText('**[00:05 - 00:09]** **Speaker 1:** See [10:30] in the doc.', { includeTimestamps: false }),
+    'Speaker 1: See [10:30] in the doc.\n',
   );
 });
 
