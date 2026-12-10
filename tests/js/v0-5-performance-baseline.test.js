@@ -382,3 +382,15 @@ test('summary-process-slot strictly enforces single-model-at-a-time invariant', 
   const second = Object.assign(new EventEmitter(), { pid: 701, avanevisProcessGroup: true });
   assert.equal(slot.spawnModel(() => second), second);
 });
+
+test('summarizePythonCmdline extracts backend subcommand even when recordings dir contains spaces', () => {
+  const { summarizePythonCmdline } = require('../../scripts/benchmarks/v0_5_performance_baseline');
+  assert.equal(
+    summarizePythonCmdline(['/usr/bin/python3', '-m', 'meeting_manager', '--recordings-dir', '/tmp/my dir/recordings', 'list']),
+    'meeting_manager list',
+  );
+  assert.equal(
+    summarizePythonCmdline('/usr/bin/python3 -m meeting_manager --recordings-dir /tmp/rec get m1'),
+    'meeting_manager get',
+  );
+});

@@ -848,7 +848,8 @@ function sampleProcessTree(rootPid) {
       const statusText = fs.readFileSync(`/proc/${pid}/status`, 'utf8');
       const mem = parseProcStatusMemory(statusText);
       const cmdlineRaw = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
-      const cmdline = cmdlineRaw.replace(/\0+/g, ' ').trim();
+      const argv = cmdlineRaw.split('\0').filter(Boolean);
+      const cmdline = argv.join(' ').trim();
       const role = classifyProcRole(pid, rootPid, cmdline);
       if (mem.vmRssBytes != null) {
         if (role === 'python') {
@@ -857,7 +858,7 @@ function sampleProcessTree(rootPid) {
           electronRssBytes += mem.vmRssBytes;
         }
       }
-      processes.push({ pid, role, cmdline, ...mem });
+      processes.push({ pid, role, cmdline, argv, ...mem });
     } catch (_error) {
       // Process exited during read.
     }
@@ -953,7 +954,7 @@ function startProcTreeSampler(rootPid, t0MonoNs, intervalMs = 50) {
             pid: proc.pid,
             firstSeenMs: nowMs,
             lastSeenMs: nowMs,
-            cmdline: summarizePythonCmdline(proc.cmdline),
+            cmdline: summarizePythonCmdline(proc.argv && proc.argv.length ? proc.argv : proc.cmdline),
           });
         }
         if (firstPythonSpawnMs === null) {
@@ -1045,6 +1046,23 @@ function benchWaitForElement(root, selector, timeoutMs, ObserverCtor = MutationO
 // Keep only the backend module and its subcommand so kept diagnostics never carry
 // absolute machine paths or meeting ids.
 function summarizePythonCmdline(cmdline) {
+  if (Array.isArray(cmdline)) {
+    const mIdx = cmdline.indexOf('-m');
+    let moduleName = mIdx >= 0 && cmdline[mIdx + 1] ? cmdline[mIdx + 1] : null;
+    if (!moduleName) {
+      for (const token of cmdline) {
+        const pyMatch = String(token || '').match(/([A-Za-z0-9_]+)\.py$/);
+        if (pyMatch) {
+          moduleName = pyMatch[1];
+          break;
+        }
+      }
+    }
+    const rdIdx = cmdline.indexOf('--recordings-dir');
+    const candidateVerb = rdIdx >= 0 ? String(cmdline[rdIdx + 2] || '') : '';
+    const verb = /^[a-z][a-z0-9_-]*$/.test(candidateVerb) ? candidateVerb : null;
+    return verb ? `${moduleName || 'python'} ${verb}` : (moduleName || 'python');
+  }
   const text = String(cmdline || '');
   const moduleMatch = text.match(/(?:^|\s)-m\s+(\S+)/) || text.match(/([A-Za-z0-9_]+)\.py\b/);
   const moduleName = moduleMatch ? moduleMatch[1] : 'python';
@@ -1466,6 +1484,7 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
         meetingId: null,
         error: null,
         onSettle: null,
+        latestJobsById: {},
       };
       if (window.__benchUnsubProgress) window.__benchUnsubProgress();
       if (window.__benchUnsubQueue) window.__benchUnsubQueue();
@@ -1477,18 +1496,33 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
         window.__benchE2e.progressEvents += 1;
       });
 
-      window.__benchUnsubQueue = window.electronAPI.onTranscriptionQueueState((payload) => {
-        const jobs = payload && Array.isArray(payload.jobs) ? payload.jobs : [];
-        const targetId = window.__benchE2e.meetingId;
-        if (!targetId) return;
-        const job = jobs.find((item) => String(item.meetingId) === String(targetId));
+      window.__benchApplyQueueJob = (job, observedAtMs) => {
         if (!job) return;
         if (job.status === 'ready' && window.__benchE2e.queueReadyMs === null) {
-          window.__benchE2e.queueReadyMs = performance.now() - window.__benchE2e.t0Perf;
+          window.__benchE2e.queueReadyMs = (observedAtMs ?? performance.now()) - window.__benchE2e.t0Perf;
         } else if (job.status === 'failed' || job.status === 'cancelled') {
           window.__benchE2e.error = job.error || ('Job ended with status: ' + job.status);
         }
         if (typeof window.__benchE2e.onSettle === 'function') window.__benchE2e.onSettle();
+      };
+
+      window.__benchUnsubQueue = window.electronAPI.onTranscriptionQueueState((payload) => {
+        const jobs = payload && Array.isArray(payload.jobs) ? payload.jobs : [];
+        const nowMs = performance.now();
+        for (const item of jobs) {
+          if (item && item.meetingId != null) {
+            window.__benchE2e.latestJobsById[String(item.meetingId)] = {
+              status: item.status,
+              error: item.error || null,
+              seenAtMs: nowMs,
+            };
+          }
+        }
+        const targetId = window.__benchE2e.meetingId;
+        if (!targetId) return;
+        const job = jobs.find((item) => String(item.meetingId) === String(targetId));
+        if (!job) return;
+        window.__benchApplyQueueJob(job, nowMs);
       });
       return true;
     })()`);
@@ -1515,6 +1549,17 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
         throw new Error('finalizeRecordingTranscription failed: ' + JSON.stringify(enqueueResp));
       }
       b.meetingId = String(enqueueResp.meeting.id);
+      const bufferedJob = b.latestJobsById && b.latestJobsById[b.meetingId];
+      if (bufferedJob) {
+        window.__benchApplyQueueJob(bufferedJob, bufferedJob.seenAtMs);
+      } else if (typeof window.electronAPI.getTranscriptionQueueState === 'function') {
+        const snapshot = await window.electronAPI.getTranscriptionQueueState().catch(() => null);
+        const jobs = snapshot && Array.isArray(snapshot.jobs) ? snapshot.jobs : [];
+        const currentJob = jobs.find((item) => String(item.meetingId) === b.meetingId);
+        if (currentJob) {
+          window.__benchApplyQueueJob(currentJob, performance.now());
+        }
+      }
 
       // Event-driven waits: a hidden or occluded window throttles renderer timers
       // (seconds to tens of seconds), so timer polling here would measure the
@@ -1554,7 +1599,6 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
     const procStats = procSampler.stop();
     procSampler = null;
     const vramStats = vramPoller ? await vramPoller.stop() : null;
-    vramPoller = null;
     vramPoller = null;
 
     if (mode === 'cuda' && e2eResult.transcriptionDevice !== 'cuda') {
@@ -2078,4 +2122,5 @@ module.exports = {
   summarizeWhisper,
   benchWaitForQueueReady,
   benchWaitForElement,
+  summarizePythonCmdline,
 };

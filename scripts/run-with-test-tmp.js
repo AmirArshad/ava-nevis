@@ -19,10 +19,14 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 const SANDBOX_PREFIX = 'avanevis-test-run-';
+const KEEP_SENTINEL = '.avanevis-keep';
 const STALE_AGE_MS = 12 * 60 * 60 * 1000;
 const RM_OPTIONS = { recursive: true, force: true, maxRetries: 5, retryDelay: 200 };
 
 function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return false;
+  }
   try {
     process.kill(pid, 0);
     return true;
@@ -31,8 +35,37 @@ function isPidAlive(pid) {
   }
 }
 
+function buildSandboxEnv(baseEnv, sandbox) {
+  const env = {};
+  for (const [key, value] of Object.entries(baseEnv || {})) {
+    // Strip mixed-case Windows temp aliases (Temp, Tmp, TmpDir) so they cannot
+    // shadow TEMP/TMP/TMPDIR in libuv's environment block.
+    if (/^(temp|tmp|tmpdir)$/i.test(key)) {
+      continue;
+    }
+    env[key] = value;
+  }
+  env.TEMP = sandbox;
+  env.TMP = sandbox;
+  env.TMPDIR = sandbox;
+  return env;
+}
+
+function signalExitCode(code, signal, platform = process.platform) {
+  if (code !== null && code !== undefined) {
+    return code;
+  }
+  if (!signal) {
+    return 0;
+  }
+  if (platform !== 'win32' && os.constants && os.constants.signals && os.constants.signals[signal]) {
+    return 128 + os.constants.signals[signal];
+  }
+  return 1;
+}
+
 // Sweep sandboxes left by runs that were killed before they could clean up.
-function sweepStaleSandboxes(baseTmp) {
+function sweepStaleSandboxes(baseTmp, { now = Date.now(), checkPidAlive = isPidAlive } = {}) {
   let entries;
   try {
     entries = fs.readdirSync(baseTmp, { withFileTypes: true });
@@ -40,16 +73,22 @@ function sweepStaleSandboxes(baseTmp) {
     return;
   }
 
-  const now = Date.now();
   for (const entry of entries) {
-    if (!entry.isDirectory() || !entry.name.startsWith(SANDBOX_PREFIX)) {
+    if (entry.isSymbolicLink() || !entry.isDirectory() || !entry.name.startsWith(SANDBOX_PREFIX)) {
       continue;
     }
     const fullPath = path.join(baseTmp, entry.name);
     const pid = Number.parseInt(entry.name.slice(SANDBOX_PREFIX.length).split('-')[0], 10);
     try {
-      const ageMs = now - fs.statSync(fullPath).mtimeMs;
-      if ((Number.isInteger(pid) && isPidAlive(pid)) && ageMs < STALE_AGE_MS) {
+      const stat = fs.lstatSync(fullPath);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        continue;
+      }
+      if (fs.existsSync(path.join(fullPath, KEEP_SENTINEL))) {
+        continue;
+      }
+      const ageMs = now - stat.mtimeMs;
+      if (Number.isInteger(pid) && pid > 0 && checkPidAlive(pid) && ageMs < STALE_AGE_MS) {
         continue;
       }
       fs.rmSync(fullPath, RM_OPTIONS);
@@ -59,8 +98,13 @@ function sweepStaleSandboxes(baseTmp) {
   }
 }
 
-function removeSandbox(sandbox) {
-  if (process.env.AVANEVIS_KEEP_TEST_TMP === '1') {
+function removeSandbox(sandbox, { keep = process.env.AVANEVIS_KEEP_TEST_TMP === '1' } = {}) {
+  if (keep) {
+    try {
+      fs.writeFileSync(path.join(sandbox, KEEP_SENTINEL), '');
+    } catch {
+      // Best effort.
+    }
     console.error(`[test-tmp] AVANEVIS_KEEP_TEST_TMP=1: kept ${sandbox}`);
     return;
   }
@@ -82,17 +126,20 @@ function main() {
   sweepStaleSandboxes(baseTmp);
 
   const sandbox = fs.mkdtempSync(path.join(baseTmp, `${SANDBOX_PREFIX}${process.pid}-`));
-  const env = { ...process.env, TEMP: sandbox, TMP: sandbox, TMPDIR: sandbox };
+  const env = buildSandboxEnv(process.env, sandbox);
 
   // `node` resolves to the same runtime that launched this wrapper.
   const resolved = command === 'node' ? process.execPath : command;
   const child = spawn(resolved, args, { env, stdio: 'inherit', shell: false });
 
   // Stay alive until the child exits so the sandbox is always removed.
-  // Ctrl+C already reaches the child through the shared console/process
-  // group, so SIGINT is only swallowed here. SIGTERM/SIGHUP (CI cancel,
-  // `kill <pid>`) target this process alone, so forward them.
-  process.on('SIGINT', () => {});
+  // In a TTY, Ctrl+C reaches the child through the foreground process group;
+  // in non-TTY harnesses (or direct kill -INT), forward SIGINT to the child.
+  process.on('SIGINT', () => {
+    if (!process.stdin.isTTY && child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGINT');
+    }
+  });
   for (const signal of ['SIGTERM', 'SIGHUP']) {
     process.on(signal, () => {
       if (child.exitCode === null && child.signalCode === null) {
@@ -109,8 +156,20 @@ function main() {
 
   child.on('exit', (code, signal) => {
     removeSandbox(sandbox);
-    process.exit(code ?? (signal ? 1 : 0));
+    process.exit(signalExitCode(code, signal));
   });
 }
 
-main();
+if (require.main === module) {
+  main();
+}
+
+module.exports = {
+  KEEP_SENTINEL,
+  SANDBOX_PREFIX,
+  buildSandboxEnv,
+  isPidAlive,
+  removeSandbox,
+  signalExitCode,
+  sweepStaleSandboxes,
+};
