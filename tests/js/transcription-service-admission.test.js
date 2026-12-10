@@ -1349,6 +1349,9 @@ test('active Parakeet delete removes queue row without resurrecting a failed row
     platform: process.platform, arch: process.arch, osRelease: '24.0.0',
   });
   const request = { ...resolved.request };
+  // The host resolves the adapter (MLX on Apple Silicon), so the probe must
+  // report that adapter's device or the job fails before the child runs.
+  const device = request.adapterId.includes('metal') ? 'metal' : 'cpu';
   const meeting = {
     id: 'delete-active-parakeet', audioPath: '/tmp/avanevis-test/recordings/a.opus',
     transcriptPath: '/tmp/avanevis-test/recordings/a.md', transcriptionRequest: { ...request },
@@ -1370,7 +1373,7 @@ test('active Parakeet delete removes queue row without resurrecting a failed row
     getGuidedDiarizationStatusForJob: async () => null,
     getParakeetStatusForJob: () => ({ status: 'ready', artifactRevision: request.artifactRevision,
       runtimeLockId: request.runtimeLockId }),
-    probeParakeetRuntime: async () => ({ deviceAvailable: true, device: 'cpu' }),
+    probeParakeetRuntime: async () => ({ deviceAvailable: true, device }),
     runParakeetProcessForJob: async () => {
       // Simulate delete arriving while active child is running, rejecting with wall-clock text.
       void harness.service.cancelJobForDelete(meeting.id);
