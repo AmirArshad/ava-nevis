@@ -9,7 +9,6 @@ const { EventEmitter } = require('node:events');
 
 const {
   getRecorderModule,
-  getTranscriberModule,
 } = require('../../src/main-process-helpers');
 const { createAiAddonIpc } = require('../../src/main/ai-addon-ipc');
 const {
@@ -96,13 +95,6 @@ test('getRecorderModule selects explicit platform modules including Linux', () =
     () => getRecorderModule('freebsd'),
     /Supported platforms: Windows, macOS, Linux/,
   );
-});
-
-test('getTranscriberModule uses faster-whisper on Linux and Windows, MLX only on Apple Silicon', () => {
-  assert.equal(getTranscriberModule('linux', 'x64'), 'transcription.faster_whisper_transcriber');
-  assert.equal(getTranscriberModule('win32', 'x64'), 'transcription.faster_whisper_transcriber');
-  assert.equal(getTranscriberModule('darwin', 'x64'), 'transcription.faster_whisper_transcriber');
-  assert.equal(getTranscriberModule('darwin', 'arm64'), 'transcription.mlx_whisper_transcriber');
 });
 
 test('Linux Python test wrappers prefer python3.13 before python3 (CachyOS python3 is 3.14)', () => {

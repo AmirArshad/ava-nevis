@@ -154,21 +154,6 @@ def _get_nvidia_smi_device_count() -> int:
     return len(probe_nvidia_smi_devices())
 
 
-def _get_ctranslate2_cuda_device_count() -> int:
-    import ctranslate2  # imported lazily so tests can run without CUDA runtime DLLs
-
-    return int(ctranslate2.get_cuda_device_count())
-
-
-def _validate_ctranslate2_cuda() -> int:
-    import ctranslate2  # imported lazily so tests can run without CUDA runtime DLLs
-
-    device_count = int(ctranslate2.get_cuda_device_count())
-    if device_count <= 0:
-        raise RuntimeError("CTranslate2 reported no CUDA devices.")
-    return device_count
-
-
 def build_probe_report(
     *,
     profiles: list[dict[str, Any]],
@@ -180,13 +165,11 @@ def build_probe_report(
     listdir: Callable[[str], list[str]] | Callable[[str], list[Any]] = os.listdir,
     isdir: Callable[[str], bool] = os.path.isdir,
     platform: str = "win32",
-    validate_ctranslate2_cuda: bool = False,
-    ctranslate2_validator: Callable[[], int] | None = None,
     device_probe: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     probe_error = ""
     status_override = ""
-    get_device_count = device_count_getter or _get_ctranslate2_cuda_device_count
+    get_device_count = device_count_getter or _get_nvidia_smi_device_count
     dll_loader = load_dll or (_load_linux_shared_library if platform.startswith("linux") else _load_windows_dll)
     resolved_device_probe = device_probe
 
@@ -225,18 +208,6 @@ def build_probe_report(
             missing_libraries = current_missing
 
     runtime_loadable = bool(matched_profile)
-    if validate_ctranslate2_cuda and runtime_loadable:
-        validator = ctranslate2_validator or _validate_ctranslate2_cuda
-        try:
-            validated_device_count = int(validator())
-            if validated_device_count <= 0:
-                raise RuntimeError("CTranslate2 reported no CUDA devices.")
-        except Exception as exc:
-            runtime_loadable = False
-            matched_profile = ""
-            probe_error = str(exc)
-            if not status_override:
-                status_override = "runtimeUnavailable"
 
     unsupported_detected_profiles = find_unsupported_runtime_profiles(
         unsupported_hints,
@@ -282,9 +253,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--supported-profiles", required=True)
     parser.add_argument("--unsupported-hints-json", required=True)
     parser.add_argument("--platform", default=sys.platform)
-    parser.add_argument("--device-check", choices=["ctranslate2", "nvidia-smi"], default="ctranslate2")
+    parser.add_argument("--device-check", choices=["nvidia-smi"], default="nvidia-smi")
     parser.add_argument("--library-search-dirs-json", default="")
-    parser.add_argument("--validate-ctranslate2-cuda", action="store_true")
     args = parser.parse_args(argv)
 
     profiles = json.loads(args.profiles_json)
@@ -325,7 +295,6 @@ def main(argv: list[str] | None = None) -> int:
         device_count_getter=device_count_getter,
         path_value=path_value,
         platform=args.platform,
-        validate_ctranslate2_cuda=args.validate_ctranslate2_cuda,
         device_probe=device_probe,
     ))
     return 0

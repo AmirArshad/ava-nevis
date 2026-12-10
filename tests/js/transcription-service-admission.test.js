@@ -75,8 +75,8 @@ function createMinimalFs() {
   };
 }
 
-// Whisper requests can no longer be resolved for new work (H-1). Tests that
-// still drive the Whisper runner build the stored shape directly until H-3.
+// A stored Whisper-era request (Whisper was removed in H-3). Tests use it to
+// prove old records stay readable and are never run again.
 function legacyWhisperRequest({ language = 'en', modelSize = 'small' } = {}) {
   return {
     schemaVersion: 1,
@@ -85,6 +85,40 @@ function legacyWhisperRequest({ language = 'en', modelSize = 'small' } = {}) {
     language,
     modelSize,
     artifactRevision: null,
+  };
+}
+
+// A Parakeet v3 request resolved for this host (Whisper left in H-3, so every
+// queued job carries one).
+function hostParakeetRequest() {
+  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+  const resolved = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+    platform: process.platform, arch: process.arch, osRelease: os.release(),
+  });
+  assert.equal(resolved.ok, true, resolved.message);
+  return resolved.request;
+}
+
+// Parakeet v3 job seams that write the candidate transcript the way the
+// child does, so the real commit/caption path runs.
+function parakeetChildSeams(request, { writeCandidate, result = {} } = {}) {
+  const device = request.adapterId.includes('metal') ? 'metal' : 'cpu';
+  return {
+    getGuidedDiarizationStatusForJob: async () => null,
+    getParakeetStatusForJob: () => ({ status: 'ready', artifactRevision: request.artifactRevision,
+      runtimeLockId: request.runtimeLockId }),
+    probeParakeetRuntime: async () => ({ deviceAvailable: true, device }),
+    runParakeetProcessForJob: async ({ candidatePath }) => {
+      await writeCandidate(candidatePath);
+      return {
+        text: 'new transcript', segments: [{ start: 0, end: 1, text: 'new transcript' }],
+        duration: 1, engine: 'parakeet', device, computeType: device === 'cpu' ? 'int8' : 'float32',
+        language: 'en', modelId: request.modelId, boundaryPolicy: request.boundaryPolicy,
+        adapterId: request.adapterId, artifactRevision: request.artifactRevision,
+        runtimeLockId: request.runtimeLockId, output_file: candidatePath,
+        ...result,
+      };
+    },
   };
 }
 
@@ -122,7 +156,6 @@ function createServiceHarness(overrides = {}) {
     getDiarizationDependencyEnv: () => ({}),
     getDiarizationCacheEnv: () => ({}),
     getDiarizationDependencySitePackagesPath: () => null,
-    requireAllowedModelSize: (value) => value || 'small',
     collectPythonProcessOutput: (python) => {
       let stdout = '';
       if (python && python.stdout && typeof python.stdout.on === 'function') {
@@ -135,8 +168,6 @@ function createServiceHarness(overrides = {}) {
       };
     },
     sendToRenderer() {},
-    sendRedactedProgress() {},
-    flushRedactedProgress() {},
     appendSpawnLogBuffer: (buffer, chunk) => buffer + String(chunk),
     appendSpawnJsonStdout: (buffer) => buffer,
     assertTrustedRendererSender() {},
@@ -148,14 +179,11 @@ function createServiceHarness(overrides = {}) {
     summarizeDiarizationError: (value) => value,
     sanitizeTranscriptionError: (value) => value,
     buildTranscriptionPlaceholderMarkdown: () => '# pending\n',
-    formatDurationForTranscript: () => '0:00',
     listMeetings: async () => [],
     isQuitCommitted: () => false,
     getActiveWallClockComputeJobs: () => activeWallClockJobs,
     waitForGpuRuntimeIdle: async () => {},
     hasInFlightGpuRuntimeAction: () => false,
-    // Whisper-runner and queue mechanics tests until H-3 removes Whisper.
-    allowLegacyWhisperJobsForTests: true,
     ...overrides,
   });
 
@@ -254,13 +282,11 @@ test('deleting queued B does not hang behind parked FIFO work and does not termi
 
   const jobA = harness.service.admitMeetingTranscriptionJob({
     meetingId: 'meeting_a',
-    language: 'en',
-    modelSize: 'small',
+    request: hostParakeetRequest(),
   });
   const jobB = harness.service.admitMeetingTranscriptionJob({
     meetingId: 'meeting_b',
-    language: 'en',
-    modelSize: 'small',
+    request: hostParakeetRequest(),
   });
   assert.equal(harness.computeQueue.pendingCount, 2);
 
@@ -275,8 +301,7 @@ test('deleting queued B does not hang behind parked FIFO work and does not termi
   assert.throws(
     () => harness.service.admitMeetingTranscriptionJob({
       meetingId: 'meeting_b',
-      language: 'en',
-      modelSize: 'small',
+      request: hostParakeetRequest(),
     }),
     (error) => error && error.code === 'TRANSCRIPTION_DELETED',
   );
@@ -297,8 +322,7 @@ test('cancelJobForDelete tombstones unconditionally and blocks admission until c
   assert.throws(
     () => service.admitMeetingTranscriptionJob({
       meetingId: 'meeting_missing',
-      language: 'en',
-      modelSize: 'small',
+      request: hostParakeetRequest(),
     }),
     (error) => error && error.code === 'TRANSCRIPTION_DELETED',
   );
@@ -306,8 +330,7 @@ test('cancelJobForDelete tombstones unconditionally and blocks admission until c
   await service.clearMeetingDeleteGuard('meeting_missing', result.generation);
   const promise = service.admitMeetingTranscriptionJob({
     meetingId: 'meeting_missing',
-    language: 'en',
-    modelSize: 'small',
+    request: hostParakeetRequest(),
   });
   const secondDelete = await service.cancelJobForDelete('meeting_missing');
   computeQueue.rejectAll(new Error('test teardown'));
@@ -321,8 +344,7 @@ test('admitMeetingTranscriptionJob rejects duplicate in-flight without overwriti
 
   const first = service.admitMeetingTranscriptionJob({
     meetingId: 'meeting_dup',
-    language: 'en',
-    modelSize: 'small',
+    request: hostParakeetRequest(),
     title: 'First',
   });
   assert.equal(getQueueState().jobs[0].title, 'First');
@@ -330,8 +352,7 @@ test('admitMeetingTranscriptionJob rejects duplicate in-flight without overwriti
   assert.throws(
     () => service.admitMeetingTranscriptionJob({
       meetingId: 'meeting_dup',
-      language: 'en',
-      modelSize: 'small',
+      request: hostParakeetRequest(),
       title: 'Second',
     }),
     (error) => error && error.code === 'TRANSCRIPTION_ALREADY_IN_FLIGHT',
@@ -405,8 +426,7 @@ test('cancel queued B persists durable failed and quit/head neither spawns nor o
 
   const jobB = harness.service.admitMeetingTranscriptionJob({
     meetingId: 'meeting_b',
-    language: 'en',
-    modelSize: 'small',
+    request: hostParakeetRequest(),
   });
   assert.equal(harness.getQueueState().jobs[0].status, QUEUE_JOB_STATUSES.queued);
 
@@ -449,7 +469,7 @@ test('cancel queued B persists durable failed and quit/head neither spawns nor o
   assert.equal(
     spawnCommands.filter((args) => args.some((arg) => /whisper|transcrib/i.test(String(arg)))).length,
     0,
-    'quit/head must not spawn a Whisper/transcription process for cancelled B',
+    'quit/head must not spawn a transcription process for cancelled B',
   );
   assert.deepEqual(
     statusUpdates.map((entry) => entry.status).slice(statusesAfterCancel.length),
@@ -476,13 +496,11 @@ test('queued cancel clears inFlight so Retry can re-admit immediately', async ()
 
   const jobA = harness.service.admitMeetingTranscriptionJob({
     meetingId: 'meeting_a',
-    language: 'en',
-    modelSize: 'small',
+    request: hostParakeetRequest(),
   });
   const jobB = harness.service.admitMeetingTranscriptionJob({
     meetingId: 'meeting_b',
-    language: 'en',
-    modelSize: 'small',
+    request: hostParakeetRequest(),
   });
 
   const cancelResult = await handlers['cancel-pending-transcription']({}, { meetingId: 'meeting_b' });
@@ -492,8 +510,7 @@ test('queued cancel clears inFlight so Retry can re-admit immediately', async ()
   // Retry must succeed immediately without waiting for A's FIFO slot.
   const retryPromise = harness.service.admitMeetingTranscriptionJob({
     meetingId: 'meeting_b',
-    language: 'en',
-    modelSize: 'small',
+    request: hostParakeetRequest(),
   });
   assert.equal(
     harness.getQueueState().jobs.find((job) => job.meetingId === 'meeting_b').status,
@@ -523,8 +540,7 @@ test('stale delete clear after recycle cannot drop a newer tombstone', async () 
   assert.throws(
     () => harness.service.admitMeetingTranscriptionJob({
       meetingId: 'meeting_recycle',
-      language: 'en',
-      modelSize: 'small',
+      request: hostParakeetRequest(),
     }),
     (error) => error && error.code === 'TRANSCRIPTION_DELETED',
   );
@@ -539,46 +555,55 @@ test('delete during final AI metadata persistence does not mark Ready', async ()
     releaseMetadata = resolve;
   });
   let metadataStarted = false;
+  const request = hostParakeetRequest();
+  const device = request.adapterId.includes('metal') ? 'metal' : 'cpu';
   const meeting = {
     id: 'meeting_sidecar',
     audioPath: '/tmp/avanevis-test/recordings/meeting_sidecar.opus',
     transcriptPath: '/tmp/avanevis-test/recordings/meeting_sidecar.md',
     duration: 12,
     title: 'Sidecar',
+    transcriptionRequest: { ...request },
   };
 
   const harness = createServiceHarness({
     enqueueAiComputeAction: (action) => action(),
+    // A speaker-ID admission failure makes the job persist diarization
+    // metadata after the transcript commit; pause that write.
+    getGuidedDiarizationStatusForJob: async () => ({ engine: 'speakrs', error: 'Speakrs pack missing.' }),
     updateMeetingAiMetadata: async () => {
       metadataStarted = true;
       await metadataGate;
       return { ...meeting, ai: { diarization: null } };
     },
-    runWallClockComputeAction: async ({ label, action, meetingId }) => {
+    getParakeetStatusForJob: () => ({ status: 'ready', artifactRevision: request.artifactRevision,
+      runtimeLockId: request.runtimeLockId }),
+    probeParakeetRuntime: async () => ({ deviceAvailable: true, device }),
+    runParakeetProcessForJob: async ({ candidatePath }) => ({
+      text: 'hello', segments: [], duration: 12, engine: 'parakeet', device, computeType: 'int8',
+      language: 'en', modelId: request.modelId, boundaryPolicy: request.boundaryPolicy,
+      adapterId: request.adapterId, artifactRevision: request.artifactRevision,
+      runtimeLockId: request.runtimeLockId, output_file: candidatePath,
+    }),
+    commitTranscriptionAttempt: async () => ({ ...meeting, transcriptionStatus: 'completed' }),
+    fs: {
+      ...createMinimalFs(),
+      promises: {
+        ...createMinimalFs().promises,
+        readFile: async () => '# Meeting Transcription\n\n## Transcript\n\nhello',
+      },
+    },
+    runWallClockComputeAction: async ({ label, action }) => {
       if (String(label).startsWith('Meeting lookup')) {
         return meeting;
       }
-      if (String(label).startsWith('Meeting status update')) {
-        return { ...meeting, transcriptionStatus: 'completed' };
-      }
-      if (String(label).includes('Transcription')) {
-        return {
-          duration: 12,
-          segments: [],
-          output_file: meeting.transcriptPath,
-          device: 'cpu',
-          meetingId,
-        };
-      }
-      return action((proc) => proc);
+      return action((proc) => proc, { signal: undefined });
     },
   });
 
   const jobPromise = harness.service.admitMeetingTranscriptionJob({
     meetingId: meeting.id,
-    language: 'en',
-    modelSize: 'small',
-    clearPriorDiarization: true,
+    request,
   });
 
   // Wait until sidecar metadata persistence is paused.
@@ -642,8 +667,7 @@ test('terminateActiveTranscriptionComputeJobs only kills wall-clock jobs for the
 
   const jobPromise = harness.service.admitMeetingTranscriptionJob({
     meetingId: 'meeting_a',
-    language: 'en',
-    modelSize: 'small',
+    request: hostParakeetRequest(),
   });
 
   for (let i = 0; i < 40; i += 1) {
@@ -688,8 +712,7 @@ test('stale clearMeetingDeleteGuard cannot drop a newer delete reservation', asy
   assert.throws(
     () => harness.service.admitMeetingTranscriptionJob({
       meetingId: 'meeting_race',
-      language: 'en',
-      modelSize: 'small',
+      request: hostParakeetRequest(),
     }),
     (error) => error && error.code === 'TRANSCRIPTION_DELETED',
   );
@@ -989,8 +1012,8 @@ test('H-1: an explicit Whisper selection is refused for new work', async () => {
   assert.equal(harness.getQueueState().jobs.length, 0);
 });
 
-test('H-1: without the test seam no job or direct IPC can reach Whisper', async () => {
-  const harness = createServiceHarness({ allowLegacyWhisperJobsForTests: false });
+test('Whisper requests and request-less jobs fail closed; Whisper IPC is gone (H-3)', async () => {
+  const harness = createServiceHarness();
   assert.throws(
     () => harness.service.admitMeetingTranscriptionJob({ meetingId: 'm1', request: legacyWhisperRequest() }),
     (error) => error && error.code === 'WHISPER_RETIRED',
@@ -1000,11 +1023,9 @@ test('H-1: without the test seam no job or direct IPC can reach Whisper', async 
     (error) => error && error.code === 'WHISPER_RETIRED',
   );
   const handlers = registerHandlers(harness);
-  for (const channel of ['transcribe-audio', 'transcribe-audio-with-speakers']) {
-    await assert.rejects(
-      handlers[channel]({}, { audioFile: '/tmp/a.opus', language: 'en', modelSize: 'small' }),
-      (error) => error && error.code === 'WHISPER_RETIRED',
-    );
+  for (const channel of ['transcribe-audio', 'transcribe-audio-with-speakers', 'download-model',
+    'check-model-downloaded', 'cancel-download-model']) {
+    assert.equal(handlers[channel], undefined, `${channel} must not be registered`);
   }
   assert.equal(harness.computeQueue.pendingCount, 0);
   assert.equal(harness.getQueueState().jobs.length, 0);
@@ -1044,49 +1065,6 @@ test('H-1: finalize without an engine persists and enqueues a Parakeet v3 reques
   assert.equal(harness.getQueueState().jobs.length, 1);
   harness.computeQueue.rejectAll(new Error('test teardown'));
   await new Promise((resolve) => setTimeout(resolve, 20));
-});
-
-test('Slice A: transcribe-audio validates raw selection before queueing', async () => {
-  for (const [input, code] of SLICE_A_REJECTIONS) {
-    const harness = createServiceHarness();
-    const handlers = registerHandlers(harness);
-    await assert.rejects(
-      handlers['transcribe-audio']({}, { audioFile: '/tmp/a.opus', ...input }),
-      (error) => error && error.code === code,
-      `transcribe-audio must reject ${JSON.stringify(input)} with ${code}`,
-    );
-    assert.equal(harness.computeQueue.pendingCount, 0, 'rejection must not queue');
-  }
-
-  // Genuinely omitted fields still take safe defaults; present-but-empty rejects.
-  const defaults = createServiceHarness();
-  const defaultHandlers = registerHandlers(defaults);
-  const queued = defaultHandlers['transcribe-audio']({}, { audioFile: '/tmp/a.opus' });
-  assert.equal(defaults.computeQueue.pendingCount, 1);
-  defaults.computeQueue.rejectAll(new Error('test teardown'));
-  await assert.rejects(queued);
-
-  const queuedMedium = createServiceHarness();
-  const mediumHandlers = registerHandlers(queuedMedium);
-  const mediumPromise = mediumHandlers['transcribe-audio'](
-    {}, { audioFile: '/tmp/a.opus', language: 'es', modelSize: 'medium' },
-  );
-  assert.equal(queuedMedium.computeQueue.pendingCount, 1);
-  queuedMedium.computeQueue.rejectAll(new Error('test teardown'));
-  await assert.rejects(mediumPromise);
-});
-
-test('Slice A: transcribe-audio-with-speakers rejects before any setup work', async () => {
-  for (const [input, code] of SLICE_A_REJECTIONS) {
-    const harness = createServiceHarness();
-    const handlers = registerHandlers(harness);
-    await assert.rejects(
-      handlers['transcribe-audio-with-speakers']({}, { audioFile: '/tmp/a.opus', ...input }),
-      (error) => error && error.code === code,
-      `transcribe-audio-with-speakers must reject ${JSON.stringify(input)} with ${code}`,
-    );
-    assert.equal(harness.computeQueue.pendingCount, 0, 'rejection must not queue');
-  }
 });
 
 const SLICE_A_LEGACY_MEETING = {
@@ -1600,109 +1578,6 @@ test('resume queues the exact saved Parakeet identity in an immutable request', 
   assert.equal(harness.getQueueState().jobs[0].status, 'ready');
 });
 
-test('Slice A: legacy resolver returns canonical normalized values', () => {
-  const harness = createServiceHarness();
-  assert.deepEqual(
-    harness.service.resolveLegacyCompatibleSelection({ language: ' FA ', modelSize: ' TINY ' }),
-    { language: 'fa', modelSize: 'tiny' },
-  );
-  assert.deepEqual(
-    harness.service.resolveLegacyCompatibleSelection({ language: 'EN', modelSize: 'LARGE' }),
-    { language: 'en', modelSize: 'large' },
-  );
-  assert.throws(
-    () => harness.service.resolveLegacyCompatibleSelection({ language: 'xx', modelSize: 'small' }),
-    (error) => error && error.code === 'UNSUPPORTED_LANGUAGE',
-  );
-  assert.throws(
-    () => harness.service.resolveLegacyCompatibleSelection({ language: 'en', modelSize: 'xx' }),
-    (error) => error && error.code === 'UNSUPPORTED_MODEL',
-  );
-});
-
-test('model setup IPC serves Small/Medium/Large v3 and canonicalizes the Large alias', async () => {
-  const harness = createServiceHarness();
-  const handlers = registerHandlers(harness);
-  for (const size of ['tiny', 'base', 'large-v2', 'large-v3-turbo']) {
-    await assert.rejects(
-      handlers['check-model-downloaded']({}, size),
-      (error) => error && error.code === 'UNSUPPORTED_MODEL',
-      `check-model-downloaded must reject ${size}`,
-    );
-    await assert.rejects(
-      handlers['download-model']({}, size),
-      (error) => error && error.code === 'UNSUPPORTED_MODEL',
-      `download-model must reject ${size}`,
-    );
-  }
-  const check = await handlers['check-model-downloaded']({}, 'small');
-  assert.equal(check.modelSize, 'small');
-  assert.equal(typeof check.downloaded, 'boolean');
-  for (const size of ['large', 'large-v3']) {
-    const largeCheck = await handlers['check-model-downloaded']({}, size);
-    assert.equal(largeCheck.modelSize, 'large-v3');
-    assert.equal(harness.service.requireSelectableModelSize(size), 'large-v3');
-  }
-});
-
-test('Large aliases share preload admission, parked cancellation and explicit download retry', async () => {
-  const resourceQueue = createParkableComputeQueue();
-  const spawns = [];
-  const harness = createServiceHarness({
-    enqueueGpuResourceAction: (action) => resourceQueue.enqueue(action),
-    spawnTrackedPython: (args, options) => {
-      spawns.push({ args, options });
-      const child = new EventEmitter();
-      child.stdout = new EventEmitter();
-      child.stderr = new EventEmitter();
-      queueMicrotask(() => child.emit('close', 0));
-      return child;
-    },
-  });
-  const handlers = registerHandlers(harness);
-  const parked = handlers['download-model']({}, 'large');
-  const parkedOutcome = parked.then(() => null, (error) => error);
-  await assert.rejects(handlers['download-model']({}, 'large-v3'), /already in progress/);
-  await handlers['cancel-download-model']({});
-  await resourceQueue.flush();
-  assert.match((await parkedOutcome).message, /canceled/);
-  assert.equal(spawns.length, 0);
-  const retry = handlers['download-model']({}, 'large-v3');
-  await resourceQueue.runNext();
-  assert.equal((await retry).success, true);
-  assert.equal(spawns.length, 1);
-  assert.equal(spawns[0].args[spawns[0].args.indexOf('--model') + 1], 'large-v3');
-  assert.ok(spawns[0].args.includes('--preload'));
-  assert.equal(spawns[0].options.env.AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY, undefined);
-  assert.equal(spawns[0].options.env.HF_HUB_OFFLINE, undefined);
-  assert.equal(harness.computeQueue.pendingCount, 0);
-});
-
-test('Large v3 admission and ordinary/guided environments forbid implicit downloads', async () => {
-  const harness = createServiceHarness();
-  assert.equal(harness.service.rejectUnsupportedNewSelection({ language: 'fr', modelSize: 'large-v3' }).modelSize, 'large-v3');
-  for (const size of ['large', 'large-v3']) {
-    const ordinary = harness.service.getTranscriptionRuntimeEnv(size);
-    const guided = harness.service.buildDiarizationChildEnv({ engine: 'speakrs', modelSize: size, includeTranscriptionRuntime: true });
-    assert.equal(ordinary.HF_HUB_OFFLINE, '1');
-    // Speakrs clears ambient HF variables; Whisper's dedicated local-only
-    // flag survives and enforces the same compute boundary in Python.
-    for (const env of [ordinary, guided]) {
-      assert.equal(env.AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY, '1');
-      assert.equal(env.AVANEVIS_TRANSCRIPTION_HF_CACHE_DIR, harness.service.getTranscriptionModelDownloadCheck('large-v3').cacheDir);
-    }
-    const args = harness.service.buildManagedDiarizationGuidedTranscriptionArgs({
-      audioPath: '/tmp/a.opus', outputTranscript: '/tmp/a.md', language: 'fr', modelSize: size, engine: 'speakrs',
-    });
-    assert.equal(args[args.indexOf('--model') + 1], size);
-  }
-  const handlers = registerHandlers(harness);
-  const queued = handlers['transcribe-audio']({}, { audioFile: '/tmp/a.opus', language: 'fr', modelSize: 'large-v3' });
-  assert.equal(harness.computeQueue.pendingCount, 1);
-  harness.computeQueue.rejectAll(new Error('test teardown'));
-  await assert.rejects(queued);
-});
-
 test('Parakeet finalization queues its saved request and commits a candidate through the compute queue', async () => {
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
   const { getAdapterSpec } = require('../../src/main/transcription-engine-catalog');
@@ -1901,22 +1776,18 @@ test('delete during Parakeet result commit cannot publish a Ready queue row', as
   assert.equal(harness.getQueueState().jobs.some((item) => item.meetingId === meeting.id), false);
 });
 
-test('request-based Whisper jobs commit a candidate and retain the prior transcript on failure', async () => {
-  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const request = legacyWhisperRequest();
-
+test('Parakeet jobs commit a candidate and retain the prior transcript on invalid output', async () => {
   async function runAttempt(candidateMarkdown) {
+    const request = hostParakeetRequest();
     const files = new Map([
-      ['/tmp/avanevis-test/recordings/whisper-retry.md', '# Old committed transcript\n'],
+      ['/tmp/avanevis-test/recordings/parakeet-retry.md', '# Old committed transcript\n'],
     ]);
     const meeting = {
-      id: 'whisper-retry',
-      audioPath: '/tmp/avanevis-test/recordings/whisper-retry.opus',
-      transcriptPath: '/tmp/avanevis-test/recordings/whisper-retry.md',
+      id: 'parakeet-retry',
+      audioPath: '/tmp/avanevis-test/recordings/parakeet-retry.opus',
+      transcriptPath: '/tmp/avanevis-test/recordings/parakeet-retry.md',
       transcriptionStatus: 'pending',
       transcriptionRequest: { ...request },
-      language: 'en',
-      model: 'small',
     };
     const commits = [];
     const failedAttempts = [];
@@ -1933,34 +1804,12 @@ test('request-based Whisper jobs commit a candidate and retain the prior transcr
           mkdtemp: async (prefix) => `${prefix}test`,
         },
       },
-      spawnTrackedPython: (args) => {
-        const child = new EventEmitter();
-        child.stdout = new EventEmitter();
-        child.stderr = new EventEmitter();
-        queueMicrotask(() => {
-          if (args[0] === 'meeting_manager') {
-            child.stdout.emit('data', Buffer.from(JSON.stringify(meeting)));
-          } else {
-            const outputPath = args[args.indexOf('--output') + 1];
-            files.set(outputPath, candidateMarkdown);
-            const requestedDevice = args.includes('--device')
-              ? args[args.indexOf('--device') + 1]
-              : 'metal';
-            child.stdout.emit('data', Buffer.from(JSON.stringify({
-              text: 'new transcript',
-              segments: [{ start: 0, end: 1, text: 'new transcript' }],
-              language: 'en', duration: 1,
-              device: requestedDevice === 'auto' ? 'metal' : requestedDevice,
-              computeType: requestedDevice === 'cpu' ? 'int8' : 'float32',
-              output_file: outputPath,
-            })));
-          }
-          child.emit('close', 0);
-        });
-        return child;
-      },
-      appendSpawnJsonStdout: (buffer, data) => `${buffer}${data}`,
-      checkAiAddonSetupStatus: async () => ({ features: { diarization: { status: 'notConfigured' } } }),
+      runWallClockComputeAction: async ({ label, action }) => (
+        String(label).startsWith('Meeting lookup') ? meeting : action((proc) => proc, { signal: undefined })
+      ),
+      ...parakeetChildSeams(request, {
+        writeCandidate: async (candidatePath) => { files.set(candidatePath, candidateMarkdown); },
+      }),
       commitTranscriptionAttempt: async (meetingId, payload) => {
         commits.push({ meetingId, payload });
         return { ...meeting, transcriptPath: payload.candidatePath, transcriptionStatus: 'completed' };
@@ -1971,30 +1820,25 @@ test('request-based Whisper jobs commit a candidate and retain the prior transcr
       },
     });
 
-    const job = harness.service.admitMeetingTranscriptionJob({
-      meetingId: meeting.id, request, language: 'fr', modelSize: 'medium',
-    });
-    const queued = await harness.computeQueue.runNext().then(() => null, (error) => error);
+    const job = harness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
+    await harness.computeQueue.runNext().catch(() => {});
     const outcome = await job.then((value) => ({ value }), (error) => ({ error }));
-    return { files, meeting, commits, failedAttempts, harness, queued, outcome };
+    return { files, meeting, request, commits, failedAttempts, outcome };
   }
 
   const failed = await runAttempt('# Invalid child output\n');
   assert.ok(failed.outcome.error, JSON.stringify(failed.outcome));
-  assert.equal(failed.outcome.error.code, 'TRANSCRIPTION_INVALID_OUTPUT', failed.outcome.error.message);
+  assert.equal(failed.outcome.error.code, 'PARAKEET_INVALID_OUTPUT', failed.outcome.error.message);
   assert.equal(failed.commits.length, 0);
-  assert.equal(failed.failedAttempts[0].attemptId, request.attemptId);
+  assert.equal(failed.failedAttempts[0].attemptId, failed.request.attemptId);
   assert.equal(failed.files.get(failed.meeting.transcriptPath), '# Old committed transcript\n');
 
   const passed = await runAttempt('# Meeting Transcription\n\n## Transcript\n\nnew transcript');
   assert.equal(passed.outcome.error, undefined);
-  assert.equal(passed.queued, null);
   assert.equal(passed.commits.length, 1);
-  assert.equal(passed.commits[0].payload.candidatePath,
-    path.join('/tmp/avanevis-test/recordings', `whisper-retry.transcript-${request.attemptId}.md`));
-  assert.equal(passed.commits[0].payload.result.engine, 'whisper');
-  assert.equal(passed.commits[0].payload.result.attemptId, request.attemptId);
-  assert.equal(passed.files.get(passed.meeting.transcriptPath), '# Old committed transcript\n');
+  assert.equal(passed.commits[0].payload.attemptId, passed.request.attemptId);
+  assert.match(passed.commits[0].payload.candidatePath, /parakeet-retry\.transcript-.+\.md$/);
+  assert.equal(passed.commits[0].payload.result.engine, 'parakeet');
 });
 
 test('a failed Parakeet allocation attempt persists actionable retry guidance without committing output', async () => {
@@ -2141,11 +1985,10 @@ test('successful guided Parakeet retry binds its replacement speaker text to com
   assert.equal(result.meeting.ai.diarization.status, 'completed');
 });
 
-test('runMeetingTranscriptionJob writes captionsCandidatePath and passes it to commitTranscriptionAttempt', async (t) => {
+test('Parakeet job writes captionsCandidatePath and passes it to commitTranscriptionAttempt', async (t) => {
   const fs = require('node:fs');
   const crypto = require('node:crypto');
-  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const request = legacyWhisperRequest();
+  const request = hostParakeetRequest();
 
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-captions-commit-'));
   const recordingsDir = path.join(rootDir, 'recordings');
@@ -2164,8 +2007,6 @@ test('runMeetingTranscriptionJob writes captionsCandidatePath and passes it to c
     transcriptPath,
     transcriptionStatus: 'pending',
     transcriptionRequest: { ...request },
-    language: 'en',
-    model: 'small',
   };
 
   const commits = [];
@@ -2173,49 +2014,24 @@ test('runMeetingTranscriptionJob writes captionsCandidatePath and passes it to c
     app: { getPath: () => rootDir, isPackaged: false },
     getRecordingsDir: () => recordingsDir,
     fs,
-    spawnTrackedPython: (args) => {
-      const child = new EventEmitter();
-      child.stdout = new EventEmitter();
-      child.stderr = new EventEmitter();
-      queueMicrotask(() => {
-        if (args[0] === 'meeting_manager') {
-          child.stdout.emit('data', Buffer.from(JSON.stringify(meeting)));
-        } else {
-          const outputPath = args[args.indexOf('--output') + 1];
-          fs.writeFileSync(outputPath, candidateMarkdown, 'utf8');
-          const requestedDevice = args.includes('--device')
-            ? args[args.indexOf('--device') + 1]
-            : 'cpu';
-          child.stdout.emit('data', Buffer.from(JSON.stringify({
-            text: 'Hello captions',
-            segments: [{ start: 0, end: 1.5, text: 'Hello captions' }],
-            captionCues: [{ startMs: 0, endMs: 1500, text: 'Hello captions' }],
-            captionTimingPrecision: 'word',
-            language: 'en',
-            duration: 1.5,
-            device: requestedDevice === 'auto' ? 'cpu' : requestedDevice,
-            computeType: 'int8',
-            output_file: outputPath,
-          })));
-        }
-        child.emit('close', 0);
-      });
-      return child;
-    },
-    appendSpawnJsonStdout: (buffer, data) => `${buffer}${data}`,
-    checkAiAddonSetupStatus: async () => ({ features: { diarization: { status: 'notConfigured' } } }),
+    runWallClockComputeAction: async ({ label, action }) => (
+      String(label).startsWith('Meeting lookup') ? meeting : action((proc) => proc, { signal: undefined })
+    ),
+    ...parakeetChildSeams(request, {
+      writeCandidate: async (candidatePath) => fs.writeFileSync(candidatePath, candidateMarkdown, 'utf8'),
+      result: {
+        text: 'Hello captions',
+        captionCues: [{ startMs: 0, endMs: 1500, text: 'Hello captions' }],
+        captionTimingPrecision: 'word',
+      },
+    }),
     commitTranscriptionAttempt: async (meetingId, payload) => {
       commits.push({ meetingId, payload });
       return { ...meeting, transcriptPath: payload.candidatePath, transcriptionStatus: 'completed' };
     },
   });
 
-  const job = harness.service.admitMeetingTranscriptionJob({
-    meetingId: meeting.id,
-    request,
-    language: 'en',
-    modelSize: 'small',
-  });
+  const job = harness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
   await harness.computeQueue.runNext();
   await job;
 
@@ -2229,15 +2045,15 @@ test('runMeetingTranscriptionJob writes captionsCandidatePath and passes it to c
     .update(candidateMarkdown.replace(/\r\n/g, '\n'), 'utf8')
     .digest('hex')}`;
   assert.equal(sidecar.schemaVersion, 1);
+  assert.equal(sidecar.engine, 'parakeet');
   assert.equal(sidecar.sourceTranscriptHash, expectedHash);
   assert.equal(sidecar.timingPrecision, 'word');
   assert.deepEqual(sidecar.cues, [{ startMs: 0, endMs: 1500, text: 'Hello captions' }]);
 });
 
-test('runMeetingTranscriptionJob cleans up attempt captions candidate when commit fails', async (t) => {
+test('Parakeet job cleans up attempt captions candidate when commit fails', async (t) => {
   const fs = require('node:fs');
-  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const request = legacyWhisperRequest();
+  const request = hostParakeetRequest();
 
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-captions-cleanup-'));
   const recordingsDir = path.join(rootDir, 'recordings');
@@ -2255,8 +2071,6 @@ test('runMeetingTranscriptionJob cleans up attempt captions candidate when commi
     transcriptPath,
     transcriptionStatus: 'pending',
     transcriptionRequest: { ...request },
-    language: 'en',
-    model: 'small',
   };
 
   let observedCandidateBeforeFailure = null;
@@ -2265,36 +2079,14 @@ test('runMeetingTranscriptionJob cleans up attempt captions candidate when commi
     app: { getPath: () => rootDir, isPackaged: false },
     getRecordingsDir: () => recordingsDir,
     fs,
-    spawnTrackedPython: (args) => {
-      const child = new EventEmitter();
-      child.stdout = new EventEmitter();
-      child.stderr = new EventEmitter();
-      queueMicrotask(() => {
-        if (args[0] === 'meeting_manager') {
-          child.stdout.emit('data', Buffer.from(JSON.stringify(meeting)));
-        } else {
-          const outputPath = args[args.indexOf('--output') + 1];
-          fs.writeFileSync(outputPath, '# Meeting Transcription\n\n## Transcript\n\nCandidate text\n', 'utf8');
-          const requestedDevice = args.includes('--device')
-            ? args[args.indexOf('--device') + 1]
-            : 'cpu';
-          child.stdout.emit('data', Buffer.from(JSON.stringify({
-            text: 'Candidate text',
-            segments: [{ start: 0, end: 1, text: 'Candidate text' }],
-            captionCues: [{ startMs: 0, endMs: 1000, text: 'Candidate text' }],
-            language: 'en',
-            duration: 1,
-            device: requestedDevice === 'auto' ? 'cpu' : requestedDevice,
-            computeType: 'int8',
-            output_file: outputPath,
-          })));
-        }
-        child.emit('close', 0);
-      });
-      return child;
-    },
-    appendSpawnJsonStdout: (buffer, data) => `${buffer}${data}`,
-    checkAiAddonSetupStatus: async () => ({ features: { diarization: { status: 'notConfigured' } } }),
+    runWallClockComputeAction: async ({ label, action }) => (
+      String(label).startsWith('Meeting lookup') ? meeting : action((proc) => proc, { signal: undefined })
+    ),
+    ...parakeetChildSeams(request, {
+      writeCandidate: async (candidatePath) => fs.writeFileSync(
+        candidatePath, '# Meeting Transcription\n\n## Transcript\n\nCandidate text\n', 'utf8'),
+      result: { captionCues: [{ startMs: 0, endMs: 1000, text: 'Candidate text' }] },
+    }),
     commitTranscriptionAttempt: async (_meetingId, payload) => {
       observedCandidateBeforeFailure = payload.captionsCandidatePath;
       existedDuringCommit = Boolean(
@@ -2305,312 +2097,11 @@ test('runMeetingTranscriptionJob cleans up attempt captions candidate when commi
     failTranscriptionAttempt: async () => {},
   });
 
-  const job = harness.service.admitMeetingTranscriptionJob({
-    meetingId: meeting.id,
-    request,
-    language: 'en',
-    modelSize: 'small',
-  });
-  await assert.rejects(harness.computeQueue.runNext(), /simulated commit failure/);
+  const job = harness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
+  await harness.computeQueue.runNext().catch(() => {});
   await assert.rejects(job, /simulated commit failure/);
 
   assert.ok(observedCandidateBeforeFailure);
   assert.equal(existedDuringCommit, true);
   assert.equal(fs.existsSync(observedCandidateBeforeFailure), false);
-});
-
-test('cancelled guided transcription does not resurrect removed queue job or spawn fallback', async () => {
-  const fs = require('node:fs');
-  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const request = legacyWhisperRequest();
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-guided-cancel-'));
-  const audioFile = path.join(tmpDir, 'meeting.opus');
-  const transcriptPath = path.join(tmpDir, 'meeting.md');
-  fs.writeFileSync(audioFile, 'audio');
-  const meeting = {
-    id: 'meeting_guided_cancel',
-    audioPath: audioFile,
-    transcriptPath,
-    transcriptionStatus: 'pending',
-    transcriptionRequest: { ...request },
-    title: 'Guided Cancel Test',
-  };
-
-  let spawnedFallback = false;
-  let guidedChild = null;
-  let resolveGuidedStarted = null;
-  const guidedStarted = new Promise((resolve) => {
-    resolveGuidedStarted = resolve;
-  });
-
-  const realQueue = createAsyncActionQueue();
-  let harness;
-  try {
-    harness = createServiceHarness({
-      fs,
-      app: { getPath: () => tmpDir, isPackaged: false },
-      getRecordingsDir: () => tmpDir,
-      enqueueAiComputeAction: (action) => realQueue.enqueue(action),
-      runWallClockComputeAction: (options) => runWallClockComputeAction({ ...options, timeoutMs: 1_000 }),
-      terminateProcessBestEffort: async (proc) => {
-        if (proc && typeof proc.kill === 'function') {
-          proc.kill();
-        }
-      },
-      getCachedCudaStatus: () => ({
-        statusCode: 'ready',
-        installed: true,
-        deviceAvailable: true,
-        runtimeLoadable: true,
-        missingLibraries: [],
-        matchedProfile: 'cuda12',
-        libraryDirs: ['/tmp/cuda'],
-        windowsCudaDir: tmpDir,
-      }),
-      resolveCudaStatusForTranscription: async () => ({
-        statusCode: 'ready',
-        installed: true,
-        deviceAvailable: true,
-        runtimeLoadable: true,
-        missingLibraries: [],
-        matchedProfile: 'cuda12',
-        libraryDirs: ['/tmp/cuda'],
-        windowsCudaDir: tmpDir,
-      }),
-      checkAiAddonSetupStatus: async () => ({
-        features: {
-          diarization: {
-            status: 'ready',
-            setupComplete: true,
-            engine: 'speakrs',
-            modelId: 'speakrs-community1-vbx',
-            modelRef: 'speakrs-community1-vbx',
-            requiredDevice: 'cuda',
-          },
-        },
-      }),
-      spawnTrackedPython: (args) => {
-        const child = new EventEmitter();
-        child.stdout = new EventEmitter();
-        child.stderr = new EventEmitter();
-        child.kill = () => {
-          queueMicrotask(() => {
-            child.stderr.emit('data', Buffer.from('terminated by cancel\n'));
-            child.emit('close', 1);
-          });
-        };
-        if (args[0] === 'meeting_manager') {
-          queueMicrotask(() => {
-            child.stdout.emit('data', Buffer.from(JSON.stringify(meeting)));
-            child.emit('close', 0);
-          });
-        } else if (args.includes('diarization.guided_transcription')) {
-          guidedChild = child;
-          resolveGuidedStarted();
-        } else {
-          spawnedFallback = true;
-          queueMicrotask(() => child.emit('close', 1));
-        }
-        return child;
-      },
-    });
-
-    const jobPromise = harness.service.admitMeetingTranscriptionJob({
-      meetingId: meeting.id,
-      language: 'en',
-      modelSize: 'small',
-      request,
-    });
-
-    await guidedStarted;
-    assert.ok(guidedChild);
-    await harness.service.cancelJobForDelete(meeting.id);
-    await assert.rejects(jobPromise, /cancelled|deleted|terminated/i);
-    await new Promise((resolve) => setTimeout(resolve, 25));
-
-    const queueSnapshot = harness.service.getTranscriptionQueueStatePayload();
-    assert.equal(queueSnapshot.jobs.some((job) => job.meetingId === meeting.id), false);
-    assert.equal(spawnedFallback, false);
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-});
-
-test('missing Whisper cache under AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY classifies to WHISPER_MODEL_NOT_DOWNLOADED without downloading', async () => {
-  const fs = require('node:fs');
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-whisper-missing-'));
-  try {
-    const audioPath = path.join(tmpDir, 'recordings', 'missing-model.opus');
-    fs.mkdirSync(path.dirname(audioPath), { recursive: true });
-    fs.writeFileSync(audioPath, 'audio');
-    const seenEnvs = [];
-    const immediateQueue = createAsyncActionQueue();
-    const harness = createServiceHarness({
-      os: { ...os, homedir: () => tmpDir },
-      enqueueAiComputeAction: (action) => immediateQueue.enqueue(action),
-      spawnTrackedPython: (_args, options) => {
-        seenEnvs.push(options.env);
-        const child = new EventEmitter();
-        child.stdout = new EventEmitter();
-        child.stderr = new EventEmitter();
-        queueMicrotask(() => {
-          child.stderr.emit('data', Buffer.from(
-            'huggingface_hub.errors.LocalEntryNotFoundError: An error happened while trying to locate the files on the Hub and we cannot find the requested files in the local cache.\n',
-          ));
-          child.emit('close', 1);
-        });
-        return child;
-      },
-    });
-    const handlers = registerHandlers(harness);
-    await assert.rejects(
-      handlers['transcribe-audio']({}, {
-        audioFile: audioPath,
-        language: 'en',
-        modelSize: 'small',
-      }),
-      (error) => (
-        error
-        && error.code === 'WHISPER_MODEL_NOT_DOWNLOADED'
-        && /Whisper small model is not downloaded\. Download it in Settings/i.test(error.message)
-      ),
-    );
-    assert.equal(seenEnvs.length, 1);
-    assert.equal(seenEnvs[0].AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY, '1');
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-});
-
-test('missing Whisper cache during guided transcription classifies WHISPER_MODEL_NOT_DOWNLOADED and does not fall back to standard transcription', async () => {
-  const fs = require('node:fs');
-  const { runGuidedTranscriptionProcess } = require('../../src/main-process/transcription-runtime-helpers');
-  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-
-  // 1. Direct helper check
-  const directChild = new EventEmitter();
-  directChild.stdout = new EventEmitter();
-  directChild.stderr = new EventEmitter();
-  directChild.stdin = new EventEmitter();
-  directChild.stdin.end = () => {};
-  const directPromise = runGuidedTranscriptionProcess({
-    spawnProcess: () => directChild,
-    args: ['-m', 'diarization.guided_transcription'],
-    cwd: os.tmpdir(),
-    env: {},
-    finalTranscriptPath: path.join(os.tmpdir(), 'final.md'),
-    tempTranscriptPath: path.join(os.tmpdir(), 'temp.md'),
-    modelSize: 'medium',
-    fsPromises: { rm: async () => {} },
-    isModelCached: () => false,
-  });
-  queueMicrotask(() => {
-    directChild.stderr.emit('data', Buffer.from(
-      'ERROR: Whisper model cache is incomplete. Download the selected model in Settings, then retry transcription.\n',
-    ));
-    directChild.emit('close', 1);
-  });
-  await assert.rejects(directPromise, (err) => err && err.code === 'WHISPER_MODEL_NOT_DOWNLOADED');
-
-  // 2. Full job check: guided transcription fails with missing cache -> must NOT spawn normal fallback
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-guided-missing-cache-'));
-  try {
-    const audioFile = path.join(tmpDir, 'meeting.opus');
-    const transcriptPath = path.join(tmpDir, 'meeting.md');
-    fs.writeFileSync(audioFile, 'audio');
-    const request = legacyWhisperRequest();
-    const meeting = {
-      id: 'meeting_guided_missing',
-      audioPath: audioFile,
-      transcriptPath,
-      transcriptionStatus: 'pending',
-      transcriptionRequest: { ...request },
-      title: 'Guided Missing Cache Test',
-    };
-
-    let spawnedGuided = false;
-    let spawnedStandardFallback = false;
-    const progressMessages = [];
-    const failedUpdates = [];
-    const immediateQueue = createAsyncActionQueue();
-    const harness = createServiceHarness({
-      fs,
-      os: { ...os, homedir: () => tmpDir },
-      app: { getPath: () => tmpDir, isPackaged: false },
-      getRecordingsDir: () => tmpDir,
-      enqueueAiComputeAction: (action) => immediateQueue.enqueue(action),
-      getCachedCudaStatus: () => ({
-        statusCode: 'ready', installed: true, deviceAvailable: true,
-        runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda12',
-        libraryDirs: ['/tmp/cuda'], windowsCudaDir: tmpDir,
-      }),
-      resolveCudaStatusForTranscription: async () => ({
-        statusCode: 'ready', installed: true, deviceAvailable: true,
-        runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda12',
-        libraryDirs: ['/tmp/cuda'], windowsCudaDir: tmpDir,
-      }),
-      sendToRenderer: (channel, payload) => {
-        if (channel === 'transcription-progress') progressMessages.push(String(payload));
-      },
-      failTranscriptionAttempt: async (_meetingId, attemptId, errorMessage) => {
-        failedUpdates.push({ attemptId, errorMessage });
-      },
-      checkAiAddonSetupStatus: async () => ({
-        features: {
-          diarization: {
-            status: 'ready',
-            setupComplete: true,
-            engine: 'speakrs',
-            modelId: 'speakrs-community1-vbx',
-            modelRef: 'speakrs-community1-vbx',
-            requiredDevice: 'cuda',
-          },
-        },
-      }),
-      spawnTrackedPython: (args) => {
-        const child = new EventEmitter();
-        child.stdout = new EventEmitter();
-        child.stderr = new EventEmitter();
-        child.stdin = new EventEmitter();
-        child.stdin.end = () => {};
-        queueMicrotask(() => {
-          if (args[0] === 'meeting_manager') {
-            child.stdout.emit('data', Buffer.from(JSON.stringify(meeting)));
-            child.emit('close', 0);
-          } else if (args.includes('diarization.guided_transcription')) {
-            spawnedGuided = true;
-            child.stderr.emit('data', Buffer.from(
-              'ERROR: Whisper model cache is incomplete. Download the selected model in Settings, then retry transcription.\n',
-            ));
-            child.emit('close', 1);
-          } else {
-            spawnedStandardFallback = true;
-            child.emit('close', 1);
-          }
-        });
-        return child;
-      },
-    });
-
-    await assert.rejects(
-      harness.service.admitMeetingTranscriptionJob({
-        meetingId: meeting.id,
-        language: 'en',
-        modelSize: 'small',
-        request,
-      }),
-      (err) => err && err.code === 'WHISPER_MODEL_NOT_DOWNLOADED',
-    );
-
-    assert.equal(spawnedGuided, true);
-    assert.equal(spawnedStandardFallback, false);
-    assert.equal(
-      progressMessages.some((msg) => /retrying with standard transcription/i.test(msg)),
-      false,
-    );
-    assert.equal(failedUpdates.length, 1);
-    assert.equal(failedUpdates[0].errorMessage, 'WHISPER_MODEL_NOT_DOWNLOADED');
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
 });

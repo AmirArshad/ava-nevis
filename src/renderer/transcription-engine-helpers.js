@@ -76,11 +76,11 @@
       };
     }
 
-    function normalizeTranscriptionEnginePreferences(savedSettings = {}, policy = null) {
+    function normalizeTranscriptionEnginePreferences(savedSettings = {}) {
       const settings = savedSettings && typeof savedSettings === 'object' ? savedSettings : {};
-      const migrated = policy && typeof policy.migrateEnginePreferences === 'function'
-        ? policy.migrateEnginePreferences(settings)
-        : fallbackMigration(settings);
+      // Legacy Whisper fields stay readable in saved settings; they no longer
+      // select an engine or a model (Whisper was removed in H-3).
+      const migrated = fallbackMigration(settings);
       const whisperSource = settings.whisper && typeof settings.whisper === 'object'
         ? settings.whisper
         : settings;
@@ -94,8 +94,8 @@
         activeEngine: ACTIVE_ENGINE,
         transcriptionLanguage: languagePreference.language,
         whisper: {
-          // Keep a retired value durable so policy can keep requiring a choice
-          // after restart instead of treating an empty saved value as a fresh default.
+          // Keep a retired value durable instead of treating an empty saved
+          // value as a fresh default.
           language: migrated.requiresChoice && rawLanguage
             ? rawLanguage
             : (migrated.whisper?.language == null ? 'en' : migrated.whisper.language),

@@ -254,10 +254,10 @@ test('Linux CUDA probe reports unavailable and does not advertise install', () =
   assert.deepEqual(linux.supportedProfiles, []);
   assert.equal(linux.recommendedInstallProfile, null);
   assert.match(linux.error, /not available on Linux in this version/);
-  assert.match(linux.error, /CPU faster-whisper/);
+  assert.match(linux.error, /Parakeet v3 CPU runtime/);
   assert.equal(
     getUnsupportedPlatformCudaProbeError('linux'),
-    'CUDA is not available on Linux in this version. Transcription uses the CPU faster-whisper runtime.',
+    'CUDA is not available on Linux in this version. Transcription uses the bundled Parakeet v3 CPU runtime.',
   );
   assert.match(getUnsupportedPlatformCudaProbeError('darwin'), /only supported on Windows/);
 });

@@ -12,14 +12,11 @@ const {
 
 const {
   AI_COMPUTE_TIMEOUT_MS,
-  getTranscriptionComputeTimeoutMs,
   formatComputeTimeoutLabel,
 } = require('../../src/main-process-helpers');
 
 /** Handlers that MUST run on aiComputeActionQueue (AGENTS.md). */
 const COMPUTE_QUEUE_HANDLERS = [
-  'transcribe-audio',
-  'transcribe-audio-with-speakers',
   'diarize-transcript',
   'generate-summary',
   'ask-history',
@@ -27,7 +24,6 @@ const COMPUTE_QUEUE_HANDLERS = [
 
 /** Handlers / setup paths that must NOT enqueue on the compute queue. */
 const NON_COMPUTE_QUEUE_HANDLERS = [
-  'download-model',
   'setup-diarization',
   'setup-summary-model',
 ];
@@ -46,7 +42,7 @@ test('compute-queue handlers enqueue via enqueueAiComputeAction', () => {
   }
 });
 
-test('download-model and AI add-on setup handlers stay off the compute queue', () => {
+test('AI add-on setup handlers stay off the compute queue and Whisper model IPC is gone (H-3)', () => {
   const combined = readCombinedMainProcessSource();
 
   for (const channel of NON_COMPUTE_QUEUE_HANDLERS) {
@@ -59,44 +55,15 @@ test('download-model and AI add-on setup handlers stay off the compute queue', (
     );
   }
 
-  const downloadModelSource = extractIpcHandlerSource(combined, 'download-model');
-  assert.ok(
-    !/MODEL_DOWNLOAD_COMPUTE_BUSY/.test(downloadModelSource),
-    'download-model admits between jobs via gpuResourceActionQueue (Phase 2; no fail-fast busy reject)',
-  );
-  assert.ok(
-    !/waitForAiComputeQueueIdle/.test(downloadModelSource),
-    'download-model must not use the 15-minute compute idle wait',
-  );
   const summarySetupSource = extractIpcHandlerSource(combined, 'setup-summary-model');
   assert.ok(
     !/enqueueGpuResourceAction/.test(summarySetupSource),
     'summary runtime/model setup must stay on aiAddonActionQueue without holding the GPU resource queue',
   );
-  assert.match(
-    downloadModelSource,
-    /enqueueGpuResourceAction/,
-    'download-model must serialize on gpuResourceActionQueue between transcription jobs',
-  );
-  assert.match(
-    downloadModelSource,
-    /python\.on\(['"]error['"]/,
-    'download-model must reject on spawn/process error',
-  );
-  assert.match(
-    downloadModelSource,
-    /isTranscriptionModelCached/,
-    'download-model must re-check cache completeness before treating non-zero exit as success',
-  );
-  assert.match(
-    downloadModelSource,
-    /buildWhisperPreloadArgs/,
-    'download-model must use buildWhisperPreloadArgs so Linux preload stays CPU',
-  );
-  assert.ok(
-    extractIpcHandlerSource(combined, 'cancel-download-model'),
-    'cancel-download-model IPC must exist',
-  );
+  for (const channel of ['download-model', 'cancel-download-model', 'check-model-downloaded',
+    'transcribe-audio', 'transcribe-audio-with-speakers']) {
+    assert.equal(extractIpcHandlerSource(combined, channel), null, `${channel} IPC must be removed with Whisper`);
+  }
 });
 
 test('retry-transcription and finalize-recording-transcription enqueue via shared meeting job', () => {
@@ -111,48 +78,45 @@ test('retry-transcription and finalize-recording-transcription enqueue via share
   // function body, not merely somewhere later in the combined source.
   const admitSource = extractTopLevelFunctionSource(combined, 'admitMeetingTranscriptionJob');
   assert.ok(admitSource, 'missing admitMeetingTranscriptionJob function');
-  assert.match(admitSource, /runMeetingTranscriptionJob/);
+  assert.match(admitSource, /runParakeetMeetingJob/);
   assert.match(admitSource, /inFlightJobsByMeetingId/);
-  const jobSource = extractTopLevelFunctionSource(combined, 'runMeetingTranscriptionJob');
-  assert.ok(jobSource, 'missing runMeetingTranscriptionJob function');
+  assert.doesNotMatch(admitSource, /runMeetingTranscriptionJob/);
+  const jobSource = extractTopLevelFunctionSource(combined, 'runParakeetMeetingJob');
+  assert.ok(jobSource, 'missing runParakeetMeetingJob function');
   assert.equal(
     handlerEnqueuesComputeAction(jobSource),
     true,
-    'runMeetingTranscriptionJob must enqueue on the compute queue',
+    'runParakeetMeetingJob must enqueue on the compute queue',
   );
 });
 
-test('AI_COMPUTE_TIMEOUT_MS pins diarization, guided transcription, summary, meeting preflight, model-download idle wait, GPU idle wait, and addon validation', () => {
+test('AI_COMPUTE_TIMEOUT_MS pins diarization, Parakeet, summary, meeting preflight, GPU idle wait, and addon validation', () => {
   assert.equal(AI_COMPUTE_TIMEOUT_MS.diarization, 30 * 60 * 1000);
-  assert.equal(AI_COMPUTE_TIMEOUT_MS.guidedTranscription, 120 * 60 * 1000);
+  assert.equal(AI_COMPUTE_TIMEOUT_MS.parakeetTranscription, 60 * 60 * 1000);
+  assert.equal(AI_COMPUTE_TIMEOUT_MS.guidedParakeetTranscription, 90 * 60 * 1000);
+  assert.equal('guidedTranscription' in AI_COMPUTE_TIMEOUT_MS, false);
+  assert.equal('modelDownload' in AI_COMPUTE_TIMEOUT_MS, false);
   assert.equal(AI_COMPUTE_TIMEOUT_MS.summary, 90 * 60 * 1000);
   assert.equal(AI_COMPUTE_TIMEOUT_MS.historyQa, 10 * 60 * 1000);
   assert.equal(AI_COMPUTE_TIMEOUT_MS.meetingPreflight, 60 * 1000);
-  assert.equal(AI_COMPUTE_TIMEOUT_MS.modelDownloadIdleWait, 15 * 60 * 1000);
-  assert.equal(AI_COMPUTE_TIMEOUT_MS.modelDownload, 30 * 60 * 1000);
   assert.equal(AI_COMPUTE_TIMEOUT_MS.gpuRuntimeComputeIdleWait, 15 * 60 * 1000);
   assert.equal(AI_COMPUTE_TIMEOUT_MS.addonValidation, 15 * 60 * 1000);
   assert.equal(AI_COMPUTE_TIMEOUT_MS.wallClockSettleGraceMs, 30 * 1000);
 });
 
-test('getTranscriptionComputeTimeoutMs scales within the documented 30–120 minute band', () => {
-  const small = getTranscriptionComputeTimeoutMs('small');
-  const large = getTranscriptionComputeTimeoutMs('large-v3');
-  assert.ok(small >= 30 * 60 * 1000);
-  assert.ok(small <= 120 * 60 * 1000);
-  assert.ok(large >= small);
-  assert.ok(large <= 120 * 60 * 1000);
-  assert.match(formatComputeTimeoutLabel(small), /minute/);
+test('formatComputeTimeoutLabel renders the Parakeet budgets in minutes', () => {
+  assert.equal(formatComputeTimeoutLabel(AI_COMPUTE_TIMEOUT_MS.parakeetTranscription), '60 minutes');
+  assert.equal(formatComputeTimeoutLabel(AI_COMPUTE_TIMEOUT_MS.guidedParakeetTranscription), '90 minutes');
 });
 
-test('addon validation and guided transcription wall-clock wrappers appear in source', () => {
+test('addon validation and guided Parakeet wall-clock wrappers appear in source', () => {
   const combined = readCombinedMainProcessSource();
   const diarizationValidate = extractIpcHandlerSource(combined, 'validate-diarization-setup')
     || combined;
   assert.match(combined, /addonValidation/);
   assert.match(combined, /Speaker identification validation/);
   assert.match(combined, /Summary model validation/);
-  assert.match(combined, /getGuidedTranscriptionComputeTimeoutMs/);
+  assert.match(combined, /guidedParakeetTranscription/);
   // GPU/preload serialize on gpuResourceActionQueue between jobs (Phase 2).
   // Busy fail-fast codes remain in renderer helpers for older error surfaces.
   assert.match(combined, /enqueueGpuResourceAction/);
@@ -161,7 +125,7 @@ test('addon validation and guided transcription wall-clock wrappers appear in so
 
 test('GPU-exclusive compute does not wait on a runtime action while holding the resource queue', () => {
   const combined = readCombinedMainProcessSource();
-  for (const channel of ['transcribe-audio', 'transcribe-audio-with-speakers', 'diarize-transcript']) {
+  for (const channel of ['diarize-transcript']) {
     const handler = extractIpcHandlerSource(combined, channel);
     assert.ok(handler, `missing ${channel} handler`);
     assert.doesNotMatch(
@@ -171,11 +135,11 @@ test('GPU-exclusive compute does not wait on a runtime action while holding the 
     );
   }
 
-  const meetingJob = extractTopLevelFunctionSource(combined, 'runMeetingTranscriptionJob');
+  const meetingJob = extractTopLevelFunctionSource(combined, 'runParakeetMeetingJob');
   assert.doesNotMatch(meetingJob, /waitForGpuRuntimeBeforeCompute/);
 });
 
-test('post-refactor GPU resource gate covers compute, preload, and GPU runtime actions', () => {
+test('post-refactor GPU resource gate covers compute and GPU runtime actions', () => {
   const combined = readCombinedMainProcessSource();
   assert.match(
     combined,
@@ -183,12 +147,6 @@ test('post-refactor GPU resource gate covers compute, preload, and GPU runtime a
     'compute admission must share the GPU resource queue',
   );
 
-  const downloadModel = extractIpcHandlerSource(combined, 'download-model');
-  assert.match(
-    downloadModel,
-    /enqueueGpuResourceAction/,
-    'Whisper preload must share the GPU resource queue',
-  );
   assert.match(
     combined,
     /gpuRuntimeActionPromise\s*=\s*enqueueGpuResourceAction/,
@@ -196,11 +154,9 @@ test('post-refactor GPU resource gate covers compute, preload, and GPU runtime a
   );
 });
 
-test('parked preload and GPU runtime actions re-check quit at resource admission', () => {
+test('parked GPU runtime actions re-check quit at resource admission', () => {
   const combined = readCombinedMainProcessSource();
-  const downloadModel = extractIpcHandlerSource(combined, 'download-model');
   const runGpuRuntimeAction = extractTopLevelFunctionSource(combined, 'runGpuRuntimeAction');
-  assert.match(downloadModel, /isQuitCommitted\(\)/);
   assert.match(runGpuRuntimeAction, /isQuitCommitted\(\)/);
   assert.match(combined, /gpuResourceActionQueue\.drain\(\)/);
 });

@@ -98,15 +98,12 @@ function createLinuxTranscriptionService(overrides = {}) {
     getDiarizationDependencyEnv: () => ({}),
     getDiarizationCacheEnv: () => ({}),
     getDiarizationDependencySitePackagesPath: () => null,
-    requireAllowedModelSize: (value) => value || 'small',
     collectPythonProcessOutput: () => ({
       getStdout: () => '',
       getStderr: () => '',
       assertStdoutWithinLimit() {},
     }),
     sendToRenderer() {},
-    sendRedactedProgress() {},
-    flushRedactedProgress() {},
     appendSpawnLogBuffer: (buffer, chunk) => `${buffer}${chunk}`,
     appendSpawnJsonStdout: (buffer, data) => `${buffer}${data}`,
     assertTrustedRendererSender() {},
@@ -118,15 +115,12 @@ function createLinuxTranscriptionService(overrides = {}) {
     summarizeDiarizationError: (value) => value,
     sanitizeTranscriptionError: (value) => value,
     buildTranscriptionPlaceholderMarkdown: () => '# pending\n',
-    formatDurationForTranscript: () => '0:00',
     listMeetings: async () => [],
     isQuitCommitted: () => false,
     getActiveWallClockComputeJobs: () => [],
     waitForGpuRuntimeIdle: async () => {},
     hasInFlightGpuRuntimeAction: () => false,
     resolveCudaStatusForTranscription: async () => readyLinuxCudaStatus(),
-    // Whisper-runner tests until H-3 removes Whisper.
-    allowLegacyWhisperJobsForTests: true,
     ...overrides,
     spawnTrackedPython: (args, options) => {
       spawnCalls.push({ args, env: options && options.env });
@@ -259,185 +253,56 @@ test('Linux pyannote selection stays silently unavailable instead of erroring ev
   });
 });
 
-const ADMISSION_ARGS = {
-  audioFile: '/tmp/avanevis-test/recordings/meeting.opus',
-  language: 'en',
-  modelSize: 'small',
-};
+function linuxParakeetRequest() {
+  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+  return resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
+    platform: 'linux', arch: 'x64', osRelease: '',
+  }).request;
+}
 
-test('Linux CUDA admission stays on CPU when the admission resolver is missing', async () => {
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    const { service, spawnCalls } = createLinuxTranscriptionService({
-      resolveCudaStatusForTranscription: null,
-      spawnTrackedPython: () => createFakeProcess({
-        stdoutText: transcriptionJson({ device: 'cpu', computeType: 'int8' }),
-        exitCode: 0,
-      }),
-    });
-    const result = await service.runNormalTranscriptionWithCudaFallback(ADMISSION_ARGS);
-    assert.equal(result.transcriptionDevice, 'cpu');
-    assert.ok(spawnCalls[0].args.includes('cpu'));
-    assert.equal(spawnCalls[0].args.includes('cuda'), false);
-  });
-});
-
-test('Linux CUDA admission stays on CPU when no managed runtime is installed', async () => {
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    const { service, spawnCalls } = createLinuxTranscriptionService({
-      resolveCudaStatusForTranscription: async () => null,
-      spawnTrackedPython: () => createFakeProcess({
-        stdoutText: transcriptionJson({ device: 'cpu', computeType: 'int8' }),
-        exitCode: 0,
-      }),
-    });
-    const result = await service.runNormalTranscriptionWithCudaFallback(ADMISSION_ARGS);
-    assert.equal(result.transcriptionDevice, 'cpu');
-    assert.ok(spawnCalls[0].args.includes('cpu'));
-  });
-});
-
-test('Linux CUDA admission stays on CPU on arm64 even if a resolver claims ready', async () => {
-  await withProcess({ platform: 'linux', arch: 'arm64' }, async () => {
-    const { service, spawnCalls } = createLinuxTranscriptionService({
-      resolveCudaStatusForTranscription: async () => readyLinuxCudaStatus(),
-      spawnTrackedPython: () => createFakeProcess({
-        stdoutText: transcriptionJson({ device: 'cpu', computeType: 'int8' }),
-        exitCode: 0,
-      }),
-    });
-    const result = await service.runNormalTranscriptionWithCudaFallback(ADMISSION_ARGS);
-    assert.equal(result.transcriptionDevice, 'cpu');
-    assert.ok(spawnCalls[0].args.includes('cpu'));
-  });
-});
-
-test('Linux CUDA non-ready statuses fail closed without a CPU fallback', async () => {
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    for (const statusCode of [
-      'missingLibraries',
-      'runtimeIntegrityFailed',
-      'deviceUnavailable',
-      'unsupportedRuntimeMajor',
-      'runtimeUnavailable',
-      'probeError',
-      'unsupportedPlatform',
-    ]) {
-      const { service, spawnCalls } = createLinuxTranscriptionService({
-        resolveCudaStatusForTranscription: async () => ({ statusCode, error: statusCode }),
-      });
-      await assert.rejects(
-        service.runNormalTranscriptionWithCudaFallback(ADMISSION_ARGS),
-        (error) => error && error.code === 'LINUX_CUDA_UNAVAILABLE',
-        statusCode,
-      );
-      assert.equal(spawnCalls.length, 0, statusCode);
-    }
-  });
-});
-
-test('Linux CUDA statusCode ready without device/runtime invariants fails closed', async () => {
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    const { service, spawnCalls } = createLinuxTranscriptionService({
-      resolveCudaStatusForTranscription: async () => ({ statusCode: 'ready' }),
-    });
-    await assert.rejects(
-      service.runNormalTranscriptionWithCudaFallback(ADMISSION_ARGS),
-      (error) => error && error.code === 'LINUX_CUDA_UNAVAILABLE',
-    );
-    assert.equal(spawnCalls.length, 0);
-  });
-});
-
-test('Linux CUDA result JSON that is not CUDA float16 is LINUX_CUDA_DEVICE_MISMATCH', async () => {
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    const cases = [
-      { device: 'cpu', computeType: 'float16' },
-      { device: '', computeType: 'float16' },
-      { device: 'auto', computeType: 'float16' },
-      { device: 'cuda', computeType: 'int8' },
-      { device: 'cuda', computeType: 'float32' },
-      { device: 'cuda', computeType: 'auto' },
-      { device: 'cuda', computeType: '' },
-      { device: 12, computeType: 'float16' },
-    ];
-    for (const payload of cases) {
-      const { service } = createLinuxTranscriptionService({
-        spawnTrackedPython: () => createFakeProcess({
-          stdoutText: transcriptionJson(payload),
-          exitCode: 0,
-        }),
-      });
-      await assert.rejects(
-        service.runNormalTranscriptionWithCudaFallback(ADMISSION_ARGS),
-        (error) => error && error.code === 'LINUX_CUDA_DEVICE_MISMATCH',
-        JSON.stringify(payload),
-      );
-    }
-  });
-});
-
-test('Linux CUDA admits float16 and int8_float16 CUDA result JSON', async () => {
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    for (const computeType of ['float16', 'int8_float16']) {
-      const { service, spawnCalls } = createLinuxTranscriptionService({
-        spawnTrackedPython: () => createFakeProcess({
-          stdoutText: transcriptionJson({ device: 'cuda', computeType }),
-          exitCode: 0,
-        }),
-      });
-      const result = await service.runNormalTranscriptionWithCudaFallback(ADMISSION_ARGS);
-      assert.equal(result.transcriptionDevice, 'cuda', computeType);
-      assert.ok(spawnCalls[0].args.includes('cuda'));
-    }
-  });
-});
-
-test('Linux CUDA load failure does not retry on CPU', async () => {
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    const { service, spawnCalls } = createLinuxTranscriptionService({
-      spawnTrackedPython: () => createFakeProcess({
-        stderrText: 'libcublas.so.12 is not found or cannot be loaded',
-        exitCode: 1,
-      }),
-    });
-    await assert.rejects(
-      service.runNormalTranscriptionWithCudaFallback(ADMISSION_ARGS),
-      /Transcription failed/,
-    );
-    assert.equal(spawnCalls.length, 1);
-    assert.equal(spawnCalls[0].args.includes('cpu'), false);
-  });
-});
-
-test('Linux CUDA cancel terminates the admitted child without a CPU retry', async () => {
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    let child;
-    const { service, spawnCalls } = createLinuxTranscriptionService({
-      spawnTrackedPython: () => {
-        child = createFakeProcess({ hang: true });
-        return child;
+// Parakeet v3 job seams: a ready runtime, a CUDA probe and a successful child.
+function parakeetJobOverrides(meeting, request, extra = {}) {
+  return {
+    getParakeetStatusForJob: () => ({
+      status: 'ready', artifactRevision: request.artifactRevision, runtimeLockId: request.runtimeLockId,
+    }),
+    probeParakeetRuntime: async () => ({ deviceAvailable: true, device: 'cuda' }),
+    runParakeetProcessForJob: async ({ candidatePath }) => ({
+      text: 'hello', segments: [{ start: 0, end: 1, text: 'hello' }],
+      duration: 14, engine: 'parakeet', device: 'cuda', computeType: 'float32',
+      language: 'en', modelId: request.modelId, boundaryPolicy: request.boundaryPolicy,
+      adapterId: request.adapterId, artifactRevision: request.artifactRevision,
+      runtimeLockId: request.runtimeLockId, output_file: candidatePath,
+    }),
+    commitTranscriptionAttempt: async () => ({
+      ...meeting, transcriptionStatus: 'completed', transcriptionDevice: 'cuda',
+    }),
+    fs: {
+      promises: {
+        readFile: async () => '# Meeting Transcription\n\n## Transcript\n\nhello',
+        writeFile: async () => {}, rm: async () => {}, mkdtemp: async (prefix) => `${prefix}test`,
+        readdir: async () => [],
       },
-    });
-    const promise = service.runNormalTranscriptionWithCudaFallback(ADMISSION_ARGS);
-    await Promise.resolve();
-    assert.equal(spawnCalls.length, 1);
-    child.kill();
-    await assert.rejects(promise, /Transcription failed/);
-    assert.equal(spawnCalls.length, 1);
-  });
-});
+      existsSync: () => true,
+    },
+    ...extra,
+  };
+}
 
-test('Linux Speakrs pack failure persists diarization error metadata after ordinary CUDA fallback', async () => {
+test('Linux Speakrs pack failure persists diarization error metadata after an ordinary Parakeet transcript', async () => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
+    const request = linuxParakeetRequest();
     const meeting = {
       id: '20260903_112605',
       title: 'Task 5 fixed2 fallback fixture',
       audioPath: '/tmp/avanevis-test/recordings/meeting_20260903_112605.wav',
       transcriptPath: '/tmp/avanevis-test/recordings/meeting_20260903_112605.md',
       durationSeconds: 14,
+      transcriptionRequest: request,
     };
     const aiUpdates = [];
     const { service, spawnCalls } = createLinuxTranscriptionService({
+      ...parakeetJobOverrides(meeting, request),
       enqueueAiComputeAction: async (action) => action(),
       updateMeetingAiMetadata: async (meetingId, updates) => {
         aiUpdates.push({ meetingId, updates });
@@ -476,15 +341,11 @@ test('Linux Speakrs pack failure persists diarization error metadata after ordin
             transcriptionComputeType: 'float16',
           };
         }
-        return action((proc) => proc);
+        return action((proc) => proc, { signal: undefined });
       },
     });
 
-    const result = await service.admitMeetingTranscriptionJob({
-      meetingId: meeting.id,
-      language: 'en',
-      modelSize: 'tiny',
-    });
+    const result = await service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
 
     assert.equal(result.transcriptionDevice || result.device, 'cuda');
     assert.equal(result.diarizationError, 'Speakrs runtime integrity validation failed.');
@@ -509,18 +370,21 @@ function speakrsIntegrityFailureFeature() {
   });
 }
 
-function fallbackJobMeeting() {
+function fallbackJobMeeting(request = null) {
   return {
     id: '20260903_112605',
     title: 'fallback fixture',
     audioPath: '/tmp/avanevis-test/recordings/meeting_20260903_112605.wav',
     transcriptPath: '/tmp/avanevis-test/recordings/meeting_20260903_112605.md',
     durationSeconds: 14,
+    ...(request ? { transcriptionRequest: request } : {}),
   };
 }
 
 function fallbackJobOverrides(meeting, extra = {}) {
+  const request = meeting.transcriptionRequest || linuxParakeetRequest();
   return {
+    ...parakeetJobOverrides(meeting, request),
     enqueueAiComputeAction: async (action) => action(),
     runWallClockComputeAction: async ({ label, action }) => {
       const text = String(label || '');
@@ -528,7 +392,7 @@ function fallbackJobOverrides(meeting, extra = {}) {
       if (text.startsWith('Meeting status update')) {
         return { ...meeting, transcriptionStatus: 'completed', transcriptionDevice: 'cuda' };
       }
-      return action((proc) => proc);
+      return action((proc) => proc, { signal: undefined });
     },
     ...extra,
   };
@@ -536,7 +400,8 @@ function fallbackJobOverrides(meeting, extra = {}) {
 
 test('a terminal admission failure is not re-probed by the post-pass', async () => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    const meeting = fallbackJobMeeting();
+    const request = linuxParakeetRequest();
+    const meeting = fallbackJobMeeting(request);
     let admissionProbes = 0;
     const progress = [];
     const { service } = createLinuxTranscriptionService(fallbackJobOverrides(meeting, {
@@ -553,7 +418,7 @@ test('a terminal admission failure is not re-probed by the post-pass', async () 
       },
     }));
 
-    await service.admitMeetingTranscriptionJob({ meetingId: meeting.id, language: 'en', modelSize: 'tiny' });
+    await service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
 
     // Re-probing costs another CUDA probe child plus a full computeAdmission
     // status hash inside the held compute slot, and warns the user twice, for
@@ -568,7 +433,8 @@ test('a terminal admission failure is not re-probed by the post-pass', async () 
 
 test('a concrete sidecar failure outranks the admission-level diarization error', async () => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    const meeting = fallbackJobMeeting();
+    const request = linuxParakeetRequest();
+    const meeting = fallbackJobMeeting(request);
     const aiUpdates = [];
     const { service } = createLinuxTranscriptionService(fallbackJobOverrides(meeting, {
       checkAiAddonSetupStatus: async () => speakrsIntegrityFailureFeature(),
@@ -581,23 +447,22 @@ test('a concrete sidecar failure outranks the admission-level diarization error'
       },
     }));
 
-    const result = await service.admitMeetingTranscriptionJob({
-      meetingId: meeting.id,
-      language: 'en',
-      modelSize: 'tiny',
-    });
+    const result = await service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
 
     // The admission error is the least informative failure available; the real
     // persistence fault must not be masked by it.
+    // Parakeet writes the admission failure once; when that write fails, the
+    // concrete persistence fault is what the job reports.
+    assert.equal(aiUpdates.length, 1);
     assert.equal(aiUpdates[0].error, 'Speakrs runtime integrity validation failed.');
-    assert.equal(aiUpdates[1].error, 'meetings.json is locked by another process.');
     assert.equal(result.diarizationError, 'meetings.json is locked by another process.');
   });
 });
 
 test('an unconfigured Speakrs install writes no diarization metadata for a completed job', async () => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    const meeting = fallbackJobMeeting();
+    const request = linuxParakeetRequest();
+    const meeting = fallbackJobMeeting(request);
     const aiUpdates = [];
     const progress = [];
     const { service } = createLinuxTranscriptionService(fallbackJobOverrides(meeting, {
@@ -611,11 +476,7 @@ test('an unconfigured Speakrs install writes no diarization metadata for a compl
       },
     }));
 
-    const result = await service.admitMeetingTranscriptionJob({
-      meetingId: meeting.id,
-      language: 'en',
-      modelSize: 'tiny',
-    });
+    const result = await service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
 
     assert.equal(result.transcriptionDevice || result.device, 'cuda');
     assert.equal(result.diarizationError, null);
@@ -624,7 +485,7 @@ test('an unconfigured Speakrs install writes no diarization metadata for a compl
   });
 });
 
-test('Linux CUDA transcription is skipped when quit is already committed at job start', async () => {
+test('Linux CUDA Parakeet transcription is skipped when quit is already committed at job start', async () => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
     const { service, spawnCalls } = createLinuxTranscriptionService({
       isQuitCommitted: () => true,
@@ -632,8 +493,7 @@ test('Linux CUDA transcription is skipped when quit is already committed at job 
     });
     const job = service.admitMeetingTranscriptionJob({
       meetingId: 'meeting_linux_cuda_quit',
-      language: 'en',
-      modelSize: 'small',
+      request: linuxParakeetRequest(),
     });
     await assert.rejects(job, (error) => error && error.code === 'TRANSCRIPTION_QUIT_SKIPPED');
     assert.equal(spawnCalls.length, 0);
@@ -738,9 +598,9 @@ test('guided Parakeet failure settles before a same-engine fallback under one de
     assert.equal(guidedDeadlines[0].timeoutMs, 90 * 60 * 1000);
 
     const diarizationArgs = service.buildManagedDiarizationGuidedTranscriptionArgs({
-      audioPath: meeting.audioPath, outputTranscript: `${meeting.audioPath}.tmp.md`,
-      language: 'en', modelSize: 'small', engine: 'speakrs', diarizationOnly: true,
+      audioPath: meeting.audioPath, engine: 'speakrs',
     });
+    assert.ok(diarizationArgs.includes('--diarization-only'));
     assert.equal(diarizationArgs[diarizationArgs.indexOf('--engine') + 1], 'speakrs');
     assert.equal(diarizationArgs.includes('parakeet'), false);
     assert.equal(result.text, 'ordinary result');

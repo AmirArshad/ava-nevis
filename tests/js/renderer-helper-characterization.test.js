@@ -69,9 +69,6 @@ const EXPECTED_RENDERER_GLOBALS = [
   'chatHelpers',
   'micPreflightHelpers',
   'settingsPreferencesHelpers',
-  // v2.10 Slice A shared policy (src/transcription-policy.js, UMD) loads
-  // before app.js so Record UI + main use one curated source of truth.
-  'transcriptionPolicy',
 ];
 
 const VENDOR_SCRIPT_SRCS = new Set([
@@ -107,7 +104,6 @@ const EXPECTED_SCRIPT_ORDER = [
   'chat-helpers.js',
   'mic-preflight-helpers.js',
   'settings-preferences-helpers.js',
-  '../transcription-policy.js',
   'app.js',
 ];
 

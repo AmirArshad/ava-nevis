@@ -11,7 +11,6 @@ const {
   formatBytesCompact,
   formatEtaDuration,
   formatTransferStats,
-  formatWhisperDownloadProgress,
   getAiAddonPrerequisitePrompt,
   getAiAddonRemoveButtonLabel,
   getAiAddonValidateButtonLabel,
@@ -243,26 +242,6 @@ test('formatTransferStats covers known total, unknown total, and missing speed/E
     '142 MB',
   );
   assert.equal(formatTransferStats({}), '');
-});
-
-test('formatWhisperDownloadProgress supports structured byte/speed/ETA payloads and plain strings', () => {
-  const MB = 1024 * 1024;
-  const structured = formatWhisperDownloadProgress({
-    message: 'Downloading Whisper model...',
-    percent: 30,
-    downloadedBytes: 142 * MB,
-    totalBytes: 480 * MB,
-    speedBytesPerSec: 12.4 * MB,
-    etaSeconds: 27,
-  });
-  assert.equal(structured.isStructured, true);
-  assert.equal(structured.percent, 30);
-  assert.equal(structured.text, 'Downloading Whisper model · 142 MB / 480 MB · 12.4 MB/s · 27s left');
-
-  const stringEvent = formatWhisperDownloadProgress('Downloading model.bin...');
-  assert.equal(stringEvent.isStructured, false);
-  assert.equal(stringEvent.percent, null);
-  assert.match(stringEvent.text, /Downloading model files/);
 });
 
 test('buildAiAddonGpuGuidance and getAiAddonPrerequisitePrompt expose exact missing prerequisites with allowlisted links', () => {

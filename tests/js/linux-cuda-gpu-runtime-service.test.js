@@ -342,7 +342,8 @@ test('Linux CUDA probe reports ready after integrity and a successful child', as
       const status = await service.checkCudaRuntimeStatus();
       assert.equal(status.statusCode, 'ready');
       assert.equal(status.installed, true);
-      assert.ok(spawnCalls[0].args.includes('--validate-ctranslate2-cuda'));
+      assert.equal(spawnCalls[0].args.includes('--validate-ctranslate2-cuda'), false);
+      assert.equal(spawnCalls[0].args[spawnCalls[0].args.indexOf('--device-check') + 1], 'nvidia-smi');
       assert.ok(spawnCalls[0].args.includes('--library-search-dirs-json'));
       assert.equal(String(spawnCalls[0].env && spawnCalls[0].env.LD_LIBRARY_PATH || '').includes('/tmp/hostile'), false);
     } finally {

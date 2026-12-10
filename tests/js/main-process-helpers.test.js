@@ -17,17 +17,9 @@ const {
   buildRecordingPreflightReport,
   buildQuitRecordingDialogOptions,
   buildDiarizationOutputPath,
-  buildGuidedTranscriptTempPath,
   buildHuggingFaceOfflineEnv,
   buildClearedHuggingFaceTokenEnv,
-  buildTranscriptionRuntimeEnv,
-  buildModelDownloadCheck,
-  runGuidedTranscriptionProcess,
   buildPythonModuleArgs,
-  resolveFasterWhisperCliDevice,
-  buildTranscriptionCliArgs,
-  buildWhisperPreloadArgs,
-  buildTranscriberArgs,
   buildTranscriptionCudaInstallArgs,
   buildTranscriptionCudaUninstallArgs,
   getCudaRuntimeProfiles,
@@ -43,11 +35,9 @@ const {
   getGpuRuntimeEnsurePlan,
   shouldForceCpuTranscriptionFromCudaStatus,
   parseCheckCudaStatus,
-  cacheContainsModel,
   getPythonSitePackagesCandidates,
   getPyTorchCudaBinCandidates,
   classifyRecorderStdoutChunk,
-  cacheContainsCompleteTranscriptionModel,
   getQuitInterceptState,
   getRecorderCloseAction,
   getRecorderEventAction,
@@ -58,13 +48,9 @@ const {
   parseRecordingStopResult,
   getMacMLXCacheDir,
   getMacMLXModelStorageDirs,
-  getGuidedTranscriptionTimeoutMinutes,
-  getGuidedTranscriptionComputeTimeoutMs,
   getModelDownloadPatterns,
   getRecordingStopTimeout,
-  getTranscriberModule,
   resolveStopTimeoutAction,
-  isModelDownloadErrorOutput,
   isPathInsideDirectory,
   isSafeRecordingsAudioPath,
   isSafeRecordingsJsonPath,
@@ -82,12 +68,9 @@ const {
   appendCappedSpawnLogBuffer,
   appendSpawnJsonResultBuffer,
   buildRecorderBusyResponse,
-  normalizeModelSize,
   isRecorderBusy,
-  ALLOWED_WHISPER_MODELS,
   MACOS_PERMISSION_CHECK_TIMEOUT_MS,
   AI_COMPUTE_TIMEOUT_MS,
-  getTranscriptionComputeTimeoutMs,
   createCancellableProcessRegistrar,
   runWallClockComputeAction,
   getActiveWallClockComputeJob,
@@ -97,7 +80,6 @@ const {
   terminateNonAbortableQuitComputeJobs,
   resolveBeforeQuitAction,
   shouldKillProcessOnQuit,
-  matchesFasterWhisperCacheFolderName,
 } = mainProcessHelpers;
 const {
   getRequiredCudaRuntimeLibraries,
@@ -153,24 +135,6 @@ test('terminateProcessBestEffort source escalates an owned group for an already-
     /exitCode[\s\S]*signalOwnedProcessGroup\(proc, 'SIGKILL'\)/,
   );
 });
-
-
-test('buildModelDownloadCheck returns Windows faster-whisper cache settings', () => {
-  const result = buildModelDownloadCheck({
-    platform: 'win32',
-    arch: 'x64',
-    homeDir: '/Users/tester',
-    modelSize: 'medium',
-  });
-
-  assert.equal(result.cacheDir, path.join('/Users/tester', '.cache', 'huggingface', 'hub'));
-  assert.deepEqual(result.modelPatterns, [
-    'models--Systran--faster-whisper-medium',
-    'models--guillaumekln--faster-whisper-medium',
-  ]);
-  assert.equal(result.modelSize, 'medium');
-});
-
 
 test('buildFileUrl returns a file URL for absolute paths', () => {
   const absolutePath = path.resolve('/tmp/demo audio.opus');
@@ -282,256 +246,6 @@ test('buildDiarizationOutputPath creates speakers sidecar path', () => {
     path.join('/recordings', 'meeting.speakers.json'),
   );
 });
-
-
-test('buildGuidedTranscriptTempPath creates hidden markdown temp path', () => {
-  assert.equal(
-    buildGuidedTranscriptTempPath({ finalTranscriptPath: path.join('/recordings', 'meeting_1.md'), now: 1234 }),
-    path.join('/recordings', '.meeting_1.guided.1234.tmp.md'),
-  );
-});
-
-
-test('getGuidedTranscriptionTimeoutMinutes scales by model size', () => {
-  assert.equal(getGuidedTranscriptionTimeoutMinutes('base'), 60);
-  assert.equal(getGuidedTranscriptionTimeoutMinutes('medium'), 135);
-  assert.equal(getGuidedTranscriptionTimeoutMinutes('large-v3'), 180);
-  assert.equal(getGuidedTranscriptionTimeoutMinutes('custom'), 90);
-});
-
-test('getGuidedTranscriptionComputeTimeoutMs is model budget plus margin (outer > inner)', () => {
-  assert.equal(
-    getGuidedTranscriptionComputeTimeoutMs('medium'),
-    (135 * 60 * 1000) + (30 * 1000),
-  );
-  assert.equal(
-    getGuidedTranscriptionComputeTimeoutMs('large-v3'),
-    (180 * 60 * 1000) + (30 * 1000),
-  );
-  assert.ok(
-    getGuidedTranscriptionComputeTimeoutMs('large')
-      > getGuidedTranscriptionTimeoutMinutes('large') * 60 * 1000,
-  );
-  assert.ok(
-    getGuidedTranscriptionComputeTimeoutMs('large')
-      > AI_COMPUTE_TIMEOUT_MS.guidedTranscription,
-  );
-});
-
-
-function createFakeGuidedProcess() {
-  const handlers = { stdout: {}, stderr: {}, stdin: {}, process: {} };
-  return {
-    stdout: { on: (event, callback) => { handlers.stdout[event] = callback; } },
-    stderr: { on: (event, callback) => { handlers.stderr[event] = callback; } },
-    stdin: {
-      on: (event, callback) => { handlers.stdin[event] = callback; },
-      end: () => {},
-    },
-    on: (event, callback) => { handlers.process[event] = callback; },
-    emitStdout: (data) => handlers.stdout.data(Buffer.from(data)),
-    emitStderr: (data) => handlers.stderr.data(Buffer.from(data)),
-    emitStdinError: (error) => handlers.stdin.error?.(error),
-    close: (code) => handlers.process.close(code),
-    error: (error) => handlers.process.error(error),
-  };
-}
-
-
-test('runGuidedTranscriptionProcess registers spawned process for external timeout control', async () => {
-  const fakeProcess = createFakeGuidedProcess();
-  const registered = [];
-  const run = runGuidedTranscriptionProcess({
-    spawnProcess: () => fakeProcess,
-    args: [],
-    cwd: '/backend',
-    env: {},
-    finalTranscriptPath: '/recordings/meeting.md',
-    tempTranscriptPath: '/recordings/.meeting.guided.1.tmp.md',
-    modelSize: 'base',
-    registerProcess: (proc) => registered.push(proc),
-    fsPromises: {
-      rename: async () => {},
-      readFile: async () => '# transcript',
-      rm: async () => {},
-    },
-    terminateProcess: () => {},
-    summarizeError: () => '',
-    setTimer: () => 'timer',
-    clearTimer: () => {},
-  });
-
-  assert.deepEqual(registered, [fakeProcess]);
-  fakeProcess.emitStdout(JSON.stringify({ text: 'ok', segments: [] }));
-  fakeProcess.close(0);
-  await run;
-});
-
-
-test('runGuidedTranscriptionProcess renames temp transcript on success', async () => {
-  const fakeProcess = createFakeGuidedProcess();
-  const operations = [];
-  const run = runGuidedTranscriptionProcess({
-    spawnProcess: () => fakeProcess,
-    args: ['-m', 'diarization.guided_transcription'],
-    cwd: '/backend',
-    env: {},
-    finalTranscriptPath: '/recordings/meeting.md',
-    tempTranscriptPath: '/recordings/.meeting.guided.1.tmp.md',
-    modelSize: 'base',
-    fsPromises: {
-      rename: async (from, to) => operations.push(['rename', from, to]),
-      readFile: async (filePath, encoding) => {
-        operations.push(['readFile', filePath, encoding]);
-        return '# transcript';
-      },
-      rm: async (filePath, options) => operations.push(['rm', filePath, options]),
-    },
-    terminateProcess: () => operations.push(['terminate']),
-    summarizeError: () => '',
-    setTimer: () => 'timer',
-    clearTimer: (timer) => operations.push(['clearTimer', timer]),
-  });
-
-  fakeProcess.emitStdout(JSON.stringify({ text: 'ok', segments: [] }));
-  fakeProcess.close(0);
-  const result = await run;
-
-  assert.equal(result.output_file, '/recordings/meeting.md');
-  assert.equal(result.transcriptContent, '# transcript');
-  assert.deepEqual(operations, [
-    ['rename', '/recordings/.meeting.guided.1.tmp.md', '/recordings/meeting.md'],
-    ['readFile', '/recordings/meeting.md', 'utf8'],
-    ['clearTimer', 'timer'],
-  ]);
-});
-
-
-test('runGuidedTranscriptionProcess cleans temp transcript on failure', async () => {
-  const fakeProcess = createFakeGuidedProcess();
-  const operations = [];
-  const run = runGuidedTranscriptionProcess({
-    spawnProcess: () => fakeProcess,
-    args: [],
-    cwd: '/backend',
-    env: {},
-    finalTranscriptPath: '/recordings/meeting.md',
-    tempTranscriptPath: '/recordings/.meeting.guided.1.tmp.md',
-    modelSize: 'base',
-    fsPromises: {
-      rename: async () => operations.push(['rename']),
-      readFile: async () => '# transcript',
-      rm: async (filePath, options) => operations.push(['rm', filePath, options]),
-    },
-    terminateProcess: () => operations.push(['terminate']),
-    summarizeError: () => 'diarization failed',
-    setTimer: () => 'timer',
-    clearTimer: (timer) => operations.push(['clearTimer', timer]),
-  });
-
-  fakeProcess.close(1);
-  await assert.rejects(run, /diarization failed/);
-  assert.deepEqual(operations, [
-    ['rm', '/recordings/.meeting.guided.1.tmp.md', { force: true }],
-    ['clearTimer', 'timer'],
-  ]);
-});
-
-
-test('runGuidedTranscriptionProcess terminates and cleans temp transcript on timeout', async () => {
-  const fakeProcess = createFakeGuidedProcess();
-  const operations = [];
-  let timeoutCallback;
-  const run = runGuidedTranscriptionProcess({
-    spawnProcess: () => fakeProcess,
-    args: [],
-    cwd: '/backend',
-    env: {},
-    finalTranscriptPath: '/recordings/meeting.md',
-    tempTranscriptPath: '/recordings/.meeting.guided.1.tmp.md',
-    modelSize: 'base',
-    fsPromises: {
-      rename: async () => operations.push(['rename']),
-      readFile: async () => '# transcript',
-      rm: async (filePath, options) => operations.push(['rm', filePath, options]),
-    },
-    terminateProcess: () => operations.push(['terminate']),
-    summarizeError: () => '',
-    setTimer: (callback, timeoutMs) => {
-      timeoutCallback = callback;
-      operations.push(['setTimer', timeoutMs]);
-      return 'timer';
-    },
-    clearTimer: (timer) => operations.push(['clearTimer', timer]),
-  });
-
-  timeoutCallback();
-  await assert.rejects(run, /timeout after 60 minutes/);
-  assert.deepEqual(operations, [
-    ['setTimer', 60 * 60 * 1000],
-    ['terminate'],
-    ['rm', '/recordings/.meeting.guided.1.tmp.md', { force: true }],
-  ]);
-});
-
-
-test('runGuidedTranscriptionProcess preserves stderr root cause when stdin EPIPE fires on non-zero exit', async () => {
-  const fakeProcess = createFakeGuidedProcess();
-  const run = runGuidedTranscriptionProcess({
-    spawnProcess: () => fakeProcess,
-    args: [],
-    cwd: '/backend',
-    env: {},
-    stdinJson: '{"speakerSegments":[]}',
-    finalTranscriptPath: '/recordings/meeting.md',
-    tempTranscriptPath: '/recordings/.meeting.guided.1.tmp.md',
-    modelSize: 'base',
-    fsPromises: {
-      rename: async () => {},
-      readFile: async () => '# transcript',
-      rm: async () => {},
-    },
-    terminateProcess: () => {},
-    summarizeError: (stderr) => stderr.trim(),
-    setTimer: () => 'timer',
-    clearTimer: () => {},
-  });
-
-  fakeProcess.emitStderr('Managed CUDA was not admitted. Repair CUDA in Settings.\n');
-  fakeProcess.emitStdinError(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
-  fakeProcess.close(1);
-  await assert.rejects(run, /Managed CUDA was not admitted/);
-});
-
-
-test('runGuidedTranscriptionProcess rejects on stdin error even if child exits 0', async () => {
-  const fakeProcess = createFakeGuidedProcess();
-  const run = runGuidedTranscriptionProcess({
-    spawnProcess: () => fakeProcess,
-    args: [],
-    cwd: '/backend',
-    env: {},
-    stdinJson: '{"speakerSegments":[]}',
-    finalTranscriptPath: '/recordings/meeting.md',
-    tempTranscriptPath: '/recordings/.meeting.guided.1.tmp.md',
-    modelSize: 'base',
-    fsPromises: {
-      rename: async () => {},
-      readFile: async () => '# transcript',
-      rm: async () => {},
-    },
-    terminateProcess: () => {},
-    summarizeError: () => '',
-    setTimer: () => 'timer',
-    clearTimer: () => {},
-  });
-
-  fakeProcess.emitStdinError(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
-  fakeProcess.emitStdout('{"text":"ok"}');
-  fakeProcess.close(0);
-  await assert.rejects(run, /Could not send speaker turns to guided transcription/);
-});
-
 
 test('isSafeRecordingsMarkdownPath allows only markdown files inside recordings', () => {
   const recordingsDir = path.join('/tmp', 'AvaNevis', 'recordings');
@@ -787,14 +501,6 @@ test('createLineChunkRedactor caps unbounded newline-free remainder', () => {
   assert.equal(redactor.flush(), '23456789');
 });
 
-test('normalizeModelSize accepts allowlisted sizes and rejects unknown values', () => {
-  assert.deepEqual(normalizeModelSize('small'), { ok: true, modelSize: 'small' });
-  assert.deepEqual(normalizeModelSize(''), { ok: true, modelSize: 'small' });
-  assert.deepEqual(normalizeModelSize('large-v3'), { ok: true, modelSize: 'large-v3' });
-  assert.equal(normalizeModelSize('../../../etc/passwd').ok, false);
-  assert.equal(ALLOWED_WHISPER_MODELS.includes('small'), true);
-});
-
 test('isRecorderBusy detects active recorder or stop workflow', () => {
   assert.equal(isRecorderBusy({ pythonProcess: null, recordingStopPromise: null }), false);
   assert.equal(isRecorderBusy({ pythonProcess: {}, recordingStopPromise: null }), true);
@@ -875,22 +581,6 @@ test('summarizeAiBackendError preserves local runtime import failures', () => {
   assert.equal(summary, "partially initialized module 'torchvision' has no attribute 'extension' (most likely due to a circular import)");
 });
 
-
-test('buildModelDownloadCheck returns macOS MLX cache settings for Apple Silicon', () => {
-  const result = buildModelDownloadCheck({
-    platform: 'darwin',
-    arch: 'arm64',
-    homeDir: '/Users/tester',
-    modelSize: 'small',
-  });
-
-  assert.equal(result.cacheDir, path.join('/Users/tester', 'Library', 'Caches', 'avanevis', 'mlx_models'));
-  assert.deepEqual(result.modelPatterns, [
-    'whisper-small-mlx',
-  ]);
-});
-
-
 test('getMacMLXCacheDir returns writable MLX cache path', () => {
   assert.equal(
     getMacMLXCacheDir('/Users/tester'),
@@ -906,77 +596,11 @@ test('getMacMLXModelStorageDirs returns expected per-model cache directories', (
   assert.deepEqual(getMacMLXModelStorageDirs('large-v3'), ['whisper-large-v3-mlx']);
 });
 
-test('Large aliases check only complete v3 snapshots across faster-whisper platforms', (t) => {
-  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-large-cache-'));
-  t.after(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
-  const writeSnapshot = (size, empty = null) => {
-    const dir = path.join(cacheDir, `models--Systran--faster-whisper-${size}`, 'snapshots', 'revision');
-    fs.mkdirSync(dir, { recursive: true });
-    for (const name of ['config.json', 'model.bin', 'tokenizer.json', 'vocabulary.json']) {
-      fs.writeFileSync(path.join(dir, name), name === empty ? '' : 'data');
-    }
-  };
-  for (const size of ['large', 'large-v2', 'large-v3-turbo', 'large-v3-extra']) writeSnapshot(size);
-  for (const platform of ['win32', 'linux']) {
-    assert.deepEqual(getModelDownloadPatterns(platform, 'x64', 'large'), getModelDownloadPatterns(platform, 'x64', 'large-v3'));
-    for (const size of ['large', 'large-v3']) {
-      const options = { cacheDir, modelPatterns: getModelDownloadPatterns(platform, 'x64', size), platform, arch: 'x64' };
-      assert.equal(cacheContainsCompleteTranscriptionModel(options), false);
-      writeSnapshot('large-v3', 'model.bin');
-      assert.equal(cacheContainsCompleteTranscriptionModel(options), false);
-      writeSnapshot('large-v3');
-      assert.equal(cacheContainsCompleteTranscriptionModel(options), true);
-      fs.rmSync(path.join(cacheDir, 'models--Systran--faster-whisper-large-v3'), { recursive: true });
-    }
-  }
-});
-
-
 test('getModelDownloadPatterns returns macOS Apple Silicon MLX patterns', () => {
   assert.deepEqual(getModelDownloadPatterns('darwin', 'arm64', 'small'), [
     'whisper-small-mlx',
   ]);
 });
-
-
-test('cacheContainsModel matches a cached model entry by exact folder name', () => {
-  const items = [
-    'models--foo--bar',
-    'models--guillaumekln--faster-whisper-small',
-  ];
-
-  assert.equal(
-    cacheContainsModel(items, ['models--guillaumekln--faster-whisper-small']),
-    true,
-  );
-  assert.equal(
-    cacheContainsModel(items, ['models--guillaumekln--faster-whisper-sm']),
-    false,
-  );
-});
-
-
-test('cacheContainsCompleteTranscriptionModel ignores substring faster-whisper folder names', (t) => {
-  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-fw-cache-'));
-  t.after(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
-  const decoyDir = path.join(cacheDir, 'models--Systran--faster-whisper-small-extra', 'snapshots', 'abc123');
-  fs.mkdirSync(decoyDir, { recursive: true });
-  fs.writeFileSync(path.join(decoyDir, 'config.json'), '{}');
-  fs.writeFileSync(path.join(decoyDir, 'model.bin'), 'weights');
-  fs.writeFileSync(path.join(decoyDir, 'tokenizer.json'), '{}');
-  fs.writeFileSync(path.join(decoyDir, 'vocabulary.txt'), 'tokens');
-
-  assert.equal(
-    cacheContainsCompleteTranscriptionModel({
-      cacheDir,
-      modelPatterns: ['models--Systran--faster-whisper-small'],
-      platform: 'win32',
-      arch: 'x64',
-    }),
-    false,
-  );
-});
-
 
 test('runWallClockComputeAction rejects when the wall-clock limit is exceeded', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -1274,13 +898,6 @@ test('runWallClockComputeAction kills a process registered after wall-clock time
   );
 });
 
-
-test('getTranscriptionComputeTimeoutMs scales by model size', () => {
-  assert.equal(getTranscriptionComputeTimeoutMs('small'), 60 * 60 * 1000);
-  assert.equal(getTranscriptionComputeTimeoutMs('large-v3'), 120 * 60 * 1000);
-  assert.equal(getTranscriptionComputeTimeoutMs('unknown'), 60 * 60 * 1000);
-});
-
 test('shouldSkipQuitComputeDrain covers non-abortable transcription-class jobs', () => {
   assert.equal(shouldSkipQuitComputeDrain({ label: 'Transcription' }), true);
   assert.equal(shouldSkipQuitComputeDrain({ label: 'Summary generation' }), false);
@@ -1340,103 +957,6 @@ test('getActiveWallClockComputeJob clears after the action settles', async () =>
   assert.equal(getActiveWallClockComputeJob(), null);
 });
 
-
-test('matchesFasterWhisperCacheFolderName requires exact cache folder names', () => {
-  const patterns = ['models--Systran--faster-whisper-small'];
-  assert.equal(
-    matchesFasterWhisperCacheFolderName('models--Systran--faster-whisper-small', patterns),
-    true,
-  );
-  assert.equal(
-    matchesFasterWhisperCacheFolderName('models--Systran--faster-whisper-small-extra', patterns),
-    false,
-  );
-});
-
-
-test('cacheContainsCompleteTranscriptionModel requires faster-whisper snapshot files', (t) => {
-  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-fw-cache-'));
-  t.after(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
-  const snapshotDir = path.join(cacheDir, 'models--Systran--faster-whisper-small', 'snapshots', 'abc123');
-  fs.mkdirSync(snapshotDir, { recursive: true });
-  fs.writeFileSync(path.join(snapshotDir, 'config.json'), '{}');
-  fs.writeFileSync(path.join(snapshotDir, 'model.bin'), 'weights');
-  fs.writeFileSync(path.join(snapshotDir, 'tokenizer.json'), '{}');
-
-  assert.equal(
-    cacheContainsCompleteTranscriptionModel({
-      cacheDir,
-      modelPatterns: ['models--Systran--faster-whisper-small'],
-      platform: 'win32',
-      arch: 'x64',
-    }),
-    false,
-  );
-
-  fs.writeFileSync(path.join(snapshotDir, 'vocabulary.txt'), 'tokens');
-
-  assert.equal(
-    cacheContainsCompleteTranscriptionModel({
-      cacheDir,
-      modelPatterns: ['models--Systran--faster-whisper-small'],
-      platform: 'win32',
-      arch: 'x64',
-    }),
-    true,
-  );
-});
-
-
-test('cacheContainsCompleteTranscriptionModel checks macOS MLX required files', (t) => {
-  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-mlx-cache-'));
-  t.after(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
-  const modelDir = path.join(cacheDir, 'whisper-small-mlx');
-  fs.mkdirSync(modelDir, { recursive: true });
-  fs.writeFileSync(path.join(modelDir, 'weights.npz'), 'weights');
-
-  assert.equal(
-    cacheContainsCompleteTranscriptionModel({
-      cacheDir,
-      modelPatterns: ['whisper-small-mlx'],
-      platform: 'darwin',
-      arch: 'arm64',
-    }),
-    false,
-  );
-
-  fs.writeFileSync(path.join(modelDir, 'config.json'), '{}');
-
-  assert.equal(
-    cacheContainsCompleteTranscriptionModel({
-      cacheDir,
-      modelPatterns: ['whisper-small-mlx'],
-      platform: 'darwin',
-      arch: 'arm64',
-    }),
-    true,
-  );
-});
-
-
-test('getTranscriberModule returns packaged-safe module names', () => {
-  assert.equal(
-    getTranscriberModule('win32', 'x64'),
-    'transcription.faster_whisper_transcriber',
-  );
-  assert.equal(
-    getTranscriberModule('darwin', 'arm64'),
-    'transcription.mlx_whisper_transcriber',
-  );
-  assert.equal(
-    getTranscriberModule('darwin', 'x64'),
-    'transcription.faster_whisper_transcriber',
-  );
-  assert.equal(
-    getTranscriberModule('linux', 'x64'),
-    'transcription.faster_whisper_transcriber',
-  );
-});
-
 test('getRecorderModule selects Linux and fails closed on unknown platforms', () => {
   assert.equal(getRecorderModule('darwin'), 'audio.macos_recorder');
   assert.equal(getRecorderModule('win32'), 'audio.windows_recorder');
@@ -1446,176 +966,6 @@ test('getRecorderModule selects Linux and fails closed on unknown platforms', ()
     /Supported platforms: Windows, macOS, Linux/,
   );
 });
-
-
-test('buildTranscriberArgs runs transcribers as modules for relative imports', () => {
-  assert.deepEqual(
-    buildTranscriberArgs({
-      platform: 'win32',
-      arch: 'x64',
-      extraArgs: ['--file', 'demo.opus', '--json'],
-    }),
-    [
-      '-m',
-      'transcription.faster_whisper_transcriber',
-      '--file',
-      'demo.opus',
-      '--json',
-    ],
-  );
-});
-
-test('buildTranscriptionCliArgs includes --device for faster-whisper platforms', () => {
-  assert.deepEqual(
-    buildTranscriptionCliArgs({
-      platform: 'win32',
-      arch: 'x64',
-      audioFile: 'demo.opus',
-      language: 'en',
-      modelSize: 'small',
-      device: 'cpu',
-    }),
-    [
-      '-m',
-      'transcription.faster_whisper_transcriber',
-      '--file',
-      'demo.opus',
-      '--language',
-      'en',
-      '--model',
-      'small',
-      '--device',
-      'cpu',
-      '--json',
-    ],
-  );
-});
-
-test('buildTranscriptionCliArgs directs attempt transcripts to the candidate path', () => {
-  assert.deepEqual(
-    buildTranscriptionCliArgs({
-      platform: 'win32',
-      arch: 'x64',
-      audioFile: 'demo.opus',
-      outputPath: 'demo.transcript-attempt.md',
-      language: 'en',
-      modelSize: 'small',
-      device: 'cpu',
-    }),
-    [
-      '-m', 'transcription.faster_whisper_transcriber',
-      '--file', 'demo.opus',
-      '--language', 'en',
-      '--model', 'small',
-      '--output', 'demo.transcript-attempt.md',
-      '--device', 'cpu',
-      '--json',
-    ],
-  );
-});
-
-test('buildTranscriptionCliArgs forces CPU on Linux even when auto is requested', () => {
-  assert.equal(resolveFasterWhisperCliDevice('linux', 'auto'), 'cpu');
-  assert.equal(resolveFasterWhisperCliDevice('linux', 'cuda'), 'cpu');
-  assert.equal(resolveFasterWhisperCliDevice('win32', 'auto'), 'auto');
-  assert.deepEqual(
-    buildTranscriptionCliArgs({
-      platform: 'linux',
-      arch: 'x64',
-      audioFile: 'demo.opus',
-      language: 'en',
-      modelSize: 'small',
-      device: 'auto',
-    }),
-    [
-      '-m',
-      'transcription.faster_whisper_transcriber',
-      '--file',
-      'demo.opus',
-      '--language',
-      'en',
-      '--model',
-      'small',
-      '--device',
-      'cpu',
-      '--json',
-    ],
-  );
-});
-
-test('buildWhisperPreloadArgs forces CPU on Linux and keeps Windows auto', () => {
-  assert.deepEqual(
-    buildWhisperPreloadArgs({
-      platform: 'linux',
-      arch: 'x64',
-      modelSize: 'small',
-    }),
-    [
-      '-m',
-      'transcription.faster_whisper_transcriber',
-      '--preload',
-      '--model',
-      'small',
-      '--device',
-      'cpu',
-    ],
-  );
-  assert.deepEqual(
-    buildWhisperPreloadArgs({
-      platform: 'win32',
-      arch: 'x64',
-      modelSize: 'small',
-    }),
-    [
-      '-m',
-      'transcription.faster_whisper_transcriber',
-      '--preload',
-      '--model',
-      'small',
-      '--device',
-      'auto',
-    ],
-  );
-  assert.deepEqual(
-    buildWhisperPreloadArgs({
-      platform: 'darwin',
-      arch: 'arm64',
-      modelSize: 'small',
-    }),
-    [
-      '-m',
-      'transcription.mlx_whisper_transcriber',
-      '--preload',
-      '--model',
-      'small',
-    ],
-  );
-});
-
-test('buildTranscriptionCliArgs omits --device for mlx macOS arm64', () => {
-  assert.deepEqual(
-    buildTranscriptionCliArgs({
-      platform: 'darwin',
-      arch: 'arm64',
-      audioFile: 'demo.opus',
-      language: 'en',
-      modelSize: 'small',
-      device: 'cpu',
-    }),
-    [
-      '-m',
-      'transcription.mlx_whisper_transcriber',
-      '--file',
-      'demo.opus',
-      '--language',
-      'en',
-      '--model',
-      'small',
-      '--json',
-    ],
-  );
-});
-
 
 test('buildHuggingFaceOfflineEnv enables offline runtime model loading', () => {
   assert.deepEqual(
@@ -1640,47 +990,6 @@ test('buildClearedHuggingFaceTokenEnv clears token aliases without empty HF_TOKE
   assert.notEqual(env.HF_TOKEN_PATH, '.');
   assert.equal(env.HF_TOKEN_PATH, os.devNull);
 });
-
-
-test('buildTranscriptionRuntimeEnv preserves diarization cache and passes Whisper cache explicitly', () => {
-  assert.deepEqual(
-    buildTranscriptionRuntimeEnv({
-      cacheDir: '/normal/whisper/hub',
-      modelCached: true,
-      baseEnv: {
-        HF_HOME: '/diarization/cache',
-        HF_HUB_CACHE: '/diarization/cache/hub',
-        PATH: 'existing-path',
-      },
-    }),
-    {
-      HF_HOME: '/diarization/cache',
-      HF_HUB_CACHE: '/diarization/cache/hub',
-      PATH: 'existing-path',
-      AVANEVIS_TRANSCRIPTION_HF_CACHE_DIR: '/normal/whisper/hub',
-      AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY: '1',
-      HF_HUB_OFFLINE: '1',
-      TRANSFORMERS_OFFLINE: '1',
-      HF_HUB_VERBOSITY: 'error',
-    },
-  );
-});
-
-
-test('buildTranscriptionRuntimeEnv passes Whisper cache without offline mode for incomplete caches', () => {
-  assert.deepEqual(
-    buildTranscriptionRuntimeEnv({
-      cacheDir: '/normal/whisper/hub',
-      modelCached: false,
-      baseEnv: { PATH: 'existing-path' },
-    }),
-    {
-      PATH: 'existing-path',
-      AVANEVIS_TRANSCRIPTION_HF_CACHE_DIR: '/normal/whisper/hub',
-    },
-  );
-});
-
 
 test('buildPythonModuleArgs builds generic backend module entrypoints', () => {
   assert.deepEqual(
@@ -1729,33 +1038,6 @@ test('transcription CUDA installer only targets CTranslate2 runtime libraries', 
   assert.deepEqual(
     buildTranscriptionCudaUninstallArgs(),
     ['-m', 'pip', 'uninstall', '-y', 'nvidia-cublas-cu12', 'nvidia-cudnn-cu12', 'torch', 'torchvision', 'torchaudio'],
-  );
-});
-
-test('Linux transcription CLI accepts CUDA only after explicit runtime admission', () => {
-  assert.equal(resolveFasterWhisperCliDevice('linux', 'cuda'), 'cpu');
-  assert.equal(
-    resolveFasterWhisperCliDevice('linux', 'cuda', { linuxCudaEnabled: true, arch: 'x64' }),
-    'cuda',
-  );
-  assert.equal(
-    resolveFasterWhisperCliDevice('linux', 'cuda', { linuxCudaEnabled: true, arch: 'arm64' }),
-    'cpu',
-  );
-  assert.deepEqual(
-    buildTranscriptionCliArgs({
-      platform: 'linux',
-      arch: 'x64',
-      audioFile: '/recordings/meeting.opus',
-      modelSize: 'small',
-      device: 'cuda',
-      linuxCudaEnabled: true,
-    }),
-    [
-      '-m', 'transcription.faster_whisper_transcriber',
-      '--file', '/recordings/meeting.opus', '--language', 'en', '--model', 'small',
-      '--device', 'cuda', '--json',
-    ],
   );
 });
 
@@ -2635,13 +1917,6 @@ test('getRecorderEventAction maps structured stop stages to progress messages', 
     );
   }
 });
-
-
-test('isModelDownloadErrorOutput ignores non-critical warnings but flags actual errors', () => {
-  assert.equal(isModelDownloadErrorOutput('ERROR: failed to download model'), true);
-  assert.equal(isModelDownloadErrorOutput('non-critical error: retrying download'), false);
-});
-
 
 test('getRecordingStopTimeout uses a minimum timeout when recording has not started', () => {
   assert.equal(getRecordingStopTimeout(null, 5000), 30000);

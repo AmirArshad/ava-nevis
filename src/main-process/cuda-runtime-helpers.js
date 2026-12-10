@@ -72,7 +72,7 @@ function isSupportedCudaInstallPythonVersion(versionInfo) {
 
 function getUnsupportedPlatformCudaProbeError(platform = process.platform) {
   if (platform === 'linux') {
-    return 'CUDA is not available on Linux in this version. Transcription uses the CPU faster-whisper runtime.';
+    return 'CUDA is not available on Linux in this version. Transcription uses the bundled Parakeet v3 CPU runtime.';
   }
   return 'CUDA runtime checks are only supported on Windows.';
 }

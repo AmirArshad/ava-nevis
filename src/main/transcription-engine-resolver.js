@@ -2,8 +2,17 @@
 
 const crypto = require('crypto');
 
-const transcriptionPolicy = require('../transcription-policy');
 const catalog = require('./transcription-engine-catalog');
+
+// Whisper selections a stored request may still carry (Whisper was removed in
+// H-3). They are only validated so an old record can be read and moved to
+// Parakeet v3 on Retry; nothing selects or runs them.
+const LEGACY_WHISPER_LANGUAGES = Object.freeze(['en', 'es', 'fr', 'de', 'zh', 'ja', 'fa', 'it', 'pa', 'hi', 'ko', 'pt']);
+const LEGACY_WHISPER_MODEL_SIZES = Object.freeze(['tiny', 'base', 'small', 'medium', 'large', 'large-v3']);
+
+function isLegacyWhisperSelection(language, modelSize) {
+  return LEGACY_WHISPER_LANGUAGES.includes(language) && LEGACY_WHISPER_MODEL_SIZES.includes(modelSize);
+}
 
 const CLIENT_AUTHORITY_KEYS = Object.freeze([
   'modelPath',
@@ -189,7 +198,7 @@ function resolveTranscriptionRequest(input, options = {}) {
   }
   const engine = normalizeToken(source.engine);
   if (engine === catalog.ENGINE_WHISPER) {
-    // Whisper code stays until H-3 but is unreachable for new work.
+    // Whisper was removed in H-3; a request that names it fails closed.
     return whisperRetiredFailure();
   }
   if (engine === catalog.ENGINE_PARAKEET) {
@@ -220,7 +229,7 @@ function validateStoredRequest(input, options = {}) {
   if (!present(source, 'engine')) {
     const language = normalizeToken(source.language);
     const modelSize = normalizeToken(source.modelSize || source.model);
-    if (!transcriptionPolicy.isCompatibleLanguage(language) || !transcriptionPolicy.isCompatibleModelSize(modelSize)) {
+    if (!isLegacyWhisperSelection(language, modelSize)) {
       return failure('UNSUPPORTED_MODEL', 'Saved Whisper selection is no longer compatible.');
     }
     return {
@@ -240,7 +249,7 @@ function validateStoredRequest(input, options = {}) {
   if (engine === catalog.ENGINE_WHISPER) {
     const language = normalizeToken(source.language);
     const modelSize = normalizeToken(source.modelSize || source.model);
-    if (!transcriptionPolicy.isCompatibleLanguage(language) || !transcriptionPolicy.isCompatibleModelSize(modelSize)) {
+    if (!isLegacyWhisperSelection(language, modelSize)) {
       return failure('UNSUPPORTED_MODEL', 'Saved Whisper selection is no longer compatible.');
     }
     return {

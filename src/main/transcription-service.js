@@ -1,39 +1,25 @@
 'use strict';
 
 /**
- * Transcription, model download, diarization, and retry IPC service for the
- * AvaNevis main process.
+ * Transcription, diarization, and retry IPC service for the AvaNevis main
+ * process.
  *
- * Owns Whisper model download/preload, transcription, speaker-guided
- * transcription, diarization, and retry-transcription IPC channels plus
- * related spawn helpers. Handler/helper bodies are moved verbatim; cross-module
- * dependencies are injected via `deps`.
+ * Owns Parakeet v3 engine setup/status, the per-recording transcription queue
+ * (record, import, Retry, resume), speaker-guided Parakeet transcription,
+ * post-pass diarization and retry-transcription IPC channels plus related spawn
+ * helpers. Whisper was removed in H-3: a request that names it fails closed with
+ * WHISPER_RETIRED. Cross-module dependencies are injected via `deps`.
  */
 
 const {
-  buildModelDownloadCheck,
   buildDiarizationOutputPath,
-  buildGuidedTranscriptTempPath,
-  buildTranscriptionCliArgs,
-  buildWhisperPreloadArgs,
-  buildTranscriberArgs,
-  buildTranscriptionRuntimeEnv,
-  buildHuggingFaceOfflineEnv,
-  cacheContainsCompleteTranscriptionModel,
   isSafeRecordingsJsonPath,
   isSafeRecordingsMarkdownPath,
-  resolveTranscriptionAudioFile,
   parseAiBackendProgressLine,
-  createLineChunkRedactor,
-  isModelDownloadErrorOutput,
-  isRetryableCudaTranscriptionError,
   redactSensitiveText,
   AI_COMPUTE_TIMEOUT_MS,
-  getTranscriptionComputeTimeoutMs,
-  getGuidedTranscriptionComputeTimeoutMs,
   runWallClockComputeAction: defaultRunWallClockComputeAction,
   getActiveWallClockComputeJobs,
-  runGuidedTranscriptionProcess,
   buildClearedHuggingFaceTokenEnv,
   USER_CANCELLED_TRANSCRIPTION_ERROR,
   QUEUE_JOB_STATUSES,
@@ -45,13 +31,9 @@ const {
   markTranscriptionJobCancelled,
   isTranscriptionJobCancelled,
   clearTranscriptionJobCancelFlag,
-  shouldSkipJobAtHead,
   countBusyTranscriptionJobs,
-  trimSessionReadyJobs,
-  formatQueuedTranscriptionBusyMessage,
   buildTranscriptionQueueStatePayload,
   resolveMeetingDurationSeconds,
-  buildMeetingTranscriptMarkdown,
   buildSpeakerSidecarPayload,
   buildGuidedDiarizationAiMetadata,
   markTranscriptionJobDeleted,
@@ -59,7 +41,6 @@ const {
   clearTranscriptionJobDeleteTombstone,
   getTranscriptionCancelGuardGeneration,
   getTranscriptionDeleteGuardGeneration,
-  isTranscriptionJobBlocked,
   shouldTerminateComputeJobsForMeeting,
 } = require('../main-process-helpers');
 const { checkAiAddonSetupStatus: defaultCheckAiAddonSetupStatus } = require('../ai-addon-setup');
@@ -76,7 +57,6 @@ const {
   removeParakeet,
   resolveDefaultParakeetAdapterId: defaultResolveDefaultParakeetAdapterId,
   resolveEffectiveRuntimeDir,
-  runtimeDir: parakeetRuntimeDir,
   setupParakeet,
   vadDir: parakeetVadDir,
   validateParakeet,
@@ -86,7 +66,6 @@ const {
   PARAKEET_SUPPORTED_LANGUAGES,
   getAdapterSpec,
 } = require('./transcription-engine-catalog');
-const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
 const {
   buildParakeetBootstrapArgs,
   buildParakeetDeviceProbeArgs,
@@ -99,7 +78,7 @@ const {
   resolveEmbeddedPythonPth,
   resolveParakeetPythonExecutable,
 } = require('./parakeet-runtime');
-const { assertEnoughDiskSpace, downloadFile } = require('../ai-addon/download-helpers');
+const { downloadFile } = require('../ai-addon/download-helpers');
 const {
   resolveParakeetReplacementRequest,
   resolveTranscriptionRequest,
@@ -117,87 +96,10 @@ const {
   resolveSpawnDiarizationEngine,
   assertSpeakrsOnlyEngine,
 } = require('../ai-addon/manifest-store');
-const transcriptionPolicy = require('../transcription-policy');
 const { normalizeTagStrict } = require('../renderer/tag-helpers');
 const {
-  buildMissingWhisperModelError,
   runDiarizationOnlyProcess,
 } = require('../main-process/transcription-runtime-helpers');
-const { mergeCaseInsensitiveEnv } = require('../main-process/windows-cuda-runtime');
-
-/**
- * v2.10: curated Small/Medium/Large v3 + 11-language lists for NEW work.
- * Pending-job resume keeps legacy compat (Tiny/Base/Large + Persian) via
- * isCompatible* below and must not pass through validateNewSelection.
- */
-function rejectUnsupportedNewSelection({ language, modelSize }) {
-  const validation = transcriptionPolicy.validateNewSelection({ language, modelSize });
-  if (!validation.ok) {
-    const error = new Error(validation.message);
-    error.code = validation.code;
-    throw error;
-  }
-  return validation;
-}
-
-function resolveLegacyCompatibleSelection({ language, modelSize }) {
-  const normalizedLanguage = String(language == null ? 'en' : language).trim().toLowerCase() || 'en';
-  const normalizedModel = String(modelSize == null ? 'small' : modelSize).trim().toLowerCase() || 'small';
-  if (!transcriptionPolicy.isCompatibleLanguage(normalizedLanguage)) {
-    const error = new Error('Choose a supported transcription language.');
-    error.code = 'UNSUPPORTED_LANGUAGE';
-    throw error;
-  }
-  if (!transcriptionPolicy.isCompatibleModelSize(normalizedModel)) {
-    const error = new Error('Choose a supported Whisper model.');
-    error.code = 'UNSUPPORTED_MODEL';
-    throw error;
-  }
-  return { language: normalizedLanguage, modelSize: normalizedModel };
-}
-
-// NEW-work field resolution: a present key (even '') is validated raw so
-// empty strings cannot fall back to defaults and bypass validation. Only a
-// genuinely absent key takes the fallback default.
-function resolveNewSelectionField(options, key, fallback) {
-  const request = options || {};
-  if (Object.hasOwn(request, key)) {
-    return request[key];
-  }
-  return fallback;
-}
-
-// Known Whisper model download sizes plus 20% staging headroom for pre-download
-// disk-space checks (faster-whisper CTranslate2 & Apple Silicon MLX weights).
-const WHISPER_MODEL_DOWNLOAD_BYTES = Object.freeze({
-  tiny: 150 * 1024 * 1024,
-  base: 250 * 1024 * 1024,
-  small: 500 * 1024 * 1024,
-  medium: 1550 * 1024 * 1024,
-  large: 3100 * 1024 * 1024,
-  'large-v3': 3100 * 1024 * 1024,
-});
-
-function getWhisperRequiredDiskBytes(modelSize) {
-  const normalized = String(modelSize || 'small').trim().toLowerCase() || 'small';
-  const baseBytes = WHISPER_MODEL_DOWNLOAD_BYTES[normalized] || WHISPER_MODEL_DOWNLOAD_BYTES.small;
-  return Math.ceil(baseBytes * 1.2);
-}
-
-// Renderer-facing model setup (check/download) uses canonical selectable IDs.
-// Legacy cached models stay usable internally by pending-job execution, which
-// never passes through here.
-function requireSelectableModelSize(modelSize) {
-  const raw = modelSize == null ? 'small' : modelSize;
-  const value = String(raw).trim().toLowerCase() || 'small';
-  const normalized = value === 'large' ? 'large-v3' : value;
-  if (!transcriptionPolicy.isSelectableModelSize(normalized)) {
-    const error = new Error('Choose a supported Whisper model.');
-    error.code = 'UNSUPPORTED_MODEL';
-    throw error;
-  }
-  return normalized;
-}
 
 /**
  * @param {object} deps
@@ -212,11 +114,8 @@ function requireSelectableModelSize(modelSize) {
  * @param {Function} deps.resolveCudaStatusForTranscription
  * @param {Function} deps.buildCudaRuntimeEnv
  * @param {Function} deps.getAiAddonRuntimeOptions
- * @param {Function} deps.requireAllowedModelSize
  * @param {Function} deps.collectPythonProcessOutput
  * @param {Function} deps.sendToRenderer
- * @param {Function} deps.sendRedactedProgress
- * @param {Function} deps.flushRedactedProgress
  * @param {Function} deps.appendSpawnLogBuffer
  * @param {Function} deps.appendSpawnJsonStdout
  * @param {Function} deps.assertTrustedRendererSender
@@ -228,8 +127,6 @@ function requireSelectableModelSize(modelSize) {
  * @param {Function} deps.summarizeDiarizationError
  * @param {Function} deps.sanitizeTranscriptionError
  * @param {Function} deps.buildTranscriptionPlaceholderMarkdown
- * @param {Function} deps.formatDurationForTranscript
- * @param {Function} [deps.enqueueGpuResourceAction]
  * @param {Function} [deps.createAbortableComputeAction]
  * @param {Function} [deps.addMeetingToHistory]
  * @param {Function} [deps.updateMeetingAiMetadata]
@@ -249,18 +146,13 @@ function createTranscriptionService(deps) {
     getBackendModuleArgs,
     enqueueAiComputeAction,
     createAbortableComputeAction = ({ action }) => enqueueAiComputeAction(action),
-    waitForAiComputeQueueIdle = async () => {},
-    enqueueGpuResourceAction = (action) => action(),
     hasPendingAiComputeWork = () => false,
     getCachedCudaStatus,
     resolveCudaStatusForTranscription = null,
     buildCudaRuntimeEnv,
     getAiAddonRuntimeOptions,
-    requireAllowedModelSize,
     collectPythonProcessOutput,
     sendToRenderer,
-    sendRedactedProgress,
-    flushRedactedProgress,
     appendSpawnLogBuffer,
     appendSpawnJsonStdout,
     assertTrustedRendererSender,
@@ -272,7 +164,6 @@ function createTranscriptionService(deps) {
     summarizeDiarizationError,
     sanitizeTranscriptionError,
     buildTranscriptionPlaceholderMarkdown,
-    formatDurationForTranscript,
     addMeetingToHistory = null,
     stageTranscriptionRequest = null,
     excludeIncompleteTranscription = null,
@@ -299,10 +190,6 @@ function createTranscriptionService(deps) {
     distributionMode = null,
     getSystemCudaDllDirs = () => [],
     resolveDefaultParakeetAdapterId = defaultResolveDefaultParakeetAdapterId,
-    // Test seam only: lets existing tests drive the Whisper runner and queue
-    // mechanics until H-3 deletes Whisper. Production wiring never sets it, so
-    // no new job can reach Whisper (Decision T1).
-    allowLegacyWhisperJobsForTests = false,
   } = deps;
 
   function isStoreDistributionMode() {
@@ -348,60 +235,11 @@ function createTranscriptionService(deps) {
     return run;
   }
 
-  function getTranscriptionModelDownloadCheck(modelSize) {
-    return buildModelDownloadCheck({
-      platform: process.platform,
-      arch: process.arch,
-      homeDir: os.homedir(),
-      modelSize,
-    });
-  }
-
-  function isTranscriptionModelCached(modelSize, downloadCheck = getTranscriptionModelDownloadCheck(modelSize)) {
-    const { cacheDir, modelPatterns } = downloadCheck;
-    try {
-      return cacheContainsCompleteTranscriptionModel({
-        cacheDir,
-        modelPatterns,
-        platform: process.platform,
-        arch: process.arch,
-      });
-    } catch (error) {
-      return false;
-    }
-  }
-
-  function getTranscriptionRuntimeEnv(modelSize, cudaOptions = {}) {
-    const downloadCheck = getTranscriptionModelDownloadCheck(modelSize);
-    const linuxCudaRequired = cudaOptions && cudaOptions.linuxCudaEnabled === true;
-    // Compute never authorizes a transfer, including cache loss after recording
-    // starts. Explicit preload builds its own online-capable environment below.
-    return buildHuggingFaceOfflineEnv({
-      ...buildTranscriptionRuntimeEnv({
-        cacheDir: downloadCheck.cacheDir,
-        modelCached: isTranscriptionModelCached(modelSize, downloadCheck),
-        baseEnv: buildScopedCudaRuntimeEnv(
-          linuxCudaRequired ? { AVANEVIS_LINUX_CUDA_REQUIRED: '1' } : {},
-          cudaOptions,
-        ),
-      }),
-      AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY: '1',
-    });
-  }
-
   function buildScopedCudaRuntimeEnv(extra = {}, options = {}) {
     return buildCudaRuntimeEnv({
       AVANEVIS_LINUX_CUDA_REQUIRED: undefined,
       ...extra,
     }, options);
-  }
-
-  function getTranscriberArgs(extraArgs = []) {
-    return buildTranscriberArgs({
-      platform: process.platform,
-      arch: process.arch,
-      extraArgs,
-    });
   }
 
   function buildManagedModuleShim() {
@@ -445,11 +283,7 @@ function createTranscriptionService(deps) {
 
   function buildDiarizationChildEnv({
     engine = 'speakrs',
-    modelSize,
     requiredDevice,
-    includeTranscriptionRuntime = false,
-    windowsCudaDir = null,
-    windowsSystemCudaDirs = null,
   } = {}) {
     const resolvedEngine = resolveSpawnDiarizationEngine(engine);
     assertSpeakrsOnlyEngine(resolvedEngine);
@@ -465,11 +299,9 @@ function createTranscriptionService(deps) {
     }
     const clearedTokens = buildClearedHuggingFaceTokenEnv();
     const linuxCudaEnabled = process.platform === 'linux' && requiredDevice === 'cuda';
-    const baseEnv = includeTranscriptionRuntime
-      ? getTranscriptionRuntimeEnv(modelSize, { linuxCudaEnabled, windowsCudaDir, windowsSystemCudaDirs })
-      : buildScopedCudaRuntimeEnv(
-        linuxCudaEnabled ? { AVANEVIS_LINUX_CUDA_REQUIRED: '1' } : {},
-      );
+    const baseEnv = buildScopedCudaRuntimeEnv(
+      linuxCudaEnabled ? { AVANEVIS_LINUX_CUDA_REQUIRED: '1' } : {},
+    );
     return {
       ...buildSpeakrsSpawnEnv({
         userDataDir: app.getPath('userData'),
@@ -498,36 +330,15 @@ function createTranscriptionService(deps) {
     return buildManagedPythonModuleArgs('diarization.diarization_pipeline', args);
   }
 
-  function getTranscriberBackendName() {
-    // Keep aligned with backend/diarization/guided_transcription.py resolve_transcriber_backend.
-    if (process.platform === 'darwin' && process.arch === 'arm64') {
-      return 'mlx';
-    }
-    return 'faster';
-  }
-
-  function buildManagedDiarizationGuidedTranscriptionArgs({ audioPath, outputTranscript, outputJson, language, modelSize, modelRef, requiredDevice, engine = 'speakrs', diarizationOnly = false }) {
-    const args = ['--audio', audioPath];
-    if (!diarizationOnly) {
-      args.push(
-        '--output-transcript', outputTranscript,
-        '--language', language || 'en',
-        '--model', modelSize || 'small',
-        '--transcriber-backend', getTranscriberBackendName(),
-      );
-    }
-    args.push(
+  // Speakrs stage for Parakeet speaker-guided transcription. The guided module
+  // runs only in --diarization-only mode since Whisper left in H-3.
+  function buildManagedDiarizationGuidedTranscriptionArgs({ audioPath, modelRef, requiredDevice, engine = 'speakrs' }) {
+    const args = [
+      '--audio', audioPath,
       '--model-ref', modelRef || SPEAKRS_DIARIZATION_MODEL_ID,
       '--ffmpeg', pythonConfig.ffmpegPath,
-    );
-
-    if (outputJson) {
-      args.push('--output-json', outputJson);
-    }
-
-    if (diarizationOnly) {
-      args.push('--diarization-only');
-    }
+      '--diarization-only',
+    ];
 
     if (requiredDevice) {
       args.push('--require-device', requiredDevice);
@@ -535,167 +346,6 @@ function createTranscriptionService(deps) {
 
     appendDiarizationEngineArg(args, engine);
     return buildManagedPythonModuleArgs('diarization.guided_transcription', args);
-  }
-
-  function isolatedWindowsWhisperOptions(env) {
-    return {
-      isolatedPythonPath: true,
-      env: mergeCaseInsensitiveEnv(process.env, {
-        PYTHONPATH: pythonConfig.backendPath,
-        ...env,
-      }),
-    };
-  }
-
-  async function runAdmittedGuidedWhisper({ request, windowsCudaDir, windowsSystemCudaDirs = null, beforeSpawn, ...options }) {
-    const { engine = 'speakrs', modelSize, requiredDevice } = request;
-    const resolvedEngine = resolveSpawnDiarizationEngine(engine);
-    assertSpeakrsOnlyEngine(resolvedEngine);
-    if (beforeSpawn) beforeSpawn();
-    const hasWindowsCuda = Boolean(windowsCudaDir || (Array.isArray(windowsSystemCudaDirs) && windowsSystemCudaDirs.length > 0));
-    const env = buildDiarizationChildEnv({ engine: resolvedEngine, modelSize, requiredDevice, includeTranscriptionRuntime: true, windowsCudaDir, windowsSystemCudaDirs });
-    return runGuidedTranscriptionProcess({
-      ...options,
-      modelSize,
-      spawnProcess: (hasWindowsCuda || process.platform === 'win32')
-        ? (args, spawnOptions) => spawnTrackedPython(['-P', ...args], {
-          ...spawnOptions,
-          ...isolatedWindowsWhisperOptions(env),
-        })
-        : spawnTrackedPython,
-      args: buildManagedDiarizationGuidedTranscriptionArgs({ ...request, engine: resolvedEngine }),
-      env,
-      isModelCached: isTranscriptionModelCached,
-      requireCudaDevice: hasWindowsCuda,
-    });
-  }
-
-  function runTranscriptionProcess({
-    audioFile,
-    outputPath = null,
-    language,
-    modelSize,
-    device = 'auto',
-    linuxCudaEnabled = false,
-    windowsCudaDir = null,
-    windowsSystemCudaDirs = null,
-    registerProcess,
-  } = {}) {
-    return new Promise((resolve, reject) => {
-      const args = buildTranscriptionCliArgs({
-        platform: process.platform,
-        arch: process.arch,
-        audioFile,
-        outputPath,
-        language: language || 'en',
-        modelSize,
-        device,
-        linuxCudaEnabled,
-      });
-      const windows = process.platform === 'win32';
-      const hasWindowsCuda = Boolean(windowsCudaDir || (Array.isArray(windowsSystemCudaDirs) && windowsSystemCudaDirs.length > 0));
-      const env = getTranscriptionRuntimeEnv(modelSize, { linuxCudaEnabled, windowsCudaDir, windowsSystemCudaDirs });
-      const python = spawnTrackedPython(windows ? ['-P', ...args] : args, {
-        cwd: pythonConfig.backendPath,
-        ...(windows ? isolatedWindowsWhisperOptions(env) : { env }),
-      });
-
-      if (typeof registerProcess === 'function') {
-        registerProcess(python);
-      }
-
-      let output = '';
-      let errorOutput = '';
-      let hasCompleted = false;
-      const stdoutOverflow = { overflowed: false };
-      const progressRedactor = createLineChunkRedactor();
-
-      python.stdout.on('data', (data) => {
-        output = appendSpawnJsonStdout(output, data, stdoutOverflow);
-      });
-
-      python.stderr.on('data', (data) => {
-        const stderrChunk = data.toString();
-        errorOutput = appendSpawnLogBuffer(errorOutput, stderrChunk);
-        sendRedactedProgress('transcription-progress', stderrChunk, progressRedactor);
-      });
-
-      python.on('close', (code) => {
-        if (hasCompleted) return;
-        hasCompleted = true;
-        flushRedactedProgress('transcription-progress', progressRedactor);
-
-        if (stdoutOverflow.overflowed) {
-          reject(new Error('Transcription output exceeded the maximum allowed size.'));
-          return;
-        }
-
-        if (output.trim()) {
-          try {
-            const result = JSON.parse(output);
-            if (result.text !== undefined || result.segments !== undefined) {
-              if (linuxCudaEnabled || hasWindowsCuda) {
-                const reportedDevice = typeof result.device === 'string' ? result.device.trim().toLowerCase() : '';
-                const reportedComputeType = typeof result.computeType === 'string' ? result.computeType.trim().toLowerCase() : '';
-                if (reportedDevice !== 'cuda' || !['float16', 'int8_float16'].includes(reportedComputeType)) {
-                  const cudaError = new Error('Admitted CUDA transcription did not report CUDA float16 execution.');
-                  cudaError.code = linuxCudaEnabled ? 'LINUX_CUDA_DEVICE_MISMATCH' : 'WINDOWS_CUDA_DEVICE_MISMATCH';
-                  reject(cudaError);
-                  return;
-                }
-              }
-              const actualDevice = typeof result.device === 'string' && result.device.trim()
-                ? result.device.trim().toLowerCase()
-                : device;
-              if (actualDevice !== device) {
-                sendToRenderer(
-                  'transcription-progress',
-                  `Transcription ran on ${actualDevice.toUpperCase()} (requested ${device}).\n`,
-                );
-              } else if (actualDevice === 'cpu' && device === 'auto') {
-                sendToRenderer(
-                  'transcription-progress',
-                  'Transcription completed on CPU.\n',
-                );
-              }
-              resolve({
-                ...result,
-                transcriptionDevice: actualDevice,
-                requestedDevice: device,
-              });
-              return;
-            }
-          } catch (error) {
-            // Continue to stderr/error classification.
-          }
-        }
-
-        if (code === 0) {
-          reject(new Error('Transcription produced no valid output'));
-          return;
-        }
-
-        const missingError = buildMissingWhisperModelError({
-          errorOutput,
-          modelSize,
-          isModelCached: isTranscriptionModelCached,
-        });
-        if (missingError) {
-          reject(missingError);
-          return;
-        }
-
-        reject(new Error(`Transcription failed: ${errorOutput || 'Unknown error'}`));
-      });
-
-      python.on('error', (error) => {
-        if (hasCompleted) {
-          return;
-        }
-        hasCompleted = true;
-        reject(error);
-      });
-    });
   }
 
   async function cleanupGuidedTranscriptTempFiles() {
@@ -712,30 +362,6 @@ function createTranscriptionService(deps) {
     }
   }
 
-  async function resolveWindowsCudaTarget(registerProcess) {
-    if (process.platform !== 'win32' || typeof resolveCudaStatusForTranscription !== 'function') {
-      return { windowsCudaDir: null, windowsSystemCudaDirs: null };
-    }
-    const status = await resolveCudaStatusForTranscription({ registerProcess });
-    if (!status) {
-      return { windowsCudaDir: null, windowsSystemCudaDirs: null };
-    }
-    if (status.windowsCudaMode === 'system') {
-      if (status.installed && Array.isArray(status.windowsSystemCudaDirs) && status.windowsSystemCudaDirs.length > 0) {
-        return { windowsCudaDir: null, windowsSystemCudaDirs: [...status.windowsSystemCudaDirs] };
-      }
-      return { windowsCudaDir: null, windowsSystemCudaDirs: null };
-    }
-    if (!status.installed || !status.windowsCudaDir) {
-      const error = new Error(status.error || 'Managed CUDA is unavailable. Repair CUDA in Settings, or uninstall it to use CPU.');
-      error.code = 'WINDOWS_CUDA_UNAVAILABLE';
-      throw error;
-    }
-    return { windowsCudaDir: status.windowsCudaDir, windowsSystemCudaDirs: null };
-  }
-
-  // Single in-flight Whisper download (FTUE / Settings). Cancel clears this ref.
-  let activeModelDownload = null;
   // Service-scoped so the storage busy gate (hasActiveDownloadsOrSetup) sees
   // in-flight Parakeet setups started through registerIpc.
   const parakeetSetupControllers = new Map();
@@ -969,19 +595,11 @@ function createTranscriptionService(deps) {
    */
   function admitMeetingTranscriptionJob(options = {}) {
     const request = snapshotTranscriptionRequest(options.request);
-    if ((!request || request.engine !== 'parakeet') && allowLegacyWhisperJobsForTests !== true) {
-      // Whisper stays in the tree until H-3 but no new job may reach it.
+    if (!request || request.engine !== 'parakeet') {
+      // Whisper was removed in H-3; only a Parakeet v3 request can be queued.
       throw createRetiredWhisperError();
     }
-    const jobOptions = request
-      ? {
-        ...options,
-        request,
-        ...(request.engine === 'whisper'
-          ? { language: request.language, modelSize: request.modelSize }
-          : {}),
-      }
-      : { ...options };
+    const jobOptions = { ...options, request };
     const meetingId = String(jobOptions.meetingId || '').trim();
     if (!meetingId) {
       throw new Error('Transcription job requires meetingId');
@@ -1015,9 +633,7 @@ function createTranscriptionService(deps) {
     const epoch = getJobEpoch(meetingId);
     const attemptToken = {};
     inFlightAttemptTokenByMeetingId.set(meetingId, attemptToken);
-    const promise = (request?.engine === 'parakeet'
-      ? runParakeetMeetingJob({ ...jobOptions, meetingId, epoch, attemptToken })
-      : runMeetingTranscriptionJob({ ...jobOptions, meetingId, epoch }))
+    const promise = runParakeetMeetingJob({ ...jobOptions, meetingId, epoch, attemptToken })
       .finally(() => {
         const isCurrentInFlight = inFlightJobsByMeetingId.get(meetingId) === promise;
         if (isCurrentInFlight) {
@@ -1420,78 +1036,8 @@ function createTranscriptionService(deps) {
     });
   }
 
-  function speakerLabelSortKey(rawLabel) {
-    const text = String(rawLabel || '').trim();
-    const lastSep = text.lastIndexOf('_');
-    const suffix = lastSep >= 0 ? text.slice(lastSep + 1) : text;
-    if (/^\d+$/.test(suffix)) {
-      return [0, Number(suffix), text];
-    }
-    return [1, 0, text];
-  }
 
-  function buildNormalizedSpeakerLabelMap(speakerSegments) {
-    const rawLabels = [...new Set(
-      (Array.isArray(speakerSegments) ? speakerSegments : [])
-        .map((turn) => String(turn && turn.speaker || '').trim())
-        .filter(Boolean),
-    )].sort((a, b) => {
-      const ka = speakerLabelSortKey(a);
-      const kb = speakerLabelSortKey(b);
-      if (ka[0] !== kb[0]) return ka[0] - kb[0];
-      if (ka[0] === 0 && ka[1] !== kb[1]) return ka[1] - kb[1];
-      return ka[2].localeCompare(kb[2]);
-    });
-    const map = new Map();
-    rawLabels.forEach((raw, index) => {
-      map.set(raw, `Speaker ${index + 1}`);
-    });
-    return map;
-  }
 
-  function attachSpeakerLabelsToCaptionCues(cues, speakerSegments) {
-    const normalizedCues = normalizeSubtitleCues(cues);
-    const turns = Array.isArray(speakerSegments)
-      ? speakerSegments.filter((turn) => turn && Number.isFinite(Number(turn.start))
-        && Number.isFinite(Number(turn.end)) && Number(turn.end) > Number(turn.start)
-        && String(turn.speaker || '').trim())
-      : [];
-    if (turns.length === 0 || normalizedCues.length === 0) {
-      return normalizedCues;
-    }
-    const labelMap = buildNormalizedSpeakerLabelMap(turns);
-    return normalizedCues.map((cue) => {
-      const cueStart = cue.startMs / 1000;
-      const cueEnd = cue.endMs / 1000;
-      let bestSpeaker = null;
-      let bestOverlap = 0;
-      let bestDuration = 0;
-      for (const turn of turns) {
-        const tStart = Number(turn.start);
-        const tEnd = Number(turn.end);
-        const overlap = Math.max(0, Math.min(cueEnd, tEnd) - Math.max(cueStart, tStart));
-        const duration = Math.max(0, tEnd - tStart);
-        if (overlap > bestOverlap || (overlap > 0 && overlap === bestOverlap && duration > bestDuration)) {
-          bestSpeaker = String(turn.speaker).trim();
-          bestOverlap = overlap;
-          bestDuration = duration;
-        }
-      }
-      if (bestSpeaker) {
-        return { ...cue, speaker: labelMap.get(bestSpeaker) || 'Unknown' };
-      }
-      return { ...cue, speaker: cue.speaker || 'Unknown' };
-    });
-  }
-
-  function resolveCaptionEngineName(transcriptionResult, fallbackEngine = 'faster-whisper') {
-    const raw = String(
-      (transcriptionResult && (transcriptionResult.captionEngine || transcriptionResult.engine)) || fallbackEngine,
-    ).trim().toLowerCase();
-    if (raw === 'parakeet') return 'parakeet';
-    if (raw === 'mlx-whisper' || raw === 'lightning-whisper-mlx' || raw === 'mlx') return 'mlx-whisper';
-    return 'faster-whisper';
-  }
 
   async function writeCaptionsSidecarFile({
     targetPath,
@@ -1516,7 +1062,7 @@ function createTranscriptionService(deps) {
     const payload = {
       schemaVersion: CAPTIONS_SCHEMA_VERSION,
       sourceTranscriptHash,
-      engine: resolveCaptionEngineName({ captionEngine: engine }),
+      engine,
       timingPrecision: timingPrecision === 'word' ? 'word' : 'segment',
       cues: normalizedCues,
     };
@@ -1544,7 +1090,6 @@ function createTranscriptionService(deps) {
     transcriptMarkdown = '',
     transcriptPath = null,
     transcriptionResult = null,
-    postPassDiarizationResult = null,
   }) {
     const rawCues = transcriptionResult && Array.isArray(transcriptionResult.captionCues)
       ? transcriptionResult.captionCues
@@ -1559,9 +1104,7 @@ function createTranscriptionService(deps) {
     if (!markdown || !markdown.trim()) {
       return null;
     }
-    const cues = postPassDiarizationResult && Array.isArray(postPassDiarizationResult.speakerSegments)
-      ? attachSpeakerLabelsToCaptionCues(rawCues, postPassDiarizationResult.speakerSegments)
-      : rawCues;
+    const cues = rawCues;
     const parsedAudio = path.parse(audioFile);
     const targetPath = attemptId
       ? path.join(parsedAudio.dir, `${parsedAudio.name}.captions-${attemptId}.json`)
@@ -1569,7 +1112,9 @@ function createTranscriptionService(deps) {
     return writeCaptionsSidecarFile({
       targetPath,
       sourceMarkdown: markdown,
-      engine: resolveCaptionEngineName(transcriptionResult, getTranscriberBackendName().includes('mlx') ? 'mlx-whisper' : 'faster-whisper'),
+      // Only Parakeet v3 writes new caption sidecars (H-3); historical Whisper
+      // sidecars keep their stored faster-whisper / mlx-whisper engine label.
+      engine: 'parakeet',
       timingPrecision: (transcriptionResult && transcriptionResult.captionTimingPrecision) || 'segment',
       cues,
     });
@@ -1580,194 +1125,6 @@ function createTranscriptionService(deps) {
       return;
     }
     await fs.promises.rm(captionsPath, { force: true }).catch(() => {});
-  }
-
-  function runPostPassDiarizationProcess({
-    audioPath,
-    segments,
-    outputPath,
-    modelRef,
-    speakerCount,
-    requiredDevice,
-    engine,
-    registerProcess,
-  }) {
-    return new Promise(async (resolve, reject) => {
-      let tempSegmentsPath = null;
-      try {
-        const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'avanevis-diarization-segments-'));
-        tempSegmentsPath = path.join(tempDir, 'segments.json');
-        await fs.promises.writeFile(tempSegmentsPath, JSON.stringify({ segments }, null, 2), 'utf8');
-
-        const python = spawnTrackedPython(buildManagedDiarizationArgs({
-          audioPath,
-          segmentsJsonPath: tempSegmentsPath,
-          outputPath,
-          modelRef,
-          speakerCount,
-          requiredDevice,
-          engine,
-        }), {
-          cwd: pythonConfig.backendPath,
-          env: buildDiarizationChildEnv({ engine, requiredDevice }),
-        });
-        registerProcess(python);
-
-        let output = '';
-        let errorOutput = '';
-        const stdoutOverflow = { overflowed: false };
-
-        python.stdout.on('data', (data) => {
-          output = appendSpawnJsonStdout(output, data, stdoutOverflow);
-        });
-
-        python.stderr.on('data', (data) => {
-          const stderrChunk = data.toString();
-          errorOutput = appendSpawnLogBuffer(errorOutput, stderrChunk);
-          for (const line of stderrChunk.split(/\r?\n/)) {
-            const progressEvent = parseAiBackendProgressLine(line, 'diarization');
-            if (progressEvent) {
-              sendToRenderer('diarization-progress', progressEvent);
-            }
-          }
-        });
-
-        python.on('close', (code) => {
-          if (tempSegmentsPath) {
-            fs.promises.rm(path.dirname(tempSegmentsPath), { recursive: true, force: true }).catch(() => {});
-          }
-          if (stdoutOverflow.overflowed) {
-            reject(new Error('Speaker diarization output exceeded the maximum allowed size.'));
-            return;
-          }
-          if (code === 0) {
-            try {
-              resolve(JSON.parse(output));
-            } catch (error) {
-              reject(new Error(`Failed to parse diarization result: ${error.message}`));
-            }
-            return;
-          }
-          const reason = summarizeDiarizationError(errorOutput);
-          reject(new Error(reason || 'Speaker diarization failed.'));
-        });
-
-        python.on('error', (error) => {
-          if (tempSegmentsPath) {
-            fs.promises.rm(path.dirname(tempSegmentsPath), { recursive: true, force: true }).catch(() => {});
-          }
-          reject(error);
-        });
-      } catch (error) {
-        if (tempSegmentsPath) {
-          fs.promises.rm(path.dirname(tempSegmentsPath), { recursive: true, force: true }).catch(() => {});
-        }
-        reject(error);
-      }
-    });
-  }
-
-  async function runNormalTranscriptionWithCudaFallback({
-    audioFile,
-    outputPath = null,
-    language,
-    modelSize,
-    registerProcess,
-    beforeSpawn = null,
-  }) {
-    if (process.platform === 'win32') {
-      const { windowsCudaDir, windowsSystemCudaDirs } = await resolveWindowsCudaTarget(registerProcess);
-      const hasWindowsCuda = Boolean(windowsCudaDir || (Array.isArray(windowsSystemCudaDirs) && windowsSystemCudaDirs.length > 0));
-      if (typeof beforeSpawn === 'function') beforeSpawn();
-      if (isStoreDistributionMode() && !windowsCudaDir && hasWindowsCuda) {
-        try {
-          return await runTranscriptionProcess({
-            audioFile, outputPath, language, modelSize, windowsCudaDir, windowsSystemCudaDirs, registerProcess,
-            device: 'cuda',
-          });
-        } catch (error) {
-          if (!isRetryableCudaTranscriptionError(error && error.message)) {
-            throw error;
-          }
-          sendToRenderer(
-            'transcription-progress',
-            'GPU transcription failed because system CUDA runtime libraries could not be loaded. Retrying on CPU; this may take significantly longer.\n',
-          );
-          if (typeof beforeSpawn === 'function') beforeSpawn();
-          return runTranscriptionProcess({
-            audioFile, outputPath, language, modelSize, registerProcess,
-            device: 'cpu',
-          });
-        }
-      }
-      return runTranscriptionProcess({
-        audioFile, outputPath, language, modelSize, windowsCudaDir, windowsSystemCudaDirs, registerProcess,
-        device: hasWindowsCuda ? 'cuda' : 'cpu',
-      });
-    }
-    // No managed tree keeps Linux Core Beta on CPU. A present tree with
-    // a non-ready status fails closed; uninstall restores CPU.
-    if (process.platform === 'linux') {
-      if (process.arch !== 'x64') {
-        if (typeof beforeSpawn === 'function') beforeSpawn();
-        return runTranscriptionProcess({ audioFile, outputPath, language, modelSize, device: 'cpu', registerProcess });
-      }
-      const status = typeof resolveCudaStatusForTranscription === 'function'
-        ? await resolveCudaStatusForTranscription({ registerProcess })
-        : null;
-      if (status) {
-        if (!isLinuxCudaStatusReadyForAdmission(status)) {
-          const error = new Error(status.error || `Linux CUDA runtime is unavailable (${status.statusCode || 'unknown'}).`);
-          error.code = 'LINUX_CUDA_UNAVAILABLE';
-          throw error;
-        }
-        if (typeof beforeSpawn === 'function') beforeSpawn();
-        return runTranscriptionProcess({
-          audioFile,
-          outputPath,
-          language,
-          modelSize,
-          device: 'cuda',
-          linuxCudaEnabled: true,
-          registerProcess,
-        });
-      }
-      // Core Beta remains CPU-only until the user installs a managed CUDA runtime.
-      if (typeof beforeSpawn === 'function') beforeSpawn();
-      return runTranscriptionProcess({ audioFile, outputPath, language, modelSize, device: 'cpu', registerProcess });
-    }
-    if (typeof beforeSpawn === 'function') {
-      beforeSpawn();
-    }
-    try {
-      return await runTranscriptionProcess({
-        audioFile,
-        outputPath,
-        language,
-        modelSize,
-        device: 'auto',
-        registerProcess,
-      });
-    } catch (error) {
-      if (!isRetryableCudaTranscriptionError(error && error.message)) {
-        throw error;
-      }
-      sendToRenderer(
-        'transcription-progress',
-        'GPU transcription failed because CUDA runtime libraries could not be loaded. Retrying on CPU; this may take significantly longer.\n',
-      );
-      if (typeof beforeSpawn === 'function') {
-        beforeSpawn();
-      }
-      return runTranscriptionProcess({
-        audioFile,
-        outputPath,
-        language,
-        modelSize,
-        device: 'cpu',
-        registerProcess,
-      });
-    }
   }
 
   function resolveParakeetBundledSitePackages(adapterId) {
@@ -1972,7 +1329,6 @@ function createTranscriptionService(deps) {
   function runParakeetDiarizationOnlyProcess({ audioFile, diarizationStatus, registerProcess }) {
     const args = buildManagedDiarizationGuidedTranscriptionArgs({
       audioPath: audioFile,
-      diarizationOnly: true,
       modelRef: diarizationStatus.modelRef,
       requiredDevice: diarizationStatus.requiredDevice,
       engine: diarizationStatus.engine,
@@ -2320,805 +1676,6 @@ function createTranscriptionService(deps) {
     }
   }
 
-  /**
-   * Per-meeting composite job: guided-or-normal Whisper → optional post-pass
-   * diarization → persist transcript + AI sidecars. Owned by main (queue Phase 1).
-   */
-  async function runMeetingTranscriptionJob({
-    meetingId,
-    request = null,
-    language,
-    modelSize,
-    speakerCount = '',
-    clearPriorDiarization = false,
-    jobLabel = 'Transcription',
-    epoch = getJobEpoch(meetingId),
-  }) {
-    const jobRequest = snapshotTranscriptionRequest(request);
-    if (jobRequest && jobRequest.engine === 'whisper') {
-      language = jobRequest.language;
-      modelSize = jobRequest.modelSize;
-    }
-    const preferredSpeakerCount = String(speakerCount || '').trim();
-    let guidedDiarizationStatus = null;
-    let guidedDiarizationResult = null;
-    let guidedTranscriptionError = null;
-    // Lowest-priority failure: "speaker ID could not even be admitted". Any
-    // concrete downstream failure (guided run, post-pass, sidecar write) is
-    // strictly more informative and must win, so this is kept separate rather
-    // than pre-seeding `guidedTranscriptionError` and being masked by `||`.
-    let admissionDiarizationError = null;
-    const resolveDiarizationFailure = () => guidedTranscriptionError || admissionDiarizationError;
-    let postPassDiarizationResult = null;
-    let result = null;
-    let updatedMeeting = null;
-    let attemptCandidatePath = null;
-    let attemptCaptionsCandidatePath = null;
-    let outputTranscriptPath = null;
-    // Once durable `completed` is written, the job must never downgrade the
-    // meeting to `failed` — the transcript on disk is already good.
-    let completedPersisted = false;
-
-    upsertQueueJob(transcriptionQueueState, {
-      meetingId,
-      status: QUEUE_JOB_STATUSES.queued,
-      phase: QUEUE_JOB_PHASES.queued,
-    });
-    publishTranscriptionQueueState();
-
-    try {
-      result = await enqueueAiComputeAction(async () => {
-        if (shouldSkipJobAtHead({
-          isQuitCommitted: isQuitCommitted(),
-          isCancelled: isTranscriptionJobCancelled(transcriptionQueueState, meetingId)
-            || getJobEpoch(meetingId) !== epoch,
-          isDeleted: isTranscriptionJobDeleted(transcriptionQueueState, meetingId),
-        })) {
-          const deleted = isTranscriptionJobDeleted(transcriptionQueueState, meetingId);
-          const cancelled = isTranscriptionJobCancelled(transcriptionQueueState, meetingId)
-            || getJobEpoch(meetingId) !== epoch;
-          if (deleted) {
-            removeQueueJob(transcriptionQueueState, meetingId, { clearCancelFlag: false });
-            publishTranscriptionQueueState();
-            const deletedError = new Error('Meeting was deleted before transcription finished.');
-            deletedError.code = 'TRANSCRIPTION_DELETED';
-            throw deletedError;
-          }
-          if (cancelled && !isQuitCommitted()) {
-            // Outer catch persists durable failed — do not clear cancel at head.
-            const cancelError = new Error(USER_CANCELLED_TRANSCRIPTION_ERROR);
-            cancelError.code = 'TRANSCRIPTION_CANCELLED';
-            throw cancelError;
-          }
-          // Quit: leave durable pending; do not spawn Whisper.
-          removeQueueJob(transcriptionQueueState, meetingId);
-          publishTranscriptionQueueState();
-          const quitError = new Error('Transcription was skipped because the app is quitting.');
-          quitError.code = 'TRANSCRIPTION_QUIT_SKIPPED';
-          throw quitError;
-        }
-
-        // Keep cancel flags through GPU wait / lookup / setup — recheck after each await.
-        setActiveQueueMeeting(transcriptionQueueState, meetingId);
-        upsertQueueJob(transcriptionQueueState, {
-          meetingId,
-          status: QUEUE_JOB_STATUSES.active,
-          phase: QUEUE_JOB_PHASES.waiting_resource,
-          percent: null,
-        });
-        publishTranscriptionQueueState();
-
-        throwIfJobBlocked(meetingId, epoch);
-
-        // Fresh get inside the queue slot so post-add audioPath / title stay
-        // current. Bounded: a hung meeting_manager child must not wedge the queue.
-        const meeting = await lookupMeetingById(meetingId);
-        throwIfJobBlocked(meetingId, epoch);
-        if (jobRequest) {
-          const savedRequest = canonicalStoredRequest(meeting);
-          if (!requestsHaveSameIdentity(savedRequest, jobRequest)) {
-            const stale = new Error('Saved transcription request changed before the queued job started.');
-            stale.code = 'TRANSCRIPTION_REQUEST_STALE';
-            throw stale;
-          }
-        }
-        if (!meeting || !meeting.audioPath || !meeting.transcriptPath) {
-          throw new Error('Meeting is missing audio or transcript path.');
-        }
-
-        const audioFile = assertSafeExistingRecordingAudioPath(meeting.audioPath);
-        const transcriptPath = assertSafeExistingTranscriptPath(meeting.transcriptPath);
-        outputTranscriptPath = transcriptPath;
-        if (jobRequest) {
-          if (jobRequest.engine !== 'whisper' || !jobRequest.attemptId) {
-            const invalid = new Error('Saved transcription attempt is unavailable.');
-            invalid.code = 'TRANSCRIPTION_REQUEST_STALE';
-            throw invalid;
-          }
-          const parsed = path.parse(audioFile);
-          attemptCandidatePath = path.join(
-            parsed.dir,
-            `${parsed.name}.transcript-${jobRequest.attemptId}.md`,
-          );
-          if (!isSafeRecordingsMarkdownPath({
-            filePath: attemptCandidatePath,
-            recordingsDir: getRecordingsDir(),
-          })) {
-            const invalid = new Error('Invalid candidate transcript path.');
-            invalid.code = 'TRANSCRIPTION_INVALID_OUTPUT';
-            throw invalid;
-          }
-          outputTranscriptPath = attemptCandidatePath;
-        }
-        upsertQueueJob(transcriptionQueueState, {
-          meetingId,
-          title: meeting.title || '',
-          durationSeconds: resolveMeetingDurationSeconds(meeting),
-        });
-        publishTranscriptionQueueState();
-
-        guidedDiarizationStatus = await runWallClockComputeAction({
-          timeoutMs: getGuidedTranscriptionComputeTimeoutMs(modelSize),
-          label: 'Speaker identification admission',
-          meetingId,
-          terminateProcess: terminateProcessBestEffort,
-          action: (registerProcess) => resolveGuidedDiarizationStatus({ registerProcess }),
-        });
-        throwIfJobBlocked(meetingId, epoch);
-        if (guidedDiarizationStatus && guidedDiarizationStatus.error) {
-          admissionDiarizationError = new Error(guidedDiarizationStatus.error);
-        }
-        const canRunGuidedTranscription = guidedDiarizationStatus && !guidedDiarizationStatus.error;
-        const timeoutMs = canRunGuidedTranscription
-          ? getGuidedTranscriptionComputeTimeoutMs(modelSize)
-          : getTranscriptionComputeTimeoutMs(modelSize);
-
-        // Wall clock #1: transcription only (guided path includes Speakrs and
-        // budgets for it). Persistence and any post-pass run after this with
-        // their own bounds so a slow speaker pass cannot burn the transcript's
-        // budget or downgrade a finished transcript to `failed`.
-        throwIfJobBlocked(meetingId, epoch);
-        let transcriptionResult = await runWallClockComputeAction({
-          timeoutMs,
-          label: jobLabel,
-          meetingId,
-          terminateProcess: terminateProcessBestEffort,
-          action: async (registerProcess, { signal } = {}) => {
-            throwIfJobBlocked(meetingId, epoch);
-            if (signal?.aborted) {
-              throw new Error(`${jobLabel} was aborted.`);
-            }
-            upsertQueueJob(transcriptionQueueState, {
-              meetingId,
-              status: QUEUE_JOB_STATUSES.active,
-              phase: canRunGuidedTranscription
-                ? QUEUE_JOB_PHASES.identifying_speakers
-                : QUEUE_JOB_PHASES.transcribing,
-              percent: null,
-            });
-            publishTranscriptionQueueState();
-
-            if (canRunGuidedTranscription) {
-              try {
-                const { windowsCudaDir, windowsSystemCudaDirs } = await resolveWindowsCudaTarget(registerProcess);
-                const tempTranscriptPath = buildGuidedTranscriptTempPath({ finalTranscriptPath: outputTranscriptPath });
-                guidedDiarizationResult = await runAdmittedGuidedWhisper({
-                  request: {
-                    audioPath: audioFile,
-                    outputTranscript: tempTranscriptPath,
-                    language,
-                    modelSize,
-                    modelRef: guidedDiarizationStatus.modelRef,
-                    speakerCount: preferredSpeakerCount || guidedDiarizationStatus.speakerCount || 'auto',
-                    requiredDevice: guidedDiarizationStatus.requiredDevice,
-                    engine: guidedDiarizationStatus.engine,
-                  },
-                  cwd: pythonConfig.backendPath,
-                  windowsCudaDir,
-                  windowsSystemCudaDirs,
-                  beforeSpawn: () => {
-                    throwIfJobBlocked(meetingId, epoch);
-                    if (signal?.aborted) {
-                      throw new Error(`${jobLabel} was aborted.`);
-                    }
-                  },
-                  finalTranscriptPath: outputTranscriptPath,
-                  tempTranscriptPath,
-                  modelSize,
-                  fsPromises: fs.promises,
-                  registerProcess,
-                  terminateProcess: terminateProcessBestEffort,
-                  summarizeError: summarizeDiarizationError,
-                  onProgressLine: (line) => {
-                    if (signal?.aborted) return;
-                    try {
-                      throwIfJobBlocked(meetingId, epoch);
-                    } catch (_blockedError) {
-                      return;
-                    }
-                    const progressEvent = parseAiBackendProgressLine(line, 'diarization');
-                    if (progressEvent) {
-                      if (Number.isFinite(Number(progressEvent.percent))) {
-                        const nextPercent = Math.round(Math.max(
-                          0,
-                          Math.min(100, Number(progressEvent.percent)),
-                        ));
-                        const currentJob = transcriptionQueueState.jobsByMeetingId.get(meetingId);
-                        const currentPercent = currentJob && currentJob.percent != null
-                          ? Math.round(Number(currentJob.percent))
-                          : null;
-                        if (currentPercent !== nextPercent
-                          || !currentJob
-                          || currentJob.phase !== QUEUE_JOB_PHASES.identifying_speakers) {
-                          upsertQueueJob(transcriptionQueueState, {
-                            meetingId,
-                            percent: nextPercent,
-                            phase: QUEUE_JOB_PHASES.identifying_speakers,
-                          });
-                          publishTranscriptionQueueState();
-                        }
-                      }
-                      sendToRenderer('diarization-progress', progressEvent);
-                    } else if (line.trim()) {
-                      sendToRenderer('transcription-progress', `${redactSensitiveText(line)}\n`);
-                    }
-                  },
-                });
-              } catch (error) {
-                if (error && (error.code === 'TRANSCRIPTION_CANCELLED'
-                  || error.code === 'TRANSCRIPTION_DELETED'
-                  || error.code === 'TRANSCRIPTION_QUIT_SKIPPED'
-                  || error.code === 'WHISPER_MODEL_NOT_DOWNLOADED')) {
-                  throw error;
-                }
-                throwIfJobBlocked(meetingId, epoch);
-                if (signal?.aborted) {
-                  throw error;
-                }
-                guidedTranscriptionError = error;
-                guidedDiarizationResult = null;
-                sendToRenderer(
-                  'transcription-progress',
-                  `Speaker-guided transcription failed; retrying with standard transcription. ${error.message}\n`,
-                );
-                upsertQueueJob(transcriptionQueueState, {
-                  meetingId,
-                  phase: QUEUE_JOB_PHASES.transcribing,
-                  percent: null,
-                });
-                publishTranscriptionQueueState();
-              }
-            }
-
-            throwIfJobBlocked(meetingId, epoch);
-            if (signal?.aborted) {
-              throw new Error(`${jobLabel} was aborted.`);
-            }
-            const innerResult = guidedDiarizationResult || await runNormalTranscriptionWithCudaFallback({
-              audioFile,
-              outputPath: jobRequest ? outputTranscriptPath : null,
-              language,
-              modelSize,
-              registerProcess,
-              beforeSpawn: () => {
-                throwIfJobBlocked(meetingId, epoch);
-                if (signal?.aborted) {
-                  throw new Error(`${jobLabel} was aborted.`);
-                }
-              },
-            });
-            throwIfJobBlocked(meetingId, epoch);
-
-            const transcribedPath = assertSafeExistingTranscriptPath(
-              innerResult.output_file || outputTranscriptPath,
-            );
-            if (jobRequest && path.resolve(transcribedPath) !== path.resolve(outputTranscriptPath)) {
-              const invalid = new Error('Transcription did not write its attempt candidate.');
-              invalid.code = 'TRANSCRIPTION_INVALID_OUTPUT';
-              throw invalid;
-            }
-            if (path.resolve(transcribedPath) !== path.resolve(outputTranscriptPath)) {
-              const transcriptContent = await fs.promises.readFile(transcribedPath, 'utf8');
-              throwIfJobBlocked(meetingId, epoch);
-              await fs.promises.writeFile(outputTranscriptPath, transcriptContent, 'utf8');
-            }
-
-            return innerResult;
-          },
-        });
-
-        throwIfJobBlocked(meetingId, epoch);
-
-        if (jobRequest) {
-          const candidate = await fs.promises.readFile(outputTranscriptPath, 'utf8');
-          if (!candidate.trim() || !candidate.includes('## Transcript')) {
-            const invalid = new Error('Transcription candidate Markdown is invalid.');
-            invalid.code = 'TRANSCRIPTION_INVALID_OUTPUT';
-            throw invalid;
-          }
-          if (!Array.isArray(transcriptionResult.segments)
-            || typeof transcriptionResult.text !== 'string'
-            || !Number.isFinite(Number(transcriptionResult.duration))
-            || Number(transcriptionResult.duration) < 0) {
-            const invalid = new Error('Transcription returned incomplete output.');
-            invalid.code = 'TRANSCRIPTION_INVALID_OUTPUT';
-            throw invalid;
-          }
-          transcriptionResult = {
-            ...transcriptionResult,
-            output_file: outputTranscriptPath,
-            transcriptContent: candidate,
-          };
-        }
-
-        // Legacy direct jobs persist before the optional post-pass. Attempted
-        // jobs defer their atomic commit until the candidate is final, keeping
-        // prior output and provenance visible if the retry fails.
-        upsertQueueJob(transcriptionQueueState, {
-          meetingId,
-          phase: QUEUE_JOB_PHASES.persisting,
-          percent: null,
-        });
-        publishTranscriptionQueueState();
-        if (jobRequest) {
-          // Keep the previous transcript and provenance visible until the
-          // attempt candidate has passed any optional transcript post-pass.
-          updatedMeeting = meeting;
-        } else {
-          updatedMeeting = await updateMeetingTranscriptionStatusBounded(meetingId, {
-            status: 'completed',
-            language,
-            model: modelSize,
-            duration: transcriptionResult.duration || 0,
-            transcriptionDevice: transcriptionResult.transcriptionDevice || transcriptionResult.device,
-            transcriptionComputeType: transcriptionResult.transcriptionComputeType || transcriptionResult.computeType,
-            clearError: true,
-          });
-          completedPersisted = true;
-        }
-
-        // Optional post-pass speaker labels: guided failed at head, or
-        // diarization became ready while the job was queued. Runs on its own
-        // wall clock with the diarization budget (like the pre-queue design),
-        // and failures degrade to diarization error metadata.
-        //
-        // Skipped when head admission already returned a terminal failure: the
-        // answer cannot change within one job, and re-probing costs another
-        // CUDA probe child plus a full `computeAdmission` status hash while
-        // still holding the compute-queue slot (and warns the user twice).
-        if (!guidedDiarizationResult && !admissionDiarizationError) {
-          throwIfJobBlocked(meetingId, epoch);
-          const postPassStatus = await runWallClockComputeAction({
-            timeoutMs: AI_COMPUTE_TIMEOUT_MS.diarization,
-            label: 'Speaker identification admission',
-            meetingId,
-            terminateProcess: terminateProcessBestEffort,
-            action: (registerProcess) => resolveGuidedDiarizationStatus({ registerProcess }),
-          });
-          throwIfJobBlocked(meetingId, epoch);
-          if (
-            postPassStatus
-            && !postPassStatus.error
-            && Array.isArray(transcriptionResult.segments)
-            && transcriptionResult.segments.length > 0
-          ) {
-            upsertQueueJob(transcriptionQueueState, {
-              meetingId,
-              phase: QUEUE_JOB_PHASES.identifying_speakers,
-              percent: null,
-            });
-            publishTranscriptionQueueState();
-            try {
-              const outputPath = buildDiarizationOutputPath({ audioPath: audioFile });
-              postPassDiarizationResult = await runWallClockComputeAction({
-                timeoutMs: AI_COMPUTE_TIMEOUT_MS.diarization,
-                label: 'Speaker identification',
-                meetingId,
-                terminateProcess: terminateProcessBestEffort,
-                action: (registerProcess) => {
-                  throwIfJobBlocked(meetingId, epoch);
-                  return runPostPassDiarizationProcess({
-                    audioPath: audioFile,
-                    segments: transcriptionResult.segments,
-                    outputPath,
-                    modelRef: postPassStatus.modelRef,
-                    speakerCount: preferredSpeakerCount || postPassStatus.speakerCount || 'auto',
-                    requiredDevice: postPassStatus.requiredDevice,
-                    engine: postPassStatus.engine,
-                    registerProcess,
-                  });
-                },
-              });
-              guidedDiarizationStatus = postPassStatus;
-              throwIfJobBlocked(meetingId, epoch);
-              if (postPassDiarizationResult && Array.isArray(postPassDiarizationResult.segments)) {
-                const updatedMarkdown = buildMeetingTranscriptMarkdown({
-                  audioPath: audioFile,
-                  language,
-                  duration: transcriptionResult.duration || meeting.duration || 0,
-                  transcriptionResult,
-                  diarizationResult: postPassDiarizationResult,
-                });
-                await fs.promises.writeFile(outputTranscriptPath, updatedMarkdown, 'utf8');
-                transcriptionResult = {
-                  ...transcriptionResult,
-                  segments: postPassDiarizationResult.segments,
-                  transcriptContent: updatedMarkdown,
-                };
-              }
-            } catch (postPassError) {
-              if (postPassError && (postPassError.code === 'TRANSCRIPTION_CANCELLED'
-                || postPassError.code === 'TRANSCRIPTION_DELETED'
-                || postPassError.code === 'TRANSCRIPTION_QUIT_SKIPPED')) {
-                throw postPassError;
-              }
-              postPassDiarizationResult = null;
-              guidedDiarizationStatus = postPassStatus;
-              if (!isQuitCommitted() && !isTranscriptionJobBlocked(transcriptionQueueState, meetingId)) {
-                guidedTranscriptionError = guidedTranscriptionError || postPassError;
-                sendToRenderer(
-                  'transcription-progress',
-                  `Speaker identification failed; saved normal transcript. ${postPassError.message}\n`,
-                );
-              }
-            }
-          }
-          if (postPassStatus && postPassStatus.error) {
-            guidedDiarizationStatus = postPassStatus;
-            admissionDiarizationError = admissionDiarizationError || new Error(postPassStatus.error);
-          }
-        }
-
-        if (jobRequest) {
-          throwIfJobBlocked(meetingId, epoch);
-          attemptCaptionsCandidatePath = await writeAttemptCaptionsSidecar({
-            audioFile,
-            attemptId: jobRequest.attemptId,
-            transcriptMarkdown: transcriptionResult.transcriptContent,
-            transcriptPath: outputTranscriptPath,
-            transcriptionResult,
-            postPassDiarizationResult,
-          });
-          const committed = await runWallClockComputeAction({
-            timeoutMs: AI_COMPUTE_TIMEOUT_MS.meetingPreflight,
-            label: 'Meeting status update',
-            meetingId,
-            terminateProcess: terminateProcessBestEffort,
-            action: (registerProcess) => commitTranscriptionAttempt(meetingId, {
-              attemptId: jobRequest.attemptId,
-              candidatePath: attemptCandidatePath,
-              ...(attemptCaptionsCandidatePath ? { captionsCandidatePath: attemptCaptionsCandidatePath } : {}),
-              result: {
-                ...jobRequest,
-                device: (transcriptionResult.transcriptionDevice || transcriptionResult.device) === 'metal'
-                  ? 'mps' : (transcriptionResult.transcriptionDevice || transcriptionResult.device),
-                computeType: transcriptionResult.transcriptionComputeType || transcriptionResult.computeType,
-              },
-              cancelGeneration: getTranscriptionCancelGuardGeneration(transcriptionQueueState, meetingId),
-              deleteGeneration: getTranscriptionDeleteGuardGeneration(transcriptionQueueState, meetingId),
-            }, registerProcess),
-          });
-          if (!committed) {
-            const stale = new Error('Transcription attempt could not be committed.');
-            stale.code = 'TRANSCRIPTION_ATTEMPT_SUPERSEDED';
-            throw stale;
-          }
-          updatedMeeting = committed;
-          completedPersisted = true;
-          attemptCaptionsCandidatePath = null;
-          throwIfJobBlocked(meetingId, epoch);
-        } else {
-          try {
-            await writeAttemptCaptionsSidecar({
-              audioFile,
-              transcriptMarkdown: transcriptionResult.transcriptContent,
-              transcriptPath: outputTranscriptPath,
-              transcriptionResult,
-              postPassDiarizationResult,
-            });
-          } catch (captionsError) {
-            console.warn('Could not persist caption timing sidecar:', captionsError && captionsError.message);
-          }
-        }
-
-        // Sidecar / AI-metadata persistence. Contained: the transcript is
-        // already durable `completed`, so metadata problems degrade to error
-        // metadata + progress warnings instead of failing the job. Skipped on
-        // quit/delete/cancel so teardown never writes after tombstone.
-        throwIfJobBlocked(meetingId, epoch);
-        upsertQueueJob(transcriptionQueueState, {
-          meetingId,
-          phase: QUEUE_JOB_PHASES.persisting,
-          percent: null,
-        });
-        publishTranscriptionQueueState();
-
-        if (clearPriorDiarization && typeof updateMeetingAiMetadata === 'function' && !guidedDiarizationResult && !postPassDiarizationResult && !isQuitCommitted()) {
-          try {
-            throwIfJobBlocked(meetingId, epoch);
-            await updateMeetingAiMetadataBounded(meetingId, { diarization: null });
-          } catch (clearError) {
-            if (clearError && (clearError.code === 'TRANSCRIPTION_CANCELLED'
-              || clearError.code === 'TRANSCRIPTION_DELETED'
-              || clearError.code === 'TRANSCRIPTION_QUIT_SKIPPED')) {
-              throw clearError;
-            }
-            sendToRenderer(
-              'transcription-progress',
-              `Could not clear previous speaker identification metadata: ${clearError.message}\n`,
-            );
-          }
-        }
-
-        try {
-          throwIfJobBlocked(meetingId, epoch);
-          if (guidedDiarizationResult) {
-            const persisted = await persistGuidedDiarizationArtifacts(
-              updatedMeeting,
-              guidedDiarizationStatus,
-              guidedDiarizationResult.diarization || guidedDiarizationResult,
-            );
-            if (persisted && persisted.meeting) {
-              updatedMeeting = persisted.meeting;
-            }
-          } else if (postPassDiarizationResult) {
-            const persisted = await persistGuidedDiarizationArtifacts(
-              updatedMeeting,
-              guidedDiarizationStatus,
-              postPassDiarizationResult,
-            );
-            if (persisted && persisted.meeting) {
-              updatedMeeting = persisted.meeting;
-            }
-          } else if (resolveDiarizationFailure() && guidedDiarizationStatus && !isQuitCommitted()) {
-            updatedMeeting = await persistDiarizationFailureArtifacts(
-              meetingId,
-              guidedDiarizationStatus,
-              resolveDiarizationFailure().message,
-            ) || updatedMeeting;
-          }
-        } catch (sidecarError) {
-          if (sidecarError && (sidecarError.code === 'TRANSCRIPTION_CANCELLED'
-            || sidecarError.code === 'TRANSCRIPTION_DELETED'
-            || sidecarError.code === 'TRANSCRIPTION_QUIT_SKIPPED')) {
-            throw sidecarError;
-          }
-          if (!isQuitCommitted() && !isTranscriptionJobDeleted(transcriptionQueueState, meetingId)) {
-            guidedTranscriptionError = guidedTranscriptionError || sidecarError;
-            sendToRenderer(
-              'transcription-progress',
-              `Could not save speaker identification metadata; the transcript itself is saved. ${sidecarError.message}\n`,
-            );
-            try {
-              // Only stamp diarization error metadata when diarization was
-              // actually in play; a sidecar write failure with no diarization
-              // status must not invent an `ai.diarization` record.
-              if (guidedDiarizationStatus) {
-                updatedMeeting = await persistDiarizationFailureArtifacts(
-                  meetingId,
-                  guidedDiarizationStatus,
-                  sidecarError.message,
-                ) || updatedMeeting;
-              }
-            } catch (metadataError) {
-              // Best-effort only; the meeting is already completed.
-            }
-          }
-        }
-
-        throwIfJobBlocked(meetingId, epoch);
-        return {
-          ...transcriptionResult,
-          output_file: outputTranscriptPath,
-          transcriptPath: outputTranscriptPath,
-          meeting: updatedMeeting,
-          audioPath: audioFile,
-        };
-      });
-
-      // Final gate: delete/cancel during sidecar persistence must not mark Ready.
-      throwIfJobBlocked(meetingId, epoch);
-
-      if (!isTranscriptionJobDeleted(transcriptionQueueState, meetingId)) {
-        clearTranscriptionJobCancelFlag(transcriptionQueueState, meetingId);
-      }
-      upsertQueueJob(transcriptionQueueState, {
-        meetingId,
-        status: QUEUE_JOB_STATUSES.ready,
-        phase: QUEUE_JOB_PHASES.completed,
-        speakerCount: result.meeting?.ai?.diarization?.speakerCount || 0,
-      });
-      trimSessionReadyJobs(transcriptionQueueState);
-      setActiveQueueMeeting(transcriptionQueueState, null);
-      publishTranscriptionQueueState();
-
-      return {
-        ...result,
-        output_file: result.transcriptPath || result.output_file,
-        transcriptPath: result.transcriptPath || result.output_file,
-        diarization: guidedDiarizationResult
-          ? (guidedDiarizationResult.diarization || guidedDiarizationResult)
-          : postPassDiarizationResult,
-        diarizationStatus: guidedDiarizationStatus,
-        diarizationError: resolveDiarizationFailure() ? resolveDiarizationFailure().message : null,
-        meeting: result.meeting || updatedMeeting,
-      };
-    } catch (error) {
-      await cleanupAttemptCaptionsSidecar(attemptCaptionsCandidatePath);
-      setActiveQueueMeeting(transcriptionQueueState, null);
-
-      if (
-        (error && error.code === 'TRANSCRIPTION_DELETED')
-        || isTranscriptionJobDeleted(transcriptionQueueState, meetingId)
-      ) {
-        // Tombstone: never write failed metadata or recreate transcript artifacts.
-        removeQueueJob(transcriptionQueueState, meetingId, { clearCancelFlag: false });
-        publishTranscriptionQueueState();
-        const deletedError = (error && error.code === 'TRANSCRIPTION_DELETED')
-          ? error
-          : Object.assign(new Error('Meeting was deleted before transcription finished.'), {
-            code: 'TRANSCRIPTION_DELETED',
-          });
-        throw deletedError;
-      }
-
-      if (isQuitCommitted() || (error && error.code === 'TRANSCRIPTION_QUIT_SKIPPED')) {
-        // Quit-killed or head-of-queue quit skip: keep durable pending — unless
-        // the user already cancelled this job (cancel flag still set, or the
-        // child/error is explicitly TRANSCRIPTION_CANCELLED). Do not treat epoch
-        // mismatch alone as cancel here: queued cancel already stamped durable
-        // failed and cleared the flag, and a second write would race the test
-        // contract / overwrite History unnecessarily.
-        const userCancelled = isTranscriptionJobCancelled(transcriptionQueueState, meetingId)
-          || (error && error.code === 'TRANSCRIPTION_CANCELLED');
-        if (userCancelled && !completedPersisted) {
-          try {
-            if (jobRequest && typeof failTranscriptionAttempt === 'function') {
-              updatedMeeting = await failTranscriptionAttempt(
-                meetingId,
-                jobRequest.attemptId,
-                USER_CANCELLED_TRANSCRIPTION_ERROR,
-              );
-            } else {
-              await updateMeetingTranscriptionStatus(meetingId, {
-                status: 'failed',
-                language,
-                model: modelSize,
-                transcriptionError: USER_CANCELLED_TRANSCRIPTION_ERROR,
-              });
-            }
-          } catch (statusError) {
-            sendToRenderer(
-              'transcription-progress',
-              `Could not persist cancellation status before quit: ${statusError.message}\n`,
-            );
-          }
-        }
-        removeQueueJob(transcriptionQueueState, meetingId);
-        publishTranscriptionQueueState();
-        throw error;
-      }
-
-      // User cancel (preflight gate, head skip, or child terminate): durable failed
-      // unless the transcript is already durable completed — then Activity must
-      // stay ready to match History (same as other post-completed error paths).
-      if (
-        (error && error.code === 'TRANSCRIPTION_CANCELLED')
-        || isTranscriptionJobCancelled(transcriptionQueueState, meetingId)
-        || getJobEpoch(meetingId) !== epoch
-      ) {
-        if (completedPersisted) {
-          clearTranscriptionJobCancelFlag(transcriptionQueueState, meetingId);
-          upsertQueueJob(transcriptionQueueState, {
-            meetingId,
-            status: QUEUE_JOB_STATUSES.ready,
-            phase: QUEUE_JOB_PHASES.completed,
-            speakerCount: updatedMeeting?.ai?.diarization?.speakerCount || 0,
-          });
-          publishTranscriptionQueueState();
-          return {
-            output_file: null,
-            transcriptPath: null,
-            diarization: null,
-            diarizationStatus: guidedDiarizationStatus,
-            diarizationError: null,
-            meeting: updatedMeeting,
-            cancelledAfterCompleted: true,
-          };
-        }
-        try {
-          if (jobRequest && typeof failTranscriptionAttempt === 'function') {
-            updatedMeeting = await failTranscriptionAttempt(
-              meetingId,
-              jobRequest.attemptId,
-              USER_CANCELLED_TRANSCRIPTION_ERROR,
-            );
-          } else {
-            updatedMeeting = await updateMeetingTranscriptionStatus(meetingId, {
-              status: 'failed',
-              language,
-              model: modelSize,
-              transcriptionError: USER_CANCELLED_TRANSCRIPTION_ERROR,
-            });
-          }
-        } catch (statusError) {
-          sendToRenderer(
-            'transcription-progress',
-            `Could not persist cancellation status: ${statusError.message}\n`,
-          );
-        }
-        upsertQueueJob(transcriptionQueueState, {
-          meetingId,
-          status: QUEUE_JOB_STATUSES.failed,
-          phase: QUEUE_JOB_PHASES.cancelled,
-        });
-        publishTranscriptionQueueState();
-        const cancelError = new Error(USER_CANCELLED_TRANSCRIPTION_ERROR);
-        cancelError.code = 'TRANSCRIPTION_CANCELLED';
-        if (updatedMeeting) {
-          cancelError.meeting = updatedMeeting;
-        }
-        throw cancelError;
-      }
-
-      clearTranscriptionJobCancelFlag(transcriptionQueueState, meetingId);
-
-      if (completedPersisted) {
-        // The transcript is durable `completed`; a late metadata/post-pass
-        // error must not downgrade it. Report the job as ready with the error
-        // carried as a diarization-level warning.
-        upsertQueueJob(transcriptionQueueState, {
-          meetingId,
-          status: QUEUE_JOB_STATUSES.ready,
-          phase: QUEUE_JOB_PHASES.completed,
-          speakerCount: updatedMeeting?.ai?.diarization?.speakerCount || 0,
-        });
-        publishTranscriptionQueueState();
-        return {
-          output_file: null,
-          transcriptPath: null,
-          diarization: null,
-          diarizationStatus: guidedDiarizationStatus,
-          diarizationError: (error && error.message) || null,
-          meeting: updatedMeeting,
-        };
-      }
-
-      try {
-        if (jobRequest && typeof failTranscriptionAttempt === 'function') {
-          updatedMeeting = await failTranscriptionAttempt(
-            meetingId,
-            jobRequest.attemptId,
-            sanitizeTranscriptionError(error.code || error.message) || 'Transcription failed.',
-          );
-        } else {
-          updatedMeeting = await updateMeetingTranscriptionStatus(meetingId, {
-            status: 'failed',
-            language,
-            model: modelSize,
-            transcriptionError: (error && error.message) || 'Transcription failed.',
-          });
-        }
-      } catch (statusError) {
-        sendToRenderer(
-          'transcription-progress',
-          `Could not persist transcription failure status: ${statusError.message}\n`,
-        );
-      }
-
-      upsertQueueJob(transcriptionQueueState, {
-        meetingId,
-        status: QUEUE_JOB_STATUSES.failed,
-        phase: QUEUE_JOB_PHASES.failed,
-      });
-      publishTranscriptionQueueState();
-      if (updatedMeeting) {
-        error.meeting = updatedMeeting;
-      }
-      throw error;
-    }
-  }
-
   function transcriptionTargetOptions() {
     return {
       platform: process.platform,
@@ -3279,15 +1836,14 @@ function createTranscriptionService(deps) {
       audioPath: '', language: options.language, modelSize: options.modelSize,
       transcriptionSelection: options.transcriptionSelection,
     });
-    if (request.engine === 'parakeet') {
-      const status = await getParakeetStatusForImport({
-        ...parakeetTargetOptions({ adapterId: request.adapterId }),
-        includeStorage: false,
-      });
-      if (status.status !== 'ready') throw Object.assign(new Error('Parakeet needs setup in Settings.'), { code: 'IMPORT_SETUP_REQUIRED' });
-    } else if (!isTranscriptionModelCached(request.modelSize)) {
-      throw Object.assign(new Error('The selected Whisper model needs setup in Settings.'), { code: 'IMPORT_SETUP_REQUIRED' });
+    if (request.engine !== 'parakeet') {
+      throw createRetiredWhisperError();
     }
+    const status = await getParakeetStatusForImport({
+      ...parakeetTargetOptions({ adapterId: request.adapterId }),
+      includeStorage: false,
+    });
+    if (status.status !== 'ready') throw Object.assign(new Error('Parakeet needs setup in Settings.'), { code: 'IMPORT_SETUP_REQUIRED' });
     return request;
   }
 
@@ -3872,355 +2428,6 @@ function createTranscriptionService(deps) {
       }
     });
 
-    /**
-     * Check if Whisper model is downloaded
-     */
-    ipcMain.handle('check-model-downloaded', async (event, modelSize) => {
-      assertTrustedRendererSender(event);
-      const size = requireSelectableModelSize(modelSize);
-      return new Promise((resolve) => {
-        const { cacheDir, modelPatterns } = buildModelDownloadCheck({
-          platform: process.platform,
-          arch: process.arch,
-          homeDir: os.homedir(),
-          modelSize: size,
-        });
-
-        try {
-          const modelExists = cacheContainsCompleteTranscriptionModel({
-            cacheDir,
-            modelPatterns,
-            platform: process.platform,
-            arch: process.arch,
-          });
-          resolve({ downloaded: modelExists, modelSize: size });
-        } catch (e) {
-          // If we can't check, assume not downloaded
-          resolve({ downloaded: false, modelSize: size });
-        }
-      });
-    });
-
-    /**
-     * Download Whisper model (preload)
-     */
-    ipcMain.handle('download-model', async (event, modelSize) => {
-      assertTrustedRendererSender(event);
-      const model = requireSelectableModelSize(modelSize);
-      if (isQuitCommitted()) {
-        const error = new Error('Cannot download a Whisper model while the app is quitting.');
-        error.code = 'QUIT_IN_PROGRESS';
-        throw error;
-      }
-      if (activeModelDownload) {
-        throw new Error('A Whisper model download is already in progress. Cancel it or wait for it to finish.');
-      }
-      const preflightDownloadCheck = getTranscriptionModelDownloadCheck(model);
-      if (!isTranscriptionModelCached(model, preflightDownloadCheck)) {
-        assertEnoughDiskSpace({
-          targetPath: preflightDownloadCheck.cacheDir,
-          requiredBytes: getWhisperRequiredDiskBytes(model),
-          label: `the Whisper ${model} model download`,
-          code: 'INSUFFICIENT_DISK_SPACE',
-          fsModule: fs,
-        });
-      }
-      // Stay off the compute queue. Serialize with active transcription via
-      // gpuResourceActionQueue so downloads run between jobs (Phase 2) without
-      // overlapping loaded CUDA DLLs or using a multi-minute idle wait.
-      const idleController = new AbortController();
-      activeModelDownload = { process: null, controller: idleController, model };
-
-      return enqueueGpuResourceAction(() => {
-        if (isQuitCommitted()) {
-          const error = new Error('Whisper model download was skipped because the app is quitting.');
-          error.code = 'QUIT_IN_PROGRESS';
-          throw error;
-        }
-        if (idleController.signal.aborted) {
-          throw new Error('Model download was canceled.');
-        }
-        return runWallClockComputeAction({
-        timeoutMs: AI_COMPUTE_TIMEOUT_MS.modelDownload,
-        label: 'Whisper model download',
-        terminateProcess: terminateProcessBestEffort,
-        action: (registerProcess) => new Promise((resolve, reject) => {
-        console.log(`Downloading Whisper model: ${model}`);
-
-        const downloadCheck = getTranscriptionModelDownloadCheck(model);
-        let settled = false;
-        const finish = (callback, value) => {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          if (activeModelDownload && activeModelDownload.controller === idleController) {
-            activeModelDownload = null;
-          }
-          callback(value);
-        };
-
-        let python;
-        try {
-          python = spawnTrackedPython(buildWhisperPreloadArgs({
-            platform: process.platform,
-            arch: process.arch,
-            modelSize: model,
-          }), {
-            cwd: pythonConfig.backendPath,
-            env: buildTranscriptionRuntimeEnv({
-              cacheDir: downloadCheck.cacheDir,
-              modelCached: false,
-              baseEnv: buildScopedCudaRuntimeEnv(),
-            }),
-          });
-        } catch (error) {
-          finish(reject, error);
-          return;
-        }
-
-        if (activeModelDownload && activeModelDownload.controller === idleController) {
-          activeModelDownload.process = python;
-        }
-        registerProcess(python);
-
-        let hasError = false;
-        const progressRedactor = createLineChunkRedactor();
-
-        const handleAbort = () => {
-          terminateProcessBestEffort(python);
-        };
-        idleController.signal.addEventListener('abort', handleAbort, { once: true });
-
-        python.stderr.on('data', (data) => {
-          const output = data.toString();
-          console.log(`[Model Download] ${output}`);
-
-          sendRedactedProgress('model-download-progress', output, progressRedactor);
-
-          // Check for errors
-          if (isModelDownloadErrorOutput(output)) {
-            hasError = true;
-          }
-        });
-
-        python.on('close', (code) => {
-          idleController.signal.removeEventListener('abort', handleAbort);
-          flushRedactedProgress('model-download-progress', progressRedactor);
-          if (idleController.signal.aborted) {
-            finish(reject, new Error('Model download was canceled.'));
-            return;
-          }
-          if (code === 0) {
-            console.log('Model downloaded successfully');
-            finish(resolve, { success: true });
-            return;
-          }
-          // Non-zero exit (taskkill/quit/partial): only report success if the cache is complete.
-          if (!hasError && isTranscriptionModelCached(model, downloadCheck)) {
-            console.log('Model download completed with warnings; cache is complete');
-            finish(resolve, { success: true });
-            return;
-          }
-          finish(reject, new Error(
-            hasError
-              ? 'Failed to download model'
-              : `Model download exited with code ${code} before the cache was complete.`,
-          ));
-        });
-
-        python.on('error', (error) => {
-          idleController.signal.removeEventListener('abort', handleAbort);
-          flushRedactedProgress('model-download-progress', progressRedactor);
-          finish(reject, idleController.signal.aborted
-            ? new Error('Model download was canceled.')
-            : error);
-        });
-        }),
-        });
-      }).finally(() => {
-        if (activeModelDownload && activeModelDownload.controller === idleController) {
-          activeModelDownload = null;
-        }
-      });
-    });
-
-    ipcMain.handle('cancel-download-model', async (event) => {
-      assertTrustedRendererSender(event);
-      if (!activeModelDownload) {
-        return { canceled: false, message: 'No Whisper model download is currently running.' };
-      }
-      activeModelDownload.controller.abort();
-      terminateProcessBestEffort(activeModelDownload.process);
-      return { canceled: true };
-    });
-
-    /**
-     * Transcribe audio file
-     */
-    ipcMain.handle('transcribe-audio', async (event, options) => {
-      assertTrustedRendererSender(event);
-      // Direct Whisper transcription has no renderer caller and is retired
-      // (Decision T1). The handler body below is removed in H-3.
-      if (allowLegacyWhisperJobsForTests !== true) {
-        throw createRetiredWhisperError();
-      }
-
-      const request = options || {};
-      let { audioFile } = request;
-
-      // NEW work: curated Small/Medium/Large v3 + 11-language lists only. Present
-      // fields validate raw ('' must reject, not fall back to English).
-      const validated = rejectUnsupportedNewSelection({
-        language: resolveNewSelectionField(request, 'language', 'en'),
-        modelSize: resolveNewSelectionField(request, 'modelSize', 'small'),
-      });
-      const language = validated.language;
-      const modelSize = validated.modelSize;
-
-      const recordingsDir = getRecordingsDir();
-      audioFile = resolveTranscriptionAudioFile({
-        audioFile,
-        recordingsDir,
-        existsSync: fs.existsSync,
-      });
-      audioFile = assertSafeExistingRecordingAudioPath(audioFile);
-
-      return enqueueAiComputeAction(async () => {
-        return runWallClockComputeAction({
-          timeoutMs: getTranscriptionComputeTimeoutMs(modelSize),
-          label: 'Transcription',
-          terminateProcess: terminateProcessBestEffort,
-          action: async (registerProcess) => {
-            const transcriptionResult = await runNormalTranscriptionWithCudaFallback({
-              audioFile,
-              language,
-              modelSize,
-              registerProcess,
-            });
-            try {
-              await writeAttemptCaptionsSidecar({
-                audioFile,
-                transcriptMarkdown: transcriptionResult?.transcriptContent || '',
-                transcriptPath: transcriptionResult?.output_file || null,
-                transcriptionResult,
-              });
-            } catch (captionsError) {
-              console.warn('Could not persist caption timing sidecar:', captionsError && captionsError.message);
-            }
-            return transcriptionResult;
-          },
-        });
-      });
-    });
-
-    ipcMain.handle('transcribe-audio-with-speakers', async (event, options = {}) => {
-      assertTrustedRendererSender(event);
-      if (allowLegacyWhisperJobsForTests !== true) {
-        throw createRetiredWhisperError();
-      }
-
-      const request = options || {};
-      let { audioFile, speakerCount } = request;
-      // NEW work: curated Small/Medium/Large v3 + 11-language lists only. Present
-      // fields validate raw ('' must reject, not fall back to English).
-      const validatedSpeakers = rejectUnsupportedNewSelection({
-        language: resolveNewSelectionField(request, 'language', 'en'),
-        modelSize: resolveNewSelectionField(request, 'modelSize', 'small'),
-      });
-      const language = validatedSpeakers.language;
-      const modelSize = validatedSpeakers.modelSize;
-
-      if (!audioFile) {
-        throw new Error('transcribe-audio-with-speakers requires an audioFile');
-      }
-
-      audioFile = resolveTranscriptionAudioFile({
-        audioFile,
-        recordingsDir: getRecordingsDir(),
-        existsSync: fs.existsSync,
-      });
-
-      const resolvedAudioPath = assertSafeExistingRecordingAudioPath(audioFile);
-      const passiveAiStatus = await checkAiAddonSetupStatus(getAiAddonRuntimeOptions());
-      const passiveDiarizationStatus = passiveAiStatus && passiveAiStatus.features && passiveAiStatus.features.diarization;
-      const passiveModelRef = passiveDiarizationStatus ? getDiarizationModelRef(passiveDiarizationStatus.modelId) : null;
-      if (process.platform !== 'linux' && !canStartGuidedDiarization({
-        status: passiveDiarizationStatus && passiveDiarizationStatus.status,
-        setupComplete: passiveDiarizationStatus && passiveDiarizationStatus.setupComplete,
-        engine: passiveDiarizationStatus && passiveDiarizationStatus.engine,
-        modelRef: passiveModelRef,
-      })) {
-        throw new Error('Speaker identification setup is not ready.');
-      }
-      const guidedEngine = resolveSpawnDiarizationEngine(passiveDiarizationStatus.engine);
-      throwIfPackagedSpeakrsCliMissing(guidedEngine);
-      const recordingsDir = getRecordingsDir();
-      const finalTranscriptPath = resolvedAudioPath.replace(/\.[^/.]+$/, '.md');
-      if (!isSafeRecordingsMarkdownPath({ filePath: finalTranscriptPath, recordingsDir })) {
-        throw new Error('Speaker-guided transcript must be a Markdown file in the recordings directory.');
-      }
-      // The temporary file keeps a .md suffix so the existing Markdown path guard can
-      // validate it; startup cleanup removes orphaned hidden guided temp files.
-      const tempTranscriptPath = buildGuidedTranscriptTempPath({ finalTranscriptPath });
-      if (!isSafeRecordingsMarkdownPath({ filePath: tempTranscriptPath, recordingsDir })) {
-        throw new Error('Temporary speaker-guided transcript path is invalid.');
-      }
-
-      return enqueueAiComputeAction(async () => {
-        return runWallClockComputeAction({
-          timeoutMs: getGuidedTranscriptionComputeTimeoutMs(modelSize),
-          label: 'Speaker-guided transcription',
-          terminateProcess: terminateProcessBestEffort,
-          action: async (registerProcess) => {
-            const admitted = await requireDiarizationComputeAdmission(guidedEngine, { registerProcess });
-            const { windowsCudaDir, windowsSystemCudaDirs } = await resolveWindowsCudaTarget(registerProcess);
-            const guidedResult = await runAdmittedGuidedWhisper({
-            request: {
-              audioPath: resolvedAudioPath,
-              outputTranscript: tempTranscriptPath,
-              language,
-              modelSize,
-              modelRef: admitted.catalogModelRef || admitted.diarizationStatus.modelId,
-              speakerCount: speakerCount || admitted.diarizationStatus.speakerCount || 'auto',
-              requiredDevice: admitted.requiredDevice,
-              engine: admitted.engine,
-            },
-            cwd: pythonConfig.backendPath,
-            windowsCudaDir,
-            windowsSystemCudaDirs,
-            finalTranscriptPath,
-            tempTranscriptPath,
-            modelSize,
-            fsPromises: fs.promises,
-            registerProcess,
-            terminateProcess: terminateProcessBestEffort,
-            summarizeError: summarizeDiarizationError,
-            onProgressLine: (line) => {
-              const progressEvent = parseAiBackendProgressLine(line, 'diarization');
-              if (progressEvent) {
-                sendToRenderer('diarization-progress', progressEvent);
-              } else if (line.trim()) {
-                sendToRenderer('transcription-progress', `${redactSensitiveText(line)}\n`);
-              }
-            },
-            });
-            try {
-              await writeAttemptCaptionsSidecar({
-                audioFile: resolvedAudioPath,
-                transcriptMarkdown: guidedResult?.transcriptContent || '',
-                transcriptPath: guidedResult?.output_file || finalTranscriptPath,
-                transcriptionResult: guidedResult,
-              });
-            } catch (captionsError) {
-              console.warn('Could not persist caption timing sidecar:', captionsError && captionsError.message);
-            }
-            return guidedResult;
-          },
-        });
-      });
-    });
-
     ipcMain.handle('diarize-transcript', async (event, options = {}) => {
       assertTrustedRendererSender(event);
 
@@ -4654,11 +2861,10 @@ function createTranscriptionService(deps) {
         const jobPromise = admitMeetingTranscriptionJob({
           meetingId,
           language: nextRequest.language,
-          modelSize: nextRequest.engine === 'parakeet' ? nextRequest.modelId : nextRequest.modelSize,
+          modelSize: nextRequest.modelId,
           request: nextRequest,
           title: meeting.title || '',
           durationSeconds: resolveMeetingDurationSeconds(meeting),
-          clearPriorDiarization: nextRequest.engine === 'whisper',
           jobLabel: 'Transcription retry',
         });
         return { jobPromise };
@@ -4668,47 +2874,26 @@ function createTranscriptionService(deps) {
   }
 
   return {
-    getTranscriptionModelDownloadCheck,
-    isTranscriptionModelCached,
-    getTranscriptionRuntimeEnv,
-    getTranscriberArgs,
-    getTranscriberBackendName,
     buildManagedModuleShim,
     buildManagedPythonModuleArgs,
     buildManagedDiarizationArgs,
     buildManagedDiarizationGuidedTranscriptionArgs,
     buildDiarizationChildEnv,
     canStartGuidedDiarization,
-    runTranscriptionProcess,
-    runNormalTranscriptionWithCudaFallback,
     resolveGuidedDiarizationStatus,
     cleanupGuidedTranscriptTempFiles,
-    runMeetingTranscriptionJob,
     admitMeetingTranscriptionJob,
     finalizeRecordingTranscription,
     validateImportSelection,
     resumePendingTranscriptions,
     getNewWorkTargetOptions: newWorkTargetOptions,
-    // Slice A policy seams (wiring + tests): strict new-work validation and
-    // canonical legacy-compat resolution.
-    rejectUnsupportedNewSelection,
-    resolveLegacyCompatibleSelection,
-    requireSelectableModelSize,
     cancelJobForDelete,
     clearMeetingDeleteGuard,
     getBusyTranscriptionJobCount,
-    hasActiveDownloadsOrSetup: () => Boolean(activeModelDownload) || parakeetSetupControllers.size > 0,
+    hasActiveDownloadsOrSetup: () => parakeetSetupControllers.size > 0,
     getTranscriptionQueueStatePayload,
     publishTranscriptionQueueState,
     syncMeetingTitleToQueue,
-    abortModelDownloadForQuit: () => {
-      if (!activeModelDownload) {
-        return false;
-      }
-      activeModelDownload.controller.abort();
-      terminateProcessBestEffort(activeModelDownload.process);
-      return true;
-    },
     registerIpc,
   };
 }

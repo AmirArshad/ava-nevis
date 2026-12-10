@@ -21,12 +21,9 @@ const DIARIZE_REQUIRED_FLAGS = Object.freeze([
 ]);
 const GUIDED_REQUIRED_FLAGS = Object.freeze([
   '--audio',
-  '--output-transcript',
-  '--language',
-  '--model',
-  '--transcriber-backend',
   '--model-ref',
   '--ffmpeg',
+  '--diarization-only',
 ]);
 const ENGINE_AGNOSTIC_OPTIONAL_FLAGS = Object.freeze([
   '--require-device',
@@ -131,20 +128,18 @@ test('diarize-transcript spawn flags stay Speakrs-only', () => {
   assert.equal(args[args.indexOf('--engine') + 1], 'speakrs');
 });
 
-test('transcribe-audio-with-speakers spawn flags stay Speakrs-only', () => {
+test('guided Parakeet speaker stage spawns diarization-only Speakrs flags (H-3)', () => {
   const service = createService();
   const args = service.buildManagedDiarizationGuidedTranscriptionArgs({
     audioPath: '/tmp/meeting.opus',
-    outputTranscript: '/tmp/meeting.md',
-    outputJson: '/tmp/meeting.speakers.json',
-    language: 'en',
-    modelSize: 'small',
     modelRef: 'speakrs-community1-vbx',
     requiredDevice: 'mps',
   });
 
   assertEngineAgnosticFlags(flagNames(args), GUIDED_REQUIRED_FLAGS);
-  assert.ok(flagNames(args).includes('--output-json'));
+  for (const retired of ['--output-transcript', '--language', '--model', '--transcriber-backend', '--output-json']) {
+    assert.equal(flagNames(args).includes(retired), false, `${retired} left with Whisper`);
+  }
   assert.ok(flagNames(args).includes('--require-device'));
   assert.equal(args[args.indexOf('--engine') + 1], 'speakrs');
 });
@@ -161,10 +156,6 @@ test('diarize and guided spawn flags pass --engine speakrs cleanly', () => {
   });
   const guidedArgs = service.buildManagedDiarizationGuidedTranscriptionArgs({
     audioPath: '/tmp/meeting.opus',
-    outputTranscript: '/tmp/meeting.md',
-    outputJson: '/tmp/meeting.speakers.json',
-    language: 'en',
-    modelSize: 'small',
     modelRef: 'speakrs-community1-vbx',
     requiredDevice: 'cuda',
     engine: 'speakrs',
@@ -194,7 +185,7 @@ test('speakrs child env skips HF cache vars and does not inherit exclusive=0', (
       assert.equal(
         speakrsEnv.AVANEVIS_LINUX_CUDA_REQUIRED,
         '1',
-        'guided Linux Speakrs must make Whisper fail closed on the admitted CUDA runtime',
+        'guided Linux Speakrs must fail closed on the admitted CUDA runtime',
       );
     }
     assert.throws(
@@ -225,7 +216,6 @@ test('only admitted Linux Speakrs explicitly retains the CUDA-required child fla
     for (const platform of ['linux', 'win32', 'darwin']) {
       Object.defineProperty(process, 'platform', { configurable: true, value: platform });
       Object.defineProperty(process, 'arch', { configurable: true, value: 'x64' });
-      service.getTranscriptionRuntimeEnv('small');
       service.buildDiarizationChildEnv({ engine: 'speakrs', requiredDevice: 'cuda' });
     }
   } finally {
@@ -241,7 +231,7 @@ test('only admitted Linux Speakrs explicitly retains the CUDA-required child fla
       && input.AVANEVIS_LINUX_CUDA_REQUIRED === undefined,
   );
   assert.equal(retained.length, 1, 'only Linux Speakrs CUDA admission retains the flag');
-  assert.equal(explicitlyCleared.length, 5, 'ordinary, Windows, and macOS paths scrub ambient state');
+  assert.equal(explicitlyCleared.length, 2, 'Windows and macOS Speakrs paths scrub ambient state');
 });
 
 test('packaged missing Speakrs CLI rejects child env before Python spawn', () => {

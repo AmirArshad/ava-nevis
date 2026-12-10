@@ -2,7 +2,6 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const policy = require('../../src/transcription-policy');
 
 let helpers = null;
 try {
@@ -18,7 +17,7 @@ function requireHelpers() {
 
 test('legacy preferences migrate once with Parakeet active and Whisper fields kept readable (H-1)', () => {
   const { normalizeTranscriptionEnginePreferences } = requireHelpers();
-  const result = normalizeTranscriptionEnginePreferences({ language: 'de', modelSize: 'medium' }, policy);
+  const result = normalizeTranscriptionEnginePreferences({ language: 'de', modelSize: 'medium' });
 
   assert.deepEqual(result.preferences, {
     schemaVersion: 1,
@@ -28,7 +27,7 @@ test('legacy preferences migrate once with Parakeet active and Whisper fields ke
   });
   assert.equal(result.shouldPersist, true);
   assert.equal(result.requiresChoice, false);
-  const reloaded = normalizeTranscriptionEnginePreferences(result.preferences, policy);
+  const reloaded = normalizeTranscriptionEnginePreferences(result.preferences);
   assert.equal(reloaded.shouldPersist, false);
   assert.deepEqual(reloaded.preferences, result.preferences);
 });
@@ -36,27 +35,25 @@ test('legacy preferences migrate once with Parakeet active and Whisper fields ke
 test('a saved Whisper-active preference is persisted once as Parakeet active (H-1)', () => {
   const { normalizeTranscriptionEnginePreferences } = requireHelpers();
   const saved = { schemaVersion: 1, activeEngine: 'whisper', whisper: { language: 'fr', modelSize: 'small' } };
-  const result = normalizeTranscriptionEnginePreferences(saved, policy);
+  const result = normalizeTranscriptionEnginePreferences(saved);
   assert.equal(result.preferences.activeEngine, 'parakeet');
   assert.equal(result.shouldPersist, true);
   assert.deepEqual(result.preferences.whisper, { language: 'fr', modelSize: 'small' });
-  assert.equal(normalizeTranscriptionEnginePreferences(result.preferences, policy).shouldPersist, false);
+  assert.equal(normalizeTranscriptionEnginePreferences(result.preferences).shouldPersist, false);
 });
 
 test('a retired Whisper language stays saved but new work is Parakeet with auto-detect', () => {
   const { normalizeTranscriptionEnginePreferences, snapshotTranscriptionSelection, updateTranscriptionEnginePreferences } = requireHelpers();
-  const result = normalizeTranscriptionEnginePreferences({ language: 'fa', modelSize: 'medium' }, policy);
+  const result = normalizeTranscriptionEnginePreferences({ language: 'fa', modelSize: 'medium' });
 
   assert.equal(result.preferences.activeEngine, 'parakeet');
   assert.equal(result.preferences.whisper.language, 'fa');
-  assert.equal(result.requiresChoice, true);
   assert.deepEqual(snapshotTranscriptionSelection(result.preferences), {
     engine: 'parakeet', language: 'auto',
   });
 
-  const reloaded = normalizeTranscriptionEnginePreferences(result.preferences, policy);
+  const reloaded = normalizeTranscriptionEnginePreferences(result.preferences);
   assert.equal(reloaded.preferences.whisper.language, 'fa');
-  assert.equal(reloaded.requiresChoice, true);
   assert.equal(reloaded.shouldPersist, false);
 
   const modelUpdated = updateTranscriptionEnginePreferences(result.preferences, {
@@ -72,14 +69,14 @@ test('versioned preferences preserve Parakeet activation and keep Whisper change
     activeEngine: 'parakeet',
     whisper: { language: 'fr', modelSize: 'small' },
   };
-  const migrated = normalizeTranscriptionEnginePreferences(source, policy);
+  const migrated = normalizeTranscriptionEnginePreferences(source);
   const updated = updateTranscriptionEnginePreferences(migrated.preferences, {
     whisper: { language: 'ja', modelSize: 'medium' },
   });
 
   // First load writes transcriptionLanguage once (H-2), then it is stable.
   assert.equal(migrated.shouldPersist, true);
-  assert.equal(normalizeTranscriptionEnginePreferences(migrated.preferences, policy).shouldPersist, false);
+  assert.equal(normalizeTranscriptionEnginePreferences(migrated.preferences).shouldPersist, false);
   assert.equal(updated.activeEngine, 'parakeet');
   assert.deepEqual(updated.whisper, { language: 'ja', modelSize: 'medium' });
   assert.deepEqual(source.whisper, { language: 'fr', modelSize: 'small' });
@@ -337,7 +334,7 @@ test('normalizeTranscriptionEnginePreferences and updateTranscriptionEnginePrefe
     activeEngine: 'parakeet',
     whisper: { language: 'en', modelSize: 'small' },
     parakeet: { adapterId: 'parakeet-onnx-win-cpu-v1', device: 'cpu' },
-  }, policy);
+  });
   assert.deepEqual(normalized.preferences.parakeet, {
     adapterId: 'parakeet-onnx-win-cpu-v1',
     device: 'cpu',
@@ -427,14 +424,14 @@ test('saved language preference migrates once; unsupported values become Auto-de
   // A saved Whisper-era Chinese preference: persisted once as Auto-detect, the
   // legacy Whisper fields are kept as they were (non-destructive).
   const saved = { schemaVersion: 1, activeEngine: 'parakeet', whisper: { language: 'zh', modelSize: 'medium' } };
-  const first = normalizeTranscriptionEnginePreferences(saved, policy);
+  const first = normalizeTranscriptionEnginePreferences(saved);
   assert.equal(first.shouldPersist, true);
   assert.equal(first.languageMigrated, true);
   assert.equal(first.previousLanguage, 'zh');
   assert.equal(first.preferences.transcriptionLanguage, 'auto');
   assert.equal(first.preferences.whisper.language, 'zh');
   assert.deepEqual(saved.whisper, { language: 'zh', modelSize: 'medium' });
-  const restart = normalizeTranscriptionEnginePreferences({ ...saved, ...first.preferences }, policy);
+  const restart = normalizeTranscriptionEnginePreferences({ ...saved, ...first.preferences });
   assert.equal(restart.shouldPersist, false);
   assert.equal(restart.languageMigrated, false);
   assert.deepEqual(snapshotTranscriptionSelection(restart.preferences), { engine: 'parakeet', language: 'auto' });

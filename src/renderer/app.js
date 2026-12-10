@@ -9682,7 +9682,7 @@ async function checkGPUStatus() {
         gpuValue2.className = 'info-value warning';
 
         gpuLabel3.textContent = 'Framework:';
-        gpuValue3.textContent = 'faster-whisper (CPU)';
+        gpuValue3.textContent = 'CPU only (Parakeet v3 needs Apple Silicon)';
         gpuValue3.className = 'info-value';
         if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics:';
         if (gpuValue4) {

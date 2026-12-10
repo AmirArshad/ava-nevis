@@ -1219,13 +1219,14 @@ function createGpuRuntimeService(deps) {
         '--supported-profiles', supportedProfileIds.join(','),
         '--unsupported-hints-json', JSON.stringify(unsupportedDllHints),
         '--platform', process.platform,
-        '--device-check', process.platform === 'linux' ? 'nvidia-smi' : 'ctranslate2',
+        // CTranslate2 left the bundle with Whisper (H-3): the driver probe counts
+        // devices and the managed libraries must load from the managed dirs only.
+        '--device-check', 'nvidia-smi',
       ];
       if (process.platform === 'linux') {
         probeArgs.push(
           '--library-search-dirs-json',
           JSON.stringify(managedDirs),
-          '--validate-ctranslate2-cuda',
         );
       }
 

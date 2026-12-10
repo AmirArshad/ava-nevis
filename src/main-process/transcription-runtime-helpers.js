@@ -2,21 +2,11 @@
 
 const os = require('os');
 const path = require('path');
-const { getGuidedTranscriptionTimeoutMinutes } = require('./compute-timeout-helpers');
 const {
   appendSpawnJsonResultBuffer,
   appendCappedSpawnLogBuffer,
   SPAWN_JSON_RESULT_BUFFER_MAX_CHARS,
 } = require('./recorder-output-helpers');
-
-function getTranscriberModule(platform, arch) {
-  if (platform === 'darwin' && arch === 'arm64') {
-    return 'transcription.mlx_whisper_transcriber';
-  }
-
-  // Windows, Linux, and Intel macOS all use faster-whisper.
-  return 'transcription.faster_whisper_transcriber';
-}
 
 function buildPythonModuleArgs(moduleName, extraArgs = []) {
   return [
@@ -24,72 +14,6 @@ function buildPythonModuleArgs(moduleName, extraArgs = []) {
     moduleName,
     ...extraArgs,
   ];
-}
-
-function buildTranscriberArgs({ platform, arch, extraArgs = [] } = {}) {
-  return buildPythonModuleArgs(getTranscriberModule(platform, arch), extraArgs);
-}
-
-function resolveFasterWhisperCliDevice(platform, device = 'auto', {
-  linuxCudaEnabled = false,
-  arch = process.arch,
-} = {}) {
-  if (platform === 'linux' && (!linuxCudaEnabled || arch !== 'x64')) {
-    return 'cpu';
-  }
-  return device;
-}
-
-function appendFasterWhisperDeviceArgs(extraArgs, {
-  platform,
-  arch,
-  device = 'auto',
-  linuxCudaEnabled = false,
-} = {}) {
-  if (platform === 'darwin' && arch === 'arm64') {
-    return extraArgs;
-  }
-  extraArgs.push('--device', resolveFasterWhisperCliDevice(platform, device, {
-    linuxCudaEnabled,
-    arch,
-  }));
-  return extraArgs;
-}
-
-function buildTranscriptionCliArgs({
-  platform,
-  arch,
-  audioFile,
-  outputPath = null,
-  language = 'en',
-  modelSize,
-  device = 'auto',
-  linuxCudaEnabled = false,
-} = {}) {
-  const extraArgs = [
-    '--file', audioFile,
-    '--language', language,
-    '--model', modelSize,
-  ];
-  if (outputPath) {
-    extraArgs.push('--output', outputPath);
-  }
-  appendFasterWhisperDeviceArgs(extraArgs, { platform, arch, device, linuxCudaEnabled });
-  extraArgs.push('--json');
-  return buildTranscriberArgs({ platform, arch, extraArgs });
-}
-
-function buildWhisperPreloadArgs({
-  platform,
-  arch,
-  modelSize,
-} = {}) {
-  const extraArgs = [
-    '--preload',
-    '--model', modelSize,
-  ];
-  appendFasterWhisperDeviceArgs(extraArgs, { platform, arch, device: 'auto' });
-  return buildTranscriberArgs({ platform, arch, extraArgs });
 }
 
 function buildHuggingFaceOfflineEnv(extra = {}) {
@@ -117,20 +41,6 @@ function buildClearedHuggingFaceTokenEnv(extra = {}) {
     HUGGING_FACE_HUB_TOKEN: '',
     HF_TOKEN_PATH: os.devNull,
   };
-}
-
-function buildTranscriptionRuntimeEnv({ cacheDir, modelCached = false, baseEnv = {} } = {}) {
-  const env = {
-    ...baseEnv,
-    ...(cacheDir ? { AVANEVIS_TRANSCRIPTION_HF_CACHE_DIR: cacheDir } : {}),
-  };
-
-  return modelCached
-    ? buildHuggingFaceOfflineEnv({
-      ...env,
-      AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY: '1',
-    })
-    : env;
 }
 
 function buildDiarizationOutputPath({ audioPath } = {}) {
@@ -227,178 +137,10 @@ function runDiarizationOnlyProcess({
   });
 }
 
-function buildGuidedTranscriptTempPath({ finalTranscriptPath, now = Date.now() } = {}) {
-  const parsedPath = path.parse(String(finalTranscriptPath || 'meeting.md'));
-  return path.join(parsedPath.dir || '.', `.${parsedPath.name || 'meeting'}.guided.${now}.tmp.md`);
-}
-
-const MISSING_WHISPER_MODEL_ERROR_RE = /LocalEntryNotFoundError|cannot find the requested files in the local cache|Whisper model cache is incomplete/i;
-
-function buildMissingWhisperModelError({ errorOutput, modelSize, isModelCached } = {}) {
-  if (!MISSING_WHISPER_MODEL_ERROR_RE.test(String(errorOutput || ''))) {
-    return null;
-  }
-  if (typeof isModelCached === 'function' && isModelCached(modelSize)) {
-    return null;
-  }
-  const error = new Error(
-    `Whisper ${modelSize || 'selected'} model is not downloaded. Download it in Settings, then retry transcription.`,
-  );
-  error.code = 'WHISPER_MODEL_NOT_DOWNLOADED';
-  return error;
-}
-
-function runGuidedTranscriptionProcess({
-  spawnProcess,
-  args,
-  cwd,
-  env,
-  finalTranscriptPath,
-  tempTranscriptPath,
-  modelSize,
-  fsPromises,
-  terminateProcess,
-  summarizeError,
-  onProgressLine,
-  registerProcess,
-  isModelCached = null,
-  stdinJson = null,
-  requireCudaDevice = false,
-  setTimer = setTimeout,
-  clearTimer = clearTimeout,
-} = {}) {
-  if (typeof spawnProcess !== 'function') {
-    return Promise.reject(new Error('Guided transcription requires a process spawner.'));
-  }
-
-  const files = fsPromises;
-  const timeoutMinutes = getGuidedTranscriptionTimeoutMinutes(modelSize);
-  return new Promise((resolve, reject) => {
-    const python = spawnProcess(args, { cwd, env });
-    if (typeof registerProcess === 'function') {
-      registerProcess(python);
-    }
-    let output = '';
-    let errorOutput = '';
-    let stdoutOverflowed = false;
-    let inputError = null;
-    let hasCompleted = false;
-
-    const cleanupTemp = () => {
-      if (files && typeof files.rm === 'function' && tempTranscriptPath) {
-        files.rm(tempTranscriptPath, { force: true }).catch(() => {});
-      }
-    };
-    const finish = (callback, value) => {
-      if (hasCompleted) {
-        return;
-      }
-      hasCompleted = true;
-      clearTimer(guidedTimeout);
-      callback(value);
-    };
-    const guidedTimeout = setTimer(() => {
-      if (hasCompleted) {
-        return;
-      }
-      hasCompleted = true;
-      if (typeof terminateProcess === 'function') {
-        terminateProcess(python);
-      }
-      cleanupTemp();
-      reject(new Error(`Speaker-guided transcription timeout after ${timeoutMinutes} minutes. The process may have stalled.`));
-    }, timeoutMinutes * 60 * 1000);
-
-    python.stdout.on('data', (data) => {
-      const result = appendSpawnJsonResultBuffer(output, data, SPAWN_JSON_RESULT_BUFFER_MAX_CHARS);
-      output = result.buffer;
-      stdoutOverflowed = stdoutOverflowed || result.overflowed;
-    });
-
-    python.stderr.on('data', (data) => {
-      const stderrChunk = data.toString();
-      errorOutput = appendCappedSpawnLogBuffer(errorOutput, stderrChunk);
-      if (typeof onProgressLine === 'function') {
-        for (const line of stderrChunk.split(/\r?\n/)) {
-          if (line.trim()) {
-            onProgressLine(line);
-          }
-        }
-      }
-    });
-
-    if (stdinJson !== null) {
-      python.stdin.on('error', (error) => { inputError = error; });
-      python.stdin.end(stdinJson);
-    }
-
-    python.on('close', async (code) => {
-      if (hasCompleted) return;
-      if (stdoutOverflowed) {
-        cleanupTemp();
-        finish(reject, new Error('Speaker-guided transcription output exceeded the maximum allowed size.'));
-        return;
-      }
-      if (code === 0 && inputError) {
-        cleanupTemp();
-        finish(reject, new Error('Could not send speaker turns to guided transcription.'));
-        return;
-      }
-      if (code === 0) {
-        try {
-          const result = JSON.parse(output);
-          if (requireCudaDevice && (result.transcriptionDevice !== 'cuda'
-              || !['float16', 'int8_float16'].includes(result.transcriptionComputeType))) {
-            throw new Error('Admitted guided transcription did not report CUDA float16 execution.');
-          }
-          await files.rename(tempTranscriptPath, finalTranscriptPath);
-          const transcriptContent = await files.readFile(finalTranscriptPath, 'utf8');
-          finish(resolve, {
-            ...result,
-            output_file: finalTranscriptPath,
-            transcriptContent,
-          });
-        } catch (error) {
-          cleanupTemp();
-          finish(reject, new Error(`Failed to parse speaker-guided transcription result: ${error.message}`));
-        }
-        return;
-      }
-
-      cleanupTemp();
-      const missingError = buildMissingWhisperModelError({
-        errorOutput,
-        modelSize,
-        isModelCached,
-      });
-      if (missingError) {
-        finish(reject, missingError);
-        return;
-      }
-      const reason = typeof summarizeError === 'function' ? summarizeError(errorOutput) : '';
-      finish(reject, new Error(reason || (inputError ? 'Could not send speaker turns to guided transcription.' : 'Speaker-guided transcription failed.')));
-    });
-
-    python.on('error', (error) => {
-      cleanupTemp();
-      finish(reject, error);
-    });
-  });
-}
-
 module.exports = {
-  getTranscriberModule,
   buildPythonModuleArgs,
-  resolveFasterWhisperCliDevice,
-  buildTranscriptionCliArgs,
-  buildWhisperPreloadArgs,
-  buildTranscriberArgs,
-  buildGuidedTranscriptTempPath,
-  buildMissingWhisperModelError,
   runDiarizationOnlyProcess,
-  runGuidedTranscriptionProcess,
   buildHuggingFaceOfflineEnv,
   buildClearedHuggingFaceTokenEnv,
-  buildTranscriptionRuntimeEnv,
   buildDiarizationOutputPath,
 };

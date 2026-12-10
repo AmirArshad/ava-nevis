@@ -506,14 +506,14 @@ test('setupParakeet fails closed before download with Free X.XX GB and retry whe
   assert.equal(downloaderCalled, false);
 });
 
-test('Whisper download-model fails closed before spawning Python when disk space is insufficient', async (t) => {
+test('no Whisper model download IPC is registered (H-3)', (t) => {
   const dir = makeTempDir(t);
   const handlers = new Map();
   let pythonSpawned = false;
 
   const lowSpaceFs = {
     ...fs,
-    statfsSync: () => ({ bavail: 50_000_000, bsize: 1 }), // 50 MB free (< 600 MB needed for small)
+    statfsSync: () => ({ bavail: 50_000_000, bsize: 1 }),
   };
 
   const service = createTranscriptionService({
@@ -531,11 +531,8 @@ test('Whisper download-model fails closed before spawning Python when disk space
     getCachedCudaStatus: () => ({ available: false }),
     buildCudaRuntimeEnv: (extra) => ({ ...extra }),
     getAiAddonRuntimeOptions: () => ({}),
-    requireAllowedModelSize: (s) => s,
     collectPythonProcessOutput: async () => ({}),
     sendToRenderer: () => {},
-    sendRedactedProgress: () => {},
-    flushRedactedProgress: () => {},
     appendSpawnLogBuffer: () => '',
     appendSpawnJsonStdout: () => '',
     assertTrustedRendererSender: () => {},
@@ -547,24 +544,15 @@ test('Whisper download-model fails closed before spawning Python when disk space
     summarizeDiarizationError: (e) => String(e),
     sanitizeTranscriptionError: (e) => String(e),
     buildTranscriptionPlaceholderMarkdown: () => '',
-    formatDurationForTranscript: () => '0:00',
   });
 
   service.registerIpc({
     handle: (channel, fn) => handlers.set(channel, fn),
   });
 
-  const downloadHandler = handlers.get('download-model');
-  assert.equal(typeof downloadHandler, 'function');
-
-  await assert.rejects(
-    () => downloadHandler({}, 'small'),
-    (err) => {
-      assert.equal(err.code, 'INSUFFICIENT_DISK_SPACE');
-      assert.match(err.message, /Not enough free disk space for the Whisper small model download\. Free \d+\.\d{2} GB and retry\./);
-      return true;
-    },
-  );
+  for (const channel of ['download-model', 'cancel-download-model', 'check-model-downloaded']) {
+    assert.equal(handlers.has(channel), false, `${channel} must not be registered`);
+  }
   assert.equal(pythonSpawned, false);
 });
 
@@ -613,11 +601,8 @@ test('main.js startup (app.whenReady) and transcription service init trigger zer
     getCachedCudaStatus: () => ({ available: false }),
     buildCudaRuntimeEnv: (extra) => ({ ...extra }),
     getAiAddonRuntimeOptions: () => ({}),
-    requireAllowedModelSize: (s) => s,
     collectPythonProcessOutput: async () => ({}),
     sendToRenderer: () => {},
-    sendRedactedProgress: () => {},
-    flushRedactedProgress: () => {},
     appendSpawnLogBuffer: () => '',
     appendSpawnJsonStdout: () => '',
     assertTrustedRendererSender: () => {},
@@ -818,11 +803,8 @@ test('transcription service busy gate reports in-flight Parakeet setup (and neve
     getCachedCudaStatus: () => ({ available: false }),
     buildCudaRuntimeEnv: (extra) => ({ ...extra }),
     getAiAddonRuntimeOptions: () => ({}),
-    requireAllowedModelSize: (s) => s,
     collectPythonProcessOutput: async () => ({}),
     sendToRenderer: () => {},
-    sendRedactedProgress: () => {},
-    flushRedactedProgress: () => {},
     appendSpawnLogBuffer: () => '',
     appendSpawnJsonStdout: () => '',
     assertTrustedRendererSender: () => {},

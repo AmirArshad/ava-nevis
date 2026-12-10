@@ -25,16 +25,9 @@ const {
   buildRecordingPreflightReport,
   buildMacOSPermissionCheckFailureStatus,
   buildQuitRecordingDialogOptions,
-  buildModelDownloadCheck,
   buildDiarizationOutputPath,
-  buildGuidedTranscriptTempPath,
   buildPythonModuleArgs,
-  buildTranscriptionCliArgs,
-  runGuidedTranscriptionProcess,
-  buildTranscriberArgs,
   buildHuggingFaceOfflineEnv,
-  buildTranscriptionRuntimeEnv,
-  cacheContainsCompleteTranscriptionModel,
   getQuitInterceptState,
   getRecorderCloseAction,
   getRecorderEventAction,
@@ -44,7 +37,6 @@ const {
   normalizeRecordingStopPayload,
   parseRecordingStopResult,
   resolveStopTimeoutAction,
-  isModelDownloadErrorOutput,
   isSafeRecordingsAudioPath,
   isSafeRecordingsJsonPath,
   isSafeRecordingsMarkdownPath,
@@ -58,7 +50,6 @@ const {
   appendCappedSpawnLogBuffer,
   appendSpawnJsonResultBuffer,
   createLineChunkRedactor,
-  normalizeModelSize,
   buildRecorderBusyResponse,
   isRecorderBusy,
   isRetryableCudaTranscriptionError,
@@ -68,8 +59,6 @@ const {
   redactSensitiveText,
   MACOS_PERMISSION_CHECK_TIMEOUT_MS,
   AI_COMPUTE_TIMEOUT_MS,
-  getTranscriptionComputeTimeoutMs,
-  getTranscriberModule,
   runWallClockComputeAction,
   getActiveWallClockComputeJob,
   shouldSkipQuitComputeDrain,
@@ -365,9 +354,9 @@ const {
   createAbortableComputeAction,
   waitForAiComputeQueueIdle,
 } = aiComputeQueue;
-// Model preload and GPU package mutation both touch CUDA/loaded model state but
-// deliberately stay outside the compute queue. Serialize only those resource
-// actions so neither can begin while the other is active.
+// GPU package mutation touches CUDA/loaded model state but deliberately stays
+// outside the compute queue. GPU-exclusive compute also passes through this
+// resource queue so runtime install/removal cannot race a loaded model.
 const gpuResourceActionQueue = createAsyncActionQueue();
 const enqueueGpuResourceActionWithUnload = (action) => (
   gpuResourceActionQueue.enqueue(async () => {
@@ -470,14 +459,6 @@ function flushRedactedProgress(channel, redactor) {
   }
 }
 
-function requireAllowedModelSize(modelSize, defaultSize = 'small') {
-  const normalized = normalizeModelSize(modelSize, { defaultSize });
-  if (!normalized.ok) {
-    throw new Error(normalized.error);
-  }
-  return normalized.modelSize;
-}
-
 function collectPythonProcessOutput(python, { jsonResult = false } = {}) {
   let stdout = '';
   let stderr = '';
@@ -556,9 +537,6 @@ function abortInFlightAiSetup() {
 
 function abortInFlightAiWork() {
   abortInFlightAiSetup();
-  if (transcriptionService && typeof transcriptionService.abortModelDownloadForQuit === 'function') {
-    transcriptionService.abortModelDownloadForQuit();
-  }
   if (summaryService) {
     summaryService.abortActiveSummaryForQuit('Summary generation was canceled because the app is quitting.');
   }
@@ -962,18 +940,13 @@ transcriptionService = createTranscriptionService({
   getBackendModuleArgs,
   enqueueAiComputeAction: enqueueGpuExclusiveComputeAction,
   createAbortableComputeAction: createGpuExclusiveAbortableComputeAction,
-  waitForAiComputeQueueIdle,
-  enqueueGpuResourceAction: enqueueGpuResourceActionWithUnload,
   hasPendingAiComputeWork: () => aiComputeActionQueue.hasPendingWork(),
   getCachedCudaStatus,
   resolveCudaStatusForTranscription,
   buildCudaRuntimeEnv,
   getAiAddonRuntimeOptions,
-  requireAllowedModelSize,
   collectPythonProcessOutput,
   sendToRenderer,
-  sendRedactedProgress,
-  flushRedactedProgress,
   appendSpawnLogBuffer,
   appendSpawnJsonStdout,
   assertTrustedRendererSender,
@@ -985,7 +958,6 @@ transcriptionService = createTranscriptionService({
   summarizeDiarizationError,
   sanitizeTranscriptionError,
   buildTranscriptionPlaceholderMarkdown,
-  formatDurationForTranscript,
   addMeetingToHistory,
   updateMeetingAiMetadata,
   stageTranscriptionRequest,
@@ -1333,7 +1305,6 @@ console.log('Python Configuration:', {
 });
 console.log('userData path:', app.getPath('userData'));
 console.log('Recordings will be saved to:', path.join(app.getPath('userData'), 'recordings'));
-console.log('Transcriber module:', getTranscriberModule(process.platform, process.arch));
 
 // ============================================================================
 // Safety Checks and Verification Functions
@@ -1752,10 +1723,6 @@ function createApplicationMenu() {
   Menu.setApplicationMenu(menu);
 }
 
-/**
- * Preload Whisper model in background to improve first-time experience
- * Uses 'small' model by default as it balances quality and speed
- */
 function checkMacOSPermissions() {
   console.log('Checking macOS permissions...');
 
@@ -1877,7 +1844,6 @@ app.whenReady().then(async () => {
         pythonExe: pythonConfig.pythonExe,
         ffmpegPath: pythonConfig.ffmpegPath,
         backendPath: pythonConfig.backendPath,
-        transcriberModule: getTranscriberModule(process.platform, process.arch),
         diarization: getDiarizationAvailability('linux', 'x64'),
         summary: getSummaryAvailability('linux', 'x64'),
         legalNoticesPath: noticesPath,
@@ -1923,9 +1889,6 @@ app.whenReady().then(async () => {
 
   // macOS Screen Recording checks can trigger OS prompts, so they run only as
   // part of recording preflight when the user explicitly starts recording.
-
-  // Whisper model download is renderer-driven via download-model IPC (with
-  // compute-queue idle wait) so FTUE gets progress feedback without VRAM contention.
 
   // Passive Windows Store system CUDA + cuDNN detection once on startup (never blocks launch).
   if (
@@ -2246,8 +2209,7 @@ function terminateProcessBestEffort(proc) {
   });
 }
 
-// check-model-downloaded / download-model / start-recording / stop-recording are registered by
-// createTranscriptionService / createRecorderService above.
+// start-recording / stop-recording are registered by createRecorderService above.
 
 // Transcription / diarization IPC handlers are registered by createTranscriptionService above.
 

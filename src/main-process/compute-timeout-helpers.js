@@ -2,8 +2,6 @@
 
 const AI_COMPUTE_TIMEOUT_MS = Object.freeze({
   diarization: 30 * 60 * 1000,
-  // Floor / documentation default; live guided jobs use getGuidedTranscriptionComputeTimeoutMs.
-  guidedTranscription: 120 * 60 * 1000,
   // Parakeet uses its own conservative budget; guided diarization + ASR + one
   // same-engine fallback share this single wall clock.
   parakeetTranscription: 60 * 60 * 1000,
@@ -11,10 +9,6 @@ const AI_COMPUTE_TIMEOUT_MS = Object.freeze({
   summary: 90 * 60 * 1000,
   historyQa: 10 * 60 * 1000,
   meetingPreflight: 60 * 1000,
-  // Max time download-model may block waiting for GPU compute to go idle.
-  modelDownloadIdleWait: 15 * 60 * 1000,
-  // Full preload/model-download wall clock once admitted to GPU resources.
-  modelDownload: 30 * 60 * 1000,
   // Max time GPU install/repair/uninstall may wait for compute-queue idle.
   gpuRuntimeComputeIdleWait: 15 * 60 * 1000,
   // Diarization / summary setup smoke validation on the compute queue.
@@ -28,18 +22,6 @@ const NON_ABORTABLE_LONG_COMPUTE_LABEL_PATTERN = /^(Transcription|Speaker-guided
 
 /** All in-flight wall-clock jobs (compute queue + GPU can overlap). */
 const activeWallClockComputeJobs = new Set();
-
-function getTranscriptionComputeTimeoutMs(modelSize) {
-  const modelTimeouts = {
-    tiny: 30,
-    base: 45,
-    small: 60,
-    medium: 90,
-    large: 120,
-    'large-v3': 120,
-  };
-  return (modelTimeouts[modelSize] || 60) * 60 * 1000;
-}
 
 function formatComputeTimeoutLabel(timeoutMs) {
   const minutes = Math.max(1, Math.round(timeoutMs / 60000));
@@ -329,19 +311,8 @@ function runWallClockComputeAction({
   });
 }
 
-function getGuidedTranscriptionTimeoutMinutes(modelSize) {
-  const modelTimeouts = { tiny: 45, base: 60, small: 90, medium: 135, large: 180, 'large-v3': 180 };
-  return modelTimeouts[modelSize] || 90;
-}
-
-/** Outer compute-queue wall clock: model budget + small margin so the inner timer can fire first. */
-function getGuidedTranscriptionComputeTimeoutMs(modelSize) {
-  return (getGuidedTranscriptionTimeoutMinutes(modelSize) * 60 * 1000) + (30 * 1000);
-}
-
 module.exports = {
   AI_COMPUTE_TIMEOUT_MS,
-  getTranscriptionComputeTimeoutMs,
   formatComputeTimeoutLabel,
   createCancellableProcessRegistrar,
   runWallClockComputeAction,
@@ -350,6 +321,4 @@ module.exports = {
   terminateNonAbortableQuitComputeJobs,
   isNonAbortableLongComputeJob,
   shouldSkipQuitComputeDrain,
-  getGuidedTranscriptionTimeoutMinutes,
-  getGuidedTranscriptionComputeTimeoutMs,
 };

@@ -180,47 +180,6 @@
     return parts.join(' · ');
   }
 
-  function formatWhisperDownloadProgress(data) {
-    if (data && typeof data === 'object') {
-      const logLine = typeof data.message === 'string' ? data.message : '';
-      const percent = Number.isFinite(Number(data.percent))
-        ? Math.max(0, Math.min(100, Number(data.percent)))
-        : null;
-      const stats = formatTransferStats(data);
-      let text = '';
-      if (stats) {
-        const prefix = logLine ? logLine.replace(/[.\u2026]+$/, '') : 'Downloading Whisper model';
-        text = `${prefix} · ${stats}`;
-      } else if (logLine) {
-        text = logLine;
-      } else if (percent !== null) {
-        text = `Downloading Whisper model · ${Math.round(percent)}%`;
-      }
-      return {
-        isStructured: true,
-        text,
-        percent,
-        logLine,
-      };
-    }
-
-    const raw = String(data || '');
-    let text = '';
-    if (raw.includes('Loading')) {
-      text = 'Loading model configuration…';
-    } else if (raw.includes('Downloading')) {
-      text = 'Downloading model files (this may take a few minutes)…';
-    } else if (raw.includes('Model loaded') || raw.includes('successfully')) {
-      text = 'Model ready.';
-    }
-    return {
-      isStructured: false,
-      text,
-      percent: null,
-      logLine: raw,
-    };
-  }
-
   function resolveDiarizationSetupSource(buttonId) {
     return buttonId === 'home-setup-diarization-btn' ? 'home' : 'settings';
   }
@@ -261,7 +220,6 @@
     formatEtaDuration,
     formatTransferSpeed,
     formatTransferStats,
-    formatWhisperDownloadProgress,
     getAiAddonPrerequisitePrompt,
     getAiAddonRemoveButtonLabel,
     getAiAddonValidateButtonLabel,

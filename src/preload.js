@@ -60,9 +60,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Audio system initialization
   warmUpAudioSystem: () => ipcRenderer.invoke('warm-up-audio-system'),
-  checkModelDownloaded: (modelSize) => ipcRenderer.invoke('check-model-downloaded', modelSize),
-  downloadModel: (modelSize) => ipcRenderer.invoke('download-model', modelSize),
-  cancelDownloadModel: () => ipcRenderer.invoke('cancel-download-model'),
 
   // Pre-recording safety checks
   validateDevices: (options) => ipcRenderer.invoke('validate-devices', options),
@@ -83,7 +80,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   deferRecordingRecovery: () => ipcRenderer.invoke('defer-recording-recovery'),
 
   // Transcription
-  transcribeAudio: (options) => ipcRenderer.invoke('transcribe-audio', options),
   retryTranscription: (options = {}) => ipcRenderer.invoke('retry-transcription', {
     meetingId: options.meetingId,
     ...(options.transcriptionSelection
@@ -102,7 +98,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   cancelPendingTranscription: (options) => ipcRenderer.invoke('cancel-pending-transcription', options),
   resumePendingTranscriptions: (options) => ipcRenderer.invoke('resume-pending-transcriptions', options),
   getTranscriptionQueueState: () => ipcRenderer.invoke('get-transcription-queue-state'),
-  transcribeAudioWithSpeakers: (options) => ipcRenderer.invoke('transcribe-audio-with-speakers', options),
   diarizeTranscript: (options) => ipcRenderer.invoke('diarize-transcript', options),
   /**
    * @param {object} options
@@ -235,7 +230,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onTranscriptionProgress: (callback) => addListener('transcription-progress', callback),
   onTranscriptionQueueState: (callback) => addListener('transcription-queue-state', callback),
   onGPUInstallProgress: (callback) => addListener('gpu-install-progress', callback),
-  onModelDownloadProgress: (callback) => addListener('model-download-progress', callback),
   onAiAddonProgress: (callback) => addListener('ai-addon-progress', callback),
   onDiarizationProgress: (callback) => addListener('diarization-progress', callback),
   onSummaryProgress: (callback) => addListener('summary-progress', callback),
