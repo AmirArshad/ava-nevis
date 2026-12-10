@@ -9,7 +9,7 @@ Run from repo root unless noted. Use npm with committed package-lock.json and re
 | Task | Command / expected signal |
 |---|---|
 | Node install | `npm ci` — installs locked dependencies |
-| Run / dev | `npm start` / `npm run dev` — opens Electron; audio requires a desktop session |
+| Run / dev | `npm start` / `npm run dev` — opens Electron; audio needs a desktop session; then `npm run clean:windows-dev` |
 | JS syntax / regression | `npm run test:syntax` / `npm test` — exit 0 |
 | Python regression / syntax | `npm run test:python` / `npm run test:python-syntax` — exit 0 |
 | Full pre-PR gate | `npm run test:all` — exit 0; hardware acceptance remains manual |

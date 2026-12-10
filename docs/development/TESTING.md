@@ -143,6 +143,28 @@ manifest-pinned binary from `build/resources/ffmpeg`.
 npm run test:all
 ```
 
+### Temp files and local machine hygiene
+
+`npm run test:js` and `npm run test:python` run through
+`scripts/run-with-test-tmp.js`, which points `TEMP`/`TMP`/`TMPDIR` at a per-run
+`avanevis-test-run-*` sandbox and deletes it when the run exits (pass or fail).
+Sandboxes from killed runs are swept by the next run. Set
+`AVANEVIS_KEEP_TEST_TMP=1` to keep one for debugging. Tests may keep using
+`os.tmpdir()` / `tempfile` freely, but invoke suites through the npm scripts
+rather than bare `node --test` or `pytest` so cleanup still happens.
+
+Windows adds one taskbar tray entry per distinct executable path, so launching
+the app from many folders piles up stale "AvaNevis"/"electron" entries:
+
+- Run packaged smoke tests from `dist\win-unpacked\AvaNevis.exe` with an
+  isolated `--user-data-dir`. When a separate release candidate must be
+  extracted, reuse one fixed folder (`%TEMP%\avanevis-candidate`) instead of a
+  new uniquely named folder per run.
+- After qualification or heavy testing, run `npm run clean:windows-dev` (dry
+  run) and then `npm run clean:windows-dev -- -Apply`. It removes stale
+  AvaNevis/dev Electron tray entries and `avanevis-*` folders in `%TEMP%` older
+  than an hour. Installed apps, shortcuts and `%APPDATA%` data are never touched.
+
 ## Windows Example Setup
 
 From a clean Windows machine:
