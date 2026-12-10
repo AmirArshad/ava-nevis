@@ -1,6 +1,6 @@
 # AvaNevis Agent Guide
 
-AvaNevis records mic/desktop audio, imports audio files, and transcribes locally: Electron, plain HTML/CSS/JS, Python 3.13 subprocesses, Swift audio and Rust Speakrs CLI. Canonical guide; CLAUDE.md imports it. Runtime pins: package.json/native manifests. Platform rules: contracts below.
+AvaNevis records mic/desktop audio, imports audio files, and transcribes locally: Electron, plain HTML/CSS/JS, Python 3.13 subprocesses, Swift audio and Rust Speakrs CLI. Canonical guide; CLAUDE.md imports it. Runtime pins: package.json/native manifests.
 
 ## Quick commands
 
@@ -31,12 +31,12 @@ No lint/typecheck/E2E npm target. Setup/native checks: README.md and docs/develo
 
 - Never add cloud processing, telemetry, background uploads, embedded/proxied secrets or hidden downloads. Model/add-on setup is explicit; summaries are user-triggered. Tokens stay in safeStorage and validated stdin boundaries.
 - Store recordings, metadata, FTS5 search, Chat threads and AI sidecars in Electron userData, never the repo. Preserve locks, atomic writes, recovery, non-destructive speaker names/tags and stop/discard distinctions.
-- One model process runs at a time (`src/main/summary-process-slot.js`), releasing before switching, setup tests or removal. Keep citations verified against retrieved transcripts.
-- Preserve Windows 10/11 x64, macOS arm64 and Linux x86_64 targets (packaging owns macOS minimum), plus Parakeet v3 as the only engine for new transcription: bundled CPU int8 runtime on Windows/Linux, CUDA only after explicit GPU setup, MLX on Apple Silicon; never fall back to CPU for an explicit GPU request.
+- One model process runs at a time, releasing before switching, setup tests or removal. Keep citations verified against retrieved transcripts.
+- Preserve Windows 10/11 x64, macOS arm64 and Linux x86_64 targets (packaging owns macOS minimum). New transcription is Parakeet v3 only: bundled CPU int8 on Windows/Linux, CUDA after explicit setup, MLX on Apple Silicon; no CPU fallback for a GPU request.
 - Linux device IDs are opaque strings; never parseInt them. A managed CUDA tree makes transcription fail-closed; keep Repair/Uninstall and component gates. Linux speaker ID is Speakrs-only, CUDA-only; Summaries & Chat need their own CUDA gate. Never add CPU/cloud fallbacks for those add-ons.
 - Keep supported Omarchy/CachyOS Hyprland/Wayland/PipeWire distinct from experimental tiers. Use compatibility evidence for acceptance claims; never infer hardware success from CI.
 - Change IPC owner, preload, every renderer caller and characterization tests together. Keep facade export key sets and AI_ADDON_PROGRESS_CHANNEL / AI_ADDON_CANCEL_CODE values.
-- UI/docs use `recording`/`audio`/`Summaries & Chat` in plain copy; internal modules, IPC, DOM IDs and on-disk `meetings.json`/`meeting_*` names stay until a dedicated refactor.
+- UI/docs use `recording`/`audio`/`Summaries & Chat` in plain copy; internal modules, IPC, DOM IDs and on-disk `meetings.json`/`meeting_*` names stay.
 - Never edit generated resources, dist, native targets, Swift .build, caches or local data. Update locks deliberately. Never commit secrets or local settings. Before commits/publication follow `.agents/README.md` privacy checks.
 - Read the applicable canonical contract before editing:
 
@@ -55,9 +55,9 @@ No lint/typecheck/E2E npm target. Setup/native checks: README.md and docs/develo
 - Preserve behavior before simplifying; extract behind stable interfaces and explicit platforms.
 - Iterate with focused tests; run `npm run test:all` before any PR and for cross-cutting, recorder, persistence, packaging or security changes. Instruction/docs/setup edits use their own checks. Use real types/bytes where fakes hide behavior.
 - Reuse passing evidence while code, deps and env are unchanged, including at commit/push. Inspect the final diff; repeat checks only for changed inputs or unresolved concerns. One lead owns full-suite/installer gates in parallel work.
-- Search paths/symbols before large reads; load contracts once. Read long plans selectively; query lockfile keys instead of dumping files. Skip generated/ignored trees unless diagnosing them.
-- Log verbose build/test output to ignored files, keep exit code, read summaries/failures. Wait for completion rather than short polls. Run one build per output tree unless inputs change.
-- Stage/commit/push/publish only with user authorization; editing permission is not enough.
+- Search paths/symbols before large reads; load contracts once. Read long plans selectively; query lockfile keys instead of dumping files. Skip generated/ignored trees unless diagnosing.
+- Log verbose build/test output to ignored files, keep exit code, read summaries/failures. Wait for completion; no short polls. Run one build per output tree unless inputs change.
+- Stage/commit/push/publish only with user authorization; editing permission is not enough. Never credit an agent or AI tool in commits or PRs: no `Co-Authored-By` or "Generated with" lines.
 - Edit AGENTS.md, adapters or skill wiring only for explicit instruction/setup work. Keep runtime facts in contracts and status in todo.md.
 - Trust scripts/tests and compatibility evidence over stale prose; resolve conflicts at the canonical contract.
 
@@ -88,4 +88,4 @@ Load `.agents/skills/<name>/SKILL.md` once per match. Prefer repo adaptations to
 
 ## Deeper docs
 
-Hardware acceptance: tests/manual/recording-smoke-checklist.md and tests/manual/local-ai-addons-checklist.md. Status: todo.md. Agent setup/usage: .agents/README.md.
+Hardware acceptance: tests/manual/recording-smoke-checklist.md and tests/manual/local-ai-addons-checklist.md. Status: todo.md.
