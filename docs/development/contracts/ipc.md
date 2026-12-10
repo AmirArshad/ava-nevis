@@ -81,6 +81,14 @@ and `legacyV2Bytes`; not-installed statuses also carry `requiredFreeBytes`, the
 setup disk-space estimate shown in the download consent. Completed Parakeet v3 attempts persist `language`,
 `detectedLanguage`, `languageSource`, `transcriptionEngine`, `transcriptionModelId`,
 `transcriptionDevice`, and `transcriptionComputeType` in `meetings.json`.
+Status payloads also carry `storageBytes` (H-2): bytes held by the downloaded
+model files plus a managed GPU runtime under `userData/ai-addons`, excluding the
+bundled base runtime and without following symlinks. Since H-2 the renderer sends
+the user's chosen language (`'auto'` or one of `PARAKEET_SUPPORTED_LANGUAGES`)
+on new record and import requests, never sends an explicit Whisper retry
+selection (Retry uses the saved request under main's rule), and no longer calls
+the Whisper model channels (`check-model-downloaded`, `download-model`); those
+handlers and preload entries stay until H-3.
 
 ### Speaker labels
 
