@@ -6,6 +6,7 @@ const https = require('https');
 const { pipeline } = require('stream/promises');
 const { execFileSync, execSync, spawnSync } = require('child_process');
 const AdmZip = require('adm-zip');
+const { stageParakeetBaseRuntime } = require('./parakeet-base-runtime');
 const { BUILD_DOWNLOADS, getBuildDownload, hashString, verifyFileChecksum } = require('./download-manifest');
 
 const PYTHON_VERSION = '3.13.18';
@@ -1800,6 +1801,11 @@ async function prepareResources() {
   // Whisper models are downloaded on first use into the user cache
   // (~/.cache/huggingface/hub or MLX cache). They are not bundled in the installer.
   console.log('ℹ️ Whisper models download on first use (not bundled)\n');
+
+  // Direct installers ship the base Parakeet runtime (H-1); first run then
+  // downloads only the model and VAD weights after explicit consent.
+  await stageParakeetBaseRuntime({ buildDir: BUILD_DIR, downloadFile });
+  console.log('');
 
   stageLegalBundle();
   writeFfmpegBinaryInfo();

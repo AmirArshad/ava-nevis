@@ -89,6 +89,15 @@
         }
       ],
       "icon": "build/icon.ico",
+      "extraResources": [
+        {
+          "from": "build/resources/runtimes/parakeet-base",
+          "to": "runtimes/parakeet-base",
+          "filter": [
+            "**/*"
+          ]
+        }
+      ],
       "signtoolOptions": {
         "signingHashAlgorithms": [
           "sha256"
@@ -139,6 +148,13 @@
         {
           "from": "requirements-linux-build.txt",
           "to": "requirements-linux-build.txt"
+        },
+        {
+          "from": "build/resources/runtimes/parakeet-base",
+          "to": "runtimes/parakeet-base",
+          "filter": [
+            "**/*"
+          ]
         }
       ]
     },
@@ -197,6 +213,15 @@
         }
       ],
       "icon": "build/icon.icns",
+      "extraResources": [
+        {
+          "from": "build/resources/runtimes/parakeet-base",
+          "to": "runtimes/parakeet-base",
+          "filter": [
+            "**/*"
+          ]
+        }
+      ],
       "category": "public.app-category.productivity",
       "binaries": [
         "Contents/Resources/bin/audiocapture-helper",
