@@ -42,6 +42,7 @@ const DEFAULT_MLX_SOURCE = path.join(os.homedir(), 'Library', 'Caches', 'avanevi
 const DEFAULT_SOURCE_WAV = path.join(REPO_ROOT, 'tests', 'fixtures', 'speakrs-two-speaker-16k.wav');
 const DEFAULT_WORKER_SCRIPT = path.join(__dirname, 'whisper_baseline_worker.py');
 const VALID_SUITES = new Set(['all', 'fixtures', 'cold-start', 'e2e', 'whisper']);
+const VALID_MODES = new Set(['cpu', 'cuda', 'mps']);
 const UNAVAILABLE = 'unavailable';
 
 const {
@@ -228,6 +229,8 @@ function parseCliArgs(argv, defaults = {}) {
     hfSource: defaults.hfSource || path.join(os.homedir(), '.cache', 'huggingface', 'hub', 'models--Systran--faster-whisper-small'),
     mlxSource: defaults.mlxSource || DEFAULT_MLX_SOURCE,
     cudaWheelhouse: defaults.cudaWheelhouse || path.join(os.homedir(), '.config', 'avanevis', 'ai-addons', 'cuda', 'wheelhouse'),
+    modes: null,
+    keepTrials: false,
     help: false,
   };
 
@@ -235,6 +238,10 @@ function parseCliArgs(argv, defaults = {}) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') {
       options.help = true;
+      continue;
+    }
+    if (arg === '--keep-trials') {
+      options.keepTrials = true;
       continue;
     }
     const nextValue = () => {
@@ -296,6 +303,14 @@ function parseCliArgs(argv, defaults = {}) {
       case '--cuda-wheelhouse':
         options.cudaWheelhouse = path.resolve(nextValue());
         break;
+      case '--modes': {
+        const values = nextValue().split(',').map((item) => item.trim()).filter(Boolean);
+        if (values.length === 0 || values.some((item) => !VALID_MODES.has(item))) {
+          throw new Error(`--modes must be a comma-separated subset of: ${[...VALID_MODES].join(', ')}`);
+        }
+        options.modes = [...new Set(values)];
+        break;
+      }
       default:
         throw new Error(`Unknown CLI option: ${arg}`);
     }
@@ -914,6 +929,7 @@ function startProcTreeSampler(rootPid, t0MonoNs, intervalMs = 50) {
   const maxHwmByRole = {};
   let firstPythonSpawnMs = null;
   let firstTranscriberPythonMs = null;
+  const pythonTimeline = new Map();
 
   const sampleOnce = () => {
     const nowMs = Number(process.hrtime.bigint() - t0MonoNs) / 1e6;
@@ -929,6 +945,17 @@ function startProcTreeSampler(rootPid, t0MonoNs, intervalMs = 50) {
         maxHwmByRole[proc.role] = Math.max(maxHwmByRole[proc.role] || 0, proc.vmHwmBytes);
       }
       if (proc.role === 'python') {
+        const seen = pythonTimeline.get(proc.pid);
+        if (seen) {
+          seen.lastSeenMs = nowMs;
+        } else {
+          pythonTimeline.set(proc.pid, {
+            pid: proc.pid,
+            firstSeenMs: nowMs,
+            lastSeenMs: nowMs,
+            cmdline: summarizePythonCmdline(proc.cmdline),
+          });
+        }
         if (firstPythonSpawnMs === null) {
           firstPythonSpawnMs = nowMs;
         }
@@ -954,9 +981,75 @@ function startProcTreeSampler(rootPid, t0MonoNs, intervalMs = 50) {
         maxHwmByRole,
         firstPythonSpawnMs,
         firstTranscriberPythonMs,
+        pythonTimeline: [...pythonTimeline.values()],
       };
     },
   };
+}
+
+// Injected into the renderer via toString(): resolve on the queue-state IPC event
+// rather than a setTimeout poll, which Chromium throttles in hidden windows.
+function benchWaitForQueueReady(state, timeoutMs, setTimer = setTimeout, clearTimer = clearTimeout) {
+  return new Promise((resolve, reject) => {
+    let timer = null;
+    const finish = () => {
+      state.onSettle = null;
+      if (timer !== null) clearTimer(timer);
+    };
+    const settle = () => {
+      if (state.error) {
+        finish();
+        reject(new Error(state.error));
+        return true;
+      }
+      if (state.queueReadyMs !== null) {
+        finish();
+        resolve(state.queueReadyMs);
+        return true;
+      }
+      return false;
+    };
+    if (settle()) return;
+    state.onSettle = settle;
+    timer = setTimer(() => {
+      state.onSettle = null;
+      reject(new Error('Timed out waiting for transcription queue ready state'));
+    }, timeoutMs);
+  });
+}
+
+// Injected into the renderer via toString(): resolve on the DOM mutation that adds
+// the first match instead of polling on a (throttleable) timer.
+function benchWaitForElement(root, selector, timeoutMs, ObserverCtor = MutationObserver, setTimer = setTimeout, clearTimer = clearTimeout) {
+  return new Promise((resolve, reject) => {
+    if (root.querySelector(selector)) {
+      resolve();
+      return;
+    }
+    let timer = null;
+    const observer = new ObserverCtor(() => {
+      if (root.querySelector(selector)) {
+        observer.disconnect();
+        if (timer !== null) clearTimer(timer);
+        resolve();
+      }
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    timer = setTimer(() => {
+      observer.disconnect();
+      reject(new Error(`Timed out waiting for ${selector} to render`));
+    }, timeoutMs);
+  });
+}
+
+// Keep only the backend module and its subcommand so kept diagnostics never carry
+// absolute machine paths or meeting ids.
+function summarizePythonCmdline(cmdline) {
+  const text = String(cmdline || '');
+  const moduleMatch = text.match(/(?:^|\s)-m\s+(\S+)/) || text.match(/([A-Za-z0-9_]+)\.py\b/);
+  const moduleName = moduleMatch ? moduleMatch[1] : 'python';
+  const verbMatch = text.match(/--recordings-dir\s+\S+\s+([a-z][a-z0-9_-]*)/);
+  return verbMatch ? `${moduleName} ${verbMatch[1]}` : moduleName;
 }
 
 class CdpClient {
@@ -1372,6 +1465,7 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
         visibleMs: null,
         meetingId: null,
         error: null,
+        onSettle: null,
       };
       if (window.__benchUnsubProgress) window.__benchUnsubProgress();
       if (window.__benchUnsubQueue) window.__benchUnsubQueue();
@@ -1394,6 +1488,7 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
         } else if (job.status === 'failed' || job.status === 'cancelled') {
           window.__benchE2e.error = job.error || ('Job ended with status: ' + job.status);
         }
+        if (typeof window.__benchE2e.onSettle === 'function') window.__benchE2e.onSettle();
       });
       return true;
     })()`);
@@ -1408,6 +1503,7 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
     const e2eResult = await cdp.evaluate(`(async () => {
       const b = window.__benchE2e;
       b.t0Perf = performance.now();
+      b.visibilityAtEnqueue = document.visibilityState;
       const enqueueResp = await window.electronAPI.finalizeRecordingTranscription({
         audioPath: ${escapedAudioPath},
         duration: ${fixture5m.durationSeconds},
@@ -1420,35 +1516,24 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
       }
       b.meetingId = String(enqueueResp.meeting.id);
 
-      const deadline = performance.now() + ${options.timeoutMs};
-      while (performance.now() < deadline) {
-        if (b.error) {
-          throw new Error(b.error);
-        }
-        if (b.queueReadyMs !== null) {
-          break;
-        }
-        await new Promise((r) => setTimeout(r, 25));
-      }
-      if (b.queueReadyMs === null) {
-        throw new Error('Timed out waiting for transcription queue ready state');
-      }
-
+      // Event-driven waits: a hidden or occluded window throttles renderer timers
+      // (seconds to tens of seconds), so timer polling here would measure the
+      // harness, not the app. IPC events and MutationObserver are not throttled.
+      const waitForQueueReady = ${benchWaitForQueueReady.toString()};
+      const waitForElement = ${benchWaitForElement.toString()};
+      const phases = { visibility_at_enqueue: b.visibilityAtEnqueue };
+      const mark = (name) => { phases[name] = performance.now() - b.t0Perf; };
+      await waitForQueueReady(b, ${options.timeoutMs});
+      mark('post_ready_start');
+      phases.visibility_at_ready = document.visibilityState;
+      phases.focused_at_ready = document.hasFocus();
       if (typeof activateTab === 'function') activateTab('history');
       if (typeof loadMeetingHistory === 'function') await loadMeetingHistory();
+      mark('load_history_done');
       if (typeof selectMeeting === 'function') await selectMeeting(b.meetingId);
-
-      while (performance.now() < deadline) {
-        const segs = document.querySelectorAll('#meeting-transcript .history-transcript-segment');
-        if (segs.length > 0) {
-          b.visibleMs = performance.now() - b.t0Perf;
-          break;
-        }
-        await new Promise((r) => setTimeout(r, 20));
-      }
-      if (b.visibleMs === null) {
-        throw new Error('Transcript segments did not render in #meeting-transcript');
-      }
+      mark('select_meeting_done');
+      await waitForElement(document, '#meeting-transcript .history-transcript-segment', ${options.timeoutMs});
+      b.visibleMs = performance.now() - b.t0Perf;
 
       const meetingRecord = await window.electronAPI.getMeeting(b.meetingId);
       const renderedSegCount = document.querySelectorAll('#meeting-transcript .history-transcript-segment').length;
@@ -1458,6 +1543,7 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
         progressEvents: b.progressEvents,
         queueReadyMs: b.queueReadyMs,
         visibleMs: b.visibleMs,
+        postReadyPhasesMs: phases,
         renderedSegCount,
         transcriptionStatus: meetingRecord?.transcriptionStatus || null,
         transcriptionDevice: meetingRecord?.transcriptionDevice || null,
@@ -1493,7 +1579,9 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
         time_to_first_progress_ms: e2eResult.firstProgressMs,
         time_to_queue_ready_ms: e2eResult.queueReadyMs,
         time_to_transcript_visible_ms: e2eResult.visibleMs,
+        post_ready_phases_ms: e2eResult.postReadyPhasesMs || UNAVAILABLE,
       },
+      python_timeline_ms: procStats.pythonTimeline,
       resources: {
         proc_samples: procStats.sampleCount,
         peak_combined_rss_bytes: procStats.peakTotalRssBytes,
@@ -1519,7 +1607,18 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
     if (vramPoller) await vramPoller.stop();
     if (session?.cdp) session.cdp.close();
     if (session?.child) await terminateElectronTree(session.child);
-    fs.rmSync(trialDir, { recursive: true, force: true });
+    if (options.keepTrials) {
+      // Diagnostic mode: keep the isolated profile and the app's stdout/stderr.
+      if (session?.getLogs) {
+        const logs = session.getLogs();
+        fs.mkdirSync(trialDir, { recursive: true });
+        fs.writeFileSync(path.join(trialDir, 'electron-stdout.log'), logs.stdout, 'utf8');
+        fs.writeFileSync(path.join(trialDir, 'electron-stderr.log'), logs.stderr, 'utf8');
+      }
+      console.error(`[baseline] Kept trial directory: ${trialDir}`);
+    } else {
+      fs.rmSync(trialDir, { recursive: true, force: true });
+    }
   }
 }
 
@@ -1825,6 +1924,8 @@ async function main() {
       '  --hf-source <path>       Read-only Whisper small HF cache directory',
       '  --mlx-source <path>      Read-only MLX Whisper small cache directory (macOS)',
       '  --cuda-wheelhouse <path> Read-only CUDA 12 wheelhouse directory',
+      '  --modes <list>           Comma-separated subset of cpu,cuda,mps (default: all for the platform)',
+      '  --keep-trials            Keep E2E trial directories and app stdout/stderr for diagnosis',
     ].join('\n'));
     return 0;
   }
@@ -1856,12 +1957,18 @@ async function main() {
     } else {
       console.error('[baseline] Staging read-only Whisper small HF cache...');
       stagedHfModel = stageReadOnlyHfModel(options.outputDir, options.hfSource);
-      console.error('[baseline] Staging and verifying Linux CUDA 12 runtime...');
-      stagedCuda = await stageVerifiedLinuxCuda12(options.outputDir, options.cudaWheelhouse, options.pythonExe);
+      if (!options.modes || options.modes.includes('cuda')) {
+        console.error('[baseline] Staging and verifying Linux CUDA 12 runtime...');
+        stagedCuda = await stageVerifiedLinuxCuda12(options.outputDir, options.cudaWheelhouse, options.pythonExe);
+      }
     }
   }
 
-  const modes = process.platform === 'darwin' ? ['mps'] : ['cpu', 'cuda'];
+  const platformModes = process.platform === 'darwin' ? ['mps'] : ['cpu', 'cuda'];
+  const modes = options.modes ? platformModes.filter((mode) => options.modes.includes(mode)) : platformModes;
+  if (modes.length === 0) {
+    throw new Error(`--modes selects no mode supported on ${process.platform} (supported: ${platformModes.join(', ')})`);
+  }
 
   const coldStartTrials = [];
   if (options.suite === 'all' || options.suite === 'cold-start') {
@@ -1969,4 +2076,6 @@ module.exports = {
   summarizeColdStart,
   summarizeE2e,
   summarizeWhisper,
+  benchWaitForQueueReady,
+  benchWaitForElement,
 };

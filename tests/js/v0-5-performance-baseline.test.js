@@ -20,6 +20,8 @@ const {
   classifyProcRole,
   summarizeE2e,
   summarizeWhisper,
+  benchWaitForQueueReady,
+  benchWaitForElement,
 } = require('../../scripts/benchmarks/v0_5_performance_baseline');
 const { createSummaryProcessSlot } = require('../../src/main/summary-process-slot');
 
@@ -136,6 +138,89 @@ test('parseCliArgs validates flags, trial counts, suites, and required --output-
 
   const helpOnly = parseCliArgs(['--help']);
   assert.equal(helpOnly.help, true);
+  assert.equal(parsed.keepTrials, false);
+  assert.equal(parsed.modes, null);
+
+  const diagnostic = parseCliArgs(['--output-dir', '/tmp/out', '--modes', 'cpu,cpu', '--keep-trials']);
+  assert.deepEqual(diagnostic.modes, ['cpu']);
+  assert.equal(diagnostic.keepTrials, true);
+  assert.throws(() => parseCliArgs(['--output-dir', '/tmp/out', '--modes', 'cpu,tpu']), /--modes must be/);
+});
+
+// Timers that never fire model a hidden Electron window, where Chromium throttles
+// renderer timers by seconds to tens of seconds (L-4 E2E stall).
+function createStalledTimers() {
+  const scheduled = [];
+  return {
+    scheduled,
+    setTimer: (fn, ms) => { scheduled.push({ fn, ms, cleared: false }); return scheduled.length - 1; },
+    clearTimer: (id) => { if (scheduled[id]) scheduled[id].cleared = true; },
+  };
+}
+
+test('benchWaitForQueueReady resolves from the queue-state event without any timer firing', async () => {
+  const timers = createStalledTimers();
+  const state = { queueReadyMs: null, error: null, onSettle: null };
+  const waiting = benchWaitForQueueReady(state, 60000, timers.setTimer, timers.clearTimer);
+  assert.equal(typeof state.onSettle, 'function');
+  state.queueReadyMs = 1234;
+  state.onSettle();
+  assert.equal(await waiting, 1234);
+  assert.equal(state.onSettle, null);
+  assert.equal(timers.scheduled[0].cleared, true);
+
+  const already = { queueReadyMs: 5, error: null, onSettle: null };
+  assert.equal(await benchWaitForQueueReady(already, 60000, timers.setTimer, timers.clearTimer), 5);
+
+  const failing = { queueReadyMs: null, error: null, onSettle: null };
+  const failed = benchWaitForQueueReady(failing, 60000, timers.setTimer, timers.clearTimer);
+  failing.error = 'Job ended with status: failed';
+  failing.onSettle();
+  await assert.rejects(failed, /Job ended with status: failed/);
+
+  const timingOut = { queueReadyMs: null, error: null, onSettle: null };
+  const timed = benchWaitForQueueReady(timingOut, 10, timers.setTimer, timers.clearTimer);
+  timers.scheduled[timers.scheduled.length - 1].fn();
+  await assert.rejects(timed, /Timed out waiting for transcription queue ready state/);
+  assert.equal(timingOut.onSettle, null);
+});
+
+test('benchWaitForElement resolves on DOM mutation without any timer firing', async () => {
+  const timers = createStalledTimers();
+  let present = false;
+  const root = { querySelector: () => (present ? {} : null) };
+  const observers = [];
+  class FakeObserver {
+    constructor(callback) { this.callback = callback; this.disconnected = false; observers.push(this); }
+    observe(target, options) { this.target = target; this.options = options; }
+    disconnect() { this.disconnected = true; }
+  }
+
+  const waiting = benchWaitForElement(root, '.seg', 60000, FakeObserver, timers.setTimer, timers.clearTimer);
+  assert.deepEqual(observers[0].options, { childList: true, subtree: true });
+  observers[0].callback();
+  present = true;
+  observers[0].callback();
+  await waiting;
+  assert.equal(observers[0].disconnected, true);
+  assert.equal(timers.scheduled[0].cleared, true);
+
+  await benchWaitForElement(root, '.seg', 60000, FakeObserver, timers.setTimer, timers.clearTimer);
+  assert.equal(observers.length, 1, 'already-rendered element resolves without observing');
+
+  present = false;
+  const timed = benchWaitForElement(root, '.seg', 10, FakeObserver, timers.setTimer, timers.clearTimer);
+  timers.scheduled[timers.scheduled.length - 1].fn();
+  await assert.rejects(timed, /Timed out waiting for \.seg to render/);
+});
+
+test('E2E wait helpers are self-contained for renderer injection via toString()', () => {
+  const vm = require('node:vm');
+  for (const fn of [benchWaitForQueueReady, benchWaitForElement]) {
+    const injected = vm.runInNewContext(`(${fn.toString()})`, {});
+    assert.equal(typeof injected, 'function');
+    assert.equal(injected.length, fn.length);
+  }
 });
 
 test('parseProcStatusMemory, parseNvidiaSmiMemoryMiB, and classifyProcRole parse proc/GPU metrics', () => {
