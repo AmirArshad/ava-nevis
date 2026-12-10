@@ -33,6 +33,26 @@ test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed
     'This recording has not been transcribed yet.',
   );
   assert.equal(getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'completed' }), '');
+});
+
+test('getMeetingTranscriptionStatusMessage turns stored Parakeet failure codes into next steps', () => {
+  const repair = getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_ARTIFACT_INVALID' });
+  assert.match(repair, /^Transcription failed\. .*run Repair, then retry this recording\.$/);
+  assert.doesNotMatch(repair, /PARAKEET_/);
+  const gpu = getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_GPU_UNAVAILABLE' });
+  assert.match(gpu, /does not switch to CPU or Whisper on its own/);
+  for (const code of ['PARAKEET_RUNTIME_INVALID', 'PARAKEET_SELECTION_UNAVAILABLE', 'PARAKEET_NOT_INSTALLED']) {
+    assert.doesNotMatch(getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: code }), /PARAKEET_/);
+  }
+  // Inherited keys and unknown codes keep the original text.
+  assert.equal(
+    getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'toString' }),
+    'Transcription failed: toString',
+  );
+  assert.equal(
+    getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_OUT_OF_MEMORY' }),
+    'Transcription failed: PARAKEET_OUT_OF_MEMORY',
+  );
   assert.equal(getMeetingTranscriptionStatusMessage(null), '');
 });
 
