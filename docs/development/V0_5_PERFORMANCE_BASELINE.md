@@ -307,13 +307,13 @@ Recorded on `feat/v0.5.0-macos-qualification` (`47cc0d5`) against the packaged a
 
 ## 11. Linux Post-Trim Rerun — `L-4` Integration Checkpoint (2026-12-10)
 
-- **Build under test:** `dist/linux-unpacked/` from one `npm run build:linux` on `release/0.5.0` at `fbd352e`: AvaNevis `0.4.1`, Electron `46.0.0-beta.2`, python-build-standalone `3.13.18+20261208`, `ctranslate2==4.9.2`, `faster-whisper==1.2.1`, the `L-2` Linux Python trims and the `L-2b` unchecked-hash bytecode.
+- **Build under test:** `dist/linux-unpacked/` from one `npm run build:linux` on `release/0.5.0` at `f25d831`: AvaNevis `0.4.1`, Electron `46.0.0-beta.2`, python-build-standalone `3.13.18+20261208`, `ctranslate2==4.9.2`, `faster-whisper==1.2.1`, the `L-2` Linux Python trims and the `L-2b` unchecked-hash bytecode.
 - **Method:** identical to Sections 1–6: `node scripts/benchmarks/v0_5_performance_baseline.js --output-dir <tmp outside git> --trials 3 --suite all --hf-source <cached models--Systran--faster-whisper-small> --cuda-wheelhouse <existing verified CUDA 12 wheelhouse>`. The same Whisper `small` snapshot (`536b066`), the same pinned CUDA 12 wheels (`13/13` libraries verified), the same generated `5m`/`15m` fixtures (same SHA-256s as §2.3), and isolated per-trial profiles. Nothing was downloaded. The wheelhouse and HF cache were only read, and the output directory was deleted afterwards. One model process ran at a time. Host as in §2.1: Node `v26.15.0` (was `v26.14.0`), `powersave` governor, page cache not dropped.
 - **What changed since the baseline (`70f9dea`):** Electron `46.0.0-alpha.15` → `46.0.0-beta.2`, python-build-standalone `20261201` → `20261208` with new requirement pins (same `ctranslate2`/`faster-whisper` versions), the `L-2` trims and `L-2b` bytecode, plus the app changes merged in between. Deltas below are therefore not attributable to any single change unless stated.
 
 ### 11.1 Headline Comparison (Median `[Min–Max]`)
 
-| Metric | Baseline (`70f9dea`, 2026-12-07) | `L-4` (`fbd352e`) | Read |
+| Metric | Baseline (`70f9dea`, 2026-12-07) | `L-4` (`f25d831`) | Read |
 |---|---:|---:|---|
 | Cold start `renderer_interactive_ms` | `347.2` `[341.8–348.3]` | **`317.4`** `[305.6–409.5]` | Lower median, but trial 1 (`409.5`) is above the whole baseline range; not distinguishable from noise with `3` trials |
 | `5m` CPU `int8` wall RTF | `0.395` `[0.388–0.397]` | **`0.358`** `[0.354–0.368]` | Ranges do not overlap; ~`9%` faster, almost all in native decode (see 11.3) |

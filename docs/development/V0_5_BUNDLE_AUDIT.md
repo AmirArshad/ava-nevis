@@ -185,7 +185,7 @@ Packaged env (`AVANEVIS_PACKAGED=1`, `PYTHONNOUSERSITE=1`, `PYTHONDONTWRITEBYTEC
 
 #### G. Linux Integrated Installer Sizes (`L-4`, 2026-12-10)
 
-One `npm run build:linux` on `release/0.5.0` at `fbd352e` (Electron `46.0.0-beta.2`, python-build-standalone `3.13.18+20261208`, `L-2` trims and `L-2b` unchecked-hash bytecode). Exact bytes measured from `dist/`; tree sizes are apparent sizes (files plus symlink lengths), as above.
+One `npm run build:linux` on `release/0.5.0` at `f25d831` (Electron `46.0.0-beta.2`, python-build-standalone `3.13.18+20261208`, `L-2` trims and `L-2b` unchecked-hash bytecode). Exact bytes measured from `dist/`; tree sizes are apparent sizes (files plus symlink lengths), as above.
 
 **Label for the comparison:** the "before" column is the `2026-12-07` build in §1.1 (`70f9dea`, Electron `46.0.0-alpha.15`, python-build-standalone `20261201` with older requirement pins). The Python archive pin, requirement pins and Electron pin all changed between the two builds, so the deltas mix the trims and bytecode with those input changes. They are not a same-input measure of the trims; §1.2 F holds that figure for `linux-unpacked`. No pre-trim installer was built on the `20261208` inputs.
 

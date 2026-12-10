@@ -182,7 +182,7 @@ All smokes ran in isolated `/tmp/avanevis-linux-smoke-*` directories (cleaned up
 
 ### 5. Electron `46.0.0-beta.2` Pin Refresh (`2026-12-10`)
 
-- **Slice / base:** L-1 (plan Section 10) on `release/0.5.0` at `6075b52`; same CachyOS x86_64 host (Hyprland/Wayland session, a Secret Service provider reachable over the session D-Bus).
+- **Slice / base:** L-1 (plan Section 10) on `release/0.5.0` at `9c26a09`; same CachyOS x86_64 host (Hyprland/Wayland session, a Secret Service provider reachable over the session D-Bus).
 - **Pin:** `electron` `46.0.0-beta.1` → `46.0.0-beta.2` (exact). `npm view electron versions` listed `46.0.0-beta.2` as the newest Electron 46 release, with no `46.0.0` stable (`latest` dist-tag `45.7.0`). Runtime reports Electron `46.0.0-beta.2`, Chromium `160.0.8195.11`, Node `26.14.0`. Only the `electron` entries changed in `package-lock.json` (version, tarball URL, integrity).
 - **`electron-builder`:** `26.18.0` remains the newest stable (only `27.0.0-alpha.*` is newer); left unchanged. The full `npm audit` still reports `10` moderate dev-only advisories through `glob`, and the only offered fix is a downgrade to `electron-builder 25.1.8`.
 - `npm ci`: **PASS** (`exit=0`). `npm audit --omit=dev`: **PASS** (`exit=0`, `0` vulnerabilities).
@@ -203,7 +203,7 @@ All smokes ran in isolated `/tmp/avanevis-linux-smoke-*` directories (cleaned up
 
 ### 6. Linux Integration Checkpoint — `L-4` (`2026-12-10`)
 
-- **Slice / base:** L-4 (plan Section 10) on `release/0.5.0` at `fbd352e`; same CachyOS x86_64 host (Hyprland/Wayland/PipeWire, RTX 4070, driver `620.85.02`). Integrates L-1 (Electron `46.0.0-beta.2`), L-2 (Linux Python trims), L-2b (unchecked-hash bytecode) and L-3 (Windows/Store trims, code only). No source change was needed, so `npm run test:all` was not rerun; the L-3 result on `fbd352e` (`exit=0`) stands.
+- **Slice / base:** L-4 (plan Section 10) on `release/0.5.0` at `f25d831`; same CachyOS x86_64 host (Hyprland/Wayland/PipeWire, RTX 4070, driver `620.85.02`). Integrates L-1 (Electron `46.0.0-beta.2`), L-2 (Linux Python trims), L-2b (unchecked-hash bytecode) and L-3 (Windows/Store trims, code only). No source change was needed, so `npm run test:all` was not rerun; the L-3 result on `f25d831` (`exit=0`) stands.
 - `npm run build:linux` (one run): **PASS** (`exit=0`). The prepare step applied the Linux trims and compiled `1,752/1,752` sources to unchecked-hash bytecode (`30,433,389` B). Artifacts and SHA-256s are in [V0_5_BUNDLE_AUDIT.md](V0_5_BUNDLE_AUDIT.md) §1.2 G: AppImage `334,617,418` B, `pacman` `306,928,914` B, `deb` `253,017,140` B, `linux-unpacked` `948,067,329` B.
 - `npm run verify:linux:packaged -- --unpacked --appimage --pacman --deb`: **PASS** (`exit=0`). `node scripts/verify-speakrs-packaging.js --packaged`: **PASS** (`exit=0`).
 - **Bytecode in every package format:**
@@ -225,9 +225,9 @@ All smokes ran in isolated `/tmp/avanevis-linux-smoke-*` directories (cleaned up
 
 ## Linux x86_64 Parakeet v3 Qualification — `L-5` (`2026-12-10`)
 
-- **Slice / base:** L-5 (plan Section 10, Workstream A) on `release/0.5.0` at `23371e7`; same CachyOS x86_64 host (Hyprland/Wayland/PipeWire, RTX 4070, driver `620.85.02`).
+- **Slice / base:** L-5 (plan Section 10, Workstream A) on `release/0.5.0` at `a4549e7`; same CachyOS x86_64 host (Hyprland/Wayland/PipeWire, RTX 4070, driver `620.85.02`).
 - **Builds:**
-  - The first CPU `int8` setup, the CPU setup cancel and the first CPU transcriptions ran on the L-4 AppImage from `fbd352e`. They found defects 1–3 below.
+  - The first CPU `int8` setup, the CPU setup cancel and the first CPU transcriptions ran on the L-4 AppImage from `f25d831`. They found defects 1–3 below.
   - `npm run build:linux` was then run once with fixes 1–3 (`exit=0`): AppImage `334,617,299` B (SHA-256 `4c210b1f67d40dda3ddf5bcde229a214239fb549d800b6649c4c85fd47ffbdde`), `deb` `253,017,344` B, `pacman` `306,938,578` B. `verify:linux:packaged -- --unpacked --appimage --pacman --deb` passed (`exit=0`). All later packaged evidence uses this rebuild.
   - Fixes 4 and 5 were made after the rebuild. They were verified in a dev Electron run (`electron .` from the checkout) against the same disposable profile. **The packaged build in `dist/` does not contain fixes 4 and 5.**
 - **Method:**
