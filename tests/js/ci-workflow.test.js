@@ -299,6 +299,7 @@ test('fallback direct release notes describe Speakrs-only speaker ID and Summari
   assert.match(notes, /Speakrs is the only speaker identification engine on all platforms/);
   assert.match(notes, /Set up Speakrs and Summaries & Chat in Settings/);
   assert.match(notes, /Speakrs and Summaries & Chat also require managed CUDA 12 on Linux/);
-  assert.match(notes, /Whisper downloads its model on first use if it is missing/);
+  assert.match(notes, /Transcription uses Parakeet v3/);
+  assert.doesNotMatch(notes, /Whisper downloads|faster-whisper/);
   assert.doesNotMatch(notes, /pyannote|qwen summaries/i);
 });

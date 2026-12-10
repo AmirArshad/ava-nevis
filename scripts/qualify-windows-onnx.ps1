@@ -1,13 +1,14 @@
 param(
     [Parameter(Mandatory = $true)][string]$BaselineSitePackages,
+    [Parameter(Mandatory = $true)][string]$VadModel,
     [string]$Python = 'python',
     [string]$CandidateSitePackages = '',
     [string]$BaselineVersion = '1.31.1',
     [string]$CandidateVersion = '1.32.0'
 )
 
-# Native ETW qualification on a disposable runner, using only the bundled VAD
-# model and public fixture. A positive control prevents an inactive collector
+# Native ETW qualification on a disposable runner, using only the pinned Parakeet
+# Silero VAD model (SHA-256 checked by the helper) and public fixture. A positive control prevents an inactive collector
 # or automatic CI suppression from producing a false privacy pass.
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or
@@ -27,7 +28,7 @@ foreach ($mode in @('control', 'guarded')) {
     & logman create trace $session -o $etl -p $provider '0xffffffffffffffff' '0xff' -ets
     if ($LASTEXITCODE -ne 0) { throw "Cannot start ETW collector: $LASTEXITCODE" }
     try {
-        $workerArgs = @($helper, '--worker', '--output', $output)
+        $workerArgs = @($helper, '--worker', '--vad-model', $VadModel, '--output', $output)
         if ($CandidateSitePackages) { $workerArgs += @('--site-packages', $CandidateSitePackages) }
         if ($mode -eq 'guarded') {
             $workerArgs += '--windows-telemetry-guard'
@@ -59,7 +60,7 @@ foreach ($mode in @('control', 'guarded')) {
 }
 if ($counts.control -lt 1) { throw 'Positive control emitted no ETW events; collector proof failed.' }
 if ($counts.guarded -ne 0) { throw 'Guarded ONNX worker emitted telemetry.' }
-$compareArgs = @($helper, '--baseline-site-packages', $BaselineSitePackages, '--baseline-version', $BaselineVersion, '--candidate-version', $CandidateVersion, '--windows-telemetry-guard')
+$compareArgs = @($helper, '--vad-model', $VadModel, '--baseline-site-packages', $BaselineSitePackages, '--baseline-version', $BaselineVersion, '--candidate-version', $CandidateVersion, '--windows-telemetry-guard')
 if ($CandidateSitePackages) { $compareArgs += @('--candidate-site-packages', $CandidateSitePackages) }
 & $Python @compareArgs
 if ($LASTEXITCODE -ne 0) { throw "Baseline/candidate VAD parity failed: $LASTEXITCODE" }

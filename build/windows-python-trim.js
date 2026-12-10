@@ -79,9 +79,9 @@ const WINDOWS_PYTHON_PRUNE_RULES = defineTrimRules([
     kind: 'directory',
   },
   {
-    // Pinned only for reproducible resolution. No backend, faster-whisper,
-    // ctranslate2 (uses importlib.resources), onnxruntime runtime module or other
-    // win_amd64 dependency imports setuptools, pkg_resources or distutils.
+    // Not pinned since H-3 (it came in for ctranslate2); kept as a guard. No
+    // backend, onnxruntime runtime module or other win_amd64 dependency imports
+    // setuptools, pkg_resources or distutils.
     label: 'build-time setuptools and its distutils shim',
     dir: WINDOWS_PYTHON_SITE_PACKAGES_DIR,
     pattern: /^(?:setuptools|pkg_resources|_distutils_hack|setuptools-[^/\\]+\.dist-info|distutils-precedence\.pth)$/i,
@@ -115,8 +115,7 @@ const WINDOWS_PYTHON_REQUIRED_PATHS = Object.freeze([
   'DLLs/_ctypes.pyd',
   'DLLs/_ssl.pyd',
   'DLLs/_sqlite3.pyd',
-  'Lib/site-packages/faster_whisper/__init__.py',
-  'Lib/site-packages/ctranslate2/__init__.py',
+  'Lib/site-packages/huggingface_hub/__init__.py',
   'Lib/site-packages/onnxruntime/__init__.py',
   'Lib/site-packages/numpy/__init__.py',
 ]);

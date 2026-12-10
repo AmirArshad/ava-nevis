@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Compare CPU Silero VAD on the bundled model; no model/network downloads.
+"""Compare CPU Silero VAD across ONNX Runtime versions; no network access.
 
-Install ONNX Runtime 1.31.1 with --no-deps --target <baseline>, then run:
-  python scripts/qualify-onnx-vad.py --baseline-site-packages <baseline>
-The active interpreter must contain candidate ONNX Runtime 1.32.0 and the
-faster-whisper build dependencies. Workers use separate native processes.
+Uses the Parakeet v3 Silero VAD the app pins (istupakov/silero-vad-onnx
+@ b3e3ee3c, silero_vad.onnx). Fetch it once, check its SHA-256, then run:
+  python scripts/qualify-onnx-vad.py --vad-model <silero_vad.onnx> \
+      --baseline-site-packages <baseline>
+Install ONNX Runtime 1.31.1 with --no-deps --target <baseline>; the active
+interpreter must contain the candidate ONNX Runtime 1.32.0 and numpy. Workers
+use separate native processes. (Until v0.5.0 H-3 this measured faster-whisper's
+bundled VAD; that package no longer ships.)
 """
 
 import argparse
@@ -16,13 +20,58 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import wave
 
 # Set before optional native imports, including when invoked outside Electron.
 os.environ['ORT_DISABLE_TELEMETRY'] = '1'
 ROOT = Path(__file__).resolve().parents[1]
+# Pinned in src/main/transcription-engine-catalog.js (VAD_FILES).
+VAD_SHA256 = '1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3'
+VAD_SIZE = 2327524
+SAMPLE_RATE = 16000
+HOP, CONTEXT = 512, 64
 
 
-def worker(site_packages, windows_telemetry_guard=False, windows_telemetry_control=False):
+def verified_vad_model(path):
+    data = Path(path).read_bytes()
+    if len(data) != VAD_SIZE or hashlib.sha256(data).hexdigest() != VAD_SHA256:
+        raise SystemExit(f'{path} is not the pinned Parakeet Silero VAD')
+    return str(Path(path).resolve())
+
+
+def read_fixture(np):
+    with wave.open(str(ROOT / 'tests/fixtures/speakrs-two-speaker-16k.wav'), 'rb') as handle:
+        assert handle.getframerate() == SAMPLE_RATE and handle.getsampwidth() == 2
+        frames = np.frombuffer(handle.readframes(handle.getnframes()), dtype='<i2')
+        channels = handle.getnchannels()
+    return (frames.reshape(-1, channels).mean(axis=1) / 32768.0).astype(np.float32)
+
+
+def vad_probabilities(np, session, samples):
+    # Same framing as onnx_asr's SileroVad: 512-sample hops with 64 samples of context.
+    state = np.zeros((2, 1, 128), dtype=np.float32)
+    sr = np.array([SAMPLE_RATE], dtype=np.int64)
+    padded = np.pad(samples, (CONTEXT, (-len(samples)) % HOP))
+    probabilities = []
+    for start in range(0, len(padded) - CONTEXT, HOP):
+        frame = padded[start:start + CONTEXT + HOP][None, :]
+        output, state = session.run(['output', 'stateN'], {'input': frame, 'state': state, 'sr': sr})
+        probabilities.append(float(output[0, 0]))
+    return probabilities
+
+
+def speech_segments(probabilities, threshold=0.5, neg_threshold=0.35):
+    segments, speaking, start = [], False, 0
+    for index, probability in enumerate([*probabilities, 0.0]):
+        if not speaking and probability >= threshold:
+            speaking, start = True, index * HOP
+        elif speaking and probability < neg_threshold:
+            speaking = False
+            segments.append([start, index * HOP])
+    return segments
+
+
+def worker(site_packages, vad_model, windows_telemetry_guard=False, windows_telemetry_control=False):
     if windows_telemetry_control and not (
         sys.platform == 'win32'
         and os.environ.get('GITHUB_ACTIONS') == 'true'
@@ -50,24 +99,20 @@ def worker(site_packages, windows_telemetry_guard=False, windows_telemetry_contr
         sys.path.insert(0, str(Path(site_packages).resolve()))
     import numpy as np
     import onnxruntime as ort
-    from faster_whisper.audio import decode_audio
-    from faster_whisper.vad import get_speech_timestamps, get_vad_model
 
-    audio = decode_audio(str(ROOT / 'tests/fixtures/speakrs-two-speaker-16k.wav'),
-                         sampling_rate=16000)
-    model = get_vad_model()
-    assert model.session.get_providers() == ['CPUExecutionProvider']
+    audio = read_fixture(np)
+    session = ort.InferenceSession(verified_vad_model(vad_model), providers=['CPUExecutionProvider'])
+    assert session.get_providers() == ['CPUExecutionProvider']
     cases = {}
-    for name, samples in [('speech', audio), ('silence', np.zeros(16000, dtype=np.float32))]:
-        padded = np.pad(samples, (0, 512 - len(samples) % 512))
-        probabilities = model(padded)
+    for name, samples in [('speech', audio), ('silence', np.zeros(SAMPLE_RATE, dtype=np.float32))]:
+        probabilities = vad_probabilities(np, session, samples)
         assert np.isfinite(probabilities).all()
-        segments = get_speech_timestamps(samples)
+        segments = speech_segments(probabilities)
         if name == 'speech':
             assert segments, 'Fixture speech must be detected'
         else:
             assert segments == [], 'Silence must remain empty'
-        cases[name] = {'probabilities': probabilities.tolist(), 'segments': segments}
+        cases[name] = {'probabilities': probabilities, 'segments': segments}
     return {'version': ort.__version__, 'pid': os.getpid(),
             'telemetry_opt_out': os.environ.get('ORT_DISABLE_TELEMETRY'),
             'fixture_sha256': hashlib.sha256(audio.tobytes()).hexdigest(), 'cases': cases}
@@ -75,6 +120,8 @@ def worker(site_packages, windows_telemetry_guard=False, windows_telemetry_contr
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--vad-model', required=True,
+                        help='Pinned Parakeet silero_vad.onnx (SHA-256 checked)')
     parser.add_argument('--baseline-site-packages')
     parser.add_argument('--candidate-site-packages')
     parser.add_argument('--baseline-version', default='1.31.1')
@@ -93,7 +140,7 @@ def main():
     if args.windows_telemetry_control and not args.worker:
         parser.error('--windows-telemetry-control requires --worker')
     if args.worker:
-        result = worker(args.site_packages, args.windows_telemetry_guard, args.windows_telemetry_control)
+        result = worker(args.site_packages, args.vad_model, args.windows_telemetry_guard, args.windows_telemetry_control)
         if args.output:
             args.output.write_text(json.dumps(result), encoding='utf-8')
         else:
@@ -109,7 +156,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix='avanevis-vad-') as temp:
         for index, packages in enumerate([args.baseline_site_packages, args.candidate_site_packages]):
             output = Path(temp) / f'{index}.json'
-            command = [sys.executable, str(Path(__file__).resolve()), '--worker', '--output', str(output)]
+            command = [sys.executable, str(Path(__file__).resolve()), '--worker', '--vad-model', args.vad_model,
+                       '--output', str(output)]
             if packages:
                 command += ['--site-packages', packages]
             if args.windows_telemetry_guard:

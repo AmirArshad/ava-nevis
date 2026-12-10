@@ -9,11 +9,39 @@ const { spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 
 const packageJson = require('../../package.json');
+const transcriptionCatalog = require('../../src/main/transcription-engine-catalog');
+
+// The packaged-layout checks verify runtimes/parakeet-base against the adapter
+// lock. Fixtures cannot carry the real onnx-asr files, so this file (one test
+// process) serves a small fixture lock for the Linux base adapter instead.
+const LINUX_BASE_ADAPTER = 'parakeet-onnx-linux-cpu-v1';
+const PARAKEET_FIXTURE_FILES = Object.freeze({
+  'onnx_asr/__init__.py': 'from .loader import load_model\n',
+  'onnx_asr-0.12.0.dist-info/METADATA': 'Name: onnx-asr\nVersion: 0.12.0\n',
+});
+const PARAKEET_FIXTURE_LOCK = Object.freeze({
+  adapterId: LINUX_BASE_ADAPTER,
+  lockDigest: 'a'.repeat(64),
+  wheels: [{
+    fileName: 'onnx_asr-0.12.0-py3-none-any.whl',
+    extractedFiles: Object.entries(PARAKEET_FIXTURE_FILES).map(([filePath, contents]) => ({
+      path: filePath,
+      sizeBytes: Buffer.byteLength(contents),
+      sha256: crypto.createHash('sha256').update(contents).digest('hex'),
+    })),
+  }],
+});
+const realLoadLock = transcriptionCatalog.loadLock;
+transcriptionCatalog.loadLock = (adapterId) => (
+  adapterId === LINUX_BASE_ADAPTER ? PARAKEET_FIXTURE_LOCK : realLoadLock(adapterId)
+);
+
 const {
   assertAppImageUsesStaticRuntime,
   assertDebControl,
   assertLinuxPackagedLayout,
   assertLinuxPackagedRuntimeIsolation,
+  assertLinuxParakeetBaseRuntime,
   assertNotForbiddenPackagedPath,
   assertPacmanPkginfo,
   findLinuxArtifact,
@@ -97,6 +125,16 @@ function writeShippedModule(root, relSource, contents = 'x = 1\n', headerOptions
   return sourcePath;
 }
 
+function parakeetBaseRuntimeDir(root) {
+  return path.join(root, 'runtimes', 'parakeet-base', LINUX_BASE_ADAPTER, PARAKEET_FIXTURE_LOCK.lockDigest);
+}
+
+function writeParakeetBaseRuntime(root) {
+  for (const [rel, contents] of Object.entries(PARAKEET_FIXTURE_FILES)) {
+    writeFile(path.join(parakeetBaseRuntimeDir(root), ...rel.split('/')), contents);
+  }
+}
+
 const FIXTURE_PYTHON_MODULES = Object.freeze([
   'lib/python3.13/subprocess.py',
   'lib/python3.13/json/__init__.py',
@@ -112,7 +150,8 @@ function makeLinuxResourcesFixture(root) {
   }
   writeFile(path.join(root, 'ffmpeg', 'ffmpeg'), '#!/bin/sh\n');
   writeFile(path.join(root, 'backend', 'audio', 'linux_recorder.py'), 'pass\n');
-  writeFile(path.join(root, 'backend', 'transcription', 'faster_whisper_transcriber.py'), 'pass\n');
+  writeFile(path.join(root, 'backend', 'transcription', 'parakeet_transcriber.py'), 'pass\n');
+  writeParakeetBaseRuntime(root);
   writeRequiredLegalBundle(root);
   writeFile(path.join(root, 'requirements-linux.txt'), 'pulsectl==24.12.0\n');
   writeFile(path.join(root, 'requirements-linux-build.txt'), 'pulsectl==24.12.0\n');
@@ -331,7 +370,7 @@ test('assertLinuxPackagedLayout enforces Linux Python build-time trims', () => {
     }
 
     // Shipped stdlib/site-packages bytecode is required, not forbidden (L-2b coverage).
-    writeShippedModule(resourcesRoot, 'lib/python3.13/site-packages/faster_whisper/transcribe.py');
+    writeShippedModule(resourcesRoot, 'lib/python3.13/site-packages/onnxruntime/capi/_ld_preload.py');
     assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot));
     const requiredPycs = [
       [path.join(stdlib, '__pycache__', 'subprocess.cpython-313.pyc'), /shipped source has no bytecode: lib\/python3\.13\/subprocess\.py/],
@@ -857,4 +896,143 @@ test('release workflow builds and publishes all three Linux Core Beta payload ar
 test('Ubuntu CI builds and verifies the experimental deb beside AppImage and pacman', () => {
   assert.match(CI_WORKFLOW, /--linux dir AppImage pacman deb --x64/);
   assert.match(CI_WORKFLOW, /verify-linux-packaging\.js --unpacked --appimage --pacman --deb/);
+});
+
+test('H-3: Linux package layout rejects every retired Whisper Python package', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-whisper-'));
+  try {
+    const resourcesRoot = path.join(tempDir, 'resources');
+    makeLinuxResourcesFixture(resourcesRoot);
+    assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot));
+    const sitePackages = 'lib/python3.13/site-packages';
+    for (const rel of [
+      'faster_whisper/transcribe.py',
+      'ctranslate2/__init__.py',
+      'ctranslate2.libs/placeholder.py',
+      'mlx_whisper/transcribe.py',
+    ]) {
+      writeShippedModule(resourcesRoot, `${sitePackages}/${rel}`);
+      assert.throws(
+        () => assertLinuxPackagedLayout(resourcesRoot),
+        /still bundles retired Whisper Python packages/,
+        rel,
+      );
+      fs.rmSync(path.join(resourcesRoot, 'python', sitePackages, rel.split('/')[0]), { recursive: true, force: true });
+    }
+    const distInfo = path.join(resourcesRoot, 'python', sitePackages, 'faster_whisper-1.2.1.dist-info');
+    writeFile(path.join(distInfo, 'METADATA'), 'Name: faster-whisper\n');
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /faster_whisper-1\.2\.1\.dist-info/);
+    fs.rmSync(distInfo, { recursive: true, force: true });
+    assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot));
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('H-3: the packaged isolation probe refuses an importable Whisper package', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-whisper-probe-'));
+  try {
+    const resourcesRoot = path.join(tempDir, 'resources');
+    makeLinuxResourcesFixture(resourcesRoot);
+    let pythonArgs = null;
+    assert.doesNotThrow(() => assertLinuxPackagedRuntimeIsolation(resourcesRoot, {
+      spawnSyncFn: (command, args, options) => {
+        if (command.endsWith('ffmpeg')) {
+          return { status: 0, stdout: 'ffmpeg version n8\n', stderr: '' };
+        }
+        pythonArgs = args;
+        return { status: 0, stdout: fakePythonProbeStdout(resourcesRoot, options), stderr: '' };
+      },
+    }));
+    const script = pythonArgs[pythonArgs.indexOf('-c') + 1];
+    assert.match(script, /import audio, transcription\.parakeet_transcriber, onnxruntime/);
+    assert.match(script, /find_spec\(n\) is None for n in \("faster_whisper", "ctranslate2", "mlx_whisper"\)/);
+    assert.doesNotMatch(script, /faster_whisper_transcriber/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('H-3: Linux package must bundle the lock-verified Parakeet base runtime and nothing else there', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-parakeet-base-'));
+  try {
+    const resourcesRoot = path.join(tempDir, 'resources');
+    makeLinuxResourcesFixture(resourcesRoot);
+    const verified = assertLinuxParakeetBaseRuntime(resourcesRoot);
+    assert.equal(verified.adapterId, LINUX_BASE_ADAPTER);
+    assert.equal(verified.lockDigest, PARAKEET_FIXTURE_LOCK.lockDigest);
+    assert.equal(verified.fileCount, Object.keys(PARAKEET_FIXTURE_FILES).length);
+    assert.deepEqual(assertLinuxPackagedLayout(resourcesRoot).parakeetBase, verified);
+
+    const runtimeDir = parakeetBaseRuntimeDir(resourcesRoot);
+    const initPath = path.join(runtimeDir, 'onnx_asr', '__init__.py');
+    const original = fs.readFileSync(initPath);
+
+    // Missing tree.
+    fs.rmSync(path.join(resourcesRoot, 'runtimes'), { recursive: true, force: true });
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /missing the bundled Parakeet base runtime/);
+    writeParakeetBaseRuntime(resourcesRoot);
+
+    // Same size, different bytes.
+    const tampered = Buffer.from(original);
+    tampered[0] = tampered[0] === 0x66 ? 0x67 : 0x66;
+    fs.writeFileSync(initPath, tampered);
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /hash does not match the lock: onnx_asr\/__init__\.py/);
+    fs.writeFileSync(initPath, original);
+
+    // A file outside the lock.
+    writeFile(path.join(runtimeDir, 'onnx_asr', 'extra.py'), 'x = 1\n');
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /does not match its lock/);
+    fs.rmSync(path.join(runtimeDir, 'onnx_asr', 'extra.py'));
+
+    // A missing locked file.
+    fs.rmSync(initPath);
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /does not match its lock|not a regular file|ENOENT/);
+    fs.writeFileSync(initPath, original);
+
+    // A second adapter or a stale digest.
+    const strayAdapter = path.join(resourcesRoot, 'runtimes', 'parakeet-base', 'parakeet-onnx-linux-cuda-v1');
+    fs.mkdirSync(strayAdapter, { recursive: true });
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /bundle only the parakeet-onnx-linux-cpu-v1/);
+    fs.rmSync(strayAdapter, { recursive: true, force: true });
+    const staleDigest = path.join(resourcesRoot, 'runtimes', 'parakeet-base', LINUX_BASE_ADAPTER, 'b'.repeat(64));
+    fs.mkdirSync(staleDigest, { recursive: true });
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /must be exactly parakeet-onnx-linux-cpu-v1\//);
+    fs.rmSync(staleDigest, { recursive: true, force: true });
+    assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot));
+
+    if (process.platform !== 'win32') {
+      // Links anywhere in the tree are refused.
+      const linked = path.join(runtimeDir, 'onnx_asr', 'linked.py');
+      fs.symlinkSync(initPath, linked);
+      assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /does not match its lock: .*link/);
+      fs.rmSync(linked);
+
+      fs.rmSync(initPath);
+      fs.symlinkSync(path.join(tempDir, 'elsewhere.py'), initPath);
+      writeFile(path.join(tempDir, 'elsewhere.py'), original);
+      assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /link/);
+      fs.rmSync(initPath);
+      fs.writeFileSync(initPath, original);
+
+      const baseRoot = path.join(resourcesRoot, 'runtimes', 'parakeet-base');
+      const moved = path.join(tempDir, 'parakeet-base-real');
+      fs.renameSync(baseRoot, moved);
+      fs.symlinkSync(moved, baseRoot);
+      assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /or it is a link/);
+      fs.rmSync(baseRoot);
+      fs.renameSync(moved, baseRoot);
+    }
+    assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot));
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('H-3: the real Linux base lock pins a non-empty tree for the verifier', () => {
+  const lock = realLoadLock(LINUX_BASE_ADAPTER);
+  assert.match(lock.lockDigest, /^[a-f0-9]{64}$/);
+  const files = lock.wheels.flatMap((wheel) => wheel.extractedFiles || []);
+  assert.ok(files.length > 0);
+  assert.ok(files.every((file) => /^[a-f0-9]{64}$/.test(file.sha256) && Number.isInteger(file.sizeBytes)));
 });

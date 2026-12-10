@@ -3,10 +3,9 @@ pyaudiowpatch>=0.2.12.8  # PyAudio fork with WASAPI loopback support for Windows
 numpy>=2.5.0            # For audio processing and mixing
 soxr>=1.1.0              # Resampling in backend/audio/processor.py (Windows recorder path)
 
-# Transcription Dependencies
-faster-whisper>=1.0.0    # Fast, accurate Whisper implementation (CPU + GPU)
-ctranslate2==4.9.2      # Windows managed cuDNN components match its bundled dispatcher
-av>=11,<19               # faster-whisper 1.2.1 uses metadata_errors, removed in PyAV 19
+# Transcription: Parakeet v3 CPU int8 imports onnxruntime from this environment
+onnxruntime>=1.32.0
+huggingface-hub>=2.6.0   # Summaries & Chat model downloads (backend/summaries/hf_model_downloader.py)
 filelock>=4.3.0         # Prevent race conditions during model downloads
 
 # Optional local speaker identification add-on

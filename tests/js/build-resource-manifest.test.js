@@ -16,18 +16,15 @@ const {
   buildResourceManifest,
   downloadFile,
   extractTarGz,
-  filterMacOSBuildRequirements,
   resolveArchiveExtractorPython,
   resolvePrebuiltSwiftHelperBinary,
   ensureWindowsEmbeddedPythonPathConfig,
   validateTarArchiveEntries,
   installPinnedPipWheel,
   ensureWindowsEmptyBinDirectory,
-  getMacOSPythonRuntimeRemovablePackages,
   getStaleResourceDirectories,
   macOSHelperEntitlementsIncludeInherit,
   manifestsMatch,
-  pruneMacOSPythonRuntimeDevelopmentFiles,
   prunePackagedPip,
 } = require('../../build/prepare-resources');
 
@@ -161,7 +158,7 @@ test('a download that fails checksum verification leaves no destination or cache
   assert.deepEqual(fs.readdirSync(cacheDir), []);
 });
 
-test('prepared Windows Python includes faster-whisper without the user site', (t) => {
+test('prepared Windows Python includes onnxruntime, no retired Whisper packages and no user site', (t) => {
   const { spawnSync } = require('node:child_process');
   const python = path.resolve(__dirname, '../../build/resources/python/python.exe');
   if (process.platform !== 'win32' || !fs.existsSync(python)) {
@@ -169,7 +166,7 @@ test('prepared Windows Python includes faster-whisper without the user site', (t
     return;
   }
   const result = spawnSync(python, ['-I', '-c',
-    'import site, faster_whisper; assert not site.ENABLE_USER_SITE; print(faster_whisper.__file__)'],
+    "import site, onnxruntime, importlib.util as u; assert not site.ENABLE_USER_SITE; assert all(u.find_spec(n) is None for n in ('faster_whisper', 'ctranslate2')); print(onnxruntime.__file__)"],
   { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   assert.ok(path.resolve(result.stdout.trim()).toLowerCase().startsWith(path.dirname(python).toLowerCase() + path.sep));
@@ -344,14 +341,20 @@ test('buildResourceManifest tracks pinned packaged dependency requirements', () 
 });
 
 
-test('macOS packaged Python removes unused build/torch packages via pip before pruning pip', () => {
-  const removablePackages = getMacOSPythonRuntimeRemovablePackages();
-
-  assert.equal(removablePackages.includes('pip'), false);
-  assert.ok(removablePackages.includes('setuptools'));
-  assert.ok(removablePackages.includes('torch'));
-  assert.ok(removablePackages.includes('Jinja2'));
-  assert.ok(removablePackages.includes('MarkupSafe'));
+test('macOS build pins ship no retired Whisper, torch or scipy packages (H-3)', () => {
+  const pins = fs.readFileSync(path.join(__dirname, '..', '..', 'requirements-macos-build.txt'), 'utf8')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => line.split('==')[0].toLowerCase());
+  for (const retired of ['mlx-whisper', 'torch', 'scipy', 'numba', 'llvmlite', 'tiktoken', 'sympy', 'networkx']) {
+    assert.equal(pins.includes(retired), false, `${retired} must not be pinned`);
+  }
+  for (const required of ['numpy', 'soxr', 'sounddevice', 'huggingface-hub', 'pyobjc-framework-screencapturekit']) {
+    assert.ok(pins.includes(required), `expected ${required} to stay pinned`);
+  }
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'build', 'prepare-resources.js'), 'utf8');
+  assert.doesNotMatch(source, /filterMacOSBuildRequirements|MACOS_RUNTIME_REMOVABLE_PACKAGES/);
 });
 
 
@@ -377,42 +380,6 @@ test('macOS packaged Python resolves dependencies from macOS 14 arm64 wheels wit
     '--no-index', '--find-links', '/tmp/avanevis-macos-wheels',
     '-r', '/repo/requirements-macos-build.txt',
   ]);
-});
-
-test('filterMacOSBuildRequirements excludes torch and removable transitive-only deps while keeping runtime pins', () => {
-  const rawRequirements = fs.readFileSync(
-    path.join(__dirname, '..', '..', 'requirements-macos-build.txt'),
-    'utf8',
-  );
-  const filtered = filterMacOSBuildRequirements(rawRequirements);
-  const packageNames = filtered
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith('#'))
-    .map((line) => line.split('==')[0].toLowerCase());
-
-  for (const excluded of ['torch', 'sympy', 'networkx', 'setuptools', 'mpmath', 'jinja2', 'markupsafe']) {
-    assert.equal(packageNames.includes(excluded), false, `expected ${excluded} to be filtered out`);
-  }
-
-  for (const required of [
-    'mlx-whisper',
-    'mlx',
-    'mlx-metal',
-    'huggingface-hub',
-    'httpx2',
-    'httpcore2',
-    'truststore',
-    'scipy',
-    'numpy',
-    'sounddevice',
-    'soxr',
-    'pyobjc-framework-screencapturekit',
-    'numba',
-    'llvmlite',
-  ]) {
-    assert.ok(packageNames.includes(required), `expected ${required} to be preserved`);
-  }
 });
 
 test('resolvePrebuiltSwiftHelperBinary resolves arch-specific or fallback release binary and fails closed when missing', () => {
@@ -501,11 +468,6 @@ test('stale resource invalidation includes bin directory on every platform', () 
 
 test('ensureWindowsEmptyBinDirectory is exported for packaging source stability', () => {
   assert.equal(typeof ensureWindowsEmptyBinDirectory, 'function');
-});
-
-
-test('pruneMacOSPythonRuntimeDevelopmentFiles is exported for macOS packaging cleanup', () => {
-  assert.equal(typeof pruneMacOSPythonRuntimeDevelopmentFiles, 'function');
 });
 
 

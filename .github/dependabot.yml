@@ -29,38 +29,19 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     ignore:
-      - dependency-name: av
-        versions: [">=19"]        # PyAV 19 removes av.open(metadata_errors=...) used by faster-whisper==1.2.1
       - dependency-name: librosa
         versions: [">=1"]
-      - dependency-name: mpmath
-        versions: [">=1.4"]       # sympy requires mpmath <1.4
       - dependency-name: "pyobjc*"
         update-types:
           - version-update:semver-major
     groups:
-      # mlx requires an exactly matching mlx-metal version on macOS.
-      mlx-runtime:
-        patterns:
-          - mlx
-          - mlx-metal
-        update-types:
-          - patch
-          - minor
       python-runtime-pins:
         patterns:
           - filelock
           - certifi
-          - urllib3
-          - requests
         update-types:
           - patch
           - minor
-      # Numba pins an exact llvmlite minor; a lone llvmlite bump cannot resolve.
-      numba-llvmlite:
-        patterns:
-          - numba
-          - llvmlite
       # PyObjC framework wheels are released and tested as one version.
       pyobjc:
         patterns:

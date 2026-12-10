@@ -3,10 +3,9 @@ pulsectl>=24.12.0        # Pulse/PipeWire control: enumerate sources, sinks, mon
 SoundCard>=0.4.6         # Pulse-compatible PCM capture (mic + sink monitors)
 numpy>=2.5.0             # For audio processing and mixing
 soxr>=1.1.0              # Shared spool finalization / StatefulResampler (processor.py)
-
-# Transcription Dependencies (Linux uses faster-whisper, not MLX)
-faster-whisper>=1.0.0    # Fast, accurate Whisper implementation (CPU + optional CUDA)
-av>=11,<19               # faster-whisper 1.2.1 uses metadata_errors, removed in PyAV 19
+# Transcription: Parakeet v3 CPU int8 imports onnxruntime from this environment
+onnxruntime>=1.32.0
+huggingface-hub>=2.6.0   # Summaries & Chat model downloads (backend/summaries/hf_model_downloader.py)
 filelock>=4.3.0         # Prevent race conditions during model downloads (CVE-2025-68146, CVE-2026-22701)
 
 # SoundCard native binding

@@ -3,18 +3,10 @@ pyaudiowpatch>=0.2.12.8  # PyAudio fork with WASAPI loopback support for Windows
 numpy>=2.5.0            # For audio processing and mixing
 soxr>=1.1.0              # For high-quality audio resampling (Windows recorder path)
 
-# Transcription Dependencies
-faster-whisper>=1.0.0    # Fast, accurate Whisper implementation (CPU + GPU)
-av>=11,<19               # faster-whisper 1.2.1 uses metadata_errors, removed in PyAV 19
+# Transcription: Parakeet v3 CPU int8 imports onnxruntime from this environment
+onnxruntime>=1.32.0
+huggingface-hub>=2.6.0   # Summaries & Chat model downloads (backend/summaries/hf_model_downloader.py)
 filelock>=4.3.0         # Prevent race conditions during model downloads
-
-# GPU Acceleration (Optional but recommended for faster transcription)
-# For NVIDIA GPU users with CUDA installed:
-# Install CuBLAS and cuDNN for faster-whisper/CTranslate2:
-#    pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
-#
-# Speaker diarization uses separate managed PyTorch CUDA dependencies only when
-# the user explicitly enables that add-on.
 
 # Patched CA bundle for explicit model/add-on HTTPS downloads (November 2026).
 certifi>=2026.11.20

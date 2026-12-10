@@ -5,14 +5,10 @@ soxr>=1.1.0             # Shared spool finalization / StatefulResampler (process
 pyobjc-framework-ScreenCaptureKit>=10.0  # macOS ScreenCaptureKit for desktop audio (fallback)
 pyobjc-framework-CoreAudio>=10.0         # macOS CoreAudio support
 pyobjc-framework-AVFoundation>=10.0      # macOS AVFoundation for audio
-
-# Transcription Dependencies (macOS with Metal GPU)
-mlx-whisper>=0.4.3            # Apple MLX Whisper for Apple Silicon Metal GPU
-scipy>=1.18.0                 # Bundled for mlx-whisper (word timestamps); not imported by backend/
+huggingface-hub>=2.6.0        # Summaries & Chat model downloads (backend/summaries/hf_model_downloader.py)
 filelock>=4.3.0               # Prevent race conditions during model downloads
+# Parakeet v3 MLX runs from its own bundled runtime (build/parakeet/macos-metal.lock.json).
 
-# Note: mlx-whisper uses Apple's MLX framework for Metal GPU acceleration
-# This provides 2-3x realtime performance on Apple Silicon (M1/M2/M3/M4)
 # macOS builds target Apple Silicon only - Intel Macs are not supported
 
 # Patched CA bundle for explicit model/add-on HTTPS downloads (November 2026).

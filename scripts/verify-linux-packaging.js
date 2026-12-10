@@ -23,6 +23,11 @@ const {
   getSpeakrsSetupTimeArtifactBasenames,
 } = require('../src/ai-addon/speakrs-pack-spec');
 const { findLinuxPythonTrimViolations } = require('../build/linux-python-trim');
+const transcriptionCatalog = require('../src/main/transcription-engine-catalog');
+const {
+  BUNDLED_BASE_RUNTIME_SEGMENTS,
+  verifyRuntimeTree,
+} = require('../src/main/parakeet-runtime');
 const {
   LINUX_PYTHON_PYC_MAGIC_HEX,
   findLinuxPythonBytecodeHashMismatches,
@@ -72,6 +77,16 @@ const FORBIDDEN_SETUP_TIME_ARCHIVE_BASENAME_PATTERNS = Object.freeze([
   /^nvidia_cuda_nvrtc/i,
   /^nvidia_nvrtc/i,
 ]);
+
+// Whisper left every build in H-3; its Python packages must not ship again.
+const RETIRED_WHISPER_PYTHON_PACKAGES = Object.freeze([
+  'faster_whisper',
+  'ctranslate2',
+  'ctranslate2.libs',
+  'mlx_whisper',
+]);
+
+const LINUX_PARAKEET_BASE_ADAPTER_ID = 'parakeet-onnx-linux-cpu-v1';
 
 const REQUIRED_LINUX_LEGAL_FILES = Object.freeze([
   'THIRD_PARTY_NOTICES.md',
@@ -291,7 +306,92 @@ function assertLinuxPackagedPythonTrims(resourcesRoot) {
   }
 }
 
-function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true } = {}) {
+function isRealDirectory(targetPath) {
+  try {
+    const stat = fs.lstatSync(targetPath);
+    return !stat.isSymbolicLink() && stat.isDirectory();
+  } catch (_error) {
+    return false;
+  }
+}
+
+function sha256FileSync(filePath) {
+  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+
+/**
+ * H-1/H-3: the direct Linux package ships exactly one bundled Parakeet base
+ * runtime at runtimes/parakeet-base/<adapterId>/<lockDigest>, with no links,
+ * and every file matching the pinned lock's paths, sizes and SHA-256.
+ */
+function assertLinuxParakeetBaseRuntime(resourcesRoot, {
+  lock = transcriptionCatalog.loadLock(LINUX_PARAKEET_BASE_ADAPTER_ID),
+  adapterId = LINUX_PARAKEET_BASE_ADAPTER_ID,
+} = {}) {
+  const root = path.join(resourcesRoot, ...BUNDLED_BASE_RUNTIME_SEGMENTS);
+  if (!isRealDirectory(root)) {
+    fail(`Linux package is missing the bundled Parakeet base runtime (or it is a link): ${root}`);
+  }
+  const adapters = fs.readdirSync(root);
+  if (adapters.length !== 1 || adapters[0] !== adapterId) {
+    fail(`Linux package must bundle only the ${adapterId} Parakeet base runtime; found: ${adapters.join(', ') || '(none)'}`);
+  }
+  const adapterDir = path.join(root, adapterId);
+  if (!isRealDirectory(adapterDir)) {
+    fail(`Bundled Parakeet base adapter directory is missing or a link: ${adapterDir}`);
+  }
+  const digests = fs.readdirSync(adapterDir);
+  if (!lock || !/^[a-f0-9]{64}$/.test(String(lock.lockDigest || ''))) {
+    fail(`Parakeet base lock for ${adapterId} has no valid lockDigest.`);
+  }
+  if (digests.length !== 1 || digests[0] !== lock.lockDigest) {
+    fail(`Bundled Parakeet base runtime must be exactly ${adapterId}/${lock.lockDigest}; found: ${digests.join(', ') || '(none)'}`);
+  }
+  const runtimeDir = path.join(adapterDir, lock.lockDigest);
+  if (!isRealDirectory(runtimeDir)) {
+    fail(`Bundled Parakeet base runtime directory is missing or a link: ${runtimeDir}`);
+  }
+  let expected;
+  try {
+    expected = verifyRuntimeTree(runtimeDir, lock, fs);
+  } catch (error) {
+    fail(`Bundled Parakeet base runtime does not match its lock: ${error.message}`);
+  }
+  if (!Array.isArray(expected) || expected.length === 0) {
+    fail(`Parakeet base lock for ${adapterId} pins no files.`);
+  }
+  for (const record of expected) {
+    const filePath = path.join(runtimeDir, ...record.relativePath.split('/'));
+    const stat = fs.lstatSync(filePath);
+    if (!stat.isFile() || stat.isSymbolicLink()) {
+      fail(`Bundled Parakeet base runtime file is not a regular file: ${record.relativePath}`);
+    }
+    if (Number.isFinite(record.sizeBytes) && stat.size !== record.sizeBytes) {
+      fail(`Bundled Parakeet base runtime file size does not match the lock: ${record.relativePath}`);
+    }
+    if (sha256FileSync(filePath) !== record.sha256) {
+      fail(`Bundled Parakeet base runtime file hash does not match the lock: ${record.relativePath}`);
+    }
+  }
+  return { adapterId, lockDigest: lock.lockDigest, runtimeDir, fileCount: expected.length };
+}
+
+/** H-3: no retired Whisper package may remain in the packaged Python tree. */
+function assertNoRetiredWhisperPythonPackages(resourcesRoot) {
+  const sitePackages = path.join(resourcesRoot, 'python', 'lib', 'python3.13', 'site-packages');
+  if (!fs.existsSync(sitePackages)) {
+    return;
+  }
+  const retired = new Set(RETIRED_WHISPER_PYTHON_PACKAGES.map((name) => name.toLowerCase()));
+  const distInfo = /^(faster[_-]whisper|ctranslate2|mlx[_-]whisper)-[^/]+\.(?:dist|egg)-info$/i;
+  const found = fs.readdirSync(sitePackages)
+    .filter((entry) => retired.has(entry.toLowerCase()) || distInfo.test(entry));
+  if (found.length > 0) {
+    fail(`Linux package still bundles retired Whisper Python packages: ${found.sort().join(', ')}`);
+  }
+}
+
+function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true, parakeetBaseLock = undefined } = {}) {
   if (!resourcesRoot || !fs.existsSync(resourcesRoot)) {
     fail(`Linux resources root is missing: ${resourcesRoot}`);
   }
@@ -300,7 +400,7 @@ function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true }
   const ffmpegPath = path.join(resourcesRoot, 'ffmpeg', 'ffmpeg');
   const backendPath = path.join(resourcesRoot, 'backend');
   const recorderPath = path.join(backendPath, 'audio', 'linux_recorder.py');
-  const transcriberPath = path.join(backendPath, 'transcription', 'faster_whisper_transcriber.py');
+  const transcriberPath = path.join(backendPath, 'transcription', 'parakeet_transcriber.py');
   const legalDir = path.join(resourcesRoot, 'legal');
   const noticesPath = path.join(legalDir, 'THIRD_PARTY_NOTICES.md');
 
@@ -311,7 +411,7 @@ function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true }
     fail(`Missing bundled Linux recorder: ${recorderPath}`);
   }
   if (!fs.existsSync(transcriberPath)) {
-    fail(`Missing bundled faster-whisper transcriber: ${transcriberPath}`);
+    fail(`Missing bundled Parakeet transcriber: ${transcriberPath}`);
   }
   for (const name of REQUIRED_LINUX_LEGAL_FILES) {
     const legalPath = path.join(legalDir, name);
@@ -368,8 +468,14 @@ function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true }
   }
 
   assertLinuxPackagedPythonTrims(resourcesRoot);
+  assertNoRetiredWhisperPythonPackages(resourcesRoot);
+  const parakeetBase = assertLinuxParakeetBaseRuntime(
+    resourcesRoot,
+    parakeetBaseLock === undefined ? {} : { lock: parakeetBaseLock },
+  );
 
   return {
+    parakeetBase,
     pythonPath,
     ffmpegPath,
     backendPath,
@@ -377,8 +483,8 @@ function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true }
   };
 }
 
-function assertLinuxPackagedRuntimeIsolation(resourcesRoot, { env = {}, spawnSyncFn = spawnSync } = {}) {
-  const layout = assertLinuxPackagedLayout(resourcesRoot);
+function assertLinuxPackagedRuntimeIsolation(resourcesRoot, { env = {}, spawnSyncFn = spawnSync, parakeetBaseLock = undefined } = {}) {
+  const layout = assertLinuxPackagedLayout(resourcesRoot, { parakeetBaseLock });
   const pythonRoot = path.join(resourcesRoot, 'python');
   const bytecodeEntries = inspectLinuxPythonBytecode(pythonRoot).entries;
   const hostileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-hostile-pythonpath-'));
@@ -395,7 +501,9 @@ function assertLinuxPackagedRuntimeIsolation(resourcesRoot, { env = {}, spawnSyn
       'assert "PYTHONUSERBASE" not in os.environ',
       'backend = os.environ["PYTHONPATH"].split(os.pathsep)[0]',
       'assert os.path.isdir(os.path.join(backend, "audio"))',
-      'import audio, transcription.faster_whisper_transcriber, onnxruntime',
+      'import audio, transcription.parakeet_transcriber, onnxruntime',
+      'import importlib.util as u',
+      'assert all(u.find_spec(n) is None for n in ("faster_whisper", "ctranslate2", "mlx_whisper")), "retired Whisper package importable"',
       'assert onnxruntime.__version__ == "1.32.0", onnxruntime.__version__',
       'print(sys.executable)',
       'print(os.path.realpath(sys.executable))',
@@ -927,11 +1035,10 @@ function main(argv = process.argv.slice(2)) {
       fail(`Could not find packaged resources under ${unpacked}`);
     }
     console.log(`Verifying unpacked Linux resources: ${resourcesRoot}`);
-    if (runIsolation && process.platform === 'linux') {
-      assertLinuxPackagedRuntimeIsolation(resourcesRoot);
-    } else {
-      assertLinuxPackagedLayout(resourcesRoot);
-    }
+    const layout = runIsolation && process.platform === 'linux'
+      ? assertLinuxPackagedRuntimeIsolation(resourcesRoot)
+      : assertLinuxPackagedLayout(resourcesRoot);
+    console.log(`Bundled Parakeet base runtime verified: ${layout.parakeetBase.adapterId}/${layout.parakeetBase.lockDigest} (${layout.parakeetBase.fileCount} files)`);
   }
 
   if (wantAppImage) {
@@ -990,10 +1097,13 @@ module.exports = {
   FORBIDDEN_SETUP_TIME_ARCHIVE_BASENAME_PATTERNS,
   FUSE2_RUNTIME_MARKERS,
   REQUIRED_LINUX_LEGAL_FILES,
+  RETIRED_WHISPER_PYTHON_PACKAGES,
   assertAppImageUsesStaticRuntime,
   assertDebControl,
   assertLinuxPackagedLayout,
+  assertLinuxParakeetBaseRuntime,
   assertLinuxPackagedPythonTrims,
+  assertNoRetiredWhisperPythonPackages,
   assertLinuxPackagedRuntimeIsolation,
   assertLinuxUpdateMetadata,
   assertNotForbiddenPackagedPath,

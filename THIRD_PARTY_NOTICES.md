@@ -32,8 +32,7 @@ These components are included when you build installers via
 
 | Package | License (typical) |
 |---------|-------------------|
-| faster-whisper, ctranslate2 | MIT |
-| mlx-whisper, mlx | MIT |
+| mlx (macOS Parakeet runtime) | MIT |
 | numpy, scipy, soxr | BSD |
 | pulsectl, SoundCard | MIT / BSD-3-Clause |
 | pyaudiowpatch, sounddevice | MIT |
@@ -48,17 +47,7 @@ Full pinned versions: `requirements-windows-build.txt`, `requirements-macos-buil
 
 Users download these artifacts on first use or during explicit setup in Settings.
 
-### Transcription — OpenAI Whisper
-
-| Item | License (typical) | Source |
-|------|-------------------|--------|
-| Whisper model weights | MIT | [openai/whisper](https://github.com/openai/whisper) |
-| Windows: Systran `faster-whisper-*` on Hugging Face | MIT (converted weights) | e.g. `Systran/faster-whisper-small` |
-| macOS: MLX Whisper models | MIT (derived from Whisper) | e.g. `mlx-community/whisper-small-mlx` via [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper) |
-
-**Trademark:** “Whisper” is associated with OpenAI. AvaNevis is not affiliated with or endorsed by OpenAI.
-
-### Optional transcription — NVIDIA Parakeet
+### Transcription — NVIDIA Parakeet
 
 | Item | License | Source |
 |------|---------|--------|

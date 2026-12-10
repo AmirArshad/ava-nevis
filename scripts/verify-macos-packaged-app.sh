@@ -108,17 +108,22 @@ PY
 fi
 echo "$helper_output" | grep -q "AudioCaptureHelper"
 
-if [[ -d "$SITE_PACKAGES/torch" ]]; then
-  echo "ERROR: Bundled torch should be removed from packaged Python runtime" >&2
-  exit 1
-fi
+# Whisper left the app in H-3: no mlx-whisper, torch, faster-whisper or
+# ctranslate2 may ship in the packaged Python runtime.
+for retired in torch mlx_whisper faster_whisper ctranslate2; do
+  if [[ -e "$SITE_PACKAGES/$retired" ]]; then
+    echo "ERROR: Retired Whisper package $retired is bundled in the packaged Python runtime" >&2
+    exit 1
+  fi
+done
 
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$BACKEND_PATH" "$PYTHON_PATH" -c "
 import sys
 assert sys.version_info[:3] >= (3, 13, 18), sys.version
-import mlx_whisper
-from mlx_whisper import transcribe
-import transcription.mlx_whisper_transcriber
+import importlib.util as u
+assert all(u.find_spec(n) is None for n in ('mlx_whisper', 'torch', 'faster_whisper', 'ctranslate2')), 'retired Whisper package importable'
+import huggingface_hub
+import transcription.captions
 "
 
 SMOKE_DIR="$(mktemp -d)"

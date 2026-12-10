@@ -196,11 +196,12 @@ test('verifyUnpackedStoreDir passes on clean fixture and fails closed on tampere
     assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_SPEAKRS_INTEGRITY_FAILED' });
     fs.writeFileSync(cliPath, originalCli);
 
-    // Leaked cudnn64_9.dll
+    // Leaked cudnn64_9.dll (any site-packages folder; ctranslate2 left with Whisper in H-3)
     const cudnnLeak = path.join(resourcesDir, 'python', 'Lib', 'site-packages', 'ctranslate2', 'cudnn64_9.dll');
+    fs.mkdirSync(path.dirname(cudnnLeak), { recursive: true });
     fs.writeFileSync(cudnnLeak, Buffer.from('cudnn-leak'));
     assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' });
-    fs.rmSync(cudnnLeak);
+    fs.rmSync(path.dirname(cudnnLeak), { recursive: true, force: true });
 
     // Leaked pip
     const pipLeak = path.join(resourcesDir, 'python', 'Lib', 'site-packages', 'pip', '__init__.py');

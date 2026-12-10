@@ -222,10 +222,10 @@ test('findWindowsPythonTrimViolations reports missing required runtime paths and
     const pythonDir = writeWindowsPythonTree(path.join(dir, 'python'));
     assert.deepEqual(findWindowsPythonTrimViolations(pythonDir), []);
     fs.rmSync(path.join(pythonDir, 'python313.dll'));
-    fs.rmSync(path.join(pythonDir, 'Lib', 'site-packages', 'ctranslate2'), { recursive: true });
+    fs.rmSync(path.join(pythonDir, 'Lib', 'site-packages', 'huggingface_hub'), { recursive: true });
     assert.deepEqual(findWindowsPythonTrimViolations(pythonDir), [
       'required path missing: python313.dll',
-      'required path missing: Lib/site-packages/ctranslate2/__init__.py',
+      'required path missing: Lib/site-packages/huggingface_hub/__init__.py',
     ]);
     assert.deepEqual(findWindowsPythonTrimViolations(pythonDir, { requiredPaths: [] }), []);
 

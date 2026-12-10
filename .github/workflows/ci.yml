@@ -60,7 +60,11 @@ jobs:
         $baseline = Join-Path $env:RUNNER_TEMP 'onnxruntime-1.31.1-baseline'
         python -m pip install --only-binary=:all: --no-deps --target $baseline onnxruntime==1.31.1
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        ./scripts/qualify-windows-onnx.ps1 -BaselineSitePackages $baseline
+        # Pinned Parakeet Silero VAD (src/main/transcription-engine-catalog.js VAD_FILES).
+        $vad = Join-Path $env:RUNNER_TEMP 'silero_vad.onnx'
+        Invoke-WebRequest -Uri 'https://huggingface.co/istupakov/silero-vad-onnx/resolve/b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6/silero_vad.onnx' -OutFile $vad
+        if ((Get-FileHash -Algorithm SHA256 $vad).Hash -ne '1A153A22F4509E292A94E67D6F9B85E8DEB25B4988682B7E174C65279D8788E3') { throw 'VAD model hash mismatch' }
+        ./scripts/qualify-windows-onnx.ps1 -BaselineSitePackages $baseline -VadModel $vad
 
     - name: Validate Python syntax (recursive under backend/)
       run: python scripts/check_python_syntax.py
@@ -94,10 +98,9 @@ jobs:
 
     - name: Install dependencies
       run: |
-        # Install the pinned macOS runtime closure without torch and its transitive-only deps
-        # (zero tests/python tests import torch), then install shared dev dependencies.
-        grep -Eiv '^(torch|setuptools|networkx|sympy|mpmath|Jinja2|MarkupSafe)(==|[[:space:]]|$)' requirements-macos-build.txt > "$RUNNER_TEMP/requirements-macos-no-torch.txt"
-        pip install --no-deps -r "$RUNNER_TEMP/requirements-macos-no-torch.txt"
+        # Install the pinned macOS runtime closure (no torch since Whisper left in H-3),
+        # then install shared dev dependencies.
+        pip install --no-deps -r requirements-macos-build.txt
         pip install -r requirements-dev.txt -c requirements-macos-build.txt
 
     - name: Run Python unit tests
@@ -558,7 +561,10 @@ jobs:
     - name: Qualify CPU ONNX VAD against the previous runtime
       run: |
         python -m pip install --only-binary=:all: --no-deps --target "$RUNNER_TEMP/ort-baseline" onnxruntime==1.31.1
-        python scripts/qualify-onnx-vad.py --baseline-site-packages "$RUNNER_TEMP/ort-baseline" --check-network
+        # Pinned Parakeet Silero VAD (src/main/transcription-engine-catalog.js VAD_FILES).
+        curl -fsSL -o "$RUNNER_TEMP/silero_vad.onnx" https://huggingface.co/istupakov/silero-vad-onnx/resolve/b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6/silero_vad.onnx
+        echo "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3  $RUNNER_TEMP/silero_vad.onnx" | sha256sum -c -
+        python scripts/qualify-onnx-vad.py --vad-model "$RUNNER_TEMP/silero_vad.onnx" --baseline-site-packages "$RUNNER_TEMP/ort-baseline" --check-network
 
     - name: Cache verified build downloads
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -659,9 +665,6 @@ jobs:
     - name: Audit pinned Python build dependencies
       if: matrix.kind == 'pip'
       shell: bash
-      # macOS: torch==2.15.0 and setuptools==84.2.1 are installed only for
-      # reproducible packaging resolution and removed before the app ships
-      # (MACOS_RUNTIME_REMOVABLE_PACKAGES in prepare-resources.js).
       run: python -m pip_audit -r requirements-${{ matrix.target }}-build.txt
 
   optional-runtime-audit:

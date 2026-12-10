@@ -484,13 +484,14 @@ jobs:
 
           **Linux Core Beta**
           1. On Omarchy or CachyOS, install the pacman package or run the AppImage. The experimental \`.deb\` is available for Debian-based distributions. See \`docs/guides/LINUX_EXPERIMENTAL.md\`.
-          2. Whisper transcription uses the CPU by default. Install managed CUDA 12 in Settings to enable GPU transcription on compatible NVIDIA hardware. Speakrs and Summaries & Chat also require managed CUDA 12 on Linux.
+          2. Parakeet v3 transcription uses the bundled CPU runtime by default after you set up its model in Settings. Speakrs and Summaries & Chat also require managed CUDA 12 on Linux.
 
           ### Notes
 
           - The app records microphone and desktop audio locally, then transcribes on-device.
-          - Whisper downloads its model on first use if it is missing. Previously downloaded models are available offline.
-          - Whisper uses MLX on Apple Silicon. Windows and Linux use CPU faster-whisper by default and offer managed CUDA 12 in Settings.
+          - Transcription uses Parakeet v3. Set up its model in Settings → Transcription; nothing downloads without your approval.
+          - Parakeet v3 uses MLX on Apple Silicon. Windows and Linux use the bundled CPU runtime by default; GPU transcription needs explicit setup in Settings.
+          - Recordings transcribed with Whisper in earlier versions stay readable, searchable and exportable.
           - Speakrs is the only speaker identification engine on all platforms. It uses CUDA on Windows, CoreML on Apple Silicon, and managed CUDA 12 on Linux.
           - Set up Speakrs and Summaries & Chat in Settings. Both run locally on compatible hardware and download their models with your approval.
 

@@ -23,24 +23,6 @@ const REQUIREMENTS_MACOS_BUILD = path.join(__dirname, '..', 'requirements-macos-
 const REQUIREMENTS_WINDOWS_BUILD = path.join(__dirname, '..', 'requirements-windows-build.txt');
 const REQUIREMENTS_LINUX_BUILD = path.join(__dirname, '..', 'requirements-linux-build.txt');
 const MACOS_PYTHON_WHEEL_PLATFORM = 'macosx_14_0_arm64';
-const MACOS_RUNTIME_REMOVABLE_PACKAGES = Object.freeze([
-  'sympy',
-  'av.libs',
-  'setuptools',
-  'onnxruntime',
-  'faster_whisper',
-  'ctranslate2',
-  'ctranslate2.libs',
-  // mlx-whisper declares torch for unused torch_whisper.py; MLX inference never imports it.
-  'torch',
-  'torchgen',
-  'caffe2',
-  'networkx',
-  'mpmath',
-  'Jinja2',
-  'MarkupSafe',
-]);
-
 // Swift AudioCaptureHelper paths
 const SWIFT_HELPER_DIR = path.join(__dirname, '..', 'swift', 'AudioCaptureHelper');
 const SWIFT_HELPER_BINARY = 'audiocapture-helper';
@@ -458,29 +440,6 @@ function normalizePythonPackageName(name) {
   return String(name || '').trim().toLowerCase().replace(/[-_.]+/g, '-');
 }
 
-/**
- * Filter removable macOS packages (e.g. torch and its transitive-only deps)
- * out of the pinned build requirements so they are never downloaded or unpacked.
- */
-function filterMacOSBuildRequirements(requirementsContents, removablePackages = MACOS_RUNTIME_REMOVABLE_PACKAGES) {
-  const normalizedRemovable = new Set(
-    Array.from(removablePackages, (pkg) => normalizePythonPackageName(pkg)).filter(Boolean)
-  );
-  const lines = String(requirementsContents || '').split(/\r?\n/);
-  const filteredLines = lines.filter((line) => {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('-')) {
-      return true;
-    }
-    const match = /^([A-Za-z0-9][A-Za-z0-9._-]*)/.exec(trimmed);
-    if (!match) {
-      return true;
-    }
-    return !normalizedRemovable.has(normalizePythonPackageName(match[1]));
-  });
-  return `${filteredLines.join('\n').replace(/\n+$/, '')}\n`;
-}
-
 function buildMacOSPythonWheelhouseCommands(requirementsPath, wheelhousePath, { noDeps = true } = {}) {
   const depFlags = noDeps ? ['--no-deps'] : [];
   return {
@@ -533,25 +492,6 @@ function verifyMacOSHelperSignature(helperPath = path.join(BIN_DIR, SWIFT_HELPER
   }
 }
 
-function removeDirectoryIfExists(dirPath, label) {
-  if (!fs.existsSync(dirPath)) {
-    return false;
-  }
-
-  let sizeMB = null;
-  if (IS_MAC) {
-    try {
-      sizeMB = execSync(`du -sm "${dirPath}" | cut -f1`, { encoding: 'utf8' }).trim();
-    } catch (error) {
-      sizeMB = null;
-    }
-  }
-
-  fs.rmSync(dirPath, { recursive: true, force: true });
-  console.log(sizeMB ? `  → Removed ${label} (${sizeMB} MB)` : `  → Removed ${label}`);
-  return true;
-}
-
 function assertMacOSFfmpegBinaryArchitecture(ffmpegPath) {
   const requiredArch = getBuildDownload('ffmpegMac').requiredArch || 'arm64';
   const fileOutput = execSync(`file "${ffmpegPath}"`, { encoding: 'utf8' });
@@ -563,61 +503,22 @@ function assertMacOSFfmpegBinaryArchitecture(ffmpegPath) {
 }
 
 function assertMacOSPythonRuntimeImports(pythonExe) {
+  // The main runtime serves capture, history and Summaries downloads. Parakeet
+  // MLX runs from its own bundled runtime, and Whisper left with H-3.
   const importCheck = [
-    'import mlx_whisper',
-    'from mlx_whisper import transcribe',
-    'import transcription.mlx_whisper_transcriber',
+    'import numpy, soxr, sounddevice, huggingface_hub',
+    'import transcription.captions',
+    'import importlib.util as u',
+    "assert all(u.find_spec(n) is None for n in ('mlx_whisper', 'torch', 'faster_whisper', 'ctranslate2')), 'retired Whisper packages are bundled'",
   ].join('; ');
 
-  execSync(`"${pythonExe}" -c "${importCheck}"`, {
+  execFileSync(pythonExe, ['-c', importCheck], {
     stdio: 'inherit',
     env: {
       ...process.env,
       PYTHONPATH: path.join(REPO_ROOT, 'backend'),
     },
   });
-}
-
-function pruneMacOSPythonRuntimeDevelopmentFiles(sitePackagesDir) {
-  if (!IS_MAC || !fs.existsSync(sitePackagesDir)) {
-    return;
-  }
-
-  const pruneTargets = [
-    {
-      path: path.join(sitePackagesDir, 'torch', 'include'),
-      label: 'torch/include development headers',
-    },
-    {
-      path: path.join(sitePackagesDir, 'torch', 'share', 'cmake'),
-      label: 'torch/share/cmake development metadata',
-    },
-    {
-      path: path.join(sitePackagesDir, 'torch', 'test'),
-      label: 'torch/test runtime test suite',
-    },
-    {
-      path: path.join(sitePackagesDir, 'torch', 'testing', '_internal'),
-      label: 'torch/testing/_internal development helpers',
-    },
-    {
-      path: path.join(sitePackagesDir, 'torchgen'),
-      label: 'torchgen code-generation package',
-    },
-    {
-      path: path.join(sitePackagesDir, 'caffe2'),
-      label: 'caffe2 development package',
-    },
-  ];
-
-  let removedAny = false;
-  for (const target of pruneTargets) {
-    removedAny = removeDirectoryIfExists(target.path, target.label) || removedAny;
-  }
-
-  if (removedAny) {
-    console.log('  → Pruned macOS Python development files not needed at runtime');
-  }
 }
 
 function prunePackagedPip(pythonDir = PYTHON_DIR, { platform = process.platform, fsModule = fs } = {}) {
@@ -697,10 +598,6 @@ function applyLinuxPythonBytecode(pythonDir = PYTHON_DIR, options = {}) {
   }
   console.log('✓ Linux packaged Python bytecode reconciled\n');
   return summary;
-}
-
-function getMacOSPythonRuntimeRemovablePackages() {
-  return [...MACOS_RUNTIME_REMOVABLE_PACKAGES];
 }
 
 function ensureFreshResourceManifest() {
@@ -1563,14 +1460,8 @@ async function prepareResources() {
         : path.join(__dirname, '..', 'requirements-macos.txt');
       const isPinnedBuildRequirements = requirementsPath === REQUIREMENTS_MACOS_BUILD;
       const wheelhousePath = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-macos-wheels-'));
-      let installRequirementsPath = requirementsPath;
-      if (isPinnedBuildRequirements) {
-        installRequirementsPath = path.join(wheelhousePath, 'requirements-macos-runtime.txt');
-        const rawRequirements = fs.readFileSync(requirementsPath, 'utf8');
-        fs.writeFileSync(installRequirementsPath, filterMacOSBuildRequirements(rawRequirements), 'utf8');
-      }
       const wheelhouseCommands = buildMacOSPythonWheelhouseCommands(
-        installRequirementsPath,
+        requirementsPath,
         wheelhousePath,
         { noDeps: isPinnedBuildRequirements },
       );
@@ -1581,21 +1472,7 @@ async function prepareResources() {
         fs.rmSync(wheelhousePath, { recursive: true, force: true });
       }
 
-      // Clean up bloated transitive dependencies to reduce bundle size.
-      // scipy stays bundled (mlx_whisper.timing imports scipy.ndimage.median_filter).
-      // torch and its transitive-only packages are installed for reproducible pip resolution
-      // then removed because MLX inference never imports torch_whisper.py.
-      console.log('[5/5] Cleaning up unused dependencies...');
-      const sitePackages = path.join(PYTHON_DIR, 'lib', 'python3.13', 'site-packages');
-      const packagesToRemove = getMacOSPythonRuntimeRemovablePackages();
-
-      for (const pkg of packagesToRemove) {
-        const pkgPath = path.join(sitePackages, pkg);
-        removeDirectoryIfExists(pkgPath, pkg);
-      }
-
       prunePackagedPip(PYTHON_DIR, { platform: 'darwin' });
-      pruneMacOSPythonRuntimeDevelopmentFiles(sitePackages);
       assertMacOSPythonRuntimeImports(pythonExe);
 
       console.log('✓ Python setup complete!\n');
@@ -1654,10 +1531,6 @@ async function prepareResources() {
     } else {
       throw new Error(`Unsupported prepare-resources Python platform: ${process.platform}`);
     }
-  }
-
-  if (IS_MAC) {
-    pruneMacOSPythonRuntimeDevelopmentFiles(path.join(PYTHON_DIR, 'lib', 'python3.13', 'site-packages'));
   }
 
   if (IS_WINDOWS) {
@@ -1798,10 +1671,6 @@ async function prepareResources() {
   ensureWindowsEmptyBinDirectory();
   ensureLinuxEmptyBinDirectory();
 
-  // Whisper models are downloaded on first use into the user cache
-  // (~/.cache/huggingface/hub or MLX cache). They are not bundled in the installer.
-  console.log('ℹ️ Whisper models download on first use (not bundled)\n');
-
   // Direct installers ship the base Parakeet runtime (H-1); first run then
   // downloads only the model and VAD weights after explicit consent.
   await stageParakeetBaseRuntime({ buildDir: BUILD_DIR, downloadFile });
@@ -1843,8 +1712,6 @@ module.exports = {
   resolveArchiveExtractorPython,
   validateTarArchiveEntries,
   installPinnedPipWheel,
-  filterMacOSBuildRequirements,
-  getMacOSPythonRuntimeRemovablePackages,
   buildMacOSHelperVerificationCommands,
   buildMacOSPythonWheelhouseCommands,
   resolvePrebuiltSwiftHelperBinary,
@@ -1862,7 +1729,6 @@ module.exports = {
   manifestsMatch,
   prepareResources,
   prunePackagedPip,
-  pruneMacOSPythonRuntimeDevelopmentFiles,
   downloadFile,
   readElfMachine,
   readMachOCpuType,
