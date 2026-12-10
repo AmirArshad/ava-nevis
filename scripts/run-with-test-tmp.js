@@ -84,15 +84,22 @@ function main() {
   const sandbox = fs.mkdtempSync(path.join(baseTmp, `${SANDBOX_PREFIX}${process.pid}-`));
   const env = { ...process.env, TEMP: sandbox, TMP: sandbox, TMPDIR: sandbox };
 
-  // The child shares the console, so Ctrl+C reaches it directly. Stay alive
-  // until it exits so the sandbox is always removed.
-  const ignoreSignal = () => {};
-  process.on('SIGINT', ignoreSignal);
-  process.on('SIGTERM', ignoreSignal);
-
   // `node` resolves to the same runtime that launched this wrapper.
   const resolved = command === 'node' ? process.execPath : command;
   const child = spawn(resolved, args, { env, stdio: 'inherit', shell: false });
+
+  // Stay alive until the child exits so the sandbox is always removed.
+  // Ctrl+C already reaches the child through the shared console/process
+  // group, so SIGINT is only swallowed here. SIGTERM/SIGHUP (CI cancel,
+  // `kill <pid>`) target this process alone, so forward them.
+  process.on('SIGINT', () => {});
+  for (const signal of ['SIGTERM', 'SIGHUP']) {
+    process.on(signal, () => {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill(signal);
+      }
+    });
+  }
 
   child.on('error', (error) => {
     console.error(`[test-tmp] failed to start ${command}: ${error.message}`);

@@ -15,7 +15,7 @@
     "benchmark:finalization": "node scripts/run-finalization-benchmark.js",
     "test:syntax": "node scripts/check-js-syntax.js",
     "clean": "node scripts/clean-dist.js",
-    "clean:windows-dev": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean-windows-dev.ps1",
+    "clean:windows-dev": "node scripts/clean-windows-dev.js",
     "prepare-build": "npm run clean && node build/prepare-resources.js",
     "legal:sbom": "node scripts/generate-python-sbom.js",
     "legal:release-assets": "node scripts/stage-release-legal-assets.js",
