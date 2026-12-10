@@ -463,6 +463,9 @@ jobs:
 
         node scripts/verify-speakrs-packaging.js --packaged
 
+    - name: Verify Windows packaged Python trims
+      run: node scripts/verify-windows-python-trim.js
+
     - name: Verify Windows NSIS install and uninstall
       if: github.event_name == 'workflow_dispatch' && inputs.qualify_installers
       shell: pwsh

@@ -30,6 +30,7 @@ const {
   stageStoreRuntimes,
   toMsixFourPartVersion,
   verifyMsixVisualAssets,
+  verifyStagedParakeetRuntimeDir,
   writeStoreDistributionModeFile,
 } = require('../../scripts/build-msix');
 const {
@@ -40,6 +41,7 @@ const {
 } = require('../../src/main/distribution-mode');
 const { checkSummaryRuntimeCache } = require('../../src/ai-addon/manifest-store');
 const { verifyBundledParakeetRuntimeDir } = require('../../src/main/parakeet-runtime');
+const { writeWindowsPythonTree } = require('./fixtures/windows-python-tree');
 const {
   getSpeakrsCliBinaryName,
   SPEAKRS_VALIDATE_WAV_NAME,
@@ -434,6 +436,81 @@ test('assertNoForbiddenNvidiaPayload checks loose files, ZIP and ASAR contents, 
   }
 });
 
+test('stageStoreRuntimes trims the staged Store Parakeet copy, leaves the source untouched, and fails closed on re-injected payload', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-stage-trim-'));
+  try {
+    const { llamaSrc, parakeetSrc } = makeCleanRuntimeSources(tempDir);
+    const prunable = [
+      'onnxruntime/capi/onnxruntime_providers_tensorrt.dll',
+      'numpy/tests/test_public_api.py',
+      'numpy/_core/tests/test_umath.py',
+      'numpy/_core/include/numpy/ndarrayobject.h',
+      'numpy/_core/lib/npymath.lib',
+      'numpy/random/__init__.pxd',
+      'numpy/__init__.pyi',
+      'sympy/core/tests/test_basic.py',
+      'mpmath/tests/test_basic_ops.py',
+    ];
+    for (const rel of prunable) {
+      const target = path.join(parakeetSrc, ...rel.split('/'));
+      if (rel.endsWith('.dll')) {
+        writeMinimalPeExecutable(target, Buffer.from(rel));
+      } else {
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, rel);
+      }
+    }
+    fs.mkdirSync(path.join(parakeetSrc, 'numpy', 'testing'), { recursive: true });
+    fs.writeFileSync(path.join(parakeetSrc, 'numpy', '__init__.py'), '');
+    fs.writeFileSync(path.join(parakeetSrc, 'numpy', 'testing', '__init__.py'), '');
+    writeMinimalPeExecutable(path.join(parakeetSrc, 'onnxruntime', 'capi', 'onnxruntime_providers_shared.dll'), Buffer.from('shared'));
+
+    const stagingRoot = path.join(tempDir, 'stage');
+    fs.mkdirSync(stagingRoot);
+    const staged = stageStoreRuntimes({ stagingRoot, llamaCppSourceDir: llamaSrc, parakeetSourceDir: parakeetSrc });
+    const parakeetDir = path.join(stagingRoot, 'runtimes', 'parakeet');
+
+    for (const rel of prunable) {
+      assert.equal(fs.existsSync(path.join(parakeetDir, ...rel.split('/'))), false, rel);
+      assert.equal(fs.existsSync(path.join(parakeetSrc, ...rel.split('/'))), true, `source ${rel}`);
+    }
+    for (const kept of [
+      'onnxruntime/capi/onnxruntime_providers_cuda.dll',
+      'onnxruntime/capi/onnxruntime_providers_shared.dll',
+      'onnxruntime/capi/onnxruntime_pybind11_state.cp313-win_amd64.pyd',
+      'numpy/testing/__init__.py',
+      'onnx_asr/__init__.py',
+    ]) {
+      assert.equal(fs.existsSync(path.join(parakeetDir, ...kept.split('/'))), true, kept);
+    }
+    // 4 base files + numpy/__init__.py + numpy/testing/__init__.py + providers_shared.dll.
+    assert.equal(staged.parakeetFileCount, 7);
+    const byLabel = Object.fromEntries(staged.parakeetTrim.map((category) => [category.label, category]));
+    assert.equal(byLabel['unused ONNX Runtime TensorRT provider'].removedPaths, 1);
+    assert.equal(byLabel['Parakeet test suites (tests/)'].removedPaths, 4);
+    assert.equal(byLabel['Parakeet C headers, Cython declarations, type stubs and link libraries'].removedPaths, 4);
+    assert.ok(staged.parakeetTrim.every((category) => category.bytes >= 0));
+
+    // Payload re-injected after staging (or present in packed output) fails closed.
+    const reinjected = path.join(parakeetDir, 'numpy', 'linalg', 'Tests', 'test_linalg.py');
+    fs.mkdirSync(path.dirname(reinjected), { recursive: true });
+    fs.writeFileSync(reinjected, '');
+    assert.throws(
+      () => verifyStagedParakeetRuntimeDir(parakeetDir, 'cp313', fs),
+      { code: 'MSIX_PARAKEET_RUNTIME_INVALID', message: /numpy\/linalg\/Tests/ },
+    );
+    fs.rmSync(path.dirname(reinjected), { recursive: true });
+    verifyStagedParakeetRuntimeDir(parakeetDir, 'cp313', fs);
+    writeMinimalPeExecutable(path.join(parakeetDir, 'onnxruntime', 'capi', 'ONNXRUNTIME_PROVIDERS_TENSORRT.DLL'));
+    assert.throws(
+      () => verifyStagedParakeetRuntimeDir(parakeetDir, 'cp313', fs),
+      { code: 'MSIX_PARAKEET_RUNTIME_INVALID', message: /TensorRT provider/ },
+    );
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
 test('stageStoreRuntimes produces Store runtimes accepted by manifest-store and parakeet-runtime validators', async () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-stage-runtimes-'));
   try {
@@ -501,6 +578,7 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
 
     // Simulate Authenticode modifying speakrs-cli.exe before afterPack.
     writeMinimalPeExecutable(cliPath, Buffer.from('signed-msix'));
+    writeWindowsPythonTree(path.join(resourcesPath, 'python'));
 
     const hook = createMsixAfterPackHook();
 

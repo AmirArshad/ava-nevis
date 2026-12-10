@@ -15,6 +15,10 @@ const {
 const { resolveLlamaServerBinary } = require('../src/main/history-qa-service');
 const { verifyRegularNonSymlinkFile } = require('../src/main-process/system-cuda-detector');
 const { readStoreLlamaCudaMajor } = require('../src/main-process/store-llama-cuda');
+const {
+  findStoreParakeetTrimViolations,
+  trimStoreParakeetRuntime,
+} = require('../build/store-parakeet-trim');
 
 const {
   DISTRIBUTION_MODES,
@@ -830,6 +834,15 @@ function verifyStagedParakeetRuntimeDir(parakeetDir, expectedPythonAbi, fsModule
       throw createError('MSIX_PARAKEET_RUNTIME_INVALID', `Store Parakeet runtime is missing the ${moduleName} package.`);
     }
   }
+  // Store build-time trims (build/store-parakeet-trim.js) must hold in staged and packed output.
+  const trimViolations = findStoreParakeetTrimViolations(parakeetDir);
+  if (trimViolations.length > 0) {
+    throw createError(
+      'MSIX_PARAKEET_RUNTIME_INVALID',
+      `Store Parakeet runtime still carries pruned build-time payload (${trimViolations.length}): ${trimViolations.slice(0, 5).join('; ')}`,
+      { violations: trimViolations },
+    );
+  }
   return inspection;
 }
 
@@ -861,6 +874,8 @@ function stageStoreRuntimes({
   fsModule.mkdirSync(runtimesRoot);
   copyRegularDirectoryStrict(llamaCppSourceDir, llamaCppDir, { fsModule, label: 'llama.cpp' });
   copyRegularDirectoryStrict(parakeetSourceDir, parakeetDir, { fsModule, label: 'Parakeet' });
+  // Trim the staged copy only; the operator's source directory stays untouched.
+  const parakeetTrim = trimStoreParakeetRuntime(parakeetDir);
 
   const scan = assertNoForbiddenNvidiaPayload(runtimesRoot, { fsModule });
   const llamaInspection = verifyStagedLlamaCppRuntimeDir(llamaCppDir, { fsModule });
@@ -876,6 +891,7 @@ function stageStoreRuntimes({
     llamaServerExecutablePath: llamaInspection.serverExecutablePath,
     llamaCudaMajor: llamaInspection.cudaMajor,
     parakeetFileCount: parakeetInspection.fileCount,
+    parakeetTrim: parakeetTrim.map(({ label, removed, bytes }) => ({ label, removedPaths: removed.length, bytes })),
   };
 }
 
@@ -1410,6 +1426,7 @@ async function main() {
     privacyPolicyUrl: result.privacyPolicyUrl,
     visualAssetsVerified: result.assetsCount,
     runtimesStaged: Boolean(result.stagedRuntimes),
+    ...(result.stagedRuntimes ? { parakeetTrim: result.stagedRuntimes.parakeetTrim } : {}),
     outputDir: result.builderConfig ? result.builderConfig.directories.output : MSIX_DEFAULT_OUTPUT_DIR,
     ...(result.stagingRoot ? { stagingRoot: result.stagingRoot } : {}),
     ...(result.artifacts ? { artifacts: result.artifacts } : {}),

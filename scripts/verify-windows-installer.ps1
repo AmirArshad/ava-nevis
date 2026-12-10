@@ -85,6 +85,13 @@ try {
             throw "Installed resource differs from qualified unpacked build: $relative"
         }
     }
+    # Windows build-time trims (build/windows-python-trim.js); Test-Path ignores case.
+    foreach ($relative in @('resources/python/python313.pdb', 'resources/python/DLLs/_ctypes.pdb',
+                           'resources/python/tcl', 'resources/python/include', 'resources/python/libs',
+                           'resources/python/DLLs/_tkinter.pyd', 'resources/python/Lib/tkinter',
+                           'resources/python/Lib/venv', 'resources/python/Lib/site-packages/setuptools')) {
+        if (Test-Path (Join-Path $installDir $relative)) { throw "Installed Python still ships a pruned path: $relative" }
+    }
     $env:AVANEVIS_PACKAGED = '1'
     $env:PYTHONNOUSERSITE = '1'
     $env:PYTHONDONTWRITEBYTECODE = '1'

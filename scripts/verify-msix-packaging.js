@@ -46,6 +46,12 @@ const {
   SUPPORTED_PYTHON_ABI_TAG,
   extractPythonExtensionAbiTag,
 } = require('../src/main-process/python-abi-helpers');
+const {
+  WINDOWS_PYTHON_REQUIRED_PATHS,
+  findWindowsPythonTrimViolations,
+  matchWindowsPythonPrunablePath,
+} = require('../build/windows-python-trim');
+const { matchStoreParakeetPrunablePath } = require('../build/store-parakeet-trim');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const MAX_DISTRIBUTION_MARKER_BYTES = 4096;
@@ -471,6 +477,16 @@ function assertNoSymlinkAlongRelativePaths(rootDir, relativePaths, { fsModule = 
   }
 }
 
+function throwPythonTrimViolations(violations) {
+  if (violations.length > 0) {
+    throw createError(
+      'MSIX_PYTHON_TRIM_VIOLATION',
+      `Packaged Store Python fails the Windows build-time trims (${violations.length}): ${violations.slice(0, 10).join('; ')}`,
+      { violations },
+    );
+  }
+}
+
 function verifyUnpackedStoreDir(unpackedDir, { fsModule = fs, repoRoot = REPO_ROOT } = {}) {
   if (typeof unpackedDir !== 'string' || !unpackedDir.trim()) {
     throw createError('MSIX_VERIFY_CLI_INVALID', 'Unpacked directory path is required.');
@@ -515,6 +531,7 @@ function verifyUnpackedStoreDir(unpackedDir, { fsModule = fs, repoRoot = REPO_RO
 
   const relativeFiles = collectRegularRelativePaths(resolvedDir, { fsModule });
   assertNoForbiddenPipEntries(relativeFiles);
+  throwPythonTrimViolations(findWindowsPythonTrimViolations(path.join(resourcesDir, 'python')));
 
   const nvidiaScan = assertNoForbiddenNvidiaPayload(resolvedDir, {
     fsModule,
@@ -780,6 +797,16 @@ function verifyMsixBundledRuntimesFromZip(entriesByPath) {
       throw createError('MSIX_PARAKEET_RUNTIME_INVALID', `MSIX Parakeet runtime is missing ${initPath}.`);
     }
   }
+  const parakeetTrimViolations = parakeetEntries
+    .map(([entryPath]) => entryPath)
+    .filter((entryPath) => matchStoreParakeetPrunablePath(entryPath.slice(parakeetPrefix.length)));
+  if (parakeetTrimViolations.length > 0) {
+    throw createError(
+      'MSIX_PARAKEET_RUNTIME_INVALID',
+      `MSIX Parakeet runtime still carries pruned build-time payload (${parakeetTrimViolations.length}): ${parakeetTrimViolations.slice(0, 5).join(', ')}`,
+      { violations: parakeetTrimViolations },
+    );
+  }
   const foreignAbis = new Set();
   for (const [entryPath, entry] of parakeetEntries) {
     const abiTag = extractPythonExtensionAbiTag(path.posix.basename(entryPath));
@@ -802,6 +829,29 @@ function verifyMsixBundledRuntimesFromZip(entriesByPath) {
     llamaCudaMajor,
     parakeetFiles: parakeetEntries.length,
   };
+}
+
+/** Archive view of findWindowsPythonTrimViolations for app/resources/python/. */
+function verifyMsixPythonTrimFromZip(entriesByPath) {
+  const pythonPrefix = 'app/resources/python/';
+  const present = new Set();
+  const violations = [];
+  for (const entryPath of entriesByPath.keys()) {
+    if (!entryPath.toLowerCase().startsWith(pythonPrefix)) {
+      continue;
+    }
+    const relPath = entryPath.slice(pythonPrefix.length);
+    present.add(relPath.toLowerCase());
+    const label = matchWindowsPythonPrunablePath(relPath);
+    if (label) {
+      violations.push(`${label} still present: ${relPath}`);
+    }
+  }
+  const missing = WINDOWS_PYTHON_REQUIRED_PATHS
+    .filter((required) => !present.has(required.toLowerCase()))
+    .map((required) => `required path missing: ${required}`);
+  throwPythonTrimViolations([...missing, ...violations]);
+  return present.size;
 }
 
 function verifyMsixEntriesZeroNvidiaAndPip(entriesByPath, { fsModule = fs, repoRoot = REPO_ROOT } = {}) {
@@ -941,6 +991,7 @@ function verifyMsixArchive(msixPath, { allowTestIdentity = false, fsModule = fs,
 
   const speakrs = verifyMsixSpeakrsIntegrity(entriesByPath);
   verifyMsixEntriesZeroNvidiaAndPip(entriesByPath, { fsModule, repoRoot });
+  const pythonFiles = verifyMsixPythonTrimFromZip(entriesByPath);
   const visualAssetsCount = verifyMsixVisualAssetsFromZip(entriesByPath);
   const runtimes = verifyMsixBundledRuntimesFromZip(entriesByPath);
 
@@ -954,6 +1005,7 @@ function verifyMsixArchive(msixPath, { allowTestIdentity = false, fsModule = fs,
     isTestIdentity: manifest.isTestIdentity,
     visualAssetsVerified: visualAssetsCount,
     speakrs,
+    pythonFiles,
     runtimes,
   };
 }

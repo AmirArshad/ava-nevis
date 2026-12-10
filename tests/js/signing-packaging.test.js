@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 
 const packageJson = require('../../package.json');
 const afterPack = require('../../build/after-pack');
+const { writeFiles, writeWindowsPythonTree } = require('./fixtures/windows-python-tree');
 const {
   buildOuterBundleResealArgs,
   refreshMacOSSpeakrsIntegrity,
@@ -60,7 +61,7 @@ function sha256File(filePath) {
   return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
 }
 
-test('afterPack refreshes win32 Speakrs integrity after Authenticode changes binary bytes and no-ops on Linux/macOS', async () => {
+test('afterPack refreshes win32 Speakrs integrity after Authenticode changes binary bytes, enforces Windows Python trims, and no-ops on Linux/macOS', async () => {
   assert.equal(await afterPack({ electronPlatformName: 'linux', appOutDir: '/nonexistent' }), null);
   assert.equal(await afterPack({ electronPlatformName: 'darwin', appOutDir: '/nonexistent' }), null);
 
@@ -74,6 +75,7 @@ test('afterPack refreshes win32 Speakrs integrity after Authenticode changes bin
     writeMinimalPeExecutable(cliPath, Buffer.from('raw-cargo-build'));
     fs.writeFileSync(wavPath, Buffer.from('RIFF-fixture'));
     writeSpeakrsPackagedIntegrityManifest(binDir, 'win32');
+    writeWindowsPythonTree(path.join(resourcesPath, 'python'));
 
     // Simulate WinPackager Authenticode-signing speakrs-cli.exe while copying extraResources.
     writeMinimalPeExecutable(cliPath, Buffer.from('authenticode-signed-payload'));
@@ -87,6 +89,25 @@ test('afterPack refreshes win32 Speakrs integrity after Authenticode changes bin
 
     const freshCheck = inspectPackagedSpeakrsLayout({ platform: 'win32', resourcesPath });
     assert.equal(freshCheck.ok, true);
+
+    // Windows build-time Python trims must hold in the packed output (NSIS and MSIX).
+    const pythonDir = path.join(resourcesPath, 'python');
+    writeFiles(pythonDir, ['DLLs/_SSL.PDB']);
+    await assert.rejects(
+      () => afterPack({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      /build-time trims \(1\): PDB debug symbols \(\*\.pdb\) still present: DLLs\/_SSL\.PDB/,
+    );
+    fs.rmSync(path.join(pythonDir, 'DLLs', '_SSL.PDB'));
+    fs.rmSync(path.join(pythonDir, 'python313.dll'));
+    await assert.rejects(
+      () => afterPack({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      /required path missing: python313\.dll/,
+    );
+    fs.rmSync(pythonDir, { recursive: true, force: true });
+    await assert.rejects(
+      () => afterPack({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      /Windows packaged Python directory is missing/,
+    );
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

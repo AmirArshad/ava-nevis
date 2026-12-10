@@ -283,6 +283,13 @@ All smokes ran against `dist/mac-arm64/AvaNevis.app` in disposable `/tmp/avanevi
 
 - **Windows:**
   - **Pending hardware smoke (Parakeet v3):** RTX 4070 CUDA 12 `fp32` (`parakeet-onnx-win-cuda-v1`, `istupakov/parakeet-tdt-0.6b-v3-onnx` @ `8f23f0c0`) + CPU `int8` (`parakeet-onnx-win-cpu-v1`, `670.6 MB`) across English + non-English European fixtures, `.captions.json`, legacy v2 cleanup, cancellation, and Store-mode bundled runtime compliance.
+  - **Pending `L-3` Windows/Store trim checks** (code and unit tests landed on Linux and have not run on Windows):
+    1. `npm run build:dir` and `npm run build` pass, including the `build/after-pack.js` trim check. `node scripts/verify-windows-python-trim.js` and `node scripts/verify-windows-python-trim.js --prepared` pass, and the prepare log lists the removed categories and bytes.
+    2. Re-run `npm run prepare-build` on the prepared tree: it removes nothing, and the resource manifest is unchanged.
+    3. Packaged-interpreter smoke from `dist/win-unpacked/resources/python`: the `verify-windows-installer.ps1` import line (`transcription`, `onnxruntime`, `faster_whisper`), plus `sqlite3`, `ssl`, `ctypes`, `numpy`, `ctranslate2`, `av`, `soxr`, `pyaudiowpatch`, a CPU `int8` Whisper run and a WASAPI capture start.
+    4. `npm run build:msix` with the real `--parakeet-dir`: the `parakeetTrim` summary is present, `npm run verify:msix -- --unpacked` and `-- --msix` pass, and Store Parakeet CPU `int8` (plus CUDA 12 + cuDNN 9 where available) transcribes.
+    5. Record post-trim `win-unpacked`, NSIS `.exe` and `.msix` bytes against §1.3 A of `V0_5_BUNDLE_AUDIT.md`.
+    6. Hosted Windows CI (`ci.yml` Windows packaging job, `build-release.yml`) passes the new `verify-windows-python-trim.js` step, and `verify-windows-installer.ps1` passes its new pruned-path assertions. That PowerShell change was not executed on the Linux host.
   - Signed MSIX sideload + launch + clean uninstall; clean Windows 11 non-GPU VM end-to-end audit (including first-run Store Whisper consent UI dismiss/accept, audio import, network/filesystem monitoring); Windows host with CUDA 12 Toolkit + cuDNN 9 verifying Store Whisper GPU and Store Parakeet GPU; Partner Center identity/submission (`MS-1`–`MS-3`, `MS-7`–`MS-8`) and WACK; Windows Authenticode signing, physical-device mic quality, and Windows 10 check.
 - **Linux:**
   - **Pending hardware smoke (Parakeet v3):** RTX 4070 CUDA 12 `fp32` (`parakeet-onnx-linux-cuda-v1`, `istupakov/parakeet-tdt-0.6b-v3-onnx` @ `8f23f0c0`) + CPU `int8` (`parakeet-onnx-linux-cpu-v1`, `670.6 MB`) across English + non-English European fixtures, `.captions.json`, legacy v2 cleanup, and cancellation.

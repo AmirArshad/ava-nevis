@@ -58,8 +58,13 @@ const {
   SPEAKRS_VALIDATE_WAV_NAME,
 } = require('../src/ai-addon/speakrs-cli-integrity');
 const { trimLinuxPackagedPython } = require('./linux-python-trim');
+const { trimWindowsPackagedPython } = require('./windows-python-trim');
 const { compileLinuxPackagedPythonBytecode } = require('./linux-python-bytecode');
 const LINUX_PYTHON_TRIM_SOURCE = path.join(__dirname, 'linux-python-trim.js');
+const WINDOWS_PYTHON_TRIM_SOURCES = Object.freeze([
+  path.join(__dirname, 'windows-trim-engine.js'),
+  path.join(__dirname, 'windows-python-trim.js'),
+]);
 
 const SPEAKRS_CLI_DIR = path.join(REPO_ROOT, 'native', 'speakrs-cli');
 const SPEAKRS_VALIDATE_WAV_SOURCE = path.join(REPO_ROOT, 'tests', 'fixtures', SPEAKRS_VALIDATE_WAV_NAME);
@@ -339,6 +344,11 @@ function buildResourceManifest() {
       // policy (linux-python-bytecode.js) is not an input: it reconciles on every run.
       ...(process.platform === 'linux'
         ? { linuxPythonTrim: hashString(readTextOrEmpty(LINUX_PYTHON_TRIM_SOURCE)) }
+        : {}),
+      // Windows-only for the same reason (L-3). The Store Parakeet trim policy is
+      // applied at MSIX staging time and is not a prepared-resource input.
+      ...(process.platform === 'win32'
+        ? { windowsPythonTrim: hashString(WINDOWS_PYTHON_TRIM_SOURCES.map(readTextOrEmpty).join('\n')) }
         : {}),
     },
   };
@@ -661,6 +671,16 @@ function applyLinuxPythonTrims(pythonDir = PYTHON_DIR) {
     }
   }
   console.log('✓ Linux packaged Python trims applied\n');
+}
+
+function applyWindowsPythonTrims(pythonDir = PYTHON_DIR) {
+  console.log('Trimming Windows packaged Python (PDB symbols, tests, build/GUI dead weight)...');
+  for (const category of trimWindowsPackagedPython(pythonDir)) {
+    if (category.removed.length > 0) {
+      console.log(`  → Removed ${category.label}: ${category.removed.length} paths, ${category.bytes} bytes`);
+    }
+  }
+  console.log('✓ Windows packaged Python trims applied\n');
 }
 
 function applyLinuxPythonBytecode(pythonDir = PYTHON_DIR, options = {}) {
@@ -1609,10 +1629,6 @@ async function prepareResources() {
         throw new Error('Prepared Windows standalone Python is missing python.exe, Lib/encodings, or DLLs/_ctypes.pyd');
       }
 
-      for (const relPrune of ['Lib/test', 'Lib/idlelib', 'Lib/turtledemo']) {
-        removeDirectoryIfExists(path.join(PYTHON_DIR, ...relPrune.split('/')), relPrune);
-      }
-
       console.log('[3/4] Setting up isolated python313._pth and pip...');
       // Write an explicit python313._pth beside python.exe so packaged runs ignore
       // ambient PYTHONPATH/user-site and resolve Lib, DLLs, site-packages, and ../backend,
@@ -1641,6 +1657,13 @@ async function prepareResources() {
 
   if (IS_MAC) {
     pruneMacOSPythonRuntimeDevelopmentFiles(path.join(PYTHON_DIR, 'lib', 'python3.13', 'site-packages'));
+  }
+
+  if (IS_WINDOWS) {
+    // Runs for fresh and already-prepared trees after pip, so it also removes
+    // setuptools from the install and upgrades a stale pre-trim tree. Replaces the
+    // earlier fresh-stage-only Lib/test, Lib/idlelib and Lib/turtledemo prune.
+    applyWindowsPythonTrims();
   }
 
   if (IS_LINUX) {
@@ -1820,6 +1843,7 @@ module.exports = {
   buildMacOSPythonWheelhouseCommands,
   resolvePrebuiltSwiftHelperBinary,
   buildWindowsPythonInstallArgs,
+  applyWindowsPythonTrims,
   macOSHelperEntitlementsIncludeInherit,
   getSpeakrsCargoFeatures,
   getSpeakrsCargoTargetTriple,

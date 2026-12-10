@@ -249,6 +249,10 @@ jobs:
         if: matrix.os != 'Linux'
         run: node scripts/verify-speakrs-packaging.js --packaged
 
+      - name: Verify Windows packaged Python trims
+        if: matrix.os == 'Windows'
+        run: node scripts/verify-windows-python-trim.js
+
       - name: Verify Windows Authenticode signatures
         if: matrix.os == 'Windows'
         shell: pwsh

@@ -8,6 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const AdmZip = require('adm-zip');
 const { makeStoreLlamaPe } = require('./fixtures/store-llama-pe');
+const { writeWindowsPythonTree } = require('./fixtures/windows-python-tree');
 
 const {
   DEFAULT_APPX_ASSETS_DIR,
@@ -79,9 +80,8 @@ function createCleanUnpackedFixture(rootDir) {
   fs.mkdirSync(path.dirname(firstPartyLoader), { recursive: true });
   fs.copyFileSync(path.join(REPO_ROOT, 'backend', 'transcription', 'nvidia_dll_loader.py'), firstPartyLoader);
 
-  const pythonDir = path.join(resourcesDir, 'python', 'Lib', 'site-packages', 'ctranslate2');
-  fs.mkdirSync(pythonDir, { recursive: true });
-  fs.writeFileSync(path.join(pythonDir, '__init__.py'), '');
+  // Trimmed Windows standalone Python layout (build/windows-python-trim.js).
+  writeWindowsPythonTree(path.join(resourcesDir, 'python'));
 
   const { llamaSrc, parakeetSrc } = makeCleanRuntimeSources(rootDir);
   stageStoreRuntimes({
@@ -338,6 +338,89 @@ test('verifyMsixArchive validates clean MSIX and rejects tampered Speakrs, leake
     const abiMsix = path.join(rootDir, 'abi.msix');
     writeMsixFromEntries(abiMsix, abiEntries);
     assert.throws(() => verifyMsixArchive(abiMsix), { code: 'MSIX_PARAKEET_RUNTIME_INVALID' });
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('Store verifiers enforce Windows Python and Store Parakeet build-time trims in unpacked and archive output', () => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-verify-trims-'));
+  try {
+    const { unpackedDir, resourcesDir } = createCleanUnpackedFixture(path.join(rootDir, 'unpacked'));
+    assert.equal(verifyUnpackedStoreDir(unpackedDir).ok, true);
+
+    const inject = (rel, data = 'x') => {
+      const target = path.join(resourcesDir, ...rel.split('/'));
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, data);
+      return target;
+    };
+
+    // Unpacked: pruned Python payload (any case) and a missing required runtime file.
+    for (const rel of ['python/python313.PDB', 'python/Lib/TkInter/__init__.py', 'python/tcl/tcl8.6/init.tcl',
+      'python/Lib/site-packages/setuptools/__init__.py', 'python/Lib/site-packages/numpy/tests/test_x.py']) {
+      const target = inject(rel);
+      assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_PYTHON_TRIM_VIOLATION' }, rel);
+      fs.rmSync(target);
+    }
+    fs.rmSync(path.join(resourcesDir, 'python', 'Lib', 'TkInter'), { recursive: true, force: true });
+    fs.rmSync(path.join(resourcesDir, 'python', 'tcl'), { recursive: true, force: true });
+    fs.rmSync(path.join(resourcesDir, 'python', 'Lib', 'site-packages', 'setuptools'), { recursive: true, force: true });
+    fs.rmSync(path.join(resourcesDir, 'python', 'Lib', 'site-packages', 'numpy', 'tests'), { recursive: true, force: true });
+    const dllPath = path.join(resourcesDir, 'python', 'python313.dll');
+    const dll = fs.readFileSync(dllPath);
+    fs.rmSync(dllPath);
+    assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_PYTHON_TRIM_VIOLATION', message: /python313\.dll/ });
+    fs.writeFileSync(dllPath, dll);
+
+    // Unpacked: pruned Parakeet payload.
+    const testsFile = inject('runtimes/parakeet/numpy/_core/tests/test_api.py');
+    assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_PARAKEET_RUNTIME_INVALID' });
+    fs.rmSync(path.dirname(testsFile), { recursive: true });
+    assert.equal(verifyUnpackedStoreDir(unpackedDir).ok, true);
+
+    // Archive: same rules over ZIP entry paths.
+    const cleanEntries = createCleanMsixEntries(path.join(rootDir, 'archive'));
+    const cleanMsix = path.join(rootDir, 'clean.msix');
+    writeMsixFromEntries(cleanMsix, cleanEntries);
+    const report = verifyMsixArchive(cleanMsix);
+    assert.equal(report.ok, true);
+    assert.ok(report.pythonFiles > 0);
+
+    const cases = [
+      ['app/resources/python/DLLs/libcrypto-3-x64.pdb', 'MSIX_PYTHON_TRIM_VIOLATION'],
+      ['app/resources/python/DLLs/_tkinter.pyd', 'MSIX_PYTHON_TRIM_VIOLATION'],
+      ['app/resources/python/include/Python.h', 'MSIX_PYTHON_TRIM_VIOLATION'],
+      ['app/resources/python/Lib/venv/__init__.py', 'MSIX_PYTHON_TRIM_VIOLATION'],
+      ['app/resources/runtimes/parakeet/numpy/tests/test_x.py', 'MSIX_PARAKEET_RUNTIME_INVALID'],
+      ['app/resources/runtimes/parakeet/numpy/_core/include/numpy/ndarrayobject.h', 'MSIX_PARAKEET_RUNTIME_INVALID'],
+      ['app/resources/runtimes/parakeet/numpy/_core/lib/npymath.lib', 'MSIX_PARAKEET_RUNTIME_INVALID'],
+    ];
+    for (const [entryPath, code] of cases) {
+      const entries = new Map(cleanEntries);
+      entries.set(entryPath, Buffer.from('payload'));
+      const msixPath = path.join(rootDir, `${path.posix.basename(entryPath)}.msix`);
+      writeMsixFromEntries(msixPath, entries);
+      assert.throws(() => verifyMsixArchive(msixPath), { code }, entryPath);
+    }
+
+    const tensorrtEntries = new Map(cleanEntries);
+    tensorrtEntries.set(
+      'app/resources/runtimes/parakeet/onnxruntime/capi/onnxruntime_providers_tensorrt.dll',
+      writeMinimalPeExecutable(null, Buffer.from('trt')),
+    );
+    const tensorrtMsix = path.join(rootDir, 'tensorrt.msix');
+    writeMsixFromEntries(tensorrtMsix, tensorrtEntries);
+    assert.throws(() => verifyMsixArchive(tensorrtMsix), { code: 'MSIX_PARAKEET_RUNTIME_INVALID', message: /tensorrt/ });
+
+    const missingDllEntries = new Map(cleanEntries);
+    missingDllEntries.delete('app/resources/python/python313.dll');
+    const missingDllMsix = path.join(rootDir, 'missing-python-dll.msix');
+    writeMsixFromEntries(missingDllMsix, missingDllEntries);
+    assert.throws(
+      () => verifyMsixArchive(missingDllMsix),
+      { code: 'MSIX_PYTHON_TRIM_VIOLATION', message: /required path missing: python313\.dll/ },
+    );
   } finally {
     fs.rmSync(rootDir, { recursive: true, force: true });
   }
