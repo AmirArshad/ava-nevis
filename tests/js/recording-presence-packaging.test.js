@@ -52,6 +52,23 @@ test('main process pins a stable Windows toast activator CLSID', () => {
   assert.match(mainSource, /requestSingleInstanceLock/);
 });
 
+test('uninstaller removes the Electron toast shortcut and CLSID it cannot otherwise see', () => {
+  const mainSource = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
+  const installerSource = fs.readFileSync(path.join(ROOT, 'build', 'installer.nsh'), 'utf8');
+  const mainClsid = mainSource.match(/AVANEVIS_TOAST_ACTIVATOR_CLSID\s*=\s*'(\{[0-9A-Fa-f-]{36}\})'/);
+  const nsisClsid = installerSource.match(/!define AVANEVIS_TOAST_ACTIVATOR_CLSID "(\{[0-9A-Fa-f-]{36}\})"/);
+  assert.ok(mainClsid && nsisClsid, 'expected the toast CLSID in src/main.js and build/installer.nsh');
+  assert.equal(nsisClsid[1].toUpperCase(), mainClsid[1].toUpperCase());
+
+  const macro = installerSource.match(/!macro customUnInstall([\s\S]*?)!macroend/);
+  assert.ok(macro, 'expected customUnInstall in build/installer.nsh');
+  // Electron names its shortcut after the exe ProductName, not nsis.shortcutName.
+  assert.match(macro[1], /\$\{ifNot\} \$\{isUpdated\}/);
+  assert.match(macro[1], /Delete "\$SMPROGRAMS\\\$\{PRODUCT_NAME\}\.lnk"/);
+  assert.match(macro[1], /DeleteRegKey HKCU "Software\\Classes\\CLSID\\\$\{AVANEVIS_TOAST_ACTIVATOR_CLSID\}"/);
+  assert.notEqual(pkg.build.nsis.shortcutName, pkg.build.productName);
+});
+
 test('installer artifactName stays aligned with updater INSTALLER_NAME_TOKEN', () => {
   assert.equal(pkg.build.productName, 'AvaNevis');
   assert.equal(pkg.build.artifactName, '${productName}-Setup-${version}.${ext}');

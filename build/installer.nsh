@@ -12,3 +12,27 @@
 !macro customInit
   ; Nothing special needed on init
 !macroend
+
+; Electron's Windows notification support keeps its own Start Menu shortcut,
+; named after the exe ProductName ("AvaNevis.lnk"), carrying the AUMID and
+; toast activator CLSID, and registers that CLSID under HKCU. The installer's
+; shortcut uses the descriptive nsis.shortcutName, so the stock uninstaller
+; would leave both behind. Remove them on a real uninstall only: during an
+; update the app recreates them on next launch anyway.
+; Keep this CLSID in sync with AVANEVIS_TOAST_ACTIVATOR_CLSID in src/main.js.
+!define AVANEVIS_TOAST_ACTIVATOR_CLSID "{A7E2C4F1-9B83-4D2E-8F61-1C0A9E5B7D33}"
+
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    ; Electron writes to the per-user Programs folder even for all-users installs.
+    ${if} $installMode == "all"
+      SetShellVarContext current
+    ${endif}
+    WinShell::UninstShortcut "$SMPROGRAMS\${PRODUCT_NAME}.lnk"
+    Delete "$SMPROGRAMS\${PRODUCT_NAME}.lnk"
+    ${if} $installMode == "all"
+      SetShellVarContext all
+    ${endif}
+    DeleteRegKey HKCU "Software\Classes\CLSID\${AVANEVIS_TOAST_ACTIVATOR_CLSID}"
+  ${endIf}
+!macroend
