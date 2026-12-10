@@ -85,10 +85,15 @@ Status payloads also carry `storageBytes` (H-2): bytes held by the downloaded
 model files plus a managed GPU runtime under `userData/ai-addons`, excluding the
 bundled base runtime and without following symlinks. Since H-2 the renderer sends
 the user's chosen language (`'auto'` or one of `PARAKEET_SUPPORTED_LANGUAGES`)
-on new record and import requests, never sends an explicit Whisper retry
-selection (Retry uses the saved request under main's rule), and no longer calls
-the Whisper model channels (`check-model-downloaded`, `download-model`); those
-handlers and preload entries stay until H-3.
+on new record and import requests. Under Decision `T2`, that choice is kept as a
+label on the recording (`transcriptionRequest.language`, and `meeting.language`
+while pending/failed or when detection returns no language), while Parakeet v3
+always detects the spoken language itself (`detectedLanguage`, `languageSource`)
+and UI copy never implies that choosing a language steers recognition. The
+renderer never sends an explicit Whisper retry selection (Retry uses the saved
+request under main's rule), and no longer calls the Whisper model channels
+(`check-model-downloaded`, `download-model`); those handlers and preload entries
+stay until H-3.
 
 ### Speaker labels
 
