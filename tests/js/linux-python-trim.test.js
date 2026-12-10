@@ -59,10 +59,8 @@ const PRUNED_PATHS = Object.freeze([
   `${SITE}/numpy/_core/tests/__pycache__/test_api.cpython-313.pyc`,
   `${SITE}/fsspec/tests/abstract/__init__.py`,
   `${SITE}/pulsectl/tests/test_with_dummy_instance.py`,
-  'lib/python3.13/__pycache__/os.cpython-313.pyc',
-  'lib/python3.13/encodings/__pycache__/utf_8.cpython-313.pyc',
-  `${SITE}/numpy/__pycache__/__init__.cpython-313.pyc`,
-  `${SITE}/faster_whisper/__pycache__/transcribe.cpython-313.pyc`,
+  `${SITE}/setuptools/__pycache__/__init__.cpython-313.pyc`,
+  'lib/python3.13/tkinter/__pycache__/__init__.cpython-313.pyc',
 ]);
 
 const KEPT_PATHS = Object.freeze([
@@ -86,6 +84,14 @@ const KEPT_PATHS = Object.freeze([
   `${SITE}/cffi/api.py`,
   'bin/f2py',
   'bin/hf',
+  // Shipped bytecode stays: packaged runs never write it and spawn per call.
+  'lib/python3.13/subprocess.py',
+  'lib/python3.13/__pycache__/subprocess.cpython-313.pyc',
+  'lib/python3.13/json/__init__.py',
+  'lib/python3.13/json/__pycache__/__init__.cpython-313.pyc',
+  'lib/python3.13/encodings/__pycache__/utf_8.cpython-313.pyc',
+  `${SITE}/numpy/__pycache__/__init__.cpython-313.pyc`,
+  `${SITE}/faster_whisper/__pycache__/transcribe.cpython-313.pyc`,
 ]);
 
 function writeFile(filePath, contents = 'x') {
@@ -195,11 +201,11 @@ test('trimLinuxPackagedPython prunes dead weight and keeps runtime modules', () 
     assert.ok(removedBytes > 0);
     const tests = prune.find((category) => category.label.includes('tests/'));
     assert.ok(tests.removed.includes(`${SITE}/numpy/_core/tests`));
-    const bytecode = prune.find((category) => category.label.includes('__pycache__'));
+    assert.equal(prune.some((category) => /pycache|bytecode/i.test(category.label)), false);
     assert.equal(
-      bytecode.removed.some((rel) => rel.includes('/tests/')),
+      prune.flatMap((category) => category.removed).some((rel) => rel.endsWith('__pycache__')),
       false,
-      'nested tests/__pycache__ belongs to the tests category',
+      'standalone __pycache__ directories are never pruned',
     );
     assert.deepEqual(findLinuxPythonTrimViolations(pythonDir), []);
   });
@@ -224,12 +230,12 @@ test('findLinuxPythonTrimViolations reports reintroduced dead weight and bad ELF
     const pythonDir = makePythonTree(path.join(dir, 'python'));
     trimLinuxPackagedPython(pythonDir);
 
-    writeFile(path.join(pythonDir, 'lib', 'python3.13', 'json', '__pycache__', 'x.pyc'));
+    fs.rmSync(path.join(pythonDir, 'lib', 'python3.13', 'json', '__pycache__'), { recursive: true });
     writeFile(path.join(pythonDir, ...SITE.split('/'), 'tokenizers', 'tests', 'a.py'));
     writeFile(path.join(pythonDir, ...SITE.split('/'), 'setuptools', '__init__.py'));
     writeFile(path.join(pythonDir, 'lib', 'tk9.0', 'tk.tcl'));
     const violations = findLinuxPythonTrimViolations(pythonDir).join('\n');
-    assert.match(violations, /__pycache__ bytecode still present: lib\/python3\.13\/json\/__pycache__/);
+    assert.match(violations, /shipped bytecode is missing: lib\/python3\.13\/json\/__pycache__\/__init__\.cpython-313\.pyc/);
     assert.match(violations, /tests\/\) still present: .*tokenizers\/tests/);
     assert.match(violations, /setuptools .* still present: .*site-packages\/setuptools/);
     assert.match(violations, /Tcl\/Tk .* still present: lib\/tk9\.0/);
@@ -315,7 +321,10 @@ test('stripLinuxPythonDebugInfo strips a real debug ELF with GNU strip and keeps
     const again = stripLinuxPythonDebugInfo(pythonDir);
     assert.equal(again.every((result) => result.stripped === false), true);
     assert.deepEqual(snapshotTree(pythonDir), before);
-    assert.deepEqual(findLinuxPythonTrimViolations(pythonDir), []);
+    assert.deepEqual(
+      findLinuxPythonTrimViolations(pythonDir).filter((violation) => !violation.includes('bytecode')),
+      [],
+    );
   });
 });
 

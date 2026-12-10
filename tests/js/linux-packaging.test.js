@@ -78,6 +78,9 @@ function makeLinuxResourcesFixture(root) {
   writeFile(path.join(root, 'python', 'bin', 'python3'), '#!/bin/sh\n');
   writeElfWithSections(path.join(root, 'python', 'bin', 'python3.13'), STRIPPED_PYTHON_SECTIONS);
   writeElfWithSections(path.join(root, 'python', 'lib', 'libpython3.13.so.1.0'), STRIPPED_PYTHON_SECTIONS);
+  writeFile(path.join(root, 'python', 'lib', 'python3.13', '__pycache__', 'subprocess.cpython-313.pyc'), 'pyc');
+  writeFile(path.join(root, 'python', 'lib', 'python3.13', 'json', '__pycache__', '__init__.cpython-313.pyc'), 'pyc');
+  writeFile(path.join(root, 'python', 'lib', 'python3.13', 'site-packages', 'numpy', '__pycache__', '__init__.cpython-313.pyc'), 'pyc');
   writeFile(path.join(root, 'ffmpeg', 'ffmpeg'), '#!/bin/sh\n');
   writeFile(path.join(root, 'backend', 'audio', 'linux_recorder.py'), 'pass\n');
   writeFile(path.join(root, 'backend', 'transcription', 'faster_whisper_transcriber.py'), 'pass\n');
@@ -280,9 +283,9 @@ test('assertLinuxPackagedLayout enforces Linux Python build-time trims', () => {
     const stdlib = path.join(pythonDir, 'lib', 'python3.13');
     // [file to reintroduce, path to remove afterwards, expected failure]
     const reintroduced = [
-      [path.join(stdlib, '__pycache__', 'os.cpython-313.pyc'), path.join(stdlib, '__pycache__'), /__pycache__ bytecode still present/],
-      [path.join(resourcesRoot, 'backend', 'audio', '__pycache__', 'x.pyc'), path.join(resourcesRoot, 'backend', 'audio', '__pycache__'), /__pycache__ bytecode still present: backend\/audio\/__pycache__/],
-      [path.join(sitePackages, 'numpy', '_core', 'tests', 'test_api.py'), path.join(sitePackages, 'numpy'), /test suites \(tests\/\) still present/],
+      [path.join(resourcesRoot, 'backend', 'audio', '__pycache__', 'x.pyc'), path.join(resourcesRoot, 'backend', 'audio', '__pycache__'), /backend __pycache__ bytecode must not ship: backend\/audio\/__pycache__/],
+      [path.join(sitePackages, 'setuptools', '__pycache__', '__init__.cpython-313.pyc'), path.join(sitePackages, 'setuptools'), /setuptools .* still present/],
+      [path.join(sitePackages, 'numpy', '_core', 'tests', 'test_api.py'), path.join(sitePackages, 'numpy', '_core'), /test suites \(tests\/\) still present/],
       [path.join(sitePackages, 'setuptools', '__init__.py'), path.join(sitePackages, 'setuptools'), /setuptools .* still present/],
       [path.join(sitePackages, 'distutils-precedence.pth'), path.join(sitePackages, 'distutils-precedence.pth'), /setuptools .* still present/],
       [path.join(stdlib, 'tkinter', '__init__.py'), path.join(stdlib, 'tkinter'), /stdlib Tk GUI.* still present/],
@@ -298,6 +301,19 @@ test('assertLinuxPackagedLayout enforces Linux Python build-time trims', () => {
       assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot), filePath);
     }
 
+    // Shipped stdlib/site-packages bytecode is required, not forbidden.
+    writeFile(path.join(sitePackages, 'faster_whisper', '__pycache__', 'transcribe.cpython-313.pyc'), 'pyc');
+    assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot));
+    const requiredPycs = [
+      [path.join(stdlib, '__pycache__', 'subprocess.cpython-313.pyc'), /shipped bytecode is missing: lib\/python3\.13\/__pycache__\/subprocess\.cpython-313\.pyc/],
+      [path.join(sitePackages, 'numpy', '__pycache__', '__init__.cpython-313.pyc'), /shipped bytecode is missing: lib\/python3\.13\/site-packages\/numpy\/__pycache__/],
+    ];
+    for (const [pycPath, expected] of requiredPycs) {
+      fs.rmSync(pycPath);
+      assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), expected);
+      writeFile(pycPath, 'pyc');
+    }
+
     const libpython = path.join(pythonDir, 'lib', 'libpython3.13.so.1.0');
     writeElfWithSections(libpython, UNSTRIPPED_PYTHON_SECTIONS);
     assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /libpython3\.13\.so\.1\.0 still carries debug sections/);
@@ -311,7 +327,7 @@ test('assertLinuxPackagedLayout enforces Linux Python build-time trims', () => {
   }
 });
 
-test('packaged isolation probe disables bytecode writes and rejects bytecode it wrote', () => {
+test('packaged isolation probe disables bytecode writes and rejects bytecode it adds or rewrites', () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-probe-bytecode-'));
   try {
     const resourcesRoot = path.join(tempDir, 'resources');
@@ -337,7 +353,33 @@ test('packaged isolation probe disables bytecode writes and rejects bytecode it 
     };
     assert.throws(
       () => assertLinuxPackagedRuntimeIsolation(resourcesRoot, { spawnSyncFn: writingProbe }),
-      /wrote bytecode into the package: backend\/audio\/__pycache__/,
+      /wrote bytecode into the package: backend\/audio\/__pycache__\/linux_recorder\.cpython-313\.pyc/,
+    );
+    fs.rmSync(path.join(resourcesRoot, 'backend', 'audio', '__pycache__'), { recursive: true });
+
+    // Shipped stdlib bytecode is fine, but the probe must not add or rewrite any.
+    const shippedPyc = path.join(resourcesRoot, 'python', 'lib', 'python3.13', '__pycache__', 'subprocess.cpython-313.pyc');
+    assert.doesNotThrow(() => assertLinuxPackagedRuntimeIsolation(resourcesRoot, { spawnSyncFn: okProbe }));
+    const addingProbe = (command, args, options) => {
+      if (!command.endsWith('ffmpeg')) {
+        writeFile(path.join(resourcesRoot, 'python', 'lib', 'python3.13', '__pycache__', 'json_new.cpython-313.pyc'), 'pyc');
+      }
+      return okProbe(command, args, options);
+    };
+    assert.throws(
+      () => assertLinuxPackagedRuntimeIsolation(resourcesRoot, { spawnSyncFn: addingProbe }),
+      /wrote bytecode into the package: python\/lib\/python3\.13\/__pycache__\/json_new\.cpython-313\.pyc/,
+    );
+    fs.rmSync(path.join(resourcesRoot, 'python', 'lib', 'python3.13', '__pycache__', 'json_new.cpython-313.pyc'));
+    const rewritingProbe = (command, args, options) => {
+      if (!command.endsWith('ffmpeg')) {
+        fs.writeFileSync(shippedPyc, 'recompiled-pyc');
+      }
+      return okProbe(command, args, options);
+    };
+    assert.throws(
+      () => assertLinuxPackagedRuntimeIsolation(resourcesRoot, { spawnSyncFn: rewritingProbe }),
+      /wrote bytecode into the package: python\/lib\/python3\.13\/__pycache__\/subprocess\.cpython-313\.pyc/,
     );
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });

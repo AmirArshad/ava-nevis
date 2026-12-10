@@ -646,7 +646,7 @@ function prunePackagedPip(pythonDir = PYTHON_DIR, { platform = process.platform,
 }
 
 function applyLinuxPythonTrims(pythonDir = PYTHON_DIR) {
-  console.log('Trimming Linux packaged Python (debug info, bytecode, tests, build/GUI dead weight)...');
+  console.log('Trimming Linux packaged Python (debug info, tests, build/GUI dead weight)...');
   const { strip, prune } = trimLinuxPackagedPython(pythonDir);
   for (const result of strip) {
     console.log(result.stripped

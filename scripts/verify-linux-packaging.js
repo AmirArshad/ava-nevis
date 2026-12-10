@@ -207,9 +207,8 @@ function assertExecutableFile(filePath, label) {
   }
 }
 
-function findPackagedBytecodeDirectories(resourcesRoot) {
-  const found = [];
-  for (const top of ['python', 'backend']) {
+function walkPackagedBytecode(resourcesRoot, tops, onPycacheDir) {
+  for (const top of tops) {
     const stack = [path.join(resourcesRoot, top)];
     while (stack.length > 0) {
       const current = stack.pop();
@@ -222,27 +221,60 @@ function findPackagedBytecodeDirectories(resourcesRoot) {
         }
         const fullPath = path.join(current, entry.name);
         if (entry.name === '__pycache__') {
-          found.push(path.relative(resourcesRoot, fullPath).replace(/\\/g, '/'));
+          onPycacheDir(fullPath);
         } else {
           stack.push(fullPath);
         }
       }
     }
   }
+}
+
+/** `__pycache__` directories under `backend/`, which has never shipped bytecode. */
+function findPackagedBackendBytecodeDirectories(resourcesRoot) {
+  const found = [];
+  walkPackagedBytecode(resourcesRoot, ['backend'], (dir) => {
+    found.push(path.relative(resourcesRoot, dir).replace(/\\/g, '/'));
+  });
   return found.sort();
+}
+
+/** Every bytecode file under python/ and backend/ with its size and mtime. */
+function snapshotPackagedBytecode(resourcesRoot) {
+  const snapshot = new Map();
+  walkPackagedBytecode(resourcesRoot, ['python', 'backend'], (dir) => {
+    for (const name of fs.readdirSync(dir)) {
+      const filePath = path.join(dir, name);
+      const stat = fs.lstatSync(filePath);
+      snapshot.set(
+        path.relative(resourcesRoot, filePath).replace(/\\/g, '/'),
+        `${stat.size}:${stat.mtimeMs}`,
+      );
+    }
+  });
+  return snapshot;
+}
+
+function diffPackagedBytecode(before, after) {
+  const changed = [];
+  for (const [rel, signature] of after) {
+    if (before.get(rel) !== signature) {
+      changed.push(rel);
+    }
+  }
+  return changed.sort();
 }
 
 /**
  * Workstream E build-time trims must hold in every packaged layout: stripped
- * debug info (symbol tables kept), no bytecode, no site-packages tests/, no
- * setuptools, and no unused stdlib GUI/dev trees.
+ * debug info (symbol tables kept), shipped stdlib/site-packages bytecode kept,
+ * no backend bytecode, no site-packages tests/, no setuptools, and no unused
+ * stdlib GUI/dev trees.
  */
 function assertLinuxPackagedPythonTrims(resourcesRoot) {
   const violations = findLinuxPythonTrimViolations(path.join(resourcesRoot, 'python'));
-  for (const rel of findPackagedBytecodeDirectories(resourcesRoot)) {
-    if (!rel.startsWith('python/')) {
-      violations.push(`__pycache__ bytecode still present: ${rel}`);
-    }
+  for (const rel of findPackagedBackendBytecodeDirectories(resourcesRoot)) {
+    violations.push(`backend __pycache__ bytecode must not ship: ${rel}`);
   }
   if (violations.length > 0) {
     const preview = violations.slice(0, 10).join('; ');
@@ -340,6 +372,7 @@ function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true }
 function assertLinuxPackagedRuntimeIsolation(resourcesRoot, { env = {}, spawnSyncFn = spawnSync } = {}) {
   const layout = assertLinuxPackagedLayout(resourcesRoot);
   const hostileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-hostile-pythonpath-'));
+  const bytecodeBefore = snapshotPackagedBytecode(resourcesRoot);
   try {
     fs.writeFileSync(path.join(hostileDir, 'pulsectl.py'), 'raise RuntimeError("hostile PYTHONPATH won")\n');
     const result = spawnSyncFn(layout.pythonPath, ['-c', [
@@ -383,7 +416,7 @@ function assertLinuxPackagedRuntimeIsolation(resourcesRoot, { env = {}, spawnSyn
         && !resolvedPython.startsWith(expectedRoot + path.sep)) {
       fail(`Bundled Python resolved outside packaged resources: ${printed}`);
     }
-    const writtenBytecode = findPackagedBytecodeDirectories(resourcesRoot);
+    const writtenBytecode = diffPackagedBytecode(bytecodeBefore, snapshotPackagedBytecode(resourcesRoot));
     if (writtenBytecode.length > 0) {
       fail(`Bundled Python wrote bytecode into the package: ${writtenBytecode.slice(0, 5).join(', ')}`);
     }
