@@ -202,6 +202,30 @@ One `npm run build:linux` on `release/0.5.0` at `f25d831` (Electron `46.0.0-beta
 
 **Bytecode in every installer payload.** The AppImage (`--appimage-extract`), `pacman` (`tar --zstd -x`) and `deb` (`dpkg-deb -x`) payloads were extracted to a scratch area. A checker run with each payload's own interpreter (`-I -B`) found, in every format and in `linux-unpacked`: `1,752` `.pyc` files for `1,752` stdlib and site-packages sources, all CPython 3.13 magic with unchecked-hash flags, `1,752` embedded source hashes equal to `importlib.util.source_hash` of the shipped source, `0` orphans, `0` sources without bytecode, and all `1,752` files byte-identical to `linux-unpacked`. Details are in [V0_5_QUALIFICATION.md](V0_5_QUALIFICATION.md) (Linux `L-4` section).
 
+#### H. Whisper Packages Removed (`H-3`, 2026-12-10)
+
+H-3 dropped `faster-whisper` and `ctranslate2` from the Linux and Windows pins, and `mlx-whisper` and the torch install-and-prune step from macOS. `av` and `tokenizers` were only in the closure through `faster-whisper`, so they left with it. One `npm run build:linux:dir` on the H-3 tree re-staged Python from scratch (`Runtime inputs changed`), then `verify:linux:packaged -- --unpacked` passed (`exit=0`). The verifier now also checks the bundled Parakeet base runtime against its lock (`59` files) and rejects `faster_whisper`, `ctranslate2` or `mlx_whisper` in the packaged Python. Only the unpacked tree was built, so installer bytes are not re-measured here.
+
+**Before** is the `dist/linux-unpacked/` left by the last pre-H-3 `build:linux:dir`, measured before rebuilding. It was built on 2026-12-10 at 20:18 UTC from the H-1/H-2 code, with the bundled Parakeet base runtime. Its `resources/python/` matches the `L-4` figure byte for byte. Sizes are apparent sizes, as above.
+
+| Tree | Before (B) | After `H-3` (B) | Delta (B) | Delta |
+|---|---:|---:|---:|---:|
+| `dist/linux-unpacked/` | `955,094,501` (`4,509` files, `3` symlinks, `490` dirs) | **`714,433,698`** (`4,037` files, `3` symlinks, `433` dirs) | `−240,660,803` | `−25.20%` |
+| `dist/linux-unpacked/resources/python/` | `504,487,462` (`4,313` files) | **`264,039,508`** (`3,844` files) | `−240,447,954` | `−47.66%` |
+| `dist/linux-unpacked/resources/runtimes/` (Parakeet base) | `7,014,532` | `7,014,532` | `0` | — |
+
+Site-packages directories that were removed, measured in the before tree:
+
+| Directory | Bytes |
+|---|---:|
+| `av.libs/` + `av/` + `av-18.1.1.dist-info/` | `137,802,327` |
+| `ctranslate2.libs/` + `ctranslate2/` + `ctranslate2-4.9.2.dist-info/` | `89,368,190` |
+| `tokenizers/` + `tokenizers-0.23.3.dist-info/` | `11,773,704` |
+| `faster_whisper/` + `faster_whisper-1.2.1.dist-info/` | `1,501,922` |
+| **Total** | **`240,446,143`** |
+
+The other `1,811` B of the Python delta and the `212,849` B outside `resources/python/` (app code and tests changed in the same slice) were not attributed further. `scipy` was never in the Linux or Windows closure. On macOS it now ships only inside the MLX Parakeet runtime lock, not in the main bundle. macOS and Windows bundle sizes were not re-measured on this host.
+
 ---
 
 ### 1.3 Windows Direct NSIS & Store MSIX Staging

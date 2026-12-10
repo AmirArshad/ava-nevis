@@ -374,6 +374,22 @@ All smokes ran against `dist/mac-arm64/AvaNevis.app` in disposable `/tmp/avanevi
   - `verify-speakrs-packaging.js --packaged`, `verify:mac:packaged`, and `verify:mac:installer` all passed, confirming `codesign --verify --deep --strict`, `xcrun stapler validate` (`The validate action worked!`), and `spctl --assess` (`source=Notarized Developer ID`) on both `AvaNevis.app` and `AvaNevis-Setup-0.4.1.dmg`.
   - Artifacts uploaded: `avanevis-installer-macos`, `avanevis-installer-windows`, `avanevis-installer-linux`, `release-legal`.
 
+## Linux x86_64 Whisper Removal — `H-3` (`2026-12-10`)
+
+- **Base:** `release/0.5.0` with the H-3 changes on `6415605`; same CachyOS x86_64 host (RTX 4070 not used: CPU only).
+- **Build:**
+  - `npm run build:linux:dir` (`exit=0`) re-staged Python from scratch.
+  - `verify:linux:packaged -- --unpacked` passed (`exit=0`): `Bundled Parakeet base runtime verified: parakeet-onnx-linux-cpu-v1/f3132fb2… (59 files)`. No `faster_whisper`, `ctranslate2`, `mlx_whisper` or `av` is in the packaged site-packages.
+  - Bytes are in [V0_5_BUNDLE_AUDIT.md](V0_5_BUNDLE_AUDIT.md) §1.2 H.
+- **Packaged smoke:**
+  - **Setup.** `dist/linux-unpacked/avanevis` ran with an explicit disposable `--user-data-dir` and isolated `HOME`/`XDG_*` under the session scratch directory. It was driven over a local DevTools port. `setupTranscriptionEngine({ engine: 'parakeet' })` stood in for the Settings consent. It downloaded only model and VAD (`672,947,327` B), reached Ready in `11.7 s`, and wrote no runtime to userData.
+  - **Import.** The real `selectImportAudio` → `startImportAudio({ language: 'auto' })` IPC imported `tests/fixtures/speakrs-two-speaker-16k.wav`. Only the native file picker was replaced, through the main-process inspector, with the fixture path.
+  - **Result.** The import converted to Opus and transcribed in `2.3 s` from start to `completed`. The stored record has `transcriptionEngine: parakeet`, `cpu`/`int8`, `parakeet-onnx-linux-cpu-v1`, `language: en`, `detectedLanguage: en` and `languageSource: parakeet-v3-auto`, with a `Parakeet v3` Markdown header. `.captions.json` is `ready` with `5` word-precision cues. The text matches the L-5 CPU run ("Zyra", "10").
+  - **Cleanup.** The profile and downloaded model were deleted afterwards. `~/.config/avanevis` was not used.
+- **Whisper-era record (`tests/python/test_whisper_era_records.py`):** a stored v0.4 recording with a `faster-whisper` request/result, a `faster-whisper` caption sidecar, speaker names and tags. It still lists, opens, indexes and searches, and its captions validate. `meetings.json` bytes are unchanged.
+- **ONNX VAD qualification retargeted:** `scripts/qualify-onnx-vad.py` now measures the pinned Parakeet Silero VAD (`silero_vad.onnx`, SHA-256 `1a153a22…`), because faster-whisper's bundled VAD no longer ships. A local run of ORT `1.31.1` against `1.32.0` passed: probabilities and boundaries match, silence stays empty, and there are `9` speech segments. The `--check-network` strace check ran only in CI (no strace on this host). The Windows ETW wrapper was not run here.
+- **Still open:** Windows NSIS and macOS builds and their verify scripts for the H-3 package set; the hosted CI run of the retargeted VAD steps.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows:**

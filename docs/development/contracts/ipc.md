@@ -26,7 +26,7 @@ Not inferable from the tree, and the highest-risk surface in the repo. Renaming 
 | Service in `src/main/` | Channels |
 |---|---|
 | `recorder-service.js` | `run-recording-preflight`, `start-recording`, `stop-recording`, `cancel-recording`, `get-recording-state`, `get-recording-recovery-state`, `recover-recording`, `defer-recording-recovery` |
-| `transcription-service.js` | `get-transcription-engine-status`, `setup-transcription-engine`, `cancel-transcription-engine-setup`, `validate-transcription-engine`, `remove-transcription-engine`, `check-model-downloaded`, `download-model`, `cancel-download-model`, `transcribe-audio`, `transcribe-audio-with-speakers`, `diarize-transcript`, `retry-transcription`, `finalize-recording-transcription`, `cancel-pending-transcription`, `resume-pending-transcriptions`, `get-transcription-queue-state` |
+| `transcription-service.js` | `get-transcription-engine-status`, `setup-transcription-engine`, `cancel-transcription-engine-setup`, `validate-transcription-engine`, `remove-transcription-engine`, `diarize-transcript`, `retry-transcription`, `finalize-recording-transcription`, `cancel-pending-transcription`, `resume-pending-transcriptions`, `get-transcription-queue-state` |
 | `audio-import-service.js` | `select-import-audio`, `start-import-audio`, `cancel-import-audio`, `import-audio-progress` (event) |
 | `summary-service.js` | `generate-summary`, `cancel-summary-generation` |
 | `history-search-service.js` | `search-history`, `rebuild-history-index`, `get-history-index-status` |
@@ -91,9 +91,10 @@ while pending/failed or when detection returns no language), while Parakeet v3
 always detects the spoken language itself (`detectedLanguage`, `languageSource`)
 and UI copy never implies that choosing a language steers recognition. The
 renderer never sends an explicit Whisper retry selection (Retry uses the saved
-request under main's rule), and no longer calls the Whisper model channels
-(`check-model-downloaded`, `download-model`); those handlers and preload entries
-stay until H-3.
+request under main's rule). H-3 removed the Whisper channels
+(`check-model-downloaded`, `download-model`, `cancel-download-model`,
+`transcribe-audio`, `transcribe-audio-with-speakers`, and the
+`model-download-progress` push) from main, preload and the IPC snapshot.
 
 ### Speaker labels
 
