@@ -22,6 +22,11 @@ const BOUNDARY_POLICY = 'parakeet-boundaries-v1';
 const EXECUTION_PRECISION = 'float32';
 const EXECUTION_PRECISION_INT8 = 'int8';
 const SCHEMA_VERSION = 1;
+// Parakeet GPU runtime pins (H-5): the PyPI onnxruntime-gpu 1.32.0 x86_64 wheels
+// are the CUDA 13.0 build (libcudart.so.13 / cudart64_13.dll); cuDNN 9 for CUDA 13.
+const PARAKEET_CUDA_MAJOR = 13;
+const PARAKEET_ORT_GPU_VERSION = '1.32.0';
+const PARAKEET_CUDNN_VERSION = '9.28.1.4';
 
 const ADAPTERS = Object.freeze({
   WINDOWS_CUDA: 'parakeet-onnx-win-cuda-v1',
@@ -67,14 +72,14 @@ const MLX_MODEL_FILES = Object.freeze([
 const REQUIRED_WHEEL_HASHES = Object.freeze({
   [ADAPTERS.LINUX_CUDA]: Object.freeze({
     'onnx-asr': '5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a',
-    'onnxruntime-gpu': '1e8f75af5da07329d0c3a5006087f4051d8abd133b4be7c9bae8cdab7bea4c26',
-    'nvidia-cublas-cu12': 'e4f53a8ca8c5d6e8c492d0d0a3d565ecb59a751b19cfdaa4f6da0ab2104c1702',
-    'nvidia-cudnn-cu12': 'ce8603d4ea88d134be5a92c5e0833d513bea1ce0ee4bbc5d649fcb8718d51cbf',
-    'nvidia-cuda-runtime-cu12': '25bba2dfb01d48a9b59ca474a1ac43c6ebf7011f1b0b8cc44f54eb6ac48a96c3',
-    'nvidia-cuda-nvrtc-cu12': '210cf05005a447e29214e9ce50851e83fc5f4358df8b453155d5e1918094dcb4',
-    'nvidia-cufft-cu12': 'c67884f2a7d276b4b80eb56a79322a95df592ae5e765cf1243693365ccab4e28',
-    'nvidia-curand-cu12': '49b274db4780d421bd2ccd362e1415c13887c53c214f0d4b761752b8f9f6aa1e',
-    'nvidia-nvjitlink-cu12': 'e3f1171dbdc83c5932a45f0f4c99180a70de9bd2718c1ab77d14104f6d7147f9',
+    'onnxruntime-gpu': 'd3cec70e7a7dcfb085e0e6458210211541a33ffbf89c6a6e4e3d6adf7262cd6d',
+    'nvidia-cublas': 'dcc6d63884c53d07e267ce7e6feac17b2538cebaafec5db865736c3e28e4dc84',
+    'nvidia-cuda-nvrtc': '86b4d68058807988b7d9af5b44917a0601e9c337f35ccd657bfb3c759ff8d8bc',
+    'nvidia-cuda-runtime': 'df2b79a8852f10d1fef8c848489c49eebb5754051bf870202a862831412b179d',
+    'nvidia-cudnn-cu13': 'a54f205b1db1f2895d99f398754db1369816f0569dd459731f925635cf7b65ec',
+    'nvidia-cufft': 'b8be26837a5abad2b5b74f3e92dd29f622a42934b355be0961a48712cbba23ad',
+    'nvidia-curand': '22bb226a857e5888fe6b54ae465fc4371296bcff13a35f79e19691bcf454f529',
+    'nvidia-nvjitlink': '280d7cb9649704145f074b8dbde500de04ce02d0872e066e20a83c17bcaa93eb',
     numpy: '824025655df929268bfe6b47ed91a00d14209a6f760847cf150be446829e1ce4',
     protobuf: '89f23aa53c24553a2416fd4fd1ec06f74fa42b14b546d8883128813f775bbfd2',
     flatbuffers: '7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4',
@@ -85,8 +90,14 @@ const REQUIRED_WHEEL_HASHES = Object.freeze({
     mpmath: 'a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c',
   }),
   [ADAPTERS.WINDOWS_CUDA]: Object.freeze({
-    'onnxruntime-gpu': '7f1b3f49e5e126b99e23ec86b4203db41c2a911f6165f7624f2bc8267aaca767',
-    'nvidia-cudnn-cu12': '010abb90f513fc6e2b6e9278d56f594b87922fff80737434ab415da609db8311',
+    'onnxruntime-gpu': '9e7b6b5772c5cd99be9c47dace5f0b2faf4608f6ab638cdc0bccc096405baaee',
+    'nvidia-cublas': 'c310b749eea855b88fafb906de08d6819b87216c6711640771764fea5dcd8546',
+    'nvidia-cuda-nvrtc': 'e8e6c10b251385707ae3abd7b4ee118de6736fd7678d0f0f4eab4d759f679c21',
+    'nvidia-cuda-runtime': 'f225d3fa5ea6bfbb58fc4979ef72375cbe661d9107f0d8a4ff22cc151525e4a9',
+    'nvidia-cudnn-cu13': '73d874c6bd8a1c75ca040228f77c4e163efe9bab3b65bd85914e2b7334ac68ee',
+    'nvidia-cufft': '78e7585159ecf37d73af1ce43a5dea7fd3360e1af71cde08f070c07966a336bc',
+    'nvidia-curand': 'f6a02a70f5b9715235df31a164a4bf3237a45be1600a5f435f5e4a0d8682eb22',
+    'nvidia-nvjitlink': '4465d4e8f2212118220b580c82523c5654f93a62906bd51d29d79bdfc12376c1',
   }),
   [ADAPTERS.WINDOWS_CPU]: Object.freeze({
     'onnx-asr': '5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a',
@@ -202,6 +213,11 @@ function assertNoSharedCudnn(wheel) {
   if (managed && wheel.sha256 === managed.sha256) {
     throw lockFailure('LOCK_SHARED_CUDNN', 'Parakeet must not reuse the managed CUDA 12 cuDNN wheel hash.');
   }
+  // The Linux managed CUDA 12 tree (Speaker ID, Summaries & Chat) stays CUDA 12
+  // until H-6/H-7; Parakeet's CUDA 13 runtime must never borrow its wheels.
+  if ((LINUX_CUDA12_RUNTIME_CATALOG.wheels || []).some((item) => item.sha256 === wheel.sha256)) {
+    throw lockFailure('LOCK_SHARED_CUDNN', 'Parakeet must not reuse a managed CUDA 12 tree wheel.');
+  }
   if (String(wheel.url || '').includes(MANAGED_CUDA12_ROOT)) {
     throw lockFailure('LOCK_SHARED_CUDNN', 'Parakeet wheel URL must not point at the managed CUDA 12 tree.');
   }
@@ -217,8 +233,9 @@ function assertWheelClosed(wheel, adapterId) {
   if (!fileName.endsWith('.whl') || fileName.endsWith('.tar.gz') || fileName.endsWith('.zip')) {
     throw lockFailure('LOCK_SDIST', `Parakeet lock refuses non-wheel artifact ${fileName || packageName}.`);
   }
-  if (/cu13|cuda[-_]?13|cudnn[-_]?cu13/.test(identity)) {
-    throw lockFailure('LOCK_CUDA13', `Parakeet lock refuses CUDA 13 artifact ${fileName || packageName}.`);
+  // Decision C1: no CUDA 12 path remains for anything the user installs.
+  if (/cu12|cuda[-_]?12|cudnn[-_]?cu12/.test(identity)) {
+    throw lockFailure('LOCK_CUDA12', `Parakeet lock refuses CUDA 12 artifact ${fileName || packageName}.`);
   }
   for (const marker of SPEAKRS_ORT_MARKERS) {
     if (identity.includes(marker)) {
@@ -249,11 +266,11 @@ function assertWheelClosed(wheel, adapterId) {
       throw lockFailure('LOCK_MISSING_HASH', `Parakeet extracted file is missing a hash: ${member}.`);
     }
   }
-  if (packageName === 'nvidia-cudnn-cu12' && wheel.version !== '9.26.0.51') {
-    throw lockFailure('LOCK_SHARED_CUDNN', 'Parakeet cuDNN must be the isolated 9.26.0.51 pin.');
+  if (packageName === 'nvidia-cudnn-cu13' && wheel.version !== PARAKEET_CUDNN_VERSION) {
+    throw lockFailure('LOCK_CUDNN', `Parakeet cuDNN must be the isolated ${PARAKEET_CUDNN_VERSION} pin.`);
   }
-  if (packageName === 'onnxruntime-gpu' && wheel.version !== '1.23.2') {
-    throw lockFailure('LOCK_ORT', 'Parakeet ONNX Runtime GPU must stay pinned to 1.23.2.');
+  if (packageName === 'onnxruntime-gpu' && wheel.version !== PARAKEET_ORT_GPU_VERSION) {
+    throw lockFailure('LOCK_ORT', `Parakeet ONNX Runtime GPU must stay pinned to ${PARAKEET_ORT_GPU_VERSION}.`);
   }
   assertNoSharedCudnn(wheel);
   const required = REQUIRED_WHEEL_HASHES[adapterId] && REQUIRED_WHEEL_HASHES[adapterId][packageName];
@@ -387,6 +404,9 @@ function assertParakeetLockIntegrity(lock) {
     if (!filesMatch(lock.model.files, MLX_MODEL_FILES)) {
       throw lockFailure('LOCK_REVISION', 'macOS Parakeet model files do not match the pinned MLX tree.');
     }
+    if (lock.wheels.some((wheel) => /^nvidia-|^onnxruntime-gpu$/.test(String(wheel.packageName || '').toLowerCase()))) {
+      throw lockFailure('LOCK_TARGET', 'macOS Parakeet lock must not include GPU/NVIDIA wheels.');
+    }
     for (const packageName of ['mlx', 'mlx-metal']) {
       const wheel = lock.wheels.find((item) => item.packageName === packageName);
       if (!wheel || !wheel.fileName.includes('macosx_14_0_arm64')) {
@@ -437,8 +457,8 @@ function assertParakeetLockIntegrity(lock) {
       throw lockFailure('LOCK_WHEEL_INCOMPLETE', 'CPU Parakeet lock must pin only onnx-asr 0.12.0.');
     }
   } else {
-    if (lock.device !== 'cuda' || lock.cudaMajor !== 12 || lock.executionPrecision !== 'float32') {
-      throw lockFailure('LOCK_TARGET', 'ONNX Parakeet locks must target CUDA 12 float32.');
+    if (lock.device !== 'cuda' || lock.cudaMajor !== PARAKEET_CUDA_MAJOR || lock.executionPrecision !== 'float32') {
+      throw lockFailure('LOCK_TARGET', `ONNX Parakeet locks must target CUDA ${PARAKEET_CUDA_MAJOR} float32.`);
     }
     if (!lock.model || lock.model.repository !== ONNX_MODEL_REPOSITORY || lock.model.revision !== ONNX_MODEL_REVISION) {
       throw lockFailure('LOCK_REVISION', 'ONNX Parakeet model revision is not the pinned community tree.');
@@ -639,6 +659,9 @@ module.exports = {
   TARGETS,
   VAD_REVISION,
   MANAGED_CUDA12_ROOT,
+  PARAKEET_CUDA_MAJOR,
+  PARAKEET_CUDNN_VERSION,
+  PARAKEET_ORT_GPU_VERSION,
   assertParakeetLockIntegrity,
   assertWheelTargetCompatible,
   canonicalLockDigest,

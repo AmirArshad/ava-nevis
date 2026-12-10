@@ -5,7 +5,7 @@
   "arch": "x64",
   "python": "3.13",
   "device": "cuda",
-  "cudaMajor": 12,
+  "cudaMajor": 13,
   "executionPrecision": "float32",
   "decoding": null,
   "attention": null,
@@ -5447,685 +5447,660 @@
       ]
     },
     {
-      "packageName": "nvidia-cublas-cu12",
-      "version": "12.9.2.10",
-      "fileName": "nvidia_cublas_cu12-12.9.2.10-py3-none-manylinux_2_27_x86_64.whl",
-      "url": "https://files.pythonhosted.org/packages/cb/c0/0a517bfe63ccd3b92eb254d264e28fca3c7cab75d07daea315250fb1bf73/nvidia_cublas_cu12-12.9.2.10-py3-none-manylinux_2_27_x86_64.whl",
-      "sizeBytes": 581240110,
-      "sha256": "e4f53a8ca8c5d6e8c492d0d0a3d565ecb59a751b19cfdaa4f6da0ab2104c1702",
+      "packageName": "nvidia-cublas",
+      "version": "13.10.0.20",
+      "fileName": "nvidia_cublas-13.10.0.20-py3-none-manylinux1_x86_64.manylinux_2_5_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/b4/12/16628161ed8c109c8c73b38167df50cbc630a8a6e6548e2534d461526c3c/nvidia_cublas-13.10.0.20-py3-none-manylinux1_x86_64.manylinux_2_5_x86_64.whl",
+      "sizeBytes": 444289903,
+      "sha256": "dcc6d63884c53d07e267ce7e6feac17b2538cebaafec5db865736c3e28e4dc84",
       "license": "LicenseRef-NVIDIA-Proprietary",
       "extractedFiles": [
         {
-          "path": "nvidia/cublas/include/cublas.h",
-          "sizeBytes": 41246,
-          "sha256": "6b494bab2fa4e3b36ec320e3bae782dd6d0ca5cf74f0c4d4ee8e6c309a84fb5c"
+          "path": "nvidia/cu13/include/cublas.h",
+          "sizeBytes": 41196,
+          "sha256": "398782f64b27abe14e23b1901909d4cc5c7107ff787d9fa53420d8f31541f9c1"
         },
         {
-          "path": "nvidia/cublas/include/cublasLt.h",
-          "sizeBytes": 104268,
-          "sha256": "668ffbafe6511d692887201fd632e8b63c74281196621eef5769ba7cb33b4c5a"
+          "path": "nvidia/cu13/include/cublasLt.h",
+          "sizeBytes": 121461,
+          "sha256": "95268583832b0da6daaa7a7fb2c4d6c560d15e5fe5ea77f3f4ff715125452ab4"
         },
         {
-          "path": "nvidia/cublas/include/cublasXt.h",
+          "path": "nvidia/cu13/include/cublasXt.h",
           "sizeBytes": 37380,
           "sha256": "096f5dc976064945b5c045eb555ca153a3b104ad4f52f32861d5469504fb2fd0"
         },
         {
-          "path": "nvidia/cublas/include/cublas_api.h",
-          "sizeBytes": 375692,
-          "sha256": "fe7c5837b29f5bf0364a89a8bb5f6df3405db8abfa3427a2a29516e6dc213e75"
+          "path": "nvidia/cu13/include/cublas_api.h",
+          "sizeBytes": 331799,
+          "sha256": "1c98178eae8101e2e8d8d34c9a1c21aa1907d6f51de2e4de12086f34c3ad6c51"
         },
         {
-          "path": "nvidia/cublas/include/cublas_v2.h",
-          "sizeBytes": 15460,
-          "sha256": "ab131d0798dbf7b96e11fc3ad4b10007e5a5afc03d0cb06f3b8ad1ca90c234ac"
+          "path": "nvidia/cu13/include/cublas_v2.h",
+          "sizeBytes": 15399,
+          "sha256": "78514be9bda58bf84a21eb35a8d31b6744562a62beab78757ce22eae7c6f1b26"
         },
         {
-          "path": "nvidia/cublas/include/nvblas.h",
+          "path": "nvidia/cu13/include/nvblas.h",
           "sizeBytes": 23341,
           "sha256": "75708b47eda8522245ccbb03b4800ad3d9b8d9cb781b41d6758cc152e0cf5e97"
         },
         {
-          "path": "nvidia/cublas/lib/libcublas.so.12",
-          "sizeBytes": 105140976,
-          "sha256": "5757ab5839fb4f203ca47ecb336110d10f4a5606b1e097f195fbca89774569e2"
+          "path": "nvidia/cu13/lib/libcublas.so.13",
+          "sizeBytes": 57282152,
+          "sha256": "863f349b5352363c66079090d43d9d56ad3d676373ecac18418fd4fb2d0579d1"
         },
         {
-          "path": "nvidia/cublas/lib/libcublasLt.so.12",
-          "sizeBytes": 749210000,
-          "sha256": "2c9006a75c74b3bea2dc7ae2ec38ab038b0e45ea02cb4b717a915e8a5796acb1"
+          "path": "nvidia/cu13/lib/libcublasLt.so.13",
+          "sizeBytes": 551653208,
+          "sha256": "b58e18ab4a6adc9bf4833d5cfe28db688e675fd6021db7eaf5da78d23f95d2de"
         },
         {
-          "path": "nvidia/cublas/lib/libnvblas.so.12",
-          "sizeBytes": 753824,
-          "sha256": "188c9ff9a2814220ef99ae8d2ebc2b77614c1e5fb527f93bae66d011ad518fc8"
+          "path": "nvidia/cu13/lib/libnvblas.so.13",
+          "sizeBytes": 749616,
+          "sha256": "26fbd630a6554f0321a4575837276c00926b84e144dabcdadc1588fb99bcd4e0"
         },
         {
-          "path": "nvidia_cublas_cu12-12.9.2.10.dist-info/METADATA",
-          "sizeBytes": 1830,
-          "sha256": "e16eb06ed054ecf152abcf5219b73fa3c708a0d9f7fa0e4a68ee95c0c19c32de"
+          "path": "nvidia_cublas-13.10.0.20.dist-info/METADATA",
+          "sizeBytes": 1821,
+          "sha256": "058509fb1104daf31bb17298b097f913ba9b90a8a61ac0231e97503beb9fb310"
         },
         {
-          "path": "nvidia_cublas_cu12-12.9.2.10.dist-info/RECORD",
-          "sizeBytes": 1300,
-          "sha256": "660ed90a24412e1eebe489d0585091ac2219abb3b60d0264372ee5bdf94feccf"
+          "path": "nvidia_cublas-13.10.0.20.dist-info/RECORD",
+          "sizeBytes": 1261,
+          "sha256": "be878bf8a76eb1e4254d46d81c3f0b73f7aa093a5956616960bed8854850185b"
         },
         {
-          "path": "nvidia_cublas_cu12-12.9.2.10.dist-info/WHEEL",
-          "sizeBytes": 109,
-          "sha256": "2b2769309025a22a45d918850122b19142e957ad6e9957e81a70367b7613f522"
+          "path": "nvidia_cublas-13.10.0.20.dist-info/WHEEL",
+          "sizeBytes": 140,
+          "sha256": "9753b0776707a43e43236292bf9b2baa7b6599c7ad9b0bc1a10e6227b256f1a4"
         },
         {
-          "path": "nvidia_cublas_cu12-12.9.2.10.dist-info/licenses/License.txt",
+          "path": "nvidia_cublas-13.10.0.20.dist-info/licenses/License.txt",
           "sizeBytes": 59262,
           "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd"
         },
         {
-          "path": "nvidia_cublas_cu12-12.9.2.10.dist-info/top_level.txt",
+          "path": "nvidia_cublas-13.10.0.20.dist-info/top_level.txt",
           "sizeBytes": 7,
           "sha256": "7d3900b6216e2f5ea752b07dcad0c3b69cadcf6b7407836f6139d1cf00213b5e"
         }
       ]
     },
     {
-      "packageName": "nvidia-cuda-nvrtc-cu12",
-      "version": "12.9.86",
-      "fileName": "nvidia_cuda_nvrtc_cu12-12.9.86-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
-      "url": "https://files.pythonhosted.org/packages/b8/85/e4af82cc9202023862090bfca4ea827d533329e925c758f0cde964cb54b7/nvidia_cuda_nvrtc_cu12-12.9.86-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
-      "sizeBytes": 89568129,
-      "sha256": "210cf05005a447e29214e9ce50851e83fc5f4358df8b453155d5e1918094dcb4",
+      "packageName": "nvidia-cuda-nvrtc",
+      "version": "13.5.37",
+      "fileName": "nvidia_cuda_nvrtc-13.5.37-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/a9/54/db4e7f650746265f61c05cf1f8f556dd8c6739b58c823fbc9a7d6fda3247/nvidia_cuda_nvrtc-13.5.37-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+      "sizeBytes": 58185930,
+      "sha256": "86b4d68058807988b7d9af5b44917a0601e9c337f35ccd657bfb3c759ff8d8bc",
       "license": "LicenseRef-NVIDIA-Proprietary",
       "extractedFiles": [
         {
-          "path": "nvidia/cuda_nvrtc/include/nvrtc.h",
-          "sizeBytes": 46319,
-          "sha256": "8bb76fd77dd057d36576d6e91123412b3c44d5bba355d1e4f298906b193ea1be"
+          "path": "nvidia/cu13/include/nvrtc.h",
+          "sizeBytes": 57603,
+          "sha256": "d70ac3bc5a2e07adbf7ce8ab64d4b5217c5818d600502a703b03b1858e339b72"
         },
         {
-          "path": "nvidia/cuda_nvrtc/lib/libnvrtc-builtins.alt.so.12.9",
-          "sizeBytes": 7169992,
-          "sha256": "5246bbfb25da49f7107b6a3ae9bb337fb45bce0178f97a431ce8a88113b2283c"
+          "path": "nvidia/cu13/lib/libnvrtc-builtins.so.13.5",
+          "sizeBytes": 7268296,
+          "sha256": "6cecb2fd3e562bab1cb1c6e192f8f828157683c8febb22a00e178f9faf4e7f6a"
         },
         {
-          "path": "nvidia/cuda_nvrtc/lib/libnvrtc-builtins.so.12.9",
-          "sizeBytes": 7202760,
-          "sha256": "6507cf33450cfb22970c2c1e7aa8e7c0a33e39d864720277b05f61a92791e2e8"
+          "path": "nvidia/cu13/lib/libnvrtc.so.13",
+          "sizeBytes": 141163664,
+          "sha256": "98a317ff5d2176dee5a04235c6663f8d553d5ed95b3104cbf7fb198cbf76a10d"
         },
         {
-          "path": "nvidia/cuda_nvrtc/lib/libnvrtc.alt.so.12",
-          "sizeBytes": 106723760,
-          "sha256": "0da838ec1266d7d12409927a8b5f00aecea29bf97b359f4462877bf6ecb5997e"
+          "path": "nvidia_cuda_nvrtc-13.5.37.dist-info/METADATA",
+          "sizeBytes": 1764,
+          "sha256": "06b78e5f39dac8b9666ea3dcf1142019d0dc0d0a687ac1ce3ff989a57c1fa3a5"
         },
         {
-          "path": "nvidia/cuda_nvrtc/lib/libnvrtc.so.12",
-          "sizeBytes": 106244480,
-          "sha256": "7c67c6b51ea0e0279634cebd676ff7efda1674806444520c84430ad5c35fe625"
+          "path": "nvidia_cuda_nvrtc-13.5.37.dist-info/RECORD",
+          "sizeBytes": 738,
+          "sha256": "205cdf5c56c550eb1917b4c7535cf04b9c7431e7f52b9260b8356b473ae0082d"
         },
         {
-          "path": "nvidia_cuda_nvrtc_cu12-12.9.86.dist-info/METADATA",
-          "sizeBytes": 1708,
-          "sha256": "2db271b84ab76428cbe8c147c861571d19cc0ee212114a1ca111c0b2678c072a"
-        },
-        {
-          "path": "nvidia_cuda_nvrtc_cu12-12.9.86.dist-info/RECORD",
-          "sizeBytes": 994,
-          "sha256": "8e4e747451dd5fb2779e79735e3223a468839818a9e2cbc94951ef9302d86b18"
-        },
-        {
-          "path": "nvidia_cuda_nvrtc_cu12-12.9.86.dist-info/WHEEL",
+          "path": "nvidia_cuda_nvrtc-13.5.37.dist-info/WHEEL",
           "sizeBytes": 144,
-          "sha256": "361d84bf9908f802444606f434579ed73ac2882841aaaee8174e52fa9ec62ea9"
+          "sha256": "7fcceee2d6dce2f4ec458ca66c53ba22fa39d15a055d1ecea9661199330b9287"
         },
         {
-          "path": "nvidia_cuda_nvrtc_cu12-12.9.86.dist-info/licenses/License.txt",
+          "path": "nvidia_cuda_nvrtc-13.5.37.dist-info/licenses/License.txt",
           "sizeBytes": 59262,
           "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd"
         },
         {
-          "path": "nvidia_cuda_nvrtc_cu12-12.9.86.dist-info/top_level.txt",
+          "path": "nvidia_cuda_nvrtc-13.5.37.dist-info/top_level.txt",
           "sizeBytes": 7,
           "sha256": "7d3900b6216e2f5ea752b07dcad0c3b69cadcf6b7407836f6139d1cf00213b5e"
         }
       ]
     },
     {
-      "packageName": "nvidia-cuda-runtime-cu12",
-      "version": "12.9.79",
-      "fileName": "nvidia_cuda_runtime_cu12-12.9.79-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-      "url": "https://files.pythonhosted.org/packages/bc/46/a92db19b8309581092a3add7e6fceb4c301a3fd233969856a8cbf042cd3c/nvidia_cuda_runtime_cu12-12.9.79-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-      "sizeBytes": 3493179,
-      "sha256": "25bba2dfb01d48a9b59ca474a1ac43c6ebf7011f1b0b8cc44f54eb6ac48a96c3",
+      "packageName": "nvidia-cuda-runtime",
+      "version": "13.5.37",
+      "fileName": "nvidia_cuda_runtime-13.5.37-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/0b/7c/14b8f5518f8951e9dca57ea80f44f8ea8bcc8671812e6cc38009f3205e57/nvidia_cuda_runtime-13.5.37-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "sizeBytes": 2504024,
+      "sha256": "df2b79a8852f10d1fef8c848489c49eebb5754051bf870202a862831412b179d",
       "license": "LicenseRef-NVIDIA-Proprietary",
       "extractedFiles": [
         {
-          "path": "nvidia/cuda_runtime/include/builtin_types.h",
+          "path": "nvidia/cu13/include/builtin_types.h",
           "sizeBytes": 3150,
           "sha256": "2714fd55fdaadac9f14c138bf400b33666334d60023b654e554bb529d16deff8"
         },
         {
-          "path": "nvidia/cuda_runtime/include/channel_descriptor.h",
-          "sizeBytes": 21846,
-          "sha256": "a192033b591d7b13dbf6396d531d40b17005927bd158002bd78e7af76e4faa28"
+          "path": "nvidia/cu13/include/channel_descriptor.h",
+          "sizeBytes": 26858,
+          "sha256": "b78717961fe4aa0c3529fd5e6260331746249bd59b5fad1eebfdc7bc12ba9d1a"
         },
         {
-          "path": "nvidia/cuda_runtime/include/common_functions.h",
+          "path": "nvidia/cu13/include/common_functions.h",
           "sizeBytes": 3410,
           "sha256": "db62d365155c3d9cc41fa30975aee734c0af3202234937b438a47bb04423ea47"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups.h",
-          "sizeBytes": 60684,
-          "sha256": "cb6705c5ae9efac684140f5a5b6d99b93c22d30b9dede107abb5cddefdf42d3d"
+          "path": "nvidia/cu13/include/cooperative_groups.h",
+          "sizeBytes": 55405,
+          "sha256": "64f650713034bfb355c12c5d64ce12efbd03a01efcfd67a76f2e2c8fa37376da"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/details/async.h",
+          "path": "nvidia/cu13/include/cooperative_groups/details/async.h",
           "sizeBytes": 19122,
           "sha256": "c6c1070993f79ee118de5da9f12536775db6e97897ba652f0cffc6ca1f0f7556"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/details/coalesced_reduce.h",
+          "path": "nvidia/cu13/include/cooperative_groups/details/coalesced_reduce.h",
           "sizeBytes": 4257,
           "sha256": "a41420158ee2eb857ced73404e0d5410840754d60e22d42d1e34b9078ca7f297"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/details/coalesced_scan.h",
+          "path": "nvidia/cu13/include/cooperative_groups/details/coalesced_scan.h",
           "sizeBytes": 7314,
           "sha256": "0df66fe5de56d1726ffad655860ac87632e3b3a682c7fbb4a32d650c8a63a354"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/details/driver_abi.h",
+          "path": "nvidia/cu13/include/cooperative_groups/details/driver_abi.h",
           "sizeBytes": 3964,
           "sha256": "bfe6546f852018a264e8d4765825870f7c7fe36cbeb68808d6eac59fbd068be8"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/details/functional.h",
+          "path": "nvidia/cu13/include/cooperative_groups/details/functional.h",
           "sizeBytes": 8905,
           "sha256": "d8157c8bc062773d24831b989090806f0171388651cb31e01be73fad52a14737"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/details/helpers.h",
-          "sizeBytes": 26476,
-          "sha256": "2bd8efc675dce7ee85ba6d4a1b811028926b559e018473920096d9478b832f47"
+          "path": "nvidia/cu13/include/cooperative_groups/details/helpers.h",
+          "sizeBytes": 22242,
+          "sha256": "063f2d5718bfd6d741949e65fb7a08044919a81f73675ca875acf8cf3890466a"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/details/info.h",
+          "path": "nvidia/cu13/include/cooperative_groups/details/info.h",
           "sizeBytes": 12465,
           "sha256": "14eae9dcbb6de0f71b2b67c0339517f63b2c159b63fcba954a1ccb15c2a249a6"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/details/invoke.h",
-          "sizeBytes": 8616,
-          "sha256": "3acab72beb59b971d508c409ef4f0f8cfa3e0703218e18c0a4ee1bd1360b1498"
+          "path": "nvidia/cu13/include/cooperative_groups/details/invoke.h",
+          "sizeBytes": 11463,
+          "sha256": "05c1c1291c46f51ecbb744ba722e644542c28647b0dc82242cd3fe31c1d666e8"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/details/memory.h",
+          "path": "nvidia/cu13/include/cooperative_groups/details/memory.h",
           "sizeBytes": 5606,
           "sha256": "8444b749f817201b23d8c16b0bf33908e5e53a2ad206eba13cc0099d6a08f76c"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/details/partitioning.h",
+          "path": "nvidia/cu13/include/cooperative_groups/details/partitioning.h",
           "sizeBytes": 7153,
           "sha256": "010cfe4e17aa5f7a27a97d91988522a73614541dbbdf384b947270fe45fd0f65"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/details/reduce.h",
+          "path": "nvidia/cu13/include/cooperative_groups/details/reduce.h",
           "sizeBytes": 23296,
           "sha256": "323a8c0f04f44f2599938256705dd61f0f31b7032aca2cc0e02df3cbb7fc79ed"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/details/scan.h",
+          "path": "nvidia/cu13/include/cooperative_groups/details/scan.h",
           "sizeBytes": 17166,
           "sha256": "f93b706f601f10463fb6c9aa2634767688e43e9a11c77f3b4a8ab182f7dd06d4"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/details/sync.h",
-          "sizeBytes": 10795,
-          "sha256": "11de0af50acf662e3775d4aa670bf55fc346fc24ec5d4a304909dda14bfcd8b5"
+          "path": "nvidia/cu13/include/cooperative_groups/details/sync.h",
+          "sizeBytes": 11976,
+          "sha256": "a87015022bfa70d4ff0343b23518f2e1e3dd00051ce40b8a2dcd4185b274ca70"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/memcpy_async.h",
+          "path": "nvidia/cu13/include/cooperative_groups/memcpy_async.h",
           "sizeBytes": 2960,
           "sha256": "7ab3881ee39b75fc5184159fad7137c2c645e01d8652eab0cd0aec3f028fa5b8"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/reduce.h",
+          "path": "nvidia/cu13/include/cooperative_groups/reduce.h",
           "sizeBytes": 2949,
           "sha256": "0748600e4a8cfbab9ea934e06f76f7e00d111f8bc6cfc9817f97b68d3d5d275a"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cooperative_groups/scan.h",
+          "path": "nvidia/cu13/include/cooperative_groups/scan.h",
           "sizeBytes": 2940,
           "sha256": "d8453a4f97163707ed9b607b162715df53e88e823ad72a397c75c6458906938d"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuComplex.h",
+          "path": "nvidia/cu13/include/cuComplex.h",
           "sizeBytes": 12186,
           "sha256": "5a9720a5a88f854fe8f6c4cf31c353119bb25c321cf31deccf8754592ced2f68"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda.h",
-          "sizeBytes": 1168299,
-          "sha256": "fda3285d055a9f05e40cd76352f9f073d0ab45d42fb5bb0db4bb33b0df506d28"
+          "path": "nvidia/cu13/include/cuda.h",
+          "sizeBytes": 1304745,
+          "sha256": "f4250132eae986e244c693f562f81bdaa919c378665228bece23182da33a39b0"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cudaEGL.h",
+          "path": "nvidia/cu13/include/cudaEGL.h",
           "sizeBytes": 39955,
           "sha256": "8abb9953dc52180709dbd3845f82bf528d68e0d18ff61820bf67e239939f0d0a"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cudaEGLTypedefs.h",
-          "sizeBytes": 5645,
-          "sha256": "c45fc500dd4a6abf68c8727770253b8f3b53a715fc5b29698ae6326291861de9"
+          "path": "nvidia/cu13/include/cudaEGLTypedefs.h",
+          "sizeBytes": 4559,
+          "sha256": "cda48bba4355ea6216914cdb11c37cbaa5d481de7797f177e80d810a892fc762"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cudaGL.h",
+          "path": "nvidia/cu13/include/cudaGL.h",
           "sizeBytes": 22501,
           "sha256": "80c4f51cf19afac8ae8e2d2002c298af85f8e4b736f472a0942fedb4d486c943"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cudaGLTypedefs.h",
-          "sizeBytes": 6576,
-          "sha256": "742969408f8bb97805f6b3d206c8fb3a4220f20fdf5c38d3d212d94bc4c6a4e8"
+          "path": "nvidia/cu13/include/cudaGLTypedefs.h",
+          "sizeBytes": 5586,
+          "sha256": "518428c1b39f04f6176aa8497d7111bc9403922c0604d158f14515323820d978"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cudaProfilerTypedefs.h",
-          "sizeBytes": 3297,
-          "sha256": "1766962c82affc084d6f134e69955c46cc4887492eb1c9d5f143165b19010256"
+          "path": "nvidia/cu13/include/cudaProfilerTypedefs.h",
+          "sizeBytes": 3039,
+          "sha256": "c742524d5819763cb9501a98557b4b11afdd8b182067a6a89861950e34addeba"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cudaTypedefs.h",
-          "sizeBytes": 116079,
-          "sha256": "52969c2b6053aa1645dd0cc1e786de4bc20eee962dab32503a9e8f1013fb31e1"
+          "path": "nvidia/cu13/include/cudaTypedefs.h",
+          "sizeBytes": 93642,
+          "sha256": "0becf4355b73b40411f4aefc87b4dc77f327da7a947b09b31063043169d16fc3"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cudaVDPAU.h",
+          "path": "nvidia/cu13/include/cudaVDPAU.h",
           "sizeBytes": 12694,
           "sha256": "369ecd7365a36b3fbe864a5b856e9ff5a6a9afe35b70f0c0824a2dd2c25eadca"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cudaVDPAUTypedefs.h",
-          "sizeBytes": 4144,
-          "sha256": "c33f27c8e51dc0cf661fd24edd0656f80f5dcb1b7e22e7d25fb9e08125e908db"
+          "path": "nvidia/cu13/include/cudaVDPAUTypedefs.h",
+          "sizeBytes": 3756,
+          "sha256": "fca57202b1cda51246be6dd3d62b4576672d0d30e3fb600a5b10c6bab4d3d252"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_awbarrier.h",
+          "path": "nvidia/cu13/include/cuda_awbarrier.h",
           "sizeBytes": 9340,
           "sha256": "dd91fe6655ce0e14a2c1263daea4a78bf110c22db940c1cfe939becce7710701"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_awbarrier_helpers.h",
+          "path": "nvidia/cu13/include/cuda_awbarrier_helpers.h",
           "sizeBytes": 12489,
           "sha256": "382b240adb396c22a5fd12817bd33be3329222c56978f9f8e12fda269d6d1571"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_awbarrier_primitives.h",
+          "path": "nvidia/cu13/include/cuda_awbarrier_primitives.h",
           "sizeBytes": 4699,
           "sha256": "9f9fff1358d8603865807f9fdeef0c423b73e7b519eefe55b2184cc9ed5e89c3"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_bf16.h",
-          "sizeBytes": 204518,
-          "sha256": "565d09e6777e3ad62e551a437cb8cd1ce8e2a178281acabc462087d1b4654e6c"
+          "path": "nvidia/cu13/include/cuda_bf16.h",
+          "sizeBytes": 210150,
+          "sha256": "a8fc49c08e74c10a72a06a44f907d1a9f6131bc1b6931624e3c26fc0fa5201e2"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_bf16.hpp",
-          "sizeBytes": 136552,
-          "sha256": "78904455bdfe8b3d55969b6d140e099e123bad2cddfc23d7cd96a0d3f1d13f8b"
+          "path": "nvidia/cu13/include/cuda_bf16.hpp",
+          "sizeBytes": 137981,
+          "sha256": "b499390ae517f53aa17ecd148cf01ee434e85b6dd811a2311364da903e5f466f"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_device_runtime_api.h",
-          "sizeBytes": 46991,
-          "sha256": "c5a8f03766272be3c7801b8c8ffc4b9c5411e7fb0d85d7b2c713cb5cc170b021"
+          "path": "nvidia/cu13/include/cuda_device_runtime_api.h",
+          "sizeBytes": 49286,
+          "sha256": "0a159d4210c02213df336c8582700b617d6d298a7d74d9eb16c561bc5f4e9b7c"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_egl_interop.h",
+          "path": "nvidia/cu13/include/cuda_egl_interop.h",
           "sizeBytes": 37509,
           "sha256": "6b058104462f50533b01444da7698d0fc1fbff990640b46cc11bde5d8072fb7b"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_fp16.h",
-          "sizeBytes": 206859,
-          "sha256": "75c55c11dda25cc4807266b7bb155a149cc22a6ede8a6c2594c1d268897dcb24"
+          "path": "nvidia/cu13/include/cuda_fp16.h",
+          "sizeBytes": 212454,
+          "sha256": "b0d4c4df187dcdfaf4dcb5de214c6b4577af08533ca5694e21d7fb1781bd7ee3"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_fp16.hpp",
-          "sizeBytes": 120941,
-          "sha256": "fde30e47cde30421a3513a2cf90c6d612e4f95a98dbf7a8e415ce3910f7f3d21"
+          "path": "nvidia/cu13/include/cuda_fp16.hpp",
+          "sizeBytes": 122321,
+          "sha256": "547c952293bb2144546fe2689b787f20ee5c7d8b380116cba3292200903a2ad6"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_fp4.h",
-          "sizeBytes": 13823,
-          "sha256": "a531107f9acb7e2694fd43178279ec4b5dcd1f91fd16d1e075e88db96fcd9076"
+          "path": "nvidia/cu13/include/cuda_fp4.h",
+          "sizeBytes": 15294,
+          "sha256": "b84383af86ff9a3eba1e231cea603004b459be287ee4dfea3350d32ac22b927d"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_fp4.hpp",
-          "sizeBytes": 34843,
-          "sha256": "c93e72ad38d6d2e4950de848e7f3090079efb10e5c175d320a915a249eba8ed5"
+          "path": "nvidia/cu13/include/cuda_fp4.hpp",
+          "sizeBytes": 44364,
+          "sha256": "f22278f58c4f8ef31b0203718b7429953e47e5b3a3135c29aaf89c8a6ac4b454"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_fp6.h",
-          "sizeBytes": 13963,
-          "sha256": "eb187413848d9a3989643dc7e7f1e865ed3c6d0d25a1413ccb771b3b5f7e01de"
+          "path": "nvidia/cu13/include/cuda_fp6.h",
+          "sizeBytes": 15330,
+          "sha256": "82d191b641b3dd21023db07607fd0fcce62c858a03b272c494f6b34b75e77f97"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_fp6.hpp",
-          "sizeBytes": 55875,
-          "sha256": "bffbc2bebd6a2f359b15ba7bec9dc68511ece2d7ca7793233ac0b4b2f5a8eab5"
+          "path": "nvidia/cu13/include/cuda_fp6.hpp",
+          "sizeBytes": 66568,
+          "sha256": "5b58226864ec8491ae91fb5cceb5e9cd18590da994fda25be753d59a201c2bad"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_fp8.h",
-          "sizeBytes": 19016,
-          "sha256": "221d30116fe568c85cc2127bbfc2181f9aa004562423deef6a85bf5798f96ff8"
+          "path": "nvidia/cu13/include/cuda_fp8.h",
+          "sizeBytes": 28525,
+          "sha256": "a0b01484429c6b2b4602f5ffd1325f97c5f537268c4984572baa2174045d0e9e"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_fp8.hpp",
-          "sizeBytes": 96418,
-          "sha256": "fa96468c7d0a14586a207d13ef3cd82b3b0df945082848db5102e51fc1269209"
+          "path": "nvidia/cu13/include/cuda_fp8.hpp",
+          "sizeBytes": 166919,
+          "sha256": "ae8261b7ddbcfb11d25fd8bde6614e71e8dd30e89736e64fada12cc809a76ba6"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_gl_interop.h",
+          "path": "nvidia/cu13/include/cuda_gl_interop.h",
           "sizeBytes": 19150,
           "sha256": "55012cc0578e045e8937a434a5d964bdce564fb6c3d459d37ca7b0bc036e9427"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_occupancy.h",
-          "sizeBytes": 71342,
-          "sha256": "ab4894501e14145facc8e3edbc66c6ba68b4197d4d6145d3708cd96285c04590"
+          "path": "nvidia/cu13/include/cuda_occupancy.h",
+          "sizeBytes": 75809,
+          "sha256": "80fbc02232507dacadd647ba7033625effca678416c9910df5429a29cb398223"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_pipeline.h",
+          "path": "nvidia/cu13/include/cuda_pipeline.h",
           "sizeBytes": 8130,
           "sha256": "d1e9d71b8f7037825a8e5422dda85ba767a2fee7d363f3339e273bcdf5a62873"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_pipeline_helpers.h",
+          "path": "nvidia/cu13/include/cuda_pipeline_helpers.h",
           "sizeBytes": 13852,
           "sha256": "6e8d4bedeeaf0ae33e2b7225f0ad73e302548dae43c9740a768fe149650c13e1"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_pipeline_primitives.h",
+          "path": "nvidia/cu13/include/cuda_pipeline_primitives.h",
           "sizeBytes": 8675,
           "sha256": "167249b6e57aac7afa2e02f9e970f08a57126c5afa5b51e3ea67f500968c236d"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_runtime.h",
-          "sizeBytes": 98570,
-          "sha256": "1aaa84ed2ac4086acdf908390e4f742d28ecfb1bca94766944b9691fb2d47a13"
+          "path": "nvidia/cu13/include/cuda_runtime.h",
+          "sizeBytes": 100983,
+          "sha256": "c93f92894cabfeafab0c1b7c575b8c932416e2959f8046ef19b79eb82199b6ae"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_runtime_api.h",
-          "sizeBytes": 656171,
-          "sha256": "e88147ea668332c16fba1614f159c105973cec9993870e09a4217dd7c17c8f02"
+          "path": "nvidia/cu13/include/cuda_runtime_api.h",
+          "sizeBytes": 676138,
+          "sha256": "f342678b8b0946910724763f45c33539a496257eebd38065465db8ab0b0737e3"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_surface_types.h",
-          "sizeBytes": 3688,
-          "sha256": "330e4ba386fc43e7fd9a880ebc04c6c8786ef5ddadd8ae973b1baab59ad28770"
+          "path": "nvidia/cu13/include/cuda_tf32.h",
+          "sizeBytes": 12663,
+          "sha256": "089ac1650f9b259a450b3c5ff013f35f6f243bdd789de52a34ef95c9a8321647"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_texture_types.h",
-          "sizeBytes": 3688,
-          "sha256": "2136d7f893673fb466f894a0355749f69aba93c155a2bf116e7aee0ec2aaeac9"
+          "path": "nvidia/cu13/include/cuda_tile.h",
+          "sizeBytes": 2527,
+          "sha256": "e27c20dac31b3f2e9ddd4d3e84c065a2428c6315c4fa16c10ba79b7d14bc3946"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cuda_vdpau_interop.h",
+          "path": "nvidia/cu13/include/cuda_vdpau_interop.h",
           "sizeBytes": 7727,
           "sha256": "6d741a9d67362055d900a58d1a5db1033f672ef1664295b21abb03bdf792f450"
         },
         {
-          "path": "nvidia/cuda_runtime/include/cudart_platform.h",
+          "path": "nvidia/cu13/include/cudart_platform.h",
           "sizeBytes": 2717,
           "sha256": "60deac2a10746fdc39b465f52182fbba52553eb580897f40e38a8bbf812d5b94"
         },
         {
-          "path": "nvidia/cuda_runtime/include/device_atomic_functions.h",
+          "path": "nvidia/cu13/include/device_atomic_functions.h",
           "sizeBytes": 9500,
           "sha256": "391da33527d22b3685ae2ef8ce1e15b73e4cd33f540c1537aca782d6b61a550b"
         },
         {
-          "path": "nvidia/cuda_runtime/include/device_atomic_functions.hpp",
+          "path": "nvidia/cu13/include/device_atomic_functions.hpp",
           "sizeBytes": 10486,
           "sha256": "d1eecc3a234d5279e5a17a41febf564f960ec2ce5cc60cd0400cd1098be06850"
         },
         {
-          "path": "nvidia/cuda_runtime/include/device_double_functions.h",
+          "path": "nvidia/cu13/include/device_double_functions.h",
           "sizeBytes": 3452,
           "sha256": "294c487796757f1f1259f2d14f13c3ed107eccdef3b25cdbe27ec96892df2f72"
         },
         {
-          "path": "nvidia/cuda_runtime/include/device_functions.h",
+          "path": "nvidia/cu13/include/device_functions.h",
           "sizeBytes": 3410,
           "sha256": "6d64ab853604f4d425b2cef131230456eb2fb68f63d9f8140d75951f65bf70e0"
         },
         {
-          "path": "nvidia/cuda_runtime/include/device_launch_parameters.h",
+          "path": "nvidia/cu13/include/device_launch_parameters.h",
           "sizeBytes": 3846,
           "sha256": "1f5fc20bebef01a4b6eb2b385ec4c590c813c544dc8808dd8ecc238b3922b2f4"
         },
         {
-          "path": "nvidia/cuda_runtime/include/device_types.h",
+          "path": "nvidia/cu13/include/device_types.h",
           "sizeBytes": 3588,
           "sha256": "d8b171a190493e80395741f511b29311a5c38b718324fb7338f7511c36ae7084"
         },
         {
-          "path": "nvidia/cuda_runtime/include/driver_functions.h",
+          "path": "nvidia/cu13/include/driver_functions.h",
           "sizeBytes": 4625,
           "sha256": "70ddc88d1033d8c8f63e3df94b2c4922464d0c3bac9c9a9aab305d333a5029b0"
         },
         {
-          "path": "nvidia/cuda_runtime/include/driver_types.h",
-          "sizeBytes": 202433,
-          "sha256": "537c2198bc3a320a66ac97623283f50bb61e1f25caa317c9994f3738a85b799b"
+          "path": "nvidia/cu13/include/driver_types.h",
+          "sizeBytes": 227611,
+          "sha256": "ba262fae44f216b4e817c010af4dc294985a0ff2857a16f1d83fc015651818ca"
         },
         {
-          "path": "nvidia/cuda_runtime/include/host_config.h",
+          "path": "nvidia/cu13/include/host_config.h",
           "sizeBytes": 3380,
           "sha256": "06c707fc66b30196dba2d75d5732f946669f6d0f908d1c7c7fe2353b4d48056f"
         },
         {
-          "path": "nvidia/cuda_runtime/include/host_defines.h",
+          "path": "nvidia/cu13/include/host_defines.h",
           "sizeBytes": 3386,
           "sha256": "6c1430405e42d4dd5cdaaa4b579ea0d5cfb07aef58b20cfe8087f62a7deecff0"
         },
         {
-          "path": "nvidia/cuda_runtime/include/library_types.h",
-          "sizeBytes": 5156,
-          "sha256": "8be185730f76c2f722c6cd9b4233a3e08feadba1d863f558e03a43bc75900a36"
+          "path": "nvidia/cu13/include/library_types.h",
+          "sizeBytes": 7509,
+          "sha256": "f75e715c673c5058112b60a0f3ed9dc529150f641bd21d868a20612d1da77f5f"
         },
         {
-          "path": "nvidia/cuda_runtime/include/math_constants.h",
+          "path": "nvidia/cu13/include/math_constants.h",
           "sizeBytes": 7608,
           "sha256": "715ea103241ef17edfecc06d68a8e3209ab707270e503a7a239722cc95f91cbc"
         },
         {
-          "path": "nvidia/cuda_runtime/include/math_functions.h",
+          "path": "nvidia/cu13/include/math_functions.h",
           "sizeBytes": 3398,
           "sha256": "e57702ea3f9f24ab6dbe1c1ce2164da0b1cdc3cd3c6b665820eb59eebcbbc9dd"
         },
         {
-          "path": "nvidia/cuda_runtime/include/mma.h",
+          "path": "nvidia/cu13/include/mma.h",
           "sizeBytes": 2932,
           "sha256": "218fd57a7c6e1277301aaf76321ad651bf97b308747a40172f2f516f18716b66"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_20_atomic_functions.h",
+          "path": "nvidia/cu13/include/sm_20_atomic_functions.h",
           "sizeBytes": 4478,
           "sha256": "c78c9c20d56afff97d0784903c3f88e3c8d06cac717419a0a7c55fd863b441f8"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_20_atomic_functions.hpp",
+          "path": "nvidia/cu13/include/sm_20_atomic_functions.hpp",
           "sizeBytes": 4107,
           "sha256": "d65e4d2ccf038436ea619fc4e752e8a8495025739b91bc28e7b777afee2e11b1"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_20_intrinsics.h",
-          "sizeBytes": 57702,
-          "sha256": "6b1783afbcba9d3d55e8bceb4963526875305e088d8cf6d79f54fa521ee194d3"
+          "path": "nvidia/cu13/include/sm_20_intrinsics.h",
+          "sizeBytes": 57806,
+          "sha256": "9cc9a950837f356e3e2f590a3fcedcc2b3a123dc69c8be44a43f4d3576a20dad"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_20_intrinsics.hpp",
-          "sizeBytes": 8392,
-          "sha256": "9894de8d1870d69acd88ffdac7538f6e4625844a81a8ee27548dc34435c8ce9a"
+          "path": "nvidia/cu13/include/sm_20_intrinsics.hpp",
+          "sizeBytes": 7942,
+          "sha256": "99df73ec9c76c0728f69484253900c9084a25e5590a6aeda8a0b6f6f89296ca5"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_30_intrinsics.h",
-          "sizeBytes": 16978,
-          "sha256": "6fa5bc571a7dbc3f4e08923a959b86c9961711d437122f0f4c09681cd93009c4"
+          "path": "nvidia/cu13/include/sm_30_intrinsics.h",
+          "sizeBytes": 17045,
+          "sha256": "3fb020cd3924abedb8101f84a0a80175f3a13d65dcbe148ce54575b6ed107a45"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_30_intrinsics.hpp",
-          "sizeBytes": 24567,
-          "sha256": "c97d1e6dddbae6d27e04386f96e3f606169d3ee597a5164f23679e40516de72b"
+          "path": "nvidia/cu13/include/sm_30_intrinsics.hpp",
+          "sizeBytes": 23914,
+          "sha256": "22cde801b568576a58a8bd5698279ede855b300871e482cb69100318a6d42481"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_32_atomic_functions.h",
+          "path": "nvidia/cu13/include/sm_32_atomic_functions.h",
           "sizeBytes": 5703,
           "sha256": "1c69d98101c0084d8001beb369b194511739dc8b1565e95cd81489aafb3d3a06"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_32_atomic_functions.hpp",
+          "path": "nvidia/cu13/include/sm_32_atomic_functions.hpp",
           "sizeBytes": 6592,
           "sha256": "0904d3bce118a7eb3986a0202ef0289f5d6f2d80eb0e9f1c4c775e97e5d1cc14"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_32_intrinsics.h",
+          "path": "nvidia/cu13/include/sm_32_intrinsics.h",
           "sizeBytes": 33539,
           "sha256": "5dd92881db23cb5be1f2edde1aed22e714e61f10460238fafef54647eb2974e1"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_32_intrinsics.hpp",
-          "sizeBytes": 70616,
-          "sha256": "1a5f1a48b0cb722b785b7a4a412d7d1ac0c6f1161cc03eb91f0601fc27997bc3"
+          "path": "nvidia/cu13/include/sm_32_intrinsics.hpp",
+          "sizeBytes": 69436,
+          "sha256": "adba2a120c964bfad342d086e3b3f48f165195ce5d61eadc3d279e9693d974a6"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_35_atomic_functions.h",
+          "path": "nvidia/cu13/include/sm_35_atomic_functions.h",
           "sizeBytes": 2909,
           "sha256": "6b75e812c29108439fd10ff963ffeb31f982e2949cbf85645208158152559f8e"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_35_intrinsics.h",
+          "path": "nvidia/cu13/include/sm_35_intrinsics.h",
           "sizeBytes": 2664,
           "sha256": "d264b9f8b0a0bd9893bcbefe306ff863023ecd61af33eb38c7246e324ba7302f"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_60_atomic_functions.h",
+          "path": "nvidia/cu13/include/sm_60_atomic_functions.h",
           "sizeBytes": 13178,
           "sha256": "fda9df35a26cbd0a43128ad879428891b8b3624c2b8a705c1bf6428840ad2ea2"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_60_atomic_functions.hpp",
+          "path": "nvidia/cu13/include/sm_60_atomic_functions.hpp",
           "sizeBytes": 22903,
           "sha256": "72020a75d0e7d81dd0cd897378120b00fd48472b3be10082c6c1f442a6951a5b"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_61_intrinsics.h",
-          "sizeBytes": 10902,
-          "sha256": "87f3012f55140f1417fea39d752226ceac858dcae1866ffadc6f7ba460f2ade5"
+          "path": "nvidia/cu13/include/sm_61_intrinsics.h",
+          "sizeBytes": 10941,
+          "sha256": "3fdd40e4a1c41218d0e65beb5239415bc7303501c0e2d48b107d905bc3e67d21"
         },
         {
-          "path": "nvidia/cuda_runtime/include/sm_61_intrinsics.hpp",
-          "sizeBytes": 6787,
-          "sha256": "37e9d0bdc06c3cc4f6526cb9cd1ebd73d2b5ab7eba5be26a7bb369a0b4ea4e68"
+          "path": "nvidia/cu13/include/sm_61_intrinsics.hpp",
+          "sizeBytes": 6287,
+          "sha256": "5ab9f53bbb535541c8f171d02bb1630638f5b04af8fde605bbe7fe3f4d6c4857"
         },
         {
-          "path": "nvidia/cuda_runtime/include/surface_functions.h",
-          "sizeBytes": 6782,
-          "sha256": "6f53bcd9202f120596c40f6e6535907068a6cd95287a6d906c0113df08777d97"
-        },
-        {
-          "path": "nvidia/cuda_runtime/include/surface_indirect_functions.h",
+          "path": "nvidia/cu13/include/surface_indirect_functions.h",
           "sizeBytes": 10877,
           "sha256": "bf2f50b85555f9ecd93fec76453f512e9daa21481d9e000238299a9527d514f0"
         },
         {
-          "path": "nvidia/cuda_runtime/include/surface_types.h",
+          "path": "nvidia/cu13/include/surface_types.h",
           "sizeBytes": 4530,
           "sha256": "5e41570f59c76de48c81a8d1f94244f6e43b4c1cb32678dd9d42f8fb21a2b9f9"
         },
         {
-          "path": "nvidia/cuda_runtime/include/texture_fetch_functions.h",
-          "sizeBytes": 12468,
-          "sha256": "28b0a65317f9698e7f51a957f2d48507a7b84eb8c0f21c943f12ce90c165b40a"
+          "path": "nvidia/cu13/include/texture_indirect_functions.h",
+          "sizeBytes": 21283,
+          "sha256": "29f1850893f326de3c1b7048a63cab04e847b56570c7f4b35850e69dec727c03"
         },
         {
-          "path": "nvidia/cuda_runtime/include/texture_indirect_functions.h",
-          "sizeBytes": 21163,
-          "sha256": "947ff2dcd8be86ae11674fcf3056c1334b61e7e3a64e7dd3b6ab699071e103cc"
-        },
-        {
-          "path": "nvidia/cuda_runtime/include/texture_types.h",
+          "path": "nvidia/cu13/include/texture_types.h",
           "sizeBytes": 6360,
           "sha256": "ef79ed57283cafc7f32b2e55224eb2baf0b8e460de59ea5a2c8a8893e337462f"
         },
         {
-          "path": "nvidia/cuda_runtime/include/vector_functions.h",
-          "sizeBytes": 8003,
-          "sha256": "5b2a4690bf880db18e95acbb83f1b4a771ceece2c6444d03a3ffc9b621685b16"
+          "path": "nvidia/cu13/include/vector_functions.h",
+          "sizeBytes": 8857,
+          "sha256": "f15e2cc5f6b26a617143551b8aed48bd74e5d997ecbe9e3a7abe7cb430262d6b"
         },
         {
-          "path": "nvidia/cuda_runtime/include/vector_functions.hpp",
-          "sizeBytes": 10060,
-          "sha256": "69f5e13527772c54d9a3de843ed7ac4cb7efc5de274e62d5ce0923f7aeeb4d18"
+          "path": "nvidia/cu13/include/vector_functions.hpp",
+          "sizeBytes": 12169,
+          "sha256": "4d2ef3eff9431eba4e3fe0ae7e2121d24013afb0b7660b40531b1641d9010541"
         },
         {
-          "path": "nvidia/cuda_runtime/include/vector_types.h",
-          "sizeBytes": 13727,
-          "sha256": "cebf4881d9469e8b1d89b1324650dc83192028bbcac7fc5663dafeca9f50ed89"
+          "path": "nvidia/cu13/include/vector_types.h",
+          "sizeBytes": 19958,
+          "sha256": "ded087a2c3ca89fd3a5150589175aca0aa4714357016209ea3e7a51f94845e75"
         },
         {
-          "path": "nvidia/cuda_runtime/lib/libcudadevrt.a",
-          "sizeBytes": 3169834,
-          "sha256": "2cc071df1f6c4d532cb1703fe970ffc21f6d2ff5b648e797d86ac74b40f49d7d"
+          "path": "nvidia/cu13/lib/libcudadevrt.a",
+          "sizeBytes": 1147356,
+          "sha256": "24ca92acd438b2ca9274651d3a421365f9ba5120c8ea33a846cf7f6a35c58c2b"
         },
         {
-          "path": "nvidia/cuda_runtime/lib/libcudart.so.12",
-          "sizeBytes": 741088,
-          "sha256": "256e6409e4f06f618e1fb53d4844a6b81cdded1013afa8ade40c22f99eb133b7"
+          "path": "nvidia/cu13/lib/libcudart.so.13",
+          "sizeBytes": 806720,
+          "sha256": "be114eaabb3f3251cf30b6e334be5e8c3cf1b12c0a11c17295a810dd83cc141a"
         },
         {
-          "path": "nvidia/cuda_runtime/lib/libcudart_static.a",
-          "sizeBytes": 1400460,
-          "sha256": "c5d91439cd095c7c158763ca0ee4968ede70608a1536634f6b2abbf1826f5356"
+          "path": "nvidia/cu13/lib/libcudart_static.a",
+          "sizeBytes": 1547020,
+          "sha256": "a783a427a56111dedf8691bf324bf59dc17c19253d483125b7048ec8266498a4"
         },
         {
-          "path": "nvidia/cuda_runtime/lib/libculibos.a",
-          "sizeBytes": 30794,
-          "sha256": "5d40c715335829f8c3564255169433efad83802ce456d67821308cbc92bd2122"
+          "path": "nvidia_cuda_runtime-13.5.37.dist-info/METADATA",
+          "sizeBytes": 1764,
+          "sha256": "08d592d27f907017e42409ba8fc86ebb7385ee3ba90ae77b760bbb8934fe2a45"
         },
         {
-          "path": "nvidia_cuda_runtime_cu12-12.9.79.dist-info/METADATA",
-          "sizeBytes": 1708,
-          "sha256": "0ef5626898a1a85bf43b738b90bd64e366d819e2b0365e8ae43e3497f4c396d6"
+          "path": "nvidia_cuda_runtime-13.5.37.dist-info/RECORD",
+          "sizeBytes": 9875,
+          "sha256": "2aa700103171c5a1e3e0a85c88c4898a5068d1a6d34692ca5274099728b85cd1"
         },
         {
-          "path": "nvidia_cuda_runtime_cu12-12.9.79.dist-info/RECORD",
-          "sizeBytes": 10992,
-          "sha256": "f3d62dcf8f26b3f336f9d435f67fb7aac618b5f3bec4e236571897db1b69fa57"
-        },
-        {
-          "path": "nvidia_cuda_runtime_cu12-12.9.79.dist-info/WHEEL",
+          "path": "nvidia_cuda_runtime-13.5.37.dist-info/WHEEL",
           "sizeBytes": 144,
-          "sha256": "81ea1104d34eecc7b402c295af90fd60159d3d5051809c26f190b5a524956b2b"
+          "sha256": "875b6b80b3a66f47db5cab5bb7ae26bc99b099dd2cb0161e36d6df63efd97252"
         },
         {
-          "path": "nvidia_cuda_runtime_cu12-12.9.79.dist-info/licenses/License.txt",
+          "path": "nvidia_cuda_runtime-13.5.37.dist-info/licenses/License.txt",
           "sizeBytes": 59262,
           "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd"
         },
         {
-          "path": "nvidia_cuda_runtime_cu12-12.9.79.dist-info/top_level.txt",
+          "path": "nvidia_cuda_runtime-13.5.37.dist-info/top_level.txt",
           "sizeBytes": 7,
           "sha256": "7d3900b6216e2f5ea752b07dcad0c3b69cadcf6b7407836f6139d1cf00213b5e"
         }
       ]
     },
     {
-      "packageName": "nvidia-cudnn-cu12",
-      "version": "9.26.0.51",
-      "fileName": "nvidia_cudnn_cu12-9.26.0.51-py3-none-manylinux_2_27_x86_64.whl",
-      "url": "https://files.pythonhosted.org/packages/18/d2/ac670e921b185ba348a7ba7dd490ef2aad9c3e1918a87553567be86e37f3/nvidia_cudnn_cu12-9.26.0.51-py3-none-manylinux_2_27_x86_64.whl",
-      "sizeBytes": 770488318,
-      "sha256": "ce8603d4ea88d134be5a92c5e0833d513bea1ce0ee4bbc5d649fcb8718d51cbf",
+      "packageName": "nvidia-cudnn-cu13",
+      "version": "9.28.1.4",
+      "fileName": "nvidia_cudnn_cu13-9.28.1.4-py3-none-manylinux_2_27_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/ef/6f/94535c450d44a68ef0b43d7a5e54c0e5ecda2ca3db7daec5d54c8d94e0d8/nvidia_cudnn_cu13-9.28.1.4-py3-none-manylinux_2_27_x86_64.whl",
+      "sizeBytes": 516817937,
+      "sha256": "a54f205b1db1f2895d99f398754db1369816f0569dd459731f925635cf7b65ec",
       "license": "LicenseRef-NVIDIA-Proprietary",
       "extractedFiles": [
         {
@@ -6136,12 +6111,12 @@
         {
           "path": "nvidia/cudnn/include/cudnn_adv.h",
           "sizeBytes": 50173,
-          "sha256": "6a933adcd7f57b8cd09c4db659b3071781559d29a9b03b85f4b73dc49861fb6d"
+          "sha256": "d4e92442ada68c82a198f2b7f20d8e68a99d912e2d8fa2c9e35c15a9584af373"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_adv_v9.h",
           "sizeBytes": 50173,
-          "sha256": "6a933adcd7f57b8cd09c4db659b3071781559d29a9b03b85f4b73dc49861fb6d"
+          "sha256": "d4e92442ada68c82a198f2b7f20d8e68a99d912e2d8fa2c9e35c15a9584af373"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_backend.h",
@@ -6156,42 +6131,42 @@
         {
           "path": "nvidia/cudnn/include/cudnn_cnn.h",
           "sizeBytes": 79078,
-          "sha256": "851b32065ea70c6d6d1677565fcf05d599da6a510a3e9774ca306438f5a198ad"
+          "sha256": "9bdf1e7fd3271b47e8ddc8946f1eba89599ba5a94262f336be0d759354ed0a85"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_cnn_v9.h",
           "sizeBytes": 79078,
-          "sha256": "851b32065ea70c6d6d1677565fcf05d599da6a510a3e9774ca306438f5a198ad"
+          "sha256": "9bdf1e7fd3271b47e8ddc8946f1eba89599ba5a94262f336be0d759354ed0a85"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_gnn_ops.h",
-          "sizeBytes": 10880,
-          "sha256": "d831c3fb49949ee3a64b563f30506cfdd490b00d62df9c4e270bb321896b1fbf"
+          "sizeBytes": 30971,
+          "sha256": "37737bddc08f5f2cf745fcd14800afc3ee09c14ccde7d8e207e14e08a40edfa2"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_gnn_ops_v9.h",
-          "sizeBytes": 10880,
-          "sha256": "d831c3fb49949ee3a64b563f30506cfdd490b00d62df9c4e270bb321896b1fbf"
+          "sizeBytes": 30971,
+          "sha256": "37737bddc08f5f2cf745fcd14800afc3ee09c14ccde7d8e207e14e08a40edfa2"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_graph.h",
-          "sizeBytes": 240142,
-          "sha256": "a63e3f6c6bfebda70d055b63ead879be10c58fead1ab09de39db08534523f9b3"
+          "sizeBytes": 253191,
+          "sha256": "ab5530c054c6fabae53de7d8694d32342f8d996e0216ed161121bce95404b5ac"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_graph_v9.h",
-          "sizeBytes": 240142,
-          "sha256": "a63e3f6c6bfebda70d055b63ead879be10c58fead1ab09de39db08534523f9b3"
+          "sizeBytes": 253191,
+          "sha256": "ab5530c054c6fabae53de7d8694d32342f8d996e0216ed161121bce95404b5ac"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_ops.h",
           "sizeBytes": 147794,
-          "sha256": "cd9511f0a01071158f10f483d63a26191d4488bc250ef3a7df5e6a5e338f5d86"
+          "sha256": "a084d6663ee6d36d37002854a951a0ea6bd160949940bfe8572e7f8746d671f8"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_ops_v9.h",
           "sizeBytes": 147794,
-          "sha256": "cd9511f0a01071158f10f483d63a26191d4488bc250ef3a7df5e6a5e338f5d86"
+          "sha256": "a084d6663ee6d36d37002854a951a0ea6bd160949940bfe8572e7f8746d671f8"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_subquadratic_ops.h",
@@ -6211,343 +6186,328 @@
         {
           "path": "nvidia/cudnn/include/cudnn_version.h",
           "sizeBytes": 3186,
-          "sha256": "9741f36ce53727a22cb6135f5e14c249113ae208e8bde725c008ae3e1e489f74"
+          "sha256": "e0b1727561042f03446d7a9fb2386cf8b9cd9b18e4690d7307fb9bc9ec3610d5"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_version_v9.h",
           "sizeBytes": 3186,
-          "sha256": "9741f36ce53727a22cb6135f5e14c249113ae208e8bde725c008ae3e1e489f74"
+          "sha256": "e0b1727561042f03446d7a9fb2386cf8b9cd9b18e4690d7307fb9bc9ec3610d5"
         },
         {
           "path": "nvidia/cudnn/lib/libcudnn.so.9",
-          "sizeBytes": 133336,
-          "sha256": "08308aa4767b3395766de5884e97d404012efc2bd573c2c799f46161d2aded8a"
+          "sizeBytes": 137432,
+          "sha256": "f756cabeed9b481134769fdbc0c2ae022cf52ac39aab08be26ea990a56da2efc"
         },
         {
           "path": "nvidia/cudnn/lib/libcudnn_adv.so.9",
-          "sizeBytes": 274846904,
-          "sha256": "1deea8c03fdd932b984a0306851db1da04e0e9da5315a4115810f2b6e712a7ff"
+          "sizeBytes": 92392360,
+          "sha256": "d69ed7d8adc4524ddb6cbf5e10211e35f580d14e40924692f0cdf1b78cf23ab2"
         },
         {
           "path": "nvidia/cudnn/lib/libcudnn_cnn.so.9",
-          "sizeBytes": 4203880,
-          "sha256": "7efddb283b96de574d3be8cb8e2663be88641a90c89870f40604882195c5f506"
+          "sizeBytes": 4204144,
+          "sha256": "2512f47e6e33000e12be5b2e59ac71eb8f5805a548561e7637e4413d1b7cdeb7"
         },
         {
           "path": "nvidia/cudnn/lib/libcudnn_engines_precompiled.so.9",
-          "sizeBytes": 591421792,
-          "sha256": "43593457d436350ee10fc60f0dde8389c216e3190a801e323ad730978d5b47f7"
+          "sizeBytes": 260072128,
+          "sha256": "51bd1d25591ae2994120aac5c5be172e31b973e0fdeba43a50647949096ee40a"
         },
         {
           "path": "nvidia/cudnn/lib/libcudnn_engines_runtime_compiled.so.9",
-          "sizeBytes": 41975288,
-          "sha256": "ad69e193d64a8d35daece5cc337021410692cd609e1f16b12122741c515e373a"
+          "sizeBytes": 41978752,
+          "sha256": "738655d1b9441a752fde9b9911780635e60fe96113f2b06c1af6d70458ef5174"
         },
         {
           "path": "nvidia/cudnn/lib/libcudnn_engines_tensor_ir.so.9",
-          "sizeBytes": 2099128,
-          "sha256": "e4df5ead9024ef7fe0732802ff78e6650a050d9c0bbad2ae723aa5c058076d7a"
+          "sizeBytes": 249581552,
+          "sha256": "ff088c803f896fd9a92c0ab861026ff3b7ee5a4222713c3dd8221e1c843e74ec"
         },
         {
           "path": "nvidia/cudnn/lib/libcudnn_ext.so.9",
-          "sizeBytes": 8401752,
-          "sha256": "642bf336f91a05e916d061e841a748b9a96463a895ba11da10c26828668148aa"
+          "sizeBytes": 10492592,
+          "sha256": "46c273e178b7733ffa5d56bd9719f378a20b94e07d2ccf23c4078e22bced0652"
         },
         {
           "path": "nvidia/cudnn/lib/libcudnn_graph.so.9",
-          "sizeBytes": 115559344,
-          "sha256": "bea6562d5a677f13ae2c4c902a3c43fa2e0252051402bd79678cfd4489dbbd23"
+          "sizeBytes": 149118552,
+          "sha256": "06c28f04f028466cf33461a7d645210146015d425a0dae6c7dc7e60c07c4d973"
         },
         {
           "path": "nvidia/cudnn/lib/libcudnn_heuristic.so.9",
-          "sizeBytes": 75502360,
-          "sha256": "a0f298a2dd31a2fb4a5c61f42997067611ae54f85ed7689c01aedd7e3c6d54a2"
+          "sizeBytes": 96473968,
+          "sha256": "7738da4dd6fee9597680ff595863743b2bc4bd5b0ec3edb4e8e9d28a2b5e629d"
         },
         {
           "path": "nvidia/cudnn/lib/libcudnn_ops.so.9",
-          "sizeBytes": 106964664,
-          "sha256": "6ea22c58ed243299d0a359828e652807320b5a37fcaa6c5ea3c6087f7f1c4b29"
+          "sizeBytes": 35661648,
+          "sha256": "e849b0a7353eec5bb5c9f75d841d075d786e205d84f8fd07b092770554674e48"
         },
         {
-          "path": "nvidia_cudnn_cu12-9.26.0.51.dist-info/METADATA",
-          "sizeBytes": 1857,
-          "sha256": "6dfa760abf21ddc24f8be62e54e2c8c5f3b79ceb4a01a1cca9261a34e0e8db1d"
+          "path": "nvidia_cudnn_cu13-9.28.1.4.dist-info/METADATA",
+          "sizeBytes": 1851,
+          "sha256": "cee78af53a466483533fba29711bcc28a95fa91078b1c91ab947982797523045"
         },
         {
-          "path": "nvidia_cudnn_cu12-9.26.0.51.dist-info/RECORD",
-          "sizeBytes": 3165,
-          "sha256": "fefa261b42d713442229607bbd9597c6c42de949af67547c27db4527a26e4ae4"
+          "path": "nvidia_cudnn_cu13-9.28.1.4.dist-info/RECORD",
+          "sizeBytes": 3161,
+          "sha256": "a5fbccfc84b1b62db5c087b6a353fec33b317edc4ae833805a4926b96b258339"
         },
         {
-          "path": "nvidia_cudnn_cu12-9.26.0.51.dist-info/WHEEL",
+          "path": "nvidia_cudnn_cu13-9.28.1.4.dist-info/WHEEL",
           "sizeBytes": 109,
-          "sha256": "87caa44cf962ca6f95dd1ad5008c891bc49834f36ccf3029cdfb54f48bcd53f7"
+          "sha256": "377e9bf54f9f1ba714319d1af688ebb1df35ef9228b40c643166f4c28d2aacc4"
         },
         {
-          "path": "nvidia_cudnn_cu12-9.26.0.51.dist-info/licenses/License.txt",
+          "path": "nvidia_cudnn_cu13-9.28.1.4.dist-info/licenses/License.txt",
           "sizeBytes": 18174,
           "sha256": "49cf79bdb35734b52fe6203013b3bd759f81e998cd32aa2c65c51db9a88c61d2"
         },
         {
-          "path": "nvidia_cudnn_cu12-9.26.0.51.dist-info/top_level.txt",
+          "path": "nvidia_cudnn_cu13-9.28.1.4.dist-info/top_level.txt",
           "sizeBytes": 7,
           "sha256": "7d3900b6216e2f5ea752b07dcad0c3b69cadcf6b7407836f6139d1cf00213b5e"
         }
       ]
     },
     {
-      "packageName": "nvidia-cufft-cu12",
-      "version": "11.4.1.4",
-      "fileName": "nvidia_cufft_cu12-11.4.1.4-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-      "url": "https://files.pythonhosted.org/packages/95/f4/61e6996dd20481ee834f57a8e9dca28b1869366a135e0d42e2aa8493bdd4/nvidia_cufft_cu12-11.4.1.4-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-      "sizeBytes": 200877592,
-      "sha256": "c67884f2a7d276b4b80eb56a79322a95df592ae5e765cf1243693365ccab4e28",
+      "packageName": "nvidia-cufft",
+      "version": "12.5.0.14",
+      "fileName": "nvidia_cufft-12.5.0.14-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/c6/8f/f909edaadf9a7acf1b92f805a384b6984193bd595b45005f8e320d4170cf/nvidia_cufft-12.5.0.14-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "sizeBytes": 165072555,
+      "sha256": "b8be26837a5abad2b5b74f3e92dd29f622a42934b355be0961a48712cbba23ad",
       "license": "LicenseRef-NVIDIA-Proprietary",
       "extractedFiles": [
         {
-          "path": "nvidia/cufft/include/cudalibxt.h",
+          "path": "nvidia/cu13/include/cudalibxt.h",
           "sizeBytes": 4105,
           "sha256": "f460ee4623b326e3bad73443848a56a45ed71e9f055d238894724da083303994"
         },
         {
-          "path": "nvidia/cufft/include/cufft.h",
-          "sizeBytes": 13168,
-          "sha256": "949742cc832e5f966d8626b0cc39d0faa978f17898443a61d257b5dc9c1eb1e1"
+          "path": "nvidia/cu13/include/cufft.h",
+          "sizeBytes": 13460,
+          "sha256": "c53c63486b71b84f8269d4248728d8d1de5a5866b9efcd0b25c8712e4d35858b"
         },
         {
-          "path": "nvidia/cufft/include/cufftXt.h",
-          "sizeBytes": 12945,
-          "sha256": "47731414730da8c69eef51f014a3cf712848d474c96c725876bafe711bea5def"
+          "path": "nvidia/cu13/include/cufftXt.h",
+          "sizeBytes": 12546,
+          "sha256": "f93d196aacdef40c71a68f5010bb4a19d33a7a798fac137add21af4885cecb1a"
         },
         {
-          "path": "nvidia/cufft/include/cufftw.h",
+          "path": "nvidia/cu13/include/cufft_device.h",
+          "sizeBytes": 6944,
+          "sha256": "7c934b9999c359f0af401a2b384c23f7581d6e8190ff087797329fda050a7116"
+        },
+        {
+          "path": "nvidia/cu13/include/cufftw.h",
           "sizeBytes": 20051,
           "sha256": "5337e3d4854c94b414fc6e74bbce215d85f52bde472d723039c8d0a00839a461"
         },
         {
-          "path": "nvidia/cufft/lib/libcufft.so.11",
-          "sizeBytes": 291507928,
-          "sha256": "e1d65ebd08895f9d9883f848f3974f89e0130416252477b18835ba7f15d159bc"
+          "path": "nvidia/cu13/lib/libcufft.so.12",
+          "sizeBytes": 236983152,
+          "sha256": "fbc2100d3725d93ebd5c407c4c33717097f34ec0fd01ee899be4c9712b671774"
         },
         {
-          "path": "nvidia/cufft/lib/libcufftw.so.11",
-          "sizeBytes": 2101488,
-          "sha256": "09db2c93073d233f0bb1730dd10c4d3b5c4ec949da8e9e7db86d6ed97fcb6c3e"
+          "path": "nvidia/cu13/lib/libcufftw.so.12",
+          "sizeBytes": 2102192,
+          "sha256": "b6015d15202f2a51e1bfa94b9cfdc0006891834fa7a1ddccef94bf3443587256"
         },
         {
-          "path": "nvidia_cufft_cu12-11.4.1.4.dist-info/METADATA",
-          "sizeBytes": 1764,
-          "sha256": "a70bee0c7929b928d36310f0c6f3e06f3752b4b617161659688e610a38470888"
+          "path": "nvidia_cufft-12.5.0.14.dist-info/METADATA",
+          "sizeBytes": 1816,
+          "sha256": "58b39b40e3497c299e43d72b6959ddd06b3383d12f8b661a7b89eba859bfac87"
         },
         {
-          "path": "nvidia_cufft_cu12-11.4.1.4.dist-info/RECORD",
-          "sizeBytes": 1000,
-          "sha256": "9f20df263f43fd5e94ef2a27380e2c40cb479dea128a2ea85f8eb324455c20f6"
+          "path": "nvidia_cufft-12.5.0.14.dist-info/RECORD",
+          "sizeBytes": 1065,
+          "sha256": "e8938c0aca3946b2fe190a89d673cdb311432a1a207c6fdeb10ca046d179b9d6"
         },
         {
-          "path": "nvidia_cufft_cu12-11.4.1.4.dist-info/WHEEL",
+          "path": "nvidia_cufft-12.5.0.14.dist-info/WHEEL",
           "sizeBytes": 144,
-          "sha256": "acb2c6ea1a13bb9ae602c25a2951269090754e8645f90897ff4d6405698abbbb"
+          "sha256": "875b6b80b3a66f47db5cab5bb7ae26bc99b099dd2cb0161e36d6df63efd97252"
         },
         {
-          "path": "nvidia_cufft_cu12-11.4.1.4.dist-info/licenses/License.txt",
+          "path": "nvidia_cufft-12.5.0.14.dist-info/licenses/License.txt",
           "sizeBytes": 59262,
           "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd"
         },
         {
-          "path": "nvidia_cufft_cu12-11.4.1.4.dist-info/top_level.txt",
+          "path": "nvidia_cufft-12.5.0.14.dist-info/top_level.txt",
           "sizeBytes": 7,
           "sha256": "7d3900b6216e2f5ea752b07dcad0c3b69cadcf6b7407836f6139d1cf00213b5e"
         }
       ]
     },
     {
-      "packageName": "nvidia-curand-cu12",
-      "version": "10.3.10.19",
-      "fileName": "nvidia_curand_cu12-10.3.10.19-py3-none-manylinux_2_27_x86_64.whl",
-      "url": "https://files.pythonhosted.org/packages/31/44/193a0e171750ca9f8320626e8a1f2381e4077a65e69e2fb9708bd479e34a/nvidia_curand_cu12-10.3.10.19-py3-none-manylinux_2_27_x86_64.whl",
-      "sizeBytes": 68295626,
-      "sha256": "49b274db4780d421bd2ccd362e1415c13887c53c214f0d4b761752b8f9f6aa1e",
-      "license": "NVIDIA Proprietary Software",
+      "packageName": "nvidia-curand",
+      "version": "10.4.5.25",
+      "fileName": "nvidia_curand-10.4.5.25-py3-none-manylinux_2_27_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/12/63/636e5dc9afb2959bfc0042a357d5567358df829b66c96d9fc36d77dc0596/nvidia_curand-10.4.5.25-py3-none-manylinux_2_27_x86_64.whl",
+      "sizeBytes": 77113015,
+      "sha256": "22bb226a857e5888fe6b54ae465fc4371296bcff13a35f79e19691bcf454f529",
+      "license": "LicenseRef-NVIDIA-Proprietary",
       "extractedFiles": [
         {
-          "path": "nvidia/__init__.py",
-          "sizeBytes": 0,
-          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          "path": "nvidia/cu13/include/curand.h",
+          "sizeBytes": 44075,
+          "sha256": "c26087dd7ff6b8715aba28a3f2333f9b5b2fb9e0d6f74008513ddc1b78a5ea4e"
         },
         {
-          "path": "nvidia/curand/__init__.py",
-          "sizeBytes": 0,
-          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        },
-        {
-          "path": "nvidia/curand/include/__init__.py",
-          "sizeBytes": 0,
-          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        },
-        {
-          "path": "nvidia/curand/include/curand.h",
-          "sizeBytes": 44076,
-          "sha256": "4a21579dc1e0bd7004887ce1e87294fc02afd4c3efba447bbecbd6dfffb74902"
-        },
-        {
-          "path": "nvidia/curand/include/curand_discrete.h",
+          "path": "nvidia/cu13/include/curand_discrete.h",
           "sizeBytes": 3486,
           "sha256": "daa0f706423adb65c4bb4e38e3054fec779890a031d118ebd870e1a94e1203b1"
         },
         {
-          "path": "nvidia/curand/include/curand_discrete2.h",
-          "sizeBytes": 10883,
-          "sha256": "66b4133b947dc7cdc0317f3cbaaeccf0cf780cb482e55133d0f0247dcc2d41e8"
+          "path": "nvidia/cu13/include/curand_discrete2.h",
+          "sizeBytes": 10942,
+          "sha256": "19eb7689a487259f141da87ccf6ebf3d662bed2aa68f98f4d7db24a4271e9901"
         },
         {
-          "path": "nvidia/curand/include/curand_globals.h",
+          "path": "nvidia/cu13/include/curand_globals.h",
           "sizeBytes": 3717,
           "sha256": "6c44b52b1d0dac04d79350d178c324a96ac1d3ada73a7680a77f72db6c158975"
         },
         {
-          "path": "nvidia/curand/include/curand_kernel.h",
+          "path": "nvidia/cu13/include/curand_kernel.h",
           "sizeBytes": 53133,
           "sha256": "4a37c07a1d77c9b5c8c627a4720733cee6b4da4200a844e8a49291858bc26adf"
         },
         {
-          "path": "nvidia/curand/include/curand_lognormal.h",
-          "sizeBytes": 28142,
-          "sha256": "f97fa2364252cd6a406188e8826ebcf4425365fce8adef6cc54ece6dd7658cb9"
+          "path": "nvidia/cu13/include/curand_lognormal.h",
+          "sizeBytes": 28201,
+          "sha256": "696c73c82b499c9d4c999e0b56a067562bb98e33a175334820cbde3025bd03d3"
         },
         {
-          "path": "nvidia/curand/include/curand_mrg32k3a.h",
+          "path": "nvidia/cu13/include/curand_mrg32k3a.h",
           "sizeBytes": 170296,
           "sha256": "65555112318db09409fb7233659fcb286b46b5eb2589c6fc134025cb8f4128fb"
         },
         {
-          "path": "nvidia/curand/include/curand_mtgp32.h",
+          "path": "nvidia/cu13/include/curand_mtgp32.h",
           "sizeBytes": 7845,
           "sha256": "421ae6c74a47585f8fd94bb96cac1813dca6116ab773ba81cc221354c68a31f2"
         },
         {
-          "path": "nvidia/curand/include/curand_mtgp32_host.h",
+          "path": "nvidia/cu13/include/curand_mtgp32_host.h",
           "sizeBytes": 18274,
           "sha256": "497ab3992424cd32d2449e29a234e0fd33420b74fe1bcf477412be6e8483aabe"
         },
         {
-          "path": "nvidia/curand/include/curand_mtgp32_kernel.h",
+          "path": "nvidia/cu13/include/curand_mtgp32_kernel.h",
           "sizeBytes": 13731,
           "sha256": "6a36675ebe595e7404c4495fe8b3e98a0aeb28f4e630865b4724c49c9f810e1c"
         },
         {
-          "path": "nvidia/curand/include/curand_mtgp32dc_p_11213.h",
+          "path": "nvidia/cu13/include/curand_mtgp32dc_p_11213.h",
           "sizeBytes": 276889,
           "sha256": "eff8066141f8ed4ba020012deb4bd81f99c56be414c13a43c121202e0f5c66db"
         },
         {
-          "path": "nvidia/curand/include/curand_normal.h",
-          "sizeBytes": 26953,
-          "sha256": "967998564d9f9f4a045563b2b5d2a15eb1cbdfa18b0a332707c3a765e09a61c0"
+          "path": "nvidia/cu13/include/curand_normal.h",
+          "sizeBytes": 27070,
+          "sha256": "60dc570c29f3671a6c7b721313254035aa74b5473ea3b9fbb77cf5f9c62effeb"
         },
         {
-          "path": "nvidia/curand/include/curand_normal_static.h",
+          "path": "nvidia/cu13/include/curand_normal_static.h",
           "sizeBytes": 4727,
           "sha256": "e4ae224c2f40b925827b52d5c6e8ffd32dc1563b69d1bc4eea19ddbf6adb9a2c"
         },
         {
-          "path": "nvidia/curand/include/curand_philox4x32_x.h",
+          "path": "nvidia/cu13/include/curand_philox4x32_x.h",
           "sizeBytes": 7166,
           "sha256": "4f6d483fe45d837fed49553d25ee1d2cabb012a138a2f7f08bbaf584e63dd83c"
         },
         {
-          "path": "nvidia/curand/include/curand_poisson.h",
-          "sizeBytes": 25461,
-          "sha256": "2ab8573a63bf0fb69c9678fc81e2321ea769490c161eead2f55fe956d833a1d3"
+          "path": "nvidia/cu13/include/curand_poisson.h",
+          "sizeBytes": 26753,
+          "sha256": "e76e121a858e138c0bb12259b1430db9283ea1cf8d174d73c4ba79f0d26c9e83"
         },
         {
-          "path": "nvidia/curand/include/curand_precalc.h",
-          "sizeBytes": 1392393,
-          "sha256": "23a3597604f8d9f326f6a482b4ffab94e02ab7866caa06a5d1a8e4b5c3e611a9"
+          "path": "nvidia/cu13/include/curand_precalc.h",
+          "sizeBytes": 1393017,
+          "sha256": "0cca6a91566022e0ed7e1ab116f1832bcd1456149928ddc7f3129b5599514bbd"
         },
         {
-          "path": "nvidia/curand/include/curand_uniform.h",
-          "sizeBytes": 17472,
-          "sha256": "829991810bb9afaa6980b4e0eb4357a03755252eb0314cba8c2e5b87c974e1ef"
+          "path": "nvidia/cu13/include/curand_uniform.h",
+          "sizeBytes": 17530,
+          "sha256": "81a6fb0c65c6710b1994e13ad8899f122c647af204dae3030c116b01ec6f1bb4"
         },
         {
-          "path": "nvidia/curand/lib/__init__.py",
-          "sizeBytes": 0,
-          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          "path": "nvidia/cu13/lib/libcurand.so.10",
+          "sizeBytes": 104860296,
+          "sha256": "82586610865e67dc73505087e04dd40a3cc69b281028731ce763faafe14b1347"
         },
         {
-          "path": "nvidia/curand/lib/libcurand.so.10",
-          "sizeBytes": 166965432,
-          "sha256": "ab8c07338fa663c018b16df5b3f3878c84aaae98bda930e9e8bad340427b0faa"
+          "path": "nvidia_curand-10.4.5.25.dist-info/METADATA",
+          "sizeBytes": 1764,
+          "sha256": "0f802be589aca8a110085f1ccdd9baddd04d645fb9a2e6e1ee73a7af8216ea1d"
         },
         {
-          "path": "nvidia_curand_cu12-10.3.10.19.dist-info/License.txt",
+          "path": "nvidia_curand-10.4.5.25.dist-info/RECORD",
+          "sizeBytes": 2165,
+          "sha256": "547fbfb2bee390015dd90f6e6e87e5571cff3ae614fdb90c7e889dfd3f1bc0ca"
+        },
+        {
+          "path": "nvidia_curand-10.4.5.25.dist-info/WHEEL",
+          "sizeBytes": 109,
+          "sha256": "87caa44cf962ca6f95dd1ad5008c891bc49834f36ccf3029cdfb54f48bcd53f7"
+        },
+        {
+          "path": "nvidia_curand-10.4.5.25.dist-info/licenses/License.txt",
           "sizeBytes": 59262,
           "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd"
         },
         {
-          "path": "nvidia_curand_cu12-10.3.10.19.dist-info/METADATA",
-          "sizeBytes": 1685,
-          "sha256": "a4db37db3c980c39e8f22b375d9ec57caf4b3f350225322317fdde02c03dfe1e"
-        },
-        {
-          "path": "nvidia_curand_cu12-10.3.10.19.dist-info/RECORD",
-          "sizeBytes": 2543,
-          "sha256": "8627b82ccd90bc1b806a3fb755a7fb8e126caff36ee13474a3b5251fa5649511"
-        },
-        {
-          "path": "nvidia_curand_cu12-10.3.10.19.dist-info/WHEEL",
-          "sizeBytes": 109,
-          "sha256": "c18590578518fc67f6995526cb1aeefa08507b81b8a1ea31e2438b99879a9ff3"
-        },
-        {
-          "path": "nvidia_curand_cu12-10.3.10.19.dist-info/top_level.txt",
+          "path": "nvidia_curand-10.4.5.25.dist-info/top_level.txt",
           "sizeBytes": 7,
           "sha256": "7d3900b6216e2f5ea752b07dcad0c3b69cadcf6b7407836f6139d1cf00213b5e"
         }
       ]
     },
     {
-      "packageName": "nvidia-nvjitlink-cu12",
-      "version": "12.9.86",
-      "fileName": "nvidia_nvjitlink_cu12-12.9.86-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
-      "url": "https://files.pythonhosted.org/packages/46/0c/c75bbfb967457a0b7670b8ad267bfc4fffdf341c074e0a80db06c24ccfd4/nvidia_nvjitlink_cu12-12.9.86-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
-      "sizeBytes": 39748338,
-      "sha256": "e3f1171dbdc83c5932a45f0f4c99180a70de9bd2718c1ab77d14104f6d7147f9",
+      "packageName": "nvidia-nvjitlink",
+      "version": "13.5.37",
+      "fileName": "nvidia_nvjitlink-13.5.37-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/cc/1f/2321702b8d60b4b4dd18b957f61612dbac9cb1c07e940cf6582106b7c8b8/nvidia_nvjitlink-13.5.37-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+      "sizeBytes": 46642491,
+      "sha256": "280d7cb9649704145f074b8dbde500de04ce02d0872e066e20a83c17bcaa93eb",
       "license": "LicenseRef-NVIDIA-Proprietary",
       "extractedFiles": [
         {
-          "path": "nvidia/nvjitlink/include/nvJitLink.h",
-          "sizeBytes": 17480,
-          "sha256": "e3a22bdd2f5be96970f396fade6b1f3131ac3671a209205b5db89f8cb82b718b"
+          "path": "nvidia/cu13/include/nvJitLink.h",
+          "sizeBytes": 21271,
+          "sha256": "3726aae592e0a91c53f826009da53a8bafb16dffc413884803e600630f347e72"
         },
         {
-          "path": "nvidia/nvjitlink/lib/libnvJitLink.so.12",
-          "sizeBytes": 95935344,
-          "sha256": "02d3acb5fe598dd20f0fca3cc03734ad164037a22747a01900561a42d0b8448f"
+          "path": "nvidia/cu13/lib/libnvJitLink.so.13",
+          "sizeBytes": 117247464,
+          "sha256": "0ba4a7e2c0819291ce928513755f4931dd69c77c63fb77677d14dc1360f28601"
         },
         {
-          "path": "nvidia_nvjitlink_cu12-12.9.86.dist-info/METADATA",
-          "sizeBytes": 1719,
-          "sha256": "c986710b54d3d1ee28d1ccf7bacf324ddc3e17783077fecc7c60183f761dbc9d"
+          "path": "nvidia_nvjitlink-13.5.37.dist-info/METADATA",
+          "sizeBytes": 1775,
+          "sha256": "aef21b1e86bc82147f6fbf5823a544b203d8ac150959fa4e05470dfdada0a9a0"
         },
         {
-          "path": "nvidia_nvjitlink_cu12-12.9.86.dist-info/RECORD",
-          "sizeBytes": 674,
-          "sha256": "0afff8803f0149eb5828034631d0a74115dc1d533693e0d5c1f5586004d0f3d9"
+          "path": "nvidia_nvjitlink-13.5.37.dist-info/RECORD",
+          "sizeBytes": 640,
+          "sha256": "02782ebc40faedac97d4fd2b02b013120fb4dd7f1093b72f25eab805393bfcd7"
         },
         {
-          "path": "nvidia_nvjitlink_cu12-12.9.86.dist-info/WHEEL",
+          "path": "nvidia_nvjitlink-13.5.37.dist-info/WHEEL",
           "sizeBytes": 144,
-          "sha256": "361d84bf9908f802444606f434579ed73ac2882841aaaee8174e52fa9ec62ea9"
+          "sha256": "7fcceee2d6dce2f4ec458ca66c53ba22fa39d15a055d1ecea9661199330b9287"
         },
         {
-          "path": "nvidia_nvjitlink_cu12-12.9.86.dist-info/licenses/License.txt",
+          "path": "nvidia_nvjitlink-13.5.37.dist-info/licenses/License.txt",
           "sizeBytes": 59262,
           "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd"
         },
         {
-          "path": "nvidia_nvjitlink_cu12-12.9.86.dist-info/top_level.txt",
+          "path": "nvidia_nvjitlink-13.5.37.dist-info/top_level.txt",
           "sizeBytes": 7,
           "sha256": "7d3900b6216e2f5ea752b07dcad0c3b69cadcf6b7407836f6139d1cf00213b5e"
         }
@@ -6861,11 +6821,11 @@
     },
     {
       "packageName": "onnxruntime-gpu",
-      "version": "1.23.2",
-      "fileName": "onnxruntime_gpu-1.23.2-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
-      "url": "https://files.pythonhosted.org/packages/03/05/40d561636e4114b54aa06d2371bfbca2d03e12cfdf5d4b85814802f18a75/onnxruntime_gpu-1.23.2-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
-      "sizeBytes": 300515567,
-      "sha256": "1e8f75af5da07329d0c3a5006087f4051d8abd133b4be7c9bae8cdab7bea4c26",
+      "version": "1.32.0",
+      "fileName": "onnxruntime_gpu-1.32.0-cp313-cp313-manylinux_2_28_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/a9/b6/759cc7838e5640d30e365e3b8466987172526faabf1779f0bf776f566b1e/onnxruntime_gpu-1.32.0-cp313-cp313-manylinux_2_28_x86_64.whl",
+      "sizeBytes": 251389345,
+      "sha256": "d3cec70e7a7dcfb085e0e6458210211541a33ffbf89c6a6e4e3d6adf7262cd6d",
       "license": "MIT License",
       "extractedFiles": [
         {
@@ -6875,18 +6835,18 @@
         },
         {
           "path": "onnxruntime/Privacy.md",
-          "sizeBytes": 2469,
-          "sha256": "9a15f9fd9d4c7b6dfc35f237f461863f84f8f73cf6189e330818a674d3828871"
+          "sizeBytes": 6571,
+          "sha256": "ea592b16d154ff2de759ba5210350c64593c378c1bbd0a2aa4ddef777edbf358"
         },
         {
           "path": "onnxruntime/ThirdPartyNotices.txt",
-          "sizeBytes": 326866,
-          "sha256": "e9e90971a8e75a9a8ac0c6412e29c1202d079998389915aa485f46c816c3b4cc"
+          "sizeBytes": 334795,
+          "sha256": "d8696258afcf9df7827a5e01d6b6d55ee9b461b4e82020f5f48242deb9cc2270"
         },
         {
           "path": "onnxruntime/__init__.py",
-          "sizeBytes": 14874,
-          "sha256": "1ca44e862e236031dde5dfb8a4d217e3770fa43201dadcf0b947fd43ed16d20e"
+          "sizeBytes": 22026,
+          "sha256": "ccbf1e67607d259becdb8a9d15f8eb281ef20235c52e2b6e04a7dd62cd9042d9"
         },
         {
           "path": "onnxruntime/backend/__init__.py",
@@ -6895,13 +6855,13 @@
         },
         {
           "path": "onnxruntime/backend/backend.py",
-          "sizeBytes": 8012,
-          "sha256": "cb46362115ad5a0727274028aa3d52b52a96c5e0d5fe2abdaf3d753261f28548"
+          "sizeBytes": 10391,
+          "sha256": "dca9bb3f32a5695a777ca50b365493a34cad19fb1da4b490716dd58efb935b7e"
         },
         {
           "path": "onnxruntime/backend/backend_rep.py",
-          "sizeBytes": 1724,
-          "sha256": "0976905e49deb486fcfdc53c288f5dcfe65e7cf7b8616f655a7663d49794d2a8"
+          "sizeBytes": 3005,
+          "sha256": "d246967a727ae8bd52441f2a82690df0f653ef83e95b9aea20e4067b20035582"
         },
         {
           "path": "onnxruntime/capi/__init__.py",
@@ -6921,7 +6881,7 @@
         {
           "path": "onnxruntime/capi/build_and_package_info.py",
           "sizeBytes": 78,
-          "sha256": "d6b1c6cb74518c81298f356b6a2e8fa0324c5e603302e7bd33b2605c2a5cf883"
+          "sha256": "124242c18001dbf61d2455d7ec035950c94ad821b54f45d9a1ae69a7bd086817"
         },
         {
           "path": "onnxruntime/capi/convert_npz_to_onnx_adapter.py",
@@ -6929,24 +6889,24 @@
           "sha256": "b2008e1314fe424777416aba16e8a25f63c7916024e9ca4f542b33232e207940"
         },
         {
-          "path": "onnxruntime/capi/libonnxruntime.so.1.23.2",
-          "sizeBytes": 21152312,
-          "sha256": "c7111c65636e247bb31d922af77ce77c47b4f902b670c13f635a9912f1b39845"
+          "path": "onnxruntime/capi/libonnxruntime.so.1.32.0",
+          "sizeBytes": 34849256,
+          "sha256": "61fa9201253ff6365ffc7a32e3f2a7ff1b26eefa39c57f0896b39c41b87f9b10"
         },
         {
           "path": "onnxruntime/capi/libonnxruntime_providers_cuda.so",
-          "sizeBytes": 435854600,
-          "sha256": "1335063efbebd7a072d29c94f715b85617af2241a6908926a086c244726a0e1f"
+          "sizeBytes": 281659872,
+          "sha256": "a9cbbd58d261d7346ca1c2da8eb97e0de1a8c5e347fc7f010b7f1dbfc44ceef0"
         },
         {
           "path": "onnxruntime/capi/libonnxruntime_providers_shared.so",
           "sizeBytes": 14632,
-          "sha256": "ee7bf6d4d32f523dbdebf9dec70a1b3287a1a60d019192490732750dc385f98c"
+          "sha256": "8ef51f6bf2c621fc129f625b22241fa6f9a5870bc08eaf2fdd279169ec40d09a"
         },
         {
           "path": "onnxruntime/capi/libonnxruntime_providers_tensorrt.so",
-          "sizeBytes": 760488,
-          "sha256": "130243507df6b6f432a9722a5aeeafb184da20811efd629584ef46477caec172"
+          "sizeBytes": 994968,
+          "sha256": "6b6a80a768657736c8aee227de75916f54149652d36edcc25ae32cf14bea2135"
         },
         {
           "path": "onnxruntime/capi/onnxruntime_collect_build_info.py",
@@ -6955,18 +6915,18 @@
         },
         {
           "path": "onnxruntime/capi/onnxruntime_inference_collection.py",
-          "sizeBytes": 59838,
-          "sha256": "e63ae30f05880589a999b5e79537042bad6baed6f749ef9d779edd74730ae587"
+          "sizeBytes": 85080,
+          "sha256": "62b9f8860ac94cef00c5190c2c4b037477dfab6da09bef5cd531cf7665d326cf"
         },
         {
           "path": "onnxruntime/capi/onnxruntime_pybind11_state.cpython-313-x86_64-linux-gnu.so",
-          "sizeBytes": 22582072,
-          "sha256": "fbb967a6c0a4d20fc1906fce292f7df35ef42eb800d65f5f0a74041a1af62713"
+          "sizeBytes": 36713832,
+          "sha256": "4741db89d0c5c7d5d274515c4be6b532c4168b57bd19bb372b3994ee827aeb7a"
         },
         {
           "path": "onnxruntime/capi/onnxruntime_validation.py",
-          "sizeBytes": 6711,
-          "sha256": "ad0ff6ac362cb1b19b04bebf1f4fb468b44074776cb0fc53484cd335d48b7a5f"
+          "sizeBytes": 6795,
+          "sha256": "8b841ee5c921a0aebd23dc79514fc34e940ce7bc7902540025e50a1d0cb6e120"
         },
         {
           "path": "onnxruntime/datasets/__init__.py",
@@ -7005,18 +6965,23 @@
         },
         {
           "path": "onnxruntime/quantization/__init__.py",
-          "sizeBytes": 628,
-          "sha256": "5048dfa16807744339073291a58450b857cab4316f5807d7f470935e303c68c1"
+          "sizeBytes": 763,
+          "sha256": "e6a397c6f48639307150aa6d495826b3a3f3229220748a095837a592c9beac8c"
         },
         {
           "path": "onnxruntime/quantization/base_quantizer.py",
-          "sizeBytes": 25650,
-          "sha256": "2130eb760358a75259433c6bd0a475b8962c66cc32ca1b5225579c0f4931a77f"
+          "sizeBytes": 26529,
+          "sha256": "750f1ae870b793a140938a83c9f72fa361ecf3e5c36257bc9482a6e1e0463335"
         },
         {
           "path": "onnxruntime/quantization/calibrate.py",
-          "sizeBytes": 52768,
-          "sha256": "7c8d44468191cc1c8d7df91b06512dcad21229c646d9d0180e7c0d3ab6cbe32e"
+          "sizeBytes": 56791,
+          "sha256": "dd84a7663166b2eb013ac51c1184cd36c689786813d49916cd5a7b779b39bea0"
+        },
+        {
+          "path": "onnxruntime/quantization/cuda_quantizer.py",
+          "sizeBytes": 26855,
+          "sha256": "1e4dbc4f780c06a281054aac00fbbb7e136dfee1c29eee350c3e3dd420310e55"
         },
         {
           "path": "onnxruntime/quantization/execution_providers/qnn/__init__.py",
@@ -7040,13 +7005,13 @@
         },
         {
           "path": "onnxruntime/quantization/execution_providers/qnn/preprocess.py",
-          "sizeBytes": 15363,
-          "sha256": "ba2c768b5b7e60d0ffdfce2724a3ccd89834613312dc7b32e582436f65d8a0a2"
+          "sizeBytes": 16383,
+          "sha256": "56997c1fa18cd53a176ca84706f9667c127c8a145b2265490c8177798b249665"
         },
         {
           "path": "onnxruntime/quantization/execution_providers/qnn/quant_config.py",
-          "sizeBytes": 19429,
-          "sha256": "9e9d6ef527fdf57ec817374669d79d7ce4d9078831c40b0b22e815119ec2cd2d"
+          "sizeBytes": 18597,
+          "sha256": "07a58ddb57eaf0a4a17550bf86bebeee1c8c739a65a92b30368ad4629b9c68d4"
         },
         {
           "path": "onnxruntime/quantization/fusions/__init__.py",
@@ -7065,8 +7030,8 @@
         },
         {
           "path": "onnxruntime/quantization/fusions/fusion_layernorm.py",
-          "sizeBytes": 5171,
-          "sha256": "13819fca2fb530e741e40d7a256c504103589e495c90bda109174da743b27ae4"
+          "sizeBytes": 6000,
+          "sha256": "5347c96082498172da1d61742ec120746b3fd7d8a9b27ff397cd1ba9b0806784"
         },
         {
           "path": "onnxruntime/quantization/fusions/replace_upsample_with_resize.py",
@@ -7080,8 +7045,8 @@
         },
         {
           "path": "onnxruntime/quantization/matmul_nbits_quantizer.py",
-          "sizeBytes": 66845,
-          "sha256": "204509f2db3f723bb8ecf5fc90a37319bbf389b7eb6449661039777d0d768ee1"
+          "sizeBytes": 79753,
+          "sha256": "04feb252358ee7f20758a732537adff49fb10c7e80e84e358a4eb4c763bc3903"
         },
         {
           "path": "onnxruntime/quantization/neural_compressor/__init__.py",
@@ -7090,8 +7055,8 @@
         },
         {
           "path": "onnxruntime/quantization/neural_compressor/onnx_model.py",
-          "sizeBytes": 50227,
-          "sha256": "6c8cb45df1aeda941286265331069989ee6bbbf7c63d6c90da54516e87df73f1"
+          "sizeBytes": 49600,
+          "sha256": "0f901eb2ee11bc2ec80a941e4072243ef472143b0e1becd020ad0de72f2d3563"
         },
         {
           "path": "onnxruntime/quantization/neural_compressor/util.py",
@@ -7105,13 +7070,13 @@
         },
         {
           "path": "onnxruntime/quantization/onnx_model.py",
-          "sizeBytes": 23928,
-          "sha256": "1695618b252d7457efc5c6eb55d8ad959b1ef36039b364945d1e47f9a490e421"
+          "sizeBytes": 25667,
+          "sha256": "3d98ad52611d43a1e89a0e7cb5e2f376f850bf2640a783a5e627f9c21c7f74b8"
         },
         {
           "path": "onnxruntime/quantization/onnx_quantizer.py",
-          "sizeBytes": 49222,
-          "sha256": "eceb4e9f4189172187936fe58cbf85cc0a23ee3b6dae82f63bb489945d81a4f6"
+          "sizeBytes": 50779,
+          "sha256": "f9c3705d631ff38231b4787f89e487274a8768122d79c11a3a6f0ce7caf62dc9"
         },
         {
           "path": "onnxruntime/quantization/operators/__init__.py",
@@ -7185,13 +7150,13 @@
         },
         {
           "path": "onnxruntime/quantization/operators/matmul.py",
-          "sizeBytes": 8268,
-          "sha256": "0f2d334bddda991e8fb65d880cdd0862a7a889982e25edb1004ebf79d38d3dbe"
+          "sizeBytes": 7995,
+          "sha256": "7d850ddaa686a670848662c50f2338a3e634a859b4b5c6efd6191bc60940d08e"
         },
         {
           "path": "onnxruntime/quantization/operators/maxpool.py",
-          "sizeBytes": 927,
-          "sha256": "e85d83e3ac7eeec2f96d73ea4eae0e8de2bc1dca6ca20bdd5cd0883d302611e9"
+          "sizeBytes": 1349,
+          "sha256": "b7357d17439efe5c35c9d22131ef0cc33f661fb395613cfee54031bc38dc265c"
         },
         {
           "path": "onnxruntime/quantization/operators/norm.py",
@@ -7245,33 +7210,33 @@
         },
         {
           "path": "onnxruntime/quantization/qdq_quantizer.py",
-          "sizeBytes": 69902,
-          "sha256": "2aaa0a508b35d2d2ff57fa35aa1a9fd257a40c7ea5f2848ec3d07cdfa5710f79"
+          "sizeBytes": 74901,
+          "sha256": "6c6c061ae90ea4a0d6a8b5d2314e764bf1b0c4245ed4dafcd72d1603cd69683b"
         },
         {
           "path": "onnxruntime/quantization/quant_utils.py",
-          "sizeBytes": 41090,
-          "sha256": "8d641981a0ae76881bff5f54f71614edd8568deb6939a07f63985f303de0602c"
+          "sizeBytes": 52226,
+          "sha256": "503a1611c1ca49d7a08b3c7c27926ede3ea1ba00597a6bd97b63bb8c36f81de9"
         },
         {
           "path": "onnxruntime/quantization/quantize.py",
-          "sizeBytes": 52856,
-          "sha256": "493df927961550e143cfa0b59041b2865df16fc3848e52207514a082ed4bbe83"
+          "sizeBytes": 60301,
+          "sha256": "b96538a6a4f2311cf9af9ece760170b3d90c527cd7dfc4760ad8cafbbf694324"
         },
         {
           "path": "onnxruntime/quantization/registry.py",
-          "sizeBytes": 3715,
-          "sha256": "4dea190d24a7b1a3bb1928f35f3d247888cdb307d8cf555f3d564b2aa2416464"
+          "sizeBytes": 3807,
+          "sha256": "342e55d91f62a64fcd4e4d721a0ac568af69c822a7557312d8bd69a4adc3a5f5"
         },
         {
           "path": "onnxruntime/quantization/shape_inference.py",
-          "sizeBytes": 9980,
-          "sha256": "e3bc515912a49f68271424a25160ab7fb7b3fd3698423b83a86865513d1b990b"
+          "sizeBytes": 10546,
+          "sha256": "f1fc6a69fd829d29963ba6d90a6b81d16b7ef3536a7a0dffacf8e3858ef5c227"
         },
         {
           "path": "onnxruntime/quantization/static_quantize_runner.py",
-          "sizeBytes": 11059,
-          "sha256": "6ff6a23d7c68188327723d360133db338e3998194f91dce4de1904324bbdcdf5"
+          "sizeBytes": 11085,
+          "sha256": "656546050e54f699780c560b85b19209f9cbfdf6544a6bd046de4ea93d6c3a12"
         },
         {
           "path": "onnxruntime/quantization/tensor_quant_overrides.py",
@@ -7290,13 +7255,18 @@
         },
         {
           "path": "onnxruntime/tools/convert_onnx_models_to_ort.py",
-          "sizeBytes": 16559,
-          "sha256": "82784f24077eeb386af47b7f6ddab52f0a9b075910a7c5993ec5efed78665880"
+          "sizeBytes": 17022,
+          "sha256": "70535e72929e113ef6c60ce2659d818a1338150681e21efd4468f8a6c7c01e1d"
         },
         {
           "path": "onnxruntime/tools/file_utils.py",
           "sizeBytes": 1525,
           "sha256": "4158f78e261deb4be3ce3b14273c6a79affa3e95ea2f8ce6d160875f894aa16f"
+        },
+        {
+          "path": "onnxruntime/tools/fpa_intb_tune.py",
+          "sizeBytes": 13733,
+          "sha256": "ba37df49e1a1e581cd72a76ca5b9d557cfbe70ea1d4b63a3324559d90066808f"
         },
         {
           "path": "onnxruntime/tools/logger.py",
@@ -7315,8 +7285,8 @@
         },
         {
           "path": "onnxruntime/tools/mobile_helpers/coreml_supported_mlprogram_ops.md",
-          "sizeBytes": 2353,
-          "sha256": "a9c211bf540175dbd2f4ef3feb383f8d5fd087def73a211a9ca24221d6311dd0"
+          "sizeBytes": 3050,
+          "sha256": "6490c306b9349c90f1e27028a95b15cf22763dc810b25e11213fd861844d070c"
         },
         {
           "path": "onnxruntime/tools/mobile_helpers/coreml_supported_neuralnetwork_ops.md",
@@ -7365,8 +7335,8 @@
         },
         {
           "path": "onnxruntime/tools/ort_format_model/operator_type_usage_processors.py",
-          "sizeBytes": 26379,
-          "sha256": "9e33e7d1567e9267aad28b4c6599ba85ee878694e9cb95ab2e3435e67ff4ce4e"
+          "sizeBytes": 27241,
+          "sha256": "09718c12621c10c324759d17ad3b10ff5d53788d88e70627e5c560effe443080"
         },
         {
           "path": "onnxruntime/tools/ort_format_model/ort_flatbuffers_py/__init__.py",
@@ -7620,13 +7590,13 @@
         },
         {
           "path": "onnxruntime/tools/pytorch_export_contrib_ops.py",
-          "sizeBytes": 4780,
-          "sha256": "723d5b93e359dc6ae8e3000bc70fa541e9dba3207e738a585aea861c0d44a594"
+          "sizeBytes": 5214,
+          "sha256": "18b5dbc0952cfc70d95e3e59d3dab69a55263120535536ea222c2e5ab9a9a20d"
         },
         {
           "path": "onnxruntime/tools/pytorch_export_helpers.py",
-          "sizeBytes": 5840,
-          "sha256": "2dce1575bb257eb43a52d9c6ed4e99261c4dff4206fe81cc8167e3e052143f75"
+          "sizeBytes": 5876,
+          "sha256": "f4bf797e5e42e41495e061783e833bb074a556af08c1e3fea672ef3c86e6dadd"
         },
         {
           "path": "onnxruntime/tools/qdq_helpers/__init__.py",
@@ -7650,8 +7620,8 @@
         },
         {
           "path": "onnxruntime/tools/qnn/preprocess.py",
-          "sizeBytes": 7275,
-          "sha256": "73c996cd141e0490c31328603fdc5ec3dc1fdb778e211239d3253f4b3aaef158"
+          "sizeBytes": 7274,
+          "sha256": "cab66b23cb90efd21930855293dfa0bf3e02eb494d65b32b9914f1cb498a48ea"
         },
         {
           "path": "onnxruntime/tools/reduced_build_config_parser.py",
@@ -7665,8 +7635,8 @@
         },
         {
           "path": "onnxruntime/tools/symbolic_shape_infer.py",
-          "sizeBytes": 142579,
-          "sha256": "869c5b3247775d201751f72e989b66ae5deec58fb5dd65094f5533400d52051e"
+          "sizeBytes": 158204,
+          "sha256": "0ea460cd4fcb2ca2b8a9d0025008d901bd398bf368a5eebc9a48157a9f5d1bf5"
         },
         {
           "path": "onnxruntime/tools/update_onnx_opset.py",
@@ -7685,18 +7655,18 @@
         },
         {
           "path": "onnxruntime/transformers/benchmark.py",
-          "sizeBytes": 32839,
-          "sha256": "06538d408b3009ac86cb6f1fc3ede00465d97dcdeaa1effeac897aa0678e287e"
+          "sizeBytes": 32580,
+          "sha256": "84c78fd88b7721da330e1669642085a01bfcc498c1824bd50564e8bed1348af8"
         },
         {
           "path": "onnxruntime/transformers/benchmark_helper.py",
-          "sizeBytes": 22564,
-          "sha256": "e3f1009c112c03aa29e280eca72ab697258aa9fe6870d42aeb92611fa54a7ba5"
+          "sizeBytes": 22355,
+          "sha256": "d9a3701e5f548bda8e55bb83922b7249154bd523f1f448d1833700d64af7b274"
         },
         {
           "path": "onnxruntime/transformers/bert_perf_test.py",
-          "sizeBytes": 20494,
-          "sha256": "0528a24cde2d73228379de21b4a510c72ee9d7cc003f13a13db20a3bdd1759b1"
+          "sizeBytes": 20163,
+          "sha256": "b8ef07969b2a96482f51f191f21413ab6e65e9004cc19a60be5ba3d02600eecc"
         },
         {
           "path": "onnxruntime/transformers/bert_test_data.py",
@@ -7715,18 +7685,18 @@
         },
         {
           "path": "onnxruntime/transformers/convert_generation.py",
-          "sizeBytes": 141465,
-          "sha256": "019223b6542c56a5976a0a9592d3af8e63ccd2216d947cbdae8ae862371b91e5"
+          "sizeBytes": 142285,
+          "sha256": "620f7f59b30ede35560b33f679cfd8984d23f2a135417788875aa1688caf028f"
         },
         {
           "path": "onnxruntime/transformers/convert_tf_models_to_pytorch.py",
-          "sizeBytes": 6636,
-          "sha256": "33fdccfb8f8e5ad906d2e698af75c6add6e514da9efc7b5d7cd10232147f0078"
+          "sizeBytes": 8993,
+          "sha256": "6fb0080720230099f4cdcf9e3ddbea48946c1e8504e857c291f32dd8a33a0f70"
         },
         {
           "path": "onnxruntime/transformers/convert_to_packing_mode.py",
-          "sizeBytes": 16406,
-          "sha256": "c226bdcf0ebf8ddc8c50b66834bf51b4483a2dcedff0ac8b78fa495db778964c"
+          "sizeBytes": 16419,
+          "sha256": "b6ada58310a4c99c42d6e12b741e8343429f49698c9aa0b6bf5ebe37980455a4"
         },
         {
           "path": "onnxruntime/transformers/dynamo_onnx_helper.py",
@@ -7735,18 +7705,18 @@
         },
         {
           "path": "onnxruntime/transformers/float16.py",
-          "sizeBytes": 24186,
-          "sha256": "9dfd1f1ee6c2e2a7ab35e18b617b9396762b52c797e6c0b1f0beff137dbbf7c4"
+          "sizeBytes": 25969,
+          "sha256": "8349f0412a9441d121e9a53648f000c0ca24b39ded9cd193bb365f3e2917d685"
         },
         {
           "path": "onnxruntime/transformers/fusion_attention.py",
-          "sizeBytes": 50204,
-          "sha256": "99597702258adb0a13874510355cbf9d4120b4e8bf3b260efea28be5e0ce529c"
+          "sizeBytes": 52401,
+          "sha256": "5bf50b197b3352593a7c5c6fa534ca736ee5a192f4b33434e3c037b86ca90eea"
         },
         {
           "path": "onnxruntime/transformers/fusion_attention_clip.py",
-          "sizeBytes": 13804,
-          "sha256": "03f92ad4427d7eb000698a834a9f3d0590c47c7f0cf3ecb7ebbe5101a5008dd8"
+          "sizeBytes": 13756,
+          "sha256": "8209fe83c942d6a0350fee62eb5bfa3b52da174a1dcc821ab77d8ab684392790"
         },
         {
           "path": "onnxruntime/transformers/fusion_attention_sam2.py",
@@ -7765,13 +7735,13 @@
         },
         {
           "path": "onnxruntime/transformers/fusion_bart_attention.py",
-          "sizeBytes": 19842,
-          "sha256": "5aa6f2e469e5dbb276bb1f1d465d823905563af57085f06d1ecf2ea75e4aad0b"
+          "sizeBytes": 23420,
+          "sha256": "344360443f675caa64dd62d485dc595f8902c7e867565c72f2dadaf372e789e8"
         },
         {
           "path": "onnxruntime/transformers/fusion_base.py",
-          "sizeBytes": 5837,
-          "sha256": "15b838aed7b2c3f20f0686f91a0657636b0fc35b3dd83d104b939f4ab7ecd014"
+          "sizeBytes": 5825,
+          "sha256": "66ee182057a50126809797b6d8803fe768cee16233d70f23638a0351587595d8"
         },
         {
           "path": "onnxruntime/transformers/fusion_bias_add.py",
@@ -7790,8 +7760,8 @@
         },
         {
           "path": "onnxruntime/transformers/fusion_conformer_attention.py",
-          "sizeBytes": 8202,
-          "sha256": "a563cf542c8e91e453bd57cdc38db5415afbb084fd9753ca543b3448fb075626"
+          "sizeBytes": 11705,
+          "sha256": "840cfa0b7c43817336bec3dab7f72b1f0187fa7beacb1e3b54b988aff4c8824a"
         },
         {
           "path": "onnxruntime/transformers/fusion_constant_fold.py",
@@ -7800,8 +7770,8 @@
         },
         {
           "path": "onnxruntime/transformers/fusion_embedlayer.py",
-          "sizeBytes": 35864,
-          "sha256": "42d1da6196aa2cca6336e5d49b696afc2e731d9feb009ac10d395b8065452a05"
+          "sizeBytes": 36086,
+          "sha256": "0261ff3d0a142bd86ed48b6b775c7b118f5b3de9a6c0a378ffb6f2f7f3282904"
         },
         {
           "path": "onnxruntime/transformers/fusion_fastgelu.py",
@@ -7835,8 +7805,8 @@
         },
         {
           "path": "onnxruntime/transformers/fusion_gpt_attention_no_past.py",
-          "sizeBytes": 10534,
-          "sha256": "0e4f25e9a4fbae5e2c83fe7cc8c3beb8536a39d0a703a6c195af1df2de2d48a7"
+          "sizeBytes": 10573,
+          "sha256": "ab66f31b2533c233ebe5c15325f8d88541c05edd931d9afe7d5c41b0330222cc"
         },
         {
           "path": "onnxruntime/transformers/fusion_group_norm.py",
@@ -7847,6 +7817,11 @@
           "path": "onnxruntime/transformers/fusion_layernorm.py",
           "sizeBytes": 20356,
           "sha256": "7737ed0ba90bea4c5f772a229dccbf55a05e786cc1d5a0d6ce2c624ac8ead7be"
+        },
+        {
+          "path": "onnxruntime/transformers/fusion_mha_dit.py",
+          "sizeBytes": 24130,
+          "sha256": "a68afc7516874e3f207b39cfd0097522b41eaae4284c657f8e26d15ee484fd33"
         },
         {
           "path": "onnxruntime/transformers/fusion_mha_mmdit.py",
@@ -7860,8 +7835,8 @@
         },
         {
           "path": "onnxruntime/transformers/fusion_options.py",
-          "sizeBytes": 12364,
-          "sha256": "b3cde1f0a913b7c578fe5010b7ce58a48967c78e3eea045cb95b746fcbee368e"
+          "sizeBytes": 12386,
+          "sha256": "37605e26c7ced39f102d67d95d2aa247b83a5c67039229e46de1f2a7c8661254"
         },
         {
           "path": "onnxruntime/transformers/fusion_qordered_attention.py",
@@ -7895,8 +7870,8 @@
         },
         {
           "path": "onnxruntime/transformers/fusion_rotary_attention.py",
-          "sizeBytes": 66631,
-          "sha256": "0752cc5c74d5110bf6d9d8e69b3eac17eae1a7b2a0507cf452323e88ceebe042"
+          "sizeBytes": 77850,
+          "sha256": "7d0ee5931dda4e9423a632115477a5cf394a916ab05238a24e641480c8800345"
         },
         {
           "path": "onnxruntime/transformers/fusion_shape.py",
@@ -7915,8 +7890,8 @@
         },
         {
           "path": "onnxruntime/transformers/fusion_skiplayernorm.py",
-          "sizeBytes": 8959,
-          "sha256": "181bac5a12722c760e3271cc76501b840691032d9c15da0a2b214f8933d64368"
+          "sizeBytes": 10817,
+          "sha256": "e720d3fe8136104215b34900bfcad898e8637684df95d51f722422c5bd65e462"
         },
         {
           "path": "onnxruntime/transformers/fusion_transpose.py",
@@ -7925,8 +7900,8 @@
         },
         {
           "path": "onnxruntime/transformers/fusion_utils.py",
-          "sizeBytes": 12860,
-          "sha256": "7f863c8209c3636bacda505d4345b878cd139303c7d51d2c644c4792143d29c2"
+          "sizeBytes": 13003,
+          "sha256": "b67cc9377ebee4f994c295006a5a67e9b2774cdb5ef8dfec35bb4179365933f9"
         },
         {
           "path": "onnxruntime/transformers/huggingface_models.py",
@@ -7940,18 +7915,18 @@
         },
         {
           "path": "onnxruntime/transformers/io_binding_helper.py",
-          "sizeBytes": 17153,
-          "sha256": "29c650b94547f0771a17e2d7ae2229be53ff772ce1f6c146a04e7df5c5c52c3d"
+          "sizeBytes": 21307,
+          "sha256": "0119e71c366de4c42f2f08922c0e855e10288843e7ae380034dd28585b0aa58c"
         },
         {
           "path": "onnxruntime/transformers/large_model_exporter.py",
-          "sizeBytes": 14901,
-          "sha256": "ea17befa95bbdf47d7f4dfb845db82e4c5f3a41f402b19d5925fdba5ba45ada5"
+          "sizeBytes": 14927,
+          "sha256": "58a35ff8d0462f66cee864825e4673bca5d7148aded421ee0eaced6cadbb382f"
         },
         {
           "path": "onnxruntime/transformers/machine_info.py",
-          "sizeBytes": 7293,
-          "sha256": "abbbd2bc1d93f5c207981a6e2a550f47aa57a8f26d731bba740f0120fb77081a"
+          "sizeBytes": 7351,
+          "sha256": "cface8aab9288489001def2e85421097c0e75b891232c5ecde1c142304142569"
         },
         {
           "path": "onnxruntime/transformers/metrics.py",
@@ -7990,13 +7965,13 @@
         },
         {
           "path": "onnxruntime/transformers/models/gpt2/convert_to_onnx.py",
-          "sizeBytes": 20060,
-          "sha256": "0e921157448eafe3ce8f53f5d5df382db299a035c209d5be3bcd7a5935670ad1"
+          "sizeBytes": 20271,
+          "sha256": "bb305a578c5a08ad074a589a8071383ac2416d63709dc592ac3f88b69b5919bb"
         },
         {
           "path": "onnxruntime/transformers/models/gpt2/gpt2_helper.py",
-          "sizeBytes": 40300,
-          "sha256": "85b9e214eb772a980b444a0f425ec36c2ba104319cf3e69db91bd44cca90471b"
+          "sizeBytes": 40475,
+          "sha256": "0022591b9af34778c4958826be189fe4cbf5a2a98cce6a6cf0fcdf5bfdb6cd6c"
         },
         {
           "path": "onnxruntime/transformers/models/gpt2/gpt2_parity.py",
@@ -8020,13 +7995,13 @@
         },
         {
           "path": "onnxruntime/transformers/models/llama/benchmark.py",
-          "sizeBytes": 26785,
-          "sha256": "892597f3cbac9151c650a612829f3c72dad1ed76c675ce03289fe26e9bc5db5c"
+          "sizeBytes": 26594,
+          "sha256": "89b55aea8cfa7340faf116ad1700a023b76c7a73c7bfc70748cba9f8b9609811"
         },
         {
           "path": "onnxruntime/transformers/models/llama/benchmark_all.py",
-          "sizeBytes": 15313,
-          "sha256": "1d7cecff80e0c27783ae6dc42aa09009b1c3d3cae08c8fc7bbbbf00e9641b71f"
+          "sizeBytes": 15305,
+          "sha256": "dbaee7bbdd8eca327498d4f430c8fb1e27a199e414fe956d43ce26fb6d874b17"
         },
         {
           "path": "onnxruntime/transformers/models/llama/benchmark_e2e.py",
@@ -8035,8 +8010,8 @@
         },
         {
           "path": "onnxruntime/transformers/models/llama/convert_to_onnx.py",
-          "sizeBytes": 41888,
-          "sha256": "9d7add08eb41b25131e2c3a00c8d56eaf3e82ec82c73dc5d1c65ef0e8d52f99f"
+          "sizeBytes": 42292,
+          "sha256": "638e027e453fc871acbb6e0dfb65c54c1e58c132910249a9f42cb8163f30df80"
         },
         {
           "path": "onnxruntime/transformers/models/llama/dist_settings.py",
@@ -8045,13 +8020,13 @@
         },
         {
           "path": "onnxruntime/transformers/models/llama/llama_inputs.py",
-          "sizeBytes": 20222,
-          "sha256": "79931e42126f61c3882da3991c3ebc1ab31c105aa8ef9d19e45c3fb74dcb386e"
+          "sizeBytes": 20502,
+          "sha256": "dfb2b2262190390eec3e703bb2b0cc3803d88af139f1df0d62dfa22adb376d4d"
         },
         {
           "path": "onnxruntime/transformers/models/llama/llama_parity.py",
-          "sizeBytes": 11565,
-          "sha256": "8303baaec4c4d3ede2ece38c3b50f470ce661e9da0e379633fff77b27c7569fe"
+          "sizeBytes": 11642,
+          "sha256": "5304878d0145750bff96ae3c8c08cabbc6a39c55f192e3f498732ef8dda45168"
         },
         {
           "path": "onnxruntime/transformers/models/llama/llama_torch.py",
@@ -8070,13 +8045,13 @@
         },
         {
           "path": "onnxruntime/transformers/models/longformer/benchmark_longformer.py",
-          "sizeBytes": 29421,
-          "sha256": "c8d7e018ae1c83cd3561e5de4cb3178c93d4f13adfa4acbcde1b007e1bd6d103"
+          "sizeBytes": 29409,
+          "sha256": "6b9e9f7234e020b761334d02b658e31dc4f5f46410860eebf34009f52fca230c"
         },
         {
           "path": "onnxruntime/transformers/models/longformer/convert_to_onnx.py",
-          "sizeBytes": 14806,
-          "sha256": "133d207f263bcba1049d40c8cf0e85cf223891061234fee88c58c7f7c6d343af"
+          "sizeBytes": 14794,
+          "sha256": "6c7f1dd5b588871fe18f7bc3f08a57b8edc76673711477b43c556c7cdc208f17"
         },
         {
           "path": "onnxruntime/transformers/models/longformer/generate_test_data.py",
@@ -8095,13 +8070,13 @@
         },
         {
           "path": "onnxruntime/transformers/models/phi2/convert_to_onnx.py",
-          "sizeBytes": 20160,
-          "sha256": "930a643fa955b731eb828d5ca61dc2dd8ade2b3c2afec99a112f63cfdd8cab90"
+          "sizeBytes": 20408,
+          "sha256": "e6dce0419db05da7407a1a1f042d572a438ec3a17a6075618f0d90bc46550c87"
         },
         {
           "path": "onnxruntime/transformers/models/phi2/inference_example.py",
-          "sizeBytes": 17291,
-          "sha256": "444c7d9e3b125166cc740cd62274d5501f35a1fdbed4ebf8f73dccd6bca6f7dc"
+          "sizeBytes": 17273,
+          "sha256": "fb947bbe0b33ceae87d2edbd983184c40a59260849037b21ff813defeb88921b"
         },
         {
           "path": "onnxruntime/transformers/models/sam2/__init__.py",
@@ -8165,8 +8140,8 @@
         },
         {
           "path": "onnxruntime/transformers/models/stable_diffusion/benchmark.py",
-          "sizeBytes": 50174,
-          "sha256": "a694ab7e0889e4635bb4f3e83aac314cb03f12b216a24d60f9c66fa1fa5ab6c8"
+          "sizeBytes": 49574,
+          "sha256": "306989ec715d713d6f8362a3faba68cc33f41d98cb3c1fa1e2726a14df3dfcac"
         },
         {
           "path": "onnxruntime/transformers/models/stable_diffusion/benchmark_controlnet.py",
@@ -8175,18 +8150,18 @@
         },
         {
           "path": "onnxruntime/transformers/models/stable_diffusion/demo_txt2img.py",
-          "sizeBytes": 3292,
-          "sha256": "2a8350dc34399a4789fabdc0d3b00d5208fd1f71e965d10263c1357a9fccc076"
+          "sizeBytes": 3312,
+          "sha256": "c07268b66e9b7d342f0e86b5b1c5384f6d79cbb4b6b1d6eca805192adda92675"
         },
         {
           "path": "onnxruntime/transformers/models/stable_diffusion/demo_txt2img_xl.py",
-          "sizeBytes": 9928,
-          "sha256": "112ea32d5cb0c5311793a16da5aae370c58c1c43555d785b6b7b2bf1d1b90753"
+          "sizeBytes": 9948,
+          "sha256": "d7e5a3f0e41f839f7369f075434dae1cddc82bbb5ee11f1d4c6641f4fa086032"
         },
         {
           "path": "onnxruntime/transformers/models/stable_diffusion/demo_utils.py",
-          "sizeBytes": 28598,
-          "sha256": "0e20a383e33a2d1ac15862721f893690a796972ac2b111287517c8159e4815ce"
+          "sizeBytes": 28594,
+          "sha256": "7a03a758d64ae83997a93abb0bc8ce05052d196da7264c767bfc6584b841be86"
         },
         {
           "path": "onnxruntime/transformers/models/stable_diffusion/diffusion_models.py",
@@ -8225,8 +8200,8 @@
         },
         {
           "path": "onnxruntime/transformers/models/stable_diffusion/optimize_pipeline.py",
-          "sizeBytes": 21420,
-          "sha256": "2dc121ddce6bc645d81d248d8d9b8cf39a42c63d14359109b2323c5000ec2199"
+          "sizeBytes": 21648,
+          "sha256": "daaa85149f640fb9b36bbdc659a50a2abb3b123b5f5c067df08ef746e2a60d60"
         },
         {
           "path": "onnxruntime/transformers/models/stable_diffusion/ort_optimizer.py",
@@ -8255,8 +8230,8 @@
         },
         {
           "path": "onnxruntime/transformers/models/t5/t5_decoder.py",
-          "sizeBytes": 16751,
-          "sha256": "1bd3d552645993ba05b79377c6bd21218d259cb96fa9af959906c3a96da48477"
+          "sizeBytes": 16781,
+          "sha256": "ff0a278f71ca1f37e6d0289a9ede958f4b7f6fa43f12aaefe8a3a917ef6d6e5f"
         },
         {
           "path": "onnxruntime/transformers/models/t5/t5_encoder.py",
@@ -8265,13 +8240,13 @@
         },
         {
           "path": "onnxruntime/transformers/models/t5/t5_encoder_decoder_init.py",
-          "sizeBytes": 15060,
-          "sha256": "de20ee88d092fc02740aa5aa877a7c02db39939bd086a402e83aa43e5aaed72a"
+          "sizeBytes": 15491,
+          "sha256": "7bedeea3ac97cfa646fd0708c039401967c56e91e6fddb195ebac7142f285558"
         },
         {
           "path": "onnxruntime/transformers/models/t5/t5_helper.py",
-          "sizeBytes": 12213,
-          "sha256": "f65b22313240169dae9c066243bd9a57c07d110587b77d77dc5e082a7a4165b4"
+          "sizeBytes": 12626,
+          "sha256": "e32a6ceb87503a8cbe9e0676721371fbb3ea96865c0043bd0093a3adac7b6da3"
         },
         {
           "path": "onnxruntime/transformers/models/whisper/__init__.py",
@@ -8280,43 +8255,43 @@
         },
         {
           "path": "onnxruntime/transformers/models/whisper/benchmark.py",
-          "sizeBytes": 22746,
-          "sha256": "0008e582b1b1129a2442bb495e211a5bd8a3b2ae7e8f9923811dc08f0950abbe"
+          "sizeBytes": 21862,
+          "sha256": "1dab32f75d0c620f3f8c13d899331de001ba9113e8d758f1da944c1103422fe1"
         },
         {
           "path": "onnxruntime/transformers/models/whisper/benchmark_all.py",
           "sizeBytes": 18842,
-          "sha256": "66798cb75e01a289440b0d8ecd2c559c827ab666f441fd5ac0247ee99e822f08"
+          "sha256": "92c9f5373fd3f058ce8b49d907027181b047e33ac1cfb0bc6a4161bed5206f6a"
         },
         {
           "path": "onnxruntime/transformers/models/whisper/convert_to_onnx.py",
-          "sizeBytes": 19628,
-          "sha256": "20ca1177e5edf0e4007ecd6395a775646d01e724ee6572b1b3a57d3a4cd475d6"
+          "sizeBytes": 25880,
+          "sha256": "be1bf4c8344207a69be3d4d72daca0a8e1d3ad965dd71433a4c041a056dc36a9"
         },
         {
           "path": "onnxruntime/transformers/models/whisper/whisper_chain.py",
-          "sizeBytes": 14899,
-          "sha256": "b3ce675d4b6894cebaa35f60c290e10bebca2cd5a887a9cd20ae80ce78c62ddc"
+          "sizeBytes": 14904,
+          "sha256": "39acd2fcd3af084847ab7a0b26cfb9cde0e65fc25ffc7e455394dcbf18fbf513"
         },
         {
           "path": "onnxruntime/transformers/models/whisper/whisper_decoder.py",
-          "sizeBytes": 21398,
-          "sha256": "82e8ada978c941a185ec32a153cf8271aa83823d589ec66d1a1460008542d5db"
+          "sizeBytes": 21428,
+          "sha256": "d36faa818460ab30528814dc4e063a35df6174d16840f67cdf798e74d33b2fd9"
         },
         {
           "path": "onnxruntime/transformers/models/whisper/whisper_encoder.py",
-          "sizeBytes": 6178,
-          "sha256": "a0795876a49b3fc4077e6856727749f45177616f97503d004446f47cb05dae92"
+          "sizeBytes": 6208,
+          "sha256": "0158fcbcae62cfd8a34a5aa003ab9f7eadb0706bc03dc6ee4b5a7bf93040bfe5"
         },
         {
           "path": "onnxruntime/transformers/models/whisper/whisper_encoder_decoder_init.py",
-          "sizeBytes": 16431,
-          "sha256": "ceb6a0dbc62b98085395217e0d57e3c302abe0b89ba5917f6570dc7a9a8ffb32"
+          "sizeBytes": 16461,
+          "sha256": "d7d3eb2ea5ad43f95981c2b5258c4a8eedf74d3cbb7e98e695a77e7d1847e31f"
         },
         {
           "path": "onnxruntime/transformers/models/whisper/whisper_helper.py",
-          "sizeBytes": 50312,
-          "sha256": "716ace5fefa2b5834402c6f9ca77db055db9a2ff1cb8873c81c87562d6e0a7fc"
+          "sizeBytes": 50551,
+          "sha256": "7d60cb6871183becc2a2995d609d3f3317d41782c5aaabb5601ff55c64d99c64"
         },
         {
           "path": "onnxruntime/transformers/models/whisper/whisper_inputs.py",
@@ -8325,18 +8300,18 @@
         },
         {
           "path": "onnxruntime/transformers/models/whisper/whisper_jump_times.py",
-          "sizeBytes": 19473,
-          "sha256": "1ecbfac3ddd5c89df7d8f46a37218cd9498e00add5b4549048d297dfed2a7ab3"
+          "sizeBytes": 19560,
+          "sha256": "6e8047b80d209c950a9d47cb544ee351674961af2181c1e664dc512766d8ed09"
         },
         {
           "path": "onnxruntime/transformers/onnx_exporter.py",
-          "sizeBytes": 24621,
-          "sha256": "05f4a92e2bc9f41fcdaa7151f9fcab540ac7abc6bf68a663e24edb74ff98c2f9"
+          "sizeBytes": 25577,
+          "sha256": "8ea248df515cac59e726e0eec06ecd8ee4a45293f233eaacf1464566d100830e"
         },
         {
           "path": "onnxruntime/transformers/onnx_model.py",
-          "sizeBytes": 68318,
-          "sha256": "fe953903699300f14ac1b128c8c9b8e2ec958a5579a25b1ccd78f99909a4f0f5"
+          "sizeBytes": 68593,
+          "sha256": "39ba61b972b720f8010aec63a258634361e3f54759507cbf8c3ae2fb3c6ff89e"
         },
         {
           "path": "onnxruntime/transformers/onnx_model_bart.py",
@@ -8345,8 +8320,8 @@
         },
         {
           "path": "onnxruntime/transformers/onnx_model_bert.py",
-          "sizeBytes": 19914,
-          "sha256": "8df6d46d33f736edda0a015e3d87cd99c7a211088dd1140af32e6d2bc295a153"
+          "sizeBytes": 21425,
+          "sha256": "34b05c6eed658291cfee831b9ca531643c73041062961145d446a42b4a3a2714"
         },
         {
           "path": "onnxruntime/transformers/onnx_model_bert_keras.py",
@@ -8375,8 +8350,8 @@
         },
         {
           "path": "onnxruntime/transformers/onnx_model_mmdit.py",
-          "sizeBytes": 4097,
-          "sha256": "db5fa79ff7c41c9dc5b13fadaa5d5ad12dbba8de75a02f44c36e28a42a85516e"
+          "sizeBytes": 4459,
+          "sha256": "a57ca17d82a13328e17d5f6a3f65b4867df5dadd79620475871a8c8efce0eebd"
         },
         {
           "path": "onnxruntime/transformers/onnx_model_phi.py",
@@ -8415,13 +8390,13 @@
         },
         {
           "path": "onnxruntime/transformers/optimizer.py",
-          "sizeBytes": 25234,
-          "sha256": "ef6ade9dc32a0be35522d33323c1680d0b82ab2a084f0d7c542da9dff56b75b8"
+          "sizeBytes": 25163,
+          "sha256": "6968664f99de744b4b6d3f77d7d5749d16a912a15828922c4d495466942a69fc"
         },
         {
           "path": "onnxruntime/transformers/past_helper.py",
-          "sizeBytes": 6806,
-          "sha256": "53c32cb13c22b3af8f416ce0836ad14267a2a450b54fe86a3e77da1751b075bc"
+          "sizeBytes": 7532,
+          "sha256": "96622ae07fba1f620bc5c3339ae63bfe1efa55de057528a3f5336d6f06f42183"
         },
         {
           "path": "onnxruntime/transformers/profile_result_processor.py",
@@ -8435,13 +8410,13 @@
         },
         {
           "path": "onnxruntime/transformers/quantize_helper.py",
-          "sizeBytes": 2851,
-          "sha256": "4c1b407a6dfd87a65693a01f40c7bf24e176647da6b554f9cbb7c781f68c92dd"
+          "sizeBytes": 2931,
+          "sha256": "4994b8d9f4464964dff48bcfbbdfb79f4b42c0cb6ca589f24fbcaec2d7d91ac9"
         },
         {
           "path": "onnxruntime/transformers/shape_infer_helper.py",
-          "sizeBytes": 4445,
-          "sha256": "19289e11b97704fa06325878f0bbb68ab09fc644f399eff2d574b4129492f6da"
+          "sizeBytes": 5279,
+          "sha256": "be0b3f83f491b0b80e94dd1ca11f467ca84d3da51859b9307f17628ca15979b0"
         },
         {
           "path": "onnxruntime/transformers/shape_optimizer.py",
@@ -8450,31 +8425,31 @@
         },
         {
           "path": "onnxruntime/transformers/torch_onnx_export_helper.py",
-          "sizeBytes": 2501,
-          "sha256": "5eb72d91edbd5a62007a4fbfae6e00e0bba0903b45682acbd8ff1e2bbd9b5b88"
+          "sizeBytes": 3001,
+          "sha256": "118390831174cce9ebab27d611d41e78a21595f1f874c10bab163fabd659ca04"
         },
         {
-          "path": "onnxruntime_gpu-1.23.2.dist-info/METADATA",
-          "sizeBytes": 5415,
-          "sha256": "03e563f1e0555ff9c516ea5d0aabf33fc89baa7c39fb2fd9e3f7f2fadcb1774c"
+          "path": "onnxruntime_gpu-1.32.0.dist-info/METADATA",
+          "sizeBytes": 6159,
+          "sha256": "047e31ccfa39c0378c90945e26bae1a6d19a9ab0d064e069b777330eec915cd8"
         },
         {
-          "path": "onnxruntime_gpu-1.23.2.dist-info/RECORD",
-          "sizeBytes": 35549,
-          "sha256": "971a76534b3f4844dc0158a464b67ee95ee77272386227d7e2ff38835ce7e3d2"
+          "path": "onnxruntime_gpu-1.32.0.dist-info/RECORD",
+          "sizeBytes": 35849,
+          "sha256": "3db613395b05aae7d13a51b34e2d289bcae0d85d71d116e0afc66b9e6d697954"
         },
         {
-          "path": "onnxruntime_gpu-1.23.2.dist-info/WHEEL",
-          "sizeBytes": 152,
-          "sha256": "14686888b043eb3dde3bcf2d9d8452d1380b696bde02be6ec9722a065c7a9a7a"
+          "path": "onnxruntime_gpu-1.32.0.dist-info/WHEEL",
+          "sizeBytes": 113,
+          "sha256": "0c97270a59fb58e64cc1aa9faab462098f4b757d2cd140e8a86b3ef49ea68784"
         },
         {
-          "path": "onnxruntime_gpu-1.23.2.dist-info/entry_points.txt",
+          "path": "onnxruntime_gpu-1.32.0.dist-info/entry_points.txt",
           "sizeBytes": 77,
           "sha256": "eea2d2e056c65f03d98df7695401a99e693d23a9ba1f90b1127c1c0b1d489a3b"
         },
         {
-          "path": "onnxruntime_gpu-1.23.2.dist-info/top_level.txt",
+          "path": "onnxruntime_gpu-1.32.0.dist-info/top_level.txt",
           "sizeBytes": 12,
           "sha256": "ce4fdf2447a4ad39bd0cbc57d8bc067a0a2456a3fa6e5a8f845a0c22e87436ff"
         }
@@ -16824,5 +16799,5 @@
       ]
     }
   ],
-  "lockDigest": "aba035b1e6ac0e6af1c6230cbdef787bc20cb787799e06e96235f3a1fc8efddf"
+  "lockDigest": "14752baebfc9a88f692f77d898912df4426e8cc3a57cd92147266eed1f1b2124"
 }

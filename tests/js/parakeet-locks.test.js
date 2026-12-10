@@ -82,7 +82,7 @@ test('shipped locks stay at or above published advisory fix floors', () => {
   }
 });
 
-test('missing hashes, sdists, CUDA 13, and shared cuDNN are rejected', () => {
+test('missing hashes, sdists, CUDA 12, and shared managed-tree wheels are rejected', () => {
   const missing = cloneLock(catalog.ADAPTERS.LINUX_CUDA);
   delete missing.wheels[0].sha256;
   assert.throws(() => catalog.assertParakeetLockIntegrity(missing), /SHA-256/);
@@ -91,23 +91,60 @@ test('missing hashes, sdists, CUDA 13, and shared cuDNN are rejected', () => {
   sdist.wheels[0].fileName = 'onnx_asr-0.12.0.tar.gz';
   assert.throws(() => catalog.assertParakeetLockIntegrity(sdist), /non-wheel/);
 
-  const cuda13 = cloneLock(catalog.ADAPTERS.LINUX_CUDA);
-  cuda13.wheels.push({
-    ...cuda13.wheels[0],
-    packageName: 'nvidia-cudnn-cu13',
-    version: '9.99.0',
-    fileName: 'nvidia_cudnn_cu13-9.99.0-py3-none-manylinux_2_27_x86_64.whl',
+  // Decision C1: no CUDA 12 artifact may enter any Parakeet lock.
+  const cuda12 = cloneLock(catalog.ADAPTERS.LINUX_CUDA);
+  cuda12.wheels.push({
+    ...cuda12.wheels[0],
+    packageName: 'nvidia-cudnn-cu12',
+    version: '9.26.0.51',
+    fileName: 'nvidia_cudnn_cu12-9.26.0.51-py3-none-manylinux_2_27_x86_64.whl',
   });
-  assert.throws(() => catalog.assertParakeetLockIntegrity(cuda13), /CUDA 13/);
+  assert.throws(() => catalog.assertParakeetLockIntegrity(cuda12), (error) => error.code === 'LOCK_CUDA12');
 
-  const whisperCudnn = LINUX_CUDA12_RUNTIME_CATALOG.wheels.find((wheel) => wheel.packageName === 'nvidia-cudnn-cu12');
+  // A lock that still targets CUDA 12 is not admitted even with an otherwise valid closure.
+  const cuda12Target = cloneLock(catalog.ADAPTERS.LINUX_CUDA);
+  cuda12Target.cudaMajor = 12;
+  assert.throws(() => catalog.assertParakeetLockIntegrity(cuda12Target), /CUDA 13 float32/);
+
+  // A pre-H-5 style lock (ORT 1.23.2 with -cu12 wheels) fails integrity outright.
+  const legacyCuda12Lock = cloneLock(catalog.ADAPTERS.LINUX_CUDA);
+  legacyCuda12Lock.cudaMajor = 12;
+  legacyCuda12Lock.wheels.find((wheel) => wheel.packageName === 'onnxruntime-gpu').version = '1.23.2';
+  const runtime = legacyCuda12Lock.wheels.find((wheel) => wheel.packageName === 'nvidia-cuda-runtime');
+  runtime.packageName = 'nvidia-cuda-runtime-cu12';
+  runtime.version = '12.9.79';
+  runtime.fileName = 'nvidia_cuda_runtime_cu12-12.9.79-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl';
+  legacyCuda12Lock.lockDigest = catalog.canonicalLockDigest(legacyCuda12Lock);
+  assert.throws(() => catalog.assertParakeetLockIntegrity(legacyCuda12Lock), (error) => (
+    ['LOCK_CUDA12', 'LOCK_TARGET', 'LOCK_ORT'].includes(error.code)
+  ));
+
+  const ort = cloneLock(catalog.ADAPTERS.WINDOWS_CUDA);
+  ort.wheels.find((wheel) => wheel.packageName === 'onnxruntime-gpu').version = '1.31.1';
+  assert.throws(() => catalog.assertParakeetLockIntegrity(ort), (error) => error.code === 'LOCK_ORT');
+
+  const cudnnPin = cloneLock(catalog.ADAPTERS.LINUX_CUDA);
+  cudnnPin.wheels.find((wheel) => wheel.packageName === 'nvidia-cudnn-cu13').version = '9.29.0.40';
+  assert.throws(() => catalog.assertParakeetLockIntegrity(cudnnPin), (error) => error.code === 'LOCK_CUDNN');
+
+  // The Linux managed CUDA 12 tree (Speaker ID, Summaries & Chat) stays separate.
+  const managedCudnn = LINUX_CUDA12_RUNTIME_CATALOG.wheels.find((wheel) => wheel.packageName === 'nvidia-cudnn-cu12');
   const shared = cloneLock(catalog.ADAPTERS.LINUX_CUDA);
-  const cudnn = shared.wheels.find((wheel) => wheel.packageName === 'nvidia-cudnn-cu12');
-  cudnn.version = '9.22.0.52';
-  cudnn.sha256 = whisperCudnn.sha256;
-  cudnn.fileName = whisperCudnn.fileName;
-  cudnn.url = whisperCudnn.downloadUrl;
-  assert.throws(() => catalog.assertParakeetLockIntegrity(shared), /cuDNN/);
+  const cudnn = shared.wheels.find((wheel) => wheel.packageName === 'nvidia-cudnn-cu13');
+  cudnn.sha256 = managedCudnn.sha256;
+  assert.throws(() => catalog.assertParakeetLockIntegrity(shared), (error) => error.code === 'LOCK_SHARED_CUDNN');
+  const managedCublas = LINUX_CUDA12_RUNTIME_CATALOG.wheels.find((wheel) => wheel.packageName === 'nvidia-cublas-cu12');
+  const sharedCublas = cloneLock(catalog.ADAPTERS.LINUX_CUDA);
+  sharedCublas.wheels.find((wheel) => wheel.packageName === 'nvidia-cublas').sha256 = managedCublas.sha256;
+  assert.throws(() => catalog.assertParakeetLockIntegrity(sharedCublas), (error) => error.code === 'LOCK_SHARED_CUDNN');
+  const managedPath = cloneLock(catalog.ADAPTERS.LINUX_CUDA);
+  managedPath.wheels[0].extractedFiles = [{ ...managedPath.wheels[0].extractedFiles[0], path: 'ai-addons/cuda/python/x.so' }];
+  assert.throws(() => catalog.assertParakeetLockIntegrity(managedPath), (error) => error.code === 'LOCK_SHARED_CUDNN');
+
+  // macOS and CPU locks never carry NVIDIA wheels.
+  const macNvidia = cloneLock(catalog.ADAPTERS.MACOS_METAL);
+  macNvidia.wheels.push({ ...macNvidia.wheels[0], packageName: 'nvidia-cuda-runtime' });
+  assert.throws(() => catalog.assertParakeetLockIntegrity(macNvidia), /GPU\/NVIDIA/);
 
   const abi = cloneLock(catalog.ADAPTERS.MACOS_METAL);
   const msgpack = abi.wheels.find((wheel) => wheel.packageName === 'msgpack');
@@ -117,8 +154,35 @@ test('missing hashes, sdists, CUDA 13, and shared cuDNN are rejected', () => {
   const platformWheel = cloneLock(catalog.ADAPTERS.MACOS_METAL);
   platformWheel.wheels.find((wheel) => wheel.packageName === 'msgpack').fileName = 'msgpack-1.2.4-cp313-cp313-win_amd64.whl';
   assert.throws(() => catalog.assertParakeetLockIntegrity(platformWheel), /darwin arm64/);
-  assert.notEqual(
-    catalog.loadLock(catalog.ADAPTERS.LINUX_CUDA).wheels.find((wheel) => wheel.packageName === 'nvidia-cudnn-cu12').sha256,
-    whisperCudnn.sha256,
-  );
+});
+
+test('CUDA locks pin the onnxruntime-gpu 1.32.0 CUDA 13 closure with only .so.13 / *_13 CUDA toolkit libraries', () => {
+  for (const adapterId of [catalog.ADAPTERS.LINUX_CUDA, catalog.ADAPTERS.WINDOWS_CUDA]) {
+    const lock = catalog.loadLock(adapterId);
+    assert.equal(lock.cudaMajor, 13);
+    const names = new Set(lock.wheels.map((wheel) => wheel.packageName));
+    for (const name of ['onnxruntime-gpu', 'nvidia-cublas', 'nvidia-cuda-runtime', 'nvidia-cuda-nvrtc',
+      'nvidia-cudnn-cu13', 'nvidia-cufft', 'nvidia-curand', 'nvidia-nvjitlink']) {
+      assert.ok(names.has(name), `${adapterId} is missing ${name}`);
+    }
+    const libraries = lock.wheels.flatMap((wheel) => wheel.extractedFiles.map((file) => file.path))
+      .filter((member) => /^nvidia\//.test(member) && /\.(?:so[.\d]*|dll)$/.test(member));
+    assert.ok(libraries.length > 0);
+    for (const member of libraries) {
+      const base = member.split('/').pop();
+      // cuFFT 12 / cuRAND 10 are the CUDA 13 releases of those libraries.
+      if (!/^(?:lib)?cufftw?(?:64_12\.dll|\.so\.12)$/.test(base)) {
+        assert.doesNotMatch(base, /\.so\.12$|64_12\.dll$|_120_0\.dll$/, `${adapterId} ships CUDA 12 library ${member}`);
+      }
+      if (/^lib(?:cudart|cublas|cublasLt|nvrtc|nvJitLink)\.so/.test(base)) {
+        assert.match(base, /\.so\.13(?:\.|$)/, member);
+      }
+    }
+  }
+  assert.ok(catalog.loadLock(catalog.ADAPTERS.LINUX_CUDA).wheels.some((wheel) => (
+    wheel.extractedFiles.some((file) => file.path === 'nvidia/cu13/lib/libcudart.so.13')
+  )));
+  assert.ok(catalog.loadLock(catalog.ADAPTERS.WINDOWS_CUDA).wheels.some((wheel) => (
+    wheel.extractedFiles.some((file) => file.path === 'nvidia/cu13/bin/x86_64/cudart64_13.dll')
+  )));
 });

@@ -94,13 +94,22 @@ test('Parakeet locks share Python 3.13 and aligned shared package versions acros
   }
 });
 
-test('Linux managed CUDA 12 cuBLAS matches the Windows and Linux Parakeet CUDA locks', () => {
+test('Parakeet CUDA locks are CUDA 13 on both platforms and decoupled from the Linux managed CUDA 12 tree', () => {
   const winParakeet = parseWheelMap('windows-cuda.lock.json');
   const linParakeet = parseWheelMap('linux-cuda.lock.json');
+  for (const name of ['windows-cuda.lock.json', 'linux-cuda.lock.json']) {
+    const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'parakeet', name), 'utf8'));
+    assert.equal(lock.cudaMajor, 13, `${name} must target CUDA 13`);
+  }
+  for (const map of [winParakeet, linParakeet]) {
+    assert.equal(map.wheels.get('onnxruntime-gpu'), '1.32.0');
+    assert.equal(map.wheels.get('nvidia-cudnn-cu13'), '9.28.1.4');
+    assert.equal([...map.wheels.keys()].some((pkg) => /cu12$/.test(pkg)), false);
+  }
+  // The managed CUDA 12 tree (Speaker ID, Summaries & Chat) keeps its own pins until H-6/H-7.
   const managedCublas = LINUX_CUDA12_RUNTIME_CATALOG.wheels.find((wheel) => wheel.packageName === 'nvidia-cublas-cu12');
   assert.ok(managedCublas);
-  assert.equal(managedCublas.version, winParakeet.wheels.get('nvidia-cublas-cu12'));
-  assert.equal(managedCublas.version, linParakeet.wheels.get('nvidia-cublas-cu12'));
+  assert.equal(linParakeet.wheels.has('nvidia-cublas-cu12'), false);
 });
 
 test('Rust 1.100.1 and Speakrs 0.8.1 pins stay aligned across manifests and workflows', () => {

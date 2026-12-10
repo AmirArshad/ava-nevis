@@ -66,6 +66,14 @@ class _BaseOnnxParakeet:
             raise RuntimeError(self._unavailable_code)
         for session in sessions:
             session.disable_fallback()
+        if self.device == 'cuda':
+            # Linux: every mapped CUDA/cuDNN library must be CUDA 13 from the
+            # pinned runtime (one source per process); anything else fails closed.
+            from .parakeet_bootstrap import pinned_runtime_root, verify_linux_cuda_library_sources
+            try:
+                verify_linux_cuda_library_sources(pinned_runtime_root(ort))
+            except RuntimeError as error:
+                raise RuntimeError(self._unavailable_code) from error
         self.model = model
 
     def transcribe_window(self, pcm: bytes, *, input_start: float, input_end: float):

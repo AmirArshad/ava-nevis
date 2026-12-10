@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import sysconfig
 import zipfile
@@ -27,18 +28,19 @@ _CUDA_PROBE_MODEL = bytes.fromhex(
 _DLL_DIR_HANDLES: List[object] = []
 _REGISTERED_WINDOWS_DLL_DIRS: set[str] = set()
 _PRELOADED_WINDOWS_PROCESS_KEYS: dict[tuple[str, str, bool], List[str]] = {}
-# Load order matches ONNX Runtime 1.23 CUDA 12 preload: dependents after the
-# libraries they require. nvJitLink and NVRTC sit ahead of cuBLAS because the
-# CUDA 12 wheels load them as dependencies of cublas64.
+# CUDA 13 (H-5): the consolidated NVIDIA wheels place every toolkit DLL under
+# nvidia/cu13/bin/x86_64; cuDNN keeps nvidia/cudnn/bin. Dependents load after
+# the libraries they require: nvJitLink, the runtime and cuBLASLt ahead of
+# cuBLAS, NVRTC builtins ahead of NVRTC.
 _WINDOWS_CUDA_DLLS = (
-    ("nvidia", "nvjitlink", "bin", "nvJitLink_120_0.dll"),
-    ("nvidia", "cuda_runtime", "bin", "cudart64_12.dll"),
-    ("nvidia", "cublas", "bin", "cublasLt64_12.dll"),
-    ("nvidia", "cublas", "bin", "cublas64_12.dll"),
-    ("nvidia", "cuda_nvrtc", "bin", "nvrtc-builtins64_129.dll"),
-    ("nvidia", "cuda_nvrtc", "bin", "nvrtc64_120_0.dll"),
-    ("nvidia", "cufft", "bin", "cufft64_11.dll"),
-    ("nvidia", "curand", "bin", "curand64_10.dll"),
+    ("nvidia", "cu13", "bin", "x86_64", "nvJitLink_130_0.dll"),
+    ("nvidia", "cu13", "bin", "x86_64", "cudart64_13.dll"),
+    ("nvidia", "cu13", "bin", "x86_64", "cublasLt64_13.dll"),
+    ("nvidia", "cu13", "bin", "x86_64", "cublas64_13.dll"),
+    ("nvidia", "cu13", "bin", "x86_64", "nvrtc-builtins64_135.dll"),
+    ("nvidia", "cu13", "bin", "x86_64", "nvrtc64_130_0.dll"),
+    ("nvidia", "cu13", "bin", "x86_64", "cufft64_12.dll"),
+    ("nvidia", "cu13", "bin", "x86_64", "curand64_10.dll"),
     ("nvidia", "cudnn", "bin", "cudnn_engines_runtime_compiled64_9.dll"),
     ("nvidia", "cudnn", "bin", "cudnn_engines_precompiled64_9.dll"),
     ("nvidia", "cudnn", "bin", "cudnn_heuristic64_9.dll"),
@@ -287,7 +289,7 @@ def preload_windows_cuda_dlls(runtime_dir: str, *, loader=None, add_directory=No
     if system_dirs_raw:
         verified_system_dirs = configure_system_cuda(system_dirs_raw)
     elif store_mode:
-        # Store fail-closed isolation: lock down DLL search even when no CUDA 12 + cuDNN 9
+        # Store fail-closed isolation: lock down DLL search even when no CUDA 13 + cuDNN 9
         # toolkit dirs are present, preventing CWD/ambient PATH DLL loading.
         lock_down_default_dll_directories()
         if loader is None and add_directory is None:
@@ -304,10 +306,18 @@ def preload_windows_cuda_dlls(runtime_dir: str, *, loader=None, add_directory=No
     seen_dirs = {os.path.normcase(os.path.normpath(d)) for d in verified_system_dirs}
     if add_directory is None:
         seen_dirs.update(_REGISTERED_WINDOWS_DLL_DIRS)
+    # Decision C1: one source per process. A pinned runtime that carries NVIDIA
+    # DLLs is used alone; otherwise only the verified system directories are.
+    use_runtime = root is not None and any(
+        is_verified_regular_file(root.joinpath(*parts)) for parts in _WINDOWS_CUDA_DLLS
+    )
     for parts in _WINDOWS_CUDA_DLLS:
-        dll = root.joinpath(*parts) if root is not None else None
-        if dll is None or not is_verified_regular_file(dll):
-            dll = None
+        dll = None
+        if use_runtime:
+            candidate = root.joinpath(*parts)
+            if is_verified_regular_file(candidate):
+                dll = candidate
+        else:
             dll_name = parts[-1]
             for sys_dir in verified_system_dirs:
                 candidate = Path(sys_dir) / dll_name
@@ -357,6 +367,60 @@ def _retain_windows_dll_directories(runtime_dir: str) -> None:
             continue
 
 
+# Linux NVIDIA user-space libraries that must come from the pinned CUDA 13
+# runtime. The driver (libcuda.so.1, libnvidia-*) is the only system source.
+_LINUX_CUDA_LIBRARY = re.compile(
+    r"^lib(?:cudart|cublas|cublasLt|cufft|cufftw|curand|nvrtc|nvrtc-builtins|nvJitLink|nvblas|cudnn[a-z_]*)\.so(?:\.[0-9]+)*$"
+)
+_LINUX_CUDA_EXPECTED_MAJOR = "13"
+
+
+def linux_cuda_library_violations(allowed_root: str, maps_text: str) -> List[str]:
+    """Return mapped NVIDIA user-space libraries outside ``allowed_root`` or not CUDA 13.
+
+    cuDNN keeps its own ``.so.9`` major; cuFFT and cuRAND keep theirs but must
+    still load from the pinned tree.
+    """
+    root = os.path.realpath(allowed_root) if allowed_root else ""
+    violations: List[str] = []
+    seen = set()
+    for line in str(maps_text or "").splitlines():
+        parts = line.split(None, 5)
+        if len(parts) < 6 or not parts[5].startswith("/"):
+            continue
+        mapped = parts[5].strip()
+        if mapped.endswith(" (deleted)"):
+            mapped = mapped[: -len(" (deleted)")]
+        name = os.path.basename(mapped)
+        if mapped in seen or not _LINUX_CUDA_LIBRARY.match(name):
+            continue
+        seen.add(mapped)
+        real = os.path.realpath(mapped)
+        inside = bool(root) and (real == root or real.startswith(root + os.sep))
+        cuda_toolkit = name.startswith(("libcudart", "libcublas", "libnvrtc", "libnvJitLink", "libnvblas"))
+        wrong_major = cuda_toolkit and not re.search(r"\.so\." + _LINUX_CUDA_EXPECTED_MAJOR + r"(?:\.|$)", name)
+        if not inside or wrong_major:
+            violations.append(mapped)
+    return violations
+
+
+def verify_linux_cuda_library_sources(allowed_root: str, *, maps_path: str = "/proc/self/maps") -> None:
+    """Fail closed unless every mapped CUDA/cuDNN library comes from the pinned tree."""
+    if not sys.platform.startswith("linux"):
+        return
+    with open(maps_path, "r", encoding="utf-8", errors="replace") as handle:
+        maps_text = handle.read()
+    violations = linux_cuda_library_violations(allowed_root, maps_text)
+    if violations:
+        raise RuntimeError("PARAKEET_GPU_UNAVAILABLE: CUDA libraries loaded from outside the pinned runtime: "
+                           + ", ".join(sorted(violations)[:5]))
+
+
+def pinned_runtime_root(ort_module) -> str:
+    """The pinned Parakeet runtime root is the directory holding onnxruntime/."""
+    return str(Path(ort_module.__file__).resolve().parent.parent)
+
+
 def probe_cuda_device(
     runtime_dir: str = "",
     *,
@@ -385,6 +449,8 @@ def probe_cuda_device(
         output = session.run(None, {"input": numpy.ones((1, 4), dtype=numpy.float32)})
         if not output:
             return _unavailable_device()
+        if getattr(ort, "__file__", None):
+            verify_linux_cuda_library_sources(pinned_runtime_root(ort))
         return {"device": "cuda", "deviceAvailable": True}
     except Exception:
         return _unavailable_device()

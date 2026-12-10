@@ -164,12 +164,18 @@ def test_cuda_loader_uses_the_pinned_onnx_asr_api(monkeypatch, tmp_path):
     onnx_asr.load_vad = load_vad
     onnx_asr.load_model = load_model
     onnxruntime = ModuleType('onnxruntime')
+    onnxruntime.__file__ = str(tmp_path / 'runtime' / 'onnxruntime' / '__init__.py')
     onnxruntime.get_available_providers = lambda: ['CUDAExecutionProvider']
     monkeypatch.setitem(sys.modules, 'onnx_asr', onnx_asr)
     monkeypatch.setitem(sys.modules, 'onnxruntime', onnxruntime)
+    from backend.transcription import parakeet_bootstrap
+    verified = []
+    monkeypatch.setattr(parakeet_bootstrap, 'verify_linux_cuda_library_sources',
+                        lambda root, **_kwargs: verified.append(root))
 
     adapter = CudaParakeet(str(tmp_path / 'model'), str(tmp_path / 'vad'))
     adapter.load_model()
+    assert verified == [str((tmp_path / 'runtime').resolve())]
 
     assert calls[:3] == [
         ('load_vad', 'silero', str(tmp_path / 'vad'), ['CUDAExecutionProvider']),
@@ -186,6 +192,49 @@ def test_cuda_loader_uses_the_pinned_onnx_asr_api(monkeypatch, tmp_path):
     ]
     assert adapter.model is model
     assert calls.count(('disable_fallback',)) == 3
+
+
+def test_cuda_loader_fails_closed_when_cuda_libraries_load_from_outside_the_pinned_runtime(monkeypatch, tmp_path):
+    import sys
+    from types import ModuleType
+
+    from backend.transcription import parakeet_bootstrap
+    from backend.transcription.parakeet_onnx import CudaParakeet
+
+    class Session:
+        def get_providers(self):
+            return ['CUDAExecutionProvider']
+
+        def disable_fallback(self):
+            pass
+
+    class Model:
+        asr = SimpleNamespace(_encoder=Session(), _decoder_joint=Session())
+
+        def with_vad(self, vad, **_kwargs):
+            self.vad = SimpleNamespace(_model=vad)
+            return self
+
+        def with_timestamps(self):
+            return self
+
+    onnx_asr = ModuleType('onnx_asr')
+    onnx_asr.load_vad = lambda *args, **kwargs: Session()
+    onnx_asr.load_model = lambda *args, **kwargs: Model()
+    onnxruntime = ModuleType('onnxruntime')
+    onnxruntime.__file__ = str(tmp_path / 'runtime' / 'onnxruntime' / '__init__.py')
+    onnxruntime.get_available_providers = lambda: ['CUDAExecutionProvider', 'CPUExecutionProvider']
+    monkeypatch.setitem(sys.modules, 'onnx_asr', onnx_asr)
+    monkeypatch.setitem(sys.modules, 'onnxruntime', onnxruntime)
+
+    def reject(_root, **_kwargs):
+        raise RuntimeError('PARAKEET_GPU_UNAVAILABLE: /opt/cuda/lib64/libcudart.so.13')
+
+    monkeypatch.setattr(parakeet_bootstrap, 'verify_linux_cuda_library_sources', reject)
+    adapter = CudaParakeet(str(tmp_path / 'model'), str(tmp_path / 'vad'))
+    with pytest.raises(RuntimeError, match='^PARAKEET_GPU_UNAVAILABLE$'):
+        adapter.load_model()
+    assert adapter.model is None
 
 
 def test_duration_uses_bundled_ffmpeg_when_ffprobe_is_absent(monkeypatch):

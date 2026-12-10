@@ -1481,3 +1481,96 @@ test('setup still full-hashes a download whose reported verified hash does not e
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// H-5: the Parakeet CUDA runtime moved from CUDA 12 to CUDA 13. The adapter id
+// is persisted with recordings, so the runtime identity that changes is the
+// lock digest. An installed CUDA 12 generation must never be admitted and is
+// replaced only by an explicit Repair.
+const CUDA12_LINUX_LOCK_DIGEST = 'aba035b1e6ac0e6af1c6230cbdef787bc20cb787799e06e96235f3a1fc8efddf';
+const CUDA12_WINDOWS_LOCK_DIGEST = '3d25ba6c733d8d76bbef7b5556d80f19afba49b7be4afc808c6cd470ffee57e8';
+
+function seedCuda12Generation(root, adapterId, digest) {
+  const generation = path.join(root, 'ai-addons', 'runtimes', 'parakeet', adapterId, digest);
+  fs.mkdirSync(path.join(generation, 'nvidia', 'cublas', 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(generation, 'nvidia', 'cublas', 'lib', 'libcublas.so.12'), 'cuda12');
+  fs.writeFileSync(path.join(generation, 'install.json'), JSON.stringify({ schemaVersion: 1, files: [] }));
+  fs.writeFileSync(path.join(generation, 'device.json'), JSON.stringify({ deviceAvailable: true, device: 'cuda' }));
+  return generation;
+}
+
+test('H-5: committed CUDA locks have a new digest, so a seeded CUDA 12 generation is repair-required, never ready', () => {
+  const linuxLock = require('../../build/parakeet/linux-cuda.lock.json');
+  const windowsLock = require('../../build/parakeet/windows-cuda.lock.json');
+  assert.equal(linuxLock.cudaMajor, 13);
+  assert.equal(windowsLock.cudaMajor, 13);
+  assert.notEqual(linuxLock.lockDigest, CUDA12_LINUX_LOCK_DIGEST);
+  assert.notEqual(windowsLock.lockDigest, CUDA12_WINDOWS_LOCK_DIGEST);
+
+  const root = userData();
+  const adapterId = 'parakeet-onnx-linux-cuda-v1';
+  seedCuda12Generation(root, adapterId, CUDA12_LINUX_LOCK_DIGEST);
+  const status = getStatus({ userDataDir: root, platform: 'linux', arch: 'x64', adapterId, includeStorage: false });
+  assert.equal(status.status, 'repair-required');
+  assert.equal(status.installed, true);
+  assert.equal(status.runtimeOutdated, true);
+  assert.match(status.message, /Repair/);
+  assert.notEqual(status.runtimeLockId, CUDA12_LINUX_LOCK_DIGEST);
+
+  // New work defaults to the CPU base adapter instead of the stale GPU runtime.
+  const { resolveDefaultParakeetAdapterId } = require('../../src/main/parakeet-setup');
+  const { getBaseAdapterId } = require('../../src/main/transcription-engine-catalog');
+  const defaultAdapter = resolveDefaultParakeetAdapterId({
+    userDataDir: root, platform: 'linux', arch: 'x64', osRelease: '6.0.0',
+  });
+  assert.equal(defaultAdapter, getBaseAdapterId({ platform: 'linux', arch: 'x64' }));
+  assert.notEqual(defaultAdapter, adapterId);
+});
+
+test('H-5: Repair replaces a CUDA 12 generation with the CUDA 13 one and then removes the old generation', async () => {
+  const root = userData();
+  const adapterId = 'parakeet-onnx-linux-cuda-v1';
+  const oldGeneration = seedCuda12Generation(root, adapterId, CUDA12_LINUX_LOCK_DIGEST);
+  const newLock = { ...fixtureLock(), cudaMajor: 13, lockDigest: '13'.repeat(32) };
+  assert.equal(getStatus({ userDataDir: root, lock: newLock, adapterId, device: 'cuda' }).runtimeOutdated, true);
+
+  const repaired = await setupParakeet(setupOptions(root, newLock, { operation: 'repair', operationId: 'op-h5-repair' }));
+  assert.equal(repaired.status, 'ready');
+  assert.equal(repaired.runtimeLockId, newLock.lockDigest);
+  assert.equal(fs.existsSync(oldGeneration), false);
+  assert.equal(fs.existsSync(runtimeDir(root, adapterId, newLock.lockDigest)), true);
+  const after = getStatus({ userDataDir: root, lock: newLock, adapterId, device: 'cuda' });
+  assert.equal(after.status, 'ready');
+  assert.equal(after.runtimeOutdated, undefined);
+});
+
+test('H-5: cancel mid-Repair keeps the CUDA 12 generation unadmitted and leaves no partial CUDA 13 generation', async () => {
+  const root = userData();
+  const adapterId = 'parakeet-onnx-linux-cuda-v1';
+  const oldGeneration = seedCuda12Generation(root, adapterId, CUDA12_LINUX_LOCK_DIGEST);
+  const newLock = { ...fixtureLock(), cudaMajor: 13, lockDigest: '13'.repeat(32) };
+  const controller = new AbortController();
+  await assert.rejects(
+    setupParakeet(setupOptions(root, newLock, {
+      operation: 'repair',
+      operationId: 'op-h5-cancel',
+      cancelSignal: controller.signal,
+      downloader: async (options) => {
+        const result = await downloaderFor(newLock)(options);
+        controller.abort();
+        return result;
+      },
+    })),
+    (error) => error.code === 'AI_ADDON_SETUP_CANCELLED',
+  );
+  assert.equal(fs.existsSync(stagingDir(root, 'op-h5-cancel')), false);
+  assert.equal(fs.existsSync(runtimeDir(root, adapterId, newLock.lockDigest)), false);
+  assert.equal(fs.readFileSync(path.join(oldGeneration, 'nvidia', 'cublas', 'lib', 'libcublas.so.12'), 'utf8'), 'cuda12');
+  const status = getStatus({ userDataDir: root, lock: newLock, adapterId, device: 'cuda' });
+  assert.equal(status.status, 'repair-required');
+  assert.equal(status.runtimeOutdated, true);
+
+  // A later Repair still completes from the consistent state.
+  const repaired = await setupParakeet(setupOptions(root, newLock, { operation: 'repair', operationId: 'op-h5-retry' }));
+  assert.equal(repaired.status, 'ready');
+  assert.equal(fs.existsSync(oldGeneration), false);
+});

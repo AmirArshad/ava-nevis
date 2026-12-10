@@ -2105,3 +2105,52 @@ test('Parakeet job cleans up attempt captions candidate when commit fails', asyn
   assert.equal(existedDuringCommit, true);
   assert.equal(fs.existsSync(observedCandidateBeforeFailure), false);
 });
+
+test('H-5: a GPU request bound to the CUDA 12 runtime fails closed without a probe, CPU child or fallback', async () => {
+  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+  const resolved = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
+    platform: process.platform, arch: process.arch, osRelease: '24.0.0',
+  });
+  if (!resolved.ok || !/cuda/.test(resolved.request.adapterId)) {
+    return; // No CUDA Parakeet adapter on this host target (macOS).
+  }
+  const currentRequest = resolved.request;
+  const staleRequest = {
+    ...currentRequest,
+    runtimeLockId: process.platform === 'win32'
+      ? '3d25ba6c733d8d76bbef7b5556d80f19afba49b7be4afc808c6cd470ffee57e8'
+      : 'aba035b1e6ac0e6af1c6230cbdef787bc20cb787799e06e96235f3a1fc8efddf',
+  };
+  for (const [request, status] of [
+    // A request saved before H-5 against a now-current CUDA 13 runtime.
+    [staleRequest, { status: 'ready', artifactRevision: currentRequest.artifactRevision,
+      runtimeLockId: currentRequest.runtimeLockId }],
+    // A current request while only the CUDA 12 generation is installed.
+    [currentRequest, { status: 'repair-required', code: 'PARAKEET_ARTIFACT_INVALID', runtimeOutdated: true,
+      installed: true, runtimeLockId: currentRequest.runtimeLockId }],
+  ]) {
+    const meeting = {
+      id: 'parakeet-cuda12', audioPath: '/tmp/avanevis-test/recordings/cuda12.opus',
+      transcriptPath: '/tmp/avanevis-test/recordings/cuda12.md', transcriptionRequest: { ...request },
+    };
+    let probes = 0;
+    let children = 0;
+    const harness = createServiceHarness({
+      runWallClockComputeAction: async ({ label, action }) => (
+        String(label).startsWith('Meeting lookup') ? meeting : action((proc) => proc, { signal: undefined })
+      ),
+      getGuidedDiarizationStatusForJob: async () => null,
+      getParakeetStatusForJob: () => status,
+      probeParakeetRuntime: async () => { probes += 1; return { deviceAvailable: true, device: 'cuda' }; },
+      runParakeetProcessForJob: async () => { children += 1; throw new Error('no ASR child'); },
+      commitTranscriptionAttempt: () => { throw new Error('unexpected commit'); },
+    });
+    const job = harness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
+    const outcome = await harness.computeQueue.runNext().then(() => null, (error) => error);
+    await assert.rejects(job, (error) => error && /^PARAKEET_(SELECTION_UNAVAILABLE|ARTIFACT_INVALID)$/.test(error.code));
+    assert.ok(outcome && /^PARAKEET_/.test(outcome.code));
+    assert.equal(probes, 0);
+    assert.equal(children, 0);
+    assert.equal(harness.getQueueState().jobs[0].status, 'failed');
+  }
+});

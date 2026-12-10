@@ -16,12 +16,14 @@ from transcription.parakeet_bootstrap import (  # noqa: E402
     _WINDOWS_CUDA_DLLS,
     assert_device,
     build_isolated_sys_path,
+    linux_cuda_library_violations,
     positive_stdlib_paths,
     preload_windows_cuda_dlls,
     probe_cpu_device,
     probe_cuda_device,
     probe_metal_device,
     safe_extract_wheel,
+    verify_linux_cuda_library_sources,
 )
 
 
@@ -110,14 +112,22 @@ def test_windows_cuda_dlls_preload_in_dependency_order(tmp_path: Path, monkeypat
     )
 
     assert result == [parts[-1] for parts in _WINDOWS_CUDA_DLLS]
-    assert loaded.index("cublasLt64_12.dll") < loaded.index("cublas64_12.dll")
-    assert loaded.index("nvJitLink_120_0.dll") < loaded.index("cublas64_12.dll")
+    assert loaded.index("cudart64_13.dll") < loaded.index("cublas64_13.dll")
+    assert loaded.index("cublasLt64_13.dll") < loaded.index("cublas64_13.dll")
+    assert loaded.index("nvJitLink_130_0.dll") < loaded.index("cublas64_13.dll")
     assert loaded.index("cudnn_ops64_9.dll") < loaded.index("cudnn64_9.dll")
+    assert not any("_12" in name or "_120_" in name for name in loaded if not name.startswith("cufft"))
     assert len(directories) == len({str(tmp_path.joinpath(*parts[:-1])) for parts in _WINDOWS_CUDA_DLLS})
 
 
+def test_windows_cuda_dlls_use_the_cuda13_wheel_layout():
+    toolkit = [parts for parts in _WINDOWS_CUDA_DLLS if parts[1] != "cudnn"]
+    assert toolkit and all(parts[:4] == ("nvidia", "cu13", "bin", "x86_64") for parts in toolkit)
+    assert {parts[-1] for parts in toolkit} >= {"cudart64_13.dll", "cublas64_13.dll", "cublasLt64_13.dll", "cufft64_12.dll"}
+
+
 def test_windows_cuda_preload_skips_missing_files(tmp_path: Path, monkeypatch):
-    dll = tmp_path / "nvidia" / "cublas" / "bin" / "cublasLt64_12.dll"
+    dll = tmp_path / "nvidia" / "cu13" / "bin" / "x86_64" / "cublasLt64_13.dll"
     dll.parent.mkdir(parents=True)
     dll.write_bytes(b"")
     monkeypatch.setattr("transcription.parakeet_bootstrap._running_on_windows", lambda: True)
@@ -126,7 +136,101 @@ def test_windows_cuda_preload_skips_missing_files(tmp_path: Path, monkeypatch):
         str(tmp_path),
         loader=lambda dll_path: None,
         add_directory=lambda directory: object(),
-    ) == ["cublasLt64_12.dll"]
+    ) == ["cublasLt64_13.dll"]
+
+
+def test_windows_cuda_preload_uses_one_source_per_process(tmp_path: Path, monkeypatch):
+    """A pinned runtime with NVIDIA DLLs is never topped up from system directories."""
+    runtime = tmp_path / "runtime"
+    system = tmp_path / "system"
+    partial = runtime / "nvidia" / "cu13" / "bin" / "x86_64" / "cudart64_13.dll"
+    partial.parent.mkdir(parents=True)
+    partial.write_bytes(b"")
+    system.mkdir()
+    for parts in _WINDOWS_CUDA_DLLS:
+        (system / parts[-1]).write_bytes(b"")
+    monkeypatch.setattr("transcription.parakeet_bootstrap._running_on_windows", lambda: True)
+    monkeypatch.setenv("AVANEVIS_WINDOWS_SYSTEM_CUDA_DIRS", str(system))
+    monkeypatch.setattr("transcription.windows_cuda.configure_system_cuda", lambda raw: [str(system)])
+    loaded = []
+
+    result = preload_windows_cuda_dlls(
+        str(runtime),
+        loader=lambda dll_path: loaded.append(dll_path),
+        add_directory=lambda directory: object(),
+    )
+
+    assert result == ["cudart64_13.dll"]
+    assert all(str(runtime) in path for path in loaded)
+
+
+def test_linux_cuda_library_violations_accept_only_pinned_cuda13(tmp_path: Path):
+    root = tmp_path / "runtime"
+    maps = "\n".join([
+        f"7f00-7f10 r-xp 00000000 08:01 1 {root}/nvidia/cu13/lib/libcudart.so.13",
+        f"7f00-7f10 r-xp 00000000 08:01 1 {root}/nvidia/cu13/lib/libcublasLt.so.13",
+        f"7f00-7f10 r-xp 00000000 08:01 1 {root}/nvidia/cu13/lib/libcufft.so.12",
+        f"7f00-7f10 r-xp 00000000 08:01 1 {root}/nvidia/cu13/lib/libnvrtc-builtins.so.13.5",
+        f"7f00-7f10 r-xp 00000000 08:01 1 {root}/nvidia/cudnn/lib/libcudnn_ops.so.9",
+        "7f00-7f10 r-xp 00000000 08:01 1 /usr/lib/libcuda.so.1",
+        "7f00-7f10 r-xp 00000000 08:01 1 /usr/lib/libnvidia-ptxjitcompiler.so.620.85.02",
+        "7f00-7f10 rw-p 00000000 00:00 0 [heap]",
+    ])
+    assert linux_cuda_library_violations(str(root), maps) == []
+
+    foreign = maps + "\n" + "\n".join([
+        "7f00-7f10 r-xp 00000000 08:01 1 /opt/cuda/lib64/libcublas.so.13",
+        f"7f00-7f10 r-xp 00000000 08:01 1 {root}/nvidia/cublas/lib/libcublas.so.12",
+        "7f00-7f10 r-xp 00000000 08:01 1 /usr/lib/libcudnn.so.9",
+    ])
+    assert linux_cuda_library_violations(str(root), foreign) == [
+        "/opt/cuda/lib64/libcublas.so.13",
+        f"{root}/nvidia/cublas/lib/libcublas.so.12",
+        "/usr/lib/libcudnn.so.9",
+    ]
+
+
+def test_verify_linux_cuda_library_sources_fails_closed(tmp_path: Path, monkeypatch):
+    maps = tmp_path / "maps"
+    maps.write_text("7f00-7f10 r-xp 00000000 08:01 1 /opt/cuda/lib64/libcudart.so.13\n")
+    monkeypatch.setattr("transcription.parakeet_bootstrap.sys.platform", "linux")
+    with pytest.raises(RuntimeError, match="PARAKEET_GPU_UNAVAILABLE"):
+        verify_linux_cuda_library_sources(str(tmp_path / "runtime"), maps_path=str(maps))
+    maps.write_text("")
+    verify_linux_cuda_library_sources(str(tmp_path / "runtime"), maps_path=str(maps))
+
+
+def test_cuda_probe_fails_closed_when_cuda_loads_outside_the_pinned_runtime(tmp_path: Path, monkeypatch):
+    class FakeOrt:
+        __file__ = str(tmp_path / "runtime" / "onnxruntime" / "__init__.py")
+
+        @staticmethod
+        def get_available_providers():
+            return ["CUDAExecutionProvider"]
+
+        @staticmethod
+        def InferenceSession(model, providers):
+            class Session:
+                def get_providers(self):
+                    return ["CUDAExecutionProvider"]
+
+                def run(self, _names, feeds):
+                    return [feeds["input"]]
+
+            return Session()
+
+    seen = []
+
+    def reject(root, **_kwargs):
+        seen.append(root)
+        raise RuntimeError("PARAKEET_GPU_UNAVAILABLE: foreign")
+
+    monkeypatch.setattr("transcription.parakeet_bootstrap.verify_linux_cuda_library_sources", reject)
+    assert probe_cuda_device(ort_module=FakeOrt, array_module=_FakeArray()) == {
+        "device": "cpu",
+        "deviceAvailable": False,
+    }
+    assert seen == [str((tmp_path / "runtime").resolve())]
 
 
 def test_cuda_probe_rejects_a_cpu_fallback():

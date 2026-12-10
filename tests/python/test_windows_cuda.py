@@ -150,7 +150,7 @@ def test_parakeet_bootstrap_preloads_verified_system_cuda_dlls_in_store_mode(
     sys_cudnn = tmp_path / "sys_cudnn"
     sys_cuda.mkdir()
     sys_cudnn.mkdir()
-    (sys_cuda / "cublas64_12.dll").write_bytes(b"MZ")
+    (sys_cuda / "cublas64_13.dll").write_bytes(b"MZ")
     (sys_cudnn / "cudnn64_9.dll").write_bytes(b"MZ")
 
     configured_calls: list[str] = []
@@ -171,9 +171,9 @@ def test_parakeet_bootstrap_preloads_verified_system_cuda_dlls_in_store_mode(
     )
 
     assert configured_calls == [f"{sys_cuda};{sys_cudnn}"]
-    assert "cublas64_12.dll" in names
+    assert "cublas64_13.dll" in names
     assert "cudnn64_9.dll" in names
-    assert str(sys_cuda / "cublas64_12.dll") in loaded
+    assert str(sys_cuda / "cublas64_13.dll") in loaded
     assert str(sys_cudnn / "cudnn64_9.dll") in loaded
     # configure_system_cuda already registered sys_cuda and sys_cudnn; never double-register
     assert added == []

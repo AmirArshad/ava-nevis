@@ -866,7 +866,12 @@ function getStatus({
           expectedAbiTag: expectedPythonAbi,
           repairGuidance: 'Use Repair in Settings to reinstall Parakeet for Python 3.13.',
         }),
-      } : {}),
+      } : (!runtimeExists && obsoleteRuntimeDirs.length > 0 ? {
+        // An earlier pinned runtime generation (for example the CUDA 12 build
+        // before H-5) is never admitted; Repair replaces and then removes it.
+        runtimeOutdated: true,
+        message: 'An earlier Parakeet runtime is installed. Use Repair in Settings to download the current pinned runtime.',
+      } : {})),
     });
   }
   const deviceRecord = readJson(path.join(runtimePath, DEVICE_RECORD), fsModule);

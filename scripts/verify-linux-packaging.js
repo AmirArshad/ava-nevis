@@ -63,6 +63,7 @@ const FORBIDDEN_PATH_SUBSTRINGS = Object.freeze([
   'nvidia_curand',
   'nvidia_cuda_nvrtc',
   'nvidia_nvrtc',
+  'nvidia_nvjitlink',
   'llama.cpp',
   'pyannote.audio',
 ]);
@@ -76,6 +77,7 @@ const FORBIDDEN_SETUP_TIME_ARCHIVE_BASENAME_PATTERNS = Object.freeze([
   /^nvidia_curand/i,
   /^nvidia_cuda_nvrtc/i,
   /^nvidia_nvrtc/i,
+  /^nvidia_nvjitlink/i,
 ]);
 
 // Whisper left every build in H-3; its Python packages must not ship again.

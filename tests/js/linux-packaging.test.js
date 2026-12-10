@@ -590,6 +590,15 @@ test('assertNotForbiddenPackagedPath allows CPU onnxruntime site-packages and re
     () => assertNotForbiddenPackagedPath('python/nvidia_cufft_cu12-11.4.1.4-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl'),
     /deferred add-on/,
   );
+  // H-5: the CUDA 13 Parakeet wheels drop the -cu12 suffix and must stay setup-time only.
+  for (const wheel of [
+    'python/nvidia_cublas-13.10.0.20-py3-none-manylinux_2_27_x86_64.whl',
+    'python/nvidia_cuda_runtime-13.5.37-py3-none-manylinux_2_27_x86_64.whl',
+    'python/nvidia_nvjitlink-13.5.37-py3-none-manylinux_2_27_x86_64.whl',
+    'python/nvidia_cudnn_cu13-9.28.1.4-py3-none-manylinux_2_27_x86_64.whl',
+  ]) {
+    assert.throws(() => assertNotForbiddenPackagedPath(wheel), /deferred add-on/);
+  }
   assert.throws(() => assertNotForbiddenPackagedPath('bin/audiocapture-helper'), /deferred add-on/);
 });
 
