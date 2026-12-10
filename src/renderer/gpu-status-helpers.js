@@ -126,7 +126,7 @@
     const driverTooOld = hasDriver && (
       (backends.speakrs && backends.speakrs.status === 'driver_too_old')
       || (backends.llamaCpp && backends.llamaCpp.status === 'driver_too_old')
-      || (backends.whisperGpu && backends.whisperGpu.status === 'driver_too_old')
+      || (backends.parakeetGpu && backends.parakeetGpu.status === 'driver_too_old')
     );
 
     const hasCuda12 = Boolean(data.cuda12);
@@ -162,13 +162,8 @@
 
     const speakrsReady = Boolean(backends.speakrs && backends.speakrs.ready);
     const llamaReady = Boolean(backends.llamaCpp && backends.llamaCpp.ready);
-    const whisperGpuReady = Boolean(backends.whisperGpu && backends.whisperGpu.ready);
     const parakeetGpuReady = Boolean(backends.parakeetGpu && backends.parakeetGpu.ready);
 
-    const whisperGpuStatus = mapCuda12FeatureStatus(backends.whisperGpu, {
-      hasDriver,
-      fallbackLabel: 'Using CPU fallback',
-    });
     const parakeetGpuStatus = mapCuda12FeatureStatus(backends.parakeetGpu, {
       hasDriver,
       fallbackLabel: 'NVIDIA GPU needed',
@@ -181,7 +176,7 @@
         ready: true,
         statusText: 'Ready',
         tone: 'success',
-        detail: 'Audio recording and CPU Whisper transcription are always ready.',
+        detail: 'Audio recording and bundled Parakeet CPU (int8) transcription are always ready.',
       },
       {
         id: 'speakrs',
@@ -210,15 +205,6 @@
         tone: llamaReady ? 'success' : (hasDriver ? 'warning' : 'muted'),
         detail: (backends.llamaCpp && backends.llamaCpp.reason)
           || 'Requires an NVIDIA GPU and CUDA Toolkit.',
-      },
-      {
-        id: 'whisperGpu',
-        label: 'GPU Transcription (Whisper)',
-        ready: whisperGpuReady,
-        statusText: whisperGpuStatus.statusText,
-        tone: whisperGpuStatus.tone,
-        detail: (backends.whisperGpu && backends.whisperGpu.reason)
-          || 'Requires NVIDIA CUDA 12 Toolkit and cuDNN 9.',
       },
       {
         id: 'parakeetGpu',
@@ -267,7 +253,7 @@
           visible: true,
           title: 'Update your NVIDIA driver',
           body: (backends.llamaCpp && backends.llamaCpp.status === 'driver_too_old' && backends.llamaCpp.guidance)
-            || (backends.whisperGpu && backends.whisperGpu.status === 'driver_too_old' && backends.whisperGpu.guidance)
+            || (backends.parakeetGpu && backends.parakeetGpu.status === 'driver_too_old' && backends.parakeetGpu.guidance)
             || (backends.speakrs && backends.speakrs.status === 'driver_too_old' && backends.speakrs.guidance)
             || 'Your installed NVIDIA driver is too old for the required CUDA version. Update your driver from NVIDIA, then select Re-check.',
           links: [
@@ -275,34 +261,34 @@
           ],
         };
       } else if (backends.llamaCpp?.code === 'LLAMA_CUDA_RUNTIME_UNVERIFIED') {
-        const whisperLinks = !whisperGpuReady ? buildCuda12MissingLinks() : [];
-        const whisperGuidance = !whisperGpuReady ? (backends.whisperGpu?.guidance || '') : '';
+        const parakeetLinks = !parakeetGpuReady ? buildCuda12MissingLinks() : [];
+        const parakeetGuidance = !parakeetGpuReady ? (backends.parakeetGpu?.guidance || '') : '';
         const parts = [
-          whisperGuidance ? stripTrailingRecheckPrompt(backends.llamaCpp.guidance) : backends.llamaCpp.guidance,
-          whisperGuidance,
+          parakeetGuidance ? stripTrailingRecheckPrompt(backends.llamaCpp.guidance) : backends.llamaCpp.guidance,
+          parakeetGuidance,
         ].filter(Boolean);
         guidance = {
           visible: true,
           title: 'Summaries & Chat runtime unavailable',
           body: parts.join(' '),
-          links: whisperLinks,
+          links: parakeetLinks,
         };
       } else if (backends.llamaCpp?.code === 'MISSING_CUDA_TOOLKIT') {
         const needsCuda13 = backends.llamaCpp.cudaMajor === 13;
-        const whisperGuidance = backends.whisperGpu?.ready ? '' : (backends.whisperGpu?.guidance || '');
+        const parakeetGuidance = backends.parakeetGpu?.ready ? '' : (backends.parakeetGpu?.guidance || '');
         let body;
-        if (!needsCuda13 && !hasCuda12 && whisperGuidance) {
+        if (!needsCuda13 && !hasCuda12 && parakeetGuidance) {
           body = !hasCuda12Cudnn9
-            ? 'Install NVIDIA CUDA 12 Toolkit for Summaries & Chat, and add cuDNN 9 (for CUDA 12) for GPU Whisper and Parakeet, then select Re-check.'
+            ? 'Install NVIDIA CUDA 12 Toolkit for Summaries & Chat, and add cuDNN 9 (for CUDA 12) for Parakeet GPU, then select Re-check.'
             : 'Install NVIDIA CUDA 12 Toolkit for Summaries & Chat and GPU transcription, then select Re-check.';
         } else {
-          const llamaPart = whisperGuidance
+          const llamaPart = parakeetGuidance
             ? stripTrailingRecheckPrompt(backends.llamaCpp.guidance)
             : backends.llamaCpp.guidance;
           const coexistenceNote = needsCuda13 && !hasCuda12
             ? 'CUDA 12 and CUDA 13 Toolkits can be installed side-by-side.'
             : '';
-          body = [llamaPart, whisperGuidance, coexistenceNote].filter(Boolean).join(' ');
+          body = [llamaPart, parakeetGuidance, coexistenceNote].filter(Boolean).join(' ');
         }
         guidance = {
           visible: true,
@@ -319,7 +305,7 @@
         guidance = {
           visible: true,
           title: 'Install cuDNN 9 for GPU transcription',
-          body: 'Speaker ID and Summaries & Chat are ready. Install NVIDIA cuDNN 9 for CUDA 12 to enable GPU Whisper and Parakeet, then select Re-check.',
+          body: 'Speaker ID and Summaries & Chat are ready. Install NVIDIA cuDNN 9 for CUDA 12 to enable Parakeet GPU, then select Re-check.',
           links: [
             { label: 'Download cuDNN 9 (for CUDA 12)', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn },
           ],
@@ -331,8 +317,8 @@
             ? 'Install CUDA 12 Toolkit for GPU transcription'
             : 'Install CUDA 12 Toolkit and cuDNN 9 for GPU transcription',
           body: hasCuda12Cudnn9
-            ? 'Speaker ID and Summaries & Chat are ready with CUDA 13. GPU Whisper and Parakeet require CUDA 12 Toolkit alongside CUDA 13. Select Re-check after installing.'
-            : 'Speaker ID and Summaries & Chat are ready with CUDA 13. GPU Whisper and Parakeet require CUDA 12 Toolkit alongside CUDA 13 plus cuDNN 9 (for CUDA 12). Select Re-check after installing.',
+            ? 'Speaker ID and Summaries & Chat are ready with CUDA 13. Parakeet GPU requires CUDA 12 Toolkit alongside CUDA 13. Select Re-check after installing.'
+            : 'Speaker ID and Summaries & Chat are ready with CUDA 13. Parakeet GPU requires CUDA 12 Toolkit alongside CUDA 13 plus cuDNN 9 (for CUDA 12). Select Re-check after installing.',
           links: buildCuda12MissingLinks(),
         };
       } else {
@@ -343,8 +329,8 @@
             ? 'Install CUDA Toolkits and cuDNN 9'
             : 'Install NVIDIA CUDA 12 Toolkit and cuDNN 9',
           body: llamaNeedsCuda13
-            ? 'Speaker ID is ready with your NVIDIA driver. Install CUDA 13 Toolkit for Summaries & Chat, and CUDA 12 Toolkit plus cuDNN 9 (for CUDA 12) for GPU Whisper and Parakeet. Select Re-check after installing.'
-            : 'Speaker ID is ready with your NVIDIA driver. Install CUDA 12 Toolkit for Summaries & Chat, and add cuDNN 9 (for CUDA 12) for GPU Whisper and Parakeet. Select Re-check after installing.',
+            ? 'Speaker ID is ready with your NVIDIA driver. Install CUDA 13 Toolkit for Summaries & Chat, and CUDA 12 Toolkit plus cuDNN 9 (for CUDA 12) for Parakeet GPU. Select Re-check after installing.'
+            : 'Speaker ID is ready with your NVIDIA driver. Install CUDA 12 Toolkit for Summaries & Chat, and add cuDNN 9 (for CUDA 12) for Parakeet GPU. Select Re-check after installing.',
           links: [
             ...(llamaNeedsCuda13 ? [{ label: 'CUDA Toolkit Downloads (CUDA 13)', url: urls.cudaToolkit || STORE_NVIDIA_URLS.cudaToolkit }] : []),
             { label: 'CUDA 12 Toolkit Archive', url: urls.cuda12Archive || STORE_NVIDIA_URLS.cuda12Archive },
@@ -376,7 +362,7 @@
   }
 
   function buildBackendGpuGuidance({
-    backend = 'whisper',
+    backend = 'parakeet',
     platform = '',
     arch = '',
     isStoreBuild = false,
@@ -385,7 +371,7 @@
     systemCuda = null,
     availability = null,
   } = {}) {
-    const normalizedBackend = String(backend || 'whisper').trim().toLowerCase();
+    const normalizedBackend = String(backend || 'parakeet').trim().toLowerCase();
     const driverLink = { label: 'Download NVIDIA Drivers', url: STORE_NVIDIA_URLS.nvidiaDrivers };
     const cuda12Link = { label: 'CUDA 12 Toolkit Archive', url: STORE_NVIDIA_URLS.cuda12Archive };
     const cuda13Link = { label: 'CUDA Toolkit Downloads (CUDA 13)', url: STORE_NVIDIA_URLS.cudaToolkit };
@@ -422,7 +408,6 @@
       const hasCuda12 = Boolean(data.cuda12);
       const hasCuda12Cudnn9 = Boolean(data.cudnn9 && data.cudnn9.found && data.cudnn9.cudaMajor !== 13);
       const entryMap = {
-        whisper: backends.whisperGpu,
         parakeet: backends.parakeetGpu,
         speakrs: backends.speakrs,
         summary: backends.llamaCpp,
@@ -431,14 +416,13 @@
 
       if (!hasDriver || (entry && entry.status === 'unavailable')) {
         const messages = {
-          whisper: 'No NVIDIA GPU or driver was detected. Whisper uses CPU fallback until an NVIDIA GPU, NVIDIA driver, CUDA 12 Toolkit, and cuDNN 9 (for CUDA 12) are installed.',
           parakeet: 'No NVIDIA GPU or driver was detected. Parakeet GPU requires an NVIDIA driver, CUDA 12 Toolkit, and cuDNN 9 (for CUDA 12). Parakeet ONNX CPU (int8) is available without a GPU.',
           speakrs: 'Speaker ID requires an NVIDIA GPU and compatible NVIDIA driver (no CUDA Toolkit or cuDNN install is required).',
           summary: 'Summaries & Chat require an NVIDIA GPU, NVIDIA driver, and matching CUDA Toolkit.',
         };
         return {
           title: 'NVIDIA GPU and driver required',
-          message: messages[normalizedBackend] || messages.whisper,
+          message: messages[normalizedBackend] || messages.parakeet,
           missingComponent: 'NVIDIA driver',
           links: [driverLink],
         };
@@ -503,10 +487,8 @@
         };
       }
 
-      const featureName = normalizedBackend === 'parakeet' ? 'Parakeet GPU' : 'Whisper GPU';
-      const cpuNote = normalizedBackend === 'parakeet'
-        ? ' Parakeet ONNX CPU (int8) is available without a GPU.'
-        : ' Whisper continues using CPU fallback until installed.';
+      const featureName = 'Parakeet GPU';
+      const cpuNote = ' Parakeet ONNX CPU (int8) is available without a GPU.';
       if (entry && entry.ready) {
         return {
           title: `${featureName} ready`,
@@ -538,43 +520,6 @@
     if (platform === 'win32') {
       const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
       const cudaInstalled = Boolean(cudaInfo && cudaInfo.installed === true);
-      const managedBroken = Boolean(
-        cudaInfo
-        && (
-          (cudaInfo.managedRuntimePresent === true && !cudaInstalled)
-          || cudaInfo.repairRecommendedAfterQuit === true
-          || cudaInfo.statusCode === 'unsupportedRuntimeMajor'
-        ),
-      );
-
-      if (normalizedBackend === 'whisper') {
-        if (!hasGpu) {
-          return {
-            title: 'NVIDIA GPU and driver required',
-            message: 'No NVIDIA GPU or driver was detected. Whisper uses CPU transcription until an NVIDIA GPU and driver are available. A system CUDA Toolkit install is not required for managed Whisper.',
-            missingComponent: 'NVIDIA GPU and driver',
-            links: [driverLink],
-          };
-        }
-        if (cudaInstalled) {
-          return {
-            title: 'Whisper GPU ready',
-            message: "AvaNevis's managed CUDA 12 runtime is installed for Whisper GPU transcription. A system CUDA Toolkit install is not required.",
-            missingComponent: null,
-            links: [],
-          };
-        }
-        return {
-          title: managedBroken
-            ? "Repair AvaNevis's managed CUDA 12 runtime"
-            : "Set up AvaNevis's managed CUDA 12 runtime",
-          message: managedBroken
-            ? "AvaNevis's managed CUDA 12 runtime needs repair for Whisper GPU transcription. A system CUDA Toolkit install is not required."
-            : "Install AvaNevis's managed CUDA 12 runtime in Settings for faster Whisper GPU transcription. A system CUDA Toolkit install is not required.",
-          missingComponent: "AvaNevis's managed CUDA 12 runtime",
-          links: [],
-        };
-      }
 
       if (normalizedBackend === 'parakeet') {
         if (!hasGpu) {
@@ -639,43 +584,6 @@
     if (platform === 'linux') {
       const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
       const cudaInstalled = Boolean(cudaInfo && cudaInfo.installed === true);
-      const managedBroken = Boolean(
-        cudaInfo
-        && (
-          (cudaInfo.managedRuntimePresent === true && !cudaInstalled)
-          || cudaInfo.repairRecommendedAfterQuit === true
-          || cudaInfo.statusCode === 'unsupportedRuntimeMajor'
-        ),
-      );
-
-      if (normalizedBackend === 'whisper') {
-        if (!hasGpu) {
-          return {
-            title: 'NVIDIA GPU and driver required',
-            message: 'No NVIDIA GPU or driver was detected. Whisper works on CPU without CUDA; install an NVIDIA GPU and driver to enable optional managed CUDA 12 acceleration.',
-            missingComponent: 'NVIDIA GPU and driver',
-            links: [driverLink],
-          };
-        }
-        if (cudaInstalled) {
-          return {
-            title: 'Whisper GPU ready',
-            message: "AvaNevis's managed CUDA 12 runtime is installed for Whisper GPU transcription. Uninstalling returns transcription to CPU.",
-            missingComponent: null,
-            links: [],
-          };
-        }
-        return {
-          title: managedBroken
-            ? "Repair AvaNevis's managed CUDA 12 runtime"
-            : "Optional: AvaNevis's managed CUDA 12 runtime",
-          message: managedBroken
-            ? "AvaNevis's managed CUDA 12 runtime needs repair or uninstall to return Whisper to CPU."
-            : "Install AvaNevis's managed CUDA 12 runtime in Settings for faster Whisper GPU transcription. Managed CUDA 12 is opt-in — CPU transcription works without it.",
-          missingComponent: "AvaNevis's managed CUDA 12 runtime",
-          links: [],
-        };
-      }
 
       if (normalizedBackend === 'parakeet') {
         if (!hasGpu || !cudaInstalled) {

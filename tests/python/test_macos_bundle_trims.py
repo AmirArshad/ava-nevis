@@ -9,9 +9,6 @@ PREPARE_RESOURCES = REPO_ROOT / 'build' / 'prepare-resources.js'
 MACOS_BUILD_REQUIREMENTS = REPO_ROOT / 'requirements-macos-build.txt'
 BACKEND = REPO_ROOT / 'backend'
 RETIRED_MODULES = ('torch', 'mlx_whisper', 'faster_whisper', 'ctranslate2')
-# The Windows managed Whisper CUDA runtime probes still import ctranslate2 and
-# now fail closed; that runtime and its probes are removed in H-4.
-H4_PENDING = {'backend/transcription/windows_cuda.py'}
 
 
 def test_macos_build_pins_no_torch_or_whisper():
@@ -39,6 +36,5 @@ def test_backend_never_imports_retired_modules():
         str(path.relative_to(REPO_ROOT))
         for path in BACKEND.rglob('*.py')
         if pattern.search(path.read_text(encoding='utf-8'))
-        and path.relative_to(REPO_ROOT).as_posix() not in H4_PENDING
     ]
     assert offenders == []

@@ -27,14 +27,6 @@ const {
 } = require('./main-process/url-and-legal-helpers');
 
 const {
-  ALLOWED_WHISPER_MODELS,
-  getMacMLXModelStorageDirs,
-  getModelDownloadCacheDir,
-  getMacMLXCacheDir,
-  getModelDownloadPatterns,
-} = require('./main-process/transcription-model-helpers');
-
-const {
   buildPythonModuleArgs,
   buildHuggingFaceOfflineEnv,
   buildClearedHuggingFaceTokenEnv,
@@ -46,24 +38,15 @@ const {
   getCudaRuntimeProfile,
   getCudaRuntimeProfiles,
   getSupportedTranscriptionCudaProfileIds,
-  getRequiredCudaRuntimeDlls,
   getTranscriptionCudaPackages,
-  buildTranscriptionCudaInstallArgs,
-  buildTranscriptionCudaUninstallArgs,
   buildUnsupportedCudaPythonMessage,
-  getPythonSitePackagesCandidates,
-  getPyTorchCudaBinCandidates,
   classifyCudaProbeStatus,
   resolveCudaInstalledProfile,
   cudaStatusNeedsGpuRuntimeEnsure,
   selectGpuInstallModeForCudaStatus,
   getGpuRuntimeEnsurePlan,
-  shouldForceCpuTranscriptionFromCudaStatus,
-  isRetryableCudaTranscriptionError,
-  parseCheckCudaStatus,
   isSupportedCudaInstallPythonVersion,
   parsePythonVersion,
-  PYTORCH_CUDA_BIN_DIRS,
   GPU_RUNTIME_ACTION_TIMEOUT_MS,
 } = require('./main-process/cuda-runtime-helpers');
 
@@ -165,7 +148,6 @@ const {
 } = require('./main-process/transcription-queue-helpers');
 
 module.exports = {
-  ALLOWED_WHISPER_MODELS,
   appendCappedSpawnLogBuffer,
   appendSpawnJsonResultBuffer,
   buildRecorderBusyResponse,
@@ -199,11 +181,7 @@ module.exports = {
   buildPythonModuleArgs,
   buildHuggingFaceOfflineEnv,
   buildClearedHuggingFaceTokenEnv,
-  buildTranscriptionCudaInstallArgs,
-  buildTranscriptionCudaUninstallArgs,
   buildUnsupportedCudaPythonMessage,
-  getPythonSitePackagesCandidates,
-  getPyTorchCudaBinCandidates,
   buildDiarizationOutputPath,
   classifyRecorderStdoutChunk,
   dedupeMessages,
@@ -215,10 +193,6 @@ module.exports = {
   getRecorderResultAudioPath,
   normalizeRecordingStopPayload,
   parseRecordingStopResult,
-  getMacMLXModelStorageDirs,
-  getModelDownloadCacheDir,
-  getMacMLXCacheDir,
-  getModelDownloadPatterns,
   getRecordingStopTimeout,
   resolveStopTimeoutAction,
   classifyCudaProbeStatus,
@@ -226,14 +200,10 @@ module.exports = {
   cudaStatusNeedsGpuRuntimeEnsure,
   selectGpuInstallModeForCudaStatus,
   getGpuRuntimeEnsurePlan,
-  shouldForceCpuTranscriptionFromCudaStatus,
-  isRetryableCudaTranscriptionError,
-  parseCheckCudaStatus,
   CUDA_RUNTIME_PROFILES,
   getCudaRuntimeProfile,
   getCudaRuntimeProfiles,
   getSupportedTranscriptionCudaProfileIds,
-  getRequiredCudaRuntimeDlls,
   getTranscriptionCudaPackages,
   CUDA_DRIVER_MIN_VERSIONS,
   NVIDIA_OFFICIAL_URLS,
@@ -289,7 +259,6 @@ module.exports = {
   summarizeAiBackendError,
   resolveTranscriptionAudioFile,
   splitBufferedLines,
-  PYTORCH_CUDA_BIN_DIRS,
   MACOS_PERMISSION_CHECK_TIMEOUT_MS,
   redactSensitiveText,
   GPU_RUNTIME_ACTION_TIMEOUT_MS,

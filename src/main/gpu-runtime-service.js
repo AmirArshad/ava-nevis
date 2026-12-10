@@ -5,8 +5,14 @@
  *
  * Owns `cachedCudaStatus` and `gpuRuntimeActionPromise` (GPU install/probe
  * serialization — separate from aiAddonActionQueue and aiComputeActionQueue).
- * Registers: check-gpu, check-cuda, install-gpu, ensure-compatible-gpu-runtime,
- * uninstall-gpu.
+ * Registers: check-gpu, check-cuda, recheck-system-cuda, install-gpu,
+ * ensure-compatible-gpu-runtime, uninstall-gpu.
+ *
+ * Install, repair and uninstall manage the Linux managed CUDA 12 runtime, the
+ * admission gate for Linux Speaker ID and Summaries & Chat. Windows has no
+ * managed CUDA runtime since the Whisper CUDA 12 runtime was removed (H-4):
+ * Windows Store builds report system CUDA, direct builds report the driver
+ * only, and Parakeet GPU has its own setup.
  */
 
 const { join } = require('node:path');
@@ -16,7 +22,6 @@ const {
   buildUnsupportedCudaPythonMessage,
   getGpuRuntimeEnsurePlan,
   isSupportedCudaInstallPythonVersion,
-  parseCheckCudaStatus,
   getCudaRuntimeProfiles,
   getSupportedTranscriptionCudaProfileIds,
   getTranscriptionCudaPackages,
@@ -64,7 +69,6 @@ const {
 } = require('../main-process/linux-cuda-runtime-helpers');
 const { execFileSync: defaultExecFileSync } = require('child_process');
 const { downloadFile } = require('../ai-addon/download-helpers');
-const { createWindowsCudaRuntime, catalog: windowsCudaCatalog, mergeCaseInsensitiveEnv } = require('../main-process/windows-cuda-runtime');
 const {
   createStoreRuntimeDownloadDisabledError,
   normalizeDistributionCapabilities,
@@ -139,7 +143,6 @@ function createGpuRuntimeService(deps) {
     // NVIDIA GPU (or leftover managed runtime) is present on linux x64.
     isLinuxCudaProfileEnabled = () => false,
     downloadLinuxCudaWheel = downloadFile,
-    downloadWindowsCudaWheel = downloadFile,
     verifyLinuxCudaIntegrity = verifyLinuxCudaRuntimeIntegrity,
     getLinuxCudaCatalog = getLinuxCuda12RuntimeCatalog,
     execFileSyncFn = defaultExecFileSync,
@@ -167,10 +170,8 @@ function createGpuRuntimeService(deps) {
   // Setup, repair, and install still full-hash. Driver presence is still
   // live-probed on every checkCudaRuntimeStatus call.
   let linuxCudaIntegrityMemo = null;
-  let windowsCudaUiProbe = null;
   let cachedSystemCudaStatus = null;
   let pendingSystemCudaStatus = null;
-  const windowsCuda = createWindowsCudaRuntime({ fs, getUserData: () => app.getPath('userData') });
 
   function getServicePlatform() {
     return platformOverride || process.platform;
@@ -194,7 +195,7 @@ function createGpuRuntimeService(deps) {
   }
 
   function getRequiredStoreDllsForBackend(backendKey, backend) {
-    if (backendKey === 'whisperGpu' || backendKey === 'parakeetGpu') {
+    if (backendKey === 'parakeetGpu') {
       return ['cublas64_12.dll', 'cublasLt64_12.dll', 'cudart64_12.dll', 'cudnn64_9.dll', 'cudnn_ops64_9.dll'];
     }
     if (backendKey === 'llamaCpp') {
@@ -260,7 +261,7 @@ function createGpuRuntimeService(deps) {
     return pendingSystemCudaStatus;
   }
 
-  async function getSystemCudaDllDirs(backendKey = 'whisperGpu') {
+  async function getSystemCudaDllDirs(backendKey = 'parakeetGpu') {
     if (!isWindowsStoreMode()) return [];
     const detected = await getSystemCudaStatus();
     const backend = detected?.backends?.[backendKey];
@@ -276,13 +277,16 @@ function createGpuRuntimeService(deps) {
     return [...updated.binDirs];
   }
 
+  // Store check-cuda status mirrors the system CUDA 12 + cuDNN 9 backend that
+  // Parakeet GPU uses; Speaker ID and Summaries & Chat read their own backends
+  // from `systemCuda`.
   function buildStoreWindowsCheckCudaStatus(systemCuda) {
-    const whisper = systemCuda && systemCuda.backends ? systemCuda.backends.whisperGpu : null;
-    const whisperReady = Boolean(whisper && whisper.ready === true);
+    const parakeet = systemCuda && systemCuda.backends ? systemCuda.backends.parakeetGpu : null;
+    const parakeetReady = Boolean(parakeet && parakeet.ready === true);
     const hasDriver = Boolean(systemCuda && systemCuda.driver && systemCuda.driver.available);
-    const driverTooOld = Boolean(hasDriver && whisper && whisper.status === 'driver_too_old');
+    const driverTooOld = Boolean(hasDriver && parakeet && parakeet.status === 'driver_too_old');
     const missingLibraries = [];
-    if (!whisperReady && hasDriver && !driverTooOld) {
+    if (!parakeetReady && hasDriver && !driverTooOld) {
       if (!systemCuda.cuda12) {
         missingLibraries.push('cublas64_12.dll');
       }
@@ -291,35 +295,35 @@ function createGpuRuntimeService(deps) {
       }
     }
     let statusCode = 'runtimeUnavailable';
-    if (whisperReady) {
+    if (parakeetReady) {
       statusCode = 'ready';
     } else if (!hasDriver) {
       statusCode = 'deviceUnavailable';
     } else if (driverTooOld) {
       statusCode = 'driverTooOld';
-    } else if (whisper && whisper.status === 'incompatible_cuda_major') {
+    } else if (parakeet && parakeet.status === 'incompatible_cuda_major') {
       statusCode = 'unsupportedRuntimeMajor';
-    } else if (whisper && (whisper.status === 'missing_cudnn' || whisper.status === 'missing_cuda_toolkit')) {
+    } else if (parakeet && (parakeet.status === 'missing_cudnn' || parakeet.status === 'missing_cuda_toolkit')) {
       statusCode = 'missingLibraries';
     }
     const unsupportedDetectedProfiles = (!systemCuda.cuda12 && systemCuda.cuda13) ? ['cuda13'] : [];
     return {
-      installed: whisperReady,
+      installed: parakeetReady,
       deviceAvailable: hasDriver,
-      runtimeLoadable: whisperReady,
+      runtimeLoadable: parakeetReady,
       missingLibraries,
-      runtime: 'ctranslate2',
+      runtime: 'cuda',
       statusCode,
-      matchedProfile: whisperReady ? 'cuda12' : '',
-      installedProfile: whisperReady ? 'cuda12' : (unsupportedDetectedProfiles[0] || ''),
+      matchedProfile: parakeetReady ? 'cuda12' : '',
+      installedProfile: parakeetReady ? 'cuda12' : (unsupportedDetectedProfiles[0] || ''),
       supportedProfiles: getSupportedTranscriptionCudaProfileIds(),
       unsupportedDetectedProfiles,
       recommendedInstallProfile: getSupportedTranscriptionCudaProfileIds()[0] || 'cuda12',
-      error: whisperReady ? '' : ((whisper && (whisper.guidance || whisper.reason)) || ''),
+      error: parakeetReady ? '' : ((parakeet && (parakeet.guidance || parakeet.reason)) || ''),
       managedRuntimePresent: false,
       windowsCudaMode: 'system',
       windowsCudaDir: null,
-      windowsSystemCudaDirs: whisperReady && Array.isArray(whisper.binDirs) ? [...whisper.binDirs] : [],
+      windowsSystemCudaDirs: parakeetReady && Array.isArray(parakeet.binDirs) ? [...parakeet.binDirs] : [],
       systemCuda,
     };
   }
@@ -354,7 +358,7 @@ function createGpuRuntimeService(deps) {
   function isSupportedCudaPlatform() {
     const plat = getServicePlatform();
     const arch = getServiceArch();
-    return (plat === 'win32' && arch === 'x64')
+    return (plat === 'win32' && arch === 'x64' && isWindowsStoreMode())
       || (plat === 'linux' && arch === 'x64' && isLinuxCudaProfileEnabled() === true);
   }
 
@@ -522,24 +526,20 @@ function createGpuRuntimeService(deps) {
     }
     if (isWindowsStoreMode()) {
       let systemCuda = await getSystemCudaStatus().catch(() => null);
-      let whisper = systemCuda && systemCuda.backends ? systemCuda.backends.whisperGpu : null;
-      const requiredWhisperDlls = getRequiredStoreDllsForBackend('whisperGpu', whisper);
-      if (whisper && whisper.ready === true && !areSystemCudaDirsCurrentlyValid(whisper.binDirs, requiredWhisperDlls)) {
+      let parakeet = systemCuda && systemCuda.backends ? systemCuda.backends.parakeetGpu : null;
+      const requiredDlls = getRequiredStoreDllsForBackend('parakeetGpu', parakeet);
+      if (parakeet && parakeet.ready === true && !areSystemCudaDirsCurrentlyValid(parakeet.binDirs, requiredDlls)) {
         systemCuda = await getSystemCudaStatus({ forceRefresh: true }).catch(() => null);
-        whisper = systemCuda && systemCuda.backends ? systemCuda.backends.whisperGpu : null;
+        parakeet = systemCuda && systemCuda.backends ? systemCuda.backends.parakeetGpu : null;
       }
-      if (!whisper || whisper.ready !== true || !areSystemCudaDirsCurrentlyValid(whisper.binDirs, requiredWhisperDlls)) {
-        // Store mode: core Whisper falls back cleanly to CPU when CUDA 12 + cuDNN 9 are not ready.
+      if (!parakeet || parakeet.ready !== true || !areSystemCudaDirsCurrentlyValid(parakeet.binDirs, requiredDlls)) {
+        // Store mode: no admitted system CUDA 12 + cuDNN 9 runtime.
         return null;
       }
       return buildStoreWindowsCheckCudaStatus(systemCuda);
     }
-    if (!isSupportedCudaPlatform() || !windowsCuda.isPresent()) {
-      return null;
-    }
-    // Transcription enters through gpuResourceActionQueue, so any runtime action
-    // is either already finished or parked behind this probe. Always re-probe.
-    return checkCudaRuntimeStatus({ registerProcess, cancelSignal });
+    // Windows direct builds have no managed CUDA runtime (removed with Whisper, H-4).
+    return null;
   }
 
   async function getCachedActivePythonVersion() {
@@ -550,7 +550,7 @@ function createGpuRuntimeService(deps) {
     return cachedActivePythonVersion;
   }
 
-  function buildCudaRuntimeEnv(extra = {}, { windowsCudaDir = null, windowsSystemCudaDirs = null } = {}) {
+  function buildCudaRuntimeEnv(extra = {}) {
     const plat = getServicePlatform();
     const arch = getServiceArch();
     if (plat !== 'win32' && plat !== 'linux') {
@@ -596,108 +596,20 @@ function createGpuRuntimeService(deps) {
       }
     }
 
-    const sanitizedSystemDirs = Array.isArray(windowsSystemCudaDirs)
-      ? windowsSystemCudaDirs.map((entry) => String(entry || '').trim()).filter(Boolean)
-      : [];
-    const cleared = {
+    return {
       ...extra,
+      // Retired Whisper CUDA loader variables; scrubbed so a stale parent
+      // environment can never steer a child's DLL search.
       AVANEVIS_WINDOWS_CUDA_DIR: undefined,
       AVANEVIS_WINDOWS_CUDNN_SHA256: undefined,
       AVANEVIS_WINDOWS_CUDA_REQUIRED: undefined,
       AVANEVIS_WINDOWS_SYSTEM_CUDA_DIRS: undefined,
-      AVANEVIS_WINDOWS_WHISPER_CPU: '1',
-    };
-    const windowsCudaOverrides = windowsCudaDir
-      ? {
-        AVANEVIS_WINDOWS_CUDA_DIR: windowsCudaDir,
-        AVANEVIS_WINDOWS_CUDNN_SHA256: windowsCudaCatalog.bundledDispatcher,
-        AVANEVIS_WINDOWS_CUDA_REQUIRED: '1',
-        AVANEVIS_WINDOWS_WHISPER_CPU: undefined,
-      }
-      : (sanitizedSystemDirs.length > 0 ? {
-        AVANEVIS_WINDOWS_SYSTEM_CUDA_DIRS: sanitizedSystemDirs.join(';'),
-        AVANEVIS_WINDOWS_CUDA_REQUIRED: '1',
-        AVANEVIS_WINDOWS_WHISPER_CPU: undefined,
-      } : {});
-    return {
-      ...cleared,
       PATH: path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'),
       HIP_PATH: undefined,
       PYTHONHOME: undefined,
       PYTHONUSERBASE: undefined,
       PYTHONNOUSERSITE: '1',
-      ...windowsCudaOverrides,
     };
-  }
-
-  function runWindowsCudaChild(args, { registerProcess, runtimeDir = null, showProgress = false }) {
-    return new Promise((resolve, reject) => {
-      const child = registerProcess(spawnTrackedPython(
-        ['-P', ...getBackendModuleArgs('transcription.windows_cuda', args)],
-        {
-          isolatedPythonPath: true,
-          env: mergeCaseInsensitiveEnv(
-            process.env,
-            buildCudaRuntimeEnv({ PYTHONPATH: pythonConfig.backendPath }, { windowsCudaDir: runtimeDir }),
-          ),
-        },
-      ));
-      let output = '';
-      let stderr = '';
-      const redactor = createLineChunkRedactor();
-      child.stdout.on('data', (data) => { output = appendSpawnLogBuffer(output, data); });
-      child.stderr.on('data', (data) => {
-        stderr = appendSpawnLogBuffer(stderr, data);
-        if (showProgress) sendRedactedProgress('gpu-install-progress', data.toString(), redactor);
-      });
-      child.once('error', reject);
-      child.once('close', (code) => {
-        if (showProgress) flushRedactedProgress('gpu-install-progress', redactor);
-        if (code === 0) resolve(output);
-        else reject(new Error(stderr || `Windows CUDA operation exited with code ${code}.`));
-      });
-    });
-  }
-
-  async function probeWindowsCuda(runtimeDir, registerProcess) {
-    const output = await runWindowsCudaChild(['probe'], { registerProcess, runtimeDir });
-    return parseCheckCudaStatus(output);
-  }
-
-  async function runWindowsCudaPackageInstall({ registerProcess, signal, mode }) {
-    assertRuntimeCodeDownloadAllowed('CUDA runtime installation');
-    const redactor = createLineChunkRedactor();
-    try {
-      await windowsCuda.install({
-        signal,
-        checkCancelled: () => throwIfGpuRuntimeCancelled(signal),
-        download: (wheel, destinationPath) => downloadWindowsCudaWheel({
-          url: wheel.url,
-          destinationPath,
-          expectedSizeBytes: wheel.sizeBytes,
-          cancelSignal: signal,
-          onProgress: ({ percent }) => {
-            if (Number.isFinite(percent)) {
-              sendRedactedProgress('gpu-install-progress', `Downloading ${wheel.fileName}: ${Math.round(percent)}%\n`, redactor);
-            }
-          },
-        }),
-        extract: (target, wheels) => runWindowsCudaChild(['extract', target, JSON.stringify(wheels)], {
-          registerProcess, showProgress: true,
-        }),
-        probe: (target) => probeWindowsCuda(target, registerProcess),
-      });
-      return {
-        success: true,
-        mode,
-        message: mode === 'repair'
-          ? 'GPU runtime repair completed successfully.'
-          : 'GPU acceleration installed successfully.',
-      };
-    } finally {
-      flushRedactedProgress('gpu-install-progress', redactor);
-      invalidateCachedCudaStatus();
-    }
   }
 
   function getDefaultTranscriptionCudaPackages() {
@@ -727,7 +639,6 @@ function createGpuRuntimeService(deps) {
       }
       return runWallClockComputeAction({
         action: async (registerProcess, { signal } = {}) => {
-          if (windowsCudaUiProbe) await windowsCudaUiProbe.catch(() => {});
           throwIfGpuRuntimeCancelled(signal);
           return actionFn(registerProcess, { signal });
         },
@@ -800,7 +711,7 @@ function createGpuRuntimeService(deps) {
       return status;
     }
     const plat = getServicePlatform();
-    let managedRuntimePresent = !isWindowsStoreMode() && plat === 'win32' && windowsCuda.isPresent();
+    let managedRuntimePresent = false;
     if (plat === 'linux') {
       try {
         managedRuntimePresent = managedLinuxCudaRuntimeExists(app.getPath('userData'), fs);
@@ -1087,10 +998,12 @@ function createGpuRuntimeService(deps) {
   } = {}) {
     assertRuntimeCodeDownloadAllowed('CUDA runtime installation');
     const normalizedMode = String(mode || 'install').trim().toLowerCase() === 'repair' ? 'repair' : 'install';
-    if (process.platform === 'linux') {
-      return runLinuxCudaPackageInstall({ mode: normalizedMode, registerProcess, signal });
+    if (getServicePlatform() !== 'linux') {
+      const error = new Error(getUnsupportedPlatformCudaProbeError(getServicePlatform()));
+      error.code = 'unsupportedPlatform';
+      throw error;
     }
-    return runWindowsCudaPackageInstall({ mode: normalizedMode, registerProcess, signal });
+    return runLinuxCudaPackageInstall({ mode: normalizedMode, registerProcess, signal });
   }
 
   async function checkCudaRuntimeStatus({
@@ -1109,38 +1022,6 @@ function createGpuRuntimeService(deps) {
       return status;
     }
 
-    if (plat === 'win32') {
-      let status;
-      let runtimeDir = null;
-      try {
-        runtimeDir = windowsCuda.getActive();
-        if (runtimeDir) {
-          await windowsCuda.verify(runtimeDir, { cancelSignal });
-          throwIfGpuRuntimeCancelled(cancelSignal);
-          status = await probeWindowsCuda(runtimeDir, registerProcess);
-        } else {
-          status = {
-            ...buildProbeErrorStatus('Set up CUDA in Settings to use GPU transcription.'),
-            statusCode: 'runtimeUnavailable',
-            deviceAvailable: (await checkNvidiaGpuAvailability({ registerProcess })).hasGPU,
-          };
-        }
-      } catch (error) {
-        throwIfGpuRuntimeCancelled(cancelSignal);
-        status = {
-          ...buildProbeErrorStatus(error.message),
-          statusCode: 'runtimeIntegrityFailed',
-        };
-      }
-      throwIfGpuRuntimeCancelled(cancelSignal);
-      status = attachManagedRuntimePresence({
-        ...status,
-        windowsCudaDir: status.installed ? runtimeDir : null,
-      });
-      updateCachedCudaStatus(status);
-      return status;
-    }
-
     if (process.platform === 'linux') {
       const catalog = getLinuxCudaCatalog();
       const integrity = await verifyLinuxCudaIntegrityForLiveProbe({
@@ -1155,7 +1036,7 @@ function createGpuRuntimeService(deps) {
           deviceAvailable: false,
           runtimeLoadable: false,
           missingLibraries: integrity.missingLibraries || [],
-          runtime: 'ctranslate2',
+          runtime: 'cuda',
           statusCode: integrity.statusCode,
           supportedProfiles: getSupportedTranscriptionCudaProfileIds(),
           unsupportedDetectedProfiles: [],
@@ -1219,8 +1100,8 @@ function createGpuRuntimeService(deps) {
         '--supported-profiles', supportedProfileIds.join(','),
         '--unsupported-hints-json', JSON.stringify(unsupportedDllHints),
         '--platform', process.platform,
-        // CTranslate2 left the bundle with Whisper (H-3): the driver probe counts
-        // devices and the managed libraries must load from the managed dirs only.
+        // The driver probe counts devices with nvidia-smi and the managed
+        // libraries must load from the managed dirs only.
         '--device-check', 'nvidia-smi',
       ];
       if (process.platform === 'linux') {
@@ -1251,9 +1132,7 @@ function createGpuRuntimeService(deps) {
           finish(buildProbeErrorStatus(`CUDA probe exited with code ${code}.`));
           return;
         }
-        finish(process.platform === 'linux'
-          ? parseLinuxCheckCudaStatus(output)
-          : parseCheckCudaStatus(output));
+        finish(parseLinuxCheckCudaStatus(output));
       });
       python.on('error', (error) => {
         finish(buildProbeErrorStatus(String(error && error.message ? error.message : error)));
@@ -1378,7 +1257,7 @@ function createGpuRuntimeService(deps) {
             deviceAvailable: false,
             runtimeLoadable: false,
             missingLibraries: [],
-            runtime: 'ctranslate2',
+            runtime: 'cuda',
             statusCode: 'probeDeferredDuringGpuAction',
             supportedProfiles: getSupportedTranscriptionCudaProfileIds(),
             unsupportedDetectedProfiles: [],
@@ -1387,12 +1266,7 @@ function createGpuRuntimeService(deps) {
             probeDeferredDuringGpuAction: true,
           });
         }
-        if (plat === 'win32' && !isWindowsStoreMode() && !windowsCudaUiProbe) {
-          windowsCudaUiProbe = checkCudaRuntimeStatus().finally(() => {
-            windowsCudaUiProbe = null;
-          });
-        }
-        const status = await enrichCheckCudaStatus(await (windowsCudaUiProbe || checkCudaRuntimeStatus()));
+        const status = await enrichCheckCudaStatus(await checkCudaRuntimeStatus());
         const quitInterrupted = consumeGpuRepairRecommendedMarker();
         if (quitInterrupted && !status.runtimeLoadable) {
           return {
@@ -1409,7 +1283,7 @@ function createGpuRuntimeService(deps) {
           deviceAvailable: false,
           runtimeLoadable: false,
           missingLibraries: [],
-          runtime: 'ctranslate2',
+          runtime: 'cuda',
           statusCode: 'probeError',
           supportedProfiles: getSupportedTranscriptionCudaProfileIds(),
           unsupportedDetectedProfiles: [],
@@ -1501,14 +1375,10 @@ function createGpuRuntimeService(deps) {
             });
           return;
         }
-        try {
-          windowsCuda.uninstall();
-          resolve({ success: true });
-        } catch (error) {
-          reject(error);
-        } finally {
-          invalidateCachedCudaStatus();
-        }
+        const error = new Error(getUnsupportedPlatformCudaProbeError(process.platform));
+        error.code = 'unsupportedPlatform';
+        invalidateCachedCudaStatus();
+        reject(error);
       }));
     });
   }

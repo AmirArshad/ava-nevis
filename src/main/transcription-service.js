@@ -235,11 +235,11 @@ function createTranscriptionService(deps) {
     return run;
   }
 
-  function buildScopedCudaRuntimeEnv(extra = {}, options = {}) {
+  function buildScopedCudaRuntimeEnv(extra = {}) {
     return buildCudaRuntimeEnv({
       AVANEVIS_LINUX_CUDA_REQUIRED: undefined,
       ...extra,
-    }, options);
+    });
   }
 
   function buildManagedModuleShim() {

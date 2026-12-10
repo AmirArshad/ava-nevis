@@ -76,10 +76,6 @@ function createCleanUnpackedFixture(rootDir) {
   fs.writeFileSync(path.join(binDir, SPEAKRS_VALIDATE_WAV_NAME), Buffer.from('RIFF-fixture'));
   writeSpeakrsPackagedIntegrityManifest(binDir, 'win32');
 
-  const firstPartyLoader = path.join(resourcesDir, 'backend', 'transcription', 'nvidia_dll_loader.py');
-  fs.mkdirSync(path.dirname(firstPartyLoader), { recursive: true });
-  fs.copyFileSync(path.join(REPO_ROOT, 'backend', 'transcription', 'nvidia_dll_loader.py'), firstPartyLoader);
-
   // Trimmed Windows standalone Python layout (build/windows-python-trim.js).
   writeWindowsPythonTree(path.join(resourcesDir, 'python'));
 
@@ -210,12 +206,12 @@ test('verifyUnpackedStoreDir passes on clean fixture and fails closed on tampere
     assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_FORBIDDEN_PIP_PAYLOAD' });
     fs.rmSync(path.dirname(pipLeak), { recursive: true, force: true });
 
-    // Tampered allowlisted nvidia_dll_loader.py
+    // The retired nvidia_dll_loader.py (H-4) is no longer allowlisted anywhere
     const loaderPath = path.join(resourcesDir, 'backend', 'transcription', 'nvidia_dll_loader.py');
-    const originalLoader = fs.readFileSync(loaderPath);
-    fs.writeFileSync(loaderPath, '# tampered\n');
+    fs.mkdirSync(path.dirname(loaderPath), { recursive: true });
+    fs.writeFileSync(loaderPath, '# retired loader\n');
     assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' });
-    fs.writeFileSync(loaderPath, originalLoader);
+    fs.rmSync(loaderPath);
 
     // Missing distribution-mode.json
     const markerPath = path.join(resourcesDir, 'distribution-mode.json');
@@ -312,7 +308,7 @@ test('verifyMsixArchive validates clean MSIX and rejects tampered Speakrs, leake
     writeMsixFromEntries(pipMsix, pipEntries);
     assert.throws(() => verifyMsixArchive(pipMsix), { code: 'MSIX_FORBIDDEN_PIP_PAYLOAD' });
 
-    // 6. Tampered allowlisted nvidia_dll_loader.py inside MSIX fails closed
+    // 6. The retired nvidia_dll_loader.py inside MSIX fails closed
     const tamperedLoaderEntries = new Map(cleanEntries);
     tamperedLoaderEntries.set('app/resources/backend/transcription/nvidia_dll_loader.py', Buffer.from('# tampered'));
     const tamperedLoaderMsix = path.join(rootDir, 'tampered-loader.msix');

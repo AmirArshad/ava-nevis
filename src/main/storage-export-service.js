@@ -4,10 +4,11 @@
  * Local storage telemetry, safe transient-cache cleanup, and streaming ZIP64
  * user-data export service for the AvaNevis main process.
  *
- * Owns 5 IPC channels:
+ * Owns 6 IPC channels:
  * - `get-storage-usage`
  * - `open-data-folder`
  * - `clear-transient-caches`
+ * - `remove-retired-whisper-cache`
  * - `export-user-data-zip`
  * - `cancel-data-export`
  */
@@ -22,11 +23,9 @@ const {
   resolveExistingRealPath,
 } = require('../main-process/path-safety-helpers');
 const {
-  ALLOWED_WHISPER_MODELS,
-  getModelDownloadCacheDir,
-  getMacMLXCacheDir,
-  getModelDownloadPatterns,
-} = require('../main-process/transcription-model-helpers');
+  listRetiredWhisperHubCaches,
+  removeRetiredWhisperHubCache,
+} = require('../main-process/retired-whisper-cleanup');
 const { checkFreeDiskSpace } = require('../ai-addon/download-helpers');
 const {
   applySpeakerNamesToMarkdown,
@@ -541,42 +540,12 @@ function createStorageExportService(deps = {}) {
   }
 
   /**
-   * App-owned AI storage roots. The shared Hugging Face hub cache is never a
-   * root itself: only the Whisper model repo folders AvaNevis downloads into it
-   * are included, so other applications' models and in-flight downloads are
-   * neither counted nor deleted.
+   * App-owned AI storage roots. Retired Whisper model folders in the shared
+   * Hugging Face hub cache are not app-owned: they are listed separately
+   * (`retiredWhisperCaches`) and only removed on an explicit user request.
    */
   function getAiCacheRoots() {
-    const userDataDir = getUserDataDir();
-    const resolvedHome = getHomeDir();
-    const candidates = [path.join(userDataDir, 'ai-addons')];
-    if (platform === 'darwin') {
-      candidates.push(getMacMLXCacheDir(resolvedHome));
-    }
-    if (!(platform === 'darwin' && arch === 'arm64')) {
-      const hubDir = getModelDownloadCacheDir(resolvedHome);
-      const repoNames = new Set();
-      for (const size of ALLOWED_WHISPER_MODELS) {
-        for (const pattern of getModelDownloadPatterns(platform, arch, size)) {
-          repoNames.add(pattern);
-        }
-      }
-      for (const repoName of repoNames) {
-        candidates.push(path.join(hubDir, repoName));
-      }
-    }
-
-    const seen = new Set();
-    const unique = [];
-    for (const dir of candidates) {
-      const resolved = path.resolve(dir);
-      const key = platform === 'win32' ? resolved.toLowerCase() : resolved;
-      if (!seen.has(key)) {
-        seen.add(key);
-        unique.push(resolved);
-      }
-    }
-    return unique;
+    return [path.resolve(path.join(getUserDataDir(), 'ai-addons'))];
   }
 
   async function walkDirectory(rootDir, visitor) {
@@ -697,7 +666,47 @@ function createStorageExportService(deps = {}) {
       transientCaches,
       totalBytes,
       dataDir: userDataDir,
+      retiredWhisperCaches: await getRetiredWhisperCaches(),
     };
+  }
+
+  /**
+   * faster-whisper model folders an earlier AvaNevis may have downloaded into
+   * the shared Hugging Face hub cache (outside userData). Not counted in
+   * `totalBytes`: other tools can own the same folders.
+   */
+  async function getRetiredWhisperCaches() {
+    try {
+      const listed = await listRetiredWhisperHubCaches({ homeDir: getHomeDir(), platform, fsModule: fs, pathModule: path });
+      return listed.items.map((item) => ({ id: item.id, path: item.path, bytes: item.bytes }));
+    } catch (error) {
+      console.warn('Could not list retired Whisper model folders:', error.message);
+      return [];
+    }
+  }
+
+  async function removeRetiredWhisperCache(options = {}) {
+    const id = options && typeof options.id === 'string' ? options.id : '';
+    const busy = await Promise.resolve(hasActiveDownloadsOrCompute());
+    if (busy) {
+      return {
+        success: false,
+        code: 'CACHE_CLEAR_BUSY',
+        error: 'Cannot remove model files while downloads, recordings, or local AI jobs are active.',
+      };
+    }
+    try {
+      const result = await removeRetiredWhisperHubCache({ homeDir: getHomeDir(), id, platform, fsModule: fs, pathModule: path });
+      if (result.success && result.removed) {
+        console.log('Removed retired Whisper model folder on request:', JSON.stringify({ path: result.path, freedBytes: result.freedBytes }));
+      } else if (!result.success) {
+        console.warn('Retired Whisper model folder left in place:', JSON.stringify({ id, code: result.code, error: result.error }));
+      }
+      return result;
+    } catch (error) {
+      console.warn('Could not remove retired Whisper model folder:', error.message);
+      return { success: false, code: 'RETIRED_WHISPER_CACHE_FAILED', error: error.message };
+    }
   }
 
   async function openDataFolder() {
@@ -1483,6 +1492,13 @@ function createStorageExportService(deps = {}) {
       return clearTransientCaches();
     });
 
+    ipcMain.handle('remove-retired-whisper-cache', async (event, options = {}) => {
+      if (typeof assertTrustedRendererSender === 'function') {
+        assertTrustedRendererSender(event);
+      }
+      return removeRetiredWhisperCache(options);
+    });
+
     ipcMain.handle('export-user-data-zip', async (event, options = {}) => {
       if (typeof assertTrustedRendererSender === 'function') {
         assertTrustedRendererSender(event);
@@ -1502,6 +1518,7 @@ function createStorageExportService(deps = {}) {
     getStorageUsage,
     openDataFolder,
     clearTransientCaches,
+    removeRetiredWhisperCache,
     exportUserDataZip,
     cancelDataExport,
     abortActiveExportForQuit,

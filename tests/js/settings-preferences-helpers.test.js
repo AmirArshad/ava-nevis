@@ -9,6 +9,7 @@ const {
   buildPortableSettingsSnapshot,
   formatStorageBytes,
   buildStorageBreakdownRows,
+  buildRetiredWhisperCacheRows,
 } = require('../../src/renderer/settings-preferences-helpers');
 
 test('exports expected capture modes, export formats, and defaults', () => {
@@ -161,4 +162,22 @@ test('buildStorageBreakdownRows builds structured display rows for all categorie
       ['transientCaches', 'Transient caches', '0 B'],
     ],
   );
+});
+
+test('buildRetiredWhisperCacheRows lists only exact retired Whisper repo folders', () => {
+  assert.deepEqual(buildRetiredWhisperCacheRows(null), []);
+  assert.deepEqual(buildRetiredWhisperCacheRows({}), []);
+  const rows = buildRetiredWhisperCacheRows({
+    retiredWhisperCaches: [
+      { id: 'models--Systran--faster-whisper-small', path: '/h/.cache/huggingface/hub/models--Systran--faster-whisper-small', bytes: 1024 * 1024 * 484 },
+      { id: 'models--guillaumekln--faster-whisper-large-v3', path: '/x', bytes: 0 },
+      { id: 'models--other--tool', path: '/y', bytes: 5 },
+      { id: '../models--Systran--faster-whisper-small', path: '/z', bytes: 5 },
+      null,
+    ],
+  });
+  assert.deepEqual(rows.map((row) => [row.id, row.label, row.formattedBytes]), [
+    ['models--Systran--faster-whisper-small', 'Whisper small (Systran)', '484.0 MB'],
+    ['models--guillaumekln--faster-whisper-large-v3', 'Whisper large-v3 (guillaumekln)', '0 B'],
+  ]);
 });

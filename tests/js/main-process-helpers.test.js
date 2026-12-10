@@ -20,23 +20,15 @@ const {
   buildHuggingFaceOfflineEnv,
   buildClearedHuggingFaceTokenEnv,
   buildPythonModuleArgs,
-  buildTranscriptionCudaInstallArgs,
-  buildTranscriptionCudaUninstallArgs,
   getCudaRuntimeProfiles,
   getSupportedTranscriptionCudaProfileIds,
-  getRequiredCudaRuntimeDlls,
   getTranscriptionCudaPackages,
   buildUnsupportedCudaPythonMessage,
-  isRetryableCudaTranscriptionError,
   classifyCudaProbeStatus,
   resolveCudaInstalledProfile,
   cudaStatusNeedsGpuRuntimeEnsure,
   selectGpuInstallModeForCudaStatus,
   getGpuRuntimeEnsurePlan,
-  shouldForceCpuTranscriptionFromCudaStatus,
-  parseCheckCudaStatus,
-  getPythonSitePackagesCandidates,
-  getPyTorchCudaBinCandidates,
   classifyRecorderStdoutChunk,
   getQuitInterceptState,
   getRecorderCloseAction,
@@ -46,9 +38,6 @@ const {
   getRecorderResultAudioPath,
   normalizeRecordingStopPayload,
   parseRecordingStopResult,
-  getMacMLXCacheDir,
-  getMacMLXModelStorageDirs,
-  getModelDownloadPatterns,
   getRecordingStopTimeout,
   resolveStopTimeoutAction,
   isPathInsideDirectory,
@@ -581,27 +570,6 @@ test('summarizeAiBackendError preserves local runtime import failures', () => {
   assert.equal(summary, "partially initialized module 'torchvision' has no attribute 'extension' (most likely due to a circular import)");
 });
 
-test('getMacMLXCacheDir returns writable MLX cache path', () => {
-  assert.equal(
-    getMacMLXCacheDir('/Users/tester'),
-    path.join('/Users/tester', 'Library', 'Caches', 'avanevis', 'mlx_models'),
-  );
-});
-
-
-test('getMacMLXModelStorageDirs returns expected per-model cache directories', () => {
-  assert.deepEqual(getMacMLXModelStorageDirs('small'), ['whisper-small-mlx']);
-  assert.deepEqual(getMacMLXModelStorageDirs('medium'), ['whisper-medium-mlx']);
-  assert.deepEqual(getMacMLXModelStorageDirs('large'), ['whisper-large-v3-mlx']);
-  assert.deepEqual(getMacMLXModelStorageDirs('large-v3'), ['whisper-large-v3-mlx']);
-});
-
-test('getModelDownloadPatterns returns macOS Apple Silicon MLX patterns', () => {
-  assert.deepEqual(getModelDownloadPatterns('darwin', 'arm64', 'small'), [
-    'whisper-small-mlx',
-  ]);
-});
-
 test('runWallClockComputeAction rejects when the wall-clock limit is exceeded', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
 
@@ -1020,27 +988,6 @@ test('parsePythonVersion supports CUDA installer runtime checks', () => {
 });
 
 
-test('transcription CUDA installer only targets CTranslate2 runtime libraries', () => {
-  assert.deepEqual(
-    buildTranscriptionCudaInstallArgs(),
-    ['-m', 'pip', 'install', 'nvidia-cublas-cu12', 'nvidia-cudnn-cu12', '--no-warn-script-location'],
-  );
-  assert.deepEqual(
-    buildTranscriptionCudaInstallArgs({ forceReinstall: true, noCache: true }),
-    [
-      '-m', 'pip', 'install',
-      '--upgrade', '--force-reinstall',
-      '--no-cache-dir',
-      'nvidia-cublas-cu12', 'nvidia-cudnn-cu12',
-      '--no-warn-script-location',
-    ],
-  );
-  assert.deepEqual(
-    buildTranscriptionCudaUninstallArgs(),
-    ['-m', 'pip', 'uninstall', '-y', 'nvidia-cublas-cu12', 'nvidia-cudnn-cu12', 'torch', 'torchvision', 'torchaudio'],
-  );
-});
-
 test('managed Linux CUDA library paths reject untrusted directories and ignore inherited lookup', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-cuda-lib-'));
   const cublas = path.join(root, 'nvidia', 'cublas', 'lib');
@@ -1094,7 +1041,6 @@ test('CUDA runtime profiles expose supported baseline and optional newer runtime
   assert.ok(profiles.some((profile) => profile.id === 'cuda12' && profile.supported === true));
   assert.ok(profiles.some((profile) => profile.id === 'cuda13' && profile.supported === false));
   assert.deepEqual(supportedIds, ['cuda12']);
-  assert.deepEqual(getRequiredCudaRuntimeDlls(), ['cublas64_12.dll', 'cublasLt64_12.dll', 'cudnn64_9.dll']);
   assert.deepEqual(
     getRequiredCudaRuntimeLibraries('cuda12', { platform: 'linux' }),
     ['libcublas.so.12', 'libcublasLt.so.12', 'libcudnn.so.9'],
@@ -1102,21 +1048,6 @@ test('CUDA runtime profiles expose supported baseline and optional newer runtime
   assert.deepEqual(getTranscriptionCudaPackages(), ['nvidia-cublas-cu12', 'nvidia-cudnn-cu12']);
   const cuda13Profile = profiles.find((profile) => profile.id === 'cuda13');
   assert.equal(cuda13Profile.expectedDllPrefixes.includes('cudnn64_9'), false);
-});
-
-test('isRetryableCudaTranscriptionError detects runtime DLL/load failures', () => {
-  assert.equal(
-    isRetryableCudaTranscriptionError('RuntimeError: Library cublas64_12.dll is not found or cannot be loaded'),
-    true,
-  );
-  assert.equal(
-    isRetryableCudaTranscriptionError('RuntimeError: Library cublas64_13.dll is not found or cannot be loaded'),
-    true,
-  );
-  assert.equal(
-    isRetryableCudaTranscriptionError('ValueError: Audio file not found'),
-    false,
-  );
 });
 
 test('classifyCudaProbeStatus classifies probe outcomes deterministically', () => {
@@ -1264,187 +1195,6 @@ test('resolveCudaInstalledProfile prefers matched supported profile', () => {
     unsupportedDetectedProfiles: ['cuda13'],
   }), 'cuda13');
 });
-
-test('parseCheckCudaStatus reports missing CUDA runtime libraries separately', () => {
-  const status = parseCheckCudaStatus([
-    'deviceAvailable:True',
-    'runtimeLoadable:False',
-    'missingLibraries:cublas64_12.dll,cudnn64_9.dll',
-    'runtime:ctranslate2',
-  ].join('\n'));
-
-  assert.equal(status.installed, false);
-  assert.equal(status.deviceAvailable, true);
-  assert.equal(status.runtimeLoadable, false);
-  assert.deepEqual(status.missingLibraries, ['cublas64_12.dll', 'cudnn64_9.dll']);
-  assert.equal(status.runtime, 'ctranslate2');
-  assert.equal(status.statusCode, 'missingLibraries');
-});
-
-test('parseCheckCudaStatus keeps probe error details for diagnostics', () => {
-  const status = parseCheckCudaStatus([
-    'deviceAvailable:False',
-    'runtimeLoadable:False',
-    'missingLibraries:',
-    'runtime:ctranslate2',
-    'error:No module named ctranslate2',
-  ].join('\n'));
-
-  assert.equal(status.installed, false);
-  assert.equal(status.error, 'No module named ctranslate2');
-  assert.equal(status.statusCode, 'deviceUnavailable');
-});
-
-test('parseCheckCudaStatus reports newer unsupported CUDA major separately', () => {
-  const status = parseCheckCudaStatus([
-    'deviceAvailable:True',
-    'runtimeLoadable:False',
-    'missingLibraries:cublas64_12.dll,cublasLt64_12.dll',
-    'runtime:ctranslate2',
-    'installedProfile:cuda13',
-    'unsupportedDetectedProfiles:cuda13',
-    'supportedProfiles:cuda12',
-    'statusCode:unsupportedRuntimeMajor',
-  ].join('\n'));
-
-  assert.equal(status.statusCode, 'unsupportedRuntimeMajor');
-  assert.deepEqual(status.unsupportedDetectedProfiles, ['cuda13']);
-  assert.deepEqual(status.supportedProfiles, ['cuda12']);
-  assert.equal(status.installedProfile, 'cuda13');
-});
-
-test('parseCheckCudaStatus prefers matched profile over raw installed profile', () => {
-  const status = parseCheckCudaStatus([
-    'deviceAvailable:True',
-    'runtimeLoadable:True',
-    'missingLibraries:',
-    'runtime:ctranslate2',
-    'matchedProfile:cuda12',
-    'installedProfile:cuda13',
-    'unsupportedDetectedProfiles:cuda13',
-  ].join('\n'));
-  assert.equal(status.statusCode, 'ready');
-  assert.equal(status.installedProfile, 'cuda12');
-});
-
-test('parseCheckCudaStatus accepts JSON probe output', () => {
-  const status = parseCheckCudaStatus(JSON.stringify({
-    deviceAvailable: true,
-    runtimeLoadable: false,
-    missingLibraries: ['cublas64_12.dll', 'cudnn64_9.dll'],
-    runtime: 'ctranslate2',
-    matchedProfile: '',
-    installedProfile: '',
-    unsupportedDetectedProfiles: [],
-    supportedProfiles: ['cuda12'],
-    recommendedInstallProfile: 'cuda12',
-    statusCode: 'missingLibraries',
-    error: 'DLL load failed:\ncublas64_12.dll not found',
-  }));
-
-  assert.equal(status.installed, false);
-  assert.equal(status.deviceAvailable, true);
-  assert.equal(status.runtimeLoadable, false);
-  assert.deepEqual(status.missingLibraries, ['cublas64_12.dll', 'cudnn64_9.dll']);
-  assert.equal(status.statusCode, 'missingLibraries');
-  assert.match(status.error, /cublas64_12\.dll not found/);
-});
-
-test('parseCheckCudaStatus preserves backend probeError instead of recomputing deviceUnavailable', () => {
-  const status = parseCheckCudaStatus(JSON.stringify({
-    deviceAvailable: false,
-    runtimeLoadable: false,
-    missingLibraries: [],
-    runtime: 'ctranslate2',
-    matchedProfile: '',
-    installedProfile: '',
-    unsupportedDetectedProfiles: [],
-    supportedProfiles: ['cuda12'],
-    recommendedInstallProfile: 'cuda12',
-    statusCode: 'probeError',
-    error: 'nvidia-smi was not found on PATH.',
-  }));
-  assert.equal(status.statusCode, 'probeError');
-  assert.equal(status.installed, false);
-  assert.match(status.error, /nvidia-smi/);
-});
-
-test('parseCheckCudaStatus treats invalid JSON as deviceUnavailable on Windows', () => {
-  const status = parseCheckCudaStatus('{not-json');
-  assert.equal(status.statusCode, 'deviceUnavailable');
-  assert.equal(status.installed, false);
-});
-
-test('parseCheckCudaStatus treats empty output as deviceUnavailable on Windows', () => {
-  const status = parseCheckCudaStatus('');
-  assert.equal(status.statusCode, 'deviceUnavailable');
-  assert.equal(status.installed, false);
-});
-
-test('parseCheckCudaStatus JSON ignores multiline error without inventing keys', () => {
-  const status = parseCheckCudaStatus(`${JSON.stringify({
-    deviceAvailable: false,
-    runtimeLoadable: false,
-    missingLibraries: [],
-    runtime: 'ctranslate2',
-    matchedProfile: '',
-    installedProfile: '',
-    unsupportedDetectedProfiles: [],
-    supportedProfiles: ['cuda12'],
-    recommendedInstallProfile: 'cuda12',
-    statusCode: 'deviceUnavailable',
-    error: 'boom\ndeviceAvailable:True\nruntimeLoadable:True',
-  })}\n`);
-
-  assert.equal(status.deviceAvailable, false);
-  assert.equal(status.runtimeLoadable, false);
-  assert.match(status.error, /deviceAvailable:True/);
-});
-
-test('shouldForceCpuTranscriptionFromCudaStatus only when runtime is broken', () => {
-  assert.equal(shouldForceCpuTranscriptionFromCudaStatus(null), false);
-  assert.equal(shouldForceCpuTranscriptionFromCudaStatus({
-    deviceAvailable: true,
-    runtimeLoadable: false,
-  }), true);
-  assert.equal(shouldForceCpuTranscriptionFromCudaStatus({
-    deviceAvailable: true,
-    runtimeLoadable: true,
-  }), false);
-  assert.equal(shouldForceCpuTranscriptionFromCudaStatus({
-    deviceAvailable: false,
-    runtimeLoadable: false,
-  }), false);
-});
-
-
-test('PyTorch CUDA bin discovery includes managed dependency site-packages', () => {
-  const sitePackages = [path.join('C:', 'AvaNevis', 'ai-addons', 'dependencies', 'diarization', 'site-packages')];
-  const candidates = getPyTorchCudaBinCandidates(sitePackages);
-
-  assert(candidates.includes(path.join(sitePackages[0], 'nvidia', 'cublas', 'bin')));
-  assert(candidates.includes(path.join(sitePackages[0], 'nvidia', 'cuda_runtime', 'bin')));
-  assert(candidates.includes(path.join(sitePackages[0], 'nvidia', 'cudnn', 'bin')));
-});
-
-
-test('Python site-packages candidates support Windows Python layouts', () => {
-  assert.deepEqual(
-    getPythonSitePackagesCandidates({
-      pythonExe: path.join('C:', 'App', 'python', 'python.exe'),
-      virtualEnv: path.join('C:', 'venv'),
-      appData: path.join('C:', 'Users', 'Name', 'AppData', 'Roaming'),
-      platform: 'win32',
-    }),
-    [
-      path.join('C:', 'App', 'python', 'Lib', 'site-packages'),
-      path.join('C:', 'venv', 'Lib', 'site-packages'),
-      path.join('C:', 'Users', 'Name', 'AppData', 'Roaming', 'Python', 'Python313', 'site-packages'),
-    ],
-  );
-  assert.deepEqual(getPythonSitePackagesCandidates({ platform: 'darwin' }), []);
-});
-
 
 test('classifyRecorderStdoutChunk parses the first audio level payload', () => {
   const chunk = '{"type": "levels", "micLevel": 0.4, "desktopLevel": 0.2}\n{"type": "levels", "micLevel": 0.1, "desktopLevel": 0.1}';

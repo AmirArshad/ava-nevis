@@ -84,7 +84,7 @@ test('buildStoreGpuStatusViewModel covers all 6 Store GPU states with plain copy
   assert.equal(s1.features.find((f) => f.id === 'recordingAndCpu').ready, true);
   assert.equal(s1.features.find((f) => f.id === 'speakrs').ready, false);
   assert.equal(s1.features.find((f) => f.id === 'llamaCpp').ready, false);
-  assert.equal(s1.features.find((f) => f.id === 'whisperGpu').ready, false);
+  assert.equal(s1.features.some((f) => f.id === 'whisperGpu'), false);
   assert.equal(s1.features.find((f) => f.id === 'parakeetGpu').ready, false);
   assert.equal(s1.guidance.visible, true);
 
@@ -106,7 +106,6 @@ test('buildStoreGpuStatusViewModel covers all 6 Store GPU states with plain copy
   assert.equal(s3.badgeText, 'Partial GPU');
   assert.equal(s3.features.find((f) => f.id === 'speakrs').ready, true);
   assert.equal(s3.features.find((f) => f.id === 'llamaCpp').ready, true);
-  assert.equal(s3.features.find((f) => f.id === 'whisperGpu').statusText, 'cuDNN 9 needed');
   assert.equal(s3.features.find((f) => f.id === 'parakeetGpu').statusText, 'cuDNN 9 needed');
   assert.match(s3.guidance.title, /cuDNN 9/i);
 
@@ -119,7 +118,7 @@ test('buildStoreGpuStatusViewModel covers all 6 Store GPU states with plain copy
   assert.equal(s4.badgeText, 'Partial GPU');
   assert.equal(s4.features.find((f) => f.id === 'llamaCpp').ready, true);
   assert.equal(s4.features.find((f) => f.id === 'llamaCpp').statusText, 'Ready (CUDA 13)');
-  assert.equal(s4.features.find((f) => f.id === 'whisperGpu').statusText, 'CUDA 12 + cuDNN 9 needed');
+  assert.equal(s4.features.find((f) => f.id === 'parakeetGpu').statusText, 'CUDA 12 + cuDNN 9 needed');
   assert.match(s4.guidance.body, /CUDA 12/i);
 
   // 5. Full CUDA 12 + cuDNN 9 ready
@@ -277,27 +276,16 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
   const allResults = [];
 
   // Direct Windows
-  const winWhisperMissingManaged = buildBackendGpuGuidance({
-    backend: 'whisper',
-    platform: 'win32',
-    isStoreBuild: false,
-    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
-    cudaInfo: { installed: false, managedRuntimePresent: false },
-  });
-  assert.match(winWhisperMissingManaged.missingComponent, /managed CUDA 12 runtime/i);
-  assert.match(winWhisperMissingManaged.message, /system CUDA Toolkit.*not required/i);
-  allResults.push(winWhisperMissingManaged);
-
-  const winWhisperNoGpu = buildBackendGpuGuidance({
-    backend: 'whisper',
+  const winParakeetNoGpu = buildBackendGpuGuidance({
+    backend: 'parakeet',
     platform: 'win32',
     isStoreBuild: false,
     gpuInfo: { hasGPU: false },
     cudaInfo: { installed: false },
   });
-  assert.match(winWhisperNoGpu.missingComponent, /NVIDIA GPU and driver/i);
-  assert.equal(winWhisperNoGpu.links[0].url, STORE_NVIDIA_URLS.nvidiaDrivers);
-  allResults.push(winWhisperNoGpu);
+  assert.match(winParakeetNoGpu.missingComponent, /NVIDIA driver/i);
+  assert.equal(winParakeetNoGpu.links[0].url, STORE_NVIDIA_URLS.nvidiaDrivers);
+  allResults.push(winParakeetNoGpu);
 
   const winParakeet = buildBackendGpuGuidance({
     backend: 'parakeet',
@@ -331,16 +319,6 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
   allResults.push(winSummary);
 
   // Direct Linux
-  const linuxWhisper = buildBackendGpuGuidance({
-    backend: 'whisper',
-    platform: 'linux',
-    gpuInfo: { hasGPU: true },
-    cudaInfo: { installed: false },
-  });
-  assert.match(linuxWhisper.message, /opt-in/i);
-  assert.match(linuxWhisper.missingComponent, /managed CUDA 12 runtime/i);
-  allResults.push(linuxWhisper);
-
   const linuxParakeet = buildBackendGpuGuidance({
     backend: 'parakeet',
     platform: 'linux',
@@ -372,7 +350,7 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
 
   // Store Windows
   const storeMissingCudnn = buildBackendGpuGuidance({
-    backend: 'whisper',
+    backend: 'parakeet',
     platform: 'win32',
     isStoreBuild: true,
     systemCuda: makeSystemCuda({
@@ -399,13 +377,13 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
   allResults.push(storeCuda13Summary);
 
   // macOS Apple Silicon & Intel
-  const macArm = buildBackendGpuGuidance({ backend: 'whisper', platform: 'darwin', arch: 'arm64' });
+  const macArm = buildBackendGpuGuidance({ backend: 'parakeet', platform: 'darwin', arch: 'arm64' });
   assert.equal(macArm.missingComponent, null);
   assert.match(macArm.message, /Metal.*MLX.*CoreML/i);
   assert.deepEqual(macArm.links, []);
   allResults.push(macArm);
 
-  const macIntel = buildBackendGpuGuidance({ backend: 'whisper', platform: 'darwin', arch: 'x64' });
+  const macIntel = buildBackendGpuGuidance({ backend: 'parakeet', platform: 'darwin', arch: 'x64' });
   assert.equal(macIntel.missingComponent, 'Apple Silicon');
   assert.match(macIntel.message, /CPU-only/i);
   assert.deepEqual(macIntel.links, []);
@@ -413,6 +391,7 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
 
   for (const guidance of allResults) {
     assert.doesNotMatch(JSON.stringify(guidance), /\bmeeting\b/i);
+    assert.doesNotMatch(JSON.stringify(guidance), /whisper/i);
     for (const link of guidance.links) {
       assert.equal(isTrustedExternalUrl(link.url), true, `Untrusted URL: ${link.url}`);
     }

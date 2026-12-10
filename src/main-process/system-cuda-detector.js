@@ -933,16 +933,6 @@ function evaluateWindowsSystemCudaBackends({
     binDirs: [],
   };
 
-  const whisperCpu = {
-    ready: true,
-    status: 'ready',
-    code: 'READY',
-    label: 'CPU Transcription (Whisper)',
-    reason: 'Ready on CPU out of the box.',
-    guidance: '',
-    binDirs: [],
-  };
-
   if (!active) {
     const inactiveGpu = (label) => ({
       ready: false,
@@ -956,10 +946,8 @@ function evaluateWindowsSystemCudaBackends({
     return {
       backends: {
         recording,
-        whisperCpu,
         speakrs: inactiveGpu('Speaker ID'),
         llamaCpp: inactiveGpu('Summaries & Chat'),
-        whisperGpu: inactiveGpu('GPU Transcription (Whisper)'),
         parakeetGpu: inactiveGpu('Parakeet GPU Transcription'),
       },
       dllSearchDirs: [],
@@ -1065,7 +1053,7 @@ function evaluateWindowsSystemCudaBackends({
     });
   }
 
-  // 3 & 4. Whisper GPU and Parakeet GPU: driver + CUDA 12 Toolkit + cuDNN 9 (fail closed on CUDA 13-only or missing cuDNN 9)
+  // 3. Parakeet GPU: driver + CUDA 12 Toolkit + cuDNN 9 (fail closed on CUDA 13-only or missing cuDNN 9)
   const buildCuda12CudnnBackend = (label, shortName) => {
     if (!hasDriver) {
       return {
@@ -1163,13 +1151,12 @@ function evaluateWindowsSystemCudaBackends({
     };
   };
 
-  const whisperGpu = buildCuda12CudnnBackend('GPU Transcription (Whisper)', 'GPU Whisper');
   const parakeetGpu = buildCuda12CudnnBackend('Parakeet GPU Transcription', 'Parakeet GPU');
 
   let overallStatus = 'cpu_only';
   if (!hasDriver) {
     overallStatus = 'cpu_only';
-  } else if (speakrs.ready && llamaCpp.ready && whisperGpu.ready && parakeetGpu.ready) {
+  } else if (speakrs.ready && llamaCpp.ready && parakeetGpu.ready) {
     overallStatus = 'ready';
   } else if (!driverSupportsCuda12 || (!llamaCpp.ready && llamaCpp.status === 'driver_too_old')) {
     overallStatus = 'driver_too_old';
@@ -1182,13 +1169,11 @@ function evaluateWindowsSystemCudaBackends({
   return {
     backends: {
       recording,
-      whisperCpu,
       speakrs,
       llamaCpp,
-      whisperGpu,
       parakeetGpu,
     },
-    dllSearchDirs: whisperGpu.ready ? [...whisperGpu.binDirs] : [],
+    dllSearchDirs: parakeetGpu.ready ? [...parakeetGpu.binDirs] : [],
     llamaDllSearchDirs: llamaCpp.ready ? [...llamaCpp.binDirs] : [],
     overallStatus,
   };

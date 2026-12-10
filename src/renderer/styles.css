@@ -7963,6 +7963,25 @@ button.history-transcript-timestamp:focus-visible {
   margin-top: 12px;
 }
 
+.storage-retired-whisper[hidden] {
+  display: none;
+}
+
+.storage-retired-whisper-title {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.storage-retired-whisper .info-row {
+  align-items: center;
+}
+
+.storage-retired-whisper .info-row .btn {
+  margin-left: auto;
+}
+
 .storage-action-status {
   margin-top: 8px;
   margin-bottom: 0;

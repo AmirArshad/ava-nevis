@@ -43,7 +43,7 @@ const {
   buildSummaryRuntimeEnv: defaultBuildSummaryRuntimeEnv,
 } = require('../ai-addon/manifest-store');
 const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
-const { mergeCaseInsensitiveEnv } = require('../main-process/windows-cuda-runtime');
+const { mergeCaseInsensitiveEnv } = require('../main-process/path-safety-helpers');
 const { redactSensitiveText } = require('../ai-progress-sanitizer');
 const { normalizeDistributionCapabilities } = require('./distribution-mode');
 

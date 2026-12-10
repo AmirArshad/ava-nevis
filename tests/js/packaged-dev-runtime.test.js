@@ -138,7 +138,7 @@ test('enrichCheckCudaStatus caches active Python version after first success', a
     deviceAvailable: false,
     runtimeLoadable: false,
     missingLibraries: [],
-    runtime: 'ctranslate2',
+    runtime: 'cuda',
     statusCode: 'deviceUnavailable',
   });
   const second = await service.enrichCheckCudaStatus({
@@ -146,7 +146,7 @@ test('enrichCheckCudaStatus caches active Python version after first success', a
     deviceAvailable: false,
     runtimeLoadable: false,
     missingLibraries: [],
-    runtime: 'ctranslate2',
+    runtime: 'cuda',
     statusCode: 'deviceUnavailable',
   });
 
@@ -177,7 +177,7 @@ test('invalidateCachedCudaStatus clears TTL cache used by getCachedCudaStatus', 
     deviceAvailable: true,
     runtimeLoadable: true,
     missingLibraries: [],
-    runtime: 'ctranslate2',
+    runtime: 'cuda',
     statusCode: 'ready',
   });
   assert.equal(service.getCachedCudaStatus().runtimeLoadable, true);
@@ -186,52 +186,44 @@ test('invalidateCachedCudaStatus clears TTL cache used by getCachedCudaStatus', 
   assert.equal(service.getCachedCudaStatus(), null);
 });
 
-test('Windows transcription ignores cached CUDA readiness after managed runtime damage', async (t) => {
-  if (process.platform !== 'win32' || process.arch !== 'x64') {
-    t.skip('requires Windows x64 CUDA admission');
-    return;
-  }
+test('a leftover managed Whisper CUDA runtime never reaches Windows direct admission', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-managed-cuda-admission-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  let probeSpawns = 0;
-  const service = createGpuRuntimeService({
-    app: { getPath: () => root },
-    path,
-    fs,
-    pythonConfig: { pythonExe: '/fake/python', backendPath: '/fake/backend' },
-    spawnTrackedPython: () => {
-      probeSpawns += 1;
-      throw new Error('Incompatible CUDA must never reach the Python loader');
-    },
-    getBackendModuleArgs: (_module, args) => args || [],
-    appendSpawnLogBuffer: (buf, data) => `${buf}${data}`,
-    sendRedactedProgress: () => {},
-    flushRedactedProgress: () => {},
-    getActivePythonVersion: async () => ({ output: 'Python 3.13.18', parsed: { version: '3.13.18' } }),
-    terminateProcessBestEffort: () => {},
-    assertTrustedRendererSender: () => {},
-    getDiarizationDependencySitePackagesPath: () => null,
-  });
+  try {
+    let probeSpawns = 0;
+    const service = createGpuRuntimeService({
+      app: { getPath: () => root },
+      path,
+      fs,
+      platform: 'win32',
+      arch: 'x64',
+      distributionMode: { distributionMode: 'direct', isStoreBuild: false, allowsRuntimeCodeDownload: true },
+      pythonConfig: { pythonExe: '/fake/python', backendPath: '/fake/backend' },
+      spawnTrackedPython: () => {
+        probeSpawns += 1;
+        throw new Error('Windows direct builds must not probe a managed CUDA runtime');
+      },
+      getBackendModuleArgs: (_module, args) => args || [],
+      appendSpawnLogBuffer: (buf, data) => `${buf}${data}`,
+      sendRedactedProgress: () => {},
+      flushRedactedProgress: () => {},
+      getActivePythonVersion: async () => ({ output: 'Python 3.13.18', parsed: { version: '3.13.18' } }),
+      terminateProcessBestEffort: () => {},
+      assertTrustedRendererSender: () => {},
+    });
+    const cudaRoot = path.join(root, 'ai-addons', 'cuda', 'windows');
+    const generation = 'windows-cuda12-cp313-v2-00000000-0000-0000-0000-000000000000';
+    fs.mkdirSync(path.join(cudaRoot, generation), { recursive: true });
+    fs.writeFileSync(path.join(cudaRoot, 'active'), generation);
 
-  assert.equal(await service.resolveCudaStatusForTranscription(), null);
-  const { catalog } = require('../../src/main-process/windows-cuda-runtime');
-  const cudaRoot = path.join(root, 'ai-addons', 'cuda', 'windows');
-  const generation = catalog.id + '-00000000-0000-0000-0000-000000000000';
-  fs.mkdirSync(path.join(cudaRoot, generation), { recursive: true });
-  fs.writeFileSync(path.join(cudaRoot, 'active'), generation);
-  fs.writeFileSync(path.join(cudaRoot, generation, 'native.cp311-win_amd64.pyd'), '');
-  service.updateCachedCudaStatus({
-    installed: true,
-    deviceAvailable: true,
-    runtimeLoadable: true,
-    missingLibraries: [],
-    statusCode: 'ready',
-  });
-  assert.equal(service.getCachedCudaStatus().runtimeLoadable, true);
-  const status = await service.resolveCudaStatusForTranscription();
-  assert.equal(probeSpawns, 0);
-  assert.equal(status.managedRuntimePresent, true);
-  assert.equal(status.runtimeLoadable, false);
-  assert.equal(status.statusCode, 'runtimeIntegrityFailed');
-  assert.match(status.error, /cp311.*Repair CUDA/);
+    assert.equal(await service.resolveCudaStatusForTranscription(), null);
+    const status = await service.checkCudaRuntimeStatus();
+    assert.equal(status.statusCode, 'unsupportedPlatform');
+    assert.equal(status.installed, false);
+    assert.equal(status.managedRuntimePresent, false);
+    assert.match(status.error, /no longer installs a separate CUDA runtime on Windows/);
+    assert.equal(probeSpawns, 0);
+    await assert.rejects(() => service.runGpuPackageInstall({ mode: 'install' }), { code: 'unsupportedPlatform' });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

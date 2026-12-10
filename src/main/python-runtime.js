@@ -17,7 +17,7 @@ const {
   parakeetInterpreterCacheRoot,
   resolveParakeetPythonExecutable,
 } = require('./parakeet-runtime');
-const { mergeCaseInsensitiveEnv } = require('../main-process/windows-cuda-runtime');
+const { mergeCaseInsensitiveEnv } = require('../main-process/path-safety-helpers');
 
 /**
  * Infer a virtualenv root from a resolved interpreter path (…/bin/python3 or

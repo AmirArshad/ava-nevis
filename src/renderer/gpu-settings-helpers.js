@@ -55,7 +55,7 @@
       return arch === 'arm64' ? 'macos-metal' : 'macos-intel-cpu';
     }
     if (platform === 'win32') {
-      return 'windows-cuda';
+      return 'windows-driver';
     }
     return 'unsupported';
   }
@@ -68,16 +68,18 @@
       && cudaInfo.statusCode !== 'unsupportedPlatform';
   }
 
+  // Only Linux offers AvaNevis's managed CUDA 12 runtime. Windows no longer
+  // installs one (H-4); Parakeet GPU has its own setup in Settings > Transcription.
   function isCudaRuntimeSettingsSurface(platform, cudaInfo) {
-    return platform === 'win32' || isLinuxCudaSettingsOffered(platform, cudaInfo);
+    return isLinuxCudaSettingsOffered(platform, cudaInfo);
   }
 
   function getUnsupportedGpuSettingsCopy(platform) {
     if (platform === 'linux') {
       return {
-        description: 'No NVIDIA GPU was detected. Transcription uses CPU. Optional CUDA 12 setup appears when an NVIDIA GPU is available (tested on CachyOS x86_64 with an RTX 4070; other NVIDIA Linux setups are best-effort).',
+        description: 'No NVIDIA GPU was detected. Transcription uses Parakeet on CPU. Optional CUDA 12 setup for Speaker ID and Summaries & Chat appears when an NVIDIA GPU is available (tested on CachyOS x86_64 with an RTX 4070; other NVIDIA Linux setups are best-effort).',
         statusLabel: 'CPU transcription',
-        diagnostics: 'Linux CUDA is opt-in. Uninstalling returns transcription to CPU.',
+        diagnostics: 'Linux CUDA is opt-in. Speaker ID and Summaries & Chat need it; transcription does not.',
       };
     }
     return {
@@ -88,15 +90,15 @@
   }
 
   function getLinuxCudaSettingsDescription() {
-    return 'Optional CUDA 12 acceleration for faster NVIDIA GPU transcription. Tested on CachyOS x86_64 with an NVIDIA RTX 4070; other NVIDIA Linux setups are best-effort. Transcription uses CPU until installed, and returns to CPU if you uninstall.';
+    return 'Optional managed CUDA 12 runtime for Speaker ID and Summaries & Chat, which need an NVIDIA GPU on Linux. Tested on CachyOS x86_64 with an NVIDIA RTX 4070; other NVIDIA Linux setups are best-effort. Transcription does not use this runtime: Parakeet GPU has its own setup in Settings > Transcription.';
   }
 
   function getLinuxCudaBrokenRuntimeCopy() {
-    return ' Transcription stays on this CUDA install until you repair it or uninstall to return to CPU.';
+    return ' Speaker ID and Summaries & Chat stay unavailable until you repair or uninstall this CUDA install.';
   }
 
   function getLinuxCudaUninstallConfirmSuffix() {
-    return 'Transcription will return to CPU.\n\n';
+    return 'Speaker ID and Summaries & Chat will be unavailable until you install it again. Transcription is not affected.\n\n';
   }
 
   function hasLinuxManagedCudaRuntime(cudaInfo) {
@@ -110,11 +112,15 @@
   /**
    * Uninstall stays reachable whenever a Linux managed tree exists, including
    * corrupt/incomplete installs and leftover trees after the GPU disappears.
-   * Windows keeps the action available for an incompatible generation too.
+   * Windows has no managed runtime to uninstall; startup cleanup removes any
+   * leftover one.
    */
   function shouldShowGpuUninstallButton(platform, cudaInfo) {
-    if (platform === 'linux' || platform === 'win32') {
+    if (platform === 'linux') {
       return hasLinuxManagedCudaRuntime(cudaInfo);
+    }
+    if (platform === 'win32') {
+      return false;
     }
     return Boolean(cudaInfo && cudaInfo.installed === true);
   }
@@ -157,16 +163,16 @@
         title: 'Repair GPU runtime compatibility',
         subtitle: statusCode === 'unsupportedRuntimeMajor'
           ? `${gpuName} detected — keep newer CUDA for other apps and add AvaNevis-compatible runtime libraries`
-          : `${gpuName} detected — repair the managed CUDA runtime or uninstall to return to CPU`,
+          : `${gpuName} detected — repair or uninstall the managed CUDA runtime`,
         ariaLabel: 'Repair GPU runtime compatibility',
         tooltip: 'Repair AvaNevis managed CUDA 12 runtime libraries',
       };
     }
     return {
       title: 'Set up AvaNevis GPU runtime',
-      subtitle: `${gpuName} detected — add AvaNevis's managed CUDA 12 libraries for faster Whisper transcription`,
-      ariaLabel: 'Set up AvaNevis GPU runtime for faster Whisper transcription',
-      tooltip: "Install AvaNevis's managed CUDA 12 libraries for faster Whisper transcription",
+      subtitle: `${gpuName} detected — add AvaNevis's managed CUDA 12 libraries for Speaker ID and Summaries & Chat`,
+      ariaLabel: 'Set up AvaNevis GPU runtime for Speaker ID and Summaries & Chat',
+      tooltip: "Install AvaNevis's managed CUDA 12 libraries for Speaker ID and Summaries & Chat",
     };
   }
 
@@ -203,7 +209,7 @@
     if (platform === 'darwin') {
       if (arch === 'arm64') {
         return {
-          description: 'Apple Silicon Metal, MLX, and CoreML acceleration is built in for Whisper, Parakeet, Speaker ID, and Summaries & Chat. No NVIDIA driver or CUDA setup is needed.',
+          description: 'Apple Silicon Metal, MLX, and CoreML acceleration is built in for Parakeet, Speaker ID, and Summaries & Chat. No NVIDIA driver or CUDA setup is needed.',
           statusLabel: 'Apple Silicon (Built-in)',
           guidanceTitle: '',
           guidanceBody: '',
@@ -224,47 +230,22 @@
       const gpuName = (gpuInfo && typeof gpuInfo.gpuName === 'string' && gpuInfo.gpuName.trim())
         ? gpuInfo.gpuName.trim()
         : 'NVIDIA GPU';
-      const cudaInstalled = Boolean(cudaInfo && cudaInfo.installed === true);
-      const needsRepair = shouldUseGpuRepairButton('win32', cudaInfo);
-      const statusCode = String((cudaInfo && cudaInfo.statusCode) || '').trim();
 
       if (!hasGpu) {
         return {
-          description: 'No NVIDIA GPU or driver was detected. Whisper uses CPU transcription and Parakeet ONNX CPU (int8) works without a GPU. Speaker ID and Summaries & Chat require an NVIDIA GPU and driver.',
+          description: 'No NVIDIA GPU or driver was detected. Parakeet ONNX CPU (int8) transcription works without a GPU. Speaker ID and Summaries & Chat require an NVIDIA GPU and driver.',
           statusLabel: 'CPU Only',
           guidanceTitle: 'NVIDIA GPU and driver required for GPU features',
-          guidanceBody: "Install or update your NVIDIA driver to enable Speaker ID (driver-only, no CUDA Toolkit required), Summaries & Chat, and AvaNevis's managed CUDA 12 runtime for faster Whisper GPU transcription.",
-          links: [driverLink],
-        };
-      }
-
-      if (cudaInstalled) {
-        return {
-          description: `${gpuName} detected with AvaNevis's managed CUDA 12 runtime installed. Whisper GPU, Parakeet, Speaker ID (driver-only), and Summaries & Chat are ready — no system CUDA Toolkit install is required.`,
-          statusLabel: 'GPU Ready',
-          guidanceTitle: '',
-          guidanceBody: '',
-          links: [],
-        };
-      }
-
-      if (needsRepair) {
-        return {
-          description: `${gpuName} detected. AvaNevis's managed CUDA 12 runtime needs repair for Whisper GPU transcription (no system CUDA Toolkit install is required). Speaker ID uses your NVIDIA driver directly.`,
-          statusLabel: 'Repair Needed',
-          guidanceTitle: statusCode === 'unsupportedRuntimeMajor'
-            ? "Repair AvaNevis's managed CUDA 12 compatibility"
-            : "Repair AvaNevis's managed CUDA 12 runtime",
-          guidanceBody: "Repair AvaNevis's managed CUDA 12 runtime in Settings or uninstall it to return Whisper to CPU. If your NVIDIA driver is outdated, update it from NVIDIA.",
+          guidanceBody: 'Install or update your NVIDIA driver to enable Speaker ID (driver-only, no CUDA Toolkit required) and Summaries & Chat. Parakeet GPU transcription has its own setup in Settings > Transcription.',
           links: [driverLink],
         };
       }
 
       return {
-        description: `${gpuName} detected. Install AvaNevis's managed CUDA 12 runtime for faster Whisper GPU transcription (no system CUDA Toolkit install is required). Speaker ID uses your NVIDIA driver directly, and Parakeet ONNX CPU (int8) works without CUDA.`,
-        statusLabel: 'Setup Available',
-        guidanceTitle: "Set up AvaNevis's managed CUDA 12 runtime",
-        guidanceBody: "Install AvaNevis's managed CUDA 12 runtime for faster Whisper GPU transcription — no system CUDA Toolkit or cuDNN install is required.",
+        description: `${gpuName} detected. Speaker ID and Summaries & Chat use your NVIDIA driver directly. Parakeet GPU transcription has its own setup in Settings > Transcription.`,
+        statusLabel: 'Driver Detected',
+        guidanceTitle: '',
+        guidanceBody: '',
         links: [],
       };
     }
@@ -283,14 +264,14 @@
           description: unsupported.description,
           statusLabel: unsupported.statusLabel,
           guidanceTitle: 'NVIDIA GPU and driver required for CUDA features',
-          guidanceBody: 'Whisper and Parakeet ONNX CPU (int8) work on CPU without a GPU. Speaker ID (CUDA-only) and Summaries & Chat require an NVIDIA GPU, driver, and CUDA 12.',
+          guidanceBody: 'Parakeet ONNX CPU (int8) transcription works without a GPU. Speaker ID (CUDA-only) and Summaries & Chat require an NVIDIA GPU, driver, and CUDA 12.',
           links: [driverLink, cuda12Link],
         };
       }
 
       if (cudaInstalled) {
         return {
-          description: `${gpuName} detected with AvaNevis's managed CUDA 12 runtime installed. Whisper GPU, Parakeet GPU, Speaker ID (CUDA-only), and Summaries & Chat can use CUDA 12. Uninstalling returns Whisper to CPU.`,
+          description: `${gpuName} detected with AvaNevis's managed CUDA 12 runtime installed. Speaker ID (CUDA-only) and Summaries & Chat can use CUDA 12.`,
           statusLabel: 'CUDA 12 Ready',
           guidanceTitle: '',
           guidanceBody: '',
@@ -303,7 +284,7 @@
           description: `${getLinuxCudaSettingsDescription()}${getLinuxCudaBrokenRuntimeCopy()}`,
           statusLabel: 'Repair Needed',
           guidanceTitle: "Repair AvaNevis's managed CUDA 12 runtime",
-          guidanceBody: 'Repair the managed CUDA 12 runtime for Whisper GPU, Speaker ID (CUDA-only), and Summaries & Chat, or uninstall to return Whisper to CPU. Ensure your NVIDIA driver supports CUDA 12.',
+          guidanceBody: 'Repair the managed CUDA 12 runtime for Speaker ID (CUDA-only) and Summaries & Chat, or uninstall it. Ensure your NVIDIA driver supports CUDA 12.',
           links: [driverLink, cuda12Link],
         };
       }
@@ -312,7 +293,7 @@
         description: getLinuxCudaSettingsDescription(),
         statusLabel: 'CPU transcription',
         guidanceTitle: "Optional: Set up AvaNevis's managed CUDA 12 runtime",
-        guidanceBody: "Whisper and Parakeet ONNX CPU (int8) work on CPU. Install AvaNevis's managed CUDA 12 runtime to accelerate Whisper and unlock CUDA-only Speaker ID and Summaries & Chat.",
+        guidanceBody: "Parakeet ONNX CPU (int8) transcription works on CPU. Install AvaNevis's managed CUDA 12 runtime to unlock CUDA-only Speaker ID and Summaries & Chat.",
         links: [driverLink],
       };
     }

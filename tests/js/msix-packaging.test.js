@@ -18,6 +18,7 @@ const {
   MSIX_DEFAULT_APPLICATION_ID,
   MSIX_DEFAULT_CAPABILITIES,
   MSIX_PRIVACY_POLICY_URL,
+  MSIX_ALLOWED_FIRST_PARTY_PATHS,
   MSIX_PRUNED_PREPARED_RESOURCES,
   MSIX_REQUIRED_ASSETS,
   UNQUALIFIED_ASSET_CONFLICTS,
@@ -629,24 +630,20 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
     assert.equal(fs.existsSync(ctranslateCudnn), false);
     assert.deepEqual(MSIX_PRUNED_PREPARED_RESOURCES, ['python/Lib/site-packages/ctranslate2/cudnn64_9.dll']);
 
-    // First-party backend/transcription/nvidia_dll_loader.py is allowed at its exact path
-    // only when its SHA-256 matches the repository source file.
+    // The retired Whisper CUDA loader (nvidia_dll_loader.py, removed in H-4) is
+    // no longer allowlisted: an `nvidia_`-named file at its old path or any
+    // other location fails closed.
+    assert.deepEqual(MSIX_ALLOWED_FIRST_PARTY_PATHS, []);
     const firstPartyLoader = path.join(resourcesPath, 'backend', 'transcription', 'nvidia_dll_loader.py');
     fs.mkdirSync(path.dirname(firstPartyLoader), { recursive: true });
-    fs.copyFileSync(path.join(REPO_ROOT, 'backend', 'transcription', 'nvidia_dll_loader.py'), firstPartyLoader);
-    await hook({ electronPlatformName: 'win32', appOutDir: tempDir });
-
-    // Tampered content at the allowlisted path must fail closed.
-    fs.writeFileSync(firstPartyLoader, '# tampered payload\n');
+    fs.writeFileSync(firstPartyLoader, '# retired loader\n');
     await assert.rejects(
       () => hook({ electronPlatformName: 'win32', appOutDir: tempDir }),
       { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' },
     );
-    fs.copyFileSync(path.join(REPO_ROOT, 'backend', 'transcription', 'nvidia_dll_loader.py'), firstPartyLoader);
-
-    // Same filename at any other location must fail closed.
+    fs.rmSync(firstPartyLoader, { force: true });
     const wrongLocationLoader = path.join(resourcesPath, 'nvidia_dll_loader.py');
-    fs.copyFileSync(firstPartyLoader, wrongLocationLoader);
+    fs.writeFileSync(wrongLocationLoader, '# retired loader\n');
     await assert.rejects(
       () => hook({ electronPlatformName: 'win32', appOutDir: tempDir }),
       { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' },
@@ -662,7 +659,6 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
     fs.rmSync(ctranslateCudnn, { recursive: true, force: true });
 
     // assertNoForbiddenNvidiaPayload ignoreRelativePaths honors only exact pruned paths.
-    fs.rmSync(firstPartyLoader, { force: true });
     fs.writeFileSync(ctranslateCudnn, Buffer.from('nvidia-cudnn-shim'));
     assert.equal(
       assertNoForbiddenNvidiaPayload(resourcesPath, {

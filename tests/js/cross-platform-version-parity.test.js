@@ -8,7 +8,6 @@ const path = require('path');
 const { BUILD_DOWNLOADS } = require('../../build/download-manifest');
 const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
 const { LINUX_CUDA12_RUNTIME_CATALOG } = require('../../src/main-process/linux-cuda-runtime-catalog');
-const windowsCudaLock = require('../../src/main-process/windows-cuda.lock.json');
 
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -95,17 +94,13 @@ test('Parakeet locks share Python 3.13 and aligned shared package versions acros
   }
 });
 
-test('managed Whisper CUDA cuBLAS matches across Windows and Linux Whisper and Parakeet locks', () => {
+test('Linux managed CUDA 12 cuBLAS matches the Windows and Linux Parakeet CUDA locks', () => {
   const winParakeet = parseWheelMap('windows-cuda.lock.json');
   const linParakeet = parseWheelMap('linux-cuda.lock.json');
-  const winWhisperCublas = windowsCudaLock.wheels.find((wheel) => wheel.fileName.startsWith('nvidia_cublas_cu12-'));
-  const linWhisperCublas = LINUX_CUDA12_RUNTIME_CATALOG.wheels.find((wheel) => wheel.packageName === 'nvidia-cublas-cu12');
-  assert.ok(winWhisperCublas && linWhisperCublas);
-
-  const winWhisperVersion = winWhisperCublas.fileName.match(/^nvidia_cublas_cu12-([^-]+)-/)?.[1];
-  assert.equal(winWhisperVersion, linWhisperCublas.version);
-  assert.equal(winWhisperVersion, winParakeet.wheels.get('nvidia-cublas-cu12'));
-  assert.equal(winWhisperVersion, linParakeet.wheels.get('nvidia-cublas-cu12'));
+  const managedCublas = LINUX_CUDA12_RUNTIME_CATALOG.wheels.find((wheel) => wheel.packageName === 'nvidia-cublas-cu12');
+  assert.ok(managedCublas);
+  assert.equal(managedCublas.version, winParakeet.wheels.get('nvidia-cublas-cu12'));
+  assert.equal(managedCublas.version, linParakeet.wheels.get('nvidia-cublas-cu12'));
 });
 
 test('Rust 1.100.1 and Speakrs 0.8.1 pins stay aligned across manifests and workflows', () => {

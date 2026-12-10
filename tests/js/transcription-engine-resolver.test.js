@@ -160,7 +160,7 @@ test('explicit foreign revisions are not replaced', () => {
   assert.equal(drifted.code, 'PARAKEET_SELECTION_UNAVAILABLE');
 });
 
-test('adapter revisions are immutable and runtimes stay outside the Whisper CUDA tree', () => {
+test('adapter revisions are immutable and runtimes stay outside the managed CUDA 12 tree', () => {
   const spec = catalog.getAdapterSpec(catalog.ADAPTERS.LINUX_CUDA);
   assert.equal(spec.artifactRevision, catalog.ONNX_MODEL_REVISION);
   assert.equal(Object.isFrozen(spec.lock.model), true);
@@ -168,7 +168,7 @@ test('adapter revisions are immutable and runtimes stay outside the Whisper CUDA
     spec.lock.model.revision = 'changed';
   });
   assert.equal(spec.runtimeRelativeDir.startsWith('ai-addons/runtimes/parakeet/'), true);
-  assert.equal(spec.runtimeRelativeDir.includes(catalog.WHISPER_MANAGED_CUDA_ROOT), false);
+  assert.equal(spec.runtimeRelativeDir.includes(catalog.MANAGED_CUDA12_ROOT), false);
   assert.equal(spec.modelRelativeDir, `ai-addons/models/transcription/parakeet/${catalog.ONNX_MODEL_REVISION}`);
 });
 

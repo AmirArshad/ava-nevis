@@ -215,7 +215,7 @@
       {
         id: 'aiModels',
         label: 'AI models & runtimes',
-        description: 'Downloaded Whisper, Parakeet, Speaker ID, and Summaries & Chat models',
+        description: 'Downloaded Parakeet, Speaker ID, and Summaries & Chat models',
       },
       {
         id: 'transientCaches',
@@ -236,6 +236,30 @@
     });
   }
 
+  // Retired Whisper model folders an earlier AvaNevis may have downloaded into
+  // the shared Hugging Face cache. Only exact repo names are accepted; the id
+  // is sent back as-is and validated again in main before anything is removed.
+  const RETIRED_WHISPER_REPO_PATTERN = /^models--(Systran|guillaumekln)--faster-whisper-(tiny|base|small|medium|large-v3)$/;
+
+  function buildRetiredWhisperCacheRows(usage) {
+    const items = usage && Array.isArray(usage.retiredWhisperCaches) ? usage.retiredWhisperCaches : [];
+    const rows = [];
+    for (const item of items) {
+      const id = item && typeof item.id === 'string' ? item.id : '';
+      const match = RETIRED_WHISPER_REPO_PATTERN.exec(id);
+      if (!match) continue;
+      const bytes = readUsageBytes(item);
+      rows.push({
+        id,
+        label: `Whisper ${match[2]} (${match[1]})`,
+        path: typeof item.path === 'string' ? item.path : '',
+        bytes,
+        formattedBytes: formatStorageBytes(bytes),
+      });
+    }
+    return rows;
+  }
+
   return {
     VALID_CAPTURE_MODES,
     VALID_DEFAULT_EXPORT_FORMATS,
@@ -244,5 +268,6 @@
     buildPortableSettingsSnapshot,
     formatStorageBytes,
     buildStorageBreakdownRows,
+    buildRetiredWhisperCacheRows,
   };
 }));

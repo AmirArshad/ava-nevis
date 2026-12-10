@@ -172,6 +172,7 @@ const {
   buildPortableSettingsSnapshot,
   formatStorageBytes,
   buildStorageBreakdownRows,
+  buildRetiredWhisperCacheRows,
 } = window.settingsPreferencesHelpers || {};
 const {
   formatCitationSeconds,
@@ -9698,12 +9699,40 @@ async function checkGPUStatus() {
       // Hide install/uninstall buttons on macOS (MLX is bundled)
       gpuActions.style.display = 'none';
 
+    } else if (platform === 'win32') {
+      // Direct Windows: AvaNevis no longer installs a separate CUDA runtime.
+      // Speaker ID and Summaries & Chat use the NVIDIA driver; Parakeet GPU has
+      // its own setup in Settings > Transcription.
+      const gpuInfo = await window.electronAPI.checkGPU();
+      ctaState.gpuInfo = gpuInfo;
+      const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
+      gpuDescription.textContent = 'Speaker ID and Summaries & Chat use your NVIDIA driver directly. Parakeet GPU transcription has its own setup in Settings > Transcription.';
+      gpuLabel1.textContent = 'GPU Detected:';
+      gpuValue1.textContent = hasGpu ? (gpuInfo.gpuName || 'NVIDIA GPU') : 'No NVIDIA GPU detected';
+      gpuValue1.className = hasGpu ? 'info-value success' : 'info-value warning';
+      gpuLabel2.textContent = 'Acceleration:';
+      gpuValue2.textContent = hasGpu ? 'NVIDIA driver' : 'CPU only';
+      gpuValue2.className = 'info-value';
+      gpuLabel3.textContent = 'GPU setup:';
+      gpuValue3.textContent = 'Nothing to install here';
+      gpuValue3.className = 'info-value';
+      if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics:';
+      if (gpuValue4) {
+        gpuValue4.textContent = hasGpu
+          ? 'Uses the installed NVIDIA driver.'
+          : 'Speaker ID and Summaries & Chat need an NVIDIA GPU and driver.';
+        gpuValue4.className = 'info-value';
+      }
+      if (gpuRow4) gpuRow4.style.display = 'flex';
+      statusBadge.textContent = hasGpu ? 'Driver Detected' : 'CPU Only';
+      statusBadge.classList.add(hasGpu ? 'enabled' : 'disabled');
+      gpuActions.style.display = 'none';
+      installBtn.disabled = true;
     } else {
       if (platform === 'linux') {
         ctaState.cudaInfo = await window.electronAPI.checkCUDA();
       }
-      const useCudaSurface = platform === 'win32'
-        || isCudaRuntimeSettingsSurface(platform, ctaState.cudaInfo);
+      const useCudaSurface = isCudaRuntimeSettingsSurface(platform, ctaState.cudaInfo);
 
       if (!useCudaSurface) {
         const copy = getUnsupportedGpuSettingsCopy(platform);
@@ -9728,9 +9757,7 @@ async function checkGPUStatus() {
         gpuActions.style.display = 'none';
         installBtn.disabled = true;
       } else {
-        gpuDescription.textContent = platform === 'linux'
-          ? getLinuxCudaSettingsDescription()
-          : 'Optional managed CUDA 12 runtime for faster Whisper transcription on NVIDIA GPUs. Recording, CPU transcription, and driver-only Speaker ID work without it, and any system CUDA 12 or 13 Toolkit on this PC is left untouched. Uninstalling restores CPU transcription.';
+        gpuDescription.textContent = getLinuxCudaSettingsDescription();
         gpuLabel1.textContent = 'GPU Detected:';
         gpuLabel2.textContent = 'CUDA Libraries:';
         gpuLabel3.textContent = 'Download Size:';
@@ -9794,8 +9821,6 @@ async function checkGPUStatus() {
               : 'Unsupported CUDA runtime detected';
           } else if (statusCode === 'runtimeIntegrityFailed') {
             gpuValue2.textContent = 'CUDA runtime failed verification';
-          } else if (platform === 'win32' && !cudaInfo.managedRuntimePresent && gpuInfo.hasGPU) {
-            gpuValue2.textContent = 'AvaNevis CUDA 12 runtime not installed';
           } else if (cudaInfo.deviceAvailable && cudaInfo.runtimeLoadable === false) {
             const missing = Array.isArray(cudaInfo.missingLibraries) && cudaInfo.missingLibraries.length
               ? `Missing: ${cudaInfo.missingLibraries.join(', ')}`
@@ -9809,7 +9834,7 @@ async function checkGPUStatus() {
           gpuValue2.classList.add('warning');
           gpuValue3.textContent = cudaInfo.pythonSupportedForInstall === false && cudaInfo.pythonVersion
             ? `Requires Python 3.13 (current: ${cudaInfo.pythonVersion})`
-            : platform === 'win32' ? '~1.25 GB' : '~1 GB';
+            : '~1 GB';
           if (gpuValue4) {
             const diagnostics = [];
             if (cudaInfo.repairRecommendedAfterQuit) {
@@ -9827,20 +9852,16 @@ async function checkGPUStatus() {
               );
             }
             if (cudaInfo.deviceAvailable === false) {
-              diagnostics.push('NVIDIA GPU was not available for GPU transcription.');
+              diagnostics.push('NVIDIA GPU was not available to the CUDA runtime.');
             }
             if (Array.isArray(cudaInfo.missingLibraries) && cudaInfo.missingLibraries.length > 0) {
-              diagnostics.push(
-                platform === 'linux'
-                  ? `Missing libraries: ${cudaInfo.missingLibraries.join(', ')}`
-                  : `Missing DLLs: ${cudaInfo.missingLibraries.join(', ')}`,
-              );
+              diagnostics.push(`Missing libraries: ${cudaInfo.missingLibraries.join(', ')}`);
             }
             if (cudaInfo.error) {
               diagnostics.push(`Error: ${String(cudaInfo.error).replace(/\s+/g, ' ').trim().slice(0, 180)}`);
             }
             if (shouldShowGpuUninstallButton(platform, cudaInfo)) {
-              diagnostics.push('Uninstall this runtime to return transcription to CPU.');
+              diagnostics.push('You can repair or uninstall this runtime below.');
             }
             gpuValue4.textContent = diagnostics.length
               ? diagnostics.join(' ')
@@ -9944,10 +9965,10 @@ function updateCudaRuntimeWarning({ platform, gpuInfo, cudaInfo, distributionMod
   const statusCode = String(cudaInfo.statusCode || '').trim();
   const managedCudaGuidance = cudaInfo.managedRuntimePresent
     ? getLinuxCudaBrokenRuntimeCopy()
-    : ' Transcription uses CPU until CUDA is installed.';
+    : ' Speaker ID and Summaries & Chat need this runtime on Linux.';
   if (cudaInfo.repairRecommendedAfterQuit) {
     warningSub.textContent = cudaInfo.repairRecommendedReason
-      || 'GPU runtime setup was interrupted by a previous quit. Repair GPU compatibility in Settings before relying on CUDA transcription.';
+      || 'GPU runtime setup was interrupted by a previous quit. Repair GPU compatibility in Settings before using Speaker ID or Summaries & Chat.';
   } else if (statusCode === 'unsupportedRuntimeMajor') {
     const unsupportedProfiles = Array.isArray(cudaInfo.unsupportedDetectedProfiles)
       ? cudaInfo.unsupportedDetectedProfiles.filter(Boolean)
@@ -10000,12 +10021,11 @@ async function installGPUAcceleration() {
 
   // Show confirmation
   const isRepairFlow = installBtn.dataset.mode === 'repair';
-  const platform = await window.electronAPI.getPlatform();
-  const downloadSizeCopy = platform === 'win32' ? 'about 1.25 GB' : 'about 1 GB';
+  const downloadSizeCopy = 'about 1 GB';
   const confirmed = confirm(
     (isRepairFlow
       ? `Repair AvaNevis's managed CUDA 12 libraries (${downloadSizeCopy})?\n\n`
-      : `Download and install AvaNevis's managed CUDA 12 libraries (${downloadSizeCopy}) for faster Whisper transcription on your NVIDIA GPU?\n\n`) +
+      : `Download and install AvaNevis's managed CUDA 12 libraries (${downloadSizeCopy}) for Speaker ID and Summaries & Chat on your NVIDIA GPU?\n\n`) +
     'Any existing system CUDA Toolkit (12 or 13) on this computer will not be modified. This may take several minutes depending on your connection.'
   );
 
@@ -10071,10 +10091,10 @@ async function installGPUAcceleration() {
     const alreadyReady = ensureResult.action === 'none';
     alert(
       alreadyReady
-        ? 'GPU runtime is already installed and loadable.\n\nFaster transcription is available.'
+        ? 'GPU runtime is already installed and loadable.'
         : (didRepair
           ? 'GPU runtime repair completed.\n\nAvaNevis verified the supported runtime profile is loadable. Other CUDA runtimes used by other apps were not removed.'
-          : 'GPU acceleration installed successfully.\n\nAvaNevis verified the runtime is loadable and faster transcription is available.'),
+          : 'GPU acceleration installed successfully.\n\nAvaNevis verified the runtime is loadable for Speaker ID and Summaries & Chat.'),
     );
   } catch (error) {
     console.error('GPU installation failed:', error);
@@ -10098,12 +10118,9 @@ async function installGPUAcceleration() {
 }
 
 async function uninstallGPUAcceleration() {
-  const platform = await window.electronAPI.getPlatform().catch(() => null);
   const confirmed = confirm(
     'Remove AvaNevis CUDA libraries? Other CUDA versions on this computer will not be modified.\n\n' +
-    (platform === 'linux' || platform === 'win32'
-      ? getLinuxCudaUninstallConfirmSuffix()
-      : 'Transcription will return to CPU.\n\n') +
+    getLinuxCudaUninstallConfirmSuffix() +
     'Continue?'
   );
 
@@ -13186,11 +13203,73 @@ async function refreshStorageUsage() {
         ? formatStorageBytes(totalBytes)
         : String(totalBytes);
     }
+    renderRetiredWhisperCaches(usage);
   } catch (error) {
     console.error('Failed to get storage usage:', error);
     setStorageActionStatus(`Could not calculate storage usage: ${error.message || error}`, true);
   } finally {
     if (refreshBtn) refreshBtn.disabled = false;
+  }
+}
+
+function renderRetiredWhisperCaches(usage) {
+  const section = document.getElementById('storage-retired-whisper');
+  const list = document.getElementById('storage-retired-whisper-list');
+  if (!section || !list) return;
+  const rows = typeof buildRetiredWhisperCacheRows === 'function'
+    ? buildRetiredWhisperCacheRows(usage)
+    : [];
+  list.replaceChildren();
+  section.hidden = rows.length === 0;
+  for (const row of rows) {
+    const item = document.createElement('div');
+    item.className = 'info-row';
+    const label = document.createElement('span');
+    label.className = 'info-label';
+    label.textContent = row.label;
+    if (row.path) label.title = row.path;
+    const value = document.createElement('span');
+    value.className = 'info-value';
+    value.textContent = row.formattedBytes;
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'btn btn-secondary btn-small';
+    removeBtn.textContent = 'Remove';
+    removeBtn.setAttribute('aria-label', `Remove ${row.label} (${row.formattedBytes})`);
+    removeBtn.addEventListener('click', () => {
+      void removeRetiredWhisperCacheRow(row, removeBtn);
+    });
+    item.append(label, value, removeBtn);
+    list.appendChild(item);
+  }
+}
+
+async function removeRetiredWhisperCacheRow(row, button) {
+  if (!window.electronAPI || typeof window.electronAPI.removeRetiredWhisperCache !== 'function') return;
+  const confirmed = confirm(
+    `Remove ${row.label} (${row.formattedBytes})?\n\n`
+    + `This deletes ${row.path || 'the model folder'} from the shared Hugging Face cache. `
+    + 'AvaNevis no longer uses it. If another app on this computer uses this Whisper model, it will need to download it again.\n\n'
+    + 'Recordings, transcripts, summaries, and other models are not affected.',
+  );
+  if (!confirmed) return;
+  if (button) button.disabled = true;
+  setStorageActionStatus(`Removing ${row.label}…`);
+  try {
+    const result = await window.electronAPI.removeRetiredWhisperCache(row.id);
+    if (result && result.success) {
+      const freed = typeof formatStorageBytes === 'function'
+        ? formatStorageBytes(result.freedBytes)
+        : `${result.freedBytes || 0} B`;
+      setStorageActionStatus(result.removed ? `Removed ${row.label} (${freed} freed).` : `${row.label} was already removed.`);
+      await refreshStorageUsage();
+    } else {
+      setStorageActionStatus((result && result.error) || `Could not remove ${row.label} right now.`, true);
+      if (button) button.disabled = false;
+    }
+  } catch (error) {
+    setStorageActionStatus(`Could not remove ${row.label}: ${error.message || error}`, true);
+    if (button) button.disabled = false;
   }
 }
 

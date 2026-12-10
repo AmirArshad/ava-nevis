@@ -259,7 +259,8 @@ test('Linux CUDA probe reports unavailable and does not advertise install', () =
     getUnsupportedPlatformCudaProbeError('linux'),
     'CUDA is not available on Linux in this version. Transcription uses the bundled Parakeet v3 CPU runtime.',
   );
-  assert.match(getUnsupportedPlatformCudaProbeError('darwin'), /only supported on Windows/);
+  assert.match(getUnsupportedPlatformCudaProbeError('darwin'), /not available on this platform/);
+  assert.match(getUnsupportedPlatformCudaProbeError('win32'), /no longer installs a separate CUDA runtime on Windows/);
 });
 
 test('macOS CUDA probe shape is pinned and advertises no installable profile', () => {
@@ -271,13 +272,13 @@ test('macOS CUDA probe shape is pinned and advertises no installable profile', (
   assert.equal(mac.installed, false);
   assert.equal(mac.deviceAvailable, false);
   assert.equal(mac.runtimeLoadable, false);
-  assert.equal(mac.runtime, 'ctranslate2');
+  assert.equal(mac.runtime, 'cuda');
   assert.equal(mac.statusCode, 'unsupportedPlatform');
   assert.deepEqual(mac.missingLibraries, []);
   assert.deepEqual(mac.supportedProfiles, []);
   assert.deepEqual(mac.unsupportedDetectedProfiles, []);
   assert.equal(mac.recommendedInstallProfile, null);
-  assert.equal(mac.error, 'CUDA runtime checks are only supported on Windows.');
+  assert.equal(mac.error, 'CUDA runtime checks are not available on this platform.');
   // The renderer joins these arrays for the CUDA warning banner; empty arrays
   // (not undefined) keep that copy from rendering "undefined".
   assert.equal(mac.supportedProfiles.join(', '), '');

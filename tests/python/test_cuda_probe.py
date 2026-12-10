@@ -1,4 +1,4 @@
-"""CUDA probe and Windows CUDA loader helpers (managed runtime status; H-4 owns removal)."""
+"""CUDA probe helpers for the shared Linux managed CUDA 12 status check."""
 
 import json
 import os
@@ -12,7 +12,6 @@ from backend.transcription.cuda_probe import (
     find_unsupported_runtime_profiles,
     probe_nvidia_smi_devices,
 )
-from backend.transcription import nvidia_dll_loader
 
 
 def test_cuda_probe_detects_unsupported_newer_runtime(tmp_path):
@@ -95,7 +94,7 @@ def test_cuda_probe_print_report_emits_single_json_object(capsys):
         'deviceAvailable': True,
         'runtimeLoadable': False,
         'missingLibraries': ['cublas64_12.dll'],
-        'runtime': 'ctranslate2',
+        'runtime': 'cuda',
         'matchedProfile': '',
         'installedProfile': '',
         'unsupportedDetectedProfiles': [],
@@ -219,54 +218,6 @@ def test_cuda_probe_ignores_ambient_path_when_library_search_dirs_are_empty(tmp_
     )
     assert report['unsupportedDetectedProfiles'] == []
     assert report['statusCode'] == 'ready'
-
-
-def test_windows_cuda_loader_uses_only_the_explicitly_admitted_runtime(monkeypatch):
-    from backend.transcription import windows_cuda
-
-    calls = []
-    monkeypatch.setattr(nvidia_dll_loader.os, "name", "nt")
-    monkeypatch.setattr(windows_cuda, "configure_managed_cuda", lambda *args: calls.append(args))
-    monkeypatch.setenv("PATH", "ambient-cuda")
-    monkeypatch.setenv("AVANEVIS_WINDOWS_CUDA_DIR", "managed")
-    monkeypatch.setenv("AVANEVIS_WINDOWS_CUDNN_SHA256", "digest")
-    monkeypatch.delenv("AVANEVIS_WINDOWS_CUDA_REQUIRED", raising=False)
-
-    nvidia_dll_loader.configure_whisper_cuda()
-    assert calls == []
-
-    monkeypatch.setenv("AVANEVIS_WINDOWS_CUDA_REQUIRED", "1")
-    nvidia_dll_loader.configure_whisper_cuda()
-    assert calls == [("managed", "digest")]
-    assert os.environ["PATH"] == "ambient-cuda"
-
-
-def test_windows_cuda_configure_managed_cuda_fails_cleanly_without_hash_or_dll(tmp_path, monkeypatch):
-    from backend.transcription import windows_cuda
-
-    runtime_dir = tmp_path / "cuda"
-    runtime_dir.mkdir()
-    monkeypatch.setattr(windows_cuda, "_DLL_DIRECTORY_HANDLES", [])
-    monkeypatch.setattr(
-        windows_cuda.ctypes,
-        "WinDLL",
-        lambda *a, **kw: type("K32", (), {"SetDefaultDllDirectories": staticmethod(lambda _flags: 1)})(),
-        raising=False,
-    )
-    monkeypatch.setattr(windows_cuda.os, "add_dll_directory", lambda path: path, raising=False)
-    with pytest.raises(RuntimeError, match="dispatcher hash is missing"):
-        windows_cuda.configure_managed_cuda(str(runtime_dir), "")
-
-    fake_ct2_dir = tmp_path / "ctranslate2"
-    fake_ct2_dir.mkdir()
-    monkeypatch.setattr(
-        windows_cuda.importlib.util,
-        "find_spec",
-        lambda name: type("Spec", (), {"origin": str(fake_ct2_dir / "__init__.py")})(),
-    )
-
-    with pytest.raises(RuntimeError, match="missing its bundled cuDNN dispatcher"):
-        windows_cuda.configure_managed_cuda(str(runtime_dir), "0" * 64)
 
 
 def test_cuda_probe_unsupported_profile_search_dedupes_path_entries(tmp_path):

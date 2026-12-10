@@ -171,6 +171,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getStorageUsage: () => ipcRenderer.invoke('get-storage-usage'),
   openDataFolder: () => ipcRenderer.invoke('open-data-folder'),
   clearTransientCaches: () => ipcRenderer.invoke('clear-transient-caches'),
+  removeRetiredWhisperCache: (id) => ipcRenderer.invoke('remove-retired-whisper-cache', { id: String(id || '') }),
   exportUserDataZip: (options = {}) => ipcRenderer.invoke('export-user-data-zip', options),
   cancelDataExport: () => ipcRenderer.invoke('cancel-data-export'),
 

@@ -227,7 +227,7 @@ def build_probe_report(
         "deviceAvailable": device_count > 0,
         "runtimeLoadable": runtime_loadable,
         "missingLibraries": missing_libraries,
-        "runtime": "ctranslate2",
+        "runtime": "cuda",
         "matchedProfile": matched_profile,
         "installedProfile": installed_profile,
         "unsupportedDetectedProfiles": unsupported_detected_profiles,

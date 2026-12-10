@@ -156,11 +156,11 @@ const MSIX_PRUNED_PREPARED_RESOURCES = Object.freeze([
   'python/Lib/site-packages/ctranslate2/cudnn64_9.dll',
 ]);
 
-// First-party MIT Python helper whose filename starts with `nvidia_`, allowed
-// strictly at its exact packed backend path (after symlink/containment checks).
-const MSIX_ALLOWED_FIRST_PARTY_PATHS = Object.freeze([
-  'resources/backend/transcription/nvidia_dll_loader.py',
-]);
+// First-party files whose names look like NVIDIA payloads, allowed strictly at
+// their exact packed path and only when their SHA-256 matches the repository
+// source. Empty since the Whisper CUDA loader (nvidia_dll_loader.py) was
+// removed in H-4; any `nvidia_`-named file now fails closed.
+const MSIX_ALLOWED_FIRST_PARTY_PATHS = Object.freeze([]);
 
 // Forbidden NVIDIA proprietary CUDA / cuDNN / TensorRT / NCCL / driver payloads.
 // Intentionally allows MIT-licensed GPU consumers (ggml-cuda.dll,

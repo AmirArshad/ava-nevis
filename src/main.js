@@ -52,8 +52,6 @@ const {
   createLineChunkRedactor,
   buildRecorderBusyResponse,
   isRecorderBusy,
-  isRetryableCudaTranscriptionError,
-  shouldForceCpuTranscriptionFromCudaStatus,
   SPAWN_LOG_BUFFER_MAX_CHARS,
   SPAWN_JSON_RESULT_BUFFER_MAX_CHARS,
   redactSensitiveText,
@@ -72,6 +70,7 @@ const { signalProcessTree, signalOwnedProcessGroup } = require('./main-process/q
 const { resolveDistributionMode } = require('./main/distribution-mode');
 const { createUpdaterService } = require('./main/updater-service');
 const { createStorageExportService } = require('./main/storage-export-service');
+const { cleanupRetiredWhisperArtifacts } = require('./main-process/retired-whisper-cleanup');
 const {
   checkAiAddonSetupStatus,
   cleanupLegacyDiarizationArtifacts,
@@ -633,6 +632,49 @@ async function drainAiWorkBeforeQuit() {
       );
     }
   }
+}
+
+function isLocalAiActivityBlockingCleanup() {
+  const transcriptionBusy = Boolean(transcriptionService && (
+    (typeof transcriptionService.getBusyTranscriptionJobCount === 'function'
+      && transcriptionService.getBusyTranscriptionJobCount() > 0)
+    || (typeof transcriptionService.hasActiveDownloadsOrSetup === 'function'
+      && transcriptionService.hasActiveDownloadsOrSetup())
+  ));
+  return transcriptionBusy
+    || (audioImportService && audioImportService.hasActive())
+    || (aiAddonIpc ? aiAddonIpc.hasInFlightAiAddonSetup() : false)
+    || (summaryService ? summaryService.hasActiveSummaryGeneration() : false)
+    || (historyQaService ? historyQaService.hasLoadedOrActiveWork() : false)
+    || summaryProcessSlot.hasOutstandingProcess()
+    || aiComputeActionQueue.hasPendingWork()
+    || (gpuRuntimeService ? gpuRuntimeService.hasInFlightGpuRuntimeAction() : false);
+}
+
+// H-4: remove the orphaned managed Whisper CUDA 12 runtime (userData) and the
+// macOS MLX Whisper cache. Runs once per start inside the GPU resource queue,
+// so no model process, GPU runtime action or setup can run at the same time,
+// and the quit drain waits for it. Faster-whisper folders in the shared
+// Hugging Face cache are only listed in Settings > Storage.
+function scheduleRetiredWhisperCleanup() {
+  if (isQuitCommitted()) return;
+  void gpuResourceActionQueue.enqueue(async () => {
+    if (isQuitCommitted() || isLocalAiActivityBlockingCleanup()) {
+      console.log('Retired Whisper cleanup skipped: local AI work is active or the app is quitting. It runs again next start.');
+      return;
+    }
+    const report = await cleanupRetiredWhisperArtifacts({
+      userDataDir: app.getPath('userData'),
+      homeDir: os.homedir(),
+      platform: process.platform,
+      shouldContinue: () => !isQuitCommitted(),
+    });
+    if (report.removed.length || report.refused.length || report.errors.length || report.stopped) {
+      console.log('Retired Whisper cleanup:', JSON.stringify(report));
+    }
+  }).catch((error) => {
+    console.warn('Retired Whisper cleanup failed:', error?.message || error);
+  });
 }
 
 function openTrustedExternalUrl(url) {
@@ -1871,6 +1913,7 @@ app.whenReady().then(async () => {
     console.warn('Could not clean abandoned audio imports:', error.message);
   }
   await cleanupGuidedTranscriptTempFiles();
+  scheduleRetiredWhisperCleanup();
 
   createTray();
   createWindow();

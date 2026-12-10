@@ -126,7 +126,9 @@ const BASE_ADAPTERS = Object.freeze({
   'darwin:arm64': ADAPTERS.MACOS_METAL,
 });
 
-const WHISPER_MANAGED_CUDA_ROOT = 'ai-addons/cuda/python';
+// AvaNevis's Linux managed CUDA 12 tree, shared by Speaker ID and Summaries &
+// Chat. Parakeet keeps its own pinned runtime outside it.
+const MANAGED_CUDA12_ROOT = 'ai-addons/cuda/python';
 const SPEAKRS_ORT_MARKERS = Object.freeze(['onnxruntime-1.27.1', 'libonnxruntime.so.1.27.1']);
 
 function freezeDeep(value) {
@@ -149,7 +151,7 @@ function lockFailure(code, message) {
   return error;
 }
 
-function whisperCudnnWheel() {
+function managedCuda12CudnnWheel() {
   return (LINUX_CUDA12_RUNTIME_CATALOG.wheels || []).find((wheel) => wheel.packageName === 'nvidia-cudnn-cu12') || null;
 }
 
@@ -192,16 +194,16 @@ function canonicalLockDigest(lock) {
 }
 
 function assertNoSharedCudnn(wheel) {
-  const whisper = whisperCudnnWheel();
+  const managed = managedCuda12CudnnWheel();
   const haystack = `${wheel.packageName || ''} ${wheel.version || ''} ${wheel.fileName || ''} ${wheel.url || ''} ${wheel.sha256 || ''}`;
   if (wheel.version === '9.22.0.52' || haystack.includes('9.22.0.52')) {
-    throw lockFailure('LOCK_SHARED_CUDNN', 'Parakeet must not pin Whisper cuDNN 9.22.0.52.');
+    throw lockFailure('LOCK_SHARED_CUDNN', 'Parakeet must not pin the managed CUDA 12 cuDNN 9.22.0.52.');
   }
-  if (whisper && wheel.sha256 === whisper.sha256) {
-    throw lockFailure('LOCK_SHARED_CUDNN', 'Parakeet must not reuse the Whisper cuDNN wheel hash.');
+  if (managed && wheel.sha256 === managed.sha256) {
+    throw lockFailure('LOCK_SHARED_CUDNN', 'Parakeet must not reuse the managed CUDA 12 cuDNN wheel hash.');
   }
-  if (String(wheel.url || '').includes(WHISPER_MANAGED_CUDA_ROOT)) {
-    throw lockFailure('LOCK_SHARED_CUDNN', 'Parakeet wheel URL must not point at the Whisper CUDA tree.');
+  if (String(wheel.url || '').includes(MANAGED_CUDA12_ROOT)) {
+    throw lockFailure('LOCK_SHARED_CUDNN', 'Parakeet wheel URL must not point at the managed CUDA 12 tree.');
   }
 }
 
@@ -240,8 +242,8 @@ function assertWheelClosed(wheel, adapterId) {
     if (!member || member.startsWith('/') || member.split('/').includes('..')) {
       throw lockFailure('LOCK_PATH', `Parakeet extracted path is unsafe: ${member || fileName}.`);
     }
-    if (member === WHISPER_MANAGED_CUDA_ROOT || member.startsWith(`${WHISPER_MANAGED_CUDA_ROOT}/`)) {
-      throw lockFailure('LOCK_SHARED_CUDNN', 'Parakeet extracted files must not live in the Whisper CUDA tree.');
+    if (member === MANAGED_CUDA12_ROOT || member.startsWith(`${MANAGED_CUDA12_ROOT}/`)) {
+      throw lockFailure('LOCK_SHARED_CUDNN', 'Parakeet extracted files must not live in the managed CUDA 12 tree.');
     }
     if (!isPinnedSha256(extracted.sha256) || !Number.isInteger(extracted.sizeBytes) || extracted.sizeBytes < 0) {
       throw lockFailure('LOCK_MISSING_HASH', `Parakeet extracted file is missing a hash: ${member}.`);
@@ -636,7 +638,7 @@ module.exports = {
   PARAKEET_SUPPORTED_LANGUAGES,
   TARGETS,
   VAD_REVISION,
-  WHISPER_MANAGED_CUDA_ROOT,
+  MANAGED_CUDA12_ROOT,
   assertParakeetLockIntegrity,
   assertWheelTargetCompatible,
   canonicalLockDigest,

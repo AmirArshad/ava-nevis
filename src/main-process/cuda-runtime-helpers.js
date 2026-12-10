@@ -26,32 +26,7 @@ const CUDA_RUNTIME_PROFILES = Object.freeze({
 });
 const SUPPORTED_TRANSCRIPTION_CUDA_PROFILE_IDS = Object.freeze(['cuda12']);
 const DEFAULT_TRANSCRIPTION_CUDA_PROFILE_ID = SUPPORTED_TRANSCRIPTION_CUDA_PROFILE_IDS[0];
-const RETRYABLE_CUDA_TRANSCRIPTION_ERROR_PATTERNS = Object.freeze([
-  'cublas64_12.dll',
-  'cublas64_13.dll',
-  'cublaslt64_12.dll',
-  'cublaslt64_13.dll',
-  'cudnn',
-  'cuda failed',
-  'cuda error',
-  'is not found or cannot be loaded',
-  'cannot be loaded',
-]);
 const GPU_RUNTIME_ACTION_TIMEOUT_MS = 60 * 60 * 1000;
-const LEGACY_TRANSCRIPTION_CUDA_PACKAGES = Object.freeze(['torch', 'torchvision', 'torchaudio']);
-const PYTORCH_CUDA_BIN_DIRS = Object.freeze([
-  ['nvidia', 'cublas', 'bin'],
-  ['nvidia', 'cudnn', 'bin'],
-  ['nvidia', 'cuda_runtime', 'bin'],
-  ['nvidia', 'cufft', 'bin'],
-  ['nvidia', 'curand', 'bin'],
-  ['nvidia', 'cusolver', 'bin'],
-  ['nvidia', 'cusparse', 'bin'],
-  ['nvidia', 'nccl', 'bin'],
-  ['nvidia', 'nvjitlink', 'bin'],
-  ['nvidia', 'nvtx', 'bin'],
-]);
-
 function parsePythonVersion(output) {
   const match = String(output || '').match(/Python\s+(\d+)\.(\d+)\.(\d+)/i);
   if (!match) {
@@ -74,7 +49,10 @@ function getUnsupportedPlatformCudaProbeError(platform = process.platform) {
   if (platform === 'linux') {
     return 'CUDA is not available on Linux in this version. Transcription uses the bundled Parakeet v3 CPU runtime.';
   }
-  return 'CUDA runtime checks are only supported on Windows.';
+  if (platform === 'win32') {
+    return 'AvaNevis no longer installs a separate CUDA runtime on Windows. Parakeet GPU transcription has its own setup in Settings > Transcription.';
+  }
+  return 'CUDA runtime checks are not available on this platform.';
 }
 
 function buildUnsupportedPlatformCudaStatus(platform = process.platform) {
@@ -83,7 +61,7 @@ function buildUnsupportedPlatformCudaStatus(platform = process.platform) {
     deviceAvailable: false,
     runtimeLoadable: false,
     missingLibraries: [],
-    runtime: 'ctranslate2',
+    runtime: 'cuda',
     statusCode: 'unsupportedPlatform',
     supportedProfiles: [],
     unsupportedDetectedProfiles: [],
@@ -99,33 +77,6 @@ function buildUnsupportedCudaPythonMessage(versionOutput) {
     `GPU acceleration setup requires AvaNevis' supported Python 3.13 runtime, but the current runtime is Python ${version}.`,
     'Start dev mode from a Python 3.13 virtual environment, set AVANEVIS_PYTHON to a Python 3.13 executable, or install Python 3.13 so the Windows py launcher can resolve py -3.13.',
   ].join(' ');
-}
-
-function getPythonSitePackagesCandidates({ pythonExe = '', virtualEnv = '', appData = '', platform = process.platform } = {}) {
-  if (platform !== 'win32') {
-    return [];
-  }
-
-  const pythonExeDir = pythonExe ? path.dirname(pythonExe) : '';
-  const pythonRootDir = path.basename(pythonExeDir).toLowerCase() === 'scripts'
-    ? path.dirname(pythonExeDir)
-    : pythonExeDir;
-
-  return [
-    pythonRootDir ? path.join(pythonRootDir, 'Lib', 'site-packages') : null,
-    virtualEnv ? path.join(virtualEnv, 'Lib', 'site-packages') : null,
-    appData ? path.join(appData, 'Python', 'Python313', 'site-packages') : null,
-  ].filter(Boolean);
-}
-
-function getPyTorchCudaBinCandidates(sitePackagesDirs = []) {
-  const candidates = [];
-  for (const sitePackagesDir of sitePackagesDirs || []) {
-    for (const parts of PYTORCH_CUDA_BIN_DIRS) {
-      candidates.push(path.join(sitePackagesDir, ...parts));
-    }
-  }
-  return candidates;
 }
 
 function getManagedLinuxCudaRuntimeTarget(userDataPath = '') {
@@ -179,11 +130,6 @@ function getSupportedTranscriptionCudaProfileIds() {
   return [...SUPPORTED_TRANSCRIPTION_CUDA_PROFILE_IDS];
 }
 
-function getRequiredCudaRuntimeDlls(profileId = DEFAULT_TRANSCRIPTION_CUDA_PROFILE_ID) {
-  const profile = getCudaRuntimeProfile(profileId);
-  return profile ? [...profile.requiredDlls] : [];
-}
-
 function getRequiredCudaRuntimeLibraries(profileId = DEFAULT_TRANSCRIPTION_CUDA_PROFILE_ID, { platform = process.platform } = {}) {
   const profile = getCudaRuntimeProfile(profileId);
   if (!profile) return [];
@@ -197,66 +143,6 @@ function getRequiredCudaRuntimeLibraries(profileId = DEFAULT_TRANSCRIPTION_CUDA_
 function getTranscriptionCudaPackages(profileId = DEFAULT_TRANSCRIPTION_CUDA_PROFILE_ID) {
   const profile = getCudaRuntimeProfile(profileId);
   return profile ? [...profile.pipPackages] : [];
-}
-
-function buildTranscriptionCudaInstallArgs(options = {}) {
-  const profileId = typeof options === 'string'
-    ? options
-    : (options && options.profileId) || DEFAULT_TRANSCRIPTION_CUDA_PROFILE_ID;
-  const forceReinstall = Boolean(options && options.forceReinstall);
-  const noCache = Boolean(options && options.noCache);
-  const explicitPackages = Array.isArray(options && options.packages) ? options.packages : null;
-  const packages = explicitPackages && explicitPackages.length
-    ? explicitPackages
-    : getTranscriptionCudaPackages(profileId);
-  const args = [
-    '-m',
-    'pip',
-    'install',
-  ];
-  if (forceReinstall) {
-    args.push('--upgrade', '--force-reinstall');
-  }
-  if (noCache) {
-    args.push('--no-cache-dir');
-  }
-  if (options && options.target) {
-    if (!path.isAbsolute(options.target)) {
-      throw new Error('CUDA runtime install target must be an absolute path.');
-    }
-    args.push('--target', path.resolve(options.target));
-  }
-  args.push(
-    ...packages,
-    '--no-warn-script-location',
-  );
-  return args;
-}
-
-function buildTranscriptionCudaUninstallArgs(options = {}) {
-  const profileId = typeof options === 'string'
-    ? options
-    : (options && options.profileId) || DEFAULT_TRANSCRIPTION_CUDA_PROFILE_ID;
-  const explicitPackages = Array.isArray(options && options.packages) ? options.packages : null;
-  const packages = explicitPackages && explicitPackages.length
-    ? explicitPackages
-    : getTranscriptionCudaPackages(profileId);
-  return [
-    '-m',
-    'pip',
-    'uninstall',
-    '-y',
-    ...packages,
-    ...LEGACY_TRANSCRIPTION_CUDA_PACKAGES,
-  ];
-}
-
-function isRetryableCudaTranscriptionError(errorOutput) {
-  const normalized = String(errorOutput || '').toLowerCase();
-  if (!normalized) {
-    return false;
-  }
-  return RETRYABLE_CUDA_TRANSCRIPTION_ERROR_PATTERNS.some((pattern) => normalized.includes(pattern));
 }
 
 function classifyCudaProbeStatus({
@@ -354,160 +240,16 @@ function getGpuRuntimeEnsurePlan(status = {}, { forceRepair = false, skipInstall
   };
 }
 
-function parseCheckCudaStatus(output = '') {
-  const raw = String(output || '').trim();
-  // Windows/macOS keep the historical empty/invalid contract: classify as
-  // deviceUnavailable. Linux uses parseLinuxCheckCudaStatus (strict JSON).
-  if (!raw) {
-    return {
-      installed: false,
-      deviceAvailable: false,
-      runtimeLoadable: false,
-      missingLibraries: [],
-      runtime: 'ctranslate2',
-      error: '',
-      statusCode: 'deviceUnavailable',
-      matchedProfile: '',
-      installedProfile: '',
-      supportedProfiles: getSupportedTranscriptionCudaProfileIds(),
-      unsupportedDetectedProfiles: [],
-      recommendedInstallProfile: DEFAULT_TRANSCRIPTION_CUDA_PROFILE_ID,
-    };
-  }
-
-  // Prefer a single JSON object (current probe format). Fall back to legacy
-  // key:value lines for older probe builds / hand-crafted test fixtures.
-  // Invalid JSON is not probeError on this Windows parser — it falls through.
-  let values = null;
-  let backendStatusCode = '';
-  const jsonCandidate = raw.split(/\r?\n/).map((line) => line.trim()).find((line) => line.startsWith('{'));
-  if (jsonCandidate) {
-    try {
-      const parsed = JSON.parse(jsonCandidate);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        backendStatusCode = String(parsed.statusCode || '').trim();
-        values = {
-          deviceAvailable: parsed.deviceAvailable === true || parsed.deviceAvailable === 'True' || parsed.deviceAvailable === 'true'
-            ? 'True'
-            : 'False',
-          runtimeLoadable: parsed.runtimeLoadable === true || parsed.runtimeLoadable === 'True' || parsed.runtimeLoadable === 'true'
-            ? 'True'
-            : 'False',
-          missingLibraries: Array.isArray(parsed.missingLibraries)
-            ? parsed.missingLibraries.join(',')
-            : String(parsed.missingLibraries || ''),
-          runtime: parsed.runtime || 'ctranslate2',
-          error: parsed.error == null ? '' : String(parsed.error),
-          matchedProfile: parsed.matchedProfile || '',
-          installedProfile: parsed.installedProfile || '',
-          unsupportedDetectedProfiles: Array.isArray(parsed.unsupportedDetectedProfiles)
-            ? parsed.unsupportedDetectedProfiles.join(',')
-            : String(parsed.unsupportedDetectedProfiles || ''),
-          supportedProfiles: Array.isArray(parsed.supportedProfiles)
-            ? parsed.supportedProfiles.join(',')
-            : String(parsed.supportedProfiles || ''),
-          recommendedInstallProfile: parsed.recommendedInstallProfile || DEFAULT_TRANSCRIPTION_CUDA_PROFILE_ID,
-          deviceProbe: parsed.deviceProbe || null,
-        };
-      }
-    } catch (_error) {
-      values = null;
-    }
-  }
-
-  if (!values) {
-    values = {};
-    const lines = raw
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-    for (const line of lines) {
-      const separator = line.indexOf(':');
-      if (separator <= 0) {
-        continue;
-      }
-      const key = line.slice(0, separator).trim();
-      const value = line.slice(separator + 1).trim();
-      values[key] = value;
-    }
-    backendStatusCode = String(values.statusCode || '').trim();
-  }
-
-  const deviceAvailable = values.deviceAvailable === 'True' || values.deviceAvailable === 'true';
-  const runtimeLoadable = values.runtimeLoadable === 'True' || values.runtimeLoadable === 'true';
-  const missingLibraries = (values.missingLibraries || '')
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
-  const runtime = values.runtime || 'ctranslate2';
-  const error = values.error || '';
-  const matchedProfile = values.matchedProfile || '';
-  const rawInstalledProfile = values.installedProfile || '';
-  const unsupportedDetectedProfiles = (values.unsupportedDetectedProfiles || '')
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
-  const supportedProfiles = (values.supportedProfiles || '')
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
-  const recommendedInstallProfile = values.recommendedInstallProfile || DEFAULT_TRANSCRIPTION_CUDA_PROFILE_ID;
-  const classifiedStatusCode = classifyCudaProbeStatus({
-    deviceAvailable,
-    runtimeLoadable,
-    missingLibraries,
-    unsupportedDetectedProfiles,
-  });
-  const { isKnownCudaProbeStatusCode } = require('./linux-cuda-runtime-helpers');
-  const statusCode = isKnownCudaProbeStatusCode(backendStatusCode)
-    ? backendStatusCode
-    : classifiedStatusCode;
-  const installedProfile = resolveCudaInstalledProfile({
-    matchedProfile,
-    installedProfile: rawInstalledProfile,
-    unsupportedDetectedProfiles,
-  });
-
-  return {
-    installed: Boolean(deviceAvailable && runtimeLoadable && missingLibraries.length === 0 && statusCode === 'ready'),
-    deviceAvailable,
-    runtimeLoadable,
-    missingLibraries,
-    runtime,
-    error,
-    statusCode,
-    matchedProfile,
-    installedProfile,
-    supportedProfiles: supportedProfiles.length ? supportedProfiles : getSupportedTranscriptionCudaProfileIds(),
-    unsupportedDetectedProfiles,
-    recommendedInstallProfile,
-    deviceProbe: values.deviceProbe || null,
-  };
-}
-
-function shouldForceCpuTranscriptionFromCudaStatus(status = null) {
-  return Boolean(
-    status
-    && status.deviceAvailable === true
-    && status.runtimeLoadable === false
-  );
-}
-
 module.exports = {
   CUDA_RUNTIME_PROFILES,
   getCudaRuntimeProfile,
   getCudaRuntimeProfiles,
   getSupportedTranscriptionCudaProfileIds,
-  getRequiredCudaRuntimeDlls,
   getRequiredCudaRuntimeLibraries,
   getTranscriptionCudaPackages,
-  buildTranscriptionCudaInstallArgs,
-  buildTranscriptionCudaUninstallArgs,
   buildUnsupportedCudaPythonMessage,
   buildUnsupportedPlatformCudaStatus,
   getUnsupportedPlatformCudaProbeError,
-  getPythonSitePackagesCandidates,
-  getPyTorchCudaBinCandidates,
   getManagedLinuxCudaRuntimeTarget,
   getManagedLinuxCudaLibraryDirs,
   buildManagedLinuxCudaLibraryPath,
@@ -516,11 +258,7 @@ module.exports = {
   cudaStatusNeedsGpuRuntimeEnsure,
   selectGpuInstallModeForCudaStatus,
   getGpuRuntimeEnsurePlan,
-  shouldForceCpuTranscriptionFromCudaStatus,
-  isRetryableCudaTranscriptionError,
-  parseCheckCudaStatus,
   isSupportedCudaInstallPythonVersion,
   parsePythonVersion,
-  PYTORCH_CUDA_BIN_DIRS,
   GPU_RUNTIME_ACTION_TIMEOUT_MS,
 };

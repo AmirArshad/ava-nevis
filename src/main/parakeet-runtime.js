@@ -24,7 +24,7 @@ const DEFAULT_CHILD_CANCEL_GRACE_MS = 1500;
 // -S skips site import for a normal interpreter, and -P omits the process cwd.
 // Neither flag wins when a ._pth file contains "import site": CPython applies
 // that line while building the path and command-line options cannot override it.
-// The Windows embeddable DLL is searched before the executable, so Whisper's
+// The Windows embeddable DLL is searched before the executable, so the app's
 // shared python313._pth still starts sitecustomize. Parakeet then uses a private
 // interpreter directory whose own ._pth files do not contain that line.
 const STARTUP_ISOLATION_FLAGS = ['-S', '-P'];

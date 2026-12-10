@@ -230,7 +230,7 @@ test('renderChatThreadMarkdown formats thread metadata, messages, and citations 
   assert.ok(md.includes('[E1] Weekly Sync (2026-04-01) — We ship v0.5.0 on Friday.'));
 });
 
-test('get-storage-usage, open-data-folder, and clear-transient-caches enforce safety and busy refusal', async (t) => {
+test('get-storage-usage, open-data-folder, clear-transient-caches and remove-retired-whisper-cache enforce safety and busy refusal', async (t) => {
   const rootDir = makeTempDir();
   t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
 
@@ -291,7 +291,7 @@ test('get-storage-usage, open-data-folder, and clear-transient-caches enforce sa
 
   assert.deepEqual(
     ipcMain.channels().sort(),
-    ['cancel-data-export', 'clear-transient-caches', 'export-user-data-zip', 'get-storage-usage', 'open-data-folder'],
+    ['cancel-data-export', 'clear-transient-caches', 'export-user-data-zip', 'get-storage-usage', 'open-data-folder', 'remove-retired-whisper-cache'],
   );
 
   // 1. get-storage-usage
@@ -300,9 +300,15 @@ test('get-storage-usage, open-data-folder, and clear-transient-caches enforce sa
   assert.equal(usage.recordings.fileCount, 2);
   assert.equal(usage.chat.fileCount, 1);
   assert.equal(usage.searchIndex.bytes, 2048);
-  assert.equal(usage.aiModels.bytes, 4096 + 3000);
-  assert.equal(usage.transientCaches.bytes, 512 + 64 + 256 + 128 + 32 + 16 + 8);
-  assert.equal(usage.transientCaches.fileCount, 7);
+  // Retired Whisper folders in the shared hub are listed separately, never
+  // counted as app storage and never part of transient-cache cleanup.
+  assert.equal(usage.aiModels.bytes, 4096);
+  assert.equal(usage.transientCaches.bytes, 512 + 64 + 256 + 32 + 16 + 8);
+  assert.equal(usage.transientCaches.fileCount, 6);
+  const whisperRepo = path.join(homeDir, '.cache', 'huggingface', 'hub', 'models--Systran--faster-whisper-small');
+  assert.deepEqual(usage.retiredWhisperCaches, [
+    { id: 'models--Systran--faster-whisper-small', path: whisperRepo, bytes: 128 + 3000 },
+  ]);
   assert.equal(
     usage.totalBytes,
     usage.recordings.bytes + usage.chat.bytes + usage.searchIndex.bytes + usage.aiModels.bytes + usage.transientCaches.bytes,
@@ -324,8 +330,8 @@ test('get-storage-usage, open-data-folder, and clear-transient-caches enforce sa
   isBusy = false;
   const clearRes = await ipcMain.invoke('clear-transient-caches', {});
   assert.equal(clearRes.success, true);
-  assert.equal(clearRes.removedCount, 7);
-  assert.equal(clearRes.freedBytes, 512 + 64 + 256 + 128 + 32 + 16 + 8);
+  assert.equal(clearRes.removedCount, 6);
+  assert.equal(clearRes.freedBytes, 512 + 64 + 256 + 32 + 16 + 8);
   assert.deepEqual(fs.readdirSync(parakeetStaging), []);
   assert.ok(!fs.existsSync(path.join(userDataDir, 'ai-addons', 'models', 'partial.download.meta.json')));
   // Files outside AvaNevis-owned model folders are never touched.
@@ -338,7 +344,25 @@ test('get-storage-usage, open-data-folder, and clear-transient-caches enforce sa
   assert.ok(fs.existsSync(path.join(homeDir, '.cache', 'huggingface', 'hub', 'models--Systran--faster-whisper-small', 'snapshots', '1', 'model.bin')));
   assert.ok(!fs.existsSync(path.join(userDataDir, 'ai-addons', 'models', 'partial.download')));
   assert.ok(!fs.existsSync(path.join(userDataDir, 'ai-addons', 'staging.zip.tmp')));
-  assert.ok(senderChecked >= 4);
+  assert.ok(fs.existsSync(path.join(whisperRepo, 'blobs', 'abc.incomplete')));
+
+  // 5. remove-retired-whisper-cache: busy refusal, renderer cannot name another folder, then explicit removal.
+  isBusy = true;
+  const busyRemove = await ipcMain.invoke('remove-retired-whisper-cache', {}, { id: 'models--Systran--faster-whisper-small' });
+  assert.equal(busyRemove.code, 'CACHE_CLEAR_BUSY');
+  assert.ok(fs.existsSync(whisperRepo));
+  isBusy = false;
+  const foreignRemove = await ipcMain.invoke('remove-retired-whisper-cache', {}, { id: 'models--someone--other-model' });
+  assert.equal(foreignRemove.code, 'RETIRED_WHISPER_CACHE_UNKNOWN');
+  const pathRemove = await ipcMain.invoke('remove-retired-whisper-cache', {}, { id: foreignRepo });
+  assert.equal(pathRemove.code, 'RETIRED_WHISPER_CACHE_UNKNOWN');
+  assert.ok(fs.existsSync(path.join(foreignRepo, 'snapshots', '1', 'weights.bin')));
+  const removeRes = await ipcMain.invoke('remove-retired-whisper-cache', {}, { id: 'models--Systran--faster-whisper-small' });
+  assert.equal(removeRes.success, true);
+  assert.equal(removeRes.freedBytes, 128 + 3000);
+  assert.ok(!fs.existsSync(whisperRepo));
+  assert.deepEqual((await ipcMain.invoke('get-storage-usage', {})).retiredWhisperCaches, []);
+  assert.ok(senderChecked >= 8);
 });
 
 test('export-user-data-zip creates a verified portable ZIP64 archive excluding caches/junk/symlinks/secrets', async (t) => {
