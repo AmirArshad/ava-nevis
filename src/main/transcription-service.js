@@ -2238,11 +2238,29 @@ function createTranscriptionService(deps) {
     } catch (error) {
       await cleanupAttemptCaptionsSidecar(captionsCandidatePath);
       setActiveQueueMeeting(transcriptionQueueState, null);
+      // A user cancel terminates the child through the shared wall-clock job, whose
+      // rejection text is quit-oriented; record it as a cancel, like the Whisper job.
+      const userCancelled = !completed && !isQuitCommitted()
+        && error?.code !== 'TRANSCRIPTION_DELETED'
+        && !isTranscriptionJobDeleted(transcriptionQueueState, meetingId)
+        && (error?.code === 'TRANSCRIPTION_CANCELLED'
+          || isTranscriptionJobCancelled(transcriptionQueueState, meetingId)
+          || getJobEpoch(meetingId) !== epoch);
       if (!completed && !isQuitCommitted() && !isTranscriptionJobDeleted(transcriptionQueueState, meetingId)
           && error?.code !== 'TRANSCRIPTION_QUIT_SKIPPED' && typeof failTranscriptionAttempt === 'function') {
         try { await failTranscriptionAttempt(meetingId, jobRequest.attemptId,
-          sanitizeTranscriptionError(error.code === 'PARAKEET_OUT_OF_MEMORY'
-            ? error.message : error.code || error.message)); } catch (_) { /* Stale/deleted attempt. */ }
+          userCancelled ? USER_CANCELLED_TRANSCRIPTION_ERROR
+            : sanitizeTranscriptionError(error.code === 'PARAKEET_OUT_OF_MEMORY'
+              ? error.message : error.code || error.message)); } catch (_) { /* Stale/deleted attempt. */ }
+      }
+      if (userCancelled) {
+        clearTranscriptionJobCancelFlag(transcriptionQueueState, meetingId);
+        upsertQueueJob(transcriptionQueueState, { meetingId, status: QUEUE_JOB_STATUSES.failed,
+          phase: QUEUE_JOB_PHASES.cancelled });
+        publishTranscriptionQueueState();
+        const cancelError = new Error(USER_CANCELLED_TRANSCRIPTION_ERROR);
+        cancelError.code = 'TRANSCRIPTION_CANCELLED';
+        throw cancelError;
       }
       if (error?.code === 'TRANSCRIPTION_DELETED') {
         removeQueueJob(transcriptionQueueState, meetingId, { clearCancelFlag: false });

@@ -1185,6 +1185,67 @@ test('queued Parakeet request is snapshotted before waiting for the compute queu
   assert.equal(Object.isFrozen(receivedRequest), true);
 });
 
+test('user cancel of an active Parakeet job records Cancelled by user and clears the cancel flag', async () => {
+  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+  const resolved = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+    platform: process.platform, arch: process.arch, osRelease: '24.0.0',
+  });
+  assert.equal(resolved.ok, true);
+  const request = { ...resolved.request };
+  const meeting = {
+    id: 'cancel-parakeet', audioPath: '/tmp/avanevis-test/recordings/a.opus',
+    transcriptPath: '/tmp/avanevis-test/recordings/a.md', transcriptionRequest: { ...request },
+  };
+  const device = request.adapterId.includes('metal') ? 'metal' : 'cuda';
+  const failures = [];
+  const handlers = {};
+  let cancelResult = null;
+  const harness = createServiceHarness({
+    runWallClockComputeAction: async ({ label, action }) => (
+      String(label).startsWith('Meeting lookup')
+        ? meeting
+        : action((proc) => proc, { signal: undefined })
+    ),
+    getGuidedDiarizationStatusForJob: async () => null,
+    getParakeetStatusForJob: () => ({ status: 'ready', artifactRevision: request.artifactRevision,
+      runtimeLockId: request.runtimeLockId }),
+    probeParakeetRuntime: async () => ({ deviceAvailable: true, device }),
+    runParakeetProcessForJob: async () => {
+      // The user cancels while the transcriber runs; the shared wall-clock job
+      // then rejects with its quit-oriented termination text.
+      cancelResult = handlers['cancel-pending-transcription']({}, { meetingId: meeting.id });
+      await new Promise((resolve) => setImmediate(resolve));
+      throw new Error('Transcription was terminated because the app is quitting.');
+    },
+    failTranscriptionAttempt: async (meetingId, attemptId, message) => {
+      failures.push({ meetingId, attemptId, message });
+      return { id: meetingId, transcriptionStatus: 'failed' };
+    },
+  });
+  harness.service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
+  const job = harness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
+  const jobOutcome = job.then(() => null, (error) => error);
+  await harness.computeQueue.runNext().catch(() => {});
+  const jobError = await jobOutcome;
+
+  assert.equal(jobError?.code, 'TRANSCRIPTION_CANCELLED');
+  assert.equal((await cancelResult).success, true);
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0].message, 'Cancelled by user');
+  const row = harness.getQueueState().jobs.find((entry) => entry.meetingId === meeting.id);
+  assert.equal(row.status, QUEUE_JOB_STATUSES.failed);
+  assert.equal(row.phase, 'cancelled');
+  // The cleared flag lets an ordinary retry in the same session re-admit the job.
+  const retry = harness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
+  retry.catch(() => {});
+  assert.equal(
+    harness.getQueueState().jobs.find((entry) => entry.meetingId === meeting.id).status,
+    QUEUE_JOB_STATUSES.queued,
+  );
+  harness.computeQueue.rejectAll(Object.assign(new Error('teardown'), { code: 'TRANSCRIPTION_CANCELLED' }));
+  await Promise.allSettled([retry]);
+});
+
 test('Slice A: resume keeps legacy rows, canonicalizes, and reports skipped', async () => {
   const meetings = [
     { id: 'legacy-fa-tiny', transcriptionStatus: 'pending', language: 'fa', model: 'tiny', title: 'A' },

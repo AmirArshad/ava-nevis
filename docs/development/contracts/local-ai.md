@@ -255,6 +255,17 @@ for `PARAKEET_OUT_OF_MEMORY` without replacing previous output, retrying another
 engine or changing admission. Other explicit runtime codes retain their existing
 handling. This reporting behavior does not establish packaged UI acceptance.
 
+### Parakeet cancel and failure guidance
+
+A user cancel of an active Parakeet attempt follows the Whisper job: it persists
+`Cancelled by user` (never the wall-clock quit text), marks the queue job failed
+with phase `cancelled`, clears the cancel flag so an ordinary Retry can re-admit
+in the same session, and leaves no candidate transcript or captions. History
+renders the persisted codes `PARAKEET_ARTIFACT_INVALID`, `PARAKEET_RUNTIME_INVALID`,
+`PARAKEET_GPU_UNAVAILABLE`, `PARAKEET_SELECTION_UNAVAILABLE` and
+`PARAKEET_NOT_INSTALLED` as plain guidance (Repair, driver check or another
+engine), and never implies an automatic CPU or Whisper fallback.
+
 ### Store distribution mode (zero runtime code downloads)
 
 When `resolveDistributionMode` (`src/main/distribution-mode.js`) resolves `distributionMode === 'store'` (`isStoreBuild: true`, `allowsRuntimeCodeDownload: false`), AvaNevis obeys store no-downloaded-executable-code policies without removing core features:
