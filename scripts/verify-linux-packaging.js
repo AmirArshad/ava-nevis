@@ -23,6 +23,11 @@ const {
   getSpeakrsSetupTimeArtifactBasenames,
 } = require('../src/ai-addon/speakrs-pack-spec');
 const { findLinuxPythonTrimViolations } = require('../build/linux-python-trim');
+const {
+  LINUX_PYTHON_PYC_MAGIC_HEX,
+  findLinuxPythonBytecodeHashMismatches,
+  inspectLinuxPythonBytecode,
+} = require('../build/linux-python-bytecode');
 
 const REPO_ROOT = path.join(__dirname, '..');
 const DEFAULT_UNPACKED = path.join(REPO_ROOT, 'dist', 'linux-unpacked');
@@ -267,12 +272,15 @@ function diffPackagedBytecode(before, after) {
 
 /**
  * Workstream E build-time trims must hold in every packaged layout: stripped
- * debug info (symbol tables kept), shipped stdlib/site-packages bytecode kept,
- * no backend bytecode, no site-packages tests/, no setuptools, and no unused
- * stdlib GUI/dev trees.
+ * debug info (symbol tables kept), no backend bytecode, no site-packages tests/,
+ * no setuptools, and no unused stdlib GUI/dev trees. Workstream B (L-2b): every
+ * shipped .pyc is an optimization-0, CPython 3.13, unchecked-hash file beside
+ * its source, and every stdlib/site-packages source has one. The runtime probe
+ * additionally re-hashes each source with the packaged interpreter.
  */
 function assertLinuxPackagedPythonTrims(resourcesRoot) {
   const violations = findLinuxPythonTrimViolations(path.join(resourcesRoot, 'python'));
+  violations.push(...inspectLinuxPythonBytecode(path.join(resourcesRoot, 'python')).violations);
   for (const rel of findPackagedBackendBytecodeDirectories(resourcesRoot)) {
     violations.push(`backend __pycache__ bytecode must not ship: ${rel}`);
   }
@@ -371,6 +379,8 @@ function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true }
 
 function assertLinuxPackagedRuntimeIsolation(resourcesRoot, { env = {}, spawnSyncFn = spawnSync } = {}) {
   const layout = assertLinuxPackagedLayout(resourcesRoot);
+  const pythonRoot = path.join(resourcesRoot, 'python');
+  const bytecodeEntries = inspectLinuxPythonBytecode(pythonRoot).entries;
   const hostileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-hostile-pythonpath-'));
   const bytecodeBefore = snapshotPackagedBytecode(resourcesRoot);
   try {
@@ -389,7 +399,15 @@ function assertLinuxPackagedRuntimeIsolation(resourcesRoot, { env = {}, spawnSyn
       'assert onnxruntime.__version__ == "1.32.0", onnxruntime.__version__',
       'print(sys.executable)',
       'print(os.path.realpath(sys.executable))',
+      // Re-hash every shipped .pyc's source with the packaged interpreter (stdin:
+      // the python/ root and source paths relative to it) and report the magic number.
+      'import json, importlib.util',
+      'request = json.load(sys.stdin)',
+      'hashes = {rel: importlib.util.source_hash(open(os.path.join(request["root"], rel), "rb").read()).hex() for rel in request["sources"]}',
+      'print(json.dumps({"magic": importlib.util.MAGIC_NUMBER.hex(), "hashes": hashes}))',
     ].join('; ')], {
+      input: JSON.stringify({ root: pythonRoot, sources: bytecodeEntries.map((entry) => entry.source) }),
+      maxBuffer: 64 * 1024 * 1024,
       env: {
         PATH: '/usr/bin:/bin',
         HOME: env.HOME || os.tmpdir(),
@@ -409,12 +427,27 @@ function assertLinuxPackagedRuntimeIsolation(resourcesRoot, { env = {}, spawnSyn
         `Bundled Python failed packaged isolation checks: ${result.stderr || result.stdout || result.error}`,
       );
     }
-    const printed = String(result.stdout || '').trim().split('\n')[0];
+    const printedLines = String(result.stdout || '').trim().split('\n');
+    const printed = printedLines[0];
     const resolvedPython = path.resolve(printed);
-    const expectedRoot = path.resolve(path.join(resourcesRoot, 'python'));
+    const expectedRoot = path.resolve(pythonRoot);
     if (resolvedPython !== path.resolve(layout.pythonPath)
         && !resolvedPython.startsWith(expectedRoot + path.sep)) {
       fail(`Bundled Python resolved outside packaged resources: ${printed}`);
+    }
+    let bytecodeProbe;
+    try {
+      bytecodeProbe = JSON.parse(printedLines[printedLines.length - 1]);
+    } catch (error) {
+      fail(`Bundled Python did not report source hashes: ${error.message}`);
+    }
+    if (!bytecodeProbe || bytecodeProbe.magic !== LINUX_PYTHON_PYC_MAGIC_HEX || !bytecodeProbe.hashes) {
+      fail(`Bundled Python bytecode magic is not ${LINUX_PYTHON_PYC_MAGIC_HEX}: ${bytecodeProbe && bytecodeProbe.magic}`);
+    }
+    const mismatches = findLinuxPythonBytecodeHashMismatches(bytecodeEntries, bytecodeProbe.hashes);
+    if (mismatches.length > 0) {
+      const more = mismatches.length > 5 ? ` (+${mismatches.length - 5} more)` : '';
+      fail(`Shipped Python bytecode does not match its source (${mismatches.length}): ${mismatches.slice(0, 5).join('; ')}${more}`);
     }
     const writtenBytecode = diffPackagedBytecode(bytecodeBefore, snapshotPackagedBytecode(resourcesRoot));
     if (writtenBytecode.length > 0) {

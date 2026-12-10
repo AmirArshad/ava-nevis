@@ -8,10 +8,12 @@
  * Every trim is deterministic and idempotent: re-running on an already trimmed tree
  * removes nothing and leaves the stripped ELF files byte-identical.
  *
- * Shipped stdlib/site-packages __pycache__ bytecode is kept on purpose: packaged
- * runs set PYTHONDONTWRITEBYTECODE=1 and spawn Python per call, so pruning it
- * measured +35 ms per light backend call and +240 ms per model spawn (L-2 review).
- * Bytecode inside trees that are pruned anyway goes with them.
+ * Stdlib/site-packages bytecode is not pruned: packaged runs set
+ * PYTHONDONTWRITEBYTECODE=1 and spawn Python per call, so pruning it measured
+ * +35 ms per light backend call and +240 ms per model spawn (L-2 review).
+ * Bytecode inside trees that are pruned anyway goes with them. After the trims,
+ * build/linux-python-bytecode.js rewrites the remaining bytecode as unchecked-hash
+ * .pyc files and owns the shipped-bytecode verification (L-2b).
  *
  * Kept deliberately (not provably dead, or gated by Decision E1): numpy/testing,
  * unittest, pydoc.py, curses, lib/python3.13/config-*, av.libs, onnxruntime
@@ -33,16 +35,6 @@ const LINUX_PYTHON_STRIP_DEBUG_TARGETS = Object.freeze([
 ]);
 
 const LINUX_PYTHON_REQUIRED_ELF_SECTIONS = Object.freeze(['.dynsym', '.symtab']);
-
-// Positive guard against an accidental future bytecode prune. The standalone
-// archive ships no bytecode: stdlib .pyc files are written when prepare-resources
-// runs pip (so only modules pip imports, never frozen ones such as os), and pip
-// compiles every installed site-packages module.
-const LINUX_PYTHON_REQUIRED_BYTECODE = Object.freeze([
-  'lib/python3.13/json/__pycache__/__init__.cpython-313.pyc',
-  'lib/python3.13/__pycache__/subprocess.cpython-313.pyc',
-  'lib/python3.13/site-packages/numpy/__pycache__/__init__.cpython-313.pyc',
-]);
 
 /**
  * Fixed prune rules, relative to the packaged Python root. A rule matches direct
@@ -389,12 +381,6 @@ function findLinuxPythonTrimViolations(pythonDir) {
       violations.push(`${relTarget} is not a readable ELF64 image: ${error.message}`);
     }
   }
-  for (const relBytecode of LINUX_PYTHON_REQUIRED_BYTECODE) {
-    const stat = lstatOrNull(path.join(pythonDir, ...relBytecode.split('/')));
-    if (!stat || !stat.isFile() || stat.size === 0) {
-      violations.push(`shipped bytecode is missing: ${relBytecode}`);
-    }
-  }
   for (const category of listLinuxPythonPrunablePaths(pythonDir)) {
     for (const target of category.paths) {
       violations.push(`${category.label} still present: ${toPosix(path.relative(pythonDir, target))}`);
@@ -405,7 +391,6 @@ function findLinuxPythonTrimViolations(pythonDir) {
 
 module.exports = {
   LINUX_PYTHON_PRUNE_RULES,
-  LINUX_PYTHON_REQUIRED_BYTECODE,
   LINUX_PYTHON_REQUIRED_ELF_SECTIONS,
   LINUX_PYTHON_STRIP_DEBUG_TARGETS,
   findLinuxPythonTrimViolations,

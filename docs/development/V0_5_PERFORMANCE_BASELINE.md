@@ -283,3 +283,22 @@ Recorded on `feat/v0.5.0-macos-qualification` (`47cc0d5`) against the packaged a
 | **`15m` (`900 s`) Metal `float16`** | `29.0 ms` `[23.7–34.9]` | `2,464.7 ms` `[2,365.8–2,488.6]` | `106,840.0 ms` `[105,285.7–115,581.0]` | **`109,546.4 ms`** `[107,982.5–118,176.7]` | **`0.122`** `[0.120–0.131]` | **`8.22x`** `[7.62x–8.33x]` | `95,339.0` `[92,145.4–99,987.7]` | **`926.9 MiB`** `[926.0–962.5]` |
 
 - **macOS observations:** Packaged cold start (`622.5 ms` interactive, `778.5 ms` app init) passes the `< 3 s` target with large margin, idle RSS is `~496 MiB`, E2E 5m TTFT is `30.16 s`, and `mlx-whisper` `small` sustains `~7.7x–8.2x` real-time (`0.122–0.130` RTF) at `< 1 GiB` peak Python RSS (`~1.43 GiB` combined with Electron) with flat memory scaling from `5m` to `15m`.
+
+---
+
+## 10. Linux Packaged-Interpreter Import Microbenchmark — `L-2b` Unchecked-Hash Bytecode (2026-12-10)
+
+**Interpreter-import microbenchmark, not the app baseline.** These numbers time only fresh packaged-Python processes. They do not replace the Electron cold-start, end-to-end or RTF metrics above, which slice `L-4` reruns with `v0_5_performance_baseline.js`.
+
+- **Change:** Linux `prepare-resources` now ships unchecked-hash `.pyc` files for every stdlib and site-packages module (`build/linux-python-bytecode.js`), so electron-builder's mtime rewrite no longer makes the shipped bytecode stale. Details and sizes are in [V0_5_BUNDLE_AUDIT.md](V0_5_BUNDLE_AUDIT.md) §1.2 F (`+5,458,885` B).
+- **Protocol:** CachyOS x86_64 host, `dist/linux-unpacked/resources/python/bin/python3 -s -c "<import>"` with `AVANEVIS_PACKAGED=1`, `PYTHONNOUSERSITE=1`, `PYTHONDONTWRITEBYTECODE=1` and `PYTHONPATH=<resources>/backend`. One warm-up run, then the median of `7` fresh processes timed by a parent interpreter. The "before" tree is the `L-2` `linux-unpacked`, measured in the same session before the rebuild.
+
+| Import | Before (stale timestamp `.pyc`) | After (unchecked-hash `.pyc`) | Δ |
+|---|---:|---:|---:|
+| `sqlite3, json, ssl` | `0.046 s` | **`0.013 s`** | `−33 ms` |
+| `faster_whisper, numpy, onnxruntime, av` | `0.366 s` | **`0.123 s`** | `−243 ms` |
+| `meeting_manager` (backend from source) | `0.140 s` | **`0.040 s`** | `−100 ms` |
+| `pass` | `0.007 s` | `0.005 s` | `−2 ms` |
+
+- **Bytecode use (`python -v`, 10-module import set):** `2` → `284` modules loaded from `.pyc`, `248` → `0` "bytecode is stale" messages, `282` → `0` source compiles.
+- **Not measured here:** Windows and macOS packaged bytecode staleness, AppImage/`pacman`/`deb` payloads, and app cold start or transcription RTF (all deferred: Windows/macOS to their host sessions, the rest to `L-4`).

@@ -74,13 +74,42 @@ function writeRequiredLegalBundle(root) {
   writeFile(path.join(root, 'legal', 'PYTHON-BUNDLED-PACKAGES.md'), 'python notices\n');
 }
 
+// Stand-in for importlib.util.source_hash in fixtures; the fake probe uses the same function.
+function fixtureSourceHash(contents) {
+  return crypto.createHash('sha256').update(contents).digest('hex').slice(0, 16);
+}
+
+function pycHeader(sourceHashHex, { magicHex = 'f30d0d0a', flags = 1 } = {}) {
+  const flagsBuffer = Buffer.alloc(4);
+  flagsBuffer.writeUInt32LE(flags);
+  return Buffer.concat([Buffer.from(magicHex, 'hex'), flagsBuffer, Buffer.from(sourceHashHex, 'hex'), Buffer.from('code')]);
+}
+
+function pycPathFor(sourcePath) {
+  return path.join(path.dirname(sourcePath), '__pycache__', `${path.basename(sourcePath, '.py')}.cpython-313.pyc`);
+}
+
+/** Source plus a matching unchecked-hash .pyc, as prepare-resources ships them. */
+function writeShippedModule(root, relSource, contents = 'x = 1\n', headerOptions = {}) {
+  const sourcePath = path.join(root, 'python', ...relSource.split('/'));
+  writeFile(sourcePath, contents);
+  writeFile(pycPathFor(sourcePath), pycHeader(fixtureSourceHash(contents), headerOptions));
+  return sourcePath;
+}
+
+const FIXTURE_PYTHON_MODULES = Object.freeze([
+  'lib/python3.13/subprocess.py',
+  'lib/python3.13/json/__init__.py',
+  'lib/python3.13/site-packages/numpy/__init__.py',
+]);
+
 function makeLinuxResourcesFixture(root) {
   writeFile(path.join(root, 'python', 'bin', 'python3'), '#!/bin/sh\n');
   writeElfWithSections(path.join(root, 'python', 'bin', 'python3.13'), STRIPPED_PYTHON_SECTIONS);
   writeElfWithSections(path.join(root, 'python', 'lib', 'libpython3.13.so.1.0'), STRIPPED_PYTHON_SECTIONS);
-  writeFile(path.join(root, 'python', 'lib', 'python3.13', '__pycache__', 'subprocess.cpython-313.pyc'), 'pyc');
-  writeFile(path.join(root, 'python', 'lib', 'python3.13', 'json', '__pycache__', '__init__.cpython-313.pyc'), 'pyc');
-  writeFile(path.join(root, 'python', 'lib', 'python3.13', 'site-packages', 'numpy', '__pycache__', '__init__.cpython-313.pyc'), 'pyc');
+  for (const rel of FIXTURE_PYTHON_MODULES) {
+    writeShippedModule(root, rel);
+  }
   writeFile(path.join(root, 'ffmpeg', 'ffmpeg'), '#!/bin/sh\n');
   writeFile(path.join(root, 'backend', 'audio', 'linux_recorder.py'), 'pass\n');
   writeFile(path.join(root, 'backend', 'transcription', 'faster_whisper_transcriber.py'), 'pass\n');
@@ -301,18 +330,49 @@ test('assertLinuxPackagedLayout enforces Linux Python build-time trims', () => {
       assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot), filePath);
     }
 
-    // Shipped stdlib/site-packages bytecode is required, not forbidden.
-    writeFile(path.join(sitePackages, 'faster_whisper', '__pycache__', 'transcribe.cpython-313.pyc'), 'pyc');
+    // Shipped stdlib/site-packages bytecode is required, not forbidden (L-2b coverage).
+    writeShippedModule(resourcesRoot, 'lib/python3.13/site-packages/faster_whisper/transcribe.py');
     assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot));
     const requiredPycs = [
-      [path.join(stdlib, '__pycache__', 'subprocess.cpython-313.pyc'), /shipped bytecode is missing: lib\/python3\.13\/__pycache__\/subprocess\.cpython-313\.pyc/],
-      [path.join(sitePackages, 'numpy', '__pycache__', '__init__.cpython-313.pyc'), /shipped bytecode is missing: lib\/python3\.13\/site-packages\/numpy\/__pycache__/],
+      [path.join(stdlib, '__pycache__', 'subprocess.cpython-313.pyc'), /shipped source has no bytecode: lib\/python3\.13\/subprocess\.py/],
+      [path.join(sitePackages, 'numpy', '__pycache__', '__init__.cpython-313.pyc'), /shipped source has no bytecode: lib\/python3\.13\/site-packages\/numpy\/__init__\.py/],
     ];
     for (const [pycPath, expected] of requiredPycs) {
+      const saved = fs.readFileSync(pycPath);
       fs.rmSync(pycPath);
       assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), expected);
-      writeFile(pycPath, 'pyc');
+      writeFile(pycPath, saved);
     }
+    assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot));
+
+    // Every shipped .pyc must be optimization-0, CPython 3.13, unchecked-hash, beside its source.
+    const subprocessPyc = path.join(stdlib, '__pycache__', 'subprocess.cpython-313.pyc');
+    const goodPyc = fs.readFileSync(subprocessPyc);
+    const badHeaders = [
+      [pycHeader('0000000000000000', { flags: 0 }), /not unchecked-hash \(flags 0\): lib\/python3\.13\/__pycache__\/subprocess/],
+      [pycHeader('0000000000000000', { flags: 3 }), /not unchecked-hash \(flags 3\)/],
+      [pycHeader('0000000000000000', { magicHex: 'cb0d0d0a' }), /magic cb0d0d0a is not CPython 3\.13/],
+      [Buffer.from('pyc'), /truncated bytecode header/],
+    ];
+    for (const [contents, expected] of badHeaders) {
+      fs.writeFileSync(subprocessPyc, contents);
+      assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), expected);
+    }
+    fs.writeFileSync(subprocessPyc, goodPyc);
+    const strayBytecode = [
+      [path.join(stdlib, '__pycache__', 'gone.cpython-313.pyc'), /orphan bytecode without source: lib\/python3\.13\/__pycache__\/gone/],
+      [path.join(stdlib, '__pycache__', 'subprocess.cpython-313.opt-1.pyc'), /unexpected __pycache__ entry .*subprocess\.cpython-313\.opt-1\.pyc/],
+      [path.join(stdlib, '__pycache__', 'subprocess.cpython-312.pyc'), /unexpected __pycache__ entry .*subprocess\.cpython-312\.pyc/],
+      [path.join(stdlib, 'sourceless.pyc'), /sourceless bytecode outside __pycache__: lib\/python3\.13\/sourceless\.pyc/],
+      [path.join(pythonDir, 'bin', '__pycache__', 'tool.cpython-313.pyc'), /orphan bytecode without source: bin\/__pycache__\/tool/],
+    ];
+    for (const [stray, expected] of strayBytecode) {
+      writeFile(stray, goodPyc);
+      assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), expected, stray);
+      fs.rmSync(stray);
+    }
+    fs.rmSync(path.join(pythonDir, 'bin', '__pycache__'), { recursive: true });
+    assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot));
 
     const libpython = path.join(pythonDir, 'lib', 'libpython3.13.so.1.0');
     writeElfWithSections(libpython, UNSTRIPPED_PYTHON_SECTIONS);
@@ -322,6 +382,76 @@ test('assertLinuxPackagedLayout enforces Linux Python build-time trims', () => {
     writeElfWithSections(libpython, STRIPPED_PYTHON_SECTIONS);
     fs.rmSync(path.join(pythonDir, 'bin', 'python3.13'));
     assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /missing bin\/python3\.13/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+// Mirrors the real probe: executable lines, then the magic and per-source hashes
+// for the sources the verifier sent on stdin (read from disk, so edits show up).
+function fakePythonProbeStdout(resourcesRoot, options, { magic = 'f30d0d0a', hashFor = fixtureSourceHash } = {}) {
+  const request = JSON.parse(options.input);
+  const hashes = {};
+  for (const rel of request.sources) {
+    hashes[rel] = hashFor(fs.readFileSync(path.join(request.root, ...rel.split('/'))));
+  }
+  const python = path.join(resourcesRoot, 'python', 'bin', 'python3');
+  return `${python}\n${python}\n${JSON.stringify({ magic, hashes })}\n`;
+}
+
+test('packaged isolation probe re-hashes every shipped .pyc source with the packaged interpreter', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-probe-hash-'));
+  try {
+    const resourcesRoot = path.join(tempDir, 'resources');
+    makeLinuxResourcesFixture(resourcesRoot);
+    const pythonRoot = path.join(resourcesRoot, 'python');
+    const calls = [];
+    const probe = (probeOptions = {}) => (command, args, options) => {
+      calls.push({ command, args, options });
+      if (command.endsWith('ffmpeg')) {
+        return { status: 0, stdout: 'ffmpeg version n8\n', stderr: '' };
+      }
+      return { status: 0, stdout: fakePythonProbeStdout(resourcesRoot, options, probeOptions), stderr: '' };
+    };
+    assertLinuxPackagedRuntimeIsolation(resourcesRoot, { spawnSyncFn: probe() });
+    const pythonCall = calls.find((call) => call.command.endsWith('python3'));
+    assert.deepEqual(JSON.parse(pythonCall.options.input), {
+      root: pythonRoot,
+      sources: [...FIXTURE_PYTHON_MODULES].sort((a, b) => {
+        const pa = pycPathFor(a);
+        const pb = pycPathFor(b);
+        return pa < pb ? -1 : pa > pb ? 1 : 0;
+      }),
+    });
+    assert.match(pythonCall.args[1], /importlib\.util\.source_hash/);
+    assert.match(pythonCall.args[1], /MAGIC_NUMBER/);
+
+    // A source edited after compilation no longer matches its unchecked-hash .pyc.
+    fs.writeFileSync(path.join(pythonRoot, 'lib', 'python3.13', 'json', '__init__.py'), 'x = 2\n');
+    assert.throws(
+      () => assertLinuxPackagedRuntimeIsolation(resourcesRoot, { spawnSyncFn: probe() }),
+      /does not match its source \(1\): bytecode does not match its source .*lib\/python3\.13\/json\/__pycache__\/__init__\.cpython-313\.pyc/,
+    );
+    writeShippedModule(resourcesRoot, 'lib/python3.13/json/__init__.py');
+    assert.doesNotThrow(() => assertLinuxPackagedRuntimeIsolation(resourcesRoot, { spawnSyncFn: probe() }));
+
+    assert.throws(
+      () => assertLinuxPackagedRuntimeIsolation(resourcesRoot, { spawnSyncFn: probe({ magic: 'cb0d0d0a' }) }),
+      /bytecode magic is not f30d0d0a: cb0d0d0a/,
+    );
+    assert.throws(
+      () => assertLinuxPackagedRuntimeIsolation(resourcesRoot, {
+        spawnSyncFn: probe({ hashFor: () => 'ffffffffffffffff' }),
+      }),
+      /does not match its source \(3\)/,
+    );
+    const silentProbe = (command, args, options) => (command.endsWith('ffmpeg')
+      ? probe()(command, args, options)
+      : { status: 0, stdout: `${path.join(pythonRoot, 'bin', 'python3')}\n`, stderr: '' });
+    assert.throws(
+      () => assertLinuxPackagedRuntimeIsolation(resourcesRoot, { spawnSyncFn: silentProbe }),
+      /did not report source hashes/,
+    );
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
@@ -338,7 +468,7 @@ test('packaged isolation probe disables bytecode writes and rejects bytecode it 
       if (command.endsWith('ffmpeg')) {
         return { status: 0, stdout: 'ffmpeg version n8\n', stderr: '' };
       }
-      return { status: 0, stdout: `${path.join(resourcesRoot, 'python', 'bin', 'python3')}\n`, stderr: '' };
+      return { status: 0, stdout: fakePythonProbeStdout(resourcesRoot, options), stderr: '' };
     };
     assertLinuxPackagedRuntimeIsolation(resourcesRoot, { spawnSyncFn: okProbe });
     const pythonCall = calls.find((call) => call.command.endsWith('python3'));

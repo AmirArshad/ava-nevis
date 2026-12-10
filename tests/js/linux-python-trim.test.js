@@ -230,12 +230,14 @@ test('findLinuxPythonTrimViolations reports reintroduced dead weight and bad ELF
     const pythonDir = makePythonTree(path.join(dir, 'python'));
     trimLinuxPackagedPython(pythonDir);
 
+    // Shipped-bytecode coverage moved to linux-python-bytecode.js (L-2b); a missing
+    // __pycache__ is not a trim violation.
     fs.rmSync(path.join(pythonDir, 'lib', 'python3.13', 'json', '__pycache__'), { recursive: true });
     writeFile(path.join(pythonDir, ...SITE.split('/'), 'tokenizers', 'tests', 'a.py'));
     writeFile(path.join(pythonDir, ...SITE.split('/'), 'setuptools', '__init__.py'));
     writeFile(path.join(pythonDir, 'lib', 'tk9.0', 'tk.tcl'));
     const violations = findLinuxPythonTrimViolations(pythonDir).join('\n');
-    assert.match(violations, /shipped bytecode is missing: lib\/python3\.13\/json\/__pycache__\/__init__\.cpython-313\.pyc/);
+    assert.doesNotMatch(violations, /bytecode/);
     assert.match(violations, /tests\/\) still present: .*tokenizers\/tests/);
     assert.match(violations, /setuptools .* still present: .*site-packages\/setuptools/);
     assert.match(violations, /Tcl\/Tk .* still present: lib\/tk9\.0/);
@@ -321,10 +323,7 @@ test('stripLinuxPythonDebugInfo strips a real debug ELF with GNU strip and keeps
     const again = stripLinuxPythonDebugInfo(pythonDir);
     assert.equal(again.every((result) => result.stripped === false), true);
     assert.deepEqual(snapshotTree(pythonDir), before);
-    assert.deepEqual(
-      findLinuxPythonTrimViolations(pythonDir).filter((violation) => !violation.includes('bytecode')),
-      [],
-    );
+    assert.deepEqual(findLinuxPythonTrimViolations(pythonDir), []);
   });
 });
 

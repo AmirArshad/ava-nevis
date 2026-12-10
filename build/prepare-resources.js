@@ -58,6 +58,7 @@ const {
   SPEAKRS_VALIDATE_WAV_NAME,
 } = require('../src/ai-addon/speakrs-cli-integrity');
 const { trimLinuxPackagedPython } = require('./linux-python-trim');
+const { compileLinuxPackagedPythonBytecode } = require('./linux-python-bytecode');
 const LINUX_PYTHON_TRIM_SOURCE = path.join(__dirname, 'linux-python-trim.js');
 
 const SPEAKRS_CLI_DIR = path.join(REPO_ROOT, 'native', 'speakrs-cli');
@@ -334,7 +335,8 @@ function buildResourceManifest() {
         ? hashFileContent(SPEAKRS_VALIDATE_WAV_SOURCE)
         : '',
       // Linux-only so other platforms keep their prepared resources; a trim
-      // policy change re-stages Python so relaxed prunes come back.
+      // policy change re-stages Python so relaxed prunes come back. The bytecode
+      // policy (linux-python-bytecode.js) is not an input: it reconciles on every run.
       ...(process.platform === 'linux'
         ? { linuxPythonTrim: hashString(readTextOrEmpty(LINUX_PYTHON_TRIM_SOURCE)) }
         : {}),
@@ -659,6 +661,21 @@ function applyLinuxPythonTrims(pythonDir = PYTHON_DIR) {
     }
   }
   console.log('✓ Linux packaged Python trims applied\n');
+}
+
+function applyLinuxPythonBytecode(pythonDir = PYTHON_DIR, options = {}) {
+  console.log('Compiling Linux packaged Python bytecode (unchecked-hash, optimization 0)...');
+  const summary = compileLinuxPackagedPythonBytecode(pythonDir, options);
+  console.log(`  → ${summary.compiled}/${summary.sources} sources compiled, ${summary.pycBytes} bytecode bytes`);
+  console.log(`  → ${summary.written} written, ${summary.unchanged} unchanged, ${summary.removed} stale __pycache__ entries removed`);
+  for (const failure of summary.allowed) {
+    console.log(`  → Allowlisted compile failure (no .pyc): ${failure.path} (${failure.error})`);
+  }
+  for (const rel of summary.unusedAllowlist) {
+    console.log(`  → Allowlist entry no longer fails to compile; consider removing it: ${rel}`);
+  }
+  console.log('✓ Linux packaged Python bytecode reconciled\n');
+  return summary;
 }
 
 function getMacOSPythonRuntimeRemovablePackages() {
@@ -1630,6 +1647,11 @@ async function prepareResources() {
     // Runs for fresh and already-prepared trees: idempotent, and it upgrades a
     // stale pre-trim tree. No later prepare step runs the bundled Python.
     applyLinuxPythonTrims();
+    // Must follow the trims and every other edit of the Python tree: unchecked-hash
+    // bytecode is never revalidated, so it is rebuilt from the final sources on
+    // every run (byte-identical re-runs). Nothing later in prepare-resources or
+    // electron-builder edits .py files under python/.
+    applyLinuxPythonBytecode();
   }
 
   // Prepare ffmpeg
@@ -1777,6 +1799,7 @@ if (require.main === module) {
 module.exports = {
   MACHO_CPU_TYPE_ARM64,
   WINDOWS_PE_MACHINE_AMD64,
+  applyLinuxPythonBytecode,
   applyLinuxPythonTrims,
   assertSpeakrsCliArchitecture,
   assertStagedSpeakrsCli,
