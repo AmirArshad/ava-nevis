@@ -1117,6 +1117,7 @@ recorderService = createRecorderService({
   collectPythonProcessOutput,
   scanRecordings,
   terminateProcessBestEffort,
+  getTranscriptionTargetOptions: () => transcriptionService.getNewWorkTargetOptions(),
   onCaptureStateChanged: (state) => {
     if (recordingPresenceService) {
       recordingPresenceService.updateCaptureState(state);

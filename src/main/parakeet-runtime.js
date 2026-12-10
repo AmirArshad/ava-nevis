@@ -221,6 +221,23 @@ function getBundledParakeetRuntimeDir(resourcesPath = process.resourcesPath) {
   return path.join(resourcesPath, 'runtimes', 'parakeet');
 }
 
+// Direct builds ship the base adapter's runtime (CPU ONNX on Windows/Linux,
+// MLX on macOS) at runtimes/parakeet-base/<adapterId>/<lockDigest> (H-1).
+const BUNDLED_BASE_RUNTIME_SEGMENTS = Object.freeze(['runtimes', 'parakeet-base']);
+const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+function getBundledBaseParakeetRuntimeDir(resourcesPath, adapterId, lockDigest) {
+  if (typeof resourcesPath !== 'string' || !resourcesPath.trim()) {
+    return null;
+  }
+  const adapter = String(adapterId || '');
+  const digest = String(lockDigest || '');
+  if (!SAFE_SEGMENT.test(adapter) || !/^[a-f0-9]{64}$/.test(digest)) {
+    return null;
+  }
+  return path.join(resourcesPath, ...BUNDLED_BASE_RUNTIME_SEGMENTS, adapter, digest);
+}
+
 function verifyBundledParakeetRuntimeDir(bundledDir, { expectedPythonAbi = null, fsModule = fs } = {}) {
   if (typeof bundledDir !== 'string' || !bundledDir.trim()) {
     throw createStoreBundledRuntimeMissingError('Bundled Parakeet runtime directory is missing.');
@@ -932,6 +949,8 @@ module.exports = {
   buildParakeetDeviceProbeArgs,
   buildParakeetProcessError,
   expectedRuntimeFiles,
+  BUNDLED_BASE_RUNTIME_SEGMENTS,
+  getBundledBaseParakeetRuntimeDir,
   getBundledParakeetRuntimeDir,
   hashFileSha256,
   isCpuParakeetAdapter,

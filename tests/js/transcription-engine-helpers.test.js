@@ -16,13 +16,13 @@ function requireHelpers() {
   return helpers;
 }
 
-test('legacy preferences migrate once into independent Whisper preferences with Whisper active', () => {
+test('legacy preferences migrate once with Parakeet active and Whisper fields kept readable (H-1)', () => {
   const { normalizeTranscriptionEnginePreferences } = requireHelpers();
   const result = normalizeTranscriptionEnginePreferences({ language: 'de', modelSize: 'medium' }, policy);
 
   assert.deepEqual(result.preferences, {
     schemaVersion: 1,
-    activeEngine: 'whisper',
+    activeEngine: 'parakeet',
     whisper: { language: 'de', modelSize: 'medium' },
   });
   assert.equal(result.shouldPersist, true);
@@ -32,17 +32,26 @@ test('legacy preferences migrate once into independent Whisper preferences with 
   assert.deepEqual(reloaded.preferences, result.preferences);
 });
 
-test('migration keeps a retired Whisper language pending a replacement across app restarts', () => {
+test('a saved Whisper-active preference is persisted once as Parakeet active (H-1)', () => {
+  const { normalizeTranscriptionEnginePreferences } = requireHelpers();
+  const saved = { schemaVersion: 1, activeEngine: 'whisper', whisper: { language: 'fr', modelSize: 'small' } };
+  const result = normalizeTranscriptionEnginePreferences(saved, policy);
+  assert.equal(result.preferences.activeEngine, 'parakeet');
+  assert.equal(result.shouldPersist, true);
+  assert.deepEqual(result.preferences.whisper, { language: 'fr', modelSize: 'small' });
+  assert.equal(normalizeTranscriptionEnginePreferences(result.preferences, policy).shouldPersist, false);
+});
+
+test('a retired Whisper language stays saved but new work is Parakeet with auto-detect', () => {
   const { normalizeTranscriptionEnginePreferences, snapshotTranscriptionSelection, updateTranscriptionEnginePreferences } = requireHelpers();
   const result = normalizeTranscriptionEnginePreferences({ language: 'fa', modelSize: 'medium' }, policy);
 
-  assert.equal(result.preferences.activeEngine, 'whisper');
+  assert.equal(result.preferences.activeEngine, 'parakeet');
   assert.equal(result.preferences.whisper.language, 'fa');
   assert.equal(result.requiresChoice, true);
   assert.deepEqual(snapshotTranscriptionSelection(result.preferences), {
-    engine: 'whisper', language: 'fa', modelSize: 'medium',
+    engine: 'parakeet', language: 'auto',
   });
-  assert.equal(policy.validateNewSelection(snapshotTranscriptionSelection(result.preferences)).ok, false);
 
   const reloaded = normalizeTranscriptionEnginePreferences(result.preferences, policy);
   assert.equal(reloaded.preferences.whisper.language, 'fa');
@@ -73,7 +82,7 @@ test('versioned preferences preserve Parakeet activation and keep Whisper change
   assert.deepEqual(source.whisper, { language: 'fr', modelSize: 'small' });
 });
 
-test('recording selection snapshots one engine and does not change with later Settings edits', () => {
+test('recording selection is always Parakeet and does not change with later Settings edits', () => {
   const { snapshotTranscriptionSelection, updateTranscriptionEnginePreferences } = requireHelpers();
   const preferences = {
     schemaVersion: 1,
@@ -87,13 +96,20 @@ test('recording selection snapshots one engine and does not change with later Se
   });
 
   assert.deepEqual(captured, { engine: 'parakeet', language: 'auto' });
-  assert.equal(changed.activeEngine, 'whisper');
+  // Whisper can no longer be activated (Decision T1).
+  assert.equal(changed.activeEngine, 'parakeet');
   assert.deepEqual(changed.whisper, { language: 'de', modelSize: 'small' });
   assert.deepEqual(captured, { engine: 'parakeet', language: 'auto' });
 
-  assert.deepEqual(snapshotTranscriptionSelection(changed), {
-    engine: 'whisper', language: 'de', modelSize: 'small',
-  });
+  assert.deepEqual(snapshotTranscriptionSelection(changed), { engine: 'parakeet', language: 'auto' });
+  assert.deepEqual(
+    snapshotTranscriptionSelection({ activeEngine: 'whisper', whisper: { language: 'de', modelSize: 'small' } }),
+    { engine: 'parakeet', language: 'auto' },
+  );
+  assert.deepEqual(
+    snapshotTranscriptionSelection({ parakeet: { adapterId: 'parakeet-onnx-linux-cuda-v1', device: 'cuda' } }),
+    { engine: 'parakeet', language: 'auto', adapterId: 'parakeet-onnx-linux-cuda-v1', device: 'cuda' },
+  );
 });
 
 test('ordinary retry has no Settings payload; Whisper retry carries an explicit new selection', () => {
@@ -203,11 +219,11 @@ test('install does not activate Parakeet and removal leaves it selected until Us
   });
   assert.equal(afterRemoval.activeEngine, 'parakeet');
   assert.equal(afterRemoval.activeUnavailable, true);
-  assert.ok(afterRemoval.actions.includes('use-whisper'));
+  assert.ok(!afterRemoval.actions.includes('use-whisper'), 'Whisper cannot be selected (H-1)');
   assert.ok(!afterRemoval.actions.includes('use-parakeet'));
 });
 
-test('ready activation is explicit and device-unavailable Parakeet keeps recovery and Whisper available', () => {
+test('ready activation is explicit and device-unavailable Parakeet keeps recovery without a Whisper switch', () => {
   const { buildParakeetSettingsView } = requireHelpers();
   const ready = buildParakeetSettingsView({
     status: { status: 'ready' }, activeEngine: 'whisper',
@@ -220,7 +236,7 @@ test('ready activation is explicit and device-unavailable Parakeet keeps recover
   });
   assert.equal(unavailable.activeEngine, 'parakeet');
   assert.equal(unavailable.activeUnavailable, true);
-  assert.ok(unavailable.actions.includes('use-whisper'));
+  assert.ok(!unavailable.actions.includes('use-whisper'));
   assert.ok(unavailable.actions.includes('recheck'));
 });
 

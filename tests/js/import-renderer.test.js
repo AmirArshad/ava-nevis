@@ -17,7 +17,7 @@ test('sidebar opens History and the import dialog restores focus to its opener',
   assert.equal(result.opened, true); assert.equal(result.name, 'Long meeting.wav');
   assert.equal(result.focus, 'import-audio-engine'); assert.equal(result.inert, true);
   assert.equal(result.resultActionsHidden, true);
-  assert.equal(result.call.transcriptionSelection.engine, 'whisper');
+  assert.equal(result.call.transcriptionSelection.engine, 'parakeet');
   assert.equal(result.resultTitle, 'Imported into History'); assert.equal(result.resultFocus, 'import-audio-open');
   assert.equal(result.activeStatus, 'Transcribing. You can play the audio now.');
   assert.equal(result.readyStatus, 'Transcript ready. You can play the audio now.');

@@ -10,6 +10,9 @@
     'use strict';
 
     const ENGINE_NAMES = Object.freeze(['whisper', 'parakeet']);
+    // Decision T1 (H-1): Parakeet v3 is the only engine for new work. Saved
+    // Whisper preferences stay readable but no longer select the engine.
+    const ACTIVE_ENGINE = 'parakeet';
     const ACTIVE_SETUP_STATES = new Set([
       'downloading',
       'verifying',
@@ -46,7 +49,7 @@
       const normalizedParakeet = sanitizeParakeetPreference(settings.parakeet);
       const preferences = {
         schemaVersion: 1,
-        activeEngine: ENGINE_NAMES.includes(migrated.activeEngine) ? migrated.activeEngine : 'whisper',
+        activeEngine: ACTIVE_ENGINE,
         whisper: {
           // Keep a retired value durable so policy can keep requiring a choice
           // after restart instead of treating an empty saved value as a fresh default.
@@ -62,7 +65,7 @@
         && typeof settings.whisper === 'object';
       const shouldPersist = !alreadyVersioned
         || Boolean(migrated.whisperMigrated)
-        || !ENGINE_NAMES.includes(settings.activeEngine)
+        || settings.activeEngine !== ACTIVE_ENGINE
         || settings.whisper.language !== preferences.whisper.language
         || settings.whisper.modelSize !== preferences.whisper.modelSize;
 
@@ -94,9 +97,7 @@
     }
 
     function updateTranscriptionEnginePreferences(current = {}, updates = {}) {
-      const activeEngine = ENGINE_NAMES.includes(updates.activeEngine)
-        ? updates.activeEngine
-        : (ENGINE_NAMES.includes(current.activeEngine) ? current.activeEngine : 'whisper');
+      const activeEngine = ACTIVE_ENGINE;
       const currentWhisper = current.whisper && typeof current.whisper === 'object'
         ? current.whisper
         : {};
@@ -122,27 +123,17 @@
     }
 
     function snapshotTranscriptionSelection(preferences = {}) {
-      const activeEngine = ENGINE_NAMES.includes(preferences.activeEngine)
-        ? preferences.activeEngine
-        : 'whisper';
-      if (activeEngine === 'parakeet') {
-        const parakeet = preferences.parakeet && typeof preferences.parakeet === 'object'
-          ? preferences.parakeet
-          : {};
-        return {
-          engine: 'parakeet',
-          language: 'auto',
-          ...(parakeet.adapterId ? { adapterId: String(parakeet.adapterId) } : {}),
-          ...(parakeet.device ? { device: String(parakeet.device) } : {}),
-        };
-      }
-      const whisper = preferences.whisper && typeof preferences.whisper === 'object'
-        ? preferences.whisper
+      // New work is always Parakeet v3 with automatic language detection. Main
+      // picks the GPU adapter only when its runtime is ready, unless a saved
+      // adapter or device names one explicitly.
+      const parakeet = preferences.parakeet && typeof preferences.parakeet === 'object'
+        ? preferences.parakeet
         : {};
       return {
-        engine: 'whisper',
-        language: String(whisper.language == null ? 'en' : whisper.language),
-        modelSize: String(whisper.modelSize == null ? 'small' : whisper.modelSize),
+        engine: 'parakeet',
+        language: 'auto',
+        ...(parakeet.adapterId ? { adapterId: String(parakeet.adapterId) } : {}),
+        ...(parakeet.device ? { device: String(parakeet.device) } : {}),
       };
     }
 
@@ -295,9 +286,7 @@
       } else if (state === 'unknown') {
         actions.push('recheck');
       }
-      if (currentEngine === 'parakeet' && state !== 'removing' && !actions.includes('use-whisper')) {
-        actions.push('use-whisper');
-      }
+      // No 'use-whisper' action: Whisper cannot be selected for new work (H-1).
 
       const downloadedBytes = Number(progress && progress.downloadedBytes);
       const totalBytes = Number(progress && progress.totalBytes);

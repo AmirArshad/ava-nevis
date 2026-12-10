@@ -257,7 +257,7 @@ let activeRecordingSessionId = null;
 let activeRecordingTranscriptionSelection = null;
 let transcriptionEnginePreferences = {
   schemaVersion: 1,
-  activeEngine: 'whisper',
+  activeEngine: 'parakeet',
   whisper: { language: 'en', modelSize: 'small' },
 };
 let parakeetEngineStatus = null;
@@ -9795,8 +9795,14 @@ async function removeParakeetEngine() {
 }
 
 function activateTranscriptionEngine(engine) {
+  if (engine === 'whisper') {
+    // Decision T1 (H-1): Whisper is no longer selectable for new work.
+    addLog('Whisper has been replaced by Parakeet v3 for new transcriptions.', 'warning');
+    renderTranscriptionEngineSettings();
+    return;
+  }
   if (engine === 'parakeet' && parakeetEngineStatus?.status !== 'ready') return;
-  if (engine !== 'whisper' && engine !== 'parakeet') return;
+  if (engine !== 'parakeet') return;
   const parakeetUpdate = engine === 'parakeet' && parakeetEngineStatus?.adapterId
     ? { parakeet: { adapterId: parakeetEngineStatus.adapterId, device: parakeetEngineStatus.device || '' } }
     : {};
@@ -11890,7 +11896,7 @@ function setupAudioImport() {
     const validation = isParakeet ? { ok: parakeetEngineStatus?.status === 'ready' }
       : validateNewTranscriptionSelection(language.value, model.value);
     byId('guidance').textContent = isParakeet && !validation.ok
-      ? 'Parakeet needs setup in Settings. Choose Whisper or cancel to set it up.'
+      ? 'Parakeet needs setup in Settings. Cancel to set it up, then import again.'
       : (!validation.ok ? validation.message || 'Choose a supported language and model.' : '');
     submit.disabled = !validation.ok;
     if (!isParakeet && validation.ok && typeof window.electronAPI.checkModelDownloaded === 'function') {
@@ -11936,7 +11942,8 @@ function setupAudioImport() {
     }
     language.value = previousDraft?.language ?? transcriptionEnginePreferences.whisper.language;
     model.value = previousDraft?.model ?? transcriptionEnginePreferences.whisper.modelSize;
-    engine.value = previousDraft?.engine ?? transcriptionEnginePreferences.activeEngine;
+    // Parakeet v3 is the only engine for new work (H-1).
+    engine.value = 'parakeet';
     status.textContent = '';
     cancel.textContent = 'Cancel'; cancel.disabled = false;
     submit.hidden = false; retry.hidden = true; open.hidden = true;

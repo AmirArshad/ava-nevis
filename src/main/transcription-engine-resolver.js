@@ -43,51 +43,6 @@ function rejectClientAuthority(input) {
   return null;
 }
 
-function resolveLegacyWhisper(input, attemptId) {
-  const language = normalizeToken(input.language) || transcriptionPolicy.DEFAULT_LANGUAGE;
-  const modelSize = normalizeToken(input.modelSize || input.model) || transcriptionPolicy.DEFAULT_MODEL_SIZE;
-  if (!transcriptionPolicy.isCompatibleLanguage(language)) {
-    return failure('UNSUPPORTED_LANGUAGE', 'Choose a supported transcription language.');
-  }
-  if (!transcriptionPolicy.isCompatibleModelSize(modelSize)) {
-    return failure('UNSUPPORTED_MODEL', 'Choose a supported Whisper model.');
-  }
-  return {
-    ok: true,
-    legacy: true,
-    request: {
-      schemaVersion: 1,
-      attemptId,
-      engine: catalog.ENGINE_WHISPER,
-      language,
-      modelSize,
-      artifactRevision: null,
-    },
-  };
-}
-
-function resolveNewWhisper(input, attemptId) {
-  const validation = transcriptionPolicy.validateNewSelection({
-    language: input.language,
-    modelSize: input.modelSize || input.model,
-  });
-  if (!validation.ok) {
-    return validation;
-  }
-  return {
-    ok: true,
-    legacy: false,
-    request: {
-      schemaVersion: 1,
-      attemptId,
-      engine: catalog.ENGINE_WHISPER,
-      language: validation.language,
-      modelSize: validation.modelSize,
-      artifactRevision: null,
-    },
-  };
-}
-
 function sameIfPresent(input, key, expected, label) {
   if (!present(input, key)) {
     return null;
@@ -96,6 +51,20 @@ function sameIfPresent(input, key, expected, label) {
     return failure('PARAKEET_SELECTION_UNAVAILABLE', `${label} does not match the installed Parakeet revision.`);
   }
   return null;
+}
+
+function unsupportedLanguageFailure() {
+  return failure(
+    'PARAKEET_UNSUPPORTED_LANGUAGE',
+    'Parakeet v3 transcribes 25 European languages with automatic detection. This language can no longer be transcribed; existing transcripts stay readable.',
+  );
+}
+
+function whisperRetiredFailure() {
+  return failure(
+    'WHISPER_RETIRED',
+    'Whisper has been replaced by Parakeet v3 for new transcriptions. Existing Whisper transcripts stay readable.',
+  );
 }
 
 function isSupportedParakeetLanguage(language) {
@@ -129,6 +98,20 @@ function resolveParakeetTargetAdapter(input, options) {
     }
     return { ok: true, ...match };
   }
+  if (!requestedDevice && present(options, 'defaultParakeetAdapterId')) {
+    // The caller proved which adapter is usable (the GPU adapter only when its
+    // runtime is set up). It must still be a target for this platform.
+    const defaultAdapterId = String(options.defaultParakeetAdapterId).trim();
+    const available = catalog.resolveAdaptersForTarget({
+      platform: options.platform,
+      arch: options.arch,
+      osRelease: options.osRelease,
+    });
+    const match = available.find((item) => item.adapterId === defaultAdapterId);
+    if (match) {
+      return { ok: true, ...match };
+    }
+  }
   return catalog.resolveAdapterForTarget({
     platform: options.platform,
     arch: options.arch,
@@ -144,10 +127,7 @@ function resolveParakeet(input, options, attemptId) {
   }
   const rawLanguage = normalizeToken(input.language);
   if (!isSupportedParakeetLanguage(rawLanguage)) {
-    return failure(
-      'PARAKEET_UNSUPPORTED_LANGUAGE',
-      'Parakeet v3 supports 25 European languages with automatic detection. Whisper is required for this language.',
-    );
+    return unsupportedLanguageFailure();
   }
   const target = resolveParakeetTargetAdapter(input, options);
   if (!target.ok) {
@@ -185,16 +165,40 @@ function resolveTranscriptionRequest(input, options = {}) {
   const source = input || {};
   const attemptId = createAttemptId(options.generateAttemptId);
   if (!present(source, 'engine')) {
-    return resolveLegacyWhisper(source, attemptId);
+    // Decision T1 (H-1): new work without an engine is Parakeet v3. Only the
+    // language carries over; Whisper model fields are ignored.
+    const language = normalizeToken(source.language);
+    if (!isSupportedParakeetLanguage(language)) {
+      return unsupportedLanguageFailure();
+    }
+    return resolveParakeet({ engine: catalog.ENGINE_PARAKEET, language }, options, attemptId);
   }
   const engine = normalizeToken(source.engine);
   if (engine === catalog.ENGINE_WHISPER) {
-    return resolveNewWhisper(source, attemptId);
+    // Whisper code stays until H-3 but is unreachable for new work.
+    return whisperRetiredFailure();
   }
   if (engine === catalog.ENGINE_PARAKEET) {
     return resolveParakeet(source, options, attemptId);
   }
   return failure('UNKNOWN_ENGINE', 'Unknown transcription engine.');
+}
+
+/**
+ * Parakeet request that replaces a stored Whisper (or missing) request when a
+ * recording is re-transcribed or a pending job resumes. The stored metadata is
+ * not rewritten here; the caller stages the new request for its attempt.
+ */
+function resolveParakeetReplacementRequest({ language } = {}, options = {}) {
+  const normalized = normalizeToken(language);
+  if (!isSupportedParakeetLanguage(normalized)) {
+    return unsupportedLanguageFailure();
+  }
+  return resolveParakeet(
+    { engine: catalog.ENGINE_PARAKEET, language: normalized },
+    options,
+    createAttemptId(options.generateAttemptId),
+  );
 }
 
 function validateStoredRequest(input, options = {}) {
@@ -328,6 +332,8 @@ function evaluateParakeetAdmission(request, status = {}) {
 
 module.exports = {
   evaluateParakeetAdmission,
+  isSupportedParakeetLanguage,
+  resolveParakeetReplacementRequest,
   resolveTranscriptionRequest,
   validateStoredRequest,
 };

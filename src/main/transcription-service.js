@@ -74,6 +74,7 @@ const {
   getComputeStatus: getParakeetComputeStatus,
   modelDir: parakeetModelDir,
   removeParakeet,
+  resolveDefaultParakeetAdapterId: defaultResolveDefaultParakeetAdapterId,
   resolveEffectiveRuntimeDir,
   runtimeDir: parakeetRuntimeDir,
   setupParakeet,
@@ -100,6 +101,7 @@ const {
 } = require('./parakeet-runtime');
 const { assertEnoughDiskSpace, downloadFile } = require('../ai-addon/download-helpers');
 const {
+  resolveParakeetReplacementRequest,
   resolveTranscriptionRequest,
   validateStoredRequest,
 } = require('./transcription-engine-resolver');
@@ -296,6 +298,11 @@ function createTranscriptionService(deps) {
     resourcesPath = process.resourcesPath,
     distributionMode = null,
     getSystemCudaDllDirs = () => [],
+    resolveDefaultParakeetAdapterId = defaultResolveDefaultParakeetAdapterId,
+    // Test seam only: lets existing tests drive the Whisper runner and queue
+    // mechanics until H-3 deletes Whisper. Production wiring never sets it, so
+    // no new job can reach Whisper (Decision T1).
+    allowLegacyWhisperJobsForTests = false,
   } = deps;
 
   function isStoreDistributionMode() {
@@ -962,6 +969,10 @@ function createTranscriptionService(deps) {
    */
   function admitMeetingTranscriptionJob(options = {}) {
     const request = snapshotTranscriptionRequest(options.request);
+    if ((!request || request.engine !== 'parakeet') && allowLegacyWhisperJobsForTests !== true) {
+      // Whisper stays in the tree until H-3 but no new job may reach it.
+      throw createRetiredWhisperError();
+    }
     const jobOptions = request
       ? {
         ...options,
@@ -3089,6 +3100,39 @@ function createTranscriptionService(deps) {
     };
   }
 
+  /**
+   * Target options for NEW work (record, import, re-transcribe, resume of a
+   * request that must be replaced). Adds the adapter to use when the request
+   * names none: the GPU adapter only when its runtime is ready, else the base
+   * adapter (H-1). Stored requests are validated with transcriptionTargetOptions.
+   */
+  function newWorkTargetOptions() {
+    const base = transcriptionTargetOptions();
+    let defaultParakeetAdapterId = null;
+    try {
+      defaultParakeetAdapterId = resolveDefaultParakeetAdapterId(parakeetTargetOptions());
+    } catch (_error) {
+      defaultParakeetAdapterId = null;
+    }
+    return defaultParakeetAdapterId ? { ...base, defaultParakeetAdapterId } : base;
+  }
+
+  function createRetiredWhisperError() {
+    const error = new Error('Whisper has been replaced by Parakeet v3 for new transcriptions. Existing Whisper transcripts stay readable.');
+    error.code = 'WHISPER_RETIRED';
+    return error;
+  }
+
+  function resolveReplacementParakeetRequest(language) {
+    const resolved = resolveParakeetReplacementRequest({ language }, newWorkTargetOptions());
+    if (!resolved.ok) {
+      const error = new Error(resolved.message);
+      error.code = resolved.code;
+      throw error;
+    }
+    return resolved.request;
+  }
+
   function requestModelLabel(request) {
     if (request && request.engine === 'parakeet') {
       return request.modelId;
@@ -3187,7 +3231,7 @@ function createTranscriptionService(deps) {
     }
     const supplied = choiceSelection(transcriptionSelection);
     if (supplied && supplied.engine) {
-      const resolved = resolveTranscriptionRequest(supplied, transcriptionTargetOptions());
+      const resolved = resolveTranscriptionRequest(supplied, newWorkTargetOptions());
       if (!resolved.ok) {
         const error = new Error(resolved.message);
         error.code = resolved.code;
@@ -3195,21 +3239,9 @@ function createTranscriptionService(deps) {
       }
       return resolved.request;
     }
-    const validated = rejectUnsupportedNewSelection({
-      language: supplied?.language || language,
-      modelSize: supplied?.modelSize || modelSize,
-    });
-    const resolved = resolveTranscriptionRequest({
-      engine: 'whisper',
-      language: validated.language,
-      modelSize: validated.modelSize,
-    }, transcriptionTargetOptions());
-    if (!resolved.ok) {
-      const error = new Error(resolved.message);
-      error.code = resolved.code;
-      throw error;
-    }
-    return resolved.request;
+    // No engine named: Parakeet v3 (Decision T1). Only the language carries
+    // over, and a language Parakeet cannot transcribe is refused.
+    return resolveReplacementParakeetRequest(supplied?.language || language);
   }
 
   async function validateImportSelection(options = {}) {
@@ -3444,21 +3476,20 @@ function createTranscriptionService(deps) {
             return null;
           }
 
-          // Resume uses the persisted request exactly. Older rows get a durable
-          // legacy-compatible Whisper snapshot before they can enter the queue.
-          const storedRequest = canonicalStoredRequest(meeting);
+          // Resume uses a persisted Parakeet request exactly. A pending Whisper
+          // request or an older row without one gets a durable Parakeet request
+          // (H-1); a language Parakeet cannot transcribe is refused.
+          const storedRequest = meeting.transcriptionRequest
+            && String(meeting.transcriptionRequest.engine || '').trim().toLowerCase() === 'parakeet'
+            ? canonicalStoredRequest(meeting)
+            : null;
           let request = storedRequest ? { ...storedRequest } : null;
           let needsStage = !storedRequest;
           if (!request) {
-            const legacy = resolveLegacyCompatibleSelection({
-              language: meeting.language || 'en', modelSize: meeting.model || 'small',
-            });
             request = {
-              schemaVersion: 1,
-              engine: 'whisper',
-              language: legacy.language,
-              modelSize: legacy.modelSize,
-              artifactRevision: null,
+              ...resolveReplacementParakeetRequest(
+                (meeting.transcriptionRequest && meeting.transcriptionRequest.language) || meeting.language || '',
+              ),
             };
           }
           if (!request.attemptId) {
@@ -3515,6 +3546,8 @@ function createTranscriptionService(deps) {
           admitError.code === 'UNSUPPORTED_LANGUAGE'
           || admitError.code === 'UNSUPPORTED_MODEL'
           || admitError.code === 'PARAKEET_SELECTION_UNAVAILABLE'
+          || admitError.code === 'PARAKEET_UNSUPPORTED_LANGUAGE'
+          || admitError.code === 'WHISPER_RETIRED'
         )) {
           // Persisted values outside even legacy compat: surface the reason
           // instead of silently retrying the row on every startup.
@@ -3986,6 +4019,11 @@ function createTranscriptionService(deps) {
      */
     ipcMain.handle('transcribe-audio', async (event, options) => {
       assertTrustedRendererSender(event);
+      // Direct Whisper transcription has no renderer caller and is retired
+      // (Decision T1). The handler body below is removed in H-3.
+      if (allowLegacyWhisperJobsForTests !== true) {
+        throw createRetiredWhisperError();
+      }
 
       const request = options || {};
       let { audioFile } = request;
@@ -4037,6 +4075,9 @@ function createTranscriptionService(deps) {
 
     ipcMain.handle('transcribe-audio-with-speakers', async (event, options = {}) => {
       assertTrustedRendererSender(event);
+      if (allowLegacyWhisperJobsForTests !== true) {
+        throw createRetiredWhisperError();
+      }
 
       const request = options || {};
       let { audioFile, speakerCount } = request;
@@ -4506,7 +4547,7 @@ function createTranscriptionService(deps) {
             error.code = 'INVALID_RETRY_SELECTION';
             throw error;
           }
-          const resolved = resolveTranscriptionRequest(explicitSelection, transcriptionTargetOptions());
+          const resolved = resolveTranscriptionRequest(explicitSelection, newWorkTargetOptions());
           if (!resolved.ok) {
             const error = new Error(resolved.message);
             error.code = resolved.code;
@@ -4514,20 +4555,19 @@ function createTranscriptionService(deps) {
           }
           nextRequest = { ...resolved.request };
         } else {
-          const savedRequest = canonicalStoredRequest(meeting);
-          nextRequest = savedRequest ? { ...savedRequest } : null;
-          if (!nextRequest) {
-            const legacy = resolveLegacyCompatibleSelection({
-              language: meeting.language || 'en', modelSize: meeting.model || 'small',
-            });
-            nextRequest = {
-              schemaVersion: 1,
-              engine: 'whisper',
-              language: legacy.language,
-              modelSize: legacy.modelSize,
-              artifactRevision: null,
+          // A saved Parakeet request is reused exactly. A recording last
+          // transcribed by Whisper (or with no saved request) is re-transcribed
+          // with Parakeet v3; its stored Whisper metadata is left as it is.
+          const savedIsParakeet = meeting.transcriptionRequest
+            && String(meeting.transcriptionRequest.engine || '').trim().toLowerCase() === 'parakeet';
+          const savedRequest = savedIsParakeet ? canonicalStoredRequest(meeting) : null;
+          nextRequest = savedRequest
+            ? { ...savedRequest }
+            : {
+              ...resolveReplacementParakeetRequest(
+                (meeting.transcriptionRequest && meeting.transcriptionRequest.language) || meeting.language || '',
+              ),
             };
-          }
         }
         nextRequest.attemptId = crypto.randomUUID();
         nextRequest = snapshotTranscriptionRequest(nextRequest);
@@ -4588,6 +4628,7 @@ function createTranscriptionService(deps) {
     finalizeRecordingTranscription,
     validateImportSelection,
     resumePendingTranscriptions,
+    getNewWorkTargetOptions: newWorkTargetOptions,
     // Slice A policy seams (wiring + tests): strict new-work validation and
     // canonical legacy-compat resolution.
     rejectUnsupportedNewSelection,

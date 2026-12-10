@@ -155,19 +155,35 @@ test('successful stop and failure with audio keep selection; cancel and missing 
   );
 });
 
-test('start snapshots the passed selection and stop keeps it when stdout omits it', async () => {
+test('start refuses a Whisper selection before spawning the recorder (H-1)', async () => {
   const harness = createRecorderHarness();
   const started = await startRecording(harness, {
     engine: 'whisper',
     language: 'fr',
     modelSize: 'medium',
   });
+  assert.equal(started.success, false);
+  assert.equal(started.code, 'WHISPER_RETIRED');
+  assert.equal(harness.spawned.length, 0);
+
+  const unsupported = await startRecording(harness, { engine: 'parakeet', language: 'ja' });
+  assert.equal(unsupported.success, false);
+  assert.equal(unsupported.code, 'PARAKEET_UNSUPPORTED_LANGUAGE');
+  assert.equal(harness.spawned.length, 0);
+});
+
+test('start snapshots the passed selection and stop keeps it when stdout omits it', async () => {
+  const harness = createRecorderHarness();
+  const started = await startRecording(harness, {
+    engine: 'parakeet',
+    language: 'fr',
+  });
   assert.equal(started.success, true);
   const args = harness.spawned[0];
   const selection = JSON.parse(args[args.indexOf('--transcription-selection') + 1]);
-  assert.equal(selection.engine, 'whisper');
-  assert.equal(selection.language, 'fr');
-  assert.equal(selection.modelSize, 'medium');
+  assert.equal(selection.engine, 'parakeet');
+  assert.equal(selection.language, 'auto');
+  assert.equal(selection.modelId, catalog.PARAKEET_MODEL_ID);
   assert.match(selection.attemptId, /^[0-9a-f-]{36}$/);
 
   const audioPath = path.join(harness.recordingsDir, 'recording_fr.wav');
@@ -181,17 +197,16 @@ test('start snapshots the passed selection and stop keeps it when stdout omits i
   })}\n`));
   harness.proc.emit('close', 0);
   const stopped = await stopPromise;
-  assert.equal(stopped.transcriptionSelection.language, 'fr');
-  assert.equal(stopped.transcriptionSelection.modelSize, 'medium');
+  assert.equal(stopped.transcriptionSelection.engine, 'parakeet');
+  assert.equal(stopped.transcriptionSelection.adapterId, selection.adapterId);
   assert.equal(stopped.transcriptionSelection.attemptId, selection.attemptId);
 });
 
 test('quit-stop stages the snapshotted request and does not enqueue transcription', async () => {
   const harness = createRecorderHarness();
   await startRecording(harness, {
-    engine: 'whisper',
+    engine: 'parakeet',
     language: 'de',
-    modelSize: 'small',
   });
   const audioPath = path.join(harness.recordingsDir, 'recording_quit.wav');
   fs.writeFileSync(audioPath, 'audio');
@@ -210,9 +225,10 @@ test('quit-stop stages the snapshotted request and does not enqueue transcriptio
   await quitPromise;
 
   assert.equal(harness.historyAdds.length, 1);
-  assert.equal(harness.historyAdds[0].language, 'de');
-  assert.equal(harness.historyAdds[0].model, 'small');
-  assert.equal(harness.historyAdds[0].transcriptionRequest.language, 'de');
+  assert.equal(harness.historyAdds[0].language, 'auto');
+  assert.equal(harness.historyAdds[0].model, catalog.PARAKEET_MODEL_ID);
+  assert.equal(harness.historyAdds[0].transcriptionRequest.engine, 'parakeet');
+  assert.equal(harness.historyAdds[0].transcriptionRequest.language, 'auto');
   assert.equal(harness.historyAdds[0].transcriptionRequest.attemptId, harness.historyAdds[0].transcriptionRequest.attemptId);
   assert.equal(harness.staged.length, 0);
   assert.equal(harness.spawned.length, 1);
@@ -239,9 +255,8 @@ test('quit save excludes a pending row when the request is not stored', async ()
     },
   });
   await startRecording(harness, {
-    engine: 'whisper',
+    engine: 'parakeet',
     language: 'de',
-    modelSize: 'small',
   });
   const audioPath = path.join(harness.recordingsDir, 'recording_quit.wav');
   fs.writeFileSync(audioPath, 'audio');
@@ -360,10 +375,11 @@ test('failed request persistence does not enqueue, delete audio, or leave a resu
   assert.equal(rows[0].transcriptionStatus, 'failed');
 });
 
-test('a staged Parakeet request queues with its Linux adapter instead of Whisper', {
+for (const [label, gpuReady] of [['the CPU base adapter when no GPU runtime is ready', false],
+  ['the CUDA adapter when its runtime is ready', true]]) test(`a Parakeet request without an adapter queues with ${label}`, {
   skip: process.platform !== 'linux' || process.arch !== 'x64',
 }, async () => {
-  const spec = catalog.getAdapterSpec(catalog.ADAPTERS.LINUX_CUDA);
+  const spec = catalog.getAdapterSpec(gpuReady ? catalog.ADAPTERS.LINUX_CUDA : catalog.ADAPTERS.LINUX_CPU);
   const recordingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-parakeet-finalize-'));
   const audioPath = path.join(recordingsDir, 'a.opus');
   fs.writeFileSync(audioPath, 'audio');
@@ -417,6 +433,7 @@ test('a staged Parakeet request queues with its Linux adapter instead of Whisper
     },
     listMeetings: async () => [],
     isQuitCommitted: () => false,
+    resolveDefaultParakeetAdapterId: () => (gpuReady ? catalog.ADAPTERS.LINUX_CUDA : catalog.ADAPTERS.LINUX_CPU),
   });
 
   const result = await service.finalizeRecordingTranscription({
@@ -438,12 +455,12 @@ test('finalize uses the captured request and ignores a renderer attempt id', asy
   const recordingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-captured-'));
   const audioPath = path.join(recordingsDir, 'a.opus');
   fs.writeFileSync(audioPath, 'audio');
+  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
   const captured = {
-    schemaVersion: 1,
+    ...resolveTranscriptionRequest({ engine: 'parakeet', language: 'fr' }, {
+      platform: process.platform, arch: process.arch, osRelease: os.release(),
+    }).request,
     attemptId: '11111111-1111-4111-8111-111111111111',
-    engine: 'whisper',
-    language: 'fr',
-    modelSize: 'medium',
   };
   let saved = null;
   const service = createTranscriptionService({
@@ -508,6 +525,7 @@ test('finalize uses the captured request and ignores a renderer attempt id', asy
   });
   assert.equal(result.success, true);
   assert.equal(saved.transcriptionRequest.attemptId, captured.attemptId);
-  assert.equal(saved.transcriptionRequest.language, 'fr');
-  assert.equal(saved.transcriptionRequest.modelSize, 'medium');
+  assert.equal(saved.transcriptionRequest.engine, 'parakeet');
+  assert.equal(saved.transcriptionRequest.adapterId, captured.adapterId);
+  assert.equal(saved.transcriptionRequest.runtimeLockId, captured.runtimeLockId);
 });

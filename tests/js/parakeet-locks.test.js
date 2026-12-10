@@ -31,10 +31,21 @@ test('shipped locks are complete closures with immutable revisions', () => {
 });
 
 test('target resolution and model dirs separate CUDA, CPU int8, and Metal', () => {
-  assert.equal(catalog.resolveAdapterForTarget({ platform: 'win32', arch: 'x64' }).adapterId, catalog.ADAPTERS.WINDOWS_CUDA);
+  // H-1: without an explicit device the base adapter is chosen; a GPU adapter
+  // only when asked for.
+  assert.equal(catalog.resolveAdapterForTarget({ platform: 'win32', arch: 'x64' }).adapterId, catalog.ADAPTERS.WINDOWS_CPU);
+  assert.equal(catalog.resolveAdapterForTarget({ platform: 'win32', arch: 'x64', device: 'cuda' }).adapterId, catalog.ADAPTERS.WINDOWS_CUDA);
   assert.equal(catalog.resolveAdapterForTarget({ platform: 'win32', arch: 'x64', device: 'cpu' }).adapterId, catalog.ADAPTERS.WINDOWS_CPU);
-  assert.equal(catalog.resolveAdapterForTarget({ platform: 'linux', arch: 'x64' }).adapterId, catalog.ADAPTERS.LINUX_CUDA);
+  assert.equal(catalog.resolveAdapterForTarget({ platform: 'linux', arch: 'x64' }).adapterId, catalog.ADAPTERS.LINUX_CPU);
+  assert.equal(catalog.resolveAdapterForTarget({ platform: 'linux', arch: 'x64', device: 'cuda' }).adapterId, catalog.ADAPTERS.LINUX_CUDA);
   assert.equal(catalog.resolveAdapterForTarget({ platform: 'linux', arch: 'x64', device: 'cpu' }).adapterId, catalog.ADAPTERS.LINUX_CPU);
+  assert.equal(catalog.resolveAdapterForTarget({ platform: 'darwin', arch: 'arm64' }).adapterId, catalog.ADAPTERS.MACOS_METAL);
+  assert.equal(catalog.getBaseAdapterId({ platform: 'win32', arch: 'x64' }), catalog.ADAPTERS.WINDOWS_CPU);
+  assert.equal(catalog.getBaseAdapterId({ platform: 'linux', arch: 'x64' }), catalog.ADAPTERS.LINUX_CPU);
+  assert.equal(catalog.getBaseAdapterId({ platform: 'darwin', arch: 'arm64' }), catalog.ADAPTERS.MACOS_METAL);
+  assert.equal(catalog.getBaseAdapterId({ platform: 'darwin', arch: 'x64' }), null);
+  assert.equal(catalog.isBaseAdapter(catalog.ADAPTERS.LINUX_CUDA), false);
+  assert.equal(catalog.isBaseAdapter(catalog.ADAPTERS.WINDOWS_CUDA), false);
   assert.equal(catalog.resolveAdapterForTarget({ platform: 'darwin', arch: 'arm64', device: 'cpu' }).adapterId, catalog.ADAPTERS.MACOS_METAL);
   assert.deepEqual(
     catalog.resolveAdaptersForTarget({ platform: 'linux', arch: 'x64' }).map((entry) => entry.adapterId),

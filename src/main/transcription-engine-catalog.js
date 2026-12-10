@@ -117,6 +117,15 @@ const TARGETS = Object.freeze([
   Object.freeze({ platform: 'darwin', arch: 'arm64', adapterId: ADAPTERS.MACOS_METAL, device: 'metal', minimumOsMajor: 14 }),
 ]);
 
+// The base adapter needs no optional GPU runtime: CPU int8 on Windows/Linux and
+// MLX on Apple Silicon. Direct builds bundle its runtime (H-1), so first run
+// downloads only model and VAD weights.
+const BASE_ADAPTERS = Object.freeze({
+  'win32:x64': ADAPTERS.WINDOWS_CPU,
+  'linux:x64': ADAPTERS.LINUX_CPU,
+  'darwin:arm64': ADAPTERS.MACOS_METAL,
+});
+
 const WHISPER_MANAGED_CUDA_ROOT = 'ai-addons/cuda/python';
 const SPEAKRS_ORT_MARKERS = Object.freeze(['onnxruntime-1.27.1', 'libonnxruntime.so.1.27.1']);
 
@@ -520,10 +529,13 @@ function resolveAdapterForTarget({ platform, arch, osRelease, device } = {}) {
   let match;
   if (normalizedPlatform === 'darwin' && normalizedArch === 'arm64') {
     match = matches[0];
-  } else if (device === 'cpu') {
-    match = matches.find((target) => target.device === 'cpu') || matches[0];
-  } else {
+  } else if (device === 'cuda') {
     match = matches.find((target) => target.device === 'cuda') || matches[0];
+  } else {
+    // No device or CPU: the base adapter. A GPU adapter is chosen only when the
+    // caller asks for it explicitly or has proved its runtime is set up.
+    match = matches.find((target) => target.adapterId === BASE_ADAPTERS[`${normalizedPlatform}:${normalizedArch}`])
+      || matches[0];
   }
   if (match.minimumOsMajor && osRelease != null && osRelease !== '') {
     const major = Number.parseInt(String(osRelease).split('.')[0], 10);
@@ -542,6 +554,14 @@ function resolveAdapterForTarget({ platform, arch, osRelease, device } = {}) {
     platform: match.platform,
     arch: match.arch,
   };
+}
+
+function getBaseAdapterId({ platform, arch } = {}) {
+  return BASE_ADAPTERS[`${String(platform || '')}:${String(arch || '')}`] || null;
+}
+
+function isBaseAdapter(adapterId) {
+  return Object.values(BASE_ADAPTERS).includes(adapterId);
 }
 
 function unsupportedTargetMessage(platform, arch) {
@@ -592,6 +612,7 @@ function getAdapterSpec(adapterId) {
 
 module.exports = {
   ADAPTERS,
+  BASE_ADAPTERS,
   BOUNDARY_POLICY,
   ENGINE_PARAKEET,
   ENGINE_WHISPER,
@@ -614,6 +635,8 @@ module.exports = {
   canonicalLockDigest,
   parseWheelFileName,
   getAdapterSpec,
+  getBaseAdapterId,
+  isBaseAdapter,
   listSupportedTargets,
   loadLock,
   modelRelativeDir,

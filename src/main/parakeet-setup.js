@@ -12,6 +12,7 @@ const {
 } = require('./distribution-mode');
 const {
   expectedRuntimeFiles,
+  getBundledBaseParakeetRuntimeDir,
   getBundledParakeetRuntimeDir,
   hashFileSha256,
   verifyBundledParakeetRuntimeDir,
@@ -96,15 +97,57 @@ function storeDeviceRecordPath(userDataDir, adapterId) {
   return path.join(userDataDir, 'ai-addons', 'models', 'transcription', 'parakeet', 'device', String(adapterId || 'default'), DEVICE_RECORD);
 }
 
+/**
+ * Where an adapter's runtime comes from. Store builds bundle one runtime for
+ * every adapter. Direct builds bundle the base adapter's runtime (CPU ONNX on
+ * Windows/Linux, MLX on macOS; H-1). Any other adapter downloads its pinned
+ * wheels into userData during explicit setup. Returns null for that case.
+ */
+function resolveBundledRuntime({
+  distributionMode = null,
+  adapterId,
+  lockDigest,
+  resourcesPath = process.resourcesPath,
+  fsModule = fs,
+} = {}) {
+  if (isStoreDistribution(distributionMode)) {
+    return { kind: 'store', dir: getBundledParakeetRuntimeDir(resourcesPath) };
+  }
+  if (!catalog.isBaseAdapter(adapterId)) {
+    return null;
+  }
+  const dir = getBundledBaseParakeetRuntimeDir(resourcesPath, adapterId, lockDigest);
+  if (!dir || !fsModule.existsSync(dir)) {
+    return null;
+  }
+  return { kind: 'base', dir };
+}
+
+function verifyBundledRuntime(bundled, { expectedPythonAbi = null, fsModule = fs } = {}) {
+  try {
+    return verifyBundledParakeetRuntimeDir(bundled.dir, { expectedPythonAbi, fsModule });
+  } catch (error) {
+    if (bundled.kind === 'base' && error && error.code === STORE_BUNDLED_RUNTIME_MISSING) {
+      throw fail(
+        'PARAKEET_RUNTIME_INVALID',
+        'The Parakeet runtime that ships with AvaNevis is missing or empty. Reinstall AvaNevis.',
+      );
+    }
+    throw error;
+  }
+}
+
 function resolveEffectiveRuntimeDir({
   userDataDir,
   adapterId,
   lockDigest,
   distributionMode = null,
   resourcesPath = process.resourcesPath,
+  fsModule = fs,
 } = {}) {
-  if (isStoreDistribution(distributionMode)) {
-    return getBundledParakeetRuntimeDir(resourcesPath);
+  const bundled = resolveBundledRuntime({ distributionMode, adapterId, lockDigest, resourcesPath, fsModule });
+  if (bundled) {
+    return bundled.dir;
   }
   return runtimeDir(userDataDir, adapterId, lockDigest);
 }
@@ -273,12 +316,15 @@ function writeInstallRecord(root, relativePaths, fsModule) {
   }));
 }
 
-function isAdapterInstalledOnDisk({ userDataDir, spec, storeMode, fsModule }) {
+function isAdapterInstalledOnDisk({ userDataDir, spec, distributionMode, resourcesPath, fsModule }) {
   if (!userDataDir || !spec) {
     return false;
   }
   const mDir = modelDir(userDataDir, spec.artifactRevision, spec.executionPrecision);
-  if (storeMode) {
+  const bundled = resolveBundledRuntime({
+    distributionMode, adapterId: spec.adapterId, lockDigest: spec.lock.lockDigest, resourcesPath, fsModule,
+  });
+  if (bundled) {
     return fsModule.existsSync(mDir)
       || fsModule.existsSync(storeDeviceRecordPath(userDataDir, spec.adapterId));
   }
@@ -293,19 +339,26 @@ function buildAvailableAdaptersSummary({
   platform,
   arch,
   osRelease,
-  storeMode,
+  distributionMode,
+  resourcesPath,
   fsModule,
 } = {}) {
   const candidates = catalog.resolveAdaptersForTarget({ platform, arch, osRelease });
   return candidates.map((candidate) => {
     const spec = catalog.getAdapterSpec(candidate.adapterId);
+    const bundled = resolveBundledRuntime({
+      distributionMode, adapterId: spec.adapterId, lockDigest: spec.lock.lockDigest, resourcesPath, fsModule,
+    });
     return {
       adapterId: spec.adapterId,
       device: spec.device,
       executionPrecision: spec.executionPrecision,
       modelId: spec.modelId,
-      downloadBytes: downloadTotalBytes(spec.lock, { allowsRuntimeCodeDownload: !storeMode }),
-      installed: userDataDir ? isAdapterInstalledOnDisk({ userDataDir, spec, storeMode, fsModule }) : false,
+      downloadBytes: downloadTotalBytes(spec.lock, { allowsRuntimeCodeDownload: !bundled }),
+      ...(bundled ? { bundledRuntime: true } : {}),
+      installed: userDataDir
+        ? isAdapterInstalledOnDisk({ userDataDir, spec, distributionMode, resourcesPath, fsModule })
+        : false,
     };
   });
 }
@@ -358,7 +411,6 @@ function resolveTarget(options) {
     }
     chosenAdapterId = target.adapterId;
   } else {
-    const storeMode = isStoreDistribution(options.distributionMode);
     const fsModule = options.fsModule || fs;
     if (available.length > 1 && options.userDataDir) {
       for (const candidate of available) {
@@ -366,7 +418,8 @@ function resolveTarget(options) {
         if (isAdapterInstalledOnDisk({
           userDataDir: options.userDataDir,
           spec: candidateSpec,
-          storeMode,
+          distributionMode: options.distributionMode,
+          resourcesPath: options.resourcesPath === undefined ? process.resourcesPath : options.resourcesPath,
           fsModule,
         })) {
           chosenAdapterId = candidate.adapterId;
@@ -574,6 +627,7 @@ function getStatus({
     gpuAvailable,
     preferCpu,
     distributionMode,
+    resourcesPath,
   });
   const storeMode = isStoreDistribution(distributionMode);
   const legacyV2 = inspectLegacyV2Models(userDataDir, fsModule);
@@ -594,7 +648,8 @@ function getStatus({
     platform,
     arch,
     osRelease,
-    storeMode,
+    distributionMode,
+    resourcesPath,
     fsModule,
   });
   const targetIdentity = {
@@ -614,12 +669,14 @@ function getStatus({
   const modelExists = fsModule.existsSync(modelPath);
   const vadExists = Boolean(vadPath && fsModule.existsSync(vadPath));
   const expectedDevice = target.device;
+  const bundled = resolveBundledRuntime({
+    distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, fsModule,
+  });
 
-  if (storeMode) {
-    const bundledDir = getBundledParakeetRuntimeDir(resourcesPath);
+  if (bundled) {
     let bundledCheck;
     try {
-      bundledCheck = verifyBundledParakeetRuntimeDir(bundledDir, { expectedPythonAbi, fsModule });
+      bundledCheck = verifyBundledRuntime(bundled, { expectedPythonAbi, fsModule });
     } catch (err) {
       return publicStatus('repair-required', {
         ...targetIdentity,
@@ -744,6 +801,46 @@ function getStatus({
   });
 }
 
+/**
+ * Adapter for new work when the request names none (H-1): the GPU adapter only
+ * when its runtime is set up and ready, otherwise the base adapter (CPU int8 on
+ * Windows/Linux, MLX on macOS). Never used to replace an explicit GPU request.
+ */
+function resolveDefaultParakeetAdapterId(options = {}) {
+  const baseAdapterId = catalog.getBaseAdapterId({ platform: options.platform, arch: options.arch });
+  const available = catalog.resolveAdaptersForTarget({
+    platform: options.platform,
+    arch: options.arch,
+    osRelease: options.osRelease,
+  });
+  const readStatus = typeof options.getStatus === 'function' ? options.getStatus : getStatus;
+  if (options.userDataDir) {
+    for (const candidate of available) {
+      if (candidate.adapterId === baseAdapterId || candidate.device !== 'cuda') {
+        continue;
+      }
+      try {
+        const status = readStatus({
+          userDataDir: options.userDataDir,
+          platform: options.platform,
+          arch: options.arch,
+          osRelease: options.osRelease,
+          fsModule: options.fsModule || fs,
+          adapterId: candidate.adapterId,
+          distributionMode: options.distributionMode,
+          resourcesPath: options.resourcesPath === undefined ? process.resourcesPath : options.resourcesPath,
+        });
+        if (status && status.status === 'ready') {
+          return candidate.adapterId;
+        }
+      } catch (_error) {
+        // An unreadable GPU install is not usable; the base adapter is the default.
+      }
+    }
+  }
+  return available.some((candidate) => candidate.adapterId === baseAdapterId) ? baseAdapterId : null;
+}
+
 // Successful catalog hashes belong to this process, never install.json.
 const computeHashEvidence = new Map();
 
@@ -777,13 +874,16 @@ async function getComputeStatus(options = {}) {
   const expectedPythonAbi = pythonVersionToAbiTag(
     options.expectedPythonVersion || (target.lock && target.lock.python) || SUPPORTED_PYTHON_VERSION,
   );
-  const storeMode = isStoreDistribution(options.distributionMode);
-  if (storeMode) {
-    const bundledDir = getBundledParakeetRuntimeDir(
-      options.resourcesPath === undefined ? process.resourcesPath : options.resourcesPath,
-    );
+  const bundled = resolveBundledRuntime({
+    distributionMode: options.distributionMode,
+    adapterId: target.adapterId,
+    lockDigest: target.lock.lockDigest,
+    resourcesPath: options.resourcesPath === undefined ? process.resourcesPath : options.resourcesPath,
+    fsModule,
+  });
+  if (bundled) {
     try {
-      verifyBundledParakeetRuntimeDir(bundledDir, { expectedPythonAbi, fsModule });
+      verifyBundledRuntime(bundled, { expectedPythonAbi, fsModule });
     } catch (error) {
       return publicStatus('repair-required', {
         adapterId: target.adapterId,
@@ -1163,11 +1263,15 @@ async function setupParakeet({
   }
   const target = resolveTarget({
     userDataDir, platform, arch, osRelease, fsModule, lock, adapterId, device, gpuAvailable, preferCpu, distributionMode,
+    resourcesPath,
   });
   if (!target.ok) {
     throw fail(target.code || 'PARAKEET_SELECTION_UNAVAILABLE', target.message);
   }
   const storeMode = isStoreDistribution(distributionMode);
+  const bundled = resolveBundledRuntime({
+    distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, fsModule,
+  });
   const expectedPythonAbi = pythonVersionToAbiTag(
     expectedPythonVersion || (target.lock && target.lock.python) || SUPPORTED_PYTHON_VERSION,
   );
@@ -1185,12 +1289,11 @@ async function setupParakeet({
   };
   assertSetupMayProceed();
   let bundledCheck = null;
-  if (storeMode) {
-    const bundledDir = getBundledParakeetRuntimeDir(resourcesPath);
-    bundledCheck = verifyBundledParakeetRuntimeDir(bundledDir, { expectedPythonAbi, fsModule });
+  if (bundled) {
+    bundledCheck = verifyBundledRuntime(bundled, { expectedPythonAbi, fsModule });
   }
   const requiredDiskBytes = estimateParakeetRequiredDiskBytes(target.lock, {
-    allowsRuntimeCodeDownload: !storeMode,
+    allowsRuntimeCodeDownload: !bundled,
   });
   assertEnoughDiskSpace({
     targetPath: userDataDir,
@@ -1202,7 +1305,7 @@ async function setupParakeet({
   try {
     removeTree(stage, fsModule);
     fsModule.mkdirSync(stage, { recursive: true });
-    const plan = downloadPlan(target.lock, { allowsRuntimeCodeDownload: !storeMode });
+    const plan = downloadPlan(target.lock, { allowsRuntimeCodeDownload: !bundled });
     if (storeMode && plan.some((f) => f.kind === 'wheel')) {
       throw createStoreRuntimeDownloadDisabledError(
         'Parakeet runtime wheel downloads are disabled in Store builds.',
@@ -1210,7 +1313,7 @@ async function setupParakeet({
     }
     let completed = 0;
     let highestEmittedBytes = 0;
-    const total = downloadTotalBytes(target.lock, { allowsRuntimeCodeDownload: !storeMode });
+    const total = downloadTotalBytes(target.lock, { allowsRuntimeCodeDownload: !bundled });
     const speedTracker = createTransferSpeedTracker();
     const resolveAggregateTransferStats = (downloadedBytes, progress = null) => {
       const tracked = speedTracker.update(downloadedBytes, total);
@@ -1289,7 +1392,7 @@ async function setupParakeet({
     const modelStage = path.join(stage, 'model');
     const vadStage = path.join(stage, 'vad');
     let runtimeStage = null;
-    if (!storeMode) {
+    if (!bundled) {
       runtimeStage = path.join(stage, 'runtime');
       fsModule.mkdirSync(runtimeStage, { recursive: true });
       if (typeof materializeRuntime === 'function') {
@@ -1332,7 +1435,7 @@ async function setupParakeet({
           downloadedBytes: total,
           totalBytes: total,
         });
-        if (storeMode) {
+        if (bundled) {
           const deviceEvidence = await probeDeviceEvidence({
             runtimeDir: bundledCheck.runtimeDir,
             expectedDevice,
@@ -1362,6 +1465,10 @@ async function setupParakeet({
           }
           commitPromotions(promoted, fsModule);
           writeDeviceRecordAtomically(storeDeviceRecordPath(userDataDir, target.adapterId), deviceEvidence, fsModule);
+          if (bundled.kind === 'base') {
+            // A runtime this adapter downloaded before it shipped bundled is now unused.
+            pruneObsoleteRuntimeGenerations(userDataDir, target.adapterId, null, fsModule);
+          }
           cleanupLegacyV2Models(userDataDir, fsModule, { preserveModelDir: modelDestination });
           return getStatus({
             userDataDir,
@@ -1421,6 +1528,8 @@ async function setupParakeet({
           adapterId: target.adapterId,
           device: target.device,
           expectedPythonVersion,
+          distributionMode,
+          resourcesPath,
         });
       },
     });
@@ -1457,11 +1566,14 @@ async function validateParakeet({
   assertValidationMayProceed();
   const target = resolveTarget({
     userDataDir, platform, arch, osRelease, fsModule, lock, adapterId, device, gpuAvailable, preferCpu, distributionMode,
+    resourcesPath,
   });
   if (!target.ok) {
     throw fail(target.code || 'PARAKEET_SELECTION_UNAVAILABLE', target.message);
   }
-  const storeMode = isStoreDistribution(distributionMode);
+  const bundled = resolveBundledRuntime({
+    distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, fsModule,
+  });
   const expectedPythonAbi = pythonVersionToAbiTag(
     expectedPythonVersion || (target.lock && target.lock.python) || SUPPORTED_PYTHON_VERSION,
   );
@@ -1471,9 +1583,8 @@ async function validateParakeet({
   assertValidationMayProceed();
 
   let runtimeTargetPath;
-  if (storeMode) {
-    const bundledDir = getBundledParakeetRuntimeDir(resourcesPath);
-    const bundledCheck = verifyBundledParakeetRuntimeDir(bundledDir, { expectedPythonAbi, fsModule });
+  if (bundled) {
+    const bundledCheck = verifyBundledRuntime(bundled, { expectedPythonAbi, fsModule });
     runtimeTargetPath = bundledCheck.runtimeDir;
   } else {
     runtimeTargetPath = runtimeDir(userDataDir, target.adapterId, target.lock.lockDigest);
@@ -1488,7 +1599,7 @@ async function validateParakeet({
     for (const file of files || []) {
       assertValidationMayProceed();
       const filePath = path.join(root, ...String(file.path).split('/'));
-      if (storeMode && !fsModule.existsSync(filePath)) {
+      if (bundled && !fsModule.existsSync(filePath)) {
         throw fail('PARAKEET_ARTIFACT_INVALID', 'Parakeet model file is missing.', 'missing');
       }
       const actual = await hashFileSha256(filePath, fsModule, cancelSignal);
@@ -1503,7 +1614,7 @@ async function validateParakeet({
     throw deviceUnavailableError(expectedDevice, 'device');
   }
   assertValidationMayProceed();
-  if (storeMode) {
+  if (bundled) {
     const deviceRecord = await probeDeviceEvidence({
       runtimeDir: runtimeTargetPath,
       expectedDevice,
@@ -1558,6 +1669,8 @@ async function validateParakeet({
     adapterId: target.adapterId,
     device: target.device,
     expectedPythonVersion,
+    distributionMode,
+    resourcesPath,
   });
 }
 
@@ -1587,6 +1700,7 @@ async function removeParakeet({
   gpuAvailable = undefined,
   preferCpu = false,
   distributionMode = null,
+  resourcesPath = process.resourcesPath,
 } = {}) {
   if (hasPendingWork()) {
     throw fail('PARAKEET_SETUP_BUSY', 'Wait for transcription or setup work to finish before removing Parakeet.');
@@ -1595,14 +1709,18 @@ async function removeParakeet({
   try {
     const target = resolveTarget({
       userDataDir, platform, arch, osRelease, fsModule, lock, adapterId, device, gpuAvailable, preferCpu, distributionMode,
+      resourcesPath,
     });
     if (!target.ok) {
       throw fail(target.code || 'PARAKEET_SELECTION_UNAVAILABLE', target.message);
     }
     const storeMode = isStoreDistribution(distributionMode);
+    const bundled = resolveBundledRuntime({
+      distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, fsModule,
+    });
     removeTree(modelDir(userDataDir, target.artifactRevision, target.executionPrecision), fsModule);
     cleanupLegacyV2Models(userDataDir, fsModule);
-    if (storeMode) {
+    if (bundled) {
       const deviceFile = storeDeviceRecordPath(userDataDir, target.adapterId);
       if (pathIsInside(deviceFile, userDataDir, fsModule) && fsModule.existsSync(deviceFile) && fsModule.rmSync) {
         fsModule.rmSync(deviceFile, { force: true });
@@ -1617,6 +1735,11 @@ async function removeParakeet({
         } catch (_error) {
           // Ignore unreadable or non-empty directory.
         }
+      }
+      if (bundled.kind === 'base') {
+        // A runtime downloaded before this adapter shipped bundled.
+        removeRuntimeTree(runtimeDir(userDataDir, target.adapterId, target.lock.lockDigest), userDataDir, fsModule);
+        pruneObsoleteRuntimeGenerations(userDataDir, target.adapterId, null, fsModule);
       }
     } else {
       removeRuntimeTree(runtimeDir(userDataDir, target.adapterId, target.lock.lockDigest), userDataDir, fsModule);
@@ -1647,7 +1770,7 @@ async function removeParakeet({
     return publicStatus('not-installed', {
       adapterId: target.adapterId,
       removed: true,
-      ...(storeMode ? { bundledRuntime: true } : {}),
+      ...(bundled ? { bundledRuntime: true } : {}),
     });
   } finally {
     release();
@@ -1665,6 +1788,8 @@ module.exports = {
   inspectLegacyV2Models,
   modelDir,
   removeParakeet,
+  resolveBundledRuntime,
+  resolveDefaultParakeetAdapterId,
   resolveEffectiveRuntimeDir,
   storeDeviceRecordPath,
   vadDir,

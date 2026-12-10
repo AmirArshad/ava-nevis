@@ -8,6 +8,8 @@ window.electronAPI = {
     return { success: true, name: 'Long meeting.wav' };
   },
   checkModelDownloaded: async () => ({ downloaded: true }),
+  // H-1: Parakeet v3 is the only import engine, so the dialog needs its status.
+  getTranscriptionEngineStatus: async () => ({ ok: true, engine: 'parakeet', status: 'ready', adapterId: 'parakeet-onnx-linux-cpu-v1', device: 'cpu' }),
   startImportAudio: async (options) => {
     window.__importTest.calls.push(options);
     if (window.__importTest.nextResult) { const result = window.__importTest.nextResult; window.__importTest.nextResult = null; return result; }

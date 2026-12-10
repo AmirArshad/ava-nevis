@@ -155,6 +155,9 @@ function createRecorderService(deps) {
       }
     },
     resolveRecoveryCandidateTimeoutMsFn = null,
+    // Target options for new transcription work, including the default
+    // Parakeet adapter (GPU only when its runtime is ready; H-1).
+    getTranscriptionTargetOptions = null,
   } = deps;
 
   if (typeof getRecordingsDir !== 'function') {
@@ -1948,7 +1951,15 @@ function createRecorderService(deps) {
 
       let resolvedTranscriptionRequest = null;
       if (options?.transcriptionSelection) {
-        const resolved = resolveTranscriptionRequest(options.transcriptionSelection, {
+        let targetOptions = null;
+        if (typeof getTranscriptionTargetOptions === 'function') {
+          try {
+            targetOptions = getTranscriptionTargetOptions();
+          } catch (_error) {
+            targetOptions = null;
+          }
+        }
+        const resolved = resolveTranscriptionRequest(options.transcriptionSelection, targetOptions || {
           platform: process.platform,
           arch: process.arch,
           osRelease: os.release(),

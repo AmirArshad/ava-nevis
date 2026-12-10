@@ -125,6 +125,8 @@ function createLinuxTranscriptionService(overrides = {}) {
     waitForGpuRuntimeIdle: async () => {},
     hasInFlightGpuRuntimeAction: () => false,
     resolveCudaStatusForTranscription: async () => readyLinuxCudaStatus(),
+    // Whisper-runner tests until H-3 removes Whisper.
+    allowLegacyWhisperJobsForTests: true,
     ...overrides,
     spawnTrackedPython: (args, options) => {
       spawnCalls.push({ args, env: options && options.env });
@@ -641,7 +643,7 @@ test('Linux CUDA transcription is skipped when quit is already committed at job 
 test('guided Parakeet failure settles before a same-engine fallback under one deadline and fresh admission', async () => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
     const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-    const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+    const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
       platform: 'linux', arch: 'x64', osRelease: '',
     }).request;
     const meeting = {

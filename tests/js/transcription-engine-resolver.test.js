@@ -26,12 +26,12 @@ test('supported target matrix resolves CUDA, CPU, and Metal adapters', () => {
   assert.equal(catalog.resolveAdapterForTarget({ platform: 'darwin', arch: 'arm64', osRelease: '14.0' }).adapterId, catalog.ADAPTERS.MACOS_METAL);
 });
 
-test('Parakeet v3 requests normalize supported languages to auto and reject Whisper-only languages', () => {
-  for (const whisperOnly of ['zh', 'ja', 'pa', 'hi', 'ko']) {
-    const rejected = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: whisperOnly }, LINUX);
+test('Parakeet v3 requests normalize supported languages to auto and refuse other languages', () => {
+  for (const unsupported of ['zh', 'ja', 'pa', 'hi', 'ko', 'fa']) {
+    const rejected = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: unsupported }, LINUX);
     assert.equal(rejected.ok, false);
     assert.equal(rejected.code, 'PARAKEET_UNSUPPORTED_LANGUAGE');
-    assert.match(rejected.message, /Whisper/i);
+    assert.doesNotMatch(rejected.message, /Whisper is required/i);
   }
 
   for (const inputLanguage of [undefined, 'auto', 'en', 'fr', 'pl', 'uk']) {
@@ -41,9 +41,10 @@ test('Parakeet v3 requests normalize supported languages to auto and reject Whis
     assert.equal(resolved.request.language, 'auto');
     assert.equal(resolved.request.modelId, catalog.PARAKEET_MODEL_ID);
     assert.equal(resolved.request.artifactRevision, catalog.ONNX_MODEL_REVISION);
-    assert.equal(resolved.request.adapterId, catalog.ADAPTERS.LINUX_CUDA);
+    // H-1: no GPU runtime proved ready, so the CPU int8 base adapter.
+    assert.equal(resolved.request.adapterId, catalog.ADAPTERS.LINUX_CPU);
     assert.equal(resolved.request.boundaryPolicy, catalog.BOUNDARY_POLICY);
-    assert.equal(resolved.request.runtimeLockId, catalog.getAdapterSpec(catalog.ADAPTERS.LINUX_CUDA).runtimeLockId);
+    assert.equal(resolved.request.runtimeLockId, catalog.getAdapterSpec(catalog.ADAPTERS.LINUX_CPU).runtimeLockId);
     assert.equal(Object.hasOwn(resolved.request, 'modelSize'), false);
   }
 
@@ -53,22 +54,75 @@ test('Parakeet v3 requests normalize supported languages to auto and reject Whis
   assert.equal(cpuResolved.request.language, 'auto');
 });
 
-test('explicit unknown engines are rejected and missing engines stay legacy Whisper', () => {
+test('unknown engines are rejected, Whisper is retired and a missing engine means Parakeet v3', () => {
   const unknown = resolver.resolveTranscriptionRequest({ engine: 'nemo', language: 'en', modelSize: 'small' }, LINUX);
   assert.equal(unknown.ok, false);
   assert.equal(unknown.code, 'UNKNOWN_ENGINE');
 
-  const legacy = resolver.resolveTranscriptionRequest({ language: 'fa', modelSize: 'tiny' }, LINUX);
-  assert.equal(legacy.ok, true);
-  assert.equal(legacy.legacy, true);
-  assert.equal(legacy.request.engine, 'whisper');
-  assert.equal(legacy.request.language, 'fa');
-  assert.equal(legacy.request.modelSize, 'tiny');
-  assert.equal(legacy.request.artifactRevision, null);
+  for (const whisper of [
+    { engine: 'whisper', language: 'en', modelSize: 'medium' },
+    { engine: ' Whisper ', language: 'en', modelSize: 'small' },
+    { engine: 'whisper', language: 'fa', modelSize: 'tiny' },
+  ]) {
+    const refused = resolver.resolveTranscriptionRequest(whisper, LINUX);
+    assert.equal(refused.ok, false);
+    assert.equal(refused.code, 'WHISPER_RETIRED');
+  }
 
-  const freshWhisper = resolver.resolveTranscriptionRequest({ engine: 'whisper', language: 'en', modelSize: 'medium' }, LINUX);
-  assert.equal(freshWhisper.request.modelSize, 'medium');
-  assert.equal(resolver.resolveTranscriptionRequest({ engine: 'whisper', language: 'en', modelSize: 'tiny' }, LINUX).ok, false);
+  const legacy = resolver.resolveTranscriptionRequest({ language: 'de', modelSize: 'tiny' }, LINUX);
+  assert.equal(legacy.ok, true);
+  assert.equal(legacy.legacy, false);
+  assert.equal(legacy.request.engine, 'parakeet');
+  assert.equal(legacy.request.language, 'auto');
+  assert.equal(legacy.request.adapterId, catalog.ADAPTERS.LINUX_CPU);
+  assert.equal(Object.hasOwn(legacy.request, 'modelSize'), false);
+
+  const legacyUnsupported = resolver.resolveTranscriptionRequest({ language: 'fa', modelSize: 'tiny' }, LINUX);
+  assert.equal(legacyUnsupported.ok, false);
+  assert.equal(legacyUnsupported.code, 'PARAKEET_UNSUPPORTED_LANGUAGE');
+});
+
+test('default adapter: GPU only when the caller proved its runtime ready, never over an explicit request', () => {
+  const withGpu = { ...LINUX, defaultParakeetAdapterId: catalog.ADAPTERS.LINUX_CUDA };
+  assert.equal(resolver.resolveTranscriptionRequest({ engine: 'parakeet' }, withGpu).request.adapterId, catalog.ADAPTERS.LINUX_CUDA);
+  // An explicit device or adapter wins over the default in both directions.
+  assert.equal(
+    resolver.resolveTranscriptionRequest({ engine: 'parakeet', device: 'cpu' }, withGpu).request.adapterId,
+    catalog.ADAPTERS.LINUX_CPU,
+  );
+  const withCpu = { ...LINUX, defaultParakeetAdapterId: catalog.ADAPTERS.LINUX_CPU };
+  assert.equal(
+    resolver.resolveTranscriptionRequest({ engine: 'parakeet', device: 'cuda' }, withCpu).request.adapterId,
+    catalog.ADAPTERS.LINUX_CUDA,
+  );
+  assert.equal(
+    resolver.resolveTranscriptionRequest({ engine: 'parakeet', adapterId: catalog.ADAPTERS.LINUX_CUDA }, withCpu).request.adapterId,
+    catalog.ADAPTERS.LINUX_CUDA,
+  );
+  // A default from another platform is ignored, not trusted.
+  const foreign = { ...LINUX, defaultParakeetAdapterId: catalog.ADAPTERS.WINDOWS_CUDA };
+  assert.equal(resolver.resolveTranscriptionRequest({ engine: 'parakeet' }, foreign).request.adapterId, catalog.ADAPTERS.LINUX_CPU);
+  // Every platform defaults to its base adapter.
+  assert.equal(
+    resolver.resolveTranscriptionRequest({ engine: 'parakeet' }, { platform: 'win32', arch: 'x64' }).request.adapterId,
+    catalog.ADAPTERS.WINDOWS_CPU,
+  );
+  assert.equal(
+    resolver.resolveTranscriptionRequest({ engine: 'parakeet' }, { platform: 'darwin', arch: 'arm64', osRelease: '24.0.0' }).request.adapterId,
+    catalog.ADAPTERS.MACOS_METAL,
+  );
+});
+
+test('replacement requests for re-transcription and resume keep the language rule', () => {
+  const replaced = resolver.resolveParakeetReplacementRequest({ language: ' DE ' }, LINUX);
+  assert.equal(replaced.ok, true);
+  assert.equal(replaced.request.engine, 'parakeet');
+  assert.equal(replaced.request.adapterId, catalog.ADAPTERS.LINUX_CPU);
+  assert.equal(resolver.resolveParakeetReplacementRequest({ language: '' }, LINUX).ok, true);
+  assert.equal(resolver.resolveParakeetReplacementRequest({ language: 'auto' }, LINUX).ok, true);
+  const refused = resolver.resolveParakeetReplacementRequest({ language: 'fa' }, LINUX);
+  assert.equal(refused.ok, false);
+  assert.equal(refused.code, 'PARAKEET_UNSUPPORTED_LANGUAGE');
 });
 
 test('explicit foreign revisions are not replaced', () => {
@@ -94,7 +148,7 @@ test('adapter revisions are immutable and runtimes stay outside the Whisper CUDA
 });
 
 test('stored Parakeet resume requires the exact adapter and lock without silent CPU/GPU substitution', () => {
-  const current = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: 'auto' }, LINUX).request;
+  const current = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: 'auto', device: 'cuda' }, LINUX).request;
   assert.equal(resolver.validateStoredRequest(current, LINUX).ok, true);
   assert.equal(resolver.validateStoredRequest({ ...current, language: 'en' }, LINUX).ok, true);
   assert.equal(resolver.validateStoredRequest({ ...current, runtimeLockId: '0'.repeat(64) }, LINUX).code, 'PARAKEET_SELECTION_UNAVAILABLE');
@@ -103,7 +157,7 @@ test('stored Parakeet resume requires the exact adapter and lock without silent 
 });
 
 test('admission enforces exact device and computeType for GPU and CPU int8', () => {
-  const request = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: 'auto' }, LINUX).request;
+  const request = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: 'auto', device: 'cuda' }, LINUX).request;
   assert.equal(resolver.evaluateParakeetAdmission(request, { installed: false }).code, 'PARAKEET_NOT_INSTALLED');
   assert.equal(resolver.evaluateParakeetAdmission(request, {
     installed: true,

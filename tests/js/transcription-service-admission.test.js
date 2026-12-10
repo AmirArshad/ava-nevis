@@ -75,6 +75,19 @@ function createMinimalFs() {
   };
 }
 
+// Whisper requests can no longer be resolved for new work (H-1). Tests that
+// still drive the Whisper runner build the stored shape directly until H-3.
+function legacyWhisperRequest({ language = 'en', modelSize = 'small' } = {}) {
+  return {
+    schemaVersion: 1,
+    attemptId: require('node:crypto').randomUUID(),
+    engine: 'whisper',
+    language,
+    modelSize,
+    artifactRevision: null,
+  };
+}
+
 function createServiceHarness(overrides = {}) {
   const computeQueue = createParkableComputeQueue();
   let terminateCalls = 0;
@@ -141,6 +154,8 @@ function createServiceHarness(overrides = {}) {
     getActiveWallClockComputeJobs: () => activeWallClockJobs,
     waitForGpuRuntimeIdle: async () => {},
     hasInFlightGpuRuntimeAction: () => false,
+    // Whisper-runner and queue mechanics tests until H-3 removes Whisper.
+    allowLegacyWhisperJobsForTests: true,
     ...overrides,
   });
 
@@ -922,8 +937,15 @@ test('Parakeet repair admission holds promotion until an active transcription re
   assert.equal(result.status, 'ready');
 });
 
-test('Slice A: finalize rejects unsupported new selections before persistence', async () => {
-  for (const [input, code] of SLICE_A_REJECTIONS) {
+const H1_PARAKEET_LANGUAGE_REJECTIONS = [
+  { language: 'fa', modelSize: 'small' },
+  { language: ' JA ', modelSize: 'medium' },
+  { language: 'zh' },
+  { language: 'xx', modelSize: 'small' },
+];
+
+test('H-1: finalize without an engine refuses languages Parakeet v3 cannot transcribe before persistence', async () => {
+  for (const input of H1_PARAKEET_LANGUAGE_REJECTIONS) {
     const counts = { writes: 0, persists: 0 };
     const harness = createServiceHarness({
       fs: createCountingFs(counts),
@@ -937,16 +959,58 @@ test('Slice A: finalize rejects unsupported new selections before persistence', 
         audioPath: '/tmp/avanevis-test/recordings/a.opus',
         ...input,
       }),
-      (error) => error && error.code === code,
-      `finalize must reject ${JSON.stringify(input)} with ${code}`,
+      (error) => error && error.code === 'PARAKEET_UNSUPPORTED_LANGUAGE',
+      `finalize must refuse ${JSON.stringify(input)}`,
     );
-    assert.equal(counts.writes, 0, 'rejection must precede placeholder write');
-    assert.equal(counts.persists, 0, 'rejection must precede meeting persist');
-    assert.equal(harness.getQueueState().jobs.length, 0, 'rejection must not queue');
+    assert.equal(counts.writes, 0, 'refusal must precede placeholder write');
+    assert.equal(counts.persists, 0, 'refusal must precede meeting persist');
+    assert.equal(harness.getQueueState().jobs.length, 0, 'refusal must not queue');
   }
 });
 
-test('Slice A: finalize persists and enqueues a curated selection', async () => {
+test('H-1: an explicit Whisper selection is refused for new work', async () => {
+  const counts = { writes: 0, persists: 0 };
+  const harness = createServiceHarness({
+    fs: createCountingFs(counts),
+    addMeetingToHistory: async (meeting) => {
+      counts.persists += 1;
+      return { id: 'm1', audioPath: '/tmp/avanevis-test/recordings/a.opus', ...meeting };
+    },
+  });
+  await assert.rejects(
+    harness.service.finalizeRecordingTranscription({
+      audioPath: '/tmp/avanevis-test/recordings/a.opus',
+      transcriptionSelection: { engine: 'whisper', language: 'en', modelSize: 'small' },
+    }),
+    (error) => error && error.code === 'WHISPER_RETIRED',
+  );
+  assert.equal(counts.writes, 0);
+  assert.equal(counts.persists, 0);
+  assert.equal(harness.getQueueState().jobs.length, 0);
+});
+
+test('H-1: without the test seam no job or direct IPC can reach Whisper', async () => {
+  const harness = createServiceHarness({ allowLegacyWhisperJobsForTests: false });
+  assert.throws(
+    () => harness.service.admitMeetingTranscriptionJob({ meetingId: 'm1', request: legacyWhisperRequest() }),
+    (error) => error && error.code === 'WHISPER_RETIRED',
+  );
+  assert.throws(
+    () => harness.service.admitMeetingTranscriptionJob({ meetingId: 'm1', language: 'en', modelSize: 'small' }),
+    (error) => error && error.code === 'WHISPER_RETIRED',
+  );
+  const handlers = registerHandlers(harness);
+  for (const channel of ['transcribe-audio', 'transcribe-audio-with-speakers']) {
+    await assert.rejects(
+      handlers[channel]({}, { audioFile: '/tmp/a.opus', language: 'en', modelSize: 'small' }),
+      (error) => error && error.code === 'WHISPER_RETIRED',
+    );
+  }
+  assert.equal(harness.computeQueue.pendingCount, 0);
+  assert.equal(harness.getQueueState().jobs.length, 0);
+});
+
+test('H-1: finalize without an engine persists and enqueues a Parakeet v3 request', async () => {
   const counts = { writes: 0, persists: 0 };
   let persisted = null;
   const harness = createServiceHarness({
@@ -965,8 +1029,16 @@ test('Slice A: finalize persists and enqueues a curated selection', async () => 
   assert.equal(result.success, true);
   assert.equal(counts.writes, 1);
   assert.equal(counts.persists, 1);
-  assert.equal(persisted.language, 'en');
-  assert.equal(persisted.model, 'medium');
+  // H-1: no engine named means Parakeet v3 on the base adapter (no GPU runtime
+  // is set up in this harness); the Whisper model field is ignored.
+  const { PARAKEET_MODEL_ID, getBaseAdapterId } = require('../../src/main/transcription-engine-catalog');
+  assert.equal(persisted.language, 'auto');
+  assert.equal(persisted.model, PARAKEET_MODEL_ID);
+  assert.equal(persisted.transcriptionRequest.engine, 'parakeet');
+  const baseAdapterId = getBaseAdapterId({ platform: process.platform, arch: process.arch });
+  if (baseAdapterId) {
+    assert.equal(persisted.transcriptionRequest.adapterId, baseAdapterId);
+  }
   assert.equal(harness.getQueueState().jobs.length, 1);
   harness.computeQueue.rejectAll(new Error('test teardown'));
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1061,27 +1133,52 @@ async function settleAdmitted(harness, promise) {
   await assert.rejects(promise);
 }
 
-test('ordinary retry ignores caller settings and stages a new attempt with the saved engine selection', async () => {
+test('ordinary retry ignores caller settings; saved Parakeet is reused and saved Whisper becomes Parakeet v3', async () => {
   const savedWhisperRequest = {
     schemaVersion: 1,
     attemptId: '00000000-0000-4000-8000-000000000001',
     engine: 'whisper', language: 'fa', modelSize: 'tiny', artifactRevision: null,
   };
+  // H-1: a recording last transcribed by Whisper in a language Parakeet v3
+  // cannot transcribe is refused with a plain explanation and nothing staged.
   const whisperMeeting = { ...SLICE_A_LEGACY_MEETING, transcriptionRequest: savedWhisperRequest };
   const whisperHarness = createRetryHarness(whisperMeeting);
   const whisperHandlers = registerHandlers(whisperHarness);
-  const whisperRetry = whisperHandlers['retry-transcription'](
-    {}, { meetingId: whisperMeeting.id, language: 'fr', modelSize: 'small', engine: 'whisper' },
+  await assert.rejects(
+    whisperHandlers['retry-transcription'](
+      {}, { meetingId: whisperMeeting.id, language: 'fr', modelSize: 'small', engine: 'whisper' },
+    ),
+    (error) => error && error.code === 'PARAKEET_UNSUPPORTED_LANGUAGE',
   );
-  await settleAdmitted(whisperHarness, whisperRetry);
-  assert.equal(whisperHarness.stagedRequests.length, 1);
-  assert.equal(whisperHarness.stagedRequests[0].engine, 'whisper');
-  assert.equal(whisperHarness.stagedRequests[0].language, 'fa');
-  assert.equal(whisperHarness.stagedRequests[0].modelSize, 'tiny');
-  assert.notEqual(whisperHarness.stagedRequests[0].attemptId, savedWhisperRequest.attemptId);
+  assert.equal(whisperHarness.stagedRequests.length, 0);
+  assert.equal(whisperHarness.getQueueState().jobs.length, 0);
+  assert.equal(whisperMeeting.transcriptionRequest, savedWhisperRequest);
+
+  // A supported-language Whisper recording is re-transcribed with Parakeet v3
+  // on the base adapter. Caller settings are still ignored.
+  const germanWhisperRequest = { ...savedWhisperRequest, language: 'de', modelSize: 'small' };
+  const germanMeeting = {
+    ...SLICE_A_LEGACY_MEETING, language: 'de', model: 'small', transcriptionRequest: germanWhisperRequest,
+  };
+  const germanHarness = createRetryHarness(germanMeeting);
+  const germanHandlers = registerHandlers(germanHarness);
+  const germanRetry = germanHandlers['retry-transcription'](
+    {}, { meetingId: germanMeeting.id, language: 'fr', modelSize: 'small', engine: 'whisper' },
+  );
+  await settleAdmitted(germanHarness, germanRetry);
+  assert.equal(germanHarness.stagedRequests.length, 1);
+  assert.equal(germanHarness.stagedRequests[0].engine, 'parakeet');
+  assert.equal(germanHarness.stagedRequests[0].language, 'auto');
+  const { getBaseAdapterId } = require('../../src/main/transcription-engine-catalog');
+  const baseAdapterId = getBaseAdapterId({ platform: process.platform, arch: process.arch });
+  if (baseAdapterId) {
+    assert.equal(germanHarness.stagedRequests[0].adapterId, baseAdapterId);
+  }
+  assert.notEqual(germanHarness.stagedRequests[0].attemptId, savedWhisperRequest.attemptId);
+  assert.equal(germanMeeting.transcriptionRequest, germanWhisperRequest, 'stored Whisper metadata is not rewritten');
 
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const resolvedParakeet = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+  const resolvedParakeet = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
     platform: process.platform, arch: process.arch, osRelease: '24.0.0',
   });
   assert.equal(resolvedParakeet.ok, true);
@@ -1102,9 +1199,9 @@ test('ordinary retry ignores caller settings and stages a new attempt with the s
   assert.notEqual(parakeetHarness.stagedRequests[0].attemptId, savedParakeetRequest.attemptId);
 });
 
-test('explicit Whisper retry stages the requested Whisper selection without changing the saved engine preference', async () => {
+test('H-1: explicit Whisper retry is refused and the saved request is left unchanged', async () => {
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const resolvedParakeet = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+  const resolvedParakeet = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
     platform: process.platform, arch: process.arch, osRelease: '24.0.0',
   });
   assert.equal(resolvedParakeet.ok, true);
@@ -1116,24 +1213,22 @@ test('explicit Whisper retry stages the requested Whisper selection without chan
   const harness = createRetryHarness(meeting);
   const handlers = registerHandlers(harness);
 
-  const retry = handlers['retry-transcription']({}, {
-    meetingId: meeting.id,
-    transcriptionSelection: { engine: 'whisper', language: 'fr', modelSize: 'medium' },
-  });
-  await settleAdmitted(harness, retry);
-
-  assert.equal(harness.stagedRequests.length, 1);
-  assert.equal(harness.stagedRequests[0].engine, 'whisper');
-  assert.equal(harness.stagedRequests[0].language, 'fr');
-  assert.equal(harness.stagedRequests[0].modelSize, 'medium');
-  assert.notEqual(harness.stagedRequests[0].attemptId, savedParakeetRequest.attemptId);
+  await assert.rejects(
+    handlers['retry-transcription']({}, {
+      meetingId: meeting.id,
+      transcriptionSelection: { engine: 'whisper', language: 'fr', modelSize: 'medium' },
+    }),
+    (error) => error && error.code === 'WHISPER_RETIRED',
+  );
+  assert.equal(harness.stagedRequests.length, 0);
+  assert.equal(harness.getQueueState().jobs.length, 0);
   assert.equal(meeting.transcriptionRequest.engine, 'parakeet');
   assert.equal(meeting.transcriptionRequest.attemptId, savedParakeetRequest.attemptId);
 });
 
 test('queued Parakeet request is snapshotted before waiting for the compute queue', async () => {
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const resolved = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+  const resolved = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
     platform: process.platform, arch: process.arch, osRelease: '24.0.0',
   });
   assert.equal(resolved.ok, true);
@@ -1187,7 +1282,7 @@ test('queued Parakeet request is snapshotted before waiting for the compute queu
 
 test('user cancel of an active Parakeet job records Cancelled by user and clears the cancel flag', async () => {
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const resolved = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+  const resolved = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
     platform: process.platform, arch: process.arch, osRelease: '24.0.0',
   });
   assert.equal(resolved.ok, true);
@@ -1246,7 +1341,7 @@ test('user cancel of an active Parakeet job records Cancelled by user and clears
   await Promise.allSettled([retry]);
 });
 
-test('Slice A: resume keeps legacy rows, canonicalizes, and reports skipped', async () => {
+test('H-1: resume replaces legacy Whisper rows with Parakeet v3 and skips unsupported languages', async () => {
   const meetings = [
     { id: 'legacy-fa-tiny', transcriptionStatus: 'pending', language: 'fa', model: 'tiny', title: 'A' },
     { id: 'legacy-padded', transcriptionStatus: 'pending', language: ' FA ', model: ' TINY ', title: 'B' },
@@ -1263,16 +1358,24 @@ test('Slice A: resume keeps legacy rows, canonicalizes, and reports skipped', as
     }),
   });
   const result = await harness.service.resumePendingTranscriptions();
+  // H-1: pending rows without a Parakeet request resume as Parakeet v3; rows in
+  // a language Parakeet cannot transcribe are skipped with a plain code.
   assert.deepEqual([...result.meetingIds].sort(), [
-    'legacy-fa-tiny',
     'legacy-large',
     'legacy-large-v3',
-    'legacy-padded',
   ]);
-  assert.equal(result.enqueuedCount, 4);
-  assert.equal(result.skipped.length, 1);
-  assert.equal(result.skipped[0].meetingId, 'unknown-row');
-  assert.ok(result.skipped[0].code === 'UNSUPPORTED_LANGUAGE' || result.skipped[0].code === 'UNSUPPORTED_MODEL');
+  assert.equal(result.enqueuedCount, 2);
+  assert.deepEqual(result.skipped.map((entry) => entry.meetingId).sort(), [
+    'legacy-fa-tiny',
+    'legacy-padded',
+    'unknown-row',
+  ]);
+  for (const entry of result.skipped) {
+    assert.equal(entry.code, 'PARAKEET_UNSUPPORTED_LANGUAGE');
+  }
+  for (const job of harness.getQueueState().jobs) {
+    assert.ok(job.meetingId.startsWith('legacy-large'));
+  }
   harness.computeQueue.rejectAll(new Error('test teardown'));
   await new Promise((resolve) => setTimeout(resolve, 20));
 });
@@ -1280,7 +1383,7 @@ test('Slice A: resume keeps legacy rows, canonicalizes, and reports skipped', as
 test('resume queues the exact saved Parakeet identity in an immutable request', async () => {
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
   const { getAdapterSpec } = require('../../src/main/transcription-engine-catalog');
-  const resolved = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+  const resolved = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
     platform: process.platform, arch: process.arch, osRelease: '24.0.0',
   });
   assert.equal(resolved.ok, true);
@@ -1451,7 +1554,7 @@ test('Large v3 admission and ordinary/guided environments forbid implicit downlo
 test('Parakeet finalization queues its saved request and commits a candidate through the compute queue', async () => {
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
   const { getAdapterSpec } = require('../../src/main/transcription-engine-catalog');
-  const requested = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+  const requested = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
     platform: process.platform, arch: process.arch, osRelease: os.release(),
   });
   assert.equal(requested.ok, true);
@@ -1499,7 +1602,7 @@ test('Parakeet finalization queues its saved request and commits a candidate thr
     },
   });
   const result = await harness.service.finalizeRecordingTranscription({
-    audioPath, transcriptionSelection: { engine: 'parakeet', language: 'en' },
+    audioPath, transcriptionSelection: { engine: 'parakeet', language: 'en', adapterId: request.adapterId },
   });
   assert.equal(result.enqueued, true);
   assert.equal(pending.transcriptionRequest.engine, 'parakeet');
@@ -1511,7 +1614,7 @@ test('Parakeet finalization queues its saved request and commits a candidate thr
 
 test('missing Parakeet runtime fails the saved attempt before any CPU or Whisper child', async () => {
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+  const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
     platform: process.platform, arch: process.arch, osRelease: os.release(),
   }).request;
   const spawns = [];
@@ -1547,7 +1650,7 @@ test('missing Parakeet runtime fails the saved attempt before any CPU or Whisper
 
 test('Parakeet re-admission fails closed when its live GPU disappears', async () => {
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+  const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
     platform: process.platform, arch: process.arch, osRelease: '24.0.0',
   }).request;
   const meeting = {
@@ -1588,7 +1691,7 @@ test('Parakeet re-admission fails closed when its live GPU disappears', async ()
 test('delete during Parakeet result commit cannot publish a Ready queue row', async () => {
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
   const { getAdapterSpec } = require('../../src/main/transcription-engine-catalog');
-  const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+  const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
     platform: process.platform, arch: process.arch, osRelease: '24.0.0',
   }).request;
   const spec = getAdapterSpec(request.adapterId);
@@ -1648,9 +1751,7 @@ test('delete during Parakeet result commit cannot publish a Ready queue row', as
 
 test('request-based Whisper jobs commit a candidate and retain the prior transcript on failure', async () => {
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const request = resolveTranscriptionRequest({ engine: 'whisper', language: 'en', modelSize: 'small' }, {
-    platform: process.platform, arch: process.arch,
-  }).request;
+  const request = legacyWhisperRequest();
 
   async function runAttempt(candidateMarkdown) {
     const files = new Map([
@@ -1747,7 +1848,7 @@ test('request-based Whisper jobs commit a candidate and retain the prior transcr
 test('a failed Parakeet allocation attempt persists actionable retry guidance without committing output', async () => {
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
   const { buildParakeetProcessError } = require('../../src/main/parakeet-runtime');
-  const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+  const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
     platform: process.platform, arch: process.arch, osRelease: '24.0.0',
   }).request;
   const meeting = { id: 'allocation-failure', audioPath: '/tmp/avanevis-test/recordings/source.opus',
@@ -1785,7 +1886,7 @@ for (const guided of [false, true]) {
       const crypto = require('node:crypto');
       const setup = require('../../src/main/parakeet-setup');
       const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-      const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+      const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
         platform: process.platform, arch: process.arch, osRelease: '24.0.0',
       }).request;
       const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-integrity-'));
@@ -1841,7 +1942,7 @@ for (const guided of [false, true]) {
 test('successful guided Parakeet retry binds its replacement speaker text to committed Markdown', async () => {
   const crypto = require('node:crypto');
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+  const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
     platform: process.platform, arch: process.arch, osRelease: '24.0.0',
   }).request;
   const meeting = { id: 'guided-binding', audioPath: '/tmp/avanevis-test/recordings/a.opus',
@@ -1892,9 +1993,7 @@ test('runMeetingTranscriptionJob writes captionsCandidatePath and passes it to c
   const fs = require('node:fs');
   const crypto = require('node:crypto');
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const request = resolveTranscriptionRequest({ engine: 'whisper', language: 'en', modelSize: 'small' }, {
-    platform: process.platform, arch: process.arch,
-  }).request;
+  const request = legacyWhisperRequest();
 
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-captions-commit-'));
   const recordingsDir = path.join(rootDir, 'recordings');
@@ -1986,9 +2085,7 @@ test('runMeetingTranscriptionJob writes captionsCandidatePath and passes it to c
 test('runMeetingTranscriptionJob cleans up attempt captions candidate when commit fails', async (t) => {
   const fs = require('node:fs');
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const request = resolveTranscriptionRequest({ engine: 'whisper', language: 'en', modelSize: 'small' }, {
-    platform: process.platform, arch: process.arch,
-  }).request;
+  const request = legacyWhisperRequest();
 
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-captions-cleanup-'));
   const recordingsDir = path.join(rootDir, 'recordings');
@@ -2073,9 +2170,7 @@ test('runMeetingTranscriptionJob cleans up attempt captions candidate when commi
 test('cancelled guided transcription does not resurrect removed queue job or spawn fallback', async () => {
   const fs = require('node:fs');
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const request = resolveTranscriptionRequest({ engine: 'whisper', language: 'en', modelSize: 'small' }, {
-    platform: process.platform, arch: process.arch,
-  }).request;
+  const request = legacyWhisperRequest();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-guided-cancel-'));
   const audioFile = path.join(tmpDir, 'meeting.opus');
   const transcriptPath = path.join(tmpDir, 'meeting.md');
@@ -2271,9 +2366,7 @@ test('missing Whisper cache during guided transcription classifies WHISPER_MODEL
     const audioFile = path.join(tmpDir, 'meeting.opus');
     const transcriptPath = path.join(tmpDir, 'meeting.md');
     fs.writeFileSync(audioFile, 'audio');
-    const request = resolveTranscriptionRequest({ engine: 'whisper', language: 'en', modelSize: 'small' }, {
-      platform: process.platform, arch: process.arch,
-    }).request;
+    const request = legacyWhisperRequest();
     const meeting = {
       id: 'meeting_guided_missing',
       audioPath: audioFile,
