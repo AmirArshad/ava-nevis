@@ -2,9 +2,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
-test('sidebar opens History and the import dialog restores focus to its opener', { timeout: 60000 }, async () => {
-  const args = [path.join(__dirname, 'import-renderer-fixture.js')];
+test('sidebar opens History and the import dialog restores focus to its opener', { timeout: 60000 }, async (t) => {
+  // A throwaway profile: never the default Electron user data folder.
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-import-renderer-'));
+  t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
+  const args = [path.join(__dirname, 'import-renderer-fixture.js'), `--user-data-dir=${userDataDir}`];
   if (process.platform === 'linux') args.unshift('--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu');
   const env = { ...process.env, ELECTRON_DISABLE_SANDBOX: '1' }; delete env.ELECTRON_RUN_AS_NODE;
   const output = await new Promise((resolve, reject) => {

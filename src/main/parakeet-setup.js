@@ -623,6 +623,7 @@ function getStatus({
   expectedPythonVersion = null,
   distributionMode = null,
   resourcesPath = process.resourcesPath,
+  includeStorage = true,
 } = {}) {
   const target = resolveTarget({
     userDataDir,
@@ -667,7 +668,8 @@ function getStatus({
     executionPrecision: target.executionPrecision || catalog.EXECUTION_PRECISION,
     modelId: target.modelId || catalog.PARAKEET_MODEL_ID,
     availableAdapters,
-    storageBytes: measureParakeetStorageBytes(userDataDir, fsModule),
+    // Skipped for adapter selection, which only reads the status field.
+    ...(includeStorage === false ? {} : { storageBytes: measureParakeetStorageBytes(userDataDir, fsModule) }),
     ...legacyFields,
   };
   const expectedPythonAbi = pythonVersionToAbiTag(
@@ -837,6 +839,7 @@ function resolveDefaultParakeetAdapterId(options = {}) {
           osRelease: options.osRelease,
           fsModule: options.fsModule || fs,
           adapterId: candidate.adapterId,
+          includeStorage: false,
           distributionMode: options.distributionMode,
           resourcesPath: options.resourcesPath === undefined ? process.resourcesPath : options.resourcesPath,
         });
