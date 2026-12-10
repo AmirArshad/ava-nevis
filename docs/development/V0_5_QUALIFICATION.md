@@ -180,6 +180,27 @@ All smokes ran in isolated `/tmp/avanevis-linux-smoke-*` directories (cleaned up
   - `src/ai-addon-state.js` & `src/ai-addon/manifest-store.js`: `SUMMARY_RUNTIME_CUDA13_ARTIFACTS['linux-x64']` (`llama-cpp-b13023-linux-x64-cuda-13.5`) is pinned and audited by `validateSummaryRuntimeArtifact`, and `getSummaryRuntimeArtifactForPlatform` supports `options.cudaMajor === 13`, but no production caller passes `{ cudaMajor: 13 }` yet, so Linux remains on `b13023RuntimeArtifacts['linux-x64']` (`cuda-12.8`).
 - **v0.5.0 takeaway:** Linux Whisper (`ctranslate2 4.9.2`), Parakeet (`onnxruntime-gpu 1.23.2`), Speakrs admission, and default `llama.cpp b13023` stay pinned to managed CUDA 12 (`linux-x64-cuda12` + `cuda-12.8`) for `v0.5.0`; `b13023` CUDA `13.5` (`cudart-13.5` and host `/opt/cuda/lib64`) is empirically verified for future Linux CUDA 13 opt-in.
 
+### 5. Electron `46.0.0-beta.2` Pin Refresh (`2026-12-10`)
+
+- **Slice / base:** L-1 (plan Section 10) on `release/0.5.0` at `6075b52`; same CachyOS x86_64 host (Hyprland/Wayland session, a Secret Service provider reachable over the session D-Bus).
+- **Pin:** `electron` `46.0.0-beta.1` → `46.0.0-beta.2` (exact). `npm view electron versions` listed `46.0.0-beta.2` as the newest Electron 46 release, with no `46.0.0` stable (`latest` dist-tag `45.7.0`). Runtime reports Electron `46.0.0-beta.2`, Chromium `160.0.8195.11`, Node `26.14.0`. Only the `electron` entries changed in `package-lock.json` (version, tarball URL, integrity).
+- **`electron-builder`:** `26.18.0` remains the newest stable (only `27.0.0-alpha.*` is newer); left unchanged. The full `npm audit` still reports `10` moderate dev-only advisories through `glob`, and the only offered fix is a downgrade to `electron-builder 25.1.8`.
+- `npm ci`: **PASS** (`exit=0`). `npm audit --omit=dev`: **PASS** (`exit=0`, `0` vulnerabilities).
+- `WAYLAND_DISPLAY= npm run test:all`: **PASS** (`exit=0`)
+  - `test:syntax`: `95` JavaScript files checked under `src/`.
+  - `test:js`: `1,614` tests (`1,611 passed, 0 failed, 0 cancelled, 3 skipped`).
+  - `test:python`: `1,029 passed, 3 skipped` (`41.23s`).
+  - `test:python-syntax`: recursive check under `backend/` clean.
+- **Linux `safeStorage` on the new pin (dev runs, disposable scratch profiles, real app profile untouched):**
+  - `AVANEVIS_SAFESTORAGE_SMOKE=1 electron . --user-data-dir=<scratch>`: **PASS** (`exit=0`). Backend `gnome_libsecret`, `encryptionAvailable: true`, `isBasicText: false`, `v11`/`v12`-gated round-trip `true`, `ok: true`, legal notices readable, and Speakrs plus Summaries & Chat reported unsupported without a managed CUDA runtime.
+  - `tests/fixtures/electron/token-migration-smoke.js` in `async-roundtrip` mode:
+    - `--password-store=gnome-libsecret`: backend `gnome_libsecret`, ciphertext prefix `v11`, `protectedByAppPolicy: true`, round-trip `true`, `shouldReEncrypt: false`.
+    - `--password-store=basic`: backend `basic_text`, prefix `v10`, `protectedByAppPolicy: false` (rejected as expected).
+    - `gnome-libsecret` with an unreachable D-Bus session bus: backend label still `gnome_libsecret` and async availability `true`, but prefix `v10` (fixed-key fallback), `protectedByAppPolicy: false` (rejected as expected).
+  - The `v11` (desktop keyring) / `v12` (Secret portal) / `v10` (fixed key) mapping from `46.0.0-beta.1` still holds. The pinned-version gates in `src/ai-addon-token-store.js` and `src/main-process/linux-electron-bootstrap.js` now name `46.0.0-beta.2`. The legacy Electron 45 → 46 upgrade/downgrade path in `scripts/run-electron-token-migration-smoke.js` was not rerun, because it needs a separate Electron 45 binary. The `v12` Secret-portal path was not exercised on this host.
+- **Legal:** No legal or SBOM input names the Electron version (`legal:sbom` covers only Python pins), so `legal:sbom` / `legal:release-assets` were not rerun.
+- **Still open:** Move to `46.0.0` stable when it ships and repeat this check. The packaged AppImage `safeStorage` prefix check belongs to L-4.
+
 ## macOS Apple Silicon Parakeet v3 Qualification (`2026-12-09`)
 
 - **Branch / scope:** `feat/v0.5.0-parakeet-v3` (Workstream A, Decisions A1 & A2: `parakeet-tdt-0.6b-v3` replacing v2 for new installs, `parakeet-mlx 0.8.0` on Apple Silicon Metal, plus new ONNX `int8` `670.6 MB` CPU adapter for Windows/Linux x64).
