@@ -13,6 +13,7 @@ const {
   assertAppImageUsesStaticRuntime,
   assertDebControl,
   assertLinuxPackagedLayout,
+  assertLinuxPackagedRuntimeIsolation,
   assertNotForbiddenPackagedPath,
   assertPacmanPkginfo,
   findLinuxArtifact,
@@ -30,6 +31,11 @@ const CI_WORKFLOW = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.
 const RELEASE_WORKFLOW = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'build-release.yml'), 'utf8');
 const PREPARE_RESOURCES_SOURCE = fs.readFileSync(path.join(ROOT, 'build', 'prepare-resources.js'), 'utf8');
 const { writeSpeakrsLinuxElfFixture } = require('./speakrs-linux-elf-fixture');
+const {
+  STRIPPED_PYTHON_SECTIONS,
+  UNSTRIPPED_PYTHON_SECTIONS,
+  writeElfWithSections,
+} = require('./elf-sections-fixture');
 
 function writeFile(filePath, contents = 'ok') {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -70,6 +76,8 @@ function writeRequiredLegalBundle(root) {
 
 function makeLinuxResourcesFixture(root) {
   writeFile(path.join(root, 'python', 'bin', 'python3'), '#!/bin/sh\n');
+  writeElfWithSections(path.join(root, 'python', 'bin', 'python3.13'), STRIPPED_PYTHON_SECTIONS);
+  writeElfWithSections(path.join(root, 'python', 'lib', 'libpython3.13.so.1.0'), STRIPPED_PYTHON_SECTIONS);
   writeFile(path.join(root, 'ffmpeg', 'ffmpeg'), '#!/bin/sh\n');
   writeFile(path.join(root, 'backend', 'audio', 'linux_recorder.py'), 'pass\n');
   writeFile(path.join(root, 'backend', 'transcription', 'faster_whisper_transcriber.py'), 'pass\n');
@@ -255,6 +263,82 @@ test('assertLinuxPackagedLayout requires Speakrs CLI and rejects deferred add-on
 
     writeFile(path.join(resourcesRoot, 'python', 'bin', 'pip3'), '#!/bin/sh\n');
     assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /must not bundle pip/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('assertLinuxPackagedLayout enforces Linux Python build-time trims', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-trims-'));
+  try {
+    const resourcesRoot = path.join(tempDir, 'resources');
+    makeLinuxResourcesFixture(resourcesRoot);
+    const pythonDir = path.join(resourcesRoot, 'python');
+    const sitePackages = path.join(pythonDir, 'lib', 'python3.13', 'site-packages');
+    assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot));
+
+    const stdlib = path.join(pythonDir, 'lib', 'python3.13');
+    // [file to reintroduce, path to remove afterwards, expected failure]
+    const reintroduced = [
+      [path.join(stdlib, '__pycache__', 'os.cpython-313.pyc'), path.join(stdlib, '__pycache__'), /__pycache__ bytecode still present/],
+      [path.join(resourcesRoot, 'backend', 'audio', '__pycache__', 'x.pyc'), path.join(resourcesRoot, 'backend', 'audio', '__pycache__'), /__pycache__ bytecode still present: backend\/audio\/__pycache__/],
+      [path.join(sitePackages, 'numpy', '_core', 'tests', 'test_api.py'), path.join(sitePackages, 'numpy'), /test suites \(tests\/\) still present/],
+      [path.join(sitePackages, 'setuptools', '__init__.py'), path.join(sitePackages, 'setuptools'), /setuptools .* still present/],
+      [path.join(sitePackages, 'distutils-precedence.pth'), path.join(sitePackages, 'distutils-precedence.pth'), /setuptools .* still present/],
+      [path.join(stdlib, 'tkinter', '__init__.py'), path.join(stdlib, 'tkinter'), /stdlib Tk GUI.* still present/],
+      [path.join(stdlib, 'idlelib', 'idle.py'), path.join(stdlib, 'idlelib'), /stdlib Tk GUI.* still present/],
+      [path.join(pythonDir, 'lib', 'libtcl9tk9.0.so'), path.join(pythonDir, 'lib', 'libtcl9tk9.0.so'), /Tcl\/Tk .* still present/],
+      [path.join(pythonDir, 'include', 'python3.13', 'Python.h'), path.join(pythonDir, 'include'), /C headers still present/],
+      [path.join(pythonDir, 'share', 'terminfo', 'x', 'xterm'), path.join(pythonDir, 'share'), /terminfo .* still present/],
+    ];
+    for (const [filePath, cleanupPath, expected] of reintroduced) {
+      writeFile(filePath, 'x');
+      assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), expected, filePath);
+      fs.rmSync(cleanupPath, { recursive: true, force: true });
+      assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot), filePath);
+    }
+
+    const libpython = path.join(pythonDir, 'lib', 'libpython3.13.so.1.0');
+    writeElfWithSections(libpython, UNSTRIPPED_PYTHON_SECTIONS);
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /libpython3\.13\.so\.1\.0 still carries debug sections/);
+    writeElfWithSections(libpython, ['.dynsym', '.text']);
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /missing required \.symtab section/);
+    writeElfWithSections(libpython, STRIPPED_PYTHON_SECTIONS);
+    fs.rmSync(path.join(pythonDir, 'bin', 'python3.13'));
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /missing bin\/python3\.13/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('packaged isolation probe disables bytecode writes and rejects bytecode it wrote', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-probe-bytecode-'));
+  try {
+    const resourcesRoot = path.join(tempDir, 'resources');
+    makeLinuxResourcesFixture(resourcesRoot);
+    const calls = [];
+    const okProbe = (command, args, options) => {
+      calls.push({ command, args, options });
+      if (command.endsWith('ffmpeg')) {
+        return { status: 0, stdout: 'ffmpeg version n8\n', stderr: '' };
+      }
+      return { status: 0, stdout: `${path.join(resourcesRoot, 'python', 'bin', 'python3')}\n`, stderr: '' };
+    };
+    assertLinuxPackagedRuntimeIsolation(resourcesRoot, { spawnSyncFn: okProbe });
+    const pythonCall = calls.find((call) => call.command.endsWith('python3'));
+    assert.equal(pythonCall.options.env.PYTHONDONTWRITEBYTECODE, '1');
+    assert.match(pythonCall.args[1], /PYTHONDONTWRITEBYTECODE/);
+
+    const writingProbe = (command, args, options) => {
+      if (!command.endsWith('ffmpeg')) {
+        writeFile(path.join(resourcesRoot, 'backend', 'audio', '__pycache__', 'linux_recorder.cpython-313.pyc'), 'pyc');
+      }
+      return okProbe(command, args, options);
+    };
+    assert.throws(
+      () => assertLinuxPackagedRuntimeIsolation(resourcesRoot, { spawnSyncFn: writingProbe }),
+      /wrote bytecode into the package: backend\/audio\/__pycache__/,
+    );
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

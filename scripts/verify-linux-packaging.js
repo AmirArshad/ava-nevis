@@ -22,6 +22,7 @@ const {
 const {
   getSpeakrsSetupTimeArtifactBasenames,
 } = require('../src/ai-addon/speakrs-pack-spec');
+const { findLinuxPythonTrimViolations } = require('../build/linux-python-trim');
 
 const REPO_ROOT = path.join(__dirname, '..');
 const DEFAULT_UNPACKED = path.join(REPO_ROOT, 'dist', 'linux-unpacked');
@@ -206,6 +207,50 @@ function assertExecutableFile(filePath, label) {
   }
 }
 
+function findPackagedBytecodeDirectories(resourcesRoot) {
+  const found = [];
+  for (const top of ['python', 'backend']) {
+    const stack = [path.join(resourcesRoot, top)];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (!fs.existsSync(current)) {
+        continue;
+      }
+      for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+        if (!entry.isDirectory()) {
+          continue;
+        }
+        const fullPath = path.join(current, entry.name);
+        if (entry.name === '__pycache__') {
+          found.push(path.relative(resourcesRoot, fullPath).replace(/\\/g, '/'));
+        } else {
+          stack.push(fullPath);
+        }
+      }
+    }
+  }
+  return found.sort();
+}
+
+/**
+ * Workstream E build-time trims must hold in every packaged layout: stripped
+ * debug info (symbol tables kept), no bytecode, no site-packages tests/, no
+ * setuptools, and no unused stdlib GUI/dev trees.
+ */
+function assertLinuxPackagedPythonTrims(resourcesRoot) {
+  const violations = findLinuxPythonTrimViolations(path.join(resourcesRoot, 'python'));
+  for (const rel of findPackagedBytecodeDirectories(resourcesRoot)) {
+    if (!rel.startsWith('python/')) {
+      violations.push(`__pycache__ bytecode still present: ${rel}`);
+    }
+  }
+  if (violations.length > 0) {
+    const preview = violations.slice(0, 10).join('; ');
+    const more = violations.length > 10 ? ` (+${violations.length - 10} more)` : '';
+    fail(`Linux package Python trims do not hold (${violations.length}): ${preview}${more}`);
+  }
+}
+
 function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true } = {}) {
   if (!resourcesRoot || !fs.existsSync(resourcesRoot)) {
     fail(`Linux resources root is missing: ${resourcesRoot}`);
@@ -282,6 +327,8 @@ function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true }
     assertNotForbiddenPackagedPath(rel);
   }
 
+  assertLinuxPackagedPythonTrims(resourcesRoot);
+
   return {
     pythonPath,
     ffmpegPath,
@@ -300,6 +347,7 @@ function assertLinuxPackagedRuntimeIsolation(resourcesRoot, { env = {}, spawnSyn
       'assert sys.version_info[:3] >= (3, 13, 18), sys.version',
       'assert os.environ.get("AVANEVIS_PACKAGED") == "1"',
       'assert os.environ.get("PYTHONNOUSERSITE") == "1"',
+      'assert os.environ.get("PYTHONDONTWRITEBYTECODE") == "1" and sys.dont_write_bytecode',
       'assert "PYTHONHOME" not in os.environ',
       'assert "PYTHONUSERBASE" not in os.environ',
       'backend = os.environ["PYTHONPATH"].split(os.pathsep)[0]',
@@ -314,6 +362,8 @@ function assertLinuxPackagedRuntimeIsolation(resourcesRoot, { env = {}, spawnSyn
         HOME: env.HOME || os.tmpdir(),
         AVANEVIS_PACKAGED: '1',
         PYTHONNOUSERSITE: '1',
+        // Matches packaged buildPythonEnv(); the probe must not write bytecode into the package.
+        PYTHONDONTWRITEBYTECODE: '1',
         PYTHONPATH: layout.backendPath,
         // Hostile extra must not be inherited by the isolation contract; the
         // verifier itself sets only the bundled backend path.
@@ -332,6 +382,10 @@ function assertLinuxPackagedRuntimeIsolation(resourcesRoot, { env = {}, spawnSyn
     if (resolvedPython !== path.resolve(layout.pythonPath)
         && !resolvedPython.startsWith(expectedRoot + path.sep)) {
       fail(`Bundled Python resolved outside packaged resources: ${printed}`);
+    }
+    const writtenBytecode = findPackagedBytecodeDirectories(resourcesRoot);
+    if (writtenBytecode.length > 0) {
+      fail(`Bundled Python wrote bytecode into the package: ${writtenBytecode.slice(0, 5).join(', ')}`);
     }
 
     const ffmpegResult = spawnSyncFn(layout.ffmpegPath, ['-version'], {
@@ -873,6 +927,7 @@ module.exports = {
   assertAppImageUsesStaticRuntime,
   assertDebControl,
   assertLinuxPackagedLayout,
+  assertLinuxPackagedPythonTrims,
   assertLinuxPackagedRuntimeIsolation,
   assertLinuxUpdateMetadata,
   assertNotForbiddenPackagedPath,

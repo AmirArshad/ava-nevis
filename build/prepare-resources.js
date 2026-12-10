@@ -57,6 +57,8 @@ const {
   SPEAKRS_PACKAGED_INTEGRITY_MANIFEST_NAME,
   SPEAKRS_VALIDATE_WAV_NAME,
 } = require('../src/ai-addon/speakrs-cli-integrity');
+const { trimLinuxPackagedPython } = require('./linux-python-trim');
+const LINUX_PYTHON_TRIM_SOURCE = path.join(__dirname, 'linux-python-trim.js');
 
 const SPEAKRS_CLI_DIR = path.join(REPO_ROOT, 'native', 'speakrs-cli');
 const SPEAKRS_VALIDATE_WAV_SOURCE = path.join(REPO_ROOT, 'tests', 'fixtures', SPEAKRS_VALIDATE_WAV_NAME);
@@ -331,6 +333,11 @@ function buildResourceManifest() {
       speakrsValidateWav: fs.existsSync(SPEAKRS_VALIDATE_WAV_SOURCE)
         ? hashFileContent(SPEAKRS_VALIDATE_WAV_SOURCE)
         : '',
+      // Linux-only so other platforms keep their prepared resources; a trim
+      // policy change re-stages Python so relaxed prunes come back.
+      ...(process.platform === 'linux'
+        ? { linuxPythonTrim: hashString(readTextOrEmpty(LINUX_PYTHON_TRIM_SOURCE)) }
+        : {}),
     },
   };
 }
@@ -636,6 +643,22 @@ function prunePackagedPip(pythonDir = PYTHON_DIR, { platform = process.platform,
     }
   }
   return removed;
+}
+
+function applyLinuxPythonTrims(pythonDir = PYTHON_DIR) {
+  console.log('Trimming Linux packaged Python (debug info, bytecode, tests, build/GUI dead weight)...');
+  const { strip, prune } = trimLinuxPackagedPython(pythonDir);
+  for (const result of strip) {
+    console.log(result.stripped
+      ? `  → strip --strip-debug ${result.path}: ${result.beforeBytes} → ${result.afterBytes} bytes`
+      : `  → ${result.path} already carries no debug sections (${result.afterBytes} bytes)`);
+  }
+  for (const category of prune) {
+    if (category.removed.length > 0) {
+      console.log(`  → Removed ${category.label}: ${category.removed.length} paths, ${category.bytes} bytes`);
+    }
+  }
+  console.log('✓ Linux packaged Python trims applied\n');
 }
 
 function getMacOSPythonRuntimeRemovablePackages() {
@@ -1603,6 +1626,12 @@ async function prepareResources() {
     pruneMacOSPythonRuntimeDevelopmentFiles(path.join(PYTHON_DIR, 'lib', 'python3.13', 'site-packages'));
   }
 
+  if (IS_LINUX) {
+    // Runs for fresh and already-prepared trees: idempotent, and it upgrades a
+    // stale pre-trim tree. No later prepare step runs the bundled Python.
+    applyLinuxPythonTrims();
+  }
+
   // Prepare ffmpeg
   if (existing.ffmpegExists) {
     console.log('✓ ffmpeg already prepared\n');
@@ -1748,6 +1777,7 @@ if (require.main === module) {
 module.exports = {
   MACHO_CPU_TYPE_ARM64,
   WINDOWS_PE_MACHINE_AMD64,
+  applyLinuxPythonTrims,
   assertSpeakrsCliArchitecture,
   assertStagedSpeakrsCli,
   assertStagedSpeakrsValidateWav,
