@@ -301,4 +301,77 @@ Recorded on `feat/v0.5.0-macos-qualification` (`47cc0d5`) against the packaged a
 | `pass` | `0.007 s` | `0.005 s` | `−2 ms` |
 
 - **Bytecode use (`python -v`, 10-module import set):** `2` → `284` modules loaded from `.pyc`, `248` → `0` "bytecode is stale" messages, `282` → `0` source compiles.
-- **Not measured here:** Windows and macOS packaged bytecode staleness, AppImage/`pacman`/`deb` payloads, and app cold start or transcription RTF (all deferred: Windows/macOS to their host sessions, the rest to `L-4`).
+- **Not measured here:** Windows and macOS packaged bytecode staleness, AppImage/`pacman`/`deb` payloads, and app cold start or transcription RTF (all deferred: Windows/macOS to their host sessions, the rest to `L-4`; the `L-4` results are in §11).
+
+---
+
+## 11. Linux Post-Trim Rerun — `L-4` Integration Checkpoint (2026-12-10)
+
+- **Build under test:** `dist/linux-unpacked/` from one `npm run build:linux` on `release/0.5.0` at `fbd352e`: AvaNevis `0.4.1`, Electron `46.0.0-beta.2`, python-build-standalone `3.13.18+20261208`, `ctranslate2==4.9.2`, `faster-whisper==1.2.1`, the `L-2` Linux Python trims and the `L-2b` unchecked-hash bytecode.
+- **Method:** identical to Sections 1–6: `node scripts/benchmarks/v0_5_performance_baseline.js --output-dir <tmp outside git> --trials 3 --suite all --hf-source <cached models--Systran--faster-whisper-small> --cuda-wheelhouse <existing verified CUDA 12 wheelhouse>`. The same Whisper `small` snapshot (`536b066`), the same pinned CUDA 12 wheels (`13/13` libraries verified), the same generated `5m`/`15m` fixtures (same SHA-256s as §2.3), and isolated per-trial profiles. Nothing was downloaded. The wheelhouse and HF cache were only read, and the output directory was deleted afterwards. One model process ran at a time. Host as in §2.1: Node `v26.15.0` (was `v26.14.0`), `powersave` governor, page cache not dropped.
+- **What changed since the baseline (`70f9dea`):** Electron `46.0.0-alpha.15` → `46.0.0-beta.2`, python-build-standalone `20261201` → `20261208` with new requirement pins (same `ctranslate2`/`faster-whisper` versions), the `L-2` trims and `L-2b` bytecode, plus the app changes merged in between. Deltas below are therefore not attributable to any single change unless stated.
+
+### 11.1 Headline Comparison (Median `[Min–Max]`)
+
+| Metric | Baseline (`70f9dea`, 2026-12-07) | `L-4` (`fbd352e`) | Read |
+|---|---:|---:|---|
+| Cold start `renderer_interactive_ms` | `347.2` `[341.8–348.3]` | **`317.4`** `[305.6–409.5]` | Lower median, but trial 1 (`409.5`) is above the whole baseline range; not distinguishable from noise with `3` trials |
+| `5m` CPU `int8` wall RTF | `0.395` `[0.388–0.397]` | **`0.358`** `[0.354–0.368]` | Ranges do not overlap; ~`9%` faster, almost all in native decode (see 11.3) |
+| `15m` CPU `int8` wall RTF | `0.429` `[0.362–0.450]` | **`0.393`** `[0.369–0.395]` | Within the baseline's wide range; not distinguishable from noise |
+| `5m` CUDA 12 `float16` wall RTF | `0.085` `[0.085–0.087]` | **`0.080`** `[0.079–0.082]` | Ranges do not overlap; `~5` ms per second of audio |
+| `15m` CUDA 12 `float16` wall RTF | `0.081` `[0.080–0.084]` | **`0.086`** `[0.086–0.088]` | Ranges do not overlap, in the opposite direction (slower) |
+
+**Reading.** Cold start and both `15m` RTFs are inside run-to-run noise. The `5m` CPU/CUDA improvement and the `15m` CUDA regression are small, point in opposite directions, and sit almost entirely in `decode_ms` (native CTranslate2 work that Python bytecode does not touch). This host runs the `powersave` governor without dropped caches. None of these RTF changes is attributed to the trims or bytecode. The one change with direct supporting evidence is `model_load_ms` (11.3), which includes importing `faster_whisper`/`ctranslate2`.
+
+### 11.2 Metric 1 — Packaged Cold Start (`3` Trials)
+
+| Metric | Baseline median `[range]` | `L-4` median `[range]` | `L-4` raw trials |
+|---|---:|---:|---|
+| `devtools_ready_ms` | `119.7` `[114.1–132.5]` | `119.2` `[117.0–187.8]` | `187.8`, `119.2`, `117.0` |
+| `renderer_interactive_ms` | `347.2` `[341.8–348.3]` | **`317.4`** `[305.6–409.5]` | `409.5`, `317.4`, `305.6` |
+| `app_init_complete_ms` | `348.0` `[343.2–349.5]` | `318.3` `[306.3–435.2]` | `435.2`, `318.3`, `306.3` |
+| `first_contentful_paint_ms` | `437.8` `[412.9–446.6]` | `476.4` `[460.1–530.7]` | `530.7`, `476.4`, `460.1` |
+| Idle tree `VmRSS` | `969.8 MiB` `[969.2–972.8]` | `966.5 MiB` `[960.5–968.5]` | — |
+| Idle max `VmHWM` | `326.8 MiB` `[326.4–326.8]` | `325.0 MiB` `[317.1–326.7]` | — |
+
+Trial 1 is slow on every metric, which is the usual first-launch pattern after a fresh build (cold page cache for the new binaries). First contentful paint rose by about `39 ms` while interactivity fell by about `30 ms`. Both are within what three trials on this host can resolve, and the Electron pin changed in between.
+
+### 11.3 Metric 3 — Fresh-Process Whisper `small` (`12` Trials)
+
+| Fixture & mode | `model_load_ms` baseline → `L-4` | `decode`-dominated wall baseline → `L-4` | Wall RTF `L-4` raw | Peak RSS `L-4` | VRAM total / delta `L-4` |
+|---|---:|---:|---|---:|---|
+| `5m` CPU `int8` | `618.2` → **`384.3`** `[368.1–389.6]` | `118.44 s` → **`107.54 s`** `[106.17–110.42]` | `0.354`, `0.368`, `0.358` | `1,299.8 MiB` | `unavailable` |
+| `5m` CUDA 12 `float16` | `559.5` → **`316.1`** `[313.2–335.4]` | `25.47 s` → **`23.99 s`** `[23.80–24.69]` | `0.082`, `0.080`, `0.079` | `1,159.3 MiB` | `3,561` / `+1,290 MiB` |
+| `15m` CPU `int8` | `669.7` → **`359.6`** `[346.6–377.2]` | `386.13 s` → **`353.69 s`** `[332.06–355.43]` | `0.393`, `0.369`, `0.395` | `1,285.2 MiB` | `unavailable` |
+| `15m` CUDA 12 `float16` | `534.4` → **`326.7`** `[321.0–349.5]` | `72.65 s` → **`77.43 s`** `[77.32–79.24]` | `0.086`, `0.088`, `0.086` | `1,239.2 MiB` | `3,482` / `+1,309 MiB` |
+
+- `model_load_ms` fell by `208–310 ms` in every mode, with non-overlapping ranges. That stage includes importing `faster_whisper` and `ctranslate2`, and the size matches the `L-2b` microbenchmark (`faster_whisper, numpy, onnxruntime, av`: `0.366 s` → `0.123 s`, §10). This is consistent with the shipped bytecode now being used. It is not a controlled A/B, because the Python archive and pins also changed.
+- `import_ms` (importing `transcription.faster_whisper_transcriber`) rose from about `5 ms` to `10 ms`. This is small and not explained here.
+- Segment counts match the baseline (`14` for `5m`, `42` for `15m`) except CUDA `5m` trial 3 (`13`). Devices and compute types were as requested (`cpu`/`int8`, `cuda`/`float16`).
+- VRAM totals include a higher desktop baseline at the time of the run. The Whisper delta (`+1,264–1,428 MiB`) matches the baseline's `+1,143–1,384 MiB`.
+
+### 11.4 Metric 2 — End-to-End `5m` Through the Packaged App (`3` Trials per Mode)
+
+Same IPC entrypoint and stages as §5. The full suite ran once, then `--suite e2e` was rerun once to check an anomaly (below). Both runs are listed.
+
+| Mode | Metric | Baseline median `[range]` | `L-4` run A median `[range]` | `L-4` run B median `[range]` |
+|---|---|---:|---:|---:|
+| CPU `int8` | `enqueue_ipc_ms` | `81.7` `[78.8–131.5]` | `112.7` `[111.7–117.4]` | `110.0` `[60.9–115.6]` |
+| CPU `int8` | `time_to_transcriber_python_ms` | `251.9` `[251.0–302.0]` | `252.0` `[251.7–252.1]` | `249.9` `[202.8–250.5]` |
+| CPU `int8` | `time_to_queue_ready_ms` | `118,557.4` `[113,274.0–120,437.0]` | **`110,716.3`** `[109,706.3–115,643.2]` | **`109,412.2`** `[109,274.7–111,008.4]` |
+| CPU `int8` | `time_to_transcript_visible_ms` | `118,717.4` `[113,420.1–120,588.4]` | `135,164.6` `[116,166.1–143,930.2]` | `111,126.6` `[110,585.2–137,840.4]` |
+| CPU `int8` | Peak combined `VmRSS` | `2,274.0 MiB` | `2,283.5 MiB` `[2,275.6–2,289.1]` | `2,279.7 MiB` `[2,233.2–2,280.1]` |
+| CUDA 12 `float16` | `enqueue_ipc_ms` | `85.7` `[83.4–99.6]` | `65.4` `[63.6–65.5]` | `64.9` `[63.0–65.5]` |
+| CUDA 12 `float16` | `time_to_transcriber_python_ms` | `1,959.3` `[1,958.9–1,963.2]` | `1,910.2` `[1,907.8–1,911.6]` | `1,909.0` `[1,907.4–1,910.1]` |
+| CUDA 12 `float16` | `time_to_queue_ready_ms` | `26,910.0` `[26,898.4–27,111.5]` | `26,514.6` `[26,138.8–28,720.1]` | `26,642.4` `[26,080.1–28,066.5]` |
+| CUDA 12 `float16` | `time_to_transcript_visible_ms` | `27,062.2` `[27,060.0–27,279.1]` | **`26,614.0`** `[26,237.7–28,825.2]` | **`26,743.3`** `[26,192.2–28,619.8]` |
+| CUDA 12 `float16` | Peak combined `VmRSS` | `2,141.9 MiB` | `2,159.3 MiB` `[2,154.9–2,163.1]` | `2,134.7 MiB` `[2,126.4–2,160.7]` |
+| CUDA 12 `float16` | VRAM total / delta | `3,098` / `+1,285 MiB` | `3,851` / `+1,498 MiB` | `3,708` / `+1,380 MiB` |
+
+All `12` E2E trials succeeded, rendered `18` transcript segments, and recorded the requested device and compute type. CPU queue-ready time is about `7%` below the baseline in both runs, in line with the fresh-process decode result (§11.3). CUDA end-to-end is unchanged within noise.
+
+**Open finding: slow transcript display after CPU runs (not diagnosed).** In `3` of `6` CPU trials, the step from queue `ready` to transcript segments visible took `25.5 s`, `33.2 s` and `28.6 s`. That step is the harness's `activateTab('history')`, `loadMeetingHistory()`, `selectMeeting()` and DOM render. The other three CPU trials took `0.1–1.2 s`, every CUDA trial took `≤ 0.55 s`, and in the baseline the step took about `150 ms` in every trial of both modes. The per-trial app logs are removed with the trial directories, so the cause was not established. Candidates to check next: a Python child started after a CPU transcription (search indexing, history listing) contending with the History load, or a harness timing effect. The queue-ready numbers and the fresh-process RTFs are unaffected. Track before release: rerun one CPU E2E with the app log kept and inspect what runs between `ready` and render.
+
+### 11.5 Not Measured in `L-4`
+
+Windows 11 CPU-only VM and macOS reruns (their own host sessions), Parakeet v3 (`L-5`), a same-input A/B with and without trims (no untrimmed build on the `20261208` inputs), and dropped-page-cache runs (needs root).
