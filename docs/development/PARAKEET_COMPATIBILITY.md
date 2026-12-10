@@ -268,3 +268,7 @@ Against Small, Parakeet's median wall time was 27.8% higher, RSS about 21% highe
 Against Medium, the model used in normal Settings, Parakeet's median wall time was 28.9% lower and the ranges did not overlap. WER differed by 0.10 percentage points. RSS was lower. VRAM was 3668 MiB versus 2412 MiB. The harness classification is **tradeoff** because the speed gain met the 20% rule while measured VRAM rose by more than the 5% allowance. Opening and closing omissions also block the promising rule.
 
 This does not qualify a 60-minute meeting, silence, noise, accents, overlap, guided execution, lifecycle failures, Windows, macOS, Linux CPU, or a packaged build. It does authorize a technical design for an optional English Parakeet engine on qualified CachyOS managed CUDA 12, with Whisper remaining the default and every other platform staying unavailable. Production integration is still not implemented.
+
+## 2026-12-10 v0.5.0 Parakeet v3 packaged qualification (pointer)
+
+This v2-era record is historical. The shipped Linux v3 adapters (`parakeet-onnx-linux-cpu-v1` CPU `int8` and `parakeet-onnx-linux-cuda-v1` managed CUDA 12 `fp32`) were qualified in the packaged app on CachyOS + RTX 4070 in `L-5`. See the Linux Parakeet v3 section of [V0_5_QUALIFICATION.md](V0_5_QUALIFICATION.md).

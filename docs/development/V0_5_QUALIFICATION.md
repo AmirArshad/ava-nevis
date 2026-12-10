@@ -223,6 +223,79 @@ All smokes ran in isolated `/tmp/avanevis-linux-smoke-*` directories (cleaned up
 - **Real-profile incident (disclosed):** while setting up the prefix probe, a first attempt symlinked the payload's Electron binary, which resolved to the real AppImage payload and started the packaged app for about `60 s` with no `--user-data-dir`, so it opened the real profile. It touched only Chromium caches, `Preferences`, `search/history-index.sqlite` (normal startup) and left stale `Singleton*` lock files from the killed process (Chromium clears stale locks on the next launch). `recordings/` (including `meetings.json`) and the Hugging Face cache were not modified. All recorded runs above used disposable profiles.
 - **Not run here:** Parakeet v3 hardware smokes (L-5), Speakrs and Summaries & Chat runtime checks, recording capture, and `npm run test:all` (no source change).
 
+## Linux x86_64 Parakeet v3 Qualification — `L-5` (`2026-12-10`)
+
+- **Slice / base:** L-5 (plan Section 10, Workstream A) on `release/0.5.0` at `23371e7`; same CachyOS x86_64 host (Hyprland/Wayland/PipeWire, RTX 4070, driver `620.85.02`).
+- **Builds:**
+  - The first CPU `int8` setup, the CPU setup cancel and the first CPU transcriptions ran on the L-4 AppImage from `fbd352e`. They found defects 1–3 below.
+  - `npm run build:linux` was then run once with fixes 1–3 (`exit=0`): AppImage `334,617,299` B (SHA-256 `4c210b1f67d40dda3ddf5bcde229a214239fb549d800b6649c4c85fd47ffbdde`), `deb` `253,017,344` B, `pacman` `306,938,578` B. `verify:linux:packaged -- --unpacked --appimage --pacman --deb` passed (`exit=0`). All later packaged evidence uses this rebuild.
+  - Fixes 4 and 5 were made after the rebuild. They were verified in a dev Electron run (`electron .` from the checkout) against the same disposable profile. **The packaged build in `dist/` does not contain fixes 4 and 5.**
+- **Method:**
+  - Every launch used an explicit disposable `--user-data-dir`, with isolated `HOME`/`XDG_*`, offline Hugging Face and no token.
+  - The app was driven over a random local DevTools port through its real renderer paths: Settings adapter select, the setup/Repair/Remove buttons (with the `confirm` text recorded), and `finalizeRecordingTranscription` on audio copied into the profile's `recordings/`.
+  - Quit used `Browser.close` (the `before-quit` path). Process, `/proc/<pid>/maps` and `nvidia-smi` samples were taken during each job.
+  - Multi-GB adapters ran in a disk-backed temporary profile: in a RAM-backed `/tmp` profile, CUDA Repair correctly refused with `Not enough free disk space … Free 1.50 GB and retry.`
+  - The real profile's `recordings/` mtime listing was identical before and after.
+- **Fixtures:** all are derived from `tests/fixtures/speakrs-two-speaker-16k.wav` (two synthetic English voices, reference text in `generate_speakrs_fixture.ps1`): `14.22 s` as is, and `113.8 s` / `455.2 s` as 8× / 32× loops. **Non-English fixtures were not exercised.** The host has no local TTS and no non-English speech audio, and fetching clips was out of scope (no network beyond the app's own setup). Non-English auto-detection on Linux therefore remains open. macOS covered fr/es/de.
+- **CPU `int8` (`parakeet-onnx-linux-cpu-v1`, lock `f3132fb2…`):**
+  - The consent dialog showed `Model and runtime download: 646 MB`; after fix 3 it also shows `Free disk space needed: 750 MB`. Progress showed bytes, speed and ETA through downloading → verifying → validating. Ready in `12.1 s` (`13.1 s` in the second profile).
+  - Downloads matched the catalog SHA-256s: model `670,619,803` B, VAD `2,327,524` B, `onnx-asr` wheel `3,980,006` B (total `676,927,333` B).
+  - Cancel at `169 MB` returned to `Not set up` with no error banner and no staged files.
+  - A Repair of a Ready adapter, cancelled at `210 MB`, kept it `Ready`, again with no error and no staged files.
+- **CUDA `fp32` (`parakeet-onnx-linux-cuda-v1`, lock `aba035b1…`, its own 17-wheel CUDA 12 closure inside the Parakeet runtime tree):**
+  - Consent showed `Free disk space needed: 8.7 GB` (after fix 3). Ready in `87.5 s`.
+  - Download `4,633,672,303` B = wheels `2,081,399,060` B + fp32 model `2,549,945,719` B + VAD; every file matched the pinned hashes. The extracted runtime is `3,449,668,480` B.
+  - Cancel at `654 MB` left CPU Ready and nothing partial.
+  - The transcriber mapped `libonnxruntime_providers_cuda.so`, `libcudnn.so.9`, `libcublas(Lt).so.12`, `libcudart.so.12`, cuFFT and cuRAND, all from the profile's Parakeet runtime tree.
+  - `nvidia-smi` listed the transcriber PID at `3612–3798 MiB`. After exit the PID was gone and used VRAM returned to its pre-job baseline (about `970 MiB`, including two unrelated desktop GPU processes).
+- **Transcription (English, `language: auto`)** — child wall time including model load:
+
+  | Clip | Parakeet v3 CPU `int8` | Parakeet v3 CUDA `fp32` | Whisper `small` CPU `int8` |
+  | --- | ---: | ---: | ---: |
+  | `14.22 s` | `1.14–1.20 s` (RTF `0.08`) | `1.25–1.34 s` (RTF `0.09`) | `1.45 s` (RTF `0.10`) |
+  | `113.8 s` | `3.68–3.69 s` (RTF `0.032`) | `2.48–2.50 s` (RTF `0.022`) | `41.8 s` (RTF `0.367`) |
+  | `455.2 s` | — | `6.37 s` (RTF `0.014`) | — |
+
+  - Meetings were stored with `transcriptionEngine: parakeet`, device `cpu`/`int8` or `cuda`/`float32`, `language: en`, and (after fix 2) `detectedLanguage: en` and `languageSource: parakeet-v3-auto`.
+  - `.captions.json` had word precision with `5` / `41` / `162` cues (CPU `161` on `455 s`) and a `sha256:` source hash. The Markdown header read `Parakeet v3` / `Language: English`. Audio hashes were unchanged.
+- **English parity note (Decision A1), WER against the reference** (lowercased, punctuation stripped; "10" vs "ten" counted as an error):
+
+  | Engine | `14.22 s` | `113.8 s` |
+  | --- | ---: | ---: |
+  | Parakeet v3, CPU and CUDA (identical text) | `4.3%` | `4.8%` |
+  | Whisper `small` | `6.4%` | `28.2%` |
+
+  - Parakeet's only errors are "Zyra" for "Zira" and "10" for "ten".
+  - Whisper `small` also wrote "prepare" and, on the 8× loop, dropped about 1.5 repetitions and inserted a hallucinated phrase.
+  - The looped synthetic clip exaggerates Whisper's long-window weakness, so read this as a sanity check, not a benchmark.
+  - A v2 parity run was not possible: staging real v2 weights would need a download outside the app's flow.
+- **Fail-closed and recovery:**
+  - **GPU hidden** (`CUDA_VISIBLE_DEVICES=-1`): the passive status stays Ready. Validate returns `PARAKEET_GPU_UNAVAILABLE` ("CPU and Whisper are not substituted"). A transcription fails with `PARAKEET_GPU_UNAVAILABLE` after the probe and spawns no transcriber.
+  - **Broken CUDA runtime** (one cuDNN library moved out): status is `Repair required` ("Parakeet files are missing or damaged. Run Repair to reinstall them."). Transcription fails with `PARAKEET_ARTIFACT_INVALID` while CPU stays Ready.
+  - **Broken CPU runtime** (stray bytecode written into the tree): same `Repair required`. Repair through the UI returned to Ready in `12.1 s`.
+  - **CUDA removed through Settings** (GPU-runtime confirm text): runtime and fp32 model deleted while CPU stays Ready (int8 model and VAD kept). A later CUDA transcription fails with `PARAKEET_SELECTION_UNAVAILABLE` and spawns no probe or transcriber.
+- **Switching:**
+  - Selecting CPU → CUDA → CPU → Whisper in Settings ran each meeting on the selected device.
+  - Four jobs enqueued together (Whisper, Parakeet CUDA, Whisper, Parakeet CPU) ran strictly one transcriber at a time, with each model process exiting before the next started.
+- **Cancel during transcription** (`455 s` clip, cancelled `3 s` after the transcriber started):
+  - On both adapters the child was terminated, VRAM was released, and no candidate transcript or captions file remained.
+  - On the packaged build, the meeting recorded the false `Transcription was terminated because the app is quitting.` (defect 5). Ordinary Retry after a relaunch succeeded (CUDA `11.8 s`, CPU `13.5 s`).
+  - With fix 5 (dev run, same profile), the meeting records `Cancelled by user` and the queue phase is `failed/cancelled`. An ordinary Retry in the same session completed on CPU (`12.7 s`) and CUDA (`7.0 s`).
+- **Legacy v2:**
+  - Constructed in the disposable profile: v2 model directory `0bbb45a3…` with the exact v2 file layout and sizes (sparse placeholders, not real weights), the v2 CUDA runtime generation `1cbf7c61…`, and a v2 recording in `meetings.json`.
+  - Status showed `legacyV2Installed: true` (`2,513,132,826` B). Consent said the v2 files "will be cleaned up automatically after v3 is activated". The CUDA card showed `Repair required`.
+  - The v2 recording rendered in History (`8` segments). CPU v3 setup removed the v2 model directory. CUDA Repair (the upgrade path) reached Ready in `87.5 s` and pruned the v2 runtime generation.
+  - Recording, transcript and `meetings.json` hashes were unchanged; only the app's empty lock files were added. v2 inference itself was not exercised.
+- **Defects found and fixed** (each has a regression test confirmed to fail on the pre-fix code):
+  1. `backend/transcription/parakeet_segments.py`: a whitespace-only word-boundary token was dropped and glued the next word to the previous one ("starts at10,"). It now starts a new word.
+  2. `src/main/meeting-manager-client.js`: `detectedLanguage` and `languageSource` were dropped from the `--result-json` handoff, so Parakeet meetings lost auto-detection provenance.
+  3. `src/main/parakeet-setup.js`: not-installed statuses had no `requiredFreeBytes`, so the consent dialog never showed the free-disk line.
+  4. `src/renderer/summary-ui-helpers.js`: History showed raw codes (`Transcription failed: PARAKEET_ARTIFACT_INVALID`). It now shows Repair/driver/engine guidance. With the GPU hidden, History showed the guidance and not the code (dev run).
+  5. `src/main/transcription-service.js`: a user cancel of an active Parakeet job was persisted as a quit termination and left the cancel flag set. It now matches the Whisper job.
+- **Tests:** focused JS (`104`) and Python suites pass. `WAYLAND_DISPLAY= npm run test:all` passed (`exit=0`; JS `1650` tests, `0` failed; Python `1030` passed, `3` skipped).
+- **Downloads in total:** CPU `676,927,333` B (three installs plus two cancelled partials), CUDA `4,633,672,303` B (two installs plus one cancelled partial), all from the app's pinned allowlisted sources. All disposable profiles and models were deleted afterwards.
+- **Still open:** non-English European fixtures and auto-detection on Linux; fixes 4 and 5 in a packaged build (the next build will carry them); Windows x64 Parakeet v3 smoke.
+
 ## macOS Apple Silicon Parakeet v3 Qualification (`2026-12-09`)
 
 - **Branch / scope:** `feat/v0.5.0-parakeet-v3` (Workstream A, Decisions A1 & A2: `parakeet-tdt-0.6b-v3` replacing v2 for new installs, `parakeet-mlx 0.8.0` on Apple Silicon Metal, plus new ONNX `int8` `670.6 MB` CPU adapter for Windows/Linux x64).
@@ -314,7 +387,7 @@ All smokes ran against `dist/mac-arm64/AvaNevis.app` in disposable `/tmp/avanevi
     6. Hosted Windows CI (`ci.yml` Windows packaging job, `build-release.yml`) passes the new `verify-windows-python-trim.js` step, and `verify-windows-installer.ps1` passes its new pruned-path assertions. That PowerShell change was not executed on the Linux host.
   - Signed MSIX sideload + launch + clean uninstall; clean Windows 11 non-GPU VM end-to-end audit (including first-run Store Whisper consent UI dismiss/accept, audio import, network/filesystem monitoring); Windows host with CUDA 12 Toolkit + cuDNN 9 verifying Store Whisper GPU and Store Parakeet GPU; Partner Center identity/submission (`MS-1`–`MS-3`, `MS-7`–`MS-8`) and WACK; Windows Authenticode signing, physical-device mic quality, and Windows 10 check.
 - **Linux:**
-  - **Pending hardware smoke (Parakeet v3):** RTX 4070 CUDA 12 `fp32` (`parakeet-onnx-linux-cuda-v1`, `istupakov/parakeet-tdt-0.6b-v3-onnx` @ `8f23f0c0`) + CPU `int8` (`parakeet-onnx-linux-cpu-v1`, `670.6 MB`) across English + non-English European fixtures, `.captions.json`, legacy v2 cleanup, and cancellation.
+  - **Parakeet v3 hardware smoke (`L-5`, 2026-12-10):** done for CUDA 12 `fp32` and CPU `int8` on English, `.captions.json`, legacy v2 cleanup, fail-closed/Repair/Remove, switching and cancellation (see the Linux Parakeet v3 section). **Still open:** non-English European fixtures and Linux auto-detection (no local non-English audio), and packaged confirmation of the History guidance and cancel fixes (verified in a dev run; the next build carries them).
   - **Closed `L-4` finding (`L-4b`, 2026-12-10):** the slow transcript display after CPU E2E runs (`25–33 s` from queue `ready` to transcript visible in `3` of `6` trials) was a benchmark artifact. While the window was hidden, Chromium throttled the harness's `setTimeout` wait loop; the app ran its own history refresh within `13 ms` of `ready`. It was reproduced with a hidden benchmark window (`47.8 s`, plus `0.3–0.9 s`), was absent with the window visible (`8/8` about `100 ms`), and was gone after the event-driven harness fix (`4/4` hidden trials `95–100 ms`). No app change and no release blocker. See [V0_5_PERFORMANCE_BASELINE.md](V0_5_PERFORMANCE_BASELINE.md) §11.4.
   - Linux `L-4` integration checkpoint (packages, all-format bytecode, AppImage `safeStorage`, launch smoke, perf rerun) is done (section 6 of the Linux qualification).
   - AUR (`avanevis-bin`) and Flathub (`com.avanevis.AvaNevis`).
