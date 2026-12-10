@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fresh-process engine worker for parakeet_qualification.py.
 
-Only this process imports faster-whisper, onnxruntime, or onnx-asr. It emits a
+Only this process imports onnxruntime or onnx-asr. It emits a
 single aggregate JSON object on stdout; raw transcript text exists only in the
 parent's private scratch buffer and is never placed in the public report.
 """
@@ -94,52 +94,6 @@ def _run_preflight(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def _run_whisper(args: argparse.Namespace) -> dict[str, Any]:
-    started = time.perf_counter()
-    try:
-        from backend.transcription.faster_whisper_transcriber import TranscriberService
-    except Exception:
-        return _failure("managed_whisper", "whisper_import_failed")
-    try:
-        transcriber = TranscriberService(model_size=args.model_size, language="en", device=args.device, compute_type=args.compute_type)
-        load_start = time.perf_counter()
-        transcriber.load_model()
-        load_ms = (time.perf_counter() - load_start) * 1000.0
-        decode_start = time.perf_counter()
-        result = transcriber._run_transcription_attempt(str(args.fixture))
-        decode_ms = (time.perf_counter() - decode_start) * 1000.0
-        result["device"] = transcriber.device
-        result["computeType"] = transcriber.compute_type
-        result["outcome"] = "success"
-        result["load_ms"] = load_ms
-        result["decode_ms"] = decode_ms
-        result["timestamp_diagnostics"] = _segment_timestamp_diagnostics(result.get("segments", []), _duration(args.fixture))
-        result["runtime"] = {"backend": "faster-whisper", "version": "1.2.1", "ctranslate2": "4.8.1"}
-        result["worker_elapsed_ms"] = (time.perf_counter() - started) * 1000.0
-        return result
-    except Exception:
-        return _failure("managed_whisper", "whisper_cuda_trial_failed")
-
-
-def _segment_timestamp_diagnostics(segments: list[dict[str, Any]], duration: float) -> dict[str, int]:
-    invalid = 0
-    out_of_order = 0
-    previous = -math.inf
-    for segment in segments:
-        try:
-            start = float(segment["start"])
-            end = float(segment["end"])
-        except (KeyError, TypeError, ValueError):
-            invalid += 1
-            continue
-        if start < 0 or end < start or end > duration + 0.05:
-            invalid += 1
-        if start < previous:
-            out_of_order += 1
-        previous = start
-    return {"invalid_timestamps": invalid, "out_of_order_timestamps": out_of_order, "out_of_bounds_intervals": invalid}
-
-
 def _run_parakeet(args: argparse.Namespace) -> dict[str, Any]:
     started = time.perf_counter()
     try:
@@ -221,18 +175,13 @@ def _token_intervals(segment_start: float, segment_end: float, token_starts: lis
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fresh-process Parakeet qualification engine worker.")
     parser.add_argument("--preflight", action="store_true")
-    parser.add_argument("--engine", choices=("whisper", "parakeet"))
+    parser.add_argument("--engine", choices=("parakeet",))
     parser.add_argument("--fixture", type=Path)
-    parser.add_argument("--device", default="cuda")
-    parser.add_argument("--compute-type", default="float16")
-    parser.add_argument("--model-size", default="small", choices=("small", "medium"))
     parser.add_argument("--candidate-model", type=Path)
     parser.add_argument("--candidate-vad", type=Path)
     args = parser.parse_args(argv)
     if args.preflight:
         payload = _run_preflight(args)
-    elif args.engine == "whisper" and args.fixture:
-        payload = _run_whisper(args)
     elif args.engine == "parakeet" and args.fixture:
         payload = _run_parakeet(args)
     else:

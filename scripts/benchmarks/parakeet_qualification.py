@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Bounded, local-only CachyOS Parakeet-vs-Whisper screening harness.
+"""Bounded, local-only CachyOS Parakeet v3 screening harness.
+
+Whisper left the app in v0.5.0 (H-3), so this screen measures Parakeet alone;
+there is no comparative baseline engine any more.
 
 The parent process owns validation, process isolation, telemetry, normalization,
 and report redaction. Engine packages are imported only by the fresh worker.
@@ -34,7 +37,7 @@ WORKER = Path(__file__).with_name("parakeet_qualification_worker.py")
 REPORT_VERSION = 1
 DEFAULT_TIMEOUT_SECONDS = 15 * 60
 DEFAULT_SAMPLE_INTERVAL_MS = 25
-ENGINE_NAMES = ("whisper", "parakeet")
+ENGINE_NAMES = ("parakeet",)
 
 CANDIDATE_MODEL_FILES: dict[str, tuple[int, str]] = {
     "config.json": (97, "666903c76b9798caf2c210afd4f6cd60b08a8dbf9800ec8d7a3bc0d2148ac466"),
@@ -47,34 +50,15 @@ CANDIDATE_MODEL_FILES: dict[str, tuple[int, str]] = {
 CANDIDATE_VAD_FILES: dict[str, tuple[int, str]] = {
     "silero_vad.onnx": (2327524, "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"),
 }
-WHISPER_BASELINES: dict[str, dict[str, str]] = {
-    "small": {
-        "folder": "models--Systran--faster-whisper-small",
-        "revision": "536b0662742c02347bc0e980a01041f333bce120",
-        "model_bin_sha256": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671",
-    },
-    "medium": {
-        "folder": "models--Systran--faster-whisper-medium",
-        "revision": "08e178d48790749d25932bbc082711ddcfdfbc4f",
-        "model_bin_sha256": "9b45e1009dcc4ab601eff815b61d80e60ce3fd8c74c1a14f4a282258286b51ae",
-    },
-}
-WHISPER_MODEL_SHA256 = WHISPER_BASELINES["small"]["model_bin_sha256"]
-WHISPER_MODEL_REVISION = WHISPER_BASELINES["small"]["revision"]
-
 
 @dataclass(frozen=True)
 class QualificationArgs:
     fixture: Path
     reference: Path
-    baseline_python: Path
     candidate_python: Path
-    baseline_model_dir: Path
     candidate_model_dir: Path
     candidate_vad_dir: Path
-    baseline_library_dirs: list[Path]
     candidate_library_dirs: list[Path]
-    baseline_driver_dirs: list[Path]
     candidate_driver_dirs: list[Path]
     output_dir: Path
     trials: int
@@ -87,7 +71,6 @@ class QualificationArgs:
     candidate_model_revision: str
     vad_revision: str
     preflight_only: bool = False
-    baseline_model_size: str = "small"
 
 
 def sha256_file(path: Path) -> str:
@@ -525,40 +508,6 @@ def _run_host_probe() -> dict[str, Any]:
     }
 
 
-def _run_managed_whisper_probe(args: QualificationArgs) -> dict[str, Any]:
-    managed_dirs = [str(item) for item in args.baseline_library_dirs]
-    required = []
-    for name in ("libcublas.so.12", "libcudnn.so.9"):
-        matches = [directory / name for directory in args.baseline_library_dirs if (directory / name).is_file()]
-        if matches:
-            required.append(str(matches[0]))
-    profile = [{"id": "cuda12", "requiredDlls": required}]
-    hints = [{"id": "cuda13", "expectedDllPrefixes": ["libcublas.so.13", "libcublaslt.so.13"]}]
-    command = [
-        str(args.baseline_python), "-m", "backend.transcription.cuda_probe",
-        "--profiles-json", json.dumps(profile), "--supported-profiles", "cuda12",
-        "--unsupported-hints-json", json.dumps(hints), "--device-check", "nvidia-smi",
-        "--library-search-dirs-json", json.dumps(managed_dirs), "--validate-ctranslate2-cuda",
-    ]
-    env = _offline_env(args.baseline_library_dirs + args.baseline_driver_dirs)
-    env["PYTHONPATH"] = str(ROOT)
-    try:
-        result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=30, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return {"status": "failed", "code": "managed_probe_unavailable"}
-    try:
-        payload = json.loads([line for line in result.stdout.splitlines() if line.strip()][-1])
-    except (IndexError, json.JSONDecodeError):
-        return {"status": "failed", "code": "managed_probe_malformed"}
-    if result.returncode != 0 or payload.get("statusCode") != "ready":
-        return {"status": "failed", "code": f"managed_probe_{payload.get('statusCode', 'failed')}"}
-    return {
-        "status": "ready", "status_code": payload.get("statusCode"), "matched_profile": payload.get("matchedProfile"),
-        "device_available": payload.get("deviceAvailable"), "runtime_loadable": payload.get("runtimeLoadable"),
-        "unsupported_detected_profiles": payload.get("unsupportedDetectedProfiles", []),
-    }
-
-
 def _offline_env(library_dirs: list[Path]) -> dict[str, str]:
     env = os.environ.copy()
     for name in ("HF_TOKEN", "HUGGINGFACE_HUB_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_TOKEN_PATH"):
@@ -568,17 +517,6 @@ def _offline_env(library_dirs: list[Path]) -> dict[str, str]:
     env["HF_DATASETS_OFFLINE"] = "1"
     env["PYTHONNOUSERSITE"] = "1"
     env["LD_LIBRARY_PATH"] = os.pathsep.join(str(item) for item in library_dirs if item)
-    return env
-
-
-def _baseline_worker_env(args: QualificationArgs) -> dict[str, str]:
-    env = _offline_env(args.baseline_library_dirs + args.baseline_driver_dirs)
-    env.update({
-        "PYTHONPATH": os.pathsep.join((str(ROOT), str(ROOT / "backend"))),
-        "AVANEVIS_TRANSCRIPTION_HF_CACHE_DIR": str(args.baseline_model_dir),
-        "AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY": "1",
-        "AVANEVIS_LINUX_CUDA_REQUIRED": "1",
-    })
     return env
 
 
@@ -601,34 +539,19 @@ def run_preflight(args: QualificationArgs, *, run_hardware: bool = True) -> dict
                 failures.append({"layer": "benchmark_input", "code": "fixture_duration_outside_5_to_15_minutes"})
         except (OSError, wave.Error):
             failures.append({"layer": "benchmark_input", "code": "fixture_not_pcm_wav"})
-    baseline_ok, baseline_status = _path_status(args.baseline_python)
     candidate_ok, candidate_status = _path_status(args.candidate_python)
-    if not baseline_ok:
-        failures.append({"layer": "managed_whisper", "code": "baseline_python_" + baseline_status})
     if not candidate_ok:
         failures.append({"layer": "candidate_runtime", "code": "candidate_python_" + candidate_status})
-    if not args.baseline_model_dir.is_dir():
-        failures.append({"layer": "managed_whisper", "code": "baseline_model_cache_missing"})
-    else:
-        baseline = _whisper_baseline(args.baseline_model_size)
-        snapshot = args.baseline_model_dir / baseline["folder"] / "snapshots" / baseline["revision"]
-        model_bin = snapshot / "model.bin"
-        if not model_bin.is_file() or sha256_file(model_bin) != baseline["model_bin_sha256"]:
-            failures.append({"layer": "managed_whisper", "code": "baseline_model_hash_mismatch"})
     failures.extend({"layer": "candidate_runtime", **item} for item in _verify_pins(args.candidate_model_dir, CANDIDATE_MODEL_FILES))
     failures.extend({"layer": "candidate_runtime", **item} for item in _verify_pins(args.candidate_vad_dir, CANDIDATE_VAD_FILES))
-    for label, dirs in (("baseline", args.baseline_library_dirs), ("candidate", args.candidate_library_dirs)):
-        for directory in dirs:
-            if not directory.is_dir():
-                failures.append({"layer": "managed_whisper" if label == "baseline" else "candidate_runtime", "code": label + "_library_directory_missing"})
+    for directory in args.candidate_library_dirs:
+        if not directory.is_dir():
+            failures.append({"layer": "candidate_runtime", "code": "candidate_library_directory_missing"})
     host = _run_host_probe() if run_hardware else {"status": "not_run"}
     if run_hardware and host.get("status") != "ready":
         failures.append({"layer": "host_driver", "code": host.get("code", "host_probe_failed")})
     if run_hardware and host.get("contention", {}).get("status") == "blocked":
         failures.append({"layer": "benchmark_environment", "code": "host_gpu_contention"})
-    managed = _run_managed_whisper_probe(args) if run_hardware and not any(item["layer"] == "managed_whisper" for item in failures) else {"status": "not_run"}
-    if run_hardware and managed.get("status") != "ready":
-        failures.append({"layer": "managed_whisper", "code": managed.get("code", "managed_probe_failed")})
     candidate = {"status": "not_run"}
     if candidate_ok and args.candidate_vad_dir.is_dir() and args.candidate_model_dir.is_dir() and not any(item["layer"] == "candidate_runtime" for item in failures):
         preflight = run_worker_process(
@@ -646,7 +569,6 @@ def run_preflight(args: QualificationArgs, *, run_hardware: bool = True) -> dict
         "status": "ready" if not failures else "failed",
         "failures": failures,
         "host_driver": host,
-        "managed_whisper": managed,
         "candidate_runtime": candidate,
     }
 
@@ -680,20 +602,14 @@ def _quality(result: dict[str, Any], reference: dict[str, Any]) -> dict[str, Any
 
 
 def _run_trial(args: QualificationArgs, engine: str, phase: str, number: int, fixture: Path, reference: dict[str, Any]) -> dict[str, Any]:
-    if engine == "whisper":
-        python = args.baseline_python
-        env = _baseline_worker_env(args)
-        worker_args = [
-            "--engine", "whisper", "--fixture", str(fixture), "--device", "cuda", "--compute-type", "float16",
-            "--model-size", args.baseline_model_size,
-        ]
-    else:
-        python = args.candidate_python
-        env = _candidate_worker_env(args)
-        worker_args = [
-            "--engine", "parakeet", "--fixture", str(fixture), "--candidate-model", str(args.candidate_model_dir),
-            "--candidate-vad", str(args.candidate_vad_dir),
-        ]
+    if engine != "parakeet":
+        raise ValueError(f"unsupported_engine:{engine}")
+    python = args.candidate_python
+    env = _candidate_worker_env(args)
+    worker_args = [
+        "--engine", "parakeet", "--fixture", str(fixture), "--candidate-model", str(args.candidate_model_dir),
+        "--candidate-vad", str(args.candidate_vad_dir),
+    ]
     result = run_worker_process(
         python_executable=python, worker_path=WORKER, worker_args=worker_args, env=env,
         timeout_seconds=args.timeout_seconds, output_log=args.output_dir / "private" / f"{phase}-{engine}-{number}.log",
@@ -727,38 +643,20 @@ def _run_trial(args: QualificationArgs, engine: str, phase: str, number: int, fi
 
 
 def _decision(summaries: dict[str, dict[str, Any]], preflight: dict[str, Any], fixture: dict[str, Any]) -> dict[str, Any]:
+    """Classify a Parakeet-only screen. There is no comparative baseline since H-3."""
     if preflight.get("status") != "ready":
         return {"classification": "inconclusive", "reason": "preflight_failed", "missing_evidence": preflight.get("failures", [])}
-    baseline = summaries["whisper"]
     candidate = summaries["parakeet"]
-    if baseline["successful_trials"] < 5 or candidate["successful_trials"] < 5:
-        return {"classification": "inconclusive", "reason": "required_five_trial_batch_not_complete", "missing_evidence": ["five successful measured trials per engine"]}
-    base_wall = baseline["wall_ms"]["median"] if isinstance(baseline.get("wall_ms"), dict) else None
+    if candidate["successful_trials"] < 5:
+        return {"classification": "inconclusive", "reason": "required_five_trial_batch_not_complete", "missing_evidence": ["five successful measured trials"]}
     cand_wall = candidate["wall_ms"]["median"] if isinstance(candidate.get("wall_ms"), dict) else None
-    if not isinstance(base_wall, (int, float)) or not isinstance(cand_wall, (int, float)):
-        return {"classification": "inconclusive", "reason": "timing_unavailable"}
-    speed_gain = 1.0 - cand_wall / base_wall
-    ranges_overlap = (
-        isinstance(baseline["wall_ms"], dict) and isinstance(candidate["wall_ms"], dict)
-        and baseline["wall_ms"]["range"][0] <= candidate["wall_ms"]["range"][1]
-        and candidate["wall_ms"]["range"][0] <= baseline["wall_ms"]["range"][1]
-    )
-    resource_missing = baseline.get("peak_gpu_memory_bytes") == "unavailable" or candidate.get("peak_gpu_memory_bytes") == "unavailable"
-    base_wer = baseline.get("quality", {}).get("wer_median")
     cand_wer = candidate.get("quality", {}).get("wer_median")
-    if resource_missing or not isinstance(base_wer, dict) or not isinstance(cand_wer, dict):
-        return {"classification": "inconclusive", "reason": "required_resource_or_quality_measurement_missing", "missing_evidence": ["isolated per-process VRAM and/or comparable WER"]}
-    wer_delta = float(cand_wer["median"]) - float(base_wer["median"])
+    if not isinstance(cand_wall, (int, float)) or not isinstance(cand_wer, dict):
+        return {"classification": "inconclusive", "reason": "timing_or_quality_measurement_missing"}
     no_truncation = candidate["quality"]["empty_output_count"] == 0 and candidate["quality"]["omitted_opening_words"] == 0 and candidate["quality"]["omitted_closing_words"] == 0
-    rss_ok = isinstance(baseline.get("peak_rss_bytes"), dict) and isinstance(candidate.get("peak_rss_bytes"), dict) and candidate["peak_rss_bytes"]["median"] <= baseline["peak_rss_bytes"]["median"] * 1.05
-    vram_ok = candidate["peak_gpu_memory_bytes"]["median"] <= baseline["peak_gpu_memory_bytes"]["median"] * 1.05
-    if speed_gain >= 0.20 and rss_ok and vram_ok and no_truncation and wer_delta <= 0.01:
-        return {"classification": "promising", "speed_gain": speed_gain, "wer_delta": wer_delta}
-    if speed_gain >= 0.05 and not ranges_overlap:
-        return {"classification": "tradeoff", "speed_gain": speed_gain, "wer_delta": wer_delta, "rss_ok": rss_ok, "vram_ok": vram_ok}
-    if ranges_overlap:
-        return {"classification": "inconclusive", "reason": "timing_ranges_overlap", "speed_gain": speed_gain, "wer_delta": wer_delta}
-    return {"classification": "defer_this_candidate", "reason": "no_meaningful_complete_meeting_speed_gain_or_quality_failure", "speed_gain": speed_gain, "wer_delta": wer_delta}
+    if not no_truncation:
+        return {"classification": "defer_this_candidate", "reason": "truncated_or_empty_output", "wer_median": cand_wer["median"]}
+    return {"classification": "measured", "wall_ms_median": cand_wall, "wer_median": cand_wer["median"]}
 
 
 def _materialize_fixture(args: QualificationArgs) -> Path:
@@ -783,7 +681,7 @@ def run_benchmark(args: QualificationArgs) -> dict[str, Any]:
     base_report: dict[str, Any] = {
         "report_version": REPORT_VERSION,
         "scope": "CachyOS x86_64 managed CUDA 12 screening only",
-        "provisional_rules": {"promising_speed_gain": 0.20, "max_wer_delta": 0.01, "measured_trials_per_engine": 5},
+        "provisional_rules": {"measured_trials": 5, "comparative_baseline": "none since H-3 (Whisper removed)"},
         "fixture": {
             "id": "public-ami-is1009a",
             "source": args.fixture_source, "license": args.fixture_license, "source_revision": args.fixture_revision,
@@ -794,7 +692,6 @@ def run_benchmark(args: QualificationArgs) -> dict[str, Any]:
         "artifacts": {
             "candidate_model": {"revision": args.candidate_model_revision, "files": {name: {"size_bytes": size, "sha256": digest} for name, (size, digest) in CANDIDATE_MODEL_FILES.items()}},
             "candidate_vad": {"revision": args.vad_revision, "files": {name: {"size_bytes": size, "sha256": digest} for name, (size, digest) in CANDIDATE_VAD_FILES.items()}, "license": "MIT"},
-            "whisper_model": {"size": args.baseline_model_size, **_whisper_baseline(args.baseline_model_size)},
         },
         "environment": {"os": "CachyOS", "architecture": platform.machine(), "kernel": platform.release(), "app_revision": _app_revision()},
         "preflight": preflight,
@@ -814,9 +711,9 @@ def run_benchmark(args: QualificationArgs) -> dict[str, Any]:
         trials.append(_run_trial(args, engine, "cold", 0, fixture, reference))
     stopped: set[str] = {trial["engine"] for trial in trials if trial["outcome"] != "success"}
     for index in range(args.trials):
-        for engine in ("whisper", "parakeet") if index % 2 == 0 else ("parakeet", "whisper"):
+        for engine in ENGINE_NAMES:
             if engine in stopped:
-                trials.append({"engine": engine, "phase": "measured", "trial": index + 1, "outcome": "failed", "failure": {"layer": "candidate_runtime" if engine == "parakeet" else "managed_whisper", "code": "row_stopped_after_prior_failure"}})
+                trials.append({"engine": engine, "phase": "measured", "trial": index + 1, "outcome": "failed", "failure": {"layer": "candidate_runtime", "code": "row_stopped_after_prior_failure"}})
                 continue
             trial = _run_trial(args, engine, "measured", index + 1, fixture, reference)
             trials.append(trial)
@@ -849,14 +746,10 @@ def _parse_args(argv: list[str] | None = None) -> QualificationArgs:
     parser = argparse.ArgumentParser(description="Run the bounded CachyOS Parakeet ONNX CUDA 12 screening benchmark.")
     parser.add_argument("--fixture", type=Path, required=True, help="Representative meeting WAV; kept outside the repository.")
     parser.add_argument("--reference", type=Path, required=True, help="Human reference transcript text or JSON; kept outside the repository.")
-    parser.add_argument("--baseline-python", type=Path, required=True)
     parser.add_argument("--candidate-python", type=Path, required=True)
-    parser.add_argument("--baseline-model-dir", type=Path, required=True)
     parser.add_argument("--candidate-model-dir", type=Path, required=True)
     parser.add_argument("--candidate-vad-dir", type=Path, required=True)
-    parser.add_argument("--baseline-library-dir", type=Path, action="append", default=[])
     parser.add_argument("--candidate-library-dir", type=Path, action="append", default=[])
-    parser.add_argument("--baseline-driver-dir", type=Path, action="append", default=[])
     parser.add_argument("--candidate-driver-dir", type=Path, action="append", default=[])
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--trials", type=int, default=5, choices=range(1, 6), metavar="1..5")
@@ -868,28 +761,19 @@ def _parse_args(argv: list[str] | None = None) -> QualificationArgs:
     parser.add_argument("--fixture-revision", default="unspecified")
     parser.add_argument("--candidate-model-revision", default="0bbb45a3365852604aef28b538a8f066f4ccaa85")
     parser.add_argument("--vad-revision", default="b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6")
-    parser.add_argument("--baseline-model-size", default="small", choices=tuple(WHISPER_BASELINES), help="Whisper baseline size. Defaults to small; medium is the alternate pinned cache.")
-    parser.add_argument("--preflight-only", action="store_true", help="Validate host, managed Whisper, candidate, and fixture inputs without inference.")
+    parser.add_argument("--preflight-only", action="store_true", help="Validate host, candidate, and fixture inputs without inference.")
     args = parser.parse_args(argv)
     if args.timeout_seconds <= 0 or args.sample_interval_ms <= 0:
         parser.error("timeout and sampling interval must be positive")
     return QualificationArgs(
-        fixture=args.fixture, reference=args.reference, baseline_python=args.baseline_python, candidate_python=args.candidate_python,
-        baseline_model_dir=args.baseline_model_dir, candidate_model_dir=args.candidate_model_dir, candidate_vad_dir=args.candidate_vad_dir,
-        baseline_library_dirs=args.baseline_library_dir, candidate_library_dirs=args.candidate_library_dir,
-        baseline_driver_dirs=args.baseline_driver_dir, candidate_driver_dirs=args.candidate_driver_dir, output_dir=args.output_dir,
+        fixture=args.fixture, reference=args.reference, candidate_python=args.candidate_python,
+        candidate_model_dir=args.candidate_model_dir, candidate_vad_dir=args.candidate_vad_dir,
+        candidate_library_dirs=args.candidate_library_dir,
+        candidate_driver_dirs=args.candidate_driver_dir, output_dir=args.output_dir,
         trials=args.trials, timeout_seconds=args.timeout_seconds, sample_interval_ms=args.sample_interval_ms, ffmpeg=args.ffmpeg,
         fixture_source=args.fixture_source, fixture_license=args.fixture_license, fixture_revision=args.fixture_revision,
         candidate_model_revision=args.candidate_model_revision, vad_revision=args.vad_revision, preflight_only=args.preflight_only,
-        baseline_model_size=args.baseline_model_size,
     )
-
-
-def _whisper_baseline(model_size: str) -> dict[str, str]:
-    try:
-        return WHISPER_BASELINES[model_size]
-    except KeyError as exc:
-        raise ValueError(f"unsupported_whisper_baseline:{model_size}") from exc
 
 
 def main(argv: list[str] | None = None) -> int:

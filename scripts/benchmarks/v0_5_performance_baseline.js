@@ -40,6 +40,8 @@ const DEFAULT_PACKAGED_FFMPEG = IS_DARWIN
 const DEFAULT_BUILD_FFMPEG = path.join(REPO_ROOT, 'build', 'resources', 'ffmpeg', 'ffmpeg');
 const DEFAULT_MLX_SOURCE = path.join(os.homedir(), 'Library', 'Caches', 'avanevis', 'mlx_models', 'whisper-small-mlx');
 const DEFAULT_SOURCE_WAV = path.join(REPO_ROOT, 'tests', 'fixtures', 'speakrs-two-speaker-16k.wav');
+// The Whisper worker left with Whisper in H-3; the v0.4 Whisper numbers stay
+// recorded in the bundle audit. Moving this harness to Parakeet is H-9.
 const DEFAULT_WORKER_SCRIPT = path.join(__dirname, 'whisper_baseline_worker.py');
 const VALID_SUITES = new Set(['all', 'fixtures', 'cold-start', 'e2e', 'whisper']);
 const VALID_MODES = new Set(['cpu', 'cuda', 'mps']);
@@ -960,7 +962,7 @@ function startProcTreeSampler(rootPid, t0MonoNs, intervalMs = 50) {
         if (firstPythonSpawnMs === null) {
           firstPythonSpawnMs = nowMs;
         }
-        if (firstTranscriberPythonMs === null && /(?:faster_whisper_transcriber|mlx_whisper_transcriber)/.test(proc.cmdline)) {
+        if (firstTranscriberPythonMs === null && /(?:parakeet_transcriber|faster_whisper_transcriber|mlx_whisper_transcriber)/.test(proc.cmdline)) {
           firstTranscriberPythonMs = nowMs;
         }
       }
@@ -1974,6 +1976,10 @@ async function main() {
     return 0;
   }
 
+  if (options.suite === 'whisper') {
+    throw new Error('The Whisper suite was removed with Whisper in H-3; its worker no longer exists.');
+  }
+
   options.outputDir = validateOutputDirOutsideRepo(options.outputDir);
   fs.mkdirSync(options.outputDir, { recursive: true });
 
@@ -2033,7 +2039,8 @@ async function main() {
   }
 
   const whisperTrials = [];
-  if (options.suite === 'all' || options.suite === 'whisper') {
+  // Whisper left in H-3: 'all' no longer runs the Whisper worker suite.
+  if (options.suite === 'whisper' && fs.existsSync(DEFAULT_WORKER_SCRIPT)) {
     for (const fixtureId of ['5m', '15m']) {
       for (const mode of modes) {
         for (let i = 0; i < options.trials; i += 1) {
