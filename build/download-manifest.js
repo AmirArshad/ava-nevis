@@ -76,6 +76,14 @@ function hashFile(filePath) {
 }
 
 async function verifyFileChecksum(filePath, download) {
+  if (Number.isInteger(download.sizeBytes) && download.sizeBytes >= 0) {
+    const actualSize = fs.statSync(filePath).size;
+    if (actualSize !== download.sizeBytes) {
+      throw new Error(
+        `Size mismatch for ${download.label}. Expected ${download.sizeBytes} bytes, got ${actualSize}.`
+      );
+    }
+  }
   const actualHash = await hashFile(filePath);
   const expectedHash = String(download.sha256 || '').toLowerCase();
 

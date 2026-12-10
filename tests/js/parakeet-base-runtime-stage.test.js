@@ -156,3 +156,70 @@ test('direct installers package the base runtime; the Store config does not', ()
   const topLevel = (pkg.build.extraResources || []).map((entry) => entry.to);
   assert.equal(topLevel.includes('runtimes/parakeet-base'), false, 'not top-level, so the MSIX win override drops it');
 });
+
+test('staged runtime enforces non-world-writable POSIX permissions and repairs 0666 trees', async (t) => {
+  if (process.platform === 'win32') return;
+  const buildDir = makeTempDir(t);
+  const { lock, downloads, downloadFile } = makeFixture(makeTempDir(t));
+  const first = await stageParakeetBaseRuntime({ buildDir, lock, adapterId: ADAPTER_ID, downloadFile, log: () => {} });
+  const pyFile = path.join(first.dir, 'pkg', '__init__.py');
+  assert.equal(fs.lstatSync(pyFile).mode & 0o022, 0, 'regular extracted files must not be group/world writable');
+  assert.equal(fs.lstatSync(path.join(first.dir, 'pkg')).mode & 0o022, 0, 'extracted directories must not be group/world writable');
+
+  // Simulate an existing pre-fix 0666 tree: must be re-staged and repaired.
+  fs.chmodSync(pyFile, 0o666);
+  const repaired = await stageParakeetBaseRuntime({ buildDir, lock, adapterId: ADAPTER_ID, downloadFile, log: () => {} });
+  assert.equal(repaired.reused, false);
+  assert.equal(downloads.length, 2);
+  assert.equal(fs.lstatSync(pyFile).mode & 0o022, 0);
+});
+
+test('refuses symlinked reuse, handles stray file at root, preserves prior tree on download error, and validates lock/segments', async (t) => {
+  const buildDir = makeTempDir(t);
+  const { lock, downloadFile } = makeFixture(makeTempDir(t));
+  const first = await stageParakeetBaseRuntime({ buildDir, lock, adapterId: ADAPTER_ID, downloadFile, log: () => {} });
+
+  // Download failure during a re-stage must not destroy the previously staged valid tree.
+  fs.writeFileSync(path.join(first.dir, 'pkg', '__init__.py'), 'TAMPERED\n');
+  await assert.rejects(
+    stageParakeetBaseRuntime({
+      buildDir,
+      lock,
+      adapterId: ADAPTER_ID,
+      downloadFile: async () => { throw new Error('network down'); },
+      log: () => {},
+    }),
+    /network down/,
+  );
+  assert.equal(fs.existsSync(first.dir), true, 'prior tree kept until new staging succeeds');
+
+  // Stray regular file at root does not throw ENOTDIR; it is cleanly replaced.
+  const strayBuildDir = makeTempDir(t);
+  const strayRoot = parakeetBaseRuntimeRoot(strayBuildDir);
+  fs.mkdirSync(path.dirname(strayRoot), { recursive: true });
+  fs.writeFileSync(strayRoot, 'not-a-dir');
+  const recovered = await stageParakeetBaseRuntime({ buildDir: strayBuildDir, lock, adapterId: ADAPTER_ID, downloadFile, log: () => {} });
+  assert.equal(recovered.reused, false);
+  assert.equal(fs.lstatSync(recovered.dir).isDirectory(), true);
+
+  // Symlinked target directory is never accepted as reused.
+  if (process.platform !== 'win32') {
+    const linkBuildDir = makeTempDir(t);
+    const linkAdapterDir = path.join(parakeetBaseRuntimeRoot(linkBuildDir), ADAPTER_ID);
+    fs.mkdirSync(linkAdapterDir, { recursive: true });
+    fs.symlinkSync(recovered.dir, path.join(linkAdapterDir, LOCK_DIGEST));
+    const replaced = await stageParakeetBaseRuntime({ buildDir: linkBuildDir, lock, adapterId: ADAPTER_ID, downloadFile, log: () => {} });
+    assert.equal(replaced.reused, false);
+    assert.equal(fs.lstatSync(replaced.dir).isSymbolicLink(), false);
+  }
+
+  // Empty wheel lock and unsafe adapterId/lockDigest are refused.
+  await assert.rejects(
+    stageParakeetBaseRuntime({ buildDir, lock: { ...lock, wheels: [] }, adapterId: ADAPTER_ID, downloadFile, log: () => {} }),
+    /no pinned wheel files/,
+  );
+  await assert.rejects(
+    stageParakeetBaseRuntime({ buildDir, lock, adapterId: '../escape', downloadFile, log: () => {} }),
+    /Invalid Parakeet base runtime/,
+  );
+});

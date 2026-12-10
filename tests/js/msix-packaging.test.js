@@ -293,20 +293,42 @@ test('buildMsixElectronBuilderConfig emits schema-valid app-builder-lib MSIX con
     true,
   );
 
-  // Confirm merged configuration passes real app-builder-lib JSON schema validation.
-  // Silence builder-util stdout logging during node --test child-v8 IPC so
-  // multi-write stdout chunks cannot collide with V8 test-runner frames.
+  // Confirm merged configuration passes real app-builder-lib JSON schema validation
+  // AND that with the empty base config file (matching Packager.validateConfig),
+  // package.json's direct-only win.extraResources (runtimes/parakeet-base) is NOT
+  // concatenated into the Store MSIX config.
+  const baseTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-basecfg-'));
   const originalLogStream = builderLog.stream;
   builderLog.stream = { write() { return true; } };
   let merged;
   try {
-    merged = await getConfig(REPO_ROOT, null, structuredClone(result.builderConfig));
+    const baseConfigPath = require('../../scripts/build-msix').writeMsixEmptyBaseConfigFile(baseTmp);
+    const fullResult = buildMsixElectronBuilderConfig({
+      packageJson: pkgSnapshot,
+      identity,
+      stagingRoot: baseTmp,
+      baseConfigPath,
+    });
+    const configForPackager = structuredClone(fullResult.builderConfig);
+    const configPath = configForPackager.extends;
+    delete configForPackager.extends;
+    merged = await getConfig(REPO_ROOT, configPath, configForPackager);
     await validateConfiguration(merged, { add: () => {} });
   } finally {
     builderLog.stream = originalLogStream;
+    fs.rmSync(baseTmp, { recursive: true, force: true });
   }
   assert.equal(merged.publish, null);
   assert.deepEqual(merged.extraResources, packageJson.build.extraResources);
+  assert.equal(
+    merged.win.extraResources.some((entry) => entry.to === 'runtimes/parakeet-base'),
+    false,
+    'MSIX merged win.extraResources must never include direct-only runtimes/parakeet-base',
+  );
+  assert.equal(
+    merged.win.extraResources.some((entry) => entry.to === 'runtimes/parakeet'),
+    true,
+  );
   assert.deepEqual(pkgSnapshot, packageJson);
 
   assert.throws(

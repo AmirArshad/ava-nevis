@@ -539,6 +539,23 @@ function verifyUnpackedStoreDir(unpackedDir, { fsModule = fs, repoRoot = REPO_RO
   });
   verifyAllowedFirstPartyFiles(resolvedDir, { fsModule, repoRoot });
 
+  const forbiddenParakeetBase = path.join(resourcesDir, 'runtimes', 'parakeet-base');
+  let hasForbiddenParakeetBase = false;
+  try {
+    fsModule.lstatSync(forbiddenParakeetBase);
+    hasForbiddenParakeetBase = true;
+  } catch (error) {
+    if (!error || error.code !== 'ENOENT') {
+      throw error;
+    }
+  }
+  if (hasForbiddenParakeetBase) {
+    throw createError(
+      'MSIX_PARAKEET_RUNTIME_INVALID',
+      `Store MSIX unpacked output must not include direct-only resources/runtimes/parakeet-base (${forbiddenParakeetBase}).`,
+    );
+  }
+
   const llamaInspection = verifyStagedLlamaCppRuntimeDir(
     path.join(resourcesDir, 'runtimes', 'llama-cpp'),
     { fsModule },
@@ -786,6 +803,17 @@ function verifyMsixBundledRuntimesFromZip(entriesByPath) {
   const llamaCudaMajor = readStoreLlamaCudaMajorBuffer(llamaLowerMap.get(matchedPair[2])[1].getData());
   if (!llamaCudaMajor) {
     throw createError('MSIX_LLAMA_RUNTIME_INVALID', 'MSIX ggml-cuda.dll must have valid, unambiguous CUDA 12 or 13 imports.');
+  }
+
+  const forbiddenParakeetBasePrefix = 'app/resources/runtimes/parakeet-base/';
+  for (const entryPath of entriesByPath.keys()) {
+    const lower = entryPath.toLowerCase();
+    if (lower === 'app/resources/runtimes/parakeet-base' || lower.startsWith(forbiddenParakeetBasePrefix)) {
+      throw createError(
+        'MSIX_PARAKEET_RUNTIME_INVALID',
+        `MSIX archive must not include direct-only ${entryPath}.`,
+      );
+    }
   }
 
   if (parakeetEntries.length === 0) {

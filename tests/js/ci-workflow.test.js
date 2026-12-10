@@ -163,7 +163,10 @@ test('build download caches are scoped by runner and pinned download manifest', 
     assert.equal(cache.uses, expectedUses);
     assert.equal(cache.with.path, '.cache/build-downloads');
     assert.equal(job.env.AVANEVIS_DOWNLOAD_CACHE_DIR, cache.with.path);
-    assert.equal(cache.with.key, "build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js') }}");
+    assert.equal(
+      cache.with.key,
+      "build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}",
+    );
     assert.equal('restore-keys' in cache.with, false);
   }
 });

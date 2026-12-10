@@ -901,6 +901,13 @@ function stageStoreRuntimes({
  *
  * @param {object} options
  */
+function writeMsixEmptyBaseConfigFile(stagingRoot, { fsModule = fs } = {}) {
+  const baseConfigPath = path.join(stagingRoot, 'electron-builder-msix-base.json');
+  fsModule.mkdirSync(stagingRoot, { recursive: true });
+  fsModule.writeFileSync(baseConfigPath, '{}\n', 'utf8');
+  return baseConfigPath;
+}
+
 function buildMsixElectronBuilderConfig({
   packageJson,
   identity,
@@ -910,6 +917,7 @@ function buildMsixElectronBuilderConfig({
   afterPackHook = 'build/after-pack.js',
   capabilities = MSIX_DEFAULT_CAPABILITIES,
   languages = MSIX_DEFAULT_LANGUAGES,
+  baseConfigPath = null,
 } = {}) {
   if (!packageJson || typeof packageJson !== 'object') {
     throw createError('MSIX_CONFIG_INVALID', 'packageJson object is required.');
@@ -978,15 +986,31 @@ function buildMsixElectronBuilderConfig({
     publish: null,
   };
 
+  const baseBuild = baseConfigPath && packageJson && packageJson.build && typeof packageJson.build === 'object'
+    ? JSON.parse(JSON.stringify(packageJson.build))
+    : {};
+  const baseWin = baseBuild.win && typeof baseBuild.win === 'object' ? { ...baseBuild.win } : {};
+  const baseDirectories = baseBuild.directories && typeof baseBuild.directories === 'object'
+    ? { ...baseBuild.directories }
+    : {};
+
+  // When baseConfigPath points to an empty JSON file (always set by runMsixBuild),
+  // clone package.json's build config and override win.extraResources/win.target
+  // wholesale so electron-builder does not array-concatenate package.json's
+  // direct-only win.extraResources (such as runtimes/parakeet-base) into MSIX.
   const builderConfig = {
+    ...baseBuild,
+    ...(baseConfigPath ? { extends: baseConfigPath } : {}),
     publish: null,
     compression: 'normal',
     afterPack: afterPackHook,
     directories: {
+      ...baseDirectories,
       buildResources: 'build',
       output: outputDir,
     },
     win: {
+      ...baseWin,
       target: [
         {
           target: 'appx',
@@ -1129,6 +1153,22 @@ function createMsixAfterPackHook({
     }
 
     pruneStorePreparedResources(resourcesPath, { fsModule });
+    const forbiddenParakeetBase = path.join(resourcesPath, 'runtimes', 'parakeet-base');
+    let hasForbiddenParakeetBase = false;
+    try {
+      fsModule.lstatSync(forbiddenParakeetBase);
+      hasForbiddenParakeetBase = true;
+    } catch (error) {
+      if (!error || error.code !== 'ENOENT') {
+        throw error;
+      }
+    }
+    if (hasForbiddenParakeetBase) {
+      throw createError(
+        'MSIX_PARAKEET_RUNTIME_INVALID',
+        `msixAfterPack: Store MSIX must not ship direct-only runtimes/parakeet-base (${forbiddenParakeetBase}).`,
+      );
+    }
     assertNoForbiddenNvidiaPayload(context.appOutDir, {
       fsModule,
       ignoreRelativePaths: new Set(MSIX_ALLOWED_FIRST_PARTY_PATHS),
@@ -1290,6 +1330,7 @@ async function runMsixBuild({
   let preserveStaging = false;
   try {
     const markerPath = writeStoreDistributionModeFile(stagingRoot, { fsModule });
+    const baseConfigPath = writeMsixEmptyBaseConfigFile(stagingRoot, { fsModule });
 
     let stagedRuntimes = null;
     const hasBothRuntimeDirs = Boolean(llamaCppSourceDir && parakeetSourceDir);
@@ -1325,6 +1366,7 @@ async function runMsixBuild({
       outputDir: args.outputDir,
       includeStagedRuntimes: Boolean(stagedRuntimes || !args.dryRun),
       afterPackHook: args.dryRun || args.stageOnly ? 'build/after-pack.js' : createMsixAfterPackHook({ fsModule }),
+      baseConfigPath,
     });
 
     if (args.dryRun) {
@@ -1481,5 +1523,6 @@ module.exports = {
   verifyMsixVisualAssets,
   verifyStagedLlamaCppRuntimeDir,
   verifyStagedParakeetRuntimeDir,
+  writeMsixEmptyBaseConfigFile,
   writeStoreDistributionModeFile,
 };

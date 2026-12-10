@@ -325,6 +325,13 @@ test('verifyMsixArchive validates clean MSIX and rejects tampered Speakrs, leake
     writeMsixFromEntries(noMarkerMsix, noMarkerEntries);
     assert.throws(() => verifyMsixArchive(noMarkerMsix), { code: 'MSIX_DISTRIBUTION_MARKER_INVALID' });
 
+    // 7b. Leaked direct-only runtimes/parakeet-base inside MSIX fails closed
+    const leakedBaseEntries = new Map(cleanEntries);
+    leakedBaseEntries.set('app/resources/runtimes/parakeet-base/parakeet-onnx-win-cpu-v1/deadbeef/pkg.py', Buffer.from('# leaked'));
+    const leakedBaseMsix = path.join(rootDir, 'leaked-parakeet-base.msix');
+    writeMsixFromEntries(leakedBaseMsix, leakedBaseEntries);
+    assert.throws(() => verifyMsixArchive(leakedBaseMsix), { code: 'MSIX_PARAKEET_RUNTIME_INVALID' });
+
     // 8. Missing capability or foreign cp311 in Parakeet fails closed
     assert.throws(
       () => verifyAppxManifestXml(buildAppxManifestXml({ capabilities: ['runFullTrust'] })),
