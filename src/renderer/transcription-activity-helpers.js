@@ -12,7 +12,25 @@
     ready: 'Ready',
     failed: 'Failed',
     cancelled: 'Cancelled',
+    unavailable: 'Can’t transcribe',
   });
+
+  // Parakeet v3 language gate (H-2). Resolved lazily: the engine helpers load
+  // after this file in index.html.
+  function resolveRetryAvailability(meeting) {
+    let engineHelpers = root.transcriptionEngineHelpers || null;
+    if (!engineHelpers && typeof require === 'function') {
+      try {
+        engineHelpers = require('./transcription-engine-helpers');
+      } catch (_error) {
+        engineHelpers = null;
+      }
+    }
+    if (!engineHelpers || typeof engineHelpers.resolveTranscriptionRetryAvailability !== 'function') {
+      return { available: true };
+    }
+    return engineHelpers.resolveTranscriptionRetryAvailability(meeting);
+  }
 
   function resolveMeetingDurationSeconds(meeting = {}, fallback = 0) {
     const fromSeconds = Number(meeting && meeting.durationSeconds);
@@ -264,6 +282,11 @@
         || String(meeting.transcriptionStatus || '') !== 'pending') {
         return false;
       }
+      // Startup resume skips a language Parakeet v3 cannot transcribe, so it
+      // is not offered as resumable work.
+      if (!resolveRetryAvailability(meeting).available) {
+        return false;
+      }
       return !sessionJobIds.has(String(meeting.id));
     }).length;
   }
@@ -384,6 +407,23 @@
     const status = String(meeting.transcriptionStatus || '');
     if (status !== 'pending' && status !== 'failed') {
       return null;
+    }
+    const availability = resolveRetryAvailability(meeting);
+    if (!availability.available) {
+      // Never silently "Queued": main refuses this language on every resume.
+      return {
+        meetingId: String(meeting.id),
+        title: String(meeting.title || 'Untitled recording').trim() || 'Untitled recording',
+        durationLabel: formatDurationLabel(resolveMeetingDurationSeconds(meeting)),
+        chip: ACTIVITY_CHIP_LABELS.unavailable,
+        pacingDetail: 'Language not supported by Parakeet v3. Open the recording for details.',
+        status: 'failed',
+        phase: 'failed',
+        percent: null,
+        source: 'durable',
+        unavailableCode: availability.code || 'PARAKEET_UNSUPPORTED_LANGUAGE',
+        actions: ['rename', 'delete', 'open'],
+      };
     }
     const chip = status === 'failed' ? ACTIVITY_CHIP_LABELS.failed : ACTIVITY_CHIP_LABELS.queued;
     const actions = status === 'failed'

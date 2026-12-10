@@ -23,6 +23,7 @@ test('legacy preferences migrate once with Parakeet active and Whisper fields ke
   assert.deepEqual(result.preferences, {
     schemaVersion: 1,
     activeEngine: 'parakeet',
+    transcriptionLanguage: 'de',
     whisper: { language: 'de', modelSize: 'medium' },
   });
   assert.equal(result.shouldPersist, true);
@@ -76,7 +77,9 @@ test('versioned preferences preserve Parakeet activation and keep Whisper change
     whisper: { language: 'ja', modelSize: 'medium' },
   });
 
-  assert.equal(migrated.shouldPersist, false);
+  // First load writes transcriptionLanguage once (H-2), then it is stable.
+  assert.equal(migrated.shouldPersist, true);
+  assert.equal(normalizeTranscriptionEnginePreferences(migrated.preferences, policy).shouldPersist, false);
   assert.equal(updated.activeEngine, 'parakeet');
   assert.deepEqual(updated.whisper, { language: 'ja', modelSize: 'medium' });
   assert.deepEqual(source.whisper, { language: 'fr', modelSize: 'small' });
@@ -112,18 +115,13 @@ test('recording selection is always Parakeet and does not change with later Sett
   );
 });
 
-test('ordinary retry has no Settings payload; Whisper retry carries an explicit new selection', () => {
-  const { buildOrdinaryRetryOptions, buildWhisperRetryOptions } = requireHelpers();
+test('ordinary retry has no Settings payload and no Whisper retry builder remains (H-2)', () => {
+  const { buildOrdinaryRetryOptions } = requireHelpers();
 
   assert.deepEqual(buildOrdinaryRetryOptions('meeting-1', {
     activeEngine: 'parakeet', whisper: { language: 'fr', modelSize: 'medium' },
   }), { meetingId: 'meeting-1' });
-  assert.deepEqual(buildWhisperRetryOptions('meeting-1', {
-    language: 'ja', modelSize: 'medium',
-  }), {
-    meetingId: 'meeting-1',
-    transcriptionSelection: { engine: 'whisper', language: 'ja', modelSize: 'medium' },
-  });
+  assert.equal(requireHelpers().buildWhisperRetryOptions, undefined);
 });
 
 test('setup cancellation targets only its operation ID', () => {
@@ -138,23 +136,21 @@ test('Parakeet settings view covers all documented setup and removal states', ()
     [{ status: 'unsupported', message: 'Requires Apple Silicon macOS 14 or newer.' }, 'unsupported', []],
     [{ status: 'device-unavailable', installed: true }, 'device-unavailable', ['recheck', 'repair', 'remove']],
     [{ status: 'not-installed', downloadBytes: 1234 }, 'not-installed', ['setup']],
-    [{ status: 'ready' }, 'ready', ['use-parakeet', 'validate', 'repair', 'remove']],
+    [{ status: 'ready' }, 'ready', ['validate', 'repair', 'remove']],
     [{ status: 'repair-required', message: 'A pinned runtime file is missing.' }, 'repair-required', ['repair', 'remove']],
   ];
 
   for (const [status, expectedState, expectedActions] of states) {
-    const view = buildParakeetSettingsView({ status, activeEngine: 'whisper' });
+    const view = buildParakeetSettingsView({ status });
     assert.equal(view.state, expectedState);
-    for (const action of expectedActions) {
-      assert.ok(view.actions.includes(action), `${expectedState} should offer ${action}`);
-    }
+    assert.deepEqual(view.actions, expectedActions, expectedState);
+    assert.ok(!view.actions.some((action) => /whisper|use-/.test(action)), `${expectedState} has no engine switch`);
+    assert.equal(view.activeUnavailable, !['checking', 'ready'].includes(expectedState), expectedState);
   }
 
   const checking = buildParakeetSettingsView({ status: { status: 'checking' } });
   assert.match(checking.statusText, /Checking Parakeet/);
-  assert.equal(buildParakeetSettingsView({
-    status: { status: 'checking' }, activeEngine: 'parakeet',
-  }).activeUnavailable, false);
+  assert.equal(checking.activeUnavailable, false);
   const unsupported = buildParakeetSettingsView({ status: states[1][0] });
   assert.match(unsupported.statusText, /Apple Silicon macOS 14/);
   const notInstalled = buildParakeetSettingsView({ status: states[3][0] });
@@ -175,7 +171,6 @@ test('download, verification, validation wait, validation, and removal expose th
   for (const [progress, state, percent, expectedText] of cases) {
     const view = buildParakeetSettingsView({
       status: { status: 'not-installed' },
-      activeEngine: 'whisper',
       operation: 'install',
       progress,
     });
@@ -188,56 +183,44 @@ test('download, verification, validation wait, validation, and removal expose th
   }
 
   const validating = buildParakeetSettingsView({
-    status: { status: 'ready' }, activeEngine: 'whisper', operation: 'validate',
+    status: { status: 'ready' }, operation: 'validate',
   });
   assert.equal(validating.state, 'validating');
   assert.ok(validating.actions.includes('cancel'));
 
   const removing = buildParakeetSettingsView({
-    status: { status: 'ready' }, activeEngine: 'parakeet', operation: 'remove',
+    status: { status: 'ready' }, operation: 'remove',
   });
   assert.equal(removing.state, 'removing');
   assert.deepEqual(removing.actions, []);
+  assert.equal(removing.activeUnavailable, false);
+  assert.equal(validating.activeUnavailable, false);
 });
 
-test('install does not activate Parakeet and removal leaves it selected until Use Whisper is explicit', () => {
+test('settings view reports the adapter in use and Parakeet storage, with no engine switch (H-2)', () => {
   const { buildParakeetSettingsView } = requireHelpers();
-  const preferences = {
-    schemaVersion: 1,
-    activeEngine: 'whisper',
-    whisper: { language: 'en', modelSize: 'small' },
-  };
-  const afterInstall = buildParakeetSettingsView({
-    status: { status: 'ready' }, activeEngine: preferences.activeEngine,
-  });
-  assert.equal(afterInstall.activeEngine, 'whisper');
-  assert.ok(afterInstall.actions.includes('use-parakeet'));
-  assert.equal(preferences.activeEngine, 'whisper');
-
-  const afterRemoval = buildParakeetSettingsView({
-    status: { status: 'not-installed' }, activeEngine: 'parakeet',
-  });
-  assert.equal(afterRemoval.activeEngine, 'parakeet');
+  const formatBytes = (bytes) => `${bytes} B`;
+  const cases = [
+    [{ status: 'ready', device: 'cpu', storageBytes: 673000000 }, 'CPU (int8)', '673000000 B on this device'],
+    [{ status: 'ready', device: 'cuda', storageBytes: 5 }, 'NVIDIA GPU (CUDA, fp32)', '5 B on this device'],
+    [{ status: 'ready', device: 'metal', storageBytes: 9 }, 'Apple Silicon GPU (Metal)', '9 B on this device'],
+    [{ status: 'not-installed', device: 'cpu', storageBytes: 0 }, 'CPU (int8)', 'Nothing downloaded yet'],
+    [{ status: 'device-unavailable', device: 'cuda', installed: true, storageBytes: 12 }, 'NVIDIA GPU (CUDA, fp32)', '12 B on this device'],
+    [{ status: 'checking' }, '', ''],
+    [{ status: 'unsupported', message: 'Unsupported.' }, '', ''],
+  ];
+  for (const [status, runsOn, storageText] of cases) {
+    const view = buildParakeetSettingsView({ status, formatBytes });
+    assert.equal(view.runsOn, runsOn, status.status);
+    assert.equal(view.storageText, storageText, status.status);
+    assert.equal(view.activeEngine, undefined);
+  }
+  const afterRemoval = buildParakeetSettingsView({ status: { status: 'not-installed' } });
   assert.equal(afterRemoval.activeUnavailable, true);
-  assert.ok(!afterRemoval.actions.includes('use-whisper'), 'Whisper cannot be selected (H-1)');
-  assert.ok(!afterRemoval.actions.includes('use-parakeet'));
-});
-
-test('ready activation is explicit and device-unavailable Parakeet keeps recovery without a Whisper switch', () => {
-  const { buildParakeetSettingsView } = requireHelpers();
-  const ready = buildParakeetSettingsView({
-    status: { status: 'ready' }, activeEngine: 'whisper',
-  });
-  assert.ok(ready.actions.includes('use-parakeet'));
-  assert.equal(ready.activeEngine, 'whisper');
-
-  const unavailable = buildParakeetSettingsView({
-    status: { status: 'device-unavailable', installed: true }, activeEngine: 'parakeet',
-  });
-  assert.equal(unavailable.activeEngine, 'parakeet');
+  assert.deepEqual(afterRemoval.actions, ['setup']);
+  const unavailable = buildParakeetSettingsView({ status: { status: 'device-unavailable', installed: true } });
   assert.equal(unavailable.activeUnavailable, true);
-  assert.ok(!unavailable.actions.includes('use-whisper'));
-  assert.ok(unavailable.actions.includes('recheck'));
+  assert.deepEqual(unavailable.actions, ['recheck', 'repair', 'remove']);
 });
 
 test('buildParakeetSettingsView switches copy to model-only in Store mode while preserving Direct-mode strings', () => {
@@ -369,10 +352,125 @@ test('normalizeTranscriptionEnginePreferences and updateTranscriptionEnginePrefe
   });
 
   const snapshot = helpers.snapshotTranscriptionSelection(normalized.preferences);
+  // The legacy Whisper language 'en' becomes the saved default once (H-2).
   assert.deepEqual(snapshot, {
     engine: 'parakeet',
-    language: 'auto',
+    language: 'en',
     adapterId: 'parakeet-onnx-win-cpu-v1',
     device: 'cpu',
   });
+});
+
+test('renderer language list cannot drift from main and backend Parakeet v3 languages (H-2)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { PARAKEET_SUPPORTED_LANGUAGES: mainLanguages } = require('../../src/main/transcription-engine-catalog');
+  const { PARAKEET_SUPPORTED_LANGUAGES: rendererLanguages, AUTO_DETECT_LANGUAGE } = requireHelpers();
+  assert.deepEqual([...rendererLanguages].sort(), [...mainLanguages].sort());
+  assert.equal(rendererLanguages.length, 25);
+  assert.equal(new Set(rendererLanguages).size, 25);
+  assert.equal(AUTO_DETECT_LANGUAGE, 'auto');
+
+  const pythonSource = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'backend', 'meetings', 'normalization.py'),
+    'utf8',
+  );
+  const block = /PARAKEET_SUPPORTED_LANGUAGES = \{([^}]*)\}/.exec(pythonSource);
+  assert.ok(block, 'backend list present');
+  const pythonLanguages = [...block[1].matchAll(/"([a-z]{2})"/g)].map((match) => match[1]);
+  assert.deepEqual(pythonLanguages.sort(), [...mainLanguages].sort());
+});
+
+test('one language picker: Auto-detect first, then the 25 languages by name (H-2)', () => {
+  const { buildTranscriptionLanguageOptions, getTranscriptionLanguageLabel } = requireHelpers();
+  const options = buildTranscriptionLanguageOptions();
+  assert.equal(options.length, 26);
+  assert.deepEqual(options[0], { value: 'auto', label: 'Auto-detect' });
+  const names = options.slice(1).map((option) => option.label);
+  assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, 'en')));
+  assert.ok(options.some((option) => option.value === 'uk' && option.label === 'Ukrainian'));
+  for (const retired of ['zh', 'ja', 'pa', 'hi', 'ko', 'fa']) {
+    assert.ok(!options.some((option) => option.value === retired), `${retired} is not offered`);
+  }
+  assert.equal(getTranscriptionLanguageLabel('zh'), 'Chinese');
+  assert.equal(getTranscriptionLanguageLabel(''), 'Auto-detect');
+  assert.equal(getTranscriptionLanguageLabel('xx'), 'XX');
+  // Fresh copies: callers cannot mutate the shared list.
+  options[0].label = 'changed';
+  assert.equal(buildTranscriptionLanguageOptions()[0].label, 'Auto-detect');
+});
+
+test('saved language preference migrates once; unsupported values become Auto-detect (H-2)', () => {
+  const {
+    normalizeTranscriptionEnginePreferences,
+    resolveTranscriptionLanguagePreference,
+    snapshotTranscriptionSelection,
+    updateTranscriptionEnginePreferences,
+  } = requireHelpers();
+  const cases = [
+    [{}, 'auto', false],
+    [{ whisper: { language: 'de', modelSize: 'small' } }, 'de', false],
+    [{ whisper: { language: 'ZH', modelSize: 'small' } }, 'auto', true],
+    [{ whisper: { language: 'ja', modelSize: 'medium' } }, 'auto', true],
+    [{ language: 'ko' }, 'auto', true],
+    [{ whisper: { language: '', modelSize: 'small' } }, 'auto', false],
+    [{ transcriptionLanguage: 'pa', whisper: { language: 'en' } }, 'auto', true],
+    [{ transcriptionLanguage: 'auto', whisper: { language: 'zh' } }, 'auto', false],
+    [{ transcriptionLanguage: 'fr', whisper: { language: 'zh' } }, 'fr', false],
+  ];
+  for (const [settings, expected, migrated] of cases) {
+    const resolved = resolveTranscriptionLanguagePreference(settings);
+    assert.equal(resolved.language, expected, JSON.stringify(settings));
+    assert.equal(resolved.migrated, migrated, JSON.stringify(settings));
+  }
+
+  // A saved Whisper-era Chinese preference: persisted once as Auto-detect, the
+  // legacy Whisper fields are kept as they were (non-destructive).
+  const saved = { schemaVersion: 1, activeEngine: 'parakeet', whisper: { language: 'zh', modelSize: 'medium' } };
+  const first = normalizeTranscriptionEnginePreferences(saved, policy);
+  assert.equal(first.shouldPersist, true);
+  assert.equal(first.languageMigrated, true);
+  assert.equal(first.previousLanguage, 'zh');
+  assert.equal(first.preferences.transcriptionLanguage, 'auto');
+  assert.equal(first.preferences.whisper.language, 'zh');
+  assert.deepEqual(saved.whisper, { language: 'zh', modelSize: 'medium' });
+  const restart = normalizeTranscriptionEnginePreferences({ ...saved, ...first.preferences }, policy);
+  assert.equal(restart.shouldPersist, false);
+  assert.equal(restart.languageMigrated, false);
+  assert.deepEqual(snapshotTranscriptionSelection(restart.preferences), { engine: 'parakeet', language: 'auto' });
+
+  // Picker updates: supported values stick, anything else falls back to Auto-detect.
+  const german = updateTranscriptionEnginePreferences(restart.preferences, { transcriptionLanguage: 'de' });
+  assert.equal(german.transcriptionLanguage, 'de');
+  assert.deepEqual(snapshotTranscriptionSelection(german), { engine: 'parakeet', language: 'de' });
+  assert.equal(updateTranscriptionEnginePreferences(german, { whisper: { modelSize: 'small' } }).transcriptionLanguage, 'de');
+  assert.equal(updateTranscriptionEnginePreferences(german, { transcriptionLanguage: 'zh' }).transcriptionLanguage, 'auto');
+  assert.deepEqual(
+    snapshotTranscriptionSelection({ transcriptionLanguage: 'hi' }),
+    { engine: 'parakeet', language: 'auto' },
+  );
+});
+
+test('Retry availability mirrors main: saved Parakeet requests reuse, other languages must be supported (H-2)', () => {
+  const { resolveTranscriptionRetryAvailability } = requireHelpers();
+  const cases = [
+    [{ transcriptionStatus: 'failed', language: 'en' }, true],
+    [{ transcriptionStatus: 'failed', language: '' }, true],
+    [{ transcriptionStatus: 'failed', language: 'auto' }, true],
+    [{ transcriptionStatus: 'pending', transcriptionRequest: { engine: 'whisper', language: 'fr' } }, true],
+    [{ transcriptionStatus: 'pending', transcriptionRequest: { engine: 'whisper', language: 'zh' }, language: 'en' }, false],
+    [{ transcriptionStatus: 'failed', language: 'ja' }, false],
+    [{ transcriptionStatus: 'failed', transcriptionRequest: { engine: 'parakeet', language: 'auto' }, language: 'ko' }, true],
+    [{ transcriptionStatus: 'failed', transcriptionRequest: { engine: 'whisper' }, language: 'Hi' }, false],
+  ];
+  for (const [meeting, available] of cases) {
+    const result = resolveTranscriptionRetryAvailability(meeting);
+    assert.equal(result.available, available, JSON.stringify(meeting));
+    if (!available) {
+      assert.equal(result.code, 'PARAKEET_UNSUPPORTED_LANGUAGE');
+      assert.match(result.reason, /^Parakeet v3 can't transcribe (Chinese|Japanese|Hindi), the language saved with this recording\./);
+      assert.match(result.reason, /Existing transcripts stay readable, searchable and exportable\.$/);
+    }
+  }
+  assert.equal(resolveTranscriptionRetryAvailability(null).available, false);
 });

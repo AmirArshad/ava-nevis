@@ -40,10 +40,24 @@ test('getMeetingTranscriptionStatusMessage turns stored Parakeet failure codes i
   assert.match(repair, /^Transcription failed\. .*run Repair, then retry this recording\.$/);
   assert.doesNotMatch(repair, /PARAKEET_/);
   const gpu = getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_GPU_UNAVAILABLE' });
-  assert.match(gpu, /does not switch to CPU or Whisper on its own/);
-  for (const code of ['PARAKEET_RUNTIME_INVALID', 'PARAKEET_SELECTION_UNAVAILABLE', 'PARAKEET_NOT_INSTALLED']) {
-    assert.doesNotMatch(getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: code }), /PARAKEET_/);
+  assert.match(gpu, /does not switch to CPU on its own/);
+  for (const code of [
+    'PARAKEET_RUNTIME_INVALID', 'PARAKEET_SELECTION_UNAVAILABLE', 'PARAKEET_NOT_INSTALLED',
+    'PARAKEET_UNSUPPORTED_LANGUAGE', 'WHISPER_RETIRED',
+  ]) {
+    const message = getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: code });
+    assert.doesNotMatch(message, /PARAKEET_|WHISPER_/);
+    // Whisper is gone (H-2): no failure guidance may point the user to it.
+    assert.doesNotMatch(message, /retry with Whisper|or Whisper|Transcription engine/i);
   }
+  assert.match(
+    getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_UNSUPPORTED_LANGUAGE' }),
+    /25 European languages\. Existing transcripts stay readable, searchable and exportable\.$/,
+  );
+  assert.match(
+    getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'WHISPER_RETIRED' }),
+    /replaced by Parakeet v3/,
+  );
   // Inherited keys and unknown codes keep the original text.
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'toString' }),

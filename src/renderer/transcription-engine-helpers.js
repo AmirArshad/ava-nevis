@@ -13,6 +13,47 @@
     // Decision T1 (H-1): Parakeet v3 is the only engine for new work. Saved
     // Whisper preferences stay readable but no longer select the engine.
     const ACTIVE_ENGINE = 'parakeet';
+    // Decision T2 (H-2): Parakeet v3's 25 languages plus Auto-detect. This list
+    // must match PARAKEET_SUPPORTED_LANGUAGES in
+    // src/main/transcription-engine-catalog.js (tests/js pins them together).
+    const AUTO_DETECT_LANGUAGE = 'auto';
+    const PARAKEET_LANGUAGE_NAMES = Object.freeze({
+      bg: 'Bulgarian',
+      hr: 'Croatian',
+      cs: 'Czech',
+      da: 'Danish',
+      nl: 'Dutch',
+      en: 'English',
+      et: 'Estonian',
+      fi: 'Finnish',
+      fr: 'French',
+      de: 'German',
+      el: 'Greek',
+      hu: 'Hungarian',
+      it: 'Italian',
+      lv: 'Latvian',
+      lt: 'Lithuanian',
+      mt: 'Maltese',
+      pl: 'Polish',
+      pt: 'Portuguese',
+      ro: 'Romanian',
+      sk: 'Slovak',
+      sl: 'Slovenian',
+      es: 'Spanish',
+      sv: 'Swedish',
+      ru: 'Russian',
+      uk: 'Ukrainian',
+    });
+    const PARAKEET_SUPPORTED_LANGUAGES = Object.freeze(Object.keys(PARAKEET_LANGUAGE_NAMES));
+    // Names for languages saved by older versions that Parakeet v3 cannot transcribe.
+    const RETIRED_LANGUAGE_NAMES = Object.freeze({
+      zh: 'Chinese',
+      ja: 'Japanese',
+      pa: 'Panjabi',
+      hi: 'Hindi',
+      ko: 'Korean',
+      fa: 'Persian',
+    });
     const ACTIVE_SETUP_STATES = new Set([
       'downloading',
       'verifying',
@@ -47,9 +88,11 @@
         .trim()
         .toLowerCase();
       const normalizedParakeet = sanitizeParakeetPreference(settings.parakeet);
+      const languagePreference = resolveTranscriptionLanguagePreference(settings);
       const preferences = {
         schemaVersion: 1,
         activeEngine: ACTIVE_ENGINE,
+        transcriptionLanguage: languagePreference.language,
         whisper: {
           // Keep a retired value durable so policy can keep requiring a choice
           // after restart instead of treating an empty saved value as a fresh default.
@@ -67,11 +110,14 @@
         || Boolean(migrated.whisperMigrated)
         || settings.activeEngine !== ACTIVE_ENGINE
         || settings.whisper.language !== preferences.whisper.language
-        || settings.whisper.modelSize !== preferences.whisper.modelSize;
+        || settings.whisper.modelSize !== preferences.whisper.modelSize
+        || languagePreference.shouldPersist;
 
       return {
         preferences,
         shouldPersist,
+        languageMigrated: languagePreference.migrated,
+        previousLanguage: languagePreference.previousLanguage,
         requiresChoice: Boolean(migrated.requiresChoice),
         normalizedLarge: Boolean(migrated.normalizedLarge),
         whisperMigrated: Boolean(migrated.whisperMigrated),
@@ -107,9 +153,20 @@
       const nextParakeet = Object.prototype.hasOwnProperty.call(updates, 'parakeet')
         ? sanitizeParakeetPreference(updates.parakeet)
         : sanitizeParakeetPreference(current.parakeet);
+      const requestedLanguage = Object.prototype.hasOwnProperty.call(updates, 'transcriptionLanguage')
+        ? normalizeTranscriptionLanguage(updates.transcriptionLanguage)
+        : null;
+      const currentLanguage = normalizeTranscriptionLanguage(current.transcriptionLanguage);
+      let transcriptionLanguage = AUTO_DETECT_LANGUAGE;
+      if (requestedLanguage !== null && isSupportedTranscriptionLanguage(requestedLanguage)) {
+        transcriptionLanguage = requestedLanguage;
+      } else if (requestedLanguage === null && isSupportedTranscriptionLanguage(currentLanguage)) {
+        transcriptionLanguage = currentLanguage;
+      }
       return {
         schemaVersion: 1,
         activeEngine,
+        transcriptionLanguage,
         whisper: {
           language: updateWhisper.language == null
             ? (currentWhisper.language == null ? 'en' : String(currentWhisper.language))
@@ -123,15 +180,16 @@
     }
 
     function snapshotTranscriptionSelection(preferences = {}) {
-      // New work is always Parakeet v3 with automatic language detection. Main
-      // picks the GPU adapter only when its runtime is ready, unless a saved
-      // adapter or device names one explicitly.
+      // New work is always Parakeet v3 with the saved language (Auto-detect by
+      // default; main validates it). Main picks the GPU adapter only when its
+      // runtime is ready, unless a saved adapter or device names one explicitly.
       const parakeet = preferences.parakeet && typeof preferences.parakeet === 'object'
         ? preferences.parakeet
         : {};
+      const language = normalizeTranscriptionLanguage(preferences.transcriptionLanguage);
       return {
         engine: 'parakeet',
-        language: 'auto',
+        language: isSupportedTranscriptionLanguage(language) && language ? language : AUTO_DETECT_LANGUAGE,
         ...(parakeet.adapterId ? { adapterId: String(parakeet.adapterId) } : {}),
         ...(parakeet.device ? { device: String(parakeet.device) } : {}),
       };
@@ -141,15 +199,95 @@
       return { meetingId: String(meetingId || '').trim() };
     }
 
-    function buildWhisperRetryOptions(meetingId, selection = {}) {
+    function normalizeTranscriptionLanguage(value) {
+      return String(value == null ? '' : value).trim().toLowerCase();
+    }
+
+    // '' is accepted like main does: an empty stored language means Auto-detect.
+    function isSupportedTranscriptionLanguage(value) {
+      const language = normalizeTranscriptionLanguage(value);
+      return language === ''
+        || language === AUTO_DETECT_LANGUAGE
+        || PARAKEET_SUPPORTED_LANGUAGES.includes(language);
+    }
+
+    function getTranscriptionLanguageLabel(value) {
+      const language = normalizeTranscriptionLanguage(value);
+      if (!language || language === AUTO_DETECT_LANGUAGE) return 'Auto-detect';
+      return PARAKEET_LANGUAGE_NAMES[language]
+        || RETIRED_LANGUAGE_NAMES[language]
+        || language.toUpperCase();
+    }
+
+    // One picker for recording defaults, import and Settings.
+    function buildTranscriptionLanguageOptions() {
+      const languages = PARAKEET_SUPPORTED_LANGUAGES
+        .map((code) => ({ value: code, label: PARAKEET_LANGUAGE_NAMES[code] }))
+        .sort((left, right) => left.label.localeCompare(right.label, 'en'));
+      return [{ value: AUTO_DETECT_LANGUAGE, label: 'Auto-detect' }, ...languages];
+    }
+
+    // Reads the saved language preference. A missing preference is derived
+    // once from the legacy Whisper language; a language Parakeet v3 cannot
+    // transcribe becomes Auto-detect. Only transcriptionLanguage is written;
+    // the legacy Whisper fields are left as they are.
+    function resolveTranscriptionLanguagePreference(savedSettings = {}) {
+      const settings = savedSettings && typeof savedSettings === 'object' ? savedSettings : {};
+      const hasSaved = Object.prototype.hasOwnProperty.call(settings, 'transcriptionLanguage')
+        && settings.transcriptionLanguage != null;
+      let source;
+      if (hasSaved) {
+        source = settings.transcriptionLanguage;
+      } else if (settings.whisper && typeof settings.whisper === 'object') {
+        source = settings.whisper.language;
+      } else {
+        source = settings.language;
+      }
+      const raw = normalizeTranscriptionLanguage(source);
+      const supported = Boolean(raw) && isSupportedTranscriptionLanguage(raw);
+      const language = supported ? raw : AUTO_DETECT_LANGUAGE;
       return {
-        meetingId: String(meetingId || '').trim(),
-        transcriptionSelection: {
-          engine: 'whisper',
-          language: String(selection.language || ''),
-          modelSize: String(selection.modelSize || ''),
-        },
+        language,
+        shouldPersist: !hasSaved || settings.transcriptionLanguage !== language,
+        migrated: Boolean(raw) && !supported,
+        previousLanguage: Boolean(raw) && !supported ? raw : null,
       };
+    }
+
+    function unsupportedLanguageReason(language) {
+      return `Parakeet v3 can't transcribe ${getTranscriptionLanguageLabel(language)}, the language saved with this recording. It supports 25 European languages. Existing transcripts stay readable, searchable and exportable.`;
+    }
+
+    // Mirrors main's Retry and startup-resume rule: a saved Parakeet request is
+    // reused as is; otherwise the saved request language (or the recording
+    // language) must be one Parakeet v3 can transcribe.
+    function resolveTranscriptionRetryAvailability(meeting) {
+      if (!meeting || typeof meeting !== 'object') {
+        return { available: false, code: null, reason: '' };
+      }
+      const request = meeting.transcriptionRequest && typeof meeting.transcriptionRequest === 'object'
+        ? meeting.transcriptionRequest
+        : null;
+      if (request && normalizeTranscriptionLanguage(request.engine) === 'parakeet') {
+        return { available: true, code: null, reason: '', language: normalizeTranscriptionLanguage(request.language) };
+      }
+      const language = normalizeTranscriptionLanguage((request && request.language) || meeting.language || '');
+      if (isSupportedTranscriptionLanguage(language)) {
+        return { available: true, code: null, reason: '', language };
+      }
+      return {
+        available: false,
+        code: 'PARAKEET_UNSUPPORTED_LANGUAGE',
+        reason: unsupportedLanguageReason(language),
+        language,
+      };
+    }
+
+    function describeDevice(device) {
+      if (device === 'cpu') return 'CPU (int8)';
+      if (device === 'cuda') return 'NVIDIA GPU (CUDA, fp32)';
+      if (device === 'metal') return 'Apple Silicon GPU (Metal)';
+      return '';
     }
 
     function buildSetupCancellationOptions(operationId) {
@@ -188,7 +326,6 @@
 
     function buildParakeetSettingsView({
       status = null,
-      activeEngine = 'whisper',
       operation = null,
       progress = null,
       error = null,
@@ -206,7 +343,6 @@
         || sourceStatus.bundledRuntime === true
         || sourceStatus.runtimeBundled === true,
       );
-      const currentEngine = ENGINE_NAMES.includes(activeEngine) ? activeEngine : 'whisper';
       const phase = String(progress && progress.phase || '').toLowerCase();
       let state = String(sourceStatus.status || 'checking').toLowerCase();
 
@@ -279,14 +415,12 @@
       } else if (ACTIVE_SETUP_STATES.has(state)) {
         actions.push('cancel');
       } else if (state === 'ready') {
-        if (currentEngine !== 'parakeet') actions.push('use-parakeet');
         actions.push('validate', 'repair', 'remove');
       } else if (state === 'repair-required') {
         actions.push('repair', 'remove');
       } else if (state === 'unknown') {
         actions.push('recheck');
       }
-      // No 'use-whisper' action: Whisper cannot be selected for new work (H-1).
 
       const downloadedBytes = Number(progress && progress.downloadedBytes);
       const totalBytes = Number(progress && progress.totalBytes);
@@ -324,9 +458,19 @@
       } else if (hasDownloadProgress) {
         progressText = `${formatBytes(downloadedBytes)} of ${formatBytes(totalBytes)} downloaded (${progressPercent}%)`;
       }
-      const activeUnavailable = currentEngine === 'parakeet'
-        && state !== 'ready'
-        && state !== 'checking';
+      // Parakeet v3 is the only engine (T1), so any settled state other than
+      // ready means new recordings cannot be transcribed yet.
+      const activeUnavailable = state !== 'ready'
+        && state !== 'checking'
+        && !ACTIVE_SETUP_STATES.has(state)
+        && state !== 'removing';
+      const runsOn = describeDevice(sourceStatus.device);
+      const storageBytes = Number(sourceStatus.storageBytes);
+      const hasStorage = sourceStatus.storageBytes != null && sourceStatus.storageBytes !== ''
+        && Number.isFinite(storageBytes) && storageBytes >= 0;
+      const storageText = hasStorage
+        ? (storageBytes > 0 ? `${formatBytes(storageBytes)} on this device` : 'Nothing downloaded yet')
+        : '';
       const setupClarityText = buildParakeetSetupClarityText({
         state,
         status: sourceStatus,
@@ -367,7 +511,8 @@
         requiredFreeBytes: resolveParakeetRequiredFreeBytes(sourceStatus),
         setupClarityText,
         runtimeBundled,
-        activeEngine: currentEngine,
+        runsOn,
+        storageText,
         activeUnavailable,
         legacyV2Installed,
         legacyV2Bytes,
@@ -503,11 +648,18 @@
 
     return {
       ENGINE_NAMES,
+      AUTO_DETECT_LANGUAGE,
+      PARAKEET_SUPPORTED_LANGUAGES,
       normalizeTranscriptionEnginePreferences,
       updateTranscriptionEnginePreferences,
       snapshotTranscriptionSelection,
+      normalizeTranscriptionLanguage,
+      isSupportedTranscriptionLanguage,
+      getTranscriptionLanguageLabel,
+      buildTranscriptionLanguageOptions,
+      resolveTranscriptionLanguagePreference,
+      resolveTranscriptionRetryAvailability,
       buildOrdinaryRetryOptions,
-      buildWhisperRetryOptions,
       buildSetupCancellationOptions,
       buildParakeetGpuGuidance,
       buildParakeetSettingsView,

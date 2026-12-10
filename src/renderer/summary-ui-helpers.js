@@ -13,11 +13,13 @@
 
   // Parakeet jobs persist a sanitized error code; show the next step instead of the code.
   const PARAKEET_FAILURE_GUIDANCE = Object.freeze({
-    PARAKEET_ARTIFACT_INVALID: 'Parakeet files are missing or damaged. Open Settings > Transcription engine, run Repair, then retry this recording.',
-    PARAKEET_RUNTIME_INVALID: 'The Parakeet runtime is damaged or could not start. Open Settings > Transcription engine, run Repair, then retry this recording.',
-    PARAKEET_GPU_UNAVAILABLE: 'Parakeet could not use the NVIDIA GPU, and it does not switch to CPU or Whisper on its own. Check the GPU driver, then retry, or choose the Parakeet CPU option or Whisper in Settings > Transcription engine.',
-    PARAKEET_SELECTION_UNAVAILABLE: 'The Parakeet setup used for this recording is no longer installed. Set up Parakeet again in Settings > Transcription engine, or retry with Whisper.',
-    PARAKEET_NOT_INSTALLED: 'Parakeet is not set up on this device. Set it up in Settings > Transcription engine, or retry with Whisper.',
+    PARAKEET_ARTIFACT_INVALID: 'Parakeet files are missing or damaged. Open Settings > Transcription, run Repair, then retry this recording.',
+    PARAKEET_RUNTIME_INVALID: 'The Parakeet runtime is damaged or could not start. Open Settings > Transcription, run Repair, then retry this recording.',
+    PARAKEET_GPU_UNAVAILABLE: 'Parakeet could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the GPU driver, then retry, or choose the CPU option in Settings > Transcription.',
+    PARAKEET_SELECTION_UNAVAILABLE: 'The Parakeet setup used for this recording is no longer installed. Set up Parakeet again in Settings > Transcription, then retry this recording.',
+    PARAKEET_NOT_INSTALLED: 'Parakeet is not set up on this device. Set it up in Settings > Transcription, then retry this recording.',
+    PARAKEET_UNSUPPORTED_LANGUAGE: 'Parakeet v3 can\'t transcribe the language saved with this recording. It supports 25 European languages. Existing transcripts stay readable, searchable and exportable.',
+    WHISPER_RETIRED: 'Whisper has been replaced by Parakeet v3, so this recording can\'t be transcribed with Whisper again. Use Retry transcription to transcribe it with Parakeet v3. Existing transcripts stay readable.',
   });
 
   function getMeetingTranscriptionStatusMessage(meeting) {

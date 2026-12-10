@@ -43,8 +43,11 @@ const {
   updateTranscriptionEnginePreferences,
   snapshotTranscriptionSelection: snapshotEngineSelection,
   buildOrdinaryRetryOptions,
-  buildWhisperRetryOptions,
   buildSetupCancellationOptions,
+  buildTranscriptionLanguageOptions,
+  isSupportedTranscriptionLanguage,
+  getTranscriptionLanguageLabel,
+  resolveTranscriptionRetryAvailability,
   buildParakeetSettingsView,
   getParakeetDownloadConsentMessage,
 } = window.transcriptionEngineHelpers;
@@ -119,7 +122,6 @@ const {
 } = window.summaryUiHelpers;
 const {
   formatTransferStats,
-  formatWhisperDownloadProgress,
   getAiAddonPrerequisitePrompt,
   getAiAddonRemoveButtonLabel,
   getAiAddonValidateButtonLabel,
@@ -194,10 +196,6 @@ const {
 const micSelect = document.getElementById('mic-select');
 const desktopSelect = document.getElementById('desktop-select');
 const languageSelect = document.getElementById('language-select');
-const modelSelect = document.getElementById('model-select');
-const whisperLanguageSetup = document.getElementById('whisper-language-setup');
-const whisperModelSetup = document.getElementById('whisper-model-setup');
-const transcriptionEngineStatic = document.getElementById('transcription-engine-static');
 const refreshBtn = document.getElementById('refresh-devices');
 const recordBtn = document.getElementById('record-btn');
 const recordModeToggle = document.getElementById('record-mode-toggle');
@@ -258,6 +256,7 @@ let activeRecordingTranscriptionSelection = null;
 let transcriptionEnginePreferences = {
   schemaVersion: 1,
   activeEngine: 'parakeet',
+  transcriptionLanguage: 'auto',
   whisper: { language: 'en', modelSize: 'small' },
 };
 let parakeetEngineStatus = null;
@@ -268,15 +267,7 @@ let parakeetSetupCancelRequested = false;
 let parakeetSetupCancelSent = false;
 let parakeetEngineOperationError = '';
 let parakeetEngineSettingsBusy = false;
-let whisperModelDownloaded = null;
-let whisperModelCheckedSize = null;
-let whisperModelSetupBusy = false;
-let whisperModelOperationError = '';
-let whisperModelCheckEpoch = 0;
-let isFtueSetupRunning = false;
 let transcriptionEngineSettingsListenersBound = false;
-let whisperRetryMeetingId = null;
-let whisperRetryBusy = false;
 let activeCountdownCancel = null;
 /** Bumped to invalidate an in-flight startRecording() when Discard wins during starting/countdown. */
 let startRecordingEpoch = 0;
@@ -823,7 +814,11 @@ function createMeetingListItem(meeting) {
   if (meeting && meeting.transcriptionStatus && meeting.transcriptionStatus !== 'completed') {
     const statusTag = document.createElement('span');
     statusTag.className = 'meeting-item-duration';
-    statusTag.textContent = meeting.transcriptionStatus === 'failed' ? 'Transcription failed' : 'Awaiting transcription';
+    const languageUnavailable = (meeting.transcriptionStatus === 'failed' || meeting.transcriptionStatus === 'pending')
+      && !resolveTranscriptionRetryAvailability(meeting).available;
+    statusTag.textContent = languageUnavailable
+      ? 'Language not supported'
+      : (meeting.transcriptionStatus === 'failed' ? 'Transcription failed' : 'Awaiting transcription');
     metaRow.append(date, duration, statusTag);
     if (tagPill) metaRow.appendChild(tagPill);
   } else {
@@ -1569,10 +1564,12 @@ async function resumePendingTranscriptionsFromBanner() {
       : 'No pending transcriptions to resume.');
     const skipped = result && Array.isArray(result.skipped) ? result.skipped : [];
     for (const entry of skipped) {
-      addLog(
-        `Skipped pending meeting ${entry.meetingId || '?'}: ${entry.error || entry.code || 'unsupported saved options'}.`,
-        'warning',
-      );
+      const skippedMeeting = entry.meetingId ? findMeetingById(entry.meetingId) : null;
+      const label = skippedMeeting?.title || entry.meetingId || 'a recording';
+      const reason = entry.code === 'PARAKEET_UNSUPPORTED_LANGUAGE' && skippedMeeting
+        ? (resolveTranscriptionRetryAvailability(skippedMeeting).reason || entry.error)
+        : (entry.error || entry.code || 'Its saved transcription options are no longer supported.');
+      addLog(`Skipped pending recording ${label}: ${reason}`, 'warning');
     }
     await loadMeetingHistory();
   } catch (error) {
@@ -2730,126 +2727,78 @@ function saveTranscriptionEnginePreferences(preferences) {
   saveSettings({ ...preferences, language: undefined, modelSize: undefined });
 }
 
-// v2.10 transcription policy (Small/Medium/Large v3 + 11 languages).
-// Loaded from src/transcription-policy.js via script tag; falls back to the
-// same curated defaults when the global is unavailable (e.g. syntax checks).
-function resolveTranscriptionPolicy() {
-  if (typeof window !== 'undefined' && window.transcriptionPolicy) {
-    return window.transcriptionPolicy;
-  }
-  return null;
-}
-
-function ensureLanguageChoiceOption() {
-  if (!languageSelect || languageSelect.querySelector('option[value=""]')) {
-    return;
-  }
-  const placeholder = document.createElement('option');
-  placeholder.value = '';
-  placeholder.textContent = 'Choose language…';
-  languageSelect.prepend(placeholder);
-}
-
 function snapshotTranscriptionSelection() {
   return snapshotEngineSelection(transcriptionEnginePreferences);
 }
 
-function validateNewTranscriptionSelection(language, modelSize) {
-  const policy = resolveTranscriptionPolicy();
-  if (!policy || typeof policy.validateNewSelection !== 'function') {
-    return { ok: true, language, modelSize };
-  }
-  return policy.validateNewSelection({ language, modelSize });
-}
-
 function reportUnsupportedTranscriptionSelection(validation) {
   const message = (validation && validation.message)
-    || 'Choose a supported transcription language and Whisper model.';
+    || 'Choose Auto-detect or one of the 25 languages Parakeet v3 supports.';
   addLog(`Error: ${message}`, 'error');
   setTranscriptMessage(message, true);
 }
 
 function persistTranscriptionEnginePreferences(updates = {}) {
-  const previousModelSize = transcriptionEnginePreferences?.whisper?.modelSize;
   transcriptionEnginePreferences = updateTranscriptionEnginePreferences(
     transcriptionEnginePreferences,
     updates,
   );
   saveTranscriptionEnginePreferences(transcriptionEnginePreferences);
-  syncWhisperPreferencesToControls();
-  renderRecordingEngineControls();
-  if (previousModelSize !== transcriptionEnginePreferences.whisper?.modelSize) {
-    if (typeof whisperModelCheckEpoch !== 'undefined') whisperModelCheckEpoch += 1;
-    if (typeof whisperModelDownloaded !== 'undefined') whisperModelDownloaded = null;
-    if (typeof whisperModelCheckedSize !== 'undefined') whisperModelCheckedSize = null;
-    if (typeof whisperModelOperationError !== 'undefined') whisperModelOperationError = '';
-  }
+  syncTranscriptionLanguageControls();
   renderTranscriptionEngineSettings();
-  if (previousModelSize !== transcriptionEnginePreferences.whisper?.modelSize
-      && typeof refreshWhisperModelStatus === 'function') {
-    void refreshWhisperModelStatus();
-  }
   return transcriptionEnginePreferences;
 }
 
-function syncWhisperPreferencesToControls() {
-  const preferences = transcriptionEnginePreferences.whisper || {};
-  if (!preferences.language) {
-    ensureLanguageChoiceOption();
-    languageSelect.value = '';
-  } else {
-    languageSelect.value = preferences.language;
+// Fill a <select> with Auto-detect + Parakeet v3's 25 languages (one list for
+// Record, import and Settings) and select the given value.
+function populateTranscriptionLanguageSelect(select, value) {
+  if (!select) return;
+  if (select.dataset?.languageOptions !== 'parakeet-v3') {
+    const options = buildTranscriptionLanguageOptions().map((entry) => {
+      const option = document.createElement('option');
+      option.value = entry.value;
+      option.textContent = entry.label;
+      return option;
+    });
+    select.replaceChildren(...options);
+    if (select.dataset) select.dataset.languageOptions = 'parakeet-v3';
   }
-  modelSelect.value = preferences.modelSize || 'small';
+  select.value = isSupportedTranscriptionLanguage(value) && value ? value : 'auto';
+}
+
+function syncTranscriptionLanguageControls() {
+  const language = transcriptionEnginePreferences.transcriptionLanguage || 'auto';
+  populateTranscriptionLanguageSelect(languageSelect, language);
   const settingsLangSelect = typeof document !== 'undefined' && typeof document.getElementById === 'function'
     ? document.getElementById('settings-default-language')
     : null;
-  if (settingsLangSelect) {
-    if (!preferences.language) {
-      if (!settingsLangSelect.querySelector('option[value=""]')) {
-        const placeholder = document.createElement('option');
-        placeholder.value = '';
-        placeholder.textContent = 'Choose language…';
-        settingsLangSelect.prepend(placeholder);
-      }
-      settingsLangSelect.value = '';
-    } else {
-      settingsLangSelect.value = preferences.language;
-    }
-  }
-  const settingsModelSelect = typeof document !== 'undefined' && typeof document.getElementById === 'function'
-    ? document.getElementById('settings-default-model')
-    : null;
-  if (settingsModelSelect) {
-    settingsModelSelect.value = preferences.modelSize || 'small';
-  }
+  populateTranscriptionLanguageSelect(settingsLangSelect, language);
 }
 
-function renderRecordingEngineControls() {
-  const parakeetActive = transcriptionEnginePreferences.activeEngine === 'parakeet';
-  if (whisperLanguageSetup) whisperLanguageSetup.hidden = parakeetActive;
-  if (whisperModelSetup) whisperModelSetup.hidden = parakeetActive;
-  if (transcriptionEngineStatic) transcriptionEngineStatic.hidden = !parakeetActive;
+// Load the saved transcription preferences once at startup, migrating them
+// when needed, and show them in the Record and Settings language pickers.
+function loadTranscriptionPreferences() {
+  const enginePreferences = normalizeTranscriptionEnginePreferences(loadSettings());
+  transcriptionEnginePreferences = enginePreferences.preferences;
+  if (enginePreferences.shouldPersist) {
+    saveTranscriptionEnginePreferences(transcriptionEnginePreferences);
+  }
+  if (enginePreferences.languageMigrated) {
+    // Decision T2: a saved language Parakeet v3 cannot transcribe becomes
+    // Auto-detect once; the legacy Whisper fields are left as they are.
+    addLog(
+      `${getTranscriptionLanguageLabel(enginePreferences.previousLanguage)} is not supported by Parakeet v3. The default transcription language is now Auto-detect.`,
+      'warning',
+    );
+  }
+  syncTranscriptionLanguageControls();
+  renderTranscriptionEngineSettings();
+  return transcriptionEnginePreferences;
 }
 
 // Apply saved settings to UI controls
 function applySavedSettings(devices = {}, hostFamily = 'unknown') {
   const settings = loadSettings();
-  const policy = resolveTranscriptionPolicy();
-  const enginePreferences = normalizeTranscriptionEnginePreferences(settings, policy);
-  transcriptionEnginePreferences = enginePreferences.preferences;
-  if (enginePreferences.shouldPersist) {
-    saveTranscriptionEnginePreferences(transcriptionEnginePreferences);
-  }
-  const normalized = policy && typeof policy.normalizePreferences === 'function'
-    ? policy.normalizePreferences(transcriptionEnginePreferences.whisper)
-    : {
-      language: transcriptionEnginePreferences.whisper.language || 'en',
-      modelSize: transcriptionEnginePreferences.whisper.modelSize || 'small',
-      migrated: false,
-      requiresChoice: false,
-      normalizedLarge: false,
-    };
 
   micSelect.value = resolveInitialDeviceSelection({
     savedId: settings.micId,
@@ -2862,37 +2811,7 @@ function applySavedSettings(devices = {}, hostFamily = 'unknown') {
     devices: decorateDesktopDevices(devices.loopbacks, hostFamily),
   });
 
-  if (normalized.requiresChoice || !normalized.language) {
-    // Removed/unknown language (e.g. saved Persian) must not silently fall
-    // back to English: force an explicit choice for new work.
-    ensureLanguageChoiceOption();
-    languageSelect.value = '';
-    addLog('Saved transcription language is no longer offered; choose a supported language.', 'warning');
-    setTranscriptMessage('Saved transcription language is no longer offered; choose a supported language.', false);
-  } else {
-    languageSelect.value = normalized.language;
-  }
-
-  modelSelect.value = normalized.modelSize || 'small';
-  if (normalized.migrated) {
-    // Tiny/Base retire once to Small with a visible explanation.
-    persistTranscriptionEnginePreferences({ whisper: {
-      language: transcriptionEnginePreferences.whisper.language,
-      modelSize: 'small',
-    } });
-    addLog('Tiny/Base Whisper models retired; migrated saved preference to Small.', 'warning');
-  }
-
-  // A retired language remains an explicit choice for Whisper even while
-  // Parakeet is active; do not silently replace that saved preference.
-  if (!normalized.requiresChoice && normalized.language
-      && normalized.language !== transcriptionEnginePreferences.whisper.language) {
-    transcriptionEnginePreferences = updateTranscriptionEnginePreferences(transcriptionEnginePreferences, {
-      whisper: { language: normalized.language },
-    });
-    saveTranscriptionEnginePreferences(transcriptionEnginePreferences);
-  }
-  renderRecordingEngineControls();
+  syncTranscriptionLanguageControls();
   renderTranscriptionEngineSettings();
 
   const summaryProfileSelect = document.getElementById('summary-profile-select');
@@ -2930,52 +2849,10 @@ async function init() {
     const warmUpPromise = window.electronAPI.warmUpAudioSystem()
       .catch(err => console.error('Audio warm-up failed:', err));
 
-    // Step 1: Check if model is downloaded
+    // Step 1: Load saved preferences. Parakeet v3 readiness is shown in
+    // Settings; its model download never starts without explicit consent.
     updateLoading('Checking system setup...');
-    const settings = loadSettings();
-    const startupPolicy = resolveTranscriptionPolicy();
-    const startupEnginePreferences = normalizeTranscriptionEnginePreferences(settings, startupPolicy);
-    if (startupEnginePreferences.shouldPersist) {
-      saveTranscriptionEnginePreferences(startupEnginePreferences.preferences);
-    }
-    if (startupEnginePreferences.preferences.activeEngine === 'whisper') {
-      const startupNormalized = startupPolicy && typeof startupPolicy.normalizePreferences === 'function'
-        ? startupPolicy.normalizePreferences(startupEnginePreferences.preferences.whisper)
-        : {
-          language: startupEnginePreferences.preferences.whisper.language,
-          modelSize: startupEnginePreferences.preferences.whisper.modelSize,
-          normalizedLarge: false,
-        };
-      const modelSize = startupNormalized.modelSize || 'small';
-
-      addLog('Checking system setup...');
-      const modelCheck = await window.electronAPI.checkModelDownloaded(modelSize);
-
-      if (!modelCheck.downloaded) {
-        // Hide loading screen before showing first-time setup
-        if (loadingScreen) {
-          loadingScreen.classList.add('hidden');
-          setTimeout(() => loadingScreen.remove(), 300);
-        }
-
-        // Only a known direct build retains the automatic first-time download.
-        // A Store build or unavailable distribution API requires user consent.
-        let isDirectBuild = false;
-        try {
-          if (typeof window.electronAPI.getDistributionMode === 'function') {
-            const mode = await window.electronAPI.getDistributionMode();
-            isDirectBuild = mode?.distributionMode === 'direct' && mode.isStoreBuild === false;
-          }
-        } catch (_error) {
-          // Ask for consent when the distribution cannot be determined.
-        }
-        if (isDirectBuild || window.confirm(`Download the Whisper ${modelSize} model for transcription? You can continue recording without downloading it now.`)) {
-          await showFirstTimeSetup(modelSize);
-        }
-      }
-    } else {
-      addLog('Parakeet is selected. Its readiness is checked in Settings; setup never starts automatically.');
-    }
+    loadTranscriptionPreferences();
 
     // Hide loading screen immediately to show UI
     if (loadingScreen && !loadingScreen.classList.contains('hidden')) {
@@ -3047,145 +2924,6 @@ async function init() {
     // Never leave a recreated renderer idle while main is still capturing.
     isInitializing = false;
     await ensureRecordingHydration();
-  }
-}
-
-// First-time setup: Download model with progress UI
-// First-time setup: Download model with progress UI
-async function showFirstTimeSetup(modelSize, { rethrowOnError = false } = {}) {
-  const modal = document.getElementById('ftue-modal');
-  const progressBar = document.getElementById('ftue-progress-bar');
-  const progressText = document.getElementById('ftue-progress-text');
-  const logOutput = document.getElementById('ftue-log-output');
-
-  if (!modal) return;
-  const alreadyOpen = !modal.classList.contains('hidden')
-    || (typeof isFtueSetupRunning !== 'undefined' && isFtueSetupRunning);
-  if (alreadyOpen) {
-    if (rethrowOnError) {
-      const busyError = new Error('A Whisper model download is already in progress.');
-      busyError.canceled = false;
-      throw busyError;
-    }
-    return;
-  }
-
-  if (typeof isFtueSetupRunning !== 'undefined') {
-    isFtueSetupRunning = true;
-  }
-  addLog(`First-time setup: Downloading AI model (${modelSize})...`);
-
-  modal.classList.remove('hidden');
-  if (progressBar) progressBar.style.width = '0%';
-  if (logOutput) logOutput.textContent = '';
-  if (progressText) progressText.textContent = 'Downloading Whisper model…';
-
-  const cancelBtn = document.getElementById('ftue-cancel-download-btn');
-  let downloadCanceled = false;
-  const onCancelClick = async () => {
-    downloadCanceled = true;
-    if (cancelBtn) {
-      cancelBtn.disabled = true;
-    }
-    if (progressText) progressText.textContent = 'Cancelling download…';
-    try {
-      await window.electronAPI.cancelDownloadModel();
-    } catch (_error) {
-      // Best-effort; the download promise will settle with a cancel error.
-    }
-  };
-  if (cancelBtn) {
-    cancelBtn.disabled = false;
-    cancelBtn.addEventListener('click', onCancelClick);
-  }
-
-  // Listen for progress updates (supports both structured byte/speed/ETA payloads and plain log strings)
-  let hasRealProgress = false;
-  const cleanupModelDownloadProgress = registerCleanup(window.electronAPI.onModelDownloadProgress((data) => {
-    const parsed = typeof formatWhisperDownloadProgress === 'function'
-      ? formatWhisperDownloadProgress(data)
-      : { isStructured: false, text: '', percent: null, logLine: String(data || '') };
-
-    if (logOutput && parsed.logLine) {
-      logOutput.textContent += parsed.isStructured ? `${parsed.logLine}\n` : parsed.logLine;
-      logOutput.scrollTop = logOutput.scrollHeight;
-    }
-
-    if (parsed.percent !== null) {
-      hasRealProgress = true;
-      if (progressBar) progressBar.style.width = `${parsed.percent}%`;
-    }
-
-    if (progressText && parsed.text) {
-      progressText.textContent = parsed.text;
-    }
-  }));
-
-  // Fallback simulated progress when structured percent updates are not emitted
-  let progress = 0;
-  const progressInterval = setInterval(() => {
-    if (!hasRealProgress && progress < 90) {
-      progress += Math.random() * 3;
-      if (progressBar) progressBar.style.width = `${Math.min(progress, 90)}%`;
-    }
-  }, 1000);
-
-  try {
-    // Download model
-    await window.electronAPI.downloadModel(modelSize);
-
-    // Complete
-    clearInterval(progressInterval);
-    if (progressBar) progressBar.style.width = '100%';
-    if (progressText) progressText.textContent = 'Setup complete.';
-
-    addLog('Whisper model downloaded.');
-
-    // Wait a moment then remove overlay
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    modal.classList.add('hidden');
-    if (typeof recoveryPromptQueued !== 'undefined' && recoveryPromptQueued) {
-      applyRecoveryPromptView();
-    }
-  } catch (error) {
-    clearInterval(progressInterval);
-    const canceled = downloadCanceled
-      || Boolean(error && error.canceled)
-      || /canceled|cancelled/i.test(String(error && error.message ? error.message : error));
-    if (progressText) progressText.textContent = canceled ? 'Download cancelled' : 'Setup failed.';
-    if (logOutput) logOutput.textContent += `\nERROR: ${error && error.message ? error.message : error}`;
-
-    addLog(
-      canceled
-        ? 'Model download was cancelled. You can download it later from Settings.'
-        : 'Model download failed. You can try again from Settings.',
-      canceled ? 'warning' : 'error',
-    );
-
-    // Wait for user to see error, then continue anyway
-    await new Promise(resolve => setTimeout(resolve, 3000));
-    modal.classList.add('hidden');
-    if (typeof recoveryPromptQueued !== 'undefined' && recoveryPromptQueued) {
-      applyRecoveryPromptView();
-    }
-    if (rethrowOnError) {
-      const message = canceled
-        ? 'Download cancelled. You can try again when ready.'
-        : ((error && error.message) || 'Could not download the Whisper model.');
-      const setupError = new Error(message);
-      setupError.canceled = canceled;
-      throw setupError;
-    }
-  } finally {
-    clearInterval(progressInterval);
-    if (typeof isFtueSetupRunning !== 'undefined') {
-      isFtueSetupRunning = false;
-    }
-    if (cancelBtn) {
-      cancelBtn.removeEventListener('click', onCancelClick);
-      cancelBtn.disabled = false;
-    }
-    cleanupModelDownloadProgress();
   }
 }
 
@@ -3778,22 +3516,13 @@ async function selectMeeting(meetingId) {
 
   const transcriptEl = document.getElementById('meeting-transcript');
   const retryBtn = document.getElementById('retry-transcription-btn');
-  const retryWhisperBtn = document.getElementById('retry-whisper-transcription-btn');
   transcriptEl.classList.remove('markdown-body');
   clearHistorySpeakers();
   delete transcriptEl.dataset.markdown;
   clearElement(transcriptEl);
   renderSummaryMarkdown('');
   updateSummaryTagMismatchBanner(null);
-  if (retryBtn) {
-    retryBtn.style.display = isMeetingTranscriptionRetryable(meeting) ? 'inline-flex' : 'none';
-    retryBtn.disabled = false;
-    retryBtn.textContent = 'Retry transcription';
-  }
-  if (retryWhisperBtn) {
-    retryWhisperBtn.hidden = !isMeetingTranscriptionRetryable(meeting);
-    retryWhisperBtn.disabled = false;
-  }
+  applyHistoryRetryButtonState(retryBtn, meeting);
   activateHistoryDetailTab(activeHistoryDetailTab);
   const loading = document.createElement('p');
   loading.className = 'placeholder';
@@ -3806,7 +3535,6 @@ async function refreshMeetingDetails(targetId) {
   const requestEpoch = ++meetingDetailRequestEpoch;
   const transcriptEl = document.getElementById('meeting-transcript');
   const retryBtn = document.getElementById('retry-transcription-btn');
-  const retryWhisperBtn = document.getElementById('retry-whisper-transcription-btn');
   try {
     const fullMeeting = await window.electronAPI.getMeeting(targetId);
 
@@ -3819,22 +3547,18 @@ async function refreshMeetingDetails(targetId) {
       fullMeeting.tag,
     );
     updateSummaryLanguageCaptions(fullMeeting);
-    if (retryBtn) {
-      retryBtn.style.display = isMeetingTranscriptionRetryable(fullMeeting) ? 'inline-flex' : 'none';
-      retryBtn.disabled = false;
-      retryBtn.textContent = 'Retry transcription';
-    }
-    if (retryWhisperBtn) {
-      retryWhisperBtn.hidden = !isMeetingTranscriptionRetryable(fullMeeting);
-      retryWhisperBtn.disabled = false;
-    }
+    applyHistoryRetryButtonState(retryBtn, fullMeeting);
     clearElement(transcriptEl);
 
-    const pending = fullMeeting.transcriptionStatus === 'pending';
+    const retryAvailability = resolveTranscriptionRetryAvailability(fullMeeting);
+    // A pending recording whose language Parakeet v3 cannot transcribe is
+    // skipped by startup resume, so it is never really "awaiting" anything.
+    const pendingStatus = fullMeeting.transcriptionStatus === 'pending';
+    const pending = pendingStatus && retryAvailability.available;
     const transcript = String(fullMeeting.transcript || '');
     const generatedPlaceholder = /^# Recording Awaiting Transcription\s*\n/.test(transcript)
       && transcript.includes('The recording was saved successfully, but a transcript is not available yet.');
-    if (transcript && !(pending && generatedPlaceholder)) {
+    if (transcript && !(pendingStatus && generatedPlaceholder)) {
       transcriptEl.dataset.markdown = transcript;
       const segments = parseTranscriptMarkdownSegments(transcript);
       renderHistorySpeakers(fullMeeting, segments);
@@ -3843,7 +3567,7 @@ async function refreshMeetingDetails(targetId) {
       clearHistorySpeakers();
       delete transcriptEl.dataset.markdown;
       clearElement(transcriptEl);
-      if (!pending) {
+      if (!pendingStatus) {
         const empty = document.createElement('p');
         empty.className = 'placeholder';
         empty.textContent = 'No transcript available';
@@ -3865,7 +3589,9 @@ async function refreshMeetingDetails(targetId) {
       transcriptEl.appendChild(activity);
     }
     renderMeetingDiarizationStatus(fullMeeting, transcriptEl);
-    const transcriptionStatusMessage = getMeetingTranscriptionStatusMessage(fullMeeting);
+    const transcriptionStatusMessage = isMeetingTranscriptionRetryable(fullMeeting) && !retryAvailability.available
+      ? `Transcription unavailable. ${retryAvailability.reason}`
+      : getMeetingTranscriptionStatusMessage(fullMeeting);
     if (transcriptionStatusMessage && !pending) {
       const statusMessage = document.createElement('p');
       statusMessage.className = fullMeeting.transcriptionStatus === 'failed' ? 'placeholder error' : 'placeholder';
@@ -4172,7 +3898,6 @@ function setupEventListeners() {
   if (retryTranscriptionBtn) {
     retryTranscriptionBtn.addEventListener('click', retryMeetingTranscription);
   }
-  setupWhisperRetryDialog();
   setupTranscriptExportDialog();
 
   const generateSummaryBtn = document.getElementById('generate-summary-btn');
@@ -4310,11 +4035,7 @@ function setupEventListeners() {
   });
 
   languageSelect.addEventListener('change', () => {
-    persistTranscriptionEnginePreferences({ whisper: { language: languageSelect.value } });
-  });
-
-  modelSelect.addEventListener('change', () => {
-    persistTranscriptionEnginePreferences({ whisper: { modelSize: modelSelect.value } });
+    persistTranscriptionEnginePreferences({ transcriptionLanguage: languageSelect.value });
   });
 
   // Listen for progress updates
@@ -4631,11 +4352,6 @@ function updateRecordingPresenceUI(elapsedTextOverride = null) {
   applyRecoveryPromptView();
 }
 
-function isFtueModalOpen() {
-  const modal = document.getElementById('ftue-modal');
-  return Boolean(modal && !modal.classList.contains('hidden'));
-}
-
 function updateRecordingRecoveryBanner() {
   if (!recoveryBannerEl) {
     return;
@@ -4683,8 +4399,8 @@ function applyRecoveryPromptView() {
     }
     return;
   }
-  // Queue behind FTUE or live capture — do not burn/show a blocking modal mid-recording.
-  if (isFtueModalOpen() || recordingState !== 'idle') {
+  // Queue behind live capture — do not burn/show a blocking modal mid-recording.
+  if (recordingState !== 'idle') {
     recoveryPromptQueued = true;
     if (recoveryPromptOpen) {
       closeRecoveryPrompt({ deferred: true });
@@ -5064,7 +4780,6 @@ function updateControlsState() {
   micSelect.disabled = isBusy || isInitializing || lifecycleBlocked;
   desktopSelect.disabled = isBusy || isInitializing || lifecycleBlocked;
   languageSelect.disabled = isBusy || isInitializing || lifecycleBlocked;
-  modelSelect.disabled = isBusy || isInitializing || lifecycleBlocked;
   refreshBtn.disabled = isBusy || isInitializing || lifecycleBlocked;
   if (recordModeToggle) {
     recordModeToggle.disabled = isBusy || isInitializing || lifecycleBlocked;
@@ -5176,12 +4891,9 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
   }
 
   activeRecordingTranscriptionSelection = snapshotTranscriptionSelection();
-  const selectionCheck = activeRecordingTranscriptionSelection.engine === 'parakeet'
+  const selectionCheck = isSupportedTranscriptionLanguage(activeRecordingTranscriptionSelection.language)
     ? { ok: true }
-    : validateNewTranscriptionSelection(
-      activeRecordingTranscriptionSelection.language,
-      activeRecordingTranscriptionSelection.modelSize,
-    );
+    : { ok: false };
   if (!selectionCheck.ok) {
     reportUnsupportedTranscriptionSelection(selectionCheck);
     setIdleIfCurrentStart();
@@ -5647,7 +5359,7 @@ function writeTranscriptMarkdown({ meeting, transcriptionResult, diarizationResu
     `**File:** ${meeting && meeting.audioPath ? meeting.audioPath.split(/[\\/]/).pop() : 'recording'}`,
     `**Date:** ${new Date().toISOString().replace('T', ' ').slice(0, 19)}`,
     `**Duration:** ${formatTimestamp(transcriptionResult.duration || 0)}`,
-    `**Language:** ${languageSelect.value || transcriptionResult.language || 'en'}`,
+    `**Language:** ${transcriptionResult.language || languageSelect.value || 'auto'}`,
     '',
     '---',
     '',
@@ -6198,18 +5910,15 @@ async function generateSummaryForMeeting(meetingId) {
 // Enqueue transcription after stop. PR2: unlock Start as soon as pending persist
 // succeeds; main owns the composite job and Activity is driven by queue-state.
 async function transcribeAudio(options = {}) {
-  const capturedSelection = options.transcriptionSelection || activeRecordingTranscriptionSelection;
-  const language = capturedSelection?.engine === 'parakeet'
-    ? 'auto'
-    : (capturedSelection?.language || languageSelect.value);
-  const modelSize = capturedSelection?.engine === 'parakeet'
-    ? 'Parakeet v3'
-    : (capturedSelection?.modelSize || capturedSelection?.model || modelSelect.value);
+  // The selection captured when recording started (Parakeet v3, Decision T1).
+  const capturedSelection = options.transcriptionSelection
+    || activeRecordingTranscriptionSelection
+    || snapshotTranscriptionSelection();
+  const language = capturedSelection?.language || 'auto';
+  const modelSize = 'Parakeet v3';
   const stopErrorNote = typeof options.stopErrorNote === 'string' ? options.stopErrorNote : '';
 
-  const selection = capturedSelection?.engine === 'parakeet'
-    ? { ok: true }
-    : validateNewTranscriptionSelection(language, modelSize);
+  const selection = isSupportedTranscriptionLanguage(language) ? { ok: true } : { ok: false };
   if (!selection.ok) {
     reportUnsupportedTranscriptionSelection(selection);
     activeRecordingTranscriptionSelection = null;
@@ -6281,7 +5990,12 @@ async function transcribeAudio(options = {}) {
   } catch (error) {
     console.error('Failed to enqueue transcription:', error);
 
-    if (error && (error.code === 'UNSUPPORTED_LANGUAGE' || error.code === 'UNSUPPORTED_MODEL')) {
+    if (error && (
+      error.code === 'UNSUPPORTED_LANGUAGE'
+      || error.code === 'UNSUPPORTED_MODEL'
+      || error.code === 'PARAKEET_UNSUPPORTED_LANGUAGE'
+      || error.code === 'WHISPER_RETIRED'
+    )) {
       // Stale/policy-skewed selection rejected by main: show the supported-
       // selection explanation instead of a generic enqueue failure.
       reportUnsupportedTranscriptionSelection({ message: error.message });
@@ -6323,6 +6037,17 @@ async function transcribeAudio(options = {}) {
   }
 }
 
+// Retry is offered only when main would accept it: a language Parakeet v3
+// cannot transcribe is explained in the transcript panel instead.
+function applyHistoryRetryButtonState(retryBtn, meeting) {
+  if (!retryBtn) return;
+  const retryable = isMeetingTranscriptionRetryable(meeting);
+  const availability = retryable ? resolveTranscriptionRetryAvailability(meeting) : { available: false };
+  retryBtn.style.display = retryable && availability.available ? 'inline-flex' : 'none';
+  retryBtn.disabled = false;
+  retryBtn.textContent = 'Retry transcription';
+}
+
 async function retryMeetingTranscription() {
   if (!currentMeetingId) {
     addLog('Select a recording first.', 'warning');
@@ -6332,6 +6057,11 @@ async function retryMeetingTranscription() {
   const retryBtn = document.getElementById('retry-transcription-btn');
   const meeting = findMeetingById(currentMeetingId);
   if (!meeting || !isMeetingTranscriptionRetryable(meeting)) {
+    return;
+  }
+  const availability = resolveTranscriptionRetryAvailability(meeting);
+  if (!availability.available) {
+    addLog(availability.reason, 'warning');
     return;
   }
 
@@ -6364,170 +6094,6 @@ async function retryMeetingTranscription() {
       retryBtn.textContent = 'Retry transcription';
     }
   }
-}
-
-function openWhisperRetryDialog(meetingId = currentMeetingId) {
-  const id = String(meetingId || '').trim();
-  const meeting = findMeetingById(id);
-  const modal = document.getElementById('whisper-retry-modal');
-  if (!modal || !meeting || !isMeetingTranscriptionRetryable(meeting)) {
-    return;
-  }
-  whisperRetryMeetingId = id;
-  const language = document.getElementById('whisper-retry-language');
-  const model = document.getElementById('whisper-retry-model');
-  const error = document.getElementById('whisper-retry-error');
-  language.value = transcriptionEnginePreferences.whisper.language || '';
-  model.value = transcriptionEnginePreferences.whisper.modelSize || 'small';
-  error.textContent = '';
-  error.hidden = true;
-  modal.classList.remove('hidden');
-  language.focus();
-}
-
-function closeWhisperRetryDialog({ restoreFocus = true } = {}) {
-  const modal = document.getElementById('whisper-retry-modal');
-  if (!modal) return;
-  modal.classList.add('hidden');
-  whisperRetryMeetingId = null;
-  if (restoreFocus) {
-    const retryButton = document.getElementById('retry-whisper-transcription-btn');
-    if (retryButton && !retryButton.hidden) retryButton.focus();
-  }
-}
-
-async function completeWhisperRetry(meetingId, meetingTitle, retryPromise) {
-  let result;
-  try {
-    result = await retryPromise;
-  } catch (error) {
-    const canceled = error && (
-      error.code === 'TRANSCRIPTION_CANCELLED'
-      || error.code === 'USER_CANCELLED_TRANSCRIPTION'
-      || error.name === 'AbortError'
-    );
-    addLog(canceled
-      ? 'Whisper retry was canceled from Activity.'
-      : `Whisper retry failed: ${error && error.message ? error.message : error}`, canceled ? 'warning' : 'error');
-    await loadMeetingHistory().catch(() => {});
-    return;
-  }
-
-  if (result && result.diarization) {
-    addLog('Speaker-guided transcript saved!');
-  } else if (result && result.diarizationError) {
-    addLog(`Speaker identification noted an error; transcript was saved. ${result.diarizationError}`, 'warning');
-  }
-  if (result && result.meeting) syncMeetingInList(result.meeting);
-  try {
-    await loadMeetingHistory();
-  } catch (error) {
-    addLog(`Whisper retry completed, but History could not refresh: ${error.message}`, 'warning');
-  }
-  const historyTab = document.getElementById('history-tab');
-  if (historyTab && historyTab.classList.contains('active')
-      && String(currentMeetingId || '') === String(meetingId)) {
-    try {
-      await selectMeeting(meetingId);
-    } catch (error) {
-      addLog(`Whisper retry completed, but its transcript could not be displayed: ${error.message}`, 'warning');
-    }
-  }
-  addLog(`Whisper retry completed for ${meetingTitle}. The active engine was not changed.`);
-}
-
-async function retryMeetingTranscriptionWithWhisper(meetingId = whisperRetryMeetingId) {
-  const id = String(meetingId || '').trim();
-  const meeting = findMeetingById(id);
-  if (!id || !meeting || !isMeetingTranscriptionRetryable(meeting) || whisperRetryBusy) {
-    return;
-  }
-
-  const language = document.getElementById('whisper-retry-language').value;
-  const modelSize = document.getElementById('whisper-retry-model').value;
-  const validation = validateNewTranscriptionSelection(language, modelSize);
-  const errorMessage = document.getElementById('whisper-retry-error');
-  if (!validation.ok) {
-    errorMessage.textContent = validation.message || 'Choose a supported Whisper language and model.';
-    errorMessage.hidden = false;
-    return;
-  }
-
-  persistTranscriptionEnginePreferences({
-    whisper: { language: validation.language, modelSize: validation.modelSize },
-  });
-  const submitButton = document.getElementById('whisper-retry-submit-btn');
-  const cancelButton = document.getElementById('whisper-retry-cancel-btn');
-  whisperRetryBusy = true;
-  submitButton.disabled = true;
-  submitButton.textContent = 'Submitting…';
-  cancelButton.disabled = true;
-  errorMessage.hidden = true;
-  addLog(`Retrying ${meeting.title} with Whisper…`);
-
-  let retryPromise;
-  try {
-    retryPromise = window.electronAPI.retryTranscription(buildWhisperRetryOptions(id, {
-      language: validation.language,
-      modelSize: validation.modelSize,
-    }));
-  } catch (error) {
-    whisperRetryBusy = false;
-    submitButton.disabled = false;
-    submitButton.textContent = 'Retry with Whisper';
-    cancelButton.disabled = false;
-    errorMessage.textContent = error.message || 'Whisper retry failed.';
-    errorMessage.hidden = false;
-    return;
-  }
-
-  // The retry IPC Promise covers the queued and running transcription. Close
-  // Settings now so the user can keep using AvaNevis and track/cancel the job
-  // from Activity while the background operation continues.
-  closeWhisperRetryDialog({ restoreFocus: true });
-  whisperRetryBusy = false;
-  submitButton.disabled = false;
-  submitButton.textContent = 'Retry with Whisper';
-  cancelButton.disabled = false;
-  addLog('Whisper retry submitted. Track progress and cancel it in Activity.');
-  return completeWhisperRetry(id, meeting.title, retryPromise);
-}
-
-function setupWhisperRetryDialog() {
-  const modal = document.getElementById('whisper-retry-modal');
-  const form = document.getElementById('whisper-retry-form');
-  const cancelButton = document.getElementById('whisper-retry-cancel-btn');
-  const openButton = document.getElementById('retry-whisper-transcription-btn');
-  if (!modal || !form || modal.dataset.bound === 'true') return;
-  modal.dataset.bound = 'true';
-  openButton?.addEventListener('click', () => openWhisperRetryDialog());
-  cancelButton?.addEventListener('click', () => closeWhisperRetryDialog());
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    void retryMeetingTranscriptionWithWhisper();
-  });
-  modal.addEventListener('click', (event) => {
-    if (event.target === modal) closeWhisperRetryDialog({ restoreFocus: false });
-  });
-  modal.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      closeWhisperRetryDialog();
-      return;
-    }
-    if (event.key !== 'Tab') return;
-    const focusables = [...modal.querySelectorAll('select:not(:disabled), button:not(:disabled)')]
-      .filter((element) => !element.hidden);
-    if (focusables.length === 0) return;
-    const activeIndex = focusables.indexOf(document.activeElement);
-    if (event.shiftKey && activeIndex <= 0) {
-      event.preventDefault();
-      focusables[focusables.length - 1].focus();
-    } else if (!event.shiftKey && activeIndex === focusables.length - 1) {
-      event.preventDefault();
-      focusables[0].focus();
-    }
-  });
 }
 
 // Copy transcript to clipboard (legacy Home panel removed)
@@ -9279,16 +8845,12 @@ function setupAiAddonSettingsListeners() {
 // ============================================================================
 
 function renderTranscriptionEngineSettings() {
-  const whisperCard = document.getElementById('whisper-engine-card');
-  const whisperBadge = document.getElementById('whisper-status-badge');
-  const parakeetCard = document.getElementById('parakeet-engine-card');
   const parakeetRow = document.getElementById('parakeet-engine-row');
-  const parakeetToggle = document.getElementById('use-parakeet-engine-toggle');
   const parakeetBadge = document.getElementById('parakeet-status-badge');
-  const activeBadge = document.getElementById('transcription-active-engine-badge');
-  const whisperSummary = document.getElementById('whisper-preferences-summary');
   const parakeetStatusText = document.getElementById('parakeet-status-text');
   const parakeetActiveWarning = document.getElementById('parakeet-active-warning');
+  const runsOnEl = document.getElementById('parakeet-runs-on');
+  const storageUsedEl = document.getElementById('parakeet-storage-used');
   const operationError = document.getElementById('parakeet-operation-error');
   const progress = document.getElementById('parakeet-progress');
   const progressTrack = document.getElementById('parakeet-progress-track');
@@ -9296,7 +8858,7 @@ function renderTranscriptionEngineSettings() {
   const progressText = document.getElementById('parakeet-progress-text');
   const downloadSize = document.getElementById('parakeet-download-size');
   const legacyV2Notice = document.getElementById('parakeet-legacy-v2-notice');
-  if (!parakeetRow || !parakeetToggle || !parakeetStatusText) return;
+  if (!parakeetRow || !parakeetStatusText) return;
 
   if (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode === null && typeof getCachedDistributionMode === 'function') {
     void getCachedDistributionMode().then(() => {
@@ -9306,9 +8868,6 @@ function renderTranscriptionEngineSettings() {
     });
   }
 
-  const preferences = transcriptionEnginePreferences;
-  const whisper = preferences.whisper || {};
-  const activeEngine = preferences.activeEngine;
   const isStoreBuild = Boolean(
     typeof cachedDistributionMode !== 'undefined'
     && cachedDistributionMode
@@ -9316,7 +8875,6 @@ function renderTranscriptionEngineSettings() {
   );
   const view = buildParakeetSettingsView({
     status: parakeetEngineStatus,
-    activeEngine,
     operation: parakeetEngineOperation,
     progress: parakeetSetupProgress,
     error: parakeetEngineOperationError,
@@ -9329,92 +8887,16 @@ function renderTranscriptionEngineSettings() {
     systemCuda: typeof lastStoreSystemCudaStatus !== 'undefined' ? lastStoreSystemCudaStatus : null,
   });
 
-  if (whisperCard) whisperCard.classList.toggle('is-active', activeEngine === 'whisper');
-  if (whisperBadge) {
-    whisperBadge.textContent = activeEngine === 'whisper' ? 'Active' : 'Standby';
-    whisperBadge.classList.remove('enabled', 'disabled', 'installing');
-    whisperBadge.classList.add(activeEngine === 'whisper' ? 'enabled' : 'disabled');
+  if (runsOnEl) {
+    runsOnEl.textContent = view.runsOn || (view.state === 'checking' ? 'Checking…' : 'Not available on this device');
   }
-  if (parakeetCard) parakeetCard.classList.toggle('is-active', activeEngine === 'parakeet');
-  parakeetRow.classList.toggle('is-active', activeEngine === 'parakeet');
-  parakeetToggle.checked = activeEngine === 'parakeet';
-  const canSwitchAway = activeEngine === 'parakeet' && view.actions.includes('use-whisper');
-  const canSwitchToParakeet = view.state === 'ready';
-  parakeetToggle.disabled = parakeetEngineSettingsBusy
-    || view.state === 'removing'
-    || (activeEngine === 'parakeet' ? !canSwitchAway : !canSwitchToParakeet);
-  if (activeBadge) {
-    activeBadge.textContent = view.activeUnavailable
-      ? `${activeEngine === 'parakeet' ? 'Parakeet' : 'Whisper'} selected · unavailable`
-      : `${activeEngine === 'parakeet' ? 'Parakeet' : 'Whisper'} active`;
-    activeBadge.classList.toggle('enabled', !view.activeUnavailable);
-    activeBadge.classList.toggle('disabled', view.activeUnavailable);
-  }
-  if (whisperSummary) {
-    const storedLanguageName = [...languageSelect.options]
-      .find((option) => option.value === whisper.language)?.textContent || 'Choose language';
-    const storedModelName = [...modelSelect.options]
-      .find((option) => option.value === whisper.modelSize)?.textContent || 'Small';
-    whisperSummary.textContent = `${storedLanguageName} · ${storedModelName}`;
-  }
-  const whisperModelStatusText = document.getElementById('whisper-model-status-text');
-  const whisperModelError = document.getElementById('whisper-model-operation-error');
-  const whisperModelActions = document.getElementById('whisper-model-actions');
-  const whisperModelDownloadBtn = document.getElementById('whisper-model-download-btn');
-  const whisperModelRecheckBtn = document.getElementById('whisper-model-recheck-btn');
-  if (whisperModelStatusText || whisperModelActions) {
-    const selectedModelSize = whisper.modelSize || 'small';
-    const selectedModelLabel = (typeof modelSelect !== 'undefined' && modelSelect && modelSelect.options)
-      ? ([...modelSelect.options].find((option) => option.value === selectedModelSize)?.textContent || selectedModelSize)
-      : selectedModelSize;
-    const downloadedState = typeof whisperModelDownloaded !== 'undefined'
-      && typeof whisperModelCheckedSize !== 'undefined'
-      && whisperModelCheckedSize === selectedModelSize
-      ? whisperModelDownloaded
-      : null;
-    const whisperBusy = typeof whisperModelSetupBusy !== 'undefined' && Boolean(whisperModelSetupBusy);
-    const whisperErrorText = typeof whisperModelOperationError !== 'undefined' ? whisperModelOperationError : '';
-
-    if (whisperModelError) {
-      whisperModelError.textContent = whisperErrorText;
-      whisperModelError.hidden = !whisperErrorText;
-    }
-    if (whisperModelStatusText) {
-      if (whisperBusy) {
-        whisperModelStatusText.hidden = false;
-        whisperModelStatusText.textContent = `Downloading Whisper ${selectedModelLabel} model…`;
-      } else if (downloadedState === true) {
-        whisperModelStatusText.hidden = false;
-        whisperModelStatusText.textContent = `Whisper ${selectedModelLabel} model is ready on this device.`;
-      } else if (downloadedState === false) {
-        whisperModelStatusText.hidden = false;
-        whisperModelStatusText.textContent = `Whisper ${selectedModelLabel} model is not downloaded yet. Download it to transcribe recordings with Whisper.`;
-      } else {
-        whisperModelStatusText.hidden = true;
-        whisperModelStatusText.textContent = '';
-      }
-    }
-    if (whisperModelActions) {
-      const showActions = whisperBusy || downloadedState === false || Boolean(whisperErrorText);
-      whisperModelActions.hidden = !showActions;
-    }
-    if (whisperModelDownloadBtn) {
-      whisperModelDownloadBtn.hidden = downloadedState === true && !whisperBusy;
-      whisperModelDownloadBtn.disabled = whisperBusy;
-      whisperModelDownloadBtn.textContent = whisperBusy
-        ? 'Downloading…'
-        : `Download ${selectedModelLabel} model`;
-    }
-    if (whisperModelRecheckBtn) {
-      whisperModelRecheckBtn.disabled = whisperBusy;
-    }
+  if (storageUsedEl) {
+    storageUsedEl.textContent = view.storageText || (view.state === 'checking' ? 'Checking…' : '—');
   }
 
   if (parakeetBadge) {
     const isBusy = ACTIVE_PARAKEET_UI_STATES.has(view.state);
-    parakeetBadge.textContent = activeEngine === 'parakeet' && view.activeUnavailable
-      ? 'Selected · unavailable'
-      : (activeEngine === 'parakeet' && view.state === 'ready' ? 'In use' : view.statusLabel);
+    parakeetBadge.textContent = view.statusLabel;
     parakeetBadge.classList.remove('enabled', 'disabled', 'installing');
     parakeetBadge.classList.add(isBusy ? 'installing' : (view.state === 'ready' ? 'enabled' : 'disabled'));
   }
@@ -9515,70 +8997,19 @@ function renderTranscriptionEngineSettings() {
   if (cancelButton) {
     cancelButton.textContent = parakeetSetupCancelRequested ? 'Cancelling…' : 'Cancel';
   }
+  const setupButton = document.getElementById('parakeet-setup-btn');
+  if (setupButton) {
+    setupButton.textContent = view.runtimeBundled || isStoreBuild
+      ? 'Download model'
+      : 'Download model and runtime';
+  }
   const repairButton = document.getElementById('parakeet-repair-btn');
-  if (repairButton) repairButton.textContent = 'Repair Parakeet';
+  if (repairButton) repairButton.textContent = 'Repair';
 }
 
 const ACTIVE_PARAKEET_UI_STATES = new Set([
   'downloading', 'verifying', 'waiting-for-validation', 'validating',
 ]);
-
-async function refreshWhisperModelStatus() {
-  const modelSize = transcriptionEnginePreferences?.whisper?.modelSize || 'small';
-  if (typeof window?.electronAPI?.checkModelDownloaded !== 'function') {
-    return null;
-  }
-  const epoch = typeof whisperModelCheckEpoch !== 'undefined'
-    ? (whisperModelCheckEpoch += 1)
-    : 0;
-  try {
-    const result = await window.electronAPI.checkModelDownloaded(modelSize);
-    const currentModelSize = transcriptionEnginePreferences?.whisper?.modelSize || 'small';
-    if ((typeof whisperModelCheckEpoch !== 'undefined' && epoch !== whisperModelCheckEpoch)
-        || currentModelSize !== modelSize) {
-      return null;
-    }
-    whisperModelCheckedSize = modelSize;
-    whisperModelDownloaded = Boolean(result && result.downloaded);
-    whisperModelOperationError = '';
-  } catch (error) {
-    const currentModelSize = transcriptionEnginePreferences?.whisper?.modelSize || 'small';
-    if ((typeof whisperModelCheckEpoch !== 'undefined' && epoch !== whisperModelCheckEpoch)
-        || currentModelSize !== modelSize) {
-      return null;
-    }
-    whisperModelCheckedSize = modelSize;
-    whisperModelDownloaded = null;
-    whisperModelOperationError = (error && error.message) || 'Could not check Whisper model status.';
-  }
-  renderTranscriptionEngineSettings();
-  return whisperModelDownloaded;
-}
-
-async function downloadSelectedWhisperModel() {
-  if (whisperModelSetupBusy) return;
-  const modelSize = transcriptionEnginePreferences?.whisper?.modelSize || 'small';
-  whisperModelSetupBusy = true;
-  whisperModelOperationError = '';
-  renderTranscriptionEngineSettings();
-  let operationError = '';
-  try {
-    await showFirstTimeSetup(modelSize, { rethrowOnError: true });
-  } catch (error) {
-    if (error && error.canceled === true) {
-      operationError = 'Download cancelled. You can try again when ready.';
-    } else {
-      operationError = (error && error.message) || 'Could not download the Whisper model.';
-    }
-  } finally {
-    whisperModelSetupBusy = false;
-    await refreshWhisperModelStatus();
-    if (operationError) {
-      whisperModelOperationError = operationError;
-      renderTranscriptionEngineSettings();
-    }
-  }
-}
 
 function buildParakeetIpcOptions(extra = {}) {
   const saved = transcriptionEnginePreferences?.parakeet;
@@ -9596,7 +9027,6 @@ async function refreshTranscriptionEngineStatus(overrideOptions = null) {
   if (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode === null && typeof getCachedDistributionMode === 'function') {
     await getCachedDistributionMode();
   }
-  void refreshWhisperModelStatus();
   if (parakeetEngineSettingsBusy) return parakeetEngineStatus;
   const queryOptions = overrideOptions && typeof overrideOptions === 'object'
     ? { engine: 'parakeet', ...overrideOptions }
@@ -9692,7 +9122,7 @@ async function setupParakeetEngine(operation = 'install') {
         && setupResult.code !== 'AI_ADDON_SETUP_CANCELLED') {
       parakeetEngineOperationError = setupResult.message || 'Parakeet setup did not finish.';
     } else if (setupResult && setupResult.status === 'ready' && !parakeetSetupCancelRequested) {
-      addLog('Parakeet is ready. Turn on its switch to use it for future recordings.');
+      addLog('Parakeet v3 is ready. New recordings and imports will be transcribed on this device.');
     }
   } catch (error) {
     parakeetEngineOperationError = error.message || 'Parakeet setup failed.';
@@ -9761,12 +9191,13 @@ async function removeParakeetEngine() {
     || (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild),
   );
   const isCpuParakeet = parakeetEngineStatus?.device === 'cpu';
+  const keepNote = 'Your recordings and transcripts will be kept. New recordings can\'t be transcribed until you download the model again.';
   const confirmed = confirm(
     isStoreBuild
-      ? 'Remove the downloaded Parakeet model from this device? Your recordings and Whisper models will be kept. If Parakeet is active, turn off Use Parakeet to switch back to Whisper.'
+      ? `Remove the downloaded Parakeet model from this device? ${keepNote}`
       : (isCpuParakeet
-        ? 'Remove Parakeet and its CPU runtime from this device? Your recordings and Whisper models will be kept. If Parakeet is active, turn off Use Parakeet to switch back to Whisper.'
-        : 'Remove Parakeet and its GPU runtime from this device? Your recordings and Whisper models will be kept. If Parakeet is active, turn off Use Parakeet to switch back to Whisper.'),
+        ? `Remove the Parakeet model and its CPU runtime files from this device? ${keepNote}`
+        : `Remove Parakeet and its GPU runtime from this device? ${keepNote}`),
   );
   if (!confirmed) return;
 
@@ -9780,7 +9211,7 @@ async function removeParakeetEngine() {
     if (result && result.ok === false) {
       parakeetEngineOperationError = result.message || 'Parakeet could not be removed.';
     } else {
-      addLog('Parakeet was removed. The active engine preference was left unchanged.');
+      addLog('Parakeet was removed. Download the model again in Settings > Transcription to transcribe new recordings.');
     }
   } catch (error) {
     parakeetEngineOperationError = error.message || 'Parakeet could not be removed.';
@@ -9794,33 +9225,9 @@ async function removeParakeetEngine() {
   }
 }
 
-function activateTranscriptionEngine(engine) {
-  if (engine === 'whisper') {
-    // Decision T1 (H-1): Whisper is no longer selectable for new work.
-    addLog('Whisper has been replaced by Parakeet v3 for new transcriptions.', 'warning');
-    renderTranscriptionEngineSettings();
-    return;
-  }
-  if (engine === 'parakeet' && parakeetEngineStatus?.status !== 'ready') return;
-  if (engine !== 'parakeet') return;
-  const parakeetUpdate = engine === 'parakeet' && parakeetEngineStatus?.adapterId
-    ? { parakeet: { adapterId: parakeetEngineStatus.adapterId, device: parakeetEngineStatus.device || '' } }
-    : {};
-  persistTranscriptionEnginePreferences({ activeEngine: engine, ...parakeetUpdate });
-  addLog(`${engine === 'parakeet' ? 'Parakeet' : 'Whisper'} selected for future recordings.`);
-}
-
 function setupTranscriptionEngineSettings() {
   if (transcriptionEngineSettingsListenersBound) return;
   transcriptionEngineSettingsListenersBound = true;
-  document.getElementById('use-parakeet-engine-toggle')?.addEventListener('change', (event) => {
-    const requestedEngine = event.currentTarget.checked ? 'parakeet' : 'whisper';
-    if (requestedEngine === 'parakeet' && parakeetEngineStatus?.status !== 'ready') {
-      renderTranscriptionEngineSettings();
-      return;
-    }
-    activateTranscriptionEngine(requestedEngine);
-  });
   document.getElementById('parakeet-adapter-select')?.addEventListener('change', (event) => {
     const select = event.target;
     const adapterId = String(select?.value || '').trim();
@@ -9847,12 +9254,6 @@ function setupTranscriptionEngineSettings() {
   });
   document.getElementById('parakeet-remove-btn')?.addEventListener('click', () => {
     void removeParakeetEngine();
-  });
-  document.getElementById('whisper-model-download-btn')?.addEventListener('click', () => {
-    void downloadSelectedWhisperModel();
-  });
-  document.getElementById('whisper-model-recheck-btn')?.addEventListener('click', () => {
-    void refreshWhisperModelStatus();
   });
   if (typeof window.electronAPI.onTranscriptionEngineSetupProgress === 'function') {
     registerCleanup(window.electronAPI.onTranscriptionEngineSetupProgress(handleParakeetSetupProgress));
@@ -11849,9 +11250,7 @@ function setupAudioImport() {
   const byId = (id) => document.getElementById(`import-audio-${id}`);
   const modal = byId('modal');
   const form = byId('form');
-  const engine = byId('engine');
   const language = byId('language');
-  const model = byId('model');
   const tagSelect = byId('tag');
   const cancel = byId('cancel');
   const submit = byId('submit');
@@ -11862,7 +11261,6 @@ function setupAudioImport() {
   let resultId = null;
   let invoker = null;
   let background = [];
-  let modelCheckEpoch = 0;
 
   function setBackgroundInert(inert) {
     if (inert) {
@@ -11890,28 +11288,17 @@ function setupAudioImport() {
     if (invoker?.isConnected) invoker.focus();
   }
   function updateFields() {
-    const isParakeet = engine.value === 'parakeet';
-    byId('whisper-fields').hidden = isParakeet;
-    byId('english').hidden = !isParakeet;
-    const validation = isParakeet ? { ok: parakeetEngineStatus?.status === 'ready' }
-      : validateNewTranscriptionSelection(language.value, model.value);
-    byId('guidance').textContent = isParakeet && !validation.ok
-      ? 'Parakeet needs setup in Settings. Cancel to set it up, then import again.'
-      : (!validation.ok ? validation.message || 'Choose a supported language and model.' : '');
-    submit.disabled = !validation.ok;
-    if (!isParakeet && validation.ok && typeof window.electronAPI.checkModelDownloaded === 'function') {
-      const epoch = ++modelCheckEpoch;
-      submit.disabled = true;
-      window.electronAPI.checkModelDownloaded(model.value).then((result) => {
-        if (epoch !== modelCheckEpoch || engine.value !== 'whisper' || phase !== 'confirm') return;
-        submit.disabled = !result?.downloaded;
-        if (!result?.downloaded) byId('guidance').textContent = 'This Whisper model needs setup in Settings before importing.';
-      }).catch(() => { if (epoch === modelCheckEpoch) byId('guidance').textContent = 'Could not check the Whisper model. Check setup in Settings.'; });
-    } else { modelCheckEpoch++; }
+    // Parakeet v3 is the only engine (T1); the language list matches Settings.
+    const ready = parakeetEngineStatus?.status === 'ready';
+    const languageOk = isSupportedTranscriptionLanguage(language.value);
+    byId('guidance').textContent = !ready
+      ? 'Parakeet needs setup in Settings > Transcription. Cancel to set it up, then import again.'
+      : (!languageOk ? 'Choose Auto-detect or one of the 25 supported languages.' : '');
+    submit.disabled = !ready || !languageOk;
   }
   async function chooseFile() {
     const previousDraft = phase === 'error'
-      ? { engine: engine.value, language: language.value, model: model.value, tag: tagSelect ? tagSelect.value : '' }
+      ? { language: language.value, tag: tagSelect ? tagSelect.value : '' }
       : null;
     let selected;
     try {
@@ -11925,8 +11312,10 @@ function setupAudioImport() {
     byId('title').textContent = 'Import audio';
     byId('description').hidden = false;
     byId('fields').hidden = false;
-    language.replaceChildren(...[...languageSelect.options].map((option) => option.cloneNode(true)));
-    model.replaceChildren(...[...modelSelect.options].map((option) => option.cloneNode(true)));
+    populateTranscriptionLanguageSelect(
+      language,
+      previousDraft?.language ?? transcriptionEnginePreferences.transcriptionLanguage,
+    );
     if (tagSelect) {
       const noneOption = document.createElement('option');
       noneOption.value = '';
@@ -11940,16 +11329,12 @@ function setupAudioImport() {
       tagSelect.replaceChildren(noneOption, ...tagOptions);
       tagSelect.value = previousDraft?.tag ?? '';
     }
-    language.value = previousDraft?.language ?? transcriptionEnginePreferences.whisper.language;
-    model.value = previousDraft?.model ?? transcriptionEnginePreferences.whisper.modelSize;
-    // Parakeet v3 is the only engine for new work (H-1).
-    engine.value = 'parakeet';
     status.textContent = '';
     cancel.textContent = 'Cancel'; cancel.disabled = false;
     submit.hidden = false; retry.hidden = true; open.hidden = true;
     phase = 'confirm';
     modal.classList.remove('hidden'); setBackgroundInert(true);
-    updateFields(); engine.focus();
+    updateFields(); language.focus();
     if (typeof window.electronAPI.getTranscriptionEngineStatus === 'function') {
       await refreshTranscriptionEngineStatus();
       if (phase === 'confirm') updateFields();
@@ -11958,15 +11343,12 @@ function setupAudioImport() {
   async function start() {
     if (phase !== 'confirm' && phase !== 'error') return;
     if (submit.disabled) return;
-    const selection = engine.value === 'parakeet'
-      ? snapshotTranscriptionSelection({
-        ...transcriptionEnginePreferences,
-        activeEngine: 'parakeet',
-        ...(parakeetEngineStatus?.adapterId
-          ? { parakeet: { adapterId: parakeetEngineStatus.adapterId, device: parakeetEngineStatus.device || '' } }
-          : {}),
-      })
-      : { engine: 'whisper', language: language.value, modelSize: model.value };
+    // The language chosen here applies to this import only; Settings keeps
+    // the default.
+    const selection = snapshotEngineSelection({
+      ...transcriptionEnginePreferences,
+      transcriptionLanguage: language.value,
+    });
     phase = 'preparing'; byId('fields').hidden = true; submit.hidden = true; retry.hidden = true;
     cancel.textContent = 'Cancel import'; cancel.disabled = false;
     status.textContent = 'Preparing audio…'; cancel.focus();
@@ -11975,7 +11357,6 @@ function setupAudioImport() {
     try {
       result = await window.electronAPI.startImportAudio({
         language: selection.language,
-        modelSize: selection.modelSize,
         ...(selectedImportTag ? { tag: selectedImportTag } : {}),
         transcriptionSelection: selection,
       });
@@ -12021,7 +11402,7 @@ function setupAudioImport() {
       void chooseFile();
     });
   });
-  [engine, language, model].forEach((control) => control.addEventListener('change', updateFields));
+  language.addEventListener('change', updateFields);
   form.addEventListener('submit', (event) => { event.preventDefault(); void start(); });
   cancel.addEventListener('click', close);
   retry.addEventListener('click', () => { if (retry.dataset.choose === 'true') void chooseFile(); else { phase = 'confirm'; void start(); } });
@@ -13650,7 +13031,7 @@ function syncRecordingAndExportSettingsControls() {
   const speakersCheckbox = document.getElementById('settings-export-include-speakers');
   if (speakersCheckbox) speakersCheckbox.checked = prefs.exportIncludeSpeakers !== false;
 
-  syncWhisperPreferencesToControls();
+  syncTranscriptionLanguageControls();
   updateMicPreflightControlsVisibility();
 }
 
@@ -13672,15 +13053,7 @@ function setupRecordingAndExportSettings() {
   if (settingsLangSelect && settingsLangSelect.dataset.bound !== 'true') {
     settingsLangSelect.dataset.bound = 'true';
     settingsLangSelect.addEventListener('change', () => {
-      persistTranscriptionEnginePreferences({ whisper: { language: settingsLangSelect.value } });
-    });
-  }
-
-  const settingsModelSelect = document.getElementById('settings-default-model');
-  if (settingsModelSelect && settingsModelSelect.dataset.bound !== 'true') {
-    settingsModelSelect.dataset.bound = 'true';
-    settingsModelSelect.addEventListener('change', () => {
-      persistTranscriptionEnginePreferences({ whisper: { modelSize: settingsModelSelect.value } });
+      persistTranscriptionEnginePreferences({ transcriptionLanguage: settingsLangSelect.value });
     });
   }
 

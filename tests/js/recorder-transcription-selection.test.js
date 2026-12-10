@@ -283,9 +283,12 @@ test('renderer stop uses the capture snapshot instead of live settings', () => {
   assert.match(source, /transcriptionSelection: activeRecordingTranscriptionSelection/);
   assert.match(
     source,
-    /const capturedSelection = options\.transcriptionSelection \|\| activeRecordingTranscriptionSelection/,
+    /const capturedSelection = options\.transcriptionSelection\s*\|\| activeRecordingTranscriptionSelection/,
   );
   assert.match(source, /transcriptionSelection: capturedSelection \|\| null/);
+  // H-2: the captured language is sent as chosen, not forced to 'auto'.
+  assert.match(source, /const language = capturedSelection\?\.language \|\| 'auto';/);
+  assert.doesNotMatch(source, /capturedSelection\?\.engine === 'parakeet'\s*\?\s*'auto'/);
 });
 
 test('failed request persistence does not enqueue, delete audio, or leave a resumable row', async () => {

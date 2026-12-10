@@ -172,9 +172,9 @@ test('recording finalization preserves a cleared active tag and resets selection
     activeRecordingTranscriptionSelection: null,
     currentAudioFile: '/recordings/current.opus',
     currentRecordingDurationSeconds: 12,
-    languageSelect: { value: 'en' },
-    modelSelect: { value: 'small' },
-    validateNewTranscriptionSelection: () => ({ ok: true }),
+    languageSelect: { value: 'auto' },
+    snapshotTranscriptionSelection: () => ({ engine: 'parakeet', language: 'auto' }),
+    isSupportedTranscriptionLanguage: () => true,
     window: { electronAPI: { async finalizeRecordingTranscription(options) {
       requests.push(options);
       return requests.length === 1 ? { success: false, error: 'Could not save' } : { success: true };

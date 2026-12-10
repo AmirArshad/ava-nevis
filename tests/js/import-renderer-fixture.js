@@ -123,7 +123,7 @@ app.whenReady().then(async () => {
       dialog.getAnimations().forEach(animation => animation.finish());
       const footer = dialog.querySelector('.modal-actions');
       const formBody = dialog.querySelector('.modal-body');
-      const model = document.getElementById('import-audio-model');
+      const lastField = document.getElementById('import-audio-tag');
       const initialFooterTop = footer.getBoundingClientRect().top;
       formBody.scrollTop = formBody.scrollHeight;
       const dialogBounds = dialog.getBoundingClientRect();
@@ -133,7 +133,7 @@ app.whenReady().then(async () => {
         bodyScrolls: formBody.scrollHeight > formBody.clientHeight && formBody.scrollTop > 0,
         bodyFitsWidth: formBody.scrollWidth <= formBody.clientWidth,
         footerVisible: footerBounds.bottom <= dialogBounds.bottom &&
-          footerBounds.top > model.getBoundingClientRect().bottom,
+          footerBounds.top > lastField.getBoundingClientRect().bottom,
         footerStaysPut: footerBounds.top === initialFooterTop
       };
     })()`, true);

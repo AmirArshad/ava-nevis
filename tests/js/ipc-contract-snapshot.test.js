@@ -381,7 +381,7 @@ test('AI_ADDON_PROGRESS_CHANNEL and AI_ADDON_CANCEL_CODE keep their pinned strin
   assert.ok(sendChannels.includes(AI_ADDON_PROGRESS_CHANNEL));
 });
 
-test('renderer retry entry points keep saved requests separate from explicit Whisper retries', () => {
+test('renderer retry entry points send saved-request retries only; no Whisper retry remains (H-2)', () => {
   const appSource = readUtf8(path.join(ROOT, 'src', 'renderer', 'app.js'));
   const preloadSource = readUtf8(PRELOAD_PATH);
   const indexSource = readUtf8(path.join(ROOT, 'src', 'renderer', 'index.html'));
@@ -395,13 +395,11 @@ test('renderer retry entry points keep saved requests separate from explicit Whi
 
   const activityRetry = functionSource('async function retryActivityTranscription');
   const historyRetry = functionSource('async function retryMeetingTranscription');
-  const whisperRetry = functionSource('async function retryMeetingTranscriptionWithWhisper');
   const install = functionSource('async function setupParakeetEngine');
   const validate = functionSource('async function validateParakeetEngine');
   const cancelSetup = functionSource('async function cancelParakeetSetup');
   const sendSetupCancellation = functionSource('async function sendParakeetSetupCancellation');
   const remove = functionSource('async function removeParakeetEngine');
-  const activate = functionSource('function activateTranscriptionEngine');
   const setupProgress = functionSource('function handleParakeetSetupProgress');
   const resume = functionSource('async function resumePendingTranscriptionsFromBanner');
   const recovery = functionSource('async function handleRecoverRecordingAction');
@@ -410,11 +408,15 @@ test('renderer retry entry points keep saved requests separate from explicit Whi
   assert.match(historyRetry, /buildOrdinaryRetryOptions\(currentMeetingId\)/);
   assert.doesNotMatch(activityRetry, /languageSelect|modelSelect/);
   assert.doesNotMatch(historyRetry, /languageSelect|modelSelect/);
-  assert.match(whisperRetry, /buildWhisperRetryOptions\(/);
-  assert.doesNotMatch(whisperRetry, /activeEngine/);
-  assert.doesNotMatch(install, /persistTranscriptionEnginePreferences|activateTranscriptionEngine/);
-  assert.doesNotMatch(remove, /persistTranscriptionEnginePreferences|activateTranscriptionEngine/);
-  assert.match(activate, /persistTranscriptionEnginePreferences/);
+  assert.match(historyRetry, /resolveTranscriptionRetryAvailability\(meeting\)/);
+  assert.doesNotMatch(appSource, /retryMeetingTranscriptionWithWhisper|buildWhisperRetryOptions|activateTranscriptionEngine/);
+  // Every renderer retry call carries only { meetingId }; main keeps the
+  // retry-transcription shape (explicit selections are refused for Parakeet).
+  for (const call of appSource.match(/retryTranscription\([^)]*\)/g) || []) {
+    assert.match(call, /retryTranscription\(\s*buildOrdinaryRetryOptions\(/, call);
+  }
+  assert.doesNotMatch(install, /persistTranscriptionEnginePreferences/);
+  assert.doesNotMatch(remove, /persistTranscriptionEnginePreferences/);
   assert.match(validate, /validateTranscriptionEngine/);
   assert.match(cancelSetup, /'install', 'repair', 'validate'/);
   assert.match(sendSetupCancellation, /buildSetupCancellationOptions/);
@@ -424,8 +426,9 @@ test('renderer retry entry points keep saved requests separate from explicit Whi
   assert.match(recovery, /recoverRecording\(\)/);
   assert.doesNotMatch(recovery, /transcriptionEngineStatus|activeTranscriptionEngine/);
 
-  assert.match(indexSource, /id="retry-whisper-transcription-btn"/);
-  assert.match(indexSource, /id="whisper-retry-modal"/);
+  assert.doesNotMatch(indexSource, /id="retry-whisper-transcription-btn"/);
+  assert.doesNotMatch(indexSource, /id="whisper-retry-modal"/);
+  assert.doesNotMatch(indexSource, /id="use-parakeet-engine-toggle"|id="model-select"|id="settings-default-model"/);
   assert.match(indexSource, /id="transcription-settings"/);
   assert.match(indexSource, /transcription-engine-helpers\.js/);
   assert.ok(indexSource.indexOf('transcription-engine-helpers.js') < indexSource.indexOf('app.js'));

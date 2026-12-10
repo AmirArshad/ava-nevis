@@ -26,23 +26,11 @@
             <p id="import-audio-description" class="setting-description">AvaNevis saves a playable copy in History and transcribes it on this device. Your original file is not changed.</p>
             <div id="import-audio-fields">
               <div class="ai-addon-field">
-                <label for="import-audio-engine">Engine</label>
-                <select id="import-audio-engine" class="device-select">
-                  <option value="parakeet">Parakeet v3</option>
-                </select>
+                <label for="import-audio-language">Language</label>
+                <select id="import-audio-language" class="device-select" aria-describedby="import-audio-engine-note"></select>
               </div>
+              <p id="import-audio-engine-note" class="setting-description">Transcribed on this device with Parakeet v3.</p>
               <p id="import-audio-guidance" class="setting-description" aria-live="polite"></p>
-              <div id="import-audio-whisper-fields" class="modal-field-grid">
-                <div class="ai-addon-field">
-                  <label for="import-audio-language">Language</label>
-                  <select id="import-audio-language" class="device-select"></select>
-                </div>
-                <div class="ai-addon-field">
-                  <label for="import-audio-model">Whisper model</label>
-                  <select id="import-audio-model" class="device-select"></select>
-                </div>
-              </div>
-              <p id="import-audio-english" class="setting-description" hidden>Language: Auto-detect (25 European languages)</p>
               <div class="ai-addon-field">
                 <label for="import-audio-tag">Recording tag (optional)</label>
                 <select id="import-audio-tag" class="device-select">
@@ -166,38 +154,6 @@
       </div>
     </div>
 
-    <!-- First Time Setup Modal -->
-    <div id="ftue-modal" class="modal-overlay hidden">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h2>First-Time Setup</h2>
-        </div>
-        <div class="modal-body">
-          <p class="setting-description">
-            Downloading the default Whisper transcription model. This runs once and usually takes
-            2&ndash;5 minutes.
-          </p>
-
-          <div class="gpu-progress" style="margin-top: 0; display: block">
-            <div class="progress-bar-container">
-              <div class="progress-bar" id="ftue-progress-bar"></div>
-            </div>
-            <p class="progress-text" id="ftue-progress-text">Initializing&hellip;</p>
-          </div>
-
-          <div class="gpu-log" style="display: block">
-            <h4>Installation Log</h4>
-            <div class="log-output" id="ftue-log-output"></div>
-          </div>
-        </div>
-        <div class="modal-actions">
-          <button type="button" id="ftue-cancel-download-btn" class="btn btn-secondary btn-small cancel-download-btn">
-            Cancel download
-          </button>
-        </div>
-      </div>
-    </div>
-
     <!-- Interrupted recording recovery prompt (once per launch when eligible) -->
     <div id="recording-recovery-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="recording-recovery-title" aria-describedby="recording-recovery-body">
       <div class="modal-content">
@@ -214,54 +170,6 @@
           <button type="button" id="recording-recovery-later-btn" class="btn btn-secondary">Later</button>
           <button type="button" id="recording-recovery-now-btn" class="btn btn-primary">Recover Now</button>
         </div>
-      </div>
-    </div>
-
-    <!-- Explicit one-off Whisper retry; it never changes the active engine. -->
-    <div id="whisper-retry-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="whisper-retry-title" aria-describedby="whisper-retry-description">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h2 id="whisper-retry-title">Retry with Whisper</h2>
-        </div>
-        <form id="whisper-retry-form" class="modal-form">
-          <div class="modal-body">
-            <p id="whisper-retry-description" class="setting-description">
-              Runs a one-time Whisper transcription with these settings. Your default transcription engine does not change.
-            </p>
-            <div class="modal-field-grid">
-              <div class="ai-addon-field">
-                <label for="whisper-retry-language">Language</label>
-                <select id="whisper-retry-language" class="device-select">
-                  <option value="">Choose language…</option>
-                  <option value="en">English</option>
-                  <option value="es">Spanish</option>
-                  <option value="fr">French</option>
-                  <option value="de">German</option>
-                  <option value="zh">Chinese (Mandarin/Cantonese)</option>
-                  <option value="ja">Japanese</option>
-                  <option value="it">Italian</option>
-                  <option value="pa">Panjabi</option>
-                  <option value="hi">Hindi</option>
-                  <option value="ko">Korean</option>
-                  <option value="pt">Portuguese</option>
-                </select>
-              </div>
-              <div class="ai-addon-field compact">
-                <label for="whisper-retry-model">Model</label>
-                <select id="whisper-retry-model" class="device-select" title="Large (v3) requires more download space, memory and processing time.">
-                  <option value="small">Small</option>
-                  <option value="medium">Medium</option>
-                  <option value="large-v3">Large (v3)</option>
-                </select>
-              </div>
-            </div>
-            <p id="whisper-retry-error" class="whisper-retry-error" role="alert" hidden></p>
-          </div>
-          <div class="modal-actions">
-            <button type="button" id="whisper-retry-cancel-btn" class="btn btn-secondary">Cancel</button>
-            <button type="submit" id="whisper-retry-submit-btn" class="btn btn-primary">Retry with Whisper</button>
-          </div>
-        </form>
       </div>
     </div>
 
@@ -597,39 +505,11 @@
               </select>
             </div>
 
-            <div class="setup-item small-select transcription-whisper-control" id="whisper-language-setup">
+            <div class="setup-item small-select" id="transcription-language-setup">
               <label for="language-select">Language</label>
-              <select id="language-select" class="device-select">
-                <option value="en">English</option>
-                <option value="es">Spanish</option>
-                <option value="fr">French</option>
-                <option value="de">German</option>
-                <option value="zh">Chinese (Mandarin/Cantonese)</option>
-                <option value="ja">Japanese</option>
-                <option value="it">Italian</option>
-                <option value="pa">Panjabi</option>
-                <option value="hi">Hindi</option>
-                <option value="ko">Korean</option>
-                <option value="pt">Portuguese</option>
+              <select id="language-select" class="device-select" title="Parakeet v3 transcribes 25 European languages and can detect the language automatically.">
+                <option value="auto">Auto-detect</option>
               </select>
-            </div>
-
-            <div class="setup-item small-select transcription-whisper-control" id="whisper-model-setup">
-              <label for="model-select">Whisper model</label>
-              <select id="model-select" class="device-select" title="Large (v3) requires more download space, memory and processing time.">
-                <option value="small" selected>Small</option>
-                <option value="medium">Medium</option>
-                <option value="large-v3">Large (v3)</option>
-              </select>
-            </div>
-
-            <div class="setup-item transcription-engine-static" id="transcription-engine-static" hidden role="status" aria-live="polite">
-              <span class="transcription-static-label">Transcription</span>
-              <span class="transcription-static-value">
-                <strong id="transcription-static-model">Parakeet v3</strong>
-                <span class="transcription-static-divider" aria-hidden="true">·</span>
-                <span id="transcription-static-language">Auto-detect (25 European languages)</span>
-              </span>
             </div>
 
             <button
@@ -1201,7 +1081,6 @@
                         <div class="transcript-section-actions history-toolbar-actions">
                           <div class="history-toolbar-group history-toolbar-processing">
                             <button id="retry-transcription-btn" class="btn btn-small btn-secondary" type="button" style="display: none;">Retry transcription</button>
-                            <button id="retry-whisper-transcription-btn" class="btn btn-small btn-secondary" type="button" hidden>Retry with Whisper…</button>
                             <button id="generate-summary-btn" class="btn btn-small btn-primary" type="button" disabled>Generate summary</button>
                           </div>
                           <div class="history-toolbar-group history-toolbar-export">
@@ -1508,83 +1387,48 @@
               </nav>
 
               <div class="settings-content">
-                <!-- Transcription engine selection is independent of Whisper preferences. -->
+                <!-- Transcription: Parakeet v3 is the only engine (Decision T1). -->
                 <div class="settings-group" id="transcription-settings">
                   <div class="setting-header">
-                    <h3>Transcription engine</h3>
-                    <span class="setting-badge enabled" id="transcription-active-engine-badge">Whisper active</span>
+                    <h3>Transcription</h3>
+                    <span class="setting-badge" id="parakeet-status-badge">Checking…</span>
                   </div>
-                  <p class="setting-description">
-                    Choose which local engine transcribes new recordings. Whisper supports 11 languages (including Chinese, Japanese, Panjabi, Hindi, and Korean); Parakeet v3 auto-detects 25 European languages on GPU or CPU (int8). Each recording saves its own engine.
+                  <p class="setting-description" id="parakeet-engine-description">
+                    Recordings are transcribed on this device with NVIDIA Parakeet v3. It supports 25 European languages and can detect the language automatically.
                   </p>
 
                   <div class="transcription-engine-settings">
-                    <div class="transcription-engine-card is-active" id="whisper-engine-card">
-                      <div class="transcription-engine-row-heading">
-                        <h4>Whisper</h4>
-                        <span class="setting-badge enabled" id="whisper-status-badge">Active</span>
-                      </div>
-                      <p class="transcription-engine-description">Default engine. Supports 11 languages and runs on CPU or GPU.</p>
-                      <div class="transcription-whisper-summary">
-                        <span>Synced with Record page</span>
-                        <span class="transcription-engine-preferences" id="whisper-preferences-summary">English · Small</span>
-                      </div>
-                      <div class="settings-inline-grid whisper-defaults-grid">
+                    <div class="transcription-engine-card is-active" id="parakeet-engine-card">
+                      <dl class="transcription-engine-facts" id="parakeet-engine-row">
+                        <div class="transcription-engine-fact">
+                          <dt>Engine</dt>
+                          <dd>Parakeet v3</dd>
+                        </div>
+                        <div class="transcription-engine-fact">
+                          <dt>Runs on</dt>
+                          <dd id="parakeet-runs-on">Checking…</dd>
+                        </div>
+                        <div class="transcription-engine-fact">
+                          <dt>Storage used</dt>
+                          <dd id="parakeet-storage-used">Checking…</dd>
+                        </div>
+                      </dl>
+                      <div class="settings-inline-grid transcription-defaults-grid">
                         <div class="ai-addon-field">
                           <label for="settings-default-language">Default language</label>
-                          <select id="settings-default-language" class="device-select">
-                            <option value="en">English</option>
-                            <option value="es">Spanish</option>
-                            <option value="fr">French</option>
-                            <option value="de">German</option>
-                            <option value="zh">Chinese (Mandarin/Cantonese)</option>
-                            <option value="ja">Japanese</option>
-                            <option value="it">Italian</option>
-                            <option value="pa">Panjabi</option>
-                            <option value="hi">Hindi</option>
-                            <option value="ko">Korean</option>
-                            <option value="pt">Portuguese</option>
+                          <select id="settings-default-language" class="device-select" aria-describedby="settings-default-language-hint">
+                            <option value="auto">Auto-detect</option>
                           </select>
+                          <p class="setting-description" id="settings-default-language-hint">Used for new recordings and imports. Synced with the Record page.</p>
                         </div>
-                        <div class="ai-addon-field">
-                          <label for="settings-default-model">Whisper model</label>
-                          <select id="settings-default-model" class="device-select" title="Large (v3) requires more download space, memory and processing time.">
-                            <option value="small">Small</option>
-                            <option value="medium">Medium</option>
-                            <option value="large-v3">Large (v3)</option>
-                          </select>
+                        <div class="ai-addon-field" id="parakeet-adapter-row" hidden>
+                          <label for="parakeet-adapter-select">Run Parakeet on</label>
+                          <select id="parakeet-adapter-select" class="device-select" aria-label="Parakeet runtime mode"></select>
                         </div>
-                      </div>
-                      <p class="transcription-engine-status" id="whisper-model-status-text" role="status" aria-live="polite" hidden></p>
-                      <p class="transcription-engine-operation-error" id="whisper-model-operation-error" role="alert" hidden></p>
-                      <div class="transcription-engine-actions" id="whisper-model-actions" hidden>
-                        <button type="button" id="whisper-model-download-btn" class="btn btn-primary btn-small">Download Whisper model</button>
-                        <button type="button" id="whisper-model-recheck-btn" class="btn btn-secondary btn-small">Recheck</button>
-                      </div>
-                    </div>
-
-                    <div class="transcription-engine-card" id="parakeet-engine-card">
-                      <div class="transcription-engine-row" id="parakeet-engine-row">
-                        <div class="transcription-engine-row-copy">
-                          <div class="transcription-engine-row-heading">
-                            <h4>Parakeet v3</h4>
-                            <span class="setting-badge" id="parakeet-status-badge">Checking…</span>
-                          </div>
-                          <p class="transcription-engine-description" id="parakeet-engine-description">Auto-detects 25 European languages. Runs on NVIDIA CUDA GPU (fp32), Apple Silicon (fp32), or CPU (int8). Switch to Whisper for Chinese, Japanese, Panjabi, Hindi, or Korean.</p>
-                        </div>
-                        <label class="transcription-engine-toggle" for="use-parakeet-engine-toggle">
-                          <span>Use Parakeet</span>
-                          <input type="checkbox" id="use-parakeet-engine-toggle" role="switch" aria-label="Use Parakeet for future recordings" aria-describedby="parakeet-engine-description parakeet-status-text" disabled />
-                          <span class="transcription-engine-toggle-track" aria-hidden="true"><span></span></span>
-                        </label>
                       </div>
                       <p class="transcription-engine-status" id="parakeet-status-text" role="status" aria-live="polite">Checking Parakeet…</p>
-                      <div class="ai-addon-field" id="parakeet-adapter-row" hidden>
-                        <label for="parakeet-adapter-select">Parakeet runtime</label>
-                        <select id="parakeet-adapter-select" class="device-select" aria-label="Parakeet runtime mode"></select>
-                      </div>
                       <p class="transcription-engine-active-warning" id="parakeet-active-warning" role="status" hidden>
-                        Parakeet is selected but unavailable. Turn off Use Parakeet to switch back to Whisper; saved recordings stay in History.
+                        New recordings can't be transcribed until Parakeet is ready. Saved recordings stay in History.
                       </p>
                       <p class="transcription-engine-operation-error" id="parakeet-operation-error" role="alert" hidden></p>
                       <div class="transcription-engine-progress" id="parakeet-progress" hidden>
@@ -1598,7 +1442,7 @@
                       <p class="transcription-engine-clarity setting-description" id="parakeet-setup-clarity" hidden></p>
                       <div id="parakeet-gpu-guidance" class="inline-gpu-guidance" hidden></div>
                       <div class="transcription-engine-actions">
-                        <button type="button" id="parakeet-setup-btn" class="btn btn-primary btn-small" hidden>Set up Parakeet</button>
+                        <button type="button" id="parakeet-setup-btn" class="btn btn-primary btn-small" hidden>Download model</button>
                         <button type="button" id="parakeet-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
                         <button type="button" id="parakeet-recheck-btn" class="btn btn-secondary btn-small" hidden>Recheck</button>
                         <button type="button" id="parakeet-validate-btn" class="btn btn-secondary btn-small" hidden>Check setup</button>
@@ -1606,8 +1450,8 @@
                         <button type="button" id="parakeet-remove-btn" class="btn btn-danger btn-small" hidden>Remove</button>
                       </div>
                       <details class="transcription-engine-evidence">
-                        <summary>About Parakeet</summary>
-                        <p>Parakeet v3 auto-detects 25 European languages faster than Whisper on supported GPUs and also supports CPU (int8, 670.6 MB) on Windows and Linux. Whisper is required for Chinese, Japanese, Panjabi, Hindi, and Korean.</p>
+                        <summary>About Parakeet v3</summary>
+                        <p>Parakeet v3 runs on the CPU (int8, 670.6 MB model) on Windows and Linux, on an NVIDIA GPU after the optional GPU download, and on Apple Silicon. Languages: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian. Existing transcripts in other languages stay readable, searchable and exportable.</p>
                       </details>
                     </div>
                   </div>
