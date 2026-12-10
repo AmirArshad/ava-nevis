@@ -25,6 +25,17 @@ def test_offsets_once_and_ownership():
     assert [w['text'] for w in retain_owned(words, part)] == ['there']
 
 
+def test_whitespace_only_token_starts_next_word():
+    # Parakeet v3 ONNX emits ' ', '1', '0' for "at 10"; the digits must not be glued to "at".
+    tokens = [{'text': ' starts', 'start': .1}, {'text': ' at', 'start': .4}, {'text': ' ', 'start': .6},
+              {'text': '1', 'start': .62}, {'text': '0', 'start': .7}, {'text': ',', 'start': .8},
+              {'text': ' and', 'start': 1.0}]
+    words = token_words(tokens, input_start=0, input_end=18, starts_only=True)
+    assert [w['text'] for w in words] == ['starts', 'at', '10,', 'and']
+    assert words[2]['start'] == pytest.approx(.62)
+    assert assemble(words, 18)[0]['text'] == 'starts at 10, and'
+
+
 @pytest.mark.parametrize('tokens', [
     [{'text': ' hi', 'start': math.nan, 'duration': .1}],
     [{'text': ' hi', 'start': 20, 'duration': .1}],

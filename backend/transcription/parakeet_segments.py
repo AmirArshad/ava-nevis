@@ -58,6 +58,9 @@ def token_words(tokens: list[dict], *, input_start: float, input_end: float,
     words = []
     current = None
     previous = -math.inf
+    # A whitespace-only token (e.g. the bare word-boundary piece emitted before
+    # digits) starts the next word even though that piece has no leading space.
+    boundary_pending = False
     for token in tokens:
         if not isinstance(token, dict) or not isinstance(token.get('text'), str):
             raise InvalidParakeetOutput('Invalid aligned token.')
@@ -73,11 +76,13 @@ def token_words(tokens: list[dict], *, input_start: float, input_end: float,
             duration = _time(token.get('duration'), 0, vad_end - segment_start)
             absolute_end = _time(absolute_start + duration, absolute_start, input_end)
         if not piece.strip():
+            boundary_pending = True
             continue
-        if current is None or piece[:1].isspace():
+        if current is None or boundary_pending or piece[:1].isspace():
             current = {'start': absolute_start, 'end': absolute_end,
                        'text': piece.strip(), 'estimated': starts_only}
             words.append(current)
+            boundary_pending = False
         else:
             current['text'] += piece
             current['end'] = absolute_end
