@@ -12,6 +12,15 @@
 // The replacement must match the lock's CPython ABI and platform, and its
 // dependency closure — including reverse requirements — must still resolve.
 // Verify mode re-downloads pinned wheels and fails on any entry drift.
+//
+//   node scripts/update-parakeet-lock-wheel.js --lock linux-cuda --cuda-major 13 \
+//     --set 'onnxruntime-gpu[cuda,cudnn]==1.32.0,nvidia-cublas==13.10.0.20' \
+//     --remove 'nvidia-cublas-cu12,nvidia-cudnn-cu12'
+//
+// Closure mode adds, replaces and removes several wheels at once (for example
+// a CUDA major move, where the NVIDIA package names change), then proves the
+// whole closure resolves, including the extras named in --set. Wheels it does
+// not name keep their pinned entries.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -497,9 +506,10 @@ function assertDependencyClosure({ packages, environment, focusName }) {
   const focus = focusName ? normalizePackageName(focusName) : '';
   for (const pkg of packages) {
     const requirements = Array.isArray(pkg.requiresDist) ? pkg.requiresDist : [];
+    const extras = ['', ...(Array.isArray(pkg.extras) ? pkg.extras : [])];
     for (const raw of requirements) {
       const requirement = parseRequirement(raw);
-      if (!markerApplies(requirement.marker, environment)) continue;
+      if (!extras.some((extra) => markerApplies(requirement.marker, { ...environment, extra }))) continue;
       const requiredName = normalizePackageName(requirement.name);
       const owner = normalizePackageName(pkg.name);
       if (focus && owner !== focus && requiredName !== focus) continue;
@@ -577,6 +587,117 @@ async function updateLockWheel(lock, {
   };
 }
 
+function parsePinList(text) {
+  return String(text || '').split(/,(?![^[]*\])/).map((item) => item.trim()).filter(Boolean).map((item) => {
+    const match = /^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(?:\[([^\]]*)\])?==([^\s=,]+)$/.exec(item);
+    if (!match) throw new Error(`--set entries must be name[extras]==version: ${item}`);
+    const extras = match[2] ? match[2].split(',').map((extra) => extra.trim()).filter(Boolean) : [];
+    return { packageName: match[1], extras, version: match[3] };
+  });
+}
+
+function selectTargetReleaseFile(releaseFiles, version, target) {
+  const compatible = releaseFiles.filter((file) => {
+    if (file.packagetype !== 'bdist_wheel' || file.yanked) return false;
+    const parsed = parseCatalogWheelFileName(file.filename);
+    if (!parsed || parsed.version !== version) return false;
+    try {
+      assertWheelTargetCompatible(file.filename, target);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (compatible.length !== 1) {
+    const names = compatible.map((file) => file.filename).join('\n  ') || '(none)';
+    throw new Error(`Expected exactly one wheel for CPython ${target.python} on ${target.platform} ${target.arch}; found:\n  ${names}`);
+  }
+  return compatible[0];
+}
+
+async function rebuildLockClosure(lock, {
+  set = [],
+  remove = [],
+  cudaMajor,
+  fetchJson: fetchJsonImpl = fetchJson,
+  fetchBuffer: fetchBufferImpl = fetchBuffer,
+} = {}) {
+  const target = lockTarget(lock);
+  const removed = new Set(remove.map(normalizePackageName));
+  const pins = new Map(set.map((pin) => [normalizePackageName(pin.packageName), pin]));
+  for (const name of removed) {
+    if (pins.has(name)) throw new Error(`${name} is both set and removed.`);
+    if (!lock.wheels.some((wheel) => normalizePackageName(wheel.packageName) === name)) {
+      throw new Error(`Lock has no wheel for ${name} to remove.`);
+    }
+  }
+  const requiresByPackage = new Map();
+  const wheels = [];
+  for (const wheel of lock.wheels) {
+    const name = normalizePackageName(wheel.packageName);
+    if (removed.has(name) || pins.has(name)) continue;
+    wheels.push(wheel);
+    const sibling = await fetchJsonImpl(`https://pypi.org/pypi/${encodeURIComponent(wheel.packageName)}/${encodeURIComponent(wheel.version)}/json`);
+    const listed = sibling && sibling.info ? sibling.info.requires_dist : null;
+    requiresByPackage.set(name, Array.isArray(listed) ? listed : []);
+  }
+  const changes = [];
+  for (const pin of pins.values()) {
+    const name = normalizePackageName(pin.packageName);
+    const current = lock.wheels.find((wheel) => normalizePackageName(wheel.packageName) === name);
+    const release = await fetchJsonImpl(`https://pypi.org/pypi/${encodeURIComponent(pin.packageName)}/${encodeURIComponent(pin.version)}/json`);
+    if (Array.isArray(release.vulnerabilities) && release.vulnerabilities.length) {
+      throw new Error(`${pin.packageName} ${pin.version} has PyPI advisories: ${release.vulnerabilities.map((item) => item.id).join(', ')}.`);
+    }
+    const file = selectTargetReleaseFile(release.urls || [], pin.version, target);
+    const buffer = await fetchBufferImpl(file.url);
+    const entry = buildWheelEntry({
+      packageName: current ? current.packageName : pin.packageName,
+      version: pin.version,
+      fileName: file.filename,
+      url: file.url,
+      buffer,
+      expectedSha256: file.digests && file.digests.sha256,
+      expectedSize: file.size,
+    });
+    requiresByPackage.set(name, entry.requiresDist || []);
+    const stored = { ...entry };
+    delete stored.requiresDist;
+    wheels.push(stored);
+    changes.push({ packageName: stored.packageName, from: current ? current.version : null, to: stored.version, sha256: stored.sha256 });
+  }
+  wheels.sort((a, b) => {
+    const left = normalizePackageName(a.packageName);
+    const right = normalizePackageName(b.packageName);
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
+  assertDependencyClosure({
+    packages: wheels.map((wheel) => {
+      const name = normalizePackageName(wheel.packageName);
+      return {
+        name: wheel.packageName,
+        version: wheel.version,
+        requiresDist: requiresByPackage.get(name) || [],
+        extras: pins.has(name) ? pins.get(name).extras : [],
+      };
+    }),
+    environment: environmentForLock(lock),
+  });
+  const next = { ...lock, wheels };
+  if (cudaMajor !== undefined) next.cudaMajor = cudaMajor;
+  next.lockDigest = canonicalLockDigest(next);
+  return {
+    lock: next,
+    summary: {
+      changes,
+      removed: [...removed],
+      lockDigest: next.lockDigest,
+      wheels: wheels.length,
+      downloadBytes: wheels.reduce((sum, wheel) => sum + wheel.sizeBytes, 0),
+    },
+  };
+}
+
 async function updateWheel({ lockName, packageName, version, fileName, license }) {
   const lock = readLock(lockName);
   const updated = await updateLockWheel(lock, { packageName, version, fileName, license });
@@ -639,6 +760,19 @@ async function main(argv) {
     }
     return results.some((result) => result.status === 'failed') ? 1 : 0;
   }
+  if (args.set || args.remove || args['cuda-major']) {
+    const lock = readLock(args.lock);
+    const cudaMajor = args['cuda-major'] === undefined ? undefined : Number(args['cuda-major']);
+    if (cudaMajor !== undefined && !Number.isInteger(cudaMajor)) throw new Error('--cuda-major must be an integer.');
+    const rebuilt = await rebuildLockClosure(lock, {
+      set: parsePinList(args.set),
+      remove: String(args.remove || '').split(',').map((item) => item.trim()).filter(Boolean),
+      cudaMajor,
+    });
+    writeLock(args.lock, rebuilt.lock);
+    console.log(JSON.stringify(rebuilt.summary, null, 2));
+    return 0;
+  }
   if (!args.package || !args.version) throw new Error('--package and --version are required.');
   const summary = await updateWheel({
     lockName: args.lock,
@@ -666,8 +800,11 @@ module.exports = {
   licenseFromMetadata,
   normalizePackageName,
   parseMetadataHeaders,
+  parsePinList,
   parseWheelFileName,
+  rebuildLockClosure,
   replaceWheel,
   selectReleaseFile,
+  selectTargetReleaseFile,
   updateLockWheel,
 };

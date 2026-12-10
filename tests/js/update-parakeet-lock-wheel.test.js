@@ -11,9 +11,12 @@ const {
   buildWheelEntry,
   environmentForLock,
   licenseFromMetadata,
+  parsePinList,
   parseWheelFileName,
+  rebuildLockClosure,
   replaceWheel,
   selectReleaseFile,
+  selectTargetReleaseFile,
   updateLockWheel,
 } = require('../../scripts/update-parakeet-lock-wheel');
 
@@ -227,4 +230,77 @@ test('wheel update rejects a broken closure and a foreign ABI before writing', a
     }),
     /CPython 3\.11/,
   );
+});
+
+test('pin lists keep extras and reject malformed pins', () => {
+  assert.deepEqual(parsePinList('onnxruntime-gpu[cuda,cudnn]==1.32.0, nvidia-cublas==13.10.0.20'), [
+    { packageName: 'onnxruntime-gpu', extras: ['cuda', 'cudnn'], version: '1.32.0' },
+    { packageName: 'nvidia-cublas', extras: [], version: '13.10.0.20' },
+  ]);
+  assert.throws(() => parsePinList('nvidia-cublas>=13'));
+});
+
+test('closure honours the requested extras of a pinned package', () => {
+  const environment = environmentForLock({ python: '3.13', platform: 'linux', arch: 'x64' });
+  const ort = { name: 'onnxruntime-gpu', version: '1.32.0', requiresDist: ['nvidia-cuda-runtime~=13.0; extra == "cuda"'] };
+  assert.doesNotThrow(() => assertDependencyClosure({ packages: [ort], environment }));
+  assert.throws(() => assertDependencyClosure({ packages: [{ ...ort, extras: ['cuda'] }], environment }), /nvidia-cuda-runtime/);
+  assert.doesNotThrow(() => assertDependencyClosure({
+    packages: [{ ...ort, extras: ['cuda'] }, { name: 'nvidia-cuda-runtime', version: '13.5.37', requiresDist: [] }],
+    environment,
+  }));
+});
+
+test('closure rebuild swaps a CUDA generation, recomputes the digest and fails on a missing requirement', async () => {
+  const target = { python: '3.13', platform: 'linux', arch: 'x64' };
+  const keep = {
+    packageName: 'numpy', version: '2.0.0', fileName: 'numpy-2.0.0-cp313-cp313-manylinux_2_28_x86_64.whl',
+    sha256: 'a'.repeat(64), sizeBytes: 1, url: 'https://files.pythonhosted.org/packages/aa/numpy.whl', license: 'BSD',
+    extractedFiles: [{ path: 'numpy/x', sizeBytes: 1, sha256: 'b'.repeat(64) }],
+  };
+  const old = { ...keep, packageName: 'nvidia-cuda-runtime-cu12', version: '12.9.79',
+    fileName: 'nvidia_cuda_runtime_cu12-12.9.79-py3-none-manylinux_2_28_x86_64.whl', sha256: 'c'.repeat(64) };
+  const lock = { ...target, adapterId: 'parakeet-onnx-linux-cuda-v1', cudaMajor: 12, model: { revision: 'r' }, vad: null,
+    wheels: [keep, old] };
+  lock.lockDigest = catalog.canonicalLockDigest(lock);
+  const runtime = wheelBuffer({
+    'nvidia_cuda_runtime-13.5.37.dist-info/METADATA': 'Metadata-Version: 2.1\nName: nvidia-cuda-runtime\nVersion: 13.5.37\nLicense: NVIDIA Proprietary Software\n\n',
+    'nvidia/cu13/lib/libcudart.so.13': 'elf',
+  });
+  const fileName = 'nvidia_cuda_runtime-13.5.37-py3-none-manylinux_2_28_x86_64.whl';
+  const fetchJson = async (url) => {
+    if (url.includes('/nvidia-cuda-runtime/13.5.37/')) {
+      return { vulnerabilities: [], urls: [
+        { packagetype: 'bdist_wheel', filename: fileName, url: `https://files.pythonhosted.org/packages/aa/${fileName}`,
+          digests: { sha256: sha256(runtime) }, size: runtime.length },
+        { packagetype: 'bdist_wheel', filename: 'nvidia_cuda_runtime-13.5.37-py3-none-win_amd64.whl',
+          url: 'https://files.pythonhosted.org/packages/aa/win.whl', digests: { sha256: 'e'.repeat(64) }, size: 1 },
+      ] };
+    }
+    return { info: { requires_dist: [] } };
+  };
+  const rebuilt = await rebuildLockClosure(lock, {
+    set: parsePinList('nvidia-cuda-runtime==13.5.37'),
+    remove: ['nvidia-cuda-runtime-cu12'],
+    cudaMajor: 13,
+    fetchJson,
+    fetchBuffer: async () => runtime,
+  });
+  assert.equal(rebuilt.lock.cudaMajor, 13);
+  assert.deepEqual(rebuilt.lock.wheels.map((wheel) => wheel.packageName), ['numpy', 'nvidia-cuda-runtime']);
+  assert.equal(rebuilt.lock.lockDigest, catalog.canonicalLockDigest(rebuilt.lock));
+  assert.notEqual(rebuilt.lock.lockDigest, lock.lockDigest);
+  assert.deepEqual(rebuilt.summary.removed, ['nvidia-cuda-runtime-cu12']);
+  assert.equal(rebuilt.lock.wheels[1].sha256, sha256(runtime));
+  assert.equal(selectTargetReleaseFile([{ packagetype: 'bdist_wheel', filename: fileName }], '13.5.37', target).filename, fileName);
+
+  await assert.rejects(() => rebuildLockClosure(lock, {
+    set: parsePinList('nvidia-cuda-runtime==13.5.37'), remove: ['nvidia-cuda-runtime'], fetchJson, fetchBuffer: async () => runtime,
+  }), /both set and removed|no wheel/);
+  await assert.rejects(() => rebuildLockClosure(lock, {
+    set: parsePinList('nvidia-cuda-runtime==13.5.37'),
+    remove: ['nvidia-cuda-runtime-cu12'],
+    fetchJson: async (url) => (url.includes('/numpy/') ? { info: { requires_dist: ['nvidia-curand~=10.0'] } } : fetchJson(url)),
+    fetchBuffer: async () => runtime,
+  }), /nvidia-curand/);
 });
