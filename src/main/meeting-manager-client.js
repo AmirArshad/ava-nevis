@@ -643,6 +643,9 @@ function createMeetingManagerClient(deps) {
     'device',
     'computeType',
     'transcriptHash',
+    // Parakeet v3 auto-detection provenance; meeting_manager validates both.
+    'detectedLanguage',
+    'languageSource',
   ];
 
   function boundedRecord(value, keys) {

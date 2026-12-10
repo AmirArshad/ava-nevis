@@ -494,6 +494,24 @@ test('commitTranscriptionAttempt passes --captions-candidate only when provided'
   const flagIndex = spawnedArgs[1].indexOf('--captions-candidate');
   assert.notEqual(flagIndex, -1);
   assert.equal(spawnedArgs[1][flagIndex + 1], captionsCandidate);
+
+  // Parakeet v3 detected-language provenance reaches meeting_manager; unbounded keys do not.
+  await client.commitTranscriptionAttempt('meeting-1', {
+    attemptId: baseResult.attemptId,
+    candidatePath: '/tmp/avanevis-test/recordings/candidate.md',
+    result: {
+      ...baseResult,
+      engine: 'parakeet',
+      language: 'de',
+      detectedLanguage: 'de',
+      languageSource: 'parakeet-v3-auto',
+      text: 'Hallo zusammen',
+    },
+  });
+  const resultJson = JSON.parse(spawnedArgs[2][spawnedArgs[2].indexOf('--result-json') + 1]);
+  assert.equal(resultJson.detectedLanguage, 'de');
+  assert.equal(resultJson.languageSource, 'parakeet-v3-auto');
+  assert.equal(Object.hasOwn(resultJson, 'text'), false);
 });
 
 test('addMeetingToHistory and update-meeting validate and forward --tag / --clear-tag', async () => {
