@@ -182,7 +182,7 @@ test('start snapshots the passed selection and stop keeps it when stdout omits i
   const args = harness.spawned[0];
   const selection = JSON.parse(args[args.indexOf('--transcription-selection') + 1]);
   assert.equal(selection.engine, 'parakeet');
-  assert.equal(selection.language, 'auto');
+  assert.equal(selection.language, 'fr');
   assert.equal(selection.modelId, catalog.PARAKEET_MODEL_ID);
   assert.match(selection.attemptId, /^[0-9a-f-]{36}$/);
 
@@ -225,10 +225,10 @@ test('quit-stop stages the snapshotted request and does not enqueue transcriptio
   await quitPromise;
 
   assert.equal(harness.historyAdds.length, 1);
-  assert.equal(harness.historyAdds[0].language, 'auto');
+  assert.equal(harness.historyAdds[0].language, 'de');
   assert.equal(harness.historyAdds[0].model, catalog.PARAKEET_MODEL_ID);
   assert.equal(harness.historyAdds[0].transcriptionRequest.engine, 'parakeet');
-  assert.equal(harness.historyAdds[0].transcriptionRequest.language, 'auto');
+  assert.equal(harness.historyAdds[0].transcriptionRequest.language, 'de');
   assert.equal(harness.historyAdds[0].transcriptionRequest.attemptId, harness.historyAdds[0].transcriptionRequest.attemptId);
   assert.equal(harness.staged.length, 0);
   assert.equal(harness.spawned.length, 1);

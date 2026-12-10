@@ -527,15 +527,22 @@ function resolveAdapterForTarget({ platform, arch, osRelease, device } = {}) {
     };
   }
   let match;
+  const normalizedDevice = device == null ? '' : String(device).trim().toLowerCase();
   if (normalizedPlatform === 'darwin' && normalizedArch === 'arm64') {
     match = matches[0];
-  } else if (device === 'cuda') {
+  } else if (normalizedDevice === 'cuda') {
     match = matches.find((target) => target.device === 'cuda') || matches[0];
-  } else {
+  } else if (!normalizedDevice || normalizedDevice === 'cpu') {
     // No device or CPU: the base adapter. A GPU adapter is chosen only when the
     // caller asks for it explicitly or has proved its runtime is set up.
     match = matches.find((target) => target.adapterId === BASE_ADAPTERS[`${normalizedPlatform}:${normalizedArch}`])
       || matches[0];
+  } else {
+    return {
+      ok: false,
+      code: 'PARAKEET_SELECTION_UNAVAILABLE',
+      message: `Unsupported Parakeet device "${normalizedDevice}" for ${normalizedPlatform} ${normalizedArch}.`,
+    };
   }
   if (match.minimumOsMajor && osRelease != null && osRelease !== '') {
     const major = Number.parseInt(String(osRelease).split('.')[0], 10);

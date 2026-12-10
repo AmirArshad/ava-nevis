@@ -36,6 +36,18 @@ def test_whitespace_only_token_starts_next_word():
     assert assemble(words, 18)[0]['text'] == 'starts at 10, and'
 
 
+def test_empty_token_does_not_split_word_and_trailing_space_breaks_next_word():
+    tokens = [
+        {'text': ' hel', 'start': .1},
+        {'text': '', 'start': .2},
+        {'text': 'lo ', 'start': .3},
+        {'text': 'world', 'start': .5},
+    ]
+    words = token_words(tokens, input_start=0, input_end=18, starts_only=True)
+    assert [w['text'] for w in words] == ['hello', 'world']
+    assert words[1]['start'] == pytest.approx(.5)
+
+
 @pytest.mark.parametrize('tokens', [
     [{'text': ' hi', 'start': math.nan, 'duration': .1}],
     [{'text': ' hi', 'start': 20, 'duration': .1}],

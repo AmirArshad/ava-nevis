@@ -439,16 +439,23 @@ test('saved language preference migrates once; unsupported values become Auto-de
   assert.equal(restart.languageMigrated, false);
   assert.deepEqual(snapshotTranscriptionSelection(restart.preferences), { engine: 'parakeet', language: 'auto' });
 
-  // Picker updates: supported values stick, anything else falls back to Auto-detect.
+  // Picker updates: supported values stick, empty or unsupported values become Auto-detect (never '').
   const german = updateTranscriptionEnginePreferences(restart.preferences, { transcriptionLanguage: 'de' });
   assert.equal(german.transcriptionLanguage, 'de');
   assert.deepEqual(snapshotTranscriptionSelection(german), { engine: 'parakeet', language: 'de' });
   assert.equal(updateTranscriptionEnginePreferences(german, { whisper: { modelSize: 'small' } }).transcriptionLanguage, 'de');
   assert.equal(updateTranscriptionEnginePreferences(german, { transcriptionLanguage: 'zh' }).transcriptionLanguage, 'auto');
+  assert.equal(updateTranscriptionEnginePreferences(german, { transcriptionLanguage: '' }).transcriptionLanguage, 'auto');
+  assert.equal(updateTranscriptionEnginePreferences({}, { parakeet: { adapterId: 'parakeet-onnx-linux-cpu-v1', device: 'cpu' } }).transcriptionLanguage, 'auto');
   assert.deepEqual(
     snapshotTranscriptionSelection({ transcriptionLanguage: 'hi' }),
     { engine: 'parakeet', language: 'auto' },
   );
+
+  // Retired non-European languages outside the static map still get readable English names via Intl.DisplayNames.
+  const { getTranscriptionLanguageLabel } = requireHelpers();
+  assert.equal(getTranscriptionLanguageLabel('ar'), 'Arabic');
+  assert.equal(getTranscriptionLanguageLabel('tr'), 'Turkish');
 });
 
 test('Retry availability mirrors main: saved Parakeet requests reuse, other languages must be supported (H-2)', () => {
@@ -461,6 +468,7 @@ test('Retry availability mirrors main: saved Parakeet requests reuse, other lang
     [{ transcriptionStatus: 'pending', transcriptionRequest: { engine: 'whisper', language: 'zh' }, language: 'en' }, false],
     [{ transcriptionStatus: 'failed', language: 'ja' }, false],
     [{ transcriptionStatus: 'failed', transcriptionRequest: { engine: 'parakeet', language: 'auto' }, language: 'ko' }, true],
+    [{ transcriptionStatus: 'failed', transcriptionRequest: { engine: 'parakeet', language: 'ja' } }, false],
     [{ transcriptionStatus: 'failed', transcriptionRequest: { engine: 'whisper' }, language: 'Hi' }, false],
   ];
   for (const [meeting, available] of cases) {

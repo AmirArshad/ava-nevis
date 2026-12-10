@@ -351,3 +351,54 @@ test('getCachedDistributionMode does not cache direct fallback on IPC rejection 
   assert.equal(noApiResult.distributionMode, 'direct');
   assert.equal(noApiResult.allowsRuntimeCodeDownload, true);
 });
+
+test('Decision T2 UI copy makes clear Parakeet v3 always auto-detects and choosing a language only labels the recording', () => {
+  const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
+  assert.doesNotMatch(html, /can detect the language automatically/i);
+  assert.match(html, /always detects the spoken language automatically/i);
+  assert.match(html, /only labels the recording/i);
+  assert.match(html, /Saved as a label on new recordings and imports/i);
+});
+
+test('refreshTranscriptionEngineStatus ignores stale out-of-order IPC responses', async () => {
+  const resolvers = [];
+  const ctx = {
+    cachedDistributionMode: { distributionMode: 'direct', isStoreBuild: false },
+    parakeetEngineSettingsBusy: false,
+    parakeetEngineStatus: null,
+    parakeetEngineOperationError: '',
+    transcriptionEnginePreferences: { schemaVersion: 1, activeEngine: 'parakeet', transcriptionLanguage: 'auto' },
+    renderTranscriptionEngineSettings: () => {},
+    buildParakeetIpcOptions: () => ({ engine: 'parakeet' }),
+    window: {
+      electronAPI: {
+        getTranscriptionEngineStatus: (opts) => new Promise((resolve) => {
+          resolvers.push({ opts, resolve });
+        }),
+      },
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(extractBalancedSource(appSource, 'async function refreshTranscriptionEngineStatus('), ctx);
+
+  const first = ctx.refreshTranscriptionEngineStatus({ adapterId: 'parakeet-onnx-linux-cuda-v1' });
+  const second = ctx.refreshTranscriptionEngineStatus({ adapterId: 'parakeet-onnx-linux-cpu-v1' });
+  assert.equal(resolvers.length, 2);
+
+  // Newer response arrives first, then older stale response arrives later.
+  resolvers[1].resolve({ status: 'ready', adapterId: 'parakeet-onnx-linux-cpu-v1', device: 'cpu' });
+  await second;
+  assert.equal(ctx.parakeetEngineStatus.adapterId, 'parakeet-onnx-linux-cpu-v1');
+
+  resolvers[0].resolve({ status: 'not-installed', adapterId: 'parakeet-onnx-linux-cuda-v1', device: 'cuda' });
+  await first;
+  assert.equal(ctx.parakeetEngineStatus.adapterId, 'parakeet-onnx-linux-cpu-v1', 'stale response must not overwrite newer adapter status');
+});
+
+test('Subtitle export modal disables Re-transcribe for unsupported-language recordings', () => {
+  const exportDialogSrc = extractBalancedSource(appSource, 'function openTranscriptExportDialog(');
+  const retranscribeSrc = extractBalancedSource(appSource, 'async function retranscribeMeetingForCaptions(');
+  assert.match(exportDialogSrc, /resolveTranscriptionRetryAvailability\(meeting\)/);
+  assert.match(exportDialogSrc, /config\.canRetranscribe = false/);
+  assert.match(retranscribeSrc, /resolveTranscriptionRetryAvailability\(contextMeeting\)/);
+});

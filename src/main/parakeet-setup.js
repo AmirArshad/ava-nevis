@@ -117,6 +117,7 @@ function resolveBundledRuntime({
   adapterId,
   lockDigest,
   resourcesPath = process.resourcesPath,
+  packaged = false,
   fsModule = fs,
 } = {}) {
   if (isStoreDistribution(distributionMode)) {
@@ -126,10 +127,21 @@ function resolveBundledRuntime({
     return null;
   }
   const dir = getBundledBaseParakeetRuntimeDir(resourcesPath, adapterId, lockDigest);
-  if (!dir || !fsModule.existsSync(dir)) {
-    return null;
+  if (!dir) {
+    return packaged ? { kind: 'base', dir: '' } : null;
   }
-  return { kind: 'base', dir };
+  const lstatSync = fsModule.lstatSync || fs.lstatSync;
+  try {
+    // Use lstatSync so a dangling symlink still resolves to { kind: 'base', dir }
+    // and fails closed in verifyBundledRuntime instead of falling back to downloads.
+    lstatSync(dir);
+    return { kind: 'base', dir };
+  } catch (error) {
+    if (error && error.code === 'ENOENT') {
+      return packaged ? { kind: 'base', dir } : null;
+    }
+    return { kind: 'base', dir };
+  }
 }
 
 function verifyBundledRuntime(bundled, { expectedPythonAbi = null, fsModule = fs } = {}) {
@@ -152,9 +164,12 @@ function resolveEffectiveRuntimeDir({
   lockDigest,
   distributionMode = null,
   resourcesPath = process.resourcesPath,
+  packaged = false,
   fsModule = fs,
 } = {}) {
-  const bundled = resolveBundledRuntime({ distributionMode, adapterId, lockDigest, resourcesPath, fsModule });
+  const bundled = resolveBundledRuntime({
+    distributionMode, adapterId, lockDigest, resourcesPath, packaged, fsModule,
+  });
   if (bundled) {
     return bundled.dir;
   }
@@ -325,13 +340,13 @@ function writeInstallRecord(root, relativePaths, fsModule) {
   }));
 }
 
-function isAdapterInstalledOnDisk({ userDataDir, spec, distributionMode, resourcesPath, fsModule }) {
+function isAdapterInstalledOnDisk({ userDataDir, spec, distributionMode, resourcesPath, packaged = false, fsModule }) {
   if (!userDataDir || !spec) {
     return false;
   }
   const mDir = modelDir(userDataDir, spec.artifactRevision, spec.executionPrecision);
   const bundled = resolveBundledRuntime({
-    distributionMode, adapterId: spec.adapterId, lockDigest: spec.lock.lockDigest, resourcesPath, fsModule,
+    distributionMode, adapterId: spec.adapterId, lockDigest: spec.lock.lockDigest, resourcesPath, packaged, fsModule,
   });
   if (bundled) {
     return fsModule.existsSync(mDir)
@@ -350,13 +365,14 @@ function buildAvailableAdaptersSummary({
   osRelease,
   distributionMode,
   resourcesPath,
+  packaged = false,
   fsModule,
 } = {}) {
   const candidates = catalog.resolveAdaptersForTarget({ platform, arch, osRelease });
   return candidates.map((candidate) => {
     const spec = catalog.getAdapterSpec(candidate.adapterId);
     const bundled = resolveBundledRuntime({
-      distributionMode, adapterId: spec.adapterId, lockDigest: spec.lock.lockDigest, resourcesPath, fsModule,
+      distributionMode, adapterId: spec.adapterId, lockDigest: spec.lock.lockDigest, resourcesPath, packaged, fsModule,
     });
     return {
       adapterId: spec.adapterId,
@@ -366,7 +382,7 @@ function buildAvailableAdaptersSummary({
       downloadBytes: downloadTotalBytes(spec.lock, { allowsRuntimeCodeDownload: !bundled }),
       ...(bundled ? { bundledRuntime: true } : {}),
       installed: userDataDir
-        ? isAdapterInstalledOnDisk({ userDataDir, spec, distributionMode, resourcesPath, fsModule })
+        ? isAdapterInstalledOnDisk({ userDataDir, spec, distributionMode, resourcesPath, packaged, fsModule })
         : false,
     };
   });
@@ -422,18 +438,45 @@ function resolveTarget(options) {
   } else {
     const fsModule = options.fsModule || fs;
     if (available.length > 1 && options.userDataDir) {
+      const resourcesPath = options.resourcesPath === undefined ? process.resourcesPath : options.resourcesPath;
+      let firstInstalled = null;
       for (const candidate of available) {
         const candidateSpec = catalog.getAdapterSpec(candidate.adapterId);
-        if (isAdapterInstalledOnDisk({
+        if (!isAdapterInstalledOnDisk({
           userDataDir: options.userDataDir,
           spec: candidateSpec,
           distributionMode: options.distributionMode,
-          resourcesPath: options.resourcesPath === undefined ? process.resourcesPath : options.resourcesPath,
+          resourcesPath,
+          packaged: Boolean(options.packaged),
           fsModule,
         })) {
+          continue;
+        }
+        if (!firstInstalled) {
+          firstInstalled = candidate.adapterId;
+        }
+        // Prefer an adapter that is actually Ready over a broken sibling install
+        // so default status agrees with resolveDefaultParakeetAdapterId.
+        const candidateStatus = getStatus({
+          userDataDir: options.userDataDir,
+          platform: options.platform,
+          arch: options.arch,
+          osRelease: options.osRelease,
+          fsModule,
+          adapterId: candidate.adapterId,
+          expectedPythonVersion: options.expectedPythonVersion,
+          distributionMode: options.distributionMode,
+          resourcesPath,
+          packaged: Boolean(options.packaged),
+          includeStorage: false,
+        });
+        if (candidateStatus && candidateStatus.status === 'ready') {
           chosenAdapterId = candidate.adapterId;
           break;
         }
+      }
+      if (!chosenAdapterId && firstInstalled) {
+        chosenAdapterId = firstInstalled;
       }
     }
     if (!chosenAdapterId) {
@@ -508,10 +551,21 @@ function scanRuntimeAbiMismatch(dirs, expectedPythonAbi, fsModule) {
 }
 
 function directorySizeBytes(root, fsModule = fs) {
-  let total = 0;
-  const stack = [root];
   const readdirSync = fsModule.readdirSync || fs.readdirSync;
   const lstatSync = fsModule.lstatSync || fs.lstatSync;
+  let rootStat;
+  try {
+    rootStat = lstatSync(root);
+  } catch (_error) {
+    return 0;
+  }
+  if (!rootStat
+    || (typeof rootStat.isSymbolicLink === 'function' && rootStat.isSymbolicLink())
+    || (typeof rootStat.isDirectory === 'function' && !rootStat.isDirectory())) {
+    return 0;
+  }
+  let total = 0;
+  const stack = [root];
   while (stack.length > 0) {
     const current = stack.pop();
     let entries;
@@ -526,12 +580,15 @@ function directorySizeBytes(root, fsModule = fs) {
         if (typeof entry.isSymbolicLink === 'function' && entry.isSymbolicLink()) {
           continue;
         }
-        if (entry.isDirectory()) {
+        const stat = lstatSync(fullPath);
+        if (!stat || (typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink())) {
+          continue;
+        }
+        if (typeof stat.isDirectory === 'function' && stat.isDirectory()) {
           stack.push(fullPath);
           continue;
         }
-        const stat = lstatSync(fullPath);
-        if (stat && typeof stat.isFile === 'function' && stat.isFile()) {
+        if (typeof stat.isFile === 'function' && stat.isFile()) {
           total += Number(stat.size) || 0;
         }
       } catch (_error) {
@@ -623,6 +680,7 @@ function getStatus({
   expectedPythonVersion = null,
   distributionMode = null,
   resourcesPath = process.resourcesPath,
+  packaged = false,
   includeStorage = true,
 } = {}) {
   const target = resolveTarget({
@@ -636,8 +694,10 @@ function getStatus({
     device,
     gpuAvailable,
     preferCpu,
+    expectedPythonVersion,
     distributionMode,
     resourcesPath,
+    packaged,
   });
   const storeMode = isStoreDistribution(distributionMode);
   const legacyV2 = inspectLegacyV2Models(userDataDir, fsModule);
@@ -660,6 +720,7 @@ function getStatus({
     osRelease,
     distributionMode,
     resourcesPath,
+    packaged,
     fsModule,
   });
   const targetIdentity = {
@@ -682,7 +743,7 @@ function getStatus({
   const vadExists = Boolean(vadPath && fsModule.existsSync(vadPath));
   const expectedDevice = target.device;
   const bundled = resolveBundledRuntime({
-    distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, fsModule,
+    distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, packaged, fsModule,
   });
 
   if (bundled) {
@@ -723,7 +784,18 @@ function getStatus({
         runtimeDir: bundledCheck.runtimeDir,
       });
     }
-    const deviceRecord = readJson(storeDeviceRecordPath(userDataDir, target.adapterId), fsModule);
+    let deviceRecord = readJson(storeDeviceRecordPath(userDataDir, target.adapterId), fsModule);
+    if (!hasPositiveDeviceEvidence(deviceRecord, expectedDevice) && bundled.kind === 'base') {
+      // Continuity for pre-H-1 direct base-adapter installs whose device record
+      // lived under userData/ai-addons/runtimes/parakeet/<adapter>/<digest>/.
+      const legacyRecord = readJson(
+        path.join(runtimeDir(userDataDir, target.adapterId, target.lock.lockDigest), DEVICE_RECORD),
+        fsModule,
+      );
+      if (hasPositiveDeviceEvidence(legacyRecord, expectedDevice)) {
+        deviceRecord = legacyRecord;
+      }
+    }
     if (!hasPositiveDeviceEvidence(deviceRecord, expectedDevice)) {
       return publicStatus('device-unavailable', {
         ...targetIdentity,
@@ -842,6 +914,7 @@ function resolveDefaultParakeetAdapterId(options = {}) {
           includeStorage: false,
           distributionMode: options.distributionMode,
           resourcesPath: options.resourcesPath === undefined ? process.resourcesPath : options.resourcesPath,
+          packaged: Boolean(options.packaged),
         });
         if (status && status.status === 'ready') {
           return candidate.adapterId;
@@ -881,7 +954,7 @@ async function verifyCatalogGroupsWithMemo(groups, fsModule) {
 
 async function getComputeStatus(options = {}) {
   const fsModule = options.fsModule || fs;
-  const status = getStatus(options);
+  const status = getStatus({ ...options, includeStorage: false });
   if (status.status !== 'ready') return status;
   const target = resolveTarget(options);
   const expectedPythonAbi = pythonVersionToAbiTag(
@@ -892,6 +965,7 @@ async function getComputeStatus(options = {}) {
     adapterId: target.adapterId,
     lockDigest: target.lock.lockDigest,
     resourcesPath: options.resourcesPath === undefined ? process.resourcesPath : options.resourcesPath,
+    packaged: Boolean(options.packaged),
     fsModule,
   });
   if (bundled) {
@@ -1265,6 +1339,7 @@ async function setupParakeet({
   expectedPythonVersion = null,
   distributionMode = null,
   resourcesPath = process.resourcesPath,
+  packaged = false,
   isQuitCommitted = () => false,
   runValidationAndPromotion = ({ action }) => action(),
 } = {}) {
@@ -1275,15 +1350,15 @@ async function setupParakeet({
     throw fail('PARAKEET_NOT_INSTALLED', 'Parakeet setup requires an explicit downloader.');
   }
   const target = resolveTarget({
-    userDataDir, platform, arch, osRelease, fsModule, lock, adapterId, device, gpuAvailable, preferCpu, distributionMode,
-    resourcesPath,
+    userDataDir, platform, arch, osRelease, fsModule, lock, adapterId, device, gpuAvailable, preferCpu,
+    expectedPythonVersion, distributionMode, resourcesPath, packaged,
   });
   if (!target.ok) {
     throw fail(target.code || 'PARAKEET_SELECTION_UNAVAILABLE', target.message);
   }
   const storeMode = isStoreDistribution(distributionMode);
   const bundled = resolveBundledRuntime({
-    distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, fsModule,
+    distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, packaged, fsModule,
   });
   const expectedPythonAbi = pythonVersionToAbiTag(
     expectedPythonVersion || (target.lock && target.lock.python) || SUPPORTED_PYTHON_VERSION,
@@ -1569,6 +1644,7 @@ async function validateParakeet({
   expectedPythonVersion = null,
   distributionMode = null,
   resourcesPath = process.resourcesPath,
+  packaged = false,
   cancelSignal = null,
   isQuitCommitted = () => false,
 } = {}) {
@@ -1578,14 +1654,14 @@ async function validateParakeet({
   };
   assertValidationMayProceed();
   const target = resolveTarget({
-    userDataDir, platform, arch, osRelease, fsModule, lock, adapterId, device, gpuAvailable, preferCpu, distributionMode,
-    resourcesPath,
+    userDataDir, platform, arch, osRelease, fsModule, lock, adapterId, device, gpuAvailable, preferCpu,
+    expectedPythonVersion, distributionMode, resourcesPath, packaged,
   });
   if (!target.ok) {
     throw fail(target.code || 'PARAKEET_SELECTION_UNAVAILABLE', target.message);
   }
   const bundled = resolveBundledRuntime({
-    distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, fsModule,
+    distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, packaged, fsModule,
   });
   const expectedPythonAbi = pythonVersionToAbiTag(
     expectedPythonVersion || (target.lock && target.lock.python) || SUPPORTED_PYTHON_VERSION,
@@ -1714,6 +1790,7 @@ async function removeParakeet({
   preferCpu = false,
   distributionMode = null,
   resourcesPath = process.resourcesPath,
+  packaged = false,
 } = {}) {
   if (hasPendingWork()) {
     throw fail('PARAKEET_SETUP_BUSY', 'Wait for transcription or setup work to finish before removing Parakeet.');
@@ -1722,14 +1799,14 @@ async function removeParakeet({
   try {
     const target = resolveTarget({
       userDataDir, platform, arch, osRelease, fsModule, lock, adapterId, device, gpuAvailable, preferCpu, distributionMode,
-      resourcesPath,
+      resourcesPath, packaged,
     });
     if (!target.ok) {
       throw fail(target.code || 'PARAKEET_SELECTION_UNAVAILABLE', target.message);
     }
     const storeMode = isStoreDistribution(distributionMode);
     const bundled = resolveBundledRuntime({
-      distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, fsModule,
+      distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, packaged, fsModule,
     });
     removeTree(modelDir(userDataDir, target.artifactRevision, target.executionPrecision), fsModule);
     cleanupLegacyV2Models(userDataDir, fsModule);

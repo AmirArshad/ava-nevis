@@ -26,7 +26,7 @@ test('supported target matrix resolves CUDA, CPU, and Metal adapters', () => {
   assert.equal(catalog.resolveAdapterForTarget({ platform: 'darwin', arch: 'arm64', osRelease: '14.0' }).adapterId, catalog.ADAPTERS.MACOS_METAL);
 });
 
-test('Parakeet v3 requests normalize supported languages to auto and refuse other languages', () => {
+test('Parakeet v3 requests keep supported chosen languages as labels (T2) and refuse other languages', () => {
   for (const unsupported of ['zh', 'ja', 'pa', 'hi', 'ko', 'fa']) {
     const rejected = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: unsupported }, LINUX);
     assert.equal(rejected.ok, false);
@@ -34,11 +34,18 @@ test('Parakeet v3 requests normalize supported languages to auto and refuse othe
     assert.doesNotMatch(rejected.message, /Whisper is required/i);
   }
 
-  for (const inputLanguage of [undefined, 'auto', 'en', 'fr', 'pl', 'uk']) {
+  for (const [inputLanguage, expectedLabel] of [
+    [undefined, 'auto'],
+    ['auto', 'auto'],
+    ['en', 'en'],
+    ['fr', 'fr'],
+    ['pl', 'pl'],
+    ['uk', 'uk'],
+  ]) {
     const resolved = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: inputLanguage }, LINUX);
     assert.equal(resolved.ok, true);
     assert.equal(resolved.request.engine, 'parakeet');
-    assert.equal(resolved.request.language, 'auto');
+    assert.equal(resolved.request.language, expectedLabel);
     assert.equal(resolved.request.modelId, catalog.PARAKEET_MODEL_ID);
     assert.equal(resolved.request.artifactRevision, catalog.ONNX_MODEL_REVISION);
     // H-1: no GPU runtime proved ready, so the CPU int8 base adapter.
@@ -73,9 +80,27 @@ test('unknown engines are rejected, Whisper is retired and a missing engine mean
   assert.equal(legacy.ok, true);
   assert.equal(legacy.legacy, false);
   assert.equal(legacy.request.engine, 'parakeet');
-  assert.equal(legacy.request.language, 'auto');
+  assert.equal(legacy.request.language, 'de');
   assert.equal(legacy.request.adapterId, catalog.ADAPTERS.LINUX_CPU);
   assert.equal(Object.hasOwn(legacy.request, 'modelSize'), false);
+
+  // Explicit GPU device or adapter without engine must never silently fall back to CPU.
+  const explicitDeviceNoEngine = resolver.resolveTranscriptionRequest({ device: 'cuda', language: 'fr' }, LINUX);
+  assert.equal(explicitDeviceNoEngine.ok, true);
+  assert.equal(explicitDeviceNoEngine.request.adapterId, catalog.ADAPTERS.LINUX_CUDA);
+  assert.equal(explicitDeviceNoEngine.request.language, 'fr');
+
+  const explicitAdapterNoEngine = resolver.resolveTranscriptionRequest({ adapterId: catalog.ADAPTERS.LINUX_CUDA }, LINUX);
+  assert.equal(explicitAdapterNoEngine.ok, true);
+  assert.equal(explicitAdapterNoEngine.request.adapterId, catalog.ADAPTERS.LINUX_CUDA);
+
+  const unknownDevice = resolver.resolveTranscriptionRequest({ engine: 'parakeet', device: 'gpu' }, LINUX);
+  assert.equal(unknownDevice.ok, false);
+  assert.equal(unknownDevice.code, 'PARAKEET_SELECTION_UNAVAILABLE');
+
+  const authorityNoEngine = resolver.resolveTranscriptionRequest({ language: 'en', runtimePath: '/evil' }, LINUX);
+  assert.equal(authorityNoEngine.ok, false);
+  assert.equal(authorityNoEngine.code, 'PARAKEET_SELECTION_UNAVAILABLE');
 
   const legacyUnsupported = resolver.resolveTranscriptionRequest({ language: 'fa', modelSize: 'tiny' }, LINUX);
   assert.equal(legacyUnsupported.ok, false);

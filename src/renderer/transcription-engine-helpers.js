@@ -158,9 +158,11 @@
         : null;
       const currentLanguage = normalizeTranscriptionLanguage(current.transcriptionLanguage);
       let transcriptionLanguage = AUTO_DETECT_LANGUAGE;
-      if (requestedLanguage !== null && isSupportedTranscriptionLanguage(requestedLanguage)) {
-        transcriptionLanguage = requestedLanguage;
-      } else if (requestedLanguage === null && isSupportedTranscriptionLanguage(currentLanguage)) {
+      if (requestedLanguage !== null) {
+        transcriptionLanguage = requestedLanguage && isSupportedTranscriptionLanguage(requestedLanguage)
+          ? requestedLanguage
+          : AUTO_DETECT_LANGUAGE;
+      } else if (currentLanguage && isSupportedTranscriptionLanguage(currentLanguage)) {
         transcriptionLanguage = currentLanguage;
       }
       return {
@@ -211,11 +213,27 @@
         || PARAKEET_SUPPORTED_LANGUAGES.includes(language);
     }
 
+    let languageDisplayNames = null;
+    function lookupDisplayLanguageName(code) {
+      if (typeof Intl === 'undefined' || typeof Intl.DisplayNames !== 'function') {
+        return '';
+      }
+      try {
+        if (!languageDisplayNames) {
+          languageDisplayNames = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
+        }
+        return languageDisplayNames.of(code) || '';
+      } catch (_error) {
+        return '';
+      }
+    }
+
     function getTranscriptionLanguageLabel(value) {
       const language = normalizeTranscriptionLanguage(value);
       if (!language || language === AUTO_DETECT_LANGUAGE) return 'Auto-detect';
       return PARAKEET_LANGUAGE_NAMES[language]
         || RETIRED_LANGUAGE_NAMES[language]
+        || lookupDisplayLanguageName(language)
         || language.toUpperCase();
     }
 
@@ -269,7 +287,16 @@
         ? meeting.transcriptionRequest
         : null;
       if (request && normalizeTranscriptionLanguage(request.engine) === 'parakeet') {
-        return { available: true, code: null, reason: '', language: normalizeTranscriptionLanguage(request.language) };
+        const requestLanguage = normalizeTranscriptionLanguage(request.language);
+        if (!isSupportedTranscriptionLanguage(requestLanguage)) {
+          return {
+            available: false,
+            code: 'PARAKEET_UNSUPPORTED_LANGUAGE',
+            reason: unsupportedLanguageReason(requestLanguage),
+            language: requestLanguage,
+          };
+        }
+        return { available: true, code: null, reason: '', language: requestLanguage };
       }
       const language = normalizeTranscriptionLanguage((request && request.language) || meeting.language || '');
       if (isSupportedTranscriptionLanguage(language)) {

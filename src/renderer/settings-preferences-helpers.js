@@ -85,9 +85,11 @@
     const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     const whisperSource = source.whisper && typeof source.whisper === 'object' ? source.whisper : null;
 
-    const rawLanguage = source.language != null
-      ? source.language
-      : (whisperSource && whisperSource.language != null ? whisperSource.language : DEFAULT_SETTINGS_PREFERENCES.language);
+    const rawLanguage = source.transcriptionLanguage != null
+      ? source.transcriptionLanguage
+      : (source.language != null
+        ? source.language
+        : (whisperSource && whisperSource.language != null ? whisperSource.language : DEFAULT_SETTINGS_PREFERENCES.language));
 
     const rawModel = source.model != null
       ? source.model

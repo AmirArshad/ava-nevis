@@ -155,7 +155,9 @@ function resolveParakeet(input, options, attemptId) {
       artifactRevision: spec.artifactRevision,
       adapterId: spec.adapterId,
       runtimeLockId: spec.runtimeLockId,
-      language: 'auto',
+      // Decision T2: preserve the picker's chosen language as a recording label.
+      // Parakeet v3 always detects the spoken language itself and never steers on this field.
+      language: rawLanguage || 'auto',
       boundaryPolicy: spec.boundaryPolicy,
     },
   };
@@ -165,13 +167,25 @@ function resolveTranscriptionRequest(input, options = {}) {
   const source = input || {};
   const attemptId = createAttemptId(options.generateAttemptId);
   if (!present(source, 'engine')) {
-    // Decision T1 (H-1): new work without an engine is Parakeet v3. Only the
-    // language carries over; Whisper model fields are ignored.
+    // Decision T1 (H-1): new work without an engine is Parakeet v3. Carry over
+    // language and any explicit adapter/device selection; ignore Whisper model
+    // fields while still rejecting client-controlled authority fields.
+    const authority = rejectClientAuthority(source);
+    if (authority) {
+      return authority;
+    }
     const language = normalizeToken(source.language);
     if (!isSupportedParakeetLanguage(language)) {
       return unsupportedLanguageFailure();
     }
-    return resolveParakeet({ engine: catalog.ENGINE_PARAKEET, language }, options, attemptId);
+    const forwarded = { engine: catalog.ENGINE_PARAKEET, language };
+    if (present(source, 'adapterId')) {
+      forwarded.adapterId = source.adapterId;
+    }
+    if (present(source, 'device')) {
+      forwarded.device = source.device;
+    }
+    return resolveParakeet(forwarded, options, attemptId);
   }
   const engine = normalizeToken(source.engine);
   if (engine === catalog.ENGINE_WHISPER) {

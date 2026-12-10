@@ -76,16 +76,19 @@ def token_words(tokens: list[dict], *, input_start: float, input_end: float,
             duration = _time(token.get('duration'), 0, vad_end - segment_start)
             absolute_end = _time(absolute_start + duration, absolute_start, input_end)
         if not piece.strip():
-            boundary_pending = True
+            if piece:
+                boundary_pending = True
             continue
+        trailing_space = piece[-1:].isspace()
         if current is None or boundary_pending or piece[:1].isspace():
             current = {'start': absolute_start, 'end': absolute_end,
                        'text': piece.strip(), 'estimated': starts_only}
             words.append(current)
-            boundary_pending = False
+            boundary_pending = trailing_space
         else:
-            current['text'] += piece
+            current['text'] += piece.rstrip()
             current['end'] = absolute_end
+            boundary_pending = trailing_space
     if starts_only:
         end = _time(input_start + vad_end, input_start, input_end)
         for index, word in enumerate(words):

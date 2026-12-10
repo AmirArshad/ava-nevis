@@ -29,7 +29,7 @@
                 <label for="import-audio-language">Language</label>
                 <select id="import-audio-language" class="device-select" aria-describedby="import-audio-engine-note"></select>
               </div>
-              <p id="import-audio-engine-note" class="setting-description">Transcribed on this device with Parakeet v3.</p>
+              <p id="import-audio-engine-note" class="setting-description">Transcribed on this device with Parakeet v3. Parakeet v3 always detects the spoken language automatically; choosing a language only labels the recording.</p>
               <p id="import-audio-guidance" class="setting-description" aria-live="polite"></p>
               <div class="ai-addon-field">
                 <label for="import-audio-tag">Recording tag (optional)</label>
@@ -507,7 +507,7 @@
 
             <div class="setup-item small-select" id="transcription-language-setup">
               <label for="language-select">Language</label>
-              <select id="language-select" class="device-select" title="Parakeet v3 transcribes 25 European languages and can detect the language automatically.">
+              <select id="language-select" class="device-select" title="Parakeet v3 always detects the spoken language automatically across 25 European languages. Choosing a language only labels the recording.">
                 <option value="auto">Auto-detect</option>
               </select>
             </div>
@@ -1394,7 +1394,7 @@
                     <span class="setting-badge" id="parakeet-status-badge">Checking…</span>
                   </div>
                   <p class="setting-description" id="parakeet-engine-description">
-                    Recordings are transcribed on this device with NVIDIA Parakeet v3. It supports 25 European languages and can detect the language automatically.
+                    Recordings are transcribed on this device with NVIDIA Parakeet v3. It supports 25 European languages and always detects the spoken language automatically.
                   </p>
 
                   <div class="transcription-engine-settings">
@@ -1419,7 +1419,7 @@
                           <select id="settings-default-language" class="device-select" aria-describedby="settings-default-language-hint">
                             <option value="auto">Auto-detect</option>
                           </select>
-                          <p class="setting-description" id="settings-default-language-hint">Used for new recordings and imports. Synced with the Record page.</p>
+                          <p class="setting-description" id="settings-default-language-hint">Saved as a label on new recordings and imports (Parakeet v3 always detects spoken language automatically). Synced with the Record page.</p>
                         </div>
                         <div class="ai-addon-field" id="parakeet-adapter-row" hidden>
                           <label for="parakeet-adapter-select">Run Parakeet on</label>

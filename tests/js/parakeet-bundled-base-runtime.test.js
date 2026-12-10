@@ -363,3 +363,96 @@ test('Parakeet storage counts models and downloaded runtimes but never follows s
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test('Parakeet storage returns 0 for symlinked models/runtimes roots and getComputeStatus skips storage walk', async () => {
+  const root = tempDir('avanevis-h2-symlink-root-');
+  const outside = tempDir('avanevis-h2-symlink-outside-');
+  const lock = fixtureLock();
+  const adapterId = catalog.ADAPTERS.LINUX_CPU;
+  try {
+    fs.writeFileSync(path.join(outside, 'secret.bin'), Buffer.alloc(4096));
+    const modelsParent = path.join(root, 'ai-addons', 'models', 'transcription');
+    const runtimesParent = path.join(root, 'ai-addons', 'runtimes');
+    fs.mkdirSync(modelsParent, { recursive: true });
+    fs.mkdirSync(runtimesParent, { recursive: true });
+    fs.symlinkSync(outside, path.join(modelsParent, 'parakeet'));
+    fs.symlinkSync(outside, path.join(runtimesParent, 'parakeet'));
+
+    const status = getStatus({
+      userDataDir: root, platform: 'linux', arch: 'x64', lock, adapterId, device: 'cpu',
+      distributionMode: DIRECT, resourcesPath: outside,
+    });
+    assert.equal(status.storageBytes, 0);
+
+    // Dangling symlink at bundled base runtime path fails closed without wheel download.
+    const danglingResources = tempDir('avanevis-h2-dangling-res-');
+    try {
+      const danglingBase = getBundledBaseParakeetRuntimeDir(danglingResources, adapterId, lock.lockDigest);
+      fs.mkdirSync(path.dirname(danglingBase), { recursive: true });
+      fs.symlinkSync(path.join(outside, 'does-not-exist'), danglingBase);
+      const bundled = resolveBundledRuntime({
+        distributionMode: DIRECT, adapterId, lockDigest: lock.lockDigest, resourcesPath: danglingResources,
+      });
+      assert.equal(bundled?.kind, 'base');
+      const danglingStatus = getStatus({
+        userDataDir: root, platform: 'linux', arch: 'x64', lock, adapterId, device: 'cpu',
+        distributionMode: DIRECT, resourcesPath: danglingResources,
+      });
+      assert.equal(danglingStatus.status, 'repair-required');
+      assert.equal(danglingStatus.code, 'PARAKEET_RUNTIME_INVALID');
+
+      // Missing bundled base runtime in a packaged direct build fails closed too.
+      const emptyResources = tempDir('avanevis-h2-empty-res-');
+      try {
+        const missingStatus = getStatus({
+          userDataDir: root, platform: 'linux', arch: 'x64', lock, adapterId, device: 'cpu',
+          distributionMode: DIRECT, resourcesPath: emptyResources, packaged: true,
+        });
+        assert.equal(missingStatus.status, 'repair-required');
+        assert.equal(missingStatus.code, 'PARAKEET_RUNTIME_INVALID');
+      } finally {
+        fs.rmSync(emptyResources, { recursive: true, force: true });
+      }
+    } finally {
+      fs.rmSync(danglingResources, { recursive: true, force: true });
+    }
+
+    // getComputeStatus skips storageBytes walk (includeStorage: false).
+    const computeRoot = tempDir('avanevis-h2-compute-root-');
+    const computeRes = tempDir('avanevis-h2-compute-res-');
+    try {
+      seedBundledRuntime(computeRes, adapterId, lock);
+      await setupParakeet({
+        userDataDir: computeRoot,
+        operationId: 'compute-no-storage',
+        platform: 'linux',
+        arch: 'x64',
+        lock,
+        adapterId,
+        device: 'cpu',
+        distributionMode: DIRECT,
+        resourcesPath: computeRes,
+        downloader: downloaderFor(lock, []),
+        probeDevice: async () => ({ deviceAvailable: true, device: 'cpu' }),
+      });
+      const computeStatus = await getComputeStatus({
+        userDataDir: computeRoot,
+        platform: 'linux',
+        arch: 'x64',
+        lock,
+        adapterId,
+        device: 'cpu',
+        distributionMode: DIRECT,
+        resourcesPath: computeRes,
+      });
+      assert.equal(computeStatus.status, 'ready');
+      assert.equal(Object.hasOwn(computeStatus, 'storageBytes'), false);
+    } finally {
+      fs.rmSync(computeRoot, { recursive: true, force: true });
+      fs.rmSync(computeRes, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

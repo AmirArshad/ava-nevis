@@ -6323,11 +6323,21 @@ function openTranscriptExportDialog({ suggestedName, content, meeting = null, tr
     captionsStatus: (meeting && meeting.captionsStatus) || 'missing',
     hasAudio: Boolean(meetingId && meeting && meeting.audioPath),
   });
+  const retryAvailability = meeting && typeof resolveTranscriptionRetryAvailability === 'function'
+    ? resolveTranscriptionRetryAvailability(meeting)
+    : { available: true, reason: '' };
+  if (config.canRetranscribe && !retryAvailability.available) {
+    config.canRetranscribe = false;
+    config.captionsUnavailableNotice = retryAvailability.reason
+      ? `Subtitle timings can't be regenerated from audio. ${retryAvailability.reason}`
+      : 'Subtitle timings can\'t be regenerated for this recording.';
+  }
 
   activeTranscriptExportContext = {
     suggestedName,
     content,
     meetingId,
+    meeting,
     config,
   };
   transcriptExportTriggerElement = triggerElement || document.activeElement;
@@ -6369,6 +6379,19 @@ async function retranscribeMeetingForCaptions(meetingId) {
   if (!id || transcriptExportBusy) return;
   const retranscribeBtn = document.getElementById('transcript-export-retranscribe-btn');
   const errorEl = document.getElementById('transcript-export-error');
+  const contextMeeting = activeTranscriptExportContext && activeTranscriptExportContext.meetingId === id
+    ? activeTranscriptExportContext.meeting
+    : null;
+  if (contextMeeting && typeof resolveTranscriptionRetryAvailability === 'function') {
+    const retryAvailability = resolveTranscriptionRetryAvailability(contextMeeting);
+    if (!retryAvailability.available) {
+      if (errorEl) {
+        errorEl.textContent = retryAvailability.reason || 'This recording can\'t be re-transcribed with Parakeet v3.';
+        errorEl.hidden = false;
+      }
+      return;
+    }
+  }
   transcriptExportBusy = true;
   if (retranscribeBtn) {
     retranscribeBtn.disabled = true;
@@ -8952,27 +8975,43 @@ function renderTranscriptionEngineSettings() {
 
   const adapterRow = document.getElementById('parakeet-adapter-row');
   const adapterSelect = document.getElementById('parakeet-adapter-select');
+  if (Array.isArray(parakeetEngineStatus?.availableAdapters)) {
+    renderTranscriptionEngineSettings._lastAvailableAdapters = parakeetEngineStatus.availableAdapters;
+  }
+  const previousAdapters = Array.isArray(renderTranscriptionEngineSettings._lastAvailableAdapters)
+    ? renderTranscriptionEngineSettings._lastAvailableAdapters
+    : [];
   const availableAdapters = Array.isArray(parakeetEngineStatus?.availableAdapters)
     ? parakeetEngineStatus.availableAdapters
-    : [];
+    : (parakeetEngineStatus === null ? previousAdapters : []);
   if (adapterRow && adapterSelect) {
     if (availableAdapters.length > 1) {
       adapterRow.hidden = false;
       const activeAdapterId = transcriptionEnginePreferences?.parakeet?.adapterId
         || parakeetEngineStatus?.adapterId
         || availableAdapters[0].adapterId;
-      adapterSelect.innerHTML = '';
-      for (const item of availableAdapters) {
-        const option = document.createElement('option');
-        option.value = item.adapterId;
-        option.dataset.device = item.device || '';
-        option.textContent = item.device === 'cpu'
-          ? 'CPU (int8, 670.6 MB — no NVIDIA GPU required)'
-          : 'NVIDIA CUDA GPU (fp32, 2.55 GB — fastest)';
-        if (item.adapterId === activeAdapterId) option.selected = true;
-        adapterSelect.appendChild(option);
+      const signature = availableAdapters
+        .map((item) => `${item.adapterId}:${item.device || ''}:${Number.isFinite(item.downloadBytes) ? item.downloadBytes : ''}`)
+        .join('|');
+      if (adapterSelect.dataset.adapterSignature !== signature) {
+        const fragment = document.createDocumentFragment();
+        for (const item of availableAdapters) {
+          const option = document.createElement('option');
+          option.value = item.adapterId;
+          option.dataset.device = item.device || '';
+          const sizeLabel = Number.isFinite(item.downloadBytes) && item.downloadBytes > 0
+            ? formatBytes(item.downloadBytes)
+            : (item.device === 'cpu' ? '670.6 MB' : '2.55 GB');
+          option.textContent = item.device === 'cpu'
+            ? `CPU (int8, ${sizeLabel} — no NVIDIA GPU required)`
+            : `NVIDIA CUDA GPU (fp32, ${sizeLabel} — fastest)`;
+          fragment.appendChild(option);
+        }
+        adapterSelect.replaceChildren(fragment);
+        adapterSelect.dataset.adapterSignature = signature;
       }
-      adapterSelect.disabled = parakeetEngineSettingsBusy;
+      adapterSelect.value = activeAdapterId;
+      adapterSelect.disabled = parakeetEngineSettingsBusy || parakeetEngineStatus === null;
     } else {
       adapterRow.hidden = true;
     }
@@ -9023,26 +9062,35 @@ function buildParakeetIpcOptions(extra = {}) {
   };
 }
 
-async function refreshTranscriptionEngineStatus(overrideOptions = null) {
+async function refreshTranscriptionEngineStatus(overrideOptions = null, { allowWhileBusy = false } = {}) {
   if (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode === null && typeof getCachedDistributionMode === 'function') {
     await getCachedDistributionMode();
   }
-  if (parakeetEngineSettingsBusy) return parakeetEngineStatus;
+  if (parakeetEngineSettingsBusy && !allowWhileBusy) return parakeetEngineStatus;
+  refreshTranscriptionEngineStatus._epoch = (refreshTranscriptionEngineStatus._epoch || 0) + 1;
+  const epoch = refreshTranscriptionEngineStatus._epoch;
   const queryOptions = overrideOptions && typeof overrideOptions === 'object'
     ? { engine: 'parakeet', ...overrideOptions }
     : buildParakeetIpcOptions();
   parakeetEngineStatus = null;
   parakeetEngineOperationError = '';
   renderTranscriptionEngineSettings();
+  let nextStatus;
+  let nextError = '';
   try {
     if (typeof window.electronAPI.getTranscriptionEngineStatus !== 'function') {
       throw new Error('Parakeet status is unavailable in this version.');
     }
-    parakeetEngineStatus = await window.electronAPI.getTranscriptionEngineStatus(queryOptions);
+    nextStatus = await window.electronAPI.getTranscriptionEngineStatus(queryOptions);
   } catch (error) {
-    parakeetEngineStatus = { status: 'unknown' };
-    parakeetEngineOperationError = error.message || 'Could not check Parakeet status.';
+    nextStatus = { status: 'unknown' };
+    nextError = error.message || 'Could not check Parakeet status.';
   }
+  if (epoch !== refreshTranscriptionEngineStatus._epoch || (parakeetEngineSettingsBusy && !allowWhileBusy)) {
+    return parakeetEngineStatus;
+  }
+  parakeetEngineStatus = nextStatus;
+  parakeetEngineOperationError = nextError;
   renderTranscriptionEngineSettings();
   return parakeetEngineStatus;
 }
@@ -9127,15 +9175,17 @@ async function setupParakeetEngine(operation = 'install') {
   } catch (error) {
     parakeetEngineOperationError = error.message || 'Parakeet setup failed.';
   } finally {
-    parakeetEngineSettingsBusy = false;
     parakeetEngineOperation = null;
     parakeetSetupProgress = null;
     parakeetSetupOperationId = null;
     parakeetSetupCancelRequested = false;
     parakeetSetupCancelSent = false;
     const operationError = parakeetEngineOperationError;
-    await refreshTranscriptionEngineStatus();
-    parakeetEngineOperationError = operationError;
+    await refreshTranscriptionEngineStatus(null, { allowWhileBusy: true });
+    parakeetEngineSettingsBusy = false;
+    if (operationError) {
+      parakeetEngineOperationError = operationError;
+    }
     renderTranscriptionEngineSettings();
   }
 }
@@ -9171,15 +9221,17 @@ async function validateParakeetEngine() {
   } catch (error) {
     parakeetEngineOperationError = error.message || 'Parakeet validation failed.';
   } finally {
-    parakeetEngineSettingsBusy = false;
     parakeetEngineOperation = null;
     parakeetSetupProgress = null;
     parakeetSetupOperationId = null;
     parakeetSetupCancelRequested = false;
     parakeetSetupCancelSent = false;
     const operationError = parakeetEngineOperationError;
-    await refreshTranscriptionEngineStatus();
-    parakeetEngineOperationError = operationError;
+    await refreshTranscriptionEngineStatus(null, { allowWhileBusy: true });
+    parakeetEngineSettingsBusy = false;
+    if (operationError) {
+      parakeetEngineOperationError = operationError;
+    }
     renderTranscriptionEngineSettings();
   }
 }
@@ -9216,11 +9268,13 @@ async function removeParakeetEngine() {
   } catch (error) {
     parakeetEngineOperationError = error.message || 'Parakeet could not be removed.';
   } finally {
-    parakeetEngineSettingsBusy = false;
     parakeetEngineOperation = null;
     const operationError = parakeetEngineOperationError;
-    await refreshTranscriptionEngineStatus();
-    parakeetEngineOperationError = operationError;
+    await refreshTranscriptionEngineStatus(null, { allowWhileBusy: true });
+    parakeetEngineSettingsBusy = false;
+    if (operationError) {
+      parakeetEngineOperationError = operationError;
+    }
     renderTranscriptionEngineSettings();
   }
 }
@@ -11289,12 +11343,15 @@ function setupAudioImport() {
   }
   function updateFields() {
     // Parakeet v3 is the only engine (T1); the language list matches Settings.
+    const checking = parakeetEngineStatus == null;
     const ready = parakeetEngineStatus?.status === 'ready';
     const languageOk = isSupportedTranscriptionLanguage(language.value);
-    byId('guidance').textContent = !ready
-      ? 'Parakeet needs setup in Settings > Transcription. Cancel to set it up, then import again.'
-      : (!languageOk ? 'Choose Auto-detect or one of the 25 supported languages.' : '');
-    submit.disabled = !ready || !languageOk;
+    byId('guidance').textContent = checking
+      ? 'Checking Parakeet setup…'
+      : (!ready
+        ? 'Parakeet needs setup in Settings > Transcription. Cancel to set it up, then import again.'
+        : (!languageOk ? 'Choose Auto-detect or one of the 25 supported languages.' : ''));
+    submit.disabled = checking || !ready || !languageOk;
   }
   async function chooseFile() {
     const previousDraft = phase === 'error'

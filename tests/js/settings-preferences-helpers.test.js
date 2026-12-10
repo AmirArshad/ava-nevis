@@ -118,6 +118,19 @@ test('buildPortableSettingsSnapshot strips secrets, tokens, paths, and local dev
   assert.deepEqual(snapshot.nested, { safeFlag: true });
 });
 
+test('normalizeSettingsPreferences and portable snapshot prefer transcriptionLanguage over legacy whisper.language', () => {
+  const normalized = normalizeSettingsPreferences({
+    transcriptionLanguage: 'fr',
+    whisper: { language: 'en', modelSize: 'small' },
+  });
+  assert.equal(normalized.language, 'fr');
+  const snapshot = buildPortableSettingsSnapshot({
+    transcriptionLanguage: 'auto',
+    whisper: { language: 'en', modelSize: 'small' },
+  });
+  assert.equal(snapshot.language, 'auto');
+});
+
 test('formatStorageBytes formats bytes across units accurately', () => {
   assert.equal(formatStorageBytes(0), '0 B');
   assert.equal(formatStorageBytes(-10), '0 B');

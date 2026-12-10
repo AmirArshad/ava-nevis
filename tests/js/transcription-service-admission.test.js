@@ -1029,10 +1029,12 @@ test('H-1: finalize without an engine persists and enqueues a Parakeet v3 reques
   assert.equal(result.success, true);
   assert.equal(counts.writes, 1);
   assert.equal(counts.persists, 1);
-  // H-1: no engine named means Parakeet v3 on the base adapter (no GPU runtime
-  // is set up in this harness); the Whisper model field is ignored.
+  // H-1 / T2: no engine named means Parakeet v3 on the base adapter (no GPU runtime
+  // is set up in this harness); the chosen language is preserved as a label while
+  // the Whisper model field is ignored.
   const { PARAKEET_MODEL_ID, getBaseAdapterId } = require('../../src/main/transcription-engine-catalog');
-  assert.equal(persisted.language, 'auto');
+  assert.equal(persisted.language, 'en');
+  assert.equal(persisted.transcriptionRequest.language, 'en');
   assert.equal(persisted.model, PARAKEET_MODEL_ID);
   assert.equal(persisted.transcriptionRequest.engine, 'parakeet');
   const baseAdapterId = getBaseAdapterId({ platform: process.platform, arch: process.arch });
@@ -1168,7 +1170,7 @@ test('ordinary retry ignores caller settings; saved Parakeet is reused and saved
   await settleAdmitted(germanHarness, germanRetry);
   assert.equal(germanHarness.stagedRequests.length, 1);
   assert.equal(germanHarness.stagedRequests[0].engine, 'parakeet');
-  assert.equal(germanHarness.stagedRequests[0].language, 'auto');
+  assert.equal(germanHarness.stagedRequests[0].language, 'de');
   const { getBaseAdapterId } = require('../../src/main/transcription-engine-catalog');
   const baseAdapterId = getBaseAdapterId({ platform: process.platform, arch: process.arch });
   if (baseAdapterId) {
@@ -1339,6 +1341,153 @@ test('user cancel of an active Parakeet job records Cancelled by user and clears
   );
   harness.computeQueue.rejectAll(Object.assign(new Error('teardown'), { code: 'TRANSCRIPTION_CANCELLED' }));
   await Promise.allSettled([retry]);
+});
+
+test('active Parakeet delete removes queue row without resurrecting a failed row and cleans candidate file', async () => {
+  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+  const resolved = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+    platform: process.platform, arch: process.arch, osRelease: '24.0.0',
+  });
+  const request = { ...resolved.request };
+  const meeting = {
+    id: 'delete-active-parakeet', audioPath: '/tmp/avanevis-test/recordings/a.opus',
+    transcriptPath: '/tmp/avanevis-test/recordings/a.md', transcriptionRequest: { ...request },
+  };
+  const removedPaths = [];
+  const harness = createServiceHarness({
+    fs: {
+      existsSync: () => true,
+      promises: {
+        writeFile: async () => {},
+        rm: async (p) => { removedPaths.push(String(p)); },
+      },
+    },
+    runWallClockComputeAction: async ({ label, action }) => (
+      String(label).startsWith('Meeting lookup')
+        ? meeting
+        : action((proc) => proc, { signal: undefined })
+    ),
+    getGuidedDiarizationStatusForJob: async () => null,
+    getParakeetStatusForJob: () => ({ status: 'ready', artifactRevision: request.artifactRevision,
+      runtimeLockId: request.runtimeLockId }),
+    probeParakeetRuntime: async () => ({ deviceAvailable: true, device: 'cpu' }),
+    runParakeetProcessForJob: async () => {
+      // Simulate delete arriving while active child is running, rejecting with wall-clock text.
+      void harness.service.cancelJobForDelete(meeting.id);
+      await new Promise((resolve) => setImmediate(resolve));
+      throw new Error('Transcription was terminated because the app is quitting.');
+    },
+  });
+  const job = harness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
+  const outcome = job.then(() => null, (err) => err);
+  await harness.computeQueue.runNext().catch(() => {});
+  await outcome;
+  assert.equal(
+    harness.getQueueState().jobs.find((entry) => entry.meetingId === meeting.id),
+    undefined,
+    'deleted active Parakeet meeting must not resurrect as a failed row',
+  );
+  assert.equal(
+    removedPaths.some((p) => p.includes(`.transcript-${request.attemptId}.md`)),
+    true,
+    'candidate transcript file must be cleaned up on non-completed exit',
+  );
+});
+
+test('queued Parakeet cancel followed by immediate Retry is not clobbered by the stale queued closure', async () => {
+  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+  const resolved = resolveTranscriptionRequest({ engine: 'parakeet', language: 'fr' }, {
+    platform: process.platform, arch: process.arch, osRelease: '24.0.0',
+  });
+  const request1 = { ...resolved.request, attemptId: '00000000-0000-4000-8000-000000000011' };
+  const request2 = { ...resolved.request, attemptId: '00000000-0000-4000-8000-000000000022' };
+  const handlers = {};
+  const harness = createServiceHarness();
+  harness.service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
+
+  const job1 = harness.service.admitMeetingTranscriptionJob({ meetingId: 'm-queued', request: request1 });
+  const job1Outcome = job1.then(() => null, (err) => err);
+  const cancelResp = await handlers['cancel-pending-transcription']({}, { meetingId: 'm-queued' });
+  assert.equal(cancelResp.success, true);
+
+  // Immediately re-admit Retry while job1's FIFO closure is still sitting in computeQueue.
+  const job2 = harness.service.admitMeetingTranscriptionJob({ meetingId: 'm-queued', request: request2 });
+  job2.catch(() => {});
+  assert.equal(
+    harness.getQueueState().jobs.find((entry) => entry.meetingId === 'm-queued').status,
+    QUEUE_JOB_STATUSES.queued,
+  );
+
+  // Run the stale job1 closure from computeQueue.
+  await harness.computeQueue.runNext().catch(() => {});
+  const err1 = await job1Outcome;
+  assert.equal(err1?.code, 'TRANSCRIPTION_CANCELLED');
+
+  // The live Retry row must still be queued (not overwritten with failed/cancelled).
+  const liveRow = harness.getQueueState().jobs.find((entry) => entry.meetingId === 'm-queued');
+  assert.equal(liveRow.status, QUEUE_JOB_STATUSES.queued);
+  assert.equal(liveRow.phase, 'queued');
+
+  harness.computeQueue.rejectAll(Object.assign(new Error('teardown'), { code: 'TRANSCRIPTION_CANCELLED' }));
+  await Promise.allSettled([job2]);
+});
+
+test('remove-transcription-engine rejects during quit and validateImportSelection skips storage walk', async () => {
+  let quitCommitted = true;
+  const importStatusCalls = [];
+  const harness = createServiceHarness({
+    isQuitCommitted: () => quitCommitted,
+    getParakeetStatusForImport: async (opts) => {
+      importStatusCalls.push(opts);
+      return { status: 'ready' };
+    },
+  });
+  const handlers = registerHandlers(harness);
+  const removed = await handlers['remove-transcription-engine']({}, { engine: 'parakeet' });
+  assert.equal(removed.ok, false);
+  assert.equal(removed.code, 'QUIT_IN_PROGRESS');
+
+  quitCommitted = false;
+  await harness.service.validateImportSelection({ language: 'de', transcriptionSelection: { device: 'cuda' } });
+  assert.equal(importStatusCalls.length, 1);
+  assert.equal(importStatusCalls[0].includeStorage, false);
+  if (process.platform === 'linux' || process.platform === 'win32') {
+    assert.match(importStatusCalls[0].adapterId, /cuda/);
+  }
+});
+
+test('direct bundled Parakeet child env places NUMBA_CACHE_DIR under userData, never resourcesPath', async () => {
+  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+  const resolved = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' }, {
+    platform: process.platform, arch: process.arch, osRelease: '24.0.0',
+  });
+  const request = { ...resolved.request };
+  const meeting = {
+    id: 'numba-direct-cache', audioPath: '/tmp/avanevis-test/recordings/a.opus',
+    transcriptPath: '/tmp/avanevis-test/recordings/a.md', transcriptionRequest: { ...request },
+  };
+  let seenNumbaCacheDir = null;
+  const harness = createServiceHarness({
+    runWallClockComputeAction: async ({ label, action }) => (
+      String(label).startsWith('Meeting lookup')
+        ? meeting
+        : action((proc) => proc, { signal: undefined })
+    ),
+    getGuidedDiarizationStatusForJob: async () => null,
+    getParakeetStatusForJob: () => ({ status: 'ready', artifactRevision: request.artifactRevision,
+      runtimeLockId: request.runtimeLockId, bundledRuntime: true, runtimeDir: '/opt/AvaNevis/resources/runtimes/parakeet-base/a/b' }),
+    spawnParakeetPython: (_args, opts) => {
+      seenNumbaCacheDir = opts && opts.numbaCacheDir;
+      throw Object.assign(new Error('stop-probe'), { code: 'PARAKEET_RUNTIME_INVALID' });
+    },
+  });
+  const job = harness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
+  const outcome = job.then(() => null, (err) => err);
+  await harness.computeQueue.runNext().catch(() => {});
+  await outcome;
+  assert.equal(typeof seenNumbaCacheDir, 'string');
+  assert.equal(seenNumbaCacheDir.includes('parakeet-numba'), true);
+  assert.equal(seenNumbaCacheDir.includes('/opt/AvaNevis'), false);
 });
 
 test('H-1: resume replaces legacy Whisper rows with Parakeet v3 and skips unsupported languages', async () => {

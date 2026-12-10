@@ -310,9 +310,8 @@ function createTranscriptionService(deps) {
   }
 
   function getParakeetNumbaCacheDir() {
-    if (!isStoreDistributionMode()) {
-      return null;
-    }
+    // Always keep Numba JIT caches under userData so bundled base runtimes in
+    // direct builds and Store builds never write inside read-only/signed resourcesPath.
     return path.join(app.getPath('userData'), 'ai-addons', 'cache', 'parakeet-numba');
   }
 
@@ -744,6 +743,7 @@ function createTranscriptionService(deps) {
   const transcriptionQueueState = createTranscriptionQueueState();
   // meetingId → in-flight job promise (admission lock; reject duplicate retry/resume).
   const inFlightJobsByMeetingId = new Map();
+  const inFlightAttemptTokenByMeetingId = new Map();
   // Bumped on cancel/delete so mid-preflight awaits observe abortion without a child yet.
   const jobEpochByMeetingId = new Map();
 
@@ -1013,16 +1013,24 @@ function createTranscriptionService(deps) {
     publishTranscriptionQueueState();
 
     const epoch = getJobEpoch(meetingId);
+    const attemptToken = {};
+    inFlightAttemptTokenByMeetingId.set(meetingId, attemptToken);
     const promise = (request?.engine === 'parakeet'
-      ? runParakeetMeetingJob({ ...jobOptions, meetingId, epoch })
+      ? runParakeetMeetingJob({ ...jobOptions, meetingId, epoch, attemptToken })
       : runMeetingTranscriptionJob({ ...jobOptions, meetingId, epoch }))
       .finally(() => {
-        if (inFlightJobsByMeetingId.get(meetingId) === promise) {
+        const isCurrentInFlight = inFlightJobsByMeetingId.get(meetingId) === promise;
+        if (isCurrentInFlight) {
           inFlightJobsByMeetingId.delete(meetingId);
-        }
-        // Delete tombstones stay until clearMeetingDeleteGuard after delete settles.
-        if (!isTranscriptionJobDeleted(transcriptionQueueState, meetingId)) {
-          clearTranscriptionJobCancelFlag(transcriptionQueueState, meetingId);
+          if (inFlightAttemptTokenByMeetingId.get(meetingId) === attemptToken) {
+            inFlightAttemptTokenByMeetingId.delete(meetingId);
+          }
+          // Delete tombstones stay until clearMeetingDeleteGuard after delete settles.
+          // Only clear cancel flags for the active attempt so a superseded queued-cancel
+          // closure settling after an immediate Retry cannot clear the new Retry's flag.
+          if (!isTranscriptionJobDeleted(transcriptionQueueState, meetingId)) {
+            clearTranscriptionJobCancelFlag(transcriptionQueueState, meetingId);
+          }
         }
       });
     inFlightJobsByMeetingId.set(meetingId, promise);
@@ -1987,7 +1995,12 @@ function createTranscriptionService(deps) {
     });
   }
 
-  async function runParakeetMeetingJob({ meetingId, request, epoch = getJobEpoch(meetingId) }) {
+  async function runParakeetMeetingJob({
+    meetingId,
+    request,
+    epoch = getJobEpoch(meetingId),
+    attemptToken = null,
+  }) {
     const jobRequest = Object.freeze({ ...request });
     let candidatePath = null;
     let captionsCandidatePath = null;
@@ -2185,7 +2198,9 @@ function createTranscriptionService(deps) {
             ...(captionsCandidatePath ? { captionsCandidatePath } : {}),
             result: {
               ...jobRequest,
-              language: childResult.detectedLanguage || childResult.language || jobRequest.language,
+              language: childResult.detectedLanguage
+                || (jobRequest.language && jobRequest.language !== 'auto' ? jobRequest.language : childResult.language)
+                || 'auto',
               ...(childResult.detectedLanguage ? { detectedLanguage: childResult.detectedLanguage } : {}),
               ...(childResult.languageSource ? { languageSource: childResult.languageSource } : {}),
               device: childResult.device === 'metal' ? 'mps' : childResult.device,
@@ -2248,16 +2263,24 @@ function createTranscriptionService(deps) {
       return result;
     } catch (error) {
       await cleanupAttemptCaptionsSidecar(captionsCandidatePath);
-      setActiveQueueMeeting(transcriptionQueueState, null);
+      if (!completed && candidatePath) {
+        await fs.promises.rm(candidatePath, { force: true }).catch(() => {});
+      }
+      const deleted = error?.code === 'TRANSCRIPTION_DELETED'
+        || isTranscriptionJobDeleted(transcriptionQueueState, meetingId);
+      const currentAttemptToken = inFlightAttemptTokenByMeetingId.get(meetingId);
+      const superseded = Boolean(attemptToken && currentAttemptToken && currentAttemptToken !== attemptToken);
+      if (transcriptionQueueState.activeMeetingId === meetingId && !superseded) {
+        setActiveQueueMeeting(transcriptionQueueState, null);
+      }
       // A user cancel terminates the child through the shared wall-clock job, whose
       // rejection text is quit-oriented; record it as a cancel, like the Whisper job.
       const userCancelled = !completed && !isQuitCommitted()
-        && error?.code !== 'TRANSCRIPTION_DELETED'
-        && !isTranscriptionJobDeleted(transcriptionQueueState, meetingId)
+        && !deleted
         && (error?.code === 'TRANSCRIPTION_CANCELLED'
           || isTranscriptionJobCancelled(transcriptionQueueState, meetingId)
           || getJobEpoch(meetingId) !== epoch);
-      if (!completed && !isQuitCommitted() && !isTranscriptionJobDeleted(transcriptionQueueState, meetingId)
+      if (!completed && !isQuitCommitted() && !deleted
           && error?.code !== 'TRANSCRIPTION_QUIT_SKIPPED' && typeof failTranscriptionAttempt === 'function') {
         try { await failTranscriptionAttempt(meetingId, jobRequest.attemptId,
           userCancelled ? USER_CANCELLED_TRANSCRIPTION_ERROR
@@ -2265,30 +2288,34 @@ function createTranscriptionService(deps) {
               ? error.message : error.code || error.message)); } catch (_) { /* Stale/deleted attempt. */ }
       }
       if (userCancelled) {
-        clearTranscriptionJobCancelFlag(transcriptionQueueState, meetingId);
-        upsertQueueJob(transcriptionQueueState, { meetingId, status: QUEUE_JOB_STATUSES.failed,
-          phase: QUEUE_JOB_PHASES.cancelled });
-        publishTranscriptionQueueState();
+        if (!superseded) {
+          clearTranscriptionJobCancelFlag(transcriptionQueueState, meetingId);
+          upsertQueueJob(transcriptionQueueState, { meetingId, status: QUEUE_JOB_STATUSES.failed,
+            phase: QUEUE_JOB_PHASES.cancelled });
+          publishTranscriptionQueueState();
+        }
         const cancelError = new Error(USER_CANCELLED_TRANSCRIPTION_ERROR);
         cancelError.code = 'TRANSCRIPTION_CANCELLED';
         throw cancelError;
       }
-      if (error?.code === 'TRANSCRIPTION_DELETED') {
-        removeQueueJob(transcriptionQueueState, meetingId, { clearCancelFlag: false });
-      } else if (completed) {
-        if (!isQuitCommitted()) {
-          upsertQueueJob(transcriptionQueueState, { meetingId, status: QUEUE_JOB_STATUSES.ready,
-            phase: QUEUE_JOB_PHASES.completed, speakerCount: updatedMeeting?.ai?.diarization?.speakerCount || 0 });
+      if (!superseded) {
+        if (deleted) {
+          removeQueueJob(transcriptionQueueState, meetingId, { clearCancelFlag: false });
+        } else if (completed) {
+          if (!isQuitCommitted()) {
+            upsertQueueJob(transcriptionQueueState, { meetingId, status: QUEUE_JOB_STATUSES.ready,
+              phase: QUEUE_JOB_PHASES.completed, speakerCount: updatedMeeting?.ai?.diarization?.speakerCount || 0 });
+          } else {
+            removeQueueJob(transcriptionQueueState, meetingId);
+          }
+        } else if (!isQuitCommitted()) {
+          upsertQueueJob(transcriptionQueueState, { meetingId, status: QUEUE_JOB_STATUSES.failed,
+            phase: QUEUE_JOB_PHASES.failed });
         } else {
           removeQueueJob(transcriptionQueueState, meetingId);
         }
-      } else if (!isQuitCommitted()) {
-        upsertQueueJob(transcriptionQueueState, { meetingId, status: QUEUE_JOB_STATUSES.failed,
-          phase: QUEUE_JOB_PHASES.failed });
-      } else {
-        removeQueueJob(transcriptionQueueState, meetingId);
+        publishTranscriptionQueueState();
       }
-      publishTranscriptionQueueState();
       throw error;
     }
   }
@@ -3230,8 +3257,11 @@ function createTranscriptionService(deps) {
       }
     }
     const supplied = choiceSelection(transcriptionSelection);
-    if (supplied && supplied.engine) {
-      const resolved = resolveTranscriptionRequest(supplied, newWorkTargetOptions());
+    if (supplied && (supplied.engine || supplied.adapterId || supplied.device)) {
+      const resolved = resolveTranscriptionRequest(
+        supplied.language == null && language ? { ...supplied, language } : supplied,
+        newWorkTargetOptions(),
+      );
       if (!resolved.ok) {
         const error = new Error(resolved.message);
         error.code = resolved.code;
@@ -3239,8 +3269,8 @@ function createTranscriptionService(deps) {
       }
       return resolved.request;
     }
-    // No engine named: Parakeet v3 (Decision T1). Only the language carries
-    // over, and a language Parakeet cannot transcribe is refused.
+    // No engine/adapter/device named: Parakeet v3 (Decision T1). The language
+    // label carries over, and a language Parakeet cannot transcribe is refused.
     return resolveReplacementParakeetRequest(supplied?.language || language);
   }
 
@@ -3250,7 +3280,10 @@ function createTranscriptionService(deps) {
       transcriptionSelection: options.transcriptionSelection,
     });
     if (request.engine === 'parakeet') {
-      const status = await getParakeetStatusForImport(parakeetTargetOptions({ adapterId: request.adapterId }));
+      const status = await getParakeetStatusForImport({
+        ...parakeetTargetOptions({ adapterId: request.adapterId }),
+        includeStorage: false,
+      });
       if (status.status !== 'ready') throw Object.assign(new Error('Parakeet needs setup in Settings.'), { code: 'IMPORT_SETUP_REQUIRED' });
     } else if (!isTranscriptionModelCached(request.modelSize)) {
       throw Object.assign(new Error('The selected Whisper model needs setup in Settings.'), { code: 'IMPORT_SETUP_REQUIRED' });
@@ -3590,6 +3623,7 @@ function createTranscriptionService(deps) {
       osRelease: typeof os.release === 'function' ? os.release() : '',
       distributionMode,
       resourcesPath,
+      packaged: Boolean(app && app.isPackaged),
       ...(options.adapterId ? { adapterId: options.adapterId } : {}),
       ...(options.device ? { device: options.device } : {}),
       ...(typeof options.gpuAvailable === 'boolean' ? { gpuAvailable: options.gpuAvailable } : {}),
@@ -3820,6 +3854,13 @@ function createTranscriptionService(deps) {
       const rejected = requireParakeetEngine(options);
       if (rejected) {
         return rejected;
+      }
+      if (isQuitCommitted()) {
+        return {
+          ok: false,
+          code: 'QUIT_IN_PROGRESS',
+          message: 'Parakeet removal was skipped because the app is quitting.',
+        };
       }
       try {
         return await removeParakeet({
@@ -4542,11 +4583,6 @@ function createTranscriptionService(deps) {
         const explicitSelection = choiceSelection(options.transcriptionSelection);
         let nextRequest;
         if (explicitSelection) {
-          if (explicitSelection.engine !== 'whisper') {
-            const error = new Error('Explicit retries can select Whisper only.');
-            error.code = 'INVALID_RETRY_SELECTION';
-            throw error;
-          }
           const resolved = resolveTranscriptionRequest(explicitSelection, newWorkTargetOptions());
           if (!resolved.ok) {
             const error = new Error(resolved.message);
@@ -4555,19 +4591,43 @@ function createTranscriptionService(deps) {
           }
           nextRequest = { ...resolved.request };
         } else {
-          // A saved Parakeet request is reused exactly. A recording last
-          // transcribed by Whisper (or with no saved request) is re-transcribed
-          // with Parakeet v3; its stored Whisper metadata is left as it is.
+          // Reuse an exact current Parakeet request when still valid. If a saved
+          // Parakeet revision/lock was superseded (e.g. v2 -> v3 or future CUDA lock
+          // refresh), refresh it against the same adapter when available without
+          // silently substituting CPU for an explicit GPU recording. A recording
+          // last transcribed by Whisper (or with no saved request) moves to Parakeet v3.
           const savedIsParakeet = meeting.transcriptionRequest
             && String(meeting.transcriptionRequest.engine || '').trim().toLowerCase() === 'parakeet';
-          const savedRequest = savedIsParakeet ? canonicalStoredRequest(meeting) : null;
-          nextRequest = savedRequest
-            ? { ...savedRequest }
-            : {
+          if (savedIsParakeet) {
+            const stored = validateStoredRequest(meeting.transcriptionRequest, transcriptionTargetOptions());
+            if (stored.ok) {
+              nextRequest = { ...stored.request };
+            } else {
+              const savedLang = (meeting.transcriptionRequest && meeting.transcriptionRequest.language)
+                || meeting.language || '';
+              const savedAdapterId = meeting.transcriptionRequest && meeting.transcriptionRequest.adapterId;
+              const refreshed = resolveTranscriptionRequest(
+                {
+                  engine: 'parakeet',
+                  language: savedLang,
+                  ...(savedAdapterId ? { adapterId: savedAdapterId } : {}),
+                },
+                newWorkTargetOptions(),
+              );
+              if (!refreshed.ok) {
+                const error = new Error(refreshed.message);
+                error.code = refreshed.code;
+                throw error;
+              }
+              nextRequest = { ...refreshed.request };
+            }
+          } else {
+            nextRequest = {
               ...resolveReplacementParakeetRequest(
                 (meeting.transcriptionRequest && meeting.transcriptionRequest.language) || meeting.language || '',
               ),
             };
+          }
         }
         nextRequest.attemptId = crypto.randomUUID();
         nextRequest = snapshotTranscriptionRequest(nextRequest);

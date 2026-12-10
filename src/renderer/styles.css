@@ -5475,8 +5475,11 @@ select.device-select,
     min-width: 0;
   }
 
-  .setup-item:has(#desktop-select),
-  .transcription-engine-static {
+  .setup-item:has(#desktop-select) {
+    grid-column: 2 / -1;
+  }
+
+  #transcription-language-setup {
     grid-column: span 2;
   }
 
