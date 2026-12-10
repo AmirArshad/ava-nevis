@@ -226,6 +226,19 @@ Site-packages directories that were removed, measured in the before tree:
 
 The other `1,811` B of the Python delta and the `212,849` B outside `resources/python/` (app code and tests changed in the same slice) were not attributed further. `scipy` was never in the Linux or Windows closure. On macOS it now ships only inside the MLX Parakeet runtime lock, not in the main bundle. macOS and Windows bundle sizes were not re-measured on this host.
 
+#### I. Parakeet GPU Runtime Moved to CUDA 13 (`H-5`, 2026-12-10)
+
+H-5 changes only the setup-time Parakeet CUDA locks. Nothing NVIDIA is bundled, so installers do not change: the H-5 `build:linux:dir` tree is `714,420,976` B, which is `−12,722` B against H-3 (app code and tests only). The table compares the pre-H-5 CUDA 12 locks (`e5be523`) with the CUDA 13 locks. Lock figures sum `sizeBytes` over wheels and `extractedFiles`. "Measured" figures are the installed generation directory in a disposable packaged profile on the RTX 4070 host, including `install.json` and `device.json`.
+
+| Item | CUDA 12 (B) | CUDA 13 (B) | Delta (B) | Delta |
+|---|---:|---:|---:|---:|
+| Linux lock wheel downloads (`17` wheels both) | `2,081,399,060` | `1,589,187,401` | `−492,211,659` | `−23.65%` |
+| Linux lock extracted runtime | `3,449,368,707` | `2,621,318,689` | `−828,050,018` | `−24.01%` |
+| Linux installed generation (measured; CUDA 12 from L-5) | `3,449,668,480` | `2,621,617,015` | `−828,051,465` | `−24.00%` |
+| Linux full GPU setup download (wheels + fp32 model + VAD) | `4,633,672,303` | `4,141,460,644` | `−492,211,659` | `−10.62%` |
+| Windows lock wheel downloads (`18` wheels both) | `1,952,791,038` | `1,351,659,673` | `−601,131,365` | `−30.78%` |
+| Windows lock extracted runtime (not installed on hardware) | `3,058,970,517` | `2,053,514,478` | `−1,005,456,039` | `−32.87%` |
+
 ---
 
 ### 1.3 Windows Direct NSIS & Store MSIX Staging
