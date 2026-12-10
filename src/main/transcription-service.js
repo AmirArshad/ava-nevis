@@ -1177,7 +1177,7 @@ function createTranscriptionService(deps) {
     const windowsSystemCudaDirs = await getParakeetSystemCudaDirs(expectedDevice);
     if (requiresStoreParakeetCuda(expectedDevice) && windowsSystemCudaDirs.length === 0) {
       throw createParakeetError(
-        'NVIDIA CUDA 12 Toolkit and cuDNN 9 are required for Parakeet GPU acceleration in Microsoft Store builds.',
+        'NVIDIA CUDA 13 Toolkit and cuDNN 9 are required for Parakeet GPU acceleration in Microsoft Store builds.',
         'PARAKEET_GPU_UNAVAILABLE',
       );
     }
@@ -1300,7 +1300,7 @@ function createTranscriptionService(deps) {
       && (await getParakeetSystemCudaDirs(spec.device)).length === 0
     ) {
       throw createParakeetError(
-        'NVIDIA CUDA 12 Toolkit and cuDNN 9 are required for Parakeet GPU acceleration in Microsoft Store builds.',
+        'NVIDIA CUDA 13 Toolkit and cuDNN 9 are required for Parakeet GPU acceleration in Microsoft Store builds.',
         'PARAKEET_GPU_UNAVAILABLE',
       );
     }

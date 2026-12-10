@@ -45,7 +45,7 @@
       return `CUDA ${cuda12.version}`;
     }
     if (cuda13) {
-      return `CUDA ${cuda13.version} (CUDA 12 missing)`;
+      return `CUDA ${cuda13.version}`;
     }
     return 'Not detected';
   }
@@ -53,17 +53,18 @@
   function formatCudnnValue(systemCuda) {
     const cudnn9 = systemCuda && systemCuda.cudnn9;
     if (cudnn9 && cudnn9.found) {
-      if (cudnn9.cudaMajor === 13) {
-        return `cuDNN ${cudnn9.version || '9'} (CUDA 13 only)`;
+      if (cudnn9.cudaMajor === 12 || cudnn9.cudaMajor === 13) {
+        return `cuDNN ${cudnn9.version || '9'} (CUDA ${cudnn9.cudaMajor})`;
       }
       return `cuDNN ${cudnn9.version || '9'}`;
     }
     return 'Not detected';
   }
 
-  function mapCuda12FeatureStatus(backend, { hasDriver, fallbackLabel }) {
+  // Parakeet GPU on Store builds (H-5): system CUDA 13 Toolkit + cuDNN 9 for CUDA 13.
+  function mapParakeetGpuFeatureStatus(backend, { hasDriver, fallbackLabel }) {
     if (backend && backend.ready) {
-      return { statusText: 'Ready (CUDA 12 + cuDNN 9)', tone: 'success' };
+      return { statusText: 'Ready (CUDA 13 + cuDNN 9)', tone: 'success' };
     }
     const status = backend && backend.status ? backend.status : '';
     const code = backend && backend.code ? backend.code : '';
@@ -78,13 +79,13 @@
     }
     if (status === 'incompatible_cuda_major') {
       return {
-        statusText: code === 'CUDA_12_REQUIRED' ? 'CUDA 12 needed' : 'CUDA 12 + cuDNN 9 needed',
+        statusText: code === 'CUDA_13_REQUIRED' ? 'CUDA 13 needed' : 'CUDA 13 + cuDNN 9 needed',
         tone: 'warning',
       };
     }
     if (status === 'missing_cuda_toolkit') {
       return {
-        statusText: code === 'MISSING_CUDA_12' ? 'CUDA 12 needed' : 'CUDA 12 + cuDNN 9 needed',
+        statusText: code === 'MISSING_CUDA_13' ? 'CUDA 13 needed' : 'CUDA 13 + cuDNN 9 needed',
         tone: 'warning',
       };
     }
@@ -136,6 +137,16 @@
       && data.cudnn9.found
       && data.cudnn9.cudaMajor !== 13,
     );
+    const cudnnInstallations = data.cudnn9 && Array.isArray(data.cudnn9.installations)
+      ? data.cudnn9.installations
+      : [];
+    const hasCuda13Cudnn9 = Boolean(
+      data.cudnn9
+      && data.cudnn9.found
+      && (cudnnInstallations.some((item) => item && (item.cudaMajor === 13 || item.cudaMajor === null))
+        || data.cudnn9.cudaMajor === 13
+        || data.cudnn9.cudaMajor === null),
+    );
 
     const components = [
       {
@@ -148,15 +159,15 @@
         id: 'cudaToolkit',
         label: 'CUDA Toolkit',
         value: formatCudaToolkitValue(data),
-        tone: hasCuda12
+        tone: (hasCuda12 || hasCuda13)
           ? (driverTooOld ? 'warning' : 'success')
-          : (hasCuda13 ? 'warning' : (hasDriver ? 'warning' : 'muted')),
+          : (hasDriver ? 'warning' : 'muted'),
       },
       {
         id: 'cudnn9',
         label: 'cuDNN 9',
         value: formatCudnnValue(data),
-        tone: hasCuda12Cudnn9 ? 'success' : (hasDriver ? 'warning' : 'muted'),
+        tone: (hasCuda12Cudnn9 || hasCuda13Cudnn9) ? 'success' : (hasDriver ? 'warning' : 'muted'),
       },
     ];
 
@@ -164,7 +175,7 @@
     const llamaReady = Boolean(backends.llamaCpp && backends.llamaCpp.ready);
     const parakeetGpuReady = Boolean(backends.parakeetGpu && backends.parakeetGpu.ready);
 
-    const parakeetGpuStatus = mapCuda12FeatureStatus(backends.parakeetGpu, {
+    const parakeetGpuStatus = mapParakeetGpuFeatureStatus(backends.parakeetGpu, {
       hasDriver,
       fallbackLabel: 'NVIDIA GPU needed',
     });
@@ -213,7 +224,7 @@
         statusText: parakeetGpuStatus.statusText,
         tone: parakeetGpuStatus.tone,
         detail: (backends.parakeetGpu && backends.parakeetGpu.reason)
-          || 'Requires NVIDIA CUDA 12 Toolkit and cuDNN 9.',
+          || 'Requires NVIDIA CUDA 13 Toolkit and cuDNN 9.',
       },
     ];
 
@@ -226,15 +237,27 @@
         .trim();
     }
 
-    function buildCuda12MissingLinks() {
+    const cuda13Link = { label: 'CUDA Toolkit Downloads (CUDA 13)', url: urls.cudaToolkit || STORE_NVIDIA_URLS.cudaToolkit };
+    const cudnn13Link = { label: 'Download cuDNN 9 (for CUDA 13)', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn };
+
+    function buildParakeetMissingLinks() {
       const missingLinks = [];
-      if (!hasCuda12) {
-        missingLinks.push({ label: 'CUDA 12 Toolkit Archive', url: urls.cuda12Archive || STORE_NVIDIA_URLS.cuda12Archive });
+      if (!hasCuda13) {
+        missingLinks.push(cuda13Link);
       }
-      if (!hasCuda12Cudnn9) {
-        missingLinks.push({ label: 'Download cuDNN 9 (for CUDA 12)', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn });
+      if (!hasCuda13Cudnn9) {
+        missingLinks.push(cudnn13Link);
       }
       return missingLinks;
+    }
+
+    function uniqueLinks(links) {
+      const seen = new Set();
+      return links.filter((link) => {
+        if (!link || seen.has(link.label)) return false;
+        seen.add(link.label);
+        return true;
+      });
     }
 
     let guidance = { visible: false, title: '', body: '', links: [] };
@@ -261,7 +284,7 @@
           ],
         };
       } else if (backends.llamaCpp?.code === 'LLAMA_CUDA_RUNTIME_UNVERIFIED') {
-        const parakeetLinks = !parakeetGpuReady ? buildCuda12MissingLinks() : [];
+        const parakeetLinks = !parakeetGpuReady ? buildParakeetMissingLinks() : [];
         const parakeetGuidance = !parakeetGpuReady ? (backends.parakeetGpu?.guidance || '') : '';
         const parts = [
           parakeetGuidance ? stripTrailingRecheckPrompt(backends.llamaCpp.guidance) : backends.llamaCpp.guidance,
@@ -276,66 +299,65 @@
       } else if (backends.llamaCpp?.code === 'MISSING_CUDA_TOOLKIT') {
         const needsCuda13 = backends.llamaCpp.cudaMajor === 13;
         const parakeetGuidance = backends.parakeetGpu?.ready ? '' : (backends.parakeetGpu?.guidance || '');
-        let body;
-        if (!needsCuda13 && !hasCuda12 && parakeetGuidance) {
-          body = !hasCuda12Cudnn9
-            ? 'Install NVIDIA CUDA 12 Toolkit for Summaries & Chat, and add cuDNN 9 (for CUDA 12) for Parakeet GPU, then select Re-check.'
-            : 'Install NVIDIA CUDA 12 Toolkit for Summaries & Chat and GPU transcription, then select Re-check.';
-        } else {
-          const llamaPart = parakeetGuidance
-            ? stripTrailingRecheckPrompt(backends.llamaCpp.guidance)
-            : backends.llamaCpp.guidance;
-          const coexistenceNote = needsCuda13 && !hasCuda12
-            ? 'CUDA 12 and CUDA 13 Toolkits can be installed side-by-side.'
-            : '';
-          body = [llamaPart, parakeetGuidance, coexistenceNote].filter(Boolean).join(' ');
+        const llamaPart = parakeetGuidance
+          ? stripTrailingRecheckPrompt(backends.llamaCpp.guidance)
+          : backends.llamaCpp.guidance;
+        const coexistenceNote = !needsCuda13 && parakeetGuidance
+          ? 'CUDA 12 and CUDA 13 Toolkits can be installed side-by-side.'
+          : '';
+        let body = [llamaPart, parakeetGuidance, coexistenceNote].filter(Boolean).join(' ');
+        if (needsCuda13 && !hasCuda13 && parakeetGuidance) {
+          // One CUDA 13 Toolkit serves both features; say it once.
+          body = hasCuda13Cudnn9
+            ? 'Install NVIDIA CUDA 13 Toolkit for Summaries & Chat and GPU transcription, then select Re-check.'
+            : 'Install NVIDIA CUDA 13 Toolkit for Summaries & Chat and GPU transcription, and add cuDNN 9 (for CUDA 13) for Parakeet GPU, then select Re-check.';
         }
         guidance = {
           visible: true,
-          title: needsCuda13 && !hasCuda12 ? 'Install CUDA Toolkits for GPU features'
-            : needsCuda13 ? 'Install CUDA 13 Toolkit for Summaries & Chat'
-              : 'Install NVIDIA CUDA 12 Toolkit for GPU features',
+          title: needsCuda13 ? 'Install CUDA 13 Toolkit for GPU features' : 'Install CUDA Toolkits for GPU features',
           body,
-          links: [
-            ...(needsCuda13 ? [{ label: 'CUDA Toolkit Downloads (CUDA 13)', url: urls.cudaToolkit || STORE_NVIDIA_URLS.cudaToolkit }] : []),
-            ...buildCuda12MissingLinks(),
-          ],
+          links: uniqueLinks([
+            needsCuda13
+              ? cuda13Link
+              : { label: 'CUDA 12 Toolkit Archive', url: urls.cuda12Archive || STORE_NVIDIA_URLS.cuda12Archive },
+            ...(parakeetGuidance ? buildParakeetMissingLinks() : []),
+          ]),
         };
-      } else if (hasCuda12 && !hasCuda12Cudnn9) {
+      } else if (backends.parakeetGpu && backends.parakeetGpu.status === 'missing_cudnn') {
         guidance = {
           visible: true,
           title: 'Install cuDNN 9 for GPU transcription',
-          body: 'Speaker ID and Summaries & Chat are ready. Install NVIDIA cuDNN 9 for CUDA 12 to enable Parakeet GPU, then select Re-check.',
-          links: [
-            { label: 'Download cuDNN 9 (for CUDA 12)', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn },
-          ],
+          body: 'Speaker ID and Summaries & Chat are ready. Install NVIDIA cuDNN 9 for CUDA 13 to enable Parakeet GPU, then select Re-check.',
+          links: [cudnn13Link],
         };
-      } else if (!hasCuda12 && hasCuda13) {
+      } else if (backends.parakeetGpu && !backends.parakeetGpu.ready
+        && (backends.parakeetGpu.status === 'incompatible_cuda_major' || backends.parakeetGpu.status === 'missing_cuda_toolkit')
+        && llamaReady) {
         guidance = {
           visible: true,
-          title: hasCuda12Cudnn9
-            ? 'Install CUDA 12 Toolkit for GPU transcription'
-            : 'Install CUDA 12 Toolkit and cuDNN 9 for GPU transcription',
-          body: hasCuda12Cudnn9
-            ? 'Speaker ID and Summaries & Chat are ready with CUDA 13. Parakeet GPU requires CUDA 12 Toolkit alongside CUDA 13. Select Re-check after installing.'
-            : 'Speaker ID and Summaries & Chat are ready with CUDA 13. Parakeet GPU requires CUDA 12 Toolkit alongside CUDA 13 plus cuDNN 9 (for CUDA 12). Select Re-check after installing.',
-          links: buildCuda12MissingLinks(),
+          title: hasCuda13Cudnn9
+            ? 'Install CUDA 13 Toolkit for GPU transcription'
+            : 'Install CUDA 13 Toolkit and cuDNN 9 for GPU transcription',
+          body: hasCuda13Cudnn9
+            ? 'Speaker ID and Summaries & Chat are ready. Parakeet GPU requires CUDA 13 Toolkit. Select Re-check after installing.'
+            : 'Speaker ID and Summaries & Chat are ready. Parakeet GPU requires CUDA 13 Toolkit plus cuDNN 9 (for CUDA 13). Select Re-check after installing.',
+          links: buildParakeetMissingLinks(),
         };
       } else {
         const llamaNeedsCuda13 = backends.llamaCpp?.cudaMajor === 13;
         guidance = {
           visible: true,
           title: llamaNeedsCuda13
-            ? 'Install CUDA Toolkits and cuDNN 9'
-            : 'Install NVIDIA CUDA 12 Toolkit and cuDNN 9',
+            ? 'Install CUDA 13 Toolkit and cuDNN 9'
+            : 'Install CUDA Toolkits and cuDNN 9',
           body: llamaNeedsCuda13
-            ? 'Speaker ID is ready with your NVIDIA driver. Install CUDA 13 Toolkit for Summaries & Chat, and CUDA 12 Toolkit plus cuDNN 9 (for CUDA 12) for Parakeet GPU. Select Re-check after installing.'
-            : 'Speaker ID is ready with your NVIDIA driver. Install CUDA 12 Toolkit for Summaries & Chat, and add cuDNN 9 (for CUDA 12) for Parakeet GPU. Select Re-check after installing.',
-          links: [
-            ...(llamaNeedsCuda13 ? [{ label: 'CUDA Toolkit Downloads (CUDA 13)', url: urls.cudaToolkit || STORE_NVIDIA_URLS.cudaToolkit }] : []),
-            { label: 'CUDA 12 Toolkit Archive', url: urls.cuda12Archive || STORE_NVIDIA_URLS.cuda12Archive },
-            { label: 'Download cuDNN 9 (for CUDA 12)', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn },
-          ],
+            ? 'Speaker ID is ready with your NVIDIA driver. Install CUDA 13 Toolkit for Summaries & Chat, and add cuDNN 9 (for CUDA 13) for Parakeet GPU. Select Re-check after installing.'
+            : 'Speaker ID is ready with your NVIDIA driver. Install CUDA 12 Toolkit for Summaries & Chat, and CUDA 13 Toolkit plus cuDNN 9 (for CUDA 13) for Parakeet GPU. Select Re-check after installing.',
+          links: uniqueLinks([
+            ...(llamaNeedsCuda13 ? [] : [{ label: 'CUDA 12 Toolkit Archive', url: urls.cuda12Archive || STORE_NVIDIA_URLS.cuda12Archive }]),
+            cuda13Link,
+            cudnn13Link,
+          ]),
         };
       }
     }
@@ -375,7 +397,7 @@
     const driverLink = { label: 'Download NVIDIA Drivers', url: STORE_NVIDIA_URLS.nvidiaDrivers };
     const cuda12Link = { label: 'CUDA 12 Toolkit Archive', url: STORE_NVIDIA_URLS.cuda12Archive };
     const cuda13Link = { label: 'CUDA Toolkit Downloads (CUDA 13)', url: STORE_NVIDIA_URLS.cudaToolkit };
-    const cudnnLink = { label: 'Download cuDNN 9 (for CUDA 12)', url: STORE_NVIDIA_URLS.cudnn };
+    const cudnnLink = { label: 'Download cuDNN 9 (for CUDA 13)', url: STORE_NVIDIA_URLS.cudnn };
 
     if (platform === 'darwin') {
       const isAppleSilicon = arch === 'arm64'
@@ -406,7 +428,12 @@
       const backends = data.backends && typeof data.backends === 'object' ? data.backends : {};
       const hasDriver = Boolean(driver.available);
       const hasCuda12 = Boolean(data.cuda12);
-      const hasCuda12Cudnn9 = Boolean(data.cudnn9 && data.cudnn9.found && data.cudnn9.cudaMajor !== 13);
+      const cudnnInstallations = data.cudnn9 && Array.isArray(data.cudnn9.installations) ? data.cudnn9.installations : [];
+      const hasCuda13Cudnn9 = Boolean(data.cudnn9 && data.cudnn9.found && (
+        cudnnInstallations.some((item) => item && (item.cudaMajor === 13 || item.cudaMajor === null))
+        || data.cudnn9.cudaMajor === 13
+        || data.cudnn9.cudaMajor === null
+      ));
       const entryMap = {
         parakeet: backends.parakeetGpu,
         speakrs: backends.speakrs,
@@ -416,7 +443,7 @@
 
       if (!hasDriver || (entry && entry.status === 'unavailable')) {
         const messages = {
-          parakeet: 'No NVIDIA GPU or driver was detected. Parakeet GPU requires an NVIDIA driver, CUDA 12 Toolkit, and cuDNN 9 (for CUDA 12). Parakeet ONNX CPU (int8) is available without a GPU.',
+          parakeet: 'No NVIDIA GPU or driver was detected. Parakeet GPU requires an NVIDIA driver, CUDA 13 Toolkit, and cuDNN 9 (for CUDA 13). Parakeet ONNX CPU (int8) is available without a GPU.',
           speakrs: 'Speaker ID requires an NVIDIA GPU and compatible NVIDIA driver (no CUDA Toolkit or cuDNN install is required).',
           summary: 'Summaries & Chat require an NVIDIA GPU, NVIDIA driver, and matching CUDA Toolkit.',
         };
@@ -492,28 +519,28 @@
       if (entry && entry.ready) {
         return {
           title: `${featureName} ready`,
-          message: `${featureName} is ready with CUDA 12 Toolkit and cuDNN 9 (for CUDA 12).`,
+          message: `${featureName} is ready with CUDA 13 Toolkit and cuDNN 9 (for CUDA 13).`,
           missingComponent: null,
           links: [],
         };
       }
-      if ((entry && entry.status === 'missing_cudnn') || (hasCuda12 && !hasCuda12Cudnn9)) {
+      if (entry && entry.status === 'missing_cudnn') {
         return {
-          title: `Install cuDNN 9 (for CUDA 12) for ${featureName}`,
-          message: `${featureName} requires cuDNN 9 (for CUDA 12).${cpuNote}`,
-          missingComponent: 'cuDNN 9 (for CUDA 12)',
+          title: `Install cuDNN 9 (for CUDA 13) for ${featureName}`,
+          message: `${featureName} requires cuDNN 9 (for CUDA 13).${cpuNote}`,
+          missingComponent: 'cuDNN 9 (for CUDA 13)',
           links: [cudnnLink],
         };
       }
-      const needsCudnn = !hasCuda12Cudnn9
-        && !(entry && (entry.code === 'CUDA_12_REQUIRED' || entry.code === 'MISSING_CUDA_12'));
+      const needsCudnn = !hasCuda13Cudnn9
+        && !(entry && (entry.code === 'CUDA_13_REQUIRED' || entry.code === 'MISSING_CUDA_13'));
       return {
         title: needsCudnn
-          ? `Install CUDA 12 Toolkit and cuDNN 9 for ${featureName}`
-          : `Install CUDA 12 Toolkit for ${featureName}`,
-        message: `${featureName} requires CUDA 12 Toolkit${needsCudnn ? ' and cuDNN 9 (for CUDA 12)' : ''}.${cpuNote}`,
-        missingComponent: needsCudnn ? 'CUDA 12 Toolkit and cuDNN 9 (for CUDA 12)' : 'CUDA 12 Toolkit',
-        links: needsCudnn ? [cuda12Link, cudnnLink] : [cuda12Link],
+          ? `Install CUDA 13 Toolkit and cuDNN 9 for ${featureName}`
+          : `Install CUDA 13 Toolkit for ${featureName}`,
+        message: `${featureName} requires CUDA 13 Toolkit${needsCudnn ? ' and cuDNN 9 (for CUDA 13)' : ''}.${cpuNote}`,
+        missingComponent: needsCudnn ? 'CUDA 13 Toolkit and cuDNN 9 (for CUDA 13)' : 'CUDA 13 Toolkit',
+        links: needsCudnn ? [cuda13Link, cudnnLink] : [cuda13Link],
       };
     }
 
@@ -522,25 +549,19 @@
       const cudaInstalled = Boolean(cudaInfo && cudaInfo.installed === true);
 
       if (normalizedBackend === 'parakeet') {
+        // Direct builds: Parakeet GPU downloads its own pinned CUDA 13 runtime
+        // in Settings > Transcription; only the GPU and driver come from the PC.
         if (!hasGpu) {
           return {
             title: 'NVIDIA driver required for Parakeet GPU',
-            message: 'Parakeet GPU acceleration requires an NVIDIA driver and CUDA 12 runtime. Parakeet ONNX CPU (int8) is available without a GPU.',
+            message: 'Parakeet GPU acceleration requires an NVIDIA GPU with a driver that supports CUDA 13. Parakeet ONNX CPU (int8) is available without a GPU.',
             missingComponent: 'NVIDIA driver',
             links: [driverLink],
           };
         }
-        if (!cudaInstalled) {
-          return {
-            title: 'CUDA 12 runtime required for Parakeet GPU',
-            message: 'Parakeet GPU acceleration requires an NVIDIA driver and CUDA 12 runtime. Parakeet ONNX CPU (int8) is available without a GPU.',
-            missingComponent: 'CUDA 12 runtime',
-            links: [driverLink],
-          };
-        }
         return {
-          title: 'Parakeet GPU ready',
-          message: 'NVIDIA driver and CUDA 12 runtime are ready for Parakeet GPU transcription. Parakeet ONNX CPU (int8) is also available.',
+          title: 'NVIDIA GPU detected',
+          message: 'Parakeet GPU setup in Settings > Transcription downloads its pinned CUDA 13 runtime. Parakeet ONNX CPU (int8) is also available.',
           missingComponent: null,
           links: [],
         };
@@ -586,17 +607,19 @@
       const cudaInstalled = Boolean(cudaInfo && cudaInfo.installed === true);
 
       if (normalizedBackend === 'parakeet') {
-        if (!hasGpu || !cudaInstalled) {
+        // Parakeet GPU has its own pinned CUDA 13 runtime; the managed CUDA 12
+        // runtime (Speaker ID, Summaries & Chat) plays no part in it.
+        if (!hasGpu) {
           return {
-            title: 'NVIDIA GPU, driver, and CUDA 12 required for Parakeet GPU',
-            message: 'Parakeet GPU acceleration on Linux requires an NVIDIA GPU and driver / CUDA 12. Parakeet ONNX CPU (int8) works without a GPU.',
-            missingComponent: !hasGpu ? 'NVIDIA GPU and driver' : 'CUDA 12',
-            links: !hasGpu ? [driverLink] : [driverLink, cuda12Link],
+            title: 'NVIDIA GPU and driver required for Parakeet GPU',
+            message: 'Parakeet GPU acceleration on Linux requires an NVIDIA GPU with a driver that supports CUDA 13. Parakeet ONNX CPU (int8) works without a GPU.',
+            missingComponent: 'NVIDIA GPU and driver',
+            links: [driverLink],
           };
         }
         return {
-          title: 'Parakeet GPU ready',
-          message: 'NVIDIA GPU, driver, and CUDA 12 are ready for Parakeet GPU transcription. Parakeet ONNX CPU (int8) is also available.',
+          title: 'NVIDIA GPU detected',
+          message: 'Parakeet GPU setup in Settings > Transcription downloads its pinned CUDA 13 runtime. Parakeet ONNX CPU (int8) is also available.',
           missingComponent: null,
           links: [],
         };

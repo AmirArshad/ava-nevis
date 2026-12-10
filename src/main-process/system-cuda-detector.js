@@ -960,15 +960,6 @@ function evaluateWindowsSystemCudaBackends({
   const driverSupportsCuda12 = isDriverCompatibleWithCudaMajor(driver, 12);
   const driverSupportsCuda13 = isDriverCompatibleWithCudaMajor(driver, 13);
 
-  const cudnn9ForCuda12 = cudnn9 && cudnn9.found
-    ? (
-      (Array.isArray(cudnn9.installations)
-        ? cudnn9.installations.find((item) => item.cudaMajor === 12 || item.cudaMajor === null)
-        : null)
-      || (cudnn9.cudaMajor === 12 || cudnn9.cudaMajor === null ? cudnn9 : null)
-    )
-    : null;
-
   // 1. Speakrs (Speaker ID): driver-only PTX JIT (no Toolkit or cuDNN required)
   let speakrs;
   if (!hasDriver) {
@@ -1053,15 +1044,29 @@ function evaluateWindowsSystemCudaBackends({
     });
   }
 
-  // 3. Parakeet GPU: driver + CUDA 12 Toolkit + cuDNN 9 (fail closed on CUDA 13-only or missing cuDNN 9)
-  const buildCuda12CudnnBackend = (label, shortName) => {
+  // 3. Parakeet GPU (H-5): driver + CUDA 13 Toolkit + cuDNN 9 for CUDA 13
+  // (fail closed on CUDA 12-only or missing cuDNN 9). onnxruntime-gpu 1.32 is a
+  // CUDA 13 build, so a CUDA 12 Toolkit cannot satisfy it.
+  const cudnn9ForMajor = (major) => (cudnn9 && cudnn9.found
+    ? (
+      (Array.isArray(cudnn9.installations)
+        ? cudnn9.installations.find((item) => item.cudaMajor === major || item.cudaMajor === null)
+        : null)
+      || (cudnn9.cudaMajor === major || cudnn9.cudaMajor === null ? cudnn9 : null)
+    )
+    : null);
+  const buildCudaCudnnBackend = (label, shortName, major) => {
+    const toolkit = major === 12 ? cuda12 : cuda13;
+    const otherToolkit = major === 12 ? cuda13 : cuda12;
+    const driverSupportsMajor = major === 12 ? driverSupportsCuda12 : driverSupportsCuda13;
+    const cudnnForMajor = cudnn9ForMajor(major);
     if (!hasDriver) {
       return {
         ready: false,
         status: 'unavailable',
         code: 'NO_NVIDIA_DRIVER',
         label,
-        reason: 'Requires an NVIDIA GPU, CUDA 12 Toolkit, and cuDNN 9.',
+        reason: `Requires an NVIDIA GPU, CUDA ${major} Toolkit, and cuDNN 9.`,
         guidance: 'CPU transcription remains ready without an NVIDIA GPU.',
         cudaMajor: null,
         cudaVersion: null,
@@ -1069,89 +1074,89 @@ function evaluateWindowsSystemCudaBackends({
         binDirs: [],
       };
     }
-    if (!driverSupportsCuda12) {
+    if (!driverSupportsMajor) {
       return {
         ready: false,
         status: 'driver_too_old',
         code: 'DRIVER_TOO_OLD',
         label,
-        reason: `NVIDIA driver ${driver.driverVersion || 'detected'} is too old for CUDA 12.`,
-        guidance: `Update your NVIDIA driver to ${CUDA_DRIVER_MIN_VERSIONS.cuda12} or newer, then click Re-check.`,
+        reason: `NVIDIA driver ${driver.driverVersion || 'detected'} is too old for CUDA ${major}.`,
+        guidance: `Update your NVIDIA driver to ${CUDA_DRIVER_MIN_VERSIONS[`cuda${major}`]} or newer, then click Re-check.`,
         cudaMajor: null,
         cudaVersion: null,
         cudnnVersion: null,
         binDirs: [],
       };
     }
-    if (!cuda12 && cuda13) {
-      const needsCudnn = !cudnn9ForCuda12;
+    if (!toolkit && otherToolkit) {
+      const needsCudnn = !cudnnForMajor;
       return {
         ready: false,
         status: 'incompatible_cuda_major',
-        code: needsCudnn ? 'CUDA_12_AND_CUDNN_9_REQUIRED' : 'CUDA_12_REQUIRED',
+        code: needsCudnn ? `CUDA_${major}_AND_CUDNN_9_REQUIRED` : `CUDA_${major}_REQUIRED`,
         label,
         reason: needsCudnn
-          ? `CUDA ${cuda13.version} Toolkit was detected, but ${shortName} requires CUDA 12 Toolkit and cuDNN 9.`
-          : `CUDA ${cuda13.version} Toolkit was detected, but ${shortName} requires CUDA 12 Toolkit.`,
+          ? `CUDA ${otherToolkit.version} Toolkit was detected, but ${shortName} requires CUDA ${major} Toolkit and cuDNN 9.`
+          : `CUDA ${otherToolkit.version} Toolkit was detected, but ${shortName} requires CUDA ${major} Toolkit.`,
         guidance: needsCudnn
-          ? 'Install NVIDIA CUDA 12 Toolkit alongside CUDA 13 and NVIDIA cuDNN 9 for CUDA 12, then click Re-check.'
-          : 'Install NVIDIA CUDA 12 Toolkit alongside CUDA 13, then click Re-check.',
+          ? `Install NVIDIA CUDA ${major} Toolkit and NVIDIA cuDNN 9 for CUDA ${major}, then click Re-check.`
+          : `Install NVIDIA CUDA ${major} Toolkit, then click Re-check.`,
         cudaMajor: null,
         cudaVersion: null,
-        cudnnVersion: cudnn9ForCuda12 ? cudnn9ForCuda12.version : null,
+        cudnnVersion: cudnnForMajor ? cudnnForMajor.version : null,
         binDirs: [],
       };
     }
-    if (!cuda12) {
-      const needsCudnn = !cudnn9ForCuda12;
+    if (!toolkit) {
+      const needsCudnn = !cudnnForMajor;
       return {
         ready: false,
         status: 'missing_cuda_toolkit',
-        code: needsCudnn ? 'MISSING_CUDA_12_AND_CUDNN_9' : 'MISSING_CUDA_12',
+        code: needsCudnn ? `MISSING_CUDA_${major}_AND_CUDNN_9` : `MISSING_CUDA_${major}`,
         label,
         reason: needsCudnn
-          ? 'NVIDIA CUDA 12 Toolkit and cuDNN 9 were not detected.'
-          : 'NVIDIA CUDA 12 Toolkit was not detected.',
+          ? `NVIDIA CUDA ${major} Toolkit and cuDNN 9 were not detected.`
+          : `NVIDIA CUDA ${major} Toolkit was not detected.`,
         guidance: needsCudnn
-          ? 'Install NVIDIA CUDA 12 Toolkit and NVIDIA cuDNN 9 from NVIDIA, then click Re-check.'
-          : 'Install NVIDIA CUDA 12 Toolkit from NVIDIA, then click Re-check.',
+          ? `Install NVIDIA CUDA ${major} Toolkit and NVIDIA cuDNN 9 from NVIDIA, then click Re-check.`
+          : `Install NVIDIA CUDA ${major} Toolkit from NVIDIA, then click Re-check.`,
         cudaMajor: null,
         cudaVersion: null,
-        cudnnVersion: cudnn9ForCuda12 ? cudnn9ForCuda12.version : null,
+        cudnnVersion: cudnnForMajor ? cudnnForMajor.version : null,
         binDirs: [],
       };
     }
-    if (!cudnn9ForCuda12) {
+    if (!cudnnForMajor) {
       return {
         ready: false,
         status: 'missing_cudnn',
         code: 'MISSING_CUDNN_9',
         label,
-        reason: `CUDA ${cuda12.version} Toolkit detected, but NVIDIA cuDNN 9 (cudnn64_9.dll and cudnn_ops64_9.dll) was not found.`,
-        guidance: 'Install NVIDIA cuDNN 9 for CUDA 12 from NVIDIA, then click Re-check.',
-        cudaMajor: 12,
-        cudaVersion: cuda12.version,
+        reason: `CUDA ${toolkit.version} Toolkit detected, but NVIDIA cuDNN 9 (cudnn64_9.dll and cudnn_ops64_9.dll) was not found.`,
+        guidance: `Install NVIDIA cuDNN 9 for CUDA ${major} from NVIDIA, then click Re-check.`,
+        cudaMajor: major,
+        cudaVersion: toolkit.version,
         cudnnVersion: null,
         binDirs: [],
       };
     }
 
-    const binDirs = uniqueOrderedDirs([cuda12.binDir, cudnn9ForCuda12.binDir]);
+    const binDirs = uniqueOrderedDirs([toolkit.binDir, cudnnForMajor.binDir]);
     return {
       ready: true,
       status: 'ready',
       code: 'READY',
       label,
-      reason: `Ready with CUDA ${cuda12.version} and cuDNN ${cudnn9ForCuda12.version}.`,
+      reason: `Ready with CUDA ${toolkit.version} and cuDNN ${cudnnForMajor.version}.`,
       guidance: '',
-      cudaMajor: 12,
-      cudaVersion: cuda12.version,
-      cudnnVersion: cudnn9ForCuda12.version,
+      cudaMajor: major,
+      cudaVersion: toolkit.version,
+      cudnnVersion: cudnnForMajor.version,
       binDirs,
     };
   };
 
-  const parakeetGpu = buildCuda12CudnnBackend('Parakeet GPU Transcription', 'Parakeet GPU');
+  const parakeetGpu = buildCudaCudnnBackend('Parakeet GPU Transcription', 'Parakeet GPU', 13);
 
   let overallStatus = 'cpu_only';
   if (!hasDriver) {

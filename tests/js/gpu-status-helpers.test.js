@@ -90,18 +90,28 @@ test('buildStoreGpuStatusViewModel covers all 6 Store GPU states with plain copy
 
   // 2. Driver only
   const s2 = buildStoreGpuStatusViewModel(makeSystemCuda({
-    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '560.94', maxCudaVersion: '12.6', maxCudaMajor: 12 },
+    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '585.10', maxCudaVersion: '13.1', maxCudaMajor: 13 },
   }));
   assert.equal(s2.badgeText, 'Partial GPU');
   assert.equal(s2.features.find((f) => f.id === 'speakrs').ready, true);
   assert.equal(s2.features.find((f) => f.id === 'llamaCpp').ready, false);
+  assert.equal(s2.features.find((f) => f.id === 'parakeetGpu').statusText, 'CUDA 13 + cuDNN 9 needed');
   assert.equal(s2.guidance.visible, true);
-  assert.match(s2.guidance.title, /CUDA 12 Toolkit/i);
+  assert.match(s2.guidance.title, /CUDA Toolkits/i);
+  assert.match(s2.guidance.body, /CUDA 13 Toolkit/);
 
-  // 3. CUDA 12 Toolkit without cuDNN 9
+  // 2b. A driver without CUDA 13 support cannot run Parakeet GPU
+  const s2old = buildStoreGpuStatusViewModel(makeSystemCuda({
+    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '560.94', maxCudaVersion: '12.6', maxCudaMajor: 12 },
+  }));
+  assert.equal(s2old.features.find((f) => f.id === 'parakeetGpu').statusText, 'Driver update needed');
+  assert.equal(s2old.guidance.title, 'Update your NVIDIA driver');
+
+  // 3. CUDA 13 Toolkit without cuDNN 9
   const s3 = buildStoreGpuStatusViewModel(makeSystemCuda({
-    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '566.36', maxCudaVersion: '12.7', maxCudaMajor: 12 },
-    cuda12: { major: 12, minor: 8, version: '12.8', binDir: 'C:\\CUDA\\v12.8\\bin' },
+    llamaCudaMajor: 13,
+    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '585.10', maxCudaVersion: '13.1', maxCudaMajor: 13 },
+    cuda13: { major: 13, minor: 1, version: '13.1', binDir: 'C:\\CUDA\\v13.1\\bin' },
   }));
   assert.equal(s3.badgeText, 'Partial GPU');
   assert.equal(s3.features.find((f) => f.id === 'speakrs').ready, true);
@@ -109,23 +119,25 @@ test('buildStoreGpuStatusViewModel covers all 6 Store GPU states with plain copy
   assert.equal(s3.features.find((f) => f.id === 'parakeetGpu').statusText, 'cuDNN 9 needed');
   assert.match(s3.guidance.title, /cuDNN 9/i);
 
-  // 4. CUDA 13 Toolkit only (no CUDA 12, no cuDNN 9)
+  // 4. CUDA 12 Toolkit only (no CUDA 13, no cuDNN 9): Parakeet GPU needs CUDA 13
   const s4 = buildStoreGpuStatusViewModel(makeSystemCuda({
-    llamaCudaMajor: 13,
+    llamaCudaMajor: 12,
     driver: { available: true, gpuName: 'NVIDIA GeForce RTX 5080', driverVersion: '585.10', maxCudaVersion: '13.1', maxCudaMajor: 13 },
-    cuda13: { major: 13, minor: 1, version: '13.1', binDir: 'C:\\CUDA\\v13.1\\bin' },
+    cuda12: { major: 12, minor: 8, version: '12.8', binDir: 'C:\\CUDA\\v12.8\\bin' },
   }));
   assert.equal(s4.badgeText, 'Partial GPU');
   assert.equal(s4.features.find((f) => f.id === 'llamaCpp').ready, true);
-  assert.equal(s4.features.find((f) => f.id === 'llamaCpp').statusText, 'Ready (CUDA 13)');
-  assert.equal(s4.features.find((f) => f.id === 'parakeetGpu').statusText, 'CUDA 12 + cuDNN 9 needed');
-  assert.match(s4.guidance.body, /CUDA 12/i);
+  assert.equal(s4.features.find((f) => f.id === 'llamaCpp').statusText, 'Ready (CUDA 12)');
+  assert.equal(s4.features.find((f) => f.id === 'parakeetGpu').statusText, 'CUDA 13 + cuDNN 9 needed');
+  assert.match(s4.guidance.body, /Parakeet GPU requires CUDA 13 Toolkit plus cuDNN 9 \(for CUDA 13\)/);
+  assert.doesNotMatch(s4.guidance.body, /CUDA 12 Toolkit/);
 
-  // 5. Full CUDA 12 + cuDNN 9 ready
+  // 5. Full CUDA 13 + cuDNN 9 ready
   const s5 = buildStoreGpuStatusViewModel(makeSystemCuda({
-    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '566.36', maxCudaVersion: '12.7', maxCudaMajor: 12 },
-    cuda12: { major: 12, minor: 8, version: '12.8', binDir: 'C:\\CUDA\\v12.8\\bin' },
-    cudnn9: { found: true, version: '9.10', binDir: 'C:\\CUDNN\\v9.10\\bin\\12.8', cudaMajor: 12, installations: [{ version: '9.10', binDir: 'C:\\CUDNN\\v9.10\\bin\\12.8', cudaMajor: 12 }] },
+    llamaCudaMajor: 13,
+    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '585.10', maxCudaVersion: '13.1', maxCudaMajor: 13 },
+    cuda13: { major: 13, minor: 1, version: '13.1', binDir: 'C:\\CUDA\\v13.1\\bin' },
+    cudnn9: { found: true, version: '9.10', binDir: 'C:\\CUDNN\\v9.10\\bin\\13.1', cudaMajor: 13, installations: [{ version: '9.10', binDir: 'C:\\CUDNN\\v9.10\\bin\\13.1', cudaMajor: 13 }] },
   }));
   assert.equal(s5.badgeText, 'GPU Ready');
   assert.equal(s5.badgeClass, 'enabled');
@@ -139,7 +151,8 @@ test('buildStoreGpuStatusViewModel covers all 6 Store GPU states with plain copy
   assert.equal(rechecking.recheckDisabled, true);
 
   // Every guidance link across every scenario must be explicitly allowlisted and free of "meeting" copy
-  for (const vm of [s1, s2, s3, s4, s5]) {
+  assert.equal(s5.features.find((f) => f.id === 'parakeetGpu').statusText, 'Ready (CUDA 13 + cuDNN 9)');
+  for (const vm of [s1, s2, s2old, s3, s4, s5]) {
     const serialized = JSON.stringify(vm);
     assert.doesNotMatch(serialized, /\bmeeting\b/i, 'user-facing copy must use recording/audio/Summaries & Chat');
     for (const link of vm.guidance.links || []) {
@@ -212,10 +225,11 @@ test('Settings guidance follows the bundled CUDA major when only another Toolkit
   assert.match(status.guidance.body, /Install NVIDIA CUDA 13 Toolkit/i);
   assert.doesNotMatch(status.guidance.body, /Summaries & Chat are ready/i);
   assert.ok(status.guidance.links.some((link) => /CUDA 13/i.test(link.label)));
-  assert.ok(status.guidance.links.some((link) => /cuDNN 9 \(for CUDA 12\)/i.test(link.label)));
+  assert.ok(status.guidance.links.some((link) => /cuDNN 9 \(for CUDA 13\)/i.test(link.label)));
+  assert.equal(status.guidance.links.some((link) => link.url === STORE_NVIDIA_URLS.cuda12Archive), false);
 });
 
-test('Settings guidance preserves CUDA 12/cuDNN links when llama.cpp runtime is unverified and avoids duplicate Re-check copy', () => {
+test('Settings guidance keeps Parakeet CUDA 13/cuDNN links when llama.cpp runtime is unverified and avoids duplicate Re-check copy', () => {
   const unverified = buildStoreGpuStatusViewModel(makeSystemCuda({
     llamaCudaMajor: null,
     driver: { available: true, driverVersion: '585.10', maxCudaMajor: 13 },
@@ -224,16 +238,17 @@ test('Settings guidance preserves CUDA 12/cuDNN links when llama.cpp runtime is 
   assert.equal(unverified.guidance.visible, true);
   assert.equal(unverified.guidance.title, 'Summaries & Chat runtime unavailable');
   assert.match(unverified.guidance.body, /Reinstall AvaNevis/i);
-  assert.match(unverified.guidance.body, /CUDA 12/i);
-  assert.ok(unverified.guidance.links.some((link) => link.url === STORE_NVIDIA_URLS.cuda12Archive));
+  assert.match(unverified.guidance.body, /cuDNN 9 for CUDA 13/i);
+  assert.equal(unverified.guidance.links.some((link) => link.url === STORE_NVIDIA_URLS.cuda12Archive), false);
   assert.ok(unverified.guidance.links.some((link) => link.url === STORE_NVIDIA_URLS.cudnn));
 
   const bothNeeded = buildStoreGpuStatusViewModel(makeSystemCuda({
     llamaCudaMajor: 13,
     driver: { available: true, driverVersion: '585.10', maxCudaMajor: 13 },
   }));
-  assert.equal(bothNeeded.guidance.title, 'Install CUDA Toolkits for GPU features');
-  assert.match(bothNeeded.guidance.body, /side-by-side/i);
+  assert.equal(bothNeeded.guidance.title, 'Install CUDA 13 Toolkit for GPU features');
+  assert.match(bothNeeded.guidance.body, /CUDA 13 Toolkit for Summaries & Chat and GPU transcription/);
+  assert.equal((bothNeeded.guidance.body.match(/CUDA 13 Toolkit/g) || []).length, 1);
   const recheckMatches = bothNeeded.guidance.body.match(/Re-check/gi) || [];
   assert.equal(recheckMatches.length, 1, `Expected a single Re-check prompt: ${bothNeeded.guidance.body}`);
   for (const link of [...unverified.guidance.links, ...bothNeeded.guidance.links]) {
@@ -263,13 +278,16 @@ test('Settings guidance handles driver_too_old cleanly with and without a Toolki
   assert.match(oldDriverCuda13.guidance.body, /580\.00/);
   assert.match(oldDriverCuda13.guidance.body, /Re-check/i);
 
-  // CUDA 12 Store build missing both CUDA 12 and cuDNN 9 emits one combined sentence without repeating Toolkit install
+  // CUDA 12 llama.cpp Store build with no Toolkits names each Toolkit once (CUDA 12 for
+  // Summaries & Chat, CUDA 13 + cuDNN 9 for Parakeet GPU) and a single Re-check
   const cuda12MissingBoth = buildStoreGpuStatusViewModel(makeSystemCuda({
     llamaCudaMajor: 12,
-    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '566.36', maxCudaVersion: '12.7', maxCudaMajor: 12 },
+    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '585.10', maxCudaVersion: '13.1', maxCudaMajor: 13 },
   }));
   const toolkitMatches = cuda12MissingBoth.guidance.body.match(/CUDA 12 Toolkit/gi) || [];
   assert.equal(toolkitMatches.length, 1, `Expected single CUDA 12 Toolkit mention: ${cuda12MissingBoth.guidance.body}`);
+  assert.match(cuda12MissingBoth.guidance.body, /side-by-side/i);
+  assert.equal((cuda12MissingBoth.guidance.body.match(/Re-check/gi) || []).length, 1);
 });
 
 test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowlisted URLs across platforms', () => {
@@ -294,7 +312,8 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
     gpuInfo: { hasGPU: true },
     cudaInfo: { installed: false },
   });
-  assert.match(winParakeet.missingComponent, /CUDA 12 runtime/i);
+  assert.equal(winParakeet.missingComponent, null);
+  assert.match(winParakeet.message, /pinned CUDA 13 runtime/);
   assert.match(winParakeet.message, /Parakeet ONNX CPU \(int8\)/i);
   allResults.push(winParakeet);
 
@@ -326,7 +345,19 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
     cudaInfo: { installed: false },
   });
   assert.match(linuxParakeet.message, /Parakeet ONNX CPU \(int8\)/i);
+  assert.match(linuxParakeet.message, /CUDA 13/);
   allResults.push(linuxParakeet);
+
+  // Linux Parakeet GPU never depends on the managed CUDA 12 runtime
+  const linuxParakeetGpu = buildBackendGpuGuidance({
+    backend: 'parakeet',
+    platform: 'linux',
+    gpuInfo: { hasGPU: true },
+    cudaInfo: { installed: false },
+  });
+  assert.equal(linuxParakeetGpu.missingComponent, null);
+  assert.doesNotMatch(JSON.stringify(linuxParakeetGpu), /CUDA 12/);
+  allResults.push(linuxParakeetGpu);
 
   const linuxSpeakrs = buildBackendGpuGuidance({
     backend: 'speakrs',
@@ -354,11 +385,12 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
     platform: 'win32',
     isStoreBuild: true,
     systemCuda: makeSystemCuda({
-      driver: { available: true, gpuName: 'RTX 4070', driverVersion: '566.36', maxCudaVersion: '12.7', maxCudaMajor: 12 },
-      cuda12: { major: 12, minor: 8, version: '12.8', binDir: 'C:\\CUDA\\v12.8\\bin' },
+      llamaCudaMajor: 13,
+      driver: { available: true, gpuName: 'RTX 4070', driverVersion: '585.10', maxCudaVersion: '13.1', maxCudaMajor: 13 },
+      cuda13: { major: 13, minor: 1, version: '13.1', binDir: 'C:\\CUDA\\v13.1\\bin' },
     }),
   });
-  assert.equal(storeMissingCudnn.missingComponent, 'cuDNN 9 (for CUDA 12)');
+  assert.equal(storeMissingCudnn.missingComponent, 'cuDNN 9 (for CUDA 13)');
   assert.equal(storeMissingCudnn.links[0].url, STORE_NVIDIA_URLS.cudnn);
   allResults.push(storeMissingCudnn);
 

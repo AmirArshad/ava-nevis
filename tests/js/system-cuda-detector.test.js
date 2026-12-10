@@ -161,14 +161,14 @@ test('Scenario 2: Driver only (no Toolkit, no cuDNN) -> Speakrs ready; llama.cpp
     env: host.env,
     fsModule: fs,
     pathModule: path,
-    execFileSyncFn: createMockExecRunner({ driverVersion: '560.94', maxCudaVersion: '12.6' }),
+    execFileSyncFn: createMockExecRunner({ driverVersion: '585.10', maxCudaVersion: '13.1' }),
   });
 
   assert.equal(result.overallStatus, 'partial');
   assert.equal(result.driver.available, true);
   assert.equal(result.driver.gpuName, 'NVIDIA GeForce RTX 4070');
-  assert.equal(result.driver.driverVersion, '560.94');
-  assert.equal(result.driver.maxCudaVersion, '12.6');
+  assert.equal(result.driver.driverVersion, '585.10');
+  assert.equal(result.driver.maxCudaVersion, '13.1');
 
   assert.equal(result.backends.recording.ready, true);
   assert.equal(result.backends.speakrs.ready, true);
@@ -176,50 +176,14 @@ test('Scenario 2: Driver only (no Toolkit, no cuDNN) -> Speakrs ready; llama.cpp
   assert.equal(result.backends.llamaCpp.code, 'MISSING_CUDA_TOOLKIT');
   assert.match(result.backends.llamaCpp.guidance, /CUDA 12 Toolkit/i);
   assert.equal(result.backends.parakeetGpu.ready, false);
-  assert.equal(result.backends.parakeetGpu.code, 'MISSING_CUDA_12_AND_CUDNN_9');
-  assert.equal(result.backends.parakeetGpu.ready, false);
-  assert.equal(result.backends.parakeetGpu.code, 'MISSING_CUDA_12_AND_CUDNN_9');
+  assert.equal(result.backends.parakeetGpu.code, 'MISSING_CUDA_13_AND_CUDNN_9');
+  assert.match(result.backends.parakeetGpu.guidance, /CUDA 13 Toolkit/);
   assert.deepEqual(result.dllSearchDirs, []);
   assert.deepEqual(result.llamaDllSearchDirs, []);
 });
 
-test('Scenario 3: Driver + CUDA 12 Toolkit, no cuDNN 9 -> Speakrs + llama.cpp ready; Parakeet GPU fail-closed prompting for cuDNN 9', (t) => {
+test('Scenario 3: Driver + CUDA 13 Toolkit, no cuDNN 9 -> Speakrs + llama.cpp ready; Parakeet GPU fail-closed prompting for cuDNN 9', (t) => {
   const root = makeTempDir('avanevis-syscuda-s3-');
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const host = createFakeWindowsHost(root, { withNvidiaSmi: true });
-  const cuda12 = installFakeCudaToolkit(host.programFiles, '12.8', 12);
-
-  const result = detectWindowsSystemCuda({
-    llamaCudaMajor: 12,
-    platform: 'win32',
-    env: { ...host.env, CUDA_PATH_V12_8: cuda12.rootDir },
-    fsModule: fs,
-    pathModule: path,
-    execFileSyncFn: createMockExecRunner({ driverVersion: '566.36', maxCudaVersion: '12.7' }),
-  });
-
-  assert.equal(result.overallStatus, 'partial');
-  assert.equal(result.cuda12.version, '12.8');
-  assert.equal(result.cuda13, null);
-  assert.equal(result.cudnn9.found, false);
-
-  assert.equal(result.backends.recording.ready, true);
-  assert.equal(result.backends.speakrs.ready, true);
-  assert.equal(result.backends.llamaCpp.ready, true);
-  assert.equal(result.backends.llamaCpp.cudaMajor, 12);
-  assert.deepEqual(result.llamaDllSearchDirs, [cuda12.binDir]);
-
-  assert.equal(result.backends.parakeetGpu.ready, false);
-  assert.equal(result.backends.parakeetGpu.status, 'missing_cudnn');
-  assert.equal(result.backends.parakeetGpu.code, 'MISSING_CUDNN_9');
-  assert.match(result.backends.parakeetGpu.guidance, /cuDNN 9/i);
-  assert.equal(result.backends.parakeetGpu.ready, false);
-  assert.equal(result.backends.parakeetGpu.code, 'MISSING_CUDNN_9');
-  assert.deepEqual(result.dllSearchDirs, []);
-});
-
-test('Scenario 4: Driver + CUDA 13 Toolkit only (no CUDA 12, no cuDNN 9) -> Speakrs + llama.cpp ready; Parakeet GPU fail-closed prompting for CUDA 12 + cuDNN 9', (t) => {
-  const root = makeTempDir('avanevis-syscuda-s4-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const host = createFakeWindowsHost(root, { withNvidiaSmi: true });
   const cuda13 = installFakeCudaToolkit(host.programFiles, '13.1', 13);
@@ -236,6 +200,7 @@ test('Scenario 4: Driver + CUDA 13 Toolkit only (no CUDA 12, no cuDNN 9) -> Spea
   assert.equal(result.overallStatus, 'partial');
   assert.equal(result.cuda12, null);
   assert.equal(result.cuda13.version, '13.1');
+  assert.equal(result.cudnn9.found, false);
 
   assert.equal(result.backends.recording.ready, true);
   assert.equal(result.backends.speakrs.ready, true);
@@ -244,29 +209,61 @@ test('Scenario 4: Driver + CUDA 13 Toolkit only (no CUDA 12, no cuDNN 9) -> Spea
   assert.deepEqual(result.llamaDllSearchDirs, [cuda13.binDir]);
 
   assert.equal(result.backends.parakeetGpu.ready, false);
-  assert.equal(result.backends.parakeetGpu.status, 'incompatible_cuda_major');
-  assert.equal(result.backends.parakeetGpu.code, 'CUDA_12_AND_CUDNN_9_REQUIRED');
-  assert.match(result.backends.parakeetGpu.guidance, /CUDA 12/i);
-  assert.match(result.backends.parakeetGpu.guidance, /cuDNN 9/i);
-  assert.equal(result.backends.parakeetGpu.ready, false);
-  assert.equal(result.backends.parakeetGpu.code, 'CUDA_12_AND_CUDNN_9_REQUIRED');
+  assert.equal(result.backends.parakeetGpu.status, 'missing_cudnn');
+  assert.equal(result.backends.parakeetGpu.code, 'MISSING_CUDNN_9');
+  assert.match(result.backends.parakeetGpu.guidance, /cuDNN 9 for CUDA 13/i);
+  assert.equal(result.backends.parakeetGpu.cudaMajor, 13);
   assert.deepEqual(result.dllSearchDirs, []);
 });
 
-test('Scenario 5: Driver + CUDA 12 Toolkit + cuDNN 9 -> all backends ready with deterministic dllSearchDirs', (t) => {
-  const root = makeTempDir('avanevis-syscuda-s5-');
+test('Scenario 4: Driver + CUDA 12 Toolkit only (no CUDA 13, no cuDNN 9) -> Speakrs + llama.cpp ready; Parakeet GPU fail-closed prompting for CUDA 13 + cuDNN 9', (t) => {
+  const root = makeTempDir('avanevis-syscuda-s4-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const host = createFakeWindowsHost(root, { withNvidiaSmi: true });
   const cuda12 = installFakeCudaToolkit(host.programFiles, '12.8', 12);
-  const cudnn9 = installFakeCudnn9(host.programFiles, '9.10', '12.8');
 
   const result = detectWindowsSystemCuda({
     llamaCudaMajor: 12,
     platform: 'win32',
-    env: { ...host.env, CUDA_PATH: cuda12.rootDir, CUDNN_PATH: cudnn9.rootDir },
+    env: { ...host.env, CUDA_PATH_V12_8: cuda12.rootDir },
     fsModule: fs,
     pathModule: path,
-    execFileSyncFn: createMockExecRunner({ driverVersion: '566.36', maxCudaVersion: '12.7' }),
+    execFileSyncFn: createMockExecRunner({ driverVersion: '585.10', maxCudaVersion: '13.1' }),
+  });
+
+  assert.equal(result.overallStatus, 'partial');
+  assert.equal(result.cuda12.version, '12.8');
+  assert.equal(result.cuda13, null);
+
+  assert.equal(result.backends.recording.ready, true);
+  assert.equal(result.backends.speakrs.ready, true);
+  assert.equal(result.backends.llamaCpp.ready, true);
+  assert.equal(result.backends.llamaCpp.cudaMajor, 12);
+  assert.deepEqual(result.llamaDllSearchDirs, [cuda12.binDir]);
+
+  // onnxruntime-gpu 1.32 is a CUDA 13 build: a CUDA 12 Toolkit never admits Parakeet GPU.
+  assert.equal(result.backends.parakeetGpu.ready, false);
+  assert.equal(result.backends.parakeetGpu.status, 'incompatible_cuda_major');
+  assert.equal(result.backends.parakeetGpu.code, 'CUDA_13_AND_CUDNN_9_REQUIRED');
+  assert.match(result.backends.parakeetGpu.guidance, /CUDA 13 Toolkit/);
+  assert.match(result.backends.parakeetGpu.guidance, /cuDNN 9/i);
+  assert.deepEqual(result.dllSearchDirs, []);
+});
+
+test('Scenario 5: Driver + CUDA 13 Toolkit + cuDNN 9 -> all backends ready with deterministic dllSearchDirs', (t) => {
+  const root = makeTempDir('avanevis-syscuda-s5-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const host = createFakeWindowsHost(root, { withNvidiaSmi: true });
+  const cuda13 = installFakeCudaToolkit(host.programFiles, '13.1', 13);
+  const cudnn9 = installFakeCudnn9(host.programFiles, '9.10', '13.1');
+
+  const result = detectWindowsSystemCuda({
+    llamaCudaMajor: 13,
+    platform: 'win32',
+    env: { ...host.env, CUDA_PATH: cuda13.rootDir, CUDNN_PATH: cudnn9.rootDir },
+    fsModule: fs,
+    pathModule: path,
+    execFileSyncFn: createMockExecRunner({ driverVersion: '585.10', maxCudaVersion: '13.1' }),
   });
 
   assert.equal(result.overallStatus, 'ready');
@@ -274,9 +271,9 @@ test('Scenario 5: Driver + CUDA 12 Toolkit + cuDNN 9 -> all backends ready with 
   assert.equal(result.backends.speakrs.ready, true);
   assert.equal(result.backends.llamaCpp.ready, true);
   assert.equal(result.backends.parakeetGpu.ready, true);
-  assert.equal(result.backends.parakeetGpu.ready, true);
-  assert.deepEqual(result.dllSearchDirs, [cuda12.binDir, cudnn9.binDir]);
-  assert.deepEqual(result.llamaDllSearchDirs, [cuda12.binDir]);
+  assert.equal(result.backends.parakeetGpu.cudaMajor, 13);
+  assert.deepEqual(result.dllSearchDirs, [cuda13.binDir, cudnn9.binDir]);
+  assert.deepEqual(result.llamaDllSearchDirs, [cuda13.binDir]);
 });
 
 test('Scenario 6: Missing Toolkit -> Toolkit + cuDNN installed -> recheck-system-cuda returns updated ready status immediately without restart', async (t) => {
@@ -312,7 +309,7 @@ test('Scenario 6: Missing Toolkit -> Toolkit + cuDNN installed -> recheck-system
     platform: 'win32',
     arch: 'x64',
     systemCudaEnv: () => host.env,
-    detectSystemCuda: storeFixtureDetector(createMockExecRunner({ driverVersion: '566.36', maxCudaVersion: '12.7' })),
+    detectSystemCuda: storeFixtureDetector(createMockExecRunner({ driverVersion: '585.10', maxCudaVersion: '13.1' })),
   });
   service.registerIpc({ handle: (channel, fn) => handlers.set(channel, fn) });
 
@@ -325,29 +322,30 @@ test('Scenario 6: Missing Toolkit -> Toolkit + cuDNN installed -> recheck-system
   assert.equal(before.systemCuda.backends.parakeetGpu.ready, false);
   assert.equal(await service.resolveCudaStatusForTranscription(), null);
 
-  // User installs CUDA 12 Toolkit + cuDNN 9 while AvaNevis is still running
+  // User installs CUDA 12 (bundled llama.cpp fixture), CUDA 13 + cuDNN 9 (Parakeet GPU)
+  // while AvaNevis is still running
   const cuda12 = installFakeCudaToolkit(host.programFiles, '12.8', 12);
-  const cudnn9 = installFakeCudnn9(host.programFiles, '9.10', '12.8');
+  const cuda13 = installFakeCudaToolkit(host.programFiles, '13.1', 13);
+  const cudnn9 = installFakeCudnn9(host.programFiles, '9.10', '13.1');
 
   // Re-check immediately refreshes without restart
   const rechecked = await handlers.get('recheck-system-cuda')({});
   assert.equal(rechecked.overallStatus, 'ready');
   assert.equal(rechecked.backends.llamaCpp.ready, true);
   assert.equal(rechecked.backends.parakeetGpu.ready, true);
-  assert.equal(rechecked.backends.parakeetGpu.ready, true);
-  assert.deepEqual(rechecked.dllSearchDirs, [cuda12.binDir, cudnn9.binDir]);
+  assert.deepEqual(rechecked.dllSearchDirs, [cuda13.binDir, cudnn9.binDir]);
   assert.equal(rechecked.distributionMode.isStoreBuild, true);
 
   // Subsequent check-cuda & transcription admission immediately reflect the refreshed state
   const after = await handlers.get('check-cuda')({});
   assert.equal(after.installed, true);
   assert.equal(after.statusCode, 'ready');
-  assert.deepEqual(after.windowsSystemCudaDirs, [cuda12.binDir, cudnn9.binDir]);
+  assert.deepEqual(after.windowsSystemCudaDirs, [cuda13.binDir, cudnn9.binDir]);
 
   const admitted = await service.resolveCudaStatusForTranscription();
   assert.equal(admitted.installed, true);
   assert.equal(admitted.windowsCudaMode, 'system');
-  assert.deepEqual(admitted.windowsSystemCudaDirs, [cuda12.binDir, cudnn9.binDir]);
+  assert.deepEqual(admitted.windowsSystemCudaDirs, [cuda13.binDir, cudnn9.binDir]);
 
   // Verify Store runtime env builders consume verified DLL dirs safely
   // The shared Windows child env never carries CUDA dirs; Parakeet GPU builds
@@ -356,7 +354,7 @@ test('Scenario 6: Missing Toolkit -> Toolkit + cuDNN installed -> recheck-system
   assert.equal(childEnv.AVANEVIS_WINDOWS_CUDA_REQUIRED, undefined);
   assert.equal(childEnv.AVANEVIS_WINDOWS_SYSTEM_CUDA_DIRS, undefined);
   assert.equal(childEnv.AVANEVIS_WINDOWS_CUDA_DIR, undefined);
-  assert.deepEqual(await service.getSystemCudaDllDirs('parakeetGpu'), [cuda12.binDir, cudnn9.binDir]);
+  assert.deepEqual(await service.getSystemCudaDllDirs('parakeetGpu'), [cuda13.binDir, cudnn9.binDir]);
 
   const summaryEnv = buildSummaryRuntimeEnv({
     platform: 'win32',
@@ -385,7 +383,7 @@ test('Scenario 6: Missing Toolkit -> Toolkit + cuDNN installed -> recheck-system
     windowsSystemCudaDirs: await service.getSystemCudaDllDirs('parakeetGpu'),
     baseEnv: {},
   });
-  assert.equal(parakeetEnv.AVANEVIS_WINDOWS_SYSTEM_CUDA_DIRS, `${cuda12.binDir};${cudnn9.binDir}`);
+  assert.equal(parakeetEnv.AVANEVIS_WINDOWS_SYSTEM_CUDA_DIRS, `${cuda13.binDir};${cudnn9.binDir}`);
   assert.equal(spawnCalls, 0);
 });
 
@@ -413,9 +411,7 @@ test('Driver too old with CUDA 12 Toolkit installed fails closed on all GPU back
   assert.equal(result.backends.llamaCpp.code, 'DRIVER_TOO_OLD');
   assert.equal(result.backends.parakeetGpu.ready, false);
   assert.equal(result.backends.parakeetGpu.code, 'DRIVER_TOO_OLD');
-  assert.equal(result.backends.parakeetGpu.ready, false);
-  assert.equal(result.backends.parakeetGpu.code, 'DRIVER_TOO_OLD');
-  assert.match(result.backends.parakeetGpu.guidance, new RegExp(CUDA_DRIVER_MIN_VERSIONS.cuda12.replace('.', '\\.')));
+  assert.match(result.backends.parakeetGpu.guidance, new RegExp(CUDA_DRIVER_MIN_VERSIONS.cuda13.replace('.', '\\.')));
   assert.deepEqual(result.dllSearchDirs, []);
   assert.deepEqual(result.llamaDllSearchDirs, []);
 });
@@ -516,31 +512,31 @@ test('Registry discovery finds verified CUDA Toolkit when env vars are absent an
   const root = makeTempDir('avanevis-syscuda-reg-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const host = createFakeWindowsHost(root, { withNvidiaSmi: true, withRegExe: true });
-  const customCudaRoot = path.join(root, 'CustomToolkit', 'v12.6');
+  const customCudaRoot = path.join(root, 'CustomToolkit', 'v13.1');
   const customCudaBin = path.join(customCudaRoot, 'bin');
-  writeNonEmptyFile(path.join(customCudaBin, 'cublas64_12.dll'), 'reg-cublas');
-  writeNonEmptyFile(path.join(customCudaBin, 'cublasLt64_12.dll'), 'reg-cublasLt');
-  writeNonEmptyFile(path.join(customCudaBin, 'cudart64_12.dll'), 'reg-cudart');
+  writeNonEmptyFile(path.join(customCudaBin, 'cublas64_13.dll'), 'reg-cublas');
+  writeNonEmptyFile(path.join(customCudaBin, 'cublasLt64_13.dll'), 'reg-cublasLt');
+  writeNonEmptyFile(path.join(customCudaBin, 'cudart64_13.dll'), 'reg-cudart');
   writeNonEmptyFile(path.join(customCudaBin, 'cudnn64_9.dll'), 'reg-cudnn');
   writeNonEmptyFile(path.join(customCudaBin, 'cudnn_ops64_9.dll'), 'reg-cudnn-ops');
 
   const regOutput = [
-    'HKEY_LOCAL_MACHINE\\SOFTWARE\\NVIDIA Corporation\\GPU Computing Toolkit\\CUDA\\v12.6',
+    'HKEY_LOCAL_MACHINE\\SOFTWARE\\NVIDIA Corporation\\GPU Computing Toolkit\\CUDA\\v13.1',
     `    InstallDir    REG_SZ    ${customCudaRoot}`,
     '',
   ].join('\r\n');
 
   const detected = detectWindowsSystemCuda({
-    llamaCudaMajor: 12,
+    llamaCudaMajor: 13,
     platform: 'win32',
     env: host.env,
     fsModule: fs,
     pathModule: path,
-    execFileSyncFn: createMockExecRunner({ regOutput }),
+    execFileSyncFn: createMockExecRunner({ regOutput, driverVersion: '585.10', maxCudaVersion: '13.1' }),
   });
   assert.equal(detected.overallStatus, 'ready');
-  assert.equal(detected.cuda12.source, 'registry');
-  assert.equal(detected.cuda12.version, '12.6');
+  assert.equal(detected.cuda13.source, 'registry');
+  assert.equal(detected.cuda13.version, '13.1');
   assert.deepEqual(detected.dllSearchDirs, [customCudaBin]);
 
   // Non-win32 returns clean inactive result without running subprocesses
@@ -646,7 +642,8 @@ test('Review hardening: Store backend gates, System32-only PATH isolation, case-
   fs.mkdirSync(userDataDir, { recursive: true });
   const host = createFakeWindowsHost(root, { withNvidiaSmi: true });
   const cuda12 = installFakeCudaToolkit(host.programFiles, '12.8', 12);
-  const cudnn9 = installFakeCudnn9(host.programFiles, '9.10', '12.8');
+  installFakeCudaToolkit(host.programFiles, '13.1', 13);
+  const cudnn9 = installFakeCudnn9(host.programFiles, '9.10', '13.1');
 
   const storeDist = resolveDistributionMode({
     isPackaged: true,
@@ -716,7 +713,7 @@ test('Review hardening: Store backend gates, System32-only PATH isolation, case-
     platform: 'win32',
     arch: 'x64',
     systemCudaEnv: () => host.env,
-    detectSystemCuda: storeFixtureDetector(createMockExecRunner({ driverVersion: '566.36', maxCudaVersion: '12.7' })),
+    detectSystemCuda: storeFixtureDetector(createMockExecRunner({ driverVersion: '585.10', maxCudaVersion: '13.1' })),
   });
 
   // Startup getSystemCudaStatus populates getCachedCudaStatus when the scan finishes
@@ -877,8 +874,9 @@ test('a failed shared Store scan invalidates prior CUDA admission and can recove
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const host = createFakeWindowsHost(root, { withNvidiaSmi: true });
   const cuda12 = installFakeCudaToolkit(host.programFiles, '12.8', 12);
-  const cudnn9 = installFakeCudnn9(host.programFiles, '9.10', '12.8');
-  const detect = storeFixtureDetector(createMockExecRunner({ driverVersion: '566.36', maxCudaVersion: '12.7' }));
+  const cuda13 = installFakeCudaToolkit(host.programFiles, '13.1', 13);
+  const cudnn9 = installFakeCudnn9(host.programFiles, '9.10', '13.1');
+  const detect = storeFixtureDetector(createMockExecRunner({ driverVersion: '585.10', maxCudaVersion: '13.1' }));
   const scans = [];
   const service = createGpuRuntimeService({
     app: {},
@@ -900,7 +898,7 @@ test('a failed shared Store scan invalidates prior CUDA admission and can recove
   assert.equal((await recheck).overallStatus, result.overallStatus);
   assert.equal(service.getCachedCudaStatus().installed, true);
   assert.deepEqual(await service.getSystemCudaDllDirs('llamaCpp'), [cuda12.binDir]);
-  assert.deepEqual(await service.getSystemCudaDllDirs('parakeetGpu'), [cuda12.binDir, cudnn9.binDir]);
+  assert.deepEqual(await service.getSystemCudaDllDirs('parakeetGpu'), [cuda13.binDir, cudnn9.binDir]);
 
   const failed = service.recheckSystemCuda();
   const transcription = service.resolveCudaStatusForTranscription();

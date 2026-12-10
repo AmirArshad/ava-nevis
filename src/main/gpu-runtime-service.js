@@ -196,7 +196,7 @@ function createGpuRuntimeService(deps) {
 
   function getRequiredStoreDllsForBackend(backendKey, backend) {
     if (backendKey === 'parakeetGpu') {
-      return ['cublas64_12.dll', 'cublasLt64_12.dll', 'cudart64_12.dll', 'cudnn64_9.dll', 'cudnn_ops64_9.dll'];
+      return ['cublas64_13.dll', 'cublasLt64_13.dll', 'cudart64_13.dll', 'cudnn64_9.dll', 'cudnn_ops64_9.dll'];
     }
     if (backendKey === 'llamaCpp') {
       const major = backend && backend.cudaMajor === 13 ? 13 : 12;
@@ -277,7 +277,7 @@ function createGpuRuntimeService(deps) {
     return [...updated.binDirs];
   }
 
-  // Store check-cuda status mirrors the system CUDA 12 + cuDNN 9 backend that
+  // Store check-cuda status mirrors the system CUDA 13 + cuDNN 9 backend that
   // Parakeet GPU uses; Speaker ID and Summaries & Chat read their own backends
   // from `systemCuda`.
   function buildStoreWindowsCheckCudaStatus(systemCuda) {
@@ -287,10 +287,10 @@ function createGpuRuntimeService(deps) {
     const driverTooOld = Boolean(hasDriver && parakeet && parakeet.status === 'driver_too_old');
     const missingLibraries = [];
     if (!parakeetReady && hasDriver && !driverTooOld) {
-      if (!systemCuda.cuda12) {
-        missingLibraries.push('cublas64_12.dll');
+      if (!systemCuda.cuda13) {
+        missingLibraries.push('cublas64_13.dll');
       }
-      if (!systemCuda.cudnn9 || !systemCuda.cudnn9.found || systemCuda.cudnn9.cudaMajor === 13) {
+      if (parakeet && (parakeet.status === 'missing_cudnn' || /CUDNN/.test(String(parakeet.code || '')))) {
         missingLibraries.push('cudnn64_9.dll');
       }
     }
@@ -306,7 +306,8 @@ function createGpuRuntimeService(deps) {
     } else if (parakeet && (parakeet.status === 'missing_cudnn' || parakeet.status === 'missing_cuda_toolkit')) {
       statusCode = 'missingLibraries';
     }
-    const unsupportedDetectedProfiles = (!systemCuda.cuda12 && systemCuda.cuda13) ? ['cuda13'] : [];
+    // Parakeet GPU (H-5) runs only on CUDA 13; a CUDA 12-only Toolkit is unsupported.
+    const unsupportedDetectedProfiles = (!systemCuda.cuda13 && systemCuda.cuda12) ? ['cuda12'] : [];
     return {
       installed: parakeetReady,
       deviceAvailable: hasDriver,
@@ -314,11 +315,11 @@ function createGpuRuntimeService(deps) {
       missingLibraries,
       runtime: 'cuda',
       statusCode,
-      matchedProfile: parakeetReady ? 'cuda12' : '',
-      installedProfile: parakeetReady ? 'cuda12' : (unsupportedDetectedProfiles[0] || ''),
-      supportedProfiles: getSupportedTranscriptionCudaProfileIds(),
+      matchedProfile: parakeetReady ? 'cuda13' : '',
+      installedProfile: parakeetReady ? 'cuda13' : (unsupportedDetectedProfiles[0] || ''),
+      supportedProfiles: ['cuda13'],
       unsupportedDetectedProfiles,
-      recommendedInstallProfile: getSupportedTranscriptionCudaProfileIds()[0] || 'cuda12',
+      recommendedInstallProfile: 'cuda13',
       error: parakeetReady ? '' : ((parakeet && (parakeet.guidance || parakeet.reason)) || ''),
       managedRuntimePresent: false,
       windowsCudaMode: 'system',
