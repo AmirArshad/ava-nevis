@@ -638,6 +638,7 @@ function getStatus({
       return publicStatus('not-installed', {
         ...targetIdentity,
         downloadBytes: downloadTotalBytes(target.lock, { allowsRuntimeCodeDownload: false }),
+        requiredFreeBytes: estimateParakeetRequiredDiskBytes(target.lock, { allowsRuntimeCodeDownload: false }),
         bundledRuntime: true,
         runtimeDir: bundledCheck.runtimeDir,
       });
@@ -680,6 +681,7 @@ function getStatus({
     return publicStatus('not-installed', {
       ...targetIdentity,
       downloadBytes: downloadTotalBytes(target.lock),
+      requiredFreeBytes: estimateParakeetRequiredDiskBytes(target.lock),
     });
   }
   if (runtimeExists) {

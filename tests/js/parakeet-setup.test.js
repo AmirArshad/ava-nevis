@@ -13,6 +13,7 @@ const {
   assertParakeetWheelDownloadAllowed,
   downloadPlan,
   downloadTotalBytes,
+  estimateParakeetRequiredDiskBytes,
   getComputeStatus,
   getStatus,
   modelDir,
@@ -129,6 +130,9 @@ test('passive status reports not-installed without a download or device probe', 
   assert.equal(status.status, 'not-installed');
   assert.equal(probed, false);
   assert.ok(status.downloadBytes > 0);
+  // The consent prompt shows the same free-space requirement that setup enforces.
+  assert.equal(status.requiredFreeBytes, estimateParakeetRequiredDiskBytes(fixtureLock()));
+  assert.ok(status.requiredFreeBytes > status.downloadBytes);
 });
 
 test('setup rejects a truncated download and keeps the previous install', async () => {
