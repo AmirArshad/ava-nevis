@@ -76,6 +76,15 @@ function vadDir(userDataDir, revision) {
   return path.join(userDataDir, 'ai-addons', 'models', 'transcription', 'parakeet', 'vad', revision);
 }
 
+// Bytes Parakeet occupies in userData (models, VAD, downloaded runtimes and
+// legacy v2 files) for Settings > Transcription. A bundled runtime ships
+// with the app and is not counted. Symlinks are not followed.
+function measureParakeetStorageBytes(userDataDir, fsModule = fs) {
+  if (!userDataDir) return 0;
+  return directorySizeBytes(parakeetModelsRoot(userDataDir), fsModule)
+    + directorySizeBytes(path.join(userDataDir, 'ai-addons', 'runtimes', 'parakeet'), fsModule);
+}
+
 function stagingDir(userDataDir, operationId) {
   return path.join(userDataDir, 'ai-addons', 'staging', 'parakeet', String(operationId || 'operation'));
 }
@@ -658,6 +667,7 @@ function getStatus({
     executionPrecision: target.executionPrecision || catalog.EXECUTION_PRECISION,
     modelId: target.modelId || catalog.PARAKEET_MODEL_ID,
     availableAdapters,
+    storageBytes: measureParakeetStorageBytes(userDataDir, fsModule),
     ...legacyFields,
   };
   const expectedPythonAbi = pythonVersionToAbiTag(

@@ -144,6 +144,9 @@ test('direct base adapter with a bundled runtime: setup downloads model and VAD 
 
     const initial = getStatus(common);
     assert.equal(initial.status, 'not-installed');
+    // H-2: Settings shows Parakeet's userData footprint; only the stale
+    // downloaded runtime is on disk so far, and the bundled one is not counted.
+    assert.equal(initial.storageBytes, lock.bytes.runtimeBytes.length);
     assert.equal(initial.bundledRuntime, true);
     assert.equal(initial.runtimeDir, bundledRealDir);
     assert.equal(initial.downloadBytes, lock.bytes.modelBytes.length + lock.bytes.vadBytes.length);
@@ -169,6 +172,8 @@ test('direct base adapter with a bundled runtime: setup downloads model and VAD 
     });
     assert.equal(ready.status, 'ready');
     assert.equal(ready.bundledRuntime, true);
+    const readyStatus = getStatus(common);
+    assert.ok(readyStatus.storageBytes >= lock.bytes.modelBytes.length + lock.bytes.vadBytes.length);
     assert.equal(ready.runtimeDir, bundledRealDir);
     assert.equal(materializeCalls, 0);
     assert.equal(urls.length, 2);
@@ -326,5 +331,35 @@ test('default adapter for new work is the base adapter unless the GPU runtime is
     assert.ok(asked.every((adapterId) => adapterId === catalog.ADAPTERS.LINUX_CUDA || adapterId === catalog.ADAPTERS.WINDOWS_CUDA));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Parakeet storage counts models and downloaded runtimes but never follows symlinks (H-2)', () => {
+  const root = tempDir('avanevis-h2-userdata-');
+  const outside = tempDir('avanevis-h2-outside-');
+  const lock = fixtureLock();
+  const adapterId = catalog.ADAPTERS.LINUX_CUDA;
+  try {
+    const modelRoot = path.join(root, 'ai-addons', 'models', 'transcription', 'parakeet', 'some-revision');
+    fs.mkdirSync(modelRoot, { recursive: true });
+    fs.writeFileSync(path.join(modelRoot, 'weights.onnx'), Buffer.alloc(1000));
+    const downloaded = runtimeDir(root, adapterId, lock.lockDigest);
+    fs.mkdirSync(downloaded, { recursive: true });
+    fs.writeFileSync(path.join(downloaded, 'lib.so'), Buffer.alloc(234));
+    fs.writeFileSync(path.join(outside, 'big.bin'), Buffer.alloc(50000));
+    fs.symlinkSync(outside, path.join(modelRoot, 'linked-dir'));
+    fs.symlinkSync(path.join(outside, 'big.bin'), path.join(downloaded, 'linked-file'));
+    // Unrelated userData content is not Parakeet's.
+    fs.mkdirSync(path.join(root, 'recordings'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'recordings', 'a.opus'), Buffer.alloc(7777));
+
+    const status = getStatus({
+      userDataDir: root, platform: 'linux', arch: 'x64', lock, adapterId, device: 'cuda',
+      distributionMode: DIRECT, resourcesPath: outside,
+    });
+    assert.equal(status.storageBytes, 1234);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
   }
 });
