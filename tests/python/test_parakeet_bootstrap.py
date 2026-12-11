@@ -164,6 +164,10 @@ def test_windows_cuda_preload_uses_one_source_per_process(tmp_path: Path, monkey
     assert all(str(runtime) in path for path in loaded)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="/proc/self/maps paths are POSIX; a Windows tmp_path (C:\\...) never starts with '/', so the in-root entries cannot be expressed",
+)
 def test_linux_cuda_library_violations_accept_only_pinned_cuda13(tmp_path: Path):
     root = tmp_path / "runtime"
     maps = "\n".join([
