@@ -81,12 +81,6 @@
       // Legacy Whisper fields stay readable in saved settings; they no longer
       // select an engine or a model (Whisper was removed in H-3).
       const migrated = fallbackMigration(settings);
-      const whisperSource = settings.whisper && typeof settings.whisper === 'object'
-        ? settings.whisper
-        : settings;
-      const rawLanguage = String(whisperSource.language == null ? '' : whisperSource.language)
-        .trim()
-        .toLowerCase();
       const normalizedParakeet = sanitizeParakeetPreference(settings.parakeet);
       const languagePreference = resolveTranscriptionLanguagePreference(settings);
       const preferences = {
@@ -94,11 +88,7 @@
         activeEngine: ACTIVE_ENGINE,
         transcriptionLanguage: languagePreference.language,
         whisper: {
-          // Keep a retired value durable instead of treating an empty saved
-          // value as a fresh default.
-          language: migrated.requiresChoice && rawLanguage
-            ? rawLanguage
-            : (migrated.whisper?.language == null ? 'en' : migrated.whisper.language),
+          language: migrated.whisper?.language == null ? 'en' : migrated.whisper.language,
           modelSize: migrated.whisper?.modelSize == null ? 'small' : migrated.whisper.modelSize,
         },
         ...(normalizedParakeet ? { parakeet: normalizedParakeet } : {}),
@@ -107,7 +97,6 @@
         && settings.whisper
         && typeof settings.whisper === 'object';
       const shouldPersist = !alreadyVersioned
-        || Boolean(migrated.whisperMigrated)
         || settings.activeEngine !== ACTIVE_ENGINE
         || settings.whisper.language !== preferences.whisper.language
         || settings.whisper.modelSize !== preferences.whisper.modelSize
@@ -118,9 +107,6 @@
         shouldPersist,
         languageMigrated: languagePreference.migrated,
         previousLanguage: languagePreference.previousLanguage,
-        requiresChoice: Boolean(migrated.requiresChoice),
-        normalizedLarge: Boolean(migrated.normalizedLarge),
-        whisperMigrated: Boolean(migrated.whisperMigrated),
       };
     }
 
@@ -138,9 +124,6 @@
           language: String(source.language || 'en').trim().toLowerCase(),
           modelSize,
         },
-        requiresChoice: false,
-        normalizedLarge: false,
-        whisperMigrated: false,
       };
     }
 

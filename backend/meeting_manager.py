@@ -250,7 +250,7 @@ class MeetingManager:
             transcript_path: Path to transcript file (.md)
             duration: Duration in seconds
             language: Language code
-            model: Whisper model used
+            model: Transcription model used
             title: Optional custom title
 
         Returns:

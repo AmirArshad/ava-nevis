@@ -216,14 +216,14 @@ test('prunePackagedPip removes pip packages, ensurepip, and wrappers on Windows,
     fs.mkdirSync(path.join(winPython, 'Lib', 'ensurepip', '_bundled'), { recursive: true });
     fs.mkdirSync(path.join(winPython, 'Lib', 'site-packages', 'pip'), { recursive: true });
     fs.mkdirSync(path.join(winPython, 'Lib', 'site-packages', 'pip-26.3.dist-info'), { recursive: true });
-    fs.mkdirSync(path.join(winPython, 'Lib', 'site-packages', 'faster_whisper'), { recursive: true });
+    fs.mkdirSync(path.join(winPython, 'Lib', 'site-packages', 'onnxruntime'), { recursive: true });
     fs.mkdirSync(path.join(winPython, 'Scripts'), { recursive: true });
     fs.writeFileSync(path.join(winPython, 'Lib', 'ensurepip', '_bundled', 'pip-26.3-py3-none-any.whl'), 'whl');
     fs.writeFileSync(path.join(winPython, 'Lib', 'site-packages', 'pip', '__init__.py'), 'pip');
     fs.writeFileSync(path.join(winPython, 'Lib', 'site-packages', 'pip-26.3.dist-info', 'METADATA'), 'pip');
     fs.writeFileSync(path.join(winPython, 'Lib', 'site-packages', 'pip.pth'), 'pip');
     fs.writeFileSync(path.join(winPython, 'Lib', 'site-packages', 'pipewire.pth'), 'keep');
-    fs.writeFileSync(path.join(winPython, 'Lib', 'site-packages', 'faster_whisper', '__init__.py'), 'keep');
+    fs.writeFileSync(path.join(winPython, 'Lib', 'site-packages', 'onnxruntime', '__init__.py'), 'keep');
     fs.writeFileSync(path.join(winPython, 'Scripts', 'pip.exe'), 'exe');
     fs.writeFileSync(path.join(winPython, 'Scripts', 'pip3.13.exe'), 'exe');
     fs.writeFileSync(path.join(winPython, 'Scripts', 'other.exe'), 'keep');
@@ -237,7 +237,7 @@ test('prunePackagedPip removes pip packages, ensurepip, and wrappers on Windows,
     assert.equal(fs.existsSync(path.join(winPython, 'Lib', 'site-packages', 'pipewire.pth')), true);
     assert.equal(fs.existsSync(path.join(winPython, 'Scripts', 'pip.exe')), false);
     assert.equal(fs.existsSync(path.join(winPython, 'Scripts', 'pip3.13.exe')), false);
-    assert.equal(fs.existsSync(path.join(winPython, 'Lib', 'site-packages', 'faster_whisper', '__init__.py')), true);
+    assert.equal(fs.existsSync(path.join(winPython, 'Lib', 'site-packages', 'onnxruntime', '__init__.py')), true);
     assert.equal(fs.existsSync(path.join(winPython, 'Scripts', 'other.exe')), true);
 
     // POSIX (macOS and Linux) layouts

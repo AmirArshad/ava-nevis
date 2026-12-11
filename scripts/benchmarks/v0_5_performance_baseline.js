@@ -8,9 +8,7 @@
  *   1. Deterministic 5m and 15m 16 kHz mono PCM S16LE speech fixtures (outside git)
  *   2. Metric 1: Packaged Electron cold start + idle process-tree RSS (3 trials)
  *   3. Metric 2: End-to-end time-to-first-transcript via live Electron IPC over CDP
- *                (CPU int8 vs Linux CUDA 12 float16, 3 trials each)
- *   4. Metric 3: Fresh-process Whisper small CPU int8 vs Linux CUDA 12 float16
- *                stage breakdown, RTF, peak RSS, and peak GPU VRAM (12 trials)
+ *                (rewritten for Parakeet in H-9)
  *
  * Pure helpers are exported for focused unit tests in
  * tests/js/v0-5-performance-baseline.test.js.
@@ -38,12 +36,8 @@ const DEFAULT_PACKAGED_FFMPEG = IS_DARWIN
   ? path.join(REPO_ROOT, 'dist', 'mac-arm64', 'AvaNevis.app', 'Contents', 'Resources', 'ffmpeg', 'ffmpeg')
   : path.join(REPO_ROOT, 'dist', 'linux-unpacked', 'resources', 'ffmpeg', 'ffmpeg');
 const DEFAULT_BUILD_FFMPEG = path.join(REPO_ROOT, 'build', 'resources', 'ffmpeg', 'ffmpeg');
-const DEFAULT_MLX_SOURCE = path.join(os.homedir(), 'Library', 'Caches', 'avanevis', 'mlx_models', 'whisper-small-mlx');
 const DEFAULT_SOURCE_WAV = path.join(REPO_ROOT, 'tests', 'fixtures', 'speakrs-two-speaker-16k.wav');
-// The Whisper worker left with Whisper in H-3; the v0.4 Whisper numbers stay
-// recorded in the bundle audit. Moving this harness to Parakeet is H-9.
-const DEFAULT_WORKER_SCRIPT = path.join(__dirname, 'whisper_baseline_worker.py');
-const VALID_SUITES = new Set(['all', 'fixtures', 'cold-start', 'e2e', 'whisper']);
+const VALID_SUITES = new Set(['all', 'fixtures', 'cold-start', 'e2e']);
 const VALID_MODES = new Set(['cpu', 'cuda', 'mps']);
 const UNAVAILABLE = 'unavailable';
 
@@ -214,8 +208,6 @@ function parseCliArgs(argv, defaults = {}) {
     backendDir: defaults.backendDir || DEFAULT_BACKEND_DIR,
     ffmpegPath: defaults.ffmpegPath || (fs.existsSync(DEFAULT_PACKAGED_FFMPEG) ? DEFAULT_PACKAGED_FFMPEG : DEFAULT_BUILD_FFMPEG),
     sourceWav: defaults.sourceWav || DEFAULT_SOURCE_WAV,
-    hfSource: defaults.hfSource || path.join(os.homedir(), '.cache', 'huggingface', 'hub', 'models--Systran--faster-whisper-small'),
-    mlxSource: defaults.mlxSource || DEFAULT_MLX_SOURCE,
     cudaWheelhouse: defaults.cudaWheelhouse || path.join(os.homedir(), '.config', 'avanevis', 'ai-addons', 'cuda', 'wheelhouse'),
     modes: null,
     keepTrials: false,
@@ -281,12 +273,6 @@ function parseCliArgs(argv, defaults = {}) {
         break;
       case '--source-wav':
         options.sourceWav = path.resolve(nextValue());
-        break;
-      case '--hf-source':
-        options.hfSource = path.resolve(nextValue());
-        break;
-      case '--mlx-source':
-        options.mlxSource = path.resolve(nextValue());
         break;
       case '--cuda-wheelhouse':
         options.cudaWheelhouse = path.resolve(nextValue());
@@ -446,87 +432,8 @@ function chmodTreeWritable(rootPath) {
   }
 }
 
-function stageReadOnlyHfModel(outputDir, hfSourceDir) {
-  if (!fs.existsSync(hfSourceDir)) {
-    throw new Error(`Source Whisper small model cache missing: ${hfSourceDir}`);
-  }
-  const modelFolderName = 'models--Systran--faster-whisper-small';
-  const hfRoot = path.join(outputDir, 'hf-staging');
-  const hubDir = path.join(hfRoot, 'hub');
-  const modelDest = path.join(hubDir, modelFolderName);
-  fs.mkdirSync(hubDir, { recursive: true });
-  if (fs.existsSync(modelDest)) {
-    chmodTreeWritable(modelDest);
-    fs.rmSync(modelDest, { recursive: true, force: true });
-  }
-  fs.cpSync(hfSourceDir, modelDest, { recursive: true, verbatimSymlinks: true });
-
-  const snapshotsDir = path.join(modelDest, 'snapshots');
-  const revisions = fs.readdirSync(snapshotsDir);
-  if (revisions.length === 0) {
-    throw new Error('Staged Whisper small model has no snapshot revision directory');
-  }
-  const snapshotDir = path.join(snapshotsDir, revisions[0]);
-  const modelFiles = {};
-  for (const name of ['config.json', 'model.bin', 'tokenizer.json', 'vocabulary.txt']) {
-    const filePath = path.join(snapshotDir, name);
-    if (!fs.existsSync(filePath)) {
-      throw new Error(`Missing required Whisper small file: ${name}`);
-    }
-    modelFiles[name] = {
-      bytes: fs.statSync(filePath).size,
-      sha256: sha256FileSync(filePath),
-    };
-  }
-  chmodTreeReadOnly(modelDest);
-  return {
-    modelDest,
-    modelFolderName,
-    snapshotRevision: revisions[0],
-    modelFiles,
-  };
-}
-
-function stageReadOnlyMlxModel(outputDir, mlxSourceDir) {
-  if (!fs.existsSync(mlxSourceDir)) {
-    throw new Error(`Source MLX Whisper small model cache missing: ${mlxSourceDir}`);
-  }
-  const modelFolderName = 'whisper-small-mlx';
-  const mlxRoot = path.join(outputDir, 'staged-mlx-cache');
-  const modelDest = path.join(mlxRoot, modelFolderName);
-  fs.mkdirSync(mlxRoot, { recursive: true });
-  if (fs.existsSync(modelDest)) {
-    chmodTreeWritable(modelDest);
-    fs.rmSync(modelDest, { recursive: true, force: true });
-  }
-  fs.cpSync(mlxSourceDir, modelDest, { recursive: true, verbatimSymlinks: true });
-
-  const modelFiles = {};
-  for (const name of ['weights.npz', 'config.json']) {
-    const filePath = path.join(modelDest, name);
-    if (!fs.existsSync(filePath)) {
-      throw new Error(`Missing required MLX Whisper small file: ${name}`);
-    }
-    const stats = fs.statSync(filePath);
-    if (!stats.isFile() || stats.size <= 0) {
-      throw new Error(`Required MLX Whisper small file is empty: ${name}`);
-    }
-    modelFiles[name] = {
-      bytes: stats.size,
-      sha256: sha256FileSync(filePath),
-    };
-  }
-  chmodTreeReadOnly(modelDest);
-  return {
-    modelDest,
-    modelFolderName,
-    modelFiles,
-  };
-}
-
-// The managed Linux CUDA 12 wheel install was retired in v0.5.0 (H-7), and the
-// Whisper worker this baseline measured was removed in H-3. H-9 rewrites this
-// harness for Parakeet; until then the CUDA 12 staging path fails clearly.
+// The managed Linux CUDA 12 wheel install was retired in v0.5.0 (H-7). H-9
+// rewrites this harness for Parakeet; until then the CUDA 12 staging path fails clearly.
 async function stageVerifiedLinuxCuda12() {
   throw new Error('Linux CUDA 12 staging was retired in v0.5.0 (H-7). Run this baseline with --modes cpu until H-9 rewrites the harness.');
 }
@@ -894,7 +801,7 @@ function startProcTreeSampler(rootPid, t0MonoNs, intervalMs = 50) {
         if (firstPythonSpawnMs === null) {
           firstPythonSpawnMs = nowMs;
         }
-        if (firstTranscriberPythonMs === null && /(?:parakeet_transcriber|faster_whisper_transcriber|mlx_whisper_transcriber)/.test(proc.cmdline)) {
+        if (firstTranscriberPythonMs === null && /parakeet_transcriber/.test(proc.cmdline)) {
           firstTranscriberPythonMs = nowMs;
         }
       }
@@ -1600,161 +1507,6 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
   }
 }
 
-async function runWhisperWorkerTrial(trialIndex, fixture, mode, options, stagedHfModel, stagedCuda, stagedMlxModel = null) {
-  const trialDir = path.join(options.outputDir, 'trials', `whisper-${fixture.id}-${mode}-${trialIndex + 1}`);
-  const workspace = createIsolatedTrialWorkspace(trialDir, stagedHfModel, stagedMlxModel);
-  const outputMd = path.join(trialDir, 'transcript.md');
-
-  const env = {
-    PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
-    HOME: workspace.trialHome,
-    PYTHONPATH: options.backendDir,
-    AVANEVIS_PACKAGED: '1',
-    PYTHONNOUSERSITE: '1',
-    PYTHONDONTWRITEBYTECODE: '1',
-    HF_HUB_OFFLINE: '1',
-    TRANSFORMERS_OFFLINE: '1',
-    HF_HUB_VERBOSITY: 'error',
-    HF_HUB_DISABLE_XET: '1',
-    AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY: '1',
-    AVANEVIS_TRANSCRIPTION_HF_CACHE_DIR: workspace.hfHubDir,
-    HF_HUB_CACHE: workspace.hfHubDir,
-    HF_HOME: workspace.hfHome,
-    ORT_DISABLE_TELEMETRY: '1',
-    ORT_RUNNING_UNIT_TESTS: '1',
-    HF_TOKEN: '',
-    HUGGINGFACE_HUB_TOKEN: '',
-    HUGGING_FACE_HUB_TOKEN: '',
-    HF_TOKEN_PATH: os.devNull,
-  };
-
-  if (mode === 'cuda') {
-    env.AVANEVIS_LINUX_CUDA_REQUIRED = '1';
-    env.LD_LIBRARY_PATH = stagedCuda.ldLibraryPath;
-  }
-
-  const baselineVramMiB = mode === 'cuda' ? await queryNvidiaSmiMiB() : null;
-  let vramPoller = mode === 'cuda' ? startVramPoller(150) : null;
-
-  const args = [
-    DEFAULT_WORKER_SCRIPT,
-    '--audio', fixture.path,
-    '--output', outputMd,
-    '--model', 'small',
-    '--language', 'en',
-    '--device', mode,
-  ];
-
-  const t0MonoNs = process.hrtime.bigint();
-  let childProc = null;
-  let peakSampledRssBytes = 0;
-
-  try {
-    const { code, stdout, stderr, wallMs } = await new Promise((resolve, reject) => {
-      childProc = spawn(options.pythonExe, args, {
-        cwd: options.backendDir,
-        env,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-
-      const sampler = setInterval(() => {
-        if (!childProc || !childProc.pid) return;
-        const mem = sampleSinglePidRssBytes(childProc.pid);
-        if (!mem) return;
-        if (mem.vmRssBytes != null && mem.vmRssBytes > peakSampledRssBytes) {
-          peakSampledRssBytes = mem.vmRssBytes;
-        }
-        if (mem.vmHwmBytes != null && mem.vmHwmBytes > peakSampledRssBytes) {
-          peakSampledRssBytes = mem.vmHwmBytes;
-        }
-      }, 50);
-
-      let out = '';
-      let err = '';
-      childProc.stdout.on('data', (chunk) => { out += chunk.toString(); });
-      childProc.stderr.on('data', (chunk) => { err += chunk.toString(); });
-
-      const timeoutTimer = setTimeout(() => {
-        try {
-          childProc.kill('SIGKILL');
-        } catch (_e) {
-          // ignore
-        }
-        clearInterval(sampler);
-        reject(new Error(`Whisper worker timed out after ${options.timeoutMs} ms`));
-      }, options.timeoutMs);
-
-      childProc.once('error', (error) => {
-        clearTimeout(timeoutTimer);
-        clearInterval(sampler);
-        reject(error);
-      });
-
-      childProc.once('close', (exitCode) => {
-        clearTimeout(timeoutTimer);
-        clearInterval(sampler);
-        const elapsedMs = Number(process.hrtime.bigint() - t0MonoNs) / 1e6;
-        resolve({ code: exitCode, stdout: out, stderr: err, wallMs: elapsedMs });
-      });
-    });
-
-    const vramStats = vramPoller ? await vramPoller.stop() : null;
-    vramPoller = null;
-    if (code !== 0) {
-      throw new Error(`Whisper worker exited with code ${code}: ${stderr}`);
-    }
-    const parsed = JSON.parse(stdout.trim());
-    if (parsed.outcome !== 'success') {
-      throw new Error(`Whisper worker reported failure: ${stdout}`);
-    }
-    const expectedDevice = mode === 'cuda' ? 'cuda' : (mode === 'mps' ? 'mps' : 'cpu');
-    const expectedCompute = (mode === 'cuda' || mode === 'mps') ? 'float16' : 'int8';
-    if (parsed.output.device !== expectedDevice || parsed.output.compute_type !== expectedCompute) {
-      throw new Error(`Unexpected device/compute_type: ${parsed.output.device}/${parsed.output.compute_type}`);
-    }
-
-    const rtf = computeRtf(wallMs, fixture.durationSeconds);
-    const decodeRtf = computeRtf(parsed.measurements_ms.decode_ms, fixture.durationSeconds);
-    const realtimeX = computeRealtimeX(wallMs, fixture.durationSeconds);
-    const peakRssBytes = Math.max(
-      parsed.resources.peak_rss_bytes || 0,
-      parsed.resources.vm_hwm_bytes || 0,
-      peakSampledRssBytes,
-    );
-
-    return {
-      trial: trialIndex + 1,
-      fixture_id: fixture.id,
-      duration_s: fixture.durationSeconds,
-      mode,
-      outcome: 'success',
-      measurements_ms: {
-        ...parsed.measurements_ms,
-        fresh_process_wall_ms: wallMs,
-      },
-      metrics: {
-        rtf,
-        decode_rtf: decodeRtf,
-        realtime_x: realtimeX,
-      },
-      resources: {
-        ...parsed.resources,
-        peak_rss_bytes: peakRssBytes,
-        baseline_vram_mib: baselineVramMiB,
-        peak_vram_mib: vramStats ? vramStats.peakMiB : UNAVAILABLE,
-        delta_vram_mib: vramStats && vramStats.peakMiB != null && baselineVramMiB != null
-          ? Math.max(0, vramStats.peakMiB - baselineVramMiB)
-          : UNAVAILABLE,
-      },
-      output: parsed.output,
-      versions: parsed.versions,
-    };
-  } finally {
-    if (vramPoller) await vramPoller.stop();
-    fs.rmSync(trialDir, { recursive: true, force: true });
-  }
-}
-
 function collectHostSnapshot(options) {
   const safeExec = (cmd, args) => {
     try {
@@ -1857,32 +1609,6 @@ function summarizeE2e(trials) {
   return grouped;
 }
 
-function summarizeWhisper(trials) {
-  const grouped = {};
-  for (const fixtureId of ['5m', '15m']) {
-    for (const mode of ['cpu', 'cuda', 'mps']) {
-      const ok = trials.filter((t) => t.fixture_id === fixtureId && t.mode === mode && t.outcome === 'success');
-      if (ok.length === 0) continue;
-      grouped[`${fixtureId}_${mode}`] = {
-        trials: ok.length,
-        import_ms: computeSummaryStats(ok.map((t) => t.measurements_ms.import_ms)),
-        model_load_ms: computeSummaryStats(ok.map((t) => t.measurements_ms.model_load_ms)),
-        decode_ms: computeSummaryStats(ok.map((t) => t.measurements_ms.decode_ms)),
-        worker_total_ms: computeSummaryStats(ok.map((t) => t.measurements_ms.worker_total_ms)),
-        fresh_process_wall_ms: computeSummaryStats(ok.map((t) => t.measurements_ms.fresh_process_wall_ms)),
-        cpu_time_ms: computeSummaryStats(ok.map((t) => t.measurements_ms.cpu_time_ms)),
-        rtf: computeSummaryStats(ok.map((t) => t.metrics.rtf)),
-        decode_rtf: computeSummaryStats(ok.map((t) => t.metrics.decode_rtf)),
-        realtime_x: computeSummaryStats(ok.map((t) => t.metrics.realtime_x)),
-        peak_rss_bytes: computeSummaryStats(ok.map((t) => t.resources.peak_rss_bytes)),
-        peak_vram_mib: computeSummaryStats(ok.map((t) => t.resources.peak_vram_mib)),
-        delta_vram_mib: computeSummaryStats(ok.map((t) => t.resources.delta_vram_mib)),
-      };
-    }
-  }
-  return grouped;
-}
-
 async function main() {
   const options = parseCliArgs(process.argv.slice(2));
   if (options.help) {
@@ -1892,24 +1618,18 @@ async function main() {
       'Options:',
       '  --output-dir <path>      Required output/staging directory OUTSIDE git repo root',
       '  --trials <n>             Number of trials per measurement cell (default: 3)',
-      '  --suite <name>           all | fixtures | cold-start | e2e | whisper (default: all)',
+      '  --suite <name>           all | fixtures | cold-start | e2e (default: all)',
       '  --timeout-ms <n>         Per-trial timeout in ms (default: 1200000)',
       '  --app-path <path>        Packaged Electron executable path',
       '  --python-exe <path>      Packaged Python 3 executable path',
       '  --backend-dir <path>     Packaged backend directory',
       '  --ffmpeg <path>          Bundled ffmpeg executable path',
       '  --source-wav <path>      Source WAV fixture used to loop 5m/15m fixtures',
-      '  --hf-source <path>       Read-only Whisper small HF cache directory',
-      '  --mlx-source <path>      Read-only MLX Whisper small cache directory (macOS)',
       '  --cuda-wheelhouse <path> Read-only CUDA 12 wheelhouse directory',
       '  --modes <list>           Comma-separated subset of cpu,cuda,mps (default: all for the platform)',
       '  --keep-trials            Keep E2E trial directories and app stdout/stderr for diagnosis',
     ].join('\n'));
     return 0;
-  }
-
-  if (options.suite === 'whisper') {
-    throw new Error('The Whisper suite was removed with Whisper in H-3; its worker no longer exists.');
   }
 
   options.outputDir = validateOutputDirOutsideRepo(options.outputDir);
@@ -1929,21 +1649,12 @@ async function main() {
     return 0;
   }
 
-  let stagedHfModel = null;
-  let stagedMlxModel = null;
+  const stagedHfModel = null;
+  const stagedMlxModel = null;
   let stagedCuda = null;
-  if (options.suite === 'all' || options.suite === 'e2e' || options.suite === 'whisper') {
-    if (process.platform === 'darwin') {
-      console.error('[baseline] Staging read-only MLX Whisper small cache...');
-      stagedMlxModel = stageReadOnlyMlxModel(options.outputDir, options.mlxSource);
-    } else {
-      console.error('[baseline] Staging read-only Whisper small HF cache...');
-      stagedHfModel = stageReadOnlyHfModel(options.outputDir, options.hfSource);
-      if (!options.modes || options.modes.includes('cuda')) {
-        console.error('[baseline] Staging and verifying Linux CUDA 12 runtime...');
-        stagedCuda = await stageVerifiedLinuxCuda12(options.outputDir, options.cudaWheelhouse, options.pythonExe);
-      }
-    }
+  if ((options.suite === 'all' || options.suite === 'e2e') && process.platform !== 'darwin' && (!options.modes || options.modes.includes('cuda'))) {
+    console.error('[baseline] Staging and verifying Linux CUDA 12 runtime...');
+    stagedCuda = await stageVerifiedLinuxCuda12(options.outputDir, options.cudaWheelhouse, options.pythonExe);
   }
 
   const platformModes = process.platform === 'darwin' ? ['mps'] : ['cpu', 'cuda'];
@@ -1970,46 +1681,11 @@ async function main() {
     }
   }
 
-  const whisperTrials = [];
-  // Whisper left in H-3: 'all' no longer runs the Whisper worker suite.
-  if (options.suite === 'whisper' && fs.existsSync(DEFAULT_WORKER_SCRIPT)) {
-    for (const fixtureId of ['5m', '15m']) {
-      for (const mode of modes) {
-        for (let i = 0; i < options.trials; i += 1) {
-          console.error(`[baseline] Whisper small (${fixtureId}, ${mode}) trial ${i + 1}/${options.trials}...`);
-          whisperTrials.push(await runWhisperWorkerTrial(
-            i,
-            fixtureManifest.fixtures[fixtureId],
-            mode,
-            options,
-            stagedHfModel,
-            stagedCuda,
-            stagedMlxModel,
-          ));
-        }
-      }
-    }
-  }
-
-  const stagedModelReport = stagedHfModel
-    ? {
-      folder: stagedHfModel.modelFolderName,
-      snapshot_revision: stagedHfModel.snapshotRevision,
-      files: stagedHfModel.modelFiles,
-    }
-    : (stagedMlxModel
-      ? {
-        folder: stagedMlxModel.modelFolderName,
-        files: stagedMlxModel.modelFiles,
-      }
-      : UNAVAILABLE);
-
   const report = {
     report_version: 1,
     generated_at_iso: new Date().toISOString(),
     host,
     fixtures: fixtureManifest || UNAVAILABLE,
-    staged_model: stagedModelReport,
     staged_cuda: stagedCuda ? {
       wheels: stagedCuda.wheels,
       verified_library_count: stagedCuda.verifiedLibraryCount,
@@ -2017,12 +1693,10 @@ async function main() {
     trials: {
       cold_start: coldStartTrials,
       e2e_ttft: e2eTrials,
-      whisper_worker: whisperTrials,
     },
     summaries: {
       cold_start: summarizeColdStart(coldStartTrials),
       e2e_ttft: summarizeE2e(e2eTrials),
-      whisper_worker: summarizeWhisper(whisperTrials),
     },
   };
 
@@ -2053,12 +1727,10 @@ module.exports = {
   parseNvidiaSmiMemoryMiB,
   parseCliArgs,
   classifyProcRole,
-  stageReadOnlyMlxModel,
   createIsolatedTrialWorkspace,
   collectHostSnapshot,
   summarizeColdStart,
   summarizeE2e,
-  summarizeWhisper,
   benchWaitForQueueReady,
   benchWaitForElement,
   summarizePythonCmdline,

@@ -199,7 +199,6 @@ test('admitted Linux CUDA builds a contained managed loader environment and igno
       getActivePythonVersion: async () => ({ parsed: { version: '3.13.18' } }),
       terminateProcessBestEffort: () => {},
       assertTrustedRendererSender: () => {},
-      getDiarizationDependencySitePackagesPath: () => null,
       isLinuxCudaProfileEnabled: () => true,
     });
     const env = service.buildCudaRuntimeEnv({ LD_LIBRARY_PATH: '/tmp/hostile:/lib' });
@@ -233,7 +232,6 @@ test('Linux CUDA loader env clears inherited LD_LIBRARY_PATH when no managed run
       getActivePythonVersion: async () => ({ parsed: { version: '3.13.18' } }),
       terminateProcessBestEffort: () => {},
       assertTrustedRendererSender: () => {},
-      getDiarizationDependencySitePackagesPath: () => null,
       isLinuxCudaProfileEnabled: () => true,
     });
     const env = service.buildCudaRuntimeEnv({ LD_LIBRARY_PATH: '/tmp/hostile:/lib', OTHER: 'keep' });
@@ -311,8 +309,7 @@ test('Linux GPU IPC fails closed before Python probing or GPU runtime queue admi
         },
         terminateProcessBestEffort: () => {},
         assertTrustedRendererSender: () => {},
-        getDiarizationDependencySitePackagesPath: () => null,
-        enqueueGpuResourceAction: async (action) => {
+          enqueueGpuResourceAction: async (action) => {
           gpuQueueAdmissions += 1;
           return action();
         },

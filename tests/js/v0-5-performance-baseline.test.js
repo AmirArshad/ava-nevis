@@ -19,7 +19,6 @@ const {
   parseCliArgs,
   classifyProcRole,
   summarizeE2e,
-  summarizeWhisper,
   benchWaitForQueueReady,
   benchWaitForElement,
 } = require('../../scripts/benchmarks/v0_5_performance_baseline');
@@ -126,15 +125,13 @@ test('parseCliArgs validates flags, trial counts, suites, and required --output-
   const parsed = parseCliArgs([
     '--output-dir', '/tmp/avanevis-perf-test',
     '--trials', '3',
-    '--suite', 'whisper',
+    '--suite', 'e2e',
     '--timeout-ms', '60000',
-    '--mlx-source', '/tmp/custom-mlx/whisper-small-mlx',
   ]);
   assert.equal(parsed.outputDir, '/tmp/avanevis-perf-test');
   assert.equal(parsed.trials, 3);
-  assert.equal(parsed.suite, 'whisper');
+  assert.equal(parsed.suite, 'e2e');
   assert.equal(parsed.timeoutMs, 60000);
-  assert.equal(parsed.mlxSource, path.resolve('/tmp/custom-mlx/whisper-small-mlx'));
 
   const helpOnly = parseCliArgs(['--help']);
   assert.equal(helpOnly.help, true);
@@ -249,7 +246,7 @@ test('parsePsProcessTable parses macOS ps output, filters to rootPid tree, and c
     '  101   100  80000 /Applications/AvaNevis.app/Contents/Frameworks/AvaNevis Helper (Renderer).app/Contents/MacOS/AvaNevis Helper (Renderer) --type=renderer',
     '  102   100  45000 /Applications/AvaNevis.app/Contents/Frameworks/AvaNevis Helper (GPU).app/Contents/MacOS/AvaNevis Helper (GPU) --type=gpu-process',
     '  103   100  15000 /Applications/AvaNevis.app/Contents/Frameworks/AvaNevis Helper.app/Contents/MacOS/AvaNevis Helper --type=utility',
-    '  104   100 300000 /Applications/AvaNevis.app/Contents/Resources/python/bin/python3 -m transcription.mlx_whisper_transcriber',
+    '  104   100 300000 /Applications/AvaNevis.app/Contents/Resources/python/bin/python3 -m transcription.parakeet_transcriber',
     '  999     1 999999 /usr/sbin/unrelated-daemon --flag',
   ].join('\n');
 
@@ -265,7 +262,7 @@ test('parsePsProcessTable parses macOS ps output, filters to rootPid tree, and c
   assert.equal(tree.processes[0].vmHwmBytes, null);
 });
 
-test('summarizeE2e and summarizeWhisper aggregate mps trials and omit missing modes', () => {
+test('summarizeE2e aggregates mps trials and omits missing modes', () => {
   const e2eSummary = summarizeE2e([
     {
       mode: 'mps',
@@ -311,37 +308,6 @@ test('summarizeE2e and summarizeWhisper aggregate mps trials and omit missing mo
   assert.equal(e2eSummary.mps.trials, 2);
   assert.equal(e2eSummary.mps.time_to_queue_ready_ms.median, 600);
   assert.equal(e2eSummary.mps.peak_vram_mib, 'unavailable');
-
-  const whisperSummary = summarizeWhisper([
-    {
-      fixture_id: '5m',
-      mode: 'mps',
-      outcome: 'success',
-      measurements_ms: {
-        import_ms: 100,
-        model_load_ms: 200,
-        decode_ms: 3000,
-        worker_total_ms: 3300,
-        fresh_process_wall_ms: 3500,
-        cpu_time_ms: 1500,
-      },
-      metrics: {
-        rtf: 0.01,
-        decode_rtf: 0.009,
-        realtime_x: 100,
-      },
-      resources: {
-        peak_rss_bytes: 500000000,
-        peak_vram_mib: 'unavailable',
-        delta_vram_mib: 'unavailable',
-      },
-    },
-  ]);
-
-  assert.deepEqual(Object.keys(whisperSummary), ['5m_mps']);
-  assert.equal(whisperSummary['5m_mps'].trials, 1);
-  assert.equal(whisperSummary['5m_mps'].decode_ms.median, 3000);
-  assert.equal(whisperSummary['5m_mps'].peak_rss_bytes.median, 500000000);
 });
 
 test('summary-process-slot strictly enforces single-model-at-a-time invariant', async () => {

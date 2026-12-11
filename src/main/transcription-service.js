@@ -111,7 +111,6 @@ const {
  * @param {Function} deps.spawnTrackedPython
  * @param {Function} deps.getBackendModuleArgs
  * @param {Function} deps.enqueueAiComputeAction
- * @param {Function} deps.resolveCudaStatusForTranscription
  * @param {Function} [deps.resolveSummaryCudaStatus] Linux nvidia-smi driver/GPU probe (H-6); gates Linux Speaker ID since H-7
  * @param {Function} deps.buildCudaRuntimeEnv
  * @param {Function} deps.getAiAddonRuntimeOptions
@@ -149,7 +148,6 @@ function createTranscriptionService(deps) {
     createAbortableComputeAction = ({ action }) => enqueueAiComputeAction(action),
     hasPendingAiComputeWork = () => false,
     getCachedCudaStatus,
-    resolveCudaStatusForTranscription = null,
     resolveSummaryCudaStatus = null,
     buildCudaRuntimeEnv,
     getAiAddonRuntimeOptions,

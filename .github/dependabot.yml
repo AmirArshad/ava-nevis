@@ -29,8 +29,6 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     ignore:
-      - dependency-name: librosa
-        versions: [">=1"]
       - dependency-name: "pyobjc*"
         update-types:
           - version-update:semver-major

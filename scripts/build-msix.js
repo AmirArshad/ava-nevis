@@ -151,13 +151,10 @@ const UNQUALIFIED_ASSET_CONFLICTS = Object.freeze([
   'SplashScreen.png',
 ]);
 
-// PyPI ctranslate2 wheels include NVIDIA's cudnn64_9.dll dispatcher. Direct NSIS
-// retains it for managed CUDA, whereas Store MSIX prunes it inside the packed
-// output so Store packages ship zero NVIDIA redistributables and rely on
-// user-installed system cuDNN 9.
-const MSIX_PRUNED_PREPARED_RESOURCES = Object.freeze([
-  'python/Lib/site-packages/ctranslate2/cudnn64_9.dll',
-]);
+// Prepared-resource paths pruned inside Store MSIX output before the zero-NVIDIA
+// scan. Empty since ctranslate2 (and its bundled cudnn64_9.dll) left with Whisper
+// in H-3; any cudnn64_9.dll now fails closed under FORBIDDEN_NVIDIA_NAME_PATTERNS.
+const MSIX_PRUNED_PREPARED_RESOURCES = Object.freeze([]);
 
 // First-party files whose names look like NVIDIA payloads, allowed strictly at
 // their exact packed path and only when their SHA-256 matches the repository

@@ -83,10 +83,6 @@ function createService(overrides = {}) {
     getCachedCudaStatus: () => ({ available: false }),
     buildCudaRuntimeEnv: (env) => env || {},
     getAiAddonRuntimeOptions: () => ({}),
-    getDiarizationDependencyEnv: () => ({ PYTHONPATH: '/tmp/pyannote-site' }),
-    getDiarizationCacheEnv: () => ({ HF_HOME: '/tmp/should-not-leak-to-speakrs' }),
-    getDiarizationDependencySitePackagesPath: () => null,
-    requireAllowedModelSize: (value) => value || 'small',
     collectPythonProcessOutput: () => ({
       getStdout: () => '',
       getStderr: () => '',
@@ -361,13 +357,6 @@ test('diarize-transcript Speakrs production spawn receives engine argv and isola
         return { ...(extra || {}), PATH: extra.PATH || process.env.PATH || 'C:\\Windows\\System32' };
       },
       getAiAddonRuntimeOptions: (extra = {}) => ({ userDataDir, ...extra }),
-      getDiarizationDependencyEnv: () => ({ PYTHONPATH: '/tmp/pyannote-site' }),
-      getDiarizationCacheEnv: () => ({
-        HF_HOME: '/tmp/should-not-leak-to-speakrs',
-        HF_HUB_CACHE: '/tmp/should-not-leak-to-speakrs/hub',
-      }),
-      getDiarizationDependencySitePackagesPath: () => '/tmp/pyannote-site',
-      requireAllowedModelSize: (value) => value || 'small',
       collectPythonProcessOutput: () => ({
         getStdout: () => '',
         getStderr: () => '',
@@ -577,10 +566,6 @@ test('packaged missing Speakrs CLI diarize-transcript handler returns reinstall 
       getCachedCudaStatus: () => ({ available: false }),
       buildCudaRuntimeEnv: (extra = {}) => extra || {},
       getAiAddonRuntimeOptions: () => ({ userDataDir: recordingsDir }),
-      getDiarizationDependencyEnv: () => ({}),
-      getDiarizationCacheEnv: () => ({}),
-      getDiarizationDependencySitePackagesPath: () => null,
-      requireAllowedModelSize: (value) => value || 'small',
       collectPythonProcessOutput: () => ({
         getStdout: () => '',
         getStderr: () => '',

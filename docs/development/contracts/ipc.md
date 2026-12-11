@@ -147,4 +147,4 @@ Startup and Settings share an in-flight Windows Store CUDA scan. A failed scan r
 
 ### Facades whose export shape is pinned
 
-`src/main-process-helpers.js` (re-exports `src/main-process/`) and `src/ai-addon-setup.js` (re-exports `src/ai-addon/`, with Pyannote dependency/pip/compiler/token helpers removed) have characterization tests over their `module.exports` key sets. Keep the updated key sets stable, plus the `AI_ADDON_PROGRESS_CHANNEL` / `AI_ADDON_CANCEL_CODE` string values.
+`src/main-process-helpers.js` (re-exports `src/main-process/`, with retired managed-CUDA install/ensure helpers removed and `getSupportedManagedCudaProfileIds` / `getManagedCudaPackages` renamed in H-14) and `src/ai-addon-setup.js` (re-exports `src/ai-addon/`, with Pyannote dependency/pip/compiler/token helpers removed) have characterization tests over their `module.exports` key sets. Keep the updated key sets stable, plus the `AI_ADDON_PROGRESS_CHANNEL` / `AI_ADDON_CANCEL_CODE` string values.

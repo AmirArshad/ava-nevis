@@ -130,7 +130,6 @@ test('enrichCheckCudaStatus caches active Python version after first success', a
     },
     terminateProcessBestEffort: () => {},
     assertTrustedRendererSender: () => {},
-    getDiarizationDependencySitePackagesPath: () => null,
   });
 
   const first = await service.enrichCheckCudaStatus({
@@ -169,7 +168,6 @@ test('invalidateCachedCudaStatus clears TTL cache used by getCachedCudaStatus', 
     getActivePythonVersion: async () => ({ output: 'Python 3.13.18', parsed: { version: '3.13.18' } }),
     terminateProcessBestEffort: () => {},
     assertTrustedRendererSender: () => {},
-    getDiarizationDependencySitePackagesPath: () => null,
   });
 
   service.updateCachedCudaStatus({

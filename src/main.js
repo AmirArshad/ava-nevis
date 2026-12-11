@@ -1044,7 +1044,6 @@ transcriptionService = createTranscriptionService({
   createAbortableComputeAction: createGpuExclusiveAbortableComputeAction,
   hasPendingAiComputeWork: () => aiComputeActionQueue.hasPendingWork(),
   getCachedCudaStatus,
-  resolveCudaStatusForTranscription,
   resolveSummaryCudaStatus,
   buildCudaRuntimeEnv,
   getAiAddonRuntimeOptions,

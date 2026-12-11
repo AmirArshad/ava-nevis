@@ -25,8 +25,8 @@ const { Worker } = require('node:worker_threads');
 const {
   isSupportedCudaInstallPythonVersion,
   getCudaRuntimeProfiles,
-  getSupportedTranscriptionCudaProfileIds,
-  getTranscriptionCudaPackages,
+  getSupportedManagedCudaProfileIds,
+  getManagedCudaPackages,
   GPU_RUNTIME_ACTION_TIMEOUT_MS,
   AI_COMPUTE_TIMEOUT_MS,
   runWallClockComputeAction,
@@ -651,8 +651,8 @@ function createGpuRuntimeService(deps) {
     };
   }
 
-  function getDefaultTranscriptionCudaPackages() {
-    return getTranscriptionCudaPackages();
+  function getDefaultManagedCudaPackages() {
+    return getManagedCudaPackages();
   }
 
   async function runGpuRuntimeAction(actionFn) {
@@ -850,7 +850,7 @@ function createGpuRuntimeService(deps) {
       return attachManagedRuntimePresence({
         ...parsedStatus,
         version: null,
-        packages: getDefaultTranscriptionCudaPackages(),
+        packages: getDefaultManagedCudaPackages(),
         pythonVersion: pythonVersion.parsed ? pythonVersion.parsed.version : pythonVersion.output,
         pythonSupportedForInstall: isSupportedCudaInstallPythonVersion(pythonVersion.parsed),
         pythonExecutable: pythonConfig.pythonExe,
@@ -859,7 +859,7 @@ function createGpuRuntimeService(deps) {
       return attachManagedRuntimePresence({
         ...parsedStatus,
         version: null,
-        packages: getDefaultTranscriptionCudaPackages(),
+        packages: getDefaultManagedCudaPackages(),
         pythonVersion: null,
         pythonSupportedForInstall: false,
         pythonExecutable: pythonConfig.pythonExe,
@@ -899,9 +899,9 @@ function createGpuRuntimeService(deps) {
           missingLibraries: integrity.missingLibraries || [],
           runtime: 'cuda',
           statusCode: integrity.statusCode,
-          supportedProfiles: getSupportedTranscriptionCudaProfileIds(),
+          supportedProfiles: getSupportedManagedCudaProfileIds(),
           unsupportedDetectedProfiles: [],
-          recommendedInstallProfile: getSupportedTranscriptionCudaProfileIds()[0] || 'cuda12',
+          recommendedInstallProfile: getSupportedManagedCudaProfileIds()[0] || 'cuda12',
           error: integrity.error,
         });
         updateCachedCudaStatus(status);
@@ -923,7 +923,7 @@ function createGpuRuntimeService(deps) {
       let supportedProfileIds = [];
       try {
         const knownProfiles = getCudaRuntimeProfiles();
-        supportedProfileIds = getSupportedTranscriptionCudaProfileIds();
+        supportedProfileIds = getSupportedManagedCudaProfileIds();
         const supportedProfiles = knownProfiles.filter((profile) => supportedProfileIds.includes(profile.id));
         const unsupportedProfiles = knownProfiles.filter((profile) => !supportedProfileIds.includes(profile.id));
         linuxCatalog = process.platform === 'linux' ? getLinuxCudaCatalog() : null;
@@ -1041,9 +1041,9 @@ function createGpuRuntimeService(deps) {
             missingLibraries: [],
             runtime: 'cuda',
             statusCode: 'probeDeferredDuringGpuAction',
-            supportedProfiles: getSupportedTranscriptionCudaProfileIds(),
+            supportedProfiles: getSupportedManagedCudaProfileIds(),
             unsupportedDetectedProfiles: [],
-            recommendedInstallProfile: getSupportedTranscriptionCudaProfileIds()[0] || 'cuda12',
+            recommendedInstallProfile: getSupportedManagedCudaProfileIds()[0] || 'cuda12',
             error: 'CUDA status check is deferred while a GPU runtime install or repair is in progress.',
             probeDeferredDuringGpuAction: true,
           });
@@ -1067,9 +1067,9 @@ function createGpuRuntimeService(deps) {
           missingLibraries: [],
           runtime: 'cuda',
           statusCode: 'probeError',
-          supportedProfiles: getSupportedTranscriptionCudaProfileIds(),
+          supportedProfiles: getSupportedManagedCudaProfileIds(),
           unsupportedDetectedProfiles: [],
-          recommendedInstallProfile: getSupportedTranscriptionCudaProfileIds()[0] || 'cuda12',
+          recommendedInstallProfile: getSupportedManagedCudaProfileIds()[0] || 'cuda12',
           error: String(error && error.message ? error.message : error),
         });
       }
@@ -1149,7 +1149,7 @@ function createGpuRuntimeService(deps) {
     resolveSummaryCudaStatus,
     getCachedSummaryCudaStatus,
     buildCudaRuntimeEnv,
-    getDefaultTranscriptionCudaPackages,
+    getDefaultManagedCudaPackages,
     runGpuRuntimeAction,
     hasInFlightGpuRuntimeAction,
     waitForGpuRuntimeIdle,

@@ -316,10 +316,6 @@ test('failed request persistence does not enqueue, delete audio, or leave a resu
     getCachedCudaStatus: () => ({ available: false }),
     buildCudaRuntimeEnv: (env) => env || {},
     getAiAddonRuntimeOptions: () => ({}),
-    getDiarizationDependencyEnv: () => ({}),
-    getDiarizationCacheEnv: () => ({}),
-    getDiarizationDependencySitePackagesPath: () => null,
-    requireAllowedModelSize: (value) => value || 'small',
     collectPythonProcessOutput: () => ({
       getStdout: () => '',
       getStderr: () => '',
@@ -403,10 +399,6 @@ for (const [label, gpuReady] of [['the CPU base adapter when no GPU runtime is r
     getCachedCudaStatus: () => ({ available: false }),
     buildCudaRuntimeEnv: (env) => env || {},
     getAiAddonRuntimeOptions: () => ({}),
-    getDiarizationDependencyEnv: () => ({}),
-    getDiarizationCacheEnv: () => ({}),
-    getDiarizationDependencySitePackagesPath: () => null,
-    requireAllowedModelSize: (value) => value || 'small',
     collectPythonProcessOutput: () => ({
       getStdout: () => '',
       getStderr: () => '',
@@ -481,10 +473,6 @@ test('finalize uses the captured request and ignores a renderer attempt id', asy
     getCachedCudaStatus: () => ({ available: false }),
     buildCudaRuntimeEnv: (env) => env || {},
     getAiAddonRuntimeOptions: () => ({}),
-    getDiarizationDependencyEnv: () => ({}),
-    getDiarizationCacheEnv: () => ({}),
-    getDiarizationDependencySitePackagesPath: () => null,
-    requireAllowedModelSize: (value) => value || 'small',
     collectPythonProcessOutput: () => ({
       getStdout: () => '',
       getStderr: () => '',

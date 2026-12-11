@@ -24,8 +24,8 @@ const CUDA_RUNTIME_PROFILES = Object.freeze({
     expectedSharedLibraryPrefixes: Object.freeze(['libcublas.so.13', 'libcublaslt.so.13']),
   }),
 });
-const SUPPORTED_TRANSCRIPTION_CUDA_PROFILE_IDS = Object.freeze(['cuda12']);
-const DEFAULT_TRANSCRIPTION_CUDA_PROFILE_ID = SUPPORTED_TRANSCRIPTION_CUDA_PROFILE_IDS[0];
+const SUPPORTED_MANAGED_CUDA_PROFILE_IDS = Object.freeze(['cuda12']);
+const DEFAULT_MANAGED_CUDA_PROFILE_ID = SUPPORTED_MANAGED_CUDA_PROFILE_IDS[0];
 const GPU_RUNTIME_ACTION_TIMEOUT_MS = 60 * 60 * 1000;
 function parsePythonVersion(output) {
   const match = String(output || '').match(/Python\s+(\d+)\.(\d+)\.(\d+)/i);
@@ -70,15 +70,6 @@ function buildUnsupportedPlatformCudaStatus(platform = process.platform) {
   };
 }
 
-function buildUnsupportedCudaPythonMessage(versionOutput) {
-  const versionInfo = parsePythonVersion(versionOutput);
-  const version = versionInfo ? versionInfo.version : String(versionOutput || '').trim() || 'unknown';
-  return [
-    `GPU acceleration setup requires AvaNevis' supported Python 3.13 runtime, but the current runtime is Python ${version}.`,
-    'Start dev mode from a Python 3.13 virtual environment, set AVANEVIS_PYTHON to a Python 3.13 executable, or install Python 3.13 so the Windows py launcher can resolve py -3.13.',
-  ].join(' ');
-}
-
 function getManagedLinuxCudaRuntimeTarget(userDataPath = '') {
   const {
     isLinuxRuntimeAbsolutePath,
@@ -118,7 +109,7 @@ function buildManagedLinuxCudaLibraryPath(options = {}) {
   });
 }
 
-function getCudaRuntimeProfile(profileId = DEFAULT_TRANSCRIPTION_CUDA_PROFILE_ID) {
+function getCudaRuntimeProfile(profileId = DEFAULT_MANAGED_CUDA_PROFILE_ID) {
   return CUDA_RUNTIME_PROFILES[profileId] || null;
 }
 
@@ -126,11 +117,11 @@ function getCudaRuntimeProfiles() {
   return Object.values(CUDA_RUNTIME_PROFILES);
 }
 
-function getSupportedTranscriptionCudaProfileIds() {
-  return [...SUPPORTED_TRANSCRIPTION_CUDA_PROFILE_IDS];
+function getSupportedManagedCudaProfileIds() {
+  return [...SUPPORTED_MANAGED_CUDA_PROFILE_IDS];
 }
 
-function getRequiredCudaRuntimeLibraries(profileId = DEFAULT_TRANSCRIPTION_CUDA_PROFILE_ID, { platform = process.platform } = {}) {
+function getRequiredCudaRuntimeLibraries(profileId = DEFAULT_MANAGED_CUDA_PROFILE_ID, { platform = process.platform } = {}) {
   const profile = getCudaRuntimeProfile(profileId);
   if (!profile) return [];
   if (platform === 'linux') {
@@ -140,7 +131,7 @@ function getRequiredCudaRuntimeLibraries(profileId = DEFAULT_TRANSCRIPTION_CUDA_
   return [...profile.requiredDlls];
 }
 
-function getTranscriptionCudaPackages(profileId = DEFAULT_TRANSCRIPTION_CUDA_PROFILE_ID) {
+function getManagedCudaPackages(profileId = DEFAULT_MANAGED_CUDA_PROFILE_ID) {
   const profile = getCudaRuntimeProfile(profileId);
   return profile ? [...profile.pipPackages] : [];
 }
@@ -176,78 +167,13 @@ function resolveCudaInstalledProfile({ matchedProfile = '', installedProfile = '
   return unsupportedDetectedProfiles[0] || '';
 }
 
-function cudaStatusNeedsGpuRuntimeEnsure(status = {}) {
-  if (!status || status.installed) {
-    return false;
-  }
-  const statusCode = String(status.statusCode || '').trim();
-  if (statusCode === 'unsupportedPlatform' || statusCode === 'probeError' || statusCode === 'deviceUnavailable') {
-    return false;
-  }
-  return statusCode === 'missingLibraries'
-    || statusCode === 'unsupportedRuntimeMajor'
-    || statusCode === 'runtimeUnavailable'
-    || statusCode === 'runtimeIntegrityFailed';
-}
-
-function selectGpuInstallModeForCudaStatus(status = {}, { forceRepair = false } = {}) {
-  if (forceRepair) {
-    return 'repair';
-  }
-  const statusCode = String(status.statusCode || '').trim();
-  if (statusCode === 'unsupportedRuntimeMajor' || statusCode === 'missingLibraries' || statusCode === 'runtimeIntegrityFailed') {
-    return 'repair';
-  }
-  return 'install';
-}
-
-function getGpuRuntimeEnsurePlan(status = {}, { forceRepair = false, skipInstallIfReady = true } = {}) {
-  if (status && status.installed && skipInstallIfReady && !forceRepair) {
-    return {
-      action: 'none',
-      shouldInstall: false,
-      success: true,
-      message: 'CUDA runtime is already installed and loadable.',
-    };
-  }
-
-  if (status && status.installed) {
-    return {
-      action: 'repair',
-      shouldInstall: true,
-      success: false,
-      message: 'CUDA runtime is already loadable; forcing a repair reinstall.',
-    };
-  }
-
-  if (!cudaStatusNeedsGpuRuntimeEnsure(status)) {
-    return {
-      action: 'none',
-      shouldInstall: false,
-      success: false,
-      message: `GPU runtime is not ready (${status && status.statusCode ? status.statusCode : 'unknown'}).`,
-    };
-  }
-
-  const action = selectGpuInstallModeForCudaStatus(status, { forceRepair });
-  return {
-    action,
-    shouldInstall: true,
-    success: false,
-    message: action === 'repair'
-      ? 'GPU runtime requires a repair reinstall.'
-      : 'GPU runtime libraries need to be installed.',
-  };
-}
-
 module.exports = {
   CUDA_RUNTIME_PROFILES,
   getCudaRuntimeProfile,
   getCudaRuntimeProfiles,
-  getSupportedTranscriptionCudaProfileIds,
+  getSupportedManagedCudaProfileIds,
   getRequiredCudaRuntimeLibraries,
-  getTranscriptionCudaPackages,
-  buildUnsupportedCudaPythonMessage,
+  getManagedCudaPackages,
   buildUnsupportedPlatformCudaStatus,
   getUnsupportedPlatformCudaProbeError,
   getManagedLinuxCudaRuntimeTarget,
@@ -255,9 +181,6 @@ module.exports = {
   buildManagedLinuxCudaLibraryPath,
   classifyCudaProbeStatus,
   resolveCudaInstalledProfile,
-  cudaStatusNeedsGpuRuntimeEnsure,
-  selectGpuInstallModeForCudaStatus,
-  getGpuRuntimeEnsurePlan,
   isSupportedCudaInstallPythonVersion,
   parsePythonVersion,
   GPU_RUNTIME_ACTION_TIMEOUT_MS,

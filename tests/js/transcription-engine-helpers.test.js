@@ -26,7 +26,6 @@ test('legacy preferences migrate once with Parakeet active and Whisper fields ke
     whisper: { language: 'de', modelSize: 'medium' },
   });
   assert.equal(result.shouldPersist, true);
-  assert.equal(result.requiresChoice, false);
   const reloaded = normalizeTranscriptionEnginePreferences(result.preferences);
   assert.equal(reloaded.shouldPersist, false);
   assert.deepEqual(reloaded.preferences, result.preferences);
@@ -489,6 +488,5 @@ test('normalizeTranscriptionEnginePreferences preserves legacy whisper modelSize
     whisper: { language: 'en', modelSize: 'large-v3' },
   });
   assert.equal(normalized.preferences.whisper.modelSize, 'large-v3');
-  assert.equal(normalized.whisperMigrated, false);
   assert.equal(normalized.shouldPersist, false);
 });

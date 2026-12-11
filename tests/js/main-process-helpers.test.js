@@ -21,14 +21,10 @@ const {
   buildClearedHuggingFaceTokenEnv,
   buildPythonModuleArgs,
   getCudaRuntimeProfiles,
-  getSupportedTranscriptionCudaProfileIds,
-  getTranscriptionCudaPackages,
-  buildUnsupportedCudaPythonMessage,
+  getSupportedManagedCudaProfileIds,
+  getManagedCudaPackages,
   classifyCudaProbeStatus,
   resolveCudaInstalledProfile,
-  cudaStatusNeedsGpuRuntimeEnsure,
-  selectGpuInstallModeForCudaStatus,
-  getGpuRuntimeEnsurePlan,
   classifyRecorderStdoutChunk,
   getQuitInterceptState,
   getRecorderCloseAction,
@@ -981,10 +977,6 @@ test('parsePythonVersion supports CUDA installer runtime checks', () => {
   assert.equal(parsePythonVersion('not python'), null);
   assert.equal(isSupportedCudaInstallPythonVersion(parsePythonVersion('Python 3.13.18')), true);
   assert.equal(isSupportedCudaInstallPythonVersion(parsePythonVersion('Python 3.11.9')), false);
-  assert.match(
-    buildUnsupportedCudaPythonMessage('Python 3.11.9'),
-    /requires AvaNevis' supported Python 3\.13 runtime/,
-  );
 });
 
 
@@ -1037,7 +1029,7 @@ test('managed Linux CUDA library paths reject untrusted directories and ignore i
 
 test('CUDA runtime profiles expose supported baseline and optional newer runtimes', () => {
   const profiles = getCudaRuntimeProfiles();
-  const supportedIds = getSupportedTranscriptionCudaProfileIds();
+  const supportedIds = getSupportedManagedCudaProfileIds();
   assert.ok(profiles.some((profile) => profile.id === 'cuda12' && profile.supported === true));
   assert.ok(profiles.some((profile) => profile.id === 'cuda13' && profile.supported === false));
   assert.deepEqual(supportedIds, ['cuda12']);
@@ -1045,7 +1037,7 @@ test('CUDA runtime profiles expose supported baseline and optional newer runtime
     getRequiredCudaRuntimeLibraries('cuda12', { platform: 'linux' }),
     ['libcublas.so.12', 'libcublasLt.so.12', 'libcudnn.so.9'],
   );
-  assert.deepEqual(getTranscriptionCudaPackages(), ['nvidia-cublas-cu12', 'nvidia-cudnn-cu12']);
+  assert.deepEqual(getManagedCudaPackages(), ['nvidia-cublas-cu12', 'nvidia-cudnn-cu12']);
   const cuda13Profile = profiles.find((profile) => profile.id === 'cuda13');
   assert.equal(cuda13Profile.expectedDllPrefixes.includes('cudnn64_9'), false);
 });
@@ -1075,107 +1067,6 @@ test('classifyCudaProbeStatus classifies probe outcomes deterministically', () =
     missingLibraries: [],
     unsupportedDetectedProfiles: [],
   }), 'deviceUnavailable');
-});
-
-test('cudaStatusNeedsGpuRuntimeEnsure only targets recoverable runtime states', () => {
-  assert.equal(cudaStatusNeedsGpuRuntimeEnsure({ installed: true, statusCode: 'ready' }), false);
-  assert.equal(cudaStatusNeedsGpuRuntimeEnsure({
-    installed: false,
-    statusCode: 'missingLibraries',
-    deviceAvailable: true,
-  }), true);
-  assert.equal(cudaStatusNeedsGpuRuntimeEnsure({
-    installed: false,
-    statusCode: 'unsupportedRuntimeMajor',
-    deviceAvailable: true,
-  }), true);
-  assert.equal(cudaStatusNeedsGpuRuntimeEnsure({
-    installed: false,
-    statusCode: 'deviceUnavailable',
-    deviceAvailable: false,
-  }), false);
-  assert.equal(cudaStatusNeedsGpuRuntimeEnsure({
-    installed: false,
-    statusCode: 'runtimeIntegrityFailed',
-  }), true);
-});
-
-test('selectGpuInstallModeForCudaStatus prefers repair for drifted runtimes', () => {
-  assert.equal(selectGpuInstallModeForCudaStatus({
-    statusCode: 'unsupportedRuntimeMajor',
-  }), 'repair');
-  assert.equal(selectGpuInstallModeForCudaStatus({
-    statusCode: 'missingLibraries',
-  }), 'repair');
-  assert.equal(selectGpuInstallModeForCudaStatus({
-    statusCode: 'runtimeIntegrityFailed',
-  }), 'repair');
-  assert.equal(selectGpuInstallModeForCudaStatus({
-    statusCode: 'runtimeUnavailable',
-  }, { forceRepair: true }), 'repair');
-  assert.equal(selectGpuInstallModeForCudaStatus({
-    statusCode: 'runtimeUnavailable',
-  }), 'install');
-});
-
-test('getGpuRuntimeEnsurePlan honors ready-skip and forced repair semantics', () => {
-  assert.deepEqual(getGpuRuntimeEnsurePlan({
-    installed: true,
-    statusCode: 'ready',
-  }), {
-    action: 'none',
-    shouldInstall: false,
-    success: true,
-    message: 'CUDA runtime is already installed and loadable.',
-  });
-  assert.deepEqual(getGpuRuntimeEnsurePlan({
-    installed: true,
-    statusCode: 'ready',
-  }, { forceRepair: true }), {
-    action: 'repair',
-    shouldInstall: true,
-    success: false,
-    message: 'CUDA runtime is already loadable; forcing a repair reinstall.',
-  });
-  assert.deepEqual(getGpuRuntimeEnsurePlan({
-    installed: true,
-    statusCode: 'ready',
-  }, { skipInstallIfReady: false }), {
-    action: 'repair',
-    shouldInstall: true,
-    success: false,
-    message: 'CUDA runtime is already loadable; forcing a repair reinstall.',
-  });
-});
-
-test('getGpuRuntimeEnsurePlan selects install or repair for recoverable runtime states', () => {
-  assert.deepEqual(getGpuRuntimeEnsurePlan({
-    installed: false,
-    statusCode: 'unsupportedRuntimeMajor',
-  }), {
-    action: 'repair',
-    shouldInstall: true,
-    success: false,
-    message: 'GPU runtime requires a repair reinstall.',
-  });
-  assert.deepEqual(getGpuRuntimeEnsurePlan({
-    installed: false,
-    statusCode: 'runtimeUnavailable',
-  }), {
-    action: 'install',
-    shouldInstall: true,
-    success: false,
-    message: 'GPU runtime libraries need to be installed.',
-  });
-  assert.deepEqual(getGpuRuntimeEnsurePlan({
-    installed: false,
-    statusCode: 'deviceUnavailable',
-  }), {
-    action: 'none',
-    shouldInstall: false,
-    success: false,
-    message: 'GPU runtime is not ready (deviceUnavailable).',
-  });
 });
 
 test('resolveCudaInstalledProfile prefers matched supported profile', () => {

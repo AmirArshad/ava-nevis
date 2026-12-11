@@ -178,7 +178,6 @@ function createLinuxGpuService(overrides = {}) {
     }),
     terminateProcessBestEffort: () => {},
     assertTrustedRendererSender: () => {},
-    getDiarizationDependencySitePackagesPath: () => null,
     enqueueGpuResourceAction: async (action) => action(),
     isLinuxCudaProfileEnabled: () => true,
     getLinuxCudaCatalog: () => catalog,

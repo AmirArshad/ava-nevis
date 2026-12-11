@@ -208,7 +208,7 @@ function clearTranscriptionJobDeleteTombstone(state, meetingId, expectedGenerati
 }
 
 /**
- * Head-of-queue / mid-job gate: skip Whisper when quit, user cancel, or delete tombstone.
+ * Head-of-queue / mid-job gate: skip transcription when quit, user cancel, or delete tombstone.
  */
 function shouldSkipJobAtHead({
   isQuitCommitted = false,
@@ -226,7 +226,7 @@ function isTranscriptionJobBlocked(state, meetingId, { isQuitCommitted = false }
 }
 
 /**
- * Delete/cancel of meeting B must not terminate meeting A's active Whisper child.
+ * Delete/cancel of meeting B must not terminate meeting A's active transcription child.
  * Only the meeting that currently owns activeMeetingId may kill wall-clock jobs.
  */
 function shouldTerminateComputeJobsForMeeting({ activeMeetingId, targetMeetingId } = {}) {

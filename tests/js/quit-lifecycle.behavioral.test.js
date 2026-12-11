@@ -1154,7 +1154,6 @@ test('F8: GPU repair-recommended marker persists and is consumed once', () => {
     getActivePythonVersion: async () => ({ parsed: { version: '3.13.18' }, output: '3.13.18' }),
     terminateProcessBestEffort() {},
     assertTrustedRendererSender() {},
-    getDiarizationDependencySitePackagesPath: () => null,
   });
 
   service.markGpuRepairRecommendedAfterQuitKill('interrupted by quit');

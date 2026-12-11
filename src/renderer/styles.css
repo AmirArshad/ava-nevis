@@ -3386,7 +3386,7 @@ footer {
   margin: 7px 0 0;
 }
 
-.whisper-retry-error {
+.modal-inline-error {
   margin: 10px 0 0;
   color: var(--crimson);
   font-size: 12px;

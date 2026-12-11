@@ -61,11 +61,11 @@ class TranscriptionFormattingTests(unittest.TestCase):
             language_label="English",
             duration=65,
             segments=[{"start": 0, "end": 5, "speaker": "Speaker 1", "text": "Hello"}],
-            engine_label="Diarization-guided Whisper",
+            engine_label="Diarization-guided Parakeet v3",
             include_speakers=True,
             dated_at=datetime(2026, 7, 9, 12, 0, 0),
         )
-        self.assertIn("**Transcribed with:** Diarization-guided Whisper", markdown)
+        self.assertIn("**Transcribed with:** Diarization-guided Parakeet v3", markdown)
         self.assertIn("**[00:00 - 00:05]** **Speaker 1:**", markdown)
         self.assertIn("Hello", markdown)
 

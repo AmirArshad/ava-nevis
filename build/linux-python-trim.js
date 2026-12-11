@@ -16,7 +16,7 @@
  * .pyc files and owns the shipped-bytecode verification (L-2b).
  *
  * Kept deliberately (not provably dead, or gated by Decision E1): numpy/testing,
- * unittest, pydoc.py, curses, lib/python3.13/config-*, av.libs, onnxruntime
+ * unittest, pydoc.py, curses, lib/python3.13/config-*, onnxruntime
  * transformers/quantization/tools, and every console-script entry point.
  */
 

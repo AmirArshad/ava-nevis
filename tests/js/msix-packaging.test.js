@@ -622,13 +622,17 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
     assert.equal(inspectPackagedSpeakrsLayout({ platform: 'win32', resourcesPath }).ok, true);
 
     // ctranslate2/cudnn64_9.dll is pruned inside the packed Store output so
-    // direct NSIS keeps build/resources intact while Store ships zero NVIDIA DLLs.
+    // ctranslate2 left with Whisper in H-3; no prepared resource path is pruned
+    // or exempted from the zero-NVIDIA scan, so any cudnn64_9.dll fails closed.
+    assert.deepEqual(MSIX_PRUNED_PREPARED_RESOURCES, []);
     const ctranslateCudnn = path.join(resourcesPath, 'python', 'Lib', 'site-packages', 'ctranslate2', 'cudnn64_9.dll');
     fs.mkdirSync(path.dirname(ctranslateCudnn), { recursive: true });
     fs.writeFileSync(ctranslateCudnn, Buffer.from('nvidia-cudnn-shim'));
-    await hook({ electronPlatformName: 'win32', appOutDir: tempDir });
-    assert.equal(fs.existsSync(ctranslateCudnn), false);
-    assert.deepEqual(MSIX_PRUNED_PREPARED_RESOURCES, ['python/Lib/site-packages/ctranslate2/cudnn64_9.dll']);
+    await assert.rejects(
+      () => hook({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' },
+    );
+    fs.rmSync(path.join(resourcesPath, 'python', 'Lib', 'site-packages', 'ctranslate2'), { recursive: true, force: true });
 
     // The retired Whisper CUDA loader (nvidia_dll_loader.py, removed in H-4) is
     // no longer allowlisted: an `nvidia_`-named file at its old path or any
@@ -649,24 +653,6 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
       { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' },
     );
     fs.rmSync(wrongLocationLoader, { force: true });
-
-    // A directory or symlink at a pruned path must fail closed instead of bypassing.
-    fs.mkdirSync(ctranslateCudnn, { recursive: true });
-    await assert.rejects(
-      () => hook({ electronPlatformName: 'win32', appOutDir: tempDir }),
-      { code: 'MSIX_FORBIDDEN_SYMLINK' },
-    );
-    fs.rmSync(ctranslateCudnn, { recursive: true, force: true });
-
-    // assertNoForbiddenNvidiaPayload ignoreRelativePaths honors only exact pruned paths.
-    fs.writeFileSync(ctranslateCudnn, Buffer.from('nvidia-cudnn-shim'));
-    assert.equal(
-      assertNoForbiddenNvidiaPayload(resourcesPath, {
-        ignoreRelativePaths: new Set(MSIX_PRUNED_PREPARED_RESOURCES),
-      }).ok,
-      true,
-    );
-    fs.rmSync(ctranslateCudnn, { force: true });
 
     // Injecting an NVIDIA CUDA DLL elsewhere into packed resources still fails closed.
     fs.writeFileSync(path.join(resourcesPath, 'cublas64_12.dll'), Buffer.from('nvidia'));

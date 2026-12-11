@@ -76,10 +76,9 @@ const KEPT_PATHS = Object.freeze([
   `${SITE}/numpy/__init__.py`,
   `${SITE}/numpy/testing/__init__.py`,
   `${SITE}/numpy/_core/_multiarray_umath.cpython-313-x86_64-linux-gnu.so`,
-  `${SITE}/faster_whisper/transcribe.py`,
+  `${SITE}/huggingface_hub/file_download.py`,
   `${SITE}/onnxruntime/__init__.py`,
-  `${SITE}/av.libs/libavcodec-0d7f3c1e.so.62`,
-  `${SITE}/ctranslate2/__init__.py`,
+  `${SITE}/soxr/__init__.py`,
   `${SITE}/packaging/version.py`,
   `${SITE}/cffi/api.py`,
   'bin/f2py',
@@ -91,7 +90,7 @@ const KEPT_PATHS = Object.freeze([
   'lib/python3.13/json/__pycache__/__init__.cpython-313.pyc',
   'lib/python3.13/encodings/__pycache__/utf_8.cpython-313.pyc',
   `${SITE}/numpy/__pycache__/__init__.cpython-313.pyc`,
-  `${SITE}/faster_whisper/__pycache__/transcribe.cpython-313.pyc`,
+  `${SITE}/huggingface_hub/__pycache__/file_download.cpython-313.pyc`,
 ]);
 
 function writeFile(filePath, contents = 'x') {
@@ -333,7 +332,7 @@ test('listLinuxPythonPrunablePaths leaves Decision E1 candidates alone', () => {
     const all = listLinuxPythonPrunablePaths(pythonDir)
       .flatMap((category) => category.paths)
       .map((target) => path.relative(pythonDir, target).split(path.sep).join('/'));
-    for (const kept of ['av.libs', 'numpy/testing', 'onnxruntime', 'ctranslate2', 'cffi', 'packaging']) {
+    for (const kept of ['numpy/testing', 'onnxruntime', 'huggingface_hub', 'soxr', 'cffi', 'packaging']) {
       const prefix = `${SITE}/${kept}`;
       assert.equal(all.some((rel) => rel === prefix || rel.startsWith(`${prefix}/`)), false, kept);
     }
