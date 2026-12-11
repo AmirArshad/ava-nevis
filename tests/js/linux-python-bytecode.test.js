@@ -321,12 +321,19 @@ test('compile-failure allowlist starts empty and classification reports every bu
   });
 });
 
-test('prepare-resources reconciles bytecode right after the Linux trims, on every run', () => {
+test('prepare-resources reconciles unchecked-hash bytecode on Linux (after trims) and macOS, on every run', () => {
   assert.match(PREPARE_RESOURCES_SOURCE, /require\('\.\/linux-python-bytecode'\)/);
   assert.match(
     PREPARE_RESOURCES_SOURCE,
     /if \(IS_LINUX\) \{(?:\s*\/\/[^\n]*\n)*\s*applyLinuxPythonTrims\(\);(?:\s*\/\/[^\n]*\n)*\s*applyLinuxPythonBytecode\(\);\s*\}/,
   );
-  // Only the Linux branch compiles: Windows and macOS keep pip's bytecode unchanged.
+  assert.match(
+    PREPARE_RESOURCES_SOURCE,
+    /if \(IS_MAC\) \{(?:\s*\/\/[^\n]*\n)*\s*applyMacOSPythonBytecode\(\);\s*\}/,
+  );
   assert.equal(PREPARE_RESOURCES_SOURCE.match(/applyLinuxPythonBytecode\(\);/g).length, 1);
+  assert.equal(PREPARE_RESOURCES_SOURCE.match(/applyMacOSPythonBytecode\(\);/g).length, 1);
+  const macVerifierSource = fs.readFileSync(path.join(ROOT, 'scripts', 'verify-macos-packaged-app.sh'), 'utf8');
+  assert.match(macVerifierSource, /inspectLinuxPythonBytecode/);
+  assert.match(macVerifierSource, /findLinuxPythonBytecodeHashMismatches/);
 });

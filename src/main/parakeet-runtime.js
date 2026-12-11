@@ -192,17 +192,82 @@ function verifyRuntimeTree(runtimeDir, lock, fsModule = fs) {
   return expected;
 }
 
+const HASH_READ_BUFFER_MAX_BYTES = 4 * 1024 * 1024;
+
+async function hashFileFast(filePath, sizeBytes, cancelSignal = null) {
+  if (cancelSignal && cancelSignal.aborted) {
+    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
+  }
+  if (!Number.isFinite(sizeBytes) || sizeBytes > HASH_READ_BUFFER_MAX_BYTES) {
+    return hashFileSha256(filePath, fs, cancelSignal);
+  }
+  try {
+    const options = cancelSignal ? { signal: cancelSignal } : undefined;
+    const data = await fs.promises.readFile(filePath, options);
+    if (cancelSignal && cancelSignal.aborted) {
+      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
+    }
+    return crypto.createHash('sha256').update(data).digest('hex');
+  } catch (error) {
+    if (error && (error.name === 'AbortError' || error.code === 'ABORT_ERR')) {
+      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
+    }
+    throw error;
+  }
+}
+
 async function verifyRuntimeHashes(runtimeDir, lock, fsModule = fs, cancelSignal = null) {
   if (cancelSignal && cancelSignal.aborted) {
     throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
   }
   const expected = verifyRuntimeTree(runtimeDir, lock, fsModule);
-  for (const record of expected) {
-    const filePath = path.join(runtimeDir, ...record.relativePath.split('/'));
-    const actual = await hashFileSha256(filePath, fsModule, cancelSignal);
-    if (actual !== record.sha256) {
-      throw fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime file hash does not match the pinned lock.');
+  if (fsModule !== fs || expected.length <= 1) {
+    for (const record of expected) {
+      const filePath = path.join(runtimeDir, ...record.relativePath.split('/'));
+      const actual = await hashFileSha256(filePath, fsModule, cancelSignal);
+      if (actual !== record.sha256) {
+        throw fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime file hash does not match the pinned lock.');
+      }
     }
+    return;
+  }
+
+  const concurrency = Math.max(
+    4,
+    Math.min(16, typeof os.availableParallelism === 'function' ? os.availableParallelism() : 4),
+  );
+  let nextIndex = 0;
+  let firstError = null;
+
+  const workers = Array.from({ length: Math.min(concurrency, expected.length) }, async () => {
+    while (!firstError) {
+      if (cancelSignal && cancelSignal.aborted) {
+        firstError = fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
+        return;
+      }
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= expected.length) {
+        return;
+      }
+      const record = expected[index];
+      const filePath = path.join(runtimeDir, ...record.relativePath.split('/'));
+      try {
+        const actual = await hashFileFast(filePath, Number(record.sizeBytes), cancelSignal);
+        if (actual !== record.sha256) {
+          firstError = firstError || fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime file hash does not match the pinned lock.');
+          return;
+        }
+      } catch (error) {
+        firstError = firstError || error;
+        return;
+      }
+    }
+  });
+
+  await Promise.all(workers);
+  if (firstError) {
+    throw firstError;
   }
 }
 

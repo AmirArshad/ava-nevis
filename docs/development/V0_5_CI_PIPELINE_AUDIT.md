@@ -1,9 +1,9 @@
 # AvaNevis v0.5.0 GitHub Actions Pipeline Audit
 
-**Date:** 2026-12-07  
+**Date:** 2026-12-07 *(updated 2026-12-11 for `H-15`)*  
 **Repository:** `AmirArshad/ava-nevis`  
-**Scope:** Audit of `.github/workflows/ci.yml`, `.github/workflows/build-release.yml`, and packaging/verification scripts (`build/prepare-resources.js`, `package.json`, `scripts/verify-macos-packaged-app.sh`, `scripts/verify-macos-installer.sh`, `scripts/verify-linux-packaging.js`), with a deep dive on macOS (`test-backend-macos` and `Build macOS Installer`).  
-**Status:** Audit only (no workflow, packaging, or script files modified).
+**Scope:** Audit and `H-15` optimization record for `.github/workflows/ci.yml`, `.github/workflows/build-release.yml`, test suites (`tests/js/`, `tests/python/`, `package.json`, `scripts/check-js-syntax.js`), and packaging/verification scripts (`build/prepare-resources.js`, `build/parakeet-base-runtime.js`, `src/main/parakeet-runtime.js`, `scripts/verify-macos-packaged-app.sh`).  
+**Status:** Slices 3–5 + `H-15` implemented on `release/0.5.0` (Sections 1–5 preserve the 2026-12-07 pre-`H-3`/pre-Slice-4 audit; Section 6 records the 2026-12-11 `H-15` measurements and before/after results).
 
 > **Runner Naming Note:** Section 5 of `docs/superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md` refers to `macos-15` in prose, whereas the actual workflows (`.github/workflows/ci.yml` lines 78 and 531; `.github/workflows/build-release.yml` line 70) execute on `macos-26` (Apple Silicon).
 
@@ -207,3 +207,86 @@ All savings below are **estimates derived from directly observed step and sub-st
    - Stop unpacking and deleting `~740 MB` of `torch` + transitive packages in `prepare-resources.js` (`macos`) and `test-backend-macos`, while keeping `check-build-requirements-closure.py macos` and `pip-audit` covering the full `requirements-macos-build.txt` closure.
    - Split `test-backend-macos` into parallel `macos-26` test vs packaging jobs (or cache `build/resources/python` cleanly with per-directory manifest invalidation) and eliminate the double `swift build` + double ad-hoc `codesign`.
 3. **Verify post-change release timings:** Trigger a `workflow_dispatch` dry-run of `build-release.yml` (and later a credentialed signing/notarization run) so post-Slice-3 release timings are measured directly rather than inferred from `46868336855`.
+
+---
+
+## 6. `H-15` Measurement & Optimization Pass (2026-12-11, `release/0.5.0`)
+
+Pulled forward with maintainer authorization after macOS `H-9` local and hosted signing/notarization qualification (`48817820269`). Sections 1–5 above reflect the pre-`H-3` / pre-Slice-4 state; by `806fa73`, `package-macos` was already split from `test-backend-macos`, `torch`/`mlx-whisper` had left in `H-3`, `rustfmt`/`clippy` had been removed, `Swatinem/rust-cache` shared key `"speakrs"` and `build-release.yml` `pip` cache were in place, and `verify-macos-packaged-app.sh` already ran one `codesign --verify --deep --strict` pass.
+
+### 6.1 Pre-`H-15` Hosted Baselines (`release/0.5.0`)
+
+Weighted billed minutes use standard GitHub Actions runner multipliers (`Linux 1×`, `Windows 2×`, `macOS 10×`, rounding each non-skipped job up to whole minutes).
+
+#### A. Latest Full Green `ci.yml` Run (`48670599862`, `e5be523`, 2026-12-10) & Latest Push (`48825793913`, `806fa73`, 2026-12-11)
+
+| Job (`ci.yml`) | Runner (Mult.) | `48670599862` Run (Queue) | `48670599862` Billed (Raw / Weighted) | `48825793913` Run (Queue) | Key Measured Step Bottlenecks |
+|---|---|---|---|---|---|
+| `Test Python Backend and Linux Packaging (Ubuntu)` | `ubuntu-24.04` (`1×`) | `366s` (`2s`) | `7m` / `7w` | `322s` (`5s`) | `Build Linux ...` `128–172s`, `test:all` `77s`, `apt-get` `16–27s`, `cargo` `30–33s` |
+| `Test Python Backend (macOS)` | `macos-26` (`10×`) | `238s` (`608s`) | `4m` / `40w` | `207s` (`304s`) | `pytest` `118s`, `test:js` `48–59s` |
+| `Build & Verify Packaged App (macOS)` | `macos-26` (`10×`) | `208s` (`613s`) | `4m` / `40w` | *(cancelled at `129s`, queue `605s`)* | `build:mac:dir` `106s` (`prepare-resources` `22s`, signing `69s`), `cargo` `24s` |
+| `Test Electron Frontend & Build Smoke` | `windows-latest` (`2×`) | `241s` (`3s`) | `5m` / `10w` | `208s` (`4s`) | `cargo` `45–46s`, `build:dir` `37–40s`, `test:js` `33–35s`, duplicate `npm audit` |
+| `Test Python Backend (Windows)` | `windows-latest` (`2×`) | `136s` (`4s`) | `3m` / `6w` | `148s` (`4s`) | `pytest` `77–99s`, ONNX 1.31.1/HF VAD qualification `6–8s` |
+| `Security audit (macos-python)` | `macos-26` (`10×`) | `34s` (`608s`) | `1m` / `10w` | `28s` (`304s`) | Consumed 3rd `macos-26` slot & `10w` billed |
+| `Security audit (windows-python)` | `windows-latest` (`2×`) | `37s` (`3s`) | `1m` / `2w` | `62s` (`4s`) | Separate Windows runner for pin audit |
+| `Security audit (linux-python)` | `ubuntu-latest` (`1×`) | `17s` (`3s`) | `1m` / `1w` | `22s` (`4s`) | Closure + `pip-audit` |
+| `Security audit (npm)` | `ubuntu-latest` (`1×`) | `28s` (`3s`) | `1m` / `1w` | `14s` (`5s`) | `npm ci` + `npm audit` |
+| `Security audit (Parakeet locks, bootstrap pip, native catalog)` | `ubuntu-latest` (`1×`) | `21s` (`3s`) | `1m` / `1w` | `17s` (`4s`) | Missing `parakeet-linux-cpu` & `parakeet-windows-cpu` |
+| `Security audit (speakrs-cli Cargo.lock)` | `ubuntu-latest` (`1×`) | `18s` (`3s`) | `1m` / `1w` | `17s` (`4s`) | Cached `cargo-audit 0.22.2` |
+| `Validate Documentation` | `ubuntu-latest` (`1×`) | `38s` (`3s`) | `1m` / `1w` | `33s` (`5s`) | Markdownlint + link check |
+| **Total (`12` jobs)** | — | **Wall `847s` (`14m07s`)** | **`30m` raw / `120w` weighted** | *(cancelled)* | *`48670599862` was a docs-only commit that still burned `120w`!* |
+
+#### B. Post-`H-3`/`H-8` Hosted `build-release.yml` Runs (`48387994217` & `48817820269`)
+
+| Job (`build-release.yml`, `workflow_dispatch`) | Runner (Mult.) | `48387994217` (`84a4907`, 2026-12-09) | `48817820269` (`42ac71c`, `H-9`, 2026-12-11) | `48817820269` Billed (Raw / Weighted) | Notes |
+|---|---|---:|---:|---|---|
+| `Stage and verify release legal assets` | `ubuntu-24.04` (`1×`) | `21s` | `26s` | `1m` / `1w` | Parallel with Speakrs check |
+| `Verify Speakrs release artifact checksums` | `ubuntu-latest` (`1×`) | `13s` | `36s` | `1m` / `1w` | Fail-fast gate before `build-installer` |
+| `Build Windows Installer` | `windows-latest` (`2×`) | `251s` | `224s` | `4m` / `8w` | `Build installer (Windows)` `120s` |
+| `Build Linux Installer` | `ubuntu-24.04` (`1×`) | `396s` | `324s` | `6m` / `6w` | `Build installers (Linux)` `243s` (`AppImage`+`pacman`+`deb`) |
+| `Build macOS Installer` | `macos-26` (`10×`) | `1500s` (`25m00s`) | `1639s` (`27m19s`) | `28m` / `280w` | `prepare-resources` `42s`; `@electron/osx-sign` + `.app` notarization `895s`; ZIP/DMG/blockmap `88s`; DMG `notarytool`+staple `452s`; verifiers `11s`+`33s`; upload `43s` |
+| **Total (`5` jobs, `publish-release` skipped)** | — | **Wall `1521s` (`25m21s`)** | **Wall `1682s` (`28m02s`)** | **`40m` raw / `296w` weighted** | Both `.app` (Squirrel.Mac `.zip`) and `.dmg` (Gatekeeper) notarizations preserved untouched |
+
+### 6.2 Implemented `H-15` Optimizations
+
+1. **CI pipeline (`.github/workflows/ci.yml`):**
+   - Added fail-open `changes` job (`ubuntu-latest`) with four outputs:
+     - `docs_only=true` only when every changed file in a `push`/`pull_request` matches `^(docs/.*\.md|README\.md|todo\.md|\.github/markdown-link-config\.json)$` (excluding `docs/development/LOCAL_AI_MODEL_CATALOG.md`, `.github/FUNDING.yml`, `THIRD_PARTY_NOTICES.md`, `AGENTS.md`, tests, and code). Docs-only pushes run `changes` + `validate-docs` (`2w` billed) instead of all heavy OS jobs (`120w`). Also scoped `concurrency.cancel-in-progress` to `pull_request` only so a subsequent docs or non-packaging push cannot cancel an in-progress code/packaging branch run.
+     - `macos_packaging`, `windows_packaging`, and `linux_packaging` (`true` on `workflow_dispatch`, fail-open cases, shared packaging/native/dependency/legal/workflow changes, or that OS's native/requirements/verifier files) — so routine `src/` / `backend/` / `tests/` pushes run full Python + JS test suites across Windows, macOS, and Linux (staging cached `ffmpeg` where packaging is skipped) without compiling Rust/Swift or building installers (`1` `macos-26` runner instead of `3`, and Linux/Windows test runs drop from `~4–6 min` to `~1 min`).
+   - Consolidated `security-audit` Python build-pin audits (`windows`, `macos`, `linux`) onto a single `ubuntu-latest` job (`python-build-pins`) running `scripts/check-build-requirements-closure.py windows macos linux` and strict `scripts/pip_audit_inventory.py` across all three files — eliminating 1 `macos-26` runner (`10w` + queue contention: `3 → 2` concurrent macOS jobs) and 1 `windows-latest` runner (`2w`) while keeping native-host marker closure checks in `test-backend-windows` and `test-backend-macos`.
+   - Expanded `optional-runtime-audit` to audit all five Parakeet wheel locks (`parakeet-linux-cpu`, `parakeet-linux-cuda`, `parakeet-macos-metal`, `parakeet-windows-cpu`, `parakeet-windows-cuda`) plus `bootstrap`, with fail-closed drift detection against `scripts/extract-dependency-inventory.js --list`.
+   - Removed duplicate `npm audit --audit-level=high` from `test-frontend` (already enforced by `security-audit (npm)`).
+   - Moved one-off ONNX Runtime 1.32.0 vs 1.31.1 qualification steps (`scripts/qualify-windows-onnx.ps1` and `scripts/qualify-onnx-vad.py` + `strace`) to `workflow_dispatch` with `qualify_installers=true` (and local scripts, documented in `docs/development/TESTING.md`).
+   - Passed `AVANEVIS_SKIP_SPEAKRS_BUILD=1` to `prepare-resources.js` in `package-macos`, `test-frontend`, and `test-packaging-linux` where `cargo build --release --locked --target <triple>` just ran (still copies, strips, signs, verifies arch, stages WAV, and regenerates `speakrs-integrity.json` fail-closed).
+2. **Local + CI test speed (`package.json`, `scripts/check-js-syntax.js`, `tests/python/`):**
+   - Scoped `package.json` `test:js` to `tests/js` (stopping `node --test` from walking `logs/`, `build/resources/`, `dist/`, `.venv/` and running untracked scripts such as `logs/h9-live.QcnkXB/native-test.mjs`).
+   - Parallelized `scripts/check-js-syntax.js` across a bounded async `execFile` pool (`node --check`, concurrency ≤ 8).
+   - Replaced pure `time.sleep` waits and byte-by-byte loop overhead in slow Python tests (`tests/python/test_linux_recorder.py`, `test_capture_spool_task8_review.py`, `test_history_qa.py`, `test_track_spool.py`, `test_summary_llama_runtime.py`, `test_meeting_manager.py`) with event/counter synchronization, `poll_interval=0.01` on test `ThreadingHTTPServer`s, bulk + exact-boundary chunks, and `time.sleep` monkeypatches — preserving 100% of assertions (`974 passed, 5 skipped`).
+3. **Local + CI build & verify speed (`src/main/parakeet-runtime.js`, `build/parakeet-base-runtime.js`, `build/prepare-resources.js`):**
+   - Parallelized `verifyRuntimeHashes` with a bounded worker pool (`fs.promises.readFile` for files `≤ 4 MiB` with `AbortSignal` support; streaming fallback for `> 4 MiB` or mocked `fsModule`), and removed duplicate `verifyRuntimeTree` passes in `build/parakeet-base-runtime.js` — cutting `6,717`-file macOS Parakeet base verification from `16.89s` to `0.58s` (`29.1×` faster) and speeding up in-app Parakeet runtime setup/repair verification too.
+   - Added targeted per-directory resource-manifest invalidation (`getChangedResourceDirectories`, fail-closed to all three directories on unknown keys or manifest version/platform changes) and opt-in `AVANEVIS_SKIP_SPEAKRS_BUILD=1` while preserving the `prepare-resources` invariant that `buildSpeakrsCli()` always runs.
+4. **App startup/runtime crossover — macOS packaged unchecked-hash Python bytecode (`build/prepare-resources.js`, `scripts/verify-macos-packaged-app.sh`):**
+   - Extended Linux `L-2b`'s deterministic CPython 3.13 unchecked-hash bytecode reconciliation (`build/compile-python-bytecode.py`) to macOS (`applyMacOSPythonBytecode`, `1,684/1,684` sources compiled with `0` failures; `0 written, 1,684 unchanged` on re-runs) before `@electron/osx-sign` seals `AvaNevis.app`.
+   - Added static + `importlib.util.source_hash` verification under `PYTHONDONTWRITEBYTECODE=1` to `scripts/verify-macos-packaged-app.sh` prior to `codesign --verify --deep --strict`.
+
+### 6.3 Measured Local Before/After Results (Apple Silicon macOS `arm64`)
+
+| Surface / Command | Before (`806fa73`) | After (`H-15`) | Delta / Speedup |
+|---|---:|---:|---:|
+| **`npm run test:all`** | `81.81s` | **`35.15s`** | **`-46.66s` (`-57.0%`, `2.33×`)** |
+| └ `npm run test:syntax` (`97` files under `src/`) | `3.49s` | **`~0.6s`** | **`~5.8×`** |
+| └ `npm run test:js` (`1,675 passed, 7 skipped`) | `25.11s` | **`12.23s`** | **`-12.88s` (`-51.3%`, `2.05×`)** |
+| └ `npm run test:python` (`974 passed, 5 skipped`) | `49.71s` | **`20.59s`** | **`-29.12s` (`-58.6%`, `2.41×`)** |
+| **`npm run build:mac:dir`** (warm local) | `65.46s` | **`47.38s`** | **`-18.08s` (`-27.6%`)** |
+| └ `prepare-resources.js` total (warm) | `18.38s` | **`3.57s`** | **`-14.81s` (`5.15×`)** |
+| └ Parakeet base runtime verify (`6,717` files) | `16.89s` | **`0.58s`** | **`-16.31s` (`29.1×`)** |
+| └ macOS unchecked-hash bytecode reconcile (`1,684` `.py`) | *(not run)* | `2.61s` (`0` written warm) | Deterministic & idempotent |
+| **`npm run verify:mac:packaged`** (includes `1,684` `.pyc` hash check) | `16.92s` *(cold page cache)* | **`6.12s`** *(warm after build)* | Verified green (`codesign --deep --strict` OK) |
+| **Packaged macOS Python import** (`sqlite3, json, ssl`, 7-run median) | `65.0 ms` | **`22.9 ms`** | **`-42.1 ms` (`2.84×`)** |
+| **Packaged macOS Python import** (`meeting_manager`, 7-run median) | `180.9 ms` | **`55.7 ms`** | **`-125.2 ms` (`3.25×`)** |
+| **Packaged macOS Python import** (`numpy, soxr, huggingface_hub, sounddevice, transcription.captions`) | `276.9 ms` | **`67.0 ms`** | **`-209.9 ms` (`4.13×`)** |
+| **Packaged macOS Python stale `.pyc` messages** (`-B -s -v` probe) | `161` stale (`1` `.pyc` load) | **`0` stale (`328` `.pyc` hits)** | `0` stale (`982M` `.app`, `+16M` APFS / `+7.7 MB` logical `.pyc`) |
+
+### 6.4 Post-`H-15` Hosted CI Results
+
+*(Recorded immediately after pushing `H-15` to `origin/release/0.5.0` and watching the triggered `ci.yml` run to green.)*

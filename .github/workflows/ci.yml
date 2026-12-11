@@ -25,12 +25,109 @@ env:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Cancel superseded PR runs (PR diffs always span base..HEAD), but let branch
+  # push runs finish so a later docs/non-packaging commit cannot cancel an
+  # in-progress code or packaging push and bypass its checks.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Detect Changed Surfaces
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.filter.outputs.docs_only }}
+      macos_packaging: ${{ steps.filter.outputs.macos_packaging }}
+      windows_packaging: ${{ steps.filter.outputs.windows_packaging }}
+      linux_packaging: ${{ steps.filter.outputs.linux_packaging }}
+    steps:
+    - name: Checkout repository for diff inspection
+      if: github.event_name == 'push' || github.event_name == 'pull_request'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+
+    - name: Classify changed files
+      id: filter
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        PUSH_BEFORE: ${{ github.event.before }}
+        PUSH_FORCED: ${{ github.event.forced }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: |
+        set -euo pipefail
+        if [[ "$EVENT_NAME" != "push" && "$EVENT_NAME" != "pull_request" ]]; then
+          echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          echo "macos_packaging=true" >> "$GITHUB_OUTPUT"
+          echo "windows_packaging=true" >> "$GITHUB_OUTPUT"
+          echo "linux_packaging=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        base_sha="$PUSH_BEFORE"
+        if [[ "$EVENT_NAME" == "pull_request" ]]; then
+          base_sha="$PR_BASE_SHA"
+        fi
+
+        # Fail open on initial pushes, force-pushes, or missing base commits.
+        if [[ "$PUSH_FORCED" == "true" || -z "$base_sha" || "$base_sha" =~ ^0+$ ]] || ! git cat-file -e "${base_sha}^{commit}" 2>/dev/null; then
+          echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          echo "macos_packaging=true" >> "$GITHUB_OUTPUT"
+          echo "windows_packaging=true" >> "$GITHUB_OUTPUT"
+          echo "linux_packaging=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        changed_files="$(git diff --name-only "$base_sha" HEAD)"
+        if [[ -z "$changed_files" ]]; then
+          echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          echo "macos_packaging=true" >> "$GITHUB_OUTPUT"
+          echo "windows_packaging=true" >> "$GITHUB_OUTPUT"
+          echo "linux_packaging=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        shared_pkg_re='^(build/|native/|legal/|package\.json$|package-lock\.json$|\.github/workflows/|THIRD_PARTY_NOTICES\.md$|LICENSE\.txt$|scripts/(verify-parakeet-base-runtime|verify-speakrs-packaging|run-speakrs-cpu-smoke|clean-dist|stage-release-legal-assets|stage-test-ffmpeg)|src/ai-addon/speakrs-(pack-spec\.js|model-files\.json|cli-integrity\.js)$|src/ai-addon/download-helpers\.js$|src/ai-addon-archive-helpers\.js$|src/main/parakeet-runtime\.js$|src/main/transcription-engine-catalog\.js$)'
+        mac_pkg_re='^(swift/|requirements-macos.*\.txt$|scripts/(verify-macos-|check-mac-|notarize-macos-))'
+        win_pkg_re='^(requirements-windows.*\.txt$|scripts/(verify-windows-|check-win-|build-msix|verify-msix-packaging|qualify-windows-onnx))'
+        linux_pkg_re='^(requirements-linux.*\.txt$|scripts/(verify-linux-packaging|qualify-onnx-vad))'
+
+        docs_only=true
+        macos_packaging=false
+        windows_packaging=false
+        linux_packaging=false
+        while IFS= read -r file; do
+          [[ -z "$file" ]] && continue
+          if [[ "$file" == "docs/development/LOCAL_AI_MODEL_CATALOG.md" ]] || [[ ! "$file" =~ ^(docs/.*\.md|README\.md|todo\.md|\.github/markdown-link-config\.json)$ ]]; then
+            docs_only=false
+          fi
+          if [[ "$file" =~ $shared_pkg_re ]]; then
+            macos_packaging=true
+            windows_packaging=true
+            linux_packaging=true
+          fi
+          if [[ "$file" =~ $mac_pkg_re ]]; then
+            macos_packaging=true
+          fi
+          if [[ "$file" =~ $win_pkg_re ]]; then
+            windows_packaging=true
+          fi
+          if [[ "$file" =~ $linux_pkg_re ]]; then
+            linux_packaging=true
+          fi
+        done <<< "$changed_files"
+
+        echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+        echo "macos_packaging=$macos_packaging" >> "$GITHUB_OUTPUT"
+        echo "windows_packaging=$windows_packaging" >> "$GITHUB_OUTPUT"
+        echo "linux_packaging=$linux_packaging" >> "$GITHUB_OUTPUT"
+        echo "Classified docs_only=$docs_only macos_packaging=$macos_packaging windows_packaging=$windows_packaging linux_packaging=$linux_packaging"
+
   test-backend-windows:
     name: Test Python Backend (Windows)
-    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: windows-latest
 
     steps:
@@ -54,7 +151,11 @@ jobs:
     - name: Run Python unit tests
       run: python -m pytest tests/python
 
+    - name: Verify native Windows build requirements closure
+      run: python scripts/check-build-requirements-closure.py windows
+
     - name: Qualify Windows ONNX telemetry and CPU VAD
+      if: github.event_name == 'workflow_dispatch' && inputs.qualify_installers
       shell: pwsh
       run: |
         $baseline = Join-Path $env:RUNNER_TEMP 'onnxruntime-1.31.1-baseline'
@@ -77,7 +178,8 @@ jobs:
 
   test-backend-macos:
     name: Test Python Backend (macOS)
-    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: macos-26  # Apple Silicon runner
     timeout-minutes: 45
     env:
@@ -105,6 +207,9 @@ jobs:
 
     - name: Run Python unit tests
       run: python -m pytest tests/python
+
+    - name: Verify native macOS build requirements closure
+      run: python scripts/check-build-requirements-closure.py macos
 
     - name: Validate Python syntax (recursive under backend/)
       run: python scripts/check_python_syntax.py
@@ -158,22 +263,7 @@ jobs:
         key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
 
     - name: Stage ffmpeg for JS regression tests
-      run: |
-        node -e "
-          const fs = require('fs');
-          const path = require('path');
-          const { BUILD_DOWNLOADS } = require('./build/download-manifest');
-          const { downloadFile } = require('./build/prepare-resources');
-          (async () => {
-            const dest = path.join('build', 'resources', 'ffmpeg', 'ffmpeg');
-            fs.mkdirSync(path.dirname(dest), { recursive: true });
-            await downloadFile(BUILD_DOWNLOADS.ffmpegMac, dest);
-            fs.chmodSync(dest, 0o755);
-          })().catch((err) => {
-            console.error(err);
-            process.exit(1);
-          });
-        "
+      run: node scripts/stage-test-ffmpeg.js
 
     - name: Run frontend regression tests
       env:
@@ -182,7 +272,8 @@ jobs:
 
   package-macos:
     name: Build & Verify Packaged App (macOS)
-    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.macos_packaging == 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: macos-26  # Apple Silicon runner
     timeout-minutes: 90
     env:
@@ -321,6 +412,7 @@ jobs:
         CSC_FOR_PULL_REQUEST: true
         AVANEVIS_QUALIFY_INSTALLERS: ${{ inputs.qualify_installers }}
         AVANEVIS_SKIP_SWIFT_BUILD: '1'
+        AVANEVIS_SKIP_SPEAKRS_BUILD: '1'
       run: |
         echo "Open file limit before: $(ulimit -n)"
         ulimit -n 10240 || true
@@ -340,7 +432,8 @@ jobs:
 
   test-frontend:
     name: Test Electron Frontend & Build Smoke
-    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: windows-latest
     timeout-minutes: 90
     env:
@@ -356,6 +449,7 @@ jobs:
         cache: 'npm'
 
     - name: Install Rust toolchain
+      if: needs.changes.outputs.windows_packaging == 'true'
       # dtolnay/rust-toolchain master as of 2026-11-03 (upstream revision update)
       uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
       with:
@@ -363,6 +457,7 @@ jobs:
         targets: x86_64-pc-windows-msvc
 
     - name: Cache cargo
+      if: needs.changes.outputs.windows_packaging == 'true'
       # Swatinem/rust-cache v2.9.3
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       with:
@@ -373,14 +468,17 @@ jobs:
         cache-on-failure: true
 
     - name: Test speakrs-cli
+      if: needs.changes.outputs.windows_packaging == 'true'
       working-directory: native/speakrs-cli
       run: cargo test --locked
 
     - name: Build speakrs-cli Windows x64 CUDA release
+      if: needs.changes.outputs.windows_packaging == 'true'
       working-directory: native/speakrs-cli
       run: cargo build --release --locked --target x86_64-pc-windows-msvc
 
     - name: Cache Speakrs CPU smoke artifacts
+      if: needs.changes.outputs.windows_packaging == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cache/speakrs-cpu-smoke
@@ -390,35 +488,53 @@ jobs:
       run: npm ci
 
     - name: Verify product Speakrs rejects CPU and fast modes
+      if: needs.changes.outputs.windows_packaging == 'true'
       run: node scripts/verify-speakrs-packaging.js --check-product-modes native/speakrs-cli/target/x86_64-pc-windows-msvc/release/speakrs-cli.exe
 
     - name: Build separate Speakrs CPU smoke tool
+      if: needs.changes.outputs.windows_packaging == 'true'
       working-directory: native/speakrs-cpu-smoke
       run: cargo build --release --locked --features ci-cpu-smoke
 
     - name: Speakrs CPU-mode inference smoke
+      if: needs.changes.outputs.windows_packaging == 'true'
       run: node scripts/run-speakrs-cpu-smoke.js
 
     - name: Validate JavaScript syntax under src/
       run: npm run test:syntax
 
     - name: Verify offline MSIX assets
+      if: needs.changes.outputs.windows_packaging == 'true'
       run: node scripts/verify-msix-packaging.js --assets
 
     - name: Cache verified build downloads
+      if: needs.changes.outputs.windows_packaging == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cache/build-downloads
         key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
 
+    - name: Restore verified build downloads
+      if: needs.changes.outputs.windows_packaging != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .cache/build-downloads
+        key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
+
     - name: Build packaged app smoke test
+      if: needs.changes.outputs.windows_packaging == 'true'
       shell: pwsh
       env:
         AVANEVIS_QUALIFY_INSTALLERS: ${{ inputs.qualify_installers }}
+        AVANEVIS_SKIP_SPEAKRS_BUILD: '1'
       run: |
         if ($env:AVANEVIS_QUALIFY_INSTALLERS -eq 'true') { npm run build }
         else { npm run build:dir }
         if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed' }
+
+    - name: Stage ffmpeg for JS regression tests
+      if: needs.changes.outputs.windows_packaging != 'true'
+      run: node scripts/stage-test-ffmpeg.js
 
     - name: Run frontend regression tests
       env:
@@ -426,6 +542,7 @@ jobs:
       run: npm run test:js
 
     - name: Verify packaged build output
+      if: needs.changes.outputs.windows_packaging == 'true'
       shell: pwsh
       run: |
         if (-not (Test-Path "dist/win-unpacked")) {
@@ -467,19 +584,18 @@ jobs:
         node scripts/verify-speakrs-packaging.js --packaged
 
     - name: Verify Windows packaged Python trims
+      if: needs.changes.outputs.windows_packaging == 'true'
       run: node scripts/verify-windows-python-trim.js
 
     - name: Verify Windows NSIS install and uninstall
-      if: github.event_name == 'workflow_dispatch' && inputs.qualify_installers
+      if: needs.changes.outputs.windows_packaging == 'true' && github.event_name == 'workflow_dispatch' && inputs.qualify_installers
       shell: pwsh
       run: ./scripts/verify-windows-installer.ps1
 
-    - name: Check for npm security vulnerabilities
-      run: npm audit --audit-level=high
-
   test-packaging-linux:
     name: Test Python Backend and Linux Packaging (Ubuntu)
-    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-24.04 # Match the release AppImage build environment
     timeout-minutes: 90
     env:
@@ -505,11 +621,18 @@ jobs:
           requirements-dev.txt
 
     - name: Install package inspection tools
+      env:
+        LINUX_PACKAGING: ${{ needs.changes.outputs.linux_packaging }}
       run: |
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends zstd libarchive-tools libpulse0 fakeroot dpkg xvfb strace
+        if [[ "$LINUX_PACKAGING" == "true" ]]; then
+          sudo apt-get install -y --no-install-recommends zstd libarchive-tools libpulse0 fakeroot dpkg xvfb
+        else
+          sudo apt-get install -y --no-install-recommends libpulse0 xvfb
+        fi
 
     - name: Install Rust toolchain
+      if: needs.changes.outputs.linux_packaging == 'true'
       # dtolnay/rust-toolchain master as of 2026-11-03 (upstream revision update)
       uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
       with:
@@ -517,6 +640,7 @@ jobs:
         targets: x86_64-unknown-linux-gnu
 
     - name: Cache cargo
+      if: needs.changes.outputs.linux_packaging == 'true'
       # Swatinem/rust-cache v2.9.3
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       with:
@@ -527,10 +651,12 @@ jobs:
         cache-on-failure: true
 
     - name: Test speakrs-cli
+      if: needs.changes.outputs.linux_packaging == 'true'
       working-directory: native/speakrs-cli
       run: cargo test --locked
 
     - name: Build speakrs-cli Linux x86_64 release (non-GPU structural check)
+      if: needs.changes.outputs.linux_packaging == 'true'
       working-directory: native/speakrs-cli
       run: cargo build --release --locked --target x86_64-unknown-linux-gnu
 
@@ -543,23 +669,29 @@ jobs:
       run: npm ci
 
     - name: Cache Speakrs CPU smoke artifacts
+      if: needs.changes.outputs.linux_packaging == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cache/speakrs-cpu-smoke
         key: speakrs-cpu-smoke-${{ runner.os }}-${{ hashFiles('native/speakrs-cpu-smoke/Cargo.lock', 'src/ai-addon/speakrs-pack-spec.js', 'src/ai-addon/speakrs-model-files.json') }}
 
     - name: Verify product Speakrs rejects CPU and fast modes
+      if: needs.changes.outputs.linux_packaging == 'true'
       run: node scripts/verify-speakrs-packaging.js --check-product-modes native/speakrs-cli/target/x86_64-unknown-linux-gnu/release/speakrs-cli
 
     - name: Build separate Speakrs CPU smoke tool
+      if: needs.changes.outputs.linux_packaging == 'true'
       working-directory: native/speakrs-cpu-smoke
       run: cargo build --release --locked --features ci-cpu-smoke
 
     - name: Speakrs CPU-mode inference smoke (non-GPU structural check)
+      if: needs.changes.outputs.linux_packaging == 'true'
       run: node scripts/run-speakrs-cpu-smoke.js
 
     - name: Qualify CPU ONNX VAD against the previous runtime
+      if: github.event_name == 'workflow_dispatch' && inputs.qualify_installers
       run: |
+        sudo apt-get install -y --no-install-recommends strace
         python -m pip install --only-binary=:all: --no-deps --target "$RUNNER_TEMP/ort-baseline" onnxruntime==1.31.1
         # Pinned Parakeet Silero VAD (src/main/transcription-engine-catalog.js VAD_FILES).
         curl -fsSL -o "$RUNNER_TEMP/silero_vad.onnx" https://huggingface.co/istupakov/silero-vad-onnx/resolve/b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6/silero_vad.onnx
@@ -567,15 +699,30 @@ jobs:
         python scripts/qualify-onnx-vad.py --vad-model "$RUNNER_TEMP/silero_vad.onnx" --baseline-site-packages "$RUNNER_TEMP/ort-baseline" --check-network
 
     - name: Cache verified build downloads
+      if: needs.changes.outputs.linux_packaging == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cache/build-downloads
         key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
 
+    - name: Restore verified build downloads
+      if: needs.changes.outputs.linux_packaging != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .cache/build-downloads
+        key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
+
     - name: Build Linux unpacked, AppImage, pacman, and deb packages
+      if: needs.changes.outputs.linux_packaging == 'true'
+      env:
+        AVANEVIS_SKIP_SPEAKRS_BUILD: '1'
       run: |
         npm run prepare-build
         npx electron-builder build --linux dir AppImage pacman deb --x64 --publish never
+
+    - name: Stage ffmpeg for test suite
+      if: needs.changes.outputs.linux_packaging != 'true'
+      run: node scripts/stage-test-ffmpeg.js
 
     - name: Run the full automated suite
       env:
@@ -583,11 +730,13 @@ jobs:
       run: xvfb-run -a npm run test:all
 
     - name: Verify packaged Linux layout, AppImage runtime, pacman metadata, and deb control
+      if: needs.changes.outputs.linux_packaging == 'true'
       run: node scripts/verify-linux-packaging.js --unpacked --appimage --pacman --deb
 
   security-audit:
     name: Security audit (${{ matrix.label }})
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -596,18 +745,9 @@ jobs:
           - label: npm
             runner: ubuntu-latest
             kind: npm
-          - label: windows-python
-            runner: windows-latest
-            kind: pip
-            target: windows
-          - label: macos-python
-            runner: macos-26
-            kind: pip
-            target: macos
-          - label: linux-python
+          - label: python-build-pins
             runner: ubuntu-latest
             kind: pip
-            target: linux
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -660,16 +800,22 @@ jobs:
     - name: Check the build pins are the complete resolved closure
       if: matrix.kind == 'pip'
       shell: bash
-      run: python scripts/check-build-requirements-closure.py ${{ matrix.target }}
+      run: python scripts/check-build-requirements-closure.py windows macos linux
 
     - name: Audit pinned Python build dependencies
       if: matrix.kind == 'pip'
       shell: bash
-      run: python -m pip_audit -r requirements-${{ matrix.target }}-build.txt
+      run: |
+        status=0
+        for target in windows macos linux; do
+          python scripts/pip_audit_inventory.py "requirements-${target}-build.txt" || status=1
+        done
+        exit $status
 
   optional-runtime-audit:
     name: Security audit (Parakeet locks, bootstrap pip, native catalog)
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-latest
 
     steps:
@@ -710,10 +856,20 @@ jobs:
         python scripts/pip_audit_inventory.py "$RUNNER_TEMP/canary.txt" --expect-findings
 
     - name: Audit Parakeet wheel locks and the bootstrap pip wheel
+      shell: bash
       run: |
-        node scripts/extract-dependency-inventory.js --list
+        set -euo pipefail
+        inventory_list="$(node scripts/extract-dependency-inventory.js --list)"
+        printf '%s\n' "$inventory_list"
+        expected_ids="$(printf '%s\n' "$inventory_list" | awk -F'\t' '$2 != "native-runtime" { print $1 }' | LC_ALL=C sort)"
+        audited_ids="$(printf '%s\n' parakeet-linux-cpu parakeet-linux-cuda parakeet-macos-metal parakeet-windows-cpu parakeet-windows-cuda bootstrap | LC_ALL=C sort)"
+        if [[ "$expected_ids" != "$audited_ids" ]]; then
+          echo "Inventory list drifted from audited set:" >&2
+          diff -u <(printf '%s\n' "$audited_ids") <(printf '%s\n' "$expected_ids") >&2 || true
+          exit 1
+        fi
         status=0
-        for id in parakeet-linux-cuda parakeet-macos-metal parakeet-windows-cuda bootstrap; do
+        for id in parakeet-linux-cpu parakeet-linux-cuda parakeet-macos-metal parakeet-windows-cpu parakeet-windows-cuda bootstrap; do
           node scripts/extract-dependency-inventory.js --inventory "$id" --out "$RUNNER_TEMP/$id.txt"
           python scripts/pip_audit_inventory.py "$RUNNER_TEMP/$id.txt" || status=1
         done
@@ -729,7 +885,8 @@ jobs:
 
   cargo-audit:
     name: Security audit (speakrs-cli Cargo.lock)
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-latest
 
     steps:

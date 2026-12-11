@@ -155,6 +155,53 @@ node "$REPO_ROOT/scripts/verify-parakeet-base-runtime.js" \
   --arch arm64 \
   --resources "$APP_PATH/Contents/Resources"
 
+# H-15: Verify packaged macOS Python ships CPython 3.13 unchecked-hash bytecode
+# matching every bundled source under lib/python3.13 without mutating the app.
+node - "$REPO_ROOT" "$APP_PATH/Contents/Resources/python" "$PYTHON_PATH" <<'NODE'
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const [repoRoot, pythonDir, pythonExe] = process.argv.slice(2);
+const {
+  inspectLinuxPythonBytecode,
+  findLinuxPythonBytecodeHashMismatches,
+} = require(path.join(repoRoot, 'build', 'linux-python-bytecode'));
+
+const { violations, entries } = inspectLinuxPythonBytecode(pythonDir);
+if (violations.length > 0) {
+  console.error(`ERROR: Packaged macOS Python bytecode violations (${violations.length}):\n  ${violations.slice(0, 10).join('\n  ')}`);
+  process.exit(1);
+}
+if (entries.length === 0) {
+  console.error('ERROR: Packaged macOS Python shipped zero unchecked-hash .pyc files');
+  process.exit(1);
+}
+
+const probe = spawnSync(pythonExe, ['-I', '-B', '-c', [
+  'import importlib.util, json, os, sys',
+  'req = json.load(sys.stdin)',
+  'out = {}',
+  'for rel in req["sources"]:',
+  '    with open(os.path.join(req["root"], rel), "rb") as fh:',
+  '        out[rel] = importlib.util.source_hash(fh.read()).hex()',
+  'print(json.dumps(out))',
+].join('\n')], {
+  input: JSON.stringify({ root: pythonDir, sources: entries.map((e) => e.source) }),
+  env: { PATH: '/usr/bin:/bin', AVANEVIS_PACKAGED: '1', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1' },
+  encoding: 'utf8',
+  maxBuffer: 64 * 1024 * 1024,
+});
+if (probe.status !== 0) {
+  console.error(`ERROR: Packaged macOS Python bytecode source-hash probe failed: ${probe.stderr || probe.error}`);
+  process.exit(1);
+}
+const mismatches = findLinuxPythonBytecodeHashMismatches(entries, JSON.parse(probe.stdout));
+if (mismatches.length > 0) {
+  console.error(`ERROR: Packaged macOS Python bytecode hash mismatches (${mismatches.length}):\n  ${mismatches.slice(0, 10).join('\n  ')}`);
+  process.exit(1);
+}
+console.log(`✓ Packaged macOS Python unchecked-hash bytecode verified (${entries.length} .pyc files)`);
+NODE
+
 # Smoke execution must not mutate sealed resources (notably Python bytecode).
 codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 

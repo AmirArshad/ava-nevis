@@ -1044,15 +1044,21 @@ def test_windows_deferred_desktop_bytes_bound_hard_fails(tmp_path):
     """Medium 4: deferred desktop PCM must not grow unbounded without mic capture."""
     recorder = _make_windows_spool_recorder(tmp_path)
     t0 = 5.0
-    chunk = _stereo_i2([7, 7])  # 1 stereo frame = 4 bytes
+    frame_chunk = _stereo_i2([7, 7])  # 1 stereo frame = 4 bytes
+    bulk_frames = 16384
+    bulk_chunk = frame_chunk * bulk_frames  # 64 KiB
     with mock.patch("backend.audio.windows_recorder.time.time", return_value=t0):
         recorder.recording_start_time = t0
-        # Fill just under the bound, then one more chunk must hard-fail.
+        # Fill up to the exact byte bound (using bulk chunks then 1-frame chunks),
+        # then one more 1-frame chunk must hard-fail.
         max_bytes = windows_mod.DEFERRED_DESKTOP_MAX_BYTES
-        while recorder._deferred_desktop_bytes + len(chunk) <= max_bytes:
-            status = recorder._desktop_callback(chunk, 1, None, None)[1]
+        while recorder._deferred_desktop_bytes + len(bulk_chunk) <= max_bytes:
+            status = recorder._desktop_callback(bulk_chunk, bulk_frames, None, None)[1]
             assert status == windows_mod.pyaudio.paContinue
-        status = recorder._desktop_callback(chunk, 1, None, None)[1]
+        while recorder._deferred_desktop_bytes + len(frame_chunk) <= max_bytes:
+            status = recorder._desktop_callback(frame_chunk, 1, None, None)[1]
+            assert status == windows_mod.pyaudio.paContinue
+        status = recorder._desktop_callback(frame_chunk, 1, None, None)[1]
         assert status == windows_mod.pyaudio.paComplete
     err = recorder.get_async_capture_error()
     assert err and "Deferred desktop audio exceeded" in err

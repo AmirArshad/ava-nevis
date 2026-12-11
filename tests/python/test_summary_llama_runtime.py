@@ -708,7 +708,7 @@ def test_run_llama_process_times_out_and_kills_the_child(monkeypatch, tmp_path, 
 
     monkeypatch.setattr(llama_runtime_module, "_read_process_maps", lambda pid: _GOOD_LLAMA_MAPS)
     with pytest.raises(subprocess.TimeoutExpired):
-        llama_runtime_module.run_llama_process(_child("import time; time.sleep(60)"), timeout_seconds=1, cwd=str(tmp_path))
+        llama_runtime_module.run_llama_process(_child("import time; time.sleep(60)"), timeout_seconds=0.2, cwd=str(tmp_path))
 
 
 def test_run_llama_process_without_the_cuda13_env_keeps_the_plain_run(monkeypatch, tmp_path):

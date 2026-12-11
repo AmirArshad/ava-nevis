@@ -22,10 +22,12 @@ const {
   validateTarArchiveEntries,
   installPinnedPipWheel,
   ensureWindowsEmptyBinDirectory,
+  getChangedResourceDirectories,
   getStaleResourceDirectories,
   macOSHelperEntitlementsIncludeInherit,
   manifestsMatch,
   prunePackagedPip,
+  resolvePrebuiltSpeakrsCliBinary,
 } = require('../../build/prepare-resources');
 
 function buildDownloadFixture(t) {
@@ -463,6 +465,60 @@ test('stale resource invalidation includes bin directory on every platform', () 
   const staleDirs = getStaleResourceDirectories().map((dirPath) => path.basename(dirPath));
 
   assert.deepEqual(staleDirs, ['python', 'ffmpeg', 'bin']);
+});
+
+test('getChangedResourceDirectories invalidates only affected resource groups and fails closed on unknown inputs', () => {
+  const base = buildResourceManifest();
+  assert.deepEqual(getChangedResourceDirectories(base, structuredClone(base)), []);
+
+  const binChanged = structuredClone(base);
+  binChanged.inputs.speakrsCargoLock = 'changed';
+  assert.deepEqual(
+    getChangedResourceDirectories(binChanged, base).map((dirPath) => path.basename(dirPath)),
+    ['bin'],
+  );
+
+  const pythonChanged = structuredClone(base);
+  pythonChanged.inputs.requirementsMacosBuild = 'changed';
+  assert.deepEqual(
+    getChangedResourceDirectories(pythonChanged, base).map((dirPath) => path.basename(dirPath)),
+    ['python'],
+  );
+
+  const ffmpegChanged = structuredClone(base);
+  ffmpegChanged.downloads.ffmpegMac = { ...ffmpegChanged.downloads.ffmpegMac, sha256: 'changed' };
+  assert.deepEqual(
+    getChangedResourceDirectories(ffmpegChanged, base).map((dirPath) => path.basename(dirPath)),
+    ['ffmpeg'],
+  );
+
+  const unknownChanged = structuredClone(base);
+  unknownChanged.inputs.futureUnknownInput = 'changed';
+  assert.deepEqual(
+    getChangedResourceDirectories(unknownChanged, base).map((dirPath) => path.basename(dirPath)),
+    ['python', 'ffmpeg', 'bin'],
+  );
+
+  assert.deepEqual(
+    getChangedResourceDirectories(base, null).map((dirPath) => path.basename(dirPath)),
+    ['python', 'ffmpeg', 'bin'],
+  );
+});
+
+test('resolvePrebuiltSpeakrsCliBinary resolves target release output and fails closed when missing', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-speakrs-prebuilt-'));
+  try {
+    assert.throws(
+      () => resolvePrebuiltSpeakrsCliBinary('darwin', {}, { cwd: tempDir }),
+      /Prebuilt speakrs-cli binary not found/,
+    );
+    const cliPath = path.join(tempDir, 'target', 'aarch64-apple-darwin', 'release', 'speakrs-cli');
+    fs.mkdirSync(path.dirname(cliPath), { recursive: true });
+    fs.writeFileSync(cliPath, 'stub');
+    assert.equal(resolvePrebuiltSpeakrsCliBinary('darwin', {}, { cwd: tempDir }), cliPath);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
 });
 
 

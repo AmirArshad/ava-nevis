@@ -7,8 +7,9 @@
  */
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { execFile } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const SRC_ROOT = path.join(ROOT, 'src');
@@ -53,27 +54,61 @@ for (const required of requiredRelative) {
   }
 }
 
-let failed = 0;
-for (const filePath of files) {
-  const result = spawnSync(process.execPath, ['--check', filePath], {
-    encoding: 'utf8',
+function checkFileSyntax(filePath) {
+  return new Promise((resolve) => {
+    execFile(process.execPath, ['--check', filePath], { encoding: 'utf8' }, (error, stdout, stderr) => {
+      resolve({
+        filePath,
+        ok: !error,
+        stdout: stdout || '',
+        stderr: stderr || (error && !stderr ? `${error.message}\n` : ''),
+      });
+    });
   });
-  if (result.status !== 0) {
-    failed += 1;
-    const relative = path.relative(ROOT, filePath).split(path.sep).join('/');
-    process.stderr.write(`Syntax check failed: ${relative}\n`);
-    if (result.stderr) {
-      process.stderr.write(result.stderr);
+}
+
+async function main() {
+  const concurrency = Math.max(1, Math.min(8, typeof os.availableParallelism === 'function' ? os.availableParallelism() : 4));
+  const results = new Array(files.length);
+  let nextIndex = 0;
+
+  const workers = Array.from({ length: Math.min(concurrency, files.length) }, async () => {
+    while (true) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= files.length) {
+        return;
+      }
+      results[index] = await checkFileSyntax(files[index]);
     }
-    if (result.stdout) {
-      process.stderr.write(result.stdout);
+  });
+
+  await Promise.all(workers);
+
+  let failed = 0;
+  for (const result of results) {
+    if (!result.ok) {
+      failed += 1;
+      const relative = path.relative(ROOT, result.filePath).split(path.sep).join('/');
+      process.stderr.write(`Syntax check failed: ${relative}\n`);
+      if (result.stderr) {
+        process.stderr.write(result.stderr);
+      }
+      if (result.stdout) {
+        process.stderr.write(result.stdout);
+      }
     }
   }
+
+  if (failed > 0) {
+    console.error(`node --check failed for ${failed} file(s) under src/`);
+    process.exit(1);
+  }
+
+  console.log(`Checked ${files.length} JavaScript file(s) under src/`);
 }
 
-if (failed > 0) {
-  console.error(`node --check failed for ${failed} file(s) under src/`);
+main().catch((error) => {
+  console.error(error && error.message ? error.message : String(error));
   process.exit(1);
-}
-
-console.log(`Checked ${files.length} JavaScript file(s) under src/`);
+});

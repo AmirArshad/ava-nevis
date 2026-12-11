@@ -289,7 +289,7 @@ class TrackSpoolTests(unittest.TestCase):
                 max_queue_bytes=8 * 1024 * 1024,
                 segment_bytes=8 * 1024 * 1024,
                 stall_timeout_s=30,
-                flush_interval_s=0.2,
+                flush_interval_s=0.1,
             )
             commits = []
             original = coordinator.commit_track
@@ -301,15 +301,15 @@ class TrackSpoolTests(unittest.TestCase):
             coordinator.commit_track = counting_commit  # type: ignore[method-assign]
             try:
                 started = time.monotonic()
-                # ~100 callbacks over ~0.55s — without throttling this would be ~100 commits.
-                for i in range(100):
+                # ~50 callbacks over ~0.22s — without throttling this would be ~50 commits.
+                for i in range(50):
                     self.assertTrue(spool.append(_int16_stereo_frames(10), frame_position=i * 10))
-                    time.sleep(0.005)
+                    time.sleep(0.004)
                 elapsed = time.monotonic() - started
                 result = spool.close()
-                self.assertEqual(result.committed_frames, 1000)
+                self.assertEqual(result.committed_frames, 500)
                 # Expect roughly elapsed/flush_interval (+ close force + optional rolls).
-                expected_upper = int(elapsed / 0.2) + 5
+                expected_upper = int(elapsed / 0.1) + 5
                 self.assertLessEqual(
                     len(commits),
                     expected_upper,
@@ -426,9 +426,9 @@ class TrackSpoolTests(unittest.TestCase):
                     time.sleep(0.01)
                 before = len(commits)
                 # Advance through many Empty polls while idle.
-                for _ in range(40):
-                    clock["t"] += 0.05
-                    time.sleep(0.01)
+                for _ in range(25):
+                    clock["t"] += 0.08
+                    time.sleep(0.005)
                 after = len(commits)
                 # At most one interval-due flush while idle (~2s of fake time).
                 self.assertLessEqual(after - before, 3)

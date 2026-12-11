@@ -380,6 +380,7 @@ def test_delete_meeting_keeps_metadata_if_file_delete_fails(tmp_path, monkeypatc
         return original_replace(self, target)
 
     monkeypatch.setattr(Path, 'replace', failing_replace)
+    monkeypatch.setattr(meeting_manager_module.time, 'sleep', lambda _seconds: None)
 
     try:
         manager.delete_meeting('20260107_104555')

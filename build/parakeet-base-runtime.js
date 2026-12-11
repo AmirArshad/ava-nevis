@@ -16,7 +16,6 @@ const {
   BUNDLED_BASE_RUNTIME_SEGMENTS,
   getBundledBaseParakeetRuntimeDir,
   verifyRuntimeHashes,
-  verifyRuntimeTree,
 } = require('../src/main/parakeet-runtime');
 const { validateZipEntries } = require('../src/ai-addon-archive-helpers');
 
@@ -97,7 +96,6 @@ async function treeMatchesLock(dir, lock) {
     return false;
   }
   try {
-    verifyRuntimeTree(dir, lock, fs);
     await verifyRuntimeHashes(dir, lock, fs);
     if (!hasSafePosixPermissions(dir)) {
       return false;
@@ -202,7 +200,6 @@ async function stageParakeetBaseRuntime({
       fs.rmSync(wheelPath, { force: true });
     }
     normalizePosixTreePermissions(runtimeStage, executableRelPaths);
-    verifyRuntimeTree(runtimeStage, resolvedLock, fs);
     await verifyRuntimeHashes(runtimeStage, resolvedLock, fs);
     fs.rmSync(root, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o755 });

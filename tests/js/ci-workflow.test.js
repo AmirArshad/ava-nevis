@@ -27,6 +27,18 @@ const NON_SCHEDULE_JOBS = [
 ];
 
 const SCHEDULED_SECURITY_JOBS = [
+  'changes',
+  'security-audit',
+  'optional-runtime-audit',
+  'cargo-audit',
+];
+
+const DOCS_FILTERED_JOBS = [
+  'test-backend-windows',
+  'test-backend-macos',
+  'package-macos',
+  'test-frontend',
+  'test-packaging-linux',
   'security-audit',
   'optional-runtime-audit',
   'cargo-audit',
@@ -92,6 +104,88 @@ test('all CI workflow jobs skip Dependabot pull requests', () => {
       `${jobName} must continue running on schedule`,
     );
   }
+});
+
+test('docs-only and per-OS packaging path filters skip heavy builds safely while failing open', () => {
+  assert.equal(ci.concurrency['cancel-in-progress'], "${{ github.event_name == 'pull_request' }}");
+  const changesJob = ci.jobs.changes;
+  assert.ok(changesJob, 'expected changes job in ci.yml');
+  assert.equal(changesJob['runs-on'], 'ubuntu-latest');
+  assert.equal(changesJob.outputs.docs_only, '${{ steps.filter.outputs.docs_only }}');
+  assert.equal(changesJob.outputs.macos_packaging, '${{ steps.filter.outputs.macos_packaging }}');
+  assert.equal(changesJob.outputs.windows_packaging, '${{ steps.filter.outputs.windows_packaging }}');
+  assert.equal(changesJob.outputs.linux_packaging, '${{ steps.filter.outputs.linux_packaging }}');
+  const filterStep = getStep(changesJob, 'Classify changed files');
+  assert.match(filterStep.run, /docs\/\.\*\\\.md\|README\\\.md\|todo\\\.md\|\\\.github\/markdown-link-config\\\.json/);
+  assert.match(filterStep.run, /docs\/development\/LOCAL_AI_MODEL_CATALOG\.md/);
+  assert.doesNotMatch(filterStep.run, /FUNDING\.yml|AGENTS\.md/);
+  assert.match(filterStep.run, /build\/\|native\/\|legal\//);
+  assert.match(filterStep.run, /src\/main\/parakeet-runtime\\\.js/);
+  assert.match(filterStep.run, /src\/main\/transcription-engine-catalog\\\.js/);
+  assert.match(filterStep.run, /src\/ai-addon-archive-helpers\\\.js/);
+  assert.match(filterStep.run, /src\/ai-addon\/download-helpers\\\.js/);
+  assert.match(filterStep.run, /swift\/\|requirements-macos/);
+  assert.match(filterStep.run, /requirements-windows/);
+  assert.match(filterStep.run, /requirements-linux/);
+  assert.match(filterStep.run, /PUSH_FORCED/);
+  assert.match(filterStep.run, /git cat-file -e/);
+
+  for (const jobName of DOCS_FILTERED_JOBS) {
+    const job = ci.jobs[jobName];
+    const needs = Array.isArray(job.needs) ? job.needs : [job.needs];
+    assert.ok(needs.includes('changes'), `${jobName} must depend on changes`);
+    assert.ok(
+      job.if.includes("needs.changes.outputs.docs_only != 'true'"),
+      `${jobName} must skip docs-only pushes/PRs`,
+    );
+  }
+
+  assert.ok(
+    ci.jobs['package-macos'].if.includes("needs.changes.outputs.macos_packaging == 'true'"),
+    'package-macos must gate on macos_packaging output',
+  );
+  assert.equal(
+    getStep(ci.jobs['test-frontend'], 'Build packaged app smoke test').if,
+    "needs.changes.outputs.windows_packaging == 'true'",
+  );
+  assert.equal(
+    getStep(ci.jobs['test-frontend'], 'Stage ffmpeg for JS regression tests').if,
+    "needs.changes.outputs.windows_packaging != 'true'",
+  );
+  assert.equal(
+    getStep(ci.jobs['test-packaging-linux'], 'Build Linux unpacked, AppImage, pacman, and deb packages').if,
+    "needs.changes.outputs.linux_packaging == 'true'",
+  );
+  assert.equal(
+    getStep(ci.jobs['test-packaging-linux'], 'Stage ffmpeg for test suite').if,
+    "needs.changes.outputs.linux_packaging != 'true'",
+  );
+  assert.equal(
+    getStep(ci.jobs['test-frontend'], 'Cache verified build downloads').if,
+    "needs.changes.outputs.windows_packaging == 'true'",
+  );
+  assert.equal(
+    getStep(ci.jobs['test-frontend'], 'Restore verified build downloads').uses,
+    CACHE_RESTORE_ACTION,
+  );
+  assert.equal(
+    getStep(ci.jobs['test-frontend'], 'Restore verified build downloads').if,
+    "needs.changes.outputs.windows_packaging != 'true'",
+  );
+  assert.equal(
+    getStep(ci.jobs['test-packaging-linux'], 'Cache verified build downloads').if,
+    "needs.changes.outputs.linux_packaging == 'true'",
+  );
+  assert.equal(
+    getStep(ci.jobs['test-packaging-linux'], 'Restore verified build downloads').uses,
+    CACHE_RESTORE_ACTION,
+  );
+  assert.equal(
+    getStep(ci.jobs['test-packaging-linux'], 'Restore verified build downloads').if,
+    "needs.changes.outputs.linux_packaging != 'true'",
+  );
+  assert.equal('needs' in ci.jobs['validate-docs'], false);
+  assert.equal(ci.jobs['validate-docs'].if.includes('docs_only'), false);
 });
 
 test('release workflow does not trigger on pull_request events', () => {
@@ -199,9 +293,52 @@ test('Swift helper caches use the same source and toolchain inputs in CI and rel
   assert.match(smoke.run, /strip -o "\$STRIPPED" "\$BINARY"/);
   const macAppBuild = getStep(ciJob, 'Build packaged macOS app smoke test');
   assert.equal(macAppBuild.env.AVANEVIS_SKIP_SWIFT_BUILD, '1');
+  assert.equal(macAppBuild.env.AVANEVIS_SKIP_SPEAKRS_BUILD, '1');
+  assert.equal(getStep(ci.jobs['test-frontend'], 'Build packaged app smoke test').env.AVANEVIS_SKIP_SPEAKRS_BUILD, '1');
+  assert.equal(
+    getStep(ci.jobs['test-packaging-linux'], 'Build Linux unpacked, AppImage, pacman, and deb packages').env.AVANEVIS_SKIP_SPEAKRS_BUILD,
+    '1',
+  );
   const macReleaseBuild = getStep(releaseJob, 'Build installer (macOS)');
   assert.match(macReleaseBuild.run, /AVANEVIS_SKIP_SWIFT_BUILD=1/);
   assert.match(macReleaseBuild.run, /AVANEVIS_SKIP_SWIFT_BUILD=0/);
+});
+
+test('security-audit consolidates Python build pin audits on ubuntu-latest while keeping native host closure checks', () => {
+  const secJob = ci.jobs['security-audit'];
+  assert.deepEqual(
+    secJob.strategy.matrix.include.map((entry) => ({ label: entry.label, runner: entry.runner, kind: entry.kind })),
+    [
+      { label: 'npm', runner: 'ubuntu-latest', kind: 'npm' },
+      { label: 'python-build-pins', runner: 'ubuntu-latest', kind: 'pip' },
+    ],
+  );
+  assert.equal(
+    getStep(secJob, 'Check the build pins are the complete resolved closure').run,
+    'python scripts/check-build-requirements-closure.py windows macos linux',
+  );
+  const auditStep = getStep(secJob, 'Audit pinned Python build dependencies');
+  assert.match(auditStep.run, /for target in windows macos linux; do/);
+  assert.match(auditStep.run, /python scripts\/pip_audit_inventory\.py "requirements-\$\{target\}-build\.txt"/);
+
+  assert.equal(
+    getStep(ci.jobs['test-backend-windows'], 'Verify native Windows build requirements closure').run,
+    'python scripts/check-build-requirements-closure.py windows',
+  );
+  assert.equal(
+    getStep(ci.jobs['test-backend-macos'], 'Verify native macOS build requirements closure').run,
+    'python scripts/check-build-requirements-closure.py macos',
+  );
+
+  // One-off ONNX 1.31.1 vs 1.32.0 qualification stays runnable via workflow_dispatch qualify_installers.
+  assert.equal(
+    getStep(ci.jobs['test-backend-windows'], 'Qualify Windows ONNX telemetry and CPU VAD').if,
+    "github.event_name == 'workflow_dispatch' && inputs.qualify_installers",
+  );
+  assert.equal(
+    getStep(ci.jobs['test-packaging-linux'], 'Qualify CPU ONNX VAD against the previous runtime').if,
+    "github.event_name == 'workflow_dispatch' && inputs.qualify_installers",
+  );
 });
 
 test('audit caches keep tool versions pinned and preserve the bootstrap audit and canary', () => {
@@ -232,7 +369,18 @@ test('audit caches keep tool versions pinned and preserve the bootstrap audit an
   }
   assert.equal(getStep(ci.jobs['security-audit'], 'Cache pip-audit downloads').if, "matrix.kind == 'pip'");
   const runtimeAudit = ci.jobs['optional-runtime-audit'];
-  assert.match(getStep(runtimeAudit, 'Audit Parakeet wheel locks and the bootstrap pip wheel').run, /parakeet-windows-cuda bootstrap; do/);
+  const auditParakeetStep = getStep(runtimeAudit, 'Audit Parakeet wheel locks and the bootstrap pip wheel');
+  for (const id of [
+    'parakeet-linux-cpu',
+    'parakeet-linux-cuda',
+    'parakeet-macos-metal',
+    'parakeet-windows-cpu',
+    'parakeet-windows-cuda',
+    'bootstrap',
+  ]) {
+    assert.ok(auditParakeetStep.run.includes(id), `optional-runtime-audit must audit ${id}`);
+  }
+  assert.match(auditParakeetStep.run, /Inventory list drifted from audited set/);
   assert.match(getStep(runtimeAudit, 'Canary - an intentionally vulnerable lock must produce findings').run, /--expect-findings/);
 });
 
@@ -279,6 +427,8 @@ test('release keeps the installer and updater inventory, verified legal assets, 
   const legal = release.jobs['stage-release-legal'];
   assert.equal(getStep(legal, 'Stage release legal assets').run, 'node scripts/stage-release-legal-assets.js');
   const publish = release.jobs['publish-release'];
+  assert.ok(publish.needs.includes('build-installer'));
+  assert.ok(publish.needs.includes('verify-speakrs-release-artifacts'));
   assert.ok(publish.needs.includes('stage-release-legal'));
   const collect = getStep(publish, 'Collect release assets');
   for (const artifact of patterns) {

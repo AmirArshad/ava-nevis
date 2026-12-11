@@ -30,8 +30,9 @@
  * interpreter, broken staging) cannot hide. The L-2b inputs compile cleanly, so
  * the allowlist starts empty; an entry that later compiles is only reported.
  *
- * backend/ never ships bytecode (separate Workstream B candidate). Windows and
- * macOS keep pip's timestamp bytecode; their packaged staleness is unmeasured.
+ * backend/ never ships bytecode (separate Workstream B candidate). macOS reuses
+ * this compiler in build/prepare-resources.js (`applyMacOSPythonBytecode`, H-15);
+ * Windows keeps pip's timestamp bytecode (packaged staleness unmeasured).
  */
 
 const fs = require('fs');

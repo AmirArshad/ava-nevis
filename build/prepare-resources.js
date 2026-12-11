@@ -392,9 +392,90 @@ function getStaleResourceDirectories() {
   return [PYTHON_DIR, FFMPEG_DIR, BIN_DIR];
 }
 
-function invalidateStaleResources() {
-  const staleDirs = getStaleResourceDirectories();
+const PYTHON_DOWNLOAD_KEYS = new Set(['pythonWin', 'pythonMac', 'pythonLinux', 'pipWheel']);
+const FFMPEG_DOWNLOAD_KEYS = new Set(['ffmpegWin', 'ffmpegMac', 'ffmpegLinux']);
+const LEGAL_ONLY_DOWNLOAD_KEYS = new Set(['ffmpegSource']);
+const PYTHON_INPUT_KEYS = new Set([
+  'pythonArchiveExtractor',
+  'requirementsMacos',
+  'requirementsWindows',
+  'requirementsLinux',
+  'requirementsMacosBuild',
+  'requirementsWindowsBuild',
+  'requirementsLinuxBuild',
+  'linuxPythonTrim',
+  'windowsPythonTrim',
+]);
+const BIN_INPUT_KEYS = new Set([
+  'swiftPackage',
+  'swiftInfoPlist',
+  'swiftSources',
+  'inheritEntitlements',
+  'speakrsCargoToml',
+  'speakrsCargoLock',
+  'speakrsToolchain',
+  'speakrsSources',
+  'speakrsMacOSDeploymentTarget',
+  'speakrsCargoConfig',
+  'speakrsCargoTarget',
+  'speakrsValidateWav',
+]);
 
+function getChangedResourceDirectories(currentManifest, existingManifest) {
+  const allDirs = getStaleResourceDirectories();
+  if (
+    !existingManifest
+    || typeof existingManifest !== 'object'
+    || existingManifest.version !== currentManifest.version
+    || existingManifest.platform !== currentManifest.platform
+    || !existingManifest.downloads
+    || typeof existingManifest.downloads !== 'object'
+    || !existingManifest.inputs
+    || typeof existingManifest.inputs !== 'object'
+  ) {
+    return allDirs;
+  }
+
+  const stale = new Set();
+
+  const downloadKeys = new Set([
+    ...Object.keys(currentManifest.downloads || {}),
+    ...Object.keys(existingManifest.downloads || {}),
+  ]);
+  for (const key of downloadKeys) {
+    if (JSON.stringify(currentManifest.downloads[key]) === JSON.stringify(existingManifest.downloads[key])) {
+      continue;
+    }
+    if (PYTHON_DOWNLOAD_KEYS.has(key)) {
+      stale.add(PYTHON_DIR);
+    } else if (FFMPEG_DOWNLOAD_KEYS.has(key)) {
+      stale.add(FFMPEG_DIR);
+    } else if (!LEGAL_ONLY_DOWNLOAD_KEYS.has(key)) {
+      return allDirs;
+    }
+  }
+
+  const inputKeys = new Set([
+    ...Object.keys(currentManifest.inputs || {}),
+    ...Object.keys(existingManifest.inputs || {}),
+  ]);
+  for (const key of inputKeys) {
+    if (JSON.stringify(currentManifest.inputs[key]) === JSON.stringify(existingManifest.inputs[key])) {
+      continue;
+    }
+    if (PYTHON_INPUT_KEYS.has(key)) {
+      stale.add(PYTHON_DIR);
+    } else if (BIN_INPUT_KEYS.has(key)) {
+      stale.add(BIN_DIR);
+    } else {
+      return allDirs;
+    }
+  }
+
+  return allDirs.filter((dir) => stale.has(dir));
+}
+
+function invalidateStaleResources(staleDirs = getStaleResourceDirectories()) {
   for (const dir of staleDirs) {
     if (fs.existsSync(dir)) {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -600,6 +681,21 @@ function applyLinuxPythonBytecode(pythonDir = PYTHON_DIR, options = {}) {
   return summary;
 }
 
+function applyMacOSPythonBytecode(pythonDir = PYTHON_DIR, options = {}) {
+  console.log('Compiling macOS packaged Python bytecode (unchecked-hash, optimization 0)...');
+  const summary = compileLinuxPackagedPythonBytecode(pythonDir, options);
+  console.log(`  → ${summary.compiled}/${summary.sources} sources compiled, ${summary.pycBytes} bytecode bytes`);
+  console.log(`  → ${summary.written} written, ${summary.unchanged} unchanged, ${summary.removed} stale __pycache__ entries removed`);
+  for (const failure of summary.allowed) {
+    console.log(`  → Allowlisted compile failure (no .pyc): ${failure.path} (${failure.error})`);
+  }
+  for (const rel of summary.unusedAllowlist) {
+    console.log(`  → Allowlist entry no longer fails to compile; consider removing it: ${rel}`);
+  }
+  console.log('✓ macOS packaged Python bytecode reconciled\n');
+  return summary;
+}
+
 function ensureFreshResourceManifest() {
   const currentManifest = buildResourceManifest();
   const existingManifest = loadResourceManifest();
@@ -615,7 +711,7 @@ function ensureFreshResourceManifest() {
     console.log('No resource manifest found; preparing fresh build/resources artifacts...');
   }
 
-  invalidateStaleResources();
+  invalidateStaleResources(getChangedResourceDirectories(currentManifest, existingManifest));
   return currentManifest;
 }
 
@@ -1195,39 +1291,61 @@ function verifyMacOSSpeakrsCliSignature(cliPath = path.join(BIN_DIR, getSpeakrsC
   }
 }
 
+function resolvePrebuiltSpeakrsCliBinary(
+  platform = process.platform,
+  env = process.env,
+  { cwd = SPEAKRS_CLI_DIR } = {},
+) {
+  const candidate = resolveSpeakrsCliCargoOutputPath(platform, env, { cwd });
+  if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+    return candidate;
+  }
+  throw new Error(
+    `Prebuilt speakrs-cli binary not found at ${candidate} (AVANEVIS_SKIP_SPEAKRS_BUILD=1).`,
+  );
+}
+
 function buildSpeakrsCli() {
-  console.log('[Speakrs] Building speakrs-cli...');
+  const skipSpeakrsBuild = process.env.AVANEVIS_SKIP_SPEAKRS_BUILD === '1';
+  let sourceBinary;
 
-  if (!fs.existsSync(path.join(SPEAKRS_CLI_DIR, 'Cargo.toml'))) {
-    throw new Error(`speakrs-cli crate not found at ${SPEAKRS_CLI_DIR}`);
-  }
-  if (!fs.existsSync(path.join(SPEAKRS_CLI_DIR, 'rust-toolchain.toml'))) {
-    throw new Error('speakrs-cli rust-toolchain.toml is missing');
-  }
+  if (skipSpeakrsBuild) {
+    console.log('[Speakrs] Using prebuilt speakrs-cli (AVANEVIS_SKIP_SPEAKRS_BUILD=1)...');
+    sourceBinary = resolvePrebuiltSpeakrsCliBinary();
+  } else {
+    console.log('[Speakrs] Building speakrs-cli...');
 
-  const cargo = resolveCargoExecutable();
-  const features = getSpeakrsCargoFeatures();
-  const triple = getSpeakrsCargoTargetTriple();
-  ensureSpeakrsRustTargetInstalled(triple, cargo);
-  console.log(`  Using ${cargo}`);
-  console.log(`  Target: ${triple}`);
-  console.log(`  Feature flags (Cargo.toml target cfg): ${features.join(', ')}`);
+    if (!fs.existsSync(path.join(SPEAKRS_CLI_DIR, 'Cargo.toml'))) {
+      throw new Error(`speakrs-cli crate not found at ${SPEAKRS_CLI_DIR}`);
+    }
+    if (!fs.existsSync(path.join(SPEAKRS_CLI_DIR, 'rust-toolchain.toml'))) {
+      throw new Error('speakrs-cli rust-toolchain.toml is missing');
+    }
 
-  try {
-    execFileSync(cargo, buildSpeakrsCliCargoArgs(), {
+    const cargo = resolveCargoExecutable();
+    const features = getSpeakrsCargoFeatures();
+    const triple = getSpeakrsCargoTargetTriple();
+    ensureSpeakrsRustTargetInstalled(triple, cargo);
+    console.log(`  Using ${cargo}`);
+    console.log(`  Target: ${triple}`);
+    console.log(`  Feature flags (Cargo.toml target cfg): ${features.join(', ')}`);
+
+    try {
+      execFileSync(cargo, buildSpeakrsCliCargoArgs(), {
+        cwd: SPEAKRS_CLI_DIR,
+        stdio: 'inherit',
+        env: IS_MAC ? { ...process.env, MACOSX_DEPLOYMENT_TARGET: SPEAKRS_MACOS_DEPLOYMENT_TARGET } : process.env,
+      });
+    } catch (error) {
+      throw new Error(`speakrs-cli cargo build failed: ${error.message}`);
+    }
+
+    sourceBinary = resolveSpeakrsCliCargoOutputPath(process.platform, process.env, {
       cwd: SPEAKRS_CLI_DIR,
-      stdio: 'inherit',
-      env: IS_MAC ? { ...process.env, MACOSX_DEPLOYMENT_TARGET: SPEAKRS_MACOS_DEPLOYMENT_TARGET } : process.env,
     });
-  } catch (error) {
-    throw new Error(`speakrs-cli cargo build failed: ${error.message}`);
-  }
-
-  const sourceBinary = resolveSpeakrsCliCargoOutputPath(process.platform, process.env, {
-    cwd: SPEAKRS_CLI_DIR,
-  });
-  if (!fs.existsSync(sourceBinary)) {
-    throw new Error(`Built speakrs-cli not found at ${sourceBinary}`);
+    if (!fs.existsSync(sourceBinary)) {
+      throw new Error(`Built speakrs-cli not found at ${sourceBinary}`);
+    }
   }
 
   fs.mkdirSync(BIN_DIR, { recursive: true });
@@ -1551,6 +1669,13 @@ async function prepareResources() {
     applyLinuxPythonBytecode();
   }
 
+  if (IS_MAC) {
+    // Reconcile macOS packaged Python to deterministic unchecked-hash bytecode
+    // on every prepare (fresh or already prepared) so electron-builder mtime
+    // rewrites never make shipped .pyc files stale under PYTHONDONTWRITEBYTECODE=1.
+    applyMacOSPythonBytecode();
+  }
+
   // Prepare ffmpeg
   if (existing.ffmpegExists) {
     console.log('✓ ffmpeg already prepared\n');
@@ -1698,6 +1823,7 @@ module.exports = {
   MACHO_CPU_TYPE_ARM64,
   WINDOWS_PE_MACHINE_AMD64,
   applyLinuxPythonBytecode,
+  applyMacOSPythonBytecode,
   applyLinuxPythonTrims,
   assertSpeakrsCliArchitecture,
   assertStagedSpeakrsCli,
@@ -1714,6 +1840,7 @@ module.exports = {
   installPinnedPipWheel,
   buildMacOSHelperVerificationCommands,
   buildMacOSPythonWheelhouseCommands,
+  resolvePrebuiltSpeakrsCliBinary,
   resolvePrebuiltSwiftHelperBinary,
   buildWindowsPythonInstallArgs,
   applyWindowsPythonTrims,
@@ -1723,6 +1850,7 @@ module.exports = {
   getSpeakrsResourceManifestTarget,
   isSpeakrsPackagingSupported,
   getSpeakrsCliBinaryName,
+  getChangedResourceDirectories,
   getStaleResourceDirectories,
   ensureWindowsEmptyBinDirectory,
   listFilesRecursively,

@@ -267,7 +267,7 @@ def test_qa_runner_loopback_validation_proxy_bypass_bearer_and_repair():
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), FakeLlamaHandler)
     port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
 
     old_proxy = os.environ.get("HTTP_PROXY")
@@ -367,7 +367,7 @@ def test_cli_delimiters_and_redirect_handler():
             self.end_headers()
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     try:
         with pytest.raises(RuntimeError, match="HTTP 302"):
@@ -548,7 +548,7 @@ def test_qa_runner_missing_citation_repair_verification_failed_and_sse_streaming
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), StreamingThenRepairHandler)
     port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     try:
         capsys.readouterr()
@@ -611,7 +611,7 @@ def test_qa_runner_missing_citation_repair_verification_failed_and_sse_streaming
 
     bad_server = ThreadingHTTPServer(("127.0.0.1", 0), AlwaysUncitedHandler)
     bad_port = bad_server.server_address[1]
-    bad_thread = threading.Thread(target=bad_server.serve_forever, daemon=True)
+    bad_thread = threading.Thread(target=bad_server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     bad_thread.start()
     try:
         failed = execute_qa_request(
@@ -1237,7 +1237,7 @@ def test_repair_prompt_strips_thoughts_and_stream_hides_citations_and_redacts_fi
             self.wfile.write(resp)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), RepairAndRedactHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     try:
         res = execute_qa_request(
@@ -1813,7 +1813,7 @@ def test_retrieval_scope_none_and_general_chat_direct_markdown_sse(tmp_path, cap
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), GeneralStreamHandler)
     port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     try:
         capsys.readouterr()
@@ -1884,7 +1884,7 @@ def test_inkling_disable_thinking_false_omits_enable_thinking_and_strips_start_t
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     port = server.server_address[1]
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     try:
         res = execute_qa_request(
             {

@@ -121,9 +121,11 @@ class FakePulse:
         self._lock = threading.Lock()
         self._names = list(names)
         self.raise_on_list = False
+        self.list_calls = 0
 
     def source_list(self):
         with self._lock:
+            self.list_calls += 1
             if self.raise_on_list:
                 raise RuntimeError("pulse source_list failed")
             return [SimpleNamespace(name=name) for name in self._names]
@@ -554,7 +556,7 @@ def test_default_mode_still_continues_mic_only_on_a_desktop_start_timeout(
     tmp_path, monkeypatch, capsys
 ):
     """Default-path regression: the terminal desktop-only path must not leak here."""
-    monkeypatch.setattr(linux_mod, "DESKTOP_START_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(linux_mod, "DESKTOP_START_TIMEOUT_SECONDS", 0.08)
     _patch_finalize_success(monkeypatch)
     gate = threading.Event()
     soundcard = FakeSoundCard()
@@ -568,6 +570,7 @@ def test_default_mode_still_continues_mic_only_on_a_desktop_start_timeout(
     try:
         assert recorder.start_recording() is True
         assert _wait_until(lambda: recorder._mic_spool is not None)
+        gate.set()
         recorder.stop_recording()
     finally:
         gate.set()
@@ -659,6 +662,7 @@ def test_linux_enospc_during_desktop_record_is_resource_exhausted_without_retry(
 
 
 def test_late_desktop_failure_warns_and_continues_mic_only(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(linux_mod, "DESKTOP_MONITOR_POLL_SECONDS", 0.02)
     _patch_finalize_success(monkeypatch)
     soundcard = FakeSoundCard()
     pulse = FakePulse([MIC_NAME, MONITOR_NAME])
@@ -792,6 +796,7 @@ def test_missing_monitor_at_start_warns_and_continues_mic_only(tmp_path, monkeyp
 
 
 def test_pulse_probe_exception_does_not_treat_monitor_as_vanished(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(linux_mod, "DESKTOP_MONITOR_POLL_SECONDS", 0.02)
     _patch_finalize_success(monkeypatch)
     soundcard = FakeSoundCard()
     pulse = FakePulse([MIC_NAME, MONITOR_NAME])
@@ -800,7 +805,8 @@ def test_pulse_probe_exception_does_not_treat_monitor_as_vanished(tmp_path, monk
     assert recorder.start_recording() is True
     assert _wait_until(lambda: recorder._desktop_spool_accepted_any)
     pulse.raise_on_list = True
-    time.sleep(0.8)
+    calls_before = pulse.list_calls
+    assert _wait_until(lambda: pulse.list_calls >= calls_before + 3, timeout=3.0)
     assert recorder._desktop_runtime_failure is None
     assert recorder.is_recording() is True
     recorder.stop_recording()
@@ -814,6 +820,7 @@ def test_late_desktop_vanish_keeps_committed_desktop_audio(tmp_path, monkeypatch
     """A monitor that vanishes mid-meeting must not discard the desktop audio
     already committed before it went away (routine on Linux when the user
     switches audio output)."""
+    monkeypatch.setattr(linux_mod, "DESKTOP_MONITOR_POLL_SECONDS", 0.02)
     finalized = _patch_finalize_success(monkeypatch)
     soundcard = FakeSoundCard()
     pulse = FakePulse([MIC_NAME, MONITOR_NAME])
@@ -954,6 +961,7 @@ def test_desktop_append_after_stop_close_emits_no_spurious_warning(tmp_path, mon
 def test_monitor_watchdog_reuses_one_pulse_client(tmp_path, monkeypatch):
     """The vanished-monitor poll runs twice a second for the whole meeting; it
     must not open a fresh Pulse connection per poll."""
+    monkeypatch.setattr(linux_mod, "DESKTOP_MONITOR_POLL_SECONDS", 0.02)
     _patch_finalize_success(monkeypatch)
     soundcard = FakeSoundCard()
     pulse = FakePulse([MIC_NAME, MONITOR_NAME])
@@ -963,17 +971,23 @@ def test_monitor_watchdog_reuses_one_pulse_client(tmp_path, monkeypatch):
     )
 
     assert recorder.start_recording() is True
-    startup_calls = len(factory_calls)
     assert _wait_until(lambda: recorder._desktop_spool_accepted_any)
-    time.sleep(1.6)  # >= 3 watchdog polls
-    watch_calls = len(factory_calls) - startup_calls
+    assert _wait_until(lambda: recorder._watch_pulse is not None, timeout=3.0)
+    calls_after_first_watch = len(factory_calls)
+    list_calls_before = pulse.list_calls
+    assert _wait_until(lambda: pulse.list_calls >= list_calls_before + 3, timeout=3.0)
+    calls_after_polls = len(factory_calls)
     recorder.stop_recording()
 
-    assert watch_calls == 1, f"watchdog opened {watch_calls} Pulse clients"
+    assert calls_after_first_watch >= 1
+    assert calls_after_polls == calls_after_first_watch, (
+        f"watchdog opened {calls_after_polls - calls_after_first_watch} extra Pulse clients across polls"
+    )
     assert recorder._watch_pulse is None
 
 
 def test_watchdog_pulse_client_is_rebuilt_after_a_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(linux_mod, "DESKTOP_MONITOR_POLL_SECONDS", 0.02)
     _patch_finalize_success(monkeypatch)
     soundcard = FakeSoundCard()
     pulse = FakePulse([MIC_NAME, MONITOR_NAME])
@@ -1002,25 +1016,34 @@ class InstrumentedPulse(FakePulse):
     call is a native use-after-free, so the recorder must serialise them.
     """
 
-    def __init__(self, names, *, list_delay=0.2):
+    def __init__(self, names, *, list_delay=0.2, wedge_armed=None, release_event=None):
         super().__init__(names)
         self.list_delay = list_delay
+        self.wedge_armed = wedge_armed
+        self.release_event = release_event
         self.in_flight = threading.Event()
         self.closed = False
         self.overlapped = False
         self.close_calls = 0
 
     def source_list(self):
-        self.in_flight.set()
+        armed = self.wedge_armed is None or self.wedge_armed.is_set()
+        if armed:
+            self.in_flight.set()
         try:
             if self.closed:
                 self.overlapped = True
-            time.sleep(self.list_delay)
+            if armed:
+                if self.release_event is not None:
+                    self.release_event.wait(timeout=self.list_delay)
+                else:
+                    time.sleep(self.list_delay)
             if self.closed:
                 self.overlapped = True
             return super().source_list()
         finally:
-            self.in_flight.clear()
+            if armed:
+                self.in_flight.clear()
 
     def close(self):
         if self.in_flight.is_set():
@@ -1034,12 +1057,15 @@ def test_watchdog_probe_and_close_never_overlap(tmp_path, monkeypatch):
     """Stop joins capture threads with a bounded timeout, so a thread stalled in
     record() can still be inside source_list() when the main thread tears the
     watch client down. Closing there would segfault libpulse, not raise."""
+    monkeypatch.setattr(linux_mod, "DESKTOP_MONITOR_POLL_SECONDS", 0.02)
     _patch_finalize_success(monkeypatch)
     soundcard = FakeSoundCard()
-    pulse = InstrumentedPulse([MIC_NAME, MONITOR_NAME], list_delay=0.25)
+    wedge_armed = threading.Event()
+    pulse = InstrumentedPulse([MIC_NAME, MONITOR_NAME], list_delay=0.15, wedge_armed=wedge_armed)
     recorder = _make_recorder(tmp_path, soundcard=soundcard, pulse=pulse)
 
     assert recorder.start_recording() is True
+    wedge_armed.set()
     assert _wait_until(lambda: pulse.in_flight.is_set(), timeout=3.0)
     # Close while the watchdog is demonstrably inside source_list().
     recorder._close_watch_pulse(final=True)
@@ -1053,25 +1079,38 @@ def test_watch_close_is_bounded_when_source_list_wedges(tmp_path, monkeypatch):
     """Serialising close against source_list must not make stop hang forever if
     the Pulse call itself wedges. Bounded give-up leaks one client (the capture
     thread's finally still closes it) instead of stalling the stop path."""
+    monkeypatch.setattr(linux_mod, "DESKTOP_MONITOR_POLL_SECONDS", 0.02)
     _patch_finalize_success(monkeypatch)
-    monkeypatch.setattr(linux_mod, "WATCH_PULSE_CLOSE_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(linux_mod, "WATCH_PULSE_CLOSE_TIMEOUT_SECONDS", 0.15)
     soundcard = FakeSoundCard()
-    pulse = InstrumentedPulse([MIC_NAME, MONITOR_NAME], list_delay=5.0)
+    wedge_armed = threading.Event()
+    release_wedge = threading.Event()
+    pulse = InstrumentedPulse(
+        [MIC_NAME, MONITOR_NAME],
+        list_delay=5.0,
+        wedge_armed=wedge_armed,
+        release_event=release_wedge,
+    )
     recorder = _make_recorder(tmp_path, soundcard=soundcard, pulse=pulse)
 
-    assert recorder.start_recording() is True
-    assert _wait_until(lambda: pulse.in_flight.is_set(), timeout=3.0)
+    try:
+        assert recorder.start_recording() is True
+        wedge_armed.set()
+        assert _wait_until(lambda: pulse.in_flight.is_set(), timeout=3.0)
 
-    started = time.monotonic()
-    recorder._close_watch_pulse(final=True)
-    elapsed = time.monotonic() - started
+        started = time.monotonic()
+        recorder._close_watch_pulse(final=True)
+        elapsed = time.monotonic() - started
 
-    assert elapsed < 2.0, f"close blocked for {elapsed:.2f}s behind a wedged source_list()"
-    assert pulse.overlapped is False
-    # The latch still applies even though the close itself was skipped.
-    assert recorder._watch_pulse_closed is True
-    assert recorder._monitor_still_listed() is True
-    recorder.stop_recording()
+        assert elapsed < 2.0, f"close blocked for {elapsed:.2f}s behind a wedged source_list()"
+        assert pulse.overlapped is False
+        # The latch still applies even though the close itself was skipped.
+        assert recorder._watch_pulse_closed is True
+        assert recorder._monitor_still_listed() is True
+        release_wedge.set()
+        recorder.stop_recording()
+    finally:
+        release_wedge.set()
 
 
 def test_watchdog_does_not_reconnect_after_stop(tmp_path, monkeypatch):
