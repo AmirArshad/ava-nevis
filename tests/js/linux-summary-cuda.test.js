@@ -5,9 +5,13 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 
 const {
+  LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY,
+  LINUX_SPEAKRS_MIN_DRIVER,
   LINUX_SUMMARY_CUDA13_MIN_DRIVER,
   LINUX_SUMMARY_CUDA13_MIN_COMPUTE_CAPABILITY,
   compareDriverVersions,
+  evaluateLinuxSpeakrsGpuStatus,
+  isLinuxSpeakrsGpuReady,
   evaluateLinuxSummaryCudaStatus,
   inspectLinuxLlamaCudaMaps,
   parseMappedLibraryPaths,
@@ -139,6 +143,49 @@ function fakeSpawn({ stdout = '', code = 0, error = null, hang = false } = {}) {
   };
   return { spawnFn, calls };
 }
+
+test('the Speaker ID gate reads the same nvidia-smi status: Turing+ and a CUDA 12 driver, no CPU fallback (H-7)', () => {
+  assert.equal(LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY, 7.5);
+  assert.equal(LINUX_SPEAKRS_MIN_DRIVER, '525.60.13');
+  const fromQuery = (row) => evaluateLinuxSummaryCudaStatus({ gpus: parseNvidiaSmiSummaryQuery(row), checkedAt: 'now' });
+
+  const host = evaluateLinuxSpeakrsGpuStatus(fromQuery('NVIDIA GeForce RTX 4070, 620.85.02, 8.9'));
+  assert.equal(host.statusCode, 'ready');
+  assert.equal(host.feature, 'diarization');
+  assert.equal(host.profile, 'driver');
+  assert.equal(host.error, null);
+  assert.equal(host.gpuName, 'NVIDIA GeForce RTX 4070');
+  assert.equal(host.checkedAt, 'now');
+
+  // A driver too old for Summaries (CUDA 13) can still run Speaker ID.
+  const summaryTooOld = fromQuery('NVIDIA GeForce RTX 3060, 570.172.08, 8.6');
+  assert.equal(summaryTooOld.statusCode, 'driverTooOld');
+  assert.equal(isLinuxSpeakrsGpuReady(summaryTooOld), true);
+  assert.equal(isLinuxSpeakrsGpuReady(fromQuery(`Tesla T4, ${LINUX_SPEAKRS_MIN_DRIVER}, 7.5`)), true);
+
+  const driverTooOld = evaluateLinuxSpeakrsGpuStatus(fromQuery('NVIDIA GeForce RTX 3060, 515.105.01, 8.6'));
+  assert.equal(driverTooOld.statusCode, 'driverTooOld');
+  assert.match(driverTooOld.error, /515\.105\.01 is too old for Speaker ID[^]*525\.60\.13/);
+
+  for (const row of ['NVIDIA GeForce GTX 1080, 620.85.02, 6.1', 'Tesla V100, 620.85.02, 7.0']) {
+    const old = evaluateLinuxSpeakrsGpuStatus(fromQuery(row));
+    assert.equal(old.statusCode, 'unsupportedGpu');
+    assert.match(old.error, /older than Speaker ID supports/);
+  }
+
+  assert.equal(evaluateLinuxSpeakrsGpuStatus(fromQuery('')).statusCode, 'noDevice');
+  assert.equal(evaluateLinuxSpeakrsGpuStatus(evaluateLinuxSummaryCudaStatus({ probeError: 'nvidia-smi timed out' })).statusCode, 'probeError');
+  for (const missing of [null, undefined, {}, { statusCode: 'ready', deviceAvailable: false }, { statusCode: 'weird', deviceAvailable: true }]) {
+    const verdict = evaluateLinuxSpeakrsGpuStatus(missing);
+    assert.equal(verdict.statusCode, 'notChecked');
+    assert.equal(isLinuxSpeakrsGpuReady(missing), false);
+    assert.ok(verdict.error);
+  }
+  // A ready managed CUDA 12 runtime status is not a GPU reading.
+  assert.equal(isLinuxSpeakrsGpuReady({
+    statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda12',
+  }), false);
+});
 
 test('the CUDA 13 summary probe runs nvidia-smi without a shell and fails closed on every error', async () => {
   const ok = fakeSpawn({ stdout: 'NVIDIA GeForce RTX 4070, 620.85.02, 8.9\n' });

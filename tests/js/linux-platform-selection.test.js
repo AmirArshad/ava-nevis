@@ -527,13 +527,27 @@ test('Linux Speakrs and Qwen summary catalogs are present and CUDA-gated', () =>
     missingLibraries: [],
     matchedProfile: 'cuda12',
   };
-  const admitted = getDiarizationAvailability('linux', 'x64', { cudaStatus: readyCuda });
+  // H-7: the managed CUDA 12 status no longer admits Speaker ID.
+  assert.equal(getDiarizationAvailability('linux', 'x64', { cudaStatus: readyCuda }).supported, false);
+
+  // The nvidia-smi driver/GPU reading (H-6 probe) admits both Speaker ID and
+  // Summaries & Chat (CUDA 13).
+  const readySummaryCuda13 = {
+    ...readyCuda,
+    feature: 'summary',
+    profile: 'cuda13',
+    matchedProfile: 'cuda13',
+    gpuName: 'NVIDIA GeForce RTX 4070',
+    driverVersion: '620.85.02',
+    computeCapability: '8.9',
+  };
+  const admitted = getDiarizationAvailability('linux', 'x64', { summaryCudaStatus: readySummaryCuda13 });
   assert.equal(admitted.supported, true);
   assert.equal(admitted.acceleration, 'cuda');
   assert.equal(admitted.runtimeDevice, 'cuda');
   assert.equal(admitted.automaticAfterTranscription, true);
 
-  const admittedStatus = buildAiAddonStatus({
+  const managedOnlyStatus = buildAiAddonStatus({
     userDataDir: '/tmp/avanevis-linux-addons',
     platform: 'linux',
     arch: 'x64',
@@ -545,18 +559,15 @@ test('Linux Speakrs and Qwen summary catalogs are present and CUDA-gated', () =>
       },
     },
   });
-  assert.equal(admittedStatus.features.diarization.status, 'notConfigured');
-  assert.equal(admittedStatus.features.diarization.availability.supported, true);
-  // Managed CUDA 12 admits Speaker ID only; Summaries & Chat need the CUDA 13 gate.
-  assert.equal(admittedStatus.features.summary.status, 'unsupported');
-  assert.equal(admittedStatus.features.summary.availability.supported, false);
+  assert.equal(managedOnlyStatus.features.diarization.status, 'unsupported');
+  assert.equal(managedOnlyStatus.features.diarization.availability.supported, false);
+  assert.equal(managedOnlyStatus.features.summary.status, 'unsupported');
+  assert.equal(managedOnlyStatus.features.summary.availability.supported, false);
 
-  const readySummaryCuda13 = { ...readyCuda, feature: 'summary', profile: 'cuda13', matchedProfile: 'cuda13' };
   const summaryAdmittedStatus = buildAiAddonStatus({
     userDataDir: '/tmp/avanevis-linux-addons',
     platform: 'linux',
     arch: 'x64',
-    cudaStatus: readyCuda,
     summaryCudaStatus: readySummaryCuda13,
     manifest: {
       features: {
@@ -565,17 +576,16 @@ test('Linux Speakrs and Qwen summary catalogs are present and CUDA-gated', () =>
       },
     },
   });
+  assert.equal(summaryAdmittedStatus.features.diarization.status, 'notConfigured');
   assert.equal(summaryAdmittedStatus.features.diarization.availability.supported, true);
   assert.equal(summaryAdmittedStatus.features.summary.status, 'ready');
   assert.equal(summaryAdmittedStatus.features.summary.availability.supported, true);
-  // A CUDA 13 summary gate never admits Speaker ID (its managed CUDA 12 gate is unchanged).
-  assert.equal(getDiarizationAvailability('linux', 'x64', { cudaStatus: null, summaryCudaStatus: readySummaryCuda13 }).supported, false);
 
   const stalePyannoteStatus = buildAiAddonStatus({
     userDataDir: '/tmp/avanevis-linux-addons',
     platform: 'linux',
     arch: 'x64',
-    cudaStatus: readyCuda,
+    summaryCudaStatus: readySummaryCuda13,
     manifest: {
       features: {
         diarization: { status: 'ready', engine: 'pyannote' },
@@ -587,7 +597,7 @@ test('Linux Speakrs and Qwen summary catalogs are present and CUDA-gated', () =>
 
   const arm64 = getDiarizationAvailability('linux', 'arm64');
   assert.equal(arm64.supported, false);
-  assert.match(arm64.reason, /x86_64|CUDA 12/);
+  assert.match(arm64.reason, /x86_64/);
 });
 
 test('Linux summary runtime environment is explicit and excludes ambient loader paths', () => {
@@ -885,7 +895,8 @@ test('Linux Speakrs admission normalizes GPU runtime abort only when setup was c
       pythonConfig: { backendPath: '/tmp/backend' },
       sendToRenderer(_channel, payload) { progress.push(payload); },
       assertTrustedRendererSender() {}, terminateProcessBestEffort() {},
-      resolveCudaStatusForTranscription: async ({ cancelSignal }) => {
+      // H-7: Speaker ID admission probes the NVIDIA driver (H-6 nvidia-smi probe).
+      resolveSummaryCudaStatus: async ({ cancelSignal }) => {
         probeStarted();
         await gate;
         const error = new Error(cancelSignal?.reason?.message || 'GPU runtime setup was canceled.');

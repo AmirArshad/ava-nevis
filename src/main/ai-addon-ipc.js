@@ -251,7 +251,7 @@ function createAiAddonIpc(deps) {
           timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
           label: 'Summaries & Chat device check',
           terminateProcess: terminateProcessBestEffort,
-          action: (registerProcess, { signal }) => resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal: signal }),
+          action: (registerProcess, { signal }) => resolveLinuxManagedCudaStatus({ registerProcess, cancelSignal: signal }),
         });
       });
     }
@@ -263,7 +263,40 @@ function createAiAddonIpc(deps) {
     return null;
   }
 
-  async function resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal } = {}) {
+  // Linux Speaker ID is driver-only since H-7: it reads the same nvidia-smi
+  // reading as Summaries & Chat (CUDA 13) and never the managed CUDA 12 tree.
+  // Other platforms keep the cached runtime status they used before.
+  async function resolveSpeakerIdGpuStatus({ registerProcess, cancelSignal } = {}) {
+    if (process.platform !== 'linux') {
+      return { cudaStatus: typeof getCachedCudaStatus === 'function' ? getCachedCudaStatus() : null };
+    }
+    const registrar = createCancellableProcessRegistrar({
+      registerProcess,
+      cancelSignal,
+      terminateProcess: terminateProcessBestEffort,
+      createCancelError: () => createAiAddonCancelError('Speaker identification setup was canceled.'),
+    });
+    try {
+      registrar.throwIfCancelled();
+      const summaryCudaStatus = await probeLinuxSummaryCudaStatus({
+        registerProcess: registrar.register,
+        cancelSignal,
+      });
+      registrar.throwIfCancelled();
+      return { summaryCudaStatus };
+    } catch (error) {
+      if (cancelSignal?.aborted && (error?.code === 'GPU_RUNTIME_ACTION_CANCELLED' || error?.code === AI_ADDON_CANCEL_CODE)) {
+        throw createAiAddonCancelError('Speaker identification setup was canceled.');
+      }
+      throw error;
+    } finally {
+      registrar.cleanup();
+    }
+  }
+
+  // Legacy pre-H-6 Linux Summaries runtimes still read the managed CUDA 12
+  // tree until Repair moves them to CUDA 13. Nothing installs that tree now.
+  async function resolveLinuxManagedCudaStatus({ registerProcess, cancelSignal } = {}) {
     if (process.platform !== 'linux') {
       return typeof getCachedCudaStatus === 'function' ? getCachedCudaStatus() : null;
     }
@@ -451,7 +484,7 @@ function createAiAddonIpc(deps) {
           const combinedSignal = cancelSignal && signal && typeof AbortSignal?.any === 'function'
             ? AbortSignal.any([cancelSignal, signal])
             : (signal || cancelSignal);
-          return resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal: combinedSignal });
+          return resolveLinuxManagedCudaStatus({ registerProcess, cancelSignal: combinedSignal });
         },
       }) : undefined;
       assertSummaryModelActionCanRun(cancelSignal);
@@ -558,8 +591,8 @@ function createAiAddonIpc(deps) {
         terminateProcess: terminateProcessBestEffort,
         action: async (registerProcess) => {
           if (process.platform === 'linux') {
-            const cudaStatus = await resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal });
-            const availability = getDiarizationAvailability(process.platform, process.arch, { cudaStatus });
+            const { summaryCudaStatus } = await resolveSpeakerIdGpuStatus({ registerProcess, cancelSignal });
+            const availability = getDiarizationAvailability(process.platform, process.arch, { summaryCudaStatus });
             if (!availability.supported) throw new Error(availability.reason);
           } else if (process.platform === 'win32' && typeof getCachedCudaStatus === 'function') {
             const cudaStatus = getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus();
@@ -849,13 +882,13 @@ function createAiAddonIpc(deps) {
         // Re-check when the queued setup begins so a job that started after IPC
         // admission cannot race exclusive deletion. Fail-fast: do not wait.
         assertAddonDiskMutationCanRun('diarization', 'setup');
-        let cudaStatus;
+        let gpuStatus;
         try {
-          cudaStatus = await runWallClockComputeAction({
+          gpuStatus = await runWallClockComputeAction({
             timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
-            label: 'Linux CUDA admission',
+            label: 'Speaker identification GPU admission',
             terminateProcess: terminateProcessBestEffort,
-            action: (registerProcess) => resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal }),
+            action: (registerProcess) => resolveSpeakerIdGpuStatus({ registerProcess, cancelSignal }),
           });
         } catch (error) {
           if (error?.code === AI_ADDON_CANCEL_CODE) {
@@ -869,7 +902,7 @@ function createAiAddonIpc(deps) {
           runtimeValidator: validateDiarizationRuntime,
           cancelSignal,
           onActivated: markCommitted,
-          cudaStatus,
+          ...gpuStatus,
           resourcesPath,
           withExclusiveDiskMutation: (action) => {
             assertAddonDiskMutationCanRun('diarization', 'setup');
@@ -909,17 +942,17 @@ function createAiAddonIpc(deps) {
           }
           return runWallClockComputeAction({
             timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
-            label: 'Linux CUDA admission',
+            label: 'Speaker identification GPU admission',
             terminateProcess: terminateProcessBestEffort,
-            action: (registerProcess, { signal }) => resolveLinuxSpeakrsCudaStatus({ registerProcess, cancelSignal: signal }),
+            action: (registerProcess, { signal }) => resolveSpeakerIdGpuStatus({ registerProcess, cancelSignal: signal }),
           });
         };
-        const cudaStatus = process.platform === 'linux'
+        const gpuStatus = process.platform === 'linux'
           ? await enqueueGpuResourceAction(probeCuda)
           : await probeCuda();
         return validateDiarizationSetup(getAiAddonRuntimeOptions({
           runtimeValidator: validateDiarizationRuntime,
-          cudaStatus,
+          ...gpuStatus,
         }));
       });
     });

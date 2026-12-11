@@ -12,7 +12,6 @@ const {
   getSpeakrsSetupArtifactsForPlatform,
 } = require('../../src/ai-addon-state');
 const { flattenSelectedArchiveFiles } = require('../../src/ai-addon/archive-install');
-const { linuxLibraryPathContainsDir } = require('./comparable-fs-path');
 const {
   checkSpeakrsRuntimeCache,
   checkSpeakrsModelCache,
@@ -41,10 +40,8 @@ const {
 } = require('../../src/ai-addon/diarization-setup');
 const {
   SPEAKRS_CUDA_RUNTIME_DLL_NAMES,
-  SPEAKRS_CUDA_RUNTIME_SO_NAMES,
   SPEAKRS_MODEL_PACK_REVISION,
   SPEAKRS_ORT_DLL_NAMES,
-  SPEAKRS_ORT_SO_NAMES,
 } = require('../../src/ai-addon/speakrs-pack-spec');
 const { stageLegalBundle } = require('../../build/prepare-resources');
 
@@ -53,14 +50,21 @@ const ARCHIVE_BYTES = Buffer.from('model-pack-archive');
 const ARCHIVE_SHA256 = crypto.createHash('sha256').update(ARCHIVE_BYTES).digest('hex');
 const MODEL_SHA256 = crypto.createHash('sha256').update(MODEL_BYTES).digest('hex');
 const RUNTIME_DLL_NAMES = [...SPEAKRS_ORT_DLL_NAMES, ...SPEAKRS_CUDA_RUNTIME_DLL_NAMES];
-const RUNTIME_SO_NAMES = [...SPEAKRS_ORT_SO_NAMES, ...SPEAKRS_CUDA_RUNTIME_SO_NAMES];
-const READY_LINUX_CUDA = Object.freeze({
+// H-7: Linux Speaker ID reads the nvidia-smi driver/GPU reading (the H-6
+// Summaries & Chat probe), never the managed CUDA 12 status.
+const READY_LINUX_DRIVER = Object.freeze({
+  feature: 'summary',
+  profile: 'cuda13',
   statusCode: 'ready',
   installed: true,
   deviceAvailable: true,
   runtimeLoadable: true,
   missingLibraries: [],
-  matchedProfile: 'cuda12',
+  matchedProfile: 'cuda13',
+  gpuName: 'NVIDIA GeForce RTX 4070',
+  driverVersion: '620.85.02',
+  computeCapability: '8.9',
+  error: null,
 });
 
 function createSafeStorage() {
@@ -132,64 +136,6 @@ function createPinnedTestCatalog(modelPath = 'model.bin') {
   };
 }
 
-function createPinnedLinuxTestCatalog(modelPath = 'model.bin') {
-  return {
-    diarization: {
-      defaultModelId: SPEAKRS_DIARIZATION_MODEL_ID,
-      models: [
-        {
-          id: SPEAKRS_DIARIZATION_MODEL_ID,
-          engine: 'speakrs',
-          tokenRequired: false,
-          runtime: {
-            type: 'native-cli',
-            executableName: 'speakrs-cli',
-            modeByPlatform: { 'linux-x64': 'cuda' },
-          },
-          packRevision: SPEAKRS_MODEL_PACK_REVISION,
-          packArtifacts: {
-            'linux-x64': [
-              {
-                id: 'speakrs-model-pack-linux-test',
-                kind: 'model-pack',
-                fileName: 'speakrs-model-pack-linux-test.tar.gz',
-                archiveFormat: 'tar.gz',
-                sha256: ARCHIVE_SHA256,
-                sizeBytes: ARCHIVE_BYTES.length,
-                downloadUrl: 'https://github.com/AmirArshad/meeting-transcriber/releases/download/speakrs-test/speakrs-model-pack-linux-test.tar.gz',
-                requiredFiles: [{
-                  path: modelPath,
-                  fileName: path.posix.basename(modelPath),
-                  sha256: MODEL_SHA256,
-                  sizeBytes: MODEL_BYTES.length,
-                }],
-              },
-              {
-                id: 'speakrs-runtime-linux-test',
-                kind: 'ort-archive',
-                fileName: 'speakrs-runtime-linux-test.tgz',
-                archiveFormat: 'tar.gz',
-                sha256: ARCHIVE_SHA256,
-                sizeBytes: ARCHIVE_BYTES.length,
-                downloadUrl: 'https://github.com/AmirArshad/meeting-transcriber/releases/download/speakrs-test/speakrs-runtime-linux-test.tgz',
-                keepFileNames: RUNTIME_SO_NAMES,
-                extractedFiles: Object.fromEntries(RUNTIME_SO_NAMES.map((name) => {
-                  const contents = Buffer.from(`MZ-${name}`);
-                  return [name, {
-                    sha256: crypto.createHash('sha256').update(contents).digest('hex'),
-                    sizeBytes: contents.length,
-                  }];
-                })),
-              },
-            ],
-          },
-        },
-      ],
-    },
-    summary: AI_MODEL_CATALOG.summary,
-  };
-}
-
 function createTestExtractor(modelPath = 'model.bin') {
   return async (_archivePath, destinationDir, _archiveFormat, options = {}) => {
     fs.mkdirSync(destinationDir, { recursive: true });
@@ -226,32 +172,6 @@ async function installValidTestSetup(userDataDir, catalog, emitProgress) {
     status.features.diarization.status,
     'ready',
     `diarization status was '${status.features.diarization.status}'`
-    + ` (error: ${status.features.diarization.error || 'none reported'})`,
-  );
-}
-
-async function installValidLinuxTestSetup(userDataDir, catalog, emitProgress) {
-  const cliPath = path.join(userDataDir, 'dev-bin', 'speakrs-cli');
-  fs.mkdirSync(path.dirname(cliPath), { recursive: true });
-  fs.writeFileSync(cliPath, 'cli');
-  const modelPath = getSpeakrsSetupArtifactsForPlatform('linux', 'x64', catalog).modelFiles[0].path;
-  const status = await setupDiarizationAddon({
-    userDataDir,
-    platform: 'linux',
-    arch: 'x64',
-    engine: 'speakrs',
-    safeStorage: createSafeStorage(),
-    catalog,
-    env: { SPEAKRS_CLI_PATH: cliPath },
-    emitProgress,
-    cudaStatus: READY_LINUX_CUDA,
-    downloader: async ({ destinationPath }) => fs.writeFileSync(destinationPath, ARCHIVE_BYTES),
-    extractor: createTestExtractor(modelPath),
-  });
-  assert.equal(
-    status.features.diarization.status,
-    'ready',
-    `Linux diarization status was '${status.features.diarization.status}'`
     + ` (error: ${status.features.diarization.error || 'none reported'})`,
   );
 }
@@ -1478,19 +1398,17 @@ test('packaged missing Speakrs CLI preflight is a reinstall error, not a Python 
   }), null);
 });
 
-test('Linux Speakrs spawn env is CUDA-only and ignores ambient LD_LIBRARY_PATH', () => {
+test('Linux Speakrs spawn env is CUDA-only, driver-only and clears LD_LIBRARY_PATH', () => {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-speakrs-env-'));
   try {
+    // A leftover managed CUDA 12 tree and legacy ORT directory must not reach
+    // speakrs-cli: it dlopens only the driver's libcuda.so.1 (H-7).
     const runtimeDir = getSpeakrsOrtRuntimeDir(userDataDir);
     const cublasDir = path.join(userDataDir, 'ai-addons', 'cuda', 'python', 'nvidia', 'cublas', 'lib');
-    const cudnnDir = path.join(userDataDir, 'ai-addons', 'cuda', 'python', 'nvidia', 'cudnn', 'lib');
     fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(cublasDir, { recursive: true, mode: 0o700 });
-    fs.mkdirSync(cudnnDir, { recursive: true, mode: 0o700 });
-    fs.chmodSync(runtimeDir, 0o700);
-    fs.chmodSync(cublasDir, 0o700);
-    fs.chmodSync(cudnnDir, 0o700);
     fs.writeFileSync(path.join(runtimeDir, 'libonnxruntime.so.1.27.1'), 'so');
+    fs.writeFileSync(path.join(cublasDir, 'libcublas.so.12'), 'so');
 
     const env = buildSpeakrsSpawnEnv({
       userDataDir,
@@ -1518,44 +1436,53 @@ test('Linux Speakrs spawn env is CUDA-only and ignores ambient LD_LIBRARY_PATH',
     assert.equal(env.HF_TOKEN, undefined);
     assert.equal(env.HUGGINGFACE_HUB_TOKEN, undefined);
     assert.equal(env.HF_HUB_CACHE, undefined);
-    assert.doesNotMatch(String(env.LD_LIBRARY_PATH || ''), /hostile-libs|ambient/);
-    assert.equal(linuxLibraryPathContainsDir(env.LD_LIBRARY_PATH, runtimeDir), false);
+    // Present with an undefined value so the merge over process.env unsets it.
+    assert.ok(Object.prototype.hasOwnProperty.call(env, 'LD_LIBRARY_PATH'));
+    assert.equal(env.LD_LIBRARY_PATH, undefined);
     assert.equal(env.LD_PRELOAD, undefined);
     assert.equal(env.SPEAKRS_CUDA_FORCE_PTX_JIT, undefined);
     assert.equal(env.SPEAKRS_CUDA_TUNE_FILE, os.devNull);
-    assert.ok(linuxLibraryPathContainsDir(env.LD_LIBRARY_PATH, cublasDir));
-    assert.ok(linuxLibraryPathContainsDir(env.LD_LIBRARY_PATH, cudnnDir));
     assert.equal(env.ORT_DYLIB_PATH, undefined);
   } finally {
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }
 });
 
-test('Linux Speakrs setup stays unsupported without CUDA preflight', async () => {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-speakrs-nocuda-'));
-  const catalog = createPinnedLinuxTestCatalog();
-  try {
-    const cliPath = path.join(userDataDir, 'dev-bin', 'speakrs-cli');
-    fs.mkdirSync(path.dirname(cliPath), { recursive: true });
-    fs.writeFileSync(cliPath, 'cli');
-    const status = await setupDiarizationAddon({
-      userDataDir,
-      platform: 'linux',
-      arch: 'x64',
-      engine: 'speakrs',
-      safeStorage: createSafeStorage(),
-      catalog,
-      env: { SPEAKRS_CLI_PATH: cliPath },
-      downloader: async () => {
-        throw new Error('Linux Speakrs must not download without CUDA preflight');
-      },
-    });
-    assert.equal(status.features.diarization.status, 'unsupported');
-    assert.equal(status.features.diarization.availability.supported, false);
-    assert.match(status.features.diarization.availability.reason, /CUDA 12/);
-    assert.equal(status.features.diarization.setupComplete, false);
-  } finally {
-    fs.rmSync(userDataDir, { recursive: true, force: true });
+test('Linux Speakrs setup stays unsupported without a ready NVIDIA driver reading', async () => {
+  for (const { summaryCudaStatus, reason } of [
+    { summaryCudaStatus: null, reason: /NVIDIA GPU \(x86_64, Turing or newer\) and the NVIDIA driver/ },
+    { summaryCudaStatus: { statusCode: 'noDevice', error: 'No NVIDIA GPU was found.' }, reason: /No NVIDIA GPU was found/ },
+    { summaryCudaStatus: { ...READY_LINUX_DRIVER, driverVersion: '470.256.02', statusCode: 'driverTooOld' }, reason: /too old for Speaker ID/ },
+    { summaryCudaStatus: { ...READY_LINUX_DRIVER, computeCapability: '6.1', statusCode: 'unsupportedGpu' }, reason: /older than Speaker ID supports/ },
+  ]) {
+    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-speakrs-nocuda-'));
+    try {
+      const cliPath = path.join(userDataDir, 'dev-bin', 'speakrs-cli');
+      fs.mkdirSync(path.dirname(cliPath), { recursive: true });
+      fs.writeFileSync(cliPath, 'cli');
+      // A ready managed CUDA 12 status must not admit Speaker ID any more.
+      const status = await setupDiarizationAddon({
+        userDataDir,
+        platform: 'linux',
+        arch: 'x64',
+        engine: 'speakrs',
+        safeStorage: createSafeStorage(),
+        env: { SPEAKRS_CLI_PATH: cliPath },
+        cudaStatus: { statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda12' },
+        summaryCudaStatus,
+        downloader: async () => {
+          throw new Error('Linux Speakrs must not download without a ready NVIDIA driver');
+        },
+      });
+      assert.equal(status.features.diarization.status, 'unsupported');
+      assert.equal(status.features.diarization.availability.supported, false);
+      assert.match(status.features.diarization.availability.reason, reason);
+      assert.match(status.features.diarization.availability.reason, /CPU mode is not supported/);
+      assert.doesNotMatch(status.features.diarization.availability.reason, /CUDA 12/);
+      assert.equal(status.features.diarization.setupComplete, false);
+    } finally {
+      fs.rmSync(userDataDir, { recursive: true, force: true });
+    }
   }
 });
 
@@ -1567,169 +1494,13 @@ test('Pyannote setup is rejected across all platforms including Linux with CUDA 
       platform: 'linux',
       arch: 'x64',
       engine: 'pyannote',
-      cudaStatus: READY_LINUX_CUDA,
+      summaryCudaStatus: READY_LINUX_DRIVER,
       downloader: async () => {
         throw new Error('Retired Pyannote engine must not download');
       },
     });
     assert.equal(status.features.diarization.status, 'error');
     assert.match(status.features.diarization.error, /Unknown speaker engine/);
-  } finally {
-    fs.rmSync(userDataDir, { recursive: true, force: true });
-  }
-});
-
-test('Linux Speakrs compute admission rejects forged runtime hashes in user-writable install.json', async () => {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-linux-forged-install-'));
-  const catalog = createPinnedLinuxTestCatalog();
-  try {
-    await installValidLinuxTestSetup(userDataDir, catalog);
-    const runtimeDir = getSpeakrsOrtRuntimeDir(userDataDir);
-    const target = path.join(runtimeDir, RUNTIME_SO_NAMES[0]);
-    const original = fs.readFileSync(target);
-    const forged = Buffer.alloc(original.length, 0x41);
-    fs.writeFileSync(target, forged);
-    const manifestPath = path.join(runtimeDir, 'install.json');
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    manifest.files[RUNTIME_SO_NAMES[0]] = {
-      sizeBytes: forged.length,
-      sha256: crypto.createHash('sha256').update(forged).digest('hex'),
-    };
-    fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-
-    const passive = await checkAiAddonSetupStatus({
-      userDataDir,
-      platform: 'linux',
-      arch: 'x64',
-      catalog,
-      cudaStatus: READY_LINUX_CUDA,
-      env: { SPEAKRS_CLI_PATH: path.join(userDataDir, 'dev-bin', 'speakrs-cli') },
-    });
-    assert.equal(passive.features.diarization.status, 'ready');
-
-    const admission = await checkAiAddonSetupStatus({
-      userDataDir,
-      platform: 'linux',
-      arch: 'x64',
-      catalog,
-      cudaStatus: READY_LINUX_CUDA,
-      env: { SPEAKRS_CLI_PATH: path.join(userDataDir, 'dev-bin', 'speakrs-cli') },
-      computeAdmission: true,
-    });
-    assert.equal(admission.features.diarization.status, 'error');
-    assert.equal(admission.features.diarization.setupComplete, false);
-    assert.ok(admission.features.diarization.runtimeCache.invalidFiles.includes(RUNTIME_SO_NAMES[0]));
-    assert.match(admission.features.diarization.error, /integrity validation/i);
-  } finally {
-    fs.rmSync(userDataDir, { recursive: true, force: true });
-  }
-});
-
-test('Linux Speakrs runtime rejects an unpinned shared object in its loader directory', async () => {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-unpinned-linux-loader-'));
-  const catalog = createPinnedLinuxTestCatalog();
-  try {
-    await installValidLinuxTestSetup(userDataDir, catalog);
-    const runtimeDir = getSpeakrsOrtRuntimeDir(userDataDir);
-    fs.writeFileSync(path.join(runtimeDir, 'libstdc++.so.6'), 'unlisted loader');
-
-    const cache = await checkSpeakrsRuntimeCache({
-      userDataDir,
-      platform: 'linux',
-      arch: 'x64',
-      catalog,
-      verifyChecksum: true,
-    });
-    assert.equal(cache.valid, false);
-    assert.ok(cache.invalidFiles.includes('libstdc++.so.6'));
-    for (const computeAdmission of [false, true]) {
-      const status = await checkAiAddonSetupStatus({
-        userDataDir,
-        platform: 'linux',
-        arch: 'x64',
-        catalog,
-        cudaStatus: READY_LINUX_CUDA,
-        env: { SPEAKRS_CLI_PATH: path.join(userDataDir, 'dev-bin', 'speakrs-cli') },
-        computeAdmission,
-      });
-      assert.equal(status.features.diarization.setupComplete, false);
-      assert.match(status.features.diarization.error, /integrity validation/i);
-    }
-  } finally {
-    fs.rmSync(userDataDir, { recursive: true, force: true });
-  }
-});
-
-test('Linux Speakrs compute admission caches unchanged SO fingerprints and rehashes changed metadata', async () => {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-linux-runtime-fingerprint-'));
-  const catalog = createPinnedLinuxTestCatalog();
-  const cliPath = path.join(userDataDir, 'dev-bin', 'speakrs-cli');
-  try {
-    await installValidLinuxTestSetup(userDataDir, catalog);
-    let hashReads = 0;
-    const fsModule = Object.create(fs);
-    Object.defineProperty(fsModule, 'createReadStream', {
-      value(filePath, ...args) {
-        if (RUNTIME_SO_NAMES.includes(path.basename(filePath))) {
-          hashReads += 1;
-        }
-        return fs.createReadStream(filePath, ...args);
-      },
-    });
-
-    const options = {
-      userDataDir,
-      platform: 'linux',
-      arch: 'x64',
-      fsModule,
-      catalog,
-      cudaStatus: READY_LINUX_CUDA,
-      env: { SPEAKRS_CLI_PATH: cliPath },
-      computeAdmission: true,
-    };
-    assert.equal((await checkAiAddonSetupStatus(options)).features.diarization.setupComplete, true);
-    assert.equal(hashReads, RUNTIME_SO_NAMES.length);
-    assert.equal((await checkAiAddonSetupStatus(options)).features.diarization.setupComplete, true);
-    assert.equal(hashReads, RUNTIME_SO_NAMES.length, 'unchanged fingerprints must skip redundant hashes');
-
-    const changedPath = path.join(getSpeakrsOrtRuntimeDir(userDataDir), RUNTIME_SO_NAMES[0]);
-    const changedStats = fs.statSync(changedPath);
-    fs.utimesSync(changedPath, changedStats.atime, new Date(changedStats.mtimeMs + 5000));
-    assert.equal((await checkAiAddonSetupStatus(options)).features.diarization.setupComplete, true);
-    assert.equal(hashReads, RUNTIME_SO_NAMES.length + 1, 'changed mtime must force a full hash');
-
-    fs.appendFileSync(changedPath, Buffer.from('x'));
-    const changedSize = await checkAiAddonSetupStatus(options);
-    assert.equal(changedSize.features.diarization.setupComplete, false);
-    assert.equal(hashReads, RUNTIME_SO_NAMES.length + 2, 'changed size must force a full hash');
-  } finally {
-    fs.rmSync(userDataDir, { recursive: true, force: true });
-  }
-});
-
-test('Linux Speakrs runtime cache flags missing managed CUDA libraries from requiredDynamicLibraries', async () => {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-linux-missing-cublas-'));
-  const catalog = createPinnedLinuxTestCatalog();
-  try {
-    await installValidLinuxTestSetup(userDataDir, catalog);
-    catalog.diarization.models[0].packArtifacts['linux-x64'][1].requiredDynamicLibraries = [
-      {
-        name: 'libcublas.so.12',
-        source: 'managed-cuda-runtime',
-        relativePath: 'nvidia/cublas/lib/libcublas.so.12',
-        sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-        sizeBytes: 16,
-      },
-    ];
-    const runtimeCache = await checkSpeakrsRuntimeCache({
-      userDataDir,
-      platform: 'linux',
-      arch: 'x64',
-      catalog,
-      verifyChecksum: true,
-    });
-    assert.equal(runtimeCache.valid, false);
-    assert.ok(runtimeCache.missingFiles.includes('libcublas.so.12'));
   } finally {
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }
@@ -1757,7 +1528,7 @@ test('uninstalling Linux Speakrs never reaches managed CUDA or Whisper roots', a
   }
 });
 
-test('Linux ORT tar flatten keeps selected .so files at dest root and removes extras', () => {
+test('ORT tar flatten keeps selected .so files at dest root and removes extras', () => {
   const destinationDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-linux-ort-flatten-'));
   try {
     fs.mkdirSync(path.join(destinationDir, 'lib'), { recursive: true });

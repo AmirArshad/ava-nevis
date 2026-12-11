@@ -8,16 +8,12 @@ const path = require('node:path');
 const {
   SPEAKRS_DIARIZATION_ENGINES,
   SPEAKRS_DIARIZATION_MODEL_ID,
-  SPEAKRS_LINUX_REQUIRED_DYNAMIC_LIBRARIES,
   SPEAKRS_MODEL_PACK_REVISION,
   SPEAKRS_MODEL_PACK_REVISION_SHORT,
   SPEAKRS_MODELS_REPO,
-  SPEAKRS_ORT_RUNTIME_ARTIFACTS,
-  assertSpeakrsLinuxRequiredDynamicLibraryClosure,
   buildSpeakrsSourceDownloadUrl,
   buildSpeakrsSourceArtifacts,
   getSpeakrsModelPackArtifact,
-  getSpeakrsRuntimeArtifacts,
   getSpeakrsSetupProgressCopy,
   getSpeakrsSourceFiles,
   getSpeakrsSourceTotalBytes,
@@ -60,61 +56,29 @@ test('speakrs pack spec keeps the binding revision and source file counts', () =
   assert.ok(coremlFiles.some((file) => file.path === 'wespeaker-chunk-emb-p1s-w111.mlmodelc/weights/weight.bin'));
 });
 
-test('speakrs pack spec pins the official ORT 1.27.1 cuda12 archive and NVIDIA wheels', () => {
-  const runtime = getSpeakrsRuntimeArtifacts('win32-x64');
-  assert.equal(runtime.length, 3);
-  assert.equal(runtime[0].fileName, 'onnxruntime-win-x64-gpu_cuda12-1.27.1.zip');
-  assert.equal(runtime[0].sha256, '78d4de5ab262f79ac5dd59f08ff0d049b1cea605497f375f8df5ba1a52f26111');
-  assert.equal(runtime[0].sizeBytes, 325895374);
-  assert.equal(runtime[1].fileName, 'nvidia_cuda_runtime_cu12-12.9.79-py3-none-win_amd64.whl');
-  assert.equal(runtime[1].sha256, '8e018af8fa02363876860388bd10ccb89eb9ab8fb0aa749aaf58430a9f7c4891');
-  assert.equal(runtime[2].fileName, 'nvidia_cufft_cu12-11.4.1.4-py3-none-win_amd64.whl');
-  assert.equal(runtime[2].sha256, '8e5bfaac795e93f80611f807d42844e8e27e340e0cde270dcb6c65386d795b80');
-  assert.deepEqual(SPEAKRS_ORT_RUNTIME_ARTIFACTS['darwin-arm64'], []);
-  const linuxRuntime = getSpeakrsRuntimeArtifacts('linux-x64');
-  assert.equal(linuxRuntime.length, 5);
-  assert.equal(linuxRuntime[0].fileName, 'onnxruntime-linux-x64-gpu_cuda12-1.27.1.tgz');
-  assert.equal(linuxRuntime[0].sha256, '08b568bd69500c36606aff7c3896ee4fa7d3531719f6b00f43e6a34db41dc4bf');
-  assert.equal(linuxRuntime[0].sizeBytes, 244763765);
-  assert.equal(linuxRuntime[0].architecture, 'x64');
-  assert.equal(linuxRuntime[0].cudaMajor, 12);
-  assert.equal(linuxRuntime[0].dynamicLibraryDir, 'lib');
-  assert.equal(
-    linuxRuntime[0].extractedFiles['libonnxruntime.so.1.27.1'].sha256,
-    '67eda041546eb01cf5606add5467d8bb7305b2aedb5cf37fdc6b055c7adfc094',
-  );
-  assert.equal(linuxRuntime[0].extractedFiles['libonnxruntime.so.1.27.1'].sizeBytes, 27000912);
-  assert.equal(
-    linuxRuntime[0].extractedFiles['libonnxruntime_providers_shared.so'].sha256,
-    'c6a12593396095f5670160e284c35d1700b7708cf3037b7042e2a5200ccae772',
-  );
-  assert.equal(linuxRuntime[0].extractedFiles['libonnxruntime_providers_cuda.so'].sizeBytes, 373925672);
-  assert.equal(linuxRuntime[1].fileName, 'nvidia_cuda_runtime_cu12-12.9.79-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl');
-  assert.equal(linuxRuntime[1].extractedFiles['libcudart.so.12'].sha256, '256e6409e4f06f618e1fb53d4844a6b81cdded1013afa8ade40c22f99eb133b7');
-  assert.equal(linuxRuntime[2].fileName, 'nvidia_cufft_cu12-11.4.1.4-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl');
-  assert.equal(linuxRuntime[2].extractedFiles['libcufft.so.11'].sizeBytes, 291507928);
-  assert.equal(linuxRuntime[3].fileName, 'nvidia_curand_cu12-10.3.10.19-py3-none-manylinux_2_27_x86_64.whl');
-  assert.equal(linuxRuntime[3].extractedFiles['libcurand.so.10'].sha256, 'ab8c07338fa663c018b16df5b3f3878c84aaae98bda930e9e8bad340427b0faa');
-  assert.equal(linuxRuntime[3].extractedFiles['libcurand.so.10'].sizeBytes, 166965432);
-  assert.equal(linuxRuntime[4].fileName, 'nvidia_cuda_nvrtc_cu12-12.9.86-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl');
-  assert.equal(linuxRuntime[4].extractedFiles['libnvrtc.so.12'].sha256, '7c67c6b51ea0e0279634cebd676ff7efda1674806444520c84430ad5c35fe625');
-  assert.equal(linuxRuntime[4].extractedFiles['libnvrtc.so.12'].sizeBytes, 106244480);
-  assert.ok(getSpeakrsExtractedRuntimeDllPins(linuxRuntime, 'linux-x64'));
-  assert.deepEqual(
-    getSpeakrsRequiredRuntimeLibraryNames('linux-x64'),
-    [
-      'libonnxruntime.so.1.27.1',
-      'libonnxruntime_providers_shared.so',
-      'libonnxruntime_providers_cuda.so',
-      'libcudart.so.12',
-      'libcufft.so.11',
-      'libcurand.so.10',
-      'libnvrtc.so.12',
-    ],
-  );
-  const linuxPack = require('../../src/ai-addon/speakrs-pack-spec').getSpeakrsModelPackArtifact('linux-x64');
+test('speakrs pack spec carries no ONNX Runtime or CUDA runtime artifacts (H-7)', () => {
+  const spec = require('../../src/ai-addon/speakrs-pack-spec');
+  for (const retired of [
+    'SPEAKRS_ORT_RUNTIME_ARTIFACTS',
+    'SPEAKRS_ORT_SO_NAMES',
+    'SPEAKRS_CUDA_RUNTIME_SO_NAMES',
+    'SPEAKRS_LINUX_REQUIRED_DYNAMIC_LIBRARIES',
+    'assertSpeakrsLinuxRequiredDynamicLibraryClosure',
+    'getSpeakrsRuntimeArtifacts',
+    'getSpeakrsSetupTimeArtifactBasenames',
+  ]) {
+    assert.equal(spec[retired], undefined, `${retired} must stay removed`);
+  }
+  // Linux Speakrs is driver-only: no private runtime libraries at all.
+  assert.deepEqual(getSpeakrsRequiredRuntimeLibraryNames('linux-x64'), []);
+  assert.equal(getSpeakrsExtractedRuntimeDllPins([], 'linux-x64'), null);
+  for (const platformKey of ['win32-x64', 'darwin-arm64', 'linux-x64']) {
+    const catalogEntries = require('../../src/ai-addon-state').AI_MODEL_CATALOG.diarization.models[0].packArtifacts[platformKey];
+    assert.deepEqual(catalogEntries.map((entry) => entry.kind), ['model-pack'], platformKey);
+  }
+  const linuxPack = getSpeakrsModelPackArtifact('linux-x64');
   assert.equal(linuxPack.architecture, 'x64');
-  assert.equal(linuxPack.cudaMajor, 12);
+  assert.equal(linuxPack.cudaMajor, undefined);
   assert.equal(linuxPack.transport, 'files');
   assert.equal(linuxPack.sha256, undefined);
   assert.equal(linuxPack.downloadUrl, undefined);
@@ -126,71 +90,11 @@ test('speakrs pack spec pins the official ORT 1.27.1 cuda12 archive and NVIDIA w
   assert.throws(() => buildSpeakrsSourceDownloadUrl('../escape'), /Unsafe Speakrs/);
 });
 
-test('Linux Speakrs requiredDynamicLibraries map every non-system library to a pin or managed CUDA catalog', () => {
-  assert.doesNotThrow(() => assertSpeakrsLinuxRequiredDynamicLibraryClosure());
-  assert.equal(
-    SPEAKRS_LINUX_REQUIRED_DYNAMIC_LIBRARIES.some((entry) => entry.source === 'cuda-provider-needed'),
-    false,
-  );
-  const curand = SPEAKRS_LINUX_REQUIRED_DYNAMIC_LIBRARIES.find((entry) => entry.name === 'libcurand.so.10');
-  const nvrtc = SPEAKRS_LINUX_REQUIRED_DYNAMIC_LIBRARIES.find((entry) => entry.name === 'libnvrtc.so.12');
-  const cublas = SPEAKRS_LINUX_REQUIRED_DYNAMIC_LIBRARIES.find((entry) => entry.name === 'libcublas.so.12');
-  assert.equal(curand.source, 'curand-wheel');
-  assert.equal(nvrtc.source, 'nvrtc-wheel');
-  assert.equal(cublas.source, 'managed-cuda-runtime');
-  assert.match(cublas.sha256, /^[a-f0-9]{64}$/);
-  assert.equal(cublas.relativePath, 'nvidia/cublas/lib/libcublas.so.12');
-
-  const linuxRuntime = getSpeakrsRuntimeArtifacts('linux-x64');
-  assert.throws(
-    () => assertSpeakrsLinuxRequiredDynamicLibraryClosure({
-      runtimeArtifacts: linuxRuntime.map((artifact, index) => (
-        index === 0 ? { ...artifact, requiredDynamicLibraries: undefined } : artifact
-      )),
-    }),
-    /missing requiredDynamicLibraries/,
-  );
-  assert.throws(
-    () => assertSpeakrsLinuxRequiredDynamicLibraryClosure({
-      runtimeArtifacts: linuxRuntime,
-      requiredLibraries: SPEAKRS_LINUX_REQUIRED_DYNAMIC_LIBRARIES.map((entry) => (
-        entry.name === 'libcurand.so.10'
-          ? { ...entry, name: 'libcurand.so.99' }
-          : { ...entry }
-      )),
-    }),
-    /missing a pinned artifact|missing from requiredDynamicLibraries/,
-  );
-  assert.throws(
-    () => assertSpeakrsLinuxRequiredDynamicLibraryClosure({
-      runtimeArtifacts: linuxRuntime,
-      requiredLibraries: SPEAKRS_LINUX_REQUIRED_DYNAMIC_LIBRARIES.map((entry) => (
-        entry.name === 'libnvrtc.so.12'
-          ? { ...entry, source: 'cuda-provider-needed' }
-          : { ...entry }
-      )),
-    }),
-    /missing a pinned artifact/,
-  );
-  assert.throws(
-    () => assertSpeakrsLinuxRequiredDynamicLibraryClosure({
-      runtimeArtifacts: linuxRuntime,
-      requiredLibraries: SPEAKRS_LINUX_REQUIRED_DYNAMIC_LIBRARIES.map((entry) => (
-        entry.name === 'libcublas.so.12'
-          ? { ...entry, name: 'libcublas.so.99' }
-          : { ...entry }
-      )),
-    }),
-    /missing from the managed CUDA catalog/,
-  );
-});
-
-test('Speakrs setup progress copy names each Windows runtime artifact', () => {
-  const runtime = getSpeakrsRuntimeArtifacts('win32-x64');
+test('Speakrs setup progress copy names each legacy Windows runtime artifact kind', () => {
   const modelCopy = getSpeakrsSetupProgressCopy({ kind: 'model-pack', sizeBytes: 208765985 });
-  const ortCopy = getSpeakrsSetupProgressCopy(runtime[0]);
-  const cudartCopy = getSpeakrsSetupProgressCopy(runtime[1]);
-  const cufftCopy = getSpeakrsSetupProgressCopy(runtime[2]);
+  const ortCopy = getSpeakrsSetupProgressCopy({ kind: 'ort-archive', sizeBytes: 325895374 });
+  const cudartCopy = getSpeakrsSetupProgressCopy({ kind: 'cuda-runtime-wheel', sizeBytes: 3528000 });
+  const cufftCopy = getSpeakrsSetupProgressCopy({ kind: 'cufft-wheel', sizeBytes: 200000000 });
 
   assert.match(modelCopy.downloading, /speaker model \(199 MB\)/);
   assert.equal(modelCopy.installing, 'Installing Speakrs speaker model.');

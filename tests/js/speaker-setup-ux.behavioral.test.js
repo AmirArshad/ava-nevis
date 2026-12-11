@@ -580,7 +580,7 @@ test('Settings footprint surfaces platform prerequisite strings for Direct/Store
     { platform: 'win32', isStoreBuild: false, expectedHardware: 'Hardware: NVIDIA GPU and driver (no CUDA Toolkit required)' },
     { platform: 'win32', isStoreBuild: true, expectedHardware: 'Hardware: NVIDIA GPU and driver (no CUDA Toolkit required)' },
     { platform: 'darwin', isStoreBuild: false, expectedHardware: 'Hardware: Apple Silicon (CoreML)' },
-    { platform: 'linux', isStoreBuild: false, expectedHardware: 'Hardware: NVIDIA GPU and managed CUDA 12' },
+    { platform: 'linux', isStoreBuild: false, expectedHardware: 'Hardware: NVIDIA GPU and driver (no CUDA Toolkit required)' },
   ]) {
     const ctx = createSpeakerSetupContext({ platform: scenario.platform, isStoreBuild: scenario.isStoreBuild });
     const rows = ctx.elements.get('diarization-footprint').children.map((c) => c.textContent);

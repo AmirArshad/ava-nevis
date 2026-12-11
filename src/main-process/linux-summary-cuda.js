@@ -4,9 +4,10 @@
 //
 // The pinned llama.cpp b13023 CUDA 13.5 download carries its own hash-pinned
 // libcudart/libcublas/libcublasLt .so.13, so Summaries & Chat needs nothing
-// from the managed CUDA 12 tree (which stays Speaker ID's). This gate checks
-// only what that build cannot bring with it: an NVIDIA GPU that CUDA 13
-// supports and a driver new enough for CUDA 13. There is no CPU fallback.
+// from the retired managed CUDA 12 tree. This gate checks only what that build
+// cannot bring with it: an NVIDIA GPU that CUDA 13 supports and a driver new
+// enough for CUDA 13. There is no CPU fallback. Since H-7 the same nvidia-smi
+// reading also decides Linux Speaker ID (see evaluateLinuxSpeakrsGpuStatus).
 
 const childProcess = require('child_process');
 const fs = require('fs');
@@ -110,6 +111,75 @@ function evaluateLinuxSummaryCudaStatus({ gpus = [], probeError = null, checkedA
     computeCapability: supported.computeCapability,
     checkedAt,
   });
+}
+
+// Linux Speaker ID (H-7). speakrs 0.8.1 is a driver-only build: its kernels are
+// embedded PTX/cubins loaded through libcuda.so.1, and it never loads the CUDA
+// runtime, cuBLAS, cuDNN or ONNX Runtime. Its own baseline is sm_75 (Turing).
+// The driver floor matches the Windows Speaker ID rule (a driver that supports
+// CUDA 12); 525.60.13 is the first Linux driver for CUDA 12.0. The verdict is
+// derived from the same nvidia-smi reading as the Summaries & Chat gate, so one
+// probe serves both features. There is no CPU fallback.
+const LINUX_SPEAKRS_MIN_DRIVER = '525.60.13';
+const LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY = 7.5;
+const LINUX_SPEAKRS_CUDA_PROFILE = 'driver';
+
+function buildSpeakrsStatus(statusCode, fields = {}) {
+  const ready = statusCode === 'ready';
+  return {
+    feature: 'diarization',
+    profile: LINUX_SPEAKRS_CUDA_PROFILE,
+    statusCode,
+    deviceAvailable: fields.deviceAvailable === true,
+    gpuName: fields.gpuName || null,
+    driverVersion: fields.driverVersion || null,
+    computeCapability: fields.computeCapability || null,
+    error: ready ? null : (fields.error || null),
+    checkedAt: fields.checkedAt || null,
+  };
+}
+
+/**
+ * Speaker ID verdict from a Linux nvidia-smi GPU status (the object
+ * `evaluateLinuxSummaryCudaStatus` returns). A missing status, probe error or
+ * missing GPU is not ready (fail closed).
+ */
+function evaluateLinuxSpeakrsGpuStatus(gpuStatus) {
+  if (!gpuStatus || typeof gpuStatus !== 'object' || typeof gpuStatus.statusCode !== 'string') {
+    return buildSpeakrsStatus('notChecked', { error: 'The NVIDIA GPU has not been checked yet.' });
+  }
+  const checkedAt = gpuStatus.checkedAt || null;
+  const { statusCode } = gpuStatus;
+  if (statusCode === 'probeError' || statusCode === 'noDevice') {
+    return buildSpeakrsStatus(statusCode, { error: gpuStatus.error || 'No NVIDIA GPU was found.', checkedAt });
+  }
+  const fields = {
+    deviceAvailable: gpuStatus.deviceAvailable === true,
+    gpuName: gpuStatus.gpuName,
+    driverVersion: gpuStatus.driverVersion,
+    computeCapability: gpuStatus.computeCapability,
+    checkedAt,
+  };
+  if (!['ready', 'driverTooOld', 'unsupportedGpu'].includes(statusCode) || fields.deviceAvailable !== true) {
+    return buildSpeakrsStatus('notChecked', { ...fields, error: gpuStatus.error || 'The NVIDIA GPU could not be checked.' });
+  }
+  if (!(Number(fields.computeCapability) >= LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY)) {
+    return buildSpeakrsStatus('unsupportedGpu', {
+      ...fields,
+      error: `${fields.gpuName || 'This NVIDIA GPU'} is older than Speaker ID supports (needs compute capability ${LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY} or newer, Turing or later).`,
+    });
+  }
+  if (!fields.driverVersion || compareDriverVersions(fields.driverVersion, LINUX_SPEAKRS_MIN_DRIVER) < 0) {
+    return buildSpeakrsStatus('driverTooOld', {
+      ...fields,
+      error: `NVIDIA driver ${fields.driverVersion || 'version unknown'} is too old for Speaker ID. Update it to ${LINUX_SPEAKRS_MIN_DRIVER} or newer.`,
+    });
+  }
+  return buildSpeakrsStatus('ready', fields);
+}
+
+function isLinuxSpeakrsGpuReady(gpuStatus) {
+  return evaluateLinuxSpeakrsGpuStatus(gpuStatus).statusCode === 'ready';
 }
 
 // Like the managed CUDA probe, nvidia-smi runs in its own POSIX process group
@@ -309,6 +379,11 @@ function verifyLinuxLlamaCudaMaps({
 }
 
 module.exports = {
+  LINUX_SPEAKRS_CUDA_PROFILE,
+  LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY,
+  LINUX_SPEAKRS_MIN_DRIVER,
+  evaluateLinuxSpeakrsGpuStatus,
+  isLinuxSpeakrsGpuReady,
   LINUX_SUMMARY_CUDA13_MIN_COMPUTE_CAPABILITY,
   LINUX_SUMMARY_CUDA13_MIN_DRIVER,
   LINUX_SUMMARY_CUDA_PROFILE,

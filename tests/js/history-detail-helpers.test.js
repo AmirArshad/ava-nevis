@@ -680,7 +680,7 @@ test('getDiarizationHardwareRequirement returns platform-accurate Speakrs prereq
   );
   assert.equal(
     getDiarizationHardwareRequirement({ platform: 'linux' }),
-    'NVIDIA GPU and managed CUDA 12',
+    'NVIDIA GPU and driver (no CUDA Toolkit required)',
   );
   assert.equal(
     getDiarizationHardwareRequirement({}),
@@ -708,7 +708,8 @@ test('getDiarizationSetupMessage includes platform-aware notConfigured and error
     { status: 'error', error: 'libcuda.so.1 missing from managed CUDA runtime.' },
     { platform: 'linux' },
   );
-  assert.match(linuxCudaError, /managed CUDA 12/i);
+  assert.match(linuxCudaError, /Install or update your NVIDIA driver/i);
+  assert.doesNotMatch(linuxCudaError.replace('libcuda.so.1 missing from managed CUDA runtime.', ''), /CUDA 12|managed/i);
 
   const transientError = getDiarizationSetupMessage(
     { status: 'error', error: 'Download checksum verification failed.' },

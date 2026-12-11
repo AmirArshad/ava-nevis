@@ -604,11 +604,9 @@
 
     if (platform === 'linux') {
       const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
-      const cudaInstalled = Boolean(cudaInfo && cudaInfo.installed === true);
 
       if (normalizedBackend === 'parakeet') {
-        // Parakeet GPU has its own pinned CUDA 13 runtime; the managed CUDA 12
-        // runtime (Speaker ID, Summaries & Chat) plays no part in it.
+        // Parakeet GPU has its own pinned CUDA 13 runtime.
         if (!hasGpu) {
           return {
             title: 'NVIDIA GPU and driver required for Parakeet GPU',
@@ -625,35 +623,37 @@
         };
       }
 
+      // Speaker ID and Summaries & Chat use the NVIDIA driver directly on
+      // Linux (H-6, H-7); AvaNevis installs no CUDA runtime for them.
       if (normalizedBackend === 'speakrs') {
-        if (!hasGpu || !cudaInstalled || (availability && availability.supported === false)) {
+        if (!hasGpu || (availability && availability.supported === false)) {
           return {
-            title: 'NVIDIA GPU, driver, and CUDA 12 required for Speaker ID',
-            message: 'Speaker ID on Linux is CUDA-only (no CPU fallback) and requires an NVIDIA GPU, driver, and CUDA 12.',
-            missingComponent: 'NVIDIA GPU, driver, and CUDA 12',
-            links: [driverLink, cuda12Link],
+            title: 'NVIDIA GPU and driver required for Speaker ID',
+            message: 'Speaker ID on Linux is CUDA-only (no CPU fallback) and requires an NVIDIA GPU (Turing or newer) and driver. No CUDA Toolkit install is required.',
+            missingComponent: 'NVIDIA GPU and driver',
+            links: [driverLink],
           };
         }
         return {
           title: 'Speaker ID GPU ready',
-          message: 'NVIDIA GPU, driver, and CUDA 12 are ready for Speakrs speaker identification.',
+          message: 'NVIDIA GPU and driver detected. Speaker ID runs directly on your NVIDIA driver; no CUDA Toolkit install is required.',
           missingComponent: null,
           links: [],
         };
       }
 
       if (normalizedBackend === 'summary') {
-        if (!hasGpu || !cudaInstalled || (availability && availability.supported === false)) {
+        if (!hasGpu || (availability && availability.supported === false)) {
           return {
-            title: 'NVIDIA GPU and compatible CUDA runtime required for Summaries & Chat',
-            message: 'Summaries & Chat on Linux require an NVIDIA GPU and compatible CUDA runtime (no CPU fallback).',
-            missingComponent: 'NVIDIA GPU and compatible CUDA runtime',
-            links: [driverLink, cuda12Link],
+            title: 'NVIDIA GPU and driver required for Summaries & Chat',
+            message: 'Summaries & Chat on Linux require an NVIDIA GPU and a driver that supports CUDA 13 (no CPU fallback).',
+            missingComponent: 'NVIDIA GPU and driver',
+            links: [driverLink],
           };
         }
         return {
           title: 'Summaries & Chat GPU ready',
-          message: 'NVIDIA GPU and compatible CUDA runtime are ready for Summaries & Chat.',
+          message: 'NVIDIA GPU and driver detected for local Summaries & Chat.',
           missingComponent: null,
           links: [],
         };

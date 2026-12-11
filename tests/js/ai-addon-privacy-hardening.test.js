@@ -147,6 +147,10 @@ function createValidationDeps(overrides = {}) {
     },
     buildCudaRuntimeEnv: () => ({}),
     resolveCudaStatusForTranscription: async () => ({ statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda12' }),
+    // Linux Speaker ID admission reads the NVIDIA driver directly (H-7).
+    resolveSummaryCudaStatus: async () => ({
+      statusCode: 'ready', deviceAvailable: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '620.85.02', computeCapability: '8.9',
+    }),
     createAbortableComputeAction: ({ action }) => action(),
     terminateProcessBestEffort(proc) {
       terminated.push(proc);

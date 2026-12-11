@@ -44,14 +44,22 @@ function createFakeProcess({ stdoutText = '', stderrText = '', exitCode = 0, han
   return proc;
 }
 
-function readyLinuxCudaStatus(overrides = {}) {
+// H-7: Linux Speaker ID admission reads the nvidia-smi driver/GPU reading
+// (resolveSummaryCudaStatus), not the managed CUDA 12 runtime.
+function readyLinuxDriverStatus(overrides = {}) {
   return {
+    feature: 'summary',
+    profile: 'cuda13',
     statusCode: 'ready',
     installed: true,
     deviceAvailable: true,
     runtimeLoadable: true,
     missingLibraries: [],
-    matchedProfile: 'cuda12',
+    matchedProfile: 'cuda13',
+    gpuName: 'NVIDIA GeForce RTX 4070',
+    driverVersion: '620.85.02',
+    computeCapability: '8.9',
+    error: null,
     ...overrides,
   };
 }
@@ -120,7 +128,7 @@ function createLinuxTranscriptionService(overrides = {}) {
     getActiveWallClockComputeJobs: () => [],
     waitForGpuRuntimeIdle: async () => {},
     hasInFlightGpuRuntimeAction: () => false,
-    resolveCudaStatusForTranscription: async () => readyLinuxCudaStatus(),
+    resolveSummaryCudaStatus: async () => readyLinuxDriverStatus(),
     ...overrides,
     spawnTrackedPython: (args, options) => {
       spawnCalls.push({ args, env: options && options.env });
@@ -136,7 +144,7 @@ function createLinuxTranscriptionService(overrides = {}) {
 test('Linux guided admission preserves Speakrs integrity failure for fallback metadata', async () => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
     const { service } = createLinuxTranscriptionService({
-      resolveCudaStatusForTranscription: async () => readyLinuxCudaStatus(),
+      resolveSummaryCudaStatus: async () => readyLinuxDriverStatus(),
       getAiAddonRuntimeOptions: (extra = {}) => ({ ...extra }),
       checkAiAddonSetupStatus: async () => ({
         features: {
@@ -217,14 +225,14 @@ for (const [platform, arch] of [['linux', 'x64'], ['win32', 'x64'], ['darwin', '
   }
 }
 
-test('Linux unconfigured speaker identification skips live CUDA hashing', async () => {
+test('Linux unconfigured speaker identification skips the live NVIDIA GPU probe', async () => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
     let cudaResolves = 0;
     const { service } = createLinuxTranscriptionService({
       checkAiAddonSetupStatus: async () => diarizationFeature(),
-      resolveCudaStatusForTranscription: async () => {
+      resolveSummaryCudaStatus: async () => {
         cudaResolves += 1;
-        return readyLinuxCudaStatus();
+        return readyLinuxDriverStatus();
       },
     });
     assert.equal(await service.resolveGuidedDiarizationStatus(), null);

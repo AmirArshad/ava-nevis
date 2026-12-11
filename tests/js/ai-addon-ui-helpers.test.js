@@ -178,8 +178,9 @@ test('getDiarizationDownloadConsentMessage states token-free pack, size, hardwar
     platform: 'linux',
   });
   assert.match(linuxFallback, /about 31 MB/);
-  assert.match(linuxFallback, /NVIDIA GPU and managed CUDA 12/);
-  assert.equal(getDiarizationHardwareRequirement({ platform: 'linux' }), 'NVIDIA GPU and managed CUDA 12');
+  assert.match(linuxFallback, /NVIDIA GPU and driver \(no CUDA Toolkit required\)/);
+  assert.doesNotMatch(linuxFallback, /CUDA 12/);
+  assert.equal(getDiarizationHardwareRequirement({ platform: 'linux' }), 'NVIDIA GPU and driver (no CUDA Toolkit required)');
 });
 
 test('formatBytesCompact and formatEtaDuration format compact sizes and remaining times', () => {
@@ -254,14 +255,25 @@ test('buildAiAddonGpuGuidance and getAiAddonPrerequisitePrompt expose exact miss
   assert.match(winSpeakrs.message, /no CUDA Toolkit or cuDNN/i);
   assert.ok(winSpeakrs.links.length > 0);
 
+  // Linux Summaries & Chat and Speaker ID use the NVIDIA driver directly
+  // (H-6, H-7): a detected GPU needs no CUDA runtime install.
+  for (const featureType of ['summary', 'diarization']) {
+    assert.equal(buildAiAddonGpuGuidance({
+      featureType,
+      platform: 'linux',
+      gpuInfo: { hasGPU: true },
+      cudaInfo: { installed: false },
+    }).missingComponent, null);
+  }
   const linuxSummary = buildAiAddonGpuGuidance({
     featureType: 'summary',
     platform: 'linux',
-    gpuInfo: { hasGPU: true },
+    gpuInfo: { hasGPU: false },
     cudaInfo: { installed: false },
   });
-  assert.match(linuxSummary.missingComponent, /CUDA runtime/i);
-  assert.ok(linuxSummary.links.length >= 2);
+  assert.equal(linuxSummary.missingComponent, 'NVIDIA GPU and driver');
+  assert.ok(linuxSummary.links.length >= 1);
+  assert.doesNotMatch(JSON.stringify(linuxSummary), /CUDA 12/);
 
   const macReady = getAiAddonPrerequisitePrompt({
     featureType: 'summary',

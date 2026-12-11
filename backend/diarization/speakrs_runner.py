@@ -157,10 +157,12 @@ def build_speakrs_child_env(
     if mode not in ALLOWED_SPEAKRS_MODES:
         raise ValueError("Speaker diarization requires either CUDA or Metal/MPS acceleration; CPU fallback is disabled.")
 
-    # The Electron parent admits the Linux loader path and selects this tune
-    # path. Preserve those two values while clearing inherited loader and
-    # upstream runtime overrides; a standalone invocation uses an empty device
-    # as the tune file rather than falling back to XDG/HOME configuration.
+    # The Electron parent selects this tune path. Preserve it while clearing
+    # every inherited loader variable (including LD_LIBRARY_PATH: speakrs-cli is
+    # driver-only and dlopens just the NVIDIA driver's libcuda.so.1 through the
+    # system loader, H-7) and upstream runtime overrides. A standalone
+    # invocation uses an empty device as the tune file rather than falling back
+    # to XDG/HOME configuration.
     tune_file = child.get("SPEAKRS_CUDA_TUNE_FILE") or os.devnull
     for key in list(child):
         upper = key.upper()
@@ -168,8 +170,7 @@ def build_speakrs_child_env(
             upper in HF_TOKEN_ENV_KEYS
             or upper in {"SPEAKRS_NUM_SPEAKERS", "SPEAKRS_AHC_THREADS", "MATMUL_NUM_THREADS",
                          "ORT_DYLIB_PATH", "GLIBC_TUNABLES", "GCONV_PATH", "LOCPATH", "MALLOC_TRACE"}
-            or upper.startswith(("SPEAKRS_CUDA_", "SPEAKRS_COREML_", "CUDA_", "DYLD_"))
-            or (upper.startswith("LD_") and upper != "LD_LIBRARY_PATH")
+            or upper.startswith(("SPEAKRS_CUDA_", "SPEAKRS_COREML_", "CUDA_", "DYLD_", "LD_"))
         ):
             child.pop(key, None)
     child["SPEAKRS_CUDA_TUNE_FILE"] = tune_file

@@ -182,11 +182,11 @@ test('speakrs child env skips HF cache vars and does not inherit exclusive=0', (
     assert.equal(speakrsEnv.SPEAKRS_EXCLUSIVE, '1');
     assert.equal(speakrsEnv.SPEAKRS_MODE, process.platform === 'darwin' && process.arch === 'arm64' ? 'coreml' : 'cuda');
     if (process.platform === 'linux') {
-      assert.equal(
-        speakrsEnv.AVANEVIS_LINUX_CUDA_REQUIRED,
-        '1',
-        'guided Linux Speakrs must fail closed on the admitted CUDA runtime',
-      );
+      // H-7: Speakrs is driver-only on Linux; no managed CUDA loader path or
+      // managed-CUDA flag reaches the child.
+      assert.equal(speakrsEnv.AVANEVIS_LINUX_CUDA_REQUIRED, undefined);
+      assert.ok(Object.hasOwn(speakrsEnv, 'LD_LIBRARY_PATH'));
+      assert.equal(speakrsEnv.LD_LIBRARY_PATH, undefined);
     }
     assert.throws(
       () => service.buildDiarizationChildEnv({ engine: 'pyannote', requiredDevice: 'cuda' }),
@@ -201,7 +201,7 @@ test('speakrs child env skips HF cache vars and does not inherit exclusive=0', (
   }
 });
 
-test('only admitted Linux Speakrs explicitly retains the CUDA-required child flag', () => {
+test('no Speakrs child retains the retired managed CUDA-required flag', () => {
   const platformDesc = Object.getOwnPropertyDescriptor(process, 'platform');
   const archDesc = Object.getOwnPropertyDescriptor(process, 'arch');
   const cudaEnvInputs = [];
@@ -230,8 +230,8 @@ test('only admitted Linux Speakrs explicitly retains the CUDA-required child fla
     (input) => Object.hasOwn(input, 'AVANEVIS_LINUX_CUDA_REQUIRED')
       && input.AVANEVIS_LINUX_CUDA_REQUIRED === undefined,
   );
-  assert.equal(retained.length, 1, 'only Linux Speakrs CUDA admission retains the flag');
-  assert.equal(explicitlyCleared.length, 2, 'Windows and macOS Speakrs paths scrub ambient state');
+  assert.equal(retained.length, 0, 'Linux Speakrs is driver-only since H-7');
+  assert.equal(explicitlyCleared.length, 3, 'every Speakrs path scrubs ambient state');
 });
 
 test('packaged missing Speakrs CLI rejects child env before Python spawn', () => {
@@ -648,7 +648,7 @@ test('packaged missing Speakrs CLI diarize-transcript handler returns reinstall 
   }
 });
 
-test('Linux Speakrs stays unavailable without CUDA preflight and does not spawn', async () => {
+test('Linux Speakrs stays unavailable without a ready NVIDIA driver reading and does not spawn', async () => {
   const platformDesc = Object.getOwnPropertyDescriptor(process, 'platform');
   const archDesc = Object.getOwnPropertyDescriptor(process, 'arch');
   Object.defineProperty(process, 'platform', { configurable: true, value: 'linux' });
@@ -665,14 +665,24 @@ test('Linux Speakrs stays unavailable without CUDA preflight and does not spawn'
         spawned.push(args);
         throw new Error('Linux Speakrs must not spawn without CUDA preflight');
       },
+      // A ready managed CUDA 12 status must not admit Speaker ID any more.
       resolveCudaStatusForTranscription: async () => ({
-        statusCode: 'missingDriver',
-        installed: false,
+        statusCode: 'ready',
+        installed: true,
+        deviceAvailable: true,
+        runtimeLoadable: true,
+        missingLibraries: [],
+        matchedProfile: 'cuda12',
+      }),
+      resolveSummaryCudaStatus: async () => ({
+        feature: 'summary',
+        statusCode: 'noDevice',
+        installed: true,
         deviceAvailable: false,
         runtimeLoadable: false,
-        missingLibraries: ['libcuda.so.1'],
+        missingLibraries: [],
         matchedProfile: null,
-        error: 'NVIDIA driver libraries were not found.',
+        error: 'No NVIDIA GPU was found.',
       }),
       getRecordingsDir: () => recordingsDir,
     });
@@ -684,8 +694,9 @@ test('Linux Speakrs stays unavailable without CUDA preflight and does not spawn'
         segments: [{ start: 0, end: 1, text: 'hello' }],
       }),
       (error) => error
-        && /CUDA 12|NVIDIA GPU/.test(error.message)
-        && error.message.includes('NVIDIA driver libraries were not found'),
+        && /NVIDIA GPU and driver/.test(error.message)
+        && error.message.includes('No NVIDIA GPU was found')
+        && !/CUDA 12/.test(error.message),
     );
     assert.equal(spawned.length, 0);
     assert.equal(getDiarizationAvailability('linux', 'x64').supported, false);

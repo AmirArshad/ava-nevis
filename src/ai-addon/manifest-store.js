@@ -26,7 +26,6 @@ const {
 const {
   SPEAKRS_DIARIZATION_ENGINES,
   SPEAKRS_MODEL_PACK_REVISION,
-  SPEAKRS_ORT_SO_NAMES,
   getSpeakrsExtractedRuntimeDllPins,
   getSpeakrsRequiredRuntimeLibraryNames,
   resolveContainedSpeakrsPath,
@@ -398,77 +397,6 @@ function linuxAllowlistedLibraryExists(fileName, fsModule = fs) {
   return false;
 }
 
-function buildSpeakrsLinuxLibraryPath({
-  userDataDir,
-  fsModule = fs,
-  includePrivateOrt = true,
-} = {}) {
-  const ortDir = getSpeakrsOrtRuntimeDir(userDataDir);
-  const libraryDirs = [];
-  const seen = new Set();
-  const addDir = (candidate) => {
-    if (!candidate || !path.isAbsolute(candidate)) {
-      return;
-    }
-    try {
-      const stats = lstatRejectSymlink(candidate, fsModule, 'Speakrs library directory');
-      if (typeof stats.isDirectory === 'function' && !stats.isDirectory()) {
-        return;
-      }
-      const resolved = path.resolve(candidate);
-      if (seen.has(resolved)) {
-        return;
-      }
-      seen.add(resolved);
-      libraryDirs.push(resolved);
-    } catch (_error) {
-      // Missing or unsafe directories are omitted; ambient LD_LIBRARY_PATH stays cleared.
-    }
-  };
-
-  if (includePrivateOrt) addDir(ortDir);
-
-  let managedPath = '';
-  try {
-    const managedRoot = getManagedLinuxCudaRuntimeTarget(userDataDir);
-    const existsSync = bindFsMethod(fsModule, 'existsSync');
-    const managedDirs = getManagedLinuxCudaLibraryDirs(managedRoot)
-      .filter((candidate) => existsSync?.(candidate));
-    if (managedDirs.length > 0) {
-      let driverLibraryDirs = [];
-      try {
-        driverLibraryDirs = resolveLinuxCudaDriverLibraryDirs({ fsModule });
-      } catch (_error) {
-        driverLibraryDirs = [];
-      }
-      managedPath = buildContainedLinuxCudaLibraryPath({
-        managedRoot,
-        libraryDirs: managedDirs,
-        driverLibraryDirs,
-        fsModule,
-      });
-    }
-  } catch (_error) {
-    managedPath = '';
-  }
-
-  const parts = [
-    ...libraryDirs,
-    ...String(managedPath || '').split(path.delimiter).filter(Boolean),
-  ];
-  const unique = [];
-  const uniqueSeen = new Set();
-  for (const part of parts) {
-    const normalized = path.normalize(part);
-    if (!normalized || uniqueSeen.has(normalized)) {
-      continue;
-    }
-    uniqueSeen.add(normalized);
-    unique.push(part);
-  }
-  return unique.length > 0 ? unique.join(path.delimiter) : undefined;
-}
-
 function prependUniquePathEntry(currentPath, entry, delimiter = path.delimiter) {
   if (!entry) {
     return currentPath || '';
@@ -555,14 +483,11 @@ function buildSpeakrsSpawnEnv({
     speakrsEnv.ORT_DYLIB_PATH = path.join(ortDir, 'onnxruntime.dll');
   }
   if (platform === 'linux') {
-    speakrsEnv.LD_LIBRARY_PATH = buildSpeakrsLinuxLibraryPath({
-      userDataDir,
-      fsModule,
-      includePrivateOrt: !directFiles,
-    });
-    if (!directFiles) {
-      speakrsEnv.ORT_DYLIB_PATH = path.join(getSpeakrsOrtRuntimeDir(userDataDir), SPEAKRS_ORT_SO_NAMES[0]);
-    }
+    // Linux Speakrs is driver-only (H-7): speakrs-cli dlopens only the
+    // driver's libcuda.so.1 through the system loader. No managed CUDA 12 or
+    // ambient library directory may reach the child.
+    speakrsEnv.LD_LIBRARY_PATH = undefined;
+    speakrsEnv.ORT_DYLIB_PATH = undefined;
   }
   return speakrsEnv;
 }
@@ -1255,10 +1180,9 @@ async function checkSpeakrsRuntimeCache({
   const readFileSync = bindFsMethod(fsModule, 'readFileSync');
   const runtimeArtifacts = artifact?.runtimeArtifacts || [];
   const directFiles = artifact?.modelPack?.transport === 'files';
-  const requiresExtractedRuntime = !directFiles && (
-    (platform === 'win32' && arch === 'x64')
-    || (platform === 'linux' && arch === 'x64')
-  );
+  // Only the legacy Windows ORT archive pack used an extracted runtime. Linux
+  // Speakrs is driver-only since H-7 and never reads a private runtime.
+  const requiresExtractedRuntime = !directFiles && platform === 'win32' && arch === 'x64';
   if (!requiresExtractedRuntime) {
     return {
       supported: true,
@@ -1274,9 +1198,7 @@ async function checkSpeakrsRuntimeCache({
   }
   const expectedNames = getSpeakrsRequiredRuntimeLibraryNames(platform, arch);
   const expectedDllPins = getSpeakrsExtractedRuntimeDllPins(runtimeArtifacts, platform, arch);
-  const incompleteReason = platform === 'linux'
-    ? 'No complete Speakrs ONNX Runtime artifact is configured for Linux.'
-    : 'No complete Speakrs ONNX Runtime artifact is configured for Windows.';
+  const incompleteReason = 'No complete Speakrs ONNX Runtime artifact is configured for Windows.';
   if (!artifact || runtimeArtifacts.length === 0 || runtimeArtifacts.some((entry) => (
     !entry.id || !entry.fileName || !isPinnedSha256(entry.sha256) || !Number(entry.sizeBytes)
   )) || !expectedDllPins) {
@@ -1330,55 +1252,6 @@ async function checkSpeakrsRuntimeCache({
   });
   for (const name of unexpectedLoaderFiles) {
     invalid.add(name);
-  }
-
-  if (platform === 'linux') {
-    const requiredDynamicLibraries = runtimeArtifacts
-      .map((entry) => entry.requiredDynamicLibraries)
-      .find((list) => Array.isArray(list) && list.length > 0) || [];
-    let managedRoot = null;
-    try {
-      managedRoot = getManagedLinuxCudaRuntimeTarget(userDataDir);
-    } catch (_error) {
-      managedRoot = null;
-    }
-    for (const library of requiredDynamicLibraries) {
-      if (!library || !library.name || !library.source) {
-        continue;
-      }
-      if (library.source === 'managed-cuda-runtime') {
-        if (!managedRoot) {
-          missing.push(library.name);
-          continue;
-        }
-        let libraryPath;
-        try {
-          libraryPath = resolveRequiredLinuxCudaLibraryPath(managedRoot, {
-            fileName: library.name,
-            relativePath: library.relativePath,
-          }, fsModule);
-        } catch (_error) {
-          missing.push(library.name);
-          continue;
-        }
-        await hashPinnedSpeakrsFile({
-          filePath: libraryPath,
-          pin: { sha256: library.sha256, sizeBytes: library.sizeBytes },
-          name: library.name,
-          fsModule,
-          verifyChecksum,
-          verifyChecksumIfChanged,
-          missing,
-          invalid,
-        });
-        continue;
-      }
-      if (library.source === 'nvidia-driver' || library.source === 'system') {
-        if (!linuxAllowlistedLibraryExists(library.name, fsModule)) {
-          missing.push(library.name);
-        }
-      }
-    }
   }
 
   const invalidFiles = [...invalid];

@@ -21,6 +21,8 @@ const READY_LINUX_CUDA = {
   missingLibraries: [],
   matchedProfile: 'cuda12',
 };
+// The H-6 nvidia-smi reading. Since H-7 it also gates Linux Speaker ID, which
+// needs the GPU's compute capability and driver version from it.
 const READY_LINUX_SUMMARY_CUDA13 = {
   feature: 'summary',
   profile: 'cuda13',
@@ -30,6 +32,9 @@ const READY_LINUX_SUMMARY_CUDA13 = {
   runtimeLoadable: true,
   missingLibraries: [],
   matchedProfile: 'cuda13',
+  gpuName: 'NVIDIA GeForce RTX 4070',
+  driverVersion: '620.85.02',
+  computeCapability: '8.9',
 };
 
 function withPlatform(platform, arch, fn) {
@@ -893,7 +898,7 @@ test('set-default-summary-model preserves residentModelId on returned status whe
   });
 });
 
-test('Linux CUDA live probes in set-default-summary-model and validate-diarization-setup serialize behind gpuResourceActionQueue without releasing loaded summary model', async (t) => {
+test('Linux GPU live probes in set-default-summary-model and validate-diarization-setup serialize behind gpuResourceActionQueue without releasing loaded summary model', async (t) => {
   await withPlatform('linux', 'x64', async () => {
     const userDataDir = createTempUserData(t);
     const manifestDir = path.join(userDataDir, 'ai-addons');
@@ -917,6 +922,7 @@ test('Linux CUDA live probes in set-default-summary-model and validate-diarizati
     const callOrder = [];
     let releaseCalls = 0;
     let cudaProbeCalls = 0;
+    let driverProbeCalls = 0;
 
     void gpuQueue.enqueue(async () => {
       callOrder.push('gpu-job-start');
@@ -934,6 +940,11 @@ test('Linux CUDA live probes in set-default-summary-model and validate-diarizati
         cudaProbeCalls += 1;
         callOrder.push(`cuda-probe-${cudaProbeCalls}`);
         return READY_LINUX_CUDA;
+      },
+      resolveSummaryCudaStatus: async () => {
+        driverProbeCalls += 1;
+        callOrder.push(`driver-probe-${driverProbeCalls}`);
+        return READY_LINUX_SUMMARY_CUDA13;
       },
       getSummaryDeviceMemory: async () => ({ totalBytes: 12 * GiB, availableBytes: 11 * GiB }),
       checkAiAddonSetupStatus: async ({ summaryModelId }) => ({
@@ -957,6 +968,7 @@ test('Linux CUDA live probes in set-default-summary-model and validate-diarizati
 
     await new Promise(setImmediate);
     assert.equal(cudaProbeCalls, 0);
+    assert.equal(driverProbeCalls, 0);
     assert.equal(releaseCalls, 0);
     assert.deepEqual(callOrder, ['gpu-job-start']);
 
@@ -964,13 +976,17 @@ test('Linux CUDA live probes in set-default-summary-model and validate-diarizati
     const [defaultResult, validateResult] = await Promise.all([defaultOp, validateOp]);
     assert.equal(defaultResult.summaryLibrary.defaultModelId, 'qwen3.5-4b-q4-k-m');
     assert.equal(validateResult.features.diarization.status, 'notConfigured');
-    assert.equal(cudaProbeCalls, 2);
+    // Summary admission still reads the legacy managed CUDA 12 status and the
+    // driver reading; Speaker ID validation reads only the driver (H-7).
+    assert.equal(cudaProbeCalls, 1);
+    assert.equal(driverProbeCalls, 2);
     assert.equal(releaseCalls, 0);
     assert.deepEqual(callOrder, [
       'gpu-job-start',
       'gpu-job-end',
       'cuda-probe-1',
-      'cuda-probe-2',
+      'driver-probe-1',
+      'driver-probe-2',
     ]);
 
     // If quit commits while validate-diarization-setup waits in gpuQueue, it skips the probe.
@@ -984,6 +1000,10 @@ test('Linux CUDA live probes in set-default-summary-model and validate-diarizati
       resolveCudaStatusForTranscription: async () => {
         quitProbeCalls += 1;
         return READY_LINUX_CUDA;
+      },
+      resolveSummaryCudaStatus: async () => {
+        quitProbeCalls += 1;
+        return READY_LINUX_SUMMARY_CUDA13;
       },
     }, userDataDir).handlers;
     const queuedValidate = quitHandlers.get('validate-diarization-setup')({ sender: {} });

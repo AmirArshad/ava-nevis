@@ -9,7 +9,6 @@ const {
   SPEAKRS_MODEL_PACK_REVISION_SHORT,
   SPEAKRS_MODELS_REPO,
   getSpeakrsModelPackArtifact,
-  getSpeakrsRuntimeArtifacts,
 } = require('./ai-addon/speakrs-pack-spec');
 
 const MANIFEST_VERSION = 1;
@@ -780,7 +779,6 @@ const AI_MODEL_CATALOG = deepFreeze({
           attribution: `https://huggingface.co/${SPEAKRS_MODELS_REPO}/blob/${SPEAKRS_MODEL_PACK_REVISION}/ATTRIBUTION.md`,
           embeddingAndPlda: 'https://creativecommons.org/licenses/by/4.0/',
           speakrs: 'https://github.com/avencera/speakrs/blob/v0.8.1/LICENSE',
-          onnxRuntime: 'https://github.com/microsoft/onnxruntime/blob/v1.27.1/LICENSE',
         },
         gated: false,
         tokenRequired: false,
@@ -802,7 +800,6 @@ const AI_MODEL_CATALOG = deepFreeze({
             {
               ...getSpeakrsModelPackArtifact('win32-x64'),
             },
-            ...getSpeakrsRuntimeArtifacts('win32-x64'),
           ],
           'darwin-arm64': [
             {
@@ -1506,27 +1503,30 @@ function getAiAddonPaths(userDataDir) {
   };
 }
 
-const LINUX_DIARIZATION_UNAVAILABLE_REASON = 'Speaker identification on Linux requires an NVIDIA GPU (x86_64) and the CUDA 12 runtime installed in GPU Acceleration. CPU mode is not supported.';
+const LINUX_DIARIZATION_UNAVAILABLE_REASON = 'Speaker identification on Linux requires an NVIDIA GPU (x86_64, Turing or newer) and the NVIDIA driver. CPU mode is not supported.';
 const LINUX_SUMMARY_UNAVAILABLE_REASON = 'Summaries & Chat on Linux need an NVIDIA GPU (x86_64, Turing or newer) with a driver that supports CUDA 13. CPU and cloud modes are not supported.';
 // A Summaries & Chat install made before H-6 still runs its CUDA 12 build with
 // the managed CUDA 12 admission it always had, until the user runs Repair.
-const LINUX_LEGACY_SUMMARY_UNAVAILABLE_REASON = 'This Summaries & Chat install uses the older CUDA 12 runtime, which needs the CUDA 12 runtime installed in GPU Acceleration. Run Repair to move it to CUDA 13. CPU and cloud modes are not supported.';
+// AvaNevis no longer installs or repairs that managed tree (H-7).
+const LINUX_LEGACY_SUMMARY_UNAVAILABLE_REASON = 'This Summaries & Chat install uses the older CUDA 12 runtime from an earlier AvaNevis version, which is no longer installed or repaired. Run Repair to move it to CUDA 13. CPU and cloud modes are not supported.';
 
-function getLinuxSpeakrsUnavailableReason({ arch, cudaStatus } = {}) {
+// Since H-7 Linux Speaker ID needs only an NVIDIA GPU and driver: speakrs 0.8.1
+// loads nothing but the driver's libcuda.so.1. `gpuStatus` is the Linux
+// nvidia-smi reading shared with Summaries & Chat (`summaryCudaStatus`).
+function getLinuxSpeakrsUnavailableReason({ arch, gpuStatus } = {}) {
   if (arch !== 'x64') {
     return LINUX_DIARIZATION_UNAVAILABLE_REASON;
   }
-  const { isLinuxCudaStatusReadyForAdmission } = require('./main-process/linux-cuda-runtime-helpers');
-  if (isLinuxCudaStatusReadyForAdmission(cudaStatus)) {
+  const { evaluateLinuxSpeakrsGpuStatus } = require('./main-process/linux-summary-cuda');
+  const speakrsStatus = evaluateLinuxSpeakrsGpuStatus(gpuStatus);
+  if (speakrsStatus.statusCode === 'ready') {
     return null;
   }
-  const detail = cudaStatus && (cudaStatus.error || cudaStatus.statusCode)
-    ? ` ${String(cudaStatus.error || cudaStatus.statusCode).trim()}`
-    : '';
-  if (!detail) {
+  if (speakrsStatus.statusCode === 'notChecked' && !(gpuStatus && gpuStatus.error)) {
     return LINUX_DIARIZATION_UNAVAILABLE_REASON;
   }
-  return `Speaker identification on Linux requires an NVIDIA GPU and the CUDA 12 runtime.${detail} CPU mode is not supported.`;
+  const detail = String(speakrsStatus.error || speakrsStatus.statusCode).trim();
+  return `Speaker identification on Linux requires an NVIDIA GPU and driver. ${detail} CPU mode is not supported.`;
 }
 
 function getDiarizationAvailability(platform, arch, options = {}) {
@@ -1579,7 +1579,7 @@ function getDiarizationAvailability(platform, arch, options = {}) {
   if (platform === 'linux') {
     const reason = getLinuxSpeakrsUnavailableReason({
       arch,
-      cudaStatus: options && options.cudaStatus,
+      gpuStatus: options && options.summaryCudaStatus,
     });
     if (!reason) {
       return {
@@ -1750,7 +1750,7 @@ function buildAiAddonStatus({
 } = {}) {
   const paths = getAiAddonPaths(userDataDir);
   const normalizedManifest = normalizeAiAddonManifest(manifest, catalog);
-  const diarizationAvailability = getDiarizationAvailability(platform, arch, { cudaStatus });
+  const diarizationAvailability = getDiarizationAvailability(platform, arch, { cudaStatus, summaryCudaStatus });
   const summaryAvailability = getSummaryAvailability(platform, arch, { cudaStatus, summaryCudaStatus });
   const diarizationState = normalizedManifest.features.diarization;
 

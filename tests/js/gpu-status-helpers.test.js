@@ -13,10 +13,6 @@ const {
   buildBackendGpuGuidance,
 } = require('../../src/renderer/gpu-status-helpers');
 const {
-  shouldShowGpuHomeCta,
-  shouldShowCudaRuntimeWarning,
-} = require('../../src/renderer/gpu-settings-helpers');
-const {
   evaluateWindowsSystemCudaBackends,
   isTrustedExternalUrl,
 } = require('../../src/main-process-helpers');
@@ -59,21 +55,6 @@ test('shouldShowStoreGpuStatusPanel shows only for Windows Store builds and stay
   assert.equal(shouldShowStoreGpuStatusPanel({
     platform: 'linux',
     distributionMode: { distributionMode: 'store', isStoreBuild: true, storeChannel: 'flathub' },
-  }), false);
-
-  // Direct-mode home GPU install banner and runtime warning are suppressed in Store mode
-  const storeDist = { distributionMode: 'store', isStoreBuild: true };
-  assert.equal(shouldShowGpuHomeCta({
-    platform: 'win32',
-    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
-    cudaInfo: { installed: false, windowsCudaMode: 'system' },
-    distributionMode: storeDist,
-  }), false);
-  assert.equal(shouldShowCudaRuntimeWarning({
-    platform: 'win32',
-    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
-    cudaInfo: { installed: false, deviceAvailable: true, runtimeLoadable: false, windowsCudaMode: 'system' },
-    distributionMode: storeDist,
   }), false);
 });
 
@@ -365,10 +346,22 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
     gpuInfo: { hasGPU: true },
     cudaInfo: { installed: false },
   });
-  assert.match(linuxSpeakrs.message, /CUDA-only.*no CPU fallback/i);
-  assert.ok(linuxSpeakrs.links.some((l) => l.url === STORE_NVIDIA_URLS.nvidiaDrivers));
-  assert.ok(linuxSpeakrs.links.some((l) => l.url === STORE_NVIDIA_URLS.cuda12Archive));
+  // Linux Speaker ID is driver-only (H-7): no managed CUDA 12 runtime or link.
+  assert.equal(linuxSpeakrs.missingComponent, null);
+  assert.match(linuxSpeakrs.message, /directly on your NVIDIA driver/i);
+  assert.doesNotMatch(JSON.stringify(linuxSpeakrs), /CUDA 12/);
   allResults.push(linuxSpeakrs);
+
+  const linuxSpeakrsNoGpu = buildBackendGpuGuidance({
+    backend: 'speakrs',
+    platform: 'linux',
+    gpuInfo: { hasGPU: false },
+    cudaInfo: { installed: false },
+  });
+  assert.match(linuxSpeakrsNoGpu.message, /CUDA-only.*no CPU fallback/i);
+  assert.deepEqual(linuxSpeakrsNoGpu.links.map((l) => l.url), [STORE_NVIDIA_URLS.nvidiaDrivers]);
+  assert.doesNotMatch(JSON.stringify(linuxSpeakrsNoGpu), /CUDA 12/);
+  allResults.push(linuxSpeakrsNoGpu);
 
   const linuxSummary = buildBackendGpuGuidance({
     backend: 'summary',
@@ -376,7 +369,8 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
     gpuInfo: { hasGPU: false },
     cudaInfo: { installed: false },
   });
-  assert.match(linuxSummary.missingComponent, /NVIDIA GPU and compatible CUDA runtime/i);
+  assert.equal(linuxSummary.missingComponent, 'NVIDIA GPU and driver');
+  assert.doesNotMatch(JSON.stringify(linuxSummary), /CUDA 12/);
   allResults.push(linuxSummary);
 
   // Store Windows

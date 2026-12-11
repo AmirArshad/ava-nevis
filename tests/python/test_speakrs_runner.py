@@ -657,7 +657,7 @@ def test_group_kill_reaps_speakrs_cli(tmp_path):
             parent.wait(timeout=5)
 
 
-def test_speakrs_child_environment_preserves_admitted_loader_and_blocks_overrides():
+def test_speakrs_child_environment_clears_loader_path_and_blocks_overrides():
     incoming = {
         'LD_LIBRARY_PATH': '/managed/cuda:/driver',
         'LD_PRELOAD': '/untrusted/inject.so',
@@ -679,12 +679,13 @@ def test_speakrs_child_environment_preserves_admitted_loader_and_blocks_override
         'HF_TOKEN': 'secret',
     }
     child = runner.build_speakrs_child_env(mode='cuda', env=incoming)
-    assert child['LD_LIBRARY_PATH'] == incoming['LD_LIBRARY_PATH']
+    # H-7: speakrs-cli is driver-only; no loader path reaches it.
+    assert 'LD_LIBRARY_PATH' not in child
     assert child['SPEAKRS_CUDA_TUNE_FILE'] == incoming['SPEAKRS_CUDA_TUNE_FILE']
     assert child['SPEAKRS_MODE'] == 'cuda'
     assert child['SPEAKRS_EXCLUSIVE'] == '1'
     assert child['HF_TOKEN_PATH'] == os.devnull
-    assert not (set(incoming) - {'LD_LIBRARY_PATH', 'SPEAKRS_CUDA_TUNE_FILE', 'SPEAKRS_MODE', 'SPEAKRS_EXCLUSIVE'}) & child.keys()
+    assert not (set(incoming) - {'SPEAKRS_CUDA_TUNE_FILE', 'SPEAKRS_MODE', 'SPEAKRS_EXCLUSIVE'}) & child.keys()
     assert runner.build_speakrs_child_env(mode='cuda', env={})['SPEAKRS_CUDA_TUNE_FILE'] == os.devnull
     for mode in ('cpu', 'cuda-fast', 'coreml-fast'):
         with pytest.raises(ValueError, match='CPU fallback is disabled'):

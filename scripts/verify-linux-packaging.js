@@ -19,9 +19,6 @@ const {
   inspectPackagedSpeakrsLayout,
   SPEAKRS_VALIDATE_WAV_NAME,
 } = require('../src/ai-addon/speakrs-cli-integrity');
-const {
-  getSpeakrsSetupTimeArtifactBasenames,
-} = require('../src/ai-addon/speakrs-pack-spec');
 const { findLinuxPythonTrimViolations } = require('../build/linux-python-trim');
 const transcriptionCatalog = require('../src/main/transcription-engine-catalog');
 const {
@@ -68,6 +65,8 @@ const FORBIDDEN_PATH_SUBSTRINGS = Object.freeze([
   'pyannote.audio',
 ]);
 
+// Retired setup-time archives (the pre-native Speakrs ONNX Runtime packs and
+// the managed CUDA 12 wheels retired in H-7) must never ship either.
 const FORBIDDEN_SETUP_TIME_ARCHIVE_BASENAME_PATTERNS = Object.freeze([
   /^onnxruntime-.*-gpu/i,
   /^nvidia_cufft/i,
@@ -178,11 +177,6 @@ function assertNotForbiddenPackagedPath(relativePath) {
   }
   for (const pattern of FORBIDDEN_SETUP_TIME_ARCHIVE_BASENAME_PATTERNS) {
     if (pattern.test(base)) {
-      fail(`Linux package must not contain deferred add-on path: ${rel}`);
-    }
-  }
-  for (const name of getSpeakrsSetupTimeArtifactBasenames()) {
-    if (base === name) {
       fail(`Linux package must not contain deferred add-on path: ${rel}`);
     }
   }

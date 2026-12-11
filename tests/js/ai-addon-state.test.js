@@ -256,21 +256,51 @@ test('supports macOS diarization only on Apple Silicon MPS policy', () => {
   assert.match(intelAvailability.reason, /Apple Silicon/i);
   assert.equal(linuxAvailability.supported, false);
   assert.equal(linuxAvailability.acceleration, 'unsupported');
-  assert.match(linuxAvailability.reason, /CUDA 12/);
+  assert.match(linuxAvailability.reason, /NVIDIA GPU \(x86_64, Turing or newer\) and the NVIDIA driver/);
+  assert.doesNotMatch(linuxAvailability.reason, /CUDA 12/);
 
-  const linuxReady = getDiarizationAvailability('linux', 'x64', {
-    cudaStatus: {
-      statusCode: 'ready',
-      installed: true,
-      deviceAvailable: true,
-      runtimeLoadable: true,
-      missingLibraries: [],
-      matchedProfile: 'cuda12',
-    },
-  });
+  // H-7: a ready managed CUDA 12 status no longer admits Linux Speaker ID.
+  const readyManagedCuda12 = {
+    statusCode: 'ready',
+    installed: true,
+    deviceAvailable: true,
+    runtimeLoadable: true,
+    missingLibraries: [],
+    matchedProfile: 'cuda12',
+  };
+  assert.equal(getDiarizationAvailability('linux', 'x64', { cudaStatus: readyManagedCuda12 }).supported, false);
+
+  // The nvidia-smi driver/GPU reading (H-6 probe) decides it instead.
+  const driverReading = {
+    feature: 'summary',
+    statusCode: 'ready',
+    deviceAvailable: true,
+    gpuName: 'NVIDIA GeForce RTX 4070',
+    driverVersion: '620.85.02',
+    computeCapability: '8.9',
+  };
+  const linuxReady = getDiarizationAvailability('linux', 'x64', { summaryCudaStatus: driverReading });
   assert.equal(linuxReady.supported, true);
   assert.equal(linuxReady.acceleration, 'cuda');
   assert.equal(linuxReady.runtimeDevice, 'cuda');
+
+  // Summaries' stricter CUDA 13 driver floor does not block Speaker ID.
+  const summaryDriverTooOld = { ...driverReading, statusCode: 'driverTooOld', driverVersion: '570.86.10' };
+  assert.equal(getDiarizationAvailability('linux', 'x64', { summaryCudaStatus: summaryDriverTooOld }).supported, true);
+
+  for (const [status, pattern] of [
+    [{ ...driverReading, statusCode: 'driverTooOld', driverVersion: '470.256.02' }, /470\.256\.02 is too old for Speaker ID/],
+    [{ ...driverReading, statusCode: 'unsupportedGpu', computeCapability: '6.1' }, /older than Speaker ID supports/],
+    [{ feature: 'summary', statusCode: 'noDevice', deviceAvailable: false, error: 'No NVIDIA GPU was found.' }, /No NVIDIA GPU was found/],
+    [{ feature: 'summary', statusCode: 'probeError', deviceAvailable: false, error: 'nvidia-smi timed out' }, /nvidia-smi timed out/],
+  ]) {
+    const blocked = getDiarizationAvailability('linux', 'x64', { summaryCudaStatus: status });
+    assert.equal(blocked.supported, false);
+    assert.equal(blocked.acceleration, 'unsupported');
+    assert.match(blocked.reason, pattern);
+    assert.match(blocked.reason, /CPU mode is not supported/);
+  }
+  assert.equal(getDiarizationAvailability('linux', 'arm64', { summaryCudaStatus: driverReading }).supported, false);
 });
 
 test('allows Windows x64 diarization candidate without changing transcription paths', () => {

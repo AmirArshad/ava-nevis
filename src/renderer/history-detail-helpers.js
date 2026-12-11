@@ -202,7 +202,7 @@
       return 'Apple Silicon (CoreML)';
     }
     if (platform === 'linux') {
-      return 'NVIDIA GPU and managed CUDA 12';
+      return 'NVIDIA GPU and driver (no CUDA Toolkit required)';
     }
     return 'Supported GPU required';
   }
@@ -233,8 +233,8 @@
     if (platform === 'win32' && isStoreBuild && /driver|nvidia|system cuda|gpu/i.test(text)) {
       return 'Install or update your NVIDIA driver, then click Re-check system CUDA in GPU Acceleration or Check setup.';
     }
-    if (platform === 'linux' && /cuda|libcud|driver|nvidia|managed/i.test(text)) {
-      return 'Set up or repair the managed CUDA 12 runtime in GPU Acceleration, then retry or run Check setup.';
+    if (platform === 'linux' && /cuda|libcud|driver|nvidia|gpu/i.test(text)) {
+      return 'Install or update your NVIDIA driver, then retry or run Check setup.';
     }
     if (/download|network|timeout|checksum|hash|sha256|validat|corrupt|fetch|connect/i.test(text)) {
       return 'Retry Enable speaker identification, run Check setup, or use Disable and remove to start fresh.';

@@ -112,6 +112,7 @@ const {
  * @param {Function} deps.getBackendModuleArgs
  * @param {Function} deps.enqueueAiComputeAction
  * @param {Function} deps.resolveCudaStatusForTranscription
+ * @param {Function} [deps.resolveSummaryCudaStatus] Linux nvidia-smi driver/GPU probe (H-6); gates Linux Speaker ID since H-7
  * @param {Function} deps.buildCudaRuntimeEnv
  * @param {Function} deps.getAiAddonRuntimeOptions
  * @param {Function} deps.collectPythonProcessOutput
@@ -149,6 +150,7 @@ function createTranscriptionService(deps) {
     hasPendingAiComputeWork = () => false,
     getCachedCudaStatus,
     resolveCudaStatusForTranscription = null,
+    resolveSummaryCudaStatus = null,
     buildCudaRuntimeEnv,
     getAiAddonRuntimeOptions,
     collectPythonProcessOutput,
@@ -298,10 +300,9 @@ function createTranscriptionService(deps) {
       throw preflightError;
     }
     const clearedTokens = buildClearedHuggingFaceTokenEnv();
-    const linuxCudaEnabled = process.platform === 'linux' && requiredDevice === 'cuda';
-    const baseEnv = buildScopedCudaRuntimeEnv(
-      linuxCudaEnabled ? { AVANEVIS_LINUX_CUDA_REQUIRED: '1' } : {},
-    );
+    // Linux Speakrs is driver-only (H-7); buildSpeakrsSpawnEnv clears
+    // LD_LIBRARY_PATH so no managed CUDA 12 directory reaches the child.
+    const baseEnv = buildScopedCudaRuntimeEnv();
     return {
       ...buildSpeakrsSpawnEnv({
         userDataDir: app.getPath('userData'),
@@ -803,11 +804,14 @@ function createTranscriptionService(deps) {
 
   async function resolveDiarizationAvailability({ registerProcess } = {}) {
     let cudaStatus = null;
+    let summaryCudaStatus;
     if (process.platform === 'linux') {
-      if (typeof resolveCudaStatusForTranscription === 'function') {
-        cudaStatus = await resolveCudaStatusForTranscription({ registerProcess });
+      // Linux Speaker ID is driver-only since H-7: the live nvidia-smi reading
+      // decides admission. The managed CUDA 12 tree is never consulted.
+      if (typeof resolveSummaryCudaStatus === 'function') {
+        summaryCudaStatus = await resolveSummaryCudaStatus({ registerProcess });
       } else {
-        const error = new Error('Linux speaker identification requires the live CUDA runtime resolver.');
+        const error = new Error('Linux speaker identification requires the live NVIDIA GPU check.');
         error.code = 'LINUX_CUDA_RESOLVER_UNAVAILABLE';
         throw error;
       }
@@ -815,8 +819,10 @@ function createTranscriptionService(deps) {
       cudaStatus = getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus();
     }
     return {
-      availability: getDiarizationAvailability(process.platform, process.arch, { cudaStatus }),
-      cudaStatus,
+      availability: getDiarizationAvailability(process.platform, process.arch, { cudaStatus, summaryCudaStatus }),
+      // Linux keeps the cached legacy cudaStatus (Summaries continuity) and
+      // overrides only the driver reading; other platforms keep their override.
+      statusOptions: process.platform === 'linux' ? { summaryCudaStatus } : { cudaStatus },
     };
   }
 
@@ -879,7 +885,7 @@ function createTranscriptionService(deps) {
 
       const availabilityResult = await resolveDiarizationAvailability({ registerProcess });
       diarizationAvailability = availabilityResult.availability;
-      const cudaStatus = availabilityResult.cudaStatus;
+      const statusOptions = availabilityResult.statusOptions;
       if (!diarizationAvailability.supported || !diarizationAvailability.runtimeDevice) {
         return null;
       }
@@ -898,7 +904,7 @@ function createTranscriptionService(deps) {
       const aiStatus = needsComputeAdmission
         ? await checkAiAddonSetupStatus(getAiAddonRuntimeOptions({
           computeAdmission: true,
-          cudaStatus,
+          ...statusOptions,
         }))
         : preliminaryStatus;
       diarizationStatus = aiStatus && aiStatus.features && aiStatus.features.diarization;
@@ -956,13 +962,13 @@ function createTranscriptionService(deps) {
   }
 
   async function requireDiarizationComputeAdmission(expectedEngine, { registerProcess } = {}) {
-    const { availability, cudaStatus } = await resolveDiarizationAvailability({ registerProcess });
+    const { availability, statusOptions } = await resolveDiarizationAvailability({ registerProcess });
     if (!availability.supported || !availability.runtimeDevice) {
       throw new Error(availability.reason || 'Speaker identification is not supported on this platform.');
     }
     const aiStatus = await checkAiAddonSetupStatus(getAiAddonRuntimeOptions({
       computeAdmission: true,
-      cudaStatus,
+      ...statusOptions,
     }));
     const diarizationStatus = aiStatus && aiStatus.features && aiStatus.features.diarization;
     const catalogModelRef = diarizationStatus ? getDiarizationModelRef(diarizationStatus.modelId) : null;

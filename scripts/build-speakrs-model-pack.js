@@ -10,9 +10,7 @@ const {
   SPEAKRS_MODEL_PACK_REVISION,
   SPEAKRS_MODEL_PACK_REVISION_SHORT,
   SPEAKRS_MODELS_REPO,
-  SPEAKRS_ORT_RUNTIME_ARTIFACTS,
   getSpeakrsPackFileName,
-  getSpeakrsRuntimeArtifacts,
   getSpeakrsSourceFiles,
   getSpeakrsSourceTotalBytes,
   resolveContainedSpeakrsPath,
@@ -178,7 +176,6 @@ function parseArgs(argv) {
 
 function printPins(platformKey) {
   const files = selectPackFiles(platformKey);
-  const runtimeArtifacts = getSpeakrsRuntimeArtifacts(platformKey);
   const payload = {
     repo: SPEAKRS_MODELS_REPO,
     revision: SPEAKRS_MODEL_PACK_REVISION,
@@ -188,9 +185,7 @@ function printPins(platformKey) {
     sourceFileCount: files.length,
     sourceBytes: getSpeakrsSourceTotalBytes(platformKey),
     files,
-    runtimeArtifacts,
     legalFiles: [...REQUIRED_MODEL_PACK_LEGAL_FILES],
-    ortRuntimeArtifacts: SPEAKRS_ORT_RUNTIME_ARTIFACTS[platformKey] || [],
   };
   process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
 }
