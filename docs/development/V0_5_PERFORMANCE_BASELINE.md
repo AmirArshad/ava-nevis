@@ -385,3 +385,40 @@ Fix: the E2E trial now waits for queue `ready` on the IPC event and for the firs
 ### 11.5 Not Measured in `L-4`
 
 Windows 11 CPU-only VM and macOS reruns (their own host sessions), Parakeet v3 (`L-5`), a same-input A/B with and without trims (no untrimmed build on the `20261208` inputs), and dropped-page-cache runs (needs root).
+
+---
+
+## 12. Linux Post-`H-3`/`H-14` Parakeet-Only Rerun — `H-9` (2026-12-11)
+
+- **Build under test:** `dist/linux-unpacked/` from `npm run build:linux` on `release/0.5.0` at `48ec4d4`: AvaNevis `0.4.1`, Electron `46.0.0-beta.2`, python-build-standalone `3.13.18+20261208`, bundled Parakeet v3 CPU `int8` base runtime (`onnx-asr==0.12.0` + `onnxruntime==1.32.0`), Whisper removed (`H-3`/`H-4`), Linux idle-network privacy (`H-16`), driver-only Speakrs (`H-7`), and `H-12`–`H-14`.
+- **Host:** CachyOS Linux x86_64 (`7.3.8-1-cachyos`), `AMD Ryzen 7 9850X3D`, `NVIDIA GeForce RTX 4070` (`Driver 620.85.02`, `12,282 MiB`), Node `v26.15.0`, `powersave` governor, OS page cache not dropped. Every trial ran in an isolated temporary `--user-data-dir` and `HOME`/`XDG_*` outside the repo; the user's real profile was never touched.
+
+### 12.1 Metric 1 — Packaged Cold Start (`3` Trials, `--suite cold-start`)
+
+Run via `node scripts/benchmarks/v0_5_performance_baseline.js --output-dir <tmp outside git> --trials 3 --suite cold-start` (`exit=0`):
+
+| Metric | Baseline (`70f9dea`) | `L-4` (`f25d831`) | `H-9` (`48ec4d4`) median `[range]` | `H-9` raw trials |
+|---|---:|---:|---:|---|
+| `devtools_ready_ms` | `119.7` `[114.1–132.5]` | `119.2` `[117.0–187.8]` | **`127.0`** `[118.1–127.1]` | `118.1`, `127.0`, `127.1` |
+| `renderer_interactive_ms` | `347.2` `[341.8–348.3]` | `317.4` `[305.6–409.5]` | **`356.6`** `[352.0–361.7]` | `356.6`, `352.0`, `361.7` |
+| `app_init_complete_ms` | `348.0` `[343.2–349.5]` | `318.3` `[306.3–435.2]` | **`357.5`** `[352.6–362.5]` | `357.5`, `352.6`, `362.5` |
+| `first_paint_ms` / `first_contentful_paint_ms` | `437.8` `[412.9–446.6]` | `476.4` `[460.1–530.7]` | **`510.9`** `[500.1–518.3]` | `500.1`, `510.9`, `518.3` |
+| Idle tree `VmRSS` (`7` procs) | `969.8 MiB` `[969.2–972.8]` | `966.5 MiB` `[960.5–968.5]` | **`948.3 MiB`** (`994,361,344` B) `[947.2–950.5]` | `948.3`, `950.5`, `947.2 MiB` |
+| Idle max process `VmHWM` | `326.8 MiB` `[326.4–326.8]` | `325.0 MiB` `[317.1–326.7]` | **`316.4 MiB`** (`331,759,616` B) `[314.9–316.7]` | `316.7`, `316.4`, `314.9 MiB` |
+
+Cold start stays well under the `< 3,000 ms` target (`356.6 ms` interactive, `357.5 ms` app init) with lower idle `VmRSS` (`948.3 MiB`, `−21.5 MiB` vs baseline).
+
+### 12.2 Packaged Parakeet v3 CPU `int8` End-to-End Check (`14.22 s` and `5m` Fixtures)
+
+`v0_5_performance_baseline.js --suite e2e` still targets retired Whisper/CUDA 12 arguments and was not run; instead, a disposable-profile packaged `dist/linux-unpacked/avanevis` run (`exit=0`) set up bundled Parakeet v3 CPU `int8` (`parakeet-onnx-linux-cpu-v1`, model + VAD download only: `11.73 s` to `ready`) and ran `window.electronAPI.finalizeRecordingTranscription` (`language: 'auto'`) on `speakrs-two-speaker-16k.wav` and its deterministic `5m` (`300 s`) ffmpeg loop:
+
+| Fixture | Engine / Mode | E2E Queue Wall | Wall RTF | Realtime Speedup | Caption Cues | Detected Language |
+|---|---|---:|---:|---:|---:|---|
+| `14.22 s` (`speakrs-two-speaker-16k.wav`) | Parakeet v3 CPU `int8` | **`2.52 s`** (`2,519 ms`) | **`0.177`** | **`5.65x`** | `5` | `en` (`parakeet-v3-auto`) |
+| `5m` (`300 s` looped WAV) | Parakeet v3 CPU `int8` | **`14.42 s`** (`14,417 ms`) | **`0.0481`** | **`20.81x`** | `109` | `en` (`parakeet-v3-auto`) |
+
+For context against the retired Whisper `small` CPU `int8` `5m` E2E baseline (`118.72 s`, RTF `0.395`, `2.53x` real-time in §5.2), Parakeet v3 CPU `int8` completed the same `5m` audio ~`8.2x` faster on this host.
+
+### 12.3 Not Measured Here
+
+Windows 11 CPU-only VM and macOS post-`H-3` reruns (their own host sessions), rewriting `v0_5_performance_baseline.js --suite e2e` for Parakeet v3 multi-trial CPU/CUDA 13 sweeps, and dropped-page-cache runs.

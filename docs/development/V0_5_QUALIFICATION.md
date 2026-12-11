@@ -537,8 +537,53 @@ All smokes ran against `dist/mac-arm64/AvaNevis.app` in disposable `/tmp/avanevi
   - **Cleanup.** The app quit cleanly after each phase, and no app or `speakrs-cli` process remained.
 - **Not measured here:**
   - A pre-Turing GPU or a driver older than `525.60.13` (unit-tested only, in `linux-summary-cuda.test.js`, `ai-addon-state.test.js` and `speakrs-task2-hardening.test.js`).
-  - The keep path, where a legacy CUDA 12 Summaries runtime is present, on hardware (unit-tested in `retired-linux-cuda-cleanup.test.js` on real temp trees).
+  - The keep path, where a legacy CUDA 12 Summaries runtime is present, on hardware (unit-tested in `retired-linux-cuda-cleanup.test.js` on real temp trees; verified on the packaged binary in the `H-9` composite upgrade test below).
   - Windows and macOS Speakrs, which H-7 does not change.
+
+## Linux x86_64 Qualification — `H-9` (`2026-12-11`)
+
+- **Base:** `release/0.5.0` at `48ec4d4` (post-`H-1`–`H-8`, `H-12`–`H-14`, `H-16`). Same CachyOS x86_64 host (Hyprland/Wayland/PipeWire, NVIDIA GeForce RTX 4070, driver `620.85.02`, Node `v26.15.0`, Electron `46.0.0-beta.2`). Every packaged launch ran with an isolated disposable `--user-data-dir`, `HOME`, and `XDG_*` under `/tmp` or `/var/tmp` (deleted afterward); the user's real `~/.config/avanevis/` was never touched.
+
+### 1. Full Linux Installers & Packaging Verification
+
+| Command | Exit | Result |
+|---|---|---|
+| `npm run build:linux` | `0` | Produced `linux-unpacked` (`714,477,448` B), `AppImage` (`267,882,779` B), `pacman` (`247,316,445` B), `deb` (`202,973,060` B), `latest-linux.yml` (`698` B); `1,639/1,639` unchecked-hash `.pyc` (`29,040,402` B) |
+| `npm run verify:linux:packaged -- --unpacked --appimage --pacman --deb` | `0` | Passed across all 4 layouts (including `runtimes/parakeet-base/parakeet-onnx-linux-cpu-v1` `59` files and retired-Whisper guards) |
+| `node scripts/verify-speakrs-packaging.js --packaged` & `--check-product-modes` | `0` | Packaged Speakrs layout OK; CPU and fast modes rejected |
+| `env -i PATH=/usr/bin:/bin dist/AvaNevis-Setup-0.4.1.AppImage --appimage-help` | `0` | `static-pie linked` ELF; printed help with zero FUSE2 error text |
+
+Exact artifact byte sizes, deltas vs `L-4` (`−19.4%` to `−24.6%`) and `2026-12-07` (`−30.4%` to `−38.2%`), and SHA-256 digests are recorded in [V0_5_BUNDLE_AUDIT.md](V0_5_BUNDLE_AUDIT.md) §1.2 K.
+
+### 2. Composite `v0.4.1 → v0.5.0` Upgrade Profile Test (Disposable Profile)
+
+Seeded one disposable profile with all four legacy artifacts simultaneously:
+1. Legacy Pyannote manifest (`engine: "pyannote"`, `modelId: "pyannote/speaker-diarization-3.1"`, `status: "ready"`) + all `5` orphaned Pyannote paths (`dependencies/diarization`, `models/diarization/{hub,xet,.locks}`, `tokens/diarization-huggingface-token.bin`).
+2. Historical Whisper-era recording in `recordings/meetings.json` (`transcriptionEngine: "whisper"`, `modelSize: "small"`, `speakerNames: { "Speaker 1": "Alice Legacy", "Speaker 2": "Bob Legacy" }`) + audio WAV (SHA-256 `1eed9687...d998`) + transcript Markdown (SHA-256 `3f894730...1320`) + shared HF cache folder `models--Systran--faster-whisper-small` + orphaned `ai-addons/cuda/windows/{windows-cuda12-cp313-v2-...,active}`.
+3. Legacy Parakeet v2 model directory (`models/transcription/parakeet/0bbb45a3...`) + legacy CUDA 12 Parakeet runtime generation (`runtimes/parakeet/parakeet-onnx-linux-cuda-v1/aba035b1...`).
+4. Legacy CUDA 12 Summaries & Chat runtime (`runtimes/llama-cpp/llama-cpp-b13023-linux-x64-cuda-12.8`) + Linux managed CUDA 12 tree (`ai-addons/cuda/{python,wheelhouse,wheel-stage-h9,python.staging-h9,python.tombstone-h9}`).
+
+- **Phase 1 (packaged `dist/linux-unpacked/avanevis` launch with legacy CUDA 12 Summaries runtime present):** **PASS** (clean quit `exit=0`).
+  - `listMeetings()` returned the historical Whisper recording intact with `speakerNames: { "Speaker 1": "Alice Legacy", "Speaker 2": "Bob Legacy" }`; audio and transcript SHA-256 digests were byte-identical.
+  - `getAiAddonStatus({ checkDevice: true })` normalized Pyannote to `engine: "speakrs"`, `status: "notConfigured"`; all `5` orphaned Pyannote paths were removed automatically.
+  - `getTranscriptionEngineStatus({ engine: 'parakeet' })` reported `legacyV2Installed: true`.
+  - Shared HF Whisper cache (`models--Systran--faster-whisper-small`) remained untouched; orphaned `ai-addons/cuda/windows` entries were removed (`Retired Whisper cleanup`, `0` errors).
+  - `Retired Linux CUDA cleanup` removed `wheelhouse`, `wheel-stage-h9`, `python.staging-h9`, and `python.tombstone-h9`, while **preserving** `ai-addons/cuda/python/` (`keptManagedRuntimeForLegacySummaries: true`).
+- **Phase 2 (after removing `llama-cpp-b13023-linux-x64-cuda-12.8` to simulate Repair, then relaunching):** **PASS** (clean quit `exit=0`).
+  - `Retired Linux CUDA cleanup` removed `ai-addons/cuda/python/` (`keptManagedRuntimeForLegacySummaries: false`) and the empty `ai-addons/cuda/` jail.
+  - Historical recording metadata, speaker names, audio SHA-256, and transcript SHA-256 remained byte-identical.
+
+### 3. Packaged Parakeet v3 CPU `int8` Smoke & Pipeline Check
+
+- **Setup:** In a clean disk-backed disposable profile, `setupTranscriptionEngine({ engine: 'parakeet', adapterId: 'parakeet-onnx-linux-cpu-v1', consentAccepted: true })` downloaded model + VAD weights only (reusing bundled `runtimes/parakeet-base`) and reached `status: "ready"`, `device: "cpu"` in `11.73 s`.
+- **`14.22 s` English fixture (`tests/fixtures/speakrs-two-speaker-16k.wav`):** completed in `2.52 s` E2E (`RTF 0.177`, `engine: "parakeet"`, `device: "cpu"`, `computeType: "int8"`, `language: "en"`, `detectedLanguage: "en"`, `languageSource: "parakeet-v3-auto"`, `5` caption cues, audio SHA-256 unchanged). WER against the `47`-word reference in `generate_speakrs_fixture.ps1`: **`4.26%`** (`2/47` edits: `"Zyra"` / `"Zira"`, `"10"` / `"ten"`), with `0` glued word-boundary tokens (`"starts at 10,"` spaced cleanly).
+- **`300 s` (`5m`) looped fixture:** completed in `14.42 s` E2E (`RTF 0.0481`, `20.81x` real-time, `109` caption cues, `detectedLanguage: "en"`, `0` glued word-boundary tokens across chunk joins). Clean quit `exit=0`.
+- **Coverage disclosure:** `tests/` contains only the synthetic English fixture `speakrs-two-speaker-16k.wav`; no local real human-speech meeting clip with reference transcript and no non-English European audio fixtures exist on disk. Real human-speech WER and Linux non-English auto-detection remain open.
+
+### 4. Performance Baseline Rerun & Electron 46 Pin Status
+
+- **Cold start (`--suite cold-start`, `3` trials on `dist/linux-unpacked`):** `renderer_interactive_ms` median **`356.6 ms`** `[352.0–361.7]`, `app_init_complete_ms` **`357.5 ms`**, `first_contentful_paint_ms` **`510.9 ms`**, idle tree `VmRSS` **`948.3 MiB`** (`7` procs). Full table in [V0_5_PERFORMANCE_BASELINE.md](V0_5_PERFORMANCE_BASELINE.md) §12.
+- **Electron 46 pin check (`2026-12-11`):** `npm view electron dist-tags` confirmed `electron@46.0.0` stable is **not yet published** (`latest: 45.7.0`, `beta: 46.0.0-beta.3`); repository remains pinned to `46.0.0-beta.2`. Final Electron 46 pin gate stays open until `46.0.0` stable ships or the maintainer signs off on `46.0.0-beta.x`.
 
 ## Remaining Open Gates (`v0.5.0`)
 
@@ -554,9 +599,6 @@ All smokes ran against `dist/mac-arm64/AvaNevis.app` in disposable `/tmp/avanevi
   - **Idle network capture (`H-16`):** at least 5 minutes idle in a disposable profile on the NSIS build and the MSIX; expect only the GitHub update check on the direct build, nothing on the MSIX, and nothing to `redirector.gvt1.com`.
   - Signed MSIX sideload + launch + clean uninstall; clean Windows 11 non-GPU VM end-to-end audit (including first-run Store Parakeet CPU `int8` model consent/download, audio import, network/filesystem monitoring); Windows host with CUDA 13 Toolkit + cuDNN 9 verifying Store Parakeet GPU (since H-5) and CUDA 13.5 Summaries & Chat (since H-6); Partner Center identity/submission (`MS-1`–`MS-3`, `MS-7`–`MS-8`) and WACK; Windows Authenticode signing, physical-device mic quality, and Windows 10 check.
 - **Linux:**
-  - **Parakeet v3 hardware smoke (`L-5`, 2026-12-10):** done for CUDA 12 `fp32` (requalified on CUDA 13 in H-5) and CPU `int8` on English, `.captions.json`, legacy v2 cleanup, fail-closed/Repair/Remove, switching and cancellation (see the Linux Parakeet v3 section). **Still open:** non-English European fixtures and Linux auto-detection (no local non-English audio), and packaged confirmation of the History guidance and cancel fixes (verified in a dev run; the next build carries them).
+  - **H-9 full installers, composite `v0.4.1 → v0.5.0` upgrade, Parakeet v3 CPU `int8` smoke & cold-start baseline (`2026-12-11`):** done on CachyOS x86_64 (`48ec4d4`; see the Linux `H-9` section above). **Still open:** non-English European fixtures and Linux auto-detection (no local non-English audio), real human-speech English meeting clip WER check (only synthetic `speakrs-two-speaker-16k.wav` is in `tests/`), fail-closed Speakrs check on a pre-Turing GPU or driver `< 525.60.13` (unit-tested only), and AUR (`avanevis-bin`) / Flathub (`com.avanevis.AvaNevis`).
   - **Closed `L-4` finding (`L-4b`, 2026-12-10):** the slow transcript display after CPU E2E runs (`25–33 s` from queue `ready` to transcript visible in `3` of `6` trials) was a benchmark artifact. While the window was hidden, Chromium throttled the harness's `setTimeout` wait loop; the app ran its own history refresh within `13 ms` of `ready`. It was reproduced with a hidden benchmark window (`47.8 s`, plus `0.3–0.9 s`), was absent with the window visible (`8/8` about `100 ms`), and was gone after the event-driven harness fix (`4/4` hidden trials `95–100 ms`). No app change and no release blocker. See [V0_5_PERFORMANCE_BASELINE.md](V0_5_PERFORMANCE_BASELINE.md) §11.4.
-  - Linux `L-4` integration checkpoint (packages, all-format bytecode, AppImage `safeStorage`, launch smoke, perf rerun) is done (section 6 of the Linux qualification).
-  - **Driver-only Speaker ID (`H-7`, 2026-12-11):** RTX 4070 packaged run done (see the H-7 section). **Still open:** fail-closed check on a pre-Turing GPU or a driver older than `525.60.13`, and a hardware run of the legacy CUDA 12 Summaries keep path (both unit-tested only).
-  - AUR (`avanevis-bin`) and Flathub (`com.avanevis.AvaNevis`).
-- **Cross-platform & macOS:** macOS idle network capture (`H-16` method, at least 5 minutes; expect only the update check), and confirm spellcheck is off there too (no spelling underlines in a text field). Repeat the Linux idle capture on the final Electron 46 pin. Pin and verify Electron 46 (stable preferred, or latest published 46 beta/alpha approved for the release cut). On `46.0.0-beta.2`, Linux dev and packaged-AppImage `safeStorage` (`v11`) and the full regression suite are done (L-1, L-4); repeat both on the final pin; macOS 15 host check, interactive TCC mic-level meter & browser-speech transcript acceptance, clean-Mac interactive Gatekeeper launch & Squirrel.Mac `in-app` update smoke on the final `v0.5.0` notarized DMG, and MAS App Sandbox prototype (`MAC-3`); `avanevis.com` sync on release.
+- **Cross-platform & macOS:** macOS idle network capture (`H-16` method, at least 5 minutes; expect only the update check), and confirm spellcheck is off there too (no spelling underlines in a text field). Hosted `build-release.yml` macOS Developer ID signing & Apple notarization dry-run covering bundled `runtimes/parakeet-base`. Final **Electron 46 pin gate** (`2026-12-11`: `npm view electron dist-tags` confirmed `46.0.0` stable is not yet published — `latest: 45.7.0`, `beta: 46.0.0-beta.3`; repo remains on `46.0.0-beta.2`; keep open until `46.0.0` stable ships or maintainer sign-off on `beta.x`, then repeat Linux `safeStorage` `v11` + idle capture if bumped). macOS 15 host check, interactive TCC mic-level meter & browser-speech transcript acceptance, clean-Mac interactive Gatekeeper launch & Squirrel.Mac `in-app` update smoke on the final `v0.5.0` notarized DMG, and MAS App Sandbox prototype (`MAC-3`); `avanevis.com` sync on release.

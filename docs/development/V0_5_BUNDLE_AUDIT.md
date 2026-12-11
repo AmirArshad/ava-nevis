@@ -251,6 +251,22 @@ H-6 makes the pinned `llama.cpp b13023` CUDA 13.5 runtime the default on Windows
 | Windows extracted runtime (pinned `expandedBytes`, not installed on hardware) | `1,451,482,909` | `847,978,093` | `−603,504,816` | `−41.58%` |
 | Windows Store MSIX trimmed `llama.cpp` (`27` files, Decision `S1-A`, §2) | `863,480,093` *(uncomp)* / `378,895,180` *(ZIP L6)* | `279,247,645` *(uncomp)* / `229,904,160` *(ZIP L6)* | `−584,232,448` *(uncomp)* / `−148,991,020` *(ZIP L6)* | `−67.66%` *(uncomp)* / `−39.32%` *(ZIP L6)* |
 
+#### K. Full Linux Installers Post-`H-3`/`H-14` (`H-9`, 2026-12-11)
+
+One `npm run build:linux` on `release/0.5.0` at `48ec4d4` (Electron `46.0.0-beta.2`, python-build-standalone `3.13.18+20261208`, `L-2`/`L-2b` trims & unchecked-hash bytecode, `H-1` bundled Parakeet base runtime, `H-3` Whisper removal, `H-4`–`H-8`, `H-12`–`H-14`, `H-16`). Exact bytes measured from `dist/`; tree sizes are apparent sizes (files plus symlink lengths). `npm run verify:linux:packaged -- --unpacked --appimage --pacman --deb`, `node scripts/verify-speakrs-packaging.js --packaged` & `--check-product-modes`, and non-FUSE2 `AppImage --appimage-help` all exited `0`.
+
+| Artifact | `L-4` (`f25d831`, with Whisper) (B) | `H-9` (`48ec4d4`, Parakeet-only) (B) | Delta vs `L-4` | Delta vs `2026-12-07` (§1.1) | `H-9` SHA-256 |
+|---|---:|---:|---:|---:|---|
+| `dist/AvaNevis-Setup-0.4.1.AppImage` | `334,617,418` | **`267,882,779`** (`255.47 MiB`) | `−66,734,639` (`−19.94%`) | `−125,292,931` (`−31.87%`) | `e941fd73b828fabf364b9d52f7e9219ecd775bd9f9f77a1f981f523d7e26855f` |
+| `dist/AvaNevis-Setup-0.4.1.pkg.tar.zst` | `306,928,914` | **`247,316,445`** (`235.86 MiB`) | `−59,612,469` (`−19.42%`) | `−107,908,546` (`−30.38%`) | `e6121f52b79b4d2decd2b08db3d907530abfd916d435a44311cbca967ae26eab` |
+| `dist/AvaNevis-Setup-0.4.1.deb` | `253,017,140` | **`202,973,060`** (`193.57 MiB`) | `−50,044,080` (`−19.78%`) | `−89,321,516` (`−30.56%`) | `97462fbe53b57c30383e05c8b8bb69f303870c2aed5c2c1c3c3f9ac4c4fb3267` |
+| `dist/latest-linux.yml` | `698` | `698` | `0` | `0` | `cf111bd535c02d66424d8494a96218934a801094870f73ae27da4010c54ae6b5` |
+| `dist/linux-unpacked/` | `948,067,329` | **`714,477,448`** (`681.38 MiB`; `4,038` files, `3` symlinks, `432` dirs) | `−233,589,881` (`−24.64%`) | `−440,995,169` (`−38.17%`) | — |
+| `dist/linux-unpacked/resources/python/` | `504,487,462` | **`264,039,508`** (`251.81 MiB`; `3,844` files, `3` symlinks, `405` dirs) | `−240,447,954` (`−47.66%`) | `−448,011,476` (`−62.92%`) | — |
+| `dist/linux-unpacked/resources/runtimes/` | `0` *(absent)* | **`7,014,532`** (`6.69 MiB`; `59` files, Parakeet CPU base) | `+7,014,532` | `+7,014,532` | — |
+| `dist/linux-unpacked/resources/app.asar` | `9,980,399` *(§1.2 B)* | **`10,241,715`** (`9.77 MiB`) | — | `+261,316` | — |
+| `dist/linux-unpacked/resources/bin/speakrs-cli` | `89,758,568` *(§1.2 B)* | **`89,758,408`** (`85.60 MiB`) | — | `−160` | `9de7e140db9caa33e109e4d794b2f75151da86a4151678a3fcaeea69718980be` |
+
 ---
 
 ### 1.3 Windows Direct NSIS & Store MSIX Staging
