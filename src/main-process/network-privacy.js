@@ -18,10 +18,10 @@
  * dictionary load reaches the network. The handler must stay synchronous:
  * clearing the list 50 ms later already lets the request out.
  *
- * macOS uses the system spellchecker and downloads nothing, so spellcheck
- * stays on there: the list and download-URL calls are no-ops on macOS, and
- * `setSpellCheckerEnabled(false)` and `spellcheck: false` are applied on
- * Windows and Linux only.
+ * macOS uses the system spellchecker and downloads nothing, so the list and
+ * download-URL calls are no-ops there. `setSpellCheckerEnabled(false)` and
+ * `spellcheck: false` still apply on macOS: spelling underlines are off on
+ * every platform.
  *
  * Chromium's --disable-background-networking, --disable-component-update,
  * --disable-domain-reliability and --no-pings are not compiled into Electron
@@ -32,12 +32,6 @@
 // does not load file: URLs, so a dictionary load that still starts fails
 // locally instead of contacting the default Google host.
 const SPELLCHECK_DICTIONARY_DOWNLOAD_URL = 'file:///avanevis-spellcheck-dictionaries-disabled/';
-
-// Electron checks spelling with the operating system's own spellchecker here,
-// which needs no dictionary download.
-function usesSystemSpellchecker(platform) {
-  return platform === 'darwin';
-}
 
 function callSessionMethod(session, name, args, failures) {
   if (!session || typeof session[name] !== 'function') {
@@ -55,15 +49,12 @@ function callSessionMethod(session, name, args, failures) {
 /**
  * Stop one session from loading or downloading spellcheck dictionaries.
  * Must run synchronously inside the `session-created` listener.
- * On macOS the system spellchecker is left enabled.
  */
-function applySessionSpellcheckPolicy(session, { logger = console, platform = process.platform } = {}) {
+function disableSessionSpellcheck(session, { logger = console } = {}) {
   const failures = [];
   // First: this is the call that cancels the pending dictionary load.
   const languagesCleared = callSessionMethod(session, 'setSpellCheckerLanguages', [[]], failures);
-  const spellcheckDisabled = usesSystemSpellchecker(platform)
-    ? false
-    : callSessionMethod(session, 'setSpellCheckerEnabled', [false], failures);
+  const spellcheckDisabled = callSessionMethod(session, 'setSpellCheckerEnabled', [false], failures);
   const downloadUrlNeutralized = callSessionMethod(
     session,
     'setSpellCheckerDictionaryDownloadURL',
@@ -80,22 +71,21 @@ function applySessionSpellcheckPolicy(session, { logger = console, platform = pr
  * Apply the spellcheck policy to every session the app ever creates.
  * Call before `app.whenReady()` so the default session is covered too.
  */
-function installSessionNetworkPrivacy(app, { logger = console, platform = process.platform } = {}) {
+function installSessionNetworkPrivacy(app, { logger = console } = {}) {
   if (!app || typeof app.on !== 'function') {
     return false;
   }
   app.on('session-created', (session) => {
-    applySessionSpellcheckPolicy(session, { logger, platform });
+    disableSessionSpellcheck(session, { logger });
   });
   return true;
 }
 
 /**
- * webPreferences for the main window. The renderer is sandboxed and isolated.
- * Its spellchecker is off on Windows and Linux so it never asks the session
- * for dictionaries. macOS keeps it on: the system spellchecker needs no download.
+ * webPreferences for the main window. The renderer is sandboxed and isolated,
+ * and its spellchecker stays off so it never asks the session for dictionaries.
  */
-function buildMainWindowWebPreferences({ preloadPath, platform = process.platform } = {}) {
+function buildMainWindowWebPreferences({ preloadPath } = {}) {
   if (typeof preloadPath !== 'string' || !preloadPath) {
     throw new TypeError('buildMainWindowWebPreferences requires a preloadPath.');
   }
@@ -103,7 +93,7 @@ function buildMainWindowWebPreferences({ preloadPath, platform = process.platfor
     nodeIntegration: false,
     contextIsolation: true,
     sandbox: true,
-    spellcheck: usesSystemSpellchecker(platform),
+    spellcheck: false,
     preload: preloadPath,
   };
 }
@@ -111,6 +101,6 @@ function buildMainWindowWebPreferences({ preloadPath, platform = process.platfor
 module.exports = {
   SPELLCHECK_DICTIONARY_DOWNLOAD_URL,
   buildMainWindowWebPreferences,
-  applySessionSpellcheckPolicy,
+  disableSessionSpellcheck,
   installSessionNetworkPrivacy,
 };

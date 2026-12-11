@@ -6,7 +6,7 @@ Use this checklist when validating speaker identification or local summaries on 
 
 - [ ] Confirm no network activity occurs during transcription, diarization, or summary generation.
 - [ ] Confirm network activity occurs only when the user explicitly starts summary model/runtime setup, Whisper model setup, CUDA setup, or update checks.
-- [ ] Idle packaged app in a disposable profile for at least 5 minutes with connection capture: the only outbound connection is the update check to GitHub (none in Store builds), and nothing goes to `redirector.gvt1.com` or another Google host (`H-16`). Linux x86_64 done 2026-12-11 (`V0_5_QUALIFICATION.md`); Windows and macOS are `H-9` host gates. On macOS also confirm a misspelled word is underlined in a text field (the system spellchecker stays on there).
+- [ ] Idle packaged app in a disposable profile for at least 5 minutes with connection capture: the only outbound connection is the update check to GitHub (none in Store builds), and nothing goes to `redirector.gvt1.com` or another Google host (`H-16`). Linux x86_64 done 2026-12-11 (`V0_5_QUALIFICATION.md`); Windows and macOS are `H-9` host gates. On macOS also confirm spellcheck is off (no spelling underlines in a text field).
 - [ ] Confirm Speakrs pinned model-file downloads occur only when the user explicitly starts **Speakrs** setup.
 - [ ] Confirm no Hugging Face token is requested, stored, or logged by Speakrs or Summaries & Chat.
 - [ ] Confirm bearer tokens, legacy `Authorization: token ...`, `token=` / `access_token=` / `api_key=` values, `X-Api-Key`, and URL credentials are redacted from setup/runtime errors.
