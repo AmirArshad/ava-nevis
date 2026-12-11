@@ -100,9 +100,10 @@ async function prepareSummaryCancellation() {
   };
 }
 
-function buttonCenter(id) {
+async function buttonCenter(id) {
   const button = document.getElementById(id);
   button.scrollIntoView({ block: 'center', inline: 'nearest' });
+  await settle();
   const rect = button.getBoundingClientRect();
   return {
     x: Math.round(rect.left + (rect.width / 2)),
@@ -341,6 +342,8 @@ app.whenReady().then(async () => {
     paintWhenInitiallyHidden: true,
     webPreferences: {
       backgroundThrottling: false,
+      // CDP supplies pointer input without sharing the desktop cursor.
+      offscreen: true,
       contextIsolation: false,
       preload: path.join(__dirname, 'history-detail-renderer-preload.js'),
     },
@@ -351,7 +354,6 @@ app.whenReady().then(async () => {
       if (details.level === 'error') process.stderr.write(`Renderer error: ${details.message}\n`);
     });
     await win.loadFile(indexHtml);
-    win.showInactive();
     const dbg = win.webContents.debugger;
     dbg.attach('1.3');
     const setViewport = (width, height) => dbg.sendCommand('Emulation.setDeviceMetricsOverride', {
