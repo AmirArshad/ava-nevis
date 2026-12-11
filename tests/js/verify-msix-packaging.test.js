@@ -646,7 +646,7 @@ test('verifyMsixArchive enforces case-insensitive runtime matching, ggml-cuda.dl
   }
 });
 
-test('Store staging, unpacked, and archive verification require supported unambiguous CUDA imports', () => {
+test('Store staging, unpacked, and archive verification require unambiguous CUDA 13 imports and reject a CUDA 12 build', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-cuda-linkage-'));
   try {
     const entries = createCleanMsixEntries(path.join(root, 'fixture'));
@@ -656,9 +656,13 @@ test('Store staging, unpacked, and archive verification require supported unambi
     const entryName = 'app/resources/runtimes/llama-cpp/ggml-cuda.dll';
     const malformed = makeStoreLlamaPe();
     malformed.writeUInt32LE(20, 0x98 + 112 + 8 + 4);
+    // Decision S1-A: only the CUDA 13 build may ship in the Store MSIX; a
+    // CUDA 12 ggml-cuda variant is rejected at staging, unpacked and archive checks.
     const cases = [
-      ['cuda12', makeStoreLlamaPe(), 12],
+      ['cuda13', makeStoreLlamaPe(), 13],
       ['cuda13-delay', makeStoreLlamaPe({ imports: [], delays: ['cudart64_13.dll'] }), 13],
+      ['cuda12', makeStoreLlamaPe({ imports: ['cublas64_12.dll'] }), null],
+      ['cuda12-delay', makeStoreLlamaPe({ imports: [], delays: ['cudart64_12.dll'] }), null],
       ['missing', makeStoreLlamaPe({ imports: ['kernel32.dll'] }), null],
       ['unknown', makeStoreLlamaPe({ imports: ['cublas64_14.dll'] }), null],
       ['mixed', makeStoreLlamaPe({ imports: ['cublas64_12.dll'], delays: ['cudart64_13.dll'] }), null],
@@ -709,11 +713,11 @@ test('Store CUDA linkage verification accepts the extract runtime layout', () =>
       }
     }
     const stageRoot = fs.mkdtempSync(path.join(root, 'stage-'));
-    assert.equal(stageStoreRuntimes({ stagingRoot: stageRoot, llamaCppSourceDir: source, parakeetSourceDir: path.join(root, 'fixture', 'src-parakeet') }).llamaCudaMajor, 12);
-    assert.equal(verifyUnpackedStoreDir(unpacked).llamaCudaMajor, 12);
+    assert.equal(stageStoreRuntimes({ stagingRoot: stageRoot, llamaCppSourceDir: source, parakeetSourceDir: path.join(root, 'fixture', 'src-parakeet') }).llamaCudaMajor, 13);
+    assert.equal(verifyUnpackedStoreDir(unpacked).llamaCudaMajor, 13);
     const archive = path.join(root, 'extract.msix');
     writeMsixFromEntries(archive, entries);
-    assert.equal(verifyMsixArchive(archive).runtimes.llamaCudaMajor, 12);
+    assert.equal(verifyMsixArchive(archive).runtimes.llamaCudaMajor, 13);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

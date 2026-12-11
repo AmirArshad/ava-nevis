@@ -15,6 +15,9 @@ const {
 const { resolveLlamaServerBinary } = require('../src/main/history-qa-service');
 const { verifyRegularNonSymlinkFile } = require('../src/main-process/system-cuda-detector');
 const { readStoreLlamaCudaMajor } = require('../src/main-process/store-llama-cuda');
+
+// Decision S1-A: the Store MSIX bundles only the CUDA 13.5 llama.cpp build.
+const STORE_LLAMA_CUDA_MAJOR = 13;
 const {
   findStoreParakeetTrimViolations,
   trimStoreParakeetRuntime,
@@ -821,7 +824,11 @@ function verifyStagedLlamaCppRuntimeDir(llamaCppDir, { fsModule = fs } = {}) {
   const backend = verifyRegularNonSymlinkFile(backendPath, { fsModule, containingDir: server.workingDir });
   const cudaMajor = backend.ok ? readStoreLlamaCudaMajor(backend.path, fsModule) : null;
   if (!cudaMajor) {
-    throw createError('MSIX_LLAMA_RUNTIME_INVALID', 'Store ggml-cuda.dll must have valid, unambiguous CUDA 12 or 13 imports.');
+    throw createError('MSIX_LLAMA_RUNTIME_INVALID', 'Store ggml-cuda.dll must have valid, unambiguous CUDA 13 imports.');
+  }
+  // Decision S1-A: the Store bundles the CUDA 13.5 llama.cpp build only.
+  if (cudaMajor !== STORE_LLAMA_CUDA_MAJOR) {
+    throw createError('MSIX_LLAMA_RUNTIME_INVALID', `Store ggml-cuda.dll must be the CUDA ${STORE_LLAMA_CUDA_MAJOR} build; found CUDA ${cudaMajor} imports.`);
   }
   return { executablePath, serverExecutablePath, cudaMajor };
 }

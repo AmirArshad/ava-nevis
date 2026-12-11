@@ -802,7 +802,11 @@ function verifyMsixBundledRuntimesFromZip(entriesByPath) {
 
   const llamaCudaMajor = readStoreLlamaCudaMajorBuffer(llamaLowerMap.get(matchedPair[2])[1].getData());
   if (!llamaCudaMajor) {
-    throw createError('MSIX_LLAMA_RUNTIME_INVALID', 'MSIX ggml-cuda.dll must have valid, unambiguous CUDA 12 or 13 imports.');
+    throw createError('MSIX_LLAMA_RUNTIME_INVALID', 'MSIX ggml-cuda.dll must have valid, unambiguous CUDA 13 imports.');
+  }
+  // Decision S1-A: the Store bundles the CUDA 13.5 llama.cpp build only.
+  if (llamaCudaMajor !== 13) {
+    throw createError('MSIX_LLAMA_RUNTIME_INVALID', `MSIX ggml-cuda.dll must be the CUDA 13 build; found CUDA ${llamaCudaMajor} imports.`);
   }
 
   const forbiddenParakeetBasePrefix = 'app/resources/runtimes/parakeet-base/';

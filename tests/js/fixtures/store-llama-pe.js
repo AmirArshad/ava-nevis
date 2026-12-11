@@ -1,7 +1,7 @@
 'use strict';
 
 // Small PE32+ image with real import/delay descriptors and file-backed names.
-function makeStoreLlamaPe({ imports = ['cublas64_12.dll'], delays = [] } = {}) {
+function makeStoreLlamaPe({ imports = ['cublas64_13.dll'], delays = [] } = {}) {
   const bytes = Buffer.alloc(0x800);
   bytes.write('MZ');
   bytes.writeUInt32LE(0x80, 0x3c);
