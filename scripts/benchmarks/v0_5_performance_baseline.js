@@ -8,34 +8,62 @@
  *   1. Deterministic 5m and 15m 16 kHz mono PCM S16LE speech fixtures (outside git)
  *   2. Metric 1: Packaged Electron cold start + idle process-tree RSS (3 trials)
  *   3. Metric 2: End-to-end time-to-first-transcript via live Electron IPC over CDP
- *                (rewritten for Parakeet in H-9)
+ *                with Parakeet v3
  *
  * Pure helpers are exported for focused unit tests in
  * tests/js/v0-5-performance-baseline.test.js.
  */
 
 const crypto = require('node:crypto');
-const { execFile, execFileSync, spawn } = require('node:child_process');
+const { execFile, execFileSync, spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
-const IS_DARWIN = process.platform === 'darwin';
-const DEFAULT_APP_PATH = IS_DARWIN
-  ? path.join(REPO_ROOT, 'dist', 'mac-arm64', 'AvaNevis.app', 'Contents', 'MacOS', 'AvaNevis')
-  : path.join(REPO_ROOT, 'dist', 'linux-unpacked', 'avanevis');
-const DEFAULT_PYTHON_EXE = IS_DARWIN
-  ? path.join(REPO_ROOT, 'dist', 'mac-arm64', 'AvaNevis.app', 'Contents', 'Resources', 'python', 'bin', 'python3')
-  : path.join(REPO_ROOT, 'dist', 'linux-unpacked', 'resources', 'python', 'bin', 'python3');
-const DEFAULT_BACKEND_DIR = IS_DARWIN
-  ? path.join(REPO_ROOT, 'dist', 'mac-arm64', 'AvaNevis.app', 'Contents', 'Resources', 'backend')
-  : path.join(REPO_ROOT, 'dist', 'linux-unpacked', 'resources', 'backend');
-const DEFAULT_PACKAGED_FFMPEG = IS_DARWIN
-  ? path.join(REPO_ROOT, 'dist', 'mac-arm64', 'AvaNevis.app', 'Contents', 'Resources', 'ffmpeg', 'ffmpeg')
-  : path.join(REPO_ROOT, 'dist', 'linux-unpacked', 'resources', 'ffmpeg', 'ffmpeg');
-const DEFAULT_BUILD_FFMPEG = path.join(REPO_ROOT, 'build', 'resources', 'ffmpeg', 'ffmpeg');
+const { resolvePythonRuntimeLayout } = require('../../src/main/python-runtime');
+const { listSupportedTargets, PARAKEET_MODEL_ID } = require('../../src/main/transcription-engine-catalog');
+
+function resolvePackagedPaths(platform, repoRoot, appPath) {
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  const layout = resolvePythonRuntimeLayout(platform);
+  const dist = paths.join(repoRoot, 'dist');
+  const defaultApp = {
+    darwin: paths.join(dist, 'mac-arm64', 'AvaNevis.app', 'Contents', 'MacOS', 'AvaNevis'),
+    linux: paths.join(dist, 'linux-unpacked', 'avanevis'),
+    win32: paths.join(dist, 'win-unpacked', 'AvaNevis.exe'),
+  }[platform];
+  const executable = appPath || defaultApp;
+  const executableDir = paths.dirname(executable);
+  const resources = platform === 'darwin'
+    ? paths.join(executableDir, '..', 'Resources')
+    : paths.join(executableDir, 'resources');
+  return {
+    appPath: executable,
+    pythonExe: paths.join(resources, ...layout.packagedPythonSegments),
+    backendDir: paths.join(resources, 'backend'),
+    packagedFfmpeg: paths.join(resources, ...layout.packagedFfmpegSegments),
+    buildFfmpeg: paths.join(repoRoot, 'build', 'resources', ...layout.packagedFfmpegSegments),
+  };
+}
+
+function resolveBenchmarkTargets(platform, arch, modes = null) {
+  const targets = listSupportedTargets()
+    .filter((target) => target.platform === platform && target.arch === arch)
+    .map(({ adapterId, device }) => ({
+      mode: device === 'metal' ? 'mps' : device,
+      selection: { engine: 'parakeet', adapterId, device, language: 'auto' },
+    }))
+    .sort((a, b) => a.mode.localeCompare(b.mode));
+  const selected = modes ? targets.filter(({ mode }) => modes.includes(mode)) : targets;
+  if (!selected.length || (modes && selected.length !== modes.length)) {
+    const supported = targets.map(({ mode }) => mode).join(', ') || 'none';
+    throw new Error(`Unsupported E2E modes on ${platform} ${arch} (supported: ${supported})`);
+  }
+  return selected;
+}
+
 const DEFAULT_SOURCE_WAV = path.join(REPO_ROOT, 'tests', 'fixtures', 'speakrs-two-speaker-16k.wav');
 const VALID_SUITES = new Set(['all', 'fixtures', 'cold-start', 'e2e']);
 const VALID_MODES = new Set(['cpu', 'cuda', 'mps']);
@@ -93,7 +121,7 @@ function resolveWithExistingParentRealpath(targetPath, fsModule = fs) {
 
 function isPathSameOrInside(parentPath, candidatePath) {
   const rel = path.relative(parentPath, candidatePath);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 /**
@@ -102,6 +130,7 @@ function isPathSameOrInside(parentPath, candidatePath) {
 function validateOutputDirOutsideRepo(outputDir, {
   repoRoot = REPO_ROOT,
   homeDir = os.homedir(),
+  env = process.env,
   fsModule = fs,
 } = {}) {
   const raw = String(outputDir || '').trim();
@@ -123,6 +152,12 @@ function validateOutputDirOutsideRepo(outputDir, {
     path.join(homeDir, '.cache', 'huggingface'),
     path.join(homeDir, 'Library', 'Application Support', 'AvaNevis'),
     path.join(homeDir, 'Library', 'Caches', 'avanevis'),
+    path.join(env.XDG_CONFIG_HOME || path.join(homeDir, '.config'), 'avanevis'),
+    path.join(env.XDG_CONFIG_HOME || path.join(homeDir, '.config'), 'AvaNevis'),
+    path.join(env.XDG_CACHE_HOME || path.join(homeDir, '.cache'), 'huggingface'),
+    path.join(env.APPDATA || path.join(homeDir, 'AppData', 'Roaming'), 'AvaNevis'),
+    path.join(env.LOCALAPPDATA || path.join(homeDir, 'AppData', 'Local'), 'AvaNevis'),
+    ...[env.HF_HOME, env.HF_HUB_CACHE, env.HUGGINGFACE_HUB_CACHE].filter(Boolean),
   ];
   for (const protectedRoot of protectedRoots) {
     const realProtected = resolveWithExistingParentRealpath(protectedRoot, fsModule);
@@ -203,12 +238,11 @@ function parseCliArgs(argv, defaults = {}) {
     trials: 3,
     suite: 'all',
     timeoutMs: 1200000,
-    appPath: defaults.appPath || DEFAULT_APP_PATH,
-    pythonExe: defaults.pythonExe || DEFAULT_PYTHON_EXE,
-    backendDir: defaults.backendDir || DEFAULT_BACKEND_DIR,
-    ffmpegPath: defaults.ffmpegPath || (fs.existsSync(DEFAULT_PACKAGED_FFMPEG) ? DEFAULT_PACKAGED_FFMPEG : DEFAULT_BUILD_FFMPEG),
+    appPath: defaults.appPath,
+    pythonExe: defaults.pythonExe,
+    backendDir: defaults.backendDir,
+    ffmpegPath: defaults.ffmpegPath,
     sourceWav: defaults.sourceWav || DEFAULT_SOURCE_WAV,
-    cudaWheelhouse: defaults.cudaWheelhouse || path.join(os.homedir(), '.config', 'avanevis', 'ai-addons', 'cuda', 'wheelhouse'),
     modes: null,
     keepTrials: false,
     help: false,
@@ -274,9 +308,6 @@ function parseCliArgs(argv, defaults = {}) {
       case '--source-wav':
         options.sourceWav = path.resolve(nextValue());
         break;
-      case '--cuda-wheelhouse':
-        options.cudaWheelhouse = path.resolve(nextValue());
-        break;
       case '--modes': {
         const values = nextValue().split(',').map((item) => item.trim()).filter(Boolean);
         if (values.length === 0 || values.some((item) => !VALID_MODES.has(item))) {
@@ -293,6 +324,11 @@ function parseCliArgs(argv, defaults = {}) {
   if (!options.help && !options.outputDir) {
     throw new Error('--output-dir is required');
   }
+  const packaged = resolvePackagedPaths(process.platform, REPO_ROOT, options.appPath);
+  options.appPath = packaged.appPath;
+  options.pythonExe ??= packaged.pythonExe;
+  options.backendDir ??= packaged.backendDir;
+  options.ffmpegPath ??= fs.existsSync(packaged.packagedFfmpeg) ? packaged.packagedFfmpeg : packaged.buildFfmpeg;
   return options;
 }
 
@@ -359,6 +395,9 @@ function generateDeterministicFixtures(outputDir, ffmpegPath, sourceWav) {
 
   const fixturesDir = path.join(outputDir, 'fixtures');
   fs.mkdirSync(fixturesDir, { recursive: true });
+  if (fs.lstatSync(fixturesDir).isSymbolicLink()) {
+    throw new Error('The benchmark fixtures directory must not be a symlink or junction.');
+  }
 
   const specs = [
     { id: '5m', fileName: 'speech-5m-16k-mono.wav', durationSeconds: 300 },
@@ -368,25 +407,33 @@ function generateDeterministicFixtures(outputDir, ffmpegPath, sourceWav) {
   const generated = {};
   for (const spec of specs) {
     const targetPath = path.join(fixturesDir, spec.fileName);
-    execFileSync(ffmpegPath, [
-      '-v', 'error',
-      '-y',
-      '-stream_loop', '-1',
-      '-i', sourceWav,
-      '-t', String(spec.durationSeconds),
-      '-ar', '16000',
-      '-ac', '1',
-      '-c:a', 'pcm_s16le',
-      targetPath,
-    ], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const temporaryDir = fs.mkdtempSync(path.join(fixturesDir, 'fixture-'));
+    const temporaryPath = path.join(temporaryDir, spec.fileName);
+    let meta;
+    try {
+      execFileSync(ffmpegPath, [
+        '-v', 'error',
+        '-y',
+        '-stream_loop', '-1',
+        '-i', sourceWav,
+        '-t', String(spec.durationSeconds),
+        '-ar', '16000',
+        '-ac', '1',
+        '-c:a', 'pcm_s16le',
+        temporaryPath,
+      ], { stdio: ['ignore', 'pipe', 'pipe'] });
 
-    const meta = inspectWavHeader(targetPath);
-    const expectedMs = spec.durationSeconds * 1000;
-    if (meta.sampleRate !== 16000 || meta.channels !== 1 || meta.bitsPerSample !== 16) {
-      throw new Error(`Unexpected WAV format for ${spec.fileName}: ${JSON.stringify(meta)}`);
-    }
-    if (Math.abs(meta.durationMs - expectedMs) > 1) {
-      throw new Error(`Unexpected WAV duration for ${spec.fileName}: ${meta.durationMs} ms != ${expectedMs} ms`);
+      meta = inspectWavHeader(temporaryPath);
+      const expectedMs = spec.durationSeconds * 1000;
+      if (meta.sampleRate !== 16000 || meta.channels !== 1 || meta.bitsPerSample !== 16) {
+        throw new Error(`Unexpected WAV format for ${spec.fileName}: ${JSON.stringify(meta)}`);
+      }
+      if (Math.abs(meta.durationMs - expectedMs) > 1) {
+        throw new Error(`Unexpected WAV duration for ${spec.fileName}: ${meta.durationMs} ms != ${expectedMs} ms`);
+      }
+      fs.renameSync(temporaryPath, targetPath);
+    } finally {
+      fs.rmSync(temporaryDir, { recursive: true, force: true });
     }
     generated[spec.id] = {
       id: spec.id,
@@ -403,64 +450,22 @@ function generateDeterministicFixtures(outputDir, ffmpegPath, sourceWav) {
   };
 }
 
-function chmodTreeReadOnly(rootPath) {
-  const stats = fs.lstatSync(rootPath);
-  if (stats.isSymbolicLink()) {
-    return;
-  }
-  if (stats.isDirectory()) {
-    for (const entry of fs.readdirSync(rootPath)) {
-      chmodTreeReadOnly(path.join(rootPath, entry));
-    }
-    fs.chmodSync(rootPath, 0o555);
-  } else if (stats.isFile()) {
-    fs.chmodSync(rootPath, 0o444);
-  }
-}
-
-function chmodTreeWritable(rootPath) {
-  if (!fs.existsSync(rootPath)) return;
-  const stats = fs.lstatSync(rootPath);
-  if (stats.isSymbolicLink()) return;
-  if (stats.isDirectory()) {
-    fs.chmodSync(rootPath, 0o755);
-    for (const entry of fs.readdirSync(rootPath)) {
-      chmodTreeWritable(path.join(rootPath, entry));
-    }
-  } else if (stats.isFile()) {
-    fs.chmodSync(rootPath, 0o644);
-  }
-}
-
-// The managed Linux CUDA 12 wheel install was retired in v0.5.0 (H-7). H-9
-// rewrites this harness for Parakeet; until then the CUDA 12 staging path fails clearly.
-async function stageVerifiedLinuxCuda12() {
-  throw new Error('Linux CUDA 12 staging was retired in v0.5.0 (H-7). Run this baseline with --modes cpu until H-9 rewrites the harness.');
-}
-
-function createIsolatedTrialWorkspace(baseDir, stagedHfModel = null, stagedMlxModel = null) {
-  fs.mkdirSync(baseDir, { recursive: true });
+function createIsolatedTrialWorkspace(outputDir, label) {
+  const baseDir = fs.mkdtempSync(path.join(outputDir, `${label}-`));
   const userDataDir = path.join(baseDir, 'userData');
   const trialHome = path.join(baseDir, 'home');
   const hfHome = path.join(trialHome, '.cache', 'huggingface');
   const hfHubDir = path.join(hfHome, 'hub');
-  const locksDir = path.join(hfHome, '.locks');
   const xdgConfig = path.join(baseDir, 'xdg-config');
   const xdgCache = path.join(baseDir, 'xdg-cache');
   const xdgData = path.join(baseDir, 'xdg-data');
   const xdgState = path.join(baseDir, 'xdg-state');
-
-  for (const dir of [userDataDir, path.join(userDataDir, 'recordings'), hfHubDir, locksDir, xdgConfig, xdgCache, xdgData, xdgState]) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  if (stagedHfModel && stagedHfModel.modelDest && stagedHfModel.modelFolderName) {
-    fs.symlinkSync(stagedHfModel.modelDest, path.join(hfHubDir, stagedHfModel.modelFolderName), 'dir');
-  }
-  if (stagedMlxModel && stagedMlxModel.modelDest && stagedMlxModel.modelFolderName) {
-    const mlxModelsDir = path.join(trialHome, 'Library', 'Caches', 'avanevis', 'mlx_models');
-    fs.mkdirSync(mlxModelsDir, { recursive: true });
-    fs.symlinkSync(stagedMlxModel.modelDest, path.join(mlxModelsDir, stagedMlxModel.modelFolderName), 'dir');
-  }
+  const appData = path.join(trialHome, 'AppData', 'Roaming');
+  const localAppData = path.join(trialHome, 'AppData', 'Local');
+  const tempDir = path.join(baseDir, 'temp');
+  const dirs = [path.join(userDataDir, 'recordings'), hfHubDir, xdgConfig, xdgCache,
+    xdgData, xdgState, appData, localAppData, tempDir];
+  for (const dir of dirs) fs.mkdirSync(dir, { recursive: true });
 
   return {
     baseDir,
@@ -472,6 +477,9 @@ function createIsolatedTrialWorkspace(baseDir, stagedHfModel = null, stagedMlxMo
     xdgCache,
     xdgData,
     xdgState,
+    appData,
+    localAppData,
+    tempDir,
   };
 }
 
@@ -479,6 +487,7 @@ function buildIsolatedElectronEnv(workspace, realHome = os.homedir()) {
   const env = {
     PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
     HOME: workspace.trialHome,
+    TMPDIR: workspace.tempDir,
     XDG_CONFIG_HOME: workspace.xdgConfig,
     XDG_CACHE_HOME: workspace.xdgCache,
     XDG_DATA_HOME: workspace.xdgData,
@@ -490,8 +499,6 @@ function buildIsolatedElectronEnv(workspace, realHome = os.homedir()) {
     TRANSFORMERS_OFFLINE: '1',
     HF_HUB_VERBOSITY: 'error',
     HF_HUB_DISABLE_XET: '1',
-    AVANEVIS_TRANSCRIPTION_LOCAL_FILES_ONLY: '1',
-    AVANEVIS_TRANSCRIPTION_HF_CACHE_DIR: workspace.hfHubDir,
     HF_HUB_CACHE: workspace.hfHubDir,
     HF_HOME: workspace.hfHome,
     ORT_DISABLE_TELEMETRY: '1',
@@ -523,6 +530,18 @@ function buildIsolatedElectronEnv(workspace, realHome = os.homedir()) {
     }
   }
 
+  if (process.platform === 'win32') {
+    env.USERPROFILE = workspace.trialHome;
+    env.APPDATA = workspace.appData;
+    env.LOCALAPPDATA = workspace.localAppData;
+    env.TEMP = workspace.tempDir;
+    env.TMP = workspace.tempDir;
+    for (const key of ['SystemRoot', 'SystemDrive', 'WINDIR', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432']) {
+      if (process.env[key]) env[key] = process.env[key];
+    }
+    return env;
+  }
+
   const xauth = process.env.XAUTHORITY || path.join(realHome, '.Xauthority');
   if (fs.existsSync(xauth)) {
     env.XAUTHORITY = xauth;
@@ -530,40 +549,75 @@ function buildIsolatedElectronEnv(workspace, realHome = os.homedir()) {
   return env;
 }
 
-function classifyProcRole(pid, rootPid, cmdline) {
+function classifyProcRole(pid, rootPid, cmdline, name = '') {
   if (pid === rootPid) return 'main';
   if (/--type=renderer\b/.test(cmdline)) return 'renderer';
   if (/--type=gpu-process\b/.test(cmdline)) return 'gpu';
   if (/--type=utility\b/.test(cmdline)) return 'utility';
   if (/--type=zygote\b/.test(cmdline)) return 'zygote';
-  if (/(?:^|\/)python(?:\d+(?:\.\d+)*)?(?:\s|$)/.test(cmdline)) return 'python';
-  return 'other';
+  const python = name
+    ? /^python(?:\d+(?:\.\d+)*)?(?:\.exe)?$/i.test(name)
+    : /(?:^|[\\/])python(?:\d+(?:\.\d+)*)?(?:\.exe)?(?=["\s]|$)/i.test(cmdline);
+  return python ? 'python' : 'other';
 }
 
 function parsePsProcessTable(psOutput, rootPid) {
-  const byPid = new Map();
-  const childrenByPpid = new Map();
-
+  const entries = [];
   for (const line of String(psOutput || '').split(/\r?\n/)) {
     const match = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/);
     if (!match) continue;
-    const pid = Number(match[1]);
-    const ppid = Number(match[2]);
-    const rssKiB = Number(match[3]);
-    const cmdline = match[4].trim();
-    if (!Number.isFinite(pid) || !Number.isFinite(ppid) || !Number.isFinite(rssKiB)) continue;
+    entries.push({
+      pid: Number(match[1]),
+      ppid: Number(match[2]),
+      vmRssBytes: Number(match[3]) * 1024,
+      vmHwmBytes: null,
+      cmdline: match[4].trim(),
+    });
+  }
+  return summarizeProcessTree(entries, rootPid);
+}
 
-    byPid.set(pid, {
+function parseWindowsProcessTable(output, rootPid) {
+  let rows;
+  try {
+    rows = JSON.parse(String(output || '').replace(/^\uFEFF/, ''));
+  } catch (_error) {
+    return summarizeProcessTree([], rootPid);
+  }
+  const entries = [];
+  const parseBytes = (value, scale = 1) => {
+    if (!/^\d+$/.test(String(value))) return null;
+    const bytes = Number(value) * scale;
+    return Number.isSafeInteger(bytes) ? bytes : null;
+  };
+  for (const row of Array.isArray(rows) ? rows : [rows]) {
+    const pid = row?.ProcessId;
+    const ppid = row?.ParentProcessId;
+    if (!Number.isInteger(pid) || pid <= 0 || !Number.isInteger(ppid) || ppid < 0) continue;
+    entries.push({
       pid,
       ppid,
-      vmRssBytes: rssKiB * 1024,
-      vmHwmBytes: null,
-      cmdline,
+      name: String(row.Name || ''),
+      cmdline: String(row.CommandLine || ''),
+      createdAt: parseBytes(row.CreatedAt),
+      // Win32_Process reports current working set in bytes and peak in KiB.
+      vmRssBytes: parseBytes(row.WorkingSetSize),
+      vmHwmBytes: parseBytes(row.PeakWorkingSetSize, 1024),
     });
-    if (!childrenByPpid.has(ppid)) {
-      childrenByPpid.set(ppid, []);
+  }
+  return summarizeProcessTree(entries, rootPid);
+}
+
+function summarizeProcessTree(entries, rootPid) {
+  const byPid = new Map(entries.map((entry) => [entry.pid, entry]));
+  const childrenByPpid = new Map();
+  for (const entry of byPid.values()) {
+    const parent = byPid.get(entry.ppid);
+    if (!parent || (entry.createdAt != null && parent.createdAt != null && entry.createdAt < parent.createdAt)) {
+      continue;
     }
-    childrenByPpid.get(ppid).push(pid);
+    if (!childrenByPpid.has(entry.ppid)) childrenByPpid.set(entry.ppid, []);
+    childrenByPpid.get(entry.ppid).push(entry.pid);
   }
 
   const queue = [rootPid];
@@ -582,11 +636,11 @@ function parsePsProcessTable(psOutput, rootPid) {
   const processes = [];
   for (const pid of treePids) {
     const entry = byPid.get(pid);
-    const role = classifyProcRole(pid, rootPid, entry.cmdline);
+    const role = classifyProcRole(pid, rootPid, entry.cmdline, entry.name);
     if (role === 'python') {
-      pythonRssBytes += entry.vmRssBytes;
+      pythonRssBytes += entry.vmRssBytes ?? 0;
     } else {
-      electronRssBytes += entry.vmRssBytes;
+      electronRssBytes += entry.vmRssBytes ?? 0;
     }
     processes.push({
       pid,
@@ -594,6 +648,7 @@ function parsePsProcessTable(psOutput, rootPid) {
       cmdline: entry.cmdline,
       vmRssBytes: entry.vmRssBytes,
       vmHwmBytes: entry.vmHwmBytes,
+      createdAt: entry.createdAt,
     });
   }
 
@@ -606,31 +661,45 @@ function parsePsProcessTable(psOutput, rootPid) {
   };
 }
 
-function sampleSinglePidRssBytes(pid) {
-  if (process.platform === 'darwin') {
-    try {
-      const stdout = execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], {
-        encoding: 'utf8',
-        timeout: 2000,
-      }).trim();
-      if (!stdout) return null;
-      const rssKiB = Number(stdout);
-      return Number.isFinite(rssKiB) && rssKiB >= 0 ? { vmRssBytes: rssKiB * 1024, vmHwmBytes: null } : null;
-    } catch (_error) {
-      return null;
-    }
+function queryWindowsProcessTable() {
+  // PowerShell emits UTF-8 JSON so spaces, Unicode paths, and commas in command
+  // lines survive intact. Capture creation times to exclude reused parent PIDs.
+  const script = [
+    '$ErrorActionPreference = "Stop"',
+    '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
+    'Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,CreationDate,WorkingSetSize,PeakWorkingSetSize |',
+    "Select-Object ProcessId,ParentProcessId,Name,CommandLine,WorkingSetSize,PeakWorkingSetSize,@{Name='CreatedAt';Expression={ if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } }} |",
+    'ConvertTo-Json -Compress',
+  ].join('\n');
+  return new Promise((resolve, reject) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      encoding: 'utf8',
+      timeout: 5000,
+      windowsHide: true,
+      maxBuffer: 8 * 1024 * 1024,
+    }, (error, stdout) => {
+      if (error) {
+        reject(new Error(`Windows CIM process query failed (${error.code ?? error.signal ?? error.name})`));
+        return;
+      }
+      resolve(stdout);
+    });
+  });
+}
+
+async function sampleWindowsProcessTree(rootPid) {
+  const snapshot = parseWindowsProcessTable(await queryWindowsProcessTable(), rootPid);
+  if (snapshot.processes[0]?.vmRssBytes == null) {
+    throw new Error('Windows CIM process query returned no working set for the benchmark app');
   }
-  try {
-    return parseProcStatusMemory(fs.readFileSync(`/proc/${pid}/status`, 'utf8'));
-  } catch (_error) {
-    return null;
-  }
+  return snapshot;
 }
 
 function sampleProcessTree(rootPid) {
+  if (process.platform === 'win32') return sampleWindowsProcessTree(rootPid);
   if (process.platform === 'darwin') {
     try {
-      const stdout = execFileSync('ps', ['-axo', 'pid=,ppid=,rss=,command='], {
+      const stdout = execFileSync('ps', ['-ww', '-axo', 'pid=,ppid=,rss=,command='], {
         encoding: 'utf8',
         timeout: 3000,
         maxBuffer: 8 * 1024 * 1024,
@@ -763,19 +832,21 @@ function startVramPoller(intervalMs = 150) {
   };
 }
 
-function startProcTreeSampler(rootPid, t0MonoNs, intervalMs = 50) {
+function startProcTreeSampler(rootPid, t0MonoNs, modelProcesses) {
+  const intervalMs = process.platform === 'win32' ? 500 : 50;
   let peakTotalRssBytes = 0;
   let peakElectronRssBytes = 0;
   let peakPythonRssBytes = 0;
   let sampleCount = 0;
+  let sampleError = null;
   const maxHwmByRole = {};
   let firstPythonSpawnMs = null;
   let firstTranscriberPythonMs = null;
   const pythonTimeline = new Map();
 
-  const sampleOnce = () => {
+  const sampleOnce = async () => {
+    const snap = await sampleProcessTree(rootPid);
     const nowMs = Number(process.hrtime.bigint() - t0MonoNs) / 1e6;
-    const snap = sampleProcessTree(rootPid);
     if (snap.pidCount === 0) return snap;
     sampleCount += 1;
     if (snap.totalRssBytes > peakTotalRssBytes) peakTotalRssBytes = snap.totalRssBytes;
@@ -787,6 +858,9 @@ function startProcTreeSampler(rootPid, t0MonoNs, intervalMs = 50) {
         maxHwmByRole[proc.role] = Math.max(maxHwmByRole[proc.role] || 0, proc.vmHwmBytes);
       }
       if (proc.role === 'python') {
+        if (/(?:^|\s)transcription\.parakeet_bootstrap(?:\s|$)/.test(proc.cmdline)) {
+          modelProcesses.set(proc.pid, proc);
+        }
         const seen = pythonTimeline.get(proc.pid);
         if (seen) {
           seen.lastSeenMs = nowMs;
@@ -809,14 +883,20 @@ function startProcTreeSampler(rootPid, t0MonoNs, intervalMs = 50) {
     return snap;
   };
 
-  const timer = setInterval(sampleOnce, intervalMs);
+  const sampleBestEffort = () => sampleOnce().catch((error) => { sampleError = error.message; });
+  let inFlight = null;
+  const timer = setInterval(() => {
+    if (inFlight) return;
+    inFlight = sampleBestEffort().finally(() => { inFlight = null; });
+  }, intervalMs);
   return {
-    sampleNow: sampleOnce,
-    stop() {
+    async stop() {
       clearInterval(timer);
-      sampleOnce();
+      await inFlight;
+      await sampleBestEffort();
       return {
         sampleCount,
+        sampleError,
         peakTotalRssBytes,
         peakElectronRssBytes,
         peakPythonRssBytes,
@@ -907,7 +987,7 @@ function summarizePythonCmdline(cmdline) {
   const text = String(cmdline || '');
   const moduleMatch = text.match(/(?:^|\s)-m\s+(\S+)/) || text.match(/([A-Za-z0-9_]+)\.py\b/);
   const moduleName = moduleMatch ? moduleMatch[1] : 'python';
-  const verbMatch = text.match(/--recordings-dir\s+\S+\s+([a-z][a-z0-9_-]*)/);
+  const verbMatch = text.match(/--recordings-dir\s+(?:"[^"]*"|\S+)\s+([a-z][a-z0-9_-]*)/);
   return verbMatch ? `${moduleName} ${verbMatch[1]}` : moduleName;
 }
 
@@ -1039,8 +1119,9 @@ async function launchElectronWithCdp(appPath, workspace, timeoutMs = 30000) {
   const t0EpochMs = Date.now();
   const t0MonoNs = process.hrtime.bigint();
   const child = spawn(appPath, args, {
+    cwd: workspace.baseDir,
     env,
-    detached: true,
+    detached: process.platform !== 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
@@ -1052,31 +1133,54 @@ async function launchElectronWithCdp(appPath, workspace, timeoutMs = 30000) {
 
   try {
     const portPromise = new Promise((resolve, reject) => {
+      let portFileTimer;
+      const clearTimers = () => {
+        clearTimeout(timer);
+        clearInterval(portFileTimer);
+      };
+      const onPort = (value) => {
+        if (!Number.isInteger(value) || value < 1 || value > 65535 || port !== null) return;
+        devtoolsReadyMs = Number(process.hrtime.bigint() - t0MonoNs) / 1e6;
+        port = value;
+        clearTimers();
+        resolve({ port, devtoolsReadyMs });
+      };
       const timer = setTimeout(() => {
+        clearTimers();
         reject(new Error(`Timed out waiting for DevTools listening URL.\nstderr:\n${stderr}`));
       }, timeoutMs);
 
       const onStderr = (chunk) => {
         stderr += chunk.toString();
         const match = stderr.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\/devtools\/browser\/[^\s]+/);
-        if (match && port === null) {
-          devtoolsReadyMs = Number(process.hrtime.bigint() - t0MonoNs) / 1e6;
-          port = Number(match[1]);
-          clearTimeout(timer);
-          resolve({ port, devtoolsReadyMs });
-        }
+        if (match) onPort(Number(match[1]));
       };
+      if (process.platform === 'win32') {
+        // Windows GUI builds may not write Chromium's listening URL to stderr.
+        const portFile = path.join(workspace.userDataDir, 'DevToolsActivePort');
+        portFileTimer = setInterval(() => {
+          try {
+            const match = fs.readFileSync(portFile, 'utf8').match(/^(\d+)\r?\n\/devtools\/browser\//);
+            if (match) onPort(Number(match[1]));
+          } catch (error) {
+            if (error.code !== 'ENOENT') {
+              clearTimers();
+              reject(error);
+            }
+          }
+        }, 25);
+      }
       child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
       child.stderr.on('data', onStderr);
       child.once('error', (error) => {
         if (port === null) {
-          clearTimeout(timer);
+          clearTimers();
           reject(error);
         }
       });
       child.once('exit', (code, signal) => {
         if (port === null) {
-          clearTimeout(timer);
+          clearTimers();
           reject(new Error(`Electron exited before DevTools ready (code=${code}, signal=${signal})\nstderr:\n${stderr}`));
         }
       });
@@ -1097,58 +1201,114 @@ async function launchElectronWithCdp(appPath, workspace, timeoutMs = 30000) {
       getLogs: () => ({ stdout, stderr }),
     };
   } catch (error) {
-    if (cdp) {
-      cdp.close();
-    }
-    await terminateElectronTree(child);
+    await terminateElectronTree(child, cdp);
     throw error;
   }
 }
 
-async function terminateElectronTree(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) {
-    return;
-  }
-  const exited = new Promise((resolve) => {
-    child.once('close', resolve);
-    child.once('exit', resolve);
+function taskkillTree(pid) {
+  return new Promise((resolve, reject) => {
+    execFile('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 10000 }, (error) => {
+      if (error) reject(new Error(`Windows process tree termination failed (${error.code ?? error.signal})`));
+      else resolve();
+    });
   });
+}
 
+function hasExited(child) {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
+function signalPosixGroup(pid, signal) {
   try {
-    process.kill(-child.pid, 'SIGTERM');
-  } catch (_error) {
-    try {
-      child.kill('SIGTERM');
-    } catch (_err) {
-      // ignore
-    }
-  }
-
-  const race = await Promise.race([
-    exited.then(() => 'exited'),
-    delay(4000).then(() => 'timeout'),
-  ]);
-
-  if (race === 'timeout') {
-    try {
-      process.kill(-child.pid, 'SIGKILL');
-    } catch (_error) {
-      try {
-        child.kill('SIGKILL');
-      } catch (_err) {
-        // ignore
-      }
-    }
-    await Promise.race([exited, delay(2000)]);
+    process.kill(-pid, signal);
+    return true;
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error;
+    return false;
   }
 }
 
-async function runColdStartTrial(trialIndex, options, stagedHfModel, stagedMlxModel = null) {
-  const trialDir = path.join(options.outputDir, 'trials', `cold-start-${trialIndex + 1}`);
+async function terminateElectronTree(child, cdp, modelProcesses = new Map()) {
+  if (!child?.pid) {
+    cdp?.close();
+    return;
+  }
+  const exited = hasExited(child) ? Promise.resolve() : new Promise((resolve) => child.once('exit', resolve));
+
+  try {
+    if (cdp && !hasExited(child)) {
+      // Electron routes this through app.quit(), including its model drain.
+      await cdp.send('Browser.close', {}, 2000).catch(() => {});
+      await Promise.race([exited, delay(8000, undefined, { ref: false })]);
+      if (child.exitCode === 0 && modelProcesses.size === 0) return;
+    }
+  } finally {
+    cdp?.close();
+  }
+
+  if (process.platform === 'win32') {
+    if (!hasExited(child)) {
+      await taskkillTree(child.pid).catch((error) => {
+        if (!hasExited(child)) throw error;
+      });
+      await Promise.race([exited, delay(2000, undefined, { ref: false })]);
+      if (!hasExited(child)) throw new Error('Windows benchmark app did not exit after taskkill');
+    }
+    if (modelProcesses.size) {
+      const table = await queryWindowsProcessTable();
+      for (const model of modelProcesses.values()) {
+        const current = parseWindowsProcessTable(table, model.pid).processes[0];
+        if (model.createdAt != null && current?.createdAt === model.createdAt && current.cmdline === model.cmdline) {
+          await taskkillTree(model.pid);
+        }
+      }
+    }
+    return;
+  }
+
+  if (!hasExited(child)) {
+    // Snapshot before killing Electron so a detached model group still has its parent.
+    const snapshot = await sampleProcessTree(child.pid);
+    for (const proc of snapshot.processes) {
+      if (proc.role === 'python') modelProcesses.set(proc.pid, proc);
+    }
+  }
+  const groups = [child.pid];
+  for (const [pid, model] of modelProcesses) {
+    if (!signalPosixGroup(pid, 0)) continue;
+    // Verify a live group leader before signaling a PID remembered from an
+    // earlier sample. The leader can exit before the rest of its group.
+    let command;
+    if (process.platform === 'linux') {
+      try {
+        command = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean).join(' ').trim();
+      } catch (error) {
+        if (error.code !== 'ENOENT' && error.code !== 'ESRCH') throw error;
+      }
+    } else {
+      const result = spawnSync('ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 });
+      if (result.error) throw result.error;
+      command = result.stdout.trim();
+    }
+    if (!command || command === model.cmdline) groups.push(pid);
+  }
+  for (const pid of groups) signalPosixGroup(pid, 'SIGKILL');
+
+  const deadline = Date.now() + 3000;
+  while (groups.some((pid) => signalPosixGroup(pid, 0))) {
+    if (Date.now() >= deadline) throw new Error('A benchmark process group did not exit after SIGKILL');
+    await delay(50);
+  }
+  await Promise.race([exited, delay(2000, undefined, { ref: false })]);
+  if (!hasExited(child)) throw new Error('Benchmark app did not exit after SIGKILL');
+}
+
+async function runColdStartTrial(trialIndex, options) {
+  const workspace = createIsolatedTrialWorkspace(options.outputDir, `cold-start-${trialIndex + 1}`);
   let session = null;
 
   try {
-    const workspace = createIsolatedTrialWorkspace(trialDir, stagedHfModel, stagedMlxModel);
     session = await launchElectronWithCdp(options.appPath, workspace, 45000);
     const { child, cdp, t0EpochMs, t0MonoNs, devtoolsReadyMs } = session;
     const rendererProbe = await cdp.evaluate(`(async () => {
@@ -1218,7 +1378,7 @@ async function runColdStartTrial(trialIndex, options, stagedHfModel, stagedMlxMo
 
     // Allow idle processes to settle briefly then sample process tree RSS.
     await delay(500);
-    const treeSnap = sampleProcessTree(child.pid);
+    const treeSnap = await sampleProcessTree(child.pid);
     const hasAnyHwm = treeSnap.processes.some((proc) => proc.vmHwmBytes != null);
     const maxHwmBytes = hasAnyHwm
       ? treeSnap.processes.reduce(
@@ -1266,55 +1426,91 @@ async function runColdStartTrial(trialIndex, options, stagedHfModel, stagedMlxMo
       app_info: rendererProbe.sysInfo,
     };
   } finally {
-    if (session?.cdp) session.cdp.close();
-    if (session?.child) await terminateElectronTree(session.child);
-    fs.rmSync(trialDir, { recursive: true, force: true });
+    if (session) await terminateElectronTree(session.child, session.cdp);
+    fs.rmSync(workspace.baseDir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
-async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, stagedCuda, stagedMlxModel = null) {
-  const trialDir = path.join(options.outputDir, 'trials', `e2e-${mode}-${trialIndex + 1}`);
+async function waitForRendererInit(cdp) {
+  await cdp.evaluate(`(async () => {
+    const deadline = performance.now() + 30000;
+    while (performance.now() < deadline) {
+      const loading = document.getElementById('loading-screen');
+      const loadingHidden = !loading || loading.classList.contains('hidden');
+      if (
+        document.readyState === 'complete'
+        && window.electronAPI
+        && loadingHidden
+        && typeof isInitializing !== 'undefined'
+        && !isInitializing
+      ) {
+        return true;
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    throw new Error('Timed out waiting for renderer init');
+  })()`, { timeoutMs: 35000 });
+}
+
+async function stageParakeet(workspace, selection, options) {
+  const { child, cdp } = await launchElectronWithCdp(options.appPath, workspace, 45000);
+  const modelProcesses = new Map();
+  const watcher = startProcTreeSampler(child.pid, process.hrtime.bigint(), modelProcesses);
+  try {
+    await waitForRendererInit(cdp);
+    const status = await cdp.evaluate(`(async () => {
+      const target = ${JSON.stringify(selection)};
+      const setup = await window.electronAPI.setupTranscriptionEngine({ ...target, operation: 'install' });
+      if (setup?.ok === false) {
+        throw new Error('Parakeet setup failed (' + setup.code + '): ' + setup.message);
+      }
+      const status = await window.electronAPI.getTranscriptionEngineStatus(target);
+      return { status: status?.status, code: status?.code, adapterId: status?.adapterId,
+        device: status?.device, modelId: status?.modelId, executionPrecision: status?.executionPrecision };
+    })()`, { timeoutMs: options.timeoutMs });
+    if (status.status !== 'ready' || status.adapterId !== selection.adapterId
+        || status.device !== selection.device || status.modelId !== PARAKEET_MODEL_ID) {
+      throw new Error(`Parakeet setup did not make the requested adapter ready: ${JSON.stringify(status)}`);
+    }
+    return status;
+  } finally {
+    await watcher.stop();
+    await terminateElectronTree(child, cdp, modelProcesses);
+  }
+}
+
+function copyStagedParakeet(stagedUserData, trialUserData) {
+  for (const parts of [['models', 'transcription', 'parakeet'], ['runtimes', 'parakeet']]) {
+    const relative = path.join('ai-addons', ...parts);
+    const source = path.join(stagedUserData, relative);
+    if (fs.existsSync(source)) {
+      // Copy immutable artifacts and device evidence, with no links across profiles.
+      fs.cpSync(source, path.join(trialUserData, relative), { recursive: true, dereference: true });
+    }
+  }
+}
+
+async function runE2eTrial(trialIndex, target, fixture5m, options, stagedUserData, expectedPrecision) {
+  const { mode, selection } = target;
+  const workspace = createIsolatedTrialWorkspace(options.outputDir, `e2e-${mode}-${trialIndex + 1}`);
+  const trialDir = workspace.baseDir;
   let session = null;
+  const modelProcesses = new Map();
   let procSampler = null;
   let vramPoller = null;
 
   try {
-    const workspace = createIsolatedTrialWorkspace(trialDir, stagedHfModel, stagedMlxModel);
-
+    copyStagedParakeet(stagedUserData, workspace.userDataDir);
     const recordingAudioPath = path.join(workspace.userDataDir, 'recordings', 'bench-5m-16k-mono.wav');
     fs.copyFileSync(fixture5m.path, recordingAudioPath);
 
-    if (mode === 'cuda') {
-      const targetCudaRoot = path.join(workspace.userDataDir, 'ai-addons', 'cuda', 'python');
-      fs.mkdirSync(path.dirname(targetCudaRoot), { recursive: true });
-      fs.cpSync(stagedCuda.managedPythonRoot, targetCudaRoot, { recursive: true });
-    }
-
     session = await launchElectronWithCdp(options.appPath, workspace, 45000);
     const { child, cdp } = session;
-    // Wait for full renderer init before starting the E2E transcription measurement.
-    await cdp.evaluate(`(async () => {
-      const deadline = performance.now() + 30000;
-      while (performance.now() < deadline) {
-        const loading = document.getElementById('loading-screen');
-        const loadingHidden = !loading || loading.classList.contains('hidden');
-        if (
-          document.readyState === 'complete'
-          && window.electronAPI
-          && loadingHidden
-          && typeof isInitializing !== 'undefined'
-          && !isInitializing
-        ) {
-          return true;
-        }
-        await new Promise((r) => setTimeout(r, 25));
-      }
-      throw new Error('Timed out waiting for renderer init');
-    })()`, { timeoutMs: 35000 });
+    await waitForRendererInit(cdp);
 
     const baselineVramMiB = mode === 'cuda' ? await queryNvidiaSmiMiB() : null;
 
-    // Install progress and queue-state listeners in renderer before t0.
+    // Parakeet publishes phase and terminal updates on the meeting queue.
     await cdp.evaluate(`(() => {
       window.__benchE2e = {
         t0Perf: null,
@@ -1325,51 +1521,49 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
         meetingId: null,
         error: null,
         onSettle: null,
-        latestJobsById: {},
+        latestJobsById: new Map(),
       };
-      if (window.__benchUnsubProgress) window.__benchUnsubProgress();
       if (window.__benchUnsubQueue) window.__benchUnsubQueue();
+      const b = window.__benchE2e;
 
-      window.__benchUnsubProgress = window.electronAPI.onTranscriptionProgress(() => {
-        if (window.__benchE2e.t0Perf !== null && window.__benchE2e.firstProgressMs === null) {
-          window.__benchE2e.firstProgressMs = performance.now() - window.__benchE2e.t0Perf;
+      window.__benchApplyQueueJob = (observed) => {
+        if (!observed) return;
+        b.firstProgressMs = observed.firstProgressAt === null ? null : observed.firstProgressAt - b.t0Perf;
+        b.progressEvents = observed.progressEvents;
+        if (observed.status === 'ready' && b.queueReadyMs === null) {
+          b.queueReadyMs = observed.seenAtMs - b.t0Perf;
+        } else if (observed.status === 'failed' || observed.status === 'cancelled') {
+          b.error = 'Job ended in ' + observed.status + ' (' + observed.phase + ')';
         }
-        window.__benchE2e.progressEvents += 1;
-      });
-
-      window.__benchApplyQueueJob = (job, observedAtMs) => {
-        if (!job) return;
-        if (job.status === 'ready' && window.__benchE2e.queueReadyMs === null) {
-          window.__benchE2e.queueReadyMs = (observedAtMs ?? performance.now()) - window.__benchE2e.t0Perf;
-        } else if (job.status === 'failed' || job.status === 'cancelled') {
-          window.__benchE2e.error = job.error || ('Job ended with status: ' + job.status);
-        }
-        if (typeof window.__benchE2e.onSettle === 'function') window.__benchE2e.onSettle();
+        if (typeof b.onSettle === 'function') b.onSettle();
       };
 
       window.__benchUnsubQueue = window.electronAPI.onTranscriptionQueueState((payload) => {
-        const jobs = payload && Array.isArray(payload.jobs) ? payload.jobs : [];
+        if (b.t0Perf === null || !Array.isArray(payload?.jobs)) return;
         const nowMs = performance.now();
-        for (const item of jobs) {
-          if (item && item.meetingId != null) {
-            window.__benchE2e.latestJobsById[String(item.meetingId)] = {
-              status: item.status,
-              error: item.error || null,
-              seenAtMs: nowMs,
-            };
-          }
+        for (const job of payload.jobs) {
+          if (job?.meetingId == null) continue;
+          const id = String(job.meetingId);
+          const previous = b.latestJobsById.get(id);
+          const progress = job.status === 'active'
+            && (job.phase === 'transcribing' || job.phase === 'persisting')
+            && job.phase !== previous?.phase;
+          const observed = {
+            status: job.status,
+            phase: job.phase,
+            seenAtMs: previous?.status === job.status ? previous.seenAtMs : nowMs,
+            firstProgressAt: previous?.firstProgressAt ?? (progress ? nowMs : null),
+            progressEvents: (previous?.progressEvents ?? 0) + Number(progress),
+          };
+          b.latestJobsById.set(id, observed);
+          if (id === b.meetingId) window.__benchApplyQueueJob(observed);
         }
-        const targetId = window.__benchE2e.meetingId;
-        if (!targetId) return;
-        const job = jobs.find((item) => String(item.meetingId) === String(targetId));
-        if (!job) return;
-        window.__benchApplyQueueJob(job, nowMs);
       });
       return true;
     })()`);
 
     const t0MonoNs = process.hrtime.bigint();
-    procSampler = startProcTreeSampler(child.pid, t0MonoNs, 50);
+    procSampler = startProcTreeSampler(child.pid, t0MonoNs, modelProcesses);
     if (mode === 'cuda') {
       vramPoller = startVramPoller(150);
     }
@@ -1382,25 +1576,14 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
       const enqueueResp = await window.electronAPI.finalizeRecordingTranscription({
         audioPath: ${escapedAudioPath},
         duration: ${fixture5m.durationSeconds},
-        language: 'en',
-        modelSize: 'small',
+        transcriptionSelection: ${JSON.stringify(selection)},
       });
       const enqueueMs = performance.now() - b.t0Perf;
       if (!enqueueResp || !enqueueResp.success || !enqueueResp.meeting || !enqueueResp.meeting.id) {
         throw new Error('finalizeRecordingTranscription failed: ' + JSON.stringify(enqueueResp));
       }
       b.meetingId = String(enqueueResp.meeting.id);
-      const bufferedJob = b.latestJobsById && b.latestJobsById[b.meetingId];
-      if (bufferedJob) {
-        window.__benchApplyQueueJob(bufferedJob, bufferedJob.seenAtMs);
-      } else if (typeof window.electronAPI.getTranscriptionQueueState === 'function') {
-        const snapshot = await window.electronAPI.getTranscriptionQueueState().catch(() => null);
-        const jobs = snapshot && Array.isArray(snapshot.jobs) ? snapshot.jobs : [];
-        const currentJob = jobs.find((item) => String(item.meetingId) === b.meetingId);
-        if (currentJob) {
-          window.__benchApplyQueueJob(currentJob, performance.now());
-        }
-      }
+      window.__benchApplyQueueJob(b.latestJobsById.get(b.meetingId));
 
       // Event-driven waits: a hidden or occluded window throttles renderer timers
       // (seconds to tens of seconds), so timer polling here would measure the
@@ -1434,22 +1617,23 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
         transcriptionStatus: meetingRecord?.transcriptionStatus || null,
         transcriptionDevice: meetingRecord?.transcriptionDevice || null,
         transcriptionComputeType: meetingRecord?.transcriptionComputeType || null,
+        transcriptionEngine: meetingRecord?.transcriptionResult?.engine || null,
+        transcriptionModelId: meetingRecord?.transcriptionResult?.modelId || null,
+        transcriptionAdapterId: meetingRecord?.transcriptionResult?.adapterId || null,
       };
     })()`, { timeoutMs: options.timeoutMs });
 
-    const procStats = procSampler.stop();
+    const procStats = await procSampler.stop();
     procSampler = null;
     const vramStats = vramPoller ? await vramPoller.stop() : null;
     vramPoller = null;
 
-    if (mode === 'cuda' && e2eResult.transcriptionDevice !== 'cuda') {
-      throw new Error(`Expected CUDA execution in E2E CUDA trial, got device=${e2eResult.transcriptionDevice}`);
-    }
-    if (mode === 'cpu' && e2eResult.transcriptionDevice !== 'cpu') {
-      throw new Error(`Expected CPU execution in E2E CPU trial, got device=${e2eResult.transcriptionDevice}`);
-    }
-    if (mode === 'mps' && e2eResult.transcriptionDevice !== 'mps' && e2eResult.transcriptionDevice !== 'metal') {
-      throw new Error(`Expected MPS/Metal execution in E2E MPS trial, got device=${e2eResult.transcriptionDevice}`);
+    if (e2eResult.transcriptionStatus !== 'completed' || e2eResult.transcriptionEngine !== 'parakeet'
+        || e2eResult.transcriptionModelId !== PARAKEET_MODEL_ID
+        || e2eResult.transcriptionAdapterId !== selection.adapterId
+        || e2eResult.transcriptionDevice !== mode
+        || e2eResult.transcriptionComputeType !== expectedPrecision) {
+      throw new Error(`Unexpected Parakeet result for ${selection.adapterId}: ${JSON.stringify(e2eResult)}`);
     }
 
     return {
@@ -1469,9 +1653,10 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
       python_timeline_ms: procStats.pythonTimeline,
       resources: {
         proc_samples: procStats.sampleCount,
-        peak_combined_rss_bytes: procStats.peakTotalRssBytes,
-        peak_electron_rss_bytes: procStats.peakElectronRssBytes,
-        peak_python_rss_bytes: procStats.peakPythonRssBytes,
+        peak_combined_rss_bytes: procStats.sampleCount ? procStats.peakTotalRssBytes : UNAVAILABLE,
+        peak_electron_rss_bytes: procStats.sampleCount ? procStats.peakElectronRssBytes : UNAVAILABLE,
+        peak_python_rss_bytes: procStats.sampleCount ? procStats.peakPythonRssBytes : UNAVAILABLE,
+        ...(procStats.sampleError ? { proc_sample_error: procStats.sampleError } : {}),
         max_hwm_by_role_bytes: procStats.maxHwmByRole,
         baseline_vram_mib: baselineVramMiB,
         peak_vram_mib: vramStats ? vramStats.peakMiB : UNAVAILABLE,
@@ -1485,13 +1670,15 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
         transcription_status: e2eResult.transcriptionStatus,
         device: e2eResult.transcriptionDevice,
         compute_type: e2eResult.transcriptionComputeType,
+        engine: e2eResult.transcriptionEngine,
+        model_id: e2eResult.transcriptionModelId,
+        adapter_id: e2eResult.transcriptionAdapterId,
       },
     };
   } finally {
-    if (procSampler) procSampler.stop();
+    if (procSampler) await procSampler.stop();
     if (vramPoller) await vramPoller.stop();
-    if (session?.cdp) session.cdp.close();
-    if (session?.child) await terminateElectronTree(session.child);
+    if (session) await terminateElectronTree(session.child, session.cdp, modelProcesses);
     if (options.keepTrials) {
       // Diagnostic mode: keep the isolated profile and the app's stdout/stderr.
       if (session?.getLogs) {
@@ -1502,7 +1689,7 @@ async function runE2eTrial(trialIndex, mode, fixture5m, options, stagedHfModel, 
       }
       console.error(`[baseline] Kept trial directory: ${trialDir}`);
     } else {
-      fs.rmSync(trialDir, { recursive: true, force: true });
+      fs.rmSync(trialDir, { recursive: true, force: true, maxRetries: 5 });
     }
   }
 }
@@ -1549,26 +1736,27 @@ function collectHostSnapshot(options) {
       node_version: process.version,
       git_commit: safeExec('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD']),
       ffmpeg_version: safeExec(options.ffmpegPath, ['-version']).split('\n')[0] || UNAVAILABLE,
-      os_page_cache_state: 'not dropped (clean-profile userData/MLX cache; warm OS page cache caveat documented)',
+      os_page_cache_state: 'not dropped (isolated userData; warm OS page cache caveat documented)',
     };
   }
 
+  const isLinux = process.platform === 'linux';
   return {
-    os_release: safeRead('/etc/os-release'),
-    kernel: safeExec('uname', ['-r']),
+    os_release: isLinux ? safeRead('/etc/os-release') : os.version(),
+    kernel: os.release(),
     arch: process.arch,
     platform: process.platform,
     cpu_model: (os.cpus()[0] && os.cpus()[0].model) || UNAVAILABLE,
     cpu_logical_cores: os.cpus().length,
     total_ram_bytes: os.totalmem(),
-    cpu_governor: safeRead('/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor'),
-    cpu_epp: safeRead('/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference'),
-    acpi_platform_profile: safeRead('/sys/firmware/acpi/platform_profile'),
+    cpu_governor: isLinux ? safeRead('/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor') : UNAVAILABLE,
+    cpu_epp: isLinux ? safeRead('/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference') : UNAVAILABLE,
+    acpi_platform_profile: isLinux ? safeRead('/sys/firmware/acpi/platform_profile') : UNAVAILABLE,
     gpu_info: safeExec('nvidia-smi', ['--query-gpu=name,driver_version,memory.total', '--format=csv,noheader']),
     node_version: process.version,
     git_commit: safeExec('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD']),
     ffmpeg_version: safeExec(options.ffmpegPath, ['-version']).split('\n')[0] || UNAVAILABLE,
-    os_page_cache_state: 'not dropped (clean-profile userData/HF cache; warm OS page cache caveat documented)',
+    os_page_cache_state: 'not dropped (isolated userData; warm OS page cache caveat documented)',
   };
 }
 
@@ -1621,13 +1809,14 @@ async function main() {
       '  --suite <name>           all | fixtures | cold-start | e2e (default: all)',
       '  --timeout-ms <n>         Per-trial timeout in ms (default: 1200000)',
       '  --app-path <path>        Packaged Electron executable path',
-      '  --python-exe <path>      Packaged Python 3 executable path',
-      '  --backend-dir <path>     Packaged backend directory',
+      '  --python-exe <path>      Packaged Python 3 executable to check before launch',
+      '  --backend-dir <path>     Packaged backend directory to check before launch',
       '  --ffmpeg <path>          Bundled ffmpeg executable path',
       '  --source-wav <path>      Source WAV fixture used to loop 5m/15m fixtures',
-      '  --cuda-wheelhouse <path> Read-only CUDA 12 wheelhouse directory',
       '  --modes <list>           Comma-separated subset of cpu,cuda,mps (default: all for the platform)',
       '  --keep-trials            Keep E2E trial directories and app stdout/stderr for diagnosis',
+      '',
+      'The E2E suite explicitly downloads the requested Parakeet v3 artifacts into disposable profiles.',
     ].join('\n'));
     return 0;
   }
@@ -1649,47 +1838,42 @@ async function main() {
     return 0;
   }
 
-  const stagedHfModel = null;
-  const stagedMlxModel = null;
-  let stagedCuda = null;
-  if ((options.suite === 'all' || options.suite === 'e2e') && process.platform !== 'darwin' && (!options.modes || options.modes.includes('cuda'))) {
-    console.error('[baseline] Staging and verifying Linux CUDA 12 runtime...');
-    stagedCuda = await stageVerifiedLinuxCuda12(options.outputDir, options.cudaWheelhouse, options.pythonExe);
-  }
-
-  const platformModes = process.platform === 'darwin' ? ['mps'] : ['cpu', 'cuda'];
-  const modes = options.modes ? platformModes.filter((mode) => options.modes.includes(mode)) : platformModes;
-  if (modes.length === 0) {
-    throw new Error(`--modes selects no mode supported on ${process.platform} (supported: ${platformModes.join(', ')})`);
+  const runE2e = options.suite === 'all' || options.suite === 'e2e';
+  const targets = runE2e ? resolveBenchmarkTargets(process.platform, process.arch, options.modes) : [];
+  for (const item of [options.appPath, options.pythonExe, options.backendDir]) {
+    if (!fs.existsSync(item)) throw new Error(`Missing packaged resource: ${item}`);
   }
 
   const coldStartTrials = [];
   if (options.suite === 'all' || options.suite === 'cold-start') {
     for (let i = 0; i < options.trials; i += 1) {
       console.error(`[baseline] Cold start trial ${i + 1}/${options.trials}...`);
-      coldStartTrials.push(await runColdStartTrial(i, options, stagedHfModel, stagedMlxModel));
+      coldStartTrials.push(await runColdStartTrial(i, options));
     }
   }
 
   const e2eTrials = [];
-  if (options.suite === 'all' || options.suite === 'e2e') {
-    for (const mode of modes) {
+  for (const target of targets) {
+    const staged = createIsolatedTrialWorkspace(options.outputDir, `setup-${target.mode}`);
+    try {
+      console.error(`[baseline] Setting up Parakeet v3 (${target.mode}) in a disposable profile...`);
+      const status = await stageParakeet(staged, target.selection, options);
       for (let i = 0; i < options.trials; i += 1) {
-        console.error(`[baseline] E2E TTFT (${mode}) trial ${i + 1}/${options.trials}...`);
-        e2eTrials.push(await runE2eTrial(i, mode, fixtureManifest.fixtures['5m'], options, stagedHfModel, stagedCuda, stagedMlxModel));
+        console.error(`[baseline] E2E TTFT (${target.mode}) trial ${i + 1}/${options.trials}...`);
+        e2eTrials.push(await runE2eTrial(
+          i, target, fixtureManifest.fixtures['5m'], options, staged.userDataDir, status.executionPrecision,
+        ));
       }
+    } finally {
+      fs.rmSync(staged.baseDir, { recursive: true, force: true, maxRetries: 5 });
     }
   }
 
   const report = {
-    report_version: 1,
+    report_version: 2,
     generated_at_iso: new Date().toISOString(),
     host,
     fixtures: fixtureManifest || UNAVAILABLE,
-    staged_cuda: stagedCuda ? {
-      wheels: stagedCuda.wheels,
-      verified_library_count: stagedCuda.verifiedLibraryCount,
-    } : UNAVAILABLE,
     trials: {
       cold_start: coldStartTrials,
       e2e_ttft: e2eTrials,
@@ -1701,7 +1885,13 @@ async function main() {
   };
 
   const reportPath = path.join(options.outputDir, 'v0_5_performance_baseline_report.json');
-  fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  const reportTempPath = path.join(options.outputDir, `report-${crypto.randomUUID()}.tmp`);
+  try {
+    fs.writeFileSync(reportTempPath, `${JSON.stringify(report, null, 2)}\n`, { flag: 'wx' });
+    fs.renameSync(reportTempPath, reportPath);
+  } finally {
+    fs.rmSync(reportTempPath, { force: true });
+  }
   console.error(`[baseline] Wrote report: ${reportPath}`);
   console.log(JSON.stringify(report, null, 2));
   return 0;
@@ -1724,6 +1914,9 @@ module.exports = {
   computeRealtimeX,
   parseProcStatusMemory,
   parsePsProcessTable,
+  parseWindowsProcessTable,
+  resolvePackagedPaths,
+  resolveBenchmarkTargets,
   parseNvidiaSmiMemoryMiB,
   parseCliArgs,
   classifyProcRole,

@@ -15,6 +15,9 @@ const {
   computeRealtimeX,
   parseProcStatusMemory,
   parsePsProcessTable,
+  parseWindowsProcessTable,
+  resolvePackagedPaths,
+  resolveBenchmarkTargets,
   parseNvidiaSmiMemoryMiB,
   parseCliArgs,
   classifyProcRole,
@@ -41,14 +44,15 @@ test('validateOutputDirOutsideRepo refuses repo root, nested repo paths, and sym
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-guard-test-'));
   try {
     const symlinkIntoRepo = path.join(tmpBase, 'repo-link');
-    fs.symlinkSync(REPO_ROOT, symlinkIntoRepo, 'dir');
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    fs.symlinkSync(REPO_ROOT, symlinkIntoRepo, linkType);
     assert.throws(
       () => validateOutputDirOutsideRepo(path.join(symlinkIntoRepo, 'nested')),
       /Refusing --output-dir inside the git repository root/,
     );
 
     const danglingSymlinkIntoRepo = path.join(tmpBase, 'dangling-repo-link');
-    fs.symlinkSync(path.join(REPO_ROOT, 'nonexistent-child'), danglingSymlinkIntoRepo, 'dir');
+    fs.symlinkSync(path.join(REPO_ROOT, 'nonexistent-child'), danglingSymlinkIntoRepo, linkType);
     assert.throws(
       () => validateOutputDirOutsideRepo(path.join(danglingSymlinkIntoRepo, 'nested')),
       /Refusing --output-dir inside the git repository root/,
@@ -86,6 +90,66 @@ test('validateOutputDirOutsideRepo refuses protected user config, HF cache, and 
     () => validateOutputDirOutsideRepo(path.join(homeDir, 'Library', 'Caches', 'avanevis', 'mlx_models')),
     /protected user directory/,
   );
+});
+
+test('validateOutputDirOutsideRepo refuses redirected Windows profiles and HF caches', () => {
+  const root = path.join(os.tmpdir(), 'benchmark-output-guard-fixture');
+  const redirected = {
+    APPDATA: path.join(root, 'roaming'),
+    LOCALAPPDATA: path.join(root, 'local'),
+    HF_HOME: path.join(root, 'models'),
+  };
+  for (const protectedPath of [
+    path.join(redirected.APPDATA, 'AvaNevis', 'child'),
+    path.join(redirected.LOCALAPPDATA, 'AvaNevis'),
+    redirected.HF_HOME,
+  ]) {
+    assert.throws(() => validateOutputDirOutsideRepo(protectedPath, { env: redirected }), /protected user directory/);
+  }
+});
+
+test('resolvePackagedPaths uses each platform’s packaged runtime and build FFmpeg layout', () => {
+  assert.deepEqual(resolvePackagedPaths('darwin', '/workspace/project'), {
+    appPath: '/workspace/project/dist/mac-arm64/AvaNevis.app/Contents/MacOS/AvaNevis',
+    pythonExe: '/workspace/project/dist/mac-arm64/AvaNevis.app/Contents/Resources/python/bin/python3',
+    backendDir: '/workspace/project/dist/mac-arm64/AvaNevis.app/Contents/Resources/backend',
+    packagedFfmpeg: '/workspace/project/dist/mac-arm64/AvaNevis.app/Contents/Resources/ffmpeg/ffmpeg',
+    buildFfmpeg: '/workspace/project/build/resources/ffmpeg/ffmpeg',
+  });
+  assert.deepEqual(resolvePackagedPaths('linux', '/workspace/project'), {
+    appPath: '/workspace/project/dist/linux-unpacked/avanevis',
+    pythonExe: '/workspace/project/dist/linux-unpacked/resources/python/bin/python3',
+    backendDir: '/workspace/project/dist/linux-unpacked/resources/backend',
+    packagedFfmpeg: '/workspace/project/dist/linux-unpacked/resources/ffmpeg/ffmpeg',
+    buildFfmpeg: '/workspace/project/build/resources/ffmpeg/ffmpeg',
+  });
+  assert.deepEqual(resolvePackagedPaths('win32', String.raw`C:\Example Project`), {
+    appPath: String.raw`C:\Example Project\dist\win-unpacked\AvaNevis.exe`,
+    pythonExe: String.raw`C:\Example Project\dist\win-unpacked\resources\python\python.exe`,
+    backendDir: String.raw`C:\Example Project\dist\win-unpacked\resources\backend`,
+    packagedFfmpeg: String.raw`C:\Example Project\dist\win-unpacked\resources\ffmpeg\ffmpeg.exe`,
+    buildFfmpeg: String.raw`C:\Example Project\build\resources\ffmpeg\ffmpeg.exe`,
+  });
+  assert.equal(
+    resolvePackagedPaths('win32', String.raw`C:\Example Project`, String.raw`D:\Unpacked Build\AvaNevis.exe`).pythonExe,
+    String.raw`D:\Unpacked Build\resources\python\python.exe`,
+  );
+});
+
+test('resolveBenchmarkTargets pins the requested platform and device to a Parakeet adapter', () => {
+  for (const [platform, arch, expected] of [
+    ['linux', 'x64', [['cpu', 'cpu', 'parakeet-onnx-linux-cpu-v1'], ['cuda', 'cuda', 'parakeet-onnx-linux-cuda-v1']]],
+    ['win32', 'x64', [['cpu', 'cpu', 'parakeet-onnx-win-cpu-v1'], ['cuda', 'cuda', 'parakeet-onnx-win-cuda-v1']]],
+    ['darwin', 'arm64', [['mps', 'metal', 'parakeet-mlx-metal-v1']]],
+  ]) {
+    assert.deepEqual(resolveBenchmarkTargets(platform, arch), expected.map(([mode, device, adapterId]) => ({
+      mode,
+      selection: { engine: 'parakeet', adapterId, device, language: 'auto' },
+    })));
+  }
+  assert.deepEqual(resolveBenchmarkTargets('win32', 'x64', ['cuda']).map(({ mode }) => mode), ['cuda']);
+  assert.throws(() => resolveBenchmarkTargets('linux', 'x64', ['cpu', 'mps']), /supported: cpu, cuda/);
+  assert.throws(() => resolveBenchmarkTargets('darwin', 'x64'), /supported: none/);
 });
 
 test('computeSummaryStats, computeRtf, and computeRealtimeX handle odd, even, empty, and invalid inputs', () => {
@@ -262,6 +326,33 @@ test('parsePsProcessTable parses macOS ps output, filters to rootPid tree, and c
   assert.equal(tree.processes[0].vmHwmBytes, null);
 });
 
+test('parseWindowsProcessTable uses the working set and peak units for the Electron tree', () => {
+  const rows = [
+    { ProcessId: 250, ParentProcessId: 1, Name: 'AvaNevis.exe', WorkingSetSize: '120000', PeakWorkingSetSize: 150, CreatedAt: 100 },
+    { ProcessId: 251, ParentProcessId: 250, Name: 'AvaNevis.exe', WorkingSetSize: 66000, PeakWorkingSetSize: 80,
+      CommandLine: '"C:\\Example Project\\AvaNevis.exe" --type=renderer', CreatedAt: 101 },
+    { ProcessId: 252, ParentProcessId: 250, Name: 'PYTHON.EXE', WorkingSetSize: 300000, PeakWorkingSetSize: 400,
+      CommandLine: '"C:\\Example Project\\python.exe" -m transcription.parakeet_bootstrap --run-module transcription.parakeet_transcriber',
+      CreatedAt: 102 },
+    { ProcessId: 253, ParentProcessId: 252, Name: 'ffmpeg.exe', WorkingSetSize: 20000, CreatedAt: 103 },
+    { ProcessId: 254, ParentProcessId: 250, Name: 'python.exe', WorkingSetSize: 900000, CreatedAt: 99 },
+    { ProcessId: 255, ParentProcessId: 1, Name: 'unrelated.exe', WorkingSetSize: 100000 },
+    { ProcessId: 256, ParentProcessId: 250, Name: 'python.exe', WorkingSetSize: null, CommandLine: null },
+  ];
+  const tree = parseWindowsProcessTable(JSON.stringify(rows), 250);
+  assert.equal(tree.pidCount, 5);
+  assert.equal(tree.electronRssBytes, 206000);
+  assert.equal(tree.pythonRssBytes, 300000);
+  assert.equal(tree.totalRssBytes, 506000);
+  assert.deepEqual(tree.processes.map(({ role, vmHwmBytes }) => [role, vmHwmBytes]), [
+    ['main', 150 * 1024], ['renderer', 80 * 1024], ['python', 400 * 1024], ['python', null], ['other', null],
+  ]);
+  assert.equal(tree.processes[3].vmRssBytes, null);
+  assert.equal(parseWindowsProcessTable(JSON.stringify(rows[0]), 250).pidCount, 1);
+  assert.equal(parseWindowsProcessTable('invalid', 250).pidCount, 0);
+  assert.equal(parseWindowsProcessTable(JSON.stringify(rows), 1).pidCount, 0);
+});
+
 test('summarizeE2e aggregates mps trials and omits missing modes', () => {
   const e2eSummary = summarizeE2e([
     {
@@ -356,7 +447,7 @@ test('summarizePythonCmdline extracts backend subcommand even when recordings di
     'meeting_manager list',
   );
   assert.equal(
-    summarizePythonCmdline('/usr/bin/python3 -m meeting_manager --recordings-dir /tmp/rec get m1'),
+    summarizePythonCmdline(String.raw`"C:\Example Project\python.exe" -m meeting_manager --recordings-dir "C:\Example Project\recordings" get m1`),
     'meeting_manager get',
   );
 });
