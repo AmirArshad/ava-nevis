@@ -939,6 +939,7 @@ function resolveDefaultParakeetAdapterId(options = {}) {
           distributionMode: options.distributionMode,
           resourcesPath: options.resourcesPath === undefined ? process.resourcesPath : options.resourcesPath,
           packaged: Boolean(options.packaged),
+          ...(options.systemCuda !== undefined ? { systemCuda: options.systemCuda } : {}),
         });
         if (status && status.status === 'ready') {
           return candidate.adapterId;

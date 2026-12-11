@@ -484,7 +484,7 @@ jobs:
 
           **Linux Core Beta**
           1. On Omarchy or CachyOS, install the pacman package or run the AppImage. The experimental \`.deb\` is available for Debian-based distributions. See \`docs/guides/LINUX_EXPERIMENTAL.md\`.
-          2. Parakeet v3 transcription uses the bundled CPU runtime by default after you set up its model in Settings. Speakrs and Summaries & Chat also require managed CUDA 12 on Linux.
+          2. Parakeet v3 transcription uses the bundled CPU runtime by default after you set up its model in Settings. Speakrs runs directly on the NVIDIA driver (Turing or newer), and Summaries & Chat downloads its pinned CUDA 13.5 runtime when set up in Settings.
 
           ### Notes
 
@@ -492,7 +492,7 @@ jobs:
           - Transcription uses Parakeet v3. Set up its model in Settings → Transcription; nothing downloads without your approval.
           - Parakeet v3 uses MLX on Apple Silicon. Windows and Linux use the bundled CPU runtime by default; GPU transcription needs explicit setup in Settings.
           - Recordings transcribed with Whisper in earlier versions stay readable, searchable and exportable.
-          - Speakrs is the only speaker identification engine on all platforms. It uses CUDA on Windows, CoreML on Apple Silicon, and managed CUDA 12 on Linux.
+          - Speakrs is the only speaker identification engine on all platforms. It uses driver-only CUDA on Windows and Linux (Turing or newer NVIDIA GPU) and CoreML on Apple Silicon.
           - Set up Speakrs and Summaries & Chat in Settings. Both run locally on compatible hardware and download their models with your approval.
 
           ### Privacy

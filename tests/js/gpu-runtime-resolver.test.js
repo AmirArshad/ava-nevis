@@ -25,7 +25,11 @@ const {
   getDiarizationAvailability,
   getSummaryAvailability,
 } = require('../../src/ai-addon-state');
-const { getStatus: getParakeetStatus } = require('../../src/main/parakeet-setup');
+const {
+  getStatus: getParakeetStatus,
+  resolveDefaultParakeetAdapterId,
+} = require('../../src/main/parakeet-setup');
+const { createGpuRuntimeService } = require('../../src/main/gpu-runtime-service');
 const catalog = require('../../src/main/transcription-engine-catalog');
 const { isTrustedExternalUrl } = require('../../src/main-process/url-and-legal-helpers');
 
@@ -132,9 +136,11 @@ test('Table-driven Windows resolver matrix: {none, 13, 13 without cuDNN, 12 only
     ['none', 'store', 'diarization', false, false, 'no_gpu', 'none', 'cpu_only'],
 
     // 2. Full system CUDA 13 + cuDNN 9
-    ['cuda13', 'direct', 'parakeetGpu', false, true, 'ready', 'system_cuda_13', 'none'],
+    // Store runs directly on system CUDA 13 (llama.cpp + onnxruntime-gpu are bundled in MSIX).
+    // Direct builds bundle only CPU Parakeet and download isolated pinned CUDA 13 runtimes in app.
+    ['cuda13', 'direct', 'parakeetGpu', false, false, 'download_available', 'none', 'download_in_app'],
     ['cuda13', 'store', 'parakeetGpu', false, true, 'ready', 'system_cuda_13', 'none'],
-    ['cuda13', 'direct', 'summaries', false, true, 'ready', 'system_cuda_13', 'none'],
+    ['cuda13', 'direct', 'summaries', false, false, 'download_available', 'none', 'download_in_app'],
     ['cuda13', 'store', 'summaries', false, true, 'ready', 'system_cuda_13', 'none'],
     ['cuda13', 'direct', 'diarization', false, true, 'ready', 'driver', 'none'],
     ['cuda13', 'store', 'diarization', false, true, 'ready', 'driver', 'none'],
@@ -142,7 +148,7 @@ test('Table-driven Windows resolver matrix: {none, 13, 13 without cuDNN, 12 only
     // 3. System CUDA 13 without cuDNN 9
     ['cuda13_without_cudnn', 'direct', 'parakeetGpu', false, false, 'download_available', 'none', 'download_in_app'],
     ['cuda13_without_cudnn', 'store', 'parakeetGpu', false, false, 'missing_components', 'none', 'install_nvidia_and_recheck'],
-    ['cuda13_without_cudnn', 'direct', 'summaries', false, true, 'ready', 'system_cuda_13', 'none'],
+    ['cuda13_without_cudnn', 'direct', 'summaries', false, false, 'download_available', 'none', 'download_in_app'],
     ['cuda13_without_cudnn', 'store', 'summaries', false, true, 'ready', 'system_cuda_13', 'none'],
     ['cuda13_without_cudnn', 'direct', 'diarization', false, true, 'ready', 'driver', 'none'],
     ['cuda13_without_cudnn', 'store', 'diarization', false, true, 'ready', 'driver', 'none'],
@@ -522,4 +528,135 @@ test('H-8 Gap 4: Store Parakeet getStatus reflects live systemCuda.backends.para
   const coldStatus = getParakeetStatus({ ...baseOpts, systemCuda: null });
   assert.equal(coldStatus.status, 'device-unavailable');
   assert.equal(coldStatus.code, 'PARAKEET_GPU_UNAVAILABLE');
+
+  // 4. resolveDefaultParakeetAdapterId must forward options.systemCuda so stale
+  // Store device.json falls back to CPU when CUDA 13/cuDNN 9 is missing or cold.
+  const wrappedGetStatus = (opts) => getParakeetStatus({ ...opts, lock: opts.adapterId === adapterId ? testLock : undefined });
+  assert.equal(
+    resolveDefaultParakeetAdapterId({
+      ...baseOpts,
+      getStatus: wrappedGetStatus,
+      systemCuda: makeWinSystemCuda('cuda13'),
+    }),
+    'parakeet-onnx-win-cuda-v1',
+  );
+  assert.equal(
+    resolveDefaultParakeetAdapterId({
+      ...baseOpts,
+      getStatus: wrappedGetStatus,
+      systemCuda: makeWinSystemCuda('cuda13_without_cudnn'),
+    }),
+    'parakeet-onnx-win-cpu-v1',
+  );
+  assert.equal(
+    resolveDefaultParakeetAdapterId({
+      ...baseOpts,
+      getStatus: wrappedGetStatus,
+      systemCuda: null,
+    }),
+    'parakeet-onnx-win-cpu-v1',
+  );
+});
+
+test('H-8 hardening: Linux Store summaries fails closed; gpu-runtime-service wires resolver and catches worker errors', async () => {
+  const linuxStoreSummary = resolveFeatureGpuRuntime({
+    platform: 'linux',
+    arch: 'x64',
+    channel: 'store',
+    feature: 'summaries',
+    linuxGpuStatus: {
+      statusCode: 'ready',
+      deviceAvailable: true,
+      gpuName: 'RTX 4070',
+      driverVersion: '585.10.00',
+      computeCapability: '8.9',
+    },
+  });
+  assert.equal(linuxStoreSummary.ready, false);
+  assert.equal(linuxStoreSummary.source, 'none');
+
+  // Worker error degrades gracefully on checkNvidiaGpuAvailability and getSystemCudaDllDirs
+  const failingService = createGpuRuntimeService({
+    app: {},
+    fs,
+    path,
+    platform: 'win32',
+    arch: 'x64',
+    distributionMode: { distributionMode: 'direct', isStoreBuild: false },
+    detectSystemCuda: async () => { throw new Error('worker crashed'); },
+  });
+  const failedGpu = await failingService.checkNvidiaGpuAvailability();
+  assert.equal(failedGpu.hasGPU, false);
+  assert.equal(failedGpu.systemCuda, null);
+  assert.match(failedGpu.probeError, /worker crashed/);
+  assert.equal(failedGpu.featureRuntimes.parakeetGpu.status, 'not_checked');
+  assert.deepEqual(await failingService.getSystemCudaDllDirs('parakeetGpu'), []);
+
+  // forceRefresh after a settled probe runs a fresh probe and checkNvidiaGpuAvailability wires featureRuntimes
+  let probeCount = 0;
+  const refreshService = createGpuRuntimeService({
+    app: {},
+    fs,
+    path,
+    platform: 'win32',
+    arch: 'x64',
+    distributionMode: { distributionMode: 'direct', isStoreBuild: false },
+    detectSystemCuda: async () => {
+      probeCount += 1;
+      return probeCount === 1 ? makeWinSystemCuda('driver_only') : makeWinSystemCuda('cuda13');
+    },
+  });
+  const r1 = await refreshService.getSystemCudaStatus();
+  const r2 = await refreshService.getSystemCudaStatus({ forceRefresh: true });
+  assert.equal(probeCount, 2);
+  assert.equal(r1.cuda13, null);
+  assert.equal(r2.cuda13.version, '13.5');
+  const gpuResult = await refreshService.checkNvidiaGpuAvailability();
+  assert.equal(gpuResult.hasGPU, true);
+  assert.equal(gpuResult.featureRuntimes.diarization.ready, true);
+  assert.equal(gpuResult.featureRuntimes.parakeetGpu.action, 'download_in_app');
+});
+
+test('H-8 hardening: flat-directory split cuDNN 9 inspects sibling engine DLLs and rejects mixed CUDA 12/13', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-h8-cudnn-split-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const hostWin = path.join(root, 'Windows');
+  const progFiles = path.join(root, 'Program Files');
+  fs.mkdirSync(path.join(hostWin, 'System32'), { recursive: true });
+  fs.writeFileSync(path.join(hostWin, 'System32', 'nvidia-smi.exe'), 'MZ-smi');
+
+  const cuda13Bin = path.join(progFiles, 'NVIDIA GPU Computing Toolkit', 'CUDA', 'v13.5', 'bin');
+  fs.mkdirSync(cuda13Bin, { recursive: true });
+  for (const dll of ['cublas64_13.dll', 'cublasLt64_13.dll', 'cudart64_13.dll']) {
+    fs.writeFileSync(path.join(cuda13Bin, dll), 'MZ-cuda13');
+  }
+
+  // Flat cuDNN 9 where cudnn64_9.dll & cudnn_ops64_9.dll only import kernel32.dll,
+  // while cudnn_engines_runtime_compiled64_9.dll imports nvrtc64_130_0.dll
+  const flatBin = path.join(root, 'flat-cudnn', 'bin');
+  fs.mkdirSync(flatBin, { recursive: true });
+  fs.writeFileSync(path.join(flatBin, 'cudnn64_9.dll'), makePeWithImports(['KERNEL32.dll']));
+  fs.writeFileSync(path.join(flatBin, 'cudnn_ops64_9.dll'), makePeWithImports(['KERNEL32.dll']));
+  fs.writeFileSync(path.join(flatBin, 'cudnn_engines_runtime_compiled64_9.dll'), makePeWithImports(['nvrtc64_130_0.dll']));
+
+  const mockExec = (file, args) => {
+    if (args.includes('--query-gpu=name,driver_version')) return 'NVIDIA GeForce RTX 4070, 585.10\n';
+    if (args.includes('--query-gpu=compute_cap')) return '8.9\n';
+    return '| NVIDIA-SMI 585.10 Driver Version: 585.10 CUDA Version: 13.5 |\n';
+  };
+  const env = { SystemRoot: hostWin, ProgramFiles: progFiles, CUDNN_PATH: path.join(root, 'flat-cudnn') };
+  const okDetected = detectWindowsSystemCuda({
+    platform: 'win32', env, fsModule: fs, pathModule: path, execFileSyncFn: mockExec, llamaCudaMajor: 13,
+  });
+  assert.equal(okDetected.cudnn9.cudaMajor, 13);
+  assert.equal(okDetected.backends.parakeetGpu.ready, true);
+
+  // Adding a conflicting CUDA 12 sibling DLL fails closed as ambiguous
+  fs.writeFileSync(path.join(flatBin, 'cudnn_graph64_9.dll'), makePeWithImports(['cublas64_12.dll']));
+  const mixedDetected = detectWindowsSystemCuda({
+    platform: 'win32', env, fsModule: fs, pathModule: path, execFileSyncFn: mockExec, llamaCudaMajor: 13,
+  });
+  assert.equal(mixedDetected.cudnn9.cudaMajor, null);
+  assert.equal(mixedDetected.backends.parakeetGpu.ready, false);
 });

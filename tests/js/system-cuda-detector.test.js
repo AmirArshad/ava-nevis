@@ -1100,3 +1100,56 @@ test('cuDNN 9 discovery prefers CUDA 13 over CUDA 12 and explicit CUDA 13 over g
   assert.equal(driverOld.backends.parakeetGpu.status, 'driver_too_old');
   assert.equal(driverOld.overallStatus, 'driver_too_old');
 });
+
+test('probeWindowsNvidiaDriver selects Turing+ GPU on multi-GPU hosts when GPU 0 is pre-Turing', (t) => {
+  const root = makeTempDir('avanevis-syscuda-multigpu-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const host = createFakeWindowsHost(root, { withNvidiaSmi: true });
+  const cuda13 = installFakeCudaToolkit(host.programFiles, '13.5', 13);
+  installFakeCudnn9(host.programFiles, '9.28.1.4', '13.5');
+
+  const multiGpuExec = (file, args) => {
+    if (args.includes('--query-gpu=name,driver_version')) {
+      return 'NVIDIA GeForce GTX 1060, 585.10\nNVIDIA GeForce RTX 4070, 585.10\n';
+    }
+    if (args.includes('--query-gpu=compute_cap')) {
+      return '6.1\n8.9\n';
+    }
+    return '| NVIDIA-SMI 585.10 Driver Version: 585.10 CUDA Version: 13.5 |\n';
+  };
+
+  const detected = detectWindowsSystemCuda({
+    llamaCudaMajor: 13,
+    platform: 'win32',
+    env: host.env,
+    fsModule: fs,
+    pathModule: path,
+    execFileSyncFn: multiGpuExec,
+  });
+  assert.equal(detected.driver.gpuName, 'NVIDIA GeForce RTX 4070');
+  assert.equal(detected.driver.computeCapability, '8.9');
+  assert.equal(detected.backends.parakeetGpu.ready, true);
+  assert.equal(detected.backends.llamaCpp.ready, true);
+  assert.equal(detected.backends.speakrs.ready, true);
+  assert.equal(detected.overallStatus, 'ready');
+  assert.equal(detected.cuda13.binDir, cuda13.binDir);
+
+  // Numeric comparison handles Blackwell compute capability 12.0 > 8.9
+  const blackwellDriver = probeWindowsNvidiaDriver({
+    platform: 'win32',
+    env: host.env,
+    fsModule: fs,
+    pathModule: path,
+    execFileSyncFn: (file, args) => {
+      if (args.includes('--query-gpu=name,driver_version')) {
+        return 'NVIDIA GeForce RTX 4070, 585.10\nNVIDIA GeForce RTX 5090, 585.10\n';
+      }
+      if (args.includes('--query-gpu=compute_cap')) {
+        return '8.9\n12.0\n';
+      }
+      return '| NVIDIA-SMI 585.10 Driver Version: 585.10 CUDA Version: 13.5 |\n';
+    },
+  });
+  assert.equal(blackwellDriver.gpuName, 'NVIDIA GeForce RTX 5090');
+  assert.equal(blackwellDriver.computeCapability, '12.0');
+});

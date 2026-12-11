@@ -9,7 +9,9 @@ const path = require('node:path');
 
 const {
   assertParakeetBaseRuntime,
+  isMachOExemptPath,
   isMachOFile,
+  parseCliArgs,
 } = require('../../scripts/verify-parakeet-base-runtime');
 
 const FAKE_DIGEST = 'a'.repeat(64);
@@ -95,8 +97,9 @@ test('verify-parakeet-base-runtime validates macOS base runtime with codesigned 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-pb-mac-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  // Mach-O 64-bit little-endian magic (0xcffaedfe)
-  const origMachO = Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x01, 0x02, 0x03, 0x04]);
+  // Valid 32-byte Mach-O 64-bit little-endian header (0xcffaedfe)
+  const origMachO = Buffer.alloc(32, 0);
+  origMachO.writeUInt32BE(0xcffaedfe, 0);
   const signedMachO = Buffer.concat([origMachO, Buffer.from('CODESIGN-BLOB')]);
   const pyFile = Buffer.from('import mlx\n');
 
@@ -107,6 +110,10 @@ test('verify-parakeet-base-runtime validates macOS base runtime with codesigned 
   const lock = makeFakeLock('parakeet-mlx-metal-v1', files);
   const runtimeDir = writeTree(root, 'parakeet-mlx-metal-v1', FAKE_DIGEST, files);
 
+  assert.equal(isMachOExemptPath('mlx/lib/libmlx.dylib'), true);
+  assert.equal(isMachOExemptPath('mlx/core.cpython-313-darwin.so'), true);
+  assert.equal(isMachOExemptPath('parakeet_mlx/__init__.py'), false);
+  assert.equal(isMachOExemptPath('mlx/lib/mlx.metallib'), false);
   assert.equal(isMachOFile(path.join(runtimeDir, 'mlx', 'lib', 'libmlx.dylib')), true);
   assert.equal(isMachOFile(path.join(runtimeDir, 'parakeet_mlx', '__init__.py')), false);
 
@@ -124,12 +131,33 @@ test('verify-parakeet-base-runtime validates macOS base runtime with codesigned 
   assert.equal(ok.hashedFileCount, 1);
   assert.equal(ok.signedMachOCount, 1);
 
-  // Tampering a non-Mach-O Python file still fails closed
+  // Truncated 4-byte Mach-O magic in .dylib must NOT pass exemption
+  fs.writeFileSync(path.join(runtimeDir, 'mlx', 'lib', 'libmlx.dylib'), Buffer.from([0xcf, 0xfa, 0xed, 0xfe]));
+  assert.equal(isMachOFile(path.join(runtimeDir, 'mlx', 'lib', 'libmlx.dylib')), false);
+  assert.throws(
+    () => assertParakeetBaseRuntime(root, { platform: 'darwin', arch: 'arm64', adapterId: 'parakeet-mlx-metal-v1', lock, allowSignedMachO: true }),
+    /SHA-256|size/i,
+  );
+  fs.writeFileSync(path.join(runtimeDir, 'mlx', 'lib', 'libmlx.dylib'), signedMachO);
+
+  // Tampering a non-Mach-O Python file with a valid 32-byte Mach-O header MUST fail closed (no bypass!)
+  fs.writeFileSync(path.join(runtimeDir, 'parakeet_mlx', '__init__.py'), signedMachO);
+  assert.throws(
+    () => assertParakeetBaseRuntime(root, { platform: 'darwin', arch: 'arm64', adapterId: 'parakeet-mlx-metal-v1', lock, allowSignedMachO: true }),
+    /SHA-256|size/i,
+  );
+
+  // Tampering a non-Mach-O Python file with plain text still fails closed
   fs.writeFileSync(path.join(runtimeDir, 'parakeet_mlx', '__init__.py'), Buffer.from('import bad\n'));
   assert.throws(
     () => assertParakeetBaseRuntime(root, { platform: 'darwin', arch: 'arm64', adapterId: 'parakeet-mlx-metal-v1', lock, allowSignedMachO: true }),
     /SHA-256|size/i,
   );
+
+  // CLI arg parser fails fast on unknown flags or missing option values
+  assert.throws(() => parseCliArgs(['--unknown-flag']), /Unknown CLI argument/i);
+  assert.throws(() => parseCliArgs(['--resources']), /Missing value/i);
+  assert.throws(() => parseCliArgs(['--platform', '--arch', 'arm64']), /Missing value/i);
 });
 
 test('macOS and Windows packaging verifiers invoke verify-parakeet-base-runtime.js', () => {

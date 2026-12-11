@@ -485,4 +485,47 @@ test('H-8 UI guidance: unsupported pre-Turing GPU (< sm_75) explains CPU transcr
   }));
   assert.equal(flatNullVm.components.find((item) => item.id === 'cudnn9').tone, 'warning');
   assert.equal(flatNullVm.features.find((item) => item.id === 'parakeetGpu').ready, false);
+
+  // Cold-cache Store view model reports Not Checked rather than CPU Only
+  const coldVm = buildStoreGpuStatusViewModel(null);
+  assert.equal(coldVm.badgeText, 'Not Checked');
+
+  // Direct Windows driver_too_old surfaces update guidance for Speakrs and Summaries too
+  const oldDriverSystemCuda = makeSystemCuda({
+    llamaCudaMajor: 13,
+    driver: { available: true, gpuName: 'RTX 4070', driverVersion: '515.00', computeCapability: '8.9', maxCudaMajor: 11 },
+  });
+  const directSpeakrsOld = buildBackendGpuGuidance({
+    backend: 'speakrs',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, gpuName: 'RTX 4070', computeCapability: '8.9', systemCuda: oldDriverSystemCuda },
+  });
+  assert.equal(directSpeakrsOld.action, 'update_driver_and_recheck');
+  assert.equal(directSpeakrsOld.links[0].url, STORE_NVIDIA_URLS.nvidiaDrivers);
+
+  const directSummaryOld = buildBackendGpuGuidance({
+    backend: 'summary',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, gpuName: 'RTX 4070', computeCapability: '8.9', systemCuda: oldDriverSystemCuda },
+  });
+  assert.equal(directSummaryOld.action, 'update_driver_and_recheck');
+  assert.equal(directSummaryOld.links[0].url, STORE_NVIDIA_URLS.nvidiaDrivers);
+
+  // Direct Windows Parakeet GPU still requires in-app download even when system CUDA 13 + cuDNN 9 exists
+  const readySystemCuda = makeSystemCuda({
+    llamaCudaMajor: 13,
+    driver: { available: true, gpuName: 'RTX 4070', driverVersion: '585.10', computeCapability: '8.9', maxCudaMajor: 13 },
+    cuda13: { major: 13, minor: 5, version: '13.5', binDir: 'C:\\CUDA\\v13.5\\bin' },
+    cudnn9: { found: true, version: '9.28.1.4', binDir: 'C:\\CUDNN\\bin\\13.5', cudaMajor: 13, installations: [{ version: '9.28.1.4', binDir: 'C:\\CUDNN\\bin\\13.5', cudaMajor: 13 }] },
+  });
+  const directParakeetWithSysCuda = buildBackendGpuGuidance({
+    backend: 'parakeet',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, gpuName: 'RTX 4070', computeCapability: '8.9', systemCuda: readySystemCuda },
+  });
+  assert.equal(directParakeetWithSysCuda.action, 'download_in_app');
+  assert.match(directParakeetWithSysCuda.message, /Settings > Transcription/i);
 });

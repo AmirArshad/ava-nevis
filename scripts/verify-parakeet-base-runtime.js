@@ -29,14 +29,15 @@ const {
   expectedRuntimeFiles,
 } = require('../src/main/parakeet-runtime');
 
-const MACHO_MAGICS = new Set([
-  0xfeedface,
-  0xcefaedfe,
-  0xfeedfacf,
-  0xcffaedfe,
-  0xcafebabe,
-  0xbebafeca,
-]);
+const MACHO_32_MAGICS = new Set([0xfeedface, 0xcefaedfe]);
+const MACHO_64_MAGICS = new Set([0xfeedfacf, 0xcffaedfe]);
+const MACHO_FAT_BE_MAGIC = 0xcafebabe;
+const MACHO_FAT_LE_MAGIC = 0xbebafeca;
+const MACHO_EXEMPT_PATH_RE = /\.(?:so|dylib)(?:\.\d+)*$/i;
+
+function isMachOExemptPath(relativePath) {
+  return MACHO_EXEMPT_PATH_RE.test(String(relativePath || ''));
+}
 
 function fail(message) {
   const error = new Error(message);
@@ -62,13 +63,29 @@ function sha256FileSync(filePath, fsModule = fs) {
 function isMachOFile(filePath, fsModule = fs) {
   let fd;
   try {
+    const stat = fsModule.lstatSync(filePath);
+    if (!stat.isFile() || stat.isSymbolicLink()) return false;
     fd = fsModule.openSync(filePath, 'r');
-    const header = Buffer.alloc(4);
-    const bytesRead = fsModule.readSync(fd, header, 0, 4, 0);
-    if (bytesRead < 4) return false;
+    const header = Buffer.alloc(32);
+    const bytesRead = fsModule.readSync(fd, header, 0, 32, 0);
+    if (bytesRead < 8) return false;
     const magicBE = header.readUInt32BE(0);
     const magicLE = header.readUInt32LE(0);
-    return MACHO_MAGICS.has(magicBE) || MACHO_MAGICS.has(magicLE);
+    if (MACHO_64_MAGICS.has(magicBE) || MACHO_64_MAGICS.has(magicLE)) {
+      return bytesRead >= 32 && stat.size >= 32;
+    }
+    if (MACHO_32_MAGICS.has(magicBE) || MACHO_32_MAGICS.has(magicLE)) {
+      return bytesRead >= 28 && stat.size >= 28;
+    }
+    if (magicBE === MACHO_FAT_BE_MAGIC) {
+      const nfatArch = header.readUInt32BE(4);
+      return nfatArch >= 1 && nfatArch <= 16 && stat.size >= 8 + (nfatArch * 20);
+    }
+    if (magicBE === MACHO_FAT_LE_MAGIC) {
+      const nfatArch = header.readUInt32LE(4);
+      return nfatArch >= 1 && nfatArch <= 16 && stat.size >= 8 + (nfatArch * 20);
+    }
+    return false;
   } catch {
     return false;
   } finally {
@@ -187,7 +204,11 @@ function assertParakeetBaseRuntime(resourcesRoot, {
       fail(`Bundled Parakeet base runtime contains an unexpected file: ${relativePath}`);
     }
     const record = expectedByPath.get(relativePath);
-    const machOSignedExempt = Boolean(allowSignedMachO && isMachOFile(entry.fullPath, fsModule));
+    const machOSignedExempt = Boolean(
+      allowSignedMachO
+      && isMachOExemptPath(record.relativePath)
+      && isMachOFile(entry.fullPath, fsModule),
+    );
     if (machOSignedExempt) {
       if (!Number.isFinite(entry.stat.size) || entry.stat.size <= 0) {
         fail(`Bundled Parakeet base Mach-O file is empty: ${relativePath}`);
@@ -224,16 +245,28 @@ function assertParakeetBaseRuntime(resourcesRoot, {
 
 function parseCliArgs(argv) {
   const args = { platform: process.platform, arch: process.arch, resources: '', strictMachO: false };
+  const readValue = (flag, index) => {
+    const next = argv[index + 1];
+    if (typeof next !== 'string' || !next || next.startsWith('--')) {
+      fail(`Missing value for CLI option: ${flag}`);
+    }
+    return next;
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
-    if (token === '--platform' && argv[i + 1]) {
-      args.platform = argv[++i];
-    } else if (token === '--arch' && argv[i + 1]) {
-      args.arch = argv[++i];
-    } else if (token === '--resources' && argv[i + 1]) {
-      args.resources = argv[++i];
+    if (token === '--platform') {
+      args.platform = readValue(token, i);
+      i += 1;
+    } else if (token === '--arch') {
+      args.arch = readValue(token, i);
+      i += 1;
+    } else if (token === '--resources') {
+      args.resources = readValue(token, i);
+      i += 1;
     } else if (token === '--strict-macho') {
       args.strictMachO = true;
+    } else {
+      fail(`Unknown CLI argument: ${token}`);
     }
   }
   return args;
@@ -263,6 +296,7 @@ if (require.main === module) {
 
 module.exports = {
   assertParakeetBaseRuntime,
+  isMachOExemptPath,
   isMachOFile,
   parseCliArgs,
 };

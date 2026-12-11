@@ -195,7 +195,7 @@
       if (effectiveSystemCuda && effectiveSystemCuda.cuda13) {
         const hasCudnn13 = Boolean(sysBackends.parakeetGpu && sysBackends.parakeetGpu.ready);
         return {
-          description: `${gpuName} detected with system CUDA ${effectiveSystemCuda.cuda13.version} Toolkit${hasCudnn13 ? ' and cuDNN 9' : ''}. Speaker ID and Summaries & Chat use your NVIDIA driver directly. Parakeet GPU transcription has its own setup in Settings > Transcription.`,
+          description: `${gpuName} detected with system CUDA ${effectiveSystemCuda.cuda13.version} Toolkit${hasCudnn13 ? ' and cuDNN 9' : ''}. Speaker ID uses your NVIDIA driver directly; Parakeet GPU and Summaries & Chat download their isolated pinned CUDA 13 runtimes in app when set up in Settings.`,
           statusLabel: 'CUDA 13 Ready',
           guidanceTitle: '',
           guidanceBody: '',

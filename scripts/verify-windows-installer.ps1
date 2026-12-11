@@ -98,14 +98,21 @@ try {
                            'resources/python/Lib/site-packages/faster_whisper',
                            'resources/python/Lib/site-packages/ctranslate2',
                            'resources/python/Lib/site-packages/ctranslate2.libs',
-                           'resources/python/Lib/site-packages/mlx_whisper')) {
+                           'resources/python/Lib/site-packages/mlx_whisper',
+                           'resources/python/Lib/site-packages/torch')) {
         if (Test-Path (Join-Path $installDir $relative)) { throw "Installed Python still ships a pruned or retired path: $relative" }
+    }
+    $sitePackagesDir = Join-Path $installDir 'resources/python/Lib/site-packages'
+    foreach ($retiredMeta in @('faster_whisper-*', 'ctranslate2-*', 'mlx_whisper-*', 'torch-*')) {
+        $matches = Get-ChildItem -Path $sitePackagesDir -Filter $retiredMeta -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -like '*.dist-info' -or $_.Name -like '*.egg-info' }
+        if ($matches) { throw "Installed Python still ships retired package metadata: $($matches[0].Name)" }
     }
     $env:AVANEVIS_PACKAGED = '1'
     $env:PYTHONNOUSERSITE = '1'
     $env:PYTHONDONTWRITEBYTECODE = '1'
     $env:ORT_DISABLE_TELEMETRY = '1'
-    & (Join-Path $installDir 'resources/python/python.exe') -c "import os, sys; assert sys.version_info[:3] >= (3, 13, 18), sys.version; os.environ['ORT_RUNNING_UNIT_TESTS']='0'; import transcription; assert os.environ['ORT_RUNNING_UNIT_TESTS']=='1'; import onnxruntime, importlib.util as u; assert onnxruntime.__version__=='1.32.0'; assert all(u.find_spec(n) is None for n in ('faster_whisper', 'ctranslate2', 'mlx_whisper')), 'retired Whisper package bundled'; print(sys.version.split()[0], onnxruntime.__version__)"
+    & (Join-Path $installDir 'resources/python/python.exe') -c "import os, sys; assert sys.version_info[:3] >= (3, 13, 18), sys.version; os.environ['ORT_RUNNING_UNIT_TESTS']='0'; import transcription; assert os.environ['ORT_RUNNING_UNIT_TESTS']=='1'; import onnxruntime, importlib.util as u; assert onnxruntime.__version__=='1.32.0'; assert all(u.find_spec(n) is None for n in ('faster_whisper', 'ctranslate2', 'mlx_whisper', 'torch')), 'retired Whisper/torch package bundled'; print(sys.version.split()[0], onnxruntime.__version__)"
     if ($LASTEXITCODE -ne 0) { throw 'Installed Python runtime imports failed' }
     & (Join-Path $installDir 'resources/ffmpeg/ffmpeg.exe') -version
     if ($LASTEXITCODE -ne 0) { throw 'Installed FFmpeg failed' }

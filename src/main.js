@@ -954,13 +954,6 @@ gpuRuntimeService = createGpuRuntimeService({
   terminateProcessBestEffort,
   assertTrustedRendererSender,
   waitForAiComputeQueueIdle,
-  hasPendingAiComputeWork: () => aiComputeActionQueue.hasPendingWork(),
-  getBusyTranscriptionJobCount: () => (
-    transcriptionService && typeof transcriptionService.getBusyTranscriptionJobCount === 'function'
-      ? transcriptionService.getBusyTranscriptionJobCount()
-      : 0
-  ),
-  formatQueuedTranscriptionBusyMessage,
   enqueueGpuResourceAction: enqueueGpuResourceActionWithUnload,
   isQuitCommitted,
   distributionMode,

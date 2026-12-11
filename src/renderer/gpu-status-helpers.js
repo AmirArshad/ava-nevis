@@ -97,14 +97,17 @@
 
   function buildStoreGpuStatusViewModel(systemCuda, { isRechecking = false, recheckError = '' } = {}) {
     const errorMessage = typeof recheckError === 'string' ? recheckError.trim() : '';
-    const data = systemCuda && typeof systemCuda === 'object' ? systemCuda : {};
+    const isColdCache = !systemCuda || typeof systemCuda !== 'object';
+    const data = isColdCache ? {} : systemCuda;
     const driver = data.driver && typeof data.driver === 'object' ? data.driver : { available: false };
     const backends = data.backends && typeof data.backends === 'object' ? data.backends : {};
     const urls = (data.downloadUrls && typeof data.downloadUrls === 'object')
       ? data.downloadUrls
       : STORE_NVIDIA_URLS;
     const hasDriver = Boolean(driver.available);
-    const overallStatus = String(data.overallStatus || (hasDriver ? 'missing_components' : 'cpu_only'));
+    const overallStatus = isColdCache
+      ? 'not_checked'
+      : String(data.overallStatus || (hasDriver ? 'missing_components' : 'cpu_only'));
     const unsupportedGpu = overallStatus === 'unsupported_gpu'
       || (backends.parakeetGpu && backends.parakeetGpu.status === 'unsupported_gpu')
       || (driver.computeCapability != null && driver.computeCapability !== '' && Number(driver.computeCapability) < 7.5);
@@ -114,6 +117,9 @@
     if (isRechecking) {
       badgeText = 'Checking…';
       badgeClass = 'installing';
+    } else if (overallStatus === 'not_checked') {
+      badgeText = 'Not Checked';
+      badgeClass = '';
     } else if (overallStatus === 'ready') {
       badgeText = 'GPU Ready';
       badgeClass = 'enabled';
@@ -600,9 +606,9 @@
       }
 
       if (normalizedBackend === 'parakeet') {
-        // Direct builds (Decision C1): verified system CUDA 13 + cuDNN 9 is used
-        // when present; otherwise Parakeet GPU offers explicit in-app download
-        // in Settings > Transcription.
+        // Direct builds bundle only CPU Parakeet (onnxruntime CPU + onnx-asr),
+        // so Parakeet GPU always installs its isolated pinned CUDA 13 runtime
+        // from Settings > Transcription.
         if (!hasGpu) {
           return {
             title: 'NVIDIA driver required for Parakeet GPU',
@@ -621,18 +627,9 @@
             links: [driverLink],
           };
         }
-        if (sysBackends.parakeetGpu && sysBackends.parakeetGpu.ready) {
-          return {
-            title: 'System CUDA 13 and cuDNN 9 ready',
-            message: 'Verified system CUDA 13 Toolkit and cuDNN 9 detected for Parakeet GPU. Parakeet ONNX CPU (int8) is also available.',
-            missingComponent: null,
-            action: 'none',
-            links: [],
-          };
-        }
         return {
           title: 'NVIDIA GPU detected',
-          message: 'Parakeet GPU setup in Settings > Transcription downloads its pinned CUDA 13 runtime. Parakeet ONNX CPU (int8) is also available.',
+          message: 'Parakeet GPU setup in Settings > Transcription downloads its isolated pinned CUDA 13 runtime. Parakeet ONNX CPU (int8) is also available.',
           missingComponent: null,
           action: 'download_in_app',
           links: [],
@@ -645,6 +642,16 @@
             title: 'NVIDIA GPU and driver required for Speaker ID',
             message: 'Speaker ID requires an NVIDIA GPU and compatible NVIDIA driver (driver-only PTX JIT — no CUDA Toolkit or cuDNN install is required).',
             missingComponent: 'NVIDIA GPU and compatible NVIDIA driver',
+            action: 'cpu_only',
+            links: [driverLink],
+          };
+        }
+        if (sysBackends.speakrs && sysBackends.speakrs.status === 'driver_too_old') {
+          return {
+            title: 'Update your NVIDIA driver',
+            message: sysBackends.speakrs.guidance || 'Update your NVIDIA driver to 527.41 or newer for Speaker ID, then select Re-check.',
+            missingComponent: 'NVIDIA driver',
+            action: 'update_driver_and_recheck',
             links: [driverLink],
           };
         }
@@ -652,6 +659,7 @@
           title: 'Speaker ID GPU ready',
           message: 'NVIDIA GPU and compatible NVIDIA driver detected. Speaker ID runs directly on your NVIDIA driver — no CUDA Toolkit or cuDNN install is required.',
           missingComponent: null,
+          action: 'none',
           links: [],
         };
       }
@@ -662,13 +670,24 @@
             title: 'NVIDIA GPU and driver required for Summaries & Chat',
             message: 'Summaries & Chat require an NVIDIA GPU and driver. Install or update your NVIDIA driver to enable local Summaries & Chat.',
             missingComponent: 'NVIDIA GPU and driver',
+            action: 'cpu_only',
+            links: [driverLink],
+          };
+        }
+        if (sysBackends.llamaCpp && sysBackends.llamaCpp.status === 'driver_too_old') {
+          return {
+            title: 'Update your NVIDIA driver',
+            message: sysBackends.llamaCpp.guidance || 'Update your NVIDIA driver to 580.00 or newer for CUDA 13 Summaries & Chat, then select Re-check.',
+            missingComponent: 'NVIDIA driver',
+            action: 'update_driver_and_recheck',
             links: [driverLink],
           };
         }
         return {
           title: 'Summaries & Chat GPU ready',
-          message: 'NVIDIA GPU and driver detected for local Summaries & Chat.',
+          message: 'NVIDIA GPU and compatible driver detected. Summaries & Chat downloads its isolated pinned CUDA 13 runtime in app when set up.',
           missingComponent: null,
+          action: 'download_in_app',
           links: [],
         };
       }

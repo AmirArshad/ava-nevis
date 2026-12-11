@@ -287,24 +287,24 @@ function parseNvidiaSmiMaxCuda(output) {
   };
 }
 
-function parseComputeCapability(raw) {
-  const lines = String(raw || '')
+function parseComputeCapabilities(raw) {
+  return String(raw || '')
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter(Boolean);
-  for (const line of lines) {
-    if (/^\d+\.\d+$/.test(line)) {
-      return line;
-    }
-  }
-  return null;
+    .filter((line) => /^\d+\.\d+$/.test(line));
 }
 
-function parseNvidiaSmiCsvLine(output) {
+function parseComputeCapability(raw) {
+  const list = parseComputeCapabilities(raw);
+  return list.length > 0 ? list[0] : null;
+}
+
+function parseNvidiaSmiCsvLines(output) {
   const lines = String(output || '')
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
+  const gpus = [];
   for (const line of lines) {
     if (/nvidia-smi has failed/i.test(line)) {
       continue;
@@ -312,14 +312,36 @@ function parseNvidiaSmiCsvLine(output) {
     const parts = line.split(',').map((part) => part.trim());
     if (parts.length >= 2 && parts[0] && parts[1] && parseVersionTuple(parts[1]) !== null) {
       const computeCapability = parts.length >= 3 && /^\d+\.\d+$/.test(parts[2]) ? parts[2] : null;
-      return {
+      gpus.push({
         gpuName: parts[0],
         driverVersion: parts[1],
         computeCapability,
-      };
+      });
     }
   }
-  return null;
+  return gpus;
+}
+
+function parseNvidiaSmiCsvLine(output) {
+  const gpus = parseNvidiaSmiCsvLines(output);
+  return gpus.length > 0 ? gpus[0] : null;
+}
+
+function selectPreferredWindowsNvidiaGpu(gpus = []) {
+  if (!Array.isArray(gpus) || gpus.length === 0) {
+    return null;
+  }
+  let best = gpus[0];
+  let bestCap = best.computeCapability != null ? Number(best.computeCapability) : Number.NEGATIVE_INFINITY;
+  for (let i = 1; i < gpus.length; i += 1) {
+    const candidate = gpus[i];
+    const cap = candidate.computeCapability != null ? Number(candidate.computeCapability) : Number.NEGATIVE_INFINITY;
+    if (Number.isFinite(cap) && (!Number.isFinite(bestCap) || cap > bestCap)) {
+      best = candidate;
+      bestCap = cap;
+    }
+  }
+  return best;
 }
 
 function probeWindowsNvidiaDriver({
@@ -382,24 +404,34 @@ function probeWindowsNvidiaDriver({
     return empty;
   }
 
-  const parsedCsv = parseNvidiaSmiCsvLine(csvOutput);
-  if (!parsedCsv || !parsedCsv.gpuName) {
+  const parsedGpus = parseNvidiaSmiCsvLines(csvOutput);
+  if (parsedGpus.length === 0) {
     return empty;
   }
 
-  let computeCapability = parsedCsv.computeCapability || null;
-  if (!computeCapability) {
+  if (parsedGpus.some((gpu) => !gpu.computeCapability)) {
     try {
       const ccOutput = String(execFileSyncFn(
         verifiedExecutable,
         ['--query-gpu=compute_cap', '--format=csv,noheader'],
         execOpts,
       ) || '');
-      computeCapability = parseComputeCapability(ccOutput);
+      const caps = parseComputeCapabilities(ccOutput);
+      for (let i = 0; i < parsedGpus.length; i += 1) {
+        if (!parsedGpus[i].computeCapability && caps[i]) {
+          parsedGpus[i].computeCapability = caps[i];
+        }
+      }
     } catch (_error) {
-      computeCapability = null;
+      // Leave computeCapability null if nvidia-smi does not support compute_cap.
     }
   }
+
+  const parsedCsv = selectPreferredWindowsNvidiaGpu(parsedGpus);
+  if (!parsedCsv || !parsedCsv.gpuName) {
+    return empty;
+  }
+  const computeCapability = parsedCsv.computeCapability || null;
 
   let maxCuda = parseNvidiaSmiMaxCuda(csvOutput);
   if (!maxCuda) {
@@ -884,9 +916,28 @@ function discoverWindowsCudnn9({
     let peVerificationReason = null;
     if (detectedCudaMajor === null) {
       // Flat bin\ directory (no bin\12 or bin\13 subdir): inspect PE import
-      // tables of cudnn64_9.dll / cudnn_ops64_9.dll so a CUDA 12 cuDNN 9 build
-      // unpacked into a flat directory cannot pass CUDA 13 admission (H-8).
-      const peCheck = readCudnnPeCudaMajor([dllCheck.path, opsCheck.path], fsModule);
+      // tables of cudnn64_9.dll, cudnn_ops64_9.dll, and any present split
+      // cuDNN 9 sibling DLLs so a CUDA 12 cuDNN 9 build unpacked into a flat
+      // directory cannot pass CUDA 13 admission while split CUDA 13 builds that
+      // statically import CUDA/NVRTC in graph/engine DLLs are recognized (H-8).
+      const peCandidatePaths = [dllCheck.path, opsCheck.path];
+      for (const siblingName of [
+        'cudnn_graph64_9.dll',
+        'cudnn_engines_runtime_compiled64_9.dll',
+        'cudnn_cnn64_9.dll',
+        'cudnn_adv64_9.dll',
+      ]) {
+        const siblingCheck = verifyRegularNonSymlinkFile(pathModule.join(dirCheck.path, siblingName), {
+          fsModule,
+          pathModule,
+          hostPlatform,
+          containingDir: dirCheck.path,
+        });
+        if (siblingCheck.ok) {
+          peCandidatePaths.push(siblingCheck.path);
+        }
+      }
+      const peCheck = readCudnnPeCudaMajor(peCandidatePaths, fsModule);
       if (peCheck.ok) {
         detectedCudaMajor = peCheck.cudaMajor;
       } else {

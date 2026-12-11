@@ -9349,7 +9349,6 @@ async function initSettingsTabOnce() {
   await checkGPUStatus();
 
   // Set up event listeners
-  document.getElementById('install-gpu-btn').addEventListener('click', installGPUAcceleration);
   document.getElementById('uninstall-gpu-btn').addEventListener('click', uninstallGPUAcceleration);
   const recheckSystemCudaBtn = document.getElementById('recheck-system-cuda-btn');
   if (recheckSystemCudaBtn) {
@@ -9726,14 +9725,21 @@ async function checkGPUStatus() {
       gpuValue1.className = hasGpu ? 'info-value success' : 'info-value warning';
       gpuLabel2.textContent = 'Acceleration:';
       const hasSystemCuda13 = Boolean(systemCuda && systemCuda.cuda13);
-      gpuValue2.textContent = hasGpu
-        ? (hasSystemCuda13 ? `NVIDIA driver · System CUDA ${systemCuda.cuda13.version}` : 'NVIDIA driver')
-        : 'CPU only';
-      gpuValue2.className = 'info-value';
+      const badgeLabel = (directGuidance && directGuidance.statusLabel) || (hasGpu ? 'Driver Detected' : 'CPU Only');
+      const isDirectCpuOnly = !hasGpu || badgeLabel === 'CPU Only';
+      const isDirectDriverTooOld = badgeLabel === 'Driver Update Needed';
+      gpuValue2.textContent = isDirectCpuOnly
+        ? 'CPU only'
+        : (isDirectDriverTooOld
+          ? 'NVIDIA driver update needed'
+          : (hasSystemCuda13 ? `NVIDIA driver · System CUDA ${systemCuda.cuda13.version}` : 'NVIDIA driver'));
+      gpuValue2.className = (isDirectCpuOnly || isDirectDriverTooOld) ? 'info-value warning' : 'info-value';
       gpuLabel3.textContent = 'GPU setup:';
-      gpuValue3.textContent = hasSystemCuda13
-        ? 'System CUDA 13 detected'
-        : 'Download pinned CUDA 13 in app when setting up GPU features';
+      gpuValue3.textContent = isDirectCpuOnly
+        ? 'CPU transcription (Parakeet ONNX int8)'
+        : (isDirectDriverTooOld
+          ? 'Update NVIDIA driver for CUDA 13 features'
+          : 'Speaker ID uses driver directly; GPU transcription & Summaries download pinned CUDA 13 in app');
       gpuValue3.className = 'info-value';
       if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics:';
       if (gpuValue4) {
@@ -9744,9 +9750,8 @@ async function checkGPUStatus() {
         gpuValue4.className = 'info-value';
       }
       if (gpuRow4) gpuRow4.style.display = 'flex';
-      const badgeLabel = (directGuidance && directGuidance.statusLabel) || (hasGpu ? 'Driver Detected' : 'CPU Only');
       statusBadge.textContent = badgeLabel;
-      statusBadge.classList.add(hasGpu && badgeLabel !== 'CPU Only' && badgeLabel !== 'Driver Update Needed' ? 'enabled' : 'disabled');
+      statusBadge.classList.add(!isDirectCpuOnly && !isDirectDriverTooOld ? 'enabled' : 'disabled');
       gpuActions.style.display = 'none';
       installBtn.disabled = true;
     } else if (platform === 'linux') {
@@ -9886,113 +9891,6 @@ async function refreshHomePrompts() {
     await checkGPUStatus();
   } catch (error) {
     console.warn('Could not refresh home setup prompts:', error);
-  }
-}
-
-async function installGPUAcceleration() {
-  const installBtn = document.getElementById('install-gpu-btn');
-  const statusBadge = document.getElementById('gpu-status-badge');
-  const progressDiv = document.getElementById('gpu-progress');
-  const progressBar = document.getElementById('gpu-progress-bar');
-  const progressText = document.getElementById('gpu-progress-text');
-  const logDiv = document.getElementById('gpu-log');
-  const logOutput = document.getElementById('gpu-log-output');
-
-  // Show confirmation
-  const isRepairFlow = installBtn.dataset.mode === 'repair';
-  const downloadSizeCopy = 'about 1 GB';
-  const confirmed = confirm(
-    (isRepairFlow
-      ? `Repair AvaNevis's managed CUDA 12 libraries (${downloadSizeCopy})?\n\n`
-      : `Download and install AvaNevis's managed CUDA 12 libraries (${downloadSizeCopy}) for Speaker ID and Summaries & Chat on your NVIDIA GPU?\n\n`) +
-    'Any existing system CUDA Toolkit (12 or 13) on this computer will not be modified. This may take several minutes depending on your connection.'
-  );
-
-  if (!confirmed) return;
-
-  // UI setup
-  installBtn.disabled = true;
-  installBtn.classList.add('is-loading');
-  statusBadge.textContent = 'Installing...';
-  statusBadge.className = 'setting-badge installing';
-  progressDiv.style.display = 'block';
-  logDiv.style.display = 'block';
-  logOutput.textContent = '';
-  progressBar.style.width = '0%';
-  progressText.textContent = 'Starting installation...';
-
-  let progressInterval = null;
-  try {
-    // Simulate progress (pip doesn't give us real progress)
-    let progress = 0;
-    progressInterval = setInterval(() => {
-      if (progress < 90) {
-        progress += Math.random() * 5;
-        progressBar.style.width = `${Math.min(progress, 90)}%`;
-      }
-    }, 2000);
-
-    progressText.textContent = isRepairFlow
-      ? 'Checking GPU runtime and repairing compatibility...'
-      : 'Checking GPU runtime and installing libraries...';
-
-    const ensureResult = await window.electronAPI.ensureCompatibleGpuRuntime({
-      skipInstallIfReady: true,
-      forceRepair: isRepairFlow,
-    });
-
-    if (!ensureResult || !ensureResult.success) {
-      throw new Error((ensureResult && ensureResult.message) || 'GPU runtime is still not loadable.');
-    }
-
-    // Complete progress
-    progressBar.style.width = '100%';
-    progressText.textContent = ensureResult.action === 'none'
-      ? 'GPU runtime already ready.'
-      : 'Installation complete!';
-
-    // Update status
-    statusBadge.textContent = 'Enabled';
-    statusBadge.className = 'setting-badge enabled';
-    installBtn.classList.remove('is-loading');
-
-    // Hide progress after delay
-    setTimeout(() => {
-      progressDiv.style.display = 'none';
-      logDiv.style.display = 'none';
-    }, 3000);
-
-    // Refresh status
-    await checkGPUStatus();
-    await refreshAiAddonSettings();
-
-    const didRepair = ensureResult.action === 'repair';
-    const alreadyReady = ensureResult.action === 'none';
-    alert(
-      alreadyReady
-        ? 'GPU runtime is already installed and loadable.'
-        : (didRepair
-          ? 'GPU runtime repair completed.\n\nAvaNevis verified the supported runtime profile is loadable. Other CUDA runtimes used by other apps were not removed.'
-          : 'GPU acceleration installed successfully.\n\nAvaNevis verified the runtime is loadable for Speaker ID and Summaries & Chat.'),
-    );
-  } catch (error) {
-    console.error('GPU installation failed:', error);
-    appendGPULog(`\nERROR: ${error.message}`);
-    progressText.textContent = 'Installation failed!';
-    statusBadge.textContent = 'Failed';
-    statusBadge.className = 'setting-badge disabled';
-    installBtn.disabled = false;
-    installBtn.classList.remove('is-loading');
-
-    if (isGpuRuntimeActionBusyError(error)) {
-      alert(formatGpuRuntimeBusyAlertMessage(error));
-    } else {
-      alert(`GPU installation failed.\n\n${error.message}`);
-    }
-  } finally {
-    if (progressInterval) {
-      clearInterval(progressInterval);
-    }
   }
 }
 

@@ -70,17 +70,31 @@ const {
   verifyRegularNonSymlinkDirectory,
   verifyRegularNonSymlinkFile,
 } = require('../main-process/system-cuda-detector');
+const { resolveAllFeatureGpuRuntimes } = require('../main-process/gpu-runtime-resolver');
 
 function detectSystemCudaInWorker({ platform, env, isStoreBuild = true }) {
   const cudaEnv = Object.fromEntries(Object.entries(env).filter(([key]) =>
-    /^(SystemRoot|ProgramFiles|CUDA_PATH(?:_V(?:12|13)_\d+)?|CUDNN_PATH)$/i.test(key)));
+    /^(SystemRoot|WINDIR|ProgramFiles|CUDA_PATH(?:_V(?:12|13)_\d+)?|CUDNN_PATH)$/i.test(key)));
   return new Promise((resolve, reject) => {
+    let settled = false;
     const worker = new Worker(join(__dirname, '../main-process/system-cuda-worker.js'), {
       workerData: { platform, env: cudaEnv, resourcesPath: process.resourcesPath, isStoreBuild: Boolean(isStoreBuild) },
     });
-    worker.once('message', resolve);
-    worker.once('error', reject);
-    worker.once('exit', (code) => reject(new Error(`System CUDA check worker exited before returning a result (${code}).`)));
+    worker.once('message', (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    });
+    worker.once('error', (error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    });
+    worker.once('exit', (code) => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(`System CUDA check worker exited before returning a result (${code}).`));
+    });
   });
 }
 
@@ -98,9 +112,6 @@ function detectSystemCudaInWorker({ platform, env, isStoreBuild = true }) {
  * @param {Function} deps.terminateProcessBestEffort
  * @param {Function} deps.assertTrustedRendererSender
  * @param {Function} [deps.waitForAiComputeQueueIdle]
- * @param {Function} [deps.hasPendingAiComputeWork]
- * @param {Function} [deps.getBusyTranscriptionJobCount]
- * @param {Function} [deps.formatQueuedTranscriptionBusyMessage]
  * @param {Function} [deps.enqueueGpuResourceAction]
  * @param {Function} [deps.isQuitCommitted]
  */
@@ -119,11 +130,6 @@ function createGpuRuntimeService(deps) {
     terminateProcessBestEffort,
     assertTrustedRendererSender,
     waitForAiComputeQueueIdle = async () => {},
-    hasPendingAiComputeWork = () => false,
-    getBusyTranscriptionJobCount = () => 0,
-    formatQueuedTranscriptionBusyMessage = (count, action) => (
-      `Local AI work is still running. Finish or cancel it before ${action}.`
-    ),
     enqueueGpuResourceAction = (action) => action(),
     isQuitCommitted = () => false,
     distributionMode = null,
@@ -224,15 +230,8 @@ function createGpuRuntimeService(deps) {
     return true;
   }
 
-  async function getSystemCudaStatus({ forceRefresh = false } = {}) {
-    if (pendingSystemCudaStatus) return pendingSystemCudaStatus;
-    if (!forceRefresh && cachedSystemCudaStatus) {
-      if (isWindowsStoreMode() && !cachedCudaStatus) {
-        updateCachedCudaStatus(buildStoreWindowsCheckCudaStatus(cachedSystemCudaStatus));
-      }
-      return cachedSystemCudaStatus;
-    }
-    pendingSystemCudaStatus = Promise.resolve().then(() => detectSystemCuda({
+  function startSystemCudaProbe() {
+    const probe = Promise.resolve().then(() => detectSystemCuda({
       platform: getServicePlatform(),
       env: typeof systemCudaEnv === 'function' ? systemCudaEnv() : (systemCudaEnv || process.env),
       fsModule: fs,
@@ -252,25 +251,64 @@ function createGpuRuntimeService(deps) {
       if (isWindowsStoreMode()) cachedCudaStatus = null;
       throw error;
     }).finally(() => {
-      pendingSystemCudaStatus = null;
+      if (pendingSystemCudaStatus === probe) {
+        pendingSystemCudaStatus = null;
+      }
     });
-    return pendingSystemCudaStatus;
+    pendingSystemCudaStatus = probe;
+    return probe;
+  }
+
+  async function getSystemCudaStatus({ forceRefresh = false } = {}) {
+    if (pendingSystemCudaStatus) return pendingSystemCudaStatus;
+    if (!forceRefresh && cachedSystemCudaStatus) {
+      if (isWindowsStoreMode() && !cachedCudaStatus) {
+        updateCachedCudaStatus(buildStoreWindowsCheckCudaStatus(cachedSystemCudaStatus));
+      }
+      return cachedSystemCudaStatus;
+    }
+    return startSystemCudaProbe();
   }
 
   async function getSystemCudaDllDirs(backendKey = 'parakeetGpu') {
     if (!isWindowsSystemCudaEnabled()) return [];
-    const detected = await getSystemCudaStatus();
+    let detected;
+    try {
+      detected = await getSystemCudaStatus();
+    } catch (_error) {
+      return [];
+    }
     const backend = detected?.backends?.[backendKey];
     if (!backend?.ready) return [];
     if (areSystemCudaDirsCurrentlyValid(backend.binDirs, getRequiredStoreDllsForBackend(backendKey, backend))) {
       return [...backend.binDirs];
     }
-    const refreshed = await getSystemCudaStatus({ forceRefresh: true });
+    let refreshed;
+    try {
+      refreshed = await getSystemCudaStatus({ forceRefresh: true });
+    } catch (_error) {
+      return [];
+    }
     const updated = refreshed?.backends?.[backendKey];
     if (!updated?.ready || !areSystemCudaDirsCurrentlyValid(updated.binDirs, getRequiredStoreDllsForBackend(backendKey, updated))) {
       return [];
     }
     return [...updated.binDirs];
+  }
+
+  function resolveFeatureGpuRuntimes({
+    systemCuda = cachedSystemCudaStatus,
+    linuxGpuStatus = cachedSummaryCudaStatus,
+    managedRuntimes = {},
+  } = {}) {
+    return resolveAllFeatureGpuRuntimes({
+      platform: getServicePlatform(),
+      arch: getServiceArch(),
+      distributionMode: getDistributionCapabilities(),
+      systemCuda,
+      linuxGpuStatus,
+      managedRuntimes,
+    });
   }
 
   // Store check-cuda status mirrors the system CUDA 13 + cuDNN 9 backend that
@@ -794,8 +832,18 @@ function createGpuRuntimeService(deps) {
           computeCapability: driver?.computeCapability || null,
           maxCudaVersion: driver?.maxCudaVersion || null,
           systemCuda: systemCuda || null,
+          featureRuntimes: resolveFeatureGpuRuntimes({ systemCuda: systemCuda || null }),
         };
-      });
+      }).catch((error) => ({
+        hasGPU: false,
+        gpuName: null,
+        driverVersion: null,
+        computeCapability: null,
+        maxCudaVersion: null,
+        systemCuda: null,
+        featureRuntimes: resolveFeatureGpuRuntimes({ systemCuda: null }),
+        probeError: error && error.message ? error.message : 'Could not probe NVIDIA GPU or CUDA status.',
+      }));
     }
 
     return new Promise((resolve) => {
@@ -1163,6 +1211,7 @@ function createGpuRuntimeService(deps) {
     getSystemCudaStatus,
     recheckSystemCuda,
     getSystemCudaDllDirs,
+    resolveFeatureGpuRuntimes,
     checkCudaRuntimeStatus,
     registerIpc,
   };

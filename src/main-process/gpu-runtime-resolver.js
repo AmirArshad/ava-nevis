@@ -300,8 +300,9 @@ function resolveWindowsFeature({
       });
     }
 
-    // Direct mode (Decision C1): verified system CUDA 13 used when present;
-    // existing managed CUDA 13 stays ready; otherwise offer in-app download.
+    // Direct mode: Direct builds do not bundle llama.cpp, so Summaries & Chat
+    // runs from AvaNevis's isolated pinned CUDA 13.5 download (never mixing
+    // host CUDA DLLs into a managed process).
     if (existingManaged) {
       return buildResult({
         ready: true,
@@ -309,16 +310,6 @@ function resolveWindowsFeature({
         source: 'managed_cuda_13',
         action: 'none',
         reason: 'Ready with AvaNevis pinned CUDA 13 runtime.',
-      });
-    }
-    if (cuda13 && cuda13.binDir) {
-      return buildResult({
-        ready: true,
-        status: 'ready',
-        source: 'system_cuda_13',
-        action: 'none',
-        reason: `Ready with system NVIDIA CUDA ${cuda13.version} Toolkit.`,
-        binDirs: [cuda13.binDir],
       });
     }
     if (legacyCuda12Managed) {
@@ -340,9 +331,11 @@ function resolveWindowsFeature({
       source: 'none',
       action: 'download_in_app',
       missingPiece: 'CUDA 13 runtime',
-      reason: isCuda12Only
-        ? `CUDA ${cuda12.version} Toolkit was detected, but Summaries & Chat requires CUDA 13.`
-        : 'System CUDA 13 Toolkit was not detected.',
+      reason: cuda13
+        ? `NVIDIA GPU and CUDA 13 driver detected (system CUDA ${cuda13.version} Toolkit present). Summaries & Chat downloads its isolated pinned CUDA 13 runtime in app.`
+        : (isCuda12Only
+          ? `CUDA ${cuda12.version} Toolkit was detected, but Summaries & Chat requires CUDA 13.`
+          : 'NVIDIA GPU and CUDA 13 driver detected. Summaries & Chat downloads its pinned CUDA 13 runtime in app.'),
       guidance: 'Download the pinned CUDA 13 runtime in app when setting up Summaries & Chat in Settings.',
     });
   }
@@ -357,13 +350,33 @@ function resolveWindowsFeature({
       || (cuda13 && cuda13.binDir && cudnn13Found && cudnn13BinDir),
     );
 
-    if (channel === 'direct' && existingManaged) {
+    if (channel === 'direct') {
+      // Direct builds bundle only CPU Parakeet (onnxruntime CPU + onnx-asr),
+      // never onnxruntime-gpu, so Parakeet GPU requires installing the pinned
+      // isolated CUDA 13 + cuDNN 9 runtime in Settings > Transcription.
+      if (existingManaged) {
+        return buildResult({
+          ready: true,
+          status: 'ready',
+          source: 'managed_cuda_13',
+          action: 'none',
+          reason: 'Ready with AvaNevis pinned CUDA 13 + cuDNN 9 runtime.',
+        });
+      }
+      const needsCuda13 = !cuda13;
+      const isCuda12Only = needsCuda13 && Boolean(cuda12);
       return buildResult({
-        ready: true,
-        status: 'ready',
-        source: 'managed_cuda_13',
-        action: 'none',
-        reason: 'Ready with AvaNevis pinned CUDA 13 + cuDNN 9 runtime.',
+        ready: false,
+        status: isCuda12Only ? 'incompatible_cuda_major' : 'download_available',
+        source: 'none',
+        action: 'download_in_app',
+        missingPiece: 'Parakeet CUDA 13 runtime',
+        reason: systemParakeetReady
+          ? `NVIDIA GPU and CUDA 13 driver detected (system CUDA ${cuda13 ? cuda13.version : '13'} and cuDNN 9 present). Parakeet GPU downloads its isolated pinned CUDA 13 runtime in app.`
+          : (isCuda12Only
+            ? `CUDA ${cuda12.version} Toolkit was detected, but Parakeet GPU requires CUDA 13 and cuDNN 9.`
+            : 'NVIDIA GPU and CUDA 13 driver detected. Parakeet GPU downloads its isolated pinned CUDA 13 runtime in app.'),
+        guidance: 'Download the pinned CUDA 13 runtime in app from Settings > Transcription. Parakeet ONNX CPU (int8) is also available.',
       });
     }
 
@@ -387,20 +400,6 @@ function resolveWindowsFeature({
       ? 'CUDA 13 Toolkit and cuDNN 9 (for CUDA 13)'
       : (needsCuda13 ? 'CUDA 13 Toolkit' : 'cuDNN 9 (for CUDA 13)');
     const isCuda12Only = needsCuda13 && Boolean(cuda12);
-
-    if (channel === 'direct') {
-      return buildResult({
-        ready: false,
-        status: isCuda12Only ? 'incompatible_cuda_major' : 'download_available',
-        source: 'none',
-        action: 'download_in_app',
-        missingPiece,
-        reason: isCuda12Only
-          ? `CUDA ${cuda12.version} Toolkit was detected, but Parakeet GPU requires CUDA 13 and cuDNN 9.`
-          : `System ${missingPiece} was not detected.`,
-        guidance: 'Download the pinned CUDA 13 runtime in app from Settings > Transcription. Parakeet ONNX CPU (int8) is also available.',
-      });
-    }
 
     const links = [];
     if (needsCuda13) links.push(CUDA_13_LINK);
@@ -561,11 +560,14 @@ function resolveLinuxFeature({
     }
     if (channel === 'store') {
       return buildResult({
-        ready: true,
-        status: 'ready',
-        source: 'bundled_cuda_13',
-        action: 'none',
-        reason: 'Ready with bundled CUDA 13 runtime and NVIDIA driver.',
+        ready: false,
+        status: 'missing_components',
+        source: 'none',
+        action: 'install_nvidia_and_recheck',
+        missingPiece: 'CUDA 13 runtime',
+        reason: 'Store builds cannot download executable CUDA runtimes, and Linux does not ship a bundled Store CUDA 13 Summaries runtime.',
+        guidance: 'Install NVIDIA CUDA 13 Toolkit from NVIDIA, then select Re-check, or use the direct Linux build.',
+        links: [CUDA_13_LINK],
       });
     }
     return buildResult({

@@ -298,7 +298,9 @@ test('fallback direct release notes describe Speakrs-only speaker ID and Summari
   const notes = getStep(release.jobs['publish-release'], 'Build release notes').run;
   assert.match(notes, /Speakrs is the only speaker identification engine on all platforms/);
   assert.match(notes, /Set up Speakrs and Summaries & Chat in Settings/);
-  assert.match(notes, /Speakrs and Summaries & Chat also require managed CUDA 12 on Linux/);
+  assert.match(notes, /Speakrs runs directly on the NVIDIA driver/);
+  assert.match(notes, /Summaries & Chat downloads its pinned CUDA 13\.5 runtime/);
+  assert.doesNotMatch(notes, /managed CUDA 12/i);
   assert.match(notes, /Transcription uses Parakeet v3/);
   assert.doesNotMatch(notes, /Whisper downloads|faster-whisper/);
   assert.doesNotMatch(notes, /pyannote|qwen summaries/i);
