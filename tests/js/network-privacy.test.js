@@ -8,7 +8,7 @@ const path = require('node:path');
 const {
   SPELLCHECK_DICTIONARY_DOWNLOAD_URL,
   buildMainWindowWebPreferences,
-  disableSessionSpellcheck,
+  applySessionSpellcheckPolicy,
   installSessionNetworkPrivacy,
 } = require('../../src/main-process/network-privacy');
 
@@ -51,7 +51,7 @@ function createFakeSession(overrides = {}) {
 
 test('a session has its dictionary list cleared first, then spellcheck off and the download URL neutralized', () => {
   const session = createFakeSession();
-  const result = disableSessionSpellcheck(session);
+  const result = applySessionSpellcheckPolicy(session, { platform: 'linux' });
 
   // Order matters: clearing the list is what cancels the pending dictionary
   // load, so it must not sit behind a call that can throw.
@@ -82,8 +82,9 @@ test('one failing spellcheck call does not skip the remaining ones and is report
       throw new Error('languages rejected');
     },
   });
-  const result = disableSessionSpellcheck(session, {
+  const result = applySessionSpellcheckPolicy(session, {
     logger: { warn: (...args) => warnings.push(args.join(' ')) },
+    platform: 'win32',
   });
 
   assert.deepEqual(session.calls, [
@@ -99,11 +100,26 @@ test('one failing spellcheck call does not skip the remaining ones and is report
   assert.match(warnings[0], /setSpellCheckerLanguages: languages rejected/);
 });
 
+test('macOS keeps the system spellchecker on and still clears the list and download URL', () => {
+  const session = createFakeSession();
+  const result = applySessionSpellcheckPolicy(session, { platform: 'darwin' });
+
+  assert.deepEqual(session.calls, [
+    ['setSpellCheckerLanguages', []],
+    ['setSpellCheckerDictionaryDownloadURL', SPELLCHECK_DICTIONARY_DOWNLOAD_URL],
+  ]);
+  assert.deepEqual(result, {
+    languagesCleared: true,
+    spellcheckDisabled: false,
+    downloadUrlNeutralized: true,
+  });
+});
+
 test('sessions without the spellcheck API are tolerated without warnings', () => {
   const warnings = [];
   const logger = { warn: (...args) => warnings.push(args) };
   for (const session of [null, undefined, {}]) {
-    assert.deepEqual(disableSessionSpellcheck(session, { logger }), {
+    assert.deepEqual(applySessionSpellcheckPolicy(session, { logger, platform: 'linux' }), {
       languagesCleared: false,
       spellcheckDisabled: false,
       downloadUrlNeutralized: false,
@@ -119,7 +135,7 @@ test('the policy is applied to every created session, including later partitions
       listeners.push([eventName, listener]);
     },
   };
-  assert.equal(installSessionNetworkPrivacy(app), true);
+  assert.equal(installSessionNetworkPrivacy(app, { platform: 'linux' }), true);
   assert.equal(listeners.length, 1);
   assert.equal(listeners[0][0], 'session-created');
 
@@ -136,14 +152,16 @@ test('the policy is applied to every created session, including later partitions
   assert.equal(installSessionNetworkPrivacy({}), false);
 });
 
-test('main window webPreferences pin the sandbox, isolation and spellcheck: false', () => {
-  assert.deepEqual(buildMainWindowWebPreferences({ preloadPath: '/app/src/preload.js' }), {
-    nodeIntegration: false,
-    contextIsolation: true,
-    sandbox: true,
-    spellcheck: false,
-    preload: '/app/src/preload.js',
-  });
+test('main window webPreferences pin the sandbox, isolation and spellcheck off except on macOS', () => {
+  for (const [platform, spellcheck] of [['linux', false], ['win32', false], ['darwin', true]]) {
+    assert.deepEqual(buildMainWindowWebPreferences({ preloadPath: '/app/src/preload.js', platform }), {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      spellcheck,
+      preload: '/app/src/preload.js',
+    }, platform);
+  }
   assert.throws(() => buildMainWindowWebPreferences(), TypeError);
   assert.throws(() => buildMainWindowWebPreferences({ preloadPath: '' }), TypeError);
 });
