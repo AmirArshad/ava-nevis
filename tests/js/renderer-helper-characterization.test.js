@@ -69,6 +69,7 @@ const EXPECTED_RENDERER_GLOBALS = [
   'chatHelpers',
   'micPreflightHelpers',
   'settingsPreferencesHelpers',
+  'sponsorsLinkHelpers',
 ];
 
 const VENDOR_SCRIPT_SRCS = new Set([
@@ -104,6 +105,7 @@ const EXPECTED_SCRIPT_ORDER = [
   'chat-helpers.js',
   'mic-preflight-helpers.js',
   'settings-preferences-helpers.js',
+  'sponsors-link-helpers.js',
   'app.js',
 ];
 

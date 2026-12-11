@@ -2748,6 +2748,33 @@ footer {
   padding: 6px 0 8px;
 }
 
+.app-footer-line {
+  margin: 0;
+}
+
+.app-footer-sponsors[hidden] {
+  display: none;
+}
+
+.app-footer-sep {
+  margin: 0 6px;
+  opacity: 0.7;
+}
+
+.app-footer-link {
+  color: var(--text-tertiary);
+  text-decoration: none;
+  border-radius: var(--r-xs);
+  transition: color 0.14s var(--ease-out);
+}
+
+.app-footer-link:hover,
+.app-footer-link:focus-visible {
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* ============================================================================
    Settings tab — Premium dashboard cards
    ============================================================================ */

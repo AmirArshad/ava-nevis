@@ -1938,7 +1938,19 @@
 
       <!-- Footer -->
       <footer>
-        <p>All recording and transcription runs locally on this device</p>
+        <p class="app-footer-line">
+          <span>All recording and transcription runs locally on this device</span>
+          <span class="app-footer-sponsors" id="app-footer-sponsors" hidden>
+            <span class="app-footer-sep" aria-hidden="true">&middot;</span>
+            <a
+              id="app-footer-sponsors-link"
+              class="app-footer-link"
+              href="https://github.com/sponsors/AmirArshad"
+              target="_blank"
+              rel="noopener noreferrer"
+            >Support AvaNevis</a>
+          </span>
+        </p>
       </footer>
       <div
         id="app-toast"
@@ -1977,6 +1989,7 @@
     <script src="chat-helpers.js"></script>
     <script src="mic-preflight-helpers.js"></script>
     <script src="settings-preferences-helpers.js"></script>
+    <script src="sponsors-link-helpers.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

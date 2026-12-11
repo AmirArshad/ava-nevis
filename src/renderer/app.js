@@ -2840,7 +2840,9 @@ async function init() {
 
   try {
     if (typeof getCachedDistributionMode === 'function') {
-      void getCachedDistributionMode();
+      void getCachedDistributionMode().then((mode) => {
+        applySponsorsLinkVisibility(mode);
+      });
     }
     startupCudaCheckPromise = checkGPUStatus().catch((error) => {
       console.warn('Startup CUDA/GPU check failed:', error);
@@ -9392,6 +9394,22 @@ let lastStoreSystemCudaStatus = null;
 let lastGpuCheckInfo = null;
 let lastCudaCheckInfo = null;
 let isRecheckingSystemCuda = false;
+
+function applySponsorsLinkVisibility(distributionMode) {
+  const container = document.getElementById('app-footer-sponsors');
+  if (!container) {
+    return;
+  }
+  const helper = typeof sponsorsLinkHelpers !== 'undefined' && sponsorsLinkHelpers
+    ? sponsorsLinkHelpers
+    : (typeof window !== 'undefined' ? window.sponsorsLinkHelpers : null);
+  const visible = Boolean(
+    helper
+    && typeof helper.shouldShowSponsorsLink === 'function'
+    && helper.shouldShowSponsorsLink(distributionMode),
+  );
+  container.hidden = !visible;
+}
 
 async function getCachedDistributionMode() {
   if (cachedDistributionMode) {

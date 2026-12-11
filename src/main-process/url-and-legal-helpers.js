@@ -5,6 +5,8 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 
 const TRUSTED_GITHUB_PATH_PREFIX = '/AmirArshad/ava-nevis';
+const TRUSTED_GITHUB_SPONSORS_URL = 'https://github.com/sponsors/AmirArshad';
+const TRUSTED_GITHUB_SPONSORS_PATH = '/sponsors/AmirArshad';
 const TRUSTED_GITHUB_EXACT_PATHS = new Set([
   '/avencera/speakrs',
   '/ggml-org/llama.cpp',
@@ -113,6 +115,14 @@ function isTrustedExternalUrl(url) {
     }
 
     if (parsedUrl.hostname === 'github.com') {
+      if (parsedUrl.pathname === TRUSTED_GITHUB_SPONSORS_PATH) {
+        const rawTrimmed = String(url || '').trim();
+        return rawTrimmed === TRUSTED_GITHUB_SPONSORS_URL
+          && parsedUrl.href === TRUSTED_GITHUB_SPONSORS_URL
+          && !parsedUrl.search
+          && !parsedUrl.hash;
+      }
+
       return parsedUrl.pathname === TRUSTED_GITHUB_PATH_PREFIX
         || parsedUrl.pathname.startsWith(`${TRUSTED_GITHUB_PATH_PREFIX}/`)
         || TRUSTED_GITHUB_EXACT_PATHS.has(parsedUrl.pathname);

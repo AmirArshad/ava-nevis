@@ -140,6 +140,15 @@ test('buildFileUrl preserves existing file URLs', () => {
 test('isTrustedExternalUrl only allows explicit external destinations', () => {
   assert.equal(isTrustedExternalUrl('https://github.com/AmirArshad/ava-nevis'), true);
   assert.equal(isTrustedExternalUrl('https://github.com/AmirArshad/ava-nevis/releases/download/v1.8.0/app.exe'), true);
+  assert.equal(isTrustedExternalUrl('https://github.com/sponsors/AmirArshad'), true);
+  assert.equal(isTrustedExternalUrl('https://github.com/sponsors/AmirArshad/'), false);
+  assert.equal(isTrustedExternalUrl('https://github.com/sponsors/AmirArshad/button'), false);
+  assert.equal(isTrustedExternalUrl('https://github.com/sponsors/AmirArshad?frequency=one-time'), false);
+  assert.equal(isTrustedExternalUrl('https://github.com/sponsors/AmirArshad?'), false);
+  assert.equal(isTrustedExternalUrl('https://github.com/sponsors/AmirArshad#tier'), false);
+  assert.equal(isTrustedExternalUrl('https://github.com/sponsors/other-user'), false);
+  assert.equal(isTrustedExternalUrl('https://github.com/sponsors/amirarshad'), false);
+  assert.equal(isTrustedExternalUrl('http://github.com/sponsors/AmirArshad'), false);
   assert.equal(isTrustedExternalUrl('https://huggingface.co/pyannote/speaker-diarization-community-1'), false);
   assert.equal(isTrustedExternalUrl('https://huggingface.co/settings/tokens'), false);
   assert.equal(isTrustedExternalUrl('https://github.com/avencera/speakrs'), true);
