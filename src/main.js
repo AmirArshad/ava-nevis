@@ -123,12 +123,21 @@ const {
   getSelectedStorageBackend,
   runLinuxSafeStorageSmoke,
 } = require('./main-process/linux-electron-bootstrap');
+const {
+  buildMainWindowWebPreferences,
+  installSessionNetworkPrivacy,
+} = require('./main-process/network-privacy');
 
 // Ozone and password-store must be set before any other app.* call so Chromium
 // does not already bind XWayland / basic_text on Hyprland.
 if (process.platform === 'linux') {
   applyLinuxElectronCommandLineSwitches(app.commandLine, process.env);
 }
+
+// Registered before readiness so the default session and every later one
+// (including electron-updater's partition) never downloads spellcheck
+// dictionaries from Google.
+installSessionNetworkPrivacy(app);
 
 // Stable Windows toast activator (never use Electron's per-run generated CLSID in packaged builds).
 const AVANEVIS_TOAST_ACTIVATOR_CLSID = '{A7E2C4F1-9B83-4D2E-8F61-1C0A9E5B7D33}';
@@ -1625,12 +1634,9 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
-    webPreferences: {
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-      preload: path.join(__dirname, 'preload.js')
-    },
+    webPreferences: buildMainWindowWebPreferences({
+      preloadPath: path.join(__dirname, 'preload.js'),
+    }),
     titleBarStyle: 'default',
     icon: windowIcon || undefined
   });
