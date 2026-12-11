@@ -1,5 +1,7 @@
 # Linux Parakeet compatibility qualification — v2.10
 
+> **Historical record.** Engine choices, setup instructions and evidence below belong to the revisions described here. For the v0.5.0 branch, see the [v0.5.0 qualification record](V0_5_QUALIFICATION.md).
+
 **Measurements:** 2026-09-21; assessment, managed CUDA recheck, and bounded screening harness: 2026-09-22
 **Decision scope:** Linux x86_64 only; CPU and managed CUDA 12 are independent rows. This is qualification evidence, not an implementation or support claim.
 

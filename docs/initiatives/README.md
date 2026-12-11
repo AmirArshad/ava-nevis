@@ -11,7 +11,7 @@ Planned or active future work lives here. Completed designs should move to `../c
 - [Audio setup wizard](FEATURE_SETUP_WIZARD.md)
 - [macOS audio architecture improvements](MACOS_AUDIO_ARCHITECTURE.md)
 - [Meeting objects and private sync — future exploration](MEETING_OBJECTS_AND_PRIVATE_SYNC.md) — future exploration, not yet scheduled
-- [Local inference performance — future spike](LOCAL_INFERENCE_PERFORMANCE.md) — encode / Whisper / llama.cpp headroom; further production-default changes remain deferred
+- [Local inference performance — historical proposal](LOCAL_INFERENCE_PERFORMANCE.md) · [Current benchmark harness](../development/V0_5_PERFORMANCE_BASELINE.md)
 
 ## Complete (reference)
 

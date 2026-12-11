@@ -123,56 +123,11 @@ xattr -d com.apple.quarantine ~/Downloads/AvaNevis-Setup-*.dmg
 **Cause:** Packaged macOS builds are Apple Silicon only (`arm64`).
 
 **What to do:**
-- Use the packaged macOS release on an Apple Silicon Mac (M1 or newer).
-- If you are developing from source, the repo still contains an Intel Mac CPU fallback path using `faster-whisper`, but that is not a supported packaged target.
+Use the packaged app on an Apple Silicon Mac running macOS 15 or later.
 
----
+### Parakeet is unavailable on Apple Silicon
 
-### 💥 "Read-only file system: 'mlx_models'" Error
-
-**Symptom:** During model loading, you see:
-```
-⚠ MLX model initialization failed: [Errno 30] Read-only file system: 'mlx_models'
-  Falling back to faster-whisper (CPU)...
-```
-
-**Cause:** Older `lightning-whisper-mlx` builds tried to create a directory inside the app bundle, which is read-only on macOS.
-
-**Impact:**
-- Transcription will still work but uses **CPU fallback** instead of Metal GPU
-- This is **significantly slower** (10-20x slower than GPU)
-
-**Solution:**
-- This was fixed in earlier releases
-- Update to the latest version from [GitHub Releases](https://github.com/AmirArshad/ava-nevis/releases)
-- Or manually fix:
-  1. Delete the app
-  2. Download and reinstall the latest version
-  3. The fix redirects MLX cache to `~/Library/Caches/avanevis/mlx_models`
-
-**Verification after update:**
-Look for this in the console when loading a model:
-```
-✓ Model loaded successfully!
-  Backend: mlx-whisper
-  Device: Metal GPU
-```
-
-If you still see "faster-whisper (CPU fallback)", report an issue on GitHub.
-
----
-
-### ⚠️ Hugging Face Token Warning During macOS Transcription
-
-**Symptom:** During macOS transcription, the log mentions unauthenticated Hugging Face requests or `HF_TOKEN`.
-
-**Cause:** The Apple Silicon transcription backend verifies or downloads public MLX Whisper model files from Hugging Face. This is separate from optional speaker identification (Speakrs is token-free; Pyannote uses a Hugging Face token only during explicit setup).
-
-**Expected behavior:** Once `~/Library/Caches/avanevis/mlx_models/<model>` contains `weights.npz` and `config.json`, AvaNevis reuses those files and skips the Hugging Face Hub check for normal transcription.
-
-**What to do:** No Hugging Face token is required for normal transcription. If the warning repeats every transcription, verify the cache directory is writable and not being deleted between launches.
-
----
+Open **Settings → Transcription** and use **Download model** or **Repair**, according to the status shown. The packaged app uses its read-only MLX runtime and stores downloaded weights in app data. If the bundled runtime is missing or damaged, reinstall the app from a trusted installer.
 
 ### Slow Or Cancelled Summaries & Chat Model Download
 
@@ -213,15 +168,9 @@ If you still see "faster-whisper (CPU fallback)", report an issue on GitHub.
 
 ---
 
-### Speaker Identification Cache Missing
+### Speaker identification setup is missing or fails
 
-**Symptom:** Speaker identification fails with "model cache is missing or incomplete" after setup previously completed.
-
-**Cause:** Runs use the engine that was installed during setup. **Pyannote** loads from the local Hugging Face cache and does not re-download the gated model during recording processing. A related bug (fixed) could also misreport Hugging Face auth-path probe failures as a missing cache when `HF_TOKEN_PATH` was cleared to an empty string. **Speakrs** (0.8.1) uses its setup-time pinned native model files directly on CUDA/CoreML; it does not use a Hugging Face token.
-
-**What to do:** First update to the latest app build and retry — do **not** remove CUDA or speaker setup unless Settings still shows speaker identification as not ready. If it still fails after updating, open Settings > AI Add-ons and run Validate (or setup again). For Pyannote, confirm the Hugging Face token still has access to `pyannote/speaker-diarization-community-1`. For Speakrs, re-run setup (or Repair) so the pinned model files can download again.
-
----
+Open **Settings → AI Add-ons** and check the Speakrs status. Update the NVIDIA driver if the app reports a driver requirement, or use **Check setup** or **Repair** when available. Speakrs uses its pinned model pack with NVIDIA drivers on Windows/Linux or CoreML on Apple Silicon. It uses token-free setup.
 
 ## Windows Issues
 
@@ -303,19 +252,9 @@ If you still see "faster-whisper (CPU fallback)", report an issue on GitHub.
 
 ## General Issues
 
-### 📥 Model Download Fails
+### Model download fails
 
-**Symptom:** "Failed to download Whisper model" error during first transcription.
-
-**Solution:**
-1. Check internet connection
-2. Try again - downloads are resumable
-3. If a partial model cache is corrupted, remove the platform cache and retry:
-   - Windows / `faster-whisper`: `%USERPROFILE%\.cache\huggingface\hub`
-   - Linux / `faster-whisper`: `~/.cache/huggingface/hub`
-   - macOS Apple Silicon / MLX: `~/Library/Caches/avanevis`
-
----
+Open **Settings → Transcription** and check the error. Confirm you have the available disk space shown in setup and a working connection, then retry the download or use **Repair**. Previously saved recordings remain in History. See [GPU setup](SETUP_GPU.md) for accelerator errors.
 
 ### 🔇 No Desktop Audio in Recording
 
@@ -336,31 +275,9 @@ If you still see "faster-whisper (CPU fallback)", report an issue on GitHub.
 
 ---
 
-### 🐌 Transcription is Very Slow
+### Transcription is slow
 
-**Symptoms:** Transcription takes much longer than the recording length.
-
-**Solutions:**
-
-1. **Check GPU Status:**
-   - Go to Settings tab
-   - Check GPU Acceleration status
-   - If disabled, install GPU support (if you have compatible GPU)
-
-2. **Use Smaller Model:**
-   - Settings → Transcription → choose Whisper Small, the smallest new choice
-   - Medium and Large v3 may need more time and memory; Tiny/Base are retired
-
-3. **Close Other Apps:**
-   - Close GPU-intensive apps (games, video editing, etc.)
-   - Close other transcription jobs
-
-**Expected Times (with GPU):**
-- **Apple Silicon (Metal):** ~0.1x realtime (40min recording → 4min transcription)
-- **NVIDIA GPU (CUDA):** ~0.15x realtime (40min recording → 6min transcription)
-- **CPU Only:** ~1-2x realtime (40min recording → 40-80min transcription)
-
----
+Long recordings can take time on CPU. Follow progress in Activity while you continue using the app. On Windows and Linux, compatible NVIDIA hardware can use the optional Parakeet GPU adapter. Apple Silicon uses Metal. See [GPU setup](SETUP_GPU.md).
 
 ### 📁 Where Are My Recordings Saved?
 
@@ -455,7 +372,6 @@ Use **Desktop Mode** and the AppImage from home storage. Do not disable the read
 - deb: `sudo apt remove avanevis`
 - AppImage: delete the `.AppImage` file
 - User data: `~/.config/avanevis`
-- Whisper cache (faster-whisper): `~/.cache/huggingface`
 
 ---
 

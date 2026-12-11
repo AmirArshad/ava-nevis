@@ -4,11 +4,13 @@ This runbook contains the complete, reviewed, self-contained task specifications
 
 Every task follows the same structure: **Goal & Constraints**, **Research / Pre-flight**, **Implementation / Deliverable**, and **Verification Gate**. Always read the relevant canonical contracts under [docs/development/contracts/](../development/contracts/) before editing code (`local-ai.md`, `packaging.md`, `ipc.md`, `recording.md`, `meeting-persistence.md`, `macos-audio.md`).
 
-**No-Nerf Principle:** Store builds must retain full product capabilities (recording, Whisper CPU/GPU transcription, Speakrs speaker identification, Parakeet, and Summaries & Chat) by bundling trimmed non-NVIDIA executable runtimes inside store packages while leaving multi-GB model weights as runtime data downloads and NVIDIA CUDA/cuDNN as user-installed system components. If a store sandbox forces cutting core features, stop at its Go/No-Go gate instead of shipping a degraded store build.
+**No-Nerf Principle:** Store builds must retain full product capabilities (recording, Parakeet v3 transcription, Speakrs speaker identification, and Summaries & Chat) by bundling trimmed non-NVIDIA executable runtimes inside store packages while leaving multi-GB model weights as runtime data downloads and NVIDIA CUDA/cuDNN as user-installed system components. If a store sandbox forces cutting core features, stop at its Go/No-Go gate instead of shipping a degraded store build.
 
 ---
 
 ## Wave 1 — Foundation, Pyannote Removal & `v0.5.0` Upgrades
+
+> Historical implementation record (W1-1 through W1-3). Workstream H superseded the transcription, runtime and toolkit choices below. Use the [local AI contract](../development/contracts/local-ai.md) and [H-9 qualification record](../development/V0_5_QUALIFICATION.md) for current behavior and remaining gates.
 
 ### Task W1-1: Remove Pyannote Across Every Platform (Speakrs-Only)
 
@@ -108,15 +110,15 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 - **Contracts:** `local-ai.md`, `packaging.md`, `ipc.md`
 - **Research / Pre-flight:**
   1. Verify Microsoft Store Policy 10.2.2 and Apple Guideline 2.5.2 wording on downloaded executable code vs data files.
-  2. Audit every runtime download path in `src/main/`, `src/main-process/`, `src/ai-addon/`, and `backend/` (`windows-cuda-runtime.js`, `gpu-runtime-service.js`, `summary-setup.js`, `parakeet-setup.js`, `updater-service.js`).
+  2. Audit every runtime download path in `src/main/`, `src/main-process/`, `src/ai-addon/`, and `backend/` (`gpu-runtime-service.js`, `summary-setup.js`, `parakeet-setup.js`, `updater-service.js`).
   3. Measure exact trimmed sizes for Store-bundled runtimes:
      - Trimmed `llama.cpp` (`llama-server`, `llama-cli`, `ggml*` libs only — dropping `llama-bench`/`llama-quantize`/etc. and excluding `cudart` on Windows so it binds to the user's CUDA Toolkit).
      - Non-NVIDIA Parakeet Python modules (`~268.7 MB` Windows / `~138.1 MB` macOS / `~327.7 MB` Linux — excluding `1.68–1.75 GB` NVIDIA wheel trees).
 - **Implementation:**
   1. Add `src/main/distribution-mode.js` detecting `direct` vs `store` (`process.windowsStore`, `process.mas`, `process.env.FLATPAK_ID`, plus explicit build marker/test override) and expose read-only capabilities via IPC (`isStoreBuild`, `storeChannel`, `allowsRuntimeCodeDownload`, `allowsSelfUpdate`).
   2. Update `src/main/updater-service.js`: when `isStoreBuild === true`, force `updateMode = 'store-managed'` — never initialize `electron-updater`, never query GitHub Releases, and never show external installer download prompts.
-  3. In `store` mode, hard-disable all runtime executable/wheel/binary downloads (`windows-cuda`, `llama.cpp` archive download, `parakeet` wheel extraction). Resolve `llama.cpp` and Parakeet runtimes from bundled package resources instead, keeping all model weights (`.gguf`, `.onnx`, `.safetensors`, Whisper, Speakrs) as explicit runtime data downloads.
-  4. Keep `direct` builds (`NSIS`, `DMG`, `AppImage`/`pacman`/`deb`) completely unchanged.
+  3. In `store` mode, hard-disable all runtime executable/wheel/binary downloads (`llama.cpp` archive download and Parakeet wheel extraction). Resolve `llama.cpp` and Parakeet runtimes from bundled package resources instead, keeping all model weights (`.gguf`, `.onnx`, `.safetensors` and other pinned model files) as explicit runtime data downloads.
+  4. Direct builds retain in-app runtime downloads for optional features. Confirm **Support AvaNevis** is visible in Direct and Flathub, and hidden in MSIX and MAS.
 - **Verification Gate:**
   - Automated tests prove zero reachable `pip`, wheel-extraction, `llama.cpp` binary download, or GitHub update calls when `isStoreBuild === true`.
   - `npm run test:all` exits `0`.
@@ -127,29 +129,13 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 
 - **Type:** Windows GPU runtime detection & UI implementation
 - **Contracts:** `local-ai.md`, `ipc.md`, `packaging.md`
-- **Research / Pre-flight:**
-  1. Review `src/main-process/windows-cuda-runtime.js`, `src/main-process/cuda-runtime-helpers.js`, `src/main/gpu-runtime-service.js`, and `backend/transcription/windows_cuda.py`.
-  2. Verify reliable Windows system detection of:
-     - NVIDIA GPU & driver max CUDA version via `System32\nvidia-smi.exe` (and `NVSMI` fallback),
-     - Installed CUDA Toolkits (12.x and 13.x) via `CUDA_PATH` / `CUDA_PATH_V*`, Windows Registry (`HKLM\SOFTWARE\NVIDIA Corporation\GPU Computing Toolkit\CUDA`), and `C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v*`,
-     - Installed cuDNN 9 libraries (`cudnn64_9.dll` + companions) via `CUDNN_PATH`, Toolkit `bin`, and standard NVIDIA cuDNN install folders (`C:\Program Files\NVIDIA\CUDNN\v9.*`).
-  3. Confirm safe DLL loading (`SetDefaultDllDirectories` + `os.add_dll_directory` on verified absolute system directories — never CWD or untrusted relative `PATH`).
-- **Implementation:**
-  1. Add `src/main-process/system-cuda-detector.js` and system-toolkit mode in `backend/transcription/windows_cuda.py`.
-  2. Match detected Toolkit major(s) (`12.x` / `13.x`) + cuDNN 9 + driver minimum per backend:
-     - **Speakrs:** ready whenever a compatible NVIDIA driver is present (driver-only PTX JIT — no Toolkit or cuDNN required).
-     - **Summaries & Chat (bundled `llama.cpp`):** ready when a compatible CUDA Toolkit + driver is detected.
-     - **Whisper CUDA (`ctranslate2`) & Parakeet CUDA:** ready when a matching CUDA Toolkit (currently 12.x unless `ctranslate2` adds 13.x ABI) + cuDNN 9 + driver is detected.
-     - **Core Recording & CPU Whisper (`int8`):** ALWAYS usable even when no NVIDIA GPU or Toolkit is present (never block launch on non-GPU certification VMs).
-  3. Add clear Settings GPU status panel in Store mode showing what was detected, what is missing/incompatible, official NVIDIA CUDA Toolkit + cuDNN download links, and an on-demand **Re-check** action (plus re-check on launch).
-- **Verification Gate:**
-  - Test matrix (unit + real/simulated Windows):
-    1. No NVIDIA GPU (certification VM): launches, records, transcribes on CPU cleanly.
-    2. NVIDIA GPU + no CUDA Toolkit: Speakrs eligible; clear CUDA/cuDNN guidance for Whisper/Parakeet/Summaries.
-    3. CUDA 12 Toolkit without cuDNN 9: `llama.cpp` eligible; clear cuDNN 9 guidance for Whisper/Parakeet.
-    4. CUDA 12 Toolkit + cuDNN 9: full GPU parity across Whisper, Parakeet, Speakrs, and Summaries & Chat.
-    5. CUDA 13 Toolkit installed: matched to CUDA 13-capable backends; honest diagnostic for CUDA 12-only backends.
-    6. Toolkit present with driver too old: clear driver-upgrade diagnostic, fail-closed on GPU path.
+- **Runtime and admission:** Use `system-cuda-detector.js`, `gpu-runtime-resolver.js` and the [local AI contract](../development/contracts/local-ai.md). Settings reports per-feature readiness and offers the official NVIDIA links and **Re-check**. Windows Direct uses its own isolated managed downloads for Parakeet GPU and Summaries & Chat.
+- **Qualification on the exact MSIX:**
+  1. CPU-only Windows 11 VM. Launch, record or import, explicitly download the model, then complete Parakeet CPU `int8` transcription and export.
+  2. Compatible NVIDIA GPU and driver without Toolkit. Speakrs can use its model pack. Parakeet GPU and Summaries & Chat report the missing system components.
+  3. With only a legacy CUDA 12 Toolkit, confirm the CUDA 13 backends remain unavailable.
+  4. With the matching CUDA 13 Toolkit, test Summaries & Chat. Confirm Parakeet GPU asks for cuDNN 9 for CUDA 13 when absent, then re-check and test with it installed.
+  5. With an old driver or unsupported GPU, verify the feature diagnostic and fail-closed GPU admission. Core recording and Parakeet CPU remain available with completed model setup.
 
 ---
 
@@ -162,7 +148,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
   2. Confirm `build/after-pack.js` preserves `resources/bin/speakrs-integrity.json` raw-byte integrity in the MSIX layout and confirm Electron `app.getPath('userData')` resolves safely under MSIX AppData virtualization.
 - **Implementation:**
   1. Generate required MSIX visual assets under `build/appx/` (`Square44x44Logo`, `Square150x150Logo`, `Wide310x150Logo`, `StoreLogo`, `SplashScreen`, targetsize variants) from the 1024px app icon.
-  2. Add isolated `npm run build:msix` script reading `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`, and `MSIX_PUBLISHER_DISPLAY_NAME` from environment variables (with clear validation errors if unset), four-part version (`0.5.0.0`), and bundled trimmed Store runtimes (zero NVIDIA CUDA/cuDNN wheels). Enter `https://avanevis.com/privacy` in Partner Center.
+  2. Add isolated `npm run build:msix` script reading `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`, and `MSIX_PUBLISHER_DISPLAY_NAME` from environment variables (with clear validation errors if unset), four-part version (`0.5.0.0`), and bundled trimmed Store runtimes (zero NVIDIA CUDA/cuDNN wheels). Enter `https://avanevis.com/privacy.html` in Partner Center.
   3. Confirm `npm run build` (NSIS) remains completely untouched and passes regression checks.
 - **Verification Gate:**
   - Build `.msix`, verify `verify-speakrs-packaging.js` passes, side-load on a clean Windows 11 VM/machine, test with and without CUDA/cuDNN installed, test uninstall, and verify NSIS build still passes.
@@ -173,7 +159,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 
 - **Type:** Documentation & submission copy (no code changes)
 - **Deliverable:**
-  - Field-by-field content for all six Partner Center sections: **Pricing & availability** (Free), **Properties** (Productivity), **Age ratings**, **Packages** (`.msix`), **Store listings** (short/long description aligned with `avanevis.com`, stating clearly up front that GPU acceleration & Summaries & Chat require an NVIDIA GPU plus user-installed NVIDIA CUDA Toolkit / cuDNN 9, while recording and CPU transcription work on any Windows 10/11 PC), and **Submission options**.
+  - Field-by-field content for all six Partner Center sections: **Pricing & availability** (Free), **Properties** (Productivity), **Age ratings**, **Packages** (`.msix`), **Store listings** (short/long description aligned with `avanevis.com`, stating clearly up front that Parakeet GPU requires the NVIDIA driver, CUDA 13 Toolkit and cuDNN 9. Summaries & Chat uses the compatible driver and matching CUDA 13 Toolkit. Speakrs uses the compatible driver alone. Recording and Parakeet CPU are available on Windows 10/11 x64), and **Submission options**.
   - **Notes for certification:** Explain explicitly that AvaNevis downloads zero executable code after install, uses user-installed NVIDIA system components for GPU acceleration, downloads only AI model weight data files on explicit user action, and includes a step-by-step sample-audio recording/import + CPU transcription test flow that succeeds on a standard non-GPU certification VM.
   - Cross-check every single claim against actual built MSIX behavior; remove anything unverified.
 
@@ -183,9 +169,9 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 
 - **Type:** Release verification (manual submission in Partner Center) + post-launch website/README PR
 - **Pre-Submission Audit (exact `.msix` to upload):**
-  1. Fresh install on clean Windows 11 VM (without GPU and with GPU + CUDA/cuDNN). **Mandatory CPU-only release gate** (mirrors `tests/manual/recording-smoke-checklist.md`): on the non-GPU VM with zero settings changes, verify clean install / first launch → explicit Whisper consent → record or import audio → CPU `small` (`int8`) transcription completes with calm pacing UX (no alarming GPU warnings) → transcript view & export.
-  2. Inspect network & filesystem activity during launch and model setup: prove zero executable/code downloads (model-weight data files only) and zero GitHub updater requests.
-  3. Verify `AppxManifest.xml` identity, 4-part `.0` version, recording, CPU & GPU transcription, Speakrs, Summaries & Chat, and clean uninstall. Confirm the privacy link (`https://avanevis.com/privacy`) in the Partner Center submission preview.
+  1. Fresh install on clean Windows 11 VM (without GPU and with GPU + CUDA/cuDNN). **Mandatory CPU-only release gate** (mirrors `tests/manual/recording-smoke-checklist.md`): on the non-GPU VM with zero settings changes, verify clean install / first launch → Settings → Transcription → Download model and confirm → record or import audio → Parakeet v3 CPU `int8` transcription completes with calm pacing UX (no alarming GPU warnings) → transcript view & export.
+  2. Inspect network & filesystem activity during launch and model setup: prove zero executable/code downloads (model-weight data files only) and zero GitHub updater requests. Capture at least five idle minutes after launch, check that no spellcheck dictionary is requested, and confirm spelling underlines and **Support AvaNevis** are absent.
+  3. Verify `AppxManifest.xml` identity, 4-part `.0` version, recording, CPU & GPU transcription, Speakrs, Summaries & Chat, and clean uninstall. Confirm the privacy link (`https://avanevis.com/privacy.html`) in the Partner Center submission preview.
   4. Record pass/fail evidence table; stop if any check fails.
 - **Post-Certification (only after Partner Center confirms live listing):**
   - Prepare draft diff adding the official Microsoft Store badge and live Store URL to `README.md` and `avanevis.com`.
@@ -215,7 +201,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 - **Type:** Flatpak packaging implementation (`packaging/flathub/`)
 - **Research / Pre-flight:**
   1. Select current supported Freedesktop SDK + `org.electronjs.Electron2.BaseApp` runtime.
-  2. Audit complete runtime dependency inventory (Node/Electron, Python 3.13 + wheels, Rust `speakrs-cli`, trimmed `llama.cpp` / Parakeet runtimes, FFmpeg via `org.freedesktop.Platform.ffmpeg-full`). Pyannote must NOT appear anywhere.
+  2. Audit complete runtime dependency inventory (Node/Electron, Python 3.13 + wheels, Rust `speakrs-cli`, trimmed `llama.cpp` / Parakeet runtimes, FFmpeg via `org.freedesktop.Platform.ffmpeg-full`). Use the Speakrs model-pack attribution and current runtime inventory.
 - **Implementation:**
   1. Generate pinned offline build sources (`flatpak-node-generator`, `flatpak-pip-generator`, `flatpak-cargo-generator`) with SHA-256 hashes for every source.
   2. Author `com.avanevis.AvaNevis.yml` with minimal, commented `finish-args` (Wayland/X11/IPC, PulseAudio/PipeWire capture, `org.freedesktop.secrets`, XDG portals for recordings instead of broad `--filesystem=home`, `--share=network` for explicit model-weight downloads only, `--device=dri` + NVIDIA GL/CUDA testing).
@@ -229,8 +215,8 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 - **Type:** Local verification & No-Nerf GPU checkpoint
 - **Steps:**
   1. Build completely offline (`flatpak-builder`, zero network during build), install locally, and launch.
-  2. Test real flows: mic + desktop PipeWire capture, CPU Whisper transcription, saving/opening recordings via portal, first-run model-weight download into persistent XDG data dir, and Store-managed updater suppression. **Mandatory CPU-only release gate** (mirrors `tests/manual/recording-smoke-checklist.md`): verify clean install / first launch → explicit Whisper consent → record or import audio → CPU `small` (`int8`) transcription completes with calm pacing UX → transcript view & export with zero settings changes required.
-  3. **Honest GPU/CUDA investigation:** Test whether host NVIDIA driver/CUDA is reachable from inside the Flatpak sandbox for Speakrs, Whisper CUDA, and `llama.cpp`; record exact pass/fail evidence, installed bundle size, and first-run download size.
+  2. Test real flows: mic + desktop PipeWire capture, Parakeet v3 CPU transcription, saving/opening recordings via portal, explicit model-weight download into persistent XDG data dir, and Store-managed updater suppression. **Mandatory CPU-only release gate** (mirrors `tests/manual/recording-smoke-checklist.md`): verify clean install / first launch → Settings → Transcription → Download model and confirm → record or import audio → Parakeet v3 CPU `int8` transcription completes with calm pacing UX → transcript view & export with zero settings changes required.
+  3. **Honest GPU/CUDA investigation:** Test whether host NVIDIA driver/CUDA is reachable from inside the Flatpak sandbox for Speakrs, Parakeet GPU, and `llama.cpp`; record exact pass/fail evidence, installed bundle size, and first-run download size.
   4. **Checkpoint:** Document exact GPU/CUDA behavior honestly (never quietly ship a broken GPU flow; decide whether full GPU parity works or requires a Flatpak CUDA extension/documented limitation).
 - **Verification Gate:** `flatpak-builder-lint` and `appstreamcli validate` clean + written pass/fail test report.
 
@@ -287,7 +273,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 - **Implementation & Verification:**
   1. Supply Developer ID certificate + `notarytool` credentials exclusively via local environment variables / GitHub Actions secrets (never commit credentials).
   2. Run `npm run build:mac`, `npm run verify:mac:packaged`, and `npm run verify:mac:installer`.
-  3. Test on a clean macOS user account: `codesign --verify --deep --strict`, `spctl --assess --type execute`, `xcrun stapler validate`, Gatekeeper launch with no "Open Anyway" warning, Squirrel.Mac `in-app` update mode (`isMacAppDeveloperIdSigned`), CoreAudio tap + mic recording, `mlx-whisper`, Parakeet Metal, Speakrs CoreML, and Summaries & Chat (`llama.cpp` Metal).
+  3. Test on a clean macOS user account: `codesign --verify --deep --strict`, `spctl --assess --type execute`, `xcrun stapler validate`, Gatekeeper launch with no "Open Anyway" warning, Squirrel.Mac `in-app` update mode (`isMacAppDeveloperIdSigned`), CoreAudio tap + mic recording, Parakeet v3 Metal, Speakrs CoreML, and Summaries & Chat (`llama.cpp` Metal).
 
 ---
 
@@ -303,7 +289,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
   2. Bundle `llama.cpp` Metal inside the MAS prototype (`distributionMode = 'store'`, updater disabled, zero runtime executable downloads; model weights only).
   3. Verify container data paths (`~/Library/Containers/com.avanevis.app/...`) and Keychain `safeStorage`.
 - **Verification & Strict No-Nerf Go/No-Go Gate:**
-  - Test on Apple Silicon macOS 15+: mic recording, system-audio capture (CoreAudio tap + ScreenCaptureKit fallback), `mlx-whisper`, Parakeet Metal, Speakrs CoreML, Summaries & Chat, file export/import, and first-run model-weight download.
+  - Test on Apple Silicon macOS 15+: mic recording, system-audio capture (CoreAudio tap + ScreenCaptureKit fallback), Parakeet v3 Metal, Speakrs CoreML, Summaries & Chat, file export/import, and explicit model-weight download.
   - Produce a feature-by-feature pass/fail matrix with exact entitlement/sandbox failure causes.
   - **Decision Rule:** Only proceed to Tasks `MAC-4`–`MAC-6` if all core capabilities survive App Sandbox cleanly. If Apple's sandbox forces cutting system-audio capture, MLX transcription, or Summaries & Chat, record **No-Go** and distribute on macOS via the notarized direct DMG (`MAC-2`) rather than shipping a degraded MAS build.
 
@@ -327,5 +313,5 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 
 - **Type:** App Review submission package (manual submission/replies)
 - **Deliverable:**
-  - Concise App Review notes explaining 100% local on-device processing (no account, no server upload), step-by-step sample-audio test walkthrough (including first-run model-weight download size/time and Guideline 2.5.2 data-only weights explanation), Speakrs bundled speaker ID, and justification for every permission/entitlement.
+  - Concise App Review notes explaining 100% local on-device processing (no account, no server upload), step-by-step sample-audio test walkthrough (including explicit model-weight download size/time and Guideline 2.5.2 data-only weights explanation), Speakrs bundled speaker ID, and justification for every permission/entitlement.
   - Short, factual response drafts prepared for likely review questions: (1) permission purpose strings & entitlements, (2) Guideline 2.5.2 model-weight downloads, (3) triggering recording/transcription without a live call. Cross-check every claim against the exact TestFlight build.

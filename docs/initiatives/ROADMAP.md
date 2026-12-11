@@ -2,20 +2,20 @@
 
 This document outlines what's shipped, what's in flight, and what's planned. AvaNevis (formerly Meeting Transcriber) is a privacy-first local-only audio recorder and transcriber for Windows, Apple Silicon macOS, and Linux x86_64 Core Beta.
 
-## Shipped
+## Implemented on the v0.5.0 branch
 
 ### Core
 
 - **Dual audio capture** — microphone + desktop audio recorded in parallel and mixed after the recording stops. WASAPI loopback on Windows; native Swift helper on macOS using CoreAudio process taps on macOS 14.2+ with Swift/PyObjC ScreenCaptureKit fallback; Pulse/PipeWire on Linux.
-- **Local transcription** — `faster-whisper` on Windows and Linux (optional managed CUDA 12), `mlx-whisper` on Apple Silicon with Metal, plus optional English-only **Parakeet v2** on supported GPUs.
-- **Local AI add-ons (optional)** — speaker diarization (**Speakrs** token-free on Windows CUDA, macOS CoreML, and Linux CUDA; or **Pyannote** on Windows CUDA / macOS MPS) and **Summaries & Chat** (`llama.cpp` with Qwen3.5 9B/4B, Bonsai 2 9B, Bonsai 2.5 27B, Gemma 4 E4B/12B/26B-A4B, Ministral 3 14B, Qwen 3.8 27B, and Inkling 2 Mini across Compact/Balanced/High-Capability tiers) with explicit setup, device memory fit checks, unload-before-download prompts, single-slot memory release, and local-only execution.
+- **Local transcription** — the v0.5.0 branch uses Parakeet v3 with automatic language detection, CPU `int8` or optional CUDA 13 on Windows and Linux, and Metal on Apple Silicon.
+- **Local AI add-ons (optional)** — Speakrs speaker identification uses the NVIDIA driver on Windows/Linux or CoreML on Apple Silicon. Summaries & Chat uses `llama.cpp` CUDA 13.5 or Metal.
 - **Local History search & grounded Chat (v3.0.0+)** — disposable SQLite FTS5 full-text search across transcripts and summaries without AI add-ons, plus threaded local Q&A with a 3-tier context router, optional recording-free General chat, clickable timestamp and `Title · Summary` citations (`llama-server` with `llama-cli` fallback), and manual/idle memory unload.
 - **Import local audio** — add WAV, MP3 or Opus to History and queue local transcription while preserving the source file.
 - **Recording history & transcript exports** — persisted under the user-data folder with a unique ID, browseable list, transcript viewer, synchronized audio playback, and `.md`/`.txt`/`.json`/`.srt`/`.vtt` exports.
 - **Cross-platform installers & in-app updater (v3.0.0+)** — Windows NSIS, macOS DMG/ZIP, and Linux x86_64 AppImage/pacman/experimental `.deb` packages with bundled runtimes and differential in-app updates (plus copyable `pacman`/`apt` commands for system packages and manual `.dmg` fallback for ad-hoc macOS builds).
-- **GPU acceleration** — CUDA on Windows and managed Linux CUDA 12, Metal/MLX on Apple Silicon.
+- **GPU acceleration** — Separate CUDA 13 feature gates on Windows and Linux and Metal/MLX on Apple Silicon.
 - **Opus compression** — ~95% size reduction vs WAV (≈ 23 MB for a 40-minute recording), with WAV fallback if ffmpeg fails or output verification fails.
-- **Model preloading** — improves first-time experience by warming the Whisper model in the background.
+- **Explicit model setup** — download model weights in Settings before the first transcription.
 - **macOS feature parity** — full parity with Windows including 48 kHz target sample rate (shared soxr VHQ in spool finalization; macOS capture still uses separate mix/align paths in `macos_recorder.py`).
 
 ### Audio quality
@@ -46,7 +46,7 @@ This document outlines what's shipped, what's in flight, and what's planned. Ava
 - **Recording awareness (v2.5.0)** — authoritative `starting` / `recording` / `stopping` / `idle` lifecycle from the recorder service; always-visible in-app pill + elapsed clock; macOS static saturated menu-bar icon + `REC` + Dock badge; Windows taskbar overlay while minimized; hourly best-effort native reminders (click-to-open via retained notification objects — Electron has no Action Center cold-activation API); single-instance relaunch focuses the running app; recording-aware close copy.
 - **Long-recording safety (v2.5.0)** — durable `{stem}.capture/` track spools (not whole-session RAM); bounded multi-pass stop finalization; interrupted-session recovery (`Recover Now` / `Later`); Node `statfs` disk probes with periodic low-space warnings (never auto-stop); structured stop stages in the UI. See [LONG_RECORDING_SAFETY.md](LONG_RECORDING_SAFETY.md).
 - **Back-to-back recording & transcription queue (v2.6.0)** — Start unlocks after pending persist; main-owned FIFO transcription jobs; Home Activity list; discard capture; cancel/resume pending work; between-job GPU/preload admission. See [FEATURE_BACKGROUND_TRANSCRIPTION_QUEUE.md](FEATURE_BACKGROUND_TRANSCRIPTION_QUEUE.md).
-- **Speakrs speaker identification (v2.7.0)** — exclusive Speakrs (token-free default for new users) or Pyannote selector; only one engine installed; existing Pyannote installs stay until the user switches. Soak notes: [SPEAKRS_BENCHMARKS.md](../development/SPEAKRS_BENCHMARKS.md).
+- **Speakrs speaker identification** — rename speakers without replacing their saved names on subsequent runs.
 - **Linux Core Beta (v2.8.0)** — Omarchy 4 and CachyOS x86_64 Hyprland/Wayland + PipeWire support, with AppImage, pacman, and experimental `.deb` packaging. See [LINUX_EXPERIMENTAL.md](../guides/LINUX_EXPERIMENTAL.md).
 
 ### Branding
@@ -132,7 +132,7 @@ historical evidence.
 
 ### Transcription
 
-- **Real-time transcription.** Live captions during the recording itself. Trade-off: requires a streaming Whisper implementation, raises CPU/GPU usage during capture, and accuracy is below post-processing.
+- **Real-time transcription.** Live captions during the recording itself. Trade-off: requires a streaming ASR implementation and acceptance checks for resource use and accuracy during capture.
 - **Additional export formats.** DOCX and PDF in addition to Markdown, plain text, Structured JSON, SRT, and WebVTT.
 
 ### Summaries & Chat
@@ -147,10 +147,10 @@ historical evidence.
 
 ### Packaging & Distribution (v0.5.0+)
 
-- **v0.5.0 Pyannote removal, upgrades & store readiness.** Remove Pyannote across all platforms (standardizing on token-free Speakrs), bundle qualified dependency/runtime/model upgrades (`llama.cpp b13007+`, Cargo audit refresh, CPython/FFmpeg/Python/npm updates, Electron stable gate), and implement `distributionMode` (`direct` vs `store`) with zero runtime code downloads in store builds. See the [v0.5.0 Release, Upgrade, and App Store Distribution Plan](../superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md) and [Store Distribution Guide](../store/README.md).
-- **Microsoft Store (`MSIX`, target: January 2027).** Free individual Partner Center registration, MSIX packaging alongside NSIS, store-managed updates, and Windows system CUDA Toolkit + cuDNN detection without blocking CPU fallback on certification VMs.
+- **v0.5.0 release and store readiness.** See the [current qualification and remaining gates](../development/V0_5_QUALIFICATION.md).
+- **Microsoft Store (`MSIX`).** Free individual Partner Center registration, MSIX packaging alongside NSIS, store-managed updates, and per-feature Windows CUDA detection and a separate Parakeet CPU adapter for certification VMs.
 - **AUR (`avanevis-bin`) & Flathub (`Flatpak`).** Claim `avanevis-bin` using [AUR_PACKAGE_GUIDE.md](../guides/AUR_PACKAGE_GUIDE.md) and [AUR_PACKAGING_AND_AUTOMATION.md](AUR_PACKAGING_AND_AUTOMATION.md), then publish an offline reproducible Flatpak under domain-verified `com.avanevis.AvaNevis`.
-- **Apple Developer ID notarized DMG → Mac App Store (`MAS`) prototype.** Activate the existing Developer ID signing and notarization pipeline first, then run a time-boxed App Sandbox feasibility prototype before committing to App Store Connect submission.
+- **Apple Developer ID notarized DMG → Mac App Store (`MAS`) prototype.** The H-9 record covers hosted signing and local Gatekeeper evidence. Verify in-app updating on the final notarized v0.5.0 build and run the App Sandbox feasibility prototype before App Store Connect submission.
 
 ---
 
@@ -161,8 +161,8 @@ Longer horizon, lower priority:
 - **Linux expansion.** Broader desktop/hardware validation beyond the supported Core Beta hosts, including the still-open Ubuntu desktop recording/`safeStorage` smoke. Reference: [LINUX_SUPPORT.md](LINUX_SUPPORT.md).
 - **Setup wizard.** Guided first-time configuration. Reference: [FEATURE_SETUP_WIZARD.md](FEATURE_SETUP_WIZARD.md).
 - **Optional private meeting-object sync** to user-controlled storage (never to a hosted AvaNevis backend). See [Meeting objects and private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md); not yet scheduled.
-- **Local inference performance** (recording finalization/encoding, Whisper, llama.cpp knobs and warm workers; stay on Electron + Python). See [Local inference performance](LOCAL_INFERENCE_PERFORMANCE.md); further production-default changes remain deferred.
-- **Apple Developer signing/notarization & Windows Authenticode signing** — repo/CI wiring is in place and activates once signing credentials are configured; unsigned Windows and ad-hoc macOS packaging checks remain the current boundary.
+- **Local inference performance** (recording finalization, Parakeet and llama.cpp). See [Local inference performance](LOCAL_INFERENCE_PERFORMANCE.md); further production-default changes remain deferred.
+- **Windows Authenticode signing** — qualify the signed Windows installer with the release credentials.
 - **Companion mobile apps** (iOS / Android) for remote review.
 - **Localized UI** (Spanish, French, etc.).
 - **Semantic search** across transcripts.

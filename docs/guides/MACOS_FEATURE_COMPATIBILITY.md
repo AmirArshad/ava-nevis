@@ -22,10 +22,10 @@ This document tracks the current state of major user-facing features on macOS.
 | Transcript loading | Implemented | History detail panel renders immediately and loads transcript asynchronously. |
 | History search & local Chat | Implemented | Local SQLite FTS5 full-text search (no AI add-ons needed), plus streaming grounded Chat with clickable timestamp citations (`llama-server` with `llama-cli` fallback). |
 | Tags & speaker naming | Implemented | 11 canonical recording tags with dedicated summary templates and non-destructive inline speaker naming with timestamped voice previews. |
-| Optional AI add-ons | Implemented | Speakrs 0.8 (CoreML) or Pyannote (MPS) speaker identification; Summaries & Chat (`llama.cpp` Metal with Qwen3.5 9B/4B and Gemma 4 E4B/12B; Inkling 2 Mini gated) with single-slot memory release; optional Parakeet v2 (Metal). |
+| Optional AI add-ons | Implemented | Speakrs 0.8.1 (CoreML) speaker identification; Summaries & Chat (`llama.cpp` Metal with Qwen3.5 9B/4B and Gemma 4 E4B/12B; Inkling 2 Mini gated) with single-slot memory release. |
 | Updates | Implemented | `electron-updater` (Squirrel.Mac `.zip` in-app updates) activates on Developer ID signed builds; ad-hoc builds use manual `.dmg` download from GitHub Releases. |
 | ffmpeg/Opus output | Implemented | ffmpeg is bundled in packaged builds and used for Opus compression with WAV fallback. |
-| GPU acceleration | Implemented | Apple Silicon uses `mlx-whisper` and Metal automatically. |
+| GPU acceleration | Implemented | Parakeet v3 uses the bundled MLX/Metal runtime on Apple Silicon. Download the model explicitly in Settings → Transcription. |
 | Packaged build CI coverage | Implemented | CI builds `build:mac:dir` and verifies helper, `speakrs-cli`, Python, ffmpeg, and DMG layout in the app bundle. |
 
 ## macOS-Specific Behavior Worth Remembering

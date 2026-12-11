@@ -21,7 +21,7 @@ Use this lightweight checklist for any future recording, transcription, or cross
 - [ ] Run the relevant items from `tests/manual/recording-smoke-checklist.md`.
 - [ ] Re-check quit during recording if start/stop/quit behavior changed.
 - [ ] Re-check no-permission and no-desktop-audio flows if macOS capture behavior changed.
-- [ ] Re-check model preload/download and transcript save flow if transcription behavior changed.
+- [ ] Re-check explicit Parakeet model download, adapter readiness and transcript save flow if transcription behavior changed.
 - [ ] On macOS, verify desktop speech survives the saved stereo file and the MLX mono transcription path.
 
 ### Capture modes (v2.9)

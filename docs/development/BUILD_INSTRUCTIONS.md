@@ -143,7 +143,7 @@ Stay on electron-builder 26.x with `"toolsets": { "appimage": "1.0.2" }`. That i
 
 Arch/Omarchy **build host** extra: electron-builder's bundled fpm needs `libcrypt.so.1` (`sudo pacman -S libxcrypt-compat`). That package is not a runtime `pacman.depends` entry.
 
-Linux packages include the native x86_64 Speakrs CLI and validation fixture. CPU faster-whisper is the default transcription path. On supported NVIDIA hosts, explicit managed CUDA 12 setup enables the accelerator preflight for Speakrs. Summaries & Chat (Qwen3.5, Gemma 4) have a separate CUDA and artifact gate. Model and runtime setup downloads are separate from installer construction.
+Linux packages include the native x86_64 Speakrs CLI and the bundled Parakeet v3 CPU runtime. Speakrs uses the NVIDIA driver directly. Optional Parakeet GPU and Summaries & Chat use separate pinned CUDA 13 runtimes and readiness checks.
 
 Do not commit `dist/` or downloaded `build/resources/` runtimes.
 
@@ -153,20 +153,18 @@ The installer includes:
 
 - ✅ Electron application (UI)
 - ✅ Bundled CPython 3.13.18+ standalone runtime (`Lib/`, `DLLs/`, and isolated `python313._pth` on Windows)
-- ✅ Platform Python stack from `requirements-*-build.txt` (Windows: `faster-whisper`, `soxr`, `numpy`, …; macOS: `mlx-whisper`, `soxr`, `scipy`, `mlx`, …; Linux: `faster-whisper` CPU plus Pulse/SoundCard; `torch` is installed during macOS build then removed). See [installer size notes](../completed/INSTALLER_SIZE_NOTES.md).
+- ✅ Platform Python stack from `requirements-*-build.txt` and bundled Parakeet v3 base runtime (ONNX CPU on Windows and Linux, MLX/Metal on Apple Silicon)
 - ✅ ffmpeg binary
 - ✅ `speakrs-cli` (Speakrs 0.8.1; Windows and Linux x64 CUDA, macOS arm64 CoreML). Setup downloads the pinned model files separately.
 - ✅ Backend Python scripts
 - ✅ Third-party notices under `resources/legal/`
 
-**NOT included (downloaded on first use or during explicit Settings setup):**
+**Direct-build artifacts downloaded through explicit Settings setup**
 
-- ❌ Whisper AI models (~500 MB–3 GB depending on model size)
-- ❌ Parakeet v2 models, Silero VAD, and private Parakeet runtime wheels
-- ❌ CUDA/GPU libraries (optional, user opt-in)
-- ❌ Speakrs pinned native model files
-- ❌ Pyannote / PyTorch speaker-identification dependencies
-- ❌ Summaries & Chat GGUF models (Qwen3.5, Gemma 4) and `llama.cpp` runtimes
+- Parakeet v3 model weights, Silero VAD for ONNX, and optional GPU runtime wheels
+- CUDA/GPU libraries (optional, user opt-in)
+- Speakrs pinned native model files
+- Summaries & Chat GGUF models (Qwen3.5, Gemma 4) and `llama.cpp` runtimes
 
 ## Build Artifacts
 
@@ -224,7 +222,7 @@ The NSIS installer provides:
 ### Installer is too large (>1GB)
 
 - Normal size is 600-800MB
-- Check if Whisper models accidentally got bundled
+- Check for accidentally bundled model weights
 - Ensure recordings/ folder is gitignored
 
 ### App doesn't launch after install
@@ -270,29 +268,35 @@ Once built, you can distribute the installer:
 
 **Legal:** Installers bundle GPLv3 ffmpeg and the Apache-2.0 Speakrs CLI. Tagged releases must include `ffmpeg-8.1.2.tar.xz` and third-party notices on the same release page. See [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
 
-**Installer size (approximate):** Windows ~200–300 MB; macOS ~700–900 MB after arm64 ffmpeg + torch bundle trim (plus Whisper models on first use). Linux AppImage ~310 MB and pacman archive ~280 MB as built on Omarchy 2026-08-28 (installed pacman size ~850 MB); Whisper models still download on first use.
+See the [bundle audit](V0_5_BUNDLE_AUDIT.md) for measured installer sizes by artifact and build.
 
 ### Linux packaged smoke
 
-After `npm run build:linux` or `build:linux:dir`:
+After `npm run build:linux:dir`, verify the unpacked app:
+
+```bash
+npm run verify:linux:packaged -- --unpacked
+```
+
+After `npm run build:linux`, verify the unpacked app and all three installers:
 
 ```bash
 npm run verify:linux:packaged -- --unpacked --appimage --pacman --deb
 ```
 
-Optional generic `safeStorage` round-trip (Omarchy / a real Linux desktop with a Secret Service — no Hugging Face token):
+After building the AppImage, check the `safeStorage` round-trip on a Linux desktop with a Secret Service:
 
 ```bash
 AVANEVIS_ALLOW_SMOKE_HOOKS=1 AVANEVIS_SAFESTORAGE_SMOKE=1 ./dist/AvaNevis-Setup-<version>.AppImage
 ```
 
-Expect exit 0, backend `gnome_libsecret` (not `basic_text`), bundled Python/ffmpeg/backend paths, and `diarization`/`summary` `supported: false`.
+Expect exit 0, backend `gnome_libsecret` (not `basic_text`), bundled Python/ffmpeg/backend paths. This checks the secret store and startup, independently of the add-ons' feature gates.
 
 The smoke hook exits the app, so packaged builds require **both** variables. `AVANEVIS_SAFESTORAGE_SMOKE=1` alone is ignored in a packaged build (it logs a warning and starts normally), so a stray environment variable cannot terminate a user's install at startup. Unpackaged `npm start` needs only `AVANEVIS_SAFESTORAGE_SMOKE=1`.
 
-Omarchy packaged UI (2026-08-28): Settings add-on cards stay greyed `unsupported`; Open third-party notices opens `resources/legal/THIRD_PARTY_NOTICES.md` inside the AppImage mount; a short AppImage recording transcribes with bundled `faster_whisper_transcriber --device cpu`. That is not a 60-minute soak. Ubuntu 24.04 **desktop** smoke is still open. Other distros are experimental betas — see [LINUX_EXPERIMENTAL.md](../guides/LINUX_EXPERIMENTAL.md).
+For current Linux smoke, use the [manual recording checklist](../../tests/manual/recording-smoke-checklist.md) and [H-9 evidence](V0_5_QUALIFICATION.md). Ubuntu desktop smoke remains open.
 
-GitHub Release builds include AppImage, pacman, and experimental `.deb` following the Gate B macOS packaging fix on 2026-08-28. Certificate-less macOS builds explicitly use a complete ad-hoc bundle signature; Developer-ID signing/notarization remains a future enrollment step.
+GitHub Release builds include AppImage, pacman, and experimental `.deb` following the Gate B macOS packaging fix on 2026-08-28. Certificate-less macOS builds explicitly use a complete ad-hoc bundle signature. See the [macOS qualification record](V0_5_QUALIFICATION.md) for Developer ID signing and notarization evidence.
 
 ### macOS packaged smoke (no Apple Developer account required)
 

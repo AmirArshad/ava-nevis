@@ -1,5 +1,7 @@
 # Local inference performance — future spike
 
+> **Historical record.** Engine choices, setup instructions and evidence below belong to the revisions described here. For the v0.5.0 branch, see the [current performance harness](../development/V0_5_PERFORMANCE_BASELINE.md).
+
 **Status:** In v2.10 scope. Apple Silicon local evidence (2026-09-14) retained current encoding, Whisper, and summary-context defaults; no optimization is implemented. Windows and Linux are unqualified. This exploration note is refined by the [Inference Performance design and implementation plan](../superpowers/plans/2026-09-06-inference-performance.md). Use that plan and the [v2.10 plan index](../superpowers/plans/2026-09-06-v2.10.md) for slice boundaries and sequencing; worker ideas below remain candidates for a separate lifecycle design.
 
 ## Intent

@@ -1,0 +1,23 @@
+# GPU setup
+
+Parakeet v3 uses CPU `int8` by default on Windows x64 and Linux x86_64, and MLX/Metal on supported Apple Silicon Macs. Download the model in **Settings → Transcription** before using transcription. Speaker identification and Summaries & Chat each have their own hardware check and setup under **Settings → AI Add-ons**.
+
+## Windows and Linux NVIDIA requirements
+
+| Feature | Direct download | Microsoft Store |
+|---|---|---|
+| Parakeet GPU | Turing or newer and a CUDA 13-capable NVIDIA driver. Set up the pinned CUDA 13 runtime and model in **Settings → Transcription**. | Compatible GPU and driver, system CUDA 13 Toolkit and cuDNN 9 for CUDA 13. The package supplies the Python runtime and the app downloads model and VAD weights with consent. |
+| Speakrs speaker identification | Compatible NVIDIA GPU and driver. Speakrs uses the driver directly with its downloaded model pack. | Same driver-only path. |
+| Summaries & Chat | Turing or newer and a CUDA 13-capable NVIDIA driver. App setup downloads the pinned `llama.cpp` CUDA 13.5 runtime and model. | Compatible GPU and driver, plus a system CUDA 13 Toolkit matching the bundled `llama.cpp` CUDA 13.5 runtime. App setup downloads model weights. |
+
+On Linux, Speakrs requires Turing or newer and driver **525.60.13** or newer. The Linux CUDA 13 gate checks for Turing or newer and driver **580.65.06** or newer. Windows checks driver **580.00** or newer for CUDA 13 and **527.41** or newer for Speakrs. Use the per-feature status in **Settings → GPU Acceleration** to see what your system currently supports.
+
+For Windows Store builds, install missing components from the NVIDIA links in Settings and select **Re-check system CUDA**. Core recording and Parakeet CPU transcription remain available on a CPU-only host. See the [store parity matrix](../store/DISTRIBUTION_PARITY_MATRIX.md) for the remaining Store qualification checks.
+
+## Repair or switch adapters
+
+In **Settings → Transcription**, use **Repair** if the installed Parakeet setup is damaged, or **Remove** to reclaim its downloaded files. If a GPU job fails, use Activity or History to check the error. An explicit GPU request fails closed. To use CPU on Windows or Linux, select the CPU adapter for new work and use its model setup if prompted.
+
+On Apple Silicon, Parakeet uses Metal, Speakrs uses CoreML, and Summaries & Chat uses the Metal build of `llama.cpp`. Get each model through the feature's setup.
+
+[Linux support tiers](LINUX_EXPERIMENTAL.md) · [Transcription guide](TRANSCRIPTION_GUIDE.md) · [Troubleshooting](TROUBLESHOOTING.md)

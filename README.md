@@ -19,14 +19,14 @@ A transcript should be easy to make and useful long after the call ends. AvaNevi
 ## What you can do
 
 - **Record long sessions** — Audio is written to disk as you record. Interrupted sessions can be recovered after relaunch.
-- **Transcribe on your device** — Use Whisper or optional English-only Parakeet v2 on compatible hardware.
+- **Transcribe on your device** — Use Parakeet v3 with automatic detection across 25 European languages.
 - **Find the moment you need** — Tag recordings, search transcripts without an AI add-on, and click a timestamp to jump to the audio.
 - **Export in open formats** — Save transcripts as Markdown, plain text, or JSON, or export SRT and VTT subtitles.
 - **Add local AI when you want it** — Identify and rename speakers, generate summaries, and ask Chat questions about recordings with verified citations that link back to the transcript.
 
 ## Install
 
-Choose an installer on the [AvaNevis download page](https://avanevis.com/#download). The latest release is **v0.4.1** (see its [release notes](docs/releases/v0.4.1.md)); previous public releases include **v0.4.0** ([release notes](docs/releases/v0.4.0.md)) and **v0.3.2** ([release notes](docs/releases/v0.3.2.md)).
+Choose an installer on the [AvaNevis download page](https://avanevis.com/#download). This branch documents the upcoming v0.5.0. The latest published release is **v0.4.1** (see its [release notes](docs/releases/v0.4.1.md)); previous public releases include **v0.4.0** ([release notes](docs/releases/v0.4.0.md)) and **v0.3.2** ([release notes](docs/releases/v0.3.2.md)).
 
 - **Windows 10/11 x64** — Run the `AvaNevis-Setup-<version>.exe` installer. Installers may be unsigned when signing credentials are not configured, and Windows SmartScreen may warn.
 - **macOS 15 or later, Apple Silicon** — Open the DMG and drag AvaNevis into Applications. Without signing credentials, the app is ad-hoc signed and not notarized. macOS may require **Open Anyway** in Privacy & Security. See the [macOS installation guide](docs/guides/MACOS_INSTALLATION.md).
@@ -40,13 +40,13 @@ The installers bundle the required runtime. A system Python installation is not 
 
 1. Open AvaNevis and grant microphone or desktop-audio permissions when requested.
 2. Choose the audio sources on the Record tab, start recording, and stop when finished. You can also choose **Import audio** from History or the navigation rail.
-3. Transcribe locally. First-Time Setup downloads and caches the default Whisper model (about 500 MB). Choosing other models may require additional downloads. Search, review, and export the resulting transcript from History.
+3. Transcribe locally. In **Settings → Transcription**, choose **Download model** to set up Parakeet. Windows and Linux use the bundled CPU runtime by default, with optional NVIDIA GPU setup. Apple Silicon uses Metal. Search, review, and export the resulting transcript from History.
 
-Optional speaker identification (Speakrs) and **Summaries & Chat** are installed explicitly in Settings. They require compatible hardware and additional model downloads. Speakrs runs locally without a token on Windows (CUDA), macOS (Apple Silicon CoreML), and Linux (CUDA on the NVIDIA driver; no CUDA runtime install). Both Speakrs and Summaries & Chat require an NVIDIA GPU and driver on Linux, with no CPU or cloud fallback.
+Optional speaker identification (Speakrs) and **Summaries & Chat** are installed explicitly in Settings. They require compatible hardware and additional model downloads. Speakrs runs locally without a token on Windows (CUDA), macOS (Apple Silicon CoreML), and Linux (CUDA on the NVIDIA driver; no CUDA runtime install). On Linux, Speakrs and Summaries & Chat each check for a compatible NVIDIA GPU and driver. See the [GPU setup guide](docs/guides/SETUP_GPU.md) for the feature requirements.
 
 ## Privacy and storage
 
-Recording, transcription, speaker identification, summaries, and Chat run locally. AvaNevis has no accounts, audio uploads, or telemetry. The app uses the network to download models and optional add-ons when you start their setup, and to check GitHub Releases for updates (shortly after launch and every six hours; Store builds leave updates to the store). An update is downloaded only when you ask for it or have turned on automatic update downloads. The app makes no other connections on its own: Electron's spellcheck dictionary download is turned off, so text fields show no spelling underlines. Recordings, metadata, transcripts, and AI sidecars are stored in the app's user-data directory. See the [privacy policy](https://avanevis.com/privacy.html), [recording history and storage](docs/guides/MEETING_TRANSCRIPTION.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
+Recording, transcription, speaker identification, summaries, and Chat run locally. AvaNevis has no accounts, audio uploads, or telemetry. The app uses the network to download models and optional add-ons when you start their setup, and to check GitHub Releases for updates (shortly after launch and every six hours; Store builds leave updates to the store). An update is downloaded only when you ask for it or have turned on automatic update downloads. Electron spellcheck and its dictionary downloads are disabled on all platforms. The **Support AvaNevis** footer link opens GitHub Sponsors only when clicked. It is shown in Direct and Flathub builds and hidden in Microsoft Store and Mac App Store builds. Recordings, metadata, transcripts, and AI sidecars are stored in the app's user-data directory. See the [privacy policy](https://avanevis.com/privacy.html), [recording history and storage](docs/guides/MEETING_TRANSCRIPTION.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Migrating from internal 3.x builds
 

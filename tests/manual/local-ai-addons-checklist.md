@@ -5,11 +5,13 @@ Use this checklist when validating speaker identification or local summaries on 
 ## Privacy And Network
 
 - [ ] Confirm no network activity occurs during transcription, diarization, or summary generation.
-- [ ] Confirm network activity occurs only when the user explicitly starts summary model/runtime setup, Whisper model setup, CUDA setup, or update checks.
-- [ ] Idle packaged app in a disposable profile for at least 5 minutes with connection capture: the only outbound connection is the update check to GitHub (none in Store builds), and nothing goes to `redirector.gvt1.com` or another Google host (`H-16`). Linux x86_64 done 2026-12-11 (`V0_5_QUALIFICATION.md`); Windows and macOS are `H-9` host gates. On macOS also confirm spellcheck is off (no spelling underlines in a text field).
+- [ ] Confirm network activity occurs only when the user explicitly starts Parakeet, Speakrs, or Summaries & Chat setup, or uses an external link. Account for scheduled update checks and any enabled automatic update downloads on Direct builds.
+- [ ] Idle packaged app in a disposable profile for at least 5 minutes with connection capture: expect only GitHub update traffic on Direct builds and no app-initiated update traffic in Store builds. Check for any spellcheck dictionary request, including `redirector.gvt1.com` (`H-16`). Use the [H-9 qualification record](../../docs/development/V0_5_QUALIFICATION.md) for dated Linux and macOS capture results. Windows NSIS and MSIX captures remain open. Check that misspelled text has no underlines.
 - [ ] Confirm Speakrs pinned model-file downloads occur only when the user explicitly starts **Speakrs** setup.
 - [ ] Confirm no Hugging Face token is requested, stored, or logged by Speakrs or Summaries & Chat.
 - [ ] Confirm bearer tokens, legacy `Authorization: token ...`, `token=` / `access_token=` / `api_key=` values, `X-Api-Key`, and URL credentials are redacted from setup/runtime errors.
+
+- [ ] Confirm **Support AvaNevis** appears in Direct builds and opens the expected GitHub Sponsors page only when clicked. Confirm it stays hidden and keyboard-inaccessible in MSIX. For future Flathub and Mac App Store builds, verify visible and hidden respectively.
 
 ## Windows & macOS Speakrs Speaker Identification
 
@@ -27,11 +29,12 @@ Use this checklist when validating speaker identification or local summaries on 
 
 - [ ] Start summary setup explicitly from Settings.
 - [ ] Confirm Settings shows progress and a Cancel Download action while runtime/model setup is active.
-- [ ] Cancel summary setup during runtime download and confirm partial `.download` files and newly staged runtime artifacts are removed.
+- [ ] On Direct builds, cancel summary setup during runtime download and confirm partial `.download` files and newly staged runtime artifacts are removed.
 - [ ] Cancel summary setup during validation after a previously ready install and confirm the existing model/runtime remain Ready.
-- [ ] Confirm the pinned llama.cpp runtime downloads, verifies, and extracts before the model is marked ready.
-- [ ] Confirm unsafe or unparseable ZIP/`tar.gz` runtime entries are rejected before extraction.
-- [ ] Confirm runtime archives extract into a cleaned staging directory and summary execution uses the extracted `llama-cli` location with adjacent native libraries intact.
+- [ ] On Direct builds, confirm the pinned llama.cpp runtime downloads, verifies, and extracts before the model is marked ready.
+- [ ] On Direct builds, confirm unsafe or unparseable ZIP/`tar.gz` runtime entries are rejected before extraction.
+- [ ] On Direct builds, confirm runtime archives extract into a cleaned staging directory and summary execution uses the extracted `llama-cli` location with adjacent native libraries intact.
+- [ ] On MSIX, confirm the bundled CUDA 13.5 llama.cpp loads with the matching system CUDA 13 Toolkit, and setup downloads only GGUF weights.
 - [ ] Confirm the pinned GGUF model downloads through Hugging Face `huggingface_hub` HTTP with Xet disabled on Hugging Face-hosted artifacts and checksum-verifies before Ready.
 - [ ] Confirm Hugging Face model downloads write temporary files only under the managed summary cache and checksum-verify before moving into place.
 - [ ] Cancel summary setup during the Hugging Face model download and confirm the downloader subprocess exits, partial files are removed, and no Hugging Face token is used.
@@ -45,31 +48,28 @@ Use this checklist when validating speaker identification or local summaries on 
 ## Long Meeting Validation
 
 - [ ] Validate a 30-60 minute meeting with 2-4 speakers on Windows CUDA.
-- [ ] Validate a 30+ minute Apple Silicon transcription for transcript completeness with the default MLX batch size. Only test `AVANEVIS_MLX_WHISPER_BATCH_SIZE` overrides as a controlled performance experiment.
+- [ ] Validate a 30+ minute Apple Silicon Parakeet v3 Metal transcription for transcript completeness, including the ends of chunks and the final segment.
 - [ ] Validate a 1-2 hour transcript summary with the default profile.
 - [ ] Validate Concise, Balanced, Detailed, and Action items profiles reuse the installed model.
 - [ ] Record processing time, peak RAM/VRAM, model sizes, and quality notes.
 
 ## Speakrs Speaker Identification UI & Legacy Cleanup
 
-- [ ] Settings shows Speakrs as the sole speaker-identification option (no Pyannote card, no Hugging Face token field, no Switch model flow).
+- [ ] Settings shows Speakrs as the sole speaker-identification option (no engine selector or Hugging Face token field).
 - [ ] New-user Home speaker prompt shows Speakrs setup (no token field).
 - [ ] Legacy Pyannote installations (`manifest.diarization.engine === 'pyannote'`) normalize cleanly on load to Speakrs (`notConfigured`) without throwing, and obsolete `dependencies/diarization/` and `tokens/diarization-huggingface-token.bin` are cleaned up without touching recordings, transcripts, or historical `ai.diarization` metadata.
-- [ ] Remove deletes Speakrs models (and any legacy private ORT tree) while leaving managed Whisper CUDA files intact.
+- [ ] Remove deletes Speakrs models and any legacy private ORT tree while preserving Parakeet and Summaries & Chat installations.
 - [ ] Setup/Remove is rejected while setup is running or compute/preload/GPU-runtime work is pending. A job that starts after setup is queued must not begin exclusive deletion.
 - [ ] Packaged missing bundled `speakrs-cli`: Home and Settings show the incomplete-install / Reinstall AvaNevis copy. Set Up is disabled for Speakrs (it cannot restore the bundled binary). Do not tell the user to re-run speaker setup. No Python `FileNotFoundError` or traceback. Dev-mode missing CLI keeps the dev copy and does not show Reinstall AvaNevis.
 - [ ] Windows Speakrs setup: no token field; downloads the pinned native Speakrs 0.8 model files; Ready; a new recording uses native CUDA guided transcription and writes `*.speakers.json` without token values.
 - [ ] macOS Speakrs setup: Apple Silicon CoreML-only (no CPU fallback); no token field; Ready; a new recording uses `coreml` guided transcription and writes `*.speakers.json`.
-- [ ] Settings > About credits Speakrs (Apache-2.0) with no standalone Pyannote credit. Open third-party notices includes the Speakrs pack table and bundled `speakrs-cli`.
+- [ ] Settings > About credits Speakrs (Apache-2.0). Open third-party notices includes the Speakrs pack table and bundled `speakrs-cli`.
 
 ## Linux Core Beta and gated AI add-ons
 
-Core Beta capture remains available on supported Linux targets, while each AI
-add-on stays unavailable on profiles that fail its own accelerator and
-integrity gates. Do not ship a CPU fallback. The accepted gated profile is
-CachyOS x86_64 + RTX 4070; unvalidated profiles must keep the affected feature
-greyed out and fail closed. Linux is Speakrs-only for speaker identification,
-and the reactivated Task 6 summary lane is CUDA-only Qwen/llama.cpp.
+- [ ] Verify on the H-9 Linux NVIDIA host that Speakrs uses the live driver gate (Turing or newer, 525.60.13 or newer). Set up the model pack, cancel and retry, and verify only the driver library is mapped.
+- [ ] Test Summaries & Chat separately with a compatible CUDA 13 driver and the pinned CUDA 13.5 runtime. Verify Generate Summary and Chat, including runtime isolation, cancellation and preservation of an existing summary or Chat thread.
+- [ ] On CPU-only Linux, verify recording and Parakeet CPU work while each unavailable AI add-on explains its own requirements.
 
 The following Phase 0–5 rows document the historical pre-Task-5 Linux
 unsupported behavior and must not be read as a permanent Linux-summary
@@ -80,7 +80,7 @@ deferral.
 - [x] **Phase 5 packaged fail-closed (2026-08-28):** AppImage and pacman `AVANEVIS_SAFESTORAGE_SMOKE=1` payloads report `diarization.supported: false` and `summary.supported: false` with the Linux future-version reason strings. Setup/generate cannot start from those main-process gates. **Note (pre-merge review 2026-08-28):** the smoke hook now needs `AVANEVIS_ALLOW_SMOKE_HOOKS=1` as well in a packaged build, so re-runs use `AVANEVIS_ALLOW_SMOKE_HOOKS=1 AVANEVIS_SAFESTORAGE_SMOKE=1 <artifact>`.
 - [x] **Phase 5 packaged Settings UI (Omarchy AppImage, 2026-08-28):** Speaker Identification and Meeting Summaries cards are `.is-unsupported` with **Unsupported** badges and the decision-12 status strings. Set Up / Install Model / Validate / Remove / engine radios / Home Set Up / History Generate Summary are `disabled`. Force-clicking Setup does not start a download. `generate-summary` IPC rejects with `Local summaries are not available on Linux in this version. They will return in a future Linux update.` Home add-on CTA stays `display: none`.
 - [ ] **Windows/macOS regression row (pre-merge review 2026-08-28):** Generate Summary in History and Home starts `disabled` in the HTML and is enabled from add-on status. Confirm on Windows and macOS that it becomes clickable on a normal launch, **and** that it is still clickable when the status probe fails (temporarily break `getAiAddonStatus`, e.g. by pointing the add-on root at an unreadable path): clicking must surface the setup message and open Settings rather than doing nothing. An authoritative `unsupported` status must still leave it disabled with the platform copy.
-- [ ] **Historical scope/deferral note (v2.9):** Earlier planning deferred Linux llama.cpp summaries while no redistributable Linux CUDA runtime had been selected. That deferral is preserved as history only; Task 6 is active again and requires its own pinned runtime/model and CachyOS RTX 4070 evidence. Linux CUDA Whisper and CUDA-only Speakrs still require their separate gates. Pyannote is not a Linux option. Do not run GPU rows on CPU-only Omarchy.
+- [ ] **Historical v2.9 scope:** Linux summaries were initially deferred and later qualified separately under Task 6. Use the current H-9 rows above for v0.5.0.
 
 ## Linux v2.9 Speakrs (CachyOS x86_64 + RTX 4070 — Task 5)
 
@@ -104,7 +104,7 @@ Core Beta Omarchy remains fail-closed for add-ons. On the accepted CachyOS + RTX
 - [x] **Upgrade continuity:** A seeded leftover managed CUDA 12 tree (no older CUDA 12 Summaries & Chat runtime) was removed at the next start. Existing speaker names and `ai.diarization` metadata stayed byte-identical through that start and through a second Speaker ID run on another recording.
 - [ ] **Fail-closed on other hardware:** a pre-Turing GPU or a driver older than `525.60.13` shows Speaker ID unsupported with the driver/GPU reason and no CPU fallback (unit-tested only; no such host here).
 
-## Linux Qwen summaries (CachyOS x86_64 + RTX 4070 — Task 6)
+## Historical v2.9 Linux Qwen summaries (CachyOS x86_64 + RTX 4070 — Task 6)
 
 The runtime decision and packaged inference evidence are recorded, including
 the quit-during-metadata row. Reuse the existing Windows/macOS summary flow

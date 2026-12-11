@@ -1,5 +1,7 @@
 # Speakrs Spike Notes (Task 0)
 
+> **Historical record.** Engine choices, setup instructions and evidence below belong to the revisions described here. For the v0.5.0 branch, see the [local AI contract](contracts/local-ai.md).
+
 Tables only. speakrs **0.5.0**. Pin: `avencera/speakrs-models` `5d24ffee75f13fb061fa6d10944a64e2dc1d5e6f`.
 
 Copied from `src/models.rs` (`required_files`, compiled only with `online` — do not enable `online` to call `ModelManager`). Each `.mlmodelc` expands to `model.mil`, `coremldata.bin`, `weights/weight.bin`, `analytics/coremldata.bin`.

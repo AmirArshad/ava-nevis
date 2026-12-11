@@ -14,11 +14,9 @@ For cross-process invariants (recorder stdout JSON, compute queue, AI add-ons, p
 - `backend/audio/windows_recorder.py` — Windows microphone plus WASAPI loopback recording.
 - `backend/audio/macos_recorder.py` — macOS microphone plus desktop/system audio recording.
 - `backend/audio/linux_recorder.py` — Linux microphone plus Pulse/PipeWire monitor recording.
-- `backend/transcription/faster_whisper_transcriber.py` — Windows and Linux Whisper transcription (Linux defaults to CPU; optional managed CUDA 12).
-- `backend/transcription/mlx_whisper_transcriber.py` — Apple Silicon MLX Whisper transcription.
-- `backend/transcription/parakeet_transcriber.py` — optional English-only Parakeet v2 transcription (Windows CUDA, Linux CUDA, macOS Metal).
+- `backend/transcription/parakeet_transcriber.py` — Parakeet v3 using ONNX CPU or CUDA on Windows and Linux and MLX/Metal on Apple Silicon.
 - `backend/diarization/guided_transcription.py` — diarization-first speaker-guided transcription.
-- `backend/diarization/diarization_pipeline.py` — engine dispatch (`--engine speakrs|pyannote`), pyannote runner, and speaker merge.
+- `backend/diarization/diarization_pipeline.py` — Speakrs orchestration and speaker merge.
 - `backend/diarization/speakrs_runner.py` — token-free Speakrs CLI wrapper (Windows CUDA, macOS CoreML, Linux CUDA).
 - `backend/summaries/summary_runner.py` — local summary generation and sidecar output (Summaries & Chat add-on).
 - `backend/search/history_index.py` & `backend/search/cli.py` — disposable SQLite FTS5 search index over local recordings, transcripts, speaker names, tags, and summaries.
@@ -37,14 +35,14 @@ For cross-process invariants (recorder stdout JSON, compute queue, AI add-ons, p
 | Durable capture | `backend/audio/capture_mode.py`, `capture_manifest.py`, `track_spool.py`, `capture_spool_runtime.py`, `capture_alignment.py`, `streaming_post_processor.py`, `capture_recovery.py`, `windows_callback_health.py` — capture modes, on-disk spools, shared start-alignment pads, bounded finalize, interrupted-session recovery |
 | Audio processing | `backend/audio/processor.py`, `compressor.py`, `wav_io.py`, `timeline.py`, `constants.py` |
 | macOS capture | `backend/audio/swift_audio_capture.py`, `macos_stereo_repair.py`, `macos_desktop_diagnostics.py`, `macos_stream_alignment.py`, `swift_pcm_alignment.py`, `swift_helper_status.py` |
-| Transcription | `backend/transcription/base_transcriber.py`, `formatting.py`, `captions.py`, `cuda_probe.py`, `nvidia_dll_loader.py`, `parakeet_bootstrap.py`, `parakeet_mlx.py`, `parakeet_onnx.py`, `parakeet_segments.py` — shared timestamp/caption sidecar/Markdown helpers, CUDA probes, and Parakeet runtimes |
+| Transcription | `backend/transcription/base_transcriber.py`, `formatting.py`, `captions.py`, `cuda_probe.py`, `parakeet_bootstrap.py`, `parakeet_mlx.py`, `parakeet_onnx.py`, `parakeet_segments.py` — shared timestamp/caption sidecar/Markdown helpers, CUDA probes, and Parakeet runtimes |
 | Diarization | `backend/diarization/audio_prep.py`, `speaker_segments.py` — ffmpeg 16 kHz mono prep and speaker-segment normalization |
 | Summaries | `backend/summaries/sidecar_io.py`, `summary_pipeline.py`, `summary_grounding.py`, `summary_language.py`, `language_labels.py`, `templates.py`, `llama_runtime.py`, `hf_model_downloader.py` |
 | Search & Chat | `backend/search/history_index.py`, `backend/search/cli.py`, `backend/history_qa/retrieval.py`, `backend/history_qa/citation_verifier.py` |
 
 ## Setup
 
-Use the repo-root setup instructions in `README.md` and install platform requirements into a repo-local `.venv`.
+Use the repo-root setup instructions in [CONTRIBUTING.md](../../CONTRIBUTING.md) and install platform requirements into a repo-local `.venv`.
 
 Windows:
 
@@ -100,7 +98,7 @@ For complete cross-process invariants, follow the contract index in root `AGENTS
 
 ### Python backend
 
-Spawned per-invocation by `src/main/` services — not a long-running server. Platform split is explicit and intentional: `windows_recorder.py` vs `macos_recorder.py` vs `linux_recorder.py`, `faster_whisper_transcriber.py` vs `mlx_whisper_transcriber.py`. Shared stdout emitters live in `backend/audio/recorder_stdout.py`; platform recorders keep thin `_send_*` wrappers so the Electron contract stays stable. Module layout detail: `docs/development/BACKEND.md`.
+Spawned per-invocation by `src/main/` services — not a long-running server. Platform split is explicit and intentional: `windows_recorder.py` vs `macos_recorder.py` vs `linux_recorder.py`. Parakeet selects its platform adapter inside the shared transcription entry point. Shared stdout emitters live in `backend/audio/recorder_stdout.py`; platform recorders keep thin `_send_*` wrappers so the Electron contract stays stable. Module layout detail: `docs/development/BACKEND.md`.
 
 **Windows gotcha:** manifest-less `*.capture` cleanup must probe `session.lock` with `timeout=0`, re-check `manifest.json`, **release the lock, then** `rmtree`. Releasing before the delete is mandatory on Windows — an open lock file cannot be removed.
 

@@ -84,9 +84,6 @@ depends=(
   'nss'
   'xdg-utils'
 )
-optdepends=(
-  'cuda: Optional GPU acceleration for Whisper transcription, Speakrs, and local summaries on NVIDIA GPUs'
-)
 provides=('avanevis')
 conflicts=('avanevis')
 source=("https://github.com/AmirArshad/ava-nevis/releases/download/v${pkgver}/AvaNevis-Setup-${pkgver}.pkg.tar.zst")

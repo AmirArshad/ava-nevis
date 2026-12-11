@@ -4,6 +4,7 @@ Current user-facing documentation lives here.
 
 - [Troubleshooting](TROUBLESHOOTING.md)
 - [Transcription guide](TRANSCRIPTION_GUIDE.md)
+- [GPU setup](SETUP_GPU.md)
 - [Recording history and transcript storage](MEETING_TRANSCRIPTION.md)
 - [macOS installation](MACOS_INSTALLATION.md)
 - [macOS feature compatibility](MACOS_FEATURE_COMPATIBILITY.md)

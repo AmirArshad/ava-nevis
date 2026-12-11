@@ -33,7 +33,7 @@ language before committing sidecars.
 - Keep AvaNevis local-only: no cloud diarization, cloud summarization, telemetry, or background uploads.
 - Summary model and runtime downloads must be explicit user-triggered setup actions.
 - Speaker diarization setup must be explicit and stays under Electron `userData`. Speakrs 0.8 uses direct model files at an immutable upstream revision.
-- Speaker diarization is Speakrs-only and accelerator-only: Windows uses CUDA (PTX JIT); macOS uses Apple Silicon CoreML; Linux is CUDA-only on x86_64 after the accepted managed CUDA 12 preflight, with no CPU fallback. Linux Summaries & Chat are CUDA-only (CUDA 13 GPU/driver gate and single-source pinned `.so.13` libraries since H-6, with legacy CUDA 12 installs retaining managed CUDA 12 admission until Repair) and require pinned runtime/model integrity checks. Linux Speakrs 0.8 requires the live managed CUDA 12 admission before native inference.
+- Speakrs uses the live NVIDIA driver gate on Windows and Linux and CoreML on Apple Silicon. Linux Summaries & Chat uses a separate CUDA 13 driver gate and pinned libraries. See the [local AI contract](contracts/local-ai.md) for thresholds and legacy-install behavior.
 - Setup downloads must emit redacted progress, support cancellation, clean partial `.download` files, and preserve any previously valid install when cancellation happens during validation. Redaction must cover bearer tokens, legacy `Authorization: token ...`, `token=` / `access_token=` / `api_key=` query parameters, `X-Api-Key`, and URL credentials.
 - Pin every downloadable summary model and runtime artifact by immutable URL, filename, and SHA-256 checksum.
 - Summary model/runtime download URLs must use HTTPS and an allowed artifact host. The allowlist is derived from catalog **download-related** keys only (`downloadUrl`, `url`, `indexUrl`, `extraIndexUrls`) plus known GitHub/Hugging Face/PyPI redirect hosts listed explicitly in `DOWNLOAD_REDIRECT_HOSTS` (`src/ai-addon/download-helpers.js`). `licenseUrl` / `releaseUrl` / docs links must not expand the allowlist. Do **not** wildcard `*.hf.co` / `*.huggingface.co`; when HF/Xet rotates CDN subdomains, add the new host to that set. HF-hosted summary models normally download via bundled Python `huggingface_hub` HTTP (bypassing the JS allowlist) and still require pinned SHA-256 verification. Arbitrary HTTPS hosts remain blocked.
@@ -142,7 +142,10 @@ The release archives, wheel sizes, SHA-256 values, extracted regular-file pins,
 and license links live in `src/ai-addon-state.js` and the v2.9 / v3.1 / v3.2 /
 v0.5.0 qualification records.
 
-### v0.5.0 Runtime and Model Catalog Assessment (2026-12-06)
+### Historical v0.5.0 runtime and model catalog assessment (2026-12-06)
+
+The first three decisions below record the pre-Workstream-H assessment. Current Windows and Linux GPU locks use `onnxruntime-gpu 1.32.0` and CUDA 13. Direct packages bundle the CPU `int8` and Apple Silicon Metal runtime on their respective platforms. See the [bundled runtime contract](contracts/local-ai.md#bundled-parakeet-base-runtime-direct-builds) and the [GPU qualification record](V0_5_QUALIFICATION.md).
+
 
 - **`llama.cpp` `b13023` (Accept — CUDA 12 default + CUDA 13.5 cataloged):** Published `2026-12-05T22:51:14Z` at commit `7258196bf3df9cd7d78e8a00111f5412cf8c55da` (16 commits ahead of `b13007`; release `https://github.com/ggml-org/llama.cpp/releases/tag/b13023`). Unified default artifacts (`B13023_SUMMARY_RUNTIME_ARTIFACTS`): `llama-cpp-b13023-win32-x64-cuda-12.4` (`llama-b13023-bin-win-cuda-12.4-x64.zip` `375,825,095` B / expanded `877,344,029` B + `cudart-llama-bin-win-cuda-12.4-x64.zip` `391,443,627` B / expanded `574,138,880` B), `llama-cpp-b13023-darwin-arm64-metal` (`llama-b13023-bin-macos-arm64.tar.gz` `17,087,465` B / expanded `44,147,094` B), and `llama-cpp-b13023-linux-x64-cuda-12.8` (`llama-b13023-bin-ubuntu-cuda-12.8-x64.tar.gz` `229,947,602` B / expanded `293,707,678` B + `cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64.tar.gz` `594,373,365` B / expanded `868,893,264` B; no NCCL dependency). Structured CUDA 13.5 artifacts (`SUMMARY_RUNTIME_CUDA13_ARTIFACTS`): `llama-cpp-b13023-win32-x64-cuda-13.5` (`llama-b13023-bin-win-cuda-13.5-x64.zip` `234,970,348` B / expanded `293,111,581` B, trimmed core binaries+DLLs+license `279,247,645` B / `27` files for Store bundling + `cudart-llama-bin-win-cuda-13.5-x64.zip` `426,314,199` B / expanded `554,866,512` B) and `llama-cpp-b13023-linux-x64-cuda-13.5` (`llama-b13023-bin-ubuntu-cuda-13.5-x64.tar.gz` `233,870,844` B / expanded `304,874,262` B + `cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64.tar.gz` `444,080,290` B / expanded `609,742,080` B; no NCCL dependency). Live CachyOS x86_64 + RTX 4070 (driver `620.85.02`, CUDA UMD `13.5`) hardware smoke passed on both `llama-b13023-bin-ubuntu-cuda-12.8-x64` and `llama-b13023-bin-ubuntu-cuda-13.5-x64` (`llama-cli --version` = `1.1.1-dev (build 13023, commit 7258196bf)`, `llama-cli --list-devices` = `CUDA0: NVIDIA GeForce RTX 4070`, `llama-server --version` OK, zero missing `ldd` deps, zero `libnccl.so.2`, all required CLI/server flags verified), and Windows x64 RTX 4070 (driver `621.47`) smokes passed on both `b13023` CUDA `12.4` and `13.5` (`llama-cli.exe` / `llama-server.exe` on `bonsai-2-9b-q2-0`), `ctranslate2==4.9.2` CUDA `float16`, and `parakeet-onnx-win-cuda-v1` ([V0_5_QUALIFICATION.md](V0_5_QUALIFICATION.md)). Legacy `b9173`/`v0.3.0` (Qwen3.5) and `b12631` (`B12631_SUMMARY_RUNTIME_ARTIFACTS` / `LEGACY_SUMMARY_RUNTIME_IDS` / `getSummaryRuntimeById` / `checkSummaryRuntimeCache`) continuity is preserved.
 - **`ctranslate2==4.9.2` & direct CUDA 12 wheel pins (Hold `cu12` pins):** `ctranslate2 4.9.2` links CUDA 12 (`cublas64_12.dll` / `libcublas.so.12`) + cuDNN 9 (`cudnn64_9.dll` / `libcudnn.so.9`) with no CUDA 13 ABI/wheels; `nvidia-cublas-cu12 12.9.3.13` ships Linux wheels only (no `win_amd64` wheel), so `12.9.2.10` stays pinned across `windows-cuda.lock.json`, `linux-cuda-runtime-catalog.js`, and Parakeet locks for cross-platform parity; cuDNN refresh is deferred pending Windows + Linux hardware qualification.
@@ -174,7 +177,7 @@ The active 0.8 upstream revision is `avencera/speakrs-models@67f963b6a1d94fcd467
 1. Derive the file sets from the exact upstream crate's backend requirements. Recompute each size and SHA-256 from actual downloaded bytes, preserving bundle-relative paths.
 2. Pin immutable public HTTPS URLs in the catalog and verify allowed redirect hosts. Run `node scripts/verify-speakrs-packaging.js --verify-pack-checksums` to check all distinct files.
 3. Explicit setup stages files in the owned model root. Native validation uses staged paths and the required accelerator. The atomic manifest update activates the verified installation. Old revision files remain available for a manual downgrade or repair. Remove owns the Speakrs models and private legacy runtime tree.
-4. Keep shared CUDA and Whisper runtime ownership independent. Linux requires live admission even when the Speakrs kernels only load the NVIDIA driver. Windows native loader ownership remains pending qualification.
+4. Keep Speakrs driver-only on Windows and Linux. Keep its model pack and native worker independent of the Parakeet and summary runtime caches.
 5. Keep attribution and complete license texts under `legal/speakrs-model-pack/`. The optional offline archive builder uses the same pinned files, with no required archive publication for product setup.
 6. Run the focused setup, integrity and packaging tests plus native packaged inference before activating a platform.
 
@@ -184,8 +187,7 @@ The existing Qwen summary implementation is enabled for Windows x64 CUDA
 and macOS arm64 Metal. Linux uses the same summary service, sidecar contract,
 profiles, and `aiComputeActionQueue`, but its catalog entry must be a distinct
 CUDA-only `linux-x64` artifact/runtime admission: x86_64, NVIDIA detection,
-admitted managed CUDA 12, verified model/runtime closure, and packaged RTX 4070
-evidence are all required before status can become `ready`. Linux must not
+a CUDA 13-capable driver, and a verified model/runtime closure are required for current installs to become `ready`. See H-9 for separate packaged hardware qualification. Linux must not
 reuse a CPU, Vulkan, SYCL, ROCm, cloud, or ambient-library path.
 
 1. Pick the catalog entry in `src/ai-addon-state.js` or add a new summary model entry.
@@ -224,7 +226,7 @@ inference smoke record.
 - Cancel summary setup during the Hugging Face model download and confirm the downloader child process exits and partial files are removed
 - Confirm failed checksum/runtime validation keeps setup out of `ready`
 - Confirm canceling setup removes partial downloads and does not remove a previously valid model/runtime
-- Confirm Windows speaker setup requires CUDA, macOS speaker setup requires Apple Silicon CoreML, and Linux speaker setup requires managed CUDA 12, with no CPU fallback on any platform
+- Confirm Windows and Linux use the driver-only Speakrs CUDA path and Apple Silicon uses CoreML. Ineligible devices must stay unavailable
 - Confirm no transcript text, prompts, or tokens appear in progress events or logs
 - Confirm summary generation and diarization are serialized so concurrent local AI runs do not compete for GPU memory
 - Confirm meeting AI metadata only stores `diarization` and `summary`, with sidecar paths under recordings and concise string fields

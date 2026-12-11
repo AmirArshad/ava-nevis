@@ -10,7 +10,7 @@ This is draft copy based on the repository. Use it in Partner Center after compl
 ## 2. Properties
 
 - **Category:** Productivity. Select the closest available subcategory if Partner Center requires one.
-- **Privacy policy:** `https://avanevis.com/privacy`. Verify the live page and submission preview.
+- **Privacy policy:** `https://avanevis.com/privacy.html`. Verify the live page and submission preview.
 - **Support information and other required properties:** Enter and verify the product's current public support details in Partner Center. Review package capabilities and disclosures against the exact artifact.
 
 ## 3. Age ratings
@@ -33,7 +33,7 @@ Record, import and transcribe audio locally. Optional NVIDIA GPU acceleration re
 
 **Long description**
 
-Record microphone or desktop audio, or import an audio file, and transcribe it on your Windows 10 or 11 x64 PC. Whisper transcription can run on the CPU. Optional NVIDIA GPU features require a compatible NVIDIA GPU and driver. Summaries & Chat also require a matching CUDA Toolkit. Whisper and Parakeet GPU transcription require CUDA 12 and cuDNN 9. Speakrs speaker identification needs the compatible NVIDIA GPU and driver. The app shows which GPU features are ready.
+Record microphone or desktop audio, or import an audio file, and transcribe it on your Windows 10 or 11 x64 PC. Parakeet v3 supports CPU transcription with automatic detection across 25 European languages. Optional GPU features require a compatible NVIDIA GPU and driver. Speakrs uses the driver directly. Summaries & Chat requires a matching CUDA 13 Toolkit. Parakeet GPU also requires cuDNN 9 for CUDA 13. Check per-feature readiness in Settings.
 
 Transcription requires an initial model download and enough available storage and memory.
 
@@ -49,18 +49,18 @@ Preview the listing with the verified package attached. Choose the publishing ho
 
 The Store package is designed to bundle its executable runtimes. Certification notes should describe the observed network and file activity on the final package, including the model file types and what starts each download. Disclose the user-installed NVIDIA driver and, where required by the feature, CUDA Toolkit and cuDNN 9. Check the code-loading and external dependency disclosures against Microsoft's policies. [Microsoft Store Policies 10.2.2 and 10.2.4](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies)
 
-Store startup asks before downloading a missing Whisper model. Bundled Whisper consumes model weights, configuration and tokenizer data. Verify the prompt and the download contents in the exact Windows package.
+Startup leaves model files untouched. Open **Settings → Transcription → Download model** to review and confirm the model download. Verify that setup downloads only model data and that all executable runtimes it uses are bundled in the exact MSIX.
 
 **Candidate reviewer walkthrough (confirm each screen on the exact package):**
 
 1. On a clean Windows 10/11 x64 machine or VM with no NVIDIA GPU, install and launch the submitted MSIX. Have internet access, adequate storage, and a short, clear speech audio file available.
-2. Accept the Whisper model download prompt and let setup finish. In a separate fresh profile, dismiss the prompt and confirm that the app opens without starting the model download. Record the prompt, size, and timing in the audit.
-3. Open **Import audio** from the navigation rail or History and select the sample file. In the dialog choose **Whisper** as the engine, the spoken language and an available Whisper model. Leave the optional recording tag unset.
+2. Confirm the app opens without a model download. Open **Settings → Transcription → Download model**, confirm the download and wait for setup to finish. In a separate fresh profile, dismiss consent and confirm the download does not start. Record the prompt, size and timing.
+3. Open **Import audio** from the navigation rail or History and select the sample file. Leave the language at **Auto-detect**. Leave the optional recording tag unset.
 4. Select **Import and transcribe**. Wait for processing, then select **Open recording** and open **Transcript**. Confirm recognizable sample speech appears and the imported audio plays. Confirm the original file is unchanged.
 5. Confirm CPU execution and that no GPU setup is needed; record the actual screens and results. If this flow fails or differs, fix the package or update these instructions before providing them to reviewers.
 
 ## Evidence still required
 
-- Run the [MS-8 clean-VM audit](RUNBOOK.md#task-ms-8-pre-submission-clean-vm-audit--post-launch-store-badge) on the precise release MSIX: install, import/record, CPU transcription, optional GPU paths, model setup, network/filesystem activity, manifest, uninstall and privacy preview. Include a GPU machine with the applicable driver, Toolkit and cuDNN combinations. (Local `--test-identity` MSIX packaging and RTX 4070 driver `621.47` + CUDA `13.5` Store runtime checks are recorded in [V0_5_QUALIFICATION.md](../development/V0_5_QUALIFICATION.md); clean non-GPU VM and CUDA 12 + cuDNN 9 host checks remain open.)
+- Run the [MS-8 clean-VM audit](RUNBOOK.md#task-ms-8-pre-submission-clean-vm-audit--post-launch-store-badge) on the precise release MSIX: install, import/record, CPU transcription, optional GPU paths, model setup, network/filesystem activity, manifest, uninstall and privacy preview. Include a GPU machine with the applicable driver, Toolkit and cuDNN combinations. (Local `--test-identity` MSIX packaging and RTX 4070 driver `621.47` + CUDA `13.5` Store runtime checks are recorded in [V0_5_QUALIFICATION.md](../development/V0_5_QUALIFICATION.md); these earlier checks do not qualify the final MSIX. The clean CPU-only VM and final CUDA 13 plus cuDNN 9 checks remain open.)
 - Verify first-run model availability, prompts and file types; no-code-download and no-GitHub-updater assertions; app behavior with no GPU; and each backend's actual compatibility. The GPU distinctions above follow the intended MS-5 design and require artifact verification, not a claim that every system will work.
 - Run applicable Windows certification checks, including WACK if required, and resolve findings. A passing local check does not mean Microsoft has certified or accepted the submission.

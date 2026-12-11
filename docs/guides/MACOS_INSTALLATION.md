@@ -94,7 +94,7 @@ Once installed and opened successfully:
    - Microphone: Your built-in mic or external mic
    - Desktop Audio: "System Audio" (CoreAudio tap on macOS 14.2+, ScreenCaptureKit fallback otherwise)
 3. **Start recording:** Click "Start Recording"
-4. **First transcription:** Will download Whisper model (~500MB, one-time)
+4. **First transcription:** Open **Settings → Transcription → Download model** to install Parakeet v3 weights for the bundled Apple Silicon Metal runtime
 
 ---
 

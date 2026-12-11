@@ -2,24 +2,11 @@
 
 Omarchy 4 and CachyOS x86_64 on Hyprland/Wayland (PipeWire with `pipewire-pulse`) are **Supported**. Everything else in this guide is an **experimental beta**: the same Core Beta payload may run, but we have not proven it on that hardware.
 
-This is not Linux 1.0 and not Windows/macOS parity. Since v0.5.0, transcription uses the bundled Parakeet v3 CPU `int8` runtime by default, and Parakeet GPU (CUDA 13) is an explicit setup in Settings > Transcription. AvaNevis no longer installs the older managed CUDA 12 acceleration; if one is left from an earlier version, Settings keeps Uninstall for it.
+Linux Core Beta uses the bundled Parakeet v3 CPU `int8` runtime by default. Download model weights in **Settings → Transcription**. Optional Parakeet GPU setup downloads the pinned CUDA 13 runtime for that adapter.
 
-Linux Speakrs and Summaries & Chat are CUDA-only, explicit setup paths: no CPU, Vulkan, SYCL, ROCm, Pyannote, or cloud fallback is offered. Since v0.5.0 both use the NVIDIA driver directly and AvaNevis no longer installs a managed CUDA 12 runtime: Speaker ID needs an NVIDIA GPU (Turing or newer) and driver 525.60.13 or newer, and Summaries & Chat needs a driver that supports CUDA 13. An older managed CUDA 12 runtime left by an earlier version is removed automatically once no older CUDA 12 Summaries & Chat runtime needs it; Settings keeps Uninstall for it until then. Task 6 packaged summary evidence is complete on the CachyOS RTX 4070 host, and Linux Speakrs Task 5 is **accepted** (2026-09-04). The authoritative historical v2.9 evidence lives in the [v2.9 compatibility matrix](../development/V2_9_DEPENDENCY_COMPATIBILITY.md).
+Speakrs speaker identification uses the NVIDIA driver directly on Turing or newer with driver 525.60.13 or newer. Summaries & Chat uses its own pinned CUDA 13.5 runtime and requires Turing or newer with driver 580.65.06 or newer. Both add-ons require explicit setup. See [GPU setup](SETUP_GPU.md) for the separate feature requirements and [H-9 qualification](../development/V0_5_QUALIFICATION.md) for evidence and pending checks.
 
-v2.10 added optional English-only Parakeet with pinned runtime/model/VAD integrity
-checks and managed CUDA admission (Whisper remains the default; Parakeet has no
-CPU/cloud fallback), plus confirmed transcript-language Qwen summaries. The earlier v3.0–v3.2 releases
-add local SQLite FTS5 History search (no AI add-on required), `.json`/`.srt`/`.vtt`
-exports, differential AppImage updates, streaming 3-tier Chat with optional
-recording-free General chat, 11 recording tags with an always-available Summary
-format selector, non-destructive speaker naming with ≥5-second voice samples,
-and a 10-model Summaries & Chat library across Compact/Balanced/High-Capability
-tiers on unified `llama.cpp` `b12631` CUDA 12.8 (device-gated by detected VRAM).
-See the [v3.0 notes](../releases/v3.0.0.md),
-[v3.0 qualification](../development/V3_0_QUALIFICATION.md),
-[v3.1 qualification](../development/V3_1_QUALIFICATION.md), and
-[v3.2 qualification](../development/V3_2_QUALIFICATION.md).
-The support tiers below are unchanged.
+Legacy managed CUDA 12 trees may be retained for existing older Summaries & Chat installs. Repairing those installs moves them to the current runtime. Settings retains Uninstall for leftover trees.
 
 Friend hardware evidence uses [tests/manual/linux-experimental-beta-checklist.md](../../tests/manual/linux-experimental-beta-checklist.md). Automated packaging tests do not count as distro validation.
 
@@ -28,7 +15,7 @@ Friend hardware evidence uses [tests/manual/linux-experimental-beta-checklist.md
 | Target | Tier | Recommended download | Notes |
 |---|---|---|---|
 | Omarchy 4 x86_64 | **Supported** | `.pkg.tar.zst`; AppImage alternative | Hyprland/Wayland + PipeWire. Hardware-validated. |
-| CachyOS x86_64 (Hyprland) | **Supported** | `.pkg.tar.zst`; AppImage alternative | Same Core Beta payload as Omarchy. Electron 44 packaged evidence 2026-08-31: Wayland, noctalia SNI tray, PipeWire devices, Discard vs Stop History, 2-minute mic+desktop capture with browser speech in the CPU `faster-whisper` transcript. Other CachyOS desktops stay experimental below. |
+| CachyOS x86_64 (Hyprland) | **Supported** | `.pkg.tar.zst`; AppImage alternative | Same Core Beta payload as Omarchy. Historical Electron 44 packaged evidence (2026-08-31): Wayland, noctalia SNI tray, PipeWire devices, Discard vs Stop History, 2-minute mic+desktop capture with browser speech in the CPU `faster-whisper` transcript. Other CachyOS desktops stay experimental below. |
 | Ubuntu Desktop 24.04 / 26.04 | **Experimental beta** | `.deb`; AppImage alternative | Default desktop is still GNOME (GNOME 46 on 24.04, GNOME 50 on 26.04). Ubuntu **desktop** recording/`safeStorage` smoke is still open. |
 | Pop!_OS / COSMIC | **Experimental beta** | `.deb`; AppImage alternative | COSMIC is a separate desktop, not “new Ubuntu.” Tray and keyring currently have upstream rough edges. |
 | Linux Mint | **Experimental beta** | `.deb`; AppImage alternative | Debian-family updater match. Cinnamon uses `gnome-libsecret`. |
@@ -59,7 +46,7 @@ Capture is Pulse/PipeWire, not compositor-specific. Desktop differences are secr
 
 ## Install
 
-Release assets are `AvaNevis-Setup-<version>.AppImage`, `AvaNevis-Setup-<version>.pkg.tar.zst`, and `AvaNevis-Setup-<version>.deb` (plus `latest-linux.yml` and `*.blockmap`). Linux packages bundle Python 3.13, ffmpeg, backend, and staged `speakrs-cli`; Whisper models, Parakeet runtimes/models, Speakrs model files, llama.cpp/GGUF artifacts, and CUDA runtimes are explicit setup-time downloads. No ambient system CUDA libraries are trusted.
+Release assets are `AvaNevis-Setup-<version>.AppImage`, `AvaNevis-Setup-<version>.pkg.tar.zst`, and `AvaNevis-Setup-<version>.deb` (plus `latest-linux.yml` and `*.blockmap`). Linux packages bundle Python 3.13, ffmpeg, backend, and staged `speakrs-cli`. The installer also includes the Parakeet CPU runtime. Parakeet model/VAD weights, the optional Parakeet GPU runtime, Speakrs model files and Summaries & Chat artifacts are explicit setup downloads.
 
 ### AppImage
 
@@ -133,7 +120,7 @@ SteamOS and other immutable images: use the AppImage from home storage. Do not d
 - COSMIC tray/keyring bugs upstream.
 - SteamOS Gaming Mode, Deck audio routing, and pacman on a read-only root.
 - `safeStorage` `basic_text` when no keyring is running (especially Hyprland/Sway/Niri without one configured).
-- CUDA-only Speakrs or summaries remain unavailable until managed-runtime, GPU, architecture, and integrity checks pass.
+- CUDA-only Speakrs or summaries remain unavailable until their separate GPU, driver, architecture and artifact integrity checks pass.
 
 ## Evidence bundle
 

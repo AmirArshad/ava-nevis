@@ -1,5 +1,7 @@
 # Speakrs Benchmarks (Task 7)
 
+> **Historical record.** Engine choices, setup instructions and evidence below belong to the revisions described here. For the v0.5.0 branch, see the [local AI contract](contracts/local-ai.md).
+
 Soak and same-audio notes for the exclusive Speakrs / Pyannote selector. Spike tables stay in [`SPEAKRS_SPIKE_NOTES.md`](SPEAKRS_SPIKE_NOTES.md). Internal audio stays out of git.
 
 Do **not** claim a Windows speed or DER win vs pyannote CUDA. Speakrs **0.5.0** has **no** speaker-count API — do not add `--speaker-count` / `SPEAKRS_NUM_SPEAKERS`.

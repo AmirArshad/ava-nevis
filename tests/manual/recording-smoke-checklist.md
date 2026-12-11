@@ -96,7 +96,7 @@ Ship static `build/iconRecording.png` (18×18) and `build/iconRecording@2x.png` 
 - [ ] **Stop stages (Release 2 Task 6):** same as macOS — visible stage changes during stop; capture (`REC`) vs finalization (`Finishing recording...`) distinguishable.
 - [ ] **Disk reserve (Release 2 Task 6):** with free space below 10 GB (or a test double), confirm a single `recording-warning` / native safety toast when crossing warning, and escalation to critical below 2 GB; recording must **not** auto-stop.
 
-## Linux (Phases 3–4 closed — 60-minute soak cancelled; Phase 5 Core Beta packaging closed 2026-08-28)
+## Historical Linux (Phases 3–4 closed — 60-minute soak cancelled; Phase 5 Core Beta packaging closed 2026-08-28)
 
 Product capture (`backend/audio/linux_recorder.py`) is wired. Do not treat dummy-Pulse or `scripts/linux-audio-spike.py` as Omarchy exit evidence. The 2026-08-28 Core Beta UI evidence below is historical; current CUDA-only add-on coverage belongs in `tests/manual/local-ai-addons-checklist.md`. Phase 5 packaged AppImage/pacman evidence and a packaged CPU transcription session closed 2026-08-28. Omarchy Core Beta and Gate B are complete; Ubuntu 24.04 desktop smoke remains open.
 
@@ -133,11 +133,13 @@ Evidence 2026-08-27 on `test host` (Omarchy 4.0.1) used the product recorder CLI
 
 ## Cross-platform
 
-- [ ] **Mandatory CPU-only release gate (Windows 11 x64 / Linux x86_64, no GPU):** On a clean CPU-only machine or VM with zero settings changes: clean install & first launch → accept explicit Whisper model download consent → record or import audio → confirm CPU `small` (`int8`) transcription completes with calm CPU pacing UX (no alarming GPU warnings; elapsed/remaining guidance shown in Activity while continuing to use the app or starting another recording remains available) → open completed transcript in History and export.
-- [x] Verify model preload/download state is reported correctly in the UI.
+- [ ] On an isolated profile, confirm startup does not begin a transcription model download. After explicit setup, run a short English and a supported non-English fixture. Verify the language picker labels saved requests and Parakeet detects the actual spoken language. Check transcript and subtitle export. Record results against [H-9](../../docs/development/V0_5_QUALIFICATION.md).
+
+- [ ] **Mandatory CPU-only release gate (Windows 11 x64 / Linux x86_64, no GPU):** On a clean CPU-only machine or VM with zero settings changes: clean install & first launch → open **Settings → Transcription → Download model** and confirm consent → record or import audio → confirm Parakeet v3 CPU `int8` transcription completes with calm CPU pacing UX (no alarming GPU warnings; elapsed/remaining guidance shown in Activity while continuing to use the app or starting another recording remains available) → open completed transcript in History and export.
+- [ ] Verify explicit Parakeet model download progress and readiness in Settings.
 - [x] Verify meeting history save/delete/scan still behaves correctly.
 - [x] Verify the app can be launched, record, stop, transcribe, and save a meeting end to end.
-- [x] **Background transcription queue (PR2):** Stop Meeting 1 → Start unlocks as soon as the file is saved (status pill `Ready · 1 transcribing`); start Meeting 2 while Meeting 1 is still Whispering. Activity shows Meeting 1 Transcribing / Meeting 2 Queued with correct titles. Include a **CPU transcription** run (no CUDA / force CPU) and confirm Meeting 2 capture is not obviously glitched.
+- [x] **Background transcription queue (PR2):** Stop Meeting 1 → Start unlocks as soon as the file is saved (status pill `Ready · 1 transcribing`); start Meeting 2 while Meeting 1 is still transcribing. Activity shows Meeting 1 Transcribing / Meeting 2 Queued with correct titles. Include a **CPU transcription** run (no CUDA / force CPU) and confirm Meeting 2 capture is not obviously glitched.
 - [x] **Cancel recording / Discard (PR3):** While recording (and during countdown), Discard is visible and spaced away from Stop. Confirm dialog always says “Discard this recording? The audio will not be saved.” After confirm: capture stops, no meeting in History/Activity, status returns to Ready. Discard is hidden once Stop is pressed. Cancel mid-recording on Windows and macOS; relaunch after discard shows no recovered meeting for that session.
 - [ ] **Adversarial recorder races:** hold Start A's response, discard A, start B, then release A; B must remain recording. Suppress `recording_started` and confirm startup fails after 10s/15s. Make cancel ignore stdin/termination and confirm the timeout does not permanently latch cancel or block forced quit.
 - [ ] **Windows orphan sweep:** create an unlocked manifest-less `*.capture` directory and confirm scan/discovery removes it; hold `session.lock` from another process and confirm it is preserved until unlocked.

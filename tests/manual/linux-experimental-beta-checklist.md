@@ -4,7 +4,7 @@ Hardware-only. Automated CI packaging checks are not evidence for these rows.
 
 **Supported** remains Omarchy 4 and CachyOS x86_64 Hyprland/Wayland (PipeWire/`pipewire-pulse`). Every other distro and desktop here is an **experimental beta** until a human fills the row. Ubuntu desktop recording/`safeStorage` smoke is still open. The Phase 3 60-minute soak was cancelled 2026-08-27 (not run). SteamOS testing is Desktop Mode AppImage only.
 
-**v2.9 Linux-AI status:** packaged CUDA Whisper is **accepted** on CachyOS x86_64 + NVIDIA RTX 4070. Linux CUDA setup is also **offered** on other NVIDIA x86_64 Linux as best-effort (same managed CUDA 12 profile). Default transcription stays CPU until the user installs CUDA; uninstall returns to CPU. While CUDA is installed, a broken runtime stays fail-closed until repair or uninstall. CUDA-only Qwen summary evidence is complete on the accepted host. Linux Speakrs Task 5 is **accepted** (2026-09-04), including the Windows x64 never-installed check; speaker identification is Speakrs-only across all platforms. See [`docs/development/V2_9_DEPENDENCY_COMPATIBILITY.md`](../../docs/development/V2_9_DEPENDENCY_COMPATIBILITY.md).
+**v0.5.0 test target:** Use bundled Parakeet v3 CPU `int8` with explicit model setup. Run optional Parakeet CUDA 13, driver-only Speakrs and CUDA 13.5 Summaries & Chat as separate checks on an eligible host. See the [GPU guide](../../docs/guides/SETUP_GPU.md) and [H-9 qualification record](../../docs/development/V0_5_QUALIFICATION.md) for the release gates.
 
 User-facing install and failure notes: [docs/guides/LINUX_EXPERIMENTAL.md](../../docs/guides/LINUX_EXPERIMENTAL.md).
 
@@ -29,9 +29,9 @@ Run these on every experimental machine.
 - [ ] **Install.** Recommended download for this distro launches (AppImage default mount, `pacman -U`, or `apt install ./AvaNevis-Setup-*.deb`). AppImage `--appimage-extract-and-run` only if `/dev/fuse`/`fuse3` cannot mount; note that fallback.
 - [ ] **Device enumeration.** Microphone and a Pulse/PipeWire `*.monitor` desktop source appear. IDs stay opaque (`pulse-source:…`, `pulse-monitor:…`). Missing-server copy names `pipewire-pulse` / Pulse compatibility and the user audio session.
 - [ ] **Two-minute mic+desktop capture.** No ScreenCast / screen-sharing portal. Stop stages complete and a meeting is saved.
-- [ ] **Browser speech in the transcript.** After CPU `faster-whisper`, desktop speech is in the `.md` transcript.
+- [ ] **Browser speech in the transcript.** After Parakeet v3 CPU transcription, desktop speech is in the `.md` transcript.
 - [ ] **Discard versus History.** Discard does not add a meeting; Stop does.
-- [ ] **AI admission boundary.** Without a supported NVIDIA GPU and driver (v0.5.0: no managed CUDA runtime is installed), Speaker Identification and Meeting Summaries stay fail-closed. With admitted CUDA on the accepted CachyOS host, run the dedicated rows in `tests/manual/local-ai-addons-checklist.md`; do not treat this distro checklist as Task 5 acceptance.
+- [ ] **AI admission boundary.** Without a supported NVIDIA GPU and driver, Speaker Identification and Summaries & Chat stay fail-closed. With admitted CUDA on the accepted CachyOS host, run the dedicated rows in `tests/manual/local-ai-addons-checklist.md`; do not treat this distro checklist as Task 5 acceptance.
 - [ ] **Tray or minimize.** With an SNI host, idle close can hide to tray. With no tray, idle and pending-transcription close **minimize** and leave a taskbar entry. When a tray icon *is* shown, check it is actually drawn (app mark when idle, app mark + red REC badge while recording) — an undecodable image still constructs a Tray on Linux, so a blank entry is a real failure mode.
 - [ ] **Sanitized diagnostics.** Main log includes `Linux environment diagnostics:` without Wayland/X11 socket names or secrets.
 
@@ -45,7 +45,7 @@ Mark only machines that were actually tested. Leave unchecked rows open.
 - [ ] **Pop!_OS / COSMIC** — Experimental. `.deb` or AppImage. Note tray/keyring issues; do not “fix” them with AvaNevis workarounds.
 - [ ] **Linux Mint** — Experimental. `.deb` or AppImage.
 - [ ] **Vanilla Arch x86_64** — Experimental. pacman on a conventional desktop; otherwise AppImage. Confirm `pipewire-pulse` is installed and the user session is running.
-- [x] **CachyOS x86_64 Hyprland** — Supported (2026-08-31 Electron 44 capture; reliability follow-through 2026-09-01). noctalia SNI tray: idle `IconPixmap` 64×64 non-empty (3246 opaque), recording REC badge raised reddish pixels 95 → 351. Missing SNI host (`dbus-run-session`) skips `new Tray()` (`StatusNotifierWatcher is not available`) so `hasTray()` is false and close is the minimize path. Opaque Pulse IDs. Forced unplugged motherboard HDMI omitted from dropdowns. First-run empty `localStorage` selected Pulse `defaults` (USB webcam mic + HDMI monitor loopback). Packaged 2026-08-31 Discard/Stop + CPU transcript evidence unchanged. **CUDA Whisper accepted 2026-09-02** for this CachyOS x86_64 + NVIDIA RTX 4070 host only (see CUDA Whisper section below). Other CachyOS desktops remain experimental.
+- [x] **CachyOS x86_64 Hyprland** — Supported (2026-08-31 Electron 44 capture; reliability follow-through 2026-09-01). noctalia SNI tray: idle `IconPixmap` 64×64 non-empty (3246 opaque), recording REC badge raised reddish pixels 95 → 351. Missing SNI host (`dbus-run-session`) skips `new Tray()` (`StatusNotifierWatcher is not available`) so `hasTray()` is false and close is the minimize path. Opaque Pulse IDs. Forced unplugged motherboard HDMI omitted from dropdowns. First-run empty `localStorage` selected Pulse `defaults` (USB webcam mic + HDMI monitor loopback). Packaged 2026-08-31 Discard/Stop + CPU transcript evidence unchanged. **Historical CUDA Whisper acceptance (2026-09-02)** for this CachyOS x86_64 + NVIDIA RTX 4070 host only (see CUDA Whisper section below). Other CachyOS desktops remain experimental.
 - [ ] **CachyOS x86_64 (non-Hyprland)** — Experimental. pacman or AppImage. Record which desktop the installer selected.
 - [ ] **Fedora Workstation 43 or 44** — Experimental. AppImage only. Keep SELinux enforcing; collect AVC evidence if denied. Do not test Silverblue/Kinoite as this row.
 - [ ] **SteamOS 3 Desktop Mode** — Experimental, AppImage from home storage only. Gaming Mode is out of scope. Do not disable the read-only root or use pacman.
@@ -54,7 +54,7 @@ Mark only machines that were actually tested. Leave unchecked rows open.
 
 Independent of distro. Same shared product rows; record the desktop name from diagnostics.
 
-- [x] **Hyprland** — Supported on Omarchy 2026-08-28 (native Wayland, `gnome_libsecret`, quickshell SNI) and CachyOS 2026-08-31 (noctalia SNI, packaged 2-minute capture + CPU transcript). CachyOS Hyprland CUDA Whisper accepted 2026-09-02 (RTX 4070 profile only).
+- [x] **Hyprland** — Supported on Omarchy 2026-08-28 (native Wayland, `gnome_libsecret`, quickshell SNI) and CachyOS 2026-08-31 (noctalia SNI, packaged 2-minute capture + CPU transcript). See the historical GPU evidence below for the September 2026 build.
 - [ ] **GNOME** (including Ubuntu GNOME)
 - [ ] **KDE Plasma**
 - [ ] **COSMIC**
@@ -63,7 +63,9 @@ Independent of distro. Same shared product rows; record the desktop name from di
 - [ ] **Cinnamon**
 - [ ] **XFCE**
 
-## v2.9 CachyOS CUDA Whisper (Task 3, 2026-09-02)
+## Historical v2.9 CachyOS CUDA Whisper (Task 3, 2026-09-02)
+
+This section records an earlier release. Use H-9 for current GPU and speech acceptance.
 
 Hardware acceptance for **this CachyOS x86_64 + NVIDIA RTX 4070 host**. CI and unit tests are not this gate. Other NVIDIA Linux x86_64 may install the same managed CUDA 12 profile as best-effort; that is not this hardware row. CUDA-only Speakrs and summaries are covered by the dedicated local-AI checklist and compatibility matrix.
 

@@ -226,10 +226,16 @@ CI currently runs (`.github/workflows/ci.yml`):
 - JavaScript regression tests, syntax checks, Speakrs CLI unit tests + CPU smoke, and packaged Windows dir smoke (`test-frontend`)
 - Swift helper build, Speakrs CLI tests + CPU smoke, and packaged macOS app/DMG verification (`test-backend-macos`)
 - Ubuntu Linux packaging job (`test-packaging-linux`): `npm run test:all`, resource preparation, AppImage + pacman + experimental deb, `scripts/verify-linux-packaging.js` (bundled Python/ffmpeg/backend/`speakrs-cli`, static AppImage runtime, pacman `.PKGINFO`, Debian control)
-- Security & dependency audits (`security-audit`, `optional-runtime-audit`, `pyannote-closure-audit`, `cargo-audit`): `npm audit`, build-requirements closure check, `pip-audit` across build pins / Parakeet locks / pyannote closure, and `cargo audit --deny warnings`
+- Security & dependency audits (`security-audit`, `optional-runtime-audit`, `cargo-audit`): `npm audit`, build-requirements closure check, `pip-audit` across build pins and Parakeet locks, and `cargo audit --deny warnings`
 - Documentation checks (`validate-docs`): markdownlint and link checks
 
 Linux Core Beta hardware smoke (Omarchy/CachyOS Pulse/PipeWire recording, packaged AppImage Settings/legal-notices/CPU transcription) is manual — see `tests/manual/recording-smoke-checklist.md` and `docs/initiatives/LINUX_SUPPORT.md`. Friend distro/desktop coverage is `tests/manual/linux-experimental-beta-checklist.md`. The Phase 3 60-minute soak was cancelled 2026-08-27 (not run). Ubuntu 24.04 desktop recording/`safeStorage` smoke is still open.
+
+## Packaged transcription and distribution checks
+
+Use the [recording](../../tests/manual/recording-smoke-checklist.md) and [local AI](../../tests/manual/local-ai-addons-checklist.md) checklists on the exact installer under qualification. Start from a fresh profile to check that startup leaves model downloads idle and that explicit Parakeet setup enables CPU `int8` on Windows and Linux or Metal on Apple Silicon. Verify automatic language detection and the label-only picker.
+
+Check Parakeet CUDA 13, driver-only Speakrs and Summaries & Chat separately. Windows Direct downloads isolated runtimes. MSIX uses its bundled runtimes and the relevant NVIDIA system components. Check that an explicit GPU failure remains a failed GPU attempt. Compare Direct and Store updater behavior and **Support AvaNevis** visibility and capture at least five idle minutes for the spellcheck regression. Record evidence per artifact in [H-9 qualification](V0_5_QUALIFICATION.md).
 
 ## Troubleshooting
 

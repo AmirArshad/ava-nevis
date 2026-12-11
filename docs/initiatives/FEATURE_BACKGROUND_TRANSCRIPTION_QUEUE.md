@@ -1,5 +1,7 @@
 # Feature: Back-to-Back Recording & Transcription Queue
 
+> **Historical record.** Engine choices, setup instructions and evidence below belong to the revisions described here. For the v0.5.0 branch, see the [local AI contract](../development/contracts/local-ai.md).
+
 **Status:** Shipped in **v2.6.0** (Phase 1 queue + cancel/discard; Phase 2 polish — Activity hygiene, auto-resume, toasts/tips, between-job GPU/preload)
 **Working title:** Background transcription queue (+ cancel recording)  
 **Primary pain:** After Stop, users wait through encode + full Whisper (and optional diarization) before they can start the next meeting. There is also no way to discard a recording — Stop always processes.  

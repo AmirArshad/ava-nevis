@@ -62,7 +62,7 @@ This avoids shipping stale prepared resources after build-time changes.
 - verifies the checksum
 - extracts Python into `build/resources/python`
 - bootstraps pip from the pinned wheel
-- installs macOS runtime requirements (`requirements-macos-build.txt`, trimming build-time `torch` after install)
+- installs macOS runtime requirements (`requirements-macos-build.txt`)
 - downloads and stages ffmpeg
 - builds and stages the Swift `audiocapture-helper` under `build/resources/bin`
 - builds and stages `speakrs-cli` plus its validation fixture WAV and `speakrs-integrity.json` under `build/resources/bin`
@@ -152,7 +152,7 @@ resources/
 └── requirements-linux-build.txt
 ```
 
-Optional model weights, `llama.cpp` runtimes, Parakeet runtimes, and managed CUDA 12 libraries are never bundled in installers; they download only on explicit setup under Electron `userData`.
+Direct installers bundle the Parakeet base runtime under `runtimes/parakeet-base`. Model weights, optional Parakeet GPU wheels and Direct `llama.cpp` runtimes download to Electron `userData` through explicit setup. MSIX supplies trimmed runtimes under `runtimes/parakeet` and `runtimes/llama-cpp` and downloads model data only.
 
 Pacman installs the same tree under `/opt/AvaNevis/`.
 
@@ -171,11 +171,7 @@ Pacman installs the same tree under `/opt/AvaNevis/`.
   - ffmpeg is resolved from the packaged `resources/ffmpeg` directory
   - packaged children get `AVANEVIS_PACKAGED=1`, `PYTHONNOUSERSITE=1`, and `PYTHONDONTWRITEBYTECODE=1`; ambient `PYTHONPATH` / `PYTHONHOME` / `PYTHONUSERBASE` are stripped
 
-The main process also selects the platform transcriber and launches it with `python -m` so package-relative imports work in packaged builds:
-
-- Apple Silicon macOS packaged builds use `transcription.mlx_whisper_transcriber`
-- Windows and Linux use `transcription.faster_whisper_transcriber` (both default to CPU, with optional managed CUDA 12)
-- Intel Mac development runs can still fall back to `transcription.faster_whisper_transcriber`
+The main process launches `transcription.parakeet_transcriber` with `python -m`. Direct Windows and Linux builds ship the ONNX CPU adapter, and supported NVIDIA systems can opt into the CUDA 13 adapter. Direct Apple Silicon builds ship the MLX/Metal adapter. The packaging contract describes the [MSIX runtime split](contracts/packaging.md).
 
 ## Installer Artifacts
 

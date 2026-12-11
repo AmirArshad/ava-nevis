@@ -33,7 +33,7 @@ If an area looks solid, say so briefly and stop. Prefer concrete patches over va
 ## Shared preamble
 
 ```text
-You are reviewing AvaNevis — a privacy-first Electron desktop app for recording mic/desktop audio, importing audio files, and transcribing locally. Windows: faster-whisper (+ optional CUDA). macOS Apple Silicon: MLX + Swift CoreAudio tap helper. Linux x86_64: PipeWire/Pulse + CPU faster-whisper (+ optional managed CUDA 12). Optional Parakeet v2, exclusive Speakrs 0.8 (token-free) or pyannote diarization, SQLite FTS5 History search, and multi-model llama.cpp Summaries & Chat (single-slot process runner, streaming Q&A with verified citations, 11 tag summary templates, non-destructive speaker names). No cloud transcription / no telemetry.
+Review AvaNevis, an Electron desktop app for local audio recording, import and transcription. Parakeet v3 uses ONNX CPU or CUDA 13 on Windows/Linux and MLX on Apple Silicon. Check Speakrs driver-only CUDA or CoreML, local SQLite FTS5 History search, and pinned llama.cpp Summaries & Chat with one model process at a time and verified Chat citations.
 
 Canonical contracts: docs/development/contracts/, indexed by root AGENTS.md. Do not invent a second architecture.
 
@@ -203,7 +203,7 @@ Allowed paths only:
 - src/main.js (buildPythonEnv / path resolution only)
 - src/main/gpu-runtime-service.js
 - src/main-process/cuda-runtime-helpers.js (or equivalent under src/main-process/)
-- backend/transcription/faster_whisper_transcriber.py (CUDA fallback / cache env)
+- backend/transcription/parakeet_transcriber.py and windows_cuda.py (adapter admission and isolated CUDA loading)
 - backend/transcription/cuda_probe.py (if present)
 - backend/audio/swift_audio_capture.py (AVANEVIS_PACKAGED / helper resolution)
 - build/prepare-resources.js
@@ -214,8 +214,8 @@ Allowed paths only:
 
 Starting lenses (not exclusive):
 - Packaged app resolving PATH helper instead of bundled binary
-- CUDA 13-only box: transcription CPU fallback vs diarization hard-fail
-- Dev PYTHONPATH vs packaged python311._pth / backend layout
+- Failed explicit Parakeet GPU request stays failed. Check the separate CPU adapter and the driver-only Speakrs gate independently.
+- Dev PYTHONPATH vs packaged python313._pth / backend layout
 - Wrong ffmpeg / site-packages after GPU install/repair
 - Performance: cold start probes, redundant device/GPU checks at launch
 - Silent fallback that looks like success but is CPU-only forever

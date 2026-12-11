@@ -6,7 +6,8 @@ This directory separates current guides, maintainer references, completed implem
 
 - [v0.4.1 release notes](releases/v0.4.1.md)
 - [v0.4.0 release notes](releases/v0.4.0.md)
-- [v0.5.0 qualification record (Windows in progress)](development/V0_5_QUALIFICATION.md)
+- [v0.5.0 qualification record and open gates](development/V0_5_QUALIFICATION.md)
+- [H-11 tracked documentation inventory](development/H11_TRACKED_DOC_INVENTORY.md)
 - [v0.4.0 qualification record](development/V0_4_QUALIFICATION.md)
 - [v0.3.2 release notes](releases/v0.3.2.md) — first public release. Install manually from internal 3.x builds.
 - [Release downloads](https://github.com/AmirArshad/ava-nevis/releases)
@@ -20,6 +21,7 @@ Earlier internal releases and their qualification records are retained as histor
 
 - [Troubleshooting](guides/TROUBLESHOOTING.md)
 - [Transcription guide](guides/TRANSCRIPTION_GUIDE.md)
+- [GPU setup](guides/SETUP_GPU.md)
 - [Recording history and transcript storage](guides/MEETING_TRANSCRIPTION.md)
 - [macOS installation](guides/MACOS_INSTALLATION.md)
 - [macOS feature compatibility](guides/MACOS_FEATURE_COMPATIBILITY.md)
@@ -39,7 +41,6 @@ Earlier internal releases and their qualification records are retained as histor
 
 - [Build instructions](development/BUILD_INSTRUCTIONS.md)
 - [Testing guide](development/TESTING.md)
-- [GPU setup](development/SETUP_GPU.md)
 - [Installer implementation](development/INSTALLER_IMPLEMENTATION.md)
 - [Backend development notes](development/BACKEND.md)
 - [macOS icon notes](development/MACOS_ICONS.md)

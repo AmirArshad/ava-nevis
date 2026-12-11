@@ -29,11 +29,11 @@ No lint/typecheck/E2E npm target. Setup/native checks: README.md and docs/develo
 
 ## Invariants / do-not
 
-- Never add cloud processing, telemetry, background uploads, embedded/proxied secrets or hidden downloads. Model/add-on setup is explicit; summaries are user-triggered. Tokens stay in safeStorage and validated stdin boundaries.
+- Never add cloud processing, telemetry, background uploads, embedded/proxied secrets or hidden downloads. Model/add-on setup is explicit; summaries are user-triggered. Keep tokens in safeStorage and validated stdin. Jail legacy cleanup.
 - Store recordings, metadata, FTS5 search, Chat threads and AI sidecars in Electron userData, never the repo. Preserve locks, atomic writes, recovery, non-destructive speaker names/tags and stop/discard distinctions.
 - One model process runs at a time, releasing before switching, setup tests or removal. Keep citations verified against retrieved transcripts.
-- Preserve Windows 10/11 x64, macOS arm64 and Linux x86_64 targets (packaging owns macOS minimum). New transcription is Parakeet v3 only: bundled CPU int8 on Windows/Linux, CUDA after explicit setup, MLX on Apple Silicon; no CPU fallback for a GPU request.
-- Linux device IDs are opaque strings; never parseInt them. A managed CUDA tree makes transcription fail-closed; keep Repair/Uninstall and component gates. Linux speaker ID is Speakrs-only, CUDA-only; Summaries & Chat need their own CUDA gate. Never add CPU/cloud fallbacks for those add-ons.
+- Preserve Windows 10/11 x64, macOS arm64 and Linux x86_64 targets (packaging owns macOS minimum). New transcription is Parakeet v3 only: bundled CPU int8 on Windows/Linux, CUDA 13 after explicit setup, MLX on Apple Silicon; no CPU fallback for a GPU request.
+- Linux device IDs are opaque strings; never parseInt them. Keep feature GPU gates and Repair, plus legacy Uninstall. Linux speaker ID is driver-only Speakrs; Summaries & Chat need their own CUDA gate. Never add CPU/cloud fallbacks for those add-ons.
 - Keep supported Omarchy/CachyOS Hyprland/Wayland/PipeWire distinct from experimental tiers. Use compatibility evidence for acceptance claims; never infer hardware success from CI.
 - Change IPC owner, preload, every renderer caller and characterization tests together. Keep facade export key sets and AI_ADDON_PROGRESS_CHANNEL / AI_ADDON_CANCEL_CODE values.
 - UI/docs use `recording`/`audio`/`Summaries & Chat` in plain copy; internal modules, IPC, DOM IDs and on-disk `meetings.json`/`meeting_*` names stay.
