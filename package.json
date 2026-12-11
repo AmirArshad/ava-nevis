@@ -8,7 +8,7 @@
     "dev": "electron . --dev",
     "test": "npm run test:syntax && npm run test:js",
     "pretest:js": "node -e \"require('electron')\"",
-    "test:js": "node scripts/run-with-test-tmp.js node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/github-test-reporter.js --test-reporter-destination=stdout tests/js",
+    "test:js": "node scripts/run-with-test-tmp.js node scripts/run-js-tests.js",
     "test:python": "node scripts/run-with-test-tmp.js node scripts/run-python-tests.js",
     "test:python-syntax": "node scripts/check-python-syntax.js",
     "test:all": "npm test && npm run test:python && npm run test:python-syntax",

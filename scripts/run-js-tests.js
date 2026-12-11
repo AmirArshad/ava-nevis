@@ -1,0 +1,174 @@
+#!/usr/bin/env node
+/**
+ * Run the repository JavaScript test suite via `node --test` with explicit
+ * `tests/js` file discovery.
+ *
+ * Node 24's `node --test` does not accept a bare directory argument (unlike
+ * Node 26), and unquoted globs behave differently across POSIX shells and
+ * Windows shells. Collecting `tests/js/**\/*.test.js` in Node keeps discovery
+ * fast, deterministic, cross-platform, and scoped strictly to `tests/js`
+ * (never walking `logs/`, `build/resources/`, `dist/`, or `.venv/`).
+ */
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+const DEFAULT_TEST_DIR = path.join(ROOT, 'tests', 'js');
+
+const FLAGS_WITH_SEPARATE_VALUE = new Set([
+  '--test-name-pattern',
+  '--test-skip-pattern',
+  '--test-reporter',
+  '--test-reporter-destination',
+  '--test-concurrency',
+  '--test-shard',
+  '--test-timeout',
+  '--test-rerun-failures',
+  '--test-coverage-branches',
+  '--test-coverage-functions',
+  '--test-coverage-lines',
+  '--test-coverage-include',
+  '--test-coverage-exclude',
+]);
+
+const DEFAULT_REPORTER_ARGS = [
+  '--test',
+  '--test-reporter=spec',
+  '--test-reporter-destination=stdout',
+  '--test-reporter=./scripts/github-test-reporter.js',
+  '--test-reporter-destination=stdout',
+];
+
+function collectTestFiles(dirPath, rootDir = ROOT) {
+  const results = [];
+  if (!fs.existsSync(dirPath)) {
+    return results;
+  }
+
+  function walk(currentDir) {
+    const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = path.join(currentDir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else if (entry.isFile() && entry.name.endsWith('.test.js')) {
+        const relPath = path.relative(rootDir, fullPath).split(path.sep).join('/');
+        results.push(relPath);
+      }
+    }
+  }
+
+  walk(dirPath);
+  results.sort();
+  return results;
+}
+
+function buildNodeTestArgs(userArgs = [], { rootDir = ROOT, defaultTestDir = DEFAULT_TEST_DIR } = {}) {
+  const expandedArgs = [];
+  let hasPositionalTarget = false;
+  let expectFlagValue = false;
+
+  for (const arg of userArgs) {
+    if (expectFlagValue) {
+      expandedArgs.push(arg);
+      expectFlagValue = false;
+      continue;
+    }
+
+    if (arg.startsWith('-')) {
+      expandedArgs.push(arg);
+      if (FLAGS_WITH_SEPARATE_VALUE.has(arg)) {
+        expectFlagValue = true;
+      }
+      continue;
+    }
+
+    hasPositionalTarget = true;
+    const candidatePath = path.resolve(rootDir, arg);
+    let stat = null;
+    try {
+      stat = fs.statSync(candidatePath);
+    } catch {
+      stat = null;
+    }
+
+    if (stat && stat.isDirectory()) {
+      const dirFiles = collectTestFiles(candidatePath, rootDir);
+      if (dirFiles.length === 0) {
+        throw new Error(`No *.test.js files found under ${arg}`);
+      }
+      expandedArgs.push(...dirFiles);
+    } else {
+      expandedArgs.push(arg);
+    }
+  }
+
+  if (!hasPositionalTarget) {
+    const defaultFiles = collectTestFiles(defaultTestDir, rootDir);
+    if (defaultFiles.length === 0) {
+      throw new Error(`No *.test.js files found under ${defaultTestDir}`);
+    }
+    expandedArgs.push(...defaultFiles);
+  }
+
+  return [...DEFAULT_REPORTER_ARGS, ...expandedArgs];
+}
+
+function signalExitCode(code, signal, platform = process.platform) {
+  if (code !== null && code !== undefined) {
+    return code;
+  }
+  if (!signal) {
+    return 0;
+  }
+  if (platform !== 'win32' && os.constants && os.constants.signals && os.constants.signals[signal]) {
+    return 128 + os.constants.signals[signal];
+  }
+  return 1;
+}
+
+function main() {
+  const args = buildNodeTestArgs(process.argv.slice(2));
+  const child = spawn(process.execPath, args, {
+    cwd: ROOT,
+    stdio: 'inherit',
+    shell: false,
+  });
+
+  process.on('SIGINT', () => {
+    if (!process.stdin.isTTY && child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGINT');
+    }
+  });
+  for (const signal of ['SIGTERM', 'SIGHUP']) {
+    process.on(signal, () => {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill(signal);
+      }
+    });
+  }
+
+  child.on('error', (error) => {
+    console.error(`[test:js] failed to start node --test: ${error.message}`);
+    process.exit(1);
+  });
+
+  child.on('exit', (code, signal) => {
+    process.exit(signalExitCode(code, signal));
+  });
+}
+
+if (require.main === module) {
+  main();
+}
+
+module.exports = {
+  DEFAULT_REPORTER_ARGS,
+  DEFAULT_TEST_DIR,
+  buildNodeTestArgs,
+  collectTestFiles,
+  signalExitCode,
+};
