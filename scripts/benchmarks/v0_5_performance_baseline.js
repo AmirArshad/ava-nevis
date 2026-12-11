@@ -47,20 +47,6 @@ const VALID_SUITES = new Set(['all', 'fixtures', 'cold-start', 'e2e', 'whisper']
 const VALID_MODES = new Set(['cpu', 'cuda', 'mps']);
 const UNAVAILABLE = 'unavailable';
 
-const {
-  assertLinuxCudaCatalogIntegrity,
-  getLinuxCuda12RuntimeCatalog,
-} = require('../../src/main-process/linux-cuda-runtime-catalog');
-const {
-  buildManagedLinuxCudaLibraryPath,
-  getManagedLinuxCudaLibraryDirs,
-} = require('../../src/main-process/cuda-runtime-helpers');
-const {
-  buildLinuxCudaOfflineInstallArgs,
-  resolveLinuxCudaDriverLibraryDirs,
-  verifyDownloadedLinuxCudaWheel,
-  verifyLinuxCudaRuntimeIntegrity,
-} = require('../../src/main-process/linux-cuda-runtime-helpers');
 
 function resolveWithExistingParentRealpath(targetPath, fsModule = fs) {
   const absolute = path.resolve(String(targetPath || ''));
@@ -538,65 +524,11 @@ function stageReadOnlyMlxModel(outputDir, mlxSourceDir) {
   };
 }
 
-async function stageVerifiedLinuxCuda12(outputDir, wheelhouseDir, pythonExe) {
-  const catalog = assertLinuxCudaCatalogIntegrity(getLinuxCuda12RuntimeCatalog());
-  const cudaStagingRoot = path.join(outputDir, 'cuda-staging');
-  const managedPythonRoot = path.join(cudaStagingRoot, 'python');
-  if (fs.existsSync(managedPythonRoot)) {
-    fs.rmSync(managedPythonRoot, { recursive: true, force: true });
-  }
-  fs.mkdirSync(cudaStagingRoot, { recursive: true });
-
-  const wheelPaths = catalog.wheels.map((wheel) => {
-    const wheelPath = path.join(wheelhouseDir, wheel.fileName);
-    if (!fs.existsSync(wheelPath)) {
-      throw new Error(`Missing pinned Linux CUDA 12 wheel in wheelhouse: ${wheel.fileName}`);
-    }
-    verifyDownloadedLinuxCudaWheel(wheelPath, wheel, fs);
-    return wheelPath;
-  });
-
-  const extractArgs = buildLinuxCudaOfflineInstallArgs({
-    wheelPaths,
-    target: managedPythonRoot,
-    catalog,
-  });
-  execFileSync(pythonExe, extractArgs, {
-    env: {
-      PATH: process.env.PATH || '/usr/bin:/bin',
-      AVANEVIS_PACKAGED: '1',
-      PYTHONNOUSERSITE: '1',
-      PYTHONDONTWRITEBYTECODE: '1',
-      ORT_DISABLE_TELEMETRY: '1',
-      ORT_RUNNING_UNIT_TESTS: '1',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-
-  const integrity = await verifyLinuxCudaRuntimeIntegrity({
-    managedRoot: managedPythonRoot,
-    catalog,
-    fsModule: fs,
-  });
-  if (!integrity.ok) {
-    throw new Error(`Staged CUDA 12 runtime failed integrity check: ${integrity.error}`);
-  }
-
-  const libraryDirs = getManagedLinuxCudaLibraryDirs(managedPythonRoot);
-  const driverLibraryDirs = resolveLinuxCudaDriverLibraryDirs({ fsModule: fs });
-  const ldLibraryPath = buildManagedLinuxCudaLibraryPath({
-    managedRoot: managedPythonRoot,
-    libraryDirs,
-    driverLibraryDirs,
-    fsModule: fs,
-  });
-
-  return {
-    managedPythonRoot,
-    ldLibraryPath,
-    wheels: catalog.wheels.map((w) => ({ id: w.id, version: w.version, sha256: w.sha256, sizeBytes: w.sizeBytes })),
-    verifiedLibraryCount: catalog.requiredLibraries.length,
-  };
+// The managed Linux CUDA 12 wheel install was retired in v0.5.0 (H-7), and the
+// Whisper worker this baseline measured was removed in H-3. H-9 rewrites this
+// harness for Parakeet; until then the CUDA 12 staging path fails clearly.
+async function stageVerifiedLinuxCuda12() {
+  throw new Error('Linux CUDA 12 staging was retired in v0.5.0 (H-7). Run this baseline with --modes cpu until H-9 rewrites the harness.');
 }
 
 function createIsolatedTrialWorkspace(baseDir, stagedHfModel = null, stagedMlxModel = null) {

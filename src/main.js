@@ -71,6 +71,7 @@ const { resolveDistributionMode } = require('./main/distribution-mode');
 const { createUpdaterService } = require('./main/updater-service');
 const { createStorageExportService } = require('./main/storage-export-service');
 const { cleanupRetiredWhisperArtifacts } = require('./main-process/retired-whisper-cleanup');
+const { cleanupRetiredLinuxCudaArtifacts } = require('./main-process/retired-linux-cuda-cleanup');
 const {
   checkAiAddonSetupStatus,
   cleanupLegacyDiarizationArtifacts,
@@ -100,7 +101,7 @@ const {
   createAiComputeQueue,
 } = require('./main/ai-compute-queue');
 const { createGpuRuntimeService } = require('./main/gpu-runtime-service');
-const { isLinuxCudaOffered } = require('./main-process/linux-cuda-runtime-helpers');
+const { managedLinuxCudaRuntimeExists } = require('./main-process/linux-cuda-runtime-helpers');
 const {
   createAiAddonIpc,
   createAiAddonCancelErrorStandalone,
@@ -701,6 +702,34 @@ function scheduleRetiredWhisperCleanup() {
   });
 }
 
+// H-7: remove leftovers of the retired Linux managed CUDA 12 runtime
+// (userData/ai-addons/cuda). The tree itself stays while a legacy CUDA 12
+// Summaries & Chat runtime still needs it (until Repair). Same queue and
+// guards as the Whisper cleanup above.
+function scheduleRetiredLinuxCudaCleanup() {
+  if (process.platform !== 'linux' || isQuitCommitted()) return;
+  const canContinueCleanup = () => !isQuitCommitted()
+    && !isLocalAiActivityBlockingCleanup()
+    && !isRecorderActiveForCleanup();
+  void gpuResourceActionQueue.enqueue(async () => {
+    if (!canContinueCleanup()) {
+      console.log('Retired Linux CUDA cleanup skipped: local AI work or recording is active or the app is quitting. It runs again next start.');
+      return;
+    }
+    const report = await cleanupRetiredLinuxCudaArtifacts({
+      userDataDir: app.getPath('userData'),
+      platform: process.platform,
+      shouldContinue: canContinueCleanup,
+    });
+    if (report.removed.length || report.refused.length || report.errors.length || report.stopped) {
+      gpuRuntimeService?.invalidateCachedCudaStatus();
+      console.log('Retired Linux CUDA cleanup:', JSON.stringify(report));
+    }
+  }).catch((error) => {
+    console.warn('Retired Linux CUDA cleanup failed:', error?.message || error);
+  });
+}
+
 function openTrustedExternalUrl(url) {
   const trustedUrl = resolveExternalUrl(url);
   if (!trustedUrl) {
@@ -935,7 +964,10 @@ gpuRuntimeService = createGpuRuntimeService({
   enqueueGpuResourceAction: enqueueGpuResourceActionWithUnload,
   isQuitCommitted,
   distributionMode,
-  isLinuxCudaProfileEnabled: () => isLinuxCudaOffered({ userDataPath: app.getPath('userData') }),
+  // Linux has no CUDA install since H-7; the surface exists only for a leftover
+  // managed CUDA 12 tree (legacy Summaries & Chat runtimes and Uninstall).
+  isLinuxCudaProfileEnabled: () => process.platform === 'linux' && process.arch === 'x64'
+    && managedLinuxCudaRuntimeExists(app.getPath('userData'), fs),
 });
 gpuRuntimeService.registerIpc(ipcMain);
 const {
@@ -1943,6 +1975,7 @@ app.whenReady().then(async () => {
   }
   await cleanupGuidedTranscriptTempFiles();
   scheduleRetiredWhisperCleanup();
+  scheduleRetiredLinuxCudaCleanup();
 
   createTray();
   createWindow();

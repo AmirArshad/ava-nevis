@@ -222,7 +222,10 @@ test('a leftover managed Whisper CUDA runtime never reaches Windows direct admis
     assert.equal(status.managedRuntimePresent, false);
     assert.match(status.error, /no longer installs a separate CUDA runtime on Windows/);
     assert.equal(probeSpawns, 0);
-    await assert.rejects(() => service.runGpuPackageInstall({ mode: 'install' }), { code: 'unsupportedPlatform' });
+    const handlers = {};
+    service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
+    await assert.rejects(() => handlers['install-gpu']({ sender: {} }, { mode: 'install' }), { code: 'unsupportedPlatform' });
+    assert.equal(service.runGpuPackageInstall, undefined);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

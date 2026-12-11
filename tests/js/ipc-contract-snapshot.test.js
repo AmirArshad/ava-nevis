@@ -119,7 +119,6 @@ const EXPECTED_PUSH_CHANNELS = [
   'audio-levels',
   'data-export-progress',
   'diarization-progress',
-  'gpu-install-progress',
   'history-qa-model-state',
   'history-qa-progress',
   'import-audio-progress',

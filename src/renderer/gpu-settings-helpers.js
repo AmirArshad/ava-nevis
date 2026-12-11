@@ -68,18 +68,19 @@
       && cudaInfo.statusCode !== 'unsupportedPlatform';
   }
 
-  // Only Linux offers AvaNevis's managed CUDA 12 runtime. Windows no longer
-  // installs one (H-4); Parakeet GPU has its own setup in Settings > Transcription.
+  // AvaNevis installs no CUDA runtime on any platform (Windows since H-4, Linux
+  // since H-7). The only CUDA runtime surface left is a leftover Linux managed
+  // CUDA 12 tree from an earlier version, which Settings can uninstall.
   function isCudaRuntimeSettingsSurface(platform, cudaInfo) {
-    return isLinuxCudaSettingsOffered(platform, cudaInfo);
+    return isLinuxCudaSettingsOffered(platform, cudaInfo) && hasLinuxManagedCudaRuntime(cudaInfo);
   }
 
   function getUnsupportedGpuSettingsCopy(platform) {
     if (platform === 'linux') {
       return {
-        description: 'No NVIDIA GPU was detected. Transcription uses Parakeet on CPU. Optional CUDA 12 setup for Speaker ID and Summaries & Chat appears when an NVIDIA GPU is available (tested on CachyOS x86_64 with an RTX 4070; other NVIDIA Linux setups are best-effort).',
+        description: 'No NVIDIA GPU was detected. Transcription uses Parakeet on CPU. Speaker ID and Summaries & Chat need an NVIDIA GPU and driver (tested on CachyOS x86_64 with an RTX 4070; other NVIDIA Linux setups are best-effort).',
         statusLabel: 'CPU transcription',
-        diagnostics: 'Linux CUDA is opt-in. Speaker ID and Summaries & Chat need it; transcription does not.',
+        diagnostics: 'Speaker ID and Summaries & Chat need an NVIDIA GPU and driver; transcription does not.',
       };
     }
     return {
@@ -90,23 +91,19 @@
   }
 
   function getLinuxCudaSettingsDescription() {
-    return 'Optional managed CUDA 12 runtime for Speaker ID and Summaries & Chat, which need an NVIDIA GPU on Linux. Tested on CachyOS x86_64 with an NVIDIA RTX 4070; other NVIDIA Linux setups are best-effort. Transcription does not use this runtime: Parakeet GPU has its own setup in Settings > Transcription.';
+    return 'Speaker ID and Summaries & Chat use your NVIDIA driver directly. AvaNevis does not install a CUDA runtime on Linux. Tested on CachyOS x86_64 with an NVIDIA RTX 4070; other NVIDIA Linux setups are best-effort. Parakeet GPU transcription has its own setup in Settings > Transcription.';
   }
 
-  function getLinuxCudaBrokenRuntimeCopy() {
-    return ' Speaker ID and Summaries & Chat stay unavailable until you repair or uninstall this CUDA install.';
+  function getLinuxLegacyCudaRuntimeCopy() {
+    return 'An older CUDA 12 runtime from an earlier AvaNevis version is still installed. Speaker ID does not use it. Only Summaries & Chat models set up before this version may still need it: run Repair in Summaries & Chat to move them to CUDA 13, then you can uninstall it here.';
   }
 
   function getLinuxCudaUninstallConfirmSuffix() {
-    return 'Speaker ID and Summaries & Chat will be unavailable until you install it again. Transcription is not affected.\n\n';
+    return 'Speaker ID does not use it. Summaries & Chat models set up before this version that still need it stop working until you run Repair in Summaries & Chat. Transcription is not affected.\n\n';
   }
 
   function hasLinuxManagedCudaRuntime(cudaInfo) {
     return Boolean(cudaInfo && cudaInfo.managedRuntimePresent === true);
-  }
-
-  function isLinuxManagedCudaRuntimeBroken(cudaInfo) {
-    return hasLinuxManagedCudaRuntime(cudaInfo) && cudaInfo.installed !== true;
   }
 
   /**
@@ -125,86 +122,9 @@
     return Boolean(cudaInfo && cudaInfo.installed === true);
   }
 
-  function shouldShowGpuInstallOrRepairButton(cudaInfo) {
-    return Boolean(cudaInfo) && cudaInfo.installed !== true;
-  }
-
-  function shouldUseGpuRepairButton(platform, cudaInfo) {
-    if (!cudaInfo || cudaInfo.installed === true) {
-      return false;
-    }
-    if (cudaInfo.repairRecommendedAfterQuit === true) {
-      return true;
-    }
-    const statusCode = String(cudaInfo.statusCode || '').trim();
-    if (statusCode === 'unsupportedRuntimeMajor') {
-      return true;
-    }
-    return isCudaRuntimeSettingsSurface(platform, cudaInfo) && isLinuxManagedCudaRuntimeBroken(cudaInfo);
-  }
-
-  function shouldShowGpuHomeCta({ platform, gpuInfo, cudaInfo, distributionMode = null }) {
-    if ((distributionMode && distributionMode.isStoreBuild === true) || (cudaInfo && cudaInfo.windowsCudaMode === 'system')) {
-      return false;
-    }
-    return isCudaRuntimeSettingsSurface(platform, cudaInfo)
-      && Boolean(gpuInfo && gpuInfo.hasGPU)
-      && Boolean(cudaInfo)
-      && cudaInfo.installed !== true;
-  }
-
-  function buildGpuHomeCtaCopy({ platform, gpuInfo, cudaInfo } = {}) {
-    const gpuName = (gpuInfo && typeof gpuInfo.gpuName === 'string' && gpuInfo.gpuName.trim())
-      ? gpuInfo.gpuName.trim()
-      : 'NVIDIA GPU';
-    const statusCode = String((cudaInfo && cudaInfo.statusCode) || '').trim();
-    if (statusCode === 'unsupportedRuntimeMajor' || shouldUseGpuRepairButton(platform, cudaInfo)) {
-      return {
-        title: 'Repair GPU runtime compatibility',
-        subtitle: statusCode === 'unsupportedRuntimeMajor'
-          ? `${gpuName} detected — keep newer CUDA for other apps and add AvaNevis-compatible runtime libraries`
-          : `${gpuName} detected — repair or uninstall the managed CUDA runtime`,
-        ariaLabel: 'Repair GPU runtime compatibility',
-        tooltip: 'Repair AvaNevis managed CUDA 12 runtime libraries',
-      };
-    }
-    return {
-      title: 'Set up AvaNevis GPU runtime',
-      subtitle: `${gpuName} detected — add AvaNevis's managed CUDA 12 libraries for Speaker ID and Summaries & Chat`,
-      ariaLabel: 'Set up AvaNevis GPU runtime for Speaker ID and Summaries & Chat',
-      tooltip: "Install AvaNevis's managed CUDA 12 libraries for Speaker ID and Summaries & Chat",
-    };
-  }
-
-  function shouldShowCudaRuntimeWarning({ platform, gpuInfo, cudaInfo, distributionMode = null }) {
-    if ((distributionMode && distributionMode.isStoreBuild === true) || (cudaInfo && cudaInfo.windowsCudaMode === 'system')) {
-      return false;
-    }
-    if (!isCudaRuntimeSettingsSurface(platform, cudaInfo) || !cudaInfo) {
-      return false;
-    }
-    if (isLinuxManagedCudaRuntimeBroken(cudaInfo)) {
-      return true;
-    }
-    if (!gpuInfo || !gpuInfo.hasGPU) {
-      return false;
-    }
-    const statusCode = String(cudaInfo.statusCode || '').trim();
-    if (cudaInfo.repairRecommendedAfterQuit === true || statusCode === 'unsupportedRuntimeMajor') {
-      return true;
-    }
-    // Opt-in managed CUDA is not installed yet on a fresh direct install; avoid
-    // flashing a "runtime issue" warning alongside the Home setup CTA.
-    if (cudaInfo.managedRuntimePresent === false) {
-      return false;
-    }
-    return Boolean(cudaInfo.deviceAvailable && cudaInfo.runtimeLoadable === false);
-  }
-
   function buildDirectGpuSettingsGuidance({ platform = '', arch = '', gpuInfo = null, cudaInfo = null } = {}) {
     const urls = getNvidiaUrls();
     const driverLink = { label: 'Download NVIDIA Drivers', url: urls.nvidiaDrivers };
-    const cuda12Link = { label: 'CUDA 12 Toolkit Archive', url: urls.cuda12Archive };
 
     if (platform === 'darwin') {
       if (arch === 'arm64') {
@@ -255,46 +175,25 @@
       const gpuName = (gpuInfo && typeof gpuInfo.gpuName === 'string' && gpuInfo.gpuName.trim())
         ? gpuInfo.gpuName.trim()
         : 'NVIDIA GPU';
-      const cudaInstalled = Boolean(cudaInfo && cudaInfo.installed === true);
-      const needsRepair = isLinuxManagedCudaRuntimeBroken(cudaInfo);
+      const legacyRuntime = hasLinuxManagedCudaRuntime(cudaInfo);
 
       if (!hasGpu) {
         const unsupported = getUnsupportedGpuSettingsCopy('linux');
         return {
           description: unsupported.description,
           statusLabel: unsupported.statusLabel,
-          guidanceTitle: 'NVIDIA GPU and driver required for CUDA features',
-          guidanceBody: 'Parakeet ONNX CPU (int8) transcription works without a GPU. Speaker ID (CUDA-only) and Summaries & Chat require an NVIDIA GPU, driver, and CUDA 12.',
-          links: [driverLink, cuda12Link],
-        };
-      }
-
-      if (cudaInstalled) {
-        return {
-          description: `${gpuName} detected with AvaNevis's managed CUDA 12 runtime installed. Speaker ID (CUDA-only) and Summaries & Chat can use CUDA 12.`,
-          statusLabel: 'CUDA 12 Ready',
-          guidanceTitle: '',
-          guidanceBody: '',
-          links: [],
-        };
-      }
-
-      if (needsRepair) {
-        return {
-          description: `${getLinuxCudaSettingsDescription()}${getLinuxCudaBrokenRuntimeCopy()}`,
-          statusLabel: 'Repair Needed',
-          guidanceTitle: "Repair AvaNevis's managed CUDA 12 runtime",
-          guidanceBody: 'Repair the managed CUDA 12 runtime for Speaker ID (CUDA-only) and Summaries & Chat, or uninstall it. Ensure your NVIDIA driver supports CUDA 12.',
-          links: [driverLink, cuda12Link],
+          guidanceTitle: 'NVIDIA GPU and driver required for GPU features',
+          guidanceBody: 'Parakeet ONNX CPU (int8) transcription works without a GPU. Speaker ID (CUDA-only, Turing or newer) and Summaries & Chat require an NVIDIA GPU and driver. AvaNevis does not install a CUDA runtime on Linux.',
+          links: [driverLink],
         };
       }
 
       return {
-        description: getLinuxCudaSettingsDescription(),
-        statusLabel: 'CPU transcription',
-        guidanceTitle: "Optional: Set up AvaNevis's managed CUDA 12 runtime",
-        guidanceBody: "Parakeet ONNX CPU (int8) transcription works on CPU. Install AvaNevis's managed CUDA 12 runtime to unlock CUDA-only Speaker ID and Summaries & Chat.",
-        links: [driverLink],
+        description: `${gpuName} detected. ${getLinuxCudaSettingsDescription()}`,
+        statusLabel: 'Driver Detected',
+        guidanceTitle: legacyRuntime ? 'Older CUDA 12 runtime still installed' : '',
+        guidanceBody: legacyRuntime ? getLinuxLegacyCudaRuntimeCopy() : '',
+        links: [],
       };
     }
 
@@ -316,16 +215,10 @@
     isCudaRuntimeSettingsSurface,
     getUnsupportedGpuSettingsCopy,
     getLinuxCudaSettingsDescription,
-    getLinuxCudaBrokenRuntimeCopy,
+    getLinuxLegacyCudaRuntimeCopy,
     getLinuxCudaUninstallConfirmSuffix,
     hasLinuxManagedCudaRuntime,
-    isLinuxManagedCudaRuntimeBroken,
     shouldShowGpuUninstallButton,
-    shouldShowGpuInstallOrRepairButton,
-    shouldUseGpuRepairButton,
-    shouldShowGpuHomeCta,
-    buildGpuHomeCtaCopy,
-    shouldShowCudaRuntimeWarning,
     buildDirectGpuSettingsGuidance,
   };
 }));

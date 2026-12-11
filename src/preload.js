@@ -230,7 +230,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onTranscriptionEngineSetupProgress: (callback) => addListener('transcription-engine-setup-progress', callback),
   onTranscriptionProgress: (callback) => addListener('transcription-progress', callback),
   onTranscriptionQueueState: (callback) => addListener('transcription-queue-state', callback),
-  onGPUInstallProgress: (callback) => addListener('gpu-install-progress', callback),
   onAiAddonProgress: (callback) => addListener('ai-addon-progress', callback),
   onDiarizationProgress: (callback) => addListener('diarization-progress', callback),
   onSummaryProgress: (callback) => addListener('summary-progress', callback),

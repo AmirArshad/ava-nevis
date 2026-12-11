@@ -20,27 +20,17 @@ const {
 const { comparableFsPath, comparableLinuxLibraryPathParts } = require('./comparable-fs-path');
 const {
   buildContainedLinuxCudaLibraryPath,
-  buildLinuxCudaOfflineInstallArgs,
   collectUnexpectedLinuxCudaLoaderFiles,
   detectUnsupportedLinuxCudaMajor,
-  getLinuxCudaRuntimeStagingPath,
   getLinuxCudaTombstonePath,
-  getLinuxCudaWheelStagePath,
-  getLinuxCudaWheelhousePath,
   isLinuxCudaStatusReadyForAdmission,
   parseLinuxCheckCudaStatus,
   resolveLinuxCudaDriverLibraryDirs,
-  stageVerifiedLinuxCudaWheels,
-  stageVerifiedLinuxCudaWheelsInWorker,
-  swapLinuxCudaRuntimeAtomically,
-  verifyDownloadedLinuxCudaWheel,
-  verifyDownloadedLinuxCudaWheelInWorker,
   HASH_READ_CHUNK_BYTES,
   hashFileSha256,
   hashFileSha256Sync,
   verifyLinuxCudaRuntimeIntegrity,
   isAcceptedLinuxCudaProfileHost,
-  isLinuxCudaOffered,
   detectLinuxNvidiaGpu,
   hasLinuxNvidiaGpu,
   managedLinuxCudaRuntimeExists,
@@ -174,29 +164,7 @@ test('Linux CUDA integrity full-hashes required libraries and reports hash misma
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('Linux CUDA wheel verification rejects size and hash mismatches', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-cuda-whl-'));
-  const filePath = path.join(dir, 'wheel.whl');
-  const body = Buffer.from('wheel-bytes');
-  fs.writeFileSync(filePath, body);
-  const wheel = {
-    fileName: 'wheel.whl',
-    sha256: crypto.createHash('sha256').update(body).digest('hex'),
-    sizeBytes: body.length,
-  };
-  assert.equal(verifyDownloadedLinuxCudaWheel(filePath, wheel, fs), true);
-  assert.throws(
-    () => verifyDownloadedLinuxCudaWheel(filePath, { ...wheel, sizeBytes: 1 }, fs),
-    /size mismatch/,
-  );
-  assert.throws(
-    () => verifyDownloadedLinuxCudaWheel(filePath, { ...wheel, sha256: 'b'.repeat(64) }, fs),
-    /hash mismatch/,
-  );
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('CUDA wheel hashing uses bounded reads instead of a whole-file slurp', () => {
+test('CUDA library hashing uses bounded reads instead of a whole-file slurp', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-cuda-hash-'));
   const filePath = path.join(dir, 'large.whl');
   const size = HASH_READ_CHUNK_BYTES * 2 + 4096;
@@ -214,13 +182,6 @@ test('CUDA wheel hashing uses bounded reads instead of a whole-file slurp', () =
   const digest = hashFileSha256Sync(filePath, spyFs);
   assert.equal(slurped, false);
   assert.equal(digest, crypto.createHash('sha256').update(Buffer.alloc(size, 0x61)).digest('hex'));
-  const wheel = {
-    fileName: 'large.whl',
-    sha256: digest,
-    sizeBytes: size,
-  };
-  assert.equal(verifyDownloadedLinuxCudaWheel(filePath, wheel, spyFs), true);
-  assert.equal(slurped, false);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -246,145 +207,10 @@ test('CUDA hashing waits for stream close so Windows can rename the parent direc
   assert.equal(await promise, expected);
 });
 
-test('CUDA wheel staging worker copies and re-hashes a multi-chunk file off the main thread', async () => {
-  const source = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-cuda-whsrc-'));
-  const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-cuda-whstg-'));
-  const size = HASH_READ_CHUNK_BYTES + 2048;
-  const body = Buffer.alloc(size, 0x62);
-  const fileName = 'fixture-large.whl';
-  fs.writeFileSync(path.join(source, fileName), body);
-  const catalog = {
-    architecture: 'x64',
-    platform: 'linux',
-    wheels: [{
-      id: 'fixture',
-      packageName: 'nvidia-cublas-cu12',
-      version: '1',
-      fileName,
-      sha256: crypto.createHash('sha256').update(body).digest('hex'),
-      sizeBytes: size,
-      downloadUrl: 'https://files.pythonhosted.org/packages/fixture-large.whl',
-    }],
-    requiredLibraries: [{
-      fileName: 'libcublas.so.12',
-      relativePath: 'nvidia/cublas/lib/libcublas.so.12',
-      sha256: 'b'.repeat(64),
-      sizeBytes: 1,
-    }],
-  };
-  const staged = await stageVerifiedLinuxCudaWheelsInWorker({
-    sourceDir: source,
-    stagingDir: staging,
-    catalog,
-  });
-  assert.deepEqual(staged, [path.join(staging, fileName)]);
-  assert.equal(verifyDownloadedLinuxCudaWheel(path.join(staging, fileName), catalog.wheels[0], fs), true);
-  await verifyDownloadedLinuxCudaWheelInWorker(path.join(source, fileName), catalog.wheels[0]);
-  fs.rmSync(source, { recursive: true, force: true });
-  fs.rmSync(staging, { recursive: true, force: true });
-});
-
-test('Linux CUDA offline install args use stdlib zipfile extraction with exact verified wheel paths (no pip)', () => {
-  const wheelPaths = [
-    '/tmp/avanevis/ai-addons/cuda/wheel-stage/nvidia_cublas_cu12-12.9.2.10-py3-none-manylinux_2_27_x86_64.whl',
-    '/tmp/avanevis/ai-addons/cuda/wheel-stage/nvidia_cudnn_cu12-9.22.0.52-py3-none-manylinux_2_27_x86_64.whl',
-  ];
-  const target = '/tmp/avanevis/ai-addons/cuda/python.staging-1';
-  const args = buildLinuxCudaOfflineInstallArgs({
-    wheelPaths,
-    target,
-  });
-  assert.equal(args[0], '-c');
-  assert.match(args[1], /zipfile\.ZipFile/);
-  assert.equal(args[2], target);
-  assert.equal(args.includes('pip'), false);
-  assert.equal(args.includes('--find-links'), false);
-  assert.equal(args.some((item) => String(item).startsWith('nvidia-cublas-cu12')), false);
-  assert.equal(args.some((item) => String(item).startsWith('nvidia-cudnn-cu12')), false);
-  assert.ok(wheelPaths.every((wheelPath) => args.includes(wheelPath)));
-});
-
-test('Linux CUDA zipfile extractor extracts regular files and rejects traversal or symlink entries', () => {
-  const { spawnSync } = require('node:child_process');
-  const venvPython = path.join(
-    __dirname, '..', '..', '.venv',
-    process.platform === 'win32' ? path.join('Scripts', 'python.exe') : path.join('bin', 'python'),
-  );
-  const pythonCmd = fs.existsSync(venvPython)
-    ? venvPython
-    : (process.platform === 'win32' ? 'python' : 'python3');
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-cuda-zip-'));
-  const target = path.join(tempRoot, 'extracted');
-  const catalog = {
-    ...getLinuxCuda12RuntimeCatalog(),
-    wheels: [getLinuxCuda12RuntimeCatalog().wheels[0]],
-  };
-  const wheelPath = path.join(tempRoot, catalog.wheels[0].fileName);
-  try {
-    // Build a valid wheel containing a regular file.
-    const createOk = spawnSync(pythonCmd, ['-c', [
-      'import sys, zipfile',
-      'with zipfile.ZipFile(sys.argv[1], "w") as zf:',
-      '    info = zipfile.ZipInfo("nvidia/cublas/lib/libcublas.so.12")',
-      '    info.external_attr = (0o100755 << 16)',
-      '    zf.writestr(info, b"ELF-mock")',
-    ].join('\n'), wheelPath], { encoding: 'utf8' });
-    assert.equal(createOk.status, 0, createOk.stderr);
-
-    const args = buildLinuxCudaOfflineInstallArgs({ wheelPaths: [wheelPath], target, catalog });
-    const runOk = spawnSync(pythonCmd, args, { encoding: 'utf8' });
-    assert.equal(runOk.status, 0, runOk.stderr);
-    const extracted = path.join(target, 'nvidia', 'cublas', 'lib', 'libcublas.so.12');
-    assert.equal(fs.readFileSync(extracted, 'utf8'), 'ELF-mock');
-
-    // Reject traversal entries.
-    const badTraversalWheel = path.join(tempRoot, catalog.wheels[0].fileName);
-    const createBad = spawnSync(pythonCmd, ['-c', [
-      'import sys, zipfile',
-      'with zipfile.ZipFile(sys.argv[1], "w") as zf:',
-      '    zf.writestr("../escape.so", b"bad")',
-    ].join('\n'), badTraversalWheel], { encoding: 'utf8' });
-    assert.equal(createBad.status, 0, createBad.stderr);
-    const runBad = spawnSync(pythonCmd, buildLinuxCudaOfflineInstallArgs({ wheelPaths: [badTraversalWheel], target: path.join(tempRoot, 'out-bad'), catalog }), { encoding: 'utf8' });
-    assert.notEqual(runBad.status, 0);
-
-    // Reject symlink entries.
-    const createSymlink = spawnSync(pythonCmd, ['-c', [
-      'import sys, zipfile',
-      'with zipfile.ZipFile(sys.argv[1], "w") as zf:',
-      '    info = zipfile.ZipInfo("nvidia/cublas/lib/link.so")',
-      '    info.external_attr = (0o120777 << 16)',
-      '    zf.writestr(info, "/etc/passwd")',
-    ].join('\n'), badTraversalWheel], { encoding: 'utf8' });
-    assert.equal(createSymlink.status, 0, createSymlink.stderr);
-    const runSym = spawnSync(pythonCmd, buildLinuxCudaOfflineInstallArgs({ wheelPaths: [badTraversalWheel], target: path.join(tempRoot, 'out-sym'), catalog }), { encoding: 'utf8' });
-    assert.notEqual(runSym.status, 0);
-
-    // Reject dot or empty path segments instead of normalizing them silently.
-    const createDotSeg = spawnSync(pythonCmd, ['-c', [
-      'import sys, zipfile',
-      'with zipfile.ZipFile(sys.argv[1], "w") as zf:',
-      '    zf.writestr("nvidia/./cublas//lib.so", b"bad")',
-    ].join('\n'), badTraversalWheel], { encoding: 'utf8' });
-    assert.equal(createDotSeg.status, 0, createDotSeg.stderr);
-    const runDotSeg = spawnSync(pythonCmd, buildLinuxCudaOfflineInstallArgs({ wheelPaths: [badTraversalWheel], target: path.join(tempRoot, 'out-dot'), catalog }), { encoding: 'utf8' });
-    assert.notEqual(runDotSeg.status, 0);
-  } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
-});
-
 test('Linux CUDA tombstone path is beside the active runtime, not inside it', () => {
   const active = '/home/alice/.config/AvaNevis/ai-addons/cuda/python';
   const tombstone = getLinuxCudaTombstonePath(active, { now: 42, pid: 7 });
   assert.equal(tombstone, `${active}.tombstone-42-7`);
-  assert.equal(getLinuxCudaRuntimeStagingPath(active, { now: 42, pid: 7 }), `${active}.staging-42-7`);
-  assert.equal(getLinuxCudaWheelhousePath('/home/alice/.config/AvaNevis'),
-    '/home/alice/.config/AvaNevis/ai-addons/cuda/wheelhouse');
-  assert.equal(
-    getLinuxCudaWheelStagePath('/home/alice/.config/AvaNevis', { now: 42, pid: 7 }),
-    '/home/alice/.config/AvaNevis/ai-addons/cuda/wheel-stage-42-7',
-  );
 });
 
 test('unsupported CUDA major is detected only from managed library directories', () => {
@@ -445,103 +271,6 @@ test('Linux CUDA integrity rejects an unexpected shared library in a loader dire
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('Linux CUDA wheel staging copies only catalog names and re-hashes the copies', () => {
-  const source = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-cuda-whsrc-'));
-  const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-cuda-whstg-'));
-  const body = Buffer.from('pinned-wheel');
-  const extra = Buffer.from('unverified-extra-wheel');
-  const catalog = {
-    architecture: 'x64',
-    platform: 'linux',
-    wheels: [{
-      id: 'fixture',
-      packageName: 'nvidia-cublas-cu12',
-      version: '1',
-      fileName: 'fixture.whl',
-      sha256: crypto.createHash('sha256').update(body).digest('hex'),
-      sizeBytes: body.length,
-      downloadUrl: 'https://files.pythonhosted.org/packages/fixture.whl',
-    }],
-    requiredLibraries: [{
-      fileName: 'libcublas.so.12',
-      relativePath: 'nvidia/cublas/lib/libcublas.so.12',
-      sha256: 'b'.repeat(64),
-      sizeBytes: 1,
-    }],
-  };
-  fs.writeFileSync(path.join(source, 'fixture.whl'), body);
-  fs.writeFileSync(path.join(source, 'nvidia_cublas_cu12-1-py3-none-any.whl'), extra);
-  const staged = stageVerifiedLinuxCudaWheels({
-    sourceDir: source,
-    stagingDir: staging,
-    catalog,
-    fsModule: fs,
-  });
-  assert.deepEqual(staged, [path.join(staging, 'fixture.whl')]);
-  assert.equal(fs.existsSync(path.join(staging, 'nvidia_cublas_cu12-1-py3-none-any.whl')), false);
-  fs.rmSync(source, { recursive: true, force: true });
-  fs.rmSync(staging, { recursive: true, force: true });
-});
-
-test('Linux CUDA runtime swap tombstones the active path then promotes staging', () => {
-  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-cuda-swap-'));
-  const active = path.join(parent, 'python');
-  const staging = path.join(parent, 'python.staging-1');
-  fs.mkdirSync(active, { recursive: true });
-  fs.mkdirSync(staging, { recursive: true });
-  fs.writeFileSync(path.join(active, 'old.txt'), 'old');
-  fs.writeFileSync(path.join(staging, 'new.txt'), 'new');
-  const result = swapLinuxCudaRuntimeAtomically({
-    activePath: active,
-    stagingPath: staging,
-    fsModule: fs,
-    now: 9,
-    pid: 3,
-  });
-  assert.equal(fs.existsSync(path.join(active, 'new.txt')), true);
-  assert.equal(fs.existsSync(path.join(active, 'old.txt')), false);
-  assert.equal(fs.existsSync(path.join(result.tombstonePath, 'old.txt')), true);
-  assert.equal(result.renamedActive, true);
-  fs.rmSync(parent, { recursive: true, force: true });
-});
-
-test('Linux CUDA runtime swap retries a transient EPERM rename before promotion', () => {
-  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-cuda-swap-retry-'));
-  const active = path.join(parent, 'python');
-  const staging = path.join(parent, 'python.staging-1');
-  fs.mkdirSync(active, { recursive: true });
-  fs.mkdirSync(staging, { recursive: true });
-  fs.writeFileSync(path.join(active, 'old.txt'), 'old');
-  fs.writeFileSync(path.join(staging, 'new.txt'), 'new');
-  let stagingPromoteAttempts = 0;
-  const fsModule = {
-    ...fs,
-    existsSync: fs.existsSync.bind(fs),
-    renameSync(from, to) {
-      if (path.resolve(from) === path.resolve(staging) && path.resolve(to) === path.resolve(active)) {
-        stagingPromoteAttempts += 1;
-        if (stagingPromoteAttempts === 1) {
-          const error = new Error('simulated transient directory lock');
-          error.code = 'EPERM';
-          throw error;
-        }
-      }
-      return fs.renameSync(from, to);
-    },
-  };
-  const result = swapLinuxCudaRuntimeAtomically({
-    activePath: active,
-    stagingPath: staging,
-    fsModule,
-    now: 9,
-    pid: 3,
-  });
-  assert.equal(stagingPromoteAttempts, 2);
-  assert.equal(fs.existsSync(path.join(active, 'new.txt')), true);
-  assert.equal(result.renamedActive, true);
-  fs.rmSync(parent, { recursive: true, force: true });
-});
-
 test('Linux CUDA probe parser requires a single JSON object and ready invariants', () => {
   assert.equal(parseLinuxCheckCudaStatus('').statusCode, 'probeError');
   assert.equal(parseLinuxCheckCudaStatus('not json').statusCode, 'probeError');
@@ -573,29 +302,11 @@ test('Linux CUDA probe parser requires a single JSON object and ready invariants
   assert.equal(isLinuxCudaStatusReadyForAdmission({ statusCode: 'ready' }), false);
 });
 
-test('Linux CUDA offer is NVIDIA-visible on any linux x64 distro, not CachyOS/4070-only', () => {
-  const nvidia = {
-    platform: 'linux',
-    arch: 'x64',
-    gpuName: 'NVIDIA GeForce RTX 3060',
-  };
-  assert.equal(isLinuxCudaOffered({ ...nvidia, osReleaseText: 'ID=ubuntu\n' }), true);
-  assert.equal(isLinuxCudaOffered({ ...nvidia, gpuName: 'NVIDIA GeForce RTX 4070 Ti' }), true);
-  assert.equal(isLinuxCudaOffered({
-    platform: 'linux',
-    arch: 'x64',
-    osReleaseText: 'ID=omarchy\n',
-    gpuName: 'NVIDIA GeForce RTX 4070',
-  }), true);
-  assert.equal(isLinuxCudaOffered({
-    platform: 'linux',
-    arch: 'x64',
-    gpuNames: [],
-    gpuName: '',
-  }), false);
+test('Linux NVIDIA detection is distro-neutral and a leftover managed tree is detected without a GPU', () => {
+  assert.equal(hasLinuxNvidiaGpu({ gpuName: 'NVIDIA GeForce RTX 3060' }), true);
+  assert.equal(hasLinuxNvidiaGpu({ gpuName: 'NVIDIA GeForce RTX 4070 Ti' }), true);
   assert.equal(hasLinuxNvidiaGpu({ gpuName: 'NVIDIA GeForce RTX 4090' }), true);
   assert.equal(hasLinuxNvidiaGpu({ gpuNames: [] }), false);
-  assert.equal(isLinuxCudaOffered({ ...nvidia, arch: 'arm64' }), false);
   const procOnly = detectLinuxNvidiaGpu({
     fsModule: {
       readdirSync: () => ['0000:01:00.0'],
@@ -605,28 +316,14 @@ test('Linux CUDA offer is NVIDIA-visible on any linux x64 distro, not CachyOS/40
   });
   assert.equal(procOnly.hasGPU, true);
   assert.match(procOnly.gpuName, /RTX 3060/);
-  assert.equal(isLinuxCudaOffered({
-    platform: 'linux',
-    arch: 'x64',
-    fsModule: {
-      readdirSync: () => ['0000:01:00.0'],
-      readFileSync: () => 'Model: \t\t NVIDIA GeForce RTX 3060\nIRQ: 77\n',
-    },
-    execFileSyncFn: () => { throw new Error('nvidia-smi missing'); },
-  }), true);
 
+  // H-7: the Linux CUDA surface exists only for a leftover managed CUDA 12 tree.
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-cuda-offer-'));
   try {
     const managedRoot = path.join(userData, 'ai-addons', 'cuda', 'python');
     assert.equal(managedLinuxCudaRuntimeExists(userData), false);
     fs.mkdirSync(managedRoot, { recursive: true });
     assert.equal(managedLinuxCudaRuntimeExists(userData), true);
-    assert.equal(isLinuxCudaOffered({
-      platform: 'linux',
-      arch: 'x64',
-      userDataPath: userData,
-      gpuNames: [],
-    }), true);
   } finally {
     fs.rmSync(userData, { recursive: true, force: true });
   }

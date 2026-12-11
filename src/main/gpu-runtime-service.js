@@ -8,24 +8,25 @@
  * Registers: check-gpu, check-cuda, recheck-system-cuda, install-gpu,
  * ensure-compatible-gpu-runtime, uninstall-gpu.
  *
- * Install, repair and uninstall manage the Linux managed CUDA 12 runtime, the
- * admission gate for Linux Speaker ID and Summaries & Chat. Windows has no
- * managed CUDA runtime since the Whisper CUDA 12 runtime was removed (H-4):
- * Windows Store builds report system CUDA, direct builds report the driver
- * only, and Parakeet GPU has its own setup.
+ * AvaNevis no longer installs or repairs a CUDA runtime on any platform.
+ * Windows dropped its managed CUDA 12 runtime in H-4; Linux dropped its managed
+ * CUDA 12 runtime in H-7. Linux Speaker ID and Summaries & Chat use the NVIDIA
+ * driver directly (see linux-summary-cuda.js). install-gpu and
+ * ensure-compatible-gpu-runtime stay registered but reject.
+ *
+ * On Linux, check-cuda and uninstall-gpu still see a leftover managed CUDA 12
+ * tree (userData/ai-addons/cuda/python) from an earlier version. Only legacy
+ * pre-H-6 Summaries & Chat runtimes read it, until Repair moves them to CUDA 13.
  */
 
 const { join } = require('node:path');
 const { Worker } = require('node:worker_threads');
 
 const {
-  buildUnsupportedCudaPythonMessage,
-  getGpuRuntimeEnsurePlan,
   isSupportedCudaInstallPythonVersion,
   getCudaRuntimeProfiles,
   getSupportedTranscriptionCudaProfileIds,
   getTranscriptionCudaPackages,
-  createLineChunkRedactor,
   GPU_RUNTIME_ACTION_TIMEOUT_MS,
   AI_COMPUTE_TIMEOUT_MS,
   runWallClockComputeAction,
@@ -39,7 +40,6 @@ const {
   getRequiredCudaRuntimeLibraries,
 } = require('../main-process/cuda-runtime-helpers');
 const {
-  assertLinuxCudaCatalogIntegrity,
   getLinuxCuda12RuntimeCatalog,
 } = require('../main-process/linux-cuda-runtime-catalog');
 const {
@@ -48,27 +48,18 @@ const {
   findForeignPythonAbiExtensions,
 } = require('../main-process/python-abi-helpers');
 const {
-  buildLinuxCudaOfflineInstallArgs,
   buildProbeErrorStatus,
   collectUnexpectedLinuxCudaLoaderFiles,
   detectLinuxNvidiaGpu,
-  getLinuxCudaRuntimeStagingPath,
   getLinuxCudaTombstonePath,
-  getLinuxCudaWheelhousePath,
-  getLinuxCudaWheelStagePath,
   managedLinuxCudaRuntimeExists,
   parseLinuxCheckCudaStatus,
-  reconcileLinuxCudaRuntimeArtifacts,
   resolveLinuxCudaDriverLibraryDirs,
   resolveRequiredLinuxCudaLibraryPath,
-  stageVerifiedLinuxCudaWheelsInWorker,
-  swapLinuxCudaRuntimeAtomically,
   validateLinuxCudaManagedRoot,
-  verifyDownloadedLinuxCudaWheelInWorker,
   verifyLinuxCudaRuntimeIntegrity,
 } = require('../main-process/linux-cuda-runtime-helpers');
 const { execFileSync: defaultExecFileSync } = require('child_process');
-const { downloadFile } = require('../ai-addon/download-helpers');
 const { probeLinuxSummaryCudaStatus } = require('../main-process/linux-summary-cuda');
 const {
   createStoreRuntimeDownloadDisabledError,
@@ -140,23 +131,15 @@ function createGpuRuntimeService(deps) {
     arch: archOverride = null,
     detectSystemCuda = detectSystemCudaInWorker,
     systemCudaEnv = () => process.env,
-    // Default remains false. The composition root offers Linux CUDA when an
-    // NVIDIA GPU (or leftover managed runtime) is present on linux x64.
+    // Default remains false. The composition root enables the Linux CUDA
+    // surface only while a leftover managed CUDA 12 tree exists (H-7), so it
+    // can be probed for legacy Summaries & Chat runtimes and uninstalled.
     isLinuxCudaProfileEnabled = () => false,
-    downloadLinuxCudaWheel = downloadFile,
     verifyLinuxCudaIntegrity = verifyLinuxCudaRuntimeIntegrity,
     getLinuxCudaCatalog = getLinuxCuda12RuntimeCatalog,
     execFileSyncFn = defaultExecFileSync,
     gpuRuntimeActionTimeoutMs = GPU_RUNTIME_ACTION_TIMEOUT_MS,
     gpuRuntimeSettleGraceMs = AI_COMPUTE_TIMEOUT_MS.wallClockSettleGraceMs,
-    stageLinuxCudaWheels = (args = {}) => stageVerifiedLinuxCudaWheelsInWorker(args, {
-      cancelSignal: args.cancelSignal,
-    }),
-    verifyLinuxCudaWheel = (filePath, wheel, options = {}) => verifyDownloadedLinuxCudaWheelInWorker(
-      filePath,
-      wheel,
-      options && options.cancelSignal ? options : {},
-    ),
     probeLinuxSummaryCuda = probeLinuxSummaryCudaStatus,
   } = deps;
 
@@ -871,189 +854,6 @@ function createGpuRuntimeService(deps) {
     }
   }
 
-  function bestEffortRemovePath(targetPath) {
-    if (!targetPath) {
-      return;
-    }
-    try {
-      fs.rmSync(targetPath, { recursive: true, force: true });
-    } catch (_error) {
-      fs.promises.rm(targetPath, { recursive: true, force: true }).catch(() => {});
-    }
-  }
-
-  async function runLinuxCudaPackageInstall({
-    mode = 'install',
-    registerProcess = (proc) => proc,
-    signal = null,
-  } = {}) {
-    assertRuntimeCodeDownloadAllowed('CUDA runtime installation');
-    const catalog = assertLinuxCudaCatalogIntegrity(getLinuxCudaCatalog());
-    const userData = app.getPath('userData');
-    const wheelhouse = getLinuxCudaWheelhousePath(userData);
-    const activeTarget = getLinuxCudaRuntimeTarget();
-    await reconcileLinuxCudaRuntimeArtifacts({
-      userDataPath: userData,
-      activePath: activeTarget,
-      catalog,
-      fsModule: fs,
-    });
-    throwIfGpuRuntimeCancelled(signal);
-    const now = Date.now();
-    const pid = process.pid;
-    const wheelStage = getLinuxCudaWheelStagePath(userData, { now, pid });
-    const runtimeStage = getLinuxCudaRuntimeStagingPath(activeTarget, { now, pid });
-    let promoted = false;
-    fs.mkdirSync(wheelhouse, { recursive: true });
-    fs.mkdirSync(path.dirname(activeTarget), { recursive: true });
-
-    try {
-      const downloadProgressRedactor = createLineChunkRedactor();
-      for (const [index, wheel] of catalog.wheels.entries()) {
-        throwIfGpuRuntimeCancelled(signal);
-        const destinationPath = path.join(wheelhouse, wheel.fileName);
-        await downloadLinuxCudaWheel({
-          url: wheel.downloadUrl,
-          destinationPath,
-          expectedSizeBytes: wheel.sizeBytes,
-          cancelSignal: signal,
-          onProgress: (progress) => {
-            const percent = Number.isFinite(progress && progress.percent)
-              ? Math.max(0, Math.min(100, Math.round(progress.percent)))
-              : null;
-            const downloaded = Number(progress && progress.downloaded) || 0;
-            const total = Number(progress && progress.total) || Number(wheel.sizeBytes) || 0;
-            const detail = percent != null
-              ? `${percent}%`
-              : `${downloaded}/${total}`;
-            sendRedactedProgress(
-              'gpu-install-progress',
-              `Downloading CUDA wheel ${index + 1}/${catalog.wheels.length} (${wheel.fileName}): ${detail}\n`,
-              downloadProgressRedactor,
-            );
-          },
-        });
-        throwIfGpuRuntimeCancelled(signal);
-        await verifyLinuxCudaWheel(destinationPath, wheel, { cancelSignal: signal });
-      }
-      flushRedactedProgress('gpu-install-progress', downloadProgressRedactor);
-
-      throwIfGpuRuntimeCancelled(signal);
-      const verifiedWheelPaths = await stageLinuxCudaWheels({
-        sourceDir: wheelhouse,
-        stagingDir: wheelStage,
-        catalog,
-        cancelSignal: signal,
-      });
-      throwIfGpuRuntimeCancelled(signal);
-      const extractArgs = buildLinuxCudaOfflineInstallArgs({
-        wheelPaths: verifiedWheelPaths,
-        target: runtimeStage,
-        catalog,
-      });
-      console.log('Linux CUDA wheel extraction:', JSON.stringify({
-        wheelPaths: verifiedWheelPaths,
-        stagingTarget: runtimeStage,
-        activeTarget,
-      }));
-
-      await new Promise((resolve, reject) => {
-        throwIfGpuRuntimeCancelled(signal);
-        const python = registerProcess(spawnTrackedPython(extractArgs));
-        let errorOutput = '';
-        const progressRedactor = createLineChunkRedactor();
-        python.stdout.on('data', (data) => {
-          sendRedactedProgress('gpu-install-progress', data.toString(), progressRedactor);
-        });
-        python.stderr.on('data', (data) => {
-          const text = data.toString();
-          errorOutput = appendSpawnLogBuffer(errorOutput, text);
-          sendRedactedProgress('gpu-install-progress', text, progressRedactor);
-        });
-        python.on('close', (code) => {
-          flushRedactedProgress('gpu-install-progress', progressRedactor);
-          if (code === 0) {
-            resolve();
-            return;
-          }
-          invalidateCachedCudaStatus();
-          reject(new Error(`Failed to install CUDA libraries: ${errorOutput}`));
-        });
-        python.on('error', (error) => {
-          flushRedactedProgress('gpu-install-progress', progressRedactor);
-          invalidateCachedCudaStatus();
-          reject(error);
-        });
-      });
-
-      throwIfGpuRuntimeCancelled(signal);
-      const integrity = await verifyLinuxCudaIntegrity({
-        managedRoot: runtimeStage,
-        catalog,
-        fsModule: fs,
-      });
-      throwIfGpuRuntimeCancelled(signal);
-      if (!integrity.ok) {
-        invalidateCachedCudaStatus();
-        const error = new Error(integrity.error || 'Managed CUDA runtime failed integrity verification.');
-        error.code = integrity.statusCode;
-        throw error;
-      }
-
-      throwIfGpuRuntimeCancelled(signal);
-      const { tombstonePath, renamedActive } = swapLinuxCudaRuntimeAtomically({
-        activePath: activeTarget,
-        stagingPath: runtimeStage,
-        fsModule: fs,
-        now,
-        pid,
-      });
-      console.log('Linux CUDA runtime swapped:', JSON.stringify({
-        activeTarget,
-        stagingTarget: runtimeStage,
-        tombstonePath,
-        renamedActive,
-      }));
-      promoted = true;
-      invalidateCachedCudaStatus();
-      if (renamedActive) {
-        try {
-          fs.rmSync(tombstonePath, { recursive: true, force: true });
-        } catch (_error) {
-          await fs.promises.rm(tombstonePath, { recursive: true, force: true });
-        }
-      }
-    } finally {
-      bestEffortRemovePath(wheelStage);
-      if (!promoted) {
-        bestEffortRemovePath(runtimeStage);
-      }
-    }
-
-    return {
-      success: true,
-      mode,
-      message: mode === 'repair'
-        ? 'GPU runtime repair completed successfully.'
-        : 'GPU acceleration installed successfully.',
-    };
-  }
-
-  async function runGpuPackageInstall({
-    mode = 'install',
-    registerProcess = (proc) => proc,
-    signal = null,
-  } = {}) {
-    assertRuntimeCodeDownloadAllowed('CUDA runtime installation');
-    const normalizedMode = String(mode || 'install').trim().toLowerCase() === 'repair' ? 'repair' : 'install';
-    if (getServicePlatform() !== 'linux') {
-      const error = new Error(getUnsupportedPlatformCudaProbeError(getServicePlatform()));
-      error.code = 'unsupportedPlatform';
-      throw error;
-    }
-    return runLinuxCudaPackageInstall({ mode: normalizedMode, registerProcess, signal });
-  }
-
   async function checkCudaRuntimeStatus({
     registerProcess = (proc) => proc,
     cancelSignal = null,
@@ -1188,92 +988,13 @@ function createGpuRuntimeService(deps) {
     });
   }
 
-  async function ensureCompatibleGpuRuntime(options = {}) {
-    assertRuntimeCodeDownloadAllowed('CUDA runtime setup');
-    const skipInstallIfReady = options.skipInstallIfReady !== false;
-    const forceRepair = Boolean(options.forceRepair);
-    const registerProcess = typeof options.registerProcess === 'function'
-      ? options.registerProcess
-      : (proc) => proc;
-    const signal = options.signal || null;
-    throwIfGpuRuntimeCancelled(signal);
-
-    if (!isSupportedCudaPlatform()) {
-      const finalStatus = await enrichCheckCudaStatus(buildUnsupportedPlatformCudaStatus(process.platform));
-      return {
-        success: false,
-        action: 'none',
-        initialStatus: finalStatus,
-        finalStatus,
-        message: finalStatus.error,
-      };
-    }
-
-    const initialStatus = await enrichCheckCudaStatus(await checkCudaRuntimeStatus({
-      registerProcess,
-      cancelSignal: signal,
-    }));
-    throwIfGpuRuntimeCancelled(signal);
-    const gpuInfo = await checkNvidiaGpuAvailability({ registerProcess });
-
-    const ensurePlan = getGpuRuntimeEnsurePlan(initialStatus, { forceRepair, skipInstallIfReady });
-    if (!ensurePlan.shouldInstall && ensurePlan.success) {
-      return {
-        success: true,
-        action: ensurePlan.action,
-        initialStatus,
-        finalStatus: initialStatus,
-        message: ensurePlan.message,
-      };
-    }
-
-    if (!initialStatus.pythonSupportedForInstall) {
-      return {
-        success: false,
-        action: 'none',
-        initialStatus,
-        finalStatus: initialStatus,
-        message: buildUnsupportedCudaPythonMessage(initialStatus.pythonVersion || ''),
-      };
-    }
-
-    if (!gpuInfo.hasGPU) {
-      return {
-        success: false,
-        action: 'none',
-        initialStatus,
-        finalStatus: initialStatus,
-        message: 'No NVIDIA GPU was detected on this system. GPU acceleration cannot be enabled.',
-      };
-    }
-
-    if (!ensurePlan.shouldInstall) {
-      return {
-        success: false,
-        action: ensurePlan.action,
-        initialStatus,
-        finalStatus: initialStatus,
-        message: ensurePlan.message,
-      };
-    }
-
-    const installMode = ensurePlan.action;
-    await runGpuPackageInstall({ mode: installMode, registerProcess, signal });
-    throwIfGpuRuntimeCancelled(signal);
-    const finalStatus = await enrichCheckCudaStatus(await checkCudaRuntimeStatus({
-      registerProcess,
-      cancelSignal: signal,
-    }));
-
-    return {
-      success: Boolean(finalStatus.installed),
-      action: installMode,
-      initialStatus,
-      finalStatus,
-      message: finalStatus.installed
-        ? 'CUDA runtime is installed and loadable.'
-        : `CUDA runtime is still not loadable (${finalStatus.statusCode || 'unknown'}).`,
-    };
+  function createGpuRuntimeInstallRetiredError() {
+    const error = new Error(
+      'AvaNevis no longer installs a CUDA runtime. Speaker ID and Summaries & Chat use your NVIDIA driver directly. '
+      + 'Parakeet GPU transcription has its own setup in Settings > Transcription.',
+    );
+    error.code = 'unsupportedPlatform';
+    return error;
   }
 
   function registerIpc(ipcMain) {
@@ -1346,42 +1067,18 @@ function createGpuRuntimeService(deps) {
       return recheckSystemCuda();
     });
 
-    ipcMain.handle('install-gpu', async (event, options = {}) => {
+    // Retired (H-4 on Windows, H-7 on Linux). Kept registered so old callers get
+    // a clear rejection instead of a missing-handler error.
+    ipcMain.handle('install-gpu', async (event) => {
       assertTrustedRendererSender(event);
       assertRuntimeCodeDownloadAllowed('CUDA runtime installation');
-      if (!isSupportedCudaPlatform()) {
-        const error = new Error(getUnsupportedPlatformCudaProbeError(getServicePlatform()));
-        error.code = 'unsupportedPlatform';
-        throw error;
-      }
-      return runGpuRuntimeAction(async (registerProcess, { signal } = {}) => {
-        const requestedMode = String(options && options.mode ? options.mode : 'install').trim().toLowerCase();
-        const ensureResult = await ensureCompatibleGpuRuntime({
-          skipInstallIfReady: false,
-          forceRepair: requestedMode === 'repair',
-          registerProcess,
-          signal,
-        });
-        if (!ensureResult.success) {
-          throw new Error(ensureResult.message || 'GPU runtime is still not loadable.');
-        }
-        return ensureResult;
-      });
+      throw createGpuRuntimeInstallRetiredError();
     });
 
-    ipcMain.handle('ensure-compatible-gpu-runtime', async (event, options = {}) => {
+    ipcMain.handle('ensure-compatible-gpu-runtime', async (event) => {
       assertTrustedRendererSender(event);
       assertRuntimeCodeDownloadAllowed('CUDA runtime setup');
-      if (!isSupportedCudaPlatform()) {
-        const error = new Error(getUnsupportedPlatformCudaProbeError(getServicePlatform()));
-        error.code = 'unsupportedPlatform';
-        throw error;
-      }
-      return runGpuRuntimeAction((registerProcess, { signal } = {}) => ensureCompatibleGpuRuntime({
-        ...options,
-        registerProcess,
-        signal,
-      }));
+      throw createGpuRuntimeInstallRetiredError();
     });
 
     ipcMain.handle('uninstall-gpu', async (event) => {
@@ -1453,9 +1150,7 @@ function createGpuRuntimeService(deps) {
     getSystemCudaStatus,
     recheckSystemCuda,
     getSystemCudaDllDirs,
-    runGpuPackageInstall,
     checkCudaRuntimeStatus,
-    ensureCompatibleGpuRuntime,
     registerIpc,
   };
 }

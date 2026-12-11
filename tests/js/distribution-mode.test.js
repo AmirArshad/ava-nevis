@@ -360,7 +360,6 @@ test('gpu-runtime-service hard-rejects install/ensure/uninstall in store mode wh
       terminateProcessBestEffort: async () => {},
       assertTrustedRendererSender: () => {},
       distributionMode: storeDist,
-      downloadLinuxCudaWheel: async () => { downloadCalls += 1; },
       downloadWindowsCudaWheel: async () => { downloadCalls += 1; },
       execFileSyncFn: () => { throw new Error('no nvidia-smi'); },
     });
@@ -373,14 +372,9 @@ test('gpu-runtime-service hard-rejects install/ensure/uninstall in store mode wh
       );
     }
 
-    await assert.rejects(
-      () => service.runGpuPackageInstall({ mode: 'install' }),
-      (err) => err && err.code === STORE_RUNTIME_DOWNLOAD_DISABLED,
-    );
-    await assert.rejects(
-      () => service.ensureCompatibleGpuRuntime({}),
-      (err) => err && err.code === STORE_RUNTIME_DOWNLOAD_DISABLED,
-    );
+    // The install/ensure machinery itself is gone since H-7.
+    assert.equal(service.runGpuPackageInstall, undefined);
+    assert.equal(service.ensureCompatibleGpuRuntime, undefined);
 
     const gpuInfo = await handlers.get('check-gpu')({});
     assert.equal(typeof gpuInfo.hasGPU, 'boolean');

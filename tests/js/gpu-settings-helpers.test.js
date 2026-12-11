@@ -3,7 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, resolveGpuSettingsSurface, getUnsupportedGpuSettingsCopy, isLinuxCudaSettingsOffered, isCudaRuntimeSettingsSurface, getLinuxCudaSettingsDescription, getLinuxCudaBrokenRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, shouldShowGpuInstallOrRepairButton, shouldUseGpuRepairButton, shouldShowGpuHomeCta, buildGpuHomeCtaCopy, shouldShowCudaRuntimeWarning, buildDirectGpuSettingsGuidance } = require('../../src/renderer/gpu-settings-helpers');
+const gpuSettingsHelpers = require('../../src/renderer/gpu-settings-helpers');
+const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, resolveGpuSettingsSurface, getUnsupportedGpuSettingsCopy, isLinuxCudaSettingsOffered, isCudaRuntimeSettingsSurface, getLinuxCudaSettingsDescription, getLinuxLegacyCudaRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, buildDirectGpuSettingsGuidance } = gpuSettingsHelpers;
 const { isTrustedExternalUrl } = require('../../src/main-process/url-and-legal-helpers');
 
 test('isGpuRuntimeActionBusyError detects busy runtime messages', () => {
@@ -41,176 +42,73 @@ test('resolveGpuSettingsSurface keeps Windows on the driver-only surface and Lin
   assert.equal(resolveGpuSettingsSurface('freebsd', 'x64'), 'unsupported');
 });
 
-test('unsupported GPU settings copy keeps Linux CUDA opt-in until an NVIDIA GPU is present', () => {
+test('unsupported GPU settings copy says Linux GPU features need only an NVIDIA GPU and driver', () => {
   const linux = getUnsupportedGpuSettingsCopy('linux');
   assert.match(linux.description, /No NVIDIA GPU was detected/i);
   assert.match(linux.description, /Transcription uses Parakeet on CPU/);
   assert.doesNotMatch(JSON.stringify(linux), /whisper/i);
+  assert.doesNotMatch(JSON.stringify(linux), /CUDA 12|opt-in/i);
   assert.match(linux.description, /best-effort/i);
   assert.equal(linux.statusLabel, 'CPU transcription');
-  assert.match(linux.diagnostics, /opt-in/i);
+  assert.match(linux.diagnostics, /NVIDIA GPU and driver/i);
 });
 
-test('CUDA settings surface stays off Linux until the main-process probe is not unsupportedPlatform', () => {
+test('CUDA settings surface appears on Linux only for a leftover managed CUDA 12 tree', () => {
   assert.equal(isCudaRuntimeSettingsSurface('win32', null), false);
   assert.equal(isCudaRuntimeSettingsSurface('win32', { statusCode: 'ready' }), false);
   assert.equal(isLinuxCudaSettingsOffered('linux', { statusCode: 'unsupportedPlatform' }), false);
-  assert.equal(isCudaRuntimeSettingsSurface('linux', { statusCode: 'unsupportedPlatform' }), false);
+  assert.equal(isCudaRuntimeSettingsSurface('linux', { statusCode: 'unsupportedPlatform', managedRuntimePresent: false }), false);
   assert.equal(isLinuxCudaSettingsOffered('linux', { statusCode: 'ready' }), true);
-  assert.equal(isCudaRuntimeSettingsSurface('linux', { statusCode: 'missingLibraries' }), true);
+  // A probe status alone no longer offers the surface; only a leftover tree does.
+  assert.equal(isCudaRuntimeSettingsSurface('linux', { statusCode: 'missingLibraries', managedRuntimePresent: false }), false);
+  assert.equal(isCudaRuntimeSettingsSurface('linux', { statusCode: 'missingLibraries', managedRuntimePresent: true }), true);
   assert.equal(isCudaRuntimeSettingsSurface('darwin', { statusCode: 'ready' }), false);
 });
 
-test('Linux CUDA settings copy names Speaker ID and Summaries & Chat, not transcription', () => {
+test('Linux GPU settings copy is driver-only and explains the leftover CUDA 12 runtime', () => {
   assert.match(getLinuxCudaSettingsDescription(), /Tested on CachyOS/i);
-  assert.match(getLinuxCudaSettingsDescription(), /Speaker ID and Summaries & Chat/);
-  assert.match(getLinuxCudaSettingsDescription(), /Transcription does not use this runtime/);
-  assert.match(getLinuxCudaBrokenRuntimeCopy(), /repair or uninstall/i);
+  assert.match(getLinuxCudaSettingsDescription(), /Speaker ID and Summaries & Chat use your NVIDIA driver directly/);
+  assert.match(getLinuxCudaSettingsDescription(), /does not install a CUDA runtime on Linux/);
+  assert.match(getLinuxCudaSettingsDescription(), /Settings > Transcription/);
+  assert.match(getLinuxLegacyCudaRuntimeCopy(), /Speaker ID does not use it/);
+  assert.match(getLinuxLegacyCudaRuntimeCopy(), /run Repair in Summaries & Chat/);
   assert.match(getLinuxCudaUninstallConfirmSuffix(), /Transcription is not affected/);
-  for (const copy of [getLinuxCudaSettingsDescription(), getLinuxCudaBrokenRuntimeCopy(), getLinuxCudaUninstallConfirmSuffix()]) {
-    assert.doesNotMatch(copy, /whisper|return to CPU/i);
+  assert.match(getLinuxCudaUninstallConfirmSuffix(), /Speaker ID does not use it/);
+  for (const copy of [getLinuxCudaSettingsDescription(), getLinuxLegacyCudaRuntimeCopy(), getLinuxCudaUninstallConfirmSuffix()]) {
+    assert.doesNotMatch(copy, /whisper|return to CPU|install it again/i);
   }
 });
 
-test('Linux broken managed CUDA keeps Repair and Uninstall together', () => {
-  const integrityFailure = {
-    installed: false,
-    managedRuntimePresent: true,
-    statusCode: 'runtimeIntegrityFailed',
-    deviceAvailable: false,
-    runtimeLoadable: false,
-  };
-  const missingLibraries = {
-    installed: false,
-    managedRuntimePresent: true,
-    statusCode: 'missingLibraries',
-    missingLibraries: ['libcublas.so.12'],
-    deviceAvailable: false,
-    runtimeLoadable: false,
-  };
-
-  for (const cudaInfo of [integrityFailure, missingLibraries]) {
-    assert.equal(shouldShowGpuUninstallButton('linux', cudaInfo), true);
-    assert.equal(shouldShowGpuInstallOrRepairButton(cudaInfo), true);
-    assert.equal(shouldUseGpuRepairButton('linux', cudaInfo), true);
-    assert.equal(shouldShowCudaRuntimeWarning({
-      platform: 'linux',
-      gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
-      cudaInfo,
-    }), true);
+test('managed CUDA install, repair, Home prompt and runtime warning helpers are retired (H-7)', () => {
+  for (const retired of [
+    'shouldShowGpuInstallOrRepairButton',
+    'shouldUseGpuRepairButton',
+    'shouldShowGpuHomeCta',
+    'buildGpuHomeCtaCopy',
+    'shouldShowCudaRuntimeWarning',
+    'getLinuxCudaBrokenRuntimeCopy',
+    'isLinuxManagedCudaRuntimeBroken',
+  ]) {
+    assert.equal(gpuSettingsHelpers[retired], undefined, `${retired} must stay removed`);
   }
-
-  const firstInstall = {
-    installed: false,
-    managedRuntimePresent: false,
-    statusCode: 'missingLibraries',
-  };
-  assert.equal(shouldShowGpuUninstallButton('linux', firstInstall), false);
-  assert.equal(shouldShowGpuInstallOrRepairButton(firstInstall), true);
-  assert.equal(shouldUseGpuRepairButton('linux', firstInstall), false);
+  const firstRun = { installed: false, managedRuntimePresent: false, statusCode: 'unsupportedPlatform' };
+  assert.equal(shouldShowGpuUninstallButton('linux', firstRun), false);
 });
 
-test('Linux leftover managed CUDA keeps Uninstall after the GPU disappears', () => {
-  const leftover = {
-    installed: false,
-    managedRuntimePresent: true,
-    statusCode: 'deviceUnavailable',
-    deviceAvailable: false,
-    runtimeLoadable: false,
-  };
-  assert.equal(shouldShowGpuUninstallButton('linux', leftover), true);
-  assert.equal(shouldShowGpuInstallOrRepairButton(leftover), true);
-  assert.equal(shouldUseGpuRepairButton('linux', leftover), true);
-  assert.equal(shouldShowCudaRuntimeWarning({
-    platform: 'linux',
-    gpuInfo: { hasGPU: false, gpuName: null },
-    cudaInfo: leftover,
-  }), true);
-  assert.equal(shouldShowGpuHomeCta({
-    platform: 'linux',
-    gpuInfo: { hasGPU: false, gpuName: null },
-    cudaInfo: leftover,
-  }), false);
-  assert.equal(shouldShowGpuHomeCta({
-    platform: 'linux',
-    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
-    cudaInfo: leftover,
-  }), true);
+test('Linux leftover managed CUDA keeps Uninstall, with or without a GPU and whatever its status', () => {
+  for (const leftover of [
+    { installed: false, managedRuntimePresent: true, statusCode: 'deviceUnavailable', deviceAvailable: false, runtimeLoadable: false },
+    { installed: false, managedRuntimePresent: true, statusCode: 'runtimeIntegrityFailed' },
+    { installed: true, managedRuntimePresent: true, statusCode: 'ready' },
+  ]) {
+    assert.equal(shouldShowGpuUninstallButton('linux', leftover), true);
+  }
 });
 
-test('Windows offers no managed CUDA install, repair, uninstall or Home prompt', () => {
+test('Windows offers no managed CUDA uninstall', () => {
   const leftover = { installed: false, managedRuntimePresent: true, statusCode: 'unsupportedPlatform' };
-  const gpuInfo = { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' };
   assert.equal(shouldShowGpuUninstallButton('win32', { installed: true, managedRuntimePresent: true }), false);
   assert.equal(shouldShowGpuUninstallButton('win32', leftover), false);
-  assert.equal(shouldUseGpuRepairButton('win32', leftover), false);
-  assert.equal(shouldShowGpuHomeCta({ platform: 'win32', gpuInfo, cudaInfo: leftover }), false);
-  assert.equal(shouldShowGpuHomeCta({ platform: 'win32', gpuInfo, cudaInfo: { installed: false, managedRuntimePresent: false } }), false);
-  assert.equal(shouldShowCudaRuntimeWarning({ platform: 'win32', gpuInfo, cudaInfo: leftover }), false);
-  assert.equal(shouldShowGpuInstallOrRepairButton({ installed: false }), true);
-  assert.equal(shouldShowGpuInstallOrRepairButton({ installed: true }), false);
-});
-
-test('buildGpuHomeCtaCopy clarifies AvaNevis managed CUDA 12 runtime and updates repair copy', () => {
-  const freshInstall = buildGpuHomeCtaCopy({
-    platform: 'linux',
-    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
-    cudaInfo: { installed: false, managedRuntimePresent: false, statusCode: 'runtimeUnavailable' },
-  });
-  assert.equal(freshInstall.title, 'Set up AvaNevis GPU runtime');
-  assert.match(freshInstall.subtitle, /RTX 4070 detected/);
-  assert.match(freshInstall.subtitle, /managed CUDA 12 libraries/i);
-  assert.match(freshInstall.subtitle, /Speaker ID and Summaries & Chat/);
-  assert.doesNotMatch(JSON.stringify(freshInstall), /whisper/i);
-  assert.doesNotMatch(freshInstall.title, /^Install CUDA/i);
-
-  const repair = buildGpuHomeCtaCopy({
-    platform: 'linux',
-    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
-    cudaInfo: { installed: false, managedRuntimePresent: true, statusCode: 'runtimeIntegrityFailed' },
-  });
-  assert.equal(repair.title, 'Repair GPU runtime compatibility');
-  assert.equal(repair.ariaLabel, 'Repair GPU runtime compatibility');
-  assert.match(repair.subtitle, /repair or uninstall the managed CUDA runtime/i);
-});
-
-test('shouldShowCudaRuntimeWarning stays hidden on fresh direct opt-in installs without managed CUDA', () => {
-  assert.equal(shouldShowCudaRuntimeWarning({
-    platform: 'linux',
-    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
-    cudaInfo: {
-      installed: false,
-      managedRuntimePresent: false,
-      deviceAvailable: true,
-      runtimeLoadable: false,
-      statusCode: 'runtimeUnavailable',
-    },
-  }), false);
-
-  assert.equal(shouldShowCudaRuntimeWarning({
-    platform: 'linux',
-    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
-    cudaInfo: {
-      installed: false,
-      managedRuntimePresent: false,
-      deviceAvailable: true,
-      runtimeLoadable: false,
-      statusCode: 'unsupportedRuntimeMajor',
-    },
-  }), true);
-
-  assert.equal(shouldShowCudaRuntimeWarning({
-    platform: 'linux',
-    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
-    cudaInfo: {
-      installed: false,
-      managedRuntimePresent: false,
-      repairRecommendedAfterQuit: true,
-      deviceAvailable: true,
-      runtimeLoadable: false,
-      statusCode: 'runtimeUnavailable',
-    },
-  }), true);
 });
 
 test('buildDirectGpuSettingsGuidance returns per-platform wording and allowlisted NVIDIA links', () => {
@@ -243,8 +141,21 @@ test('buildDirectGpuSettingsGuidance returns per-platform wording and allowliste
 
   assert.equal(cases[6].statusLabel, 'CPU transcription');
   assert.match(cases[6].guidanceBody, /CUDA-only/i);
-  assert.equal(cases[8].statusLabel, 'Repair Needed');
-  assert.equal(cases[9].statusLabel, 'CUDA 12 Ready');
+  assert.match(cases[6].guidanceBody, /does not install a CUDA runtime on Linux/);
+  assert.equal(cases[6].links.length, 1);
+  for (const linuxGpu of [cases[7], cases[8], cases[9]]) {
+    assert.equal(linuxGpu.statusLabel, 'Driver Detected');
+    assert.match(linuxGpu.description, /RTX 4070 detected/);
+    assert.match(linuxGpu.description, /use your NVIDIA driver directly/i);
+    assert.deepEqual(linuxGpu.links, []);
+  }
+  assert.equal(cases[7].guidanceTitle, '');
+  assert.equal(cases[8].guidanceTitle, 'Older CUDA 12 runtime still installed');
+  assert.match(cases[8].guidanceBody, /run Repair in Summaries & Chat/);
+  assert.equal(cases[9].guidanceTitle, 'Older CUDA 12 runtime still installed');
+  for (const item of cases) {
+    assert.doesNotMatch(JSON.stringify(item), /managed CUDA 12 runtime installed|CUDA 12 Ready|Repair Needed/);
+  }
 
   for (const item of cases) {
     assert.doesNotMatch(JSON.stringify(item), /\bmeeting\b/i);

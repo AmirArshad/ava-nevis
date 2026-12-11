@@ -15,12 +15,6 @@ const { getManagedLinuxCudaRuntimeTarget } = require('../../src/main-process/cud
 const { linuxLibraryPathStartsWithDir } = require('./comparable-fs-path');
 const {
   detectLinuxNvidiaGpu,
-  getLinuxCudaRuntimeStagingPath,
-  getLinuxCudaTombstonePath,
-  getLinuxCudaWheelStagePath,
-  isLinuxCudaOffered,
-  stageVerifiedLinuxCudaWheels,
-  verifyDownloadedLinuxCudaWheel,
 } = require('../../src/main-process/linux-cuda-runtime-helpers');
 
 function withProcess({ platform = process.platform, arch = process.arch }, fn) {
@@ -138,12 +132,7 @@ function missingNvidiaSmi() {
 function createLinuxGpuService(overrides = {}) {
   const userData = overrides.userData || fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-gpu-'));
   const catalog = overrides.catalog || makeFixtureCatalog(getManagedLinuxCudaRuntimeTarget(userData));
-  const librarySnapshots = Object.fromEntries(catalog.requiredLibraries.map((library) => {
-    const fullPath = path.join(getManagedLinuxCudaRuntimeTarget(userData), ...library.relativePath.split('/'));
-    return [library.relativePath, fs.existsSync(fullPath) ? fs.readFileSync(fullPath) : Buffer.from(library.fileName)];
-  }));
   const spawnCalls = [];
-  const downloads = [];
   const renamed = [];
   const removed = [];
   const realFs = overrides.fs || fs;
@@ -193,16 +182,9 @@ function createLinuxGpuService(overrides = {}) {
     enqueueGpuResourceAction: async (action) => action(),
     isLinuxCudaProfileEnabled: () => true,
     getLinuxCudaCatalog: () => catalog,
-    stageLinuxCudaWheels: stageVerifiedLinuxCudaWheels,
-    verifyLinuxCudaWheel: verifyDownloadedLinuxCudaWheel,
     execFileSyncFn: overrides.execFileSyncFn || (() => {
       throw new Error('nvidia-smi should not be required when /proc NVIDIA is visible');
     }),
-    downloadLinuxCudaWheel: async ({ url, destinationPath, expectedSizeBytes }) => {
-      downloads.push({ url, destinationPath, expectedSizeBytes });
-      fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
-      fs.writeFileSync(destinationPath, 'whl');
-    },
     ...overrides,
     app: (overrides.app) || { getPath: () => userData },
     fs: serviceFs,
@@ -212,18 +194,10 @@ function createLinuxGpuService(overrides = {}) {
       if (typeof overrides.spawnTrackedPython === 'function') {
         return overrides.spawnTrackedPython(args, options);
       }
-      if (args[0] === '-c' && String(args[1] || '').includes('zipfile.ZipFile')) {
-        const target = args[2];
-        for (const library of catalog.requiredLibraries) {
-          const destination = path.join(target, ...library.relativePath.split('/'));
-          fs.mkdirSync(path.dirname(destination), { recursive: true });
-          fs.writeFileSync(destination, librarySnapshots[library.relativePath]);
-        }
-      }
       return createFakeProcess({ stdoutText: readyProbeJson(), exitCode: 0 });
     },
   });
-  return { service, userData, catalog, spawnCalls, downloads, renamed, removed, cleanup() {
+  return { service, userData, catalog, spawnCalls, renamed, removed, cleanup() {
     fs.rmSync(userData, { recursive: true, force: true });
   } };
 }
@@ -564,86 +538,6 @@ test('Linux CUDA uninstall rejects quit before touching the active runtime', asy
   });
 });
 
-test('Linux CUDA install downloads pinned wheels and extracts exact staged paths into a fresh target via zipfile', async () => {
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    const { service, spawnCalls, downloads, catalog, userData, renamed, cleanup } = createLinuxGpuService();
-    try {
-      const active = getManagedLinuxCudaRuntimeTarget(userData);
-      await service.runGpuPackageInstall({ mode: 'install' });
-      assert.equal(downloads.length, 1);
-      assert.equal(downloads[0].url, catalog.wheels[0].downloadUrl);
-      const extractCall = spawnCalls.find((call) => call.args[0] === '-c' && String(call.args[1] || '').includes('zipfile.ZipFile'));
-      assert.ok(extractCall, 'expected offline zipfile wheel extraction');
-      assert.equal(extractCall.args.includes('pip'), false);
-      assert.equal(extractCall.args.includes('--find-links'), false);
-      assert.equal(extractCall.args.some((item) => String(item).includes('nvidia-cublas-cu12==')), false);
-      assert.ok(extractCall.args.some((item) => String(item).endsWith(catalog.wheels[0].fileName)));
-      const target = extractCall.args[2];
-      assert.notEqual(target, active);
-      assert.match(target, /\.staging-/);
-      assert.ok(renamed.some((item) => item.to === active));
-      assert.equal(fs.existsSync(active), true);
-      assert.equal(fs.existsSync(path.join(userData, 'ai-addons', 'cuda', 'wheelhouse', 'fixture.whl')), true);
-    } finally {
-      cleanup();
-    }
-  });
-});
-
-test('Linux CUDA install reconciles stale stages and restores a verified tombstone after restart', async () => {
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    const { service, userData, cleanup } = createLinuxGpuService();
-    const active = getManagedLinuxCudaRuntimeTarget(userData);
-    const tombstone = getLinuxCudaTombstonePath(active, { now: 1, pid: 2 });
-    const runtimeStage = getLinuxCudaRuntimeStagingPath(active, { now: 3, pid: 4 });
-    const wheelStage = getLinuxCudaWheelStagePath(userData, { now: 5, pid: 6 });
-    try {
-      fs.renameSync(active, tombstone);
-      fs.mkdirSync(runtimeStage, { recursive: true });
-      fs.writeFileSync(path.join(runtimeStage, 'partial.txt'), 'partial');
-      fs.mkdirSync(wheelStage, { recursive: true });
-      fs.writeFileSync(path.join(wheelStage, 'partial.whl'), 'partial');
-
-      await service.runGpuPackageInstall({ mode: 'repair' });
-
-      assert.equal(fs.existsSync(active), true);
-      assert.equal(fs.existsSync(tombstone), false);
-      assert.equal(fs.existsSync(runtimeStage), false);
-      assert.equal(fs.existsSync(wheelStage), false);
-      assert.equal(
-        fs.existsSync(path.join(userData, 'ai-addons', 'cuda', 'wheelhouse', 'fixture.whl')),
-        true,
-      );
-    } finally {
-      cleanup();
-    }
-  });
-});
-
-test('Linux CUDA repair installs into staging then atomically replaces a damaged live runtime', async () => {
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    const { service, catalog, userData, spawnCalls, cleanup } = createLinuxGpuService();
-    try {
-      const active = getManagedLinuxCudaRuntimeTarget(userData);
-      const damagedPath = path.join(active, catalog.requiredLibraries[0].relativePath);
-      const original = fs.readFileSync(damagedPath);
-      fs.writeFileSync(damagedPath, Buffer.alloc(original.length, 0x41));
-      const before = await service.checkCudaRuntimeStatus();
-      assert.equal(before.statusCode, 'runtimeIntegrityFailed');
-
-      await service.runGpuPackageInstall({ mode: 'repair' });
-      const extractCall = spawnCalls.find((call) => call.args[0] === '-c' && String(call.args[1] || '').includes('zipfile.ZipFile'));
-      assert.notEqual(extractCall.args[2], active);
-      const repaired = fs.readFileSync(damagedPath);
-      assert.equal(repaired.equals(original), true);
-      const after = await service.checkCudaRuntimeStatus();
-      assert.equal(after.statusCode, 'ready');
-    } finally {
-      cleanup();
-    }
-  });
-});
-
 test('Linux CUDA status reports managedRuntimePresent separately from readiness', async () => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
     const { service, catalog, userData, cleanup } = createLinuxGpuService();
@@ -670,22 +564,14 @@ test('Linux CUDA status reports managedRuntimePresent separately from readiness'
   });
 });
 
-test('Linux check-gpu and install preflight use /proc NVIDIA when nvidia-smi is missing', async () => {
+test('Linux check-gpu uses /proc NVIDIA when nvidia-smi is missing, and install/ensure are retired', async () => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-gpu-proc-'));
     const procFs = wrapFsWithProcNvidia(fs, 'NVIDIA GeForce RTX 3060');
-    const gpuDetect = {
-      platform: 'linux',
-      arch: 'x64',
-      userDataPath: userData,
-      fsModule: procFs,
-      execFileSyncFn: missingNvidiaSmi,
-    };
-    const { service, spawnCalls, downloads, cleanup } = createLinuxGpuService({
+    const { service, spawnCalls, cleanup } = createLinuxGpuService({
       userData,
       fs: procFs,
       execFileSyncFn: missingNvidiaSmi,
-      isLinuxCudaProfileEnabled: () => isLinuxCudaOffered(gpuDetect),
     });
     try {
       fs.rmSync(getManagedLinuxCudaRuntimeTarget(userData), { recursive: true, force: true });
@@ -701,24 +587,20 @@ test('Linux check-gpu and install preflight use /proc NVIDIA when nvidia-smi is 
       assert.match(gpuInfo.gpuName, /RTX 3060/);
       assert.equal(spawnCalls.some((call) => call.args.some((item) => String(item).includes('nvidia-smi'))), false);
 
-      const result = await service.ensureCompatibleGpuRuntime({ skipInstallIfReady: false });
-      assert.notEqual(result.message, 'No NVIDIA GPU was detected on this system. GPU acceleration cannot be enabled.');
-      assert.ok(downloads.length > 0, 'install should proceed past the GPU preflight');
-    } finally {
-      cleanup();
-    }
-  });
-});
-
-test('Linux ensure skipInstallIfReady does not download or extract wheels for a ready runtime', async () => {
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    const { service, spawnCalls, downloads, cleanup } = createLinuxGpuService();
-    try {
-      const result = await service.ensureCompatibleGpuRuntime({ skipInstallIfReady: true });
-      assert.equal(result.success, true);
-      assert.equal(result.action, 'none');
-      assert.equal(downloads.length, 0);
-      assert.equal(spawnCalls.some((call) => call.args[0] === '-c' && String(call.args[1] || '').includes('zipfile.ZipFile')), false);
+      // H-7: AvaNevis installs no CUDA runtime on Linux; both channels reject
+      // without spawning or touching userData.
+      assert.equal(typeof service.ensureCompatibleGpuRuntime, 'undefined');
+      assert.equal(typeof service.runGpuPackageInstall, 'undefined');
+      const handlers = {};
+      service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
+      for (const channel of ['install-gpu', 'ensure-compatible-gpu-runtime']) {
+        await assert.rejects(
+          handlers[channel]({ sender: {} }, { mode: 'install' }),
+          (error) => error.code === 'unsupportedPlatform' && /no longer installs a CUDA runtime/.test(error.message),
+        );
+      }
+      assert.equal(spawnCalls.length, 0);
+      assert.equal(fs.existsSync(path.join(userData, 'ai-addons', 'cuda', 'wheelhouse')), false);
     } finally {
       cleanup();
     }
@@ -746,135 +628,6 @@ test('Linux arm64 children clear ambient LD_LIBRARY_PATH', async () => {
       const env = service.buildCudaRuntimeEnv({ LD_LIBRARY_PATH: '/tmp/hostile:/lib' });
       assert.equal(env.LD_LIBRARY_PATH, undefined);
     } finally {
-      cleanup();
-    }
-  });
-});
-
-function waitUntil(predicate, timeoutMs = 1000) {
-  const started = Date.now();
-  return new Promise((resolve, reject) => {
-    const poll = () => {
-      if (predicate()) {
-        resolve();
-        return;
-      }
-      if (Date.now() - started > timeoutMs) {
-        reject(new Error('Timed out waiting for condition'));
-        return;
-      }
-      setTimeout(poll, 5);
-    };
-    poll();
-  });
-}
-
-test('Linux CUDA install timeout during download does not promote after the lock is released', async (t) => {
-  const keepAlive = setInterval(() => {}, 1000);
-  t.after(() => clearInterval(keepAlive));
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    let releaseDownload;
-    const downloadGate = new Promise((resolve) => {
-      releaseDownload = resolve;
-    });
-    let resourceTail = Promise.resolve();
-    const { service, userData, renamed, cleanup } = createLinuxGpuService({
-      gpuRuntimeActionTimeoutMs: 40,
-      gpuRuntimeSettleGraceMs: 15,
-      enqueueGpuResourceAction: (action) => {
-        const run = resourceTail.then(() => action(), () => action());
-        resourceTail = run.catch(() => {});
-        return run;
-      },
-      downloadLinuxCudaWheel: async ({ destinationPath, cancelSignal }) => {
-        fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
-        fs.writeFileSync(destinationPath, 'whl');
-        await new Promise((resolve, reject) => {
-          const finish = () => resolve();
-          if (cancelSignal && typeof cancelSignal.addEventListener === 'function') {
-            cancelSignal.addEventListener('abort', () => {
-              const error = new Error('Download was canceled.');
-              error.name = 'AbortError';
-              reject(error);
-            }, { once: true });
-          }
-          downloadGate.then(finish, finish);
-        });
-      },
-    });
-    try {
-      const active = getManagedLinuxCudaRuntimeTarget(userData);
-      const before = fs.readdirSync(active);
-      const installPromise = service.runGpuRuntimeAction((registerProcess, { signal } = {}) => (
-        service.runGpuPackageInstall({ mode: 'install', registerProcess, signal })
-      ));
-      await waitUntil(() => service.hasInFlightGpuRuntimeAction() === true, 500);
-      await assert.rejects(installPromise, /timed out/);
-      assert.equal(service.hasInFlightGpuRuntimeAction(), false);
-
-      let secondRan = false;
-      await service.runGpuRuntimeAction(async () => {
-        secondRan = true;
-        return { ok: true };
-      });
-      assert.equal(secondRan, true);
-      releaseDownload();
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      assert.equal(renamed.length, 0);
-      assert.deepEqual(fs.readdirSync(active), before);
-    } finally {
-      releaseDownload();
-      cleanup();
-    }
-  });
-});
-
-test('Linux CUDA install timeout during post-install hashing does not promote after the lock is released', async (t) => {
-  const keepAlive = setInterval(() => {}, 1000);
-  t.after(() => clearInterval(keepAlive));
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    let releaseIntegrity;
-    const integrityGate = new Promise((resolve) => {
-      releaseIntegrity = resolve;
-    });
-    let resourceTail = Promise.resolve();
-    const { service, userData, catalog, renamed, cleanup } = createLinuxGpuService({
-      gpuRuntimeActionTimeoutMs: 40,
-      gpuRuntimeSettleGraceMs: 15,
-      enqueueGpuResourceAction: (action) => {
-        const run = resourceTail.then(() => action(), () => action());
-        resourceTail = run.catch(() => {});
-        return run;
-      },
-      verifyLinuxCudaIntegrity: async (args) => {
-        await integrityGate;
-        const { verifyLinuxCudaRuntimeIntegrity } = require('../../src/main-process/linux-cuda-runtime-helpers');
-        return verifyLinuxCudaRuntimeIntegrity(args);
-      },
-    });
-    try {
-      const active = getManagedLinuxCudaRuntimeTarget(userData);
-      const before = fs.readdirSync(active);
-      const installPromise = service.runGpuRuntimeAction((registerProcess, { signal } = {}) => (
-        service.runGpuPackageInstall({ mode: 'install', registerProcess, signal })
-      ));
-      await waitUntil(() => service.hasInFlightGpuRuntimeAction() === true, 500);
-      await assert.rejects(installPromise, /timed out/);
-      assert.equal(service.hasInFlightGpuRuntimeAction(), false);
-
-      let secondRan = false;
-      await service.runGpuRuntimeAction(async () => {
-        secondRan = true;
-        return { ok: true };
-      });
-      assert.equal(secondRan, true);
-      releaseIntegrity();
-      await new Promise((resolve) => setTimeout(resolve, 40));
-      assert.equal(renamed.length, 0);
-      assert.deepEqual(fs.readdirSync(active), before);
-      assert.equal(catalog.wheels.length > 0, true);
-    } finally {
-      releaseIntegrity();
       cleanup();
     }
   });

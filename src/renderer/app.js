@@ -136,7 +136,7 @@ const {
 } = window.aiAddonUiHelpers;
 const { clearElement } = window.domHelpers;
 const { meetingIdsEqual } = window.meetingHelpers;
-const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, getUnsupportedGpuSettingsCopy, isCudaRuntimeSettingsSurface, getLinuxCudaSettingsDescription, getLinuxCudaBrokenRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, shouldShowGpuInstallOrRepairButton, shouldUseGpuRepairButton, shouldShowGpuHomeCta, buildGpuHomeCtaCopy, shouldShowCudaRuntimeWarning, buildDirectGpuSettingsGuidance } = window.gpuSettingsHelpers;
+const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, getUnsupportedGpuSettingsCopy, getLinuxCudaSettingsDescription, getLinuxLegacyCudaRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, buildDirectGpuSettingsGuidance } = window.gpuSettingsHelpers;
 const { shouldShowStoreGpuStatusPanel, buildStoreGpuStatusViewModel } = window.gpuStatusHelpers || {
   shouldShowStoreGpuStatusPanel: () => false,
   buildStoreGpuStatusViewModel: () => null,
@@ -9354,11 +9354,6 @@ async function initSettingsTabOnce() {
     recheckSystemCudaBtn.addEventListener('click', recheckStoreSystemCuda);
   }
 
-  // Listen for installation progress
-  registerCleanup(window.electronAPI.onGPUInstallProgress((data) => {
-    appendGPULog(data);
-  }));
-
   setupTranscriptionEngineSettings();
   await refreshTranscriptionEngineStatus();
 
@@ -9602,11 +9597,6 @@ async function checkGPUStatus() {
     installBtn.dataset.mode = 'install';
     installBtn.title = 'Install CUDA libraries needed by AvaNevis';
   };
-  const setRepairInstallButton = () => {
-    installBtn.textContent = 'Repair GPU runtime';
-    installBtn.dataset.mode = 'repair';
-    installBtn.title = 'Reinstall CUDA libraries needed by AvaNevis';
-  };
   resetInstallButton();
 
   statusBadge.textContent = 'Checking...';
@@ -9728,156 +9718,63 @@ async function checkGPUStatus() {
       statusBadge.classList.add(hasGpu ? 'enabled' : 'disabled');
       gpuActions.style.display = 'none';
       installBtn.disabled = true;
+    } else if (platform === 'linux') {
+      // Linux (H-7): Speaker ID and Summaries & Chat use the NVIDIA driver
+      // directly; AvaNevis installs no CUDA runtime. A leftover managed CUDA 12
+      // tree from an earlier version can only be uninstalled here.
+      const gpuInfo = await window.electronAPI.checkGPU();
+      ctaState.gpuInfo = gpuInfo;
+      const cudaInfo = await window.electronAPI.checkCUDA();
+      ctaState.cudaInfo = cudaInfo;
+      const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
+      const legacyRuntime = shouldShowGpuUninstallButton(platform, cudaInfo);
+      const unsupportedCopy = getUnsupportedGpuSettingsCopy(platform);
+      gpuDescription.textContent = hasGpu ? getLinuxCudaSettingsDescription() : unsupportedCopy.description;
+      gpuLabel1.textContent = 'GPU Detected:';
+      gpuValue1.textContent = hasGpu ? (gpuInfo.gpuName || 'NVIDIA GPU') : 'No NVIDIA GPU detected';
+      gpuValue1.className = hasGpu ? 'info-value success' : 'info-value warning';
+      gpuLabel2.textContent = 'Acceleration:';
+      gpuValue2.textContent = hasGpu ? 'NVIDIA driver' : 'CPU only';
+      gpuValue2.className = 'info-value';
+      gpuLabel3.textContent = 'GPU setup:';
+      gpuValue3.textContent = legacyRuntime ? 'Older CUDA 12 runtime installed' : 'Nothing to install here';
+      gpuValue3.className = legacyRuntime ? 'info-value warning' : 'info-value';
+      if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics:';
+      if (gpuValue4) {
+        gpuValue4.textContent = legacyRuntime
+          ? getLinuxLegacyCudaRuntimeCopy()
+          : (hasGpu ? 'Uses the installed NVIDIA driver.' : unsupportedCopy.diagnostics);
+        gpuValue4.className = legacyRuntime ? 'info-value warning' : 'info-value';
+      }
+      if (gpuRow4) gpuRow4.style.display = 'flex';
+      statusBadge.textContent = hasGpu ? 'Driver Detected' : unsupportedCopy.statusLabel;
+      statusBadge.classList.add(hasGpu ? 'enabled' : 'disabled');
+      installBtn.style.display = 'none';
+      installBtn.disabled = true;
+      uninstallBtn.style.display = legacyRuntime ? 'block' : 'none';
+      gpuActions.style.display = legacyRuntime ? 'flex' : 'none';
     } else {
-      if (platform === 'linux') {
-        ctaState.cudaInfo = await window.electronAPI.checkCUDA();
+      const copy = getUnsupportedGpuSettingsCopy(platform);
+      gpuDescription.textContent = copy.description;
+      gpuLabel1.textContent = 'Platform:';
+      gpuValue1.textContent = platform || 'unknown';
+      gpuValue1.className = 'info-value';
+      gpuLabel2.textContent = 'Acceleration:';
+      gpuValue2.textContent = 'CPU only';
+      gpuValue2.className = 'info-value';
+      gpuLabel3.textContent = 'GPU setup:';
+      gpuValue3.textContent = copy.statusLabel;
+      gpuValue3.className = 'info-value warning';
+      if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics:';
+      if (gpuValue4) {
+        gpuValue4.textContent = copy.diagnostics;
+        gpuValue4.className = 'info-value';
       }
-      const useCudaSurface = isCudaRuntimeSettingsSurface(platform, ctaState.cudaInfo);
-
-      if (!useCudaSurface) {
-        const copy = getUnsupportedGpuSettingsCopy(platform);
-        gpuDescription.textContent = copy.description;
-        gpuLabel1.textContent = 'Platform:';
-        gpuValue1.textContent = platform || 'unknown';
-        gpuValue1.className = 'info-value';
-        gpuLabel2.textContent = 'Acceleration:';
-        gpuValue2.textContent = 'CPU only';
-        gpuValue2.className = 'info-value';
-        gpuLabel3.textContent = 'GPU setup:';
-        gpuValue3.textContent = copy.statusLabel;
-        gpuValue3.className = 'info-value warning';
-        if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics:';
-        if (gpuValue4) {
-          gpuValue4.textContent = copy.diagnostics;
-          gpuValue4.className = 'info-value';
-        }
-        if (gpuRow4) gpuRow4.style.display = 'flex';
-        statusBadge.textContent = copy.statusLabel;
-        statusBadge.classList.add('disabled');
-        gpuActions.style.display = 'none';
-        installBtn.disabled = true;
-      } else {
-        gpuDescription.textContent = getLinuxCudaSettingsDescription();
-        gpuLabel1.textContent = 'GPU Detected:';
-        gpuLabel2.textContent = 'CUDA Libraries:';
-        gpuLabel3.textContent = 'Download Size:';
-        if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics:';
-
-        const gpuInfo = await window.electronAPI.checkGPU();
-        ctaState.gpuInfo = gpuInfo;
-        const cudaInfo = ctaState.cudaInfo || await window.electronAPI.checkCUDA();
-        ctaState.cudaInfo = cudaInfo;
-
-        if (!gpuInfo.hasGPU) {
-          gpuValue1.textContent = 'No NVIDIA GPU detected';
-          gpuValue1.classList.add('error');
-          if (platform !== 'linux' && !shouldShowGpuUninstallButton(platform, cudaInfo)) {
-            gpuValue2.textContent = 'N/A';
-            gpuValue3.textContent = 'N/A';
-            if (gpuValue4) {
-              gpuValue4.textContent = 'No NVIDIA GPU detected.';
-              gpuValue4.className = 'info-value';
-            }
-            if (gpuRow4) gpuRow4.style.display = 'flex';
-            statusBadge.textContent = 'Not Available';
-            statusBadge.classList.add('disabled');
-            installBtn.disabled = true;
-            return;
-          }
-        } else {
-          gpuValue1.textContent = gpuInfo.gpuName;
-          gpuValue1.classList.add('success');
-        }
-
-        if (cudaInfo.installed) {
-          gpuValue2.textContent = 'Installed and ready';
-          gpuValue2.classList.add('success');
-          gpuValue3.textContent = 'Installed';
-          if (gpuValue4) {
-            gpuValue4.textContent = 'CUDA libraries installed and ready.';
-            gpuValue4.className = 'info-value success';
-          }
-          if (gpuRow4) gpuRow4.style.display = 'flex';
-          statusBadge.textContent = 'Enabled';
-          statusBadge.classList.add('enabled');
-          installBtn.style.display = 'none';
-          uninstallBtn.style.display = shouldShowGpuUninstallButton(platform, cudaInfo) ? 'block' : 'none';
-          resetInstallButton();
-        } else {
-          const statusCode = String(cudaInfo.statusCode || '').trim();
-          if (shouldUseGpuRepairButton(platform, cudaInfo)) {
-            setRepairInstallButton();
-          } else {
-            resetInstallButton();
-          }
-          if (cudaInfo.repairRecommendedAfterQuit) {
-            gpuValue2.textContent = 'Repair recommended (previous setup was interrupted)';
-          } else if (statusCode === 'unsupportedRuntimeMajor') {
-            const unsupportedProfiles = Array.isArray(cudaInfo.unsupportedDetectedProfiles)
-              ? cudaInfo.unsupportedDetectedProfiles.filter(Boolean)
-              : [];
-            gpuValue2.textContent = unsupportedProfiles.length
-              ? `Unsupported runtime detected (${unsupportedProfiles.join(', ')})`
-              : 'Unsupported CUDA runtime detected';
-          } else if (statusCode === 'runtimeIntegrityFailed') {
-            gpuValue2.textContent = 'CUDA runtime failed verification';
-          } else if (cudaInfo.deviceAvailable && cudaInfo.runtimeLoadable === false) {
-            const missing = Array.isArray(cudaInfo.missingLibraries) && cudaInfo.missingLibraries.length
-              ? `Missing: ${cudaInfo.missingLibraries.join(', ')}`
-              : 'CUDA libraries could not be loaded';
-            gpuValue2.textContent = missing;
-          } else if (cudaInfo.deviceAvailable) {
-            gpuValue2.textContent = 'CUDA runtime not installed';
-          } else {
-            gpuValue2.textContent = 'No CUDA GPU available';
-          }
-          gpuValue2.classList.add('warning');
-          gpuValue3.textContent = cudaInfo.pythonSupportedForInstall === false && cudaInfo.pythonVersion
-            ? `Requires Python 3.13 (current: ${cudaInfo.pythonVersion})`
-            : '~1 GB';
-          if (gpuValue4) {
-            const diagnostics = [];
-            if (cudaInfo.repairRecommendedAfterQuit) {
-              diagnostics.push(cudaInfo.repairRecommendedReason
-                || 'Repair interrupted GPU setup before using CUDA.');
-            }
-            if (statusCode === 'unsupportedRuntimeMajor') {
-              const unsupportedProfiles = Array.isArray(cudaInfo.unsupportedDetectedProfiles)
-                ? cudaInfo.unsupportedDetectedProfiles.filter(Boolean)
-                : [];
-              diagnostics.push(
-                unsupportedProfiles.length
-                  ? `Detected ${unsupportedProfiles.join(', ')}, but AvaNevis requires ${Array.isArray(cudaInfo.supportedProfiles) ? cudaInfo.supportedProfiles.join(', ') : 'cuda12'}.`
-                  : 'Detected CUDA version is newer than AvaNevis supports.',
-              );
-            }
-            if (cudaInfo.deviceAvailable === false) {
-              diagnostics.push('NVIDIA GPU was not available to the CUDA runtime.');
-            }
-            if (Array.isArray(cudaInfo.missingLibraries) && cudaInfo.missingLibraries.length > 0) {
-              diagnostics.push(`Missing libraries: ${cudaInfo.missingLibraries.join(', ')}`);
-            }
-            if (cudaInfo.error) {
-              diagnostics.push(`Error: ${String(cudaInfo.error).replace(/\s+/g, ' ').trim().slice(0, 180)}`);
-            }
-            if (shouldShowGpuUninstallButton(platform, cudaInfo)) {
-              diagnostics.push('You can repair or uninstall this runtime below.');
-            }
-            gpuValue4.textContent = diagnostics.length
-              ? diagnostics.join(' ')
-              : 'CUDA runtime is not ready. Install or repair CUDA libraries below.';
-            gpuValue4.className = 'info-value warning';
-          }
-          if (gpuRow4) gpuRow4.style.display = 'flex';
-          statusBadge.textContent = 'Available';
-          statusBadge.classList.add('disabled');
-          installBtn.disabled = !gpuInfo.hasGPU || cudaInfo.pythonSupportedForInstall === false;
-          installBtn.style.display = shouldShowGpuInstallOrRepairButton(cudaInfo) ? 'block' : 'none';
-          uninstallBtn.style.display = shouldShowGpuUninstallButton(platform, cudaInfo) ? 'block' : 'none';
-        }
-
-        gpuActions.style.display = 'flex';
-      }
+      if (gpuRow4) gpuRow4.style.display = 'flex';
+      statusBadge.textContent = copy.statusLabel;
+      statusBadge.classList.add('disabled');
+      gpuActions.style.display = 'none';
+      installBtn.disabled = true;
     }
   } catch (error) {
     console.error('Failed to check GPU status:', error);
@@ -9923,67 +9820,17 @@ async function checkGPUStatus() {
   }
 }
 
-// Show or hide the "Install CUDA" CTA on the Record (home) tab.
-// Shown when CUDA settings are offered, an NVIDIA GPU is visible, and CUDA is
-// not ready. Leftover Linux trees without a GPU stay on Settings Uninstall.
-function updateGPUCTA({ platform, gpuInfo, cudaInfo, distributionMode = null }) {
+// The Record-tab "set up GPU runtime" CTA and the CUDA runtime warning only
+// ever served the Linux managed CUDA 12 install, which was retired in H-7.
+// Nothing installs a CUDA runtime now, so both stay hidden.
+function updateGPUCTA() {
   const cta = document.getElementById('gpu-cta');
-  if (!cta) return;
-
-  if (!shouldShowGpuHomeCta({ platform, gpuInfo, cudaInfo, distributionMode })) {
-    cta.style.display = 'none';
-    return;
-  }
-
-  const sub = cta.querySelector('.gpu-cta-sub');
-  const title = cta.querySelector('strong');
-  const copy = buildGpuHomeCtaCopy({ platform, gpuInfo, cudaInfo });
-  if (title) {
-    title.textContent = copy.title;
-  }
-  if (sub) {
-    sub.textContent = copy.subtitle;
-  }
-  cta.title = copy.tooltip;
-  cta.setAttribute('aria-label', copy.ariaLabel);
-  cta.style.display = 'flex';
+  if (cta) cta.style.display = 'none';
 }
 
-function updateCudaRuntimeWarning({ platform, gpuInfo, cudaInfo, distributionMode = null }) {
+function updateCudaRuntimeWarning() {
   const warning = document.getElementById('cuda-runtime-warning');
-  const warningSub = document.getElementById('cuda-runtime-warning-sub');
-  if (!warning || !warningSub) {
-    return;
-  }
-
-  if (!shouldShowCudaRuntimeWarning({ platform, gpuInfo, cudaInfo, distributionMode })) {
-    warning.style.display = 'none';
-    return;
-  }
-
-  const missing = Array.isArray(cudaInfo.missingLibraries) ? cudaInfo.missingLibraries.filter(Boolean) : [];
-  const statusCode = String(cudaInfo.statusCode || '').trim();
-  const managedCudaGuidance = cudaInfo.managedRuntimePresent
-    ? getLinuxCudaBrokenRuntimeCopy()
-    : ' Speaker ID and Summaries & Chat need this runtime on Linux.';
-  if (cudaInfo.repairRecommendedAfterQuit) {
-    warningSub.textContent = cudaInfo.repairRecommendedReason
-      || 'GPU runtime setup was interrupted by a previous quit. Repair GPU compatibility in Settings before using Speaker ID or Summaries & Chat.';
-  } else if (statusCode === 'unsupportedRuntimeMajor') {
-    const unsupportedProfiles = Array.isArray(cudaInfo.unsupportedDetectedProfiles)
-      ? cudaInfo.unsupportedDetectedProfiles.filter(Boolean)
-      : [];
-    const detected = unsupportedProfiles.length
-      ? `Detected ${unsupportedProfiles.join(', ')} runtime libraries, but this AvaNevis build currently supports ${Array.isArray(cudaInfo.supportedProfiles) ? cudaInfo.supportedProfiles.join(', ') : 'cuda12'}.`
-      : 'Detected a newer CUDA runtime than this AvaNevis build currently supports.';
-    warningSub.textContent = `${detected}${managedCudaGuidance}`;
-  } else {
-    const missingText = missing.length
-      ? `Missing CUDA runtime libraries: ${missing.join(', ')}.`
-      : 'CUDA runtime libraries are not loadable.';
-    warningSub.textContent = `${missingText}${managedCudaGuidance}`;
-  }
-  warning.style.display = 'flex';
+  if (warning) warning.style.display = 'none';
 }
 
 function setupGPUCTA() {
@@ -10119,7 +9966,7 @@ async function installGPUAcceleration() {
 
 async function uninstallGPUAcceleration() {
   const confirmed = confirm(
-    'Remove AvaNevis CUDA libraries? Other CUDA versions on this computer will not be modified.\n\n' +
+    'Remove the older AvaNevis CUDA 12 runtime? Other CUDA versions on this computer will not be modified.\n\n' +
     getLinuxCudaUninstallConfirmSuffix() +
     'Continue?'
   );
@@ -10135,7 +9982,7 @@ async function uninstallGPUAcceleration() {
     await checkGPUStatus();
     await refreshAiAddonSettings();
     alert(
-      'AvaNevis GPU acceleration libraries were uninstalled successfully.\n\n' +
+      'The older AvaNevis CUDA 12 runtime was uninstalled.\n\n' +
       'Other CUDA runtimes used by other applications were not removed.',
     );
   } catch (error) {
@@ -10144,7 +9991,7 @@ async function uninstallGPUAcceleration() {
       alert(formatGpuRuntimeBusyAlertMessage(error));
     } else {
       alert(
-        'Failed to uninstall AvaNevis GPU acceleration libraries.\n\n' +
+        'Failed to uninstall the older AvaNevis CUDA 12 runtime.\n\n' +
         'No changes were made to system CUDA runtimes used by other applications.',
       );
     }
