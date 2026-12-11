@@ -819,7 +819,7 @@ function createTranscriptionService(deps) {
       cudaStatus = getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus();
     }
     return {
-      availability: getDiarizationAvailability(process.platform, process.arch, { cudaStatus, summaryCudaStatus }),
+      availability: getDiarizationAvailability(process.platform, process.arch, { cudaStatus, summaryCudaStatus, distributionMode }),
       // Linux keeps the cached legacy cudaStatus (Summaries continuity) and
       // overrides only the driver reading; other platforms keep their override.
       statusOptions: process.platform === 'linux' ? { summaryCudaStatus } : { cudaStatus },
@@ -2178,6 +2178,13 @@ function createTranscriptionService(deps) {
   }
 
   function parakeetTargetOptions(options = {}) {
+    let storeSystemCuda;
+    if (options.systemCuda !== undefined) {
+      storeSystemCuda = options.systemCuda;
+    } else if (process.platform === 'win32' && isStoreDistributionMode() && typeof getCachedCudaStatus === 'function') {
+      const cached = getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus();
+      storeSystemCuda = cached && cached.systemCuda ? cached.systemCuda : null;
+    }
     return {
       userDataDir: app.getPath('userData'),
       platform: process.platform,
@@ -2190,6 +2197,7 @@ function createTranscriptionService(deps) {
       ...(options.device ? { device: options.device } : {}),
       ...(typeof options.gpuAvailable === 'boolean' ? { gpuAvailable: options.gpuAvailable } : {}),
       ...(options.preferCpu === true ? { preferCpu: true } : {}),
+      ...(storeSystemCuda !== undefined ? { systemCuda: storeSystemCuda } : {}),
     };
   }
 

@@ -165,3 +165,36 @@ test('buildDirectGpuSettingsGuidance returns per-platform wording and allowliste
     }
   }
 });
+
+test('H-8 buildDirectGpuSettingsGuidance handles pre-Turing GPUs and Windows system CUDA 13 detection', () => {
+  const winPreTuring = buildDirectGpuSettingsGuidance({
+    platform: 'win32',
+    arch: 'x64',
+    gpuInfo: { hasGPU: true, gpuName: 'GeForce GTX 1080', computeCapability: '6.1' },
+  });
+  assert.equal(winPreTuring.statusLabel, 'CPU Only');
+  assert.match(winPreTuring.guidanceTitle, /not supported by CUDA 13/i);
+  assert.match(winPreTuring.guidanceBody, /CPU \(Parakeet ONNX int8\)/i);
+  assert.deepEqual(winPreTuring.links, []);
+
+  const linuxPreTuring = buildDirectGpuSettingsGuidance({
+    platform: 'linux',
+    arch: 'x64',
+    gpuInfo: { hasGPU: true, gpuName: 'GeForce GTX 1080', computeCapability: '6.1' },
+  });
+  assert.equal(linuxPreTuring.statusLabel, 'CPU transcription');
+  assert.match(linuxPreTuring.guidanceBody, /CPU \(Parakeet ONNX int8\)/i);
+  assert.match(linuxPreTuring.guidanceBody, /Speaker ID and Summaries & Chat require a Turing or newer NVIDIA GPU/i);
+
+  const winSystemCuda13 = buildDirectGpuSettingsGuidance({
+    platform: 'win32',
+    arch: 'x64',
+    gpuInfo: { hasGPU: true, gpuName: 'RTX 4070', computeCapability: '8.9' },
+    systemCuda: {
+      cuda13: { version: '13.5', binDir: 'C:\\CUDA\\v13.5\\bin' },
+      backends: { parakeetGpu: { ready: true }, llamaCpp: { ready: true } },
+    },
+  });
+  assert.equal(winSystemCuda13.statusLabel, 'CUDA 13 Ready');
+  assert.match(winSystemCuda13.description, /system CUDA 13\.5 Toolkit and cuDNN 9/i);
+});

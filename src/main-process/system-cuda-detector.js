@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync: defaultExecFileSync } = require('child_process');
+const { readCudnnPeCudaMajor } = require('./store-llama-cuda');
 
 const NVIDIA_OFFICIAL_URLS = Object.freeze({
   cudaToolkit: 'https://developer.nvidia.com/cuda-downloads',
@@ -286,6 +287,19 @@ function parseNvidiaSmiMaxCuda(output) {
   };
 }
 
+function parseComputeCapability(raw) {
+  const lines = String(raw || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  for (const line of lines) {
+    if (/^\d+\.\d+$/.test(line)) {
+      return line;
+    }
+  }
+  return null;
+}
+
 function parseNvidiaSmiCsvLine(output) {
   const lines = String(output || '')
     .split(/\r?\n/)
@@ -297,9 +311,11 @@ function parseNvidiaSmiCsvLine(output) {
     }
     const parts = line.split(',').map((part) => part.trim());
     if (parts.length >= 2 && parts[0] && parts[1] && parseVersionTuple(parts[1]) !== null) {
+      const computeCapability = parts.length >= 3 && /^\d+\.\d+$/.test(parts[2]) ? parts[2] : null;
       return {
         gpuName: parts[0],
         driverVersion: parts[1],
+        computeCapability,
       };
     }
   }
@@ -318,6 +334,7 @@ function probeWindowsNvidiaDriver({
     available: false,
     gpuName: null,
     driverVersion: null,
+    computeCapability: null,
     maxCudaVersion: null,
     maxCudaMajor: null,
     maxCudaMinor: null,
@@ -370,6 +387,20 @@ function probeWindowsNvidiaDriver({
     return empty;
   }
 
+  let computeCapability = parsedCsv.computeCapability || null;
+  if (!computeCapability) {
+    try {
+      const ccOutput = String(execFileSyncFn(
+        verifiedExecutable,
+        ['--query-gpu=compute_cap', '--format=csv,noheader'],
+        execOpts,
+      ) || '');
+      computeCapability = parseComputeCapability(ccOutput);
+    } catch (_error) {
+      computeCapability = null;
+    }
+  }
+
   let maxCuda = parseNvidiaSmiMaxCuda(csvOutput);
   if (!maxCuda) {
     try {
@@ -384,6 +415,7 @@ function probeWindowsNvidiaDriver({
     available: true,
     gpuName: parsedCsv.gpuName,
     driverVersion: parsedCsv.driverVersion,
+    computeCapability,
     maxCudaVersion: maxCuda ? maxCuda.version : null,
     maxCudaMajor: maxCuda ? maxCuda.major : null,
     maxCudaMinor: maxCuda ? maxCuda.minor : null,
@@ -848,20 +880,36 @@ function discoverWindowsCudnn9({
       continue;
     }
     seenResolvedBins.add(dedupeKey);
+    let detectedCudaMajor = parseCudnnTargetCudaMajor(dirCheck.path, candidate.fallbackCudaMajor);
+    let peVerificationReason = null;
+    if (detectedCudaMajor === null) {
+      // Flat bin\ directory (no bin\12 or bin\13 subdir): inspect PE import
+      // tables of cudnn64_9.dll / cudnn_ops64_9.dll so a CUDA 12 cuDNN 9 build
+      // unpacked into a flat directory cannot pass CUDA 13 admission (H-8).
+      const peCheck = readCudnnPeCudaMajor([dllCheck.path, opsCheck.path], fsModule);
+      if (peCheck.ok) {
+        detectedCudaMajor = peCheck.cudaMajor;
+      } else {
+        peVerificationReason = peCheck.reason;
+      }
+    }
     installations.push({
       version: parseCudnnVersionFromPath(dirCheck.path),
       binDir: dirCheck.path,
       resolvedBinDir: dirCheck.resolvedPath,
       dllPath: dllCheck.path,
       opsDllPath: opsCheck.path,
-      cudaMajor: parseCudnnTargetCudaMajor(dirCheck.path, candidate.fallbackCudaMajor),
+      cudaMajor: detectedCudaMajor,
+      ...(peVerificationReason ? { peVerificationReason } : {}),
       source: candidate.source,
     });
   }
 
-  // Select best CUDA 13-compatible cuDNN 9 installation (cudaMajor === 13 or generic null).
+  // Select verified CUDA 13 cuDNN 9 installation first; unverified flat
+  // installations (cudaMajor: null) are kept for diagnostics but never admitted
+  // for CUDA 13.
   const preferred = installations.find((item) => item.cudaMajor === 13)
-    || installations.find((item) => item.cudaMajor === null)
+    || installations.find((item) => item.cudaMajor === 12)
     || installations[0]
     || null;
 
@@ -957,6 +1005,10 @@ function evaluateWindowsSystemCudaBackends({
   }
 
   const hasDriver = Boolean(driver && driver.available);
+  const computeCapNum = driver && driver.computeCapability != null && driver.computeCapability !== ''
+    ? Number(driver.computeCapability)
+    : NaN;
+  const unsupportedGpu = hasDriver && Number.isFinite(computeCapNum) && computeCapNum < 7.5;
   const driverSupportsCuda12 = isDriverCompatibleWithCudaMajor(driver, 12);
   const driverSupportsCuda13 = isDriverCompatibleWithCudaMajor(driver, 13);
 
@@ -970,6 +1022,16 @@ function evaluateWindowsSystemCudaBackends({
       label: 'Speaker ID',
       reason: 'Requires an NVIDIA GPU and driver.',
       guidance: 'Recording and CPU transcription remain ready without an NVIDIA GPU.',
+      binDirs: [],
+    };
+  } else if (unsupportedGpu) {
+    speakrs = {
+      ready: false,
+      status: 'unsupported_gpu',
+      code: 'UNSUPPORTED_GPU',
+      label: 'Speaker ID',
+      reason: `${driver.gpuName || 'This NVIDIA GPU'} (compute capability ${driver.computeCapability}) is older than Turing (7.5) and is not supported.`,
+      guidance: 'Recording and Parakeet ONNX CPU (int8) transcription remain ready.',
       binDirs: [],
     };
   } else if (!driverSupportsCuda12) {
@@ -1011,6 +1073,13 @@ function evaluateWindowsSystemCudaBackends({
       reason: 'Requires an NVIDIA GPU, driver, and CUDA Toolkit.',
       guidance: 'Recording and CPU transcription remain ready without an NVIDIA GPU.',
     });
+  } else if (unsupportedGpu) {
+    Object.assign(llamaCpp, {
+      status: 'unsupported_gpu',
+      code: 'UNSUPPORTED_GPU',
+      reason: `${driver.gpuName || 'This NVIDIA GPU'} (compute capability ${driver.computeCapability}) is not supported by CUDA 13 (requires Turing 7.5 or newer).`,
+      guidance: 'Recording and Parakeet ONNX CPU (int8) transcription remain ready.',
+    });
   } else if (!knownLlamaMajor) {
     Object.assign(llamaCpp, {
       status: 'runtime_unavailable',
@@ -1044,18 +1113,15 @@ function evaluateWindowsSystemCudaBackends({
     });
   }
 
-  // 3. Parakeet GPU (H-5): driver + CUDA 13 Toolkit + cuDNN 9 for CUDA 13
-  // (fail closed on CUDA 12-only or missing cuDNN 9). onnxruntime-gpu 1.32 is a
-  // CUDA 13 build, so a CUDA 12 Toolkit cannot satisfy it.
+  // 3. Parakeet GPU (H-5/H-8): driver + CUDA 13 Toolkit + verified cuDNN 9 for CUDA 13
+  // (fail closed on CUDA 12-only, unverified flat cuDNN 9 with cudaMajor: null,
+  // or missing cuDNN 9). onnxruntime-gpu 1.32 is a CUDA 13 build.
   const cudnn9ForMajor = (major) => {
     if (!cudnn9 || !cudnn9.found) return null;
     if (Array.isArray(cudnn9.installations) && cudnn9.installations.length > 0) {
-      const exact = cudnn9.installations.find((item) => item.cudaMajor === major);
-      if (exact) return exact;
-      const generic = cudnn9.installations.find((item) => item.cudaMajor === null);
-      if (generic) return generic;
+      return cudnn9.installations.find((item) => item && item.cudaMajor === major) || null;
     }
-    return (cudnn9.cudaMajor === major || cudnn9.cudaMajor === null) ? cudnn9 : null;
+    return cudnn9.cudaMajor === major ? cudnn9 : null;
   };
   const buildCudaCudnnBackend = (label, shortName, major) => {
     const toolkit = major === 12 ? cuda12 : cuda13;
@@ -1070,6 +1136,20 @@ function evaluateWindowsSystemCudaBackends({
         label,
         reason: `Requires an NVIDIA GPU, CUDA ${major} Toolkit, and cuDNN 9.`,
         guidance: 'CPU transcription remains ready without an NVIDIA GPU.',
+        cudaMajor: null,
+        cudaVersion: null,
+        cudnnVersion: null,
+        binDirs: [],
+      };
+    }
+    if (unsupportedGpu) {
+      return {
+        ready: false,
+        status: 'unsupported_gpu',
+        code: 'UNSUPPORTED_GPU',
+        label,
+        reason: `${driver.gpuName || 'This NVIDIA GPU'} (compute capability ${driver.computeCapability}) is not supported by CUDA ${major} (requires Turing 7.5 or newer).`,
+        guidance: 'Transcription runs on CPU (Parakeet ONNX int8).',
         cudaMajor: null,
         cudaVersion: null,
         cudnnVersion: null,
@@ -1163,6 +1243,8 @@ function evaluateWindowsSystemCudaBackends({
   let overallStatus = 'cpu_only';
   if (!hasDriver) {
     overallStatus = 'cpu_only';
+  } else if (unsupportedGpu) {
+    overallStatus = 'unsupported_gpu';
   } else if (speakrs.ready && llamaCpp.ready && parakeetGpu.ready) {
     overallStatus = 'ready';
   } else if (!driverSupportsCuda12

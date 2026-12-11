@@ -469,6 +469,7 @@ function resolveTarget(options) {
           resourcesPath,
           packaged: Boolean(options.packaged),
           includeStorage: false,
+          ...(options.systemCuda !== undefined ? { systemCuda: options.systemCuda } : {}),
         });
         if (candidateStatus && candidateStatus.status === 'ready') {
           chosenAdapterId = candidate.adapterId;
@@ -682,6 +683,7 @@ function getStatus({
   resourcesPath = process.resourcesPath,
   packaged = false,
   includeStorage = true,
+  systemCuda = undefined,
 } = {}) {
   const target = resolveTarget({
     userDataDir,
@@ -698,6 +700,7 @@ function getStatus({
     distributionMode,
     resourcesPath,
     packaged,
+    systemCuda,
   });
   const storeMode = isStoreDistribution(distributionMode);
   const legacyV2 = inspectLegacyV2Models(userDataDir, fsModule);
@@ -783,6 +786,22 @@ function getStatus({
         bundledRuntime: true,
         runtimeDir: bundledCheck.runtimeDir,
       });
+    }
+    // Store Parakeet GPU staleness check (H-8): reflect live systemCuda.backends.parakeetGpu
+    // readiness even if device.json recorded positive evidence from an earlier run.
+    if (storeMode && platform === 'win32' && expectedDevice === 'cuda' && systemCuda !== undefined) {
+      const parakeetGpuBackend = systemCuda && systemCuda.backends ? systemCuda.backends.parakeetGpu : null;
+      if (!parakeetGpuBackend || parakeetGpuBackend.ready !== true) {
+        return publicStatus('device-unavailable', {
+          ...targetIdentity,
+          code: 'PARAKEET_GPU_UNAVAILABLE',
+          installed: true,
+          bundledRuntime: true,
+          runtimeDir: bundledCheck.runtimeDir,
+          message: (parakeetGpuBackend && (parakeetGpuBackend.guidance || parakeetGpuBackend.reason))
+            || 'Parakeet GPU requires NVIDIA CUDA 13 Toolkit and cuDNN 9 (for CUDA 13).',
+        });
+      }
     }
     let deviceRecord = readJson(storeDeviceRecordPath(userDataDir, target.adapterId), fsModule);
     if (!hasPositiveDeviceEvidence(deviceRecord, expectedDevice) && bundled.kind === 'base') {

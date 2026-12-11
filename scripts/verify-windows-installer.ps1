@@ -40,6 +40,10 @@ $unpackedExe = Join-Path (Get-Location) 'dist/win-unpacked/AvaNevis.exe'
 $unpackedSpeakrs = Join-Path (Get-Location) 'dist/win-unpacked/resources/bin/speakrs-cli.exe'
 $appUpdateYml = Join-Path (Get-Location) 'dist/win-unpacked/resources/app-update.yml'
 if (-not (Test-Path $appUpdateYml)) { throw "Missing packaged app-update.yml: $appUpdateYml" }
+
+# H-8: Verify bundled Parakeet base runtime in dist/win-unpacked against its lockfile.
+node scripts/verify-parakeet-base-runtime.js --platform win32 --arch x64 --resources (Join-Path (Get-Location) 'dist/win-unpacked/resources')
+if ($LASTEXITCODE -ne 0) { throw 'Unpacked Parakeet base runtime verification failed' }
 $requireSignedRaw = [string]$env:AVANEVIS_REQUIRE_SIGNED_RELEASE
 $requireSigned = $requireSignedRaw -eq '1' -or $requireSignedRaw.ToLowerInvariant() -eq 'true'
 
@@ -105,6 +109,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Installed Python runtime imports failed' }
     & (Join-Path $installDir 'resources/ffmpeg/ffmpeg.exe') -version
     if ($LASTEXITCODE -ne 0) { throw 'Installed FFmpeg failed' }
+    # H-8: Verify installed Parakeet base runtime layout, no symlinks, and lockfile digests.
+    node scripts/verify-parakeet-base-runtime.js --platform win32 --arch x64 --resources (Join-Path $installDir 'resources')
+    if ($LASTEXITCODE -ne 0) { throw 'Installed Parakeet base runtime verification failed' }
     Write-Host 'Windows NSIS installed payload verified'
 } finally {
     if (Test-Path $uninstaller) {

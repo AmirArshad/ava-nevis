@@ -441,3 +441,48 @@ test('Store GPU status does not mark cuDNN 9 component as success when only CUDA
   assert.equal(cudnnComponent.tone, 'warning');
   assert.equal(vm.features.find((item) => item.id === 'parakeetGpu').ready, false);
 });
+
+test('H-8 UI guidance: unsupported pre-Turing GPU (< sm_75) explains CPU transcription path across Store, Direct Windows, and Linux', () => {
+  const preTuringStore = buildStoreGpuStatusViewModel(makeSystemCuda({
+    llamaCudaMajor: 13,
+    driver: { available: true, gpuName: 'GeForce GTX 1080', driverVersion: '585.10', computeCapability: '6.1', maxCudaVersion: '13.5', maxCudaMajor: 13 },
+    cuda13: { major: 13, minor: 5, version: '13.5', binDir: 'C:\\CUDA\\v13.5\\bin' },
+  }));
+  assert.equal(preTuringStore.badgeText, 'CPU Only');
+  assert.equal(preTuringStore.features.find((f) => f.id === 'recordingAndCpu').ready, true);
+  assert.equal(preTuringStore.features.find((f) => f.id === 'parakeetGpu').statusText, 'Turing+ GPU needed');
+  assert.equal(preTuringStore.features.find((f) => f.id === 'speakrs').statusText, 'Turing+ GPU needed');
+  assert.equal(preTuringStore.features.find((f) => f.id === 'llamaCpp').statusText, 'Turing+ GPU needed');
+  assert.equal(preTuringStore.guidance.visible, true);
+  assert.match(preTuringStore.guidance.title, /not supported by CUDA 13/i);
+  assert.match(preTuringStore.guidance.body, /Parakeet ONNX CPU \(int8\)/i);
+
+  const preTuringDirectWin = buildBackendGpuGuidance({
+    backend: 'parakeet',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, gpuName: 'GeForce GTX 1080', computeCapability: '6.1' },
+  });
+  assert.equal(preTuringDirectWin.action, 'cpu_only');
+  assert.match(preTuringDirectWin.message, /CPU \(Parakeet ONNX int8\)/i);
+
+  const preTuringLinux = buildBackendGpuGuidance({
+    backend: 'summary',
+    platform: 'linux',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, gpuName: 'GeForce GTX 1080', computeCapability: '6.1' },
+  });
+  assert.equal(preTuringLinux.action, 'cpu_only');
+  assert.match(preTuringLinux.message, /CPU \(Parakeet ONNX int8\)/i);
+  assert.match(preTuringLinux.message, /Speaker ID and Summaries & Chat require a Turing or newer NVIDIA GPU/i);
+
+  // Store unverified flat cuDNN 9 (cudaMajor: null) is NOT treated as CUDA 13 ready
+  const flatNullVm = buildStoreGpuStatusViewModel(makeSystemCuda({
+    llamaCudaMajor: 13,
+    driver: { available: true, gpuName: 'RTX 4070', driverVersion: '585.10', maxCudaMajor: 13 },
+    cuda13: { major: 13, minor: 5, version: '13.5', binDir: 'C:\\CUDA\\v13.5\\bin' },
+    cudnn9: { found: true, version: '9', binDir: 'C:\\flat\\bin', cudaMajor: null, installations: [{ version: '9', binDir: 'C:\\flat\\bin', cudaMajor: null }] },
+  }));
+  assert.equal(flatNullVm.components.find((item) => item.id === 'cudnn9').tone, 'warning');
+  assert.equal(flatNullVm.features.find((item) => item.id === 'parakeetGpu').ready, false);
+});

@@ -4,6 +4,8 @@
 set -euo pipefail
 
 APP_PATH="${1:-dist/mac-arm64/AvaNevis.app}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 if [[ ! -d "$APP_PATH" ]]; then
   echo "ERROR: Packaged app not found: $APP_PATH" >&2
@@ -145,6 +147,13 @@ trap 'rm -rf "$SMOKE_DIR"' EXIT
 "$FFMPEG_PATH" -hide_banner -loglevel error \
   -i "$SMOKE_DIR/smoke.wav" -c:a libopus -b:a 128k -ar 48000 -y "$SMOKE_DIR/smoke.opus"
 test -s "$SMOKE_DIR/smoke.opus"
+
+# H-8: Verify bundled Parakeet base runtime layout, no symlinks, and lockfile
+# digests (allowing codesigned Mach-O files while full-hashing non-Mach-O files).
+node "$REPO_ROOT/scripts/verify-parakeet-base-runtime.js" \
+  --platform darwin \
+  --arch arm64 \
+  --resources "$APP_PATH/Contents/Resources"
 
 # Smoke execution must not mutate sealed resources (notably Python bytecode).
 codesign --verify --deep --strict --verbose=2 "$APP_PATH"

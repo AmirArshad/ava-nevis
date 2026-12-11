@@ -1529,13 +1529,41 @@ function getLinuxSpeakrsUnavailableReason({ arch, gpuStatus } = {}) {
   return `Speaker identification on Linux requires an NVIDIA GPU and driver. ${detail} CPU mode is not supported.`;
 }
 
+function isStoreDistributionOption(options) {
+  if (!options || typeof options !== 'object') {
+    return false;
+  }
+  if (options.isStoreBuild === true) {
+    return true;
+  }
+  const dist = typeof options.distributionMode === 'function'
+    ? options.distributionMode()
+    : options.distributionMode;
+  return Boolean(
+    dist
+    && typeof dist === 'object'
+    && (dist.isStoreBuild === true || dist.distributionMode === 'store' || dist.allowsRuntimeCodeDownload === false),
+  );
+}
+
 function getDiarizationAvailability(platform, arch, options = {}) {
   if (platform === 'win32' && arch === 'x64') {
     const cudaStatus = options && options.cudaStatus;
-    if (cudaStatus && cudaStatus.windowsCudaMode === 'system') {
-      const speakrsBackend = cudaStatus.systemCuda && cudaStatus.systemCuda.backends
-        ? cudaStatus.systemCuda.backends.speakrs
-        : null;
+    const isStore = isStoreDistributionOption(options);
+    if (isStore || (cudaStatus && cudaStatus.windowsCudaMode === 'system')) {
+      // Cold-cache fail-closed preflight (H-8): before the first Windows Store
+      // system CUDA scan resolves (or after a failed scan clears the cache),
+      // never bypass Store readiness.
+      if (!cudaStatus || !cudaStatus.systemCuda || !cudaStatus.systemCuda.backends) {
+        return {
+          supported: false,
+          reason: 'NVIDIA GPU and driver readiness have not been verified yet. Select Re-check in Settings > GPU Acceleration.',
+          acceleration: 'unsupported',
+          runtimeDevice: null,
+          automaticAfterTranscription: false,
+        };
+      }
+      const speakrsBackend = cudaStatus.systemCuda.backends.speakrs || null;
       if (!speakrsBackend || speakrsBackend.ready !== true) {
         return {
           supported: false,
@@ -1630,10 +1658,20 @@ function getLinuxSummaryUnavailableReason({ arch, cudaStatus, summaryCudaStatus,
 function getSummaryAvailability(platform, arch, options = {}) {
   if (platform === 'win32' && arch === 'x64') {
     const cudaStatus = options && options.cudaStatus;
-    if (cudaStatus && cudaStatus.windowsCudaMode === 'system') {
-      const llamaBackend = cudaStatus.systemCuda && cudaStatus.systemCuda.backends
-        ? cudaStatus.systemCuda.backends.llamaCpp
-        : null;
+    const isStore = isStoreDistributionOption(options);
+    if (isStore || (cudaStatus && cudaStatus.windowsCudaMode === 'system')) {
+      // Cold-cache fail-closed preflight (H-8): before the first Windows Store
+      // system CUDA scan resolves (or after a failed scan clears the cache),
+      // never bypass Store readiness.
+      if (!cudaStatus || !cudaStatus.systemCuda || !cudaStatus.systemCuda.backends) {
+        return {
+          supported: false,
+          reason: 'NVIDIA GPU and CUDA 13 Toolkit readiness have not been verified yet. Select Re-check in Settings > GPU Acceleration.',
+          runtime: 'unsupported',
+          userTriggeredOnly: true,
+        };
+      }
+      const llamaBackend = cudaStatus.systemCuda.backends.llamaCpp || null;
       if (!llamaBackend || llamaBackend.ready !== true) {
         return {
           supported: false,
@@ -1747,11 +1785,12 @@ function buildAiAddonStatus({
   catalog = AI_MODEL_CATALOG,
   cudaStatus = null,
   summaryCudaStatus = null,
+  distributionMode = null,
 } = {}) {
   const paths = getAiAddonPaths(userDataDir);
   const normalizedManifest = normalizeAiAddonManifest(manifest, catalog);
-  const diarizationAvailability = getDiarizationAvailability(platform, arch, { cudaStatus, summaryCudaStatus });
-  const summaryAvailability = getSummaryAvailability(platform, arch, { cudaStatus, summaryCudaStatus });
+  const diarizationAvailability = getDiarizationAvailability(platform, arch, { cudaStatus, summaryCudaStatus, distributionMode });
+  const summaryAvailability = getSummaryAvailability(platform, arch, { cudaStatus, summaryCudaStatus, distributionMode });
   const diarizationState = normalizedManifest.features.diarization;
 
   return {

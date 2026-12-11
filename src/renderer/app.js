@@ -9690,32 +9690,45 @@ async function checkGPUStatus() {
       gpuActions.style.display = 'none';
 
     } else if (platform === 'win32') {
-      // Direct Windows: AvaNevis no longer installs a separate CUDA runtime.
-      // Speaker ID and Summaries & Chat use the NVIDIA driver; Parakeet GPU has
-      // its own setup in Settings > Transcription.
+      // Direct Windows (Decision C1, H-8): system CUDA 13 detection runs in
+      // direct builds too. Verified system CUDA 13 is reported when present;
+      // otherwise Parakeet GPU and Summaries & Chat offer explicit in-app
+      // downloads of their pinned CUDA 13 runtimes.
       const gpuInfo = await window.electronAPI.checkGPU();
       ctaState.gpuInfo = gpuInfo;
       const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
-      gpuDescription.textContent = 'Speaker ID and Summaries & Chat use your NVIDIA driver directly. Parakeet GPU transcription has its own setup in Settings > Transcription.';
+      const systemCuda = (gpuInfo && gpuInfo.systemCuda) || null;
+      const directGuidance = typeof buildDirectGpuSettingsGuidance === 'function'
+        ? buildDirectGpuSettingsGuidance({ platform, arch: homePromptContext.arch || 'x64', gpuInfo, systemCuda })
+        : null;
+      gpuDescription.textContent = (directGuidance && directGuidance.description)
+        || 'Speaker ID and Summaries & Chat use your NVIDIA driver directly. Parakeet GPU transcription has its own setup in Settings > Transcription.';
       gpuLabel1.textContent = 'GPU Detected:';
       gpuValue1.textContent = hasGpu ? (gpuInfo.gpuName || 'NVIDIA GPU') : 'No NVIDIA GPU detected';
       gpuValue1.className = hasGpu ? 'info-value success' : 'info-value warning';
       gpuLabel2.textContent = 'Acceleration:';
-      gpuValue2.textContent = hasGpu ? 'NVIDIA driver' : 'CPU only';
+      const hasSystemCuda13 = Boolean(systemCuda && systemCuda.cuda13);
+      gpuValue2.textContent = hasGpu
+        ? (hasSystemCuda13 ? `NVIDIA driver · System CUDA ${systemCuda.cuda13.version}` : 'NVIDIA driver')
+        : 'CPU only';
       gpuValue2.className = 'info-value';
       gpuLabel3.textContent = 'GPU setup:';
-      gpuValue3.textContent = 'Nothing to install here';
+      gpuValue3.textContent = hasSystemCuda13
+        ? 'System CUDA 13 detected'
+        : 'Download pinned CUDA 13 in app when setting up GPU features';
       gpuValue3.className = 'info-value';
       if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics:';
       if (gpuValue4) {
-        gpuValue4.textContent = hasGpu
-          ? 'Uses the installed NVIDIA driver.'
-          : 'Speaker ID and Summaries & Chat need an NVIDIA GPU and driver.';
+        gpuValue4.textContent = (directGuidance && directGuidance.guidanceBody)
+          || (hasGpu
+            ? 'Uses the installed NVIDIA driver.'
+            : 'Speaker ID and Summaries & Chat need an NVIDIA GPU and driver.');
         gpuValue4.className = 'info-value';
       }
       if (gpuRow4) gpuRow4.style.display = 'flex';
-      statusBadge.textContent = hasGpu ? 'Driver Detected' : 'CPU Only';
-      statusBadge.classList.add(hasGpu ? 'enabled' : 'disabled');
+      const badgeLabel = (directGuidance && directGuidance.statusLabel) || (hasGpu ? 'Driver Detected' : 'CPU Only');
+      statusBadge.textContent = badgeLabel;
+      statusBadge.classList.add(hasGpu && badgeLabel !== 'CPU Only' && badgeLabel !== 'Driver Update Needed' ? 'enabled' : 'disabled');
       gpuActions.style.display = 'none';
       installBtn.disabled = true;
     } else if (platform === 'linux') {
@@ -9804,6 +9817,7 @@ async function checkGPUStatus() {
         arch,
         gpuInfo: ctaState.gpuInfo,
         cudaInfo: ctaState.cudaInfo,
+        systemCuda: (ctaState.gpuInfo && ctaState.gpuInfo.systemCuda) || null,
         isStoreBuild: Boolean(ctaState.distributionMode && ctaState.distributionMode.isStoreBuild),
       });
     }
@@ -12780,7 +12794,7 @@ function renderInlineGpuGuidanceBox(container, guidance) {
   container.hidden = false;
 }
 
-function renderDirectGpuSettingsGuidance({ platform, arch, gpuInfo, cudaInfo, isStoreBuild = false } = {}) {
+function renderDirectGpuSettingsGuidance({ platform, arch, gpuInfo, cudaInfo, systemCuda = null, isStoreBuild = false } = {}) {
   const container = document.getElementById('direct-gpu-guidance');
   const titleEl = document.getElementById('direct-gpu-guidance-title');
   const bodyEl = document.getElementById('direct-gpu-guidance-body');
@@ -12790,7 +12804,7 @@ function renderDirectGpuSettingsGuidance({ platform, arch, gpuInfo, cudaInfo, is
     container.hidden = true;
     return;
   }
-  const guidance = buildDirectGpuSettingsGuidance({ platform, arch, gpuInfo, cudaInfo });
+  const guidance = buildDirectGpuSettingsGuidance({ platform, arch, gpuInfo, cudaInfo, systemCuda });
   const hasLinks = Boolean(guidance && Array.isArray(guidance.links) && guidance.links.length > 0);
   if (!guidance || (!guidance.guidanceTitle && !hasLinks)) {
     container.hidden = true;

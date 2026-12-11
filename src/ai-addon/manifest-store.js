@@ -2233,35 +2233,19 @@ function buildSummaryRuntimeEnv({
 } = {}) {
   const isStore = isStoreSummaryDistribution(distributionMode);
   if (platform === 'win32') {
-    if (!isStore) {
-      return {};
-    }
-    const candidates = Array.isArray(windowsSystemCudaDirs) ? windowsSystemCudaDirs : [];
-    const verifiedDirs = [];
-    const seen = new Set();
-    for (const candidate of candidates) {
-      const check = verifyRegularNonSymlinkDirectory(candidate, {
-        fsModule,
-        pathModule: path,
-      });
-      if (!check.ok) {
-        continue;
-      }
-      const key = check.path.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        verifiedDirs.push(check.path);
-      }
-    }
-    if (verifiedDirs.length === 0) {
-      throw new Error('Summaries & Chat requires a compatible NVIDIA GPU and the CUDA 13 Toolkit in Microsoft Store builds.');
-    }
     let systemRoot = '';
+    const scrubbedCudaEnv = {
+      CUDA_PATH: undefined,
+      CUDNN_PATH: undefined,
+      HIP_PATH: undefined,
+    };
     if (baseEnv && typeof baseEnv === 'object') {
       for (const [envKey, envValue] of Object.entries(baseEnv)) {
         if (envKey.toLowerCase() === 'systemroot' && typeof envValue === 'string' && envValue.trim()) {
           systemRoot = envValue.trim();
-          break;
+        }
+        if (/^CUDA_PATH(?:_V\d+_\d+)?$/i.test(envKey) || /^CUDNN_PATH$/i.test(envKey)) {
+          scrubbedCudaEnv[envKey] = undefined;
         }
       }
     }
@@ -2270,8 +2254,86 @@ function buildSummaryRuntimeEnv({
     }
     const joinWin = path.win32 && /^[A-Za-z]:[\\/]/.test(systemRoot) ? path.win32.join : path.join;
     const system32 = joinWin(systemRoot, 'System32');
+
+    const verifyDirs = (candidates) => {
+      const verified = [];
+      const seen = new Set();
+      for (const candidate of Array.isArray(candidates) ? candidates : []) {
+        const check = verifyRegularNonSymlinkDirectory(candidate, {
+          fsModule,
+          pathModule: path,
+        });
+        if (!check.ok) {
+          continue;
+        }
+        const key = check.path.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          verified.push(check.path);
+        }
+      }
+      return verified;
+    };
+
+    if (isStore) {
+      const verifiedDirs = verifyDirs(windowsSystemCudaDirs);
+      if (verifiedDirs.length === 0) {
+        throw new Error('Summaries & Chat requires a compatible NVIDIA GPU and the CUDA 13 Toolkit in Microsoft Store builds.');
+      }
+      return {
+        ...scrubbedCudaEnv,
+        PATH: `${verifiedDirs.join(';')};${system32}`,
+      };
+    }
+
+    // Direct-mode Windows llama.cpp DLL search lockdown (H-8):
+    // One child process loads CUDA DLLs from one source only — never inherit
+    // ambient PATH or mix system CUDA DLLs into a managed CUDA 13.5 process.
+    const selectedRuntimeArtifact = runtimeArtifact
+      || (artifact ? getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, artifact.modelId) : null);
+    const runtimeTarget = selectedRuntimeArtifact?.id && artifact
+      ? { ...artifact, runtimeArtifactId: selectedRuntimeArtifact.id }
+      : artifact;
+    const resolvedManagedRuntimeDir = runtimeDirOverride
+      || (userDataDir && runtimeTarget ? getSummaryRuntimeDir(userDataDir, runtimeTarget, fsModule, catalog) : null);
+
+    const managedCandidates = [];
+    if (resolvedManagedRuntimeDir) {
+      const extractDir = path.join(resolvedManagedRuntimeDir, 'extract');
+      const extractCheck = verifyRegularNonSymlinkDirectory(extractDir, { fsModule, pathModule: path });
+      if (extractCheck.ok) {
+        managedCandidates.push(extractCheck.path);
+      } else {
+        const rootCheck = verifyRegularNonSymlinkDirectory(resolvedManagedRuntimeDir, { fsModule, pathModule: path });
+        if (rootCheck.ok) {
+          managedCandidates.push(rootCheck.path);
+        }
+      }
+    }
+
+    if (managedCandidates.length > 0) {
+      // Managed runtime takes exclusive precedence: never mix windowsSystemCudaDirs.
+      return {
+        ...scrubbedCudaEnv,
+        PATH: `${managedCandidates.join(';')};${system32}`,
+      };
+    }
+
+    // No managed runtime directory present; if verified system CUDA 13 dirs were
+    // explicitly selected, lock PATH to those dirs + System32 only.
+    const verifiedSystemDirs = verifyDirs(windowsSystemCudaDirs);
+    if (verifiedSystemDirs.length > 0) {
+      return {
+        ...scrubbedCudaEnv,
+        PATH: `${verifiedSystemDirs.join(';')};${system32}`,
+      };
+    }
+
+    // Even without a runtime dir, lock PATH to System32 so ambient CUDA DLLs
+    // on PATH cannot leak into child processes.
     return {
-      PATH: `${verifiedDirs.join(';')};${system32}`,
+      ...scrubbedCudaEnv,
+      PATH: system32,
     };
   }
   if (platform !== 'linux') {
@@ -2669,6 +2731,7 @@ async function checkAiAddonSetupStatus({
     catalog,
     cudaStatus,
     summaryCudaStatus,
+    distributionMode,
   });
   const requestedSummary = summaryModelId || manifest.summaryLibrary.defaultModelId;
   if (requestedSummary) {
@@ -2754,7 +2817,7 @@ async function checkAiAddonSetupStatus({
     // A legacy CUDA 12 install keeps the managed CUDA 12 admission it had.
     status.features.summary = {
       ...status.features.summary,
-      availability: getSummaryAvailability(platform, arch, { cudaStatus, summaryCudaStatus, runtimeCudaMajor: 12 }),
+      availability: getSummaryAvailability(platform, arch, { cudaStatus, summaryCudaStatus, runtimeCudaMajor: 12, distributionMode }),
     };
   }
   const summary = deriveSummaryStatus(status.features.summary, summaryCache, summaryRuntimeCache);
@@ -2844,6 +2907,7 @@ async function checkAiAddonSetupStatus({
         cudaStatus,
         summaryCudaStatus,
         runtimeCudaMajor: runtime.valid ? getSummaryRuntimeCudaMajor(runtime.runtimeArtifact) : 13,
+        distributionMode,
       });
     }
     const derived = deriveSummaryStatus(entry, cache, runtime);

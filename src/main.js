@@ -1995,23 +1995,25 @@ app.whenReady().then(async () => {
   // macOS Screen Recording checks can trigger OS prompts, so they run only as
   // part of recording preflight when the user explicitly starts recording.
 
-  // Passive Windows Store system CUDA + cuDNN detection once on startup (never blocks launch).
+  // Passive Windows system CUDA 13 + cuDNN 9 detection once on startup in both
+  // Direct and Store builds (Decision C1, H-8; never blocks launch).
   if (
-    distributionMode.isStoreBuild
-    && process.platform === 'win32'
+    process.platform === 'win32'
     && gpuRuntimeService
     && typeof gpuRuntimeService.getSystemCudaStatus === 'function'
   ) {
     void gpuRuntimeService.getSystemCudaStatus().then((systemCuda) => {
-      console.log('Windows Store system CUDA startup check:', JSON.stringify({
+      console.log('Windows system CUDA startup check:', JSON.stringify({
+        distributionMode: distributionMode.distributionMode,
         overallStatus: systemCuda.overallStatus,
         driverAvailable: Boolean(systemCuda.driver && systemCuda.driver.available),
+        computeCapability: (systemCuda.driver && systemCuda.driver.computeCapability) || null,
         cuda12: systemCuda.cuda12 ? systemCuda.cuda12.version : null,
         cuda13: systemCuda.cuda13 ? systemCuda.cuda13.version : null,
         cudnn9: Boolean(systemCuda.cudnn9 && systemCuda.cudnn9.found),
       }));
     }).catch((error) => {
-      console.warn('Windows Store system CUDA startup check failed:', error?.message || error);
+      console.warn('Windows system CUDA startup check failed:', error?.message || error);
     });
   }
 

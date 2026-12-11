@@ -122,7 +122,7 @@
     return Boolean(cudaInfo && cudaInfo.installed === true);
   }
 
-  function buildDirectGpuSettingsGuidance({ platform = '', arch = '', gpuInfo = null, cudaInfo = null } = {}) {
+  function buildDirectGpuSettingsGuidance({ platform = '', arch = '', gpuInfo = null, cudaInfo = null, systemCuda = null } = {}) {
     const urls = getNvidiaUrls();
     const driverLink = { label: 'Download NVIDIA Drivers', url: urls.nvidiaDrivers };
 
@@ -150,6 +150,15 @@
       const gpuName = (gpuInfo && typeof gpuInfo.gpuName === 'string' && gpuInfo.gpuName.trim())
         ? gpuInfo.gpuName.trim()
         : 'NVIDIA GPU';
+      const effectiveSystemCuda = systemCuda || (gpuInfo && gpuInfo.systemCuda) || null;
+      const detectedDriver = effectiveSystemCuda && effectiveSystemCuda.driver ? effectiveSystemCuda.driver : null;
+      const computeCap = (gpuInfo && gpuInfo.computeCapability) || (detectedDriver && detectedDriver.computeCapability) || null;
+      const isUnsupportedGpu = hasGpu && computeCap != null && computeCap !== '' && Number(computeCap) < 7.5;
+      const sysBackends = effectiveSystemCuda && effectiveSystemCuda.backends ? effectiveSystemCuda.backends : {};
+      const driverTooOld = hasGpu && (
+        (sysBackends.llamaCpp && sysBackends.llamaCpp.status === 'driver_too_old')
+        || (sysBackends.parakeetGpu && sysBackends.parakeetGpu.status === 'driver_too_old')
+      );
 
       if (!hasGpu) {
         return {
@@ -158,6 +167,39 @@
           guidanceTitle: 'NVIDIA GPU and driver required for GPU features',
           guidanceBody: 'Install or update your NVIDIA driver to enable Speaker ID (driver-only, no CUDA Toolkit required) and Summaries & Chat. Parakeet GPU transcription has its own setup in Settings > Transcription.',
           links: [driverLink],
+        };
+      }
+
+      if (isUnsupportedGpu) {
+        return {
+          description: `${gpuName} is older than Turing (compute capability ${computeCap}, requires 7.5+). Recording and Parakeet ONNX CPU (int8) transcription work normally.`,
+          statusLabel: 'CPU Only',
+          guidanceTitle: 'GPU not supported by CUDA 13',
+          guidanceBody: `${gpuName} is not supported by CUDA 13. Transcription runs on CPU (Parakeet ONNX int8). GPU transcription, Speaker ID, and Summaries & Chat require a Turing or newer NVIDIA GPU.`,
+          links: [],
+        };
+      }
+
+      if (driverTooOld) {
+        return {
+          description: `${gpuName} detected, but the NVIDIA driver is too old for CUDA 13.`,
+          statusLabel: 'Driver Update Needed',
+          guidanceTitle: 'Update your NVIDIA driver',
+          guidanceBody: (sysBackends.parakeetGpu && sysBackends.parakeetGpu.guidance)
+            || (sysBackends.llamaCpp && sysBackends.llamaCpp.guidance)
+            || 'Update your NVIDIA driver to 580.00 or newer for CUDA 13 features.',
+          links: [driverLink],
+        };
+      }
+
+      if (effectiveSystemCuda && effectiveSystemCuda.cuda13) {
+        const hasCudnn13 = Boolean(sysBackends.parakeetGpu && sysBackends.parakeetGpu.ready);
+        return {
+          description: `${gpuName} detected with system CUDA ${effectiveSystemCuda.cuda13.version} Toolkit${hasCudnn13 ? ' and cuDNN 9' : ''}. Speaker ID and Summaries & Chat use your NVIDIA driver directly. Parakeet GPU transcription has its own setup in Settings > Transcription.`,
+          statusLabel: 'CUDA 13 Ready',
+          guidanceTitle: '',
+          guidanceBody: '',
+          links: [],
         };
       }
 
@@ -176,6 +218,8 @@
         ? gpuInfo.gpuName.trim()
         : 'NVIDIA GPU';
       const legacyRuntime = hasLinuxManagedCudaRuntime(cudaInfo);
+      const computeCap = (gpuInfo && gpuInfo.computeCapability) || null;
+      const isUnsupportedGpu = hasGpu && computeCap != null && computeCap !== '' && Number(computeCap) < 7.5;
 
       if (!hasGpu) {
         const unsupported = getUnsupportedGpuSettingsCopy('linux');
@@ -185,6 +229,16 @@
           guidanceTitle: 'NVIDIA GPU and driver required for GPU features',
           guidanceBody: 'Parakeet ONNX CPU (int8) transcription works without a GPU. Speaker ID (CUDA-only, Turing or newer) and Summaries & Chat require an NVIDIA GPU and driver. AvaNevis does not install a CUDA runtime on Linux.',
           links: [driverLink],
+        };
+      }
+
+      if (isUnsupportedGpu) {
+        return {
+          description: `${gpuName} is older than Turing (compute capability ${computeCap}, requires 7.5+). Transcription runs on CPU (Parakeet ONNX int8).`,
+          statusLabel: 'CPU transcription',
+          guidanceTitle: 'GPU not supported by CUDA 13',
+          guidanceBody: `${gpuName} is not supported by CUDA 13. Transcription runs on CPU (Parakeet ONNX int8). On Linux, Speaker ID and Summaries & Chat require a Turing or newer NVIDIA GPU (no CPU fallback).`,
+          links: [],
         };
       }
 

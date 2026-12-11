@@ -439,6 +439,7 @@ function createAiAddonIpc(deps) {
     const availability = getSummaryAvailability(process.platform, process.arch, {
       cudaStatus,
       summaryCudaStatus,
+      distributionMode,
       ...(runtimeCudaMajor ? { runtimeCudaMajor } : {}),
     });
     const fit = getSummaryModelFit({
@@ -596,8 +597,12 @@ function createAiAddonIpc(deps) {
             if (!availability.supported) throw new Error(availability.reason);
           } else if (process.platform === 'win32' && typeof getCachedCudaStatus === 'function') {
             const cudaStatus = getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus();
-            if (cudaStatus && cudaStatus.windowsCudaMode === 'system') {
-              const availability = getDiarizationAvailability(process.platform, process.arch, { cudaStatus });
+            const isStore = Boolean(
+              distributionMode
+              && (distributionMode.isStoreBuild === true || distributionMode.distributionMode === 'store' || distributionMode.allowsRuntimeCodeDownload === false),
+            );
+            if (isStore || (cudaStatus && cudaStatus.windowsCudaMode === 'system')) {
+              const availability = getDiarizationAvailability(process.platform, process.arch, { cudaStatus, distributionMode });
               if (!availability.supported) throw new Error(availability.reason);
             }
           }
@@ -720,9 +725,14 @@ function createAiAddonIpc(deps) {
         const summaryAvailability = getSummaryAvailability(platform, process.arch, {
           cudaStatus: effectiveCudaStatus,
           summaryCudaStatus: effectiveSummaryCudaStatus,
+          distributionMode,
           runtimeCudaMajor: getSummaryRuntimeCudaMajor(runtimeArtifact),
         });
-        if (effectiveCudaStatus && effectiveCudaStatus.windowsCudaMode === 'system' && !summaryAvailability.supported) {
+        const isStoreSummary = Boolean(
+          distributionMode
+          && (distributionMode.isStoreBuild === true || distributionMode.distributionMode === 'store' || distributionMode.allowsRuntimeCodeDownload === false),
+        );
+        if ((isStoreSummary || (effectiveCudaStatus && effectiveCudaStatus.windowsCudaMode === 'system')) && !summaryAvailability.supported) {
           throw new Error(summaryAvailability.reason || 'Summaries & Chat is not supported on this system.');
         }
         const fit = getSummaryModelFit({

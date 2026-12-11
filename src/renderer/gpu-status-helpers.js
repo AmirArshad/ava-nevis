@@ -61,13 +61,16 @@
     return 'Not detected';
   }
 
-  // Parakeet GPU on Store builds (H-5): system CUDA 13 Toolkit + cuDNN 9 for CUDA 13.
+  // Parakeet GPU on Store builds (H-5/H-8): system CUDA 13 Toolkit + verified cuDNN 9 for CUDA 13.
   function mapParakeetGpuFeatureStatus(backend, { hasDriver, fallbackLabel }) {
     if (backend && backend.ready) {
       return { statusText: 'Ready (CUDA 13 + cuDNN 9)', tone: 'success' };
     }
     const status = backend && backend.status ? backend.status : '';
     const code = backend && backend.code ? backend.code : '';
+    if (status === 'unsupported_gpu') {
+      return { statusText: 'Turing+ GPU needed', tone: 'muted' };
+    }
     if (!hasDriver || status === 'unavailable') {
       return { statusText: fallbackLabel, tone: 'muted' };
     }
@@ -102,6 +105,9 @@
       : STORE_NVIDIA_URLS;
     const hasDriver = Boolean(driver.available);
     const overallStatus = String(data.overallStatus || (hasDriver ? 'missing_components' : 'cpu_only'));
+    const unsupportedGpu = overallStatus === 'unsupported_gpu'
+      || (backends.parakeetGpu && backends.parakeetGpu.status === 'unsupported_gpu')
+      || (driver.computeCapability != null && driver.computeCapability !== '' && Number(driver.computeCapability) < 7.5);
 
     let badgeText = 'CPU Only';
     let badgeClass = '';
@@ -111,6 +117,9 @@
     } else if (overallStatus === 'ready') {
       badgeText = 'GPU Ready';
       badgeClass = 'enabled';
+    } else if (unsupportedGpu) {
+      badgeText = 'CPU Only';
+      badgeClass = 'disabled';
     } else if (overallStatus === 'partial') {
       badgeText = 'Partial GPU';
       badgeClass = 'disabled';
@@ -143,9 +152,9 @@
     const hasCuda13Cudnn9 = Boolean(
       data.cudnn9
       && data.cudnn9.found
-      && (cudnnInstallations.some((item) => item && (item.cudaMajor === 13 || item.cudaMajor === null))
-        || data.cudnn9.cudaMajor === 13
-        || data.cudnn9.cudaMajor === null),
+      && (cudnnInstallations.length > 0
+        ? cudnnInstallations.some((item) => item && item.cudaMajor === 13)
+        : data.cudnn9.cudaMajor === 13),
     );
 
     const components = [
@@ -195,10 +204,12 @@
         ready: speakrsReady,
         statusText: speakrsReady
           ? 'Ready'
-          : (backends.speakrs && backends.speakrs.status === 'driver_too_old'
-            ? 'Driver update needed'
-            : 'NVIDIA GPU needed'),
-        tone: speakrsReady ? 'success' : (hasDriver ? 'warning' : 'muted'),
+          : (backends.speakrs && backends.speakrs.status === 'unsupported_gpu'
+            ? 'Turing+ GPU needed'
+            : (backends.speakrs && backends.speakrs.status === 'driver_too_old'
+              ? 'Driver update needed'
+              : 'NVIDIA GPU needed')),
+        tone: speakrsReady ? 'success' : (hasDriver && !unsupportedGpu ? 'warning' : 'muted'),
         detail: (backends.speakrs && backends.speakrs.reason)
           || 'Requires an NVIDIA GPU and driver.',
       },
@@ -207,13 +218,15 @@
         label: 'Summaries & Chat',
         ready: llamaReady,
         statusText: llamaReady
-          ? `Ready (CUDA ${backends.llamaCpp.cudaMajor || 12})`
-          : (backends.llamaCpp?.status === 'driver_too_old'
-            ? 'Driver update needed'
-            : backends.llamaCpp?.code === 'MISSING_CUDA_TOOLKIT'
-              ? `CUDA ${backends.llamaCpp.cudaMajor} needed`
-              : (hasDriver ? 'Runtime unavailable' : 'NVIDIA GPU needed')),
-        tone: llamaReady ? 'success' : (hasDriver ? 'warning' : 'muted'),
+          ? `Ready (CUDA ${backends.llamaCpp.cudaMajor || 13})`
+          : (backends.llamaCpp?.status === 'unsupported_gpu'
+            ? 'Turing+ GPU needed'
+            : (backends.llamaCpp?.status === 'driver_too_old'
+              ? 'Driver update needed'
+              : backends.llamaCpp?.code === 'MISSING_CUDA_TOOLKIT'
+                ? `CUDA ${backends.llamaCpp.cudaMajor} needed`
+                : (hasDriver ? 'Runtime unavailable' : 'NVIDIA GPU needed'))),
+        tone: llamaReady ? 'success' : (hasDriver && !unsupportedGpu ? 'warning' : 'muted'),
         detail: (backends.llamaCpp && backends.llamaCpp.reason)
           || 'Requires an NVIDIA GPU and CUDA Toolkit.',
       },
@@ -270,6 +283,14 @@
           links: [
             { label: 'Download NVIDIA Drivers', url: urls.nvidiaDrivers || STORE_NVIDIA_URLS.nvidiaDrivers },
           ],
+        };
+      } else if (unsupportedGpu) {
+        const gpuLabel = driver.gpuName || 'This NVIDIA GPU';
+        guidance = {
+          visible: true,
+          title: 'GPU not supported by CUDA 13 (running on CPU)',
+          body: `${gpuLabel} is older than Turing (compute capability below 7.5). Recording and Parakeet ONNX CPU (int8) transcription work normally. Speaker ID, Summaries & Chat, and GPU transcription require a Turing or newer NVIDIA GPU.`,
+          links: [],
         };
       } else if (driverTooOld) {
         guidance = {
@@ -430,9 +451,9 @@
       const hasCuda12 = Boolean(data.cuda12);
       const cudnnInstallations = data.cudnn9 && Array.isArray(data.cudnn9.installations) ? data.cudnn9.installations : [];
       const hasCuda13Cudnn9 = Boolean(data.cudnn9 && data.cudnn9.found && (
-        cudnnInstallations.some((item) => item && (item.cudaMajor === 13 || item.cudaMajor === null))
-        || data.cudnn9.cudaMajor === 13
-        || data.cudnn9.cudaMajor === null
+        cudnnInstallations.length > 0
+          ? cudnnInstallations.some((item) => item && item.cudaMajor === 13)
+          : data.cudnn9.cudaMajor === 13
       ));
       const entryMap = {
         parakeet: backends.parakeetGpu,
@@ -440,6 +461,21 @@
         summary: backends.llamaCpp,
       };
       const entry = entryMap[normalizedBackend] || null;
+      const isUnsupportedGpu = Boolean(
+        (entry && entry.status === 'unsupported_gpu')
+        || (driver.computeCapability != null && driver.computeCapability !== '' && Number(driver.computeCapability) < 7.5),
+      );
+
+      if (isUnsupportedGpu) {
+        const gpuLabel = driver.gpuName || 'This NVIDIA GPU';
+        return {
+          title: 'GPU not supported by CUDA 13',
+          message: `${gpuLabel} is older than Turing (compute capability below 7.5). Transcription runs on CPU (Parakeet ONNX int8). GPU features require a Turing or newer NVIDIA GPU.`,
+          missingComponent: 'Turing or newer NVIDIA GPU',
+          action: 'cpu_only',
+          links: [],
+        };
+      }
 
       if (!hasDriver || (entry && entry.status === 'unavailable')) {
         const messages = {
@@ -546,23 +582,59 @@
 
     if (platform === 'win32') {
       const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
-      const cudaInstalled = Boolean(cudaInfo && cudaInfo.installed === true);
+      const effectiveSystemCuda = systemCuda || (gpuInfo && gpuInfo.systemCuda) || null;
+      const detectedDriver = effectiveSystemCuda && effectiveSystemCuda.driver ? effectiveSystemCuda.driver : null;
+      const computeCap = (gpuInfo && gpuInfo.computeCapability) || (detectedDriver && detectedDriver.computeCapability) || null;
+      const isUnsupportedGpu = computeCap != null && computeCap !== '' && Number(computeCap) < 7.5;
+      const sysBackends = effectiveSystemCuda && effectiveSystemCuda.backends ? effectiveSystemCuda.backends : {};
+
+      if (hasGpu && isUnsupportedGpu) {
+        const gpuLabel = (gpuInfo && gpuInfo.gpuName) || (detectedDriver && detectedDriver.gpuName) || 'This NVIDIA GPU';
+        return {
+          title: 'GPU not supported by CUDA 13',
+          message: `${gpuLabel} is older than Turing (compute capability below 7.5). Transcription runs on CPU (Parakeet ONNX int8). GPU features require a Turing or newer NVIDIA GPU.`,
+          missingComponent: 'Turing or newer NVIDIA GPU',
+          action: 'cpu_only',
+          links: [],
+        };
+      }
 
       if (normalizedBackend === 'parakeet') {
-        // Direct builds: Parakeet GPU downloads its own pinned CUDA 13 runtime
-        // in Settings > Transcription; only the GPU and driver come from the PC.
+        // Direct builds (Decision C1): verified system CUDA 13 + cuDNN 9 is used
+        // when present; otherwise Parakeet GPU offers explicit in-app download
+        // in Settings > Transcription.
         if (!hasGpu) {
           return {
             title: 'NVIDIA driver required for Parakeet GPU',
             message: 'Parakeet GPU acceleration requires an NVIDIA GPU with a driver that supports CUDA 13. Parakeet ONNX CPU (int8) is available without a GPU.',
             missingComponent: 'NVIDIA driver',
+            action: 'cpu_only',
             links: [driverLink],
+          };
+        }
+        if (sysBackends.parakeetGpu && sysBackends.parakeetGpu.status === 'driver_too_old') {
+          return {
+            title: 'Update your NVIDIA driver',
+            message: sysBackends.parakeetGpu.guidance || 'Update your NVIDIA driver to 580.00 or newer for CUDA 13, then select Re-check.',
+            missingComponent: 'NVIDIA driver',
+            action: 'update_driver_and_recheck',
+            links: [driverLink],
+          };
+        }
+        if (sysBackends.parakeetGpu && sysBackends.parakeetGpu.ready) {
+          return {
+            title: 'System CUDA 13 and cuDNN 9 ready',
+            message: 'Verified system CUDA 13 Toolkit and cuDNN 9 detected for Parakeet GPU. Parakeet ONNX CPU (int8) is also available.',
+            missingComponent: null,
+            action: 'none',
+            links: [],
           };
         }
         return {
           title: 'NVIDIA GPU detected',
           message: 'Parakeet GPU setup in Settings > Transcription downloads its pinned CUDA 13 runtime. Parakeet ONNX CPU (int8) is also available.',
           missingComponent: null,
+          action: 'download_in_app',
           links: [],
         };
       }
@@ -604,6 +676,21 @@
 
     if (platform === 'linux') {
       const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
+      const computeCap = (gpuInfo && gpuInfo.computeCapability) || null;
+      const reasonText = String((availability && availability.reason) || '');
+      const isUnsupportedGpu = (computeCap != null && computeCap !== '' && Number(computeCap) < 7.5)
+        || /compute capability\s*7\.5|older than.*turing|older than speaker id supports/i.test(reasonText);
+
+      if (isUnsupportedGpu) {
+        const gpuLabel = (gpuInfo && gpuInfo.gpuName) || 'This NVIDIA GPU';
+        return {
+          title: 'GPU not supported by CUDA 13',
+          message: `${gpuLabel} is older than Turing (compute capability below 7.5). Transcription runs on CPU (Parakeet ONNX int8). On Linux, Speaker ID and Summaries & Chat require a Turing or newer NVIDIA GPU (no CPU fallback).`,
+          missingComponent: 'Turing or newer NVIDIA GPU',
+          action: 'cpu_only',
+          links: [],
+        };
+      }
 
       if (normalizedBackend === 'parakeet') {
         // Parakeet GPU has its own pinned CUDA 13 runtime.

@@ -71,12 +71,12 @@ const {
   verifyRegularNonSymlinkFile,
 } = require('../main-process/system-cuda-detector');
 
-function detectSystemCudaInWorker({ platform, env }) {
+function detectSystemCudaInWorker({ platform, env, isStoreBuild = true }) {
   const cudaEnv = Object.fromEntries(Object.entries(env).filter(([key]) =>
     /^(SystemRoot|ProgramFiles|CUDA_PATH(?:_V(?:12|13)_\d+)?|CUDNN_PATH)$/i.test(key)));
   return new Promise((resolve, reject) => {
     const worker = new Worker(join(__dirname, '../main-process/system-cuda-worker.js'), {
-      workerData: { platform, env: cudaEnv, resourcesPath: process.resourcesPath },
+      workerData: { platform, env: cudaEnv, resourcesPath: process.resourcesPath, isStoreBuild: Boolean(isStoreBuild) },
     });
     worker.once('message', resolve);
     worker.once('error', reject);
@@ -182,6 +182,12 @@ function createGpuRuntimeService(deps) {
     return getServicePlatform() === 'win32' && getDistributionCapabilities().isStoreBuild === true;
   }
 
+  // Decision C1 (H-8): system CUDA 13 detection runs in both Direct and Store
+  // builds on Windows x64.
+  function isWindowsSystemCudaEnabled() {
+    return getServicePlatform() === 'win32' && getServiceArch() === 'x64';
+  }
+
   function getRequiredStoreDllsForBackend(backendKey, backend) {
     if (backendKey === 'parakeetGpu') {
       return ['cublas64_13.dll', 'cublasLt64_13.dll', 'cudart64_13.dll', 'cudnn64_9.dll', 'cudnn_ops64_9.dll'];
@@ -232,6 +238,8 @@ function createGpuRuntimeService(deps) {
       fsModule: fs,
       pathModule: path,
       execFileSyncFn,
+      isStoreBuild: isWindowsStoreMode(),
+      ...(!isWindowsStoreMode() ? { llamaCudaMajor: 13 } : {}),
     })).then((detected) => {
       if (isWindowsStoreMode()) {
         updateCachedCudaStatus(buildStoreWindowsCheckCudaStatus(detected));
@@ -250,7 +258,7 @@ function createGpuRuntimeService(deps) {
   }
 
   async function getSystemCudaDllDirs(backendKey = 'parakeetGpu') {
-    if (!isWindowsStoreMode()) return [];
+    if (!isWindowsSystemCudaEnabled()) return [];
     const detected = await getSystemCudaStatus();
     const backend = detected?.backends?.[backendKey];
     if (!backend?.ready) return [];
@@ -318,7 +326,7 @@ function createGpuRuntimeService(deps) {
   }
 
   async function recheckSystemCuda() {
-    if (!isWindowsStoreMode()) {
+    if (!isWindowsSystemCudaEnabled()) {
       return {
         ...detectWindowsSystemCuda({
           platform: getServicePlatform() === 'win32' ? 'inactive' : getServicePlatform(),
@@ -776,13 +784,18 @@ function createGpuRuntimeService(deps) {
       }
     }
 
-    if (isWindowsStoreMode()) {
-      return getSystemCudaStatus().then(({ driver }) => ({
-        hasGPU: Boolean(driver?.available),
-        gpuName: driver?.gpuName || null,
-        driverVersion: driver?.driverVersion || null,
-        maxCudaVersion: driver?.maxCudaVersion || null,
-      }));
+    if (isWindowsSystemCudaEnabled()) {
+      return getSystemCudaStatus().then((systemCuda) => {
+        const driver = systemCuda && systemCuda.driver ? systemCuda.driver : null;
+        return {
+          hasGPU: Boolean(driver?.available),
+          gpuName: driver?.gpuName || null,
+          driverVersion: driver?.driverVersion || null,
+          computeCapability: driver?.computeCapability || null,
+          maxCudaVersion: driver?.maxCudaVersion || null,
+          systemCuda: systemCuda || null,
+        };
+      });
     }
 
     return new Promise((resolve) => {

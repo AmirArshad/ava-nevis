@@ -8,9 +8,9 @@ const { resolveLlamaServerBinary } = require('../main/history-qa-service');
 const { detectWindowsSystemCuda, verifyRegularNonSymlinkFile } = require('./system-cuda-detector');
 const { readStoreLlamaCudaMajor } = require('./store-llama-cuda');
 
-const { platform, env, resourcesPath } = workerData;
-let llamaCudaMajor = null;
-if (platform === 'win32') {
+const { platform, env, resourcesPath, isStoreBuild = true } = workerData;
+let llamaCudaMajor = isStoreBuild ? null : 13;
+if (platform === 'win32' && isStoreBuild) {
   const runtime = resolveLlamaServerBinary({
     runtimeDir: getBundledSummaryRuntimeDir(resourcesPath),
     platform,

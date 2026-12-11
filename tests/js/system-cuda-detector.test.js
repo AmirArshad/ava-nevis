@@ -366,15 +366,21 @@ test('Scenario 6: Missing Toolkit -> Toolkit + cuDNN installed -> recheck-system
   });
   assert.equal(summaryEnv.PATH, `${cuda12.binDir};C:\\Windows\\System32`);
 
-  // Direct-mode Windows summary env remains untouched ({})
+  // Direct-mode Windows summary env locks down PATH (H-8): single source per
+  // process, scrubbing ambient CUDA_PATH/CUDNN_PATH/HIP_PATH.
   const directSummaryEnv = buildSummaryRuntimeEnv({
     platform: 'win32',
     arch: 'x64',
     distributionMode: { distributionMode: 'direct', isStoreBuild: false, allowsRuntimeCodeDownload: true },
     windowsSystemCudaDirs: await service.getSystemCudaDllDirs('llamaCpp'),
     fsModule: fs,
+    baseEnv: { Path: 'C:\\Ambient\\Evil', CUDA_PATH: 'C:\\Ambient\\CUDA', SystemRoot: 'C:\\Windows' },
   });
-  assert.deepEqual(directSummaryEnv, {});
+  assert.equal(directSummaryEnv.PATH, `${cuda12.binDir};C:\\Windows\\System32`);
+  assert.equal(directSummaryEnv.CUDA_PATH, undefined);
+  assert.equal(directSummaryEnv.CUDNN_PATH, undefined);
+  assert.equal(directSummaryEnv.HIP_PATH, undefined);
+  assert.equal(directSummaryEnv.PATH.includes('Ambient'), false);
 
   const parakeetEnv = buildParakeetChildEnv({
     backendPath: root,
@@ -743,7 +749,8 @@ test('Review hardening: Store backend gates, System32-only PATH isolation, case-
   assert.equal(getDiarizationAvailability('win32', 'x64', { cudaStatus: { installed: false } }).supported, true);
   assert.equal(getSummaryAvailability('win32', 'x64', { cudaStatus: { installed: false } }).supported, true);
 
-  // Non-Store recheckSystemCuda is a no-op that does not invalidate direct caches or run subprocesses
+  // Direct Windows runs the system CUDA detector too (Decision C1, H-8) while
+  // preserving direct cachedCudaStatus; non-Windows remains inactive.
   let directSubprocessCalls = 0;
   const directService = createGpuRuntimeService({
     app: { getPath: () => userDataDir },
@@ -761,13 +768,35 @@ test('Review hardening: Store backend gates, System32-only PATH isolation, case-
     distributionMode: directDist,
     platform: 'win32',
     arch: 'x64',
+    detectSystemCuda: (opts) => detectWindowsSystemCuda({ ...opts, env: host.env }),
     execFileSyncFn: () => { directSubprocessCalls += 1; return ''; },
   });
   directService.updateCachedCudaStatus({ installed: true, statusCode: 'ok' });
   const directRecheck = await directService.recheckSystemCuda();
-  assert.equal(directRecheck.overallStatus, 'inactive');
+  assert.equal(directRecheck.overallStatus, 'cpu_only');
+  assert.equal(directRecheck.active, true);
   assert.equal(directSubprocessCalls, 0);
   assert.equal(directService.getCachedCudaStatus().installed, true);
+
+  const linuxDirectService = createGpuRuntimeService({
+    app: { getPath: () => userDataDir },
+    path,
+    fs,
+    pythonConfig: { pythonExe: 'python.exe', backendPath: root },
+    spawnTrackedPython: () => { throw new Error('unexpected spawn'); },
+    getBackendModuleArgs: () => [],
+    appendSpawnLogBuffer: (buf, chunk) => `${buf}${chunk}`,
+    sendRedactedProgress: () => {},
+    flushRedactedProgress: () => {},
+    getActivePythonVersion: async () => ({ output: 'Python 3.13.18', parsed: { major: 3, minor: 13, patch: 18, version: '3.13.18' } }),
+    terminateProcessBestEffort: async () => {},
+    assertTrustedRendererSender: () => {},
+    distributionMode: directDist,
+    platform: 'linux',
+    arch: 'x64',
+  });
+  const linuxRecheck = await linuxDirectService.recheckSystemCuda();
+  assert.equal(linuxRecheck.overallStatus, 'inactive');
 });
 
 test('Store selects the bundled CUDA major even when both Toolkits are installed', async (t) => {
