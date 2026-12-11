@@ -4,6 +4,16 @@
 
 ---
 
+## Current Parakeet v3 harness
+
+From this checkout, run `npm ci` and build the unpacked app for your platform. The harness checks the packaged setup UI before launching it.
+
+```sh
+node scripts/benchmarks/v0_5_performance_baseline.js --output-dir <directory-outside-the-repo> --suite all
+```
+
+Use `--modes cpu` or `--modes cuda` on Windows and Linux, or `--modes mps` on Apple Silicon. The E2E suite downloads Parakeet v3 artifacts into disposable profiles before timing. The command and measurements in §1 below document the original baseline at its recorded revision.
+
 ## 1. Measurement Protocol & Reproducible Command
 
 ### 1.1 Harness & Isolation Rules

@@ -7,30 +7,27 @@ const {
 const {
   inspectPackagedSpeakrsLayout,
 } = require('../src/ai-addon/speakrs-cli-integrity');
+const { assertPackagedParakeetRenderer } = require('./check-packaged-transcription');
 const { findWindowsPythonTrimViolations } = require('./windows-python-trim');
 
 /**
- * Refresh the packaged Windows Speakrs integrity manifest after
+ * Verify the packaged transcription UI on every platform. Refresh the Windows Speakrs integrity manifest after
  * WinPackager's extraResources transformer Authenticode-signs
  * resources/bin/speakrs-cli.exe and before NSIS builds the installer, and fail
  * the Windows pack (NSIS and MSIX) when resources/python misses a required
  * runtime path or still carries a path the Windows build-time trims prune.
- * No-op on Linux and macOS (macOS refreshes after codesign inside build/mac-sign.js).
+ * macOS refreshes its Speakrs manifest after codesign inside build/mac-sign.js.
  *
  * @param {import('app-builder-lib').AfterPackContext} context
  */
 async function afterPack(context) {
-  const platformName = context && context.electronPlatformName;
-  if (platformName !== 'win32') {
+  const { electronPlatformName, appOutDir, packager } = context;
+  const resourcesPath = packager.getResourcesDir(appOutDir);
+  assertPackagedParakeetRenderer(resourcesPath);
+  if (electronPlatformName !== 'win32') {
     return null;
   }
 
-  const appOutDir = context && context.appOutDir;
-  if (!appOutDir || typeof appOutDir !== 'string') {
-    throw new Error('afterPack: context.appOutDir is required for win32 Speakrs integrity refresh');
-  }
-
-  const resourcesPath = path.join(appOutDir, 'resources');
   const binDir = path.join(resourcesPath, 'bin');
   const manifestPath = writeSpeakrsPackagedIntegrityManifest(binDir, 'win32');
   const inspection = inspectPackagedSpeakrsLayout({

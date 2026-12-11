@@ -111,6 +111,7 @@ test('validateOutputDirOutsideRepo refuses redirected Windows profiles and HF ca
 test('resolvePackagedPaths uses each platform’s packaged runtime and build FFmpeg layout', () => {
   assert.deepEqual(resolvePackagedPaths('darwin', '/workspace/project'), {
     appPath: '/workspace/project/dist/mac-arm64/AvaNevis.app/Contents/MacOS/AvaNevis',
+    resourcesDir: '/workspace/project/dist/mac-arm64/AvaNevis.app/Contents/Resources',
     pythonExe: '/workspace/project/dist/mac-arm64/AvaNevis.app/Contents/Resources/python/bin/python3',
     backendDir: '/workspace/project/dist/mac-arm64/AvaNevis.app/Contents/Resources/backend',
     packagedFfmpeg: '/workspace/project/dist/mac-arm64/AvaNevis.app/Contents/Resources/ffmpeg/ffmpeg',
@@ -118,6 +119,7 @@ test('resolvePackagedPaths uses each platform’s packaged runtime and build FFm
   });
   assert.deepEqual(resolvePackagedPaths('linux', '/workspace/project'), {
     appPath: '/workspace/project/dist/linux-unpacked/avanevis',
+    resourcesDir: '/workspace/project/dist/linux-unpacked/resources',
     pythonExe: '/workspace/project/dist/linux-unpacked/resources/python/bin/python3',
     backendDir: '/workspace/project/dist/linux-unpacked/resources/backend',
     packagedFfmpeg: '/workspace/project/dist/linux-unpacked/resources/ffmpeg/ffmpeg',
@@ -125,6 +127,7 @@ test('resolvePackagedPaths uses each platform’s packaged runtime and build FFm
   });
   assert.deepEqual(resolvePackagedPaths('win32', String.raw`C:\Example Project`), {
     appPath: String.raw`C:\Example Project\dist\win-unpacked\AvaNevis.exe`,
+    resourcesDir: String.raw`C:\Example Project\dist\win-unpacked\resources`,
     pythonExe: String.raw`C:\Example Project\dist\win-unpacked\resources\python\python.exe`,
     backendDir: String.raw`C:\Example Project\dist\win-unpacked\resources\backend`,
     packagedFfmpeg: String.raw`C:\Example Project\dist\win-unpacked\resources\ffmpeg\ffmpeg.exe`,

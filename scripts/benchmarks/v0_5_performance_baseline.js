@@ -22,6 +22,7 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
+const { assertPackagedParakeetRenderer } = require('../../build/check-packaged-transcription');
 const { resolvePythonRuntimeLayout } = require('../../src/main/python-runtime');
 const { listSupportedTargets, PARAKEET_MODEL_ID } = require('../../src/main/transcription-engine-catalog');
 
@@ -41,6 +42,7 @@ function resolvePackagedPaths(platform, repoRoot, appPath) {
     : paths.join(executableDir, 'resources');
   return {
     appPath: executable,
+    resourcesDir: resources,
     pythonExe: paths.join(resources, ...layout.packagedPythonSegments),
     backendDir: paths.join(resources, 'backend'),
     packagedFfmpeg: paths.join(resources, ...layout.packagedFfmpegSegments),
@@ -1822,6 +1824,13 @@ async function main() {
   }
 
   options.outputDir = validateOutputDirOutsideRepo(options.outputDir);
+  if (options.suite !== 'fixtures') {
+    for (const item of [options.appPath, options.pythonExe, options.backendDir]) {
+      if (!fs.existsSync(item)) throw new Error(`Missing packaged resource: ${item}`);
+    }
+    const { resourcesDir } = resolvePackagedPaths(process.platform, REPO_ROOT, options.appPath);
+    assertPackagedParakeetRenderer(resourcesDir);
+  }
   fs.mkdirSync(options.outputDir, { recursive: true });
 
   console.error(`[baseline] Output dir: ${options.outputDir}`);
@@ -1840,10 +1849,6 @@ async function main() {
 
   const runE2e = options.suite === 'all' || options.suite === 'e2e';
   const targets = runE2e ? resolveBenchmarkTargets(process.platform, process.arch, options.modes) : [];
-  for (const item of [options.appPath, options.pythonExe, options.backendDir]) {
-    if (!fs.existsSync(item)) throw new Error(`Missing packaged resource: ${item}`);
-  }
-
   const coldStartTrials = [];
   if (options.suite === 'all' || options.suite === 'cold-start') {
     for (let i = 0; i < options.trials; i += 1) {

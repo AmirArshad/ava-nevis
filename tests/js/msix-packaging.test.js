@@ -591,6 +591,17 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-afterpack-'));
   try {
     const resourcesPath = path.join(tempDir, 'resources');
+    const asarSource = path.join(tempDir, 'app-source');
+    const rendererDir = path.join(asarSource, 'src', 'renderer');
+    fs.mkdirSync(rendererDir, { recursive: true });
+    fs.mkdirSync(resourcesPath, { recursive: true });
+    fs.copyFileSync(path.join(REPO_ROOT, 'src', 'renderer', 'index.html'), path.join(rendererDir, 'index.html'));
+    await createPackage(asarSource, path.join(resourcesPath, 'app.asar'));
+    const context = {
+      electronPlatformName: 'win32',
+      appOutDir: tempDir,
+      packager: { getResourcesDir: () => resourcesPath },
+    };
     const binDir = path.join(resourcesPath, 'bin');
     const cliPath = path.join(binDir, getSpeakrsCliBinaryName('win32'));
     const wavPath = path.join(binDir, SPEAKRS_VALIDATE_WAV_NAME);
@@ -607,18 +618,18 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
 
     // Missing distribution-mode.json fails closed.
     await assert.rejects(
-      () => hook({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      () => hook(context),
       { code: 'MSIX_DISTRIBUTION_MARKER_INVALID' },
     );
 
     writeStoreDistributionModeFile(resourcesPath);
     const { llamaSrc, parakeetSrc } = makeCleanRuntimeSources(path.join(tempDir, 'runtime-sources'));
     await assert.rejects(
-      () => hook({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      () => hook(context),
       { code: 'MSIX_LLAMA_RUNTIME_INVALID' },
     );
     stageStoreRuntimes({ stagingRoot: resourcesPath, llamaCppSourceDir: llamaSrc, parakeetSourceDir: parakeetSrc });
-    await hook({ electronPlatformName: 'win32', appOutDir: tempDir });
+    await hook(context);
     assert.equal(inspectPackagedSpeakrsLayout({ platform: 'win32', resourcesPath }).ok, true);
 
     // ctranslate2/cudnn64_9.dll is pruned inside the packed Store output so
@@ -629,7 +640,7 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
     fs.mkdirSync(path.dirname(ctranslateCudnn), { recursive: true });
     fs.writeFileSync(ctranslateCudnn, Buffer.from('nvidia-cudnn-shim'));
     await assert.rejects(
-      () => hook({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      () => hook(context),
       { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' },
     );
     fs.rmSync(path.join(resourcesPath, 'python', 'Lib', 'site-packages', 'ctranslate2'), { recursive: true, force: true });
@@ -642,14 +653,14 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
     fs.mkdirSync(path.dirname(firstPartyLoader), { recursive: true });
     fs.writeFileSync(firstPartyLoader, '# retired loader\n');
     await assert.rejects(
-      () => hook({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      () => hook(context),
       { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' },
     );
     fs.rmSync(firstPartyLoader, { force: true });
     const wrongLocationLoader = path.join(resourcesPath, 'nvidia_dll_loader.py');
     fs.writeFileSync(wrongLocationLoader, '# retired loader\n');
     await assert.rejects(
-      () => hook({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      () => hook(context),
       { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' },
     );
     fs.rmSync(wrongLocationLoader, { force: true });
@@ -657,7 +668,7 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
     // Injecting an NVIDIA CUDA DLL elsewhere into packed resources still fails closed.
     fs.writeFileSync(path.join(resourcesPath, 'cublas64_12.dll'), Buffer.from('nvidia'));
     await assert.rejects(
-      () => hook({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      () => hook(context),
       { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' },
     );
   } finally {

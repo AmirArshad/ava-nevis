@@ -7,6 +7,7 @@ const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+const { createPackage } = require('@electron/asar');
 const packageJson = require('../../package.json');
 const afterPack = require('../../build/after-pack');
 const { writeFiles, writeWindowsPythonTree } = require('./fixtures/windows-python-tree');
@@ -61,13 +62,46 @@ function sha256File(filePath) {
   return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
 }
 
-test('afterPack refreshes win32 Speakrs integrity after Authenticode changes binary bytes, enforces Windows Python trims, and no-ops on Linux/macOS', async () => {
-  assert.equal(await afterPack({ electronPlatformName: 'linux', appOutDir: '/nonexistent' }), null);
-  assert.equal(await afterPack({ electronPlatformName: 'darwin', appOutDir: '/nonexistent' }), null);
+async function packRenderer(tempDir, resourcesPath, html) {
+  const source = path.join(tempDir, 'source');
+  const renderer = path.join(source, 'src', 'renderer');
+  fs.mkdirSync(renderer, { recursive: true });
+  fs.mkdirSync(resourcesPath, { recursive: true });
+  fs.writeFileSync(path.join(renderer, 'index.html'), html);
+  await createPackage(source, path.join(resourcesPath, 'app.asar'));
+}
 
+function packContext(platform, appOutDir, resourcesPath) {
+  return { electronPlatformName: platform, appOutDir, packager: { getResourcesDir: () => resourcesPath } };
+}
+
+test('afterPack rejects an archive with Whisper first-time setup on every platform', async (t) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-afterpack-renderer-'));
+  t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+  const resourcesPath = path.join(tempDir, 'resources');
+  const renderer = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), 'utf8');
+  // A mixed build can have the Parakeet card and still carry the old modal.
+  await packRenderer(tempDir, resourcesPath, renderer + '<div id="ftue-modal">Downloading the default Whisper transcription model.</div>');
+  for (const platform of ['darwin', 'linux', 'win32']) {
+    await assert.rejects(
+      () => afterPack(packContext(platform, tempDir, resourcesPath)),
+      /Parakeet-only setup UI/,
+    );
+  }
+
+  const currentResources = path.join(tempDir, 'current-resources');
+  await packRenderer(tempDir, currentResources, renderer);
+  for (const platform of ['darwin', 'linux']) {
+    assert.equal(await afterPack(packContext(platform, tempDir, currentResources)), null);
+  }
+});
+
+test('afterPack refreshes win32 Speakrs integrity after Authenticode changes binary bytes and enforces Windows Python trims', async () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-afterpack-win-'));
   try {
     const resourcesPath = path.join(tempDir, 'resources');
+    const context = packContext('win32', tempDir, resourcesPath);
+    await packRenderer(tempDir, resourcesPath, '<div id="parakeet-engine-card">Parakeet v3</div>');
     const binDir = path.join(resourcesPath, 'bin');
     const cliPath = path.join(binDir, getSpeakrsCliBinaryName('win32'));
     const wavPath = path.join(binDir, SPEAKRS_VALIDATE_WAV_NAME);
@@ -82,7 +116,7 @@ test('afterPack refreshes win32 Speakrs integrity after Authenticode changes bin
     const staleCheck = inspectPackagedSpeakrsLayout({ platform: 'win32', resourcesPath });
     assert.equal(staleCheck.ok, false);
 
-    const manifestPath = await afterPack({ electronPlatformName: 'win32', appOutDir: tempDir });
+    const manifestPath = await afterPack(context);
     assert.equal(manifestPath, path.join(binDir, 'speakrs-integrity.json'));
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     assert.equal(manifest.platforms['win32-x64'].cli.sha256, sha256File(cliPath));
@@ -94,18 +128,18 @@ test('afterPack refreshes win32 Speakrs integrity after Authenticode changes bin
     const pythonDir = path.join(resourcesPath, 'python');
     writeFiles(pythonDir, ['DLLs/_SSL.PDB']);
     await assert.rejects(
-      () => afterPack({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      () => afterPack(context),
       /build-time trims \(1\): PDB debug symbols \(\*\.pdb\) still present: DLLs\/_SSL\.PDB/,
     );
     fs.rmSync(path.join(pythonDir, 'DLLs', '_SSL.PDB'));
     fs.rmSync(path.join(pythonDir, 'python313.dll'));
     await assert.rejects(
-      () => afterPack({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      () => afterPack(context),
       /required path missing: python313\.dll/,
     );
     fs.rmSync(pythonDir, { recursive: true, force: true });
     await assert.rejects(
-      () => afterPack({ electronPlatformName: 'win32', appOutDir: tempDir }),
+      () => afterPack(context),
       /Windows packaged Python directory is missing/,
     );
   } finally {
