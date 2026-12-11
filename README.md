@@ -46,7 +46,7 @@ Optional speaker identification (Speakrs) and **Summaries & Chat** are installed
 
 ## Privacy and storage
 
-Recording, transcription, speaker identification, summaries, and Chat run locally. AvaNevis has no accounts, audio uploads, or telemetry. The app uses the network to download models and optional add-ons during setup and to check GitHub Releases for updates. Recordings, metadata, transcripts, and AI sidecars are stored in the app's user-data directory. See the [privacy policy](https://avanevis.com/privacy.html), [recording history and storage](docs/guides/MEETING_TRANSCRIPTION.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
+Recording, transcription, speaker identification, summaries, and Chat run locally. AvaNevis has no accounts, audio uploads, or telemetry. The app uses the network to download models and optional add-ons when you start their setup, and to check GitHub Releases for updates (shortly after launch and every six hours; Store builds leave updates to the store). An update is downloaded only when you ask for it or have turned on automatic update downloads. The app makes no other connections on its own: Electron's spellcheck dictionary download is turned off, so text fields show no spelling underlines. Recordings, metadata, transcripts, and AI sidecars are stored in the app's user-data directory. See the [privacy policy](https://avanevis.com/privacy.html), [recording history and storage](docs/guides/MEETING_TRANSCRIPTION.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Migrating from internal 3.x builds
 

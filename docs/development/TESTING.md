@@ -214,6 +214,7 @@ When changing IPC, recording, or local AI behavior, run `npm run test:all` and c
 | Compute queue | `runWallClockComputeAction`, `compute-queue-membership.test.js`, transcription/diarization/summary timeouts |
 | Updates | `pendingUpdateInfo`-only download, `https:` replay validation |
 | Privacy | `backend/common/sensitive_text.py`, redacted progress and AI error fields |
+| Idle network | `tests/js/network-privacy.test.js` (spellcheck dictionary downloads off for every session, main window `webPreferences`, renderer CSP); packaged idle capture method in `V0_5_QUALIFICATION.md` (`H-16`) |
 
 Full remediation checklist (archived): [`docs/completed/todo-archives/TODO_ARCHIVE_2026-05-20_CODE_REVIEW_REMEDIATION.md`](../completed/todo-archives/TODO_ARCHIVE_2026-05-20_CODE_REVIEW_REMEDIATION.md).
 
