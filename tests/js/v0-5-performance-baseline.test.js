@@ -314,17 +314,18 @@ test('parsePsProcessTable parses macOS ps output, filters to rootPid tree, and c
     '  102   100  45000 /Applications/AvaNevis.app/Contents/Frameworks/AvaNevis Helper (GPU).app/Contents/MacOS/AvaNevis Helper (GPU) --type=gpu-process',
     '  103   100  15000 /Applications/AvaNevis.app/Contents/Frameworks/AvaNevis Helper.app/Contents/MacOS/AvaNevis Helper --type=utility',
     '  104   100 300000 /Applications/AvaNevis.app/Contents/Resources/python/bin/python3 -m transcription.parakeet_transcriber',
+    '  105   100 2549504 (python3.13)',
     '  999     1 999999 /usr/sbin/unrelated-daemon --flag',
   ].join('\n');
 
   const tree = parsePsProcessTable(psOutput, 100);
-  assert.equal(tree.pidCount, 5);
+  assert.equal(tree.pidCount, 6);
   assert.equal(tree.electronRssBytes, (120000 + 80000 + 45000 + 15000) * 1024);
-  assert.equal(tree.pythonRssBytes, 300000 * 1024);
-  assert.equal(tree.totalRssBytes, (120000 + 80000 + 45000 + 15000 + 300000) * 1024);
+  assert.equal(tree.pythonRssBytes, (300000 + 2549504) * 1024);
+  assert.equal(tree.totalRssBytes, (120000 + 80000 + 45000 + 15000 + 300000 + 2549504) * 1024);
   assert.deepEqual(
     tree.processes.map((p) => p.role),
-    ['main', 'renderer', 'gpu', 'utility', 'python'],
+    ['main', 'renderer', 'gpu', 'utility', 'python', 'python'],
   );
   assert.equal(tree.processes[0].vmHwmBytes, null);
 });

@@ -568,12 +568,16 @@ function parsePsProcessTable(psOutput, rootPid) {
   for (const line of String(psOutput || '').split(/\r?\n/)) {
     const match = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/);
     if (!match) continue;
+    const cmdline = match[4].trim();
+    // macOS ps can report only the parenthesized executable name without argv.
+    const name = cmdline.match(/^\(([^()]+)\)$/)?.[1];
     entries.push({
       pid: Number(match[1]),
       ppid: Number(match[2]),
       vmRssBytes: Number(match[3]) * 1024,
       vmHwmBytes: null,
-      cmdline: match[4].trim(),
+      cmdline,
+      name,
     });
   }
   return summarizeProcessTree(entries, rootPid);

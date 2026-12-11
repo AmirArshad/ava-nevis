@@ -1,6 +1,6 @@
 # AvaNevis v0.5.0 Performance Baseline (Workstream B — Measure First)
 
-> **Scope & Invariant Notice:** Measurement-only baseline recorded on `feat/v0.5.0-baselines-and-audits` (`70f9dea`) with **zero modifications** to `src/`, `backend/`, `package.json`, `build/`, or `src/main/summary-process-slot.js`. All numbers below were measured on an idle Linux x86_64 workstation using isolated temporary `--user-data-dir`, `HOME`, `XDG_*`, and read-only Hugging Face cache directories outside git; the user's `~/.config/avanevis/` and `~/.cache/huggingface/` were never modified, and all temporary `/tmp/avanevis-perf-*` directories were deleted after data extraction.
+> **Scope:** The original Linux Whisper baseline was recorded at `70f9dea` using disposable profiles and a read-only model cache copy outside the repo. Later sections record reruns with their own revisions, platforms and measurement protocols.
 
 ---
 
@@ -432,3 +432,42 @@ For context against the retired Whisper `small` CPU `int8` `5m` E2E baseline (`1
 ### 12.3 Not Measured Here
 
 Windows 11 CPU-only VM and macOS post-`H-3` reruns (their own host sessions), rewriting `v0_5_performance_baseline.js --suite e2e` for Parakeet v3 multi-trial CPU/CUDA 13 sweeps, and dropped-page-cache runs.
+
+## 13. macOS Parakeet v3 Baseline — H-9 (2026-12-11)
+
+The ad-hoc arm64 app from `release/0.5.0` at `9070fdc` ran on macOS `26.7.3` (`25G342`, Darwin `25.6.0`), Apple M4 Pro (`14` logical cores and `51,539,607,552` bytes unified RAM). The app used AvaNevis `0.4.1`, Electron `46.0.0-beta.3`, CPython `3.13.18` and FFmpeg `n8.1.2`. The harness used Node `v26.15.0`.
+
+```sh
+baseline_dir="$(mktemp -d /tmp/avanevis-h9-mps.XXXXXX)"
+node scripts/benchmarks/v0_5_performance_baseline.js \
+  --app-path dist/mac-arm64/AvaNevis.app/Contents/MacOS/AvaNevis \
+  --output-dir "$baseline_dir" --suite all --modes mps
+```
+
+Each trial used a fresh profile and isolated home and cache directories. The OS page cache was left in place. E2E used the packaged app's setup IPC in a disposable profile before timing and copied the prepared artifacts into each trial profile. TTFT runs from the production finalization IPC call until transcript segments appear in the renderer. The `300`-second looped WAV was `9,600,078` bytes (SHA-256 `3568dfec36f7bd25a0a2b4be0f42fc8499a452626efb2d03e6367a79536bdf67`). The suite also generated the `15m` fixture. The timed transcription runs used the `5m` fixture only.
+
+An instrumented run captured the Python worker at `2,549,504` KiB RSS while macOS `ps` exposed only its accounting name, `(python3.13)`. The original parser counted that sample in the non-Python process RSS. The harness now recognizes the parenthesized name, and the regression test checks the RSS split.
+
+The uninstrumented rerun exited `0`. All three cold-start trials and all three E2E trials succeeded. Times below are rounded to `0.1 ms`. Python child timings use the process sampler's clock, which starts just before the renderer's IPC timer. RSS values are sums of sampled per-process resident bytes.
+
+| Cold-start metric | Trial 1 | Trial 2 | Trial 3 | Median | Min–max |
+|---|---:|---:|---:|---:|---:|
+| DevTools ready (ms) | 149.7 | 157.8 | 151.5 | 151.5 | 149.7–157.8 |
+| First paint and first contentful paint (ms) | 414.7 | 419.2 | 405.2 | 414.7 | 405.2–419.2 |
+| Renderer interactive (ms) | 588.1 | 610.8 | 600.7 | 600.7 | 588.1–610.8 |
+| App initialization complete (ms) | 693.3 | 688.8 | 679.6 | 688.8 | 679.6–693.3 |
+| Idle process-tree RSS (bytes) | 517,783,552 | 517,062,656 | 517,636,096 | 517,636,096 | 517,062,656–517,783,552 |
+
+| 5-minute E2E metric | Trial 1 | Trial 2 | Trial 3 | Median | Min–max |
+|---|---:|---:|---:|---:|---:|
+| Enqueue IPC (ms) | 218.0 | 282.3 | 293.7 | 282.3 | 218.0–293.7 |
+| First Python child observed (ms) | 77.2 | 78.0 | 77.0 | 77.2 | 77.0–78.0 |
+| First transcriber Python child observed (ms) | 3,646.0 | 3,697.4 | 3,694.3 | 3,694.3 | 3,646.0–3,697.4 |
+| First queue progress (ms) | 421.0 | 483.2 | 496.7 | 483.2 | 421.0–496.7 |
+| Queue ready (ms) | 8,026.6 | 8,127.8 | 8,149.9 | 8,127.8 | 8,026.6–8,149.9 |
+| Transcript visible (ms) | 8,461.0 | 8,517.9 | 8,539.2 | 8,517.9 | 8,461.0–8,539.2 |
+| Sampled peak combined RSS (bytes) | 3,316,531,200 | 3,318,136,832 | 3,362,324,480 | 3,318,136,832 | 3,316,531,200–3,362,324,480 |
+| Sampled peak non-Python RSS (bytes) | 730,480,640 | 732,954,624 | 765,001,728 | 732,954,624 | 730,480,640–765,001,728 |
+| Sampled peak Python RSS (bytes) | 2,609,889,280 | 2,609,102,848 | 2,610,479,104 | 2,609,889,280 | 2,609,102,848–2,610,479,104 |
+
+Every E2E trial reported completed Parakeet `parakeet-tdt-0.6b-v3` on `parakeet-mlx-metal-v1` (`mps`, `float32`), with `136` rendered transcript segments. This suite measured app startup and end-to-end transcription on the 5-minute fixture.

@@ -436,6 +436,29 @@ Measured directly on Apple Silicon macOS (`arm64`, ad-hoc signed with `identity:
 | `Contents/Resources/bin/` | `2,042,657` | `0.22%` | `4` files — `speakrs-cli` (`1,391,648` B, CoreML `arm64`, SHA-256 `71da632680c0fe7037c14c504067f6ce6231875dd504f298ec42917eab01f3e4`), `speakrs-two-speaker-16k.wav` (`455,230` B), `audiocapture-helper` (`195,424` B, SHA-256 `e1263640b47855a864d581df79962c3b1788cbcb51cca3014ec9fc2aa62a1067`), `speakrs-integrity.json` (`355` B) |
 | `Contents/Resources/icon.icns` + icons/legal/backend/plist/MacOS | `3,406,360` | `0.37%` | `icon.icns` (`1,623,030` B), `backend/` (`1,271,425` B, `85` files), `icon.ico` (`361,102` B), `legal/` (`71,784` B, `13` files), `MacOS/AvaNevis` (`54,928` B), tray icons & metadata |
 
+#### H-9 macOS bundle after H-3 and H-14 (2026-12-11)
+
+The ad-hoc arm64 build on `release/0.5.0` at `9070fdc` used AvaNevis `0.4.1` and Electron `46.0.0-beta.3`. The unpacked app and the app in the read-only DMG had identical regular-file byte totals and entry counts. App totals sum logical sizes of regular files, excluding symlinks, directories and filesystem overhead.
+
+| Artifact | H-9 bytes | Change from the December 9 build above | Count or SHA-256 |
+|---|---:|---:|---|
+| `dist/mac-arm64/AvaNevis.app` | `958,072,530` | `+42,108,705` | `11,186` regular files, `23` symlinks, `1,285` subdirectories |
+| `dist/AvaNevis-Setup-0.4.1.dmg` | `993,323,535` | `+46,518,272` | `db870d52eaaecf00945b8ef470ff5c137ed19290cbbfdf99161fe2dd8570f25b` |
+
+| App subtree | Regular-file bytes | Regular files |
+|---|---:|---:|
+| `Contents/Resources/runtimes/parakeet-base/` | `493,441,437` | `6,717` |
+| `Contents/Frameworks/` | `268,552,946` | `72` |
+| `Contents/Resources/python/` | `135,179,185` | `4,281` |
+| `Contents/Resources/ffmpeg/` | `34,650,512` | `1` |
+| `Contents/Resources/app.asar` | `10,242,648` | `1` |
+| `Contents/Resources/bin/` | `2,042,657` | `4` |
+| `Contents/Resources/backend/` | `1,185,746` | `81` |
+
+**Python bytecode.** In each payload, the bundled CPython `3.13.18` tree shipped `1,225` timestamp-based `.pyc` files totaling `28,694,733` bytes. Comparing each header against its source found `1,201` stale entries due to mtime mismatches and `24` matching entries. Every source existed and every source size matched. The bundled Parakeet base runtime and backend each contained zero `.pyc` files.
+
+Using each payload's interpreter with `AVANEVIS_PACKAGED=1`, `PYTHONNOUSERSITE=1`, `PYTHONDONTWRITEBYTECODE=1`, and `PYTHONPATH` pointing at its bundled backend, `python3 -B -s -v -c 'import sqlite3, json, ssl, ctypes, numpy, huggingface_hub, soxr, sounddevice, transcription.captions'` exited `0`. Each probe logged `161` stale-bytecode messages, `1` code object loaded from `.pyc`, and `165` code objects loaded from `.py`. See [macOS H-9 qualification](V0_5_QUALIFICATION.md#macos-apple-silicon-local-qualification--h-9-2026-12-11) for the packaging gates.
+
 ---
 
 ## 2. Decision S1 Byte-Cost Matrix (`llama.cpp` CUDA-Major MSIX Bundling)

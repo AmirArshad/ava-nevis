@@ -591,6 +591,31 @@ Seeded one disposable profile with all four legacy artifacts simultaneously:
 - **Automated validation:** `npm ci`, `npm audit --omit=dev` (0 vulnerabilities), `npm run test:all` (1,665 JS tests passed, 7 skipped; 974 Python tests passed, 5 skipped), and `python3 scripts/agents/validate_setup.py` exited 0. The suite used a canonical `TMPDIR` on macOS to avoid a path comparison between the symlinked and resolved temp directories.
 - **Pending CachyOS re-check:** Confirm Linux `safeStorage` returns the protected `v11` prefix and round-trips with `gnome_libsecret` on `46.0.0-beta.3`. The earlier Linux result used `46.0.0-beta.2`. Repeat the packaged Linux idle capture on the locked Electron runtime during H-9.
 
+## macOS Apple Silicon Local Qualification — H-9 (2026-12-11)
+
+Built on `release/0.5.0` at `9070fdc` with AvaNevis `0.4.1` (pre-version bump), Electron `46.0.0-beta.3`, and bundled CPython `3.13.18`. Host was macOS `26.7.3` (`25G342`), Apple M4 Pro (`14` logical cores, `48` GiB unified RAM).
+
+| Local gate | Exit | Evidence |
+|---|---:|---|
+| `python3 scripts/check-build-requirements-closure.py macos` | `0` | `ok requirements-macos-build.txt` |
+| `.venv/bin/pip-audit` | `0` | No known vulnerabilities found in the installed environment |
+| `.venv/bin/pip-audit -r requirements-macos-build.txt --no-deps --disable-pip` | `0` | No known vulnerabilities found in the pinned macOS requirements |
+| `cargo audit --deny warnings`, `native/speakrs-cli/Cargo.lock` | `0` | `127` crate dependencies scanned |
+| `cargo audit --deny warnings`, `native/speakrs-cpu-smoke/Cargo.lock` | `0` | `73` crate dependencies scanned |
+| `npm audit --omit=dev` | `0` | `0` vulnerabilities |
+| `npm run build:mac` | `0` | Ad-hoc app signature confirmed. Build used `identity: "-"` and `notarize: false`. |
+| `npm run verify:mac:packaged` | `0` | Arm64 Speakrs and FFmpeg checks, audio helper launch, Opus encode, packaged Python imports, retired Whisper dependency rejection, and deep strict signature verification |
+| `npm run verify:mac:installer` | `0` | Valid DMG checksum and updater metadata. The app passed the same checks from the read-only mount, which detached successfully. |
+| `node scripts/verify-speakrs-packaging.js --packaged` | `0` | Packaged Speakrs layout and integrity passed |
+
+Both app verification runs exercised the H-8 verifier against the actual `runtimes/parakeet-base` payload. It checked `6,717` files for `parakeet-mlx-metal-v1`, with `6,493` full-file hashes and `224` files under the signed Mach-O exception. The separate deep strict app signature check also passed. The lock digest was `ae7009b2dd19bcb3d2b5d0da87e73d563bb9f7aba26fa9229943da3c284a48c0`.
+
+The app measured `958,072,530` logical regular-file bytes and the DMG measured `993,323,535` bytes. The unpacked app and read-only payload each had `1,201` stale timestamp caches out of `1,225`. The packaged interpreter's verbose import probe exited `0` for both. See the [bundle sizes and bytecode probe](V0_5_BUNDLE_AUDIT.md#h-9-macos-bundle-after-h-3-and-h-14-2026-12-11).
+
+The benchmark's macOS process parser fix passed the focused tests (`16` passed). The first `npm run test:all` exited `1` on a Linux CUDA 13 fixture that compared the symlinked macOS temporary path with its physical spelling. With `TMPDIR` resolved through `pwd -P`, the suite exited `0` (JS `1,670` passed and `7` skipped, Python `974` passed and `5` skipped, syntax checks passed).
+
+The corrected packaged benchmark with `--suite all --modes mps` exited `0` with three clean-profile cold starts and three 5-minute Parakeet v3 `mps`/`float32` trials. Median renderer interactivity was `600.7 ms`. The median time to visible transcript was `8,517.9 ms`, with `136` rendered segments in every trial. See the [macOS H-9 performance baseline](V0_5_PERFORMANCE_BASELINE.md#13-macos-parakeet-v3-baseline--h-9-2026-12-11) for the exact trials and method.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows:**
