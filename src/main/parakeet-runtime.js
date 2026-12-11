@@ -79,7 +79,15 @@ async function hashFileSha256(filePath, fsModule = fs, cancelSignal = null) {
       if (!settled) hash.update(chunk);
     });
     readStream.on('error', (error) => finish(reject, error));
-    readStream.on('end', () => finish(resolve, hash.digest('hex')));
+    // Setup can rename the file or its parent as soon as hashing returns.
+    readStream.once('close', () => {
+      if (settled) return;
+      if (!readStream.readableEnded) {
+        finish(reject, new Error('Parakeet artifact stream closed before hashing completed.'));
+        return;
+      }
+      finish(resolve, hash.digest('hex'));
+    });
     if (cancelSignal && typeof cancelSignal.addEventListener === 'function') {
       cancelSignal.addEventListener('abort', onAbort, { once: true });
       if (cancelSignal.aborted) onAbort();

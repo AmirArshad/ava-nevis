@@ -6,6 +6,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
+const { comparableFsPath, comparableLinuxLibraryPathParts } = require('./comparable-fs-path');
 
 const {
   getRecorderModule,
@@ -632,10 +633,11 @@ test('Linux summary runtime environment is explicit and excludes ambient loader 
       arch: 'x64',
       driverLibraryDirs: [],
     });
-    assert.ok(env.LD_LIBRARY_PATH.includes(path.join(runtimeDir, 'extract', 'cuda-12.8')));
-    assert.ok(env.LD_LIBRARY_PATH.includes(path.join(runtimeDir, 'extract', 'nvidia', 'nccl', 'lib')));
-    assert.ok(env.LD_LIBRARY_PATH.includes(path.join(managedRoot, 'nvidia', 'cublas', 'lib')));
     assert.ok(!env.LD_LIBRARY_PATH.includes('/untrusted/ambient/path'));
+    const dirs = comparableLinuxLibraryPathParts(env.LD_LIBRARY_PATH);
+    assert.ok(dirs.includes(comparableFsPath(extractDir)));
+    assert.ok(dirs.includes(comparableFsPath(path.join(runtimeDir, 'extract', 'nvidia', 'nccl', 'lib'))));
+    assert.ok(dirs.includes(comparableFsPath(path.join(managedRoot, 'nvidia', 'cublas', 'lib'))));
     assert.equal(env.AVANEVIS_LLAMA_CUDA_LIBRARY_ROOT, undefined);
   } finally {
     if (originalLoaderPath === undefined) {
@@ -728,14 +730,12 @@ test('Linux CUDA 13 summary runtime environment uses only the pinned CUDA 13.5 l
     const env = buildSummaryRuntimeEnv({
       userDataDir, artifact, runtimeArtifact: runtime, platform: 'linux', arch: 'x64', driverLibraryDirs: [driverDir],
     });
-    const realRoot = fs.realpathSync(extractRoot);
-    const dirs = env.LD_LIBRARY_PATH.split(path.delimiter);
-    assert.deepEqual(dirs.slice(0, 2).sort(), [path.join(realRoot, 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64'), path.join(realRoot, 'llama-b13023')].sort());
-    assert.equal(dirs.at(-1), driverDir);
-    assert.equal(dirs.length, 3);
-    assert.equal(env.LD_LIBRARY_PATH.includes(managedRoot), false);
     assert.equal(env.LD_LIBRARY_PATH.includes('/untrusted/ambient/path'), false);
-    assert.equal(env.AVANEVIS_LLAMA_CUDA_LIBRARY_ROOT, realRoot);
+    const dirs = comparableLinuxLibraryPathParts(env.LD_LIBRARY_PATH);
+    assert.deepEqual(dirs.slice(0, 2).sort(), [comparableFsPath(cudartDir), comparableFsPath(exeDir)].sort());
+    assert.equal(dirs.at(-1), comparableFsPath(driverDir));
+    assert.equal(dirs.length, 3);
+    assert.equal(comparableFsPath(env.AVANEVIS_LLAMA_CUDA_LIBRARY_ROOT), comparableFsPath(extractRoot));
     assert.equal(env.AVANEVIS_LLAMA_CUDA_MAJOR, '13');
   } finally {
     if (originalLoaderPath === undefined) {

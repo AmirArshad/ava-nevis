@@ -374,7 +374,7 @@ test('listRetiredWhisperHubCaches skips an unreadable folder instead of hiding v
   const { home, hub } = buildProfile(root);
   const baseRepo = path.join(hub, 'models--Systran--faster-whisper-base');
   writeFile(path.join(baseRepo, 'blobs', 'b1'), 'b'.repeat(120));
-  const realBaseRepo = fs.realpathSync(baseRepo);
+  const realBaseRepo = path.join(await fs.promises.realpath(hub), path.basename(baseRepo));
   const wrappedFs = {
     promises: {
       ...fs.promises,
@@ -399,7 +399,7 @@ test('removeRetiredWhisperHubCache re-verifies after measureTree and refuses a s
   const outside = path.join(root, 'outside-protected');
   writeFile(path.join(outside, 'secret.txt'), 'keep');
   const repoDir = path.join(hub, 'models--Systran--faster-whisper-small');
-  const realRepoDir = fs.realpathSync(repoDir);
+  const realRepoDir = await fs.promises.realpath(repoDir);
   let swapped = false;
   const wrappedFs = {
     promises: {
@@ -409,7 +409,7 @@ test('removeRetiredWhisperHubCache re-verifies after measureTree and refuses a s
         if (!swapped && path.resolve(target) === path.resolve(realRepoDir)) {
           swapped = true;
           fs.rmSync(realRepoDir, { recursive: true, force: true });
-          fs.symlinkSync(outside, realRepoDir, 'dir');
+          fs.symlinkSync(outside, realRepoDir, process.platform === 'win32' ? 'junction' : 'dir');
         }
         return result;
       },
@@ -421,6 +421,7 @@ test('removeRetiredWhisperHubCache re-verifies after measureTree and refuses a s
     platform: 'linux',
     fsModule: wrappedFs,
   });
+  assert.equal(swapped, true);
   assert.equal(result.success, false);
   assert.equal(result.code, 'RETIRED_WHISPER_CACHE_REFUSED');
   assert.equal(fs.existsSync(path.join(outside, 'secret.txt')), true, 'outside target must remain untouched');

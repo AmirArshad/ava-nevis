@@ -8,7 +8,7 @@ const path = require('path');
 const { spawnSync } = require('node:child_process');
 const { PassThrough } = require('node:stream');
 
-const { EventEmitter } = require('node:events');
+const { EventEmitter, once } = require('node:events');
 
 const {
   buildParakeetBootstrapArgs,
@@ -203,6 +203,27 @@ test('canceling an isolated setup child escalates termination and waits for clos
   child.emit('close', null, 'SIGKILL');
   const error = await outcome;
   assert.equal(error.code, 'AI_ADDON_SETUP_CANCELLED');
+});
+
+test('artifact hashing waits for the file handle to close before promotion', async () => {
+  const stream = new PassThrough({ autoDestroy: false });
+  const reachedEnd = once(stream, 'end');
+  let resolved = false;
+  const pending = hashFileSha256('model.partial', { createReadStream: () => stream })
+    .then((digest) => {
+      resolved = true;
+      return digest;
+    });
+  try {
+    stream.end('abc');
+    await reachedEnd;
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(resolved, false);
+  } finally {
+    stream.destroy();
+    await pending;
+  }
+  assert.equal(await pending, 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 });
 
 test('canceling an artifact hash closes its stream promptly', async () => {
