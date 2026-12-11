@@ -32,6 +32,8 @@ const {
   getSummaryRuntimeArtifactForPlatform,
   getSummaryRuntimeArtifactsForPlatform,
   getSummaryRuntimeById,
+  getSummaryRuntimeCudaMajor,
+  isLegacyCuda12SummaryRuntime,
   normalizeAiAddonManifest,
   resolveModelId,
 } = require('../../src/ai-addon-state');
@@ -53,13 +55,23 @@ test('Gemma uses its platform runtimes and Inkling uses the shared b13023 runtim
     assert.deepEqual(twelve.llamaCpp, e4b.llamaCpp);
     assert.equal(runtime.repository, 'ggml-org/llama.cpp');
     assert.equal(runtime.id, getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, twelve.modelId).id);
-    assert.notEqual(runtime.id, getSummaryRuntimeArtifactForPlatform(platform, arch).id);
+    if (platform === 'darwin') {
+      // macOS keeps Metal; Qwen3.5 stays on its b9173 Metal build there.
+      assert.notEqual(runtime.id, getSummaryRuntimeArtifactForPlatform(platform, arch).id);
+    } else {
+      // Decision C1 (H-6): every Windows/Linux model, the default Qwen3.5
+      // included, resolves to the one pinned CUDA 13.5 build.
+      assert.equal(runtime.id, getSummaryRuntimeArtifactForPlatform(platform, arch).id);
+      assert.equal(runtime.id, getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, DEFAULT_SUMMARY_MODEL_ID).id);
+      assert.equal(runtime.cudaMajor, 13);
+    }
     if (platform === 'linux') {
-      assert.equal(runtime.id, 'llama-cpp-b13023-linux-x64-cuda-12.8');
-      assert.equal(runtime.cudaMajor, 12);
+      assert.equal(runtime.id, 'llama-cpp-b13023-linux-x64-cuda-13.5');
       assert.ok(runtime.artifacts[0].requiredFiles.some((file) => file.path === 'llama-b13023/llama-server'));
-      assert.ok(runtime.artifacts[1].requiredFiles.some((file) => file.path.endsWith('/libcudart.so.12')));
+      assert.ok(runtime.artifacts[1].requiredFiles.some((file) => file.path.endsWith('/libcudart.so.13')));
       assert.equal(runtime.requiredDynamicLibraries.some((lib) => lib.fileName === 'libnccl.so.2'), false);
+      assert.equal(runtime.requiredDynamicLibraries.some((lib) => lib.source === 'managed-cuda12'), false);
+      assert.equal(runtime.requiredDynamicLibraries.some((lib) => /\.so\.12$/.test(lib.fileName)), false);
     }
     const inklingArtifact = getSummaryArtifactForPlatform('inkling-2-mini', platform, arch);
     const inklingRuntime = getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, 'inkling-2-mini');
@@ -67,6 +79,9 @@ test('Gemma uses its platform runtimes and Inkling uses the shared b13023 runtim
     assert.deepEqual(runtime, inklingRuntime);
     assert.equal(inklingArtifact.llamaCpp.commit, inklingRuntime.commit);
   }
+  const qwenWindows = getSummaryArtifactForPlatform(DEFAULT_SUMMARY_MODEL_ID, 'win32', 'x64');
+  assert.equal(qwenWindows.llamaCpp.version, 'b13023');
+  assert.equal(getSummaryArtifactForPlatform(DEFAULT_SUMMARY_MODEL_ID, 'darwin', 'arm64').llamaCpp.version, 'b9173');
   const inkling = getModelById('summary', 'inkling-2-mini');
   assert.equal(inkling.runtimeCatalog, 'b13023');
   assert.equal(inkling.artifact.llamaCpp.version, 'b13023');
@@ -77,8 +92,8 @@ test('Gemma uses its platform runtimes and Inkling uses the shared b13023 runtim
   assert.equal(inkling.inference.singleTurnOnly, true);
 });
 
-test('catalog registers b13023 CUDA 13.5 runtime artifacts and preserves legacy b9173/v0.3.0/b12631 lookup', () => {
-  const winCu13 = getSummaryRuntimeArtifactForPlatform('win32', 'x64', AI_MODEL_CATALOG, 'gemma-4-e4b', { cudaMajor: 13 });
+test('new Windows and Linux installs resolve to CUDA 13.5; CUDA 12 builds stay only as legacy-install continuity', () => {
+  const winCu13 = getSummaryRuntimeArtifactForPlatform('win32', 'x64', AI_MODEL_CATALOG, 'gemma-4-e4b');
   assert.equal(winCu13.id, 'llama-cpp-b13023-win32-x64-cuda-13.5');
   assert.equal(winCu13.version, 'b13023');
   assert.equal(winCu13.cudaMajor, 13);
@@ -88,28 +103,28 @@ test('catalog registers b13023 CUDA 13.5 runtime artifacts and preserves legacy 
   ]);
   assert.deepEqual(winCu13, SUMMARY_RUNTIME_CUDA13_ARTIFACTS['win32-x64']);
 
-  const linuxCu13 = getSummaryRuntimeArtifactForPlatform('linux', 'x64', AI_MODEL_CATALOG, 'gemma-4-e4b', { cudaMajor: 13 });
+  const linuxCu13 = getSummaryRuntimeArtifactForPlatform('linux', 'x64', AI_MODEL_CATALOG, 'gemma-4-e4b');
   assert.equal(linuxCu13.id, 'llama-cpp-b13023-linux-x64-cuda-13.5');
   assert.equal(linuxCu13.version, 'b13023');
   assert.equal(linuxCu13.cudaMajor, 13);
-  assert.ok(linuxCu13.artifacts[0].requiredFiles.some((file) => file.path === 'llama-b13023/llama-server'));
-  assert.ok(linuxCu13.artifacts[1].requiredFiles.some((file) => file.path.endsWith('/libcudart.so.13')));
-  assert.equal(linuxCu13.requiredDynamicLibraries.some((lib) => lib.fileName === 'libnccl.so.2'), false);
   assert.deepEqual(linuxCu13, SUMMARY_RUNTIME_CUDA13_ARTIFACTS['linux-x64']);
 
-  // Platform enumeration returns CUDA 12 default first, followed by CUDA 13.5 on Win/Linux.
-  assert.deepEqual(
-    getSummaryRuntimeArtifactsForPlatform('win32', 'x64', AI_MODEL_CATALOG, 'bonsai-2.5-27b-q2-0').map((r) => r.id),
-    ['llama-cpp-b13023-win32-x64-cuda-12.4', 'llama-cpp-b13023-win32-x64-cuda-13.5'],
-  );
-  assert.deepEqual(
-    getSummaryRuntimeArtifactsForPlatform('linux', 'x64', AI_MODEL_CATALOG, 'bonsai-2.5-27b-q2-0').map((r) => r.id),
-    ['llama-cpp-b13023-linux-x64-cuda-12.8', 'llama-cpp-b13023-linux-x64-cuda-13.5'],
-  );
+  // Every catalog model and the no-model default: CUDA 13.5 only, never CUDA 12.
+  for (const [platform, arch] of [['win32', 'x64'], ['linux', 'x64']]) {
+    const ids = [undefined, ...AI_MODEL_CATALOG.summary.models.map((model) => model.id)];
+    for (const modelId of ids) {
+      const runtime = getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, modelId);
+      assert.equal(runtime.id, SUMMARY_RUNTIME_CUDA13_ARTIFACTS[`${platform}-${arch}`].id, `${platform} ${modelId}`);
+      assert.equal(getSummaryRuntimeCudaMajor(runtime), 13);
+      assert.equal(isLegacyCuda12SummaryRuntime(runtime), false);
+      assert.deepEqual(getSummaryRuntimeArtifactsForPlatform(platform, arch, AI_MODEL_CATALOG, modelId).map((r) => r.id), [runtime.id]);
+    }
+  }
   assert.deepEqual(
     getSummaryRuntimeArtifactsForPlatform('darwin', 'arm64', AI_MODEL_CATALOG, 'bonsai-2.5-27b-q2-0').map((r) => r.id),
     ['llama-cpp-b13023-darwin-arm64-metal'],
   );
+  assert.equal(getSummaryRuntimeCudaMajor(getSummaryRuntimeArtifactForPlatform('darwin', 'arm64')), null);
 
   // Legacy runtime IDs (b9173, v0.3.0, b12631) remain resolvable by ID for zero-redownload continuity.
   assert.deepEqual(LEGACY_SUMMARY_RUNTIME_IDS, [
@@ -136,12 +151,30 @@ test('catalog registers b13023 CUDA 13.5 runtime artifacts and preserves legacy 
   }
   assert.equal(getSummaryRuntimeById('llama-cpp-unknown'), null);
 
-  // Unified b13023 models declare b12631 as compatible legacy fallback on all three platforms.
-  for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64']]) {
+  // Legacy continuity on Windows/Linux: the CUDA 12 build each model used
+  // before H-6 (b13023 CUDA 12 for unified models, b9173/v0.3.0 for Qwen3.5)
+  // and b12631 for unified models. All of them are CUDA 12.
+  for (const [platform, arch] of [['win32', 'x64'], ['linux', 'x64']]) {
+    const key = `${platform}-${arch}`;
     const fallbacks = getCompatibleLegacySummaryRuntimes(platform, arch, AI_MODEL_CATALOG, 'gemma-4-e4b');
-    assert.deepEqual(fallbacks.map((r) => r.id), [B12631_SUMMARY_RUNTIME_ARTIFACTS[`${platform}-${arch}`].id]);
-    assert.deepEqual(getCompatibleLegacySummaryRuntimes(platform, arch, AI_MODEL_CATALOG, 'qwen3.5-9b-q4-k-m'), []);
+    assert.deepEqual(fallbacks.map((r) => r.id), [
+      B13023_SUMMARY_RUNTIME_ARTIFACTS[key].id,
+      B12631_SUMMARY_RUNTIME_ARTIFACTS[key].id,
+    ]);
+    assert.deepEqual(
+      getCompatibleLegacySummaryRuntimes(platform, arch, AI_MODEL_CATALOG, 'qwen3.5-9b-q4-k-m').map((r) => r.id),
+      [SUMMARY_RUNTIME_ARTIFACTS[key].id],
+    );
+    for (const legacy of [...fallbacks, SUMMARY_RUNTIME_ARTIFACTS[key]]) {
+      assert.equal(isLegacyCuda12SummaryRuntime(legacy), true, legacy.id);
+    }
   }
+  // macOS (Metal) is unchanged: b12631 for unified models, none for Qwen3.5.
+  assert.deepEqual(
+    getCompatibleLegacySummaryRuntimes('darwin', 'arm64', AI_MODEL_CATALOG, 'gemma-4-e4b').map((r) => r.id),
+    [B12631_SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'].id],
+  );
+  assert.deepEqual(getCompatibleLegacySummaryRuntimes('darwin', 'arm64', AI_MODEL_CATALOG, 'qwen3.5-9b-q4-k-m'), []);
 });
 
 test('normalizes an empty AI add-on manifest with safe defaults', () => {
@@ -305,7 +338,8 @@ test('catalog pins llama.cpp runtime release artifacts', () => {
   assert.equal(PINNED_LLAMA_CPP_RUNTIME.repository, 'ggml-org/llama.cpp');
   assert.equal(PINNED_LLAMA_CPP_RUNTIME.commit, '49d1701bd24e4cedf6dfec9e50e185111203946b');
 
-  const windowsRuntime = getSummaryRuntimeArtifactForPlatform('win32', 'x64');
+  // Legacy b9173 / ai-dock v0.3.0 pins stay intact for installs made before H-6.
+  const windowsRuntime = SUMMARY_RUNTIME_ARTIFACTS['win32-x64'];
   const macRuntime = getSummaryRuntimeArtifactForPlatform('darwin', 'arm64');
 
   assert.deepEqual(windowsRuntime, SUMMARY_RUNTIME_ARTIFACTS['win32-x64']);
@@ -320,7 +354,7 @@ test('catalog pins llama.cpp runtime release artifacts', () => {
   assert.equal(macRuntime.artifacts[0].fileName, 'llama-b9173-bin-macos-arm64.tar.gz');
   assert.equal(macRuntime.artifacts[0].sha256, '18764a5a179e023a3007a3a32b309febbe249f63c5716a6827428435f7439ff8');
 
-  const linuxRuntime = getSummaryRuntimeArtifactForPlatform('linux', 'x64');
+  const linuxRuntime = SUMMARY_RUNTIME_ARTIFACTS['linux-x64'];
   assert.deepEqual(linuxRuntime.artifacts[0].requiredFiles, [
     { path: 'cuda-12.8/llama-cli', sha256: '9ae3a204f56b5218073e74684f49acdb7d84ed1ef234e3123fc7d21c32a2b373', sizeBytes: 1056232 },
     { path: 'cuda-12.8/libllama-cli-impl.so', sha256: 'a8b81f3c2008ce7f9c25468fdbd8af35deb6bfe6675fd3fc55bd41354e11ae76', sizeBytes: 259416 },

@@ -947,3 +947,51 @@ test('Linux live CUDA cache still rejects an extra loader library after hashes a
     }
   });
 });
+
+test('Linux Summaries & Chat CUDA 13 gate is separate from the managed CUDA 12 runtime and cached', async () => {
+  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
+    const probes = [];
+    const ready = {
+      feature: 'summary', profile: 'cuda13', statusCode: 'ready', installed: true, deviceAvailable: true,
+      runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda13',
+    };
+    const { service, userData, spawnCalls, cleanup } = createLinuxGpuService({
+      probeLinuxSummaryCuda: async (options) => {
+        probes.push(options);
+        return ready;
+      },
+    });
+    try {
+      // No managed CUDA 12 tree at all: the CUDA 13 summary gate still runs and admits.
+      fs.rmSync(getManagedLinuxCudaRuntimeTarget(userData), { recursive: true, force: true });
+      assert.equal(service.getCachedSummaryCudaStatus(), null);
+      const register = (proc) => proc;
+      const controller = new AbortController();
+      const status = await service.resolveSummaryCudaStatus({ registerProcess: register, cancelSignal: controller.signal });
+      assert.equal(status.statusCode, 'ready');
+      assert.equal(status.matchedProfile, 'cuda13');
+      assert.equal(probes.length, 1);
+      assert.equal(probes[0].registerProcess, register);
+      assert.equal(probes[0].cancelSignal, controller.signal);
+      assert.equal(spawnCalls.length, 0, 'the CUDA 13 summary gate never runs the managed CUDA 12 probe');
+      assert.equal(service.getCachedSummaryCudaStatus().statusCode, 'ready');
+      // Speaker ID's cached managed CUDA 12 status is untouched.
+      assert.equal(service.getCachedCudaStatus(), null);
+      assert.equal(await service.resolveCudaStatusForTranscription(), null);
+    } finally {
+      cleanup();
+    }
+  });
+  for (const [platform, arch] of [['linux', 'arm64'], ['win32', 'x64'], ['darwin', 'arm64']]) {
+    await withProcess({ platform, arch }, async () => {
+      let probed = false;
+      const { service, cleanup } = createLinuxGpuService({ probeLinuxSummaryCuda: async () => { probed = true; return {}; } });
+      try {
+        assert.equal(await service.resolveSummaryCudaStatus(), null, `${platform}-${arch}`);
+        assert.equal(probed, false);
+      } finally {
+        cleanup();
+      }
+    });
+  }
+});

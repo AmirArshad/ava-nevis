@@ -21,6 +21,16 @@ const READY_LINUX_CUDA = {
   missingLibraries: [],
   matchedProfile: 'cuda12',
 };
+const READY_LINUX_SUMMARY_CUDA13 = {
+  feature: 'summary',
+  profile: 'cuda13',
+  statusCode: 'ready',
+  installed: true,
+  deviceAvailable: true,
+  runtimeLoadable: true,
+  missingLibraries: [],
+  matchedProfile: 'cuda13',
+};
 
 function withPlatform(platform, arch, fn) {
   const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
@@ -65,6 +75,8 @@ function registerHandlers(overrides = {}, userDataDir = '/tmp/avanevis-ipc-test'
     summarizeSummaryValidationError: (out) => out,
     getCachedCudaStatus: () => READY_LINUX_CUDA,
     resolveCudaStatusForTranscription: async () => READY_LINUX_CUDA,
+    getCachedSummaryCudaStatus: () => READY_LINUX_SUMMARY_CUDA13,
+    resolveSummaryCudaStatus: async () => READY_LINUX_SUMMARY_CUDA13,
     getSummaryDeviceMemory: async () => ({ totalBytes: 12 * GiB, availableBytes: 11 * GiB }),
     getResidentSummaryModelState: () => ({ status: 'unloaded', modelId: null, modelName: null }),
     releaseSummaryModel: async () => {},
@@ -104,7 +116,7 @@ test('setup-summary-model, validate-summary-model, and set-default-summary-model
           model: getModelById('summary', targetId),
           artifact: getSummaryArtifactForPlatform(targetId, 'linux', 'x64'),
           runtimeArtifact: getSummaryRuntimeArtifactForPlatform('linux', 'x64', undefined, targetId),
-          availability: getSummaryAvailability('linux', 'x64', { cudaStatus: READY_LINUX_CUDA }),
+          availability: getSummaryAvailability('linux', 'x64', { cudaStatus: READY_LINUX_CUDA, summaryCudaStatus: READY_LINUX_SUMMARY_CUDA13 }),
           deviceMemory,
           platform: 'linux',
         });
@@ -723,7 +735,7 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
   assert.equal(chatRefreshCount, 2);
 });
 
-test('set-default-summary-model probes managed CUDA when Linux cache is cold', async (t) => {
+test('set-default-summary-model probes the CUDA 13 summary gate (and managed CUDA status) when Linux caches are cold', async (t) => {
   await withPlatform('linux', 'x64', async () => {
     const userDataDir = createTempUserData(t);
     const manifestDir = path.join(userDataDir, 'ai-addons');
@@ -743,20 +755,29 @@ test('set-default-summary-model probes managed CUDA when Linux cache is cold', a
     }));
 
     let cudaProbeCalls = 0;
+    let summaryCudaProbeCalls = 0;
     const statusCudaInputs = [];
+    const statusSummaryCudaInputs = [];
     const { handlers } = registerHandlers({
       getCachedCudaStatus: () => null,
+      getCachedSummaryCudaStatus: () => null,
       resolveCudaStatusForTranscription: async () => {
         cudaProbeCalls += 1;
         return READY_LINUX_CUDA;
       },
+      resolveSummaryCudaStatus: async ({ registerProcess }) => {
+        assert.equal(typeof registerProcess, 'function');
+        summaryCudaProbeCalls += 1;
+        return READY_LINUX_SUMMARY_CUDA13;
+      },
       getSummaryDeviceMemory: async () => ({ totalBytes: 12 * GiB, availableBytes: 11 * GiB }),
-      checkAiAddonSetupStatus: async ({ summaryModelId, cudaStatus, deviceMemory }) => {
+      checkAiAddonSetupStatus: async ({ summaryModelId, cudaStatus, summaryCudaStatus, deviceMemory }) => {
         statusCudaInputs.push(cudaStatus);
+        statusSummaryCudaInputs.push(summaryCudaStatus);
         const { getSummaryModelFit } = require('../../src/ai-addon/summary-device-fit');
         const { getModelById, getSummaryArtifactForPlatform, getSummaryRuntimeArtifactForPlatform, getSummaryAvailability } = require('../../src/ai-addon-state');
         const targetId = summaryModelId || 'qwen3.5-4b-q4-k-m';
-        const availability = getSummaryAvailability('linux', 'x64', { cudaStatus });
+        const availability = getSummaryAvailability('linux', 'x64', { cudaStatus, summaryCudaStatus });
         const fit = getSummaryModelFit({
           model: getModelById('summary', targetId),
           artifact: getSummaryArtifactForPlatform(targetId, 'linux', 'x64'),
@@ -784,7 +805,9 @@ test('set-default-summary-model probes managed CUDA when Linux cache is cold', a
       { modelId: 'qwen3.5-4b-q4-k-m' },
     );
     assert.equal(cudaProbeCalls, 1);
+    assert.equal(summaryCudaProbeCalls, 1);
     assert.deepEqual(statusCudaInputs, [READY_LINUX_CUDA, READY_LINUX_CUDA]);
+    assert.deepEqual(statusSummaryCudaInputs, [READY_LINUX_SUMMARY_CUDA13, READY_LINUX_SUMMARY_CUDA13]);
     assert.equal(result.features.summary.fit.blocked, false);
     assert.equal(result.summaryLibrary.defaultModelId, 'qwen3.5-4b-q4-k-m');
   });
@@ -818,11 +841,11 @@ test('set-default-summary-model preserves residentModelId on returned status whe
         modelName: 'Qwen3.5 9B',
       }),
       getSummaryDeviceMemory: async () => ({ totalBytes: 12 * GiB, availableBytes: 5 * GiB }),
-      checkAiAddonSetupStatus: async ({ summaryModelId, cudaStatus, deviceMemory }) => {
+      checkAiAddonSetupStatus: async ({ summaryModelId, cudaStatus, summaryCudaStatus, deviceMemory }) => {
         statusDeviceMemories.push(deviceMemory);
         const { getSummaryModelFit } = require('../../src/ai-addon/summary-device-fit');
         const { getModelById, getSummaryArtifactForPlatform, getSummaryRuntimeArtifactForPlatform, getSummaryAvailability } = require('../../src/ai-addon-state');
-        const availability = getSummaryAvailability('linux', 'x64', { cudaStatus });
+        const availability = getSummaryAvailability('linux', 'x64', { cudaStatus, summaryCudaStatus });
         const buildFit = (id) => getSummaryModelFit({
           model: getModelById('summary', id),
           artifact: getSummaryArtifactForPlatform(id, 'linux', 'x64'),

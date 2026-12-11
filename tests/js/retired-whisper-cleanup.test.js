@@ -331,9 +331,11 @@ test('upgrade from a Whisper-era profile: runtime and app-owned models go, user 
   const settingsBefore = fs.readFileSync(path.join(userData, 'settings.json'), 'utf8');
   const hubBefore = snapshotTree(hub);
   const linuxReady = { installed: true, statusCode: 'ready', deviceAvailable: true, runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda12' };
+  // The managed CUDA 12 tree gates Speaker ID and legacy (pre-H-6) CUDA 12
+  // Summaries & Chat installs; new summary installs use their own CUDA 13 gate.
   const linuxGateBefore = [
     getDiarizationAvailability('linux', 'x64', { cudaStatus: linuxReady }),
-    getSummaryAvailability('linux', 'x64', { cudaStatus: linuxReady }),
+    getSummaryAvailability('linux', 'x64', { cudaStatus: linuxReady, runtimeCudaMajor: 12 }),
   ];
   assert.equal(linuxGateBefore[0].supported, true);
   assert.equal(linuxGateBefore[1].supported, true);
@@ -351,11 +353,11 @@ test('upgrade from a Whisper-era profile: runtime and app-owned models go, user 
   assert.equal(fs.readFileSync(path.join(userData, 'settings.json'), 'utf8'), settingsBefore);
   assert.deepEqual(snapshotTree(hub), hubBefore);
 
-  // Linux Speaker ID and Summaries & Chat still admit against the same managed tree.
+  // Linux Speaker ID and legacy CUDA 12 Summaries & Chat still admit against the same managed tree.
   assert.equal(managedLinuxCudaRuntimeExists(userData), true);
   assert.deepEqual([
     getDiarizationAvailability('linux', 'x64', { cudaStatus: linuxReady }),
-    getSummaryAvailability('linux', 'x64', { cudaStatus: linuxReady }),
+    getSummaryAvailability('linux', 'x64', { cudaStatus: linuxReady, runtimeCudaMajor: 12 }),
   ], linuxGateBefore);
 
   // The shared hub folders are offered for explicit removal, not deleted.

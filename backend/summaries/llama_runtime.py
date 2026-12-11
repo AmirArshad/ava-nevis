@@ -7,9 +7,13 @@ future generation runner will use.
 
 from __future__ import annotations
 
+import os
 import platform as platform_module
+import posixpath
 import re
 import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -310,6 +314,110 @@ def strip_llama_prompt_echo(raw_output: str, prompt_text: str) -> str:
 
     return output.strip()
 
+# One CUDA source (H-6). Node sets these for a Linux CUDA 13 llama.cpp build:
+# every CUDA toolkit library the llama.cpp process maps must come from this
+# root with this major. Driver libraries (libcuda, libnvidia-*) are excepted.
+LLAMA_CUDA_ROOT_ENV = "AVANEVIS_LLAMA_CUDA_LIBRARY_ROOT"
+LLAMA_CUDA_MAJOR_ENV = "AVANEVIS_LLAMA_CUDA_MAJOR"
+LLAMA_MAPS_POLL_SECONDS = 0.1
+_LLAMA_CUDA_TOOLKIT_LIBRARY = re.compile(
+    r"^lib(?:cudart|cublas|cublasLt|cufft|cufftw|curand|cusparse|cusolver|nvrtc|nvrtc-builtins|nvJitLink|nvblas|nccl|cudnn[a-z_]*)\.so(?:\.[0-9]+)*$"
+)
+_LLAMA_CUDA_VERSIONED_LIBRARY = re.compile(r"^lib(?:cudart|cublas|cublasLt|nvrtc|nvJitLink|nvblas)\.so")
+_LLAMA_CUDA_DRIVER_LIBRARY = re.compile(r"^libcuda\.so(?:\.[0-9]+)*$")
+
+
+def inspect_llama_cuda_maps(
+    allowed_root: str,
+    maps_text: str,
+    expected_major: str,
+    *,
+    realpath=posixpath.realpath,
+) -> Dict[str, Any]:
+    """Return the CUDA toolkit libraries a llama.cpp process mapped from outside
+    ``allowed_root`` or with the wrong major, and whether the CUDA runtime and
+    the NVIDIA driver were mapped. /proc maps paths are POSIX on every host."""
+    root = realpath(allowed_root) if allowed_root else ""
+    violations: List[str] = []
+    seen = set()
+    cudart_loaded = False
+    driver_loaded = False
+    for line in str(maps_text or "").splitlines():
+        parts = line.split(None, 5)
+        if len(parts) < 6 or not parts[5].startswith("/"):
+            continue
+        mapped = parts[5].strip()
+        if mapped.endswith(" (deleted)"):
+            mapped = mapped[: -len(" (deleted)")]
+        name = posixpath.basename(mapped)
+        if _LLAMA_CUDA_DRIVER_LIBRARY.match(name):
+            driver_loaded = True
+            continue
+        if mapped in seen or not _LLAMA_CUDA_TOOLKIT_LIBRARY.match(name):
+            continue
+        seen.add(mapped)
+        real = realpath(mapped)
+        inside = bool(root) and (real == root or real.startswith(root.rstrip("/") + "/"))
+        right_major = not _LLAMA_CUDA_VERSIONED_LIBRARY.match(name) or bool(
+            re.search(r"\.so\." + re.escape(str(expected_major)) + r"(?:\.|$)", name)
+        )
+        if name.startswith("libcudart.so") and right_major:
+            cudart_loaded = True
+        if not inside or not right_major:
+            violations.append(mapped)
+    return {"violations": violations, "cudartLoaded": cudart_loaded, "driverLoaded": driver_loaded}
+
+
+def _read_process_maps(pid: int) -> Optional[str]:
+    try:
+        with open(f"/proc/{pid}/maps", "r", encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def run_llama_process(args: List[str], *, timeout_seconds: int, cwd: str, env: Optional[Dict[str, str]] = None) -> subprocess.CompletedProcess:
+    """Run llama.cpp. On a Linux CUDA 13 build, watch /proc/<pid>/maps and fail
+    closed if a CUDA library loads from outside the pinned runtime, has the
+    wrong major, or the CUDA runtime is never loaded (no CPU fallback)."""
+    environ = os.environ if env is None else env
+    root = str(environ.get(LLAMA_CUDA_ROOT_ENV) or "")
+    major = str(environ.get(LLAMA_CUDA_MAJOR_ENV) or "")
+    if not (sys.platform.startswith("linux") and root and major):
+        return subprocess.run(args, capture_output=True, check=False, timeout=timeout_seconds, cwd=cwd)
+
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd)
+    deadline = time.monotonic() + timeout_seconds
+    cudart_loaded = False
+    driver_loaded = False
+    while True:
+        maps_text = _read_process_maps(proc.pid)
+        if maps_text is not None:
+            result = inspect_llama_cuda_maps(root, maps_text, major)
+            cudart_loaded = cudart_loaded or result["cudartLoaded"]
+            driver_loaded = driver_loaded or result["driverLoaded"]
+            if result["violations"]:
+                proc.kill()
+                proc.communicate()
+                raise SummaryRuntimeError(
+                    f"llama.cpp loaded CUDA libraries from outside the pinned runtime or not CUDA {major}: "
+                    + ", ".join(sorted(result["violations"])[:5])
+                )
+        try:
+            stdout, stderr = proc.communicate(timeout=LLAMA_MAPS_POLL_SECONDS)
+            break
+        except subprocess.TimeoutExpired:
+            if time.monotonic() > deadline:
+                proc.kill()
+                stdout, stderr = proc.communicate()
+                raise subprocess.TimeoutExpired(args, timeout_seconds, output=stdout, stderr=stderr)
+    if proc.returncode == 0 and not (cudart_loaded and driver_loaded):
+        raise SummaryRuntimeError(
+            f"llama.cpp did not load the CUDA {major} runtime and NVIDIA driver. CPU mode is not supported."
+        )
+    return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
+
+
 def run_llama_prompt(
     runtime: Dict[str, Any],
     *,
@@ -319,11 +427,9 @@ def run_llama_prompt(
 ) -> str:
     args = build_llama_cli_args(runtime, prompt_path=prompt_path, max_tokens=max_tokens)
     prompt_text = Path(prompt_path).read_text(encoding="utf-8")
-    result = subprocess.run(
+    result = run_llama_process(
         args,
-        capture_output=True,
-        check=False,
-        timeout=timeout_seconds,
+        timeout_seconds=timeout_seconds,
         cwd=str(Path(str(runtime["executable"])).parent),
     )
     if result.returncode != 0:
@@ -343,11 +449,9 @@ def smoke_test_llama_runtime(runtime: Dict[str, Any], *, timeout_seconds: int = 
     prompt_path.write_text('{"summary":"ok","topics":[]}', encoding="utf-8")
     try:
         try:
-            result = subprocess.run(
+            result = run_llama_process(
                 build_llama_smoke_test_args(runtime, prompt_path=str(prompt_path)),
-                capture_output=True,
-                check=False,
-                timeout=timeout_seconds,
+                timeout_seconds=timeout_seconds,
                 cwd=str(Path(str(executable)).parent),
             )
         except subprocess.TimeoutExpired as exc:

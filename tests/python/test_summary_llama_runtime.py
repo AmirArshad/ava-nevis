@@ -573,3 +573,158 @@ def test_strip_llama_prompt_echo_handles_long_single_line_truncated_prompt():
     stripped_unclosed = strip_llama_prompt_echo(unclosed_thinking, prompt_text)
     assert 'Loading model' not in stripped_unclosed
     assert stripped_unclosed.startswith('[Start thinking]')
+
+
+# One CUDA source for Linux CUDA 13 llama.cpp children (H-6). /proc maps paths
+# are POSIX on every host; fixed POSIX paths keep these tests portable.
+_LLAMA_ROOT = "/home/user/.config/AvaNevis/ai-addons/runtimes/llama-cpp/llama-cpp-b13023-linux-x64-cuda-13.5/extract"
+_CUDART = f"{_LLAMA_ROOT}/cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64"
+_GOOD_LLAMA_MAPS = "\n".join([
+    f"7f00-7f10 r-xp 00000000 08:01 1 {_LLAMA_ROOT}/llama-b13023/llama-cli",
+    f"7f00-7f10 r-xp 00000000 08:01 2 {_LLAMA_ROOT}/llama-b13023/libggml-cuda.so",
+    f"7f00-7f10 r-xp 00000000 08:01 3 {_CUDART}/libcudart.so.13.2.75",
+    f"7f00-7f10 r-xp 00000000 08:01 4 {_CUDART}/libcublas.so.13.4.0.1",
+    f"7f00-7f10 r-xp 00000000 08:01 5 {_CUDART}/libcublasLt.so.13.4.0.1",
+    "7f00-7f10 r-xp 00000000 08:01 6 /usr/lib/libcuda.so.620.85.02",
+    "7f00-7f10 r-xp 00000000 08:01 7 /usr/lib/libnvidia-ptxjitcompiler.so.620.85.02",
+    "7f00-7f10 rw-p 00000000 00:00 0 [heap]",
+])
+
+
+def _identity(path):
+    return path
+
+
+def test_llama_cuda_maps_accept_only_the_pinned_cuda13_runtime():
+    from backend.summaries.llama_runtime import inspect_llama_cuda_maps
+
+    good = inspect_llama_cuda_maps(_LLAMA_ROOT, _GOOD_LLAMA_MAPS, "13", realpath=_identity)
+    assert good == {"violations": [], "cudartLoaded": True, "driverLoaded": True}
+
+    foreign = _GOOD_LLAMA_MAPS + "\n" + "\n".join([
+        "7f00-7f10 r-xp 00000000 08:01 8 /home/user/.config/AvaNevis/ai-addons/cuda/python/nvidia/cublas/lib/libcublas.so.12",
+        "7f00-7f10 r-xp 00000000 08:01 9 /opt/cuda/lib64/libcublasLt.so.13",
+        f"7f00-7f10 r-xp 00000000 08:01 10 {_CUDART}/libcudart.so.12.8.90",
+        f"7f00-7f10 r-xp 00000000 08:01 11 {_LLAMA_ROOT}-evil/libcublas.so.13",
+    ])
+    assert inspect_llama_cuda_maps(_LLAMA_ROOT, foreign, "13", realpath=_identity)["violations"] == [
+        "/home/user/.config/AvaNevis/ai-addons/cuda/python/nvidia/cublas/lib/libcublas.so.12",
+        "/opt/cuda/lib64/libcublasLt.so.13",
+        f"{_CUDART}/libcudart.so.12.8.90",
+        f"{_LLAMA_ROOT}-evil/libcublas.so.13",
+    ]
+
+    escaped = inspect_llama_cuda_maps(
+        _LLAMA_ROOT,
+        _GOOD_LLAMA_MAPS,
+        "13",
+        realpath=lambda p: "/usr/local/cuda/lib64/libcublas.so.13" if p.endswith("libcublas.so.13.4.0.1") else p,
+    )
+    assert escaped["violations"] == [f"{_CUDART}/libcublas.so.13.4.0.1"]
+
+    cpu_only = "\n".join(line for line in _GOOD_LLAMA_MAPS.splitlines() if "libcud" not in line and "libcublas" not in line)
+    assert inspect_llama_cuda_maps(_LLAMA_ROOT, cpu_only, "13", realpath=_identity) == {
+        "violations": [],
+        "cudartLoaded": False,
+        "driverLoaded": False,
+    }
+
+
+def _child(script):
+    import sys as _sys
+
+    return [_sys.executable, "-c", script]
+
+
+@pytest.fixture
+def llama_runtime_module(monkeypatch):
+    import backend.summaries.llama_runtime as llama_runtime
+
+    original = llama_runtime.inspect_llama_cuda_maps
+    monkeypatch.setattr(llama_runtime.sys, "platform", "linux")
+    monkeypatch.setenv(llama_runtime.LLAMA_CUDA_ROOT_ENV, _LLAMA_ROOT)
+    monkeypatch.setenv(llama_runtime.LLAMA_CUDA_MAJOR_ENV, "13")
+    monkeypatch.setattr(
+        llama_runtime,
+        "inspect_llama_cuda_maps",
+        lambda root, text, major: original(root, text, major, realpath=_identity),
+    )
+    return llama_runtime
+
+
+def test_run_llama_process_admits_a_child_that_maps_only_pinned_cuda13(monkeypatch, tmp_path, llama_runtime_module):
+    reads = []
+
+    def read_maps(pid):
+        reads.append(pid)
+        return _GOOD_LLAMA_MAPS
+
+    monkeypatch.setattr(llama_runtime_module, "_read_process_maps", read_maps)
+    result = llama_runtime_module.run_llama_process(
+        _child("import sys; sys.stdout.write('ok'); sys.stderr.write('log')"),
+        timeout_seconds=30,
+        cwd=str(tmp_path),
+    )
+    assert result.returncode == 0
+    assert result.stdout == b"ok"
+    assert result.stderr == b"log"
+    assert reads, "the child's /proc/<pid>/maps must be read"
+
+
+def test_run_llama_process_kills_a_child_that_maps_a_second_cuda_source(monkeypatch, tmp_path, llama_runtime_module):
+    leaked = _GOOD_LLAMA_MAPS + "\n7f00-7f10 r-xp 00000000 08:01 8 /home/user/.config/AvaNevis/ai-addons/cuda/python/nvidia/cublas/lib/libcublas.so.12"
+    pids = []
+
+    def read_maps(pid):
+        pids.append(pid)
+        return leaked
+
+    monkeypatch.setattr(llama_runtime_module, "_read_process_maps", read_maps)
+    started = __import__("time").monotonic()
+    with pytest.raises(SummaryRuntimeError, match=r"outside the pinned runtime or not CUDA 13: .*libcublas\.so\.12"):
+        llama_runtime_module.run_llama_process(
+            _child("import time; time.sleep(60)"),
+            timeout_seconds=120,
+            cwd=str(tmp_path),
+        )
+    assert __import__("time").monotonic() - started < 30, "the offending child must be killed, not waited for"
+    assert pids
+
+
+def test_run_llama_process_fails_closed_when_cuda_never_loads(monkeypatch, tmp_path, llama_runtime_module):
+    cpu_only = "\n".join(line for line in _GOOD_LLAMA_MAPS.splitlines() if "libcud" not in line and "libcublas" not in line)
+    monkeypatch.setattr(llama_runtime_module, "_read_process_maps", lambda pid: cpu_only)
+    with pytest.raises(SummaryRuntimeError, match="did not load the CUDA 13 runtime and NVIDIA driver. CPU mode is not supported."):
+        llama_runtime_module.run_llama_process(_child("print('cpu answer')"), timeout_seconds=30, cwd=str(tmp_path))
+
+    no_driver = "\n".join(line for line in _GOOD_LLAMA_MAPS.splitlines() if "libcuda.so" not in line)
+    monkeypatch.setattr(llama_runtime_module, "_read_process_maps", lambda pid: no_driver)
+    with pytest.raises(SummaryRuntimeError, match="CPU mode is not supported"):
+        llama_runtime_module.run_llama_process(_child("print('x')"), timeout_seconds=30, cwd=str(tmp_path))
+
+
+def test_run_llama_process_times_out_and_kills_the_child(monkeypatch, tmp_path, llama_runtime_module):
+    import subprocess
+
+    monkeypatch.setattr(llama_runtime_module, "_read_process_maps", lambda pid: _GOOD_LLAMA_MAPS)
+    with pytest.raises(subprocess.TimeoutExpired):
+        llama_runtime_module.run_llama_process(_child("import time; time.sleep(60)"), timeout_seconds=1, cwd=str(tmp_path))
+
+
+def test_run_llama_process_without_the_cuda13_env_keeps_the_plain_run(monkeypatch, tmp_path):
+    import backend.summaries.llama_runtime as llama_runtime
+    import subprocess
+
+    monkeypatch.delenv(llama_runtime.LLAMA_CUDA_ROOT_ENV, raising=False)
+    monkeypatch.delenv(llama_runtime.LLAMA_CUDA_MAJOR_ENV, raising=False)
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append((args, kwargs))
+        return subprocess.CompletedProcess(args, 0, b"ok", b"")
+
+    monkeypatch.setattr(llama_runtime.subprocess, "run", fake_run)
+    monkeypatch.setattr(llama_runtime, "_read_process_maps", lambda pid: pytest.fail("maps must not be read"))
+    result = llama_runtime.run_llama_process(["llama-cli"], timeout_seconds=5, cwd=str(tmp_path))
+    assert result.stdout == b"ok"
+    assert calls == [(["llama-cli"], {"capture_output": True, "check": False, "timeout": 5, "cwd": str(tmp_path)})]

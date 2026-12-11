@@ -823,7 +823,6 @@ test('F2: generate-summary enters metadata before update-ai; quit abort cannot k
 test('summary quit abort terminates an active Linux CUDA probe', async () => {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-sum-cuda-quit-'));
   const recordingsDir = path.join(userData, 'recordings');
-  fs.mkdirSync(path.join(userData, 'ai-addons', 'cuda', 'python'), { recursive: true });
   fs.mkdirSync(recordingsDir, { recursive: true });
   const transcriptPath = path.join(recordingsDir, 'meeting.md');
   fs.writeFileSync(transcriptPath, '# Meeting\n\nHello world.\n');
@@ -870,7 +869,12 @@ test('summary quit abort terminates an active Linux CUDA probe', async () => {
         assertStdoutWithinLimit() {},
       };
     },
-    resolveCudaStatusForTranscription: async ({ registerProcess }) => {
+    // H-6: a CUDA 13 summary probes the CUDA 13 gate (nvidia-smi) in the same
+    // quit-terminable slot the managed CUDA 12 probe used.
+    resolveCudaStatusForTranscription: async () => {
+      throw new Error('a CUDA 13 summary must not run the managed CUDA 12 probe');
+    },
+    resolveSummaryCudaStatus: async ({ registerProcess }) => {
       registerProcess(probeProcess);
       probeStarted = true;
       await probeGate;

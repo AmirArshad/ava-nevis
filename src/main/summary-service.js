@@ -37,6 +37,7 @@ const {
 } = require('../ai-addon/manifest-store');
 const {
   getSummaryArtifactForPlatform: defaultGetSummaryArtifactForPlatform,
+  getSummaryRuntimeCudaMajor,
 } = require('../ai-addon-state');
 const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
 const { normalizeTag } = require('../renderer/tag-helpers');
@@ -129,6 +130,7 @@ function createSummaryService(deps) {
     getSummaryArtifactPath = defaultGetSummaryArtifactPath,
     getSummaryRuntimeDir = defaultGetSummaryRuntimeDir,
     resolveCudaStatusForTranscription = null,
+    resolveSummaryCudaStatus = null,
     distributionMode = null,
     getSystemCudaDllDirs = () => [],
     resourcesPath = process.resourcesPath,
@@ -201,20 +203,18 @@ function createSummaryService(deps) {
       // preflight. Keep the established Windows/macOS meeting-first ordering so
       // their error precedence, cancellation, and checksum timing do not change.
       if (platform !== 'win32' && platform !== 'darwin') {
-        if (platform === 'linux') {
-          const managedRuntimePath = path.join(
-            app.getPath('userData'),
-            'ai-addons',
-            'cuda',
-            'python',
-          );
-          if (!fs.existsSync(managedRuntimePath)) {
-            throw new Error('Local summaries on Linux require the managed CUDA 12 runtime and an NVIDIA GPU.');
-          }
-        } else {
+        // Linux: the authoritative gate is the live CUDA check at queued job
+        // start (CUDA 13, or the managed CUDA 12 gate for a legacy CUDA 12
+        // install). A cold CUDA cache reports 'unsupported', so an installed
+        // and verified model and runtime may continue to that gate; anything
+        // else fails closed here, before the meeting preflight spawns.
+        {
           const platformStatus = await checkAiAddonSetupStatus(getAiAddonRuntimeOptions());
           const unsupportedSummary = platformStatus && platformStatus.features && platformStatus.features.summary;
-          if (unsupportedSummary && unsupportedSummary.status === 'unsupported') {
+          const linuxInstalled = platform === 'linux'
+            && unsupportedSummary?.cache?.valid === true
+            && unsupportedSummary?.runtimeCache?.valid === true;
+          if (unsupportedSummary && unsupportedSummary.status === 'unsupported' && !linuxInstalled) {
             throw new Error(
               (unsupportedSummary.availability && unsupportedSummary.availability.reason)
               || unsupportedSummary.error
@@ -439,10 +439,8 @@ function createSummaryService(deps) {
         action: async (registerProcess) => {
         if (controller.signal.aborted) throw createAiAddonCancelError('Summary generation was canceled.');
         let cudaStatus;
+        let summaryCudaStatus;
         if (platform === 'linux') {
-          if (typeof resolveCudaStatusForTranscription !== 'function') {
-            throw new Error('Linux local summaries require the live CUDA runtime resolver.');
-          }
           // CUDA admission runs before the summary subprocess exists. Keep the
           // probe in the same active-process slot so quit can terminate it
           // instead of clearing the slot and leaving the queue action hanging.
@@ -464,14 +462,37 @@ function createSummaryService(deps) {
           if (controller.signal.aborted) {
             throw createAiAddonCancelError('Summary generation was canceled because the app is quitting.');
           }
-          cudaStatus = await resolveCudaStatusForTranscription({
-            registerProcess: registerSummaryProcess,
-          });
-          if (controller.signal.aborted) {
-            throw createAiAddonCancelError('Summary generation was canceled because the app is quitting.');
-          }
-          if (!isLinuxCudaStatusReadyForAdmission(cudaStatus)) {
-            throw new Error('Linux local summaries require an admitted managed CUDA 12 runtime and NVIDIA GPU.');
+          const legacyCuda12Runtime = getSummaryRuntimeCudaMajor(aiStatus.features.summary.runtimeCache?.runtimeArtifact) === 12;
+          if (!legacyCuda12Runtime) {
+            // CUDA 13 (H-6): the llama.cpp build brings its own pinned CUDA 13.5
+            // libraries; admit only a CUDA 13 capable GPU and driver.
+            if (typeof resolveSummaryCudaStatus !== 'function') {
+              throw new Error('Linux local summaries require the CUDA 13 device check.');
+            }
+            summaryCudaStatus = await resolveSummaryCudaStatus({
+              registerProcess: registerSummaryProcess,
+              cancelSignal: controller.signal,
+            });
+            if (controller.signal.aborted) {
+              throw createAiAddonCancelError('Summary generation was canceled because the app is quitting.');
+            }
+            if (!isLinuxCudaStatusReadyForAdmission(summaryCudaStatus, 'cuda13')) {
+              throw new Error(`Summaries & Chat on Linux need an NVIDIA GPU with a driver that supports CUDA 13.${summaryCudaStatus?.error ? ` ${summaryCudaStatus.error}` : ''} CPU mode is not supported.`);
+            }
+          } else {
+            // Legacy CUDA 12 install (before H-6): unchanged managed CUDA 12 gate.
+            if (typeof resolveCudaStatusForTranscription !== 'function') {
+              throw new Error('Linux local summaries require the live CUDA runtime resolver.');
+            }
+            cudaStatus = await resolveCudaStatusForTranscription({
+              registerProcess: registerSummaryProcess,
+            });
+            if (controller.signal.aborted) {
+              throw createAiAddonCancelError('Summary generation was canceled because the app is quitting.');
+            }
+            if (!isLinuxCudaStatusReadyForAdmission(cudaStatus)) {
+              throw new Error('Linux local summaries require an admitted managed CUDA 12 runtime and NVIDIA GPU.');
+            }
           }
         }
         const deviceMemory = await getSummaryDeviceMemory({ live: true });
@@ -480,6 +501,7 @@ function createSummaryService(deps) {
           verifySelectedSummaryOnly: true,
           verifyChecksums: true, verifyChecksumsIfChanged: true, summaryModelId: selectedModelId, deviceMemory,
           ...(cudaStatus !== undefined ? { cudaStatus } : {}),
+          ...(summaryCudaStatus !== undefined ? { summaryCudaStatus } : {}),
         }));
         if (controller.signal.aborted) throw createAiAddonCancelError('Summary generation was canceled.');
         const admittedFit = admittedStatus.features.summary.fit || admittedStatus.summaryLibrary?.models?.find((item) => item.modelId === selectedModelId)?.fit;

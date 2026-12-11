@@ -451,7 +451,31 @@ test('Linux Speakrs and Qwen summary catalogs are present and CUDA-gated', () =>
   assert.equal(linuxArtifacts.modelPack.transport, 'files');
   assert.equal(linuxArtifacts.modelFiles.length, 9);
   assert.deepEqual(linuxArtifacts.runtimeArtifacts, []);
-  const summaryRuntime = getSummaryRuntimeArtifactForPlatform('linux', 'x64');
+  // H-6: new Linux summary installs use the pinned llama.cpp b13023 CUDA 13.5
+  // build and its own CUDA 13.5 libraries, never the managed CUDA 12 tree.
+  const cuda13Runtime = getSummaryRuntimeArtifactForPlatform('linux', 'x64');
+  assert.equal(cuda13Runtime.id, 'llama-cpp-b13023-linux-x64-cuda-13.5');
+  assert.equal(cuda13Runtime.cudaMajor, 13);
+  assert.deepEqual(
+    cuda13Runtime.artifacts.map(({ fileName, sizeBytes, sha256 }) => ({ fileName, sizeBytes, sha256 })),
+    [
+      {
+        fileName: 'llama-b13023-bin-ubuntu-cuda-13.5-x64.tar.gz',
+        sizeBytes: 233870844,
+        sha256: '090c3e7d120b3f96553342b9627aee0c911d35546cde52394281a76dfd65db02',
+      },
+      {
+        fileName: 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64.tar.gz',
+        sizeBytes: 444080290,
+        sha256: 'dcaf53a77192b0a5f3e8831d89ec3467aa9b75729e54dd80f7b1d77eddb02666',
+      },
+    ],
+  );
+  assert.equal(cuda13Runtime.requiredDynamicLibraries.some((library) => library.source === 'managed-cuda12'), false);
+  assert.equal(validateSummaryRuntimeArtifact(cuda13Runtime), null);
+
+  // The pre-H-6 Linux default stays pinned only for legacy-install continuity.
+  const summaryRuntime = require('../../src/ai-addon-state').SUMMARY_RUNTIME_ARTIFACTS['linux-x64'];
   assert.equal(summaryRuntime.platform, 'linux');
   assert.equal(summaryRuntime.arch, 'x64');
   assert.equal(summaryRuntime.acceleration, 'cuda');
@@ -523,8 +547,29 @@ test('Linux Speakrs and Qwen summary catalogs are present and CUDA-gated', () =>
   });
   assert.equal(admittedStatus.features.diarization.status, 'notConfigured');
   assert.equal(admittedStatus.features.diarization.availability.supported, true);
-  assert.equal(admittedStatus.features.summary.status, 'ready');
-  assert.equal(admittedStatus.features.summary.availability.supported, true);
+  // Managed CUDA 12 admits Speaker ID only; Summaries & Chat need the CUDA 13 gate.
+  assert.equal(admittedStatus.features.summary.status, 'unsupported');
+  assert.equal(admittedStatus.features.summary.availability.supported, false);
+
+  const readySummaryCuda13 = { ...readyCuda, feature: 'summary', profile: 'cuda13', matchedProfile: 'cuda13' };
+  const summaryAdmittedStatus = buildAiAddonStatus({
+    userDataDir: '/tmp/avanevis-linux-addons',
+    platform: 'linux',
+    arch: 'x64',
+    cudaStatus: readyCuda,
+    summaryCudaStatus: readySummaryCuda13,
+    manifest: {
+      features: {
+        diarization: { status: 'notConfigured' },
+        summary: { status: 'ready' },
+      },
+    },
+  });
+  assert.equal(summaryAdmittedStatus.features.diarization.availability.supported, true);
+  assert.equal(summaryAdmittedStatus.features.summary.status, 'ready');
+  assert.equal(summaryAdmittedStatus.features.summary.availability.supported, true);
+  // A CUDA 13 summary gate never admits Speaker ID (its managed CUDA 12 gate is unchanged).
+  assert.equal(getDiarizationAvailability('linux', 'x64', { cudaStatus: null, summaryCudaStatus: readySummaryCuda13 }).supported, false);
 
   const stalePyannoteStatus = buildAiAddonStatus({
     userDataDir: '/tmp/avanevis-linux-addons',
@@ -552,7 +597,9 @@ test('Linux summary runtime environment is explicit and excludes ambient loader 
     'linux',
     'x64',
   );
-  const runtimeDir = getSummaryRuntimeDir(userDataDir, artifact);
+  // Legacy CUDA 12 install (before H-6): unchanged loader path.
+  const legacyRuntime = require('../../src/ai-addon-state').SUMMARY_RUNTIME_ARTIFACTS['linux-x64'];
+  const runtimeDir = getSummaryRuntimeDir(userDataDir, { ...artifact, runtimeArtifactId: legacyRuntime.id });
   const extractDir = path.join(runtimeDir, 'extract', 'cuda-12.8');
   const managedRoot = path.join(userDataDir, 'ai-addons', 'cuda', 'python');
   fs.mkdirSync(extractDir, { recursive: true });
@@ -570,13 +617,16 @@ test('Linux summary runtime environment is explicit and excludes ambient loader 
     const env = buildSummaryRuntimeEnv({
       userDataDir,
       artifact,
+      runtimeArtifact: legacyRuntime,
       platform: 'linux',
       arch: 'x64',
       driverLibraryDirs: [],
     });
     assert.ok(env.LD_LIBRARY_PATH.includes(path.join(runtimeDir, 'extract', 'cuda-12.8')));
     assert.ok(env.LD_LIBRARY_PATH.includes(path.join(runtimeDir, 'extract', 'nvidia', 'nccl', 'lib')));
+    assert.ok(env.LD_LIBRARY_PATH.includes(path.join(managedRoot, 'nvidia', 'cublas', 'lib')));
     assert.ok(!env.LD_LIBRARY_PATH.includes('/untrusted/ambient/path'));
+    assert.equal(env.AVANEVIS_LLAMA_CUDA_LIBRARY_ROOT, undefined);
   } finally {
     if (originalLoaderPath === undefined) {
       delete process.env.LD_LIBRARY_PATH;
@@ -594,7 +644,9 @@ test('Linux summary runtime rejects unexpected loaders and unsafe executable dir
     'linux',
     'x64',
   );
-  const runtimeDir = getSummaryRuntimeDir(userDataDir, artifact);
+  // Legacy CUDA 12 install (before H-6): unchanged loader path.
+  const legacyRuntime = require('../../src/ai-addon-state').SUMMARY_RUNTIME_ARTIFACTS['linux-x64'];
+  const runtimeDir = getSummaryRuntimeDir(userDataDir, { ...artifact, runtimeArtifactId: legacyRuntime.id });
   const extractDir = path.join(runtimeDir, 'extract', 'cuda-12.8');
   const managedRoot = path.join(userDataDir, 'ai-addons', 'cuda', 'python');
   fs.mkdirSync(extractDir, { recursive: true });
@@ -612,6 +664,7 @@ test('Linux summary runtime rejects unexpected loaders and unsafe executable dir
       () => buildSummaryRuntimeEnv({
         userDataDir,
         artifact,
+        runtimeArtifact: legacyRuntime,
         platform: 'linux',
         arch: 'x64',
         driverLibraryDirs: [],
@@ -626,6 +679,7 @@ test('Linux summary runtime rejects unexpected loaders and unsafe executable dir
         () => buildSummaryRuntimeEnv({
           userDataDir,
           artifact,
+          runtimeArtifact: legacyRuntime,
           platform: 'linux',
           arch: 'x64',
           driverLibraryDirs: [],
@@ -641,6 +695,49 @@ test('Linux summary runtime rejects unexpected loaders and unsafe executable dir
   }
 });
 
+test('Linux CUDA 13 summary runtime environment uses only the pinned CUDA 13.5 libraries and the driver', () => {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-summary-cu13-env-'));
+  const state = require('../../src/ai-addon-state');
+  const artifact = state.getSummaryArtifactForPlatform('qwen3.5-9b-q4-k-m', 'linux', 'x64');
+  const runtime = state.getSummaryRuntimeArtifactForPlatform('linux', 'x64', undefined, 'qwen3.5-9b-q4-k-m');
+  assert.equal(runtime.cudaMajor, 13);
+  const runtimeDir = getSummaryRuntimeDir(userDataDir, { ...artifact, runtimeArtifactId: runtime.id });
+  const extractRoot = path.join(runtimeDir, 'extract');
+  const exeDir = path.join(extractRoot, 'llama-b13023');
+  const cudartDir = path.join(extractRoot, 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64');
+  fs.mkdirSync(exeDir, { recursive: true });
+  fs.mkdirSync(cudartDir, { recursive: true });
+  fs.writeFileSync(path.join(exeDir, 'llama-cli'), '');
+  // A managed CUDA 12 tree (Speaker ID) present on the same profile must not leak in.
+  const managedRoot = path.join(userDataDir, 'ai-addons', 'cuda', 'python');
+  fs.mkdirSync(path.join(managedRoot, 'nvidia', 'cublas', 'lib'), { recursive: true });
+  const driverDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-driver-'));
+  const originalLoaderPath = process.env.LD_LIBRARY_PATH;
+  process.env.LD_LIBRARY_PATH = '/untrusted/ambient/path';
+  try {
+    const env = buildSummaryRuntimeEnv({
+      userDataDir, artifact, runtimeArtifact: runtime, platform: 'linux', arch: 'x64', driverLibraryDirs: [driverDir],
+    });
+    const realRoot = fs.realpathSync(extractRoot);
+    const dirs = env.LD_LIBRARY_PATH.split(path.delimiter);
+    assert.deepEqual(dirs.slice(0, 2).sort(), [path.join(realRoot, 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64'), path.join(realRoot, 'llama-b13023')].sort());
+    assert.equal(dirs.at(-1), driverDir);
+    assert.equal(dirs.length, 3);
+    assert.equal(env.LD_LIBRARY_PATH.includes(managedRoot), false);
+    assert.equal(env.LD_LIBRARY_PATH.includes('/untrusted/ambient/path'), false);
+    assert.equal(env.AVANEVIS_LLAMA_CUDA_LIBRARY_ROOT, realRoot);
+    assert.equal(env.AVANEVIS_LLAMA_CUDA_MAJOR, '13');
+  } finally {
+    if (originalLoaderPath === undefined) {
+      delete process.env.LD_LIBRARY_PATH;
+    } else {
+      process.env.LD_LIBRARY_PATH = originalLoaderPath;
+    }
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+    fs.rmSync(driverDir, { recursive: true, force: true });
+  }
+});
+
 test('Linux add-on status uses cached CUDA status instead of waiting behind GPU work', async () => {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-status-'));
   fs.mkdirSync(path.join(userDataDir, 'ai-addons', 'cuda', 'python'), { recursive: true });
@@ -652,10 +749,13 @@ test('Linux add-on status uses cached CUDA status instead of waiting behind GPU 
     missingLibraries: [],
     matchedProfile: 'cuda12',
   };
+  const readySummaryCuda13 = { ...readyCuda, feature: 'summary', profile: 'cuda13', matchedProfile: 'cuda13' };
   const memoryReads = [];
   let trustedChecks = 0;
   let observedCudaStatus = null;
+  let observedSummaryCudaStatus = null;
   let liveProbeCount = 0;
+  let summaryProbeCount = 0;
   let resourceAdmissions = 0;
   const service = createAiAddonIpc({
     app: { getPath: () => userDataDir },
@@ -665,14 +765,20 @@ test('Linux add-on status uses cached CUDA status instead of waiting behind GPU 
     sendToRenderer() {},
     checkAiAddonSetupStatus: async (options) => {
       observedCudaStatus = options.cudaStatus;
+      observedSummaryCudaStatus = options.summaryCudaStatus;
       return { features: { summary: { status: 'unsupported' } } };
     },
     assertTrustedRendererSender() { trustedChecks++; },
     getSummaryDeviceMemory: async ({ live }) => { memoryReads.push(live); return null; },
     getCachedCudaStatus: () => readyCuda,
+    getCachedSummaryCudaStatus: () => readySummaryCuda13,
     resolveCudaStatusForTranscription: async () => {
       liveProbeCount += 1;
       return readyCuda;
+    },
+    resolveSummaryCudaStatus: async () => {
+      summaryProbeCount += 1;
+      return readySummaryCuda13;
     },
     enqueueGpuResourceAction: (action) => {
       resourceAdmissions += 1;
@@ -687,6 +793,7 @@ test('Linux add-on status uses cached CUDA status instead of waiting behind GPU 
       handlers['get-ai-addon-status']({ sender: {} }, { verifyChecksumsIfChanged: true })
     ));
     assert.equal(liveProbeCount, 0);
+    assert.equal(summaryProbeCount, 0);
     assert.equal(resourceAdmissions, 0);
     await withProcessRuntimeAsync({ platform: 'linux', arch: 'x64' }, () => (
       handlers['get-ai-addon-status']({ sender: {} }, { checkDevice: true })
@@ -695,10 +802,12 @@ test('Linux add-on status uses cached CUDA status instead of waiting behind GPU 
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }
   assert.equal(liveProbeCount, 1);
-  assert.equal(resourceAdmissions, 1);
+  assert.equal(summaryProbeCount, 1);
+  assert.equal(resourceAdmissions, 2);
   assert.equal(trustedChecks, 1);
   assert.deepEqual(memoryReads, [false, true]);
   assert.equal(observedCudaStatus, readyCuda);
+  assert.equal(observedSummaryCudaStatus, readySummaryCuda13);
 });
 
 test('Linux Speakrs CUDA admission terminates a probe registered after cancel during hashing', async () => {
@@ -883,11 +992,29 @@ test('Linux summary smoke validation honors passed cudaStatus when cached TTL ex
         modelId: 'qwen3.5-9b-q4-k-m',
         cudaStatus: readyCuda,
         runtimeDir: userDataDir,
-        runtimeArtifact: { id: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8' },
+        runtimeArtifact: { id: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8', acceleration: 'cuda' },
       })
     ));
     assert.deepEqual(result, { ok: true });
     assert.equal(observedModelArgs.modelId, 'qwen3.5-9b-q4-k-m');
+
+    // CUDA 13 runtime: the passed CUDA 13 summary status is honored the same way,
+    // and the managed CUDA 12 status alone does not admit it.
+    const cuda13Runtime = { id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 };
+    await assert.rejects(withProcessRuntimeAsync({ platform: 'linux', arch: 'x64' }, () => (
+      service.validateSummaryRuntimeSmoke({
+        modelId: 'qwen3.5-9b-q4-k-m', cudaStatus: readyCuda, runtimeDir: userDataDir, runtimeArtifact: cuda13Runtime,
+      })
+    )), /CUDA 13/);
+    const cuda13Result = await withProcessRuntimeAsync({ platform: 'linux', arch: 'x64' }, () => (
+      service.validateSummaryRuntimeSmoke({
+        modelId: 'qwen3.5-9b-q4-k-m',
+        summaryCudaStatus: { ...readyCuda, feature: 'summary', profile: 'cuda13', matchedProfile: 'cuda13' },
+        runtimeDir: userDataDir,
+        runtimeArtifact: cuda13Runtime,
+      })
+    ));
+    assert.deepEqual(cuda13Result, { ok: true });
   } finally {
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }
@@ -900,26 +1027,25 @@ test('Linux Chat uses a stale reading for passive status and the fresh probe for
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-chat-cuda-'));
   t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
   const app = { getPath: () => userDataDir };
-  fs.mkdirSync(path.join(userDataDir, 'ai-addons', 'cuda', 'python'), { recursive: true });
   const runtimeDir = path.join(userDataDir, 'runtime');
   fs.mkdirSync(path.join(runtimeDir, 'extract'), { recursive: true });
   fs.writeFileSync(path.join(runtimeDir, 'extract', 'llama-cli'), 'test CLI');
   const readyCuda = {
     statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true,
-    missingLibraries: [], matchedProfile: 'cuda12',
+    missingLibraries: [], matchedProfile: 'cuda13', feature: 'summary', profile: 'cuda13',
   };
   const staleCuda = { ...readyCuda };
   const cachedAt = Date.now() - 6 * 60 * 1000;
   let cached = staleCuda;
   const { getAiAddonRuntimeOptions } = createAiAddonIpc({
     app, path, fs,
-    getCachedCudaStatus: ({ allowStale } = {}) => (
+    getCachedSummaryCudaStatus: ({ allowStale } = {}) => (
       allowStale || Date.now() - cachedAt < 5 * 60 * 1000 ? cached : null
     ),
   });
-  assert.equal(getAiAddonRuntimeOptions().cudaStatus, staleCuda);
+  assert.equal(getAiAddonRuntimeOptions().summaryCudaStatus, staleCuda);
   const artifact = { id: 'model-artifact', estimatedSizeBytes: 2 * 1024 ** 3 };
-  const runtimeArtifact = { id: 'runtime-artifact', executableName: 'llama-cli' };
+  const runtimeArtifact = { id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13, executableName: 'llama-cli' };
   const deviceMemory = { totalBytes: 16 * 1024 ** 3, availableBytes: 12 * 1024 ** 3 };
   const evidence = [{ evidenceId: 'E1', meetingId: 'm1', text: 'Calibrated sensor.' }];
   const liveStatuses = [];
@@ -935,13 +1061,16 @@ test('Linux Chat uses a stale reading for passive status and the fresh probe for
     buildSummaryRuntimeEnv: () => ({}),
     getSummaryDeviceMemory: async () => deviceMemory,
     resolveCudaStatusForTranscription: async () => {
+      throw new Error('Chat on CUDA 13 must not use the managed CUDA 12 gate');
+    },
+    resolveSummaryCudaStatus: async () => {
       probes += 1;
       // Deliberately leave the shared snapshot cold after the queued probe.
       cached = null;
       return readyCuda;
     },
     checkAiAddonSetupStatus: async (options) => {
-      if (options.deviceMemory) liveStatuses.push(options.cudaStatus);
+      if (options.deviceMemory) liveStatuses.push(options.summaryCudaStatus);
       const availability = getSummaryAvailability('linux', 'x64', options);
       const fit = getSummaryModelFit({ artifact, runtimeArtifact, availability, deviceMemory: options.deviceMemory, platform: 'linux' });
       return { features: { summary: {
@@ -981,7 +1110,7 @@ test('Linux Chat uses a stale reading for passive status and the fresh probe for
   assert.equal((await handlers['get-history-qa-eligibility']({})).eligible, true);
   assert.equal(probes, 0);
   assert.equal((await handlers['ask-history']({}, { question: 'Was the sensor calibrated?' })).status, 'answered');
-  assert.equal(getAiAddonRuntimeOptions().cudaStatus, null);
+  assert.equal(getAiAddonRuntimeOptions().summaryCudaStatus, null);
   assert.equal(liveStatuses.length, 1);
   assert.equal(liveStatuses[0], readyCuda);
   assert.equal(probes, 1);
@@ -1003,6 +1132,7 @@ test('default selection and removal return status with Linux CUDA and device mem
     statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true,
     missingLibraries: [], matchedProfile: 'cuda12',
   };
+  const staleSummaryCuda13 = { ...staleCuda, feature: 'summary', profile: 'cuda13', matchedProfile: 'cuda13' };
   const deviceMemory = { totalBytes: 16 * 1024 ** 3 };
   const statusCalls = [];
   const memoryReads = [];
@@ -1015,6 +1145,7 @@ test('default selection and removal return status with Linux CUDA and device mem
       return deviceMemory;
     },
     getCachedCudaStatus: ({ allowStale } = {}) => (allowStale ? staleCuda : null),
+    getCachedSummaryCudaStatus: ({ allowStale } = {}) => (allowStale ? staleSummaryCuda13 : null),
     checkAiAddonSetupStatus: async (options) => {
       statusCalls.push(options);
       const { defaultModelId } = loadManifest({ userDataDir }).summaryLibrary;
@@ -1035,6 +1166,7 @@ test('default selection and removal return status with Linux CUDA and device mem
   for (const options of statusCalls) {
     assert.equal(options.deviceMemory, deviceMemory);
     assert.equal(options.cudaStatus, staleCuda);
+    assert.equal(options.summaryCudaStatus, staleSummaryCuda13);
   }
   const afterRemoval = await withProcessRuntimeAsync({ platform: 'linux', arch: 'x64' }, () => (
     handlers['remove-summary-model']({}, { modelId: oldDefault })

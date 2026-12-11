@@ -69,6 +69,7 @@ const {
 } = require('../main-process/linux-cuda-runtime-helpers');
 const { execFileSync: defaultExecFileSync } = require('child_process');
 const { downloadFile } = require('../ai-addon/download-helpers');
+const { probeLinuxSummaryCudaStatus } = require('../main-process/linux-summary-cuda');
 const {
   createStoreRuntimeDownloadDisabledError,
   normalizeDistributionCapabilities,
@@ -156,6 +157,7 @@ function createGpuRuntimeService(deps) {
       wheel,
       options && options.cancelSignal ? options : {},
     ),
+    probeLinuxSummaryCuda = probeLinuxSummaryCudaStatus,
   } = deps;
 
   // Single shared CUDA status cache + GPU runtime lock. Never copy these lets
@@ -172,6 +174,9 @@ function createGpuRuntimeService(deps) {
   let linuxCudaIntegrityMemo = null;
   let cachedSystemCudaStatus = null;
   let pendingSystemCudaStatus = null;
+  // Summaries & Chat CUDA 13 gate (H-6). Kept apart from cachedCudaStatus,
+  // which is the managed CUDA 12 status that Speaker ID admission reads.
+  let cachedSummaryCudaStatus = null;
 
   function getServicePlatform() {
     return platformOverride || process.platform;
@@ -394,6 +399,39 @@ function createGpuRuntimeService(deps) {
       }
     }
     return cachedCudaStatus;
+  }
+
+  function getCachedSummaryCudaStatus({ allowStale = false } = {}) {
+    if (!cachedSummaryCudaStatus || typeof cachedSummaryCudaStatus !== 'object') {
+      return null;
+    }
+    if (!allowStale) {
+      const maxAgeMs = 5 * 60 * 1000;
+      if (!Number.isFinite(cachedSummaryCudaStatus.cachedAt) || Date.now() - cachedSummaryCudaStatus.cachedAt > maxAgeMs) {
+        return null;
+      }
+    }
+    return cachedSummaryCudaStatus;
+  }
+
+  /**
+   * Live Linux Summaries & Chat CUDA 13 gate: NVIDIA GPU supported by CUDA 13
+   * and a driver that supports CUDA 13. The llama.cpp CUDA 13.5 build brings
+   * its own pinned CUDA libraries, so the managed CUDA 12 tree is not read.
+   * Returns null off Linux x64. Never falls back to CPU.
+   */
+  async function resolveSummaryCudaStatus({ registerProcess, cancelSignal } = {}) {
+    if (getServicePlatform() !== 'linux' || getServiceArch() !== 'x64') {
+      return null;
+    }
+    const status = await probeLinuxSummaryCuda({
+      registerProcess: typeof registerProcess === 'function' ? registerProcess : (proc) => proc,
+      cancelSignal,
+    });
+    cachedSummaryCudaStatus = status && typeof status === 'object'
+      ? { ...status, cachedAt: Date.now() }
+      : null;
+    return cachedSummaryCudaStatus;
   }
 
   function createGpuRuntimeCancelError(message = 'GPU runtime setup was canceled.') {
@@ -1389,6 +1427,8 @@ function createGpuRuntimeService(deps) {
     invalidateCachedCudaStatus,
     getCachedCudaStatus,
     resolveCudaStatusForTranscription,
+    resolveSummaryCudaStatus,
+    getCachedSummaryCudaStatus,
     buildCudaRuntimeEnv,
     getDefaultTranscriptionCudaPackages,
     runGpuRuntimeAction,

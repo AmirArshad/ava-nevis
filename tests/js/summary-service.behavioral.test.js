@@ -31,7 +31,9 @@ function createHarness({
   checkAiAddonSetupStatus,
   getAiAddonRuntimeOptions = (options) => options,
   resolveCudaStatusForTranscription,
+  resolveSummaryCudaStatus,
   getSummaryDeviceMemory,
+  buildSummaryRuntimeEnv = () => ({ LD_LIBRARY_PATH: '/managed/cuda' }),
   platform = 'win32',
   arch = platform === 'darwin' ? 'arm64' : 'x64',
   enqueueAiComputeAction = (action) => action(),
@@ -124,8 +126,9 @@ function createHarness({
     createAiAddonCancelError: createAiAddonCancelErrorStandalone,
     getAiAddonRuntimeOptions,
     resolveCudaStatusForTranscription,
+    resolveSummaryCudaStatus,
     getSummaryDeviceMemory,
-    buildSummaryRuntimeEnv: () => ({ LD_LIBRARY_PATH: '/managed/cuda' }),
+    buildSummaryRuntimeEnv,
     buildSummaryArgs: (options) => [
       '-m', 'summaries.summary_runner',
       '--output-json', options.outputJson,
@@ -197,56 +200,146 @@ test('generate-summary stays fail-closed before spawning preflight when the feat
 
   await assert.rejects(
     handlers['generate-summary']({ sender: {} }, confirmedOptions),
-    /managed CUDA 12 runtime and an NVIDIA GPU/,
+    /not available on Linux in this version/,
   );
   assert.deepEqual(getSpawnedArgs(), []);
 });
 
-test('Linux summary generation fails closed when the live CUDA resolver is unavailable', async () => {
-  const harness = createHarness({ platform: 'linux' });
-  fs.mkdirSync(path.join(path.dirname(harness.recordingsDir), 'ai-addons', 'cuda', 'python'), { recursive: true });
+const LINUX_CUDA13_RUNTIME = { id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 };
+const LINUX_LEGACY_CUDA12_RUNTIME = { id: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8', acceleration: 'cuda' };
 
+function linuxInstalledStatus(runtimeArtifact, overrides = {}) {
+  return async () => ({ features: { summary: {
+    status: 'ready', setupComplete: true, modelId: 'qwen3.5-9b-q4-k-m',
+    cache: { valid: true }, runtimeCache: { valid: true, runtimeArtifact },
+    ...overrides,
+  } } });
+}
+
+test('Linux summary generation fails closed when the live CUDA resolver is unavailable', async () => {
+  // CUDA 13 install: the CUDA 13 device check is mandatory.
+  const harness = createHarness({ platform: 'linux', checkAiAddonSetupStatus: linuxInstalledStatus(LINUX_CUDA13_RUNTIME) });
   await assert.rejects(
     harness.handlers['generate-summary']({ sender: {} }, confirmedOptions),
+    /CUDA 13 device check/,
+  );
+  assert.equal(harness.getSpawnedArgs().some((args) => args.includes('summaries.summary_runner')), false);
+
+  // Legacy CUDA 12 install: the managed CUDA 12 resolver is mandatory.
+  const legacy = createHarness({ platform: 'linux', checkAiAddonSetupStatus: linuxInstalledStatus(LINUX_LEGACY_CUDA12_RUNTIME) });
+  await assert.rejects(
+    legacy.handlers['generate-summary']({ sender: {} }, confirmedOptions),
     /live CUDA runtime resolver/,
   );
+  assert.equal(legacy.getSpawnedArgs().some((args) => args.includes('summaries.summary_runner')), false);
 });
 
-test('Linux summary admission uses the live CUDA result when the cache is cold', async (t) => {
-  const readyCuda = {
+test('Linux summary admission uses the live CUDA 13 result when the cache is cold', async (t) => {
+  const readyCuda13 = {
+    feature: 'summary', profile: 'cuda13',
     statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true,
-    missingLibraries: [], matchedProfile: 'cuda12',
+    missingLibraries: [], matchedProfile: 'cuda13',
   };
   const deviceMemory = { totalBytes: 16 * 1024 ** 3 };
   const checks = [];
   const harness = createHarness({
     platform: 'linux',
-    getAiAddonRuntimeOptions: (options) => ({ cudaStatus: null, ...options }),
+    getAiAddonRuntimeOptions: (options) => ({ cudaStatus: null, summaryCudaStatus: null, ...options }),
     resolveCudaStatusForTranscription: async () => {
+      checks.push('managed-cuda12-probe');
+      throw new Error('Speaker ID managed CUDA 12 must not gate a CUDA 13 summary');
+    },
+    resolveSummaryCudaStatus: async ({ registerProcess, cancelSignal }) => {
+      assert.equal(typeof registerProcess, 'function');
+      assert.ok(cancelSignal);
       checks.push('probe');
-      return readyCuda;
+      return readyCuda13;
     },
     getSummaryDeviceMemory: async ({ live }) => {
       assert.equal(live, true);
       return deviceMemory;
     },
+    buildSummaryRuntimeEnv: ({ runtimeArtifact }) => {
+      assert.equal(runtimeArtifact.id, LINUX_CUDA13_RUNTIME.id);
+      return { LD_LIBRARY_PATH: '/runtime/cuda-13.5', AVANEVIS_LLAMA_CUDA_LIBRARY_ROOT: '/runtime/cuda-13.5', AVANEVIS_LLAMA_CUDA_MAJOR: '13' };
+    },
     checkAiAddonSetupStatus: async (options) => {
-      const ready = options.cudaStatus === readyCuda;
+      const ready = options.summaryCudaStatus === readyCuda13;
       checks.push(ready ? 'ready' : 'cold');
-      if (ready) assert.equal(options.deviceMemory, deviceMemory);
+      if (ready) {
+        assert.equal(options.deviceMemory, deviceMemory);
+        assert.equal(options.cudaStatus, null);
+      }
       return { features: { summary: {
         status: ready ? 'ready' : 'unsupported', setupComplete: ready,
-        modelId: 'qwen3.5-9b-q4-k-m', cache: { valid: true }, runtimeCache: { valid: true },
+        modelId: 'qwen3.5-9b-q4-k-m', cache: { valid: true }, runtimeCache: { valid: true, runtimeArtifact: LINUX_CUDA13_RUNTIME },
         fit: { blocked: !ready, reason: 'Runtime setup needed' },
       } } };
     },
   });
   const userData = path.dirname(harness.recordingsDir);
   t.after(() => fs.rmSync(userData, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(userData, 'ai-addons', 'cuda', 'python'), { recursive: true });
+  // No managed CUDA 12 tree exists: CUDA 13 summaries never need it.
+  assert.equal(fs.existsSync(path.join(userData, 'ai-addons', 'cuda')), false);
   await harness.handlers['generate-summary']({ sender: {} }, confirmedOptions);
-  assert.deepEqual(checks, ['cold', 'probe', 'ready']);
+  assert.deepEqual(checks, ['cold', 'cold', 'probe', 'ready']);
   assert.ok(harness.getSpawnedArgs().some((args) => args.includes('summaries.summary_runner')));
+});
+
+test('Linux summary admission refuses a GPU or driver without CUDA 13 and never falls back to CPU', async () => {
+  let probes = 0;
+  const harness = createHarness({
+    platform: 'linux',
+    checkAiAddonSetupStatus: linuxInstalledStatus(LINUX_CUDA13_RUNTIME),
+    resolveSummaryCudaStatus: async () => {
+      probes += 1;
+      return {
+        feature: 'summary', profile: 'cuda13', statusCode: 'driverTooOld', installed: true,
+        deviceAvailable: true, runtimeLoadable: false, missingLibraries: [], matchedProfile: null,
+        error: 'NVIDIA driver 570.10 is older than 580.65.06.',
+      };
+    },
+    getSummaryDeviceMemory: async () => ({ totalBytes: 16 * 1024 ** 3 }),
+  });
+  await assert.rejects(
+    harness.handlers['generate-summary']({ sender: {} }, confirmedOptions),
+    /supports CUDA 13\. NVIDIA driver 570\.10 is older than 580\.65\.06\. CPU mode is not supported\./,
+  );
+  assert.equal(probes, 1);
+  assert.equal(harness.getSpawnedArgs().some((args) => args.includes('summaries.summary_runner')), false);
+});
+
+test('Linux legacy CUDA 12 summary install keeps the managed CUDA 12 gate until Repair', async (t) => {
+  const readyCuda12 = {
+    statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true,
+    missingLibraries: [], matchedProfile: 'cuda12',
+  };
+  const order = [];
+  const harness = createHarness({
+    platform: 'linux',
+    resolveCudaStatusForTranscription: async () => { order.push('cuda12'); return readyCuda12; },
+    resolveSummaryCudaStatus: async () => { order.push('cuda13'); throw new Error('must not run for a legacy runtime'); },
+    getSummaryDeviceMemory: async () => ({ totalBytes: 16 * 1024 ** 3 }),
+    checkAiAddonSetupStatus: async (options = {}) => {
+      if (options.deviceMemory) assert.equal(options.cudaStatus, readyCuda12);
+      return linuxInstalledStatus(LINUX_LEGACY_CUDA12_RUNTIME)();
+    },
+  });
+  t.after(() => fs.rmSync(path.dirname(harness.recordingsDir), { recursive: true, force: true }));
+  await harness.handlers['generate-summary']({ sender: {} }, confirmedOptions);
+  assert.deepEqual(order, ['cuda12']);
+  assert.ok(harness.getSpawnedArgs().some((args) => args.includes('summaries.summary_runner')));
+
+  const notReady = createHarness({
+    platform: 'linux',
+    resolveCudaStatusForTranscription: async () => ({ ...readyCuda12, statusCode: 'missing', runtimeLoadable: false, matchedProfile: null }),
+    getSummaryDeviceMemory: async () => ({ totalBytes: 16 * 1024 ** 3 }),
+    checkAiAddonSetupStatus: linuxInstalledStatus(LINUX_LEGACY_CUDA12_RUNTIME),
+  });
+  await assert.rejects(
+    notReady.handlers['generate-summary']({ sender: {} }, confirmedOptions),
+    /managed CUDA 12 runtime and NVIDIA GPU/,
+  );
 });
 
 test('failed summary regeneration preserves the previously committed sidecars', async () => {

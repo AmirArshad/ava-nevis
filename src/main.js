@@ -917,6 +917,8 @@ gpuRuntimeService.registerIpc(ipcMain);
 const {
   getCachedCudaStatus,
   resolveCudaStatusForTranscription,
+  resolveSummaryCudaStatus,
+  getCachedSummaryCudaStatus,
   buildCudaRuntimeEnv,
   getSystemCudaDllDirs,
 } = gpuRuntimeService;
@@ -940,6 +942,8 @@ aiAddonIpc = createAiAddonIpc({
   resolveSpeakrsCliPath: resolveAppSpeakrsCliPath,
   getCachedCudaStatus,
   resolveCudaStatusForTranscription,
+  resolveSummaryCudaStatus,
+  getCachedSummaryCudaStatus,
   getSummaryDeviceMemory,
   getResidentSummaryModelState: () => historyQaService?.getModelState(),
   releaseSummaryModel,
@@ -1037,6 +1041,7 @@ summaryService = createSummaryService({
   getAiAddonRuntimeOptions,
   buildSummaryRuntimeEnv,
   resolveCudaStatusForTranscription,
+  resolveSummaryCudaStatus,
   buildSummaryArgs,
   collectPythonProcessOutput,
   sendToRenderer,
@@ -1083,6 +1088,7 @@ historyQaService = createHistoryQaService({
   getAiAddonRuntimeOptions,
   buildSummaryRuntimeEnv,
   resolveCudaStatusForTranscription,
+  resolveSummaryCudaStatus,
   historySearchService,
   chatThreadStore,
   sendToRenderer,

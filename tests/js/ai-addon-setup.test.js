@@ -2690,6 +2690,128 @@ test('legacy summary setup adopts its shared runtime and keeps ready weights off
   assert.equal(fsModule.readFileSync(weights, 'utf8'), 'checksum target\n');
 });
 
+function addCuda13PrimaryRuntime(catalog) {
+  // Mirrors the real catalog after H-6: the CUDA 12 build stays only as the
+  // previous runtime (legacy continuity) and CUDA 13.5 is the new primary.
+  const legacy = catalog.summary.runtimeArtifacts['win32-x64'];
+  legacy.id = 'summary-runtime-win32-x64-cuda-12.4';
+  catalog.summary.cuda13RuntimeArtifacts = {
+    'win32-x64': {
+      ...structuredClone(legacy),
+      id: 'summary-runtime-win32-x64-cuda-13.5',
+      cudaMajor: 13,
+      artifacts: [{
+        ...structuredClone(legacy.artifacts[0]),
+        fileName: 'runtime13.zip',
+        sha256: '6175b30b0e5d8645f31851b97d40566cbcf243968d954dbc639082402f99aca7',
+        sizeBytes: 19,
+        downloadUrl: 'https://github.com/example/runtime13.zip',
+      }],
+    },
+  };
+  return catalog;
+}
+
+async function installLegacyCuda12Summary(fsModule, userDataDir) {
+  const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  catalog.summary.runtimeArtifacts['win32-x64'].id = 'summary-runtime-win32-x64-cuda-12.4';
+  await setupSummaryModel({ userDataDir, platform: 'win32', arch: 'x64', modelId: 'summary-model', fsModule, catalog,
+    downloader: async ({ url, destinationPath }) => fsModule.writeFileSync(destinationPath, url.endsWith('/runtime.zip') ? 'runtime archive\n' : 'checksum target\n'),
+    extractor: async (_archive, extractDir) => fsModule.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'cuda12-bin'),
+  });
+  const legacyDir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', 'summary-runtime-win32-x64-cuda-12.4');
+  assert.equal(fsModule.existsSync(path.join(legacyDir, 'extract', 'llama-cli.exe')), true);
+  return { catalog: addCuda13PrimaryRuntime(catalog), legacyDir };
+}
+
+test('a legacy CUDA 12 summary install keeps working, and Repair moves it to CUDA 13.5 and removes the old files', async () => {
+  const fsModule = createMemoryFs();
+  const userDataDir = '/tmp/AvaNevis';
+  const { catalog, legacyDir } = await installLegacyCuda12Summary(fsModule, userDataDir);
+  const cuda13Dir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', 'summary-runtime-win32-x64-cuda-13.5');
+
+  // Recognised: valid install on the previous CUDA 12 build, flagged for Repair, no re-download needed to keep working.
+  const before = await checkAiAddonSetupStatus({ userDataDir, platform: 'win32', arch: 'x64', fsModule, catalog });
+  assert.equal(before.features.summary.setupComplete, true);
+  assert.equal(before.features.summary.runtimeCache.valid, true);
+  assert.equal(before.features.summary.runtimeCache.runtimeArtifact.id, 'summary-runtime-win32-x64-cuda-12.4');
+  assert.equal(before.features.summary.runtimeOutdated, true);
+  const entry = before.summaryLibrary.models.find((model) => model.modelId === 'summary-model');
+  assert.equal(entry.runtimeOutdated, true);
+  assert.equal(entry.legacyCudaMajor, 12);
+  assert.match(entry.repairMessage, /Run Repair to move it to CUDA 13/);
+  assert.equal(entry.additionalDownloadBytes >= 19, true, 'Repair download size includes the CUDA 13.5 runtime');
+
+  // Repair = explicit setup of the same model: downloads only the pinned CUDA 13.5 runtime.
+  const downloads = [];
+  const validated = [];
+  const repaired = await setupSummaryModel({ userDataDir, platform: 'win32', arch: 'x64', modelId: 'summary-model', fsModule, catalog,
+    downloader: async ({ url, destinationPath }) => {
+      downloads.push(url);
+      fsModule.writeFileSync(destinationPath, 'runtime archive 13\n');
+    },
+    extractor: async (_archive, extractDir) => fsModule.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'cuda13-bin'),
+    runtimeValidator: async ({ runtimeDir }) => {
+      validated.push(runtimeDir);
+      // The old build must still be on disk while the new one is validated.
+      assert.equal(fsModule.existsSync(legacyDir), true);
+    },
+  });
+  assert.deepEqual(downloads, ['https://github.com/example/runtime13.zip']);
+  assert.deepEqual(validated, [cuda13Dir]);
+  assert.equal(repaired.features.summary.setupComplete, true);
+  assert.equal(repaired.features.summary.runtimeCache.runtimeArtifact.id, 'summary-runtime-win32-x64-cuda-13.5');
+  assert.notEqual(repaired.features.summary.runtimeOutdated, true);
+  assert.equal(fsModule.existsSync(legacyDir), false, 'old CUDA 12 runtime removed after Repair');
+  for (const suffix of ['.staging', '.backup', '.adopting']) {
+    assert.equal(fsModule.existsSync(`${legacyDir}${suffix}`), false);
+  }
+  assert.equal(fsModule.readFileSync(path.join(cuda13Dir, 'extract', 'llama-cli.exe'), 'utf8'), 'cuda13-bin');
+});
+
+test('a failed or canceled Repair keeps the legacy CUDA 12 summary install working', async () => {
+  const { AI_ADDON_CANCEL_CODE } = require('../../src/ai-addon/progress-events');
+  for (const mode of ['fail-download', 'cancel-download', 'fail-validate', 'cancel-validate']) {
+    const fsModule = createMemoryFs();
+    const userDataDir = '/tmp/AvaNevis';
+    const { catalog, legacyDir } = await installLegacyCuda12Summary(fsModule, userDataDir);
+    const cuda13Dir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', 'summary-runtime-win32-x64-cuda-13.5');
+    const isValidateMode = mode.endsWith('-validate');
+    const run = setupSummaryModel({ userDataDir, platform: 'win32', arch: 'x64', modelId: 'summary-model', fsModule, catalog,
+      downloader: async ({ destinationPath }) => {
+        if (mode === 'cancel-download') {
+          const error = new Error('canceled');
+          error.code = AI_ADDON_CANCEL_CODE;
+          throw error;
+        }
+        fsModule.writeFileSync(destinationPath, isValidateMode ? 'runtime archive 13\n' : 'tampered runtime\n');
+      },
+      extractor: async (_archive, extractDir) => {
+        if (!isValidateMode) assert.fail('a tampered archive must not be extracted');
+        fsModule.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'cuda13-bin');
+      },
+      runtimeValidator: isValidateMode
+        ? async () => {
+          const error = new Error(mode === 'cancel-validate' ? 'canceled' : 'smoke failed');
+          if (mode === 'cancel-validate') error.code = AI_ADDON_CANCEL_CODE;
+          throw error;
+        }
+        : undefined,
+    });
+    const status = await run;
+    assert.equal(status.features.summary.status, 'ready', mode);
+    assert.equal(status.features.summary.setupComplete, true, mode);
+    assert.equal(status.features.summary.runtimeCache.valid, true, mode);
+    assert.equal(status.features.summary.runtimeCache.runtimeArtifact.id, 'summary-runtime-win32-x64-cuda-12.4', mode);
+    assert.equal(status.features.summary.runtimeOutdated, true, mode);
+    assert.equal(fsModule.existsSync(path.join(legacyDir, 'extract', 'llama-cli.exe')), true, mode);
+    assert.equal(fsModule.existsSync(cuda13Dir), false, `${mode}: failed/canceled CUDA 13 runtime is cleaned up`);
+    if (mode.startsWith('fail-')) {
+      assert.match(status.features.summary.error || '', /Repair failed[^]*keeps using its CUDA 12 runtime/, mode);
+    }
+  }
+});
+
 test('summary removal keeps a retry record until shared runtime deletion succeeds', async () => {
   const fsModule = createMemoryFs();
   const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
@@ -2746,6 +2868,10 @@ test('summary removal returns status using supplied Linux CUDA and device memory
       statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true,
       missingLibraries: [], matchedProfile: 'cuda12',
     },
+    summaryCudaStatus: {
+      feature: 'summary', profile: 'cuda13', statusCode: 'ready', installed: true, deviceAvailable: true,
+      runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda13',
+    },
     deviceMemory: { totalBytes: 16 * 1024 ** 3, availableBytes: 1024 },
   });
   const fit = status.summaryLibrary.models.find((model) => model.modelId === 'qwen3.5-9b-q4-k-m').fit;
@@ -2763,6 +2889,10 @@ test('Linux device check reports compatible catalog models on nominal 12 GB VRAM
       statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true,
       missingLibraries: [], matchedProfile: 'cuda12',
     },
+    summaryCudaStatus: {
+      feature: 'summary', profile: 'cuda13', statusCode: 'ready', installed: true, deviceAvailable: true,
+      runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda13',
+    },
     deviceMemory: { totalBytes: 12282 * MiB, availableBytes: 12000 * MiB },
   });
   for (const modelId of ['qwen3.5-9b-q4-k-m', 'qwen3.5-4b-q4-k-m', 'gemma-4-e4b', 'gemma-4-12b']) {
@@ -2770,6 +2900,44 @@ test('Linux device check reports compatible catalog models on nominal 12 GB VRAM
     assert.equal(fit.status, 'likely_fits', modelId);
     assert.equal(fit.blocked, false, modelId);
   }
+});
+
+test('Linux Summaries & Chat gate is CUDA 13: a ready managed CUDA 12 tree alone does not admit a new install', async () => {
+  const MiB = 1024 ** 2;
+  const cuda12Only = await checkAiAddonSetupStatus({
+    userDataDir: '/tmp/AvaNevis', fsModule: createMemoryFs(), platform: 'linux', arch: 'x64',
+    cudaStatus: {
+      statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true,
+      missingLibraries: [], matchedProfile: 'cuda12',
+    },
+    summaryCudaStatus: {
+      feature: 'summary', profile: 'cuda13', statusCode: 'driverTooOld', installed: true, deviceAvailable: true,
+      runtimeLoadable: false, missingLibraries: [], matchedProfile: null,
+      error: 'NVIDIA driver 570.10 is older than 580.65.06.',
+    },
+    deviceMemory: { totalBytes: 12282 * MiB, availableBytes: 12000 * MiB },
+  });
+  assert.equal(cuda12Only.features.summary.availability.supported, false);
+  assert.match(cuda12Only.features.summary.availability.reason, /CUDA 13/);
+  assert.match(cuda12Only.features.summary.availability.reason, /CPU and cloud modes are not supported/);
+  const { fit } = cuda12Only.summaryLibrary.models.find((model) => model.modelId === DEFAULT_SUMMARY_MODEL_ID);
+  assert.equal(fit.blocked, true);
+
+  // CUDA 13 ready, managed CUDA 12 missing (Speaker ID not set up): Summaries & Chat still admitted.
+  const cuda13Only = await checkAiAddonSetupStatus({
+    userDataDir: '/tmp/AvaNevis', fsModule: createMemoryFs(), platform: 'linux', arch: 'x64',
+    cudaStatus: {
+      statusCode: 'missing', installed: false, deviceAvailable: true, runtimeLoadable: false,
+      missingLibraries: ['libcublas.so.12'], matchedProfile: null,
+    },
+    summaryCudaStatus: {
+      feature: 'summary', profile: 'cuda13', statusCode: 'ready', installed: true, deviceAvailable: true,
+      runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda13',
+    },
+    deviceMemory: { totalBytes: 12282 * MiB, availableBytes: 12000 * MiB },
+  });
+  assert.equal(cuda13Only.features.summary.availability.supported, true);
+  assert.equal(cuda13Only.summaryLibrary.models.find((model) => model.modelId === DEFAULT_SUMMARY_MODEL_ID).fit.blocked, false);
 });
 
 test('cold managed Linux CUDA status reports checking', async () => {
@@ -3022,6 +3190,7 @@ test('validateSummaryRuntimeArtifact accepts qualified b13023, CUDA 13.5, and le
   for (const [platform, arch] of [['darwin', 'arm64'], ['win32', 'x64'], ['linux', 'x64']]) {
     const runtime = getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, 'gemma-4-e4b');
     assert.equal(runtime.version, 'b13023');
+    assert.equal(runtime.cudaMajor, platform === 'darwin' ? undefined : 13);
     assert.equal(validateSummaryRuntimeArtifact(runtime), null);
     const current = AI_MODEL_CATALOG.summary.b13023RuntimeArtifacts[`${platform}-${arch}`];
     assert.equal(current.version, 'b13023');
@@ -3044,63 +3213,95 @@ test('validateSummaryRuntimeArtifact accepts qualified b13023, CUDA 13.5, and le
   }
   const tamperedCuda13 = structuredClone(AI_MODEL_CATALOG.summary.cuda13RuntimeArtifacts['linux-x64']);
   tamperedCuda13.commit = '0'.repeat(40);
-  assert.match(validateSummaryRuntimeArtifact(tamperedCuda13), /CUDA 12/);
+  assert.match(validateSummaryRuntimeArtifact(tamperedCuda13), /pinned x86_64 CUDA build/);
+
+  // A CUDA 13 entry whose archive hash or extracted-file hash differs from the catalog pin is rejected.
+  const tamperedArchive = structuredClone(AI_MODEL_CATALOG.summary.cuda13RuntimeArtifacts['linux-x64']);
+  tamperedArchive.artifacts[0].sha256 = '0'.repeat(64);
+  assert.match(validateSummaryRuntimeArtifact(tamperedArchive), /does not match its pinned archives/);
+  const tamperedFile = structuredClone(AI_MODEL_CATALOG.summary.cuda13RuntimeArtifacts['linux-x64']);
+  tamperedFile.artifacts[1].requiredFiles[0].sha256 = '1'.repeat(64);
+  assert.match(validateSummaryRuntimeArtifact(tamperedFile), /does not match its pinned archives/);
+  const swappedArchive = structuredClone(AI_MODEL_CATALOG.summary.cuda13RuntimeArtifacts['linux-x64']);
+  swappedArchive.artifacts[1] = structuredClone(AI_MODEL_CATALOG.summary.b13023RuntimeArtifacts['linux-x64'].artifacts[1]);
+  assert.match(validateSummaryRuntimeArtifact(swappedArchive), /does not match its pinned archives|bundled CUDA dependency: libcudart\.so\.13/);
+
+  // Wrong major: a CUDA 13 runtime may not pull a CUDA 12 or managed-tree library (one CUDA source).
+  const wrongMajor = structuredClone(AI_MODEL_CATALOG.summary.cuda13RuntimeArtifacts['linux-x64']);
+  wrongMajor.requiredDynamicLibraries.push({ fileName: 'libcublas.so.12', source: 'managed-cuda12', relativePath: 'nvidia/cublas/lib/libcublas.so.12' });
+  assert.match(validateSummaryRuntimeArtifact(wrongMajor), /must not load CUDA 12 libraries: libcublas\.so\.12/);
+  const wrongMajorDeclared = structuredClone(AI_MODEL_CATALOG.summary.cuda13RuntimeArtifacts['linux-x64']);
+  wrongMajorDeclared.cudaMajor = 12;
+  assert.match(validateSummaryRuntimeArtifact(wrongMajorDeclared), /CUDA/);
 
   const missingCuda13Lib = structuredClone(AI_MODEL_CATALOG.summary.cuda13RuntimeArtifacts['linux-x64']);
   const cuda13Archive = missingCuda13Lib.artifacts.find((archive) => archive.kind === 'cuda-runtime-archive');
   cuda13Archive.requiredFiles = cuda13Archive.requiredFiles.filter((file) => !file.path.endsWith('/libcublasLt.so.13'));
   assert.match(validateSummaryRuntimeArtifact(missingCuda13Lib), /libcublasLt\.so\.13/);
 
-  const legacyLinux = getSummaryRuntimeArtifactForPlatform('linux', 'x64', AI_MODEL_CATALOG, 'qwen3.5-9b-q4-k-m');
+  // The pre-H-6 Linux default (ai-dock v0.3.0, CUDA 12 + NCCL) stays valid for legacy continuity only.
+  const legacyLinux = AI_MODEL_CATALOG.summary.runtimeArtifacts['linux-x64'];
+  assert.equal(legacyLinux.id, 'llama-cpp-v0.3.0-linux-x64-cuda-12.8');
   assert.equal(validateSummaryRuntimeArtifact(legacyLinux), null);
   const missingNccl = structuredClone(legacyLinux);
   missingNccl.artifacts = missingNccl.artifacts.filter((archive) => archive.kind !== 'nccl-wheel');
   assert.match(validateSummaryRuntimeArtifact(missingNccl), /NCCL/);
 });
 
-test('checkSummaryRuntimeCache preserves installed legacy b12631 runtime for b13023 models without forced re-download', async () => {
+test('checkSummaryRuntimeCache keeps an installed CUDA 12 runtime working as a legacy install until the CUDA 13.5 runtime is installed', async () => {
   const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
   const fsModule = createMemoryFs();
   const userDataDir = '/tmp/AvaNevis';
-  const legacyB12631Dir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', 'llama-cpp-b12631-win32-x64-cuda-12.4', 'extract');
+  const runtimeRoot = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp');
+  const legacyB12631Dir = path.join(runtimeRoot, 'llama-cpp-b12631-win32-x64-cuda-12.4', 'extract');
   fsModule.mkdirSync(legacyB12631Dir, { recursive: true });
   fsModule.writeFileSync(path.join(legacyB12631Dir, 'llama-cli.exe'), 'legacy-b12631-bin');
-
-  // With only legacy b12631 on disk, gemma-4-e4b (pinned to b13023) stays valid via legacy continuity.
-  const fallbackCache = await checkSummaryRuntimeCache({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    modelId: 'gemma-4-e4b',
-    fsModule,
-    catalog: AI_MODEL_CATALOG,
-    verifyChecksum: true,
+  const check = () => checkSummaryRuntimeCache({
+    userDataDir, platform: 'win32', arch: 'x64', modelId: 'gemma-4-e4b', fsModule, catalog: AI_MODEL_CATALOG, verifyChecksum: true,
   });
+
+  // With only legacy b12631 on disk, gemma-4-e4b stays valid (no forced re-download) and is flagged for Repair.
+  const fallbackCache = await check();
   assert.equal(fallbackCache.installed, true);
   assert.equal(fallbackCache.valid, true);
   assert.equal(fallbackCache.legacyRuntimeFallback, true);
+  assert.equal(fallbackCache.runtimeOutdated, true);
+  assert.equal(fallbackCache.legacyCudaMajor, 12);
+  assert.match(fallbackCache.repairMessage, /older CUDA 12 runtime\. Run Repair to move it to CUDA 13\./);
   assert.equal(fallbackCache.runtimeArtifact.id, 'llama-cpp-b12631-win32-x64-cuda-12.4');
-  assert.equal(fallbackCache.runtimeArtifact.version, 'b12631');
 
-  // Once b13023 is installed alongside it, b13023 takes precedence.
-  const currentB13023Dir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', 'llama-cpp-b13023-win32-x64-cuda-12.4', 'extract');
-  fsModule.mkdirSync(currentB13023Dir, { recursive: true });
-  fsModule.writeFileSync(path.join(currentB13023Dir, 'llama-cli.exe'), 'current-b13023-bin');
+  // The pre-H-6 b13023 CUDA 12.4 build is preferred over b12631, and is still legacy.
+  const b13023Cuda12Dir = path.join(runtimeRoot, 'llama-cpp-b13023-win32-x64-cuda-12.4', 'extract');
+  fsModule.mkdirSync(b13023Cuda12Dir, { recursive: true });
+  fsModule.writeFileSync(path.join(b13023Cuda12Dir, 'llama-cli.exe'), 'b13023-cuda12-bin');
+  const b13023Cuda12 = await check();
+  assert.equal(b13023Cuda12.valid, true);
+  assert.equal(b13023Cuda12.runtimeArtifact.id, 'llama-cpp-b13023-win32-x64-cuda-12.4');
+  assert.equal(b13023Cuda12.runtimeOutdated, true);
 
-  const upgradedCache = await checkSummaryRuntimeCache({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    modelId: 'gemma-4-e4b',
-    fsModule,
-    catalog: AI_MODEL_CATALOG,
-    verifyChecksum: true,
-  });
+  // Once the CUDA 13.5 primary is installed it takes precedence and nothing is flagged.
+  const cuda13Dir = path.join(runtimeRoot, 'llama-cpp-b13023-win32-x64-cuda-13.5', 'extract');
+  fsModule.mkdirSync(cuda13Dir, { recursive: true });
+  fsModule.writeFileSync(path.join(cuda13Dir, 'llama-cli.exe'), 'cuda13-bin');
+  const upgradedCache = await check();
   assert.equal(upgradedCache.installed, true);
   assert.equal(upgradedCache.valid, true);
   assert.equal(upgradedCache.legacyRuntimeFallback, undefined);
-  assert.equal(upgradedCache.runtimeArtifact.id, 'llama-cpp-b13023-win32-x64-cuda-12.4');
-  assert.equal(upgradedCache.runtimeArtifact.version, 'b13023');
+  assert.equal(upgradedCache.runtimeOutdated, undefined);
+  assert.equal(upgradedCache.runtimeArtifact.id, 'llama-cpp-b13023-win32-x64-cuda-13.5');
+  assert.equal(upgradedCache.runtimeArtifact.cudaMajor, 13);
+
+  // Qwen3.5 (default) legacy install on b9173 CUDA 12.4 is recognised the same way.
+  const qwenFs = createMemoryFs();
+  const b9173Dir = path.join(runtimeRoot, 'llama-cpp-b9173-win32-x64-cuda-12.4', 'extract');
+  qwenFs.mkdirSync(b9173Dir, { recursive: true });
+  qwenFs.writeFileSync(path.join(b9173Dir, 'llama-cli.exe'), 'b9173-bin');
+  const qwen = await checkSummaryRuntimeCache({
+    userDataDir, platform: 'win32', arch: 'x64', modelId: 'qwen3.5-9b-q4-k-m', fsModule: qwenFs, catalog: AI_MODEL_CATALOG, verifyChecksum: true,
+  });
+  assert.equal(qwen.valid, true);
+  assert.equal(qwen.runtimeArtifact.id, 'llama-cpp-b9173-win32-x64-cuda-12.4');
+  assert.equal(qwen.runtimeOutdated, true);
 });
 
 test('Linux b12631 legacy continuity verifies pinned files, builds runtime env, and preserves/cleans up shared runtime across models', async () => {
@@ -3247,7 +3448,23 @@ test('Linux b12631 legacy continuity verifies pinned files, builds runtime env, 
 
 test('validateSummaryRuntimeArtifact requires the audited Linux CUDA archive and library closure', () => {
   const { validateSummaryRuntimeArtifact } = require('../../src/ai-addon/manifest-store');
-  const candidate = getSummaryRuntimeArtifactForPlatform('linux', 'x64', undefined, 'gemma-4-e4b');
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  const cuda13 = getSummaryRuntimeArtifactForPlatform('linux', 'x64', undefined, 'gemma-4-e4b');
+  assert.equal(cuda13.id, 'llama-cpp-b13023-linux-x64-cuda-13.5');
+  const cuda13MissingArchive = structuredClone(cuda13);
+  cuda13MissingArchive.artifacts = cuda13MissingArchive.artifacts.filter((archive) => archive.kind !== 'cuda-runtime-archive');
+  assert.match(validateSummaryRuntimeArtifact(cuda13MissingArchive), /pinned archives|CUDA 13\.5 archive/);
+  for (const fileName of ['libcudart.so.13', 'libcublasLt.so.13']) {
+    const wrongSource13 = structuredClone(cuda13);
+    wrongSource13.requiredDynamicLibraries.find((library) => library.fileName === fileName).source = 'system';
+    assert.match(validateSummaryRuntimeArtifact(wrongSource13), new RegExp(fileName.replace(/\./g, '\\.')));
+  }
+  const cuda13MissingDriver = structuredClone(cuda13);
+  cuda13MissingDriver.requiredDynamicLibraries = cuda13MissingDriver.requiredDynamicLibraries.filter((library) => library.source !== 'nvidia-driver');
+  assert.match(validateSummaryRuntimeArtifact(cuda13MissingDriver), /NVIDIA driver/);
+
+  // Legacy b13023 CUDA 12.8 closure (pre-H-6 installs) keeps its own checks.
+  const candidate = AI_MODEL_CATALOG.summary.b13023RuntimeArtifacts['linux-x64'];
 
   const missingArchive = structuredClone(candidate);
   missingArchive.artifacts = missingArchive.artifacts.filter((archive) => archive.kind !== 'cuda-runtime-archive');

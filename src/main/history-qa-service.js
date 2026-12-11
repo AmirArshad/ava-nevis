@@ -38,11 +38,13 @@ const {
   getSummaryRuntimeArtifactForPlatform: defaultGetSummaryRuntimeArtifactForPlatform,
   getModelById: defaultGetModelById,
   getRetiredSummaryModelById: defaultGetRetiredSummaryModelById,
+  getSummaryRuntimeCudaMajor,
 } = require('../ai-addon-state');
 const {
   buildSummaryRuntimeEnv: defaultBuildSummaryRuntimeEnv,
 } = require('../ai-addon/manifest-store');
 const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
+const { verifyLinuxLlamaCudaMaps } = require('../main-process/linux-summary-cuda');
 const { mergeCaseInsensitiveEnv } = require('../main-process/path-safety-helpers');
 const { redactSensitiveText } = require('../ai-progress-sanitizer');
 const { normalizeDistributionCapabilities } = require('./distribution-mode');
@@ -414,6 +416,8 @@ function createHistoryQaService(deps) {
     getSummaryRuntimeDir = defaultGetSummaryRuntimeDir,
     buildSummaryRuntimeEnv = defaultBuildSummaryRuntimeEnv,
     resolveCudaStatusForTranscription = null,
+    resolveSummaryCudaStatus = null,
+    verifyLlamaCudaMaps = verifyLinuxLlamaCudaMaps,
     historySearchService,
     chatThreadStore,
     sendToRenderer = () => {},
@@ -521,6 +525,7 @@ function createHistoryQaService(deps) {
     summaryModelId = null,
     deviceMemory,
     cudaStatus,
+    summaryCudaStatus,
     checkFit = false,
     fallbackToUsableLibraryModel = false,
   } = {}) {
@@ -532,6 +537,7 @@ function createHistoryQaService(deps) {
         ...(summaryModelId ? { summaryModelId } : {}),
         ...(deviceMemory !== undefined ? { deviceMemory } : {}),
         ...(cudaStatus !== undefined ? { cudaStatus } : {}),
+        ...(summaryCudaStatus !== undefined ? { summaryCudaStatus } : {}),
       }),
     );
     const evaluateStatus = (targetStatus) => {
@@ -567,11 +573,14 @@ function createHistoryQaService(deps) {
       const runtimeDir = summaryStatus.runtimeCache?.runtimeDir || null;
 
       if (platform === 'linux') {
+        // CUDA 13 installs need nothing from the managed CUDA 12 tree; a legacy
+        // CUDA 12 install (before H-6) still does until Repair.
+        const legacyCuda12Runtime = getSummaryRuntimeCudaMajor(runtimeArtifact) === 12;
         const managedRuntimePath = path.join(app.getPath('userData'), 'ai-addons', 'cuda', 'python');
-        if (!fs.existsSync(managedRuntimePath)) {
+        if (legacyCuda12Runtime && !fs.existsSync(managedRuntimePath)) {
           return {
             eligible: false,
-            reason: 'Chat on Linux requires the CUDA 12 runtime and the Summaries & Chat add-on.',
+            reason: 'This Chat model uses the older CUDA 12 runtime, which needs the CUDA 12 runtime in GPU Acceleration. Run Repair in Settings to move it to CUDA 13.',
             setupTarget: 'ai-addons',
             modelId,
             modelName,
@@ -659,6 +668,7 @@ function createHistoryQaService(deps) {
             summaryModelId: candidate.modelId,
             ...(deviceMemory !== undefined ? { deviceMemory } : {}),
             ...(cudaStatus !== undefined ? { cudaStatus } : {}),
+            ...(summaryCudaStatus !== undefined ? { summaryCudaStatus } : {}),
           }),
         );
         const evaluated = evaluateStatus(candidateStatus);
@@ -1024,6 +1034,15 @@ function createHistoryQaService(deps) {
         if (cancelSignal?.aborted || serverEntry.unloading || isQuitCommitted()) throw cancelSignal?.reason || createQaCancelError();
         if (exited || residentServer !== serverEntry) throw new Error('Local Q&A model server exited during startup.');
         if (healthy) {
+          if (platform === 'linux' && getSummaryRuntimeCudaMajor(runtimeArtifact) === 13) {
+            // One CUDA source (H-6): the loaded server must map the CUDA 13
+            // runtime, and only from its own pinned runtime tree.
+            await verifyLlamaCudaMaps({
+              pid: proc.pid,
+              allowedRoot: spawnEnv.AVANEVIS_LLAMA_CUDA_LIBRARY_ROOT,
+              expectedMajor: 13,
+            });
+          }
           emitModelState({
             status: 'loaded',
             modelId,
@@ -1544,7 +1563,23 @@ function createHistoryQaService(deps) {
             const runtimeDir = admitted.runtimeDir || getSummaryRuntimeDir(userDataDir, admitted.artifact);
 
             let cudaStatus;
-            if (platform === 'linux') {
+            let summaryCudaStatus;
+            if (platform === 'linux' && getSummaryRuntimeCudaMajor(admitted.runtimeArtifact) !== 12) {
+              // CUDA 13 (H-6): the llama.cpp build brings its own pinned CUDA
+              // 13.5 libraries; admit only a CUDA 13 capable GPU and driver.
+              if (typeof resolveSummaryCudaStatus !== 'function') {
+                throw new Error('Linux local Q&A requires the CUDA 13 device check.');
+              }
+              summaryCudaStatus = await resolveSummaryCudaStatus({
+                registerProcess: (proc) => registrar.register(proc),
+                cancelSignal: combinedController.signal,
+              });
+              registrar.throwIfCancelled();
+              if (!isLinuxCudaStatusReadyForAdmission(summaryCudaStatus, 'cuda13')) {
+                throw new Error(`Chat on Linux needs an NVIDIA GPU with a driver that supports CUDA 13.${summaryCudaStatus?.error ? ` ${summaryCudaStatus.error}` : ''} CPU mode is not supported.`);
+              }
+            } else if (platform === 'linux') {
+              // Legacy CUDA 12 install (before H-6): unchanged managed CUDA 12 gate.
               if (typeof resolveCudaStatusForTranscription !== 'function') {
                 throw new Error('Linux local Q&A requires the live CUDA runtime resolver.');
               }
@@ -1576,7 +1611,7 @@ function createHistoryQaService(deps) {
               registrar.throwIfCancelled();
               const live = await resolveEligibility({
                 verifyChecksums: true, verifyChecksumsIfChanged: true,
-                summaryModelId: frozenModelId, deviceMemory, cudaStatus, checkFit: true,
+                summaryModelId: frozenModelId, deviceMemory, cudaStatus, summaryCudaStatus, checkFit: true,
               });
               if (!live.eligible || live.modelId !== frozenModelId
                 || JSON.stringify([live.artifact, live.runtimeArtifact, live.runtimeDir]) !== frozenArtifact) {

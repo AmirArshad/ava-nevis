@@ -1129,7 +1129,8 @@ function getSummaryArtifactForPlatform(modelId, platform = process.platform, arc
     return null;
   }
 
-  const selectedRuntime = (model.runtimeCatalog === 'gemma' && catalog.summary.gemmaRuntimeArtifacts?.[platformKey])
+  const selectedRuntime = catalog.summary.cuda13RuntimeArtifacts?.[platformKey]
+    || (model.runtimeCatalog === 'gemma' && catalog.summary.gemmaRuntimeArtifacts?.[platformKey])
     || (model.runtimeCatalog === 'b13023' && catalog.summary.b13023RuntimeArtifacts?.[platformKey])
     || (model.runtimeCatalog === 'b12631' && catalog.summary.b12631RuntimeArtifacts?.[platformKey]);
   const llamaCpp = selectedRuntime ? {
@@ -1177,24 +1178,10 @@ function cloneSummaryRuntimeArtifact(runtimeArtifact) {
   };
 }
 
-function getSummaryRuntimeArtifactForPlatform(
-  platform = process.platform,
-  arch = process.arch,
-  catalog = AI_MODEL_CATALOG,
-  modelId,
-  options = {},
-) {
-  const model = modelId && getKnownSummaryModelById(modelId, catalog);
-  if (model?.supportedPlatforms && model.supportedPlatforms[platform]?.status !== 'enabled') return null;
-  const platformKey = `${platform}-${arch}`;
-  const requestedCudaMajor = Number(options?.cudaMajor) || null;
-  const usesUnifiedRuntime = model?.runtimeCatalog === 'gemma' || model?.runtimeCatalog === 'b13023';
-  if (requestedCudaMajor === 13 && (usesUnifiedRuntime || !modelId)) {
-    const cuda13Runtime = catalog?.summary?.cuda13RuntimeArtifacts?.[platformKey];
-    if (cuda13Runtime) {
-      return cloneSummaryRuntimeArtifact(cuda13Runtime);
-    }
-  }
+// CUDA 12 builds pinned before H-6. They are never offered for a new install on
+// Windows or Linux; an existing install keeps working until Repair moves it to
+// the CUDA 13.5 build (see getCompatibleLegacySummaryRuntimes).
+function getPreviousSummaryRuntimeArtifact(platformKey, catalog, model) {
   let runtimeArtifacts = catalog?.summary?.runtimeArtifacts || SUMMARY_RUNTIME_ARTIFACTS;
   if (model?.runtimeCatalog === 'gemma') {
     runtimeArtifacts = catalog.summary.gemmaRuntimeArtifacts;
@@ -1203,7 +1190,41 @@ function getSummaryRuntimeArtifactForPlatform(
   } else if (model?.runtimeCatalog === 'b12631') {
     runtimeArtifacts = catalog.summary.b12631RuntimeArtifacts;
   }
-  return cloneSummaryRuntimeArtifact(runtimeArtifacts?.[platformKey] || null);
+  return runtimeArtifacts?.[platformKey] || null;
+}
+
+function getSummaryRuntimeCudaMajor(runtimeArtifact) {
+  if (!runtimeArtifact || runtimeArtifact.acceleration !== 'cuda') {
+    return null;
+  }
+  const declared = Number(runtimeArtifact.cudaMajor);
+  if (declared === 12 || declared === 13) {
+    return declared;
+  }
+  const match = /-cuda-(\d+)\./.exec(String(runtimeArtifact.id || ''));
+  return match ? Number(match[1]) : null;
+}
+
+function isLegacyCuda12SummaryRuntime(runtimeArtifact) {
+  return getSummaryRuntimeCudaMajor(runtimeArtifact) === 12;
+}
+
+function getSummaryRuntimeArtifactForPlatform(
+  platform = process.platform,
+  arch = process.arch,
+  catalog = AI_MODEL_CATALOG,
+  modelId,
+) {
+  const model = modelId && getKnownSummaryModelById(modelId, catalog);
+  if (model?.supportedPlatforms && model.supportedPlatforms[platform]?.status !== 'enabled') return null;
+  const platformKey = `${platform}-${arch}`;
+  // Every NVIDIA path is CUDA 13 (Decision C1): new installs on Windows and
+  // Linux always get the pinned CUDA 13.5 build, whatever the model.
+  const cuda13Runtime = catalog?.summary?.cuda13RuntimeArtifacts?.[platformKey];
+  if (cuda13Runtime) {
+    return cloneSummaryRuntimeArtifact(cuda13Runtime);
+  }
+  return cloneSummaryRuntimeArtifact(getPreviousSummaryRuntimeArtifact(platformKey, catalog, model));
 }
 
 function getSummaryRuntimeArtifactsForPlatform(
@@ -1212,32 +1233,8 @@ function getSummaryRuntimeArtifactsForPlatform(
   catalog = AI_MODEL_CATALOG,
   modelId = null,
 ) {
-  const results = [];
-  const seenIds = new Set();
-  const pushUnique = (entry) => {
-    if (!entry || !entry.id || seenIds.has(entry.id)) {
-      return;
-    }
-    seenIds.add(entry.id);
-    results.push(cloneSummaryRuntimeArtifact(entry));
-  };
-
   const primary = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, modelId);
-  if (!primary) {
-    return results;
-  }
-  pushUnique(primary);
-
-  const platformKey = `${platform}-${arch}`;
-  const model = modelId ? getKnownSummaryModelById(modelId, catalog) : null;
-  const usesUnifiedRuntime = model?.runtimeCatalog === 'gemma' || model?.runtimeCatalog === 'b13023';
-  if (usesUnifiedRuntime || !modelId) {
-    if (!modelId) {
-      pushUnique(catalog?.summary?.b13023RuntimeArtifacts?.[platformKey]);
-    }
-    pushUnique(catalog?.summary?.cuda13RuntimeArtifacts?.[platformKey]);
-  }
-  return results;
+  return primary ? [primary] : [];
 }
 
 function getCompatibleLegacySummaryRuntimes(
@@ -1255,13 +1252,20 @@ function getCompatibleLegacySummaryRuntimes(
   if (!primary) {
     return [];
   }
-  if (model.runtimeCatalog === 'b13023' || model.runtimeCatalog === 'gemma') {
-    const legacyB12631 = catalog?.summary?.b12631RuntimeArtifacts?.[platformKey];
-    if (legacyB12631 && legacyB12631.id && legacyB12631.id !== primary?.id) {
-      return [cloneSummaryRuntimeArtifact(legacyB12631)];
+  const results = [];
+  const seen = new Set([primary.id]);
+  const pushUnique = (entry) => {
+    if (entry && entry.id && !seen.has(entry.id)) {
+      seen.add(entry.id);
+      results.push(cloneSummaryRuntimeArtifact(entry));
     }
+  };
+  // Legacy CUDA 12 continuity: the runtime this model used before H-6.
+  pushUnique(getPreviousSummaryRuntimeArtifact(platformKey, catalog, model));
+  if (model.runtimeCatalog === 'b13023' || model.runtimeCatalog === 'gemma') {
+    pushUnique(catalog?.summary?.b12631RuntimeArtifacts?.[platformKey]);
   }
-  return [];
+  return results;
 }
 
 function getSummaryRuntimeById(runtimeId, catalog = AI_MODEL_CATALOG) {
@@ -1503,7 +1507,10 @@ function getAiAddonPaths(userDataDir) {
 }
 
 const LINUX_DIARIZATION_UNAVAILABLE_REASON = 'Speaker identification on Linux requires an NVIDIA GPU (x86_64) and the CUDA 12 runtime installed in GPU Acceleration. CPU mode is not supported.';
-const LINUX_SUMMARY_UNAVAILABLE_REASON = 'Summaries and Chat on Linux require an NVIDIA GPU (x86_64) and the CUDA 12 runtime installed in GPU Acceleration. CPU and cloud modes are not supported.';
+const LINUX_SUMMARY_UNAVAILABLE_REASON = 'Summaries & Chat on Linux need an NVIDIA GPU (x86_64, Turing or newer) with a driver that supports CUDA 13. CPU and cloud modes are not supported.';
+// A Summaries & Chat install made before H-6 still runs its CUDA 12 build with
+// the managed CUDA 12 admission it always had, until the user runs Repair.
+const LINUX_LEGACY_SUMMARY_UNAVAILABLE_REASON = 'This Summaries & Chat install uses the older CUDA 12 runtime, which needs the CUDA 12 runtime installed in GPU Acceleration. Run Repair to move it to CUDA 13. CPU and cloud modes are not supported.';
 
 function getLinuxSpeakrsUnavailableReason({ arch, cudaStatus } = {}) {
   if (arch !== 'x64') {
@@ -1601,18 +1608,23 @@ function getDiarizationAvailability(platform, arch, options = {}) {
   };
 }
 
-function getLinuxSummaryUnavailableReason({ arch, cudaStatus } = {}) {
+function getLinuxSummaryUnavailableReason({ arch, cudaStatus, summaryCudaStatus, runtimeCudaMajor = 13 } = {}) {
   if (arch !== 'x64') {
     return LINUX_SUMMARY_UNAVAILABLE_REASON;
   }
   const { isLinuxCudaStatusReadyForAdmission } = require('./main-process/linux-cuda-runtime-helpers');
-  if (isLinuxCudaStatusReadyForAdmission(cudaStatus)) {
+  const legacy = Number(runtimeCudaMajor) === 12;
+  // CUDA 13 installs read only the Summaries & Chat CUDA 13 gate; a legacy
+  // CUDA 12 install reads only the managed CUDA 12 status it used before.
+  const status = legacy ? cudaStatus : summaryCudaStatus;
+  if (isLinuxCudaStatusReadyForAdmission(status, legacy ? 'cuda12' : 'cuda13')) {
     return null;
   }
-  const detail = cudaStatus && (cudaStatus.error || cudaStatus.statusCode)
-    ? ` ${String(cudaStatus.error || cudaStatus.statusCode).trim()}`
+  const base = legacy ? LINUX_LEGACY_SUMMARY_UNAVAILABLE_REASON : LINUX_SUMMARY_UNAVAILABLE_REASON;
+  const detail = status && (status.error || status.statusCode)
+    ? ` ${String(status.error || status.statusCode).trim()}`
     : '';
-  return `${LINUX_SUMMARY_UNAVAILABLE_REASON}${detail}`;
+  return `${base}${detail}`;
 }
 
 function getSummaryAvailability(platform, arch, options = {}) {
@@ -1626,7 +1638,7 @@ function getSummaryAvailability(platform, arch, options = {}) {
         return {
           supported: false,
           reason: (llamaBackend && (llamaBackend.guidance || llamaBackend.reason))
-            || 'Summaries & Chat requires a compatible NVIDIA GPU, driver, and CUDA Toolkit 12 or 13 in Microsoft Store builds.',
+            || 'Summaries & Chat requires a compatible NVIDIA GPU, driver, and the CUDA 13 Toolkit in Microsoft Store builds.',
           runtime: 'unsupported',
           userTriggeredOnly: true,
         };
@@ -1652,6 +1664,8 @@ function getSummaryAvailability(platform, arch, options = {}) {
     const reason = getLinuxSummaryUnavailableReason({
       arch,
       cudaStatus: options && options.cudaStatus,
+      summaryCudaStatus: options && options.summaryCudaStatus,
+      runtimeCudaMajor: options && options.runtimeCudaMajor,
     });
     if (!reason) {
       return {
@@ -1732,11 +1746,12 @@ function buildAiAddonStatus({
   readError = null,
   catalog = AI_MODEL_CATALOG,
   cudaStatus = null,
+  summaryCudaStatus = null,
 } = {}) {
   const paths = getAiAddonPaths(userDataDir);
   const normalizedManifest = normalizeAiAddonManifest(manifest, catalog);
   const diarizationAvailability = getDiarizationAvailability(platform, arch, { cudaStatus });
-  const summaryAvailability = getSummaryAvailability(platform, arch, { cudaStatus });
+  const summaryAvailability = getSummaryAvailability(platform, arch, { cudaStatus, summaryCudaStatus });
   const diarizationState = normalizedManifest.features.diarization;
 
   return {
@@ -1773,6 +1788,7 @@ function getAiAddonStatus({
   readFileSync,
   catalog = AI_MODEL_CATALOG,
   cudaStatus = null,
+  summaryCudaStatus = null,
 } = {}) {
   const { manifest, readError } = loadAiAddonManifest({ userDataDir, existsSync, readFileSync, catalog });
 
@@ -1784,6 +1800,7 @@ function getAiAddonStatus({
     readError,
     catalog,
     cudaStatus,
+    summaryCudaStatus,
   });
 }
 
@@ -1826,6 +1843,8 @@ module.exports = {
   getSummaryRuntimeArtifactForPlatform,
   getSummaryRuntimeArtifactsForPlatform,
   getSummaryRuntimeById,
+  getSummaryRuntimeCudaMajor,
+  isLegacyCuda12SummaryRuntime,
   getSummaryAvailability,
   loadAiAddonManifest,
   normalizeAiAddonManifest,

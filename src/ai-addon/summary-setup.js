@@ -12,6 +12,7 @@ const {
   getSummaryArtifactForPlatform,
   getSummaryAvailability,
   getSummaryRuntimeArtifactForPlatform,
+  getSummaryRuntimeCudaMajor,
   resolveModelId,
 } = require('../ai-addon-state');
 
@@ -451,6 +452,7 @@ async function validateSummaryModel({
   runtimeValidator,
   cancelSignal,
   cudaStatus,
+  summaryCudaStatus,
   deviceMemory,
   getDeviceMemory = null,
   runExclusiveMutation = async (operation) => operation(),
@@ -482,7 +484,6 @@ async function validateSummaryModel({
     percent: validationPercent,
   });
 
-  const availability = getSummaryAvailability(platform, arch, { cudaStatus });
   const cache = await checkSummaryModelCache({
     userDataDir,
     platform,
@@ -502,6 +503,12 @@ async function validateSummaryModel({
     verifyChecksum: true,
     distributionMode,
     resourcesPath,
+  });
+  // A legacy CUDA 12 install keeps the admission it had; everything else is CUDA 13.
+  const availability = getSummaryAvailability(platform, arch, {
+    cudaStatus,
+    summaryCudaStatus,
+    runtimeCudaMajor: getSummaryRuntimeCudaMajor(runtimeCache.runtimeArtifact),
   });
   let status = cache.valid ? 'ready' : 'error';
   let message = cache.valid ? 'Local summary model is ready.' : cache.reason;
@@ -524,6 +531,7 @@ async function validateSummaryModel({
         runtimeDir: runtimeCache.runtimeDir,
         cancelSignal,
         cudaStatus,
+        summaryCudaStatus,
       });
     } catch (runtimeError) {
       if (isAiAddonCancelError(runtimeError)) {
@@ -590,6 +598,7 @@ async function validateSummaryModel({
     verifyChecksums: true,
     verifySelectedSummaryOnly: true,
     cudaStatus,
+    summaryCudaStatus,
     summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
     deviceMemory: finalDeviceMemory,
     distributionMode,
@@ -616,6 +625,7 @@ async function setupSummaryModel({
   backendPath,
   cancelSignal,
   cudaStatus,
+  summaryCudaStatus,
   deviceMemory,
   getDeviceMemory = null,
   runExclusiveMutation = async (operation) => operation(),
@@ -639,7 +649,7 @@ async function setupSummaryModel({
   const sourceArtifact = getSummaryArtifactForPlatform(selectedModelId, platform, arch, catalog);
   const runtimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, selectedModelId);
   const artifact = sourceArtifact && { ...sourceArtifact, runtimeArtifactId: runtimeArtifact?.id };
-  const availability = getSummaryAvailability(platform, arch, { cudaStatus });
+  const availability = getSummaryAvailability(platform, arch, { cudaStatus, summaryCudaStatus });
   const artifactError = availability.supported ? validatePinnedSummarySetup({ artifact, runtimeArtifact }) : availability.reason;
   const model = catalog.summary.models.find((item) => item.id === selectedModelId);
   const initialDeviceMemory = deviceMemory !== undefined
@@ -684,6 +694,7 @@ async function setupSummaryModel({
       fsModule,
       catalog,
       cudaStatus,
+      summaryCudaStatus,
       deviceMemory: initialDeviceMemory,
       summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
       distributionMode,
@@ -740,7 +751,7 @@ async function setupSummaryModel({
     }
   }
   const cache = await checkSummaryModelCache({ userDataDir, platform, arch, modelId: selectedModelId, fsModule, catalog, verifyChecksum: true });
-  const runtimeCache = await checkSummaryRuntimeCache({
+  const installedRuntimeCache = await checkSummaryRuntimeCache({
     userDataDir,
     platform,
     arch,
@@ -751,6 +762,13 @@ async function setupSummaryModel({
     distributionMode,
     resourcesPath,
   });
+  // Repair of a legacy CUDA 12 install: the old build still works, but setup
+  // installs the pinned CUDA 13.5 build. The old files are removed only after
+  // the new runtime passes validation (validateSummaryModel cleanup).
+  const repairingLegacyRuntime = installedRuntimeCache.runtimeOutdated === true;
+  const runtimeCache = repairingLegacyRuntime
+    ? { ...installedRuntimeCache, installed: false, valid: false }
+    : installedRuntimeCache;
   if (isStore && !runtimeCache.valid) {
     const message = runtimeCache.reason || 'The bundled Store llama.cpp runtime is missing or invalid. Reinstall AvaNevis from the store.';
     updateManifestFeature({
@@ -851,6 +869,7 @@ async function setupSummaryModel({
         runtimeValidator,
         cancelSignal,
         cudaStatus,
+        summaryCudaStatus,
         deviceMemory: initialDeviceMemory,
         getDeviceMemory,
         runExclusiveMutation,
@@ -884,6 +903,7 @@ async function setupSummaryModel({
           fsModule,
           catalog,
           cudaStatus,
+          summaryCudaStatus,
           deviceMemory: await readLatestDeviceMemory(),
           summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
           distributionMode,
@@ -927,21 +947,42 @@ async function setupSummaryModel({
           }
           fsModule.rmSync(backup, { recursive: true, force: true });
         });
-        await cleanupAdoptedLegacySummaryRuntimes({
-          userDataDir,
-          artifact,
-          runtimeArtifact,
-          sharedRuntimeDir: target,
-          platform,
-          arch,
-          fsModule,
-          catalog,
-          runExclusiveMutation,
-        });
+        if (!repairingLegacyRuntime) {
+          await cleanupAdoptedLegacySummaryRuntimes({
+            userDataDir,
+            artifact,
+            runtimeArtifact,
+            sharedRuntimeDir: target,
+            platform,
+            arch,
+            fsModule,
+            catalog,
+            runExclusiveMutation,
+          });
+        }
       } finally {
         fsModule.rmSync(staging, { recursive: true, force: true });
       }
     } catch (runtimeError) {
+      if (isAiAddonCancelError(runtimeError) && repairingLegacyRuntime && hadValidModelBeforeSetup) {
+        const message = 'Repair was canceled. The model keeps using its CUDA 12 runtime until Repair finishes.';
+        await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: true });
+        emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'ready', message, modelId: selectedModelId, percent: 0 });
+        return checkAiAddonSetupStatus({
+          userDataDir,
+          platform,
+          arch,
+          safeStorage,
+          fsModule,
+          catalog,
+          cudaStatus,
+          summaryCudaStatus,
+          deviceMemory: await readLatestDeviceMemory(),
+          summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+          distributionMode,
+          resourcesPath,
+        });
+      }
       if (isAiAddonCancelError(runtimeError)) {
         const message = 'Summary model setup was canceled. Partial downloads were removed.';
         if (!hadValidModelBeforeSetup) {
@@ -972,6 +1013,7 @@ async function setupSummaryModel({
           fsModule,
           catalog,
           cudaStatus,
+          summaryCudaStatus,
           deviceMemory: await readLatestDeviceMemory(),
           summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
           distributionMode,
@@ -979,14 +1021,17 @@ async function setupSummaryModel({
         });
       }
 
-      const message = runtimeError.message || 'Local summary runtime setup failed.';
+      const keepLegacy = repairingLegacyRuntime && hadValidModelBeforeSetup;
+      const message = keepLegacy
+        ? `Repair failed: ${runtimeError.message || 'the CUDA 13 runtime could not be set up'}. The model keeps using its CUDA 12 runtime.`
+        : (runtimeError.message || 'Local summary runtime setup failed.');
       updateManifestFeature({
         userDataDir,
         feature: 'summary',
         fsModule,
         catalog,
         updates: buildFeatureUpdates({
-          status: 'error',
+          status: keepLegacy ? 'ready' : 'error',
           modelId: selectedModelId,
           artifactId: artifact && artifact.artifactId,
           profile,
@@ -1003,6 +1048,7 @@ async function setupSummaryModel({
         fsModule,
         catalog,
         cudaStatus,
+        summaryCudaStatus,
         deviceMemory: await readLatestDeviceMemory(),
         summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
         distributionMode,
@@ -1109,6 +1155,7 @@ async function setupSummaryModel({
           fsModule,
           catalog,
           cudaStatus,
+          summaryCudaStatus,
           deviceMemory: await readLatestDeviceMemory(),
           summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
           distributionMode,
@@ -1149,6 +1196,7 @@ async function setupSummaryModel({
         fsModule,
         catalog,
         cudaStatus,
+        summaryCudaStatus,
         deviceMemory: await readLatestDeviceMemory(),
         summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
         distributionMode,
@@ -1195,6 +1243,7 @@ async function setupSummaryModel({
         fsModule,
         catalog,
         cudaStatus,
+        summaryCudaStatus,
         deviceMemory: await readLatestDeviceMemory(),
         summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
         distributionMode,
@@ -1248,6 +1297,7 @@ async function setupSummaryModel({
         fsModule,
         catalog,
         cudaStatus,
+        summaryCudaStatus,
         deviceMemory: await readLatestDeviceMemory(),
         summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
         distributionMode,
@@ -1262,7 +1312,7 @@ async function setupSummaryModel({
   }
 
   try {
-    return await validateSummaryModel({
+    const validated = await validateSummaryModel({
       userDataDir,
       platform,
       arch,
@@ -1276,6 +1326,7 @@ async function setupSummaryModel({
       runtimeValidator,
       cancelSignal,
       cudaStatus,
+      summaryCudaStatus,
       deviceMemory: initialDeviceMemory,
       getDeviceMemory,
       runExclusiveMutation,
@@ -1283,13 +1334,53 @@ async function setupSummaryModel({
       distributionMode,
       resourcesPath,
     });
+    if (!isStore && repairingLegacyRuntime && hadValidModelBeforeSetup && validated?.features?.summary?.status === 'error') {
+      const detail = validated.features.summary.error || 'the CUDA 13 runtime failed validation';
+      const message = `Repair failed: ${detail}. The model keeps using its CUDA 12 runtime.`;
+      await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: true });
+      updateManifestFeature({
+        userDataDir,
+        feature: 'summary',
+        fsModule,
+        catalog,
+        updates: buildFeatureUpdates({
+          status: 'ready',
+          modelId: selectedModelId,
+          artifactId: artifact && artifact.artifactId,
+          profile,
+          validation: createValidation('error', message, now),
+          error: message,
+        }),
+      });
+      emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'ready', message, modelId: selectedModelId });
+      return checkAiAddonSetupStatus({
+        userDataDir,
+        platform,
+        arch,
+        safeStorage,
+        fsModule,
+        catalog,
+        verifyChecksums: true,
+        verifySelectedSummaryOnly: true,
+        cudaStatus,
+        summaryCudaStatus,
+        deviceMemory: await readLatestDeviceMemory(),
+        summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+        distributionMode,
+        resourcesPath,
+      });
+    }
+    return validated;
   } catch (validationError) {
     if (isAiAddonCancelError(validationError)) {
-      const status = hadValidModelBeforeSetup && hadValidRuntimeBeforeSetup ? 'ready' : 'notConfigured';
+      const keepLegacy = repairingLegacyRuntime && hadValidModelBeforeSetup;
+      const status = (hadValidModelBeforeSetup && hadValidRuntimeBeforeSetup) || keepLegacy ? 'ready' : 'notConfigured';
       const percent = status === 'ready' ? 100 : 0;
-      const message = hadValidModelBeforeSetup && hadValidRuntimeBeforeSetup
-        ? 'Summary model setup was canceled. Existing local model and runtime were kept.'
-        : 'Summary model setup was canceled. Partial downloads were removed.';
+      const message = keepLegacy
+        ? 'Repair was canceled. The model keeps using its CUDA 12 runtime until Repair finishes.'
+        : hadValidModelBeforeSetup && hadValidRuntimeBeforeSetup
+          ? 'Summary model setup was canceled. Existing local model and runtime were kept.'
+          : 'Summary model setup was canceled. Partial downloads were removed.';
       await cleanupDownloadedSummaryArtifacts({
         includeModel: !hadValidModelBeforeSetup,
         includeRuntime: !hadValidRuntimeBeforeSetup,
@@ -1321,6 +1412,7 @@ async function setupSummaryModel({
         fsModule,
         catalog,
         cudaStatus,
+        summaryCudaStatus,
         deviceMemory: await readLatestDeviceMemory(),
         summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
         distributionMode,
@@ -1366,7 +1458,7 @@ function validateSummaryModelRemovalRequest({
 async function removeSummaryModel({
   userDataDir, platform = process.platform, arch = process.arch, modelId,
   replacementModelId, safeStorage, fsModule = fs, catalog = AI_MODEL_CATALOG,
-  now = () => new Date().toISOString(), emitProgress, cudaStatus = null, deviceMemory,
+  now = () => new Date().toISOString(), emitProgress, cudaStatus = null, summaryCudaStatus = null, deviceMemory,
   runExclusiveMutation = async (operation) => operation(),
   distributionMode = null,
   resourcesPath = process.resourcesPath,
@@ -1455,6 +1547,7 @@ async function removeSummaryModel({
     fsModule,
     catalog,
     cudaStatus,
+    summaryCudaStatus,
     deviceMemory,
     distributionMode,
     resourcesPath,

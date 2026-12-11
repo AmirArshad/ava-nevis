@@ -16,8 +16,11 @@ const {
   HISTORY_QA_CANCEL_CODE,
 } = require('../../src/main/history-qa-service');
 
+let fakePid = 30000;
 function createFakeProcess() {
   const proc = new EventEmitter();
+  fakePid += 1;
+  proc.pid = fakePid;
   proc.stdout = new EventEmitter();
   proc.stderr = new EventEmitter();
   proc.stdin = {
@@ -52,13 +55,20 @@ function makeQaHarness({
   getSummaryArtifactForPlatform = null,
   getSummaryDeviceMemory = async () => null,
   ensureSummaryProcessExited = async () => {},
+  // H-6: new installs run the pinned llama.cpp CUDA 13.5 build; 12 models a
+  // legacy CUDA 12 install (before H-6) that has not been repaired yet.
+  runtimeCudaMajor = 13,
+  verifyLlamaCudaMaps = null,
 } = {}) {
   const recordingsDir = path.join(tmpDir, 'recordings');
-  const extractDir = path.join(tmpDir, 'ai-addons', 'models', 'summary', 'qwen3.5-9b-q4-k-m', 'runtime', `${platform}-${arch}`, 'extract', 'cuda-12.8');
+  const runtimeArtifactStub = runtimeCudaMajor === 12
+    ? { id: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8', acceleration: 'cuda' }
+    : { id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 };
+  const extractDir = path.join(tmpDir, 'ai-addons', 'models', 'summary', 'qwen3.5-9b-q4-k-m', 'runtime', `${platform}-${arch}`, 'extract', runtimeCudaMajor === 12 ? 'cuda-12.8' : 'cuda-13.5');
   const modelDir = path.join(tmpDir, 'ai-addons', 'models', 'summary', 'qwen3.5-9b-q4-k-m');
   fs.mkdirSync(recordingsDir, { recursive: true });
   fs.mkdirSync(extractDir, { recursive: true });
-  if (platform === 'linux') {
+  if (platform === 'linux' && runtimeCudaMajor === 12) {
     fs.mkdirSync(path.join(tmpDir, 'ai-addons', 'cuda', 'python'), { recursive: true });
   }
   const cliPath = path.join(extractDir, platform === 'win32' ? 'llama-cli.exe' : 'llama-cli');
@@ -69,7 +79,7 @@ function makeQaHarness({
   }
   const serverBytes = fs.existsSync(serverPath) ? fs.readFileSync(serverPath) : Buffer.alloc(0);
   const pinnedLinuxServer = {
-    runtimeId: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8',
+    runtimeId: runtimeArtifactStub.id,
     sha256: serverShaOverride || createHash('sha256').update(serverBytes).digest('hex'),
     sizeBytes: serverBytes.length,
   };
@@ -114,6 +124,9 @@ function makeQaHarness({
   let healthHealthy = true;
   let computeBusy = false;
   const getModelByIdCalls = [];
+  const summaryCudaProbes = [];
+  const managedCudaProbes = [];
+  const mapsChecks = [];
 
   const service = createHistoryQaService({
     app: { getPath: () => tmpDir },
@@ -140,15 +153,47 @@ function makeQaHarness({
       },
     })),
     getSummaryArtifactForPlatform: getSummaryArtifactForPlatform || (() => ({ id: 'qwen-artifact', fileName: 'Qwen3.5-9B-Q4_K_M.gguf' })),
-    getSummaryRuntimeArtifactForPlatform: () => ({ id: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8' }),
+    getSummaryRuntimeArtifactForPlatform: () => ({ ...runtimeArtifactStub }),
     getModelById: (feature, modelId) => {
       getModelByIdCalls.push([feature, modelId]);
       return { id: modelId, label: 'Qwen 3.5 9B (Q4_K_M)' };
     },
     getSummaryArtifactPath: getSummaryArtifactPath || (() => modelPath),
     getSummaryRuntimeDir: () => path.dirname(path.dirname(extractDir)),
-    buildSummaryRuntimeEnv: () => ({ LD_LIBRARY_PATH: extractDir }),
-    resolveCudaStatusForTranscription: async () => (cudaReady ? {
+    buildSummaryRuntimeEnv: () => (runtimeCudaMajor === 12
+      ? { LD_LIBRARY_PATH: extractDir }
+      : { LD_LIBRARY_PATH: extractDir, AVANEVIS_LLAMA_CUDA_LIBRARY_ROOT: extractDir, AVANEVIS_LLAMA_CUDA_MAJOR: '13' }),
+    verifyLlamaCudaMaps: async (args) => {
+      mapsChecks.push(args);
+      if (verifyLlamaCudaMaps) {
+        return verifyLlamaCudaMaps(args);
+      }
+      return { cudaLibraries: [`${extractDir}/libcudart.so.13`, '/usr/lib/libcuda.so.1'], violations: [] };
+    },
+    resolveSummaryCudaStatus: async (opts) => {
+      summaryCudaProbes.push(opts);
+      return cudaReady ? {
+        feature: 'summary',
+        profile: 'cuda13',
+        statusCode: 'ready',
+        installed: true,
+        deviceAvailable: true,
+        runtimeLoadable: true,
+        missingLibraries: [],
+        matchedProfile: 'cuda13',
+      } : {
+        feature: 'summary',
+        profile: 'cuda13',
+        statusCode: 'driverTooOld',
+        installed: true,
+        deviceAvailable: true,
+        runtimeLoadable: false,
+        missingLibraries: [],
+        matchedProfile: null,
+        error: 'NVIDIA driver 535.0 is older than 580.65.06.',
+      };
+    },
+    resolveCudaStatusForTranscription: async () => (managedCudaProbes.push(true), cudaReady ? {
       statusCode: 'ready',
       installed: true,
       deviceAvailable: true,
@@ -264,6 +309,10 @@ function makeQaHarness({
       computeBusy = val;
     },
     getModelByIdCalls: () => getModelByIdCalls,
+    summaryCudaProbes,
+    managedCudaProbes,
+    mapsChecks,
+    extractDir,
   };
 }
 
@@ -401,27 +450,96 @@ test('Linux falls back to llama-cli when llama-server sibling is absent or check
 
   // Checksum mismatch also forces cli fallback cleanly.
   const mismatchBin = resolveLlamaServerBinary({
-    runtimeDir: path.dirname(path.dirname(path.join(tmpDir, 'ai-addons', 'models', 'summary', 'qwen3.5-9b-q4-k-m', 'runtime', 'linux-x64', 'extract', 'cuda-12.8'))),
-    runtimeArtifact: { id: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8' },
+    runtimeDir: path.dirname(path.dirname(h.extractDir)),
+    runtimeArtifact: { id: 'llama-cpp-b13023-linux-x64-cuda-13.5' },
     platform: 'linux',
     fsModule: fs,
     pathModule: path,
-    pinnedLinuxServer: { runtimeId: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8', sha256: '0'.repeat(64), sizeBytes: 1 },
+    pinnedLinuxServer: { runtimeId: 'llama-cpp-b13023-linux-x64-cuda-13.5', sha256: '0'.repeat(64), sizeBytes: 1 },
   });
   assert.equal(mismatchBin.mode, 'cli');
 
-  // Remove CUDA runtime dir -> fail closed on Linux eligibility.
-  fs.rmSync(path.join(tmpDir, 'ai-addons', 'cuda'), { recursive: true, force: true });
-  const elig = await h.handlers.get('get-history-qa-eligibility')({});
-  assert.equal(elig.eligible, false);
-  await assert.rejects(() => h.handlers.get('ask-history')({}, { question: 'Hi' }), /CUDA/);
+  // CUDA 13 installs never consult the managed CUDA 12 tree (Speaker ID's).
+  assert.equal(fs.existsSync(path.join(tmpDir, 'ai-addons', 'cuda')), false);
+  assert.ok(h.summaryCudaProbes.length >= 1);
+  assert.equal(h.managedCudaProbes.length, 0);
 
-  // Even when dir exists, live CUDA resolver returning not-ready fails closed before spawning llama-server.
+  // A GPU/driver without CUDA 13 fails closed before any model process starts (no CPU fallback).
   const tmpBadCuda = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-badcuda-'));
   t.after(() => fs.rmSync(tmpBadCuda, { recursive: true, force: true }));
   const badCudaHarness = makeQaHarness({ tmpDir: tmpBadCuda, cudaReady: false });
+  await assert.rejects(() => badCudaHarness.handlers.get('ask-history')({}, { question: 'Launch?' }), /CUDA 13\. NVIDIA driver 535\.0[^]*CPU mode is not supported/);
+  assert.equal(badCudaHarness.spawnedServers.length, 0);
+  assert.equal(badCudaHarness.spawnedPython.filter((p) => p.args.includes('history_qa.qa_runner')).length, 0);
+  assert.equal(badCudaHarness.managedCudaProbes.length, 0);
+});
+
+test('Linux legacy CUDA 12 Chat install keeps the managed CUDA 12 gate until Repair', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-legacy-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const h = makeQaHarness({ tmpDir, runtimeCudaMajor: 12 });
+  const res = await h.handlers.get('ask-history')({}, { question: 'Launch?' });
+  assert.equal(res.status, 'answered');
+  assert.equal(h.managedCudaProbes.length, 1);
+  assert.equal(h.summaryCudaProbes.length, 0);
+  assert.equal(h.mapsChecks.length, 0);
+  await h.handlers.get('unload-history-qa-model')({});
+
+  // Remove the managed CUDA 12 runtime dir -> fail closed on Linux eligibility, pointing at Repair.
+  fs.rmSync(path.join(tmpDir, 'ai-addons', 'cuda'), { recursive: true, force: true });
+  const elig = await h.handlers.get('get-history-qa-eligibility')({});
+  assert.equal(elig.eligible, false);
+  assert.match(elig.reason, /older CUDA 12 runtime[^]*Repair/);
+  await assert.rejects(() => h.handlers.get('ask-history')({}, { question: 'Hi' }), /CUDA/);
+
+  // Even when the dir exists, a not-ready managed CUDA 12 result fails closed.
+  const tmpBadCuda = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-legacy-bad-'));
+  t.after(() => fs.rmSync(tmpBadCuda, { recursive: true, force: true }));
+  const badCudaHarness = makeQaHarness({ tmpDir: tmpBadCuda, cudaReady: false, runtimeCudaMajor: 12 });
   await assert.rejects(() => badCudaHarness.handlers.get('ask-history')({}, { question: 'Launch?' }), /CUDA 12 runtime/);
   assert.equal(badCudaHarness.spawnedServers.length, 0);
+});
+
+test('Linux llama-server that maps CUDA libraries from a second source or the wrong major is stopped before Chat uses it', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-maps-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const { verifyLinuxLlamaCudaMaps } = require('../../src/main-process/linux-summary-cuda');
+  const root = '/home/user/.config/AvaNevis/ai-addons/runtimes/llama-cpp/llama-cpp-b13023-linux-x64-cuda-13.5/extract';
+  let mapsText = '';
+  const h = makeQaHarness({
+    tmpDir,
+    // /proc maps are POSIX; use a fixed POSIX root so this also runs on Windows CI.
+    verifyLlamaCudaMaps: (args) => verifyLinuxLlamaCudaMaps({
+      ...args,
+      allowedRoot: root,
+      readFileFn: (target) => {
+        assert.equal(target, `/proc/${args.pid}/maps`);
+        return mapsText;
+      },
+      realpathFn: (p) => p,
+    }),
+  });
+  mapsText = [
+    `7f0000000000-7f0000001000 r-xp 00000000 00:00 1 ${root}/libcudart.so.13.2.75`,
+    `7f0000002000-7f0000003000 r-xp 00000000 00:00 2 ${root}/libcublas.so.13.4.0.1`,
+    '7f0000004000-7f0000005000 r-xp 00000000 00:00 3 /usr/lib/libcuda.so.620.85.02',
+    `7f0000006000-7f0000007000 r-xp 00000000 00:00 4 ${root}/libggml-cuda.so`,
+  ].join('\n');
+  const ok = await h.handlers.get('ask-history')({}, { question: 'Launch?' });
+  assert.equal(ok.status, 'answered');
+  assert.equal(h.mapsChecks.length, 1);
+  assert.equal(h.mapsChecks[0].allowedRoot, h.extractDir);
+  assert.equal(h.mapsChecks[0].expectedMajor, 13);
+  assert.equal(h.mapsChecks[0].pid, h.spawnedServers[0].proc.pid);
+  await h.handlers.get('unload-history-qa-model')({});
+
+  // The managed CUDA 12 tree leaking in (second source, wrong major) is fatal.
+  mapsText += '\n7f0000008000-7f0000009000 r-xp 00000000 00:00 5 /home/user/.config/AvaNevis/ai-addons/cuda/python/nvidia/cublas/lib/libcublas.so.12';
+  await assert.rejects(() => h.handlers.get('ask-history')({}, { question: 'Launch?' }), /CUDA libraries from more than one source|outside|libcublas\.so\.12/);
+  const second = h.spawnedServers[1];
+  assert.ok(second, 'a second llama-server was spawned');
+  assert.ok(second.proc.killedSignal, 'the offending llama-server was stopped');
+  assert.equal(h.service.getModelState().status, 'unloaded');
 });
 
 test('cancel-history-qa aborts in-flight generation and forceKillOnShutdown cleans resident server', async (t) => {
@@ -954,6 +1072,14 @@ test('ai-addon-ipc checks live VRAM, pre-validates removal, awaits process exit 
       missingLibraries: [],
       matchedProfile: 'cuda12',
     }),
+    resolveSummaryCudaStatus: async () => ({
+      statusCode: 'ready',
+      installed: true,
+      deviceAvailable: true,
+      runtimeLoadable: true,
+      missingLibraries: [],
+      matchedProfile: 'cuda13',
+    }),
     createAbortableComputeAction: ({ action }) => action(),
     terminateProcessBestEffort: () => {},
     buildManagedDiarizationValidationArgs: () => [],
@@ -996,6 +1122,7 @@ test('ai-addon-ipc checks live VRAM, pre-validates removal, awaits process exit 
     runtimeArtifact: { executableName: 'llama-cli' },
     runtimeDir: smokeRuntimeDir,
     cudaStatus: { statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda12' },
+    summaryCudaStatus: { statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda13' },
   });
   assert.equal(exitWaits, 1);
 
@@ -1159,13 +1286,13 @@ test('general chat (scope.type = none) bypasses FTS5/zero-hit gate, enforces CUD
   assert.equal(runnerPayloads[4].chatMode, 'general');
   assert.deepEqual(runnerPayloads[4].history, []);
 
-  // 6. General chat still fails closed on Linux when CUDA 12 runtime is not ready.
+  // 6. General chat still fails closed on Linux without a CUDA 13 capable GPU and driver.
   const tmpNoCuda = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-gen-nocuda-'));
   t.after(() => fs.rmSync(tmpNoCuda, { recursive: true, force: true }));
   const badCuda = makeQaHarness({ tmpDir: tmpNoCuda, cudaReady: false });
   await assert.rejects(
     () => badCuda.handlers.get('ask-history')({}, { question: 'Hello', scope: { type: 'none' } }),
-    /CUDA 12 runtime/,
+    /CUDA 13[^]*CPU mode is not supported/,
   );
   assert.equal(badCuda.spawnedServers.length, 0);
 });
@@ -1260,7 +1387,6 @@ test('retired bonsai-2-27b-q2-0 threads stay usable when installed, migrate to b
 
   const extractDir = path.join(tmpDir, 'runtime', 'extract');
   fs.mkdirSync(extractDir, { recursive: true });
-  fs.mkdirSync(path.join(tmpDir, 'ai-addons', 'cuda', 'python'), { recursive: true });
   fs.writeFileSync(path.join(extractDir, 'llama-cli'), 'cli');
   const serverPath = path.join(extractDir, 'llama-server');
   fs.writeFileSync(serverPath, 'srv');
@@ -1276,7 +1402,7 @@ test('retired bonsai-2-27b-q2-0 threads stay usable when installed, migrate to b
     platform: 'linux',
     arch: 'x64',
     pinnedLinuxServer: {
-      runtimeId: 'llama-cpp-b12631-linux-x64-cuda-12.8',
+      runtimeId: 'llama-cpp-b13023-linux-x64-cuda-13.5',
       sha256: createHash('sha256').update(serverBytes).digest('hex'),
       sizeBytes: serverBytes.length,
     },
@@ -1296,7 +1422,7 @@ test('retired bonsai-2-27b-q2-0 threads stay usable when installed, migrate to b
             runtimeCache: {
               valid: true,
               runtimeDir: path.dirname(extractDir),
-              runtimeArtifact: { id: 'llama-cpp-b12631-linux-x64-cuda-12.8' },
+              runtimeArtifact: { id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 },
             },
           },
         },
@@ -1304,20 +1430,21 @@ test('retired bonsai-2-27b-q2-0 threads stay usable when installed, migrate to b
       };
     },
     getSummaryArtifactForPlatform: (id, p, a) => getSummaryArtifactForPlatform(id, p, a),
-    getSummaryRuntimeArtifactForPlatform: () => ({ id: 'llama-cpp-b12631-linux-x64-cuda-12.8' }),
+    getSummaryRuntimeArtifactForPlatform: () => ({ id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 }),
     getModelById: (feature, id) => getModelById(feature, id),
     getRetiredSummaryModelById: (id) => getRetiredSummaryModelById(id),
     getSummaryArtifactPath: (_dir, artifact) => (artifact.modelId === 'bonsai-2-27b-q2-0' ? model2Path : model25Path),
     getSummaryRuntimeDir: () => path.dirname(extractDir),
-    buildSummaryRuntimeEnv: () => ({}),
-    resolveCudaStatusForTranscription: async () => ({
+    buildSummaryRuntimeEnv: () => ({ AVANEVIS_LLAMA_CUDA_LIBRARY_ROOT: extractDir, AVANEVIS_LLAMA_CUDA_MAJOR: '13' }),
+    resolveSummaryCudaStatus: async () => ({
       statusCode: 'ready',
       installed: true,
       deviceAvailable: true,
       runtimeLoadable: true,
       missingLibraries: [],
-      matchedProfile: 'cuda12',
+      matchedProfile: 'cuda13',
     }),
+    verifyLlamaCudaMaps: async () => ({ cudaLibraries: [], violations: [] }),
     historySearchService: {
       getGeneration: () => 1,
       enqueueOperation: (action) => action(),
@@ -1410,7 +1537,6 @@ test('installed legacy bonsai-2-27b-q2-0 thread preserves thread.modelId on tran
 
   const extractDir = path.join(tmpDir, 'runtime', 'extract');
   fs.mkdirSync(extractDir, { recursive: true });
-  fs.mkdirSync(path.join(tmpDir, 'ai-addons', 'cuda', 'python'), { recursive: true });
   fs.writeFileSync(path.join(extractDir, 'llama-cli'), 'cli');
   const serverPath = path.join(extractDir, 'llama-server');
   fs.writeFileSync(serverPath, 'srv');
@@ -1426,7 +1552,7 @@ test('installed legacy bonsai-2-27b-q2-0 thread preserves thread.modelId on tran
     platform: 'linux',
     arch: 'x64',
     pinnedLinuxServer: {
-      runtimeId: 'llama-cpp-b12631-linux-x64-cuda-12.8',
+      runtimeId: 'llama-cpp-b13023-linux-x64-cuda-13.5',
       sha256: createHash('sha256').update(serverBytes).digest('hex'),
       sizeBytes: serverBytes.length,
     },
@@ -1445,7 +1571,7 @@ test('installed legacy bonsai-2-27b-q2-0 thread preserves thread.modelId on tran
             runtimeCache: {
               valid: true,
               runtimeDir: path.dirname(extractDir),
-              runtimeArtifact: { id: 'llama-cpp-b12631-linux-x64-cuda-12.8' },
+              runtimeArtifact: { id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 },
             },
           }
         : {
@@ -1456,7 +1582,7 @@ test('installed legacy bonsai-2-27b-q2-0 thread preserves thread.modelId on tran
             runtimeCache: {
               valid: true,
               runtimeDir: path.dirname(extractDir),
-              runtimeArtifact: { id: 'llama-cpp-b12631-linux-x64-cuda-12.8' },
+              runtimeArtifact: { id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 },
             },
           };
       return {
@@ -1481,20 +1607,21 @@ test('installed legacy bonsai-2-27b-q2-0 thread preserves thread.modelId on tran
       };
     },
     getSummaryArtifactForPlatform: (id, p, a) => getSummaryArtifactForPlatform(id, p, a),
-    getSummaryRuntimeArtifactForPlatform: () => ({ id: 'llama-cpp-b12631-linux-x64-cuda-12.8' }),
+    getSummaryRuntimeArtifactForPlatform: () => ({ id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 }),
     getModelById: (feature, id) => getModelById(feature, id),
     getRetiredSummaryModelById: (id) => getRetiredSummaryModelById(id),
     getSummaryArtifactPath: (_dir, artifact) => (artifact.modelId === 'bonsai-2-27b-q2-0' ? model2Path : model25Path),
     getSummaryRuntimeDir: () => path.dirname(extractDir),
-    buildSummaryRuntimeEnv: () => ({}),
-    resolveCudaStatusForTranscription: async () => ({
+    buildSummaryRuntimeEnv: () => ({ AVANEVIS_LLAMA_CUDA_LIBRARY_ROOT: extractDir, AVANEVIS_LLAMA_CUDA_MAJOR: '13' }),
+    resolveSummaryCudaStatus: async () => ({
       statusCode: 'ready',
       installed: true,
       deviceAvailable: true,
       runtimeLoadable: true,
       missingLibraries: [],
-      matchedProfile: 'cuda12',
+      matchedProfile: 'cuda13',
     }),
+    verifyLlamaCudaMaps: async () => ({ cudaLibraries: [], violations: [] }),
     historySearchService: {
       getGeneration: () => 1,
       enqueueOperation: (action) => action(),

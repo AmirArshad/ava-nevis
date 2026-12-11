@@ -16,7 +16,10 @@ const {
   getRetiredSummaryModelList,
   getSpeakrsSetupArtifactsForPlatform,
   getSummaryArtifactForPlatform,
+  getSummaryAvailability,
   getSummaryRuntimeArtifactForPlatform,
+  getSummaryRuntimeCudaMajor,
+  isLegacyCuda12SummaryRuntime,
   loadAiAddonManifest,
   normalizeAiAddonManifest,
 } = require('../ai-addon-state');
@@ -1513,6 +1516,28 @@ function validateBundledLinuxSummaryCuda(runtimeArtifact) {
   return null;
 }
 
+// One CUDA source (H-6): a CUDA 13 runtime must carry exactly the catalog's
+// pinned archives and must not reference a CUDA 12 or managed-tree library.
+function validateLinuxCuda13SummaryRuntimePins(runtimeArtifact, auditedRuntimes) {
+  const audited = auditedRuntimes.find((candidate) => candidate.id === runtimeArtifact.id);
+  const archiveIdentity = (archive) => [archive?.kind, archive?.fileName, archive?.downloadUrl, archive?.sha256, archive?.sizeBytes];
+  if (!audited
+    || audited.artifacts.length !== runtimeArtifact.artifacts.length
+    || audited.artifacts.some((archive, index) => (
+      JSON.stringify(archiveIdentity(archive)) !== JSON.stringify(archiveIdentity(runtimeArtifact.artifacts[index]))
+      || JSON.stringify(archive.requiredFiles || []) !== JSON.stringify(runtimeArtifact.artifacts[index].requiredFiles || [])
+    ))) {
+    return 'Linux CUDA 13 summary runtime does not match its pinned archives.';
+  }
+  const wrongMajor = /\.so\.12(?:\.|$)|cuda-12\./;
+  for (const library of runtimeArtifact.requiredDynamicLibraries || []) {
+    if (library?.source === 'managed-cuda12' || wrongMajor.test(String(library?.fileName || '')) || wrongMajor.test(String(library?.relativePath || ''))) {
+      return `Linux CUDA 13 summary runtime must not load CUDA 12 libraries: ${library?.fileName || 'unknown'}`;
+    }
+  }
+  return null;
+}
+
 function getAuditedLinuxSummaryRuntimes() {
   return [
     AI_MODEL_CATALOG.summary.b13023RuntimeArtifacts?.['linux-x64'],
@@ -1542,7 +1567,7 @@ function validateSummaryRuntimeArtifact(runtimeArtifact) {
     ));
     if (runtimeArtifact.arch !== 'x64' || runtimeArtifact.acceleration !== 'cuda'
       || (runtimeArtifact.cudaMajor !== 12 && !(runtimeArtifact.cudaMajor === 13 && usesAuditedClosure))) {
-      return 'Linux summary runtime must be pinned for x86_64 CUDA 12.';
+      return 'Linux summary runtime must be a pinned x86_64 CUDA build.';
     }
     const libraries = runtimeArtifact.requiredDynamicLibraries;
     if (!Array.isArray(libraries) || libraries.length === 0
@@ -1553,7 +1578,8 @@ function validateSummaryRuntimeArtifact(runtimeArtifact) {
       if (libraries.some((library) => library.fileName === 'libnccl.so.2')) {
         return 'The audited Linux summary runtime does not use NCCL.';
       }
-      const error = validateBundledLinuxSummaryCuda(runtimeArtifact);
+      const error = validateBundledLinuxSummaryCuda(runtimeArtifact)
+        || (runtimeArtifact.cudaMajor === 13 ? validateLinuxCuda13SummaryRuntimePins(runtimeArtifact, auditedRuntimes) : null);
       if (error) return error;
     } else {
       if (!runtimeArtifact.artifacts.some((archive) => archive.kind === 'nccl-wheel')) {
@@ -2292,10 +2318,19 @@ async function checkSummaryRuntimeCache({
         verifyChecksumIfChanged,
       });
       if (legacyResult.installed) {
+        // A CUDA 12 build installed before H-6 keeps working, but is outdated:
+        // only an explicit Repair installs the CUDA 13.5 build and removes it.
+        const runtimeOutdated = (platform === 'win32' || platform === 'linux')
+          && isLegacyCuda12SummaryRuntime(legacyRuntime);
         return {
           supported: Boolean(sourceArtifact && legacyRuntime),
           ...legacyResult,
           legacyRuntimeFallback: true,
+          ...(runtimeOutdated ? {
+            runtimeOutdated: true,
+            legacyCudaMajor: 12,
+            repairMessage: 'This model uses the older CUDA 12 runtime. Run Repair to move it to CUDA 13.',
+          } : {}),
         };
       }
     }
@@ -2485,6 +2520,31 @@ function buildSummaryRuntimeEnv({
     runtimeLibraryDirs.unshift(executableDir);
   }
 
+  if (getSummaryRuntimeCudaMajor(selectedRuntimeArtifact) === 13) {
+    // CUDA 13 (H-6): llama.cpp loads CUDA only from its own pinned CUDA 13.5
+    // libraries; the driver directories supply libcuda.so.1. The managed CUDA
+    // 12 tree (Speaker ID's) is never on this path. The runner checks
+    // /proc/<pid>/maps against this root and fails closed on anything else.
+    let cudaDriverDirs = [];
+    try {
+      cudaDriverDirs = driverLibraryDirs || resolveLinuxCudaDriverLibraryDirs({ fsModule });
+    } catch (_driverError) {
+      cudaDriverDirs = [];
+    }
+    const libraryPath = [...runtimeLibraryDirs];
+    for (const dir of Array.isArray(cudaDriverDirs) ? cudaDriverDirs : []) {
+      if (dir && path.isAbsolute(dir) && !libraryPath.includes(dir)) {
+        libraryPath.push(dir);
+      }
+    }
+    return {
+      LD_LIBRARY_PATH: libraryPath.join(path.delimiter),
+      AVANEVIS_LLAMA_CUDA_LIBRARY_ROOT: realExtractRoot,
+      AVANEVIS_LLAMA_CUDA_MAJOR: '13',
+    };
+  }
+
+  // Legacy CUDA 12 builds (installed before H-6) keep their original path.
   const managedRoot = getManagedLinuxCudaRuntimeTarget(userDataDir);
   let driverDirs = [];
   try {
@@ -2715,6 +2775,7 @@ async function checkAiAddonSetupStatus({
   resourcesPath = process.resourcesPath,
   distributionMode = null,
   cudaStatus = null,
+  summaryCudaStatus = null,
   summaryModelId,
   deviceMemory,
 } = {}) {
@@ -2733,6 +2794,7 @@ async function checkAiAddonSetupStatus({
     readError,
     catalog,
     cudaStatus,
+    summaryCudaStatus,
   });
   const requestedSummary = summaryModelId || manifest.summaryLibrary.defaultModelId;
   if (requestedSummary) {
@@ -2814,6 +2876,13 @@ async function checkAiAddonSetupStatus({
     speakrsCliPresent,
     env,
   );
+  if (platform === 'linux' && getSummaryRuntimeCudaMajor(summaryRuntimeCache.runtimeArtifact) === 12) {
+    // A legacy CUDA 12 install keeps the managed CUDA 12 admission it had.
+    status.features.summary = {
+      ...status.features.summary,
+      availability: getSummaryAvailability(platform, arch, { cudaStatus, summaryCudaStatus, runtimeCudaMajor: 12 }),
+    };
+  }
   const summary = deriveSummaryStatus(status.features.summary, summaryCache, summaryRuntimeCache);
   const speakrsReady = Boolean(
     diarization.engine === 'speakrs'
@@ -2846,6 +2915,7 @@ async function checkAiAddonSetupStatus({
     artifact: getSummaryArtifactForPlatform(summary.modelId, platform, arch, catalog),
     cache: summaryCache,
     runtimeCache: summaryRuntimeCache,
+    runtimeOutdated: summaryRuntimeCache.runtimeOutdated === true,
     setupComplete: summary.status === 'ready' && summaryCache.valid === true && summaryCache.checksumStatus !== 'mismatch' && summaryRuntimeCache.valid === true,
   };
   summaryWithStorage.storage = buildSummaryStorageFootprint({
@@ -2895,11 +2965,20 @@ async function checkAiAddonSetupStatus({
     const cache = model.id === summary.modelId ? summaryCache : await checkSummaryModelCache(modelOptions);
     const runtime = model.id === summary.modelId ? summaryRuntimeCache : await checkSummaryRuntimeCache(modelOptions);
     const entry = { ...status.features.summary, ...(manifest.summaryLibrary.models[model.id] || { status: 'notConfigured', modelId: model.id, error: null }) };
+    if (platform === 'linux') {
+      entry.availability = getSummaryAvailability(platform, arch, {
+        cudaStatus,
+        summaryCudaStatus,
+        runtimeCudaMajor: runtime.valid ? getSummaryRuntimeCudaMajor(runtime.runtimeArtifact) : 13,
+      });
+    }
     const derived = deriveSummaryStatus(entry, cache, runtime);
     const bytes = getCachedModelDirSizeBytes(model.id);
     const artifact = getSummaryArtifactForPlatform(model.id, platform, arch, catalog);
     const primaryRuntimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, model.id);
-    const storageRuntimeArtifact = runtime.valid ? (runtime.runtimeArtifact || primaryRuntimeArtifact) : primaryRuntimeArtifact;
+    const storageRuntimeArtifact = runtime.valid && !runtime.runtimeOutdated
+      ? (runtime.runtimeArtifact || primaryRuntimeArtifact)
+      : primaryRuntimeArtifact;
     const estimatedInstalledBytes = Number(artifact?.estimatedSizeBytes || model.artifact?.estimatedSizeBytes) || null;
     const runtimeDownloadBytes = isStore
       ? 0
@@ -2955,7 +3034,9 @@ async function checkAiAddonSetupStatus({
       downloadBytes: estimatedInstalledBytes,
       runtimeDownloadBytes,
       runtimeBundled: Boolean(isStore || runtime?.bundledRuntime),
-      additionalDownloadBytes: (cache.valid ? 0 : (estimatedInstalledBytes || 0)) + (runtime.valid ? 0 : runtimeDownloadBytes),
+      additionalDownloadBytes: (cache.valid ? 0 : (estimatedInstalledBytes || 0)) + (runtime.valid && !runtime.runtimeOutdated ? 0 : runtimeDownloadBytes),
+      runtimeOutdated: runtime.runtimeOutdated === true,
+      ...(runtime.runtimeOutdated ? { legacyCudaMajor: 12, repairMessage: runtime.repairMessage } : {}),
       estimatedInstalledBytes,
       installedBytes: bytes,
       peakFreeBytes,
