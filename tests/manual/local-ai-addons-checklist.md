@@ -84,6 +84,8 @@ deferral.
 
 ## Linux v2.9 Speakrs (CachyOS x86_64 + RTX 4070 — Task 5)
 
+> **Superseded in v0.5.0 (H-7):** Linux Speakrs is driver-only. It needs no managed CUDA 12 runtime, un-greys when the live `nvidia-smi` reading passes (`>= sm_75`, driver `>= 525.60.13`), and `speakrs-cli` runs with no `LD_LIBRARY_PATH`. Rows below that mention the managed CUDA 12 preflight, the ORT/wheel closure or `runtimes/speakrs-ort` are v2.9 history. The current acceptance row is **v0.5.0 driver-only Speakrs** below.
+
 Core Beta Omarchy remains fail-closed for add-ons. On the accepted CachyOS + RTX 4070 profile, Speakrs may un-grey only after managed CUDA 12 preflight succeeds. Linux mode is CUDA-only and Speakrs-only: Pyannote has no visible card or token UI, while summaries stay greyed `unsupported`. Do not treat CI CPU fixture smoke as this row.
 
 - [x] **Packaged setup:** Set Up Speakrs downloads the Task 4 model pack + ORT/wheel closure; Ready only after full-hash validation. `SPEAKRS_MODE=cuda`. No Hugging Face token field. Evidence 2026-09-03 is in the compatibility matrix.
@@ -95,6 +97,12 @@ Core Beta Omarchy remains fail-closed for add-ons. On the accepted CachyOS + RTX
 - [x] **Remove / Speakrs-only UI:** Remove deleted only `models/diarization/speakrs` and `runtimes/speakrs-ort`; managed CUDA and Whisper caches stayed (2026-09-03). **Superseded DOM evidence:** Pyannote cards could paint because `display:flex` beat `hidden`; after rebuilding, Settings visibly showed Speakrs only, Pyannote text/cards were not painted or keyboard-reachable, and Home also contained no visible Pyannote. The historical summary-unavailable styling in that run predates the reactivated Task 6 lane. Main-process Linux Pyannote rejection remains in place.
 - [x] **Fail-closed preflight:** On the rebuilt packaged app, removing the managed CUDA tree and restarting produced `checkCUDA.runtimeLoadable: false` / `statusCode: "missingLibraries"` and a diarization card with `status: "unsupported"` plus the managed CUDA 12/GPU reason; no CPU fallback was offered. Non-ready probe statuses and non-x64 admission remain covered by `linux-cuda-transcription-admission.test.js`.
 - [x] Record hashes, device, sidecar schema, and child-process cleanup in `docs/development/V2_9_DEPENDENCY_COMPATIBILITY.md`. Evidence for the 2026-09-03 packaged Linux rerun, the 2026-09-04 macOS negative case, and the 2026-09-04 Windows x64 meeting `20260904_120000` is recorded there; the earlier `20260903_110001` metadata omission remains a superseded historical failure. Task 5 is accepted.
+
+### v0.5.0 driver-only Speakrs (CachyOS x86_64 + RTX 4070 — H-7)
+
+- [x] **Driver-only setup and run (2026-12-11):** In a disposable packaged profile with no `ai-addons/cuda` tree and a decoy `libcuda.so.1` on the ambient `LD_LIBRARY_PATH`, Speaker ID showed `supported: true`, Set Up reached Ready, and an imported `speakrs-two-speaker-16k.wav` completed guided diarization (`device: cuda`). `/proc/<pid>/maps` of every `speakrs-cli` showed only the driver's `/usr/lib/libcuda.so.620.85.02` (plus `libnvidia-ptxjitcompiler` during setup validation), no `.so.12`, and no decoy; its environment had no `LD_LIBRARY_PATH`. Evidence: `docs/development/V0_5_QUALIFICATION.md` H-7 section.
+- [x] **Upgrade continuity:** A seeded leftover managed CUDA 12 tree (no older CUDA 12 Summaries & Chat runtime) was removed at the next start. Existing speaker names and `ai.diarization` metadata stayed byte-identical through that start and through a second Speaker ID run on another recording.
+- [ ] **Fail-closed on other hardware:** a pre-Turing GPU or a driver older than `525.60.13` shows Speaker ID unsupported with the driver/GPU reason and no CPU fallback (unit-tested only; no such host here).
 
 ## Linux Qwen summaries (CachyOS x86_64 + RTX 4070 — Task 6)
 

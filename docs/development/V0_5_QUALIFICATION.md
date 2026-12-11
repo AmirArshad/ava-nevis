@@ -497,6 +497,49 @@ All smokes ran against `dist/mac-arm64/AvaNevis.app` in disposable `/tmp/avanevi
 - **Automated:** `npm run test:all` `exit=0` (JS `1,671` passed / `2` skipped; Python `976` passed / `3` skipped), repeated with the same counts after the review changes to the module comment and the wiring test.
 - **Still open:** the same capture on the Windows direct build, the MSIX (which must show no update check either) and the macOS app (`H-9`). The `avanevis.com` privacy page is checked against this behaviour in `H-11`.
 
+## Linux x86_64 Driver-Only Speaker ID — `H-7` (`2026-12-11`)
+
+- **Base:** `release/0.5.0` at `b698c18` plus the H-7 changes. Same CachyOS x86_64 host (Hyprland/Wayland/PipeWire, NVIDIA GeForce RTX 4070, driver `620.85.02`, compute capability `8.9`). Linux RTX 4070 evidence only.
+- **What changed:**
+  - Linux Speaker ID no longer uses the managed CUDA 12 runtime. Setup, validation and queued diarization read the live H-6 `nvidia-smi` status and apply `evaluateLinuxSpeakrsGpuStatus`: `>= sm_75` and driver `>= 525.60.13`, with no CPU fallback.
+  - `speakrs-cli` gets no `LD_LIBRARY_PATH` or `ORT_DYLIB_PATH`.
+  - The dead Speakrs ONNX Runtime artifact list is gone.
+  - Linux managed CUDA 12 install and Repair are retired. An existing tree stays read-only for legacy pre-H-6 CUDA 12 Summaries & Chat installs until a path-jailed startup cleanup can remove it. The rules are in `contracts/local-ai.md`.
+- **Packaged build and verifiers** (logs kept outside the repo):
+
+  | Command | Exit | Result |
+  |---|---|---|
+  | `npm run build:linux:dir` | `0` | `dist/linux-unpacked` is `714,427,895` B, `-46,522` B vs the H-16 rebuild |
+  | `node scripts/verify-speakrs-packaging.js` | `0` | `Speakrs catalog pins are complete.` |
+  | `node scripts/verify-speakrs-packaging.js --packaged` | `0` | `Packaged Speakrs layout OK` |
+  | `node scripts/verify-speakrs-packaging.js --check-product-modes dist/linux-unpacked/resources/bin/speakrs-cli` | `0` | CPU and fast modes rejected |
+  | `npm run verify:linux:packaged -- --unpacked` | `0` | passed |
+
+  The packaged `speakrs-cli` has SHA-256 `9de7e140…80be`. `ldd` shows only `libgcc_s`, `libm` and `libc`.
+- **Packaged smoke (`dist/linux-unpacked/avanevis`):**
+  - **Setup.** The app ran with a disposable `--user-data-dir`, `HOME` and `XDG_*` under the session scratch directory, and was driven over a local DevTools port. Only the native file picker was replaced, through the main-process inspector. `~/.config/avanevis` was not used.
+  - **Hostile library path.** The app's ambient `LD_LIBRARY_PATH` pointed at a decoy directory that held a copy of the driver's `libcuda.so.1`.
+  - **Gate with no managed tree.** No `ai-addons/cuda` folder existed. `getAiAddonStatus({ checkDevice: true })` reported Speaker ID `notConfigured` with `availability.supported: true` (`cuda`).
+  - **Parakeet setup.** Bundled Parakeet CPU `int8` (`parakeet-onnx-linux-cpu-v1`) reached Ready in `14.0 s`.
+  - **Speakrs setup.** `setupDiarization({ engine: 'speakrs' })` reached `ready` / `setupComplete: true` in `3.1 s`, including native validation. The installed pack is `32,692,756` B in `9` files. No CUDA runtime was downloaded, and `ai-addons` holds only `models`, `staging` and `manifest.json`.
+  - **Fixture run.** `tests/fixtures/speakrs-two-speaker-16k.wav` (`1eed9687…d998`) was imported with `startImportAudio({ language: 'auto' })`. Transcription and guided diarization completed in `3.2 s`.
+  - **Diarization result.** `ai.diarization` was `completed` with `device: cuda`, `annotationSource: exclusive_speaker_diarization`, `6` segments and `speakerCount: 1`. This fixture gives one speaker on every backend measured so far (CUDA 12 and CoreML in `DEPENDENCY_MAINTENANCE_2026-10.md`). This run does not show a two-speaker split.
+  - **`speakrs-cli` maps.** Every `speakrs-cli` child was sampled from `/proc/<pid>/maps` and `/proc/<pid>/environ` while it ran: setup validation, the first import and the second import.
+    - The only NVIDIA objects mapped were `/usr/lib/libcuda.so.620.85.02`, plus `/usr/lib/libnvidia-ptxjitcompiler.so.620.85.02` during setup validation.
+    - Every other object was `libc`, `librt`, `libdl`, `libpthread`, `libm`, `libgcc_s`, `ld-linux` and `/etc/ld.so.cache`.
+    - There were no `.so.12` libraries, no paths under `ai-addons/cuda` and no decoy library.
+    - The environment had no `LD_LIBRARY_PATH`. Its loader-relevant variables were `SPEAKRS_EXCLUSIVE=1`, `SPEAKRS_MODE=cuda`, `SPEAKRS_MODELS_DIR`, `SPEAKRS_CLI_PATH`, `SPEAKRS_CUDA_TUNE_FILE=/dev/null` and the two `ORT_*` telemetry flags.
+  - **Speaker names before upgrade.** `Speaker 1` was named `Alice H7` with the real `update-meeting` IPC (transcript hash plus attempt ID), giving `speakerNamesHash` `sha256:8bc6bcba…d48c`.
+  - **Seeded leftover tree.** After quit, a fake managed CUDA 12 tree was seeded: `python/` with `.so.12` files, `wheelhouse/`, `wheel-stage-h7/` and `python.tombstone-h7/`. No legacy CUDA 12 Summaries runtime was present.
+  - **Cleanup at the next start.** It logged `Retired Linux CUDA cleanup: {"removed":[…/python.tombstone-h7, …/wheel-stage-h7, …/wheelhouse, …/python], "refused":[], "errors":[], "kept":[], "freedBytes":7168, "keptManagedRuntimeForLegacySummaries":false}`. `ai-addons/cuda` was gone within `0.3 s` of launch.
+  - **After the upgrade start.** Speaker ID stayed `ready` / `supported: true`. The first meeting's `ai.diarization` was byte-identical to the pre-upgrade snapshot: `speakerNames: { "Speaker 1": "Alice H7" }`, the same `completedAt` and `segmentsPath`, and the same transcript.
+  - **Second run.** A second import of the fixture ran Speakrs again (`3.1 s`) with the same maps and environment result. The first meeting's `ai.diarization`, `speakerNamesHash` and transcript were still identical afterwards.
+  - **Cleanup.** The app quit cleanly after each phase, and no app or `speakrs-cli` process remained.
+- **Not measured here:**
+  - A pre-Turing GPU or a driver older than `525.60.13` (unit-tested only, in `linux-summary-cuda.test.js`, `ai-addon-state.test.js` and `speakrs-task2-hardening.test.js`).
+  - The keep path, where a legacy CUDA 12 Summaries runtime is present, on hardware (unit-tested in `retired-linux-cuda-cleanup.test.js` on real temp trees).
+  - Windows and macOS Speakrs, which H-7 does not change.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows:**
@@ -514,5 +557,6 @@ All smokes ran against `dist/mac-arm64/AvaNevis.app` in disposable `/tmp/avanevi
   - **Parakeet v3 hardware smoke (`L-5`, 2026-12-10):** done for CUDA 12 `fp32` (requalified on CUDA 13 in H-5) and CPU `int8` on English, `.captions.json`, legacy v2 cleanup, fail-closed/Repair/Remove, switching and cancellation (see the Linux Parakeet v3 section). **Still open:** non-English European fixtures and Linux auto-detection (no local non-English audio), and packaged confirmation of the History guidance and cancel fixes (verified in a dev run; the next build carries them).
   - **Closed `L-4` finding (`L-4b`, 2026-12-10):** the slow transcript display after CPU E2E runs (`25–33 s` from queue `ready` to transcript visible in `3` of `6` trials) was a benchmark artifact. While the window was hidden, Chromium throttled the harness's `setTimeout` wait loop; the app ran its own history refresh within `13 ms` of `ready`. It was reproduced with a hidden benchmark window (`47.8 s`, plus `0.3–0.9 s`), was absent with the window visible (`8/8` about `100 ms`), and was gone after the event-driven harness fix (`4/4` hidden trials `95–100 ms`). No app change and no release blocker. See [V0_5_PERFORMANCE_BASELINE.md](V0_5_PERFORMANCE_BASELINE.md) §11.4.
   - Linux `L-4` integration checkpoint (packages, all-format bytecode, AppImage `safeStorage`, launch smoke, perf rerun) is done (section 6 of the Linux qualification).
+  - **Driver-only Speaker ID (`H-7`, 2026-12-11):** RTX 4070 packaged run done (see the H-7 section). **Still open:** fail-closed check on a pre-Turing GPU or a driver older than `525.60.13`, and a hardware run of the legacy CUDA 12 Summaries keep path (both unit-tested only).
   - AUR (`avanevis-bin`) and Flathub (`com.avanevis.AvaNevis`).
 - **Cross-platform & macOS:** macOS idle network capture (`H-16` method, at least 5 minutes; expect only the update check), and confirm spellcheck is off there too (no spelling underlines in a text field). Repeat the Linux idle capture on the final Electron 46 pin. Pin and verify Electron 46 (stable preferred, or latest published 46 beta/alpha approved for the release cut). On `46.0.0-beta.2`, Linux dev and packaged-AppImage `safeStorage` (`v11`) and the full regression suite are done (L-1, L-4); repeat both on the final pin; macOS 15 host check, interactive TCC mic-level meter & browser-speech transcript acceptance, clean-Mac interactive Gatekeeper launch & Squirrel.Mac `in-app` update smoke on the final `v0.5.0` notarized DMG, and MAS App Sandbox prototype (`MAC-3`); `avanevis.com` sync on release.

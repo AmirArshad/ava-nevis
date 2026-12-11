@@ -31,7 +31,7 @@ Run these on every experimental machine.
 - [ ] **Two-minute mic+desktop capture.** No ScreenCast / screen-sharing portal. Stop stages complete and a meeting is saved.
 - [ ] **Browser speech in the transcript.** After CPU `faster-whisper`, desktop speech is in the `.md` transcript.
 - [ ] **Discard versus History.** Discard does not add a meeting; Stop does.
-- [ ] **AI admission boundary.** Without admitted managed CUDA, Speaker Identification and Meeting Summaries stay fail-closed. With admitted CUDA on the accepted CachyOS host, run the dedicated rows in `tests/manual/local-ai-addons-checklist.md`; do not treat this distro checklist as Task 5 acceptance.
+- [ ] **AI admission boundary.** Without a supported NVIDIA GPU and driver (v0.5.0: no managed CUDA runtime is installed), Speaker Identification and Meeting Summaries stay fail-closed. With admitted CUDA on the accepted CachyOS host, run the dedicated rows in `tests/manual/local-ai-addons-checklist.md`; do not treat this distro checklist as Task 5 acceptance.
 - [ ] **Tray or minimize.** With an SNI host, idle close can hide to tray. With no tray, idle and pending-transcription close **minimize** and leave a taskbar entry. When a tray icon *is* shown, check it is actually drawn (app mark when idle, app mark + red REC badge while recording) — an undecodable image still constructs a Tray on Linux, so a blank entry is a real failure mode.
 - [ ] **Sanitized diagnostics.** Main log includes `Linux environment diagnostics:` without Wayland/X11 socket names or secrets.
 
