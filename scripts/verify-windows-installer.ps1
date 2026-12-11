@@ -85,18 +85,23 @@ try {
             throw "Installed resource differs from qualified unpacked build: $relative"
         }
     }
-    # Windows build-time trims (build/windows-python-trim.js); Test-Path ignores case.
+    # Windows build-time trims (build/windows-python-trim.js) and H-3 retired
+    # Whisper packages; Test-Path ignores case.
     foreach ($relative in @('resources/python/python313.pdb', 'resources/python/DLLs/_ctypes.pdb',
                            'resources/python/tcl', 'resources/python/include', 'resources/python/libs',
                            'resources/python/DLLs/_tkinter.pyd', 'resources/python/Lib/tkinter',
-                           'resources/python/Lib/venv', 'resources/python/Lib/site-packages/setuptools')) {
-        if (Test-Path (Join-Path $installDir $relative)) { throw "Installed Python still ships a pruned path: $relative" }
+                           'resources/python/Lib/venv', 'resources/python/Lib/site-packages/setuptools',
+                           'resources/python/Lib/site-packages/faster_whisper',
+                           'resources/python/Lib/site-packages/ctranslate2',
+                           'resources/python/Lib/site-packages/ctranslate2.libs',
+                           'resources/python/Lib/site-packages/mlx_whisper')) {
+        if (Test-Path (Join-Path $installDir $relative)) { throw "Installed Python still ships a pruned or retired path: $relative" }
     }
     $env:AVANEVIS_PACKAGED = '1'
     $env:PYTHONNOUSERSITE = '1'
     $env:PYTHONDONTWRITEBYTECODE = '1'
     $env:ORT_DISABLE_TELEMETRY = '1'
-    & (Join-Path $installDir 'resources/python/python.exe') -c "import os, sys; assert sys.version_info[:3] >= (3, 13, 18), sys.version; os.environ['ORT_RUNNING_UNIT_TESTS']='0'; import transcription; assert os.environ['ORT_RUNNING_UNIT_TESTS']=='1'; import onnxruntime, importlib.util as u; assert onnxruntime.__version__=='1.32.0'; assert all(u.find_spec(n) is None for n in ('faster_whisper', 'ctranslate2')), 'retired Whisper package bundled'; print(sys.version.split()[0], onnxruntime.__version__)"
+    & (Join-Path $installDir 'resources/python/python.exe') -c "import os, sys; assert sys.version_info[:3] >= (3, 13, 18), sys.version; os.environ['ORT_RUNNING_UNIT_TESTS']='0'; import transcription; assert os.environ['ORT_RUNNING_UNIT_TESTS']=='1'; import onnxruntime, importlib.util as u; assert onnxruntime.__version__=='1.32.0'; assert all(u.find_spec(n) is None for n in ('faster_whisper', 'ctranslate2', 'mlx_whisper')), 'retired Whisper package bundled'; print(sys.version.split()[0], onnxruntime.__version__)"
     if ($LASTEXITCODE -ne 0) { throw 'Installed Python runtime imports failed' }
     & (Join-Path $installDir 'resources/ffmpeg/ffmpeg.exe') -version
     if ($LASTEXITCODE -ne 0) { throw 'Installed FFmpeg failed' }

@@ -48,6 +48,8 @@ _WINDOWS_CUDA_DLLS = (
     ("nvidia", "cudnn", "bin", "cudnn_adv64_9.dll"),
     ("nvidia", "cudnn", "bin", "cudnn_graph64_9.dll"),
     ("nvidia", "cudnn", "bin", "cudnn_engines_tensor_ir64_9.dll"),
+    ("nvidia", "cudnn", "bin", "cudnn_cnn64_9.dll"),
+    ("nvidia", "cudnn", "bin", "cudnn_ext64_9.dll"),
     ("nvidia", "cudnn", "bin", "cudnn64_9.dll"),
 )
 
@@ -285,8 +287,17 @@ def preload_windows_cuda_dlls(runtime_dir: str, *, loader=None, add_directory=No
     if loader is None and add_directory is None and cache_key in _PRELOADED_WINDOWS_PROCESS_KEYS:
         return list(_PRELOADED_WINDOWS_PROCESS_KEYS[cache_key])
 
+    root = Path(runtime_dir) if runtime_dir else None
+    # Decision C1: one source per process. Decide whether the pinned runtime
+    # carries NVIDIA DLLs BEFORE registering system CUDA directories so both
+    # sources are never on the process DLL search path together.
+    use_runtime = root is not None and any(
+        is_verified_regular_file(root.joinpath(*parts)) for parts in _WINDOWS_CUDA_DLLS
+    )
     verified_system_dirs: List[str] = []
-    if system_dirs_raw:
+    if use_runtime:
+        lock_down_default_dll_directories()
+    elif system_dirs_raw:
         verified_system_dirs = configure_system_cuda(system_dirs_raw)
     elif store_mode:
         # Store fail-closed isolation: lock down DLL search even when no CUDA 13 + cuDNN 9
@@ -296,21 +307,15 @@ def preload_windows_cuda_dlls(runtime_dir: str, *, loader=None, add_directory=No
             _PRELOADED_WINDOWS_PROCESS_KEYS[cache_key] = []
         return []
 
-    if not runtime_dir and not verified_system_dirs:
+    if not use_runtime and not verified_system_dirs:
         return []
 
-    root = Path(runtime_dir) if runtime_dir else None
     add_dir = add_directory if add_directory is not None else getattr(os, "add_dll_directory", None)
     load = loader or (lambda dll_path: ctypes.WinDLL(dll_path))
     loaded: List[str] = []
     seen_dirs = {os.path.normcase(os.path.normpath(d)) for d in verified_system_dirs}
     if add_directory is None:
         seen_dirs.update(_REGISTERED_WINDOWS_DLL_DIRS)
-    # Decision C1: one source per process. A pinned runtime that carries NVIDIA
-    # DLLs is used alone; otherwise only the verified system directories are.
-    use_runtime = root is not None and any(
-        is_verified_regular_file(root.joinpath(*parts)) for parts in _WINDOWS_CUDA_DLLS
-    )
     for parts in _WINDOWS_CUDA_DLLS:
         dll = None
         if use_runtime:

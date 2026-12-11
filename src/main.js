@@ -612,6 +612,9 @@ async function drainAiWorkBeforeQuit() {
     if (gpuRuntimeService) {
       drains.push(gpuRuntimeService.waitForGpuRuntimeIdle());
     }
+    if (storageExportService && typeof storageExportService.waitForCacheMutationIdle === 'function') {
+      drains.push(storageExportService.waitForCacheMutationIdle());
+    }
     drains.push(gpuResourceActionQueue.drain());
     if (drains.length === 0) {
       return;
@@ -651,6 +654,15 @@ function isLocalAiActivityBlockingCleanup() {
     || (gpuRuntimeService ? gpuRuntimeService.hasInFlightGpuRuntimeAction() : false);
 }
 
+function isRecorderActiveForCleanup() {
+  const recorderState = recorderService && typeof recorderService.getQuitInterceptInputs === 'function'
+    ? recorderService.getQuitInterceptInputs()
+    : null;
+  return Boolean(recorderState && (
+    recorderState.hasRecordingProcess || recorderState.stopInProgress || recorderState.cancelInProgress
+  ));
+}
+
 // H-4: remove the orphaned managed Whisper CUDA 12 runtime (userData) and the
 // macOS MLX Whisper cache. Runs once per start inside the GPU resource queue,
 // so no model process, GPU runtime action or setup can run at the same time,
@@ -658,16 +670,19 @@ function isLocalAiActivityBlockingCleanup() {
 // Hugging Face cache are only listed in Settings > Storage.
 function scheduleRetiredWhisperCleanup() {
   if (isQuitCommitted()) return;
+  const canContinueCleanup = () => !isQuitCommitted()
+    && !isLocalAiActivityBlockingCleanup()
+    && !isRecorderActiveForCleanup();
   void gpuResourceActionQueue.enqueue(async () => {
-    if (isQuitCommitted() || isLocalAiActivityBlockingCleanup()) {
-      console.log('Retired Whisper cleanup skipped: local AI work is active or the app is quitting. It runs again next start.');
+    if (!canContinueCleanup()) {
+      console.log('Retired Whisper cleanup skipped: local AI work or recording is active or the app is quitting. It runs again next start.');
       return;
     }
     const report = await cleanupRetiredWhisperArtifacts({
       userDataDir: app.getPath('userData'),
       homeDir: os.homedir(),
       platform: process.platform,
-      shouldContinue: () => !isQuitCommitted(),
+      shouldContinue: canContinueCleanup,
     });
     if (report.removed.length || report.refused.length || report.errors.length || report.stopped) {
       console.log('Retired Whisper cleanup:', JSON.stringify(report));
@@ -1210,6 +1225,7 @@ const storageExportService = createStorageExportService({
   shell,
   sendToRenderer,
   assertTrustedRendererSender,
+  isQuitCommitted,
   hasActiveDownloadsOrCompute: () => {
     const recorderState = recorderService && typeof recorderService.getQuitInterceptInputs === 'function'
       ? recorderService.getQuitInterceptInputs()

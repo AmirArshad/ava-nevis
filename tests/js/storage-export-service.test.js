@@ -1088,3 +1088,77 @@ test('export-user-data-zip names sibling temp file with .zip.tmp suffix and hand
   assert.ok(capturedTempPath && capturedTempPath.endsWith('.zip.tmp'), `Expected temp path to end in .zip.tmp, got: ${capturedTempPath}`);
   assert.ok(!fs.existsSync(exportTarget));
 });
+
+test('remove-retired-whisper-cache enforces mutual exclusion with concurrent remove, clearTransientCaches, and quit', async (t) => {
+  const rootDir = makeTempDir();
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+
+  const userDataDir = path.join(rootDir, 'userData');
+  const homeDir = path.join(rootDir, 'home');
+  const repoDir = path.join(homeDir, '.cache', 'huggingface', 'hub', 'models--Systran--faster-whisper-small');
+  writeFileEnsureDir(path.join(repoDir, 'blobs', 'x'), Buffer.alloc(16, 1));
+  writeFileEnsureDir(path.join(userDataDir, 'ai-addons', 'partial.download'), Buffer.alloc(8, 2));
+
+  let quitCommitted = false;
+  let releaseRm;
+  const rmStarted = new Promise((resolve) => {
+    releaseRm = resolve;
+  });
+  let unblockRm;
+  const rmGate = new Promise((resolve) => {
+    unblockRm = resolve;
+  });
+
+  const wrappedFs = {
+    ...fs,
+    promises: {
+      ...fs.promises,
+      async rm(target, options) {
+        releaseRm();
+        await rmGate;
+        return fs.promises.rm(target, options);
+      },
+    },
+  };
+
+  const service = createStorageExportService({
+    app: { getPath: () => userDataDir, getVersion: () => '0.5.0' },
+    fs: wrappedFs,
+    homeDir,
+    dialog: { showSaveDialog: async () => ({ canceled: true }) },
+    shell: { openPath: async () => '' },
+    isQuitCommitted: () => quitCommitted,
+  });
+
+  const first = service.removeRetiredWhisperCache({ id: 'models--Systran--faster-whisper-small' });
+  await rmStarted;
+  assert.equal(service.hasActiveCacheMutation(), true);
+
+  // Concurrent remove and clearTransientCaches must both return CACHE_CLEAR_BUSY.
+  const concurrentRemove = await service.removeRetiredWhisperCache({ id: 'models--Systran--faster-whisper-small' });
+  assert.equal(concurrentRemove.success, false);
+  assert.equal(concurrentRemove.code, 'CACHE_CLEAR_BUSY');
+
+  const concurrentClear = await service.clearTransientCaches();
+  assert.equal(concurrentClear.success, false);
+  assert.equal(concurrentClear.code, 'CACHE_CLEAR_BUSY');
+
+  let drained = false;
+  const drainPromise = service.waitForCacheMutationIdle().then(() => { drained = true; });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(drained, false);
+
+  unblockRm();
+  const firstResult = await first;
+  await drainPromise;
+  assert.equal(firstResult.success, true);
+  assert.equal(firstResult.removed, true);
+  assert.equal(drained, true);
+  assert.equal(service.hasActiveCacheMutation(), false);
+
+  // Once quit is committed, cache removal refuses with CACHE_CLEAR_BUSY.
+  quitCommitted = true;
+  const duringQuit = await service.removeRetiredWhisperCache({ id: 'models--Systran--faster-whisper-small' });
+  assert.equal(duringQuit.success, false);
+  assert.equal(duringQuit.code, 'CACHE_CLEAR_BUSY');
+});

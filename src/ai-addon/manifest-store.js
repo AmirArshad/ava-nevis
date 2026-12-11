@@ -621,12 +621,13 @@ function getSummaryStorageFit({
   const runtimeDir = isStore ? null : getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
   if (!modelPath || (!isStore && !runtimeDir)) return null;
   const modelBytes = Number(artifact.estimatedSizeBytes) || 0;
+  const runtimeReadyForInstall = Boolean(runtimeCache?.valid && !runtimeCache?.runtimeOutdated);
   const parts = [
     { target: path.dirname(modelPath), required: cache?.valid ? 0 : modelBytes,
-      reclaim: artifact.source?.provider === 'huggingface' || (!isStore && !runtimeCache?.valid) ? null : `${modelPath}.download` },
+      reclaim: artifact.source?.provider === 'huggingface' || (!isStore && !runtimeReadyForInstall) ? null : `${modelPath}.download` },
     ...(isStore ? [] : [{
       target: path.dirname(runtimeDir),
-      required: runtimeCache?.valid ? 0 : getSummaryRuntimePeakBytes(runtimeArtifact),
+      required: runtimeReadyForInstall ? 0 : getSummaryRuntimePeakBytes(runtimeArtifact),
       reclaim: `${runtimeDir}.staging`,
     }]),
   ];
@@ -2380,7 +2381,7 @@ function buildSummaryRuntimeEnv({
       }
     }
     if (verifiedDirs.length === 0) {
-      throw new Error('Summaries & Chat requires a compatible NVIDIA GPU and CUDA Toolkit 12 or 13 in Microsoft Store builds.');
+      throw new Error('Summaries & Chat requires a compatible NVIDIA GPU and the CUDA 13 Toolkit in Microsoft Store builds.');
     }
     let systemRoot = '';
     if (baseEnv && typeof baseEnv === 'object') {

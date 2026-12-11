@@ -2812,6 +2812,116 @@ test('a failed or canceled Repair keeps the legacy CUDA 12 summary install worki
   }
 });
 
+test('multi-model legacy CUDA 12 Repair removes unvalidated CUDA 13.5 runtime on failure or cancel', async () => {
+  const { AI_ADDON_CANCEL_CODE } = require('../../src/ai-addon/progress-events');
+  const { loadManifest, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
+  for (const mode of ['fail-validate', 'cancel-validate']) {
+    const fsModule = createMemoryFs();
+    const userDataDir = '/tmp/AvaNevis';
+    const { catalog, legacyDir } = await installLegacyCuda12Summary(fsModule, userDataDir);
+    // Register a second model in the catalog and manifest that also shares the legacy CUDA 12 install.
+    const secondModel = structuredClone(catalog.summary.models[0]);
+    secondModel.id = 'summary-model-2';
+    secondModel.label = 'Summary Model 2';
+    secondModel.artifact.fileName = 'summary-model-2.gguf';
+    secondModel.artifact.platformArtifacts['win32-x64'].id = `${secondModel.artifact.platformArtifacts['win32-x64'].id}-2`;
+    secondModel.artifact.platformArtifacts['win32-x64'].fileName = 'summary-model-2.gguf';
+    catalog.summary.models.push(secondModel);
+    const secondArtifact = getSummaryArtifactForPlatform('summary-model-2', 'win32', 'x64', catalog);
+    fsModule.writeFileSync(getSummaryArtifactPath(userDataDir, secondArtifact), 'checksum target\n');
+    const manifest = loadManifest({ userDataDir, fsModule, catalog });
+    manifest.summaryLibrary.models['summary-model-2'] = { status: 'ready', modelId: 'summary-model-2' };
+    saveAiAddonManifest({ userDataDir, fsModule, catalog, manifest });
+
+    const cuda13Dir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', 'summary-runtime-win32-x64-cuda-13.5');
+    const status = await setupSummaryModel({
+      userDataDir,
+      platform: 'win32',
+      arch: 'x64',
+      modelId: 'summary-model',
+      fsModule,
+      catalog,
+      downloader: async ({ destinationPath }) => fsModule.writeFileSync(destinationPath, 'runtime archive 13\n'),
+      extractor: async (_archive, extractDir) => fsModule.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'cuda13-bin'),
+      runtimeValidator: async () => {
+        const error = new Error(mode === 'cancel-validate' ? 'canceled' : 'smoke failed');
+        if (mode === 'cancel-validate') error.code = AI_ADDON_CANCEL_CODE;
+        throw error;
+      },
+    });
+    assert.equal(status.features.summary.status, 'ready', mode);
+    assert.equal(status.features.summary.setupComplete, true, mode);
+    assert.equal(status.features.summary.runtimeCache.runtimeArtifact.id, 'summary-runtime-win32-x64-cuda-12.4', mode);
+    assert.equal(status.features.summary.runtimeOutdated, true, mode);
+    assert.equal(fsModule.existsSync(cuda13Dir), false, `${mode}: unvalidated CUDA 13.5 dir must not shadow legacy CUDA 12`);
+    assert.equal(fsModule.existsSync(path.join(legacyDir, 'extract', 'llama-cli.exe')), true, mode);
+  }
+});
+
+test('Repair on a working legacy CUDA 12 install preserves ready status when host fails the CUDA 13 gate or artifact check', async () => {
+  const { loadManifest } = require('../../src/ai-addon/manifest-store');
+  const fsModule = createMemoryFs();
+  const userDataDir = '/tmp/AvaNevis';
+  const { catalog } = await installLegacyCuda12Summary(fsModule, userDataDir);
+  const winStoreFail = {
+    windowsCudaMode: 'system',
+    systemCuda: {
+      backends: {
+        llamaCpp: {
+          ready: false,
+          status: 'driver_too_old',
+          reason: 'NVIDIA driver 560.94 is too old for CUDA 13.',
+          guidance: 'Update your NVIDIA driver to 580.65.06 or newer.',
+        },
+      },
+    },
+  };
+  await assert.rejects(
+    () => setupSummaryModel({
+      userDataDir,
+      platform: 'win32',
+      arch: 'x64',
+      modelId: 'summary-model',
+      fsModule,
+      catalog,
+      cudaStatus: winStoreFail,
+    }),
+    /580\.65\.06/,
+  );
+  const afterGateFail = loadManifest({ userDataDir, fsModule, catalog });
+  assert.equal(afterGateFail.features.summary.status, 'ready');
+  assert.equal(afterGateFail.summaryLibrary.models['summary-model'].status, 'ready');
+
+  // If the new CUDA 13 runtime artifact fails pinned validation, Repair also keeps the legacy CUDA 12 install ready.
+  const unpinnedCatalog = structuredClone(catalog);
+  unpinnedCatalog.summary.cuda13RuntimeArtifacts['win32-x64'].artifacts[0].sha256 = '';
+  const status = await setupSummaryModel({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'summary-model',
+    fsModule,
+    catalog: unpinnedCatalog,
+  });
+  const persisted = loadManifest({ userDataDir, fsModule, catalog });
+  assert.equal(persisted.features.summary.status, 'ready');
+  assert.equal(persisted.summaryLibrary.models['summary-model'].status, 'ready');
+  assert.match(persisted.features.summary.error || '', /Repair failed:.*keeps using its CUDA 12 runtime/);
+  assert.equal(status.features.summary.runtimeCache.runtimeArtifact.id, 'summary-runtime-win32-x64-cuda-12.4');
+  assert.equal(status.features.summary.runtimeOutdated, true);
+});
+
+test('getSummaryStorageFit accounts for CUDA 13.5 peak runtime space when repairing a legacy CUDA 12 install', async () => {
+  const fsModule = createMemoryFs();
+  const userDataDir = '/tmp/AvaNevis';
+  const { catalog } = await installLegacyCuda12Summary(fsModule, userDataDir);
+  const status = await checkAiAddonSetupStatus({ userDataDir, platform: 'win32', arch: 'x64', fsModule, catalog });
+  const entry = status.summaryLibrary.models.find((model) => model.modelId === 'summary-model');
+  assert.equal(entry.runtimeOutdated, true);
+  assert.ok(entry.storageFit, 'storageFit should be populated');
+  assert.ok(entry.storageFit.requiredBytes > 0, 'legacy CUDA 12 Repair must require non-zero peak runtime bytes');
+});
+
 test('summary removal keeps a retry record until shared runtime deletion succeeds', async () => {
   const fsModule = createMemoryFs();
   const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });

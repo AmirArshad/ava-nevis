@@ -129,7 +129,9 @@
         && settings.whisper && typeof settings.whisper === 'object';
       const source = versioned ? settings.whisper : settings;
       const rawModel = String(source.modelSize || source.model || '').trim().toLowerCase();
-      const modelSize = rawModel === 'medium' ? 'medium' : 'small';
+      // Whisper is retired; preserve any legacy saved modelSize verbatim so
+      // startup does not rewrite settings (e.g., large-v3) unnecessarily.
+      const modelSize = rawModel || 'small';
       return {
         activeEngine: versioned && settings.activeEngine === 'parakeet' ? 'parakeet' : 'whisper',
         whisper: {
@@ -138,7 +140,7 @@
         },
         requiresChoice: false,
         normalizedLarge: false,
-        whisperMigrated: Boolean(rawModel && rawModel !== modelSize),
+        whisperMigrated: false,
       };
     }
 

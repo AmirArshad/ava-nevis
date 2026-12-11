@@ -362,17 +362,19 @@ function buildParakeetChildEnv({
     const allowedWinDirs = (Array.isArray(windowsSystemCudaDirs) ? windowsSystemCudaDirs : [])
       .map((entry) => String(entry || '').trim())
       .filter(Boolean);
+    const systemRoot = getCaseInsensitiveEnvValue(baseEnv, 'SystemRoot').trim() || 'C:\\Windows';
+    const joinWin = path.win32 && /^[A-Za-z]:[\\/]/.test(systemRoot) ? path.win32.join : path.join;
     const winOverrides = {
       ...commonOverrides,
       PYTHONHOME: undefined,
       PYTHONUSERBASE: undefined,
+      // Lock Windows DLL search off ambient PATH for both direct and Store builds
+      // so lazily loaded CUDA/cuDNN libraries cannot mix with a second install.
+      PATH: joinWin(systemRoot, 'System32'),
       AVANEVIS_WINDOWS_SYSTEM_CUDA_DIRS: allowedWinDirs.length > 0 ? allowedWinDirs.join(';') : undefined,
       ...(packaged ? { AVANEVIS_PACKAGED: '1' } : {}),
     };
     if (storeMode) {
-      const systemRoot = getCaseInsensitiveEnvValue(baseEnv, 'SystemRoot').trim() || 'C:\\Windows';
-      const joinWin = path.win32 && /^[A-Za-z]:[\\/]/.test(systemRoot) ? path.win32.join : path.join;
-      winOverrides.PATH = joinWin(systemRoot, 'System32');
       winOverrides.AVANEVIS_WINDOWS_STORE_MODE = '1';
     }
     return mergeCaseInsensitiveEnv(baseEnv, winOverrides);

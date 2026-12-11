@@ -598,6 +598,9 @@ test('Windows Parakeet spawn applies Store isolation even without CUDA directori
   assert.equal(Object.keys(calls[0].env).filter((key) => key.toLowerCase() === 'path').length, 1);
   assert.equal(calls[0].storeMode, undefined);
   assert.equal(calls[1].env.AVANEVIS_WINDOWS_STORE_MODE, process.env.AVANEVIS_WINDOWS_STORE_MODE);
+  // Direct Windows Parakeet spawns also lock PATH to System32 to avoid ambient CUDA DLL mixing.
+  assert.match(calls[1].env.PATH, /^[A-Z]:\\[^;]+\\System32$/i);
+  assert.equal(Object.keys(calls[1].env).filter((key) => key.toLowerCase() === 'path').length, 1);
 });
 
 

@@ -303,4 +303,25 @@ test('closure rebuild swaps a CUDA generation, recomputes the digest and fails o
     fetchJson: async (url) => (url.includes('/numpy/') ? { info: { requires_dist: ['nvidia-curand~=10.0'] } } : fetchJson(url)),
     fetchBuffer: async () => runtime,
   }), /nvidia-curand/);
+
+  // Non-PyPI file host must be rejected before fetchBuffer is ever invoked.
+  let fetchedUntrusted = false;
+  await assert.rejects(() => rebuildLockClosure(lock, {
+    set: parsePinList('nvidia-cuda-runtime==13.5.37'),
+    remove: ['nvidia-cuda-runtime-cu12'],
+    fetchJson: async (url) => (url.includes('/nvidia-cuda-runtime/')
+      ? {
+        vulnerabilities: [],
+        urls: [{
+          packagetype: 'bdist_wheel',
+          filename: fileName,
+          url: `https://evil.example.com/packages/${fileName}`,
+          digests: { sha256: sha256(runtime) },
+          size: runtime.length,
+        }],
+      }
+      : { info: { requires_dist: [] } }),
+    fetchBuffer: async () => { fetchedUntrusted = true; return runtime; },
+  }), /Unexpected wheel URL host/);
+  assert.equal(fetchedUntrusted, false);
 });

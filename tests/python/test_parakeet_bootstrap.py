@@ -116,6 +116,8 @@ def test_windows_cuda_dlls_preload_in_dependency_order(tmp_path: Path, monkeypat
     assert loaded.index("cublasLt64_13.dll") < loaded.index("cublas64_13.dll")
     assert loaded.index("nvJitLink_130_0.dll") < loaded.index("cublas64_13.dll")
     assert loaded.index("cudnn_ops64_9.dll") < loaded.index("cudnn64_9.dll")
+    assert loaded.index("cudnn_cnn64_9.dll") < loaded.index("cudnn64_9.dll")
+    assert loaded.index("cudnn_ext64_9.dll") < loaded.index("cudnn64_9.dll")
     assert not any("_12" in name or "_120_" in name for name in loaded if not name.startswith("cufft"))
     assert len(directories) == len({str(tmp_path.joinpath(*parts[:-1])) for parts in _WINDOWS_CUDA_DLLS})
 
@@ -151,7 +153,10 @@ def test_windows_cuda_preload_uses_one_source_per_process(tmp_path: Path, monkey
         (system / parts[-1]).write_bytes(b"")
     monkeypatch.setattr("transcription.parakeet_bootstrap._running_on_windows", lambda: True)
     monkeypatch.setenv("AVANEVIS_WINDOWS_SYSTEM_CUDA_DIRS", str(system))
-    monkeypatch.setattr("transcription.windows_cuda.configure_system_cuda", lambda raw: [str(system)])
+    system_calls = []
+    lock_calls = []
+    monkeypatch.setattr("transcription.windows_cuda.configure_system_cuda", lambda raw: system_calls.append(raw) or [str(system)])
+    monkeypatch.setattr("transcription.windows_cuda.lock_down_default_dll_directories", lambda: lock_calls.append("locked"))
     loaded = []
 
     result = preload_windows_cuda_dlls(
@@ -162,6 +167,8 @@ def test_windows_cuda_preload_uses_one_source_per_process(tmp_path: Path, monkey
 
     assert result == ["cudart64_13.dll"]
     assert all(str(runtime) in path for path in loaded)
+    assert system_calls == [], "system CUDA dirs must never be registered when pinned runtime DLLs are present"
+    assert lock_calls == ["locked"], "direct pinned runtime must still lock down Windows DLL search"
 
 
 @pytest.mark.skipif(

@@ -479,3 +479,16 @@ test('Retry availability mirrors main: saved Parakeet requests reuse, other lang
   }
   assert.equal(resolveTranscriptionRetryAvailability(null).available, false);
 });
+
+test('normalizeTranscriptionEnginePreferences preserves legacy whisper modelSize (e.g. large-v3) without rewriting', () => {
+  const { normalizeTranscriptionEnginePreferences } = requireHelpers();
+  const normalized = normalizeTranscriptionEnginePreferences({
+    schemaVersion: 1,
+    activeEngine: 'parakeet',
+    transcriptionLanguage: 'en',
+    whisper: { language: 'en', modelSize: 'large-v3' },
+  });
+  assert.equal(normalized.preferences.whisper.modelSize, 'large-v3');
+  assert.equal(normalized.whisperMigrated, false);
+  assert.equal(normalized.shouldPersist, false);
+});

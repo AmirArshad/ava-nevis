@@ -659,7 +659,7 @@ function discoverWindowsCudaToolkits({
 }
 
 function parseCudnnVersionFromPath(candidateDir) {
-  const match = String(candidateDir || '').match(/[\\/]v(9(?:\.\d+){0,2})(?:[\\/]|$)/i);
+  const match = String(candidateDir || '').match(/[\\/]v(9(?:\.\d+)*)(?:[\\/]|$)/i);
   return match ? match[1] : '9';
 }
 
@@ -694,7 +694,7 @@ function collectCudnnBinCandidatesFromRoot(rootDir, {
     hostPlatform,
   });
   if (binCheck.ok) {
-    // Prefer CUDA 12 versioned subdirectories inside bin\ (e.g. bin\12.8, bin\12.6, bin\12.4)
+    // Prefer CUDA 13 versioned subdirectories inside bin\ (e.g. bin\13.5, bin\13.0)
     if (typeof fsModule.readdirSync === 'function') {
       try {
         const subEntries = fsModule.readdirSync(binDir);
@@ -702,9 +702,9 @@ function collectCudnnBinCandidatesFromRoot(rootDir, {
           .filter((name) => /^(12|13)(?:\.\d+)?$/i.test(name))
           .map((name) => ({ name, tuple: parseVersionTuple(name) }))
           .sort((a, b) => {
-            // Prefer CUDA 12 subdirs first (newest minor first), then CUDA 13
+            // Prefer CUDA 13 subdirs first (newest minor first), then CUDA 12
             if (a.tuple && b.tuple && a.tuple.major !== b.tuple.major) {
-              return a.tuple.major === 12 ? -1 : 1;
+              return a.tuple.major === 13 ? -1 : 1;
             }
             return compareVersionTuples(b.tuple, a.tuple);
           });
@@ -797,9 +797,9 @@ function discoverWindowsCudnn9({
     }
   }
 
-  // 3. Discovered CUDA Toolkits' bin directories (CUDA 12 first, then CUDA 13)
+  // 3. Discovered CUDA Toolkits' bin directories (CUDA 13 first, then CUDA 12)
   const orderedToolkits = [...(Array.isArray(toolkits) ? toolkits : [])].sort((a, b) => {
-    if (a.major !== b.major) return a.major === 12 ? -1 : 1;
+    if (a.major !== b.major) return a.major === 13 ? -1 : 1;
     return compareVersionTuples(parseVersionTuple(b.version), parseVersionTuple(a.version));
   });
   for (const toolkit of orderedToolkits) {
@@ -859,8 +859,8 @@ function discoverWindowsCudnn9({
     });
   }
 
-  // Select best CUDA 12-compatible cuDNN 9 installation (cudaMajor === 12 or generic null).
-  const preferred = installations.find((item) => item.cudaMajor === 12)
+  // Select best CUDA 13-compatible cuDNN 9 installation (cudaMajor === 13 or generic null).
+  const preferred = installations.find((item) => item.cudaMajor === 13)
     || installations.find((item) => item.cudaMajor === null)
     || installations[0]
     || null;
@@ -1047,14 +1047,16 @@ function evaluateWindowsSystemCudaBackends({
   // 3. Parakeet GPU (H-5): driver + CUDA 13 Toolkit + cuDNN 9 for CUDA 13
   // (fail closed on CUDA 12-only or missing cuDNN 9). onnxruntime-gpu 1.32 is a
   // CUDA 13 build, so a CUDA 12 Toolkit cannot satisfy it.
-  const cudnn9ForMajor = (major) => (cudnn9 && cudnn9.found
-    ? (
-      (Array.isArray(cudnn9.installations)
-        ? cudnn9.installations.find((item) => item.cudaMajor === major || item.cudaMajor === null)
-        : null)
-      || (cudnn9.cudaMajor === major || cudnn9.cudaMajor === null ? cudnn9 : null)
-    )
-    : null);
+  const cudnn9ForMajor = (major) => {
+    if (!cudnn9 || !cudnn9.found) return null;
+    if (Array.isArray(cudnn9.installations) && cudnn9.installations.length > 0) {
+      const exact = cudnn9.installations.find((item) => item.cudaMajor === major);
+      if (exact) return exact;
+      const generic = cudnn9.installations.find((item) => item.cudaMajor === null);
+      if (generic) return generic;
+    }
+    return (cudnn9.cudaMajor === major || cudnn9.cudaMajor === null) ? cudnn9 : null;
+  };
   const buildCudaCudnnBackend = (label, shortName, major) => {
     const toolkit = major === 12 ? cuda12 : cuda13;
     const otherToolkit = major === 12 ? cuda13 : cuda12;
@@ -1163,7 +1165,9 @@ function evaluateWindowsSystemCudaBackends({
     overallStatus = 'cpu_only';
   } else if (speakrs.ready && llamaCpp.ready && parakeetGpu.ready) {
     overallStatus = 'ready';
-  } else if (!driverSupportsCuda12 || (!llamaCpp.ready && llamaCpp.status === 'driver_too_old')) {
+  } else if (!driverSupportsCuda12
+    || (!llamaCpp.ready && llamaCpp.status === 'driver_too_old')
+    || (!parakeetGpu.ready && parakeetGpu.status === 'driver_too_old')) {
     overallStatus = 'driver_too_old';
   } else if (speakrs.ready || llamaCpp.ready) {
     overallStatus = 'partial';

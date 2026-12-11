@@ -167,7 +167,7 @@
         id: 'cudnn9',
         label: 'cuDNN 9',
         value: formatCudnnValue(data),
-        tone: (hasCuda12Cudnn9 || hasCuda13Cudnn9) ? 'success' : (hasDriver ? 'warning' : 'muted'),
+        tone: hasCuda13Cudnn9 ? 'success' : (hasDriver ? 'warning' : 'muted'),
       },
     ];
 

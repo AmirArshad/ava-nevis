@@ -182,6 +182,14 @@ function probeLinuxSummaryCudaStatus({
       }
       proc = registerProcess(proc) || proc;
     } catch (error) {
+      if (cancelSignal?.aborted
+        || error?.name === 'AbortError'
+        || error?.code === 'GPU_RUNTIME_ACTION_CANCELLED'
+        || error?.code === 'AI_ADDON_CANCELLED') {
+        killProbeGroup(proc, killProcess);
+        finish(reject, error);
+        return;
+      }
       finish(resolve, evaluateLinuxSummaryCudaStatus({ probeError: `nvidia-smi could not start: ${error.message}`, checkedAt: now() }));
       return;
     }
@@ -215,10 +223,9 @@ function parseMappedLibraryPaths(mapsText = '') {
   const paths = [];
   const seen = new Set();
   for (const line of String(mapsText || '').split('\n')) {
-    const parts = line.trim().split(/\s+/);
-    if (parts.length < 6) continue;
-    let mapped = parts.slice(5).join(' ');
-    if (!mapped.startsWith('/')) continue;
+    const match = /^\s*\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+(\/.*)$/.exec(line);
+    if (!match) continue;
+    let mapped = match[1].replace(/\r$/, '');
     if (mapped.endsWith(' (deleted)')) mapped = mapped.slice(0, -' (deleted)'.length);
     if (seen.has(mapped)) continue;
     seen.add(mapped);

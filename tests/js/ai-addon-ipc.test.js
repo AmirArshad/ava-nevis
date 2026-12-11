@@ -994,3 +994,48 @@ test('Linux CUDA live probes in set-default-summary-model and validate-diarizati
     assert.equal(quitProbeCalls, 0);
   });
 });
+
+test('validate-summary-model uses installed legacy CUDA 12 runtime major for resident-model VRAM check', async (t) => {
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  await withPlatform('linux', 'x64', async () => {
+    const userDataDir = createTempUserData(t);
+    // Seed a legacy CUDA 12 llama.cpp runtime directory (without CUDA 13.5).
+    const legacyRuntime = AI_MODEL_CATALOG.summary.runtimeArtifacts['linux-x64'];
+    const legacyRoot = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', legacyRuntime.id);
+    const legacyExtract = path.join(legacyRoot, 'extract');
+    fs.mkdirSync(legacyExtract, { recursive: true });
+    for (const archive of legacyRuntime.artifacts) {
+      fs.writeFileSync(path.join(legacyRoot, archive.fileName), 'archive');
+      for (const reqFile of archive.requiredFiles || []) {
+        const target = path.join(legacyExtract, reqFile.path);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, 'bin');
+      }
+    }
+
+    const { handlers } = registerHandlers({
+      resolveCudaStatusForTranscription: async () => READY_LINUX_CUDA,
+      // Host fails the CUDA 13 gate (e.g., pre-580 driver), but CUDA 12 managed tree is ready.
+      resolveSummaryCudaStatus: async () => ({
+        feature: 'summary', profile: 'cuda13', statusCode: 'driverTooOld', installed: false,
+        deviceAvailable: true, runtimeLoadable: false, missingLibraries: [], error: 'Driver too old for CUDA 13.',
+      }),
+      getSummaryDeviceMemory: async () => ({
+        memoryType: 'vram',
+        unified: false,
+        totalBytes: 12 * GiB,
+        availableBytes: 1 * GiB,
+      }),
+      getResidentSummaryModelState: () => ({
+        status: 'loaded',
+        modelId: 'gemma-4-e4b',
+        modelName: 'Gemma 4 E4B',
+      }),
+    }, userDataDir);
+
+    await assert.rejects(
+      () => handlers.get('validate-summary-model')({ sender: {} }, { modelId: 'qwen3.5-4b-q4-k-m' }),
+      (error) => error.code === 'SUMMARY_MODEL_LOADED_IN_MEMORY',
+    );
+  });
+});

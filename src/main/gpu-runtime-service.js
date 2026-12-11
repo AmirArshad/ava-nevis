@@ -428,9 +428,18 @@ function createGpuRuntimeService(deps) {
       registerProcess: typeof registerProcess === 'function' ? registerProcess : (proc) => proc,
       cancelSignal,
     });
-    cachedSummaryCudaStatus = status && typeof status === 'object'
-      ? { ...status, cachedAt: Date.now() }
-      : null;
+    if (!status || typeof status !== 'object') {
+      cachedSummaryCudaStatus = null;
+      return null;
+    }
+    const stamped = { ...status, cachedAt: Date.now() };
+    // Never stick a transient nvidia-smi probeError in the cache so passive
+    // status checks can retry instead of remaining permanently stuck.
+    if (stamped.statusCode === 'probeError') {
+      cachedSummaryCudaStatus = null;
+      return stamped;
+    }
+    cachedSummaryCudaStatus = stamped;
     return cachedSummaryCudaStatus;
   }
 
@@ -1341,7 +1350,7 @@ function createGpuRuntimeService(deps) {
       assertTrustedRendererSender(event);
       assertRuntimeCodeDownloadAllowed('CUDA runtime installation');
       if (!isSupportedCudaPlatform()) {
-        const error = new Error(getUnsupportedPlatformCudaProbeError(process.platform));
+        const error = new Error(getUnsupportedPlatformCudaProbeError(getServicePlatform()));
         error.code = 'unsupportedPlatform';
         throw error;
       }
@@ -1364,7 +1373,7 @@ function createGpuRuntimeService(deps) {
       assertTrustedRendererSender(event);
       assertRuntimeCodeDownloadAllowed('CUDA runtime setup');
       if (!isSupportedCudaPlatform()) {
-        const error = new Error(getUnsupportedPlatformCudaProbeError(process.platform));
+        const error = new Error(getUnsupportedPlatformCudaProbeError(getServicePlatform()));
         error.code = 'unsupportedPlatform';
         throw error;
       }
@@ -1379,13 +1388,13 @@ function createGpuRuntimeService(deps) {
       assertTrustedRendererSender(event);
       assertRuntimeCodeDownloadAllowed('CUDA runtime removal');
       if (!isSupportedCudaPlatform()) {
-        const error = new Error(getUnsupportedPlatformCudaProbeError(process.platform));
+        const error = new Error(getUnsupportedPlatformCudaProbeError(getServicePlatform()));
         error.code = 'unsupportedPlatform';
         throw error;
       }
       return runGpuRuntimeAction((registerProcess, { signal } = {}) => new Promise((resolve, reject) => {
         throwIfGpuRuntimeCancelled(signal);
-        if (process.platform === 'linux') {
+        if (getServicePlatform() === 'linux') {
           const activePath = getLinuxCudaRuntimeTarget();
           if (!fs.existsSync(activePath)) {
             invalidateCachedCudaStatus();
@@ -1414,7 +1423,7 @@ function createGpuRuntimeService(deps) {
             });
           return;
         }
-        const error = new Error(getUnsupportedPlatformCudaProbeError(process.platform));
+        const error = new Error(getUnsupportedPlatformCudaProbeError(getServicePlatform()));
         error.code = 'unsupportedPlatform';
         invalidateCachedCudaStatus();
         reject(error);

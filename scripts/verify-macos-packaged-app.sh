@@ -109,13 +109,24 @@ fi
 echo "$helper_output" | grep -q "AudioCaptureHelper"
 
 # Whisper left the app in H-3: no mlx-whisper, torch, faster-whisper or
-# ctranslate2 may ship in the packaged Python runtime.
-for retired in torch mlx_whisper faster_whisper ctranslate2; do
-  if [[ -e "$SITE_PACKAGES/$retired" ]]; then
+# ctranslate2 (including broken symlinks, .libs, or dist-info/egg-info) may
+# ship in the packaged Python runtime.
+for retired in torch mlx_whisper faster_whisper ctranslate2 ctranslate2.libs; do
+  if [[ -e "$SITE_PACKAGES/$retired" || -L "$SITE_PACKAGES/$retired" ]]; then
     echo "ERROR: Retired Whisper package $retired is bundled in the packaged Python runtime" >&2
     exit 1
   fi
 done
+shopt -s nullglob nocaseglob
+for retired_meta in \
+  "$SITE_PACKAGES"/torch-*.dist-info "$SITE_PACKAGES"/torch-*.egg-info \
+  "$SITE_PACKAGES"/mlx_whisper-*.dist-info "$SITE_PACKAGES"/mlx-whisper-*.dist-info "$SITE_PACKAGES"/mlx_whisper-*.egg-info \
+  "$SITE_PACKAGES"/faster_whisper-*.dist-info "$SITE_PACKAGES"/faster-whisper-*.dist-info "$SITE_PACKAGES"/faster_whisper-*.egg-info \
+  "$SITE_PACKAGES"/ctranslate2-*.dist-info "$SITE_PACKAGES"/ctranslate2-*.egg-info; do
+  echo "ERROR: Retired Whisper metadata $(basename "$retired_meta") is bundled in the packaged Python runtime" >&2
+  exit 1
+done
+shopt -u nullglob nocaseglob
 
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$BACKEND_PATH" "$PYTHON_PATH" -c "
 import sys
@@ -151,4 +162,4 @@ echo ""
 echo "Bundle sizes:"
 du -sh "$APP_PATH" "$APP_PATH/Contents/Resources/python" "$FFMPEG_PATH" 2>/dev/null || true
 echo ""
-echo "✓ Packaged macOS app verification passed (arm64 ffmpeg, arm64 speakrs-cli, Opus encode, MLX imports, speakrs-cli codesigned, no bundled torch)"
+echo "✓ Packaged macOS app verification passed (arm64 ffmpeg, arm64 speakrs-cli, Opus encode, Python runtime imports, speakrs-cli codesigned, no retired Whisper/torch packages)"

@@ -146,8 +146,44 @@ async function measureTree(fsModule, pathModule, rootDir) {
 }
 
 /**
+ * Verify `jail/name` via lstat + realpath against `jail.realJail` without
+ * following links or doing any recursive walk.
+ */
+async function verifyJailedEntry(jail, name, {
+  kind,
+  maxBytes = null,
+  fsModule = defaultFs,
+  pathModule = defaultPath,
+  platform = process.platform,
+} = {}) {
+  if (!isPlainName(name)) {
+    return { status: 'refused', target: null, realTarget: null, reason: 'not a plain folder name' };
+  }
+  const target = pathModule.join(jail.jailPath, name);
+  const realCandidate = pathModule.join(jail.realJail, name);
+  const stats = await lstatOrNull(fsModule, realCandidate);
+  if (!stats) return { status: 'absent', target, realTarget: null };
+  if (isLinkStat(stats)) {
+    return { status: 'refused', target, realTarget: null, reason: 'symbolic link or junction' };
+  }
+  if (kind === 'directory' && !stats.isDirectory()) {
+    return { status: 'refused', target, realTarget: null, reason: 'not a directory' };
+  }
+  if (kind === 'file' && (!stats.isFile() || (maxBytes != null && stats.size > maxBytes))) {
+    return { status: 'refused', target, realTarget: null, reason: 'not the expected small regular file' };
+  }
+  const realTarget = await fsModule.promises.realpath(realCandidate);
+  const realParent = pathModule.dirname(realTarget);
+  if (comparablePath(realParent, platform, pathModule) !== comparablePath(jail.realJail, platform, pathModule)
+      || comparablePath(realTarget, platform, pathModule) !== comparablePath(realCandidate, platform, pathModule)) {
+    return { status: 'refused', target, realTarget: null, reason: 'resolves outside its folder' };
+  }
+  return { status: 'ok', target, realTarget, size: stats.size };
+}
+
+/**
  * Inspect `jail/name` and decide whether it may be removed. Never follows a
- * link. Returns `{ status: 'absent' | 'refused' | 'ok', target, reason, bytes }`.
+ * link. Returns `{ status: 'absent' | 'refused' | 'ok', target, realTarget, reason, bytes }`.
  */
 async function inspectJailedEntry(jail, name, {
   kind,
@@ -157,49 +193,63 @@ async function inspectJailedEntry(jail, name, {
   pathModule = defaultPath,
   platform = process.platform,
 } = {}) {
-  if (!isPlainName(name)) {
-    return { status: 'refused', target: null, reason: 'not a plain folder name' };
-  }
-  const target = pathModule.join(jail.jailPath, name);
-  const stats = await lstatOrNull(fsModule, target);
-  if (!stats) return { status: 'absent', target };
-  if (isLinkStat(stats)) {
-    return { status: 'refused', target, reason: 'symbolic link or junction' };
-  }
-  if (kind === 'directory' && !stats.isDirectory()) {
-    return { status: 'refused', target, reason: 'not a directory' };
-  }
-  if (kind === 'file' && (!stats.isFile() || (maxBytes != null && stats.size > maxBytes))) {
-    return { status: 'refused', target, reason: 'not the expected small regular file' };
-  }
-  const realTarget = await fsModule.promises.realpath(target);
-  const realParent = pathModule.dirname(realTarget);
-  if (comparablePath(realParent, platform, pathModule) !== comparablePath(jail.realJail, platform, pathModule)
-      || comparablePath(realTarget, platform, pathModule) !== comparablePath(pathModule.join(jail.realJail, name), platform, pathModule)) {
-    return { status: 'refused', target, reason: 'resolves outside its folder' };
+  const verified = await verifyJailedEntry(jail, name, {
+    kind,
+    maxBytes,
+    fsModule,
+    pathModule,
+    platform,
+  });
+  if (verified.status !== 'ok') {
+    return verified;
   }
   const bytes = kind === 'directory'
-    ? (measure ? await measureTree(fsModule, pathModule, target) : null)
-    : stats.size;
-  return { status: 'ok', target, bytes };
+    ? (measure ? await measureTree(fsModule, pathModule, verified.realTarget) : null)
+    : verified.size;
+  return { status: 'ok', target: verified.target, realTarget: verified.realTarget, bytes };
 }
 
-async function removeInspectedEntry(inspected, kind, fsModule) {
+async function removeInspectedEntry(jail, name, kind, {
+  maxBytes = null,
+  fsModule = defaultFs,
+  pathModule = defaultPath,
+  platform = process.platform,
+} = {}) {
+  // Re-verify lstat + realpath immediately before destructive removal so a
+  // symlink/junction swap during an earlier measureTree walk is caught.
+  const verified = await verifyJailedEntry(jail, name, {
+    kind,
+    maxBytes,
+    fsModule,
+    pathModule,
+    platform,
+  });
+  if (verified.status === 'absent') {
+    return { status: 'absent', target: verified.target };
+  }
+  if (verified.status !== 'ok') {
+    return { status: 'refused', target: verified.target, reason: verified.reason };
+  }
   if (kind === 'directory') {
     // fs.rm never follows links inside the tree; it unlinks them.
-    await fsModule.promises.rm(inspected.target, { recursive: true, force: false });
+    await fsModule.promises.rm(verified.realTarget, { recursive: true, force: false });
   } else {
-    await fsModule.promises.unlink(inspected.target);
+    await fsModule.promises.unlink(verified.realTarget);
   }
+  return { status: 'ok', target: verified.target, realTarget: verified.realTarget };
 }
 
-async function removeEmptyJail(jail, fsModule) {
+async function removeEmptyJail(jail, { fsModule = defaultFs, pathModule = defaultPath, platform = process.platform } = {}) {
   try {
-    const remaining = await fsModule.promises.readdir(jail.jailPath);
-    if (remaining.length > 0) return false;
-    const stats = await lstatOrNull(fsModule, jail.jailPath);
+    const stats = await lstatOrNull(fsModule, jail.realJail);
     if (!stats || isLinkStat(stats) || !stats.isDirectory()) return false;
-    await fsModule.promises.rmdir(jail.jailPath);
+    const currentReal = await fsModule.promises.realpath(jail.realJail);
+    if (comparablePath(currentReal, platform, pathModule) !== comparablePath(jail.realJail, platform, pathModule)) {
+      return false;
+    }
+    const remaining = await fsModule.promises.readdir(currentReal);
+    if (remaining.length > 0) return false;
+    await fsModule.promises.rmdir(currentReal);
     return true;
   } catch (_error) {
     return false;
@@ -237,7 +287,14 @@ async function cleanJail(report, jailResult, entries, {
         report.refused.push({ path: inspected.target, reason: inspected.reason });
         continue;
       }
-      await removeInspectedEntry(inspected, kind, fsModule);
+      const removal = await removeInspectedEntry(jailResult, name, kind, {
+        maxBytes, fsModule, pathModule, platform,
+      });
+      if (removal.status === 'absent') continue;
+      if (removal.status === 'refused') {
+        report.refused.push({ path: removal.target, reason: removal.reason });
+        continue;
+      }
       report.removed.push(inspected.target);
       report.freedBytes += Number(inspected.bytes) || 0;
     } catch (error) {
@@ -248,7 +305,7 @@ async function cleanJail(report, jailResult, entries, {
     }
   }
   if (removeJailWhenEmpty && report.errors.length === 0) {
-    await removeEmptyJail(jailResult, fsModule);
+    await removeEmptyJail(jailResult, { fsModule, pathModule, platform });
   }
 }
 
@@ -334,9 +391,16 @@ async function listRetiredWhisperHubCaches({
   if (jail.status !== 'ok') return { items: [], refusedReason: jail.reason };
   const items = [];
   for (const name of RETIRED_WHISPER_HUB_REPO_NAMES) {
-    const inspected = await inspectJailedEntry(jail, name, { kind: 'directory', measure: true, ...options });
-    if (inspected.status === 'ok') {
-      items.push({ id: name, path: inspected.target, bytes: inspected.bytes });
+    try {
+      const inspected = await inspectJailedEntry(jail, name, { kind: 'directory', measure: true, ...options });
+      if (inspected.status === 'ok') {
+        items.push({ id: name, path: inspected.target, bytes: inspected.bytes });
+      }
+    } catch (error) {
+      if (error && (error.code === 'EACCES' || error.code === 'EPERM' || error.code === 'ENOENT')) {
+        continue;
+      }
+      throw error;
     }
   }
   return { items, refusedReason: null };
@@ -367,7 +431,11 @@ async function removeRetiredWhisperHubCache({
   if (inspected.status !== 'ok') {
     return { success: false, code: 'RETIRED_WHISPER_CACHE_REFUSED', error: `Left in place: ${inspected.reason}.` };
   }
-  await removeInspectedEntry(inspected, 'directory', fsModule);
+  const removal = await removeInspectedEntry(jail, id, 'directory', options);
+  if (removal.status === 'absent') return { success: true, removed: false, freedBytes: 0 };
+  if (removal.status !== 'ok') {
+    return { success: false, code: 'RETIRED_WHISPER_CACHE_REFUSED', error: `Left in place: ${removal.reason}.` };
+  }
   return { success: true, removed: true, path: inspected.target, freedBytes: Number(inspected.bytes) || 0 };
 }
 

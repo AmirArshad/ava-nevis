@@ -66,12 +66,15 @@ class _BaseOnnxParakeet:
             raise RuntimeError(self._unavailable_code)
         for session in sessions:
             session.disable_fallback()
+        self._verified_maps_after_infer = False
+        self._pinned_ort_root = None
         if self.device == 'cuda':
             # Linux: every mapped CUDA/cuDNN library must be CUDA 13 from the
             # pinned runtime (one source per process); anything else fails closed.
             from .parakeet_bootstrap import pinned_runtime_root, verify_linux_cuda_library_sources
+            self._pinned_ort_root = pinned_runtime_root(ort)
             try:
-                verify_linux_cuda_library_sources(pinned_runtime_root(ort))
+                verify_linux_cuda_library_sources(self._pinned_ort_root)
             except RuntimeError as error:
                 raise RuntimeError(self._unavailable_code) from error
         self.model = model
@@ -96,6 +99,20 @@ class _BaseOnnxParakeet:
                                      input_start=input_start, input_end=input_end,
                                      segment_start=float(segment.start),
                                      segment_end=float(segment.end), starts_only=True))
+        if self.device == 'cuda' and not getattr(self, '_verified_maps_after_infer', False):
+            # Re-verify after first inference so lazily dlopen'd cuDNN 9 sub-libs
+            # and NVRTC builtins are also checked against the pinned runtime root.
+            from .parakeet_bootstrap import pinned_runtime_root, verify_linux_cuda_library_sources
+            root = getattr(self, '_pinned_ort_root', None)
+            if not root:
+                import onnxruntime as ort
+                root = pinned_runtime_root(ort)
+                self._pinned_ort_root = root
+            try:
+                verify_linux_cuda_library_sources(root)
+            except RuntimeError as error:
+                raise RuntimeError(self._unavailable_code) from error
+            self._verified_maps_after_infer = True
         return words
 
 

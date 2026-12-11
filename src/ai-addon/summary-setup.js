@@ -670,6 +670,71 @@ async function setupSummaryModel({
   });
 
   if (artifactError) {
+    if (!isStore) {
+      const existingModel = await checkSummaryModelCache({
+        userDataDir,
+        platform,
+        arch,
+        modelId: selectedModelId,
+        fsModule,
+        catalog,
+        verifyChecksum: true,
+      });
+      const existingRuntime = existingModel.valid
+        ? await checkSummaryRuntimeCache({
+          userDataDir,
+          platform,
+          arch,
+          modelId: selectedModelId,
+          fsModule,
+          catalog,
+          verifyChecksum: true,
+          distributionMode,
+          resourcesPath,
+        })
+        : null;
+      if (existingModel.valid && existingRuntime?.valid && existingRuntime.runtimeOutdated === true) {
+        const detail = String(artifactError).trim().replace(/\.+$/, '');
+        const repairMessage = `Repair failed: ${detail}. The model keeps using its CUDA 12 runtime.`;
+        updateManifestFeature({
+          userDataDir,
+          feature: 'summary',
+          fsModule,
+          catalog,
+          updates: buildFeatureUpdates({
+            status: 'ready',
+            modelId: selectedModelId,
+            artifactId: artifact && artifact.artifactId,
+            profile,
+            validation: createValidation('error', repairMessage, now),
+            error: repairMessage,
+          }),
+        });
+        emitSafeProgress(emitProgress, {
+          feature: 'summary',
+          phase: 'error',
+          status: 'ready',
+          message: repairMessage,
+          modelId: selectedModelId,
+        });
+        return checkAiAddonSetupStatus({
+          userDataDir,
+          platform,
+          arch,
+          safeStorage,
+          fsModule,
+          catalog,
+          verifyChecksums: true,
+          verifySelectedSummaryOnly: true,
+          cudaStatus,
+          summaryCudaStatus,
+          deviceMemory: initialDeviceMemory,
+          summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+          distributionMode,
+          resourcesPath,
+        });
+      }
+    }
     const status = availability.supported ? 'error' : 'unsupported';
     updateManifestFeature({
       userDataDir,
@@ -806,18 +871,6 @@ async function setupSummaryModel({
   const hadValidRuntimeBeforeSetup = runtimeCache.valid;
   const initialRuntimeDir = isStore ? runtimeCache.runtimeDir : getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
   const hadRuntimeFilesBeforeSetup = Boolean(initialRuntimeDir && fsModule.existsSync(initialRuntimeDir));
-  const otherRuntimeReference = isStore
-    ? true
-    : hasOtherActiveSummaryRuntimeReference({
-      userDataDir,
-      manifest: loadManifest({ userDataDir, fsModule, catalog }),
-      excludeModelId: selectedModelId,
-      runtimeId: runtimeArtifact?.id,
-      platform,
-      arch,
-      fsModule,
-      catalog,
-    });
   const cleanupDownloadedSummaryArtifacts = async ({
     includeModel = !hadValidModelBeforeSetup,
     includeRuntime = !hadValidRuntimeBeforeSetup,
@@ -841,7 +894,7 @@ async function setupSummaryModel({
       return;
     }
     await runExclusiveMutation(async () => {
-    if (!isStore && includeRuntime && !hadRuntimeFilesBeforeSetup && !otherRuntimeReference) {
+    if (!isStore && includeRuntime && !hadRuntimeFilesBeforeSetup) {
       const cleanupRuntimeDir = getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
       if (cleanupRuntimeDir) {
         rmSync(cleanupRuntimeDir, { recursive: true, force: true });

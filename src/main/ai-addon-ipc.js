@@ -27,6 +27,7 @@ const {
 } = require('../ai-addon/summary-setup');
 const {
   buildSummaryRuntimeEnv: defaultBuildSummaryRuntimeEnv,
+  checkSummaryRuntimeCache,
   loadManifest,
   setDefaultSummaryModel,
 } = require('../ai-addon/manifest-store');
@@ -371,15 +372,42 @@ function createAiAddonIpc(deps) {
     return deviceMemory;
   }
 
-  function assertNotBlockedByResidentSummaryModel({ modelId, cudaStatus, summaryCudaStatus, deviceMemory }) {
+  async function assertNotBlockedByResidentSummaryModel({
+    modelId,
+    cudaStatus,
+    summaryCudaStatus,
+    deviceMemory,
+    useInstalledRuntime = false,
+  }) {
     const resident = getResidentSummaryModelState();
     if (!resident || resident.status !== 'loaded') return;
     const targetModelId = resolveTargetSummaryModelId(modelId);
     if (!targetModelId) return;
     const model = getKnownSummaryModelById(targetModelId);
     const artifact = getSummaryArtifactForPlatform(targetModelId, process.platform, process.arch);
-    const runtimeArtifact = getSummaryRuntimeArtifactForPlatform(process.platform, process.arch, undefined, targetModelId);
-    const availability = getSummaryAvailability(process.platform, process.arch, { cudaStatus, summaryCudaStatus });
+    let runtimeArtifact = getSummaryRuntimeArtifactForPlatform(process.platform, process.arch, undefined, targetModelId);
+    let runtimeCudaMajor = getSummaryRuntimeCudaMajor(runtimeArtifact);
+    if (useInstalledRuntime) {
+      const installed = await checkSummaryRuntimeCache({
+        userDataDir: app.getPath('userData'),
+        platform: process.platform,
+        arch: process.arch,
+        modelId: targetModelId,
+        fsModule: fs,
+        verifyChecksum: false,
+        distributionMode,
+        resourcesPath,
+      });
+      if (installed && installed.runtimeArtifact) {
+        runtimeArtifact = installed.runtimeArtifact;
+        runtimeCudaMajor = getSummaryRuntimeCudaMajor(installed.runtimeArtifact);
+      }
+    }
+    const availability = getSummaryAvailability(process.platform, process.arch, {
+      cudaStatus,
+      summaryCudaStatus,
+      ...(runtimeCudaMajor ? { runtimeCudaMajor } : {}),
+    });
     const fit = getSummaryModelFit({
       model,
       artifact,
@@ -935,7 +963,7 @@ function createAiAddonIpc(deps) {
           cudaProbeLabel: 'Linux CUDA summary admission',
         });
         if (safeOptions.unloadLoadedModel !== true) {
-          assertNotBlockedByResidentSummaryModel({
+          await assertNotBlockedByResidentSummaryModel({
             modelId: safeOptions.modelId,
             cudaStatus,
             summaryCudaStatus,
@@ -989,11 +1017,12 @@ function createAiAddonIpc(deps) {
           });
           const { cudaStatus, summaryCudaStatus, deviceMemory } = admission;
           if (safeOptions.unloadLoadedModel !== true) {
-            assertNotBlockedByResidentSummaryModel({
+            await assertNotBlockedByResidentSummaryModel({
               modelId: safeOptions.modelId,
               cudaStatus,
               summaryCudaStatus,
               deviceMemory,
+              useInstalledRuntime: true,
             });
           }
           return await validateSummaryModel(getAiAddonRuntimeOptions({

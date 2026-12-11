@@ -330,9 +330,12 @@ function assertLinuxParakeetBaseRuntime(resourcesRoot, {
   lock = transcriptionCatalog.loadLock(LINUX_PARAKEET_BASE_ADAPTER_ID),
   adapterId = LINUX_PARAKEET_BASE_ADAPTER_ID,
 } = {}) {
-  const root = path.join(resourcesRoot, ...BUNDLED_BASE_RUNTIME_SEGMENTS);
-  if (!isRealDirectory(root)) {
-    fail(`Linux package is missing the bundled Parakeet base runtime (or it is a link): ${root}`);
+  let root = resourcesRoot;
+  for (const segment of BUNDLED_BASE_RUNTIME_SEGMENTS) {
+    root = path.join(root, segment);
+    if (!isRealDirectory(root)) {
+      fail(`Linux package is missing the bundled Parakeet base runtime (or it is a link): ${root}`);
+    }
   }
   const adapters = fs.readdirSync(root);
   if (adapters.length !== 1 || adapters[0] !== adapterId) {

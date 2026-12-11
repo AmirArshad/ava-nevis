@@ -728,3 +728,52 @@ def test_run_llama_process_without_the_cuda13_env_keeps_the_plain_run(monkeypatc
     result = llama_runtime.run_llama_process(["llama-cli"], timeout_seconds=5, cwd=str(tmp_path))
     assert result.stdout == b"ok"
     assert calls == [(["llama-cli"], {"capture_output": True, "check": False, "timeout": 5, "cwd": str(tmp_path)})]
+
+
+def test_run_llama_process_forwards_explicit_env_and_polls_fast_cuda_startup(monkeypatch, tmp_path):
+    import backend.summaries.llama_runtime as llama_runtime
+    import subprocess
+
+    original = llama_runtime.inspect_llama_cuda_maps
+    monkeypatch.setattr(llama_runtime.sys, "platform", "linux")
+    monkeypatch.delenv(llama_runtime.LLAMA_CUDA_ROOT_ENV, raising=False)
+    monkeypatch.delenv(llama_runtime.LLAMA_CUDA_MAJOR_ENV, raising=False)
+    monkeypatch.setattr(
+        llama_runtime,
+        "inspect_llama_cuda_maps",
+        lambda root, text, major: original(root, text, major, realpath=_identity),
+    )
+
+    # First maps read (t=0 before exec/dlopen) sees no CUDA yet; second read sees CUDA 13 + driver.
+    reads = []
+
+    def staged_maps(pid):
+        reads.append(pid)
+        return "" if len(reads) == 1 else _GOOD_LLAMA_MAPS
+
+    monkeypatch.setattr(llama_runtime, "_read_process_maps", staged_maps)
+    custom_env = {
+        **__import__("os").environ,
+        llama_runtime.LLAMA_CUDA_ROOT_ENV: _LLAMA_ROOT,
+        llama_runtime.LLAMA_CUDA_MAJOR_ENV: "13",
+        "AVANEVIS_TEST_ENV_SENTINEL": "passed-through",
+    }
+    result = llama_runtime.run_llama_process(
+        _child("import os, sys, time; time.sleep(0.03); sys.stdout.write(os.environ['AVANEVIS_TEST_ENV_SENTINEL'])"),
+        timeout_seconds=10,
+        cwd=str(tmp_path),
+        env=custom_env,
+    )
+    assert result.returncode == 0
+    assert result.stdout == b"passed-through"
+    assert len(reads) >= 2
+
+    # Non-CUDA path also forwards explicit env when supplied.
+    plain_calls = []
+    monkeypatch.setattr(
+        llama_runtime.subprocess,
+        "run",
+        lambda args, **kwargs: plain_calls.append(kwargs) or subprocess.CompletedProcess(args, 0, b"", b""),
+    )
+    llama_runtime.run_llama_process(["llama-cli"], timeout_seconds=5, cwd=str(tmp_path), env={"ONLY": "1"})
+    assert plain_calls == [{"capture_output": True, "check": False, "timeout": 5, "cwd": str(tmp_path), "env": {"ONLY": "1"}}]

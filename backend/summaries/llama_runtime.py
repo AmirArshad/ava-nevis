@@ -320,6 +320,7 @@ def strip_llama_prompt_echo(raw_output: str, prompt_text: str) -> str:
 LLAMA_CUDA_ROOT_ENV = "AVANEVIS_LLAMA_CUDA_LIBRARY_ROOT"
 LLAMA_CUDA_MAJOR_ENV = "AVANEVIS_LLAMA_CUDA_MAJOR"
 LLAMA_MAPS_POLL_SECONDS = 0.1
+LLAMA_MAPS_INITIAL_POLL_SECONDS = 0.005
 _LLAMA_CUDA_TOOLKIT_LIBRARY = re.compile(
     r"^lib(?:cudart|cublas|cublasLt|cufft|cufftw|curand|cusparse|cusolver|nvrtc|nvrtc-builtins|nvJitLink|nvblas|nccl|cudnn[a-z_]*)\.so(?:\.[0-9]+)*$"
 )
@@ -383,10 +384,11 @@ def run_llama_process(args: List[str], *, timeout_seconds: int, cwd: str, env: O
     environ = os.environ if env is None else env
     root = str(environ.get(LLAMA_CUDA_ROOT_ENV) or "")
     major = str(environ.get(LLAMA_CUDA_MAJOR_ENV) or "")
+    env_kwargs: Dict[str, Any] = {} if env is None else {"env": env}
     if not (sys.platform.startswith("linux") and root and major):
-        return subprocess.run(args, capture_output=True, check=False, timeout=timeout_seconds, cwd=cwd)
+        return subprocess.run(args, capture_output=True, check=False, timeout=timeout_seconds, cwd=cwd, **env_kwargs)
 
-    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd)
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, **env_kwargs)
     deadline = time.monotonic() + timeout_seconds
     cudart_loaded = False
     driver_loaded = False
@@ -403,8 +405,13 @@ def run_llama_process(args: List[str], *, timeout_seconds: int, cwd: str, env: O
                     f"llama.cpp loaded CUDA libraries from outside the pinned runtime or not CUDA {major}: "
                     + ", ".join(sorted(result["violations"])[:5])
                 )
+        poll_seconds = (
+            min(LLAMA_MAPS_POLL_SECONDS, LLAMA_MAPS_INITIAL_POLL_SECONDS)
+            if not (cudart_loaded and driver_loaded)
+            else LLAMA_MAPS_POLL_SECONDS
+        )
         try:
-            stdout, stderr = proc.communicate(timeout=LLAMA_MAPS_POLL_SECONDS)
+            stdout, stderr = proc.communicate(timeout=poll_seconds)
             break
         except subprocess.TimeoutExpired:
             if time.monotonic() > deadline:

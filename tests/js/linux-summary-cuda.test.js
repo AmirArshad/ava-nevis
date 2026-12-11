@@ -292,3 +292,46 @@ test('a llama.cpp child that did not load the CUDA 13 runtime or the driver fail
     /memory map: ENOENT/,
   );
 });
+
+test('parseMappedLibraryPaths preserves consecutive spaces and tabs in mapped paths', () => {
+  const spacedRoot = '/home/alice/My  Data/AvaNevis/ai-addons/runtimes/llama-cpp/cuda-13.5/extract';
+  const files = [
+    `${spacedRoot}/llama-b13023/llama-server`,
+    `${spacedRoot}/cudart/libcudart.so.13.2.75`,
+    `${spacedRoot}/cudart/libcublas.so.13.4.0.1`,
+    '/usr/lib/libcuda.so.1',
+  ];
+  const parsed = parseMappedLibraryPaths(buildMaps(files));
+  assert.deepEqual(parsed, ['/usr/bin/true', ...files]);
+  const inspected = inspectLinuxLlamaCudaMaps({
+    mapsText: buildMaps(files),
+    allowedRoot: spacedRoot,
+    expectedMajor: 13,
+    realpathFn: identity,
+  });
+  assert.deepEqual(inspected.violations, []);
+  assert.equal(inspected.cudartLoaded, true);
+  assert.equal(inspected.driverLoaded, true);
+});
+
+test('probeLinuxSummaryCuda rethrows abort/cancel errors from registerProcess instead of masking them as probeError', async () => {
+  const cancelError = new Error('canceled');
+  cancelError.name = 'AbortError';
+  cancelError.code = 'GPU_RUNTIME_ACTION_CANCELLED';
+  let killed = false;
+  await assert.rejects(
+    () => probeLinuxSummaryCudaStatus({
+      spawnFn: () => {
+        const proc = new EventEmitter();
+        proc.pid = 4242;
+        proc.stdout = new EventEmitter();
+        proc.kill = () => { killed = true; };
+        return proc;
+      },
+      killProcess: () => { killed = true; },
+      registerProcess: () => { throw cancelError; },
+    }),
+    (error) => error === cancelError,
+  );
+  assert.equal(killed, true);
+});

@@ -1031,6 +1031,15 @@ test('H-3: Linux package must bundle the lock-verified Parakeet base runtime and
       assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /or it is a link/);
       fs.rmSync(baseRoot);
       fs.renameSync(moved, baseRoot);
+
+      // Intermediate `runtimes` symlink must also be refused.
+      const runtimesDir = path.join(resourcesRoot, 'runtimes');
+      const movedRuntimes = path.join(tempDir, 'runtimes-real');
+      fs.renameSync(runtimesDir, movedRuntimes);
+      fs.symlinkSync(movedRuntimes, runtimesDir);
+      assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /or it is a link/);
+      fs.rmSync(runtimesDir);
+      fs.renameSync(movedRuntimes, runtimesDir);
     }
     assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot));
   } finally {

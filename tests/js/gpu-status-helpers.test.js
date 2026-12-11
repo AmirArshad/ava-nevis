@@ -429,3 +429,21 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
     }
   }
 });
+
+test('Store GPU status does not mark cuDNN 9 component as success when only CUDA 12 cuDNN 9 is installed', () => {
+  const vm = buildStoreGpuStatusViewModel(makeSystemCuda({
+    llamaCudaMajor: 13,
+    driver: { available: true, gpuName: 'RTX 4070', driverVersion: '585.10', maxCudaVersion: '13.5', maxCudaMajor: 13 },
+    cuda13: { major: 13, minor: 5, version: '13.5', binDir: 'C:\\CUDA\\v13.5\\bin' },
+    cudnn9: {
+      found: true,
+      version: '9.10',
+      binDir: 'C:\\CUDNN\\v9.10\\bin\\12.8',
+      cudaMajor: 12,
+      installations: [{ version: '9.10', binDir: 'C:\\CUDNN\\v9.10\\bin\\12.8', cudaMajor: 12 }],
+    },
+  }));
+  const cudnnComponent = vm.components.find((item) => item.id === 'cudnn9');
+  assert.equal(cudnnComponent.tone, 'warning');
+  assert.equal(vm.features.find((item) => item.id === 'parakeetGpu').ready, false);
+});

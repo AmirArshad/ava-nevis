@@ -368,3 +368,60 @@ test('upgrade from a Whisper-era profile: runtime and app-owned models go, user 
   const again = await cleanupRetiredWhisperArtifacts({ userDataDir: userData, homeDir: home, platform: 'darwin' });
   assert.deepEqual(again, { removed: [], refused: [], errors: [], kept: [], freedBytes: 0, stopped: false });
 });
+
+test('listRetiredWhisperHubCaches skips an unreadable folder instead of hiding valid siblings', async (t) => {
+  const root = makeTemp(t);
+  const { home, hub } = buildProfile(root);
+  const baseRepo = path.join(hub, 'models--Systran--faster-whisper-base');
+  writeFile(path.join(baseRepo, 'blobs', 'b1'), 'b'.repeat(120));
+  const realBaseRepo = fs.realpathSync(baseRepo);
+  const wrappedFs = {
+    promises: {
+      ...fs.promises,
+      async lstat(target) {
+        if (path.resolve(target) === path.resolve(realBaseRepo)) {
+          const err = new Error('permission denied');
+          err.code = 'EACCES';
+          throw err;
+        }
+        return fs.promises.lstat(target);
+      },
+    },
+  };
+  const listed = await listRetiredWhisperHubCaches({ homeDir: home, platform: 'linux', fsModule: wrappedFs });
+  assert.equal(listed.refusedReason, null);
+  assert.deepEqual(listed.items.map((item) => item.id), ['models--Systran--faster-whisper-small']);
+});
+
+test('removeRetiredWhisperHubCache re-verifies after measureTree and refuses a symlink swap (TOCTOU)', async (t) => {
+  const root = makeTemp(t);
+  const { home, hub } = buildProfile(root);
+  const outside = path.join(root, 'outside-protected');
+  writeFile(path.join(outside, 'secret.txt'), 'keep');
+  const repoDir = path.join(hub, 'models--Systran--faster-whisper-small');
+  const realRepoDir = fs.realpathSync(repoDir);
+  let swapped = false;
+  const wrappedFs = {
+    promises: {
+      ...fs.promises,
+      async readdir(target, options) {
+        const result = await fs.promises.readdir(target, options);
+        if (!swapped && path.resolve(target) === path.resolve(realRepoDir)) {
+          swapped = true;
+          fs.rmSync(realRepoDir, { recursive: true, force: true });
+          fs.symlinkSync(outside, realRepoDir, 'dir');
+        }
+        return result;
+      },
+    },
+  };
+  const result = await removeRetiredWhisperHubCache({
+    homeDir: home,
+    id: 'models--Systran--faster-whisper-small',
+    platform: 'linux',
+    fsModule: wrappedFs,
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.code, 'RETIRED_WHISPER_CACHE_REFUSED');
+  assert.equal(fs.existsSync(path.join(outside, 'secret.txt')), true, 'outside target must remain untouched');
+});

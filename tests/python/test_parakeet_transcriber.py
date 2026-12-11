@@ -237,6 +237,60 @@ def test_cuda_loader_fails_closed_when_cuda_libraries_load_from_outside_the_pinn
     assert adapter.model is None
 
 
+def test_cuda_parakeet_rechecks_linux_maps_after_first_inference_for_lazy_cudnn(tmp_path, monkeypatch):
+    import sys
+    from types import ModuleType
+    from backend.transcription import parakeet_bootstrap
+    from backend.transcription.parakeet_onnx import CudaParakeet
+
+    class Session:
+        def get_providers(self):
+            return ['CUDAExecutionProvider', 'CPUExecutionProvider']
+
+        def run(self, *_args, **_kwargs):
+            return []
+
+        def disable_fallback(self):
+            pass
+
+    class Model:
+        asr = SimpleNamespace(_encoder=Session(), _decoder_joint=Session())
+
+        def with_vad(self, vad, **kwargs):
+            self.vad = SimpleNamespace(_model=vad)
+            return self
+
+        def with_timestamps(self):
+            return self
+
+        def recognize(self, _audio, sample_rate=16000):
+            return [SimpleNamespace(tokens=['▁hi'], timestamps=[0.0], start=0.0, end=0.5)]
+
+    onnx_asr = ModuleType('onnx_asr')
+    onnx_asr.load_vad = lambda *args, **kwargs: Session()
+    onnx_asr.load_model = lambda *args, **kwargs: Model()
+    onnxruntime = ModuleType('onnxruntime')
+    onnxruntime.__file__ = str(tmp_path / 'runtime' / 'onnxruntime' / '__init__.py')
+    onnxruntime.get_available_providers = lambda: ['CUDAExecutionProvider', 'CPUExecutionProvider']
+    monkeypatch.setitem(sys.modules, 'onnx_asr', onnx_asr)
+    monkeypatch.setitem(sys.modules, 'onnxruntime', onnxruntime)
+
+    calls = []
+
+    def check_maps(_root, **_kwargs):
+        calls.append('check')
+        if len(calls) == 2:
+            raise RuntimeError('PARAKEET_GPU_UNAVAILABLE: /usr/lib/libcudnn_cnn.so.9')
+
+    monkeypatch.setattr(parakeet_bootstrap, 'verify_linux_cuda_library_sources', check_maps)
+    adapter = CudaParakeet(str(tmp_path / 'model'), str(tmp_path / 'vad'))
+    adapter.load_model()
+    assert len(calls) == 1
+    with pytest.raises(RuntimeError, match='^PARAKEET_GPU_UNAVAILABLE$'):
+        adapter.transcribe_window(b'\x00\x00' * 160, input_start=0.0, input_end=1.0)
+    assert len(calls) == 2
+
+
 def test_duration_uses_bundled_ffmpeg_when_ffprobe_is_absent(monkeypatch):
     from backend.transcription import parakeet_transcriber as module
     calls = []

@@ -523,6 +523,7 @@ function createStorageExportService(deps = {}) {
     sendToRenderer = () => {},
     assertTrustedRendererSender = null,
     hasActiveDownloadsOrCompute = () => false,
+    isQuitCommitted = () => false,
     platform = process.platform,
     arch = process.arch,
     homeDir = null,
@@ -530,6 +531,24 @@ function createStorageExportService(deps = {}) {
   } = deps;
 
   let activeExport = null;
+  let activeCacheMutation = null;
+
+  async function isCacheMutationBusy() {
+    if (activeExport || activeCacheMutation || isQuitCommitted()) {
+      return true;
+    }
+    return Boolean(await Promise.resolve(hasActiveDownloadsOrCompute()));
+  }
+
+  function hasActiveCacheMutation() {
+    return Boolean(activeCacheMutation);
+  }
+
+  async function waitForCacheMutationIdle() {
+    if (activeCacheMutation) {
+      await activeCacheMutation.catch(() => {});
+    }
+  }
 
   function getUserDataDir() {
     return app.getPath('userData');
@@ -687,25 +706,44 @@ function createStorageExportService(deps = {}) {
 
   async function removeRetiredWhisperCache(options = {}) {
     const id = options && typeof options.id === 'string' ? options.id : '';
-    const busy = await Promise.resolve(hasActiveDownloadsOrCompute());
+    const busy = await isCacheMutationBusy();
     if (busy) {
       return {
         success: false,
         code: 'CACHE_CLEAR_BUSY',
-        error: 'Cannot remove model files while downloads, recordings, or local AI jobs are active.',
+        error: 'Cannot remove model files while downloads, recordings, export, cache cleanup, or local AI jobs are active.',
       };
     }
-    try {
-      const result = await removeRetiredWhisperHubCache({ homeDir: getHomeDir(), id, platform, fsModule: fs, pathModule: path });
-      if (result.success && result.removed) {
-        console.log('Removed retired Whisper model folder on request:', JSON.stringify({ path: result.path, freedBytes: result.freedBytes }));
-      } else if (!result.success) {
-        console.warn('Retired Whisper model folder left in place:', JSON.stringify({ id, code: result.code, error: result.error }));
+    // Re-check synchronously after the async busy check to prevent concurrent
+    // callers from entering deletion together.
+    if (activeExport || activeCacheMutation || isQuitCommitted()) {
+      return {
+        success: false,
+        code: 'CACHE_CLEAR_BUSY',
+        error: 'Cannot remove model files while downloads, recordings, export, cache cleanup, or local AI jobs are active.',
+      };
+    }
+    const work = (async () => {
+      try {
+        const result = await removeRetiredWhisperHubCache({ homeDir: getHomeDir(), id, platform, fsModule: fs, pathModule: path });
+        if (result.success && result.removed) {
+          console.log('Removed retired Whisper model folder on request:', JSON.stringify({ path: result.path, freedBytes: result.freedBytes }));
+        } else if (!result.success) {
+          console.warn('Retired Whisper model folder left in place:', JSON.stringify({ id, code: result.code, error: result.error }));
+        }
+        return result;
+      } catch (error) {
+        console.warn('Could not remove retired Whisper model folder:', error.message);
+        return { success: false, code: 'RETIRED_WHISPER_CACHE_FAILED', error: error.message };
       }
-      return result;
-    } catch (error) {
-      console.warn('Could not remove retired Whisper model folder:', error.message);
-      return { success: false, code: 'RETIRED_WHISPER_CACHE_FAILED', error: error.message };
+    })();
+    activeCacheMutation = work;
+    try {
+      return await work;
+    } finally {
+      if (activeCacheMutation === work) {
+        activeCacheMutation = null;
+      }
     }
   }
 
@@ -727,58 +765,68 @@ function createStorageExportService(deps = {}) {
   }
 
   async function clearTransientCaches() {
-    const busy = await Promise.resolve(hasActiveDownloadsOrCompute());
-    if (busy) {
+    const busy = await isCacheMutationBusy();
+    if (busy || activeExport || activeCacheMutation || isQuitCommitted()) {
       return {
         success: false,
         code: 'CACHE_CLEAR_BUSY',
-        error: 'Cannot clear temporary caches while downloads, recordings, or local AI jobs are active.',
+        error: 'Cannot clear temporary caches while downloads, recordings, export, cache cleanup, or local AI jobs are active.',
       };
     }
 
-    let freedBytes = 0;
-    let removedCount = 0;
+    const work = (async () => {
+      let freedBytes = 0;
+      let removedCount = 0;
 
-    for (const rootDir of getAiCacheRoots()) {
-      const candidates = [];
-      await walkDirectory(rootDir, ({ fullPath, name, stats, isDirectory }) => {
-        if (!isDirectory && isSafeTransientCacheFile(name)) {
-          candidates.push({ fullPath, size: stats.size });
-        }
-        return true;
-      });
+      for (const rootDir of getAiCacheRoots()) {
+        const candidates = [];
+        await walkDirectory(rootDir, ({ fullPath, name, stats, isDirectory }) => {
+          if (!isDirectory && isSafeTransientCacheFile(name)) {
+            candidates.push({ fullPath, size: stats.size });
+          }
+          return true;
+        });
 
-      for (const candidate of candidates) {
-        if (!isPathInsideDirectory(candidate.fullPath, rootDir, fs)) {
-          continue;
-        }
-        let stats;
-        try {
-          stats = await fs.promises.lstat(candidate.fullPath);
-        } catch (err) {
-          if (err && err.code === 'ENOENT') continue;
-          throw err;
-        }
-        if (stats.isSymbolicLink() || !stats.isFile()) {
-          continue;
-        }
-        try {
-          await fs.promises.unlink(candidate.fullPath);
-          freedBytes += stats.size;
-          removedCount += 1;
-        } catch (err) {
-          if (err && err.code !== 'ENOENT') {
+        for (const candidate of candidates) {
+          if (!isPathInsideDirectory(candidate.fullPath, rootDir, fs)) {
+            continue;
+          }
+          let stats;
+          try {
+            stats = await fs.promises.lstat(candidate.fullPath);
+          } catch (err) {
+            if (err && err.code === 'ENOENT') continue;
             throw err;
+          }
+          if (stats.isSymbolicLink() || !stats.isFile()) {
+            continue;
+          }
+          try {
+            await fs.promises.unlink(candidate.fullPath);
+            freedBytes += stats.size;
+            removedCount += 1;
+          } catch (err) {
+            if (err && err.code !== 'ENOENT') {
+              throw err;
+            }
           }
         }
       }
-    }
 
-    return {
-      success: true,
-      freedBytes,
-      removedCount,
-    };
+      return {
+        success: true,
+        freedBytes,
+        removedCount,
+      };
+    })();
+    activeCacheMutation = work;
+    try {
+      return await work;
+    } finally {
+      if (activeCacheMutation === work) {
+        activeCacheMutation = null;
+      }
+    }
   }
 
   function checkDestinationFreeSpace(targetPath, requiredBytes) {
@@ -1522,6 +1570,8 @@ function createStorageExportService(deps = {}) {
     exportUserDataZip,
     cancelDataExport,
     abortActiveExportForQuit,
+    hasActiveCacheMutation,
+    waitForCacheMutationIdle,
     registerIpcHandlers,
   };
 }

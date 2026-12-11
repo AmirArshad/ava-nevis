@@ -667,7 +667,7 @@ test('Review hardening: Store backend gates, System32-only PATH isolation, case-
     distributionMode: storeDist,
     windowsSystemCudaDirs: [],
     fsModule: fs,
-  }), /CUDA Toolkit/i);
+  }), /CUDA 13 Toolkit/i);
 
   // Store-mode buildSummaryRuntimeEnv uses strictly verified dir + SystemRoot\System32 (never ambient Path)
   const storeSummaryEnv = buildSummaryRuntimeEnv({
@@ -1018,4 +1018,56 @@ test('Store check-cuda reports driverTooOld without misleading missingLibraries 
   assert.equal(status.statusCode, 'driverTooOld');
   assert.deepEqual(status.missingLibraries, []);
   assert.match(status.error, /driver/i);
+});
+
+test('cuDNN 9 discovery prefers CUDA 13 over CUDA 12 and explicit CUDA 13 over generic CUDNN_PATH, and parses 4-part versions', (t) => {
+  const root = makeTempDir('avanevis-syscuda-cudnn13-pref-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const host = createFakeWindowsHost(root, { withNvidiaSmi: true });
+  const cuda13 = installFakeCudaToolkit(host.programFiles, '13.5', 13);
+  installFakeCudnn9(host.programFiles, '9.28.1.4', '12.8');
+  const cudnn13 = installFakeCudnn9(host.programFiles, '9.28.1.4', '13.5');
+
+  // Also set an unversioned CUDNN_PATH (cudaMajor: null) that is probed first.
+  const flatCudnn = path.join(root, 'flat-cudnn');
+  fs.mkdirSync(path.join(flatCudnn, 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(flatCudnn, 'bin', 'cudnn64_9.dll'), 'flat');
+  fs.writeFileSync(path.join(flatCudnn, 'bin', 'cudnn_ops64_9.dll'), 'flat-ops');
+  host.env.CUDNN_PATH = flatCudnn;
+
+  const discovered = discoverWindowsCudnn9({
+    platform: 'win32',
+    env: host.env,
+    toolkits: [cuda13],
+    fsModule: fs,
+    pathModule: path,
+  });
+  assert.equal(discovered.found, true);
+  assert.equal(discovered.cudaMajor, 13);
+  assert.equal(discovered.version, '9.28.1.4');
+  assert.equal(discovered.binDir, cudnn13.binDir);
+
+  const detected = detectWindowsSystemCuda({
+    llamaCudaMajor: 13,
+    platform: 'win32',
+    env: host.env,
+    fsModule: fs,
+    pathModule: path,
+    execFileSyncFn: createMockExecRunner({ driverVersion: '585.10', maxCudaVersion: '13.5' }),
+  });
+  assert.equal(detected.backends.parakeetGpu.ready, true);
+  assert.equal(detected.backends.parakeetGpu.cudnnVersion, '9.28.1.4');
+  assert.deepEqual(detected.backends.parakeetGpu.binDirs, [cuda13.binDir, cudnn13.binDir]);
+
+  // overallStatus reports driver_too_old when parakeetGpu driver is too old even with llamaCudaMajor null.
+  const driverOld = detectWindowsSystemCuda({
+    llamaCudaMajor: null,
+    platform: 'win32',
+    env: host.env,
+    fsModule: fs,
+    pathModule: path,
+    execFileSyncFn: createMockExecRunner({ driverVersion: '570.10', maxCudaVersion: '12.8' }),
+  });
+  assert.equal(driverOld.backends.parakeetGpu.status, 'driver_too_old');
+  assert.equal(driverOld.overallStatus, 'driver_too_old');
 });

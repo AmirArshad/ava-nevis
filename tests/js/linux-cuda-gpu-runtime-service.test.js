@@ -982,6 +982,23 @@ test('Linux Summaries & Chat CUDA 13 gate is separate from the managed CUDA 12 r
       cleanup();
     }
   });
+  // Transient nvidia-smi probeError must never stick in the cache (even allowStale).
+  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
+    const { service, cleanup } = createLinuxGpuService({
+      probeLinuxSummaryCuda: async () => ({
+        feature: 'summary', profile: 'cuda13', statusCode: 'probeError', installed: false,
+        deviceAvailable: false, runtimeLoadable: false, missingLibraries: [], error: 'nvidia-smi timed out.',
+      }),
+    });
+    try {
+      const transient = await service.resolveSummaryCudaStatus();
+      assert.equal(transient.statusCode, 'probeError');
+      assert.equal(service.getCachedSummaryCudaStatus(), null);
+      assert.equal(service.getCachedSummaryCudaStatus({ allowStale: true }), null);
+    } finally {
+      cleanup();
+    }
+  });
   for (const [platform, arch] of [['linux', 'arm64'], ['win32', 'x64'], ['darwin', 'arm64']]) {
     await withProcess({ platform, arch }, async () => {
       let probed = false;

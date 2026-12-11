@@ -130,6 +130,8 @@ def parse_system_dll_dirs(dll_dirs: Sequence[str] | str) -> list[str]:
 
 def lock_down_default_dll_directories() -> None:
     """Restrict Windows DLL resolution to System32 and explicitly added user directories."""
+    if not hasattr(ctypes, "WinDLL"):
+        return
     kernel32 = ctypes.WinDLL("kernel32.dll", use_last_error=True, winmode=_SYSTEM32)
     if not kernel32.SetDefaultDllDirectories(_SYSTEM_DEFAULT_DLL_DIRS):
         raise ctypes.WinError(ctypes.get_last_error())

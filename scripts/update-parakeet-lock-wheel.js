@@ -548,6 +548,9 @@ async function updateLockWheel(lock, {
   }
   const file = selectReleaseFile(release.urls || [], current.fileName, version, fileName, target);
   assertWheelTargetCompatible(file.filename, target);
+  if (!String(file.url || '').startsWith(PYPI_FILE_HOST)) {
+    throw new Error(`Unexpected wheel URL host for ${file.filename}: ${file.url}`);
+  }
   const buffer = await fetchBufferImpl(file.url);
   const entry = buildWheelEntry({
     packageName: current.packageName,
@@ -650,6 +653,9 @@ async function rebuildLockClosure(lock, {
       throw new Error(`${pin.packageName} ${pin.version} has PyPI advisories: ${release.vulnerabilities.map((item) => item.id).join(', ')}.`);
     }
     const file = selectTargetReleaseFile(release.urls || [], pin.version, target);
+    if (!String(file.url || '').startsWith(PYPI_FILE_HOST)) {
+      throw new Error(`Unexpected wheel URL host for ${file.filename}: ${file.url}`);
+    }
     const buffer = await fetchBufferImpl(file.url);
     const entry = buildWheelEntry({
       packageName: current ? current.packageName : pin.packageName,
