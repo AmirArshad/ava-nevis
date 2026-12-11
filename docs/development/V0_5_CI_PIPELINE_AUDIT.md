@@ -258,8 +258,8 @@ Weighted billed minutes use standard GitHub Actions runner multipliers (`Linux 1
    - Removed duplicate `npm audit --audit-level=high` from `test-frontend` (already enforced by `security-audit (npm)`).
    - Moved one-off ONNX Runtime 1.32.0 vs 1.31.1 qualification steps (`scripts/qualify-windows-onnx.ps1` and `scripts/qualify-onnx-vad.py` + `strace`) to `workflow_dispatch` with `qualify_installers=true` (and local scripts, documented in `docs/development/TESTING.md`).
    - Passed `AVANEVIS_SKIP_SPEAKRS_BUILD=1` to `prepare-resources.js` in `package-macos`, `test-frontend`, and `test-packaging-linux` where `cargo build --release --locked --target <triple>` just ran (still copies, strips, signs, verifies arch, stages WAV, and regenerates `speakrs-integrity.json` fail-closed).
-2. **Local + CI test speed (`package.json`, `scripts/check-js-syntax.js`, `tests/python/`):**
-   - Scoped `package.json` `test:js` to `tests/js` (stopping `node --test` from walking `logs/`, `build/resources/`, `dist/`, `.venv/` and running untracked scripts such as `logs/h9-live.QcnkXB/native-test.mjs`).
+2. **Local + CI test speed (`package.json`, `scripts/run-js-tests.js`, `scripts/check-js-syntax.js`, `tests/python/`):**
+   - Replaced bare `node --test` discovery with `scripts/run-js-tests.js` (explicitly collecting `tests/js/**/*.test.js` in Node for cross-platform Node 24/26 compatibility, preserving CLI flags and explicit file/directory arguments, and stopping `node --test` from walking `logs/`, `build/resources/`, `dist/`, `.venv/`, or untracked scripts such as `logs/h9-live.QcnkXB/native-test.mjs`).
    - Parallelized `scripts/check-js-syntax.js` across a bounded async `execFile` pool (`node --check`, concurrency ≤ 8).
    - Replaced pure `time.sleep` waits and byte-by-byte loop overhead in slow Python tests (`tests/python/test_linux_recorder.py`, `test_capture_spool_task8_review.py`, `test_history_qa.py`, `test_track_spool.py`, `test_summary_llama_runtime.py`, `test_meeting_manager.py`) with event/counter synchronization, `poll_interval=0.01` on test `ThreadingHTTPServer`s, bulk + exact-boundary chunks, and `time.sleep` monkeypatches — preserving 100% of assertions (`974 passed, 5 skipped`).
 3. **Local + CI build & verify speed (`src/main/parakeet-runtime.js`, `build/parakeet-base-runtime.js`, `build/prepare-resources.js`):**
@@ -275,7 +275,7 @@ Weighted billed minutes use standard GitHub Actions runner multipliers (`Linux 1
 |---|---:|---:|---:|
 | **`npm run test:all`** | `81.81s` | **`35.15s`** | **`-46.66s` (`-57.0%`, `2.33×`)** |
 | └ `npm run test:syntax` (`97` files under `src/`) | `3.49s` | **`~0.6s`** | **`~5.8×`** |
-| └ `npm run test:js` (`1,675 passed, 7 skipped`) | `25.11s` | **`12.23s`** | **`-12.88s` (`-51.3%`, `2.05×`)** |
+| └ `npm run test:js` (`1,677 passed, 7 skipped` via `scripts/run-js-tests.js`) | `25.11s` | **`12.11s`** | **`-13.00s` (`-51.8%`, `2.07×`)** |
 | └ `npm run test:python` (`974 passed, 5 skipped`) | `49.71s` | **`20.59s`** | **`-29.12s` (`-58.6%`, `2.41×`)** |
 | **`npm run build:mac:dir`** (warm local) | `65.46s` | **`47.38s`** | **`-18.08s` (`-27.6%`)** |
 | └ `prepare-resources.js` total (warm) | `18.38s` | **`3.57s`** | **`-14.81s` (`5.15×`)** |
@@ -289,4 +289,31 @@ Weighted billed minutes use standard GitHub Actions runner multipliers (`Linux 1
 
 ### 6.4 Post-`H-15` Hosted CI Results
 
-*(Recorded immediately after pushing `H-15` to `origin/release/0.5.0` and watching the triggered `ci.yml` run to green.)*
+Two packaging-touching pushes on `release/0.5.0` exercised the full 11-job matrix:
+
+- **Run [`48837113678`](https://github.com/AmirArshad/ava-nevis/actions/runs/48837113678) (`dd990d5`):** `8/11` jobs passed in **`298s` (`4m58s`) total wall**, including `Build & Verify Packaged App (macOS)` (`249s` with the new `1,684`-file unchecked-hash `.pyc` source-hash verification and `codesign --verify --deep --strict`), `Test Python Backend (Windows)` (`86s`), and all 4 security audits. The 3 JS-test jobs hit a Node `v24.22.3` bare-directory `node --test tests/js` CLI mismatch (local host ran Node `v26.15.0`), fixed immediately in `1a9aa89` via `scripts/run-js-tests.js`.
+- **Run [`48839058782`](https://github.com/AmirArshad/ava-nevis/actions/runs/48839058782) (`1a9aa89`):** All `9/9` non-macOS jobs passed green (Windows frontend + packaging smoke, Windows Python, Linux backend + 3-format packaging, all 4 security audits, docs, and `changes`). Both `macos-26` jobs were cancelled by GitHub Actions runner-pool capacity exhaustion after `900s` in queue (`"The job was not acquired by Runner of type hosted even after multiple attempts"` / `"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times"`), and the failed-job rerun was cancelled by maintainer authorization rather than waiting on GitHub's `macos-26` backlog. That incident directly validates `H-15`'s reduction of concurrent `macos-26` slots from `3` to `1` on routine code pushes and `0` on docs-only pushes.
+
+#### A. Measured Per-Job Hosted CI Before vs After (Full Packaging Push)
+
+| Job (`ci.yml`) | Runner (Mult.) | Baseline `48670599862` | Post-`H-15` Measured (`48839058782` / `48837113678`) | Key Measured Step Deltas |
+|---|---|---:|---:|---|
+| `Detect Changed Surfaces` | `ubuntu-latest` (`1×`) | *(new)* | **`5s`** (`1w`) | Classifies `docs_only` + per-OS `*_packaging` |
+| `Validate Documentation` | `ubuntu-latest` (`1×`) | `38s` (`1w`) | **`32–34s`** (`1w`) | Unchanged full lint + link check |
+| `Security audit (python-build-pins)` | `ubuntu-latest` (`1×`) | `34s` macOS (`10w`) + `37s` Win (`2w`) + `17s` Linux (`1w`) = **`13w`** | **`17–21s` (`1w`)** | **`-12w` (`-92%`)** & `-1` `macos-26` slot; all 3 OS closures + `pip-audit` |
+| `Security audit (npm)` | `ubuntu-latest` (`1×`) | `28s` (`1w`) | **`10–13s`** (`1w`) | Production `npm audit` |
+| `Security audit (speakrs-cli Cargo.lock)` | `ubuntu-latest` (`1×`) | `18s` (`1w`) | **`17–18s`** (`1w`) | Both Speakrs `Cargo.lock` files |
+| `Security audit (Parakeet locks, bootstrap pip, native catalog)` | `ubuntu-latest` (`1×`) | `21s` (`1w`, 3 locks) | **`13–15s`** (`1w`, **5 locks + drift guard**) | Added `parakeet-linux-cpu` & `parakeet-windows-cpu` |
+| `Test Python Backend (Windows)` | `windows-latest` (`2×`) | `136s` (`3m` / `6w`) | **`82s` (`2m` / `4w`)** | `pytest`: `77–99s` → **`45s`** (`-42%` to `-55%`) |
+| `Test Electron Frontend & Build Smoke` *(with packaging)* | `windows-latest` (`2×`) | `241s` (`5m` / `10w`) | **`181s` (`4m` / `8w`)** | `build:dir` `37–40s` → **`33s`**, `test:js` `33–35s` → **`25s`**, no duplicate `npm audit` |
+| `Test Python Backend and Linux Packaging (Ubuntu)` *(with packaging)* | `ubuntu-24.04` (`1×`) | `366s` (`7m` / `7w`) | **`422s`** (`8m` / `8w`; `test:all` **`47s`**) | `xvfb-run npm run test:all`: `77–91s` → **`47s`** (`-39%` to `-48%`); Linux installer compression varies `169–252s` on hosted CPU |
+| `Test Python Backend (macOS)` | `macos-26` (`10×`) | `238s` (`4m` / `40w`) | `139s`* (`48837113678`: `pytest` **`70s`**, `ffmpeg` stage **`1s`**) | `pytest`: `118s` → **`70s`** (`-41%`); full `test:js` on macOS pending next non-exhausted `macos-26` slot (expected `~170–185s`, `3–4m`) |
+| `Build & Verify Packaged App (macOS)` *(packaging pushes only)* | `macos-26` (`10×`) | `208s` (`4m` / `40w`) | **`249s` (`5m` / `50w`, `48837113678`)** | Includes new `1,684`-file unchecked-hash `.pyc` compile + hash verification (`verify:mac:packaged` `17s`) |
+
+#### B. Projected Push Profiles (Measured vs Derived Billed Minutes)
+
+| Push Type | Concurrent `macos-26` Jobs | Baseline (`48670599862`) | Post-`H-15` | Weighted Minute Savings |
+|---|---:|---:|---:|---:|
+| **Docs-only push** (`docs/**/*.md`, `README.md`, `todo.md`) | `3` → **`0`** | `120w` (`847s` wall) | **`2w`** (`~40s` wall; verified live on docs-only push) | **`-118w` (`-98.3%`)** |
+| **Routine code push** (`src/`, `backend/`, `tests/`; `*_packaging=false`) | `3` → **`1`** | `120w` (`847s` wall) | **`~48–58w` (derived)** *(skips `package-macos` `50w`, Windows Rust+`build:dir` `~105s`, Linux `apt`+Rust+3-format build `~270–330s`)* | **`-62w` to `-72w` (`-52%` to `-60%`)** |
+| **Full 3-OS packaging push** (`package.json`, `build/`, native, workflows) | `3` → **`2`** | `120w` | **`~105–115w` (measured + macOS estimate)** | **`-5w` to `-15w`**, `-1` macOS slot, plus stronger 5-lock audit & macOS `.pyc` verification |
