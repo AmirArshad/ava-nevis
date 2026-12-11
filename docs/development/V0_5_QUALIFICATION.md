@@ -30,9 +30,9 @@ The baseline is the first attempt of each 2026-12-02 run at `a56b376`. Durations
 
 When a restored build-download cache contains a missing or corrupt archive, resource preparation fetches and verifies a fresh copy on the runner. An exact-key hit leaves the hosted cache unchanged because GitHub Actions caches are immutable. If subsequent runs repeatedly download the same archive, delete the affected cache entry for the matching key and ref in the repository's Actions cache settings. A successful run on that ref can then repopulate the same key with verified archives. [GitHub Actions cache hits and misses](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-hits-and-misses)
 
-Post-change runner timings and cache hit rates require hosted runs. The local regression suite and offline asset verification leave signed installer, native hardware, clean-VM, and portal acceptance open.
+The local regression suite and offline asset verification complement the [H-9 hosted signing and Gatekeeper results](#h-9-macos-signing-and-gatekeeper-2026-12-11). The remaining native hardware, clean-VM, and portal checks are tracked under [Remaining Open Gates](#remaining-open-gates-v050).
 
-For post-Slice-3 hosted CI comparisons (`release/0.5.0` runs `47717811778` and `47794423474`, cutting warm `Test Python Backend (macOS)` from `10:39` to `9:04` / `8:33` while post-Slice-3 hosted `build-release.yml` timings remain unmeasured) and the step-level `macos-26` bottleneck and speed-up audit, see [V0_5_CI_PIPELINE_AUDIT.md](V0_5_CI_PIPELINE_AUDIT.md).
+The post-Slice-3 CI runs `47717811778` and `47794423474` reduced the warm `Test Python Backend (macOS)` time from `10:39` to `9:04` and `8:33`, respectively. See the [step-level CI audit](V0_5_CI_PIPELINE_AUDIT.md).
 
 ## Windows x64 Qualification — Wave 1 & Store MSIX (`2026-12-06`)
 
@@ -636,6 +636,36 @@ Launched the direct app from the read-only DMG and matched its `app.asar` to the
 
 The unpacked direct app idled for 445 seconds and 431 seconds in two clean profiles. Chromium NetLog contained zero URL request events and zero `redirector.gvt1.com`, Hunspell or `.bdic` events in both runs. The app and its immediate children were sampled with `lsof` 411 and 430 times, respectively. The only remote peer observed in those samples appeared on TCP 443 during the startup update check. The second run captured Node network and TLS diagnostics, matching that peer to the TLS server name `api.github.com`. It returned an up-to-date result in manual-package mode. The documented manual-package updater uses Node HTTPS, so its request appears in socket and TLS evidence alongside the Chromium NetLog. Raw captures remain in ignored local logs. The existing Slice 3 test and installer evidence above applies to the unchanged app payload.
 
+## H-9 macOS signing and Gatekeeper (2026-12-11)
+
+Dispatched `build-release.yml` on `release/0.5.0` at `42ac71c` with `require_signed_release=false`. The input applies to both Windows and macOS. The configured macOS credentials selected Developer ID signing and Apple notarization. The dry-run built AvaNevis `0.4.1` ahead of the version bump and skipped the publish job. [GitHub Actions run](https://github.com/AmirArshad/ava-nevis/actions/runs/48817820269)
+
+| Hosted check | Result | Duration |
+|---|---|---:|
+| Full workflow | Passed, 15:48:52–16:16:54 UTC | 28m 02s |
+| macOS installer job | Passed | 27m 19s |
+| Build installer, Developer ID signing, and app notarization | Passed, including app notarization success | 17m 26s |
+| DMG notarization and stapling | Apple accepted the signed DMG and the stapled ticket validated | 7m 32s |
+| `verify:mac:packaged` | Passed, including bundled Parakeet verification, deep strict signing, the app ticket, and Gatekeeper | 11s |
+| `verify:mac:installer` | Passed, including updater metadata, the DMG ticket, and the app on the read-only mount | 33s |
+| Upload macOS artifact | Passed | 43s |
+
+Both hosted verifiers reported `source=Notarized Developer ID` for the objects they assessed. The bundled Parakeet check passed on the unpacked app and again on the read-only DMG payload. [Hosted macOS job](https://github.com/AmirArshad/ava-nevis/actions/runs/48817820269/job/150098635338)
+
+### Local verification of the hosted DMG
+
+The downloaded `AvaNevis-Setup-0.4.1.dmg` was `1,014,064,054` bytes with SHA-256 `6b2b7d5f12c5ea6bf0e1b0e422e87d7d6a4a32889e38cb3987045526219b4c8e`. On macOS `26.7.3` arm64, disk image verification and the DMG and ZIP size and SHA-512 checks against `latest-mac.yml` passed.
+
+| Local gate | Result |
+|---|---|
+| Code signature | `codesign --verify --deep --strict` passed for the app on the read-only mount. Strict signature verification also passed for the DMG. |
+| Bundled Parakeet signing | The locked `@electron/osx-sign` `walkAsync` over `Contents` included all 224 Mach-O files in `runtimes/parakeet-base` (216 `.so`, 8 `.dylib`) and `mlx.metallib`. Each passed individual strict verification and carried a timestamped Developer ID signature from the same authority as the app and DMG. |
+| Apple tickets and Gatekeeper | `xcrun stapler validate` passed on the app and DMG. `spctl --assess --type execute -vv` for the app and the primary-signature `open` assessment for the DMG both returned `source=Notarized Developer ID`. |
+| First launch | Applied quarantine to a fresh copy from the DMG and opened it through Launch Services with a disposable profile, home, and temp directory. The standard first-launch dialog confirmed Apple's malware check. Selecting **Open** launched the app under App Translocation with Gatekeeper enabled, without **Open Anyway**. |
+| Squirrel.Mac readiness | `isMacAppDeveloperIdSigned` returned `true` against the mounted payload. The running app reported `mode: in-app`, `allowsSelfUpdate: true`, and `manualPackageKind: null`. Its live update check returned `up-to-date` on `0.4.1`. |
+
+The update smoke covered readiness and a live check on the pre-bump build. Downloading and applying a newer release remain part of the final `v0.5.0` update smoke.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows:**
@@ -652,4 +682,4 @@ The unpacked direct app idled for 445 seconds and 431 seconds in two clean profi
 - **Linux:**
   - **H-9 full installers, composite `v0.4.1 → v0.5.0` upgrade, Parakeet v3 CPU `int8` smoke & cold-start baseline (`2026-12-11`):** done on CachyOS x86_64 (`48ec4d4`; see the Linux `H-9` section above). **Still open:** non-English European fixtures and Linux auto-detection (no local non-English audio), real human-speech English meeting clip WER check (only synthetic `speakrs-two-speaker-16k.wav` is in `tests/`), fail-closed Speakrs check on a pre-Turing GPU or driver `< 525.60.13` (unit-tested only), and AUR (`avanevis-bin`) / Flathub (`com.avanevis.AvaNevis`).
   - **Closed `L-4` finding (`L-4b`, 2026-12-10):** the slow transcript display after CPU E2E runs (`25–33 s` from queue `ready` to transcript visible in `3` of `6` trials) was a benchmark artifact. While the window was hidden, Chromium throttled the harness's `setTimeout` wait loop; the app ran its own history refresh within `13 ms` of `ready`. It was reproduced with a hidden benchmark window (`47.8 s`, plus `0.3–0.9 s`), was absent with the window visible (`8/8` about `100 ms`), and was gone after the event-driven harness fix (`4/4` hidden trials `95–100 ms`). No app change and no release blocker. See [V0_5_PERFORMANCE_BASELINE.md](V0_5_PERFORMANCE_BASELINE.md) §11.4.
-- **Cross-platform & macOS:** Interactive macOS spelling-underline check. Hosted `build-release.yml` macOS Developer ID signing & Apple notarization dry-run covering bundled `runtimes/parakeet-base`. macOS 15 host check, interactive TCC mic-level meter & browser-speech transcript acceptance, clean-Mac interactive Gatekeeper launch & Squirrel.Mac `in-app` update smoke on the final `v0.5.0` notarized DMG, and MAS App Sandbox prototype (`MAC-3`); `avanevis.com` sync on release.
+- **Cross-platform & macOS:** Interactive macOS spelling-underline check. macOS 15 host check, interactive TCC mic-level meter & browser-speech transcript acceptance, clean-Mac interactive Gatekeeper launch & Squirrel.Mac `in-app` update smoke on the final `v0.5.0` notarized DMG, and MAS App Sandbox prototype (`MAC-3`); `avanevis.com` sync on release.
