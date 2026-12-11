@@ -239,6 +239,18 @@ H-5 changes only the setup-time Parakeet CUDA locks. Nothing NVIDIA is bundled, 
 | Windows lock wheel downloads (`18` wheels both) | `1,952,791,038` | `1,351,659,673` | `−601,131,365` | `−30.78%` |
 | Windows lock extracted runtime (not installed on hardware) | `3,058,970,517` | `2,053,514,478` | `−1,005,456,039` | `−32.87%` |
 
+#### J. Summaries & Chat Runtime Moved to CUDA 13.5 (`H-6`, 2026-12-11)
+
+H-6 makes the pinned `llama.cpp b13023` CUDA 13.5 runtime the default on Windows and Linux; nothing NVIDIA is bundled in direct installers (`dist/linux-unpacked` is `714,459,593` B, `+38,617` B vs H-5 from app code/tests only). Legacy CUDA 12 entries (`b13023` CUDA 12, `b9173`/`v0.3.0`, `b12631`) stay only for existing-install continuity until Repair. The table compares the pre-H-6 `b13023` CUDA 12 default with the `b13023` CUDA 13.5 default (`src/ai-addon-state.js`). The Linux CUDA 13.5 installed directory was measured directly in the H-6 RTX 4070 packaged smoke (`914,616,342` B across `55` files, matching the sum of pinned `expandedBytes` to the byte); Windows figures are from the pinned archives (not installed on a Windows host here).
+
+| Item | CUDA 12 (`b13023`) (B) | CUDA 13.5 (`b13023`) (B) | Delta (B) | Delta |
+|---|---:|---:|---:|---:|
+| Linux runtime archive downloads (`2` `.tar.gz` archives) | `824,320,967` | `677,951,134` | `−146,369,833` | `−17.76%` |
+| Linux installed runtime (`llama-cpp-b13023-linux-x64-cuda-*`, measured for 13.5) | `1,162,600,942` | `914,616,342` | `−247,984,600` | `−21.33%` |
+| Windows runtime archive downloads (`2` `.zip` archives) | `767,268,722` | `661,284,547` | `−105,984,175` | `−13.81%` |
+| Windows extracted runtime (pinned `expandedBytes`, not installed on hardware) | `1,451,482,909` | `847,978,093` | `−603,504,816` | `−41.58%` |
+| Windows Store MSIX trimmed `llama.cpp` (`27` files, Decision `S1-A`, §2) | `863,480,093` *(uncomp)* / `378,895,180` *(ZIP L6)* | `279,247,645` *(uncomp)* / `229,904,160` *(ZIP L6)* | `−584,232,448` *(uncomp)* / `−148,991,020` *(ZIP L6)* | `−67.66%` *(uncomp)* / `−39.32%` *(ZIP L6)* |
+
 ---
 
 ### 1.3 Windows Direct NSIS & Store MSIX Staging
