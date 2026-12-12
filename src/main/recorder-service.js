@@ -19,6 +19,13 @@ const CAPTURE_MODES = new Set([
   'desktop-only',
 ]);
 const DEFAULT_CAPTURE_MODE = 'mic-and-desktop';
+const LATE_DESKTOP_FAILURE_WARNING_CODES = new Set([
+  'DESKTOP_RECORDING_FAILED',
+  'DESKTOP_MONITOR_VANISHED',
+  'DESKTOP_SPOOL_FAILED',
+  'DESKTOP_AUDIO_FAILED',
+  'DESKTOP_AUDIO_RESOURCE_EXHAUSTED',
+]);
 
 function normalizeCaptureMode(captureMode) {
   const normalized = captureMode === undefined ? DEFAULT_CAPTURE_MODE : captureMode;
@@ -191,9 +198,13 @@ function createRecorderService(deps) {
     sessionId: null,
     startedAt: null,
     captureMode: DEFAULT_CAPTURE_MODE,
+    mutedSources: { mic: false, desktop: false },
+    desktopDegraded: false,
   };
   /** Capture mode of the in-flight/active recording (main-process authority). */
   let activeCaptureMode = DEFAULT_CAPTURE_MODE;
+  let activeMutedSources = { mic: false, desktop: false };
+  let activeDesktopDegraded = false;
   let activeCaptureTranscriptionRequest = null;
   // Last structured result seen by the live stdout listener (not only stop buffer).
   let lastLiveRecorderResult = null;
@@ -316,6 +327,7 @@ function createRecorderService(deps) {
 
   function publishCaptureState(state, sessionId = activeRecordingSessionId, startedAt = recordingStartTime) {
     const previousState = publishedCaptureState.state;
+    const isIdle = state === 'idle';
     publishedCaptureState = {
       state,
       sessionId: Number.isInteger(sessionId) ? sessionId : null,
@@ -323,10 +335,17 @@ function createRecorderService(deps) {
       // Authoritative capture mode so a reloaded/hydrated renderer restores
       // source-accurate status copy and visualizer tracks instead of assuming
       // the two-source default. Idle carries the default.
-      captureMode: state === 'idle' ? DEFAULT_CAPTURE_MODE : activeCaptureMode,
+      captureMode: isIdle ? DEFAULT_CAPTURE_MODE : activeCaptureMode,
+      mutedSources: isIdle
+        ? { mic: false, desktop: false }
+        : {
+          mic: Boolean(activeMutedSources.mic),
+          desktop: Boolean(activeMutedSources.desktop),
+        },
+      desktopDegraded: isIdle ? false : Boolean(activeDesktopDegraded),
     };
     try {
-      onCaptureStateChanged({ ...publishedCaptureState });
+      onCaptureStateChanged(getCaptureState());
     } catch (error) {
       console.warn('onCaptureStateChanged failed:', error?.message || error);
     }
@@ -337,7 +356,10 @@ function createRecorderService(deps) {
   }
 
   function getCaptureState() {
-    return { ...publishedCaptureState };
+    return {
+      ...publishedCaptureState,
+      mutedSources: { ...publishedCaptureState.mutedSources },
+    };
   }
 
   function sanitizeRecoveryMessage(message) {
@@ -950,6 +972,8 @@ function createRecorderService(deps) {
     resetStopWorkflowState();
 
     activeCaptureTranscriptionRequest = null;
+    activeMutedSources = { mic: false, desktop: false };
+    activeDesktopDegraded = false;
     if (publishIdle) {
       activeCaptureMode = DEFAULT_CAPTURE_MODE;
       publishCaptureState('idle', null, null);
@@ -2044,6 +2068,8 @@ function createRecorderService(deps) {
       // Latch the mode before the first non-idle publish so every capture-state
       // consumer (tray presence, hydrated renderer) sees the real sources.
       activeCaptureMode = captureMode;
+      activeMutedSources = { mic: false, desktop: false };
+      activeDesktopDegraded = false;
       // Publish non-idle before releasing the start reservation so recovery
       // cannot race in between admission and capture-state publication.
       publishCaptureState('starting', sessionId, null);
@@ -2191,6 +2217,7 @@ function createRecorderService(deps) {
           cwd: pythonConfig.backendPath,
           env: { AVANEVIS_FFMPEG: recorderFfmpeg },
         });
+        proc.stdin?.on?.('error', () => {});
         pythonProcess = proc;
 
         if (startCancelled()) {
@@ -2276,6 +2303,27 @@ function createRecorderService(deps) {
             sessionId,
           };
 
+          if (
+            warning.code
+            && LATE_DESKTOP_FAILURE_WARNING_CODES.has(warning.code)
+            && pythonProcess === proc
+            && activeRecordingSessionId === sessionId
+            && !activeDesktopDegraded
+          ) {
+            activeDesktopDegraded = true;
+            activeMutedSources = { ...activeMutedSources, desktop: false };
+            if (publishedCaptureState.state === 'recording') {
+              publishCaptureState('recording', sessionId, recordingStartTime);
+            }
+            sendToRenderer('recording-mute-state-changed', {
+              sessionId,
+              mutedSources: { ...activeMutedSources },
+              source: 'desktop',
+              muted: false,
+              desktopDegraded: true,
+            });
+          }
+
           sendToRenderer('recording-warning', payload);
           sendToRenderer('recording-progress', message);
           if (payload.help) {
@@ -2338,6 +2386,7 @@ function createRecorderService(deps) {
             message: 'Recording started',
             sessionId,
             startedAt: recordingStartTime,
+            desktopDegraded: Boolean(activeDesktopDegraded),
           });
         };
 
@@ -2379,7 +2428,32 @@ function createRecorderService(deps) {
                   sendStructuredWarning(eventAction.warning);
                 }
 
+                if (eventAction.muteState && pythonProcess === proc && activeRecordingSessionId === sessionId) {
+                  activeMutedSources = {
+                    mic: Boolean(eventAction.muteState.micMuted),
+                    desktop: activeDesktopDegraded ? false : Boolean(eventAction.muteState.desktopMuted),
+                  };
+                  if (publishedCaptureState.state === 'recording') {
+                    publishCaptureState('recording', sessionId, recordingStartTime);
+                  }
+                  sendToRenderer('recording-mute-state-changed', {
+                    sessionId,
+                    mutedSources: { ...activeMutedSources },
+                    source: eventAction.muteState.source,
+                    muted: Boolean(eventAction.muteState.muted),
+                    desktopDegraded: Boolean(activeDesktopDegraded),
+                  });
+                }
+
                 if (eventAction.recordingStartedMessage) {
+                  if (
+                    activeCaptureMode !== 'mic-only'
+                    && message.payload?.desktopStatus === 'unavailable'
+                    && pythonProcess === proc
+                    && activeRecordingSessionId === sessionId
+                  ) {
+                    activeDesktopDegraded = true;
+                  }
                   markRecordingStarted(eventAction.recordingStartedMessage);
                 } else if (eventAction.progressMessage) {
                   sendToRenderer('recording-progress', eventAction.progressMessage);
@@ -2700,6 +2774,88 @@ function createRecorderService(deps) {
         forceKillOnTimeout: true,
         timeoutMessage: 'Recording cancel timeout - process took too long to discard',
       });
+    });
+
+    ipcMain.handle('set-recording-source-mute', async (event, options = {}) => {
+      assertTrustedRendererSender(event);
+
+      if (
+        publishedCaptureState.state !== 'recording'
+        || stopCommandSent
+        || cancelCommandSent
+        || !pythonProcess
+        || pythonProcess.killed
+        || !pythonProcess.stdin
+        || pythonProcess.stdin.destroyed
+        || pythonProcess.stdin.writableEnded
+      ) {
+        return {
+          success: false,
+          code: 'RECORDING_NOT_ACTIVE',
+          message: 'Cannot change mute state when no recording is active.',
+        };
+      }
+
+      if (
+        !Number.isInteger(options?.sessionId)
+        || options.sessionId !== activeRecordingSessionId
+      ) {
+        return {
+          success: false,
+          code: 'RECORDING_SESSION_MISMATCH',
+          message: 'Recording session changed before mute could be updated.',
+        };
+      }
+
+      const source = options.source;
+      const muted = options.muted;
+      if ((source !== 'mic' && source !== 'desktop') || typeof muted !== 'boolean') {
+        return {
+          success: false,
+          code: 'INVALID_MUTE_REQUEST',
+          message: 'Choose a valid recording source and mute state.',
+        };
+      }
+
+      if (source === 'mic' && activeCaptureMode === 'desktop-only') {
+        return {
+          success: false,
+          code: 'RECORDING_SOURCE_UNAVAILABLE',
+          message: 'Microphone is not part of this recording.',
+        };
+      }
+
+      if (source === 'desktop' && (activeCaptureMode === 'mic-only' || activeDesktopDegraded)) {
+        return {
+          success: false,
+          code: 'RECORDING_SOURCE_UNAVAILABLE',
+          message: activeDesktopDegraded
+            ? 'Desktop audio is no longer active for this recording.'
+            : 'Desktop audio is not part of this recording.',
+        };
+      }
+
+      const token = `${muted ? 'mute' : 'unmute'}_${source}\n`;
+      try {
+        pythonProcess.stdin.write(token);
+      } catch (error) {
+        return {
+          success: false,
+          code: 'RECORDING_MUTE_WRITE_FAILED',
+          message: `Could not send mute command to recorder: ${error?.message || error}`,
+        };
+      }
+
+      activeMutedSources = {
+        ...activeMutedSources,
+        [source]: muted,
+      };
+      publishCaptureState('recording', activeRecordingSessionId, recordingStartTime);
+      return {
+        success: true,
+        sessionId: activeRecordingSessionId,
+        mutedSources: { ...activeMutedSources },
+      };
     });
   }
 

@@ -25,7 +25,7 @@ Not inferable from the tree, and the highest-risk surface in the repo. Renaming 
 
 | Service in `src/main/` | Channels |
 |---|---|
-| `recorder-service.js` | `run-recording-preflight`, `start-recording`, `stop-recording`, `cancel-recording`, `get-recording-state`, `get-recording-recovery-state`, `recover-recording`, `defer-recording-recovery` |
+| `recorder-service.js` | `run-recording-preflight`, `start-recording`, `stop-recording`, `cancel-recording`, `set-recording-source-mute`, `get-recording-state`, `get-recording-recovery-state`, `recover-recording`, `defer-recording-recovery`, plus `recording-mute-state-changed` (event) |
 | `transcription-service.js` | `get-transcription-engine-status`, `setup-transcription-engine`, `cancel-transcription-engine-setup`, `validate-transcription-engine`, `remove-transcription-engine`, `diarize-transcript`, `retry-transcription`, `finalize-recording-transcription`, `cancel-pending-transcription`, `resume-pending-transcriptions`, `get-transcription-queue-state` |
 | `audio-import-service.js` | `select-import-audio`, `start-import-audio`, `cancel-import-audio`, `import-audio-progress` (event) |
 | `summary-service.js` | `generate-summary`, `cancel-summary-generation` |

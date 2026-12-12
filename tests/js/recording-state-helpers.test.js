@@ -7,7 +7,10 @@ const {
   canHydratedRendererStopRecording,
   normalizeCaptureMode,
   getCaptureModeSources,
+  normalizeMutedSources,
+  isAllActiveRecordingSourcesMuted,
   getRecordingSourceStatusText,
+  getSourceMuteButtonView,
   resolveRecordModeMenuKeyAction,
 } = require('../../src/renderer/recording-state-helpers');
 
@@ -116,6 +119,80 @@ test('getRecordingSourceStatusText names only the captured sources', () => {
   // A single-source recording must never advertise the source it never opened.
   assert.doesNotMatch(getRecordingSourceStatusText('desktop-only'), /mic/i);
   assert.doesNotMatch(getRecordingSourceStatusText('mic-only'), /desktop|system/i);
+
+  // Live mute states in dual- and single-source modes.
+  assert.equal(
+    getRecordingSourceStatusText('mic-and-desktop', { mic: true, desktop: false }),
+    'Recording desktop audio (mic muted)\u2026',
+  );
+  assert.equal(
+    getRecordingSourceStatusText('mic-and-desktop', { mic: false, desktop: true }),
+    'Recording mic (desktop muted)\u2026',
+  );
+  assert.equal(
+    getRecordingSourceStatusText('mic-and-desktop', { mic: true, desktop: true }),
+    'Recording muted (silence)\u2026',
+  );
+  assert.equal(
+    getRecordingSourceStatusText('mic-only', { mic: true, desktop: false }),
+    'Recording muted (silence)\u2026',
+  );
+  assert.equal(
+    getRecordingSourceStatusText('desktop-only', { mic: false, desktop: true }),
+    'Recording muted (silence)\u2026',
+  );
+  assert.equal(
+    getRecordingSourceStatusText('mic-and-desktop', { mic: true, desktop: false }, { desktopDegraded: true }),
+    'Recording muted (silence)\u2026',
+  );
+});
+
+test('normalizeMutedSources, isAllActiveRecordingSourcesMuted, and getSourceMuteButtonView cover mute states', () => {
+  assert.deepEqual(normalizeMutedSources(null), { mic: false, desktop: false });
+  assert.deepEqual(normalizeMutedSources({ mic: 1, desktop: 0 }), { mic: true, desktop: false });
+
+  assert.equal(isAllActiveRecordingSourcesMuted('mic-and-desktop', { mic: true, desktop: false }), false);
+  assert.equal(isAllActiveRecordingSourcesMuted('mic-and-desktop', { mic: true, desktop: true }), true);
+  assert.equal(isAllActiveRecordingSourcesMuted('mic-only', { mic: true, desktop: false }), true);
+  assert.equal(isAllActiveRecordingSourcesMuted('desktop-only', { mic: false, desktop: true }), true);
+  assert.equal(
+    isAllActiveRecordingSourcesMuted('mic-and-desktop', { mic: true, desktop: false }, { desktopDegraded: true }),
+    true,
+  );
+
+  assert.deepEqual(
+    getSourceMuteButtonView({ source: 'mic', muted: false, available: true, disabled: false }),
+    {
+      disabled: false,
+      pressed: false,
+      ariaLabel: 'Mute microphone',
+      title: 'Mute microphone',
+      canvasAriaLabel: 'Live microphone input level',
+      tone: 'active',
+    },
+  );
+  assert.deepEqual(
+    getSourceMuteButtonView({ source: 'mic', muted: true, available: true, disabled: false }),
+    {
+      disabled: false,
+      pressed: true,
+      ariaLabel: 'Unmute microphone',
+      title: 'Unmute microphone',
+      canvasAriaLabel: 'Microphone muted',
+      tone: 'muted',
+    },
+  );
+  assert.deepEqual(
+    getSourceMuteButtonView({ source: 'desktop', muted: true, available: false, disabled: false }),
+    {
+      disabled: true,
+      pressed: false,
+      ariaLabel: 'Desktop audio unavailable',
+      title: 'Desktop audio unavailable',
+      canvasAriaLabel: 'Desktop audio input unavailable',
+      tone: 'unavailable',
+    },
+  );
 });
 
 
@@ -256,6 +333,43 @@ test('getRecordingPresenceView shows recording, stopping, and cancelling pills',
   for (const state of ['starting', 'initializing', 'countdown', 'transcribing', 'idle']) {
     assert.equal(getRecordingPresenceView(state, '00:10').visible, false);
   }
+
+  assert.deepEqual(
+    getRecordingPresenceView('recording', '02:14', { mic: true, desktop: false }, 'mic-and-desktop'),
+    {
+      visible: true,
+      label: 'Recording · Mic muted',
+      timeText: '02:14',
+      modifier: 'recording',
+    },
+  );
+  assert.deepEqual(
+    getRecordingPresenceView('recording', '02:14', { mic: false, desktop: true }, 'mic-and-desktop'),
+    {
+      visible: true,
+      label: 'Recording · Desktop muted',
+      timeText: '02:14',
+      modifier: 'recording',
+    },
+  );
+  assert.deepEqual(
+    getRecordingPresenceView('recording', '02:14', { mic: true, desktop: true }, 'mic-and-desktop'),
+    {
+      visible: true,
+      label: 'Recording · Muted',
+      timeText: '02:14',
+      modifier: 'recording-muted',
+    },
+  );
+  assert.deepEqual(
+    getRecordingPresenceView('recording', '02:14', { mic: true, desktop: false }, 'mic-only'),
+    {
+      visible: true,
+      label: 'Recording · Muted',
+      timeText: '02:14',
+      modifier: 'recording-muted',
+    },
+  );
 });
 
 test('hydrated Stop & Transcribe only needs main recording session state', () => {

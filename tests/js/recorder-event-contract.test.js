@@ -232,3 +232,36 @@ test('Linux stdout chunks can fragment across levels, events, and outputPath res
   assert.equal(getRecorderResultAudioPath(second.messages[0].payload), '/home/me/recording.opus');
   assert.equal(second.remainder, '');
 });
+
+test('source_mute_changed stdout event parses as structured event without spamming progress', () => {
+  const line = JSON.stringify({
+    type: 'event',
+    event: 'source_mute_changed',
+    source: 'mic',
+    muted: true,
+    micMuted: true,
+    desktopMuted: false,
+    message: 'Microphone muted.',
+  });
+  const parsed = parseRecorderMessageLine(line);
+  assert.equal(parsed.kind, 'event');
+  const action = getRecorderEventAction(parsed.payload);
+  assert.equal(action.progressMessage, null);
+  assert.equal(action.initProgress, null);
+  assert.equal(action.warning, null);
+  assert.equal(action.recordingStartedMessage, null);
+  assert.deepEqual(action.muteState, {
+    source: 'mic',
+    muted: true,
+    micMuted: true,
+    desktopMuted: false,
+  });
+
+  // All three recorders implement exact-token mute dispatch and source_mute_changed emission.
+  for (const filePath of [WINDOWS_RECORDER, MACOS_RECORDER, LINUX_RECORDER]) {
+    const source = readUtf8(filePath);
+    assert.match(source, /def set_source_muted/);
+    assert.match(source, /source_mute_changed/);
+    assert.match(source, /parse_recorder_stdin_control/);
+  }
+});

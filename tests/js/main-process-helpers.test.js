@@ -1568,6 +1568,52 @@ test('getRecorderEventAction maps structured stop stages to progress messages', 
   }
 });
 
+test('getRecorderEventAction maps source_mute_changed without progress log spam', () => {
+  assert.deepEqual(
+    getRecorderEventAction({
+      event: 'source_mute_changed',
+      source: 'desktop',
+      muted: true,
+      micMuted: false,
+      desktopMuted: true,
+      message: 'Desktop audio muted.',
+    }),
+    {
+      initProgress: null,
+      warning: null,
+      recordingStartedMessage: null,
+      progressMessage: null,
+      muteState: {
+        source: 'desktop',
+        muted: true,
+        micMuted: false,
+        desktopMuted: true,
+      },
+    },
+  );
+  assert.deepEqual(
+    getRecorderEventAction({
+      event: 'source_mute_changed',
+      source: 'invalid',
+      muted: 0,
+      micMuted: 1,
+      desktopMuted: 0,
+    }),
+    {
+      initProgress: null,
+      warning: null,
+      recordingStartedMessage: null,
+      progressMessage: null,
+      muteState: {
+        source: null,
+        muted: false,
+        micMuted: true,
+        desktopMuted: false,
+      },
+    },
+  );
+});
+
 test('getRecordingStopTimeout uses a minimum timeout when recording has not started', () => {
   assert.equal(getRecordingStopTimeout(null, 5000), 30000);
 });

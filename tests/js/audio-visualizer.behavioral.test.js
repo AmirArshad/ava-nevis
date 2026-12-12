@@ -498,3 +498,41 @@ test('AudioVisualizer sleeps RAF during steady silence while preserving 5s heart
   h.stepFrame(1000 / 60);
   assert.equal(h.rafQueue.size, 1, 'stays running while speech bars are visible');
 });
+
+test('AudioVisualizer.setSourceMuted flattens only the muted track while keeping the other track live', () => {
+  const h = createVisualizerHarness();
+  h.visualizer.start('mic-and-desktop');
+
+  for (let i = 0; i < 4; i += 1) {
+    h.visualizer.updateLevels({ mic: 0.35, desktop: 0.25 });
+    h.stepFrame(80);
+  }
+  assert.ok(h.visualizer._tracks.mic.sampleCount > 0);
+  assert.ok(h.visualizer._tracks.desktop.sampleCount > 0);
+
+  // Mute mic only: mic clears to quiet centerline; desktop keeps live bars.
+  h.micCanvas._ctx.ops.length = 0;
+  h.desktopCanvas._ctx.ops.length = 0;
+  h.visualizer.setSourceMuted('mic', true);
+  assert.equal(h.visualizer._tracks.mic.muted, true);
+  assert.equal(h.visualizer._tracks.desktop.muted, false);
+  assert.equal(h.visualizer._tracks.mic.sampleCount, 0);
+  assert.ok(h.visualizer._tracks.desktop.sampleCount > 0);
+  assert.equal(h.micCanvas._ctx.ops.filter((op) => op[0] === 'fill').length, 0);
+  assert.equal(h.micCanvas._ctx.ops.filter((op) => op[0] === 'stroke').length, 1);
+  assert.ok(h.desktopCanvas._ctx.ops.filter((op) => op[0] === 'fill').length > 0);
+
+  // Unmute mic: resumes live scrolling bars on subsequent level packets.
+  h.visualizer.setSourceMuted('mic', false);
+  h.visualizer.updateLevels({ mic: 0.4, desktop: 0.2 });
+  h.stepFrame(80);
+  assert.equal(h.visualizer._tracks.mic.muted, false);
+  assert.ok(h.visualizer._tracks.mic.sampleCount > 0);
+
+  // New start() always resets muted flags.
+  h.visualizer.setSourceMuted('desktop', true);
+  assert.equal(h.visualizer._tracks.desktop.muted, true);
+  h.visualizer.start('mic-and-desktop');
+  assert.equal(h.visualizer._tracks.mic.muted, false);
+  assert.equal(h.visualizer._tracks.desktop.muted, false);
+});

@@ -368,6 +368,24 @@ function getRecorderEventAction(eventPayload = {}) {
         progressMessage: eventMessage || 'Recording saved.',
       };
 
+    case 'source_mute_changed': {
+      const source = eventPayload.source === 'mic' || eventPayload.source === 'desktop'
+        ? eventPayload.source
+        : null;
+      return {
+        initProgress: null,
+        warning: null,
+        recordingStartedMessage: null,
+        progressMessage: null,
+        muteState: {
+          source,
+          muted: Boolean(eventPayload.muted),
+          micMuted: Boolean(eventPayload.micMuted),
+          desktopMuted: Boolean(eventPayload.desktopMuted),
+        },
+      };
+    }
+
     default:
       return {
         initProgress: null,

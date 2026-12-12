@@ -409,7 +409,7 @@ test('activateTab synchronizes active navigation styling and accessibility state
   assert.equal(stoppedMicPreflight, 3);
 });
 
-test('Record UI hides unavailable split cap during active recording, uses Desktop track naming, and ships no fake mute buttons', () => {
+test('Record UI hides unavailable split cap during active recording, uses Desktop track naming, and wires live source mute buttons', () => {
   const html = readUtf8(path.join(ROOT, 'src', 'renderer', 'index.html'));
   const css = readUtf8(path.join(ROOT, 'src', 'renderer', 'styles.css'));
 
@@ -423,16 +423,21 @@ test('Record UI hides unavailable split cap during active recording, uses Deskto
     /\.record-split-control\s+#record-btn:is\(\.recording,\s*\.processing\)\s*\{\s*border-radius:\s*var\(--r-xs\);/,
   );
 
-  // Visualizer uses Desktop naming and prepared track geometry without any mute buttons yet.
+  // Visualizer uses Desktop naming and 88px track-label column with live mute toggle buttons (H-17).
   const visMatch = html.match(/id="audio-visualizer"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/);
   assert.ok(visMatch, 'expected #audio-visualizer block in index.html');
+  assert.match(visMatch[0], /<span>Mic<\/span>/);
   assert.match(visMatch[0], /<span>Desktop<\/span>/);
   assert.match(visMatch[0], /aria-label="Live desktop audio input level"/);
   assert.doesNotMatch(visMatch[0], /<span>System<\/span>/);
-  assert.doesNotMatch(visMatch[0], /<button\b/i);
-  assert.doesNotMatch(visMatch[0], /aria-pressed=/i);
-  assert.doesNotMatch(visMatch[0], /mute/i);
+  assert.match(visMatch[0], /<button[^>]*id="mic-mute-btn"[^>]*aria-pressed="false"/);
+  assert.match(visMatch[0], /<button[^>]*id="desktop-mute-btn"[^>]*aria-pressed="false"/);
+  assert.match(visMatch[0], /class="icon-unmuted"/);
+  assert.match(visMatch[0], /class="icon-muted"\s+hidden/);
   assert.match(css, /--track-label-width:\s*88px;/);
+  assert.match(css, /#audio-visualizer\s+\.track-mute-btn\.is-muted/);
+  assert.match(css, /#recording-presence\.is-all-muted/);
+  assert.match(css, /\.status-indicator\.muted/);
 });
 
 test('Settings navigation disables explicit smooth scrolling for reduced motion', () => {
@@ -664,6 +669,8 @@ const extractBalancedSource = (appSource, startMarker) => {
 const {
   canHydratedRendererStopRecording: realCanHydratedRendererStopRecording,
   normalizeCaptureMode: realNormalizeCaptureMode,
+  normalizeMutedSources: realNormalizeMutedSources,
+  isAllActiveRecordingSourcesMuted: realIsAllActiveRecordingSourcesMuted,
   getRecordingSourceStatusText: realGetRecordingSourceStatusText,
 } = require('../../src/renderer/recording-state-helpers');
 const {
@@ -686,6 +693,8 @@ function createHydrationCompositionContext({ mainProbe, recoveryProbe } = {}) {
     activeRecordingSessionId: null,
     recordingStartTime: null,
     activeCaptureMode: 'mic-and-desktop',
+    activeRecordingMutedSources: { mic: false, desktop: false },
+    activeDesktopDegraded: false,
     frozenPresenceElapsedText: null,
     lastStopProgressMessage: '',
     countdownValue: 0,
@@ -720,7 +729,10 @@ function createHydrationCompositionContext({ mainProbe, recoveryProbe } = {}) {
     formatElapsedDuration: () => '00:00',
     canHydratedRendererStopRecording: realCanHydratedRendererStopRecording,
     normalizeCaptureMode: realNormalizeCaptureMode,
+    normalizeMutedSources: realNormalizeMutedSources,
+    isAllActiveRecordingSourcesMuted: realIsAllActiveRecordingSourcesMuted,
     getRecordingSourceStatusText: realGetRecordingSourceStatusText,
+    syncSourceMuteControlsUI: () => {},
     getIdleStatusPillText: realGetIdleStatusPillText,
     getRecordButtonLabel: realGetRecordButtonLabel,
     getRecordButtonAction,

@@ -35,6 +35,27 @@ function buildReminderCopy(elapsedMs) {
   };
 }
 
+function resolveTrayMuteSummary(captureState) {
+  const mutedSources = captureState?.mutedSources;
+  if (!mutedSources || typeof mutedSources !== 'object') {
+    return null;
+  }
+  const mode = captureState?.captureMode || 'mic-and-desktop';
+  const includeMic = mode !== 'desktop-only';
+  const includeDesktop = mode !== 'mic-only' && !captureState?.desktopDegraded;
+  const micMuted = includeMic && Boolean(mutedSources.mic);
+  const desktopMuted = includeDesktop && Boolean(mutedSources.desktop);
+
+  if (!micMuted && !desktopMuted) {
+    return null;
+  }
+  const allMuted = (!includeMic || micMuted) && (!includeDesktop || desktopMuted);
+  if (allMuted) {
+    return 'Muted';
+  }
+  return micMuted ? 'Mic muted' : 'Desktop muted';
+}
+
 function buildTrayView(captureState, now = Date.now()) {
   const state = captureState?.state || 'idle';
   const startedAt = Number.isFinite(captureState?.startedAt) ? captureState.startedAt : null;
@@ -50,10 +71,15 @@ function buildTrayView(captureState, now = Date.now()) {
 
   if (state === 'recording' && startedAt != null) {
     const elapsed = formatTrayElapsed(Math.max(0, now - startedAt));
+    const muteSummary = resolveTrayMuteSummary(captureState);
     return {
       title: 'REC',
-      tooltip: `AvaNevis - Recording (${elapsed})`,
-      statusLabel: `REC  Recording - ${elapsed}`,
+      tooltip: muteSummary
+        ? `AvaNevis - Recording (${muteSummary}, ${elapsed})`
+        : `AvaNevis - Recording (${elapsed})`,
+      statusLabel: muteSummary
+        ? `REC  Recording (${muteSummary}) - ${elapsed}`
+        : `REC  Recording - ${elapsed}`,
       trayImage: 'recording',
     };
   }
@@ -289,7 +315,14 @@ function createRecordingPresenceService(deps) {
     || resolveResourcePath(deps, 'recording-overlay.png');
 
   let tray = null;
-  let captureState = { state: 'idle', sessionId: null, startedAt: null };
+  let captureState = {
+    state: 'idle',
+    sessionId: null,
+    startedAt: null,
+    captureMode: 'mic-and-desktop',
+    mutedSources: { mic: false, desktop: false },
+    desktopDegraded: false,
+  };
   let reminderTimer = null;
   let elapsedRefreshTimer = null;
   const retainedNotifications = new Set();
@@ -563,15 +596,34 @@ function createRecordingPresenceService(deps) {
   }
 
   function updateCaptureState(nextState) {
+    const previous = captureState;
+    const nextMuted = nextState?.mutedSources && typeof nextState.mutedSources === 'object'
+      ? {
+        mic: Boolean(nextState.mutedSources.mic),
+        desktop: Boolean(nextState.mutedSources.desktop),
+      }
+      : { mic: false, desktop: false };
     captureState = {
       state: nextState?.state || 'idle',
       sessionId: Number.isInteger(nextState?.sessionId) ? nextState.sessionId : null,
       startedAt: Number.isFinite(nextState?.startedAt) ? nextState.startedAt : null,
+      captureMode: typeof nextState?.captureMode === 'string'
+        ? nextState.captureMode
+        : 'mic-and-desktop',
+      mutedSources: nextMuted,
+      desktopDegraded: Boolean(nextState?.desktopDegraded),
     };
 
+    const sameActiveSession = previous.state === 'recording'
+      && captureState.state === 'recording'
+      && previous.sessionId === captureState.sessionId
+      && previous.startedAt === captureState.startedAt;
+
     if (captureState.state === 'recording') {
-      scheduleReminder();
-      startElapsedRefresh();
+      if (!sameActiveSession) {
+        scheduleReminder();
+        startElapsedRefresh();
+      }
     } else {
       clearReminderTimer();
       clearElapsedRefreshTimer();
@@ -625,7 +677,14 @@ function createRecordingPresenceService(deps) {
     clearElapsedRefreshTimer();
     applyOverlay(false);
     applyDockBadge('');
-    captureState = { state: 'idle', sessionId: null, startedAt: null };
+    captureState = {
+      state: 'idle',
+      sessionId: null,
+      startedAt: null,
+      captureMode: 'mic-and-desktop',
+      mutedSources: { mic: false, desktop: false },
+      desktopDegraded: false,
+    };
     retainedNotifications.clear();
     if (tray) {
       try {

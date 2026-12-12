@@ -10,7 +10,10 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const {
   normalizeCaptureMode,
   getCaptureModeSources,
+  normalizeMutedSources,
+  isAllActiveRecordingSourcesMuted,
   getRecordingSourceStatusText,
+  getSourceMuteButtonView,
   resolveRecordModeMenuKeyAction,
   getRecordButtonAction,
   getRecordingPresenceView,
@@ -214,6 +217,12 @@ const recordModeMenu = document.getElementById('record-mode-menu');
  */
 let activeCaptureMode = 'mic-and-desktop';
 const discardRecordingBtn = document.getElementById('discard-recording-btn');
+const micMuteBtn = document.getElementById('mic-mute-btn');
+const desktopMuteBtn = document.getElementById('desktop-mute-btn');
+const micVisualizerTrackEl = document.getElementById('mic-visualizer-track');
+const desktopVisualizerTrackEl = document.getElementById('desktop-visualizer-track');
+const micWaveformCanvas = document.getElementById('mic-waveform');
+const desktopWaveformCanvas = document.getElementById('desktop-waveform');
 const statusIndicator = document.getElementById('status-indicator');
 const statusText = document.getElementById('status-text');
 const timer = document.getElementById('timer');
@@ -259,6 +268,16 @@ let activityRenameOriginal = '';
 let countdownValue = 3;
 let recordingStartTime = null;
 let activeRecordingSessionId = null;
+let activeRecordingMutedSources = { mic: false, desktop: false };
+let activeDesktopDegraded = false;
+const muteToggleInFlight = { mic: false, desktop: false };
+const LATE_DESKTOP_FAILURE_WARNING_CODES = new Set([
+  'DESKTOP_RECORDING_FAILED',
+  'DESKTOP_MONITOR_VANISHED',
+  'DESKTOP_SPOOL_FAILED',
+  'DESKTOP_AUDIO_FAILED',
+  'DESKTOP_AUDIO_RESOURCE_EXHAUSTED',
+]);
 /** Capture-time engine/language/model. Stop and finalize use this, not live Settings. */
 let activeRecordingTranscriptionSelection = null;
 let transcriptionEnginePreferences = {
@@ -4066,6 +4085,18 @@ function setupEventListeners() {
     persistTranscriptionEnginePreferences({ transcriptionLanguage: languageSelect.value });
   });
 
+  if (micMuteBtn) {
+    micMuteBtn.addEventListener('click', () => {
+      void toggleRecordingSourceMute('mic');
+    });
+  }
+
+  if (desktopMuteBtn) {
+    desktopMuteBtn.addEventListener('click', () => {
+      void toggleRecordingSourceMute('desktop');
+    });
+  }
+
   // Listen for progress updates
   registerCleanup(window.electronAPI.onRecordingProgress((data) => {
     const message = typeof data === 'string' ? data : data && data.message;
@@ -4094,12 +4125,18 @@ function setupEventListeners() {
       rendererQuitCommitted = false;
       updateButtonUI();
       updateControlsState();
+      if (typeof syncSourceMuteControlsUI === 'function') {
+        syncSourceMuteControlsUI();
+      }
       return;
     }
     rendererQuitCommitted = true;
     if (closeSummaryLanguageConfirmation) closeSummaryLanguageConfirmation(null);
       updateButtonUI();
       updateControlsState();
+      if (typeof syncSourceMuteControlsUI === 'function') {
+        syncSourceMuteControlsUI();
+      }
       const message = typeof payload === 'string' ? payload : payload && payload.message;
       if (!message) {
         return;
@@ -4219,6 +4256,20 @@ function setupEventListeners() {
     }
   }));
 
+  if (typeof window.electronAPI.onRecordingMuteStateChanged === 'function') {
+    registerCleanup(window.electronAPI.onRecordingMuteStateChanged((payload) => {
+      if (payload?.sessionId != null && activeRecordingSessionId != null && payload.sessionId !== activeRecordingSessionId) {
+        return;
+      }
+      if (recordingState !== 'recording' && recordingState !== 'countdown') {
+        return;
+      }
+      applyAuthoritativeMuteState(payload?.mutedSources, {
+        ...(typeof payload?.desktopDegraded === 'boolean' ? { desktopDegraded: payload.desktopDegraded } : {}),
+      });
+    }));
+  }
+
   // FIX 3 & 4: Listen for recording warnings (heartbeat lost)
   registerCleanup(window.electronAPI.onRecordingWarning((warning) => {
     if (warning?.sessionId != null && activeRecordingSessionId != null && warning.sessionId !== activeRecordingSessionId) {
@@ -4230,6 +4281,16 @@ function setupEventListeners() {
 
     if (warning.help) {
       addLog(warning.help, 'warning');
+    }
+
+    if (
+      warning?.code
+      && LATE_DESKTOP_FAILURE_WARNING_CODES.has(warning.code)
+      && (recordingState === 'recording' || recordingState === 'countdown')
+    ) {
+      activeDesktopDegraded = true;
+      activeRecordingMutedSources = { ...activeRecordingMutedSources, desktop: false };
+      syncSourceMuteControlsUI();
     }
 
     if (warning.type === 'heartbeat_lost') {
@@ -4311,6 +4372,175 @@ function cancelActiveCountdown() {
   }
 }
 
+function resetActiveRecordingMuteState() {
+  activeRecordingMutedSources = { mic: false, desktop: false };
+  activeDesktopDegraded = false;
+  muteToggleInFlight.mic = false;
+  muteToggleInFlight.desktop = false;
+}
+
+function applySourceMuteButtonView(button, trackEl, canvasEl, view) {
+  if (button) {
+    button.disabled = view.disabled;
+    button.setAttribute('aria-pressed', String(view.pressed));
+    button.setAttribute('aria-label', view.ariaLabel);
+    button.title = view.title;
+    if (button.classList && typeof button.classList.toggle === 'function') {
+      button.classList.toggle('is-muted', view.pressed);
+    }
+    const unmutedIcon = typeof button.querySelector === 'function'
+      ? button.querySelector('.icon-unmuted')
+      : null;
+    const mutedIcon = typeof button.querySelector === 'function'
+      ? button.querySelector('.icon-muted')
+      : null;
+    if (unmutedIcon) {
+      unmutedIcon.hidden = view.pressed;
+    }
+    if (mutedIcon) {
+      mutedIcon.hidden = !view.pressed;
+    }
+  }
+  if (trackEl && trackEl.classList && typeof trackEl.classList.toggle === 'function') {
+    trackEl.classList.toggle('is-muted', view.pressed);
+  }
+  if (canvasEl && typeof canvasEl.setAttribute === 'function') {
+    canvasEl.setAttribute('aria-label', view.canvasAriaLabel);
+  }
+}
+
+function syncSourceMuteControlsUI() {
+  const { includeMic, includeDesktop } = getCaptureModeSources(activeCaptureMode);
+  const canToggle = recordingState === 'recording'
+    && Number.isInteger(activeRecordingSessionId)
+    && !rendererQuitCommitted;
+
+  const micAvailable = includeMic;
+  const desktopAvailable = includeDesktop && !activeDesktopDegraded;
+
+  const micView = getSourceMuteButtonView({
+    source: 'mic',
+    muted: activeRecordingMutedSources.mic,
+    available: micAvailable,
+    disabled: !canToggle || muteToggleInFlight.mic,
+  });
+  const desktopView = getSourceMuteButtonView({
+    source: 'desktop',
+    muted: activeRecordingMutedSources.desktop,
+    available: desktopAvailable,
+    disabled: !canToggle || muteToggleInFlight.desktop,
+  });
+
+  applySourceMuteButtonView(micMuteBtn, micVisualizerTrackEl, micWaveformCanvas, micView);
+  applySourceMuteButtonView(desktopMuteBtn, desktopVisualizerTrackEl, desktopWaveformCanvas, desktopView);
+
+  if (audioVisualizer && typeof audioVisualizer.setSourceMuted === 'function' && recordingState === 'recording') {
+    audioVisualizer.setSourceMuted('mic', micView.pressed);
+    audioVisualizer.setSourceMuted('desktop', desktopView.pressed);
+  }
+
+  if (recordingState === 'recording') {
+    if (statusText) {
+      statusText.textContent = getRecordingSourceStatusText(
+        activeCaptureMode,
+        activeRecordingMutedSources,
+        { desktopDegraded: activeDesktopDegraded },
+      );
+    }
+    if (statusIndicator && statusIndicator.classList) {
+      const allMuted = isAllActiveRecordingSourcesMuted(
+        activeCaptureMode,
+        activeRecordingMutedSources,
+        { desktopDegraded: activeDesktopDegraded },
+      );
+      if (allMuted) {
+        statusIndicator.classList.add('muted');
+      } else {
+        statusIndicator.classList.remove('muted');
+      }
+    }
+  }
+
+  updateRecordingPresenceUI();
+}
+
+function applyAuthoritativeMuteState(mutedSources, { desktopDegraded } = {}) {
+  const normalized = normalizeMutedSources(mutedSources);
+  if (typeof desktopDegraded === 'boolean') {
+    activeDesktopDegraded = desktopDegraded;
+  }
+  activeRecordingMutedSources = {
+    mic: normalized.mic,
+    desktop: activeDesktopDegraded ? false : normalized.desktop,
+  };
+  syncSourceMuteControlsUI();
+}
+
+async function toggleRecordingSourceMute(source) {
+  if (source !== 'mic' && source !== 'desktop') {
+    return;
+  }
+  if (
+    recordingState !== 'recording'
+    || !Number.isInteger(activeRecordingSessionId)
+    || rendererQuitCommitted
+    || muteToggleInFlight[source]
+    || typeof window.electronAPI?.setRecordingSourceMute !== 'function'
+  ) {
+    return;
+  }
+
+  const { includeMic, includeDesktop } = getCaptureModeSources(activeCaptureMode);
+  const available = source === 'mic' ? includeMic : (includeDesktop && !activeDesktopDegraded);
+  if (!available) {
+    return;
+  }
+
+  const sessionId = activeRecordingSessionId;
+  const nextMuted = !activeRecordingMutedSources[source];
+  muteToggleInFlight[source] = true;
+  syncSourceMuteControlsUI();
+
+  try {
+    const result = await window.electronAPI.setRecordingSourceMute({
+      sessionId,
+      source,
+      muted: nextMuted,
+    });
+    if (activeRecordingSessionId !== sessionId || recordingState !== 'recording') {
+      return;
+    }
+    if (result && result.success) {
+      applyAuthoritativeMuteState(
+        result.mutedSources || { ...activeRecordingMutedSources, [source]: nextMuted },
+      );
+      return;
+    }
+
+    if (result?.code === 'RECORDING_SOURCE_UNAVAILABLE' && source === 'desktop') {
+      activeDesktopDegraded = true;
+      activeRecordingMutedSources = { ...activeRecordingMutedSources, desktop: false };
+    }
+    const label = source === 'mic' ? 'microphone' : 'desktop audio';
+    addLog(
+      `Could not update ${label} mute: ${result?.message || 'request rejected'}`,
+      'warning',
+    );
+  } catch (error) {
+    if (activeRecordingSessionId !== sessionId || recordingState !== 'recording') {
+      return;
+    }
+    const label = source === 'mic' ? 'microphone' : 'desktop audio';
+    addLog(
+      `Could not update ${label} mute: ${error?.message || error}`,
+      'warning',
+    );
+  } finally {
+    muteToggleInFlight[source] = false;
+    syncSourceMuteControlsUI();
+  }
+}
+
 function setRecordingState(state) {
   const previousState = recordingState;
   if (state === 'idle') {
@@ -4318,6 +4548,7 @@ function setRecordingState(state) {
     activeRecordingSessionId = null;
     recordingStartTime = null;
     frozenPresenceElapsedText = null;
+    resetActiveRecordingMuteState();
     stopTimer();
     if (timer) {
       timer.textContent = '00:00';
@@ -4327,7 +4558,7 @@ function setRecordingState(state) {
   recordingState = state;
   updateButtonUI();
   updateControlsState();
-  updateRecordingPresenceUI();
+  syncSourceMuteControlsUI();
   if (typeof renderUpdateUi === 'function') {
     renderUpdateUi();
   }
@@ -4358,11 +4589,20 @@ function updateRecordingPresenceUI(elapsedTextOverride = null) {
     }
   }
 
-  const view = getRecordingPresenceView(recordingState, elapsedText);
+  const view = getRecordingPresenceView(
+    recordingState,
+    elapsedText,
+    activeRecordingMutedSources,
+    activeCaptureMode,
+    { desktopDegraded: activeDesktopDegraded },
+  );
   recordingPresenceEl.hidden = !view.visible;
-  recordingPresenceEl.classList.remove('recording', 'stopping', 'cancelling');
+  recordingPresenceEl.classList.remove('recording', 'recording-muted', 'is-all-muted', 'stopping', 'cancelling');
   if (view.modifier) {
     recordingPresenceEl.classList.add(view.modifier);
+  }
+  if (view.modifier === 'recording-muted') {
+    recordingPresenceEl.classList.add('is-all-muted');
   }
   if (recordingPresenceLabel) {
     recordingPresenceLabel.textContent = view.label;
@@ -4693,6 +4933,7 @@ function updateButtonUI() {
       icon.textContent = '⏳';
       text.textContent = getRecordButtonLabel('initializing') || 'Initializing...';
       statusIndicator.classList.remove('recording');
+      statusIndicator.classList.remove('muted');
       statusText.textContent = 'Initializing...';
       break;
 
@@ -4702,6 +4943,7 @@ function updateButtonUI() {
       icon.textContent = '⏳';
       text.textContent = getRecordButtonLabel('starting') || 'Starting...';
       statusIndicator.classList.remove('recording');
+      statusIndicator.classList.remove('muted');
       statusText.textContent = 'Running checks...';
       break;
 
@@ -4711,18 +4953,36 @@ function updateButtonUI() {
       icon.textContent = '▶';
       text.textContent = getRecordButtonLabel('idle');
       statusIndicator.classList.remove('recording');
+      statusIndicator.classList.remove('muted');
       statusText.textContent = getIdleStatusPillText(transcriptionQueueState);
       break;
 
-    case 'recording':
+    case 'recording': {
       button.classList.add('recording');
       button.disabled = false;
       icon.textContent = '■';
       text.textContent = getRecordButtonLabel('recording');
       statusIndicator.classList.add('recording');
-      statusText.textContent = getRecordingSourceStatusText(activeCaptureMode);
+      const mutedSources = typeof activeRecordingMutedSources === 'object' && activeRecordingMutedSources
+        ? activeRecordingMutedSources
+        : { mic: false, desktop: false };
+      const desktopDegraded = typeof activeDesktopDegraded === 'boolean' ? activeDesktopDegraded : false;
+      const allMuted = typeof isAllActiveRecordingSourcesMuted === 'function'
+        ? isAllActiveRecordingSourcesMuted(activeCaptureMode, mutedSources, { desktopDegraded })
+        : false;
+      if (allMuted) {
+        statusIndicator.classList.add('muted');
+      } else {
+        statusIndicator.classList.remove('muted');
+      }
+      statusText.textContent = getRecordingSourceStatusText(
+        activeCaptureMode,
+        mutedSources,
+        { desktopDegraded },
+      );
       lastStopProgressMessage = '';
       break;
+    }
 
     case 'stopping':
       button.classList.add('processing');
@@ -4730,6 +4990,7 @@ function updateButtonUI() {
       icon.textContent = '⏳';
       text.textContent = getRecordButtonLabel('stopping', lastStopProgressMessage);
       statusIndicator.classList.remove('recording');
+      statusIndicator.classList.remove('muted');
       statusText.textContent = lastStopProgressMessage || 'Saving recording…';
       break;
 
@@ -4739,6 +5000,7 @@ function updateButtonUI() {
       icon.textContent = '⏳';
       text.textContent = 'Cancelling...';
       statusIndicator.classList.remove('recording');
+      statusIndicator.classList.remove('muted');
       statusText.textContent = 'Cancelling recording…';
       break;
 
@@ -4748,6 +5010,7 @@ function updateButtonUI() {
       icon.textContent = '⏳';
       text.textContent = `Starting in ${countdownValue}...`;
       statusIndicator.classList.remove('recording');
+      statusIndicator.classList.remove('muted');
       statusText.textContent = 'Preparing...';
       break;
 
@@ -4758,6 +5021,7 @@ function updateButtonUI() {
       icon.textContent = '▶';
       text.textContent = getRecordButtonLabel('idle');
       statusIndicator.classList.remove('recording');
+      statusIndicator.classList.remove('muted');
       statusText.textContent = getIdleStatusPillText(transcriptionQueueState);
       break;
   }
@@ -4955,6 +5219,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       }
 
       // Start countdown in parallel with backend initialization
+      resetActiveRecordingMuteState();
       setRecordingState('countdown');
 
       const { promise: countdownPromise, cancel: cancelCountdown } = startCountdown();
@@ -5091,11 +5356,16 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       }
 
       recordingStartTime = Number(recordingResult.startedAt) || Date.now();
+      if (recordingResult?.desktopDegraded) {
+        activeDesktopDegraded = true;
+        activeRecordingMutedSources = { ...activeRecordingMutedSources, desktop: false };
+      }
       setRecordingState('recording');
 
       // Update UI
       startTimer();
       audioVisualizer.start(captureMode);
+      syncSourceMuteControlsUI();
 
       // Clear previous session meeting pointer; Activity shows queue rows.
       currentRecordingMeeting = null;
@@ -6848,10 +7118,17 @@ async function hydrateRecordingStateFromMain() {
     // Main owns the authoritative capture mode; without it a hydrated renderer
     // would show a dead meter and "mic + system audio" for a single-source run.
     activeCaptureMode = normalizeCaptureMode(mainState.captureMode);
+    if (typeof normalizeMutedSources === 'function') {
+      activeRecordingMutedSources = normalizeMutedSources(mainState.mutedSources);
+    }
+    activeDesktopDegraded = Boolean(mainState.desktopDegraded);
     setRecordingState('recording');
     startTimer();
     if (audioVisualizer) {
       audioVisualizer.start(activeCaptureMode);
+    }
+    if (typeof syncSourceMuteControlsUI === 'function') {
+      syncSourceMuteControlsUI();
     }
     addLog('Resumed an in-progress recording after window reload.');
     return true;
@@ -6909,10 +7186,17 @@ function startRecordingPresencePoll() {
       recordingStartTime = Number(mainState.startedAt) || Date.now();
       frozenPresenceElapsedText = null;
       activeCaptureMode = normalizeCaptureMode(mainState.captureMode);
+      if (typeof normalizeMutedSources === 'function') {
+        activeRecordingMutedSources = normalizeMutedSources(mainState.mutedSources);
+      }
+      activeDesktopDegraded = Boolean(mainState.desktopDegraded);
       setRecordingState('recording');
       startTimer();
       if (audioVisualizer) {
         audioVisualizer.start(activeCaptureMode);
+      }
+      if (typeof syncSourceMuteControlsUI === 'function') {
+        syncSourceMuteControlsUI();
       }
       addLog('Recording became active after window reload.');
       return;

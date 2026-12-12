@@ -227,6 +227,113 @@ test('buildTrayView returns idle, starting, recording, and stopping labels', () 
   });
 });
 
+test('buildTrayView reflects active source mute state during recording', () => {
+  assert.deepEqual(
+    buildTrayView({
+      state: 'recording',
+      startedAt: 1_000,
+      captureMode: 'mic-and-desktop',
+      mutedSources: { mic: true, desktop: false },
+    }, 135_000),
+    {
+      title: 'REC',
+      tooltip: 'AvaNevis - Recording (Mic muted, 2:14)',
+      statusLabel: 'REC  Recording (Mic muted) - 2:14',
+      trayImage: 'recording',
+    },
+  );
+
+  assert.deepEqual(
+    buildTrayView({
+      state: 'recording',
+      startedAt: 1_000,
+      captureMode: 'mic-and-desktop',
+      mutedSources: { mic: false, desktop: true },
+    }, 135_000),
+    {
+      title: 'REC',
+      tooltip: 'AvaNevis - Recording (Desktop muted, 2:14)',
+      statusLabel: 'REC  Recording (Desktop muted) - 2:14',
+      trayImage: 'recording',
+    },
+  );
+
+  assert.deepEqual(
+    buildTrayView({
+      state: 'recording',
+      startedAt: 1_000,
+      captureMode: 'mic-and-desktop',
+      mutedSources: { mic: true, desktop: true },
+    }, 135_000),
+    {
+      title: 'REC',
+      tooltip: 'AvaNevis - Recording (Muted, 2:14)',
+      statusLabel: 'REC  Recording (Muted) - 2:14',
+      trayImage: 'recording',
+    },
+  );
+
+  assert.deepEqual(
+    buildTrayView({
+      state: 'recording',
+      startedAt: 1_000,
+      captureMode: 'mic-only',
+      mutedSources: { mic: true, desktop: false },
+    }, 135_000),
+    {
+      title: 'REC',
+      tooltip: 'AvaNevis - Recording (Muted, 2:14)',
+      statusLabel: 'REC  Recording (Muted) - 2:14',
+      trayImage: 'recording',
+    },
+  );
+
+  // Degraded desktop in mic-and-desktop means muting mic mutes all active sources.
+  assert.deepEqual(
+    buildTrayView({
+      state: 'recording',
+      startedAt: 1_000,
+      captureMode: 'mic-and-desktop',
+      mutedSources: { mic: true, desktop: false },
+      desktopDegraded: true,
+    }, 135_000),
+    {
+      title: 'REC',
+      tooltip: 'AvaNevis - Recording (Muted, 2:14)',
+      statusLabel: 'REC  Recording (Muted) - 2:14',
+      trayImage: 'recording',
+    },
+  );
+});
+
+test('mute updates during an active recording refresh tray tooltip without resetting reminders', () => {
+  const harness = createDeps({ now: () => 135_000 });
+  const service = createRecordingPresenceService(harness.deps);
+  service.createTray();
+
+  service.updateCaptureState({
+    state: 'recording',
+    sessionId: 5,
+    startedAt: 1_000,
+    captureMode: 'mic-and-desktop',
+    mutedSources: { mic: false, desktop: false },
+  });
+  assert.equal(harness.timers.length, 1);
+  assert.equal(harness.intervals.length, 1);
+  assert.equal(harness.getTrayTooltip(), 'AvaNevis - Recording (2:14)');
+
+  service.updateCaptureState({
+    state: 'recording',
+    sessionId: 5,
+    startedAt: 1_000,
+    captureMode: 'mic-and-desktop',
+    mutedSources: { mic: true, desktop: false },
+  });
+  assert.equal(harness.timers.length, 1, 'same-session mute toggle must not reschedule reminder timer');
+  assert.equal(harness.intervals.length, 1, 'same-session mute toggle must not recreate elapsed interval');
+  assert.equal(harness.getTrayTooltip(), 'AvaNevis - Recording (Mic muted, 2:14)');
+});
+
 test('recording state schedules one reminder and clears it on stopping', () => {
   const harness = createDeps({
     now: () => 1_000,

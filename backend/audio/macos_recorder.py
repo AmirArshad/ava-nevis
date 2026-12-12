@@ -31,6 +31,7 @@ from .track_spool import TrackSpool
 from .streaming_post_processor import FinalizationError, finalize_capture
 from .capture_alignment import compute_capture_alignment_frames
 from .capture_mode import DESKTOP_ONLY_NO_AUDIO_MESSAGE, resolve_capture_mode
+from .mute_gate import RecorderMuteController
 from .macos_desktop_diagnostics import (
     build_desktop_diagnostics,
     format_desktop_diagnostics_summary,
@@ -200,6 +201,12 @@ class MacOSAudioRecorder:
         self.mic_level = 0.0
         self.desktop_level = 0.0
         self.level_lock = threading.Lock()
+        self._mute_controller = RecorderMuteController(
+            include_mic=self.include_mic,
+            include_desktop=self.include_desktop,
+            mic_sample_rate=self.sample_rate,
+            desktop_sample_rate=self.sample_rate,
+        )
 
         # Error tracking for async thread errors
         self._error_event = threading.Event()
@@ -282,6 +289,7 @@ class MacOSAudioRecorder:
         # Late desktop failures degrade to mic-only; mic failures remain hard errors.
         self._desktop_runtime_failure = None
         self._desktop_runtime_warning_sent = False
+        self._get_mute_controller().reset()
 
         print(f"Initialized macOS audio recorder", file=sys.stderr)
         print(f"  Mic device: {mic_device_id}", file=sys.stderr)
@@ -350,6 +358,7 @@ class MacOSAudioRecorder:
             self._last_error = None
         self._desktop_runtime_failure = None
         self._desktop_runtime_warning_sent = False
+        self._get_mute_controller().reset()
 
         self._mic_started_event.clear()
         self._desktop_started_event.clear()
@@ -495,11 +504,50 @@ class MacOSAudioRecorder:
 
         self._release_and_discard_startup_capture()
 
+    def _get_mute_controller(self) -> RecorderMuteController:
+        controller = getattr(self, "_mute_controller", None)
+        if controller is None:
+            rate = int(getattr(self, "sample_rate", 48000) or 48000)
+            controller = RecorderMuteController(
+                include_mic=bool(getattr(self, "include_mic", True)),
+                include_desktop=bool(getattr(self, "include_desktop", True)),
+                mic_sample_rate=rate,
+                desktop_sample_rate=rate,
+            )
+            self._mute_controller = controller
+        return controller
+
+    def set_source_muted(self, source: str, muted: bool) -> bool:
+        """Toggle live mute for an active capture source without closing OS streams."""
+        if source == "desktop" and self._desktop_runtime_failure:
+            return False
+        state = self._get_mute_controller().set_source_muted(source, muted)
+        if state is None:
+            return False
+        if state["muted"]:
+            with self.level_lock:
+                if source == "mic":
+                    self.mic_level = 0.0
+                elif source == "desktop":
+                    self.desktop_level = 0.0
+        label = "Microphone" if source == "mic" else "Desktop audio"
+        action = "muted" if state["muted"] else "unmuted"
+        _send_event_message(
+            "source_mute_changed",
+            f"{label} {action}.",
+            source=state["source"],
+            muted=state["muted"],
+            micMuted=state["micMuted"],
+            desktopMuted=state["desktopMuted"],
+        )
+        return True
+
     def _desktop_audio_sink(self, chunk: np.ndarray) -> bool:
         """Forward helper float32 chunks to the desktop spool (sink mode)."""
         if self._desktop_spool is None:
             return False
-        pcm = np.ascontiguousarray(chunk, dtype=np.float32).tobytes()
+        gated = self._get_mute_controller().desktop.process_float32(chunk)
+        pcm = np.ascontiguousarray(gated, dtype=np.float32).tobytes()
         accepted = bool(self._desktop_spool.append(pcm))
         if accepted:
             self._desktop_spool_accepted_any = True
@@ -793,9 +841,12 @@ class MacOSAudioRecorder:
                 if self.mic_capture_start_time is None:
                     self.mic_capture_start_time = time.time()
 
+                mic_gate = self._get_mute_controller().mic
+                gated = mic_gate.process_float32(indata)
+
                 # Write durable mic spool
                 if self._mic_spool is not None:
-                    pcm = np.ascontiguousarray(indata, dtype=np.float32).tobytes()
+                    pcm = np.ascontiguousarray(gated, dtype=np.float32).tobytes()
                     if not self._mic_spool.append(pcm):
                         message = (
                             "Audio capture writer stalled; recording was stopped "
@@ -809,10 +860,14 @@ class MacOSAudioRecorder:
 
                 # Calculate audio level (for visualization)
                 # Subsample by 8 for performance
-                level = np.max(np.abs(indata[::8]))
+                if mic_gate.is_muted():
+                    level = 0.0
+                else:
+                    subsampled = gated[::8]
+                    level = float(np.max(np.abs(subsampled))) if subsampled.size > 0 else 0.0
 
                 with self.level_lock:
-                    self.mic_level = float(level)
+                    self.mic_level = 0.0 if mic_gate.is_muted() else float(level)
 
                 frame_count += 1
 
@@ -923,19 +978,26 @@ class MacOSAudioRecorder:
                 # Update desktop audio level from capture buffer (thread-safe).
                 # Sink mode keeps only the latest chunk; RAM mode uses audio_buffer.
                 try:
-                    level = None
-                    latest = getattr(self.desktop_capture, "latest_audio_chunk", None)
-                    if latest is not None:
-                        level = float(np.max(np.abs(latest[::8])))
-                    else:
-                        with self.desktop_capture.buffer_lock:
-                            if self.desktop_capture.audio_buffer:
-                                latest_buffer = self.desktop_capture.audio_buffer[-1]
-                                level = float(np.max(np.abs(latest_buffer[::8])))
-
-                    if level is not None:
+                    desktop_gate = self._get_mute_controller().desktop
+                    if desktop_gate.is_muted():
                         with self.level_lock:
-                            self.desktop_level = level
+                            self.desktop_level = 0.0
+                    else:
+                        level = None
+                        latest = getattr(self.desktop_capture, "latest_audio_chunk", None)
+                        if latest is not None:
+                            level = float(np.max(np.abs(latest[::8])))
+                        else:
+                            with self.desktop_capture.buffer_lock:
+                                if self.desktop_capture.audio_buffer:
+                                    latest_buffer = self.desktop_capture.audio_buffer[-1]
+                                    level = float(np.max(np.abs(latest_buffer[::8])))
+
+                        if level is not None:
+                            with self.level_lock:
+                                self.desktop_level = (
+                                    0.0 if desktop_gate.is_muted() else level
+                                )
                 except Exception as level_err:
                     # Log the first error to aid debugging, but don't spam
                     if not level_error_logged:
@@ -1216,10 +1278,19 @@ class MacOSAudioRecorder:
 
     def get_audio_levels(self):
         """Get current audio levels for visualization."""
+        mute_ctrl = self._get_mute_controller()
         with self.level_lock:
             # Ensure values are valid floats between 0.0 and 1.0
-            mic = max(0.0, min(1.0, float(self.mic_level) if self.mic_level is not None else 0.0))
-            desktop = max(0.0, min(1.0, float(self.desktop_level) if self.desktop_level is not None else 0.0))
+            mic = (
+                0.0
+                if mute_ctrl.mic.is_muted()
+                else max(0.0, min(1.0, float(self.mic_level) if self.mic_level is not None else 0.0))
+            )
+            desktop = (
+                0.0
+                if mute_ctrl.desktop.is_muted()
+                else max(0.0, min(1.0, float(self.desktop_level) if self.desktop_level is not None else 0.0))
+            )
             return (mic, desktop)
 
     def is_recording(self):
@@ -1378,13 +1449,14 @@ def main():
     from .recorder_stdin import (
         RECORDER_STDIN_CANCEL,
         parse_recorder_stdin_command,
+        parse_recorder_stdin_control,
         resolve_post_exception_capture_action,
     )
 
     stop_event = threading.Event()
 
     def input_listener():
-        """Listen for stop/cancel from Electron via stdin (exact-token)."""
+        """Listen for stop/cancel/mute commands from Electron via stdin (exact-token)."""
         try:
             for line in sys.stdin:
                 cmd = parse_recorder_stdin_command(line)
@@ -1392,6 +1464,15 @@ def main():
                     stdin_command["cmd"] = cmd
                     stop_event.set()
                     break
+                control = parse_recorder_stdin_control(line)
+                if control is not None and control[0] == "mute":
+                    source, muted = control[1]
+                    if recorder is not None:
+                        try:
+                            recorder.set_source_muted(source, muted)
+                        except Exception as mute_err:
+                            print(f"Warning: Failed to update mute state: {mute_err}", file=sys.stderr)
+                    continue
             else:
                 # stdin EOF while capture is active — stop cleanly (no orphan).
                 stdin_command["cmd"] = "stop"

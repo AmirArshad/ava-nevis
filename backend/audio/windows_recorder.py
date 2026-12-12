@@ -100,6 +100,7 @@ from .track_spool import (
 )
 from .streaming_post_processor import FinalizationError, finalize_capture
 from .capture_mode import DESKTOP_ONLY_NO_AUDIO_MESSAGE, resolve_capture_mode
+from .mute_gate import RecorderMuteController
 
 # Bound desktop PCM deferred until mic_first_capture_time exists (matches spool queue).
 DEFERRED_DESKTOP_MAX_BYTES = DEFAULT_MAX_QUEUE_BYTES
@@ -280,6 +281,12 @@ class AudioRecorder:
         # Audio levels (0.0 to 1.0)
         self.mic_level = 0.0
         self.desktop_level = 0.0
+        self._mute_controller = RecorderMuteController(
+            include_mic=self.include_mic,
+            include_desktop=self.include_desktop,
+            mic_sample_rate=self.mic_sample_rate or self.target_sample_rate,
+            desktop_sample_rate=self.loopback_sample_rate or self.target_sample_rate,
+        )
 
         # Streams
         self.mic_stream = None
@@ -379,6 +386,43 @@ class AudioRecorder:
             f"  4. Restart the audio device or reconnect Bluetooth"
         )
 
+    def _get_mute_controller(self) -> RecorderMuteController:
+        controller = getattr(self, "_mute_controller", None)
+        if controller is None:
+            fallback_rate = int(getattr(self, "target_sample_rate", DEFAULT_SAMPLE_RATE) or DEFAULT_SAMPLE_RATE)
+            controller = RecorderMuteController(
+                include_mic=bool(getattr(self, "include_mic", True)),
+                include_desktop=bool(getattr(self, "include_desktop", True)),
+                mic_sample_rate=int(getattr(self, "mic_sample_rate", None) or fallback_rate),
+                desktop_sample_rate=int(getattr(self, "loopback_sample_rate", None) or fallback_rate),
+            )
+            self._mute_controller = controller
+        return controller
+
+    def set_source_muted(self, source: str, muted: bool) -> bool:
+        """Toggle live mute for an active capture source without closing WASAPI streams."""
+        if source == "desktop" and self._desktop_spool_warning:
+            return False
+        state = self._get_mute_controller().set_source_muted(source, muted)
+        if state is None:
+            return False
+        if state["muted"]:
+            if source == "mic":
+                self.mic_level = 0.0
+            elif source == "desktop":
+                self.desktop_level = 0.0
+        label = "Microphone" if source == "mic" else "Desktop audio"
+        action = "muted" if state["muted"] else "unmuted"
+        _send_event_message(
+            "source_mute_changed",
+            f"{label} {action}.",
+            source=state["source"],
+            muted=state["muted"],
+            micMuted=state["micMuted"],
+            desktopMuted=state["desktopMuted"],
+        )
+        return True
+
     def _mic_callback(self, in_data, frame_count, time_info, status):
         """Callback for microphone."""
         current_time = time.time()
@@ -400,13 +444,22 @@ class AudioRecorder:
             # This ensures they skip the same wall-clock period and stay in sync
             elapsed = current_time - self.recording_start_time
 
+            # Gate PCM before level computation and spool write (zero-leak mute)
+            mic_gate = self._get_mute_controller().mic
+            gated_data = mic_gate.process_int16_bytes(
+                in_data, self.mic_channels or 1
+            )
+
             # Calculate level for visualization (subsampled for performance)
-            try:
-                data = np.frombuffer(in_data, dtype=np.int16)
-                peak = np.abs(data[::LEVEL_SUBSAMPLE_FACTOR]).max() if len(data) > 0 else 0
-                self.mic_level = float(peak) / 32768.0
-            except Exception:
+            if mic_gate.is_muted():
                 self.mic_level = 0.0
+            else:
+                try:
+                    data = np.frombuffer(gated_data, dtype=np.int16)
+                    peak = np.abs(data[::LEVEL_SUBSAMPLE_FACTOR]).max() if len(data) > 0 else 0
+                    self.mic_level = 0.0 if mic_gate.is_muted() else float(peak) / 32768.0
+                except Exception:
+                    self.mic_level = 0.0
 
             if elapsed >= self.preroll_seconds:
                 if self._mic_spool is None:
@@ -414,14 +467,14 @@ class AudioRecorder:
                         "Capture spool was not ready when microphone audio arrived."
                     )
                     return (in_data, pyaudio.paComplete)
-                accepted = self._mic_spool.append(in_data)
+                accepted = self._mic_spool.append(gated_data)
                 if not accepted:
                     self._note_async_capture_error(
                         "Audio capture writer stalled; recording was stopped to preserve committed audio."
                     )
                     return (in_data, pyaudio.paComplete)
                 with self.lock:
-                    self.mic_total_bytes += len(in_data)
+                    self.mic_total_bytes += len(gated_data)
                 # Set mic reference and flush deferred desktop under one lock so a
                 # concurrent desktop callback cannot append ahead of older deferred PCM.
                 with self._desktop_spool_lock:
@@ -457,13 +510,22 @@ class AudioRecorder:
             # This ensures they skip the same wall-clock period and stay in sync
             elapsed = current_time - self.recording_start_time
 
+            # Gate PCM before level computation, deferred queue, and spool write (zero-leak mute)
+            desktop_gate = self._get_mute_controller().desktop
+            gated_data = desktop_gate.process_int16_bytes(
+                in_data, self.loopback_channels or 2
+            )
+
             # Calculate level for visualization (subsampled for performance)
-            try:
-                data = np.frombuffer(in_data, dtype=np.int16)
-                peak = np.abs(data[::LEVEL_SUBSAMPLE_FACTOR]).max() if len(data) > 0 else 0
-                self.desktop_level = float(peak) / 32768.0
-            except Exception:
+            if desktop_gate.is_muted():
                 self.desktop_level = 0.0
+            else:
+                try:
+                    data = np.frombuffer(gated_data, dtype=np.int16)
+                    peak = np.abs(data[::LEVEL_SUBSAMPLE_FACTOR]).max() if len(data) > 0 else 0
+                    self.desktop_level = 0.0 if desktop_gate.is_muted() else float(peak) / 32768.0
+                except Exception:
+                    self.desktop_level = 0.0
 
             if elapsed >= self.preroll_seconds:
                 # DEBUG: Track first capture time
@@ -486,12 +548,12 @@ class AudioRecorder:
                     )
                     if reference is None:
                         # Defer until mic reference exists (do not silently drop).
-                        if not self._enqueue_deferred_desktop_locked(current_time, in_data):
+                        if not self._enqueue_deferred_desktop_locked(current_time, gated_data):
                             return (in_data, pyaudio.paComplete)
                         return (in_data, pyaudio.paContinue)
                     # Flush any leftover deferred chunks before accepting live audio.
                     self._flush_deferred_desktop_spool_locked()
-                    if not self._append_desktop_spool_chunk(current_time, in_data, reference):
+                    if not self._append_desktop_spool_chunk(current_time, gated_data, reference):
                         return (in_data, pyaudio.paContinue)
 
         return (in_data, pyaudio.paContinue)
@@ -901,6 +963,7 @@ class AudioRecorder:
         self._deferred_desktop_started_at = None
         self._desktop_spool_accepted_any = False
         self._desktop_spool_warning = None
+        self._get_mute_controller().reset()
 
         # Increase chunk size on Windows for better resilience to backgrounding
         # Larger buffers = more tolerance for process scheduling delays
@@ -985,6 +1048,10 @@ class AudioRecorder:
 
         # Open durable spools AFTER rates settle and BEFORE streams start so the
         # first callbacks cannot miss the capture writers.
+        self._get_mute_controller().configure_sample_rates(
+            mic_sample_rate=self.mic_sample_rate,
+            desktop_sample_rate=self.loopback_sample_rate,
+        )
         try:
             self._open_capture_spools()
         except Exception as spool_err:
@@ -1239,10 +1306,11 @@ def main():
     signal.signal(signal.SIGINT, signal_handler)
     # signal.signal(signal.SIGTERM, signal_handler) # SIGTERM not supported gracefully on Windows
 
-    # Start a thread to listen for stop/cancel from stdin (for Electron)
+    # Start a thread to listen for stop/cancel/mute commands from stdin (for Electron)
     from .recorder_stdin import (
         RECORDER_STDIN_CANCEL,
         parse_recorder_stdin_command,
+        parse_recorder_stdin_control,
         resolve_post_exception_capture_action,
     )
 
@@ -1258,6 +1326,15 @@ def main():
                     stdin_command["cmd"] = cmd
                     stop_event.set()
                     break
+                control = parse_recorder_stdin_control(line)
+                if control is not None and control[0] == "mute":
+                    source, muted = control[1]
+                    if recorder is not None:
+                        try:
+                            recorder.set_source_muted(source, muted)
+                        except Exception as mute_err:
+                            print(f"Warning: Failed to update mute state: {mute_err}", file=sys.stderr)
+                    continue
             else:
                 # stdin EOF while capture is active — stop cleanly (no orphan).
                 stdin_command["cmd"] = "stop"
@@ -1308,10 +1385,13 @@ def main():
                     break
                 # Print levels as JSON to stdout (buffered)
                 # Electron will parse this
+                mute_ctrl = recorder._get_mute_controller()
+                mic_lvl = 0.0 if mute_ctrl.mic.is_muted() else recorder.mic_level
+                desktop_lvl = 0.0 if mute_ctrl.desktop.is_muted() else recorder.desktop_level
                 levels = {
                     "type": "levels",
-                    "mic": round(recorder.mic_level, 3),
-                    "desktop": round(recorder.desktop_level, 3)
+                    "mic": round(mic_lvl, 3),
+                    "desktop": round(desktop_lvl, 3)
                 }
                 _send_json_message(levels)
                 time.sleep(0.2) # 5 FPS updates (was 0.05 = 20 FPS)

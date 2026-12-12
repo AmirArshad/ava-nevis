@@ -344,6 +344,9 @@ def test_recorder_stdin_uses_exact_token_matching():
     for path in (WINDOWS_RECORDER, MACOS_RECORDER, LINUX_RECORDER):
         source = _read(path)
         assert "parse_recorder_stdin_command" in source
+        assert "parse_recorder_stdin_control" in source
+        assert "set_source_muted" in source
+        assert "source_mute_changed" in source
         assert '"stop" in line' not in source
         assert "cancel_recording" in source
         assert '"cancelled": True' in source or "'cancelled': True" in source

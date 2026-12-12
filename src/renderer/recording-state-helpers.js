@@ -109,13 +109,30 @@
    * Pure view model for the always-visible top-bar recording presence pill.
    * @returns {{ visible: boolean, label: string, timeText: string|null, modifier: string|null }}
    */
-  function getRecordingPresenceView(recordingState, elapsedText) {
+  function getRecordingPresenceView(
+    recordingState,
+    elapsedText,
+    mutedSources,
+    captureMode,
+    options = {},
+  ) {
     if (recordingState === 'recording') {
+      const muteState = resolveRecordingMuteSummary(captureMode, mutedSources, options);
+      let label = 'Recording';
+      let modifier = 'recording';
+      if (muteState.allMuted) {
+        label = 'Recording · Muted';
+        modifier = 'recording-muted';
+      } else if (muteState.micMuted) {
+        label = 'Recording · Mic muted';
+      } else if (muteState.desktopMuted) {
+        label = 'Recording · Desktop muted';
+      }
       return {
         visible: true,
-        label: 'Recording',
+        label,
         timeText: elapsedText || '00:00',
-        modifier: 'recording',
+        modifier,
       };
     }
 
@@ -185,15 +202,109 @@
     };
   }
 
-  /**
-   * Recording status pill copy that names the sources actually being captured.
-   */
-  function getRecordingSourceStatusText(captureMode) {
+  function normalizeMutedSources(mutedSources) {
+    return {
+      mic: Boolean(mutedSources && mutedSources.mic),
+      desktop: Boolean(mutedSources && mutedSources.desktop),
+    };
+  }
+
+  function resolveRecordingMuteSummary(captureMode, mutedSources, options = {}) {
     const { includeMic, includeDesktop } = getCaptureModeSources(captureMode);
-    if (includeMic && includeDesktop) {
+    const desktopDegraded = Boolean(options && options.desktopDegraded);
+    const activeMic = includeMic;
+    const activeDesktop = includeDesktop && !desktopDegraded;
+    const normalized = normalizeMutedSources(mutedSources);
+    const micMuted = activeMic && normalized.mic;
+    const desktopMuted = activeDesktop && normalized.desktop;
+    const anyMuted = micMuted || desktopMuted;
+    const allMuted = anyMuted
+      && (!activeMic || micMuted)
+      && (!activeDesktop || desktopMuted);
+
+    return {
+      activeMic,
+      activeDesktop,
+      micMuted,
+      desktopMuted,
+      anyMuted,
+      allMuted,
+    };
+  }
+
+  function isAllActiveRecordingSourcesMuted(captureMode, mutedSources, options = {}) {
+    return resolveRecordingMuteSummary(captureMode, mutedSources, options).allMuted;
+  }
+
+  /**
+   * Recording status pill copy that names the sources actually being captured
+   * and surfaces active mute states so silent recordings are unmistakable.
+   */
+  function getRecordingSourceStatusText(captureMode, mutedSources, options = {}) {
+    const {
+      activeMic,
+      activeDesktop,
+      micMuted,
+      desktopMuted,
+      allMuted,
+    } = resolveRecordingMuteSummary(captureMode, mutedSources, options);
+
+    if (allMuted) {
+      return 'Recording muted (silence)…';
+    }
+    if (activeMic && activeDesktop) {
+      if (micMuted) {
+        return 'Recording desktop audio (mic muted)…';
+      }
+      if (desktopMuted) {
+        return 'Recording mic (desktop muted)…';
+      }
       return 'Recording mic + desktop audio…';
     }
-    return includeMic ? 'Recording mic only…' : 'Recording desktop audio only…';
+    return activeMic ? 'Recording mic only…' : 'Recording desktop audio only…';
+  }
+
+  /**
+   * Pure view model for an individual source mute button inside `#audio-visualizer`.
+   */
+  function getSourceMuteButtonView({
+    source = 'mic',
+    muted = false,
+    available = true,
+    disabled = false,
+  } = {}) {
+    const isMic = source === 'mic';
+    const subjectLower = isMic ? 'microphone' : 'desktop audio';
+    const subjectTitle = isMic ? 'Microphone' : 'Desktop audio';
+    const isAvailable = Boolean(available);
+    const isMuted = isAvailable && Boolean(muted);
+    const isDisabled = Boolean(disabled) || !isAvailable;
+
+    let ariaLabel;
+    let canvasAriaLabel;
+    let tone;
+    if (!isAvailable) {
+      ariaLabel = `${subjectTitle} unavailable`;
+      canvasAriaLabel = `${subjectTitle} input unavailable`;
+      tone = 'unavailable';
+    } else if (isMuted) {
+      ariaLabel = `Unmute ${subjectLower}`;
+      canvasAriaLabel = `${subjectTitle} muted`;
+      tone = 'muted';
+    } else {
+      ariaLabel = `Mute ${subjectLower}`;
+      canvasAriaLabel = `Live ${subjectLower} input level`;
+      tone = 'active';
+    }
+
+    return {
+      disabled: isDisabled,
+      pressed: isMuted,
+      ariaLabel,
+      title: ariaLabel,
+      canvasAriaLabel,
+      tone,
+    };
   }
 
   /**
@@ -245,7 +356,10 @@
   const helpers = {
     normalizeCaptureMode,
     getCaptureModeSources,
+    normalizeMutedSources,
+    isAllActiveRecordingSourcesMuted,
     getRecordingSourceStatusText,
+    getSourceMuteButtonView,
     resolveRecordModeMenuKeyAction,
     getRecordButtonAction,
     getRecordingPresenceView,
