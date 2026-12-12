@@ -666,6 +666,24 @@ The downloaded `AvaNevis-Setup-0.4.1.dmg` was `1,014,064,054` bytes with SHA-256
 
 The update smoke covered readiness and a live check on the pre-bump build. Downloading and applying a newer release remain part of the final `v0.5.0` update smoke.
 
+### Post-H-15 / `781e9ac` / `838b892` macOS local verification (`2026-12-12`)
+
+Verified `release/0.5.0` at `838b892` (including `781e9ac` UI polish and `838b892` `-s -P -B` macOS Python import check) on macOS `26.7.3` (`arm64`, Apple M4 Pro), Electron `46.0.0-beta.3`, and bundled CPython `3.13.18`.
+
+| Local gate | Exit | Evidence |
+|---|---:|---|
+| `npm run test:all` | `0` | `97` JS syntax files; `1,708` passed / `7` skipped JS tests; `974` passed / `5` skipped Python tests; Python syntax clean (first parallel run hit a 30 ms timing race in `tests/js/history-qa-service.test.js:820`, clean on rerun) |
+| `npm run build:mac:dir` | `0` | Ad-hoc signed (`identity: "-"`, `notarize: false`); `1,684/1,684` unchecked-hash `.pyc` files reconciled (`36,410,556` bytecode bytes) |
+| `npm run verify:mac:packaged` | `0` | Bundled `parakeet-mlx-metal-v1` (`6,717` files: `6,493` full-hashed, `224` signed Mach-O); `1,684` unchecked-hash `.pyc` files source-hash verified (`0` backend bytecode); deep strict `codesign --verify` passed |
+| `assertMacOSPythonRuntimeImports` (`838b892`) & `-v` probe | `0` | Direct `-s -P -B` import check passed on packaged `python3`; `-s -P -B -v` loaded `164` `.pyc` modules with `0` stale bytecode warnings |
+
+Launched `dist/mac-arm64/AvaNevis.app` over CDP with disposable `--user-data-dir`, `HOME`, `TMPDIR`, and `XDG_*` (`~/Library/Application Support/AvaNevis` untouched) and exited cleanly (`exit=0`) via `Browser.close`:
+
+- **`781e9ac` UI polish:** Record, Settings, GPU Acceleration, AI Add-ons, and About rendered cleanly with `0` console errors, `0` warnings, and `0` page exceptions. Verified `#mic-preflight-status` directly beneath Microphone, 1-model Transcription copy (`Model` / `Runs on` / `Storage used`, updated default-language hint, no Whisper references), updated Speakrs and Summaries & Chat copy with `.diarization-engine-static` removed, `Desktop` visualizer label, and separated About credits.
+- **H-16 spellcheck disable:** Typed misspelled text (`"teh mispelled wrd qxzjkv zzzqqq "`) via CDP keyboard events into History search (`#meeting-search`) and Chat input (`#chat-input`); close-up screenshots confirmed zero red spelling underlines.
+- **Live waveform & Chromium browser-speech desktop capture:** Started a `desktop-only` recording (`System Audio (ScreenCaptureKit)` via `coreaudio_tap`) while a separate Chromium `<audio>` renderer played `tests/fixtures/speakrs-two-speaker-16k.wav`. The new scrolling rounded-bar `#desktop-waveform` animated across frames (`tallColumns: 110 -> 200 -> 246`, `#mic-visualizer-track` hidden), captured `680` buffers (`2,785,280` B, `peak=0.417907`, `0` screen frames), and saved a `7.26 s` Opus recording (`59,162` B, `mean_volume: -25.2 dB`, `max_volume: -7.7 dB`). Parakeet transcription of that capture was not run in the offline disposable profile.
+- **Mic-level meter (`#mic-preflight-btn`):** Verified clean state transitions (`"Test mic"` -> `"Stop test"`, `aria-pressed="true"`, `state="requesting"` -> `"Test mic"`, `aria-pressed="false"`, `state="idle"`). Live mic-level meter movement stayed blocked waiting for interactive macOS TCC microphone approval in this non-interactive session (`getUserMedia` and `sounddevice.InputStream` both waited on TCC).
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows:**
@@ -685,4 +703,4 @@ The update smoke covered readiness and a live check on the pre-bump build. Downl
   - **Closed `L-4` finding (`L-4b`, 2026-12-10):** the slow transcript display after CPU E2E runs (`25–33 s` from queue `ready` to transcript visible in `3` of `6` trials) was a benchmark artifact. While the window was hidden, Chromium throttled the harness's `setTimeout` wait loop; the app ran its own history refresh within `13 ms` of `ready`. It was reproduced with a hidden benchmark window (`47.8 s`, plus `0.3–0.9 s`), was absent with the window visible (`8/8` about `100 ms`), and was gone after the event-driven harness fix (`4/4` hidden trials `95–100 ms`). No app change and no release blocker. See [V0_5_PERFORMANCE_BASELINE.md](V0_5_PERFORMANCE_BASELINE.md) §11.4.
 - **Cross-platform & macOS:**
   - **Pre-tag CI & notarization confirmation (post-`H-15`):** green hosted `ci.yml` run including both `macos-26` jobs (`test-backend-macos` exercising `scripts/run-js-tests.js` and `package-macos`; `48839058782` was cancelled on GitHub `macos-26` capacity exhaustion) and Apple notarization + stapling + local Gatekeeper confirmation of the post-`H-15` `.app`/`.dmg` containing `1,684` unchecked-hash `.pyc` files (`48817820269` predates `dd990d5`).
-  - **Remaining macOS & release-cut checks:** interactive macOS spelling-underline check; macOS 15 host check; interactive TCC mic-level meter & browser-speech transcript acceptance (non-blocking); clean-Mac interactive Gatekeeper launch & updater smoke on the final `v0.5.0` notarized DMG (`v0.4.1 → v0.5.0` `manual-package` `.dmg` detection from ad-hoc `v0.4.1`, plus Squirrel.Mac `in-app` check on notarized `v0.5.0`); MAS App Sandbox prototype (`MAC-3`); `support@avanevis.com` live-mailbox verification; and `avanevis.com` sync on release.
+  - **Remaining macOS & release-cut checks:** macOS 15 host check; interactive TCC mic-level meter movement & browser-speech transcript acceptance (non-blocking; Chromium `<audio>` desktop capture into Opus and live waveform verified `2026-12-12`); clean-Mac interactive Gatekeeper launch & updater smoke on the final `v0.5.0` notarized DMG (`v0.4.1 → v0.5.0` `manual-package` `.dmg` detection from ad-hoc `v0.4.1`, plus Squirrel.Mac `in-app` check on notarized `v0.5.0`); MAS App Sandbox prototype (`MAC-3`); `support@avanevis.com` live-mailbox verification; and `avanevis.com` sync on release.
