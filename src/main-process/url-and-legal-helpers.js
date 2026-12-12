@@ -15,6 +15,7 @@ const TRUSTED_GITHUB_EXACT_PATHS = new Set([
 const TRUSTED_HUGGING_FACE_PATHS = new Set([
   '/Qwen/Qwen3.5-9B',
   '/unsloth/Qwen3.8-27B-GGUF',
+  '/unsloth/Qwen4-35B-A3B-GGUF',
   '/ggml-org/gemma-4-E4B-it-GGUF',
   '/ggml-org/gemma-4-12B-it-GGUF',
   '/ggml-org/gemma-4-26B-A4B-it-GGUF',

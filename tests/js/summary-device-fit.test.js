@@ -63,7 +63,7 @@ test('measured Linux CUDA allocations raise the estimated VRAM floor without har
 test('the 48 GiB Apple Silicon fit check admits the peers and Inkling', () => {
   const platform = 'darwin';
   const arch = 'arm64';
-  for (const id of ['bonsai-2-9b-q2-0', 'bonsai-2.5-27b-q2-0', 'ministral-3-14b', 'gemma-4-26b-a4b', 'qwen3.8-27b', 'inkling-2-mini']) {
+  for (const id of ['bonsai-2-9b-q2-0', 'bonsai-2.5-27b-q2-0', 'ministral-3-14b', 'gemma-4-26b-a4b', 'qwen3.8-27b', 'qwen4-35b-a3b', 'inkling-2-mini']) {
     const model = getModelById('summary', id);
     const assessment = getSummaryModelFit({
       model,
@@ -93,6 +93,55 @@ test('Inkling fit depends on the CUDA device memory', () => {
   assert.equal(smaller.blocked, true);
   const larger = getSummaryModelFit({ ...options, deviceMemory: { totalBytes: 24 * GiB, availableBytes: 23 * GiB } });
   assert.equal(larger.blocked, false);
+});
+
+test('Qwen 4 35B-A3B hard-blocks 12 GB discrete GPUs and 16 GiB Macs while admitting 24-32+ GiB Macs and 24+ GiB CUDA GPUs', () => {
+  const id = 'qwen4-35b-a3b';
+  const model = getModelById('summary', id);
+
+  for (const platform of ['win32', 'linux']) {
+    const options = {
+      model,
+      artifact: getSummaryArtifactForPlatform(id, platform, 'x64'),
+      runtimeArtifact: getSummaryRuntimeArtifactForPlatform(platform, 'x64', undefined, id),
+      availability: { supported: true },
+      platform,
+    };
+    const rtx4070 = getSummaryModelFit({ ...options, deviceMemory: { totalBytes: 12282 * MiB, availableBytes: 11800 * MiB } });
+    assert.equal(rtx4070.status, 'needs_more_memory', `${platform} 12 GB GPU must hard-block`);
+    assert.equal(rtx4070.blocked, true, `${platform} 12 GB GPU must hard-block`);
+
+    const gpu16 = getSummaryModelFit({ ...options, deviceMemory: { totalBytes: 16376 * MiB, availableBytes: 15800 * MiB } });
+    assert.equal(gpu16.status, 'tight');
+    assert.equal(gpu16.blocked, false);
+
+    const gpu24 = getSummaryModelFit({ ...options, deviceMemory: { totalBytes: 24570 * MiB, availableBytes: 23800 * MiB } });
+    assert.equal(gpu24.status, 'likely_fits');
+    assert.equal(gpu24.blocked, false);
+  }
+
+  const macOptions = {
+    model,
+    artifact: getSummaryArtifactForPlatform(id, 'darwin', 'arm64'),
+    runtimeArtifact: getSummaryRuntimeArtifactForPlatform('darwin', 'arm64', undefined, id),
+    availability: getSummaryAvailability('darwin', 'arm64'),
+    platform: 'darwin',
+  };
+  const mac16 = getSummaryModelFit({ ...macOptions, deviceMemory: { totalBytes: 16 * GiB } });
+  assert.equal(mac16.status, 'needs_more_memory');
+  assert.equal(mac16.blocked, true);
+
+  const mac24 = getSummaryModelFit({ ...macOptions, deviceMemory: { totalBytes: 24 * GiB } });
+  assert.equal(mac24.status, 'tight');
+  assert.equal(mac24.blocked, false);
+
+  const mac32 = getSummaryModelFit({ ...macOptions, deviceMemory: { totalBytes: 32 * GiB } });
+  assert.equal(mac32.status, 'likely_fits');
+  assert.equal(mac32.blocked, false);
+
+  const mac48 = getSummaryModelFit({ ...macOptions, deviceMemory: { totalBytes: 48 * GiB } });
+  assert.equal(mac48.status, 'likely_fits');
+  assert.equal(mac48.blocked, false);
 });
 
 test('Bonsai 2.5 27B uses measured 9,550 MiB Linux CUDA floor on nominal 12 GiB NVIDIA CUDA and measured 9.62 GiB floor on Apple Silicon', () => {

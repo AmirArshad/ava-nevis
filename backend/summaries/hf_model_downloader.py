@@ -202,6 +202,24 @@ def _is_path_inside(path: Path, directory: Path) -> bool:
         return False
 
 
+def _parse_safe_hf_repo_path(filename: str) -> Path:
+    """Validate a Hugging Face repo-relative POSIX file path (basename or safe subfolder path)."""
+    if (
+        not isinstance(filename, str)
+        or not filename
+        or "\x00" in filename
+        or ":" in filename
+        or "\\" in filename
+        or filename.startswith("/")
+        or filename.endswith("/")
+    ):
+        raise ValueError("Hugging Face artifact filename must be a safe basename or relative path.")
+    parts = filename.split("/")
+    if any(not part or part in {".", ".."} or Path(part).name != part for part in parts):
+        raise ValueError("Hugging Face artifact filename must be a safe basename or relative path.")
+    return Path(*parts)
+
+
 def download_hugging_face_file(
     *,
     repo: str,
@@ -213,8 +231,7 @@ def download_hugging_face_file(
     expected_sha256: str = "",
     cache_root: str | None = None,
 ) -> Dict[str, Any]:
-    if "/" in filename or "\\" in filename or Path(filename).name != filename or any(part in {"", ".", ".."} for part in Path(filename).parts):
-        raise ValueError("Hugging Face artifact filename must be a safe basename.")
+    expected_relative_path = _parse_safe_hf_repo_path(filename)
     if not re.fullmatch(r"[a-fA-F0-9]{64}", expected_sha256 or ""):
         raise ValueError("Pinned Hugging Face artifact checksum is required.")
 
@@ -255,9 +272,10 @@ def download_hugging_face_file(
             tqdm_class=_build_progress_tracker(expected_size),
         )
         source_path = Path(downloaded_path).resolve()
+        expected_source_path = (download_dir / expected_relative_path).resolve()
         if not _is_path_inside(source_path, download_dir):
             raise _ArtifactIntegrityError("Hugging Face download resolved outside the temporary download directory.")
-        if source_path.name != filename:
+        if source_path != expected_source_path or source_path.name != expected_relative_path.name:
             raise _ArtifactIntegrityError("Hugging Face download did not produce the expected filename.")
         if not source_path.exists() or not source_path.is_file():
             raise _ArtifactIntegrityError("Hugging Face download did not produce the expected file.")
@@ -336,6 +354,10 @@ def main() -> None:
             cache_root=args.cache_root,
         )
         _emit({"type": "result", **result})
+    except _ArtifactIntegrityError as exc:
+        _emit({"type": "error", "code": "CHECKSUM_MISMATCH", "message": _safe_error(exc)})
+        print(f"ERROR: {_safe_error(exc)}", file=sys.stderr)
+        sys.exit(1)
     except Exception as exc:
         _emit({"type": "error", "message": _safe_error(exc)})
         print(f"ERROR: {_safe_error(exc)}", file=sys.stderr)

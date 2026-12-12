@@ -155,6 +155,8 @@ test('isTrustedExternalUrl only allows explicit external destinations', () => {
   assert.equal(isTrustedExternalUrl('https://github.com/ggml-org/llama.cpp'), true);
   assert.equal(isTrustedExternalUrl('https://github.com/ai-dock/llama.cpp-cuda'), true);
   assert.equal(isTrustedExternalUrl('https://huggingface.co/Qwen/Qwen3.5-9B'), true);
+  assert.equal(isTrustedExternalUrl('https://huggingface.co/unsloth/Qwen3.8-27B-GGUF'), true);
+  assert.equal(isTrustedExternalUrl('https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF'), true);
   assert.equal(isTrustedExternalUrl('https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF'), true);
   assert.equal(isTrustedExternalUrl('https://huggingface.co/ggml-org/gemma-4-12B-it-GGUF'), true);
   assert.equal(isTrustedExternalUrl('https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF'), true);

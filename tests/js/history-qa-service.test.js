@@ -1314,6 +1314,7 @@ test('ensureServerRunning passes valid reasoningEffort before reasoningBudget an
         disableThinking: false,
         reasoningEffort: 'low',
         reasoningBudget: 256,
+        lazyMode: 'auto',
       },
     }),
     onQaRunnerPayload(payload, proc) {
@@ -1340,6 +1341,9 @@ test('ensureServerRunning passes valid reasoningEffort before reasoningBudget an
   assert.equal(serverArgs[effortIdx + 1], 'low');
   assert.ok(effortIdx < budgetIdx);
   assert.equal(serverArgs[budgetIdx + 1], '256');
+  const lazyIdx = serverArgs.indexOf('--lazy-mode');
+  assert.notEqual(lazyIdx, -1);
+  assert.equal(serverArgs[lazyIdx + 1], 'auto');
 
   const retrievalSpawns = () => h.spawnedPython.filter((e) => e.args.includes('history_qa.retrieval'));
   const firstRetrievalPayload = JSON.parse(retrievalSpawns()[0].proc._stdinText);
@@ -1354,6 +1358,53 @@ test('ensureServerRunning passes valid reasoningEffort before reasoningBudget an
   assert.equal(secondRetrievalPayload.history.length, 2);
   assert.equal(secondRetrievalPayload.history[0].content, 'When does beta launch?');
   assert.deepEqual(secondRetrievalPayload.history[1].citations, [{ meetingTitle: 'Launch Sync' }]);
+});
+
+test('ask-history spawns Qwen4 llama-server with --reasoning off --reasoning-budget 0 --lazy-mode auto and omits --reasoning-effort', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-qwen4-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const h = makeQaHarness({
+    tmpDir,
+    getSummaryArtifactForPlatform: () => ({
+      id: 'qwen4-35b-a3b-metal',
+      fileName: 'Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf',
+      inference: {
+        contextTokens: 32768,
+        family: 'qwen',
+        promptFormat: 'chatml',
+        disableThinking: true,
+        reasoningEffort: null,
+        reasoningBudget: 0,
+        lazyMode: 'auto',
+      },
+    }),
+    onQaRunnerPayload(payload, proc) {
+      proc.stdout.emit('data', Buffer.from(JSON.stringify({
+        status: 'answered',
+        chatMode: 'grounded',
+        retrievalMode: 'direct_full',
+        answerMarkdown: 'Beta launches Friday [E1].',
+        citations: payload.evidence,
+        searchedMeetingCount: 1,
+        evidenceCount: payload.evidence.length,
+      })));
+      proc.emit('close', 0);
+    },
+  });
+
+  const turn = await h.handlers.get('ask-history')({}, { question: 'When does beta launch?' });
+  assert.equal(turn.status, 'answered');
+  const serverArgs = h.spawnedServers[0].args;
+  const reasoningIdx = serverArgs.indexOf('--reasoning');
+  assert.notEqual(reasoningIdx, -1);
+  assert.equal(serverArgs[reasoningIdx + 1], 'off');
+  const budgetIdx = serverArgs.indexOf('--reasoning-budget');
+  assert.notEqual(budgetIdx, -1);
+  assert.equal(serverArgs[budgetIdx + 1], '0');
+  const lazyIdx = serverArgs.indexOf('--lazy-mode');
+  assert.notEqual(lazyIdx, -1);
+  assert.equal(serverArgs[lazyIdx + 1], 'auto');
+  assert.equal(serverArgs.indexOf('--reasoning-effort'), -1);
 
   // Invalid or missing reasoningEffort must not emit --reasoning-effort.
   const tmpBad = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-effort-bad-'));

@@ -90,6 +90,18 @@ function looksLikeAbsoluteHostPath(value) {
   );
 }
 
+const TRANSIENT_DIR_SUFFIXES = [
+  '.download.hf-download',
+];
+
+function isSafeTransientCacheDir(dirName) {
+  const lower = String(dirName || '').toLowerCase();
+  if (!lower) {
+    return false;
+  }
+  return TRANSIENT_DIR_SUFFIXES.some((suffix) => lower.endsWith(suffix));
+}
+
 function isSafeTransientCacheFile(fileName) {
   let lower = String(fileName || '').toLowerCase();
   if (lower.endsWith(DOWNLOAD_META_SUFFIX)) {
@@ -654,8 +666,14 @@ function createStorageExportService(deps = {}) {
     const transientCaches = { bytes: 0, fileCount: 0 };
 
     for (const rootDir of getAiCacheRoots()) {
-      await walkDirectory(rootDir, ({ name, stats, isDirectory }) => {
+      await walkDirectory(rootDir, async ({ fullPath, name, stats, isDirectory }) => {
         if (isDirectory) {
+          if (isSafeTransientCacheDir(name)) {
+            const measured = await measureDirectory(fullPath);
+            transientCaches.bytes += measured.bytes;
+            transientCaches.fileCount += measured.fileCount;
+            return false;
+          }
           return true;
         }
         if (isSafeTransientCacheFile(name)) {
@@ -780,8 +798,16 @@ function createStorageExportService(deps = {}) {
 
       for (const rootDir of getAiCacheRoots()) {
         const candidates = [];
+        const dirCandidates = [];
         await walkDirectory(rootDir, ({ fullPath, name, stats, isDirectory }) => {
-          if (!isDirectory && isSafeTransientCacheFile(name)) {
+          if (isDirectory) {
+            if (isSafeTransientCacheDir(name)) {
+              dirCandidates.push({ fullPath });
+              return false;
+            }
+            return true;
+          }
+          if (isSafeTransientCacheFile(name)) {
             candidates.push({ fullPath, size: stats.size });
           }
           return true;
@@ -805,6 +831,32 @@ function createStorageExportService(deps = {}) {
             await fs.promises.unlink(candidate.fullPath);
             freedBytes += stats.size;
             removedCount += 1;
+          } catch (err) {
+            if (err && err.code !== 'ENOENT') {
+              throw err;
+            }
+          }
+        }
+
+        for (const dirCandidate of dirCandidates) {
+          if (!isPathInsideDirectory(dirCandidate.fullPath, rootDir, fs)) {
+            continue;
+          }
+          let stats;
+          try {
+            stats = await fs.promises.lstat(dirCandidate.fullPath);
+          } catch (err) {
+            if (err && err.code === 'ENOENT') continue;
+            throw err;
+          }
+          if (stats.isSymbolicLink() || !stats.isDirectory()) {
+            continue;
+          }
+          const measured = await measureDirectory(dirCandidate.fullPath);
+          try {
+            await fs.promises.rm(dirCandidate.fullPath, { recursive: true, force: true });
+            freedBytes += measured.bytes;
+            removedCount += Math.max(1, measured.fileCount);
           } catch (err) {
             if (err && err.code !== 'ENOENT') {
               throw err;

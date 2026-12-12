@@ -58,6 +58,48 @@ def test_hugging_face_downloader_rejects_unsafe_filename(tmp_path):
             expected_sha256='a' * 64,
         )
 
+    for bad_path in ('/abs/model.gguf', 'sub/../model.gguf', 'sub//model.gguf', 'sub/'):
+        with pytest.raises(ValueError, match='basename'):
+            hf_model_downloader.download_hugging_face_file(
+                repo='owner/model',
+                revision='abc123',
+                filename=bad_path,
+                destination=str(tmp_path / 'model.gguf'),
+                destination_root=str(tmp_path),
+                expected_sha256='a' * 64,
+            )
+
+
+def test_hugging_face_downloader_supports_safe_repo_subfolder_path(tmp_path, monkeypatch):
+    destination = tmp_path / 'cache' / 'Qwen4-00001-of-00002.gguf'
+    shard_bytes = b'sharded gguf bytes'
+    expected_sha = hashlib.sha256(shard_bytes).hexdigest()
+
+    def fake_download(**kwargs):
+        assert kwargs['filename'] == 'UD-IQ2_XXS/Qwen4-00001-of-00002.gguf'
+        source = tmp_path / 'cache' / 'Qwen4-00001-of-00002.gguf.hf-download' / 'UD-IQ2_XXS' / 'Qwen4-00001-of-00002.gguf'
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(shard_bytes)
+        return str(source)
+
+    import types
+    import sys
+    monkeypatch.setitem(sys.modules, 'huggingface_hub', types.SimpleNamespace(hf_hub_download=fake_download))
+
+    result = hf_model_downloader.download_hugging_face_file(
+        repo='unsloth/Qwen4-35B-A3B-GGUF',
+        revision='3260a77d6f04ad2a5b227b1915b6a1d148140fad',
+        filename='UD-IQ2_XXS/Qwen4-00001-of-00002.gguf',
+        destination=str(destination),
+        destination_root=str(destination.parent),
+        expected_size=len(shard_bytes),
+        expected_sha256=expected_sha,
+    )
+
+    assert result['status'] == 'ok'
+    assert destination.read_bytes() == shard_bytes
+    assert not (tmp_path / 'cache' / 'Qwen4-00001-of-00002.gguf.hf-download').exists()
+
 
 def test_hugging_face_downloader_verifies_checksum_before_move(tmp_path, monkeypatch):
     destination = tmp_path / 'cache' / 'model.gguf'
@@ -361,4 +403,42 @@ def test_hugging_face_downloader_preserves_staging_on_network_drop_and_wipes_on_
 
     assert not download_dir.exists()
     assert not destination.exists()
+
+
+def test_parse_safe_hf_repo_path_rejects_null_and_drive_colon():
+    with pytest.raises(ValueError):
+        hf_model_downloader._parse_safe_hf_repo_path("UD-IQ2_XXS/model\x00.gguf")
+    with pytest.raises(ValueError):
+        hf_model_downloader._parse_safe_hf_repo_path("C:model.gguf")
+
+
+def test_hf_downloader_main_emits_checksum_mismatch_code_on_integrity_error(tmp_path, monkeypatch, capsys):
+    import json
+    import sys
+
+    destination = tmp_path / "cache" / "model.gguf"
+
+    def raise_integrity(**kwargs):
+        raise hf_model_downloader._ArtifactIntegrityError("Hugging Face download checksum does not match.")
+
+    monkeypatch.setattr(hf_model_downloader, "download_hugging_face_file", raise_integrity)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "hf_model_downloader",
+            "--repo", "owner/model",
+            "--revision", "abc123",
+            "--filename", "model.gguf",
+            "--destination", str(destination),
+            "--destination-root", str(destination.parent),
+            "--expected-sha256", "a" * 64,
+        ],
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        hf_model_downloader.main()
+    assert exc_info.value.code == 1
+    out_lines = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines() if line.strip()]
+    assert out_lines[-1]["type"] == "error"
+    assert out_lines[-1]["code"] == "CHECKSUM_MISMATCH"
 

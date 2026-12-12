@@ -293,7 +293,7 @@ def test_summary_prose_extracts_content_and_excludes_metadata_across_all_tags():
 
 def test_model_language_policy_unlocks_chat_models_and_rejects_unknown():
     from backend.summaries.summary_language import is_model_language_supported
-    for model in ('qwen3.5-9b-q4-k-m', 'qwen3.5-4b-q4-k-m', 'gemma-4-e4b', 'gemma-4-12b', 'bonsai-2.5-27b-q2-0', 'inkling-2-mini'):
+    for model in ('qwen3.5-9b-q4-k-m', 'qwen3.5-4b-q4-k-m', 'gemma-4-e4b', 'gemma-4-12b', 'bonsai-2.5-27b-q2-0', 'qwen4-35b-a3b', 'inkling-2-mini'):
         assert is_model_language_supported(model, 'en')
         assert is_model_language_supported(model, 'es', 'darwin', 'arm64')
         assert is_model_language_supported(model, 'en', 'linux', 'x64')

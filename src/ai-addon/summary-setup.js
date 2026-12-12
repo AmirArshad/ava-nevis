@@ -36,6 +36,7 @@ const {
   checkSummaryModelCache,
   checkSummaryRuntimeCache,
   getSummaryArtifactPath,
+  getSummaryArtifactFilePaths,
   getSummaryModelCacheDir,
   getSummaryRuntimeArchivePath,
   getSummaryRuntimeDir,
@@ -878,16 +879,33 @@ async function setupSummaryModel({
   } = {}) => {
     const rmSync = bindFsMethod(fsModule, 'rmSync');
     const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
-    if (includePartial && unlinkSync && artifact) {
-      try {
-        unlinkSync(`${getSummaryArtifactPath(userDataDir, artifact)}.download`);
-      } catch (cleanupError) {
-        // Best effort cleanup.
-      }
-      try {
-        unlinkSync(`${getSummaryArtifactPath(userDataDir, artifact)}.download.meta.json`);
-      } catch (cleanupError) {
-        // Best effort cleanup.
+    const existsSync = bindFsMethod(fsModule, 'existsSync');
+    const artifactFiles = artifact ? getSummaryArtifactFilePaths(userDataDir, artifact) : [];
+    const artifactPaths = artifactFiles.length > 0
+      ? artifactFiles.map((file) => file.filePath).filter(Boolean)
+      : (artifact ? [getSummaryArtifactPath(userDataDir, artifact)].filter(Boolean) : []);
+    if (includePartial && artifactPaths.length > 0) {
+      for (const filePath of artifactPaths) {
+        if (unlinkSync) {
+          try {
+            unlinkSync(`${filePath}.download`);
+          } catch (cleanupError) {
+            // Best effort cleanup.
+          }
+          try {
+            unlinkSync(`${filePath}.download.meta.json`);
+          } catch (cleanupError) {
+            // Best effort cleanup.
+          }
+        }
+        const hfDownloadDir = `${filePath}.download.hf-download`;
+        if (rmSync && existsSync?.(hfDownloadDir)) {
+          try {
+            rmSync(hfDownloadDir, { recursive: true, force: true });
+          } catch (cleanupError) {
+            // Best effort cleanup.
+          }
+        }
       }
     }
     if (!rmSync) {
@@ -902,7 +920,9 @@ async function setupSummaryModel({
     }
     if (includeModel) {
       // Remove only this download. The model can also own a legacy runtime.
-      rmSync(getSummaryArtifactPath(userDataDir, artifact), { force: true });
+      for (const filePath of artifactPaths) {
+        rmSync(filePath, { force: true });
+      }
     }
     });
   };
@@ -1111,74 +1131,282 @@ async function setupSummaryModel({
   }
 
   if (!cache.valid) {
-    const artifactPath = getSummaryArtifactPath(userDataDir, artifact);
-    const tempPath = `${artifactPath}.download`;
+    const artifactFiles = getSummaryArtifactFilePaths(userDataDir, artifact);
+    const isMultiShard = Array.isArray(artifact.files) && artifact.files.length > 1;
     const mkdirSync = bindFsMethod(fsModule, 'mkdirSync');
     const renameSync = bindFsMethod(fsModule, 'renameSync');
     const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
-    if (mkdirSync) {
-      mkdirSync(path.dirname(artifactPath), { recursive: true });
-    }
+    const existsSync = bindFsMethod(fsModule, 'existsSync');
+    const modelStartPercent = !runtimeCache.valid ? runtimeEndPercent : 0;
+    const totalModelBytes = artifactFiles.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0)
+      || Math.max(0, Number(artifact.estimatedSizeBytes || artifact.source?.sizeBytes) || 0);
+    let completedModelBytes = 0;
 
-    let modelDownloadResult;
-    try {
-      const modelStartPercent = !runtimeCache.valid ? runtimeEndPercent : 0;
-      const selectedDownloader = isHuggingFaceSummaryArtifact(artifact) && pythonExe && backendPath
-        ? (options) => huggingFaceDownloader({ ...options, artifact, userDataDir, pythonExe, backendPath, fsModule })
-        : downloader;
-      modelDownloadResult = await selectedDownloader({
-        url: artifact.downloadUrl,
-        destinationPath: tempPath,
-        expectedSizeBytes: artifact.estimatedSizeBytes,
-        expectedSha256: artifact.sha256,
-        cancelSignal,
-        onProgress: (progress) => {
-          if (cancelSignal && cancelSignal.aborted) return;
-          const isValidating = progress.phase === 'validating' || progress.phase === 'downloaded';
-          let percent;
-          if (isValidating) {
-            const rawVal = progress.percent ?? 100;
-            percent = Math.round((modelStartPercent + ((100 - modelStartPercent) * clampPercent(rawVal)) / 100) * 100) / 100;
-          } else if (Number.isFinite(progress.percent)) {
-            percent = Math.round((modelStartPercent + ((100 - modelStartPercent) * clampPercent(progress.percent)) / 100) * 100) / 100;
+    for (let index = 0; index < artifactFiles.length; index += 1) {
+      const shard = artifactFiles[index];
+      const artifactPath = shard.filePath;
+      const tempPath = `${artifactPath}.download`;
+      const shardBytes = Math.max(0, Number(shard.sizeBytes) || 0);
+      const sliceStart = isMultiShard
+        ? (totalModelBytes > 0
+          ? modelStartPercent + ((100 - modelStartPercent) * (completedModelBytes / totalModelBytes))
+          : modelStartPercent + ((100 - modelStartPercent) * (index / artifactFiles.length)))
+        : modelStartPercent;
+      const sliceEnd = isMultiShard
+        ? (totalModelBytes > 0
+          ? modelStartPercent + ((100 - modelStartPercent) * ((completedModelBytes + shardBytes) / totalModelBytes))
+          : modelStartPercent + ((100 - modelStartPercent) * ((index + 1) / artifactFiles.length)))
+        : 100;
+      const sliceSpan = Math.max(0, sliceEnd - sliceStart);
+      if (mkdirSync) {
+        mkdirSync(path.dirname(artifactPath), { recursive: true });
+      }
+
+      if (isMultiShard && existsSync?.(artifactPath)) {
+        const existingSha256 = await hashFileSha256(artifactPath, fsModule);
+        try {
+          throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
+        } catch (cancelError) {
+          const message = 'Summary model setup was canceled. Partial downloads were removed.';
+          if (!hadValidModelBeforeSetup) {
+            clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
           } else {
-            percent = undefined;
+            updateManifestFeature({
+              userDataDir,
+              feature: 'summary',
+              fsModule,
+              catalog,
+              updates: buildFeatureUpdates({
+                status: 'notConfigured',
+                modelId: selectedModelId,
+                artifactId: artifact.artifactId,
+                profile,
+                validation: createValidation('notConfigured', message, now),
+                error: null,
+              }),
+            });
           }
+          await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
+          emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
+          return checkAiAddonSetupStatus({
+            userDataDir,
+            platform,
+            arch,
+            safeStorage,
+            fsModule,
+            catalog,
+            cudaStatus,
+            summaryCudaStatus,
+            deviceMemory: await readLatestDeviceMemory(),
+            summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+            distributionMode,
+            resourcesPath,
+          });
+        }
+        if (existingSha256 === shard.sha256) {
+          completedModelBytes += shardBytes;
           emitSafeProgress(emitProgress, {
             feature: 'summary',
-            phase: isValidating ? 'validating' : 'downloading',
-            message: isValidating
-              ? 'Verifying local summary model download.'
-              : (isHuggingFaceSummaryArtifact(artifact)
-                ? 'Downloading local summary model through Hugging Face accelerated transfer.'
-                : 'Downloading local summary setup artifact.'),
-            percent,
-            downloadedBytes: progress.downloaded,
-            totalBytes: progress.total || artifact.estimatedSizeBytes,
-            speedBytesPerSec: Number.isFinite(progress.speedBytesPerSec) && progress.speedBytesPerSec >= 0
-              ? progress.speedBytesPerSec
-              : undefined,
-            etaSeconds: Number.isFinite(progress.etaSeconds) && progress.etaSeconds >= 0
-              ? progress.etaSeconds
-              : undefined,
+            phase: 'validating',
+            message: 'Verifying local summary model download.',
+            percent: Math.round(sliceEnd * 100) / 100,
+            downloadedBytes: clampBytes(completedModelBytes, totalModelBytes),
+            totalBytes: totalModelBytes || artifact.estimatedSizeBytes,
             modelId: selectedModelId,
           });
-        },
-      });
-    } catch (downloadError) {
-      if (isAiAddonCancelError(downloadError) && unlinkSync) {
-        try {
-          unlinkSync(tempPath);
-        } catch (cleanupError) {
-          // Best effort cleanup only.
+          continue;
         }
-        try {
-          unlinkSync(`${tempPath}.meta.json`);
-        } catch (cleanupError) {
-          // Best effort cleanup only.
+        if (unlinkSync) {
+          await runExclusiveMutation(async () => {
+            try {
+              unlinkSync(artifactPath);
+            } catch (_cleanupError) {
+              // Best effort before redownloading a mismatched shard.
+            }
+          });
         }
       }
-      if (isAiAddonCancelError(downloadError)) {
+
+      const shardArtifact = isMultiShard
+        ? {
+          ...artifact,
+          fileName: shard.fileName,
+          sha256: shard.sha256,
+          downloadUrl: shard.downloadUrl,
+          estimatedSizeBytes: shard.sizeBytes || artifact.estimatedSizeBytes,
+          source: artifact.source ? {
+            ...artifact.source,
+            fileName: shard.fileName,
+            repoPath: shard.repoPath || shard.fileName,
+            lfsSha256: shard.sha256,
+            sizeBytes: shard.sizeBytes || artifact.source.sizeBytes,
+            downloadUrl: shard.downloadUrl,
+          } : null,
+        }
+        : artifact;
+
+      let modelDownloadResult;
+      try {
+        const selectedDownloader = isHuggingFaceSummaryArtifact(shardArtifact) && pythonExe && backendPath
+          ? (options) => huggingFaceDownloader({ ...options, artifact: shardArtifact, userDataDir, pythonExe, backendPath, fsModule })
+          : downloader;
+        modelDownloadResult = await selectedDownloader({
+          url: shard.downloadUrl,
+          destinationPath: tempPath,
+          expectedSizeBytes: shard.sizeBytes || artifact.estimatedSizeBytes,
+          expectedSha256: shard.sha256,
+          cancelSignal,
+          onProgress: (progress) => {
+            if (cancelSignal && cancelSignal.aborted) return;
+            const isValidating = progress.phase === 'validating' || progress.phase === 'downloaded';
+            let percent;
+            if (isValidating) {
+              const rawVal = progress.percent ?? 100;
+              percent = Math.round((sliceStart + (sliceSpan * clampPercent(rawVal)) / 100) * 100) / 100;
+            } else if (Number.isFinite(progress.percent)) {
+              percent = Math.round((sliceStart + (sliceSpan * clampPercent(progress.percent)) / 100) * 100) / 100;
+            } else if (isMultiShard && shardBytes > 0 && Number.isFinite(progress.downloaded)) {
+              const shardPercent = clampPercent((progress.downloaded / shardBytes) * 100);
+              percent = Math.round((sliceStart + (sliceSpan * shardPercent) / 100) * 100) / 100;
+            } else {
+              percent = undefined;
+            }
+            const aggregateTotal = isMultiShard
+              ? (totalModelBytes || progress.total || artifact.estimatedSizeBytes)
+              : (progress.total || artifact.estimatedSizeBytes);
+            const aggregateDownloaded = isMultiShard
+              ? clampBytes(completedModelBytes + (progress.downloaded || 0), aggregateTotal)
+              : progress.downloaded;
+            const speedBytesPerSec = Number.isFinite(progress.speedBytesPerSec) && progress.speedBytesPerSec >= 0
+              ? progress.speedBytesPerSec
+              : undefined;
+            let etaSeconds = Number.isFinite(progress.etaSeconds) && progress.etaSeconds >= 0
+              ? progress.etaSeconds
+              : undefined;
+            if (isMultiShard && speedBytesPerSec && speedBytesPerSec > 0 && aggregateTotal > 0) {
+              const remaining = Math.max(0, aggregateTotal - (aggregateDownloaded || 0));
+              etaSeconds = remaining === 0 ? 0 : Math.max(1, Math.ceil(remaining / speedBytesPerSec));
+            }
+            emitSafeProgress(emitProgress, {
+              feature: 'summary',
+              phase: isValidating ? 'validating' : 'downloading',
+              message: isValidating
+                ? 'Verifying local summary model download.'
+                : (isHuggingFaceSummaryArtifact(shardArtifact)
+                  ? 'Downloading local summary model through Hugging Face accelerated transfer.'
+                  : 'Downloading local summary setup artifact.'),
+              percent,
+              downloadedBytes: aggregateDownloaded,
+              totalBytes: aggregateTotal,
+              speedBytesPerSec,
+              etaSeconds,
+              modelId: selectedModelId,
+            });
+          },
+        });
+      } catch (downloadError) {
+        if (isAiAddonCancelError(downloadError) && unlinkSync) {
+          try {
+            unlinkSync(tempPath);
+          } catch (cleanupError) {
+            // Best effort cleanup only.
+          }
+          try {
+            unlinkSync(`${tempPath}.meta.json`);
+          } catch (cleanupError) {
+            // Best effort cleanup only.
+          }
+        }
+        if (isAiAddonCancelError(downloadError)) {
+          const message = 'Summary model setup was canceled. Partial downloads were removed.';
+          if (!hadValidModelBeforeSetup) {
+            clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
+          } else {
+            updateManifestFeature({
+              userDataDir,
+              feature: 'summary',
+              fsModule,
+              catalog,
+              updates: buildFeatureUpdates({
+                status: 'notConfigured',
+                modelId: selectedModelId,
+                artifactId: artifact.artifactId,
+                profile,
+                validation: createValidation('notConfigured', message, now),
+                error: null,
+              }),
+            });
+          }
+          await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
+          emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
+          return checkAiAddonSetupStatus({
+            userDataDir,
+            platform,
+            arch,
+            safeStorage,
+            fsModule,
+            catalog,
+            cudaStatus,
+            summaryCudaStatus,
+            deviceMemory: await readLatestDeviceMemory(),
+            summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+            distributionMode,
+            resourcesPath,
+          });
+        }
+        const message = downloadError.message || 'Local summary model download failed.';
+        updateManifestFeature({
+          userDataDir,
+          feature: 'summary',
+          fsModule,
+          catalog,
+          updates: buildFeatureUpdates({
+            status: 'error',
+            modelId: selectedModelId,
+            artifactId: artifact.artifactId,
+            profile,
+            validation: createValidation('error', message, now),
+            error: message,
+          }),
+        });
+        const hasResumableMeta = Boolean(
+          tempPath
+          && typeof fsModule.existsSync === 'function'
+          && (fsModule.existsSync(`${tempPath}.meta.json`) || fsModule.existsSync(`${tempPath}.hf-download`)),
+        );
+        const isChecksumError = Boolean(downloadError && downloadError.code === 'CHECKSUM_MISMATCH');
+        await cleanupDownloadedSummaryArtifacts({
+          includeModel: !hadValidModelBeforeSetup && (!isMultiShard || !hasResumableMeta || isChecksumError),
+          includeRuntime: !hadValidRuntimeBeforeSetup,
+          includePartial: !hasResumableMeta || isChecksumError,
+        });
+        emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
+        return checkAiAddonSetupStatus({
+          userDataDir,
+          platform,
+          arch,
+          safeStorage,
+          fsModule,
+          catalog,
+          cudaStatus,
+          summaryCudaStatus,
+          deviceMemory: await readLatestDeviceMemory(),
+          summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+          distributionMode,
+          resourcesPath,
+        });
+      }
+
+      try {
+        throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
+      } catch (cancelError) {
+        if (unlinkSync) {
+          try {
+            unlinkSync(tempPath);
+          } catch (cleanupError) {
+            // Best effort cleanup only.
+          }
+        }
         const message = 'Summary model setup was canceled. Partial downloads were removed.';
         if (!hadValidModelBeforeSetup) {
           clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
@@ -1215,153 +1443,188 @@ async function setupSummaryModel({
           resourcesPath,
         });
       }
-      const message = downloadError.message || 'Local summary model download failed.';
-      updateManifestFeature({
-        userDataDir,
-        feature: 'summary',
-        fsModule,
-        catalog,
-        updates: buildFeatureUpdates({
-          status: 'error',
-          modelId: selectedModelId,
-          artifactId: artifact.artifactId,
-          profile,
-          validation: createValidation('error', message, now),
-          error: message,
-        }),
-      });
-      const hasResumableMeta = Boolean(
-        tempPath
-        && typeof fsModule.existsSync === 'function'
-        && fsModule.existsSync(`${tempPath}.meta.json`),
-      );
-      await cleanupDownloadedSummaryArtifacts({
-        includeModel: !hadValidModelBeforeSetup,
-        includeRuntime: !hadValidRuntimeBeforeSetup,
-        includePartial: !hasResumableMeta || (downloadError && downloadError.code === 'CHECKSUM_MISMATCH'),
-      });
-      emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
-      return checkAiAddonSetupStatus({
-        userDataDir,
-        platform,
-        arch,
-        safeStorage,
-        fsModule,
-        catalog,
-        cudaStatus,
-        summaryCudaStatus,
-        deviceMemory: await readLatestDeviceMemory(),
-        summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-        distributionMode,
-        resourcesPath,
-      });
-    }
 
-    try {
-      throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
-    } catch (cancelError) {
-      if (unlinkSync) {
-        try {
-          unlinkSync(tempPath);
-        } catch (cleanupError) {
-          // Best effort cleanup only.
+      emitSafeProgress(emitProgress, {
+        feature: 'summary',
+        phase: 'validating',
+        message: 'Verifying local summary model download.',
+        modelId: selectedModelId,
+        percent: Math.round(sliceEnd * 100) / 100,
+      });
+
+      // Skip the second full pass only when downloadFile itself hashed this file
+      // against the same pin; the Hugging Face and injected downloaders do not.
+      let actualSha256;
+      try {
+        actualSha256 = downloadResultVerifiedSha256(modelDownloadResult, shard.sha256)
+          ? shard.sha256
+          : await hashFileSha256(tempPath, fsModule);
+        throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
+      } catch (verifyError) {
+        if (unlinkSync) {
+          try {
+            unlinkSync(tempPath);
+          } catch (_cleanupError) {
+            // Best effort cleanup only.
+          }
         }
-      }
-      const message = 'Summary model setup was canceled. Partial downloads were removed.';
-      if (!hadValidModelBeforeSetup) {
-        clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
-      } else {
+        if (isAiAddonCanceledError(verifyError)) {
+          const message = 'Summary model setup was canceled. Partial downloads were removed.';
+          if (!hadValidModelBeforeSetup) {
+            clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
+          } else {
+            updateManifestFeature({
+              userDataDir,
+              feature: 'summary',
+              fsModule,
+              catalog,
+              updates: buildFeatureUpdates({
+                status: 'notConfigured',
+                modelId: selectedModelId,
+                artifactId: artifact.artifactId,
+                profile,
+                validation: createValidation('notConfigured', message, now),
+                error: null,
+              }),
+            });
+          }
+          await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
+          emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
+          return checkAiAddonSetupStatus({
+            userDataDir,
+            platform,
+            arch,
+            safeStorage,
+            fsModule,
+            catalog,
+            cudaStatus,
+            summaryCudaStatus,
+            deviceMemory: await readLatestDeviceMemory(),
+            summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+            distributionMode,
+            resourcesPath,
+          });
+        }
+        const message = verifyError?.message || 'Failed to verify downloaded summary setup artifact.';
         updateManifestFeature({
           userDataDir,
           feature: 'summary',
           fsModule,
           catalog,
           updates: buildFeatureUpdates({
-            status: 'notConfigured',
+            status: 'error',
             modelId: selectedModelId,
             artifactId: artifact.artifactId,
             profile,
-            validation: createValidation('notConfigured', message, now),
-            error: null,
+            validation: createValidation('error', message, now),
+            error: message,
           }),
         });
+        await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
+        emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
+        return checkAiAddonSetupStatus({
+          userDataDir,
+          platform,
+          arch,
+          safeStorage,
+          fsModule,
+          catalog,
+          cudaStatus,
+          summaryCudaStatus,
+          deviceMemory: await readLatestDeviceMemory(),
+          summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+          distributionMode,
+          resourcesPath,
+        });
       }
-      await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
-      emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
-      return checkAiAddonSetupStatus({
-        userDataDir,
-        platform,
-        arch,
-        safeStorage,
-        fsModule,
-        catalog,
-        cudaStatus,
-        summaryCudaStatus,
-        deviceMemory: await readLatestDeviceMemory(),
-        summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-        distributionMode,
-        resourcesPath,
-      });
-    }
-
-    emitSafeProgress(emitProgress, {
-      feature: 'summary',
-      phase: 'validating',
-      message: 'Verifying local summary model download.',
-      modelId: selectedModelId,
-      percent: 100,
-    });
-
-    // Skip the second full pass only when downloadFile itself hashed this file
-    // against the same pin; the Hugging Face and injected downloaders do not.
-    const actualSha256 = downloadResultVerifiedSha256(modelDownloadResult, artifact.sha256)
-      ? artifact.sha256
-      : await hashFileSha256(tempPath, fsModule);
-    if (actualSha256 !== artifact.sha256) {
-      if (unlinkSync) {
-        try {
-          unlinkSync(tempPath);
-        } catch (cleanupError) {
-          // Best effort cleanup only.
+      if (actualSha256 !== shard.sha256) {
+        if (unlinkSync) {
+          try {
+            unlinkSync(tempPath);
+          } catch (cleanupError) {
+            // Best effort cleanup only.
+          }
         }
+        const message = 'Downloaded summary setup artifact checksum does not match the pinned checksum.';
+        updateManifestFeature({
+          userDataDir,
+          feature: 'summary',
+          fsModule,
+          catalog,
+          updates: buildFeatureUpdates({
+            status: 'error',
+            modelId: selectedModelId,
+            artifactId: artifact.artifactId,
+            profile,
+            validation: createValidation('error', message, now),
+            error: message,
+          }),
+        });
+        await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
+        emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
+        return checkAiAddonSetupStatus({
+          userDataDir,
+          platform,
+          arch,
+          safeStorage,
+          fsModule,
+          catalog,
+          cudaStatus,
+          summaryCudaStatus,
+          deviceMemory: await readLatestDeviceMemory(),
+          summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+          distributionMode,
+          resourcesPath,
+        });
       }
-      const message = 'Downloaded summary setup artifact checksum does not match the pinned checksum.';
-      updateManifestFeature({
-        userDataDir,
-        feature: 'summary',
-        fsModule,
-        catalog,
-        updates: buildFeatureUpdates({
-          status: 'error',
-          modelId: selectedModelId,
-          artifactId: artifact.artifactId,
-          profile,
-          validation: createValidation('error', message, now),
-          error: message,
-        }),
-      });
-      await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
-      emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
-      return checkAiAddonSetupStatus({
-        userDataDir,
-        platform,
-        arch,
-        safeStorage,
-        fsModule,
-        catalog,
-        cudaStatus,
-        summaryCudaStatus,
-        deviceMemory: await readLatestDeviceMemory(),
-        summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-        distributionMode,
-        resourcesPath,
-      });
-    }
 
-    if (!renameSync) {
-      throw new Error('File system does not support installing summary setup artifacts.');
+      if (!renameSync) {
+        throw new Error('File system does not support installing summary setup artifacts.');
+      }
+      try {
+        await runExclusiveMutation(async () => renameSync(tempPath, artifactPath));
+      } catch (installError) {
+        if (unlinkSync) {
+          try {
+            unlinkSync(tempPath);
+          } catch (_cleanupError) {
+            // Best effort cleanup only.
+          }
+        }
+        const message = installError?.message || 'Failed to install downloaded summary setup artifact.';
+        updateManifestFeature({
+          userDataDir,
+          feature: 'summary',
+          fsModule,
+          catalog,
+          updates: buildFeatureUpdates({
+            status: 'error',
+            modelId: selectedModelId,
+            artifactId: artifact.artifactId,
+            profile,
+            validation: createValidation('error', message, now),
+            error: message,
+          }),
+        });
+        await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
+        emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
+        return checkAiAddonSetupStatus({
+          userDataDir,
+          platform,
+          arch,
+          safeStorage,
+          fsModule,
+          catalog,
+          cudaStatus,
+          summaryCudaStatus,
+          deviceMemory: await readLatestDeviceMemory(),
+          summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+          distributionMode,
+          resourcesPath,
+        });
+      }
+      completedModelBytes += shardBytes;
     }
-    await runExclusiveMutation(async () => renameSync(tempPath, artifactPath));
   }
 
   try {

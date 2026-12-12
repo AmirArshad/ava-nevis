@@ -19,6 +19,8 @@ test('THIRD_PARTY_NOTICES.md exists and documents key optional models', () => {
   assert.match(contents, /speakrs-cli/i);
   assert.match(contents, /avencera\/speakrs/i);
   assert.match(contents, /Qwen/i);
+  assert.match(contents, /Qwen4/i);
+  assert.match(contents, /unsloth\/Qwen4-35B-A3B-GGUF/i);
   assert.match(contents, /Prism ML/i);
   assert.match(contents, /Bonsai 2/i);
   assert.match(contents, /Bonsai 2\.5/i);
@@ -88,6 +90,7 @@ test('Settings About credits identify speaker engines and optional model sources
   assert.match(aboutHtml, /href="https:\/\/huggingface\.co\/prism-ml\/Ternary-Bonsai-2\.5-27B-GGUF"[^>]*>Bonsai 2\.5 27B</);
   assert.match(aboutHtml, /Mistral AI Ministral 3/);
   assert.match(aboutHtml, /href="https:\/\/huggingface\.co\/unsloth\/Qwen3\.8-27B-GGUF"/);
+  assert.match(aboutHtml, /href="https:\/\/huggingface\.co\/unsloth\/Qwen4-35B-A3B-GGUF"/);
   assert.match(aboutHtml, /href="https:\/\/huggingface\.co\/ggml-org\/gemma-4-26B-A4B-it-GGUF"/);
   assert.match(aboutHtml, /Speakrs CLI/);
 });

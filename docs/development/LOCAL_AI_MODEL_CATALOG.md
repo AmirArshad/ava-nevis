@@ -16,11 +16,12 @@ The installed `qwen3.5-9b-q4-k-m` model has bounded local synthetic evidence for
 See [the recorded checks and limits](V2_10_SUMMARY_QUALIFICATION.md).
 `src/summary-language-policy.js` owns eligibility and policy revision
 (`summary-language-v5`); add-on status exposes it without inference or downloads.
-All 11 catalog models (`qwen3.5-9b-q4-k-m`, `qwen3.5-4b-q4-k-m`, `gemma-4-e4b`,
+All 12 catalog models (`qwen3.5-9b-q4-k-m`, `qwen3.5-4b-q4-k-m`, `gemma-4-e4b`,
 `gemma-4-12b`, `bonsai-2-9b-q2-0`, `bonsai-2-27b-q2-0`, `bonsai-2.5-27b-q2-0`,
-`ministral-3-14b`, `gemma-4-26b-a4b`, `qwen3.8-27b`, and `inkling-2-mini`) now
-unlock local Summaries in all 11 supported languages (`en/es/fr/de/zh/ja/it/pa/hi/ko/pt`)
-on `win32/x64`, `darwin/arm64`, and `linux/x64` after device and runtime checks.
+`ministral-3-14b`, `gemma-4-26b-a4b`, `qwen3.8-27b`, `qwen4-35b-a3b`, and
+`inkling-2-mini`) now unlock local Summaries in all 11 supported languages
+(`en/es/fr/de/zh/ja/it/pa/hi/ko/pt`) on `win32/x64`, `darwin/arm64`, and
+`linux/x64` after device and runtime checks.
 Native per-model and per-platform summary-language qualification beyond
 `qwen3.5-9b-q4-k-m` and Apple Silicon Gemma 4 E4B/12B (see the [v3.1 checks](V3_1_QUALIFICATION.md))
 remains ongoing. Existing platform runtime admission still applies.
@@ -47,7 +48,7 @@ language before committing sidecars.
 ### Summaries & Chat model library
 
 The catalog is organized into three hardware tiers (`Compact`, `Balanced`, and
-`High-Capability`) so Settings stays scannable across 10 curated models:
+`High-Capability`) so Settings stays scannable across 11 curated models:
 
 - **Compact:** `qwen3.5-4b-q4-k-m` (2.74 GB) and Prism ML `bonsai-2-9b-q2-0`
   (`prism-ml/Ternary-Bonsai-2-9B-gguf` `Q2_0`, 2,556,640,128 bytes).
@@ -61,7 +62,10 @@ The catalog is organized into three hardware tiers (`Compact`, `Balanced`, and
   `Q4_K_M`, 8,239,067,840 bytes).
 - **High-Capability:** official ggml-org `gemma-4-26b-a4b` (`Q4_0`,
   14,618,145,824 bytes), `qwen3.8-27b` (`unsloth/Qwen3.8-27B-GGUF` `UD-Q4_K_M`,
-  16,564,259,744 bytes), and `inkling-2-mini` (`IQ4_NL`, 17,627,940,768 bytes).
+  16,564,259,744 bytes), `qwen4-35b-a3b` (`unsloth/Qwen4-35B-A3B-GGUF` 2-shard
+  `UD-IQ2_XXS`, 23,396,782,368 bytes total: `11,876,524,128` B resident MoE
+  weights + `11,520,258,240` B lazy-loaded 20B PLE n-gram shard), and
+  `inkling-2-mini` (`IQ4_NL`, 17,627,940,768 bytes).
 
 Bonsai 2 (`9B` — the smallest tier available upstream; Bonsai 2.5 shipped at `27B`
 only) and Bonsai 2.5 (`27B`) use stock `Q2_0` on upstream `llama.cpp` `b13023`
@@ -69,7 +73,12 @@ only) and Bonsai 2.5 (`27B`) use stock `Q2_0` on upstream `llama.cpp` `b13023`
 `PrismML-Eng/llama.cpp` fork). Both Bonsai models (`2 9B` and `2.5 27B`) and
 `qwen3.8-27b` pass `--reasoning off`,
 `--reasoning-effort none`, and `--reasoning-budget 0` to preserve output tokens
-for structured responses, whereas `inkling-2-mini` on `b13023` passes
+for structured responses; `qwen4-35b-a3b` passes `--reasoning off`,
+`--reasoning-budget 0`, and `--lazy-mode auto` (omitting `--reasoning-effort none`,
+which Qwen4's Jinja template rejects in favor of `off`/`low`/`high`/`xhigh`,
+and lazy-reading the 20B PLE n-gram shard from disk for `12.48 GiB` Metal 32k
+peak RSS on Apple M4 Pro while hard-blocking 12 GB discrete GPUs such as RTX
+4070 as `needs_more_memory`); whereas `inkling-2-mini` on `b13023` passes
 `--reasoning auto`, `--reasoning-effort minimal`, and `--reasoning-budget 256`
 (with `[Start thinking]...[End thinking]` output stripping).
 The catalog uses text weights with a 32,768-token context window. Memory tiers
@@ -82,9 +91,10 @@ measured `b12631` Metal 32k peak RSS floor (`10,332,700,672` B / `9.62 GiB` in
 measurements and platform checks.
 
 Since `H-6` (`2026-12-11`), all catalog summary models (Qwen3.5, Gemma 4,
-Bonsai 2 `9B`, Bonsai 2.5 `27B`, Ministral 3 14B, Qwen 3.8 27B, and Inkling 2 Mini)
-default to official `ggml-org/llama.cpp` `b13023` CUDA 13.5 on Windows x64 and
-Linux x64 (`SUMMARY_RUNTIME_CUDA13_ARTIFACTS`) and `b13023` Metal on macOS arm64.
+Bonsai 2 `9B`, Bonsai 2.5 `27B`, Ministral 3 14B, Qwen 3.8 27B, Qwen 4 35B-A3B,
+and Inkling 2 Mini) default to official `ggml-org/llama.cpp` `b13023` CUDA 13.5
+on Windows x64 and Linux x64 (`SUMMARY_RUNTIME_CUDA13_ARTIFACTS`) and `b13023`
+Metal on macOS arm64.
 Windows 11 RTX 4070 32k runtime comparisons and their limits are recorded in the
 [qualification record](V3_2_QUALIFICATION.md).
 Existing CUDA 12 shared runtime installations (`b13023` CUDA 12.4/12.8,
@@ -151,7 +161,7 @@ The first three decisions below record the pre-Workstream-H assessment. Current 
 - **`ctranslate2==4.9.2` & direct CUDA 12 wheel pins (Hold `cu12` pins):** `ctranslate2 4.9.2` links CUDA 12 (`cublas64_12.dll` / `libcublas.so.12`) + cuDNN 9 (`cudnn64_9.dll` / `libcudnn.so.9`) with no CUDA 13 ABI/wheels; `nvidia-cublas-cu12 12.9.3.13` ships Linux wheels only (no `win_amd64` wheel), so `12.9.2.10` stays pinned across `windows-cuda.lock.json`, `linux-cuda-runtime-catalog.js`, and Parakeet locks for cross-platform parity; cuDNN refresh is deferred pending Windows + Linux hardware qualification.
 - **Parakeet runtime locks (`build/parakeet/*.lock.json`) — Hold `onnxruntime-gpu 1.23.2`, pin `parakeet-mlx 0.8.0` & CPU `int8` locks:** `onnxruntime-gpu 1.27.0–1.32.0` switched from CUDA 12 to CUDA 13 (`nvidia-cuda-runtime~=13.0`, `nvidia-cudnn-cu13~=9.0`), making `1.32.0` incompatible with AvaNevis's `cudaMajor: 12` stack; `onnx-asr 0.12.0` (already latest) excludes `1.24.1`, `1.25.*`, and `1.26.0`, so `1.23.2` remains the qualified CUDA 12 pin. `parakeet-mlx 0.8.0` (`parakeet_mlx-0.8.0-py3-none-any.whl`, `42,856` B, SHA-256 `8055de83bb75097d3286ce68168356db9abe72431bd8c0b719bc5661ec5b2f0c`) is pinned in `build/parakeet/macos-metal.lock.json` for `parakeet-tdt-0.6b-v3`. `build/parakeet/windows-cpu.lock.json` and `build/parakeet/linux-cpu.lock.json` pin `onnx-asr 0.12.0` (`5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a`) with `usesBundledOnnxRuntime: true` and zero CUDA/GPU wheels for CPU `int8` execution.
 - **`ggml-org/Inkling-2-Mini-GGUF` commit `0bdc5806` (Hold existing `e8a2cecf` pin):** `Inkling-2-Mini-IQ4_NL.gguf` is byte-identical (`17,627,940,768` B, SHA-256 `cbdf3fa9...`). Commits `669396b9` and `0bdc5806` only added `Inkling-2-Mini-NVFP4.gguf` and updated `README.md`/`.gitattributes`. Switching to `NVFP4` is deferred pending cross-backend GPU kernel qualification.
-- **`ggml-org/Qwen4-35B-A3B-GGUF` (Defer):** Apache-2.0 (`d41263c4`), `qwen4exp`/`qwen4_moe` (35B MoE, 3B active + 20B PLE n-gram = 55.5B params, 1M context, thinking on by default), shipped as 3 sharded GGUFs totaling `32.90 GB` (`Q4_K_M`) / `27.86 GB` (`Q2_K`) — ~1.9–2.3× larger than existing High-Capability peers (`14.6–17.6 GB`) and requires multi-shard download support plus 32–48 GB+ memory / `--lazy-mode auto` qualification.
+- **`Qwen4-35B-A3B` (`H-18`, Promoted into `v0.5.0` via `unsloth/Qwen4-35B-A3B-GGUF` 2-shard `UD-IQ2_XXS`, closing the 2026-12-06 `ggml-org/Qwen4-35B-A3B-GGUF` deferral):** Apache-2.0, `qwen4exp` 35B MoE (3B active + 20B PLE n-gram table), pinned at immutable revision `3260a77d6f04ad2a5b227b1915b6a1d148140fad` (`23,396,782,368` B / `23.40 GB` total across `UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf` `11,876,524,128` B SHA-256 `a3279790ac5ed52479275f9d7877f473f98261620541184d51a46d4414e2cc3b` and `UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf` `11,520,258,240` B SHA-256 `419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4`). Runs on the existing shared `llama.cpp b13023` runtime with `--reasoning off --reasoning-budget 0 --lazy-mode auto` (lazy-reading the 20B PLE n-gram shard from disk; `12.37 GiB` CLI / `12.47–12.53 GiB` server Metal 32k peak RSS, `509.4` prompt / `53.9` gen t/s on Apple M4 Pro; 12 GB discrete GPUs such as RTX 4070 hard-block as `needs_more_memory` before download, while 24–32+ GiB Apple Silicon Macs and 24+ GiB CUDA GPUs admit cleanly). See [V0_5_QUALIFICATION.md](V0_5_QUALIFICATION.md).
 - **`ggml-org/Qwen3.8-Flash-Next-GGUF` (Reject / Defer):** Non-Apache `qwen-community-1.0` license (>100M MAU / $20M commercial clause), experimental `qwen4exp` 125B MoE (6B active + 51B n-gram = 176.9B params), 2-shard `IQ4_NL` is `102.05 GB` (`Q2_K` `83.13 GB`), requiring 128 GB+ unified memory.
 - **`parakeet-tdt-0.6b-v3` (Promoted into `v0.5.0` — replaces v2; GPU `fp32` + CPU `int8`):** `CC-BY-4.0`, 25 European languages (`bg, hr, cs, da, nl, en, et, fi, fr, de, el, hu, it, lv, lt, mt, pl, pt, ro, sk, sl, es, sv, ru, uk`); replaces `parakeet-tdt-0.6b-v2` for new installs (existing v2 installs remain readable/cleanable via `LEGACY_PARAKEET_MODEL_ID`).
   - **ONNX (`istupakov/parakeet-tdt-0.6b-v3-onnx`, revision `8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce`):**

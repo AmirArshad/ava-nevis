@@ -127,3 +127,67 @@ test('storage fit picks worst blocked volume and tolerates statSync failure when
   assert.equal(noStatFit.availableBytes, 40);
   assert.equal(noStatFit.requiredBytes, 100);
 });
+
+test('multi-shard storage fit sums shard sizes and credits committed shards on retry without crediting HF partials', (t) => {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'summary-storage-sharded-'));
+  t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
+  const artifact = {
+    modelId: 'qwen4-sharded',
+    fileName: 'model-00001-of-00002.gguf',
+    estimatedSizeBytes: 100, // intentionally lower than sum(files) to confirm sum floor
+    runtimeArtifactId: 'runtime',
+    source: { provider: 'huggingface' },
+    files: [
+      { fileName: 'model-00001-of-00002.gguf', sizeBytes: 1200 },
+      { fileName: 'model-00002-of-00002.gguf', sizeBytes: 800 },
+    ],
+  };
+  const runtimeArtifact = { artifacts: [{ sizeBytes: 10, expandedBytes: 20 }] };
+  const modelDir = path.dirname(getSummaryArtifactPath(userDataDir, artifact));
+  fs.mkdirSync(modelDir, { recursive: true });
+  const fsModule = {
+    ...fs,
+    statfsSync: () => ({ bavail: 1000, bsize: 1 }),
+  };
+
+  // Fresh install needs full 2000 bytes (blocked when 1000 available)
+  const freshFit = getSummaryStorageFit({
+    userDataDir,
+    artifact,
+    runtimeArtifact,
+    cache: { valid: false },
+    runtimeCache: { valid: true },
+    fsModule,
+  });
+  assert.equal(freshFit.requiredBytes, 2000);
+  assert.equal(freshFit.blocked, true);
+
+  // Truncated shard 1 and HF staging partial are NOT credited
+  fs.writeFileSync(path.join(modelDir, 'model-00001-of-00002.gguf'), Buffer.alloc(600));
+  const hfPartialDir = path.join(modelDir, 'model-00002-of-00002.gguf.download.hf-download');
+  fs.mkdirSync(hfPartialDir, { recursive: true });
+  fs.writeFileSync(path.join(hfPartialDir, 'blob.incomplete'), Buffer.alloc(500));
+  const truncatedFit = getSummaryStorageFit({
+    userDataDir,
+    artifact,
+    runtimeArtifact,
+    cache: { valid: false },
+    runtimeCache: { valid: true },
+    fsModule,
+  });
+  assert.equal(truncatedFit.requiredBytes, 2000);
+  assert.equal(truncatedFit.blocked, true);
+
+  // Committed shard 1 with exact pinned sizeBytes credits 1200 -> only 800 needed for shard 2
+  fs.writeFileSync(path.join(modelDir, 'model-00001-of-00002.gguf'), Buffer.alloc(1200));
+  const resumeFit = getSummaryStorageFit({
+    userDataDir,
+    artifact,
+    runtimeArtifact,
+    cache: { valid: false },
+    runtimeCache: { valid: true },
+    fsModule,
+  });
+  assert.equal(resumeFit.requiredBytes, 800);
+  assert.equal(resumeFit.blocked, false);
+});

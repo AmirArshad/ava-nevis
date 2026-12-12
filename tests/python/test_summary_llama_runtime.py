@@ -528,6 +528,38 @@ def test_build_llama_cli_args_ignores_invalid_reasoning_effort():
         assert '--reasoning-effort' not in args
 
 
+@pytest.mark.parametrize('lazy_mode', ['auto', 'on', 'off'])
+def test_build_llama_cli_args_emits_valid_lazy_mode(lazy_mode):
+    from backend.summaries.llama_runtime import apply_inference_descriptor
+
+    runtime = apply_inference_descriptor(
+        {'platform': 'darwin', 'executable': '/runtime/llama-cli', 'modelPath': '/model.gguf'},
+        {
+            'contextTokens': 32768,
+            'family': 'qwen',
+            'promptFormat': 'chatml',
+            'singleTurnOnly': True,
+            'reasoningBudget': 0,
+            'lazyMode': lazy_mode,
+        },
+    )
+    args = build_llama_cli_args(runtime, prompt_path='/prompt')
+    assert args[args.index('--lazy-mode') + 1] == lazy_mode
+    assert '--reasoning-effort' not in args
+
+
+def test_build_llama_cli_args_ignores_invalid_lazy_mode():
+    from backend.summaries.llama_runtime import apply_inference_descriptor
+
+    for bad_mode in (None, '', 'always', 1, True):
+        runtime = apply_inference_descriptor(
+            {'platform': 'darwin', 'executable': '/runtime/llama-cli', 'modelPath': '/model.gguf'},
+            {'contextTokens': 32768, 'family': 'qwen', 'promptFormat': 'chatml', 'lazyMode': bad_mode},
+        )
+        args = build_llama_cli_args(runtime, prompt_path='/prompt')
+        assert '--lazy-mode' not in args
+
+
 def test_strip_llama_prompt_echo_handles_truncated_non_json_markdown():
     prompt_text = 'System: Answer concisely in Markdown.\n\nUser: Explain closures.'
     raw_output = (

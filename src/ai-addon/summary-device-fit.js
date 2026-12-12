@@ -11,7 +11,12 @@ function getSummaryModelFit({ model, artifact, availability, runtimeArtifact, de
   const memoryType = unified ? 'unified memory' : 'graphics memory';
   const workingMemoryBytes = model?.memoryGuidance?.[unified ? 'unified' : 'gpu'] * GiB || null;
   const effectiveRecommendedBytes = unified ? workingMemoryBytes : Math.round(workingMemoryBytes * NOMINAL_GPU_TIER_RATIO);
-  const weightBytes = Number(artifact?.estimatedSizeBytes) || 0;
+  const diskWeightBytes = Number(artifact?.estimatedSizeBytes) || 0;
+  // Models with lazy-loaded n-gram/engram shards (e.g. Qwen4 --lazy-mode auto)
+  // stream inactive tables from disk, so runtime GPU/unified allocation tracks
+  // the resident weight bytes rather than total on-disk shard bytes.
+  const residentWeightBytes = Number(model?.memoryGuidance?.residentWeightBytes) || 0;
+  const weightBytes = residentWeightBytes > 0 ? residentWeightBytes : diskWeightBytes;
   // Apple Silicon uses process RSS. Linux CUDA can raise the weights and
   // context estimate with a measured device allocation under the pinned build.
   const unifiedFloor = unified ? Number(model?.memoryGuidance?.minRuntimeBytes) || 0 : 0;

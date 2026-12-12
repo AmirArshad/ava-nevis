@@ -923,6 +923,9 @@ function createHistoryQaService(deps) {
     if (Number.isInteger(artifact.inference?.reasoningBudget)) {
       args.push('--reasoning-budget', String(artifact.inference.reasoningBudget));
     }
+    if (typeof artifact.inference?.lazyMode === 'string' && ['auto', 'on', 'off'].includes(artifact.inference.lazyMode)) {
+      args.push('--lazy-mode', artifact.inference.lazyMode);
+    }
     if (artifact.inference?.singleTurnOnly) args.push('--fit', 'off');
     const spawnEnv = await buildRuntimeSpawnEnv({
       userDataDir,

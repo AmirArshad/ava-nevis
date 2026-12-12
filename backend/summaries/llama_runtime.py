@@ -180,6 +180,9 @@ def build_llama_cli_args(
     reasoning_budget = inference.get("reasoningBudget")
     if isinstance(reasoning_budget, int) and not isinstance(reasoning_budget, bool):
         args.extend(("--reasoning-budget", str(reasoning_budget)))
+    lazy_mode = inference.get("lazyMode")
+    if isinstance(lazy_mode, str) and lazy_mode in ("auto", "on", "off"):
+        args.extend(("--lazy-mode", lazy_mode))
     if inference.get("singleTurnOnly"):
         args.extend(("--fit", "off"))
     elif runtime.get("platform") in ("win32", "darwin"):

@@ -365,6 +365,52 @@ test('get-storage-usage, open-data-folder, clear-transient-caches and remove-ret
   assert.ok(senderChecked >= 8);
 });
 
+test('get-storage-usage and clear-transient-caches classify and remove *.download.hf-download directories', async (t) => {
+  const rootDir = makeTempDir();
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+
+  const userDataDir = path.join(rootDir, 'userData');
+  const homeDir = path.join(rootDir, 'home');
+  const modelDir = path.join(userDataDir, 'ai-addons', 'models', 'summary', 'qwen4-35b-a3b');
+  const committedShard = path.join(modelDir, 'Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf');
+  const hfStageDir = path.join(modelDir, 'Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf.download.hf-download');
+
+  writeFileEnsureDir(committedShard, Buffer.alloc(4096, 1));
+  writeFileEnsureDir(path.join(hfStageDir, '.cache', 'huggingface', 'download', 'UD-IQ2_XXS', 'blob.incomplete'), Buffer.alloc(1024, 2));
+  writeFileEnsureDir(path.join(hfStageDir, '.cache', 'huggingface', 'download', 'UD-IQ2_XXS', 'blob.metadata'), Buffer.alloc(128, 3));
+  writeFileEnsureDir(path.join(hfStageDir, '.cache', 'huggingface', 'download', 'UD-IQ2_XXS', 'blob.lock'), Buffer.alloc(16, 4));
+  writeFileEnsureDir(path.join(hfStageDir, 'UD-IQ2_XXS', 'Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf'), Buffer.alloc(2048, 5));
+
+  const ipcMain = createFakeIpcMain();
+  const service = createStorageExportService({
+    app: { getPath: () => userDataDir, getVersion: () => '0.5.0' },
+    dialog: { showSaveDialog: async () => ({ canceled: true }) },
+    shell: { openPath: async () => '' },
+    homeDir,
+    platform: 'darwin',
+    assertTrustedRendererSender: () => {},
+    hasActiveDownloadsOrCompute: () => false,
+  });
+  service.registerIpcHandlers(ipcMain);
+
+  const usageBefore = await ipcMain.invoke('get-storage-usage', {});
+  assert.equal(usageBefore.aiModels.bytes, 4096);
+  assert.equal(usageBefore.aiModels.fileCount, 1);
+  assert.equal(usageBefore.transientCaches.bytes, 1024 + 128 + 16 + 2048);
+  assert.equal(usageBefore.transientCaches.fileCount, 4);
+
+  const cleared = await ipcMain.invoke('clear-transient-caches', {});
+  assert.equal(cleared.success, true);
+  assert.equal(cleared.freedBytes, 1024 + 128 + 16 + 2048);
+  assert.equal(cleared.removedCount, 4);
+  assert.equal(fs.existsSync(hfStageDir), false);
+  assert.equal(fs.existsSync(committedShard), true);
+
+  const usageAfter = await ipcMain.invoke('get-storage-usage', {});
+  assert.equal(usageAfter.aiModels.bytes, 4096);
+  assert.equal(usageAfter.transientCaches.bytes, 0);
+});
+
 test('export-user-data-zip creates a verified portable ZIP64 archive excluding caches/junk/symlinks/secrets', async (t) => {
   const rootDir = makeTempDir();
   t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));

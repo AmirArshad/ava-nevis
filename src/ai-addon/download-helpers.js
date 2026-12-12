@@ -177,7 +177,7 @@ async function downloadHuggingFaceSummaryArtifact({ artifact, destinationPath, e
     '-m', 'summaries.hf_model_downloader',
     '--repo', source.repo,
     '--revision', source.revision,
-    '--filename', source.fileName,
+    '--filename', source.repoPath || source.fileName,
     '--destination', destinationPath,
     '--destination-root', destinationRoot,
     '--expected-size', String(expectedSizeBytes || source.sizeBytes || 0),
@@ -227,12 +227,23 @@ async function downloadHuggingFaceSummaryArtifact({ artifact, destinationPath, e
       cleanupCancel?.();
       callback(value);
     };
+    let helperErrorCode = null;
+    let helperErrorMessage = null;
     const handleStdoutLine = (line) => {
       if (!line.trim() || settled || cancelError || (cancelSignal && cancelSignal.aborted)) {
         return;
       }
       try {
         const event = JSON.parse(line);
+        if (event.type === 'error') {
+          if (typeof event.code === 'string' && event.code) {
+            helperErrorCode = event.code;
+          }
+          if (typeof event.message === 'string' && event.message) {
+            helperErrorMessage = event.message;
+          }
+          return;
+        }
         if (event.type === 'progress' && typeof onProgress === 'function') {
           onProgress({
             downloaded: event.downloadedBytes,
@@ -284,8 +295,14 @@ async function downloadHuggingFaceSummaryArtifact({ artifact, destinationPath, e
         finish(resolve);
         return;
       }
-      const reason = stderrOutput.trim().split(/\r?\n/).filter(Boolean).pop() || `Hugging Face downloader exited with code ${code}.`;
-      finish(reject, new Error(reason.replace(/^ERROR:\s*/i, '')));
+      const reason = helperErrorMessage
+        || stderrOutput.trim().split(/\r?\n/).filter(Boolean).pop()
+        || `Hugging Face downloader exited with code ${code}.`;
+      const error = new Error(reason.replace(/^ERROR:\s*/i, ''));
+      if (helperErrorCode) {
+        error.code = helperErrorCode;
+      }
+      finish(reject, error);
     });
   });
 

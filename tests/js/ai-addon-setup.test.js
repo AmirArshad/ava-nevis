@@ -12,6 +12,7 @@ const crypto = require('node:crypto');
 const CHECKSUM_TARGET_SHA256 = 'a0700a1b17cb3f2328437cbc70a3ac543fab2c1e7d1d8014862d801e1eb11162';
 
 const {
+  AI_ADDON_CANCEL_CODE,
   AI_ADDON_PROGRESS_CHANNEL,
   checkAiAddonSetupStatus,
   checkSummaryModelCache,
@@ -3760,4 +3761,411 @@ test('retired bonsai-2-27b-q2-0 is hidden on fresh profiles, stays valid when in
   assert.equal(afterRemove.summaryLibrary.models.some((m) => m.modelId === 'bonsai-2-27b-q2-0'), false);
   assert.equal(fsModule.existsSync(getSummaryModelCacheDir(userDataDir, 'bonsai-2-27b-q2-0')), false);
   assert.equal(fsModule.existsSync(path.join(sharedRuntimeDir, 'extract', 'llama-cli.exe')), true);
+});
+
+test('multi-shard GGUF setup verifies all shards, aggregates progress/storage, and cleans up on cancel, corruption, and removal', async (t) => {
+  const realFs = require('fs');
+  const os = require('os');
+  const crypto = require('crypto');
+  const { getSummaryModelCacheDir } = require('../../src/ai-addon/manifest-store');
+
+  const tmpRoot = realFs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-multishard-'));
+  t.after(() => realFs.rmSync(tmpRoot, { recursive: true, force: true }));
+
+  const shard1Bytes = Buffer.from('GGUF-shard-one-weights-payload\n');
+  const shard2Bytes = Buffer.from('GGUF-shard-two-ple-engram-payload-extra\n');
+  const shard1Sha = crypto.createHash('sha256').update(shard1Bytes).digest('hex');
+  const shard2Sha = crypto.createHash('sha256').update(shard2Bytes).digest('hex');
+  const totalBytes = shard1Bytes.length + shard2Bytes.length;
+
+  const baseCatalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  const baseModel = baseCatalog.summary.models[0];
+  const files = [
+    {
+      fileName: 'Qwen4-Test-00001-of-00002.gguf',
+      repoPath: 'UD-IQ2_XXS/Qwen4-Test-00001-of-00002.gguf',
+      sha256: shard1Sha,
+      sizeBytes: shard1Bytes.length,
+      downloadUrl: 'https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ2_XXS/Qwen4-Test-00001-of-00002.gguf',
+    },
+    {
+      fileName: 'Qwen4-Test-00002-of-00002.gguf',
+      repoPath: 'UD-IQ2_XXS/Qwen4-Test-00002-of-00002.gguf',
+      sha256: shard2Sha,
+      sizeBytes: shard2Bytes.length,
+      downloadUrl: 'https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ2_XXS/Qwen4-Test-00002-of-00002.gguf',
+    },
+  ];
+  const shardedModel = {
+    ...structuredClone(baseModel),
+    id: 'qwen4-test-sharded',
+    label: 'Qwen 4 Sharded Test',
+    tier: 'high-capability',
+    memoryGuidance: { gpu: 24, unified: 32, minRuntimeBytes: shard1Bytes.length, residentWeightBytes: shard1Bytes.length },
+    artifact: {
+      ...structuredClone(baseModel.artifact),
+      fileName: files[0].fileName,
+      sha256: files[0].sha256,
+      downloadUrl: files[0].downloadUrl,
+      estimatedSizeBytes: totalBytes,
+      files,
+      source: {
+        provider: 'huggingface',
+        repo: 'unsloth/Qwen4-35B-A3B-GGUF',
+        revision: '3260a77d6f04ad2a5b227b1915b6a1d148140fad',
+        fileName: files[0].fileName,
+        repoPath: files[0].repoPath,
+        gated: false,
+        license: 'apache-2.0',
+        lfsSha256: files[0].sha256,
+        sizeBytes: totalBytes,
+        downloadUrl: files[0].downloadUrl,
+        files,
+      },
+      platformArtifacts: {
+        ...structuredClone(baseModel.artifact.platformArtifacts),
+        'win32-x64': {
+          ...structuredClone(baseModel.artifact.platformArtifacts['win32-x64']),
+          id: 'qwen4-test-sharded-win32-x64-cuda',
+          fileName: files[0].fileName,
+          sha256: files[0].sha256,
+          downloadUrl: files[0].downloadUrl,
+          files,
+        },
+      },
+    },
+  };
+  const catalog = {
+    ...baseCatalog,
+    summary: {
+      ...baseCatalog.summary,
+      models: [baseModel, shardedModel],
+    },
+  };
+
+  // 1. Successful multi-shard download, combined progress, full-hash, storage, and removal.
+  const userDataDir = path.join(tmpRoot, 'profile-ok');
+  const progressEvents = [];
+  const downloadedUrls = [];
+  const okStatus = await setupSummaryModel({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'qwen4-test-sharded',
+    fsModule: realFs,
+    catalog,
+    deviceMemory: { totalBytes: 24 * 1024 ** 3, availableBytes: 23 * 1024 ** 3 },
+    emitProgress: (event) => progressEvents.push(event),
+    downloader: async ({ url, destinationPath, onProgress }) => {
+      downloadedUrls.push(url);
+      if (url.endsWith('.tar.gz') || url.endsWith('.zip')) {
+        realFs.writeFileSync(destinationPath, 'runtime archive\n');
+        return;
+      }
+      const payload = url.includes('00001-of-00002') ? shard1Bytes : shard2Bytes;
+      onProgress?.({ downloaded: Math.floor(payload.length / 2), total: payload.length, percent: 50, speedBytesPerSec: 100 });
+      realFs.writeFileSync(destinationPath, payload);
+      onProgress?.({ downloaded: payload.length, total: payload.length, percent: 100, speedBytesPerSec: 100 });
+    },
+    extractor: async (_archive, extractDir) => {
+      realFs.mkdirSync(extractDir, { recursive: true });
+      realFs.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'bin');
+    },
+    runtimeValidator: async () => ({ ok: true }),
+  });
+
+  assert.equal(okStatus.features.summary.status, 'ready');
+  assert.equal(okStatus.features.summary.setupComplete, true);
+  assert.ok(downloadedUrls.some((u) => u.includes('00001-of-00002.gguf')));
+  assert.ok(downloadedUrls.some((u) => u.includes('00002-of-00002.gguf')));
+  const modelDownloadEvents = progressEvents.filter((e) => e.phase === 'downloading' && e.totalBytes === totalBytes);
+  assert.ok(modelDownloadEvents.length >= 2, 'should emit combined totalBytes across shards');
+  assert.ok(modelDownloadEvents.some((e) => e.downloadedBytes > shard1Bytes.length), 'second shard progress should aggregate bytes');
+
+  const modelDir = getSummaryModelCacheDir(userDataDir, 'qwen4-test-sharded');
+  const shard1Path = path.join(modelDir, files[0].fileName);
+  const shard2Path = path.join(modelDir, files[1].fileName);
+  assert.equal(realFs.existsSync(shard1Path), true);
+  assert.equal(realFs.existsSync(shard2Path), true);
+
+  const statusWithSizes = await checkAiAddonSetupStatus({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    fsModule: realFs,
+    catalog,
+    verifyChecksums: true,
+    includeStorageSizes: true,
+  });
+  assert.equal(statusWithSizes.features.summary.storage.modelBytes, totalBytes);
+  const libEntry = statusWithSizes.summaryLibrary.models.find((m) => m.modelId === 'qwen4-test-sharded');
+  assert.equal(libEntry.installedBytes, totalBytes);
+  assert.equal(libEntry.setupComplete, true);
+
+  // 2. Corrupting shard 2 fails checkSummaryModelCache with checksum mismatch.
+  realFs.writeFileSync(shard2Path, Buffer.from('corrupt-shard-two-bytes'));
+  const corruptCache = await checkSummaryModelCache({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'qwen4-test-sharded',
+    fsModule: realFs,
+    catalog,
+    verifyChecksum: true,
+  });
+  assert.equal(corruptCache.valid, false);
+  assert.equal(corruptCache.checksumStatus, 'mismatch');
+
+  // 3. Removing shard 2 marks cache as not installed (partial).
+  realFs.unlinkSync(shard2Path);
+  const missingShardCache = await checkSummaryModelCache({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'qwen4-test-sharded',
+    fsModule: realFs,
+    catalog,
+    verifyChecksum: true,
+  });
+  assert.equal(missingShardCache.installed, false);
+  assert.equal(missingShardCache.partial, true);
+  assert.equal(missingShardCache.valid, false);
+
+  // 4. Full removal deletes the entire model directory and all shards.
+  realFs.writeFileSync(shard2Path, shard2Bytes);
+  const afterRemove = await removeSummaryModel({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'qwen4-test-sharded',
+    fsModule: realFs,
+    catalog,
+  });
+  assert.equal(realFs.existsSync(modelDir), false);
+  assert.equal(afterRemove.summaryLibrary.models.find((m) => m.modelId === 'qwen4-test-sharded').installed, false);
+
+  // 5. Canceling during shard 2 removes shard 1 and all partial downloads cleanly.
+  const cancelProfile = path.join(tmpRoot, 'profile-cancel');
+  const controller = new AbortController();
+  const cancelStatus = await setupSummaryModel({
+    userDataDir: cancelProfile,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'qwen4-test-sharded',
+    fsModule: realFs,
+    catalog,
+    deviceMemory: { totalBytes: 24 * 1024 ** 3, availableBytes: 23 * 1024 ** 3 },
+    cancelSignal: controller.signal,
+    downloader: async ({ url, destinationPath }) => {
+      if (url.endsWith('.tar.gz') || url.endsWith('.zip')) {
+        realFs.writeFileSync(destinationPath, 'runtime archive\n');
+        return;
+      }
+      if (url.includes('00001-of-00002')) {
+        realFs.writeFileSync(destinationPath, shard1Bytes);
+        return;
+      }
+      realFs.writeFileSync(destinationPath, Buffer.from('partial-shard-2'));
+      controller.abort();
+      const err = new Error('Summary model setup was canceled.');
+      err.code = AI_ADDON_CANCEL_CODE;
+      throw err;
+    },
+    extractor: async (_archive, extractDir) => {
+      realFs.mkdirSync(extractDir, { recursive: true });
+      realFs.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'bin');
+    },
+  });
+  const cancelModelDir = getSummaryModelCacheDir(cancelProfile, 'qwen4-test-sharded');
+  assert.equal(realFs.existsSync(path.join(cancelModelDir, files[0].fileName)), false);
+  assert.equal(realFs.existsSync(path.join(cancelModelDir, `${files[1].fileName}.download`)), false);
+  assert.equal(cancelStatus.summaryLibrary.models.find((m) => m.modelId === 'qwen4-test-sharded').status, 'notConfigured');
+
+  // 6. Transient failure on shard 2 preserves shard 1 + .hf-download for resume, and retry skips shard 1.
+  const resumeProfile = path.join(tmpRoot, 'profile-resume');
+  const resumeCalls = [];
+  let failShard2Once = true;
+  const runResumeSetup = () => setupSummaryModel({
+    userDataDir: resumeProfile,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'qwen4-test-sharded',
+    fsModule: realFs,
+    catalog,
+    deviceMemory: { totalBytes: 24 * 1024 ** 3, availableBytes: 23 * 1024 ** 3 },
+    downloader: async ({ url, destinationPath }) => {
+      resumeCalls.push(url);
+      if (url.endsWith('.tar.gz') || url.endsWith('.zip')) {
+        realFs.writeFileSync(destinationPath, 'runtime archive\n');
+        return;
+      }
+      if (url.includes('00001-of-00002')) {
+        realFs.writeFileSync(destinationPath, shard1Bytes);
+        return;
+      }
+      if (failShard2Once) {
+        failShard2Once = false;
+        realFs.mkdirSync(`${destinationPath}.hf-download`, { recursive: true });
+        realFs.writeFileSync(path.join(`${destinationPath}.hf-download`, 'blob.incomplete'), Buffer.from('partial'));
+        throw new Error('transient network reset');
+      }
+      realFs.rmSync(`${destinationPath}.hf-download`, { recursive: true, force: true });
+      realFs.writeFileSync(destinationPath, shard2Bytes);
+    },
+    extractor: async (_archive, extractDir) => {
+      realFs.mkdirSync(extractDir, { recursive: true });
+      realFs.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'bin');
+    },
+    runtimeValidator: async () => ({ valid: true, message: 'OK' }),
+  });
+
+  const failedResumeStatus = await runResumeSetup();
+  const resumeModelDir = getSummaryModelCacheDir(resumeProfile, 'qwen4-test-sharded');
+  assert.equal(failedResumeStatus.summaryLibrary.models.find((m) => m.modelId === 'qwen4-test-sharded').status, 'error');
+  assert.equal(realFs.existsSync(path.join(resumeModelDir, files[0].fileName)), true);
+  assert.equal(realFs.existsSync(path.join(resumeModelDir, `${files[1].fileName}.download.hf-download`)), true);
+
+  resumeCalls.length = 0;
+  const recoveredStatus = await runResumeSetup();
+  assert.equal(recoveredStatus.summaryLibrary.models.find((m) => m.modelId === 'qwen4-test-sharded').status, 'ready');
+  assert.equal(resumeCalls.some((u) => u.includes('00001-of-00002')), false, 'shard 1 reused without re-download');
+  assert.equal(resumeCalls.some((u) => u.includes('00002-of-00002')), true);
+
+  // 7. Shard-2 CHECKSUM_MISMATCH cleans up shard 1 and .download.hf-download.
+  const checksumProfile = path.join(tmpRoot, 'profile-checksum');
+  const checksumStatus = await setupSummaryModel({
+    userDataDir: checksumProfile,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'qwen4-test-sharded',
+    fsModule: realFs,
+    catalog,
+    deviceMemory: { totalBytes: 24 * 1024 ** 3, availableBytes: 23 * 1024 ** 3 },
+    downloader: async ({ url, destinationPath }) => {
+      if (url.endsWith('.tar.gz') || url.endsWith('.zip')) {
+        realFs.writeFileSync(destinationPath, 'runtime archive\n');
+        return;
+      }
+      if (url.includes('00001-of-00002')) {
+        realFs.writeFileSync(destinationPath, shard1Bytes);
+        return;
+      }
+      realFs.mkdirSync(`${destinationPath}.hf-download`, { recursive: true });
+      const err = new Error('Hugging Face download checksum does not match the pinned checksum.');
+      err.code = 'CHECKSUM_MISMATCH';
+      throw err;
+    },
+    extractor: async (_archive, extractDir) => {
+      realFs.mkdirSync(extractDir, { recursive: true });
+      realFs.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'bin');
+    },
+  });
+  const checksumModelDir = getSummaryModelCacheDir(checksumProfile, 'qwen4-test-sharded');
+  assert.equal(checksumStatus.summaryLibrary.models.find((m) => m.modelId === 'qwen4-test-sharded').status, 'error');
+  assert.equal(realFs.existsSync(path.join(checksumModelDir, files[0].fileName)), false);
+  assert.equal(realFs.existsSync(path.join(checksumModelDir, `${files[1].fileName}.download.hf-download`)), false);
+
+  // 8. Removing a sharded model preserves the shared runtime while another model using the same runtime stays installed.
+  const siblingModel = {
+    ...structuredClone(baseModel),
+    id: 'sibling-single',
+    label: 'Sibling Single',
+    artifact: {
+      ...structuredClone(baseModel.artifact),
+      fileName: 'sibling.gguf',
+      sha256: shard1Sha,
+      downloadUrl: files[0].downloadUrl,
+      estimatedSizeBytes: shard1Bytes.length,
+      platformArtifacts: {
+        ...structuredClone(baseModel.artifact.platformArtifacts),
+        'win32-x64': {
+          ...structuredClone(baseModel.artifact.platformArtifacts['win32-x64']),
+          id: 'sibling-single-win32-x64-cuda',
+          fileName: 'sibling.gguf',
+          sha256: shard1Sha,
+          downloadUrl: files[0].downloadUrl,
+        },
+      },
+    },
+  };
+  const sharedCatalog = {
+    ...catalog,
+    summary: {
+      ...catalog.summary,
+      models: [...catalog.summary.models, siblingModel],
+    },
+  };
+  await setupSummaryModel({
+    userDataDir: resumeProfile,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'sibling-single',
+    fsModule: realFs,
+    catalog: sharedCatalog,
+    deviceMemory: { totalBytes: 24 * 1024 ** 3, availableBytes: 23 * 1024 ** 3 },
+    downloader: async ({ destinationPath }) => {
+      realFs.writeFileSync(destinationPath, shard1Bytes);
+    },
+    runtimeValidator: async () => ({ valid: true, message: 'OK' }),
+  });
+  await removeSummaryModel({
+    userDataDir: resumeProfile,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'qwen4-test-sharded',
+    replacementModelId: 'sibling-single',
+    fsModule: realFs,
+    catalog: sharedCatalog,
+  });
+  assert.equal(realFs.existsSync(resumeModelDir), false);
+  const { getSharedSummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
+  const sharedRuntimeDir = getSharedSummaryRuntimeDir(
+    resumeProfile,
+    getSummaryArtifactForPlatform('sibling-single', 'win32', 'x64', sharedCatalog),
+    sharedCatalog,
+  );
+  assert.equal(
+    realFs.existsSync(path.join(sharedRuntimeDir, 'extract', 'llama-cli.exe')),
+    true,
+    'shared runtime preserved while sibling model remains installed',
+  );
+});
+
+test('validateSummarySetupArtifact rejects unsafe, duplicate, inconsistent, or unallowed multi-shard pins', () => {
+  const { validateSummarySetupArtifact, getSummaryArtifactPath } = require('../../src/ai-addon/manifest-store');
+  const sha1 = 'a'.repeat(64);
+  const sha2 = 'b'.repeat(64);
+  const baseUrl = 'https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad';
+  const validArtifact = {
+    modelId: 'qwen4-test',
+    fileName: 'shard1.gguf',
+    sha256: sha1,
+    estimatedSizeBytes: 200,
+    downloadUrl: `${baseUrl}/UD-IQ2_XXS/shard1.gguf`,
+    files: [
+      { fileName: 'shard1.gguf', repoPath: 'UD-IQ2_XXS/shard1.gguf', sha256: sha1, sizeBytes: 100, downloadUrl: `${baseUrl}/UD-IQ2_XXS/shard1.gguf` },
+      { fileName: 'shard2.gguf', repoPath: 'UD-IQ2_XXS/shard2.gguf', sha256: sha2, sizeBytes: 100, downloadUrl: `${baseUrl}/UD-IQ2_XXS/shard2.gguf` },
+    ],
+  };
+  assert.equal(validateSummarySetupArtifact(validArtifact), null);
+  assert.equal(getSummaryArtifactPath('/tmp/ud', { modelId: 'q', fileName: '../escape.gguf' }), null);
+  assert.equal(getSummaryArtifactPath('/tmp/ud', { modelId: 'q', fileName: 'C:drive.gguf' }), null);
+  assert.ok(validateSummarySetupArtifact({ ...validArtifact, fileName: 'other.gguf' }));
+  assert.ok(validateSummarySetupArtifact({ ...validArtifact, sha256: sha2 }));
+  assert.ok(validateSummarySetupArtifact({
+    ...validArtifact,
+    files: [validArtifact.files[0], { ...validArtifact.files[1], fileName: 'shard1.gguf' }],
+  }));
+  assert.ok(validateSummarySetupArtifact({
+    ...validArtifact,
+    files: [validArtifact.files[0], { ...validArtifact.files[1], repoPath: '../escape/shard2.gguf' }],
+  }));
+  assert.ok(validateSummarySetupArtifact({
+    ...validArtifact,
+    files: [validArtifact.files[0], { ...validArtifact.files[1], sizeBytes: 0 }],
+  }));
+  assert.ok(validateSummarySetupArtifact({
+    ...validArtifact,
+    files: [validArtifact.files[0], { ...validArtifact.files[1], downloadUrl: 'https://evil.example.com/shard2.gguf' }],
+  }));
 });

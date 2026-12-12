@@ -492,8 +492,73 @@ function buildSpeakrsSpawnEnv({
   return speakrsEnv;
 }
 
+function isSafeSummaryArtifactFileName(fileName) {
+  return typeof fileName === 'string'
+    && fileName.length > 0
+    && !fileName.includes('\0')
+    && !fileName.includes(':')
+    && !fileName.includes('/')
+    && !fileName.includes('\\')
+    && fileName !== '.'
+    && fileName !== '..'
+    && path.basename(fileName) === fileName;
+}
+
+function isSafeSummaryRepoPath(repoPath) {
+  if (
+    typeof repoPath !== 'string'
+    || repoPath.length === 0
+    || repoPath.includes('\0')
+    || repoPath.includes(':')
+    || repoPath.includes('\\')
+    || repoPath.startsWith('/')
+    || repoPath.endsWith('/')
+  ) {
+    return false;
+  }
+  const parts = repoPath.split('/');
+  return parts.every((part) => (
+    part.length > 0
+    && part !== '.'
+    && part !== '..'
+    && path.basename(part) === part
+  ));
+}
+
+function getSummaryArtifactFiles(artifact) {
+  if (!artifact) {
+    return [];
+  }
+  if (Array.isArray(artifact.files) && artifact.files.length > 0) {
+    return artifact.files;
+  }
+  if (!artifact.fileName) {
+    return [];
+  }
+  return [{
+    fileName: artifact.fileName,
+    ...(artifact.source?.repoPath ? { repoPath: artifact.source.repoPath } : {}),
+    sha256: artifact.sha256 || null,
+    sizeBytes: Number(artifact.estimatedSizeBytes || artifact.source?.sizeBytes) || null,
+    downloadUrl: artifact.downloadUrl || null,
+  }];
+}
+
+function getSummaryArtifactFilePaths(userDataDir, artifact) {
+  if (!artifact) {
+    return [];
+  }
+  const modelCacheDir = getSummaryModelCacheDir(userDataDir, artifact.modelId);
+  return getSummaryArtifactFiles(artifact).map((file) => ({
+    ...file,
+    filePath: isSafeSummaryArtifactFileName(file?.fileName)
+      ? path.join(modelCacheDir, file.fileName)
+      : null,
+  }));
+}
+
 function getSummaryArtifactPath(userDataDir, artifact) {
-  if (!artifact || !artifact.fileName) {
+  if (!artifact || !isSafeSummaryArtifactFileName(artifact.fileName)) {
     return null;
   }
 
@@ -526,6 +591,34 @@ function getReclaimableAllocatedBytes(target, device, fsModule = fs) {
   }
 }
 
+function getCommittedMultiShardBytes(artifactFiles, device, fsModule = fs) {
+  if (!Array.isArray(artifactFiles) || artifactFiles.length <= 1) {
+    return 0;
+  }
+  let committed = 0;
+  for (const file of artifactFiles) {
+    const expectedSize = Number(file?.sizeBytes) || 0;
+    if (!file?.filePath || expectedSize <= 0) {
+      continue;
+    }
+    try {
+      const stats = fsModule.lstatSync(file.filePath);
+      if (stats.isSymbolicLink() || !stats.isFile()) {
+        continue;
+      }
+      if (device != null && stats.dev !== device) {
+        continue;
+      }
+      if (Number(stats.size) === expectedSize) {
+        committed += expectedSize;
+      }
+    } catch (_) {
+      // Shard is not yet committed on disk.
+    }
+  }
+  return committed;
+}
+
 // Setup removes runtime staging before creating it again. Direct downloads
 // truncate their temporary file; HF downloads keep it until the new file has
 // been fetched and verified, so it cannot pay for that download.
@@ -545,15 +638,25 @@ function getSummaryStorageFit({
   const modelPath = getSummaryArtifactPath(userDataDir, artifact);
   const runtimeDir = isStore ? null : getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
   if (!modelPath || (!isStore && !runtimeDir)) return null;
-  const modelBytes = Number(artifact.estimatedSizeBytes) || 0;
+  const artifactFiles = getSummaryArtifactFilePaths(userDataDir, artifact);
+  const pinnedFilesTotalBytes = Array.isArray(artifact.files) && artifact.files.length > 0
+    ? artifactFiles.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0)
+    : 0;
+  const modelBytes = Math.max(Number(artifact.estimatedSizeBytes) || 0, pinnedFilesTotalBytes);
   const runtimeReadyForInstall = Boolean(runtimeCache?.valid && !runtimeCache?.runtimeOutdated);
+  const directReclaimPaths = artifactFiles
+    .map((file) => (file.filePath ? `${file.filePath}.download` : null))
+    .filter(Boolean);
   const parts = [
     { target: path.dirname(modelPath), required: cache?.valid ? 0 : modelBytes,
-      reclaim: artifact.source?.provider === 'huggingface' || (!isStore && !runtimeReadyForInstall) ? null : `${modelPath}.download` },
+      committedShards: !cache?.valid && artifactFiles.length > 1 ? artifactFiles : null,
+      reclaim: artifact.source?.provider === 'huggingface' || (!isStore && !runtimeReadyForInstall)
+        ? null
+        : (directReclaimPaths.length > 0 ? directReclaimPaths : [`${modelPath}.download`]) },
     ...(isStore ? [] : [{
       target: path.dirname(runtimeDir),
       required: runtimeReadyForInstall ? 0 : getSummaryRuntimePeakBytes(runtimeArtifact),
-      reclaim: `${runtimeDir}.staging`,
+      reclaim: [`${runtimeDir}.staging`],
     }]),
   ];
   const volumes = new Map();
@@ -575,9 +678,14 @@ function getSummaryStorageFit({
       } catch (_) {
         device = null;
       }
-      const reclaimable = part.reclaim && device != null
-        ? getReclaimableAllocatedBytes(part.reclaim, device, fsModule) : 0;
-      const required = Math.max(0, part.required - reclaimable);
+      const reclaimTargets = Array.isArray(part.reclaim) ? part.reclaim : (part.reclaim ? [part.reclaim] : []);
+      const reclaimable = device != null
+        ? reclaimTargets.reduce((sum, targetPath) => sum + getReclaimableAllocatedBytes(targetPath, device, fsModule), 0)
+        : 0;
+      const committedBytes = device != null && Array.isArray(part.committedShards)
+        ? getCommittedMultiShardBytes(part.committedShards, device, fsModule)
+        : 0;
+      const required = Math.max(0, part.required - committedBytes - reclaimable);
       const key = device == null ? existing : device;
       const group = volumes.get(key) || { requiredBytes: 0, availableBytes: available };
       group.requiredBytes += required;
@@ -864,8 +972,13 @@ function buildSummaryStorageFootprint({
   const runtimeDir = runtimeCache?.runtimeDir || null;
   const cacheBytes = includeSizes ? getDirectorySizeBytes(modelCacheDir, fsModule) : null;
   const runtimeBytes = includeSizes ? (isBundledRuntime ? 0 : getDirectorySizeBytes(runtimeDir, fsModule)) : null;
-  const artifactSize = includeSizes && cache?.installed && typeof cache?.artifactPath === 'string'
-    ? getFileSizeBytes(cache.artifactPath, fsModule)
+  const artifactFilePaths = includeSizes && cache?.installed && cache?.artifact
+    ? getSummaryArtifactFilePaths(userDataDir, cache.artifact).map((file) => file.filePath).filter(Boolean)
+    : [];
+  const artifactSize = includeSizes && cache?.installed
+    ? (artifactFilePaths.length > 0
+      ? artifactFilePaths.reduce((sum, filePath) => sum + getFileSizeBytes(filePath, fsModule), 0)
+      : (typeof cache?.artifactPath === 'string' ? getFileSizeBytes(cache.artifactPath, fsModule) : 0))
     : 0;
   const modelBytes = artifactSize || (cache?.installed ? cache?.estimatedSizeBytes || 0 : 0);
   const estimatedModelBytes = cache?.artifact?.estimatedSizeBytes || null;
@@ -2542,10 +2655,32 @@ async function checkSummaryModelCache({
   }
 
   const artifactPath = getSummaryArtifactPath(userDataDir, artifact);
+  const artifactFiles = getSummaryArtifactFilePaths(userDataDir, artifact);
   const modelCacheDir = getSummaryModelCacheDir(userDataDir, artifact.modelId);
   const existsSync = bindFsMethod(fsModule, 'existsSync');
-  const installed = Boolean(artifactPath && existsSync && existsSync(artifactPath));
+  const hasConsistentPrimaryShard = !Array.isArray(artifact.files)
+    || artifact.files.length === 0
+    || (
+      artifact.fileName === artifactFiles[0]?.fileName
+      && artifact.sha256 === artifactFiles[0]?.sha256
+    );
+  const hasValidFilenames = Boolean(
+    isSafeSummaryArtifactFileName(artifact.fileName)
+    && artifactFiles.length > 0
+    && hasConsistentPrimaryShard
+    && artifactFiles.every((file) => Boolean(file.filePath)),
+  );
+  const installed = Boolean(
+    hasValidFilenames
+    && existsSync
+    && artifactFiles.every((file) => existsSync(file.filePath)),
+  );
   const partial = Boolean(modelCacheDir && existsSync && existsSync(modelCacheDir) && !installed);
+  const allChecksumsPinned = Boolean(
+    isPinnedSha256(artifact.sha256)
+    && artifactFiles.length > 0
+    && artifactFiles.every((file) => isPinnedSha256(file.sha256)),
+  );
 
   const base = {
     supported: true,
@@ -2560,11 +2695,11 @@ async function checkSummaryModelCache({
     installed,
     partial,
     valid: false,
-    checksumStatus: artifact.sha256 ? 'notChecked' : 'pendingPinnedChecksum',
+    checksumStatus: allChecksumsPinned ? 'notChecked' : 'pendingPinnedChecksum',
     validationStatus: artifact.validationStatus,
   };
 
-  if (!artifact.fileName) {
+  if (!hasValidFilenames) {
     return {
       ...base,
       reason: 'Summary setup artifact filename is not configured.',
@@ -2581,7 +2716,7 @@ async function checkSummaryModelCache({
     };
   }
 
-  if (!isPinnedSha256(artifact.sha256)) {
+  if (!allChecksumsPinned) {
     return {
       ...base,
       reason: 'Pinned summary artifact checksum is not configured.',
@@ -2598,52 +2733,55 @@ async function checkSummaryModelCache({
     };
   }
 
-  const fingerprint = verifyChecksumIfChanged
-    ? getSummaryArtifactFingerprint(artifactPath, fsModule)
-    : null;
-  if (fingerprint) {
-    const cached = summaryChecksumFingerprintCache.get(fingerprint);
-    if (cached && cached.expectedSha256 === artifact.sha256 && cached.actualSha256 === artifact.sha256) {
+  let primaryActualSha256 = null;
+  let allSkippedUnchanged = true;
+  for (let index = 0; index < artifactFiles.length; index += 1) {
+    const file = artifactFiles[index];
+    const fingerprint = verifyChecksumIfChanged
+      ? getSummaryArtifactFingerprint(file.filePath, fsModule)
+      : null;
+    if (fingerprint) {
+      const cached = summaryChecksumFingerprintCache.get(fingerprint);
+      if (cached && cached.expectedSha256 === file.sha256 && cached.actualSha256 === file.sha256) {
+        if (index === 0) {
+          primaryActualSha256 = cached.actualSha256;
+        }
+        continue;
+      }
+    }
+    allSkippedUnchanged = false;
+    const actualSha256 = await hashFileSha256(file.filePath, fsModule);
+    if (actualSha256 !== file.sha256) {
+      if (fingerprint) {
+        summaryChecksumFingerprintCache.delete(fingerprint);
+      }
       return {
         ...base,
-        actualSha256: cached.actualSha256,
-        valid: true,
-        checksumStatus: 'match',
-        validationStatus: 'ready',
-        reason: null,
-        checksumSkippedUnchanged: true,
+        actualSha256,
+        checksumStatus: 'mismatch',
+        validationStatus: 'error',
+        reason: 'Summary model artifact checksum does not match the pinned checksum.',
       };
     }
-  }
-
-  const actualSha256 = await hashFileSha256(artifactPath, fsModule);
-  if (actualSha256 !== artifact.sha256) {
     if (fingerprint) {
-      summaryChecksumFingerprintCache.delete(fingerprint);
+      summaryChecksumFingerprintCache.set(fingerprint, {
+        expectedSha256: file.sha256,
+        actualSha256,
+      });
     }
-    return {
-      ...base,
-      actualSha256,
-      checksumStatus: 'mismatch',
-      validationStatus: 'error',
-      reason: 'Summary model artifact checksum does not match the pinned checksum.',
-    };
-  }
-
-  if (fingerprint) {
-    summaryChecksumFingerprintCache.set(fingerprint, {
-      expectedSha256: artifact.sha256,
-      actualSha256,
-    });
+    if (index === 0) {
+      primaryActualSha256 = actualSha256;
+    }
   }
 
   return {
     ...base,
-    actualSha256,
+    actualSha256: primaryActualSha256,
     valid: true,
     checksumStatus: 'match',
     validationStatus: 'ready',
     reason: null,
+    ...(verifyChecksumIfChanged && allSkippedUnchanged ? { checksumSkippedUnchanged: true } : {}),
   };
 }
 
@@ -3030,17 +3168,45 @@ function validateSummarySetupArtifact(artifact) {
   if (!artifact) {
     return 'No summary setup artifact is available for this platform.';
   }
-  if (!artifact.fileName) {
+  if (!isSafeSummaryArtifactFileName(artifact.fileName)) {
     return 'Summary setup artifact filename is not configured.';
   }
-  if (!isPinnedSha256(artifact.sha256)) {
-    return 'Pinned summary artifact checksum is not configured.';
+  if (artifact.source?.repoPath && !isSafeSummaryRepoPath(artifact.source.repoPath)) {
+    return 'Summary setup artifact filename is not configured.';
   }
-  if (!artifact.downloadUrl) {
-    return 'Pinned summary setup artifact download URL is not configured.';
+  const files = getSummaryArtifactFiles(artifact);
+  if (files.length === 0) {
+    return 'Summary setup artifact filename is not configured.';
   }
-  if (!isAllowedDownloadUrl(artifact.downloadUrl)) {
-    return 'Pinned summary setup artifact host is not allowed.';
+  if (Array.isArray(artifact.files) && artifact.files.length > 0) {
+    if (artifact.fileName !== files[0].fileName) {
+      return 'Summary setup artifact filename is not configured.';
+    }
+    if (artifact.sha256 !== files[0].sha256) {
+      return 'Pinned summary artifact checksum is not configured.';
+    }
+  }
+  const seenFileNames = new Set();
+  for (const file of files) {
+    if (!isSafeSummaryArtifactFileName(file?.fileName) || seenFileNames.has(file.fileName)) {
+      return 'Summary setup artifact filename is not configured.';
+    }
+    if (file.repoPath && !isSafeSummaryRepoPath(file.repoPath)) {
+      return 'Summary setup artifact filename is not configured.';
+    }
+    seenFileNames.add(file.fileName);
+    if (!isPinnedSha256(file.sha256)) {
+      return 'Pinned summary artifact checksum is not configured.';
+    }
+    if (!file.downloadUrl) {
+      return 'Pinned summary setup artifact download URL is not configured.';
+    }
+    if (!isAllowedDownloadUrl(file.downloadUrl)) {
+      return 'Pinned summary setup artifact host is not allowed.';
+    }
+    if (Array.isArray(artifact.files) && !isPinnedByteSize(file.sizeBytes)) {
+      return 'Pinned summary setup artifact size is not configured.';
+    }
   }
   return null;
 }
@@ -3185,6 +3351,8 @@ module.exports = {
   getSummaryStorageFit,
   getSummaryRuntimeExecutablePath,
   // Private helpers used by setup flows / other ai-addon modules
+  getSummaryArtifactFiles,
+  getSummaryArtifactFilePaths,
   bindFsMethod,
   loadManifest,
   writeFileAtomicSync,

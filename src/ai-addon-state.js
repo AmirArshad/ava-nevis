@@ -581,17 +581,47 @@ const GEMMA_SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
   'linux-x64': B13023_SUMMARY_RUNTIME_ARTIFACTS['linux-x64'],
 });
 
-function buildHuggingFaceModelSource({ repo, revision, fileName, sha256, sizeBytes }) {
+function buildHuggingFaceModelSource({ repo, revision, fileName, repoPath = null, sha256, sizeBytes, files = null }) {
+  if (Array.isArray(files) && files.length > 0) {
+    const normalizedFiles = files.map((file) => {
+      const localFileName = file.fileName;
+      const remotePath = file.repoPath || localFileName;
+      return {
+        fileName: localFileName,
+        ...(remotePath !== localFileName ? { repoPath: remotePath } : {}),
+        sha256: file.sha256,
+        sizeBytes: file.sizeBytes,
+        downloadUrl: `https://huggingface.co/${repo}/resolve/${revision}/${remotePath}`,
+      };
+    });
+    const primary = normalizedFiles[0];
+    const totalSizeBytes = normalizedFiles.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0);
+    return {
+      provider: 'huggingface',
+      repo,
+      revision,
+      fileName: primary.fileName,
+      ...(primary.repoPath ? { repoPath: primary.repoPath } : {}),
+      gated: false,
+      license: 'apache-2.0',
+      lfsSha256: primary.sha256,
+      sizeBytes: totalSizeBytes,
+      downloadUrl: primary.downloadUrl,
+      files: normalizedFiles,
+    };
+  }
+  const remotePath = repoPath || fileName;
   return {
     provider: 'huggingface',
     repo,
     revision,
     fileName,
+    ...(remotePath !== fileName ? { repoPath: remotePath } : {}),
     gated: false,
     license: 'apache-2.0',
     lfsSha256: sha256,
     sizeBytes,
-    downloadUrl: `https://huggingface.co/${repo}/resolve/${revision}/${fileName}`,
+    downloadUrl: `https://huggingface.co/${repo}/resolve/${revision}/${remotePath}`,
   };
 }
 
@@ -646,12 +676,35 @@ const SUMMARY_MODEL_SOURCES = deepFreeze({
     repo: 'unsloth/Qwen3.8-27B-GGUF', revision: '4af51b3542f775b0a8e4b310bfb3f17e01c306c9',
     fileName: 'Qwen3.8-27B-UD-Q4_K_M.gguf', sha256: '1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529', sizeBytes: 16564259744,
   }),
+  'qwen4-35b-a3b': buildHuggingFaceModelSource({
+    repo: 'unsloth/Qwen4-35B-A3B-GGUF',
+    revision: '3260a77d6f04ad2a5b227b1915b6a1d148140fad',
+    files: [
+      {
+        fileName: 'Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf',
+        repoPath: 'UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf',
+        sha256: 'a3279790ac5ed52479275f9d7877f473f98261620541184d51a46d4414e2cc3b',
+        sizeBytes: 11876524128,
+      },
+      {
+        fileName: 'Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf',
+        repoPath: 'UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf',
+        sha256: '419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4',
+        sizeBytes: 11520258240,
+      },
+    ],
+  }),
 });
 
 function buildSummaryArtifact({ modelId, label, runtimeArchitecture, runtimeCatalog = null }) {
   const artifactBaseId = `${modelId}-gguf`;
   const source = SUMMARY_MODEL_SOURCES[modelId];
-  const validationStatus = source && source.lfsSha256 && source.downloadUrl ? 'ready' : 'pendingPinnedArtifact';
+  const sourceFiles = Array.isArray(source?.files) && source.files.length > 0 ? source.files : null;
+  const allFilesReady = sourceFiles
+    ? sourceFiles.every((file) => Boolean(file?.fileName && file.sha256 && file.downloadUrl && Number(file.sizeBytes) > 0))
+    : Boolean(source && source.lfsSha256 && source.downloadUrl);
+  const validationStatus = allFilesReady ? 'ready' : 'pendingPinnedArtifact';
+  const filesField = sourceFiles ? { files: sourceFiles } : {};
 
   return {
     format: 'gguf',
@@ -660,6 +713,7 @@ function buildSummaryArtifact({ modelId, label, runtimeArchitecture, runtimeCata
     sha256: source ? source.lfsSha256 : null,
     downloadUrl: source ? source.downloadUrl : null,
     estimatedSizeBytes: source ? source.sizeBytes : null,
+    ...filesField,
     source: source || null,
     validationStatus,
     llamaCpp: {
@@ -682,6 +736,7 @@ function buildSummaryArtifact({ modelId, label, runtimeArchitecture, runtimeCata
         fileName: source ? source.fileName : null,
         sha256: source ? source.lfsSha256 : null,
         downloadUrl: source ? source.downloadUrl : null,
+        ...filesField,
         source: source || null,
         validationStatus,
       },
@@ -696,6 +751,7 @@ function buildSummaryArtifact({ modelId, label, runtimeArchitecture, runtimeCata
         fileName: source ? source.fileName : null,
         sha256: source ? source.lfsSha256 : null,
         downloadUrl: source ? source.downloadUrl : null,
+        ...filesField,
         source: source || null,
         validationStatus,
       },
@@ -710,6 +766,7 @@ function buildSummaryArtifact({ modelId, label, runtimeArchitecture, runtimeCata
         fileName: source ? source.fileName : null,
         sha256: source ? source.lfsSha256 : null,
         downloadUrl: source ? source.downloadUrl : null,
+        ...filesField,
         source: source || null,
         validationStatus,
       },
@@ -993,6 +1050,33 @@ const AI_MODEL_CATALOG = deepFreeze({
         profiles: SUMMARY_PROFILES.map((profile) => profile.id),
       },
       {
+        id: 'qwen4-35b-a3b',
+        label: 'Qwen 4 35B-A3B',
+        description: 'Mixture-of-experts model with fast 3B-active decode and lazy-loaded n-gram memory for complex analysis.',
+        tier: 'high-capability',
+        memoryGuidance: { gpu: 24, unified: 32, minRuntimeBytes: 13399490560, residentWeightBytes: 11876524128 },
+        family: 'Qwen4',
+        runtime: 'llama.cpp',
+        runtimeCatalog: 'b13023',
+        inference: {
+          contextTokens: 32768,
+          family: 'qwen',
+          promptFormat: 'chatml',
+          architecture: 'qwen4exp',
+          disableThinking: true,
+          singleTurnOnly: true,
+          reasoningBudget: 0,
+          lazyMode: 'auto',
+        },
+        artifact: buildSummaryArtifact({
+          modelId: 'qwen4-35b-a3b',
+          label: 'Qwen 4 35B-A3B UD-IQ2_XXS GGUF',
+          runtimeArchitecture: 'qwen4exp',
+          runtimeCatalog: 'b13023',
+        }),
+        profiles: SUMMARY_PROFILES.map((profile) => profile.id),
+      },
+      {
         id: 'inkling-2-mini',
         label: 'Inkling 2 Mini',
         description: 'Intended for longer, more involved questions on high-memory devices.',
@@ -1139,6 +1223,10 @@ function getSummaryArtifactForPlatform(modelId, platform = process.platform, arc
     validationStatus: selectedRuntime.validationStatus,
   } : artifact.llamaCpp || null;
 
+  const rawFiles = Array.isArray(platformArtifact.files) && platformArtifact.files.length > 0
+    ? platformArtifact.files
+    : (Array.isArray(artifact.files) && artifact.files.length > 0 ? artifact.files : null);
+
   return {
     modelId: model.id,
     modelLabel: model.label,
@@ -1148,6 +1236,7 @@ function getSummaryArtifactForPlatform(modelId, platform = process.platform, arc
     sha256: platformArtifact.sha256 || artifact.sha256 || null,
     downloadUrl: platformArtifact.downloadUrl || null,
     estimatedSizeBytes: artifact.estimatedSizeBytes || null,
+    ...(rawFiles ? { files: rawFiles.map((file) => ({ ...file })) } : {}),
     source: platformArtifact.source || artifact.source || null,
     validationStatus: platformArtifact.validationStatus || artifact.validationStatus || null,
     llamaCpp,

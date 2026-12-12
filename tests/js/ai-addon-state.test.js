@@ -614,6 +614,7 @@ test('catalog excludes legacy qwen3-14b placeholder and keeps features.summary s
       'ministral-3-14b',
       'gemma-4-26b-a4b',
       'qwen3.8-27b',
+      'qwen4-35b-a3b',
       'inkling-2-mini',
     ],
   );
@@ -678,6 +679,17 @@ test('Bonsai 2 and v3.2 peer models pin immutable HF artifacts on shared b13023 
       sha256: '1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529',
       reasoningBudget: 0, reasoningEffort: 'none',
     },
+    {
+      id: 'qwen4-35b-a3b', tier: 'high-capability', sizeBytes: 23396782368,
+      repo: 'unsloth/Qwen4-35B-A3B-GGUF',
+      fileName: 'Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf',
+      repoPath: 'UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf',
+      revision: '3260a77d6f04ad2a5b227b1915b6a1d148140fad',
+      sha256: 'a3279790ac5ed52479275f9d7877f473f98261620541184d51a46d4414e2cc3b',
+      reasoningBudget: 0, reasoningEffort: undefined, lazyMode: 'auto',
+      minRuntimeBytes: 13399490560, residentWeightBytes: 11876524128,
+      shardCount: 2,
+    },
   ];
 
   for (const model of AI_MODEL_CATALOG.summary.models) {
@@ -694,7 +706,9 @@ test('Bonsai 2 and v3.2 peer models pin immutable HF artifacts on shared b13023 
     assert.equal(model.inference.singleTurnOnly, true);
     assert.equal(model.inference.reasoningBudget, spec.reasoningBudget);
     assert.equal(model.inference.reasoningEffort, spec.reasoningEffort);
+    assert.equal(model.inference.lazyMode, spec.lazyMode);
     assert.equal(model.memoryGuidance.minRuntimeBytes, spec.minRuntimeBytes);
+    assert.equal(model.memoryGuidance.residentWeightBytes, spec.residentWeightBytes);
     assert.equal(model.artifact.source.repo, spec.repo);
     assert.equal(model.artifact.source.fileName, spec.fileName);
     assert.equal(model.artifact.source.sizeBytes, spec.sizeBytes);
@@ -703,7 +717,11 @@ test('Bonsai 2 and v3.2 peer models pin immutable HF artifacts on shared b13023 
     assert.equal(model.artifact.source.gated, false);
     assert.equal(model.artifact.source.license, 'apache-2.0');
     assert.equal(model.artifact.validationStatus, 'ready');
-    assert.equal(model.artifact.downloadUrl, `https://huggingface.co/${spec.repo}/resolve/${spec.revision}/${spec.fileName}`);
+    assert.equal(model.artifact.downloadUrl, `https://huggingface.co/${spec.repo}/resolve/${spec.revision}/${spec.repoPath || spec.fileName}`);
+    if (spec.shardCount) {
+      assert.equal(model.artifact.files.length, spec.shardCount);
+      assert.equal(model.artifact.files.reduce((sum, file) => sum + file.sizeBytes, 0), spec.sizeBytes);
+    }
 
     for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64']]) {
       const artifact = getSummaryArtifactForPlatform(spec.id, platform, arch);
