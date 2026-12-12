@@ -1016,6 +1016,7 @@ function createAiAddonIpc(deps) {
         return setupSummaryModel(getAiAddonRuntimeOptions({
           modelId: safeOptions.modelId,
           profile: safeOptions.profile,
+          runtimeOnlyRepair: safeOptions.runtimeOnlyRepair === true,
           pythonExe: pythonConfig.pythonExe,
           backendPath: pythonConfig.backendPath,
           runtimeValidator: validateSummaryRuntimeSmoke,

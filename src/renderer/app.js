@@ -7762,15 +7762,18 @@ function summaryDownloadConfirmation(model, library) {
     ? (model.storageFit.availableBytes ?? (required === 0 ? library.availableBytes : null))
     : library.availableBytes;
   const shortfall = available != null && required != null ? Math.max(0, required - available) : null;
-  const isStoreBuild = Boolean(
-    (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild)
-    || model?.runtimeBundled === true
-    || model?.bundledRuntime === true,
+  const isStoreBuild = isStoreSummaryModel(model);
+  const isRuntimeOnlyRepair = isSummaryRuntimeOnlyRepair(model, isStoreBuild);
+  const isRepairAction = Boolean(
+    model.installed
+    && !model.removalPending
+    && (isRuntimeOnlyRepair || (!model.setupComplete && model.status === 'error') || (!isStoreBuild && model.runtimeOutdated === true)),
   );
+  const modelDownloadBytes = isRuntimeOnlyRepair ? 0 : getRemainingSummaryModelDownloadBytes(model, isStoreBuild);
   return [
-    `Download ${model.modelName}?`,
+    isRepairAction ? `Repair ${model.modelName}?` : `Download ${model.modelName}?`,
     '',
-    `Model download: ${size(model.downloadBytes)}`,
+    isRuntimeOnlyRepair ? 'Model download: 0 B (already installed)' : `Model download: ${size(modelDownloadBytes)}`,
     isStoreBuild ? 'Runtime: Included with app' : `Runtime download: ${size(model.runtimeDownloadBytes)}`,
     `Total additional download: ${size(model.additionalDownloadBytes)}`,
     `Peak free space needed: ${size(required)} (Available: ${size(available)})`,
@@ -7779,6 +7782,53 @@ function summaryDownloadConfirmation(model, library) {
     'Summaries & Chat run on this device. Your recordings stay on this device.',
     'You can cancel or retry at any time; existing recordings and any Ready models stay untouched.',
   ].filter((line, index, arr) => line !== '' || index === 1 || (index < arr.length - 1 && arr[index + 1] !== '')).join('\n');
+}
+
+function isStoreSummaryModel(model) {
+  return Boolean(
+    (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild)
+    || model?.runtimeBundled === true
+    || model?.bundledRuntime === true,
+  );
+}
+
+function getRemainingSummaryModelDownloadBytes(model, isStoreBuild = isStoreSummaryModel(model)) {
+  if (typeof model?.remainingModelDownloadBytes === 'number' && Number.isFinite(model.remainingModelDownloadBytes)) {
+    return Math.max(0, model.remainingModelDownloadBytes);
+  }
+  const weightsComplete = Boolean(
+    model?.installed
+    && !model?.removalPending
+    && (
+      (model?.status === 'ready' && model?.setupComplete === true)
+      || model?.modelWeightsValid === true
+    ),
+  );
+  if (weightsComplete) {
+    if (typeof model?.additionalDownloadBytes === 'number' && Number.isFinite(model.additionalDownloadBytes)) {
+      const expectedRuntimeBytes = !isStoreBuild && model?.runtimeOutdated === true
+        ? (Number(model?.runtimeDownloadBytes) || 0)
+        : 0;
+      return Math.max(0, model.additionalDownloadBytes - expectedRuntimeBytes);
+    }
+    return 0;
+  }
+  return model?.downloadBytes ?? null;
+}
+
+function isSummaryRuntimeOnlyRepair(model, isStoreBuild = isStoreSummaryModel(model)) {
+  if (isStoreBuild || !model || model.runtimeOutdated !== true) {
+    return false;
+  }
+  if (!model.installed || model.removalPending) {
+    return false;
+  }
+  const weightsComplete = (model.status === 'ready' && model.setupComplete === true)
+    || model.modelWeightsValid === true;
+  if (!weightsComplete) {
+    return false;
+  }
+  return getRemainingSummaryModelDownloadBytes(model, isStoreBuild) === 0;
 }
 
 function formatSummaryModelCapabilities(model) {
@@ -8279,6 +8329,40 @@ function renderSummaryModelLibrary(library) {
         errorP.textContent = model.error;
         card.appendChild(errorP);
       }
+      const isStoreBuild = isStoreSummaryModel(model);
+      const outdatedRuntimeRepair = Boolean(!isStoreBuild && model.runtimeOutdated === true);
+      const effectiveRepairFit = outdatedRuntimeRepair && model.repairFit ? model.repairFit : model.fit;
+      const repairBlockedOnlyByLoadedModel = effectiveRepairFit === model.fit
+        ? blockedOnlyByLoadedModel
+        : isSummaryModelBlockedOnlyByLoadedModel({ fit: effectiveRepairFit });
+      const repairFitBlocked = outdatedRuntimeRepair
+        ? (model.repairAvailable === false || (effectiveRepairFit?.blocked === true && !repairBlockedOnlyByLoadedModel))
+        : fitBlocked;
+      const repairBlockedReason = repairFitBlocked
+        ? (model.repairBlockedReason || effectiveRepairFit?.reason || null)
+        : null;
+      const repairUnavailableNote = repairBlockedReason
+        && repairBlockedReason !== model.error
+        && (!showFitNote || repairBlockedReason !== model.fit?.reason)
+        ? `Repair unavailable: ${repairBlockedReason}`
+        : null;
+      const repairNoteParts = [
+        model.repairMessage && model.repairMessage !== model.error ? model.repairMessage : null,
+        repairUnavailableNote,
+      ].filter(Boolean);
+      const showRepairNote = Boolean(
+        installed
+        && !removalIncomplete
+        && !model.retired
+        && outdatedRuntimeRepair
+        && repairNoteParts.length > 0,
+      );
+      if (showRepairNote) {
+        const repairP = document.createElement('p');
+        repairP.className = 'setting-description summary-library-model-repair';
+        repairP.textContent = repairNoteParts.join(' ');
+        card.appendChild(repairP);
+      }
       if (!installed && !model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes) {
         const warning = document.createElement('p');
         warning.className = 'setting-description summary-library-card-error';
@@ -8325,6 +8409,7 @@ function renderSummaryModelLibrary(library) {
       );
       const confirmSetup = async () => {
         if (!window.confirm(summaryDownloadConfirmation(model, library))) return false;
+        const runtimeOnlyRepair = isSummaryRuntimeOnlyRepair(model, isStoreBuild);
         let unloadLoadedModel = false;
         if (chatState.modelState?.status === 'loaded' && chatState.modelState.modelId !== model.modelId) {
           const loadedModelName = chatState.modelState.modelName || resolveLibraryModelName(chatState.modelState.modelId);
@@ -8340,6 +8425,7 @@ function renderSummaryModelLibrary(library) {
           try {
             await window.electronAPI.setupSummaryModel({
               modelId: model.modelId,
+              ...(runtimeOnlyRepair ? { runtimeOnlyRepair: true } : {}),
               ...(shouldUnload ? { unloadLoadedModel: true } : {}),
             });
             if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
@@ -8410,7 +8496,9 @@ function renderSummaryModelLibrary(library) {
           return true;
         }
       };
-      const setupBlocked = fitBlocked || model.storageFit?.blocked === true || (!model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes);
+      const storageBlocked = model.storageFit?.blocked === true || (!model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes);
+      const setupBlocked = fitBlocked || storageBlocked;
+      const repairBlocked = repairFitBlocked || storageBlocked;
       if (!installed) {
         addAction(model.status === 'error' ? 'Retry download' : 'Download', confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
       } else {
@@ -8461,7 +8549,9 @@ function renderSummaryModelLibrary(library) {
               }
             },
           }), false, 'secondary');
-          if (!model.retired && !model.setupComplete && model.status === 'error') addAction('Repair', confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
+          if (!model.retired && ((!model.setupComplete && model.status === 'error') || outdatedRuntimeRepair)) {
+            addAction('Repair', confirmSetup, repairBlocked, repairBlocked ? 'secondary' : 'primary');
+          }
         }
         if ((chatState.modelState.status === 'loaded' && chatState.modelState.modelId === model.modelId)
           || (chatState.modelState.status === 'release_error' && releaseModelId === model.modelId)) {

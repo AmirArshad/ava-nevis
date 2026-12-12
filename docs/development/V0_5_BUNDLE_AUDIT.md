@@ -459,6 +459,28 @@ The ad-hoc arm64 build on `release/0.5.0` at `9070fdc` used AvaNevis `0.4.1` and
 
 Using each payload's interpreter with `AVANEVIS_PACKAGED=1`, `PYTHONNOUSERSITE=1`, `PYTHONDONTWRITEBYTECODE=1`, and `PYTHONPATH` pointing at its bundled backend, `python3 -B -s -v -c 'import sqlite3, json, ssl, ctypes, numpy, huggingface_hub, soxr, sounddevice, transcription.captions'` exited `0`. Each probe logged `161` stale-bytecode messages, `1` code object loaded from `.pyc`, and `165` code objects loaded from `.py`. See [macOS H-9 qualification](V0_5_QUALIFICATION.md#macos-apple-silicon-local-qualification--h-9-2026-12-11) for the packaging gates.
 
+#### Post-`0d236d1` macOS bundle (`H-15` unchecked-hash bytecode + `parakeet-mlx 0.8.1` + `M-1` Repair fixes, 2026-12-12)
+
+Measured on Apple Silicon macOS (`arm64`, ad-hoc signed with `identity: "-"` and `notarize: false`, Electron `46.0.0-beta.3`, CPython `3.13.18`) from `npm run build:mac` (`108 s`, `exit=0`; `verify:mac:packaged`, `verify:mac:installer`, and `verify-speakrs-packaging.js --packaged` all `exit=0`). App totals sum logical sizes of regular files, excluding symlinks, directories, and filesystem overhead.
+
+| Artifact | `M-1` Final Bytes | Human Size | Delta vs `H-9` (`9070fdc`, Dec 11) | Count or SHA-256 |
+|---|---:|---|---:|---|
+| `dist/mac-arm64/AvaNevis.app` | `966,097,330` | `921.34 MiB` (`966.10 MB`) | `+8,024,800` (`+0.84%`) | `11,646` regular files, `23` symlinks, `1,308` dirs *(pre-fix `0d236d1`: `966,084,541` B)* |
+| `dist/AvaNevis-Setup-0.4.1.dmg` | `1,002,469,785` | `956.03 MiB` (`1,002.47 MB`) | `+9,146,250` (`+0.92%`) | `27a62eb6eef7eb1a6d88bd10866f9a0e494d8df04429641eab0af281cfeeb2e6` *(pre-fix `0d236d1`: `1,002,453,401` B)* |
+| `dist/AvaNevis-Setup-0.4.1.zip` | `971,232,966` | `926.24 MiB` (`971.23 MB`) | — | `653e0c8464ee7800d0ec357ec6880490e4fa0d25e71ee55d4e66548aa86b9f86` |
+| `dist/latest-mac.yml` | `501` | `501 B` | — | `c3c57da07de4af203ecdf673909e398bfa9c1d0da56c3cb63368281294c5acab` |
+
+| App subtree (`M-1` final) | Regular-file bytes | Regular files | Notes |
+|---|---:|---:|---|
+| `Contents/Resources/runtimes/parakeet-base/` | `493,441,432` | `6,717` | `parakeet-mlx-metal-v1` (`parakeet-mlx 0.8.1`, lock `f80912e2...`, `6,493` full-hashed + `224` signed Mach-O) |
+| `Contents/Frameworks/` | `268,552,946` | `72` | Electron `46.0.0-beta.3` Framework, Helpers, Squirrel |
+| `Contents/Resources/python/` | `142,895,008` | `4,740` | `+7,715,823` B vs `9070fdc` from `H-15` full `1,684` unchecked-hash `.pyc` coverage (`0` stale) |
+| `Contents/Resources/ffmpeg/` | `34,650,512` | `1` | Static `ffmpeg n8.1.2` `arm64` |
+| `Contents/Resources/app.asar` | `10,358,889` | `1` | `+116,241` B vs `9070fdc` (`781e9ac`–`0d236d1` + `M-1` fixes & remediation) |
+| `Contents/_CodeSignature/` | `4,971,556` | `1` | `CodeResources` (larger with `1,684` `.pyc` entries) |
+| `Contents/Resources/bin/` | `2,042,657` | `4` | `speakrs-cli`, `speakrs-two-speaker-16k.wav`, `audiocapture-helper`, `speakrs-integrity.json` |
+| `Contents/Resources/backend/` | `1,219,249` | `82` | Python backend (`0` `.pyc` files) |
+
 ---
 
 ## 2. Decision S1 Byte-Cost Matrix (`llama.cpp` CUDA-Major MSIX Bundling)

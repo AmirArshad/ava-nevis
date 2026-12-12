@@ -1291,3 +1291,361 @@ test('Store-mode summaryDownloadConfirmation and updateSummaryFootprint show Run
   });
   assert.ok(readPairs().includes('Runtime download: 50 B'));
 });
+
+function createRepairRendererHarness({ distributionMode = { distributionMode: 'direct', isStoreBuild: false }, activeDownload = false } = {}) {
+  const elements = [];
+  const makeElement = (tag = 'div') => ({
+    tag,
+    className: '',
+    children: [],
+    dataset: {},
+    hidden: false,
+    disabled: false,
+    textContent: '',
+    listeners: {},
+    appendChild(child) { this.children.push(child); return child; },
+    replaceChildren(...items) { this.children = [...items]; },
+    setAttribute() {},
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+    async click() {
+      if (this.disabled) return undefined;
+      if (typeof this.listeners.click === 'function') return this.listeners.click();
+      return undefined;
+    },
+  });
+  const container = makeElement('div');
+  const confirms = [];
+  const setupCalls = [];
+  const ctx = vm.createContext({
+    document: {
+      createElement: (tag) => { const el = makeElement(tag); elements.push(el); return el; },
+      getElementById: (id) => (id === 'summary-model-library' ? container : null),
+    },
+    cachedDistributionMode: distributionMode,
+    aiAddonDownloadState: { summary: { active: activeDownload } },
+    chatState: { modelState: {} },
+    formatBytes: (n) => `${n} B`,
+    setAiAddonProgressState: () => {},
+    hideAiAddonProgressSoon: () => {},
+    refreshAiAddonSettings: async () => {},
+    refreshChatEligibility: async () => {},
+    showAppToast: () => {},
+    window: {
+      confirm: (msg) => { confirms.push(msg); return true; },
+      electronAPI: {
+        setupSummaryModel: async (payload) => { setupCalls.push({ ...payload }); },
+      },
+    },
+  });
+  vm.runInContext(
+    source.slice(source.indexOf('function usableSummaryModels('), source.indexOf('function chooseSummaryReplacement(')),
+    ctx,
+  );
+  return { ctx, elements, confirms, setupCalls };
+}
+
+test('installed ready model with outdated legacy runtime shows repairMessage, Repair button, and runtime-only confirmation', async () => {
+  const { ctx, elements, confirms, setupCalls } = createRepairRendererHarness();
+  ctx.renderSummaryModelLibrary({
+    defaultModelId: 'qwen3.5-4b-q4-k-m',
+    availableBytes: 500000000,
+    models: [
+      {
+        modelId: 'qwen3.5-4b-q4-k-m',
+        modelName: 'Qwen3.5 4B',
+        installed: true,
+        setupComplete: true,
+        modelWeightsValid: true,
+        remainingModelDownloadBytes: 0,
+        status: 'ready',
+        installedBytes: 2740937888,
+        downloadBytes: 2740937888,
+        runtimeDownloadBytes: 17087465,
+        additionalDownloadBytes: 17087465,
+        peakFreeBytes: 61234559,
+        runtimeOutdated: true,
+        repairAvailable: true,
+        repairMessage: 'This model uses an older macOS Metal runtime. Run Repair to upgrade to the shared llama.cpp b13023 runtime.',
+        fit: { status: 'fits', blocked: false },
+        repairFit: { status: 'fits', blocked: false },
+      },
+      {
+        modelId: 'qwen3.5-9b-q4-k-m',
+        modelName: 'Qwen3.5 9B',
+        installed: false,
+        setupComplete: false,
+        status: 'notConfigured',
+        downloadBytes: 5680522464,
+        runtimeDownloadBytes: 17087465,
+        additionalDownloadBytes: 5697609929,
+        runtimeOutdated: true,
+        repairMessage: 'This model uses an older macOS Metal runtime. Run Repair to upgrade to the shared llama.cpp b13023 runtime.',
+        fit: { status: 'fits', blocked: false },
+      },
+    ],
+  });
+
+  // Installed outdated card shows repairMessage and enabled Repair button; uninstalled card does not.
+  const repairNotes = elements.filter((el) => el.className.includes('summary-library-model-repair'));
+  assert.equal(repairNotes.length, 1);
+  assert.match(repairNotes[0].textContent, /older macOS Metal runtime.*b13023/);
+  const repairButtons = elements.filter((el) => el.tag === 'button' && el.textContent === 'Repair');
+  assert.equal(repairButtons.length, 1);
+  assert.equal(repairButtons[0].disabled, false);
+
+  await repairButtons[0].click();
+  assert.equal(confirms.length, 1);
+  assert.match(confirms[0], /^Repair Qwen3\.5 4B\?/);
+  assert.match(confirms[0], /Model download: 0 B \(already installed\)/);
+  assert.match(confirms[0], /Runtime download: 17087465 B/);
+  assert.match(confirms[0], /Total additional download: 17087465 B/);
+  assert.deepEqual(setupCalls, [{ modelId: 'qwen3.5-4b-q4-k-m', runtimeOnlyRepair: true }]);
+});
+
+test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement eligibility, busy state, non-default models, and Store mode', async () => {
+  // 1. Windows/Linux CUDA 12 outdated ready model + non-default outdated model.
+  {
+    const { ctx, elements, confirms, setupCalls } = createRepairRendererHarness();
+    ctx.renderSummaryModelLibrary({
+      defaultModelId: 'qwen3.5-9b-q4-k-m',
+      availableBytes: 5000000000,
+      models: [
+        {
+          modelId: 'qwen3.5-9b-q4-k-m',
+          modelName: 'Qwen3.5 9B',
+          installed: true,
+          setupComplete: true,
+          modelWeightsValid: true,
+          remainingModelDownloadBytes: 0,
+          status: 'ready',
+          installedBytes: 5680522464,
+          downloadBytes: 5680522464,
+          runtimeDownloadBytes: 677951134,
+          additionalDownloadBytes: 677951134,
+          peakFreeBytes: 1500000000,
+          runtimeOutdated: true,
+          legacyCudaMajor: 12,
+          repairAvailable: true,
+          repairMessage: 'This model uses the older CUDA 12 runtime. Run Repair to move it to CUDA 13.',
+          fit: { status: 'fits', blocked: false },
+          repairFit: { status: 'fits', blocked: false },
+        },
+        {
+          modelId: 'gemma-4-e4b',
+          modelName: 'Gemma 4 E4B',
+          installed: true,
+          setupComplete: true,
+          modelWeightsValid: true,
+          remainingModelDownloadBytes: 0,
+          status: 'ready',
+          installedBytes: 4590807392,
+          downloadBytes: 4590807392,
+          runtimeDownloadBytes: 677951134,
+          additionalDownloadBytes: 677951134,
+          peakFreeBytes: 1500000000,
+          runtimeOutdated: true,
+          legacyCudaMajor: 12,
+          repairAvailable: true,
+          repairMessage: 'This model uses the older CUDA 12 runtime. Run Repair to move it to CUDA 13.',
+          fit: { status: 'fits', blocked: false },
+          repairFit: { status: 'fits', blocked: false },
+        },
+      ],
+    });
+    const notes = elements.filter((el) => el.className.includes('summary-library-model-repair'));
+    assert.equal(notes.length, 2);
+    assert.match(notes[0].textContent, /CUDA 12 runtime.*CUDA 13/);
+    const repairButtons = elements.filter((el) => el.tag === 'button' && el.textContent === 'Repair');
+    assert.equal(repairButtons.length, 2);
+    assert.equal(repairButtons[0].disabled, false);
+    assert.equal(repairButtons[1].disabled, false);
+
+    // Click non-default model's Repair button.
+    await repairButtons[1].click();
+    assert.equal(confirms.length, 1);
+    assert.match(confirms[0], /^Repair Gemma 4 E4B\?/);
+    assert.match(confirms[0], /Model download: 0 B \(already installed\)/);
+    assert.deepEqual(setupCalls, [{ modelId: 'gemma-4-e4b', runtimeOnlyRepair: true }]);
+  }
+
+  // 2. Incomplete/partial weights with outdated runtime must NOT claim 0 B (already installed) and must NOT pass runtimeOnlyRepair.
+  {
+    const { ctx, elements, confirms, setupCalls } = createRepairRendererHarness();
+    ctx.renderSummaryModelLibrary({
+      defaultModelId: null,
+      availableBytes: 20000000000,
+      models: [{
+        modelId: 'qwen4-35b-a3b',
+        modelName: 'Qwen4 35B',
+        installed: true,
+        setupComplete: false,
+        modelWeightsValid: false,
+        remainingModelDownloadBytes: 11520258240,
+        status: 'error',
+        installedBytes: 11876524128,
+        downloadBytes: 23396782368,
+        runtimeDownloadBytes: 17087465,
+        additionalDownloadBytes: 11537345705,
+        peakFreeBytes: 11600000000,
+        runtimeOutdated: true,
+        repairAvailable: true,
+        repairMessage: 'This model uses an older macOS Metal runtime. Run Repair to upgrade to the shared llama.cpp b13023 runtime.',
+        fit: { status: 'fits', blocked: false },
+        repairFit: { status: 'fits', blocked: false },
+      }],
+    });
+    const repairBtn = elements.find((el) => el.tag === 'button' && el.textContent === 'Repair');
+    assert.ok(repairBtn);
+    assert.equal(repairBtn.disabled, false);
+    await repairBtn.click();
+    assert.equal(confirms.length, 1);
+    assert.doesNotMatch(confirms[0], /0 B \(already installed\)/);
+    assert.match(confirms[0], /Model download: 11520258240 B/);
+    assert.match(confirms[0], /Runtime download: 17087465 B/);
+    assert.match(confirms[0], /Total additional download: 11537345705 B/);
+    assert.deepEqual(setupCalls, [{ modelId: 'qwen4-35b-a3b' }]);
+  }
+
+  // 3. Blocked states: (a) CUDA 12 ready + CUDA 13 ineligible, (b) blocked device, (c) blocked storage, (d) busy setup.
+  for (const scenario of ['replacement-ineligible', 'device-blocked', 'storage-blocked', 'busy']) {
+    const { ctx, elements, confirms, setupCalls } = createRepairRendererHarness({ activeDownload: scenario === 'busy' });
+    const baseModel = {
+      modelId: 'qwen3.5-9b-q4-k-m',
+      modelName: 'Qwen3.5 9B',
+      installed: true,
+      setupComplete: true,
+      modelWeightsValid: true,
+      remainingModelDownloadBytes: 0,
+      status: 'ready',
+      installedBytes: 5680522464,
+      downloadBytes: 5680522464,
+      runtimeDownloadBytes: 677951134,
+      additionalDownloadBytes: 677951134,
+      peakFreeBytes: 1500000000,
+      runtimeOutdated: true,
+      legacyCudaMajor: 12,
+      repairMessage: 'This model uses the older CUDA 12 runtime. Run Repair to move it to CUDA 13.',
+      fit: { status: 'fits', blocked: false },
+      repairFit: { status: 'fits', blocked: false },
+      repairAvailable: true,
+    };
+    if (scenario === 'replacement-ineligible') {
+      baseModel.repairAvailable = false;
+      baseModel.repairBlockedReason = 'NVIDIA driver 570.10 is older than 580.65.06.';
+      baseModel.repairFit = { status: 'runtime_needed', blocked: true, reason: baseModel.repairBlockedReason };
+    } else if (scenario === 'device-blocked') {
+      baseModel.fit = { status: 'needs_more_memory', blocked: true, reason: 'Needs more graphics memory.' };
+      baseModel.repairFit = { status: 'needs_more_memory', blocked: true, reason: 'Needs more graphics memory.' };
+      baseModel.repairAvailable = false;
+    } else if (scenario === 'storage-blocked') {
+      baseModel.storageFit = { blocked: true, requiredBytes: 1500000000, availableBytes: 500000000, reason: 'Free 1 GB.' };
+    }
+    ctx.renderSummaryModelLibrary({
+      defaultModelId: 'qwen3.5-9b-q4-k-m',
+      availableBytes: scenario === 'storage-blocked' ? 500000000 : 5000000000,
+      models: [baseModel],
+    });
+    const repairBtn = elements.find((el) => el.tag === 'button' && el.textContent === 'Repair');
+    assert.ok(repairBtn, scenario);
+    assert.equal(repairBtn.disabled, true, `${scenario}: Repair must be disabled`);
+    await repairBtn.click();
+    assert.equal(confirms.length, 0, `${scenario}: clicking disabled Repair must not prompt`);
+    assert.equal(setupCalls.length, 0, `${scenario}: clicking disabled Repair must not invoke setup`);
+    if (scenario === 'replacement-ineligible') {
+      const note = elements.find((el) => el.className.includes('summary-library-model-repair'));
+      assert.ok(note);
+      assert.match(note.textContent, /Repair unavailable:.*580\.65\.06/);
+    }
+  }
+
+  // 4. Linux CUDA 12 broken + CUDA 13 ready: installed fit is blocked, but Repair is ENABLED.
+  {
+    const { ctx, elements, confirms, setupCalls } = createRepairRendererHarness();
+    ctx.renderSummaryModelLibrary({
+      defaultModelId: 'qwen3.5-9b-q4-k-m',
+      availableBytes: 5000000000,
+      models: [{
+        modelId: 'qwen3.5-9b-q4-k-m',
+        modelName: 'Qwen3.5 9B',
+        installed: true,
+        setupComplete: false,
+        modelWeightsValid: true,
+        remainingModelDownloadBytes: 0,
+        status: 'unsupported',
+        installedBytes: 5680522464,
+        downloadBytes: 5680522464,
+        runtimeDownloadBytes: 677951134,
+        additionalDownloadBytes: 677951134,
+        peakFreeBytes: 1500000000,
+        runtimeOutdated: true,
+        legacyCudaMajor: 12,
+        repairAvailable: true,
+        repairMessage: 'This model uses the older CUDA 12 runtime. Run Repair to move it to CUDA 13.',
+        fit: { status: 'runtime_needed', blocked: true, reason: 'Managed CUDA 12 libraries are missing.' },
+        repairFit: { status: 'fits', blocked: false },
+      }],
+    });
+    const repairBtn = elements.find((el) => el.tag === 'button' && el.textContent === 'Repair');
+    assert.ok(repairBtn);
+    assert.equal(repairBtn.disabled, false, 'broken CUDA 12 gate must not disable Repair when CUDA 13 is ready');
+    await repairBtn.click();
+    assert.equal(confirms.length, 1);
+    assert.match(confirms[0], /Model download: 0 B \(already installed\)/);
+    assert.deepEqual(setupCalls, [{ modelId: 'qwen3.5-9b-q4-k-m', runtimeOnlyRepair: true }]);
+  }
+
+  // 5. Store mode: bundled runtime never triggers an upgrade download or runtime-outdated Repair UI.
+  {
+    const { ctx, elements, confirms, setupCalls } = createRepairRendererHarness({
+      distributionMode: { distributionMode: 'store', isStoreBuild: true },
+    });
+    ctx.renderSummaryModelLibrary({
+      defaultModelId: 'qwen3.5-4b-q4-k-m',
+      availableBytes: 5000000000,
+      models: [
+        {
+          modelId: 'qwen3.5-4b-q4-k-m',
+          modelName: 'Qwen3.5 4B',
+          installed: true,
+          setupComplete: true,
+          modelWeightsValid: true,
+          remainingModelDownloadBytes: 0,
+          status: 'ready',
+          runtimeBundled: true,
+          runtimeDownloadBytes: 0,
+          additionalDownloadBytes: 0,
+          runtimeOutdated: true,
+          repairMessage: 'Should never appear in Store mode.',
+          fit: { status: 'fits', blocked: false },
+        },
+        {
+          modelId: 'gemma-4-e4b',
+          modelName: 'Gemma 4 E4B',
+          installed: true,
+          setupComplete: false,
+          modelWeightsValid: false,
+          remainingModelDownloadBytes: 4590807392,
+          status: 'error',
+          runtimeBundled: true,
+          downloadBytes: 4590807392,
+          runtimeDownloadBytes: 0,
+          additionalDownloadBytes: 4590807392,
+          peakFreeBytes: 4590807392,
+          runtimeOutdated: false,
+          fit: { status: 'fits', blocked: false },
+        },
+      ],
+    });
+    assert.equal(elements.filter((el) => el.className.includes('summary-library-model-repair')).length, 0);
+    const repairButtons = elements.filter((el) => el.tag === 'button' && el.textContent === 'Repair');
+    // Only the errored model (missing weights) gets Repair, never the ready Store model.
+    assert.equal(repairButtons.length, 1);
+    assert.equal(repairButtons[0].disabled, false);
+    await repairButtons[0].click();
+    assert.equal(confirms.length, 1);
+    assert.match(confirms[0], /Model download: 4590807392 B/);
+    assert.match(confirms[0], /Runtime: Included with app/);
+    assert.doesNotMatch(confirms[0], /Runtime download:/);
+    assert.deepEqual(setupCalls, [{ modelId: 'gemma-4-e4b' }]);
+  }
+});

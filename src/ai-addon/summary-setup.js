@@ -73,6 +73,54 @@ function isStoreSummaryDistribution(distributionMode) {
   return !normalizeDistributionCapabilities(distributionMode).allowsRuntimeCodeDownload;
 }
 
+function formatTargetSummaryRuntimeLabel(targetRuntimeArtifact) {
+  if (targetRuntimeArtifact?.runtime && targetRuntimeArtifact?.version) {
+    return `the ${targetRuntimeArtifact.runtime} ${targetRuntimeArtifact.version} runtime`;
+  }
+  if (typeof targetRuntimeArtifact?.label === 'string' && targetRuntimeArtifact.label.trim()) {
+    const trimmed = targetRuntimeArtifact.label.trim();
+    return /\bruntime$/i.test(trimmed) ? `the ${trimmed}` : `the ${trimmed} runtime`;
+  }
+  if (typeof targetRuntimeArtifact?.version === 'string' && targetRuntimeArtifact.version.trim()) {
+    return `the ${targetRuntimeArtifact.version.trim()} runtime`;
+  }
+  return 'the updated runtime';
+}
+
+function isMacMetalSummaryRuntime(runtimeArtifact) {
+  if (!runtimeArtifact || typeof runtimeArtifact !== 'object') {
+    return false;
+  }
+  if (runtimeArtifact.platform === 'darwin' && runtimeArtifact.acceleration === 'metal') {
+    return true;
+  }
+  const runtimeId = typeof runtimeArtifact.id === 'string' ? runtimeArtifact.id : '';
+  return runtimeId.includes('darwin') && runtimeId.includes('metal');
+}
+
+function describeLegacySummaryRuntimeRepair(legacyRuntimeCache, targetRuntimeArtifact = null) {
+  const legacyArtifact = legacyRuntimeCache?.runtimeArtifact || null;
+  const isLegacyCuda12 = legacyRuntimeCache?.legacyCudaMajor === 12
+    || getSummaryRuntimeCudaMajor(legacyArtifact) === 12;
+  if (isLegacyCuda12) {
+    const targetCudaMajor = getSummaryRuntimeCudaMajor(targetRuntimeArtifact) || 13;
+    return {
+      legacyLabel: 'its CUDA 12 runtime',
+      targetLabel: `the CUDA ${targetCudaMajor} runtime`,
+    };
+  }
+  if (isMacMetalSummaryRuntime(legacyArtifact) || isMacMetalSummaryRuntime(targetRuntimeArtifact)) {
+    return {
+      legacyLabel: 'its older macOS Metal runtime',
+      targetLabel: formatTargetSummaryRuntimeLabel(targetRuntimeArtifact),
+    };
+  }
+  return {
+    legacyLabel: 'its older runtime',
+    targetLabel: formatTargetSummaryRuntimeLabel(targetRuntimeArtifact),
+  };
+}
+
 async function installSummaryRuntime({
   userDataDir,
   platform,
@@ -460,6 +508,7 @@ async function validateSummaryModel({
   validationPercent = 95,
   distributionMode = null,
   resourcesPath = process.resourcesPath,
+  runtimeOnlyRepair = false,
 } = {}) {
   const isStore = isStoreSummaryDistribution(distributionMode);
   const requestedId = modelId || loadManifest({ userDataDir, fsModule, catalog }).summaryLibrary.defaultModelId;
@@ -633,6 +682,7 @@ async function setupSummaryModel({
   validationPercent = 95,
   distributionMode = null,
   resourcesPath = process.resourcesPath,
+  runtimeOnlyRepair = false,
 } = {}) {
   const isStore = isStoreSummaryDistribution(distributionMode);
   const requestedRetired = modelId ? getRetiredSummaryModelById(modelId, catalog) : null;
@@ -650,7 +700,12 @@ async function setupSummaryModel({
   const sourceArtifact = getSummaryArtifactForPlatform(selectedModelId, platform, arch, catalog);
   const runtimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, selectedModelId);
   const artifact = sourceArtifact && { ...sourceArtifact, runtimeArtifactId: runtimeArtifact?.id };
-  const availability = getSummaryAvailability(platform, arch, { cudaStatus, summaryCudaStatus });
+  const availability = getSummaryAvailability(platform, arch, {
+    cudaStatus,
+    summaryCudaStatus,
+    runtimeCudaMajor: getSummaryRuntimeCudaMajor(runtimeArtifact),
+    distributionMode,
+  });
   const artifactError = availability.supported ? validatePinnedSummarySetup({ artifact, runtimeArtifact }) : availability.reason;
   const model = catalog.summary.models.find((item) => item.id === selectedModelId);
   const initialDeviceMemory = deviceMemory !== undefined
@@ -696,7 +751,8 @@ async function setupSummaryModel({
         : null;
       if (existingModel.valid && existingRuntime?.valid && existingRuntime.runtimeOutdated === true) {
         const detail = String(artifactError).trim().replace(/\.+$/, '');
-        const repairMessage = `Repair failed: ${detail}. The model keeps using its CUDA 12 runtime.`;
+        const { legacyLabel } = describeLegacySummaryRuntimeRepair(existingRuntime, runtimeArtifact);
+        const repairMessage = `Repair failed: ${detail}. The model keeps using ${legacyLabel}.`;
         updateManifestFeature({
           userDataDir,
           feature: 'summary',
@@ -817,6 +873,28 @@ async function setupSummaryModel({
     }
   }
   const cache = await checkSummaryModelCache({ userDataDir, platform, arch, modelId: selectedModelId, fsModule, catalog, verifyChecksum: true });
+  if (runtimeOnlyRepair && !cache.valid) {
+    const detail = String(cache.reason || 'Local summary model files are missing or failed checksum verification.').trim().replace(/\.+$/, '');
+    const message = `${detail}. Confirm Repair again to download replacement model weights.`;
+    updateManifestFeature({
+      userDataDir,
+      feature: 'summary',
+      fsModule,
+      catalog,
+      updates: buildFeatureUpdates({
+        status: 'error',
+        modelId: selectedModelId,
+        artifactId: artifact && artifact.artifactId,
+        profile,
+        validation: createValidation('error', message, now),
+        error: message,
+      }),
+    });
+    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
+    const consentError = new Error(message);
+    consentError.code = 'SUMMARY_MODEL_DOWNLOAD_CONSENT_REQUIRED';
+    throw consentError;
+  }
   const installedRuntimeCache = await checkSummaryRuntimeCache({
     userDataDir,
     platform,
@@ -872,6 +950,21 @@ async function setupSummaryModel({
   const hadValidRuntimeBeforeSetup = runtimeCache.valid;
   const initialRuntimeDir = isStore ? runtimeCache.runtimeDir : getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
   const hadRuntimeFilesBeforeSetup = Boolean(initialRuntimeDir && fsModule.existsSync(initialRuntimeDir));
+  let promotedRuntimeState = null;
+  const commitPromotedRuntime = async () => {
+    if (!promotedRuntimeState) {
+      return;
+    }
+    const { backupDir } = promotedRuntimeState;
+    promotedRuntimeState = null;
+    const rmSync = bindFsMethod(fsModule, 'rmSync');
+    const existsSync = bindFsMethod(fsModule, 'existsSync');
+    if (rmSync && backupDir && existsSync?.(backupDir)) {
+      await runExclusiveMutation(async () => {
+        rmSync(backupDir, { recursive: true, force: true });
+      });
+    }
+  };
   const cleanupDownloadedSummaryArtifacts = async ({
     includeModel = !hadValidModelBeforeSetup,
     includeRuntime = !hadValidRuntimeBeforeSetup,
@@ -879,6 +972,7 @@ async function setupSummaryModel({
   } = {}) => {
     const rmSync = bindFsMethod(fsModule, 'rmSync');
     const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
+    const renameSync = bindFsMethod(fsModule, 'renameSync');
     const existsSync = bindFsMethod(fsModule, 'existsSync');
     const artifactFiles = artifact ? getSummaryArtifactFilePaths(userDataDir, artifact) : [];
     const artifactPaths = artifactFiles.length > 0
@@ -912,18 +1006,31 @@ async function setupSummaryModel({
       return;
     }
     await runExclusiveMutation(async () => {
-    if (!isStore && includeRuntime && !hadRuntimeFilesBeforeSetup) {
-      const cleanupRuntimeDir = getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
-      if (cleanupRuntimeDir) {
-        rmSync(cleanupRuntimeDir, { recursive: true, force: true });
+      if (!isStore && includeRuntime) {
+        if (promotedRuntimeState) {
+          const { targetDir, backupDir, hadBackup } = promotedRuntimeState;
+          promotedRuntimeState = null;
+          if (targetDir) {
+            rmSync(targetDir, { recursive: true, force: true });
+          }
+          if (hadBackup && backupDir && existsSync?.(backupDir) && renameSync) {
+            renameSync(backupDir, targetDir);
+          } else if (backupDir && existsSync?.(backupDir)) {
+            rmSync(backupDir, { recursive: true, force: true });
+          }
+        } else if (!hadRuntimeFilesBeforeSetup) {
+          const cleanupRuntimeDir = getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
+          if (cleanupRuntimeDir) {
+            rmSync(cleanupRuntimeDir, { recursive: true, force: true });
+          }
+        }
       }
-    }
-    if (includeModel) {
-      // Remove only this download. The model can also own a legacy runtime.
-      for (const filePath of artifactPaths) {
-        rmSync(filePath, { force: true });
+      if (includeModel) {
+        // Remove only this download. The model can also own a legacy runtime.
+        for (const filePath of artifactPaths) {
+          rmSync(filePath, { force: true });
+        }
       }
-    }
     });
   };
   if (cache.valid && runtimeCache.valid) {
@@ -1015,10 +1122,10 @@ async function setupSummaryModel({
           try {
             fsModule.renameSync(staging, target);
           } catch (error) {
-            if (hadTarget) fsModule.renameSync(backup, target);
+            if (hadTarget && fsModule.existsSync(backup)) fsModule.renameSync(backup, target);
             throw error;
           }
-          fsModule.rmSync(backup, { recursive: true, force: true });
+          promotedRuntimeState = { targetDir: target, backupDir: backup, hadBackup: hadTarget };
         });
         if (!repairingLegacyRuntime) {
           await cleanupAdoptedLegacySummaryRuntimes({
@@ -1038,7 +1145,8 @@ async function setupSummaryModel({
       }
     } catch (runtimeError) {
       if (isAiAddonCancelError(runtimeError) && repairingLegacyRuntime && hadValidModelBeforeSetup) {
-        const message = 'Repair was canceled. The model keeps using its CUDA 12 runtime until Repair finishes.';
+        const { legacyLabel } = describeLegacySummaryRuntimeRepair(installedRuntimeCache, runtimeArtifact);
+        const message = `Repair was canceled. The model keeps using ${legacyLabel} until Repair finishes.`;
         await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: true });
         emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'ready', message, modelId: selectedModelId, percent: 0 });
         return checkAiAddonSetupStatus({
@@ -1095,8 +1203,9 @@ async function setupSummaryModel({
       }
 
       const keepLegacy = repairingLegacyRuntime && hadValidModelBeforeSetup;
+      const { legacyLabel, targetLabel } = describeLegacySummaryRuntimeRepair(installedRuntimeCache, runtimeArtifact);
       const message = keepLegacy
-        ? `Repair failed: ${runtimeError.message || 'the CUDA 13 runtime could not be set up'}. The model keeps using its CUDA 12 runtime.`
+        ? `Repair failed: ${runtimeError.message || `${targetLabel} could not be set up`}. The model keeps using ${legacyLabel}.`
         : (runtimeError.message || 'Local summary runtime setup failed.');
       updateManifestFeature({
         userDataDir,
@@ -1112,7 +1221,7 @@ async function setupSummaryModel({
           error: message,
         }),
       });
-      emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
+      emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: keepLegacy ? 'ready' : 'error', message, modelId: selectedModelId });
       return checkAiAddonSetupStatus({
         userDataDir,
         platform,
@@ -1131,6 +1240,13 @@ async function setupSummaryModel({
   }
 
   if (!cache.valid) {
+    if (runtimeOnlyRepair) {
+      await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: !hadValidRuntimeBeforeSetup });
+      const message = 'Local summary model files are missing or failed checksum verification. Confirm Repair again to download replacement model weights.';
+      const consentError = new Error(message);
+      consentError.code = 'SUMMARY_MODEL_DOWNLOAD_CONSENT_REQUIRED';
+      throw consentError;
+    }
     const artifactFiles = getSummaryArtifactFilePaths(userDataDir, artifact);
     const isMultiShard = Array.isArray(artifact.files) && artifact.files.length > 1;
     const mkdirSync = bindFsMethod(fsModule, 'mkdirSync');
@@ -1685,9 +1801,19 @@ async function setupSummaryModel({
       distributionMode,
       resourcesPath,
     });
-    if (!isStore && repairingLegacyRuntime && hadValidModelBeforeSetup && validated?.features?.summary?.status === 'error') {
-      const detail = validated.features.summary.error || 'the CUDA 13 runtime failed validation';
-      const message = `Repair failed: ${detail}. The model keeps using its CUDA 12 runtime.`;
+    const persistedSelectedEntry = loadManifest({ userDataDir, fsModule, catalog }).summaryLibrary.models[selectedModelId];
+    const validatedSelectedEntry = validated?.summaryLibrary?.models?.find((item) => item.modelId === selectedModelId)
+      || (validated?.features?.summary?.modelId === selectedModelId ? validated.features.summary : null);
+    const selectedValidationStatus = persistedSelectedEntry?.status
+      || validatedSelectedEntry?.status
+      || validated?.features?.summary?.status;
+    const selectedValidationError = persistedSelectedEntry?.error
+      || validatedSelectedEntry?.error
+      || (validated?.features?.summary?.modelId === selectedModelId ? validated.features.summary.error : null);
+    if (!isStore && repairingLegacyRuntime && hadValidModelBeforeSetup && selectedValidationStatus !== 'ready') {
+      const { legacyLabel, targetLabel } = describeLegacySummaryRuntimeRepair(installedRuntimeCache, runtimeArtifact);
+      const detail = selectedValidationError || `${targetLabel} failed validation`;
+      const message = `Repair failed: ${detail}. The model keeps using ${legacyLabel}.`;
       await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: true });
       updateManifestFeature({
         userDataDir,
@@ -1721,14 +1847,16 @@ async function setupSummaryModel({
         resourcesPath,
       });
     }
+    await commitPromotedRuntime();
     return validated;
   } catch (validationError) {
     if (isAiAddonCancelError(validationError)) {
       const keepLegacy = repairingLegacyRuntime && hadValidModelBeforeSetup;
       const status = (hadValidModelBeforeSetup && hadValidRuntimeBeforeSetup) || keepLegacy ? 'ready' : 'notConfigured';
       const percent = status === 'ready' ? 100 : 0;
+      const { legacyLabel } = describeLegacySummaryRuntimeRepair(installedRuntimeCache, runtimeArtifact);
       const message = keepLegacy
-        ? 'Repair was canceled. The model keeps using its CUDA 12 runtime until Repair finishes.'
+        ? `Repair was canceled. The model keeps using ${legacyLabel} until Repair finishes.`
         : hadValidModelBeforeSetup && hadValidRuntimeBeforeSetup
           ? 'Summary model setup was canceled. Existing local model and runtime were kept.'
           : 'Summary model setup was canceled. Partial downloads were removed.';
@@ -1769,6 +1897,9 @@ async function setupSummaryModel({
         distributionMode,
         resourcesPath,
       });
+    }
+    if (!isStore && repairingLegacyRuntime && hadValidModelBeforeSetup && promotedRuntimeState) {
+      await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: true });
     }
     throw validationError;
   }

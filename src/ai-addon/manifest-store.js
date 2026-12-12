@@ -2243,6 +2243,34 @@ function evaluateBundledSummaryRuntimeCache({
   };
 }
 
+function formatSummaryRuntimeDisplayName(runtimeArtifact) {
+  if (runtimeArtifact?.runtime && runtimeArtifact?.version) {
+    return `${runtimeArtifact.runtime} ${runtimeArtifact.version}`;
+  }
+  if (typeof runtimeArtifact?.label === 'string' && runtimeArtifact.label.trim()) {
+    return runtimeArtifact.label.trim();
+  }
+  if (typeof runtimeArtifact?.version === 'string' && runtimeArtifact.version.trim()) {
+    return runtimeArtifact.version.trim();
+  }
+  return null;
+}
+
+function buildLegacySummaryRuntimeRepairMessage({ isLegacyCuda12, isLegacyMacMetal, targetRuntimeArtifact }) {
+  if (isLegacyCuda12) {
+    const targetCudaMajor = getSummaryRuntimeCudaMajor(targetRuntimeArtifact) || 13;
+    return `This model uses the older CUDA 12 runtime. Run Repair to move it to CUDA ${targetCudaMajor}.`;
+  }
+  const targetDisplayName = formatSummaryRuntimeDisplayName(targetRuntimeArtifact);
+  const targetDescription = targetDisplayName
+    ? (/\bruntime$/i.test(targetDisplayName) ? `the shared ${targetDisplayName}` : `the shared ${targetDisplayName} runtime`)
+    : 'the latest shared runtime';
+  if (isLegacyMacMetal) {
+    return `This model uses an older macOS Metal runtime. Run Repair to upgrade to ${targetDescription}.`;
+  }
+  return `This model uses an older runtime. Run Repair to upgrade to ${targetDescription}.`;
+}
+
 async function checkSummaryRuntimeCache({
   userDataDir,
   platform = process.platform,
@@ -2321,9 +2349,11 @@ async function checkSummaryRuntimeCache({
           ...(runtimeOutdated ? {
             runtimeOutdated: true,
             ...(isLegacyCuda12 ? { legacyCudaMajor: 12 } : {}),
-            repairMessage: isLegacyCuda12
-              ? 'This model uses the older CUDA 12 runtime. Run Repair to move it to CUDA 13.'
-              : 'This model uses an older macOS Metal runtime. Run Repair to upgrade to the shared llama.cpp b13023 runtime.',
+            repairMessage: buildLegacySummaryRuntimeRepairMessage({
+              isLegacyCuda12,
+              isLegacyMacMetal,
+              targetRuntimeArtifact: runtimeArtifact,
+            }),
           } : {}),
         };
       }
@@ -2960,9 +2990,13 @@ async function checkAiAddonSetupStatus({
   );
   if (platform === 'linux' && getSummaryRuntimeCudaMajor(summaryRuntimeCache.runtimeArtifact) === 12) {
     // A legacy CUDA 12 install keeps the managed CUDA 12 admission it had.
+    const legacyAvailability = getSummaryAvailability(platform, arch, { cudaStatus, summaryCudaStatus, runtimeCudaMajor: 12, distributionMode });
+    const persistedFeatureStatus = manifest.summaryLibrary.models[status.features.summary.modelId]?.status
+      || manifest.features.summary.status;
     status.features.summary = {
       ...status.features.summary,
-      availability: getSummaryAvailability(platform, arch, { cudaStatus, summaryCudaStatus, runtimeCudaMajor: 12, distributionMode }),
+      status: legacyAvailability.supported ? persistedFeatureStatus : 'unsupported',
+      availability: legacyAvailability,
     };
   }
   const summary = deriveSummaryStatus(status.features.summary, summaryCache, summaryRuntimeCache);
@@ -3047,18 +3081,25 @@ async function checkAiAddonSetupStatus({
     const cache = model.id === summary.modelId ? summaryCache : await checkSummaryModelCache(modelOptions);
     const runtime = model.id === summary.modelId ? summaryRuntimeCache : await checkSummaryRuntimeCache(modelOptions);
     const entry = { ...status.features.summary, ...(manifest.summaryLibrary.models[model.id] || { status: 'notConfigured', modelId: model.id, error: null }) };
+    const artifact = getSummaryArtifactForPlatform(model.id, platform, arch, catalog);
+    const primaryRuntimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, model.id);
+    const replacementRuntimeCudaMajor = getSummaryRuntimeCudaMajor(primaryRuntimeArtifact) || 13;
+    const replacementAvailability = getSummaryAvailability(platform, arch, {
+      cudaStatus,
+      summaryCudaStatus,
+      runtimeCudaMajor: replacementRuntimeCudaMajor,
+      distributionMode,
+    });
     if (platform === 'linux') {
       entry.availability = getSummaryAvailability(platform, arch, {
         cudaStatus,
         summaryCudaStatus,
-        runtimeCudaMajor: runtime.valid ? getSummaryRuntimeCudaMajor(runtime.runtimeArtifact) : 13,
+        runtimeCudaMajor: runtime.valid ? getSummaryRuntimeCudaMajor(runtime.runtimeArtifact) : replacementRuntimeCudaMajor,
         distributionMode,
       });
     }
     const derived = deriveSummaryStatus(entry, cache, runtime);
     const bytes = getCachedModelDirSizeBytes(model.id);
-    const artifact = getSummaryArtifactForPlatform(model.id, platform, arch, catalog);
-    const primaryRuntimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, model.id);
     const storageRuntimeArtifact = runtime.valid && !runtime.runtimeOutdated
       ? (runtime.runtimeArtifact || primaryRuntimeArtifact)
       : primaryRuntimeArtifact;
@@ -3078,6 +3119,9 @@ async function checkAiAddonSetupStatus({
     });
     const peakFreeBytes = storageFit?.requiredBytes ?? null;
     const fit = getSummaryModelFit({ model, artifact, availability: entry.availability, runtimeArtifact: storageRuntimeArtifact, deviceMemory, platform });
+    const repairFit = runtime.runtimeOutdated === true
+      ? getSummaryModelFit({ model, artifact, availability: replacementAvailability, runtimeArtifact: primaryRuntimeArtifact, deviceMemory, platform })
+      : null;
     const runtimeId = runtime.runtimeArtifact?.id;
     const otherReference = isStore
       ? true
@@ -3124,6 +3168,8 @@ async function checkAiAddonSetupStatus({
       fit,
       storageFit,
       downloadBytes: estimatedInstalledBytes,
+      modelWeightsValid: cache.valid === true,
+      remainingModelDownloadBytes,
       runtimeDownloadBytes,
       runtimeBundled: Boolean(isStore || runtime?.bundledRuntime),
       additionalDownloadBytes: remainingModelDownloadBytes + (runtime.valid && !runtime.runtimeOutdated ? 0 : runtimeDownloadBytes),
@@ -3131,6 +3177,9 @@ async function checkAiAddonSetupStatus({
       ...(runtime.runtimeOutdated ? {
         ...(runtime.legacyCudaMajor ? { legacyCudaMajor: runtime.legacyCudaMajor } : {}),
         repairMessage: runtime.repairMessage,
+        repairFit,
+        repairAvailable: repairFit?.blocked !== true,
+        ...(repairFit?.blocked && repairFit.reason ? { repairBlockedReason: repairFit.reason } : {}),
       } : {}),
       estimatedInstalledBytes,
       installedBytes: bytes,
