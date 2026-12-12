@@ -69,7 +69,7 @@ function createFakeCanvas(width = 529, height = 28) {
   return canvas;
 }
 
-function createVisualizerHarness({ reducedMotion = false, dpr = 2, width = 529, height = 28 } = {}) {
+function createVisualizerHarness({ reducedMotion = false, dpr = 2, width = 529, height = 28, recordTabActive = true } = {}) {
   let nowMs = 1000;
   let nextRafId = 1;
   const rafQueue = new Map();
@@ -89,10 +89,21 @@ function createVisualizerHarness({ reducedMotion = false, dpr = 2, width = 529, 
   const container = { style: { display: 'none' } };
   const micTrackEl = { hidden: false };
   const desktopTrackEl = { hidden: false };
+  const recordTabClasses = new Set(recordTabActive ? ['tab-pane', 'active'] : ['tab-pane']);
+  const recordTabEl = {
+    classList: {
+      contains: (name) => recordTabClasses.has(name),
+      toggle: (name, force) => {
+        if (force) recordTabClasses.add(name);
+        else recordTabClasses.delete(name);
+      },
+    },
+  };
   const micCanvas = createFakeCanvas(width, height);
   const desktopCanvas = createFakeCanvas(width, height);
 
   const elements = {
+    'record-tab': recordTabEl,
     'audio-visualizer': container,
     'mic-waveform': micCanvas,
     'desktop-waveform': desktopCanvas,
@@ -535,4 +546,43 @@ test('AudioVisualizer.setSourceMuted flattens only the muted track while keeping
   h.visualizer.start('mic-and-desktop');
   assert.equal(h.visualizer._tracks.mic.muted, false);
   assert.equal(h.visualizer._tracks.desktop.muted, false);
+
+  // Calling setSourceMuted with unchanged state is a no-op (zero extra redraws).
+  h.micCanvas._ctx.ops.length = 0;
+  h.desktopCanvas._ctx.ops.length = 0;
+  h.visualizer.setSourceMuted('mic', false);
+  h.visualizer.setSourceMuted('desktop', false);
+  assert.equal(h.micCanvas._ctx.ops.length, 0);
+  assert.equal(h.desktopCanvas._ctx.ops.length, 0);
+});
+
+test('AudioVisualizer suspends RAF when Record tab is inactive and resumes cleanly on return', () => {
+  // 1. Starting recording from another tab (e.g. shortcut) schedules zero RAF and avoids 0x0 reflow spin.
+  const inactive = createVisualizerHarness({ width: 0, height: 0, recordTabActive: false });
+  inactive.visualizer.start('mic-and-desktop');
+  assert.equal(inactive.rafQueue.size, 0, 'no RAF while Record tab is inactive');
+  inactive.visualizer.updateLevels({ mic: 0.4, desktop: 0.2 });
+  assert.equal(inactive.rafQueue.size, 0, 'incoming levels stay suspended while Record tab is inactive');
+
+  // Switching back to Record tab re-measures and schedules RAF.
+  inactive.micCanvas.setRect(280, 30);
+  inactive.desktopCanvas.setRect(280, 30);
+  inactive.visualizer.setTabVisible(true);
+  assert.equal(inactive.rafQueue.size, 1);
+
+  // 2. Switching away mid-recording cancels RAF; returning after long away clears stale history.
+  inactive.stepFrame(80);
+  assert.ok(inactive.visualizer._tracks.mic.sampleCount > 0);
+  inactive.visualizer.setTabVisible(false);
+  assert.equal(inactive.rafQueue.size, 0);
+  inactive.advanceTimers(15000);
+  inactive.visualizer.setTabVisible(true);
+  assert.equal(inactive.visualizer._tracks.mic.sampleCount, 0, 'stale history cleared after long tab switch');
+  assert.equal(inactive.rafQueue.size, 1);
+
+  // 3. Sub-pixel canvas dimensions (< 0.5px) are rejected cleanly without creating a 0x0 backing store.
+  const subpixel = createVisualizerHarness({ width: 0.3, height: 0.3 });
+  assert.equal(subpixel.visualizer._setupTrackCanvas(subpixel.visualizer._tracks.mic), false);
+  assert.equal(subpixel.micCanvas.width, 0);
+  assert.equal(subpixel.visualizer._tracks.mic.width, 0);
 });

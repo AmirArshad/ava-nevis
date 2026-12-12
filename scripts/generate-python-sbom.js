@@ -64,13 +64,18 @@ function parsePinnedRequirements(filePath) {
   return packages;
 }
 
+function normalizePackageName(name) {
+  return String(name || '').trim().toLowerCase().replace(/[-_.]+/g, '-');
+}
+
 function mergePackages(allPackages) {
   const byName = new Map();
 
   for (const pkg of allPackages) {
-    const existing = byName.get(pkg.name);
+    const key = normalizePackageName(pkg.name);
+    const existing = byName.get(key);
     if (!existing) {
-      byName.set(pkg.name, { ...pkg, sources: [pkg.source] });
+      byName.set(key, { ...pkg, name: key, sources: [pkg.source] });
       continue;
     }
 

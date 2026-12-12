@@ -205,6 +205,8 @@ def test_smoke_test_llama_runtime_allows_empty_success_output(monkeypatch, tmp_p
 
 
 def test_run_llama_prompt_uses_executable_directory(monkeypatch, tmp_path):
+    import subprocess
+
     calls = []
 
     class Result:
@@ -212,7 +214,8 @@ def test_run_llama_prompt_uses_executable_directory(monkeypatch, tmp_path):
         stdout = '{"summary":"ok"}'
         stderr = ''
 
-    def fake_run(args, capture_output, check, timeout, cwd):
+    def fake_run(args, stdin, capture_output, check, timeout, cwd):
+        assert stdin is subprocess.DEVNULL
         calls.append((args, capture_output, check, timeout, cwd))
         return Result()
 
@@ -759,7 +762,7 @@ def test_run_llama_process_without_the_cuda13_env_keeps_the_plain_run(monkeypatc
     monkeypatch.setattr(llama_runtime, "_read_process_maps", lambda pid: pytest.fail("maps must not be read"))
     result = llama_runtime.run_llama_process(["llama-cli"], timeout_seconds=5, cwd=str(tmp_path))
     assert result.stdout == b"ok"
-    assert calls == [(["llama-cli"], {"capture_output": True, "check": False, "timeout": 5, "cwd": str(tmp_path)})]
+    assert calls == [(["llama-cli"], {"stdin": subprocess.DEVNULL, "capture_output": True, "check": False, "timeout": 5, "cwd": str(tmp_path)})]
 
 
 def test_run_llama_process_forwards_explicit_env_and_polls_fast_cuda_startup(monkeypatch, tmp_path):
@@ -808,7 +811,7 @@ def test_run_llama_process_forwards_explicit_env_and_polls_fast_cuda_startup(mon
         lambda args, **kwargs: plain_calls.append(kwargs) or subprocess.CompletedProcess(args, 0, b"", b""),
     )
     llama_runtime.run_llama_process(["llama-cli"], timeout_seconds=5, cwd=str(tmp_path), env={"ONLY": "1"})
-    assert plain_calls == [{"capture_output": True, "check": False, "timeout": 5, "cwd": str(tmp_path), "env": {"ONLY": "1"}}]
+    assert plain_calls == [{"stdin": subprocess.DEVNULL, "capture_output": True, "check": False, "timeout": 5, "cwd": str(tmp_path), "env": {"ONLY": "1"}}]
 
 
 def test_apply_inference_descriptor_validates_and_forwards_sampling_flags(tmp_path):
@@ -876,3 +879,16 @@ def test_apply_inference_descriptor_validates_and_forwards_sampling_flags(tmp_pa
     for bad_sampling in ({"topP": float("nan")}, {"minP": float("inf")}, {"topK": -5}):
         with pytest.raises(ValueError, match="Invalid sampling parameter"):
             build_llama_cli_args({**base, "inference": {"sampling": bad_sampling}}, prompt_path=str(tmp_path / "prompt.txt"))
+
+    # Pre-unification legacy b9173 installs keep --no-conversation until Repair moves them to b13023.
+    legacy_b9173 = apply_inference_descriptor(
+        {
+            "platform": "darwin",
+            "executable": str(tmp_path / "llama-cpp-b9173-darwin-arm64-metal" / "extract" / "llama-cli"),
+            "modelPath": str(tmp_path / "model.gguf"),
+        },
+        {"contextTokens": 32768, "family": "qwen", "promptFormat": "chatml", "disableThinking": True},
+    )
+    legacy_args = build_llama_cli_args(legacy_b9173, prompt_path=str(tmp_path / "prompt.txt"), max_tokens=256)
+    assert "--no-conversation" in legacy_args
+    assert legacy_args.index("--no-conversation") < legacy_args.index("--single-turn")

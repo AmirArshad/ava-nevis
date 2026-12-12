@@ -505,7 +505,7 @@ jobs:
           **macOS**
           1. Download the \`.dmg\` file.
           2. Drag AvaNevis into Applications.
-          3. If macOS blocks an ad-hoc signed build, use System Settings → Privacy & Security → Open Anyway after attempting to open it. See https://support.apple.com/en-us/102445.
+          3. Open AvaNevis from Applications (official releases are Developer ID signed and Apple notarized).
           4. Grant microphone and desktop audio permissions when prompted.
 
           **Linux Core Beta**

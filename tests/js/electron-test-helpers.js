@@ -85,6 +85,7 @@ function createElectronTestLaunch(
 ) {
   assertElectronCanLaunch({ platform, env, probe });
 
+  const electronBinary = require('electron');
   const ownsUserDataDir = !userDataDir;
   const resolvedUserDataDir = userDataDir || fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
@@ -114,7 +115,7 @@ function createElectronTestLaunch(
   };
 
   return {
-    electronBinary: require('electron'),
+    electronBinary,
     args,
     env: buildElectronTestEnv(env, { platform }),
     userDataDir: resolvedUserDataDir,

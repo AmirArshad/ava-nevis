@@ -203,13 +203,18 @@ def build_llama_cli_args(
         str(max_tokens),
         "--no-display-prompt",
         "--no-warmup",
-        # Chat-template models default to conversation/interactive mode on the
-        # older Windows/macOS pin. The Linux v0.3.0 CLI does not expose that
-        # legacy switch; --single-turn is its equivalent.
+        # Force non-interactive single completion across all platforms.
         "--single-turn",
         "--simple-io",
     ]
     inference = runtime.get("inference") or {}
+    # Pre-unification legacy b9173 installs (before Repair upgrades them to
+    # b13023) still expect --no-conversation for non-singleTurnOnly ChatML models.
+    if (
+        not inference.get("singleTurnOnly")
+        and "llama-cpp-b9173-" in str(runtime["executable"])
+    ):
+        args.insert(args.index("--single-turn"), "--no-conversation")
     args.extend((
         "--reasoning",
         "auto" if inference.get("disableThinking") is False else "off",
@@ -439,9 +444,24 @@ def run_llama_process(args: List[str], *, timeout_seconds: int, cwd: str, env: O
     major = str(environ.get(LLAMA_CUDA_MAJOR_ENV) or "")
     env_kwargs: Dict[str, Any] = {} if env is None else {"env": env}
     if not (sys.platform.startswith("linux") and root and major):
-        return subprocess.run(args, capture_output=True, check=False, timeout=timeout_seconds, cwd=cwd, **env_kwargs)
+        return subprocess.run(
+            args,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=False,
+            timeout=timeout_seconds,
+            cwd=cwd,
+            **env_kwargs,
+        )
 
-    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, **env_kwargs)
+    proc = subprocess.Popen(
+        args,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=cwd,
+        **env_kwargs,
+    )
     deadline = time.monotonic() + timeout_seconds
     cudart_loaded = False
     driver_loaded = False

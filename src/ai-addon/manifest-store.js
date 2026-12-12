@@ -2305,18 +2305,25 @@ async function checkSummaryRuntimeCache({
         verifyChecksumIfChanged,
       });
       if (legacyResult.installed) {
-        // A CUDA 12 build installed before H-6 keeps working, but is outdated:
-        // only an explicit Repair installs the CUDA 13.5 build and removes it.
-        const runtimeOutdated = (platform === 'win32' || platform === 'linux')
+        // Legacy runtimes installed before H-6 (CUDA 12) or before macOS b13023
+        // unification keep working, but are flagged outdated so Repair upgrades
+        // them cleanly to the pinned runtime.
+        const isLegacyCuda12 = (platform === 'win32' || platform === 'linux')
           && isLegacyCuda12SummaryRuntime(legacyRuntime);
+        const isLegacyMacMetal = platform === 'darwin'
+          && Boolean(runtimeArtifact?.id)
+          && legacyRuntime.id !== runtimeArtifact.id;
+        const runtimeOutdated = isLegacyCuda12 || isLegacyMacMetal;
         return {
           supported: Boolean(sourceArtifact && legacyRuntime),
           ...legacyResult,
           legacyRuntimeFallback: true,
           ...(runtimeOutdated ? {
             runtimeOutdated: true,
-            legacyCudaMajor: 12,
-            repairMessage: 'This model uses the older CUDA 12 runtime. Run Repair to move it to CUDA 13.',
+            ...(isLegacyCuda12 ? { legacyCudaMajor: 12 } : {}),
+            repairMessage: isLegacyCuda12
+              ? 'This model uses the older CUDA 12 runtime. Run Repair to move it to CUDA 13.'
+              : 'This model uses an older macOS Metal runtime. Run Repair to upgrade to the shared llama.cpp b13023 runtime.',
           } : {}),
         };
       }
@@ -3093,6 +3100,15 @@ async function checkAiAddonSetupStatus({
     const runtimeOwnedBytes = sharedDir ? getSharedRuntimeTreeSizeBytes(sharedDir) : 0;
     const ownsFilesOrActive = Boolean(cache.installed || bytes || entry.removalPending || manifest.summaryLibrary.models[model.id]?.status === 'ready');
     const reclaimableBytes = bytes + (!isStore && ownsFilesOrActive && !otherReference && sharedDir ? runtimeOwnedBytes : 0);
+    const artifactFiles = !cache.valid && Array.isArray(artifact?.files) && artifact.files.length > 1
+      ? getSummaryArtifactFilePaths(userDataDir, artifact)
+      : [];
+    const committedModelBytes = artifactFiles.length > 1
+      ? getCommittedMultiShardBytes(artifactFiles, null, fsModule)
+      : 0;
+    const remainingModelDownloadBytes = cache.valid
+      ? 0
+      : Math.max(0, (estimatedInstalledBytes || 0) - committedModelBytes);
     return {
       modelId: model.id,
       modelName: model.label,
@@ -3110,9 +3126,12 @@ async function checkAiAddonSetupStatus({
       downloadBytes: estimatedInstalledBytes,
       runtimeDownloadBytes,
       runtimeBundled: Boolean(isStore || runtime?.bundledRuntime),
-      additionalDownloadBytes: (cache.valid ? 0 : (estimatedInstalledBytes || 0)) + (runtime.valid && !runtime.runtimeOutdated ? 0 : runtimeDownloadBytes),
+      additionalDownloadBytes: remainingModelDownloadBytes + (runtime.valid && !runtime.runtimeOutdated ? 0 : runtimeDownloadBytes),
       runtimeOutdated: runtime.runtimeOutdated === true,
-      ...(runtime.runtimeOutdated ? { legacyCudaMajor: 12, repairMessage: runtime.repairMessage } : {}),
+      ...(runtime.runtimeOutdated ? {
+        ...(runtime.legacyCudaMajor ? { legacyCudaMajor: runtime.legacyCudaMajor } : {}),
+        repairMessage: runtime.repairMessage,
+      } : {}),
       estimatedInstalledBytes,
       installedBytes: bytes,
       peakFreeBytes,

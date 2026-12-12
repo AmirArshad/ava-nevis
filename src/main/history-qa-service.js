@@ -900,6 +900,12 @@ function createHistoryQaService(deps) {
     const token = crypto.randomBytes(32).toString('hex');
     const port = await awaitAbortable(allocateLoopbackPort(), cancelSignal);
     if (cancelSignal?.aborted || isQuitCommitted() || hasInFlightAiAddonSetup()) throw cancelSignal?.reason || createQaCancelError();
+    const runtimeId = String(runtimeArtifact?.id || '');
+    const llamaBuildMatch = /^llama-cpp-b(\d+)-/.exec(runtimeId);
+    const supportsModernServerFlags = Boolean(
+      runtimeArtifact?.bundledRuntime
+      || (llamaBuildMatch && Number(llamaBuildMatch[1]) >= 13023),
+    );
     const args = [
       '--host',
       '127.0.0.1',
@@ -914,11 +920,7 @@ function createHistoryQaService(deps) {
       '--parallel',
       '1',
       '--no-webui',
-      '--no-warmup',
-      '--flash-attn',
-      'auto',
-      '--cache-ram',
-      '1024',
+      ...(supportsModernServerFlags ? ['--no-warmup', '--flash-attn', 'auto', '--cache-ram', '1024'] : []),
       '--reasoning',
       artifact.inference?.disableThinking === false ? 'auto' : 'off',
     ];

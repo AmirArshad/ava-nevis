@@ -383,3 +383,88 @@ test('DESKTOP_AUDIO_RESOURCE_EXHAUSTED degrades desktop and stdin error/writable
   assert.equal(endedRes.success, false);
   assert.equal(endedRes.code, 'RECORDING_NOT_ACTIVE');
 });
+
+test('set-recording-source-mute rejects self-exited child and async EPIPE write failures without flipping mute state', async (t) => {
+  const h = createHarness();
+  t.after(() => h.cleanup());
+  const started = await h.startSession('mic-and-desktop');
+  const sid = started.sessionId;
+
+  // Async EPIPE error via Node Writable callback must return failure and leave activeMutedSources false.
+  h.proc.stdin.write = (_chunk, cb) => {
+    setImmediate(() => cb(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })));
+  };
+  const epipeRes = await h.handlers['set-recording-source-mute'](
+    { sender: {} },
+    { sessionId: sid, source: 'mic', muted: true },
+  );
+  assert.equal(epipeRes.success, false);
+  assert.equal(epipeRes.code, 'RECORDING_MUTE_WRITE_FAILED');
+  assert.deepEqual(h.service.getCaptureState().mutedSources, { mic: false, desktop: false });
+
+  // Self-exited child (exitCode !== null even when proc.killed === false) must fail closed.
+  h.proc.stdin.write = (chunk) => { h.stdinWrites.push(String(chunk)); };
+  h.proc.exitCode = 0;
+  const exitedRes = await h.handlers['set-recording-source-mute'](
+    { sender: {} },
+    { sessionId: sid, source: 'mic', muted: true },
+  );
+  assert.equal(exitedRes.success, false);
+  assert.equal(exitedRes.code, 'RECORDING_NOT_ACTIVE');
+});
+
+test('out-of-order source_mute_changed acks do not flicker rapid single-source or parallel mic+desktop toggles', async (t) => {
+  const h = createHarness();
+  t.after(() => h.cleanup());
+  const started = await h.startSession('mic-and-desktop');
+  const sid = started.sessionId;
+
+  // Rapid single-source: mute mic then immediately unmute mic before first stdout ack arrives.
+  const r1 = await h.handlers['set-recording-source-mute']({ sender: {} }, { sessionId: sid, source: 'mic', muted: true });
+  const r2 = await h.handlers['set-recording-source-mute']({ sender: {} }, { sessionId: sid, source: 'mic', muted: false });
+  assert.equal(r1.success, true);
+  assert.equal(r2.success, true);
+  assert.deepEqual(h.service.getCaptureState().mutedSources, { mic: false, desktop: false });
+
+  const beforeStaleCount = h.sentToRenderer.filter((e) => e.channel === 'recording-mute-state-changed').length;
+  // First stale ack (micMuted: true) must NOT overwrite active mic=false or push a flicker event.
+  h.proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
+    type: 'event',
+    event: 'source_mute_changed',
+    source: 'mic',
+    muted: true,
+    micMuted: true,
+    desktopMuted: false,
+  })}\n`));
+  assert.deepEqual(h.service.getCaptureState().mutedSources, { mic: false, desktop: false });
+  assert.equal(h.sentToRenderer.filter((e) => e.channel === 'recording-mute-state-changed').length, beforeStaleCount);
+
+  // Second ack (micMuted: false) reconciles cleanly and emits once.
+  h.proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
+    type: 'event',
+    event: 'source_mute_changed',
+    source: 'mic',
+    muted: false,
+    micMuted: false,
+    desktopMuted: false,
+  })}\n`));
+  assert.deepEqual(h.service.getCaptureState().mutedSources, { mic: false, desktop: false });
+  assert.equal(h.sentToRenderer.filter((e) => e.channel === 'recording-mute-state-changed').length, beforeStaleCount + 1);
+
+  // Parallel mic + desktop toggles: first ack for mic carries desktopMuted: false and must NOT clobber pending desktop=true.
+  await h.handlers['set-recording-source-mute']({ sender: {} }, { sessionId: sid, source: 'mic', muted: true });
+  await h.handlers['set-recording-source-mute']({ sender: {} }, { sessionId: sid, source: 'desktop', muted: true });
+  assert.deepEqual(h.service.getCaptureState().mutedSources, { mic: true, desktop: true });
+
+  h.proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
+    type: 'event',
+    event: 'source_mute_changed',
+    source: 'mic',
+    muted: true,
+    micMuted: true,
+    desktopMuted: false,
+  })}\n`));
+  assert.deepEqual(h.service.getCaptureState().mutedSources, { mic: true, desktop: true });
+  const latestPush = h.sentToRenderer.filter((e) => e.channel === 'recording-mute-state-changed').at(-1);
+  assert.deepEqual(latestPush.payload.mutedSources, { mic: true, desktop: true });
+});

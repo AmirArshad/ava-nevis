@@ -67,7 +67,15 @@ function makeEl(tagName = 'div', id = '') {
   return el;
 }
 
-function createGpuRendererHarness({ platform, arch = 'x64', distributionMode, gpuInfo, cudaInfo, systemCuda = null }) {
+function createGpuRendererHarness({
+  platform,
+  arch = 'x64',
+  distributionMode,
+  gpuInfo,
+  cudaInfo,
+  systemCuda = null,
+  checkGpuError = null,
+}) {
   const ids = [
     'gpu-status-badge', 'gpu-description', 'gpu-info', 'store-gpu-panel',
     'gpu-label-1', 'gpu-value-1', 'gpu-label-2', 'gpu-value-2',
@@ -92,7 +100,10 @@ function createGpuRendererHarness({ platform, arch = 'x64', distributionMode, gp
       electronAPI: {
         getPlatform: async () => state.platform,
         getArch: async () => state.arch,
-        checkGPU: async () => state.gpuInfo,
+        checkGPU: async () => {
+          if (checkGpuError) throw checkGpuError;
+          return state.gpuInfo;
+        },
         checkCUDA: async () => state.cudaInfo,
         recheckSystemCuda: async () => state.systemCuda,
       },
@@ -274,4 +285,25 @@ test('Store GPU status panel renders split driver component detail and SVG exter
     assert.equal(anchor.children[0].tagName, 'SVG');
     assert.equal(anchor.children[0].attributes['aria-hidden'], 'true');
   }
+});
+
+test('checkGPUStatus error path marks rows unavailable and hides direct GPU guidance instead of claiming no NVIDIA GPU', async () => {
+  const harness = createGpuRendererHarness({
+    platform: 'win32',
+    distributionMode: { distributionMode: 'direct', isStoreBuild: false },
+    gpuInfo: null,
+    cudaInfo: null,
+    checkGpuError: new Error('probe failed'),
+  });
+  harness.elements['gpu-value-1'].textContent = 'Checking...';
+  harness.elements['gpu-value-2'].textContent = 'Checking...';
+  harness.elements['direct-gpu-guidance'].hidden = false;
+
+  await harness.runCheck();
+  const { elements } = harness;
+  assert.equal(elements['gpu-status-badge'].textContent, 'Error');
+  assert.equal(elements['gpu-description'].textContent, 'Failed to detect system configuration.');
+  assert.equal(elements['gpu-value-1'].textContent, 'Unavailable');
+  assert.equal(elements['gpu-value-2'].textContent, 'Unavailable');
+  assert.equal(elements['direct-gpu-guidance'].hidden, true);
 });

@@ -1785,3 +1785,23 @@ test('installed legacy bonsai-2-27b-q2-0 thread preserves thread.modelId on tran
 
   await service.unloadModel('test_cleanup');
 });
+
+test('ensureServerRunning gates b13023 server optimization flags off for legacy v0.3.0 / b9173 / b12631 runtimes', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-legacy-flags-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const legacyHarness = makeQaHarness({
+    tmpDir,
+    runtimeCudaMajor: 12,
+  });
+
+  await legacyHarness.handlers.get('ask-history')({}, {
+    question: 'Check legacy flags',
+  });
+  assert.equal(legacyHarness.spawnedServers.length, 1);
+  const legacyArgs = legacyHarness.spawnedServers[0].args;
+  assert.equal(legacyArgs.includes('--no-warmup'), false);
+  assert.equal(legacyArgs.includes('--flash-attn'), false);
+  assert.equal(legacyArgs.includes('--cache-ram'), false);
+  await legacyHarness.handlers.get('unload-history-qa-model')({});
+});

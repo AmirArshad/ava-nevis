@@ -12,9 +12,21 @@ test('sidebar opens History and the import dialog restores focus to its opener',
   );
   t.after(() => launch.cleanup());
   const output = await new Promise((resolve, reject) => {
-    const child = spawn(launch.electronBinary, launch.args, { env: launch.env, windowsHide: true }); let stdout = ''; let stderr = '';
-    child.stdout.on('data', (chunk) => { stdout += chunk; }); child.stderr.on('data', (chunk) => { stderr += chunk; });
-    child.on('error', reject); child.on('close', (code) => code ? reject(new Error(stderr + stdout)) : resolve(stdout));
+    const child = spawn(launch.electronBinary, launch.args, { env: launch.env, windowsHide: true });
+    const onAbort = () => {
+      try { child.kill(); } catch (_err) {}
+    };
+    t.signal?.addEventListener('abort', onAbort, { once: true });
+    const finish = (fn, value) => {
+      t.signal?.removeEventListener('abort', onAbort);
+      fn(value);
+    };
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', (err) => finish(reject, err));
+    child.on('close', (code) => (code ? finish(reject, new Error(stderr + stdout)) : finish(resolve, stdout)));
   });
   const result = JSON.parse(output.split('IMPORT_RENDERER_RESULT ')[1]);
   assert.equal(result.historyOpened, true);

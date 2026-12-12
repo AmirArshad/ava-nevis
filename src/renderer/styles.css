@@ -1269,8 +1269,14 @@ select.device-select:disabled {
   opacity: 0.9;
 }
 
-#audio-visualizer .track-mute-btn svg[hidden] {
+#audio-visualizer .track-mute-btn svg[hidden],
+#audio-visualizer .track-mute-btn .icon-muted,
+#audio-visualizer .track-mute-btn.is-muted .icon-unmuted {
   display: none;
+}
+
+#audio-visualizer .track-mute-btn.is-muted .icon-muted {
+  display: block;
 }
 
 #audio-visualizer .track-mute-btn.is-muted svg {

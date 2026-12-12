@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import re
 import signal
 import sys
@@ -538,6 +537,13 @@ def call_llama_server(
 
     if not _is_valid_number(temperature) or not (0.0 <= float(temperature) <= 2.0):
         raise ValueError("Invalid sampling parameter: temperature.")
+    validated_sampling = _validate_sampling_descriptor({
+        "topP": top_p,
+        "topK": top_k,
+        "minP": min_p,
+        "repeatPenalty": repeat_penalty,
+        "presencePenalty": presence_penalty,
+    }) or {}
     endpoint = f"{base_url}/v1/chat/completions"
     request_payload: Dict[str, Any] = {
         "messages": list(messages),
@@ -546,16 +552,16 @@ def call_llama_server(
         "stream": bool(stream),
         "cache_prompt": True,
     }
-    if top_p is not None:
-        request_payload["top_p"] = float(top_p)
-    if top_k is not None:
-        request_payload["top_k"] = int(top_k)
-    if min_p is not None:
-        request_payload["min_p"] = float(min_p)
-    if repeat_penalty is not None:
-        request_payload["repeat_penalty"] = float(repeat_penalty)
-    if presence_penalty is not None:
-        request_payload["presence_penalty"] = float(presence_penalty)
+    if "topP" in validated_sampling:
+        request_payload["top_p"] = validated_sampling["topP"]
+    if "topK" in validated_sampling:
+        request_payload["top_k"] = validated_sampling["topK"]
+    if "minP" in validated_sampling:
+        request_payload["min_p"] = validated_sampling["minP"]
+    if "repeatPenalty" in validated_sampling:
+        request_payload["repeat_penalty"] = validated_sampling["repeatPenalty"]
+    if "presencePenalty" in validated_sampling:
+        request_payload["presence_penalty"] = validated_sampling["presencePenalty"]
     if disable_thinking:
         request_payload["chat_template_kwargs"] = {"enable_thinking": False}
     if json_mode:

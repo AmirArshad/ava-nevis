@@ -2210,6 +2210,10 @@ function activateTab(targetTab) {
     pane.classList.toggle('active', pane.id === `${targetTab}-tab`);
   });
 
+  if (typeof audioVisualizer !== 'undefined' && audioVisualizer && typeof audioVisualizer.setTabVisible === 'function') {
+    audioVisualizer.setTabVisible(targetTab === 'record');
+  }
+
   if (targetTab === 'settings') {
     initSettingsTab().catch((error) => console.error('Failed to initialize settings tab:', error));
     if (typeof syncRecordingAndExportSettingsControls === 'function') {
@@ -4394,12 +4398,19 @@ function applySourceMuteButtonView(button, trackEl, canvasEl, view) {
     const mutedIcon = typeof button.querySelector === 'function'
       ? button.querySelector('.icon-muted')
       : null;
-    if (unmutedIcon) {
-      unmutedIcon.hidden = view.pressed;
-    }
-    if (mutedIcon) {
-      mutedIcon.hidden = !view.pressed;
-    }
+    const setIconHidden = (iconEl, hidden) => {
+      if (!iconEl) return;
+      if (typeof iconEl.toggleAttribute === 'function') {
+        iconEl.toggleAttribute('hidden', Boolean(hidden));
+      } else if (typeof iconEl.setAttribute === 'function' && typeof iconEl.removeAttribute === 'function') {
+        if (hidden) iconEl.setAttribute('hidden', '');
+        else iconEl.removeAttribute('hidden');
+      } else {
+        iconEl.hidden = Boolean(hidden);
+      }
+    };
+    setIconHidden(unmutedIcon, view.pressed);
+    setIconHidden(mutedIcon, !view.pressed);
   }
   if (trackEl && trackEl.classList && typeof trackEl.classList.toggle === 'function') {
     trackEl.classList.toggle('is-muted', view.pressed);
@@ -4511,6 +4522,7 @@ async function toggleRecordingSourceMute(source) {
       return;
     }
     if (result && result.success) {
+      muteToggleInFlight[source] = false;
       applyAuthoritativeMuteState(
         result.mutedSources || { ...activeRecordingMutedSources, [source]: nextMuted },
       );
@@ -4536,8 +4548,10 @@ async function toggleRecordingSourceMute(source) {
       'warning',
     );
   } finally {
-    muteToggleInFlight[source] = false;
-    syncSourceMuteControlsUI();
+    if (activeRecordingSessionId === sessionId && muteToggleInFlight[source]) {
+      muteToggleInFlight[source] = false;
+      syncSourceMuteControlsUI();
+    }
   }
 }
 
@@ -9990,6 +10004,7 @@ async function checkGPUStatus() {
   const uninstallBtn = document.getElementById('uninstall-gpu-btn');
   const gpuActions = document.getElementById('gpu-actions');
   const ctaState = { platform: null, gpuInfo: null, cudaInfo: null, distributionMode: null };
+  let checkFailed = false;
   const resetInstallButton = () => {
     installBtn.textContent = 'Install GPU acceleration';
     installBtn.dataset.mode = 'install';
@@ -10272,10 +10287,22 @@ async function checkGPUStatus() {
       installBtn.disabled = true;
     }
   } catch (error) {
+    checkFailed = true;
     console.error('Failed to check GPU status:', error);
     statusBadge.textContent = 'Error';
     statusBadge.classList.add('disabled');
     gpuDescription.textContent = 'Failed to detect system configuration.';
+    if (gpuValue1) {
+      gpuValue1.textContent = 'Unavailable';
+      gpuValue1.className = 'info-value';
+    }
+    if (gpuValue2) {
+      gpuValue2.textContent = 'Unavailable';
+      gpuValue2.className = 'info-value';
+    }
+    if (gpuRow3) gpuRow3.hidden = true;
+    if (gpuRow4) gpuRow4.hidden = true;
+    if (gpuActions) gpuActions.style.display = 'none';
   } finally {
     updateGPUCTA(ctaState);
     updateCudaRuntimeWarning(ctaState);
@@ -10293,7 +10320,12 @@ async function checkGPUStatus() {
     };
     lastGpuCheckInfo = ctaState.gpuInfo || lastGpuCheckInfo;
     lastCudaCheckInfo = ctaState.cudaInfo || lastCudaCheckInfo;
-    if (typeof renderDirectGpuSettingsGuidance === 'function') {
+    if (checkFailed) {
+      const directGpuGuidanceEl = document.getElementById('direct-gpu-guidance');
+      if (directGpuGuidanceEl) {
+        directGpuGuidanceEl.hidden = true;
+      }
+    } else if (typeof renderDirectGpuSettingsGuidance === 'function') {
       renderDirectGpuSettingsGuidance({
         platform: ctaState.platform,
         arch,
@@ -11093,6 +11125,7 @@ class AudioVisualizer {
     this.warningShown = false;
     this.heartbeatTimerId = null;
     this.hiddenSince = null;
+    this.tabVisible = this._isRecordTabActive();
 
     this._visibilityHandler = null;
     this._resizeHandler = null;
@@ -11176,11 +11209,15 @@ class AudioVisualizer {
     if (!Number.isFinite(rect.width) || !Number.isFinite(rect.height) || rect.width <= 0 || rect.height <= 0) {
       return false;
     }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rawDpr = Number(window.devicePixelRatio);
+    const dpr = Math.max(1, Math.min(Number.isFinite(rawDpr) && rawDpr > 0 ? rawDpr : 1, 2));
     const cssWidth = Math.round(rect.width);
     const cssHeight = Math.round(rect.height);
     const backingWidth = Math.round(cssWidth * dpr);
     const backingHeight = Math.round(cssHeight * dpr);
+    if (cssWidth <= 0 || cssHeight <= 0 || backingWidth <= 0 || backingHeight <= 0) {
+      return false;
+    }
 
     const dimensionsChanged = track.width !== cssWidth
       || track.height !== cssHeight
@@ -11242,14 +11279,71 @@ class AudioVisualizer {
     }
   }
 
+  _isRecordTabActive() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') {
+      return true;
+    }
+    const recordPane = document.getElementById('record-tab');
+    if (!recordPane || !recordPane.classList || typeof recordPane.classList.contains !== 'function') {
+      return true;
+    }
+    return recordPane.classList.contains('active');
+  }
+
+  _isSuspended() {
+    return Boolean(document.hidden || !this.tabVisible);
+  }
+
+  _syncSuspendedState(now = performance.now()) {
+    if (!this.isRunning) return;
+    if (this._isSuspended()) {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      this._clearHeartbeatTimer();
+      if (this.hiddenSince === null) {
+        this.hiddenSince = now;
+      }
+      return;
+    }
+
+    if (this.hiddenSince !== null && (now - this.hiddenSince) >= VISUALIZER_LONG_HIDDEN_CLEAR_MS) {
+      this._clearAllHistory();
+    }
+    this.hiddenSince = null;
+    this._measureIncludedTracks();
+    this.lastFrameTime = now;
+    this.lastDrawTime = -Infinity;
+    this.accumulatorMs = 0;
+    this.lastPacketTime = now;
+    this.heartbeatExpired = false;
+    this.heartbeatHistoryCleared = false;
+    this.warningShown = false;
+
+    if (this.reducedMotion) {
+      this._drawIncludedTracks(now);
+      this._scheduleIdleHeartbeat();
+    } else {
+      this._scheduleFrame();
+    }
+  }
+
+  setTabVisible(visible) {
+    const nextVisible = Boolean(visible);
+    if (this.tabVisible === nextVisible) return;
+    this.tabVisible = nextVisible;
+    this._syncSuspendedState(performance.now());
+  }
+
   _scheduleIdleHeartbeat() {
     this._clearHeartbeatTimer();
-    if (!this.isRunning || document.hidden || this.rafId !== null || this.heartbeatExpired) return;
+    if (!this.isRunning || this._isSuspended() || this.rafId !== null || this.heartbeatExpired) return;
     const now = performance.now();
     const remaining = Math.max(0, VISUALIZER_HEARTBEAT_TIMEOUT_MS - (now - this.lastPacketTime));
     this.heartbeatTimerId = setTimeout(() => {
       this.heartbeatTimerId = null;
-      if (!this.isRunning || document.hidden) return;
+      if (!this.isRunning || this._isSuspended()) return;
       if (!this.reducedMotion && this.rafId !== null) return;
       this._handleHeartbeatExpiry();
       if (!this.reducedMotion) {
@@ -11300,11 +11394,11 @@ class AudioVisualizer {
       this._dprMedia = mql;
       this._dprHandler = () => {
         if (!this.isRunning) return;
-        this._measureIncludedTracks();
-        this._attachDprWatcher();
-        if (!document.hidden) {
+        if (!this._isSuspended()) {
+          this._measureIncludedTracks();
           this._drawIncludedTracks(performance.now());
         }
+        this._attachDprWatcher();
       };
       if (typeof mql.addEventListener === 'function') {
         mql.addEventListener('change', this._dprHandler);
@@ -11360,7 +11454,7 @@ class AudioVisualizer {
   }
 
   _scheduleFrame() {
-    if (!this.isRunning || document.hidden || this.reducedMotion || this.rafId !== null) {
+    if (!this.isRunning || this._isSuspended() || this.reducedMotion || this.rafId !== null) {
       return;
     }
     this._clearHeartbeatTimer();
@@ -11369,7 +11463,7 @@ class AudioVisualizer {
 
   _frame(now) {
     this.rafId = null;
-    if (!this.isRunning || document.hidden || this.reducedMotion) {
+    if (!this.isRunning || this._isSuspended() || this.reducedMotion) {
       return;
     }
     const ts = Number.isFinite(now) ? now : performance.now();
@@ -11458,12 +11552,14 @@ class AudioVisualizer {
   setSourceMuted(sourceId, muted) {
     const track = this._tracks[sourceId];
     if (!track) return;
-    track.muted = Boolean(muted);
+    const nextMuted = Boolean(muted);
+    if (track.muted === nextMuted) return;
+    track.muted = nextMuted;
     if (track.muted) {
       track.target = 0;
       this._clearTrackHistory(track);
     }
-    if (this.isRunning && !document.hidden) {
+    if (this.isRunning && !this._isSuspended()) {
       this._drawIncludedTracks(performance.now());
     }
   }
@@ -11506,62 +11602,31 @@ class AudioVisualizer {
     this.heartbeatExpired = false;
     this.heartbeatHistoryCleared = false;
     this.warningShown = false;
-    this.hiddenSince = document.hidden ? now : null;
+    this.tabVisible = this._isRecordTabActive();
+    this.hiddenSince = this._isSuspended() ? now : null;
     this.reducedMotion = this._readReducedMotionPreference();
 
-    this._measureIncludedTracks();
+    if (!this._isSuspended()) {
+      this._measureIncludedTracks();
+    }
 
     this._visibilityHandler = () => {
-      if (!this.isRunning) return;
-      const ts = performance.now();
-      if (document.hidden) {
-        if (this.rafId !== null) {
-          cancelAnimationFrame(this.rafId);
-          this.rafId = null;
-        }
-        this._clearHeartbeatTimer();
-        this.hiddenSince = ts;
-        return;
-      }
-
-      if (this.hiddenSince !== null && (ts - this.hiddenSince) >= VISUALIZER_LONG_HIDDEN_CLEAR_MS) {
-        this._clearAllHistory();
-      }
-      this.hiddenSince = null;
-      this._measureIncludedTracks();
-      this.lastFrameTime = ts;
-      this.lastDrawTime = -Infinity;
-      this.accumulatorMs = 0;
-      this.lastPacketTime = ts;
-      this.heartbeatExpired = false;
-      this.heartbeatHistoryCleared = false;
-      this.warningShown = false;
-
-      if (this.reducedMotion) {
-        this._drawIncludedTracks(ts);
-        this._scheduleIdleHeartbeat();
-      } else {
-        this._scheduleFrame();
-      }
+      this._syncSuspendedState(performance.now());
     };
     document.addEventListener('visibilitychange', this._visibilityHandler);
 
     this._resizeHandler = () => {
-      if (!this.isRunning) return;
+      if (!this.isRunning || this._isSuspended()) return;
       this._measureIncludedTracks();
-      if (!document.hidden) {
-        this._drawIncludedTracks(performance.now());
-      }
+      this._drawIncludedTracks(performance.now());
     };
     window.addEventListener('resize', this._resizeHandler);
 
     if (typeof ResizeObserver === 'function') {
       this._resizeObserver = new ResizeObserver(() => {
-        if (!this.isRunning) return;
+        if (!this.isRunning || this._isSuspended()) return;
         this._measureIncludedTracks();
-        if (!document.hidden) {
-          this._drawIncludedTracks(performance.now());
-        }
+        this._drawIncludedTracks(performance.now());
       });
       for (const track of this._getIncludedTracks()) {
         const target = (track.canvas && track.canvas.parentElement) || track.canvas;
@@ -11589,7 +11654,7 @@ class AudioVisualizer {
               }
               this._tracks.mic.envelope = this._tracks.mic.target;
               this._tracks.desktop.envelope = this._tracks.desktop.target;
-              if (!document.hidden) {
+              if (!this._isSuspended()) {
                 this._drawIncludedTracks(ts);
                 this._scheduleIdleHeartbeat();
               }
@@ -11598,7 +11663,7 @@ class AudioVisualizer {
               this._clearAllHistory();
               this.lastFrameTime = ts;
               this.lastDrawTime = -Infinity;
-              if (!document.hidden) {
+              if (!this._isSuspended()) {
                 this._scheduleFrame();
               }
             }
@@ -11618,11 +11683,11 @@ class AudioVisualizer {
     this._attachDprWatcher();
 
     if (this.reducedMotion) {
-      if (!document.hidden) {
+      if (!this._isSuspended()) {
         this._drawIncludedTracks(now);
         this._scheduleIdleHeartbeat();
       }
-    } else {
+    } else if (!this._isSuspended()) {
       this._scheduleFrame();
     }
   }
@@ -11657,7 +11722,7 @@ class AudioVisualizer {
       this.warningShown = false;
       this.lastFrameTime = now;
       this.lastDrawTime = -Infinity;
-    } else if (this.isRunning && !this.reducedMotion && !document.hidden && this.rafId !== null) {
+    } else if (this.isRunning && !this.reducedMotion && !this._isSuspended() && this.rafId !== null) {
       // Advance using the previous targets up to this packet's timestamp so
       // incoming peaks never bleed retroactively into earlier history.
       this._advanceTo(now);
@@ -11682,11 +11747,13 @@ class AudioVisualizer {
       this._tracks.mic.envelope = nextMicTarget;
       this._tracks.desktop.envelope = nextDesktopTarget;
       this._scheduleIdleHeartbeat();
-      if (!document.hidden) {
+      if (!this._isSuspended()) {
         this._drawIncludedTracks(now);
       }
       return;
     }
+
+    if (this._isSuspended()) return;
 
     if (this.rafId === null) {
       if (this._areAllIncludedTracksQuiet()) {
@@ -11709,7 +11776,8 @@ class AudioVisualizer {
 
   _drawTrack(track, now) {
     if (!track || !track.canvas || !track.ctx) return;
-    const currentDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rawDpr = Number(window.devicePixelRatio);
+    const currentDpr = Math.max(1, Math.min(Number.isFinite(rawDpr) && rawDpr > 0 ? rawDpr : 1, 2));
     if (track.width <= 0 || track.height <= 0 || track.dpr !== currentDpr) {
       if (!this._setupTrackCanvas(track)) return;
     }

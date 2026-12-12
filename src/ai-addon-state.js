@@ -1406,11 +1406,16 @@ function getCompatibleLegacySummaryRuntimes(
       results.push(cloneSummaryRuntimeArtifact(entry));
     }
   };
-  // Legacy runtime continuity: Windows/Linux CUDA 12 builds used before H-6 keep
-  // working until Repair (runtimeOutdated), and pre-unification macOS b9173 Qwen3.5
-  // Metal installs keep working until another b13023 model is installed or the model is reinstalled.
+  // Legacy runtime continuity: Windows/Linux CUDA 12 builds used before H-6 and
+  // pre-unification macOS b9173/b12631 Metal builds keep working until Repair
+  // (runtimeOutdated). Models requiring b13023+ features (qwen4exp / lazyMode)
+  // never fall back to b12631.
   pushUnique(getPreviousSummaryRuntimeArtifact(platformKey, catalog, model));
-  if (model.runtimeCatalog === 'b13023' || model.runtimeCatalog === 'gemma') {
+  if (
+    (model.runtimeCatalog === 'b13023' || model.runtimeCatalog === 'gemma')
+    && model.inference?.architecture !== 'qwen4exp'
+    && !model.inference?.lazyMode
+  ) {
     pushUnique(catalog?.summary?.b12631RuntimeArtifacts?.[platformKey]);
   }
   if (model.family === 'Qwen3.5') {

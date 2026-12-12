@@ -12,12 +12,22 @@ test('sandboxed preload invokes IPC and subscribes and unsubscribes from progres
   t.after(() => launch.cleanup());
   const output = await new Promise((resolve, reject) => {
     const child = spawn(launch.electronBinary, launch.args, { env: launch.env, windowsHide: true });
+    const onAbort = () => {
+      try { child.kill(); } catch (_err) {}
+    };
+    t.signal?.addEventListener('abort', onAbort, { once: true });
+    const finish = (fn, value) => {
+      t.signal?.removeEventListener('abort', onAbort);
+      fn(value);
+    };
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.stderr.on('data', (chunk) => { stderr += chunk; });
-    child.on('error', reject);
-    child.on('close', (code) => code === 0 ? resolve(stdout) : reject(new Error(`Electron exited ${code}: ${stderr}`)));
+    child.on('error', (err) => finish(reject, err));
+    child.on('close', (code) => (
+      code === 0 ? finish(resolve, stdout) : finish(reject, new Error(`Electron exited ${code}: ${stderr}`))
+    ));
   });
   const line = output.split(/\r?\n/).find((entry) => entry.startsWith('PRELOAD_SMOKE '));
   assert.ok(line, `Missing preload result: ${output}`);

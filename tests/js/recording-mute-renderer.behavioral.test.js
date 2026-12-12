@@ -51,9 +51,33 @@ function makeClassList() {
   };
 }
 
+function makeSvgIcon(initiallyHidden) {
+  const attrs = initiallyHidden ? { hidden: '' } : {};
+  // Model real Chromium SVGElement: no .hidden IDL reflection, only content attributes!
+  return {
+    attrs,
+    hasAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k); },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    removeAttribute(k) { delete attrs[k]; },
+    toggleAttribute(k, force) {
+      if (typeof force === 'boolean') {
+        if (force) attrs[k] = '';
+        else delete attrs[k];
+        return force;
+      }
+      if (Object.prototype.hasOwnProperty.call(attrs, k)) {
+        delete attrs[k];
+        return false;
+      }
+      attrs[k] = '';
+      return true;
+    },
+  };
+}
+
 function makeMuteButton() {
-  const unmutedIcon = { hidden: false };
-  const mutedIcon = { hidden: true };
+  const unmutedIcon = makeSvgIcon(false);
+  const mutedIcon = makeSvgIcon(true);
   const attrs = {};
   return {
     disabled: false,
@@ -236,8 +260,10 @@ test('live mute toggle updates buttons, visualizer, status pill, presence pill, 
   assert.equal(h.micMuteBtn.getAttribute('aria-pressed'), 'true');
   assert.equal(h.micMuteBtn.getAttribute('aria-label'), 'Unmute microphone');
   assert.equal(h.micMuteBtn.classList.contains('is-muted'), true);
-  assert.equal(h.micMuteBtn.unmutedIcon.hidden, true);
-  assert.equal(h.micMuteBtn.mutedIcon.hidden, false);
+  assert.equal(h.micMuteBtn.unmutedIcon.hasAttribute('hidden'), true);
+  assert.equal(h.micMuteBtn.mutedIcon.hasAttribute('hidden'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(h.micMuteBtn.unmutedIcon, 'hidden'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(h.micMuteBtn.mutedIcon, 'hidden'), false);
   assert.equal(h.micVisualizerTrackEl.classList.contains('is-muted'), true);
   assert.equal(h.micWaveformCanvas.attrs['aria-label'], 'Microphone muted');
   assert.equal(h.statusText.textContent, 'Recording desktop audio (mic muted)\u2026');
@@ -325,4 +351,34 @@ test('applyAuthoritativeMuteState clamps stale desktopMuted when desktopDegraded
   assert.match(appSource, /recordingState !== 'recording' && recordingState !== 'countdown'/);
   assert.match(appSource, /recordingState === 'recording' \|\| recordingState === 'countdown'/);
   assert.match(appSource, /if \(recordingResult\?\.desktopDegraded\)/);
+});
+
+test('stale session mute settlement does not clear a newer session muteToggleInFlight flag', async () => {
+  const resolvers = [];
+  const h = createMuteRendererHarness({
+    setMuteImpl: () => new Promise((resolve) => {
+      resolvers.push(resolve);
+    }),
+  });
+
+  // Session 42 starts a mic mute toggle that stays pending.
+  const staleCall = h.context.toggleRecordingSourceMute('mic');
+  assert.equal(h.micMuteBtn.disabled, true);
+
+  // Session 42 ends and Session 43 starts and begins its own mic mute toggle.
+  h.context.setRecordingState('idle');
+  h.context.recordingState = 'recording';
+  h.context.activeRecordingSessionId = 43;
+  const newCall = h.context.toggleRecordingSourceMute('mic');
+  assert.equal(h.micMuteBtn.disabled, true);
+
+  // Session 42 resolves late; Session 43's button must stay disabled while its IPC is still in flight.
+  resolvers[0]({ success: true, sessionId: 42, mutedSources: { mic: true, desktop: false } });
+  await staleCall;
+  assert.equal(h.micMuteBtn.disabled, true);
+
+  resolvers[1]({ success: true, sessionId: 43, mutedSources: { mic: true, desktop: false } });
+  await newCall;
+  assert.equal(h.micMuteBtn.disabled, false);
+  assert.equal(h.micMuteBtn.getAttribute('aria-pressed'), 'true');
 });

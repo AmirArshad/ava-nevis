@@ -1459,13 +1459,14 @@ def main():
         """Listen for stop/cancel/mute commands from Electron via stdin (exact-token)."""
         try:
             for line in sys.stdin:
-                cmd = parse_recorder_stdin_command(line)
-                if cmd is not None:
-                    stdin_command["cmd"] = cmd
+                control = parse_recorder_stdin_control(line)
+                if control is None:
+                    continue
+                if control[0] == "terminal":
+                    stdin_command["cmd"] = control[1]
                     stop_event.set()
                     break
-                control = parse_recorder_stdin_control(line)
-                if control is not None and control[0] == "mute":
+                if control[0] == "mute":
                     source, muted = control[1]
                     if recorder is not None:
                         try:

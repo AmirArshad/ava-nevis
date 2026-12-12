@@ -334,6 +334,91 @@ def test_linux_recorder_mute_gates_levels_and_emits_event(tmp_path, capsys):
     assert out[-1]["desktopMuted"] is False
     assert rec.get_audio_levels() == (0.0, 0.4)
 
+    # Disabled/degraded desktop rejects desktop mute toggles while running or degraded.
+    rec._set_running(True)
+    rec._desktop_enabled = False
+    assert rec.set_source_muted("desktop", True) is False
+    rec._desktop_enabled = True
+    rec._desktop_runtime_failure = "monitor vanished"
+    assert rec.set_source_muted("desktop", True) is False
+
+
+def test_linux_recorder_mute_zeroes_spools_and_keeps_monitor_watchdog_active(tmp_path):
+    from audio import linux_recorder
+
+    rec = linux_recorder.LinuxAudioRecorder(
+        mic_device_id="pulse-source:mic0",
+        desktop_device_id="pulse-monitor:sink0.monitor",
+        output_path=str(tmp_path / "linux_spool.wav"),
+        preroll_seconds=0,
+        capture_mode="mic-and-desktop",
+    )
+    mic_written = []
+    desktop_written = []
+
+    class FakeSpool:
+        def __init__(self, sink):
+            self._sink = sink
+
+        def append(self, pcm_bytes):
+            self._sink.append(bytes(pcm_bytes))
+            return True
+
+    rec._mic_spool = FakeSpool(mic_written)
+    rec._desktop_spool = FakeSpool(desktop_written)
+    controller = rec._get_mute_controller()
+    controller.mic = SourceMuteGate(sample_rate=48000, fade_ms=0.0)
+    controller.desktop = SourceMuteGate(sample_rate=48000, fade_ms=0.0)
+    rec.set_source_muted("mic", True)
+    rec.set_source_muted("desktop", True)
+
+    # Mic spool receives zero-filled int16 PCM and reports 0.0 level while muted.
+    raw_mic = np.full((960, 1), 0.5, dtype=np.float32)
+    gated_mic = controller.mic.process_float32(raw_mic)
+    pcm_mic = (np.clip(gated_mic, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+    rec._mic_spool.append(pcm_mic)
+    assert all(b == 0 for b in mic_written[0])
+    assert rec.get_audio_levels()[0] == 0.0
+
+    # Desktop spool receives zero-filled stereo PCM while monitor watchdog remains callable.
+    raw_desk = np.full((960, 2), 0.4, dtype=np.float32)
+    gated_desk = controller.desktop.process_float32(raw_desk)
+    pcm_desk = (np.clip(gated_desk, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+    rec._desktop_spool.append(pcm_desk)
+    assert all(b == 0 for b in desktop_written[0])
+    assert rec.get_audio_levels()[1] == 0.0
+
+    watch_calls = []
+    rec._desktop_pulse_name = "sink0.monitor"
+    rec._watch_source_names = lambda: (watch_calls.append(1) or {"sink0.monitor"})
+    assert rec._monitor_still_listed() is True
+    assert len(watch_calls) == 1
+
+
+def test_stdin_control_sequence_mute_tokens_do_not_trigger_stop_event():
+    import threading
+    from audio.recorder_stdin import parse_recorder_stdin_control
+
+    stop_event = threading.Event()
+    stdin_command = {"cmd": "stop"}
+    mute_calls = []
+    lines = ["mute_mic\n", "unmute_mic\n", "mute_desktop\n", "invalid_line\n", "cancel\n", "stop\n"]
+    for line in lines:
+        control = parse_recorder_stdin_control(line)
+        if control is None:
+            continue
+        if control[0] == "terminal":
+            stdin_command["cmd"] = control[1]
+            stop_event.set()
+            break
+        if control[0] == "mute":
+            mute_calls.append(control[1])
+            assert not stop_event.is_set()
+
+    assert mute_calls == [("mic", True), ("mic", False), ("desktop", True)]
+    assert stop_event.is_set()
+    assert stdin_command["cmd"] == "cancel"
+
 
 def test_windows_recorder_mute_gates_deferred_and_live_callbacks(tmp_path, monkeypatch, capsys):
     """Windows callbacks must zero muted PCM before deferred queue and spool writes."""

@@ -1163,7 +1163,41 @@ async function setupSummaryModel({
       }
 
       if (isMultiShard && existsSync?.(artifactPath)) {
-        const existingSha256 = await hashFileSha256(artifactPath, fsModule);
+        let existingSha256 = null;
+        try {
+          existingSha256 = await hashFileSha256(artifactPath, fsModule);
+        } catch (existingHashError) {
+          const message = existingHashError?.message || 'Could not verify existing local summary model shard.';
+          updateManifestFeature({
+            userDataDir,
+            feature: 'summary',
+            fsModule,
+            catalog,
+            updates: buildFeatureUpdates({
+              status: 'error',
+              modelId: selectedModelId,
+              artifactId: artifact.artifactId,
+              profile,
+              validation: createValidation('error', message, now),
+              error: message,
+            }),
+          });
+          emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
+          return checkAiAddonSetupStatus({
+            userDataDir,
+            platform,
+            arch,
+            safeStorage,
+            fsModule,
+            catalog,
+            cudaStatus,
+            summaryCudaStatus,
+            deviceMemory: await readLatestDeviceMemory(),
+            summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+            distributionMode,
+            resourcesPath,
+          });
+        }
         try {
           throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
         } catch (cancelError) {
@@ -1375,9 +1409,10 @@ async function setupSummaryModel({
           && (fsModule.existsSync(`${tempPath}.meta.json`) || fsModule.existsSync(`${tempPath}.hf-download`)),
         );
         const isChecksumError = Boolean(downloadError && downloadError.code === 'CHECKSUM_MISMATCH');
+        const preserveCommittedShards = isMultiShard && !isChecksumError;
         await cleanupDownloadedSummaryArtifacts({
-          includeModel: !hadValidModelBeforeSetup && (!isMultiShard || !hasResumableMeta || isChecksumError),
-          includeRuntime: !hadValidRuntimeBeforeSetup,
+          includeModel: !hadValidModelBeforeSetup && !preserveCommittedShards && (!hasResumableMeta || isChecksumError),
+          includeRuntime: !hadValidRuntimeBeforeSetup && (isChecksumError || (!preserveCommittedShards && !hasResumableMeta)),
           includePartial: !hasResumableMeta || isChecksumError,
         });
         emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
@@ -1468,7 +1503,7 @@ async function setupSummaryModel({
             // Best effort cleanup only.
           }
         }
-        if (isAiAddonCanceledError(verifyError)) {
+        if (isAiAddonCancelError(verifyError)) {
           const message = 'Summary model setup was canceled. Partial downloads were removed.';
           if (!hadValidModelBeforeSetup) {
             clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });

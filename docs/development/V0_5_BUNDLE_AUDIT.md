@@ -529,7 +529,7 @@ Policy classification distinguishes **Store Policy 10.2.2 / Apple Guideline 2.5.
 
 ### 4.2 Priority Target 1 — `build/parakeet/macos-metal.lock.json` vs `Contents/Resources/python/`
 
-Measured directly from `build/parakeet/macos-metal.lock.json` (`lockDigest` `ae7009b2dd19...`, `53` wheels, `138,265,075` B `.whl`, `491,209,045` B extracted across `6,717` files, `224` `.so`/`.dylib` Mach-O files + `1` `mlx/lib/mlx.metallib` `153,125,744` B) against `requirements-macos-build.txt` (`34` exact pins):
+Measured directly from `build/parakeet/macos-metal.lock.json` (`lockDigest` `ae7009b2dd19...` at audit time; refreshed in `7d9c695` to `f80912e27d21...` for pure-Python `parakeet-mlx 0.8.1`, `+1` B wheel / `6,717` files and `224` Mach-O unchanged; `53` wheels, `138,265,075` B `.whl`, `491,209,045` B extracted across `6,717` files, `224` `.so`/`.dylib` Mach-O files + `1` `mlx/lib/mlx.metallib` `153,125,744` B) against `requirements-macos-build.txt` (`34` exact pins):
 
 | Overlap Bucket | Wheels | `.whl` Compressed (B) | Extracted (B) | Share of `macos-metal` | Files | `.so`/`.dylib` Mach-O |
 |---|---:|---:|---:|---:|---:|---:|

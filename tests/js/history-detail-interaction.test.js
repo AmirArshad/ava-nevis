@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { createElectronTestLaunch } = require('./electron-test-helpers');
 
-function runRendererFixture() {
+function runRendererFixture(signal) {
   const launch = createElectronTestLaunch(
     path.join(__dirname, 'history-detail-renderer-fixture.js'),
     { prefix: 'avanevis-history-detail-' },
@@ -16,16 +16,24 @@ function runRendererFixture() {
       env: launch.env,
       windowsHide: true,
     });
+    const onAbort = () => {
+      try { child.kill(); } catch (_err) {}
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const cleanup = () => {
+      signal?.removeEventListener('abort', onAbort);
+      launch.cleanup();
+    };
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
     child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
     child.on('error', (err) => {
-      launch.cleanup();
+      cleanup();
       reject(err);
     });
     child.on('close', (code) => {
-      launch.cleanup();
+      cleanup();
       const marker = stdout.lastIndexOf('HISTORY_DETAIL_RESULT ');
       if (marker === -1) {
         reject(new Error(`Renderer fixture exited ${code} without a result.\n${stderr}\n${stdout}`));
@@ -50,8 +58,8 @@ function assertActionsReachable(measurement, minimumReadingHeight) {
   }
 }
 
-test('History and Chat preserve summary layout, pending edits, and keyboard controls', { timeout: 60000 }, async () => {
-  const result = await runRendererFixture();
+test('History and Chat preserve summary layout, pending edits, and keyboard controls', { timeout: 60000 }, async (t) => {
+  const result = await runRendererFixture(t.signal);
   assert.ok(result.short.viewport.width >= 560 && result.short.viewport.width <= 660, JSON.stringify(result.short.viewport));
   assert.ok(result.short.viewport.height >= 360 && result.short.viewport.height <= 440, JSON.stringify(result.short.viewport));
   assertActionsReachable(result.short, 120);

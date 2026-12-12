@@ -2237,3 +2237,21 @@ def test_qa_runner_resolves_model_sampling_and_enables_cache_prompt(monkeypatch)
     ):
         with pytest.raises(ValueError, match="Invalid sampling parameter"):
             qa_runner._resolve_qa_sampling({"sampling": bad_sampling}, chat_mode="general")
+
+    # Direct call_llama_server callers must also enforce bounds and reject bools.
+    for bad_kwargs in (
+        {"top_k": True},
+        {"top_k": -1},
+        {"top_p": 1.5},
+        {"min_p": -0.1},
+        {"repeat_penalty": -1.0},
+        {"presence_penalty": 3.0},
+    ):
+        with pytest.raises(ValueError, match="Invalid sampling parameter"):
+            real_call_llama_server(
+                server_url="http://127.0.0.1:45678",
+                server_token="tok",
+                messages=[{"role": "user", "content": "hi"}],
+                temperature=0.1,
+                **bad_kwargs,
+            )

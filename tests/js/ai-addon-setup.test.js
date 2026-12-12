@@ -4169,3 +4169,189 @@ test('validateSummarySetupArtifact rejects unsafe, duplicate, inconsistent, or u
     files: [validArtifact.files[0], { ...validArtifact.files[1], downloadUrl: 'https://evil.example.com/shard2.gguf' }],
   }));
 });
+
+test('H-18 hardening: post-download hash cancel/error, shard-2 pre-meta failure, unreadable shard reuse, additionalDownloadBytes, and b12631/macOS legacy gates', async (t) => {
+  const realFs = require('node:fs');
+  const os = require('node:os');
+  const crypto = require('node:crypto');
+  const { AI_MODEL_CATALOG, getCompatibleLegacySummaryRuntimes } = require('../../src/ai-addon-state');
+  const { getSummaryModelCacheDir } = require('../../src/ai-addon/manifest-store');
+
+  // 1. qwen4-35b-a3b never falls back to b12631 on any platform (requires b13023+ for qwen4exp / --lazy-mode).
+  for (const [plat, arch] of [['darwin', 'arm64'], ['win32', 'x64'], ['linux', 'x64']]) {
+    const legacyIds = getCompatibleLegacySummaryRuntimes(plat, arch, AI_MODEL_CATALOG, 'qwen4-35b-a3b').map((r) => r.id);
+    assert.equal(legacyIds.some((id) => id.includes('b12631')), false, `${plat}/${arch} must exclude b12631 for qwen4-35b-a3b`);
+  }
+
+  // 2. macOS legacy b9173 and b12631 Metal runtimes report runtimeOutdated: true without legacyCudaMajor so Repair upgrades to b13023.
+  const macFs = createMemoryFs();
+  const macUserData = '/tmp/AvaNevisMacLegacy';
+  const macB9173Dir = path.join(macUserData, 'ai-addons', 'runtimes', 'llama-cpp', 'llama-cpp-b9173-darwin-arm64-metal', 'extract');
+  macFs.mkdirSync(macB9173Dir, { recursive: true });
+  macFs.writeFileSync(path.join(macB9173Dir, 'llama-cli'), 'mac-b9173');
+  const macLegacyCache = await checkSummaryRuntimeCache({
+    userDataDir: macUserData,
+    platform: 'darwin',
+    arch: 'arm64',
+    modelId: 'qwen3.5-9b-q4-k-m',
+    fsModule: macFs,
+    catalog: AI_MODEL_CATALOG,
+    verifyChecksum: true,
+  });
+  assert.equal(macLegacyCache.valid, true);
+  assert.equal(macLegacyCache.legacyRuntimeFallback, true);
+  assert.equal(macLegacyCache.runtimeOutdated, true);
+  assert.equal(macLegacyCache.legacyCudaMajor, undefined);
+  assert.match(macLegacyCache.repairMessage, /macOS Metal runtime.*b13023/i);
+
+  const tmpRoot = realFs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-h18-hardening-'));
+  t.after(() => realFs.rmSync(tmpRoot, { recursive: true, force: true }));
+
+  const shard1Bytes = Buffer.from('hardening-shard-one-bytes');
+  const shard2Bytes = Buffer.from('hardening-shard-two-bytes-longer');
+  const shard1Sha = crypto.createHash('sha256').update(shard1Bytes).digest('hex');
+  const shard2Sha = crypto.createHash('sha256').update(shard2Bytes).digest('hex');
+  const totalBytes = shard1Bytes.length + shard2Bytes.length;
+  const runtimeSha = crypto.createHash('sha256').update('runtime archive\n').digest('hex');
+  const baseUrl = 'https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad';
+  const files = [
+    { fileName: 'Qwen4-Test-00001-of-00002.gguf', repoPath: 'UD-IQ2_XXS/Qwen4-Test-00001-of-00002.gguf', sha256: shard1Sha, sizeBytes: shard1Bytes.length, downloadUrl: `${baseUrl}/UD-IQ2_XXS/Qwen4-Test-00001-of-00002.gguf` },
+    { fileName: 'Qwen4-Test-00002-of-00002.gguf', repoPath: 'UD-IQ2_XXS/Qwen4-Test-00002-of-00002.gguf', sha256: shard2Sha, sizeBytes: shard2Bytes.length, downloadUrl: `${baseUrl}/UD-IQ2_XXS/Qwen4-Test-00002-of-00002.gguf` },
+  ];
+  const baseCatalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  const templateModel = baseCatalog.summary.models[0];
+  const shardedModel = {
+    ...structuredClone(templateModel),
+    id: 'qwen4-hardening',
+    label: 'Qwen 4 Hardening Test',
+    tier: 'high-capability',
+    memoryGuidance: { gpu: 24, unified: 32, minRuntimeBytes: shard1Bytes.length, residentWeightBytes: shard1Bytes.length },
+    artifact: {
+      ...structuredClone(templateModel.artifact),
+      fileName: files[0].fileName,
+      sha256: shard1Sha,
+      downloadUrl: files[0].downloadUrl,
+      estimatedSizeBytes: totalBytes,
+      files,
+      source: {
+        provider: 'huggingface',
+        repo: 'unsloth/Qwen4-35B-A3B-GGUF',
+        revision: '3260a77d6f04ad2a5b227b1915b6a1d148140fad',
+        fileName: files[0].fileName,
+        repoPath: files[0].repoPath,
+        gated: false,
+        license: 'apache-2.0',
+        lfsSha256: shard1Sha,
+        sizeBytes: totalBytes,
+        downloadUrl: files[0].downloadUrl,
+        files,
+      },
+      platformArtifacts: {
+        ...structuredClone(templateModel.artifact.platformArtifacts),
+        'win32-x64': {
+          ...structuredClone(templateModel.artifact.platformArtifacts['win32-x64']),
+          id: 'qwen4-hardening-win32-x64-cuda',
+          fileName: files[0].fileName,
+          sha256: shard1Sha,
+          downloadUrl: files[0].downloadUrl,
+          files,
+        },
+      },
+    },
+  };
+  const catalog = {
+    ...baseCatalog,
+    summary: { ...baseCatalog.summary, models: [templateModel, shardedModel] },
+  };
+
+  // 3. Cancellation during post-download hashFileSha256 cleans up cleanly without ReferenceError.
+  const cancelHashProfile = path.join(tmpRoot, 'cancel-hash');
+  const controller = new AbortController();
+  const abortingFs = {
+    ...realFs,
+    createReadStream(targetPath, opts) {
+      if (String(targetPath).endsWith('.gguf.download')) {
+        controller.abort();
+      }
+      return realFs.createReadStream(targetPath, opts);
+    },
+  };
+  const cancelHashStatus = await setupSummaryModel({
+    userDataDir: cancelHashProfile,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'qwen4-hardening',
+    fsModule: abortingFs,
+    catalog,
+    deviceMemory: { totalBytes: 24 * 1024 ** 3, availableBytes: 23 * 1024 ** 3 },
+    cancelSignal: controller.signal,
+    downloader: async ({ url, destinationPath }) => {
+      if (url.endsWith('.zip')) {
+        realFs.writeFileSync(destinationPath, 'runtime archive\n');
+        return;
+      }
+      realFs.writeFileSync(destinationPath, url.includes('00001-of-00002') ? shard1Bytes : shard2Bytes);
+    },
+    extractor: async (_archive, extractDir) => {
+      realFs.mkdirSync(extractDir, { recursive: true });
+      realFs.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'bin');
+    },
+  });
+  assert.equal(cancelHashStatus.summaryLibrary.models.find((m) => m.modelId === 'qwen4-hardening').status, 'notConfigured');
+  assert.equal(realFs.existsSync(path.join(getSummaryModelCacheDir(cancelHashProfile, 'qwen4-hardening'), files[0].fileName)), false);
+
+  // 4. Transient error at start of shard 2 (before .hf-download/.meta.json exists) preserves shard 1 and runtime, and additionalDownloadBytes credits shard 1.
+  const preMetaProfile = path.join(tmpRoot, 'pre-meta');
+  const preMetaStatus = await setupSummaryModel({
+    userDataDir: preMetaProfile,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'qwen4-hardening',
+    fsModule: realFs,
+    catalog,
+    deviceMemory: { totalBytes: 24 * 1024 ** 3, availableBytes: 23 * 1024 ** 3 },
+    downloader: async ({ url, destinationPath }) => {
+      if (url.endsWith('.zip')) {
+        realFs.writeFileSync(destinationPath, 'runtime archive\n');
+        return;
+      }
+      if (url.includes('00001-of-00002')) {
+        realFs.writeFileSync(destinationPath, shard1Bytes);
+        return;
+      }
+      throw new Error('DNS lookup failed before partial created');
+    },
+    extractor: async (_archive, extractDir) => {
+      realFs.mkdirSync(extractDir, { recursive: true });
+      realFs.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'bin');
+    },
+  });
+  const preMetaEntry = preMetaStatus.summaryLibrary.models.find((m) => m.modelId === 'qwen4-hardening');
+  assert.equal(preMetaEntry.status, 'error');
+  assert.equal(realFs.existsSync(path.join(getSummaryModelCacheDir(preMetaProfile, 'qwen4-hardening'), files[0].fileName)), true, 'shard 1 preserved');
+  assert.equal(preMetaEntry.additionalDownloadBytes, shard2Bytes.length, 'additionalDownloadBytes credits committed shard 1 and verified runtime');
+
+  // 5. Unreadable existing shard during reuse check transitions cleanly to manifest error instead of unhandled rejection.
+  const dirShardProfile = path.join(tmpRoot, 'dir-shard');
+  const dirShardModelDir = getSummaryModelCacheDir(dirShardProfile, 'qwen4-hardening');
+  realFs.mkdirSync(path.join(dirShardModelDir, files[0].fileName), { recursive: true });
+  const dirShardStatus = await setupSummaryModel({
+    userDataDir: dirShardProfile,
+    platform: 'win32',
+    arch: 'x64',
+    modelId: 'qwen4-hardening',
+    fsModule: realFs,
+    catalog,
+    deviceMemory: { totalBytes: 24 * 1024 ** 3, availableBytes: 23 * 1024 ** 3 },
+    downloader: async ({ url, destinationPath }) => {
+      if (url.endsWith('.zip')) {
+        realFs.writeFileSync(destinationPath, 'runtime archive\n');
+      }
+    },
+    extractor: async (_archive, extractDir) => {
+      realFs.mkdirSync(extractDir, { recursive: true });
+      realFs.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'bin');
+    },
+  });
+  assert.equal(dirShardStatus.summaryLibrary.models.find((m) => m.modelId === 'qwen4-hardening').status, 'error');
+});

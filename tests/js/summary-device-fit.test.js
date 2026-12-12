@@ -180,6 +180,18 @@ test('Bonsai 2.5 27B uses measured 9,550 MiB Linux CUDA floor on nominal 12 GiB 
     platform: 'darwin',
   });
   assert.equal(macFit.blocked, false);
+
+  const qwen4 = getModelById('summary', 'qwen4-35b-a3b');
+  const qwen4UnknownFit = getSummaryModelFit({
+    model: qwen4,
+    artifact: getSummaryArtifactForPlatform('qwen4-35b-a3b', 'darwin', 'arm64'),
+    runtimeArtifact: getSummaryRuntimeArtifactForPlatform('darwin', 'arm64', undefined, 'qwen4-35b-a3b'),
+    availability: getSummaryAvailability('darwin', 'arm64'),
+    deviceMemory: null,
+    platform: 'darwin',
+  });
+  assert.equal(qwen4UnknownFit.status, 'unknown');
+  assert.equal(qwen4UnknownFit.blocked, false);
 });
 
 test('a resident model makes low free VRAM conditional on unloading', () => {

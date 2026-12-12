@@ -18,7 +18,7 @@
 
   // Helper: rounded bar path (does not fill — caller decides batch fill)
   function roundedBar(ctx, x, y, w, h, r) {
-    const rr = Math.min(r, w / 2, h / 2);
+    const rr = Math.max(0, Math.min(r, w / 2, h / 2));
     ctx.moveTo(x + rr, y);
     ctx.lineTo(x + w - rr, y);
     ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
