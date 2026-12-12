@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import signal
 import sys
@@ -23,7 +24,13 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from common.sensitive_text import redact_sensitive_text
 from meetings.normalization import recording_tag_display_label
-from summaries.llama_runtime import apply_inference_descriptor, resolve_llama_runtime, run_llama_prompt
+from summaries.llama_runtime import (
+    _is_valid_number,
+    _validate_sampling_descriptor,
+    apply_inference_descriptor,
+    resolve_llama_runtime,
+    run_llama_prompt,
+)
 
 from .citation_verifier import (
     INSUFFICIENT_EVIDENCE_MESSAGE,
@@ -473,6 +480,38 @@ def format_native_chat_prompt(messages: Sequence[Dict[str, str]], prompt_format:
     return "\n\n".join(parts)
 
 
+def _resolve_qa_sampling(
+    descriptor: Any,
+    *,
+    chat_mode: str,
+    explicit_temperature: Any = None,
+) -> Dict[str, Any]:
+    """Resolve model-family sampling params for grounded JSON vs general Chat."""
+    raw_sampling = descriptor.get("sampling") if isinstance(descriptor, dict) else None
+    sampling = _validate_sampling_descriptor(raw_sampling) or {}
+    is_general = chat_mode == "general"
+
+    if explicit_temperature is not None:
+        if not _is_valid_number(explicit_temperature) or not (0.0 <= float(explicit_temperature) <= 2.0):
+            raise ValueError("Invalid sampling parameter: temperature.")
+        temperature = float(explicit_temperature)
+    elif is_general and "generalTemp" in sampling:
+        temperature = float(sampling["generalTemp"])
+    else:
+        temperature = 0.3 if is_general else 0.1
+
+    resolved: Dict[str, Any] = {"temperature": temperature}
+    for src_key, dst_key in (("topP", "top_p"), ("minP", "min_p"), ("repeatPenalty", "repeat_penalty")):
+        if src_key in sampling:
+            resolved[dst_key] = float(sampling[src_key])
+    if "topK" in sampling:
+        resolved["top_k"] = sampling["topK"]
+    presence_key = "generalPresencePenalty" if is_general else "presencePenalty"
+    if presence_key in sampling:
+        resolved["presence_penalty"] = float(sampling[presence_key])
+    return resolved
+
+
 def call_llama_server(
     *,
     server_url: str,
@@ -480,6 +519,11 @@ def call_llama_server(
     messages: Sequence[Dict[str, str]],
     max_tokens: int = MAX_GENERATION_TOKENS,
     temperature: float = 0.1,
+    top_p: Optional[float] = None,
+    top_k: Optional[int] = None,
+    min_p: Optional[float] = None,
+    repeat_penalty: Optional[float] = None,
+    presence_penalty: Optional[float] = None,
     timeout_seconds: int = DEFAULT_HTTP_TIMEOUT_SECONDS,
     stream: bool = False,
     json_mode: bool = True,
@@ -492,18 +536,31 @@ def call_llama_server(
     if not token:
         raise ValueError("Missing llama-server bearer token.")
 
+    if not _is_valid_number(temperature) or not (0.0 <= float(temperature) <= 2.0):
+        raise ValueError("Invalid sampling parameter: temperature.")
     endpoint = f"{base_url}/v1/chat/completions"
     request_payload: Dict[str, Any] = {
         "messages": list(messages),
         "temperature": float(temperature),
         "max_tokens": int(max_tokens),
         "stream": bool(stream),
+        "cache_prompt": True,
     }
+    if top_p is not None:
+        request_payload["top_p"] = float(top_p)
+    if top_k is not None:
+        request_payload["top_k"] = int(top_k)
+    if min_p is not None:
+        request_payload["min_p"] = float(min_p)
+    if repeat_penalty is not None:
+        request_payload["repeat_penalty"] = float(repeat_penalty)
+    if presence_penalty is not None:
+        request_payload["presence_penalty"] = float(presence_penalty)
     if disable_thinking:
         request_payload["chat_template_kwargs"] = {"enable_thinking": False}
     if json_mode:
         request_payload["response_format"] = {"type": "json_object"}
-    body = json.dumps(request_payload).encode("utf-8")
+    body = json.dumps(request_payload, allow_nan=False).encode("utf-8")
 
     request = urllib.request.Request(
         endpoint,
@@ -623,8 +680,13 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
     budget = QAPromptBudget(payload, question)
     mode = str(payload.get("executionMode") or "server").strip().lower()
     use_stream = bool(payload.get("stream", False)) and mode == "server"
-    default_temp = 0.3 if chat_mode == "general" else 0.1
-    temperature = float(payload.get("temperature") if payload.get("temperature") is not None else default_temp)
+    descriptor = payload.get("inferenceDescriptor")
+    resolved_sampling = _resolve_qa_sampling(
+        descriptor,
+        chat_mode=chat_mode,
+        explicit_temperature=payload.get("temperature"),
+    )
+    temperature = resolved_sampling["temperature"]
 
     def complete(
         turn_messages: Sequence[Dict[str, str]],
@@ -653,15 +715,25 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "stream": allow_stream,
                 "on_draft_update": on_draft,
             }
+            for sampling_key in ("top_p", "top_k", "min_p", "repeat_penalty", "presence_penalty"):
+                if sampling_key in resolved_sampling:
+                    server_kwargs[sampling_key] = resolved_sampling[sampling_key]
             if not json_mode:
                 server_kwargs["json_mode"] = False
-            descriptor = payload.get("inferenceDescriptor")
             if isinstance(descriptor, dict) and descriptor.get("disableThinking") is False:
                 server_kwargs["disable_thinking"] = False
             return call_llama_server(**server_kwargs)
         runtime_dir = str(payload.get("runtimeDir") or "")
         model_path = str(payload.get("modelPath") or "")
-        runtime = apply_inference_descriptor(resolve_llama_runtime(runtime_dir=runtime_dir, model_path=model_path), payload.get("inferenceDescriptor"))
+        cli_descriptor = descriptor
+        if chat_mode == "general" and isinstance(descriptor, dict) and isinstance(descriptor.get("sampling"), dict):
+            general_sampling = dict(descriptor["sampling"])
+            if general_sampling.get("generalPresencePenalty") is not None:
+                general_sampling["presencePenalty"] = general_sampling["generalPresencePenalty"]
+            else:
+                general_sampling.pop("presencePenalty", None)
+            cli_descriptor = {**descriptor, "sampling": general_sampling}
+        runtime = apply_inference_descriptor(resolve_llama_runtime(runtime_dir=runtime_dir, model_path=model_path), cli_descriptor)
         with tempfile.TemporaryDirectory(prefix="avanevis-qa-cli-") as work_dir:
             prompt_file = Path(work_dir) / "qa.prompt.txt"
             prompt_format = runtime["inference"].get("promptFormat", "chatml")
@@ -672,6 +744,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
                 runtime,
                 prompt_path=str(prompt_file),
                 max_tokens=max_tokens,
+                temperature=temperature,
                 timeout_seconds=DEFAULT_HTTP_TIMEOUT_SECONDS,
             )
 

@@ -914,6 +914,11 @@ function createHistoryQaService(deps) {
       '--parallel',
       '1',
       '--no-webui',
+      '--no-warmup',
+      '--flash-attn',
+      'auto',
+      '--cache-ram',
+      '1024',
       '--reasoning',
       artifact.inference?.disableThinking === false ? 'auto' : 'off',
     ];

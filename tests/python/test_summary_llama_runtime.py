@@ -104,7 +104,7 @@ def test_build_llama_cli_args_uses_json_prompt_file(tmp_path):
     assert '4096' in args
     assert '--no-display-prompt' in args
     assert '--no-warmup' in args
-    assert '--no-conversation' in args
+    assert '--no-conversation' not in args
     assert '--single-turn' in args
     assert '--simple-io' in args
     assert args[args.index('--reasoning') + 1] == 'off'
@@ -809,3 +809,70 @@ def test_run_llama_process_forwards_explicit_env_and_polls_fast_cuda_startup(mon
     )
     llama_runtime.run_llama_process(["llama-cli"], timeout_seconds=5, cwd=str(tmp_path), env={"ONLY": "1"})
     assert plain_calls == [{"capture_output": True, "check": False, "timeout": 5, "cwd": str(tmp_path), "env": {"ONLY": "1"}}]
+
+
+def test_apply_inference_descriptor_validates_and_forwards_sampling_flags(tmp_path):
+    from backend.summaries.llama_runtime import apply_inference_descriptor
+
+    base = {
+        "platform": "darwin",
+        "executable": str(tmp_path / "llama-cli"),
+        "modelPath": str(tmp_path / "model.gguf"),
+    }
+    runtime = apply_inference_descriptor(
+        base,
+        {
+            "contextTokens": 32768,
+            "family": "gemma",
+            "promptFormat": "gemma",
+            "disableThinking": True,
+            "singleTurnOnly": True,
+            "sampling": {
+                "topP": 0.95,
+                "topK": 64,
+                "minP": 0.0,
+                "repeatPenalty": 1.0,
+                "presencePenalty": 0.0,
+                "generalTemp": 1.0,
+                "generalPresencePenalty": 0.0,
+            },
+        },
+    )
+    args = build_llama_cli_args(runtime, prompt_path=str(tmp_path / "prompt.txt"), max_tokens=256)
+    assert args[args.index("--top-p") + 1] == "0.95"
+    assert args[args.index("--top-k") + 1] == "64"
+    assert args[args.index("--min-p") + 1] == "0.0"
+    assert args[args.index("--repeat-penalty") + 1] == "1.0"
+    assert args[args.index("--presence-penalty") + 1] == "0.0"
+
+    with pytest.raises(ValueError, match="Invalid sampling parameter: topK"):
+        apply_inference_descriptor(base, {"sampling": {"topK": -1}})
+    with pytest.raises(ValueError, match="Invalid sampling parameter: minP"):
+        apply_inference_descriptor(base, {"sampling": {"minP": 1.5}})
+    with pytest.raises(ValueError, match="Invalid inference sampling descriptor"):
+        apply_inference_descriptor(base, {"sampling": "bad"})
+
+    # Qwen3.5 (without singleTurnOnly) on darwin and win32 must never emit --no-conversation
+    # because llama.cpp b13023/b12631/v0.3.0 llama-cli rejects it.
+    for plat in ("darwin", "win32", "linux"):
+        qwen_runtime = apply_inference_descriptor(
+            {**base, "platform": plat},
+            {
+                "contextTokens": 32768,
+                "family": "qwen",
+                "promptFormat": "chatml",
+                "disableThinking": True,
+                "sampling": {"topP": 0.8, "topK": 20, "minP": 0.0, "repeatPenalty": 1.0, "presencePenalty": 0.0},
+            },
+        )
+        qwen_args = build_llama_cli_args(qwen_runtime, prompt_path=str(tmp_path / "prompt.txt"), max_tokens=256)
+        assert "--no-conversation" not in qwen_args
+        assert "--single-turn" in qwen_args
+
+    # Direct build_llama_cli_args calls reject NaN/Inf/bool/out-of-range temperature and sampling values.
+    for bad_temp in (float("nan"), float("inf"), float("-inf"), -0.1, 2.5, True):
+        with pytest.raises(SummaryRuntimeError, match="temperature"):
+            build_llama_cli_args(base, prompt_path=str(tmp_path / "prompt.txt"), temperature=bad_temp)
+    for bad_sampling in ({"topP": float("nan")}, {"minP": float("inf")}, {"topK": -5}):
+        with pytest.raises(ValueError, match="Invalid sampling parameter"):
+            build_llama_cli_args({**base, "inference": {"sampling": bad_sampling}}, prompt_path=str(tmp_path / "prompt.txt"))

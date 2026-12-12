@@ -7,6 +7,24 @@ from pathlib import Path
 from .parakeet_segments import InvalidParakeetOutput, token_words
 
 
+def _clear_mlx_cache(mx) -> None:
+    """Release MLX's Metal buffer cache between windows to bound peak unified memory."""
+    clear = getattr(mx, 'clear_cache', None)
+    if callable(clear):
+        try:
+            clear()
+        except Exception:
+            pass
+        return
+    metal = getattr(mx, 'metal', None)
+    metal_clear = getattr(metal, 'clear_cache', None) if metal is not None else None
+    if callable(metal_clear):
+        try:
+            metal_clear()
+        except Exception:
+            pass
+
+
 class MetalParakeet:
     device = 'metal'
 
@@ -37,6 +55,7 @@ class MetalParakeet:
         model.update(tree_unflatten([(key, value.astype(mx.float32))
                                      for key, value in tree_flatten(model.parameters())]))
         mx.eval(*[value for _, value in tree_flatten(model.parameters())])
+        _clear_mlx_cache(mx)
         self.mx = mx
         self.model = model
 
@@ -52,13 +71,19 @@ class MetalParakeet:
         if len(samples) < self.model.preprocessor_config.hop_length:
             return []
         mx = self.mx
-        audio = mx.array(samples).astype(mx.float32) / 32768.0
-        mel = get_logmel(audio, self.model.preprocessor_config)
-        result = self.model.generate(mel, decoding_config=DecodingConfig(decoding=Greedy()))[0]
-        mx.eval(mel)
-        tokens = getattr(result, 'tokens', None)
-        if tokens is None:
-            raise InvalidParakeetOutput('Aligned tokens are missing.')
-        return token_words([{'text': token.text, 'start': token.start,
-                             'duration': token.duration} for token in tokens],
-                           input_start=input_start, input_end=input_end)
+        audio = None
+        mel = None
+        try:
+            audio = mx.array(samples).astype(mx.float32) / 32768.0
+            mel = get_logmel(audio, self.model.preprocessor_config)
+            result = self.model.generate(mel, decoding_config=DecodingConfig(decoding=Greedy()))[0]
+            tokens = getattr(result, 'tokens', None)
+            if tokens is None:
+                raise InvalidParakeetOutput('Aligned tokens are missing.')
+            raw_tokens = [{'text': token.text, 'start': token.start,
+                           'duration': token.duration} for token in tokens]
+        finally:
+            audio = None
+            mel = None
+            _clear_mlx_cache(mx)
+        return token_words(raw_tokens, input_start=input_start, input_end=input_end)

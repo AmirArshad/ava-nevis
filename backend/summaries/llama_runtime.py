@@ -7,6 +7,7 @@ future generation runner will use.
 
 from __future__ import annotations
 
+import math
 import os
 import platform as platform_module
 import posixpath
@@ -24,6 +25,38 @@ LLAMA_SMOKE_PREDICT_TOKENS = 1
 DEFAULT_GPU_LAYERS = -1
 
 
+def _is_valid_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value))
+
+
+def _validate_sampling_descriptor(sampling: Any) -> Optional[Dict[str, Any]]:
+    if sampling is None:
+        return None
+    if not isinstance(sampling, dict):
+        raise ValueError("Invalid inference sampling descriptor.")
+    validated: Dict[str, Any] = {}
+    float_bounds = {
+        "topP": (0.0, 1.0),
+        "minP": (0.0, 1.0),
+        "repeatPenalty": (0.5, 2.0),
+        "presencePenalty": (-2.0, 2.0),
+        "generalTemp": (0.0, 2.0),
+        "generalPresencePenalty": (-2.0, 2.0),
+    }
+    for key, (low, high) in float_bounds.items():
+        if key in sampling and sampling[key] is not None:
+            val = sampling[key]
+            if not _is_valid_number(val) or not (low <= float(val) <= high):
+                raise ValueError(f"Invalid sampling parameter: {key}.")
+            validated[key] = float(val)
+    if "topK" in sampling and sampling["topK"] is not None:
+        top_k = sampling["topK"]
+        if not isinstance(top_k, int) or isinstance(top_k, bool) or not (0 <= top_k <= 1000):
+            raise ValueError("Invalid sampling parameter: topK.")
+        validated["topK"] = top_k
+    return validated
+
+
 def apply_inference_descriptor(runtime: Dict[str, Any], descriptor: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Apply bounded catalog-owned inference settings passed by main."""
     descriptor = descriptor or {}
@@ -38,7 +71,12 @@ def apply_inference_descriptor(runtime: Dict[str, Any], descriptor: Optional[Dic
         ("qwen", "chatml"), ("gemma", "gemma"), ("inkling", "chatml"), ("mistral", "mistral"),
     ):
         raise ValueError("Unsupported inference format.")
-    return {**runtime, "contextTokens": context, "inference": dict(descriptor)}
+    normalized = dict(descriptor)
+    if "sampling" in descriptor:
+        validated_sampling = _validate_sampling_descriptor(descriptor.get("sampling"))
+        if validated_sampling is not None:
+            normalized["sampling"] = validated_sampling
+    return {**runtime, "contextTokens": context, "inference": normalized}
 
 
 class SummaryRuntimeError(ValueError):
@@ -146,6 +184,8 @@ def build_llama_cli_args(
         raise SummaryRuntimeError("Resolved llama.cpp runtime must include executable and modelPath.")
     if max_tokens <= 0:
         raise SummaryRuntimeError("max_tokens must be greater than 0.")
+    if not _is_valid_number(temperature) or not (0.0 <= float(temperature) <= 2.0):
+        raise SummaryRuntimeError("temperature must be a finite number between 0.0 and 2.0.")
 
     args = [
         str(runtime["executable"]),
@@ -183,10 +223,20 @@ def build_llama_cli_args(
     lazy_mode = inference.get("lazyMode")
     if isinstance(lazy_mode, str) and lazy_mode in ("auto", "on", "off"):
         args.extend(("--lazy-mode", lazy_mode))
+    sampling = _validate_sampling_descriptor(inference.get("sampling"))
+    if isinstance(sampling, dict):
+        if _is_valid_number(sampling.get("topP")):
+            args.extend(("--top-p", str(float(sampling["topP"]))))
+        if isinstance(sampling.get("topK"), int) and not isinstance(sampling.get("topK"), bool):
+            args.extend(("--top-k", str(sampling["topK"])))
+        if _is_valid_number(sampling.get("minP")):
+            args.extend(("--min-p", str(float(sampling["minP"]))))
+        if _is_valid_number(sampling.get("repeatPenalty")):
+            args.extend(("--repeat-penalty", str(float(sampling["repeatPenalty"]))))
+        if _is_valid_number(sampling.get("presencePenalty")):
+            args.extend(("--presence-penalty", str(float(sampling["presencePenalty"]))))
     if inference.get("singleTurnOnly"):
         args.extend(("--fit", "off"))
-    elif runtime.get("platform") in ("win32", "darwin"):
-        args.insert(args.index("--single-turn"), "--no-conversation")
     return args
 
 def build_llama_smoke_test_args(runtime: Dict[str, Any], *, prompt_path: str) -> List[str]:
@@ -433,9 +483,15 @@ def run_llama_prompt(
     *,
     prompt_path: str,
     max_tokens: int,
+    temperature: float = 0.1,
     timeout_seconds: int = 900,
 ) -> str:
-    args = build_llama_cli_args(runtime, prompt_path=prompt_path, max_tokens=max_tokens)
+    args = build_llama_cli_args(
+        runtime,
+        prompt_path=prompt_path,
+        temperature=temperature,
+        max_tokens=max_tokens,
+    )
     prompt_text = Path(prompt_path).read_text(encoding="utf-8")
     result = run_llama_process(
         args,

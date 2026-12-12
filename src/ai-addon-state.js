@@ -774,6 +774,46 @@ function buildSummaryArtifact({ modelId, label, runtimeArchitecture, runtimeCata
   };
 }
 
+const QWEN_INFERENCE_SAMPLING = deepFreeze({
+  topP: 0.8,
+  topK: 20,
+  minP: 0.0,
+  repeatPenalty: 1.0,
+  presencePenalty: 0.0,
+  generalTemp: 0.7,
+  generalPresencePenalty: 1.0,
+});
+
+const GEMMA4_INFERENCE_SAMPLING = deepFreeze({
+  topP: 0.95,
+  topK: 64,
+  minP: 0.0,
+  repeatPenalty: 1.0,
+  presencePenalty: 0.0,
+  generalTemp: 1.0,
+  generalPresencePenalty: 0.0,
+});
+
+const MINISTRAL3_INFERENCE_SAMPLING = deepFreeze({
+  topP: 0.95,
+  topK: 40,
+  minP: 0.0,
+  repeatPenalty: 1.0,
+  presencePenalty: 0.0,
+  generalTemp: 0.7,
+  generalPresencePenalty: 0.0,
+});
+
+const INKLING2_INFERENCE_SAMPLING = deepFreeze({
+  topP: 1.0,
+  topK: 0,
+  minP: 0.0,
+  repeatPenalty: 1.0,
+  presencePenalty: 0.0,
+  generalTemp: 1.0,
+  generalPresencePenalty: 0.0,
+});
+
 function gemmaSummaryModel(id, label, description, memoryGuidance, { tier = 'balanced', runtimeCatalog = 'gemma' } = {}) {
   return {
     id, label, description, memoryGuidance,
@@ -782,7 +822,14 @@ function gemmaSummaryModel(id, label, description, memoryGuidance, { tier = 'bal
     runtime: 'llama.cpp',
     runtimeCatalog,
     artifact: buildSummaryArtifact({ modelId: id, label, runtimeArchitecture: 'gemma4', runtimeCatalog }),
-    inference: { contextTokens: 32768, family: 'gemma', promptFormat: 'gemma', disableThinking: true, singleTurnOnly: true },
+    inference: {
+      contextTokens: 32768,
+      family: 'gemma',
+      promptFormat: 'gemma',
+      disableThinking: true,
+      singleTurnOnly: true,
+      sampling: GEMMA4_INFERENCE_SAMPLING,
+    },
     profiles: SUMMARY_PROFILES.map((profile) => profile.id),
   };
 }
@@ -809,6 +856,7 @@ const RETIRED_SUMMARY_MODELS = deepFreeze([
       singleTurnOnly: true,
       reasoningEffort: 'none',
       reasoningBudget: 0,
+      sampling: QWEN_INFERENCE_SAMPLING,
     },
     artifact: buildSummaryArtifact({
       modelId: 'bonsai-2-27b-q2-0',
@@ -894,6 +942,7 @@ const AI_MODEL_CATALOG = deepFreeze({
         memoryGuidance: { gpu: 8, unified: 16 },
         family: 'Qwen3.5',
         runtime: 'llama.cpp',
+        runtimeCatalog: 'b13023',
         role: 'default',
         inference: {
           contextTokens: 32768,
@@ -905,11 +954,13 @@ const AI_MODEL_CATALOG = deepFreeze({
           structuredOutput: 'json',
           windowsAcceleration: 'cuda',
           macosAcceleration: 'metal',
+          sampling: QWEN_INFERENCE_SAMPLING,
         },
         artifact: buildSummaryArtifact({
           modelId: DEFAULT_SUMMARY_MODEL_ID,
           label: 'Qwen3.5 9B Q4_K_M GGUF',
           runtimeArchitecture: 'qwen35',
+          runtimeCatalog: 'b13023',
         }),
         profiles: SUMMARY_PROFILES.map((profile) => profile.id),
       },
@@ -921,6 +972,7 @@ const AI_MODEL_CATALOG = deepFreeze({
         memoryGuidance: { gpu: 6, unified: 8 },
         family: 'Qwen3.5',
         runtime: 'llama.cpp',
+        runtimeCatalog: 'b13023',
         role: 'lowMemoryReplacement',
         inference: {
           contextTokens: 32768,
@@ -932,11 +984,13 @@ const AI_MODEL_CATALOG = deepFreeze({
           structuredOutput: 'json',
           windowsAcceleration: 'cuda',
           macosAcceleration: 'metal',
+          sampling: QWEN_INFERENCE_SAMPLING,
         },
         artifact: buildSummaryArtifact({
           modelId: 'qwen3.5-4b-q4-k-m',
           label: 'Qwen3.5 4B Q4_K_M GGUF',
           runtimeArchitecture: 'qwen35',
+          runtimeCatalog: 'b13023',
         }),
         profiles: SUMMARY_PROFILES.map((profile) => profile.id),
       },
@@ -958,6 +1012,7 @@ const AI_MODEL_CATALOG = deepFreeze({
           singleTurnOnly: true,
           reasoningEffort: 'none',
           reasoningBudget: 0,
+          sampling: QWEN_INFERENCE_SAMPLING,
         },
         artifact: buildSummaryArtifact({
           modelId: 'bonsai-2-9b-q2-0',
@@ -987,6 +1042,7 @@ const AI_MODEL_CATALOG = deepFreeze({
           singleTurnOnly: true,
           reasoningEffort: 'none',
           reasoningBudget: 0,
+          sampling: QWEN_INFERENCE_SAMPLING,
         },
         artifact: buildSummaryArtifact({
           modelId: 'bonsai-2.5-27b-q2-0',
@@ -1012,6 +1068,7 @@ const AI_MODEL_CATALOG = deepFreeze({
           architecture: 'mistral3',
           disableThinking: true,
           singleTurnOnly: true,
+          sampling: MINISTRAL3_INFERENCE_SAMPLING,
         },
         artifact: buildSummaryArtifact({
           modelId: 'ministral-3-14b',
@@ -1040,6 +1097,7 @@ const AI_MODEL_CATALOG = deepFreeze({
           singleTurnOnly: true,
           reasoningEffort: 'none',
           reasoningBudget: 0,
+          sampling: QWEN_INFERENCE_SAMPLING,
         },
         artifact: buildSummaryArtifact({
           modelId: 'qwen3.8-27b',
@@ -1067,6 +1125,7 @@ const AI_MODEL_CATALOG = deepFreeze({
           singleTurnOnly: true,
           reasoningBudget: 0,
           lazyMode: 'auto',
+          sampling: QWEN_INFERENCE_SAMPLING,
         },
         artifact: buildSummaryArtifact({
           modelId: 'qwen4-35b-a3b',
@@ -1093,6 +1152,7 @@ const AI_MODEL_CATALOG = deepFreeze({
           singleTurnOnly: true,
           reasoningEffort: 'minimal',
           reasoningBudget: 256,
+          sampling: INKLING2_INFERENCE_SAMPLING,
         },
         artifact: buildSummaryArtifact({ modelId: 'inkling-2-mini', label: 'Inkling 2 Mini', runtimeArchitecture: 'inkling2_loop', runtimeCatalog: 'b13023' }),
         profiles: SUMMARY_PROFILES.map((profile) => profile.id),
@@ -1346,10 +1406,15 @@ function getCompatibleLegacySummaryRuntimes(
       results.push(cloneSummaryRuntimeArtifact(entry));
     }
   };
-  // Legacy CUDA 12 continuity: the runtime this model used before H-6.
+  // Legacy runtime continuity: Windows/Linux CUDA 12 builds used before H-6 keep
+  // working until Repair (runtimeOutdated), and pre-unification macOS b9173 Qwen3.5
+  // Metal installs keep working until another b13023 model is installed or the model is reinstalled.
   pushUnique(getPreviousSummaryRuntimeArtifact(platformKey, catalog, model));
   if (model.runtimeCatalog === 'b13023' || model.runtimeCatalog === 'gemma') {
     pushUnique(catalog?.summary?.b12631RuntimeArtifacts?.[platformKey]);
+  }
+  if (model.family === 'Qwen3.5') {
+    pushUnique(catalog?.summary?.runtimeArtifacts?.[platformKey]);
   }
   return results;
 }

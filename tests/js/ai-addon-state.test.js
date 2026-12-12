@@ -56,8 +56,10 @@ test('Gemma uses its platform runtimes and Inkling uses the shared b13023 runtim
     assert.equal(runtime.repository, 'ggml-org/llama.cpp');
     assert.equal(runtime.id, getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, twelve.modelId).id);
     if (platform === 'darwin') {
-      // macOS keeps Metal; Qwen3.5 stays on its b9173 Metal build there.
-      assert.notEqual(runtime.id, getSummaryRuntimeArtifactForPlatform(platform, arch).id);
+      // Every macOS catalog model (including default Qwen3.5) shares b13023 Metal;
+      // b9173 remains resolvable as legacy-install continuity.
+      assert.equal(runtime.id, getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, DEFAULT_SUMMARY_MODEL_ID).id);
+      assert.equal(runtime.id, 'llama-cpp-b13023-darwin-arm64-metal');
     } else {
       // Decision C1 (H-6): every Windows/Linux model, the default Qwen3.5
       // included, resolves to the one pinned CUDA 13.5 build.
@@ -81,7 +83,7 @@ test('Gemma uses its platform runtimes and Inkling uses the shared b13023 runtim
   }
   const qwenWindows = getSummaryArtifactForPlatform(DEFAULT_SUMMARY_MODEL_ID, 'win32', 'x64');
   assert.equal(qwenWindows.llamaCpp.version, 'b13023');
-  assert.equal(getSummaryArtifactForPlatform(DEFAULT_SUMMARY_MODEL_ID, 'darwin', 'arm64').llamaCpp.version, 'b9173');
+  assert.equal(getSummaryArtifactForPlatform(DEFAULT_SUMMARY_MODEL_ID, 'darwin', 'arm64').llamaCpp.version, 'b13023');
   const inkling = getModelById('summary', 'inkling-2-mini');
   assert.equal(inkling.runtimeCatalog, 'b13023');
   assert.equal(inkling.artifact.llamaCpp.version, 'b13023');
@@ -151,9 +153,8 @@ test('new Windows and Linux installs resolve to CUDA 13.5; CUDA 12 builds stay o
   }
   assert.equal(getSummaryRuntimeById('llama-cpp-unknown'), null);
 
-  // Legacy continuity on Windows/Linux: the CUDA 12 build each model used
-  // before H-6 (b13023 CUDA 12 for unified models, b9173/v0.3.0 for Qwen3.5)
-  // and b12631 for unified models. All of them are CUDA 12.
+  // Legacy continuity on Windows/Linux: the CUDA 12 builds used before H-6
+  // (b13023 CUDA 12, b12631, and b9173/v0.3.0 for Qwen3.5). All of them are CUDA 12.
   for (const [platform, arch] of [['win32', 'x64'], ['linux', 'x64']]) {
     const key = `${platform}-${arch}`;
     const fallbacks = getCompatibleLegacySummaryRuntimes(platform, arch, AI_MODEL_CATALOG, 'gemma-4-e4b');
@@ -163,18 +164,49 @@ test('new Windows and Linux installs resolve to CUDA 13.5; CUDA 12 builds stay o
     ]);
     assert.deepEqual(
       getCompatibleLegacySummaryRuntimes(platform, arch, AI_MODEL_CATALOG, 'qwen3.5-9b-q4-k-m').map((r) => r.id),
-      [SUMMARY_RUNTIME_ARTIFACTS[key].id],
+      [
+        B13023_SUMMARY_RUNTIME_ARTIFACTS[key].id,
+        B12631_SUMMARY_RUNTIME_ARTIFACTS[key].id,
+        SUMMARY_RUNTIME_ARTIFACTS[key].id,
+      ],
     );
     for (const legacy of [...fallbacks, SUMMARY_RUNTIME_ARTIFACTS[key]]) {
       assert.equal(isLegacyCuda12SummaryRuntime(legacy), true, legacy.id);
     }
   }
-  // macOS (Metal) is unchanged: b12631 for unified models, none for Qwen3.5.
+  // macOS (Metal): b12631 for unified models, plus b9173 Metal continuity for Qwen3.5.
   assert.deepEqual(
     getCompatibleLegacySummaryRuntimes('darwin', 'arm64', AI_MODEL_CATALOG, 'gemma-4-e4b').map((r) => r.id),
     [B12631_SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'].id],
   );
-  assert.deepEqual(getCompatibleLegacySummaryRuntimes('darwin', 'arm64', AI_MODEL_CATALOG, 'qwen3.5-9b-q4-k-m'), []);
+  assert.deepEqual(
+    getCompatibleLegacySummaryRuntimes('darwin', 'arm64', AI_MODEL_CATALOG, 'qwen3.5-9b-q4-k-m').map((r) => r.id),
+    [
+      B12631_SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'].id,
+      SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'].id,
+    ],
+  );
+});
+
+test('every summary catalog model pins bounded family-specific sampling presets with minP=0', () => {
+  const allModels = [...AI_MODEL_CATALOG.summary.models, ...AI_MODEL_CATALOG.summary.retiredModels];
+  for (const model of allModels) {
+    const sampling = model.inference?.sampling;
+    assert.ok(sampling && typeof sampling === 'object', `${model.id} missing inference.sampling`);
+    assert.equal(sampling.minP, 0, `${model.id} must disable llama.cpp min_p=0.05 default`);
+    assert.equal(sampling.repeatPenalty, 1.0, `${model.id} repeatPenalty`);
+    assert.equal(sampling.presencePenalty, 0.0, `${model.id} structured JSON presencePenalty`);
+    assert.ok(sampling.topP > 0 && sampling.topP <= 1.0, `${model.id} topP`);
+    assert.ok(Number.isInteger(sampling.topK) && sampling.topK >= 0, `${model.id} topK`);
+    assert.ok(sampling.generalTemp >= 0.3 && sampling.generalTemp <= 1.2, `${model.id} generalTemp`);
+  }
+  assert.equal(getModelById('summary', 'gemma-4-e4b').inference.sampling.topK, 64);
+  assert.equal(getModelById('summary', 'bonsai-2.5-27b-q2-0').inference.sampling.topK, 20);
+  assert.equal(getModelById('summary', 'bonsai-2.5-27b-q2-0').inference.sampling.topP, 0.8);
+  assert.equal(getModelById('summary', 'qwen4-35b-a3b').inference.sampling.topK, 20);
+  assert.equal(getModelById('summary', 'inkling-2-mini').inference.sampling.topK, 0);
+  assert.equal(getModelById('summary', 'inkling-2-mini').inference.sampling.topP, 1.0);
+  assert.equal(getModelById('summary', 'ministral-3-14b').inference.sampling.topK, 40);
 });
 
 test('normalizes an empty AI add-on manifest with safe defaults', () => {

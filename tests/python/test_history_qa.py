@@ -2099,3 +2099,141 @@ def test_format_native_chat_prompt_escapes_gemma4_and_case_insensitive_mistral_d
     assert "[/INST]" not in mistral_prompt
     assert "</S>" not in mistral_prompt
     assert "[system_prompt]" not in mistral_prompt
+
+
+def test_qa_runner_resolves_model_sampling_and_enables_cache_prompt(monkeypatch):
+    from backend.history_qa import qa_runner
+
+    real_call_llama_server = qa_runner.call_llama_server
+    captured = []
+
+    def fake_call_llama_server(**kwargs):
+        captured.append(kwargs)
+        if kwargs.get("json_mode", True):
+            return json.dumps({
+                "answerMarkdown": "Confirmed [E1].",
+                "citedEvidenceIds": ["E1"],
+                "insufficientEvidence": False,
+            })
+        return "Hello from general chat."
+
+    monkeypatch.setattr(qa_runner, "call_llama_server", fake_call_llama_server)
+    qwen_descriptor = {
+        "contextTokens": 32768,
+        "family": "qwen",
+        "promptFormat": "chatml",
+        "disableThinking": True,
+        "sampling": {
+            "topP": 0.8,
+            "topK": 20,
+            "minP": 0.0,
+            "repeatPenalty": 1.0,
+            "presencePenalty": 0.0,
+            "generalTemp": 0.7,
+            "generalPresencePenalty": 1.0,
+        },
+    }
+    evidence = [
+        {
+            "evidenceId": "E1",
+            "meetingId": "m1",
+            "meetingTitle": "Sync",
+            "meetingDate": "2026-12-12",
+            "startSec": 10.0,
+            "endSec": 20.0,
+            "speaker": "Alice",
+            "text": "Launch is Friday.",
+            "excerpt": "Launch is Friday.",
+        }
+    ]
+    grounded = qa_runner.execute_qa_request({
+        "question": "When is launch?",
+        "executionMode": "server",
+        "serverUrl": "http://127.0.0.1:45678",
+        "serverToken": "tok",
+        "evidence": evidence,
+        "inferenceDescriptor": qwen_descriptor,
+    })
+    assert grounded["status"] == "answered"
+    assert captured[0]["temperature"] == 0.1
+    assert captured[0]["top_p"] == 0.8
+    assert captured[0]["top_k"] == 20
+    assert captured[0]["min_p"] == 0.0
+    assert captured[0]["repeat_penalty"] == 1.0
+    assert captured[0]["presence_penalty"] == 0.0
+
+    general = qa_runner.execute_qa_request({
+        "question": "Explain FFT briefly.",
+        "chatMode": "general",
+        "scope": {"type": "none"},
+        "executionMode": "server",
+        "serverUrl": "http://127.0.0.1:45678",
+        "serverToken": "tok",
+        "inferenceDescriptor": qwen_descriptor,
+    })
+    assert general["status"] == "answered"
+    assert captured[1]["temperature"] == 0.7
+    assert captured[1]["presence_penalty"] == 1.0
+    assert captured[1]["top_k"] == 20
+    assert captured[1]["min_p"] == 0.0
+
+    # Verify call_llama_server serializes cache_prompt=True and sampling fields onto JSON body.
+    seen_bodies = []
+
+    class FakeResp:
+        headers = {"Content-Type": "application/json"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode("utf-8")
+
+    class FakeOpener:
+        def open(self, req, timeout=None):
+            seen_bodies.append(json.loads(req.data.decode("utf-8")))
+            return FakeResp()
+
+    monkeypatch.setattr(qa_runner.urllib.request, "build_opener", lambda *_args: FakeOpener())
+    out = real_call_llama_server(
+        server_url="http://127.0.0.1:45678",
+        server_token="tok",
+        messages=[{"role": "user", "content": "hi"}],
+        temperature=0.1,
+        top_p=0.8,
+        top_k=20,
+        min_p=0.0,
+        repeat_penalty=1.0,
+        presence_penalty=0.0,
+    )
+    assert out == "ok"
+    assert seen_bodies[0]["cache_prompt"] is True
+    assert seen_bodies[0]["top_p"] == 0.8
+    assert seen_bodies[0]["top_k"] == 20
+    assert seen_bodies[0]["min_p"] == 0.0
+    assert seen_bodies[0]["repeat_penalty"] == 1.0
+    assert seen_bodies[0]["presence_penalty"] == 0.0
+
+    # Negative validation: server-mode sampling rejects NaN, Inf, bool, and out-of-range values.
+    for bad_temp in (float("nan"), float("inf"), True, -0.1, 2.5):
+        with pytest.raises(ValueError, match="Invalid sampling parameter: temperature"):
+            qa_runner._resolve_qa_sampling(qwen_descriptor, chat_mode="grounded", explicit_temperature=bad_temp)
+        with pytest.raises(ValueError, match="Invalid sampling parameter: temperature"):
+            real_call_llama_server(
+                server_url="http://127.0.0.1:45678",
+                server_token="tok",
+                messages=[{"role": "user", "content": "hi"}],
+                temperature=bad_temp,
+            )
+    for bad_sampling in (
+        {"topK": -1},
+        {"minP": 1.5},
+        {"topP": float("nan")},
+        {"repeatPenalty": 0.0},
+        {"generalTemp": float("inf")},
+    ):
+        with pytest.raises(ValueError, match="Invalid sampling parameter"):
+            qa_runner._resolve_qa_sampling({"sampling": bad_sampling}, chat_mode="general")

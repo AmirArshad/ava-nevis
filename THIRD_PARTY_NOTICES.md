@@ -34,7 +34,7 @@ These components are included when you build installers via
 |---------|-------------------|
 | onnxruntime (`1.32.0`, Windows/Linux base Python & VAD) | MIT |
 | onnx-asr (`0.12.0`, Windows/Linux bundled Parakeet CPU base runtime) | MIT |
-| parakeet-mlx (`0.8.0`), mlx (macOS bundled Parakeet runtime) | Apache-2.0 / MIT |
+| parakeet-mlx (`0.8.1`), mlx (macOS bundled Parakeet runtime) | Apache-2.0 / MIT |
 | numpy, soxr, scipy (macOS Parakeet runtime), scikit-learn / numba / llvmlite (macOS Parakeet runtime) | BSD |
 | pulsectl, SoundCard | MIT / BSD-3-Clause |
 | pyaudiowpatch, sounddevice | MIT |
@@ -55,7 +55,7 @@ Users download these artifacts on first use or during explicit setup in Settings
 |------|---------|--------|
 | NVIDIA Parakeet (`parakeet-tdt-0.6b-v3`, legacy `parakeet-tdt-0.6b-v2`) | **CC BY 4.0** | [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) |
 | Windows / Linux CUDA (`fp32`) & CPU (`int8`) ONNX weights | **CC BY 4.0** (converted weights) | [`istupakov/parakeet-tdt-0.6b-v3-onnx`](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) via `onnx-asr` |
-| macOS Apple Silicon MLX weights | **CC BY 4.0** (converted weights) | [`mlx-community/parakeet-tdt-0.6b-v3`](https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3) via `parakeet-mlx` (`0.8.0`) |
+| macOS Apple Silicon MLX weights | **CC BY 4.0** (converted weights) | [`mlx-community/parakeet-tdt-0.6b-v3`](https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3) via `parakeet-mlx` (`0.8.1`) |
 | Silero VAD ONNX | MIT | [`istupakov/silero-vad-onnx`](https://huggingface.co/istupakov/silero-vad-onnx) |
 | Parakeet GPU runtime: `onnxruntime-gpu` 1.32.0 (CUDA 13 build), downloaded only on explicit Windows / Linux GPU setup | MIT; Copyright (c) Microsoft Corporation | [PyPI](https://pypi.org/project/onnxruntime-gpu/1.32.0/) |
 | Parakeet GPU runtime: NVIDIA CUDA 13.5 wheels (`nvidia-cublas` 13.10.0.20, `nvidia-cuda-runtime` / `nvidia-cuda-nvrtc` / `nvidia-nvjitlink` 13.5.37, `nvidia-cufft` 12.5.0.14, `nvidia-curand` 10.4.5.25) and `nvidia-cudnn-cu13` 9.28.1.4, same explicit setup | NVIDIA proprietary licenses shipped in each wheel ([CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html), [cuDNN SLA](https://docs.nvidia.com/deeplearning/cudnn/latest/reference/eula.html)) | [PyPI](https://pypi.org/project/nvidia-cudnn-cu13/9.28.1.4/); exact URLs and SHA-256 in `build/parakeet/{linux,windows}-cuda.lock.json` |

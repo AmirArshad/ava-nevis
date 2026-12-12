@@ -106,7 +106,7 @@ const REQUIRED_WHEEL_HASHES = Object.freeze({
     'onnx-asr': '5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a',
   }),
   [ADAPTERS.MACOS_METAL]: Object.freeze({
-    'parakeet-mlx': '8055de83bb75097d3286ce68168356db9abe72431bd8c0b719bc5661ec5b2f0c',
+    'parakeet-mlx': 'cd3cfcd4bfb3cd2ecf6918dc44dbb2ae81a624c020b3afe811544a0cf6e7e889',
     mlx: '4e073e8a5668bb957dbee82a571e7c8379bcd75f0a24a986228d661ab90bcd05',
     'mlx-metal': 'c662c3543b9c5da2cbe121269cdf099d14447a48dac2d4d3e96965df3629c787',
   }),
@@ -417,8 +417,8 @@ function assertParakeetLockIntegrity(lock) {
       throw lockFailure('LOCK_PRECISION', 'macOS Parakeet execution precision must be float32.');
     }
     const parakeetWheel = lock.wheels.find((item) => item.packageName === 'parakeet-mlx');
-    if (!parakeetWheel || parakeetWheel.version !== '0.8.0') {
-      throw lockFailure('LOCK_TARGET', 'parakeet-mlx must stay pinned to 0.8.0.');
+    if (!parakeetWheel || parakeetWheel.version !== '0.8.1') {
+      throw lockFailure('LOCK_TARGET', 'parakeet-mlx must stay pinned to 0.8.1.');
     }
   } else if (lock.adapterId === ADAPTERS.WINDOWS_CPU || lock.adapterId === ADAPTERS.LINUX_CPU) {
     const expectedPlatform = lock.adapterId === ADAPTERS.WINDOWS_CPU ? 'win32' : 'linux';

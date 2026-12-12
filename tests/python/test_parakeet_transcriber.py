@@ -566,3 +566,172 @@ def test_detect_parakeet_language_distinguishes_diacritic_overlapping_european_l
     assert detect_parakeet_language('Dobrý den, jak se máte dnes ráno') == 'cs'
     assert detect_parakeet_language('Morning everyone, the design review starts at ten') == 'en'
     assert detect_parakeet_language('alpha beta') is None
+
+
+def test_onnx_loaders_apply_tuned_session_options_and_cuda_provider_options(monkeypatch, tmp_path):
+    import sys
+    from types import ModuleType
+    from backend.transcription.parakeet_onnx import (
+        CpuParakeet,
+        CudaParakeet,
+        _recommended_cpu_intra_threads,
+    )
+    from backend.transcription import parakeet_bootstrap
+
+    assert _recommended_cpu_intra_threads(16) == 8
+    assert _recommended_cpu_intra_threads(8) == 4
+    assert _recommended_cpu_intra_threads(2) == 2
+    assert _recommended_cpu_intra_threads(1) == 1
+
+    class FakeSessionOptions:
+        def __init__(self):
+            self.graph_optimization_level = None
+            self.execution_mode = None
+            self.enable_cpu_mem_arena = False
+            self.enable_mem_pattern = False
+            self.inter_op_num_threads = 0
+            self.intra_op_num_threads = 0
+            self.entries = {}
+
+        def add_session_config_entry(self, key, value):
+            self.entries[key] = value
+
+    def make_env(provider):
+        captured = []
+
+        class Session:
+            def get_providers(self):
+                return [provider]
+
+            def run(self, *_args, **_kwargs):
+                return []
+
+            def disable_fallback(self):
+                pass
+
+        class Model:
+            asr = SimpleNamespace(_encoder=Session(), _decoder_joint=Session())
+
+            def with_vad(self, vad, **_kwargs):
+                self.vad = SimpleNamespace(_model=vad)
+                return self
+
+            def with_timestamps(self):
+                return self
+
+        onnx_asr = ModuleType('onnx_asr')
+        onnx_asr.load_vad = lambda name, **kwargs: (captured.append(('vad', kwargs)) or Session())
+        onnx_asr.load_model = lambda name, **kwargs: (captured.append(('asr', kwargs)) or Model())
+
+        onnxruntime = ModuleType('onnxruntime')
+        onnxruntime.__file__ = str(tmp_path / 'runtime' / 'onnxruntime' / '__init__.py')
+        onnxruntime.get_available_providers = lambda: [provider]
+        onnxruntime.SessionOptions = FakeSessionOptions
+        onnxruntime.GraphOptimizationLevel = SimpleNamespace(ORT_ENABLE_ALL='ALL')
+        onnxruntime.ExecutionMode = SimpleNamespace(ORT_SEQUENTIAL='SEQ')
+        monkeypatch.setitem(sys.modules, 'onnx_asr', onnx_asr)
+        monkeypatch.setitem(sys.modules, 'onnxruntime', onnxruntime)
+        monkeypatch.setattr(parakeet_bootstrap, 'verify_linux_cuda_library_sources', lambda *_a, **_kw: None)
+        return captured
+
+    cpu_calls = make_env('CPUExecutionProvider')
+    CpuParakeet(str(tmp_path / 'model'), str(tmp_path / 'vad')).load_model()
+    vad_so = cpu_calls[0][1]['sess_options']
+    asr_so = cpu_calls[1][1]['sess_options']
+    assert vad_so.intra_op_num_threads == 1
+    assert vad_so.inter_op_num_threads == 1
+    assert vad_so.entries == {'session.intra_op.allow_spinning': '0'}
+    assert asr_so.graph_optimization_level == 'ALL'
+    assert asr_so.execution_mode == 'SEQ'
+    assert asr_so.inter_op_num_threads == 1
+    assert asr_so.intra_op_num_threads == _recommended_cpu_intra_threads()
+    assert 'provider_options' not in cpu_calls[0][1]
+
+    cuda_calls = make_env('CUDAExecutionProvider')
+    CudaParakeet(str(tmp_path / 'model'), str(tmp_path / 'vad')).load_model()
+    assert cuda_calls[0][1]['provider_options'] == [{
+        'arena_extend_strategy': 'kSameAsRequested',
+        'cudnn_conv_algo_search': 'HEURISTIC',
+        'do_copy_in_default_stream': '1',
+    }]
+    assert cuda_calls[1][1]['provider_options'] == cuda_calls[0][1]['provider_options']
+    assert cuda_calls[1][1]['sess_options'].intra_op_num_threads == 1
+
+
+def test_metal_parakeet_clears_mlx_cache_after_each_window_and_on_error(monkeypatch):
+    import sys
+    from types import ModuleType
+
+    cleared = []
+
+    class FakeArray:
+        def astype(self, _dtype):
+            return self
+
+        def __truediv__(self, _other):
+            return self
+
+    fake_mx = SimpleNamespace(
+        float32='f32',
+        array=lambda _arr: FakeArray(),
+        clear_cache=lambda: cleared.append('clear'),
+    )
+    audio_mod = ModuleType('parakeet_mlx.audio')
+    audio_mod.get_logmel = lambda _audio, _cfg: 'mel'
+    parakeet_mod = ModuleType('parakeet_mlx.parakeet')
+    parakeet_mod.DecodingConfig = lambda decoding=None: decoding
+    parakeet_mod.Greedy = lambda: 'greedy'
+    monkeypatch.setitem(sys.modules, 'parakeet_mlx.audio', audio_mod)
+    monkeypatch.setitem(sys.modules, 'parakeet_mlx.parakeet', parakeet_mod)
+
+    adapter = MetalParakeet('unused')
+    adapter.mx = fake_mx
+    adapter.model = SimpleNamespace(
+        preprocessor_config=SimpleNamespace(hop_length=160),
+        generate=lambda _mel, decoding_config=None: [
+            SimpleNamespace(tokens=[SimpleNamespace(text=' hello', start=0.1, duration=0.2)])
+        ],
+    )
+    words = adapter.transcribe_window(b'\x00\x00' * 320, input_start=0.0, input_end=1.0)
+    assert words == [{'start': 0.1, 'end': 0.30000000000000004, 'text': 'hello', 'estimated': False}]
+    assert cleared == ['clear']
+
+    adapter.model = SimpleNamespace(
+        preprocessor_config=SimpleNamespace(hop_length=160),
+        generate=lambda _mel, decoding_config=None: [SimpleNamespace(tokens=None)],
+    )
+    with pytest.raises(InvalidParakeetOutput, match='Aligned tokens are missing'):
+        adapter.transcribe_window(b'\x00\x00' * 320, input_start=0.0, input_end=1.0)
+    assert cleared == ['clear', 'clear']
+
+    # Best-effort _clear_mlx_cache failure must never mask generate() or get_logmel() errors.
+    adapter.mx = SimpleNamespace(
+        float32='f32',
+        array=lambda _arr: FakeArray(),
+        clear_cache=lambda: (_ for _ in ()).throw(RuntimeError('metal cache wedged')),
+    )
+    with pytest.raises(InvalidParakeetOutput, match='Aligned tokens are missing'):
+        adapter.transcribe_window(b'\x00\x00' * 320, input_start=0.0, input_end=1.0)
+
+    audio_mod.get_logmel = lambda _audio, _cfg: (_ for _ in ()).throw(RuntimeError('PARAKEET_OUT_OF_MEMORY'))
+    cleared_on_logmel = []
+    adapter.mx = SimpleNamespace(
+        float32='f32',
+        array=lambda _arr: FakeArray(),
+        clear_cache=lambda: cleared_on_logmel.append('clear'),
+    )
+    with pytest.raises(RuntimeError, match='PARAKEET_OUT_OF_MEMORY'):
+        adapter.transcribe_window(b'\x00\x00' * 320, input_start=0.0, input_end=1.0)
+    assert cleared_on_logmel == ['clear']
+
+
+def test_recommended_cpu_intra_threads_ignores_bool_and_honors_process_cpu_count(monkeypatch):
+    import os
+    from backend.transcription.parakeet_onnx import _recommended_cpu_intra_threads
+
+    monkeypatch.setattr(os, 'process_cpu_count', lambda: 6, raising=False)
+    monkeypatch.setattr(os, 'cpu_count', lambda: 32)
+    assert _recommended_cpu_intra_threads() == 3
+    res = _recommended_cpu_intra_threads(True)
+    assert type(res) is int
+    assert res == 3

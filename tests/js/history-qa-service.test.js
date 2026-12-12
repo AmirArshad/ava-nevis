@@ -366,6 +366,9 @@ test('lazy llama-server boots with 127.0.0.1 + LLAMA_API_KEY env, reuses warm se
   const srv = h.spawnedServers[0];
   assert.ok(srv.args.includes('127.0.0.1'));
   assert.ok(srv.args.includes('--no-webui'));
+  assert.ok(srv.args.includes('--no-warmup'));
+  assert.equal(srv.args[srv.args.indexOf('--flash-attn') + 1], 'auto');
+  assert.equal(srv.args[srv.args.indexOf('--cache-ram') + 1], '1024');
   assert.ok(!srv.args.some((a) => a.includes('LLAMA_API_KEY') || a.length === 64));
   const token = srv.env.LLAMA_API_KEY;
   assert.match(token, /^[a-f0-9]{64}$/);

@@ -1,6 +1,8 @@
 """Pinned onnx-asr Parakeet CUDA and CPU adapters over bounded PCM windows."""
 from __future__ import annotations
 
+import os
+
 from .parakeet_segments import InvalidParakeetOutput, token_words
 
 _ONNX_MODEL_NAMES = {
@@ -9,6 +11,52 @@ _ONNX_MODEL_NAMES = {
     'parakeet-tdt-0.6b-v3': 'nemo-parakeet-tdt-0.6b-v3',
     'nemo-parakeet-tdt-0.6b-v3': 'nemo-parakeet-tdt-0.6b-v3',
 }
+
+_MAX_CPU_INTRA_THREADS = 8
+# Variable-length 0.5-18.7 s audio windows benefit from kSameAsRequested
+# (avoiding power-of-two VRAM spikes on 6-8 GB GPUs) and HEURISTIC cuDNN
+# algorithm selection (avoiding per-shape exhaustive benchmark stalls).
+_CUDA_PROVIDER_OPTIONS = {
+    'arena_extend_strategy': 'kSameAsRequested',
+    'cudnn_conv_algo_search': 'HEURISTIC',
+    'do_copy_in_default_stream': '1',
+}
+
+
+def _recommended_cpu_intra_threads(cpu_count: int | None = None) -> int:
+    """Return a physical-core-friendly intra-op thread count for CPU int8 ASR."""
+    if isinstance(cpu_count, int) and not isinstance(cpu_count, bool) and cpu_count > 0:
+        logical = cpu_count
+    else:
+        proc_cpus = getattr(os, 'process_cpu_count', None)
+        logical = (proc_cpus() if callable(proc_cpus) else None) or os.cpu_count() or 1
+    if logical >= 4:
+        return max(1, min(_MAX_CPU_INTRA_THREADS, logical // 2))
+    return max(1, logical)
+
+
+def _build_session_options(ort, *, intra_threads: int | None = None, disable_spinning: bool = False):
+    """Build tuned ONNX Runtime SessionOptions when supported by the runtime."""
+    factory = getattr(ort, 'SessionOptions', None)
+    if not callable(factory):
+        return None
+    so = factory()
+    graph_level = getattr(getattr(ort, 'GraphOptimizationLevel', None), 'ORT_ENABLE_ALL', None)
+    if graph_level is not None:
+        so.graph_optimization_level = graph_level
+    exec_mode = getattr(getattr(ort, 'ExecutionMode', None), 'ORT_SEQUENTIAL', None)
+    if exec_mode is not None:
+        so.execution_mode = exec_mode
+    so.enable_cpu_mem_arena = True
+    so.enable_mem_pattern = True
+    so.inter_op_num_threads = 1
+    if intra_threads is not None and intra_threads > 0:
+        so.intra_op_num_threads = int(intra_threads)
+    if disable_spinning:
+        add_entry = getattr(so, 'add_session_config_entry', None)
+        if callable(add_entry):
+            add_entry('session.intra_op.allow_spinning', '0')
+    return so
 
 
 def _resolve_onnx_model_name(model_id: str) -> str:
@@ -46,14 +94,35 @@ class _BaseOnnxParakeet:
                 sessions.extend(_BaseOnnxParakeet._sessions(child, seen))
         return sessions
 
+    def _provider_options(self):
+        if self._provider == 'CUDAExecutionProvider':
+            return [dict(_CUDA_PROVIDER_OPTIONS)]
+        return None
+
     def load_model(self):
         import onnx_asr
         import onnxruntime as ort
         if self._provider not in ort.get_available_providers():
             raise RuntimeError(self._unavailable_code)
-        vad = onnx_asr.load_vad('silero', path=self.vad_dir,
-                                providers=[self._provider])
+        provider_options = self._provider_options()
+        # Silero VAD is a small sequential LSTM; single-threaded non-spinning
+        # options avoid spawning an idle thread pool on every window.
+        vad_sess_options = _build_session_options(ort, intra_threads=1, disable_spinning=True)
+        asr_intra_threads = _recommended_cpu_intra_threads() if self.device == 'cpu' else 1
+        asr_sess_options = _build_session_options(ort, intra_threads=asr_intra_threads)
+
+        vad_kwargs = {'path': self.vad_dir, 'providers': [self._provider]}
+        if vad_sess_options is not None:
+            vad_kwargs['sess_options'] = vad_sess_options
+        if provider_options is not None:
+            vad_kwargs['provider_options'] = provider_options
+        vad = onnx_asr.load_vad('silero', **vad_kwargs)
+
         load_kwargs = {'path': self.model_dir, 'providers': [self._provider]}
+        if asr_sess_options is not None:
+            load_kwargs['sess_options'] = asr_sess_options
+        if provider_options is not None:
+            load_kwargs['provider_options'] = provider_options
         if self._quantization is not None:
             load_kwargs['quantization'] = self._quantization
         model = onnx_asr.load_model(_resolve_onnx_model_name(self.model_id), **load_kwargs)
