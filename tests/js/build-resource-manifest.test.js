@@ -10,6 +10,7 @@ const packageJson = require('../../package.json');
 
 const { hashString } = require('../../build/download-manifest');
 const {
+  assertMacOSPythonRuntimeImports,
   buildDirectoryManifest,
   buildMacOSHelperVerificationCommands,
   buildMacOSPythonWheelhouseCommands,
@@ -735,4 +736,56 @@ test('resolveArchiveExtractorPython probes Windows candidates in order and skips
     }),
     /tarfile\.data_filter/,
   );
+});
+
+test('assertMacOSPythonRuntimeImports isolates Python without -I/-E so backend PYTHONPATH works', () => {
+  const { execFileSync } = require('node:child_process');
+  const calls = [];
+  assertMacOSPythonRuntimeImports('/staged/python/bin/python3', {
+    execFileSyncFn(command, args, options) {
+      calls.push({ command, args, options });
+    },
+  });
+
+  assert.equal(calls.length, 1);
+  const [{ command, args, options }] = calls;
+  assert.equal(command, '/staged/python/bin/python3');
+  const codeIndex = args.indexOf('-c');
+  assert.ok(codeIndex > 0, `expected -c flag in ${JSON.stringify(args)}`);
+  const flags = args.slice(0, codeIndex);
+  assert.deepEqual(flags, ['-s', '-P', '-B']);
+  assert.equal(flags.includes('-I'), false);
+  assert.equal(flags.includes('-E'), false);
+  assert.match(args[codeIndex + 1], /import transcription\.captions/);
+  assert.deepEqual(
+    Object.keys(options.env).sort(),
+    ['AVANEVIS_PACKAGED', 'PATH', 'PYTHONDONTWRITEBYTECODE', 'PYTHONNOUSERSITE', 'PYTHONPATH'],
+  );
+  assert.equal(options.env.AVANEVIS_PACKAGED, '1');
+  assert.equal(options.env.PYTHONNOUSERSITE, '1');
+  assert.equal(options.env.PYTHONDONTWRITEBYTECODE, '1');
+  assert.equal(options.env.PYTHONPATH, path.join(__dirname, '..', '..', 'backend'));
+
+  // Verify with a real Python 3 interpreter that those exact flags honor
+  // PYTHONPATH for backend/transcription/captions.py while isolating user-site,
+  // cwd, and bytecode writes.
+  const { command: python, args: pyArgs } = resolveArchiveExtractorPython();
+  const probeEnv = {
+    ...options.env,
+    ...(process.platform === 'win32' && process.env.SYSTEMROOT
+      ? { SYSTEMROOT: process.env.SYSTEMROOT }
+      : {}),
+  };
+  const probe = [
+    'import sys',
+    'import transcription.captions',
+    'assert "" not in sys.path',
+    'assert sys.flags.no_user_site == 1',
+    'assert sys.flags.safe_path == 1',
+    'assert sys.flags.dont_write_bytecode == 1',
+  ].join('; ');
+  execFileSync(python, [...pyArgs, ...flags, '-c', probe], {
+    env: probeEnv,
+    stdio: 'pipe',
+  });
 });

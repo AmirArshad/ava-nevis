@@ -595,7 +595,7 @@ function assertMacOSFfmpegBinaryArchitecture(ffmpegPath) {
   }
 }
 
-function assertMacOSPythonRuntimeImports(pythonExe) {
+function assertMacOSPythonRuntimeImports(pythonExe, { execFileSyncFn = execFileSync } = {}) {
   // The main runtime serves capture, history and Summaries downloads. Parakeet
   // MLX runs from its own bundled runtime, and Whisper left with H-3.
   const importCheck = [
@@ -605,7 +605,10 @@ function assertMacOSPythonRuntimeImports(pythonExe) {
     "assert all(u.find_spec(n) is None for n in ('mlx_whisper', 'torch', 'faster_whisper', 'ctranslate2')), 'retired Whisper packages are bundled'",
   ].join('; ');
 
-  execFileSync(pythonExe, ['-I', '-B', '-c', importCheck], {
+  // Do not pass -I: isolated mode implies -E, which ignores PYTHONPATH and
+  // prevents importing backend/transcription.captions. Use -s (no user site),
+  // -P (no cwd on sys.path), and -B (no bytecode) with a clean allowlisted env.
+  execFileSyncFn(pythonExe, ['-s', '-P', '-B', '-c', importCheck], {
     stdio: 'inherit',
     env: {
       PATH: process.env.PATH || '/usr/bin:/bin',
@@ -1900,6 +1903,7 @@ module.exports = {
   applyLinuxPythonBytecode,
   applyMacOSPythonBytecode,
   applyLinuxPythonTrims,
+  assertMacOSPythonRuntimeImports,
   assertSpeakrsCliArchitecture,
   assertStagedSpeakrsCli,
   assertStagedSpeakrsValidateWav,
