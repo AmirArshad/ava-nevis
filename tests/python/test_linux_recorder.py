@@ -434,6 +434,16 @@ def _wait_until(predicate, timeout=2.0):
     return False
 
 
+def _wait_or_cancel(recorder, predicate, timeout=2.0):
+    if _wait_until(predicate, timeout=timeout):
+        return
+    try:
+        recorder.cancel_recording()
+    except Exception:
+        pass
+    raise AssertionError("Timed out waiting for Linux recorder test condition")
+
+
 def test_mic_plus_desktop_stop_success(tmp_path, monkeypatch, capsys):
     _patch_finalize_success(monkeypatch)
     soundcard = FakeSoundCard()
@@ -471,7 +481,10 @@ def test_mic_only_success(tmp_path, monkeypatch, capsys):
 
     assert recorder.start_recording() is True
     assert recorder._desktop_spool is None
-    time.sleep(0.08)
+    _wait_or_cancel(
+        recorder,
+        lambda: recorder._mic_spool is not None and recorder._mic_spool.written_frames > 0,
+    )
     recorder.stop_recording()
     payloads = _stdout_payloads(capsys)
     started = next(item for item in payloads if item.get("event") == "recording_started")
@@ -488,7 +501,14 @@ def test_desktop_startup_failure_warns_and_continues_mic_only(tmp_path, monkeypa
     recorder = _make_recorder(tmp_path, soundcard=soundcard, pulse=pulse)
 
     assert recorder.start_recording() is True
-    time.sleep(0.08)
+    _wait_or_cancel(
+        recorder,
+        lambda: bool(recorder._desktop_runtime_failure)
+        and (recorder.desktop_thread is None or not recorder.desktop_thread.is_alive())
+        and recorder._mic_spool is not None
+        and recorder._mic_spool.written_frames > 0,
+        timeout=3.0,
+    )
     recorder.stop_recording()
     payloads = _stdout_payloads(capsys)
     warnings = [item for item in payloads if item.get("type") == "warning"]
@@ -602,7 +622,14 @@ def test_linux_enospc_desktop_open_is_fail_closed_without_retry(
     recorder = _make_recorder(tmp_path, soundcard=soundcard, pulse=pulse)
 
     assert recorder.start_recording() is True
-    time.sleep(0.08)
+    _wait_or_cancel(
+        recorder,
+        lambda: bool(recorder._desktop_runtime_failure)
+        and (recorder.desktop_thread is None or not recorder.desktop_thread.is_alive())
+        and recorder._mic_spool is not None
+        and recorder._mic_spool.written_frames > 0,
+        timeout=3.0,
+    )
     recorder.stop_recording()
 
     assert soundcard.open_attempts[MONITOR_NAME] == 1
@@ -628,7 +655,14 @@ def test_linux_set_hw_params_desktop_open_is_resource_exhausted_without_retry(
     recorder = _make_recorder(tmp_path, soundcard=soundcard, pulse=pulse)
 
     assert recorder.start_recording() is True
-    time.sleep(0.08)
+    _wait_or_cancel(
+        recorder,
+        lambda: bool(recorder._desktop_runtime_failure)
+        and (recorder.desktop_thread is None or not recorder.desktop_thread.is_alive())
+        and recorder._mic_spool is not None
+        and recorder._mic_spool.written_frames > 0,
+        timeout=3.0,
+    )
     recorder.stop_recording()
 
     assert soundcard.open_attempts[MONITOR_NAME] == 1
@@ -652,7 +686,14 @@ def test_linux_enospc_during_desktop_record_is_resource_exhausted_without_retry(
     recorder = _make_recorder(tmp_path, soundcard=soundcard, pulse=pulse)
 
     assert recorder.start_recording() is True
-    time.sleep(0.08)
+    _wait_or_cancel(
+        recorder,
+        lambda: bool(recorder._desktop_runtime_failure)
+        and (recorder.desktop_thread is None or not recorder.desktop_thread.is_alive())
+        and recorder._mic_spool is not None
+        and recorder._mic_spool.written_frames > 0,
+        timeout=3.0,
+    )
     recorder.stop_recording()
 
     assert soundcard.open_attempts[MONITOR_NAME] == 1
@@ -713,7 +754,10 @@ def test_recoverable_finalization_failure(tmp_path, monkeypatch):
     pulse = FakePulse([MIC_NAME])
     recorder = _make_recorder(tmp_path, soundcard=soundcard, pulse=pulse, desktop_id="none")
     assert recorder.start_recording() is True
-    time.sleep(0.08)
+    _wait_or_cancel(
+        recorder,
+        lambda: recorder._mic_spool is not None and recorder._mic_spool.written_frames > 0,
+    )
     recorder.stop_recording()
     assert recorder.recording_failure["code"] == "CAPTURE_FINALIZE_FAILED"
     recovered = recorder._resolve_recoverable_output_path()
@@ -731,7 +775,12 @@ def test_cancel_tombstone_does_not_finalize_or_resurrect(tmp_path, monkeypatch):
     pulse = FakePulse([MIC_NAME, MONITOR_NAME])
     recorder = _make_recorder(tmp_path, soundcard=soundcard, pulse=pulse)
     assert recorder.start_recording() is True
-    time.sleep(0.08)
+    _wait_or_cancel(
+        recorder,
+        lambda: recorder._mic_spool is not None
+        and recorder._mic_spool.written_frames > 0
+        and recorder._desktop_spool_accepted_any,
+    )
     session_dir = recorder._capture_manifest.session_dir
     recorder.cancel_recording()
     assert recorder.recording_failure is None
@@ -790,7 +839,10 @@ def test_missing_monitor_at_start_warns_and_continues_mic_only(tmp_path, monkeyp
 
     assert recorder.start_recording() is True
     assert recorder._desktop_spool is None
-    time.sleep(0.08)
+    _wait_or_cancel(
+        recorder,
+        lambda: recorder._mic_spool is not None and recorder._mic_spool.written_frames > 0,
+    )
     recorder.stop_recording()
     payloads = _stdout_payloads(capsys)
     warnings = [item for item in payloads if item.get("type") == "warning"]
@@ -879,7 +931,14 @@ def test_desktop_start_failure_keeps_mic_only_copy(tmp_path, monkeypatch, capsys
     recorder = _make_recorder(tmp_path, soundcard=soundcard, pulse=pulse)
 
     assert recorder.start_recording() is True
-    time.sleep(0.08)
+    _wait_or_cancel(
+        recorder,
+        lambda: bool(recorder._desktop_runtime_failure)
+        and (recorder.desktop_thread is None or not recorder.desktop_thread.is_alive())
+        and recorder._mic_spool is not None
+        and recorder._mic_spool.written_frames > 0,
+        timeout=3.0,
+    )
     recorder.stop_recording()
 
     payloads = _stdout_payloads(capsys)
@@ -1078,14 +1137,33 @@ def test_watchdog_probe_and_close_never_overlap(tmp_path, monkeypatch):
     _patch_finalize_success(monkeypatch)
     soundcard = FakeSoundCard()
     wedge_armed = threading.Event()
-    pulse = InstrumentedPulse([MIC_NAME, MONITOR_NAME], list_delay=0.15, wedge_armed=wedge_armed)
+    release_event = threading.Event()
+    pulse = InstrumentedPulse(
+        [MIC_NAME, MONITOR_NAME],
+        list_delay=5.0,
+        release_event=release_event,
+        wedge_armed=wedge_armed,
+    )
     recorder = _make_recorder(tmp_path, soundcard=soundcard, pulse=pulse)
 
     assert recorder.start_recording() is True
-    wedge_armed.set()
-    assert _wait_until(lambda: pulse.in_flight.is_set(), timeout=3.0)
-    # Close while the watchdog is demonstrably inside source_list().
-    recorder._close_watch_pulse(final=True)
+    close_thread = threading.Thread(
+        target=recorder._close_watch_pulse,
+        kwargs={"final": True},
+        daemon=True,
+    )
+    try:
+        wedge_armed.set()
+        _wait_or_cancel(recorder, lambda: pulse.in_flight.is_set(), timeout=3.0)
+        # Close while the watchdog is demonstrably blocked inside source_list().
+        close_thread.start()
+        _wait_or_cancel(recorder, lambda: recorder._watch_pulse_closed, timeout=3.0)
+        assert pulse.in_flight.is_set()
+        assert pulse.closed is False
+    finally:
+        release_event.set()
+    close_thread.join(timeout=3.0)
+    assert not close_thread.is_alive()
 
     assert pulse.overlapped is False, "close() ran while source_list() was in flight"
     assert pulse.closed is True
@@ -1248,7 +1326,14 @@ def test_desktop_soundcard_mismatch_degrades_to_mic_only(tmp_path, monkeypatch, 
     recorder = _make_recorder(tmp_path, soundcard=soundcard, pulse=pulse)
 
     assert recorder.start_recording() is True
-    time.sleep(0.08)
+    _wait_or_cancel(
+        recorder,
+        lambda: bool(recorder._desktop_runtime_failure)
+        and (recorder.desktop_thread is None or not recorder.desktop_thread.is_alive())
+        and recorder._mic_spool is not None
+        and recorder._mic_spool.written_frames > 0,
+        timeout=3.0,
+    )
     recorder.stop_recording()
     payloads = _stdout_payloads(capsys)
     warnings = [item for item in payloads if item.get("type") == "warning"]
