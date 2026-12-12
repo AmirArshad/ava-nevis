@@ -82,6 +82,32 @@ test('buildNodeTestArgs expands directory arguments and preserves flags for Node
       'tests/js/alpha.test.js',
       'tests/js/beta.test.js',
     ]);
+
+    // Value-taking flags like --test-isolation and -r must not be mistaken for positional targets.
+    const isolationArgs = buildNodeTestArgs(['--test-isolation', 'none', '-r', './setup.js'], {
+      rootDir: tempRoot,
+      defaultTestDir: testsDir,
+    });
+    assert.deepEqual(isolationArgs, [
+      ...DEFAULT_REPORTER_ARGS,
+      '--test-isolation',
+      'none',
+      '-r',
+      './setup.js',
+      'tests/js/alpha.test.js',
+      'tests/js/beta.test.js',
+    ]);
+
+    // End-of-options '--' treats subsequent arguments (even '-' prefixed) as positional targets.
+    const doubleDashArgs = buildNodeTestArgs(['--', '-weird.test.js'], {
+      rootDir: tempRoot,
+      defaultTestDir: testsDir,
+    });
+    assert.deepEqual(doubleDashArgs, [
+      ...DEFAULT_REPORTER_ARGS,
+      '--',
+      '-weird.test.js',
+    ]);
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }

@@ -67,7 +67,7 @@ Create `PKGBUILD` in the repository root. After the release asset is available, 
 pkgname=avanevis-bin
 pkgver=0.4.1
 pkgrel=1
-pkgdesc="Private meeting recorder and local AI transcriber"
+pkgdesc="Private audio recorder and local AI transcriber"
 arch=('x86_64')
 url="https://github.com/AmirArshad/ava-nevis"
 license=('MIT')

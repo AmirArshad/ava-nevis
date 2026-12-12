@@ -251,7 +251,7 @@ python3 -m pip install -r requirements-dev.txt
 
 ### `numpy` or `soxr` import failures
 
-`soxr` is bundled on **Windows and macOS** packaged builds (`requirements-*-build.txt`) because shared spool finalization imports `processor.StatefulResampler`. Local macOS/Windows CI still needs it for `tests/python/test_processor.py` via `requirements-dev.txt` (not `requirements-macos.txt`).
+`soxr` is bundled on **Windows, macOS, and Linux** packaged builds (`requirements-*-build.txt`) because shared spool finalization imports `processor.StatefulResampler`. Local dev/CI still needs it for `tests/python/test_processor.py` via `requirements-dev.txt` (not `requirements-macos.txt`).
 
 Reinstall the Python test requirements:
 
@@ -291,4 +291,4 @@ Hardware-dependent paths are covered by manual checklists, not CI: `tests/manual
 
 CI runs JS + Python tests, recursive backend `compileall`, JS syntax checks, manifest tests, and packaged-build smoke — **not** full end-to-end with real audio devices. Characterization gates worth knowing about: IPC/compute-queue source scans and facade export snapshots in `tests/js/`, plus recorder stdout contracts in `tests/js/recorder-event-contract.test.js` and `tests/python/test_recorder_event_contract.py`.
 
-Non-obvious validation targets: transcript JSON shape still matches renderer expectations; complete-cache detection stays aligned across JS and Python; add-on status still covers `notConfigured`, `needsAccount`, `downloading`, `validating`, `ready`, `error`, `unsupported`; Windows speaker prompts stay behind CUDA readiness; summary setup cancellation removes partial files **without** deleting a previously valid install.
+Non-obvious validation targets: transcript JSON shape still matches renderer expectations; complete-cache detection stays aligned across JS and Python; add-on status still covers `notConfigured`, `downloading`, `validating`, `ready`, `error`, `unsupported`; Speakrs uses driver-only CUDA (Turing+ NVIDIA GPU on Windows/Linux, CoreML on macOS) with no Hugging Face token; summary setup cancellation removes partial files **without** deleting a previously valid install.

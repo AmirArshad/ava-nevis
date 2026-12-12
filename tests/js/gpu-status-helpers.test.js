@@ -411,7 +411,7 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
 
   const macIntel = buildBackendGpuGuidance({ backend: 'parakeet', platform: 'darwin', arch: 'x64' });
   assert.equal(macIntel.missingComponent, 'Apple Silicon');
-  assert.match(macIntel.message, /CPU-only/i);
+  assert.match(macIntel.message, /Apple Silicon.*required/i);
   assert.deepEqual(macIntel.links, []);
   allResults.push(macIntel);
 

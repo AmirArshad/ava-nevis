@@ -84,6 +84,7 @@ function compileLinuxPackagedPythonBytecode(pythonDir, {
   pythonExecutable = path.join(pythonDir, 'bin', 'python3'),
   spawnSyncFn = spawnSync,
   allowlist = LINUX_PYTHON_BYTECODE_COMPILE_FAILURE_ALLOWLIST,
+  platformLabel = 'Linux',
 } = {}) {
   const prefixDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-pycache-prefix-'));
   let summary;
@@ -100,19 +101,19 @@ function compileLinuxPackagedPythonBytecode(pythonDir, {
     });
     if (result.error || result.status !== 0) {
       const detail = String(result.stderr || result.stdout || result.error || '').trim();
-      throw new Error(`Linux packaged Python bytecode compile failed: ${detail}`);
+      throw new Error(`${platformLabel} packaged Python bytecode compile failed: ${detail}`);
     }
     try {
       summary = JSON.parse(String(result.stdout || '').trim().split('\n').pop());
     } catch (error) {
-      throw new Error(`Linux packaged Python bytecode compiler printed no summary: ${error.message}`);
+      throw new Error(`${platformLabel} packaged Python bytecode compiler printed no summary: ${error.message}`);
     }
   } finally {
     fs.rmSync(prefixDir, { recursive: true, force: true });
   }
   if (summary.magic !== LINUX_PYTHON_PYC_MAGIC_HEX || summary.cacheTag !== LINUX_PYTHON_BYTECODE_CACHE_TAG) {
     throw new Error(
-      `Linux packaged Python bytecode compiler is not CPython 3.13 (magic ${summary.magic}, tag ${summary.cacheTag})`,
+      `${platformLabel} packaged Python bytecode compiler is not CPython 3.13 (magic ${summary.magic}, tag ${summary.cacheTag})`,
     );
   }
   const classified = classifyLinuxPythonBytecodeCompileFailures(summary.failures, allowlist);
@@ -120,7 +121,7 @@ function compileLinuxPackagedPythonBytecode(pythonDir, {
     const listed = classified.unexpected.slice(0, 10).map((failure) => `${failure.path} (${failure.error})`);
     const more = classified.unexpected.length > 10 ? ` (+${classified.unexpected.length - 10} more)` : '';
     throw new Error(
-      `Linux packaged Python sources failed to compile and are not allowlisted in build/linux-python-bytecode.js (${classified.unexpected.length}): ${listed.join('; ')}${more}`,
+      `${platformLabel} packaged Python sources failed to compile and are not allowlisted in build/linux-python-bytecode.js (${classified.unexpected.length}): ${listed.join('; ')}${more}`,
     );
   }
   return { ...summary, ...classified };
@@ -174,13 +175,32 @@ function inspectLinuxPythonBytecode(pythonDir, {
     return { violations: [`missing ${LINUX_PYTHON_BYTECODE_SOURCE_ROOT}`], entries };
   }
   const pycSuffix = `.${LINUX_PYTHON_BYTECODE_CACHE_TAG}.pyc`;
+  const dirEntryNamesCache = new Map();
+  const getExactEntryNames = (dirPath) => {
+    if (!dirEntryNamesCache.has(dirPath)) {
+      let names;
+      try {
+        names = new Set(fs.readdirSync(dirPath));
+      } catch (_error) {
+        names = new Set();
+      }
+      dirEntryNamesCache.set(dirPath, names);
+    }
+    return dirEntryNamesCache.get(dirPath);
+  };
   const stack = [pythonDir];
   while (stack.length > 0) {
     const current = stack.pop();
     const inPycache = path.basename(current) === '__pycache__';
-    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+    const currentEntries = fs.readdirSync(current, { withFileTypes: true });
+    dirEntryNamesCache.set(current, new Set(currentEntries.map((entry) => entry.name)));
+    for (const entry of currentEntries) {
       const fullPath = path.join(current, entry.name);
       const rel = toPosix(path.relative(pythonDir, fullPath));
+      if (entry.isSymbolicLink() && entry.name === '__pycache__') {
+        violations.push(`unexpected symlinked __pycache__: ${rel}`);
+        continue;
+      }
       if (entry.isDirectory()) {
         if (inPycache) {
           violations.push(`unexpected directory inside __pycache__: ${rel}`);
@@ -194,8 +214,10 @@ function inspectLinuxPythonBytecode(pythonDir, {
           violations.push(`unexpected __pycache__ entry (only optimization-0 ${LINUX_PYTHON_BYTECODE_CACHE_TAG} bytecode ships): ${rel}`);
           continue;
         }
-        const sourcePath = path.join(path.dirname(current), `${entry.name.slice(0, -pycSuffix.length)}.py`);
-        const sourceStat = lstatOrNull(sourcePath);
+        const sourceName = `${entry.name.slice(0, -pycSuffix.length)}.py`;
+        const parentDir = path.dirname(current);
+        const sourcePath = path.join(parentDir, sourceName);
+        const sourceStat = getExactEntryNames(parentDir).has(sourceName) ? lstatOrNull(sourcePath) : null;
         if (!sourceStat || !sourceStat.isFile()) {
           violations.push(`orphan bytecode without source: ${rel}`);
           continue;
@@ -228,8 +250,10 @@ function inspectLinuxPythonBytecode(pythonDir, {
         && rel.startsWith(`${LINUX_PYTHON_BYTECODE_SOURCE_ROOT}/`)
         && !Object.prototype.hasOwnProperty.call(allowlist, rel)
       ) {
-        const expectedPyc = path.join(current, '__pycache__', `${entry.name.slice(0, -3)}${pycSuffix}`);
-        const pycStat = lstatOrNull(expectedPyc);
+        const pycacheDir = path.join(current, '__pycache__');
+        const expectedPycName = `${entry.name.slice(0, -3)}${pycSuffix}`;
+        const expectedPyc = path.join(pycacheDir, expectedPycName);
+        const pycStat = getExactEntryNames(pycacheDir).has(expectedPycName) ? lstatOrNull(expectedPyc) : null;
         if (!pycStat || !pycStat.isFile()) {
           violations.push(`shipped source has no bytecode: ${rel}`);
         }

@@ -336,4 +336,30 @@ test('prepare-resources reconciles unchecked-hash bytecode on Linux (after trims
   const macVerifierSource = fs.readFileSync(path.join(ROOT, 'scripts', 'verify-macos-packaged-app.sh'), 'utf8');
   assert.match(macVerifierSource, /inspectLinuxPythonBytecode/);
   assert.match(macVerifierSource, /findLinuxPythonBytecodeHashMismatches/);
+  assert.match(macVerifierSource, /LINUX_PYTHON_PYC_MAGIC_HEX/);
+  assert.match(macVerifierSource, /MAGIC_NUMBER\.hex\(\)/);
+  assert.match(macVerifierSource, /BACKEND_PYC/);
+});
+
+test('inspectLinuxPythonBytecode flags symlinked __pycache__ and supports macOS platformLabel', () => {
+  withTempDir('avanevis-pyc-symlink-', (dir) => {
+    const pythonDir = makeSourceTree(path.join(dir, 'python'), { debris: false });
+    if (process.platform !== 'win32') {
+      const target = path.join(dir, 'elsewhere');
+      fs.mkdirSync(target, { recursive: true });
+      fs.symlinkSync(target, path.join(pythonDir, STDLIB, '__pycache__'));
+      const { violations } = inspectLinuxPythonBytecode(pythonDir);
+      assert.ok(
+        violations.some((msg) => msg.includes('unexpected symlinked __pycache__')),
+        `expected symlinked __pycache__ violation, got: ${violations.join('; ')}`,
+      );
+    }
+    assert.throws(
+      () => compileLinuxPackagedPythonBytecode(pythonDir, {
+        platformLabel: 'macOS',
+        spawnSyncFn: () => ({ status: 1, stdout: '', stderr: 'boom' }),
+      }),
+      /macOS packaged Python bytecode compile failed: boom/,
+    );
+  });
 });

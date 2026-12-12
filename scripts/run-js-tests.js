@@ -27,11 +27,22 @@ const FLAGS_WITH_SEPARATE_VALUE = new Set([
   '--test-shard',
   '--test-timeout',
   '--test-rerun-failures',
+  '--test-isolation',
+  '--experimental-test-isolation',
+  '--test-global-setup',
+  '--test-random-seed',
   '--test-coverage-branches',
   '--test-coverage-functions',
   '--test-coverage-lines',
   '--test-coverage-include',
   '--test-coverage-exclude',
+  '-r',
+  '--require',
+  '--import',
+  '-C',
+  '--conditions',
+  '--env-file',
+  '--env-file-if-exists',
 ]);
 
 const DEFAULT_REPORTER_ARGS = [
@@ -70,6 +81,7 @@ function buildNodeTestArgs(userArgs = [], { rootDir = ROOT, defaultTestDir = DEF
   const expandedArgs = [];
   let hasPositionalTarget = false;
   let expectFlagValue = false;
+  let afterDoubleDash = false;
 
   for (const arg of userArgs) {
     if (expectFlagValue) {
@@ -78,7 +90,13 @@ function buildNodeTestArgs(userArgs = [], { rootDir = ROOT, defaultTestDir = DEF
       continue;
     }
 
-    if (arg.startsWith('-')) {
+    if (!afterDoubleDash && arg === '--') {
+      afterDoubleDash = true;
+      expandedArgs.push(arg);
+      continue;
+    }
+
+    if (!afterDoubleDash && arg.startsWith('-')) {
       expandedArgs.push(arg);
       if (FLAGS_WITH_SEPARATE_VALUE.has(arg)) {
         expectFlagValue = true;

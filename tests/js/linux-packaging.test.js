@@ -173,8 +173,13 @@ test('electron-builder stays on 26.x and opts into the static FUSE-less AppImage
   assert.equal(packageJson.build.toolsets.appimage === '1.0.3', false);
 });
 
-test('Electron uses the exact qualified 46 prerelease pin', () => {
-  assert.equal(packageJson.devDependencies.electron, '46.0.0-beta.3');
+test('Electron uses the exact qualified 46 prerelease pin consistently across runtime guards', () => {
+  const pin = packageJson.devDependencies.electron;
+  assert.equal(pin, '46.0.0-beta.3');
+  const tokenStore = fs.readFileSync(path.join(ROOT, 'src', 'ai-addon-token-store.js'), 'utf8');
+  const linuxBootstrap = fs.readFileSync(path.join(ROOT, 'src', 'main-process', 'linux-electron-bootstrap.js'), 'utf8');
+  assert.ok(tokenStore.includes(`'${pin}'`), 'src/ai-addon-token-store.js must match package.json electron pin');
+  assert.ok(linuxBootstrap.includes(`'${pin}'`), 'src/main-process/linux-electron-bootstrap.js must match package.json electron pin');
 });
 
 test('Electron packages the Parakeet adapter lock files used by the runtime catalog', () => {

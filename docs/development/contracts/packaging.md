@@ -8,7 +8,7 @@ Packaged Python must set `AVANEVIS_PACKAGED=1`, ignore ambient Python paths, set
 
 - **Windows save dialogs:** file basenames are sanitized against `WINDOWS_RESERVED_FILE_BASENAME` by `buildSafeSaveDialogDefaultPath` (`src/main/file-export-ipc.js`). A meeting titled `CON`, `PRN`, `AUX`, `NUL`, `COM1`… is unwritable on Windows even with an extension. Do not bypass that helper when adding an export path.
 - **macOS tray icon:** call `setTemplateImage(false)` **before** `setImage` for the saturated recording-status icon. Template images get auto-tinted monochrome, which silently destroys the red REC indicator.
-- **Windows capture cleanup:** see **Python backend** below — the lock must be released before `rmtree`.
+- **Windows capture cleanup:** see [Python backend](../BACKEND.md#python-backend) — the lock must be released before `rmtree`.
 
 ### Build packaging
 

@@ -10,7 +10,7 @@ Common issues and solutions for AvaNevis.
 
 **Symptom:** When trying to open the app, macOS shows an error saying the app is damaged and suggests moving it to the Bin.
 
-**Cause:** This is **NOT** actual file damage. It's macOS **Gatekeeper** blocking unsigned applications. The app builds successfully but isn't code-signed with an Apple Developer certificate ($99/year).
+**Cause:** This applies to earlier ad-hoc signed releases (`v0.4.1` and older) or local builds compiled without Developer ID signing credentials. Official notarized `v0.5.0+` releases pass Gatekeeper directly. On ad-hoc signed builds, macOS **Gatekeeper** displays a misleading "damaged" warning because the app is not notarized by Apple.
 
 **Solution 1: Right-Click Method (Recommended)**
 1. **Don't** double-click the app
@@ -36,11 +36,10 @@ xattr -d com.apple.quarantine ~/Downloads/AvaNevis-Setup-*.dmg
 4. You should see a message about AvaNevis being blocked
 5. Click **"Open Anyway"**
 
-**Why This Happens:**
-- macOS requires apps to be **code-signed** and **notarized** by Apple
-- Code signing requires an Apple Developer account ($99/year)
-- This is an open-source project without commercial funding
-- The "damaged" message is misleading - it should say "unsigned"
+**Why This Happens (ad-hoc / local builds):**
+- macOS requires apps to be **code-signed** with a Developer ID certificate and **notarized** by Apple to launch without a Gatekeeper override
+- Official `v0.5.0+` GitHub Releases are Developer ID–signed and notarized; local builds (`npm run build:mac` without credentials) and earlier releases (`v0.4.1` and older) use ad-hoc signing
+- On ad-hoc signed builds, the "damaged" message is misleading — it means the build is not notarized
 
 **Is This Safe?**
 - Yes! You can verify the source code on GitHub
@@ -135,7 +134,7 @@ Open **Settings → Transcription** and use **Download model** or **Repair**, ac
 
 **Cause:** Local summary/Chat models range from ~2.6 GB (**Bonsai 2 9B** / **Qwen3.5 4B**) up to ~17.6 GB (**Inkling 2 Mini**) plus platform `llama.cpp` runtime archives. AvaNevis uses the bundled Python `huggingface_hub` HTTP downloader with native Xet acceleration disabled (`HF_HUB_DISABLE_XET=1`) for Hugging Face-hosted models, so download speed depends on your connection, disk speed, and Hugging Face availability.
 
-**Expected behavior:** No Hugging Face token is required for public Summaries & Chat models, and AvaNevis does not reuse the speaker-identification token. **Cancel setup** stops the download subprocess, waits briefly for cleanup, and removes partial files while preserving any older ready models and runtimes.
+**Expected behavior:** No Hugging Face token is required for public Summaries & Chat models or Speakrs speaker identification. **Cancel setup** stops the download subprocess, waits briefly for cleanup, and removes partial files while preserving any older ready models and runtimes.
 
 **What to do:** If cancellation takes a few seconds, wait for cleanup to finish. If a partial download or incomplete removal remains after relaunch, use **Remove model** (or **Retry removal**) on that model card in **Settings → AI Add-ons → Summaries & Chat**, then start **Download** again on a stable connection.
 
@@ -296,25 +295,25 @@ C:\Users\<YourUsername>\AppData\Roaming\AvaNevis\recordings\
 ~/.config/avanevis/recordings/
 ```
 
-Open that path manually in File Explorer, Finder, or your file manager.
+Open **Settings → Storage & Data → Open data folder** in AvaNevis to jump straight to your data directory, or open the `recordings/` path manually in File Explorer, Finder, or your file manager.
 
-The app does not currently expose a `Show in Folder` action in the history UI.
+The app does not currently expose a per-recording `Show in Folder` action in the history list.
 
 ---
 
 ### 🗑️ How to Completely Uninstall
 
+In `v0.5.0+`, downloaded Parakeet v3 models, optional CUDA 13 runtimes, Speakrs packs, and Summaries & Chat models all live under the app's data folder (`ai-addons/`). Deleting the data folder removes them cleanly.
+
 **Windows:**
 1. Uninstall via Settings → Apps → AvaNevis
 2. Delete data folder: `%APPDATA%\AvaNevis`
-3. Delete cache: `%USERPROFILE%\.cache\huggingface`
+3. *(Legacy pre-`v0.5.0` Whisper cache, if present)*: `%USERPROFILE%\.cache\huggingface`
 
 **macOS:**
 1. Drag app to Trash from Applications
-2. Delete data: `~/Library/Application Support/AvaNevis`
-3. Delete cache: `~/Library/Caches/avanevis`
-
-If you also ran a non-MLX development setup on macOS, you may additionally have `~/.cache/huggingface`.
+2. Delete data folder: `~/Library/Application Support/AvaNevis`
+3. *(Legacy pre-`v0.5.0` caches, if present)*: `~/Library/Caches/avanevis` (and `~/.cache/huggingface` if you previously ran a non-MLX dev setup)
 
 ---
 
@@ -397,4 +396,4 @@ Use **Desktop Mode** and the AppImage from home storage. Do not disable the read
 
 ---
 
-**Last Updated:** November 2026
+**Last Updated:** December 2026

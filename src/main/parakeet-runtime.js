@@ -53,6 +53,7 @@ async function hashFileSha256(filePath, fsModule = fs, cancelSignal = null) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('sha256');
     let settled = false;
+    let abortError = null;
     const cleanupAbortListener = () => {
       if (cancelSignal && typeof cancelSignal.removeEventListener === 'function') {
         cancelSignal.removeEventListener('abort', onAbort);
@@ -65,23 +66,36 @@ async function hashFileSha256(filePath, fsModule = fs, cancelSignal = null) {
       callback(value);
     };
     const onAbort = () => {
-      if (settled) return;
-      settled = true;
+      if (settled || abortError) return;
+      abortError = fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
       cleanupAbortListener();
+      if (readStream.closed) {
+        finish(reject, abortError);
+        return;
+      }
       try {
         readStream.destroy();
-      } catch (error) {
-        // The operation is canceled even if the stream has already closed.
+      } catch (_error) {
+        finish(reject, abortError);
       }
-      reject(fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.'));
     };
     readStream.on('data', (chunk) => {
-      if (!settled) hash.update(chunk);
+      if (!settled && !abortError) hash.update(chunk);
     });
-    readStream.on('error', (error) => finish(reject, error));
-    // Setup can rename the file or its parent as soon as hashing returns.
+    readStream.on('error', (error) => {
+      if (abortError) {
+        if (readStream.closed) finish(reject, abortError);
+        return;
+      }
+      finish(reject, error);
+    });
+    // Setup can rename or remove the file or its parent as soon as hashing returns.
     readStream.once('close', () => {
       if (settled) return;
+      if (abortError) {
+        finish(reject, abortError);
+        return;
+      }
       if (!readStream.readableEnded) {
         finish(reject, new Error('Parakeet artifact stream closed before hashing completed.'));
         return;
@@ -193,26 +207,78 @@ function verifyRuntimeTree(runtimeDir, lock, fsModule = fs) {
 }
 
 const HASH_READ_BUFFER_MAX_BYTES = 4 * 1024 * 1024;
+const HASH_STREAM_CHUNK_BYTES = 256 * 1024;
 
 async function hashFileFast(filePath, sizeBytes, cancelSignal = null) {
   if (cancelSignal && cancelSignal.aborted) {
     throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
   }
-  if (!Number.isFinite(sizeBytes) || sizeBytes > HASH_READ_BUFFER_MAX_BYTES) {
-    return hashFileSha256(filePath, fs, cancelSignal);
+  const expectedSize = Number(sizeBytes);
+  if (!Number.isFinite(expectedSize) || expectedSize < 0) {
+    throw fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime file size does not match the pinned lock.');
+  }
+  const openFlags = fs.constants.O_RDONLY
+    | (fs.constants.O_NOFOLLOW || 0)
+    | (fs.constants.O_NONBLOCK || 0);
+  let fh;
+  try {
+    fh = await fs.promises.open(filePath, openFlags);
+  } catch (error) {
+    if (error && (error.code === 'ELOOP' || error.code === 'EISDIR' || error.code === 'ENXIO')) {
+      throw fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime contains an unexpected link or special file.');
+    }
+    throw error;
   }
   try {
-    const options = cancelSignal ? { signal: cancelSignal } : undefined;
-    const data = await fs.promises.readFile(filePath, options);
+    const stat = await fh.stat();
+    if (!stat.isFile()) {
+      throw fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime contains an unexpected link or special file.');
+    }
+    if (stat.size !== expectedSize) {
+      throw fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime file size does not match the pinned lock.');
+    }
+    if (stat.size <= HASH_READ_BUFFER_MAX_BYTES) {
+      const options = cancelSignal ? { signal: cancelSignal } : undefined;
+      const data = await fh.readFile(options);
+      if (cancelSignal && cancelSignal.aborted) {
+        throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
+      }
+      if (data.length !== stat.size) {
+        throw fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime file size does not match the pinned lock.');
+      }
+      return crypto.createHash('sha256').update(data).digest('hex');
+    }
+    const hash = crypto.createHash('sha256');
+    const chunk = Buffer.allocUnsafe(HASH_STREAM_CHUNK_BYTES);
+    let totalBytes = 0;
+    while (true) {
+      if (cancelSignal && cancelSignal.aborted) {
+        throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
+      }
+      const { bytesRead } = await fh.read(chunk, 0, chunk.length, null);
+      if (bytesRead === 0) {
+        break;
+      }
+      totalBytes += bytesRead;
+      if (totalBytes > expectedSize) {
+        throw fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime file size does not match the pinned lock.');
+      }
+      hash.update(bytesRead === chunk.length ? chunk : chunk.subarray(0, bytesRead));
+    }
     if (cancelSignal && cancelSignal.aborted) {
       throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
     }
-    return crypto.createHash('sha256').update(data).digest('hex');
+    if (totalBytes !== expectedSize) {
+      throw fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime file size does not match the pinned lock.');
+    }
+    return hash.digest('hex');
   } catch (error) {
     if (error && (error.name === 'AbortError' || error.code === 'ABORT_ERR')) {
       throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
     }
     throw error;
+  } finally {
+    await fh.close();
   }
 }
 
@@ -236,36 +302,55 @@ async function verifyRuntimeHashes(runtimeDir, lock, fsModule = fs, cancelSignal
     4,
     Math.min(16, typeof os.availableParallelism === 'function' ? os.availableParallelism() : 4),
   );
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  if (cancelSignal && typeof cancelSignal.addEventListener === 'function') {
+    cancelSignal.addEventListener('abort', onExternalAbort, { once: true });
+    if (cancelSignal.aborted) {
+      controller.abort();
+    }
+  }
   let nextIndex = 0;
   let firstError = null;
+  const recordError = (error) => {
+    if (!firstError) {
+      firstError = error;
+      controller.abort();
+    }
+  };
 
-  const workers = Array.from({ length: Math.min(concurrency, expected.length) }, async () => {
-    while (!firstError) {
-      if (cancelSignal && cancelSignal.aborted) {
-        firstError = fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
-        return;
-      }
-      const index = nextIndex;
-      nextIndex += 1;
-      if (index >= expected.length) {
-        return;
-      }
-      const record = expected[index];
-      const filePath = path.join(runtimeDir, ...record.relativePath.split('/'));
-      try {
-        const actual = await hashFileFast(filePath, Number(record.sizeBytes), cancelSignal);
-        if (actual !== record.sha256) {
-          firstError = firstError || fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime file hash does not match the pinned lock.');
+  try {
+    const workers = Array.from({ length: Math.min(concurrency, expected.length) }, async () => {
+      while (!firstError && !controller.signal.aborted) {
+        const index = nextIndex;
+        nextIndex += 1;
+        if (index >= expected.length) {
           return;
         }
-      } catch (error) {
-        firstError = firstError || error;
-        return;
+        const record = expected[index];
+        const filePath = path.join(runtimeDir, ...record.relativePath.split('/'));
+        try {
+          const actual = await hashFileFast(filePath, Number(record.sizeBytes), controller.signal);
+          if (actual !== record.sha256) {
+            recordError(fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime file hash does not match the pinned lock.'));
+            return;
+          }
+        } catch (error) {
+          recordError(error);
+          return;
+        }
       }
-    }
-  });
+    });
 
-  await Promise.all(workers);
+    await Promise.all(workers);
+  } finally {
+    if (cancelSignal && typeof cancelSignal.removeEventListener === 'function') {
+      cancelSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+  if (cancelSignal && cancelSignal.aborted) {
+    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
+  }
   if (firstError) {
     throw firstError;
   }

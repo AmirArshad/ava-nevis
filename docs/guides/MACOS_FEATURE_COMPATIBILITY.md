@@ -18,11 +18,11 @@ This document tracks the current state of major user-facing features on macOS.
 | Microphone capture | Implemented | Uses `sounddevice` on macOS. |
 | Audio visualizer | Implemented | Recorder emits structured `levels` messages consumed by the renderer. |
 | Stop-and-save workflow | Implemented | Main-process stop flow is guarded against duplicate stop races; durable `{stem}.capture/` spools support interrupted-capture recovery. |
-| Recording history & local import | Implemented | Shared metadata, scan/import, local WAV/MP3/Opus import, transcript loading, delete flow, and `.md`/`.txt`/`.srt`/`.vtt` exports. |
+| Recording history & local import | Implemented | Shared metadata, scan/import, local WAV/MP3/Opus import, transcript loading, delete flow, and `.md`/`.txt`/`.srt`/`.vtt`/`.json` exports plus streaming ZIP64 storage export. |
 | Transcript loading | Implemented | History detail panel renders immediately and loads transcript asynchronously. |
 | History search & local Chat | Implemented | Local SQLite FTS5 full-text search (no AI add-ons needed), plus streaming grounded Chat with clickable timestamp citations (`llama-server` with `llama-cli` fallback). |
 | Tags & speaker naming | Implemented | 11 canonical recording tags with dedicated summary templates and non-destructive inline speaker naming with timestamped voice previews. |
-| Optional AI add-ons | Implemented | Speakrs 0.8.1 (CoreML) speaker identification; Summaries & Chat (`llama.cpp` Metal with Qwen3.5 9B/4B and Gemma 4 E4B/12B; Inkling 2 Mini gated) with single-slot memory release. |
+| Optional AI add-ons | Implemented | Speakrs 0.8.1 (CoreML) speaker identification; Summaries & Chat (`llama.cpp` `b13023` Metal with Bonsai 2/2.5, Qwen3.5 4B/9B, Qwen3.8, Gemma 4 E4B/12B/26B-A4B, Ministral 3, and Inkling 2 Mini) with single-slot memory release. |
 | Updates | Implemented | `electron-updater` (Squirrel.Mac `.zip` in-app updates) activates on Developer ID signed builds; ad-hoc builds use manual `.dmg` download from GitHub Releases. |
 | ffmpeg/Opus output | Implemented | ffmpeg is bundled in packaged builds and used for Opus compression with WAV fallback. |
 | GPU acceleration | Implemented | Parakeet v3 uses the bundled MLX/Metal runtime on Apple Silicon. Download the model explicitly in Settings → Transcription. |

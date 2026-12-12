@@ -127,8 +127,8 @@ test('buildDirectGpuSettingsGuidance returns per-platform wording and allowliste
 
   assert.equal(cases[0].statusLabel, 'Apple Silicon (Built-in)');
   assert.match(cases[0].description, /Metal.*MLX.*CoreML/i);
-  assert.equal(cases[1].statusLabel, 'CPU Only');
-  assert.match(cases[1].guidanceBody, /Apple Silicon is required/i);
+  assert.equal(cases[1].statusLabel, 'Apple Silicon Required');
+  assert.match(cases[1].guidanceBody, /Apple Silicon.*required/i);
 
   assert.equal(cases[2].statusLabel, 'CPU Only');
   assert.ok(cases[2].links.length > 0);

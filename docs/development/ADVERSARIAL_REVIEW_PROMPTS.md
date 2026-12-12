@@ -49,7 +49,7 @@ Rules for this session:
 
 ## 1. Quit / lifecycle races
 
-**Why:** Silent data loss, orphaned sidecars, mid-pip CUDA trees, skipped drains. CI barely covers this.
+**Why:** Silent data loss, orphaned sidecars, partial Parakeet/CUDA 13 setup generations, skipped drains. CI barely covers this.
 
 ```text
 Theme: Quit / app lifecycle races (recording quit, AI drain, GPU install, summary metadata).
@@ -70,7 +70,7 @@ Allowed paths only:
 Starting lenses (not exclusive):
 - Double-quit / re-entrancy on AI-only vs recording quit paths
 - Quit during recording while History transcription/summary is in flight
-- Quit mid install-gpu / repair; 90s drain vs force-kill
+- Quit mid Parakeet CUDA 13 setup / repair or Summaries & Chat setup; 90s drain vs force-kill
 - Summary metadata phase: sidecars on disk, meetings.json never updated
 - Sticky or one-shot quit flags; tray close vs before-quit interaction
 - Performance: quit path blocking the UI for too long; drain that never settles
@@ -118,7 +118,7 @@ Also report any other high-impact bugs in these paths.
 **Why:** OOM, hung UI, starved downloads, overlapping GPU work.
 
 ```text
-Theme: AI compute queue, wall-clock timeouts, download-model idle wait, GPU lock vs compute.
+Theme: AI compute queue, wall-clock timeouts, setup-transcription-engine idle wait, GPU lock vs compute.
 
 Allowed paths only:
 - src/main/ai-compute-queue.js
@@ -136,7 +136,7 @@ Allowed paths only:
 - tests/js/main-process-helpers.test.js (timeout helpers only)
 
 Starting lenses (not exclusive):
-- download-model off-queue but idle-wait: timeout, progress, cancel gaps, starvation
+- setup-transcription-engine off-queue but idle-wait: timeout, progress, cancel gaps, starvation
 - Validation overlapping transcription; addon queue vs compute queue
 - Hung child + runWallClockComputeAction settlement before queue release
 - Guided transcription + diarization HF cache env separation under load
@@ -158,7 +158,7 @@ Theme: HF token handling, redaction, archive path safety, meeting AI sidecar jai
 Allowed paths only:
 - src/ai-addon-token-store.js
 - src/ai-addon-state.js (normalize / catalog token metadata only as relevant)
-- src/main/ai-addon-ipc.js (validateDiarizationRuntime stdin / env clearing)
+- src/main/ai-addon-ipc.js (validateDiarizationRuntime / HF_TOKEN env clearing)
 - src/ai-addon/progress-events.js
 - src/ai-addon/download-helpers.js
 - src/ai-addon/archive-install.js
@@ -167,8 +167,7 @@ Allowed paths only:
 - src/ai-addon-tar-extractor-worker.js
 - src/main-process/ai-progress-helpers.js
 - src/ai-progress-sanitizer.js (if present)
-- backend/diarization/diarization_pipeline.py (token stdin / env fallback)
-- backend/diarization/speakrs_runner.py (must stay token-free)
+- backend/diarization/speakrs_runner.py (must stay token-free; clears HF_TOKEN env vars)
 - src/ai-addon/speakrs-cli-integrity.js
 - src/ai-addon/speakrs-pack-spec.js
 - backend/meetings/paths.py
@@ -178,9 +177,9 @@ Allowed paths only:
 - tests/python/test_meeting_manager.py / diarization token tests as needed
 
 Starting lenses (not exclusive):
-- Token in child env, logs, progress, manifests, meeting metadata
-- Speakrs setup/runtime inspecting, decrypting, or logging the Hugging Face token
-- stdin EPIPE / empty token fail-closed
+- Legacy token cleanup (`ai-addon-token-store.js`) or ambient `HF_TOKEN` leaking into child env, logs, progress, manifests, or meeting metadata
+- Speakrs setup/runtime inspecting, decrypting, or logging any Hugging Face token (must remain 100% token-free)
+- Parakeet GPU setup / repair failing closed on missing or invalid pinned artifacts without corrupting an active generation
 - Zip/tar traversal, symlinks, Windows reserved names
 - Host allowlist gaps or over-broad redirects; CDN rotation breakage
 - Sidecar path escape / symlink TOCTOU
@@ -216,7 +215,7 @@ Starting lenses (not exclusive):
 - Packaged app resolving PATH helper instead of bundled binary
 - Failed explicit Parakeet GPU request stays failed. Check the separate CPU adapter and the driver-only Speakrs gate independently.
 - Dev PYTHONPATH vs packaged python313._pth / backend layout
-- Wrong ffmpeg / site-packages after GPU install/repair
+- Wrong ffmpeg / site-packages or cross-major CUDA DLL loading after Parakeet GPU setup/repair
 - Performance: cold start probes, redundant device/GPU checks at launch
 - Silent fallback that looks like success but is CPU-only forever
 

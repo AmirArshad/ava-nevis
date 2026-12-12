@@ -79,26 +79,19 @@ jobs:
           exit 0
         fi
 
-        changed_files="$(git diff --name-only "$base_sha" HEAD)"
-        if [[ -z "$changed_files" ]]; then
-          echo "docs_only=false" >> "$GITHUB_OUTPUT"
-          echo "macos_packaging=true" >> "$GITHUB_OUTPUT"
-          echo "windows_packaging=true" >> "$GITHUB_OUTPUT"
-          echo "linux_packaging=true" >> "$GITHUB_OUTPUT"
-          exit 0
-        fi
-
-        shared_pkg_re='^(build/|native/|legal/|package\.json$|package-lock\.json$|\.github/workflows/|THIRD_PARTY_NOTICES\.md$|LICENSE\.txt$|scripts/(verify-parakeet-base-runtime|verify-speakrs-packaging|run-speakrs-cpu-smoke|clean-dist|stage-release-legal-assets|stage-test-ffmpeg)|src/ai-addon/speakrs-(pack-spec\.js|model-files\.json|cli-integrity\.js)$|src/ai-addon/download-helpers\.js$|src/ai-addon-archive-helpers\.js$|src/main/parakeet-runtime\.js$|src/main/transcription-engine-catalog\.js$)'
+        shared_pkg_re='^(build/|native/|legal/|package\.json$|package-lock\.json$|\.github/workflows/|THIRD_PARTY_NOTICES\.md$|LICENSE\.txt$|tests/fixtures/speakrs-two-speaker-16k\.wav$|src/renderer/index\.html$|scripts/(verify-parakeet-base-runtime|verify-speakrs-packaging|run-speakrs-cpu-smoke|clean-dist|stage-release-legal-assets)|src/ai-addon/speakrs-(pack-spec\.js|model-files\.json|cli-integrity\.js)$|src/ai-addon/download-helpers\.js$|src/ai-addon/progress-events\.js$|src/ai-addon-archive-helpers\.js$|src/ai-addon-state\.js$|src/main/parakeet-runtime\.js$|src/main/transcription-engine-catalog\.js$|src/main/distribution-mode\.js$|src/main-process/(posix-file-mode|path-safety-helpers|python-abi-helpers|linux-cuda-runtime-catalog)\.js$)'
         mac_pkg_re='^(swift/|requirements-macos.*\.txt$|scripts/(verify-macos-|check-mac-|notarize-macos-))'
-        win_pkg_re='^(requirements-windows.*\.txt$|scripts/(verify-windows-|check-win-|build-msix|verify-msix-packaging|qualify-windows-onnx))'
+        win_pkg_re='^(requirements-windows.*\.txt$|scripts/(verify-windows-|check-win-|build-msix|verify-msix-packaging|qualify-windows-onnx)|src/main-process/(store-llama-cuda|system-cuda-detector)\.js$)'
         linux_pkg_re='^(requirements-linux.*\.txt$|scripts/(verify-linux-packaging|qualify-onnx-vad))'
 
+        saw_file=false
         docs_only=true
         macos_packaging=false
         windows_packaging=false
         linux_packaging=false
-        while IFS= read -r file; do
+        while IFS= read -r -d '' file; do
           [[ -z "$file" ]] && continue
+          saw_file=true
           if [[ "$file" == "docs/development/LOCAL_AI_MODEL_CATALOG.md" ]] || [[ ! "$file" =~ ^(docs/.*\.md|README\.md|todo\.md|\.github/markdown-link-config\.json)$ ]]; then
             docs_only=false
           fi
@@ -116,7 +109,15 @@ jobs:
           if [[ "$file" =~ $linux_pkg_re ]]; then
             linux_packaging=true
           fi
-        done <<< "$changed_files"
+        done < <(git -c core.quotepath=false diff -z --name-only "$base_sha" HEAD)
+
+        if [[ "$saw_file" != "true" ]]; then
+          echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          echo "macos_packaging=true" >> "$GITHUB_OUTPUT"
+          echo "windows_packaging=true" >> "$GITHUB_OUTPUT"
+          echo "linux_packaging=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
 
         echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
         echo "macos_packaging=$macos_packaging" >> "$GITHUB_OUTPUT"
@@ -586,6 +587,10 @@ jobs:
     - name: Verify Windows packaged Python trims
       if: needs.changes.outputs.windows_packaging == 'true'
       run: node scripts/verify-windows-python-trim.js
+
+    - name: Verify bundled Windows Parakeet base runtime
+      if: needs.changes.outputs.windows_packaging == 'true'
+      run: node scripts/verify-parakeet-base-runtime.js --platform win32 --arch x64 --resources dist/win-unpacked/resources
 
     - name: Verify Windows NSIS install and uninstall
       if: needs.changes.outputs.windows_packaging == 'true' && github.event_name == 'workflow_dispatch' && inputs.qualify_installers

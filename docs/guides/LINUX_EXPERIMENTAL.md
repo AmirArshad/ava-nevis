@@ -26,7 +26,7 @@ Friend hardware evidence uses [tests/manual/linux-experimental-beta-checklist.md
 | Fedora Silverblue/Kinoite and other Atomic desktops | **Out** | None | Not the Workstation beta target. |
 | Linux ARM64, Flatpak, Snap, RPM, AUR publishing | **Out** | None | Unchanged scope. |
 
-In-app updates follow the same family rules: a running AppImage uses `electron-updater` differential in-app updates (`latest-linux.yml` + `*.blockmap`) with recording- and AI-safe restart gates; Debian-family `.deb` and Arch-family `pacman` installs use `manual-package` mode with copyable `apt` / `pacman` upgrade commands rather than self-updating system-managed packages; Fedora, SteamOS, and unknown Linux prefer AppImage. Filenames must still start with `AvaNevis-Setup-`.
+In-app updates follow the same family rules: a running AppImage uses `electron-updater` in-app updates (`latest-linux.yml`) with recording- and AI-safe restart gates; Debian-family `.deb` and Arch-family `pacman` installs use `manual-package` mode with copyable `apt` / `pacman` upgrade commands rather than self-updating system-managed packages; Fedora, SteamOS, and unknown Linux prefer AppImage. Filenames must still start with `AvaNevis-Setup-`.
 
 ## Desktop environments
 
@@ -46,7 +46,7 @@ Capture is Pulse/PipeWire, not compositor-specific. Desktop differences are secr
 
 ## Install
 
-Release assets are `AvaNevis-Setup-<version>.AppImage`, `AvaNevis-Setup-<version>.pkg.tar.zst`, and `AvaNevis-Setup-<version>.deb` (plus `latest-linux.yml` and `*.blockmap`). Linux packages bundle Python 3.13, ffmpeg, backend, and staged `speakrs-cli`. The installer also includes the Parakeet CPU runtime. Parakeet model/VAD weights, the optional Parakeet GPU runtime, Speakrs model files and Summaries & Chat artifacts are explicit setup downloads.
+Release assets are `AvaNevis-Setup-<version>.AppImage`, `AvaNevis-Setup-<version>.pkg.tar.zst`, and `AvaNevis-Setup-<version>.deb` (plus `latest-linux.yml`). Linux packages bundle Python 3.13, ffmpeg, backend, and staged `speakrs-cli`. The installer also includes the Parakeet CPU runtime. Parakeet model/VAD weights, the optional Parakeet GPU runtime, Speakrs model files and Summaries & Chat artifacts are explicit setup downloads.
 
 ### AppImage
 

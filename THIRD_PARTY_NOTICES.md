@@ -20,7 +20,7 @@ These components are included when you build installers via
 | [Electron](https://www.electronjs.org/) | Desktop shell | MIT | |
 | [electron-updater](https://www.electron.build/auto-update) (`6.8.12`) | Differential in-app update checks and downloads | MIT | Bundled inside `app.asar` |
 | [adm-zip](https://github.com/cthackers/adm-zip) (`0.6.1`) | Safe ZIP archive inspection and extraction | MIT | Bundled inside `app.asar` |
-| [marked](https://marked.js.org/) (`18.4.0`) | Offline Markdown parsing for Chat responses and release notes | MIT | Bundled inside `app.asar` |
+| [marked](https://marked.js.org/) (`18.4.1`) | Offline Markdown parsing for Chat responses and release notes | MIT | Bundled inside `app.asar` |
 | [DOMPurify](https://github.com/cure53/DOMPurify) (`3.5.1`) | HTML sanitization for rendered Markdown | Apache-2.0 (or MPL-2.0) | Bundled inside `app.asar` |
 | [Python](https://www.python.org/) | Embedded / standalone runtime in installer | PSF License | See python.org license page |
 | [ffmpeg](https://ffmpeg.org/) | Opus compression after recording | **GPLv3** (typical third-party builds) | See [legal/ffmpeg-SOURCE-OFFER.txt](legal/ffmpeg-SOURCE-OFFER.txt) and [legal/FFMPEG-COMPLIANCE.json](legal/FFMPEG-COMPLIANCE.json). Windows: gyan.dev essentials build. macOS: shaka-project/static-ffmpeg-binaries arm64 static build. Linux (when packaged): shaka-project `ffmpeg-linux-x64` static build. Windows builds may include `legal/ffmpeg-upstream-*` copied from the gyan.dev archive. |
@@ -32,14 +32,16 @@ These components are included when you build installers via
 
 | Package | License (typical) |
 |---------|-------------------|
-| mlx (macOS Parakeet runtime) | MIT |
-| numpy, scipy, soxr | BSD |
+| onnxruntime (`1.32.0`, Windows/Linux base Python & VAD) | MIT |
+| onnx-asr (`0.12.0`, Windows/Linux bundled Parakeet CPU base runtime) | MIT |
+| parakeet-mlx (`0.8.0`), mlx (macOS bundled Parakeet runtime) | Apache-2.0 / MIT |
+| numpy, soxr, scipy (macOS Parakeet runtime), scikit-learn / numba / llvmlite (macOS Parakeet runtime) | BSD |
 | pulsectl, SoundCard | MIT / BSD-3-Clause |
 | pyaudiowpatch, sounddevice | MIT |
-| huggingface-hub, hf-xet, httpx | Apache-2.0 |
+| huggingface-hub, hf-xet, httpx2, httpcore2 | Apache-2.0 / BSD |
 | pyobjc-* (macOS) | MIT |
 
-Full pinned versions: `requirements-windows-build.txt`, `requirements-macos-build.txt`, `requirements-linux-build.txt`. A generated table of direct pins lives in [legal/PYTHON-BUNDLED-PACKAGES.md](legal/PYTHON-BUNDLED-PACKAGES.md) (refresh with `npm run legal:sbom`).
+Full pinned versions: `requirements-windows-build.txt`, `requirements-macos-build.txt`, `requirements-linux-build.txt`, and bundled Parakeet base runtime locks (`build/parakeet/{windows-cpu,linux-cpu,macos-metal}.lock.json`). A generated table of bundled pins lives in [legal/PYTHON-BUNDLED-PACKAGES.md](legal/PYTHON-BUNDLED-PACKAGES.md) (refresh with `npm run legal:sbom`).
 
 ---
 

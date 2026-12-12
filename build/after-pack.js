@@ -21,9 +21,18 @@ const { findWindowsPythonTrimViolations } = require('./windows-python-trim');
  * @param {import('app-builder-lib').AfterPackContext} context
  */
 async function afterPack(context) {
-  const { electronPlatformName, appOutDir, packager } = context;
-  const resourcesPath = packager.getResourcesDir(appOutDir);
-  assertPackagedParakeetRenderer(resourcesPath);
+  const electronPlatformName = context && context.electronPlatformName;
+  const appOutDir = context && context.appOutDir;
+  if (!appOutDir || typeof appOutDir !== 'string') {
+    throw new Error('afterPack: missing appOutDir in electron-builder context');
+  }
+  const packager = context && context.packager;
+  const resourcesPath = packager && typeof packager.getResourcesDir === 'function'
+    ? packager.getResourcesDir(appOutDir)
+    : path.join(appOutDir, 'resources');
+  assertPackagedParakeetRenderer(resourcesPath, {
+    checkRetiredArtifacts: !(context && context.deferRetiredWhisperArtifactCheck),
+  });
   if (electronPlatformName !== 'win32') {
     return null;
   }

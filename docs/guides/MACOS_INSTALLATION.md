@@ -9,7 +9,7 @@ The current release does not support macOS 14. The earlier v2.10.3 installer was
 
 1. Download the `AvaNevis-Setup-<version>.dmg` from [GitHub Releases](https://github.com/AmirArshad/ava-nevis/releases).
 2. Open the DMG and drag AvaNevis to Applications.
-3. Open AvaNevis from Applications. The app is ad-hoc signed and has no Apple notarization. If macOS blocks it because it cannot verify the developer, open **System Settings → Privacy & Security** after trying to launch the app and choose **Open Anyway**. [Apple’s instructions](https://support.apple.com/en-us/102445)
+3. Open AvaNevis from Applications. Official Developer ID–notarized releases (`v0.5.0` and later) pass macOS Gatekeeper directly after the standard first-launch confirmation. For earlier ad-hoc signed releases (`v0.4.1` and older) or local unsigned builds, if macOS blocks the app because it cannot verify the developer, open **System Settings → Privacy & Security** after trying to launch the app and choose **Open Anyway**. [Apple’s instructions](https://support.apple.com/en-us/102445)
 
 ## 🔐 Required Permissions
 
@@ -79,9 +79,7 @@ See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) or [open an issue on GitHub](https:
 - CoreAudio system-audio capture is available on this supported baseline; the helper retains its separate compatibility checks.
 - **Architecture:**
   - ✅ Apple Silicon (M1 or newer) — packaged target
-  - ❌ Intel Mac (x64) - packaged releases are not supported
-
-If you are building from source for development only, the repo still contains an Intel Mac CPU fallback path.
+  - ❌ Intel Mac (x64) — not supported (Parakeet v3 MLX and Speakrs CoreML require Apple Silicon `arm64`)
 
 ---
 
@@ -106,4 +104,4 @@ Once installed and opened successfully:
 
 ---
 
-**Last Updated:** November 2026
+**Last Updated:** December 2026

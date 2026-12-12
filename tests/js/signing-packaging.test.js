@@ -94,6 +94,33 @@ test('afterPack rejects an archive with Whisper first-time setup on every platfo
   for (const platform of ['darwin', 'linux']) {
     assert.equal(await afterPack(packContext(platform, tempDir, currentResources)), null);
   }
+
+  // Rebuilding app.asar at the same path must not serve stale cached ASAR headers.
+  await packRenderer(tempDir, currentResources, '<div id="whisper-engine-card">stale</div>');
+  await assert.rejects(
+    () => afterPack(packContext('darwin', tempDir, currentResources)),
+    /Parakeet-only setup UI/,
+  );
+
+  // Retired Whisper site-packages and backend files fail closed across platforms.
+  await packRenderer(tempDir, currentResources, renderer);
+  const retiredPkg = path.join(currentResources, 'python', 'lib', 'python3.13', 'site-packages', 'faster_whisper');
+  fs.mkdirSync(retiredPkg, { recursive: true });
+  await assert.rejects(
+    () => afterPack(packContext('linux', tempDir, currentResources)),
+    /retired Whisper package: faster_whisper/,
+  );
+  fs.rmSync(retiredPkg, { recursive: true, force: true });
+
+  const retiredBackend = path.join(currentResources, 'backend', 'transcription', 'faster_whisper_transcriber.py');
+  fs.mkdirSync(path.dirname(retiredBackend), { recursive: true });
+  fs.writeFileSync(retiredBackend, '# retired\n');
+  await assert.rejects(
+    () => afterPack(packContext('darwin', tempDir, currentResources)),
+    /retired Whisper backend file/,
+  );
+  fs.rmSync(retiredBackend);
+  assert.equal(await afterPack(packContext('darwin', tempDir, currentResources)), null);
 });
 
 test('afterPack refreshes win32 Speakrs integrity after Authenticode changes binary bytes and enforces Windows Python trims', async () => {

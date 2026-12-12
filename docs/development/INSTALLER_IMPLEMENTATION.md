@@ -179,7 +179,7 @@ The main process launches `transcription.parakeet_transcriber` with `python -m`.
 
 - Windows: `AvaNevis-Setup-<version>.exe` (plus `latest.yml` and `*.blockmap`)
 - macOS: `AvaNevis-Setup-<version>.dmg` and `AvaNevis-Setup-<version>.zip` (plus `latest-mac.yml` and `*.blockmap`)
-- Linux: `AvaNevis-Setup-<version>.AppImage` (plus `latest-linux.yml` and `*.blockmap`), `AvaNevis-Setup-<version>.pkg.tar.zst`, and experimental `AvaNevis-Setup-<version>.deb`
+- Linux: `AvaNevis-Setup-<version>.AppImage` (plus `latest-linux.yml`), `AvaNevis-Setup-<version>.pkg.tar.zst`, and experimental `AvaNevis-Setup-<version>.deb`
 
 `src/main/updater-service.js` runs `electron-updater` differential in-app updates on packaged Windows NSIS, Linux AppImage, and Developer ID-signed macOS builds. `src/updater.js` `findInstallerAsset` requires the `AvaNevis-Setup-` token on every platform and powers `manual-package` mode for Linux `pacman`/`.deb` installs (providing copyable `pacman` / `apt` commands rather than self-updating system-managed packages) and ad-hoc macOS builds (`.dmg` download). Source `.tar.gz` and unprefixed names never match.
 
@@ -187,9 +187,9 @@ The main process launches `transcription.parakeet_transcriber` with `python -m`.
 
 The current CI workflow validates packaging more directly than before:
 
-- Windows frontend/build smoke job runs `npm run build:dir` and Speakrs CLI tests/smoke
-- macOS backend job builds the Swift helper, runs Speakrs CLI tests/smoke, runs `npm run build:mac:dir`, and verifies helper, Python, ffmpeg, and DMG payload
-- Ubuntu packaging job (`test-packaging-linux` on `ubuntu-latest`) runs `npm ci`, `npm run test:all`, `prepare-build`, electron-builder `dir` + AppImage + pacman + deb, and `scripts/verify-linux-packaging.js`
+- Windows frontend/build smoke job (`test-frontend`) runs `npm run test:js`, and on packaging pushes runs `npm run build:dir`, Speakrs CLI tests/smoke, Windows Python trim verification, and `verify-parakeet-base-runtime.js` (plus NSIS install/uninstall when `qualify_installers=true`)
+- macOS packaging job (`package-macos`, path-gated to macOS/shared packaging changes or `workflow_dispatch`) builds the Swift helper, runs Speakrs CLI tests/smoke, runs `npm run build:mac:dir` (or `npm run build:mac` when `qualify_installers=true`), and verifies helper, `speakrs-cli`, Python unchecked-hash bytecode, `runtimes/parakeet-base`, ffmpeg, and DMG payload
+- Ubuntu packaging job (`test-packaging-linux` on `ubuntu-24.04`) runs `npm ci`, `npm run test:all`, and on packaging pushes runs `prepare-build`, electron-builder `dir` + AppImage + pacman + deb, and `scripts/verify-linux-packaging.js`
 - GitHub Release workflow builds Windows, macOS (`dmg` + `zip`), Linux AppImage, Linux pacman, and experimental Linux `.deb` artifacts plus `latest*.yml`, `*.blockmap`, and staged legal/FFmpeg source assets
 
 This is still not a substitute for hardware recording tests, but it catches many packaging regressions before release tags.

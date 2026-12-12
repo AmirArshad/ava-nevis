@@ -123,6 +123,10 @@ class FakePulse:
         self.raise_on_list = False
         self.list_calls = 0
 
+    def get_list_calls(self):
+        with self._lock:
+            return self.list_calls
+
     def source_list(self):
         with self._lock:
             self.list_calls += 1
@@ -805,8 +809,8 @@ def test_pulse_probe_exception_does_not_treat_monitor_as_vanished(tmp_path, monk
     assert recorder.start_recording() is True
     assert _wait_until(lambda: recorder._desktop_spool_accepted_any)
     pulse.raise_on_list = True
-    calls_before = pulse.list_calls
-    assert _wait_until(lambda: pulse.list_calls >= calls_before + 3, timeout=3.0)
+    calls_before = pulse.get_list_calls()
+    assert _wait_until(lambda: pulse.get_list_calls() >= calls_before + 3, timeout=3.0)
     assert recorder._desktop_runtime_failure is None
     assert recorder.is_recording() is True
     recorder.stop_recording()
@@ -965,23 +969,32 @@ def test_monitor_watchdog_reuses_one_pulse_client(tmp_path, monkeypatch):
     _patch_finalize_success(monkeypatch)
     soundcard = FakeSoundCard()
     pulse = FakePulse([MIC_NAME, MONITOR_NAME])
-    factory_calls = []
-    recorder = _make_recorder(
-        tmp_path, soundcard=soundcard, pulse=pulse, factory_calls=factory_calls
+    factory_threads = []
+    main_thread = threading.current_thread()
+
+    def tracking_factory():
+        factory_threads.append(threading.current_thread())
+        return pulse
+
+    recorder = LinuxAudioRecorder(
+        mic_device_id=MIC_ID,
+        desktop_device_id=MONITOR_ID,
+        output_path=str(tmp_path / "recording.wav"),
+        preroll_seconds=0,
+        soundcard_module=soundcard,
+        pulse_factory=tracking_factory,
     )
 
     assert recorder.start_recording() is True
     assert _wait_until(lambda: recorder._desktop_spool_accepted_any)
     assert _wait_until(lambda: recorder._watch_pulse is not None, timeout=3.0)
-    calls_after_first_watch = len(factory_calls)
-    list_calls_before = pulse.list_calls
-    assert _wait_until(lambda: pulse.list_calls >= list_calls_before + 3, timeout=3.0)
-    calls_after_polls = len(factory_calls)
+    list_calls_before = pulse.get_list_calls()
+    assert _wait_until(lambda: pulse.get_list_calls() >= list_calls_before + 3, timeout=3.0)
     recorder.stop_recording()
 
-    assert calls_after_first_watch >= 1
-    assert calls_after_polls == calls_after_first_watch, (
-        f"watchdog opened {calls_after_polls - calls_after_first_watch} extra Pulse clients across polls"
+    watch_calls = sum(1 for thread in factory_threads if thread is not main_thread)
+    assert watch_calls == 1, (
+        f"expected watchdog to open exactly 1 Pulse client across polls, got {watch_calls}"
     )
     assert recorder._watch_pulse is None
 
@@ -1025,6 +1038,10 @@ class InstrumentedPulse(FakePulse):
         self.closed = False
         self.overlapped = False
         self.close_calls = 0
+
+    def get_list_calls(self):
+        with self._lock:
+            return self.list_calls
 
     def source_list(self):
         armed = self.wedge_armed is None or self.wedge_armed.is_set()

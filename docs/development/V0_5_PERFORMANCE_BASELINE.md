@@ -12,7 +12,7 @@ From this checkout, run `npm ci` and build the unpacked app for your platform. T
 node scripts/benchmarks/v0_5_performance_baseline.js --output-dir <directory-outside-the-repo> --suite all
 ```
 
-Use `--modes cpu` or `--modes cuda` on Windows and Linux, or `--modes mps` on Apple Silicon. The E2E suite downloads Parakeet v3 artifacts into disposable profiles before timing. The command and measurements in §1 below document the original baseline at its recorded revision.
+Use `--modes cpu` or `--modes cuda` on Windows and Linux, or `--modes mps` on Apple Silicon. The E2E suite downloads Parakeet v3 artifacts into disposable profiles before timing. **Host prerequisites:** on macOS, ensure microphone permission is granted to the desktop session (otherwise empty-input device discovery can open a modal `confirm()` dialog during startup); on Windows Store (MSIX) builds with `--modes cuda`, ensure a verified system CUDA 13 Toolkit and cuDNN 9 for CUDA 13 are installed (`CUDA_PATH`/`CUDNN_PATH` are forwarded to the isolated profile). The command and measurements in §1 below document the original baseline at its recorded revision.
 
 ## 1. Measurement Protocol & Reproducible Command
 

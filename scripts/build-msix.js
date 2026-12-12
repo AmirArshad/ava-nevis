@@ -32,6 +32,7 @@ const {
 const {
   verifyBundledParakeetRuntimeDir,
 } = require('../src/main/parakeet-runtime');
+const { assertNoRetiredWhisperArtifacts } = require('../build/check-packaged-transcription');
 const {
   isValidCapabilityName,
 } = require('app-builder-lib/out/targets/AppxCapabilities');
@@ -1135,7 +1136,9 @@ function createMsixAfterPackHook({
   repoRoot = REPO_ROOT,
 } = {}) {
   return async function msixAfterPack(context) {
-    const manifestPath = await baseAfterPack(context);
+    const manifestPath = await baseAfterPack(
+      context ? { ...context, deferRetiredWhisperArtifactCheck: true } : context,
+    );
     if (!context || context.electronPlatformName !== 'win32') {
       return manifestPath;
     }
@@ -1177,6 +1180,7 @@ function createMsixAfterPackHook({
       fsModule,
       ignoreRelativePaths: new Set(MSIX_ALLOWED_FIRST_PARTY_PATHS),
     });
+    assertNoRetiredWhisperArtifacts(resourcesPath);
     verifyAllowedFirstPartyFiles(context.appOutDir, { fsModule, repoRoot });
     verifyStagedLlamaCppRuntimeDir(path.join(resourcesPath, 'runtimes', 'llama-cpp'), { fsModule });
     verifyStagedParakeetRuntimeDir(path.join(resourcesPath, 'runtimes', 'parakeet'), 'cp313', fsModule);

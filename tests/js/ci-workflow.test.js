@@ -129,6 +129,17 @@ test('docs-only and per-OS packaging path filters skip heavy builds safely while
   assert.match(filterStep.run, /requirements-linux/);
   assert.match(filterStep.run, /PUSH_FORCED/);
   assert.match(filterStep.run, /git cat-file -e/);
+  assert.match(filterStep.run, /core\.quotepath=false diff -z/);
+  assert.doesNotMatch(filterStep.run, /stage-test-ffmpeg/);
+
+  assert.equal(
+    getStep(ci.jobs['test-frontend'], 'Verify bundled Windows Parakeet base runtime').if,
+    "needs.changes.outputs.windows_packaging == 'true'",
+  );
+  assert.equal(
+    getStep(ci.jobs['test-frontend'], 'Verify bundled Windows Parakeet base runtime').run,
+    'node scripts/verify-parakeet-base-runtime.js --platform win32 --arch x64 --resources dist/win-unpacked/resources',
+  );
 
   for (const jobName of DOCS_FILTERED_JOBS) {
     const job = ci.jobs[jobName];
@@ -442,6 +453,132 @@ test('release keeps the installer and updater inventory, verified legal assets, 
     'release-legal/legal/THIRD_PARTY_NOTICES.md',
     'release-legal/avanevis-legal-${{ steps.collect_assets.outputs.version }}.zip',
   ]);
+  assert.equal(getStep(publish, 'Create or update GitHub Release').with.draft, true);
+  assert.equal(release.env.ORT_DISABLE_TELEMETRY, '1');
+  const winParakeetStep = getStep(build, 'Verify bundled Windows Parakeet base runtime');
+  assert.equal(winParakeetStep.if, "matrix.os == 'Windows'");
+  assert.equal(
+    winParakeetStep.run,
+    'node scripts/verify-parakeet-base-runtime.js --platform win32 --arch x64 --resources dist/win-unpacked/resources',
+  );
+  const tagPreflight = getStep(release.jobs['verify-speakrs-release-artifacts'], 'Verify tag version parity and release notes');
+  assert.equal(tagPreflight.if, "startsWith(github.ref, 'refs/tags/')");
+  assert.match(tagPreflight.run, /package-lock\.json/);
+  assert.match(tagPreflight.run, /docs\/releases\/v\$\{tag_version\}\.md/);
+});
+
+test('ci.yml Classify changed files executes accurately on real git diffs and fail-open cases', (t) => {
+  if (process.platform === 'win32') {
+    t.skip('bash git-diff execution test runs on POSIX hosts');
+    return;
+  }
+  const os = require('node:os');
+  const { execFileSync } = require('node:child_process');
+  const filterStep = getStep(ci.jobs.changes, 'Classify changed files');
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-ci-classifier-'));
+  try {
+    const repo = path.join(tempRoot, 'repo');
+    fs.mkdirSync(repo, { recursive: true });
+    const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+    git('init', '-b', 'main');
+    git('config', 'user.email', 'ci-test@example.invalid');
+    git('config', 'user.name', 'CI Test');
+    fs.writeFileSync(path.join(repo, 'README.md'), 'init\n');
+    git('add', '.');
+    git('commit', '-m', 'init');
+    const baseSha = git('rev-parse', 'HEAD');
+
+    const runClassifier = (files, envOverrides = {}) => {
+      git('reset', '--hard', baseSha);
+      git('clean', '-fd');
+      for (const rel of files) {
+        const full = path.join(repo, rel);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, `changed ${rel}\n`);
+      }
+      if (files.length > 0) {
+        git('add', '-A');
+        git('commit', '-m', 'change');
+      }
+      const outFile = path.join(tempRoot, `out-${Math.random()}.txt`);
+      fs.writeFileSync(outFile, '');
+      execFileSync('bash', ['-c', filterStep.run], {
+        cwd: repo,
+        env: {
+          ...process.env,
+          GITHUB_OUTPUT: outFile,
+          EVENT_NAME: 'push',
+          PUSH_BEFORE: baseSha,
+          PUSH_FORCED: 'false',
+          PR_BASE_SHA: '',
+          ...envOverrides,
+        },
+        encoding: 'utf8',
+      });
+      return Object.fromEntries(
+        fs.readFileSync(outFile, 'utf8')
+          .trim()
+          .split(/\r?\n/)
+          .filter(Boolean)
+          .map((line) => line.split('=')),
+      );
+    };
+
+    assert.deepEqual(runClassifier(['README.md', 'docs/guides/TROUBLESHOOTING.md']), {
+      docs_only: 'true',
+      macos_packaging: 'false',
+      windows_packaging: 'false',
+      linux_packaging: 'false',
+    });
+    assert.deepEqual(runClassifier(['docs/development/LOCAL_AI_MODEL_CATALOG.md']), {
+      docs_only: 'false',
+      macos_packaging: 'false',
+      windows_packaging: 'false',
+      linux_packaging: 'false',
+    });
+    // Editing scripts/stage-test-ffmpeg.js MUST keep windows/linux packaging false so CI exercises it!
+    assert.deepEqual(runClassifier(['scripts/stage-test-ffmpeg.js']), {
+      docs_only: 'false',
+      macos_packaging: 'false',
+      windows_packaging: 'false',
+      linux_packaging: 'false',
+    });
+    // Packaging-critical surfaces trigger all 3 OSes.
+    for (const sharedFile of [
+      'tests/fixtures/speakrs-two-speaker-16k.wav',
+      'src/renderer/index.html',
+      'src/main-process/posix-file-mode.js',
+      'src/main/distribution-mode.js',
+      'build/café-helper.js',
+    ]) {
+      assert.deepEqual(runClassifier([sharedFile]), {
+        docs_only: 'false',
+        macos_packaging: 'true',
+        windows_packaging: 'true',
+        linux_packaging: 'true',
+      }, `expected shared packaging for ${sharedFile}`);
+    }
+    // Windows-only Store dependency triggers Windows packaging only.
+    assert.deepEqual(runClassifier(['src/main-process/store-llama-cuda.js']), {
+      docs_only: 'false',
+      macos_packaging: 'false',
+      windows_packaging: 'true',
+      linux_packaging: 'false',
+    });
+    // Fail-open cases: force-push, zero base SHA, empty diff, schedule.
+    const allTrue = {
+      docs_only: 'false',
+      macos_packaging: 'true',
+      windows_packaging: 'true',
+      linux_packaging: 'true',
+    };
+    assert.deepEqual(runClassifier(['README.md'], { PUSH_FORCED: 'true' }), allTrue);
+    assert.deepEqual(runClassifier(['README.md'], { PUSH_BEFORE: '0000000000000000000000000000000000000000' }), allTrue);
+    assert.deepEqual(runClassifier([]), allTrue);
+    assert.deepEqual(runClassifier(['README.md'], { EVENT_NAME: 'schedule' }), allTrue);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
 });
 
 test('fallback direct release notes describe Speakrs-only speaker ID and Summaries & Chat', () => {

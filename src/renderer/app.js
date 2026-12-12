@@ -9680,26 +9680,26 @@ async function checkGPUStatus() {
         statusBadge.textContent = 'Enabled (Metal)';
         statusBadge.classList.add('enabled');
       } else {
-        // Intel Mac - CPU only
+        // Intel Mac — Apple Silicon (arm64) is required on macOS
         gpuLabel1.textContent = 'Chip:';
         gpuValue1.textContent = 'Intel (x64)';
         gpuValue1.className = 'info-value';
 
         gpuLabel2.textContent = 'Acceleration:';
-        gpuValue2.textContent = 'CPU only (no Metal GPU)';
+        gpuValue2.textContent = 'Unsupported on macOS (requires Apple Silicon)';
         gpuValue2.className = 'info-value warning';
 
         gpuLabel3.textContent = 'Framework:';
-        gpuValue3.textContent = 'CPU only (Parakeet v3 needs Apple Silicon)';
+        gpuValue3.textContent = 'Apple Silicon required (Parakeet v3 / MLX / CoreML)';
         gpuValue3.className = 'info-value';
         if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics:';
         if (gpuValue4) {
-          gpuValue4.textContent = 'GPU acceleration requires Apple Silicon on macOS.';
+          gpuValue4.textContent = 'Apple Silicon (arm64) is required on macOS for Parakeet v3 and local AI.';
           gpuValue4.className = 'info-value';
         }
         if (gpuRow4) gpuRow4.style.display = 'flex';
 
-        statusBadge.textContent = 'CPU Fallback';
+        statusBadge.textContent = 'Apple Silicon Required';
         statusBadge.classList.add('disabled');
       }
 

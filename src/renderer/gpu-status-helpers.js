@@ -442,8 +442,8 @@
         };
       }
       return {
-        title: 'CPU-only mode on Intel Mac',
-        message: 'Intel Macs run in CPU-only mode. Apple Silicon is required for Metal, MLX, and CoreML acceleration.',
+        title: 'Apple Silicon required on macOS',
+        message: 'Intel Macs are not supported for Parakeet v3 transcription or local AI features. Apple Silicon (arm64) is required for Metal, MLX, and CoreML acceleration.',
         missingComponent: 'Apple Silicon',
         links: [],
       };

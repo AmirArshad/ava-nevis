@@ -409,6 +409,7 @@ class TrackSpoolTests(unittest.TestCase):
                 stall_timeout_s=60.0,
                 flush_interval_s=1.0,
                 clock=fake_clock,
+                idle_poll_timeout_s=0.005,
             )
             original = coordinator.commit_track
 
@@ -425,12 +426,15 @@ class TrackSpoolTests(unittest.TestCase):
                         break
                     time.sleep(0.01)
                 before = len(commits)
-                # Advance through many Empty polls while idle.
-                for _ in range(25):
+                empty_before = spool._idle_empty_polls
+                # Advance through at least 10 real Empty polls while idle (~2s fake time).
+                deadline = time.monotonic() + 2.0
+                while spool._idle_empty_polls - empty_before < 10 and time.monotonic() < deadline:
                     clock["t"] += 0.08
                     time.sleep(0.005)
+                self.assertGreaterEqual(spool._idle_empty_polls - empty_before, 10)
                 after = len(commits)
-                # At most one interval-due flush while idle (~2s of fake time).
+                # At most one interval-due flush while idle (~2s of fake time), never one per Empty poll.
                 self.assertLessEqual(after - before, 3)
             finally:
                 coordinator.commit_track = original  # type: ignore[method-assign]

@@ -673,3 +673,83 @@ test('Parakeet child env sets ORT telemetry opt-outs and CPU adapter helpers pas
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('hashFileSha256 waits for stream close before rejecting on abort', async () => {
+  const stream = new EventEmitter();
+  stream.closed = false;
+  stream.readableEnded = false;
+  let destroyed = false;
+  stream.destroy = () => {
+    destroyed = true;
+  };
+  const abortController = new AbortController();
+  const promise = hashFileSha256('ignored', { createReadStream: () => stream }, abortController.signal);
+  let settled = false;
+  promise.then(() => { settled = true; }, () => { settled = true; });
+
+  abortController.abort();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(destroyed, true);
+  assert.equal(settled, false, 'must wait for close before rejecting so file handles are released');
+
+  stream.closed = true;
+  stream.emit('close');
+  await assert.rejects(promise, { code: 'AI_ADDON_SETUP_CANCELLED' });
+});
+
+test('verifyRuntimeHashes parallel path verifies small and >4 MiB files, rejects hash mismatch, and honors duck-typed abort', async () => {
+  const crypto = require('node:crypto');
+  const { verifyRuntimeHashes } = require('../../src/main/parakeet-runtime');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-parakeet-parallel-'));
+  try {
+    const smallBuf = Buffer.from('small-parakeet-module\n');
+    const largeBuf = Buffer.alloc(4 * 1024 * 1024 + 131072, 0x5a);
+    const smallPath = path.join(root, 'pkg', 'small.py');
+    const largePath = path.join(root, 'pkg', 'weights.bin');
+    fs.mkdirSync(path.dirname(smallPath), { recursive: true });
+    fs.writeFileSync(smallPath, smallBuf);
+    fs.writeFileSync(largePath, largeBuf);
+
+    const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+    const lock = {
+      wheels: [{
+        extractedFiles: [
+          { path: 'pkg/small.py', sizeBytes: smallBuf.length, sha256: sha256(smallBuf) },
+          { path: 'pkg/weights.bin', sizeBytes: largeBuf.length, sha256: sha256(largeBuf) },
+        ],
+      }],
+    };
+
+    await verifyRuntimeHashes(root, lock, fs);
+
+    // Hash mismatch on one file fails closed with PARAKEET_RUNTIME_INVALID.
+    const badLock = structuredClone(lock);
+    badLock.wheels[0].extractedFiles[0].sha256 = '0'.repeat(64);
+    await assert.rejects(
+      () => verifyRuntimeHashes(root, badLock, fs),
+      { code: 'PARAKEET_RUNTIME_INVALID' },
+    );
+
+    // Duck-typed cancel signal (not instanceof AbortSignal) works cleanly and wins over errors.
+    const listeners = new Set();
+    const duckSignal = {
+      aborted: false,
+      addEventListener(event, fn) {
+        if (event === 'abort') listeners.add(fn);
+      },
+      removeEventListener(event, fn) {
+        if (event === 'abort') listeners.delete(fn);
+      },
+      abort() {
+        this.aborted = true;
+        for (const fn of [...listeners]) fn();
+      },
+    };
+    const pending = verifyRuntimeHashes(root, badLock, fs, duckSignal);
+    duckSignal.abort();
+    await assert.rejects(pending, { code: 'AI_ADDON_SETUP_CANCELLED' });
+    assert.equal(listeners.size, 0, 'abort listener must be cleaned up');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -6,6 +6,7 @@
  * for CI test jobs that skip full app packaging (H-15).
  */
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -14,23 +15,30 @@ const AdmZip = require('adm-zip');
 const { BUILD_DOWNLOADS } = require('../build/download-manifest');
 const { downloadFile } = require('../build/prepare-resources');
 
-async function stageTestFfmpeg(platform = process.platform) {
-  const destDir = path.join(__dirname, '..', 'build', 'resources', 'ffmpeg');
+async function stageTestFfmpeg(
+  platform = process.platform,
+  {
+    destDir = path.join(__dirname, '..', 'build', 'resources', 'ffmpeg'),
+    downloadFileFn = downloadFile,
+  } = {},
+) {
   fs.mkdirSync(destDir, { recursive: true });
 
   if (platform === 'darwin' || platform === 'linux') {
     const download = platform === 'darwin' ? BUILD_DOWNLOADS.ffmpegMac : BUILD_DOWNLOADS.ffmpegLinux;
     const dest = path.join(destDir, 'ffmpeg');
-    await downloadFile(download, dest);
+    await downloadFileFn(download, dest);
     fs.chmodSync(dest, 0o755);
     return dest;
   }
 
   if (platform === 'win32') {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-win-ffmpeg-'));
+    const dest = path.join(destDir, 'ffmpeg.exe');
+    const stagedDest = path.join(destDir, `.ffmpeg-${crypto.randomUUID()}.tmp`);
     try {
       const zipPath = path.join(tmpDir, 'ffmpeg.zip');
-      await downloadFile(BUILD_DOWNLOADS.ffmpegWin, zipPath);
+      await downloadFileFn(BUILD_DOWNLOADS.ffmpegWin, zipPath);
       const zip = new AdmZip(zipPath);
       const entry = zip.getEntries().find(
         (candidate) => !candidate.isDirectory && /(?:^|\/)bin\/ffmpeg\.exe$/i.test(candidate.entryName.replace(/\\/g, '/')),
@@ -38,10 +46,11 @@ async function stageTestFfmpeg(platform = process.platform) {
       if (!entry) {
         throw new Error('bin/ffmpeg.exe not found in ffmpegWin archive');
       }
-      const dest = path.join(destDir, 'ffmpeg.exe');
-      fs.writeFileSync(dest, entry.getData());
+      fs.writeFileSync(stagedDest, entry.getData(), { flag: 'wx' });
+      fs.renameSync(stagedDest, dest);
       return dest;
     } finally {
+      fs.rmSync(stagedDest, { force: true });
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   }

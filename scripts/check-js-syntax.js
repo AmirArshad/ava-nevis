@@ -33,7 +33,7 @@ function collectJsFiles(dir, out = []) {
   return out;
 }
 
-const files = collectJsFiles(SRC_ROOT).sort((a, b) => a.localeCompare(b));
+const files = collectJsFiles(SRC_ROOT).sort();
 
 if (files.length === 0) {
   console.error(`No JavaScript files found under ${SRC_ROOT}`);
@@ -102,7 +102,8 @@ async function main() {
 
   if (failed > 0) {
     console.error(`node --check failed for ${failed} file(s) under src/`);
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
   console.log(`Checked ${files.length} JavaScript file(s) under src/`);

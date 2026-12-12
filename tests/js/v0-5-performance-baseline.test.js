@@ -455,3 +455,130 @@ test('summarizePythonCmdline extracts backend subcommand even when recordings di
     'meeting_manager get',
   );
 });
+
+test('buildIsolatedElectronEnv forwards Windows CUDA/cuDNN vars and isolates profile directories', () => {
+  const { buildIsolatedElectronEnv, resolveNvidiaSmiExecutable } = require('../../scripts/benchmarks/v0_5_performance_baseline');
+  const workspace = {
+    trialHome: 'C:\\bench\\home',
+    tempDir: 'C:\\bench\\tmp',
+    xdgConfig: 'C:\\bench\\xdg-config',
+    xdgCache: 'C:\\bench\\xdg-cache',
+    xdgData: 'C:\\bench\\xdg-data',
+    xdgState: 'C:\\bench\\xdg-state',
+    hfHubDir: 'C:\\bench\\hf\\hub',
+    hfHome: 'C:\\bench\\hf',
+    appData: 'C:\\bench\\appdata',
+    localAppData: 'C:\\bench\\localappdata',
+  };
+  const env = buildIsolatedElectronEnv(workspace, 'C:\\Users\\real', {
+    platform: 'win32',
+    baseEnv: {
+      PATH: 'C:\\Windows\\System32',
+      SystemRoot: 'C:\\Windows',
+      ComSpec: 'C:\\Windows\\System32\\cmd.exe',
+      ProgramData: 'C:\\ProgramData',
+      ProgramFiles: 'C:\\Program Files',
+      CUDA_PATH: 'C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5',
+      CUDA_PATH_V13_5: 'C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5',
+      CUDNN_PATH: 'C:\\Program Files\\NVIDIA\\CUDNN\\v9.10',
+      UNRELATED_SECRET: 'do-not-leak',
+    },
+  });
+  assert.equal(env.USERPROFILE, workspace.trialHome);
+  assert.equal(env.APPDATA, workspace.appData);
+  assert.equal(env.CUDA_PATH, 'C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5');
+  assert.equal(env.CUDA_PATH_V13_5, 'C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5');
+  assert.equal(env.CUDNN_PATH, 'C:\\Program Files\\NVIDIA\\CUDNN\\v9.10');
+  assert.equal(env.ComSpec, 'C:\\Windows\\System32\\cmd.exe');
+  assert.equal(env.ProgramData, 'C:\\ProgramData');
+  assert.equal(env.UNRELATED_SECRET, undefined);
+
+  const nvsmi = resolveNvidiaSmiExecutable('win32', {
+    ProgramFiles: 'C:\\Program Files',
+    SystemRoot: 'C:\\Windows',
+  }, {
+    existsSync: (p) => p === 'C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe',
+  });
+  assert.equal(nvsmi, 'C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe');
+});
+
+test('terminateElectronTree skips PowerShell CIM when Windows models already exited and cleans macOS (python3.13) groups', async () => {
+  const { terminateElectronTree } = require('../../scripts/benchmarks/v0_5_performance_baseline');
+
+  // Windows: child exited cleanly, recorded model already dead -> zero CIM or taskkill calls.
+  const cleanChild = Object.assign(new EventEmitter(), { pid: 100, exitCode: 0, signalCode: null });
+  let cimCalls = 0;
+  let killCalls = [];
+  await terminateElectronTree(
+    cleanChild,
+    { close() {} },
+    new Map([[200, { pid: 200, createdAt: 1000, cmdline: 'python.exe -m transcription.parakeet_bootstrap' }]]),
+    {
+      platform: 'win32',
+      isPidAliveFn: () => false,
+      queryWindowsProcessTableFn: async () => { cimCalls += 1; return '[]'; },
+      taskkillTreeFn: async (pid) => { killCalls.push(pid); },
+    },
+  );
+  assert.equal(cimCalls, 0);
+  assert.deepEqual(killCalls, []);
+
+  // Windows: child emits exit asynchronously right as taskkill fails -> succeeds without throwing.
+  const racingChild = Object.assign(new EventEmitter(), { pid: 101, exitCode: null, signalCode: null });
+  await terminateElectronTree(racingChild, null, new Map(), {
+    platform: 'win32',
+    taskkillTreeFn: async () => {
+      setTimeout(() => {
+        racingChild.exitCode = 0;
+        racingChild.emit('exit', 0, null);
+      }, 10);
+      throw new Error('process vanished');
+    },
+  });
+
+  // macOS: parenthesized "(python3.13)" accounting name still matches and gets SIGKILLed.
+  const macChild = Object.assign(new EventEmitter(), { pid: 300, exitCode: 0, signalCode: null });
+  const killedGroups = [];
+  const aliveGroups = new Set([301]);
+  await terminateElectronTree(
+    macChild,
+    null,
+    new Map([[301, { pid: 301, role: 'python', cmdline: '(python3.13)' }]]),
+    {
+      platform: 'darwin',
+      signalPosixGroupFn: (pid, sig) => {
+        if (sig === 0) return aliveGroups.has(pid);
+        killedGroups.push([pid, sig]);
+        aliveGroups.delete(pid);
+        return true;
+      },
+      readDarwinCommandFn: () => '/app/python3 -m transcription.parakeet_bootstrap',
+    },
+  );
+  assert.deepEqual(killedGroups, [[300, 'SIGKILL'], [301, 'SIGKILL']]);
+});
+
+test('createBenchQueueTracker buffers pre-meetingId events, counts phase transitions once, and surfaces failures', () => {
+  const { createBenchQueueTracker } = require('../../scripts/benchmarks/v0_5_performance_baseline');
+  const tracker = createBenchQueueTracker();
+  tracker.state.t0Perf = 100;
+
+  // Event arrives before finalizeRecordingTranscription resolves with meetingId.
+  tracker.onQueuePayload({ jobs: [{ meetingId: 'm1', status: 'active', phase: 'transcribing' }] }, 150);
+  tracker.onQueuePayload({ jobs: [{ meetingId: 'm1', status: 'active', phase: 'transcribing' }] }, 170);
+  tracker.onQueuePayload({ jobs: [{ meetingId: 'm1', status: 'active', phase: 'persisting' }] }, 250);
+  tracker.onQueuePayload({ jobs: [{ meetingId: 'm1', status: 'ready', phase: 'done' }] }, 300);
+
+  tracker.state.meetingId = 'm1';
+  tracker.applyJob(tracker.state.latestJobsById.get('m1'));
+  assert.equal(tracker.state.firstProgressMs, 50);
+  assert.equal(tracker.state.progressEvents, 2);
+  assert.equal(tracker.state.queueReadyMs, 200);
+  assert.equal(tracker.state.error, null);
+
+  const failTracker = createBenchQueueTracker();
+  failTracker.state.t0Perf = 10;
+  failTracker.state.meetingId = 'm2';
+  failTracker.onQueuePayload({ jobs: [{ meetingId: 'm2', status: 'failed', phase: 'transcribing' }] }, 50);
+  assert.match(failTracker.state.error, /Job ended in failed \(transcribing\)/);
+});

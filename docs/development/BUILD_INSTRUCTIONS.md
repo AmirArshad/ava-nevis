@@ -306,7 +306,7 @@ After `npm run build:mac:dir`:
 npm run verify:mac:packaged
 ```
 
-Checks arm64 ffmpeg, ad-hoc codesign validity, `libopus` encode, bundled MLX imports, absence of bundled `torch`, and prints bundle sizes.
+Checks arm64 ffmpeg, `libopus` encode, `audiocapture-helper` and `speakrs-cli` integrity, bundled `runtimes/parakeet-base` via `verify-parakeet-base-runtime.js`, absence of retired Whisper/`torch` packages, packaged Python unchecked-hash `.pyc` source hashes (with zero bytecode in `backend/`), strict `codesign --verify --deep --strict` (plus `xcrun stapler validate` and `spctl --assess` on Developer ID builds), and prints bundle sizes.
 
 ### macOS & Windows signing identity guards
 

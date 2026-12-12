@@ -92,6 +92,7 @@ class TrackSpool:
         clock: Callable[[], float] = time.monotonic,
         pause_writer: Optional[threading.Event] = None,
         close_join_timeout_s: Optional[float] = None,
+        idle_poll_timeout_s: float = 0.05,
     ) -> None:
         if max_queue_bytes <= 0:
             raise ValueError("max_queue_bytes must be positive")
@@ -101,6 +102,8 @@ class TrackSpool:
             raise ValueError("stall_timeout_s must be positive")
         if flush_interval_s <= 0:
             raise ValueError("flush_interval_s must be positive")
+        if idle_poll_timeout_s <= 0:
+            raise ValueError("idle_poll_timeout_s must be positive")
 
         self._coordinator = manifest_coordinator
         self._session_dir = Path(session_dir)
@@ -113,6 +116,8 @@ class TrackSpool:
         self._segment_bytes = int(segment_bytes)
         self._stall_timeout_s = float(stall_timeout_s)
         self._flush_interval_s = float(flush_interval_s)
+        self._idle_poll_timeout_s = float(idle_poll_timeout_s)
+        self._idle_empty_polls = 0
         self._on_soft_warning = on_soft_warning
         self._clock = clock
         self._close_join_timeout_s = close_join_timeout_s
@@ -323,8 +328,9 @@ class TrackSpool:
                     continue
 
                 try:
-                    item = self._queue.get(timeout=0.05)
+                    item = self._queue.get(timeout=self._idle_poll_timeout_s)
                 except queue.Empty:
+                    self._idle_empty_polls += 1
                     self._flush_and_commit(force=False)
                     continue
 

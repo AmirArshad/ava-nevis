@@ -421,19 +421,31 @@ const BIN_INPUT_KEYS = new Set([
   'speakrsValidateWav',
 ]);
 
+const MANIFEST_TOP_LEVEL_KEYS = new Set(['version', 'platform', 'downloads', 'inputs']);
+
+function isPlainRecord(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 function getChangedResourceDirectories(currentManifest, existingManifest) {
   const allDirs = getStaleResourceDirectories();
   if (
-    !existingManifest
-    || typeof existingManifest !== 'object'
+    !isPlainRecord(currentManifest)
+    || !isPlainRecord(existingManifest)
     || existingManifest.version !== currentManifest.version
     || existingManifest.platform !== currentManifest.platform
-    || !existingManifest.downloads
-    || typeof existingManifest.downloads !== 'object'
-    || !existingManifest.inputs
-    || typeof existingManifest.inputs !== 'object'
+    || !isPlainRecord(currentManifest.downloads)
+    || !isPlainRecord(existingManifest.downloads)
+    || !isPlainRecord(currentManifest.inputs)
+    || !isPlainRecord(existingManifest.inputs)
   ) {
     return allDirs;
+  }
+
+  for (const key of new Set([...Object.keys(currentManifest), ...Object.keys(existingManifest)])) {
+    if (!MANIFEST_TOP_LEVEL_KEYS.has(key)) {
+      return allDirs;
+    }
   }
 
   const stale = new Set();
@@ -593,10 +605,13 @@ function assertMacOSPythonRuntimeImports(pythonExe) {
     "assert all(u.find_spec(n) is None for n in ('mlx_whisper', 'torch', 'faster_whisper', 'ctranslate2')), 'retired Whisper packages are bundled'",
   ].join('; ');
 
-  execFileSync(pythonExe, ['-c', importCheck], {
+  execFileSync(pythonExe, ['-I', '-B', '-c', importCheck], {
     stdio: 'inherit',
     env: {
-      ...process.env,
+      PATH: process.env.PATH || '/usr/bin:/bin',
+      AVANEVIS_PACKAGED: '1',
+      PYTHONNOUSERSITE: '1',
+      PYTHONDONTWRITEBYTECODE: '1',
       PYTHONPATH: path.join(REPO_ROOT, 'backend'),
     },
   });
@@ -683,7 +698,10 @@ function applyLinuxPythonBytecode(pythonDir = PYTHON_DIR, options = {}) {
 
 function applyMacOSPythonBytecode(pythonDir = PYTHON_DIR, options = {}) {
   console.log('Compiling macOS packaged Python bytecode (unchecked-hash, optimization 0)...');
-  const summary = compileLinuxPackagedPythonBytecode(pythonDir, options);
+  const summary = compileLinuxPackagedPythonBytecode(pythonDir, {
+    platformLabel: 'macOS',
+    ...options,
+  });
   console.log(`  → ${summary.compiled}/${summary.sources} sources compiled, ${summary.pycBytes} bytecode bytes`);
   console.log(`  → ${summary.written} written, ${summary.unchanged} unchanged, ${summary.removed} stale __pycache__ entries removed`);
   for (const failure of summary.allowed) {
@@ -1291,18 +1309,66 @@ function verifyMacOSSpeakrsCliSignature(cliPath = path.join(BIN_DIR, getSpeakrsC
   }
 }
 
+function getNewestSpeakrsSourceMtimeMs(cwd) {
+  let newestMs = 0;
+  const recordFile = (filePath) => {
+    try {
+      const stat = fs.lstatSync(filePath);
+      if (stat.isFile() && stat.mtimeMs > newestMs) {
+        newestMs = stat.mtimeMs;
+      }
+    } catch (_error) {
+      // Optional file absent in minimal test fixtures.
+    }
+  };
+  for (const rel of ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', path.join('.cargo', 'config.toml')]) {
+    recordFile(path.join(cwd, rel));
+  }
+  const srcDir = path.join(cwd, 'src');
+  if (fs.existsSync(srcDir)) {
+    const stack = [srcDir];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+        const fullPath = path.join(current, entry.name);
+        if (entry.isSymbolicLink()) {
+          continue;
+        }
+        if (entry.isDirectory()) {
+          stack.push(fullPath);
+        } else if (entry.isFile()) {
+          recordFile(fullPath);
+        }
+      }
+    }
+  }
+  return newestMs;
+}
+
 function resolvePrebuiltSpeakrsCliBinary(
   platform = process.platform,
   env = process.env,
   { cwd = SPEAKRS_CLI_DIR } = {},
 ) {
   const candidate = resolveSpeakrsCliCargoOutputPath(platform, env, { cwd });
-  if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-    return candidate;
+  let stat;
+  try {
+    stat = fs.lstatSync(candidate);
+  } catch (_error) {
+    stat = null;
   }
-  throw new Error(
-    `Prebuilt speakrs-cli binary not found at ${candidate} (AVANEVIS_SKIP_SPEAKRS_BUILD=1).`,
-  );
+  if (!stat || stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error(
+      `Prebuilt speakrs-cli binary not found (or is a symlink) at ${candidate} (AVANEVIS_SKIP_SPEAKRS_BUILD=1).`,
+    );
+  }
+  const newestSourceMs = getNewestSpeakrsSourceMtimeMs(cwd);
+  if (newestSourceMs > 0 && stat.mtimeMs < newestSourceMs) {
+    throw new Error(
+      `Prebuilt speakrs-cli binary at ${candidate} is older than Speakrs sources/manifests (AVANEVIS_SKIP_SPEAKRS_BUILD=1); rebuild speakrs-cli first.`,
+    );
+  }
+  return candidate;
 }
 
 function buildSpeakrsCli() {
@@ -1380,6 +1446,15 @@ function buildSpeakrsCli() {
   }
 
   assertStagedSpeakrsCli();
+  if (IS_MAC) {
+    const otoolOutput = execFileSync('otool', ['-l', destBinary], { encoding: 'utf8' });
+    const minosMatch = otoolOutput.match(/\bminos\s+([0-9]+(?:\.[0-9]+)*)/);
+    if (!minosMatch || minosMatch[1] !== SPEAKRS_MACOS_DEPLOYMENT_TARGET) {
+      throw new Error(
+        `Staged macOS speakrs-cli minos is ${minosMatch ? minosMatch[1] : 'missing'} (expected ${SPEAKRS_MACOS_DEPLOYMENT_TARGET}).`,
+      );
+    }
+  }
   console.log(`  ✓ Built and copied to ${destBinary}`);
   console.log('✓ speakrs-cli ready!\n');
   return destBinary;

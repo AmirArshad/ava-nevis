@@ -156,12 +156,20 @@ node "$REPO_ROOT/scripts/verify-parakeet-base-runtime.js" \
   --resources "$APP_PATH/Contents/Resources"
 
 # H-15: Verify packaged macOS Python ships CPython 3.13 unchecked-hash bytecode
-# matching every bundled source under lib/python3.13 without mutating the app.
+# matching every bundled source under lib/python3.13 without mutating the app,
+# and that Contents/Resources/backend ships zero bytecode files.
+BACKEND_PYC="$(find "$BACKEND_PATH" \( -name '__pycache__' -o -name '*.pyc' \) -print -quit)"
+if [[ -n "$BACKEND_PYC" ]]; then
+  echo "ERROR: Packaged macOS backend contains unexpected bytecode: $BACKEND_PYC" >&2
+  exit 1
+fi
+
 node - "$REPO_ROOT" "$APP_PATH/Contents/Resources/python" "$PYTHON_PATH" <<'NODE'
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const [repoRoot, pythonDir, pythonExe] = process.argv.slice(2);
 const {
+  LINUX_PYTHON_PYC_MAGIC_HEX,
   inspectLinuxPythonBytecode,
   findLinuxPythonBytecodeHashMismatches,
 } = require(path.join(repoRoot, 'build', 'linux-python-bytecode'));
@@ -179,22 +187,28 @@ if (entries.length === 0) {
 const probe = spawnSync(pythonExe, ['-I', '-B', '-c', [
   'import importlib.util, json, os, sys',
   'req = json.load(sys.stdin)',
-  'out = {}',
+  'hashes = {}',
   'for rel in req["sources"]:',
   '    with open(os.path.join(req["root"], rel), "rb") as fh:',
-  '        out[rel] = importlib.util.source_hash(fh.read()).hex()',
-  'print(json.dumps(out))',
+  '        hashes[rel] = importlib.util.source_hash(fh.read()).hex()',
+  'print(json.dumps({"magic": importlib.util.MAGIC_NUMBER.hex(), "hashes": hashes}))',
 ].join('\n')], {
   input: JSON.stringify({ root: pythonDir, sources: entries.map((e) => e.source) }),
   env: { PATH: '/usr/bin:/bin', AVANEVIS_PACKAGED: '1', PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1' },
   encoding: 'utf8',
   maxBuffer: 64 * 1024 * 1024,
+  timeout: 60000,
 });
 if (probe.status !== 0) {
   console.error(`ERROR: Packaged macOS Python bytecode source-hash probe failed: ${probe.stderr || probe.error}`);
   process.exit(1);
 }
-const mismatches = findLinuxPythonBytecodeHashMismatches(entries, JSON.parse(probe.stdout));
+const payload = JSON.parse(probe.stdout);
+if (payload.magic !== LINUX_PYTHON_PYC_MAGIC_HEX) {
+  console.error(`ERROR: Packaged macOS Python magic ${payload.magic} does not match expected ${LINUX_PYTHON_PYC_MAGIC_HEX}`);
+  process.exit(1);
+}
+const mismatches = findLinuxPythonBytecodeHashMismatches(entries, payload.hashes);
 if (mismatches.length > 0) {
   console.error(`ERROR: Packaged macOS Python bytecode hash mismatches (${mismatches.length}):\n  ${mismatches.slice(0, 10).join('\n  ')}`);
   process.exit(1);

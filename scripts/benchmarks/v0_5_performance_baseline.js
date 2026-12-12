@@ -387,7 +387,7 @@ function inspectWavHeader(filePath) {
   };
 }
 
-function generateDeterministicFixtures(outputDir, ffmpegPath, sourceWav) {
+function generateDeterministicFixtures(outputDir, ffmpegPath, sourceWav, { include15m = true } = {}) {
   if (!fs.existsSync(ffmpegPath)) {
     throw new Error(`Missing ffmpeg binary: ${ffmpegPath}`);
   }
@@ -403,8 +403,10 @@ function generateDeterministicFixtures(outputDir, ffmpegPath, sourceWav) {
 
   const specs = [
     { id: '5m', fileName: 'speech-5m-16k-mono.wav', durationSeconds: 300 },
-    { id: '15m', fileName: 'speech-15m-16k-mono.wav', durationSeconds: 900 },
   ];
+  if (include15m) {
+    specs.push({ id: '15m', fileName: 'speech-15m-16k-mono.wav', durationSeconds: 900 });
+  }
 
   const generated = {};
   for (const spec of specs) {
@@ -423,7 +425,7 @@ function generateDeterministicFixtures(outputDir, ffmpegPath, sourceWav) {
         '-ac', '1',
         '-c:a', 'pcm_s16le',
         temporaryPath,
-      ], { stdio: ['ignore', 'pipe', 'pipe'] });
+      ], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 
       meta = inspectWavHeader(temporaryPath);
       const expectedMs = spec.durationSeconds * 1000;
@@ -485,9 +487,13 @@ function createIsolatedTrialWorkspace(outputDir, label) {
   };
 }
 
-function buildIsolatedElectronEnv(workspace, realHome = os.homedir()) {
+function buildIsolatedElectronEnv(
+  workspace,
+  realHome = os.homedir(),
+  { platform = process.platform, baseEnv = process.env, fsModule = fs } = {},
+) {
   const env = {
-    PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
+    PATH: baseEnv.PATH || '/usr/local/bin:/usr/bin:/bin',
     HOME: workspace.trialHome,
     TMPDIR: workspace.tempDir,
     XDG_CONFIG_HOME: workspace.xdgConfig,
@@ -527,25 +533,42 @@ function buildIsolatedElectronEnv(workspace, realHome = os.homedir()) {
     'LC_ALL',
     'TERM',
   ]) {
-    if (process.env[key]) {
-      env[key] = process.env[key];
+    if (baseEnv[key]) {
+      env[key] = baseEnv[key];
     }
   }
 
-  if (process.platform === 'win32') {
+  if (platform === 'win32') {
     env.USERPROFILE = workspace.trialHome;
     env.APPDATA = workspace.appData;
     env.LOCALAPPDATA = workspace.localAppData;
     env.TEMP = workspace.tempDir;
     env.TMP = workspace.tempDir;
-    for (const key of ['SystemRoot', 'SystemDrive', 'WINDIR', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432']) {
-      if (process.env[key]) env[key] = process.env[key];
+    for (const key of [
+      'SystemRoot',
+      'SystemDrive',
+      'WINDIR',
+      'ComSpec',
+      'PATHEXT',
+      'ProgramData',
+      'ProgramFiles',
+      'ProgramFiles(x86)',
+      'ProgramW6432',
+      'CUDA_PATH',
+      'CUDNN_PATH',
+    ]) {
+      if (baseEnv[key]) env[key] = baseEnv[key];
+    }
+    for (const [key, value] of Object.entries(baseEnv)) {
+      if (value && /^CUDA_PATH_V(?:12|13)_\d+$/i.test(key)) {
+        env[key] = value;
+      }
     }
     return env;
   }
 
-  const xauth = process.env.XAUTHORITY || path.join(realHome, '.Xauthority');
-  if (fs.existsSync(xauth)) {
+  const xauth = baseEnv.XAUTHORITY || path.join(realHome, '.Xauthority');
+  if (fsModule.existsSync(xauth)) {
     env.XAUTHORITY = xauth;
   }
   return env;
@@ -667,18 +690,42 @@ function summarizeProcessTree(entries, rootPid) {
   };
 }
 
+function resolvePowerShellExecutable(env = process.env) {
+  const systemRoot = env.SystemRoot || env.WINDIR || 'C:\\Windows';
+  const candidate = path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  return process.platform === 'win32' && fs.existsSync(candidate) ? candidate : 'powershell.exe';
+}
+
+function resolveNvidiaSmiExecutable(platform = process.platform, env = process.env, fsModule = fs) {
+  if (platform === 'win32') {
+    const programFiles = env.ProgramFiles || 'C:\\Program Files';
+    const systemRoot = env.SystemRoot || env.WINDIR || 'C:\\Windows';
+    for (const candidate of [
+      path.win32.join(programFiles, 'NVIDIA Corporation', 'NVSMI', 'nvidia-smi.exe'),
+      path.win32.join(systemRoot, 'System32', 'nvidia-smi.exe'),
+    ]) {
+      if (fsModule.existsSync(candidate)) return candidate;
+    }
+  }
+  return 'nvidia-smi';
+}
+
+const WINDOWS_CIM_QUERY_EXPR = [
+  'Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,CreationDate,WorkingSetSize,PeakWorkingSetSize |',
+  "Select-Object ProcessId,ParentProcessId,Name,CommandLine,WorkingSetSize,PeakWorkingSetSize,@{Name='CreatedAt';Expression={ if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } }} |",
+  'ConvertTo-Json -Compress',
+].join(' ');
+
 function queryWindowsProcessTable() {
   // PowerShell emits UTF-8 JSON so spaces, Unicode paths, and commas in command
   // lines survive intact. Capture creation times to exclude reused parent PIDs.
   const script = [
     '$ErrorActionPreference = "Stop"',
     '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
-    'Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,CreationDate,WorkingSetSize,PeakWorkingSetSize |',
-    "Select-Object ProcessId,ParentProcessId,Name,CommandLine,WorkingSetSize,PeakWorkingSetSize,@{Name='CreatedAt';Expression={ if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } }} |",
-    'ConvertTo-Json -Compress',
+    WINDOWS_CIM_QUERY_EXPR,
   ].join('\n');
   return new Promise((resolve, reject) => {
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    execFile(resolvePowerShellExecutable(), ['-NoProfile', '-NonInteractive', '-Command', script], {
       encoding: 'utf8',
       timeout: 5000,
       windowsHide: true,
@@ -693,33 +740,112 @@ function queryWindowsProcessTable() {
   });
 }
 
-async function sampleWindowsProcessTree(rootPid) {
-  const snapshot = parseWindowsProcessTable(await queryWindowsProcessTable(), rootPid);
+// Persistent PowerShell worker avoids cold-starting .NET CLR every 500 ms during
+// CPU-bound Windows VM benchmarks.
+function createWindowsProcessTableClient() {
+  const loopScript = [
+    '$ErrorActionPreference = "Stop"',
+    '[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)',
+    '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
+    'while (($line = [Console]::In.ReadLine()) -ne $null) {',
+    '  if ($line -eq "QUIT") { break }',
+    `  $json = (${WINDOWS_CIM_QUERY_EXPR})`,
+    '  if (-not $json) { $json = "[]" }',
+    '  [Console]::Out.WriteLine($json)',
+    '  [Console]::Out.Flush()',
+    '}',
+  ].join('\n');
+  const proc = spawn(resolvePowerShellExecutable(), ['-NoProfile', '-NonInteractive', '-Command', loopScript], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  let buffer = '';
+  let closed = false;
+  let pending = null;
+
+  const failPending = (reason) => {
+    if (!pending) return;
+    const current = pending;
+    pending = null;
+    clearTimeout(current.timer);
+    current.reject(new Error(reason));
+  };
+
+  proc.stdout.setEncoding('utf8');
+  proc.stdout.on('data', (chunk) => {
+    buffer += chunk;
+    const nl = buffer.indexOf('\n');
+    if (nl === -1) return;
+    const line = buffer.slice(0, nl).replace(/\r$/, '');
+    buffer = buffer.slice(nl + 1);
+    if (pending) {
+      const current = pending;
+      pending = null;
+      clearTimeout(current.timer);
+      current.resolve(line);
+    }
+  });
+  proc.once('error', (err) => {
+    closed = true;
+    failPending(`Persistent Windows CIM sampler error: ${err.message}`);
+  });
+  proc.once('exit', (code, signal) => {
+    closed = true;
+    failPending(`Persistent Windows CIM sampler exited (code=${code}, signal=${signal})`);
+  });
+
+  return {
+    query(timeoutMs = 5000) {
+      if (closed) return queryWindowsProcessTable();
+      if (pending) return Promise.reject(new Error('Concurrent Windows CIM query'));
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          pending = null;
+          reject(new Error('Windows CIM process query timed out'));
+        }, timeoutMs);
+        pending = { resolve, reject, timer };
+        try {
+          proc.stdin.write('SAMPLE\n');
+        } catch (err) {
+          failPending(`Persistent Windows CIM write failed: ${err.message}`);
+        }
+      });
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      failPending('Persistent Windows CIM sampler closed');
+      try {
+        proc.stdin.end('QUIT\n');
+      } catch (_error) {
+        // ignore
+      }
+      try {
+        proc.kill();
+      } catch (_error) {
+        // ignore
+      }
+    },
+  };
+}
+
+async function sampleWindowsProcessTree(rootPid, queryFn = queryWindowsProcessTable) {
+  const snapshot = parseWindowsProcessTable(await queryFn(), rootPid);
   if (snapshot.processes[0]?.vmRssBytes == null) {
     throw new Error('Windows CIM process query returned no working set for the benchmark app');
   }
   return snapshot;
 }
 
-function sampleProcessTree(rootPid) {
-  if (process.platform === 'win32') return sampleWindowsProcessTree(rootPid);
+function sampleProcessTree(rootPid, { winQueryFn = queryWindowsProcessTable } = {}) {
+  if (process.platform === 'win32') return sampleWindowsProcessTree(rootPid, winQueryFn);
   if (process.platform === 'darwin') {
-    try {
-      const stdout = execFileSync('ps', ['-ww', '-axo', 'pid=,ppid=,rss=,command='], {
-        encoding: 'utf8',
-        timeout: 3000,
-        maxBuffer: 8 * 1024 * 1024,
-      });
-      return parsePsProcessTable(stdout, rootPid);
-    } catch (_error) {
-      return {
-        pidCount: 0,
-        electronRssBytes: 0,
-        pythonRssBytes: 0,
-        totalRssBytes: 0,
-        processes: [],
-      };
-    }
+    const stdout = execFileSync('ps', ['-ww', '-axo', 'pid=,ppid=,rss=,command='], {
+      encoding: 'utf8',
+      timeout: 3000,
+      maxBuffer: 8 * 1024 * 1024,
+    });
+    return parsePsProcessTable(stdout, rootPid);
   }
 
   const procEntries = fs.readdirSync('/proc');
@@ -791,10 +917,10 @@ function sampleProcessTree(rootPid) {
 
 function queryNvidiaSmiMiB() {
   return new Promise((resolve) => {
-    execFile('nvidia-smi', [
+    execFile(resolveNvidiaSmiExecutable(), [
       '--query-gpu=memory.used',
       '--format=csv,noheader,nounits',
-    ], { timeout: 3000, encoding: 'utf8' }, (error, stdout) => {
+    ], { timeout: 3000, encoding: 'utf8', windowsHide: true }, (error, stdout) => {
       if (error) {
         resolve(null);
         return;
@@ -840,6 +966,7 @@ function startVramPoller(intervalMs = 150) {
 
 function startProcTreeSampler(rootPid, t0MonoNs, modelProcesses) {
   const intervalMs = process.platform === 'win32' ? 500 : 50;
+  const winClient = process.platform === 'win32' ? createWindowsProcessTableClient() : null;
   let peakTotalRssBytes = 0;
   let peakElectronRssBytes = 0;
   let peakPythonRssBytes = 0;
@@ -851,7 +978,9 @@ function startProcTreeSampler(rootPid, t0MonoNs, modelProcesses) {
   const pythonTimeline = new Map();
 
   const sampleOnce = async () => {
-    const snap = await sampleProcessTree(rootPid);
+    const snap = await sampleProcessTree(rootPid, {
+      winQueryFn: winClient ? () => winClient.query(5000) : queryWindowsProcessTable,
+    });
     const nowMs = Number(process.hrtime.bigint() - t0MonoNs) / 1e6;
     if (snap.pidCount === 0) return snap;
     sampleCount += 1;
@@ -864,7 +993,12 @@ function startProcTreeSampler(rootPid, t0MonoNs, modelProcesses) {
         maxHwmByRole[proc.role] = Math.max(maxHwmByRole[proc.role] || 0, proc.vmHwmBytes);
       }
       if (proc.role === 'python') {
-        if (/(?:^|\s)transcription\.parakeet_bootstrap(?:\s|$)/.test(proc.cmdline)) {
+        // On macOS, ps can report only "(python3.13)" without argv; track any
+        // Python child on darwin so detached model groups are still cleaned up.
+        if (
+          process.platform === 'darwin'
+          || /(?:^|\s)transcription\.parakeet_bootstrap(?:\s|$)/.test(proc.cmdline)
+        ) {
           modelProcesses.set(proc.pid, proc);
         }
         const seen = pythonTimeline.get(proc.pid);
@@ -899,7 +1033,11 @@ function startProcTreeSampler(rootPid, t0MonoNs, modelProcesses) {
     async stop() {
       clearInterval(timer);
       await inFlight;
-      await sampleBestEffort();
+      try {
+        await sampleBestEffort();
+      } finally {
+        winClient?.close();
+      }
       return {
         sampleCount,
         sampleError,
@@ -913,6 +1051,57 @@ function startProcTreeSampler(rootPid, t0MonoNs, modelProcesses) {
       };
     },
   };
+}
+
+// Injected into the renderer via toString(): track per-meeting queue phases and
+// terminal states even when queue events arrive before finalizeRecordingTranscription returns.
+function createBenchQueueTracker() {
+  const state = {
+    t0Perf: null,
+    firstProgressMs: null,
+    progressEvents: 0,
+    queueReadyMs: null,
+    visibleMs: null,
+    meetingId: null,
+    error: null,
+    onSettle: null,
+    latestJobsById: new Map(),
+  };
+
+  const applyJob = (observed) => {
+    if (!observed) return;
+    state.firstProgressMs = observed.firstProgressAt === null ? null : observed.firstProgressAt - state.t0Perf;
+    state.progressEvents = observed.progressEvents;
+    if (observed.status === 'ready' && state.queueReadyMs === null) {
+      state.queueReadyMs = observed.seenAtMs - state.t0Perf;
+    } else if (observed.status === 'failed' || observed.status === 'cancelled') {
+      state.error = 'Job ended in ' + observed.status + ' (' + observed.phase + ')';
+    }
+    if (typeof state.onSettle === 'function') state.onSettle();
+  };
+
+  const onQueuePayload = (payload, nowMs) => {
+    if (state.t0Perf === null || !Array.isArray(payload?.jobs)) return;
+    for (const job of payload.jobs) {
+      if (job?.meetingId == null) continue;
+      const id = String(job.meetingId);
+      const previous = state.latestJobsById.get(id);
+      const progress = job.status === 'active'
+        && (job.phase === 'transcribing' || job.phase === 'persisting')
+        && job.phase !== previous?.phase;
+      const observed = {
+        status: job.status,
+        phase: job.phase,
+        seenAtMs: previous?.status === job.status ? previous.seenAtMs : nowMs,
+        firstProgressAt: previous?.firstProgressAt ?? (progress ? nowMs : null),
+        progressEvents: (previous?.progressEvents ?? 0) + Number(progress),
+      };
+      state.latestJobsById.set(id, observed);
+      if (id === state.meetingId) applyJob(observed);
+    }
+  };
+
+  return { state, applyJob, onQueuePayload };
 }
 
 // Injected into the renderer via toString(): resolve on the queue-state IPC event
@@ -1008,7 +1197,19 @@ class CdpClient {
   async connect(timeoutMs = 15000) {
     this.ws = new WebSocket(this.wsUrl);
     await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('CDP WebSocket open timeout')), timeoutMs);
+      const cleanup = () => {
+        this.ws.removeEventListener('open', onOpen);
+        this.ws.removeEventListener('error', onError);
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        try {
+          this.ws.close();
+        } catch (_error) {
+          // ignore
+        }
+        reject(new Error('CDP WebSocket open timeout'));
+      }, timeoutMs);
       const onOpen = () => {
         clearTimeout(timer);
         cleanup();
@@ -1018,10 +1219,6 @@ class CdpClient {
         clearTimeout(timer);
         cleanup();
         reject(new Error(`CDP WebSocket error: ${event?.message || 'connection failed'}`));
-      };
-      const cleanup = () => {
-        this.ws.removeEventListener('open', onOpen);
-        this.ws.removeEventListener('error', onError);
       };
       this.ws.addEventListener('open', onOpen);
       this.ws.addEventListener('error', onError);
@@ -1212,11 +1409,21 @@ async function launchElectronWithCdp(appPath, workspace, timeoutMs = 30000) {
   }
 }
 
+function isPidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error && error.code === 'EPERM';
+  }
+}
+
 function taskkillTree(pid) {
   return new Promise((resolve, reject) => {
     execFile('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 10000 }, (error) => {
-      if (error) reject(new Error(`Windows process tree termination failed (${error.code ?? error.signal})`));
-      else resolve();
+      // taskkill exits with code 128 when the target PID has already exited.
+      if (!error || error.code === 128) resolve();
+      else reject(new Error(`Windows process tree termination failed (${error.code ?? error.signal})`));
     });
   });
 }
@@ -1235,7 +1442,28 @@ function signalPosixGroup(pid, signal) {
   }
 }
 
-async function terminateElectronTree(child, cdp, modelProcesses = new Map()) {
+function isMacParenthesizedPythonName(command) {
+  return /^\(python[^()]*\)$/i.test(String(command || '').trim());
+}
+
+async function terminateElectronTree(
+  child,
+  cdp,
+  modelProcesses = new Map(),
+  {
+    platform = process.platform,
+    taskkillTreeFn = taskkillTree,
+    queryWindowsProcessTableFn = queryWindowsProcessTable,
+    isPidAliveFn = isPidAlive,
+    signalPosixGroupFn = signalPosixGroup,
+    sampleProcessTreeFn = sampleProcessTree,
+    readDarwinCommandFn = (pid) => {
+      const result = spawnSync('ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 });
+      if (result.error) throw result.error;
+      return result.stdout.trim();
+    },
+  } = {},
+) {
   if (!child?.pid) {
     cdp?.close();
     return;
@@ -1253,20 +1481,28 @@ async function terminateElectronTree(child, cdp, modelProcesses = new Map()) {
     cdp?.close();
   }
 
-  if (process.platform === 'win32') {
+  if (platform === 'win32') {
     if (!hasExited(child)) {
-      await taskkillTree(child.pid).catch((error) => {
-        if (!hasExited(child)) throw error;
-      });
-      await Promise.race([exited, delay(2000, undefined, { ref: false })]);
-      if (!hasExited(child)) throw new Error('Windows benchmark app did not exit after taskkill');
+      let killError = null;
+      try {
+        await taskkillTreeFn(child.pid);
+      } catch (error) {
+        killError = error;
+      }
+      await Promise.race([exited, delay(killError ? 500 : 2000, undefined, { ref: false })]);
+      if (!hasExited(child)) {
+        throw killError || new Error('Windows benchmark app did not exit after taskkill');
+      }
     }
-    if (modelProcesses.size) {
-      const table = await queryWindowsProcessTable();
-      for (const model of modelProcesses.values()) {
+    const aliveModels = [...modelProcesses.values()].filter((model) => isPidAliveFn(model.pid));
+    if (aliveModels.length > 0) {
+      const table = await queryWindowsProcessTableFn();
+      for (const model of aliveModels) {
         const current = parseWindowsProcessTable(table, model.pid).processes[0];
         if (model.createdAt != null && current?.createdAt === model.createdAt && current.cmdline === model.cmdline) {
-          await taskkillTree(model.pid);
+          await taskkillTreeFn(model.pid).catch((error) => {
+            if (isPidAliveFn(model.pid)) throw error;
+          });
         }
       }
     }
@@ -1275,34 +1511,36 @@ async function terminateElectronTree(child, cdp, modelProcesses = new Map()) {
 
   if (!hasExited(child)) {
     // Snapshot before killing Electron so a detached model group still has its parent.
-    const snapshot = await sampleProcessTree(child.pid);
+    const snapshot = await sampleProcessTreeFn(child.pid);
     for (const proc of snapshot.processes) {
       if (proc.role === 'python') modelProcesses.set(proc.pid, proc);
     }
   }
   const groups = [child.pid];
   for (const [pid, model] of modelProcesses) {
-    if (!signalPosixGroup(pid, 0)) continue;
+    if (!signalPosixGroupFn(pid, 0)) continue;
     // Verify a live group leader before signaling a PID remembered from an
     // earlier sample. The leader can exit before the rest of its group.
     let command;
-    if (process.platform === 'linux') {
+    if (platform === 'linux') {
       try {
         command = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean).join(' ').trim();
       } catch (error) {
         if (error.code !== 'ENOENT' && error.code !== 'ESRCH') throw error;
       }
     } else {
-      const result = spawnSync('ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 });
-      if (result.error) throw result.error;
-      command = result.stdout.trim();
+      command = readDarwinCommandFn(pid);
     }
-    if (!command || command === model.cmdline) groups.push(pid);
+    const matchesDarwinAccountingName = platform === 'darwin'
+      && (isMacParenthesizedPythonName(command) || isMacParenthesizedPythonName(model.cmdline));
+    if (!command || command === model.cmdline || matchesDarwinAccountingName) {
+      groups.push(pid);
+    }
   }
-  for (const pid of groups) signalPosixGroup(pid, 'SIGKILL');
+  for (const pid of groups) signalPosixGroupFn(pid, 'SIGKILL');
 
   const deadline = Date.now() + 3000;
-  while (groups.some((pid) => signalPosixGroup(pid, 0))) {
+  while (groups.some((pid) => signalPosixGroupFn(pid, 0))) {
     if (Date.now() >= deadline) throw new Error('A benchmark process group did not exit after SIGKILL');
     await delay(50);
   }
@@ -1310,13 +1548,53 @@ async function terminateElectronTree(child, cdp, modelProcesses = new Map()) {
   if (!hasExited(child)) throw new Error('Benchmark app did not exit after SIGKILL');
 }
 
+const activeTrials = new Set();
+
+function registerActiveTrial(entry) {
+  activeTrials.add(entry);
+  return () => activeTrials.delete(entry);
+}
+
+let signalHandlersInstalled = false;
+function installSignalCleanupHandlers() {
+  if (signalHandlersInstalled) return;
+  signalHandlersInstalled = true;
+  let cleaningUp = false;
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, async () => {
+      if (cleaningUp) return;
+      cleaningUp = true;
+      for (const entry of [...activeTrials]) {
+        try {
+          if (entry.procSampler) await entry.procSampler.stop().catch(() => {});
+          if (entry.vramPoller) await entry.vramPoller.stop().catch(() => {});
+          if (entry.session) {
+            await terminateElectronTree(entry.session.child, entry.session.cdp, entry.modelProcesses).catch(() => {});
+          }
+        } finally {
+          if (entry.cleanupDir && !entry.keepDir) {
+            try {
+              fs.rmSync(entry.cleanupDir, { recursive: true, force: true, maxRetries: 5 });
+            } catch (_error) {
+              // ignore cleanup errors during forced signal exit
+            }
+          }
+        }
+      }
+      const sigNum = os.constants?.signals?.[signal];
+      process.exit(process.platform !== 'win32' && sigNum ? 128 + sigNum : 1);
+    });
+  }
+}
+
 async function runColdStartTrial(trialIndex, options) {
   const workspace = createIsolatedTrialWorkspace(options.outputDir, `cold-start-${trialIndex + 1}`);
-  let session = null;
+  const activeEntry = { session: null, modelProcesses: new Map(), cleanupDir: workspace.baseDir, keepDir: false };
+  const unregister = registerActiveTrial(activeEntry);
 
   try {
-    session = await launchElectronWithCdp(options.appPath, workspace, 45000);
-    const { child, cdp, t0EpochMs, t0MonoNs, devtoolsReadyMs } = session;
+    activeEntry.session = await launchElectronWithCdp(options.appPath, workspace, 45000);
+    const { child, cdp, t0EpochMs, t0MonoNs, devtoolsReadyMs } = activeEntry.session;
     const rendererProbe = await cdp.evaluate(`(async () => {
       const waitUntil = async (fn, limitMs = 30000) => {
         const deadline = performance.now() + limitMs;
@@ -1432,36 +1710,47 @@ async function runColdStartTrial(trialIndex, options) {
       app_info: rendererProbe.sysInfo,
     };
   } finally {
-    if (session) await terminateElectronTree(session.child, session.cdp);
-    fs.rmSync(workspace.baseDir, { recursive: true, force: true, maxRetries: 5 });
+    unregister();
+    try {
+      if (activeEntry.session) await terminateElectronTree(activeEntry.session.child, activeEntry.session.cdp);
+    } finally {
+      fs.rmSync(workspace.baseDir, { recursive: true, force: true, maxRetries: 5 });
+    }
   }
 }
 
 async function waitForRendererInit(cdp) {
   await cdp.evaluate(`(async () => {
-    const deadline = performance.now() + 30000;
+    const deadline = performance.now() + 45000;
     while (performance.now() < deadline) {
       const loading = document.getElementById('loading-screen');
       const loadingHidden = !loading || loading.classList.contains('hidden');
+      const hydrated = typeof recordingHydrated === 'undefined' || Boolean(recordingHydrated);
+      const cudaSettled = typeof startupCudaCheckPromise === 'undefined' || startupCudaCheckPromise === null;
       if (
         document.readyState === 'complete'
         && window.electronAPI
         && loadingHidden
         && typeof isInitializing !== 'undefined'
         && !isInitializing
+        && hydrated
+        && cudaSettled
       ) {
         return true;
       }
       await new Promise((r) => setTimeout(r, 25));
     }
     throw new Error('Timed out waiting for renderer init');
-  })()`, { timeoutMs: 35000 });
+  })()`, { timeoutMs: 50000 });
 }
 
 async function stageParakeet(workspace, selection, options) {
-  const { child, cdp } = await launchElectronWithCdp(options.appPath, workspace, 45000);
   const modelProcesses = new Map();
-  const watcher = startProcTreeSampler(child.pid, process.hrtime.bigint(), modelProcesses);
+  const activeEntry = { session: null, modelProcesses, procSampler: null, cleanupDir: workspace.baseDir, keepDir: false };
+  const unregister = registerActiveTrial(activeEntry);
+  activeEntry.session = await launchElectronWithCdp(options.appPath, workspace, 45000);
+  const { child, cdp } = activeEntry.session;
+  activeEntry.procSampler = startProcTreeSampler(child.pid, process.hrtime.bigint(), modelProcesses);
   try {
     await waitForRendererInit(cdp);
     const status = await cdp.evaluate(`(async () => {
@@ -1480,8 +1769,12 @@ async function stageParakeet(workspace, selection, options) {
     }
     return status;
   } finally {
-    await watcher.stop();
-    await terminateElectronTree(child, cdp, modelProcesses);
+    unregister();
+    try {
+      await activeEntry.procSampler.stop();
+    } finally {
+      await terminateElectronTree(child, cdp, modelProcesses);
+    }
   }
 }
 
@@ -1500,81 +1793,53 @@ async function runE2eTrial(trialIndex, target, fixture5m, options, stagedUserDat
   const { mode, selection } = target;
   const workspace = createIsolatedTrialWorkspace(options.outputDir, `e2e-${mode}-${trialIndex + 1}`);
   const trialDir = workspace.baseDir;
-  let session = null;
   const modelProcesses = new Map();
-  let procSampler = null;
-  let vramPoller = null;
+  const activeEntry = {
+    session: null,
+    modelProcesses,
+    procSampler: null,
+    vramPoller: null,
+    cleanupDir: trialDir,
+    keepDir: Boolean(options.keepTrials),
+  };
+  const unregister = registerActiveTrial(activeEntry);
 
   try {
     copyStagedParakeet(stagedUserData, workspace.userDataDir);
+
+    activeEntry.session = await launchElectronWithCdp(options.appPath, workspace, 45000);
+    const { child, cdp } = activeEntry.session;
+    // Wait for startup scanRecordings(), recording hydration, and startup CUDA
+    // detection to finish before staging the WAV or starting measurement timers.
+    await waitForRendererInit(cdp);
+
     const recordingAudioPath = path.join(workspace.userDataDir, 'recordings', 'bench-5m-16k-mono.wav');
     fs.copyFileSync(fixture5m.path, recordingAudioPath);
-
-    session = await launchElectronWithCdp(options.appPath, workspace, 45000);
-    const { child, cdp } = session;
-    await waitForRendererInit(cdp);
 
     const baselineVramMiB = mode === 'cuda' ? await queryNvidiaSmiMiB() : null;
 
     // Parakeet publishes phase and terminal updates on the meeting queue.
     await cdp.evaluate(`(() => {
-      window.__benchE2e = {
-        t0Perf: null,
-        firstProgressMs: null,
-        progressEvents: 0,
-        queueReadyMs: null,
-        visibleMs: null,
-        meetingId: null,
-        error: null,
-        onSettle: null,
-        latestJobsById: new Map(),
-      };
+      const createTracker = ${createBenchQueueTracker.toString()};
+      const tracker = createTracker();
+      window.__benchE2e = tracker.state;
+      window.__benchApplyQueueJob = tracker.applyJob;
       if (window.__benchUnsubQueue) window.__benchUnsubQueue();
-      const b = window.__benchE2e;
-
-      window.__benchApplyQueueJob = (observed) => {
-        if (!observed) return;
-        b.firstProgressMs = observed.firstProgressAt === null ? null : observed.firstProgressAt - b.t0Perf;
-        b.progressEvents = observed.progressEvents;
-        if (observed.status === 'ready' && b.queueReadyMs === null) {
-          b.queueReadyMs = observed.seenAtMs - b.t0Perf;
-        } else if (observed.status === 'failed' || observed.status === 'cancelled') {
-          b.error = 'Job ended in ' + observed.status + ' (' + observed.phase + ')';
-        }
-        if (typeof b.onSettle === 'function') b.onSettle();
-      };
-
       window.__benchUnsubQueue = window.electronAPI.onTranscriptionQueueState((payload) => {
-        if (b.t0Perf === null || !Array.isArray(payload?.jobs)) return;
-        const nowMs = performance.now();
-        for (const job of payload.jobs) {
-          if (job?.meetingId == null) continue;
-          const id = String(job.meetingId);
-          const previous = b.latestJobsById.get(id);
-          const progress = job.status === 'active'
-            && (job.phase === 'transcribing' || job.phase === 'persisting')
-            && job.phase !== previous?.phase;
-          const observed = {
-            status: job.status,
-            phase: job.phase,
-            seenAtMs: previous?.status === job.status ? previous.seenAtMs : nowMs,
-            firstProgressAt: previous?.firstProgressAt ?? (progress ? nowMs : null),
-            progressEvents: (previous?.progressEvents ?? 0) + Number(progress),
-          };
-          b.latestJobsById.set(id, observed);
-          if (id === b.meetingId) window.__benchApplyQueueJob(observed);
-        }
+        tracker.onQueuePayload(payload, performance.now());
       });
       return true;
     })()`);
 
     const t0MonoNs = process.hrtime.bigint();
-    procSampler = startProcTreeSampler(child.pid, t0MonoNs, modelProcesses);
+    activeEntry.procSampler = startProcTreeSampler(child.pid, t0MonoNs, modelProcesses);
     if (mode === 'cuda') {
-      vramPoller = startVramPoller(150);
+      activeEntry.vramPoller = startVramPoller(150);
     }
 
     const escapedAudioPath = JSON.stringify(recordingAudioPath);
+    const elementWaitTimeoutMs = Math.min(options.timeoutMs, 60000);
+    const outerCdpTimeoutMs = options.timeoutMs + elementWaitTimeoutMs;
     const e2eResult = await cdp.evaluate(`(async () => {
       const b = window.__benchE2e;
       b.t0Perf = performance.now();
@@ -1607,7 +1872,7 @@ async function runE2eTrial(trialIndex, target, fixture5m, options, stagedUserDat
       mark('load_history_done');
       if (typeof selectMeeting === 'function') await selectMeeting(b.meetingId);
       mark('select_meeting_done');
-      await waitForElement(document, '#meeting-transcript .history-transcript-segment', ${options.timeoutMs});
+      await waitForElement(document, '#meeting-transcript .history-transcript-segment', ${elementWaitTimeoutMs});
       b.visibleMs = performance.now() - b.t0Perf;
 
       const meetingRecord = await window.electronAPI.getMeeting(b.meetingId);
@@ -1627,12 +1892,12 @@ async function runE2eTrial(trialIndex, target, fixture5m, options, stagedUserDat
         transcriptionModelId: meetingRecord?.transcriptionResult?.modelId || null,
         transcriptionAdapterId: meetingRecord?.transcriptionResult?.adapterId || null,
       };
-    })()`, { timeoutMs: options.timeoutMs });
+    })()`, { timeoutMs: outerCdpTimeoutMs });
 
-    const procStats = await procSampler.stop();
-    procSampler = null;
-    const vramStats = vramPoller ? await vramPoller.stop() : null;
-    vramPoller = null;
+    const procStats = await activeEntry.procSampler.stop();
+    activeEntry.procSampler = null;
+    const vramStats = activeEntry.vramPoller ? await activeEntry.vramPoller.stop() : null;
+    activeEntry.vramPoller = null;
 
     if (e2eResult.transcriptionStatus !== 'completed' || e2eResult.transcriptionEngine !== 'parakeet'
         || e2eResult.transcriptionModelId !== PARAKEET_MODEL_ID
@@ -1641,6 +1906,9 @@ async function runE2eTrial(trialIndex, target, fixture5m, options, stagedUserDat
         || e2eResult.transcriptionComputeType !== expectedPrecision) {
       throw new Error(`Unexpected Parakeet result for ${selection.adapterId}: ${JSON.stringify(e2eResult)}`);
     }
+
+    const wallRtf = computeRtf(e2eResult.queueReadyMs, fixture5m.durationSeconds);
+    const realtimeX = computeRealtimeX(e2eResult.queueReadyMs, fixture5m.durationSeconds);
 
     return {
       trial: trialIndex + 1,
@@ -1654,6 +1922,8 @@ async function runE2eTrial(trialIndex, target, fixture5m, options, stagedUserDat
         time_to_first_progress_ms: e2eResult.firstProgressMs,
         time_to_queue_ready_ms: e2eResult.queueReadyMs,
         time_to_transcript_visible_ms: e2eResult.visibleMs,
+        wall_rtf: wallRtf,
+        realtime_x: realtimeX,
         post_ready_phases_ms: e2eResult.postReadyPhasesMs || UNAVAILABLE,
       },
       python_timeline_ms: procStats.pythonTimeline,
@@ -1682,20 +1952,24 @@ async function runE2eTrial(trialIndex, target, fixture5m, options, stagedUserDat
       },
     };
   } finally {
-    if (procSampler) await procSampler.stop();
-    if (vramPoller) await vramPoller.stop();
-    if (session) await terminateElectronTree(session.child, session.cdp, modelProcesses);
-    if (options.keepTrials) {
-      // Diagnostic mode: keep the isolated profile and the app's stdout/stderr.
-      if (session?.getLogs) {
-        const logs = session.getLogs();
-        fs.mkdirSync(trialDir, { recursive: true });
-        fs.writeFileSync(path.join(trialDir, 'electron-stdout.log'), logs.stdout, 'utf8');
-        fs.writeFileSync(path.join(trialDir, 'electron-stderr.log'), logs.stderr, 'utf8');
+    unregister();
+    try {
+      if (activeEntry.procSampler) await activeEntry.procSampler.stop().catch(() => {});
+      if (activeEntry.vramPoller) await activeEntry.vramPoller.stop().catch(() => {});
+      if (activeEntry.session) await terminateElectronTree(activeEntry.session.child, activeEntry.session.cdp, modelProcesses);
+    } finally {
+      if (options.keepTrials) {
+        // Diagnostic mode: keep the isolated profile and the app's stdout/stderr.
+        if (activeEntry.session?.getLogs) {
+          const logs = activeEntry.session.getLogs();
+          fs.mkdirSync(trialDir, { recursive: true });
+          fs.writeFileSync(path.join(trialDir, 'electron-stdout.log'), logs.stdout, 'utf8');
+          fs.writeFileSync(path.join(trialDir, 'electron-stderr.log'), logs.stderr, 'utf8');
+        }
+        console.error(`[baseline] Kept trial directory: ${trialDir}`);
+      } else {
+        fs.rmSync(trialDir, { recursive: true, force: true, maxRetries: 5 });
       }
-      console.error(`[baseline] Kept trial directory: ${trialDir}`);
-    } else {
-      fs.rmSync(trialDir, { recursive: true, force: true, maxRetries: 5 });
     }
   }
 }
@@ -1703,7 +1977,7 @@ async function runE2eTrial(trialIndex, target, fixture5m, options, stagedUserDat
 function collectHostSnapshot(options) {
   const safeExec = (cmd, args) => {
     try {
-      return execFileSync(cmd, args, { encoding: 'utf8', timeout: 5000 }).trim();
+      return execFileSync(cmd, args, { encoding: 'utf8', timeout: 5000, windowsHide: true }).trim();
     } catch (_error) {
       return UNAVAILABLE;
     }
@@ -1758,7 +2032,7 @@ function collectHostSnapshot(options) {
     cpu_governor: isLinux ? safeRead('/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor') : UNAVAILABLE,
     cpu_epp: isLinux ? safeRead('/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference') : UNAVAILABLE,
     acpi_platform_profile: isLinux ? safeRead('/sys/firmware/acpi/platform_profile') : UNAVAILABLE,
-    gpu_info: safeExec('nvidia-smi', ['--query-gpu=name,driver_version,memory.total', '--format=csv,noheader']),
+    gpu_info: safeExec(resolveNvidiaSmiExecutable(), ['--query-gpu=name,driver_version,memory.total', '--format=csv,noheader']),
     node_version: process.version,
     git_commit: safeExec('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD']),
     ffmpeg_version: safeExec(options.ffmpegPath, ['-version']).split('\n')[0] || UNAVAILABLE,
@@ -1793,6 +2067,8 @@ function summarizeE2e(trials) {
       time_to_first_progress_ms: computeSummaryStats(ok.map((t) => t.measurements_ms.time_to_first_progress_ms)),
       time_to_queue_ready_ms: computeSummaryStats(ok.map((t) => t.measurements_ms.time_to_queue_ready_ms)),
       time_to_transcript_visible_ms: computeSummaryStats(ok.map((t) => t.measurements_ms.time_to_transcript_visible_ms)),
+      wall_rtf: computeSummaryStats(ok.map((t) => t.measurements_ms.wall_rtf)),
+      realtime_x: computeSummaryStats(ok.map((t) => t.measurements_ms.realtime_x)),
       peak_combined_rss_bytes: computeSummaryStats(ok.map((t) => t.resources.peak_combined_rss_bytes)),
       peak_electron_rss_bytes: computeSummaryStats(ok.map((t) => t.resources.peak_electron_rss_bytes)),
       peak_python_rss_bytes: computeSummaryStats(ok.map((t) => t.resources.peak_python_rss_bytes)),
@@ -1828,6 +2104,7 @@ async function main() {
   }
 
   options.outputDir = validateOutputDirOutsideRepo(options.outputDir);
+  installSignalCleanupHandlers();
   if (options.suite !== 'fixtures') {
     for (const item of [options.appPath, options.pythonExe, options.backendDir]) {
       if (!fs.existsSync(item)) throw new Error(`Missing packaged resource: ${item}`);
@@ -1841,8 +2118,9 @@ async function main() {
   const host = collectHostSnapshot(options);
   let fixtureManifest = null;
   if (options.suite !== 'cold-start') {
-    console.error('[baseline] Generating deterministic 5m and 15m speech fixtures...');
-    fixtureManifest = generateDeterministicFixtures(options.outputDir, options.ffmpegPath, options.sourceWav);
+    const include15m = options.suite === 'fixtures';
+    console.error(`[baseline] Generating deterministic ${include15m ? '5m and 15m' : '5m'} speech fixture(s)...`);
+    fixtureManifest = generateDeterministicFixtures(options.outputDir, options.ffmpegPath, options.sourceWav, { include15m });
   }
 
   if (options.suite === 'fixtures') {
@@ -1930,6 +2208,10 @@ module.exports = {
   parseCliArgs,
   classifyProcRole,
   createIsolatedTrialWorkspace,
+  buildIsolatedElectronEnv,
+  resolveNvidiaSmiExecutable,
+  terminateElectronTree,
+  createBenchQueueTracker,
   collectHostSnapshot,
   summarizeColdStart,
   summarizeE2e,

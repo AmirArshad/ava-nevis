@@ -654,8 +654,8 @@ function resolveFeatureGpuRuntime({
       source: 'none',
       action: 'cpu_only',
       missingPiece: 'Apple Silicon',
-      reason: 'Intel Macs run in CPU-only mode.',
-      guidance: 'Apple Silicon is required for Metal, MLX, and CoreML acceleration.',
+      reason: 'Intel Macs are not supported for Parakeet v3 transcription or local AI features.',
+      guidance: 'Apple Silicon (arm64) is required on macOS for Parakeet v3, Speaker ID, and Summaries & Chat.',
     });
   }
 

@@ -499,13 +499,25 @@ test('getChangedResourceDirectories invalidates only affected resource groups an
     ['python', 'ffmpeg', 'bin'],
   );
 
+  const unknownTopLevel = { ...structuredClone(base), extraTopLevelKey: 'unexpected' };
+  assert.deepEqual(
+    getChangedResourceDirectories(unknownTopLevel, base).map((dirPath) => path.basename(dirPath)),
+    ['python', 'ffmpeg', 'bin'],
+  );
+
+  const arrayInputs = { ...structuredClone(base), inputs: [] };
+  assert.deepEqual(
+    getChangedResourceDirectories(base, arrayInputs).map((dirPath) => path.basename(dirPath)),
+    ['python', 'ffmpeg', 'bin'],
+  );
+
   assert.deepEqual(
     getChangedResourceDirectories(base, null).map((dirPath) => path.basename(dirPath)),
     ['python', 'ffmpeg', 'bin'],
   );
 });
 
-test('resolvePrebuiltSpeakrsCliBinary resolves target release output and fails closed when missing', () => {
+test('resolvePrebuiltSpeakrsCliBinary resolves target release output and fails closed when missing, symlinked, or stale', () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-speakrs-prebuilt-'));
   try {
     assert.throws(
@@ -514,8 +526,34 @@ test('resolvePrebuiltSpeakrsCliBinary resolves target release output and fails c
     );
     const cliPath = path.join(tempDir, 'target', 'aarch64-apple-darwin', 'release', 'speakrs-cli');
     fs.mkdirSync(path.dirname(cliPath), { recursive: true });
+    fs.mkdirSync(path.join(tempDir, 'src'), { recursive: true });
+    const srcFile = path.join(tempDir, 'src', 'main.rs');
+    fs.writeFileSync(srcFile, 'fn main() {}\n');
+    const past = new Date(Date.now() - 60000);
+    const future = new Date(Date.now() + 60000);
+    fs.utimesSync(srcFile, past, past);
     fs.writeFileSync(cliPath, 'stub');
     assert.equal(resolvePrebuiltSpeakrsCliBinary('darwin', {}, { cwd: tempDir }), cliPath);
+
+    // Reject a binary older than Speakrs sources.
+    fs.utimesSync(srcFile, future, future);
+    assert.throws(
+      () => resolvePrebuiltSpeakrsCliBinary('darwin', {}, { cwd: tempDir }),
+      /older than Speakrs sources\/manifests/,
+    );
+
+    // Reject a symlinked binary.
+    if (process.platform !== 'win32') {
+      const target = path.join(tempDir, 'real-cli');
+      fs.writeFileSync(target, 'stub');
+      fs.utimesSync(srcFile, past, past);
+      fs.rmSync(cliPath);
+      fs.symlinkSync(target, cliPath);
+      assert.throws(
+        () => resolvePrebuiltSpeakrsCliBinary('darwin', {}, { cwd: tempDir }),
+        /not found \(or is a symlink\)/,
+      );
+    }
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

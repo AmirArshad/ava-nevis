@@ -301,7 +301,7 @@ Two packaging-touching pushes on `release/0.5.0` exercised the full 11-job matri
 | `Detect Changed Surfaces` | `ubuntu-latest` (`1×`) | *(new)* | **`5s`** (`1w`) | Classifies `docs_only` + per-OS `*_packaging` |
 | `Validate Documentation` | `ubuntu-latest` (`1×`) | `38s` (`1w`) | **`32–34s`** (`1w`) | Unchanged full lint + link check |
 | `Security audit (python-build-pins)` | `ubuntu-latest` (`1×`) | `34s` macOS (`10w`) + `37s` Win (`2w`) + `17s` Linux (`1w`) = **`13w`** | **`17–21s` (`1w`)** | **`-12w` (`-92%`)** & `-1` `macos-26` slot; all 3 OS closures + `pip-audit` |
-| `Security audit (npm)` | `ubuntu-latest` (`1×`) | `28s` (`1w`) | **`10–13s`** (`1w`) | Production `npm audit` |
+| `Security audit (npm)` | `ubuntu-latest` (`1×`) | `28s` (`1w`) | **`10–13s`** (`1w`) | `npm audit` (`--audit-level=high`, full tree) |
 | `Security audit (speakrs-cli Cargo.lock)` | `ubuntu-latest` (`1×`) | `18s` (`1w`) | **`17–18s`** (`1w`) | Both Speakrs `Cargo.lock` files |
 | `Security audit (Parakeet locks, bootstrap pip, native catalog)` | `ubuntu-latest` (`1×`) | `21s` (`1w`, 3 locks) | **`13–15s`** (`1w`, **5 locks + drift guard**) | Added `parakeet-linux-cpu` & `parakeet-windows-cpu` |
 | `Test Python Backend (Windows)` | `windows-latest` (`2×`) | `136s` (`3m` / `6w`) | **`82s` (`2m` / `4w`)** | `pytest`: `77–99s` → **`45s`** (`-42%` to `-55%`) |
@@ -314,6 +314,6 @@ Two packaging-touching pushes on `release/0.5.0` exercised the full 11-job matri
 
 | Push Type | Concurrent `macos-26` Jobs | Baseline (`48670599862`) | Post-`H-15` | Weighted Minute Savings |
 |---|---:|---:|---:|---:|
-| **Docs-only push** (`docs/**/*.md`, `README.md`, `todo.md`) | `3` → **`0`** | `120w` (`847s` wall) | **`2w`** (`~40s` wall; verified live on docs-only push) | **`-118w` (`-98.3%`)** |
+| **Docs-only push** (`docs/**/*.md`, `README.md`, `todo.md`) | `3` → **`0`** | `120w` (`847s` wall) | **`2w`** (`~40s` wall; derived, verified by real-diff `ci-workflow.test.js`, awaiting first hosted docs-only run ID) | **`-118w` (`-98.3%`)** |
 | **Routine code push** (`src/`, `backend/`, `tests/`; `*_packaging=false`) | `3` → **`1`** | `120w` (`847s` wall) | **`~48–58w` (derived)** *(skips `package-macos` `50w`, Windows Rust+`build:dir` `~105s`, Linux `apt`+Rust+3-format build `~270–330s`)* | **`-62w` to `-72w` (`-52%` to `-60%`)** |
 | **Full 3-OS packaging push** (`package.json`, `build/`, native, workflows) | `3` → **`2`** | `120w` | **`~105–115w` (measured + macOS estimate)** | **`-5w` to `-15w`**, `-1` macOS slot, plus stronger 5-lock audit & macOS `.pyc` verification |
