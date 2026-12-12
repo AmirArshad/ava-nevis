@@ -4,35 +4,28 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
-
-function electronFixtureArgs(fixturePath) {
-  const args = [fixturePath];
-  if (process.platform === 'linux') {
-    // GitHub-hosted Ubuntu cannot chmod the Electron chrome-sandbox helper
-    // setuid, so the process aborts before the window exists.
-    args.unshift('--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu');
-  }
-  return args;
-}
+const { createElectronTestLaunch } = require('./electron-test-helpers');
 
 function runRendererFixture() {
-  const electron = require('electron');
-  const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE;
-  if (process.platform === 'linux') {
-    env.ELECTRON_DISABLE_SANDBOX = '1';
-  }
+  const launch = createElectronTestLaunch(
+    path.join(__dirname, 'history-detail-renderer-fixture.js'),
+    { prefix: 'avanevis-history-detail-' },
+  );
   return new Promise((resolve, reject) => {
-    const child = spawn(electron, electronFixtureArgs(path.join(__dirname, 'history-detail-renderer-fixture.js')), {
-      env,
+    const child = spawn(launch.electronBinary, launch.args, {
+      env: launch.env,
       windowsHide: true,
     });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
     child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
-    child.on('error', reject);
+    child.on('error', (err) => {
+      launch.cleanup();
+      reject(err);
+    });
     child.on('close', (code) => {
+      launch.cleanup();
       const marker = stdout.lastIndexOf('HISTORY_DETAIL_RESULT ');
       if (marker === -1) {
         reject(new Error(`Renderer fixture exited ${code} without a result.\n${stderr}\n${stdout}`));

@@ -206,7 +206,7 @@ test('Settings guidance follows the bundled CUDA major when only another Toolkit
   assert.match(status.guidance.body, /Install NVIDIA CUDA 13 Toolkit/i);
   assert.doesNotMatch(status.guidance.body, /Summaries & Chat are ready/i);
   assert.ok(status.guidance.links.some((link) => /CUDA 13/i.test(link.label)));
-  assert.ok(status.guidance.links.some((link) => /cuDNN 9 \(for CUDA 13\)/i.test(link.label)));
+  assert.ok(status.guidance.links.some((link) => /cuDNN 9 for CUDA 13/i.test(link.label)));
   assert.equal(status.guidance.links.some((link) => link.url === STORE_NVIDIA_URLS.cuda12Archive), false);
 });
 
@@ -528,4 +528,186 @@ test('H-8 UI guidance: unsupported pre-Turing GPU (< sm_75) explains CPU transcr
   });
   assert.equal(directParakeetWithSysCuda.action, 'download_in_app');
   assert.match(directParakeetWithSysCuda.message, /Settings > Transcription/i);
+});
+
+test('Direct Windows driver_too_old takes precedence over availability.supported === false and preserves feature-specific minimums', () => {
+  const oldDriverSystemCuda = {
+    overallStatus: 'driver_too_old',
+    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '520.56', computeCapability: '8.9', maxCudaVersion: '11.8', maxCudaMajor: 11 },
+    backends: {
+      speakrs: {
+        ready: false,
+        status: 'driver_too_old',
+        reason: 'Driver 520.56 is older than 527.41 required for Speaker ID.',
+        guidance: 'Update your NVIDIA driver to 580.00 or newer for Speaker ID and CUDA 13 features, then restart AvaNevis.',
+      },
+      llamaCpp: {
+        ready: false,
+        status: 'driver_too_old',
+        cudaMajor: 13,
+        reason: 'Driver 520.56 supports up to CUDA 11.8, but CUDA 13 requires driver 580.00 or newer.',
+        guidance: 'Update your NVIDIA driver to 580.00 or newer, then select Re-check.',
+      },
+      parakeetGpu: {
+        ready: false,
+        status: 'driver_too_old',
+        reason: 'Driver 520.56 does not support CUDA 13 (580.00+ required).',
+      },
+    },
+  };
+
+  // Speakrs with hasGPU: true AND availability.supported: false must request driver update (527.41+), not missing GPU
+  const speakrsOutdated = buildBackendGpuGuidance({
+    backend: 'speakrs',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070', computeCapability: '8.9', systemCuda: oldDriverSystemCuda },
+    availability: { supported: false, reason: 'Installed NVIDIA driver 520.56 is older than 527.41 required for Speaker ID.' },
+  });
+  assert.equal(speakrsOutdated.title, 'Update your NVIDIA driver');
+  assert.equal(speakrsOutdated.action, 'update_driver_and_recheck');
+  assert.equal(speakrsOutdated.missingComponent, 'NVIDIA driver');
+  assert.match(speakrsOutdated.message, /527\.41/);
+  assert.match(speakrsOutdated.message, /restart AvaNevis/);
+  assert.doesNotMatch(speakrsOutdated.message, /Re-check|PTX JIT/i);
+  assert.equal(speakrsOutdated.links[0].label, 'Download NVIDIA drivers');
+  assert.equal(speakrsOutdated.links[0].url, STORE_NVIDIA_URLS.nvidiaDrivers);
+
+  // Summaries & Chat with hasGPU: true AND availability.supported: false must request driver update (580.00+)
+  const summaryOutdated = buildBackendGpuGuidance({
+    backend: 'summary',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070', computeCapability: '8.9', systemCuda: oldDriverSystemCuda },
+    availability: { supported: false, reason: 'Installed NVIDIA driver 520.56 is too old for CUDA 13 Summaries & Chat (580.00+ required).' },
+  });
+  assert.equal(summaryOutdated.title, 'Update your NVIDIA driver');
+  assert.equal(summaryOutdated.action, 'update_driver_and_recheck');
+  assert.equal(summaryOutdated.missingComponent, 'NVIDIA driver');
+  assert.match(summaryOutdated.message, /580\.00/);
+  assert.match(summaryOutdated.message, /restart AvaNevis/);
+  assert.doesNotMatch(summaryOutdated.message, /Re-check/i);
+
+  // Precedence: pre-Turing GPU (< 7.5) beats driver_too_old
+  const preTuringWithOldDriver = buildBackendGpuGuidance({
+    backend: 'speakrs',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, gpuName: 'GeForce GTX 1080', computeCapability: '6.1', systemCuda: oldDriverSystemCuda },
+    availability: { supported: false },
+  });
+  assert.equal(preTuringWithOldDriver.title, 'GPU not supported by CUDA 13');
+  assert.equal(preTuringWithOldDriver.action, 'cpu_only');
+
+  // Precedence: missing GPU beats driver_too_old
+  const missingGpuWithStaleSystemCuda = buildBackendGpuGuidance({
+    backend: 'speakrs',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: false, systemCuda: oldDriverSystemCuda },
+    availability: { supported: false },
+  });
+  assert.equal(missingGpuWithStaleSystemCuda.title, 'NVIDIA GPU and driver required for Speaker ID');
+  assert.equal(missingGpuWithStaleSystemCuda.action, 'cpu_only');
+  assert.doesNotMatch(missingGpuWithStaleSystemCuda.message, /PTX JIT/i);
+
+  // Remaining availability.supported === false when driver is NOT too old
+  const speakrsUnavailable = buildBackendGpuGuidance({
+    backend: 'speakrs',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, gpuName: 'RTX 4070', computeCapability: '8.9' },
+    availability: { supported: false },
+  });
+  assert.equal(speakrsUnavailable.title, 'NVIDIA GPU and driver required for Speaker ID');
+  assert.doesNotMatch(speakrsUnavailable.message, /PTX JIT/i);
+
+  // Direct Windows Speaker ID ready copy is plain English
+  const speakrsReady = buildBackendGpuGuidance({
+    backend: 'speakrs',
+    platform: 'win32',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, gpuName: 'RTX 4070', computeCapability: '8.9' },
+    availability: { supported: true },
+  });
+  assert.equal(speakrsReady.title, 'Speaker ID GPU ready');
+  assert.equal(speakrsReady.message, 'Speaker ID uses your NVIDIA driver directly. No CUDA Toolkit or cuDNN installation is required.');
+});
+
+test('Store summary guidance and view model reconcile CUDA major defaults (absent -> 13, explicit 12 -> 12, explicit 13 -> 13) and split driver component', () => {
+  // Absent cudaMajor defaults to 13 (ready and missing toolkit checks)
+  const absentReady = buildBackendGpuGuidance({
+    backend: 'summary',
+    platform: 'win32',
+    isStoreBuild: true,
+    systemCuda: {
+      driver: { available: true, gpuName: 'RTX 4070', driverVersion: '585.10', maxCudaVersion: '13.1', maxCudaMajor: 13 },
+      cuda13: { major: 13, minor: 1, version: '13.1' },
+      backends: { llamaCpp: { ready: true, status: 'ready' } },
+    },
+  });
+  assert.match(absentReady.message, /CUDA 13 Toolkit/);
+
+  const absentMissing = buildBackendGpuGuidance({
+    backend: 'summary',
+    platform: 'win32',
+    isStoreBuild: true,
+    systemCuda: {
+      driver: { available: true, gpuName: 'RTX 4070', driverVersion: '585.10', maxCudaVersion: '13.1', maxCudaMajor: 13 },
+      cuda12: { major: 12, minor: 8, version: '12.8' },
+      cuda13: null,
+      backends: { llamaCpp: { ready: false, status: 'missing_cuda_toolkit', code: 'MISSING_CUDA_TOOLKIT' } },
+    },
+  });
+  assert.equal(absentMissing.missingComponent, 'CUDA 13 Toolkit');
+  assert.equal(absentMissing.links[0].label, 'Download CUDA 13 Toolkit');
+  assert.equal(absentMissing.links[0].url, STORE_NVIDIA_URLS.cudaToolkit);
+
+  // CUDA 13 present + unverified llamaCpp does NOT falsely fall back to missing CUDA 12
+  const cuda13Unverified = buildBackendGpuGuidance({
+    backend: 'summary',
+    platform: 'win32',
+    isStoreBuild: true,
+    systemCuda: {
+      driver: { available: true, gpuName: 'RTX 4070', driverVersion: '585.10', maxCudaVersion: '13.1', maxCudaMajor: 13 },
+      cuda12: null,
+      cuda13: { major: 13, minor: 1, version: '13.1' },
+      backends: { llamaCpp: { ready: false, status: 'runtime_unavailable', code: 'LLAMA_CUDA_RUNTIME_UNVERIFIED', cudaMajor: 13 } },
+    },
+  });
+  assert.equal(cuda13Unverified.title, 'Summaries & Chat runtime unavailable');
+  assert.equal(cuda13Unverified.missingComponent, 'CUDA 13 Toolkit');
+
+  // Explicit CUDA 12 remains supported and points to CUDA 12 archive
+  const explicitCuda12 = buildBackendGpuGuidance({
+    backend: 'summary',
+    platform: 'win32',
+    isStoreBuild: true,
+    systemCuda: {
+      driver: { available: true, gpuName: 'RTX 4070', driverVersion: '585.10', maxCudaVersion: '13.1', maxCudaMajor: 13 },
+      cuda12: null,
+      cuda13: { major: 13, minor: 1, version: '13.1' },
+      backends: { llamaCpp: { ready: false, status: 'missing_cuda_toolkit', code: 'MISSING_CUDA_TOOLKIT', cudaMajor: 12 } },
+    },
+  });
+  assert.equal(explicitCuda12.missingComponent, 'CUDA 12 Toolkit');
+  assert.equal(explicitCuda12.links[0].url, STORE_NVIDIA_URLS.cuda12Archive);
+
+  // Store view model splits NVIDIA Driver into primary GPU name + secondary detail and omits detail for others
+  const vm = buildStoreGpuStatusViewModel(makeSystemCuda({
+    llamaCudaMajor: 13,
+    driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '585.10', maxCudaVersion: '13.1', maxCudaMajor: 13 },
+    cuda12: { major: 12, minor: 8, version: '12.8', binDir: 'C:\\CUDA\\v12.8\\bin' },
+  }));
+  const driverComp = vm.components.find((c) => c.id === 'driver');
+  const toolkitComp = vm.components.find((c) => c.id === 'cudaToolkit');
+  const cudnnComp = vm.components.find((c) => c.id === 'cudnn9');
+  assert.equal(driverComp.value, 'NVIDIA GeForce RTX 4070');
+  assert.equal(driverComp.detail, 'Driver 585.10 · Supports CUDA 13.1');
+  assert.equal(toolkitComp.detail, undefined);
+  assert.equal(cudnnComp.detail, undefined);
+  assert.deepEqual(
+    vm.guidance.links.map((l) => l.label),
+    ['Download CUDA 13 Toolkit', 'Download cuDNN 9 for CUDA 13'],
+  );
 });

@@ -150,7 +150,14 @@ const {
   isDesktopCaptureDisabledSelection,
   resolveInitialDeviceSelection,
 } = window.platformSelectionHelpers;
-const { writeSignalTrace } = window.canvasHelpers;
+const {
+  roundedBar,
+  mapVisualizerLevel,
+  advanceVisualizerEnvelope,
+  visualizerHistorySize,
+  visualizerBarX,
+  visualizerBarHeight,
+} = window.canvasHelpers;
 const {
   getKeyboardShortcutAria,
   getKeyboardShortcutBindings,
@@ -2153,6 +2160,12 @@ function setupHistoryDetailTabs() {
 
 function activateTab(targetTab) {
   closeActiveTagPopover();
+  const setupSection = typeof document.querySelector === 'function'
+    ? document.querySelector('.setup-section.compact')
+    : null;
+  if (setupSection) {
+    setupSection.hidden = targetTab !== 'record';
+  }
   if (targetTab !== 'record' && typeof stopMicPreflight === 'function') {
     void stopMicPreflight();
   }
@@ -2797,6 +2810,14 @@ function loadTranscriptionPreferences() {
   return transcriptionEnginePreferences;
 }
 
+function syncDeviceSelectTitle(selectEl) {
+  if (!selectEl || !selectEl.options) {
+    return;
+  }
+  const selected = selectEl.selectedIndex >= 0 ? selectEl.options[selectEl.selectedIndex] : null;
+  selectEl.title = selected ? String(selected.textContent || '').trim() : '';
+}
+
 // Apply saved settings to UI controls
 function applySavedSettings(devices = {}, hostFamily = 'unknown') {
   const settings = loadSettings();
@@ -2806,11 +2827,13 @@ function applySavedSettings(devices = {}, hostFamily = 'unknown') {
     defaultId: devices.defaults?.default_input,
     devices: devices.inputs,
   });
+  syncDeviceSelectTitle(micSelect);
   desktopSelect.value = resolveInitialDeviceSelection({
     savedId: settings.desktopId,
     defaultId: devices.defaults?.default_output,
     devices: decorateDesktopDevices(devices.loopbacks, hostFamily),
   });
+  syncDeviceSelectTitle(desktopSelect);
 
   syncTranscriptionLanguageControls();
   renderTranscriptionEngineSettings();
@@ -4027,6 +4050,7 @@ function setupEventListeners() {
 
   // Save settings when selections change
   micSelect.addEventListener('change', () => {
+    syncDeviceSelectTitle(micSelect);
     saveSettings({ micId: micSelect.value });
     if (typeof stopMicPreflight === 'function') {
       void stopMicPreflight();
@@ -4034,6 +4058,7 @@ function setupEventListeners() {
   });
 
   desktopSelect.addEventListener('change', () => {
+    syncDeviceSelectTitle(desktopSelect);
     saveSettings({ desktopId: desktopSelect.value });
   });
 
@@ -6941,6 +6966,15 @@ function setupTabs() {
       activateTab(button.dataset.tab);
     });
   });
+
+  const activePane = document.querySelector('.tab-pane.active');
+  const initialTab = activePane && typeof activePane.id === 'string' && activePane.id.endsWith('-tab')
+    ? activePane.id.slice(0, -4)
+    : 'record';
+  const setupSection = document.querySelector('.setup-section.compact');
+  if (setupSection) {
+    setupSection.hidden = initialTab !== 'record';
+  }
 }
 
 function setStatusBadge(badge, status) {
@@ -7142,7 +7176,15 @@ function renderFootprintRows(container, rows) {
   clearElement(container);
   rows.filter((row) => row && row.value).forEach((row) => {
     const item = document.createElement('div');
-    item.textContent = `${row.label}: ${row.value}`;
+    item.className = 'footprint-row';
+    const labelEl = document.createElement('span');
+    labelEl.className = 'footprint-label';
+    labelEl.textContent = String(row.label || '');
+    const valueEl = document.createElement('span');
+    valueEl.className = 'footprint-value';
+    valueEl.textContent = String(row.value || '');
+    item.appendChild(labelEl);
+    item.appendChild(valueEl);
     container.appendChild(item);
   });
 }
@@ -7179,8 +7221,11 @@ function updateDiarizationFootprint(diarization) {
       ? 'about 260 MB'
       : ((platform === 'win32' || platform === 'linux' || acceleration === 'cuda') ? 'about 31 MB' : ''));
   const downloadState = aiAddonDownloadState.diarization;
+  const formattedFallbackDownload = downloadFallback
+    ? `${downloadFallback[0].toUpperCase()}${downloadFallback.slice(1)}`
+    : '';
   renderFootprintRows(document.getElementById('diarization-footprint'), [
-    { label: 'Download', value: estimatedDownload ? `up to ${formatBytes(estimatedDownload)}` : downloadFallback },
+    { label: 'Download', value: estimatedDownload ? `Up to ${formatBytes(estimatedDownload)}` : formattedFallbackDownload },
     { label: 'Progress', value: downloadState.active ? `${Math.round(downloadState.percent || 0)}%` : null },
     { label: 'Installed', value: installed ? formatBytes(installed) : (estimatedInstalled ? `about ${formatBytes(estimatedInstalled)}` : 'Not installed') },
     { label: 'Hardware', value: runtimeLabel },
@@ -7433,7 +7478,7 @@ function summaryDownloadConfirmation(model, library) {
     `Peak free space needed: ${size(required)} (Available: ${size(available)})`,
     shortfall ? `Free another ${formatBytes(shortfall)} before setup.` : '',
     '',
-    'Runs locally on this device — no account or cloud upload.',
+    'Summaries & Chat run on this device. Your recordings stay on this device.',
     'You can cancel or retry at any time; existing recordings and any Ready models stay untouched.',
   ].filter((line, index, arr) => line !== '' || index === 1 || (index < arr.length - 1 && arr[index + 1] !== '')).join('\n');
 }
@@ -8370,20 +8415,33 @@ function updateAiAddonSettings(status) {
     if (statusText) {
       const rendererPlatform = typeof getRendererPlatform === 'function' ? getRendererPlatform() : undefined;
       const isStoreBuild = Boolean(typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild);
-      let statusMessage = getDiarizationSetupMessage(diarization, {
-        platform: rendererPlatform,
-        isStoreBuild,
-      });
-      if (
-        rendererPlatform === 'win32'
+      const missingDirectWinGpu = rendererPlatform === 'win32'
         && !isStoreBuild
         && diarization.status === 'notConfigured'
         && typeof homePromptContext !== 'undefined'
-        && homePromptContext?.hasNvidiaGpu === false
-      ) {
-        statusMessage = `${statusMessage} No NVIDIA GPU was detected on this Windows PC; speaker identification requires an NVIDIA GPU (CUDA).`;
+        && homePromptContext?.hasNvidiaGpu === false;
+      const hasActionableReason = Boolean(
+        diarization.error
+        || (diarization.validation && diarization.validation.message)
+        || (diarization.cache && diarization.cache.reason)
+        || (diarization.runtimeCache && diarization.runtimeCache.reason)
+        || (diarization.availability && diarization.availability.reason)
+        || diarization.cliPresent === false,
+      );
+      if (diarization.status === 'notConfigured' && !hasActionableReason && !missingDirectWinGpu) {
+        statusText.textContent = '';
+        statusText.hidden = true;
+      } else {
+        let statusMessage = getDiarizationSetupMessage(diarization, {
+          platform: rendererPlatform,
+          isStoreBuild,
+        });
+        if (missingDirectWinGpu) {
+          statusMessage = `${statusMessage} No NVIDIA GPU was detected on this Windows PC; speaker identification requires an NVIDIA GPU (CUDA).`;
+        }
+        statusText.textContent = statusMessage;
+        statusText.hidden = !statusMessage;
       }
-      statusText.textContent = statusMessage;
     }
     if (aiAddonDownloadState.diarization.active && isAiAddonTerminalStatus(diarization.status) && !aiAddonProgressHideTimers.diarization) {
       hideAiAddonProgressSoon('diarization', 2500);
@@ -8928,6 +8986,9 @@ function renderTranscriptionEngineSettings() {
   }
 
   parakeetStatusText.textContent = view.statusText;
+  if (parakeetStatusText.classList) {
+    parakeetStatusText.classList.toggle('sr-only', view.state === 'ready');
+  }
   if (parakeetActiveWarning) parakeetActiveWarning.hidden = !view.activeUnavailable;
   if (operationError) {
     operationError.textContent = parakeetEngineOperationError;
@@ -8978,6 +9039,7 @@ function renderTranscriptionEngineSettings() {
 
   const adapterRow = document.getElementById('parakeet-adapter-row');
   const adapterSelect = document.getElementById('parakeet-adapter-select');
+  const adapterHint = document.getElementById('parakeet-adapter-hint');
   if (Array.isArray(parakeetEngineStatus?.availableAdapters)) {
     renderTranscriptionEngineSettings._lastAvailableAdapters = parakeetEngineStatus.availableAdapters;
   }
@@ -9002,12 +9064,9 @@ function renderTranscriptionEngineSettings() {
           const option = document.createElement('option');
           option.value = item.adapterId;
           option.dataset.device = item.device || '';
-          const sizeLabel = Number.isFinite(item.downloadBytes) && item.downloadBytes > 0
-            ? formatBytes(item.downloadBytes)
-            : (item.device === 'cpu' ? '670.6 MB' : '2.55 GB');
           option.textContent = item.device === 'cpu'
-            ? `CPU (int8, ${sizeLabel} — no NVIDIA GPU required)`
-            : `NVIDIA CUDA GPU (fp32, ${sizeLabel} — fastest)`;
+            ? 'CPU (int8)'
+            : 'NVIDIA GPU (CUDA)';
           fragment.appendChild(option);
         }
         adapterSelect.replaceChildren(fragment);
@@ -9015,8 +9074,35 @@ function renderTranscriptionEngineSettings() {
       }
       adapterSelect.value = activeAdapterId;
       adapterSelect.disabled = parakeetEngineSettingsBusy || parakeetEngineStatus === null;
+      if (adapterHint) {
+        const activeAdapter = availableAdapters.find((item) => item.adapterId === activeAdapterId)
+          || availableAdapters[0];
+        if (activeAdapter) {
+          const hasDownloadBytes = Number.isFinite(activeAdapter.downloadBytes) && activeAdapter.downloadBytes > 0;
+          const sizeLabel = hasDownloadBytes
+            ? `${formatBytes(activeAdapter.downloadBytes)} download`
+            : '';
+          if (activeAdapter.device === 'cpu') {
+            adapterHint.textContent = sizeLabel
+              ? `INT8 · ${sizeLabel} · No NVIDIA GPU required`
+              : 'INT8 · No NVIDIA GPU required';
+          } else {
+            adapterHint.textContent = sizeLabel
+              ? `FP32 · ${sizeLabel}`
+              : 'FP32';
+          }
+          adapterHint.hidden = false;
+        } else {
+          adapterHint.textContent = '';
+          adapterHint.hidden = true;
+        }
+      }
     } else {
       adapterRow.hidden = true;
+      if (adapterHint) {
+        adapterHint.textContent = '';
+        adapterHint.hidden = true;
+      }
     }
   }
 
@@ -9484,7 +9570,14 @@ function renderStoreGpuStatusPanel(systemCuda, { isRechecking = false, recheckEr
       value.className = `store-gpu-component-value ${item.tone}`;
       value.textContent = item.value;
 
-      card.append(label, value);
+      if (item.detail) {
+        const detail = document.createElement('span');
+        detail.className = 'store-gpu-component-detail';
+        detail.textContent = item.detail;
+        card.append(label, value, detail);
+      } else {
+        card.append(label, value);
+      }
       componentsEl.appendChild(card);
     }
   }
@@ -9525,18 +9618,22 @@ function renderStoreGpuStatusPanel(systemCuda, { isRechecking = false, recheckEr
       if (guidanceTitle) guidanceTitle.textContent = vm.guidance.title;
       if (guidanceBody) guidanceBody.textContent = vm.guidance.body;
       if (linksEl) {
-        linksEl.replaceChildren();
-        for (const link of vm.guidance.links || []) {
-          if (!link || typeof link.url !== 'string' || !link.url.startsWith('https://')) {
-            continue;
+        if (typeof renderOfficialGuidanceLinks === 'function') {
+          renderOfficialGuidanceLinks(linksEl, vm.guidance.links || []);
+        } else {
+          linksEl.replaceChildren();
+          for (const link of vm.guidance.links || []) {
+            if (!link || typeof link.url !== 'string' || !link.url.startsWith('https://')) {
+              continue;
+            }
+            const anchor = document.createElement('a');
+            anchor.className = 'store-gpu-link';
+            anchor.href = link.url;
+            anchor.target = '_blank';
+            anchor.rel = 'noopener noreferrer';
+            anchor.textContent = link.label;
+            linksEl.appendChild(anchor);
           }
-          const anchor = document.createElement('a');
-          anchor.className = 'store-gpu-link';
-          anchor.href = link.url;
-          anchor.target = '_blank';
-          anchor.rel = 'noopener noreferrer';
-          anchor.textContent = link.label;
-          linksEl.appendChild(anchor);
         }
       }
     } else {
@@ -9618,6 +9715,22 @@ async function checkGPUStatus() {
 
   statusBadge.textContent = 'Checking...';
   statusBadge.className = 'setting-badge';
+  if (gpuRow3) {
+    gpuRow3.hidden = false;
+    gpuRow3.style.display = '';
+  }
+  if (gpuValue3) {
+    gpuValue3.textContent = '';
+    gpuValue3.className = 'info-value';
+  }
+  if (gpuRow4) {
+    gpuRow4.hidden = true;
+    gpuRow4.style.display = '';
+  }
+  if (gpuValue4) {
+    gpuValue4.textContent = '';
+    gpuValue4.className = 'info-value';
+  }
 
   try {
     // Get platform and distribution mode info
@@ -9659,45 +9772,47 @@ async function checkGPUStatus() {
 
       if (isAppleSilicon) {
         // Apple Silicon - Metal always available
-        gpuLabel1.textContent = 'GPU:';
+        gpuLabel1.textContent = 'GPU';
         gpuValue1.textContent = 'Apple Silicon (Metal)';
         gpuValue1.className = 'info-value success';
 
-        gpuLabel2.textContent = 'Framework:';
+        gpuLabel2.textContent = 'Framework';
         gpuValue2.textContent = 'MLX (Metal acceleration)';
         gpuValue2.className = 'info-value success';
 
-        gpuLabel3.textContent = 'Status:';
+        gpuLabel3.textContent = 'Status';
         gpuValue3.textContent = 'Enabled by default';
         gpuValue3.className = 'info-value success';
-        if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics:';
+        if (gpuRow3) gpuRow3.hidden = false;
+        if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
         if (gpuValue4) {
           gpuValue4.textContent = 'Built in on Apple Silicon. No extra setup needed.';
           gpuValue4.className = 'info-value';
         }
-        if (gpuRow4) gpuRow4.style.display = 'flex';
+        if (gpuRow4) gpuRow4.hidden = false;
 
         statusBadge.textContent = 'Enabled (Metal)';
         statusBadge.classList.add('enabled');
       } else {
         // Intel Mac — Apple Silicon (arm64) is required on macOS
-        gpuLabel1.textContent = 'Chip:';
+        gpuLabel1.textContent = 'Chip';
         gpuValue1.textContent = 'Intel (x64)';
         gpuValue1.className = 'info-value';
 
-        gpuLabel2.textContent = 'Acceleration:';
+        gpuLabel2.textContent = 'Acceleration';
         gpuValue2.textContent = 'Unsupported on macOS (requires Apple Silicon)';
         gpuValue2.className = 'info-value warning';
 
-        gpuLabel3.textContent = 'Framework:';
+        gpuLabel3.textContent = 'Framework';
         gpuValue3.textContent = 'Apple Silicon required (Parakeet v3 / MLX / CoreML)';
         gpuValue3.className = 'info-value';
-        if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics:';
+        if (gpuRow3) gpuRow3.hidden = false;
+        if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
         if (gpuValue4) {
           gpuValue4.textContent = 'Apple Silicon (arm64) is required on macOS for Parakeet v3 and local AI.';
           gpuValue4.className = 'info-value';
         }
-        if (gpuRow4) gpuRow4.style.display = 'flex';
+        if (gpuRow4) gpuRow4.hidden = false;
 
         statusBadge.textContent = 'Apple Silicon Required';
         statusBadge.classList.add('disabled');
@@ -9719,45 +9834,76 @@ async function checkGPUStatus() {
         ? buildDirectGpuSettingsGuidance({ platform, arch: homePromptContext.arch || 'x64', gpuInfo, systemCuda })
         : null;
       gpuDescription.textContent = (directGuidance && directGuidance.description)
-        || 'Speaker ID and Summaries & Chat use your NVIDIA driver directly. Parakeet GPU transcription has its own setup in Settings > Transcription.';
-      gpuLabel1.textContent = 'GPU Detected:';
-      gpuValue1.textContent = hasGpu ? (gpuInfo.gpuName || 'NVIDIA GPU') : 'No NVIDIA GPU detected';
-      gpuValue1.className = hasGpu ? 'info-value success' : 'info-value warning';
-      gpuLabel2.textContent = 'Acceleration:';
-      const hasSystemCuda13 = Boolean(systemCuda && systemCuda.cuda13);
+        || 'Speaker ID uses your NVIDIA driver directly. GPU transcription and Summaries & Chat download their own CUDA 13 files when you set them up.';
       const badgeLabel = (directGuidance && directGuidance.statusLabel) || (hasGpu ? 'Driver Detected' : 'CPU Only');
       const isDirectCpuOnly = !hasGpu || badgeLabel === 'CPU Only';
       const isDirectDriverTooOld = badgeLabel === 'Driver Update Needed';
-      gpuValue2.textContent = isDirectCpuOnly
-        ? 'CPU only'
-        : (isDirectDriverTooOld
-          ? 'NVIDIA driver update needed'
-          : (hasSystemCuda13 ? `NVIDIA driver · System CUDA ${systemCuda.cuda13.version}` : 'NVIDIA driver'));
-      gpuValue2.className = (isDirectCpuOnly || isDirectDriverTooOld) ? 'info-value warning' : 'info-value';
-      gpuLabel3.textContent = 'GPU setup:';
-      gpuValue3.textContent = isDirectCpuOnly
-        ? 'CPU transcription (Parakeet ONNX int8)'
-        : (isDirectDriverTooOld
-          ? 'Update NVIDIA driver for CUDA 13 features'
-          : 'Speaker ID uses driver directly; GPU transcription & Summaries download pinned CUDA 13 in app');
-      gpuValue3.className = 'info-value';
-      if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics:';
+      const detectedDriverVersion = (systemCuda && systemCuda.driver && typeof systemCuda.driver.driverVersion === 'string' && systemCuda.driver.driverVersion.trim())
+        ? systemCuda.driver.driverVersion.trim()
+        : '';
+      const hasSystemCuda13 = Boolean(systemCuda && systemCuda.cuda13 && systemCuda.cuda13.version);
+      const cudnnInstallations = systemCuda && systemCuda.cudnn9 && Array.isArray(systemCuda.cudnn9.installations)
+        ? systemCuda.cudnn9.installations
+        : [];
+      const hasVerifiedCudnn13 = Boolean(
+        systemCuda
+        && systemCuda.cudnn9
+        && systemCuda.cudnn9.found
+        && (cudnnInstallations.length > 0
+          ? cudnnInstallations.some((item) => item && item.cudaMajor === 13)
+          : systemCuda.cudnn9.cudaMajor === 13),
+      );
+
+      gpuLabel1.textContent = 'GPU detected';
+      gpuValue1.textContent = hasGpu ? (gpuInfo.gpuName || 'NVIDIA GPU') : 'No NVIDIA GPU detected';
+      gpuValue1.className = hasGpu && !isDirectCpuOnly ? 'info-value success' : 'info-value warning';
+
+      gpuLabel2.textContent = 'NVIDIA driver';
+      if (!hasGpu) {
+        gpuValue2.textContent = 'Not detected';
+        gpuValue2.className = 'info-value warning';
+      } else if (isDirectDriverTooOld) {
+        gpuValue2.textContent = detectedDriverVersion
+          ? `${detectedDriverVersion} · Update needed`
+          : 'Update needed';
+        gpuValue2.className = 'info-value warning';
+      } else {
+        gpuValue2.textContent = detectedDriverVersion || 'Detected';
+        gpuValue2.className = 'info-value';
+      }
+
+      gpuLabel3.textContent = 'GPU setup';
+      if (!isDirectCpuOnly && !isDirectDriverTooOld && hasSystemCuda13) {
+        gpuValue3.textContent = hasVerifiedCudnn13
+          ? `System CUDA ${systemCuda.cuda13.version} · cuDNN 9`
+          : `System CUDA ${systemCuda.cuda13.version}`;
+        gpuValue3.className = 'info-value';
+        if (gpuRow3) gpuRow3.hidden = false;
+      } else if (isDirectCpuOnly) {
+        gpuValue3.textContent = 'CPU transcription (Parakeet ONNX int8)';
+        gpuValue3.className = 'info-value';
+        if (gpuRow3) gpuRow3.hidden = false;
+      } else {
+        gpuValue3.textContent = '';
+        gpuValue3.className = 'info-value';
+        if (gpuRow3) gpuRow3.hidden = true;
+      }
+
+      if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
       if (gpuValue4) {
-        gpuValue4.textContent = (directGuidance && directGuidance.guidanceBody)
-          || (hasGpu
-            ? 'Uses the installed NVIDIA driver.'
-            : 'Speaker ID and Summaries & Chat need an NVIDIA GPU and driver.');
+        gpuValue4.textContent = '';
         gpuValue4.className = 'info-value';
       }
-      if (gpuRow4) gpuRow4.style.display = 'flex';
+      if (gpuRow4) gpuRow4.hidden = true;
+
       statusBadge.textContent = badgeLabel;
       statusBadge.classList.add(!isDirectCpuOnly && !isDirectDriverTooOld ? 'enabled' : 'disabled');
       gpuActions.style.display = 'none';
       installBtn.disabled = true;
     } else if (platform === 'linux') {
-      // Linux (H-7): Speaker ID and Summaries & Chat use the NVIDIA driver
-      // directly; AvaNevis installs no CUDA runtime. A leftover managed CUDA 12
-      // tree from an earlier version can only be uninstalled here.
+      // Linux (H-7): Speaker ID uses the NVIDIA driver directly; Summaries & Chat
+      // and Parakeet GPU have separate CUDA 13 requirements. A leftover managed
+      // CUDA 12 tree from an earlier version can only be uninstalled here.
       const gpuInfo = await window.electronAPI.checkGPU();
       ctaState.gpuInfo = gpuInfo;
       const cudaInfo = await window.electronAPI.checkCUDA();
@@ -9765,26 +9911,54 @@ async function checkGPUStatus() {
       const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
       const legacyRuntime = shouldShowGpuUninstallButton(platform, cudaInfo);
       const unsupportedCopy = getUnsupportedGpuSettingsCopy(platform);
-      gpuDescription.textContent = hasGpu ? getLinuxCudaSettingsDescription() : unsupportedCopy.description;
-      gpuLabel1.textContent = 'GPU Detected:';
+      const directGuidance = typeof buildDirectGpuSettingsGuidance === 'function'
+        ? buildDirectGpuSettingsGuidance({ platform, arch: homePromptContext.arch || 'x64', gpuInfo, cudaInfo })
+        : null;
+      const computeCap = (gpuInfo && gpuInfo.computeCapability) || null;
+      const isPreTuring = hasGpu && computeCap != null && computeCap !== '' && Number(computeCap) < 7.5;
+      const linuxDriverVersion = (gpuInfo && typeof gpuInfo.driverVersion === 'string' && gpuInfo.driverVersion.trim())
+        ? gpuInfo.driverVersion.trim()
+        : ((cudaInfo && typeof cudaInfo.driverVersion === 'string' && cudaInfo.driverVersion.trim())
+          ? cudaInfo.driverVersion.trim()
+          : '');
+
+      gpuDescription.textContent = hasGpu && !isPreTuring
+        ? getLinuxCudaSettingsDescription()
+        : ((directGuidance && directGuidance.description) || unsupportedCopy.description);
+
+      gpuLabel1.textContent = 'GPU detected';
       gpuValue1.textContent = hasGpu ? (gpuInfo.gpuName || 'NVIDIA GPU') : 'No NVIDIA GPU detected';
-      gpuValue1.className = hasGpu ? 'info-value success' : 'info-value warning';
-      gpuLabel2.textContent = 'Acceleration:';
-      gpuValue2.textContent = hasGpu ? 'NVIDIA driver' : 'CPU only';
-      gpuValue2.className = 'info-value';
-      gpuLabel3.textContent = 'GPU setup:';
-      gpuValue3.textContent = legacyRuntime ? 'Older CUDA 12 runtime installed' : 'Nothing to install here';
-      gpuValue3.className = legacyRuntime ? 'info-value warning' : 'info-value';
-      if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics:';
-      if (gpuValue4) {
-        gpuValue4.textContent = legacyRuntime
-          ? getLinuxLegacyCudaRuntimeCopy()
-          : (hasGpu ? 'Uses the installed NVIDIA driver.' : unsupportedCopy.diagnostics);
-        gpuValue4.className = legacyRuntime ? 'info-value warning' : 'info-value';
+      gpuValue1.className = hasGpu && !isPreTuring ? 'info-value success' : 'info-value warning';
+
+      gpuLabel2.textContent = 'NVIDIA driver';
+      gpuValue2.textContent = hasGpu ? (linuxDriverVersion || 'Detected') : 'Not detected';
+      gpuValue2.className = hasGpu ? 'info-value' : 'info-value warning';
+
+      gpuLabel3.textContent = 'GPU setup';
+      if (legacyRuntime) {
+        gpuValue3.textContent = 'Older CUDA 12 runtime installed';
+        gpuValue3.className = 'info-value warning';
+        if (gpuRow3) gpuRow3.hidden = false;
+      } else if (!hasGpu || isPreTuring) {
+        gpuValue3.textContent = 'CPU transcription (Parakeet ONNX int8)';
+        gpuValue3.className = 'info-value';
+        if (gpuRow3) gpuRow3.hidden = false;
+      } else {
+        gpuValue3.textContent = '';
+        gpuValue3.className = 'info-value';
+        if (gpuRow3) gpuRow3.hidden = true;
       }
-      if (gpuRow4) gpuRow4.style.display = 'flex';
-      statusBadge.textContent = hasGpu ? 'Driver Detected' : unsupportedCopy.statusLabel;
-      statusBadge.classList.add(hasGpu ? 'enabled' : 'disabled');
+
+      if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
+      if (gpuValue4) {
+        gpuValue4.textContent = '';
+        gpuValue4.className = 'info-value';
+      }
+      if (gpuRow4) gpuRow4.hidden = true;
+
+      statusBadge.textContent = (directGuidance && directGuidance.statusLabel)
+        || (hasGpu && !isPreTuring ? 'Driver Detected' : unsupportedCopy.statusLabel);
+      statusBadge.classList.add(hasGpu && !isPreTuring ? 'enabled' : 'disabled');
       installBtn.style.display = 'none';
       installBtn.disabled = true;
       uninstallBtn.style.display = legacyRuntime ? 'block' : 'none';
@@ -9792,21 +9966,22 @@ async function checkGPUStatus() {
     } else {
       const copy = getUnsupportedGpuSettingsCopy(platform);
       gpuDescription.textContent = copy.description;
-      gpuLabel1.textContent = 'Platform:';
+      gpuLabel1.textContent = 'Platform';
       gpuValue1.textContent = platform || 'unknown';
       gpuValue1.className = 'info-value';
-      gpuLabel2.textContent = 'Acceleration:';
+      gpuLabel2.textContent = 'Acceleration';
       gpuValue2.textContent = 'CPU only';
       gpuValue2.className = 'info-value';
-      gpuLabel3.textContent = 'GPU setup:';
+      gpuLabel3.textContent = 'GPU setup';
       gpuValue3.textContent = copy.statusLabel;
       gpuValue3.className = 'info-value warning';
-      if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics:';
+      if (gpuRow3) gpuRow3.hidden = false;
+      if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
       if (gpuValue4) {
         gpuValue4.textContent = copy.diagnostics;
         gpuValue4.className = 'info-value';
       }
-      if (gpuRow4) gpuRow4.style.display = 'flex';
+      if (gpuRow4) gpuRow4.hidden = false;
       statusBadge.textContent = copy.statusLabel;
       statusBadge.classList.add('disabled');
       gpuActions.style.display = 'none';
@@ -10580,8 +10755,20 @@ async function handleCopyManualInstallCommand() {
 }
 
 // ============================================================================
-// Audio Visualizer Class — restrained, interpolated, dual-channel signal monitor
+// Audio Visualizer Class — continuously scrolling centered capsule-bar monitor
 // ============================================================================
+
+const VISUALIZER_BAR_WIDTH = 3;
+const VISUALIZER_BAR_PITCH = 5;
+const VISUALIZER_SCROLL_SPEED = 75;
+const VISUALIZER_SAMPLE_MS = (1000 * VISUALIZER_BAR_PITCH) / VISUALIZER_SCROLL_SPEED;
+const VISUALIZER_MIN_FRAME_INTERVAL_MS = 15; // cap redraws at ~60fps on 120Hz ProMotion displays
+const VISUALIZER_MAX_CATCHUP_MS = 250;
+const VISUALIZER_HEARTBEAT_TIMEOUT_MS = 5000;
+const VISUALIZER_HEARTBEAT_FADE_TAU_MS = 300;
+const VISUALIZER_HEARTBEAT_CLEAR_MS = 1500;
+const VISUALIZER_LONG_HIDDEN_CLEAR_MS = 3000;
+const VISUALIZER_MIN_BAR_HEIGHT = 1.5;
 
 class AudioVisualizer {
   constructor() {
@@ -10591,59 +10778,415 @@ class AudioVisualizer {
     this.micTrackEl = document.getElementById('mic-visualizer-track');
     this.desktopTrackEl = document.getElementById('desktop-visualizer-track');
 
-    this.micCtx = this.micCanvas.getContext('2d');
-    this.desktopCtx = this.desktopCanvas.getContext('2d');
+    this.micCtx = this.micCanvas ? this.micCanvas.getContext('2d') : null;
+    this.desktopCtx = this.desktopCanvas ? this.desktopCanvas.getContext('2d') : null;
 
     // Which tracks this recording actually captures. A source that was never
     // opened must not be shown as a flat, permanently silent meter.
     this.includeMic = true;
     this.includeDesktop = true;
 
-    // History buffers — current displayed values (smoothly interpolated)
-    this.bufferSize = 96;
-    this.micBuffer = new Array(this.bufferSize).fill(0);
-    this.desktopBuffer = new Array(this.bufferSize).fill(0);
-    this.micTrace = new Float32Array(this.bufferSize);
-    this.desktopTrace = new Float32Array(this.bufferSize);
-
-    // Per-channel "current incoming sample" target. Each draw frame the
-    // newest column lerps toward this target so the wave keeps moving even
-    // between the recorder's 5 Hz updates.
-    this.micTarget = 0;
-    this.desktopTarget = 0;
-
-    // Sample-arrival metering — decides when to "shift" a new column in.
-    // The recorder emits at ~5 Hz (every 200ms); we shift at that cadence.
-    this.lastShiftTime = 0;
-    this.shiftIntervalMs = 80; // visual shift cadence — denser than recorder for fluidity
-    this.tracePhase = 0;
-
-    this.rafId = null;
-    this.isRunning = false;
-
-    this.lastUpdateTime = 0;
-    this.warningShown = false;
-    this._lastDrawnMicTarget = null;
-    this._lastDrawnDesktopTarget = null;
-    this._visibilityHandler = null;
-
     this.dpr = 1;
     this.micColor = '184, 168, 201';
     this.desktopColor = '168, 176, 200';
+
+    const initialHistorySize = visualizerHistorySize(520);
+    this._tracks = {
+      mic: this._createTrackState('mic', this.micCanvas, this.micCtx, this.micTrackEl, 1.5, this.micColor, initialHistorySize),
+      desktop: this._createTrackState('desktop', this.desktopCanvas, this.desktopCtx, this.desktopTrackEl, 0.9, this.desktopColor, initialHistorySize),
+    };
+
+    this.rafId = null;
+    this.isRunning = false;
+    this.reducedMotion = false;
+
+    this.lastFrameTime = 0;
+    this.lastDrawTime = -Infinity;
+    this.accumulatorMs = 0;
+    this.lastPacketTime = 0;
+    this.heartbeatExpired = false;
+    this.heartbeatHistoryCleared = false;
+    this.warningShown = false;
+    this.heartbeatTimerId = null;
+    this.hiddenSince = null;
+
+    this._visibilityHandler = null;
+    this._resizeHandler = null;
+    this._resizeObserver = null;
+    this._reducedMotionMedia = null;
+    this._reducedMotionHandler = null;
+    this._dprMedia = null;
+    this._dprHandler = null;
+
+    this._frame = this._frame.bind(this);
   }
 
-  _setupCanvas(canvas, ctx) {
+  _createTrackState(id, canvas, ctx, trackEl, radius, color, historySize) {
+    return {
+      id,
+      canvas,
+      ctx,
+      trackEl,
+      radius,
+      color,
+      width: 0,
+      height: 0,
+      dpr: 1,
+      history: new Float32Array(historySize),
+      writeIndex: 0,
+      sampleCount: 0,
+      envelope: 0,
+      target: 0,
+      muted: false,
+      gradient: null,
+      gradientHeadX: 0,
+      gradientColor: '',
+    };
+  }
+
+  _getIncludedTracks() {
+    const tracks = [];
+    if (this.includeMic && this._tracks.mic.canvas && this._tracks.mic.ctx) {
+      tracks.push(this._tracks.mic);
+    }
+    if (this.includeDesktop && this._tracks.desktop.canvas && this._tracks.desktop.ctx) {
+      tracks.push(this._tracks.desktop);
+    }
+    return tracks;
+  }
+
+  _clearTrackHistory(track) {
+    track.history.fill(0);
+    track.writeIndex = 0;
+    track.sampleCount = 0;
+    track.envelope = 0;
+  }
+
+  _clearAllHistory() {
+    this._clearTrackHistory(this._tracks.mic);
+    this._clearTrackHistory(this._tracks.desktop);
+    this.accumulatorMs = 0;
+  }
+
+  _resizeTrackHistory(track, newSize) {
+    const targetSize = Math.max(3, newSize);
+    const oldBuf = track.history;
+    const oldLen = oldBuf.length;
+    if (oldLen === targetSize) return;
+
+    const newBuf = new Float32Array(targetSize);
+    const kept = Math.min(track.sampleCount, targetSize);
+    for (let k = 0; k < kept; k += 1) {
+      const age = kept - 1 - k;
+      const srcIdx = (((track.writeIndex - 1 - age) % oldLen) + oldLen) % oldLen;
+      newBuf[k] = oldBuf[srcIdx];
+    }
+    track.history = newBuf;
+    track.writeIndex = kept % targetSize;
+    track.sampleCount = kept;
+  }
+
+  _setupTrackCanvas(track) {
+    if (!track || !track.canvas || !track.ctx) return false;
+    const rect = track.canvas.getBoundingClientRect();
+    if (!Number.isFinite(rect.width) || !Number.isFinite(rect.height) || rect.width <= 0 || rect.height <= 0) {
+      return false;
+    }
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
+    const cssWidth = Math.round(rect.width);
+    const cssHeight = Math.round(rect.height);
+    const backingWidth = Math.round(cssWidth * dpr);
+    const backingHeight = Math.round(cssHeight * dpr);
+
+    const dimensionsChanged = track.width !== cssWidth
+      || track.height !== cssHeight
+      || track.dpr !== dpr
+      || track.canvas.width !== backingWidth
+      || track.canvas.height !== backingHeight;
+
     this.dpr = dpr;
-    canvas.width = Math.round(rect.width * dpr);
-    canvas.height = Math.round(rect.height * dpr);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.scale(dpr, dpr);
+    if (dimensionsChanged) {
+      track.width = cssWidth;
+      track.height = cssHeight;
+      track.dpr = dpr;
+      track.canvas.width = backingWidth;
+      track.canvas.height = backingHeight;
+      track.gradient = null;
+      this._resizeTrackHistory(track, visualizerHistorySize(cssWidth));
+    }
+    track.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return true;
+  }
+
+  _measureIncludedTracks() {
+    for (const track of this._getIncludedTracks()) {
+      this._setupTrackCanvas(track);
+    }
+  }
+
+  _ensureTrackGradient(track, headX) {
+    const gradEnd = Math.max(1, headX);
+    if (track.gradient && track.gradientHeadX === gradEnd && track.gradientColor === track.color) {
+      return track.gradient;
+    }
+    const grad = track.ctx.createLinearGradient(0, 0, gradEnd, 0);
+    grad.addColorStop(0, `rgba(${track.color}, 0.38)`);
+    grad.addColorStop(0.2, `rgba(${track.color}, 0.70)`);
+    grad.addColorStop(0.8, `rgba(${track.color}, 0.78)`);
+    grad.addColorStop(1, `rgba(${track.color}, 0.90)`);
+    track.gradient = grad;
+    track.gradientHeadX = gradEnd;
+    track.gradientColor = track.color;
+    return grad;
+  }
+
+  _readReducedMotionPreference() {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return false;
+    }
+    try {
+      return Boolean(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  _clearHeartbeatTimer() {
+    if (this.heartbeatTimerId !== null) {
+      clearTimeout(this.heartbeatTimerId);
+      this.heartbeatTimerId = null;
+    }
+  }
+
+  _scheduleIdleHeartbeat() {
+    this._clearHeartbeatTimer();
+    if (!this.isRunning || document.hidden || this.rafId !== null || this.heartbeatExpired) return;
+    const now = performance.now();
+    const remaining = Math.max(0, VISUALIZER_HEARTBEAT_TIMEOUT_MS - (now - this.lastPacketTime));
+    this.heartbeatTimerId = setTimeout(() => {
+      this.heartbeatTimerId = null;
+      if (!this.isRunning || document.hidden) return;
+      if (!this.reducedMotion && this.rafId !== null) return;
+      this._handleHeartbeatExpiry();
+      if (!this.reducedMotion) {
+        this.heartbeatHistoryCleared = true;
+      }
+      this._drawIncludedTracks(performance.now());
+    }, remaining);
+  }
+
+  _areAllIncludedTracksQuiet() {
+    for (const track of this._getIncludedTracks()) {
+      if (track.muted) continue;
+      if (track.target > 0 || track.envelope > 0) return false;
+      const buf = track.history;
+      const bufLen = buf.length;
+      const height = track.height > 0 ? track.height : 28;
+      for (let age = 0; age < track.sampleCount; age += 1) {
+        const idx = (((track.writeIndex - 1 - age) % bufLen) + bufLen) % bufLen;
+        if (visualizerBarHeight(buf[idx], height) >= VISUALIZER_MIN_BAR_HEIGHT) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  _handleHeartbeatExpiry() {
+    if (!this.heartbeatExpired) {
+      this.heartbeatExpired = true;
+      this.heartbeatHistoryCleared = false;
+      this._tracks.mic.target = 0;
+      this._tracks.desktop.target = 0;
+      if (!this.warningShown && recordingState === 'recording') {
+        console.warn('Visualizer: No audio levels for 5s - recording may be paused');
+        addLog('⚠️ Warning: Audio visualization paused (no data from recorder)', 'warning');
+        this.warningShown = true;
+      }
+    }
+  }
+
+  _attachDprWatcher() {
+    this._detachDprWatcher();
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const currentDpr = window.devicePixelRatio || 1;
+    try {
+      const mql = window.matchMedia(`(resolution: ${currentDpr}dppx)`);
+      if (!mql) return;
+      this._dprMedia = mql;
+      this._dprHandler = () => {
+        if (!this.isRunning) return;
+        this._measureIncludedTracks();
+        this._attachDprWatcher();
+        if (!document.hidden) {
+          this._drawIncludedTracks(performance.now());
+        }
+      };
+      if (typeof mql.addEventListener === 'function') {
+        mql.addEventListener('change', this._dprHandler);
+      } else if (typeof mql.addListener === 'function') {
+        mql.addListener(this._dprHandler);
+      }
+    } catch (_error) {
+      this._dprMedia = null;
+      this._dprHandler = null;
+    }
+  }
+
+  _detachDprWatcher() {
+    if (this._dprMedia && this._dprHandler) {
+      if (typeof this._dprMedia.removeEventListener === 'function') {
+        this._dprMedia.removeEventListener('change', this._dprHandler);
+      } else if (typeof this._dprMedia.removeListener === 'function') {
+        this._dprMedia.removeListener(this._dprHandler);
+      }
+    }
+    this._dprMedia = null;
+    this._dprHandler = null;
+  }
+
+  _teardownListeners() {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this._clearHeartbeatTimer();
+    if (this._visibilityHandler) {
+      document.removeEventListener('visibilitychange', this._visibilityHandler);
+      this._visibilityHandler = null;
+    }
+    if (this._resizeHandler) {
+      window.removeEventListener('resize', this._resizeHandler);
+      this._resizeHandler = null;
+    }
+    if (this._resizeObserver) {
+      this._resizeObserver.disconnect();
+      this._resizeObserver = null;
+    }
+    if (this._reducedMotionMedia && this._reducedMotionHandler) {
+      if (typeof this._reducedMotionMedia.removeEventListener === 'function') {
+        this._reducedMotionMedia.removeEventListener('change', this._reducedMotionHandler);
+      } else if (typeof this._reducedMotionMedia.removeListener === 'function') {
+        this._reducedMotionMedia.removeListener(this._reducedMotionHandler);
+      }
+    }
+    this._reducedMotionMedia = null;
+    this._reducedMotionHandler = null;
+    this._detachDprWatcher();
+  }
+
+  _scheduleFrame() {
+    if (!this.isRunning || document.hidden || this.reducedMotion || this.rafId !== null) {
+      return;
+    }
+    this._clearHeartbeatTimer();
+    this.rafId = requestAnimationFrame(this._frame);
+  }
+
+  _frame(now) {
+    this.rafId = null;
+    if (!this.isRunning || document.hidden || this.reducedMotion) {
+      return;
+    }
+    const ts = Number.isFinite(now) ? now : performance.now();
+    if (this.lastDrawTime > -Infinity && (ts - this.lastDrawTime) < VISUALIZER_MIN_FRAME_INTERVAL_MS) {
+      this._scheduleFrame();
+      return;
+    }
+    this._advanceTo(ts);
+    this._drawIncludedTracks(ts);
+    this.lastDrawTime = ts;
+
+    if (this.heartbeatHistoryCleared) {
+      return;
+    }
+    if (!this.heartbeatExpired && this._areAllIncludedTracksQuiet()) {
+      this._scheduleIdleHeartbeat();
+      return;
+    }
+    this._scheduleFrame();
+  }
+
+  _stepEnvelopes(dtMs) {
+    for (const track of this._getIncludedTracks()) {
+      if (track.muted) {
+        track.envelope = 0;
+        continue;
+      }
+      track.envelope = advanceVisualizerEnvelope(track.envelope, track.target, dtMs);
+    }
+  }
+
+  _commitHistorySamples() {
+    for (const track of this._getIncludedTracks()) {
+      const value = track.muted ? 0 : track.envelope;
+      track.history[track.writeIndex] = value;
+      track.writeIndex = (track.writeIndex + 1) % track.history.length;
+      if (track.sampleCount < track.history.length) {
+        track.sampleCount += 1;
+      }
+    }
+  }
+
+  _advanceTo(now) {
+    const packetAgeMs = now - this.lastPacketTime;
+    if (packetAgeMs >= VISUALIZER_HEARTBEAT_TIMEOUT_MS) {
+      this._handleHeartbeatExpiry();
+      if (packetAgeMs >= VISUALIZER_HEARTBEAT_TIMEOUT_MS + VISUALIZER_HEARTBEAT_CLEAR_MS) {
+        if (!this.heartbeatHistoryCleared) {
+          this._clearAllHistory();
+          this.heartbeatHistoryCleared = true;
+        }
+        this.lastFrameTime = now;
+        this.accumulatorMs = 0;
+        return;
+      }
+    }
+
+    let dt = now - this.lastFrameTime;
+    if (!Number.isFinite(dt) || dt < 0) {
+      dt = 0;
+    } else if (dt > VISUALIZER_MAX_CATCHUP_MS) {
+      dt = VISUALIZER_MAX_CATCHUP_MS;
+    }
+    this.lastFrameTime = now;
+
+    if (dt === 0) return;
+
+    let remaining = dt;
+    while (remaining > 1e-9) {
+      const toBoundary = VISUALIZER_SAMPLE_MS - this.accumulatorMs;
+      if (remaining + 1e-9 >= toBoundary) {
+        this._stepEnvelopes(toBoundary);
+        this._commitHistorySamples();
+        remaining = Math.max(0, remaining - toBoundary);
+        this.accumulatorMs = 0;
+      } else {
+        this._stepEnvelopes(remaining);
+        this.accumulatorMs += remaining;
+        remaining = 0;
+      }
+    }
+  }
+
+  // Future mute hook: clears the muted source's history and renders a quiet
+  // centerline while keeping the source row and 88px label column in place.
+  setSourceMuted(sourceId, muted) {
+    const track = this._tracks[sourceId];
+    if (!track) return;
+    track.muted = Boolean(muted);
+    if (track.muted) {
+      track.target = 0;
+      this._clearTrackHistory(track);
+    }
+    if (this.isRunning && !document.hidden) {
+      this._drawIncludedTracks(performance.now());
+    }
   }
 
   start(captureMode) {
+    this._teardownListeners();
+
     const sources = getCaptureModeSources(captureMode);
     this.includeMic = sources.includeMic;
     this.includeDesktop = sources.includeDesktop;
@@ -10655,189 +11198,353 @@ class AudioVisualizer {
     }
 
     this.isRunning = true;
-    this.container.style.display = 'flex';
-    this.micBuffer.fill(0);
-    this.desktopBuffer.fill(0);
-    this.micTrace.fill(0);
-    this.desktopTrace.fill(0);
-    this.micTarget = 0;
-    this.desktopTarget = 0;
-    this.tracePhase = 0;
-    this.lastUpdateTime = Date.now();
-    this.lastShiftTime = performance.now();
-    this.warningShown = false;
-    this._lastDrawnMicTarget = null;
-    this._lastDrawnDesktopTarget = null;
+    if (this.container) {
+      this.container.style.display = 'flex';
+    }
 
     const rootStyles = getComputedStyle(document.documentElement);
     this.micColor = rootStyles.getPropertyValue('--accent-rgb').trim() || this.micColor;
     this.desktopColor = rootStyles.getPropertyValue('--sky-rgb').trim() || this.desktopColor;
+    this._tracks.mic.color = this.micColor;
+    this._tracks.desktop.color = this.desktopColor;
+    this._tracks.mic.gradient = null;
+    this._tracks.desktop.gradient = null;
+    this._tracks.mic.target = 0;
+    this._tracks.desktop.target = 0;
+    this._tracks.mic.muted = false;
+    this._tracks.desktop.muted = false;
+    this._clearAllHistory();
 
-    if (!this._visibilityHandler) {
-      this._visibilityHandler = () => {
-        if (!this.isRunning || document.hidden || this.rafId !== null) {
-          return;
+    const now = performance.now();
+    this.lastFrameTime = now;
+    this.lastDrawTime = -Infinity;
+    this.lastPacketTime = now;
+    this.heartbeatExpired = false;
+    this.heartbeatHistoryCleared = false;
+    this.warningShown = false;
+    this.hiddenSince = document.hidden ? now : null;
+    this.reducedMotion = this._readReducedMotionPreference();
+
+    this._measureIncludedTracks();
+
+    this._visibilityHandler = () => {
+      if (!this.isRunning) return;
+      const ts = performance.now();
+      if (document.hidden) {
+        if (this.rafId !== null) {
+          cancelAnimationFrame(this.rafId);
+          this.rafId = null;
         }
-        this._loop();
-      };
-      document.addEventListener('visibilitychange', this._visibilityHandler);
+        this._clearHeartbeatTimer();
+        this.hiddenSince = ts;
+        return;
+      }
+
+      if (this.hiddenSince !== null && (ts - this.hiddenSince) >= VISUALIZER_LONG_HIDDEN_CLEAR_MS) {
+        this._clearAllHistory();
+      }
+      this.hiddenSince = null;
+      this._measureIncludedTracks();
+      this.lastFrameTime = ts;
+      this.lastDrawTime = -Infinity;
+      this.accumulatorMs = 0;
+      this.lastPacketTime = ts;
+      this.heartbeatExpired = false;
+      this.heartbeatHistoryCleared = false;
+      this.warningShown = false;
+
+      if (this.reducedMotion) {
+        this._drawIncludedTracks(ts);
+        this._scheduleIdleHeartbeat();
+      } else {
+        this._scheduleFrame();
+      }
+    };
+    document.addEventListener('visibilitychange', this._visibilityHandler);
+
+    this._resizeHandler = () => {
+      if (!this.isRunning) return;
+      this._measureIncludedTracks();
+      if (!document.hidden) {
+        this._drawIncludedTracks(performance.now());
+      }
+    };
+    window.addEventListener('resize', this._resizeHandler);
+
+    if (typeof ResizeObserver === 'function') {
+      this._resizeObserver = new ResizeObserver(() => {
+        if (!this.isRunning) return;
+        this._measureIncludedTracks();
+        if (!document.hidden) {
+          this._drawIncludedTracks(performance.now());
+        }
+      });
+      for (const track of this._getIncludedTracks()) {
+        const target = (track.canvas && track.canvas.parentElement) || track.canvas;
+        if (target) {
+          this._resizeObserver.observe(target);
+        }
+      }
     }
 
-    // Defer a tick so the container is visible and has layout. A hidden track
-    // has no layout box, so only size the canvases actually on screen.
-    requestAnimationFrame(() => {
-      if (this.includeMic) {
-        this._setupCanvas(this.micCanvas, this.micCtx);
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      try {
+        const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
+        if (mql) {
+          this._reducedMotionMedia = mql;
+          this._reducedMotionHandler = (event) => {
+            if (!this.isRunning) return;
+            const nextReduced = Boolean(event && typeof event.matches === 'boolean' ? event.matches : mql.matches);
+            if (nextReduced === this.reducedMotion) return;
+            this.reducedMotion = nextReduced;
+            const ts = performance.now();
+            if (this.reducedMotion) {
+              if (this.rafId !== null) {
+                cancelAnimationFrame(this.rafId);
+                this.rafId = null;
+              }
+              this._tracks.mic.envelope = this._tracks.mic.target;
+              this._tracks.desktop.envelope = this._tracks.desktop.target;
+              if (!document.hidden) {
+                this._drawIncludedTracks(ts);
+                this._scheduleIdleHeartbeat();
+              }
+            } else {
+              this._clearHeartbeatTimer();
+              this._clearAllHistory();
+              this.lastFrameTime = ts;
+              this.lastDrawTime = -Infinity;
+              if (!document.hidden) {
+                this._scheduleFrame();
+              }
+            }
+          };
+          if (typeof mql.addEventListener === 'function') {
+            mql.addEventListener('change', this._reducedMotionHandler);
+          } else if (typeof mql.addListener === 'function') {
+            mql.addListener(this._reducedMotionHandler);
+          }
+        }
+      } catch (_error) {
+        this._reducedMotionMedia = null;
+        this._reducedMotionHandler = null;
       }
-      if (this.includeDesktop) {
-        this._setupCanvas(this.desktopCanvas, this.desktopCtx);
-      }
-      this._loop();
-    });
+    }
 
+    this._attachDprWatcher();
+
+    if (this.reducedMotion) {
+      if (!document.hidden) {
+        this._drawIncludedTracks(now);
+        this._scheduleIdleHeartbeat();
+      }
+    } else {
+      this._scheduleFrame();
+    }
   }
 
   stop() {
     this.isRunning = false;
-    if (this.rafId !== null) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
-    if (this._visibilityHandler) {
-      document.removeEventListener('visibilitychange', this._visibilityHandler);
-      this._visibilityHandler = null;
-    }
-    this.container.style.display = 'none';
+    this._teardownListeners();
+    this._tracks.mic.target = 0;
+    this._tracks.desktop.target = 0;
+    this._tracks.mic.muted = false;
+    this._tracks.desktop.muted = false;
+    this._clearAllHistory();
+    this.heartbeatExpired = false;
+    this.heartbeatHistoryCleared = false;
     this.warningShown = false;
+    this.hiddenSince = null;
+    this.lastDrawTime = -Infinity;
+    if (this.container) {
+      this.container.style.display = 'none';
+    }
   }
 
   updateLevels(levels) {
-    this.lastUpdateTime = Date.now();
+    if (!levels || typeof levels !== 'object') return;
+    const now = performance.now();
+
+    if (this.isRunning && this.heartbeatExpired) {
+      // Recovery: discard stale pre-outage history and resume cleanly.
+      this._clearAllHistory();
+      this.heartbeatExpired = false;
+      this.heartbeatHistoryCleared = false;
+      this.warningShown = false;
+      this.lastFrameTime = now;
+      this.lastDrawTime = -Infinity;
+    } else if (this.isRunning && !this.reducedMotion && !document.hidden && this.rafId !== null) {
+      // Advance using the previous targets up to this packet's timestamp so
+      // incoming peaks never bleed retroactively into earlier history.
+      this._advanceTo(now);
+    }
+
+    this.lastPacketTime = now;
     this.warningShown = false;
 
-    // Recorders keep emitting both keys (stdout schema is unchanged), but an
-    // unrequested source reports a constant 0.0 — ignore it rather than
-    // rendering it as a real, silent input.
-    const nextMicTarget = this.includeMic
-      ? Math.max(0, Math.min(1, levels.mic || 0))
+    const nextMicTarget = (this.includeMic && !this._tracks.mic.muted)
+      ? mapVisualizerLevel(levels.mic)
       : 0;
-    const nextDesktopTarget = this.includeDesktop
-      ? Math.max(0, Math.min(1, levels.desktop || 0))
+    const nextDesktopTarget = (this.includeDesktop && !this._tracks.desktop.muted)
+      ? mapVisualizerLevel(levels.desktop)
       : 0;
-    if (nextMicTarget !== this.micTarget || nextDesktopTarget !== this.desktopTarget) {
-      this._lastDrawnMicTarget = null;
-      this._lastDrawnDesktopTarget = null;
-    }
-    this.micTarget = nextMicTarget;
-    this.desktopTarget = nextDesktopTarget;
 
-    if (this.isRunning && this.rafId === null && !document.hidden) {
-      this._loop();
-    }
-  }
+    this._tracks.mic.target = nextMicTarget;
+    this._tracks.desktop.target = nextDesktopTarget;
 
-  _loop() {
     if (!this.isRunning) return;
 
-    if (document.hidden) {
-      this.rafId = null;
+    if (this.reducedMotion) {
+      this._tracks.mic.envelope = nextMicTarget;
+      this._tracks.desktop.envelope = nextDesktopTarget;
+      this._scheduleIdleHeartbeat();
+      if (!document.hidden) {
+        this._drawIncludedTracks(now);
+      }
       return;
     }
 
-    const now = performance.now();
-    const shouldShift = now - this.lastShiftTime >= this.shiftIntervalMs;
-    const timeSinceUpdate = Date.now() - this.lastUpdateTime;
-    const heartbeatFade = timeSinceUpdate > 5000;
-    const targetsUnchanged = this.micTarget === this._lastDrawnMicTarget
-      && this.desktopTarget === this._lastDrawnDesktopTarget;
-
-    if (!shouldShift && targetsUnchanged && !heartbeatFade) {
-      this.rafId = null;
-      return;
-    }
-
-    // Smoothly lerp the newest column toward the target (fast attack, slow release)
-    const lastIdx = this.bufferSize - 1;
-    const lerp = (cur, target) => {
-      const k = target > cur ? 0.55 : 0.18; // attack vs release
-      return cur + (target - cur) * k;
-    };
-    this.micBuffer[lastIdx] = lerp(this.micBuffer[lastIdx], this.micTarget);
-    this.desktopBuffer[lastIdx] = lerp(this.desktopBuffer[lastIdx], this.desktopTarget);
-
-    // Periodically shift a new column in so the wave scrolls left
-    if (shouldShift) {
-      this.lastShiftTime = now;
-      this.micBuffer.copyWithin(0, 1);
-      this.desktopBuffer.copyWithin(0, 1);
-      this.micBuffer[lastIdx] = this.micTarget;
-      this.desktopBuffer[lastIdx] = this.desktopTarget;
-      this.tracePhase = (this.tracePhase + 1) % 8;
-    }
-
-    if (heartbeatFade) {
-      for (let i = 0; i < this.bufferSize; i++) {
-        this.micBuffer[i] *= 0.92;
-        this.desktopBuffer[i] *= 0.92;
+    if (this.rafId === null) {
+      if (this._areAllIncludedTracksQuiet()) {
+        this._scheduleIdleHeartbeat();
+        return;
       }
-      if (!this.warningShown && recordingState === 'recording') {
-        console.warn('Visualizer: No audio levels for 5s - recording may be paused');
-        addLog('⚠️ Warning: Audio visualization paused (no data from recorder)', 'warning');
-        this.warningShown = true;
-      }
+      this.lastFrameTime = now;
+      this.lastDrawTime = -Infinity;
+      this.accumulatorMs = 0;
     }
 
-    if (this.includeMic) {
-      this._draw(this.micCtx, this.micBuffer, this.micTrace, this.micColor);
-    }
-    if (this.includeDesktop) {
-      this._draw(this.desktopCtx, this.desktopBuffer, this.desktopTrace, this.desktopColor);
-    }
-    this._lastDrawnMicTarget = this.micTarget;
-    this._lastDrawnDesktopTarget = this.desktopTarget;
-
-    this.rafId = requestAnimationFrame(() => this._loop());
+    this._scheduleFrame();
   }
 
-  _draw(ctx, buffer, trace, colorBase) {
-    const canvas = ctx.canvas;
-    const dpr = this.dpr;
-    const width = canvas.width / dpr;
-    const height = canvas.height / dpr;
+  _drawIncludedTracks(now = performance.now()) {
+    for (const track of this._getIncludedTracks()) {
+      this._drawTrack(track, now);
+    }
+  }
+
+  _drawTrack(track, now) {
+    if (!track || !track.canvas || !track.ctx) return;
+    const currentDpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (track.width <= 0 || track.height <= 0 || track.dpr !== currentDpr) {
+      if (!this._setupTrackCanvas(track)) return;
+    }
+
+    const { ctx, width, height, color, radius } = track;
     const midY = height / 2;
-    const n = this.bufferSize;
 
     ctx.clearRect(0, 0, width, height);
 
-    // A quiet datum line makes a silent source immediately legible.
-    ctx.strokeStyle = `rgba(${colorBase}, 0.11)`;
+    if (track.muted) {
+      ctx.strokeStyle = `rgba(${color}, 0.08)`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, midY);
+      ctx.lineTo(width, midY);
+      ctx.stroke();
+      return;
+    }
+
+    if (this.reducedMotion) {
+      const railX = 6;
+      const railWidth = Math.max(0, width - 12);
+      const railHeight = 4;
+      const railY = (height - railHeight) / 2;
+      if (railWidth > 0) {
+        ctx.fillStyle = `rgba(${color}, 0.12)`;
+        ctx.beginPath();
+        roundedBar(ctx, railX, railY, railWidth, railHeight, 2);
+        ctx.fill();
+
+        const meterLevel = this.heartbeatExpired ? 0 : track.target;
+        const fillWidth = railWidth * Math.max(0, Math.min(1, meterLevel));
+        if (fillWidth >= VISUALIZER_MIN_BAR_HEIGHT) {
+          ctx.fillStyle = `rgba(${color}, 0.85)`;
+          ctx.beginPath();
+          roundedBar(ctx, railX, railY, fillWidth, railHeight, 2);
+          ctx.fill();
+        }
+      }
+      return;
+    }
+
+    // 1. Stationary 1px horizontal centerline at 0.16 opacity.
+    ctx.strokeStyle = `rgba(${color}, 0.16)`;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, midY);
     ctx.lineTo(width, midY);
     ctx.stroke();
 
-    const energy = writeSignalTrace(buffer, trace, this.tracePhase);
-    const amplitudeScale = height * 0.4;
-
-    // Build the angular path once, then stroke it twice. The broad underlay
-    // supplies presence without the cost and haze of per-frame shadow blur.
-    ctx.beginPath();
-    for (let i = 0; i < n; i++) {
-      const x = (i / (n - 1)) * width;
-      const y = midY - trace[i] * amplitudeScale;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    let fadeFactor = 1;
+    if (this.heartbeatExpired) {
+      const outageMs = Math.max(0, now - this.lastPacketTime - VISUALIZER_HEARTBEAT_TIMEOUT_MS);
+      fadeFactor = outageMs >= VISUALIZER_HEARTBEAT_CLEAR_MS
+        ? 0
+        : Math.exp(-outageMs / VISUALIZER_HEARTBEAT_FADE_TAU_MS);
     }
-    ctx.strokeStyle = `rgba(${colorBase}, ${0.1 + energy * 0.12})`;
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'miter';
-    ctx.stroke();
 
-    ctx.strokeStyle = `rgba(${colorBase}, ${0.72 + energy * 0.23})`;
-    ctx.lineWidth = 1.15;
-    ctx.stroke();
+    const headX = width - 7;
+    const phasePx = (this.accumulatorMs / VISUALIZER_SAMPLE_MS) * VISUALIZER_BAR_PITCH;
+    const gradient = this._ensureTrackGradient(track, headX);
+    const buf = track.history;
+    const bufLen = buf.length;
+    const halfBar = VISUALIZER_BAR_WIDTH / 2;
+
+    // 2. Historical bars, oldest to newest, in a single batched path.
+    let emergingBar = null;
+    let hasBatchedBars = false;
+    ctx.beginPath();
+    for (let age = track.sampleCount - 1; age >= 0; age -= 1) {
+      const centerX = visualizerBarX(headX, age, phasePx);
+      if (centerX + halfBar < 0) continue;
+
+      const distance = headX - centerX;
+      if (distance < 3) continue;
+
+      const idx = (((track.writeIndex - 1 - age) % bufLen) + bufLen) % bufLen;
+      const level = buf[idx] * fadeFactor;
+      const h = visualizerBarHeight(level, height);
+      if (h < VISUALIZER_MIN_BAR_HEIGHT) continue;
+
+      if (distance < 5) {
+        emergingBar = { centerX, h, alpha: (distance - 3) / 2 };
+      } else {
+        roundedBar(ctx, centerX - halfBar, (height - h) / 2, VISUALIZER_BAR_WIDTH, h, radius);
+        hasBatchedBars = true;
+      }
+    }
+    if (hasBatchedBars) {
+      ctx.fillStyle = gradient;
+      ctx.fill();
+    }
+
+    if (emergingBar && emergingBar.alpha > 0) {
+      ctx.save();
+      ctx.globalAlpha = emergingBar.alpha;
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      roundedBar(
+        ctx,
+        emergingBar.centerX - halfBar,
+        (height - emergingBar.h) / 2,
+        VISUALIZER_BAR_WIDTH,
+        emergingBar.h,
+        radius,
+      );
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 3. Active live-head capsule at 0.98 opacity.
+    const headLevel = track.envelope * fadeFactor;
+    const headH = visualizerBarHeight(headLevel, height);
+    if (headH >= VISUALIZER_MIN_BAR_HEIGHT) {
+      ctx.fillStyle = `rgba(${color}, 0.98)`;
+      ctx.beginPath();
+      roundedBar(ctx, headX - halfBar, (height - headH) / 2, VISUALIZER_BAR_WIDTH, headH, radius);
+      ctx.fill();
+    }
   }
 }
 
@@ -12660,6 +13367,37 @@ setupChatWorkspace();
 // v0.5.0 Workstream F & G — GPU links, Mic preflight, Settings sync, Storage & ZIP export
 // ============================================================================
 
+function createExternalLinkIcon() {
+  if (typeof document === 'undefined' || typeof document.createElementNS !== 'function') {
+    return null;
+  }
+  const svgNs = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNs, 'svg');
+  svg.setAttribute('class', 'store-gpu-link-icon');
+  svg.setAttribute('width', '11');
+  svg.setAttribute('height', '11');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+
+  const boxPath = document.createElementNS(svgNs, 'path');
+  boxPath.setAttribute('d', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6');
+  const arrowHead = document.createElementNS(svgNs, 'polyline');
+  arrowHead.setAttribute('points', '15 3 21 3 21 9');
+  const arrowStem = document.createElementNS(svgNs, 'line');
+  arrowStem.setAttribute('x1', '10');
+  arrowStem.setAttribute('y1', '14');
+  arrowStem.setAttribute('x2', '21');
+  arrowStem.setAttribute('y2', '3');
+
+  svg.append(boxPath, arrowHead, arrowStem);
+  return svg;
+}
+
 function renderOfficialGuidanceLinks(container, links) {
   if (!container) return;
   container.replaceChildren();
@@ -12674,6 +13412,10 @@ function renderOfficialGuidanceLinks(container, links) {
     anchor.target = '_blank';
     anchor.rel = 'noopener noreferrer';
     anchor.textContent = link.label || link.url;
+    const icon = createExternalLinkIcon();
+    if (icon && typeof anchor.appendChild === 'function') {
+      anchor.appendChild(icon);
+    }
     container.appendChild(anchor);
   }
 }
@@ -12718,12 +13460,17 @@ function renderDirectGpuSettingsGuidance({ platform, arch, gpuInfo, cudaInfo, sy
   if (!container) return;
   if (isStoreBuild || typeof buildDirectGpuSettingsGuidance !== 'function') {
     container.hidden = true;
+    if (titleEl) titleEl.textContent = '';
+    if (bodyEl) bodyEl.textContent = '';
+    if (linksEl) linksEl.replaceChildren();
     return;
   }
   const guidance = buildDirectGpuSettingsGuidance({ platform, arch, gpuInfo, cudaInfo, systemCuda });
   const hasLinks = Boolean(guidance && Array.isArray(guidance.links) && guidance.links.length > 0);
   if (!guidance || (!guidance.guidanceTitle && !hasLinks)) {
     container.hidden = true;
+    if (titleEl) titleEl.textContent = '';
+    if (bodyEl) bodyEl.textContent = '';
     if (linksEl) linksEl.replaceChildren();
     return;
   }
@@ -12731,6 +13478,18 @@ function renderDirectGpuSettingsGuidance({ platform, arch, gpuInfo, cudaInfo, sy
   if (bodyEl) bodyEl.textContent = guidance.guidanceBody || '';
   if (linksEl) renderOfficialGuidanceLinks(linksEl, guidance.links || []);
   container.hidden = false;
+
+  // Never duplicate diagnostics text in #gpu-row-4 while #direct-gpu-guidance is visible.
+  const gpuRow4 = document.getElementById('gpu-row-4');
+  const gpuValue4 = document.getElementById('gpu-value-4');
+  if (gpuRow4) {
+    gpuRow4.hidden = true;
+    gpuRow4.style.display = '';
+  }
+  if (gpuValue4) {
+    gpuValue4.textContent = '';
+    gpuValue4.className = 'info-value';
+  }
 }
 
 function getDefaultCaptureMode() {
@@ -12777,7 +13536,10 @@ function renderMicPreflightState(snapshot) {
     meterFill.style.width = `${pct}%`;
   }
   if (textEl) {
-    textEl.textContent = micPreflightSnapshot.message || '';
+    const nextMessage = micPreflightSnapshot.message || '';
+    if (textEl.textContent !== nextMessage) {
+      textEl.textContent = nextMessage;
+    }
   }
 }
 
@@ -12806,7 +13568,7 @@ function updateMicPreflightControlsVisibility() {
   btn.hidden = isDesktopOnly;
   btn.disabled = !available || isInitializing || !recordingHydrated || rendererQuitCommitted;
   if (isDesktopOnly || !available) {
-    if (isMicPreflightActiveState(micPreflightSnapshot.state)) {
+    if (micPreflightSnapshot.state && micPreflightSnapshot.state !== 'idle') {
       void stopMicPreflight();
     }
   }

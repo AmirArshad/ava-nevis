@@ -382,13 +382,6 @@
         'repair-required': 'Repair required',
         removing: 'Removing',
       };
-      const readyModeLabel = sourceStatus.device === 'cpu'
-        ? 'Ready (CPU int8). Auto-detects 25 European languages.'
-        : (sourceStatus.device === 'metal'
-          ? 'Ready (Apple Silicon). Auto-detects 25 European languages.'
-          : (sourceStatus.device === 'cuda'
-            ? 'Ready (CUDA). Auto-detects 25 European languages.'
-            : 'Ready. Auto-detects 25 European languages.'));
       const statusTexts = {
         checking: 'Checking Parakeet…',
         unsupported: sourceStatus.message || 'Parakeet is not supported on this system.',
@@ -408,7 +401,7 @@
         validating: isCpuMode
           ? 'Testing Parakeet v3 on your CPU…'
           : 'Testing Parakeet v3 on your GPU…',
-        ready: readyModeLabel,
+        ready: 'Ready',
         'repair-required': sourceStatus.message || (runtimeBundled
           ? 'Parakeet model files are missing or damaged. Run Repair to re-download the model.'
           : 'Parakeet files are missing or damaged. Run Repair to reinstall them.'),
@@ -609,7 +602,7 @@
         return `${diskNote}Downloads ${scope} to this device and runs locally with no cloud upload. You can cancel or retry at any time; saved recordings and any prior Ready install stay untouched.`;
       }
       if (state === 'ready') {
-        return 'Runs locally on this device with no cloud upload. Existing recordings stay in History.';
+        return '';
       }
       return '';
     }
@@ -646,7 +639,7 @@
       if (sourceStatus.legacyV2Installed) {
         lines.push('Legacy Parakeet v2 model files will be cleaned up automatically after v3 is activated.');
       }
-      lines.push('Auto-detects 25 European languages locally on this device — no account or cloud upload.');
+      lines.push('Transcription runs on this device. Your audio stays on this device.');
       lines.push('You can cancel or retry at any time. Existing recordings and any prior Ready install remain untouched.');
       return lines.join('\n');
     }

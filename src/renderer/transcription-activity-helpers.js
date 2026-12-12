@@ -522,7 +522,7 @@
   }
 
   function getActivityEmptyStateText() {
-    return 'Recordings you finish will appear here while they transcribe.';
+    return 'Recordings appear here while they’re being transcribed.';
   }
 
   function formatQueuedTranscriptionBusyMessage(queuedCount, actionLabel = 'continuing') {

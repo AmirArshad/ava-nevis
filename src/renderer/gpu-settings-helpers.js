@@ -91,11 +91,11 @@
   }
 
   function getLinuxCudaSettingsDescription() {
-    return 'Speaker ID and Summaries & Chat use your NVIDIA driver directly. AvaNevis does not install a CUDA runtime on Linux. Tested on CachyOS x86_64 with an NVIDIA RTX 4070; other NVIDIA Linux setups are best-effort. Parakeet GPU transcription has its own setup in Settings > Transcription.';
+    return 'Speaker ID uses your NVIDIA driver directly. Summaries & Chat requires a CUDA 13-capable NVIDIA driver, and Parakeet GPU transcription has its own setup in Settings > Transcription. Tested on CachyOS x86_64 with an NVIDIA RTX 4070; other NVIDIA Linux setups are best-effort.';
   }
 
   function getLinuxLegacyCudaRuntimeCopy() {
-    return 'An older CUDA 12 runtime from an earlier AvaNevis version is still installed. Speaker ID does not use it. Only Summaries & Chat models set up before this version may still need it: run Repair in Summaries & Chat to move them to CUDA 13, then you can uninstall it here.';
+    return 'Speaker ID does not use it. Older Summaries & Chat installations may still need it. First, run Repair in Summaries & Chat to move them to CUDA 13. You can then uninstall the older runtime here.';
   }
 
   function getLinuxCudaUninstallConfirmSuffix() {
@@ -122,9 +122,27 @@
     return Boolean(cudaInfo && cudaInfo.installed === true);
   }
 
+  function extractMinimumDriverVersion(entries, fallbackVersion) {
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (typeof entry.minDriverVersion === 'string' && entry.minDriverVersion.trim()) {
+        return entry.minDriverVersion.trim();
+      }
+      for (const text of [entry.reason, entry.guidance]) {
+        if (typeof text !== 'string' || !text) continue;
+        const match = text.match(/(?:to|older than|requires?(?:\s+NVIDIA)?\s+driver|minimum|>=)\s+(\d{3}\.\d{2}(?:\.\d+)?)/i)
+          || text.match(/\b(\d{3}\.\d{2}(?:\.\d+)?)\s*(?:\+|or newer)/i);
+        if (match && match[1]) {
+          return match[1];
+        }
+      }
+    }
+    return fallbackVersion;
+  }
+
   function buildDirectGpuSettingsGuidance({ platform = '', arch = '', gpuInfo = null, cudaInfo = null, systemCuda = null } = {}) {
     const urls = getNvidiaUrls();
-    const driverLink = { label: 'Download NVIDIA Drivers', url: urls.nvidiaDrivers };
+    const driverLink = { label: 'Download NVIDIA drivers', url: urls.nvidiaDrivers };
 
     if (platform === 'darwin') {
       if (arch === 'arm64') {
@@ -158,6 +176,7 @@
       const driverTooOld = hasGpu && (
         (sysBackends.llamaCpp && sysBackends.llamaCpp.status === 'driver_too_old')
         || (sysBackends.parakeetGpu && sysBackends.parakeetGpu.status === 'driver_too_old')
+        || (sysBackends.speakrs && sysBackends.speakrs.status === 'driver_too_old')
       );
 
       if (!hasGpu) {
@@ -181,21 +200,22 @@
       }
 
       if (driverTooOld) {
+        const minVersion = extractMinimumDriverVersion(
+          [sysBackends.parakeetGpu, sysBackends.llamaCpp],
+          '580.00',
+        );
         return {
           description: `${gpuName} detected, but the NVIDIA driver is too old for CUDA 13.`,
           statusLabel: 'Driver Update Needed',
           guidanceTitle: 'Update your NVIDIA driver',
-          guidanceBody: (sysBackends.parakeetGpu && sysBackends.parakeetGpu.guidance)
-            || (sysBackends.llamaCpp && sysBackends.llamaCpp.guidance)
-            || 'Update your NVIDIA driver to 580.00 or newer for CUDA 13 features.',
+          guidanceBody: `Install NVIDIA driver ${minVersion} or newer for CUDA 13 features, then restart AvaNevis.`,
           links: [driverLink],
         };
       }
 
       if (effectiveSystemCuda && effectiveSystemCuda.cuda13) {
-        const hasCudnn13 = Boolean(sysBackends.parakeetGpu && sysBackends.parakeetGpu.ready);
         return {
-          description: `${gpuName} detected with system CUDA ${effectiveSystemCuda.cuda13.version} Toolkit${hasCudnn13 ? ' and cuDNN 9' : ''}. Speaker ID uses your NVIDIA driver directly; Parakeet GPU and Summaries & Chat download their isolated pinned CUDA 13 runtimes in app when set up in Settings.`,
+          description: 'Speaker ID uses your NVIDIA driver directly. GPU transcription and Summaries & Chat download their own CUDA 13 files when you set them up.',
           statusLabel: 'CUDA 13 Ready',
           guidanceTitle: '',
           guidanceBody: '',
@@ -204,7 +224,7 @@
       }
 
       return {
-        description: `${gpuName} detected. Speaker ID and Summaries & Chat use your NVIDIA driver directly. Parakeet GPU transcription has its own setup in Settings > Transcription.`,
+        description: 'Speaker ID uses your NVIDIA driver directly. GPU transcription (Settings > Transcription) and Summaries & Chat download their own CUDA 13 files when you set them up.',
         statusLabel: 'Driver Detected',
         guidanceTitle: '',
         guidanceBody: '',
@@ -227,7 +247,7 @@
           description: unsupported.description,
           statusLabel: unsupported.statusLabel,
           guidanceTitle: 'NVIDIA GPU and driver required for GPU features',
-          guidanceBody: 'Parakeet ONNX CPU (int8) transcription works without a GPU. Speaker ID (CUDA-only, Turing or newer) and Summaries & Chat require an NVIDIA GPU and driver. AvaNevis does not install a CUDA runtime on Linux.',
+          guidanceBody: 'Parakeet ONNX CPU (int8) transcription works without a GPU. Speaker ID (CUDA-only, Turing or newer) uses your NVIDIA driver directly, and Summaries & Chat requires a CUDA 13-capable NVIDIA driver.',
           links: [driverLink],
         };
       }

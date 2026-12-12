@@ -1223,13 +1223,30 @@ test('Store-mode summaryDownloadConfirmation and updateSummaryFootprint show Run
   const footprintRows = [];
   const makeFootprintEl = () => ({
     replaceChildren() { footprintRows.length = 0; },
-    appendChild(child) { footprintRows.push(child.textContent); },
+    appendChild(child) { footprintRows.push(child); },
+  });
+  const makeNode = (tagName) => ({
+    tagName,
+    className: '',
+    textContent: '',
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+  });
+  const readPairs = () => footprintRows.map((row) => {
+    assert.equal(row.className, 'footprint-row');
+    assert.equal(row.children.length, 2);
+    assert.equal(row.children[0].className, 'footprint-label');
+    assert.equal(row.children[1].className, 'footprint-value');
+    return `${row.children[0].textContent}: ${row.children[1].textContent}`;
   });
   const footprintEl = makeFootprintEl();
   const ctx = vm.createContext({
     document: {
       getElementById: (id) => (id === 'summary-footprint' ? footprintEl : null),
-      createElement: () => ({ textContent: '' }),
+      createElement: (tag) => makeNode(tag),
     },
     clearElement: (el) => el.replaceChildren(),
     getUnsupportedAiAddonFootprintRows: () => null,
@@ -1248,6 +1265,8 @@ test('Store-mode summaryDownloadConfirmation and updateSummaryFootprint show Run
   );
   assert.match(confirmStore, /Model download: 100 B/);
   assert.match(confirmStore, /Runtime: Included with app/);
+  assert.match(confirmStore, /Summaries & Chat run on this device\. Your recordings stay on this device\./);
+  assert.doesNotMatch(confirmStore, /no account/i);
   assert.equal(confirmStore.includes('Runtime download:'), false);
 
   ctx.updateSummaryFootprint({
@@ -1255,8 +1274,9 @@ test('Store-mode summaryDownloadConfirmation and updateSummaryFootprint show Run
     runtimeCache: { bundledRuntime: true },
     storage: { estimatedModelBytes: 100, estimatedRuntimeBytes: 0, installedBytes: 0, estimatedInstalledBytes: 100, bundledRuntime: true },
   });
-  assert.ok(footprintRows.includes('Runtime: Included with app'));
-  assert.equal(footprintRows.some((line) => line.startsWith('Runtime download:')), false);
+  const storePairs = readPairs();
+  assert.ok(storePairs.includes('Runtime: Included with app'));
+  assert.equal(storePairs.some((line) => line.startsWith('Runtime download:')), false);
 
   // Direct mode keeps Runtime download
   ctx.cachedDistributionMode = { distributionMode: 'direct', isStoreBuild: false };
@@ -1269,5 +1289,5 @@ test('Store-mode summaryDownloadConfirmation and updateSummaryFootprint show Run
     artifact: { label: 'Gemma 4 E4B', acceleration: 'cuda' },
     storage: { estimatedModelBytes: 100, estimatedRuntimeBytes: 50, installedBytes: 0, estimatedInstalledBytes: 150 },
   });
-  assert.ok(footprintRows.includes('Runtime download: 50 B'));
+  assert.ok(readPairs().includes('Runtime download: 50 B'));
 });

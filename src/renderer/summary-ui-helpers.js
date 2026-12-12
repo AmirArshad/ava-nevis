@@ -69,7 +69,7 @@
   }
 
   function getSummarySetupClarityText() {
-    return 'Runs locally on this device — no account or cloud upload. You can cancel or retry a download at any time without affecting existing recordings or any Ready model.';
+    return 'You can cancel or retry a download without affecting existing recordings or installed models.';
   }
 
   return {

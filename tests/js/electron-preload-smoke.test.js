@@ -4,16 +4,14 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const test = require('node:test');
+const { createElectronTestLaunch } = require('./electron-test-helpers');
 
-test('sandboxed preload invokes IPC and subscribes and unsubscribes from progress', { timeout: 30000 }, async () => {
+test('sandboxed preload invokes IPC and subscribes and unsubscribes from progress', { timeout: 30000 }, async (t) => {
   const fixture = path.join(__dirname, '..', 'fixtures', 'electron', 'preload-smoke.js');
-  const args = process.platform === 'linux'
-    ? ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu', fixture]
-    : [fixture];
-  const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE;
+  const launch = createElectronTestLaunch(fixture, { prefix: 'avanevis-preload-smoke-' });
+  t.after(() => launch.cleanup());
   const output = await new Promise((resolve, reject) => {
-    const child = spawn(require('electron'), args, { env, windowsHide: true });
+    const child = spawn(launch.electronBinary, launch.args, { env: launch.env, windowsHide: true });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => { stdout += chunk; });

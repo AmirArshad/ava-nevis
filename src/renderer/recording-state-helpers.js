@@ -191,9 +191,9 @@
   function getRecordingSourceStatusText(captureMode) {
     const { includeMic, includeDesktop } = getCaptureModeSources(captureMode);
     if (includeMic && includeDesktop) {
-      return 'Recording mic + system audio…';
+      return 'Recording mic + desktop audio…';
     }
-    return includeMic ? 'Recording mic only…' : 'Recording system audio only…';
+    return includeMic ? 'Recording mic only…' : 'Recording desktop audio only…';
   }
 
   /**

@@ -2,6 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 
 const {
   MIC_PREFLIGHT_STATES,
@@ -44,6 +47,7 @@ test('classifyMicPreflightResult classifies listening, detected, and silent accu
     minElapsedMs: 2500,
   });
   assert.equal(listening.state, MIC_PREFLIGHT_STATES.LISTENING);
+  assert.equal(listening.message, 'Speak into your microphone…');
 
   const detected = classifyMicPreflightResult({
     peakLevel: 0.08,
@@ -53,7 +57,7 @@ test('classifyMicPreflightResult classifies listening, detected, and silent accu
     minElapsedMs: 2500,
   });
   assert.equal(detected.state, MIC_PREFLIGHT_STATES.DETECTED);
-  assert.equal(detected.message, 'Audio detected — your microphone is working');
+  assert.equal(detected.message, 'Audio detected');
 
   const silent = classifyMicPreflightResult({
     peakLevel: 0.001,
@@ -63,7 +67,7 @@ test('classifyMicPreflightResult classifies listening, detected, and silent accu
     minElapsedMs: 2500,
   });
   assert.equal(silent.state, MIC_PREFLIGHT_STATES.SILENT);
-  assert.equal(silent.message, 'No signal — check mute switch or selected mic');
+  assert.equal(silent.message, 'No signal. Check your mic or mute switch.');
 });
 
 test('buildMicPreflightConstraints safely resolves browser deviceId without passing raw Linux Pulse IDs as exact', () => {
@@ -187,7 +191,7 @@ test('createMicPreflightController detects signal, releases all tracks, and clos
   currentTime += 100;
   scheduledCallback();
   assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.DETECTED);
-  assert.equal(controller.getState().message, 'Audio detected — your microphone is working');
+  assert.equal(controller.getState().message, 'Audio detected');
   assert.equal(trackStopped, 2);
   assert.equal(contextClosed, 1);
   assert.ok(states.includes(MIC_PREFLIGHT_STATES.REQUESTING));
@@ -448,6 +452,93 @@ test('createMicPreflightController says the system default mic was tested when t
   const snap = controller.getState();
   assert.equal(snap.state, MIC_PREFLIGHT_STATES.DETECTED);
   assert.equal(snap.deviceMatch, MIC_PREFLIGHT_MATCH.FALLBACK);
-  assert.match(snap.message, /system default microphone/);
+  assert.equal(
+    snap.message,
+    'Audio detected from the system default microphone. The selected mic could not be tested.',
+  );
   assert.doesNotMatch(snap.message, /your microphone is working/);
+});
+
+test('renderMicPreflightState avoids redundant live-region updates and updateMicPreflightControlsVisibility clears stale results', async () => {
+  const appSource = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'app.js'), 'utf8');
+  const start = appSource.indexOf('let micPreflightController = null;');
+  const end = appSource.indexOf('function setupMicPreflightControls()', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+
+  let textWrites = 0;
+  let currentText = '';
+  const classes = new Set();
+  const btn = {
+    textContent: 'Test mic',
+    hidden: false,
+    disabled: false,
+    attrs: {},
+    classList: {
+      toggle: (cls, force) => (force ? classes.add(cls) : classes.delete(cls)),
+      contains: (cls) => classes.has(cls),
+    },
+    setAttribute(name, value) { this.attrs[name] = String(value); },
+  };
+  const statusEl = { hidden: true, dataset: { state: 'idle' } };
+  const meterFill = { style: { width: '0%' } };
+  const textEl = {};
+  Object.defineProperty(textEl, 'textContent', {
+    get() { return currentText; },
+    set(value) {
+      textWrites += 1;
+      currentText = String(value);
+    },
+  });
+
+  const nodes = {
+    'mic-preflight-btn': btn,
+    'mic-preflight-status': statusEl,
+    'mic-preflight-meter-fill': meterFill,
+    'mic-preflight-text': textEl,
+  };
+  const ctx = vm.createContext({
+    document: { getElementById: (id) => nodes[id] || null },
+    getDefaultCaptureMode: () => 'mic-and-desktop',
+    isMicPreflightAvailable,
+    recordingState: 'idle',
+    isInitializing: false,
+    recordingHydrated: true,
+    rendererQuitCommitted: false,
+  });
+  vm.runInContext(appSource.slice(start, end), ctx);
+
+  // Repeated listening samples with identical message write textContent only once.
+  ctx.renderMicPreflightState({ state: 'listening', level: 0.05, message: 'Speak into your microphone…' });
+  ctx.renderMicPreflightState({ state: 'listening', level: 0.12, message: 'Speak into your microphone…' });
+  assert.equal(textWrites, 1);
+  assert.equal(btn.textContent, 'Stop test');
+  assert.equal(btn.classList.contains('is-active'), true);
+  assert.equal(btn.attrs['aria-pressed'], 'true');
+
+  // Terminal detected state returns button to idle Test mic.
+  ctx.renderMicPreflightState({ state: 'detected', level: 0.18, message: 'Audio detected' });
+  assert.equal(textWrites, 2);
+  assert.equal(btn.textContent, 'Test mic');
+  assert.equal(btn.classList.contains('is-active'), false);
+  assert.equal(btn.attrs['aria-pressed'], 'false');
+  assert.equal(statusEl.hidden, false);
+  assert.equal(statusEl.dataset.state, 'detected');
+
+  // Switching to desktop-only clears the stale detected result immediately.
+  ctx.getDefaultCaptureMode = () => 'desktop-only';
+  ctx.updateMicPreflightControlsVisibility();
+  assert.equal(btn.hidden, true);
+  assert.equal(statusEl.hidden, true);
+  assert.equal(statusEl.dataset.state, 'idle');
+
+  // Starting a recording also clears any stale silent/error result.
+  ctx.getDefaultCaptureMode = () => 'mic-and-desktop';
+  ctx.renderMicPreflightState({ state: 'silent', level: 0, message: 'No signal. Check your mic or mute switch.' });
+  assert.equal(statusEl.hidden, false);
+  ctx.recordingState = 'recording';
+  ctx.updateMicPreflightControlsVisibility();
+  assert.equal(btn.disabled, true);
+  assert.equal(statusEl.hidden, true);
+  assert.equal(statusEl.dataset.state, 'idle');
 });

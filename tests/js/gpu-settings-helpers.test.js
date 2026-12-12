@@ -65,16 +65,23 @@ test('CUDA settings surface appears on Linux only for a leftover managed CUDA 12
   assert.equal(isCudaRuntimeSettingsSurface('darwin', { statusCode: 'ready' }), false);
 });
 
-test('Linux GPU settings copy is driver-only and explains the leftover CUDA 12 runtime', () => {
+test('Linux GPU settings copy distinguishes separate feature requirements and explains the leftover CUDA 12 runtime', () => {
+  assert.equal(Object.keys(gpuSettingsHelpers).length, 12);
   assert.match(getLinuxCudaSettingsDescription(), /Tested on CachyOS/i);
-  assert.match(getLinuxCudaSettingsDescription(), /Speaker ID and Summaries & Chat use your NVIDIA driver directly/);
-  assert.match(getLinuxCudaSettingsDescription(), /does not install a CUDA runtime on Linux/);
+  assert.match(getLinuxCudaSettingsDescription(), /Speaker ID uses your NVIDIA driver directly/);
+  assert.match(getLinuxCudaSettingsDescription(), /Summaries & Chat requires a CUDA 13-capable NVIDIA driver/);
   assert.match(getLinuxCudaSettingsDescription(), /Settings > Transcription/);
-  assert.match(getLinuxLegacyCudaRuntimeCopy(), /Speaker ID does not use it/);
-  assert.match(getLinuxLegacyCudaRuntimeCopy(), /run Repair in Summaries & Chat/);
+  assert.doesNotMatch(getLinuxCudaSettingsDescription(), /does not install a CUDA runtime on Linux/);
+  const legacyCopy = getLinuxLegacyCudaRuntimeCopy();
+  assert.match(legacyCopy, /Speaker ID does not use it/);
+  assert.match(legacyCopy, /run Repair in Summaries & Chat/);
+  assert.ok(
+    legacyCopy.indexOf('Repair in Summaries & Chat') < legacyCopy.indexOf('uninstall'),
+    'Repair guidance must precede Uninstall guidance',
+  );
   assert.match(getLinuxCudaUninstallConfirmSuffix(), /Transcription is not affected/);
   assert.match(getLinuxCudaUninstallConfirmSuffix(), /Speaker ID does not use it/);
-  for (const copy of [getLinuxCudaSettingsDescription(), getLinuxLegacyCudaRuntimeCopy(), getLinuxCudaUninstallConfirmSuffix()]) {
+  for (const copy of [getLinuxCudaSettingsDescription(), legacyCopy, getLinuxCudaUninstallConfirmSuffix()]) {
     assert.doesNotMatch(copy, /whisper|return to CPU|install it again/i);
   }
 });
@@ -134,19 +141,20 @@ test('buildDirectGpuSettingsGuidance returns per-platform wording and allowliste
   assert.ok(cases[2].links.length > 0);
   for (const windowsGpu of [cases[3], cases[4], cases[5]]) {
     assert.equal(windowsGpu.statusLabel, 'Driver Detected');
-    assert.match(windowsGpu.description, /use your NVIDIA driver directly/i);
+    assert.match(windowsGpu.description, /Speaker ID uses your NVIDIA driver directly/i);
     assert.match(windowsGpu.description, /Settings > Transcription/);
     assert.doesNotMatch(windowsGpu.description, /managed CUDA/i);
   }
 
   assert.equal(cases[6].statusLabel, 'CPU transcription');
   assert.match(cases[6].guidanceBody, /CUDA-only/i);
-  assert.match(cases[6].guidanceBody, /does not install a CUDA runtime on Linux/);
+  assert.match(cases[6].guidanceBody, /Summaries & Chat requires a CUDA 13-capable NVIDIA driver/);
   assert.equal(cases[6].links.length, 1);
+  assert.equal(cases[6].links[0].label, 'Download NVIDIA drivers');
   for (const linuxGpu of [cases[7], cases[8], cases[9]]) {
     assert.equal(linuxGpu.statusLabel, 'Driver Detected');
     assert.match(linuxGpu.description, /RTX 4070 detected/);
-    assert.match(linuxGpu.description, /use your NVIDIA driver directly/i);
+    assert.match(linuxGpu.description, /Speaker ID uses your NVIDIA driver directly/i);
     assert.deepEqual(linuxGpu.links, []);
   }
   assert.equal(cases[7].guidanceTitle, '');
@@ -196,5 +204,29 @@ test('H-8 buildDirectGpuSettingsGuidance handles pre-Turing GPUs and Windows sys
     },
   });
   assert.equal(winSystemCuda13.statusLabel, 'CUDA 13 Ready');
-  assert.match(winSystemCuda13.description, /system CUDA 13\.5 Toolkit and cuDNN 9/i);
+  assert.equal(
+    winSystemCuda13.description,
+    'Speaker ID uses your NVIDIA driver directly. GPU transcription and Summaries & Chat download their own CUDA 13 files when you set them up.',
+  );
+
+  const winDriverTooOld = buildDirectGpuSettingsGuidance({
+    platform: 'win32',
+    arch: 'x64',
+    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070', computeCapability: '8.9' },
+    systemCuda: {
+      driver: { available: true, driverVersion: '520.56', maxCudaMajor: 11 },
+      backends: {
+        speakrs: { status: 'driver_too_old' },
+        llamaCpp: { status: 'driver_too_old', guidance: 'Update your NVIDIA driver to 580.00 or newer, then select Re-check.' },
+        parakeetGpu: { status: 'driver_too_old', guidance: 'Update your NVIDIA driver to 580.00 or newer, then select Re-check.' },
+      },
+    },
+  });
+  assert.equal(winDriverTooOld.statusLabel, 'Driver Update Needed');
+  assert.equal(winDriverTooOld.guidanceTitle, 'Update your NVIDIA driver');
+  assert.equal(
+    winDriverTooOld.guidanceBody,
+    'Install NVIDIA driver 580.00 or newer for CUDA 13 features, then restart AvaNevis.',
+  );
+  assert.equal(winDriverTooOld.links[0].label, 'Download NVIDIA drivers');
 });

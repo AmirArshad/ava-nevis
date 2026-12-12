@@ -243,7 +243,9 @@ test('buildParakeetSettingsView switches copy to model-only in Store mode while 
       legacyV2Bytes: 2 * 1024 * 1024,
     },
   });
-  assert.equal(cpuReady.statusText, 'Ready (CPU int8). Auto-detects 25 European languages.');
+  assert.equal(cpuReady.statusText, 'Ready');
+  assert.equal(cpuReady.runsOn, 'CPU (int8)');
+  assert.equal(cpuReady.setupClarityText, '');
   assert.equal(cpuReady.legacyV2Installed, true);
   assert.match(cpuReady.legacyV2Notice, /Legacy Parakeet v2 files/);
 
@@ -316,7 +318,8 @@ test('buildParakeetSettingsView surfaces speed/ETA transfer stats and setup clar
   });
   assert.match(consentDirect, /Model and runtime download:/);
   assert.match(consentDirect, /Free disk space needed:/);
-  assert.match(consentDirect, /no account or cloud upload/i);
+  assert.match(consentDirect, /Transcription runs on this device\. Your audio stays on this device\./);
+  assert.doesNotMatch(consentDirect, /no account/i);
   assert.match(consentDirect, /prior Ready install remain untouched/i);
 
   const consentStore = getParakeetDownloadConsentMessage({

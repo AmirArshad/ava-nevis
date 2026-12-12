@@ -360,8 +360,14 @@ test('activateTab synchronizes active navigation styling and accessibility state
   const historyTab = makeButton('history');
   const recordRail = makeButton('record', true);
   const historyRail = makeButton('history', true);
-  const panes = ['record', 'history'].map((tab) => ({ id: `${tab}-tab`, classList: makeClassList() }));
+  const panes = ['record', 'history', 'chat', 'settings'].map((tab) => ({ id: `${tab}-tab`, classList: makeClassList() }));
+  const setupSection = { hidden: false };
+  let stoppedMicPreflight = 0;
   const document = {
+    querySelector(selector) {
+      if (selector === '.setup-section.compact') return setupSection;
+      return null;
+    },
     querySelectorAll(selector) {
       if (selector === '.tab-btn') return [recordTab, historyTab];
       if (selector === '.rail-btn[data-tab]') return [recordRail, historyRail];
@@ -374,18 +380,59 @@ test('activateTab synchronizes active navigation styling and accessibility state
   const activateTab = vm.runInNewContext(`(${appSource.slice(start, end)})`, {
     document,
     closeActiveTagPopover: () => { closedTagPopover = true; },
+    stopMicPreflight: () => { stoppedMicPreflight += 1; },
     initSettingsTab: async () => {},
     console,
   });
   activateTab('history');
 
   assert.equal(closedTagPopover, true);
+  assert.equal(setupSection.hidden, true);
+  assert.equal(stoppedMicPreflight, 1);
   assert.equal(historyTab.classList.contains('active'), true);
   assert.equal(historyTab.attributes['aria-selected'], 'true');
   assert.equal(recordTab.attributes['aria-selected'], 'false');
   assert.equal(historyRail.attributes['aria-current'], 'page');
   assert.equal(recordRail.attributes['aria-current'], undefined);
   assert.equal(panes[1].classList.contains('active'), true);
+
+  activateTab('settings');
+  assert.equal(setupSection.hidden, true);
+  assert.equal(stoppedMicPreflight, 2);
+
+  activateTab('chat');
+  assert.equal(setupSection.hidden, true);
+  assert.equal(stoppedMicPreflight, 3);
+
+  activateTab('record');
+  assert.equal(setupSection.hidden, false);
+  assert.equal(stoppedMicPreflight, 3);
+});
+
+test('Record UI hides unavailable split cap during active recording, uses Desktop track naming, and ships no fake mute buttons', () => {
+  const html = readUtf8(path.join(ROOT, 'src', 'renderer', 'index.html'));
+  const css = readUtf8(path.join(ROOT, 'src', 'renderer', 'styles.css'));
+
+  // Split cap hidden during recording/processing while primary button regains full radius.
+  assert.match(
+    css,
+    /\.record-split-control:has\(#record-btn:is\(\.recording,\s*\.processing\)\)\s*#record-mode-toggle\s*\{\s*display:\s*none;/,
+  );
+  assert.match(
+    css,
+    /\.record-split-control\s+#record-btn:is\(\.recording,\s*\.processing\)\s*\{\s*border-radius:\s*var\(--r-xs\);/,
+  );
+
+  // Visualizer uses Desktop naming and prepared track geometry without any mute buttons yet.
+  const visMatch = html.match(/id="audio-visualizer"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/);
+  assert.ok(visMatch, 'expected #audio-visualizer block in index.html');
+  assert.match(visMatch[0], /<span>Desktop<\/span>/);
+  assert.match(visMatch[0], /aria-label="Live desktop audio input level"/);
+  assert.doesNotMatch(visMatch[0], /<span>System<\/span>/);
+  assert.doesNotMatch(visMatch[0], /<button\b/i);
+  assert.doesNotMatch(visMatch[0], /aria-pressed=/i);
+  assert.doesNotMatch(visMatch[0], /mute/i);
+  assert.match(css, /--track-label-width:\s*88px;/);
 });
 
 test('Settings navigation disables explicit smooth scrolling for reduced motion', () => {

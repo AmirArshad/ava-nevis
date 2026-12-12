@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
+const { createElectronTestLaunch } = require('./electron-test-helpers');
 
 const {
   buildAssistantNoticeView,
@@ -21,31 +22,22 @@ const {
   shouldShowChatProgressBanner,
 } = require('../../src/renderer/chat-helpers');
 
-function electronFixtureArgs(fixturePath) {
-  const args = [fixturePath];
-  if (process.platform === 'linux') {
-    args.unshift('--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu');
-  }
-  return args;
-}
-
 function runChatMarkdownFixture({ signal = null, timeoutMs = 45000 } = {}) {
-  const electron = require('electron');
-  const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE;
-  if (process.platform === 'linux') {
-    env.ELECTRON_DISABLE_SANDBOX = '1';
-  }
+  const launch = createElectronTestLaunch(
+    path.join(__dirname, 'chat-markdown-renderer-fixture.js'),
+    { prefix: 'avanevis-chat-markdown-' },
+  );
   return new Promise((resolve, reject) => {
     if (signal && signal.aborted) {
+      launch.cleanup();
       reject(new Error('Chat fixture aborted before launch.'));
       return;
     }
 
     const child = spawn(
-      electron,
-      electronFixtureArgs(path.join(__dirname, 'chat-markdown-renderer-fixture.js')),
-      { env, windowsHide: true },
+      launch.electronBinary,
+      launch.args,
+      { env: launch.env, windowsHide: true },
     );
     let stdout = '';
     let stderr = '';
@@ -64,6 +56,7 @@ function runChatMarkdownFixture({ signal = null, timeoutMs = 45000 } = {}) {
       if (signal && typeof signal.removeEventListener === 'function') {
         signal.removeEventListener('abort', onAbort);
       }
+      launch.cleanup();
     };
 
     const fail = (err) => {

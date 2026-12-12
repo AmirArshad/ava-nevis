@@ -18,21 +18,47 @@
       && Boolean(distributionMode && distributionMode.isStoreBuild === true);
   }
 
-  function formatDriverValue(driver) {
+  function formatDriverComponent(driver) {
     if (!driver || !driver.available) {
-      return 'Not detected';
+      return { value: 'Not detected', detail: '' };
     }
-    const parts = [];
-    if (driver.gpuName) {
-      parts.push(driver.gpuName);
-    }
+    const detailParts = [];
     if (driver.driverVersion) {
-      parts.push(`Driver ${driver.driverVersion}`);
+      detailParts.push(`Driver ${driver.driverVersion}`);
     }
     if (driver.maxCudaVersion) {
-      parts.push(`max CUDA ${driver.maxCudaVersion}`);
+      detailParts.push(`Supports CUDA ${driver.maxCudaVersion}`);
     }
-    return parts.join(' · ') || 'NVIDIA driver detected';
+    if (driver.gpuName) {
+      return {
+        value: driver.gpuName,
+        detail: detailParts.join(' · '),
+      };
+    }
+    return {
+      value: detailParts.join(' · ') || 'NVIDIA driver detected',
+      detail: '',
+    };
+  }
+
+  function extractMinimumDriverVersion(entry, fallbackVersion, availability = null) {
+    if (entry && typeof entry.minDriverVersion === 'string' && entry.minDriverVersion.trim()) {
+      return entry.minDriverVersion.trim();
+    }
+    const sources = [
+      availability && typeof availability.reason === 'string' ? availability.reason : '',
+      entry && typeof entry.reason === 'string' ? entry.reason : '',
+      entry && typeof entry.guidance === 'string' ? entry.guidance : '',
+    ];
+    for (const text of sources) {
+      if (!text) continue;
+      const match = text.match(/(?:to|older than|requires?(?:\s+NVIDIA)?\s+driver|minimum|>=)\s+(\d{3}\.\d{2}(?:\.\d+)?)/i)
+        || text.match(/\b(\d{3}\.\d{2}(?:\.\d+)?)\s*(?:\+|or newer)/i);
+      if (match && match[1]) {
+        return match[1];
+      }
+    }
+    return fallbackVersion;
   }
 
   function formatCudaToolkitValue(systemCuda) {
@@ -163,11 +189,14 @@
         : data.cudnn9.cudaMajor === 13),
     );
 
+    const driverComponent = formatDriverComponent(driver);
+
     const components = [
       {
         id: 'driver',
         label: 'NVIDIA Driver',
-        value: formatDriverValue(driver),
+        value: driverComponent.value,
+        ...(driverComponent.detail ? { detail: driverComponent.detail } : {}),
         tone: !hasDriver ? 'muted' : (driverTooOld ? 'warning' : 'success'),
       },
       {
@@ -188,6 +217,7 @@
 
     const speakrsReady = Boolean(backends.speakrs && backends.speakrs.ready);
     const llamaReady = Boolean(backends.llamaCpp && backends.llamaCpp.ready);
+    const llamaRequiredMajor = backends.llamaCpp?.cudaMajor === 12 ? 12 : 13;
     const parakeetGpuReady = Boolean(backends.parakeetGpu && backends.parakeetGpu.ready);
 
     const parakeetGpuStatus = mapParakeetGpuFeatureStatus(backends.parakeetGpu, {
@@ -224,13 +254,13 @@
         label: 'Summaries & Chat',
         ready: llamaReady,
         statusText: llamaReady
-          ? `Ready (CUDA ${backends.llamaCpp.cudaMajor || 13})`
+          ? `Ready (CUDA ${llamaRequiredMajor})`
           : (backends.llamaCpp?.status === 'unsupported_gpu'
             ? 'Turing+ GPU needed'
             : (backends.llamaCpp?.status === 'driver_too_old'
               ? 'Driver update needed'
               : backends.llamaCpp?.code === 'MISSING_CUDA_TOOLKIT'
-                ? `CUDA ${backends.llamaCpp.cudaMajor} needed`
+                ? `CUDA ${llamaRequiredMajor} needed`
                 : (hasDriver ? 'Runtime unavailable' : 'NVIDIA GPU needed'))),
         tone: llamaReady ? 'success' : (hasDriver && !unsupportedGpu ? 'warning' : 'muted'),
         detail: (backends.llamaCpp && backends.llamaCpp.reason)
@@ -256,8 +286,9 @@
         .trim();
     }
 
-    const cuda13Link = { label: 'CUDA Toolkit Downloads (CUDA 13)', url: urls.cudaToolkit || STORE_NVIDIA_URLS.cudaToolkit };
-    const cudnn13Link = { label: 'Download cuDNN 9 (for CUDA 13)', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn };
+    const cuda13Link = { label: 'Download CUDA 13 Toolkit', url: urls.cudaToolkit || STORE_NVIDIA_URLS.cudaToolkit };
+    const cudnn13Link = { label: 'Download cuDNN 9 for CUDA 13', url: urls.cudnn || STORE_NVIDIA_URLS.cudnn };
+    const driverLink = { label: 'Download NVIDIA drivers', url: urls.nvidiaDrivers || STORE_NVIDIA_URLS.nvidiaDrivers };
 
     function buildParakeetMissingLinks() {
       const missingLinks = [];
@@ -286,9 +317,7 @@
           visible: true,
           title: 'Running in CPU mode',
           body: 'No NVIDIA GPU or driver was detected. Recording and CPU transcription work normally. Speaker ID, Summaries & Chat, and GPU transcription require an NVIDIA GPU.',
-          links: [
-            { label: 'Download NVIDIA Drivers', url: urls.nvidiaDrivers || STORE_NVIDIA_URLS.nvidiaDrivers },
-          ],
+          links: [driverLink],
         };
       } else if (unsupportedGpu) {
         const gpuLabel = driver.gpuName || 'This NVIDIA GPU';
@@ -306,9 +335,7 @@
             || (backends.parakeetGpu && backends.parakeetGpu.status === 'driver_too_old' && backends.parakeetGpu.guidance)
             || (backends.speakrs && backends.speakrs.status === 'driver_too_old' && backends.speakrs.guidance)
             || 'Your installed NVIDIA driver is too old for the required CUDA version. Update your driver from NVIDIA, then select Re-check.',
-          links: [
-            { label: 'Download NVIDIA Drivers', url: urls.nvidiaDrivers || STORE_NVIDIA_URLS.nvidiaDrivers },
-          ],
+          links: [driverLink],
         };
       } else if (backends.llamaCpp?.code === 'LLAMA_CUDA_RUNTIME_UNVERIFIED') {
         const parakeetLinks = !parakeetGpuReady ? buildParakeetMissingLinks() : [];
@@ -324,7 +351,7 @@
           links: parakeetLinks,
         };
       } else if (backends.llamaCpp?.code === 'MISSING_CUDA_TOOLKIT') {
-        const needsCuda13 = backends.llamaCpp.cudaMajor === 13;
+        const needsCuda13 = llamaRequiredMajor === 13;
         const parakeetGuidance = backends.parakeetGpu?.ready ? '' : (backends.parakeetGpu?.guidance || '');
         const llamaPart = parakeetGuidance
           ? stripTrailingRecheckPrompt(backends.llamaCpp.guidance)
@@ -371,7 +398,7 @@
           links: buildParakeetMissingLinks(),
         };
       } else {
-        const llamaNeedsCuda13 = backends.llamaCpp?.cudaMajor === 13;
+        const llamaNeedsCuda13 = llamaRequiredMajor === 13;
         guidance = {
           visible: true,
           title: llamaNeedsCuda13
@@ -421,10 +448,10 @@
     availability = null,
   } = {}) {
     const normalizedBackend = String(backend || 'parakeet').trim().toLowerCase();
-    const driverLink = { label: 'Download NVIDIA Drivers', url: STORE_NVIDIA_URLS.nvidiaDrivers };
+    const driverLink = { label: 'Download NVIDIA drivers', url: STORE_NVIDIA_URLS.nvidiaDrivers };
     const cuda12Link = { label: 'CUDA 12 Toolkit Archive', url: STORE_NVIDIA_URLS.cuda12Archive };
-    const cuda13Link = { label: 'CUDA Toolkit Downloads (CUDA 13)', url: STORE_NVIDIA_URLS.cudaToolkit };
-    const cudnnLink = { label: 'Download cuDNN 9 (for CUDA 13)', url: STORE_NVIDIA_URLS.cudnn };
+    const cuda13Link = { label: 'Download CUDA 13 Toolkit', url: STORE_NVIDIA_URLS.cudaToolkit };
+    const cudnnLink = { label: 'Download cuDNN 9 for CUDA 13', url: STORE_NVIDIA_URLS.cudnn };
 
     if (platform === 'darwin') {
       const isAppleSilicon = arch === 'arm64'
@@ -455,6 +482,7 @@
       const backends = data.backends && typeof data.backends === 'object' ? data.backends : {};
       const hasDriver = Boolean(driver.available);
       const hasCuda12 = Boolean(data.cuda12);
+      const hasCuda13 = Boolean(data.cuda13);
       const cudnnInstallations = data.cudnn9 && Array.isArray(data.cudnn9.installations) ? data.cudnn9.installations : [];
       const hasCuda13Cudnn9 = Boolean(data.cudnn9 && data.cudnn9.found && (
         cudnnInstallations.length > 0
@@ -525,16 +553,18 @@
       }
 
       if (normalizedBackend === 'summary') {
+        const requiredCudaMajor = entry && entry.cudaMajor === 12 ? 12 : 13;
+        const needsCuda13 = requiredCudaMajor === 13;
+        const hasRequiredToolkit = needsCuda13 ? hasCuda13 : hasCuda12;
         if (entry && entry.ready) {
           return {
             title: 'Summaries & Chat GPU ready',
-            message: `Summaries & Chat are ready with CUDA ${entry.cudaMajor || 12} Toolkit.`,
+            message: `Summaries & Chat are ready with CUDA ${requiredCudaMajor} Toolkit.`,
             missingComponent: null,
             links: [],
           };
         }
-        const needsCuda13 = Boolean(entry && entry.cudaMajor === 13);
-        if ((entry && (entry.code === 'MISSING_CUDA_TOOLKIT' || entry.status === 'missing_cuda_toolkit')) || !hasCuda12) {
+        if ((entry && (entry.code === 'MISSING_CUDA_TOOLKIT' || entry.status === 'missing_cuda_toolkit')) || !hasRequiredToolkit) {
           return {
             title: needsCuda13
               ? 'Install CUDA 13 Toolkit for Summaries & Chat'
@@ -619,9 +649,10 @@
           };
         }
         if (sysBackends.parakeetGpu && sysBackends.parakeetGpu.status === 'driver_too_old') {
+          const minVersion = extractMinimumDriverVersion(sysBackends.parakeetGpu, '580.00', availability);
           return {
             title: 'Update your NVIDIA driver',
-            message: sysBackends.parakeetGpu.guidance || 'Update your NVIDIA driver to 580.00 or newer for CUDA 13, then select Re-check.',
+            message: `Install NVIDIA driver ${minVersion} or newer for CUDA 13 features, then restart AvaNevis.`,
             missingComponent: 'NVIDIA driver',
             action: 'update_driver_and_recheck',
             links: [driverLink],
@@ -637,27 +668,37 @@
       }
 
       if (normalizedBackend === 'speakrs') {
-        if (!hasGpu || (availability && availability.supported === false)) {
+        if (!hasGpu) {
           return {
             title: 'NVIDIA GPU and driver required for Speaker ID',
-            message: 'Speaker ID requires an NVIDIA GPU and compatible NVIDIA driver (driver-only PTX JIT — no CUDA Toolkit or cuDNN install is required).',
+            message: 'Speaker ID needs a compatible NVIDIA GPU and driver. No CUDA Toolkit or cuDNN installation is required.',
             missingComponent: 'NVIDIA GPU and compatible NVIDIA driver',
             action: 'cpu_only',
             links: [driverLink],
           };
         }
         if (sysBackends.speakrs && sysBackends.speakrs.status === 'driver_too_old') {
+          const minVersion = extractMinimumDriverVersion(sysBackends.speakrs, '527.41', availability);
           return {
             title: 'Update your NVIDIA driver',
-            message: sysBackends.speakrs.guidance || 'Update your NVIDIA driver to 527.41 or newer for Speaker ID, then select Re-check.',
+            message: `Speaker ID needs NVIDIA driver ${minVersion} or newer. Update your driver, then restart AvaNevis.`,
             missingComponent: 'NVIDIA driver',
             action: 'update_driver_and_recheck',
             links: [driverLink],
           };
         }
+        if (availability && availability.supported === false) {
+          return {
+            title: 'NVIDIA GPU and driver required for Speaker ID',
+            message: 'Speaker ID needs a compatible NVIDIA GPU and driver. No CUDA Toolkit or cuDNN installation is required.',
+            missingComponent: 'NVIDIA GPU and compatible NVIDIA driver',
+            action: 'cpu_only',
+            links: [driverLink],
+          };
+        }
         return {
           title: 'Speaker ID GPU ready',
-          message: 'NVIDIA GPU and compatible NVIDIA driver detected. Speaker ID runs directly on your NVIDIA driver — no CUDA Toolkit or cuDNN install is required.',
+          message: 'Speaker ID uses your NVIDIA driver directly. No CUDA Toolkit or cuDNN installation is required.',
           missingComponent: null,
           action: 'none',
           links: [],
@@ -665,7 +706,7 @@
       }
 
       if (normalizedBackend === 'summary') {
-        if (!hasGpu || (availability && availability.supported === false)) {
+        if (!hasGpu) {
           return {
             title: 'NVIDIA GPU and driver required for Summaries & Chat',
             message: 'Summaries & Chat require an NVIDIA GPU and driver. Install or update your NVIDIA driver to enable local Summaries & Chat.',
@@ -675,11 +716,21 @@
           };
         }
         if (sysBackends.llamaCpp && sysBackends.llamaCpp.status === 'driver_too_old') {
+          const minVersion = extractMinimumDriverVersion(sysBackends.llamaCpp, '580.00', availability);
           return {
             title: 'Update your NVIDIA driver',
-            message: sysBackends.llamaCpp.guidance || 'Update your NVIDIA driver to 580.00 or newer for CUDA 13 Summaries & Chat, then select Re-check.',
+            message: `Summaries & Chat needs NVIDIA driver ${minVersion} or newer. Update your driver, then restart AvaNevis.`,
             missingComponent: 'NVIDIA driver',
             action: 'update_driver_and_recheck',
+            links: [driverLink],
+          };
+        }
+        if (availability && availability.supported === false) {
+          return {
+            title: 'NVIDIA GPU and driver required for Summaries & Chat',
+            message: 'Summaries & Chat require an NVIDIA GPU and driver. Install or update your NVIDIA driver to enable local Summaries & Chat.',
+            missingComponent: 'NVIDIA GPU and driver',
+            action: 'cpu_only',
             links: [driverLink],
           };
         }

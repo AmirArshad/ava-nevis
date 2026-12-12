@@ -108,14 +108,14 @@ test('getCaptureModeSources reports exactly the requested sources', () => {
 });
 
 test('getRecordingSourceStatusText names only the captured sources', () => {
-  assert.equal(getRecordingSourceStatusText('mic-and-desktop'), 'Recording mic + system audio\u2026');
+  assert.equal(getRecordingSourceStatusText('mic-and-desktop'), 'Recording mic + desktop audio\u2026');
   assert.equal(getRecordingSourceStatusText('mic-only'), 'Recording mic only\u2026');
-  assert.equal(getRecordingSourceStatusText('desktop-only'), 'Recording system audio only\u2026');
-  assert.equal(getRecordingSourceStatusText(undefined), 'Recording mic + system audio\u2026');
+  assert.equal(getRecordingSourceStatusText('desktop-only'), 'Recording desktop audio only\u2026');
+  assert.equal(getRecordingSourceStatusText(undefined), 'Recording mic + desktop audio\u2026');
 
   // A single-source recording must never advertise the source it never opened.
   assert.doesNotMatch(getRecordingSourceStatusText('desktop-only'), /mic/i);
-  assert.doesNotMatch(getRecordingSourceStatusText('mic-only'), /system/i);
+  assert.doesNotMatch(getRecordingSourceStatusText('mic-only'), /desktop|system/i);
 });
 
 

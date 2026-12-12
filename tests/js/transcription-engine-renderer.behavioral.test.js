@@ -352,12 +352,72 @@ test('getCachedDistributionMode does not cache direct fallback on IPC rejection 
   assert.equal(noApiResult.allowsRuntimeCodeDownload, true);
 });
 
-test('Decision T2 UI copy makes clear Parakeet v3 always auto-detects and choosing a language only labels the recording', () => {
+test('Decision T2 UI copy makes clear Parakeet v3 auto-detects spoken language and choosing a language only labels the recording', () => {
   const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
   assert.doesNotMatch(html, /can detect the language automatically/i);
-  assert.match(html, /always detects the spoken language automatically/i);
-  assert.match(html, /only labels the recording/i);
-  assert.match(html, /Saved as a label on new recordings and imports/i);
+  assert.match(html, /Parakeet v3 transcribes audio on this device and automatically detects 25 European languages\./);
+  assert.match(html, /Parakeet v3 detects the spoken language automatically\. Your selection only labels the recording\./);
+  assert.match(html, /Saved as a label on new recordings and imports\. Synced with Record\./);
+  assert.match(html, /<dt>Model<\/dt>\s*<dd>Parakeet v3<\/dd>/);
+});
+
+test('renderTranscriptionEngineSettings visually hides Ready status text while preserving live-region copy and unhiding non-ready states', () => {
+  const nodes = {
+    'parakeet-engine-row': createNode(),
+    'parakeet-status-badge': createNode(),
+    'parakeet-status-text': createNode(),
+    'parakeet-active-warning': createNode({ hidden: true }),
+    'parakeet-runs-on': createNode(),
+    'parakeet-storage-used': createNode(),
+    'parakeet-operation-error': createNode({ hidden: true }),
+    'parakeet-progress': createNode({ hidden: true }),
+    'parakeet-progress-track': createNode(),
+    'parakeet-progress-bar': createNode(),
+    'parakeet-progress-text': createNode(),
+    'parakeet-download-size': createNode({ hidden: true }),
+    'parakeet-legacy-v2-notice': createNode({ hidden: true }),
+    'parakeet-setup-clarity': createNode({ hidden: true }),
+    'parakeet-gpu-guidance': createNode({ hidden: true }),
+    'parakeet-adapter-row': createNode({ hidden: true }),
+    'parakeet-adapter-select': createSelect(),
+    'parakeet-setup-btn': createNode({ hidden: true }),
+    'parakeet-cancel-btn': createNode({ hidden: true }),
+    'parakeet-recheck-btn': createNode({ hidden: true }),
+    'parakeet-validate-btn': createNode({ hidden: true }),
+    'parakeet-repair-btn': createNode({ hidden: true }),
+    'parakeet-remove-btn': createNode({ hidden: true }),
+  };
+
+  const ctx = {
+    document: { getElementById: (id) => nodes[id] || null },
+    cachedDistributionMode: { distributionMode: 'direct', isStoreBuild: false },
+    parakeetEngineStatus: { status: 'ready', device: 'metal', storageBytes: 640 * 1024 * 1024 },
+    parakeetEngineOperation: null,
+    parakeetSetupProgress: null,
+    parakeetEngineOperationError: '',
+    parakeetEngineSettingsBusy: false,
+    parakeetSetupCancelRequested: false,
+    ACTIVE_PARAKEET_UI_STATES: new Set(['downloading', 'verifying', 'waiting-for-validation', 'validating']),
+    buildParakeetSettingsView: engineHelpers.buildParakeetSettingsView,
+    formatBytes: (n) => `${Math.round(n / (1024 * 1024))} MB`,
+    getRendererPlatform: () => 'darwin',
+    homePromptContext: { arch: 'arm64' },
+    transcriptionEnginePreferences: { schemaVersion: 1, activeEngine: 'parakeet', transcriptionLanguage: 'auto', parakeet: {} },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(extractBalancedSource(appSource, 'function renderTranscriptionEngineSettings() {'), ctx);
+
+  ctx.renderTranscriptionEngineSettings();
+  assert.equal(nodes['parakeet-status-text'].textContent, 'Ready');
+  assert.equal(nodes['parakeet-status-text'].classList.contains('sr-only'), true);
+  assert.equal(nodes['parakeet-setup-clarity'].hidden, true);
+  assert.equal(nodes['parakeet-setup-clarity'].textContent, '');
+
+  ctx.parakeetEngineStatus = { status: 'repair-required', device: 'metal' };
+  ctx.renderTranscriptionEngineSettings();
+  assert.equal(nodes['parakeet-status-text'].classList.contains('sr-only'), false);
+  assert.match(nodes['parakeet-status-text'].textContent, /Repair/);
+  assert.equal(nodes['parakeet-setup-clarity'].hidden, false);
 });
 
 test('refreshTranscriptionEngineStatus ignores stale out-of-order IPC responses', async () => {
@@ -401,4 +461,89 @@ test('Subtitle export modal disables Re-transcribe for unsupported-language reco
   assert.match(exportDialogSrc, /resolveTranscriptionRetryAvailability\(meeting\)/);
   assert.match(exportDialogSrc, /config\.canRetranscribe = false/);
   assert.match(retranscribeSrc, /resolveTranscriptionRetryAvailability\(contextMeeting\)/);
+});
+
+test('Parakeet adapter selector uses concise labels, preserves adapter IDs, and populates download hint', () => {
+  const adapterRow = createNode({ hidden: true });
+  const adapterSelect = createSelect();
+  const adapterHint = createNode({ hidden: true });
+  const nodes = {
+    'parakeet-engine-row': createNode(),
+    'parakeet-status-badge': createNode(),
+    'parakeet-status-text': createNode(),
+    'parakeet-adapter-row': adapterRow,
+    'parakeet-adapter-select': adapterSelect,
+    'parakeet-adapter-hint': adapterHint,
+  };
+  const adapters = [
+    { adapterId: 'parakeet-onnx-win-cpu-v1', device: 'cpu', downloadBytes: 670.6 * 1024 * 1024 },
+    { adapterId: 'parakeet-onnx-win-cuda-v1', device: 'cuda', downloadBytes: 2.55 * 1024 * 1024 * 1024 },
+  ];
+  const { formatBytes } = require('../../src/renderer/formatters');
+
+  const ctx = {
+    document: {
+      getElementById: (id) => nodes[id] || null,
+      createDocumentFragment() {
+        const frag = { children: [], appendChild(child) { this.children.push(child); } };
+        return frag;
+      },
+      createElement() {
+        return { value: '', textContent: '', dataset: {} };
+      },
+    },
+    cachedDistributionMode: { distributionMode: 'direct', isStoreBuild: false },
+    parakeetEngineStatus: {
+      status: 'ready',
+      device: 'cuda',
+      adapterId: 'parakeet-onnx-win-cuda-v1',
+      availableAdapters: adapters,
+      storageBytes: 2.55 * 1024 * 1024 * 1024,
+    },
+    parakeetEngineOperation: null,
+    parakeetSetupProgress: null,
+    parakeetEngineOperationError: '',
+    parakeetEngineSettingsBusy: false,
+    parakeetSetupCancelRequested: false,
+    ACTIVE_PARAKEET_UI_STATES: new Set(['downloading', 'verifying', 'waiting-for-validation', 'validating']),
+    buildParakeetSettingsView: engineHelpers.buildParakeetSettingsView,
+    formatBytes,
+    transcriptionEnginePreferences: {
+      schemaVersion: 1,
+      activeEngine: 'parakeet',
+      transcriptionLanguage: 'auto',
+      parakeet: { adapterId: 'parakeet-onnx-win-cuda-v1', device: 'cuda' },
+    },
+  };
+  adapterSelect.replaceChildren = (fragment) => {
+    adapterSelect.options = fragment && Array.isArray(fragment.children) ? fragment.children : [];
+  };
+
+  vm.createContext(ctx);
+  vm.runInContext(extractBalancedSource(appSource, 'function renderTranscriptionEngineSettings() {'), ctx);
+
+  ctx.renderTranscriptionEngineSettings();
+  assert.equal(adapterRow.hidden, false);
+  assert.equal(adapterSelect.options.length, 2);
+  assert.equal(adapterSelect.options[0].value, 'parakeet-onnx-win-cpu-v1');
+  assert.equal(adapterSelect.options[0].textContent, 'CPU (int8)');
+  assert.equal(adapterSelect.options[1].value, 'parakeet-onnx-win-cuda-v1');
+  assert.equal(adapterSelect.options[1].textContent, 'NVIDIA GPU (CUDA)');
+  assert.equal(adapterSelect.value, 'parakeet-onnx-win-cuda-v1');
+  assert.equal(adapterHint.hidden, false);
+  assert.equal(adapterHint.textContent, 'FP32 · 2.5 GB download');
+  assert.doesNotMatch(adapterSelect.options[1].textContent + adapterHint.textContent, /fastest/i);
+
+  // Switching to CPU updates the hint cleanly
+  ctx.transcriptionEnginePreferences.parakeet = { adapterId: 'parakeet-onnx-win-cpu-v1', device: 'cpu' };
+  ctx.renderTranscriptionEngineSettings();
+  assert.equal(adapterSelect.value, 'parakeet-onnx-win-cpu-v1');
+  assert.equal(adapterHint.hidden, false);
+  assert.match(adapterHint.textContent, /^INT8 · \d+ MB download · No NVIDIA GPU required$/);
+
+  // Single adapter hides row and hint
+  ctx.parakeetEngineStatus = { status: 'ready', device: 'metal', availableAdapters: [{ adapterId: 'parakeet-mlx-darwin-arm64-v1', device: 'metal' }] };
+  ctx.renderTranscriptionEngineSettings();
+  assert.equal(adapterRow.hidden, true);
+  assert.equal(adapterHint.hidden, true);
 });

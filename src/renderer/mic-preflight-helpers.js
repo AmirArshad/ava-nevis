@@ -25,9 +25,9 @@
   const PREFLIGHT_MESSAGES = Object.freeze({
     idle: '',
     requesting: 'Requesting microphone access…',
-    listening: 'Listening… speak into your microphone',
-    detected: 'Audio detected — your microphone is working',
-    silent: 'No signal — check mute switch or selected mic',
+    listening: 'Speak into your microphone…',
+    detected: 'Audio detected',
+    silent: 'No signal. Check your mic or mute switch.',
     error: 'Could not access microphone.',
   });
 
@@ -128,8 +128,8 @@
   });
 
   const FALLBACK_RESULT_MESSAGES = Object.freeze({
-    detected: 'Audio detected from the system default microphone. Your selected mic could not be tested directly.',
-    silent: 'No signal from the system default microphone. Your selected mic could not be tested directly.',
+    detected: 'Audio detected from the system default microphone. The selected mic could not be tested.',
+    silent: 'No signal from the system default microphone. The selected mic could not be tested.',
   });
 
   function resolveMicPreflightTarget({

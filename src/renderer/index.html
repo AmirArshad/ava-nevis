@@ -29,7 +29,7 @@
                 <label for="import-audio-language">Language</label>
                 <select id="import-audio-language" class="device-select" aria-describedby="import-audio-engine-note"></select>
               </div>
-              <p id="import-audio-engine-note" class="setting-description">Transcribed on this device with Parakeet v3. Parakeet v3 always detects the spoken language automatically; choosing a language only labels the recording.</p>
+              <p id="import-audio-engine-note" class="setting-description">Parakeet v3 detects the spoken language automatically. Your selection only labels the recording.</p>
               <p id="import-audio-guidance" class="setting-description" aria-live="polite"></p>
               <div class="ai-addon-field">
                 <label for="import-audio-tag">Recording tag (optional)</label>
@@ -131,12 +131,12 @@
         <div class="modal-header"><h2 id="data-export-zip-title" tabindex="-1">Export data as ZIP</h2></div>
         <div class="modal-body">
           <div class="data-export-warning-box" role="alert">
-            <p id="data-export-zip-warning">This archive will contain your unencrypted meeting audio, transcripts, summaries, and chat history. Store it securely and do not share it publicly.</p>
+            <p id="data-export-zip-warning">This archive contains unencrypted audio recordings, transcripts, summaries, and chat history. Store it securely and do not share it publicly.</p>
           </div>
           <p class="setting-description data-export-scope-note">
             <strong>Included:</strong> recordings, transcripts, summaries, speaker sidecars, chat history, and portable settings.
             <br />
-            <strong>Excluded:</strong> AI models &amp; runtimes, search index, and stored tokens.
+            <strong>Excluded:</strong> AI models and runtimes, the search index, and stored credentials.
           </p>
           <div id="data-export-zip-progress" class="data-export-progress" hidden>
             <div class="progress-bar-container" id="data-export-zip-progress-track" role="progressbar" aria-label="Data export progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -490,7 +490,9 @@
                 <button
                   type="button"
                   id="mic-preflight-btn"
-                  class="btn btn-secondary btn-small mic-preflight-btn"
+                  class="btn btn-secondary mic-preflight-btn"
+                  aria-controls="mic-preflight-status"
+                  aria-pressed="false"
                   title="Check microphone signal before recording"
                 >
                   Test mic
@@ -498,7 +500,20 @@
               </div>
             </div>
 
-            <div class="setup-item">
+            <div
+              id="mic-preflight-status"
+              class="mic-preflight-status"
+              role="status"
+              aria-live="polite"
+              hidden
+            >
+              <div class="mic-preflight-meter" aria-hidden="true">
+                <div id="mic-preflight-meter-fill" class="mic-preflight-meter-fill"></div>
+              </div>
+              <span id="mic-preflight-text" class="mic-preflight-text"></span>
+            </div>
+
+            <div class="setup-item setup-item-desktop">
               <label for="desktop-select">Desktop Audio</label>
               <select id="desktop-select" class="device-select">
                 <option value="">Loading&hellip;</option>
@@ -507,7 +522,7 @@
 
             <div class="setup-item small-select" id="transcription-language-setup">
               <label for="language-select">Language</label>
-              <select id="language-select" class="device-select" title="Parakeet v3 always detects the spoken language automatically across 25 European languages. Choosing a language only labels the recording.">
+              <select id="language-select" class="device-select" title="The spoken language is detected automatically. Your selection only labels the recording.">
                 <option value="auto">Auto-detect</option>
               </select>
             </div>
@@ -534,18 +549,6 @@
               </svg>
             </button>
           </div>
-          <div
-            id="mic-preflight-status"
-            class="mic-preflight-status"
-            role="status"
-            aria-live="polite"
-            hidden
-          >
-            <div class="mic-preflight-meter" aria-hidden="true">
-              <div id="mic-preflight-meter-fill" class="mic-preflight-meter-fill"></div>
-            </div>
-            <span id="mic-preflight-text" class="mic-preflight-text"></span>
-          </div>
         </section>
 
         <!-- Tab Navigation (legacy — kept hidden so existing JS selectors keep working; rail handles UX) -->
@@ -565,8 +568,8 @@
               id="gpu-cta"
               class="gpu-cta"
               style="display: none"
-              title="Install AvaNevis's managed CUDA 12 libraries for Speaker ID and Summaries &amp; Chat"
-              aria-label="Set up AvaNevis GPU runtime for Speaker ID and Summaries &amp; Chat"
+              title="Open GPU Acceleration settings for Speaker ID and Summaries &amp; Chat"
+              aria-label="Open GPU Acceleration settings for Speaker ID and Summaries &amp; Chat"
             >
               <span class="gpu-cta-icon" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -574,8 +577,8 @@
                 </svg>
               </span>
               <span class="gpu-cta-text">
-                <strong>Set up AvaNevis GPU runtime</strong>
-                <span class="gpu-cta-sub">NVIDIA GPU detected — add AvaNevis's managed CUDA 12 libraries for Speaker ID and Summaries &amp; Chat</span>
+                <strong>GPU Acceleration settings</strong>
+                <span class="gpu-cta-sub">NVIDIA GPU detected — view GPU status in Settings for Speaker ID and Summaries &amp; Chat</span>
               </span>
               <span class="gpu-cta-arrow" aria-hidden="true">→</span>
             </button>
@@ -611,10 +614,9 @@
             >
               <div class="diarization-setup-prompt-copy">
                 <h3 id="diarization-setup-prompt-title">Label speakers automatically</h3>
-                <p id="diarization-setup-prompt-message">Set up once. Speaker labels are added automatically to new transcripts.</p>
+                <p id="diarization-setup-prompt-message" data-speakrs-static>Download Speakrs once to label speakers in new transcripts.</p>
               </div>
               <div class="diarization-setup-prompt-controls">
-                <p class="diarization-engine-static" data-speakrs-static><span class="diarization-engine-static-label">Engine:</span> Speakrs <span class="diarization-engine-static-meta">· No account needed</span></p>
                 <div class="ai-addon-actions">
                   <button id="home-setup-diarization-btn" class="btn btn-primary btn-small" disabled>Enable speaker identification</button>
                   <button id="home-cancel-diarization-btn" class="btn btn-secondary btn-small cancel-download-btn" type="button">Cancel download</button>
@@ -631,7 +633,7 @@
             <div id="cuda-runtime-warning" class="cuda-runtime-warning" style="display: none;" role="status" aria-live="polite">
               <div class="cuda-runtime-warning-text">
                 <strong>CUDA runtime issue detected</strong>
-                <span id="cuda-runtime-warning-sub">GPU runtime libraries are missing. Transcription will automatically fall back to CPU.</span>
+                <span id="cuda-runtime-warning-sub">GPU runtime libraries are missing. Open GPU settings to check your setup.</span>
               </div>
               <button type="button" id="cuda-runtime-warning-action" class="btn btn-small">
                 Open GPU settings
@@ -734,7 +736,7 @@
                         <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
                         <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
                       </svg>
-                      <span>System</span>
+                      <span>Desktop</span>
                     </span>
                     <div class="waveform-container">
                       <canvas
@@ -742,7 +744,7 @@
                         width="280"
                         height="30"
                         role="img"
-                        aria-label="Live system audio input level"
+                        aria-label="Live desktop audio input level"
                       ></canvas>
                     </div>
                   </div>
@@ -787,7 +789,7 @@
                 ></div>
                 <div class="activity-list" id="activity-list" role="list">
                   <p class="placeholder" id="activity-empty">
-                    Finished recordings appear here while they transcribe.
+                    Recordings appear here while they’re being transcribed.
                   </p>
                 </div>
                 <div
@@ -1394,14 +1396,14 @@
                     <span class="setting-badge" id="parakeet-status-badge">Checking…</span>
                   </div>
                   <p class="setting-description" id="parakeet-engine-description">
-                    Recordings are transcribed on this device with NVIDIA Parakeet v3. It supports 25 European languages and always detects the spoken language automatically.
+                    Parakeet v3 transcribes audio on this device and automatically detects 25 European languages.
                   </p>
 
                   <div class="transcription-engine-settings">
                     <div class="transcription-engine-card is-active" id="parakeet-engine-card">
                       <dl class="transcription-engine-facts" id="parakeet-engine-row">
                         <div class="transcription-engine-fact">
-                          <dt>Engine</dt>
+                          <dt>Model</dt>
                           <dd>Parakeet v3</dd>
                         </div>
                         <div class="transcription-engine-fact">
@@ -1419,11 +1421,12 @@
                           <select id="settings-default-language" class="device-select" aria-describedby="settings-default-language-hint">
                             <option value="auto">Auto-detect</option>
                           </select>
-                          <p class="setting-description" id="settings-default-language-hint">Saved as a label on new recordings and imports (Parakeet v3 always detects spoken language automatically). Synced with the Record page.</p>
+                          <p class="setting-description" id="settings-default-language-hint">Saved as a label on new recordings and imports. Synced with Record.</p>
                         </div>
                         <div class="ai-addon-field" id="parakeet-adapter-row" hidden>
                           <label for="parakeet-adapter-select">Run Parakeet on</label>
-                          <select id="parakeet-adapter-select" class="device-select" aria-label="Parakeet runtime mode"></select>
+                          <select id="parakeet-adapter-select" class="device-select" aria-label="Parakeet runtime mode" aria-describedby="parakeet-adapter-hint"></select>
+                          <p class="setting-description" id="parakeet-adapter-hint" hidden></p>
                         </div>
                       </div>
                       <p class="transcription-engine-status" id="parakeet-status-text" role="status" aria-live="polite">Checking Parakeet…</p>
@@ -1512,26 +1515,26 @@
 
                   <div class="gpu-info" id="gpu-info">
                     <div class="info-row">
-                      <span class="info-label" id="gpu-label-1">GPU:</span>
+                      <span class="info-label" id="gpu-label-1">GPU detected</span>
                       <span class="info-value" id="gpu-value-1"
                         >Checking&hellip;</span
                       >
                     </div>
                     <div class="info-row">
-                      <span class="info-label" id="gpu-label-2">Status:</span>
+                      <span class="info-label" id="gpu-label-2">Status</span>
                       <span class="info-value" id="gpu-value-2"
                         >Checking&hellip;</span
                       >
                     </div>
                     <div class="info-row" id="gpu-row-3">
                       <span class="info-label" id="gpu-label-3"
-                        >Framework:</span
+                        >Framework</span
                       >
                       <span class="info-value" id="gpu-value-3"></span>
                     </div>
-                    <div class="info-row" id="gpu-row-4">
-                      <span class="info-label" id="gpu-label-4">Diagnostics:</span>
-                      <span class="info-value" id="gpu-value-4">None</span>
+                    <div class="info-row" id="gpu-row-4" hidden>
+                      <span class="info-label" id="gpu-label-4">Diagnostics</span>
+                      <span class="info-value" id="gpu-value-4"></span>
                     </div>
                   </div>
 
@@ -1609,7 +1612,7 @@
                   </div>
 
                   <p class="setting-description">
-                    Optional features that run locally on this device. Enabling an add-on downloads its model files; removing it deletes them. Models stay on this device.
+                    These optional features run on this device. Enabling an add-on downloads its model files. Removing it deletes those files.
                   </p>
                   <div class="ai-addon-actions" id="ai-addon-retry-row" hidden>
                     <button id="retry-ai-addon-status-btn" class="btn btn-small" type="button">Retry</button>
@@ -1620,12 +1623,10 @@
                       <div class="ai-addon-card-header">
                         <div>
                           <h4>Speaker Identification</h4>
-                          <p>Labels different speakers automatically on new recordings once set up.</p>
+                          <p data-speakrs-static>Speakrs automatically labels speakers in new transcripts.</p>
                         </div>
                         <span class="setting-badge" id="diarization-status-badge">Checking&hellip;</span>
                       </div>
-
-                      <p class="diarization-engine-static" data-speakrs-static><span class="diarization-engine-static-label">Engine: Speakrs</span><span class="diarization-engine-static-meta">· No account needed</span></p>
 
                       <div class="ai-addon-footprint" id="diarization-footprint" aria-live="polite"></div>
                       <p class="ai-addon-status-text" id="diarization-status-text">Checking setup&hellip;</p>
@@ -1652,7 +1653,7 @@
                         </div>
                         <span class="setting-badge" id="summary-status-badge">Checking&hellip;</span>
                       </div>
-                      <p class="ai-addon-clarity setting-description" id="summary-setup-clarity">Runs locally on this device &mdash; no account or cloud upload. You can cancel or retry a download at any time without affecting existing recordings or any Ready model.</p>
+                      <p class="ai-addon-clarity setting-description" id="summary-setup-clarity">You can cancel or retry a download without affecting existing recordings or installed models.</p>
 
                       <div class="ai-addon-field compact">
                         <label for="summary-profile-select">Summary style</label>
@@ -1858,8 +1859,10 @@
 
                 <!-- App Info -->
                 <div class="settings-group" id="about-settings">
-                  <h3>About</h3>
-                  <div class="gpu-info" style="margin-top: 12px; margin-bottom: 0">
+                  <div class="setting-header">
+                    <h3>About</h3>
+                  </div>
+                  <div class="gpu-info">
                     <div class="info-row">
                       <span class="info-label">Version</span>
                       <span class="info-value" id="app-version">Loading&hellip;</span>
@@ -1885,7 +1888,10 @@
                       rel="noopener noreferrer"
                       >Speakrs</a
                     >
-                    (Apache-2.0). Optional summaries and Chat use
+                    (Apache-2.0).
+                  </p>
+                  <p class="about-credits">
+                    Optional Summaries &amp; Chat models use
                     <a
                       href="https://huggingface.co/Qwen/Qwen3.5-9B"
                       target="_blank"
@@ -1904,7 +1910,10 @@
                     <a href="https://huggingface.co/unsloth/Ministral-3-14B-Instruct-2512-GGUF" target="_blank" rel="noopener noreferrer">Mistral AI Ministral 3</a>
                     (Apache-2.0), and, where available,
                     <a href="https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF" target="_blank" rel="noopener noreferrer">Inkling 2 Mini</a>
-                    (Apache-2.0) with
+                    (Apache-2.0).
+                  </p>
+                  <p class="about-credits">
+                    Model inference uses
                     <a
                       href="https://github.com/ggml-org/llama.cpp"
                       target="_blank"
@@ -1925,7 +1934,6 @@
                     type="button"
                     id="open-legal-notices-btn"
                     class="btn btn-secondary btn-small"
-                    style="margin-top: 12px"
                   >
                     Open third-party notices
                   </button>

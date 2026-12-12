@@ -263,11 +263,16 @@
       }
       const acceleration = feature && feature.availability && feature.availability.acceleration;
       const sizeLabel = getDiarizationDownloadSizeLabel(feature, { platform });
-      if (platform || acceleration) {
-        const requirement = getDiarizationHardwareRequirement({ platform, acceleration, isStoreBuild });
-        return `Enable speaker identification to add speaker labels to new transcripts automatically. One-time token-free Speakrs model download (${sizeLabel ? `${sizeLabel}, ` : ''}requires ${requirement}).`;
-      }
-      return 'Enable speaker identification to add speaker labels to new transcripts automatically. One-time token-free Speakrs model download.';
+      const hasHardwareHint = Boolean(platform || acceleration);
+      const details = [
+        sizeLabel,
+        hasHardwareHint ? getDiarizationHardwareRequirement({ platform, acceleration, isStoreBuild }) : '',
+      ].filter(Boolean);
+      const detailSummary = details.join(' · ');
+      const detailSentence = detailSummary
+        ? ` ${detailSummary[0].toUpperCase()}${detailSummary.slice(1)}.`
+        : '';
+      return `Download Speakrs to enable automatic speaker labels.${detailSentence}`;
     }
     if (status === 'downloading') {
       return 'Downloading Speakrs speaker identification model pack…';
@@ -547,10 +552,13 @@
           const hasHardwareHint = Boolean(platform || acceleration);
           const details = [
             sizeLabel,
-            'no account needed',
             hasHardwareHint ? getDiarizationHardwareRequirement({ platform, acceleration, isStoreBuild }) : '',
           ].filter(Boolean);
-          message = `Set up once (${details.join(' · ')}). Speaker labels are added automatically to new transcripts.`;
+          const detailSummary = details.join(' · ');
+          const detailSentence = detailSummary
+            ? ` ${detailSummary[0].toUpperCase()}${detailSummary.slice(1)}.`
+            : '';
+          message = `Download Speakrs once to label speakers in new transcripts.${detailSentence}`;
         }
       }
       return {

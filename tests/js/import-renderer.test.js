@@ -2,18 +2,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
+const { createElectronTestLaunch } = require('./electron-test-helpers');
 test('sidebar opens History and the import dialog restores focus to its opener', { timeout: 60000 }, async (t) => {
   // A throwaway profile: never the default Electron user data folder.
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-import-renderer-'));
-  t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
-  const args = [path.join(__dirname, 'import-renderer-fixture.js'), `--user-data-dir=${userDataDir}`];
-  if (process.platform === 'linux') args.unshift('--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu');
-  const env = { ...process.env, ELECTRON_DISABLE_SANDBOX: '1' }; delete env.ELECTRON_RUN_AS_NODE;
+  const launch = createElectronTestLaunch(
+    path.join(__dirname, 'import-renderer-fixture.js'),
+    { prefix: 'avanevis-import-renderer-' },
+  );
+  t.after(() => launch.cleanup());
   const output = await new Promise((resolve, reject) => {
-    const child = spawn(require('electron'), args, { env }); let stdout = ''; let stderr = '';
+    const child = spawn(launch.electronBinary, launch.args, { env: launch.env, windowsHide: true }); let stdout = ''; let stderr = '';
     child.stdout.on('data', (chunk) => { stdout += chunk; }); child.stderr.on('data', (chunk) => { stderr += chunk; });
     child.on('error', reject); child.on('close', (code) => code ? reject(new Error(stderr + stdout)) : resolve(stdout));
   });

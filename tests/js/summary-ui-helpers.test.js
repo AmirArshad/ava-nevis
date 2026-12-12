@@ -107,10 +107,11 @@ test('completed summary compares snapshot hash with current names', () => {
   assert.equal(haveSummarySpeakerNamesChanged({ ai: { summary: { status: 'completed' } } }, ''), false);
 });
 
-test('getSummarySetupClarityText explains local-only and cancel/retry safety', () => {
+test('getSummarySetupClarityText explains cancel/retry safety without affecting recordings or installed models', () => {
   const copy = getSummarySetupClarityText();
-  assert.match(copy, /Runs locally on this device/i);
-  assert.match(copy, /no account or cloud upload/i);
-  assert.match(copy, /cancel or retry/i);
-  assert.match(copy, /Ready model/i);
+  assert.equal(
+    copy,
+    'You can cancel or retry a download without affecting existing recordings or installed models.',
+  );
+  assert.doesNotMatch(copy, /no account/i);
 });

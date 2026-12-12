@@ -77,7 +77,7 @@
     const acceleration = feature && feature.availability && feature.availability.acceleration;
     const sizeLabel = getDiarizationDownloadSizeLabel(feature, { platform, fallbackDefault: true });
     const requirement = getDiarizationHardwareRequirement({ platform, acceleration, isStoreBuild });
-    return `Download the token-free Speakrs speaker identification model pack (${sizeLabel})?\n\nNo account or token is required. Requires ${requirement}.\n\nExisting recordings, transcripts, and speaker names remain untouched.`;
+    return `Download Speakrs for speaker identification (${sizeLabel})?\n\nRequires ${requirement}.\n\nExisting recordings, transcripts, and speaker names remain untouched.`;
   }
 
   function formatBytesCompact(bytes) {

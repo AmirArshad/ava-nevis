@@ -397,7 +397,8 @@ test('first-time Speakrs setup confirms download consent and leaves buttons unlo
 
   await cancelledCtx.elements.get('setup-diarization-btn').click();
   assert.equal(cancelledCtx.confirmCalls.length, 1);
-  assert.match(cancelledCtx.confirmCalls[0], /token-free Speakrs/i);
+  assert.match(cancelledCtx.confirmCalls[0], /Download Speakrs for speaker identification/i);
+  assert.doesNotMatch(cancelledCtx.confirmCalls[0], /token-free|No account or token/i);
   assert.match(cancelledCtx.confirmCalls[0], /31 MB/);
   assert.match(cancelledCtx.confirmCalls[0], /NVIDIA GPU and driver \(no CUDA Toolkit required\)/);
   assert.match(cancelledCtx.confirmCalls[0], /speaker names remain untouched/i);
@@ -576,6 +577,13 @@ test('Home speaker prompt shows live progress, wires cancel, and hides on ready 
 });
 
 test('Settings footprint surfaces platform prerequisite strings for Direct/Store Windows, macOS, and Linux', () => {
+  const readFootprintPairs = (ctx) => ctx.elements.get('diarization-footprint').children.map((row) => {
+    assert.equal(row.className, 'footprint-row');
+    assert.equal(row.children.length, 2);
+    assert.equal(row.children[0].className, 'footprint-label');
+    assert.equal(row.children[1].className, 'footprint-value');
+    return `${row.children[0].textContent}: ${row.children[1].textContent}`;
+  });
   for (const scenario of [
     { platform: 'win32', isStoreBuild: false, expectedHardware: 'Hardware: NVIDIA GPU and driver (no CUDA Toolkit required)' },
     { platform: 'win32', isStoreBuild: true, expectedHardware: 'Hardware: NVIDIA GPU and driver (no CUDA Toolkit required)' },
@@ -583,9 +591,12 @@ test('Settings footprint surfaces platform prerequisite strings for Direct/Store
     { platform: 'linux', isStoreBuild: false, expectedHardware: 'Hardware: NVIDIA GPU and driver (no CUDA Toolkit required)' },
   ]) {
     const ctx = createSpeakerSetupContext({ platform: scenario.platform, isStoreBuild: scenario.isStoreBuild });
-    const rows = ctx.elements.get('diarization-footprint').children.map((c) => c.textContent);
+    const rows = readFootprintPairs(ctx);
     assert.ok(rows.includes(scenario.expectedHardware), `missing ${scenario.expectedHardware} in ${JSON.stringify(rows)}`);
     assert.ok(rows.some((r) => /speaker names remain untouched/i.test(r)));
+    // Ordinary notConfigured state suppresses duplicate status text in Settings when footprint already explains it.
+    assert.equal(ctx.elements.get('diarization-status-text').hidden, true);
+    assert.equal(ctx.elements.get('diarization-status-text').textContent, '');
   }
 });
 
@@ -816,6 +827,9 @@ test('cachedDistributionMode starts null, resolves cleanly, and refreshAiAddonSe
 });
 
 test('updateDiarizationFootprint handles unsupported Linux/Store Windows, unknown platform fallback, and Direct Windows missing GPU note', () => {
+  const readFootprintPairs = (ctx) => ctx.elements.get('diarization-footprint').children.map((row) => (
+    `${row.children[0].textContent}: ${row.children[1].textContent}`
+  ));
   const linuxUnsupported = createSpeakerSetupContext({
     platform: 'linux',
     initialDiarization: {
@@ -826,7 +840,7 @@ test('updateDiarizationFootprint handles unsupported Linux/Store Windows, unknow
     },
   });
   assert.deepEqual(
-    linuxUnsupported.elements.get('diarization-footprint').children.map((c) => c.textContent),
+    readFootprintPairs(linuxUnsupported),
     ['Platform: unsupported', 'Runtime: disabled'],
   );
 
@@ -842,7 +856,7 @@ test('updateDiarizationFootprint handles unsupported Linux/Store Windows, unknow
     },
   });
   assert.deepEqual(
-    storeWinUnsupported.elements.get('diarization-footprint').children.map((c) => c.textContent),
+    readFootprintPairs(storeWinUnsupported),
     ['Platform: unsupported', 'Runtime: disabled'],
   );
 
@@ -856,7 +870,7 @@ test('updateDiarizationFootprint handles unsupported Linux/Store Windows, unknow
       storage: {},
     },
   });
-  const unknownRows = unknownPlatform.elements.get('diarization-footprint').children.map((c) => c.textContent);
+  const unknownRows = readFootprintPairs(unknownPlatform);
   assert.equal(unknownRows.some((r) => /31 MB/.test(r)), false);
 
   const winDirectNoGpu = createSpeakerSetupContext({
@@ -864,6 +878,7 @@ test('updateDiarizationFootprint handles unsupported Linux/Store Windows, unknow
     isStoreBuild: false,
     hasNvidiaGpu: false,
   });
+  assert.equal(winDirectNoGpu.elements.get('diarization-status-text').hidden, false);
   assert.match(
     winDirectNoGpu.elements.get('diarization-status-text').textContent,
     /No NVIDIA GPU was detected.*requires an NVIDIA GPU \(CUDA\)/,

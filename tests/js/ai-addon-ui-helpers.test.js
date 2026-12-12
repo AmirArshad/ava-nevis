@@ -150,21 +150,26 @@ test('Settings and Home wire setup locking and Speakrs-only labels', () => {
 
 test('Settings and Home show static Speakrs text without engine chooser or token fields', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'), 'utf8');
-  const statics = [...html.matchAll(/data-speakrs-static[^>]*>/gi)];
-  assert.ok(statics.length >= 2);
-  assert.match(html, /Engine:.*Speakrs/);
+  const statics = [...html.matchAll(/<p[^>]*data-speakrs-static[^>]*>([\s\S]*?)<\/p>/gi)];
+  assert.equal(statics.length, 2);
+  for (const match of statics) {
+    assert.match(match[1], /Speakrs/);
+  }
+  assert.doesNotMatch(html, /class="diarization-engine-static"/);
+  assert.doesNotMatch(html, /No account needed/i);
   assert.doesNotMatch(html, /diarization-engine-radio|diarization-token-input|diarization-speaker-count/);
 });
 
-test('getDiarizationDownloadConsentMessage states token-free pack, size, hardware, and untouched data', () => {
+test('getDiarizationDownloadConsentMessage states Speakrs download, size, hardware, and untouched data', () => {
   const winConsent = getDiarizationDownloadConsentMessage({
     platform: 'win32',
     isStoreBuild: true,
     feature: { storage: { estimatedDownloadBytes: 31 * 1024 * 1024 } },
   });
-  assert.match(winConsent, /token-free Speakrs/i);
+  assert.match(winConsent, /Download Speakrs for speaker identification/i);
+  assert.doesNotMatch(winConsent, /token-free|No account or token/i);
   assert.match(winConsent, /31 MB/);
-  assert.match(winConsent, /NVIDIA GPU and driver \(no CUDA Toolkit required\)/);
+  assert.match(winConsent, /Requires NVIDIA GPU and driver \(no CUDA Toolkit required\)\./);
   assert.match(winConsent, /speaker names remain untouched/i);
 
   const macFallback = getDiarizationDownloadConsentMessage({
