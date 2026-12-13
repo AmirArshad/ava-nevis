@@ -267,6 +267,21 @@ One `npm run build:linux` on `release/0.5.0` at `48ec4d4` (Electron `46.0.0-beta
 | `dist/linux-unpacked/resources/app.asar` | `9,980,399` *(§1.2 B)* | **`10,241,715`** (`9.77 MiB`) | — | `+261,316` | — |
 | `dist/linux-unpacked/resources/bin/speakrs-cli` | `89,758,568` *(§1.2 B)* | **`89,758,408`** (`85.60 MiB`) | — | `−160` | `9de7e140db9caa33e109e4d794b2f75151da86a4151678a3fcaeea69718980be` |
 
+#### L. Final Linux Installers Post-`beta.3` / `H-15` / `H-17` / `H-18` / `7d9c695` / `b55a373` / `43c689d` (`H-9`, 2026-12-13)
+
+One `npm run build:linux` (`51 s`) on `release/0.5.0` at `c30c93f` (Electron `46.0.0-beta.3`, python-build-standalone `3.13.18+20261208`, updated Python pins & Speakrs `Cargo.lock` from `43c689d`, `L-2`/`L-2b` trims & `1,640` unchecked-hash `.pyc` files totaling `29,077,110` B, `H-1` bundled Parakeet CPU base runtime, `H-17` live source mute, `H-18` multi-shard Qwen4, `7d9c695` runtime optimizations, and `b55a373`/`5467cc9` UX polish). Regular-file byte sums measured from `dist/`; `npm run verify:linux:packaged -- --unpacked --appimage --pacman --deb`, `node scripts/verify-speakrs-packaging.js` (catalog, `--packaged`, `--check-product-modes`), and non-FUSE2 static-PIE `AppImage --appimage-help` all exited `0`.
+
+| Artifact | Prior `H-9` (`48ec4d4`, `beta.2`) (B) | Final `H-9` (`c30c93f`, `beta.3`) (B) | Delta vs `48ec4d4` | Final `H-9` SHA-256 |
+|---|---:|---:|---:|---|
+| `dist/AvaNevis-Setup-0.4.1.AppImage` | `267,882,779` | **`268,050,018`** (`255.63 MiB`) | `+167,239` (`+0.06%`) | `81def802692a1ee227b849a0a8420ef24881e27dfe4ff49950812cbc22f13371` |
+| `dist/AvaNevis-Setup-0.4.1.pkg.tar.zst` | `247,316,445` | **`247,566,778`** (`236.10 MiB`) | `+250,333` (`+0.10%`) | `8d6a963c2618e0647edce6cacbf0cb53a11bf6c214f8ff9ff499e645476287b7` |
+| `dist/AvaNevis-Setup-0.4.1.deb` | `202,973,060` | **`203,061,224`** (`193.65 MiB`) | `+88,164` (`+0.04%`) | `e6e8014c36d3f4c6b5b81a3b00e314207cee4688d5817d79de3b20e8de83f0dd` |
+| `dist/latest-linux.yml` | `698` | `698` | `0` | `ded47bf76f19f94928478b8d2522ca47182b344a2eed7dfb953dde403e027b7b` |
+| `dist/linux-unpacked/` | `714,477,448` | **`715,102,949`** (`681.98 MiB`; `4,042` regular files) | `+625,501` (`+0.09%`) | — |
+| `dist/linux-unpacked/resources/python/` | `264,039,508` | **`264,156,716`** (`251.92 MiB`; `3,847` regular files, `1,640` `.pyc`) | `+117,208` (`+0.04%`) | — |
+| `dist/linux-unpacked/resources/runtimes/parakeet-base/` | `7,014,532` | **`7,014,532`** (`6.69 MiB`; `59` regular files) | `0` | — |
+| `dist/linux-unpacked/resources/bin/speakrs-cli` | `89,758,408` | **`89,758,696`** (`85.60 MiB`) | `+288` | `0d605a7fbab5c46dbb651d5f45b64267ee84cfc61bb1c65696f83b4fbe74814f` |
+
 ---
 
 ### 1.3 Windows Direct NSIS & Store MSIX Staging

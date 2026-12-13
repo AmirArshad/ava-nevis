@@ -471,3 +471,36 @@ The uninstrumented rerun exited `0`. All three cold-start trials and all three E
 | Sampled peak Python RSS (bytes) | 2,609,889,280 | 2,609,102,848 | 2,610,479,104 | 2,609,889,280 | 2,609,102,848–2,610,479,104 |
 
 Every E2E trial reported completed Parakeet `parakeet-tdt-0.6b-v3` on `parakeet-mlx-metal-v1` (`mps`, `float32`), with `136` rendered transcript segments. This suite measured app startup and end-to-end transcription on the 5-minute fixture.
+
+## 14. Linux CachyOS Final Baseline (`Electron 46.0.0-beta.3`, `7d9c695`) — H-9 (2026-12-13)
+
+Re-measured `dist/linux-unpacked/avanevis` from `release/0.5.0` at `c30c93f` on CachyOS Linux (`7.3.8-1-cachyos` x86_64, Hyprland/Wayland, AMD Ryzen 7 9850X3D, 32 GiB RAM, NVIDIA GeForce RTX 4070 driver `620.85.02`, Electron `46.0.0-beta.3`, Chromium `160.0.8195.20`, Node `26.15.0`, bundled CPython `3.13.18`, FFmpeg `n8.1.2`). Host load average during the cold-start run was low (`0.10` → `0.41`).
+
+### 14.1 Cold-Start Baseline (`--suite cold-start`, 3 Clean Trials)
+
+| Metric | Trial 1 | Trial 2 | Trial 3 | Median | Min – Max |
+|---|---:|---:|---:|---:|---:|
+| `devtools_ready_ms` | `136.57` | `146.58` | `142.28` | **`142.28 ms`** | `136.57 – 146.58 ms` |
+| `first_contentful_paint_ms` | `null` | `null` | `null` | `unavailable` | `unavailable` |
+| `renderer_interactive_ms` | `348.74` | `361.64` | `342.46` | **`348.74 ms`** | `342.46 – 361.64 ms` |
+| `app_init_complete_ms` | `349.40` | `362.60` | `343.10` | **`349.40 ms`** | `343.10 – 362.60 ms` |
+| Idle process-tree RSS | `956.95 MiB` (`1,003,438,080` B) | `954.72 MiB` (`1,001,099,264` B) | `957.12 MiB` (`1,003,610,112` B) | **`956.95 MiB`** | `954.72 – 957.12 MiB` |
+| Idle max process HWM | `396.53 MiB` | `397.19 MiB` | `396.53 MiB` | **`396.53 MiB`** | `396.53 – 397.19 MiB` |
+| Idle process count | `7` (`0` Python) | `7` (`0` Python) | `7` (`0` Python) | **`7`** | `7 – 7` |
+
+`renderer_interactive_ms` median (`348.74 ms`) is consistent with and slightly faster than the `46.0.0-beta.2` rerun (`356.6 ms`, §12). `first_contentful_paint_ms` reported `null` under Wayland/Hyprland tiling in all three trials.
+
+### 14.2 Parakeet v3 Real Human-Speech & Multi-Language E2E Timings (`7d9c695` ORT Tuning)
+
+Measured through the packaged app IPC on `dist/linux-unpacked/avanevis` with `onnx-asr 0.12.0` + `onnxruntime(-gpu) 1.32.0` (`7d9c695` `SessionOptions` and CUDA EP `provider_options`), zero glued word-boundary tokens across all fixtures:
+
+| Fixture (Duration) | CPU `int8` E2E / RTF | CPU `int8` WER | CUDA 13 `fp32` E2E / RTF | CUDA 13 `fp32` WER | Detected Language |
+|---|---:|---:|---:|---:|---|
+| `speakrs-two-speaker-16k.wav` (`14.22 s`, synthetic `en`) | `2.03 s` / `0.142` | — | `6.54 s` *(cold)* / `0.460` | — | `en` (`parakeet-v3-auto`) |
+| `jfk.flac` (`11.00 s`, real human `en`, `22` words) | `1.39 s` / `0.126` | **`0.00%`** (`0/22`) | `1.77 s` / `0.161` | **`0.00%`** (`0/22`) | `en` (`parakeet-v3-auto`) |
+| `mls_fr.opus` (`16.50 s`, LibriVox `fr`, `47` words) | `1.66 s` / `0.101` | **`6.38%`** (`3/47`) | `1.76 s` / `0.107` | **`0.00%`** (`0/47`) | `fr` (`parakeet-v3-auto`) |
+| `mls_de.opus` (`17.98 s`, LibriVox `de`, `32` words) | `1.66 s` / `0.093` | **`18.75%`** (`6/32`) | `1.76 s` / `0.098` | **`9.38%`** (`3/32`) | `de` (`parakeet-v3-auto`) |
+| `mls_es.opus` (`16.28 s`, LibriVox `es`, `31` words) | `1.41 s` / `0.087` | **`0.00%`** (`0/31`) | `1.76 s` / `0.108` | **`0.00%`** (`0/31`) | `es` (`parakeet-v3-auto`) |
+
+*(Note: on short `11–18 s` clips, per-call Python worker spawn + CUDA EP initialization dominates total wall time compared to CPU `int8`; longer recordings amortize GPU init as measured in `L-5`.)*
+
