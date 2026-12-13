@@ -940,6 +940,53 @@ Exact byte sizes and SHA-256 digests are recorded in [V0_5_BUNDLE_AUDIT.md](V0_5
   - **Phase C (live Repair):** Completed in `30.64 s` (runtime-only), installed `llama-cpp-b13023-linux-x64-cuda-13.5`, removed `llama-cpp-b12631-linux-x64-cuda-12.8`, preserved the existing `5.68 GB` GGUF intact (same inode & mtime, zero re-download), cleared `summaryRuntimeOutdated`, and passed a post-Repair `concise` Summary (`13.33 s`, `boundHashMatch: true`).
   - **Phase D (relaunch cleanup):** Next launch logged `Retired Linux CUDA cleanup` with `keptManagedRuntimeForLegacySummaries: false` and removed both `ai-addons/cuda/python` and the empty `ai-addons/cuda` jail.
 
+## Linux x86_64 Omarchy CPU-Only Qualification — H-9 (`2026-12-13`)
+
+Completed autonomous CPU-only qualification on Omarchy Linux (`release/0.5.0` at `3769259`). Host: Omarchy Linux `4.6.1` (`7.3.6-17-omarchy` x86_64, Hyprland/Wayland, PipeWire `1.6.12` with `pipewire-pulse`, **`fuse2`-free** with `libfuse3.so.4` only, Intel Core i5-4308U `2` cores / `4` threads, `7.7 GiB` RAM, Intel Haswell-ULT integrated graphics — **no NVIDIA / CUDA GPU**). Runtime: Electron `46.0.0-beta.3`, Node `26.15.0` (`npm 11.21.3`), Rust `1.100.1`, bundled CPython `3.13.18`, FFmpeg `n8.1.2`, Speakrs `0.8.1`, ONNX Runtime `1.32.0`. Every packaged run used isolated disposable `--user-data-dir`, `HOME`, and `XDG_*` directories (cleaned up afterward), exited cleanly (`0`) via CDP `Browser.close` with zero leftover processes, and left the existing `~/.config/avanevis/recordings/meetings.json` byte-identical (SHA-256 verified before and after) and PipeWire sinks restored to baseline.
+
+### 1. Automated Regression, Audits & Full Installers (`3769259`)
+
+| Gate / Command | Exit | Evidence |
+|---|---:|---|
+| `npm ci` + Python `3.13.18` `.venv` (`requirements-linux-build.txt` + `requirements-dev.txt`) | `0` | Locked Electron `46.0.0-beta.3` and `29` pinned Linux build/dev Python packages |
+| `.venv/bin/python scripts/agents/validate_setup.py` | `0` | `18` canonical skills, links, YAML, commands, and adapters validated |
+| `.venv/bin/python scripts/check-build-requirements-closure.py linux` | `0` | `ok requirements-linux-build.txt` |
+| `npm audit --omit=dev` & `npm audit --audit-level=high` | `0` | `0` production vulnerabilities; `0` high/critical (`10` moderate dev-only `glob <=14.0.5`) |
+| `cargo test --locked` (`native/speakrs-cli`, `native/speakrs-cpu-smoke`) | `0` | `speakrs-cli`: `9` passed (`8` unit + `1` integration); `speakrs-cpu-smoke`: `8` unit passed |
+| `npm run test:all` | `0` | `125 s` wall: `97` JS syntax files, **`1,764` JS passed** (`2` skipped, `0` failed), **`1,000` Python passed** (`7` skipped), backend syntax clean |
+| `npm run build:linux` | `0` | `323 s` cold build: `AppImage` `268,050,710` B, `pacman` `247,543,525` B, `deb` `203,061,356` B, `latest-linux.yml` `698` B, `speakrs-cli` `89,758,448` B |
+| `npm run verify:linux:packaged -- --unpacked --appimage --pacman --deb` | `0` | All `4` layouts verified, including bundled `parakeet-onnx-linux-cpu-v1/f3132fb2...` (`59` files) |
+| `node scripts/verify-speakrs-packaging.js` (catalog, `--packaged`, `--check-product-modes`) | `0` | Packaged Speakrs layout OK; CPU and fast modes rejected |
+| `env -i PATH=/usr/bin:/bin dist/AvaNevis-Setup-0.4.1.AppImage --appimage-help` | `0` | `static-pie linked` ELF; zero FUSE2 error text on a genuinely `fuse2`-free host |
+
+*(Note: `pip-audit` and `cargo-audit` binaries were not installed on this Omarchy host; both passed with `0` findings on the same pins in CachyOS `H-9` above and hosted CI.)*
+
+### 2. `fuse2`-Free Direct AppImage Launch, `safeStorage` `v11`, `H-16` Idle Network & Cold-Start Baseline
+
+- **True `fuse2`-free AppImage launch:** `pacman -Q fuse2` confirmed `fuse2` is absent (`libfuse3.so.4` only). Launching `dist/AvaNevis-Setup-0.4.1.AppImage` directly (default type2 FUSE invocation, no `--appimage-extract-and-run`) mounted and started cleanly. `getSystemInfo()` reported `app: "0.4.1"`, `electron: "46.0.0-beta.3"`, `python: "3.13.18"`; `getDistributionMode()` reported `direct`; `getUpdateState()` reported `mode: "in-app"`; `#app-footer-sponsors-link` (`"Support AvaNevis"`) rendered visible pointing to `https://github.com/sponsors/AmirArshad`.
+- **Electron `46.0.0-beta.3` `safeStorage` on Omarchy Hyprland/Wayland:**
+  - Packaged AppImage hook (`AVANEVIS_SAFESTORAGE_SMOKE=1 AVANEVIS_ALLOW_SMOKE_HOOKS=1`): exited `0` (`backend: "gnome_libsecret"`, `encryptionAvailable: true`, `isBasicText: false`, `roundTrip: true`, `ok: true`, `legalNoticesReadable: true`; reported `diarization.supported: false` and `summary.supported: false` with NVIDIA-GPU requirement reasons).
+  - `token-migration-smoke.js`: `--password-store=gnome-libsecret` returned `v11` with `protectedByAppPolicy: true`, `roundTrip: true`, and restart `rotation: false`; both `--password-store=basic` (`basic_text`, `v10`) and unreachable D-Bus (`v10`) returned `protectedByAppPolicy: false` (rejected).
+- **`H-16` idle network audit (`65 s`, AppImage in-app update mode):** NetLog (`258,270` B) recorded only documented GitHub update endpoints (`github.com` `releases.atom` / `releases/latest` / `releases/tag/v0.4.1` / `latest-linux.yml` and `release-assets.githubusercontent.com`) with **`0` forbidden hits** (`redirector.gvt1.com` / Google / Hunspell / `.bdic`); `Dictionaries/` remained empty (`[]`).
+- **Cold-start baseline (`--suite cold-start`, `3` trials on `dist/linux-unpacked/avanevis`):** `devtools_ready_ms` median **`659.02 ms`**, `first_contentful_paint_ms` median **`2,022.50 ms`**, `renderer_interactive_ms` median **`2,402.13 ms`** (`1,973.28–3,643.07 ms`), `app_init_complete_ms` median **`2,587.10 ms`**, idle process-tree RSS median **`762.34 MiB`** (`799,375,360` B, `9` procs). Full table in [V0_5_PERFORMANCE_BASELINE.md](V0_5_PERFORMANCE_BASELINE.md#15-linux-omarchy-cpu-only-baseline-electron-4600-beta3--h-9-2026-12-13).
+
+### 3. No-GPU Fail-Closed Gating, Parakeet v3 CPU `int8`, PipeWire `H-17` & Portable ZIP64 Export
+
+- **Strict no-GPU / CPU-only fail-closed gating (disk-backed isolated profile):**
+  - `checkGPU()` reported `{ hasGPU: false, gpuName: null }`; `checkCUDA()` reported `statusCode: "unsupportedPlatform"`.
+  - `validateTranscriptionEngine({ engine: 'parakeet', device: 'cuda' })` returned `ok: false` (`PARAKEET_RUNTIME_INVALID`). Explicit `device: 'cuda'` transcription via `finalizeRecordingTranscription` failed closed (`transcriptionStatus: "failed"`, `PARAKEET_SELECTION_UNAVAILABLE`) with zero CPU fallback.
+  - Speakrs (`diarization`) and Summaries & Chat (`summary`) both reported `supported: false` with explicit NVIDIA GPU requirement messages; `setupSummaryModel` rejected fail-closed (`"Summaries & Chat on Linux need an NVIDIA GPU (x86_64, Turing or newer) with a driver that supports CUDA 13. CPU and cloud modes are not supported. nvidia-smi was not found. Install the NVIDIA driver."`).
+- **Parakeet v3 CPU `int8` (`parakeet-onnx-linux-cpu-v1`) on 2C/4T Haswell CPU:**
+  - Explicit setup completed in **`23.75 s`** (`status: "ready"`, `device: "cpu"`), reusing the bundled base runtime with **`0` runtime files written to `userData`**.
+  - Transcribed `tests/fixtures/speakrs-two-speaker-16k.wav` (`14.22 s`, `language: "auto"`) in **`11.28 s`** E2E including model load (**`RTF 0.793`**, faster than real time on a 2C/4T laptop CPU): `status: "completed"`, `engine: "parakeet"`, `device: "cpu"`, `computeType: "int8"`, `detectedLanguage: "en"`, `languageSource: "parakeet-v3-auto"`, `5` `.captions.json` cues, `0` glued tokens, and audio hash unchanged.
+- **PipeWire (`echo-cancel-source` + ALSA), `Test mic` & `H-17` live mute + vanished-monitor degradation:**
+  - `getAudioDevices()` enumerated opaque PipeWire string IDs (`pulse-source:echo-cancel-source`, `pulse-source:alsa_input...`, `pulse-monitor:alsa_output...monitor`).
+  - `Test mic` auto-selected `pulse-source:echo-cancel-source`, transitioned `Requesting microphone access…` → `Listening · Default` (`477 ms`) → `Audio detected · Default` (`1,087 ms`), stayed continuously active past `4 s` with **`0 px` layout shift** on `#mic-select` and `#mic-preflight-btn`, and tore down cleanly on click.
+  - `H-17` live mute (`mic-and-desktop` with temporary PipeWire null sink + 440 Hz tone): `--track-label-width` resolved to `144px`; `#mic-mute-btn` and `#desktop-mute-btn` rendered `144×32 px` (`0` clipping); mid-recording `Page.reload()` re-hydrated `mutedSources: { mic: false, desktop: true }` (`aria-pressed="true"`, `icon-muted` visible); saved `198,727` B Opus (`16.078 s`), with PCM analysis confirming exact digital silence **`-180.00 dBFS`** when both sources were muted.
+  - `H-17` vanished-monitor degradation: unloading the temporary PipeWire null sink mid-recording triggered `DESKTOP_MONITOR_VANISHED` in **`75 ms`** (`451 ms` in initial run), set `desktopDegraded: true`, rejected desktop mute fail-closed (`RECORDING_SOURCE_UNAVAILABLE`), allowed mic mute (`micMuteOk: true`), and saved `79,911` B Opus cleanly.
+- **Storage, History FTS5 search, Settings UI & Portable ZIP64 export:** `clearTransientCaches()` removed seeded `*.download.hf-download/` + `*.download` (`freedBytes: 6144`, `removedCount: 2`); FTS5 `searchHistory({ query: 'design review' })` matched the newly transcribed recording (`1` hit); Settings rendered Parakeet v3 copy with zero Whisper pickers and `#import-audio-button` present; Portable ZIP64 export (`createStorageExportService` against the populated profile) archived `10` files (`996,004` B), with independent Python `zipfile` confirming `testzip()` clean (`bad: null`) and `10/10` `manifest.json` SHA-256 matches (`0` mismatches).
+- **Out of scope on this CPU-only host:** CUDA 13 Parakeet `fp32`, driver-only Speakrs `0.8.1` inference, and CUDA 13.5 `llama.cpp b13023` Summaries & Chat (all covered by CachyOS RTX 4070 `H-9` above).
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows:**

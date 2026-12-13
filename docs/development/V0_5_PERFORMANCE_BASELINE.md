@@ -504,3 +504,28 @@ Measured through the packaged app IPC on `dist/linux-unpacked/avanevis` with `on
 
 *(Note: on short `11–18 s` clips, per-call Python worker spawn + CUDA EP initialization dominates total wall time compared to CPU `int8`; longer recordings amortize GPU init as measured in `L-5`.)*
 
+## 15. Linux Omarchy CPU-Only Baseline (`Electron 46.0.0-beta.3`) — H-9 (2026-12-13)
+
+Measured `dist/linux-unpacked/avanevis` from `release/0.5.0` at `3769259` on Omarchy Linux (`4.6.1`, kernel `7.3.6-17-omarchy` x86_64, Hyprland/Wayland, PipeWire `1.6.12`, `fuse2`-free, Intel Core i5-4308U `2C/4T` @ `2.80 GHz`, `7.7 GiB` RAM, Intel Haswell-ULT integrated graphics — no NVIDIA GPU; Electron `46.0.0-beta.3`, Node `26.15.0`, bundled CPython `3.13.18`, FFmpeg `n8.1.2`). Host load average during the cold-start run was `0.64 → 2.22`.
+
+### 15.1 Cold-Start Baseline (`--suite cold-start`, 3 Clean Trials)
+
+| Metric | Trial 1 | Trial 2 | Trial 3 | Median | Min – Max |
+|---|---:|---:|---:|---:|---:|
+| `devtools_ready_ms` | `400.56` | `906.12` | `659.02` | **`659.02 ms`** | `400.56 – 906.12 ms` |
+| `first_paint_ms` | `2,022.50` | `3,593.90` | `2,016.20` | **`2,022.50 ms`** | `2,016.20 – 3,593.90 ms` |
+| `first_contentful_paint_ms` | `2,022.50` | `3,593.90` | `2,016.20` | **`2,022.50 ms`** | `2,016.20 – 3,593.90 ms` |
+| `renderer_interactive_ms` | `1,973.28` | `3,643.07` | `2,402.13` | **`2,402.13 ms`** | `1,973.28 – 3,643.07 ms` |
+| `app_init_complete_ms` | `2,201.60` | `3,645.40` | `2,587.10` | **`2,587.10 ms`** | `2,201.60 – 3,645.40 ms` |
+| Idle process-tree RSS | `762.34 MiB` (`799,375,360` B) | `795.09 MiB` (`833,708,032` B) | `754.37 MiB` (`791,019,520` B) | **`762.34 MiB`** | `754.37 – 795.09 MiB` |
+| Idle max process HWM | `235.45 MiB` (`246,886,400` B) | `283.50 MiB` (`297,275,392` B) | `202.83 MiB` (`212,684,800` B) | **`235.45 MiB`** | `202.83 – 283.50 MiB` |
+| Idle process count | `9` | `9` | `9` | **`9`** | `9 – 9` |
+
+### 15.2 Parakeet v3 CPU `int8` E2E Timing (`AvaNevis-Setup-0.4.1.AppImage`, Haswell `2C/4T`)
+
+Measured through the packaged AppImage IPC (`parakeet-onnx-linux-cpu-v1`, bundled base runtime, `onnx-asr 0.12.0` + `onnxruntime 1.32.0` with `7d9c695` `SessionOptions`):
+
+| Fixture (Duration) | Setup Time (Model + VAD) | CPU `int8` E2E / RTF | Detected Language | Captions |
+|---|---:|---:|---|---:|
+| `speakrs-two-speaker-16k.wav` (`14.22 s`, synthetic `en`) | `23.75 s` (`0` runtime files in `userData`) | **`11.28 s` / `0.793`** | `en` (`parakeet-v3-auto`) | `5` cues (`0` glued tokens) |
+
