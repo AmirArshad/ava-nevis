@@ -153,6 +153,11 @@ test('afterPack refreshes win32 Speakrs integrity after Authenticode changes bin
 
     // Windows build-time Python trims must hold in the packed output (NSIS and MSIX).
     const pythonDir = path.join(resourcesPath, 'python');
+    assert.equal(sha256File(path.join(binDir, 'vcruntime140.dll')), sha256File(path.join(pythonDir, 'vcruntime140.dll')));
+    assert.equal(fs.existsSync(path.join(resourcesPath, 'runtimes', 'llama-cpp')), false);
+    fs.unlinkSync(path.join(pythonDir, 'msvcp140_1.dll'));
+    await assert.rejects(() => afterPack(context), /required path missing: msvcp140_1\.dll/);
+    writeFiles(pythonDir, ['msvcp140_1.dll']);
     writeFiles(pythonDir, ['DLLs/_SSL.PDB']);
     await assert.rejects(
       () => afterPack(context),

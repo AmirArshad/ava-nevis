@@ -1,10 +1,10 @@
 # AvaNevis Agent Guide
 
-AvaNevis records mic/desktop audio, imports audio files, and transcribes locally: Electron, plain HTML/CSS/JS, Python 3.13 subprocesses, Swift audio and Rust Speakrs CLI. Canonical guide; CLAUDE.md imports it. Runtime pins: package.json/native manifests.
+Local recording, import and transcription. Electron, plain JS, Python 3.13, Swift and Rust. Pins in package.json and native manifests.
 
 ## Quick commands
 
-Run from repo root unless noted. Use npm with committed package-lock.json and repo-local Python 3.13 .venv.
+Use repo root, npm lockfile and Python 3.13 .venv.
 
 | Task | Command / expected signal |
 |---|---|
@@ -16,7 +16,7 @@ Run from repo root unless noted. Use npm with committed package-lock.json and re
 | Windows / macOS / Linux installers | `npm run build` / `npm run build:mac` / `npm run build:linux` on the matching host — artifacts in dist/ |
 | Agent setup checks | `python3 scripts/agents/validate_setup.py` — exit 0 (Windows: `py -3.13`) |
 
-No lint/typecheck/E2E npm target. Setup/native checks: README.md and docs/development/TESTING.md. Install deps only when needed.
+Native checks in docs/development/TESTING.md.
 
 ## Repo map
 
@@ -87,5 +87,7 @@ Load `.agents/skills/<name>/SKILL.md` once per match. Prefer repo adaptations to
 | frontend-design | Visual, layout, HTML or CSS work in src/renderer |
 
 ## Deeper docs
+
+Windows 0.5.0 CRT audit (7 Direct, 30 Store roots), open native gates and hashes in docs/development/V0_5_QUALIFICATION.md.
 
 Hardware acceptance: tests/manual/recording-smoke-checklist.md and tests/manual/local-ai-addons-checklist.md. Status: todo.md.

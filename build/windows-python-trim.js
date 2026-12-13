@@ -106,6 +106,10 @@ const WINDOWS_PYTHON_PRUNE_RULES = defineTrimRules([
 
 /** Paths that must survive the trims; the verifiers fail if any is missing. */
 const WINDOWS_PYTHON_REQUIRED_PATHS = Object.freeze([
+  'vcruntime140.dll',
+  'vcruntime140_1.dll',
+  'msvcp140.dll',
+  'msvcp140_1.dll',
   'python.exe',
   'python313.dll',
   'python313._pth',

@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const fs = require('node:fs');
 const {
   writeSpeakrsPackagedIntegrityManifest,
 } = require('./prepare-resources');
@@ -55,6 +56,10 @@ async function afterPack(context) {
         + `${trimViolations.slice(0, 10).join('; ')}`,
     );
   }
+  // Each child executable has its own DLL search directory. Never rely
+  // on a developer's System32 installation or add Python to PATH.
+  const pythonDir = path.join(resourcesPath, 'python');
+  fs.copyFileSync(path.join(pythonDir, 'vcruntime140.dll'), path.join(binDir, 'vcruntime140.dll'));
   return manifestPath;
 }
 

@@ -565,3 +565,7 @@ Measured `dist/win-unpacked/AvaNevis.exe` from `release/0.5.0` at `b83d04a` via 
 | `rendered_segment_count` | `135` (`3/3` trials) | `134` (`3/3` trials) |
 
 *(Note: each E2E trial starts a fresh Electron process, so CUDA trials include one-time process-local verification of `4.61 GB` across `3,386` files before memoization; subsequent jobs in the same app session skip rehashing unchanged files, and post-review hardening parallelized cold admission hashing and removed the duplicate runtime scan. Real human-speech English `jfk.wav` achieved `0.00%` WER in both CPU `int8` `2.96 s` and CUDA 13 `fp32` `4.37 s`; LibriVox French `mls_fr_16k.wav` achieved `6.67%` CPU / `0.00%` CUDA WER.)*
+
+### Clean Windows 11 CPU-only baseline (2026-12-13, pending)
+
+No clean CPU-only guest was accessible. Zero of three trials ran. Section 16 measures the RTX host. After the [clean install audit](V0_5_WINDOWS.md#6-signed-store-sideload-then-clean-vm), provision Node and dependencies on a clone, copy the matching Direct unpacked build and run `node scripts/benchmarks/v0_5_performance_baseline.js --suite all --modes cpu --trials 3 --output-dir C:\Temp\avcpu`. Keep raw output private.

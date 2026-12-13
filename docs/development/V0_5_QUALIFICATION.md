@@ -1034,6 +1034,28 @@ Completed all RTX 4070 Windows x64 `H-9` gates on `release/0.5.0` at `b83d04a` (
 - **Composite `v0.4.1 → v0.5.0` upgrade (`b9173` & `b12631` Repair continuity):** Synthetic disposable profiles preserved historical Whisper audio/transcript SHA-256s and speaker names across two launches, reset Pyannote to unconfigured Speakrs and removed all `5/5` legacy trees + dummy DPAPI token, removed old managed Windows CUDA 12, kept shared HF Whisper cache untouched until explicit `removeRetiredWhisperCache` (`freedBytes: 4096`), detected & explicitly removed Parakeet v2, flagged legacy `b9173`/`b12631` installs as `runtimeOutdated: true` (`legacyCudaMajor: 12`) while enforcing CUDA 13 for uninstalled models, and passed live Repair to `b13023` CUDA 13.5 in **`27.37 s`** (`b9173`) and **`26.07 s`** (`b12631`) without re-downloading the `2.74 GB` GGUF.
 - **Windows 11 RTX 4070 baseline & `MAX_PATH` finding:** Full `--suite all --modes cpu,cuda --trials 3` passed (`V0_5_PERFORMANCE_BASELINE.md` §16: cold start `2,208.85 ms`, `5m` CPU `int8` E2E **`14.55 s` / `21.00×`**, cold `5m` CUDA 13 `fp32` E2E **`37.52 s` / `8.04×`**). Diagnosed and hardened Win32 Error `206` (`ERROR_FILENAME_EXCED_RANGE`) when deeply nested `--output-dir` pushed `cudnn_engines_runtime_compiled64_9.dll` to `255–259` chars, and fixed serial/duplicate admission scans + cancellation propagation after adversarial review.
 
+## Windows qualification follow-up (2026-12-13)
+
+Windows 11 Pro x64, RTX 4070, driver `621.47`, Toolkit `13.5`. Base `9a21b63` plus the app-local CRT fix below. Both packages still carry the pre-cut version. Gate A2 approves Electron `46.0.0-beta.3` for Direct and Microsoft Store at `v0.5.0`. The earlier RTX results above describe the previous artifacts.
+
+| Rebuilt artifact | Bytes | SHA-256 |
+|---|---:|---|
+| Direct NSIS `0.4.1` unsigned | 203,879,412 | `9A84C5E559D59E7E766DAF8634A1E817685BBE59395D7B13B4199A257CB4E8AA` |
+| Test MSIX `0.4.1.0` unsigned | 691,079,083 | `41C781CBF066A910F9B1ACA30659940ADEF865E308878D0C318F1D74B3373E6C` |
+| Test MSIX scratch copy signed with SHA-256 | 690,939,626 | `AAC352CB0D4E49A7B3106C757EC005A28565861F919783CF40BA5FCB7D5157FF` |
+
+**S-1 · Static imports and MS-5.** Recursive normal and delay import inspection found missing app-local VC runtimes for Speakrs, Python ONNX Runtime and Store llama.cpp. After rebuilding, Direct had 7 roots and 190 import edges (15 app-local, 84 API sets, 91 System32). Store had 30 roots and 602 edges (128 app-local, 1 Parakeet sibling, 312 API sets, 155 System32, 6 system Toolkit imports of `cublas64_13.dll` or `cublasLt64_13.dll`). No parser errors or unresolved VC imports remained. Both packaged Python processes imported ONNX Runtime 1.32.0 and loaded all four CRT DLLs from their Python directories (file version `14.44.35211.0`). System32 availability was checked on this host only. Static imports cannot establish dynamic GPU loads or clean-host acceptance.
+
+Adding ONNX Runtime Python extensions (`.pyd`) to the audit gave 8 Direct roots / 212 edges and 32 Store roots / 646 edges, again with no unresolved imports on this host. After review, the revised Store hook passed on scratch copies of real runtime files in both flat and `extract/` layouts. The copied DLLs matched the audited flat build byte for byte. The updated verifier passed on the unpacked tree and both test archives.
+
+Store detection returned `parakeetGpu.ready=false` / `MISSING_CUDNN_9`. Install system cuDNN 9 for CUDA 13 and repeat cold preflight and Re-check, fixture, real speech and silence with `fp32`, recording loaded DLL origins and network activity.
+
+**S-2 · MS-6 and MS-8.** Unpacked and archive verifiers passed. Unsigned/signed entry counts were 5,357/5,359. The signed archive had 45 verified visual assets, 3,388 Python files, 30 llama.cpp files and 1,751 Parakeet files. All eight app-local CRT copies matched unpacked bytes. SignTool signing succeeded but `verify /pa /v` exited 1 (untrusted chain). No sideload or AppX session ran. WACK required elevation before startup, so zero certification checks ran. Partner Center identity remained unset. Verify the exact submission package separately.
+
+**S-3 · Clean guest.** No accessible Windows 11 CPU-only guest. Seven installer wiring tests passed. Both guest workflows, including notification, Settings uninstall, both shortcuts, toast registration and three CPU benchmark trials, remain open. See [Windows steps 5–7](V0_5_WINDOWS.md#5-upgrade-and-remove-direct).
+
+**Regression checks.** The initial suite exposed a 30 ms race in a History Chat cancellation test. Waiting for the second runner callback fixed it. The final `npm run test:all` passed (JavaScript 1,764 passed / 14 skipped, Python 1,002 passed / 6 skipped, both syntax checks passed). Setup validation and 10 setup unit tests passed.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows (remaining non-RTX-desktop host / store / signing gates):**

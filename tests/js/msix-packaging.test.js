@@ -613,6 +613,10 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
     // Simulate Authenticode modifying speakrs-cli.exe before afterPack.
     writeMinimalPeExecutable(cliPath, Buffer.from('signed-msix'));
     writeWindowsPythonTree(path.join(resourcesPath, 'python'));
+    const crt = ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'];
+    for (const name of crt) {
+      writeMinimalPeExecutable(path.join(resourcesPath, 'python', name), Buffer.from(name));
+    }
 
     const hook = createMsixAfterPackHook();
 
@@ -631,6 +635,21 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
     stageStoreRuntimes({ stagingRoot: resourcesPath, llamaCppSourceDir: llamaSrc, parakeetSourceDir: parakeetSrc });
     await hook(context);
     assert.equal(inspectPackagedSpeakrsLayout({ platform: 'win32', resourcesPath }).ok, true);
+    const runtime = path.join(resourcesPath, 'runtimes', 'llama-cpp');
+    for (const dir of [runtime, path.join(runtime, 'extract')]) {
+      if (dir !== runtime) {
+        fs.mkdirSync(dir);
+        for (const name of fs.readdirSync(runtime)) {
+          if (name !== 'extract' && !crt.includes(name)) {
+            fs.renameSync(path.join(runtime, name), path.join(dir, name));
+          }
+        }
+        await hook(context);
+      }
+      for (const name of crt) {
+        assert.deepEqual(fs.readFileSync(path.join(dir, name)), fs.readFileSync(path.join(resourcesPath, 'python', name)));
+      }
+    }
 
     // ctranslate2/cudnn64_9.dll is pruned inside the packed Store output so
     // ctranslate2 left with Whisper in H-3; no prepared resource path is pruned

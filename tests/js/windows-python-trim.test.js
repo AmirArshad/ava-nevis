@@ -267,7 +267,7 @@ test('trim rule definitions reject ambiguous or case-sensitive rules', () => {
 
 test('prepare-resources applies Windows trims for fresh and existing Python and fingerprints the policy on win32 only', () => {
   assert.match(PREPARE_RESOURCES_SOURCE, /require\('\.\/windows-python-trim'\)/);
-  assert.match(PREPARE_RESOURCES_SOURCE, /if \(IS_WINDOWS\) \{\s*(?:\/\/[^\n]*\n\s*)+applyWindowsPythonTrims\(\);\s*\}\s*if \(IS_LINUX\)/);
+  assert.match(PREPARE_RESOURCES_SOURCE, /if \(IS_WINDOWS\) \{\s*(?:\/\/[^\n]*\n\s*)+applyWindowsPythonTrims\(\);\s*await stageWindowsCppRuntime\(\);\s*\}\s*if \(IS_LINUX\)/);
   // The old fresh-stage-only prune loop is replaced by the rule engine.
   assert.doesNotMatch(PREPARE_RESOURCES_SOURCE, /for \(const relPrune of \['Lib\/test'/);
 

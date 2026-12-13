@@ -458,7 +458,9 @@ function getChangedResourceDirectories(currentManifest, existingManifest) {
     if (JSON.stringify(currentManifest.downloads[key]) === JSON.stringify(existingManifest.downloads[key])) {
       continue;
     }
-    if (PYTHON_DOWNLOAD_KEYS.has(key)) {
+    if (key === 'vcRuntimeWin') {
+      if (currentManifest.platform === 'win32') stale.add(PYTHON_DIR);
+    } else if (PYTHON_DOWNLOAD_KEYS.has(key)) {
       stale.add(PYTHON_DIR);
     } else if (FFMPEG_DOWNLOAD_KEYS.has(key)) {
       stale.add(FFMPEG_DIR);
@@ -672,6 +674,24 @@ function applyLinuxPythonTrims(pythonDir = PYTHON_DIR) {
     }
   }
   console.log('✓ Linux packaged Python trims applied\n');
+}
+
+// Python already supplies the two vcruntime DLLs. ONNX Runtime also
+// imports the C++ standard library, including in the isolated GPU copy.
+async function stageWindowsCppRuntime() {
+  const archive = path.join(BUILD_DIR, 'vc-runtime.vsix');
+  await downloadFile(getBuildDownload('vcRuntimeWin'), archive);
+  try {
+    const zip = new AdmZip(archive);
+    const crt = 'Contents/VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.CRT/';
+    for (const name of ['msvcp140.dll', 'msvcp140_1.dll']) {
+      const bytes = zip.readFile(crt + name);
+      if (!bytes?.length) throw new Error(`Missing x64 CRT entry: ${name}`);
+      fs.writeFileSync(path.join(PYTHON_DIR, name), bytes);
+    }
+  } finally {
+    fs.unlinkSync(archive);
+  }
 }
 
 function applyWindowsPythonTrims(pythonDir = PYTHON_DIR) {
@@ -1734,6 +1754,7 @@ async function prepareResources() {
     // setuptools from the install and upgrades a stale pre-trim tree. Replaces the
     // earlier fresh-stage-only Lib/test, Lib/idlelib and Lib/turtledemo prune.
     applyWindowsPythonTrims();
+    await stageWindowsCppRuntime();
   }
 
   if (IS_LINUX) {

@@ -4,6 +4,8 @@ Keep `prepare-resources`, download manifest pins/tests, `package.json` extra res
 
 Packaged Python must set `AVANEVIS_PACKAGED=1`, ignore ambient Python paths, set `PYTHONNOUSERSITE=1` and `PYTHONDONTWRITEBYTECODE=1`, while allowing managed add-on paths ahead of bundled backend. Linux tray uses PNG assets and skips Tray construction without an SNI watcher. macOS ad-hoc signing, helper staging/signing, and updater filename coupling remain verified release gates.
 
+Windows x64 ships the app-local Visual C++ runtime. On every prepare, add the two release MSVCP DLLs from the checksum-pinned VC143 archive beside Python’s VCRUNTIME pair. Copy VCRUNTIME140 beside Speakrs and the three required DLLs beside Store llama.cpp in its resolved flat or `extract/` directory. Verify both unpacked and archived Store copies against Python. Never rely on developer-installed redistributables.
+
 ### Platform traps
 
 - **Windows save dialogs:** file basenames are sanitized against `WINDOWS_RESERVED_FILE_BASENAME` by `buildSafeSaveDialogDefaultPath` (`src/main/file-export-ipc.js`). A meeting titled `CON`, `PRN`, `AUX`, `NUL`, `COM1`… is unwritable on Windows even with an extension. Do not bypass that helper when adding an export path.

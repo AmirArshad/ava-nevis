@@ -78,8 +78,13 @@ function createCleanUnpackedFixture(rootDir) {
 
   // Trimmed Windows standalone Python layout (build/windows-python-trim.js).
   writeWindowsPythonTree(path.join(resourcesDir, 'python'));
-
   const { llamaSrc, parakeetSrc } = makeCleanRuntimeSources(rootDir);
+  for (const name of ['vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'msvcp140_1.dll']) {
+    const bytes = writeMinimalPeExecutable(path.join(resourcesDir, 'python', name), Buffer.from(name));
+    if (name !== 'msvcp140_1.dll') fs.writeFileSync(path.join(llamaSrc, name), bytes);
+    if (name === 'vcruntime140.dll') fs.writeFileSync(path.join(binDir, name), bytes);
+  }
+
   stageStoreRuntimes({
     stagingRoot: resourcesDir,
     llamaCppSourceDir: llamaSrc,
@@ -692,6 +697,29 @@ test('Store staging, unpacked, and archive verification require unambiguous CUDA
 });
 
 
+test('final Store packages require matching CRT files beside each child executable', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'msix-crt-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const entries = createCleanMsixEntries(root);
+  const archive = path.join(root, 'bad.msix');
+  const bin = 'resources/bin/vcruntime140.dll';
+  fs.unlinkSync(path.join(root, 'win-unpacked', bin));
+  assert.throws(() => verifyUnpackedStoreDir(path.join(root, 'win-unpacked')), { code: 'MSIX_CRT_INVALID' });
+  const missing = new Map(entries);
+  missing.delete('app/' + bin);
+  writeMsixFromEntries(archive, missing);
+  assert.throws(() => verifyMsixArchive(archive), { code: 'MSIX_CRT_INVALID' });
+  const llama = 'app/resources/runtimes/llama-cpp/';
+  const file = llama + 'msvcp140.dll';
+  entries.set(llama + 'extract/msvcp140.dll', entries.get(file));
+  entries.delete(file);
+  writeMsixFromEntries(archive, entries);
+  assert.throws(() => verifyMsixArchive(archive), { code: 'MSIX_CRT_INVALID' });
+  entries.set(file, entries.get('app/' + bin));
+  writeMsixFromEntries(archive, entries);
+  assert.throws(() => verifyMsixArchive(archive), { code: 'MSIX_CRT_INVALID' });
+});
+
 test('Store CUDA linkage verification accepts the extract runtime layout', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-cuda-extract-'));
   try {
@@ -702,7 +730,7 @@ test('Store CUDA linkage verification accepts the extract runtime layout', () =>
     const source = path.join(root, 'fixture', 'src-llama');
     for (const dir of [runtime, source]) {
       fs.mkdirSync(path.join(dir, 'extract'));
-      for (const name of ['llama-cli.exe', 'llama-server.exe', 'ggml-cuda.dll']) {
+      for (const name of ['llama-cli.exe', 'llama-server.exe', 'ggml-cuda.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll']) {
         fs.renameSync(path.join(dir, name), path.join(dir, 'extract', name));
       }
     }

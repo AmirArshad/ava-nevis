@@ -2,6 +2,11 @@ const crypto = require('crypto');
 const fs = require('fs');
 
 const BUILD_DOWNLOADS = Object.freeze({
+  vcRuntimeWin: Object.freeze({
+    label: 'Visual Studio 2022 17.14 x64 CRT redistributable',
+    url: 'https://download.visualstudio.microsoft.com/download/pr/45d3b8dd-bced-4b37-9974-142f748d710c/4aaf54db0bfc9435f7c3660e1a00237a4b556042bfeea64bde44c2e0194e6ee5/Microsoft.VC.14.44.17.14.CRT.Redist.X64.base.vsix',
+    sha256: '4aaf54db0bfc9435f7c3660e1a00237a4b556042bfeea64bde44c2e0194e6ee5',
+  }),
   pythonWin: Object.freeze({
     label: 'Windows standalone Python 3.13.18+20261208',
     url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18+20261208-x86_64-pc-windows-msvc-install_only.tar.gz',

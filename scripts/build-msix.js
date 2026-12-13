@@ -1182,7 +1182,15 @@ function createMsixAfterPackHook({
     });
     assertNoRetiredWhisperArtifacts(resourcesPath);
     verifyAllowedFirstPartyFiles(context.appOutDir, { fsModule, repoRoot });
-    verifyStagedLlamaCppRuntimeDir(path.join(resourcesPath, 'runtimes', 'llama-cpp'), { fsModule });
+    const llama = verifyStagedLlamaCppRuntimeDir(path.join(resourcesPath, 'runtimes', 'llama-cpp'), { fsModule });
+    // Both the flat and extract/ layouts need the CRT beside the executables.
+    for (const name of ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']) {
+      const source = path.join(resourcesPath, 'python', name);
+      if (readWindowsPeMachine(source, fsModule) !== WINDOWS_PE_MACHINE_AMD64) {
+        throw createError('MSIX_CRT_INVALID', `Expected an x64 CRT binary: ${name}`);
+      }
+      fsModule.copyFileSync(source, path.join(path.dirname(llama.executablePath), name));
+    }
     verifyStagedParakeetRuntimeDir(path.join(resourcesPath, 'runtimes', 'parakeet'), 'cp313', fsModule);
     return manifestPath;
   };

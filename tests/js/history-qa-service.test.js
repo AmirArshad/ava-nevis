@@ -788,7 +788,7 @@ test('late stderr progress events are suppressed after cancel and threadContext 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-late-'));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
-  let heldProc = null;
+  const secondRunner = Promise.withResolvers();
   let turn = 0;
   const h = makeQaHarness({
     tmpDir,
@@ -807,7 +807,7 @@ test('late stderr progress events are suppressed after cancel and threadContext 
         proc.emit('close', 0);
         return;
       }
-      heldProc = proc;
+      secondRunner.resolve(proc);
     },
   });
 
@@ -820,7 +820,7 @@ test('late stderr progress events are suppressed after cancel and threadContext 
     threadId: first.thread.id,
     question: 'Retry question?',
   });
-  await new Promise((r) => setTimeout(r, 30));
+  const heldProc = await secondRunner.promise;
   const retrievalSpawns = h.spawnedPython.filter((entry) => entry.args.includes('history_qa.retrieval'));
   const secondRetrievalPayload = JSON.parse(retrievalSpawns[1].proc._stdinText);
   assert.deepEqual(secondRetrievalPayload.threadContext, {

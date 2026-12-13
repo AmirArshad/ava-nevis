@@ -560,6 +560,8 @@ function verifyUnpackedStoreDir(unpackedDir, { fsModule = fs, repoRoot = REPO_RO
     path.join(resourcesDir, 'runtimes', 'llama-cpp'),
     { fsModule },
   );
+  verifyAppLocalCrt(path.dirname(llamaInspection.executablePath), resourcesDir, (file) =>
+    fsModule.existsSync(file) ? fsModule.readFileSync(file) : null, path);
   const parakeetInspection = verifyStagedParakeetRuntimeDir(
     path.join(resourcesDir, 'runtimes', 'parakeet'),
     SUPPORTED_PYTHON_ABI_TAG,
@@ -731,6 +733,23 @@ function assertMsixWindowsPeAmd64(entryPath, entry, errorCode) {
   }
 }
 
+function verifyAppLocalCrt(llamaDir, resourcesDir, read, paths) {
+  for (const name of ['vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'msvcp140_1.dll']) {
+    const source = paths.join(resourcesDir, 'python', name);
+    const bytes = read(source);
+    if (!bytes) throw createError('MSIX_CRT_INVALID', `Missing CRT file: ${source}`);
+    assertMsixWindowsPeAmd64(source, { getData: () => bytes }, 'MSIX_CRT_INVALID');
+    const dirs = name === 'msvcp140_1.dll' ? [] : [llamaDir];
+    if (name === 'vcruntime140.dll') dirs.push(paths.join(resourcesDir, 'bin'));
+    for (const dir of dirs) {
+      const file = paths.join(dir, name);
+      if (!read(file)?.equals(bytes)) {
+        throw createError('MSIX_CRT_INVALID', `Missing or mismatched app-local CRT: ${file}`);
+      }
+    }
+  }
+}
+
 function verifyMsixBundledRuntimesFromZip(entriesByPath) {
   const llamaPrefix = 'app/resources/runtimes/llama-cpp/';
   const parakeetPrefix = 'app/resources/runtimes/parakeet/';
@@ -794,6 +813,8 @@ function verifyMsixBundledRuntimesFromZip(entriesByPath) {
     }
   }
   const matchedPair = candidateTriplet;
+  verifyAppLocalCrt(path.posix.dirname(llamaLowerMap.get(matchedPair[0])[0]), 'app/resources',
+    (file) => entriesByPath.get(file)?.getData(), path.posix);
   for (const [entryPath, entry] of llamaEntries) {
     if (/\.(?:exe|dll|pyd)$/i.test(entryPath)) {
       assertMsixWindowsPeAmd64(entryPath, entry, 'MSIX_LLAMA_RUNTIME_INVALID');

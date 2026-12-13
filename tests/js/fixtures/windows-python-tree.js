@@ -17,6 +17,8 @@ const WINDOWS_PYTHON_KEPT_FILES = Object.freeze([
   'python3.dll',
   'vcruntime140.dll',
   'vcruntime140_1.dll',
+  'msvcp140.dll',
+  'msvcp140_1.dll',
   'python313._pth',
   'LICENSE.txt',
   'DLLs/_ctypes.pyd',

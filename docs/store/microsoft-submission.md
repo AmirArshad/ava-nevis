@@ -23,6 +23,10 @@ Complete the current Partner Center questionnaire from the actual application an
 - Match the package identity, publisher and display name to Partner Center; use the mapping in [microsoft-identity.md](microsoft-identity.md). Confirm the four-part package version ends in `.0`, visual assets, capabilities, signing, package size and upload validation for the actual file.
 - Record an artifact digest with the MS-8 evidence so the package audited is the package uploaded. Resolve any audit or upload failures before submission.
 
+### Qualification status (2026-12-13)
+
+Gate A2 approves `v0.5.0` on Electron `46.0.0-beta.3` for both channels. The [pre-cut artifact hashes and audit](../development/V0_5_QUALIFICATION.md#windows-qualification-follow-up-2026-12-13) cover test identity `0.4.1.0` only. The signed x64 archive passed structural verification (5,359 entries, 45 visual assets). Windows rejected the test certificate chain and WACK required elevation. No certification report exists. Keep MS-5, MS-6 and MS-8 open pending system cuDNN 9, trusted AppX launch and uninstall, clean CPU-only testing and elevated WACK. Supply all three Partner Center identity variables locally and verify the final submission archive without either test switch.
+
 ## 5. Store listings
 
 The following is **planned wording**, subject to exact-artifact and listing-preview verification. Verify length limits, screenshots, supported formats and all disclosures before use.

@@ -471,6 +471,13 @@ test('stale resource invalidation includes bin directory on every platform', () 
 test('getChangedResourceDirectories invalidates only affected resource groups and fails closed on unknown inputs', () => {
   const base = buildResourceManifest();
   assert.deepEqual(getChangedResourceDirectories(base, structuredClone(base)), []);
+  for (const platform of ['win32', 'darwin', 'linux']) {
+    const current = { ...base, platform };
+    const previous = structuredClone(current);
+    delete previous.downloads.vcRuntimeWin;
+    assert.deepEqual(getChangedResourceDirectories(current, previous).map((dir) => path.basename(dir)),
+      platform === 'win32' ? ['python'] : []);
+  }
 
   const binChanged = structuredClone(base);
   binChanged.inputs.speakrsCargoLock = 'changed';
