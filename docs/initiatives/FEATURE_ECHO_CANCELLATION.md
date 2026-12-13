@@ -1,6 +1,6 @@
 # Feature: Acoustic Echo Cancellation (AEC)
 
-## Status: Planned (recommended next project)
+## Status: Research proposal after the [core editing workflow](ROADMAP.md#path-to-v10)
 
 ## Problem statement
 
@@ -136,12 +136,11 @@ For reproducible speaker tests (quiet/moderate/noisy rooms):
 
 ## Decision recommendation
 
-Make this the next project and implement **real-time capture-time AEC v1** as the primary path.
+Prototype capture-time AEC only after measuring leakage on supported hardware and comparing against an aligned post-stop pass. Keep the existing capture path until the prototype passes the recording safety checks.
 
 Rationale:
 
-- Highest quality impact on core recording experience.
-- Strongly addresses severe speaker leakage scenarios.
+- Targets duplicated speech when using speakers.
 - Achievable without abandoning current post-stop mix architecture.
 
 ## References
@@ -153,4 +152,4 @@ Rationale:
 
 ---
 
-**Last Updated:** May 18, 2026
+**Last Updated:** December 13, 2026

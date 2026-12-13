@@ -2,6 +2,31 @@
 
 This document outlines what's shipped, what's in flight, and what's planned. AvaNevis (formerly Meeting Transcriber) is a privacy-first local-only audio recorder and transcriber for Windows, Apple Silicon macOS, and Linux x86_64 Core Beta.
 
+## Path to v1.0
+
+**v0.4.1 is public. v0.5.0 is in qualification.** The later versions below are proposed milestones, with room for smaller releases between them. See [current work](../../todo.md) and the [delivery plan](../superpowers/plans/2026-12-13-path-to-v1.md).
+
+The test for v1.0 is whether someone can record a long conversation, isolate the few minutes that matter, check what was said and use the result without giving another app their whole library.
+
+| Milestone | What the user can do | Release condition |
+| --- | --- | --- |
+| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3. | Finish the existing hardware, upgrade and release checks. Continue store work in its own waves. |
+| v0.6 · Audio Centre | Mark a moment, trim a selection or split a recording into independent clips. Export audio or transcribe just one clip. | The original survives cancellation, crashes and deleting a clip. Playback, captions and citations start on the clip’s own timeline. |
+| v0.7 · Reversible edits and cleanup | Replace a recording, restore its previous version, compare speech presets and opt into automatic cleanup. | Recovery works before Replace is enabled. Old text cannot appear as evidence for edited audio. |
+| v0.8 · Review and reuse | Correct text, save a recurring Chat scope and turn checked passages into minutes, a decision record or a coding brief. | Review every source before copying or exporting. Basic excerpts work without a language model. |
+| v0.9 · Local integrations | Let a coding agent search only the material selected for that session. | Read-only access, visible consent, tested revocation and client setup. Keep Markdown export available independently. |
+| v1.0 · Reliability | Upgrade, back up, restore and complete the whole workflow offline after setup. | Pass recovery, accessibility, privacy and packaged platform checks. Defer optional experiments that miss their gates. |
+
+### How it fits together
+
+- **Record and Import** show the selected inputs, cleanup choice and what happens next. Keep one primary action. A bookmark during capture saves a timestamp without running a model. Summaries stay on demand.
+- **History** opens Audio Centre beside the transcript. Select text or drag across the waveform, loop it, then choose **Save as new recording** by default. **Replace recording** shows what will change and how to undo it. Splitting previews each output before saving.
+- **Activity** shows progress and retry for each clip. Open a clip to listen, transcribe, ask in Chat or create a document using only that clip. Return to the source at the right timestamp when it still exists.
+- **Settings** holds cleanup defaults and connected apps. Start a share from History, see exactly what is included and stop sharing in one place. A connected client may forward text to its model provider.
+- **Discovery** starts with a short fictional recording on the website and in first-run help. Show the actual transcript, a timestamped answer and, as they ship, a clip and a brief. Label model requirements, supported platforms and which steps run locally.
+
+Local MCP should be free and work on one computer without sign-in, a storage provider or a running network service. [Private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md) addresses a different need, moving selected recordings between devices. Keep it optional and outside the v1.0 dependency chain.
+
 ## Implemented on the v0.5.0 branch
 
 ### Core
@@ -130,20 +155,14 @@ historical evidence.
 
 ## Planned
 
-### Transcription
+### Supporting work
 
-- **Real-time transcription.** Live captions during the recording itself. Trade-off: requires a streaming ASR implementation and acceptance checks for resource use and accuracy during capture.
-- **Additional export formats.** DOCX and PDF in addition to Markdown, plain text, Structured JSON, SRT, and WebVTT.
+Continue qualification alongside the product milestones. Additional models and store approvals have independent schedules.
 
 ### Summaries & Chat
 
 - **24+ GiB CUDA Inkling 2 Mini & high-capability host qualification.** Inkling 2 Mini, Gemma 4 26B-A4B, and Qwen 3.8 27B passed Apple Silicon Metal 32k qualification on `b12631`; complete native 24+ GiB Windows/Linux CUDA host checks.
 - **Expanded Gemma 4 & new-model language checks.** Extend Gemma 4 summaries beyond Apple Silicon English and qualify summary languages (`summary-language-v4+`) for Bonsai 2 9B, Bonsai 2.5 27B, Inkling 2 Mini, and peer catalog models per platform.
-
-### Audio
-
-- **Acoustic echo cancellation (AEC).** Remove echo when desktop audio bleeds into the mic. Requires real-time, frame-synchronized processing — a significant change to the current post-processing mix architecture. Workaround today: use headphones. Reference: [FEATURE_ECHO_CANCELLATION.md](FEATURE_ECHO_CANCELLATION.md).
-- **macOS advanced audio.** Stream audio to disk during capture (flat ~50 MB RAM), per-app capture (e.g. Zoom-only), and real-time mixing to remove the post-recording mix step. Reference: [MACOS_AUDIO_ARCHITECTURE.md](MACOS_AUDIO_ARCHITECTURE.md).
 
 ### Packaging & Distribution (v0.5.0+)
 
@@ -156,17 +175,21 @@ historical evidence.
 
 ## Future enhancements
 
-Longer horizon, lower priority:
+Revisit after the core workflow is dependable:
+
+- **Echo and advanced capture.** Test [acoustic echo cancellation](FEATURE_ECHO_CANCELLATION.md) with separate, synchronized mic and desktop sources. Keep [per-app capture](MACOS_AUDIO_ARCHITECTURE.md) experimental. Disk spooling already exists.
+- **Live captions and alerts.** First prove local streaming can keep up without harming capture, recovery or the model queue. Assess keyword alerts only after captions work reliably.
+- **More output formats.** Add PDF or DOCX if users need formatted delivery beyond editable Markdown and existing transcript and subtitle exports. Prioritize accurate sources over a larger template library.
 
 - **Linux expansion.** Broader desktop/hardware validation beyond the supported Core Beta hosts, including the still-open Ubuntu desktop recording/`safeStorage` smoke. Reference: [LINUX_SUPPORT.md](LINUX_SUPPORT.md).
-- **Setup wizard.** Guided first-time configuration. Reference: [FEATURE_SETUP_WIZARD.md](FEATURE_SETUP_WIZARD.md).
+- **Full setup wizard.** Expand inline first-run help only if setup remains confusing. Reference: [FEATURE_SETUP_WIZARD.md](FEATURE_SETUP_WIZARD.md).
 - **Optional private meeting-object sync** to user-controlled storage (never to a hosted AvaNevis backend). See [Meeting objects and private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md); not yet scheduled.
 - **Local inference performance** (recording finalization, Parakeet and llama.cpp). See [Local inference performance](LOCAL_INFERENCE_PERFORMANCE.md); further production-default changes remain deferred.
 - **Windows Authenticode signing** — qualify the signed Windows installer with the release credentials.
 - **Companion mobile apps** (iOS / Android) for remote review.
 - **Localized UI** (Spanish, French, etc.).
 - **Semantic search** across transcripts.
-- **Recording presets** with preset device + model configuration.
+- **Device and model presets** beyond audio cleanup defaults.
 
 ---
 

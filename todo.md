@@ -104,6 +104,16 @@ These rows record earlier artifacts. Use [H-9](docs/development/V0_5_QUALIFICATI
 - [x] Complete `v0.4.1` release-prep verification on CachyOS (`2026-12-02`): applied Dependabot `markdownlint-cli2-action` (`v25.0.0` → `v25.1.0`), bumped version to `0.4.1`, authored `docs/releases/v0.4.1.md`, synced docs, confirmed `0` open Dependabot alerts / `npm audit` / `pip-audit` / `cargo audit` findings, and passed `RELEASE_VERSION=v0.4.1 node scripts/stage-release-legal-assets.js`, `python3.13 scripts/agents/validate_setup.py`, and `WAYLAND_DISPLAY= npm run test:all` (`1,452` JS + `1,027` Python passed, `0` failed; `3` JS / `7` Python skipped). Post-`8d6c742` three-platform hardware smoke was not re-run.
 - [ ] Qualify Windows Authenticode signing when signing credentials are available.
 
+## Proposed milestones after v0.5.x
+
+See the [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) and [delivery plan](docs/superpowers/plans/2026-12-13-path-to-v1.md). These proposals leave the current release and store gates unchanged.
+
+- [ ] **v0.6** — Audio Centre, bookmarks, trim, split, audio export and isolated clip transcription.
+- [ ] **v0.7** — recoverable replacement, speech cleanup previews and opt-in defaults.
+- [ ] **v0.8** — transcript corrections, saved Chat scopes and source-linked documents.
+- [ ] **v0.9** — scoped local MCP for coding clients, independent of private sync.
+- [ ] **v1.0** — prove backup restore, upgrades and the complete offline workflow on supported targets.
+
 ## Deferred work
 
 - [ ] Revisit AUR package ownership and publishing automation. See the [AUR guide](docs/guides/AUR_PACKAGE_GUIDE.md).
