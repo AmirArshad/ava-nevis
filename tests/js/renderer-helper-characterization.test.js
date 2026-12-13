@@ -423,21 +423,22 @@ test('Record UI hides unavailable split cap during active recording, uses Deskto
     /\.record-split-control\s+#record-btn:is\(\.recording,\s*\.processing\)\s*\{\s*border-radius:\s*var\(--r-xs\);/,
   );
 
-  // Visualizer uses Desktop naming and 88px track-label column with live mute toggle buttons (H-17).
+  // Visualizer uses Desktop naming and 128px track-label column with explicit live mute action buttons.
   const visMatch = html.match(/id="audio-visualizer"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/);
   assert.ok(visMatch, 'expected #audio-visualizer block in index.html');
-  assert.match(visMatch[0], /<span>Mic<\/span>/);
-  assert.match(visMatch[0], /<span>Desktop<\/span>/);
+  assert.match(visMatch[0], /<span class="track-mute-action">Mute mic<\/span>/);
+  assert.match(visMatch[0], /<span class="track-mute-action">Mute desktop<\/span>/);
   assert.match(visMatch[0], /aria-label="Live desktop audio input level"/);
   assert.doesNotMatch(visMatch[0], /<span>System<\/span>/);
   assert.match(visMatch[0], /<button[^>]*id="mic-mute-btn"[^>]*aria-pressed="false"/);
   assert.match(visMatch[0], /<button[^>]*id="desktop-mute-btn"[^>]*aria-pressed="false"/);
   assert.match(visMatch[0], /class="icon-unmuted"/);
   assert.match(visMatch[0], /class="icon-muted"\s+hidden/);
-  assert.match(css, /--track-label-width:\s*88px;/);
+  assert.match(css, /--track-label-width:\s*128px;/);
   assert.match(css, /#audio-visualizer\s+\.track-mute-btn\.is-muted/);
   assert.match(css, /#recording-presence\.is-all-muted/);
   assert.match(css, /\.status-indicator\.muted/);
+  assert.match(css, /@media\s*\(max-width:\s*880px\)[\s\S]*?flex-flow:\s*column nowrap;[\s\S]*?#audio-visualizer\s*\{[\s\S]*?flex:\s*0 0 auto;/);
 });
 
 test('Settings navigation disables explicit smooth scrolling for reduced motion', () => {

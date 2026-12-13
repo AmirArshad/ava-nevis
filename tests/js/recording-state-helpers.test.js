@@ -165,6 +165,8 @@ test('normalizeMutedSources, isAllActiveRecordingSourcesMuted, and getSourceMute
     {
       disabled: false,
       pressed: false,
+      pending: false,
+      label: 'Mute mic',
       ariaLabel: 'Mute microphone',
       title: 'Mute microphone',
       canvasAriaLabel: 'Live microphone input level',
@@ -176,6 +178,8 @@ test('normalizeMutedSources, isAllActiveRecordingSourcesMuted, and getSourceMute
     {
       disabled: false,
       pressed: true,
+      pending: false,
+      label: 'Unmute mic',
       ariaLabel: 'Unmute microphone',
       title: 'Unmute microphone',
       canvasAriaLabel: 'Microphone muted',
@@ -183,10 +187,25 @@ test('normalizeMutedSources, isAllActiveRecordingSourcesMuted, and getSourceMute
     },
   );
   assert.deepEqual(
+    getSourceMuteButtonView({ source: 'mic', muted: false, available: true, disabled: false, pending: true }),
+    {
+      disabled: true,
+      pressed: false,
+      pending: true,
+      label: 'Mute mic',
+      ariaLabel: 'Mute microphone',
+      title: 'Mute microphone',
+      canvasAriaLabel: 'Live microphone input level',
+      tone: 'active',
+    },
+  );
+  assert.deepEqual(
     getSourceMuteButtonView({ source: 'desktop', muted: true, available: false, disabled: false }),
     {
       disabled: true,
       pressed: false,
+      pending: false,
+      label: 'Desktop unavailable',
       ariaLabel: 'Desktop audio unavailable',
       title: 'Desktop audio unavailable',
       canvasAriaLabel: 'Desktop audio input unavailable',

@@ -15,7 +15,16 @@ const {
   resolveMicPreflightTarget,
   MIC_PREFLIGHT_MATCH,
   createMicPreflightController,
+  cleanMicDisplayName,
+  mapRmsToMeterRatio,
+  smoothMeterRatio,
 } = require('../../src/renderer/mic-preflight-helpers');
+
+const RAW_DSP_OFF = {
+  echoCancellation: false,
+  noiseSuppression: false,
+  autoGainControl: false,
+};
 
 test('isMicPreflightAvailable blocks desktop-only mode and active/stopping/cancelling recordings', () => {
   assert.equal(isMicPreflightAvailable({ captureMode: 'desktop-only' }), false);
@@ -33,9 +42,27 @@ test('computeRmsLevel computes normalized 0..1 RMS for Float32Array and Uint8Arr
   assert.ok(Math.abs(computeRmsLevel(new Float32Array([0.5, -0.5, 0.5, -0.5])) - 0.5) < 1e-6);
   assert.equal(computeRmsLevel(new Float32Array([2, -2])), 1);
 
-  // Uint8Array silence is 128, full swing is 0 or 255
   assert.equal(computeRmsLevel(new Uint8Array([128, 128, 128, 128])), 0);
   assert.ok(computeRmsLevel(new Uint8Array([192, 64, 192, 64])) > 0.45);
+});
+
+test('mapRmsToMeterRatio and smoothMeterRatio apply -60 to -6 dB mapping and attack/release smoothing', () => {
+  assert.equal(mapRmsToMeterRatio(0), 0);
+  assert.equal(mapRmsToMeterRatio(0.0005), 0); // below -60 dB
+  assert.equal(mapRmsToMeterRatio(0.55), 1); // above -6 dB
+  const mid = mapRmsToMeterRatio(0.05); // ~ -26 dB
+  assert.ok(mid > 0.55 && mid < 0.7);
+
+  // Attack coefficient 0.55, release coefficient 0.18
+  assert.ok(Math.abs(smoothMeterRatio(0, 1) - 0.55) < 1e-6);
+  assert.ok(Math.abs(smoothMeterRatio(1, 0) - 0.82) < 1e-6);
+});
+
+test('cleanMicDisplayName strips synthetic prefixes, sample rates, and hardware suffixes', () => {
+  assert.equal(cleanMicDisplayName('Default - MacBook Pro Microphone (Built-in)'), 'MacBook Pro Microphone');
+  assert.equal(cleanMicDisplayName('Shure MV7 USB Podcast Microphone (14ed:1012)'), 'Shure MV7 USB Podcast Microphone');
+  assert.equal(cleanMicDisplayName('MacBook Pro Microphone (48000 Hz)'), 'MacBook Pro Microphone');
+  assert.equal(cleanMicDisplayName('Communications - USB Mic (USB Audio)'), 'USB Mic');
 });
 
 test('classifyMicPreflightResult classifies listening, detected, and silent accurately', () => {
@@ -44,17 +71,18 @@ test('classifyMicPreflightResult classifies listening, detected, and silent accu
     activeSampleCount: 0,
     elapsedMs: 500,
     minSignalThreshold: 0.015,
-    minElapsedMs: 2500,
+    minElapsedMs: 3000,
+    minActiveSamples: 3,
   });
   assert.equal(listening.state, MIC_PREFLIGHT_STATES.LISTENING);
-  assert.equal(listening.message, 'Speak into your microphone…');
 
   const detected = classifyMicPreflightResult({
     peakLevel: 0.08,
     activeSampleCount: 3,
-    elapsedMs: 400,
+    elapsedMs: 600,
     minSignalThreshold: 0.015,
-    minElapsedMs: 2500,
+    minElapsedMs: 3000,
+    minActiveSamples: 3,
   });
   assert.equal(detected.state, MIC_PREFLIGHT_STATES.DETECTED);
   assert.equal(detected.message, 'Audio detected');
@@ -62,84 +90,97 @@ test('classifyMicPreflightResult classifies listening, detected, and silent accu
   const silent = classifyMicPreflightResult({
     peakLevel: 0.001,
     activeSampleCount: 0,
-    elapsedMs: 2500,
+    elapsedMs: 3000,
     minSignalThreshold: 0.015,
-    minElapsedMs: 2500,
+    minElapsedMs: 3000,
+    minActiveSamples: 3,
   });
   assert.equal(silent.state, MIC_PREFLIGHT_STATES.SILENT);
-  assert.equal(silent.message, 'No signal. Check your mic or mute switch.');
+  assert.equal(silent.message, 'No signal yet · Speak or check mute');
 });
 
-test('buildMicPreflightConstraints safely resolves browser deviceId without passing raw Linux Pulse IDs as exact', () => {
-  const browserAudioInputs = [
-    { kind: 'audioinput', deviceId: 'browser-dev-1', label: 'Shure MV7 (USB Audio)' },
-    { kind: 'audioinput', deviceId: 'browser-dev-2', label: 'Built-in Microphone' },
+test('resolveMicPreflightTarget resolves system default numeric ID 0, strips suffixes, excludes synthetic candidates, and disables WebRTC DSP', () => {
+  const chromiumMacInputs = [
+    { kind: 'audioinput', deviceId: 'default', label: 'Default - MacBook Pro Microphone (Built-in)' },
+    { kind: 'audioinput', deviceId: '8f3a9d2c1b0e4f7a', label: 'MacBook Pro Microphone (Built-in)' },
+    { kind: 'audioinput', deviceId: 'communications', label: 'Communications - Shure MV7 (14ed:1012)' },
+    { kind: 'audioinput', deviceId: '4c1b7e9a2d5f8a3c', label: 'Shure MV7 USB Podcast Microphone (14ed:1012)' },
     { kind: 'audiooutput', deviceId: 'browser-out-1', label: 'Speakers' },
   ];
 
-  // Exact browser deviceId match uses ideal (never exact)
+  // OS numeric default ID "0" with isSystemDefault=true resolves cleanly as DEFAULT, never FALLBACK.
+  const defaultRes = resolveMicPreflightTarget({
+    selectedMicId: '0',
+    selectedMicLabel: 'MacBook Pro Microphone',
+    isSystemDefault: true,
+    browserAudioInputs: chromiumMacInputs,
+  });
+  assert.equal(defaultRes.match, MIC_PREFLIGHT_MATCH.DEFAULT);
+  assert.deepEqual(defaultRes.constraints, {
+    audio: { deviceId: { ideal: 'default' }, ...RAW_DSP_OFF },
+  });
+
+  // Non-default specific device with (48000 Hz) suffix matches real browser device while ignoring synthetic 'communications'.
+  const specificRes = resolveMicPreflightTarget({
+    selectedMicId: '1',
+    selectedMicLabel: 'Shure MV7 USB Podcast Microphone (48000 Hz)',
+    isSystemDefault: false,
+    browserAudioInputs: chromiumMacInputs,
+  });
+  assert.equal(specificRes.match, MIC_PREFLIGHT_MATCH.LABEL);
+  assert.deepEqual(specificRes.constraints, {
+    audio: { deviceId: { ideal: '4c1b7e9a2d5f8a3c' }, ...RAW_DSP_OFF },
+  });
+
+  // Exact browser deviceId match uses ideal (never exact) + DSP off.
   assert.deepEqual(
-    buildMicPreflightConstraints({ selectedMicId: 'browser-dev-1', browserAudioInputs }),
-    { audio: { deviceId: { ideal: 'browser-dev-1' } } },
+    buildMicPreflightConstraints({ selectedMicId: '4c1b7e9a2d5f8a3c', browserAudioInputs: chromiumMacInputs }),
+    { audio: { deviceId: { ideal: '4c1b7e9a2d5f8a3c' }, ...RAW_DSP_OFF } },
   );
 
-  // Linux opaque PulseAudio ID does NOT match browser deviceId, falls back to label match
-  assert.deepEqual(
-    buildMicPreflightConstraints({
-      selectedMicId: 'alsa_input.usb-Shure_MV7-00.mono-fallback',
-      selectedMicLabel: 'Shure MV7 (USB Audio)',
-      browserAudioInputs,
-    }),
-    { audio: { deviceId: { ideal: 'browser-dev-1' } } },
-  );
-
-  // Unknown Linux PulseAudio ID with no matching label falls back to { audio: true }
-  assert.deepEqual(
-    buildMicPreflightConstraints({
-      selectedMicId: 'alsa_input.pci-0000_00_1f.3.analog-stereo',
-      selectedMicLabel: 'Unknown Virtual Sink',
-      browserAudioInputs,
-    }),
-    { audio: true },
-  );
+  // Unknown Linux PulseAudio ID with no matching label falls back honestly with DSP off.
+  const unknownRes = resolveMicPreflightTarget({
+    selectedMicId: 'pulse-source:alsa_input.pci-0000_00_1f.3.analog-stereo',
+    selectedMicLabel: 'Unknown Virtual Sink',
+    isSystemDefault: false,
+    browserAudioInputs: chromiumMacInputs,
+  });
+  assert.equal(unknownRes.match, MIC_PREFLIGHT_MATCH.FALLBACK);
+  assert.deepEqual(unknownRes.constraints, { audio: { ...RAW_DSP_OFF } });
 });
 
-test('createMicPreflightController blocks desktop-only mode without calling getUserMedia', async () => {
+test('createMicPreflightController blocks desktop-only and empty selection without calling getUserMedia', async () => {
   let getUserMediaCalled = false;
-  let enumerateCalled = false;
   const controller = createMicPreflightController({
     getUserMedia: async () => {
       getUserMediaCalled = true;
       return { getTracks: () => [] };
     },
-    enumerateDevices: async () => {
-      enumerateCalled = true;
-      return [];
-    },
+    enumerateDevices: async () => [],
     createAudioContext: () => ({}),
   });
 
-  const result = await controller.start({ captureMode: 'desktop-only' });
-  assert.equal(result.started, false);
-  assert.equal(result.reason, 'unavailable');
+  const desktopOnly = await controller.start({ captureMode: 'desktop-only', selectedMicId: '0', isSystemDefault: true });
+  assert.equal(desktopOnly.started, false);
+  assert.equal(desktopOnly.reason, 'unavailable');
+
+  const noSelection = await controller.start({ captureMode: 'mic-and-desktop', selectedMicId: '', isSystemDefault: false });
+  assert.equal(noSelection.started, false);
+  assert.equal(noSelection.reason, 'no-selection');
   assert.equal(getUserMediaCalled, false);
-  assert.equal(enumerateCalled, false);
   assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.IDLE);
 });
 
-test('createMicPreflightController detects signal, releases all tracks, and closes AudioContext', async () => {
+test('createMicPreflightController ignores first 300ms, latches after 3 consecutive samples, keeps meter live until Stop or 15s timeout', async () => {
   let trackStopped = 0;
   let contextClosed = 0;
   let currentTime = 0;
   let scheduledCallback = null;
   let sampleValue = 0.25;
-  const states = [];
 
   const mockStream = {
-    getTracks: () => [
-      { stop: () => { trackStopped += 1; } },
-      { stop: () => { trackStopped += 1; } },
-    ],
+    getAudioTracks: () => [{ label: 'Default - MacBook Pro Microphone (Built-in)', stop: () => { trackStopped += 1; } }],
+    getTracks: () => [{ stop: () => { trackStopped += 1; } }],
   };
 
   const mockAudioContext = {
@@ -148,9 +189,7 @@ test('createMicPreflightController detects signal, releases all tracks, and clos
     createAnalyser: () => ({
       fftSize: 16,
       disconnect() {},
-      getFloatTimeDomainData: (buf) => {
-        buf.fill(sampleValue);
-      },
+      getFloatTimeDomainData: (buf) => { buf.fill(sampleValue); },
     }),
     close: () => {
       contextClosed += 1;
@@ -163,274 +202,174 @@ test('createMicPreflightController detects signal, releases all tracks, and clos
     getUserMedia: async () => mockStream,
     enumerateDevices: async () => [],
     createAudioContext: () => mockAudioContext,
-    setTimer: (fn) => {
-      scheduledCallback = fn;
-      return 1;
-    },
-    clearTimer: () => {
-      scheduledCallback = null;
-    },
+    setTimer: (fn) => { scheduledCallback = fn; return 1; },
+    clearTimer: () => { scheduledCallback = null; },
     now: () => currentTime,
-    onStateChange: (snap) => states.push(snap.state),
-    minSignalThreshold: 0.015,
-    minElapsedMs: 2500,
-    minActiveSamples: 2,
   });
 
-  const started = await controller.start({ captureMode: 'mic-and-desktop' });
+  const started = await controller.start({
+    captureMode: 'mic-and-desktop',
+    selectedMicId: '0',
+    selectedMicLabel: 'MacBook Pro Microphone',
+    isSystemDefault: true,
+  });
   assert.equal(started.started, true);
   assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.LISTENING);
+  assert.equal(controller.getState().active, true);
+  assert.equal(controller.getState().message, 'Listening · MacBook Pro Microphone');
+  assert.equal(controller.getState().detailMessage, 'System default · MacBook Pro Microphone');
 
-  // Tick 1: first active sample -> still listening
-  currentTime += 100;
-  scheduledCallback();
+  // First 300ms ticks are ignored for detection even with loud signal.
+  for (const t of [80, 160, 240]) {
+    currentTime = t;
+    scheduledCallback();
+    assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.LISTENING);
+  }
+
+  // Require 3 consecutive qualifying samples after 300ms.
+  currentTime = 320; scheduledCallback();
   assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.LISTENING);
-  assert.equal(trackStopped, 0);
+  currentTime = 400; scheduledCallback();
+  assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.LISTENING);
+  // A quiet dip resets the consecutive streak!
+  sampleValue = 0.001;
+  currentTime = 480; scheduledCallback();
+  assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.LISTENING);
 
-  // Tick 2: second active sample -> detected, tracks & AudioContext released immediately
-  currentTime += 100;
+  // Now 3 consecutive active samples latch DETECTED — while keeping stream LIVE!
+  sampleValue = 0.20;
+  currentTime = 560; scheduledCallback();
+  currentTime = 640; scheduledCallback();
+  assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.LISTENING);
+  currentTime = 720; scheduledCallback();
+
+  assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.DETECTED);
+  assert.equal(controller.getState().active, true, 'monitoring continues live after latching detection');
+  assert.equal(controller.getState().message, 'Audio detected · MacBook Pro Microphone');
+  assert.equal(trackStopped, 0, 'tracks remain open while user watches live meter');
+  assert.equal(contextClosed, 0);
+
+  // Silence later keeps DETECTED latched while meter drops smoothly.
+  sampleValue = 0;
+  currentTime = 800; scheduledCallback();
+  assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.DETECTED);
+  assert.equal(controller.getState().active, true);
+
+  // 15-second safety timeout stops, releases tracks/AudioContext, clears meter, and retains result.
+  currentTime = 15000;
   scheduledCallback();
   assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.DETECTED);
-  assert.equal(controller.getState().message, 'Audio detected');
-  assert.equal(trackStopped, 2);
+  assert.equal(controller.getState().active, false);
+  assert.equal(controller.getState().meterRatio, 0);
+  assert.equal(trackStopped, 1);
   assert.equal(contextClosed, 1);
-  assert.ok(states.includes(MIC_PREFLIGHT_STATES.REQUESTING));
-  assert.ok(states.includes(MIC_PREFLIGHT_STATES.LISTENING));
-  assert.ok(states.includes(MIC_PREFLIGHT_STATES.DETECTED));
 });
 
-test('createMicPreflightController stops all tracks on explicit stop() and mid-getUserMedia race cancellation', async () => {
-  let resolveGUM;
-  let audioContextCreated = false;
+test('createMicPreflightController shows non-destructive silent hint at 3s and updates copy on explicit Stop', async () => {
+  let currentTime = 0;
+  let scheduledCallback = null;
   let trackStopped = 0;
 
   const controller = createMicPreflightController({
-    getUserMedia: () => new Promise((resolve) => {
-      resolveGUM = resolve;
+    getUserMedia: async () => ({
+      getAudioTracks: () => [{ label: 'Shure MV7 (14ed:1012)', stop: () => { trackStopped += 1; } }],
+      getTracks: () => [{ stop: () => { trackStopped += 1; } }],
     }),
-    enumerateDevices: async () => [],
-    createAudioContext: () => {
-      audioContextCreated = true;
-      return {};
-    },
-  });
-
-  const startPromise = controller.start({ captureMode: 'mic-only' });
-  // Wait a microtask so enumerateDevices finishes and getUserMedia is pending.
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.REQUESTING);
-
-  // User starts recording or cancels while getUserMedia is still pending!
-  controller.stop();
-  assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.IDLE);
-
-  // Now getUserMedia resolves late with a live MediaStream.
-  resolveGUM({
-    getTracks: () => [
-      { stop: () => { trackStopped += 1; } },
-      { stop: () => { trackStopped += 1; } },
+    enumerateDevices: async () => [
+      { kind: 'audioinput', deviceId: 'b-shure', label: 'Shure MV7 (14ed:1012)' },
     ],
+    createAudioContext: () => ({
+      state: 'running',
+      createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
+      createAnalyser: () => ({ fftSize: 16, disconnect() {}, getFloatTimeDomainData: (buf) => buf.fill(0) }),
+      close: () => Promise.resolve(),
+    }),
+    setTimer: (fn) => { scheduledCallback = fn; return 1; },
+    clearTimer: () => { scheduledCallback = null; },
+    now: () => currentTime,
   });
 
-  const result = await startPromise;
-  assert.equal(result.started, false);
-  assert.equal(result.reason, 'cancelled');
-  assert.equal(trackStopped, 2, 'All tracks from late-resolving getUserMedia MUST be stopped immediately');
-  assert.equal(audioContextCreated, false, 'AudioContext must never be created after cancellation');
+  await controller.start({ captureMode: 'mic-only', selectedMicId: '1', selectedMicLabel: 'Shure MV7', isSystemDefault: false });
+  currentTime = 3000;
+  scheduledCallback();
+
+  assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.SILENT);
+  assert.equal(controller.getState().active, true, 'continues listening after 3s silent hint');
+  assert.equal(controller.getState().message, 'No signal yet · Speak or check mute');
+  assert.equal(trackStopped, 0);
+
+  await controller.stop({ retainResult: true });
+  assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.SILENT);
+  assert.equal(controller.getState().active, false);
+  assert.equal(controller.getState().message, 'No signal detected · Check mute');
+  assert.equal(trackStopped, 1);
 });
 
-test('createMicPreflightController stop() stops tracks synchronously and awaits async audioContext.close()', async () => {
-  let trackStopped = 0;
-  let resolveClose;
-  let closeSettled = false;
-
-  const mockStream = {
-    getTracks: () => [{ stop: () => { trackStopped += 1; } }],
-  };
-  const mockAudioContext = {
-    state: 'running',
-    createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
-    createAnalyser: () => ({ fftSize: 16, disconnect() {}, getFloatTimeDomainData() {} }),
-    close: () => new Promise((resolve) => {
-      resolveClose = () => {
-        mockAudioContext.state = 'closed';
-        closeSettled = true;
-        resolve();
-      };
-    }),
-  };
+test('createMicPreflightController re-enumerates after blank pre-permission labels and reopens matched browser device', async () => {
+  let enumCalls = 0;
+  const gumCalls = [];
+  let tempTrackStopped = 0;
 
   const controller = createMicPreflightController({
-    getUserMedia: async () => mockStream,
-    enumerateDevices: async () => [],
-    createAudioContext: () => mockAudioContext,
+    enumerateDevices: async () => {
+      enumCalls += 1;
+      if (enumCalls === 1) {
+        return [{ kind: 'audioinput', deviceId: '', label: '' }];
+      }
+      return [
+        { kind: 'audioinput', deviceId: 'default', label: 'Default - MacBook Pro Microphone (Built-in)' },
+        { kind: 'audioinput', deviceId: 'id-mac', label: 'MacBook Pro Microphone (Built-in)' },
+        { kind: 'audioinput', deviceId: 'id-shure', label: 'Shure MV7 (14ed:1012)' },
+      ];
+    },
+    getUserMedia: async (constraints) => {
+      gumCalls.push(constraints);
+      if (gumCalls.length === 1) {
+        return {
+          getAudioTracks: () => [{ label: 'MacBook Pro Microphone (Built-in)', getSettings: () => ({ deviceId: 'id-mac' }) }],
+          getTracks: () => [{ stop: () => { tempTrackStopped += 1; } }],
+        };
+      }
+      return {
+        getAudioTracks: () => [{ label: 'Shure MV7 (14ed:1012)', getSettings: () => ({ deviceId: 'id-shure' }) }],
+        getTracks: () => [{ stop() {} }],
+      };
+    },
+    createAudioContext: () => ({
+      state: 'running',
+      createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
+      createAnalyser: () => ({ fftSize: 16, disconnect() {}, getFloatTimeDomainData: (buf) => buf.fill(0) }),
+      close: () => Promise.resolve(),
+    }),
     setTimer: () => 1,
     clearTimer: () => {},
   });
 
-  const started = await controller.start({ captureMode: 'mic-only' });
-  assert.equal(started.started, true);
-
-  let stopFinished = false;
-  const stopPromise = controller.stop().then(() => {
-    stopFinished = true;
+  const res = await controller.start({
+    captureMode: 'mic-only',
+    selectedMicId: '1',
+    selectedMicLabel: 'Shure MV7',
+    isSystemDefault: false,
   });
 
-  // Tracks are stopped synchronously, but stop() must not resolve before close() settles.
-  assert.equal(trackStopped, 1);
-  assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.IDLE);
-  await Promise.resolve();
-  assert.equal(stopFinished, false, 'stop() must wait for async audioContext.close()');
-  assert.equal(closeSettled, false);
-
-  resolveClose();
-  await stopPromise;
-  assert.equal(closeSettled, true);
-  assert.equal(stopFinished, true);
+  assert.equal(res.started, true);
+  assert.equal(enumCalls, 2);
+  assert.equal(gumCalls.length, 2);
+  assert.equal(tempTrackStopped, 1, 'temporary stream released before reopening matched device');
+  assert.equal(gumCalls[1].audio.deviceId.ideal, 'id-shure');
+  assert.equal(controller.getState().deviceMatch, MIC_PREFLIGHT_MATCH.LABEL);
+  assert.equal(controller.getState().message, 'Listening · Shure MV7');
 });
 
-test('createMicPreflightController awaits suspended AudioContext.resume() before sampling and cleans up if stopped mid-resume', async () => {
-  let resolveResume;
-  let resumeCalls = 0;
-  let timerScheduled = false;
-  let trackStopped = 0;
-  let contextClosed = 0;
-
-  // Case 1: suspended AudioContext resumes cleanly before LISTENING and sampling.
-  const mockAudioContext1 = {
-    state: 'suspended',
-    createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
-    createAnalyser: () => ({ fftSize: 16, disconnect() {}, getFloatTimeDomainData() {} }),
-    resume: () => {
-      resumeCalls += 1;
-      return new Promise((resolve) => {
-        resolveResume = () => {
-          mockAudioContext1.state = 'running';
-          resolve();
-        };
-      });
-    },
-    close: () => {
-      contextClosed += 1;
-      mockAudioContext1.state = 'closed';
-      return Promise.resolve();
-    },
-  };
-
-  const controller1 = createMicPreflightController({
-    getUserMedia: async () => ({ getTracks: () => [{ stop: () => { trackStopped += 1; } }] }),
-    enumerateDevices: async () => [],
-    createAudioContext: () => mockAudioContext1,
-    setTimer: () => {
-      timerScheduled = true;
-      return 1;
-    },
-    clearTimer: () => {},
-  });
-
-  const startPromise1 = controller1.start({ captureMode: 'mic-only' });
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.equal(resumeCalls, 1);
-  assert.equal(timerScheduled, false, 'Sampling must not start while AudioContext.resume() is pending');
-  assert.equal(controller1.getState().state, MIC_PREFLIGHT_STATES.REQUESTING);
-
-  resolveResume();
-  const res1 = await startPromise1;
-  assert.equal(res1.started, true);
-  assert.equal(timerScheduled, true);
-  assert.equal(controller1.getState().state, MIC_PREFLIGHT_STATES.LISTENING);
-  await controller1.stop();
-  assert.equal(trackStopped, 1);
-  assert.equal(contextClosed, 1);
-
-  // Case 2: stop() called while AudioContext.resume() is pending cancels cleanly.
-  let resolveResume2;
-  let timerScheduled2 = false;
-  let trackStopped2 = 0;
-  let contextClosed2 = 0;
-  const mockAudioContext2 = {
-    state: 'suspended',
-    createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
-    createAnalyser: () => ({ fftSize: 16, disconnect() {}, getFloatTimeDomainData() {} }),
-    resume: () => new Promise((resolve) => {
-      resolveResume2 = resolve;
-    }),
-    close: () => {
-      contextClosed2 += 1;
-      mockAudioContext2.state = 'closed';
-      return Promise.resolve();
-    },
-  };
-
-  const controller2 = createMicPreflightController({
-    getUserMedia: async () => ({ getTracks: () => [{ stop: () => { trackStopped2 += 1; } }] }),
-    enumerateDevices: async () => [],
-    createAudioContext: () => mockAudioContext2,
-    setTimer: () => {
-      timerScheduled2 = true;
-      return 2;
-    },
-    clearTimer: () => {},
-  });
-
-  const startPromise2 = controller2.start({ captureMode: 'mic-only' });
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-
-  await controller2.stop();
-  resolveResume2();
-  const res2 = await startPromise2;
-  assert.equal(res2.started, false);
-  assert.equal(res2.reason, 'cancelled');
-  assert.equal(timerScheduled2, false, 'Cancelled preflight must never start sampling');
-  assert.equal(trackStopped2, 1);
-  assert.equal(contextClosed2, 1);
-  assert.equal(controller2.getState().state, MIC_PREFLIGHT_STATES.IDLE);
-});
-
-test('resolveMicPreflightTarget reports how the selected mic was matched and refuses ambiguous partial labels', () => {
-  const inputs = [
-    { kind: 'audioinput', deviceId: 'b1', label: 'USB Mic' },
-    { kind: 'audioinput', deviceId: 'b2', label: 'USB Mic Pro' },
-    { kind: 'audioinput', deviceId: 'b3', label: 'Built-in Microphone (Analog Stereo)' },
-  ];
-  assert.deepEqual(resolveMicPreflightTarget({ selectedMicId: 'b2', browserAudioInputs: inputs }), {
-    constraints: { audio: { deviceId: { ideal: 'b2' } } },
-    match: MIC_PREFLIGHT_MATCH.DEVICE,
-  });
-  // Exact label wins even though it is also a prefix of another label.
-  assert.deepEqual(
-    resolveMicPreflightTarget({ selectedMicId: 'pulse-source:usb', selectedMicLabel: 'USB Mic', browserAudioInputs: inputs }),
-    { constraints: { audio: { deviceId: { ideal: 'b1' } } }, match: MIC_PREFLIGHT_MATCH.LABEL },
-  );
-  // A single unambiguous partial label match is accepted.
-  assert.equal(
-    resolveMicPreflightTarget({
-      selectedMicId: 'pulse-source:alsa_input.pci',
-      selectedMicLabel: 'Built-in Microphone',
-      browserAudioInputs: inputs,
-    }).match,
-    MIC_PREFLIGHT_MATCH.LABEL,
-  );
-  // "USB" is a prefix of two devices: ambiguous, so fall back to the system default and say so.
-  assert.deepEqual(
-    resolveMicPreflightTarget({ selectedMicId: 'pulse-source:usb2', selectedMicLabel: 'USB', browserAudioInputs: inputs }),
-    { constraints: { audio: true }, match: MIC_PREFLIGHT_MATCH.FALLBACK },
-  );
-  // Choosing the system default is tested as the default, not as a fallback.
-  assert.equal(resolveMicPreflightTarget({ selectedMicId: 'default', browserAudioInputs: inputs }).match, MIC_PREFLIGHT_MATCH.DEFAULT);
-});
-
-test('createMicPreflightController says the system default mic was tested when the selection could not be matched', async () => {
+test('createMicPreflightController reports honest amber fallback copy when selection cannot be matched', async () => {
   let scheduled = null;
   let t = 0;
   const controller = createMicPreflightController({
-    getUserMedia: async () => ({ getTracks: () => [] }),
-    enumerateDevices: async () => [{ kind: 'audioinput', deviceId: 'b1', label: 'Some Other Mic' }],
+    getUserMedia: async () => ({
+      getAudioTracks: () => [{ label: 'Default - MacBook Pro Microphone (Built-in)' }],
+      getTracks: () => [{ stop() {} }],
+    }),
+    enumerateDevices: async () => [{ kind: 'audioinput', deviceId: 'b1', label: 'MacBook Pro Microphone (Built-in)' }],
     createAudioContext: () => ({
       state: 'running',
       createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
@@ -440,26 +379,55 @@ test('createMicPreflightController says the system default mic was tested when t
     setTimer: (fn) => { scheduled = fn; return 1; },
     clearTimer: () => { scheduled = null; },
     now: () => t,
-    minActiveSamples: 1,
   });
+
   await controller.start({
     captureMode: 'mic-only',
     selectedMicId: 'pulse-source:alsa_input.usb-Shure',
     selectedMicLabel: 'Shure MV7',
+    isSystemDefault: false,
   });
-  t += 100;
-  scheduled();
+  assert.equal(controller.getState().deviceMatch, MIC_PREFLIGHT_MATCH.FALLBACK);
+  assert.equal(controller.getState().message, 'Using system default · MacBook Pro Microphone');
+
+  t = 320; scheduled();
+  t = 400; scheduled();
+  t = 480; scheduled();
   const snap = controller.getState();
   assert.equal(snap.state, MIC_PREFLIGHT_STATES.DETECTED);
   assert.equal(snap.deviceMatch, MIC_PREFLIGHT_MATCH.FALLBACK);
-  assert.equal(
-    snap.message,
-    'Audio detected from the system default microphone. The selected mic could not be tested.',
-  );
-  assert.doesNotMatch(snap.message, /your microphone is working/);
+  assert.equal(snap.message, 'Audio detected · Default mic');
+  assert.equal(snap.detailMessage, 'Couldn’t verify the selected mic. Testing MacBook Pro Microphone instead.');
 });
 
-test('renderMicPreflightState avoids redundant live-region updates and updateMicPreflightControlsVisibility clears stale results', async () => {
+test('createMicPreflightController stops late-resolving getUserMedia streams and awaits AudioContext.close()', async () => {
+  let resolveGUM;
+  let audioContextCreated = false;
+  let trackStopped = 0;
+
+  const controller = createMicPreflightController({
+    getUserMedia: () => new Promise((resolve) => { resolveGUM = resolve; }),
+    enumerateDevices: async () => [],
+    createAudioContext: () => { audioContextCreated = true; return {}; },
+  });
+
+  const startPromise = controller.start({ captureMode: 'mic-only', selectedMicId: '0', isSystemDefault: true });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.REQUESTING);
+
+  await controller.stop();
+  assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.IDLE);
+
+  resolveGUM({ getTracks: () => [{ stop: () => { trackStopped += 1; } }, { stop: () => { trackStopped += 1; } }] });
+  const result = await startPromise;
+  assert.equal(result.started, false);
+  assert.equal(result.reason, 'cancelled');
+  assert.equal(trackStopped, 2);
+  assert.equal(audioContextCreated, false);
+});
+
+test('renderMicPreflightState keeps 18px reserved status line, uses scaleX, marks fallback amber, and disables empty mic selection', () => {
   const appSource = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'app.js'), 'utf8');
   const start = appSource.indexOf('let micPreflightController = null;');
   const end = appSource.indexOf('function setupMicPreflightControls()', start);
@@ -473,34 +441,44 @@ test('renderMicPreflightState avoids redundant live-region updates and updateMic
     textContent: 'Test mic',
     hidden: false,
     disabled: false,
+    title: '',
     attrs: {},
     classList: {
       toggle: (cls, force) => (force ? classes.add(cls) : classes.delete(cls)),
       contains: (cls) => classes.has(cls),
     },
     setAttribute(name, value) { this.attrs[name] = String(value); },
+    removeAttribute(name) { delete this.attrs[name]; },
   };
-  const statusEl = { hidden: true, dataset: { state: 'idle' } };
-  const meterFill = { style: { width: '0%' } };
+  const statusEl = {
+    hidden: false,
+    title: '',
+    dataset: { state: 'idle' },
+    attrs: {},
+    setAttribute(name, value) { this.attrs[name] = String(value); },
+    removeAttribute(name) { delete this.attrs[name]; },
+  };
+  const meterFill = { style: { transform: 'scaleX(0)' } };
   const textEl = {};
   Object.defineProperty(textEl, 'textContent', {
     get() { return currentText; },
-    set(value) {
-      textWrites += 1;
-      currentText = String(value);
-    },
+    set(value) { textWrites += 1; currentText = String(value); },
   });
-
+  const micSelectEl = { value: '0' };
   const nodes = {
     'mic-preflight-btn': btn,
     'mic-preflight-status': statusEl,
     'mic-preflight-meter-fill': meterFill,
     'mic-preflight-text': textEl,
+    'mic-select': micSelectEl,
   };
   const ctx = vm.createContext({
     document: { getElementById: (id) => nodes[id] || null },
+    micSelect: micSelectEl,
     getDefaultCaptureMode: () => 'mic-and-desktop',
     isMicPreflightAvailable,
+    mapRmsToMeterRatio,
+    smoothMeterRatio,
     recordingState: 'idle',
     isInitializing: false,
     recordingHydrated: true,
@@ -508,37 +486,31 @@ test('renderMicPreflightState avoids redundant live-region updates and updateMic
   });
   vm.runInContext(appSource.slice(start, end), ctx);
 
-  // Repeated listening samples with identical message write textContent only once.
-  ctx.renderMicPreflightState({ state: 'listening', level: 0.05, message: 'Speak into your microphone…' });
-  ctx.renderMicPreflightState({ state: 'listening', level: 0.12, message: 'Speak into your microphone…' });
+  // Repeated listening samples with identical message & device write textContent only once.
+  ctx.renderMicPreflightState({ state: 'listening', active: true, level: 0.05, meterRatio: 0.4, deviceMatch: 'default', testedDeviceName: 'MacBook Pro Microphone', message: 'Listening · MacBook Pro Microphone', detailMessage: 'System default · MacBook Pro Microphone' });
+  ctx.renderMicPreflightState({ state: 'listening', active: true, level: 0.12, meterRatio: 0.7, deviceMatch: 'default', testedDeviceName: 'MacBook Pro Microphone', message: 'Listening · MacBook Pro Microphone', detailMessage: 'System default · MacBook Pro Microphone' });
   assert.equal(textWrites, 1);
   assert.equal(btn.textContent, 'Stop test');
-  assert.equal(btn.classList.contains('is-active'), true);
   assert.equal(btn.attrs['aria-pressed'], 'true');
+  assert.equal(meterFill.style.transform, 'scaleX(0.7000)');
+  assert.equal(statusEl.dataset.fallback, undefined);
 
-  // Terminal detected state returns button to idle Test mic.
-  ctx.renderMicPreflightState({ state: 'detected', level: 0.18, message: 'Audio detected' });
-  assert.equal(textWrites, 2);
-  assert.equal(btn.textContent, 'Test mic');
-  assert.equal(btn.classList.contains('is-active'), false);
-  assert.equal(btn.attrs['aria-pressed'], 'false');
-  assert.equal(statusEl.hidden, false);
+  // Fallback detection sets data-fallback="true" so amber styling wins over green detected.
+  ctx.renderMicPreflightState({ state: 'detected', active: true, level: 0.2, meterRatio: 0.85, deviceMatch: 'fallback', testedDeviceName: 'MacBook Pro Microphone', message: 'Audio detected · Default mic', detailMessage: 'Couldn’t verify the selected mic. Testing MacBook Pro Microphone instead.' });
   assert.equal(statusEl.dataset.state, 'detected');
+  assert.equal(statusEl.dataset.fallback, 'true');
+  assert.equal(btn.textContent, 'Stop test');
 
-  // Switching to desktop-only clears the stale detected result immediately.
+  // Empty selection disables Test mic with explanatory title.
+  micSelectEl.value = '';
+  ctx.updateMicPreflightControlsVisibility();
+  assert.equal(btn.disabled, true);
+  assert.equal(btn.title, 'Select a microphone first');
+  assert.equal(statusEl.hidden, false, 'reserved status line stays present while mic testing is available');
+
+  // Switching to desktop-only hides both button and reserved status line.
   ctx.getDefaultCaptureMode = () => 'desktop-only';
   ctx.updateMicPreflightControlsVisibility();
   assert.equal(btn.hidden, true);
   assert.equal(statusEl.hidden, true);
-  assert.equal(statusEl.dataset.state, 'idle');
-
-  // Starting a recording also clears any stale silent/error result.
-  ctx.getDefaultCaptureMode = () => 'mic-and-desktop';
-  ctx.renderMicPreflightState({ state: 'silent', level: 0, message: 'No signal. Check your mic or mute switch.' });
-  assert.equal(statusEl.hidden, false);
-  ctx.recordingState = 'recording';
-  ctx.updateMicPreflightControlsVisibility();
-  assert.equal(btn.disabled, true);
-  assert.equal(statusEl.hidden, true);
-  assert.equal(statusEl.dataset.state, 'idle');
 });

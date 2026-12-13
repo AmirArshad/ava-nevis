@@ -356,7 +356,7 @@ test('Decision T2 UI copy makes clear Parakeet v3 auto-detects spoken language a
   const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
   assert.doesNotMatch(html, /can detect the language automatically/i);
   assert.match(html, /Parakeet v3 transcribes audio on this device and automatically detects 25 European languages\./);
-  assert.match(html, /Parakeet v3 detects the spoken language automatically\. Your selection only labels the recording\./);
+  assert.match(html, /Speech is detected automatically\. This label only changes how the recording appears in History\./);
   assert.match(html, /Saved as a label on new recordings and imports\. Synced with Record\./);
   assert.match(html, /<dt>Model<\/dt>\s*<dd>Parakeet v3<\/dd>/);
 });

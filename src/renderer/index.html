@@ -19,29 +19,57 @@
 
     <div id="import-audio-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="import-audio-title" aria-describedby="import-audio-description">
       <div class="modal-content import-audio-content">
-        <div class="modal-header"><h2 id="import-audio-title" tabindex="-1">Import audio</h2></div>
+        <div class="modal-header import-audio-header">
+          <div class="import-audio-title-wrap">
+            <svg id="import-audio-success-icon" class="import-audio-success-icon" hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"/>
+              <path d="M9 12l2 2 4-4"/>
+            </svg>
+            <h2 id="import-audio-title" tabindex="-1">Import audio</h2>
+          </div>
+          <button type="button" id="import-audio-close" class="btn-icon-only import-audio-close-btn" aria-label="Close import dialog" title="Close">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
         <form id="import-audio-form" class="modal-form">
           <div class="modal-body">
             <p id="import-audio-name" class="import-audio-name"></p>
-            <p id="import-audio-description" class="setting-description">AvaNevis saves a playable copy in History and transcribes it on this device. Your original file is not changed.</p>
+            <p id="import-audio-description" class="setting-description">AvaNevis saves a copy in History and transcribes it on this device. Your original file stays unchanged.</p>
             <div id="import-audio-fields">
-              <div class="ai-addon-field">
-                <label for="import-audio-language">Language</label>
-                <select id="import-audio-language" class="device-select" aria-describedby="import-audio-engine-note"></select>
-              </div>
-              <p id="import-audio-engine-note" class="setting-description">Parakeet v3 detects the spoken language automatically. Your selection only labels the recording.</p>
-              <p id="import-audio-guidance" class="setting-description" aria-live="polite"></p>
               <div class="ai-addon-field">
                 <label for="import-audio-tag">Recording tag (optional)</label>
                 <select id="import-audio-tag" class="device-select">
                   <option value="">None (untagged)</option>
                 </select>
               </div>
+              <details id="import-audio-language-details" class="import-audio-language-details">
+                <summary class="import-audio-language-summary">
+                  <svg class="import-audio-disclosure-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M6 4l4 4-4 4"/>
+                  </svg>
+                  <span>Language label (optional)</span>
+                </summary>
+                <div class="import-audio-language-body">
+                  <div class="ai-addon-field">
+                    <label for="import-audio-language" class="sr-only">Language label (optional)</label>
+                    <select id="import-audio-language" class="device-select" aria-describedby="import-audio-engine-note"></select>
+                  </div>
+                  <p id="import-audio-engine-note" class="setting-description">Speech is detected automatically. This label only changes how the recording appears in History.</p>
+                </div>
+              </details>
+              <p id="import-audio-guidance" class="setting-description" aria-live="polite"></p>
             </div>
-            <p id="import-audio-status" role="status" aria-live="polite"></p>
+            <div id="import-audio-status-row" class="import-audio-status-row">
+              <span id="import-audio-spinner" class="import-audio-spinner" hidden aria-hidden="true"></span>
+              <p id="import-audio-status" role="status" aria-live="polite"></p>
+            </div>
           </div>
           <div class="modal-actions">
             <button type="button" id="import-audio-cancel" class="btn btn-secondary">Cancel</button>
+            <button type="button" id="import-audio-another" class="btn btn-secondary" hidden>Import another</button>
             <button type="button" id="import-audio-retry" class="btn btn-secondary" hidden>Try again</button>
             <button type="button" id="import-audio-open" class="btn btn-primary" hidden>Open recording</button>
             <button type="submit" id="import-audio-submit" class="btn btn-primary">Import and transcribe</button>
@@ -212,11 +240,11 @@
           <span class="rail-tooltip">Chat</span>
         </button>
 
-        <button type="button" class="rail-btn" id="import-audio-rail-button" aria-label="Import audio" aria-haspopup="dialog">
+        <button type="button" class="rail-btn" id="import-audio-rail-button" aria-label="Import audio… (MP3, WAV, Opus)" title="Import audio… (MP3, WAV, Opus)" aria-haspopup="dialog">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 16V3m-5 5 5-5 5 5"/>
           </svg>
-          <span class="rail-tooltip">Import audio</span>
+          <span class="rail-tooltip">Import audio… · MP3, WAV, Opus</span>
         </button>
 
         <div class="rail-spacer"></div>
@@ -503,9 +531,9 @@
             <div
               id="mic-preflight-status"
               class="mic-preflight-status"
+              data-state="idle"
               role="status"
               aria-live="polite"
-              hidden
             >
               <div class="mic-preflight-meter" aria-hidden="true">
                 <div id="mic-preflight-meter-fill" class="mic-preflight-meter-fill"></div>
@@ -718,20 +746,20 @@
                       aria-label="Mute microphone"
                       title="Mute microphone"
                     >
-                      <svg class="icon-unmuted" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <svg class="icon-unmuted" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
                         <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
                         <line x1="12" y1="19" x2="12" y2="23"/>
                         <line x1="8" y1="23" x2="16" y2="23"/>
                       </svg>
-                      <svg class="icon-muted" hidden aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <svg class="icon-muted" hidden aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                         <line x1="1" y1="1" x2="23" y2="23"/>
                         <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/>
                         <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/>
                         <line x1="12" y1="19" x2="12" y2="23"/>
                         <line x1="8" y1="23" x2="16" y2="23"/>
                       </svg>
-                      <span>Mic</span>
+                      <span class="track-mute-action">Mute mic</span>
                     </button>
                     <div class="waveform-container">
                       <canvas
@@ -752,17 +780,17 @@
                       aria-label="Mute desktop audio"
                       title="Mute desktop audio"
                     >
-                      <svg class="icon-unmuted" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <svg class="icon-unmuted" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
                         <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
                         <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
                       </svg>
-                      <svg class="icon-muted" hidden aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <svg class="icon-muted" hidden aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
                         <line x1="23" y1="9" x2="17" y2="15"/>
                         <line x1="17" y1="9" x2="23" y2="15"/>
                       </svg>
-                      <span>Desktop</span>
+                      <span class="track-mute-action">Mute desktop</span>
                     </button>
                     <div class="waveform-container">
                       <canvas
@@ -856,7 +884,14 @@
               <aside class="history-sidebar">
                 <div class="sidebar-header">
                   <h3>Recordings</h3>
-                  <div class="history-header-actions"><button type="button" id="import-audio-button" class="btn btn-small">Import audio</button>
+                  <div class="history-header-actions"><button type="button" id="import-audio-button" class="btn btn-small" title="Import audio… (MP3, WAV, Opus)" aria-label="Import audio… (MP3, WAV, Opus)">
+                    <svg class="import-audio-btn-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
+                      <polyline points="8 8 12 4 16 8"/>
+                      <line x1="12" y1="4" x2="12" y2="16"/>
+                    </svg>
+                    <span>Import audio</span>
+                  </button>
                   <button
                     id="refresh-history"
                     class="btn-icon-only"
@@ -1121,11 +1156,17 @@
                         <div class="history-speaker-header">
                           <h4 id="history-speaker-heading">Speakers</h4>
                           <div id="history-speaker-chips" class="history-speaker-chips" hidden></div>
-                          <button type="button" id="history-speaker-toggle" class="btn btn-small"
-                            aria-expanded="true" aria-controls="history-speaker-rows">Hide names</button>
+                          <span id="history-speaker-unnamed" class="history-speaker-unnamed" hidden></span>
+                          <p id="history-speaker-status" class="speaker-save-status" role="status"></p>
+                          <button type="button" id="history-speaker-toggle" class="btn btn-small history-speaker-toggle"
+                            aria-expanded="true" aria-controls="history-speaker-rows">
+                            <span class="history-speaker-toggle-label">Hide names</span>
+                            <svg class="history-speaker-toggle-chevron" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <path d="M4 6l4 4 4-4"/>
+                            </svg>
+                          </button>
                         </div>
                         <div id="history-speaker-rows" class="speaker-rows"></div>
-                        <p id="history-speaker-status" class="speaker-save-status" role="status"></p>
                       </section>
                       <div
                         class="meeting-transcript"
@@ -1231,6 +1272,8 @@
                 <p class="placeholder">No conversations yet</p>
               </div>
             </aside>
+
+            <div class="chat-sidebar-scrim" id="chat-sidebar-scrim" hidden aria-hidden="true"></div>
 
             <div class="chat-main">
               <header class="chat-header">
@@ -1351,8 +1394,8 @@
                       </label>
                     </div>
                     <div class="chat-scope-popover-actions">
-                      <button type="button" id="chat-scope-clear-context-btn" class="btn btn-small btn-secondary chat-scope-clear-context-btn">Clear recording context</button>
-                      <button type="button" id="chat-scope-clear-btn" class="btn btn-small btn-secondary">Reset</button>
+                      <button type="button" id="chat-scope-clear-context-btn" class="btn btn-small btn-secondary chat-scope-clear-context-btn" hidden>Clear recording context</button>
+                      <button type="button" id="chat-scope-clear-btn" class="btn btn-small btn-secondary">Reset filters</button>
                       <button type="button" id="chat-scope-apply-btn" class="btn btn-small btn-primary">Apply scope</button>
                     </div>
                   </div>
@@ -1366,7 +1409,8 @@
                         maxlength="2000"
                         placeholder="Ask a question…"
                         aria-label="Ask a question about your recordings"
-                        title="Enter to send. Shift+Enter for a new line."
+                        aria-describedby="chat-composer-hint"
+                        title="Enter to send · Shift+Enter for a new line"
                       ></textarea>
                       <button
                         type="button"
@@ -1392,6 +1436,7 @@
                       <select id="chat-model-select" class="device-select" hidden aria-label="Model for this chat"></select>
                       <span id="chat-model-label" class="chat-composer-model-label" hidden></span>
                       <button type="button" id="chat-manage-models" class="btn btn-small" hidden>Manage models</button>
+                      <span id="chat-composer-hint" class="chat-composer-hint">Enter to send · Shift+Enter for a new line</span>
                     </div>
                   </div>
                 </div>

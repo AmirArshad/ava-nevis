@@ -480,9 +480,9 @@ class DeviceManager:
 
             devices = sd.query_devices()
             for i, device in enumerate(devices):
-                if device['name'] == default_input['name']:
+                if device.get('max_input_channels', 0) > 0 and device['name'] == default_input['name']:
                     input_idx = i
-                if device['name'] == default_output['name']:
+                if device.get('max_output_channels', 0) > 0 and device['name'] == default_output['name']:
                     output_idx = i
 
             return {"default_input": input_idx, "default_output": output_idx}

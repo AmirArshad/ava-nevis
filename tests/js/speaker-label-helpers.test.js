@@ -1,7 +1,16 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isCanonicalSpeakerKey, extractSpeakerSamples, applySpeakerNameMapToSegments, hasUnnamedSpeakers, normalizeSpeakerName, diffSpeakerNames } = require('../../src/renderer/speaker-label-helpers');
+const {
+  isCanonicalSpeakerKey,
+  extractSpeakerSamples,
+  applySpeakerNameMapToSegments,
+  hasUnnamedSpeakers,
+  normalizeSpeakerName,
+  diffSpeakerNames,
+  getDefaultHistorySpeakersExpanded,
+  summarizeSpeakerChips,
+} = require('../../src/renderer/speaker-label-helpers');
 
 test('samples preserve speaker appearance and use the first nonempty utterance and its timing', () => {
   const segments = [
@@ -74,4 +83,47 @@ test('extractSpeakerSamples falls back to longest timed (earliest tie-break), st
     { speaker: 'Speaker 2', excerpt: 'Start only valid', startSec: 7, endSec: 7 },
     { speaker: 'Speaker 3', excerpt: 'Untimed only', startSec: null, endSec: null },
   ]);
+});
+
+test('getDefaultHistorySpeakersExpanded opens only for 1-2 speakers with at least one unnamed', () => {
+  const twoSamples = [{ speaker: 'Speaker 1' }, { speaker: 'Speaker 2' }];
+  const threeSamples = [{ speaker: 'Speaker 1' }, { speaker: 'Speaker 2' }, { speaker: 'Speaker 3' }];
+  assert.equal(getDefaultHistorySpeakersExpanded({ ai: { diarization: { speakerNames: { 'Speaker 1': 'Maya' } } } }, twoSamples), true);
+  assert.equal(getDefaultHistorySpeakersExpanded({ ai: { diarization: { speakerNames: { 'Speaker 1': 'Maya', 'Speaker 2': 'Devon' } } } }, twoSamples), false);
+  assert.equal(getDefaultHistorySpeakersExpanded({ ai: { diarization: { speakerNames: { 'Speaker 1': 'Maya' } } } }, threeSamples), false);
+  assert.equal(getDefaultHistorySpeakersExpanded({}, [{ speaker: 'Speaker 1' }]), true);
+  assert.equal(getDefaultHistorySpeakersExpanded({}, []), false);
+});
+
+test('summarizeSpeakerChips caps visible named chips, reports +N overflow, and counts unnamed speakers', () => {
+  const samples = [
+    { speaker: 'Speaker 1' },
+    { speaker: 'Speaker 2' },
+    { speaker: 'Speaker 3' },
+    { speaker: 'Speaker 4' },
+    { speaker: 'Speaker 5' },
+  ];
+  const names = {
+    'Speaker 1': 'Maya Lin',
+    'Speaker 2': 'Devon Park',
+    'Speaker 3': 'Elena Ross',
+    'Speaker 4': 'Noah Kim',
+  };
+  assert.deepEqual(summarizeSpeakerChips(samples, names, { maxVisibleNamed: 3 }), {
+    visibleNamed: [
+      { speaker: 'Speaker 1', name: 'Maya Lin' },
+      { speaker: 'Speaker 2', name: 'Devon Park' },
+      { speaker: 'Speaker 3', name: 'Elena Ross' },
+    ],
+    overflowNamedCount: 1,
+    unnamedCount: 1,
+  });
+  assert.deepEqual(summarizeSpeakerChips(samples, names, { maxVisibleNamed: 2 }), {
+    visibleNamed: [
+      { speaker: 'Speaker 1', name: 'Maya Lin' },
+      { speaker: 'Speaker 2', name: 'Devon Park' },
+    ],
+    overflowNamedCount: 2,
+    unnamedCount: 1,
+  });
 });

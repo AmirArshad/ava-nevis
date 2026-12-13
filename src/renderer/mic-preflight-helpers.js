@@ -18,17 +18,32 @@
   });
 
   const DEFAULT_MIN_SIGNAL_THRESHOLD = 0.015;
-  const DEFAULT_MIN_ELAPSED_MS = 2500;
-  const DEFAULT_MIN_ACTIVE_SAMPLES = 2;
+  const DEFAULT_MIN_ELAPSED_MS = 3000;
+  const DEFAULT_MIN_ACTIVE_SAMPLES = 3;
   const DEFAULT_SAMPLE_INTERVAL_MS = 80;
+  const DEFAULT_STARTUP_IGNORE_MS = 300;
+  const DEFAULT_MAX_SESSION_MS = 15000;
+
+  const METER_MIN_DB = -60;
+  const METER_MAX_DB = -6;
+  const METER_ATTACK_COEFF = 0.55;
+  const METER_RELEASE_COEFF = 0.18;
+
+  const RAW_AUDIO_CONSTRAINTS = Object.freeze({
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+  });
 
   const PREFLIGHT_MESSAGES = Object.freeze({
     idle: '',
     requesting: 'Requesting microphone access…',
-    listening: 'Speak into your microphone…',
+    listening: 'Listening…',
     detected: 'Audio detected',
-    silent: 'No signal. Check your mic or mute switch.',
-    error: 'Could not access microphone.',
+    silent: 'No signal yet · Speak or check mute',
+    silentFinished: 'No signal detected · Check mute',
+    error: 'Mic unavailable · Try again',
+    permissionDenied: 'Mic access denied · Check permissions',
   });
 
   function isMicPreflightAvailable({
@@ -66,6 +81,24 @@
       return 0;
     }
     return Math.min(1, rms);
+  }
+
+  function mapRmsToMeterRatio(rms) {
+    const value = Number(rms) || 0;
+    if (!Number.isFinite(value) || value <= 0) {
+      return 0;
+    }
+    const db = 20 * Math.log10(value);
+    const ratio = (db - METER_MIN_DB) / (METER_MAX_DB - METER_MIN_DB);
+    return Math.max(0, Math.min(1, ratio));
+  }
+
+  function smoothMeterRatio(previousRatio, targetRatio) {
+    const prev = Number.isFinite(Number(previousRatio)) ? Math.max(0, Math.min(1, Number(previousRatio))) : 0;
+    const target = Number.isFinite(Number(targetRatio)) ? Math.max(0, Math.min(1, Number(targetRatio))) : 0;
+    const coeff = target > prev ? METER_ATTACK_COEFF : METER_RELEASE_COEFF;
+    const next = prev + coeff * (target - prev);
+    return next < 0.002 && target === 0 ? 0 : Math.max(0, Math.min(1, next));
   }
 
   function classifyMicPreflightResult({
@@ -114,10 +147,37 @@
       .replace(/\s+/g, ' ');
   }
 
+  const HARDWARE_SUFFIX_PATTERN = /\s*\((?:[0-9a-f]{4}:[0-9a-f]{4}|\d+(?:\.\d+)?\s*k?hz|built-?in|usb|usb audio|bluetooth|core audio|analog stereo|analog mono|digital stereo|hdmi|displayport|internal|external|hands-free|headset|hfp|a2dp)\)\s*$/i;
+  const SYNTHETIC_PREFIX_PATTERN = /^(?:default|communications)\s*[-–—:]\s*/i;
+
+  function cleanMicDisplayName(label, fallback = '') {
+    let text = String(label || '').replace(/\s+/g, ' ').trim();
+    if (!text) {
+      text = String(fallback || '').replace(/\s+/g, ' ').trim();
+    }
+    if (!text) return 'Default mic';
+    text = text.replace(SYNTHETIC_PREFIX_PATTERN, '').trim();
+    let prev = '';
+    while (text && text !== prev) {
+      prev = text;
+      text = text.replace(HARDWARE_SUFFIX_PATTERN, '').trim();
+    }
+    return text || String(label || fallback || 'Default mic').trim();
+  }
+
+  function normalizeDeviceLabelForComparison(label) {
+    return normalizeDeviceLabel(cleanMicDisplayName(label, ''));
+  }
+
+  function isSyntheticBrowserDeviceId(deviceId) {
+    const id = String(deviceId || '').trim().toLowerCase();
+    return id === 'default' || id === 'communications';
+  }
+
   // How the selected app microphone was mapped to a browser capture device:
   // - 'device': same browser deviceId as the selection
   // - 'label': unambiguous label match
-  // - 'default': the selection itself is the system default (or nothing chosen)
+  // - 'default': the selection itself is the system default
   // - 'fallback': a specific mic was selected but could not be mapped, so the
   //   system default microphone is tested instead
   const MIC_PREFLIGHT_MATCH = Object.freeze({
@@ -127,14 +187,26 @@
     FALLBACK: 'fallback',
   });
 
-  const FALLBACK_RESULT_MESSAGES = Object.freeze({
-    detected: 'Audio detected from the system default microphone. The selected mic could not be tested.',
-    silent: 'No signal from the system default microphone. The selected mic could not be tested.',
-  });
+  function buildAudioConstraints(deviceId = null) {
+    if (deviceId) {
+      return {
+        audio: {
+          deviceId: { ideal: deviceId },
+          ...RAW_AUDIO_CONSTRAINTS,
+        },
+      };
+    }
+    return {
+      audio: {
+        ...RAW_AUDIO_CONSTRAINTS,
+      },
+    };
+  }
 
   function resolveMicPreflightTarget({
     selectedMicId = '',
     selectedMicLabel = '',
+    isSystemDefault = false,
     browserAudioInputs = [],
   } = {}) {
     const inputs = Array.isArray(browserAudioInputs)
@@ -147,50 +219,75 @@
       ))
       : [];
 
-    const trimmedId = String(selectedMicId || '').trim();
-    const isGenericId = !trimmedId || trimmedId === 'default' || trimmedId === 'communications';
-
-    // Only use a deviceId if it matches a real Web MediaDeviceInfo.deviceId.
-    // Never pass Linux opaque PulseAudio/PipeWire IDs raw as an `exact` constraint.
-    if (!isGenericId) {
-      const exactIdMatch = inputs.find((device) => device.deviceId === trimmedId);
-      if (exactIdMatch) {
-        return {
-          constraints: { audio: { deviceId: { ideal: exactIdMatch.deviceId } } },
-          match: MIC_PREFLIGHT_MATCH.DEVICE,
-        };
-      }
+    const trimmedId = String(selectedMicId == null ? '' : selectedMicId).trim();
+    const isGenericId = trimmedId === 'default' || trimmedId === 'communications';
+    if (Boolean(isSystemDefault) || isGenericId || !trimmedId) {
+      return {
+        constraints: buildAudioConstraints('default'),
+        match: MIC_PREFLIGHT_MATCH.DEFAULT,
+        matchedDeviceId: 'default',
+      };
     }
 
-    const normalizedLabel = normalizeDeviceLabel(selectedMicLabel);
-    if (normalizedLabel) {
-      const exactLabelMatches = inputs.filter((device) => normalizeDeviceLabel(device.label) === normalizedLabel);
-      if (exactLabelMatches.length === 1) {
+    // Exclude synthetic 'default' and 'communications' candidates for specific devices.
+    const realInputs = inputs.filter((device) => !isSyntheticBrowserDeviceId(device.deviceId));
+
+    // Only use a deviceId if it matches a real Web MediaDeviceInfo.deviceId.
+    // Never pass OS numeric indexes or Linux Pulse IDs raw as an `exact` constraint.
+    const exactIdMatch = realInputs.find((device) => device.deviceId === trimmedId);
+    if (exactIdMatch) {
+      return {
+        constraints: buildAudioConstraints(exactIdMatch.deviceId),
+        match: MIC_PREFLIGHT_MATCH.DEVICE,
+        matchedDeviceId: exactIdMatch.deviceId,
+      };
+    }
+
+    const rawNormalizedLabel = normalizeDeviceLabel(selectedMicLabel);
+    const strippedLabel = normalizeDeviceLabelForComparison(selectedMicLabel);
+    if (rawNormalizedLabel || strippedLabel) {
+      const exactRawMatches = rawNormalizedLabel
+        ? realInputs.filter((device) => normalizeDeviceLabel(device.label) === rawNormalizedLabel)
+        : [];
+      if (exactRawMatches.length === 1) {
         return {
-          constraints: { audio: { deviceId: { ideal: exactLabelMatches[0].deviceId } } },
+          constraints: buildAudioConstraints(exactRawMatches[0].deviceId),
           match: MIC_PREFLIGHT_MATCH.LABEL,
+          matchedDeviceId: exactRawMatches[0].deviceId,
         };
       }
 
-      // A partial label match is only trusted when exactly one browser input
-      // fits; a short label that prefixes several devices stays ambiguous.
-      if (exactLabelMatches.length === 0) {
-        const partialLabelMatches = inputs.filter((device) => {
-          const candidate = normalizeDeviceLabel(device.label);
-          return candidate && (candidate.includes(normalizedLabel) || normalizedLabel.includes(candidate));
+      const exactStrippedMatches = strippedLabel
+        ? realInputs.filter((device) => normalizeDeviceLabelForComparison(device.label) === strippedLabel)
+        : [];
+      if (exactStrippedMatches.length === 1) {
+        return {
+          constraints: buildAudioConstraints(exactStrippedMatches[0].deviceId),
+          match: MIC_PREFLIGHT_MATCH.LABEL,
+          matchedDeviceId: exactStrippedMatches[0].deviceId,
+        };
+      }
+
+      // A partial label match is only trusted when exactly one real browser input fits.
+      if (exactRawMatches.length === 0 && exactStrippedMatches.length === 0 && strippedLabel) {
+        const partialLabelMatches = realInputs.filter((device) => {
+          const candidate = normalizeDeviceLabelForComparison(device.label);
+          return candidate && (candidate.includes(strippedLabel) || strippedLabel.includes(candidate));
         });
         if (partialLabelMatches.length === 1) {
           return {
-            constraints: { audio: { deviceId: { ideal: partialLabelMatches[0].deviceId } } },
+            constraints: buildAudioConstraints(partialLabelMatches[0].deviceId),
             match: MIC_PREFLIGHT_MATCH.LABEL,
+            matchedDeviceId: partialLabelMatches[0].deviceId,
           };
         }
       }
     }
 
     return {
-      constraints: { audio: true },
-      match: isGenericId ? MIC_PREFLIGHT_MATCH.DEFAULT : MIC_PREFLIGHT_MATCH.FALLBACK,
+      constraints: buildAudioConstraints(),
+      match: MIC_PREFLIGHT_MATCH.FALLBACK,
+      matchedDeviceId: null,
     };
   }
 
@@ -201,16 +298,65 @@
   function formatMicPreflightError(error) {
     const name = String((error && error.name) || '').trim();
     if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-      return 'Microphone permission was denied. Allow microphone access and try again.';
+      return PREFLIGHT_MESSAGES.permissionDenied;
     }
-    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-      return 'No microphone was found. Connect a microphone and try again.';
+    return PREFLIGHT_MESSAGES.error;
+  }
+
+  function formatMicPreflightFeedback({
+    state,
+    active = false,
+    deviceMatch = null,
+    testedDeviceName = '',
+    error = null,
+  } = {}) {
+    const mic = cleanMicDisplayName(testedDeviceName, 'Default mic');
+    const isFallback = deviceMatch === MIC_PREFLIGHT_MATCH.FALLBACK;
+    const isDefault = deviceMatch === MIC_PREFLIGHT_MATCH.DEFAULT;
+
+    if (!state || state === MIC_PREFLIGHT_STATES.IDLE) {
+      return { message: '', detailMessage: '' };
     }
-    if (name === 'NotReadableError' || name === 'TrackStartError') {
-      return 'Microphone is busy or unavailable. Close other apps using it and try again.';
+    if (state === MIC_PREFLIGHT_STATES.REQUESTING) {
+      return {
+        message: PREFLIGHT_MESSAGES.requesting,
+        detailMessage: PREFLIGHT_MESSAGES.requesting,
+      };
     }
-    const message = String((error && error.message) || '').trim();
-    return message || PREFLIGHT_MESSAGES.error;
+    if (state === MIC_PREFLIGHT_STATES.ERROR) {
+      const msg = formatMicPreflightError(error);
+      return { message: msg, detailMessage: msg };
+    }
+    if (state === MIC_PREFLIGHT_STATES.DETECTED) {
+      if (isFallback) {
+        return {
+          message: 'Audio detected · Default mic',
+          detailMessage: `Couldn’t verify the selected mic. Testing ${mic} instead.`,
+        };
+      }
+      return {
+        message: `Audio detected · ${mic}`,
+        detailMessage: isDefault ? `System default · ${mic}` : `Audio detected · ${mic}`,
+      };
+    }
+    if (state === MIC_PREFLIGHT_STATES.SILENT) {
+      const base = active ? PREFLIGHT_MESSAGES.silent : PREFLIGHT_MESSAGES.silentFinished;
+      const detail = isFallback
+        ? `Couldn’t verify the selected mic. Testing ${mic} instead. ${base}`
+        : (isDefault ? `System default · ${mic} · ${base}` : `${base} · ${mic}`);
+      return { message: base, detailMessage: detail };
+    }
+    // LISTENING
+    if (isFallback) {
+      return {
+        message: `Using system default · ${mic}`,
+        detailMessage: `Couldn’t verify the selected mic. Testing ${mic} instead.`,
+      };
+    }
+    return {
+      message: `Listening · ${mic}`,
+      detailMessage: isDefault ? `System default · ${mic}` : `Listening · ${mic}`,
+    };
   }
 
   function stopStreamTracks(stream) {
@@ -232,6 +378,37 @@
     }
   }
 
+  function getStreamAudioTrack(stream) {
+    if (!stream) return null;
+    if (typeof stream.getAudioTracks === 'function') {
+      const audioTracks = stream.getAudioTracks();
+      if (Array.isArray(audioTracks) && audioTracks.length > 0) {
+        return audioTracks[0];
+      }
+    }
+    if (typeof stream.getTracks === 'function') {
+      const tracks = stream.getTracks();
+      if (Array.isArray(tracks) && tracks.length > 0) {
+        return tracks[0];
+      }
+    }
+    return null;
+  }
+
+  function doesTrackMatchSelection(track, selectedMicLabel, matchedDeviceId = null) {
+    if (!track) return true;
+    const settings = typeof track.getSettings === 'function' ? track.getSettings() : null;
+    if (matchedDeviceId && settings && settings.deviceId && settings.deviceId === matchedDeviceId) {
+      return true;
+    }
+    const trackLabel = String(track.label || '').trim();
+    if (!trackLabel) return true;
+    const targetNorm = normalizeDeviceLabelForComparison(selectedMicLabel);
+    const trackNorm = normalizeDeviceLabelForComparison(trackLabel);
+    if (!targetNorm || !trackNorm) return true;
+    return trackNorm === targetNorm || trackNorm.includes(targetNorm) || targetNorm.includes(trackNorm);
+  }
+
   function createMicPreflightController({
     getUserMedia,
     enumerateDevices = null,
@@ -244,13 +421,20 @@
     minSignalThreshold = DEFAULT_MIN_SIGNAL_THRESHOLD,
     minElapsedMs = DEFAULT_MIN_ELAPSED_MS,
     minActiveSamples = DEFAULT_MIN_ACTIVE_SAMPLES,
+    startupIgnoreMs = DEFAULT_STARTUP_IGNORE_MS,
+    maxSessionMs = DEFAULT_MAX_SESSION_MS,
   } = {}) {
     let runId = 0;
     let state = MIC_PREFLIGHT_STATES.IDLE;
+    let active = false;
     let level = 0;
+    let meterRatio = 0;
     let peakLevel = 0;
     let activeSampleCount = 0;
+    let consecutiveActiveSamples = 0;
+    let detectedLatched = false;
     let message = PREFLIGHT_MESSAGES.idle;
+    let detailMessage = '';
     let error = null;
     let activeStream = null;
     let audioContext = null;
@@ -259,26 +443,36 @@
     let pollTimer = null;
     let startedAt = 0;
     let deviceMatch = null;
+    let testedDeviceName = '';
 
     function snapshot() {
       return {
         state,
+        active,
         level,
+        meterRatio,
         peakLevel,
         activeSampleCount,
         message,
+        detailMessage,
         error,
         deviceMatch,
+        testedDeviceName,
       };
     }
 
     function emit(next) {
       if (Object.prototype.hasOwnProperty.call(next, 'state')) state = next.state;
+      if (Object.prototype.hasOwnProperty.call(next, 'active')) active = next.active;
       if (Object.prototype.hasOwnProperty.call(next, 'level')) level = next.level;
+      if (Object.prototype.hasOwnProperty.call(next, 'meterRatio')) meterRatio = next.meterRatio;
       if (Object.prototype.hasOwnProperty.call(next, 'peakLevel')) peakLevel = next.peakLevel;
       if (Object.prototype.hasOwnProperty.call(next, 'activeSampleCount')) activeSampleCount = next.activeSampleCount;
       if (Object.prototype.hasOwnProperty.call(next, 'message')) message = next.message;
+      if (Object.prototype.hasOwnProperty.call(next, 'detailMessage')) detailMessage = next.detailMessage;
       if (Object.prototype.hasOwnProperty.call(next, 'error')) error = next.error;
+      if (Object.prototype.hasOwnProperty.call(next, 'deviceMatch')) deviceMatch = next.deviceMatch;
+      if (Object.prototype.hasOwnProperty.call(next, 'testedDeviceName')) testedDeviceName = next.testedDeviceName;
       if (typeof onStateChange === 'function') {
         onStateChange(snapshot());
       }
@@ -321,13 +515,47 @@
       return Promise.resolve();
     }
 
-    function stop({ nextState = MIC_PREFLIGHT_STATES.IDLE } = {}) {
+    function stop({ nextState = MIC_PREFLIGHT_STATES.IDLE, retainResult = false } = {}) {
       runId += 1;
+      const prevState = state;
+      const prevDetected = detectedLatched;
       const teardownPromise = teardownResources();
+
+      if (retainResult && (prevState === MIC_PREFLIGHT_STATES.DETECTED || prevState === MIC_PREFLIGHT_STATES.SILENT || prevState === MIC_PREFLIGHT_STATES.LISTENING)) {
+        const finalState = prevDetected || prevState === MIC_PREFLIGHT_STATES.DETECTED
+          ? MIC_PREFLIGHT_STATES.DETECTED
+          : MIC_PREFLIGHT_STATES.SILENT;
+        const feedback = formatMicPreflightFeedback({
+          state: finalState,
+          active: false,
+          deviceMatch,
+          testedDeviceName,
+        });
+        emit({
+          state: finalState,
+          active: false,
+          level: 0,
+          meterRatio: 0,
+          message: feedback.message,
+          detailMessage: feedback.detailMessage,
+          error: null,
+        });
+        return teardownPromise;
+      }
+
+      detectedLatched = false;
+      consecutiveActiveSamples = 0;
+      deviceMatch = null;
+      testedDeviceName = '';
       emit({
         state: nextState,
+        active: false,
         level: 0,
+        meterRatio: 0,
+        peakLevel: 0,
+        activeSampleCount: 0,
         message: PREFLIGHT_MESSAGES[nextState] || '',
+        detailMessage: PREFLIGHT_MESSAGES[nextState] || '',
         error: null,
       });
       return teardownPromise;
@@ -349,41 +577,74 @@
         sampleLevel = computeRmsLevel(buf);
       }
 
-      const nextPeak = Math.max(peakLevel, sampleLevel);
-      const nextActiveCount = sampleLevel >= minSignalThreshold
-        ? activeSampleCount + 1
-        : activeSampleCount;
       const elapsedMs = Math.max(0, now() - startedAt);
-      const result = classifyMicPreflightResult({
-        peakLevel: nextPeak,
-        activeSampleCount: nextActiveCount,
-        elapsedMs,
-        minSignalThreshold,
-        minElapsedMs,
-        minActiveSamples,
-      });
+      const nextPeak = Math.max(peakLevel, sampleLevel);
+      const nextMeterRatio = smoothMeterRatio(meterRatio, mapRmsToMeterRatio(sampleLevel));
 
-      if (result.state === MIC_PREFLIGHT_STATES.DETECTED || result.state === MIC_PREFLIGHT_STATES.SILENT) {
+      // Ignore the first startupIgnoreMs (300 ms) for detection, then require
+      // minActiveSamples (3) consecutive qualifying samples to latch detection.
+      if (elapsedMs >= startupIgnoreMs) {
+        if (sampleLevel >= minSignalThreshold) {
+          consecutiveActiveSamples += 1;
+          if (consecutiveActiveSamples >= Math.max(1, Number(minActiveSamples) || DEFAULT_MIN_ACTIVE_SAMPLES)) {
+            detectedLatched = true;
+          }
+        } else {
+          consecutiveActiveSamples = 0;
+        }
+      }
+      const nextActiveCount = detectedLatched
+        ? Math.max(activeSampleCount, consecutiveActiveSamples, minActiveSamples)
+        : consecutiveActiveSamples;
+
+      // Safety auto-stop after maxSessionMs (15 seconds) of live sampling.
+      if (maxSessionMs > 0 && elapsedMs >= maxSessionMs) {
+        const finalState = detectedLatched ? MIC_PREFLIGHT_STATES.DETECTED : MIC_PREFLIGHT_STATES.SILENT;
+        const feedback = formatMicPreflightFeedback({
+          state: finalState,
+          active: false,
+          deviceMatch,
+          testedDeviceName,
+        });
+        runId += 1;
         teardownResources();
         emit({
-          state: result.state,
-          level: sampleLevel,
+          state: finalState,
+          active: false,
+          level: 0,
+          meterRatio: 0,
           peakLevel: nextPeak,
           activeSampleCount: nextActiveCount,
-          message: deviceMatch === MIC_PREFLIGHT_MATCH.FALLBACK
-            ? FALLBACK_RESULT_MESSAGES[result.state]
-            : result.message,
+          message: feedback.message,
+          detailMessage: feedback.detailMessage,
           error: null,
         });
         return;
       }
 
+      let nextState = MIC_PREFLIGHT_STATES.LISTENING;
+      if (detectedLatched) {
+        nextState = MIC_PREFLIGHT_STATES.DETECTED;
+      } else if (elapsedMs >= minElapsedMs) {
+        nextState = MIC_PREFLIGHT_STATES.SILENT;
+      }
+
+      const feedback = formatMicPreflightFeedback({
+        state: nextState,
+        active: true,
+        deviceMatch,
+        testedDeviceName,
+      });
+
       emit({
-        state: MIC_PREFLIGHT_STATES.LISTENING,
+        state: nextState,
+        active: true,
         level: sampleLevel,
+        meterRatio: nextMeterRatio,
         peakLevel: nextPeak,
         activeSampleCount: nextActiveCount,
-        message: result.message,
+        message: feedback.message,
+        detailMessage: feedback.detailMessage,
         error: null,
       });
 
@@ -400,16 +661,30 @@
       isRecordingCancelling = false,
       selectedMicId = '',
       selectedMicLabel = '',
+      isSystemDefault = false,
     } = {}) {
       if (!isMicPreflightAvailable({ captureMode, isRecording, isRecordingStopping, isRecordingCancelling })) {
         await stop();
         return { started: false, reason: 'unavailable' };
       }
 
+      const trimmedSelectedId = String(selectedMicId == null ? '' : selectedMicId).trim();
+      if (!trimmedSelectedId && !isSystemDefault) {
+        await stop();
+        return { started: false, reason: 'no-selection' };
+      }
+
       if (typeof getUserMedia !== 'function' || typeof createAudioContext !== 'function') {
         const err = new Error('Microphone preflight is unavailable in this environment.');
+        const feedback = formatMicPreflightFeedback({ state: MIC_PREFLIGHT_STATES.ERROR, error: err });
         await stop({ nextState: MIC_PREFLIGHT_STATES.ERROR });
-        emit({ state: MIC_PREFLIGHT_STATES.ERROR, message: formatMicPreflightError(err), error: err });
+        emit({
+          state: MIC_PREFLIGHT_STATES.ERROR,
+          active: false,
+          message: feedback.message,
+          detailMessage: feedback.detailMessage,
+          error: err,
+        });
         return { started: false, reason: 'error', error: err };
       }
 
@@ -417,12 +692,18 @@
       const currentRunId = runId;
       const priorTeardown = teardownResources();
       deviceMatch = null;
+      testedDeviceName = '';
+      detectedLatched = false;
+      consecutiveActiveSamples = 0;
       emit({
         state: MIC_PREFLIGHT_STATES.REQUESTING,
+        active: true,
         level: 0,
+        meterRatio: 0,
         peakLevel: 0,
         activeSampleCount: 0,
         message: PREFLIGHT_MESSAGES.requesting,
+        detailMessage: PREFLIGHT_MESSAGES.requesting,
         error: null,
       });
       await priorTeardown;
@@ -447,25 +728,34 @@
         return { started: false, reason: 'cancelled' };
       }
 
+      const audioInputsOnly = browserAudioInputs.filter((d) => d && (!d.kind || d.kind === 'audioinput'));
+      const hadBlankLabels = audioInputsOnly.length === 0
+        || audioInputsOnly.every((d) => !String(d.label || '').trim());
+
       const target = resolveMicPreflightTarget({
-        selectedMicId,
+        selectedMicId: trimmedSelectedId,
         selectedMicLabel,
+        isSystemDefault: Boolean(isSystemDefault),
         browserAudioInputs,
       });
-      const constraints = target.constraints;
-      deviceMatch = target.match;
+      let currentMatch = target.match;
+      let currentMatchedDeviceId = target.matchedDeviceId || null;
 
       let stream;
       try {
-        stream = await getUserMedia(constraints);
+        stream = await getUserMedia(target.constraints);
       } catch (err) {
         if (currentRunId !== runId) {
           return { started: false, reason: 'cancelled' };
         }
+        const feedback = formatMicPreflightFeedback({ state: MIC_PREFLIGHT_STATES.ERROR, error: err });
         emit({
           state: MIC_PREFLIGHT_STATES.ERROR,
+          active: false,
           level: 0,
-          message: formatMicPreflightError(err),
+          meterRatio: 0,
+          message: feedback.message,
+          detailMessage: feedback.detailMessage,
           error: err,
         });
         return { started: false, reason: 'error', error: err };
@@ -478,6 +768,82 @@
         return { started: false, reason: 'cancelled' };
       }
 
+      // Post-permission re-enumeration for blank pre-permission labels on specific mics.
+      const isSpecificDevice = !isSystemDefault && !isSyntheticBrowserDeviceId(trimmedSelectedId);
+      if (isSpecificDevice && currentMatch === MIC_PREFLIGHT_MATCH.FALLBACK && hadBlankLabels && typeof enumerateDevices === 'function') {
+        let postInputs = [];
+        try {
+          const enumerated = await enumerateDevices();
+          if (Array.isArray(enumerated)) {
+            postInputs = enumerated;
+          }
+        } catch (_err) {
+          postInputs = [];
+        }
+
+        if (currentRunId !== runId) {
+          stopStreamTracks(stream);
+          return { started: false, reason: 'cancelled' };
+        }
+
+        const retryTarget = resolveMicPreflightTarget({
+          selectedMicId: trimmedSelectedId,
+          selectedMicLabel,
+          isSystemDefault: false,
+          browserAudioInputs: postInputs,
+        });
+
+        if (retryTarget.match === MIC_PREFLIGHT_MATCH.DEVICE || retryTarget.match === MIC_PREFLIGHT_MATCH.LABEL) {
+          const initialTrack = getStreamAudioTrack(stream);
+          const alreadyMatches = initialTrack
+            && doesTrackMatchSelection(initialTrack, selectedMicLabel, retryTarget.matchedDeviceId);
+          if (alreadyMatches) {
+            currentMatch = retryTarget.match;
+            currentMatchedDeviceId = retryTarget.matchedDeviceId || null;
+          } else {
+            stopStreamTracks(stream);
+            try {
+              stream = await getUserMedia(retryTarget.constraints);
+            } catch (err) {
+              if (currentRunId !== runId) {
+                return { started: false, reason: 'cancelled' };
+              }
+              const feedback = formatMicPreflightFeedback({ state: MIC_PREFLIGHT_STATES.ERROR, error: err });
+              emit({
+                state: MIC_PREFLIGHT_STATES.ERROR,
+                active: false,
+                level: 0,
+                meterRatio: 0,
+                message: feedback.message,
+                detailMessage: feedback.detailMessage,
+                error: err,
+              });
+              return { started: false, reason: 'error', error: err };
+            }
+            if (currentRunId !== runId) {
+              stopStreamTracks(stream);
+              return { started: false, reason: 'cancelled' };
+            }
+            currentMatch = retryTarget.match;
+            currentMatchedDeviceId = retryTarget.matchedDeviceId || null;
+          }
+          browserAudioInputs = postInputs;
+        }
+      }
+
+      // Verify opened track against the selected non-default device.
+      const openedTrack = getStreamAudioTrack(stream);
+      if (isSpecificDevice && (currentMatch === MIC_PREFLIGHT_MATCH.DEVICE || currentMatch === MIC_PREFLIGHT_MATCH.LABEL)) {
+        if (openedTrack && !doesTrackMatchSelection(openedTrack, selectedMicLabel, currentMatchedDeviceId)) {
+          currentMatch = MIC_PREFLIGHT_MATCH.FALLBACK;
+        }
+      }
+
+      const fallbackDisplaySource = currentMatch === MIC_PREFLIGHT_MATCH.FALLBACK
+        ? (browserAudioInputs.find((d) => d && d.deviceId === 'default' && d.label)?.label || 'Default mic')
+        : (selectedMicLabel || 'Default mic');
+      testedDeviceName = cleanMicDisplayName(openedTrack?.label, fallbackDisplaySource);
+      deviceMatch = currentMatch;
       activeStream = stream;
 
       try {
@@ -494,10 +860,14 @@
           return { started: false, reason: 'cancelled' };
         }
         await teardownResources();
+        const feedback = formatMicPreflightFeedback({ state: MIC_PREFLIGHT_STATES.ERROR, error: err });
         emit({
           state: MIC_PREFLIGHT_STATES.ERROR,
+          active: false,
           level: 0,
-          message: formatMicPreflightError(err),
+          meterRatio: 0,
+          message: feedback.message,
+          detailMessage: feedback.detailMessage,
           error: err,
         });
         return { started: false, reason: 'error', error: err };
@@ -509,12 +879,21 @@
       }
 
       startedAt = now();
+      const listeningFeedback = formatMicPreflightFeedback({
+        state: MIC_PREFLIGHT_STATES.LISTENING,
+        active: true,
+        deviceMatch,
+        testedDeviceName,
+      });
       emit({
         state: MIC_PREFLIGHT_STATES.LISTENING,
+        active: true,
         level: 0,
+        meterRatio: 0,
         peakLevel: 0,
         activeSampleCount: 0,
-        message: PREFLIGHT_MESSAGES.listening,
+        message: listeningFeedback.message,
+        detailMessage: listeningFeedback.detailMessage,
         error: null,
       });
 
@@ -543,5 +922,9 @@
     buildMicPreflightConstraints,
     resolveMicPreflightTarget,
     createMicPreflightController,
+    cleanMicDisplayName,
+    mapRmsToMeterRatio,
+    smoothMeterRatio,
+    formatMicPreflightFeedback,
   };
 }));

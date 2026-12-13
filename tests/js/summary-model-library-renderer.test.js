@@ -111,7 +111,7 @@ test('available library cards show plain fit badges and button hierarchy without
   assert.ok(texts.includes('Unavailable'));
   assert.equal(texts.includes('notConfigured'), false);
   assert.equal(texts.includes('unsupported'), false);
-  assert.deepEqual(elements.filter((el) => el.tag === 'h5').map((el) => el.textContent), ['Compact', 'High-Capability']);
+  assert.deepEqual(elements.filter((el) => String(el.className || '').includes('summary-library-tier-heading')).map((el) => el.textContent), ['Compact', 'High-Capability']);
   const downloadBtn = elements.find((el) => el.tag === 'button' && el.textContent === 'Download');
   const removeBtn = elements.find((el) => el.tag === 'button' && el.textContent === 'Remove model');
   assert.match(downloadBtn.className, /\bbtn-primary\b/);
@@ -402,7 +402,16 @@ test('device check survives a passive rerender and uses model-specific storage',
   const elements = [];
   const makeElement = (tag) => ({ tag, children: [], dataset: {}, textContent: '', appendChild(child) { this.children.push(child); }, replaceChildren() { this.children = []; }, setAttribute() {}, addEventListener(type, fn) { this[type] = fn; } });
   const container = makeElement('div');
-  const document = { createElement: (tag) => { const el = makeElement(tag); elements.push(el); return el; }, getElementById: (id) => id === 'summary-model-library' ? container : id === 'summary-check-device' ? container.children.find((el) => el.id === id) : null };
+  const findById = (node, id) => {
+    if (!node) return null;
+    if (node.id === id) return node;
+    for (const child of node.children || []) {
+      const hit = findById(child, id);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const document = { createElement: (tag) => { const el = makeElement(tag); elements.push(el); return el; }, getElementById: (id) => id === 'summary-model-library' ? container : findById(container, id) };
   let resolveCheck;
   let calls = 0;
   const model = { modelId: 'mac', modelName: 'Mac', peakFreeBytes: 20, fit: { memoryType: 'unified memory', totalMemoryBytes: 32, systemAvailableBytes: 12, reason: 'Device check explanation.' }, storageFit: { availableBytes: 30, requiredBytes: 20, blocked: false } };
@@ -1648,4 +1657,87 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
     assert.doesNotMatch(confirms[0], /Runtime download:/);
     assert.deepEqual(setupCalls, [{ modelId: 'gemma-4-e4b' }]);
   }
+});
+
+test('compact library groups Installed (default first), In progress, Needs attention, Available, and collapsed memory-restricted disclosure without Download button', () => {
+  const elements = [];
+  const makeElement = (tag = 'div') => ({
+    tag,
+    className: '',
+    children: [],
+    dataset: {},
+    hidden: false,
+    disabled: false,
+    open: false,
+    textContent: '',
+    appendChild(child) { this.children.push(child); return child; },
+    replaceChildren(...items) { this.children = [...items]; },
+    setAttribute() {},
+    addEventListener(type, fn) { this[type] = fn; },
+  });
+  const container = makeElement('div');
+  const document = {
+    createElement: (tag) => { const el = makeElement(tag); elements.push(el); return el; },
+    getElementById: (id) => (id === 'summary-model-library' ? container : null),
+  };
+  const ctx = vm.createContext({
+    document,
+    aiAddonDownloadState: { summary: { active: true, terminal: false, cancelling: false, modelId: 'm-prog', percent: 30, message: 'Downloading' } },
+    chatState: { modelState: { status: 'loaded', modelId: 'm-inst-other' } },
+    formatBytes: (n) => `${n} GB`,
+    usableSummaryModels: (lib) => (lib?.models || []).filter((m) => m.installed && m.setupComplete && m.status === 'ready'),
+  });
+  vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
+
+  const library = {
+    defaultModelId: 'm-inst-default',
+    models: [
+      { modelId: 'm-inst-other', modelName: 'Other Installed', tier: 'compact', installed: true, setupComplete: true, status: 'ready', installedBytes: 4, fit: { status: 'fits' } },
+      { modelId: 'm-inst-default', modelName: 'Default Model', tier: 'balanced', installed: true, setupComplete: true, status: 'ready', installedBytes: 5, fit: { status: 'fits' } },
+      { modelId: 'm-prog', modelName: 'Downloading Model', tier: 'balanced', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 6, fit: { status: 'fits' } },
+      { modelId: 'm-err', modelName: 'Errored Model', tier: 'balanced', installed: false, setupComplete: false, status: 'error', error: 'Checksum mismatch.', downloadBytes: 7, fit: { status: 'fits' } },
+      { modelId: 'm-avail', modelName: 'Available Model', tier: 'compact', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 3, fit: { status: 'fits' } },
+      { modelId: 'm-big', modelName: 'Huge Model', tier: 'high-capability', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 15, fit: { status: 'needs_more_memory', blocked: true, memoryType: 'unified memory', workingMemoryBytes: 24, totalMemoryBytes: 16 } },
+    ],
+  };
+
+  ctx.renderSummaryModelLibrary(library);
+
+  const sectionOrder = container.children
+    .filter((child) => child.dataset?.section)
+    .map((child) => child.dataset.section);
+  assert.deepEqual(sectionOrder, ['installed', 'in-progress', 'needs-attention', 'available', 'restricted']);
+
+  // Saved default is first in Installed even though it appeared second in catalog.
+  const installedSection = container.children.find((child) => child.dataset?.section === 'installed');
+  const installedIds = installedSection.children.filter((c) => c.dataset?.modelId).map((c) => c.dataset.modelId);
+  assert.deepEqual(installedIds, ['m-inst-default', 'm-inst-other']);
+
+  // Redundant Ready badge is suppressed when Default or In memory is shown.
+  const stateBadges = elements.filter((el) => String(el.className || '').includes('summary-library-state-badge'));
+  const defaultReady = stateBadges.find((b) => b.textContent === 'Ready');
+  assert.equal(defaultReady.hidden, true);
+
+  // Memory-restricted disclosure starts collapsed, uses real platform data, and omits Download button.
+  const restrictedDetails = container.children.find((child) => child.dataset?.section === 'restricted');
+  assert.equal(restrictedDetails.tag, 'details');
+  assert.equal(restrictedDetails.open, false);
+  const restrictedList = restrictedDetails.children.find((c) => c.className === 'summary-library-restricted-list');
+  const restrictedCard = restrictedList.children[0];
+  assert.equal(restrictedCard.dataset.modelId, 'm-big');
+  const restrictedStorage = restrictedCard.children.find((c) => String(c.className || '').includes('summary-library-model-storage'));
+  assert.match(restrictedStorage.textContent, /Requires 24 GB unified memory · This Mac has 16 GB/);
+  const restrictedActions = restrictedCard.children.find((c) => c.className === 'ai-addon-actions');
+  assert.equal(restrictedActions, undefined);
+
+  // Disclosure open state survives passive refresh.
+  restrictedDetails.open = true;
+  restrictedDetails.toggle();
+  ctx.renderSummaryModelLibrary(library);
+  const refreshedRestricted = container.children.find((child) => child.dataset?.section === 'restricted');
+  assert.equal(refreshedRestricted.open, true);
+
+  // CSS hides [hidden] legacy footprint cleanly.
+  const css = fs.readFileSync(path.join(__dirname, '../../src/renderer/styles.css'), 'utf8');
+  assert.match(css, /\.ai-addon-card\s+\.ai-addon-footprint\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
 });

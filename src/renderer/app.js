@@ -82,6 +82,8 @@ const {
   hasUnnamedSpeakers,
   normalizeSpeakerName,
   diffSpeakerNames,
+  getDefaultHistorySpeakersExpanded,
+  summarizeSpeakerChips,
 } = window.speakerLabelHelpers;
 const {
   buildHighlightSegmentsFromParts,
@@ -175,6 +177,8 @@ const {
   MIC_PREFLIGHT_STATES,
   isMicPreflightAvailable,
   createMicPreflightController,
+  mapRmsToMeterRatio,
+  smoothMeterRatio,
 } = window.micPreflightHelpers || {};
 const {
   DEFAULT_SETTINGS_PREFERENCES,
@@ -193,7 +197,9 @@ const {
   buildAssistantNoticeView,
   buildModelMemoryPillView,
   buildStarterPrompts,
+  canSendChatInput,
   filterChatThreads,
+  formatAssistantAnswerCopyText,
   formatAssistantTurnMeta,
   formatChatScopeLabel,
   formatScopeMeetingDate,
@@ -504,7 +510,16 @@ function updateSummaryActionState() {
   });
 }
 
-function populateSelect(select, placeholder, devices) {
+let lastDefaultInputId = null;
+
+function normalizeDefaultInputId(rawId) {
+  if (rawId === null || rawId === undefined || rawId === '' || rawId === -1 || rawId === '-1') {
+    return null;
+  }
+  return String(rawId);
+}
+
+function populateSelect(select, placeholder, devices, { defaultId = null } = {}) {
   clearElement(select);
 
   const defaultOption = document.createElement('option');
@@ -512,6 +527,7 @@ function populateSelect(select, placeholder, devices) {
   defaultOption.textContent = placeholder;
   select.appendChild(defaultOption);
 
+  const normalizedDefault = normalizeDefaultInputId(defaultId);
   devices.forEach((device) => {
     const option = document.createElement('option');
     option.value = device.id;
@@ -520,6 +536,10 @@ function populateSelect(select, placeholder, devices) {
     option.textContent = device.sample_rate
       ? `${device.name} (${device.sample_rate} Hz)`
       : device.name;
+    if (option.dataset) {
+      option.dataset.deviceName = String(device.name || '');
+      option.dataset.isDefault = String(normalizedDefault !== null && String(device.id) === normalizedDefault);
+    }
     select.appendChild(option);
   });
 }
@@ -992,8 +1012,16 @@ function renderActivityList() {
     const importLink = document.createElement('button');
     importLink.type = 'button';
     importLink.className = 'btn btn-small';
-    importLink.textContent = 'Import audio in History';
-    importLink.addEventListener('click', () => { activateTab('history'); document.getElementById('import-audio-button').focus(); });
+    importLink.textContent = 'Import audio';
+    importLink.title = 'Import audio… (MP3, WAV, Opus)';
+    importLink.addEventListener('click', () => {
+      if (typeof triggerAudioImportFromUi === 'function') {
+        triggerAudioImportFromUi(importLink, { openHistory: true });
+      } else {
+        activateTab('history');
+        document.getElementById('import-audio-button')?.click();
+      }
+    });
     activityListEl.appendChild(importLink);
     updateResumePendingBanner();
     refreshIdleStatusPill();
@@ -1711,6 +1739,7 @@ function playSpeakerSample(button, player, sample, updateButton) {
 }
 
 function buildSpeakerRow(prefix, sample, names, player, signal) {
+  const isHistoryCompact = prefix === 'history-speaker';
   const row = document.createElement('div');
   row.className = 'speaker-row';
   const label = document.createElement('label');
@@ -1725,17 +1754,22 @@ function buildSpeakerRow(prefix, sample, names, player, signal) {
   field.placeholder = 'Add a name';
   field.value = names[sample.speaker] || '';
   row.append(label, field);
+  let previewButton = null;
   if (player?.getAttribute('src') && !player.error && sample.startSec !== null) {
-    const control = document.createElement('div');
-    control.className = 'speaker-preview-control';
     const preview = document.createElement('button');
     preview.type = 'button';
     preview.className = 'btn btn-small speaker-preview';
+    previewButton = preview;
     const timestamp = formatJumpTimestamp(sample.startSec);
     const update = (playing) => {
       preview.setAttribute('aria-pressed', String(playing));
-      preview.setAttribute('aria-label', `Play voice sample for ${sample.speaker} at ${timestamp}`);
-      preview.textContent = `${playing ? '❚❚' : '▶'} ${timestamp}`;
+      if (isHistoryCompact) {
+        preview.setAttribute('aria-label', `Play sample for ${sample.speaker} at ${timestamp}`);
+        preview.textContent = `${playing ? '❚❚' : '▷'} ${timestamp}`;
+      } else {
+        preview.setAttribute('aria-label', `Play voice sample for ${sample.speaker} at ${timestamp}`);
+        preview.textContent = `${playing ? '❚❚' : '▶'} ${timestamp}`;
+      }
     };
     update(false);
     preview.addEventListener('click', () => playSpeakerSample(preview, player, sample, update));
@@ -1743,12 +1777,18 @@ function buildSpeakerRow(prefix, sample, names, player, signal) {
       preview.disabled = true;
       preview.title = 'Recording audio is unavailable';
     }, { once: true, signal });
-    const previewLabel = document.createElement('span');
-    previewLabel.className = 'speaker-preview-label';
-    previewLabel.setAttribute('aria-hidden', 'true');
-    previewLabel.textContent = 'Sample';
-    control.append(preview, previewLabel);
-    row.appendChild(control);
+    if (isHistoryCompact) {
+      row.appendChild(preview);
+    } else {
+      const control = document.createElement('div');
+      control.className = 'speaker-preview-control';
+      const previewLabel = document.createElement('span');
+      previewLabel.className = 'speaker-preview-label';
+      previewLabel.setAttribute('aria-hidden', 'true');
+      previewLabel.textContent = 'Sample';
+      control.append(preview, previewLabel);
+      row.appendChild(control);
+    }
   }
   if (sample.excerpt) {
     const excerpt = document.createElement('p');
@@ -1757,6 +1797,9 @@ function buildSpeakerRow(prefix, sample, names, player, signal) {
     excerpt.textContent = `“${sample.excerpt}”`;
     excerpt.title = sample.excerpt;
     field.setAttribute('aria-describedby', excerpt.id);
+    if (previewButton && isHistoryCompact) {
+      previewButton.setAttribute('aria-describedby', excerpt.id);
+    }
     row.appendChild(excerpt);
   }
   return { row, field };
@@ -1768,31 +1811,109 @@ function setHistorySpeakerLabel(button, speaker, names) {
   button.setAttribute('aria-label', `Edit name for ${name}`);
 }
 
-function setHistorySpeakersExpanded(expanded) {
+function setHistorySpeakersExpanded(expanded, options = {}) {
   const toggle = document.getElementById('history-speaker-toggle');
   const chips = document.getElementById('history-speaker-chips');
+  const unnamedEl = document.getElementById('history-speaker-unnamed');
   if (!historySpeakers || !toggle || !chips) return;
-  historySpeakers.expanded = expanded;
-  document.getElementById('history-speaker-rows').hidden = !expanded;
-  toggle.setAttribute('aria-expanded', String(expanded));
-  toggle.textContent = expanded ? 'Hide names' : 'Edit names';
-  chips.hidden = expanded;
+  const nextExpanded = Boolean(expanded);
+  historySpeakers.expanded = nextExpanded;
+  if (options.userInitiated && historySpeakers.meeting?.id != null) {
+    renderHistorySpeakers._lastChoice = {
+      meetingId: String(historySpeakers.meeting.id),
+      expanded: nextExpanded,
+    };
+  }
+  const rowsEl = document.getElementById('history-speaker-rows');
+  if (rowsEl) rowsEl.hidden = !nextExpanded;
+  toggle.setAttribute('aria-expanded', String(nextExpanded));
+  const toggleLabel = typeof toggle.querySelector === 'function'
+    ? toggle.querySelector('.history-speaker-toggle-label')
+    : null;
+  if (toggleLabel) {
+    toggleLabel.textContent = nextExpanded ? 'Hide names' : 'Edit names';
+  } else {
+    toggle.textContent = nextExpanded ? 'Hide names' : 'Edit names';
+  }
+
+  const isNarrow = typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(max-width: 900px)').matches;
+  const maxVisibleNamed = isNarrow ? 2 : 3;
+  const summarize = typeof summarizeSpeakerChips === 'function'
+    ? summarizeSpeakerChips
+    : (samples, names, opts) => {
+      const limit = opts?.maxVisibleNamed ?? 3;
+      const named = [];
+      let unnamedCount = 0;
+      for (const s of samples || []) {
+        const clean = normalizeSpeakerName(names?.[s.speaker]);
+        if (clean) named.push({ speaker: s.speaker, name: clean });
+        else unnamedCount += 1;
+      }
+      return {
+        visibleNamed: named.slice(0, limit),
+        overflowNamedCount: Math.max(0, named.length - limit),
+        unnamedCount,
+      };
+    };
+  const summary = summarize(historySpeakers.samples, historySpeakers.names, { maxVisibleNamed });
+
+  if (unnamedEl) {
+    if (summary.unnamedCount > 0) {
+      unnamedEl.textContent = `${summary.unnamedCount} unnamed`;
+      unnamedEl.hidden = false;
+    } else {
+      unnamedEl.textContent = '';
+      unnamedEl.hidden = true;
+    }
+  }
+
+  chips.hidden = nextExpanded;
   chips.replaceChildren();
-  if (expanded) return;
-  for (const { speaker } of historySpeakers.samples) {
+  if (nextExpanded) return;
+
+  for (const { speaker } of summary.visibleNamed) {
     const chip = document.createElement('button');
-    chip.className = 'history-transcript-speaker';
+    chip.className = 'history-transcript-speaker history-speaker-chip';
     chip.type = 'button';
     setHistorySpeakerLabel(chip, speaker, historySpeakers.names);
+    chip.title = historySpeakers.names[speaker] || speaker;
     chip.addEventListener('click', () => focusHistorySpeaker(speaker));
     chips.appendChild(chip);
+  }
+  if (summary.overflowNamedCount > 0) {
+    const more = document.createElement('span');
+    more.className = 'history-speaker-overflow';
+    more.textContent = `+${summary.overflowNamedCount}`;
+    chips.appendChild(more);
   }
 }
 
 function focusHistorySpeaker(speaker) {
   if (!historySpeakers) return;
-  setHistorySpeakersExpanded(true);
-  historySpeakers.fields.get(speaker)?.focus();
+  setHistorySpeakersExpanded(true, { userInitiated: true });
+  const field = historySpeakers.fields.get(speaker);
+  if (!field) return;
+  const rows = document.getElementById('history-speaker-rows');
+  const row = typeof field.closest === 'function' ? field.closest('.speaker-row') : null;
+  if (rows && row && typeof rows.scrollTop === 'number' && typeof row.offsetTop === 'number') {
+    const rowTop = row.offsetTop - rows.offsetTop;
+    const rowBottom = rowTop + (row.offsetHeight || 0);
+    if (rowTop < rows.scrollTop) {
+      rows.scrollTop = rowTop;
+    } else if (rowBottom > rows.scrollTop + rows.clientHeight) {
+      rows.scrollTop = Math.max(0, rowBottom - rows.clientHeight);
+    }
+  }
+  try {
+    field.focus({ preventScroll: true });
+  } catch (_err) {
+    field.focus();
+  }
+  if (typeof field.select === 'function' && field.value) {
+    field.select();
+  }
 }
 
 function clearHistorySpeakers() {
@@ -1815,6 +1936,7 @@ function renderHistorySpeakers(meeting, segments) {
   const state = {
     meeting,
     samples,
+    hasSaveError: false,
     async flushPendingSaves() {
       while (pendingSaves.size) await Promise.all(pendingSaves);
     },
@@ -1826,30 +1948,50 @@ function renderHistorySpeakers(meeting, segments) {
   };
   historySpeakers = state;
   status.textContent = '';
+  status.classList?.remove('is-error');
   rows.replaceChildren();
   document.getElementById('history-speaker-heading').textContent = `Speakers (${samples.length})`;
-  document.getElementById('history-speaker-toggle').onclick = () => setHistorySpeakersExpanded(!state.expanded);
-  const collapseIfNamed = (nextFocus) => {
-    if (historySpeakers === state && state.expanded && !rows.contains(nextFocus)
+  document.getElementById('history-speaker-toggle').onclick = () => (
+    setHistorySpeakersExpanded(!state.expanded, { userInitiated: true })
+  );
+  const collapseIfNamed = (nextFocus, activePending = null) => {
+    const remainingPending = activePending && pendingSaves.has(activePending)
+      ? pendingSaves.size - 1
+      : pendingSaves.size;
+    if (historySpeakers === state && state.expanded && remainingPending === 0 && !state.hasSaveError
+        && !(typeof stopSpeakerPreview === 'function') && !rows.contains(nextFocus)
         && !hasUnnamedSpeakers({ ai: { diarization: { speakerNames: state.names } } }, samples)) {
-      setHistorySpeakersExpanded(false);
+      setHistorySpeakersExpanded(false, { userInitiated: true });
     }
   };
   rows.addEventListener('focusout', (event) => collapseIfNamed(event.relatedTarget), { signal: state.controller.signal });
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    const mq = window.matchMedia('(max-width: 900px)');
+    const onBreakpoint = () => {
+      if (historySpeakers === state && !state.expanded) {
+        setHistorySpeakersExpanded(false);
+      }
+    };
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onBreakpoint, { signal: state.controller.signal });
+    }
+  }
   for (const sample of samples) {
     const { speaker } = sample;
     const { row, field } = buildSpeakerRow('history-speaker', sample, state.names, player, state.controller.signal);
     state.fields.set(speaker, field);
     rows.appendChild(row);
     state.requestedNames.set(speaker, state.names[speaker] || '');
-    const save = async (nextFocus = document.activeElement) => {
+    const save = async (nextFocus = document.activeElement, selfPromiseRef = null) => {
       const name = normalizeSpeakerName(field.value);
       if (name === state.requestedNames.get(speaker)) {
-        collapseIfNamed(nextFocus);
+        collapseIfNamed(nextFocus, selfPromiseRef?.current || null);
         return;
       }
       state.requestedNames.set(speaker, name);
+      state.hasSaveError = false;
       field.value = name;
+      status.classList?.remove('is-error');
       status.textContent = 'Saving speaker name…';
       try {
         const updated = await window.electronAPI.updateMeeting(meeting.id, {
@@ -1863,20 +2005,27 @@ function renderHistorySpeakers(meeting, segments) {
         if (state.requestedNames.get(speaker) === name) {
           if (field.value === name) field.value = state.names[speaker] || '';
           state.requestedNames.set(speaker, state.names[speaker] || '');
+          status.classList?.remove('is-error');
           status.textContent = 'Speaker name saved.';
         }
         updateHistorySpeakerLabels(state, updated);
-        collapseIfNamed(document.activeElement);
+        collapseIfNamed(document.activeElement, selfPromiseRef?.current || null);
         if (meetingSearchQueryNormalized) void runHistorySearch(meetingSearchQuery);
       } catch (error) {
         if (historySpeakers !== state || state.requestedNames.get(speaker) !== name) return;
         state.requestedNames.set(speaker, state.names[speaker] || '');
+        state.hasSaveError = true;
+        status.classList?.add('is-error');
         status.textContent = 'Could not save the name. Press Enter to try again or Escape to restore it.';
         console.warn('Speaker name update failed:', error.message);
       }
     };
     const trackSave = (nextFocus) => {
-      const pending = save(nextFocus).finally(() => pendingSaves.delete(pending));
+      const ref = { current: null };
+      const pending = save(nextFocus, ref).finally(() => {
+        pendingSaves.delete(pending);
+      });
+      ref.current = pending;
       pendingSaves.add(pending);
     };
     field.addEventListener('blur', (event) => trackSave(event.relatedTarget));
@@ -1890,12 +2039,25 @@ function renderHistorySpeakers(meeting, segments) {
         event.stopPropagation();
         field.value = state.names[speaker] || '';
         state.requestedNames.set(speaker, field.value);
+        state.hasSaveError = false;
+        status.classList?.remove('is-error');
         status.textContent = '';
       }
     });
   }
   bar.hidden = false;
-  setHistorySpeakersExpanded(hasUnnamedSpeakers(meeting, samples));
+  const savedChoice = renderHistorySpeakers._lastChoice;
+  const meetingKey = meeting?.id != null ? String(meeting.id) : null;
+  let initialExpanded;
+  if (savedChoice && meetingKey && savedChoice.meetingId === meetingKey) {
+    initialExpanded = savedChoice.expanded;
+  } else {
+    renderHistorySpeakers._lastChoice = null;
+    initialExpanded = typeof getDefaultHistorySpeakersExpanded === 'function'
+      ? getDefaultHistorySpeakersExpanded(meeting, samples)
+      : (samples.length <= 2 && hasUnnamedSpeakers(meeting, samples));
+  }
+  setHistorySpeakersExpanded(initialExpanded);
 }
 
 function updateHistorySpeakerLabels(state, meeting) {
@@ -1903,7 +2065,7 @@ function updateHistorySpeakerLabels(state, meeting) {
     setHistorySpeakerLabel(badge, badge.dataset.speakerKey, state.names);
   }
   updateSummaryTagMismatchBanner(meeting);
-  if (!state.expanded) setHistorySpeakersExpanded(false);
+  setHistorySpeakersExpanded(state.expanded);
 }
 
 function renderHistoryTranscriptMarkdown(transcriptEl, markdown, segments = parseTranscriptMarkdownSegments(markdown)) {
@@ -2999,8 +3161,11 @@ async function loadAudioDevices() {
       }
     }
 
-    // Populate microphone dropdown
-    populateSelect(micSelect, 'Select microphone...', devices.inputs);
+    // Cache the current default input ID (string-normalized, preserving "0" and opaque Linux IDs).
+    lastDefaultInputId = normalizeDefaultInputId(devices.defaults?.default_input);
+
+    // Populate microphone dropdown with raw device name & default identity on each option
+    populateSelect(micSelect, 'Select microphone...', devices.inputs, { defaultId: lastDefaultInputId });
     populateSelect(
       desktopSelect,
       'Select desktop audio...',
@@ -3012,6 +3177,9 @@ async function loadAudioDevices() {
     // Restore a persisted choice when present; otherwise initialize from the
     // host default only if that exact device is available in this refresh.
     applySavedSettings(devices, hostFamily);
+    if (typeof updateMicPreflightControlsVisibility === 'function') {
+      updateMicPreflightControlsVisibility();
+    }
   } catch (error) {
     console.error('Failed to load devices:', error);
     addLog(`Error: ${error.message}`, 'error');
@@ -3364,10 +3532,33 @@ function renderMeetingList() {
       : fallbackFilterMeetingsByTitle(meetings, query, { tag: activeHistoryTagFilter }));
 
   if (filtered.length === 0) {
-    setPlaceholder(
-      meetingList,
-      meetings.length === 0 ? 'No recordings yet. Record audio or import a file.' : 'No matching recordings',
-    );
+    if (meetings.length === 0) {
+      clearElement(meetingList);
+      const wrap = document.createElement('div');
+      wrap.className = 'history-empty-state';
+      const msg = document.createElement('p');
+      msg.className = 'placeholder';
+      msg.textContent = 'No recordings yet. Record audio or import a file.';
+      const importBtn = document.createElement('button');
+      importBtn.type = 'button';
+      importBtn.className = 'btn btn-small btn-secondary';
+      importBtn.textContent = 'Import audio';
+      importBtn.title = 'Import audio… (MP3, WAV, Opus)';
+      importBtn.addEventListener('click', () => {
+        if (typeof triggerAudioImportFromUi === 'function') {
+          triggerAudioImportFromUi(importBtn);
+        } else {
+          document.getElementById('import-audio-button')?.click();
+        }
+      });
+      const hint = document.createElement('p');
+      hint.className = 'history-empty-formats';
+      hint.textContent = 'MP3, WAV, Opus';
+      wrap.append(msg, importBtn, hint);
+      meetingList.appendChild(wrap);
+    } else {
+      setPlaceholder(meetingList, 'No matching recordings');
+    }
     updateSelectionToolbar();
     restoreInlineTitleEditorFocus();
     return;
@@ -3837,6 +4028,9 @@ function setupEventListeners() {
   setupEventListeners._bound = true;
 
   refreshBtn.addEventListener('click', () => {
+    if (typeof stopMicPreflight === 'function') {
+      void stopMicPreflight();
+    }
     refreshBtn.classList.add('spinning');
     setTimeout(() => refreshBtn.classList.remove('spinning'), 600);
     loadAudioDevices();
@@ -4077,6 +4271,9 @@ function setupEventListeners() {
     saveSettings({ micId: micSelect.value });
     if (typeof stopMicPreflight === 'function') {
       void stopMicPreflight();
+    }
+    if (typeof updateMicPreflightControlsVisibility === 'function') {
+      updateMicPreflightControlsVisibility();
     }
   });
 
@@ -4391,6 +4588,14 @@ function applySourceMuteButtonView(button, trackEl, canvasEl, view) {
     button.title = view.title;
     if (button.classList && typeof button.classList.toggle === 'function') {
       button.classList.toggle('is-muted', view.pressed);
+      button.classList.toggle('is-pending', Boolean(view.pending));
+      button.classList.toggle('is-unavailable', view.tone === 'unavailable');
+    }
+    const actionLabel = typeof button.querySelector === 'function'
+      ? button.querySelector('.track-mute-action')
+      : null;
+    if (actionLabel && typeof view.label === 'string') {
+      actionLabel.textContent = view.label;
     }
     const unmutedIcon = typeof button.querySelector === 'function'
       ? button.querySelector('.icon-unmuted')
@@ -4434,12 +4639,14 @@ function syncSourceMuteControlsUI() {
     muted: activeRecordingMutedSources.mic,
     available: micAvailable,
     disabled: !canToggle || muteToggleInFlight.mic,
+    pending: Boolean(canToggle && muteToggleInFlight.mic),
   });
   const desktopView = getSourceMuteButtonView({
     source: 'desktop',
     muted: activeRecordingMutedSources.desktop,
     available: desktopAvailable,
     disabled: !canToggle || muteToggleInFlight.desktop,
+    pending: Boolean(canToggle && muteToggleInFlight.desktop),
   });
 
   applySourceMuteButtonView(micMuteBtn, micVisualizerTrackEl, micWaveformCanvas, micView);
@@ -7949,6 +8156,14 @@ function updateSummaryModelLibraryProgressInPlace(library) {
     return;
   }
   const progress = aiAddonDownloadState.summary;
+  if (progress?.active && progress.modelId) {
+    const targetCard = cards.find((c) => c.dataset?.modelId === progress.modelId);
+    const sec = targetCard?.dataset?.librarySection;
+    if (!targetCard || (sec && sec !== 'installed' && sec !== 'in-progress')) {
+      renderSummaryModelLibrary(library);
+      return;
+    }
+  }
   for (const card of cards) {
     const modelId = card.dataset?.modelId;
     const model = (library.models || []).find((item) => item.modelId === modelId);
@@ -7956,11 +8171,15 @@ function updateSummaryModelLibraryProgressInPlace(library) {
     const installed = summaryModelHasFiles(model);
     const removalIncomplete = Boolean(model.removalPending || /removal is incomplete/i.test(model.error || ''));
     const activeModel = Boolean(progress.active && progress.modelId === model.modelId);
+    const isDefault = model.modelId === library.defaultModelId;
+    const isLoadedInMemory = chatState.modelState.modelId === model.modelId && chatState.modelState.status === 'loaded';
     const stateBadgeInfo = typeof formatSummaryModelStateBadge === 'function'
       ? formatSummaryModelStateBadge(model, { activeModel, progress, removalIncomplete, installed })
       : { text: activeModel ? (progress.cancelling ? 'Cancelling…' : (progress.message || 'Preparing setup…')) : removalIncomplete ? 'Removal incomplete' : model.status === 'ready' ? 'Ready' : model.status === 'error' ? 'Needs attention' : 'Available', tone: '' };
     const stateBadge = card.querySelector('.summary-library-state-badge');
     if (stateBadge) {
+      const suppressReady = !activeModel && installed && !removalIncomplete && stateBadgeInfo.text === 'Ready' && (isDefault || isLoadedInMemory);
+      stateBadge.hidden = suppressReady;
       stateBadge.textContent = stateBadgeInfo.text;
       stateBadge.className = `summary-library-badge summary-library-state-badge${stateBadgeInfo.tone ? ` is-${stateBadgeInfo.tone}` : ''}`;
     }
@@ -8128,6 +8347,13 @@ function confirmUnloadSummaryModel({ loadedModelName, targetModelName }) {
 function renderSummaryModelLibrary(library) {
   const container = document.getElementById('summary-model-library');
   if (!container) return;
+  if (!renderSummaryModelLibrary._disclosureState) {
+    renderSummaryModelLibrary._disclosureState = {
+      restrictedOpen: false,
+      openDetailsIds: new Set(),
+    };
+  }
+  const disclosureState = renderSummaryModelLibrary._disclosureState;
   container.replaceChildren();
   const legacySetupBtn = document.getElementById('setup-summary-btn');
   const legacyActionsRow = legacySetupBtn?.parentElement || null;
@@ -8147,10 +8373,12 @@ function renderSummaryModelLibrary(library) {
   const modelsWithFiles = (library.models || []).filter(summaryModelHasFiles);
   const releaseModelId = modelsWithFiles.some((model) => model.modelId === chatState.modelState.modelId)
     ? chatState.modelState.modelId : library.defaultModelId;
+  const toolbar = document.createElement('div');
+  toolbar.className = 'summary-library-toolbar';
   const total = document.createElement('p');
   total.className = 'summary-library-storage-bar';
   total.textContent = `${formatBytes(library.installedBytes || 0)} used by models · ${formatBytes(library.sharedRuntimeBytes || 0)} shared runtime · ${library.availableBytes == null ? 'Free space unknown' : `${formatBytes(library.availableBytes)} free`}`;
-  container.appendChild(total);
+  toolbar.appendChild(total);
   const checkDevice = document.createElement('button');
   checkDevice.type = 'button';
   checkDevice.id = 'summary-check-device';
@@ -8182,7 +8410,29 @@ function renderSummaryModelLibrary(library) {
       currentButton.textContent = 'Check this device';
     }
   });
-  container.appendChild(checkDevice);
+  toolbar.appendChild(checkDevice);
+  container.appendChild(toolbar);
+
+  const createDisclosureChevron = () => {
+    if (typeof document.createElementNS !== 'function') return null;
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'summary-library-chevron');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.75');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    const pathEl = document.createElementNS(ns, 'path');
+    pathEl.setAttribute('d', 'M6 4l4 4-4 4');
+    svg.appendChild(pathEl);
+    return svg;
+  };
+  const formatCompactMemoryBytes = (bytes) => formatBytes(bytes).replace(/\.0(?=\s[A-Z]+$)/, '');
   const tierOrder = ['compact', 'balanced', 'high-capability'];
   const tierLabels = {
     compact: 'Compact',
@@ -8190,416 +8440,549 @@ function renderSummaryModelLibrary(library) {
     'high-capability': 'High-Capability',
   };
   const resolveModelTier = (model) => tierOrder.includes(model.tier) ? model.tier : null;
-  const renderModelCard = (model, installed) => {
-      const card = document.createElement('div');
-      const isDefault = model.modelId === library.defaultModelId;
-      const blockedOnlyByLoadedModel = isSummaryModelBlockedOnlyByLoadedModel(model);
-      const fitBlocked = model.fit?.blocked === true && !blockedOnlyByLoadedModel;
-      const isUnavailable = !installed && fitBlocked;
-      card.className = `summary-library-model${isDefault ? ' is-default' : ''}${isUnavailable ? ' is-unavailable' : ''}`;
-      if (card.dataset) card.dataset.modelId = model.modelId;
-      const header = document.createElement('div'); header.className = 'summary-library-model-header';
-      const name = document.createElement('strong'); name.className = 'summary-library-model-name';
-      name.textContent = model.modelName;
-      const removalIncomplete = Boolean(model.removalPending || /removal is incomplete/i.test(model.error || ''));
-      const progress = aiAddonDownloadState.summary;
-      const activeModel = Boolean(progress.active && progress.modelId === model.modelId);
-      const stateBadgeInfo = typeof formatSummaryModelStateBadge === 'function'
-        ? formatSummaryModelStateBadge(model, { activeModel, progress, removalIncomplete, installed })
-        : { text: activeModel ? (progress.cancelling ? 'Cancelling…' : (progress.message || 'Preparing setup…')) : removalIncomplete ? 'Removal incomplete' : model.status === 'ready' ? 'Ready' : model.status === 'error' ? 'Needs attention' : 'Available', tone: '' };
-      const badges = document.createElement('span'); badges.className = 'summary-library-badges';
-      const tier = resolveModelTier(model);
-      if (tier) {
-        const tierBadge = document.createElement('span');
-        tierBadge.className = `summary-library-badge summary-library-tier-badge is-tier-${tier}`;
-        tierBadge.textContent = tierLabels[tier];
-        badges.appendChild(tierBadge);
-      }
+  const progress = aiAddonDownloadState.summary;
+
+  const isHardwareMemoryRestricted = (model) => {
+    const blockedOnlyByLoadedModel = isSummaryModelBlockedOnlyByLoadedModel(model);
+    const fitBlocked = model.fit?.blocked === true && !blockedOnlyByLoadedModel;
+    return Boolean(fitBlocked && model.fit?.status === 'needs_more_memory');
+  };
+
+  const renderModelCard = (model, sectionKey, parentEl) => {
+    const installed = sectionKey === 'installed';
+    const isRestricted = sectionKey === 'restricted';
+    const isAvailableRow = sectionKey === 'available';
+    const card = document.createElement('div');
+    const isDefault = model.modelId === library.defaultModelId;
+    const isLoadedInMemory = chatState.modelState.modelId === model.modelId && chatState.modelState.status === 'loaded';
+    const blockedOnlyByLoadedModel = isSummaryModelBlockedOnlyByLoadedModel(model);
+    const fitBlocked = model.fit?.blocked === true && !blockedOnlyByLoadedModel;
+    const isUnavailable = !installed && fitBlocked;
+    card.className = `summary-library-model${isDefault ? ' is-default' : ''}${isUnavailable ? ' is-unavailable' : ''}${isAvailableRow ? ' is-available-row' : ''}${isRestricted ? ' is-restricted-row' : ''}`;
+    if (card.dataset) {
+      card.dataset.modelId = model.modelId;
+      card.dataset.librarySection = sectionKey;
+    }
+
+    const removalIncomplete = Boolean(model.removalPending || /removal is incomplete/i.test(model.error || ''));
+    const activeModel = Boolean(progress.active && progress.modelId === model.modelId);
+    const stateBadgeInfo = typeof formatSummaryModelStateBadge === 'function'
+      ? formatSummaryModelStateBadge(model, { activeModel, progress, removalIncomplete, installed })
+      : { text: activeModel ? (progress.cancelling ? 'Cancelling…' : (progress.message || 'Preparing setup…')) : removalIncomplete ? 'Removal incomplete' : model.status === 'ready' ? 'Ready' : model.status === 'error' ? 'Needs attention' : 'Available', tone: '' };
+
+    const mainWrap = isAvailableRow ? document.createElement('div') : card;
+    if (isAvailableRow) mainWrap.className = 'summary-library-row-main';
+
+    const header = document.createElement('div');
+    header.className = 'summary-library-model-header';
+    const name = document.createElement('strong');
+    name.className = 'summary-library-model-name';
+    name.textContent = model.modelName;
+    header.appendChild(name);
+
+    const tier = resolveModelTier(model);
+    if (tier) {
+      const tierEl = document.createElement('span');
+      tierEl.className = `summary-library-tier-heading is-tier-${tier}`;
+      tierEl.textContent = tierLabels[tier];
+      header.appendChild(tierEl);
+    }
+
+    const badges = document.createElement('span');
+    badges.className = 'summary-library-badges';
+    if (isDefault) {
+      const defaultBadge = document.createElement('span');
+      defaultBadge.className = 'summary-library-badge is-default';
+      defaultBadge.textContent = 'Default';
+      badges.appendChild(defaultBadge);
+    }
+    if (isLoadedInMemory) {
+      const loadedBadge = document.createElement('span');
+      loadedBadge.className = 'summary-library-badge is-ready';
+      loadedBadge.textContent = 'In memory';
+      badges.appendChild(loadedBadge);
+    }
+    if (model.retired) {
+      const legacyBadge = document.createElement('span');
+      legacyBadge.className = 'summary-library-badge';
+      legacyBadge.textContent = 'Legacy';
+      badges.appendChild(legacyBadge);
+    }
+    const suppressReady = !activeModel && installed && !removalIncomplete && stateBadgeInfo.text === 'Ready' && (isDefault || isLoadedInMemory);
+    if (!isRestricted) {
       const stateBadge = document.createElement('span');
       stateBadge.className = `summary-library-badge summary-library-state-badge${stateBadgeInfo.tone ? ` is-${stateBadgeInfo.tone}` : ''}`;
       stateBadge.textContent = stateBadgeInfo.text;
+      stateBadge.hidden = suppressReady;
       badges.appendChild(stateBadge);
-      if (isDefault) {
-        const defaultBadge = document.createElement('span');
-        defaultBadge.className = 'summary-library-badge is-default';
-        defaultBadge.textContent = 'Default';
-        badges.appendChild(defaultBadge);
-      }
-      if (model.retired) {
-        const legacyBadge = document.createElement('span');
-        legacyBadge.className = 'summary-library-badge';
-        legacyBadge.textContent = 'Legacy';
-        badges.appendChild(legacyBadge);
-      }
-      if (chatState.modelState.modelId === model.modelId && chatState.modelState.status === 'loaded') {
-        const loadedBadge = document.createElement('span');
-        loadedBadge.className = 'summary-library-badge is-ready';
-        loadedBadge.textContent = 'In memory';
-        badges.appendChild(loadedBadge);
-      }
-      header.appendChild(name);
+    }
+    if (badges.children.length > 0) {
       header.appendChild(badges);
-      card.appendChild(header);
+    }
+    mainWrap.appendChild(header);
 
-      const descParts = [model.description, formatSummaryModelCapabilities(model)].filter(Boolean);
+    const capabilitiesText = typeof formatSummaryModelCapabilities === 'function'
+      ? formatSummaryModelCapabilities(model)
+      : null;
+    const memorySpec = model.fit?.workingMemoryBytes != null
+      ? `${formatCompactMemoryBytes(model.fit.workingMemoryBytes)} ${model.fit.memoryType || 'memory'} recommended`
+      : null;
+
+    const storageP = document.createElement('p');
+    storageP.className = 'setting-description summary-library-model-storage';
+    if (isRestricted) {
+      const reqBytes = model.fit?.workingMemoryBytes ?? model.fit?.minimumRuntimeBytes;
+      const memType = model.fit?.memoryType || 'memory';
+      const reqText = reqBytes != null
+        ? `Requires ${formatCompactMemoryBytes(reqBytes)} ${memType}`
+        : (model.fit?.reason || 'Requires more memory');
+      const hostPrefix = memType === 'unified memory' ? 'This Mac has' : 'This device has';
+      const hostText = model.fit?.totalMemoryBytes != null
+        ? `${hostPrefix} ${formatCompactMemoryBytes(model.fit.totalMemoryBytes)}`
+        : null;
+      storageP.textContent = [
+        model.downloadBytes == null ? null : `${formatBytes(model.downloadBytes)} download`,
+        reqText,
+        hostText,
+      ].filter(Boolean).join(' · ');
+    } else if (installed) {
+      storageP.textContent = [
+        `${formatBytes(removalIncomplete ? (model.residualBytes ?? model.installedBytes ?? 0) : (model.installedBytes || 0))} ${removalIncomplete ? 'remaining after removal' : 'on disk'}`,
+        !removalIncomplete ? memorySpec : null,
+        !removalIncomplete ? capabilitiesText : null,
+      ].filter(Boolean).join(' · ');
+    } else {
+      storageP.textContent = [
+        model.downloadBytes == null ? 'Download size unknown' : `${formatBytes(model.downloadBytes)} download`,
+        model.estimatedInstalledBytes != null && model.estimatedInstalledBytes !== model.downloadBytes ? `${formatBytes(model.estimatedInstalledBytes)} installed` : null,
+        memorySpec,
+        capabilitiesText,
+      ].filter(Boolean).join(' · ');
+    }
+    mainWrap.appendChild(storageP);
+
+    if (isAvailableRow) {
+      card.appendChild(mainWrap);
+    }
+
+    const checked = summaryDeviceCheckSnapshot?.get(model.modelId);
+    const activeStorageFit = checked ? (model.storageFit || checked.storageFit) : null;
+    let deviceDetailsEl = null;
+    if (checked) {
+      const fit = checked.fit || {};
+      const storageFit = activeStorageFit || {};
+      const measured = (value) => value == null ? 'unknown' : formatBytes(value);
+      const recommendation = (value) => value == null ? '' : `, ${formatBytes(value)} recommended`;
+      const unified = fit.memoryType === 'unified memory';
+      const residentNote = !unified && fit.residentModelId && fit.availableMemoryBytes != null
+        && fit.minimumRuntimeBytes != null && fit.availableMemoryBytes < fit.minimumRuntimeBytes
+        ? ` (${fit.residentModelName || 'A local model'} is loaded. Unloading frees graphics memory.)`
+        : '';
+      const memory = `${unified ? 'Unified memory' : 'Graphics memory'} — ${measured(fit.totalMemoryBytes)} total, ${measured(unified ? fit.systemAvailableBytes : fit.availableMemoryBytes)} free${residentNote}${recommendation(fit.workingMemoryBytes)}`;
+      const system = unified ? null : `System RAM — ${measured(fit.systemTotalBytes)} total, ${measured(fit.systemAvailableBytes)} free${fit.systemRecommendedBytes == null ? ', minimum unverified' : recommendation(fit.systemRecommendedBytes)}`;
+      let storage = null;
+      if (activeStorageFit) {
+        storage = storageFit.requiredBytes === 0
+          ? 'Setup needs no additional disk space'
+          : `Storage — ${measured(storageFit.availableBytes)} available, ${measured(storageFit.requiredBytes)} needed for setup`;
+      }
+      deviceDetailsEl = document.createElement('p');
+      deviceDetailsEl.className = 'setting-description summary-library-model-device';
+      const fitLabel = fit.status ? summaryFitLabel(fit.status) : null;
+      deviceDetailsEl.textContent = ['Last device check', fitLabel, memory, system, storage, fit.reason, storageFit.reason].filter(Boolean).join(' · ');
+    }
+
+    // Actionable warnings, failed checks, progress, and repair guidance stay outside Details.
+    if (!isRestricted && model.storageFit?.blocked && model.storageFit.reason && model.storageFit.reason !== activeStorageFit?.reason) {
+      const storageNote = document.createElement('p');
+      storageNote.className = 'setting-description summary-library-card-error';
+      storageNote.textContent = model.storageFit.reason;
+      card.appendChild(storageNote);
+    }
+
+    const fitStatus = model.fit?.status;
+    const showFitNote = Boolean(
+      !isRestricted
+      && model.fit?.reason
+      && model.fit.reason !== checked?.fit?.reason
+      && (
+        model.fit?.blocked === true || fitStatus === 'tight'
+        || (!installed && fitStatus === 'unknown')
+      ),
+    );
+    if (showFitNote) {
+      const deviceMemoryNote = fitStatus === 'needs_more_memory' && model.fit?.totalMemoryBytes != null
+        ? `Your device: ${formatBytes(model.fit.totalMemoryBytes)} ${model.fit.memoryType || 'memory'}${model.fit.availableMemoryBytes != null ? ` (${formatBytes(model.fit.availableMemoryBytes)} free)` : ''}.`
+        : null;
+      const fitP = document.createElement('p');
+      fitP.className = 'setting-description summary-library-model-fit';
+      fitP.textContent = [model.fit.reason, deviceMemoryNote].filter(Boolean).join(' ');
+      card.appendChild(fitP);
+    }
+
+    const showError = Boolean(
+      model.error
+      && !(removalIncomplete && /removal is incomplete/i.test(model.error))
+      && model.error !== model.fit?.reason,
+    );
+    if (showError) {
+      const errorP = document.createElement('p');
+      errorP.className = 'setting-description summary-library-card-error';
+      errorP.textContent = model.error;
+      card.appendChild(errorP);
+    }
+    const isStoreBuild = isStoreSummaryModel(model);
+    const outdatedRuntimeRepair = Boolean(!isStoreBuild && model.runtimeOutdated === true);
+    const effectiveRepairFit = outdatedRuntimeRepair && model.repairFit ? model.repairFit : model.fit;
+    const repairBlockedOnlyByLoadedModel = effectiveRepairFit === model.fit
+      ? blockedOnlyByLoadedModel
+      : isSummaryModelBlockedOnlyByLoadedModel({ fit: effectiveRepairFit });
+    const repairFitBlocked = outdatedRuntimeRepair
+      ? (model.repairAvailable === false || (effectiveRepairFit?.blocked === true && !repairBlockedOnlyByLoadedModel))
+      : fitBlocked;
+    const repairBlockedReason = repairFitBlocked
+      ? (model.repairBlockedReason || effectiveRepairFit?.reason || null)
+      : null;
+    const repairUnavailableNote = repairBlockedReason
+      && repairBlockedReason !== model.error
+      && (!showFitNote || repairBlockedReason !== model.fit?.reason)
+      ? `Repair unavailable: ${repairBlockedReason}`
+      : null;
+    const repairNoteParts = [
+      model.repairMessage && model.repairMessage !== model.error ? model.repairMessage : null,
+      repairUnavailableNote,
+    ].filter(Boolean);
+    const showRepairNote = Boolean(
+      installed
+      && !removalIncomplete
+      && !model.retired
+      && outdatedRuntimeRepair
+      && repairNoteParts.length > 0,
+    );
+    if (showRepairNote) {
+      const repairP = document.createElement('p');
+      repairP.className = 'setting-description summary-library-model-repair';
+      repairP.textContent = repairNoteParts.join(' ');
+      card.appendChild(repairP);
+    }
+    if (!installed && !isRestricted && !model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes) {
+      const warning = document.createElement('p');
+      warning.className = 'setting-description summary-library-card-error';
+      warning.textContent = `Free ${formatBytes(model.peakFreeBytes - library.availableBytes)} to download this model. Remove an installed model above to free space.`;
+      card.appendChild(warning);
+    }
+    if (activeModel) {
+      card.appendChild(createSummaryCardProgressBox(progress, model.modelName));
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'ai-addon-actions';
+    if (activeModel && !progress.cancelling && !progress.terminal) {
+      actions.appendChild(createSummaryCardCancelButton());
+    }
+    const addAction = (label, action, disabled = false, variant = 'secondary') => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `btn btn-small btn-${variant}${variant === 'danger' ? ' summary-library-remove-btn' : ''}`;
+      button.textContent = label;
+      if (button.dataset) button.dataset.baseDisabled = disabled ? 'true' : 'false';
+      button.disabled = disabled || aiAddonDownloadState.summary.active;
+      button.addEventListener('click', async () => {
+        const wasFocused = document.activeElement === button;
+        let canceled = false;
+        button.disabled = true;
+        try {
+          if ((await action()) === false) {
+            canceled = true;
+            return;
+          }
+          await refreshAiAddonSettings();
+          await refreshChatEligibility();
+        }
+        catch (error) { showAppToast(error.message || 'Could not update the model.', 'error'); await refreshAiAddonSettings(); }
+        finally {
+          button.disabled = false;
+          if (canceled && wasFocused && button.isConnected && typeof button.focus === 'function') {
+            button.focus();
+          }
+        }
+      });
+      actions.appendChild(button);
+    };
+    const resolveLibraryModelName = (id) => (
+      library?.models?.find((item) => item.modelId === id)?.modelName || id || 'A local model'
+    );
+    const confirmSetup = async () => {
+      if (!window.confirm(summaryDownloadConfirmation(model, library))) return false;
+      const runtimeOnlyRepair = isSummaryRuntimeOnlyRepair(model, isStoreBuild);
+      let unloadLoadedModel = false;
+      if (chatState.modelState?.status === 'loaded' && chatState.modelState.modelId !== model.modelId) {
+        const loadedModelName = chatState.modelState.modelName || resolveLibraryModelName(chatState.modelState.modelId);
+        const confirmed = await confirmUnloadSummaryModel({
+          loadedModelName,
+          targetModelName: model.modelName,
+        });
+        if (!confirmed) return false;
+        unloadLoadedModel = true;
+      }
+      const runSetup = async (shouldUnload) => {
+        setAiAddonProgressState('summary', { active: true, terminal: false, cancelling: false, modelId: model.modelId, percent: 0, message: 'Preparing setup…' });
+        try {
+          await window.electronAPI.setupSummaryModel({
+            modelId: model.modelId,
+            ...(runtimeOnlyRepair ? { runtimeOnlyRepair: true } : {}),
+            ...(shouldUnload ? { unloadLoadedModel: true } : {}),
+          });
+          if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
+            setAiAddonProgressState('summary', { terminal: true, cancelling: false });
+            hideAiAddonProgressSoon('summary', 2500);
+          }
+        } catch (error) {
+          const loadedConflict = !shouldUnload ? parseSummaryModelLoadedInMemoryError(error) : null;
+          if (loadedConflict) {
+            setAiAddonProgressState('summary', { active: false, terminal: false, cancelling: false, modelId: null, message: '' });
+            const loadedModelName = loadedConflict.loadedModelName
+              || (loadedConflict.loadedModelId ? resolveLibraryModelName(loadedConflict.loadedModelId) : null)
+              || chatState.modelState?.modelName
+              || 'A local model';
+            const confirmed = await confirmUnloadSummaryModel({
+              loadedModelName,
+              targetModelName: model.modelName,
+            });
+            if (!confirmed) return false;
+            return runSetup(true);
+          }
+          const wasCancelled = Boolean(error && (error.code === 'AI_ADDON_SETUP_CANCELLED' || error.name === 'AbortError' || /cancell?ed/i.test(error.message || '')));
+          setAiAddonProgressState('summary', {
+            active: true,
+            terminal: true,
+            cancelling: false,
+            percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
+            modelId: model.modelId,
+            message: error.message || (wasCancelled ? 'Summary model setup was canceled.' : 'Setup failed.'),
+          });
+          hideAiAddonProgressSoon('summary', 5000);
+          if (wasCancelled) {
+            return true;
+          }
+          throw error;
+        }
+        return true;
+      };
+      return runSetup(unloadLoadedModel);
+    };
+    const runWithUnloadPrompt = async ({ requireOtherModel, invoke }) => {
+      let unloadLoadedModel = false;
+      if (chatState.modelState?.status === 'loaded' && (!requireOtherModel || chatState.modelState.modelId !== model.modelId)) {
+        const loadedModelName = chatState.modelState.modelName || resolveLibraryModelName(chatState.modelState.modelId);
+        const confirmed = await confirmUnloadSummaryModel({
+          loadedModelName,
+          targetModelName: model.modelName,
+        });
+        if (!confirmed) return false;
+        unloadLoadedModel = true;
+      }
+      try {
+        await invoke(unloadLoadedModel);
+        return true;
+      } catch (error) {
+        const loadedConflict = !unloadLoadedModel ? parseSummaryModelLoadedInMemoryError(error) : null;
+        if (!loadedConflict) throw error;
+        const loadedModelName = loadedConflict.loadedModelName
+          || (loadedConflict.loadedModelId ? resolveLibraryModelName(loadedConflict.loadedModelId) : null)
+          || chatState.modelState?.modelName
+          || 'A local model';
+        const confirmed = await confirmUnloadSummaryModel({
+          loadedModelName,
+          targetModelName: model.modelName,
+        });
+        if (!confirmed) return false;
+        await invoke(true);
+        return true;
+      }
+    };
+    const storageBlocked = model.storageFit?.blocked === true || (!model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes);
+    const setupBlocked = fitBlocked || storageBlocked;
+    const repairBlocked = repairFitBlocked || storageBlocked;
+    if (!installed && !isRestricted) {
+      addAction(model.status === 'error' ? 'Retry download' : 'Download', confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
+    } else if (installed) {
+      if (!removalIncomplete) {
+        if (model.modelId !== library.defaultModelId) {
+          const canSetAsDefault = usableSummaryModels(library).includes(model)
+            || (model.installed && model.setupComplete && model.status === 'ready' && blockedOnlyByLoadedModel);
+          addAction('Set as default', () => runWithUnloadPrompt({
+            requireOtherModel: false,
+            invoke: (unloadLoadedModel) => window.electronAPI.setDefaultSummaryModel({
+              modelId: model.modelId,
+              ...(unloadLoadedModel ? { unloadLoadedModel: true } : {}),
+            }),
+          }), !canSetAsDefault, 'secondary');
+        }
+        addAction('Check setup', () => runWithUnloadPrompt({
+          requireOtherModel: true,
+          invoke: async (unloadLoadedModel) => {
+            try {
+              await window.electronAPI.validateSummaryModel({
+                modelId: model.modelId,
+                ...(unloadLoadedModel ? { unloadLoadedModel: true } : {}),
+              });
+              if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
+                setAiAddonProgressState('summary', { terminal: true, cancelling: false });
+                hideAiAddonProgressSoon('summary', 2500);
+              }
+            } catch (error) {
+              if (!unloadLoadedModel && parseSummaryModelLoadedInMemoryError(error)) {
+                throw error;
+              }
+              if (aiAddonDownloadState.summary.active) {
+                const wasCancelled = Boolean(error && (error.code === 'AI_ADDON_SETUP_CANCELLED' || error.name === 'AbortError' || /cancell?ed/i.test(error.message || '')));
+                setAiAddonProgressState('summary', {
+                  active: true,
+                  terminal: true,
+                  cancelling: false,
+                  percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
+                  modelId: model.modelId,
+                  message: error.message || (wasCancelled ? 'Setup check canceled.' : 'Validation failed.'),
+                });
+                hideAiAddonProgressSoon('summary', 5000);
+                if (wasCancelled) {
+                  return;
+                }
+              }
+              throw error;
+            }
+          },
+        }), false, 'secondary');
+        if (!model.retired && ((!model.setupComplete && model.status === 'error') || outdatedRuntimeRepair)) {
+          addAction('Repair', confirmSetup, repairBlocked, repairBlocked ? 'secondary' : 'primary');
+        }
+      }
+      if ((chatState.modelState.status === 'loaded' && chatState.modelState.modelId === model.modelId)
+        || (chatState.modelState.status === 'release_error' && releaseModelId === model.modelId)) {
+        addAction('Free memory', unloadSummaryModelFromUi, false, 'secondary');
+      }
+      addAction(removalIncomplete ? 'Retry removal' : 'Remove model', async () => {
+        const others = usableSummaryModels(library)
+          .filter((item) => item.modelId !== model.modelId)
+          .sort((a, b) => (b.modelId === model.replacedByModelId ? 1 : 0) - (a.modelId === model.replacedByModelId ? 1 : 0));
+        let replacementModelId = null;
+        if (model.modelId === library.defaultModelId && others.length > 1) {
+          replacementModelId = await chooseSummaryReplacement(model, others);
+          if (!replacementModelId) return false;
+        } else {
+          replacementModelId = others[0]?.modelId || null;
+          const replacement = model.modelId === library.defaultModelId ? `\n${others.length ? `${others[0].modelName} will become the default.` : 'There will be no default model.'}` : '';
+          if (!window.confirm(`Remove ${model.modelName}? About ${formatBytes(model.reclaimableBytes || 0)} can be freed. Saved summaries and conversations stay available.${replacement}`)) return false;
+        }
+        await window.electronAPI.removeSummaryModel({ modelId: model.modelId, replacementModelId });
+        return true;
+      }, false, 'danger');
+    }
+
+    if (actions.children.length > 0) {
+      card.appendChild(actions);
+    }
+
+    const descParts = [model.description, capabilitiesText].filter(Boolean);
+    const hasDetailsContent = Boolean(descParts.length || deviceDetailsEl);
+    if (hasDetailsContent && (!isRestricted || deviceDetailsEl)) {
+      const details = document.createElement('details');
+      details.className = 'summary-library-details';
+      details.open = disclosureState.openDetailsIds.has(model.modelId);
+      details.addEventListener('toggle', () => {
+        if (details.open) disclosureState.openDetailsIds.add(model.modelId);
+        else disclosureState.openDetailsIds.delete(model.modelId);
+      });
+      const summary = document.createElement('summary');
+      summary.className = 'summary-library-details-summary';
+      const chevron = createDisclosureChevron();
+      if (chevron) summary.appendChild(chevron);
+      const summaryText = document.createElement('span');
+      summaryText.textContent = 'Details';
+      summary.appendChild(summaryText);
+      details.appendChild(summary);
+      const detailsBody = document.createElement('div');
+      detailsBody.className = 'summary-library-details-body';
       if (descParts.length) {
         const descP = document.createElement('p');
         descP.className = 'setting-description summary-library-model-desc';
         descP.textContent = descParts.join(' · ');
-        card.appendChild(descP);
+        detailsBody.appendChild(descP);
       }
+      if (deviceDetailsEl) {
+        detailsBody.appendChild(deviceDetailsEl);
+      }
+      details.appendChild(detailsBody);
+      card.appendChild(details);
+    }
 
-      const memorySpec = model.fit?.workingMemoryBytes != null
-        ? `${formatBytes(model.fit.workingMemoryBytes)} ${model.fit.memoryType || 'memory'} recommended`
-        : null;
-      const storageParts = installed
-        ? [
-          `${formatBytes(removalIncomplete ? (model.residualBytes ?? model.installedBytes ?? 0) : (model.installedBytes || 0))} ${removalIncomplete ? 'remaining after removal' : 'on disk'}`,
-          !removalIncomplete ? memorySpec : null,
-        ].filter(Boolean)
-        : [
-          model.downloadBytes == null ? 'Download size unknown' : `${formatBytes(model.downloadBytes)} download`,
-          model.estimatedInstalledBytes != null && model.estimatedInstalledBytes !== model.downloadBytes ? `${formatBytes(model.estimatedInstalledBytes)} installed` : null,
-          memorySpec,
-        ].filter(Boolean);
-      const storageP = document.createElement('p');
-      storageP.className = 'setting-description summary-library-model-storage';
-      storageP.textContent = storageParts.join(' · ');
-      card.appendChild(storageP);
-
-      const checked = summaryDeviceCheckSnapshot?.get(model.modelId);
-      const activeStorageFit = checked ? (model.storageFit || checked.storageFit) : null;
-      if (checked) {
-        const fit = checked.fit || {};
-        const storageFit = activeStorageFit || {};
-        const measured = (value) => value == null ? 'unknown' : formatBytes(value);
-        const recommendation = (value) => value == null ? '' : `, ${formatBytes(value)} recommended`;
-        const unified = fit.memoryType === 'unified memory';
-        const residentNote = !unified && fit.residentModelId && fit.availableMemoryBytes != null
-          && fit.minimumRuntimeBytes != null && fit.availableMemoryBytes < fit.minimumRuntimeBytes
-          ? ` (${fit.residentModelName || 'A local model'} is loaded. Unloading frees graphics memory.)`
-          : '';
-        const memory = `${unified ? 'Unified memory' : 'Graphics memory'} — ${measured(fit.totalMemoryBytes)} total, ${measured(unified ? fit.systemAvailableBytes : fit.availableMemoryBytes)} free${residentNote}${recommendation(fit.workingMemoryBytes)}`;
-        const system = unified ? null : `System RAM — ${measured(fit.systemTotalBytes)} total, ${measured(fit.systemAvailableBytes)} free${fit.systemRecommendedBytes == null ? ', minimum unverified' : recommendation(fit.systemRecommendedBytes)}`;
-        let storage = null;
-        if (activeStorageFit) {
-          storage = storageFit.requiredBytes === 0
-            ? 'Setup needs no additional disk space'
-            : `Storage — ${measured(storageFit.availableBytes)} available, ${measured(storageFit.requiredBytes)} needed for setup`;
-        }
-        const deviceDetails = document.createElement('p');
-        deviceDetails.className = 'setting-description summary-library-model-device';
-        const fitLabel = fit.status ? summaryFitLabel(fit.status) : null;
-        deviceDetails.textContent = ['Last device check', fitLabel, memory, system, storage, fit.reason, storageFit.reason].filter(Boolean).join(' · ');
-        card.appendChild(deviceDetails);
-      }
-      if (model.storageFit?.blocked && model.storageFit.reason && model.storageFit.reason !== activeStorageFit?.reason) {
-        const storageNote = document.createElement('p');
-        storageNote.className = 'setting-description summary-library-card-error';
-        storageNote.textContent = model.storageFit.reason;
-        card.appendChild(storageNote);
-      }
-
-      const fitStatus = model.fit?.status;
-      const showFitNote = Boolean(
-        model.fit?.reason && model.fit.reason !== checked?.fit?.reason
-        && (
-          model.fit?.blocked === true || fitStatus === 'tight'
-          || (!installed && fitStatus === 'unknown')
-        ),
-      );
-      if (showFitNote) {
-        const deviceMemoryNote = fitStatus === 'needs_more_memory' && model.fit?.totalMemoryBytes != null
-          ? `Your device: ${formatBytes(model.fit.totalMemoryBytes)} ${model.fit.memoryType || 'memory'}${model.fit.availableMemoryBytes != null ? ` (${formatBytes(model.fit.availableMemoryBytes)} free)` : ''}.`
-          : null;
-        const fitP = document.createElement('p');
-        fitP.className = 'setting-description summary-library-model-fit';
-        fitP.textContent = [model.fit.reason, deviceMemoryNote].filter(Boolean).join(' ');
-        card.appendChild(fitP);
-      }
-
-      const showError = Boolean(
-        model.error
-        && !(removalIncomplete && /removal is incomplete/i.test(model.error))
-        && model.error !== model.fit?.reason,
-      );
-      if (showError) {
-        const errorP = document.createElement('p');
-        errorP.className = 'setting-description summary-library-card-error';
-        errorP.textContent = model.error;
-        card.appendChild(errorP);
-      }
-      const isStoreBuild = isStoreSummaryModel(model);
-      const outdatedRuntimeRepair = Boolean(!isStoreBuild && model.runtimeOutdated === true);
-      const effectiveRepairFit = outdatedRuntimeRepair && model.repairFit ? model.repairFit : model.fit;
-      const repairBlockedOnlyByLoadedModel = effectiveRepairFit === model.fit
-        ? blockedOnlyByLoadedModel
-        : isSummaryModelBlockedOnlyByLoadedModel({ fit: effectiveRepairFit });
-      const repairFitBlocked = outdatedRuntimeRepair
-        ? (model.repairAvailable === false || (effectiveRepairFit?.blocked === true && !repairBlockedOnlyByLoadedModel))
-        : fitBlocked;
-      const repairBlockedReason = repairFitBlocked
-        ? (model.repairBlockedReason || effectiveRepairFit?.reason || null)
-        : null;
-      const repairUnavailableNote = repairBlockedReason
-        && repairBlockedReason !== model.error
-        && (!showFitNote || repairBlockedReason !== model.fit?.reason)
-        ? `Repair unavailable: ${repairBlockedReason}`
-        : null;
-      const repairNoteParts = [
-        model.repairMessage && model.repairMessage !== model.error ? model.repairMessage : null,
-        repairUnavailableNote,
-      ].filter(Boolean);
-      const showRepairNote = Boolean(
-        installed
-        && !removalIncomplete
-        && !model.retired
-        && outdatedRuntimeRepair
-        && repairNoteParts.length > 0,
-      );
-      if (showRepairNote) {
-        const repairP = document.createElement('p');
-        repairP.className = 'setting-description summary-library-model-repair';
-        repairP.textContent = repairNoteParts.join(' ');
-        card.appendChild(repairP);
-      }
-      if (!installed && !model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes) {
-        const warning = document.createElement('p');
-        warning.className = 'setting-description summary-library-card-error';
-        warning.textContent = `Free ${formatBytes(model.peakFreeBytes - library.availableBytes)} to download this model. Remove an installed model above to free space.`;
-        card.appendChild(warning);
-      }
-      if (activeModel) {
-        card.appendChild(createSummaryCardProgressBox(progress, model.modelName));
-      }
-      const actions = document.createElement('div'); actions.className = 'ai-addon-actions';
-      if (activeModel && !progress.cancelling && !progress.terminal) {
-        actions.appendChild(createSummaryCardCancelButton());
-      }
-      const addAction = (label, action, disabled = false, variant = 'secondary') => {
-        const button = document.createElement('button'); button.type = 'button';
-        button.className = `btn btn-small btn-${variant}${variant === 'danger' ? ' summary-library-remove-btn' : ''}`;
-        button.textContent = label;
-        if (button.dataset) button.dataset.baseDisabled = disabled ? 'true' : 'false';
-        button.disabled = disabled || aiAddonDownloadState.summary.active;
-        button.addEventListener('click', async () => {
-          const wasFocused = document.activeElement === button;
-          let canceled = false;
-          button.disabled = true;
-          try {
-            if ((await action()) === false) {
-              canceled = true;
-              return;
-            }
-            await refreshAiAddonSettings();
-            await refreshChatEligibility();
-          }
-          catch (error) { showAppToast(error.message || 'Could not update the model.', 'error'); await refreshAiAddonSettings(); }
-          finally {
-            button.disabled = false;
-            if (canceled && wasFocused && button.isConnected && typeof button.focus === 'function') {
-              button.focus();
-            }
-          }
-        });
-        actions.appendChild(button);
-      };
-      const resolveLibraryModelName = (id) => (
-        library?.models?.find((item) => item.modelId === id)?.modelName || id || 'A local model'
-      );
-      const confirmSetup = async () => {
-        if (!window.confirm(summaryDownloadConfirmation(model, library))) return false;
-        const runtimeOnlyRepair = isSummaryRuntimeOnlyRepair(model, isStoreBuild);
-        let unloadLoadedModel = false;
-        if (chatState.modelState?.status === 'loaded' && chatState.modelState.modelId !== model.modelId) {
-          const loadedModelName = chatState.modelState.modelName || resolveLibraryModelName(chatState.modelState.modelId);
-          const confirmed = await confirmUnloadSummaryModel({
-            loadedModelName,
-            targetModelName: model.modelName,
-          });
-          if (!confirmed) return false;
-          unloadLoadedModel = true;
-        }
-        const runSetup = async (shouldUnload) => {
-          setAiAddonProgressState('summary', { active: true, terminal: false, cancelling: false, modelId: model.modelId, percent: 0, message: 'Preparing setup…' });
-          try {
-            await window.electronAPI.setupSummaryModel({
-              modelId: model.modelId,
-              ...(runtimeOnlyRepair ? { runtimeOnlyRepair: true } : {}),
-              ...(shouldUnload ? { unloadLoadedModel: true } : {}),
-            });
-            if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
-              setAiAddonProgressState('summary', { terminal: true, cancelling: false });
-              hideAiAddonProgressSoon('summary', 2500);
-            }
-          } catch (error) {
-            const loadedConflict = !shouldUnload ? parseSummaryModelLoadedInMemoryError(error) : null;
-            if (loadedConflict) {
-              setAiAddonProgressState('summary', { active: false, terminal: false, cancelling: false, modelId: null, message: '' });
-              const loadedModelName = loadedConflict.loadedModelName
-                || (loadedConflict.loadedModelId ? resolveLibraryModelName(loadedConflict.loadedModelId) : null)
-                || chatState.modelState?.modelName
-                || 'A local model';
-              const confirmed = await confirmUnloadSummaryModel({
-                loadedModelName,
-                targetModelName: model.modelName,
-              });
-              if (!confirmed) return false;
-              return runSetup(true);
-            }
-            const wasCancelled = Boolean(error && (error.code === 'AI_ADDON_SETUP_CANCELLED' || error.name === 'AbortError' || /cancell?ed/i.test(error.message || '')));
-            setAiAddonProgressState('summary', {
-              active: true,
-              terminal: true,
-              cancelling: false,
-              percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
-              modelId: model.modelId,
-              message: error.message || (wasCancelled ? 'Summary model setup was canceled.' : 'Setup failed.'),
-            });
-            hideAiAddonProgressSoon('summary', 5000);
-            if (wasCancelled) {
-              return true;
-            }
-            throw error;
-          }
-          return true;
-        };
-        return runSetup(unloadLoadedModel);
-      };
-      const runWithUnloadPrompt = async ({ requireOtherModel, invoke }) => {
-        let unloadLoadedModel = false;
-        if (chatState.modelState?.status === 'loaded' && (!requireOtherModel || chatState.modelState.modelId !== model.modelId)) {
-          const loadedModelName = chatState.modelState.modelName || resolveLibraryModelName(chatState.modelState.modelId);
-          const confirmed = await confirmUnloadSummaryModel({
-            loadedModelName,
-            targetModelName: model.modelName,
-          });
-          if (!confirmed) return false;
-          unloadLoadedModel = true;
-        }
-        try {
-          await invoke(unloadLoadedModel);
-          return true;
-        } catch (error) {
-          const loadedConflict = !unloadLoadedModel ? parseSummaryModelLoadedInMemoryError(error) : null;
-          if (!loadedConflict) throw error;
-          const loadedModelName = loadedConflict.loadedModelName
-            || (loadedConflict.loadedModelId ? resolveLibraryModelName(loadedConflict.loadedModelId) : null)
-            || chatState.modelState?.modelName
-            || 'A local model';
-          const confirmed = await confirmUnloadSummaryModel({
-            loadedModelName,
-            targetModelName: model.modelName,
-          });
-          if (!confirmed) return false;
-          await invoke(true);
-          return true;
-        }
-      };
-      const storageBlocked = model.storageFit?.blocked === true || (!model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes);
-      const setupBlocked = fitBlocked || storageBlocked;
-      const repairBlocked = repairFitBlocked || storageBlocked;
-      if (!installed) {
-        addAction(model.status === 'error' ? 'Retry download' : 'Download', confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
-      } else {
-        if (!removalIncomplete) {
-          if (model.modelId !== library.defaultModelId) {
-            const canSetAsDefault = usableSummaryModels(library).includes(model)
-              || (model.installed && model.setupComplete && model.status === 'ready' && blockedOnlyByLoadedModel);
-            addAction('Set as default', () => runWithUnloadPrompt({
-              requireOtherModel: false,
-              invoke: (unloadLoadedModel) => window.electronAPI.setDefaultSummaryModel({
-                modelId: model.modelId,
-                ...(unloadLoadedModel ? { unloadLoadedModel: true } : {}),
-              }),
-            }), !canSetAsDefault, 'secondary');
-          }
-          addAction('Check setup', () => runWithUnloadPrompt({
-            requireOtherModel: true,
-            invoke: async (unloadLoadedModel) => {
-              try {
-                await window.electronAPI.validateSummaryModel({
-                  modelId: model.modelId,
-                  ...(unloadLoadedModel ? { unloadLoadedModel: true } : {}),
-                });
-                if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
-                  setAiAddonProgressState('summary', { terminal: true, cancelling: false });
-                  hideAiAddonProgressSoon('summary', 2500);
-                }
-              } catch (error) {
-                if (!unloadLoadedModel && parseSummaryModelLoadedInMemoryError(error)) {
-                  throw error;
-                }
-                if (aiAddonDownloadState.summary.active) {
-                  const wasCancelled = Boolean(error && (error.code === 'AI_ADDON_SETUP_CANCELLED' || error.name === 'AbortError' || /cancell?ed/i.test(error.message || '')));
-                  setAiAddonProgressState('summary', {
-                    active: true,
-                    terminal: true,
-                    cancelling: false,
-                    percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
-                    modelId: model.modelId,
-                    message: error.message || (wasCancelled ? 'Setup check canceled.' : 'Validation failed.'),
-                  });
-                  hideAiAddonProgressSoon('summary', 5000);
-                  if (wasCancelled) {
-                    return;
-                  }
-                }
-                throw error;
-              }
-            },
-          }), false, 'secondary');
-          if (!model.retired && ((!model.setupComplete && model.status === 'error') || outdatedRuntimeRepair)) {
-            addAction('Repair', confirmSetup, repairBlocked, repairBlocked ? 'secondary' : 'primary');
-          }
-        }
-        if ((chatState.modelState.status === 'loaded' && chatState.modelState.modelId === model.modelId)
-          || (chatState.modelState.status === 'release_error' && releaseModelId === model.modelId)) {
-          addAction('Free memory', unloadSummaryModelFromUi, false, 'secondary');
-        }
-        addAction(removalIncomplete ? 'Retry removal' : 'Remove model', async () => {
-          const others = usableSummaryModels(library)
-            .filter((item) => item.modelId !== model.modelId)
-            .sort((a, b) => (b.modelId === model.replacedByModelId ? 1 : 0) - (a.modelId === model.replacedByModelId ? 1 : 0));
-          let replacementModelId = null;
-          if (model.modelId === library.defaultModelId && others.length > 1) {
-            replacementModelId = await chooseSummaryReplacement(model, others);
-            if (!replacementModelId) return false;
-          } else {
-            replacementModelId = others[0]?.modelId || null;
-            const replacement = model.modelId === library.defaultModelId ? `\n${others.length ? `${others[0].modelName} will become the default.` : 'There will be no default model.'}` : '';
-            if (!window.confirm(`Remove ${model.modelName}? About ${formatBytes(model.reclaimableBytes || 0)} can be freed. Saved summaries and conversations stay available.${replacement}`)) return false;
-          }
-          await window.electronAPI.removeSummaryModel({ modelId: model.modelId, replacementModelId });
-          return true;
-        }, false, 'danger');
-      }
-      card.appendChild(actions); container.appendChild(card);
+    parentEl.appendChild(card);
   };
-  for (const [heading, installed] of [['Installed', true], ['Available to download', false]]) {
-    const models = (library.models || []).filter((model) => summaryModelHasFiles(model) === installed);
-    if (!models.length) continue;
-    const title = document.createElement('h4'); title.className = 'summary-library-section-title'; title.textContent = heading; container.appendChild(title);
-    if (installed) {
-      for (const model of models) renderModelCard(model, installed);
-      continue;
+
+  const allModels = Array.isArray(library.models) ? library.models : [];
+  const installedModels = allModels
+    .filter(summaryModelHasFiles)
+    .sort((a, b) => (b.modelId === library.defaultModelId ? 1 : 0) - (a.modelId === library.defaultModelId ? 1 : 0));
+  const uninstalledModels = allModels.filter((model) => !summaryModelHasFiles(model));
+  const inProgressModels = uninstalledModels.filter(
+    (model) => Boolean(progress.active && progress.modelId === model.modelId),
+  );
+  const inProgressIds = new Set(inProgressModels.map((m) => m.modelId));
+  const needsAttentionModels = uninstalledModels.filter(
+    (model) => !inProgressIds.has(model.modelId) && model.status === 'error',
+  );
+  const needsAttentionIds = new Set(needsAttentionModels.map((m) => m.modelId));
+  const remainingUninstalled = uninstalledModels.filter(
+    (model) => !inProgressIds.has(model.modelId) && !needsAttentionIds.has(model.modelId),
+  );
+  const restrictedModels = remainingUninstalled.filter(isHardwareMemoryRestricted);
+  const restrictedIds = new Set(restrictedModels.map((m) => m.modelId));
+  const availableModels = remainingUninstalled.filter((model) => !restrictedIds.has(model.modelId));
+
+  const appendSection = (sectionKey, headingText, list) => {
+    if (!list.length) return;
+    const section = document.createElement('div');
+    section.className = 'summary-library-section';
+    if (section.dataset) section.dataset.section = sectionKey;
+    const title = document.createElement('h4');
+    title.className = 'summary-library-section-title';
+    title.textContent = headingText;
+    section.appendChild(title);
+    for (const model of list) {
+      renderModelCard(model, sectionKey, section);
     }
-    const untiered = models.filter((model) => !resolveModelTier(model));
-    const hasTiered = models.length > untiered.length;
-    if (!hasTiered) {
-      for (const model of models) renderModelCard(model, installed);
-      continue;
+    container.appendChild(section);
+  };
+
+  appendSection('installed', `Installed (${installedModels.length})`, installedModels);
+  appendSection('in-progress', 'In progress', inProgressModels);
+  appendSection('needs-attention', 'Needs attention', needsAttentionModels);
+  appendSection('available', `Available to download (${availableModels.length})`, availableModels);
+
+  if (restrictedModels.length > 0) {
+    const restrictedDetails = document.createElement('details');
+    restrictedDetails.className = 'summary-library-restricted-disclosure';
+    if (restrictedDetails.dataset) restrictedDetails.dataset.section = 'restricted';
+    restrictedDetails.open = Boolean(disclosureState.restrictedOpen);
+    restrictedDetails.addEventListener('toggle', () => {
+      disclosureState.restrictedOpen = Boolean(restrictedDetails.open);
+    });
+    const restrictedSummary = document.createElement('summary');
+    restrictedSummary.className = 'summary-library-restricted-summary';
+    const chevron = createDisclosureChevron();
+    if (chevron) restrictedSummary.appendChild(chevron);
+    const label = document.createElement('span');
+    label.textContent = `Models requiring more memory (${restrictedModels.length})`;
+    restrictedSummary.appendChild(label);
+    restrictedDetails.appendChild(restrictedSummary);
+    const restrictedList = document.createElement('div');
+    restrictedList.className = 'summary-library-restricted-list';
+    for (const model of restrictedModels) {
+      renderModelCard(model, 'restricted', restrictedList);
     }
-    for (const tier of tierOrder) {
-      const tierModels = models.filter((model) => resolveModelTier(model) === tier);
-      if (!tierModels.length) continue;
-      const tierHeading = document.createElement('h5');
-      tierHeading.className = `summary-library-tier-heading is-tier-${tier}`;
-      tierHeading.textContent = tierLabels[tier];
-      container.appendChild(tierHeading);
-      for (const model of tierModels) renderModelCard(model, installed);
-    }
-    for (const model of untiered) renderModelCard(model, installed);
+    restrictedDetails.appendChild(restrictedList);
+    container.appendChild(restrictedDetails);
   }
 }
 
@@ -12243,22 +12626,45 @@ function setupCustomAudioPlayer() {
 }
 
 // Import runs in main; the renderer only keeps the display name and per-file draft.
+let triggerAudioImportFromUi = null;
 function setupAudioImport() {
   const byId = (id) => document.getElementById(`import-audio-${id}`);
   const modal = byId('modal');
   const form = byId('form');
   const language = byId('language');
+  const languageDetails = byId('language-details');
   const tagSelect = byId('tag');
   const cancel = byId('cancel');
+  const another = byId('another');
   const submit = byId('submit');
   const retry = byId('retry');
   const open = byId('open');
+  const closeBtn = byId('close');
+  const spinner = byId('spinner');
+  const successIcon = byId('success-icon');
   const status = byId('status');
+  const nameEl = byId('name');
   let phase = 'closed';
   let resultId = null;
   let invoker = null;
   let background = [];
 
+  function setSuccessIconHidden(hidden) {
+    if (!successIcon) return;
+    if (typeof successIcon.toggleAttribute === 'function') {
+      successIcon.toggleAttribute('hidden', Boolean(hidden));
+    } else if (hidden) {
+      successIcon.setAttribute('hidden', '');
+    } else {
+      successIcon.removeAttribute('hidden');
+    }
+  }
+  function setSpinnerVisible(visible) {
+    if (spinner) spinner.hidden = !visible;
+  }
+  function setDismissDisabled(disabled) {
+    if (closeBtn) closeBtn.disabled = Boolean(disabled);
+  }
   function setBackgroundInert(inert) {
     if (inert) {
       if (background.length) return;
@@ -12273,6 +12679,9 @@ function setupAudioImport() {
     if (phase === 'saving' || phase === 'cancelling') return;
     if (phase === 'preparing') {
       phase = 'cancelling';
+      setSpinnerVisible(true);
+      setDismissDisabled(true);
+      status.classList.remove('is-error');
       status.textContent = 'Cancelling import…';
       cancel.disabled = true;
       void window.electronAPI.cancelImportAudio();
@@ -12280,6 +12689,9 @@ function setupAudioImport() {
     }
     if (phase === 'confirm' || phase === 'error') void window.electronAPI.cancelImportAudio();
     phase = 'closed';
+    setSpinnerVisible(false);
+    setSuccessIconHidden(true);
+    setDismissDisabled(false);
     modal.classList.add('hidden');
     setBackgroundInert(false);
     if (invoker?.isConnected) invoker.focus();
@@ -12307,15 +12719,33 @@ function setupAudioImport() {
       selected = { success: false, error: 'Could not choose a file. Try again.' };
     }
     if (!selected || selected.canceled) { if (phase === 'closed') invoker?.focus(); return; }
-    if (!selected.success) { if (phase === 'closed') { invoker?.focus(); alert(selected.error || 'Could not choose a file.'); } else status.textContent = selected.error || 'Could not choose a file.'; return; }
-    byId('name').textContent = selected.name;
+    if (!selected.success) {
+      const errorMessage = selected.error || 'Could not choose a file.';
+      if (phase === 'closed') {
+        invoker?.focus();
+        showAppToast(errorMessage, 'error');
+      } else {
+        setSpinnerVisible(false);
+        status.classList.add('is-error');
+        status.textContent = errorMessage;
+      }
+      return;
+    }
+    if (nameEl) {
+      nameEl.textContent = selected.name;
+      nameEl.title = selected.name;
+    }
     byId('title').textContent = 'Import audio';
+    setSuccessIconHidden(true);
+    setSpinnerVisible(false);
+    setDismissDisabled(false);
     byId('description').hidden = false;
     byId('fields').hidden = false;
-    populateTranscriptionLanguageSelect(
-      language,
-      previousDraft?.language ?? transcriptionEnginePreferences.transcriptionLanguage,
-    );
+    const initialLanguage = previousDraft?.language ?? transcriptionEnginePreferences.transcriptionLanguage;
+    populateTranscriptionLanguageSelect(language, initialLanguage);
+    if (languageDetails) {
+      languageDetails.open = Boolean(previousDraft && previousDraft.language && previousDraft.language !== 'auto');
+    }
     if (tagSelect) {
       const noneOption = document.createElement('option');
       noneOption.value = '';
@@ -12329,12 +12759,15 @@ function setupAudioImport() {
       tagSelect.replaceChildren(noneOption, ...tagOptions);
       tagSelect.value = previousDraft?.tag ?? '';
     }
+    status.classList.remove('is-error');
     status.textContent = '';
     cancel.textContent = 'Cancel'; cancel.disabled = false;
     submit.hidden = false; retry.hidden = true; open.hidden = true;
+    if (another) another.hidden = true;
     phase = 'confirm';
     modal.classList.remove('hidden'); setBackgroundInert(true);
-    updateFields(); language.focus();
+    updateFields();
+    (tagSelect || language).focus();
     if (typeof window.electronAPI.getTranscriptionEngineStatus === 'function') {
       await refreshTranscriptionEngineStatus();
       if (phase === 'confirm') updateFields();
@@ -12349,8 +12782,16 @@ function setupAudioImport() {
       ...transcriptionEnginePreferences,
       transcriptionLanguage: language.value,
     });
-    phase = 'preparing'; byId('fields').hidden = true; submit.hidden = true; retry.hidden = true;
-    cancel.textContent = 'Cancel import'; cancel.disabled = false;
+    phase = 'preparing';
+    byId('fields').hidden = true;
+    submit.hidden = true;
+    retry.hidden = true;
+    if (another) another.hidden = true;
+    setSuccessIconHidden(true);
+    setSpinnerVisible(true);
+    setDismissDisabled(false);
+    status.classList.remove('is-error');
+    cancel.textContent = 'Cancel'; cancel.disabled = false;
     status.textContent = 'Preparing audio…'; cancel.focus();
     const selectedImportTag = tagSelect && tagSelect.value ? normalizeTag(tagSelect.value) : null;
     let result;
@@ -12364,9 +12805,14 @@ function setupAudioImport() {
     catch (error) { result = { success: false, error: error.message }; }
     if (result?.code === 'IMPORT_CANCELLED') { phase = 'confirm'; close(); return; }
     if (!result?.success && !result?.meeting && !result?.pendingMeeting) {
-      phase = 'error'; cancel.disabled = false; cancel.textContent = 'Cancel';
+      phase = 'error';
+      setSpinnerVisible(false);
+      setSuccessIconHidden(true);
+      setDismissDisabled(false);
+      cancel.disabled = false; cancel.textContent = 'Cancel';
       const invalidAudio = result?.code === 'IMPORT_INVALID_AUDIO';
       const setupRequired = result?.code === 'IMPORT_SETUP_REQUIRED';
+      status.classList.add('is-error');
       status.textContent = result?.code === 'ENOSPC' ? 'There isn’t enough space to save this recording. Free up space, then try again.'
         : invalidAudio ? 'AvaNevis couldn’t read audio from this file. Choose another MP3, WAV or Opus file.'
           : setupRequired ? (result.error || 'Check transcription setup in Settings before importing.')
@@ -12374,6 +12820,7 @@ function setupAudioImport() {
               : (result?.error || 'Could not import this audio. Try again.');
       retry.textContent = invalidAudio ? 'Choose another file' : 'Try again';
       retry.dataset.choose = String(invalidAudio); retry.hidden = setupRequired;
+      if (another) another.hidden = true;
       (retry.hidden ? cancel : retry).focus(); return;
     }
     const meeting = result.meeting || result.pendingMeeting;
@@ -12383,17 +12830,27 @@ function setupAudioImport() {
       renderMeetingList();
     }
     resultQueueSeq = 0;
-    phase = 'result'; byId('title').textContent = 'Imported into History';
-    byId('name').textContent = meeting?.title || byId('name').textContent.replace(/\.[^.]+$/, '');
+    phase = 'result';
+    setSpinnerVisible(false);
+    setSuccessIconHidden(false);
+    setDismissDisabled(false);
+    byId('title').textContent = 'Imported into History';
     byId('description').hidden = true;
+    status.classList.remove('is-error');
     status.textContent = result.success ? 'Transcription queued. You can play the audio now.' : 'Saved in History. Transcription hasn’t started.';
     cancel.textContent = 'Done'; cancel.disabled = false; open.hidden = !resultId;
+    if (another) another.hidden = false;
     const savedResultId = resultId;
     await loadMeetingHistory();
     if (phase !== 'result' || resultId !== savedResultId) return;
     updateResultStatus();
     (open.hidden ? cancel : open).focus();
   }
+  triggerAudioImportFromUi = (opener, { openHistory = false } = {}) => {
+    if (openHistory) activateTab('history');
+    invoker = opener || byId('button');
+    void chooseFile();
+  };
   const railButton = byId('rail-button');
   [byId('button'), railButton].forEach((button) => {
     button.addEventListener('click', () => {
@@ -12405,6 +12862,8 @@ function setupAudioImport() {
   language.addEventListener('change', updateFields);
   form.addEventListener('submit', (event) => { event.preventDefault(); void start(); });
   cancel.addEventListener('click', close);
+  if (closeBtn) closeBtn.addEventListener('click', close);
+  if (another) another.addEventListener('click', () => { void chooseFile(); });
   retry.addEventListener('click', () => { if (retry.dataset.choose === 'true') void chooseFile(); else { phase = 'confirm'; void start(); } });
   async function openImportedMeeting(id) {
     id = String(id);
@@ -12439,7 +12898,7 @@ function setupAudioImport() {
   modal.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
     if (event.key !== 'Tab') return;
-    const controls = [...modal.querySelectorAll('button, select')].filter((el) => !el.disabled && !el.hidden && el.getClientRects().length);
+    const controls = [...modal.querySelectorAll('button, select, summary')].filter((el) => !el.disabled && !el.hidden && el.getClientRects().length);
     if (!controls.length) { event.preventDefault(); byId('title').focus(); return; }
     const index = controls.indexOf(document.activeElement);
     if (event.shiftKey && index <= 0) { event.preventDefault(); controls[controls.length - 1].focus(); }
@@ -12465,7 +12924,15 @@ function setupAudioImport() {
   if (typeof window.electronAPI.onImportAudioProgress === 'function') {
     registerCleanup(window.electronAPI.onImportAudioProgress((progress) => {
       if (phase !== 'preparing' && phase !== 'saving' && phase !== 'cancelling') return;
-      if (progress.phase === 'saving') { phase = 'saving'; status.textContent = 'Saving to History…'; cancel.disabled = true; byId('title').focus(); }
+      if (progress.phase === 'saving') {
+        phase = 'saving';
+        setSpinnerVisible(true);
+        setDismissDisabled(true);
+        status.classList.remove('is-error');
+        status.textContent = 'Saving to History…';
+        cancel.disabled = true;
+        byId('title').focus();
+      }
     }));
   }
 }
@@ -12623,9 +13090,17 @@ function renderChatOnboardingAndComposer() {
   if (onboarding) {
     onboarding.hidden = eligible || resettingRemovedOverride;
   }
+  const hasRecordings = typeof meetings !== 'undefined' && Array.isArray(meetings) && meetings.length > 0;
   for (const starter of document.getElementById('chat-starter-prompts')?.children || []) {
-    starter.disabled = !eligible || (!isGeneralMode && meetings.length === 0)
-      || chatState.scopeUpdatePending || chatThreadDetailPending();
+    const emptyAction = starter.dataset?.emptyAction;
+    if (emptyAction === 'import' || emptyAction === 'record') {
+      starter.disabled = false;
+    } else if (emptyAction === 'general') {
+      starter.disabled = !eligible || chatState.scopeUpdatePending || chatThreadDetailPending();
+    } else {
+      starter.disabled = !eligible || (!isGeneralMode && !hasRecordings)
+        || chatState.scopeUpdatePending || chatThreadDetailPending();
+    }
   }
   if (reasonEl) {
     const selected = library?.models?.find((model) => model.modelId === selectedModelId);
@@ -12641,13 +13116,11 @@ function renderChatOnboardingAndComposer() {
   if (headerTitle) {
     headerTitle.textContent = chatState.activeThread
       ? chatState.activeThread.title
-      : (isGeneralMode ? 'General chat' : 'Ask your recordings');
+      : (isGeneralMode ? 'New chat' : 'Ask your recordings');
   }
   if (headerScope) {
-    const generalLabel = 'General chat (no recordings)';
-    headerScope.textContent = isGeneralMode
-      ? (selectedModelId ? `${summaryModelName(selectedModelId, library)} · ${generalLabel}` : generalLabel)
-      : scopeText;
+    headerScope.hidden = !isGeneralMode;
+    headerScope.textContent = isGeneralMode ? 'General chat' : scopeText;
     headerScope.classList.toggle('is-general-mode', isGeneralMode);
   }
   if (scopeBtn) {
@@ -12665,12 +13138,14 @@ function renderChatOnboardingAndComposer() {
   if (emptyHeading) {
     emptyHeading.textContent = isGeneralMode
       ? 'General chat'
-      : 'Ask about your recordings';
+      : (hasRecordings ? 'Ask about your recordings' : 'No recordings yet');
   }
   if (emptySubtitle) {
     emptySubtitle.textContent = isGeneralMode
       ? 'Answers use your local model’s general knowledge without searching your recordings or adding citations. Switch scope anytime to ask about your transcripts.'
-      : 'Answers use only your saved transcripts and link directly to matching timestamps. The local model loads on demand and can be unloaded anytime to free memory.';
+      : (hasRecordings
+        ? 'Answers use only your saved transcripts and link directly to matching timestamps. The local model loads on demand and can be unloaded anytime to free memory.'
+        : 'Record or import audio to ask questions about it.');
   }
 
   if (sendBtn) {
@@ -12680,10 +13155,13 @@ function renderChatOnboardingAndComposer() {
       sendBtn.classList.add('btn-danger');
       sendBtn.disabled = false;
     } else {
+      const hasInput = !input || (typeof canSendChatInput === 'function'
+        ? canSendChatInput(input.value)
+        : String(input.value || '').trim().length > 0);
       sendBtn.textContent = 'Send';
       sendBtn.classList.remove('btn-danger');
       sendBtn.classList.add('btn-primary');
-      sendBtn.disabled = !eligible || chatState.scopeUpdatePending || chatThreadDetailPending();
+      sendBtn.disabled = !eligible || !hasInput || chatState.scopeUpdatePending || chatThreadDetailPending();
     }
   }
   if (input) {
@@ -12694,6 +13172,64 @@ function renderChatOnboardingAndComposer() {
       isGeneralMode ? 'Ask a general question without recordings' : 'Ask a question about your recordings',
     );
   }
+}
+
+function createChatSvgIcon(kind, size = 14) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('viewBox', kind === 'chevron-right' ? '0 0 16 16' : '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.75');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const add = (tag, attrs) => {
+    const el = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    svg.appendChild(el);
+  };
+  if (kind === 'pencil') {
+    add('path', { d: 'M12 20h9' });
+    add('path', { d: 'M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z' });
+  } else if (kind === 'trash') {
+    add('polyline', { points: '3 6 5 6 21 6' });
+    add('path', { d: 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6' });
+    add('path', { d: 'M10 11v6' });
+    add('path', { d: 'M14 11v6' });
+    add('path', { d: 'M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2' });
+  } else if (kind === 'copy') {
+    add('rect', { x: '9', y: '9', width: '13', height: '13', rx: '2', ry: '2' });
+    add('path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' });
+  } else if (kind === 'check') {
+    add('polyline', { points: '20 6 9 17 4 12' });
+  } else if (kind === 'chevron-right') {
+    svg.setAttribute('class', 'chat-sources-chevron');
+    add('path', { d: 'M6 4l4 4-4 4' });
+  }
+  return svg;
+}
+
+function extractChatAnswerCopyText(proseEl, msg) {
+  if (proseEl && typeof proseEl.cloneNode === 'function') {
+    const clone = proseEl.cloneNode(true);
+    for (const btn of clone.querySelectorAll('.chat-code-copy-btn')) {
+      btn.remove();
+    }
+    for (const pill of clone.querySelectorAll('.chat-citation-pill')) {
+      const label = String(pill.textContent || '').trim();
+      pill.replaceWith(document.createTextNode(label ? ` [${label}]` : ''));
+    }
+    const text = (typeof clone.innerText === 'string' && clone.innerText.trim())
+      ? clone.innerText.trim()
+      : String(clone.textContent || '').trim();
+    if (text) return text;
+  }
+  return typeof formatAssistantAnswerCopyText === 'function'
+    ? formatAssistantAnswerCopyText(msg?.content || '', msg?.citations || [])
+    : String(msg?.content || '').trim();
 }
 
 function renderChatThreadSidebar() {
@@ -12818,7 +13354,7 @@ function renderChatThreadSidebar() {
       renameBtn.className = 'chat-thread-action-btn';
       renameBtn.title = 'Rename chat';
       renameBtn.setAttribute('aria-label', `Rename ${thread.title || 'chat'}`);
-      renameBtn.textContent = '✎';
+      renameBtn.appendChild(createChatSvgIcon('pencil', 14));
       renameBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         chatState.editingThreadId = thread.id;
@@ -12830,7 +13366,7 @@ function renderChatThreadSidebar() {
       delBtn.className = 'chat-thread-action-btn is-danger';
       delBtn.title = 'Delete chat';
       delBtn.setAttribute('aria-label', `Delete ${thread.title || 'chat'}`);
-      delBtn.textContent = '✕';
+      delBtn.appendChild(createChatSvgIcon('trash', 14));
       delBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         void deleteChatThreadWithConfirm(thread.id, thread.title);
@@ -12880,21 +13416,62 @@ function renderChatStream() {
     const eligible = isChatModelEligible();
     const currentScope = getCurrentChatScope();
     const isGeneralMode = currentScope.type === 'none';
-    const prompts = buildStarterPrompts(meetings, currentScope);
-    for (const promptText of prompts) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'chat-starter-btn';
-      btn.textContent = promptText;
-      btn.disabled = !eligible || (!isGeneralMode && meetings.length === 0) || chatThreadDetailPending();
-      btn.addEventListener('click', () => {
-        const input = document.getElementById('chat-input');
-        if (!input) return;
-        input.value = promptText;
-        autoResizeChatInput();
-        void sendCurrentChatQuestion();
+    if (!isGeneralMode && meetings.length === 0) {
+      starterGrid.classList.add('chat-empty-actions');
+      const importBtn = document.createElement('button');
+      importBtn.type = 'button';
+      importBtn.className = 'btn btn-primary btn-small';
+      importBtn.dataset.emptyAction = 'import';
+      importBtn.textContent = 'Import audio';
+      importBtn.addEventListener('click', () => {
+        if (typeof triggerAudioImportFromUi === 'function') {
+          triggerAudioImportFromUi(importBtn, { openHistory: true });
+        } else {
+          activateTab('history');
+          document.getElementById('import-audio-button')?.click();
+        }
       });
-      starterGrid.appendChild(btn);
+
+      const recordBtnEl = document.createElement('button');
+      recordBtnEl.type = 'button';
+      recordBtnEl.className = 'btn btn-secondary btn-small';
+      recordBtnEl.dataset.emptyAction = 'record';
+      recordBtnEl.textContent = 'Record audio';
+      recordBtnEl.addEventListener('click', () => {
+        activateTab('record');
+        document.getElementById('record-btn')?.focus();
+      });
+
+      const generalBtn = document.createElement('button');
+      generalBtn.type = 'button';
+      generalBtn.className = 'btn btn-small btn-link-subtle';
+      generalBtn.dataset.emptyAction = 'general';
+      generalBtn.textContent = 'Use General chat';
+      generalBtn.disabled = !eligible || chatState.scopeUpdatePending || chatThreadDetailPending();
+      generalBtn.addEventListener('click', () => {
+        void applyChatScope({ type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] });
+      });
+
+      starterGrid.append(importBtn, recordBtnEl, generalBtn);
+    } else {
+      starterGrid.classList.remove('chat-empty-actions');
+      const prompts = buildStarterPrompts(meetings, currentScope);
+      for (const promptText of prompts) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chat-starter-btn';
+        btn.textContent = promptText;
+        btn.disabled = !eligible || (!isGeneralMode && meetings.length === 0) || chatThreadDetailPending();
+        btn.addEventListener('click', () => {
+          const input = document.getElementById('chat-input');
+          if (!input) return;
+          input.value = promptText;
+          autoResizeChatInput();
+          renderChatOnboardingAndComposer();
+          void sendCurrentChatQuestion();
+        });
+        starterGrid.appendChild(btn);
+      }
     }
   }
 
@@ -12939,6 +13516,7 @@ function renderChatStream() {
     const wrap = document.createElement('article');
     wrap.className = 'chat-turn-assistant';
 
+    let answerProseEl = null;
     const notice = buildAssistantNoticeView(msg, getCurrentChatScope());
     if (notice) {
       const callout = document.createElement('div');
@@ -12991,6 +13569,7 @@ function renderChatStream() {
         documentObj: document,
         onCitationClick: handleChatCitationClick,
       });
+      answerProseEl = prose;
       wrap.appendChild(prose);
     }
 
@@ -13006,9 +13585,12 @@ function renderChatStream() {
       details.className = 'chat-sources-drawer';
 
       const summary = document.createElement('summary');
-      summary.textContent = citations.length > 0
+      summary.appendChild(createChatSvgIcon('chevron-right', 14));
+      const summaryLabel = document.createElement('span');
+      summaryLabel.textContent = citations.length > 0
         ? `Sources (${citations.length})`
         : `Sources inspected (${inspectedSources.length})`;
+      summary.appendChild(summaryLabel);
       details.appendChild(summary);
 
       const list = document.createElement('div');
@@ -13065,13 +13647,53 @@ function renderChatStream() {
     }
 
     const metaText = formatAssistantTurnMeta(msg, summaryModelName);
-    if (metaText) {
+    const showCopyBtn = Boolean(answerProseEl && !notice);
+    if (metaText || showCopyBtn) {
       const meta = document.createElement('div');
       meta.className = 'chat-turn-meta-row';
       if (msg.chatMode === 'general') {
         meta.classList.add('is-general-mode');
       }
-      meta.textContent = metaText;
+      if (metaText) {
+        const metaSpan = document.createElement('span');
+        metaSpan.className = 'chat-turn-meta-text';
+        metaSpan.textContent = metaText;
+        meta.appendChild(metaSpan);
+      }
+      if (showCopyBtn) {
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'chat-copy-answer-btn';
+        copyBtn.setAttribute('aria-label', 'Copy answer');
+        const setCopyVisual = (copied) => {
+          clearElement(copyBtn);
+          copyBtn.appendChild(createChatSvgIcon(copied ? 'check' : 'copy', 14));
+          const labelSpan = document.createElement('span');
+          labelSpan.textContent = copied ? 'Copied' : 'Copy';
+          copyBtn.appendChild(labelSpan);
+          copyBtn.classList.toggle('is-copied', copied);
+        };
+        setCopyVisual(false);
+        let resetTimer = null;
+        copyBtn.addEventListener('click', async () => {
+          const textToCopy = extractChatAnswerCopyText(answerProseEl, msg);
+          try {
+            if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+              throw new Error('Clipboard unavailable');
+            }
+            await navigator.clipboard.writeText(textToCopy);
+            setCopyVisual(true);
+            if (resetTimer) clearTimeout(resetTimer);
+            resetTimer = setTimeout(() => {
+              resetTimer = null;
+              setCopyVisual(false);
+            }, 1500);
+          } catch (_err) {
+            showAppToast('Couldn’t copy the answer.', 'error');
+          }
+        });
+        meta.appendChild(copyBtn);
+      }
       wrap.appendChild(meta);
     }
 
@@ -13213,7 +13835,7 @@ function renderScopePopover(focusedTag) {
   if (selPanel) selPanel.hidden = draft.type !== 'selected_meetings';
   if (tagsSection) tagsSection.hidden = isNone;
   if (datesRow) datesRow.hidden = isNone;
-  if (clearContextBtn) clearContextBtn.hidden = isNone;
+  if (clearContextBtn) clearContextBtn.hidden = true;
   if (fromEl) fromEl.value = draft.dateFrom ? String(draft.dateFrom).slice(0, 10) : '';
   if (toEl) toEl.value = draft.dateTo ? String(draft.dateTo).slice(0, 10) : '';
 
@@ -13393,8 +14015,61 @@ function toggleChatScopePopover(forceOpen = null) {
   }
 }
 
-function closeChatMobileSidebar() {
-  document.getElementById('chat-tab')?.classList.remove('is-sidebar-drawer-open');
+let chatMobileDrawerOpener = null;
+let chatMobileDrawerAnimTimer = null;
+
+function openChatMobileSidebar(opener = null) {
+  const tab = document.getElementById('chat-tab');
+  const scrim = document.getElementById('chat-sidebar-scrim');
+  const main = tab?.querySelector('.chat-main');
+  const sidebar = document.getElementById('chat-sidebar');
+  if (!tab) return;
+  chatMobileDrawerOpener = opener || document.activeElement || document.getElementById('chat-sidebar-open-btn');
+  if (chatMobileDrawerAnimTimer) {
+    clearTimeout(chatMobileDrawerAnimTimer);
+    chatMobileDrawerAnimTimer = null;
+  }
+  tab.classList.add('is-sidebar-drawer-animating');
+  tab.classList.add('is-sidebar-drawer-open');
+  if (scrim) scrim.hidden = false;
+  if (main) main.inert = true;
+  chatMobileDrawerAnimTimer = setTimeout(() => {
+    chatMobileDrawerAnimTimer = null;
+    tab.classList.remove('is-sidebar-drawer-animating');
+  }, 180);
+  const firstFocusable = sidebar?.querySelector('button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden])');
+  firstFocusable?.focus();
+}
+
+function closeChatMobileSidebar({ restoreFocus = false, animate = true } = {}) {
+  const tab = document.getElementById('chat-tab');
+  const scrim = document.getElementById('chat-sidebar-scrim');
+  const main = tab?.querySelector('.chat-main');
+  if (!tab) return;
+  const wasOpen = tab.classList.contains('is-sidebar-drawer-open');
+  if (chatMobileDrawerAnimTimer) {
+    clearTimeout(chatMobileDrawerAnimTimer);
+    chatMobileDrawerAnimTimer = null;
+  }
+  if (animate && wasOpen) {
+    tab.classList.add('is-sidebar-drawer-animating');
+    chatMobileDrawerAnimTimer = setTimeout(() => {
+      chatMobileDrawerAnimTimer = null;
+      tab.classList.remove('is-sidebar-drawer-animating');
+    }, 180);
+  } else {
+    tab.classList.remove('is-sidebar-drawer-animating');
+  }
+  tab.classList.remove('is-sidebar-drawer-open');
+  if (scrim) scrim.hidden = true;
+  if (main) main.inert = false;
+  if (restoreFocus && wasOpen) {
+    const target = chatMobileDrawerOpener?.isConnected
+      ? chatMobileDrawerOpener
+      : document.getElementById('chat-sidebar-open-btn');
+    target?.focus();
+  }
+  if (!wasOpen) chatMobileDrawerOpener = null;
 }
 
 async function sendChatQuestionText(rawQuestion, { overrideScope = null, restoreInputOnError = false } = {}) {
@@ -13655,21 +14330,66 @@ function setupChatWorkspace() {
     const tab = document.getElementById('chat-tab');
     if (!tab) return;
     if (window.innerWidth <= 900) {
-      tab.classList.remove('is-sidebar-drawer-open');
+      closeChatMobileSidebar({ restoreFocus: true });
     } else {
       tab.classList.toggle('is-sidebar-collapsed', true);
     }
   });
 
-  document.getElementById('chat-sidebar-open-btn')?.addEventListener('click', () => {
+  document.getElementById('chat-sidebar-open-btn')?.addEventListener('click', (event) => {
     const tab = document.getElementById('chat-tab');
     if (!tab) return;
     if (window.innerWidth <= 900) {
-      tab.classList.toggle('is-sidebar-drawer-open');
+      if (tab.classList.contains('is-sidebar-drawer-open')) {
+        closeChatMobileSidebar({ restoreFocus: true });
+      } else {
+        openChatMobileSidebar(event.currentTarget);
+      }
     } else {
       tab.classList.remove('is-sidebar-collapsed');
     }
   });
+
+  document.getElementById('chat-sidebar-scrim')?.addEventListener('click', () => {
+    closeChatMobileSidebar({ restoreFocus: true });
+  });
+
+  document.getElementById('chat-tab')?.addEventListener('keydown', (event) => {
+    const tab = document.getElementById('chat-tab');
+    if (!tab || !tab.classList.contains('is-sidebar-drawer-open')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeChatMobileSidebar({ restoreFocus: true });
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const sidebar = document.getElementById('chat-sidebar');
+    if (!sidebar) return;
+    const focusables = [...sidebar.querySelectorAll('button, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => !el.disabled && !el.hidden && el.getClientRects().length);
+    if (!focusables.length) return;
+    const index = focusables.indexOf(document.activeElement);
+    if (event.shiftKey && index <= 0) {
+      event.preventDefault();
+      focusables[focusables.length - 1].focus();
+    } else if (!event.shiftKey && (index === focusables.length - 1 || index < 0)) {
+      event.preventDefault();
+      focusables[0].focus();
+    }
+  });
+
+  if (typeof window.matchMedia === 'function') {
+    const chatNarrowMq = window.matchMedia('(max-width: 900px)');
+    const onChatBreakpointChange = (e) => {
+      if (!e.matches) {
+        closeChatMobileSidebar({ restoreFocus: false, animate: false });
+      }
+    };
+    if (typeof chatNarrowMq.addEventListener === 'function') {
+      chatNarrowMq.addEventListener('change', onChatBreakpointChange);
+    }
+  }
 
   document.getElementById('chat-thread-search')?.addEventListener('input', (e) => {
     chatState.threadFilter = e.target.value || '';
@@ -13701,7 +14421,10 @@ function setupChatWorkspace() {
 
   const chatInput = document.getElementById('chat-input');
   if (chatInput) {
-    chatInput.addEventListener('input', autoResizeChatInput);
+    chatInput.addEventListener('input', () => {
+      autoResizeChatInput();
+      renderChatOnboardingAndComposer();
+    });
     chatInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
@@ -13944,57 +14667,102 @@ function getDefaultCaptureMode() {
 // ---- Record-page "Test mic" preflight check ----
 
 let micPreflightController = null;
-let micPreflightSnapshot = { state: 'idle', level: 0, message: '' };
+let micPreflightSnapshot = { state: 'idle', active: false, level: 0, meterRatio: 0, message: '', detailMessage: '', deviceMatch: null, testedDeviceName: '' };
+let micPreflightMeterSmoothed = 0;
+let micPreflightLastAnnouncedKey = '';
 
-function isMicPreflightActiveState(state) {
-  return state === 'requesting' || state === 'listening';
+function isMicPreflightActiveState(snapshotOrState) {
+  if (snapshotOrState && typeof snapshotOrState === 'object') {
+    if (typeof snapshotOrState.active === 'boolean') {
+      return snapshotOrState.active;
+    }
+    return snapshotOrState.state === 'requesting' || snapshotOrState.state === 'listening';
+  }
+  return snapshotOrState === 'requesting' || snapshotOrState === 'listening';
 }
 
 function renderMicPreflightState(snapshot) {
-  micPreflightSnapshot = snapshot || { state: 'idle', level: 0, message: '' };
+  micPreflightSnapshot = snapshot || { state: 'idle', active: false, level: 0, meterRatio: 0, message: '', detailMessage: '', deviceMatch: null, testedDeviceName: '' };
+  renderMicPreflightState.activeSnapshot = micPreflightSnapshot;
   const btn = document.getElementById('mic-preflight-btn');
   const statusEl = document.getElementById('mic-preflight-status');
   const meterFill = document.getElementById('mic-preflight-meter-fill');
   const textEl = document.getElementById('mic-preflight-text');
 
-  const active = isMicPreflightActiveState(micPreflightSnapshot.state);
+  const active = isMicPreflightActiveState(micPreflightSnapshot);
+  const state = micPreflightSnapshot.state || 'idle';
+  const isFallback = micPreflightSnapshot.deviceMatch === 'fallback';
   if (btn) {
     btn.textContent = active ? 'Stop test' : 'Test mic';
     btn.classList.toggle('is-active', active);
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
   if (!statusEl) return;
-  if (!micPreflightSnapshot.state || micPreflightSnapshot.state === 'idle') {
-    statusEl.hidden = true;
-    statusEl.dataset.state = 'idle';
-    if (meterFill) meterFill.style.width = '0%';
-    if (textEl) textEl.textContent = '';
-    return;
+
+  const isDesktopOnly = typeof getDefaultCaptureMode === 'function' && getDefaultCaptureMode() === 'desktop-only';
+  statusEl.hidden = isDesktopOnly;
+  statusEl.dataset.state = state;
+  if (isFallback && state !== 'idle' && state !== 'error' && state !== 'requesting') {
+    statusEl.dataset.fallback = 'true';
+  } else {
+    delete statusEl.dataset.fallback;
   }
-  statusEl.hidden = false;
-  statusEl.dataset.state = micPreflightSnapshot.state;
+
   if (meterFill) {
-    const pct = Math.max(0, Math.min(100, Math.round((Number(micPreflightSnapshot.level) || 0) * 450)));
-    meterFill.style.width = `${pct}%`;
+    let ratio = 0;
+    if (active && state !== 'requesting' && state !== 'idle' && state !== 'error') {
+      if (typeof micPreflightSnapshot.meterRatio === 'number' && Number.isFinite(micPreflightSnapshot.meterRatio)) {
+        ratio = Math.max(0, Math.min(1, micPreflightSnapshot.meterRatio));
+        micPreflightMeterSmoothed = ratio;
+      } else {
+        const rawRatio = typeof mapRmsToMeterRatio === 'function'
+          ? mapRmsToMeterRatio(micPreflightSnapshot.level)
+          : Math.max(0, Math.min(1, (Number(micPreflightSnapshot.level) || 0) * 4.5));
+        ratio = typeof smoothMeterRatio === 'function'
+          ? smoothMeterRatio(micPreflightMeterSmoothed, rawRatio)
+          : rawRatio;
+        micPreflightMeterSmoothed = ratio;
+      }
+    } else {
+      micPreflightMeterSmoothed = 0;
+    }
+    if (meterFill.style) {
+      meterFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    }
   }
+
+  const nextMessage = state === 'idle' ? '' : (micPreflightSnapshot.message || '');
+  const nextDetail = state === 'idle' ? '' : (micPreflightSnapshot.detailMessage || nextMessage);
+  statusEl.title = nextDetail;
+  if (typeof statusEl.setAttribute === 'function') {
+    if (nextDetail) {
+      statusEl.setAttribute('aria-label', nextDetail);
+    } else if (typeof statusEl.removeAttribute === 'function') {
+      statusEl.removeAttribute('aria-label');
+    }
+  }
+
   if (textEl) {
-    const nextMessage = micPreflightSnapshot.message || '';
-    if (textEl.textContent !== nextMessage) {
+    // Update the live region only when state, device identity, or visible copy changes.
+    const announceKey = `${state}|${micPreflightSnapshot.deviceMatch || ''}|${micPreflightSnapshot.testedDeviceName || ''}|${nextMessage}`;
+    if (announceKey !== micPreflightLastAnnouncedKey || textEl.textContent !== nextMessage) {
+      micPreflightLastAnnouncedKey = announceKey;
       textEl.textContent = nextMessage;
     }
   }
 }
 
-async function stopMicPreflight() {
+async function stopMicPreflight({ retainResult = false } = {}) {
   if (micPreflightController && typeof micPreflightController.stop === 'function') {
-    return micPreflightController.stop();
+    return micPreflightController.stop({ retainResult });
   }
-  renderMicPreflightState({ state: 'idle', level: 0, message: '' });
+  renderMicPreflightState({ state: 'idle', active: false, level: 0, meterRatio: 0, message: '', detailMessage: '', deviceMatch: null, testedDeviceName: '' });
   return undefined;
 }
 
 function updateMicPreflightControlsVisibility() {
   const btn = document.getElementById('mic-preflight-btn');
+  const statusEl = document.getElementById('mic-preflight-status');
   if (!btn) return;
   const captureMode = getDefaultCaptureMode();
   const isDesktopOnly = captureMode === 'desktop-only';
@@ -14006,12 +14774,29 @@ function updateMicPreflightControlsVisibility() {
       isRecordingCancelling: recordingState === 'cancelling',
     })
     : !isDesktopOnly && recordingState === 'idle';
+  const micEl = typeof micSelect !== 'undefined' && micSelect ? micSelect : document.getElementById('mic-select');
+  const noMicSelected = Boolean(micEl && String(micEl.value || '').trim() === '');
 
   btn.hidden = isDesktopOnly;
-  btn.disabled = !available || isInitializing || !recordingHydrated || rendererQuitCommitted;
-  if (isDesktopOnly || !available) {
-    if (micPreflightSnapshot.state && micPreflightSnapshot.state !== 'idle') {
-      void stopMicPreflight();
+  btn.disabled = !available || noMicSelected || isInitializing || !recordingHydrated || rendererQuitCommitted;
+  if (noMicSelected && !isDesktopOnly) {
+    btn.title = 'Select a microphone first';
+    if (typeof btn.setAttribute === 'function') {
+      btn.setAttribute('aria-description', 'Select a microphone first');
+    }
+  } else {
+    btn.title = 'Check microphone signal before recording';
+    if (typeof btn.removeAttribute === 'function') {
+      btn.removeAttribute('aria-description');
+    }
+  }
+  if (statusEl) {
+    statusEl.hidden = isDesktopOnly;
+  }
+  if (isDesktopOnly || !available || noMicSelected) {
+    const activeSnap = renderMicPreflightState.activeSnapshot;
+    if (activeSnap && activeSnap.state && activeSnap.state !== 'idle') {
+      void stopMicPreflight({ retainResult: false });
     }
   }
 }
@@ -14022,11 +14807,16 @@ function setupMicPreflightControls() {
   btn.dataset.bound = 'true';
 
   btn.addEventListener('click', async () => {
-    if (isMicPreflightActiveState(micPreflightSnapshot.state)) {
-      await stopMicPreflight();
+    if (isMicPreflightActiveState(micPreflightSnapshot)) {
+      await stopMicPreflight({ retainResult: true });
       return;
     }
     if (typeof createMicPreflightController !== 'function') {
+      return;
+    }
+    const selectedId = micSelect ? String(micSelect.value || '').trim() : '';
+    if (!selectedId) {
+      updateMicPreflightControlsVisibility();
       return;
     }
     if (!micPreflightController) {
@@ -14047,16 +14837,28 @@ function setupMicPreflightControls() {
     const selectedOption = micSelect && micSelect.options && micSelect.selectedIndex >= 0
       ? micSelect.options[micSelect.selectedIndex]
       : null;
+    const rawDeviceName = selectedOption?.dataset?.deviceName
+      || (selectedOption ? String(selectedOption.textContent || '').replace(/\s*\(\d+\s*Hz\)\s*$/i, '').trim() : '');
+    const isDefault = Boolean(
+      selectedOption?.dataset?.isDefault === 'true'
+      || (lastDefaultInputId !== null && selectedId === lastDefaultInputId),
+    );
     await micPreflightController.start({
       captureMode: getDefaultCaptureMode(),
       isRecording: recordingState !== 'idle',
       isRecordingStopping: recordingState === 'stopping',
       isRecordingCancelling: recordingState === 'cancelling',
-      selectedMicId: micSelect ? micSelect.value : '',
-      selectedMicLabel: selectedOption ? selectedOption.textContent : '',
+      selectedMicId: selectedId,
+      selectedMicLabel: rawDeviceName,
+      isSystemDefault: isDefault,
     });
   });
 
+  if (typeof registerCleanup === 'function') {
+    registerCleanup(() => {
+      void stopMicPreflight();
+    });
+  }
   updateMicPreflightControlsVisibility();
 }
 

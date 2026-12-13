@@ -307,8 +307,14 @@ function exerciseChatAndTagControls() {
   });
   const unavailableControls = checkEligibility();
   chatState.pendingModelId = ready.modelId;
+  const chatInput = document.getElementById('chat-input');
+  chatInput.value = '   ';
   renderChatOnboardingAndComposer();
-  const availableControls = checkEligibility();
+  const availableEmptySendDisabled = document.getElementById('chat-send-btn').disabled;
+  chatInput.value = 'What was decided?';
+  renderChatOnboardingAndComposer();
+  const availableControls = { ...checkEligibility(), emptySendDisabled: availableEmptySendDisabled };
+  chatInput.value = '';
 
   const recoveryCards = [null, 'missing', 'unavailable'].map((modelId) => {
     chatState.modelState = { status: 'release_error', modelId };

@@ -114,6 +114,7 @@ test('History and Chat preserve summary layout, pending edits, and keyboard cont
   assert.equal(result.chatAndTags.unavailableControls.sendDisabled, true);
   assert.ok(result.chatAndTags.unavailableControls.starterDisabled.length);
   assert.ok(result.chatAndTags.unavailableControls.starterDisabled.every(Boolean));
+  assert.equal(result.chatAndTags.availableControls.emptySendDisabled, true);
   assert.equal(result.chatAndTags.availableControls.sendDisabled, false);
   assert.ok(result.chatAndTags.availableControls.starterDisabled.every((disabled) => !disabled));
   assert.deepEqual(result.chatAndTags.recoveryCards, ['ready', 'ready', 'unavailable']);

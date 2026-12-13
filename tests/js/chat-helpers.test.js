@@ -10,7 +10,9 @@ const {
   buildAssistantNoticeView,
   buildModelMemoryPillView,
   buildStarterPrompts,
+  canSendChatInput,
   filterChatThreads,
+  formatAssistantAnswerCopyText,
   formatAssistantTurnMeta,
   formatChatScopeLabel,
   formatScopeMeetingDate,
@@ -375,4 +377,19 @@ test('formatScopeMeetingDate and formatScopeMeetingDateTooltip format compact an
   assert.equal(formatScopeMeetingDate(null, now), '');
   assert.equal(formatScopeMeetingDate('not-a-date', now), '');
   assert.equal(formatScopeMeetingDateTooltip('not-a-date'), '');
+});
+
+test('canSendChatInput rejects whitespace-only text and formatAssistantAnswerCopyText preserves line breaks with readable citations', () => {
+  assert.equal(canSendChatInput(''), false);
+  assert.equal(canSendChatInput('   \n\t  '), false);
+  assert.equal(canSendChatInput('hello'), true);
+
+  const copied = formatAssistantAnswerCopyText(
+    'First point [E1].\n\nSecond point [E2].',
+    [
+      { evidenceId: 'E1', meetingTitle: 'Launch Sync', startSec: 65 },
+      { evidenceId: 'E2', meetingTitle: 'Design Review', startSec: null, sourceType: 'summary' },
+    ],
+  );
+  assert.equal(copied, 'First point [Launch Sync · 01:05].\n\nSecond point [Design Review · Summary].');
 });

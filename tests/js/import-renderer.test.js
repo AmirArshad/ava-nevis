@@ -31,8 +31,9 @@ test('sidebar opens History and the import dialog restores focus to its opener',
   const result = JSON.parse(output.split('IMPORT_RENDERER_RESULT ')[1]);
   assert.equal(result.historyOpened, true);
   assert.equal(result.opened, true); assert.equal(result.name, 'Long meeting.wav');
-  assert.equal(result.focus, 'import-audio-language'); assert.equal(result.inert, true);
+  assert.equal(result.focus, 'import-audio-tag'); assert.equal(result.inert, true);
   assert.equal(result.resultActionsHidden, true);
+  assert.equal(result.languageCollapsed, true);
   assert.equal(result.call.transcriptionSelection.engine, 'parakeet');
   // H-2: the import sends the language chosen in the dialog (default Auto-detect).
   assert.equal(result.call.transcriptionSelection.language, 'auto');
@@ -53,6 +54,7 @@ test('sidebar opens History and the import dialog restores focus to its opener',
   assert.equal(result.failedRetryVisible, true); assert.match(result.failedText, /transcription/i);
   assert.match(result.readyText, /Finished transcript/); assert.equal(result.readyRetryHidden, true);
   assert.equal(result.focusAfterDismiss, 'import-audio-button');
+  assert.equal(result.alertCalled, false);
   assert.match(result.pickerMessage, /Could not choose a file/);
   assert.equal(result.immediateOpenId, 'fresh'); assert.equal(result.immediateOpenFocus, 'cap-play-btn');
   assert.deepEqual(result.shortWindowLayout, {

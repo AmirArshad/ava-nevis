@@ -20,8 +20,9 @@ app.whenReady().then(async () => {
       const name = document.getElementById('import-audio-name').textContent;
       const focus = document.activeElement.id;
       const inert = document.getElementById('history-tab').closest('body > *')?.inert;
-      const resultActionsHidden = ['import-audio-open', 'import-audio-retry'].every((id) =>
+      const resultActionsHidden = ['import-audio-open', 'import-audio-retry', 'import-audio-another'].every((id) =>
         getComputedStyle(document.getElementById(id)).display === 'none');
+      const languageCollapsed = document.getElementById('import-audio-language-details')?.open === false;
       document.getElementById('import-audio-submit').click();
       await new Promise(resolve => setTimeout(resolve, 30));
       const resultTitle = document.getElementById('import-audio-title').textContent;
@@ -93,9 +94,11 @@ app.whenReady().then(async () => {
       await new Promise(resolve => setTimeout(resolve, 30));
       const focusAfterDismiss = document.activeElement.id;
       let pickerMessage = '';
-      window.alert = message => { pickerMessage = message; };
+      let alertCalled = false;
+      window.alert = () => { alertCalled = true; };
       window.__importTest.pickerFails = true;
       button.click(); await new Promise(resolve => setTimeout(resolve, 30));
+      pickerMessage = document.getElementById('app-toast')?.textContent || '';
       window.__importTest.pickerFails = false;
       let releaseOpenList;
       window.__importTest.listGate = new Promise(resolve => { releaseOpenList = resolve; });
@@ -107,7 +110,7 @@ app.whenReady().then(async () => {
       releaseOpenList(); window.__importTest.listGate = null;
       await new Promise(resolve => setTimeout(resolve, 30));
       const immediateOpenFocus = document.activeElement.id;
-      return { historyOpened, opened, name, focus, inert, resultActionsHidden, resultTitle, resultFocus, activeStatus, readyStatus, staleStatus, call, closed, restored, draftPreserved, returnedToEdit, finalFocus, diskMessage, diskRetry, retryResult, placeholderText, hasActivity, previousText, cancelChip, rowFocus, failedRetryVisible, failedText, readyText, readyRetryHidden, focusAfterDismiss, pickerMessage, immediateOpenId, immediateOpenFocus };
+      return { historyOpened, opened, name, focus, inert, resultActionsHidden, languageCollapsed, resultTitle, resultFocus, activeStatus, readyStatus, staleStatus, call, closed, restored, draftPreserved, returnedToEdit, finalFocus, diskMessage, diskRetry, retryResult, placeholderText, hasActivity, previousText, cancelChip, rowFocus, failedRetryVisible, failedText, readyText, readyRetryHidden, focusAfterDismiss, pickerMessage, alertCalled, immediateOpenId, immediateOpenFocus };
     })()`, true);
     win.setContentSize(420, 360);
     win.webContents.enableDeviceEmulation({
@@ -120,10 +123,12 @@ app.whenReady().then(async () => {
       await new Promise(resolve => setTimeout(resolve, 50));
       const dialog = document.querySelector('#import-audio-modal .modal-content');
       document.getElementById('import-audio-name').textContent = 'QuarterlyPlanningSession'.repeat(10) + '.wav';
+      const langDetails = document.getElementById('import-audio-language-details');
+      if (langDetails) langDetails.open = true;
       dialog.getAnimations().forEach(animation => animation.finish());
       const footer = dialog.querySelector('.modal-actions');
       const formBody = dialog.querySelector('.modal-body');
-      const lastField = document.getElementById('import-audio-tag');
+      const lastField = document.getElementById('import-audio-language');
       const initialFooterTop = footer.getBoundingClientRect().top;
       formBody.scrollTop = formBody.scrollHeight;
       const dialogBounds = dialog.getBoundingClientRect();

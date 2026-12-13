@@ -78,6 +78,7 @@ function makeSvgIcon(initiallyHidden) {
 function makeMuteButton() {
   const unmutedIcon = makeSvgIcon(false);
   const mutedIcon = makeSvgIcon(true);
+  const actionSpan = { textContent: '' };
   const attrs = {};
   return {
     disabled: false,
@@ -86,11 +87,13 @@ function makeMuteButton() {
     attrs,
     unmutedIcon,
     mutedIcon,
+    actionSpan,
     setAttribute(k, v) { attrs[k] = String(v); },
     getAttribute(k) { return attrs[k]; },
     querySelector(sel) {
       if (sel === '.icon-unmuted') return unmutedIcon;
       if (sel === '.icon-muted') return mutedIcon;
+      if (sel === '.track-mute-action') return actionSpan;
       return null;
     },
   };
@@ -250,6 +253,8 @@ test('live mute toggle updates buttons, visualizer, status pill, presence pill, 
   // Start mic mute; second rapid click while in-flight is ignored.
   const firstClick = h.context.toggleRecordingSourceMute('mic');
   assert.equal(h.micMuteBtn.disabled, true, 'button disabled while IPC in-flight');
+  assert.equal(h.micMuteBtn.classList.contains('is-pending'), true, 'pending class applied while IPC in-flight');
+  assert.equal(h.micMuteBtn.actionSpan.textContent, 'Mute mic', 'pending never predicts result');
   await h.context.toggleRecordingSourceMute('mic');
   assert.equal(h.muteCalls.length, 1, 'duplicate click blocked while in-flight');
 
@@ -257,6 +262,8 @@ test('live mute toggle updates buttons, visualizer, status pill, presence pill, 
   await firstClick;
 
   assert.equal(h.micMuteBtn.disabled, false);
+  assert.equal(h.micMuteBtn.classList.contains('is-pending'), false);
+  assert.equal(h.micMuteBtn.actionSpan.textContent, 'Unmute mic');
   assert.equal(h.micMuteBtn.getAttribute('aria-pressed'), 'true');
   assert.equal(h.micMuteBtn.getAttribute('aria-label'), 'Unmute microphone');
   assert.equal(h.micMuteBtn.classList.contains('is-muted'), true);
@@ -301,6 +308,8 @@ test('rejected mute IPC keeps authoritative state and marks degraded desktop una
   await h.context.toggleRecordingSourceMute('desktop');
   assert.equal(h.context.activeDesktopDegraded, true);
   assert.equal(h.desktopMuteBtn.disabled, true);
+  assert.equal(h.desktopMuteBtn.classList.contains('is-unavailable'), true);
+  assert.equal(h.desktopMuteBtn.actionSpan.textContent, 'Desktop unavailable');
   assert.equal(h.desktopMuteBtn.getAttribute('aria-pressed'), 'false');
   assert.equal(h.desktopMuteBtn.getAttribute('aria-label'), 'Desktop audio unavailable');
   assert.ok(h.logs.some((l) => l.level === 'warning' && /Could not update desktop audio mute/.test(l.msg)));

@@ -445,11 +445,50 @@
     });
   }
 
+  function formatCitationTimestampPlain(seconds) {
+    if (seconds == null || seconds === '') {
+      return '';
+    }
+    const num = Number(seconds);
+    if (!Number.isFinite(num) || num < 0) {
+      return '';
+    }
+    const total = Math.floor(num);
+    const hrs = Math.floor(total / 3600);
+    const mins = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    const mm = String(mins).padStart(2, '0');
+    const ss = String(secs).padStart(2, '0');
+    return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`;
+  }
+
+  function formatAssistantAnswerCopyText(content, citations = []) {
+    const raw = String(content || '').trim();
+    if (!raw) return '';
+    const byId = new Map();
+    for (const c of Array.isArray(citations) ? citations : []) {
+      if (c && c.evidenceId) {
+        const title = c.meetingTitle || 'Recording';
+        const ts = formatCitationTimestampPlain(c.startSec);
+        const isSummary = c.startSec == null && (c.sourceType === 'summary' || /summary/i.test(String(c.passageKey || '')));
+        const label = ts ? `${title} · ${ts}` : (isSummary ? `${title} · Summary` : title);
+        byId.set(String(c.evidenceId).toUpperCase(), `[${label}]`);
+      }
+    }
+    return raw.replace(/\[(E\d+)\]/gi, (match, id) => byId.get(id.toUpperCase()) || match);
+  }
+
+  function canSendChatInput(rawValue) {
+    return String(rawValue || '').trim().length > 0;
+  }
+
   return {
     buildAssistantNoticeView,
     buildModelMemoryPillView,
     buildStarterPrompts,
+    canSendChatInput,
     filterChatThreads,
+    formatAssistantAnswerCopyText,
     formatAssistantTurnMeta,
     formatChatScopeLabel,
     formatScopeMeetingDate,

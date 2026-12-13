@@ -272,26 +272,34 @@
     muted = false,
     available = true,
     disabled = false,
+    pending = false,
   } = {}) {
     const isMic = source === 'mic';
     const subjectLower = isMic ? 'microphone' : 'desktop audio';
     const subjectTitle = isMic ? 'Microphone' : 'Desktop audio';
+    const shortSubject = isMic ? 'mic' : 'desktop';
+    const shortTitle = isMic ? 'Mic' : 'Desktop';
     const isAvailable = Boolean(available);
     const isMuted = isAvailable && Boolean(muted);
-    const isDisabled = Boolean(disabled) || !isAvailable;
+    const isPending = isAvailable && Boolean(pending);
+    const isDisabled = Boolean(disabled) || isPending || !isAvailable;
 
+    let label;
     let ariaLabel;
     let canvasAriaLabel;
     let tone;
     if (!isAvailable) {
+      label = `${shortTitle} unavailable`;
       ariaLabel = `${subjectTitle} unavailable`;
       canvasAriaLabel = `${subjectTitle} input unavailable`;
       tone = 'unavailable';
     } else if (isMuted) {
+      label = `Unmute ${shortSubject}`;
       ariaLabel = `Unmute ${subjectLower}`;
       canvasAriaLabel = `${subjectTitle} muted`;
       tone = 'muted';
     } else {
+      label = `Mute ${shortSubject}`;
       ariaLabel = `Mute ${subjectLower}`;
       canvasAriaLabel = `Live ${subjectLower} input level`;
       tone = 'active';
@@ -300,6 +308,8 @@
     return {
       disabled: isDisabled,
       pressed: isMuted,
+      pending: isPending,
+      label,
       ariaLabel,
       title: ariaLabel,
       canvasAriaLabel,
