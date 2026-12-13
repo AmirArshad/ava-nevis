@@ -1392,6 +1392,12 @@ async function setupParakeet({
   if (!target.ok) {
     throw fail(target.code || 'PARAKEET_SELECTION_UNAVAILABLE', target.message);
   }
+  if (device && String(device).trim().toLowerCase() === 'cuda' && target.device !== 'cuda') {
+    throw fail(
+      'PARAKEET_SELECTION_UNAVAILABLE',
+      `Parakeet CUDA setup is not supported on ${platform} ${arch}.`,
+    );
+  }
   const storeMode = isStoreDistribution(distributionMode);
   const bundled = resolveBundledRuntime({
     distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, packaged, fsModule,
@@ -1717,6 +1723,12 @@ async function validateParakeet({
   });
   if (!target.ok) {
     throw fail(target.code || 'PARAKEET_SELECTION_UNAVAILABLE', target.message);
+  }
+  if (device && String(device).trim().toLowerCase() === 'cuda' && target.device !== 'cuda') {
+    throw fail(
+      'PARAKEET_SELECTION_UNAVAILABLE',
+      `Parakeet CUDA setup is not supported on ${platform} ${arch}.`,
+    );
   }
   const bundled = resolveBundledRuntime({
     distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, packaged, fsModule,

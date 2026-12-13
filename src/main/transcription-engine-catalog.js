@@ -551,13 +551,6 @@ function resolveAdapterForTarget({ platform, arch, osRelease, device } = {}) {
   let match;
   const normalizedDevice = device == null ? '' : String(device).trim().toLowerCase();
   if (normalizedPlatform === 'darwin' && normalizedArch === 'arm64') {
-    if (normalizedDevice && normalizedDevice !== 'mps' && normalizedDevice !== 'cpu') {
-      return {
-        ok: false,
-        code: 'PARAKEET_SELECTION_UNAVAILABLE',
-        message: `Unsupported Parakeet device "${normalizedDevice}" for ${normalizedPlatform} ${normalizedArch}.`,
-      };
-    }
     match = matches[0];
   } else if (normalizedDevice === 'cuda') {
     match = matches.find((target) => target.device === 'cuda') || matches[0];
