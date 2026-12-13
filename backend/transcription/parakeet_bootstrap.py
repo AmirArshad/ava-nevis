@@ -345,7 +345,12 @@ def preload_windows_cuda_dlls(runtime_dir: str, *, loader=None, add_directory=No
                 _DLL_DIR_HANDLES.append(handle)
         try:
             load(str(dll))
-        except OSError:
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 206:
+                print(
+                    f"[parakeet-bootstrap] WinError 206 (MAX_PATH, {len(str(dll))} chars) loading {dll.name}",
+                    file=sys.stderr,
+                )
             continue
         loaded.append(dll.name)
     if loader is None and add_directory is None:

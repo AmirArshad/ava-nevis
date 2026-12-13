@@ -32,12 +32,12 @@ No lint/typecheck/E2E npm target. Setup/native checks: README.md and docs/develo
 - Never add cloud processing, telemetry, background uploads, embedded/proxied secrets or hidden downloads. Model/add-on setup is explicit; summaries are user-triggered. Keep tokens in safeStorage and validated stdin. Jail legacy cleanup.
 - Store recordings, metadata, FTS5 search, Chat threads and AI sidecars in Electron userData, never the repo. Preserve locks, atomic writes, recovery, non-destructive speaker names/tags and stop/discard distinctions.
 - One model process runs at a time, releasing before switching, setup tests or removal. Keep citations verified against retrieved transcripts.
-- Preserve Windows 10/11 x64, macOS arm64 and Linux x86_64 targets (packaging owns macOS minimum). New transcription is Parakeet v3 only: bundled CPU int8 on Windows/Linux, CUDA 13 after explicit setup, MLX on Apple Silicon; no CPU fallback for a GPU request.
+- Preserve Windows 10/11 x64, macOS arm64 and Linux x86_64 targets (packaging owns macOS minimum). New transcription is Parakeet v3 only: bundled CPU int8 on Windows/Linux, CUDA 13 after explicit setup (keep Windows DLL paths within MAX_PATH), MLX on Apple Silicon; no CPU fallback for GPU requests.
 - Linux device IDs are opaque strings; never parseInt them. Keep feature GPU gates and Repair, plus legacy Uninstall. Linux speaker ID is driver-only Speakrs; Summaries & Chat need their own CUDA gate. Never add CPU/cloud fallbacks for those add-ons.
 - Keep supported Omarchy/CachyOS Hyprland/Wayland/PipeWire distinct from experimental tiers. Use compatibility evidence for acceptance claims; never infer hardware success from CI.
 - Change IPC owner, preload, every renderer caller and characterization tests together. Keep facade export key sets and AI_ADDON_PROGRESS_CHANNEL / AI_ADDON_CANCEL_CODE values.
 - UI/docs use `recording`/`audio`/`Summaries & Chat` in plain copy; internal modules, IPC, DOM IDs and on-disk `meetings.json`/`meeting_*` names stay.
-- Never edit generated resources, dist, native targets, Swift .build, caches or local data. Update locks deliberately. Never commit secrets or local settings. Before commits/publication follow `.agents/README.md` privacy checks.
+- Never edit generated resources, dist, native targets, Swift .build, caches or local data. Update locks deliberately; never commit secrets or local settings. Follow `.agents/README.md` privacy checks before commits/publication.
 - Read the applicable canonical contract before editing:
 
 | Surface | Read first |
@@ -51,13 +51,13 @@ No lint/typecheck/E2E npm target. Setup/native checks: README.md and docs/develo
 
 ## Working agreements
 
-- Default inline; delegate for independent high-context work or when requested. Keep plans file-level; skip plans for trivial fixes. No forced chains.
+- Default inline; delegate independent high-context work or when asked. Keep plans file-level; skip for trivial fixes. No forced chains.
 - Preserve behavior before simplifying; extract behind stable interfaces and explicit platforms.
-- Iterate with focused tests; run `npm run test:all` before any PR and for cross-cutting, recorder, persistence, packaging or security changes. Instruction/docs/setup edits use their own checks. Use real types/bytes where fakes hide behavior.
-- Reuse passing evidence while code, deps and env are unchanged, including at commit/push. Inspect the final diff; repeat checks only for changed inputs or unresolved concerns. One lead owns full-suite/installer gates in parallel work.
-- Search paths/symbols before large reads; load contracts once. Read long plans selectively; query lockfile keys instead of dumping files. Skip generated/ignored trees unless diagnosing.
-- Log verbose build/test output to ignored files, keep exit code, read summaries/failures. Wait for completion; no short polls. Run one build per output tree unless inputs change.
-- Stage/commit/push/publish only with user authorization; editing permission is not enough. Never credit an agent or AI tool in commits or PRs: no `Co-Authored-By` or "Generated with" lines.
+- Iterate with focused tests; run `npm run test:all` before PRs and cross-cutting, recorder, persistence, packaging or security changes. Docs/setup edits use their own checks. Use real types/bytes where fakes hide behavior.
+- Reuse passing evidence while code/deps/env are unchanged, including at commit/push. Inspect the final diff; repeat checks only for changed inputs or unresolved concerns. One lead owns full-suite/installer gates.
+- Search paths/symbols first; load contracts once. Read plans selectively; query lockfile keys instead of dumping files. Skip generated/ignored trees unless diagnosing.
+- Log verbose output to ignored files, keep exit code, read summaries/failures. Wait for completion; no short polls. Run one build per output tree unless inputs change; clear `ELECTRON_RUN_AS_NODE` before launching packaged Electron.
+- Stage/commit/push/publish only with user authorization; editing permission is not enough. Never credit an agent/AI tool in commits or PRs: no `Co-Authored-By` or "Generated with" lines.
 - Edit AGENTS.md, adapters or skill wiring only for explicit instruction/setup work. Keep runtime facts in contracts and status in todo.md.
 - Trust scripts/tests and compatibility evidence over stale prose; resolve conflicts at the canonical contract.
 

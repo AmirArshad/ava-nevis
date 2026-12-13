@@ -186,7 +186,9 @@ Set-Content "$seed/keep.txt" 'keep'
 Read-Host 'Clear temporary caches in Settings, then press Enter'
 if ((Test-Path $partial) -or !(Test-Path "$seed/keep.txt")) { throw 'Cleanup failed' }
 Read-Host 'Quit AvaNevis fully, then press Enter'
-node scripts/benchmarks/v0_5_performance_baseline.js --suite all --modes cpu,cuda --trials 3 --output-dir "$q/rtx"
+# Keep --output-dir short on Windows (<= 40 chars) so cuDNN 9 sub-library DLLs
+# stay below Win32 MAX_PATH (260 chars) when LongPathsEnabled is off.
+node scripts/benchmarks/v0_5_performance_baseline.js --suite all --modes cpu,cuda --trials 3 --output-dir "$env:TEMP/ava-rtx"
 ```
 
 Quit the app before benchmarking. The benchmark stages models in disposable

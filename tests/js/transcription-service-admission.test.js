@@ -2335,3 +2335,49 @@ test('setup-transcription-engine checks Windows Direct and Store CUDA eligibilit
   await registerHandlers(storeReadyHarness)['setup-transcription-engine']({}, { engine: 'parakeet', device: 'cuda' });
   await storeReadyCheck({ device: 'cuda', platform: 'win32', arch: 'x64' });
 });
+
+test('Parakeet admission forwards cancelSignal and aborts before probing when cancelled mid-verification', async () => {
+  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+  const request = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, {
+    platform: process.platform, arch: process.arch, osRelease: '24.0.0',
+  }).request;
+  const meeting = {
+    id: 'parakeet-cancel-during-hash',
+    audioPath: '/tmp/avanevis-test/recordings/cancel-hash.opus',
+    transcriptPath: '/tmp/avanevis-test/recordings/cancel-hash.md',
+    transcriptionRequest: { ...request },
+  };
+  let seenSignal = null;
+  let probes = 0;
+  const controller = new AbortController();
+  const harness = createServiceHarness({
+    runWallClockComputeAction: async ({ label, action }) => (
+      String(label).startsWith('Meeting lookup')
+        ? meeting
+        : action((proc) => proc, { signal: controller.signal })
+    ),
+    getGuidedDiarizationStatusForJob: async () => null,
+    getParakeetStatusForJob: async (opts) => {
+      seenSignal = opts.cancelSignal;
+      controller.abort(new Error('cancelled-mid-admission'));
+      return {
+        status: 'ready',
+        artifactRevision: request.artifactRevision,
+        runtimeLockId: request.runtimeLockId,
+      };
+    },
+    probeParakeetRuntime: async () => {
+      probes += 1;
+      return { deviceAvailable: true, device: 'cuda' };
+    },
+    runParakeetProcessForJob: async () => {
+      throw new Error('must not spawn transcriber after admission abort');
+    },
+  });
+
+  const job = harness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
+  await assert.rejects(harness.computeQueue.runNext(), /cancelled-mid-admission/);
+  await assert.rejects(job, /cancelled-mid-admission/);
+  assert.equal(seenSignal, controller.signal);
+  assert.equal(probes, 0);
+});

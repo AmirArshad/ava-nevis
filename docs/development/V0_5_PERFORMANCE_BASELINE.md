@@ -529,3 +529,39 @@ Measured through the packaged AppImage IPC (`parakeet-onnx-linux-cpu-v1`, bundle
 |---|---:|---:|---|---:|
 | `speakrs-two-speaker-16k.wav` (`14.22 s`, synthetic `en`) | `23.75 s` (`0` runtime files in `userData`) | **`11.28 s` / `0.793`** | `en` (`parakeet-v3-auto`) | `5` cues (`0` glued tokens) |
 
+## 16. Windows 11 x64 RTX 4070 Final Baseline (`Electron 46.0.0-beta.3`) — H-9 (2026-12-13)
+
+Measured `dist/win-unpacked/AvaNevis.exe` from `release/0.5.0` at `b83d04a` via `node scripts/benchmarks/v0_5_performance_baseline.js --suite all --modes cpu,cuda --trials 3 --output-dir <short-temp>` on Windows 11 Pro x64 (`10.0.26300`), AMD Ryzen 7 9850X3D (`8C/16T`, `32 GiB` RAM), NVIDIA GeForce RTX 4070 (`12,282 MiB` VRAM, driver `621.47`, CUDA `13.5`), Electron `46.0.0-beta.3` (Chromium `160.0.8195.20`, Node `26.15.0`), bundled CPython `3.13.18+20261208`, ONNX Runtime `1.32.0`, FFmpeg `8.1.2-essentials_build`.
+
+### 16.1 Cold-Start Baseline (`--suite cold-start`, 3 Clean Trials)
+
+| Metric | Median | Min – Max |
+|---|---:|---:|
+| `devtools_ready_ms` | **`864.08 ms`** | `850.67 – 871.00 ms` |
+| `renderer_interactive_ms` | **`2,208.85 ms`** | `1,903.38 – 2,213.77 ms` |
+| `app_init_complete_ms` | **`2,210.00 ms`** | `1,904.10 – 2,214.60 ms` |
+| Idle process-tree RSS | **`484.96 MiB`** (`508,514,304` B) | `484.32 – 485.95 MiB` |
+| Idle max process HWM | **`226.63 MiB`** (`237,641,728` B) | `222.99 – 227.41 MiB` |
+
+### 16.2 Packaged Python Import Microbenchmark (`dist/win-unpacked/resources/python`, 5 Runs)
+
+- `import meeting_manager`: **median `91.22 ms`** (`[90.83 – 125.17] ms`), **`0` stale / `0` bad magic / `146/146` `.pyc` loaded**.
+- `import onnxruntime, numpy, soxr, pyaudiowpatch`: **median `153.62 ms`** (`[152.08 – 165.77] ms`).
+
+### 16.3 End-to-End `5m` Fixture (`--suite e2e`, 3 Cold-Process Trials per Mode)
+
+| Metric | CPU `int8` (`parakeet-onnx-win-cpu-v1`) | CUDA 13 `float32` (`parakeet-onnx-win-cuda-v1`) |
+|---|---:|---:|
+| `enqueue_ipc_ms` | `135.00 ms` `[132.80–140.60]` | `458.70 ms` `[453.50–462.50]` |
+| `time_to_python_spawn_ms` | `1,569.76 ms` `[1,552.15–1,578.67]` | `680.64 ms` `[679.44–685.85]` |
+| `time_to_transcriber_python_ms` | `1,569.76 ms` `[1,552.15–1,578.67]` | `18,841.99 ms` `[18,786.46–19,313.63]` *(fresh-process `4.61 GB` admission verification + probe prior to parallel-admission hardening)* |
+| `time_to_first_progress_ms` | `318.10 ms` `[312.60–321.20]` | `650.50 ms` `[637.50–651.80]` |
+| `time_to_queue_ready_ms` | **`14,284.10 ms`** `[14,242.60–14,296.00]` | **`37,302.30 ms`** `[37,156.70–37,437.50]` |
+| `time_to_transcript_visible_ms` | **`14,547.00 ms`** `[14,508.80–14,562.90]` | **`37,524.50 ms`** `[37,374.50–37,659.80]` |
+| `wall_rtf` / `realtime_x` | **`0.0476` / `21.00×`** `[20.98–21.06×]` | **`0.1243` / `8.04×`** `[8.01–8.07×]` |
+| `peak_combined_rss_bytes` | `1,484.15 MiB` `[1,482.21–1,490.75]` | `1,836.14 MiB` `[1,836.02–1,836.31]` |
+| `peak_python_rss_bytes` | `983.92 MiB` `[983.39–985.32]` | `1,295.62 MiB` `[1,295.56–1,296.12]` |
+| `peak_vram_mib` / `delta_vram_mib` | `—` | `4,080 MiB` / `+3,244 MiB` |
+| `rendered_segment_count` | `135` (`3/3` trials) | `134` (`3/3` trials) |
+
+*(Note: each E2E trial starts a fresh Electron process, so CUDA trials include one-time process-local verification of `4.61 GB` across `3,386` files before memoization; subsequent jobs in the same app session skip rehashing unchanged files, and post-review hardening parallelized cold admission hashing and removed the duplicate runtime scan. Real human-speech English `jfk.wav` achieved `0.00%` WER in both CPU `int8` `2.96 s` and CUDA 13 `fp32` `4.37 s`; LibriVox French `mls_fr_16k.wav` achieved `6.67%` CPU / `0.00%` CUDA WER.)*

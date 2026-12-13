@@ -528,17 +528,40 @@ function populateSelect(select, placeholder, devices, { defaultId = null } = {})
   select.appendChild(defaultOption);
 
   const normalizedDefault = normalizeDefaultInputId(defaultId);
-  devices.forEach((device) => {
+  const baseLabels = devices.map((device) => (
+    device.sample_rate
+      ? `${device.name} (${device.sample_rate} Hz)`
+      : device.name
+  ));
+  const labelCounts = new Map();
+  baseLabels.forEach((label) => {
+    labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
+  });
+
+  devices.forEach((device, index) => {
     const option = document.createElement('option');
     option.value = device.id;
+    const baseLabel = baseLabels[index];
+    const isDefault = normalizedDefault !== null && String(device.id) === normalizedDefault;
+    let displayLabel = baseLabel;
+    if ((labelCounts.get(baseLabel) || 0) > 1) {
+      const qualifiers = [];
+      if (device.host_api) {
+        qualifiers.push(String(device.host_api));
+      }
+      if (isDefault) {
+        qualifiers.push('Default');
+      }
+      if (qualifiers.length > 0) {
+        displayLabel = `${baseLabel} [${qualifiers.join(', ')}]`;
+      }
+    }
     // Synthetic entries (the Linux "None (microphone only)" desktop option)
     // carry no sample rate and must not render "(48000 Hz)".
-    option.textContent = device.sample_rate
-      ? `${device.name} (${device.sample_rate} Hz)`
-      : device.name;
+    option.textContent = displayLabel;
     if (option.dataset) {
       option.dataset.deviceName = String(device.name || '');
-      option.dataset.isDefault = String(normalizedDefault !== null && String(device.id) === normalizedDefault);
+      option.dataset.isDefault = String(isDefault);
     }
     select.appendChild(option);
   });

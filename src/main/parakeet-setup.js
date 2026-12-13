@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const catalog = require('./transcription-engine-catalog');
@@ -38,6 +39,36 @@ const {
 
 const INSTALL_RECORD = 'install.json';
 const DEVICE_RECORD = 'device.json';
+const WINDOWS_MAX_DLL_PATH_CHARS = 259;
+const WINDOWS_MAX_CUDNN_DLL_PATH_CHARS = 254;
+
+function assertWindowsRuntimePathLength(runtimeDestination, lock, { platform = process.platform } = {}) {
+  if (platform !== 'win32' || !runtimeDestination || !lock || !Array.isArray(lock.wheels)) {
+    return;
+  }
+  let worst = null;
+  for (const wheel of lock.wheels) {
+    for (const entry of (wheel && Array.isArray(wheel.extractedFiles) ? wheel.extractedFiles : [])) {
+      const relPath = String((entry && (entry.relativePath || entry.path)) || entry || '').trim();
+      if (!relPath) continue;
+      const lower = relPath.toLowerCase();
+      if (!lower.endsWith('.dll') && !lower.endsWith('.pyd')) continue;
+      const fullLength = path.win32.join(runtimeDestination, ...relPath.split('/')).length;
+      const limit = lower.includes('nvidia/cudnn/')
+        ? WINDOWS_MAX_CUDNN_DLL_PATH_CHARS
+        : WINDOWS_MAX_DLL_PATH_CHARS;
+      if (fullLength > limit && (!worst || (fullLength - limit) > (worst.fullLength - worst.limit))) {
+        worst = { relPath, fullLength, limit };
+      }
+    }
+  }
+  if (worst) {
+    throw fail(
+      'PARAKEET_PATH_TOO_LONG',
+      `Parakeet GPU runtime path exceeds Windows path length limits (${worst.fullLength} > ${worst.limit} chars for ${path.basename(worst.relPath)}). Use a shorter user-data directory or enable Windows LongPathsEnabled.`,
+    );
+  }
+}
 
 function fail(code, message, reason) {
   const error = new Error(message);
@@ -694,6 +725,7 @@ function getStatus({
   packaged = false,
   includeStorage = true,
   systemCuda = undefined,
+  _skipRuntimeTreeCheck = false,
 } = {}) {
   const target = resolveTarget({
     userDataDir,
@@ -854,7 +886,7 @@ function getStatus({
       requiredFreeBytes: estimateParakeetRequiredDiskBytes(target.lock),
     });
   }
-  if (runtimeExists) {
+  if (runtimeExists && !_skipRuntimeTreeCheck) {
     const activeAbiScan = findForeignPythonAbiExtensions(runtimePath, { expectedAbiTag: expectedPythonAbi, fsModule });
     if (activeAbiScan.hasMismatch) {
       return publicStatus('repair-required', {
@@ -875,7 +907,7 @@ function getStatus({
   }
   const modelOk = modelExists && inventoryMatches(modelPath, records.model, fsModule);
   const runtimeOk = runtimeExists && inventoryMatches(runtimePath, records.runtime, fsModule)
-    && runtimeTreeMatches(runtimePath, target.lock, fsModule);
+    && (_skipRuntimeTreeCheck || runtimeTreeMatches(runtimePath, target.lock, fsModule));
   const vadOk = !records.vad.length || (vadExists && inventoryMatches(vadPath, records.vad, fsModule));
   if (!modelOk || !runtimeOk || !vadOk) {
     const obsoleteAbis = !runtimeExists && obsoleteRuntimeDirs.length > 0
@@ -965,9 +997,27 @@ function resolveDefaultParakeetAdapterId(options = {}) {
 // Successful catalog hashes belong to this process, never install.json.
 const computeHashEvidence = new Map();
 
-async function verifyCatalogGroupsWithMemo(groups, fsModule) {
+function isComputeHashCancellationError(error) {
+  if (!error) return false;
+  return error.code === 'AI_ADDON_SETUP_CANCELLED'
+    || error.code === 'ABORT_ERR'
+    || error.name === 'AbortError';
+}
+
+async function verifyCatalogGroupsWithMemo(groups, fsModule, cancelSignal = null) {
+  const throwIfAborted = () => {
+    if (cancelSignal && cancelSignal.aborted) {
+      throw cancelSignal.reason instanceof Error
+        ? cancelSignal.reason
+        : fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet verification was canceled.');
+    }
+  };
+  throwIfAborted();
+
+  const pending = [];
   for (const [root, files, code] of groups) {
     for (const file of files) {
+      throwIfAborted();
       const filePath = path.resolve(root, ...file.path.split('/'));
       const stat = fsModule.lstatSync(filePath);
       if (!stat.isFile() || stat.size !== Number(file.sizeBytes)) {
@@ -976,20 +1026,88 @@ async function verifyCatalogGroupsWithMemo(groups, fsModule) {
       const fingerprint = `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${file.sha256}`;
       if (computeHashEvidence.get(filePath) === fingerprint) continue;
       computeHashEvidence.delete(filePath);
-      const actual = await hashFileSha256(filePath, fsModule);
-      const after = fsModule.lstatSync(filePath);
-      if (actual !== file.sha256 || !after.isFile() || after.size !== stat.size
-          || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) {
-        throw fail(code, 'Parakeet file content does not match the pinned lock.');
+      pending.push({ filePath, file, stat, fingerprint, code });
+    }
+  }
+
+  if (pending.length === 0) return;
+
+  const verifyOne = async ({ filePath, file, stat, fingerprint, code }, signal) => {
+    const actual = await hashFileSha256(filePath, fsModule, signal);
+    if (signal && signal.aborted) {
+      throw signal.reason instanceof Error
+        ? signal.reason
+        : fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet verification was canceled.');
+    }
+    const after = fsModule.lstatSync(filePath);
+    if (actual !== file.sha256 || !after.isFile() || after.size !== stat.size
+        || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) {
+      throw fail(code, 'Parakeet file content does not match the pinned lock.');
+    }
+    computeHashEvidence.set(filePath, fingerprint);
+  };
+
+  if (fsModule !== fs || pending.length === 1) {
+    for (const entry of pending) {
+      throwIfAborted();
+      await verifyOne(entry, cancelSignal);
+    }
+    return;
+  }
+
+  const concurrency = Math.max(
+    4,
+    Math.min(16, typeof os.availableParallelism === 'function' ? os.availableParallelism() : 4),
+  );
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort(cancelSignal.reason);
+  if (cancelSignal && typeof cancelSignal.addEventListener === 'function') {
+    cancelSignal.addEventListener('abort', onExternalAbort, { once: true });
+    if (cancelSignal.aborted) {
+      controller.abort(cancelSignal.reason);
+    }
+  }
+  let nextIndex = 0;
+  let firstError = null;
+  const recordError = (error) => {
+    if (!firstError) {
+      firstError = error;
+      controller.abort(error);
+    }
+  };
+  try {
+    const workers = Array.from({ length: Math.min(concurrency, pending.length) }, async () => {
+      while (!firstError && !controller.signal.aborted) {
+        const index = nextIndex;
+        nextIndex += 1;
+        if (index >= pending.length) return;
+        try {
+          await verifyOne(pending[index], controller.signal);
+        } catch (error) {
+          recordError(error);
+          return;
+        }
       }
-      computeHashEvidence.set(filePath, fingerprint);
+    });
+    await Promise.all(workers);
+    if (firstError) throw firstError;
+    throwIfAborted();
+  } finally {
+    if (cancelSignal && typeof cancelSignal.removeEventListener === 'function') {
+      cancelSignal.removeEventListener('abort', onExternalAbort);
     }
   }
 }
 
 async function getComputeStatus(options = {}) {
   const fsModule = options.fsModule || fs;
-  const status = getStatus({ ...options, includeStorage: false });
+  const cancelSignal = options.cancelSignal || null;
+  if (cancelSignal && cancelSignal.aborted) {
+    throw cancelSignal.reason instanceof Error
+      ? cancelSignal.reason
+      : fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet verification was canceled.');
+  }
+  const status = getStatus({ ...options, includeStorage: false, _skipRuntimeTreeCheck: true });
   if (status.status !== 'ready') return status;
   const target = resolveTarget(options);
   const expectedPythonAbi = pythonVersionToAbiTag(
@@ -1025,9 +1143,12 @@ async function getComputeStatus(options = {}) {
         [modelDir(options.userDataDir, target.artifactRevision, target.executionPrecision), target.lock.model.files, 'PARAKEET_ARTIFACT_INVALID'],
         [target.lock.vad && vadDir(options.userDataDir, target.lock.vad.revision),
           target.lock.vad && target.lock.vad.files || [], 'PARAKEET_ARTIFACT_INVALID'],
-      ], fsModule);
+      ], fsModule, cancelSignal);
       return status;
     } catch (error) {
+      if ((cancelSignal && cancelSignal.aborted) || isComputeHashCancellationError(error)) {
+        throw error;
+      }
       return publicStatus('repair-required', {
         adapterId: target.adapterId,
         installed: true,
@@ -1061,9 +1182,12 @@ async function getComputeStatus(options = {}) {
       [modelDir(options.userDataDir, target.artifactRevision, target.executionPrecision), target.lock.model.files, 'PARAKEET_ARTIFACT_INVALID'],
       [target.lock.vad && vadDir(options.userDataDir, target.lock.vad.revision),
         target.lock.vad && target.lock.vad.files || [], 'PARAKEET_ARTIFACT_INVALID'],
-    ], fsModule);
+    ], fsModule, cancelSignal);
     return status;
   } catch (error) {
+    if ((cancelSignal && cancelSignal.aborted) || isComputeHashCancellationError(error)) {
+      throw error;
+    }
     return publicStatus('repair-required', {
       adapterId: target.adapterId, installed: true,
       code: error.code && error.code.startsWith('PARAKEET_') ? error.code : 'PARAKEET_ARTIFACT_INVALID',
@@ -1443,6 +1567,9 @@ async function setupParakeet({
       });
       assertSetupMayProceed();
     }
+  }
+  if (!bundled) {
+    assertWindowsRuntimePathLength(runtimeDestination, target.lock, { platform });
   }
   const requiredDiskBytes = estimateParakeetRequiredDiskBytes(target.lock, {
     allowsRuntimeCodeDownload: !bundled,

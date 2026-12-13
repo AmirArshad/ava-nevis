@@ -482,3 +482,29 @@ def test_cpu_probe_requires_executed_cpu_output_and_onnx_asr():
         {"device": "cpu", "deviceAvailable": True},
         {"device": "cpu", "deviceAvailable": False},
     )
+
+
+def test_preload_windows_cuda_dlls_logs_winerror_206_diagnostic(tmp_path, monkeypatch, capsys):
+    from transcription import parakeet_bootstrap
+
+    dll_path = tmp_path / "nvidia" / "cudnn" / "bin" / "cudnn_engines_runtime_compiled64_9.dll"
+    dll_path.parent.mkdir(parents=True)
+    dll_path.write_bytes(b"stub")
+
+    monkeypatch.setattr(parakeet_bootstrap, "_running_on_windows", lambda: True)
+    monkeypatch.setattr(parakeet_bootstrap, "_PRELOADED_WINDOWS_PROCESS_KEYS", {})
+
+    def fail_max_path(_path):
+        err = OSError("filename or extension is too long")
+        err.winerror = 206
+        raise err
+
+    loaded = parakeet_bootstrap.preload_windows_cuda_dlls(
+        str(tmp_path),
+        loader=fail_max_path,
+        add_directory=lambda _d: object(),
+    )
+    assert loaded == []
+    captured = capsys.readouterr()
+    assert "WinError 206 (MAX_PATH" in captured.err
+    assert "cudnn_engines_runtime_compiled64_9.dll" in captured.err

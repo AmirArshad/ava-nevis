@@ -1278,7 +1278,15 @@ function createTranscriptionService(deps) {
     return error;
   }
 
-  async function admitParakeetForAttempt(request, registerProcess) {
+  async function admitParakeetForAttempt(request, registerProcess, { signal = null, throwIfInterrupted = null } = {}) {
+    const checkInterrupted = () => {
+      if (typeof throwIfInterrupted === 'function') {
+        throwIfInterrupted();
+      } else if (signal && signal.aborted) {
+        throw signal.reason || createParakeetError('Parakeet transcription was canceled.', 'TRANSCRIPTION_CANCELLED');
+      }
+    };
+    checkInterrupted();
     const spec = getAdapterSpec(request.adapterId);
     const userDataDir = app.getPath('userData');
     const status = await getParakeetStatusForJob({
@@ -1287,7 +1295,9 @@ function createTranscriptionService(deps) {
       adapterId: request.adapterId,
       distributionMode,
       resourcesPath,
+      cancelSignal: signal,
     });
+    checkInterrupted();
     const runtimePath = status.runtimeDir || resolveEffectiveRuntimeDir({
       userDataDir,
       adapterId: request.adapterId,
@@ -1313,9 +1323,11 @@ function createTranscriptionService(deps) {
       );
     }
 
+    checkInterrupted();
     const probe = await (probeParakeetRuntime
       ? probeParakeetRuntime(runtimePath, { expectedDevice: spec.device, adapterId: request.adapterId, registerProcess })
       : probeParakeetAtRuntime(runtimePath, spec.device, registerProcess, { adapterId: request.adapterId }));
+    checkInterrupted();
     if (!probe || probe.deviceAvailable !== true || probe.device !== spec.device) {
       throw createParakeetError(
         spec.device === 'cpu'
@@ -1440,7 +1452,10 @@ function createTranscriptionService(deps) {
               throwIfInterrupted();
               let admitted;
               try {
-                admitted = await admitParakeetForAttempt(jobRequest, registerProcess);
+                admitted = await admitParakeetForAttempt(jobRequest, registerProcess, {
+                  signal,
+                  throwIfInterrupted,
+                });
               } catch (error) {
                 error.parakeetStage = 'admission';
                 throw error;

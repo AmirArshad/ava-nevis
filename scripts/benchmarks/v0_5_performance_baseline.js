@@ -455,8 +455,14 @@ function generateDeterministicFixtures(outputDir, ffmpegPath, sourceWav, { inclu
 }
 
 function createIsolatedTrialWorkspace(outputDir, label) {
-  const baseDir = fs.mkdtempSync(path.join(outputDir, `${label}-`));
-  const userDataDir = path.join(baseDir, 'userData');
+  const safeLabel = process.platform === 'win32'
+    ? String(label || 't')
+      .replace(/^e2e-/, 'e')
+      .replace(/^cold-start-/, 'cs')
+      .replace(/^stage-/, 's')
+    : label;
+  const baseDir = fs.mkdtempSync(path.join(outputDir, `${safeLabel}-`));
+  const userDataDir = path.join(baseDir, process.platform === 'win32' ? 'u' : 'userData');
   const trialHome = path.join(baseDir, 'home');
   const hfHome = path.join(trialHome, '.cache', 'huggingface');
   const hfHubDir = path.join(hfHome, 'hub');

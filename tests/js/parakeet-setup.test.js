@@ -1736,3 +1736,68 @@ test('setupParakeet skips CUDA eligibility check for CPU adapters', async () => 
   assert.equal(eligibilityCalls, 0);
   assert.equal(status.status, 'ready');
 });
+
+test('setupParakeet fails before download on Windows when final cuDNN DLL path exceeds MAX_PATH budget', async () => {
+  const longUserData = path.win32.join(
+    'C:\\Users\\example-very-long-profile-name-for-path-budget-test\\AppData\\Roaming\\AvaNevis',
+    'nested-qa-profile-directory',
+  );
+  const lock = {
+    ...fixtureLock(),
+    adapterId: 'parakeet-onnx-win-cuda-v1',
+    platform: 'win32',
+    arch: 'x64',
+    device: 'cuda',
+    wheels: [
+      {
+        ...fixtureLock().wheels[0],
+        extractedFiles: [
+          {
+            relativePath: 'nvidia/cudnn/bin/cudnn_engines_runtime_compiled64_9.dll',
+            sizeBytes: 12,
+            sha256: 'a'.repeat(64),
+          },
+        ],
+      },
+    ],
+  };
+  let downloads = 0;
+
+  await assert.rejects(
+    setupParakeet({
+      userDataDir: longUserData,
+      operationId: 'op-win-path-too-long',
+      platform: 'win32',
+      arch: 'x64',
+      adapterId: 'parakeet-onnx-win-cuda-v1',
+      device: 'cuda',
+      lock,
+      downloader: async () => {
+        downloads += 1;
+        throw new Error('must not download when Windows runtime path exceeds MAX_PATH');
+      },
+      probeDevice: async () => ({ deviceAvailable: true, device: 'cuda' }),
+    }),
+    (error) => error && error.code === 'PARAKEET_PATH_TOO_LONG',
+  );
+  assert.equal(downloads, 0);
+});
+
+test('getComputeStatus propagates cancelSignal abort instead of reporting repair-required', async () => {
+  const root = userData();
+  const lock = fixtureLock();
+  await setupParakeet(setupOptions(root, lock));
+
+  const controller = new AbortController();
+  controller.abort(new Error('cancelled-before-hash'));
+  await assert.rejects(
+    getComputeStatus({
+      userDataDir: root,
+      platform: 'linux',
+      arch: 'x64',
+      lock,
+      cancelSignal: controller.signal,
+    }),
+    (error) => error && error.message === 'cancelled-before-hash',
+  );
+});
