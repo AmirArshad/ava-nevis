@@ -66,14 +66,25 @@ Bonsai 2 `9B` `Q2_0`, Bonsai 2.5 `27B` `Q2_0`, Gemma 4, and v3.2 peer models);
 the audited Linux `b13023` CUDA 13.5 (`libcudart.so.13`, `libcublas.so.13`,
 `libcublasLt.so.13`) and legacy CUDA 12.8 (`libcudart.so.12`, `libcublas.so.12`,
 `libcublasLt.so.12`) archives have no `libnccl.so.2` dependency and pin runtime
-libraries from the official `cudart` archives. Legacy CUDA 12 builds
-(`B13023_SUMMARY_RUNTIME_ARTIFACTS` CUDA 12, `b9173`/`v0.3.0`, and `b12631` via
-`LEGACY_SUMMARY_RUNTIME_IDS`, `getSummaryRuntimeById`, and
-`checkSummaryRuntimeCache` fallback) stay only as existing-install continuity
-(`runtimeOutdated: true`, `legacyCudaMajor: 12`): they keep working until the
-user runs Repair, which installs CUDA 13.5, validates it, and removes the old
-files (a canceled or failed Repair keeps the CUDA 12 install working), while
-preserving the legacy NCCL validator path for `ai-dock v0.3.0`.
+libraries from the official `cudart` archives. Legacy summary runtimes — Windows/Linux
+CUDA 12 builds (`B13023_SUMMARY_RUNTIME_ARTIFACTS` CUDA 12, `b9173`/`v0.3.0`, and
+`b12631` via `LEGACY_SUMMARY_RUNTIME_IDS`, `getSummaryRuntimeById`, and
+`checkSummaryRuntimeCache` fallback, marked `runtimeOutdated: true` and
+`legacyCudaMajor: 12`) and pre-unification macOS Metal builds (`b9173`/`b12631`,
+marked `runtimeOutdated: true` without `legacyCudaMajor`) — stay only as
+existing-install continuity: installed models keep working until the user runs
+**Repair**, while uninstalled catalog models on Linux evaluate against the
+current CUDA 13 replacement gate. **Repair** exposes replacement eligibility via
+`repairFit` / `repairAvailable` / `repairBlockedReason`, supports fail-closed
+`runtimeOnlyRepair: true` (verifying installed weights first and rejecting with
+`SUMMARY_MODEL_DOWNLOAD_CONSENT_REQUIRED` rather than silently downloading
+replacement weights; passive `verifyChecksums: false` refreshes preserve
+persisted checksum-mismatch errors across both default and non-default library
+models and report full re-download/storage bytes for checksum-mismatched
+multi-shard models), installs the current pinned runtime (`b13023` CUDA 13.5 or
+Metal), validates it, and removes the old files (a canceled or failed Repair
+keeps the legacy install working), while preserving the legacy NCCL validator
+path for `ai-dock v0.3.0`.
 
 **Check this device** reads the local machine before download. It probes current
 free GPU memory where the NVIDIA device can be identified (using a 10 s

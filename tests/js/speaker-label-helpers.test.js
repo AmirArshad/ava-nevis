@@ -127,3 +127,79 @@ test('summarizeSpeakerChips caps visible named chips, reports +N overflow, and c
     unnamedCount: 1,
   });
 });
+
+test('renderHistorySpeakers resets saved drawer choice when attemptId or speaker count changes and auto-collapse does not record userInitiated', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const appSource = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const start = appSource.indexOf('function setHistorySpeakerLabel(');
+  const end = appSource.indexOf('function updateHistorySpeakerLabels(', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+
+  const makeEl = () => ({
+    hidden: false,
+    textContent: '',
+    value: '',
+    title: '',
+    attrs: {},
+    children: [],
+    classList: { add() {}, remove() {} },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    replaceChildren(...items) { this.children = [...items]; },
+    appendChild(child) { this.children.push(child); return child; },
+    addEventListener() {},
+    querySelector: () => null,
+    contains: () => false,
+  });
+  const nodes = {
+    'history-speaker-bar': makeEl(),
+    'history-speaker-rows': makeEl(),
+    'history-speaker-status': makeEl(),
+    'history-speaker-heading': makeEl(),
+    'history-speaker-toggle': makeEl(),
+    'history-speaker-chips': makeEl(),
+    'history-speaker-unnamed': makeEl(),
+    'audio-player': makeEl(),
+  };
+
+  const ctx = vm.createContext({
+    document: {
+      activeElement: null,
+      getElementById: (id) => nodes[id] || null,
+      createElement: () => makeEl(),
+    },
+    window: {},
+    AbortController,
+    historySpeakers: null,
+    stopSpeakerPreview: null,
+    extractSpeakerSamples: (segs) => segs,
+    normalizeSpeakerName,
+    hasUnnamedSpeakers,
+    getDefaultHistorySpeakersExpanded,
+    summarizeSpeakerChips,
+    buildSpeakerRow: (_prefix, sample) => ({ row: makeEl(), field: { value: '', addEventListener() {} } }),
+    console,
+  });
+  vm.runInContext(appSource.slice(start, end), ctx);
+
+  const twoUnnamed = [{ speaker: 'Speaker 1' }, { speaker: 'Speaker 2' }];
+  const m1Attempt1 = { id: 'm1', transcriptionResult: { attemptId: 'att-1' }, ai: { diarization: { speakerNames: {} } } };
+  ctx.renderHistorySpeakers(m1Attempt1, twoUnnamed);
+  assert.equal(ctx.historySpeakers.expanded, true);
+
+  // User manually collapses on attempt 1.
+  ctx.setHistorySpeakersExpanded(false, { userInitiated: true });
+  assert.equal(ctx.historySpeakers.expanded, false);
+
+  // Re-rendering the same attempt preserves the user's manual collapse.
+  ctx.renderHistorySpeakers(m1Attempt1, twoUnnamed);
+  assert.equal(ctx.historySpeakers.expanded, false);
+
+  // Re-transcribing produces a new attemptId -> saved choice is invalidated and smart default re-expands for 2 unnamed speakers.
+  const m1Attempt2 = { id: 'm1', transcriptionResult: { attemptId: 'att-2' }, ai: { diarization: { speakerNames: {} } } };
+  ctx.renderHistorySpeakers(m1Attempt2, twoUnnamed);
+  assert.equal(ctx.historySpeakers.expanded, true);
+  assert.equal(ctx.renderHistorySpeakers._lastChoice, null);
+});

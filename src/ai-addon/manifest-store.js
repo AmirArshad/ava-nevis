@@ -649,7 +649,7 @@ function getSummaryStorageFit({
     .filter(Boolean);
   const parts = [
     { target: path.dirname(modelPath), required: cache?.valid ? 0 : modelBytes,
-      committedShards: !cache?.valid && artifactFiles.length > 1 ? artifactFiles : null,
+      committedShards: !cache?.valid && cache?.checksumStatus !== 'mismatch' && artifactFiles.length > 1 ? artifactFiles : null,
       reclaim: artifact.source?.provider === 'huggingface' || (!isStore && !runtimeReadyForInstall)
         ? null
         : (directReclaimPaths.length > 0 ? directReclaimPaths : [`${modelPath}.download`]) },
@@ -2960,7 +2960,7 @@ async function checkAiAddonSetupStatus({
     status.features.summary.error,
     status.features.summary.lastValidation && status.features.summary.lastValidation.message,
   ].filter(Boolean).join(' ');
-  if (!verifyChecksums && status.features.summary.status === 'error' && summaryCache.installed && summaryCache.checksumStatus === 'notChecked' && /checksum/i.test(summaryValidationText)) {
+  if (!verifyChecksums && status.features.summary.status === 'error' && summaryCache.installed && summaryCache.checksumStatus === 'notChecked' && /checksum|replacement model weights/i.test(summaryValidationText)) {
     summaryCache = {
       ...summaryCache,
       valid: false,
@@ -3078,9 +3078,24 @@ async function checkAiAddonSetupStatus({
       distributionMode,
       resourcesPath,
     };
-    const cache = model.id === summary.modelId ? summaryCache : await checkSummaryModelCache(modelOptions);
+    let cache = model.id === summary.modelId ? summaryCache : await checkSummaryModelCache(modelOptions);
     const runtime = model.id === summary.modelId ? summaryRuntimeCache : await checkSummaryRuntimeCache(modelOptions);
     const entry = { ...status.features.summary, ...(manifest.summaryLibrary.models[model.id] || { status: 'notConfigured', modelId: model.id, error: null }) };
+    if (model.id !== summary.modelId) {
+      const entryValidationText = [
+        entry.error,
+        entry.lastValidation && entry.lastValidation.message,
+      ].filter(Boolean).join(' ');
+      if (!verifyLibraryChecksums && entry.status === 'error' && cache.installed && cache.checksumStatus === 'notChecked' && /checksum|replacement model weights/i.test(entryValidationText)) {
+        cache = {
+          ...cache,
+          valid: false,
+          checksumStatus: 'mismatch',
+          validationStatus: 'error',
+          reason: entry.error || (entry.lastValidation && entry.lastValidation.message) || 'Summary model artifact checksum does not match the pinned checksum.',
+        };
+      }
+    }
     const artifact = getSummaryArtifactForPlatform(model.id, platform, arch, catalog);
     const primaryRuntimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, model.id);
     const replacementRuntimeCudaMajor = getSummaryRuntimeCudaMajor(primaryRuntimeArtifact) || 13;
@@ -3094,7 +3109,9 @@ async function checkAiAddonSetupStatus({
       entry.availability = getSummaryAvailability(platform, arch, {
         cudaStatus,
         summaryCudaStatus,
-        runtimeCudaMajor: runtime.valid ? getSummaryRuntimeCudaMajor(runtime.runtimeArtifact) : replacementRuntimeCudaMajor,
+        runtimeCudaMajor: (cache.installed && runtime.valid)
+          ? getSummaryRuntimeCudaMajor(runtime.runtimeArtifact)
+          : replacementRuntimeCudaMajor,
         distributionMode,
       });
     }
@@ -3144,7 +3161,7 @@ async function checkAiAddonSetupStatus({
     const runtimeOwnedBytes = sharedDir ? getSharedRuntimeTreeSizeBytes(sharedDir) : 0;
     const ownsFilesOrActive = Boolean(cache.installed || bytes || entry.removalPending || manifest.summaryLibrary.models[model.id]?.status === 'ready');
     const reclaimableBytes = bytes + (!isStore && ownsFilesOrActive && !otherReference && sharedDir ? runtimeOwnedBytes : 0);
-    const artifactFiles = !cache.valid && Array.isArray(artifact?.files) && artifact.files.length > 1
+    const artifactFiles = !cache.valid && cache.checksumStatus !== 'mismatch' && Array.isArray(artifact?.files) && artifact.files.length > 1
       ? getSummaryArtifactFilePaths(userDataDir, artifact)
       : [];
     const committedModelBytes = artifactFiles.length > 1

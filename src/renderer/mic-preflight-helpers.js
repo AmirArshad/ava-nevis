@@ -437,6 +437,8 @@
     let detailMessage = '';
     let error = null;
     let activeStream = null;
+    let activeTrack = null;
+    let activeTrackEndedHandler = null;
     let audioContext = null;
     let sourceNode = null;
     let analyserNode = null;
@@ -478,6 +480,38 @@
       }
     }
 
+    function closeLocalAudioResources({ stream = null, source = null, analyser = null, ctx = null } = {}) {
+      if (source && typeof source.disconnect === 'function') {
+        try { source.disconnect(); } catch (_err) { /* ignore */ }
+      }
+      if (analyser && typeof analyser.disconnect === 'function') {
+        try { analyser.disconnect(); } catch (_err) { /* ignore */ }
+      }
+      if (stream) {
+        stopStreamTracks(stream);
+      }
+      if (ctx && typeof ctx.close === 'function' && ctx.state !== 'closed') {
+        try {
+          return Promise.resolve(ctx.close()).catch(() => {});
+        } catch (_err) {
+          // Best-effort AudioContext close.
+        }
+      }
+      return Promise.resolve();
+    }
+
+    function detachActiveTrackListener() {
+      if (activeTrack && activeTrackEndedHandler && typeof activeTrack.removeEventListener === 'function') {
+        try {
+          activeTrack.removeEventListener('ended', activeTrackEndedHandler);
+        } catch (_err) {
+          // Ignore listener cleanup errors.
+        }
+      }
+      activeTrack = null;
+      activeTrackEndedHandler = null;
+    }
+
     function teardownResources() {
       if (pollTimer != null) {
         try {
@@ -487,32 +521,40 @@
         }
         pollTimer = null;
       }
-      if (sourceNode && typeof sourceNode.disconnect === 'function') {
-        try { sourceNode.disconnect(); } catch (_err) { /* ignore */ }
-      }
-      if (analyserNode && typeof analyserNode.disconnect === 'function') {
-        try { analyserNode.disconnect(); } catch (_err) { /* ignore */ }
-      }
+      detachActiveTrackListener();
+      const prevSource = sourceNode;
+      const prevAnalyser = analyserNode;
+      const prevStream = activeStream;
+      const prevCtx = audioContext;
       sourceNode = null;
       analyserNode = null;
+      activeStream = null;
+      audioContext = null;
+      return closeLocalAudioResources({
+        stream: prevStream,
+        source: prevSource,
+        analyser: prevAnalyser,
+        ctx: prevCtx,
+      });
+    }
 
-      if (activeStream) {
-        stopStreamTracks(activeStream);
-        activeStream = null;
+    function handleTrackEnded(currentRunId) {
+      if (currentRunId !== runId) {
+        return;
       }
-
-      if (audioContext) {
-        const ctx = audioContext;
-        audioContext = null;
-        if (typeof ctx.close === 'function' && ctx.state !== 'closed') {
-          try {
-            return Promise.resolve(ctx.close()).catch(() => {});
-          } catch (_err) {
-            // Best-effort AudioContext close.
-          }
-        }
-      }
-      return Promise.resolve();
+      const err = new Error('Microphone disconnected during test.');
+      const feedback = formatMicPreflightFeedback({ state: MIC_PREFLIGHT_STATES.ERROR, error: err });
+      runId += 1;
+      teardownResources();
+      emit({
+        state: MIC_PREFLIGHT_STATES.ERROR,
+        active: false,
+        level: 0,
+        meterRatio: 0,
+        message: feedback.message,
+        detailMessage: feedback.detailMessage,
+        error: err,
+      });
     }
 
     function stop({ nextState = MIC_PREFLIGHT_STATES.IDLE, retainResult = false } = {}) {
@@ -563,6 +605,11 @@
 
     function sampleAnalyser(currentRunId) {
       if (currentRunId !== runId || !analyserNode) {
+        return;
+      }
+      const currentTrack = getStreamAudioTrack(activeStream);
+      if (currentTrack && currentTrack.readyState === 'ended') {
+        handleTrackEnded(currentRunId);
         return;
       }
       const fftSize = Number(analyserNode.fftSize) > 0 ? Number(analyserNode.fftSize) : 256;
@@ -647,6 +694,10 @@
         detailMessage: feedback.detailMessage,
         error: null,
       });
+
+      if (currentRunId !== runId) {
+        return;
+      }
 
       pollTimer = setTimer(() => {
         pollTimer = null;
@@ -842,24 +893,29 @@
       const fallbackDisplaySource = currentMatch === MIC_PREFLIGHT_MATCH.FALLBACK
         ? (browserAudioInputs.find((d) => d && d.deviceId === 'default' && d.label)?.label || 'Default mic')
         : (selectedMicLabel || 'Default mic');
-      testedDeviceName = cleanMicDisplayName(openedTrack?.label, fallbackDisplaySource);
-      deviceMatch = currentMatch;
-      activeStream = stream;
+      const nextTestedDeviceName = cleanMicDisplayName(openedTrack?.label, fallbackDisplaySource);
 
+      let localCtx = null;
+      let localSource = null;
+      let localAnalyser = null;
       try {
-        audioContext = createAudioContext();
-        sourceNode = audioContext.createMediaStreamSource(stream);
-        analyserNode = audioContext.createAnalyser();
-        sourceNode.connect(analyserNode);
-        if (audioContext.state === 'suspended' && typeof audioContext.resume === 'function') {
-          await audioContext.resume();
+        localCtx = createAudioContext();
+        localSource = localCtx.createMediaStreamSource(stream);
+        localAnalyser = localCtx.createAnalyser();
+        localSource.connect(localAnalyser);
+        if (localCtx.state === 'suspended' && typeof localCtx.resume === 'function') {
+          await localCtx.resume();
         }
       } catch (err) {
+        await closeLocalAudioResources({
+          stream,
+          source: localSource,
+          analyser: localAnalyser,
+          ctx: localCtx,
+        });
         if (currentRunId !== runId) {
-          await teardownResources();
           return { started: false, reason: 'cancelled' };
         }
-        await teardownResources();
         const feedback = formatMicPreflightFeedback({ state: MIC_PREFLIGHT_STATES.ERROR, error: err });
         emit({
           state: MIC_PREFLIGHT_STATES.ERROR,
@@ -874,8 +930,35 @@
       }
 
       if (currentRunId !== runId) {
-        await teardownResources();
+        await closeLocalAudioResources({
+          stream,
+          source: localSource,
+          analyser: localAnalyser,
+          ctx: localCtx,
+        });
         return { started: false, reason: 'cancelled' };
+      }
+
+      testedDeviceName = nextTestedDeviceName;
+      deviceMatch = currentMatch;
+      activeStream = stream;
+      audioContext = localCtx;
+      sourceNode = localSource;
+      analyserNode = localAnalyser;
+
+      if (openedTrack && openedTrack.readyState === 'ended') {
+        handleTrackEnded(currentRunId);
+        return { started: false, reason: 'error', error: new Error('Microphone disconnected during test.') };
+      }
+      if (openedTrack && typeof openedTrack.addEventListener === 'function') {
+        activeTrack = openedTrack;
+        activeTrackEndedHandler = () => handleTrackEnded(currentRunId);
+        try {
+          openedTrack.addEventListener('ended', activeTrackEndedHandler, { once: true });
+        } catch (_err) {
+          activeTrack = null;
+          activeTrackEndedHandler = null;
+        }
       }
 
       startedAt = now();
@@ -896,6 +979,10 @@
         detailMessage: listeningFeedback.detailMessage,
         error: null,
       });
+
+      if (currentRunId !== runId) {
+        return { started: false, reason: 'cancelled' };
+      }
 
       pollTimer = setTimer(() => {
         pollTimer = null;

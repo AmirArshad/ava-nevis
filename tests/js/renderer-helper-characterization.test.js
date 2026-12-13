@@ -423,7 +423,7 @@ test('Record UI hides unavailable split cap during active recording, uses Deskto
     /\.record-split-control\s+#record-btn:is\(\.recording,\s*\.processing\)\s*\{\s*border-radius:\s*var\(--r-xs\);/,
   );
 
-  // Visualizer uses Desktop naming and 128px track-label column with explicit live mute action buttons.
+  // Visualizer uses Desktop naming and 144px track-label column with explicit live mute action buttons.
   const visMatch = html.match(/id="audio-visualizer"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/);
   assert.ok(visMatch, 'expected #audio-visualizer block in index.html');
   assert.match(visMatch[0], /<span class="track-mute-action">Mute mic<\/span>/);
@@ -434,11 +434,20 @@ test('Record UI hides unavailable split cap during active recording, uses Deskto
   assert.match(visMatch[0], /<button[^>]*id="desktop-mute-btn"[^>]*aria-pressed="false"/);
   assert.match(visMatch[0], /class="icon-unmuted"/);
   assert.match(visMatch[0], /class="icon-muted"\s+hidden/);
-  assert.match(css, /--track-label-width:\s*128px;/);
+  assert.match(css, /--track-label-width:\s*144px;/);
   assert.match(css, /#audio-visualizer\s+\.track-mute-btn\.is-muted/);
   assert.match(css, /#recording-presence\.is-all-muted/);
   assert.match(css, /\.status-indicator\.muted/);
   assert.match(css, /@media\s*\(max-width:\s*880px\)[\s\S]*?flex-flow:\s*column nowrap;[\s\S]*?#audio-visualizer\s*\{[\s\S]*?flex:\s*0 0 auto;/);
+
+  // Mobile chat drawer scrim/sidebar outrank .chat-scope-popover (z-index: 30), and new controls meet 24px target height.
+  assert.match(css, /\.chat-sidebar-scrim:not\(\[hidden\]\)[\s\S]*?z-index:\s*35;/);
+  assert.match(css, /#chat-tab\.tab-pane\.active\s+\.chat-sidebar\s*\{[\s\S]*?z-index:\s*40;/);
+  assert.match(css, /#history-speaker-toggle\[hidden\]/);
+  assert.match(css, /#history-speaker-chips\s+\.history-speaker-chip\s*\{[\s\S]*?height:\s*24px;/);
+  assert.match(css, /\.summary-library-details-summary\s*\{[\s\S]*?min-height:\s*24px;/);
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*\.history-speaker-toggle-chevron\s*\{\s*transition:\s*none;\s*\}\s*\}/);
+  assert.doesNotMatch(css, /var\(--shadow-lg\)|var\(--text-muted\)/);
 });
 
 test('Settings navigation disables explicit smooth scrolling for reduced motion', () => {

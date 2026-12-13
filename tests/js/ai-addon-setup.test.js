@@ -5040,6 +5040,12 @@ test('Linux Repair evaluates CUDA 13 replacement eligibility independently of le
     assert.equal(entry.repairFit.blocked, true);
     assert.match(entry.repairBlockedReason || '', /580\.65\.06|CUDA 13/);
 
+    // Uninstalled sibling models must evaluate against CUDA 13 (blocked here), not inherit legacy CUDA 12.
+    const uninstalled = status.summaryLibrary.models.find((m) => m.modelId !== 'gemma-4-e4b' && !m.installed && m.tier === 'compact');
+    assert.ok(uninstalled, 'expected an uninstalled compact model in catalog');
+    assert.equal(uninstalled.fit.blocked, true);
+    assert.match(uninstalled.fit.reason || '', /580\.65\.06|CUDA 13/);
+
     await assert.rejects(
       () => setupSummaryModel({
         userDataDir, platform: 'linux', arch: 'x64', modelId: 'gemma-4-e4b', fsModule, catalog,
@@ -5070,6 +5076,11 @@ test('Linux Repair evaluates CUDA 13 replacement eligibility independently of le
     assert.equal(entry.repairFit.blocked, false);
     assert.equal(entry.repairBlockedReason, undefined);
 
+    // Uninstalled sibling models must evaluate against ready CUDA 13 (not blocked by broken legacy CUDA 12).
+    const uninstalled = before.summaryLibrary.models.find((m) => m.modelId !== 'gemma-4-e4b' && !m.installed && m.tier === 'compact');
+    assert.ok(uninstalled, 'expected an uninstalled compact model in catalog');
+    assert.equal(uninstalled.fit.blocked, false);
+
     // setupSummaryModel must pass the CUDA 13 replacement gate and begin downloading the pinned CUDA 13 runtime despite broken CUDA 12.
     const requestedUrls = [];
     await setupSummaryModel({
@@ -5086,4 +5097,194 @@ test('Linux Repair evaluates CUDA 13 replacement eligibility independently of le
     assert.equal(fsModule.existsSync(cuda13Dir), false);
     assert.equal(fsModule.existsSync(path.join(legacyDir, 'extract', 'llama-b12631', 'llama-cli')), true);
   }
+});
+
+test('non-default corrupted model on legacy runtime reports invalid weights passively after Repair consent refusal', async () => {
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  const { loadManifest, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
+  const crypto = require('node:crypto');
+  const tinyPayload = (text) => {
+    const buf = Buffer.from(text);
+    return { buf, sizeBytes: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex') };
+  };
+  const baseFs = createMemoryFs();
+  const statSyncImpl = (targetPath) => {
+    if (!baseFs.existsSync(targetPath)) {
+      throw Object.assign(new Error(`ENOENT: ${targetPath}`), { code: 'ENOENT' });
+    }
+    const stat = baseFs.statSync(targetPath);
+    const isDir = stat.isDirectory();
+    return {
+      ...stat,
+      dev: 1,
+      nlink: 1,
+      blocks: Math.ceil((stat.size || 0) / 512),
+      mode: isDir ? 0o040755 : 0o100644,
+      isFile: () => !isDir,
+      isSymbolicLink: () => false,
+    };
+  };
+  const fsModule = {
+    ...baseFs,
+    statSync: statSyncImpl,
+    lstatSync: statSyncImpl,
+    realpathSync(targetPath) {
+      if (!baseFs.existsSync(targetPath)) {
+        throw Object.assign(new Error(`ENOENT: ${targetPath}`), { code: 'ENOENT' });
+      }
+      return path.resolve(targetPath);
+    },
+  };
+  const userDataDir = path.resolve('/tmp/AvaNevisNonDefaultCorruptRepair');
+  const catalog = structuredClone(AI_MODEL_CATALOG);
+  const defaultPayload = tinyPayload('default-valid-gguf');
+  const secondaryPayload = tinyPayload('secondary-valid-gguf');
+
+  const defaultModel = catalog.summary.models.find((m) => m.id === 'gemma-4-e4b');
+  defaultModel.artifact.platformArtifacts['darwin-arm64'].sha256 = defaultPayload.sha256;
+  defaultModel.artifact.platformArtifacts['darwin-arm64'].estimatedSizeBytes = defaultPayload.sizeBytes;
+  defaultModel.artifact.platformArtifacts['darwin-arm64'].source.lfsSha256 = defaultPayload.sha256;
+  defaultModel.artifact.platformArtifacts['darwin-arm64'].source.sizeBytes = defaultPayload.sizeBytes;
+
+  const secondaryModel = catalog.summary.models.find((m) => m.id === 'qwen3.5-4b-q4-k-m');
+  secondaryModel.artifact.estimatedSizeBytes = secondaryPayload.sizeBytes;
+  secondaryModel.artifact.platformArtifacts['darwin-arm64'].sha256 = secondaryPayload.sha256;
+  secondaryModel.artifact.platformArtifacts['darwin-arm64'].estimatedSizeBytes = secondaryPayload.sizeBytes;
+  secondaryModel.artifact.platformArtifacts['darwin-arm64'].source.lfsSha256 = secondaryPayload.sha256;
+  secondaryModel.artifact.platformArtifacts['darwin-arm64'].source.sizeBytes = secondaryPayload.sizeBytes;
+
+  // Seed legacy b12631 Metal runtime on macOS.
+  const legacyRuntime = catalog.summary.b12631RuntimeArtifacts['darwin-arm64'];
+  const legacyExtractDir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', legacyRuntime.id, 'extract');
+  fsModule.mkdirSync(legacyExtractDir, { recursive: true });
+  fsModule.writeFileSync(path.join(legacyExtractDir, 'llama-cli'), 'legacy-mac-bin');
+  fsModule.writeFileSync(path.join(legacyExtractDir, 'llama-server'), 'legacy-mac-server');
+
+  const defaultArt = getSummaryArtifactForPlatform('gemma-4-e4b', 'darwin', 'arm64', catalog);
+  const secondaryArt = getSummaryArtifactForPlatform('qwen3.5-4b-q4-k-m', 'darwin', 'arm64', catalog);
+  const defaultPath = getSummaryArtifactPath(userDataDir, defaultArt);
+  const secondaryPath = getSummaryArtifactPath(userDataDir, secondaryArt);
+  fsModule.mkdirSync(path.dirname(defaultPath), { recursive: true });
+  fsModule.mkdirSync(path.dirname(secondaryPath), { recursive: true });
+  fsModule.writeFileSync(defaultPath, defaultPayload.buf);
+  // Write corrupted bytes (same size) for the non-default model.
+  fsModule.writeFileSync(secondaryPath, Buffer.alloc(secondaryPayload.sizeBytes, 0x58));
+
+  const manifest = loadManifest({ userDataDir, fsModule, catalog });
+  manifest.summaryLibrary.defaultModelId = 'gemma-4-e4b';
+  manifest.summaryLibrary.models['gemma-4-e4b'] = { status: 'ready', modelId: 'gemma-4-e4b', artifactId: defaultArt.artifactId };
+  manifest.summaryLibrary.models['qwen3.5-4b-q4-k-m'] = { status: 'ready', modelId: 'qwen3.5-4b-q4-k-m', artifactId: secondaryArt.artifactId };
+  manifest.features.summary = { status: 'ready', modelId: 'gemma-4-e4b', artifactId: defaultArt.artifactId };
+  saveAiAddonManifest({ userDataDir, fsModule, catalog, manifest });
+
+  const deviceMemory = { totalMemoryBytes: 32 * 1024 ** 3, availableMemoryBytes: 24 * 1024 ** 3, memoryType: 'unified memory' };
+
+  // First runtime-only Repair attempt on the non-default model must fail closed and persist error state.
+  await assert.rejects(
+    () => setupSummaryModel({
+      userDataDir, platform: 'darwin', arch: 'arm64', modelId: 'qwen3.5-4b-q4-k-m', runtimeOnlyRepair: true,
+      fsModule, catalog, deviceMemory,
+    }),
+    (err) => err && err.code === 'SUMMARY_MODEL_DOWNLOAD_CONSENT_REQUIRED',
+  );
+
+  // Passive status refresh (verifyChecksums: false) must NOT report modelWeightsValid: true or 0 B remaining.
+  const after = await checkAiAddonSetupStatus({
+    userDataDir, platform: 'darwin', arch: 'arm64', verifyChecksums: false, fsModule, catalog, deviceMemory,
+  });
+  const secondaryStatus = after.summaryLibrary.models.find((m) => m.modelId === 'qwen3.5-4b-q4-k-m');
+  assert.equal(secondaryStatus.status, 'error');
+  assert.equal(secondaryStatus.modelWeightsValid, false);
+  assert.equal(secondaryStatus.remainingModelDownloadBytes, secondaryPayload.sizeBytes);
+});
+
+test('multi-shard model with checksum-mismatched shard reports full remaining download and storage requirement', async () => {
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  const { loadManifest, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
+  const crypto = require('node:crypto');
+  const tinyPayload = (text) => {
+    const buf = Buffer.from(text);
+    return { buf, sizeBytes: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex') };
+  };
+  const baseFs = createMemoryFs();
+  const statSyncImpl = (targetPath) => {
+    if (!baseFs.existsSync(targetPath)) {
+      throw Object.assign(new Error(`ENOENT: ${targetPath}`), { code: 'ENOENT' });
+    }
+    const stat = baseFs.statSync(targetPath);
+    const isDir = stat.isDirectory();
+    return {
+      ...stat,
+      dev: 1,
+      nlink: 1,
+      blocks: Math.ceil((stat.size || 0) / 512),
+      mode: isDir ? 0o040755 : 0o100644,
+      isFile: () => !isDir,
+      isSymbolicLink: () => false,
+    };
+  };
+  const fsModule = {
+    ...baseFs,
+    statSync: statSyncImpl,
+    lstatSync: statSyncImpl,
+    statfsSync: () => ({ bavail: 1024 * 1024, bsize: 4096 }),
+    realpathSync(targetPath) {
+      if (!baseFs.existsSync(targetPath)) {
+        throw Object.assign(new Error(`ENOENT: ${targetPath}`), { code: 'ENOENT' });
+      }
+      return path.resolve(targetPath);
+    },
+  };
+  const userDataDir = path.resolve('/tmp/AvaNevisMultiShardMismatch');
+  const catalog = structuredClone(AI_MODEL_CATALOG);
+  const qwen4 = catalog.summary.models.find((m) => m.id === 'qwen4-35b-a3b');
+  assert.ok(qwen4, 'expected qwen4-35b-a3b in catalog');
+  const art = qwen4.artifact.platformArtifacts['darwin-arm64'];
+  assert.ok(Array.isArray(art.files) && art.files.length >= 2, 'expected multi-shard files on qwen4-35b-a3b');
+
+  const shardPayloads = art.files.map((_, idx) => tinyPayload(`qwen4-shard-${idx}-valid`));
+  let totalBytes = 0;
+  art.files.forEach((file, idx) => {
+    file.sha256 = shardPayloads[idx].sha256;
+    file.sizeBytes = shardPayloads[idx].sizeBytes;
+    totalBytes += shardPayloads[idx].sizeBytes;
+  });
+  art.sha256 = shardPayloads[0].sha256;
+  if (art.source) {
+    art.source.lfsSha256 = shardPayloads[0].sha256;
+    art.source.sizeBytes = totalBytes;
+    if (Array.isArray(art.source.files)) {
+      art.source.files.forEach((file, idx) => {
+        file.sha256 = shardPayloads[idx].sha256;
+        file.sizeBytes = shardPayloads[idx].sizeBytes;
+      });
+    }
+  }
+  qwen4.artifact.estimatedSizeBytes = totalBytes;
+  art.estimatedSizeBytes = totalBytes;
+
+  // Write valid shard 0 and same-size corrupted shard 1 on disk.
+  const artifact = getSummaryArtifactForPlatform('qwen4-35b-a3b', 'darwin', 'arm64', catalog);
+  const shardPaths = artifact.files.map((f) => path.join(userDataDir, 'ai-addons', 'models', 'summary', 'qwen4-35b-a3b', f.fileName));
+  fsModule.mkdirSync(path.dirname(shardPaths[0]), { recursive: true });
+  fsModule.writeFileSync(shardPaths[0], shardPayloads[0].buf);
+  fsModule.writeFileSync(shardPaths[1], Buffer.alloc(shardPayloads[1].sizeBytes, 0x42));
+
+  const manifest = loadManifest({ userDataDir, fsModule, catalog });
+  manifest.summaryLibrary.models['qwen4-35b-a3b'] = {
+    status: 'error',
+    modelId: 'qwen4-35b-a3b',
+    artifactId: artifact.artifactId,
+    error: 'Summary model artifact checksum does not match the pinned checksum.',
+  };
+  saveAiAddonManifest({ userDataDir, fsModule, catalog, manifest });
+
+  const deviceMemory = { totalMemoryBytes: 64 * 1024 ** 3, availableMemoryBytes: 48 * 1024 ** 3, memoryType: 'unified memory' };
+  const status = await checkAiAddonSetupStatus({
+    userDataDir, platform: 'darwin', arch: 'arm64', verifyChecksums: false, fsModule, catalog, deviceMemory,
+  });
+  const entry = status.summaryLibrary.models.find((m) => m.modelId === 'qwen4-35b-a3b');
+  assert.equal(entry.modelWeightsValid, false);
+  assert.equal(entry.remainingModelDownloadBytes, totalBytes);
+  assert.ok(entry.storageFit && entry.storageFit.requiredBytes >= totalBytes);
 });

@@ -1821,6 +1821,8 @@ function setHistorySpeakersExpanded(expanded, options = {}) {
   if (options.userInitiated && historySpeakers.meeting?.id != null) {
     renderHistorySpeakers._lastChoice = {
       meetingId: String(historySpeakers.meeting.id),
+      attemptId: String(historySpeakers.meeting.transcriptionResult?.attemptId || ''),
+      sampleCount: Array.isArray(historySpeakers.samples) ? historySpeakers.samples.length : 0,
       expanded: nextExpanded,
     };
   }
@@ -1961,7 +1963,7 @@ function renderHistorySpeakers(meeting, segments) {
     if (historySpeakers === state && state.expanded && remainingPending === 0 && !state.hasSaveError
         && !(typeof stopSpeakerPreview === 'function') && !rows.contains(nextFocus)
         && !hasUnnamedSpeakers({ ai: { diarization: { speakerNames: state.names } } }, samples)) {
-      setHistorySpeakersExpanded(false, { userInitiated: true });
+      setHistorySpeakersExpanded(false);
     }
   };
   rows.addEventListener('focusout', (event) => collapseIfNamed(event.relatedTarget), { signal: state.controller.signal });
@@ -2048,8 +2050,15 @@ function renderHistorySpeakers(meeting, segments) {
   bar.hidden = false;
   const savedChoice = renderHistorySpeakers._lastChoice;
   const meetingKey = meeting?.id != null ? String(meeting.id) : null;
+  const attemptKey = String(meeting?.transcriptionResult?.attemptId || '');
   let initialExpanded;
-  if (savedChoice && meetingKey && savedChoice.meetingId === meetingKey) {
+  if (
+    savedChoice
+    && meetingKey
+    && savedChoice.meetingId === meetingKey
+    && savedChoice.attemptId === attemptKey
+    && savedChoice.sampleCount === samples.length
+  ) {
     initialExpanded = savedChoice.expanded;
   } else {
     renderHistorySpeakers._lastChoice = null;
@@ -2341,6 +2350,14 @@ function setupHistoryDetailTabs() {
 
 function activateTab(targetTab) {
   closeActiveTagPopover();
+  if (targetTab !== 'chat') {
+    if (typeof closeChatMobileSidebar === 'function') {
+      closeChatMobileSidebar({ restoreFocus: false, animate: false });
+    }
+    if (typeof toggleChatScopePopover === 'function') {
+      toggleChatScopePopover(false);
+    }
+  }
   const setupSection = typeof document.querySelector === 'function'
     ? document.querySelector('.setup-section.compact')
     : null;
@@ -5334,9 +5351,6 @@ async function runRecordingPreflightChecks({ micId, desktopId, captureMode }) {
 
 // Start recording with retry logic
 async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
-  if (typeof stopMicPreflight === 'function') {
-    await stopMicPreflight();
-  }
   // Normalize once at the renderer boundary so every downstream consumer
   // (device validation, preflight, start IPC, status copy, visualizer) sees the
   // same explicit closed value. Main normalizes and validates again.
@@ -5363,6 +5377,8 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
   activeCaptureMode = captureMode;
   activeRecordingTag = selectedRecordingTag;
 
+  // Transition synchronously out of 'idle' before any await (including stopping
+  // Test mic) so double-clicks or concurrent Test mic starts cannot re-enter.
   setRecordingState('starting');
 
   const epoch = ++startRecordingEpoch;
@@ -5381,6 +5397,14 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
   };
 
   try {
+    if (typeof stopMicPreflight === 'function') {
+      await stopMicPreflight();
+    }
+    if (startWasDiscarded()) {
+      addLog('Recording discarded during startup checks.', 'warning');
+      setIdleIfCurrentStart();
+      return;
+    }
     const preflightPassed = await runRecordingPreflightChecks({ micId, desktopId, captureMode });
     if (startWasDiscarded()) {
       addLog('Recording discarded during startup checks.', 'warning');
@@ -8030,6 +8054,9 @@ function isSummaryRuntimeOnlyRepair(model, isStoreBuild = isStoreSummaryModel(mo
   if (!model.installed || model.removalPending) {
     return false;
   }
+  if (model.status === 'error' && /checksum|replacement model weights/i.test(String(model.error || ''))) {
+    return false;
+  }
   const weightsComplete = (model.status === 'ready' && model.setupComplete === true)
     || model.modelWeightsValid === true;
   if (!weightsComplete) {
@@ -8677,8 +8704,11 @@ function renderSummaryModelLibrary(library) {
 
     const actions = document.createElement('div');
     actions.className = 'ai-addon-actions';
-    if (activeModel && !progress.cancelling && !progress.terminal) {
-      actions.appendChild(createSummaryCardCancelButton());
+    if (activeModel && !progress.terminal) {
+      const cancelBtn = createSummaryCardCancelButton();
+      cancelBtn.disabled = Boolean(progress.cancelling);
+      cancelBtn.textContent = progress.cancelling ? 'Cancelling…' : 'Cancel setup';
+      actions.appendChild(cancelBtn);
     }
     const addAction = (label, action, disabled = false, variant = 'secondary') => {
       const button = document.createElement('button');
@@ -8701,7 +8731,7 @@ function renderSummaryModelLibrary(library) {
         }
         catch (error) { showAppToast(error.message || 'Could not update the model.', 'error'); await refreshAiAddonSettings(); }
         finally {
-          button.disabled = false;
+          button.disabled = (button.dataset?.baseDisabled === 'true') || Boolean(aiAddonDownloadState.summary.active);
           if (canceled && wasFocused && button.isConnected && typeof button.focus === 'function') {
             button.focus();
           }
@@ -12765,6 +12795,9 @@ function setupAudioImport() {
     submit.hidden = false; retry.hidden = true; open.hidden = true;
     if (another) another.hidden = true;
     phase = 'confirm';
+    if (typeof closeChatMobileSidebar === 'function') {
+      closeChatMobileSidebar({ restoreFocus: false, animate: false });
+    }
     modal.classList.remove('hidden'); setBackgroundInert(true);
     updateFields();
     (tagSelect || language).focus();
@@ -13213,28 +13246,67 @@ function createChatSvgIcon(kind, size = 14) {
 }
 
 function extractChatAnswerCopyText(proseEl, msg) {
+  const formatted = typeof formatAssistantAnswerCopyText === 'function'
+    ? formatAssistantAnswerCopyText(msg?.content || '', msg?.citations || [])
+    : String(msg?.content || '').trim();
+  if (formatted) return formatted;
   if (proseEl && typeof proseEl.cloneNode === 'function') {
     const clone = proseEl.cloneNode(true);
-    for (const btn of clone.querySelectorAll('.chat-code-copy-btn')) {
-      btn.remove();
+    for (const el of clone.querySelectorAll('.chat-code-header, .chat-code-copy-btn')) {
+      el.remove();
     }
     for (const pill of clone.querySelectorAll('.chat-citation-pill')) {
       const label = String(pill.textContent || '').trim();
       pill.replaceWith(document.createTextNode(label ? ` [${label}]` : ''));
     }
-    const text = (typeof clone.innerText === 'string' && clone.innerText.trim())
-      ? clone.innerText.trim()
-      : String(clone.textContent || '').trim();
+    const blockTags = new Set(['P', 'LI', 'PRE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'TR', 'DIV']);
+    const parts = [];
+    const walk = (node) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        parts.push(String(node.nodeValue || ''));
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const tag = String(node.tagName || '').toUpperCase();
+      if (tag === 'BR') {
+        parts.push('\n');
+        return;
+      }
+      const isBlock = blockTags.has(tag);
+      if (isBlock && parts.length > 0 && !parts[parts.length - 1].endsWith('\n')) {
+        parts.push('\n');
+      }
+      for (const child of node.childNodes || []) {
+        walk(child);
+      }
+      if (isBlock && parts.length > 0 && !parts[parts.length - 1].endsWith('\n')) {
+        parts.push('\n');
+      }
+    };
+    walk(clone);
+    const text = parts.join('').replace(/\n{3,}/g, '\n\n').trim();
     if (text) return text;
   }
-  return typeof formatAssistantAnswerCopyText === 'function'
-    ? formatAssistantAnswerCopyText(msg?.content || '', msg?.citations || [])
-    : String(msg?.content || '').trim();
+  return '';
 }
 
 function renderChatThreadSidebar() {
   const container = document.getElementById('chat-thread-list');
   if (!container) return;
+  const hadFocusInsideList = Boolean(document.activeElement && container.contains(document.activeElement));
+  const restoreDrawerFocusIfNeeded = () => {
+    if (!hadFocusInsideList || chatState.editingThreadId) return;
+    const sidebar = document.getElementById('chat-sidebar');
+    if (!sidebar || sidebar.contains(document.activeElement)) return;
+    const tab = document.getElementById('chat-tab');
+    const drawerOpen = Boolean(tab && tab.classList.contains('is-sidebar-drawer-open'));
+    if (!drawerOpen && document.activeElement && document.activeElement !== document.body) return;
+    const target = container.querySelector('.chat-thread-item.is-active .chat-thread-select-btn')
+      || container.querySelector('.chat-thread-select-btn')
+      || document.getElementById('chat-new-thread-btn');
+    target?.focus();
+  };
   clearElement(container);
 
   const filtered = filterChatThreads(chatState.threads, chatState.threadFilter);
@@ -13243,6 +13315,7 @@ function renderChatThreadSidebar() {
       container,
       chatState.threads.length === 0 ? 'No conversations yet' : 'No matching conversations',
     );
+    restoreDrawerFocusIfNeeded();
     return;
   }
 
@@ -13306,6 +13379,7 @@ function renderChatThreadSidebar() {
         input.addEventListener('keydown', (e) => {
           if (e.key === 'Escape') {
             e.preventDefault();
+            e.stopPropagation();
             cancelled = true;
             chatState.editingThreadId = null;
             renderChatThreadSidebar();
@@ -13380,6 +13454,7 @@ function renderChatThreadSidebar() {
     groupEl.appendChild(itemsWrap);
     container.appendChild(groupEl);
   }
+  restoreDrawerFocusIfNeeded();
 }
 
 function handleChatCitationClick(citation) {
@@ -14024,6 +14099,7 @@ function openChatMobileSidebar(opener = null) {
   const main = tab?.querySelector('.chat-main');
   const sidebar = document.getElementById('chat-sidebar');
   if (!tab) return;
+  toggleChatScopePopover(false);
   chatMobileDrawerOpener = opener || document.activeElement || document.getElementById('chat-sidebar-open-btn');
   if (chatMobileDrawerAnimTimer) {
     clearTimeout(chatMobileDrawerAnimTimer);
@@ -14063,13 +14139,14 @@ function closeChatMobileSidebar({ restoreFocus = false, animate = true } = {}) {
   tab.classList.remove('is-sidebar-drawer-open');
   if (scrim) scrim.hidden = true;
   if (main) main.inert = false;
+  const openerTarget = chatMobileDrawerOpener;
+  chatMobileDrawerOpener = null;
   if (restoreFocus && wasOpen) {
-    const target = chatMobileDrawerOpener?.isConnected
-      ? chatMobileDrawerOpener
+    const target = openerTarget?.isConnected
+      ? openerTarget
       : document.getElementById('chat-sidebar-open-btn');
     target?.focus();
   }
-  if (!wasOpen) chatMobileDrawerOpener = null;
 }
 
 async function sendChatQuestionText(rawQuestion, { overrideScope = null, restoreInputOnError = false } = {}) {
@@ -14223,6 +14300,7 @@ async function openHistoryMeetingInChat(meetingId) {
   } else {
     await startNewChatThread(scope);
   }
+  closeChatMobileSidebar({ restoreFocus: false, animate: false });
   document.getElementById('chat-input')?.focus();
 }
 
@@ -14354,9 +14432,10 @@ function setupChatWorkspace() {
     closeChatMobileSidebar({ restoreFocus: true });
   });
 
-  document.getElementById('chat-tab')?.addEventListener('keydown', (event) => {
+  document.addEventListener('keydown', (event) => {
     const tab = document.getElementById('chat-tab');
-    if (!tab || !tab.classList.contains('is-sidebar-drawer-open')) return;
+    if (!tab || !tab.classList.contains('active') || !tab.classList.contains('is-sidebar-drawer-open')) return;
+    if (document.querySelector('.modal-overlay:not(.hidden)')) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();

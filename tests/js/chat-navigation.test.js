@@ -216,3 +216,144 @@ test('renderChatOnboardingAndComposer does not flash onboarding while resetting 
   assert.equal(onboarding.hidden, true);
   assert.equal(sendBtn.disabled, true);
 });
+
+test('extractChatAnswerCopyText preserves markdown paragraphs/code without Snippet chrome and DOM fallback keeps block breaks', () => {
+  const { formatAssistantAnswerCopyText } = require('../../src/renderer/chat-helpers');
+  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const start = source.indexOf('function extractChatAnswerCopyText(');
+  const end = source.indexOf('function renderChatThreadSidebar(', start);
+  const ctx = vm.createContext({
+    formatAssistantAnswerCopyText,
+    document: { createTextNode: (v) => ({ nodeType: 3, nodeValue: String(v) }) },
+  });
+  vm.runInContext(source.slice(start, end), ctx);
+
+  // Prefers formatAssistantAnswerCopyText when msg.content is present (avoids detached clone.innerText collapse & Snippet chrome).
+  const copied = ctx.extractChatAnswerCopyText(
+    { cloneNode: () => { throw new Error('should not clone detached DOM when msg.content is available'); } },
+    {
+      content: 'Paragraph one [E1].\n\nParagraph two [E2].\n\n```js\nconst a = 1;\n```',
+      citations: [
+        { evidenceId: 'E1', meetingTitle: 'Standup', startSec: 12 },
+        { evidenceId: 'E2', meetingTitle: 'Retro', startSec: null, kind: 'summary' },
+      ],
+    },
+  );
+  assert.equal(
+    copied,
+    'Paragraph one [Standup · 00:12].\n\nParagraph two [Retro · Summary].\n\n```js\nconst a = 1;\n```',
+  );
+
+  // DOM fallback strips .chat-code-header (including "Snippet") and inserts newlines between block nodes.
+  let headerRemoved = false;
+  const headerNode = { remove() { headerRemoved = true; } };
+  const fakeClone = {
+    nodeType: 1,
+    tagName: 'DIV',
+    querySelectorAll: (sel) => (sel.includes('.chat-code-header') ? [headerNode] : []),
+    childNodes: [
+      { nodeType: 1, tagName: 'P', childNodes: [{ nodeType: 3, nodeValue: 'First line.' }] },
+      { nodeType: 1, tagName: 'P', childNodes: [{ nodeType: 3, nodeValue: 'Second line.' }] },
+      { nodeType: 1, tagName: 'PRE', childNodes: [{ nodeType: 3, nodeValue: 'const x = 2;' }] },
+    ],
+  };
+  const fallback = ctx.extractChatAnswerCopyText({ cloneNode: () => fakeClone }, { content: '' });
+  assert.equal(headerRemoved, true);
+  assert.equal(fallback, 'First line.\nSecond line.\nconst x = 2;');
+});
+
+test('narrow Chat drawer closes scope popover on open, clears inert on tab switch and Ask in Chat, and clears opener ref on close', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const classSet = (initial = []) => {
+    const s = new Set(initial);
+    return {
+      add: (c) => s.add(c),
+      remove: (c) => s.delete(c),
+      toggle: (c, force) => (force === undefined ? (s.has(c) ? s.delete(c) : s.add(c)) : (force ? s.add(c) : s.delete(c))),
+      contains: (c) => s.has(c),
+    };
+  };
+  const chatMain = { inert: false };
+  const sidebarFirstBtn = { focused: 0, focus() { this.focused += 1; } };
+  const chatSidebar = { querySelector: () => sidebarFirstBtn };
+  const scrim = { hidden: true };
+  const scopePopover = { hidden: false };
+  const scopeBtn = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+  const openerBtn = { isConnected: true, focused: 0, focus() { this.focused += 1; } };
+  const chatInput = { focused: 0, focus() { this.focused += 1; } };
+  const chatTab = {
+    id: 'chat-tab',
+    classList: classSet(['active']),
+    querySelector: (sel) => (sel === '.chat-main' ? chatMain : null),
+  };
+  const byId = {
+    'chat-tab': chatTab,
+    'chat-sidebar': chatSidebar,
+    'chat-sidebar-scrim': scrim,
+    'chat-scope-popover': scopePopover,
+    'chat-scope-btn': scopeBtn,
+    'chat-sidebar-open-btn': openerBtn,
+    'chat-input': chatInput,
+  };
+  const drawerStart = source.indexOf('function toggleChatScopePopover(');
+  const drawerEnd = source.indexOf('async function sendChatQuestionText(', drawerStart);
+  const activateStart = source.indexOf('function activateTab(');
+  const activateEnd = source.indexOf('function getPreferredScrollBehavior(', activateStart);
+  const openHistoryStart = source.indexOf('async function openHistoryMeetingInChat(');
+  const openHistoryEnd = source.indexOf('async function initChatTab(', openHistoryStart);
+
+  const ctx = vm.createContext({
+    document: {
+      activeElement: openerBtn,
+      getElementById: (id) => byId[id] || null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    window: {
+      electronAPI: {
+        createChatThread: async ({ title, scope }) => ({ thread: { id: 't-new', title, scope, messageCount: 0 } }),
+      },
+    },
+    meetings: [{ id: 'm1', title: 'Standup' }],
+    chatState: { popoverOpen: true, navigation: 0, threads: [], activeThread: null },
+    closeActiveTagPopover: () => {},
+    getCurrentChatScope: () => ({ type: 'all' }),
+    renderScopePopover: () => {},
+    initChatTab: async () => {},
+    switchChatDraft: () => {},
+    refreshChatThreadList: async () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    console,
+  });
+  vm.runInContext(
+    source.slice(drawerStart, drawerEnd)
+    + '\n' + source.slice(activateStart, activateEnd)
+    + '\n' + source.slice(openHistoryStart, openHistoryEnd)
+    + '\nglobalThis.drawerTest = { openChatMobileSidebar, closeChatMobileSidebar, activateTab, openHistoryMeetingInChat, getOpener: () => chatMobileDrawerOpener };',
+    ctx,
+  );
+
+  // Opening drawer closes open scope popover and marks .chat-main inert.
+  ctx.drawerTest.openChatMobileSidebar(openerBtn);
+  assert.equal(scopePopover.hidden, true);
+  assert.equal(chatMain.inert, true);
+  assert.equal(chatTab.classList.contains('is-sidebar-drawer-open'), true);
+  assert.equal(scrim.hidden, false);
+
+  // Switching away to History tab clears inert and closes drawer + clears opener ref.
+  ctx.drawerTest.activateTab('history');
+  assert.equal(chatMain.inert, false);
+  assert.equal(chatTab.classList.contains('is-sidebar-drawer-open'), false);
+  assert.equal(scrim.hidden, true);
+  assert.equal(ctx.drawerTest.getOpener(), null);
+
+  // Even if drawer is somehow open when Ask in Chat creates a new thread, drawer closes and input receives focus.
+  ctx.drawerTest.openChatMobileSidebar(openerBtn);
+  assert.equal(chatMain.inert, true);
+  await ctx.drawerTest.openHistoryMeetingInChat('m1');
+  assert.equal(chatMain.inert, false);
+  assert.equal(chatTab.classList.contains('is-sidebar-drawer-open'), false);
+  assert.equal(chatInput.focused, 1);
+  assert.equal(ctx.drawerTest.getOpener(), null);
+});

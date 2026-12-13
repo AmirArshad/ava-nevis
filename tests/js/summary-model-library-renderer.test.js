@@ -1741,3 +1741,71 @@ test('compact library groups Installed (default first), In progress, Needs atten
   const css = fs.readFileSync(path.join(__dirname, '../../src/renderer/styles.css'), 'utf8');
   assert.match(css, /\.ai-addon-card\s+\.ai-addon-footprint\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
 });
+
+test('isSummaryRuntimeOnlyRepair rejects checksum/replacement error and full re-render preserves Cancelling button and baseDisabled', async () => {
+  const elements = [];
+  const makeElement = (tag = 'div') => ({
+    tag,
+    className: '',
+    children: [],
+    dataset: {},
+    hidden: false,
+    disabled: false,
+    open: false,
+    isConnected: true,
+    textContent: '',
+    appendChild(child) { this.children.push(child); return child; },
+    replaceChildren(...items) { this.children = [...items]; },
+    setAttribute() {},
+    addEventListener(type, fn) { this[type] = fn; },
+    focus() {},
+  });
+  const container = makeElement('div');
+  const document = {
+    activeElement: null,
+    createElement: (tag) => { const el = makeElement(tag); elements.push(el); return el; },
+    getElementById: (id) => (id === 'summary-model-library' ? container : null),
+  };
+  const ctx = vm.createContext({
+    document,
+    window: { confirm: () => false },
+    aiAddonDownloadState: {
+      summary: { active: true, terminal: false, cancelling: true, modelId: 'm-cancelling', percent: 40, message: 'Cancelling' },
+    },
+    chatState: { modelState: {} },
+    formatBytes: (n) => `${n} B`,
+    usableSummaryModels: () => [],
+    refreshAiAddonSettings: async () => {},
+    refreshChatEligibility: async () => {},
+    showAppToast: () => {},
+  });
+  vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
+
+  // Defense-in-depth: checksum/replacement error never counts as runtime-only repair.
+  assert.equal(ctx.isSummaryRuntimeOnlyRepair({
+    installed: true,
+    runtimeOutdated: true,
+    status: 'error',
+    error: 'Confirm Repair again to download replacement model weights.',
+    modelWeightsValid: true,
+    remainingModelDownloadBytes: 0,
+  }, false), false);
+
+  // Full re-render while cancelling preserves disabled "Cancelling…" button.
+  ctx.renderSummaryModelLibrary({
+    models: [
+      { modelId: 'm-cancelling', modelName: 'Cancelling Model', tier: 'compact', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 100, fit: { status: 'fits' } },
+      { modelId: 'm-blocked', modelName: 'Blocked Model', tier: 'compact', installed: true, setupComplete: true, status: 'ready', runtimeOutdated: true, repairAvailable: false, repairBlockedReason: 'Needs CUDA 13', fit: { status: 'fits' } },
+    ],
+  });
+  const cancelBtn = elements.find((el) => String(el.className || '').includes('summary-library-cancel-btn'));
+  assert.ok(cancelBtn, 'expected cancel button to remain rendered while cancelling');
+  assert.equal(cancelBtn.disabled, true);
+  assert.equal(cancelBtn.textContent, 'Cancelling…');
+
+  // Dismissing a confirm dialog while summary download is active keeps action button disabled.
+  const dlBtn = elements.find((el) => el.textContent === 'Download');
+  assert.ok(dlBtn);
+  await dlBtn.click();
+  assert.equal(dlBtn.disabled, true);
+});

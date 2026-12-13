@@ -471,24 +471,35 @@ class DeviceManager:
     def _get_default_devices_macos(self) -> Dict[str, int]:
         """macOS-specific default device retrieval."""
         try:
-            default_input = sd.query_devices(kind='input')
-            default_output = sd.query_devices(kind='output')
-
-            # sounddevice returns device info directly, need to find the index
-            input_idx = -1
-            output_idx = -1
-
-            devices = sd.query_devices()
-            for i, device in enumerate(devices):
-                if device.get('max_input_channels', 0) > 0 and device['name'] == default_input['name']:
-                    input_idx = i
-                if device.get('max_output_channels', 0) > 0 and device['name'] == default_output['name']:
-                    output_idx = i
-
-            return {"default_input": input_idx, "default_output": output_idx}
+            devices = list(sd.query_devices())
         except Exception as e:
             print(f"Warning: Could not get default devices: {e}", file=sys.stderr)
             return {"default_input": -1, "default_output": -1}
+
+        def _resolve_direction(kind: str, channel_key: str) -> int:
+            try:
+                default_dev = sd.query_devices(kind=kind)
+            except Exception as e:
+                print(f"Warning: Could not get default {kind} device: {e}", file=sys.stderr)
+                return -1
+            if not isinstance(default_dev, dict):
+                return -1
+            reported_idx = default_dev.get('index')
+            if isinstance(reported_idx, int) and not isinstance(reported_idx, bool) and 0 <= reported_idx < len(devices):
+                candidate = devices[reported_idx]
+                if candidate.get(channel_key, 0) > 0:
+                    return reported_idx
+            target_name = default_dev.get('name')
+            if target_name is not None:
+                for i, device in enumerate(devices):
+                    if device.get(channel_key, 0) > 0 and device.get('name') == target_name:
+                        return i
+            return -1
+
+        return {
+            "default_input": _resolve_direction('input', 'max_input_channels'),
+            "default_output": _resolve_direction('output', 'max_output_channels'),
+        }
 
     def _get_default_devices_linux(self) -> Dict[str, Any]:
         """Linux defaults use opaque Pulse IDs, not numeric indexes.

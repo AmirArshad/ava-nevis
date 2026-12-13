@@ -470,7 +470,11 @@
       if (c && c.evidenceId) {
         const title = c.meetingTitle || 'Recording';
         const ts = formatCitationTimestampPlain(c.startSec);
-        const isSummary = c.startSec == null && (c.sourceType === 'summary' || /summary/i.test(String(c.passageKey || '')));
+        const isSummary = c.startSec == null && (
+          String(c.kind || '').trim().toLowerCase() === 'summary'
+          || String(c.sourceType || '').trim().toLowerCase() === 'summary'
+          || /summary/i.test(String(c.passageKey || ''))
+        );
         const label = ts ? `${title} · ${ts}` : (isSummary ? `${title} · Summary` : title);
         byId.set(String(c.evidenceId).toUpperCase(), `[${label}]`);
       }

@@ -385,11 +385,15 @@ test('canSendChatInput rejects whitespace-only text and formatAssistantAnswerCop
   assert.equal(canSendChatInput('hello'), true);
 
   const copied = formatAssistantAnswerCopyText(
-    'First point [E1].\n\nSecond point [E2].',
+    'First point [E1].\n\nSecond point [E2].\n\n```js\nconst x = 1;\n```\n\nThird [E3].',
     [
       { evidenceId: 'E1', meetingTitle: 'Launch Sync', startSec: 65 },
-      { evidenceId: 'E2', meetingTitle: 'Design Review', startSec: null, sourceType: 'summary' },
+      { evidenceId: 'E2', meetingTitle: 'Design Review', startSec: null, kind: 'summary' },
+      { evidenceId: 'E3', meetingTitle: 'Retro', startSec: null, sourceType: 'summary' },
     ],
   );
-  assert.equal(copied, 'First point [Launch Sync · 01:05].\n\nSecond point [Design Review · Summary].');
+  assert.equal(
+    copied,
+    'First point [Launch Sync · 01:05].\n\nSecond point [Design Review · Summary].\n\n```js\nconst x = 1;\n```\n\nThird [Retro · Summary].',
+  );
 });

@@ -514,3 +514,212 @@ test('renderMicPreflightState keeps 18px reserved status line, uses scaleX, mark
   assert.equal(btn.hidden, true);
   assert.equal(statusEl.hidden, true);
 });
+
+test('stale AudioContext.resume() settlement does not tear down a newer live mic preflight run', async () => {
+  const timers = new Map();
+  let nextTimerId = 1;
+  let resume1Resolve;
+  let ctx1Closed = 0;
+  let ctx2Closed = 0;
+  let stream1Stopped = 0;
+  let stream2Stopped = 0;
+  let runNum = 0;
+  const states = [];
+
+  const controller = createMicPreflightController({
+    now: () => 0,
+    setTimer: (fn) => {
+      const id = nextTimerId++;
+      timers.set(id, fn);
+      return id;
+    },
+    clearTimer: (id) => { timers.delete(id); },
+    enumerateDevices: async () => [{ kind: 'audioinput', deviceId: 'default', label: 'Built-in Mic' }],
+    getUserMedia: async () => {
+      runNum += 1;
+      const myRun = runNum;
+      return {
+        getTracks: () => [{
+          kind: 'audio',
+          label: `Mic ${myRun}`,
+          readyState: 'live',
+          stop() { if (myRun === 1) stream1Stopped += 1; else stream2Stopped += 1; },
+        }],
+      };
+    },
+    createAudioContext: () => {
+      const myRun = runNum;
+      return {
+        state: myRun === 1 ? 'suspended' : 'running',
+        createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
+        createAnalyser: () => ({
+          fftSize: 256,
+          disconnect() {},
+          getFloatTimeDomainData(buf) { buf.fill(0.1); },
+        }),
+        resume: () => new Promise((res) => { resume1Resolve = res; }),
+        close: async () => { if (myRun === 1) ctx1Closed += 1; else ctx2Closed += 1; },
+      };
+    },
+    onStateChange: (snap) => states.push(snap),
+  });
+
+  const p1 = controller.start({ selectedMicId: '0', selectedMicLabel: 'Built-in Mic', isSystemDefault: true });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(typeof resume1Resolve, 'function', 'run 1 should be paused inside AudioContext.resume()');
+
+  // Run 2 starts while run 1 is still awaiting resume().
+  const res2 = await controller.start({ selectedMicId: '0', selectedMicLabel: 'Built-in Mic', isSystemDefault: true });
+  assert.equal(res2.started, true);
+  assert.equal(timers.size, 1, 'run 2 should have an active poll timer');
+
+  // Now run 1 settles late — it must close ONLY run 1's resources and leave run 2 intact.
+  resume1Resolve();
+  const res1 = await p1;
+  assert.equal(res1.started, false);
+  assert.equal(res1.reason, 'cancelled');
+  assert.equal(stream1Stopped, 1);
+  assert.equal(ctx1Closed, 1);
+  assert.equal(stream2Stopped, 0, 'run 2 stream must not be stopped by stale run 1');
+  assert.equal(ctx2Closed, 0, 'run 2 AudioContext must not be closed by stale run 1');
+  assert.equal(timers.size, 1, 'run 2 poll timer must remain scheduled');
+
+  await controller.stop();
+  assert.equal(stream2Stopped, 1);
+  assert.equal(ctx2Closed, 1);
+});
+
+test('mic preflight detects unplugged microphone via ended event and readyState and guards synchronous stop inside onStateChange', async () => {
+  const timers = new Map();
+  let nextTimerId = 1;
+  let endedListener = null;
+  let stopCount = 0;
+  let ctxCloseCount = 0;
+  const track = {
+    kind: 'audio',
+    label: 'USB Mic',
+    readyState: 'live',
+    stop() { stopCount += 1; this.readyState = 'ended'; },
+    addEventListener(type, fn) { if (type === 'ended') endedListener = fn; },
+    removeEventListener(type, fn) { if (type === 'ended' && endedListener === fn) endedListener = null; },
+  };
+  const states = [];
+  const controller = createMicPreflightController({
+    now: () => 500,
+    setTimer: (fn) => { const id = nextTimerId++; timers.set(id, fn); return id; },
+    clearTimer: (id) => { timers.delete(id); },
+    enumerateDevices: async () => [{ kind: 'audioinput', deviceId: 'default', label: 'USB Mic' }],
+    getUserMedia: async () => ({ getTracks: () => [track] }),
+    createAudioContext: () => ({
+      state: 'running',
+      createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
+      createAnalyser: () => ({
+        fftSize: 256,
+        disconnect() {},
+        getFloatTimeDomainData(buf) { buf.fill(0.0); },
+      }),
+      close: async () => { ctxCloseCount += 1; },
+    }),
+    onStateChange: (snap) => states.push(snap),
+  });
+
+  const started = await controller.start({ selectedMicId: '0', selectedMicLabel: 'USB Mic', isSystemDefault: true });
+  assert.equal(started.started, true);
+  assert.equal(typeof endedListener, 'function');
+
+  // Unplugging fires track 'ended' -> transitions immediately to ERROR and clears timers/resources.
+  track.readyState = 'ended';
+  endedListener();
+  const last = states[states.length - 1];
+  assert.equal(last.state, MIC_PREFLIGHT_STATES.ERROR);
+  assert.equal(last.active, false);
+  assert.equal(timers.size, 0);
+  assert.equal(stopCount, 1);
+  assert.equal(ctxCloseCount, 1);
+
+  // Synchronous controller.stop() inside onStateChange during sampleAnalyser must not schedule a stray timer.
+  const timers2 = new Map();
+  let nextId2 = 1;
+  let ctrl2;
+  let sampleTickSeen = false;
+  ctrl2 = createMicPreflightController({
+    now: () => 500,
+    setTimer: (fn) => { const id = nextId2++; timers2.set(id, fn); return id; },
+    clearTimer: (id) => { timers2.delete(id); },
+    enumerateDevices: async () => [{ kind: 'audioinput', deviceId: 'default', label: 'USB Mic' }],
+    getUserMedia: async () => ({
+      getTracks: () => [{ kind: 'audio', label: 'USB Mic', readyState: 'live', stop() {} }],
+    }),
+    createAudioContext: () => ({
+      state: 'running',
+      createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
+      createAnalyser: () => ({
+        fftSize: 256,
+        disconnect() {},
+        getFloatTimeDomainData(buf) { buf.fill(0.2); },
+      }),
+      close: async () => {},
+    }),
+    onStateChange: (snap) => {
+      if (snap.active && snap.level > 0 && !sampleTickSeen) {
+        sampleTickSeen = true;
+        void ctrl2.stop();
+      }
+    },
+  });
+  await ctrl2.start({ selectedMicId: '0', selectedMicLabel: 'USB Mic', isSystemDefault: true });
+  const [firstFn] = timers2.values();
+  timers2.clear();
+  firstFn();
+  assert.equal(sampleTickSeen, true);
+  assert.equal(timers2.size, 0, 'synchronous stop() inside onStateChange must prevent scheduling a stray poll timer');
+});
+
+test('startRecording transitions synchronously to starting before awaiting stopMicPreflight', async () => {
+  const appSource = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const start = appSource.indexOf('async function startRecording(');
+  const end = appSource.indexOf('async function stopRecording(', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+
+  const states = [];
+  let resolveStopMic;
+  let stopCalledDuringState = null;
+  let preflightCalled = false;
+
+  const ctx = vm.createContext({
+    normalizeCaptureMode: (m) => m,
+    getCaptureModeSources: () => ({ includeMic: true, includeDesktop: false }),
+    isDesktopCaptureDisabledSelection: () => false,
+    micSelect: { value: '0' },
+    desktopSelect: { value: '' },
+    activeCaptureMode: null,
+    activeRecordingTag: null,
+    selectedRecordingTag: null,
+    startRecordingEpoch: 0,
+    discardRequestedForStart: false,
+    setRecordingState: (next) => { states.push(next); },
+    stopMicPreflight: () => {
+      stopCalledDuringState = states[states.length - 1] || null;
+      return new Promise((res) => { resolveStopMic = res; });
+    },
+    runRecordingPreflightChecks: async () => {
+      preflightCalled = true;
+      return false;
+    },
+    addLog: () => {},
+    alert: () => {},
+    console,
+  });
+  vm.runInContext(appSource.slice(start, end), ctx);
+
+  const pending = ctx.startRecording('mic-only');
+  assert.deepEqual(states, ['starting'], 'recordingState must leave idle synchronously before awaiting stopMicPreflight');
+  assert.equal(stopCalledDuringState, 'starting');
+  assert.equal(preflightCalled, false);
+
+  resolveStopMic();
+  await pending;
+  assert.equal(preflightCalled, true);
+  assert.deepEqual(states, ['starting', 'idle']);
+});
