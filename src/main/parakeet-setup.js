@@ -423,6 +423,16 @@ function resolveTarget(options) {
         message: 'Requested Parakeet adapter is not supported on this platform.',
       };
     }
+    if (options.device) {
+      const requestedDevice = String(options.device).trim().toLowerCase();
+      if (requestedDevice && match.device && requestedDevice !== match.device) {
+        return {
+          ok: false,
+          code: 'PARAKEET_SELECTION_UNAVAILABLE',
+          message: `Requested Parakeet adapter "${match.adapterId}" does not match requested device "${requestedDevice}".`,
+        };
+      }
+    }
     chosenAdapterId = match.adapterId;
   } else if (options.device) {
     const target = catalog.resolveAdapterForTarget({
@@ -1354,6 +1364,7 @@ async function setupParakeet({
   downloader,
   materializeRuntime = null,
   probeDevice = null,
+  checkDeviceEligibility = null,
   cancelSignal = null,
   emitProgress = () => {},
   lock = null,
@@ -1404,6 +1415,28 @@ async function setupParakeet({
   let bundledCheck = null;
   if (bundled) {
     bundledCheck = verifyBundledRuntime(bundled, { expectedPythonAbi, fsModule });
+  }
+  if (expectedDevice === 'cuda') {
+    if (gpuAvailable === false) {
+      throw deviceUnavailableError(expectedDevice, 'no_gpu');
+    }
+    if (typeof checkDeviceEligibility === 'function') {
+      emitProgress({
+        operationId,
+        phase: 'checking-device',
+        downloadedBytes: 0,
+        totalBytes: 0,
+      });
+      await checkDeviceEligibility({
+        adapterId: target.adapterId,
+        device: expectedDevice,
+        platform,
+        arch,
+        distributionMode,
+        cancelSignal,
+      });
+      assertSetupMayProceed();
+    }
   }
   const requiredDiskBytes = estimateParakeetRequiredDiskBytes(target.lock, {
     allowsRuntimeCodeDownload: !bundled,

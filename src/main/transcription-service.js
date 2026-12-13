@@ -100,6 +100,9 @@ const { normalizeTagStrict } = require('../renderer/tag-helpers');
 const {
   runDiarizationOnlyProcess,
 } = require('../main-process/transcription-runtime-helpers');
+const {
+  resolveFeatureGpuRuntime,
+} = require('../main-process/gpu-runtime-resolver');
 
 /**
  * @param {object} deps
@@ -188,6 +191,7 @@ function createTranscriptionService(deps) {
     checkAiAddonSetupStatus = defaultCheckAiAddonSetupStatus,
     resourcesPath = process.resourcesPath,
     distributionMode = null,
+    getSystemCudaStatus = null,
     getSystemCudaDllDirs = () => [],
     resolveDefaultParakeetAdapterId = defaultResolveDefaultParakeetAdapterId,
   } = deps;
@@ -2273,6 +2277,92 @@ function createTranscriptionService(deps) {
       }
     }
 
+    async function checkParakeetDeviceEligibility({
+      device,
+      platform = process.platform,
+      arch = process.arch,
+      cancelSignal = null,
+    } = {}) {
+      if (device !== 'cuda') {
+        return;
+      }
+      assertParakeetOperationAllowed(cancelSignal, 'setup');
+      let linuxGpuStatus = null;
+      let systemCuda = null;
+      if (platform === 'linux') {
+        if (typeof resolveSummaryCudaStatus !== 'function') {
+          const error = new Error(
+            'Parakeet GPU setup requires an NVIDIA GPU and CUDA 13 driver, but GPU status could not be checked.',
+          );
+          error.code = 'PARAKEET_GPU_UNAVAILABLE';
+          error.reason = 'not_checked';
+          throw error;
+        }
+        try {
+          linuxGpuStatus = await resolveSummaryCudaStatus({ cancelSignal });
+        } catch (error) {
+          if (
+            (cancelSignal && cancelSignal.aborted)
+            || (error && (error.name === 'AbortError' || error.code === 'GPU_RUNTIME_ACTION_CANCELLED'))
+          ) {
+            const cancelErr = new Error('Parakeet setup was canceled.');
+            cancelErr.code = 'AI_ADDON_SETUP_CANCELLED';
+            throw cancelErr;
+          }
+          const gpuErr = new Error(
+            'Parakeet GPU setup requires an NVIDIA GPU and CUDA 13 driver, but the NVIDIA GPU check failed.',
+          );
+          gpuErr.code = 'PARAKEET_GPU_UNAVAILABLE';
+          gpuErr.reason = 'probe_error';
+          throw gpuErr;
+        }
+      } else if (platform === 'win32') {
+        if (typeof getSystemCudaStatus === 'function') {
+          try {
+            systemCuda = await getSystemCudaStatus({ forceRefresh: true });
+          } catch (_error) {
+            systemCuda = null;
+          }
+        } else if (typeof getCachedCudaStatus === 'function') {
+          const cached = getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus();
+          systemCuda = cached && cached.systemCuda ? cached.systemCuda : null;
+        }
+      }
+      assertParakeetOperationAllowed(cancelSignal, 'setup');
+      const resolved = resolveFeatureGpuRuntime({
+        platform,
+        arch,
+        distributionMode,
+        feature: 'parakeetGpu',
+        systemCuda,
+        linuxGpuStatus,
+        existingManaged: false,
+      });
+      if (resolved && (resolved.ready === true || resolved.action === 'download_in_app')) {
+        if (platform === 'win32') {
+          const rawCapability = systemCuda && systemCuda.driver ? systemCuda.driver.computeCapability : null;
+          const numericCapability = rawCapability == null || rawCapability === '' ? NaN : Number(rawCapability);
+          if (!Number.isFinite(numericCapability) || numericCapability < 7.5) {
+            const capErr = new Error(
+              'Parakeet GPU setup requires a verified Turing or newer NVIDIA GPU (compute capability 7.5+), but this GPU could not be verified as compatible.',
+            );
+            capErr.code = 'PARAKEET_GPU_UNAVAILABLE';
+            capErr.reason = 'unsupported_gpu';
+            throw capErr;
+          }
+        }
+        return;
+      }
+      const detail = (resolved && resolved.reason)
+        || 'Parakeet GPU setup requires a Turing or newer NVIDIA GPU with a CUDA 13 driver. CPU and Whisper are not substituted.';
+      const error = new Error(detail);
+      error.code = 'PARAKEET_GPU_UNAVAILABLE';
+      if (resolved && resolved.status) {
+        error.reason = resolved.status;
+      }
+      throw error;
+    }
+
     async function materializeParakeetRuntime({ stagingRoot, runtimeDir, lock, cancelSignal = null }) {
       assertParakeetWheelDownloadAllowed(distributionMode);
       const wheels = lock.wheels || [];
@@ -2334,6 +2424,7 @@ function createTranscriptionService(deps) {
           }),
           materializeRuntime: materializeParakeetRuntime,
           probeDevice: probeParakeetDevice,
+          checkDeviceEligibility: checkParakeetDeviceEligibility,
           isQuitCommitted,
           runValidationAndPromotion: ({ cancelSignal, onWaiting, action }) => (
             createAbortableComputeAction({

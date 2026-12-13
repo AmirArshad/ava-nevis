@@ -1063,6 +1063,7 @@ transcriptionService = createTranscriptionService({
   isQuitCommitted,
   resolveSpeakrsCliPath: resolveAppSpeakrsCliPath,
   distributionMode,
+  getSystemCudaStatus: gpuRuntimeService.getSystemCudaStatus,
   getSystemCudaDllDirs,
 });
 transcriptionService.registerIpc(ipcMain);

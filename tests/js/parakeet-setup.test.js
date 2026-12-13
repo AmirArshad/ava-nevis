@@ -1574,3 +1574,165 @@ test('H-5: cancel mid-Repair keeps the CUDA 12 generation unadmitted and leaves 
   assert.equal(repaired.status, 'ready');
   assert.equal(fs.existsSync(oldGeneration), false);
 });
+
+test('setupParakeet fails closed before creating staging files or downloading when CUDA eligibility check rejects', async () => {
+  const root = userData();
+  const lock = fixtureLock();
+  let downloads = 0;
+  let materializeCalls = 0;
+  let probeCalls = 0;
+  const progressEvents = [];
+
+  await assert.rejects(
+    setupParakeet(setupOptions(root, lock, {
+      operationId: 'op-no-gpu',
+      checkDeviceEligibility: async () => {
+        const error = new Error('No NVIDIA GPU was found.');
+        error.code = 'PARAKEET_GPU_UNAVAILABLE';
+        throw error;
+      },
+      downloader: async () => {
+        downloads += 1;
+        throw new Error('downloader must not be called when CUDA is unavailable');
+      },
+      materializeRuntime: async () => {
+        materializeCalls += 1;
+      },
+      probeDevice: async () => {
+        probeCalls += 1;
+        return { deviceAvailable: false, device: 'cpu' };
+      },
+      emitProgress: (event) => progressEvents.push(event),
+    })),
+    (error) => error && error.code === 'PARAKEET_GPU_UNAVAILABLE' && /No NVIDIA GPU/.test(error.message),
+  );
+
+  assert.equal(downloads, 0);
+  assert.equal(materializeCalls, 0);
+  assert.equal(probeCalls, 0);
+  assert.deepEqual(progressEvents.map((e) => e.phase), ['checking-device']);
+  assert.equal(fs.existsSync(stagingDir(root, 'op-no-gpu')), false);
+  assert.equal(fs.existsSync(path.join(root, 'ai-addons', 'staging')), false);
+});
+
+test('setupParakeet emits checking-device with operationId and aborts cleanly when canceled during deferred eligibility probe', async () => {
+  const root = userData();
+  const lock = fixtureLock();
+  const controller = new AbortController();
+  let downloads = 0;
+  let seenOperationId = null;
+  let releaseProbe;
+  const probeEntered = new Promise((resolve) => { releaseProbe = resolve; });
+
+  const pending = setupParakeet(setupOptions(root, lock, {
+    operationId: 'op-cancel-probe',
+    cancelSignal: controller.signal,
+    emitProgress: (event) => {
+      if (event.phase === 'checking-device') {
+        seenOperationId = event.operationId;
+      }
+    },
+    checkDeviceEligibility: async ({ cancelSignal }) => {
+      releaseProbe();
+      await new Promise((resolve) => {
+        if (cancelSignal.aborted) resolve();
+        else cancelSignal.addEventListener('abort', resolve, { once: true });
+      });
+    },
+    downloader: async () => {
+      downloads += 1;
+      throw new Error('downloader must not run after cancel during eligibility');
+    },
+  }));
+
+  await probeEntered;
+  assert.equal(seenOperationId, 'op-cancel-probe');
+  controller.abort();
+
+  await assert.rejects(pending, (error) => error && error.code === 'AI_ADDON_SETUP_CANCELLED');
+  assert.equal(downloads, 0);
+  assert.equal(fs.existsSync(stagingDir(root, 'op-cancel-probe')), false);
+  assert.equal(fs.existsSync(path.join(root, 'ai-addons', 'staging')), false);
+});
+
+test('setupParakeet rejects conflicting adapterId/device and explicit cuda on darwin/arm64 before staging or downloading', async () => {
+  const root = userData();
+  let downloads = 0;
+
+  await assert.rejects(
+    setupParakeet({
+      userDataDir: root,
+      operationId: 'op-conflict',
+      platform: 'linux',
+      arch: 'x64',
+      adapterId: 'parakeet-onnx-linux-cpu-v1',
+      device: 'cuda',
+      downloader: async () => {
+        downloads += 1;
+        throw new Error('must not download on conflicting selection');
+      },
+    }),
+    (error) => error && error.code === 'PARAKEET_SELECTION_UNAVAILABLE',
+  );
+
+  await assert.rejects(
+    setupParakeet({
+      userDataDir: root,
+      operationId: 'op-darwin-cuda',
+      platform: 'darwin',
+      arch: 'arm64',
+      osRelease: '24.0.0',
+      device: 'cuda',
+      downloader: async () => {
+        downloads += 1;
+        throw new Error('must not download cuda on darwin');
+      },
+    }),
+    (error) => error && error.code === 'PARAKEET_SELECTION_UNAVAILABLE',
+  );
+
+  assert.equal(downloads, 0);
+  assert.equal(fs.existsSync(path.join(root, 'ai-addons', 'staging')), false);
+});
+
+test('setupParakeet fails closed before staging or downloading when gpuAvailable is false for CUDA', async () => {
+  const root = userData();
+  const lock = fixtureLock();
+  let downloads = 0;
+
+  await assert.rejects(
+    setupParakeet(setupOptions(root, lock, {
+      operationId: 'op-gpu-false',
+      gpuAvailable: false,
+      downloader: async () => {
+        downloads += 1;
+        throw new Error('downloader must not be called when gpuAvailable is false');
+      },
+    })),
+    (error) => error && error.code === 'PARAKEET_GPU_UNAVAILABLE',
+  );
+
+  assert.equal(downloads, 0);
+  assert.equal(fs.existsSync(stagingDir(root, 'op-gpu-false')), false);
+  assert.equal(fs.existsSync(path.join(root, 'ai-addons', 'staging')), false);
+});
+
+test('setupParakeet skips CUDA eligibility check for CPU adapters', async () => {
+  const root = userData();
+  const lock = { ...fixtureLock(), device: 'cpu', executionPrecision: 'int8' };
+  let eligibilityCalls = 0;
+
+  const status = await setupParakeet(setupOptions(root, lock, {
+    operationId: 'op-cpu-skip-check',
+    adapterId: 'parakeet-onnx-linux-cpu-v1',
+    device: 'cpu',
+    checkDeviceEligibility: async () => {
+      eligibilityCalls += 1;
+      throw new Error('must not be called for CPU');
+    },
+    probeDevice: async () => ({ deviceAvailable: true, device: 'cpu' }),
+  }));
+
+  assert.equal(eligibilityCalls, 0);
+  assert.equal(status.status, 'ready');
+});

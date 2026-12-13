@@ -55,6 +55,7 @@
       fa: 'Persian',
     });
     const ACTIVE_SETUP_STATES = new Set([
+      'checking-device',
       'downloading',
       'verifying',
       'waiting-for-validation',
@@ -374,6 +375,7 @@
         unsupported: 'Unsupported',
         'device-unavailable': isCpuMode ? 'CPU unavailable' : 'GPU unavailable',
         'not-installed': 'Not set up',
+        'checking-device': 'Checking GPU',
         downloading: 'Downloading',
         verifying: 'Verifying',
         'waiting-for-validation': 'Waiting for AI work',
@@ -393,6 +395,7 @@
           : (isCpuMode
             ? 'Download the Parakeet v3 CPU (int8) model and runtime to use it on this device.'
             : 'Download the Parakeet v3 model and runtime to use it on this device.'),
+        'checking-device': 'Checking NVIDIA GPU and CUDA 13 driver…',
         downloading: runtimeBundled
           ? 'Downloading Parakeet v3 model…'
           : 'Downloading Parakeet v3 model and runtime…',

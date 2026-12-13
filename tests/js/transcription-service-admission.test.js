@@ -2148,3 +2148,190 @@ test('H-5: a GPU request bound to the CUDA 12 runtime fails closed without a pro
     assert.equal(harness.getQueueState().jobs[0].status, 'failed');
   }
 });
+
+test('setup-transcription-engine fails closed before staging or downloading when Linux host has no eligible CUDA 13 GPU', async () => {
+  if (process.platform !== 'linux' || process.arch !== 'x64') {
+    return;
+  }
+  const fs = require('node:fs');
+  const cases = [
+    { label: 'noDevice', gpuStatus: { statusCode: 'noDevice', deviceAvailable: false, error: 'No NVIDIA GPU was found.' } },
+    { label: 'unsupportedGpu', gpuStatus: { statusCode: 'unsupportedGpu', deviceAvailable: true, gpuName: 'GTX 1080', computeCapability: '6.1', driverVersion: '580.65.06' } },
+    { label: 'driverTooOld', gpuStatus: { statusCode: 'driverTooOld', deviceAvailable: true, gpuName: 'RTX 4090', computeCapability: '8.9', driverVersion: '550.54.14', error: 'NVIDIA driver 550.54.14 does not support CUDA 13.' } },
+    { label: 'probeError', gpuStatus: { statusCode: 'probeError', deviceAvailable: false, error: 'nvidia-smi not found' } },
+  ];
+
+  for (const testCase of cases) {
+    const tempUserData = fs.mkdtempSync(path.join(os.tmpdir(), `avanevis-cuda-gate-${testCase.label}-`));
+    try {
+      let downloadProgressEvents = 0;
+      const harness = createServiceHarness({
+        app: {
+          getPath: () => tempUserData,
+          isPackaged: false,
+        },
+        resolveSummaryCudaStatus: async () => testCase.gpuStatus,
+        sendToRenderer: (channel, payload) => {
+          if (channel === 'transcription-engine-setup-progress' && payload && payload.phase === 'downloading') {
+            downloadProgressEvents += 1;
+          }
+        },
+      });
+      const handlers = registerHandlers(harness);
+      const result = await handlers['setup-transcription-engine']({}, {
+        engine: 'parakeet',
+        device: 'cuda',
+      });
+      assert.equal(result.ok, false, `${testCase.label}: should reject`);
+      assert.equal(result.code, 'PARAKEET_GPU_UNAVAILABLE', `${testCase.label}: should return PARAKEET_GPU_UNAVAILABLE`);
+      assert.equal(downloadProgressEvents, 0, `${testCase.label}: must not emit download progress`);
+      assert.equal(fs.existsSync(path.join(tempUserData, 'ai-addons', 'staging')), false, `${testCase.label}: must not create staging dir`);
+    } finally {
+      fs.rmSync(tempUserData, { recursive: true, force: true });
+    }
+  }
+});
+
+test('setup-transcription-engine passes pre-download CUDA eligibility check on eligible Linux CUDA 13 host (install and repair)', async () => {
+  if (process.platform !== 'linux' || process.arch !== 'x64') {
+    return;
+  }
+  for (const operation of ['install', 'repair']) {
+    let eligibilityPassed = false;
+    const harness = createServiceHarness({
+      resolveSummaryCudaStatus: async () => ({
+        statusCode: 'ready',
+        deviceAvailable: true,
+        gpuName: 'RTX 4070',
+        computeCapability: '8.9',
+        driverVersion: '580.65.06',
+      }),
+      setupParakeetImplementation: async (opts) => {
+        assert.equal(typeof opts.checkDeviceEligibility, 'function');
+        await opts.checkDeviceEligibility({
+          adapterId: 'parakeet-onnx-linux-cuda-v1',
+          device: 'cuda',
+          platform: 'linux',
+          arch: 'x64',
+          cancelSignal: opts.cancelSignal,
+        });
+        eligibilityPassed = true;
+        return { ok: true, engine: 'parakeet', status: 'ready' };
+      },
+    });
+    const handlers = registerHandlers(harness);
+    const result = await handlers['setup-transcription-engine']({}, {
+      engine: 'parakeet',
+      device: 'cuda',
+      operation,
+    });
+    assert.equal(eligibilityPassed, true);
+    assert.equal(result.status, 'ready');
+  }
+});
+
+test('setup-transcription-engine checks Windows Direct and Store CUDA eligibility with live refresh and verified compute capability', async () => {
+  // 1. Windows Direct: no GPU -> fail closed and forceRefresh: true is requested.
+  let capturedCheck = null;
+  const refreshFlags = [];
+  const directNoGpuHarness = createServiceHarness({
+    getSystemCudaStatus: async (opts) => {
+      refreshFlags.push(Boolean(opts && opts.forceRefresh));
+      return { driver: { available: false }, backends: {} };
+    },
+    setupParakeetImplementation: async (opts) => {
+      capturedCheck = opts.checkDeviceEligibility;
+      return { ok: true, engine: 'parakeet', status: 'ready' };
+    },
+  });
+  await registerHandlers(directNoGpuHarness)['setup-transcription-engine']({}, { engine: 'parakeet', device: 'cuda' });
+  await assert.rejects(
+    () => capturedCheck({ device: 'cuda', platform: 'win32', arch: 'x64' }),
+    (error) => error && error.code === 'PARAKEET_GPU_UNAVAILABLE',
+  );
+  assert.deepEqual(refreshFlags, [true]);
+
+  // 2. Windows Direct: eligible CUDA 13 driver + Turing+ compute capability -> allowed.
+  let directEligibleCheck = null;
+  const directEligibleHarness = createServiceHarness({
+    getSystemCudaStatus: async () => ({
+      driver: { available: true, driverVersion: '580.65', maxCudaMajor: 13, computeCapability: '8.9', gpuName: 'RTX 4070' },
+      cuda13: null,
+      cudnn9: { found: false },
+      backends: {},
+    }),
+    setupParakeetImplementation: async (opts) => {
+      directEligibleCheck = opts.checkDeviceEligibility;
+      return { ok: true, engine: 'parakeet', status: 'ready' };
+    },
+  });
+  await registerHandlers(directEligibleHarness)['setup-transcription-engine']({}, { engine: 'parakeet', device: 'cuda' });
+  await directEligibleCheck({ device: 'cuda', platform: 'win32', arch: 'x64' });
+
+  // 3. Windows Direct & Store: unknown/malformed/pre-Turing computeCapability -> fail closed.
+  for (const mode of [
+    null,
+    { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false },
+  ]) {
+    for (const badCap of [null, '', 'invalid', '6.1']) {
+      let badCapCheck = null;
+      const harness = createServiceHarness({
+        ...(mode ? { distributionMode: mode } : {}),
+        getSystemCudaStatus: async () => ({
+          driver: { available: true, driverVersion: '580.65', maxCudaMajor: 13, computeCapability: badCap, gpuName: 'NVIDIA GPU' },
+          cuda13: { version: '13.5', binDir: 'C:\\CUDA\\v13.5\\bin' },
+          cudnn9: { found: true, cudaMajor: 13, binDir: 'C:\\CUDNN\\v9\\bin\\13.5' },
+          backends: { parakeetGpu: { ready: true, binDirs: ['C:\\CUDA\\v13.5\\bin', 'C:\\CUDNN\\v9\\bin\\13.5'] } },
+        }),
+        setupParakeetImplementation: async (opts) => {
+          badCapCheck = opts.checkDeviceEligibility;
+          return { ok: true, engine: 'parakeet', status: 'ready' };
+        },
+      });
+      await registerHandlers(harness)['setup-transcription-engine']({}, { engine: 'parakeet', device: 'cuda' });
+      await assert.rejects(
+        () => badCapCheck({ device: 'cuda', platform: 'win32', arch: 'x64' }),
+        (error) => error && error.code === 'PARAKEET_GPU_UNAVAILABLE',
+      );
+    }
+  }
+
+  // 4. Windows Store mode: driver supports CUDA 13, but CUDA 13 Toolkit + cuDNN 9 are missing -> fail closed.
+  let storeCheck = null;
+  const storeMissingHarness = createServiceHarness({
+    distributionMode: { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false },
+    getSystemCudaStatus: async () => ({
+      driver: { available: true, driverVersion: '580.65', maxCudaMajor: 13, computeCapability: '8.9', gpuName: 'RTX 4070' },
+      cuda13: null,
+      cudnn9: { found: false },
+      backends: { parakeetGpu: { ready: false, status: 'missing_cuda_toolkit' } },
+    }),
+    setupParakeetImplementation: async (opts) => {
+      storeCheck = opts.checkDeviceEligibility;
+      return { ok: true, engine: 'parakeet', status: 'ready' };
+    },
+  });
+  await registerHandlers(storeMissingHarness)['setup-transcription-engine']({}, { engine: 'parakeet', device: 'cuda' });
+  await assert.rejects(
+    () => storeCheck({ device: 'cuda', platform: 'win32', arch: 'x64' }),
+    (error) => error && error.code === 'PARAKEET_GPU_UNAVAILABLE',
+  );
+
+  // 5. Windows Store mode: CUDA 13 Toolkit + cuDNN 9 + verified Turing+ GPU ready -> allowed.
+  let storeReadyCheck = null;
+  const storeReadyHarness = createServiceHarness({
+    distributionMode: { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false },
+    getSystemCudaStatus: async () => ({
+      driver: { available: true, driverVersion: '580.65', maxCudaMajor: 13, computeCapability: '8.9', gpuName: 'RTX 4070' },
+      cuda13: { version: '13.5', binDir: 'C:\\CUDA\\v13.5\\bin' },
+      cudnn9: { found: true, cudaMajor: 13, binDir: 'C:\\CUDNN\\v9\\bin\\13.5' },
+      backends: { parakeetGpu: { ready: true, binDirs: ['C:\\CUDA\\v13.5\\bin', 'C:\\CUDNN\\v9\\bin\\13.5'] } },
+    }),
+    setupParakeetImplementation: async (opts) => {
+      storeReadyCheck = opts.checkDeviceEligibility;
+      return { ok: true, engine: 'parakeet', status: 'ready' };
+    },
+  });
+  await registerHandlers(storeReadyHarness)['setup-transcription-engine']({}, { engine: 'parakeet', device: 'cuda' });
+  await storeReadyCheck({ device: 'cuda', platform: 'win32', arch: 'x64' });
+});

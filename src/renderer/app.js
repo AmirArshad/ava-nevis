@@ -2187,7 +2187,7 @@ function setCopyButtonState(button, label, disabled) {
     icon.className = 'btn-icon';
     icon.textContent = '✓';
     button.appendChild(icon);
-    button.append(` ${label}`);
+    button.append(label);
   } else {
     button.textContent = label;
   }
@@ -9937,7 +9937,7 @@ function renderTranscriptionEngineSettings() {
 }
 
 const ACTIVE_PARAKEET_UI_STATES = new Set([
-  'downloading', 'verifying', 'waiting-for-validation', 'validating',
+  'checking-device', 'downloading', 'verifying', 'waiting-for-validation', 'validating',
 ]);
 
 function buildParakeetIpcOptions(extra = {}) {
