@@ -133,6 +133,8 @@ class DeviceManager:
 
     def _list_devices_windows(self) -> Dict[str, List[Dict[str, Any]]]:
         """Windows-specific device enumeration using pyaudiowpatch."""
+        default_input = self._windows_default_input()
+        default_mic = None
         seen_inputs = {}
         seen_outputs = {}
         seen_loopbacks = {}
@@ -162,6 +164,8 @@ class DeviceManager:
                 if is_loopback:
                     dedupe_device_by_name(seen_loopbacks, device_data)
                 elif device_info.get("maxInputChannels", 0) > 0:
+                    if i == default_input:
+                        default_mic = device_data
                     dedupe_device_by_name(seen_inputs, device_data)
                 elif device_info.get("maxOutputChannels", 0) > 0:
                     dedupe_device_by_name(seen_outputs, device_data)
@@ -170,8 +174,14 @@ class DeviceManager:
                 print(f"Warning: Could not read device {i}: {e}", file=sys.stderr)
                 continue
 
+        # Keep previously selectable IDs for saved preferences, but never
+        # hide the default behind a same-named, higher-rate PortAudio device.
+        inputs = list(seen_inputs.values())
+        if default_mic is not None and default_mic not in inputs:
+            inputs.append(default_mic)
+
         return {
-            "input_devices": sort_devices_by_name(seen_inputs.values()),
+            "input_devices": sort_devices_by_name(inputs),
             "output_devices": sort_devices_by_name(seen_outputs.values()),
             "loopback_devices": sort_devices_by_name(seen_loopbacks.values()),
         }
@@ -454,19 +464,30 @@ class DeviceManager:
 
         return {"default_input": -1, "default_output": -1}
 
-    def _get_default_devices_windows(self) -> Dict[str, int]:
-        """Windows-specific default device retrieval."""
+    def _windows_default_input(self) -> int:
+        # The global PortAudio default can be the filtered MME Sound Mapper.
         try:
-            default_input = self.pa.get_default_input_device_info()
-            default_output = self.pa.get_default_output_device_info()
+            host = self.pa.get_host_api_info_by_type(self.audio_backend.paWASAPI)
+            index = host.get("defaultInputDevice", -1)
+            if 0 <= index < self.pa.get_device_count():
+                return index
+        except (OSError, ValueError, TypeError):
+            pass
+        try:
+            return self.pa.get_default_input_device_info().get("index", -1)
+        except Exception as exc:
+            print(f"Warning: Could not get default input: {exc}", file=sys.stderr)
+            return -1
 
-            return {
-                "default_input": default_input.get("index", -1),
-                "default_output": default_output.get("index", -1)
-            }
-        except Exception as e:
-            print(f"Warning: Could not get default devices: {e}", file=sys.stderr)
-            return {"default_input": -1, "default_output": -1}
+    def _get_default_devices_windows(self) -> Dict[str, int]:
+        """Resolve each direction independently on input- or output-only hosts."""
+        default_input = self._windows_default_input()
+        try:
+            default_output = self.pa.get_default_output_device_info().get("index", -1)
+        except Exception as exc:
+            print(f"Warning: Could not get default output: {exc}", file=sys.stderr)
+            default_output = -1
+        return {"default_input": default_input, "default_output": default_output}
 
     def _get_default_devices_macos(self) -> Dict[str, int]:
         """macOS-specific default device retrieval."""

@@ -855,18 +855,40 @@ Built and verified `dist/mac-arm64/AvaNevis.app` (`982M`) from `5467cc9` on macO
   - **Chat Copy & `<= 900px` narrow drawer:** `.chat-copy-answer-btn` copied multi-paragraph + fenced-code-block assistant answers with paragraph/code newlines preserved and no `"Snippet"` header leak. At `780×860`, opening `#chat-sidebar-open-btn` showed `#chat-sidebar-scrim` and set `.chat-main.inert = true`; pressing `Escape` and switching tabs (Chat → History → Chat) both dismissed the drawer and cleared `.chat-main.inert = false`.
   - **Settings model catalog & Import affordance:** `#import-audio-button` rendered in History; Settings rendered all `11` Summaries & Chat catalog rows with collapsed `Details` disclosures at `24px` height (meeting WCAG AA target height).
 
+### Windows prequalification on `43c689d` (2026-12-13)
+
+[Push CI](https://github.com/AmirArshad/ava-nevis/actions/runs/49088854795) and
+[manual installer qualification](https://github.com/AmirArshad/ava-nevis/actions/runs/49089523526)
+each passed 11/11 jobs on the dependency refresh, before the Windows default-mic fix.
+
+- Hosted Windows built unsigned NSIS (`NotSigned`), passed the packaged Python trim check,
+  full-hashed all 59 Parakeet CPU files unpacked and installed, verified installed imports
+  and FFmpeg, then uninstalled successfully. The runner checks executable removal.
+  Shortcut and toast cleanup after an interactive launch remain open.
+- ONNX Runtime 1.32.0 recorded 966 positive-control and zero guarded ETW events.
+  Silero VAD matched 1.31.1 probabilities and boundaries with nine speech segments
+  and empty silence. This check does not cover idle network traffic.
+- macOS host, real Windows artifacts, no Windows code execution. Parallel verification
+  of the 18-wheel Windows CUDA lock (`df6b1976…`) cancelled and then passed on retry
+  across 3,379 files. Test-identity MSIX staging passed with the 11 non-NVIDIA wheels
+  and 27 b13023 files. Both file and buffer PE readers reported CUDA 13.
+  The staged trim removed 79 test directories (17,093,590 bytes), one TensorRT DLL
+  (910,648 bytes) and 221 development files (2,328,223 bytes). Windows archive,
+  signing, sideload, NTFS and hardware checks remain open.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows:**
+  - [Single-pass PowerShell and manual command sheet](V0_5_WINDOWS.md)
   - **Pending hardware smoke (Parakeet v3, ORT `SessionOptions`/CUDA EP & parallel hash verification):** RTX 4070 CUDA 13 `fp32` (since `H-5`; `parakeet-onnx-win-cuda-v1`, lock `df6b1976…`, `istupakov/parakeet-tdt-0.6b-v3-onnx` @ `8f23f0c0`, exercising `H-15`'s parallel `verifyRuntimeHashes` across 18 wheels and real `onnx-asr 0.12.0` + `onnxruntime(-gpu) 1.32.0` `load_vad('silero', ...)` + `load_model(...)` with `7d9c695` `SessionOptions` and CUDA EP `provider_options`) + CPU `int8` (`parakeet-onnx-win-cpu-v1`, `670.6 MB`) across English + non-English European fixtures, `.captions.json`, legacy v2 cleanup, cancellation, and Store-mode bundled runtime compliance.
   - **Pending composite upgrade, `781e9ac` + `b55a373` UI/UX, `H-17` live mute, `H-18` Qwen4 block/NTFS cleanup, `7d9c695` `b13023` Summaries/Chat, Speakrs cancel/retry, `H-12` Sponsors & clean uninstall:** `v0.4.1 → v0.5.0` composite upgrade test (including legacy `b9173`/`b12631` Repair continuity); visual/DOM spot-check of `781e9ac` + `b55a373` UI/UX polish (CUDA GPU layout, 1-model copy, live waveform & narrow-width wrap, 15s continuous `Test mic` with zero layout shift & default-mic selection, `144px` outlined mute buttons, compact History Speakers drawer, Chat Copy answer + narrow `<= 900px` thread drawer scrim/inert/Escape + Import modal phases, and installed-first Summaries & Chat model catalog + collapsed memory-restricted disclosure); live WASAPI mic + loopback mute/unmute smoke (`H-17`, verifying zero-filled spools, deferred desktop queue gating, SVG muted slash icons, A/V sync, and `desktop-only` silent-stop `DESKTOP_ONLY_NO_AUDIO_MESSAGE` vs muted-during-playback silence); `H-18` RTX 4070 `12 GB` `needs_more_memory` hard-block + `clear-transient-caches` on seeded `*.download.hf-download` on NTFS; tuned `b13023` Summaries & Chat (incl. `qwen3.5-9b` CLI and `llama-server` `--no-warmup --flash-attn auto --cache-ram 1024` + `cache_prompt`); Speakrs cancel/retry (no false failure banner) and historical speaker-name persistence across restart; `H-12` `"Support AvaNevis"` footer visibility (NSIS visible, MSIX hidden); `build/installer.nsh` clean uninstall removing both Start Menu shortcuts (`AvaNevis.lnk` + `AvaNevis Audio Recorder & Transcriber`) and the HKCU toast activator CLSID; and packaged Python `.pyc` staleness probe (`python.exe -B -s -v`, measure-and-defer-to-`v0.5.1` default unless a startup regression appears).
-  - **Pending `L-3` Windows/Store trim checks** (code and unit tests landed on Linux and have not run on Windows):
+  - **Pending local `L-3` Windows/Store trim checks** (hosted coverage above):
     1. `npm run build:dir` and `npm run build` pass, including the `build/after-pack.js` trim and retired-Whisper checks. `node scripts/verify-windows-python-trim.js`, `node scripts/verify-windows-python-trim.js --prepared`, and `node scripts/verify-parakeet-base-runtime.js --platform win32 --arch x64 --resources dist/win-unpacked/resources` pass, and the prepare log lists the removed categories and bytes.
     2. Re-run `npm run prepare-build` on the prepared tree: it removes nothing, and the resource manifest is unchanged.
     3. Packaged-interpreter smoke from `dist/win-unpacked/resources/python`: the `verify-windows-installer.ps1` import line (`transcription`, `onnxruntime`, and absence of retired `faster_whisper`/`ctranslate2`/`mlx_whisper`), plus `sqlite3`, `ssl`, `ctypes`, `numpy`, `soxr`, `pyaudiowpatch`, a bundled Parakeet v3 CPU `int8` run (since `H-1`/`H-3`) and a WASAPI capture start.
     4. `npm run build:msix` with the real `--parakeet-dir`: the `parakeetTrim` summary is present, `npm run verify:msix -- --unpacked` and `-- --msix` pass, and Store Parakeet CPU `int8` (plus CUDA 13 + cuDNN 9 where available, since `H-5`) transcribes.
     5. Record post-trim `win-unpacked`, NSIS `.exe` and `.msix` bytes against §1.3 A of `V0_5_BUNDLE_AUDIT.md`.
-    6. Hosted Windows CI (`ci.yml` `workflow_dispatch` with `qualify_installers=true`, plus `build-release.yml`) passes `verify-windows-python-trim.js`, `verify-parakeet-base-runtime.js`, and disposable-runner `verify-windows-installer.ps1` (NSIS install/uninstall + ONNX ETW/VAD checks). *(Note: `verify-windows-installer.ps1` requires a disposable GitHub Actions runner unless `-SignaturesOnly` is passed.)*
+    6. Repeat at release cut. Hosted Windows CI (`ci.yml` `workflow_dispatch` with `qualify_installers=true`, plus `build-release.yml`) passes `verify-windows-python-trim.js`, `verify-parakeet-base-runtime.js`, and disposable-runner `verify-windows-installer.ps1` (NSIS install/uninstall + ONNX ETW/VAD checks). *(Note: `verify-windows-installer.ps1` requires a disposable GitHub Actions runner unless `-SignaturesOnly` is passed.)*
   - **Idle network capture (`H-16`):** at least 5 minutes idle in a disposable profile on the NSIS build and the MSIX; expect only the GitHub update check on the direct build, nothing on the MSIX, and nothing to `redirector.gvt1.com`.
   - Signed MSIX sideload + launch + clean uninstall; clean Windows 11 non-GPU VM end-to-end audit + `v0_5_performance_baseline.js` baseline (including first-run Store Parakeet CPU `int8` model consent/download, audio import, network/filesystem monitoring); Windows host with CUDA 13 Toolkit + cuDNN 9 verifying Store Parakeet GPU (since `H-5`), CUDA 13.5 Summaries & Chat (since `H-6`), and cold-cache preflight; Partner Center identity/submission (`MS-1`–`MS-3`, `MS-7`–`MS-8`) and WACK; Windows Authenticode signing, physical-device mic quality, and Windows 10 check.
 - **Linux:**
