@@ -1111,7 +1111,7 @@ select.device-select:disabled {
 /* ---- Record button (premium) ---- */
 .record-split-control { display: inline-flex; position: relative; align-items: stretch; }
 .record-split-control .record-button {
-  min-width: 190px;
+  min-width: 172px;
   border-radius: var(--r-xs) 0 0 var(--r-xs);
   transition: color 0.15s var(--ease-out), background-color 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
 }
@@ -5861,18 +5861,26 @@ select.device-select,
   transition-property: color, background-color, border-color, opacity;
 }
 
-.record-button.idle + .record-mode-toggle:hover:not(:disabled),
-.record-split-control:has(.record-button.idle:hover) .record-mode-toggle:not(:disabled) {
-  background: var(--accent-strong);
-  border-color: var(--accent-strong);
-}
-
 .record-split-control .record-button.idle,
 .record-split-control:has(.record-button.idle) .record-mode-toggle {
   color: var(--surface-0);
   background: var(--accent);
   border-color: var(--accent);
   box-shadow: none;
+}
+
+.record-split-control:has(.record-button.idle) .record-mode-toggle {
+  border-left-color: rgba(16, 18, 20, 0.24);
+}
+
+.record-split-control .record-button.idle:hover:not(:disabled),
+.record-split-control:has(.record-button.idle) .record-mode-toggle:hover:not(:disabled) {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+
+.record-split-control:has(.record-button.idle) .record-mode-toggle:hover:not(:disabled) {
+  border-left-color: rgba(16, 18, 20, 0.28);
 }
 
 /* One fill for the whole split so Stop and the disclosure cannot drift. */
