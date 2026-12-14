@@ -155,6 +155,15 @@ historical evidence.
 
 ## Planned
 
+### v0.5.1 — Onboarding, UX polish & runtime upgrades
+
+- **Guided first-time onboarding wizard (FTUE).** Short, skippable 2–3 step welcome flow covering Parakeet v3 transcription setup, optional hardware-gated add-ons (Speakrs speaker identification and Summaries & Chat), and quick audio/mic & capture preferences. Store-safe: explicit download consent, skippable at any step, and model weights only in Store builds.
+- **Pre-recording Parakeet warning & Record banner priority.** Warn before starting a recording if Parakeet isn't installed yet (**Set up Parakeet** or **Record audio only** so audio capture is never blocked). Show one Record setup banner at a time in strict priority: non-dismissible **Parakeet** first, then optional dismissible **Speaker ID**, then **Summaries & Chat**.
+- **Chat empty state without a model.** Disable the Chat composer when no Summaries & Chat model is installed and show a clear inline card with **Set up a Chat model** on compatible GPUs or a hardware-requirement notice on unsupported devices (removing the silent jump to Settings).
+- **Global pinned download progress indicator.** Pin a compact Downloads indicator with an elegant progress bar across all tabs until active model/runtime downloads complete; clicking expands per-download progress, speed/ETA, **Cancel**, and **View in Settings**.
+- **Unified CUDA 12 → CUDA 13 migration card.** Replace the split legacy CUDA 12 uninstall and model repair steps with a single guided **Upgrade from CUDA 12 to CUDA 13** card at the top of Settings → AI Add-ons (keeping standalone Uninstall/Repair controls as fallback).
+- **Storage, performance & runtime upgrades.** Changeable user-data storage location (`recordings/` + `chat/`) + matching ZIP64 Import/Restore, `backend/` bytecode decision, and bundled Python 3.14 / FFmpeg / `llama.cpp` / `onnx-asr` updates.
+
 ### Supporting work
 
 Continue qualification alongside the product milestones. Additional models and store approvals have independent schedules.
@@ -182,7 +191,6 @@ Revisit after the core workflow is dependable:
 - **More output formats.** Add PDF or DOCX if users need formatted delivery beyond editable Markdown and existing transcript and subtitle exports. Prioritize accurate sources over a larger template library.
 
 - **Linux expansion.** Broader desktop/hardware validation beyond the supported Core Beta hosts, including the still-open Ubuntu desktop recording/`safeStorage` smoke. Reference: [LINUX_SUPPORT.md](LINUX_SUPPORT.md).
-- **Full setup wizard.** Expand inline first-run help only if setup remains confusing. Reference: [FEATURE_SETUP_WIZARD.md](FEATURE_SETUP_WIZARD.md).
 - **Optional private meeting-object sync** to user-controlled storage (never to a hosted AvaNevis backend). See [Meeting objects and private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md); not yet scheduled.
 - **Local inference performance** (recording finalization, Parakeet and llama.cpp). See [Local inference performance](LOCAL_INFERENCE_PERFORMANCE.md); further production-default changes remain deferred.
 - **Windows Authenticode signing** — qualify the signed Windows installer with the release credentials.
