@@ -9,7 +9,7 @@ pycparser==3.12
 numpy==2.5.5
 soxr==1.2.0
 faster-whisper==1.2.1
-filelock==4.3.2
+filelock==4.5.0
 # faster-whisper==1.2.1 calls av.open(..., metadata_errors="ignore"), removed in PyAV 19.
 # av==18.1.1 ships cp311-abi3 wheels compatible with Python 3.13.
 av==18.1.1

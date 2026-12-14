@@ -18,7 +18,7 @@ pyobjc-framework-Quartz==13.1
 mlx-whisper==0.4.3
 # Pinned for reproducibility; used by mlx_whisper.timing (word timestamps).
 scipy==1.18.1
-filelock==4.3.2
+filelock==4.5.0
 cffi==2.1.1
 pycparser==3.12
 tiktoken==0.14.0
