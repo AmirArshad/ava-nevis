@@ -566,6 +566,18 @@ Measured `dist/win-unpacked/AvaNevis.exe` from `release/0.5.0` at `b83d04a` via 
 
 *(Note: each E2E trial starts a fresh Electron process, so CUDA trials include one-time process-local verification of `4.61 GB` across `3,386` files before memoization; subsequent jobs in the same app session skip rehashing unchanged files, and post-review hardening parallelized cold admission hashing and removed the duplicate runtime scan. Real human-speech English `jfk.wav` achieved `0.00%` WER in both CPU `int8` `2.96 s` and CUDA 13 `fp32` `4.37 s`; LibriVox French `mls_fr_16k.wav` achieved `6.67%` CPU / `0.00%` CUDA WER.)*
 
-### Clean Windows 11 CPU-only baseline (2026-12-13, pending)
+## 17. Windows Sandbox CPU-only baseline (2026-12-14)
 
-No clean CPU-only guest was accessible. Zero of three trials ran. Section 16 measures the RTX host. After the [clean install audit](V0_5_WINDOWS.md#6-signed-store-sideload-then-clean-vm), provision Node and dependencies on a clone, copy the matching Direct unpacked build and run `node scripts/benchmarks/v0_5_performance_baseline.js --suite all --modes cpu --trials 3 --output-dir C:\Temp\avcpu`. Keep raw output private.
+After the clean install audit, a separate disposable guest ran the pre-cut Direct unpacked build with portable Node, the harness dependencies and no GPU sharing. The harness used `--suite all --modes cpu --trials 3`, disposable profiles and the five-minute looped speech fixture. All six trials succeeded. The OS page cache was retained. These VM measurements describe this test run only.
+
+| Measurement | Trial 1 | Trial 2 | Trial 3 | Median |
+|---|---:|---:|---:|---:|
+| First paint (ms) | 2667.0 | 414.5 | 428.3 | 428.3 |
+| Renderer interactive (ms) | 2841.2 | 579.6 | 580.5 | 580.5 |
+| App initialization complete (ms) | 3137.6 | 746.9 | 746.6 | 746.9 |
+| First progress (ms) | 336.2 | 360.9 | 349.1 | 349.1 |
+| Queue ready (ms) | 10856.9 | 10558.4 | 11027.6 | 10856.9 |
+| Transcript visible (ms) | 11086.6 | 10785.4 | 11247.4 | 11086.6 |
+| Audio duration / queue time | 27.63× | 28.41× | 27.20× | 27.63× |
+
+Each CPU `int8` trial rendered 135 segments. Median idle RSS was 630,259,712 bytes and median peak combined RSS was 1,650,380,800 bytes. The first launch was materially slower than the following two.

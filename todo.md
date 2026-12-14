@@ -1,6 +1,15 @@
 # AvaNevis roadmap and status
 
-**2026-12-14 Store CPU retest** — Fixed WindowsApps access for the isolated interpreter. [Sandbox evidence](docs/development/V0_5_QUALIFICATION.md#store-cpu-sandbox-retest-2026-12-14) covers CPU transcription through clean removal. Fresh final-package checks, Direct uninstall, CPU benchmark, Store GPU, WACK and Partner Center remain open.
+## v0.5.0 polish before the final build and merge
+
+Complete all four items before building release candidates or merging `release/0.5.0` into `master`. See the [release plan](docs/superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md#required-pre-build-polish).
+
+- [ ] Make Summaries & Chat setup prompts dismissible or show them only on compatible NVIDIA or Metal hardware. Users without a supported GPU should never be stuck with an unusable prompt.
+- [ ] Vertically center the top settings controls. Remove the empty space reserved below them for the inactive Test mic visualizer.
+- [ ] Measure the footer’s horizontal centering and correct any offset in both Direct and Store builds.
+- [ ] Design a new AvaNevis logo and update the app, installer and Store assets.
+
+**2026-12-14 Windows Sandbox** — Verified [Store CPU transcription](docs/development/V0_5_QUALIFICATION.md#store-cpu-sandbox-retest-2026-12-14) after the isolated interpreter fix and [Direct install, CPU transcription and toast cleanup](docs/development/V0_5_QUALIFICATION.md#direct-windows-sandbox-retest-2026-12-14). The [CPU benchmark](docs/development/V0_5_PERFORMANCE_BASELINE.md#17-windows-sandbox-cpu-only-baseline-2026-12-14) passed all six trials. Final-package checks, Store GPU, WACK and Partner Center remain open.
 
 **Windows follow-up (2026-12-13)** — [Pre-cut measurements and SHA-256 hashes](docs/development/V0_5_QUALIFICATION.md#windows-qualification-follow-up-2026-12-13). App-local CRT fix verified across 7 Direct and 30 Store PE roots. Signed test MSIX structure passed, but Windows rejected signer trust and WACK required elevation. System cuDNN 9 for CUDA 13, trusted AppX testing, clean CPU-only guest workflows and baseline, interactive NSIS cleanup and Partner Center submission remain open.
 

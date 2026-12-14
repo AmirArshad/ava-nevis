@@ -1064,14 +1064,20 @@ Rebuilt test identity `0.4.1.0` with an in-package isolated launcher (signed 693
 
 Repeat cold consent, idle traffic and automatic indexing on a fresh guest with the final package. This run used a local debugging session for interaction. It did not test Store GPU, WACK, production identity, interactive Direct cleanup or the three-trial CPU baseline.
 
+## Direct Windows Sandbox retest (2026-12-14)
+
+Windows 11 Enterprise x64 build 26100, remote display only, no NVIDIA driver or CUDA path. The unsigned pre-cut NSIS installer matched SHA-256 `9A84C5E559D59E7E766DAF8634A1E817685BBE59395D7B13B4199A257CB4E8AA`. Interactive per-user installation and first launch succeeded. Parakeet v3 CPU `int8` setup and transcription of the two-speaker WAV completed. Settings → Apps prompted for the running app to close. Retrying after exit completed removal and retained guest user data.
+
+First launch created only the descriptive shortcut. A supplementary silent reinstall exercised notification registration. A test notification from the installed renderer reported `shown`. Both `AvaNevis.lnk` and `AvaNevis Audio Recorder & Transcriber.lnk` and HKCU toast CLSID `{A7E2C4F1-9B83-4D2E-8F61-1C0A9E5B7D33}` were present before uninstall. After stopping the test processes and uninstalling interactively through Settings → Apps, both links, the CLSID, executable and uninstall entry were absent, with zero app processes. This verifies notification registration and cleanup. The guest had no microphone, so a live recording reminder was not exercised.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows (remaining non-RTX-desktop host / store / signing gates):**
   - **RTX 4070 Windows 11 x64 `H-9` & `L-3` qualification — COMPLETE (`2026-12-13`, see [Windows x64 Final Qualification — H-9](#windows-x64-final-qualification--h-9-2026-12-13) above).** Direct NSIS + Store MSIX (`S1-A`) builds, `L-3` trims & `verify:msix`, packaged `.pyc` probe (`0` stale), `46.0.0-beta.3` DPAPI `safeStorage`, `H-16` 5m+ idle network audits (Direct & Store), Store-mode runtime checks (bundled `b13023` on system CUDA 13.5, driver-only Speakrs, fail-closed `MISSING_CUDNN_9`, model-only CPU `int8`), Direct Parakeet v3 CPU `int8` & managed CUDA 13 `fp32` (`16/16` managed DLLs, real English/French WER, Decision `T2`, fail-closed `PARAKEET_GPU_UNAVAILABLE`), Speakrs cancel/retry + restart persistence, `H-18` 12 GB block + tuned `b13023` Summaries & Chat (`9.78×` warm reuse), NTFS cache cleanup, ZIP64 export (`48/48` SHA-256), `H-17` live WASAPI mute/silence (`-180.00 dBFS`)/discard, `781e9ac`/`b55a373`/`d28b83a` UI polish & `H-12` Sponsors, composite `v0.4.1 → v0.5.0` upgrade (`b9173` & `b12631` Repair), and Windows 11 RTX 4070 baseline all passed.
   - **Remaining Windows gates (require separate VM, host cuDNN 9, disposable account, Windows 10, signing cert, or Partner Center):**
-    1. Clean **Windows 11 x64 non-GPU CPU-only VM** end-to-end audit + `v0_5_performance_baseline.js --modes cpu` baseline (first-run Store & Direct Parakeet CPU `int8` consent/download, import, playback, search, export, uninstall, zero unexpected writes/downloads).
-    2. Interactive disposable-account NSIS install/uninstall verifying `build/installer.nsh` removes both Start Menu shortcuts (`AvaNevis.lnk` + `AvaNevis Audio Recorder & Transcriber.lnk`) and HKCU toast activator CLSID after interactive launch (hosted disposable runner already passed executable install/uninstall in `49089523526`).
-    3. Signed MSIX sideload + launch + uninstall; Windows host with **system CUDA 13 Toolkit + system cuDNN 9** verifying Store Parakeet GPU; Partner Center identity/submission (`MS-1`–`MS-3`, `MS-7`–`MS-8`) and WACK (`Wave 2`).
+    1. Repeat clean CPU-only acceptance on the final packages, including cold consent, automatic indexing, playback, export and tracing unexpected writes and network activity.
+    2. Repeat the verified Direct shortcut and toast cleanup on the signed release installer.
+    3. Verify Store Parakeet GPU with **system CUDA 13 Toolkit + system cuDNN 9**. Complete Partner Center identity/submission (`MS-1`–`MS-3`, `MS-7`–`MS-8`) and WACK on the exact submission package.
     4. Windows Authenticode signing, physical spoken-voice mic quality, and Windows 10 x64 check.
     5. At release cut: hosted `ci.yml` (`qualify_installers=true`) + `build-release.yml` on the bumped `0.5.0` SHA (NSIS install/uninstall, Python trim, base-runtime hashes, ONNX ETW/VAD, `latest.yml` SHA-512).
 - **Linux:**

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Windows Sandbox"
+  short_description: "Qualify AvaNevis installers and CPU performance in clean guests"
+  default_prompt: "Use $windows-sandbox to run the requested Windows qualification in a disposable guest and report evidence and open gates."

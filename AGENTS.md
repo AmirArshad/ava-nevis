@@ -83,11 +83,12 @@ Load `.agents/skills/<name>/SKILL.md` once per match. Prefer repo adaptations to
 | to-spec | Explicitly requested spec synthesis and issue publication |
 | skill-creator | Author or update a project skill |
 | release-runbook | Sequenced build/review prompts with model routing |
+| windows-sandbox | Clean Windows guest testing for Direct, Store or CPU benchmarks |
 | update-release-website | Preparing or publishing a public release |
 | frontend-design | Visual, layout, HTML or CSS work in src/renderer |
 
 ## Deeper docs
 
-Windows 0.5.0 CRT audit (7 Direct, 30 Store roots), open native gates and hashes in docs/development/V0_5_QUALIFICATION.md.
+Windows evidence: docs/development/V0_5_QUALIFICATION.md.
 
 Hardware acceptance: tests/manual/recording-smoke-checklist.md and tests/manual/local-ai-addons-checklist.md. Status: todo.md.
