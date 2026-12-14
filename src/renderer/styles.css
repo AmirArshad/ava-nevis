@@ -655,28 +655,7 @@ header.legacy-header { display: none; }
   outline-offset: 2px;
 }
 
-#mic-preflight-status[hidden] {
-  display: none;
-}
-
-/* Keep polite live region in the accessibility tree while visually collapsed */
-#mic-preflight-status[data-state="idle"] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  min-width: 0;
-  min-height: 0;
-  max-height: 1px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-#mic-preflight-status:not([hidden]):not([data-state="idle"]) {
+#mic-preflight-status {
   position: static;
   grid-column: 1;
   grid-row: 2;
@@ -703,6 +682,27 @@ header.legacy-header { display: none; }
   font-family: var(--font-sans);
   font-size: 12px;
   line-height: 18px;
+}
+
+/* Keep polite live region in the accessibility tree while visually collapsed */
+#mic-preflight-status[data-state="idle"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  min-height: 0;
+  max-height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+#mic-preflight-status[hidden] {
+  display: none;
 }
 
 .mic-preflight-meter {
@@ -6316,7 +6316,7 @@ select.device-select,
   }
 
   .setup-row > .setup-item-mic,
-  #mic-preflight-status:not([hidden]):not([data-state="idle"]) {
+  #mic-preflight-status {
     grid-column: 1 / -1;
     grid-row: auto;
   }
