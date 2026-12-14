@@ -1,4 +1,4 @@
-# AvaNevis
+<h1><img src="build/icons/128x128.png" alt="AvaNevis logo" width="34" height="34" align="absmiddle" /> AvaNevis</h1>
 
 AvaNevis is a free, open-source audio recorder and transcription app for Windows, macOS, and Linux (Core Beta). Record meetings and interviews from your microphone and computer audio, or import an existing audio file. Transcription runs on your device, with no account or audio uploads required.
 
