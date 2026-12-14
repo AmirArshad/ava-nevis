@@ -69,13 +69,15 @@ async function runMeasurements(win) {
         const lang = document.getElementById('transcription-language-setup');
         const refresh = document.getElementById('refresh-devices');
         const status = document.getElementById('mic-preflight-status');
+        void section.offsetHeight;
+        void status.offsetHeight;
+        const stStyle = getComputedStyle(status);
         const sRect = section.getBoundingClientRect();
         const mRect = mic.getBoundingClientRect();
         const dRect = desk.getBoundingClientRect();
         const lRect = lang.getBoundingClientRect();
         const bRect = refresh.getBoundingClientRect();
         const stRect = status.getBoundingClientRect();
-        const stStyle = getComputedStyle(status);
 
         const ctrlTop = Math.min(mRect.top, dRect.top, lRect.top, bRect.top);
         const ctrlBottom = Math.max(mRect.bottom, dRect.bottom, lRect.bottom, bRect.bottom);
@@ -97,6 +99,7 @@ async function runMeasurements(win) {
           imbalance: +(bottomSpace - topSpace).toFixed(2),
           statusDisplay: stStyle.display,
           statusPosition: stStyle.position,
+          statusComputedHeight: stStyle.height,
           statusState: status.dataset.state || '',
           statusHeight: +stRect.height.toFixed(2),
           overlapsControls,
@@ -237,14 +240,71 @@ async function runMeasurements(win) {
     };
   })()`);
 
-  return { error: null, topSettings, footer, aboutSupport };
+  // Verify History sidebar search placeholder fits cleanly without colliding with the shortcut hint badge
+  await setViewport(1272, 760, 1);
+  const historySearch = await win.webContents.executeJavaScript(`(() => {
+    document.querySelectorAll('.tab-pane').forEach((el) => el.classList.remove('active'));
+    document.getElementById('history-tab').classList.add('active');
+    const input = document.getElementById('meeting-search');
+    const badge = document.getElementById('meeting-search-shortcut-hint');
+    const style = getComputedStyle(input);
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    ctx.font = style.font;
+    const placeholder = input.getAttribute('placeholder') || '';
+    const textWidth = ctx.measureText(placeholder).width;
+    const inputRect = input.getBoundingClientRect();
+    const badgeRect = badge.getBoundingClientRect();
+    const availableWidth = inputRect.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const placeholderRight = inputRect.left + parseFloat(style.paddingLeft) + textWidth;
+    const clearanceBeforeBadge = badgeRect.left - placeholderRight;
+    return {
+      placeholder,
+      textWidth: +textWidth.toFixed(2),
+      availableWidth: +availableWidth.toFixed(2),
+      badgeWidth: +badgeRect.width.toFixed(2),
+      clearanceBeforeBadge: +clearanceBeforeBadge.toFixed(2),
+    };
+  })()`);
+
+  // Verify short Chat window height (<= 460px) compacts composer and caps expanded Sources drawer
+  await setViewport(1000, 440, 1);
+  const chatShortViewport = await win.webContents.executeJavaScript(`(() => {
+    document.querySelectorAll('.tab-pane').forEach((el) => el.classList.remove('active'));
+    document.getElementById('chat-tab').classList.add('active');
+    const stream = document.getElementById('chat-messages');
+    if (stream) {
+      stream.innerHTML = '<div class="chat-turn-assistant"><div class="chat-markdown"><p>Answer</p></div><details class="chat-sources-drawer" open><summary>Sources</summary><div class="chat-sources-list">'
+        + Array.from({ length: 8 }, (_, idx) => '<div style="height:40px">Source ' + (idx + 1) + '</div>').join('')
+        + '</div></details></div>';
+    }
+    const scroll = document.querySelector('.chat-stream-scroll');
+    const composer = document.querySelector('.chat-composer-shell');
+    const sourcesList = document.querySelector('.chat-sources-list');
+    const scrollRect = scroll.getBoundingClientRect();
+    const composerRect = composer.getBoundingClientRect();
+    const sourcesRect = sourcesList.getBoundingClientRect();
+    const sourcesStyle = getComputedStyle(sourcesList);
+    return {
+      scrollHeight: +scrollRect.height.toFixed(2),
+      composerHeight: +composerRect.height.toFixed(2),
+      sourcesHeight: +sourcesRect.height.toFixed(2),
+      sourcesClientHeight: sourcesList.clientHeight,
+      sourcesScrollHeight: sourcesList.scrollHeight,
+      sourcesOverflowY: sourcesStyle.overflowY,
+    };
+  })()`);
+
+  return { error: null, topSettings, footer, aboutSupport, historySearch, chatShortViewport };
 }
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
     width: 1200,
     height: 760,
+    useContentSize: true,
     show: false,
+    paintWhenInitiallyHidden: true,
     webPreferences: {
       backgroundThrottling: false,
       offscreen: true,

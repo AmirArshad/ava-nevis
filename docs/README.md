@@ -4,6 +4,7 @@ This directory separates current guides, maintainer references, completed implem
 
 ## Current release
 
+- [v0.5.0 release notes](releases/v0.5.0.md)
 - [v0.4.1 release notes](releases/v0.4.1.md)
 - [v0.4.0 release notes](releases/v0.4.0.md)
 - [v0.5.0 qualification record and open gates](development/V0_5_QUALIFICATION.md)

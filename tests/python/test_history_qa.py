@@ -357,6 +357,9 @@ def test_cli_delimiters_and_redirect_handler():
 
         def do_POST(self):
             seen.append(self.path)
+            content_length = int(self.headers.get("Content-Length", "0") or "0")
+            if content_length > 0:
+                self.rfile.read(content_length)
             self.send_response(302)
             self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/redirected")
             self.end_headers()

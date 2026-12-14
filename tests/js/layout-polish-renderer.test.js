@@ -65,10 +65,19 @@ test('top settings bar, footer alignment, and About support email render cleanly
     assert.equal(states.idle.clipped, false, `width=${width} idle clipped`);
 
     // Active testing & stopped-with-result states display the visualizer without clipping or overlap.
-    for (const activeName of ['testing', 'stopped_detected']) {
+    for (const [activeName, expectedState] of [['testing', 'listening'], ['stopped_detected', 'detected']]) {
       const m = states[activeName];
-      assert.equal(m.statusDisplay, 'grid', `width=${width} ${activeName} statusDisplay`);
-      assert.equal(m.statusHeight, 18, `width=${width} ${activeName} statusHeight`);
+      const diag = JSON.stringify({
+        state: m.statusState,
+        display: m.statusDisplay,
+        position: m.statusPosition,
+        computedHeight: m.statusComputedHeight,
+        height: m.statusHeight,
+      });
+      assert.equal(m.statusState, expectedState, `width=${width} ${activeName} statusState (${diag})`);
+      assert.equal(m.statusPosition, 'static', `width=${width} ${activeName} statusPosition (${diag})`);
+      assert.equal(m.statusDisplay, 'grid', `width=${width} ${activeName} statusDisplay (${diag})`);
+      assert.equal(m.statusHeight, 18, `width=${width} ${activeName} statusHeight (${diag})`);
       assert.ok(m.sectionHeight > states.idle.sectionHeight, `width=${width} ${activeName} should expand from idle`);
       assert.equal(m.overlapsControls, false, `width=${width} ${activeName} overlap`);
       assert.equal(m.clipped, false, `width=${width} ${activeName} clipped`);
@@ -121,4 +130,23 @@ test('top settings bar, footer alignment, and About support email render cleanly
   assert.equal(result.aboutSupport.labelAfterRejected, 'Copy failed');
   assert.equal(result.aboutSupport.copiedText, 'support@avanevis.com');
   assert.equal(result.aboutSupport.dismissDisplayWhenHidden, 'none');
+
+  assert.equal(result.historySearch.placeholder, 'Search recordings…');
+  assert.ok(
+    result.historySearch.textWidth <= result.historySearch.availableWidth,
+    `History search placeholder (${result.historySearch.textWidth}px) should fit within ${result.historySearch.availableWidth}px`,
+  );
+  assert.ok(
+    result.historySearch.clearanceBeforeBadge >= 8,
+    `History search placeholder should clear shortcut badge by >=8px (got ${result.historySearch.clearanceBeforeBadge}px)`,
+  );
+
+  assert.ok(result.chatShortViewport.scrollHeight > 140, `Short Chat stream height=${result.chatShortViewport.scrollHeight}`);
+  assert.ok(result.chatShortViewport.composerHeight <= 115, `Short Chat composer height=${result.chatShortViewport.composerHeight}`);
+  assert.ok(result.chatShortViewport.sourcesHeight <= 145, `Short Chat expanded Sources height=${result.chatShortViewport.sourcesHeight}`);
+  assert.equal(result.chatShortViewport.sourcesOverflowY, 'auto');
+  assert.ok(
+    result.chatShortViewport.sourcesScrollHeight > result.chatShortViewport.sourcesClientHeight,
+    `Expanded Sources drawer should scroll (${result.chatShortViewport.sourcesScrollHeight} > ${result.chatShortViewport.sourcesClientHeight})`,
+  );
 });

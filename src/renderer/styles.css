@@ -8074,6 +8074,64 @@ button.history-transcript-timestamp:focus-visible {
   }
 }
 
+@media (max-height: 520px) {
+  .chat-header {
+    padding: 8px 16px;
+    gap: 8px;
+  }
+
+  .chat-stream-scroll {
+    padding: 12px 18px 10px;
+  }
+
+  .chat-stream {
+    gap: 12px;
+  }
+
+  .chat-messages {
+    gap: 14px;
+  }
+
+  .chat-sources-drawer[open] .chat-sources-list {
+    max-height: min(140px, 30vh);
+    overflow-y: auto;
+  }
+
+  .chat-composer-shell {
+    padding: 6px 16px 8px;
+  }
+
+  .chat-composer-dock {
+    gap: 6px;
+    padding: 6px 10px;
+  }
+
+  .chat-composer-controls {
+    padding-top: 6px;
+    gap: 6px;
+  }
+
+  .chat-composer-hint {
+    display: none;
+  }
+
+  .chat-input {
+    min-height: 28px;
+    max-height: 72px;
+    padding: 4px 2px;
+  }
+
+  .chat-send-btn {
+    height: 30px;
+    min-height: 30px;
+  }
+
+  .chat-scope-btn {
+    height: 24px;
+    min-height: 24px;
+  }
+}
+
 /* ============================================================================
    v3.1 Recording Tags System (5 Surfaces + Chat Scope)
    ============================================================================ */

@@ -26,13 +26,13 @@ A transcript should be easy to make and useful long after the call ends. AvaNevi
 
 ## Install
 
-Choose an installer on the [AvaNevis download page](https://avanevis.com/#download). This branch documents the upcoming v0.5.0. The latest published release is **v0.4.1** (see its [release notes](docs/releases/v0.4.1.md)); previous public releases include **v0.4.0** ([release notes](docs/releases/v0.4.0.md)) and **v0.3.2** ([release notes](docs/releases/v0.3.2.md)).
+Choose an installer on the [AvaNevis download page](https://avanevis.com/#download). The latest release is **v0.5.0** (see its [release notes](docs/releases/v0.5.0.md)); previous public releases include **v0.4.1** ([release notes](docs/releases/v0.4.1.md)), **v0.4.0** ([release notes](docs/releases/v0.4.0.md)), and **v0.3.2** ([release notes](docs/releases/v0.3.2.md)).
 
 - **Windows 10/11 x64** — Run the `AvaNevis-Setup-<version>.exe` installer. Installers may be unsigned when signing credentials are not configured, and Windows SmartScreen may warn.
-- **macOS 15 or later, Apple Silicon** — Open the DMG and drag AvaNevis into Applications. Without signing credentials, the app is ad-hoc signed and not notarized. macOS may require **Open Anyway** in Privacy & Security. See the [macOS installation guide](docs/guides/MACOS_INSTALLATION.md).
+- **macOS 15 or later, Apple Silicon** — Open the DMG and drag AvaNevis into Applications. Official releases (`v0.5.0+`) are Developer ID signed and Apple notarized. Local builds without signing credentials are ad-hoc signed and may require **Open Anyway** in Privacy & Security. See the [macOS installation guide](docs/guides/MACOS_INSTALLATION.md).
 - **Linux x86_64 Core Beta** — Omarchy 4 and CachyOS on Hyprland/Wayland with PipeWire are the supported tier. Use the pacman package or AppImage. The `.deb` package is experimental, as are other Linux desktops and distributions. See the [Linux guide](docs/guides/LINUX_EXPERIMENTAL.md) for the matrix and limitations.
 
-The installers bundle the required runtime. A system Python installation is not needed. Windows and Linux AppImage offer in-app updates. Ad-hoc macOS builds open the DMG download, and Linux package installs provide upgrade commands.
+The installers bundle the required runtime. A system Python installation is not needed. Windows, signed macOS releases (`v0.5.0+`), and Linux AppImage offer in-app updates. Ad-hoc macOS builds open the DMG download, and Linux package installs provide upgrade commands.
 
 ## First recording
 
