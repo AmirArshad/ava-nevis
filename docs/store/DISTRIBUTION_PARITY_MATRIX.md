@@ -1,6 +1,6 @@
-# AvaNevis Distribution Parity Matrix (`v0.5.0`)
+# AvaNevis Distribution Parity Matrix (`v0.5.0` Direct / `v0.5.1` App Stores)
 
-This matrix documents feature parity, Store-policy compliance, update ownership, and verified qualification evidence across all six AvaNevis distribution channels.
+This matrix documents feature parity, Store-policy compliance, update ownership, and verified qualification evidence across all six AvaNevis distribution channels. **`v0.5.0`** ships Direct installers with Store-mode architecture implemented; **App Store submissions (Microsoft Store MSIX, Flathub Flatpak, and Mac App Store prototype/submission) target `v0.5.1`**.
 
 > **Evidence rule:** Cells explicitly distinguish **code-implemented behavior**, **verified hardware/packaging evidence** (linked to [V0_5_QUALIFICATION.md](../development/V0_5_QUALIFICATION.md) and [V0_4_QUALIFICATION.md](../development/V0_4_QUALIFICATION.md)), and **open qualification/portal gates**. Unexecuted VM, GPU, OS, or sandbox checks are never marked as passed.
 
@@ -35,7 +35,7 @@ This matrix documents feature parity, Store-policy compliance, update ownership,
 
 ---
 
-## Remaining Open Gates Before Store Submissions
+## Remaining Open Gates Before `v0.5.1` Store Submissions
 
 1. **Microsoft Store (MSIX)**. Verify the exact signed package in Partner Center and WACK. Run MS-8 on a clean CPU-only VM and a compatible NVIDIA host, including Parakeet GPU with CUDA 13 and cuDNN 9, driver-only Speakrs, Summaries & Chat, and the idle network capture.
 2. **Linux (AUR and Flathub)**. Complete pending Direct H-9 and Ubuntu desktop checks. Verify the AUR package on the target host, then qualify Flatpak offline builds, portals and NVIDIA access under LNX-2 and LNX-3.

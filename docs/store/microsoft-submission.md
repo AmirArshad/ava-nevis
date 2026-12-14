@@ -23,9 +23,11 @@ Complete the current Partner Center questionnaire from the actual application an
 - Match the package identity, publisher and display name to Partner Center; use the mapping in [microsoft-identity.md](microsoft-identity.md). Confirm the four-part package version ends in `.0`, visual assets, capabilities, signing, package size and upload validation for the actual file.
 - Record an artifact digest with the MS-8 evidence so the package audited is the package uploaded. Resolve any audit or upload failures before submission.
 
-### Qualification status (2026-12-13)
+### Target version & qualification status (updated 2026-12-14)
 
-Gate A2 approves `v0.5.0` on Electron `46.0.0-beta.3` for both channels. The [pre-cut artifact hashes and audit](../development/V0_5_QUALIFICATION.md#windows-qualification-follow-up-2026-12-13) cover test identity `0.4.1.0` only. The signed x64 archive passed structural verification (5,359 entries, 45 visual assets). Windows rejected the test certificate chain and WACK required elevation. No certification report exists. Keep MS-5, MS-6 and MS-8 open pending system cuDNN 9, trusted AppX launch and uninstall, clean CPU-only testing and elevated WACK. Supply all three Partner Center identity variables locally and verify the final submission archive without either test switch.
+**Target submission version: `v0.5.1`** (`v0.5.0` ships as the Direct release; Microsoft Store MSIX submission is retargeted to `v0.5.1` so Store users receive the guided FTUE onboarding wizard, Chat empty state, global download indicator, and Record banner priority). Re-confirm the Electron pin and reviewer walkthrough against the exact `v0.5.1` MSIX before upload.
+
+Earlier `v0.5.0` pre-cut evidence (2026-12-13): Gate A2 approved `v0.5.0` on Electron `46.0.0-beta.3`. The [pre-cut artifact hashes and audit](../development/V0_5_QUALIFICATION.md#windows-qualification-follow-up-2026-12-13) cover test identity `0.4.1.0` only. The signed x64 archive passed structural verification (5,359 entries, 45 visual assets). Windows rejected the test certificate chain and WACK required elevation. No certification report exists. Keep MS-5, MS-6 and MS-8 open pending `v0.5.1` package build, system cuDNN 9, trusted AppX launch and uninstall, clean CPU-only testing and elevated WACK. Supply all three Partner Center identity variables locally and verify the final `v0.5.1` submission archive without either test switch.
 
 The [2026-12-14 Sandbox retest](../development/V0_5_QUALIFICATION.md#store-cpu-sandbox-retest-2026-12-14) verified trusted test-package installation, CPU transcription, playback, search after reindexing, populated ZIP64 export and clean removal. Repeat on the final identity and retain the outstanding network, GPU and WACK checks.
 
@@ -55,7 +57,7 @@ Preview the listing with the verified package attached. Choose the publishing ho
 
 The Store package is designed to bundle its executable runtimes. Certification notes should describe the observed network and file activity on the final package, including the model file types and what starts each download. Disclose the user-installed NVIDIA driver and, where required by the feature, CUDA Toolkit and cuDNN 9. Check the code-loading and external dependency disclosures against Microsoft's policies. [Microsoft Store Policies 10.2.2 and 10.2.4](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies)
 
-Startup leaves model files untouched. Open **Settings → Transcription → Download model** to review and confirm the model download. Verify that setup downloads only model data and that all executable runtimes it uses are bundled in the exact MSIX.
+Startup leaves model files untouched until explicit user confirmation (via the `v0.5.1` skippable first-run onboarding wizard or **Settings → Transcription → Download model**). Verify that setup downloads only model data and that all executable runtimes it uses are bundled in the exact `v0.5.1` MSIX.
 
 **Candidate reviewer walkthrough (confirm each screen on the exact package):**
 

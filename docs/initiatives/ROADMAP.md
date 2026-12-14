@@ -155,7 +155,9 @@ historical evidence.
 
 ## Planned
 
-### v0.5.1 — Onboarding, UX polish & runtime upgrades
+### v0.5.1 — Onboarding, UX polish, runtime upgrades & App Store submission
+
+**Target App Store submission release** (`v0.5.0` ships Direct installers; Microsoft Store MSIX, Flathub Flatpak, and Mac App Store prototype/submission target `v0.5.1` so store users get the onboarding and UX polish below on day one).
 
 - **Guided first-time onboarding wizard (FTUE).** Short, skippable 2–3 step welcome flow covering Parakeet v3 transcription setup, optional hardware-gated add-ons (Speakrs speaker identification and Summaries & Chat), and quick audio/mic & capture preferences. Store-safe: explicit download consent, skippable at any step, and model weights only in Store builds.
 - **Pre-recording Parakeet warning & Record banner priority.** Warn before starting a recording if Parakeet isn't installed yet (**Set up Parakeet** or **Record audio only** so audio capture is never blocked). Show one Record setup banner at a time in strict priority: non-dismissible **Parakeet** first, then optional dismissible **Speaker ID**, then **Summaries & Chat**.
@@ -173,12 +175,12 @@ Continue qualification alongside the product milestones. Additional models and s
 - **24+ GiB CUDA Inkling 2 Mini & high-capability host qualification.** Inkling 2 Mini, Gemma 4 26B-A4B, and Qwen 3.8 27B passed Apple Silicon Metal 32k qualification on `b12631`; complete native 24+ GiB Windows/Linux CUDA host checks.
 - **Expanded Gemma 4 & new-model language checks.** Extend Gemma 4 summaries beyond Apple Silicon English and qualify summary languages (`summary-language-v4+`) for Bonsai 2 9B, Bonsai 2.5 27B, Inkling 2 Mini, and peer catalog models per platform.
 
-### Packaging & Distribution (v0.5.0+)
+### Packaging & Distribution (`v0.5.0` Direct → `v0.5.1` App Stores)
 
-- **v0.5.0 release and store readiness.** See the [current qualification and remaining gates](../development/V0_5_QUALIFICATION.md).
-- **Microsoft Store (`MSIX`).** Free individual Partner Center registration, MSIX packaging alongside NSIS, store-managed updates, and per-feature Windows CUDA detection and a separate Parakeet CPU adapter for certification VMs.
-- **AUR (`avanevis-bin`) & Flathub (`Flatpak`).** Claim `avanevis-bin` using [AUR_PACKAGE_GUIDE.md](../guides/AUR_PACKAGE_GUIDE.md) and [AUR_PACKAGING_AND_AUTOMATION.md](AUR_PACKAGING_AND_AUTOMATION.md), then publish an offline reproducible Flatpak under domain-verified `com.avanevis.AvaNevis`.
-- **Apple Developer ID notarized DMG → Mac App Store (`MAS`) prototype.** The H-9 record covers hosted signing and local Gatekeeper evidence. Verify in-app updating on the final notarized v0.5.0 build and run the App Sandbox feasibility prototype before App Store Connect submission.
+- **v0.5.0 Direct release and store-architecture readiness.** Ships Windows NSIS, notarized macOS DMG, and Linux AppImage/pacman/deb with `distributionMode` store compliance implemented and CPU-verified. See the [current qualification and remaining gates](../development/V0_5_QUALIFICATION.md).
+- **Microsoft Store (`MSIX`, target: `v0.5.1`).** Free individual Partner Center registration, MSIX packaging alongside NSIS, store-managed updates, per-feature Windows CUDA detection, and a bundled Parakeet CPU adapter for certification VMs.
+- **AUR (`avanevis-bin`) & Flathub (`Flatpak`, target: `v0.5.1`).** Claim `avanevis-bin` using [AUR_PACKAGE_GUIDE.md](../guides/AUR_PACKAGE_GUIDE.md) and [AUR_PACKAGING_AND_AUTOMATION.md](AUR_PACKAGING_AND_AUTOMATION.md), then publish an offline reproducible Flatpak under domain-verified `com.avanevis.AvaNevis`.
+- **Apple Developer ID notarized DMG (`v0.5.0`) → Mac App Store (`MAS`) prototype (`v0.5.1`).** The H-9 record covers hosted signing and local Gatekeeper evidence. Verify in-app updating on the final notarized v0.5.0 build and run the App Sandbox feasibility prototype targeting `v0.5.1` before App Store Connect submission.
 
 ---
 
