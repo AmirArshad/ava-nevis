@@ -1,0 +1,124 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const path = require('path');
+const { createElectronTestLaunch } = require('./electron-test-helpers');
+
+function runLayoutPolishFixture(signal) {
+  const launch = createElectronTestLaunch(
+    path.join(__dirname, 'layout-polish-renderer-fixture.js'),
+    { prefix: 'avanevis-layout-polish-' },
+  );
+  return new Promise((resolve, reject) => {
+    const child = spawn(launch.electronBinary, launch.args, {
+      env: launch.env,
+      windowsHide: true,
+    });
+    const onAbort = () => {
+      try { child.kill(); } catch (_err) {}
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const cleanup = () => {
+      signal?.removeEventListener('abort', onAbort);
+      launch.cleanup();
+    };
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+    child.on('error', (err) => {
+      cleanup();
+      reject(err);
+    });
+    child.on('close', (code) => {
+      cleanup();
+      const marker = stdout.lastIndexOf('LAYOUT_POLISH_RESULT ');
+      if (marker === -1) {
+        reject(new Error(`Layout polish fixture exited ${code} without a result.\n${stderr}\n${stdout}`));
+        return;
+      }
+      const result = JSON.parse(stdout.slice(marker + 'LAYOUT_POLISH_RESULT '.length));
+      if (result.error) {
+        reject(new Error(result.error));
+        return;
+      }
+      resolve(result);
+    });
+  });
+}
+
+test('top settings bar, footer alignment, and About support email render cleanly across widths and scales', { timeout: 60000 }, async (t) => {
+  const result = await runLayoutPolishFixture(t.signal);
+
+  for (const width of [600, 820, 900, 1200]) {
+    const states = result.topSettings[width];
+    assert.ok(states, `Missing top settings measurements for width ${width}`);
+
+    // Idle visually collapses the inactive Test mic visualizer while keeping the polite live region in the a11y tree.
+    assert.notEqual(states.idle.statusDisplay, 'none', `width=${width} idle live region stays in a11y tree`);
+    assert.equal(states.idle.statusPosition, 'absolute', `width=${width} idle statusPosition`);
+    assert.ok(states.idle.statusHeight <= 1, `width=${width} idle statusHeight=${states.idle.statusHeight}`);
+    assert.ok(Math.abs(states.idle.imbalance) <= 0.5, `width=${width} idle imbalance=${states.idle.imbalance}`);
+    assert.equal(states.idle.overlapsControls, false, `width=${width} idle overlap`);
+    assert.equal(states.idle.clipped, false, `width=${width} idle clipped`);
+
+    // Active testing & stopped-with-result states display the visualizer without clipping or overlap.
+    for (const activeName of ['testing', 'stopped_detected']) {
+      const m = states[activeName];
+      assert.equal(m.statusDisplay, 'grid', `width=${width} ${activeName} statusDisplay`);
+      assert.equal(m.statusHeight, 18, `width=${width} ${activeName} statusHeight`);
+      assert.ok(m.sectionHeight > states.idle.sectionHeight, `width=${width} ${activeName} should expand from idle`);
+      assert.equal(m.overlapsControls, false, `width=${width} ${activeName} overlap`);
+      assert.equal(m.clipped, false, `width=${width} ${activeName} clipped`);
+    }
+
+    // Returning to idle restores exact idle height and vertical centering.
+    assert.equal(states.stopped_idle.sectionHeight, states.idle.sectionHeight, `width=${width} stopped_idle height`);
+    assert.equal(states.stopped_idle.statusPosition, 'absolute', `width=${width} stopped_idle statusPosition`);
+    assert.ok(Math.abs(states.stopped_idle.imbalance) <= 0.5, `width=${width} stopped_idle imbalance`);
+  }
+
+  for (const dpr of [1, 1.25, 1.5, 2]) {
+    const scaleGroup = result.footer[`dpr_${dpr}`];
+    assert.ok(scaleGroup, `Missing footer measurements for dpr=${dpr}`);
+    for (const width of [400, 480, 640, 800, 1200, 1600]) {
+      for (const mode of ['direct', 'store']) {
+        const fm = scaleGroup[width][mode];
+        assert.equal(fm.sponsorsHidden, mode === 'store', `dpr=${dpr} width=${width} mode=${mode} sponsorsHidden`);
+        if (mode === 'store') {
+          assert.equal(fm.sponsorsDisplay, 'none', `dpr=${dpr} width=${width} store sponsors computed display`);
+          assert.equal(fm.sponsorsWidth, 0, `dpr=${dpr} width=${width} store sponsors width`);
+          assert.equal(fm.sponsorsHeight, 0, `dpr=${dpr} width=${width} store sponsors height`);
+        }
+        if (width <= 480) {
+          assert.equal(fm.sepDisplay, 'none', `dpr=${dpr} width=${width} narrow wrapped separator hidden`);
+        }
+        assert.ok(
+          Math.abs(fm.offsetFromPaneMid) <= 0.5,
+          `dpr=${dpr} width=${width} mode=${mode} offsetFromPaneMid=${fm.offsetFromPaneMid}`,
+        );
+        assert.ok(
+          Math.abs(fm.offsetFromContentInnerMid) <= 0.5,
+          `dpr=${dpr} width=${width} mode=${mode} offsetFromContentInnerMid=${fm.offsetFromContentInnerMid}`,
+        );
+        for (const lineOffset of fm.lineOffsetsFromPaneMid) {
+          assert.ok(
+            Math.abs(lineOffset) <= 0.5,
+            `dpr=${dpr} width=${width} mode=${mode} wrapped lineOffset=${lineOffset}`,
+          );
+        }
+      }
+    }
+  }
+
+  assert.equal(result.aboutSupport.href, 'mailto:support@avanevis.com');
+  assert.equal(result.aboutSupport.text, 'support@avanevis.com');
+  assert.equal(result.aboutSupport.labelBefore, 'Copy');
+  assert.equal(result.aboutSupport.labelAfterSuccess, 'Copied');
+  assert.equal(result.aboutSupport.labelAfterUnavailable, 'Copy failed');
+  assert.equal(result.aboutSupport.labelAfterRejected, 'Copy failed');
+  assert.equal(result.aboutSupport.copiedText, 'support@avanevis.com');
+  assert.equal(result.aboutSupport.dismissDisplayWhenHidden, 'none');
+});

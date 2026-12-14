@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="AvaNevis Hasht Logo">
+  <defs>
+    <!-- Deep obsidian-slate to subtle plum background -->
+    <linearGradient id="bg-grad" x1="12%" y1="6%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#0B0C0E"/>
+      <stop offset="56%" stop-color="#121018"/>
+      <stop offset="100%" stop-color="#1C1626"/>
+    </linearGradient>
+
+    <radialGradient id="bg-glow" cx="50%" cy="48%" r="50%">
+      <stop offset="0%" stop-color="#292038" stop-opacity="0.46"/>
+      <stop offset="55%" stop-color="#181322" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0B0C0E" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Exact rounded Rub el Hizb silhouette clip (softened tips, crisp inner corners) -->
+    <clipPath id="rub-el-hizb-clip">
+      <rect x="244.0" y="244.0" width="536.0" height="536.0" rx="28"/>
+      <rect x="244.0" y="244.0" width="536.0" height="536.0" rx="28" transform="rotate(45 512 512)"/>
+    </clipPath>
+
+    <!-- Bold, continuous, rounded horizontal audio waveform cut through the center -->
+    <mask id="wave-cutout">
+      <rect width="1024" height="1024" fill="#FFFFFF"/>
+      <path d="M 96 512
+               L 318 512
+               C 362 512, 372 478, 386 438
+               C 400 398, 412 374, 438 374
+               C 464 374, 478 406, 496 462
+               L 528 562
+               C 546 618, 560 650, 586 650
+               C 612 650, 624 626, 638 586
+               C 652 546, 662 512, 706 512
+               L 928 512"
+            fill="none" stroke="#000000" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+
+  <!-- Full-bleed dark background -->
+  <rect width="1024" height="1024" fill="url(#bg-grad)"/>
+  <rect width="1024" height="1024" fill="url(#bg-glow)"/>
+
+  <!-- Crystalline faceted Eight-Point Persian Star (Rub el Hizb) with negative-space audio waveform -->
+  <g mask="url(#wave-cutout)">
+    <g clip-path="url(#rub-el-hizb-clip)" shape-rendering="geometricPrecision">
+      <rect width="1024" height="1024" fill="#B8A8C9"/>
+      <polygon points="350.8,673.2 284.0,512.0 350.8,350.8 512.0,284.0 673.2,350.8" fill="#C9BDD9" stroke="#C9BDD9" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="673.2,350.8 740.0,512.0 673.2,673.2 512.0,740.0 350.8,673.2" fill="#B4A4C7" stroke="#B4A4C7" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="623.0,244.0 512.0,284.0 673.2,350.8" fill="#C8BCD8" stroke="#C8BCD8" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="780.0,401.0 673.2,350.8 740.0,512.0" fill="#B6A6C9" stroke="#B6A6C9" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="780.0,623.0 740.0,512.0 673.2,673.2" fill="#AF9EC3" stroke="#AF9EC3" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="623.0,780.0 673.2,673.2 512.0,740.0" fill="#A998BE" stroke="#A998BE" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="401.0,780.0 512.0,740.0 350.8,673.2" fill="#B2A2C6" stroke="#B2A2C6" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="244.0,623.0 350.8,673.2 284.0,512.0" fill="#C5B8D6" stroke="#C5B8D6" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="244.0,401.0 284.0,512.0 350.8,350.8" fill="#CBBFD9" stroke="#CBBFD9" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="401.0,244.0 350.8,350.8 512.0,284.0" fill="#CEC3DD" stroke="#CEC3DD" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="512.0,133.0 401.0,244.0 512.0,284.0" fill="#DDD3EA" stroke="#DDD3EA" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="512.0,133.0 512.0,284.0 623.0,244.0" fill="#B8A8CA" stroke="#B8A8CA" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="780.0,244.0 623.0,244.0 673.2,350.8" fill="#D4C9E3" stroke="#D4C9E3" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="780.0,244.0 673.2,350.8 780.0,401.0" fill="#A998BD" stroke="#A998BD" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="891.0,512.0 780.0,401.0 740.0,512.0" fill="#9F8EB4" stroke="#9F8EB4" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="891.0,512.0 740.0,512.0 780.0,623.0" fill="#8E7DA5" stroke="#8E7DA5" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="780.0,780.0 780.0,623.0 673.2,673.2" fill="#A595BA" stroke="#A595BA" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="780.0,780.0 673.2,673.2 623.0,780.0" fill="#9685AC" stroke="#9685AC" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="512.0,891.0 623.0,780.0 512.0,740.0" fill="#9E8EB4" stroke="#9E8EB4" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="512.0,891.0 512.0,740.0 401.0,780.0" fill="#87769E" stroke="#87769E" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="244.0,780.0 401.0,780.0 350.8,673.2" fill="#B4A4C8" stroke="#B4A4C8" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="244.0,780.0 350.8,673.2 244.0,623.0" fill="#9D8DB3" stroke="#9D8DB3" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="133.0,512.0 244.0,623.0 284.0,512.0" fill="#D5C9E4" stroke="#D5C9E4" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="133.0,512.0 284.0,512.0 244.0,401.0" fill="#B5A5C8" stroke="#B5A5C8" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="244.0,244.0 244.0,401.0 350.8,350.8" fill="#D9CFE7" stroke="#D9CFE7" stroke-width="1.2" stroke-linejoin="round"/>
+      <polygon points="244.0,244.0 350.8,350.8 401.0,244.0" fill="#C5B8D6" stroke="#C5B8D6" stroke-width="1.2" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

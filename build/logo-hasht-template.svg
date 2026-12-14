@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" width="18" height="18" role="img" aria-label="AvaNevis Hasht Menu Bar Template">
+  <defs>
+    <!-- Smoothed continuous horizontal waveform cutout, optically centered at (9, 9) -->
+    <mask id="hasht-tpl-cut">
+      <rect width="18" height="18" fill="#FFFFFF"/>
+      <path d="M 0.5 9.0
+               L 5.0 9.0
+               C 5.95 9.0, 6.2 8.25, 6.5 7.4
+               C 6.8 6.55, 7.05 6.0, 7.56 6.0
+               C 8.07 6.0, 8.34 6.68, 8.69 7.91
+               L 9.31 10.09
+               C 9.66 11.32, 9.93 12.0, 10.44 12.0
+               C 10.95 12.0, 11.2 11.45, 11.5 10.6
+               C 11.8 9.75, 12.05 9.0, 13.0 9.0
+               L 17.5 9.0"
+            fill="none" stroke="#000000" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+
+  <g fill="#000000" mask="url(#hasht-tpl-cut)">
+    <rect x="3.85" y="3.85" width="10.3" height="10.3" rx="0.75"/>
+    <rect x="3.85" y="3.85" width="10.3" height="10.3" rx="0.75" transform="rotate(45 9 9)"/>
+  </g>
+</svg>

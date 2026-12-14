@@ -611,29 +611,40 @@
               <span class="gpu-cta-arrow" aria-hidden="true">→</span>
             </button>
 
-            <button
-              type="button"
-              id="ai-addon-cta"
-              class="gpu-cta ai-addon-cta"
-              style="display: none"
-              title="Set up local AI add-ons"
-              aria-label="Set up local AI add-ons"
-              disabled
-            >
-              <span class="gpu-cta-icon" aria-hidden="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 3v18"/>
-                  <path d="M3 12h18"/>
-                  <path d="M5 5l14 14"/>
-                  <path d="M19 5L5 19"/>
-                </svg>
-              </span>
-              <span class="gpu-cta-text">
-                <strong id="ai-addon-cta-title">Set up local AI add-ons</strong>
-                <span class="gpu-cta-sub" id="ai-addon-cta-sub">Optional local speaker labels, summaries, and Chat</span>
-              </span>
-              <span class="gpu-cta-arrow" aria-hidden="true">→</span>
-            </button>
+            <div id="ai-addon-cta-row" class="ai-addon-cta-row" style="display: none">
+              <button
+                type="button"
+                id="ai-addon-cta"
+                class="gpu-cta ai-addon-cta"
+                style="display: none"
+                title="Set up local AI add-ons"
+                aria-label="Set up local AI add-ons"
+                disabled
+              >
+                <span class="gpu-cta-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3v18"/>
+                    <path d="M3 12h18"/>
+                    <path d="M5 5l14 14"/>
+                    <path d="M19 5L5 19"/>
+                  </svg>
+                </span>
+                <span class="gpu-cta-text">
+                  <strong id="ai-addon-cta-title">Set up local AI add-ons</strong>
+                  <span class="gpu-cta-sub" id="ai-addon-cta-sub">Optional local speaker labels, summaries, and Chat</span>
+                </span>
+                <span class="gpu-cta-arrow" aria-hidden="true">→</span>
+              </button>
+              <button
+                type="button"
+                id="ai-addon-cta-dismiss"
+                class="btn btn-secondary btn-small ai-addon-cta-dismiss"
+                aria-label="Dismiss Summaries &amp; Chat setup prompt"
+                title="Dismiss (you can still set up Summaries &amp; Chat anytime in Settings)"
+              >
+                Dismiss
+              </button>
+            </div>
 
             <section
               id="diarization-setup-prompt"
@@ -1321,13 +1332,24 @@
                         Set up the local Summaries &amp; Chat add-on in Settings to ask questions across your transcripts. Keyword search in History works without any add-ons.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      id="chat-open-ai-settings-btn"
-                      class="btn btn-primary btn-small"
-                    >
-                      Manage models in Settings
-                    </button>
+                    <div class="chat-onboarding-actions">
+                      <button
+                        type="button"
+                        id="chat-open-ai-settings-btn"
+                        class="btn btn-primary btn-small"
+                      >
+                        Manage models in Settings
+                      </button>
+                      <button
+                        type="button"
+                        id="chat-onboarding-dismiss-btn"
+                        class="btn btn-secondary btn-small"
+                        aria-label="Dismiss Summaries &amp; Chat setup prompt"
+                        title="Dismiss (you can still set up Summaries &amp; Chat anytime in Settings)"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
                   </section>
 
                   <div class="chat-empty-state" id="chat-empty-state">
@@ -1949,6 +1971,25 @@
                       <span class="info-value" id="python-version"
                         >Loading&hellip;</span
                       >
+                    </div>
+                    <div class="info-row">
+                      <span class="info-label">Support</span>
+                      <span class="info-value about-support-value">
+                        <a
+                          id="about-support-email-link"
+                          class="about-support-link"
+                          href="mailto:support@avanevis.com"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >support@avanevis.com</a>
+                        <button
+                          type="button"
+                          id="copy-support-email-btn"
+                          class="btn btn-secondary btn-small about-copy-email-btn"
+                          aria-label="Copy support email address"
+                          title="Copy support@avanevis.com"
+                        >Copy</button>
+                      </span>
                     </div>
                   </div>
                   <p class="about-credits">

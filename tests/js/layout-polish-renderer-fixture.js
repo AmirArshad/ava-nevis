@@ -1,0 +1,263 @@
+'use strict';
+
+const { app, BrowserWindow } = require('electron');
+const path = require('path');
+
+const indexHtml = path.join(__dirname, '../../src/renderer/index.html');
+
+async function settle(win) {
+  await win.webContents.executeJavaScript(
+    'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
+  );
+}
+
+async function runMeasurements(win) {
+  const dbg = win.webContents.debugger;
+  dbg.attach('1.3');
+  const setViewport = async (width, height, deviceScaleFactor = 1) => {
+    await dbg.sendCommand('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      deviceScaleFactor,
+      mobile: false,
+    });
+    await settle(win);
+  };
+
+  await win.webContents.executeJavaScript(`(() => {
+    const loading = document.getElementById('loading-screen');
+    if (loading) loading.remove();
+    document.querySelectorAll('.tab-pane').forEach((el) => el.classList.remove('active'));
+    document.getElementById('record-tab').classList.add('active');
+    const mic = document.getElementById('mic-select');
+    const desk = document.getElementById('desktop-select');
+    if (mic) {
+      mic.innerHTML = '<option value="0">MacBook Pro Microphone</option>';
+      mic.value = '0';
+    }
+    if (desk) {
+      desk.innerHTML = '<option value="0">Desktop Audio (System)</option>';
+      desk.value = '0';
+    }
+    return true;
+  })()`);
+
+  const topSettings = {};
+  const topWidths = [600, 820, 900, 1200];
+  const states = [
+    { name: 'idle', snapshot: { state: 'idle', active: false, level: 0, meterRatio: 0, message: '', detailMessage: '', deviceMatch: null, testedDeviceName: '' } },
+    { name: 'testing', snapshot: { state: 'listening', active: true, level: 0.15, meterRatio: 0.65, message: 'Listening · MacBook Pro Microphone', detailMessage: 'Listening · MacBook Pro Microphone', deviceMatch: 'default', testedDeviceName: 'MacBook Pro Microphone' } },
+    { name: 'stopped_detected', snapshot: { state: 'detected', active: false, level: 0, meterRatio: 0, message: 'Audio detected · MacBook Pro Microphone', detailMessage: 'Audio detected · MacBook Pro Microphone', deviceMatch: 'default', testedDeviceName: 'MacBook Pro Microphone' } },
+    { name: 'stopped_idle', snapshot: { state: 'idle', active: false, level: 0, meterRatio: 0, message: '', detailMessage: '', deviceMatch: null, testedDeviceName: '' } },
+  ];
+
+  for (const width of topWidths) {
+    await setViewport(width, 760, 1);
+    topSettings[width] = {};
+    for (const st of states) {
+      topSettings[width][st.name] = await win.webContents.executeJavaScript(`((snap) => {
+        if (typeof renderMicPreflightState === 'function') {
+          renderMicPreflightState(snap);
+        }
+        const section = document.querySelector('.setup-section.compact');
+        const mic = section.querySelector('.setup-item-mic');
+        const desk = section.querySelector('.setup-item-desktop');
+        const lang = document.getElementById('transcription-language-setup');
+        const refresh = document.getElementById('refresh-devices');
+        const status = document.getElementById('mic-preflight-status');
+        const sRect = section.getBoundingClientRect();
+        const mRect = mic.getBoundingClientRect();
+        const dRect = desk.getBoundingClientRect();
+        const lRect = lang.getBoundingClientRect();
+        const bRect = refresh.getBoundingClientRect();
+        const stRect = status.getBoundingClientRect();
+        const stStyle = getComputedStyle(status);
+
+        const ctrlTop = Math.min(mRect.top, dRect.top, lRect.top, bRect.top);
+        const ctrlBottom = Math.max(mRect.bottom, dRect.bottom, lRect.bottom, bRect.bottom);
+        const topSpace = ctrlTop - sRect.top;
+        const bottomSpace = sRect.bottom - ctrlBottom;
+
+        const statusVisuallyActive = stStyle.display !== 'none' && stStyle.position !== 'absolute' && stRect.height > 1;
+        const overlapsControls = statusVisuallyActive && [mRect, dRect, lRect, bRect].some((c) =>
+          !(stRect.right <= c.left + 0.5 || stRect.left >= c.right - 0.5 || stRect.bottom <= c.top + 0.5 || stRect.top >= c.bottom - 0.5)
+        );
+        const clipped = [mRect, dRect, lRect, bRect, ...(statusVisuallyActive ? [stRect] : [])].some((c) =>
+          c.left < sRect.left - 0.5 || c.right > sRect.right + 0.5 || c.top < sRect.top - 0.5 || c.bottom > sRect.bottom + 0.5
+        );
+
+        return {
+          sectionHeight: +sRect.height.toFixed(2),
+          topSpace: +topSpace.toFixed(2),
+          bottomSpace: +bottomSpace.toFixed(2),
+          imbalance: +(bottomSpace - topSpace).toFixed(2),
+          statusDisplay: stStyle.display,
+          statusPosition: stStyle.position,
+          statusHeight: +stRect.height.toFixed(2),
+          overlapsControls,
+          clipped,
+        };
+      })(${JSON.stringify(st.snapshot)})`);
+    }
+  }
+
+  const footer = {};
+  const footerWidths = [400, 480, 640, 800, 1200, 1600];
+  const scales = [1, 1.25, 1.5, 2];
+  const modes = [
+    { name: 'direct', mode: { distributionMode: 'direct', isStoreBuild: false, storeChannel: 'direct' } },
+    { name: 'store', mode: { distributionMode: 'store', isStoreBuild: true, storeChannel: 'microsoft-store' } },
+  ];
+
+  for (const dpr of scales) {
+    footer[`dpr_${dpr}`] = {};
+    for (const width of footerWidths) {
+      await setViewport(width, 760, dpr);
+      footer[`dpr_${dpr}`][width] = {};
+      for (const modeInfo of modes) {
+        footer[`dpr_${dpr}`][width][modeInfo.name] = await win.webContents.executeJavaScript(`((distMode) => {
+          if (typeof applySponsorsLinkVisibility === 'function') {
+            applySponsorsLinkVisibility(distMode);
+          }
+          const pane = document.querySelector('.app-pane');
+          const content = document.querySelector('.app-content');
+          const line = document.querySelector('.app-footer-line');
+          const sponsors = document.getElementById('app-footer-sponsors');
+          const sep = line.querySelector('.app-footer-sep');
+          const mainTextSpan = line.querySelector('span');
+          const link = document.getElementById('app-footer-sponsors-link');
+
+          const paneRect = pane.getBoundingClientRect();
+          const contentRect = content.getBoundingClientRect();
+          const contentStyle = getComputedStyle(content);
+          const contentInnerLeft = contentRect.left + parseFloat(contentStyle.paddingLeft);
+          const contentInnerRight = contentRect.right - parseFloat(contentStyle.paddingRight);
+          const contentInnerMid = (contentInnerLeft + contentInnerRight) / 2;
+          const paneMid = (paneRect.left + paneRect.right) / 2;
+          const sponsorsStyle = getComputedStyle(sponsors);
+          const sponsorsRect = sponsors.getBoundingClientRect();
+          const sepStyle = sep ? getComputedStyle(sep) : null;
+
+          const range = document.createRange();
+          range.setStartBefore(mainTextSpan);
+          range.setEndAfter(sponsors.hidden ? mainTextSpan : link);
+          const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
+          const visLeft = Math.min(...rects.map((r) => r.left));
+          const visRight = Math.max(...rects.map((r) => r.right));
+          const visMid = (visLeft + visRight) / 2;
+
+          const lines = [];
+          for (const r of rects) {
+            const existing = lines.find((l) => Math.abs(l.top - r.top) < 4);
+            if (existing) {
+              existing.left = Math.min(existing.left, r.left);
+              existing.right = Math.max(existing.right, r.right);
+            } else {
+              lines.push({ top: r.top, left: r.left, right: r.right });
+            }
+          }
+
+          return {
+            offsetFromPaneMid: +(visMid - paneMid).toFixed(2),
+            offsetFromContentInnerMid: +(visMid - contentInnerMid).toFixed(2),
+            lineCount: lines.length,
+            lineOffsetsFromPaneMid: lines.map((l) => +(((l.left + l.right) / 2) - paneMid).toFixed(2)),
+            sponsorsHidden: sponsors.hidden,
+            sponsorsDisplay: sponsorsStyle.display,
+            sponsorsWidth: +sponsorsRect.width.toFixed(2),
+            sponsorsHeight: +sponsorsRect.height.toFixed(2),
+            sepDisplay: sepStyle ? sepStyle.display : '',
+          };
+        })(${JSON.stringify(modeInfo.mode)})`);
+      }
+    }
+  }
+
+  // Verify About support email link, copy success, unavailable clipboard, and rejected clipboard
+  await setViewport(1000, 760, 1);
+  const aboutSupport = await win.webContents.executeJavaScript(`(async () => {
+    document.querySelectorAll('.tab-pane').forEach((el) => el.classList.remove('active'));
+    document.getElementById('settings-tab').classList.add('active');
+    if (typeof bindAboutSupportEmailCopy === 'function') {
+      bindAboutSupportEmailCopy();
+    }
+    const link = document.getElementById('about-support-email-link');
+    const btn = document.getElementById('copy-support-email-btn');
+    let copiedText = null;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text) => { copiedText = text; },
+      },
+    });
+    const labelBefore = btn ? btn.textContent.trim() : '';
+    if (btn) btn.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const labelAfterSuccess = btn ? btn.textContent.trim() : '';
+
+    // Unavailable clipboard API
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: undefined,
+    });
+    if (btn) btn.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const labelAfterUnavailable = btn ? btn.textContent.trim() : '';
+
+    // Rejected clipboard write
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async () => { throw new Error('Clipboard permission denied'); },
+      },
+    });
+    if (btn) btn.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const labelAfterRejected = btn ? btn.textContent.trim() : '';
+
+    // Verify Home Repair dismiss button computed display: none when [hidden]
+    const dismissBtn = document.getElementById('ai-addon-cta-dismiss');
+    if (dismissBtn) dismissBtn.hidden = true;
+    const dismissDisplayWhenHidden = dismissBtn ? getComputedStyle(dismissBtn).display : '';
+
+    return {
+      href: link ? link.getAttribute('href') : '',
+      text: link ? link.textContent.trim() : '',
+      labelBefore,
+      labelAfterSuccess,
+      labelAfterUnavailable,
+      labelAfterRejected,
+      copiedText,
+      dismissDisplayWhenHidden,
+    };
+  })()`);
+
+  return { error: null, topSettings, footer, aboutSupport };
+}
+
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({
+    width: 1200,
+    height: 760,
+    show: false,
+    webPreferences: {
+      backgroundThrottling: false,
+      offscreen: true,
+      contextIsolation: false,
+      preload: path.join(__dirname, 'history-detail-renderer-preload.js'),
+    },
+  });
+  let result = { error: null };
+  try {
+    await win.loadFile(indexHtml);
+    await settle(win);
+    result = await runMeasurements(win);
+  } catch (error) {
+    result = { error: error && error.stack ? error.stack : String(error) };
+  }
+  process.stdout.write(`\nLAYOUT_POLISH_RESULT ${JSON.stringify(result)}\n`);
+  app.exit(result.error ? 1 : 0);
+}).catch((error) => {
+  process.stdout.write(`\nLAYOUT_POLISH_RESULT ${JSON.stringify({ error: error.stack || String(error) })}\n`);
+  app.exit(1);
+});

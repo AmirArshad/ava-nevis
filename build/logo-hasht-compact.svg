@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="AvaNevis Hasht Compact Logo (16-24px)">
+  <defs>
+    <!-- Deep obsidian-slate to subtle plum background -->
+    <linearGradient id="bg-grad" x1="12%" y1="6%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#0B0C0E"/>
+      <stop offset="56%" stop-color="#121018"/>
+      <stop offset="100%" stop-color="#1C1626"/>
+    </linearGradient>
+
+    <radialGradient id="bg-glow" cx="50%" cy="48%" r="50%">
+      <stop offset="0%" stop-color="#2B223B" stop-opacity="0.48"/>
+      <stop offset="60%" stop-color="#181322" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0B0C0E" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Slightly bolder Rub el Hizb silhouette for crisp 16-24px presence -->
+    <clipPath id="rub-el-hizb-compact-clip">
+      <rect x="212.0" y="212.0" width="600.0" height="600.0" rx="36"/>
+      <rect x="212.0" y="212.0" width="600.0" height="600.0" rx="36" transform="rotate(45 512 512)"/>
+    </clipPath>
+
+    <!-- Simplified high-contrast crystalline gradient for small sizes -->
+    <linearGradient id="compact-star-grad" x1="18%" y1="14%" x2="84%" y2="88%">
+      <stop offset="0%" stop-color="#E2D9EE"/>
+      <stop offset="48%" stop-color="#C3B5D6"/>
+      <stop offset="100%" stop-color="#8F7EA6"/>
+    </linearGradient>
+
+    <!-- Wider, bolder horizontal audio waveform cutout for unmistakable 16-24px legibility -->
+    <mask id="wave-cutout-compact">
+      <rect width="1024" height="1024" fill="#FFFFFF"/>
+      <path d="M 64 512
+               L 292 512
+               C 340 512, 356 470, 374 422
+               C 392 374, 406 346, 434 346
+               C 462 346, 478 386, 496 452
+               L 528 572
+               C 546 638, 562 678, 590 678
+               C 618 678, 632 650, 650 602
+               C 668 554, 684 512, 732 512
+               L 960 512"
+            fill="none" stroke="#000000" stroke-width="82" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+
+  <!-- Full-bleed dark background -->
+  <rect width="1024" height="1024" fill="url(#bg-grad)"/>
+  <rect width="1024" height="1024" fill="url(#bg-glow)"/>
+
+  <!-- Simplified 4-facet crystalline Rub el Hizb with wide negative-space waveform -->
+  <g mask="url(#wave-cutout-compact)">
+    <g clip-path="url(#rub-el-hizb-compact-clip)" shape-rendering="geometricPrecision">
+      <rect width="1024" height="1024" fill="url(#compact-star-grad)"/>
+      <polygon points="512,64 960,512 512,512" fill="#B3A3C6" fill-opacity="0.28"/>
+      <polygon points="512,64 64,512 512,512" fill="#EEE7F7" fill-opacity="0.22"/>
+      <polygon points="512,960 960,512 512,512" fill="#7D6B94" fill-opacity="0.34"/>
+      <polygon points="512,960 64,512 512,512" fill="#9E8DB5" fill-opacity="0.16"/>
+    </g>
+  </g>
+</svg>

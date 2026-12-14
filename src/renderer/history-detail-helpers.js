@@ -15,6 +15,7 @@
   );
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildHistoryDetailHelpers({ isCanonicalSpeakerKey, normalizeSpeakerName }, formattersOrGetter, gpuStatusHelpersOrGetter) {
   const HISTORY_DETAIL_TABS = new Set(['transcript', 'summary']);
+  const SUMMARY_SETUP_PROMPTS_DISMISSED_STORAGE_KEY = 'avanevis-summary-setup-prompts-dismissed';
   const TRANSCRIPT_TIMESTAMP_LINE_RE = /^(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?)\s+-\s+(\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(.*)$/;
   const SPEAKER_PREFIX_RE = /^(Speaker\s+\d+|SPEAKER_\d{2}|Unknown):\s*(.*)$/i;
   const UNTIMED_SPEAKER_RE = /^\*\*([^*\n:]{1,64}):\*\*\s*(.*)$/;
@@ -516,27 +517,228 @@
     return diarization.status === 'notConfigured' || diarization.status === 'error';
   }
 
-  function shouldShowSummarySetupPrompt(summary) {
+  function readSummarySetupPromptsDismissed(storage) {
+    if (!storage || typeof storage.getItem !== 'function') {
+      return false;
+    }
+    try {
+      return storage.getItem(SUMMARY_SETUP_PROMPTS_DISMISSED_STORAGE_KEY) === '1';
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function writeSummarySetupPromptsDismissed(dismissed, storage) {
+    if (!storage) {
+      return false;
+    }
+    try {
+      if (dismissed) {
+        if (typeof storage.setItem === 'function') {
+          storage.setItem(SUMMARY_SETUP_PROMPTS_DISMISSED_STORAGE_KEY, '1');
+        }
+      } else if (typeof storage.removeItem === 'function') {
+        storage.removeItem(SUMMARY_SETUP_PROMPTS_DISMISSED_STORAGE_KEY);
+      } else if (typeof storage.setItem === 'function') {
+        storage.setItem(SUMMARY_SETUP_PROMPTS_DISMISSED_STORAGE_KEY, '0');
+      }
+      return true;
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function isSummaryHardwareEligible({
+    summary = null,
+    platform = '',
+    arch = '',
+    isStoreBuild = false,
+    hasNvidiaGpu = false,
+    gpuInfo = null,
+    cudaInfo = null,
+    systemCuda = null,
+  } = {}) {
+    if (summary && summary.status === 'unsupported') {
+      return false;
+    }
+    if (summary && summary.availability && summary.availability.supported === false) {
+      return false;
+    }
+    const normalizedPlatform = String(platform || '').trim().toLowerCase();
+    if (!normalizedPlatform) {
+      return Boolean(summary && summary.availability && summary.availability.supported === true);
+    }
+    if (normalizedPlatform === 'darwin') {
+      if (arch) {
+        return arch === 'arm64';
+      }
+      const accel = summary && summary.availability && summary.availability.acceleration;
+      if (accel === 'metal' || accel === 'mps' || accel === 'coreml') {
+        return true;
+      }
+      if (accel === 'unsupported') {
+        return false;
+      }
+      return Boolean(summary && summary.availability && summary.availability.supported === true);
+    }
+    const effectiveGpuInfo = gpuInfo || { hasGPU: Boolean(hasNvidiaGpu) };
+    const guidance = buildAiAddonGpuGuidance({
+      featureType: 'summary',
+      feature: summary,
+      platform: normalizedPlatform,
+      arch,
+      isStoreBuild,
+      gpuInfo: effectiveGpuInfo,
+      cudaInfo,
+      systemCuda,
+    });
+    if (!guidance) {
+      return Boolean(hasNvidiaGpu);
+    }
+    return !guidance.missingComponent;
+  }
+
+  function hasSummaryBrokenInstall({ summary = null, summaryLibrary = null } = {}) {
+    if (summaryLibrary && Array.isArray(summaryLibrary.models)) {
+      const hasBrokenLibraryModel = summaryLibrary.models.some((model) => {
+        if (!model) {
+          return false;
+        }
+        const installed = Boolean(
+          model.installed
+          || (model.cache && (model.cache.installed || model.cache.partial))
+          || (model.runtimeCache && (model.runtimeCache.installed || model.runtimeCache.partial)),
+        );
+        if (!installed) {
+          return false;
+        }
+        return model.status === 'error'
+          || Boolean(model.error)
+          || Boolean(model.repairAvailable)
+          || Boolean(model.runtimeOutdated);
+      });
+      if (hasBrokenLibraryModel) {
+        return true;
+      }
+    }
+    return Boolean(summary && summary.status === 'error' && hasSummaryLocalState(summary));
+  }
+
+  function shouldShowSummarySetupPrompt(summaryOrOptions, maybeOptions = null) {
+    const isOptionsObj = summaryOrOptions
+      && typeof summaryOrOptions === 'object'
+      && Object.prototype.hasOwnProperty.call(summaryOrOptions, 'summary');
+    const summary = isOptionsObj ? summaryOrOptions.summary : summaryOrOptions;
+    const options = isOptionsObj ? summaryOrOptions : (maybeOptions || {});
+    const {
+      platform = '',
+      arch = '',
+      isStoreBuild = false,
+      hasNvidiaGpu = false,
+      gpuInfo = null,
+      cudaInfo = null,
+      systemCuda = null,
+      dismissed = false,
+      summaryLibrary = null,
+    } = options;
+
     if (!summary || summary.status === 'ready' || summary.setupComplete) {
       return false;
     }
     if (!summary.availability || summary.availability.supported !== true) {
       return false;
     }
-    return summary.status === 'notConfigured' || summary.status === 'error';
+    if (summary.status !== 'notConfigured' && summary.status !== 'error') {
+      return false;
+    }
+    if (!isSummaryHardwareEligible({
+      summary,
+      platform,
+      arch,
+      isStoreBuild,
+      hasNvidiaGpu,
+      gpuInfo,
+      cudaInfo,
+      systemCuda,
+    })) {
+      return false;
+    }
+    if (dismissed && !hasSummaryBrokenInstall({ summary, summaryLibrary })) {
+      return false;
+    }
+    return true;
+  }
+
+  function shouldShowChatOnboardingPrompt({
+    eligible = false,
+    resettingRemovedOverride = false,
+    summary = null,
+    summaryLibrary = null,
+    platform = '',
+    arch = '',
+    isStoreBuild = false,
+    hasNvidiaGpu = false,
+    gpuInfo = null,
+    cudaInfo = null,
+    systemCuda = null,
+    dismissed = false,
+  } = {}) {
+    if (eligible || resettingRemovedOverride) {
+      return false;
+    }
+    const hardwareEligible = isSummaryHardwareEligible({
+      summary,
+      platform,
+      arch,
+      isStoreBuild,
+      hasNvidiaGpu,
+      gpuInfo,
+      cudaInfo,
+      systemCuda,
+    });
+    if (!hardwareEligible) {
+      return false;
+    }
+    if (dismissed && !hasSummaryBrokenInstall({ summary, summaryLibrary })) {
+      return false;
+    }
+    return true;
+  }
+
+  function getEmptySummaryPlaceholderMessage({
+    hasUsableModel = false,
+    hardwareSupported = true,
+    dismissed = false,
+  } = {}) {
+    if (hasUsableModel) {
+      return 'No summary yet. Click Generate summary to create one.';
+    }
+    if (!hardwareSupported) {
+      return 'No summary yet. Local summaries require a supported NVIDIA GPU or Apple Silicon.';
+    }
+    if (dismissed) {
+      return 'No summary yet.';
+    }
+    return 'No summary yet. Click Generate summary once Summaries & Chat is set up in Settings.';
   }
 
   function buildHomeAiAddonPrompt({
     aiStatus,
     platform,
+    arch = '',
     cudaInstalled = false,
     hasNvidiaGpu = false,
+    gpuInfo = null,
+    cudaInfo = null,
+    systemCuda = null,
     progressActive = false,
     isStoreBuild = false,
+    summarySetupPromptDismissed = false,
   } = {}) {
     void cudaInstalled;
     const diarization = aiStatus && aiStatus.features && aiStatus.features.diarization;
     const summary = aiStatus && aiStatus.features && aiStatus.features.summary;
+    const summaryLibrary = aiStatus && aiStatus.summaryLibrary ? aiStatus.summaryLibrary : null;
 
     if (shouldShowHomeSpeakerPrompt({ diarization, platform, hasNvidiaGpu, progressActive })) {
       const missingCliMessage = diarization
@@ -569,11 +771,27 @@
       };
     }
 
-    if (shouldShowSummarySetupPrompt(summary)) {
+    if (shouldShowSummarySetupPrompt({
+      summary,
+      summaryLibrary,
+      platform,
+      arch,
+      isStoreBuild,
+      hasNvidiaGpu,
+      gpuInfo,
+      cudaInfo,
+      systemCuda,
+      dismissed: summarySetupPromptDismissed,
+    })) {
+      const isBrokenInstall = hasSummaryBrokenInstall({ summary, summaryLibrary });
       return {
         feature: 'summary',
-        title: 'Summarize recordings & use Chat',
-        message: 'Set up the local summary model to generate summaries on demand and ask questions in Chat.',
+        title: isBrokenInstall ? 'Repair Summaries & Chat' : 'Summarize recordings & use Chat',
+        message: isBrokenInstall
+          ? getSummarySetupMessage(summary, { platform, isStoreBuild })
+          : 'Set up the local summary model to generate summaries on demand and ask questions in Chat.',
+        dismissible: !isBrokenInstall,
+        isError: isBrokenInstall,
       };
     }
 
@@ -706,6 +924,7 @@
   }
 
   return {
+    SUMMARY_SETUP_PROMPTS_DISMISSED_STORAGE_KEY,
     buildAiAddonControlState,
     buildAiAddonGpuGuidance,
     buildHomeAiAddonPrompt,
@@ -713,20 +932,27 @@
     canRunAiAddonControlAction,
     cleanMarkdownText,
     hasDiarizationLocalState,
+    hasSummaryBrokenInstall,
+    hasSummaryLocalState,
     getDiarizationDownloadSizeLabel,
     getDiarizationHardwareRequirement,
     getDiarizationSetupMessage,
+    getEmptySummaryPlaceholderMessage,
     getSummaryActionControlState,
     getSummaryGenerationButtonView,
     getSummarySetupMessage,
     getUnsupportedAiAddonFootprintRows,
+    isSummaryHardwareEligible,
     isUnownedDocumentFocus,
     normalizeHistoryDetailTab,
     parseTranscriptMarkdownSegments,
+    readSummarySetupPromptsDismissed,
     shouldRestoreInlineEditorFocus,
+    shouldShowChatOnboardingPrompt,
     shouldSkipMeetingReselect,
     shouldShowHomeSpeakerPrompt,
     shouldShowSpeakerSetupPrompt,
     shouldShowSummarySetupPrompt,
+    writeSummarySetupPromptsDismissed,
   };
 }));

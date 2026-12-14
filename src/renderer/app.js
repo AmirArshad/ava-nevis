@@ -67,14 +67,20 @@ const {
   buildRecordingSpeakerSetupGuidance,
   canRunAiAddonControlAction,
   getDiarizationSetupMessage,
+  getEmptySummaryPlaceholderMessage,
   getSummaryActionControlState,
   getSummaryGenerationButtonView,
   getSummarySetupMessage,
   getUnsupportedAiAddonFootprintRows,
+  hasSummaryBrokenInstall,
+  isSummaryHardwareEligible,
   normalizeHistoryDetailTab,
   parseTranscriptMarkdownSegments,
+  readSummarySetupPromptsDismissed,
   shouldRestoreInlineEditorFocus,
+  shouldShowChatOnboardingPrompt,
   shouldSkipMeetingReselect,
+  writeSummarySetupPromptsDismissed,
 } = window.historyDetailHelpers;
 const {
   isCanonicalSpeakerKey,
@@ -2799,21 +2805,138 @@ function getRendererPlatform() {
   return homePromptContext.platform || inferRendererHostFamily(navigator.platform);
 }
 
+let summarySetupPromptsDismissedSession = false;
+
+function getRendererLocalStorage() {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+function isSummarySetupPromptsDismissed() {
+  if (summarySetupPromptsDismissedSession) {
+    return true;
+  }
+  const storage = getRendererLocalStorage();
+  if (typeof readSummarySetupPromptsDismissed === 'function') {
+    return readSummarySetupPromptsDismissed(storage);
+  }
+  try {
+    return Boolean(storage && storage.getItem('avanevis-summary-setup-prompts-dismissed') === '1');
+  } catch (_error) {
+    return false;
+  }
+}
+
+function getSummaryHardwareContext(aiStatus = typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null) {
+  const summary = aiStatus && aiStatus.features ? aiStatus.features.summary : null;
+  const library = aiStatus && aiStatus.summaryLibrary ? aiStatus.summaryLibrary : null;
+  const hasPromptCtx = typeof homePromptContext !== 'undefined' && homePromptContext;
+  return {
+    summary,
+    summaryLibrary: library,
+    platform: typeof getRendererPlatform === 'function' ? getRendererPlatform() : '',
+    arch: hasPromptCtx && homePromptContext.arch ? homePromptContext.arch : '',
+    isStoreBuild: Boolean(typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild),
+    hasNvidiaGpu: Boolean(hasPromptCtx && homePromptContext.hasNvidiaGpu),
+    gpuInfo: typeof lastGpuCheckInfo !== 'undefined' ? lastGpuCheckInfo : null,
+    cudaInfo: typeof lastCudaCheckInfo !== 'undefined' ? lastCudaCheckInfo : null,
+    systemCuda: typeof lastStoreSystemCudaStatus !== 'undefined' ? lastStoreSystemCudaStatus : null,
+  };
+}
+
+function resolveEmptySummaryPlaceholderText(aiStatus = typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null) {
+  const hasUsableModel = Boolean(
+    (typeof usableSummaryModels === 'function' && usableSummaryModels().length > 0)
+    || (aiStatus?.features?.summary?.status === 'ready' && aiStatus?.features?.summary?.setupComplete),
+  );
+  const hardwareSupported = typeof isSummaryHardwareEligible === 'function'
+    ? isSummaryHardwareEligible(getSummaryHardwareContext(aiStatus))
+    : true;
+  return typeof getEmptySummaryPlaceholderMessage === 'function'
+    ? getEmptySummaryPlaceholderMessage({
+      hasUsableModel,
+      hardwareSupported,
+      dismissed: isSummarySetupPromptsDismissed(),
+    })
+    : 'No summary yet. Click Generate summary once Summaries & Chat is set up in Settings.';
+}
+
+function refreshCurrentMeetingEmptySummaryPlaceholder() {
+  const summaryEl = document.getElementById('meeting-summary');
+  if (!summaryEl || !summaryEl.classList?.contains('is-empty') || summaryEl.dataset?.markdown) {
+    return;
+  }
+  const activeMeetingId = typeof currentMeetingId !== 'undefined' ? currentMeetingId : null;
+  if (!activeMeetingId) {
+    return;
+  }
+  if (
+    typeof summaryGenerationMeetingId !== 'undefined'
+    && summaryGenerationMeetingId
+    && String(summaryGenerationMeetingId) === String(activeMeetingId)
+  ) {
+    return;
+  }
+  if (typeof summaryEl.querySelector === 'function' && summaryEl.querySelector('.placeholder.error')) {
+    return;
+  }
+  if (typeof showSummaryMessage === 'function') {
+    showSummaryMessage(resolveEmptySummaryPlaceholderText());
+  }
+}
+
+function dismissSummarySetupPrompts() {
+  summarySetupPromptsDismissedSession = true;
+  const storage = getRendererLocalStorage();
+  if (typeof writeSummarySetupPromptsDismissed === 'function') {
+    writeSummarySetupPromptsDismissed(true, storage);
+  } else {
+    try {
+      if (storage && typeof storage.setItem === 'function') {
+        storage.setItem('avanevis-summary-setup-prompts-dismissed', '1');
+      }
+    } catch (_error) {
+      // Ignore storage errors in restricted contexts; in-memory fallback remains active.
+    }
+  }
+  if (typeof updateHomeAiAddonCTA === 'function') {
+    updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
+  }
+  if (typeof renderChatOnboardingAndComposer === 'function') {
+    renderChatOnboardingAndComposer();
+  }
+  refreshCurrentMeetingEmptySummaryPlaceholder();
+}
+
 function updateHomeAiAddonCTA(aiStatus) {
+  const ctaRow = document.getElementById('ai-addon-cta-row');
   const cta = document.getElementById('ai-addon-cta');
+  const ctaDismiss = document.getElementById('ai-addon-cta-dismiss');
   const speakerPrompt = document.getElementById('diarization-setup-prompt');
   const isStoreBuild = Boolean(typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild);
   const prompt = buildHomeAiAddonPrompt({
     aiStatus,
     platform: getRendererPlatform(),
+    arch: typeof homePromptContext !== 'undefined' && homePromptContext && homePromptContext.arch ? homePromptContext.arch : '',
     cudaInstalled: homePromptContext.cudaInstalled,
     hasNvidiaGpu: homePromptContext.hasNvidiaGpu,
+    gpuInfo: typeof lastGpuCheckInfo !== 'undefined' ? lastGpuCheckInfo : null,
+    cudaInfo: typeof lastCudaCheckInfo !== 'undefined' ? lastCudaCheckInfo : null,
+    systemCuda: typeof lastStoreSystemCudaStatus !== 'undefined' ? lastStoreSystemCudaStatus : null,
     progressActive: Boolean(aiAddonDownloadState.diarization.active),
     isStoreBuild,
+    summarySetupPromptDismissed: typeof isSummarySetupPromptsDismissed === 'function' ? isSummarySetupPromptsDismissed() : false,
   });
 
   if (!prompt) {
+    if (ctaRow) {
+      ctaRow.style.display = 'none';
+    }
     if (cta) {
+      cta.classList?.remove('is-error');
       cta.disabled = true;
       cta.style.display = 'none';
     }
@@ -2825,7 +2948,11 @@ function updateHomeAiAddonCTA(aiStatus) {
   }
 
   if (prompt.feature === 'diarization' && speakerPrompt) {
+    if (ctaRow) {
+      ctaRow.style.display = 'none';
+    }
     if (cta) {
+      cta.classList?.remove('is-error');
       cta.disabled = true;
       cta.style.display = 'none';
     }
@@ -2878,15 +3005,33 @@ function updateHomeAiAddonCTA(aiStatus) {
   const sub = document.getElementById('ai-addon-cta-sub');
   if (title) title.textContent = prompt.title;
   if (sub) sub.textContent = prompt.message;
+  cta.title = prompt.title;
+  if (typeof cta.setAttribute === 'function') {
+    cta.setAttribute('aria-label', prompt.title);
+  }
   cta.dataset.feature = prompt.feature;
+  cta.classList?.toggle('is-error', Boolean(prompt.isError));
   cta.disabled = false;
   cta.style.display = 'flex';
+  if (ctaDismiss) {
+    ctaDismiss.hidden = prompt.dismissible === false;
+  }
+  if (ctaRow) {
+    ctaRow.style.display = 'flex';
+  }
 }
 
 function setupHomeAiAddonCTA() {
   const cta = document.getElementById('ai-addon-cta');
   if (cta) {
     cta.addEventListener('click', openSettingsAtAiAddons);
+  }
+  const ctaDismiss = document.getElementById('ai-addon-cta-dismiss');
+  if (ctaDismiss) {
+    ctaDismiss.addEventListener('click', (event) => {
+      event.stopPropagation();
+      dismissSummarySetupPrompts();
+    });
   }
   setupAiAddonSettingsListeners();
 }
@@ -3882,7 +4027,7 @@ async function refreshMeetingDetails(targetId) {
     if (fullMeeting.summary) {
       renderSummaryMarkdown(fullMeeting.summary, { stale: fullMeeting.summaryStale });
     } else {
-      showSummaryMessage('No summary yet. Click Generate summary once Summaries & Chat is set up in Settings.');
+      showSummaryMessage(resolveEmptySummaryPlaceholderText(aiAddonStatusSnapshot));
     }
     updateSummaryTagMismatchBanner(fullMeeting);
   } catch (error) {
@@ -9125,8 +9270,21 @@ function renderChatModelChoice() {
   }
   const defaultUsable = usable.some((model) => model.modelId === library.defaultModelId);
   const hasUnavailableSaved = Boolean(saved && !usable.some((model) => model.modelId === saved));
-  manage.hidden = false;
-  manage.textContent = usable.length ? 'Manage models' : (library.models?.some((m) => m.installed) ? 'Manage models' : 'Set up a model');
+  const hasInstalledModel = Boolean(library.models?.some((m) => m.installed));
+  const summaryFeature = aiAddonStatusSnapshot?.features?.summary || null;
+  const hardwareContextKnown = Boolean(
+    (typeof homePromptContext !== 'undefined' && homePromptContext && homePromptContext.platform)
+    || (typeof lastGpuCheckInfo !== 'undefined' && lastGpuCheckInfo)
+    || (typeof lastStoreSystemCudaStatus !== 'undefined' && lastStoreSystemCudaStatus)
+    || (summaryFeature && summaryFeature.availability),
+  );
+  const hardwareSupported = !hardwareContextKnown || typeof isSummaryHardwareEligible !== 'function'
+    ? true
+    : isSummaryHardwareEligible(getSummaryHardwareContext(aiAddonStatusSnapshot));
+  const dismissed = typeof isSummarySetupPromptsDismissed === 'function' && isSummarySetupPromptsDismissed();
+  const hideUninstalledSetupAction = usable.length === 0 && !hasInstalledModel && (!hardwareSupported || dismissed);
+  manage.hidden = hideUninstalledSetupAction;
+  manage.textContent = usable.length ? 'Manage models' : (hasInstalledModel ? 'Manage models' : 'Set up a model');
   manage.onclick = openSettingsAtAiAddons;
 
   if (usable.length === 0 && !hasUnavailableSaved) {
@@ -10295,6 +10453,40 @@ async function initSettingsTabOnce() {
       }
     });
   }
+  bindAboutSupportEmailCopy();
+}
+
+function bindAboutSupportEmailCopy() {
+  const copySupportEmailBtn = document.getElementById('copy-support-email-btn');
+  if (!copySupportEmailBtn || copySupportEmailBtn.dataset.bound === 'true') {
+    return;
+  }
+  copySupportEmailBtn.dataset.bound = 'true';
+  let supportEmailCopyTimer = null;
+  const setTransientLabel = (label) => {
+    copySupportEmailBtn.textContent = label;
+    if (supportEmailCopyTimer) {
+      clearTimeout(supportEmailCopyTimer);
+    }
+    supportEmailCopyTimer = setTimeout(() => {
+      copySupportEmailBtn.textContent = 'Copy';
+      supportEmailCopyTimer = null;
+    }, 1600);
+  };
+  copySupportEmailBtn.addEventListener('click', async () => {
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+        addLog('Could not copy support email: clipboard API unavailable');
+        setTransientLabel('Copy failed');
+        return;
+      }
+      await navigator.clipboard.writeText('support@avanevis.com');
+      setTransientLabel('Copied');
+    } catch (error) {
+      addLog(`Could not copy support email: ${error.message}`);
+      setTransientLabel('Copy failed');
+    }
+  });
 }
 
 let cachedDistributionMode = null;
@@ -10499,6 +10691,12 @@ async function recheckStoreSystemCuda() {
     }
     if (typeof refreshAiAddonSettings === 'function') {
       await refreshAiAddonSettings().catch(() => {});
+    }
+    if (typeof renderChatOnboardingAndComposer === 'function') {
+      renderChatOnboardingAndComposer();
+    }
+    if (typeof refreshCurrentMeetingEmptySummaryPlaceholder === 'function') {
+      refreshCurrentMeetingEmptySummaryPlaceholder();
     }
   } catch (error) {
     console.error('Failed to re-check system CUDA:', error);
@@ -10868,6 +11066,12 @@ async function checkGPUStatus() {
       renderActivityList();
     }
     updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+    if (typeof renderChatOnboardingAndComposer === 'function') {
+      renderChatOnboardingAndComposer();
+    }
+    if (typeof refreshCurrentMeetingEmptySummaryPlaceholder === 'function') {
+      refreshCurrentMeetingEmptySummaryPlaceholder();
+    }
     if (aiAddonStatusSnapshot && typeof updateAiAddonSettings === 'function') {
       updateAiAddonSettings(aiAddonStatusSnapshot);
     }
@@ -13144,7 +13348,29 @@ function renderChatOnboardingAndComposer() {
   const currentScope = getCurrentChatScope();
   const isGeneralMode = currentScope.type === 'none';
   if (onboarding) {
-    onboarding.hidden = eligible || resettingRemovedOverride;
+    const hardwareContext = typeof getSummaryHardwareContext === 'function'
+      ? getSummaryHardwareContext(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null)
+      : { summary: null, summaryLibrary: library };
+    const dismissed = typeof isSummarySetupPromptsDismissed === 'function' && isSummarySetupPromptsDismissed();
+    const showOnboarding = typeof shouldShowChatOnboardingPrompt === 'function'
+      ? shouldShowChatOnboardingPrompt({
+        eligible,
+        resettingRemovedOverride,
+        ...hardwareContext,
+        summaryLibrary: library || hardwareContext.summaryLibrary,
+        dismissed,
+      })
+      : (!eligible && !resettingRemovedOverride);
+    onboarding.hidden = !showOnboarding;
+    const dismissBtn = document.getElementById('chat-onboarding-dismiss-btn');
+    if (dismissBtn) {
+      const isBrokenInstall = typeof hasSummaryBrokenInstall === 'function'
+        && hasSummaryBrokenInstall({
+          summary: hardwareContext.summary,
+          summaryLibrary: library || hardwareContext.summaryLibrary,
+        });
+      dismissBtn.hidden = Boolean(isBrokenInstall);
+    }
   }
   const hasRecordings = typeof meetings !== 'undefined' && Array.isArray(meetings) && meetings.length > 0;
   for (const starter of document.getElementById('chat-starter-prompts')?.children || []) {
@@ -14513,6 +14739,10 @@ function setupChatWorkspace() {
 
   document.getElementById('chat-open-ai-settings-btn')?.addEventListener('click', () => {
     openSettingsAtAiAddons();
+  });
+
+  document.getElementById('chat-onboarding-dismiss-btn')?.addEventListener('click', () => {
+    dismissSummarySetupPrompts();
   });
 
   document.getElementById('ask-meeting-in-chat-btn')?.addEventListener('click', () => {

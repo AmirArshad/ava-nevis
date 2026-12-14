@@ -4,10 +4,10 @@
 
 Complete all four items before building release candidates or merging `release/0.5.0` into `master`. See the [release plan](docs/superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md#required-pre-build-polish).
 
-- [ ] Make Summaries & Chat setup prompts dismissible or show them only on compatible NVIDIA or Metal hardware. Users without a supported GPU should never be stuck with an unusable prompt.
-- [ ] Vertically center the top settings controls. Remove the empty space reserved below them for the inactive Test mic visualizer.
-- [ ] Measure the footer’s horizontal centering and correct any offset in both Direct and Store builds.
-- [ ] Design a new AvaNevis logo and update the app, installer and Store assets.
+- [x] Make Summaries & Chat setup prompts dismissible or show them only on compatible NVIDIA or Metal hardware. Users without a supported GPU should never be stuck with an unusable prompt.
+- [x] Vertically center the top settings controls. Remove the empty space reserved below them for the inactive Test mic visualizer.
+- [x] Measure the footer’s horizontal centering and correct any offset in both Direct and Store builds.
+- [x] Design a new AvaNevis logo and update the app, installer and Store assets.
 
 **2026-12-14 Windows Sandbox** — Verified [Store CPU transcription](docs/development/V0_5_QUALIFICATION.md#store-cpu-sandbox-retest-2026-12-14) after the isolated interpreter fix and [Direct install, CPU transcription and toast cleanup](docs/development/V0_5_QUALIFICATION.md#direct-windows-sandbox-retest-2026-12-14). The [CPU benchmark](docs/development/V0_5_PERFORMANCE_BASELINE.md#17-windows-sandbox-cpu-only-baseline-2026-12-14) passed all six trials. Final-package checks, Store GPU, WACK and Partner Center remain open.
 

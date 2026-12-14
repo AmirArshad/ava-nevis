@@ -149,6 +149,12 @@ test('isTrustedExternalUrl only allows explicit external destinations', () => {
   assert.equal(isTrustedExternalUrl('https://github.com/sponsors/other-user'), false);
   assert.equal(isTrustedExternalUrl('https://github.com/sponsors/amirarshad'), false);
   assert.equal(isTrustedExternalUrl('http://github.com/sponsors/AmirArshad'), false);
+  assert.equal(isTrustedExternalUrl('mailto:support@avanevis.com'), true);
+  assert.equal(isTrustedExternalUrl('mailto:support@avanevis.com?subject=Help'), false);
+  assert.equal(isTrustedExternalUrl('mailto:support@avanevis.com#top'), false);
+  assert.equal(isTrustedExternalUrl('mailto:Support@avanevis.com'), false);
+  assert.equal(isTrustedExternalUrl('mailto:other@avanevis.com'), false);
+  assert.equal(isTrustedExternalUrl('mailto:support@avanevis.com,evil@example.com'), false);
   assert.equal(isTrustedExternalUrl('https://huggingface.co/pyannote/speaker-diarization-community-1'), false);
   assert.equal(isTrustedExternalUrl('https://huggingface.co/settings/tokens'), false);
   assert.equal(isTrustedExternalUrl('https://github.com/avencera/speakrs'), true);

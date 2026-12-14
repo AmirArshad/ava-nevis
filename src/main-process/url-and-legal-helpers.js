@@ -7,6 +7,7 @@ const { pathToFileURL } = require('url');
 const TRUSTED_GITHUB_PATH_PREFIX = '/AmirArshad/ava-nevis';
 const TRUSTED_GITHUB_SPONSORS_URL = 'https://github.com/sponsors/AmirArshad';
 const TRUSTED_GITHUB_SPONSORS_PATH = '/sponsors/AmirArshad';
+const TRUSTED_SUPPORT_EMAIL_URL = 'mailto:support@avanevis.com';
 const TRUSTED_GITHUB_EXACT_PATHS = new Set([
   '/avencera/speakrs',
   '/ggml-org/llama.cpp',
@@ -101,6 +102,14 @@ function isTrustedExternalUrl(url) {
 
     if (parsedUrl.protocol === 'x-apple.systempreferences:') {
       return true;
+    }
+
+    if (parsedUrl.protocol === 'mailto:') {
+      const rawTrimmed = String(url || '').trim();
+      return rawTrimmed === TRUSTED_SUPPORT_EMAIL_URL
+        && parsedUrl.href === TRUSTED_SUPPORT_EMAIL_URL
+        && !parsedUrl.search
+        && !parsedUrl.hash;
     }
 
     if (parsedUrl.protocol !== 'https:') {
