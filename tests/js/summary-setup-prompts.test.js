@@ -24,9 +24,9 @@ const {
 
 const { getAiAddonPrerequisitePrompt } = aiAddonUiHelpers;
 
-const APP_SOURCE = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'app.js'), 'utf8');
-const HTML_SOURCE = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'), 'utf8');
-const CSS_SOURCE = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'styles.css'), 'utf8');
+const APP_SOURCE = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+const HTML_SOURCE = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
+const CSS_SOURCE = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'styles.css'), 'utf8').replace(/\r\n/g, '\n');
 
 function createMemoryStorage(initial = {}) {
   const map = new Map(Object.entries(initial));

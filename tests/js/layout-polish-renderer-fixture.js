@@ -55,10 +55,14 @@ async function runMeasurements(win) {
     await setViewport(width, 760, 1);
     topSettings[width] = {};
     for (const st of states) {
-      topSettings[width][st.name] = await win.webContents.executeJavaScript(`((snap) => {
+      await win.webContents.executeJavaScript(`((snap) => {
         if (typeof renderMicPreflightState === 'function') {
           renderMicPreflightState(snap);
         }
+        return true;
+      })(${JSON.stringify(st.snapshot)})`);
+      await settle(win);
+      topSettings[width][st.name] = await win.webContents.executeJavaScript(`(() => {
         const section = document.querySelector('.setup-section.compact');
         const mic = section.querySelector('.setup-item-mic');
         const desk = section.querySelector('.setup-item-desktop');
@@ -93,11 +97,12 @@ async function runMeasurements(win) {
           imbalance: +(bottomSpace - topSpace).toFixed(2),
           statusDisplay: stStyle.display,
           statusPosition: stStyle.position,
+          statusState: status.dataset.state || '',
           statusHeight: +stRect.height.toFixed(2),
           overlapsControls,
           clipped,
         };
-      })(${JSON.stringify(st.snapshot)})`);
+      })()`);
     }
   }
 

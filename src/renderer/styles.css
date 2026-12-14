@@ -677,6 +677,7 @@ header.legacy-header { display: none; }
 }
 
 #mic-preflight-status:not([hidden]):not([data-state="idle"]) {
+  position: static;
   grid-column: 1;
   grid-row: 2;
   display: grid;
@@ -684,6 +685,7 @@ header.legacy-header { display: none; }
   align-items: center;
   gap: 8px;
   align-self: start;
+  width: auto;
   min-width: 0;
   height: 18px;
   min-height: 18px;
@@ -692,6 +694,10 @@ header.legacy-header { display: none; }
   padding: 0;
   border: 0;
   border-radius: 0;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  pointer-events: auto;
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--font-sans);
