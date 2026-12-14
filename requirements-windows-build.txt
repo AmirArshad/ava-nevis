@@ -20,7 +20,7 @@ setuptools==84.2.1
 PyYAML==6.0.4
 flatbuffers==25.12.19
 packaging==26.4
-protobuf==7.36.2
+protobuf==7.37.0
 fsspec==2026.9.0
 hf-xet==1.8.0
 httpx==0.29.0
