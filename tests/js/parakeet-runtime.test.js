@@ -486,7 +486,24 @@ test('Astral Windows standalone Lib and DLLs stdlib layout isolates cleanly with
     fs.writeFileSync(storePth, 'import site\n');
     assert.throws(() => resolveParakeetPythonExecutable(storeOptions), { code: 'PARAKEET_RUNTIME_INVALID' });
     fs.writeFileSync(storePth, '../Lib\n../DLLs\n..\n../../backend\n../../runtimes/parakeet\n');
-    assert.equal(resolveParakeetPythonExecutable(storeOptions), storePython);
+    assert.equal(resolveParakeetPythonExecutable(storeOptions), fs.realpathSync(storePython));
+
+    const linkedResources = path.join(root, 'linked-resources');
+    fs.symlinkSync(
+      path.join(root, 'resources'),
+      linkedResources,
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+    const linkedStoreOptions = {
+      pythonExe: path.join(linkedResources, 'python', 'python.exe'),
+      backendPath: path.join(linkedResources, 'backend'),
+      runtimeDir: path.join(linkedResources, 'runtimes', 'parakeet'),
+      cacheRoot,
+    };
+    fs.writeFileSync(storePth, 'import site\n');
+    assert.throws(() => resolveParakeetPythonExecutable(linkedStoreOptions), { code: 'PARAKEET_RUNTIME_INVALID' });
+    fs.writeFileSync(storePth, '../Lib\n../DLLs\n..\n../../backend\n../../runtimes/parakeet\n');
+    assert.equal(resolveParakeetPythonExecutable(linkedStoreOptions), fs.realpathSync(storePython));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

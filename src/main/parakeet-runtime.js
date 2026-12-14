@@ -727,6 +727,31 @@ function linkOrCopy(source, destination, fsModule) {
   }
 }
 
+function isPackagedParakeetRuntimeDir(runtimeDir, exeDir, pythonExe, fsModule, pathModule) {
+  if (!runtimeDir) {
+    return false;
+  }
+  const resolvedRuntime = pathModule.resolve(runtimeDir);
+  const expectedCanonical = pathModule.resolve(exeDir, '..', 'runtimes', 'parakeet');
+  const expectedLogical = pathModule.resolve(
+    pathModule.dirname(pathModule.resolve(pythonExe)),
+    '..',
+    'runtimes',
+    'parakeet',
+  );
+  if (resolvedRuntime === expectedCanonical || resolvedRuntime === expectedLogical) {
+    return true;
+  }
+  if (typeof fsModule.realpathSync === 'function') {
+    try {
+      return fsModule.realpathSync(resolvedRuntime) === expectedCanonical;
+    } catch (_error) {
+      return false;
+    }
+  }
+  return false;
+}
+
 function resolveParakeetPythonExecutable({
   pythonExe,
   backendPath,
@@ -756,7 +781,7 @@ function resolveParakeetPythonExecutable({
   // Launching a user-cache copy loses access to packaged .pyd files.
   const packaged = pathModule.join(exeDir, 'parakeet', 'python.exe');
   if (pathModule.basename(realExe).toLowerCase() === 'python.exe'
-      && runtimeDir && pathModule.resolve(runtimeDir) === pathModule.resolve(exeDir, '..', 'runtimes', 'parakeet')
+      && isPackagedParakeetRuntimeDir(runtimeDir, exeDir, pythonExe, fsModule, pathModule)
       && fsModule.existsSync(packaged)) {
     if (!resolveEmbeddedPythonPth(packaged, fsModule, pathModule)) {
       throw fail('PARAKEET_RUNTIME_INVALID', 'Store Parakeet requires an isolated Python path.');
