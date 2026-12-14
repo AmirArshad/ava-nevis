@@ -635,6 +635,12 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
     stageStoreRuntimes({ stagingRoot: resourcesPath, llamaCppSourceDir: llamaSrc, parakeetSourceDir: parakeetSrc });
     await hook(context);
     assert.equal(inspectPackagedSpeakrsLayout({ platform: 'win32', resourcesPath }).ok, true);
+    const isolated = path.join(resourcesPath, 'python', 'parakeet');
+    for (const name of ['python.exe', 'python313.dll', 'python3.dll', 'msvcp140_1.dll', ...crt]) {
+      assert.deepEqual(fs.readFileSync(path.join(isolated, name)), fs.readFileSync(path.join(resourcesPath, 'python', name)));
+    }
+    assert.equal(fs.readFileSync(path.join(isolated, 'python313._pth'), 'utf8'),
+      '../Lib\n../DLLs\n..\n../../backend\n../../runtimes/parakeet\n');
     const runtime = path.join(resourcesPath, 'runtimes', 'llama-cpp');
     for (const dir of [runtime, path.join(runtime, 'extract')]) {
       if (dir !== runtime) {

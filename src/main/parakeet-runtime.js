@@ -752,6 +752,17 @@ function resolveParakeetPythonExecutable({
     );
   }
   const exeDir = pathModule.dirname(realExe);
+  // Store builds carry a second, no-site interpreter inside WindowsApps.
+  // Launching a user-cache copy loses access to packaged .pyd files.
+  const packaged = pathModule.join(exeDir, 'parakeet', 'python.exe');
+  if (pathModule.basename(realExe).toLowerCase() === 'python.exe'
+      && runtimeDir && pathModule.resolve(runtimeDir) === pathModule.resolve(exeDir, '..', 'runtimes', 'parakeet')
+      && fsModule.existsSync(packaged)) {
+    if (!resolveEmbeddedPythonPth(packaged, fsModule, pathModule)) {
+      throw fail('PARAKEET_RUNTIME_INVALID', 'Store Parakeet requires an isolated Python path.');
+    }
+    return packaged;
+  }
   let siblingNames = [];
   try {
     siblingNames = fsModule.readdirSync(exeDir);

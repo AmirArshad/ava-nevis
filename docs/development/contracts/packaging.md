@@ -6,6 +6,8 @@ Packaged Python must set `AVANEVIS_PACKAGED=1`, ignore ambient Python paths, set
 
 Windows x64 ships the app-local Visual C++ runtime. On every prepare, add the two release MSVCP DLLs from the checksum-pinned VC143 archive beside Python’s VCRUNTIME pair. Copy VCRUNTIME140 beside Speakrs and the three required DLLs beside Store llama.cpp in its resolved flat or `extract/` directory. Verify both unpacked and archived Store copies against Python. Never rely on developer-installed redistributables.
 
+Store MSIX stages a separate Python executable, interpreter DLLs, CRT and no-site `python313._pth` under `resources/python/parakeet`. Keep this launcher inside WindowsApps so it can load the packaged standard-library extensions. Direct builds retain their isolated cache launcher.
+
 ### Platform traps
 
 - **Windows save dialogs:** file basenames are sanitized against `WINDOWS_RESERVED_FILE_BASENAME` by `buildSafeSaveDialogDefaultPath` (`src/main/file-export-ipc.js`). A meeting titled `CON`, `PRN`, `AUX`, `NUL`, `COM1`… is unwritable on Windows even with an extension. Do not bypass that helper when adding an export path.

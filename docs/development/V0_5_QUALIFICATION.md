@@ -1056,6 +1056,14 @@ Store detection returned `parakeetGpu.ready=false` / `MISSING_CUDNN_9`. Install 
 
 **Regression checks.** The initial suite exposed a 30 ms race in a History Chat cancellation test. Waiting for the second runner callback fixed it. The final `npm run test:all` passed (JavaScript 1,764 passed / 14 skipped, Python 1,002 passed / 6 skipped, both syntax checks passed). Setup validation and 10 setup unit tests passed.
 
+## Store CPU Sandbox retest (2026-12-14)
+
+Windows 11 Enterprise x64 build 26100, 8 GiB Sandbox configuration, remote display only, no NVIDIA driver or CUDA path. Trust was confined to the disposable guest. The previous signed test MSIX launched via AppsFolder with virtualized roaming data, Store-managed updates, hidden Support and no GPU setup. Over 305 seconds of idle sampling, zero app-owned TCP/UDP endpoints were observed. The trace did not establish complete packet attribution. Declining model setup left it uninstalled. Accepting failed with `PARAKEET_RUNTIME_INVALID`. A copied interpreter could not load packaged `_ctypes` even in package context, while in-package Python passed the CPU probe.
+
+Rebuilt test identity `0.4.1.0` with an in-package isolated launcher (signed 693,868,098 bytes, SHA-256 `40CAB998F342D45021C24D6106EE4C188C2014690A5E6CE03238741986D10A20`). Both unpacked and signed archive checks passed. After reinstall in the same Sandbox, setup via renderer IPC reached Ready. Import and Parakeet CPU `int8` transcription completed for the 14.2245 s two-speaker fixture. Playback advanced 1.180721 s. After rebuilding the index, a transcript query matched the correct recording. ZIP64 export passed CRC validation (123,574 bytes, seven entries including audio and Markdown). Removal left zero registrations, Start entries or processes and no package profile.
+
+Repeat cold consent, idle traffic and automatic indexing on a fresh guest with the final package. This run used a local debugging session for interaction. It did not test Store GPU, WACK, production identity, interactive Direct cleanup or the three-trial CPU baseline.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows (remaining non-RTX-desktop host / store / signing gates):**

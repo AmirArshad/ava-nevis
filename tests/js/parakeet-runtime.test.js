@@ -475,6 +475,18 @@ test('Astral Windows standalone Lib and DLLs stdlib layout isolates cleanly with
     assert.ok(isolatedPth.includes(path.join(root, 'parakeet-runtime')));
     assert.equal(isolatedPth.includes('import site'), false);
     assert.equal(isolatedPth.includes('.'), false);
+    const storePython = path.join(winPython, 'parakeet', 'python.exe');
+    fs.mkdirSync(path.dirname(storePython));
+    fs.writeFileSync(storePython, '');
+    const storeOptions = {
+      pythonExe: exePath, backendPath: path.join(root, 'resources', 'backend'),
+      runtimeDir: path.join(root, 'resources', 'runtimes', 'parakeet'), cacheRoot,
+    };
+    const storePth = path.join(winPython, 'parakeet', 'python313._pth');
+    fs.writeFileSync(storePth, 'import site\n');
+    assert.throws(() => resolveParakeetPythonExecutable(storeOptions), { code: 'PARAKEET_RUNTIME_INVALID' });
+    fs.writeFileSync(storePth, '../Lib\n../DLLs\n..\n../../backend\n../../runtimes/parakeet\n');
+    assert.equal(resolveParakeetPythonExecutable(storeOptions), storePython);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
