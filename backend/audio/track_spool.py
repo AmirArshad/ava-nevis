@@ -29,7 +29,7 @@ DEFAULT_MAX_QUEUE_BYTES = 8 * 1024 * 1024
 DEFAULT_SEGMENT_BYTES = 64 * 1024 * 1024
 DEFAULT_SEGMENT_BUFFER_BYTES = 256 * 1024
 DEFAULT_STALL_TIMEOUT_S = 30.0
-DEFAULT_FLUSH_INTERVAL_S = 5.0
+DEFAULT_FLUSH_INTERVAL_S = 1.0
 SOFT_HIGH_WATER_RATIO = 0.75
 # Bound silence-fill allocations independently of segment size (64 MiB segments
 # must not imply 64 MiB zero buffers for long Windows desktop gaps).
@@ -558,7 +558,7 @@ class TrackSpool:
                     segments=segments_snapshot,
                     committed_frames=self._written_frames,
                 )
-            except CaptureManifestError as exc:
+            except (CaptureManifestError, OSError) as exc:
                 self._mark_failed(f"manifest commit failed: {exc}")
                 return
             self._committed_frames = self._written_frames

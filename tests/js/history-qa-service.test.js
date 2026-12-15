@@ -1892,3 +1892,146 @@ test('ensureServerRunning gates b13023 server optimization flags off for legacy 
   assert.equal(legacyArgs.includes('--cache-ram'), false);
   await legacyHarness.handlers.get('unload-history-qa-model')({});
 });
+
+test('M3: two-phase Chat preserves multi-byte UTF-8 ("café") split across Buffer boundaries on stdout and stderr', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-m3-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const extractDir = path.join(tmpDir, 'runtime', 'extract');
+  fs.mkdirSync(extractDir, { recursive: true });
+  fs.writeFileSync(path.join(extractDir, 'llama-cli'), 'cli');
+  fs.writeFileSync(path.join(extractDir, 'llama-server'), 'srv');
+  const modelPath = path.join(tmpDir, 'model.gguf');
+  fs.writeFileSync(modelPath, 'gguf');
+
+  const progressEvents = [];
+  const runtimeDir = path.join(tmpDir, 'runtime');
+  const runtimeArtifact = { id: 'llama-cpp-b13023-darwin-arm64-metal' };
+  const artifact = {
+    modelId: 'qwen3.5-9b-q4-k-m',
+    artifactId: 'qwen-art-1',
+    modelLabel: 'Qwen 9B',
+    inference: { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
+  };
+  const service = createHistoryQaService({
+    app: { getPath: () => tmpDir },
+    path,
+    fs,
+    platform: 'darwin',
+    arch: 'arm64',
+    idleTimeoutMs: 60000,
+    pythonConfig: { backendPath: tmpDir },
+    getBackendModuleArgs: (mod, extra = []) => ['-m', mod, ...extra],
+    enqueueAiComputeAction: (fn) => fn(),
+    enqueueGpuResourceActionForQa: (fn) => fn(),
+    getAiAddonRuntimeOptions: (opts) => opts || {},
+    checkAiAddonSetupStatus: async () => ({
+      features: {
+        summary: {
+          status: 'ready',
+          setupComplete: true,
+          modelId: 'qwen3.5-9b-q4-k-m',
+          artifactId: 'qwen-art-1',
+          cache: { valid: true, installed: true },
+          runtimeCache: { valid: true, runtimeDir, runtimeArtifact },
+          availability: { supported: true },
+        },
+      },
+    }),
+    getSummaryArtifactForPlatform: () => artifact,
+    getSummaryRuntimeArtifactForPlatform: () => runtimeArtifact,
+    getModelById: () => ({ id: 'qwen3.5-9b-q4-k-m', label: 'Qwen 9B' }),
+    getSummaryArtifactPath: () => modelPath,
+    getSummaryRuntimeDir: () => runtimeDir,
+    historySearchService: {
+      getGeneration: () => 1,
+      enqueueOperation: (fn) => fn(),
+      retainProcessUntilExit: () => {},
+      getIndexPath: () => path.join(tmpDir, 'idx.sqlite'),
+      ensureSynced: async () => {},
+    },
+    chatThreadStore: createChatThreadStore({ app: { getPath: () => tmpDir }, path, fs }),
+    allocateLoopbackPort: async () => 47899,
+    probeServerHealth: async () => true,
+    spawnServerProcess: () => createFakeProcess(),
+    terminateProcessBestEffort: async (proc) => proc?.kill?.(),
+    sendToRenderer: (channel, payload) => {
+      if (channel === 'history-qa-progress') {
+        progressEvents.push(payload);
+      }
+    },
+    spawnTrackedPython: (args) => {
+      const proc = createFakeProcess();
+      if (args.includes('history_qa.qa_runner') && args.includes('--two-phase')) {
+        let phase = 0;
+        const handleInput = (chunk) => {
+          if (!chunk) return;
+          phase += 1;
+          if (phase === 1) {
+            // Split "café" right between UTF-8 bytes 0xC3 and 0xA9!
+            const lineBuf = Buffer.from(`${JSON.stringify({
+              phase: 'retrieved',
+              evidenceCount: 1,
+              searchedMeetingCount: 1,
+              detectedDateFilter: '',
+              retrievalMode: 'direct_full',
+              evidence: [{ id: 'E1', meetingId: 'm1', text: 'Met at the café downtown.' }],
+            })}\n`, 'utf8');
+            const splitAt = lineBuf.indexOf(0xc3) + 1;
+            assert.ok(splitAt > 1);
+            setImmediate(() => {
+              proc.stdout.emit('data', lineBuf.subarray(0, splitAt));
+              proc.stdout.emit('data', lineBuf.subarray(splitAt));
+            });
+          } else {
+            const progressBuf = Buffer.from(`${JSON.stringify({
+              type: 'progress',
+              feature: 'history-qa',
+              phase: 'answering',
+              message: 'Generating…',
+              draftMarkdown: 'They met at the café.',
+            })}\n`, 'utf8');
+            const pSplit = progressBuf.indexOf(0xc3) + 1;
+            const answerBuf = Buffer.from(`${JSON.stringify({
+              status: 'answered',
+              answerMarkdown: 'They met at the café [E1].',
+              citations: [{ id: 'E1', meetingId: 'm1', title: 'Café Chat', startMs: 1000 }],
+            })}\n`, 'utf8');
+            const aSplit = answerBuf.indexOf(0xc3) + 1;
+            setImmediate(() => {
+              proc.stderr.emit('data', progressBuf.subarray(0, pSplit));
+              proc.stderr.emit('data', progressBuf.subarray(pSplit));
+              proc.stdout.emit('data', answerBuf.subarray(0, aSplit));
+              proc.stdout.emit('data', answerBuf.subarray(aSplit));
+              proc.emit('close', 0);
+            });
+          }
+        };
+        proc.stdin = {
+          on() {},
+          write: handleInput,
+          end: handleInput,
+        };
+      }
+      return proc;
+    },
+    collectPythonProcessOutput(proc) {
+      let stdout = '';
+      let stderr = '';
+      proc.stdout.on('data', (c) => { stdout += String(c); });
+      proc.stderr.on('data', (c) => { stderr += String(c); });
+      return { getStdout: () => stdout, getStderr: () => stderr, assertStdoutWithinLimit() {} };
+    },
+  });
+
+  const res = await service.askHistory({ question: 'Where did they meet?' });
+  assert.equal(res.status, 'answered');
+  assert.equal(res.assistantMessage.content, 'They met at the café [E1].');
+  assert.equal(res.assistantMessage.content.includes('\uFFFD'), false);
+  const streamed = progressEvents.find((ev) => typeof ev.draftMarkdown === 'string');
+  assert.ok(streamed, 'expected streamed draftMarkdown progress event');
+  assert.equal(streamed.draftMarkdown, 'They met at the café.');
+  assert.equal(streamed.draftMarkdown.includes('\uFFFD'), false);
+
+  await service.unloadModel('manual');
+});

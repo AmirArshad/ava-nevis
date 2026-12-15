@@ -107,6 +107,7 @@ function createSummaryService(deps) {
     spawnTrackedPython,
     spawnSummaryPython = spawnTrackedPython,
     ensureSummaryProcessExited = async () => {},
+    releaseSummaryModel = null,
     getSummaryDeviceMemory = async () => null,
     getBackendModuleArgs,
     enqueueAiComputeAction,
@@ -604,6 +605,13 @@ function createSummaryService(deps) {
           }
         }
         if (!borrowedServer) {
+          // CLI fallback or unavailable server host: strictly release any
+          // resident llama-server and confirm slot exit before spawning llama-cli (M1).
+          if (typeof releaseSummaryModel === 'function') {
+            await releaseSummaryModel('competing_compute');
+          } else if (serverHost && typeof serverHost.releaseForCompetingCompute === 'function') {
+            await serverHost.releaseForCompetingCompute('competing_compute');
+          }
           summaryEnv = {
             ...summaryEnv,
             AVANEVIS_LLAMA_SERVER_URL: '',

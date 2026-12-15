@@ -944,12 +944,7 @@ test('generate-summary shares resident loopback llama-server with Chat via summa
   assert.equal(runnerCall.env.LLAMA_API_KEY, spawnedServers[0].env.LLAMA_API_KEY);
   assert.ok(!runnerCall.args.some((a) => String(a).includes(spawnedServers[0].env.LLAMA_API_KEY)));
 
-  // Manual Free memory while summary actively borrows llama-server must NOT kill it mid-summary.
-  const busyUnload = await historyQaService.unloadModel('manual');
-  assert.equal(busyUnload.alreadyUnloaded, true);
-  assert.equal(spawnedServers[0].proc.killed, false);
-
-  // Complete summary generation; llama-server stays warm for subsequent Chat!
+  // Complete summary generation; llama-server stays warm for subsequent Chat & Summaries!
   releaseSummaryRunner();
   const sumRes = await summaryPromise;
   assert.equal(sumRes.meeting.ai.summary.status, 'completed');
@@ -960,9 +955,277 @@ test('generate-summary shares resident loopback llama-server with Chat via summa
   assert.equal(chatRes.status, 'answered');
   assert.equal(spawnedServers.length, 1);
 
-  // 3. Competing GPU work cleanly unloads the shared llama-server and frees the process slot.
-  await historyQaService.ensureUnloadedForCompetingWork('competing_compute');
-  assert.equal(historyQaService.isModelLoaded(), false);
+  // 3. M1: Chat -> Summary and Summary -> Summary both reuse the warm llama-server with ZERO reload!
+  let releaseSecondSummary = null;
+  const secondSummaryPromise = summaryHandlers['generate-summary']({ sender: {} }, confirmedOptions);
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(spawnedServers.length, 1, 'Chat -> Summary must reuse resident llama-server');
+  releaseSummaryRunner();
+  const sumRes2 = await secondSummaryPromise;
+  assert.equal(sumRes2.meeting.ai.summary.status, 'completed');
+  assert.equal(spawnedServers.length, 1);
+
+  // 4. M2: Manual Free memory while summary actively borrows llama-server reports busy/deferred
+  // (never falsely unloaded:true), keeps server alive mid-summary, and unloads immediately on release!
+  const qaHandlers = {};
+  historyQaService.registerIpc({ handle: (ch, fn) => { qaHandlers[ch] = fn; } });
+  const thirdSummaryPromise = summaryHandlers['generate-summary']({ sender: {} }, confirmedOptions);
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(spawnedServers.length, 1, 'Summary -> Summary must reuse resident llama-server');
+
+  const busyUnload = await qaHandlers['unload-history-qa-model']({ sender: {} });
+  assert.equal(busyUnload.unloaded, false);
+  assert.equal(busyUnload.deferred, true);
+  assert.equal(busyUnload.busy, true);
+  assert.equal(spawnedServers[0].proc.killed, false, 'must not kill llama-server mid-summary');
+
+  releaseSummaryRunner();
+  const sumRes3 = await thirdSummaryPromise;
+  assert.equal(sumRes3.meeting.ai.summary.status, 'completed');
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(historyQaService.isModelLoaded(), false, 'deferred manual unload must run as soon as summary releases');
   assert.equal(slot.hasOutstandingProcess(), false);
   assert.equal(spawnedServers[0].proc.killedSignal, 'SIGTERM');
+  void releaseSecondSummary;
+});
+
+test('M1: CLI fallback summary strictly releases resident llama-server before spawning llama-cli', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-m1-cli-fallback-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const { createSummaryProcessSlot } = require('../../src/main/summary-process-slot');
+  const { createHistoryQaService } = require('../../src/main/history-qa-service');
+  const { createChatThreadStore } = require('../../src/main/chat-thread-store');
+
+  const recordingsDir = path.join(tmpDir, 'recordings');
+  const runtimeDir = path.join(tmpDir, 'runtime');
+  const extractDir = path.join(runtimeDir, 'extract');
+  fs.mkdirSync(recordingsDir, { recursive: true });
+  fs.mkdirSync(extractDir, { recursive: true });
+  const cliPath = path.join(extractDir, 'llama-cli');
+  const serverPath = path.join(extractDir, 'llama-server');
+  fs.writeFileSync(cliPath, '#!/bin/sh\n', 'utf8');
+  fs.writeFileSync(serverPath, '#!/bin/sh\n', 'utf8');
+
+  const modelPath = path.join(tmpDir, 'model.gguf');
+  fs.writeFileSync(modelPath, 'gguf', 'utf8');
+  const transcriptPath = path.join(recordingsDir, 'meeting_cli.md');
+  const transcriptText = '## Transcript\n\n**[00:00 - 00:05]** Hello team.\n';
+  fs.writeFileSync(transcriptPath, transcriptText, 'utf8');
+  const nodeCrypto = require('node:crypto');
+  const sourceHash = `sha256:${nodeCrypto.createHash('sha256').update(transcriptText).digest('hex')}`;
+
+  const artifact = {
+    modelId: 'qwen3.5-9b-q4-k-m',
+    artifactId: 'qwen-art-1',
+    modelLabel: 'Qwen 9B',
+    inference: { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
+  };
+  const runtimeArtifact = { id: 'llama-cpp-b13023-darwin-arm64-metal' };
+  const slot = createSummaryProcessSlot({ platform: 'darwin', kill: () => { const e = new Error('ESRCH'); e.code = 'ESRCH'; throw e; } });
+
+  const events = [];
+  const spawnSummaryServer = () => slot.spawnModel(() => {
+    const proc = new EventEmitter();
+    proc.pid = 77001;
+    proc.avanevisProcessGroup = true;
+    proc.stdout = new EventEmitter();
+    proc.stderr = new EventEmitter();
+    proc.kill = (sig) => {
+      events.push(`server-kill:${sig || 'SIGTERM'}`);
+      setImmediate(() => proc.emit('close', 0));
+    };
+    events.push('server-spawn');
+    return proc;
+  });
+
+  const spawnSummaryPython = () => slot.spawnModel(() => {
+    events.push('cli-summary-spawn');
+    const proc = new EventEmitter();
+    proc.pid = 77002;
+    proc.avanevisProcessGroup = true;
+    proc.stdout = new EventEmitter();
+    proc.stderr = new EventEmitter();
+    proc.kill = () => setImmediate(() => proc.emit('close', 1));
+    setImmediate(() => {
+      proc.stdout.emit('data', Buffer.from(JSON.stringify({
+        summary: { summary: 'CLI summary' },
+        metadata: {
+          language: 'en',
+          languageSource: 'userConfirmed',
+          modelId: 'qwen3.5-9b-q4-k-m',
+          languagePolicyVersion: 'summary-language-v5',
+          sourceTranscriptHash: sourceHash,
+        },
+        jsonPath: path.join(recordingsDir, 'meeting_cli.summary.json'),
+        markdownPath: path.join(recordingsDir, 'meeting_cli.summary.md'),
+      })));
+      proc.emit('close', 0);
+    });
+    return proc;
+  });
+
+  const spawnTrackedPython = (args) => {
+    const proc = new EventEmitter();
+    proc.stdout = new EventEmitter();
+    proc.stderr = new EventEmitter();
+    const handleInput = (chunk) => {
+      if (!chunk) return;
+      if (String(chunk).includes('retrieve')) {
+        setImmediate(() => proc.stdout.emit('data', Buffer.from(JSON.stringify({
+          phase: 'retrieved',
+          evidenceCount: 1,
+          searchedMeetingCount: 1,
+          detectedDateFilter: '',
+          retrievalMode: 'direct_full',
+          evidence: [{ id: 'E1', meetingId: 'm_cli', text: 'Hello' }],
+        }) + '\n')));
+      } else {
+        setImmediate(() => {
+          proc.stdout.emit('data', Buffer.from(JSON.stringify({
+            status: 'answered',
+            answerMarkdown: 'Answered.',
+            citations: [],
+          }) + '\n'));
+          proc.emit('close', 0);
+        });
+      }
+    };
+    proc.stdin = {
+      on() {},
+      write: handleInput,
+      end: handleInput,
+    };
+    proc.kill = () => {};
+    if (args.includes('meeting_manager') && args.includes('get')) {
+      setImmediate(() => {
+        proc.stdout.emit('data', Buffer.from(JSON.stringify({ id: 'm_cli', transcriptPath, ai: {} })));
+        proc.emit('close', 0);
+      });
+    } else if (args.includes('meeting_manager') && args.includes('update-ai')) {
+      setImmediate(() => {
+        proc.stdout.emit('data', Buffer.from(JSON.stringify({ id: 'm_cli', ai: { summary: { status: 'completed' } } })));
+        proc.emit('close', 0);
+      });
+    }
+    return proc;
+  };
+
+  const statusFn = async () => ({
+    features: {
+      summary: {
+        status: 'ready',
+        setupComplete: true,
+        modelId: 'qwen3.5-9b-q4-k-m',
+        artifactId: 'qwen-art-1',
+        cache: { valid: true, installed: true },
+        runtimeCache: { valid: true, runtimeDir, runtimeArtifact },
+        availability: { supported: true },
+      },
+    },
+  });
+  const collectPythonProcessOutput = (proc) => {
+    let stdout = '';
+    let stderr = '';
+    proc.stdout.on('data', (c) => { stdout += String(c); });
+    proc.stderr.on('data', (c) => { stderr += String(c); });
+    return { getStdout: () => stdout, getStderr: () => stderr, assertStdoutWithinLimit() {} };
+  };
+
+  const historyQaService = createHistoryQaService({
+    app: { getPath: () => tmpDir },
+    path,
+    fs,
+    platform: 'darwin',
+    arch: 'arm64',
+    idleTimeoutMs: 60000,
+    pythonConfig: { backendPath: tmpDir },
+    spawnTrackedPython,
+    spawnSummaryPython,
+    spawnServerProcess: spawnSummaryServer,
+    ensureSummaryProcessExited: slot.ensureExited,
+    getOutstandingSummaryProcess: slot.getOutstandingProcess,
+    getBackendModuleArgs: (mod, extra = []) => ['-m', mod, ...extra],
+    collectPythonProcessOutput,
+    enqueueAiComputeAction: (action) => action(),
+    enqueueGpuResourceActionForQa: (action) => action(),
+    getAiAddonRuntimeOptions: (opts) => opts || {},
+    checkAiAddonSetupStatus: statusFn,
+    getSummaryArtifactForPlatform: () => artifact,
+    getSummaryRuntimeArtifactForPlatform: () => runtimeArtifact,
+    getModelById: () => ({ id: 'qwen3.5-9b-q4-k-m', label: 'Qwen 9B' }),
+    getSummaryArtifactPath: () => modelPath,
+    getSummaryRuntimeDir: () => runtimeDir,
+    historySearchService: {
+      getGeneration: () => 1,
+      enqueueOperation: (action) => action(),
+      retainProcessUntilExit: () => {},
+      getIndexPath: () => path.join(tmpDir, 'index.sqlite'),
+      ensureSynced: async () => {},
+    },
+    chatThreadStore: createChatThreadStore({ app: { getPath: () => tmpDir }, path, fs }),
+    allocateLoopbackPort: async () => 47892,
+    probeServerHealth: async () => true,
+    terminateProcessBestEffort: async (proc) => proc?.kill?.('SIGTERM'),
+  });
+
+  // Boot resident server via Chat first.
+  const chatRes = await historyQaService.askHistory({ question: 'Hello?' });
+  assert.equal(chatRes.status, 'answered');
+  assert.equal(historyQaService.isModelLoaded(), true);
+
+  // Now remove llama-server binary so Summary must take CLI fallback!
+  fs.unlinkSync(serverPath);
+
+  const summaryService = createSummaryService({
+    app: { getPath: () => tmpDir },
+    path,
+    fs,
+    platform: 'darwin',
+    arch: 'arm64',
+    pythonConfig: { backendPath: tmpDir },
+    spawnTrackedPython,
+    spawnSummaryPython,
+    ensureSummaryProcessExited: slot.ensureExited,
+    releaseSummaryModel: (reason) => historyQaService.ensureUnloadedForCompetingWork(reason),
+    getBackendModuleArgs: (mod, extra = []) => ['-m', mod, ...extra],
+    enqueueAiComputeAction: (action) => action(),
+    createAiAddonCancelError: (m) => Object.assign(new Error(m), { code: 'AI_ADDON_SETUP_CANCELLED' }),
+    getAiAddonRuntimeOptions: (opts) => opts || {},
+    buildSummaryArgs: () => ['-m', 'summaries.summary_runner'],
+    collectPythonProcessOutput,
+    sendToRenderer: () => {},
+    appendSpawnLogBuffer: (a, c) => a + String(c),
+    appendSpawnJsonStdout: (a, c) => a + String(c),
+    assertTrustedRendererSender: () => {},
+    assertSafeExistingTranscriptPath: (p) => p,
+    assertSafeExistingSegmentsPath: (p) => p,
+    terminateProcessBestEffort: async (proc) => proc?.kill?.('SIGTERM'),
+    summarizeSummaryValidationError: (m) => m || 'failed',
+    checkAiAddonSetupStatus: statusFn,
+    getSummaryArtifactForPlatform: () => artifact,
+    getSummaryArtifactPath: () => modelPath,
+    getSummaryRuntimeDir: () => runtimeDir,
+  });
+
+  const summaryHandlers = {};
+  summaryService.registerIpc({ handle: (ch, fn) => { summaryHandlers[ch] = fn; } });
+
+  // Pre-create temp sidecars expected by rename.
+  const origRename = fs.promises.rename.bind(fs.promises);
+  t.mock.method(fs.promises, 'rename', async (src, dst) => {
+    if (!fs.existsSync(src)) fs.writeFileSync(src, '{}', 'utf8');
+    return origRename(src, dst);
+  });
+
+  const res = await summaryHandlers['generate-summary']({ sender: {} }, {
+    meetingId: 'm_cli',
+    transcriptLanguage: 'en',
+    sourceTranscriptHash: sourceHash,
+    modelId: 'qwen3.5-9b-q4-k-m',
+    profile: 'balanced',
+  });
+  assert.equal(res.meeting.ai.summary.status, 'completed');
+  assert.deepEqual(events, ['server-spawn', 'server-kill:SIGTERM', 'cli-summary-spawn']);
+  assert.equal(historyQaService.isModelLoaded(), false);
 });

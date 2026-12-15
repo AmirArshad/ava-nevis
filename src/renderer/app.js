@@ -357,21 +357,104 @@ let meetingHistoryRequestEpoch = 0;
 let inFlightQueueHistoryRefreshPromise = null;
 const inFlightMeetingDetailRequests = new Map();
 const prefetchedMeetingDetails = new Map();
+const meetingDetailGenerationById = new Map();
+let globalMeetingDetailGeneration = 0;
+let prefetchExpiryTimer = null;
 const PREFETCHED_MEETING_TTL_MS = 3000;
+const PREFETCHED_MEETING_MAX_ENTRIES = 12;
+
+function getMeetingDetailGeneration(meetingId) {
+  const key = String(meetingId || '');
+  if (!key) return globalMeetingDetailGeneration;
+  return meetingDetailGenerationById.get(key) || globalMeetingDetailGeneration;
+}
+
+function bumpMeetingDetailGeneration(meetingId) {
+  if (meetingId == null) {
+    globalMeetingDetailGeneration += 1;
+    meetingDetailGenerationById.clear();
+    return globalMeetingDetailGeneration;
+  }
+  const key = String(meetingId);
+  const next = getMeetingDetailGeneration(key) + 1;
+  meetingDetailGenerationById.set(key, next);
+  return next;
+}
+
+function clearPrefetchExpiryTimer() {
+  if (prefetchExpiryTimer !== null) {
+    clearTimeout(prefetchExpiryTimer);
+    prefetchExpiryTimer = null;
+  }
+}
+
+function prunePrefetchedMeetingDetails(now = Date.now()) {
+  for (const [id, entry] of prefetchedMeetingDetails.entries()) {
+    if (!entry || (now - entry.fetchedAt) > PREFETCHED_MEETING_TTL_MS) {
+      prefetchedMeetingDetails.delete(id);
+    }
+  }
+  while (prefetchedMeetingDetails.size > PREFETCHED_MEETING_MAX_ENTRIES) {
+    const oldestKey = prefetchedMeetingDetails.keys().next().value;
+    if (oldestKey === undefined) break;
+    prefetchedMeetingDetails.delete(oldestKey);
+  }
+  if (prefetchedMeetingDetails.size === 0) {
+    clearPrefetchExpiryTimer();
+  }
+}
+
+function schedulePrefetchExpirySweep() {
+  if (prefetchExpiryTimer !== null || prefetchedMeetingDetails.size === 0) {
+    return;
+  }
+  prefetchExpiryTimer = setTimeout(() => {
+    prefetchExpiryTimer = null;
+    prunePrefetchedMeetingDetails();
+    if (prefetchedMeetingDetails.size > 0) {
+      schedulePrefetchExpirySweep();
+    }
+  }, PREFETCHED_MEETING_TTL_MS);
+  if (typeof prefetchExpiryTimer?.unref === 'function') {
+    prefetchExpiryTimer.unref();
+  }
+}
+
+function storePrefetchedMeeting(key, meeting, requestGen) {
+  if (!key || !meeting) return;
+  if (getMeetingDetailGeneration(key) !== requestGen) return;
+  const now = Date.now();
+  prunePrefetchedMeetingDetails(now);
+  if (prefetchedMeetingDetails.has(key)) {
+    prefetchedMeetingDetails.delete(key);
+  }
+  while (prefetchedMeetingDetails.size >= PREFETCHED_MEETING_MAX_ENTRIES) {
+    const oldestKey = prefetchedMeetingDetails.keys().next().value;
+    if (oldestKey === undefined) break;
+    prefetchedMeetingDetails.delete(oldestKey);
+  }
+  prefetchedMeetingDetails.set(key, { meeting, fetchedAt: now, gen: requestGen });
+  schedulePrefetchExpirySweep();
+}
 
 function clearInFlightQueueHistoryRefresh() {
   inFlightQueueHistoryRefreshPromise = null;
 }
 
 function invalidateMeetingDetailCache(meetingId) {
+  bumpMeetingDetailGeneration(meetingId);
   if (meetingId == null) {
     inFlightMeetingDetailRequests.clear();
     prefetchedMeetingDetails.clear();
+    clearPrefetchExpiryTimer();
     return;
   }
   const key = String(meetingId);
   inFlightMeetingDetailRequests.delete(key);
   prefetchedMeetingDetails.delete(key);
+  if (prefetchedMeetingDetails.size === 0) {
+    clearPrefetchExpiryTimer();
+  }
 }
 
 function getFreshPrefetchedMeeting(meetingId, { consume = false } = {}) {
@@ -379,12 +462,21 @@ function getFreshPrefetchedMeeting(meetingId, { consume = false } = {}) {
   if (!key) return null;
   const entry = prefetchedMeetingDetails.get(key);
   if (!entry) return null;
-  if (Date.now() - entry.fetchedAt > PREFETCHED_MEETING_TTL_MS) {
+  if (
+    (Date.now() - entry.fetchedAt) > PREFETCHED_MEETING_TTL_MS
+    || entry.gen !== getMeetingDetailGeneration(key)
+  ) {
     prefetchedMeetingDetails.delete(key);
+    if (prefetchedMeetingDetails.size === 0) {
+      clearPrefetchExpiryTimer();
+    }
     return null;
   }
   if (consume) {
     prefetchedMeetingDetails.delete(key);
+    if (prefetchedMeetingDetails.size === 0) {
+      clearPrefetchExpiryTimer();
+    }
   }
   return entry.meeting;
 }
@@ -398,27 +490,38 @@ function fetchMeetingDetailsCoalesced(meetingId, { consumePrefetch = false, stor
       return Promise.resolve(cached);
     }
   }
+  const requestGen = getMeetingDetailGeneration(key);
   const existing = inFlightMeetingDetailRequests.get(key);
-  if (existing) {
+  if (existing && existing.gen === requestGen) {
     return consumePrefetch
-      ? existing.then((meeting) => {
+      ? existing.promise.then((meeting) => {
         prefetchedMeetingDetails.delete(key);
         return meeting;
       })
-      : existing;
+      : existing.promise;
   }
+  const entry = { gen: requestGen, promise: null };
   const request = Promise.resolve(window.electronAPI.getMeeting(key)).then((meeting) => {
-    if (storePrefetch && meeting && inFlightMeetingDetailRequests.get(key) === request) {
-      prefetchedMeetingDetails.set(key, { meeting, fetchedAt: Date.now() });
+    if (
+      storePrefetch
+      && meeting
+      && inFlightMeetingDetailRequests.get(key) === entry
+      && getMeetingDetailGeneration(key) === requestGen
+    ) {
+      storePrefetchedMeeting(key, meeting, requestGen);
     }
     return meeting;
   });
-  inFlightMeetingDetailRequests.set(key, request);
-  request.finally(() => {
-    if (inFlightMeetingDetailRequests.get(key) === request) {
+  entry.promise = request;
+  inFlightMeetingDetailRequests.set(key, entry);
+  const cleanup = () => {
+    if (inFlightMeetingDetailRequests.get(key) === entry) {
       inFlightMeetingDetailRequests.delete(key);
     }
-  });
+  };
+  // Use .then(cleanup, cleanup) instead of .finally(cleanup) to avoid spawning
+  // an unhandled rejected derived promise on IPC failure (L1).
+  request.then(cleanup, cleanup);
   return request;
 }
 
@@ -428,15 +531,10 @@ function prefetchReadyMeetingDetails(meetingId) {
     return;
   }
   invalidateMeetingDetailCache(key);
-  void fetchMeetingDetailsCoalesced(key, { storePrefetch: true }).then((fullMeeting) => {
-    if (!fullMeeting || !fullMeeting.id) return;
-    const existingIdx = findMeetingIndexById(fullMeeting.id);
-    if (existingIdx >= 0) {
-      meetings[existingIdx] = { ...meetings[existingIdx], ...fullMeeting };
-    } else {
-      meetings = [fullMeeting, ...meetings];
-    }
-  }).catch((error) => {
+  // Keep prefetched details strictly separate from the authoritative `meetings`
+  // list so a stale prefetch continuation can never resurrect a deleted
+  // recording or overwrite a newer rename/tag/speaker edit (M4).
+  void fetchMeetingDetailsCoalesced(key, { storePrefetch: true }).catch((error) => {
     console.warn(`Prefetch for completed recording ${key} failed:`, error);
   });
 }
@@ -3423,10 +3521,10 @@ async function init() {
 
 
 // Load audio devices
-async function loadAudioDevices() {
+async function loadAudioDevices({ refresh = false } = {}) {
   try {
     addLog('Loading audio devices...');
-    const devices = await window.electronAPI.getAudioDevices();
+    const devices = await window.electronAPI.getAudioDevices(refresh ? { refresh: true } : undefined);
     const hostFamily = inferRendererHostFamily(navigator.platform);
 
     // Check if no input devices found (likely permission issue on macOS)
@@ -4363,7 +4461,7 @@ function setupEventListeners() {
     }
     refreshBtn.classList.add('spinning');
     setTimeout(() => refreshBtn.classList.remove('spinning'), 600);
-    loadAudioDevices();
+    loadAudioDevices({ refresh: true });
   });
   refreshHistory.addEventListener('click', () => {
     refreshHistory.classList.add('spinning');
@@ -8297,8 +8395,11 @@ async function unloadSummaryModelFromUi() {
   const result = await window.electronAPI.unloadHistoryQaModel();
   if (generation !== summaryDeviceCheckGeneration) return false;
   if (result?.modelState) chatState.modelState = result.modelState;
-  onSummaryModelUnloaded();
-  return true;
+  if (result?.unloaded !== false) {
+    onSummaryModelUnloaded();
+    return true;
+  }
+  return false;
 }
 
 function summaryFitLabel(status) {
@@ -13088,6 +13189,8 @@ function setupCustomAudioPlayer() {
     setIcon(PLAY_PATH);
     fill.style.width = '0%';
     thumb.style.left = '0%';
+    lastFormattedCurrent = '0:00';
+    lastAriaValueNow = '0';
     currentEl.textContent = '0:00';
     durationEl.textContent = '0:00';
     track.setAttribute('aria-valuenow', '0');

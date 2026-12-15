@@ -456,7 +456,13 @@ class MacOSAudioRecorder:
             self._release_and_discard_startup_capture()
             return False
         if self.include_desktop and self.desktop_capture is not None:
-            self.desktop_capture.audio_sink = self._desktop_audio_sink
+            if hasattr(self.desktop_capture, "audio_filter"):
+                # Gate aligned desktop PCM before read batching so mute/unmute
+                # transitions never retroactively affect buffered frames.
+                self.desktop_capture.audio_filter = self._gate_desktop_chunk
+                self.desktop_capture.audio_sink = self._write_gated_desktop_chunk
+            else:
+                self.desktop_capture.audio_sink = self._desktop_audio_sink
 
         if self.include_mic:
             self.mic_thread = threading.Thread(target=self._record_microphone)
@@ -510,6 +516,8 @@ class MacOSAudioRecorder:
         # cannot write into a spool we are about to release.
         if self.desktop_capture is not None:
             self.desktop_capture.audio_sink = None
+            if hasattr(self.desktop_capture, "audio_filter"):
+                self.desktop_capture.audio_filter = None
             if hasattr(self.desktop_capture, "status_wakeup_event"):
                 self.desktop_capture.status_wakeup_event = None
 
@@ -553,6 +561,10 @@ class MacOSAudioRecorder:
                     self.mic_level = 0.0
                 elif source == "desktop":
                     self.desktop_level = 0.0
+        if source == "desktop" and self.desktop_capture is not None:
+            signal_wakeup = getattr(self.desktop_capture, "_signal_wakeup_pipes", None)
+            if callable(signal_wakeup):
+                signal_wakeup()
         label = "Microphone" if source == "mic" else "Desktop audio"
         action = "muted" if state["muted"] else "unmuted"
         _send_event_message(
@@ -565,12 +577,15 @@ class MacOSAudioRecorder:
         )
         return True
 
-    def _desktop_audio_sink(self, chunk: np.ndarray) -> bool:
-        """Forward helper float32 chunks to the desktop spool (sink mode)."""
+    def _gate_desktop_chunk(self, chunk: np.ndarray) -> np.ndarray:
+        """Apply live desktop mute gate at capture time (before Swift read batching)."""
+        return self._get_mute_controller().desktop.process_float32(chunk)
+
+    def _write_gated_desktop_chunk(self, gated: np.ndarray) -> bool:
+        """Forward already-gated float32 desktop chunks to the desktop spool."""
         if self._desktop_spool is None:
             return False
         desktop_gate = self._get_mute_controller().desktop
-        gated = desktop_gate.process_float32(chunk)
         pcm = _float32_to_pcm_bytes(gated)
         accepted = bool(self._desktop_spool.append(pcm))
         if accepted:
@@ -581,6 +596,12 @@ class MacOSAudioRecorder:
                 with level_lock:
                     self.desktop_level = 0.0 if desktop_gate.is_muted() else level
         return accepted
+
+    def _desktop_audio_sink(self, chunk: np.ndarray) -> bool:
+        """Forward helper float32 chunks to the desktop spool (sink mode)."""
+        if self._desktop_spool is None:
+            return False
+        return self._write_gated_desktop_chunk(self._gate_desktop_chunk(chunk))
 
     def _open_capture_spools(self, *, mic_channels: Optional[int] = None) -> None:
         started_ns = time.time_ns()

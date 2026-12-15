@@ -904,3 +904,93 @@ test('listMeetings falls back to Python on corrupt JSON, duplicates, symlinks, a
   spawnedProcs[3].emit('close', 0);
   await Promise.all([mutPromise, duringMutList]);
 });
+
+test('M9: getMeeting Node fast-path discards mixed-version hydration when meetings.json changes mid-read', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-mm-m9-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const recDir = path.join(tmpDir, 'recordings');
+  fs.mkdirSync(recDir, { recursive: true });
+  const metadataPath = path.join(recDir, 'meetings.json');
+  const transcriptPath = path.join(recDir, 'meeting_race.md');
+  const audioPath = path.join(recDir, 'meeting_race.opus');
+  fs.writeFileSync(audioPath, 'OggS');
+  fs.writeFileSync(transcriptPath, '# Audio Transcript\n\nV1 transcript\n', 'utf8');
+  fs.writeFileSync(metadataPath, JSON.stringify([{
+    id: 'm_race',
+    title: 'V1 Title',
+    date: '2026-02-01T10:00:00Z',
+    audioPath,
+    transcriptPath,
+  }]), 'utf8');
+  const past = new Date(Date.now() - 5000);
+  fs.utimesSync(metadataPath, past, past);
+
+  // Wrap fs.promises.readFile so that while getMeetingFastPath awaits transcript
+  // read, meetings.json is concurrently replaced on disk (simulating another writer).
+  let raceTriggered = false;
+  const racingFs = {
+    ...fs,
+    promises: {
+      ...fs.promises,
+      async readFile(target, ...rest) {
+        const result = await fs.promises.readFile(target, ...rest);
+        if (!raceTriggered && String(target).endsWith('meeting_race.md')) {
+          raceTriggered = true;
+          fs.writeFileSync(metadataPath, JSON.stringify([{
+            id: 'm_race',
+            title: 'V2 Title (Consistent From Python)',
+            date: '2026-02-01T10:00:00Z',
+            audioPath,
+            transcriptPath,
+          }]), 'utf8');
+        }
+        return result;
+      },
+    },
+  };
+
+  const spawnedProcs = [];
+  const client = createMeetingManagerClient({
+    app: { getPath: () => tmpDir },
+    path,
+    fs: racingFs,
+    spawnTrackedPython: (args) => {
+      const proc = new EventEmitter();
+      proc.stdout = new EventEmitter();
+      proc.stderr = new EventEmitter();
+      proc.args = args;
+      spawnedProcs.push(proc);
+      setImmediate(() => {
+        proc.stdout.emit('data', Buffer.from(JSON.stringify({
+          id: 'm_race',
+          title: 'V2 Title (Consistent From Python)',
+          transcript: '# Audio Transcript\n\nV2 consistent transcript\n',
+        })));
+        proc.emit('close', 0);
+      });
+      return proc;
+    },
+    pythonConfig: { backendPath: path.join(tmpDir, 'backend') },
+    getBackendModuleArgs: (mod, args) => ['-m', mod, ...args],
+    collectPythonProcessOutput(proc) {
+      let stdout = '';
+      let stderr = '';
+      proc.stdout.on('data', (c) => { stdout += String(c); });
+      proc.stderr.on('data', (c) => { stderr += String(c); });
+      return { getStdout: () => stdout, getStderr: () => stderr, assertStdoutWithinLimit() {} };
+    },
+    appendSpawnLogBuffer: (buf, chunk) => buf + String(chunk),
+    assertTrustedRendererSender() {},
+    sanitizeTranscriptionError: (v) => v,
+    getRecordingsDir: () => recDir,
+    assertSafeExistingRecordingAudioPath: (v) => v,
+    assertSafeExistingTranscriptPath: (v) => v,
+    validateAiMetadataPaths: (v) => v,
+  });
+
+  const result = await client.getMeeting('m_race');
+  assert.equal(raceTriggered, true);
+  assert.equal(spawnedProcs.length, 1, 'must fall back to locked Python path on concurrent metadata change');
+  assert.equal(result.title, 'V2 Title (Consistent From Python)');
+});

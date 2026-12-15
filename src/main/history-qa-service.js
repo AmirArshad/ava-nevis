@@ -17,6 +17,7 @@ const crypto = require('crypto');
 const http = require('http');
 const net = require('net');
 const childProcess = require('child_process');
+const { StringDecoder } = require('node:string_decoder');
 
 const {
   AI_COMPUTE_TIMEOUT_MS,
@@ -456,6 +457,7 @@ function createHistoryQaService(deps) {
   let activeUnloadPromise = null;
   let activeQaRequest = null;
   let summaryBorrowCount = 0;
+  let deferredUnloadReason = null;
 
   function sanitizeModelStatePayload(state) {
     return {
@@ -755,6 +757,37 @@ function createHistoryQaService(deps) {
       return activeUnloadPromise;
     }
 
+    const isSoftUnload = reason === 'manual' || reason === 'idle_timeout';
+    const currentServer = residentServer;
+    // Check active summary borrow BEFORE cancelling queued Chat or claiming
+    // unloaded: record a deferred unload so the server unloads immediately once
+    // the final borrower releases, without falsely reporting unloaded:true (M2).
+    if (currentServer && summaryBorrowCount > 0 && isSoftUnload) {
+      if (deferredUnloadReason !== 'manual') {
+        deferredUnloadReason = reason;
+      }
+      return {
+        unloaded: false,
+        alreadyUnloaded: false,
+        deferred: true,
+        busy: true,
+        reason: 'summary_active',
+      };
+    }
+    if (!currentServer && isSoftUnload) {
+      const outstanding = getOutstandingSummaryProcess();
+      if (outstanding && (hasActiveSummaryGeneration(outstanding) || hasInFlightAiAddonSetup())) {
+        return {
+          unloaded: false,
+          alreadyUnloaded: false,
+          deferred: false,
+          busy: true,
+          reason: 'summary_active',
+        };
+      }
+    }
+
+    deferredUnloadReason = null;
     const lastModelId = modelState.modelId;
     activeUnloadPromise = (async () => {
       clearIdleTimer();
@@ -763,8 +796,17 @@ function createHistoryQaService(deps) {
       }
 
       const server = residentServer;
-      if (server && summaryBorrowCount > 0 && (reason === 'manual' || reason === 'idle_timeout')) {
-        return { unloaded: true, alreadyUnloaded: true };
+      if (server && summaryBorrowCount > 0 && isSoftUnload) {
+        if (deferredUnloadReason !== 'manual') {
+          deferredUnloadReason = reason;
+        }
+        return {
+          unloaded: false,
+          alreadyUnloaded: false,
+          deferred: true,
+          busy: true,
+          reason: 'summary_active',
+        };
       }
       if (!server) {
         const outstanding = getOutstandingSummaryProcess();
@@ -1110,10 +1152,12 @@ function createHistoryQaService(deps) {
     let stdoutOverflowed = false;
     let stdoutBytes = 0;
     let stdoutRemainder = '';
+    const stdoutDecoder = new StringDecoder('utf8');
     const stdoutLines = [];
     const lineWaiters = [];
     let stderrLog = '';
     let stderrRemainder = '';
+    const stderrDecoder = new StringDecoder('utf8');
     let progressEnabled = false;
     let activeRegistrar = null;
 
@@ -1140,58 +1184,69 @@ function createHistoryQaService(deps) {
       return new Error(safeErr || `history_qa.qa_runner exited with code ${exitCode}.`);
     };
 
+    const pushStdoutText = (text) => {
+      if (!text) return;
+      const split = splitBufferedLines(text, stdoutRemainder);
+      stdoutRemainder = split.remainder;
+      for (const line of split.lines) {
+        if (!line.trim()) {
+          continue;
+        }
+        if (lineWaiters.length > 0) {
+          const waiter = lineWaiters.shift();
+          waiter.resolve(line);
+        } else {
+          stdoutLines.push(line);
+        }
+      }
+    };
+
+    const pushStderrText = (text) => {
+      if (!text) return;
+      stderrLog += text;
+      if (stderrLog.length > MAX_TWO_PHASE_STDERR_CHARS) {
+        stderrLog = stderrLog.slice(-MAX_TWO_PHASE_STDERR_CHARS);
+      }
+      if (!progressEnabled || (activeRegistrar && activeRegistrar.isCancelled())) {
+        return;
+      }
+      const split = splitBufferedLines(text, stderrRemainder);
+      stderrRemainder = split.remainder;
+      for (const line of split.lines) {
+        if (!progressEnabled || (activeRegistrar && activeRegistrar.isCancelled())) {
+          return;
+        }
+        const parsed = parseAiBackendProgressLine(line, 'history-qa');
+        if (parsed) {
+          emitQaProgress({
+            threadId,
+            phase: parsed.phase,
+            message: parsed.message,
+            percent: parsed.percent,
+            ...(parsed.draftMarkdown ? { draftMarkdown: parsed.draftMarkdown } : {}),
+          });
+        }
+      }
+    };
+
     if (python.stdout && typeof python.stdout.on === 'function') {
       python.stdout.on('data', (chunk) => {
-        const text = String(chunk);
-        stdoutBytes += Buffer.byteLength(text, 'utf8');
+        const rawBytes = Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk), 'utf8');
+        stdoutBytes += rawBytes;
         if (stdoutBytes > MAX_TWO_PHASE_STDOUT_BYTES) {
           stdoutOverflowed = true;
           rejectAllWaiters(new Error('history_qa.qa_runner output exceeded the maximum allowed size.'));
           return;
         }
-        const split = splitBufferedLines(text, stdoutRemainder);
-        stdoutRemainder = split.remainder;
-        for (const line of split.lines) {
-          if (!line.trim()) {
-            continue;
-          }
-          if (lineWaiters.length > 0) {
-            const waiter = lineWaiters.shift();
-            waiter.resolve(line);
-          } else {
-            stdoutLines.push(line);
-          }
-        }
+        const text = Buffer.isBuffer(chunk) ? stdoutDecoder.write(chunk) : String(chunk);
+        pushStdoutText(text);
       });
     }
 
     if (python.stderr && typeof python.stderr.on === 'function') {
       python.stderr.on('data', (chunk) => {
-        const text = String(chunk);
-        stderrLog += text;
-        if (stderrLog.length > MAX_TWO_PHASE_STDERR_CHARS) {
-          stderrLog = stderrLog.slice(-MAX_TWO_PHASE_STDERR_CHARS);
-        }
-        if (!progressEnabled || (activeRegistrar && activeRegistrar.isCancelled())) {
-          return;
-        }
-        const split = splitBufferedLines(text, stderrRemainder);
-        stderrRemainder = split.remainder;
-        for (const line of split.lines) {
-          if (!progressEnabled || (activeRegistrar && activeRegistrar.isCancelled())) {
-            return;
-          }
-          const parsed = parseAiBackendProgressLine(line, 'history-qa');
-          if (parsed) {
-            emitQaProgress({
-              threadId,
-              phase: parsed.phase,
-              message: parsed.message,
-              percent: parsed.percent,
-              ...(parsed.draftMarkdown ? { draftMarkdown: parsed.draftMarkdown } : {}),
-            });
-          }
-        }
+        const text = Buffer.isBuffer(chunk) ? stderrDecoder.write(chunk) : String(chunk);
+        pushStderrText(text);
       });
     }
 
@@ -1212,6 +1267,14 @@ function createHistoryQaService(deps) {
     python.on('close', (code) => {
       closed = true;
       exitCode = code;
+      const stdoutFlush = stdoutDecoder.end();
+      if (stdoutFlush) {
+        pushStdoutText(stdoutFlush);
+      }
+      const stderrFlush = stderrDecoder.end();
+      if (stderrFlush) {
+        pushStderrText(stderrFlush);
+      }
       if (stdoutRemainder.trim()) {
         const tail = stdoutRemainder;
         stdoutRemainder = '';
@@ -2152,8 +2215,14 @@ function createHistoryQaService(deps) {
 
     ipcMain.handle('unload-history-qa-model', async (event) => {
       assertTrustedRendererSender(event);
-      await unloadModel('manual');
-      return { unloaded: true, modelState: getModelState() };
+      const outcome = await unloadModel('manual');
+      return {
+        unloaded: Boolean(outcome && outcome.unloaded),
+        ...(outcome && outcome.deferred ? { deferred: true } : {}),
+        ...(outcome && outcome.busy ? { busy: true } : {}),
+        ...(outcome && outcome.reason ? { reason: outcome.reason } : {}),
+        modelState: getModelState(),
+      };
     });
 
     ipcMain.handle('ask-history', async (event, options = {}) => {
@@ -2262,6 +2331,14 @@ function createHistoryQaService(deps) {
       }
       released = true;
       summaryBorrowCount = Math.max(0, summaryBorrowCount - 1);
+      if (summaryBorrowCount === 0 && deferredUnloadReason && residentServer && !residentServer.unloading && !residentServer.exited) {
+        const pendingReason = deferredUnloadReason;
+        deferredUnloadReason = null;
+        void unloadModel(pendingReason, { cancelActive: false }).catch((err) => {
+          console.warn('Deferred unload of local Q&A model failed:', err?.message || err);
+        });
+        return;
+      }
       if (summaryBorrowCount === 0 && !activeQaRequest && residentServer && !residentServer.unloading && !residentServer.exited) {
         resetIdleTimer();
       }
@@ -2307,6 +2384,7 @@ function createHistoryQaService(deps) {
       resolveServerBinary: resolveServerBinaryForSummary,
       acquireServerForSummary,
       isModelLoaded,
+      releaseForCompetingCompute: (reason = 'competing_compute') => ensureUnloadedForCompetingWork(reason),
     });
   }
 

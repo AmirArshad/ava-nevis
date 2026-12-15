@@ -21,6 +21,7 @@ const PARAKEET_SUPPORTED_LANGUAGES = Object.freeze([
 const BOUNDARY_POLICY = 'parakeet-boundaries-v1';
 const EXECUTION_PRECISION = 'float32';
 const EXECUTION_PRECISION_INT8 = 'int8';
+const EXECUTION_PRECISION_BFLOAT16 = 'bfloat16';
 const SCHEMA_VERSION = 1;
 // Parakeet GPU runtime pins (H-5): the PyPI onnxruntime-gpu 1.32.0 x86_64 wheels
 // are the CUDA 13.0 build (libcudart.so.13 / cudart64_13.dll); cuDNN 9 for CUDA 13.
@@ -367,8 +368,12 @@ function assertParakeetLockIntegrity(lock) {
   if (!Object.values(ADAPTERS).includes(lock.adapterId)) {
     throw lockFailure('LOCK_ADAPTER', 'Parakeet lock adapter is unknown.');
   }
-  if (lock.executionPrecision !== EXECUTION_PRECISION && lock.executionPrecision !== EXECUTION_PRECISION_INT8) {
-    throw lockFailure('LOCK_PRECISION', 'Parakeet execution precision must be float32 or int8.');
+  if (
+    lock.executionPrecision !== EXECUTION_PRECISION
+    && lock.executionPrecision !== EXECUTION_PRECISION_INT8
+    && lock.executionPrecision !== EXECUTION_PRECISION_BFLOAT16
+  ) {
+    throw lockFailure('LOCK_PRECISION', 'Parakeet execution precision must be float32, bfloat16, or int8.');
   }
   if (!Array.isArray(lock.wheels) || lock.wheels.length === 0) {
     throw lockFailure('LOCK_WHEEL_INCOMPLETE', 'Parakeet lock has no wheels.');
@@ -413,8 +418,8 @@ function assertParakeetLockIntegrity(lock) {
         throw lockFailure('LOCK_TARGET', `${packageName} must use a macOS 14 arm64 wheel.`);
       }
     }
-    if (lock.executionPrecision !== EXECUTION_PRECISION) {
-      throw lockFailure('LOCK_PRECISION', 'macOS Parakeet execution precision must be float32.');
+    if (lock.executionPrecision !== EXECUTION_PRECISION_BFLOAT16) {
+      throw lockFailure('LOCK_PRECISION', 'macOS Parakeet execution precision must be bfloat16.');
     }
     const parakeetWheel = lock.wheels.find((item) => item.packageName === 'parakeet-mlx');
     if (!parakeetWheel || parakeetWheel.version !== '0.8.1') {
@@ -646,6 +651,7 @@ module.exports = {
   ENGINE_PARAKEET,
   ENGINE_WHISPER,
   EXECUTION_PRECISION,
+  EXECUTION_PRECISION_BFLOAT16,
   EXECUTION_PRECISION_INT8,
   LEGACY_PARAKEET_MODEL_ID,
   LEGACY_PARAKEET_MODEL_REVISIONS,

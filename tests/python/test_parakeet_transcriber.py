@@ -736,7 +736,7 @@ def test_metal_parakeet_clears_mlx_cache_periodically_and_on_error(monkeypatch):
     assert cleared_on_logmel == ['clear']
 
 
-def test_metal_loader_casts_to_bfloat16_when_available_and_keeps_float32_compute_type(tmp_path, monkeypatch):
+def test_metal_loader_casts_to_bfloat16_and_reports_truthful_compute_type(tmp_path, monkeypatch):
     import sys
     from types import ModuleType
     model_dir = tmp_path / 'model'
@@ -788,7 +788,15 @@ def test_metal_loader_casts_to_bfloat16_when_available_and_keeps_float32_compute
     adapter = MetalParakeet(str(model_dir))
     adapter.load_model()
     assert casts == ['bf16']
-    assert adapter.compute_type == 'float32'
+    assert adapter.compute_type == 'bfloat16'
+
+    # Fallback when mx.bfloat16 is unavailable must truthfully report float32 (M11).
+    delattr(core, 'bfloat16')
+    casts.clear()
+    adapter2 = MetalParakeet(str(model_dir))
+    adapter2.load_model()
+    assert casts == ['f32']
+    assert adapter2.compute_type == 'float32'
 
 
 def test_parakeet_direct_wav_decode_uses_zero_ffmpeg_spawns_and_reuses_prepared_wav(tmp_path, monkeypatch):
@@ -907,3 +915,143 @@ def test_recommended_cpu_intra_threads_ignores_bool_and_honors_process_cpu_count
     res = _recommended_cpu_intra_threads(True)
     assert type(res) is int
     assert res == 3
+
+
+def test_parakeet_caller_owned_decode_temp_dir_unlinks_wav_and_keeps_dir(tmp_path, monkeypatch):
+    """H5: --decode-temp-dir writes inside caller-owned dir and unlinks decoded WAV on close."""
+    import wave
+    from backend.transcription import parakeet_transcriber as pt_mod
+
+    source_48k = tmp_path / 'recording-48k.wav'
+    with wave.open(str(source_48k), 'wb') as handle:
+        handle.setnchannels(2)
+        handle.setsampwidth(2)
+        handle.setframerate(48000)
+        handle.writeframes(b'\x01\x00' * (48000 * 2))
+
+    caller_dir = tmp_path / 'avanevis-parakeet-decode-owned'
+    caller_dir.mkdir()
+    written_paths = []
+
+    def fake_run(cmd, **kwargs):
+        target_wav = Path(cmd[-1])
+        written_paths.append(target_wav)
+        with wave.open(str(target_wav), 'wb') as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(16000)
+            handle.writeframes(b'\x02\x00' * 16000)
+        return SimpleNamespace(returncode=0, stdout=b'', stderr=b'')
+
+    monkeypatch.setattr(pt_mod.subprocess, 'run', fake_run)
+
+    transcriber = ParakeetTranscriber(
+        model_dir='unused',
+        adapter_id='parakeet-mlx-metal-v1',
+        ffmpeg='ffmpeg',
+        decode_temp_dir=str(caller_dir),
+    )
+    transcriber.adapter = FakeAdapter()
+    transcriber.transcribe_file(str(source_48k), save_markdown=False)
+
+    assert len(written_paths) == 1
+    assert written_paths[0].parent == caller_dir
+    assert not written_paths[0].exists()
+    assert caller_dir.exists()
+
+
+def test_probe_wav_info_rejects_junk_chunk_truncated_riff_and_read_window_rejects_short_read(tmp_path):
+    """M10: RIFF WAV with large JUNK chunk + truncated data chunk must fail _probe_wav_info."""
+    import struct
+    from backend.transcription.parakeet_transcriber import _CachedPcmWavSource, _probe_wav_info
+    from backend.transcription.parakeet_segments import InvalidParakeetOutput
+
+    # Build a RIFF WAV with a 4096-byte JUNK chunk, valid 16k mono fmt chunk,
+    # and a data chunk header declaring 2000 bytes (1000 frames) but only 200 bytes on disk!
+    # Total file size is ~4348 bytes (> 2000 + 44), which previously tricked the naive +44 check.
+    fmt_payload = struct.pack('<HHIIHH', 1, 1, 16000, 32000, 2, 16)
+    junk_payload = b'\x00' * 4096
+    truncated_data_payload = b'\x01\x00' * 100  # only 200 bytes instead of 2000
+    body = (
+        b'WAVE'
+        + b'JUNK' + struct.pack('<I', len(junk_payload)) + junk_payload
+        + b'fmt ' + struct.pack('<I', len(fmt_payload)) + fmt_payload
+        + b'data' + struct.pack('<I', 2000) + truncated_data_payload
+    )
+    riff_bytes = b'RIFF' + struct.pack('<I', len(body)) + body
+    bad_wav = tmp_path / 'truncated-with-junk.wav'
+    bad_wav.write_bytes(riff_bytes)
+
+    assert _probe_wav_info(str(bad_wav)) is None
+
+    # Directly reading a truncated WAV through _CachedPcmWavSource must raise instead of returning short PCM.
+    source = _CachedPcmWavSource(source_key=(str(bad_wav), len(riff_bytes), 0), wav_path=str(bad_wav), nframes=1000)
+    try:
+        with pytest.raises(InvalidParakeetOutput, match='truncated'):
+            source.read_window(0.0, 0.05)  # 800 frames > 100 available
+    finally:
+        source.close()
+
+
+def test_cuda_parakeet_verifies_linux_maps_after_first_nonsilent_and_speech_windows(tmp_path, monkeypatch):
+    """Linux ONNX CUDA: leading digital silence must not skip /proc/self/maps verification on first real ASR window."""
+    import sys
+    from types import ModuleType
+    from backend.transcription import parakeet_bootstrap
+    from backend.transcription.parakeet_onnx import CudaParakeet
+
+    class Session:
+        def get_providers(self):
+            return ['CUDAExecutionProvider', 'CPUExecutionProvider']
+
+        def run(self, *_args, **_kwargs):
+            return []
+
+        def disable_fallback(self):
+            pass
+
+    class Model:
+        asr = SimpleNamespace(_encoder=Session(), _decoder_joint=Session())
+
+        def with_vad(self, vad, **_kw):
+            self.vad = SimpleNamespace(_model=vad)
+            return self
+
+        def with_timestamps(self):
+            return self
+
+        def recognize(self, audio, sample_rate=16000):
+            if float(abs(audio).max()) > 0.2:
+                return [SimpleNamespace(start=0.0, end=0.5, tokens=['▁hello'], timestamps=[0.1])]
+            return []
+
+    onnx_asr = ModuleType('onnx_asr')
+    onnx_asr.load_vad = lambda *a, **kw: Session()
+    onnx_asr.load_model = lambda *a, **kw: Model()
+    onnxruntime = ModuleType('onnxruntime')
+    onnxruntime.__file__ = str(tmp_path / 'runtime' / 'onnxruntime' / '__init__.py')
+    onnxruntime.get_available_providers = lambda: ['CUDAExecutionProvider', 'CPUExecutionProvider']
+    monkeypatch.setitem(sys.modules, 'onnx_asr', onnx_asr)
+    monkeypatch.setitem(sys.modules, 'onnxruntime', onnxruntime)
+
+    calls = []
+
+    def check_maps(_root, **_kwargs):
+        calls.append(len(calls) + 1)
+        # Simulate a rogue cuDNN sub-library lazily dlopen'd on the first non-silent speech window!
+        if len(calls) == 3:
+            raise RuntimeError('PARAKEET_GPU_UNAVAILABLE: /usr/lib/libcudnn_adv.so.9')
+
+    monkeypatch.setattr(parakeet_bootstrap, 'verify_linux_cuda_library_sources', check_maps)
+    adapter = CudaParakeet(str(tmp_path / 'model'), str(tmp_path / 'vad'))
+    adapter.load_model()
+    assert len(calls) == 1
+
+    # Window 0: pure digital silence (verifies initial VAD maps -> call #2).
+    assert adapter.transcribe_window(b'\x00\x00' * 160, input_start=0.0, input_end=1.0) == []
+    assert len(calls) == 2
+
+    # Window 1: first non-silent speech window MUST re-verify /proc/self/maps and fail closed (call #3)!
+    with pytest.raises(RuntimeError, match='^PARAKEET_GPU_UNAVAILABLE$'):
+        adapter.transcribe_window(b'\x00\x40' * 160, input_start=1.0, input_end=2.0)
+    assert len(calls) == 3

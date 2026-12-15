@@ -155,3 +155,55 @@ test('late cancel cannot interrupt the commit', async (t) => {
   release();
   assert.equal((await started).meeting.id, 'saved');
 });
+
+test('M6: deferred startup cleanupStaging skips an active import staging directory while removing abandoned ones', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'avanevis-import-m6-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const recordingsDir = path.join(root, 'recordings');
+  await fs.mkdir(recordingsDir, { recursive: true });
+  const abandonedDir = path.join(recordingsDir, '.audio-import-abandoned-old');
+  await fs.mkdir(abandonedDir, { recursive: true });
+
+  const source = path.join(root, 'test.wav');
+  execFileSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=0.1', '-y', source]);
+
+  let enteredCommit;
+  let releaseCommit;
+  let observedStagingPath = null;
+  const inCommit = new Promise((resolve) => { enteredCommit = resolve; });
+  const gate = new Promise((resolve) => { releaseCommit = resolve; });
+
+  const service = createAudioImportService({
+    dialog: { showOpenDialog: async () => ({ filePaths: [source] }) },
+    getMainWindow: () => null,
+    getRecordingsDir: () => recordingsDir,
+    ffmpegPath,
+    isQuitCommitted: () => false,
+    validateImportSelection: async () => {},
+    sendToRenderer: () => {},
+    finalizeRecordingTranscription: async ({ audioPath }) => {
+      observedStagingPath = path.dirname(audioPath);
+      enteredCommit();
+      await gate;
+      // Active staging audio must still exist!
+      const st = await fs.stat(audioPath);
+      assert.ok(st.size > 0);
+      return { success: true, meeting: { id: 'm6-saved' } };
+    },
+  });
+
+  await service.select();
+  const importPromise = service.start({});
+  await inCommit;
+  assert.ok(observedStagingPath);
+
+  // Deferred startup cleanup fires while import is active!
+  await service.cleanupStaging();
+  assert.equal(require('node:fs').existsSync(abandonedDir), false, 'abandoned staging dir must be removed');
+  assert.equal(require('node:fs').existsSync(observedStagingPath), true, 'active import staging dir must NOT be deleted');
+
+  releaseCommit();
+  const res = await importPromise;
+  assert.equal(res.meeting.id, 'm6-saved');
+  assert.equal(require('node:fs').existsSync(observedStagingPath), false, 'staging dir cleaned after import completes');
+});

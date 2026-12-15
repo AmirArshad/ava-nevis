@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Union
 
@@ -292,6 +293,29 @@ def validate_manifest_data(data: Any) -> Dict[str, Any]:
     return data
 
 
+_WINDOWS_SHARING_WINERRORS = frozenset({5, 32, 33})
+_MANIFEST_REPLACE_BACKOFF_S = (0.01, 0.02, 0.04, 0.08)
+
+
+def _is_retryable_replace_error(exc: OSError) -> bool:
+    if isinstance(exc, PermissionError):
+        return True
+    return getattr(exc, "winerror", None) in _WINDOWS_SHARING_WINERRORS
+
+
+def _replace_manifest_with_retry(src: Path, dst: Path) -> None:
+    """Replace ``dst`` with ``src``, tolerating transient Windows sharing locks."""
+    for delay in _MANIFEST_REPLACE_BACKOFF_S:
+        try:
+            os.replace(src, dst)
+            return
+        except OSError as exc:
+            if not _is_retryable_replace_error(exc):
+                raise
+            time.sleep(delay)
+    os.replace(src, dst)
+
+
 class CaptureManifestCoordinator:
     """Process-owned capture manifest with thread-serialized RMW commits.
 
@@ -306,11 +330,15 @@ class CaptureManifestCoordinator:
         data: Dict[str, Any],
         *,
         file_lock: FileLock,
+        persisted: bool = False,
     ) -> None:
         self._session_dir = Path(session_dir)
         self._manifest_path = self._session_dir / MANIFEST_FILENAME
         self._temp_manifest_path = self._session_dir / f"{MANIFEST_FILENAME}.tmp"
         self._data = data
+        self._persisted_data: Optional[Dict[str, Any]] = (
+            copy.deepcopy(data) if persisted else None
+        )
         self._file_lock = file_lock
         self._thread_lock = threading.RLock()
         self._batch_depth = 0
@@ -408,7 +436,7 @@ class CaptureManifestCoordinator:
                 pass
             raise
 
-        return cls(session_path, data, file_lock=lock)
+        return cls(session_path, data, file_lock=lock, persisted=True)
 
     @contextmanager
     def batch(self) -> Iterator["CaptureManifestCoordinator"]:
@@ -492,14 +520,29 @@ class CaptureManifestCoordinator:
                     first_frame_monotonic_ns,
                     field_name="firstFrameMonotonicNs",
                 )
-            if (
+            persisted_track = (
+                self._persisted_data.get("tracks", {}).get(name)
+                if self._persisted_data is not None
+                else None
+            )
+            matches_persisted = (
+                persisted_track is not None
+                and persisted_track.get("segments") == safe_segments
+                and persisted_track.get("committedFrames") == frames
+                and (
+                    validated_first_ns is None
+                    or persisted_track.get("firstFrameMonotonicNs") == validated_first_ns
+                )
+            )
+            matches_current = (
                 track["segments"] == safe_segments
                 and track["committedFrames"] == frames
                 and (
                     validated_first_ns is None
                     or track.get("firstFrameMonotonicNs") == validated_first_ns
                 )
-            ):
+            )
+            if matches_persisted and matches_current:
                 return
             track["segments"] = safe_segments
             track["committedFrames"] = frames
@@ -630,7 +673,12 @@ class CaptureManifestCoordinator:
         if self._batch_depth > 0:
             self._batch_dirty = True
             return
-        self._write_atomic_unlocked()
+        try:
+            self._write_atomic_unlocked()
+        except Exception:
+            if self._persisted_data is not None:
+                self._data = copy.deepcopy(self._persisted_data)
+            raise
 
     def _write_atomic_unlocked(self) -> None:
         payload = json.dumps(self._data, indent=2, sort_keys=True) + "\n"
@@ -638,4 +686,5 @@ class CaptureManifestCoordinator:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(self._temp_manifest_path, self._manifest_path)
+        _replace_manifest_with_retry(self._temp_manifest_path, self._manifest_path)
+        self._persisted_data = copy.deepcopy(self._data)

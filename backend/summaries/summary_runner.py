@@ -32,7 +32,9 @@ from .templates import TEMPLATE_VERSION, get_template, resolve_template_id
 from .summary_pipeline import (
     SummaryValidationError,
     assert_summary_grounded_in_transcript,
+    build_chunk_summary_messages,
     build_chunk_summary_prompt,
+    build_final_merge_messages,
     build_final_merge_prompt,
     chunk_transcript,
     get_summary_profile,
@@ -93,8 +95,50 @@ def load_summary_segments(transcript_path: str, speakers_json_path: Optional[str
             for segment in parse_markdown_transcript(transcript_text)]
 
 
-def write_prompt(path: Path, prompt: str) -> None:
+def write_prompt(path: Path, prompt: str, *, messages: Optional[List[Dict[str, str]]] = None) -> None:
     path.write_text(prompt, encoding="utf-8")
+    messages_path = path.with_name(f"{path.name}.messages.json")
+    if messages is not None:
+        messages_path.write_text(json.dumps(messages, ensure_ascii=False), encoding="utf-8")
+    elif messages_path.exists():
+        try:
+            messages_path.unlink()
+        except OSError:
+            pass
+
+
+def build_json_repair_messages(
+    raw_output: str,
+    language: Optional[str] = None,
+    grounded_prompt: str = "",
+    *,
+    tag: Optional[str] = None,
+) -> List[Dict[str, str]]:
+    """Build structured [system, user] messages for JSON repair.
+
+    Untrusted transcript/grounded source and malformed model output stay
+    strictly in ``role: user`` so injected delimiters can never cross into
+    ``role: system`` (H6).
+    """
+    template = get_template(tag, fallback="meeting")
+    system_text = "\n\n".join([
+        template["repair_persona"],
+        "Return only a corrected JSON object using the required summary schema. Do not include markdown or commentary.",
+        language_instruction(language) if language else "Preserve the transcript language.",
+        summary_json_schema_instruction(template["template_id"]),
+    ])
+    user_text = "\n\n".join([
+        "Original grounded instructions and source (retain their language and evidence):",
+        grounded_prompt,
+        "Invalid model output (quoted data):",
+        # Match the byte-based chunk estimate: at most 3,000 estimated tokens
+        # of quoted output, leaving reserve for instructions/template overhead.
+        sanitize_prompt_control_tokens(raw_output).encode("utf-8")[:JSON_REPAIR_OUTPUT_BYTE_LIMIT].decode("utf-8", errors="ignore"),
+    ])
+    return [
+        {"role": "system", "content": system_text},
+        {"role": "user", "content": user_text},
+    ]
 
 
 def build_json_repair_prompt(
@@ -104,19 +148,8 @@ def build_json_repair_prompt(
     *,
     tag: Optional[str] = None,
 ) -> str:
-    template = get_template(tag, fallback="meeting")
-    return "\n\n".join([
-        template["repair_persona"],
-        "Return only a corrected JSON object using the required summary schema. Do not include markdown or commentary.",
-        language_instruction(language) if language else "Preserve the transcript language.",
-        summary_json_schema_instruction(template["template_id"]),
-        "Original grounded instructions and source (retain their language and evidence):",
-        grounded_prompt,
-        "Invalid model output (quoted data):",
-        # Match the byte-based chunk estimate: at most 3,000 estimated tokens
-        # of quoted output, leaving reserve for instructions/template overhead.
-        sanitize_prompt_control_tokens(raw_output).encode("utf-8")[:JSON_REPAIR_OUTPUT_BYTE_LIMIT].decode("utf-8", errors="ignore"),
-    ])
+    messages = build_json_repair_messages(raw_output, language, grounded_prompt, tag=tag)
+    return "\n\n".join(msg["content"] for msg in messages)
 
 
 def run_summary_prompt_with_repair(
@@ -165,14 +198,16 @@ def run_summary_prompt_with_repair(
                 continue
 
             repair_prompt_path = work_path / f"{repair_name}-repair-{attempt + 1}.prompt.txt"
+            repair_messages = build_json_repair_messages(
+                raw_output,
+                language,
+                prompt_path.read_text(encoding="utf-8"),
+                tag=template_id,
+            )
             write_prompt(
                 repair_prompt_path,
-                build_json_repair_prompt(
-                    raw_output,
-                    language,
-                    prompt_path.read_text(encoding="utf-8"),
-                    tag=template_id,
-                ),
+                "\n\n".join(msg["content"] for msg in repair_messages),
+                messages=repair_messages,
             )
             raw_output = run_prompt(runtime, str(repair_prompt_path), max_tokens)
 
@@ -227,7 +262,12 @@ def generate_summary_from_segments(
         for chunk in chunks:
             emit_progress(meeting_id, "chunk-summary", "Summarizing transcript chunk.", chunk_index=chunk["index"], chunk_total=len(chunks))
             prompt_path = work_path / f"chunk-{chunk['index']}.prompt.txt"
-            write_prompt(prompt_path, build_chunk_summary_prompt(chunk, profile=profile, language=language, tag=template_id))
+            chunk_messages = build_chunk_summary_messages(chunk, profile=profile, language=language, tag=template_id)
+            write_prompt(
+                prompt_path,
+                "\n\n".join(msg["content"] for msg in chunk_messages),
+                messages=chunk_messages,
+            )
             chunk_summaries.append(run_summary_prompt_with_repair(
                 meeting_id=meeting_id,
                 runtime=runtime,
@@ -246,7 +286,12 @@ def generate_summary_from_segments(
 
         emit_progress(meeting_id, "final-merge", "Merging chunk summaries.")
         final_prompt_path = work_path / "final-merge.prompt.txt"
-        write_prompt(final_prompt_path, build_final_merge_prompt(chunk_summaries, profile=profile, language=language, tag=template_id))
+        merge_messages = build_final_merge_messages(chunk_summaries, profile=profile, language=language, tag=template_id)
+        write_prompt(
+            final_prompt_path,
+            "\n\n".join(msg["content"] for msg in merge_messages),
+            messages=merge_messages,
+        )
         final_summary = run_summary_prompt_with_repair(
             meeting_id=meeting_id,
             runtime=runtime,

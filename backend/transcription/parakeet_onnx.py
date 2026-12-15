@@ -137,6 +137,8 @@ class _BaseOnnxParakeet:
         for session in sessions:
             session.disable_fallback()
         self._verified_maps_after_infer = False
+        self._verified_maps_after_nonsilent_infer = False
+        self._verified_maps_after_speech_infer = False
         self._pinned_ort_root = None
         if self.device == 'cuda':
             # Linux: every mapped CUDA/cuDNN library must be CUDA 13 from the
@@ -149,6 +151,18 @@ class _BaseOnnxParakeet:
                 raise RuntimeError(self._unavailable_code) from error
         self.model = model
 
+    def _verify_cuda_maps(self) -> None:
+        from .parakeet_bootstrap import pinned_runtime_root, verify_linux_cuda_library_sources
+        root = getattr(self, '_pinned_ort_root', None)
+        if not root:
+            import onnxruntime as ort
+            root = pinned_runtime_root(ort)
+            self._pinned_ort_root = root
+        try:
+            verify_linux_cuda_library_sources(root)
+        except RuntimeError as error:
+            raise RuntimeError(self._unavailable_code) from error
+
     def transcribe_window(self, pcm: bytes, *, input_start: float, input_end: float):
         if self.model is None:
             raise RuntimeError('Parakeet model is not loaded.')
@@ -158,16 +172,22 @@ class _BaseOnnxParakeet:
         samples = np.frombuffer(pcm, dtype='<i2')
         if len(samples) == 0:
             return []
+        has_nonzero = bool(samples.any())
         # Skip Silero VAD + Conformer execution for pure digital-silence windows
         # (short-circuits at the first non-zero sample in C for active speech),
-        # except before the first CUDA inference when lazy cuDNN maps must still
-        # be verified.
-        if (self.device != 'cuda' or getattr(self, '_verified_maps_after_infer', False)) and not samples.any():
+        # except before the first CUDA window when lazy VAD/CUDA maps must be
+        # verified. We also re-verify after the first non-silent window and the
+        # first window that yields speech so lazily dlopen'd cuDNN 9 sub-libs
+        # cannot slip past a recording that begins with digital silence.
+        verified_first = getattr(self, '_verified_maps_after_infer', False)
+        if (self.device != 'cuda' or verified_first) and not has_nonzero:
             return []
         audio = samples.astype(np.float32)
         audio *= _INV_INT16_SCALE
         words = []
+        saw_segment = False
         for segment in self.model.recognize(audio, sample_rate=16000):
+            saw_segment = True
             tokens = getattr(segment, 'tokens', None)
             starts = getattr(segment, 'timestamps', None)
             if tokens is None or starts is None or len(tokens) != len(starts):
@@ -177,20 +197,19 @@ class _BaseOnnxParakeet:
                                      input_start=input_start, input_end=input_end,
                                      segment_start=float(segment.start),
                                      segment_end=float(segment.end), starts_only=True))
-        if self.device == 'cuda' and not getattr(self, '_verified_maps_after_infer', False):
-            # Re-verify after first inference so lazily dlopen'd cuDNN 9 sub-libs
-            # and NVRTC builtins are also checked against the pinned runtime root.
-            from .parakeet_bootstrap import pinned_runtime_root, verify_linux_cuda_library_sources
-            root = getattr(self, '_pinned_ort_root', None)
-            if not root:
-                import onnxruntime as ort
-                root = pinned_runtime_root(ort)
-                self._pinned_ort_root = root
-            try:
-                verify_linux_cuda_library_sources(root)
-            except RuntimeError as error:
-                raise RuntimeError(self._unavailable_code) from error
-            self._verified_maps_after_infer = True
+        if self.device == 'cuda':
+            need_verify = (
+                not verified_first
+                or (has_nonzero and not getattr(self, '_verified_maps_after_nonsilent_infer', False))
+                or (saw_segment and not getattr(self, '_verified_maps_after_speech_infer', False))
+            )
+            if need_verify:
+                self._verify_cuda_maps()
+                self._verified_maps_after_infer = True
+                if has_nonzero:
+                    self._verified_maps_after_nonsilent_infer = True
+                if saw_segment:
+                    self._verified_maps_after_speech_infer = True
         return words
 
 

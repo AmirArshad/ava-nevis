@@ -875,3 +875,235 @@ def test_warm_noop_sync_is_o1_and_detects_external_file_and_metadata_edits(tmp_p
     del_stats = sync_history_index(rec_dir, index_path)
     assert del_stats["removedMeetings"] == 1
     assert search_history_index(rec_dir, index_path, query="xylophone_calibration_token")["matchedMeetingCount"] == 0
+
+
+def test_inplace_edits_to_transcript_md_and_captions_json_invalidate_noop_sync(tmp_path):
+    """H2: In-place edits to .md and .captions.json (no dir mtime change) trigger re-indexing."""
+    import os
+    import time
+    from backend.transcription.captions import hash_transcript_text
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+
+    md_v1 = "**[00:01 - 00:05]**\nInitial transcript aurora_v1.\n"
+    cap_path = rec_dir / "m_inplace.captions.json"
+    entry = _seed_meeting(
+        rec_dir,
+        meeting_id="m_inplace",
+        title="Inplace Edit Test",
+        date_iso="2026-11-21T09:00:00",
+        transcript_md=md_v1,
+    )
+    cap_v1 = {
+        "schemaVersion": 1,
+        "sourceTranscriptHash": hash_transcript_text(md_v1),
+        "engine": "parakeet",
+        "timingPrecision": "word",
+        "cues": [{"id": 1, "startMs": 1000, "endMs": 5000, "text": "Initial caption aurora_v1."}],
+    }
+    cap_path.write_text(json.dumps(cap_v1), encoding="utf-8")
+    meta = json.loads((rec_dir / "meetings.json").read_text(encoding="utf-8"))
+    meta[0]["captionsPath"] = str(cap_path)
+    (rec_dir / "meetings.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    # Backdate past racy window so sync_fingerprint is published.
+    old_ts = time.time() - 10.0
+    for item in list(rec_dir.iterdir()) + [rec_dir]:
+        os.utime(item, (old_ts, old_ts))
+
+    sync_history_index(rec_dir, index_path)
+    # Confirm warm no-op is active.
+    assert sync_history_index(rec_dir, index_path)["syncedMeetings"] == 0
+    assert search_history_index(rec_dir, index_path, query="aurora_v1")["matchedMeetingCount"] == 1
+
+    # 1. Edit transcript .md IN PLACE (open 'r+' / 'w' on existing inode; keep rec_dir mtime identical!).
+    dir_st_before = os.stat(rec_dir)
+    md_v2 = "**[00:01 - 00:05]**\nEdited inplace solstice_v2.\n"
+    Path(entry["transcriptPath"]).write_text(md_v2, encoding="utf-8")
+    os.utime(rec_dir, ns=(dir_st_before.st_atime_ns, dir_st_before.st_mtime_ns))
+
+    stats_md = sync_history_index(rec_dir, index_path)
+    assert stats_md["syncedMeetings"] == 1
+    assert search_history_index(rec_dir, index_path, query="solstice_v2")["matchedMeetingCount"] == 1
+    assert search_history_index(rec_dir, index_path, query="aurora_v1")["matchedMeetingCount"] == 0
+
+    # Backdate past racy window again so fingerprint stabilizes on md_v2.
+    old_ts2 = time.time() - 5.0
+    for item in list(rec_dir.iterdir()) + [rec_dir]:
+        os.utime(item, (old_ts2, old_ts2))
+    sync_history_index(rec_dir, index_path)
+    assert sync_history_index(rec_dir, index_path)["syncedMeetings"] == 0
+
+    # 2. Edit .captions.json IN PLACE to bind updated cues to md_v2 (keep rec_dir mtime identical!).
+    dir_st_before2 = os.stat(rec_dir)
+    cap_v2 = {
+        "schemaVersion": 1,
+        "sourceTranscriptHash": hash_transcript_text(md_v2),
+        "engine": "parakeet",
+        "timingPrecision": "word",
+        "cues": [{"id": 1, "startMs": 12000, "endMs": 16000, "text": "Updated caption equinox_v3."}],
+    }
+    cap_path.write_text(json.dumps(cap_v2), encoding="utf-8")
+    os.utime(rec_dir, ns=(dir_st_before2.st_atime_ns, dir_st_before2.st_mtime_ns))
+
+    stats_cap = sync_history_index(rec_dir, index_path)
+    assert stats_cap["syncedMeetings"] == 1
+    hit = search_history_index(rec_dir, index_path, query="equinox_v3")
+    assert hit["matchedMeetingCount"] == 1
+    assert hit["meetings"][0]["bestPassage"]["startMs"] == 12000
+
+
+def test_concurrent_delete_during_sync_refuses_stale_fingerprint_and_removes_on_next_sync(
+    tmp_path, monkeypatch
+):
+    """H3: A delete interleaving right after list_meetings() must not survive into warm no-op sync."""
+    import os
+    import time
+    from backend.search import history_index as history_index_module
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+
+    _seed_meeting(
+        rec_dir,
+        meeting_id="m_keep",
+        title="Keeper",
+        date_iso="2026-11-22T09:00:00",
+        transcript_md="**[00:01 - 00:05]**\nKeeper transcript content.\n",
+    )
+    _seed_meeting(
+        rec_dir,
+        meeting_id="m_delete_me",
+        title="Soon Deleted",
+        date_iso="2026-11-22T10:00:00",
+        transcript_md="**[00:01 - 00:05]**\nPhantom ghost_token_999 content.\n",
+    )
+
+    old_ts = time.time() - 10.0
+    for item in list(rec_dir.iterdir()) + [rec_dir]:
+        os.utime(item, (old_ts, old_ts))
+
+    # Build initial index, then trigger a controlled interleaving sync where
+    # m_delete_me is deleted immediately after list_meetings() returns.
+    sync_history_index(rec_dir, index_path)
+    # Touch meetings.json so next sync actually runs (not no-op).
+    meta = json.loads((rec_dir / "meetings.json").read_text(encoding="utf-8"))
+    meta[0]["title"] = "Keeper Updated"
+    (rec_dir / "meetings.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    old_ts2 = time.time() - 5.0
+    for item in list(rec_dir.iterdir()) + [rec_dir]:
+        os.utime(item, (old_ts2, old_ts2))
+
+    real_mm_cls = history_index_module._get_meeting_manager_cls()
+    deleted_once = {"done": False}
+
+    class InterleavingMeetingManager(real_mm_cls):
+        def list_meetings(self):
+            rows = super().list_meetings()
+            if not deleted_once["done"]:
+                deleted_once["done"] = True
+                # Concurrent delete right after snapshot is read!
+                super().delete_meeting("m_delete_me")
+            return rows
+
+    monkeypatch.setattr(history_index_module, "_get_meeting_manager_cls", lambda: InterleavingMeetingManager)
+    sync_history_index(rec_dir, index_path)
+    monkeypatch.undo()
+
+    # The interleaving sync MUST NOT have published a reusable sync_fingerprint.
+    with sqlite3.connect(str(index_path)) as conn:
+        row = conn.execute("SELECT value FROM index_meta WHERE key = 'sync_fingerprint'").fetchone()
+        assert row is not None and row[0] == ""
+
+    # Next sync must remove m_delete_me cleanly!
+    followup = sync_history_index(rec_dir, index_path)
+    assert followup["removedMeetings"] == 1
+    assert search_history_index(rec_dir, index_path, query="ghost_token_999")["matchedMeetingCount"] == 0
+
+
+def test_per_file_shortcut_respects_summary_source_transcript_hash_mutation(tmp_path):
+    """M13: Mutating ai.summary.sourceTranscriptHash without changing .md files re-evaluates summary eligibility."""
+    import os
+    import time
+    from backend.transcription.captions import hash_transcript_text
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+
+    md_text = "**[00:01 - 00:05]**\nRegular transcript text.\n"
+    md_hash = hash_transcript_text(md_text)
+    summary_file = rec_dir / "m_sum_elig_summary.md"
+    _seed_meeting(
+        rec_dir,
+        meeting_id="m_sum_elig",
+        title="Summary Eligibility Test",
+        date_iso="2026-11-23T09:00:00",
+        transcript_md=md_text,
+    )
+    summary_file.write_text("# Summary\n\nSecret summary_eligibility_token_777.\n", encoding="utf-8")
+
+    meta = json.loads((rec_dir / "meetings.json").read_text(encoding="utf-8"))
+    meta[0]["ai"] = {
+        "summary": {
+            "status": "completed",
+            "markdownPath": str(summary_file),
+            "sourceTranscriptHash": md_hash,
+        }
+    }
+    (rec_dir / "meetings.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    old_ts = time.time() - 10.0
+    for item in list(rec_dir.iterdir()) + [rec_dir]:
+        os.utime(item, (old_ts, old_ts))
+
+    sync_history_index(rec_dir, index_path)
+    assert search_history_index(rec_dir, index_path, query="summary_eligibility_token_777")["matchedMeetingCount"] == 1
+
+    # Mutate ONLY ai.summary.sourceTranscriptHash in meetings.json (leaving .md files untouched!).
+    meta[0]["ai"]["summary"]["sourceTranscriptHash"] = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    (rec_dir / "meetings.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    sync_stats = sync_history_index(rec_dir, index_path)
+    assert sync_stats["syncedMeetings"] == 1
+    assert search_history_index(rec_dir, index_path, query="summary_eligibility_token_777")["matchedMeetingCount"] == 0
+
+    # Restore matching sourceTranscriptHash -> summary must reappear!
+    meta[0]["ai"]["summary"]["sourceTranscriptHash"] = md_hash
+    (rec_dir / "meetings.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    sync_stats2 = sync_history_index(rec_dir, index_path)
+    assert sync_stats2["syncedMeetings"] == 1
+    assert search_history_index(rec_dir, index_path, query="summary_eligibility_token_777")["matchedMeetingCount"] == 1
+
+
+def test_rebuild_history_index_retries_transient_permission_error_on_replace(tmp_path, monkeypatch):
+    """Windows SQLite rebuild hardening: bounded retries handle transient NTFS PermissionError."""
+    import os
+    from backend.search import history_index as history_index_module
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    _seed_meeting(
+        rec_dir,
+        meeting_id="m_win_rebuild",
+        title="Windows Rebuild",
+        date_iso="2026-11-24T09:00:00",
+        transcript_md="**[00:01 - 00:05]**\nRebuild retry check.\n",
+    )
+
+    monkeypatch.setattr(history_index_module, "_REBUILD_REPLACE_BACKOFF_S", (0.001, 0.001, 0.001))
+    real_replace = os.replace
+    attempts = 0
+
+    def flaky_replace(src, dst):
+        nonlocal attempts
+        attempts += 1
+        if attempts <= 2:
+            raise PermissionError("transient NTFS handle lock")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", flaky_replace)
+    stats = rebuild_history_index(rec_dir, index_path)
+    assert stats["rebuilt"] is True
+    assert stats["totalMeetings"] == 1
+    assert attempts == 3

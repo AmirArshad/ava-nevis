@@ -73,7 +73,7 @@ def test_track_spool_event_driven_wait_has_zero_idle_empty_polls(tmp_path):
         assert close_ms < 250.0
         # 1 initial commit + 1 final sentinel commit (no redundant close rewrite).
         assert len(commits) == 2
-        assert DEFAULT_FLUSH_INTERVAL_S >= 3.0
+        assert DEFAULT_FLUSH_INTERVAL_S == 1.0
     finally:
         coordinator.commit_track = orig_commit  # type: ignore[method-assign]
         coordinator.close()
@@ -335,3 +335,265 @@ def test_macos_recorder_sink_updates_desktop_level_and_batches_manifest_setup(tm
         assert ext_stop.is_set()
     finally:
         recorder._release_capture_spools()
+
+
+def test_swift_capture_mid_batch_mute_and_unmute_preserve_capture_time_mute_state(tmp_path):
+    """H1: mute->unmute and unmute->mute mid-batch never leak nonzero muted frames to spool."""
+    from audio.mute_gate import SourceMuteGate
+
+    def run_transition(*, start_muted: bool, end_muted: bool) -> np.ndarray:
+        r_fd, w_fd = os.pipe()
+        r_file = os.fdopen(r_fd, "rb", buffering=0)
+
+        class PipeProcess:
+            def __init__(self, stdout_file):
+                self.stdout = stdout_file
+                self._done = False
+
+            def poll(self):
+                return 0 if self._done else None
+
+        gate = SourceMuteGate(sample_rate=48000, fade_ms=0.0)
+        gate.set_muted(start_muted)
+        first_chunk_gated = threading.Event()
+        gated_calls = 0
+
+        def counting_gate(arr: np.ndarray) -> np.ndarray:
+            nonlocal gated_calls
+            out = gate.process_float32(arr)
+            gated_calls += 1
+            if gated_calls == 1:
+                first_chunk_gated.set()
+            return out
+
+        received: list[np.ndarray] = []
+        proc = PipeProcess(r_file)
+        capture = SwiftAudioCapture(
+            sample_rate=48000,
+            channels=2,
+            helper_path=Path("/nonexistent"),
+            audio_filter=counting_gate,
+            audio_sink=lambda arr: (received.append(arr.copy()), True)[1],
+        )
+        capture.process = proc
+        capture._recording_event.set()
+        capture._open_wakeup_pipes()
+
+        # Two small 512-frame chunks (<4096 batch target) so both would sit in one batch.
+        first_pcm = np.full((512, 2), 0.75, dtype=np.float32)
+        second_pcm = np.full((512, 2), 0.5, dtype=np.float32)
+
+        reader = threading.Thread(target=capture._read_audio_data, daemon=True)
+        reader.start()
+        try:
+            os.write(w_fd, first_pcm.tobytes())
+            assert first_chunk_gated.wait(timeout=2.0), "first chunk was not gated in time"
+            # Flip mute mid-batch BEFORE the 4096-frame threshold or 60 ms deadline fires.
+            gate.set_muted(end_muted)
+            os.write(w_fd, second_pcm.tobytes())
+            os.close(w_fd)
+            w_fd = -1
+            proc._done = True
+            reader.join(timeout=3.0)
+            assert not reader.is_alive()
+        finally:
+            if w_fd >= 0:
+                os.close(w_fd)
+            r_file.close()
+            capture._close_wakeup_pipes()
+
+        assert received, "expected audio chunks to reach sink"
+        return np.concatenate(received, axis=0)
+
+    # mute -> unmute: first 512 frames were muted and MUST be all zero; next 512 unmuted.
+    mute_to_unmute = run_transition(start_muted=True, end_muted=False)
+    assert mute_to_unmute.shape == (1024, 2)
+    assert float(np.max(np.abs(mute_to_unmute[:512]))) == 0.0
+    np.testing.assert_allclose(mute_to_unmute[512:], 0.5, atol=1e-6)
+
+    # unmute -> mute: first 512 frames were unmuted; next 512 were muted and MUST be all zero.
+    unmute_to_mute = run_transition(start_muted=False, end_muted=True)
+    assert unmute_to_mute.shape == (1024, 2)
+    np.testing.assert_allclose(unmute_to_mute[:512], 0.75, atol=1e-6)
+    assert float(np.max(np.abs(unmute_to_mute[512:]))) == 0.0
+
+
+def test_swift_capture_batching_does_not_shift_first_audio_time():
+    """M8: first_audio_time reflects arrival of first contributing bytes, not delayed batch flush."""
+    r_fd, w_fd = os.pipe()
+    r_file = os.fdopen(r_fd, "rb", buffering=0)
+
+    class PipeProcess:
+        def __init__(self, stdout_file):
+            self.stdout = stdout_file
+            self._done = False
+
+        def poll(self):
+            return 0 if self._done else None
+
+    ingested = threading.Event()
+    ingest_wall_time: list[float] = []
+
+    def sink(_arr: np.ndarray) -> bool:
+        ingest_wall_time.append(time.time())
+        ingested.set()
+        return True
+
+    proc = PipeProcess(r_file)
+    capture = SwiftAudioCapture(
+        sample_rate=48000,
+        channels=2,
+        helper_path=Path("/nonexistent"),
+        audio_sink=sink,
+    )
+    capture.process = proc
+    capture._recording_event.set()
+    capture._open_wakeup_pipes()
+
+    reader = threading.Thread(target=capture._read_audio_data, daemon=True)
+    reader.start()
+    try:
+        small_chunk = np.full((256, 2), 0.25, dtype=np.float32).tobytes()
+        t_before_write = time.time()
+        os.write(w_fd, small_chunk)
+        # Wait for the 60 ms batch deadline to flush this partial chunk.
+        assert ingested.wait(timeout=2.0)
+        t_flushed = ingest_wall_time[0]
+        os.close(w_fd)
+        w_fd = -1
+        proc._done = True
+        reader.join(timeout=2.0)
+    finally:
+        if w_fd >= 0:
+            os.close(w_fd)
+        r_file.close()
+        capture._close_wakeup_pipes()
+
+    assert capture.first_audio_time is not None
+    # Flush happened ~60 ms after write, but first_audio_time stayed anchored to write arrival.
+    assert (t_flushed - capture.first_audio_time) >= 0.035
+    assert abs(capture.first_audio_time - t_before_write) < 0.03
+
+
+def test_swift_capture_open_wakeup_pipes_closes_fds_on_partial_failure(monkeypatch):
+    """L4: partial failure during _open_wakeup_pipes must not leak already-allocated fds."""
+    capture = SwiftAudioCapture(sample_rate=48000, channels=2, helper_path=Path("/nonexistent"))
+    real_pipe = os.pipe
+    real_close = os.close
+    opened_fds: list[int] = []
+    closed_fds: list[int] = []
+    pipe_calls = 0
+
+    def flaky_pipe():
+        nonlocal pipe_calls
+        pipe_calls += 1
+        if pipe_calls == 2:
+            raise OSError("EMFILE simulated")
+        r, w = real_pipe()
+        opened_fds.extend((r, w))
+        return r, w
+
+    def tracking_close(fd: int):
+        closed_fds.append(fd)
+        real_close(fd)
+
+    monkeypatch.setattr(os, "pipe", flaky_pipe)
+    monkeypatch.setattr(os, "close", tracking_close)
+
+    with pytest.raises(OSError, match="EMFILE simulated"):
+        capture._open_wakeup_pipes()
+
+    assert len(opened_fds) == 2
+    assert set(opened_fds).issubset(set(closed_fds))
+    assert capture._audio_wakeup_r is None
+    assert capture._audio_wakeup_w is None
+    assert capture._status_wakeup_r is None
+    assert capture._status_wakeup_w is None
+
+
+def test_manifest_commit_retries_transient_permission_error_and_rolls_back_on_persistent_failure(
+    tmp_path, monkeypatch
+):
+    """H4: transient PermissionError retries succeed; persistent failure rolls back & never suppresses."""
+    from audio import capture_manifest as cm_mod
+
+    monkeypatch.setattr(cm_mod, "_MANIFEST_REPLACE_BACKOFF_S", (0.001, 0.001))
+    coordinator = CaptureManifestCoordinator.create(
+        tmp_path / "perm_test.opus",
+        started_at_ns=100,
+        started_at_iso="2026-12-15T12:00:00.000Z",
+    )
+    coordinator.add_track("mic", sample_rate=48000, channels=2, dtype="<f4")
+
+    real_replace = os.replace
+    transient_attempts = 0
+
+    def flaky_once_replace(src, dst):
+        nonlocal transient_attempts
+        transient_attempts += 1
+        if transient_attempts <= 2:
+            raise PermissionError("sharing violation")
+        return real_replace(src, dst)
+
+    try:
+        # 1. Transient sharing violation succeeds on retry.
+        monkeypatch.setattr(os, "replace", flaky_once_replace)
+        coordinator.commit_track("mic", segments=["mic_0000.pcm.part"], committed_frames=512)
+        assert transient_attempts == 3
+        assert coordinator.get_track("mic")["committedFrames"] == 512
+
+        # 2. Persistent PermissionError rolls back in-memory state and never suppresses retry.
+        fail_attempts = 0
+
+        def always_fail_replace(_src, _dst):
+            nonlocal fail_attempts
+            fail_attempts += 1
+            raise PermissionError("locked manifest")
+
+        monkeypatch.setattr(os, "replace", always_fail_replace)
+        with pytest.raises(PermissionError, match="locked manifest"):
+            coordinator.commit_track("mic", segments=["mic_0000.pcm.part"], committed_frames=1024)
+        assert coordinator.get_track("mic")["committedFrames"] == 512
+
+        # Next commit with same 1024 frames must NOT be treated as a no-op!
+        monkeypatch.setattr(os, "replace", real_replace)
+        coordinator.commit_track("mic", segments=["mic_0000.pcm.part"], committed_frames=1024)
+        assert coordinator.get_track("mic")["committedFrames"] == 1024
+    finally:
+        monkeypatch.setattr(os, "replace", real_replace)
+        coordinator.close()
+
+
+def test_track_spool_does_not_advance_committed_frames_on_manifest_permission_error(
+    tmp_path, monkeypatch
+):
+    """H4: TrackSpool marks failed and preserves durable committed_frames on PermissionError."""
+    from audio import capture_manifest as cm_mod
+
+    monkeypatch.setattr(cm_mod, "_MANIFEST_REPLACE_BACKOFF_S", (0.001,))
+    coordinator, spool = _open_spool(tmp_path, flush_interval_s=0.05)
+    real_replace = os.replace
+    try:
+        c1 = np.full((256, 2), 0.1, dtype=np.float32).tobytes()
+        assert spool.append(c1)
+        deadline = time.monotonic() + 1.0
+        while spool.committed_frames < 256 and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert spool.committed_frames == 256
+
+        # Now fail all subsequent manifest replacements with PermissionError.
+        monkeypatch.setattr(
+            os,
+            "replace",
+            lambda _src, _dst: (_ for _ in ()).throw(PermissionError("antivirus lock")),
+        )
+        c2 = np.full((256, 2), 0.2, dtype=np.float32).tobytes()
+        assert spool.append(c2)
+        result = spool.close()
+        assert result.fail_reason is not None
+        assert "manifest commit failed" in result.fail_reason
+        assert result.committed_frames == 256
+        assert coordinator.get_track("mic")["committedFrames"] == 256
+    finally:
+        monkeypatch.setattr(os, "replace", real_replace)
+        coordinator.close()

@@ -360,6 +360,70 @@ function createTranscriptionService(deps) {
     return buildManagedPythonModuleArgs('diarization.guided_transcription', args);
   }
 
+  const activeParakeetDecodeDirs = new Set();
+
+  async function cleanupParakeetDecodeTempDirs() {
+    if (
+      typeof os?.tmpdir !== 'function'
+      || typeof fs?.promises?.readdir !== 'function'
+      || typeof fs?.promises?.lstat !== 'function'
+      || typeof fs?.promises?.realpath !== 'function'
+      || typeof fs?.promises?.rm !== 'function'
+    ) {
+      return { removed: [] };
+    }
+    const removed = [];
+    let realTmpRoot = null;
+    try {
+      realTmpRoot = await fs.promises.realpath(os.tmpdir());
+    } catch (_error) {
+      return { removed };
+    }
+    let entries = [];
+    try {
+      entries = await fs.promises.readdir(realTmpRoot, { withFileTypes: true });
+    } catch (error) {
+      if (error && error.code !== 'ENOENT') {
+        console.warn('Could not scan temp dir for stale Parakeet decode directories:', error.message);
+      }
+      return { removed };
+    }
+    for (const entry of entries) {
+      if (!entry || !/^avanevis-parakeet-decode-[A-Za-z0-9._-]+$/.test(entry.name)) {
+        continue;
+      }
+      const candidatePath = path.join(realTmpRoot, entry.name);
+      if (activeParakeetDecodeDirs.has(candidatePath)) {
+        continue;
+      }
+      try {
+        const stat = await fs.promises.lstat(candidatePath);
+        if (!stat || stat.isSymbolicLink() || !stat.isDirectory()) {
+          continue;
+        }
+        const resolved = await fs.promises.realpath(candidatePath);
+        if (resolved !== candidatePath) {
+          continue;
+        }
+        if (activeParakeetDecodeDirs.has(resolved)) {
+          continue;
+        }
+        await fs.promises.rm(candidatePath, {
+          recursive: true,
+          force: true,
+          maxRetries: 3,
+          retryDelay: 25,
+        });
+        removed.push(candidatePath);
+      } catch (error) {
+        if (error && error.code !== 'ENOENT') {
+          console.warn('Could not clean up stale Parakeet decode temp directory:', error.message);
+        }
+      }
+    }
+    return { removed };
+  }
+
   async function cleanupGuidedTranscriptTempFiles() {
     const recordingsDir = getRecordingsDir();
     try {
@@ -402,18 +466,92 @@ function createTranscriptionService(deps) {
     }
   }
 
-  function buildParakeetProbeCacheKey({ runtimePath, expectedDevice, adapterId = null, windowsSystemCudaDirs = [] }) {
-    const normalizedDir = runtimePath ? path.resolve(runtimePath) : '';
-    const normalizedCuda = Array.isArray(windowsSystemCudaDirs) ? windowsSystemCudaDirs : [];
-    return JSON.stringify([normalizedDir, String(expectedDevice || ''), String(adapterId || ''), normalizedCuda]);
+  async function buildCudaProbeFingerprint(expectedDevice, windowsSystemCudaDirs = []) {
+    if (expectedDevice !== 'cuda') {
+      return 'non-cuda';
+    }
+    const dirStamps = (Array.isArray(windowsSystemCudaDirs) ? windowsSystemCudaDirs : []).map((dir) => ({
+      dir: String(dir || ''),
+      stamp: getParakeetRuntimeDirStamp(dir),
+    }));
+    let cachedCudaSummary = null;
+    if (typeof getCachedCudaStatus === 'function') {
+      try {
+        const cached = getCachedCudaStatus();
+        if (cached && typeof cached === 'object') {
+          cachedCudaSummary = {
+            available: Boolean(cached.available),
+            driverVersion: cached.driverVersion || cached.driver?.version || null,
+            cudaMajor: cached.cudaMajor || null,
+            runtimeValid: cached.runtimeValid ?? null,
+            checkedAt: cached.checkedAt || null,
+          };
+        }
+      } catch (_error) {
+        cachedCudaSummary = 'error';
+      }
+    }
+    let systemCudaSummary = null;
+    if (typeof getSystemCudaStatus === 'function') {
+      try {
+        const sys = await Promise.resolve(getSystemCudaStatus());
+        if (sys && typeof sys === 'object') {
+          systemCudaSummary = {
+            overallStatus: sys.overallStatus || null,
+            driver: sys.driver?.version || null,
+            cuda13: sys.cuda13?.version || null,
+            cudnn9: Boolean(sys.cudnn9 && sys.cudnn9.found),
+            parakeetGpuReady: Boolean(sys.backends?.parakeetGpu?.ready),
+            checkedAt: sys.checkedAt || null,
+          };
+        }
+      } catch (_error) {
+        systemCudaSummary = 'error';
+      }
+    }
+    return JSON.stringify([dirStamps, cachedCudaSummary, systemCudaSummary]);
   }
 
-  function recordVerifiedParakeetProbe({ runtimePath, expectedDevice, adapterId = null, windowsSystemCudaDirs = [] }) {
+  function buildParakeetProbeCacheKey({
+    runtimePath,
+    expectedDevice,
+    adapterId = null,
+    windowsSystemCudaDirs = [],
+    cudaFingerprint = 'non-cuda',
+    runtimeLockId = '',
+  }) {
+    const normalizedDir = runtimePath ? path.resolve(runtimePath) : '';
+    const normalizedCuda = Array.isArray(windowsSystemCudaDirs) ? windowsSystemCudaDirs : [];
+    return JSON.stringify([
+      normalizedDir,
+      String(expectedDevice || ''),
+      String(adapterId || ''),
+      normalizedCuda,
+      String(cudaFingerprint || ''),
+      String(runtimeLockId || ''),
+    ]);
+  }
+
+  function recordVerifiedParakeetProbe({
+    runtimePath,
+    expectedDevice,
+    adapterId = null,
+    windowsSystemCudaDirs = [],
+    cudaFingerprint = 'non-cuda',
+    runtimeLockId = '',
+  }) {
     const stamp = getParakeetRuntimeDirStamp(runtimePath);
     if (!stamp || !runtimePath || !expectedDevice) {
       return;
     }
-    const key = buildParakeetProbeCacheKey({ runtimePath, expectedDevice, adapterId, windowsSystemCudaDirs });
+    const key = buildParakeetProbeCacheKey({
+      runtimePath,
+      expectedDevice,
+      adapterId,
+      windowsSystemCudaDirs,
+      cudaFingerprint,
+      runtimeLockId,
+    });
     verifiedParakeetProbeCache.set(key, {
       device: expectedDevice,
       deviceAvailable: true,
@@ -1226,12 +1364,26 @@ function createTranscriptionService(deps) {
     }) || '';
   }
 
-  async function probeParakeetAtRuntime(runtimePath, expectedDevice, registerProcess, { adapterId = null, bypassCache = false } = {}) {
+  async function probeParakeetAtRuntime(
+    runtimePath,
+    expectedDevice,
+    registerProcess,
+    { adapterId = null, bypassCache = false, runtimeLockId = '' } = {},
+  ) {
     const windowsSystemCudaDirs = await getParakeetSystemCudaDirs(expectedDevice);
     if (requiresStoreParakeetCuda(expectedDevice) && windowsSystemCudaDirs.length === 0) {
+      invalidateParakeetProbeCache();
       return { device: 'cpu', deviceAvailable: false };
     }
-    const cacheKey = buildParakeetProbeCacheKey({ runtimePath, expectedDevice, adapterId, windowsSystemCudaDirs });
+    const cudaFingerprint = await buildCudaProbeFingerprint(expectedDevice, windowsSystemCudaDirs);
+    const cacheKey = buildParakeetProbeCacheKey({
+      runtimePath,
+      expectedDevice,
+      adapterId,
+      windowsSystemCudaDirs,
+      cudaFingerprint,
+      runtimeLockId,
+    });
     const currentStamp = getParakeetRuntimeDirStamp(runtimePath);
     if (!bypassCache && currentStamp) {
       const cached = verifiedParakeetProbeCache.get(cacheKey);
@@ -1263,11 +1415,51 @@ function createTranscriptionService(deps) {
     });
     const parsed = parseDeviceProbeStdout(stdout);
     if (parsed && parsed.deviceAvailable === true && parsed.device === expectedDevice) {
-      recordVerifiedParakeetProbe({ runtimePath, expectedDevice, adapterId, windowsSystemCudaDirs });
+      recordVerifiedParakeetProbe({
+        runtimePath,
+        expectedDevice,
+        adapterId,
+        windowsSystemCudaDirs,
+        cudaFingerprint,
+        runtimeLockId,
+      });
     } else {
       verifiedParakeetProbeCache.delete(cacheKey);
     }
     return parsed;
+  }
+
+  async function acquireParakeetDecodeTempDir() {
+    if (typeof fs?.promises?.mkdtemp !== 'function' || typeof os?.tmpdir !== 'function') {
+      return { dir: null, release: async () => {} };
+    }
+    let dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'avanevis-parakeet-decode-'));
+    let tracked = dir;
+    if (typeof fs?.promises?.realpath === 'function') {
+      try {
+        tracked = await fs.promises.realpath(dir);
+      } catch (_error) {
+        tracked = dir;
+      }
+    }
+    activeParakeetDecodeDirs.add(tracked);
+    return {
+      dir,
+      release: async () => {
+        if (!dir) return;
+        const dirToRemove = dir;
+        const trackedDir = tracked;
+        dir = null;
+        tracked = null;
+        try {
+          await fs.promises.rm(dirToRemove, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+        } catch (_error) {
+          // Best-effort; stale dir is also cleaned up on next startup.
+        } finally {
+          if (trackedDir) activeParakeetDecodeDirs.delete(trackedDir);
+        }
+      },
+    };
   }
 
   async function runParakeetProcess({ audioFile, candidatePath, request, runtimePath, modelPath,
@@ -1283,94 +1475,105 @@ function createTranscriptionService(deps) {
       );
     }
     beforeSpawn();
-    return new Promise((resolve, reject) => {
-      const commandArgs = [
-        '--run-module', 'transcription.parakeet_transcriber', '--module-args',
-        '--file', audioFile, '--output', candidatePath,
-        '--model-dir', modelPath, '--adapter-id', request.adapterId,
-        '--artifact-revision', request.artifactRevision,
-        '--runtime-lock-id', request.runtimeLockId,
-        '--model-id', request.modelId,
-        '--ffmpeg', pythonConfig.ffmpegPath,
-      ];
-      if (vadPath) commandArgs.push('--vad-dir', vadPath);
-      if (speakerTurnsPath) commandArgs.push('--speaker-turns-json', speakerTurnsPath);
-      if (preparedAudioPath) commandArgs.push('--prepared-audio', preparedAudioPath);
-      const executable = resolveParakeetPythonExecutable({
-        pythonExe: pythonConfig.pythonExe, backendPath: pythonConfig.backendPath,
-        runtimeDir: runtimePath,
-        cacheRoot: parakeetInterpreterCacheRoot(app.getPath('userData'), path),
-      });
-      const child = spawnParakeetWithStoreCache(
-        getBackendModuleArgs('transcription.parakeet_bootstrap',
-          buildParakeetBootstrapArgs({
-            backendPath: pythonConfig.backendPath,
-            runtimeDir: runtimePath,
-            pthFile: resolveEmbeddedPythonPth(executable, fs),
-            bundledSitePackages: resolveParakeetBundledSitePackages(request.adapterId),
-            commandArgs,
-          })),
-        { runtimeDir: runtimePath, cwd: pythonConfig.backendPath },
-        windowsSystemCudaDirs,
-      );
-      if (typeof registerProcess === 'function') registerProcess(child);
-      const output = collectPythonProcessOutput(child, { jsonResult: true });
-      let settled = false;
-      let spawnError = null;
-      child.on('error', (error) => { spawnError = error; });
-      child.on('close', (code) => {
-        if (settled) return;
-        settled = true;
-        try {
-          output.assertStdoutWithinLimit();
-          if (spawnError) throw spawnError;
-          if (code !== 0) {
-            invalidateParakeetProbeCache();
-            throw buildParakeetProcessError(output.getStderr(), sanitizeTranscriptionError);
-          }
-          const result = JSON.parse(output.getStdout());
-          const resultLanguage = String(result && result.language || '').trim().toLowerCase();
-          const validLanguage = resultLanguage === 'auto'
-            || resultLanguage === 'en'
-            || PARAKEET_SUPPORTED_LANGUAGES.includes(resultLanguage);
-          if (!result || result.engine !== 'parakeet' || result.device !== expectedDevice
-              || result.computeType !== expectedComputeType || !validLanguage
-              || result.modelId !== request.modelId
-              || result.boundaryPolicy !== request.boundaryPolicy
-              || result.adapterId !== request.adapterId
-              || result.artifactRevision !== request.artifactRevision
-              || result.runtimeLockId !== request.runtimeLockId
-              || result.output_file !== candidatePath
-              || !Array.isArray(result.segments) || !Number.isFinite(result.duration)
-              || result.duration < 0 || typeof result.text !== 'string') {
-            const error = new Error('Parakeet returned invalid or mismatched output.');
-            error.code = 'PARAKEET_INVALID_OUTPUT';
-            throw error;
-          }
-          let previousStart = -Infinity;
-          for (const segment of result.segments) {
-            if (!segment || !Number.isFinite(segment.start) || !Number.isFinite(segment.end)
-                || segment.start < 0 || segment.start < previousStart
-                || segment.end < segment.start
-                || segment.end > result.duration + .08 || typeof segment.text !== 'string') {
-              const error = new Error('Parakeet returned invalid timestamps.');
+    const decodeTemp = await acquireParakeetDecodeTempDir();
+    const executable = resolveParakeetPythonExecutable({
+      pythonExe: pythonConfig.pythonExe, backendPath: pythonConfig.backendPath,
+      runtimeDir: runtimePath,
+      cacheRoot: parakeetInterpreterCacheRoot(app.getPath('userData'), path),
+    });
+    const commandArgs = [
+      '--run-module', 'transcription.parakeet_transcriber', '--module-args',
+      '--file', audioFile, '--output', candidatePath,
+      '--model-dir', modelPath, '--adapter-id', request.adapterId,
+      '--artifact-revision', request.artifactRevision,
+      '--runtime-lock-id', request.runtimeLockId,
+      '--model-id', request.modelId,
+      '--ffmpeg', pythonConfig.ffmpegPath,
+    ];
+    if (vadPath) commandArgs.push('--vad-dir', vadPath);
+    if (speakerTurnsPath) commandArgs.push('--speaker-turns-json', speakerTurnsPath);
+    if (preparedAudioPath) commandArgs.push('--prepared-audio', preparedAudioPath);
+    if (decodeTemp.dir) commandArgs.push('--decode-temp-dir', decodeTemp.dir);
+    try {
+      return await new Promise((resolve, reject) => {
+        const child = spawnParakeetWithStoreCache(
+          getBackendModuleArgs('transcription.parakeet_bootstrap',
+            buildParakeetBootstrapArgs({
+              backendPath: pythonConfig.backendPath,
+              runtimeDir: runtimePath,
+              pthFile: resolveEmbeddedPythonPth(executable, fs),
+              bundledSitePackages: resolveParakeetBundledSitePackages(request.adapterId),
+              commandArgs,
+            })),
+          { runtimeDir: runtimePath, cwd: pythonConfig.backendPath },
+          windowsSystemCudaDirs,
+        );
+        if (typeof registerProcess === 'function') registerProcess(child);
+        const output = collectPythonProcessOutput(child, { jsonResult: true });
+        let settled = false;
+        let spawnError = null;
+        child.on('error', (error) => { spawnError = error; });
+        child.on('close', async (code) => {
+          if (settled) return;
+          settled = true;
+          try {
+            output.assertStdoutWithinLimit();
+            if (spawnError) throw spawnError;
+            if (code !== 0) {
+              invalidateParakeetProbeCache();
+              throw buildParakeetProcessError(output.getStderr(), sanitizeTranscriptionError);
+            }
+            const result = JSON.parse(output.getStdout());
+            const resultLanguage = String(result && result.language || '').trim().toLowerCase();
+            const validLanguage = resultLanguage === 'auto'
+              || resultLanguage === 'en'
+              || PARAKEET_SUPPORTED_LANGUAGES.includes(resultLanguage);
+            const validComputeType = result.computeType === expectedComputeType
+              || (expectedComputeType === 'bfloat16' && result.computeType === 'float32');
+            if (!result || result.engine !== 'parakeet' || result.device !== expectedDevice
+                || !validComputeType || !validLanguage
+                || result.modelId !== request.modelId
+                || result.boundaryPolicy !== request.boundaryPolicy
+                || result.adapterId !== request.adapterId
+                || result.artifactRevision !== request.artifactRevision
+                || result.runtimeLockId !== request.runtimeLockId
+                || result.output_file !== candidatePath
+                || !Array.isArray(result.segments) || !Number.isFinite(result.duration)
+                || result.duration < 0 || typeof result.text !== 'string') {
+              const error = new Error('Parakeet returned invalid or mismatched output.');
               error.code = 'PARAKEET_INVALID_OUTPUT';
               throw error;
             }
-            previousStart = segment.start;
+            let previousStart = -Infinity;
+            for (const segment of result.segments) {
+              if (!segment || !Number.isFinite(segment.start) || !Number.isFinite(segment.end)
+                  || segment.start < 0 || segment.start < previousStart
+                  || segment.end < segment.start
+                  || segment.end > result.duration + .08 || typeof segment.text !== 'string') {
+                const error = new Error('Parakeet returned invalid timestamps.');
+                error.code = 'PARAKEET_INVALID_OUTPUT';
+                throw error;
+              }
+              previousStart = segment.start;
+            }
+            const postCudaFingerprint = await buildCudaProbeFingerprint(expectedDevice, windowsSystemCudaDirs);
+            recordVerifiedParakeetProbe({
+              runtimePath,
+              expectedDevice,
+              adapterId: request.adapterId,
+              windowsSystemCudaDirs,
+              cudaFingerprint: postCudaFingerprint,
+              runtimeLockId: request.runtimeLockId,
+            });
+            resolve(result);
+          } catch (error) {
+            reject(error);
           }
-          recordVerifiedParakeetProbe({
-            runtimePath,
-            expectedDevice,
-            adapterId: request.adapterId,
-            windowsSystemCudaDirs,
-          });
-          resolve(result);
-        } catch (error) {
-          reject(error);
-        }
+        });
       });
-    });
+    } finally {
+      await decodeTemp.release();
+    }
   }
 
   function createParakeetError(message, code) {
@@ -1432,7 +1635,10 @@ function createTranscriptionService(deps) {
     if (probeParakeetRuntime || !skipStandaloneProbe) {
       const probe = await (probeParakeetRuntime
         ? probeParakeetRuntime(runtimePath, { expectedDevice: spec.device, adapterId: request.adapterId, registerProcess })
-        : probeParakeetAtRuntime(runtimePath, spec.device, registerProcess, { adapterId: request.adapterId }));
+        : probeParakeetAtRuntime(runtimePath, spec.device, registerProcess, {
+          adapterId: request.adapterId,
+          runtimeLockId: request.runtimeLockId,
+        }));
       checkInterrupted();
       if (!probe || probe.deviceAvailable !== true || probe.device !== spec.device) {
         throw createParakeetError(
@@ -3149,6 +3355,8 @@ function createTranscriptionService(deps) {
     canStartGuidedDiarization,
     resolveGuidedDiarizationStatus,
     cleanupGuidedTranscriptTempFiles,
+    cleanupParakeetDecodeTempDirs,
+    invalidateParakeetProbeCache,
     admitMeetingTranscriptionJob,
     finalizeRecordingTranscription,
     validateImportSelection,

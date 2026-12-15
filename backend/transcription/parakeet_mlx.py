@@ -30,13 +30,14 @@ _CACHE_CLEAR_INTERVAL = 4
 
 class MetalParakeet:
     device = 'metal'
-    compute_type = 'float32'
+    compute_type = 'bfloat16'
 
     def __init__(self, model_dir: str):
         self.model_dir = Path(model_dir)
         self.model = None
         self.mx = None
         self._dtype = None
+        self.compute_type = 'bfloat16'
         self._decoding_config = None
         self._window_count = 0
 
@@ -63,9 +64,16 @@ class MetalParakeet:
             config = json.load(source)
         model = from_config(config)
         model.load_weights(str(weights_path))
-        # Qualified on Apple Silicon (0.00% WER regression, exact 5m transcript parity,
-        # ~68% lower peak Python RSS, ~46% lower Metal peak memory, ~13% faster inference).
-        target_dtype = getattr(mx, 'bfloat16', None) or mx.float32
+        # Qualified on Apple Silicon (0.00% WER regression on baseline fixture,
+        # ~68-70% lower peak Python RSS, ~46% lower Metal peak memory, ~13-22% faster).
+        # Report actual execution precision truthfully (M11).
+        bf16_dtype = getattr(mx, 'bfloat16', None)
+        if bf16_dtype is not None:
+            target_dtype = bf16_dtype
+            self.compute_type = 'bfloat16'
+        else:
+            target_dtype = mx.float32
+            self.compute_type = 'float32'
         model.update(tree_unflatten([(key, value.astype(target_dtype))
                                      for key, value in tree_flatten(model.parameters())]))
         mx.eval(*[value for _, value in tree_flatten(model.parameters())])

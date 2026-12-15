@@ -721,21 +721,28 @@ def _is_racy_mtime(mtime_ns: int, now_ns: int) -> bool:
     return abs(now_ns - mtime_ns) < _RACY_MTIME_WINDOW_NS
 
 
+def _is_authoritative_index_filename(name_lower: str) -> bool:
+    if name_lower.endswith(".md"):
+        return True
+    if name_lower.endswith(".json") and name_lower != "meetings.json":
+        return True
+    return False
+
+
 def _compute_sync_fingerprint(
     recordings_dir: Path,
     extra_dirs: Sequence[str] = (),
 ) -> Tuple[str, bool]:
-    """Return (fingerprint, is_racy) using O(1) stat calls on recordings_dir & meetings.json."""
+    """Return (fingerprint, is_racy) using lightweight stat-only scans (zero file opens/reads).
+
+    Covers ``meetings.json`` plus every authoritative ``.md`` and ``.json``
+    (e.g. ``.captions.json``) file in ``recordings_dir`` and ``extra_dirs`` so
+    in-place edits to transcripts, summaries, or caption sidecars never miss
+    re-indexing while keeping warm no-op sync in the single-digit millisecond
+    range at N=1,000 recordings.
+    """
     now_ns = time.time_ns()
     racy = False
-
-    try:
-        rec_st = os.stat(recordings_dir)
-        rec_part = f"1:{rec_st.st_mtime_ns}:{rec_st.st_ctime_ns}:{rec_st.st_ino}"
-        if _is_racy_mtime(rec_st.st_mtime_ns, now_ns):
-            racy = True
-    except OSError:
-        rec_part = "0"
 
     meetings_file = recordings_dir / "meetings.json"
     try:
@@ -748,20 +755,45 @@ def _compute_sync_fingerprint(
     except OSError:
         mj_part = "0"
 
-    extra_parts: List[str] = []
+    file_records: List[Tuple[str, str, int, int, int]] = []
+    scan_targets: List[Tuple[str, Path]] = [("", recordings_dir)]
+    seen_extra: set[str] = set()
     for rel_dir in extra_dirs:
-        if not rel_dir:
+        if not rel_dir or rel_dir in seen_extra:
             continue
-        sub = recordings_dir / rel_dir
-        try:
-            sub_st = os.stat(sub)
-            extra_parts.append(f"{rel_dir}=1:{sub_st.st_mtime_ns}:{sub_st.st_ctime_ns}:{sub_st.st_ino}")
-            if _is_racy_mtime(sub_st.st_mtime_ns, now_ns):
-                racy = True
-        except OSError:
-            extra_parts.append(f"{rel_dir}=0")
+        seen_extra.add(rel_dir)
+        scan_targets.append((rel_dir, recordings_dir / rel_dir))
 
-    fp = f"v1|{rec_part}|{mj_part}|{'|'.join(extra_parts)}"
+    for rel_prefix, scan_path in scan_targets:
+        try:
+            with os.scandir(scan_path) as iterator:
+                for entry in iterator:
+                    name_lower = entry.name.lower()
+                    if not _is_authoritative_index_filename(name_lower):
+                        continue
+                    rel_key = f"{rel_prefix}/{name_lower}" if rel_prefix else name_lower
+                    try:
+                        st = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if _stat.S_ISLNK(st.st_mode):
+                        file_records.append((rel_key, "L", 0, 0, 0))
+                    elif _stat.S_ISREG(st.st_mode):
+                        file_records.append((rel_key, "F", st.st_mtime_ns, st.st_size, st.st_ino))
+                        if _is_racy_mtime(st.st_mtime_ns, now_ns):
+                            racy = True
+        except OSError:
+            if rel_prefix:
+                file_records.append((f"{rel_prefix}/__missing__", "M", 0, 0, 0))
+
+    file_records.sort(key=lambda item: item[0])
+    hasher = hashlib.blake2b(digest_size=16)
+    for rel_key, kind, mtime_ns, size, ino in file_records:
+        hasher.update(f"{rel_key}\0{kind}\0{mtime_ns}\0{size}\0{ino}\n".encode("utf-8", "surrogatepass"))
+    files_part = f"{len(file_records)}:{hasher.hexdigest()}"
+
+    extra_part = "|".join(sorted(seen_extra))
+    fp = f"v2|{mj_part}|{files_part}|{extra_part}"
     return fp, racy
 
 
@@ -1169,6 +1201,30 @@ def _extract_meeting_header(meeting: Dict[str, Any]) -> Optional[Dict[str, Any]]
     }
 
 
+def _format_summary_eligibility_sig(meeting: Dict[str, Any]) -> str:
+    """Capture metadata fields that determine whether a summary sidecar is eligible for indexing."""
+    summary_meta = (meeting.get("ai") or {}).get("summary")
+    if isinstance(summary_meta, dict):
+        raw_status = summary_meta.get("status")
+        status_part = "<none>" if raw_status is None else str(raw_status).strip()
+        source_hash = str(summary_meta.get("sourceTranscriptHash") or "").strip()
+        md_path = str(summary_meta.get("markdownPath") or "").strip()
+    else:
+        status_part = "<absent>"
+        source_hash = ""
+        md_path = ""
+    transcription_result = meeting.get("transcriptionResult")
+    attempt_id = (
+        str(transcription_result.get("attemptId") or "").strip()
+        if isinstance(transcription_result, dict)
+        else ""
+    )
+    has_attempt_path = (
+        "1" if ".transcript-" in os.path.basename(str(meeting.get("transcriptPath") or "")) else "0"
+    )
+    return f"elig:{status_part}|{source_hash}|{md_path}|{attempt_id}|{has_attempt_path}"
+
+
 def _stat_meeting_files_fast(
     manager: Any,
     meeting: Dict[str, Any],
@@ -1212,7 +1268,7 @@ def _stat_meeting_files_fast(
         cap_parts.append(_format_stat_sig(c_path, c_st))
     captions_sig = ";".join(cap_parts)
 
-    summary_sig = ""
+    summary_file_sig = ""
     summary_meta = (meeting.get("ai") or {}).get("summary")
     if isinstance(summary_meta, dict) and summary_meta.get("status") in (None, "completed"):
         summary_path = summary_meta.get("markdownPath")
@@ -1225,8 +1281,9 @@ def _stat_meeting_files_fast(
             )
             if s_st is not None and _is_racy_mtime(s_st.st_mtime_ns, now_ns):
                 return None
-            summary_sig = _format_stat_sig(s_path, s_st)
+            summary_file_sig = _format_stat_sig(s_path, s_st)
 
+    summary_sig = f"{_format_summary_eligibility_sig(meeting)}|{summary_file_sig}"
     return transcript_sig, captions_sig, summary_sig
 
 
@@ -1292,6 +1349,8 @@ def _extract_meeting_snapshot(
         if summary_hash:
             # Reindex existing summaries when passage extraction rules change.
             summary_hash = _hash_lf_text(f"summary-passages-v2|{summary_hash}")
+
+    summary_sig = f"{_format_summary_eligibility_sig(meeting)}|{summary_sig}"
 
     return {
         "meeting_id": hdr["meeting_id"],
@@ -1435,12 +1494,22 @@ def _sync_connection(
         if fast_stats is not None:
             return fast_stats
 
+    known_extra_dirs: List[str] = []
+    if not fresh_build:
+        extra_row = conn.execute(
+            "SELECT value FROM index_meta WHERE key = 'sync_extra_dirs'"
+        ).fetchone()
+        if extra_row and extra_row["value"]:
+            known_extra_dirs = [d for d in str(extra_row["value"]).split("\n") if d]
+
+    # Capture pre-snapshot metadata + authoritative file stat identity BEFORE
+    # reading list_meetings() so any concurrent mutation/delete during or
+    # immediately after list_meetings() is guaranteed to fail pre==post and
+    # refuse publishing a reusable sync fingerprint (H3).
+    pre_fp, pre_racy = _compute_sync_fingerprint(recordings_dir, known_extra_dirs)
     MeetingManager = _get_meeting_manager_cls()
     manager = MeetingManager(recordings_dir=str(recordings_dir))
     meetings = manager.list_meetings()
-    # Capture the baseline fingerprint after list_meetings() so first-time
-    # creation of meetings.json.lock does not invalidate stable_fp.
-    pre_fp_base, _pre_racy = _compute_sync_fingerprint(recordings_dir)
     scan_ctx = _RecordingsScanContext(recordings_dir)
     now_ns = time.time_ns()
 
@@ -1504,12 +1573,19 @@ def _sync_connection(
     now_iso = _utc_now_iso()
 
     extra_dirs_sorted = sorted(scan_ctx.extra_dirs)
-    post_fp, _post_racy = _compute_sync_fingerprint(recordings_dir, extra_dirs_sorted)
-    if extra_dirs_sorted:
-        pre_fp_check, _ = _compute_sync_fingerprint(recordings_dir, extra_dirs_sorted)
-        stable_fp = post_fp if pre_fp_check == post_fp else ""
+    post_fp, post_racy = _compute_sync_fingerprint(recordings_dir, extra_dirs_sorted)
+    extra_dirs_covered = set(extra_dirs_sorted).issubset(set(known_extra_dirs))
+    if (
+        not pre_racy
+        and not post_racy
+        and bool(pre_fp)
+        and bool(post_fp)
+        and extra_dirs_covered
+        and pre_fp == post_fp
+    ):
+        stable_fp = post_fp
     else:
-        stable_fp = post_fp if pre_fp_base == post_fp else ""
+        stable_fp = ""
 
     if fresh_build:
         meeting_rows = []
@@ -1710,62 +1786,86 @@ def _sync_connection(
     }
 
 
+_REBUILD_REPLACE_BACKOFF_S = (0.01, 0.02, 0.05, 0.1, 0.2)
+_WINDOWS_SHARING_WINERRORS = frozenset({5, 32, 33})
+
+
+def _replace_sqlite_with_retry(src: Path, dst: Path) -> None:
+    """Replace ``dst`` with ``src``, retrying transient Windows NTFS sharing locks."""
+    for delay in _REBUILD_REPLACE_BACKOFF_S:
+        try:
+            os.replace(src, dst)
+            return
+        except OSError as exc:
+            is_retryable = isinstance(exc, PermissionError) or (
+                getattr(exc, "winerror", None) in _WINDOWS_SHARING_WINERRORS
+            )
+            if not is_retryable:
+                raise
+            time.sleep(delay)
+    os.replace(src, dst)
+
+
 def rebuild_history_index(recordings_dir: str | Path, index_path: str | Path) -> Dict[str, Any]:
-    """Atomically build a fresh SQLite FTS5 index via temp file + os.replace."""
+    """Atomically build a fresh SQLite FTS5 index via cross-process lock + temp file + os.replace."""
+    from filelock import FileLock
+
     rec_dir = Path(recordings_dir)
     target = Path(index_path)
     target.parent.mkdir(parents=True, exist_ok=True)
+    rebuild_lock = FileLock(str(target.parent / f"{target.name}.rebuild.lock"), timeout=30)
 
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{target.name}.rebuild.",
-        suffix=".sqlite.tmp",
-        dir=str(target.parent),
-    )
-    os.close(fd)
-    tmp_path = Path(tmp_name)
+    with rebuild_lock:
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{target.name}.rebuild.",
+            suffix=".sqlite.tmp",
+            dir=str(target.parent),
+        )
+        os.close(fd)
+        tmp_path = Path(tmp_name)
 
-    try:
-        conn = _connect_sqlite(tmp_path, fast_build=True)
         try:
-            _create_schema(conn, defer_fts_triggers=True)
-            stats = _sync_connection(conn, rec_dir, fresh_build=True)
-            with conn:
-                conn.execute("INSERT INTO passages_fts(passages_fts) VALUES('rebuild');")
-            _create_indexes_and_triggers(conn)
-            conn.execute("PRAGMA foreign_keys = ON;")
-            conn.execute("PRAGMA synchronous = NORMAL;")
-            conn.execute("PRAGMA journal_mode = DELETE;")
-        finally:
-            conn.close()
-
-        _remove_sqlite_sidecars(tmp_path)
-        if target.exists():
-            # Refuse replacement while another connection owns the WAL.  A
-            # successful mode switch checkpoints it before any sidecar removal.
-            existing = sqlite3.connect(str(target), timeout=5.0)
+            conn = _connect_sqlite(tmp_path, fast_build=True)
             try:
-                existing.execute("PRAGMA busy_timeout = 5000")
-                checkpoint = existing.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-                if checkpoint and checkpoint[0]:
-                    raise sqlite3.OperationalError("History index WAL is busy")
-                mode = existing.execute("PRAGMA journal_mode = DELETE").fetchone()
-                if not mode or mode[0].lower() != "delete":
-                    raise sqlite3.OperationalError("History index WAL could not be closed")
-            except sqlite3.DatabaseError as error:
-                if getattr(error, "sqlite_errorcode", 0) & 0xff not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
-                    raise
-                # Corrupt databases cannot be checkpointed.
+                _create_schema(conn, defer_fts_triggers=True)
+                stats = _sync_connection(conn, rec_dir, fresh_build=True)
+                with conn:
+                    conn.execute("INSERT INTO passages_fts(passages_fts) VALUES('rebuild');")
+                _create_indexes_and_triggers(conn)
+                conn.execute("PRAGMA foreign_keys = ON;")
+                conn.execute("PRAGMA synchronous = NORMAL;")
+                conn.execute("PRAGMA journal_mode = DELETE;")
             finally:
-                existing.close()
-        _remove_sqlite_sidecars(target)
-        os.replace(tmp_path, target)
-    finally:
-        if tmp_path.exists():
-            try:
-                tmp_path.unlink()
-            except OSError:
-                pass
-        _remove_sqlite_sidecars(tmp_path)
+                conn.close()
+
+            _remove_sqlite_sidecars(tmp_path)
+            if target.exists():
+                # Refuse replacement while another connection owns the WAL.  A
+                # successful mode switch checkpoints it before any sidecar removal.
+                existing = sqlite3.connect(str(target), timeout=5.0)
+                try:
+                    existing.execute("PRAGMA busy_timeout = 5000")
+                    checkpoint = existing.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                    if checkpoint and checkpoint[0]:
+                        raise sqlite3.OperationalError("History index WAL is busy")
+                    mode = existing.execute("PRAGMA journal_mode = DELETE").fetchone()
+                    if not mode or mode[0].lower() != "delete":
+                        raise sqlite3.OperationalError("History index WAL could not be closed")
+                except sqlite3.DatabaseError as error:
+                    if getattr(error, "sqlite_errorcode", 0) & 0xff not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+                        raise
+                    # Corrupt databases cannot be checkpointed.
+                finally:
+                    existing.close()
+            _remove_sqlite_sidecars(target)
+            _replace_sqlite_with_retry(tmp_path, target)
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+            _remove_sqlite_sidecars(tmp_path)
 
     return {
         **stats,

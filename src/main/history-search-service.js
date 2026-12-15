@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const { normalizeTagsFilter } = require('../renderer/tag-helpers');
 
 /**
@@ -117,13 +118,89 @@ function createHistorySearchService(deps) {
     return path.join(getSearchDir(), 'history-index.sqlite');
   }
 
+  function scanAuthoritativeFilesFingerprint(recordingsDir) {
+    if (typeof fs?.readdirSync !== 'function') {
+      return { key: 'u', racy: false };
+    }
+    const statFn = typeof fs?.lstatSync === 'function'
+      ? fs.lstatSync.bind(fs)
+      : (typeof fs?.statSync === 'function' ? fs.statSync.bind(fs) : null);
+    if (!statFn) {
+      return { key: 'u', racy: false };
+    }
+    const nowMs = Date.now();
+    const records = [];
+    let racy = false;
+
+    const visitDir = (dirPath, relPrefix, depth) => {
+      let entries;
+      try {
+        entries = fs.readdirSync(dirPath, { withFileTypes: true });
+      } catch (_err) {
+        return;
+      }
+      for (const entry of entries) {
+        const name = entry && entry.name ? String(entry.name) : '';
+        if (!name) continue;
+        const lower = name.toLowerCase();
+        const fullPath = path.join(dirPath, name);
+        const relKey = relPrefix ? `${relPrefix}/${lower}` : lower;
+
+        if (typeof entry.isDirectory === 'function' && entry.isDirectory()) {
+          if (depth < 1 && !name.startsWith('.') && !lower.endsWith('.capture')) {
+            visitDir(fullPath, relKey, depth + 1);
+          }
+          continue;
+        }
+        const isAuthFile = lower.endsWith('.md') || (lower.endsWith('.json') && lower !== 'meetings.json');
+        if (!isAuthFile) continue;
+
+        try {
+          const st = statFn(fullPath, { bigint: true });
+          if (!st) continue;
+          if (typeof st.isSymbolicLink === 'function' && st.isSymbolicLink()) {
+            records.push(`${relKey}\x00L\x000\x000\x000`);
+            continue;
+          }
+          if (typeof st.isFile === 'function' && !st.isFile()) {
+            continue;
+          }
+          const mtimeNs = st.mtimeNs ?? st.mtimeMs ?? 0;
+          const mtimeMs = typeof st.mtimeNs === 'bigint'
+            ? Number(st.mtimeNs / 1_000_000n)
+            : Number(st.mtimeMs || 0);
+          if (Math.abs(nowMs - mtimeMs) < RACY_MTIME_WINDOW_MS) {
+            racy = true;
+          }
+          records.push(`${relKey}\x00F\x00${mtimeNs}\x00${st.size ?? 0}\x00${st.ino ?? 0}`);
+        } catch (_err) {
+          // File disappeared mid-scan; treat as racy so caller re-checks.
+          racy = true;
+        }
+      }
+    };
+
+    visitDir(recordingsDir, '', 0);
+    records.sort();
+    const hash = crypto.createHash('sha256');
+    for (const rec of records) {
+      hash.update(rec);
+      hash.update('\n');
+    }
+    return {
+      key: `${records.length}:${hash.digest('hex').slice(0, 24)}`,
+      racy,
+    };
+  }
+
   function readRecordingsDiskFingerprint() {
     const recordingsDir = getRecordingsDir();
     const dirSig = statPathSignature(fs, recordingsDir);
     const metaSig = statPathSignature(fs, path.join(recordingsDir, 'meetings.json'), { rejectSymlink: true });
+    const filesSig = scanAuthoritativeFilesFingerprint(recordingsDir);
     return {
-      key: `${dirSig.key}|${metaSig.key}`,
-      racy: dirSig.racy || metaSig.racy,
+      key: `${dirSig.key}|${metaSig.key}|${filesSig.key}`,
+      racy: dirSig.racy || metaSig.racy || filesSig.racy,
     };
   }
 

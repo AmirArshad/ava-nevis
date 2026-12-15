@@ -509,14 +509,6 @@ class _RejectRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_SUMMARY_PROMPT_SPLIT_PATTERNS = (
-    re.compile(r"\n\n(?=Chunk \d+ transcript:\n\n)"),
-    re.compile(r"\n\n(?=Quoted prose data:\n\n)"),
-    re.compile(r"\n\n(?=Validated chunk summaries JSON:\n\n)"),
-    re.compile(r"\n\n(?=Original grounded instructions and source \(retain their language and evidence\):\n\n)"),
-)
-
-
 def validate_loopback_server_url(server_url: str) -> Tuple[str, int]:
     """Ensure resident llama-server URL is strictly plain HTTP on 127.0.0.1."""
     raw = str(server_url or "").strip()
@@ -542,22 +534,40 @@ def validate_loopback_server_url(server_url: str) -> Tuple[str, int]:
     return f"http://127.0.0.1:{port}", port
 
 
-def split_summary_prompt_messages(prompt_text: str) -> List[Dict[str, str]]:
-    """Split summary prompts into a static trusted system prefix and variable user data.
+def _validate_structured_messages(raw_messages: Any) -> Optional[List[Dict[str, str]]]:
+    if not isinstance(raw_messages, list) or not raw_messages:
+        return None
+    validated: List[Dict[str, str]] = []
+    for item in raw_messages:
+        if not isinstance(item, dict):
+            return None
+        role = item.get("role")
+        content = item.get("content")
+        if role not in ("system", "user") or not isinstance(content, str):
+            return None
+        validated.append({"role": role, "content": content})
+    return validated
 
-    Keeping static template/language/schema instructions in the leading system message
-    maximizes llama-server KV-cache prefix reuse across multi-chunk map-reduce calls and
-    language checks while keeping untrusted transcript/model data strictly in user role.
+
+def load_summary_prompt_messages(prompt_path: str) -> List[Dict[str, str]]:
+    """Load structured [system, user] messages emitted by prompt builders.
+
+    Never regex-splits arbitrary prompt text into ``role: system``; if no
+    structured sibling sidecar exists, the entire prompt is sent strictly as
+    ``role: user`` (H6).
     """
-    text = str(prompt_text or "")
-    for pattern in _SUMMARY_PROMPT_SPLIT_PATTERNS:
-        parts = pattern.split(text, maxsplit=1)
-        if len(parts) == 2 and parts[0].strip() and parts[1].strip():
-            return [
-                {"role": "system", "content": parts[0]},
-                {"role": "user", "content": parts[1]},
-            ]
-    return [{"role": "user", "content": text}]
+    path = Path(prompt_path)
+    sidecar = path.with_name(f"{path.name}.messages.json")
+    if sidecar.is_file() and not sidecar.is_symlink():
+        try:
+            parsed = json.loads(sidecar.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            parsed = None
+        validated = _validate_structured_messages(parsed)
+        if validated is not None:
+            return validated
+    prompt_text = path.read_text(encoding="utf-8")
+    return [{"role": "user", "content": prompt_text}]
 
 
 def run_llama_server_prompt(
@@ -569,6 +579,7 @@ def run_llama_server_prompt(
     server_token: str,
     temperature: float = 0.1,
     timeout_seconds: int = 900,
+    messages: Optional[List[Dict[str, str]]] = None,
 ) -> str:
     """Execute one summary prompt against the resident loopback llama-server."""
     if max_tokens <= 0:
@@ -581,15 +592,16 @@ def run_llama_server_prompt(
     if not token:
         raise SummaryRuntimeError("Missing llama-server bearer token.")
 
-    prompt_text = Path(prompt_path).read_text(encoding="utf-8")
-    messages = split_summary_prompt_messages(prompt_text)
+    resolved_messages = _validate_structured_messages(messages) if messages is not None else None
+    if resolved_messages is None:
+        resolved_messages = load_summary_prompt_messages(prompt_path)
 
     inference = runtime.get("inference") if isinstance(runtime, dict) else None
     inference = inference if isinstance(inference, dict) else {}
     sampling = _validate_sampling_descriptor(inference.get("sampling")) or {}
 
     request_payload: Dict[str, Any] = {
-        "messages": messages,
+        "messages": resolved_messages,
         "temperature": float(temperature),
         "max_tokens": int(max_tokens),
         "stream": False,

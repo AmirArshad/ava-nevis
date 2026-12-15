@@ -313,3 +313,78 @@ test('searchHistory detects external meetings.json edits, caches warm results, a
   assert.deepEqual(rs1, { totalMeetings: 1, syncedMeetings: 0 });
   assert.deepEqual(rs2, { totalMeetings: 1, syncedMeetings: 0 });
 });
+
+test('H2: in-place edits to .md and .captions.json invalidate Node LRU cache and skip --no-sync', async (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const recDir = path.join(tmpDir, 'recordings');
+  fs.mkdirSync(recDir, { recursive: true });
+  const metaFile = path.join(recDir, 'meetings.json');
+  const mdFile = path.join(recDir, 'meeting_1.md');
+  const capFile = path.join(recDir, 'meeting_1.captions.json');
+  fs.writeFileSync(metaFile, '[{"id":"m1","title":"One"}]', 'utf8');
+  fs.writeFileSync(mdFile, '# Transcript\ninitial\n', 'utf8');
+  fs.writeFileSync(capFile, '{"cues":[]}', 'utf8');
+
+  const past = new Date(Date.now() - 5000);
+  for (const p of [metaFile, mdFile, capFile, recDir]) {
+    fs.utimesSync(p, past, past);
+  }
+
+  let version = 1;
+  const { service, spawned } = makeHarness({
+    userDataDir: tmpDir,
+    spawnImpl(args, proc) {
+      setImmediate(() => {
+        if (!fs.existsSync(service.getIndexPath())) {
+          fs.mkdirSync(path.dirname(service.getIndexPath()), { recursive: true });
+          fs.writeFileSync(service.getIndexPath(), 'sqlite-v1');
+          fs.utimesSync(service.getIndexPath(), past, past);
+        }
+        proc.stdout.emit('data', Buffer.from(JSON.stringify({
+          query: 'hello',
+          matchedMeetingCount: 1,
+          meetings: [{ meetingId: `m1-v${version}` }],
+        })));
+        proc.emit('close', 0);
+      });
+    },
+  });
+
+  // 1st search syncs and populates Node LRU cache.
+  const r1 = await service.searchHistory({ query: 'hello' });
+  assert.equal(spawned.length, 1);
+  assert.equal(spawned[0].args.includes('--no-sync'), false);
+  assert.equal(r1.meetings[0].meetingId, 'm1-v1');
+
+  // 2nd identical search hits LRU cache (zero Python spawns).
+  const r2 = await service.searchHistory({ query: 'hello' });
+  assert.equal(spawned.length, 1);
+  assert.equal(r2.meetings[0].meetingId, 'm1-v1');
+
+  // In-place edit to .md (explicitly restoring recDir mtime so dir stat is unchanged!).
+  version = 2;
+  fs.writeFileSync(mdFile, '# Transcript\nin-place edited text!\n', 'utf8');
+  fs.utimesSync(recDir, past, past);
+  const r3 = await service.searchHistory({ query: 'hello' });
+  assert.equal(spawned.length, 2, 'in-place .md edit must bypass Node LRU cache');
+  assert.equal(spawned[1].args.includes('--no-sync'), false, 'in-place .md edit must not pass --no-sync');
+  assert.equal(r3.meetings[0].meetingId, 'm1-v2');
+
+  // Stabilize mtimes, re-populate cache, then edit .captions.json in place.
+  const past2 = new Date(Date.now() - 4000);
+  for (const p of [metaFile, mdFile, capFile, recDir, service.getIndexPath()]) {
+    fs.utimesSync(p, past2, past2);
+  }
+  await service.searchHistory({ query: 'hello' });
+  const spawnsBeforeCapEdit = spawned.length;
+
+  version = 3;
+  fs.writeFileSync(capFile, '{"cues":[{"id":1,"text":"updated"}]}', 'utf8');
+  fs.utimesSync(recDir, past2, past2);
+  const r4 = await service.searchHistory({ query: 'hello' });
+  assert.equal(spawned.length, spawnsBeforeCapEdit + 1, 'in-place .captions.json edit must bypass Node LRU');
+  assert.equal(spawned[spawned.length - 1].args.includes('--no-sync'), false);
+  assert.equal(r4.meetings[0].meetingId, 'm1-v3');
+});

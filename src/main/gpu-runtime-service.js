@@ -132,6 +132,7 @@ function createGpuRuntimeService(deps) {
     waitForAiComputeQueueIdle = async () => {},
     enqueueGpuResourceAction = (action) => action(),
     isQuitCommitted = () => false,
+    onCudaStatusInvalidated = null,
     distributionMode = null,
     platform: platformOverride = null,
     arch: archOverride = null,
@@ -376,6 +377,13 @@ function createGpuRuntimeService(deps) {
       };
     }
     const detected = await getSystemCudaStatus({ forceRefresh: true });
+    if (typeof onCudaStatusInvalidated === 'function') {
+      try {
+        onCudaStatusInvalidated();
+      } catch (_error) {
+        // Best-effort cache invalidation hook.
+      }
+    }
     return {
       ...detected,
       distributionMode: getDistributionCapabilities(),
@@ -415,6 +423,13 @@ function createGpuRuntimeService(deps) {
     cachedCudaStatus = null;
     linuxCudaIntegrityMemo = null;
     cachedSystemCudaStatus = null;
+    if (typeof onCudaStatusInvalidated === 'function') {
+      try {
+        onCudaStatusInvalidated();
+      } catch (_error) {
+        // Best-effort cache invalidation hook.
+      }
+    }
   }
 
   function getCachedCudaStatus({ allowStale = false } = {}) {

@@ -12,6 +12,7 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
   let active = null;
   let picking = false;
   let pickerGeneration = 0;
+  const activeStagingDirs = new Set();
   const prefix = '.audio-import-';
   const formats = { '.wav': 'wav', '.mp3': 'mp3', '.opus': 'ogg' };
 
@@ -19,8 +20,17 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
     const root = getRecordingsDir();
     await fs.promises.mkdir(root, { recursive: true });
     const entries = await fs.promises.readdir(root, { withFileTypes: true });
-    await Promise.all(entries.filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix))
-      .map((entry) => fs.promises.rm(path.join(root, entry.name), { recursive: true, force: true })));
+    await Promise.all(
+      entries
+        .filter((entry) => {
+          if (!entry.isDirectory() || entry.isSymbolicLink() || !entry.name.startsWith(prefix)) {
+            return false;
+          }
+          // Never delete a staging directory owned by an active import (M6).
+          return !activeStagingDirs.has(path.resolve(root, entry.name));
+        })
+        .map((entry) => fs.promises.rm(path.join(root, entry.name), { recursive: true, force: true })),
+    );
   }
 
   async function select() {
@@ -105,6 +115,7 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
         sendToRenderer('import-audio-progress', { phase: 'preparing' });
         await fs.promises.mkdir(getRecordingsDir(), { recursive: true });
         staging = await fs.promises.mkdtemp(path.join(getRecordingsDir(), prefix));
+        activeStagingDirs.add(path.resolve(staging));
         const output = path.join(staging, 'audio.opus');
         const duration = await convert(source, output, operation);
         if (operation.cancelled || isQuitCommitted()) throw Object.assign(new Error('Import cancelled.'), { code: 'IMPORT_CANCELLED' });
@@ -143,7 +154,10 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
           if (staging) await fs.promises.rm(staging, { recursive: true, force: true });
         } catch (error) {
           console.warn('Could not remove import staging:', error.message);
-        } finally { active = null; }
+        } finally {
+          if (staging) activeStagingDirs.delete(path.resolve(staging));
+          active = null;
+        }
       }
     })();
     return operation.promise;

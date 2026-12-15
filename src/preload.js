@@ -56,7 +56,10 @@ function addOnceListener(channel, callback) {
 // Expose protected methods to renderer process
 contextBridge.exposeInMainWorld('electronAPI', {
   // Get audio devices
-  getAudioDevices: () => ipcRenderer.invoke('get-audio-devices'),
+  getAudioDevices: (options) => ipcRenderer.invoke(
+    'get-audio-devices',
+    options && options.refresh === true ? { refresh: true } : undefined,
+  ),
 
   // Audio system initialization
   warmUpAudioSystem: () => ipcRenderer.invoke('warm-up-audio-system'),
@@ -64,7 +67,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Pre-recording safety checks
   validateDevices: (options) => ipcRenderer.invoke('validate-devices', options),
   checkDiskSpace: () => ipcRenderer.invoke('check-disk-space'),
-  checkAudioOutput: () => ipcRenderer.invoke('check-audio-output'),
+  checkAudioOutput: (options) => ipcRenderer.invoke(
+    'check-audio-output',
+    options && options.refresh === true ? { refresh: true } : undefined,
+  ),
   runRecordingPreflight: (options) => ipcRenderer.invoke('run-recording-preflight', options),
 
   // Recording controls

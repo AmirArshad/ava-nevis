@@ -340,7 +340,9 @@ function evaluateParakeetAdmission(request, status = {}) {
     : (isCpuAdapter ? 'cpu' : 'cuda');
   const expectedComputeType = isCpuAdapter
     ? catalog.EXECUTION_PRECISION_INT8
-    : catalog.EXECUTION_PRECISION;
+    : (source.adapterId === catalog.ADAPTERS.MACOS_METAL
+      ? catalog.EXECUTION_PRECISION_BFLOAT16
+      : catalog.EXECUTION_PRECISION);
   if (isCpuAdapter) {
     if (!status.deviceAvailable || status.device !== 'cpu') {
       return failure('PARAKEET_RUNTIME_INVALID', 'Parakeet CPU runtime is unavailable.');

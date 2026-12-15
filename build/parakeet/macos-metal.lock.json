@@ -6,7 +6,7 @@
   "python": "3.13",
   "device": "metal",
   "cudaMajor": null,
-  "executionPrecision": "float32",
+  "executionPrecision": "bfloat16",
   "decoding": "greedy",
   "attention": "full",
   "model": {
@@ -34199,5 +34199,5 @@
       ]
     }
   ],
-  "lockDigest": "f80912e27d21f83167a1dce222fed0612c61d48cdefe8f15829b0480c86207b7"
+  "lockDigest": "603f70ed8d522f267efcd6c535dc08593c617ba1cb2df8397d633fe78a46012b"
 }

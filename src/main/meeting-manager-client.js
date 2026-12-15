@@ -841,19 +841,25 @@ function createMeetingManagerClient(deps) {
       return null;
     }
     const postStat = statMetadataFileSync(metadataFile);
+    // Reject unstable metadata reads immediately and fall back to the locked
+    // Python path rather than returning an uncached/possibly torn snapshot (M9).
+    if (!postStat || postStat.sig !== statInfo.sig) {
+      return null;
+    }
     const normalized = parseAndNormalizeMetadataBuffer(rawBuffer);
     if (!normalized) {
       return null;
     }
+    if (activeMutations > 0 || mutationEpoch !== startEpoch) {
+      return null;
+    }
     const entry = {
       recordingsDir,
-      sig: postStat && postStat.sig === statInfo.sig ? statInfo.sig : null,
+      sig: statInfo.sig,
       listedMeetings: normalized.listedMeetings,
       rawById: normalized.rawById,
     };
-    if (entry.sig && mutationEpoch === startEpoch && activeMutations === 0) {
-      listCache = entry;
-    }
+    listCache = entry;
     return entry;
   }
 
@@ -1040,8 +1046,10 @@ function createMeetingManagerClient(deps) {
   }
 
   async function getMeetingFastPath(recordingsDir, trimmedId, statInfo) {
+    const startEpoch = mutationEpoch;
+    const metadataFile = path.join(recordingsDir, 'meetings.json');
     const entry = await loadMetadataFastPath(recordingsDir, statInfo);
-    if (!entry) {
+    if (!entry || !entry.sig) {
       return null;
     }
     const rawMeeting = entry.rawById.get(trimmedId);
@@ -1080,6 +1088,20 @@ function createMeetingManagerClient(deps) {
 
     const captionInfo = await inspectMeetingCaptionsAsync(recordingsDir, rawMeeting, hydrated.transcript || '');
     Object.assign(hydrated, captionInfo);
+
+    // Re-verify both mutation generation and meetings.json stat identity after
+    // async hydration; if anything changed mid-read, discard and fall back to
+    // the locked Python path so callers never observe a mixed-version meeting (M9).
+    if (activeMutations > 0 || mutationEpoch !== startEpoch) {
+      return null;
+    }
+    const postHydrateStat = statMetadataFileSync(metadataFile);
+    if (!postHydrateStat || postHydrateStat.sig !== entry.sig) {
+      if (listCache === entry) {
+        listCache = null;
+      }
+      return null;
+    }
     return hydrated;
   }
 

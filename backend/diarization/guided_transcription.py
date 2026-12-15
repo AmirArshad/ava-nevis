@@ -9,7 +9,7 @@ unpadded turns (``assign_words_to_speaker_turns``).
 from __future__ import annotations
 
 import argparse
-from bisect import bisect_left
+from bisect import bisect_left, insort
 import json
 import math
 import re
@@ -161,9 +161,58 @@ def assign_words_to_speaker_turns(
         prefix_max_end.append(running_max)
 
     assigned: List[Dict[str, Any]] = []
-    # Map normalized word key -> list of indices in ``assigned`` in insertion order
-    # so duplicate resolution checks only matching words (O(1) avg instead of O(W^2)).
-    indices_by_key: Dict[str, List[int]] = {}
+    # Time-bucketed index (2-second bins) per normalized word key so duplicate
+    # overlap resolution stays O(1) amortized on repeated words ("the", "and")
+    # while preserving exact smallest-insertion-index semantics (L3).
+    bin_scale = 0.5  # 1 / 2.0s
+    max_span_bins = 64
+    bins_by_key: Dict[str, Dict[int, List[int]]] = {}
+    long_by_key: Dict[str, List[int]] = {}
+
+    def _word_bin_range(w_start: float, w_end: float) -> Optional[tuple[int, int]]:
+        b0 = math.floor(w_start * bin_scale)
+        b1 = math.floor(w_end * bin_scale)
+        if b1 - b0 > max_span_bins:
+            return None
+        return b0, b1
+
+    def _index_word(w_key: str, idx: int, w_start: float, w_end: float, *, sorted_insert: bool = False) -> None:
+        br = _word_bin_range(w_start, w_end)
+        if br is None:
+            bucket = long_by_key.setdefault(w_key, [])
+            if sorted_insert:
+                insort(bucket, idx)
+            else:
+                bucket.append(idx)
+            return
+        key_bins = bins_by_key.setdefault(w_key, {})
+        for b in range(br[0], br[1] + 1):
+            bucket = key_bins.setdefault(b, [])
+            if sorted_insert:
+                insort(bucket, idx)
+            else:
+                bucket.append(idx)
+
+    def _unindex_word(w_key: str, idx: int, w_start: float, w_end: float) -> None:
+        br = _word_bin_range(w_start, w_end)
+        if br is None:
+            bucket = long_by_key.get(w_key)
+            if bucket is not None:
+                try:
+                    bucket.remove(idx)
+                except ValueError:
+                    pass
+            return
+        key_bins = bins_by_key.get(w_key)
+        if key_bins is None:
+            return
+        for b in range(br[0], br[1] + 1):
+            bucket = key_bins.get(b)
+            if bucket is not None:
+                try:
+                    bucket.remove(idx)
+                except ValueError:
+                    pass
 
     for word in words:
         if not isinstance(word, dict):
@@ -210,9 +259,40 @@ def assign_words_to_speaker_turns(
         key = _NON_WORD_RE.sub("", text.casefold())
         duplicate_index: Optional[int] = None
         if key:
-            bucket = indices_by_key.get(key)
-            if bucket is not None:
-                for idx in bucket:
+            key_bins = bins_by_key.get(key)
+            if key_bins is not None:
+                br = _word_bin_range(start, end)
+                if br is not None:
+                    for b in range(br[0], br[1] + 1):
+                        bucket = key_bins.get(b)
+                        if not bucket:
+                            continue
+                        for idx in bucket:
+                            if duplicate_index is not None and idx >= duplicate_index:
+                                break
+                            existing = assigned[idx]
+                            ex_start = existing["_start"]
+                            ex_end = existing["_end"]
+                            if (end if end < ex_end else ex_end) > (start if start > ex_start else ex_start):
+                                duplicate_index = idx
+                                break
+                else:
+                    # Extremely long candidate word (>128s): check all bins for this key.
+                    for bucket in key_bins.values():
+                        for idx in bucket:
+                            if duplicate_index is not None and idx >= duplicate_index:
+                                break
+                            existing = assigned[idx]
+                            ex_start = existing["_start"]
+                            ex_end = existing["_end"]
+                            if (end if end < ex_end else ex_end) > (start if start > ex_start else ex_start):
+                                duplicate_index = idx
+                                break
+            long_bucket = long_by_key.get(key)
+            if long_bucket:
+                for idx in long_bucket:
+                    if duplicate_index is not None and idx >= duplicate_index:
+                        break
                     existing = assigned[idx]
                     ex_start = existing["_start"]
                     ex_end = existing["_end"]
@@ -224,9 +304,13 @@ def assign_words_to_speaker_turns(
             new_index = len(assigned)
             assigned.append(candidate)
             if key:
-                indices_by_key.setdefault(key, []).append(new_index)
+                _index_word(key, new_index, start, end)
         elif best_rank < assigned[duplicate_index]["_rank"]:
+            prev = assigned[duplicate_index]
             assigned[duplicate_index] = candidate
+            if key and (prev["_start"] != start or prev["_end"] != end):
+                _unindex_word(key, duplicate_index, prev["_start"], prev["_end"])
+                _index_word(key, duplicate_index, start, end, sorted_insert=True)
 
     assigned.sort(key=lambda item: (item["start"], item["end"], item["speaker"]))
     return [

@@ -2393,7 +2393,7 @@ test('ordinary Parakeet production path skips redundant standalone probe and re-
 
   const request = hostParakeetRequest();
   const device = request.adapterId.includes('metal') ? 'metal' : 'cpu';
-  const computeType = device === 'cpu' ? 'int8' : 'float32';
+  const computeType = device === 'cpu' ? 'int8' : (device === 'metal' ? 'bfloat16' : 'float32');
   const audioPath = path.join(recordingsDir, 'm.wav');
   const transcriptPath = path.join(recordingsDir, 'm.md');
   fs.writeFileSync(audioPath, 'RIFF', 'utf8');
@@ -2468,4 +2468,211 @@ test('ordinary Parakeet production path skips redundant standalone probe and re-
   assert.equal(spawnedBootstrapCalls[0].includes('--run-module'), true);
   assert.equal(spawnedBootstrapCalls[0].includes('--probe-device'), false);
   assert.equal(spawnedBootstrapCalls[0].includes('--probe-cpu'), false);
+});
+
+test('H5: main-owned Parakeet decode temp dir is removed on forced termination and jailed startup cleanup skips symlinks', async (t) => {
+  const fs = require('node:fs');
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-h5-root-'));
+  const fakeTmpDir = path.join(rootDir, 'tmp');
+  const recordingsDir = path.join(rootDir, 'recordings');
+  const runtimeDir = path.join(rootDir, 'runtime');
+  fs.mkdirSync(fakeTmpDir, { recursive: true });
+  fs.mkdirSync(recordingsDir, { recursive: true });
+  fs.mkdirSync(runtimeDir, { recursive: true });
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+
+  const request = hostParakeetRequest();
+  const audioPath = path.join(recordingsDir, 'm.wav');
+  const transcriptPath = path.join(recordingsDir, 'm.md');
+  fs.writeFileSync(audioPath, 'RIFF', 'utf8');
+  fs.writeFileSync(transcriptPath, '# pending\n', 'utf8');
+
+  const meeting = {
+    id: 'h5-kill-meeting',
+    audioPath,
+    transcriptPath,
+    transcriptionStatus: 'pending',
+    transcriptionRequest: { ...request },
+  };
+
+  let observedDecodeDir = null;
+  const harness = createServiceHarness({
+    app: { getPath: () => rootDir, isPackaged: false },
+    getRecordingsDir: () => recordingsDir,
+    fs,
+    os: { ...os, tmpdir: () => fakeTmpDir },
+    pythonConfig: { backendPath: rootDir, pythonExe: process.execPath, ffmpegPath: 'ffmpeg' },
+    runWallClockComputeAction: async ({ label, action }) => (
+      String(label).startsWith('Meeting lookup') ? meeting : action((proc) => proc, { signal: undefined })
+    ),
+    getGuidedDiarizationStatusForJob: async () => null,
+    getParakeetStatusForJob: async () => ({
+      status: 'ready',
+      artifactRevision: request.artifactRevision,
+      runtimeLockId: request.runtimeLockId,
+      runtimeDir,
+    }),
+    spawnParakeetPython: (args) => {
+      const idx = args.indexOf('--decode-temp-dir');
+      assert.ok(idx >= 0, 'expected --decode-temp-dir arg');
+      observedDecodeDir = args[idx + 1];
+      // Simulate child writing a large decoded WAV and then dying abruptly (SIGKILL).
+      fs.writeFileSync(path.join(observedDecodeDir, 'decoded_16k_mono.wav'), 'fake-wav-bytes', 'utf8');
+      const proc = new EventEmitter();
+      proc.stdout = new EventEmitter();
+      proc.stderr = new EventEmitter();
+      proc.kill = () => {};
+      queueMicrotask(() => {
+        proc.stderr.emit('data', Buffer.from('killed\n'));
+        proc.emit('close', 137);
+      });
+      return proc;
+    },
+    failTranscriptionAttempt: async () => ({ ...meeting, transcriptionStatus: 'failed' }),
+  });
+
+  const job = harness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
+  const jobOutcome = job.then(() => ({ ok: true }), (error) => ({ ok: false, error }));
+  await harness.computeQueue.runNext().catch(() => {});
+  const settled = await jobOutcome;
+  assert.equal(settled.ok, false);
+  assert.ok(observedDecodeDir);
+  assert.equal(fs.existsSync(observedDecodeDir), false, 'decode temp dir must be deleted after child close');
+
+  // Startup cleanup: removes stale avanevis-parakeet-decode-* dirs, leaves unrelated dirs and symlinks alone.
+  const staleDir = path.join(fakeTmpDir, 'avanevis-parakeet-decode-stale123');
+  const keepDir = path.join(fakeTmpDir, 'unrelated-dir');
+  const outsideTarget = path.join(rootDir, 'outside-target');
+  const symlinkDir = path.join(fakeTmpDir, 'avanevis-parakeet-decode-symlink');
+  fs.mkdirSync(staleDir, { recursive: true });
+  fs.writeFileSync(path.join(staleDir, 'decoded_16k_mono.wav'), 'stale', 'utf8');
+  fs.mkdirSync(keepDir, { recursive: true });
+  fs.mkdirSync(outsideTarget, { recursive: true });
+  fs.writeFileSync(path.join(outsideTarget, 'important.txt'), 'keep', 'utf8');
+  fs.symlinkSync(outsideTarget, symlinkDir, 'dir');
+
+  const cleanupResult = await harness.service.cleanupParakeetDecodeTempDirs();
+  assert.equal(fs.existsSync(staleDir), false, 'stale decode dir must be removed');
+  assert.equal(fs.existsSync(keepDir), true, 'unrelated temp dir must be untouched');
+  assert.equal(fs.existsSync(symlinkDir), true, 'symlink must not be followed or deleted');
+  assert.equal(fs.existsSync(path.join(outsideTarget, 'important.txt')), true, 'symlink target must remain intact');
+  assert.equal(cleanupResult.removed.length, 1);
+});
+
+test('M12: Parakeet probe cache invalidates when CUDA status changes between guided jobs', async (t) => {
+  const fs = require('node:fs');
+  const origPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const origArch = Object.getOwnPropertyDescriptor(process, 'arch');
+  Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+  Object.defineProperty(process, 'arch', { value: 'x64', configurable: true });
+  t.after(() => {
+    if (origPlatform) Object.defineProperty(process, 'platform', origPlatform);
+    if (origArch) Object.defineProperty(process, 'arch', origArch);
+  });
+
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-m12-cuda-'));
+  const recordingsDir = path.join(rootDir, 'recordings');
+  const runtimeDir = path.join(rootDir, 'runtime');
+  fs.mkdirSync(recordingsDir, { recursive: true });
+  fs.mkdirSync(runtimeDir, { recursive: true });
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+
+  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+  const cudaRequest = resolveTranscriptionRequest(
+    { engine: 'parakeet', language: 'auto', device: 'cuda' },
+    { platform: 'linux', arch: 'x64', osRelease: '6.8.0' },
+  ).request;
+  let driverVersion = '580.65.06';
+  let probeCalls = 0;
+
+  const audioPath = path.join(recordingsDir, 'm12.wav');
+  const transcriptPath = path.join(recordingsDir, 'm12.md');
+  fs.writeFileSync(audioPath, 'RIFF', 'utf8');
+  fs.writeFileSync(transcriptPath, '# pending\n', 'utf8');
+  const meeting = {
+    id: 'm12-guided',
+    audioPath,
+    transcriptPath,
+    transcriptionStatus: 'pending',
+    transcriptionRequest: { ...cudaRequest },
+  };
+
+  const harness2 = createServiceHarness({
+    app: { getPath: () => rootDir, isPackaged: false },
+    getRecordingsDir: () => recordingsDir,
+    fs,
+    pythonConfig: { backendPath: rootDir, pythonExe: process.execPath, ffmpegPath: 'ffmpeg' },
+    getCachedCudaStatus: () => ({ available: true, driverVersion, cudaMajor: 13, checkedAt: 100 }),
+    getSystemCudaStatus: async () => ({
+      overallStatus: 'ready',
+      driver: { version: driverVersion },
+      cuda13: { version: '13.5' },
+      cudnn9: { found: true },
+      backends: { parakeetGpu: { ready: true } },
+    }),
+    runWallClockComputeAction: async ({ label, action }) => (
+      String(label).startsWith('Meeting lookup') ? meeting : action((proc) => proc, { signal: undefined })
+    ),
+    getGuidedDiarizationStatusForJob: async () => ({
+      engine: 'speakrs',
+      modelRef: 'speakrs-community1-vbx',
+      requiredDevice: 'cuda',
+    }),
+    runParakeetDiarizationProcessForJob: async () => {
+      const err = new Error('stop-after-probe');
+      err.parakeetStage = 'admission';
+      throw err;
+    },
+    getParakeetStatusForJob: async () => ({
+      status: 'ready',
+      artifactRevision: cudaRequest.artifactRevision,
+      runtimeLockId: cudaRequest.runtimeLockId,
+      runtimeDir,
+    }),
+    spawnParakeetPython: (args) => {
+      if (args.includes('--probe-device')) {
+        probeCalls += 1;
+      }
+      const proc = new EventEmitter();
+      proc.stdout = new EventEmitter();
+      proc.stderr = new EventEmitter();
+      proc.kill = () => {};
+      queueMicrotask(() => {
+        proc.stdout.emit('data', Buffer.from(JSON.stringify({ device: 'cuda', deviceAvailable: true })));
+        proc.emit('close', 0);
+      });
+      return proc;
+    },
+    failTranscriptionAttempt: async () => ({ ...meeting, transcriptionStatus: 'failed' }),
+  });
+
+  // 1st guided admission probes live (probeCalls -> 1).
+  const j1 = harness2.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request: cudaRequest });
+  const o1 = j1.then(() => true, () => false);
+  await harness2.computeQueue.runNext().catch(() => {});
+  await o1;
+  assert.equal(probeCalls, 1);
+
+  // 2nd guided admission with identical CUDA fingerprint hits cache (probeCalls stays 1).
+  const j2 = harness2.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request: cudaRequest });
+  const o2 = j2.then(() => true, () => false);
+  await harness2.computeQueue.runNext().catch(() => {});
+  await o2;
+  assert.equal(probeCalls, 1);
+
+  // 3rd guided admission after driver/CUDA status changes MUST miss cache and re-probe (probeCalls -> 2)!
+  driverVersion = '585.00.00';
+  const j3 = harness2.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request: cudaRequest });
+  const o3 = j3.then(() => true, () => false);
+  await harness2.computeQueue.runNext().catch(() => {});
+  await o3;
+  assert.equal(probeCalls, 2, 'CUDA status change must invalidate guided Parakeet probe cache');
+
+  // 4th guided admission after explicit invalidateParakeetProbeCache() MUST also re-probe (probeCalls -> 3)!
+  harness2.service.invalidateParakeetProbeCache();
+  const j4 = harness2.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request: cudaRequest });
+  const o4 = j4.then(() => true, () => false);
+  await harness2.computeQueue.runNext().catch(() => {});
+  await o4;
+  assert.equal(probeCalls, 3);
 });

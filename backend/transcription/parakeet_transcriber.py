@@ -7,6 +7,7 @@ import math
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -265,8 +266,39 @@ def _language_label(code: str | None) -> str:
     return _LANGUAGE_NAMES.get(code, code.upper())
 
 
+def _verify_riff_wav_data_extent(path: Path, expected_data_bytes: int, file_size: int) -> bool:
+    """Walk RIFF chunks and confirm the actual ``data`` payload covers ``expected_data_bytes``."""
+    if file_size < 44 or expected_data_bytes < 0:
+        return False
+    try:
+        with path.open('rb') as handle:
+            riff = handle.read(12)
+            if len(riff) < 12 or riff[:4] != b'RIFF' or riff[8:12] != b'WAVE':
+                return False
+            offset = 12
+            chunks_seen = 0
+            while offset + 8 <= file_size and chunks_seen < 1024:
+                handle.seek(offset)
+                chunk_hdr = handle.read(8)
+                if len(chunk_hdr) < 8:
+                    return False
+                chunk_id, chunk_size = struct.unpack('<4sI', chunk_hdr)
+                payload_offset = offset + 8
+                if chunk_id == b'data':
+                    available = file_size - payload_offset
+                    return chunk_size >= expected_data_bytes and available >= expected_data_bytes
+                next_offset = payload_offset + chunk_size + (chunk_size & 1)
+                if next_offset <= offset or next_offset > file_size:
+                    return False
+                offset = next_offset
+                chunks_seen += 1
+    except OSError:
+        return False
+    return False
+
+
 def _probe_wav_info(audio_path: str) -> dict | None:
-    """Inspect a local WAV header without spawning ffmpeg/ffprobe."""
+    """Inspect a local WAV header and RIFF data chunk extent without spawning ffmpeg/ffprobe."""
     path = Path(audio_path)
     try:
         st = path.stat()
@@ -276,7 +308,8 @@ def _probe_wav_info(audio_path: str) -> dict | None:
         return None
     try:
         with path.open('rb') as header_file:
-            if header_file.read(4) != b'RIFF':
+            riff = header_file.read(12)
+            if len(riff) < 12 or riff[:4] != b'RIFF' or riff[8:12] != b'WAVE':
                 return None
         with wave.open(str(path), 'rb') as handle:
             comptype = handle.getcomptype()
@@ -289,7 +322,7 @@ def _probe_wav_info(audio_path: str) -> dict | None:
     if comptype != 'NONE' or nchannels <= 0 or sampwidth <= 0 or framerate <= 0 or nframes < 0:
         return None
     expected_data_bytes = nframes * nchannels * sampwidth
-    if nframes > 0 and st.st_size < expected_data_bytes + 44:
+    if not _verify_riff_wav_data_extent(path, expected_data_bytes, st.st_size):
         return None
     duration = float(nframes) / float(framerate)
     if not math.isfinite(duration) or duration < 0:
@@ -311,11 +344,12 @@ class _CachedPcmWavSource:
     """Seekable 16 kHz mono PCM S16LE WAV reader with optional owned temp dir."""
 
     def __init__(self, *, source_key: tuple[str, int, int], wav_path: str, nframes: int,
-                 temp_dir: str | None = None):
+                 temp_dir: str | None = None, owned_wav_path: str | None = None):
         self.source_key = source_key
         self.wav_path = wav_path
         self.nframes = nframes
         self.temp_dir = temp_dir
+        self.owned_wav_path = owned_wav_path
         self._handle: wave.Wave_read | None = None
 
     def read_window(self, start: float, end: float) -> bytes:
@@ -332,6 +366,9 @@ class _CachedPcmWavSource:
             return b''
         self._handle.setpos(start_frame)
         pcm = self._handle.readframes(frame_count)
+        expected_bytes = frame_count * 2
+        if len(pcm) != expected_bytes:
+            raise InvalidParakeetOutput('Decoded WAV window is truncated or malformed.')
         if len(pcm) > math.ceil(length * SAMPLE_RATE + 2) * 2:
             raise InvalidParakeetOutput('Decoded window exceeds its sample bound.')
         return pcm
@@ -343,6 +380,13 @@ class _CachedPcmWavSource:
             try:
                 handle.close()
             except Exception:
+                pass
+        owned_wav = self.owned_wav_path
+        self.owned_wav_path = None
+        if owned_wav:
+            try:
+                Path(owned_wav).unlink(missing_ok=True)
+            except OSError:
                 pass
         temp_dir = self.temp_dir
         self.temp_dir = None
@@ -357,7 +401,8 @@ def _cleanup_pcm_source(source: _CachedPcmWavSource) -> None:
 class ParakeetTranscriber(BaseTranscriber):
     def __init__(self, *, model_dir: str, adapter_id: str, ffmpeg: str,
                  ffprobe: str = '', runtime_lock_id: str = '', artifact_revision: str = '',
-                 vad_dir: str = '', model_id: str = _DEFAULT_MODEL_ID):
+                 vad_dir: str = '', model_id: str = _DEFAULT_MODEL_ID,
+                 decode_temp_dir: str | None = None):
         self.model_dir = model_dir
         self.adapter_id = adapter_id
         self.ffmpeg = ffmpeg
@@ -366,6 +411,7 @@ class ParakeetTranscriber(BaseTranscriber):
         self.artifact_revision = artifact_revision
         self.vad_dir = vad_dir
         self.model_id = model_id or _DEFAULT_MODEL_ID
+        self.decode_temp_dir = str(decode_temp_dir).strip() if decode_temp_dir else None
         self.adapter = None
         self._pcm_source: _CachedPcmWavSource | None = None
         self._pcm_finalizer: weakref.finalize | None = None
@@ -400,8 +446,16 @@ class ParakeetTranscriber(BaseTranscriber):
                 temp_dir=None,
             )
         else:
-            temp_dir = tempfile.mkdtemp(prefix='avanevis-parakeet-decode-')
-            temp_wav = str(Path(temp_dir) / 'decoded_16k_mono.wav')
+            caller_temp_dir = self.decode_temp_dir
+            temp_dir: str | None = None
+            if caller_temp_dir:
+                decode_dir_path = Path(caller_temp_dir)
+                if decode_dir_path.is_symlink() or not decode_dir_path.is_dir():
+                    raise InvalidParakeetOutput('Invalid decode temporary directory.')
+                temp_wav = str(decode_dir_path / 'decoded_16k_mono.wav')
+            else:
+                temp_dir = tempfile.mkdtemp(prefix='avanevis-parakeet-decode-')
+                temp_wav = str(Path(temp_dir) / 'decoded_16k_mono.wav')
             try:
                 subprocess.run(
                     [
@@ -419,13 +473,20 @@ class ParakeetTranscriber(BaseTranscriber):
                 if decoded_info is None or not decoded_info['is_16k_mono_pcm16']:
                     raise InvalidParakeetOutput('Decoded audio is not a valid 16 kHz mono WAV.')
             except Exception:
-                shutil.rmtree(temp_dir, ignore_errors=True)
+                if temp_dir:
+                    shutil.rmtree(temp_dir, ignore_errors=True)
+                else:
+                    try:
+                        Path(temp_wav).unlink(missing_ok=True)
+                    except OSError:
+                        pass
                 raise
             source = _CachedPcmWavSource(
                 source_key=source_key,
                 wav_path=temp_wav,
                 nframes=decoded_info['nframes'],
                 temp_dir=temp_dir,
+                owned_wav_path=None if temp_dir else temp_wav,
             )
 
         self._pcm_source = source
@@ -661,6 +722,7 @@ def main(argv=None):
     parser.add_argument('--ffprobe', default='')
     parser.add_argument('--speaker-turns-json', default='')
     parser.add_argument('--prepared-audio', default='')
+    parser.add_argument('--decode-temp-dir', default='')
     parser.add_argument('--captions-output', default='')
     args = parser.parse_args(argv)
     guided_turns = None
@@ -671,7 +733,8 @@ def main(argv=None):
                                      ffmpeg=args.ffmpeg, ffprobe=args.ffprobe,
                                      runtime_lock_id=args.runtime_lock_id,
                                      artifact_revision=args.artifact_revision, vad_dir=args.vad_dir,
-                                     model_id=args.model_id)
+                                     model_id=args.model_id,
+                                     decode_temp_dir=args.decode_temp_dir or None)
     result = transcriber.transcribe_file(
         args.file,
         args.output,

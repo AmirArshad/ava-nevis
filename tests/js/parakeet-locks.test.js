@@ -16,7 +16,7 @@ test('shipped locks are complete closures with immutable revisions', () => {
     assert.equal(catalog.assertParakeetLockIntegrity(lock), lock);
     const expectedPrecision = (adapterId === catalog.ADAPTERS.WINDOWS_CPU || adapterId === catalog.ADAPTERS.LINUX_CPU)
       ? 'int8'
-      : 'float32';
+      : (adapterId === catalog.ADAPTERS.MACOS_METAL ? 'bfloat16' : 'float32');
     assert.equal(lock.executionPrecision, expectedPrecision);
     assert.equal(lock.model.id, catalog.PARAKEET_MODEL_ID);
     assert.ok(lock.wheels.every((wheel) => wheel.fileName.endsWith('.whl')));

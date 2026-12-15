@@ -171,7 +171,7 @@ The first three decisions below record the pre-Workstream-H assessment. Current 
     - Silero VAD (`istupakov/silero-vad-onnx`, revision `b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6`): `silero_vad.onnx` (`2,327,524` B, `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3`).
   - **MLX (`mlx-community/parakeet-tdt-0.6b-v3`, revision `ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15`, `2,508,532,829` B total):**
     - `config.json` (`244,093` B, `f320f1292511f34ec47f513755fe20fd01dbfc09a925d42730e66059a6e1ef4c`), `model.safetensors` (`2,508,288,736` B, `05e01c7f396c298cf7d23f61da7b504adeab698f0aaeafd9c82d198625464592`).
-    - Runtime: `parakeet-mlx 0.8.1` (`parakeet_mlx-0.8.1-py3-none-any.whl`, `42,857` B, `cd3cfcd4bfb3cd2ecf6918dc44dbb2ae81a624c020b3afe811544a0cf6e7e889`, `lockDigest` `f80912e27d21f83167a1dce222fed0612c61d48cdefe8f15829b0480c86207b7`; upgraded from `0.8.0` for commit `ab9a23744`, fixing out-of-bounds Metal STFT reads when `win_length < n_fft`).
+    - Runtime: `parakeet-mlx 0.8.1` (`parakeet_mlx-0.8.1-py3-none-any.whl`, `42,857` B, `cd3cfcd4bfb3cd2ecf6918dc44dbb2ae81a624c020b3afe811544a0cf6e7e889`; `v0.5.1` `executionPrecision: "bfloat16"` `lockDigest` `603f70ed8d522f267efcd6c535dc08593c617ba1cb2df8397d633fe78a46012b`, updated from `v0.5.0` `float32` `f80912e27d21f83167a1dce222fed0612c61d48cdefe8f15829b0480c86207b7`; upgraded from `0.8.0` for commit `ab9a23744`, fixing out-of-bounds Metal STFT reads when `win_length < n_fft`).
 
 ### Local-model runtime evaluation and tuning reference (`2026-12-12`)
 

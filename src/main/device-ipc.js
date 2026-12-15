@@ -562,6 +562,7 @@ function createDeviceIpc(deps) {
       const forceRefresh = Boolean(options && options.refresh === true);
       if (forceRefresh) {
         warmedDeviceSnapshot = null;
+        cachedAudioOutput = null;
       } else if (
         warmedDeviceSnapshot
         && warmedDeviceSnapshot.seq !== lastConsumedDeviceSeq

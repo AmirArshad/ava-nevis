@@ -413,6 +413,39 @@ def no_thinking_instruction() -> str:
     return "Do not use a thinking or reasoning section. Do not output <think> tags. Return the JSON object directly."
 
 
+def build_chunk_summary_messages(
+    chunk: Dict[str, Any],
+    *,
+    profile: str = "balanced",
+    language: Optional[str] = None,
+    tag: Optional[str] = None,
+) -> List[Dict[str, str]]:
+    """Build structured [system, user] messages for one transcript chunk.
+
+    Keeps the trusted static instructions in ``role: system`` (byte-identical
+    across chunks for KV-cache prefix reuse) and untrusted transcript data
+    strictly in ``role: user``.
+    """
+    template = get_template(tag, fallback="meeting")
+    system_text = "\n\n".join([
+        template["persona"],
+        no_thinking_instruction(),
+        language_instruction(language) if language else "Write summary prose in the transcript language.",
+        build_profile_instruction(profile, template["template_id"]),
+        summary_json_schema_instruction(template["template_id"]),
+        template["chunk_instructions"],
+        "Do not claim the transcript is missing, empty, or only system/CLI status.",
+    ])
+    user_text = "\n\n".join([
+        f"Chunk {chunk.get('index', 1)} transcript:",
+        sanitize_prompt_control_tokens(chunk.get("text", "")),
+    ])
+    return [
+        {"role": "system", "content": system_text},
+        {"role": "user", "content": user_text},
+    ]
+
+
 def build_chunk_summary_prompt(
     chunk: Dict[str, Any],
     *,
@@ -421,18 +454,39 @@ def build_chunk_summary_prompt(
     tag: Optional[str] = None,
 ) -> str:
     """Build the local LLM prompt for one transcript chunk."""
+    messages = build_chunk_summary_messages(chunk, profile=profile, language=language, tag=tag)
+    return "\n\n".join(msg["content"] for msg in messages)
+
+
+def build_final_merge_messages(
+    chunk_summaries: Iterable[Dict[str, Any]],
+    *,
+    profile: str = "balanced",
+    language: Optional[str] = None,
+    tag: Optional[str] = None,
+) -> List[Dict[str, str]]:
+    """Build structured [system, user] messages to merge validated chunk summaries."""
     template = get_template(tag, fallback="meeting")
-    return "\n\n".join([
-        template["persona"],
+    normalized_summaries = [
+        validate_summary_json(summary, tag=template["template_id"])
+        for summary in chunk_summaries
+    ]
+    system_text = "\n\n".join([
+        template["merge_persona"],
         no_thinking_instruction(),
         language_instruction(language) if language else "Write summary prose in the transcript language.",
         build_profile_instruction(profile, template["template_id"]),
+        template["merge_instructions"],
         summary_json_schema_instruction(template["template_id"]),
-        template["chunk_instructions"],
-        "Do not claim the transcript is missing, empty, or only system/CLI status.",
-        f"Chunk {chunk.get('index', 1)} transcript:",
-        sanitize_prompt_control_tokens(chunk.get("text", "")),
     ])
+    user_text = "\n\n".join([
+        "Validated chunk summaries JSON:",
+        sanitize_prompt_control_tokens(json.dumps(normalized_summaries, ensure_ascii=False, indent=2)),
+    ])
+    return [
+        {"role": "system", "content": system_text},
+        {"role": "user", "content": user_text},
+    ]
 
 
 def build_final_merge_prompt(
@@ -443,21 +497,8 @@ def build_final_merge_prompt(
     tag: Optional[str] = None,
 ) -> str:
     """Build the local LLM prompt that merges validated chunk summaries."""
-    template = get_template(tag, fallback="meeting")
-    normalized_summaries = [
-        validate_summary_json(summary, tag=template["template_id"])
-        for summary in chunk_summaries
-    ]
-    return "\n\n".join([
-        template["merge_persona"],
-        no_thinking_instruction(),
-        language_instruction(language) if language else "Write summary prose in the transcript language.",
-        build_profile_instruction(profile, template["template_id"]),
-        template["merge_instructions"],
-        summary_json_schema_instruction(template["template_id"]),
-        "Validated chunk summaries JSON:",
-        sanitize_prompt_control_tokens(json.dumps(normalized_summaries, ensure_ascii=False, indent=2)),
-    ])
+    messages = build_final_merge_messages(chunk_summaries, profile=profile, language=language, tag=tag)
+    return "\n\n".join(msg["content"] for msg in messages)
 
 
 def extract_json_object(raw_output: str) -> Dict[str, Any]:

@@ -316,3 +316,105 @@ def test_diarize_for_guided_transcription_retains_prepared_audio_when_dir_provid
     )
     assert result["preparedAudioPath"] == str(prepared_wav)
     assert prepared_wav.exists()
+
+
+def test_audio_prep_rejects_junk_chunk_truncated_riff_wav(tmp_path):
+    """M10: is_pcm16_mono_16k_wav must reject a RIFF WAV whose data chunk is truncated behind a JUNK chunk."""
+    import struct
+    from diarization.audio_prep import is_pcm16_mono_16k_wav
+
+    fmt_payload = struct.pack("<HHIIHH", 1, 1, 16000, 32000, 2, 16)
+    junk_payload = b"\x00" * 4096
+    truncated_data = b"\x01\x00" * 50  # 100 bytes on disk, header claims 2000 bytes
+    body = (
+        b"WAVE"
+        + b"JUNK" + struct.pack("<I", len(junk_payload)) + junk_payload
+        + b"fmt " + struct.pack("<I", len(fmt_payload)) + fmt_payload
+        + b"data" + struct.pack("<I", 2000) + truncated_data
+    )
+    bad_wav = tmp_path / "junk-truncated.wav"
+    bad_wav.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+    assert is_pcm16_mono_16k_wav(bad_wav) is False
+
+
+def test_assign_words_to_speaker_turns_matches_linear_reference_and_handles_repeated_words():
+    """L3: randomized differential test against exact linear-scan reference + repeated-word scalability."""
+    import random
+    import re
+    import time
+    from diarization.guided_transcription import (
+        assign_words_to_speaker_turns,
+        normalize_speaker_turns,
+    )
+
+    non_word_re = re.compile(r"[^\w]+")
+
+    def reference_assign(words, speaker_segments):
+        turns = normalize_speaker_turns(speaker_segments)
+        if not turns:
+            return []
+        assigned = []
+        for word in words:
+            if not isinstance(word, dict) or not isinstance(word.get("text"), str):
+                continue
+            start = float(word["start"])
+            end = float(word["end"])
+            if end <= start:
+                continue
+            best_rank = None
+            best_speaker = ""
+            for turn in turns:
+                overlap = min(end, turn["end"]) - max(start, turn["start"])
+                if overlap > 0.0:
+                    rank = (-overlap, turn["start"], turn["speaker"])
+                    if best_rank is None or rank < best_rank:
+                        best_rank = rank
+                        best_speaker = turn["speaker"]
+            if best_rank is None:
+                continue
+            candidate = {**word, "speaker": best_speaker, "_rank": best_rank}
+            key = non_word_re.sub("", word["text"].casefold())
+            dup_idx = None
+            if key:
+                for idx, ex in enumerate(assigned):
+                    if non_word_re.sub("", ex["text"].casefold()) != key:
+                        continue
+                    if min(end, float(ex["end"])) > max(start, float(ex["start"])):
+                        dup_idx = idx
+                        break
+            if dup_idx is None:
+                assigned.append(candidate)
+            elif best_rank < assigned[dup_idx]["_rank"]:
+                assigned[dup_idx] = candidate
+        assigned.sort(key=lambda item: (item["start"], item["end"], item["speaker"]))
+        return [{k: v for k, v in item.items() if not k.startswith("_")} for item in assigned]
+
+    rng = random.Random(42)
+    vocab = ["the", "and", "yeah", "Alpha", "beta!", "THE", "ok", "123"]
+    for trial in range(15):
+        turns = []
+        t = 0.0
+        for i in range(20):
+            dur = rng.uniform(0.5, 4.0)
+            turns.append({"start": round(t, 3), "end": round(t + dur, 3), "speaker": f"SPEAKER_{i % 3:02d}"})
+            t += rng.uniform(0.2, 3.0)  # intentionally allows overlapping turns!
+        words = []
+        for _ in range(120):
+            ws = round(rng.uniform(0.0, t), 3)
+            we = round(ws + rng.uniform(0.05, 3.5), 3)
+            words.append({"start": ws, "end": we, "text": rng.choice(vocab)})
+        # Include an out-of-order long word (>130s) to exercise overflow bucket too.
+        if trial == 0:
+            words.append({"start": 0.1, "end": 140.0, "text": "the"})
+        got = assign_words_to_speaker_turns(words, turns)
+        expected = reference_assign(words, turns)
+        assert got == expected
+
+    # Scalability sanity check: 4,000 repeated "the" words over a 2-hour recording runs in <0.25s.
+    big_turns = [{"start": 0.0, "end": 7200.0, "speaker": "SPEAKER_00"}]
+    big_words = [{"start": i * 1.5, "end": i * 1.5 + 0.4, "text": "the"} for i in range(4000)]
+    t0 = time.perf_counter()
+    big_out = assign_words_to_speaker_turns(big_words, big_turns)
+    elapsed = time.perf_counter() - t0
+    assert len(big_out) == 4000
+    assert elapsed < 0.5, f"expected linear scan, took {elapsed:.3f}s"

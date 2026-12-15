@@ -214,4 +214,16 @@ test('admission enforces exact device and computeType for GPU and CPU int8', () 
     deviceAvailable: false,
     device: 'cpu',
   }).code, 'PARAKEET_RUNTIME_INVALID');
+
+  const macRequest = resolver.resolveTranscriptionRequest(
+    { engine: 'parakeet', language: 'auto' },
+    { platform: 'darwin', arch: 'arm64', osRelease: '24.0.0' },
+  ).request;
+  assert.deepEqual(resolver.evaluateParakeetAdmission(macRequest, {
+    installed: true,
+    artifactValid: true,
+    runtimeValid: true,
+    deviceAvailable: true,
+    device: 'metal',
+  }), { ok: true, device: 'metal', computeType: 'bfloat16' });
 });

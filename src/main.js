@@ -361,6 +361,11 @@ const enqueueGpuExclusiveComputeAction = (action) => (
     return action();
   }))
 );
+// Summaries share the resident llama-server slot with Chat when model/artifact/
+// runtime match, and release/confirm exit internally on model switch or CLI fallback (M1).
+const enqueueSummaryCompatibleComputeAction = (action) => (
+  enqueueAiComputeAction(() => gpuResourceActionQueue.enqueue(action))
+);
 const createGpuExclusiveAbortableComputeAction = ({ cancelSignal, cancelMessage, onWaiting, action }) => (
   waitForAiComputeQueueIdle({ cancelSignal, cancelMessage, onWaiting })
     .then(() => {
@@ -940,6 +945,9 @@ gpuRuntimeService = createGpuRuntimeService({
   waitForAiComputeQueueIdle,
   enqueueGpuResourceAction: enqueueGpuResourceActionWithUnload,
   isQuitCommitted,
+  onCudaStatusInvalidated: () => {
+    transcriptionService?.invalidateParakeetProbeCache?.();
+  },
   distributionMode,
   // Linux has no CUDA install since H-7; the surface exists only for a leftover
   // managed CUDA 12 tree (legacy Summaries & Chat runtimes and Uninstall).
@@ -1058,7 +1066,10 @@ const audioImportService = createAudioImportService({
   assertTrustedRendererSender, sendToRenderer, isQuitCommitted,
 });
 audioImportService.registerIpc(ipcMain);
-const { cleanupGuidedTranscriptTempFiles } = transcriptionService;
+const {
+  cleanupGuidedTranscriptTempFiles,
+  cleanupParakeetDecodeTempDirs,
+} = transcriptionService;
 
 summaryService = createSummaryService({
   app,
@@ -1068,9 +1079,10 @@ summaryService = createSummaryService({
   spawnTrackedPython,
   spawnSummaryPython,
   ensureSummaryProcessExited: summaryProcessSlot.ensureExited,
+  releaseSummaryModel,
   getSummaryDeviceMemory,
   getBackendModuleArgs,
-  enqueueAiComputeAction: enqueueGpuExclusiveComputeAction,
+  enqueueAiComputeAction: enqueueSummaryCompatibleComputeAction,
   createAiAddonCancelError,
   getAiAddonRuntimeOptions,
   buildSummaryRuntimeEnv,
@@ -1826,6 +1838,9 @@ function runDeferredStartupTasks() {
   });
   void cleanupGuidedTranscriptTempFiles().catch((error) => {
     console.warn('Could not clean guided transcript temp files:', error?.message || error);
+  });
+  void cleanupParakeetDecodeTempDirs().catch((error) => {
+    console.warn('Could not clean Parakeet decode temp dirs:', error?.message || error);
   });
 
   // Best-effort cleanup of retired legacy diarization dependencies/token files

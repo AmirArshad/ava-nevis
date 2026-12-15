@@ -95,6 +95,10 @@ test('styles.css avoids persistent idle will-change, fixed body::before, and hid
     assert.doesNotMatch(block, /backdrop-filter\s*:\s*blur\(/);
   }
 
+  // Restore modal close fade via allow-discrete + @starting-style without bringing back idle IOSurfaces (L2)
+  assert.match(cssSource, /\.modal-overlay\s*\{[\s\S]*?allow-discrete/);
+  assert.match(cssSource, /@starting-style\s*\{\s*\.modal-overlay:not\(\.hidden\)/);
+
   // Idle hidden toasts and tooltips hide visibility to avoid persistent idle layers
   assert.match(cssSource, /\.app-toast\s*\{[^}]*visibility:\s*hidden;/);
   assert.match(cssSource, /\.app-toast\.is-visible\s*\{[^}]*visibility:\s*visible;/);
@@ -302,13 +306,25 @@ test('prefetchReadyMeetingDetails + fetchMeetingDetailsCoalesced deduplicates ge
     meetings: [{ id: 'm1', title: 'Pending', transcriptionStatus: 'pending' }],
     inFlightMeetingDetailRequests: new Map(),
     prefetchedMeetingDetails: new Map(),
+    meetingDetailGenerationById: new Map(),
+    globalMeetingDetailGeneration: 0,
+    prefetchExpiryTimer: null,
     PREFETCHED_MEETING_TTL_MS: 3000,
+    PREFETCHED_MEETING_MAX_ENTRIES: 12,
+    setTimeout,
+    clearTimeout,
     findMeetingIndexById(id) {
       return this.meetings.findIndex((m) => String(m.id) === String(id));
     },
   });
 
   vm.runInContext([
+    extractTopLevelFunctionSource(appSource, 'getMeetingDetailGeneration'),
+    extractTopLevelFunctionSource(appSource, 'bumpMeetingDetailGeneration'),
+    extractTopLevelFunctionSource(appSource, 'clearPrefetchExpiryTimer'),
+    extractTopLevelFunctionSource(appSource, 'prunePrefetchedMeetingDetails'),
+    extractTopLevelFunctionSource(appSource, 'schedulePrefetchExpirySweep'),
+    extractTopLevelFunctionSource(appSource, 'storePrefetchedMeeting'),
     extractTopLevelFunctionSource(appSource, 'invalidateMeetingDetailCache'),
     extractTopLevelFunctionSource(appSource, 'getFreshPrefetchedMeeting'),
     extractTopLevelFunctionSource(appSource, 'fetchMeetingDetailsCoalesced'),
@@ -337,13 +353,47 @@ test('prefetchReadyMeetingDetails + fetchMeetingDetailsCoalesced deduplicates ge
   assert.deepEqual(cached, completed);
   assert.equal(getRequests.length, 2, 'cached prefetch served with 0 extra getMeeting IPC');
 
-  // 3. Invalidation while prefetch is in flight prevents stale result from populating cache
-  context.prefetchReadyMeetingDetails('m1');
+  // 3. M4: Invalidation + deletion while prefetch is in flight NEVER resurrects deleted recording
+  // and NEVER mutates the authoritative `meetings` list!
+  context.meetings = [];
+  context.prefetchReadyMeetingDetails('m_deleted');
   assert.equal(getRequests.length, 3);
-  context.invalidateMeetingDetailCache('m1');
-  getRequests[2].resolve({ id: 'm1', title: 'Stale' });
+  context.invalidateMeetingDetailCache('m_deleted');
+  getRequests[2].resolve({ id: 'm_deleted', title: 'Zombie' });
   await new Promise((r) => setImmediate(r));
-  assert.equal(context.getFreshPrefetchedMeeting('m1'), null);
+  assert.equal(context.getFreshPrefetchedMeeting('m_deleted'), null);
+  assert.equal(context.meetings.length, 0, 'prefetch must never resurrect deleted recordings into meetings[]');
+
+  // 4. M5: prefetchedMeetingDetails is strictly bounded to PREFETCHED_MEETING_MAX_ENTRIES (12)
+  for (let i = 0; i < 20; i += 1) {
+    context.prefetchReadyMeetingDetails(`cap_${i}`);
+    getRequests[getRequests.length - 1].resolve({ id: `cap_${i}`, title: `Cap ${i}` });
+  }
+  await new Promise((r) => setImmediate(r));
+  assert.ok(context.prefetchedMeetingDetails.size <= 12, 'prefetch cache must stay bounded');
+  context.invalidateMeetingDetailCache(null);
+  assert.equal(context.prefetchedMeetingDetails.size, 0);
+
+  // 5. L1: Failed IPC rejection does not trigger unhandledRejection from .finally()
+  let unhandled = null;
+  const onUnhandled = (reason) => { unhandled = reason; };
+  process.once('unhandledRejection', onUnhandled);
+  try {
+    const failing = context.fetchMeetingDetailsCoalesced('m_fail', { storePrefetch: true });
+    getRequests[getRequests.length - 1].reject(new Error('ipc boom'));
+    await assert.rejects(failing, /ipc boom/);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(unhandled, null, 'fetchMeetingDetailsCoalesced must not leak an unhandled rejection');
+  } finally {
+    process.removeListener('unhandledRejection', onUnhandled);
+  }
+});
+
+test('L6: __resetCustomAudioPlayer resets lastFormattedCurrent and lastAriaValueNow', () => {
+  const resetMatch = appSource.match(/window\.__resetCustomAudioPlayer\s*=\s*\(\)\s*=>\s*\{([\s\S]*?)\n\s*\};/);
+  assert.ok(resetMatch, 'expected window.__resetCustomAudioPlayer');
+  assert.match(resetMatch[1], /lastFormattedCurrent\s*=\s*'0:00'/);
+  assert.match(resetMatch[1], /lastAriaValueNow\s*=\s*'0'/);
 });
 
 test('renderHistoryTranscriptMarkdown and renderMeetingList batch DOM insertions via DocumentFragment', () => {

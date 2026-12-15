@@ -76,7 +76,7 @@ surfaces the detected language name and requires an explicit supported language 
 `validate-transcription-engine`, and `remove-transcription-engine` retain their
 channel names and preload signatures while forwarding optional `{ adapterId?,
 device?, gpuAvailable? }`. Status payloads expose `device`, `executionPrecision`
-(`'float32'` or `'int8'`), `modelId`, `availableAdapters`, `legacyV2Installed`,
+(`'float32'`, `'bfloat16'`, or `'int8'`), `modelId`, `availableAdapters`, `legacyV2Installed`,
 and `legacyV2Bytes`; not-installed statuses also carry `requiredFreeBytes`, the
 setup disk-space estimate shown in the download consent. Completed Parakeet v3 attempts persist `language`,
 `detectedLanguage`, `languageSource`, `transcriptionEngine`, `transcriptionModelId`,
