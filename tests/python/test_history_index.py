@@ -1319,9 +1319,14 @@ def test_l2_fingerprint_version_racy_per_meeting_dual_captions_and_zero_inode(
     (rec_dir / "meetings.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
     # 1. Racy mtime (brand-new file inside 25 ms window) must NOT persist meeting_file_stats.
+    # Pin the clock inside the window: a slow runner can take longer than 25 ms to reach the
+    # check, and the signature is then correctly saved.
     now_s = time.time()
     os.utime(entry["transcriptPath"], (now_s, now_s))
-    sync_history_index(rec_dir, index_path)
+    racy_now_ns = os.stat(entry["transcriptPath"]).st_mtime_ns + history_index_module._RACY_MTIME_WINDOW_NS - 1
+    with monkeypatch.context() as clock:
+        clock.setattr(history_index_module.time, "time_ns", lambda: racy_now_ns)
+        sync_history_index(rec_dir, index_path)
     with sqlite3.connect(str(index_path)) as conn:
         racy_row = conn.execute(
             "SELECT meeting_id FROM meeting_file_stats WHERE meeting_id = 'm_dual'"
