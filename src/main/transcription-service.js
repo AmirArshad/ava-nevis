@@ -2387,10 +2387,12 @@ function createTranscriptionService(deps) {
     title = '',
     tag = null,
     transcriptionSelection = null,
+    skipTranscription = false,
   } = {}) {
     if (typeof addMeetingToHistory !== 'function') {
       throw new Error('finalize-recording-transcription requires addMeetingToHistory');
     }
+    const isAudioOnly = skipTranscription === true;
     const normalizedTag = (tag === null || tag === undefined || (typeof tag === 'string' && !tag.trim()))
       ? null
       : normalizeTagStrict(tag);
@@ -2412,8 +2414,10 @@ function createTranscriptionService(deps) {
     const placeholderMarkdown = buildTranscriptionPlaceholderMarkdown({
       audioPath: resolvedAudioPath,
       duration,
-      status: 'pending',
-      errorMessage: transcriptionErrorNote,
+      status: isAudioOnly ? 'failed' : 'pending',
+      errorMessage: isAudioOnly
+        ? (transcriptionErrorNote || 'Audio saved without transcription. Set up Parakeet v3 in Settings to transcribe.')
+        : transcriptionErrorNote,
     });
     await fs.promises.writeFile(transcriptPath, placeholderMarkdown, 'utf8');
 
@@ -2427,9 +2431,9 @@ function createTranscriptionService(deps) {
         model: normalizedModel,
         title: title || undefined,
         ...(normalizedTag ? { tag: normalizedTag } : {}),
-        transcriptionStatus: 'pending',
-        transcriptionError: transcriptionErrorNote || undefined,
-        transcriptionRequest: request,
+        transcriptionStatus: isAudioOnly ? 'failed' : 'pending',
+        transcriptionError: isAudioOnly ? 'AUDIO_ONLY_NOT_TRANSCRIBED' : (transcriptionErrorNote || undefined),
+        ...(isAudioOnly ? {} : { transcriptionRequest: request }),
       });
     } catch (persistError) {
       return {
@@ -2444,6 +2448,16 @@ function createTranscriptionService(deps) {
         success: false,
         code: 'PENDING_MEETING_PERSIST_FAILED',
         error: 'Pending meeting save returned an incomplete meeting record.',
+      };
+    }
+
+    if (isAudioOnly) {
+      return {
+        success: true,
+        enqueued: false,
+        audioOnly: true,
+        meeting: savedMeeting,
+        pendingMeeting: savedMeeting,
       };
     }
 

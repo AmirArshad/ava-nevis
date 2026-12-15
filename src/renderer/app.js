@@ -138,6 +138,8 @@ const {
   formatTimestamp,
 } = window.formatters;
 const {
+  isAudioOnlyMeeting,
+  getHistoryRetryButtonView,
   getMeetingTranscriptionStatusMessage,
   getSummarySetupClarityText,
   isMeetingTranscriptionRetryable,
@@ -145,6 +147,13 @@ const {
   shouldPromptSpeakerNamesBeforeSummary,
   haveSummarySpeakerNamesChanged,
 } = window.summaryUiHelpers;
+const {
+  readDiarizationSetupPromptDismissed,
+  writeDiarizationSetupPromptDismissed,
+  selectRecordSetupBanner,
+  shouldShowPreRecordParakeetPrompt,
+  buildPreRecordParakeetPrompt,
+} = window.recordBannerHelpers || {};
 const {
   formatTransferStats,
   getAiAddonPrerequisitePrompt,
@@ -315,6 +324,9 @@ let transcriptionEnginePreferences = {
   whisper: { language: 'en', modelSize: 'small' },
 };
 let parakeetEngineStatus = null;
+let activeRecordingAudioOnly = false;
+let parakeetPreRecordModalOpen = false;
+let parakeetPreRecordCheckInFlight = false;
 let parakeetEngineOperation = null;
 let parakeetSetupProgress = null;
 let parakeetSetupOperationId = null;
@@ -1097,12 +1109,17 @@ function createMeetingListItem(meeting) {
 
   if (meeting && meeting.transcriptionStatus && meeting.transcriptionStatus !== 'completed') {
     const statusTag = document.createElement('span');
-    statusTag.className = 'meeting-item-duration';
+    const audioOnly = typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(meeting);
+    statusTag.className = audioOnly
+      ? 'meeting-item-duration meeting-item-audio-only-badge'
+      : 'meeting-item-duration';
     const languageUnavailable = (meeting.transcriptionStatus === 'failed' || meeting.transcriptionStatus === 'pending')
       && !resolveTranscriptionRetryAvailability(meeting).available;
-    statusTag.textContent = languageUnavailable
-      ? 'Language not supported'
-      : (meeting.transcriptionStatus === 'failed' ? 'Transcription failed' : 'Awaiting transcription');
+    statusTag.textContent = audioOnly
+      ? 'Audio only'
+      : (languageUnavailable
+        ? 'Language not supported'
+        : (meeting.transcriptionStatus === 'failed' ? 'Transcription failed' : 'Awaiting transcription'));
     metaRow.append(date, duration, statusTag);
     if (tagPill) metaRow.appendChild(tagPill);
   } else {
@@ -2686,6 +2703,28 @@ function openSettingsAtDiarizationAddon() {
   }
 }
 
+function openSettingsAtTranscription({ focusRepair = false } = {}) {
+  activateTab('settings');
+  const section = document.getElementById('transcription-settings');
+  if (section && typeof section.scrollIntoView === 'function') {
+    section.scrollIntoView({ block: 'start', behavior: getPreferredScrollBehavior() });
+  }
+  const focusTarget = () => {
+    const repairBtn = document.getElementById('parakeet-repair-btn');
+    const setupBtn = document.getElementById('parakeet-setup-btn');
+    const target = (focusRepair && repairBtn && !repairBtn.hidden && !repairBtn.disabled)
+      ? repairBtn
+      : (setupBtn && !setupBtn.hidden && !setupBtn.disabled ? setupBtn : section);
+    if (target && typeof target.focus === 'function') {
+      target.focus({ preventScroll: true });
+    }
+  };
+  focusTarget();
+  if (typeof initSettingsTab === 'function' && initSettingsTab.promise && typeof initSettingsTab.promise.then === 'function') {
+    initSettingsTab.promise.then(focusTarget, () => {});
+  }
+}
+
 function showAppToast(message, variant = 'info', durationMs = 4000) {
   const text = String(message || '').trim();
   if (!text) {
@@ -3025,12 +3064,53 @@ function getRendererPlatform() {
 }
 
 let summarySetupPromptsDismissedSession = false;
+let diarizationSetupPromptDismissedSession = false;
 
 function getRendererLocalStorage() {
   try {
     return typeof localStorage !== 'undefined' ? localStorage : null;
   } catch (_error) {
     return null;
+  }
+}
+
+function isDiarizationSetupPromptDismissed() {
+  if (diarizationSetupPromptDismissedSession) {
+    return true;
+  }
+  const storage = getRendererLocalStorage();
+  const reader = typeof readDiarizationSetupPromptDismissed === 'function'
+    ? readDiarizationSetupPromptDismissed
+    : (typeof window !== 'undefined' && window.recordBannerHelpers && window.recordBannerHelpers.readDiarizationSetupPromptDismissed);
+  if (typeof reader === 'function') {
+    return reader(storage);
+  }
+  try {
+    return Boolean(storage && storage.getItem('avanevis-diarization-setup-prompt-dismissed') === '1');
+  } catch (_error) {
+    return false;
+  }
+}
+
+function dismissDiarizationSetupPrompt() {
+  diarizationSetupPromptDismissedSession = true;
+  const storage = getRendererLocalStorage();
+  const writer = typeof writeDiarizationSetupPromptDismissed === 'function'
+    ? writeDiarizationSetupPromptDismissed
+    : (typeof window !== 'undefined' && window.recordBannerHelpers && window.recordBannerHelpers.writeDiarizationSetupPromptDismissed);
+  if (typeof writer === 'function') {
+    writer(true, storage);
+  } else {
+    try {
+      if (storage && typeof storage.setItem === 'function') {
+        storage.setItem('avanevis-diarization-setup-prompt-dismissed', '1');
+      }
+    } catch (_error) {
+      // Ignore storage errors in restricted contexts; in-memory fallback remains active.
+    }
+  }
+  if (typeof updateHomeAiAddonCTA === 'function') {
+    updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
   }
 }
 
@@ -3131,26 +3211,54 @@ function dismissSummarySetupPrompts() {
 }
 
 function updateHomeAiAddonCTA(aiStatus) {
+  const parakeetBanner = document.getElementById('parakeet-setup-banner');
   const ctaRow = document.getElementById('ai-addon-cta-row');
   const cta = document.getElementById('ai-addon-cta');
   const ctaDismiss = document.getElementById('ai-addon-cta-dismiss');
   const speakerPrompt = document.getElementById('diarization-setup-prompt');
+  const speakerDismiss = document.getElementById('diarization-setup-prompt-dismiss');
   const isStoreBuild = Boolean(typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild);
-  const prompt = buildHomeAiAddonPrompt({
-    aiStatus,
-    platform: getRendererPlatform(),
-    arch: typeof homePromptContext !== 'undefined' && homePromptContext && homePromptContext.arch ? homePromptContext.arch : '',
-    cudaInstalled: homePromptContext.cudaInstalled,
-    hasNvidiaGpu: homePromptContext.hasNvidiaGpu,
-    gpuInfo: typeof lastGpuCheckInfo !== 'undefined' ? lastGpuCheckInfo : null,
-    cudaInfo: typeof lastCudaCheckInfo !== 'undefined' ? lastCudaCheckInfo : null,
-    systemCuda: typeof lastStoreSystemCudaStatus !== 'undefined' ? lastStoreSystemCudaStatus : null,
-    progressActive: Boolean(aiAddonDownloadState.diarization.active),
-    isStoreBuild,
-    summarySetupPromptDismissed: typeof isSummarySetupPromptsDismissed === 'function' ? isSummarySetupPromptsDismissed() : false,
-  });
+  const bannerSelector = typeof selectRecordSetupBanner === 'function'
+    ? selectRecordSetupBanner
+    : (typeof window !== 'undefined' && window.recordBannerHelpers && typeof window.recordBannerHelpers.selectRecordSetupBanner === 'function'
+      ? window.recordBannerHelpers.selectRecordSetupBanner
+      : null);
+  const prompt = bannerSelector
+    ? bannerSelector({
+      parakeetStatus: typeof parakeetEngineStatus !== 'undefined' ? parakeetEngineStatus : null,
+      aiStatus,
+      platform: getRendererPlatform(),
+      arch: typeof homePromptContext !== 'undefined' && homePromptContext && homePromptContext.arch ? homePromptContext.arch : '',
+      isStoreBuild,
+      hasNvidiaGpu: Boolean(typeof homePromptContext !== 'undefined' && homePromptContext && homePromptContext.hasNvidiaGpu),
+      gpuInfo: typeof lastGpuCheckInfo !== 'undefined' ? lastGpuCheckInfo : null,
+      cudaInfo: typeof lastCudaCheckInfo !== 'undefined' ? lastCudaCheckInfo : null,
+      systemCuda: typeof lastStoreSystemCudaStatus !== 'undefined' ? lastStoreSystemCudaStatus : null,
+      diarizationProgressActive: Boolean(aiAddonDownloadState.diarization.active),
+      diarizationProgressError: Boolean(aiAddonDownloadState.diarization.active && aiAddonDownloadState.diarization.error),
+      diarizationDismissed: typeof isDiarizationSetupPromptDismissed === 'function' ? isDiarizationSetupPromptDismissed() : false,
+      summaryDismissed: typeof isSummarySetupPromptsDismissed === 'function' ? isSummarySetupPromptsDismissed() : false,
+      parakeetSetupBusy: typeof parakeetEngineSettingsBusy !== 'undefined' ? Boolean(parakeetEngineSettingsBusy) : false,
+    })
+    : buildHomeAiAddonPrompt({
+      aiStatus,
+      platform: getRendererPlatform(),
+      arch: typeof homePromptContext !== 'undefined' && homePromptContext && homePromptContext.arch ? homePromptContext.arch : '',
+      cudaInstalled: homePromptContext.cudaInstalled,
+      hasNvidiaGpu: homePromptContext.hasNvidiaGpu,
+      gpuInfo: typeof lastGpuCheckInfo !== 'undefined' ? lastGpuCheckInfo : null,
+      cudaInfo: typeof lastCudaCheckInfo !== 'undefined' ? lastCudaCheckInfo : null,
+      systemCuda: typeof lastStoreSystemCudaStatus !== 'undefined' ? lastStoreSystemCudaStatus : null,
+      progressActive: Boolean(aiAddonDownloadState.diarization.active),
+      isStoreBuild,
+      summarySetupPromptDismissed: typeof isSummarySetupPromptsDismissed === 'function' ? isSummarySetupPromptsDismissed() : false,
+    });
 
   if (!prompt) {
+    if (parakeetBanner) {
+      parakeetBanner.classList?.remove('is-error');
+      parakeetBanner.style.display = 'none';
+    }
     if (ctaRow) {
       ctaRow.style.display = 'none';
     }
@@ -3164,6 +3272,38 @@ function updateHomeAiAddonCTA(aiStatus) {
       speakerPrompt.style.display = 'none';
     }
     return;
+  }
+
+  if (prompt.feature === 'parakeet' && parakeetBanner) {
+    if (ctaRow) {
+      ctaRow.style.display = 'none';
+    }
+    if (cta) {
+      cta.classList?.remove('is-error');
+      cta.disabled = true;
+      cta.style.display = 'none';
+    }
+    if (speakerPrompt) {
+      speakerPrompt.classList?.remove('is-error');
+      speakerPrompt.style.display = 'none';
+    }
+    const title = document.getElementById('parakeet-setup-banner-title');
+    const message = document.getElementById('parakeet-setup-banner-message');
+    const actionBtn = document.getElementById('parakeet-setup-banner-btn');
+    if (title) title.textContent = prompt.title;
+    if (message) message.textContent = prompt.message;
+    if (actionBtn) {
+      actionBtn.textContent = prompt.buttonLabel || 'Set up Parakeet';
+    }
+    parakeetBanner.dataset.focusRepair = prompt.focusRepair ? 'true' : 'false';
+    parakeetBanner.classList?.toggle('is-error', Boolean(prompt.isError));
+    parakeetBanner.style.display = 'flex';
+    return;
+  }
+
+  if (parakeetBanner) {
+    parakeetBanner.classList?.remove('is-error');
+    parakeetBanner.style.display = 'none';
   }
 
   if (prompt.feature === 'diarization' && speakerPrompt) {
@@ -3208,6 +3348,9 @@ function updateHomeAiAddonCTA(aiStatus) {
       validateLabel: getAiAddonValidateButtonLabel(),
       removeLabel: getAiAddonRemoveButtonLabel(),
     });
+    if (speakerDismiss) {
+      speakerDismiss.hidden = prompt.dismissible === false || diarizationControlState.isBusy;
+    }
     renderAiAddonProgress('diarization');
     speakerPrompt.style.display = 'flex';
     return;
@@ -3241,6 +3384,22 @@ function updateHomeAiAddonCTA(aiStatus) {
 }
 
 function setupHomeAiAddonCTA() {
+  const parakeetBannerBtn = document.getElementById('parakeet-setup-banner-btn');
+  if (parakeetBannerBtn) {
+    parakeetBannerBtn.addEventListener('click', () => {
+      const banner = document.getElementById('parakeet-setup-banner');
+      if (typeof openSettingsAtTranscription === 'function') {
+        openSettingsAtTranscription({ focusRepair: banner?.dataset?.focusRepair === 'true' });
+      }
+    });
+  }
+  const speakerDismiss = document.getElementById('diarization-setup-prompt-dismiss');
+  if (speakerDismiss) {
+    speakerDismiss.addEventListener('click', (event) => {
+      event.stopPropagation();
+      dismissDiarizationSetupPrompt();
+    });
+  }
   const cta = document.getElementById('ai-addon-cta');
   if (cta) {
     cta.addEventListener('click', openSettingsAtAiAddons);
@@ -4240,11 +4399,12 @@ async function refreshMeetingDetails(targetId) {
     // A pending recording whose language Parakeet v3 cannot transcribe is
     // skipped by startup resume, so it is never really "awaiting" anything.
     const pendingStatus = fullMeeting.transcriptionStatus === 'pending';
+    const audioOnly = typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(fullMeeting);
     const pending = pendingStatus && retryAvailability.available;
     const transcript = String(fullMeeting.transcript || '');
     const generatedPlaceholder = /^# Recording Awaiting Transcription\s*\n/.test(transcript)
       && transcript.includes('The recording was saved successfully, but a transcript is not available yet.');
-    if (transcript && !(pendingStatus && generatedPlaceholder)) {
+    if (transcript && !(pendingStatus && generatedPlaceholder) && !(audioOnly && generatedPlaceholder)) {
       transcriptEl.dataset.markdown = transcript;
       const segments = parseTranscriptMarkdownSegments(transcript);
       renderHistorySpeakers(fullMeeting, segments);
@@ -4253,7 +4413,7 @@ async function refreshMeetingDetails(targetId) {
       clearHistorySpeakers();
       delete transcriptEl.dataset.markdown;
       clearElement(transcriptEl);
-      if (!pendingStatus) {
+      if (!pendingStatus && !audioOnly) {
         const empty = document.createElement('p');
         empty.className = 'placeholder';
         empty.textContent = 'No transcript available';
@@ -4275,14 +4435,52 @@ async function refreshMeetingDetails(targetId) {
       transcriptEl.appendChild(activity);
     }
     renderMeetingDiarizationStatus(fullMeeting, transcriptEl);
+    const parakeetReady = Boolean(
+      typeof parakeetEngineStatus !== 'undefined'
+      && parakeetEngineStatus
+      && parakeetEngineStatus.status === 'ready',
+    );
     const transcriptionStatusMessage = isMeetingTranscriptionRetryable(fullMeeting) && !retryAvailability.available
       ? `Transcription unavailable. ${retryAvailability.reason}`
-      : getMeetingTranscriptionStatusMessage(fullMeeting);
+      : getMeetingTranscriptionStatusMessage(fullMeeting, { parakeetReady });
     if (transcriptionStatusMessage && !pending) {
       const statusMessage = document.createElement('p');
-      statusMessage.className = fullMeeting.transcriptionStatus === 'failed' ? 'placeholder error' : 'placeholder';
+      statusMessage.className = (!audioOnly && fullMeeting.transcriptionStatus === 'failed')
+        ? 'placeholder error'
+        : 'placeholder';
+      if (audioOnly) {
+        statusMessage.dataset.audioOnlyNotice = 'true';
+      }
       statusMessage.textContent = transcriptionStatusMessage;
       transcriptEl.appendChild(statusMessage);
+      if (audioOnly && !parakeetReady) {
+        const setupBtn = document.createElement('button');
+        setupBtn.type = 'button';
+        setupBtn.className = 'btn btn-secondary btn-small audio-only-setup-parakeet-btn';
+        setupBtn.textContent = 'Set up Parakeet in Settings';
+        setupBtn.addEventListener('click', () => {
+          openSettingsAtTranscription({
+            focusRepair: parakeetEngineStatus?.status === 'repair-required',
+          });
+        });
+        transcriptEl.appendChild(setupBtn);
+      }
+    }
+    if (
+      audioOnly
+      && parakeetEngineStatus === null
+      && typeof window.electronAPI?.getTranscriptionEngineStatus === 'function'
+      && !parakeetEngineSettingsBusy
+    ) {
+      void window.electronAPI.getTranscriptionEngineStatus(buildParakeetIpcOptions({ includeStorage: false }))
+        .then((status) => {
+          if (status && typeof status.status === 'string' && !parakeetEngineSettingsBusy) {
+            parakeetEngineStatus = status;
+            updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+            refreshCurrentMeetingAudioOnlyUI();
+          }
+        })
+        .catch(() => {});
     }
 
     if (fullMeeting.summary) {
@@ -4308,6 +4506,47 @@ async function refreshMeetingDetails(targetId) {
     restoreInlineTitleEditorFocus();
   }
 
+}
+
+function refreshCurrentMeetingAudioOnlyUI() {
+  if (!currentMeetingId || typeof findMeetingById !== 'function') {
+    return;
+  }
+  const meeting = findMeetingById(currentMeetingId);
+  if (!meeting || typeof isAudioOnlyMeeting !== 'function' || !isAudioOnlyMeeting(meeting)) {
+    return;
+  }
+  const retryBtn = document.getElementById('retry-transcription-btn');
+  applyHistoryRetryButtonState(retryBtn, meeting);
+
+  const transcriptEl = document.getElementById('meeting-transcript');
+  if (!transcriptEl) {
+    return;
+  }
+  const parakeetReady = Boolean(
+    typeof parakeetEngineStatus !== 'undefined'
+    && parakeetEngineStatus
+    && parakeetEngineStatus.status === 'ready',
+  );
+  const noticeEl = transcriptEl.querySelector('[data-audio-only-notice="true"]');
+  if (noticeEl) {
+    noticeEl.textContent = getMeetingTranscriptionStatusMessage(meeting, { parakeetReady });
+  }
+  const existingSetupBtn = transcriptEl.querySelector('.audio-only-setup-parakeet-btn');
+  if (parakeetReady && existingSetupBtn) {
+    existingSetupBtn.remove();
+  } else if (!parakeetReady && !existingSetupBtn && noticeEl) {
+    const setupBtn = document.createElement('button');
+    setupBtn.type = 'button';
+    setupBtn.className = 'btn btn-secondary btn-small audio-only-setup-parakeet-btn';
+    setupBtn.textContent = 'Set up Parakeet in Settings';
+    setupBtn.addEventListener('click', () => {
+      openSettingsAtTranscription({
+        focusRepair: parakeetEngineStatus?.status === 'repair-required',
+      });
+    });
+    transcriptEl.appendChild(setupBtn);
+  }
 }
 
 // ============================================================================
@@ -5789,8 +6028,118 @@ async function runRecordingPreflightChecks({ micId, desktopId, captureMode }) {
   return true;
 }
 
+function promptParakeetBeforeRecording(status) {
+  const modal = document.getElementById('parakeet-pre-record-modal');
+  const titleEl = document.getElementById('parakeet-pre-record-title');
+  const descEl = document.getElementById('parakeet-pre-record-description');
+  const setupBtn = document.getElementById('parakeet-pre-record-setup-btn');
+  const audioOnlyBtn = document.getElementById('parakeet-pre-record-audio-only-btn');
+  const cancelBtn = document.getElementById('parakeet-pre-record-cancel-btn');
+  if (!modal || !audioOnlyBtn || !cancelBtn) {
+    return Promise.resolve({ decision: 'record-audio-only', focusRepair: false });
+  }
+
+  const isStoreBuild = Boolean(
+    typeof cachedDistributionMode !== 'undefined'
+    && cachedDistributionMode
+    && cachedDistributionMode.isStoreBuild,
+  );
+  const promptView = typeof buildPreRecordParakeetPrompt === 'function'
+    ? buildPreRecordParakeetPrompt(status, { isStoreBuild })
+    : {
+      title: 'Parakeet v3 isn’t set up yet',
+      description: 'Your audio will be saved locally and can be transcribed from History once Parakeet v3 is set up in Settings. Nothing will download automatically.',
+      setupLabel: 'Set up Parakeet',
+      recordAudioOnlyLabel: 'Record audio only',
+      showSetupAction: true,
+      focusRepair: Boolean(status && status.status === 'repair-required'),
+    };
+
+  if (titleEl) titleEl.textContent = promptView.title;
+  if (descEl) descEl.textContent = promptView.description;
+  audioOnlyBtn.textContent = promptView.recordAudioOnlyLabel || 'Record audio only';
+  if (setupBtn) {
+    setupBtn.textContent = promptView.setupLabel || 'Set up Parakeet';
+    setupBtn.hidden = promptView.showSetupAction === false;
+  }
+
+  const triggerEl = document.activeElement;
+  const background = [...document.body.children].filter((el) => el !== modal && !el.inert);
+  background.forEach((el) => { el.inert = true; });
+  parakeetPreRecordModalOpen = true;
+  modal.classList.remove('hidden');
+
+  const getFocusableButtons = () => [cancelBtn, audioOnlyBtn, setupBtn]
+    .filter((btn) => btn && !btn.hidden && !btn.disabled);
+
+  const initialFocus = (setupBtn && !setupBtn.hidden && !setupBtn.disabled)
+    ? setupBtn
+    : audioOnlyBtn;
+  initialFocus?.focus();
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (decision, { restoreFocus = true } = {}) => {
+      if (settled) return;
+      settled = true;
+      parakeetPreRecordModalOpen = false;
+      modal.classList.add('hidden');
+      background.forEach((el) => { el.inert = false; });
+      modal.removeEventListener('keydown', onKeydown);
+      modal.removeEventListener('click', onBackdropClick);
+      cancelBtn.removeEventListener('click', onCancel);
+      audioOnlyBtn.removeEventListener('click', onAudioOnly);
+      if (setupBtn) setupBtn.removeEventListener('click', onSetup);
+      if (restoreFocus && triggerEl && triggerEl.isConnected && typeof triggerEl.focus === 'function' && !triggerEl.disabled) {
+        triggerEl.focus();
+      }
+      resolve({ decision, focusRepair: Boolean(promptView.focusRepair) });
+    };
+
+    const onCancel = () => finish('cancel', { restoreFocus: true });
+    const onAudioOnly = () => finish('record-audio-only', { restoreFocus: false });
+    const onSetup = () => finish('setup', { restoreFocus: false });
+    const onBackdropClick = (event) => {
+      if (event.target === modal) {
+        finish('cancel', { restoreFocus: true });
+      }
+    };
+    const onKeydown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        finish('cancel', { restoreFocus: true });
+        return;
+      }
+      if (event.key === 'Tab') {
+        const focusables = getFocusableButtons();
+        if (!focusables.length) return;
+        const idx = focusables.indexOf(document.activeElement);
+        if (event.shiftKey) {
+          if (idx <= 0) {
+            event.preventDefault();
+            focusables[focusables.length - 1].focus();
+          }
+        } else if (idx === -1 || idx >= focusables.length - 1) {
+          event.preventDefault();
+          focusables[0].focus();
+        }
+      }
+    };
+
+    modal.addEventListener('keydown', onKeydown);
+    modal.addEventListener('click', onBackdropClick);
+    cancelBtn.addEventListener('click', onCancel);
+    audioOnlyBtn.addEventListener('click', onAudioOnly);
+    if (setupBtn) setupBtn.addEventListener('click', onSetup);
+  });
+}
+
 // Start recording with retry logic
 async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
+  if (parakeetPreRecordModalOpen || parakeetPreRecordCheckInFlight) {
+    return;
+  }
   // Normalize once at the renderer boundary so every downstream consumer
   // (device validation, preflight, start IPC, status copy, visualizer) sees the
   // same explicit closed value. Main normalizes and validates again.
@@ -5814,8 +6163,54 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
     return;
   }
 
+  // Check Parakeet readiness before leaving idle. If Parakeet is not ready,
+  // offer Settings setup or recording audio only without auto-downloading.
+  let currentParakeetStatus = parakeetEngineStatus;
+  if (
+    (!currentParakeetStatus || !currentParakeetStatus.status || currentParakeetStatus.status === 'unknown')
+    && typeof window.electronAPI?.getTranscriptionEngineStatus === 'function'
+  ) {
+    parakeetPreRecordCheckInFlight = true;
+    try {
+      const fetched = await window.electronAPI.getTranscriptionEngineStatus(
+        buildParakeetIpcOptions({ includeStorage: false }),
+      );
+      if (fetched && typeof fetched.status === 'string') {
+        parakeetEngineStatus = fetched;
+        currentParakeetStatus = fetched;
+        if (typeof updateHomeAiAddonCTA === 'function') {
+          updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+        }
+      }
+    } catch (_error) {
+      // Keep status unknown; do not hard-block recording on a status probe error.
+    } finally {
+      parakeetPreRecordCheckInFlight = false;
+    }
+    if (recordingState !== 'idle') {
+      return;
+    }
+  }
+
+  let recordAudioOnly = false;
+  if (
+    typeof shouldShowPreRecordParakeetPrompt === 'function'
+    && shouldShowPreRecordParakeetPrompt(currentParakeetStatus)
+  ) {
+    const { decision, focusRepair } = await promptParakeetBeforeRecording(currentParakeetStatus);
+    if (decision === 'setup') {
+      openSettingsAtTranscription({ focusRepair });
+      return;
+    }
+    if (decision !== 'record-audio-only' || recordingState !== 'idle') {
+      return;
+    }
+    recordAudioOnly = true;
+  }
+
   activeCaptureMode = captureMode;
   activeRecordingTag = selectedRecordingTag;
+  activeRecordingAudioOnly = recordAudioOnly;
 
   // Transition synchronously out of 'idle' before any await (including stopping
   // Test mic) so double-clicks or concurrent Test mic starts cannot re-enter.
@@ -5832,6 +6227,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
   const setIdleIfCurrentStart = () => {
     if (isCurrentStartAttempt()) {
       activeRecordingTag = null;
+      activeRecordingAudioOnly = false;
       setRecordingState('idle');
     }
   };
@@ -6159,6 +6555,8 @@ function startCountdown() {
 
 // Stop recording and auto-transcribe
 async function stopRecording() {
+  const recordAudioOnly = Boolean(activeRecordingAudioOnly);
+  activeRecordingAudioOnly = false;
   try {
     addLog('Stopping recording...');
 
@@ -6195,10 +6593,13 @@ async function stopRecording() {
         addLog(`Recording saved with errors: ${currentAudioFile}`, 'warning');
         addLog(`Recording failed: ${result.message || result.code}`, 'error');
         setTranscriptMessage(result.message || 'Recording failed.', true);
-        addLog('Starting transcription for recovered recording...');
+        addLog(recordAudioOnly
+          ? 'Saving recovered recording (audio only)...'
+          : 'Starting transcription for recovered recording...');
         await transcribeAudio({
           stopErrorNote: result.message || result.code || 'Recording saved with processing errors.',
           transcriptionSelection: activeRecordingTranscriptionSelection,
+          skipTranscription: recordAudioOnly,
         });
         return;
       }
@@ -6225,10 +6626,11 @@ async function stopRecording() {
         );
       }
 
-      // Auto-transcribe
-      addLog('Starting transcription...');
+      // Auto-transcribe unless the user chose Record audio only.
+      addLog(recordAudioOnly ? 'Saving recording (audio only)...' : 'Starting transcription...');
       await transcribeAudio({
         transcriptionSelection: activeRecordingTranscriptionSelection,
+        skipTranscription: recordAudioOnly,
       });
     } else {
       addLog('Warning: Recording stopped but no audio file path returned', 'warning');
@@ -6283,11 +6685,13 @@ async function discardRecording() {
       currentRecordingDurationSeconds = 0;
       activeRecordingTranscriptionSelection = null;
       activeRecordingTag = null;
+      activeRecordingAudioOnly = false;
       setRecordingState('idle');
       return;
     }
 
     addLog('Cancel finished without a confirmation from the recorder.', 'warning');
+    activeRecordingAudioOnly = false;
     setRecordingState('idle');
   } catch (error) {
     console.error('Failed to discard recording:', error);
@@ -6925,7 +7329,10 @@ async function transcribeAudio(options = {}) {
 
   try {
     const capturedTag = activeRecordingTag;
-    addLog(`Saving recording and queuing transcription (${language}, ${modelSize})…`);
+    const skipTranscription = options.skipTranscription === true;
+    addLog(skipTranscription
+      ? 'Saving recording (audio only)…'
+      : `Saving recording and queuing transcription (${language}, ${modelSize})…`);
     addLog(`File: ${currentAudioFile}`);
 
     const result = await window.electronAPI.finalizeRecordingTranscription({
@@ -6936,6 +7343,7 @@ async function transcribeAudio(options = {}) {
       ...(capturedTag ? { tag: capturedTag } : {}),
       transcriptionErrorNote: stopErrorNote,
       transcriptionSelection: capturedSelection || null,
+      ...(skipTranscription ? { skipTranscription: true } : {}),
     });
     if (!result || result.success !== false || result.meeting || result.pendingMeeting) {
       activeRecordingTag = null;
@@ -6951,13 +7359,19 @@ async function transcribeAudio(options = {}) {
     }
 
     const meeting = result && result.meeting;
+    const savedAudioOnly = Boolean(skipTranscription || (result && result.audioOnly));
     if (meeting && meeting.audioPath) {
       currentAudioFile = meeting.audioPath;
     }
     if (meeting && meeting.id) {
       currentRecordingMeeting = meeting;
       applyCurrentRecordingTitle();
-      addLog(`Queued transcription for ${meeting.title || meeting.id}`);
+      if (savedAudioOnly) {
+        addLog('Recording saved (audio only). Set up Parakeet v3 in Settings to transcribe.');
+        setTranscriptMessage('Recording saved (audio only). Set up Parakeet v3 in Settings to transcribe.', false);
+      } else {
+        addLog(`Queued transcription for ${meeting.title || meeting.id}`);
+      }
       // Merge locally so History/Activity update without blocking Start on list-meetings.
       const existingIdx = meetings.findIndex((entry) => meetingIdsEqual(entry.id, meeting.id));
       if (existingIdx >= 0) {
@@ -6968,7 +7382,9 @@ async function transcribeAudio(options = {}) {
       renderMeetingList();
       renderActivityList();
     } else {
-      addLog('Recording saved; transcription queued.');
+      addLog(savedAudioOnly
+        ? 'Recording saved (audio only). Set up Parakeet v3 in Settings to transcribe.'
+        : 'Recording saved; transcription queued.');
     }
 
     // Unlock Start immediately after pending persist; refresh History in the background.
@@ -7032,9 +7448,25 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
   if (!retryBtn) return;
   const retryable = isMeetingTranscriptionRetryable(meeting);
   const availability = retryable ? resolveTranscriptionRetryAvailability(meeting) : { available: false };
-  retryBtn.style.display = retryable && availability.available ? 'inline-flex' : 'none';
-  retryBtn.disabled = false;
-  retryBtn.textContent = 'Retry transcription';
+  const parakeetReady = Boolean(
+    typeof parakeetEngineStatus !== 'undefined'
+    && parakeetEngineStatus
+    && parakeetEngineStatus.status === 'ready',
+  );
+  const view = typeof getHistoryRetryButtonView === 'function'
+    ? getHistoryRetryButtonView(meeting, { retryAvailable: availability.available, parakeetReady })
+    : {
+      visible: Boolean(retryable && availability.available),
+      disabled: false,
+      label: 'Retry transcription',
+      title: '',
+      isAudioOnly: false,
+    };
+  retryBtn.style.display = view.visible ? 'inline-flex' : 'none';
+  retryBtn.disabled = Boolean(view.disabled);
+  retryBtn.textContent = view.label;
+  retryBtn.title = view.title || '';
+  retryBtn.classList?.toggle('btn-primary', Boolean(view.isAudioOnly && !view.disabled));
 }
 
 async function retryMeetingTranscription() {
@@ -7053,18 +7485,23 @@ async function retryMeetingTranscription() {
     addLog(availability.reason, 'warning');
     return;
   }
+  const audioOnly = typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(meeting);
+  if (audioOnly && parakeetEngineStatus?.status !== 'ready') {
+    addLog('Set up Parakeet v3 in Settings > Transcription before transcribing this recording.', 'warning');
+    return;
+  }
 
   if (retryBtn) {
     retryBtn.disabled = true;
-    retryBtn.textContent = 'Retrying...';
+    retryBtn.textContent = audioOnly ? 'Transcribing...' : 'Retrying...';
   }
-  addLog(`Retrying transcription for ${meeting.title}...`);
+  addLog(audioOnly ? `Transcribing ${meeting.title}...` : `Retrying transcription for ${meeting.title}...`);
 
   try {
     const result = await window.electronAPI.retryTranscription(
       buildOrdinaryRetryOptions(currentMeetingId),
     );
-    addLog('Transcription retry completed.');
+    addLog(audioOnly ? 'Transcription completed.' : 'Transcription retry completed.');
     if (result && result.diarization) {
       addLog('Speaker-guided transcript saved!');
     } else if (result && result.diarizationError) {
@@ -7076,11 +7513,10 @@ async function retryMeetingTranscription() {
     await loadMeetingHistory();
     await selectMeeting(currentMeetingId);
   } catch (error) {
-    addLog(`Retry transcription failed: ${error.message}`, 'error');
+    addLog(`${audioOnly ? 'Transcription' : 'Retry transcription'} failed: ${error.message}`, 'error');
   } finally {
     if (retryBtn) {
-      retryBtn.disabled = false;
-      retryBtn.textContent = 'Retry transcription';
+      applyHistoryRetryButtonState(retryBtn, findMeetingById(currentMeetingId) || meeting);
     }
   }
 }
@@ -9868,8 +10304,32 @@ async function refreshHomeAiAddonPrompt() {
     if (typeof getCachedDistributionMode === 'function') {
       await getCachedDistributionMode();
     }
-    const status = await window.electronAPI.getAiAddonStatus({ includeStorageSizes: false });
+    const isParakeetBusy = typeof parakeetEngineSettingsBusy !== 'undefined' && Boolean(parakeetEngineSettingsBusy);
+    const parakeetPromise = (
+      typeof window !== 'undefined'
+      && window.electronAPI
+      && typeof window.electronAPI.getTranscriptionEngineStatus === 'function'
+      && !isParakeetBusy
+    )
+      ? window.electronAPI.getTranscriptionEngineStatus(
+        typeof buildParakeetIpcOptions === 'function'
+          ? buildParakeetIpcOptions({ includeStorage: false })
+          : { engine: 'parakeet', includeStorage: false },
+      ).catch(() => null)
+      : Promise.resolve(null);
+    const [status, nextParakeetStatus] = await Promise.all([
+      window.electronAPI.getAiAddonStatus({ includeStorageSizes: false }),
+      parakeetPromise,
+    ]);
     if (generation !== summaryDeviceCheckGeneration) return null;
+    if (
+      nextParakeetStatus
+      && typeof nextParakeetStatus.status === 'string'
+      && typeof parakeetEngineStatus !== 'undefined'
+      && !isParakeetBusy
+    ) {
+      parakeetEngineStatus = nextParakeetStatus;
+    }
     aiAddonStatusSnapshot = status;
     if (typeof syncSummaryRuntimeCheckingPoll === 'function') syncSummaryRuntimeCheckingPoll(status);
     if (typeof renderSummaryModelLibrary === 'function') renderSummaryModelLibrary(status?.summaryLibrary);
@@ -9878,6 +10338,9 @@ async function refreshHomeAiAddonPrompt() {
     updateSummaryGenerationButtons();
     if (typeof refreshOpenMeetingDiarizationBanner === 'function') {
       refreshOpenMeetingDiarizationBanner();
+    }
+    if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
+      refreshCurrentMeetingAudioOnlyUI();
     }
     return status;
   } catch (error) {
@@ -10475,6 +10938,12 @@ async function refreshTranscriptionEngineStatus(overrideOptions = null, { allowW
   parakeetEngineStatus = nextStatus;
   parakeetEngineOperationError = nextError;
   renderTranscriptionEngineSettings();
+  if (typeof updateHomeAiAddonCTA === 'function') {
+    updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
+  }
+  if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
+    refreshCurrentMeetingAudioOnlyUI();
+  }
   return parakeetEngineStatus;
 }
 
@@ -10592,6 +11061,12 @@ async function setupParakeetEngine(operation = 'install') {
       parakeetEngineOperationError = operationError;
     }
     renderTranscriptionEngineSettings();
+    if (typeof updateHomeAiAddonCTA === 'function') {
+      updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
+    }
+    if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
+      refreshCurrentMeetingAudioOnlyUI();
+    }
   }
 }
 
@@ -10646,6 +11121,12 @@ async function validateParakeetEngine() {
       parakeetEngineOperationError = operationError;
     }
     renderTranscriptionEngineSettings();
+    if (typeof updateHomeAiAddonCTA === 'function') {
+      updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
+    }
+    if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
+      refreshCurrentMeetingAudioOnlyUI();
+    }
   }
 }
 
@@ -10689,6 +11170,12 @@ async function removeParakeetEngine() {
       parakeetEngineOperationError = operationError;
     }
     renderTranscriptionEngineSettings();
+    if (typeof updateHomeAiAddonCTA === 'function') {
+      updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
+    }
+    if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
+      refreshCurrentMeetingAudioOnlyUI();
+    }
   }
 }
 

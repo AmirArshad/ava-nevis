@@ -22,6 +22,7 @@
     <script src="meeting-helpers.js" defer></script>
     <script src="gpu-settings-helpers.js" defer></script>
     <script src="gpu-status-helpers.js" defer></script>
+    <script src="record-banner-helpers.js" defer></script>
     <script src="platform-selection-helpers.js" defer></script>
     <script src="canvas-helpers.js" defer></script>
     <script src="keyboard-shortcut-helpers.js" defer></script>
@@ -208,6 +209,25 @@
           <button type="button" id="data-export-zip-cancel-btn" class="btn btn-secondary">Cancel</button>
           <button type="button" id="data-export-zip-cancel-export-btn" class="btn btn-secondary" hidden>Cancel export</button>
           <button type="button" id="data-export-zip-confirm-btn" class="btn btn-primary">Continue to Export&hellip;</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pre-recording prompt when Parakeet v3 is not ready -->
+    <div id="parakeet-pre-record-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="parakeet-pre-record-title" aria-describedby="parakeet-pre-record-description">
+      <div class="modal-content parakeet-pre-record-modal-content">
+        <div class="modal-header">
+          <h2 id="parakeet-pre-record-title" tabindex="-1">Parakeet v3 isn’t set up yet</h2>
+        </div>
+        <div class="modal-body">
+          <p id="parakeet-pre-record-description" class="setting-description">
+            Your audio will be saved locally and can be transcribed from History once Parakeet v3 is set up in Settings. Nothing will download automatically.
+          </p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="parakeet-pre-record-cancel-btn" class="btn btn-secondary">Cancel</button>
+          <button type="button" id="parakeet-pre-record-audio-only-btn" class="btn btn-secondary">Record audio only</button>
+          <button type="button" id="parakeet-pre-record-setup-btn" class="btn btn-primary">Set up Parakeet</button>
         </div>
       </div>
     </div>
@@ -699,6 +719,23 @@
               <span class="gpu-cta-arrow" aria-hidden="true">→</span>
             </button>
 
+            <section
+              id="parakeet-setup-banner"
+              class="diarization-setup-prompt parakeet-setup-banner"
+              style="display: none"
+              aria-labelledby="parakeet-setup-banner-title"
+            >
+              <div class="diarization-setup-prompt-copy">
+                <h3 id="parakeet-setup-banner-title">Set up Parakeet v3 to transcribe recordings</h3>
+                <p id="parakeet-setup-banner-message">Download the local Parakeet v3 model in Settings &gt; Transcription to transcribe recordings on this device. You can still record audio only right now.</p>
+              </div>
+              <div class="diarization-setup-prompt-controls">
+                <div class="ai-addon-actions">
+                  <button type="button" id="parakeet-setup-banner-btn" class="btn btn-primary btn-small">Set up Parakeet</button>
+                </div>
+              </div>
+            </section>
+
             <div id="ai-addon-cta-row" class="ai-addon-cta-row" style="display: none">
               <button
                 type="button"
@@ -747,6 +784,15 @@
                 <div class="ai-addon-actions">
                   <button id="home-setup-diarization-btn" class="btn btn-primary btn-small" disabled>Enable speaker identification</button>
                   <button id="home-cancel-diarization-btn" class="btn btn-secondary btn-small cancel-download-btn" type="button">Cancel download</button>
+                  <button
+                    type="button"
+                    id="diarization-setup-prompt-dismiss"
+                    class="btn btn-secondary btn-small diarization-setup-prompt-dismiss"
+                    aria-label="Dismiss Speaker ID setup prompt"
+                    title="Dismiss (you can still enable Speaker ID anytime in Settings)"
+                  >
+                    Dismiss
+                  </button>
                 </div>
               </div>
               <div class="ai-addon-progress home-diarization-progress" id="home-diarization-progress" style="display: none">
@@ -1571,7 +1617,7 @@
 
               <div class="settings-content">
                 <!-- Transcription: Parakeet v3 is the only engine (Decision T1). -->
-                <div class="settings-group" id="transcription-settings">
+                <div class="settings-group" id="transcription-settings" tabindex="-1">
                   <div class="setting-header">
                     <h3>Transcription</h3>
                     <span class="setting-badge" id="parakeet-status-badge">Checking…</span>

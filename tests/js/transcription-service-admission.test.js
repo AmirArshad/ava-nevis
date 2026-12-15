@@ -2838,3 +2838,79 @@ test('L5: guided GPU job fails fast before Speakrs when probe fails and degrades
   await fbJob;
   assert.equal(fallbackCalls, 1, 'guided turns mkdtemp failure must degrade cleanly to full-recording Parakeet');
 });
+
+test('finalizeRecordingTranscription with skipTranscription: true persists audio-only meeting without auto-queuing or startup auto-resume', async () => {
+  const writtenFiles = new Map();
+  const addedMeetings = [];
+  const placeholderCalls = [];
+
+  const harness = createServiceHarness({
+    fs: {
+      ...createMinimalFs(),
+      promises: {
+        ...createMinimalFs().promises,
+        writeFile: async (filePath, content) => {
+          writtenFiles.set(filePath, content);
+        },
+      },
+    },
+    buildTranscriptionPlaceholderMarkdown: (opts) => {
+      placeholderCalls.push(opts);
+      return '# Recording Awaiting Transcription\n\nThe recording was saved successfully, but a transcript is not available yet.\n';
+    },
+    addMeetingToHistory: async (payload) => {
+      // Mirror backend/meeting_manager.py:390: attaching a transcriptionRequest
+      // always forces transcriptionStatus back to 'pending', so audio-only saves
+      // must omit transcriptionRequest.
+      const saved = {
+        id: 'meeting_audio_only_1',
+        title: payload.title || 'Audio Only Recording',
+        audioPath: payload.audioPath,
+        transcriptPath: payload.transcriptPath,
+        duration: payload.duration,
+        language: payload.language,
+        model: payload.model,
+        transcriptionStatus: payload.transcriptionRequest ? 'pending' : payload.transcriptionStatus,
+        transcriptionError: payload.transcriptionError,
+        ...(payload.transcriptionRequest ? { transcriptionRequest: payload.transcriptionRequest } : {}),
+      };
+      addedMeetings.push(saved);
+      return saved;
+    },
+    stageTranscriptionRequest: async () => {
+      throw new Error('stageTranscriptionRequest must not be called for audio-only recordings');
+    },
+    listMeetings: async () => addedMeetings.slice(),
+  });
+
+  const audioPath = '/tmp/avanevis-test/recordings/meeting_audio_only_1.opus';
+  const result = await harness.service.finalizeRecordingTranscription({
+    audioPath,
+    duration: 42,
+    language: 'en',
+    transcriptionSelection: { engine: 'parakeet', language: 'en' },
+    skipTranscription: true,
+  });
+
+  assert.equal(result.success, true);
+  assert.equal(result.enqueued, false);
+  assert.equal(result.audioOnly, true);
+  assert.equal(result.meeting.id, 'meeting_audio_only_1');
+  assert.equal(result.meeting.transcriptionStatus, 'failed');
+  assert.equal(result.meeting.transcriptionError, 'AUDIO_ONLY_NOT_TRANSCRIBED');
+  assert.equal(result.meeting.transcriptionRequest, undefined);
+  assert.equal(result.meeting.language, 'en');
+
+  assert.equal(placeholderCalls.length, 1);
+  assert.equal(placeholderCalls[0].status, 'failed');
+  assert.equal(writtenFiles.has('/tmp/avanevis-test/recordings/meeting_audio_only_1.md'), true);
+
+  // Must NOT admit any transcription job to the compute queue or Activity queue.
+  assert.equal(harness.computeQueue.pendingCount, 0);
+  assert.equal(harness.getQueueState().jobs.length, 0);
+
+  // Startup resumePendingTranscriptions must NEVER auto-queue audio-only recordings.
+  const resumeResult = await harness.service.resumePendingTranscriptions({ reason: 'startup' });
+  assert.equal(resumeResult.enqueuedCount, 0);
+  assert.equal(harness.computeQueue.pendingCount, 0);
+});

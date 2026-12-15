@@ -4,6 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+  AUDIO_ONLY_TRANSCRIPTION_ERROR,
+  isAudioOnlyMeeting,
+  getHistoryRetryButtonView,
   getMeetingTranscriptionStatusMessage,
   getSummarySetupClarityText,
   shouldPromptSpeakerNamesBeforeSummary,
@@ -114,4 +117,63 @@ test('getSummarySetupClarityText explains cancel/retry safety without affecting 
     'You can cancel or retry a download without affecting existing recordings or installed models.',
   );
   assert.doesNotMatch(copy, /no account/i);
+});
+
+test('audio-only recordings report clean non-error copy and enable Transcribe once Parakeet is ready', () => {
+  const audioOnlyMeeting = {
+    id: 'meeting_audio_only',
+    transcriptionStatus: 'failed',
+    transcriptionError: AUDIO_ONLY_TRANSCRIPTION_ERROR,
+  };
+  assert.equal(AUDIO_ONLY_TRANSCRIPTION_ERROR, 'AUDIO_ONLY_NOT_TRANSCRIBED');
+  assert.equal(isAudioOnlyMeeting(audioOnlyMeeting), true);
+  assert.equal(isAudioOnlyMeeting({ transcriptionStatus: 'failed', transcriptionError: 'boom' }), false);
+  assert.equal(isAudioOnlyMeeting({ transcriptionStatus: 'completed', transcriptionError: AUDIO_ONLY_TRANSCRIPTION_ERROR }), false);
+  assert.equal(isAudioOnlyMeeting(null), false);
+  assert.equal(isMeetingTranscriptionRetryable(audioOnlyMeeting), true);
+
+  const notReadyMsg = getMeetingTranscriptionStatusMessage(audioOnlyMeeting, { parakeetReady: false });
+  assert.match(notReadyMsg, /Audio saved without transcription/i);
+  assert.match(notReadyMsg, /Settings > Transcription/i);
+  assert.doesNotMatch(notReadyMsg, /failed|AUDIO_ONLY_NOT_TRANSCRIBED/i);
+
+  const readyMsg = getMeetingTranscriptionStatusMessage(audioOnlyMeeting, { parakeetReady: true });
+  assert.match(readyMsg, /Audio saved without transcription/i);
+  assert.match(readyMsg, /Click Transcribe/i);
+  assert.doesNotMatch(readyMsg, /failed|AUDIO_ONLY_NOT_TRANSCRIBED/i);
+
+  const disabledView = getHistoryRetryButtonView(audioOnlyMeeting, { retryAvailable: true, parakeetReady: false });
+  assert.deepEqual(disabledView, {
+    visible: true,
+    disabled: true,
+    label: 'Transcribe',
+    title: 'Set up Parakeet v3 in Settings > Transcription to transcribe this recording',
+    isAudioOnly: true,
+    showSetupAction: true,
+  });
+
+  const enabledView = getHistoryRetryButtonView(audioOnlyMeeting, { retryAvailable: true, parakeetReady: true });
+  assert.deepEqual(enabledView, {
+    visible: true,
+    disabled: false,
+    label: 'Transcribe',
+    title: 'Transcribe this recording with Parakeet v3',
+    isAudioOnly: true,
+    showSetupAction: false,
+  });
+
+  const ordinaryFailedView = getHistoryRetryButtonView(
+    { transcriptionStatus: 'failed', transcriptionError: 'boom' },
+    { retryAvailable: true, parakeetReady: false },
+  );
+  assert.equal(ordinaryFailedView.visible, true);
+  assert.equal(ordinaryFailedView.disabled, false);
+  assert.equal(ordinaryFailedView.label, 'Retry transcription');
+  assert.equal(ordinaryFailedView.isAudioOnly, false);
+
+  const hiddenView = getHistoryRetryButtonView(
+    { transcriptionStatus: 'completed' },
+    { retryAvailable: true, parakeetReady: true },
+  );
+  assert.equal(hiddenView.visible, false);
 });

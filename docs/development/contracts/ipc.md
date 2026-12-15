@@ -91,7 +91,14 @@ while pending/failed or when detection returns no language), while Parakeet v3
 always detects the spoken language itself (`detectedLanguage`, `languageSource`)
 and UI copy never implies that choosing a language steers recognition. The
 renderer never sends an explicit Whisper retry selection (Retry uses the saved
-request under main's rule). H-3 removed the Whisper channels
+request under main's rule). `finalize-recording-transcription` accepts an
+optional `skipTranscription: true` flag for audio-only recordings: main writes
+the awaiting-transcription placeholder Markdown and persists the meeting with
+`transcriptionStatus: 'failed'`, `transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED'`,
+and the saved language label (without attaching a `transcriptionRequest` or
+admitting a transcription job, so `meeting_manager` keeps `transcriptionStatus: 'failed'`,
+startup resume never auto-queues it, and History can transcribe it via the
+ordinary `retry-transcription` flow once Parakeet is ready). H-3 removed the Whisper channels
 (`check-model-downloaded`, `download-model`, `cancel-download-model`,
 `transcribe-audio`, `transcribe-audio-with-speakers`, and the
 `model-download-progress` push) from main, preload and the IPC snapshot.

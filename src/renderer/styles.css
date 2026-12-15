@@ -4421,6 +4421,36 @@ footer {
   border-left: 3px solid var(--crimson);
 }
 
+.parakeet-setup-banner {
+  border-left: 3px solid var(--accent);
+}
+
+.parakeet-setup-banner.is-error {
+  border-color: rgba(223, 107, 107, 0.35);
+  border-left: 3px solid var(--crimson);
+}
+
+.diarization-setup-prompt-dismiss[hidden] {
+  display: none;
+}
+
+.meeting-item-audio-only-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--r-pill, 999px);
+  background: var(--surface-3);
+  border: 1px solid var(--hairline);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.audio-only-setup-parakeet-btn {
+  margin-top: var(--space-2);
+  align-self: flex-start;
+}
+
 .diarization-setup-prompt .home-diarization-progress {
   flex: 1 1 100%;
   margin: 0;
@@ -5646,7 +5676,8 @@ footer {
   margin-bottom: 0;
 }
 
-#summary-language-modal .prepare-summary-content {
+#summary-language-modal .prepare-summary-content,
+#parakeet-pre-record-modal .parakeet-pre-record-modal-content {
   max-width: 480px;
 }
 
