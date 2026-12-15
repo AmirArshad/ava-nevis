@@ -67,6 +67,11 @@ const {
   formatQueuedTranscriptionBusyMessage,
 } = require('./main-process-helpers');
 const { signalProcessTree, signalOwnedProcessGroup } = require('./main-process/quit-lifecycle-helpers');
+const {
+  buildTranscriptionPlaceholderMarkdown,
+  formatDurationForTranscript,
+  sanitizeTranscriptionError,
+} = require('./main-process/transcription-placeholder');
 const { resolveDistributionMode } = require('./main/distribution-mode');
 const { createStorageExportService } = require('./main/storage-export-service');
 const { SPEAKRS_DIARIZATION_MODEL_ID } = require('./ai-addon-state');
@@ -728,52 +733,6 @@ function openTrustedExternalUrl(url) {
   return shell.openExternal(trustedUrl);
 }
 
-function formatDurationForTranscript(durationSeconds) {
-  const totalSeconds = Math.max(0, Math.floor(Number(durationSeconds) || 0));
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-
-  if (hours > 0) {
-    return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  }
-
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
-}
-
-function sanitizeTranscriptionError(errorText) {
-  return String(errorText || '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 300);
-}
-
-function buildTranscriptionPlaceholderMarkdown({
-  audioPath,
-  duration = 0,
-  status = 'failed',
-  errorMessage = '',
-} = {}) {
-  const statusLabel = status === 'pending' ? 'Pending' : 'Failed';
-  const normalizedError = sanitizeTranscriptionError(errorMessage);
-  const lines = [
-    '# Recording Awaiting Transcription',
-    '',
-    `**File:** ${path.basename(String(audioPath || 'recording'))}`,
-    `**Date:** ${new Date().toISOString().replace('T', ' ').slice(0, 19)}`,
-    `**Duration:** ${formatDurationForTranscript(duration)}`,
-    `**Status:** Transcription ${statusLabel.toLowerCase()}`,
-    '',
-    'The recording was saved successfully, but a transcript is not available yet.',
-    'Use Retry transcription in AvaNevis History to generate a transcript.',
-  ];
-  if (normalizedError) {
-    lines.push('', `**Last error:** ${normalizedError}`);
-  }
-  lines.push('');
-  return lines.join('\n');
-}
-
 // ============================================================================
 // Composition root: register extracted main-process IPC services
 // ----------------------------------------------------------------------------
@@ -1014,6 +973,9 @@ const capturedTranscriptionBridge = {
   consume() {
     return null;
   },
+  isAudioOnly() {
+    return false;
+  },
 };
 
 transcriptionService = createTranscriptionService({
@@ -1025,6 +987,7 @@ transcriptionService = createTranscriptionService({
   spawnTrackedPython,
   spawnParakeetPython,
   consumeCapturedTranscriptionRequest: (audioPath) => capturedTranscriptionBridge.consume(audioPath),
+  isCapturedAudioOnly: (audioPath) => capturedTranscriptionBridge.isAudioOnly(audioPath),
   getBackendModuleArgs,
   enqueueAiComputeAction: enqueueGpuExclusiveComputeAction,
   createAbortableComputeAction: createGpuExclusiveAbortableComputeAction,
@@ -1197,6 +1160,7 @@ recorderService = createRecorderService({
   },
 });
 capturedTranscriptionBridge.consume = (audioPath) => recorderService.consumeCapturedTranscriptionRequest(audioPath);
+capturedTranscriptionBridge.isAudioOnly = (audioPath) => recorderService.isCapturedAudioOnly(audioPath);
 recorderService.registerIpc(ipcMain);
 
 // Presence may be constructed before ready; tray/Dock/taskbar mutations wait for createTray().

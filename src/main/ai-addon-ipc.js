@@ -132,6 +132,8 @@ function createAiAddonIpc(deps) {
   const enqueueAiAddonAction = aiAddonActionQueue.enqueue;
   const aiAddonSetupAbortControllers = new Map();
   const activeAiAddonDownloads = new Map();
+  // Features whose running check has no abort controller, so it cannot be cancelled.
+  const uncancellableChecks = new Set();
 
   function isTerminalAiAddonProgressPayload(payload) {
     if (!payload || typeof payload !== 'object') return false;
@@ -157,11 +159,43 @@ function createAiAddonIpc(deps) {
     return error;
   }
 
-  function emitAiAddonProgress(payload) {
+  // What the run reported last. Setup reports most failures and cancellations as progress events and
+  // still resolves with the add-on status, so callers read the result of the run from this.
+  function buildSetupOutcome(payload) {
+    if (!payload) return null;
+    const phase = String(payload.phase || '');
+    const status = String(payload.status || '');
+    let state = 'ready';
+    if (phase === 'cancelled' || phase === 'canceled') {
+      state = 'cancelled';
+    } else if (['error', 'unsupported', 'notConfigured'].some((value) => phase === value || status === value)) {
+      state = 'error';
+    }
+    return {
+      state,
+      modelId: typeof payload.modelId === 'string' && payload.modelId.trim() ? payload.modelId.trim() : null,
+      message: typeof payload.message === 'string' ? payload.message : '',
+    };
+  }
+
+  function withSetupOutcome(result, controller) {
+    const setupOutcome = buildSetupOutcome(controller.lastTerminalProgress);
+    return setupOutcome && result && typeof result === 'object' && !Array.isArray(result)
+      ? { ...result, setupOutcome }
+      : result;
+  }
+
+  function emitAiAddonProgress(progress) {
+    let payload = progress;
     if (payload && (payload.feature === 'diarization' || payload.feature === 'summary')) {
       const feature = payload.feature;
+      const operation = activeAiAddonDownloads.get(feature)?.operation
+        || (uncancellableChecks.has(feature) ? 'validate' : null);
+      if (operation) payload = { ...payload, operation };
       if (isTerminalAiAddonProgressPayload(payload)) {
         activeAiAddonDownloads.delete(feature);
+        const controller = aiAddonSetupAbortControllers.get(feature);
+        if (controller) controller.lastTerminalProgress = payload;
       } else if (aiAddonSetupAbortControllers.has(feature)) {
         const current = activeAiAddonDownloads.get(feature);
         const now = Date.now();
@@ -189,7 +223,8 @@ function createAiAddonIpc(deps) {
             ? payload.message
             : (current ? current.message : ''),
           cancellable: !isCancelling && !(controller && controller.committed),
-          emittedActiveProgress: true,
+          knownToRenderer: true,
+          snapshotServed: Boolean(current && current.snapshotServed),
           startedAt: current ? current.startedAt : now,
           updatedAt: now,
         });
@@ -221,14 +256,14 @@ function createAiAddonIpc(deps) {
       etaSeconds: null,
       message: typeof meta.message === 'string' ? meta.message : '',
       cancellable: true,
-      emittedActiveProgress: false,
+      knownToRenderer: false,
       startedAt,
       updatedAt: startedAt,
     });
 
     return enqueueAiAddonAction(async () => {
       try {
-        return await action(controller.signal, () => {
+        const result = await action(controller.signal, () => {
           controller.committed = true;
           const entry = activeAiAddonDownloads.get(feature);
           if (entry) {
@@ -236,10 +271,14 @@ function createAiAddonIpc(deps) {
             entry.updatedAt = Date.now();
           }
         });
+        return withSetupOutcome(result, controller);
       } catch (error) {
         const entry = activeAiAddonDownloads.get(feature);
-        if (entry && entry.emittedActiveProgress && error?.code !== 'SUMMARY_MODEL_LOADED_IN_MEMORY') {
-          const isCancelled = Boolean(error?.code === AI_ADDON_CANCEL_CODE || controller.signal.aborted);
+        // A run the renderer already shows (live progress or a reload snapshot) always gets an end event.
+        // A loaded model only needs the user to unload it, so that ends the run without a failure.
+        const needsUnload = error?.code === 'SUMMARY_MODEL_LOADED_IN_MEMORY';
+        if (entry && (entry.snapshotServed || (entry.knownToRenderer && !needsUnload))) {
+          const isCancelled = Boolean(needsUnload || error?.code === AI_ADDON_CANCEL_CODE || controller.signal.aborted);
           emitAiAddonProgress({
             feature,
             ...(entry.modelId ? { modelId: entry.modelId } : {}),
@@ -281,6 +320,7 @@ function createAiAddonIpc(deps) {
     for (const [feature, entry] of activeAiAddonDownloads.entries()) {
       const controller = aiAddonSetupAbortControllers.get(feature);
       if (!controller) continue;
+      entry.snapshotServed = true;
       items.push({
         id: entry.id,
         source: entry.source,
@@ -1107,10 +1147,15 @@ function createAiAddonIpc(deps) {
         const gpuStatus = process.platform === 'linux'
           ? await enqueueGpuResourceAction(probeCuda)
           : await probeCuda();
-        return validateDiarizationSetup(getAiAddonRuntimeOptions({
-          runtimeValidator: validateDiarizationRuntime,
-          ...gpuStatus,
-        }));
+        uncancellableChecks.add('diarization');
+        try {
+          return await validateDiarizationSetup(getAiAddonRuntimeOptions({
+            runtimeValidator: validateDiarizationRuntime,
+            ...gpuStatus,
+          }));
+        } finally {
+          uncancellableChecks.delete('diarization');
+        }
       });
     });
 

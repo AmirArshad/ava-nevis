@@ -179,6 +179,7 @@ const {
   readDiarizationSetupPromptDismissed,
   writeDiarizationSetupPromptDismissed,
   selectRecordSetupBanner,
+  readPreRecordParakeetStatus,
   shouldShowPreRecordParakeetPrompt,
   buildPreRecordParakeetPrompt,
 } = window.recordBannerHelpers || {};
@@ -191,10 +192,13 @@ const {
   getDiarizationHardwareRequirement,
   getDiarizationRemoveConfirmMessage,
   getDiarizationSetupButtonLabel,
+  getIpcErrorMessage,
   getSummarySetupButtonLabel,
   isAiAddonProgressPhase,
   isAiAddonSetupLockingControls,
   isAiAddonTerminalStatus,
+  isSetupCancelError,
+  resolveAiAddonSetupOutcome,
 } = window.aiAddonUiHelpers;
 const { clearElement } = window.domHelpers;
 const { meetingIdsEqual } = window.meetingHelpers;
@@ -6253,10 +6257,11 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
   ) {
     parakeetPreRecordCheckInFlight = true;
     try {
-      const fetched = await window.electronAPI.getTranscriptionEngineStatus(
-        buildParakeetIpcOptions({ includeStorage: false }),
-      );
-      if (fetched && typeof fetched.status === 'string') {
+      // A failed or slow check leaves the status unknown and never blocks recording.
+      const fetched = await readPreRecordParakeetStatus(() => (
+        window.electronAPI.getTranscriptionEngineStatus(buildParakeetIpcOptions({ includeStorage: false }))
+      ));
+      if (fetched) {
         parakeetEngineStatus = fetched;
         currentParakeetStatus = fetched;
         if (typeof updateHomeAiAddonCTA === 'function') {
@@ -6266,8 +6271,6 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
           refreshCurrentMeetingAudioOnlyUI();
         }
       }
-    } catch (_error) {
-      // Keep status unknown; do not hard-block recording on a status probe error.
     } finally {
       parakeetPreRecordCheckInFlight = false;
     }
@@ -6394,6 +6397,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
         captureMode,
         isFirstRecording: isFirstRecording && attempt === 1, // Only use first-recording timeout on first attempt
         transcriptionSelection: activeRecordingTranscriptionSelection,
+        audioOnly: recordAudioOnly,
       });
 
       const recordingResult = await recordingPromise;
@@ -6639,8 +6643,6 @@ function startCountdown() {
 
 // Stop recording and auto-transcribe
 async function stopRecording() {
-  const recordAudioOnly = Boolean(activeRecordingAudioOnly);
-  activeRecordingAudioOnly = false;
   try {
     addLog('Stopping recording...');
 
@@ -6653,6 +6655,9 @@ async function stopRecording() {
     audioVisualizer.stop();
 
     const result = await window.electronAPI.stopRecording();
+    // Only a stop that returned has used up the choice. One that threw can be retried and still needs it.
+    const recordAudioOnly = Boolean(activeRecordingAudioOnly || result?.audioOnly);
+    activeRecordingAudioOnly = false;
     if (result?.transcriptionSelection) {
       activeRecordingTranscriptionSelection = result.transcriptionSelection;
     }
@@ -9773,11 +9778,11 @@ function renderSummaryModelLibrary(library) {
         }
         setAiAddonProgressState('summary', { active: true, terminal: false, cancelling: false, modelId: model.modelId, percent: 0, message: 'Preparing setup…' });
         try {
-          await window.electronAPI.setupSummaryModel({
+          requireAiAddonSetupSuccess('summary', await window.electronAPI.setupSummaryModel({
             modelId: model.modelId,
             ...(runtimeOnlyRepair ? { runtimeOnlyRepair: true } : {}),
             ...(shouldUnload ? { unloadLoadedModel: true } : {}),
-          });
+          }), model.modelId);
           if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
             setAiAddonProgressState('summary', { terminal: true, cancelling: false });
             hideAiAddonProgressSoon('summary', 2500);
@@ -9800,13 +9805,14 @@ function renderSummaryModelLibrary(library) {
             if (!confirmed) return false;
             return runSetup(true);
           }
-          const wasCancelled = Boolean(error && (error.code === 'AI_ADDON_SETUP_CANCELLED' || error.name === 'AbortError' || /cancell?ed/i.test(error.message || '')));
+          const wasCancelled = isSetupCancelError(error);
+          const message = getIpcErrorMessage(error, wasCancelled ? 'Summary model setup was canceled.' : 'Setup failed.');
           if (wasCancelled) {
             if (typeof clearDownloadsIndicatorEntry === 'function') {
               clearDownloadsIndicatorEntry('summary');
             }
           } else if (typeof ensureDownloadsIndicatorError === 'function') {
-            ensureDownloadsIndicatorError('summary', error.message || 'Setup failed.', model.modelId);
+            ensureDownloadsIndicatorError('summary', message, model.modelId);
           }
           setAiAddonProgressState('summary', {
             active: true,
@@ -9814,13 +9820,13 @@ function renderSummaryModelLibrary(library) {
             cancelling: false,
             percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
             modelId: model.modelId,
-            message: error.message || (wasCancelled ? 'Summary model setup was canceled.' : 'Setup failed.'),
+            message,
           });
           hideAiAddonProgressSoon('summary', 5000);
           if (wasCancelled) {
             return true;
           }
-          throw error;
+          throw new Error(message);
         }
         return true;
       };
@@ -9891,14 +9897,14 @@ function renderSummaryModelLibrary(library) {
                 throw error;
               }
               if (aiAddonDownloadState.summary.active) {
-                const wasCancelled = Boolean(error && (error.code === 'AI_ADDON_SETUP_CANCELLED' || error.name === 'AbortError' || /cancell?ed/i.test(error.message || '')));
+                const wasCancelled = isSetupCancelError(error);
                 setAiAddonProgressState('summary', {
                   active: true,
                   terminal: true,
                   cancelling: false,
                   percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
                   modelId: model.modelId,
-                  message: error.message || (wasCancelled ? 'Setup check canceled.' : 'Validation failed.'),
+                  message: getIpcErrorMessage(error, wasCancelled ? 'Setup check canceled.' : 'Validation failed.'),
                 });
                 hideAiAddonProgressSoon('summary', 5000);
                 if (wasCancelled) {
@@ -10510,6 +10516,16 @@ async function withAiAddonAction(button, label, action) {
   }
 }
 
+// Setup resolves with the add-on status even when it failed or was cancelled. Turn that into the same
+// rejection as an IPC failure, so every caller reports it once and with main's message.
+function requireAiAddonSetupSuccess(feature, result, modelId = null) {
+  const outcome = resolveAiAddonSetupOutcome(result, { feature, modelId });
+  if (outcome.ok) return result;
+  const error = new Error(outcome.message);
+  error.code = outcome.cancelled ? 'AI_ADDON_SETUP_CANCELLED' : (outcome.code || 'AI_ADDON_SETUP_FAILED');
+  throw error;
+}
+
 async function withAiAddonSetupAction(feature, button, label, startMessage, action) {
   if (typeof beginDownloadsIndicatorAttempt === 'function') {
     beginDownloadsIndicatorAttempt(feature);
@@ -10525,16 +10541,13 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
       latestStatus = await refreshAiAddonSettings();
     }
   } catch (error) {
-    const wasCancelled = Boolean(
-      error?.code === 'AI_ADDON_SETUP_CANCELLED'
-      || (feature === 'diarization' && /Speaker identification setup was canceled\./.test(error?.message || ''))
-      || (feature === 'summary' && (aiAddonDownloadState.summary?.cancelling
-        || /Summary model setup was canceled\./.test(error?.message || ''))),
-    );
+    const wasCancelled = isSetupCancelError(error)
+      || Boolean(feature === 'summary' && aiAddonDownloadState.summary?.cancelling);
+    const message = getIpcErrorMessage(error, wasCancelled ? 'Cancelled.' : `${startMessage} failed.`);
     if (feature !== 'diarization' || !wasCancelled) {
       console.error('AI add-on setup failed:', error);
-      addLog(`AI add-on setup failed: ${error.message}`, 'error');
-      appendAiAddonLog(`ERROR: ${error.message}`);
+      addLog(`AI add-on setup failed: ${message}`, 'error');
+      appendAiAddonLog(`ERROR: ${message}`);
     }
     if (wasCancelled) {
       if (typeof clearDownloadsIndicatorEntry === 'function') {
@@ -10546,12 +10559,12 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
         error: false,
         cancelling: false,
         percent: 0,
-        message: error?.message || 'Cancelled.',
+        message,
       });
       hideAiAddonProgressSoon(feature, 2500);
     } else {
       if (typeof ensureDownloadsIndicatorError === 'function') {
-        ensureDownloadsIndicatorError(feature, error?.message || `${startMessage} failed.`);
+        ensureDownloadsIndicatorError(feature, message);
       }
       setAiAddonProgressState(feature, {
         active: true,
@@ -10559,7 +10572,7 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
         error: true,
         cancelling: false,
         percent: 100,
-        message: error?.message || `${startMessage} failed.`,
+        message,
       });
       hideAiAddonProgressSoon(feature, 5000);
     }
@@ -10664,7 +10677,10 @@ function setupAiAddonSettingsListeners() {
         percent: 0,
         message: 'Starting speaker identification setup...',
       });
-      const status = await window.electronAPI.setupDiarization({ engine: 'speakrs' });
+      const status = requireAiAddonSetupSuccess(
+        'diarization',
+        await window.electronAPI.setupDiarization({ engine: 'speakrs' }),
+      );
       addLog('Speaker identification setup checked.');
       return status;
     });
@@ -10739,9 +10755,9 @@ function setupAiAddonSettingsListeners() {
         return;
       }
       withAiAddonSetupAction('summary', setupSummaryBtn, 'Installing...', 'Summary model setup', async () => {
-        const status = await window.electronAPI.setupSummaryModel({
+        const status = requireAiAddonSetupSuccess('summary', await window.electronAPI.setupSummaryModel({
           profile: summaryProfileSelect ? summaryProfileSelect.value : DEFAULT_SUMMARY_PROFILE,
-        });
+        }));
         addLog('Summary model setup checked.');
         return status;
       });
@@ -10961,7 +10977,7 @@ function renderTranscriptionEngineSettings() {
         adapterSelect.dataset.adapterSignature = signature;
       }
       adapterSelect.value = activeAdapterId;
-      adapterSelect.disabled = parakeetEngineSettingsBusy || parakeetEngineStatus === null;
+      adapterSelect.disabled = isParakeetActionBlocked() || parakeetEngineStatus === null;
       if (adapterHint) {
         const activeAdapter = availableAdapters.find((item) => item.adapterId === activeAdapterId)
           || availableAdapters[0];
@@ -11001,7 +11017,7 @@ function renderTranscriptionEngineSettings() {
     button.hidden = !actions.has(key);
     button.disabled = key === 'cancel'
       ? parakeetSetupCancelRequested
-      : parakeetEngineSettingsBusy;
+      : isParakeetActionBlocked();
   };
   setActionVisible('parakeet-setup-btn', 'setup');
   setActionVisible('parakeet-cancel-btn', 'cancel');
@@ -11141,7 +11157,7 @@ function handleParakeetSetupProgress(event) {
 }
 
 async function setupParakeetEngine(operation = 'install', { skipConfirm = false } = {}) {
-  if (parakeetEngineSettingsBusy) return;
+  if (isParakeetActionBlocked()) return;
   if (!skipConfirm
       && operation !== 'repair'
       && typeof confirm === 'function'
@@ -11231,7 +11247,7 @@ async function cancelParakeetSetup() {
 }
 
 async function validateParakeetEngine() {
-  if (parakeetEngineSettingsBusy) return;
+  if (isParakeetActionBlocked()) return;
   parakeetEngineSettingsBusy = true;
   parakeetEngineOperation = 'validate';
   parakeetSetupProgress = null;
@@ -11281,7 +11297,7 @@ async function validateParakeetEngine() {
 }
 
 async function removeParakeetEngine() {
-  if (parakeetEngineSettingsBusy) return;
+  if (isParakeetActionBlocked()) return;
   const isStoreBuild = Boolean(
     parakeetEngineStatus?.bundledRuntime
     || (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild),
@@ -12182,6 +12198,18 @@ function getCurrentCudaMigrationActivityBlocker() {
   });
 }
 
+/** The upgrade drives Parakeet setup itself, so other Parakeet actions wait until it has settled. */
+function isParakeetActionBlocked() {
+  return Boolean(parakeetEngineSettingsBusy || cudaMigrationUiState.busy);
+}
+
+/** Parakeet controls elsewhere follow the upgrade starting and ending. */
+function syncParakeetControlsWithCudaMigration() {
+  if (typeof renderTranscriptionEngineSettings === 'function') {
+    renderTranscriptionEngineSettings();
+  }
+}
+
 function getCudaMigrationActivityKey(blocker) {
   return `${blocker ? blocker.code : ''}|${chatState.modelState?.status || ''}`;
 }
@@ -12398,6 +12426,7 @@ async function startCudaMigration() {
   cudaMigrationUiState.lastProgress = null;
   cudaMigrationUiState.ranParakeetStep = false;
   cudaMigrationUiState.ranSummaryStep = false;
+  syncParakeetControlsWithCudaMigration();
 
   const syncDownloadsIndicator = (snapshot) => {
     if (!window.avanevisDownloadsIndicator || typeof buildCudaMigrationDownloadsEntry !== 'function') {
@@ -12426,15 +12455,15 @@ async function startCudaMigration() {
           if (unloadResult && unloadResult.busy && unloadResult.unloaded === false) {
             return { ok: false, code: 'AI_MODEL_BUSY', message: 'A local model is still in use. Wait for it to finish, then retry.' };
           }
-          if (unloadResult && unloadResult.ok === false) {
-            return unloadResult;
+          if (!unloadResult || unloadResult.unloaded !== true) {
+            return { ok: false, message: 'The local model could not be unloaded.' };
           }
           return { ok: true };
         },
         removeLegacyCudaRuntime: async () => {
           const uninstallResult = await window.electronAPI.uninstallGPU();
-          if (uninstallResult && uninstallResult.ok === false) {
-            return uninstallResult;
+          if (!uninstallResult || uninstallResult.success !== true) {
+            return { ok: false, message: (uninstallResult && uninstallResult.message) || 'The shared CUDA 12 runtime could not be removed.' };
           }
           return { ok: true };
         },
@@ -12449,6 +12478,9 @@ async function startCudaMigration() {
           if (repairResult && repairResult.ok === false) {
             return repairResult;
           }
+          if (!repairResult || repairResult.status !== 'ready' || repairResult.runtimeOutdated === true) {
+            return { ok: false, message: (repairResult && repairResult.message) || 'Parakeet did not finish setting up.' };
+          }
           return { ok: true };
         },
         repairSummaryModel: async (step) => {
@@ -12461,10 +12493,7 @@ async function startCudaMigration() {
             runtimeOnlyRepair: true,
             unloadLoadedModel: true,
           });
-          if (repairResult && repairResult.ok === false) {
-            return repairResult;
-          }
-          return { ok: true };
+          return resolveAiAddonSetupOutcome(repairResult, { feature: 'summary', modelId: step.modelId });
         },
       },
       {
@@ -12510,6 +12539,7 @@ async function startCudaMigration() {
       await refreshChatEligibility().catch(() => {});
     }
     cudaMigrationUiState.busy = false;
+    syncParakeetControlsWithCudaMigration();
     renderCudaMigrationCard();
   }
 }
@@ -14873,6 +14903,7 @@ async function cancelDownloadFromIndicator(id) {
     }
 
     if (entry.source === 'diarization') {
+      const previousMessage = aiAddonDownloadState.diarization?.message || '';
       if (typeof setAiAddonProgressState === 'function') {
         setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and cleaning up partial files...' });
       }
@@ -14880,12 +14911,16 @@ async function cancelDownloadFromIndicator(id) {
         ? await window.electronAPI.cancelDiarizationSetup()
         : null;
       if (!result || !result.canceled) {
+        if (typeof setAiAddonProgressState === 'function' && aiAddonDownloadState.diarization?.cancelling) {
+          setAiAddonProgressState('diarization', { cancelling: false, message: previousMessage });
+        }
         await hydrateActiveDownloadsIndicator();
       }
       return;
     }
 
     if (entry.source === 'summary') {
+      const previousMessage = aiAddonDownloadState.summary?.message || '';
       if (typeof setAiAddonProgressState === 'function') {
         setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and cleaning up partial files...' });
       }
@@ -14893,6 +14928,9 @@ async function cancelDownloadFromIndicator(id) {
         ? await window.electronAPI.cancelSummaryModelSetup()
         : null;
       if (!result || !result.canceled) {
+        if (typeof setAiAddonProgressState === 'function' && aiAddonDownloadState.summary?.cancelling) {
+          setAiAddonProgressState('summary', { cancelling: false, message: previousMessage });
+        }
         await hydrateActiveDownloadsIndicator();
       }
       return;
@@ -17958,14 +17996,14 @@ function renderOnboardingTranscriptionStep(ctx) {
   const view = buildOnboardingTranscriptionStepView({
     ...ctx,
     selectedAdapterId: onboardingSelectedParakeetAdapterId,
+    savedAdapterId: transcriptionEnginePreferences?.parakeet?.adapterId || '',
+    setupBlocked: cudaMigrationUiState.busy,
     operation: typeof parakeetEngineOperation !== 'undefined' ? parakeetEngineOperation : null,
     progress: typeof parakeetSetupProgress !== 'undefined' ? parakeetSetupProgress : null,
     error: typeof parakeetEngineOperationError !== 'undefined' ? parakeetEngineOperationError : '',
     cancelRequested: typeof parakeetSetupCancelRequested !== 'undefined' ? Boolean(parakeetSetupCancelRequested) : false,
     formatBytes,
   });
-
-  onboardingSelectedParakeetAdapterId = view.selectedAdapterId || '';
 
   setOnboardingBadge(document.getElementById('onboarding-parakeet-badge'), view.statusBadge, view.statusTone);
   const variantTitleEl = document.getElementById('onboarding-parakeet-variant-title');
@@ -17989,7 +18027,7 @@ function renderOnboardingTranscriptionStep(ctx) {
         radio.name = 'onboarding-parakeet-variant';
         radio.value = variant.adapterId;
         radio.checked = Boolean(variant.selected);
-        radio.disabled = Boolean(view.isBusy);
+        radio.disabled = Boolean(view.isBusy || view.setupDisabled);
         radio.addEventListener('change', () => {
           if (!radio.checked) return;
           onboardingSelectedParakeetAdapterId = variant.adapterId;
@@ -18078,9 +18116,12 @@ function renderOnboardingTranscriptionStep(ctx) {
   const setupBtn = document.getElementById('onboarding-parakeet-setup-btn');
   if (setupBtn) {
     setupBtn.hidden = !view.canSetup;
-    setupBtn.disabled = Boolean(view.isBusy);
+    setupBtn.disabled = Boolean(view.isBusy || view.setupDisabled);
     setupBtn.textContent = view.setupButtonLabel || 'Set up Parakeet';
     setupBtn.dataset.operation = view.setupOperation || 'install';
+    // Setup runs on exactly the adapter whose size and device are shown next to this button.
+    setupBtn.dataset.adapterId = view.selectedAdapterId || '';
+    setupBtn.dataset.device = view.selectedDevice || '';
   }
 
   const cancelBtn = document.getElementById('onboarding-parakeet-cancel-btn');
@@ -18613,20 +18654,15 @@ function maybeOpenOnboardingWizard() {
 }
 
 async function startOnboardingParakeetSetup() {
-  if (parakeetEngineSettingsBusy) return;
+  if (isParakeetActionBlocked()) return;
   const setupBtn = document.getElementById('onboarding-parakeet-setup-btn');
   const operation = setupBtn?.dataset?.operation === 'repair' ? 'repair' : 'install';
 
-  const adapters = Array.isArray(parakeetEngineStatus?.availableAdapters) ? parakeetEngineStatus.availableAdapters : [];
-  const chosenAdapter = onboardingSelectedParakeetAdapterId
-    ? adapters.find((item) => item && item.adapterId === onboardingSelectedParakeetAdapterId)
-    : null;
-  if (chosenAdapter && typeof persistTranscriptionEnginePreferences === 'function') {
+  const adapterId = setupBtn?.dataset?.adapterId || '';
+  const device = setupBtn?.dataset?.device || '';
+  if (adapterId && typeof persistTranscriptionEnginePreferences === 'function') {
     persistTranscriptionEnginePreferences({
-      parakeet: {
-        adapterId: chosenAdapter.adapterId,
-        ...(chosenAdapter.device ? { device: chosenAdapter.device } : {}),
-      },
+      parakeet: { adapterId, ...(device ? { device } : {}) },
     });
   }
 
@@ -18648,7 +18684,10 @@ async function startOnboardingDiarizationSetup() {
       percent: 0,
       message: 'Starting speaker identification setup…',
     });
-    const status = await window.electronAPI.setupDiarization({ engine: 'speakrs' });
+    const status = requireAiAddonSetupSuccess(
+      'diarization',
+      await window.electronAPI.setupDiarization({ engine: 'speakrs' }),
+    );
     addLog('Speaker identification setup checked.');
     return status;
   });
@@ -18686,9 +18725,9 @@ async function startOnboardingSummarySetup() {
     message: 'Preparing Summaries & Chat setup…',
   });
   try {
-    await window.electronAPI.setupSummaryModel({
+    requireAiAddonSetupSuccess('summary', await window.electronAPI.setupSummaryModel({
       ...(modelId ? { modelId } : { profile }),
-    });
+    }), modelId);
     if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
       setAiAddonProgressState('summary', { terminal: true, cancelling: false });
       hideAiAddonProgressSoon('summary', 2500);
@@ -18696,13 +18735,12 @@ async function startOnboardingSummarySetup() {
     if (typeof refreshAiAddonSettings === 'function') await refreshAiAddonSettings();
     if (typeof refreshChatEligibility === 'function') await refreshChatEligibility();
   } catch (error) {
-    const wasCancelled = Boolean(
-      error && (error.code === 'AI_ADDON_SETUP_CANCELLED' || error.name === 'AbortError' || /cancell?ed/i.test(error.message || '')),
-    );
+    const wasCancelled = isSetupCancelError(error);
+    const message = getIpcErrorMessage(error, wasCancelled ? 'Summary model setup was canceled.' : 'Summaries & Chat setup failed.');
     if (wasCancelled) {
       if (typeof clearDownloadsIndicatorEntry === 'function') clearDownloadsIndicatorEntry('summary');
     } else if (typeof ensureDownloadsIndicatorError === 'function') {
-      ensureDownloadsIndicatorError('summary', error.message || 'Summaries & Chat setup failed.', modelId);
+      ensureDownloadsIndicatorError('summary', message, modelId);
     }
     setAiAddonProgressState('summary', {
       active: true,
@@ -18711,7 +18749,7 @@ async function startOnboardingSummarySetup() {
       cancelling: false,
       modelId,
       percent: wasCancelled ? 0 : 100,
-      message: error.message || (wasCancelled ? 'Summary model setup was canceled.' : 'Setup failed.'),
+      message,
     });
     hideAiAddonProgressSoon('summary', 5000);
     if (typeof refreshAiAddonSettings === 'function') await refreshAiAddonSettings();

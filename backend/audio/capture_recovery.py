@@ -17,7 +17,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from filelock import FileLock, Timeout
 
@@ -209,10 +209,21 @@ def _candidate_from_manifest(
         "approxBytes": _approx_bytes(session_dir, data),
         "state": data.get("state") if isinstance(data.get("state"), str) else None,
     }
-    selection = data.get("transcriptionSelection")
-    if isinstance(selection, dict):
-        candidate["transcriptionSelection"] = selection
+    candidate.update(_captured_choice(data))
     return candidate
+
+
+def _captured_choice(data: Dict[str, Any], *, handoff: bool = False) -> Dict[str, Any]:
+    """What the user chose at Record: audio only, or the request to transcribe with.
+
+    An audio-only capture never reports a request, so nothing can stage one for it.
+    """
+    if data.get("audioOnly") is True:
+        return {"audioOnly": True}
+    selection = data.get("transcriptionSelection")
+    if not isinstance(selection, dict):
+        return {}
+    return {"transcriptionSelection": selection, **({"recoveryHandoff": True} if handoff else {})}
 
 
 def _try_read_manifest_readonly(session_dir: Path) -> Optional[Dict[str, Any]]:
@@ -298,13 +309,24 @@ def list_interrupted_captures(recordings_dir: PathLike) -> List[Dict[str, Any]]:
 HANDOFF_SUFFIX = ".recovery-request.json"
 
 
-def write_recovery_handoff(root: Path, stem: str, audio_path: str, duration: float, selection: Any) -> None:
-    if not isinstance(selection, dict):
+def write_recovery_handoff(
+    root: Path,
+    stem: str,
+    audio_path: str,
+    duration: float,
+    selection: Any,
+    *,
+    audio_only: bool = False,
+) -> None:
+    if not isinstance(selection, dict) and not audio_only:
         return
     target = _resolve_output_beside_root(root, stem, HANDOFF_SUFFIX)
     temporary = target.with_name(target.name + ".tmp")
-    payload = {"audioPath": str(audio_path), "duration": duration,
-               "transcriptionSelection": selection}
+    payload = {"audioPath": str(audio_path), "duration": duration}
+    if isinstance(selection, dict):
+        payload["transcriptionSelection"] = selection
+    if audio_only:
+        payload["audioOnly"] = True
     with temporary.open("w", encoding="utf-8") as handle:
         json.dump(payload, handle, ensure_ascii=False)
         handle.flush()
@@ -318,7 +340,34 @@ def write_recovery_handoff(root: Path, stem: str, audio_path: str, duration: flo
             os.close(descriptor)
 
 
+def audio_only_handoff_hook(recorder: Any) -> Optional[Callable[[str, float], None]]:
+    """``before_cleanup`` hook that keeps a live recorder's audio-only choice on disk.
+
+    The manifest that carries the choice is deleted once the audio is final. Until History has the
+    recording, this file is what stops a later scan from importing it as awaiting transcription.
+    Saving the audio matters more, so a failed write never fails the stop.
+    """
+    if getattr(recorder, "audio_only", False) is not True:
+        return None
+
+    def write(audio_path: str, duration: float) -> None:
+        try:
+            audio = Path(audio_path).resolve(strict=False)
+            write_recovery_handoff(
+                audio.parent, audio.stem, str(audio), duration,
+                getattr(recorder, "transcription_selection", None), audio_only=True,
+            )
+        except Exception as exc:  # noqa: BLE001 - best effort by design
+            print(f"Warning: Could not record the audio-only choice: {exc}", file=sys.stderr)
+
+    return write
+
+
 def list_recovery_handoffs(recordings_dir: PathLike) -> List[Dict[str, Any]]:
+    """Handoffs with a request that still has to be staged.
+
+    Audio-only handoffs have nothing to stage. The History scan reads and removes those itself.
+    """
     root = resolve_recordings_root(recordings_dir)
     handoffs = []
     for target in sorted(root.glob(f"*{HANDOFF_SUFFIX}")):
@@ -327,11 +376,13 @@ def list_recovery_handoffs(recordings_dir: PathLike) -> List[Dict[str, Any]]:
         stem = _safe_output_stem(target.name[:-len(HANDOFF_SUFFIX)])
         try:
             payload = json.loads(target.read_text(encoding="utf-8"))
+            if payload.get("audioOnly") is True:
+                continue
             audio = Path(payload["audioPath"]).resolve(strict=False)
             if (audio.parent != root or audio.stem != stem or audio.suffix not in (".opus", ".wav")
                     or not audio.is_file() or not isinstance(payload.get("transcriptionSelection"), dict)):
                 raise ValueError("Invalid recovery handoff")
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise CaptureRecoveryError(f"Invalid recovery handoff: {target.name}") from exc
         handoffs.append({**payload, "recoveryHandoff": True})
     return handoffs
@@ -400,6 +451,7 @@ def recover_capture(
 
     # If a verified, duration-complete final already exists, never overwrite it
     # with ffmpeg -y — and never delete the capture when the final is truncated.
+    audio_only = peek.get("audioOnly") is True
     expected_duration = expected_output_duration_seconds(peek)
     preexisting_final: Optional[Path] = None
     preexisting_duration: Optional[float] = None
@@ -424,7 +476,8 @@ def recover_capture(
             ) from exc
         try:
             try:
-                write_recovery_handoff(root, stem, str(preexisting_final), duration, peek.get("transcriptionSelection"))
+                write_recovery_handoff(root, stem, str(preexisting_final), duration,
+                                       peek.get("transcriptionSelection"), audio_only=audio_only)
                 coordinator.set_final_relative_path(preexisting_final.name)
                 coordinator.set_state("complete")
             except CaptureManifestError:
@@ -447,10 +500,7 @@ def recover_capture(
             "audioPath": str(preexisting_final),
             "duration": duration,
         }
-        selection = peek.get("transcriptionSelection")
-        if isinstance(selection, dict):
-            result["transcriptionSelection"] = selection
-            result["recoveryHandoff"] = True
+        result.update(_captured_choice(peek, handoff=True))
         return result
 
     # Stage to a non-meeting name so a failed compress cannot delete a sibling
@@ -465,7 +515,7 @@ def recover_capture(
             recovered=True,
             promote_to_path=output_opus,
             before_cleanup=lambda audio, duration: write_recovery_handoff(
-                root, stem, audio, duration, peek.get("transcriptionSelection")),
+                root, stem, audio, duration, peek.get("transcriptionSelection"), audio_only=audio_only),
         )
     except Timeout as exc:
         raise CaptureRecoveryError(
@@ -491,10 +541,7 @@ def recover_capture(
         "audioPath": result.final_path,
         "duration": float(result.duration),
     }
-    selection = peek.get("transcriptionSelection")
-    if isinstance(selection, dict):
-        recovered["transcriptionSelection"] = selection
-        recovered["recoveryHandoff"] = True
+    recovered.update(_captured_choice(peek, handoff=True))
     return recovered
 
 

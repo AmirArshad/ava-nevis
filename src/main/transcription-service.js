@@ -100,6 +100,7 @@ const { normalizeTagStrict } = require('../renderer/tag-helpers');
 const {
   runDiarizationOnlyProcess,
 } = require('../main-process/transcription-runtime-helpers');
+const { AUDIO_ONLY_TRANSCRIPTION_ERROR } = require('../main-process/transcription-placeholder');
 const {
   resolveFeatureGpuRuntime,
 } = require('../main-process/gpu-runtime-resolver');
@@ -180,6 +181,7 @@ function createTranscriptionService(deps) {
     probeParakeetRuntime = null,
     runParakeetProcessForJob = null,
     consumeCapturedTranscriptionRequest = null,
+    isCapturedAudioOnly = () => false,
     updateMeetingAiMetadata = null,
     listMeetings = async () => [],
     isQuitCommitted = () => false,
@@ -2392,7 +2394,9 @@ function createTranscriptionService(deps) {
     if (typeof addMeetingToHistory !== 'function') {
       throw new Error('finalize-recording-transcription requires addMeetingToHistory');
     }
-    const isAudioOnly = skipTranscription === true;
+    // Main knows how the capture was started, so an audio-only recording stays audio only whatever the
+    // renderer remembers.
+    const isAudioOnly = skipTranscription === true || isCapturedAudioOnly(audioPath) === true;
     const normalizedTag = (tag === null || tag === undefined || (typeof tag === 'string' && !tag.trim()))
       ? null
       : normalizeTagStrict(tag);
@@ -2415,9 +2419,8 @@ function createTranscriptionService(deps) {
       audioPath: resolvedAudioPath,
       duration,
       status: isAudioOnly ? 'failed' : 'pending',
-      errorMessage: isAudioOnly
-        ? (transcriptionErrorNote || 'Audio saved without transcription. Set up Parakeet v3 in Settings to transcribe.')
-        : transcriptionErrorNote,
+      errorMessage: transcriptionErrorNote,
+      audioOnly: isAudioOnly,
     });
     await fs.promises.writeFile(transcriptPath, placeholderMarkdown, 'utf8');
 
@@ -2432,7 +2435,7 @@ function createTranscriptionService(deps) {
         title: title || undefined,
         ...(normalizedTag ? { tag: normalizedTag } : {}),
         transcriptionStatus: isAudioOnly ? 'failed' : 'pending',
-        transcriptionError: isAudioOnly ? 'AUDIO_ONLY_NOT_TRANSCRIBED' : (transcriptionErrorNote || undefined),
+        transcriptionError: isAudioOnly ? AUDIO_ONLY_TRANSCRIPTION_ERROR : (transcriptionErrorNote || undefined),
         ...(isAudioOnly ? {} : { transcriptionRequest: request }),
       });
     } catch (persistError) {
@@ -2955,6 +2958,17 @@ function createTranscriptionService(deps) {
       return null;
     }
 
+    // Setup and validation share the staging area, the device probe and the installed files, so only one
+    // runs at a time. The refusal sends no progress event: the running operation owns that channel.
+    function rejectConcurrentParakeetOperation() {
+      if (parakeetSetupControllers.size === 0) return null;
+      return {
+        ok: false,
+        code: 'PARAKEET_SETUP_BUSY',
+        message: 'Parakeet is already being set up or checked. Wait for that to finish, then try again.',
+      };
+    }
+
     ipcMain.handle('get-transcription-engine-status', async (event, options = {}) => {
       assertTrustedRendererSender(event);
       return requireParakeetEngine(options) || getParakeetStatus(parakeetTargetOptions(options));
@@ -2972,6 +2986,10 @@ function createTranscriptionService(deps) {
           code: 'QUIT_IN_PROGRESS',
           message: 'Parakeet setup was skipped because the app is quitting.',
         };
+      }
+      const busy = rejectConcurrentParakeetOperation();
+      if (busy) {
+        return busy;
       }
       const operationId = crypto.randomUUID();
       const operation = options.operation === 'repair' ? 'repair' : 'install';
@@ -3076,6 +3094,10 @@ function createTranscriptionService(deps) {
           code: 'QUIT_IN_PROGRESS',
           message: 'Parakeet validation was skipped because the app is quitting.',
         };
+      }
+      const busy = rejectConcurrentParakeetOperation();
+      if (busy) {
+        return busy;
       }
       const operationId = crypto.randomUUID();
       const controller = new AbortController();

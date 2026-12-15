@@ -684,6 +684,8 @@
     systemCuda = null,
     aiStatus = null,
     selectedAdapterId = '',
+    savedAdapterId = '',
+    setupBlocked = false,
     operation = null,
     progress = null,
     error = '',
@@ -710,7 +712,10 @@
       || (normalizedPlatform === 'darwin' && normalizedArch && normalizedArch !== 'arm64'),
     );
     const isReady = rawStatus === 'ready' && !isBusy;
-    const isRepair = rawStatus === 'repair-required' && !isBusy;
+    const needsRepair = ['repair-required', 'corrupt', 'device-unavailable'].includes(rawStatus);
+    const isRepair = needsRepair && !isBusy;
+    // An existing install keeps its own adapter here. Changing the device belongs to Settings.
+    const hasInstall = rawStatus === 'ready' || needsRepair;
 
     const settingsView = transcriptionEngineHelpers && typeof transcriptionEngineHelpers.buildParakeetSettingsView === 'function'
       ? transcriptionEngineHelpers.buildParakeetSettingsView({
@@ -760,6 +765,26 @@
       };
     }
 
+    const positiveBytes = (value) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null);
+    const withFreeSpace = (summary, adapter) => {
+      const requiredBytes = positiveBytes(adapter && adapter.requiredFreeBytes)
+        ?? (adapter && adapter.adapterId === sourceStatus.adapterId ? positiveBytes(sourceStatus.requiredFreeBytes) : null);
+      return requiredBytes ? `${summary}. Requires about ${fmt(requiredBytes)} free disk space.` : summary;
+    };
+    const statusBadge = isReady
+      ? 'Ready'
+      : (isBusy
+        ? (settingsView ? settingsView.statusLabel : 'Setting up')
+        : (rawStatus === 'device-unavailable' && settingsView
+          ? settingsView.statusLabel
+          : (isRepair ? 'Repair required' : 'Not set up')));
+    const setupFields = {
+      canSetup: !isReady && !isBusy && rawStatus !== 'unknown' && rawStatus !== 'checking',
+      setupDisabled: Boolean(setupBlocked),
+      statusBadge,
+    };
+    const blockedNote = setupBlocked && !isBusy && !isReady ? 'Wait for the CUDA 13 upgrade to finish.' : '';
+
     const availableAdapters = Array.isArray(sourceStatus.availableAdapters) ? sourceStatus.availableAdapters : [];
     const cpuAdapter = availableAdapters.find((a) => a && a.device === 'cpu') || null;
     const cudaAdapter = availableAdapters.find((a) => a && a.device === 'cuda') || null;
@@ -767,18 +792,14 @@
 
     // macOS Apple Silicon (MLX Metal)
     if (normalizedPlatform === 'darwin') {
-      const dlBytes = (metalAdapter && Number.isFinite(Number(metalAdapter.downloadBytes)) && Number(metalAdapter.downloadBytes) > 0)
-        ? Number(metalAdapter.downloadBytes)
-        : (Number.isFinite(Number(sourceStatus.downloadBytes)) && Number(sourceStatus.downloadBytes) > 0
-          ? Number(sourceStatus.downloadBytes)
-          : null);
+      const dlBytes = positiveBytes(metalAdapter && metalAdapter.downloadBytes) ?? positiveBytes(sourceStatus.downloadBytes);
       const sizeText = dlBytes ? fmt(dlBytes) : '';
       return {
         state: isBusy ? (phase || 'downloading') : rawStatus,
         isUnsupported: false,
         isReady,
         isBusy,
-        canSetup: !isReady && !isBusy && rawStatus !== 'unknown' && rawStatus !== 'checking',
+        ...setupFields,
         canCancel: isBusy && !cancelRequested,
         showVariantPicker: false,
         variants: [],
@@ -787,11 +808,13 @@
         variantTitle: 'Apple Silicon (MLX Metal)',
         variantDetail: 'Model weights only · Apple Silicon runtime included with app.',
         downloadBytes: dlBytes,
-        downloadSummary: sizeText ? `Model weights download: ${sizeText}` : 'Model weights download on this device',
-        consentNote: 'Downloads only when you click Set up Parakeet. Runs locally with no cloud upload.',
+        downloadSummary: withFreeSpace(
+          sizeText ? `Model weights download: ${sizeText}` : 'Model weights download on this device',
+          metalAdapter || sourceStatus,
+        ),
+        consentNote: blockedNote || 'Downloads only when you click Set up Parakeet. Runs locally with no cloud upload.',
         gpuNote: '',
         unsupportedMessage: '',
-        statusBadge: isReady ? 'Ready' : (isBusy ? (settingsView ? settingsView.statusLabel : 'Setting up') : (isRepair ? 'Repair required' : 'Not set up')),
         statusTone: isReady ? 'ready' : (isBusy ? 'active' : 'muted'),
         setupButtonLabel: isRepair ? 'Repair Parakeet' : 'Set up Parakeet',
         setupOperation: isRepair ? 'repair' : 'install',
@@ -817,22 +840,23 @@
       aiStatus,
     });
 
-    const cpuBytes = (cpuAdapter && Number.isFinite(Number(cpuAdapter.downloadBytes)) && Number(cpuAdapter.downloadBytes) > 0)
-      ? Number(cpuAdapter.downloadBytes)
-      : (sourceStatus.device === 'cpu' && Number.isFinite(Number(sourceStatus.downloadBytes)) && Number(sourceStatus.downloadBytes) > 0
-        ? Number(sourceStatus.downloadBytes)
-        : null);
-    const cudaBytes = (cudaAdapter && Number.isFinite(Number(cudaAdapter.downloadBytes)) && Number(cudaAdapter.downloadBytes) > 0)
-      ? Number(cudaAdapter.downloadBytes)
-      : (sourceStatus.device === 'cuda' && Number.isFinite(Number(sourceStatus.downloadBytes)) && Number(sourceStatus.downloadBytes) > 0
-        ? Number(sourceStatus.downloadBytes)
-        : null);
+    const bytesFor = (adapter) => positiveBytes(adapter && adapter.downloadBytes)
+      ?? (adapter && adapter.device === sourceStatus.device ? positiveBytes(sourceStatus.downloadBytes) : null);
+    const cpuBytes = bytesFor(cpuAdapter || { device: 'cpu' });
+    const cudaBytes = bytesFor(cudaAdapter || { device: 'cuda' });
 
     const canOfferCudaOptIn = Boolean(cudaEligible && cpuAdapter && cudaAdapter);
-    const trimmedSelected = String(selectedAdapterId || '').trim();
-    const chosenCuda = canOfferCudaOptIn && trimmedSelected === cudaAdapter.adapterId;
-    const effectiveAdapter = chosenCuda ? cudaAdapter : (cpuAdapter || (sourceStatus.adapterId ? { adapterId: sourceStatus.adapterId, device: sourceStatus.device || 'cpu' } : null));
-    const effectiveDevice = chosenCuda ? 'cuda' : (effectiveAdapter && effectiveAdapter.device) || 'cpu';
+    const statusAdapter = sourceStatus.adapterId || sourceStatus.device
+      ? (availableAdapters.find((a) => a && (sourceStatus.adapterId ? a.adapterId === sourceStatus.adapterId : a.device === sourceStatus.device))
+        || { adapterId: sourceStatus.adapterId || '', device: sourceStatus.device || 'cpu' })
+      : null;
+    // New installs: what the user picked here, else the device saved earlier, else CPU.
+    const requestedAdapterId = String(selectedAdapterId || savedAdapterId || '').trim();
+    const requestedCuda = canOfferCudaOptIn && requestedAdapterId === cudaAdapter.adapterId;
+    const effectiveAdapter = (hasInstall && statusAdapter)
+      || (requestedCuda ? cudaAdapter : (cpuAdapter || statusAdapter));
+    const effectiveDevice = (effectiveAdapter && effectiveAdapter.device) || 'cpu';
+    const chosenCuda = effectiveDevice === 'cuda';
     const effectiveAdapterId = (effectiveAdapter && effectiveAdapter.adapterId) || '';
     const effectiveBytes = chosenCuda ? cudaBytes : cpuBytes;
 
@@ -893,24 +917,25 @@
         : 'Bundled CPU (int8) runtime included with app — downloads model weights only.');
 
     const sizeText = effectiveBytes ? fmt(effectiveBytes) : '';
-    const downloadSummary = store
+    const downloadSummary = withFreeSpace(store
       ? (sizeText ? `Model weights only: ${sizeText}` : 'Model weights only')
       : (effectiveDevice === 'cuda'
         ? (sizeText ? `Download size: ${sizeText}` : 'Downloads model and CUDA 13 support')
-        : (sizeText ? `Model download: ${sizeText} (CPU runtime included with app)` : 'Model download (CPU runtime included with app)'));
+        : (sizeText ? `Model download: ${sizeText} (CPU runtime included with app)` : 'Model download (CPU runtime included with app)')),
+    effectiveAdapter);
 
-    const consentNote = store
+    const consentNote = blockedNote || (store
       ? 'Explicit download of Parakeet v3 model weights only. Transcription runs locally with no cloud upload.'
-      : 'Downloads only when you click Set up Parakeet. Transcription runs locally with no cloud upload.';
+      : 'Downloads only when you click Set up Parakeet. Transcription runs locally with no cloud upload.');
 
     return {
       state: isBusy ? (phase || 'downloading') : rawStatus,
       isUnsupported: false,
       isReady,
       isBusy,
-      canSetup: !isReady && !isBusy && rawStatus !== 'unknown' && rawStatus !== 'checking',
+      ...setupFields,
       canCancel: isBusy && !cancelRequested,
-      showVariantPicker: canOfferCudaOptIn && !isReady,
+      showVariantPicker: canOfferCudaOptIn && !hasInstall,
       variants,
       selectedAdapterId: effectiveAdapterId,
       selectedDevice: effectiveDevice,
@@ -921,7 +946,6 @@
       consentNote,
       gpuNote,
       unsupportedMessage: '',
-      statusBadge: isReady ? 'Ready' : (isBusy ? (settingsView ? settingsView.statusLabel : 'Setting up') : (isRepair ? 'Repair required' : 'Not set up')),
       statusTone: isReady ? 'ready' : (isBusy ? 'active' : 'muted'),
       setupButtonLabel: isRepair ? 'Repair Parakeet' : 'Set up Parakeet',
       setupOperation: isRepair ? 'repair' : 'install',
@@ -1067,6 +1091,7 @@
           installed: Boolean(model.installed),
           ready,
           downloadBytes,
+          requiredFreeBytes: Number((model.storageFit && model.storageFit.requiredBytes) ?? model.peakFreeBytes) || null,
           sizeLabel: ready ? 'Installed' : (downloadBytes ? formatBytes(downloadBytes) : ''),
           fitStatus: (fit && fit.status) || 'unknown',
           fitLabel,
@@ -1265,13 +1290,16 @@
         ? fmt(summary.storage.estimatedDownloadBytes)
         : '');
 
-    const summaryDownloadNote = store
+    const summaryFreeSpaceNote = selectedModel && selectedModel.requiredFreeBytes
+      ? ` Requires about ${fmt(selectedModel.requiredFreeBytes)} free disk space.`
+      : '';
+    const summaryDownloadNote = (store
       ? (summarySizeLabel
         ? `Model weights only (${summarySizeLabel}) · Runtime included with app.`
         : 'Model weights only · Runtime included with app.')
       : (summarySizeLabel
         ? `Downloads ${summarySizeLabel} to this device. Runs locally on demand.`
-        : 'Downloads to this device and runs locally on demand.');
+        : 'Downloads to this device and runs locally on demand.')) + summaryFreeSpaceNote;
 
     const anyAddonBusy = diarizationBusy || summaryBusy;
 

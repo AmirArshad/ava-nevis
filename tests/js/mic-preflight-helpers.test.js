@@ -731,3 +731,54 @@ test('startRecording transitions synchronously to starting before awaiting stopM
   assert.equal(preflightCalled, true);
   assert.deepEqual(states, ['starting', 'idle']);
 });
+
+test('a Parakeet status check that hangs or fails never blocks Start', async () => {
+  const { PRE_RECORD_STATUS_TIMEOUT_MS, readPreRecordParakeetStatus } = require('../../src/renderer/record-banner-helpers');
+  assert.ok(PRE_RECORD_STATUS_TIMEOUT_MS > 0 && PRE_RECORD_STATUS_TIMEOUT_MS <= 5000);
+  const appSource = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const source = appSource.slice(
+    appSource.indexOf('async function startRecording('),
+    appSource.indexOf('async function stopRecording('),
+  );
+  for (const [label, probe, expectedPrompts] of [
+    ['hanging', () => new Promise(() => {}), 0],
+    ['failing', async () => { throw new Error('probe failed'); }, 0],
+    ['answering', async () => ({ status: 'not-installed' }), 1],
+  ]) {
+    const states = [];
+    let prompts = 0;
+    const ctx = vm.createContext({
+      normalizeCaptureMode: (m) => m,
+      getCaptureModeSources: () => ({ includeMic: true, includeDesktop: false }),
+      isDesktopCaptureDisabledSelection: () => false,
+      micSelect: { value: '0' },
+      desktopSelect: { value: '' },
+      activeCaptureMode: null,
+      activeRecordingTag: null,
+      selectedRecordingTag: null,
+      activeRecordingAudioOnly: false,
+      recordingState: 'idle',
+      parakeetPreRecordModalOpen: false,
+      parakeetPreRecordCheckInFlight: false,
+      // refreshTranscriptionEngineStatus clears the status while it re-checks.
+      parakeetEngineStatus: null,
+      buildParakeetIpcOptions: (options) => options,
+      readPreRecordParakeetStatus: (readStatus) => readPreRecordParakeetStatus(readStatus, 10),
+      shouldShowPreRecordParakeetPrompt: (status) => Boolean(status) && status.status !== 'ready',
+      promptParakeetBeforeRecording: async () => { prompts += 1; return { decision: 'cancel' }; },
+      startRecordingEpoch: 0,
+      discardRequestedForStart: false,
+      setRecordingState: (next) => { states.push(next); },
+      runRecordingPreflightChecks: async () => false,
+      addLog: () => {},
+      alert: () => {},
+      console,
+      window: { electronAPI: { getTranscriptionEngineStatus: probe } },
+    });
+    vm.runInContext(source, ctx);
+    await ctx.startRecording('mic-only');
+    assert.equal(prompts, expectedPrompts, label);
+    assert.deepEqual(states, expectedPrompts ? [] : ['starting', 'idle'], label);
+    assert.equal(ctx.parakeetPreRecordCheckInFlight, false, label);
+  }
+});

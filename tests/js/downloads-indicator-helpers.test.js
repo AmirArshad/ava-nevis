@@ -925,3 +925,66 @@ test('renderer clears or replaces stale failures at every setup and removal entr
   assert.match(appSource, /await window\.electronAPI\.uninstallGPU\(\);[\s\S]{0,120}clearResolvedDownloadFailures\('legacy-cuda12'\)/);
   assert.doesNotMatch(appSource, /FAILURE_AUTO_CLEAR_MS|pruneExpiredErrorEntries|downloadsIndicatorErrorTimers/);
 });
+
+test('a committed setup that can no longer be cancelled hydrates as running, not as cancelling', () => {
+  const state = hydrateActiveDownloadsSnapshot(createDownloadsIndicatorState(), {
+    items: [
+      { id: 'parakeet', source: 'parakeet', operationId: 'op-1', operation: 'repair', phase: 'validating', status: 'active', cancellable: false, message: 'Checking Parakeet' },
+      { id: 'summary', source: 'summary', feature: 'summary', modelId: 'a', operation: 'setup', phase: 'validating', status: 'active', cancellable: false, message: 'Checking model' },
+    ],
+  }, { now: 1000 });
+  const view = buildDownloadsIndicatorView(state);
+  assert.deepEqual(view.items.map((item) => [item.id, item.status, item.isCancelling, item.canCancel]), [
+    ['parakeet', 'active', false, false],
+    ['summary', 'active', false, false],
+  ]);
+  // Later progress from the same run does not bring the Cancel button back.
+  const later = applyAiAddonProgress(state, { feature: 'summary', modelId: 'a', operation: 'setup', phase: 'finalizing' });
+  assert.equal(buildDownloadsIndicatorView(later).items.find((item) => item.id === 'summary').canCancel, false);
+  const nextRun = applyParakeetSetupProgress(state, { operationId: 'op-2', operation: 'install', phase: 'downloading' });
+  assert.equal(buildDownloadsIndicatorView(nextRun).items.find((item) => item.id === 'parakeet').canCancel, true);
+});
+
+test('Check setup is never listed as a download or as a failed one', () => {
+  const empty = createDownloadsIndicatorState();
+  for (const phase of ['checking-device', 'validating', 'error']) {
+    assert.deepEqual(ids(applyParakeetSetupProgress(empty, { operationId: 'op-1', operation: 'validate', phase })), [], phase);
+  }
+  for (const feature of ['summary', 'diarization']) {
+    for (const phase of ['validating', 'error', 'cancelled']) {
+      assert.deepEqual(ids(applyAiAddonProgress(empty, { feature, operation: 'validate', phase })), [], `${feature} ${phase}`);
+    }
+  }
+  assert.deepEqual(ids(hydrateActiveDownloadsSnapshot(empty, {
+    items: [
+      { id: 'parakeet', source: 'parakeet', operationId: 'op-1', operation: 'validate', phase: 'validating', status: 'active', cancellable: true },
+      { id: 'summary', source: 'summary', modelId: 'a', operation: 'validate', phase: 'validating', status: 'active', cancellable: true },
+    ],
+  })), []);
+
+  // A check that passes still clears an old failure for the same thing.
+  const failed = markDownloadFailed(empty, 'parakeet', { message: 'Disk full.' });
+  assert.deepEqual(ids(applyParakeetSetupProgress(failed, { operation: 'validate', phase: 'error', message: 'Broken.' })), ['parakeet']);
+  assert.deepEqual(ids(applyParakeetSetupProgress(failed, { operation: 'validate', phase: 'completed', status: 'ready' })), []);
+});
+
+test('an upgrade and the step it is running count as one download', () => {
+  const entry = buildCudaMigrationDownloadsEntry({
+    status: 'running',
+    step: { id: 'repair-summary-a', kind: CUDA_MIGRATION_STEP_KINDS.REPAIR_SUMMARY_MODEL, modelId: 'a', label: 'Repair Model A' },
+    stepIndex: 0,
+    totalSteps: 1,
+  });
+  let state = upsertCustomDownloadEntry(createDownloadsIndicatorState(), entry, { now: 1000 });
+  state = applyAiAddonProgress(state, {
+    feature: 'summary', modelId: 'a', operation: 'setup', phase: 'downloading', downloadedBytes: 100 * 1024 * 1024, totalBytes: 400 * 1024 * 1024, percent: 25,
+  }, { now: 2000 });
+  const view = buildDownloadsIndicatorView(state);
+  assert.equal(view.activeCount, 1);
+  assert.deepEqual(view.items.map((item) => item.id), ['cuda-migration']);
+  assert.match(view.items[0].detailText, /100/);
+
+  // An unrelated download is still listed beside it.
+  const withSpeakers = applyAiAddonProgress(state, { feature: 'diarization', operation: 'setup', phase: 'downloading' });
+  assert.equal(buildDownloadsIndicatorView(withSpeakers).activeCount, 2);
+});

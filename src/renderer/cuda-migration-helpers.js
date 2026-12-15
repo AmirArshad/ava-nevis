@@ -1,12 +1,14 @@
 (function initCudaMigrationHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require('./ai-addon-ui-helpers'));
     return;
   }
 
-  root.cudaMigrationHelpers = factory();
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildCudaMigrationHelpers() {
+  root.cudaMigrationHelpers = factory(root.aiAddonUiHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildCudaMigrationHelpers(aiAddonUiHelpers) {
   'use strict';
+
+  const { getIpcErrorMessage, isSetupCancelError } = aiAddonUiHelpers;
 
   const CUDA_MIGRATION_DOWNLOAD_ID = 'cuda-migration';
 
@@ -22,11 +24,6 @@
   const LINUX_CUDA13_MIN_DRIVER = '580.65.06';
   const DOWNLOAD_SIZE_UNKNOWN_LABEL = 'Size not known yet';
   const REMOVAL_SIZE_UNKNOWN_LABEL = 'Size not measured';
-
-  const CANCEL_ERROR_CODES = new Set([
-    'AI_ADDON_SETUP_CANCELLED',
-    'PARAKEET_SETUP_CANCELLED',
-  ]);
 
   function normalizePositiveBytes(value) {
     if (value == null || value === '') return null;
@@ -105,6 +102,7 @@
           modelId: String(model.modelId || '').trim(),
           modelName: String(model.modelName || model.modelId || 'Summaries & Chat model').trim(),
           runtimeDownloadBytes: normalizePositiveBytes(model.runtimeDownloadBytes),
+          requiredFreeBytes: normalizePositiveBytes((model.storageFit && model.storageFit.requiredBytes) ?? model.peakFreeBytes),
           blocked,
           blockedReason,
         });
@@ -224,6 +222,7 @@
       adapterId,
       device: 'cuda',
       downloadBytes: normalizePositiveBytes(candidate.downloadBytes ?? (adapter && adapter.downloadBytes)),
+      requiredFreeBytes: normalizePositiveBytes(candidate.requiredFreeBytes ?? (adapter && adapter.requiredFreeBytes)),
       blocked,
       blockedReason,
     };
@@ -325,7 +324,7 @@
     if (isStoreBuild) {
       const guidanceBody = platform === 'win32'
         ? 'Store builds do not download CUDA runtime libraries in-app. Install the system CUDA 13 Toolkit and cuDNN 9 (for CUDA 13) on this PC, then re-check status in GPU Acceleration.'
-        : 'Store builds do not download CUDA runtime libraries in-app. Update your NVIDIA driver and system CUDA 13 setup outside AvaNevis; installed recordings and transcripts remain untouched.';
+        : 'Store builds do not download CUDA runtime libraries in-app. Update your NVIDIA driver outside AvaNevis; installed recordings and transcripts remain untouched.';
 
       return {
         ...hiddenBase,
@@ -339,7 +338,9 @@
         canRunMigration: false,
         showGpuSettingsLink: platform === 'win32',
         badgeText: 'Store guidance',
-        summaryText: 'CUDA 12 configuration detected. Store builds require system CUDA 13 instead of an in-app runtime upgrade.',
+        summaryText: platform === 'win32'
+          ? 'CUDA 12 configuration detected. Store builds require system CUDA 13 instead of an in-app runtime upgrade.'
+          : 'CUDA 12 configuration detected. Store builds cannot upgrade it in-app.',
         guidanceBody,
       };
     }
@@ -478,7 +479,6 @@
       detail: 'Unloads any resident local model before updating CUDA runtimes.',
     });
 
-    // Step 2: Remove legacy Linux managed CUDA 12 runtime (via existing jailed uninstallGPU).
     if (willRemoveLinuxRuntime) {
       const bytes = detection.legacyManagedLinuxRuntime.bytes;
       removals.push({
@@ -488,15 +488,9 @@
         bytes,
         sizeLabel: bytes != null ? fmtBytes(bytes) : REMOVAL_SIZE_UNKNOWN_LABEL,
       });
-      steps.push({
-        id: 'remove-legacy-cuda12',
-        kind: CUDA_MIGRATION_STEP_KINDS.REMOVE_LEGACY_CUDA12,
-        label: 'Remove shared CUDA 12 runtime',
-        detail: 'Removes the retired AvaNevis CUDA 12 runtime directory.',
-      });
     }
 
-    // Step 3: Repair Parakeet v3 CUDA adapter to CUDA 13.
+    // Step 2: Repair Parakeet v3 CUDA adapter to CUDA 13.
     if (parakeetItem) {
       removals.push({
         id: 'parakeet-cuda12-runtime',
@@ -512,6 +506,7 @@
         label: 'Parakeet v3 (GPU) model and CUDA 13 runtime',
         bytes: parakeetItem.downloadBytes,
         sizeLabel: parakeetItem.downloadBytes != null ? fmtBytes(parakeetItem.downloadBytes) : DOWNLOAD_SIZE_UNKNOWN_LABEL,
+        requiredFreeBytes: parakeetItem.requiredFreeBytes ?? null,
       });
       steps.push({
         id: 'repair-parakeet-cuda',
@@ -524,7 +519,7 @@
       });
     }
 
-    // Steps 4..N: Repair each affected Summaries & Chat model one at a time.
+    // Steps 3..N: Repair each affected Summaries & Chat model one at a time.
     // The shared llama.cpp CUDA 13.5 runtime is downloaded ONCE and reused across models.
     if (repairableSummaries.length > 0) {
       removals.push({
@@ -548,6 +543,7 @@
           : `Summaries & Chat CUDA 13 runtime for ${modelNames[0]}`,
         bytes: sharedRuntimeBytes,
         sizeLabel: sharedRuntimeBytes != null ? fmtBytes(sharedRuntimeBytes) : DOWNLOAD_SIZE_UNKNOWN_LABEL,
+        requiredFreeBytes: Math.max(0, ...repairableSummaries.map((m) => m.requiredFreeBytes || 0)) || null,
         sharedByModels: modelNames,
       });
 
@@ -564,17 +560,34 @@
       }
     }
 
+    // Last step: remove the shared Linux CUDA 12 tree (via the existing jailed uninstallGPU). Legacy
+    // Summaries & Chat models run on it until their Repair succeeds, and the runner stops at the
+    // first step that fails or is cancelled, so the tree only goes once nothing needs it.
+    if (willRemoveLinuxRuntime) {
+      steps.push({
+        id: 'remove-legacy-cuda12',
+        kind: CUDA_MIGRATION_STEP_KINDS.REMOVE_LEGACY_CUDA12,
+        label: 'Remove shared CUDA 12 runtime',
+        detail: 'Removes the retired AvaNevis CUDA 12 runtime directory.',
+      });
+    }
+
     const removalSize = summarizeSizes(removals, fmtBytes, 'not measured');
     const downloadSize = summarizeSizes(downloads, fmtBytes, 'not known yet');
+    // Old runtimes stay until their replacement works, so the steps' needs add up.
+    const freeSpace = summarizeSizes(downloads.map((item) => ({ bytes: item.requiredFreeBytes })), fmtBytes, '');
 
     const notes = [
       'Any local model in memory is unloaded first. Then each step runs one at a time.',
       'Your recordings, transcripts and Summaries & Chat model files are kept.',
     ];
     if (parakeetItem || repairableSummaries.length > 0) {
-      notes.push(willRemoveLinuxRuntime && repairableSummaries.length > 0
-        ? 'The shared CUDA 12 runtime is removed before the downloads start. If the upgrade stops early, Summaries & Chat models that are not upgraded yet will not run until you retry or repair them.'
-        : 'Each add-on’s CUDA 12 runtime is removed only after its CUDA 13 replacement passes a check on this device.');
+      notes.push('Each add-on’s CUDA 12 runtime is removed only after its CUDA 13 replacement passes a check on this device.');
+    }
+    if (willRemoveLinuxRuntime && repairableSummaries.length > 0) {
+      notes.push('The shared CUDA 12 runtime is removed last. If the upgrade stops early, Summaries & Chat models that are not upgraded yet keep working on CUDA 12.');
+    } else if (detection.legacyManagedLinuxRuntime && hasBlockedLinuxSummary) {
+      notes.push('The shared CUDA 12 runtime stays installed, because models that cannot be upgraded yet still use it.');
     }
     if (detection.platform === 'linux' && repairableSummaries.length > 0 && !detection.legacyManagedLinuxRuntime) {
       notes.push('The shared CUDA 12 runtime is already gone, so Summaries & Chat models that are not upgraded yet do not run.');
@@ -592,6 +605,7 @@
       totalDownloadBytes: downloadSize.bytes,
       hasUnknownDownloadSize: downloadSize.hasUnknown,
       totalDownloadLabel: downloadSize.label,
+      requiredFreeLabel: freeSpace.label,
       notes,
       blockedItems: Array.isArray(detection.blockedItems) ? detection.blockedItems.slice() : [],
       steps,
@@ -605,7 +619,7 @@
     return JSON.stringify([
       plan.steps.map((step) => [step.id, step.kind, step.adapterId || '', step.modelId || '']),
       plan.removals.map((item) => [item.id, item.label, item.sizeLabel]),
-      plan.downloads.map((item) => [item.id, item.label, item.sizeLabel, item.bytes]),
+      plan.downloads.map((item) => [item.id, item.label, item.sizeLabel, item.bytes, item.requiredFreeBytes ?? null]),
       plan.notes,
     ]);
   }
@@ -648,6 +662,10 @@
     return `${done} of ${total} steps finished.`;
   }
 
+  function hasSummaryUpgradeLeft(plan) {
+    return plan.steps.some((step) => step.kind === CUDA_MIGRATION_STEP_KINDS.REPAIR_SUMMARY_MODEL);
+  }
+
   function buildCudaMigrationPreview(plan, isRetry) {
     // When no removal has a size, one line says so instead of repeating it on every row.
     const anyRemovalMeasured = plan.removals.some((item) => item.bytes != null);
@@ -660,7 +678,10 @@
       })),
       removalTotal: plan.removals.length > 0 ? `Space freed: ${plan.totalRemovalLabel}` : '',
       downloads: plan.downloads,
-      downloadTotal: plan.downloads.length > 0 ? `Total download: ${plan.totalDownloadLabel}` : '',
+      downloadTotal: plan.downloads.length > 0 ? [
+        `Total download: ${plan.totalDownloadLabel}`,
+        ...(plan.requiredFreeLabel ? [`Requires about ${plan.requiredFreeLabel} free disk space.`] : []),
+      ].join('. ') : '',
       notes: plan.notes,
       signature: getCudaMigrationPlanSignature(plan),
     };
@@ -774,18 +795,23 @@
 
     const canRun = Boolean(plan && plan.canRunMigration);
     const isRetry = outcomeStatus === 'failed' || outcomeStatus === 'cancelled';
+    // Legacy Linux models need the shared tree, which may have been removed before this run.
+    const legacyStillRuns = detection.platform !== 'linux' || Boolean(detection.legacyManagedLinuxRuntime);
+    const keepsWorking = canRun && legacyStillRuns && hasSummaryUpgradeLeft(plan)
+      ? 'Summaries & Chat models that are not upgraded yet keep working on CUDA 12. '
+      : '';
     let feedback = null;
     if (outcomeStatus === 'failed') {
       const label = (outcome.failedStep && outcome.failedStep.label) || 'Upgrade step';
       const detail = String(outcome.errorMessage || 'An unexpected error occurred.').trim().replace(/\.+$/, '');
       feedback = {
         tone: 'is-error',
-        text: `Upgrade stopped at "${label}": ${detail}. ${describeFinishedSteps(outcome)} ${canRun ? 'You can retry, or use' : 'You can still use'} the separate Repair and Uninstall buttons in Settings.`,
+        text: `Upgrade stopped at "${label}": ${detail}. ${describeFinishedSteps(outcome)} ${keepsWorking}${canRun ? 'You can retry, or use' : 'You can still use'} the separate Repair and Uninstall buttons in Settings.`,
       };
     } else if (outcomeStatus === 'cancelled') {
       feedback = {
         tone: '',
-        text: `Upgrade cancelled. ${describeFinishedSteps(outcome)} ${canRun ? 'You can retry, or use' : 'You can still use'} the separate Repair and Uninstall buttons in Settings.`,
+        text: `Upgrade cancelled. ${describeFinishedSteps(outcome)} ${keepsWorking}${canRun ? 'You can retry, or use' : 'You can still use'} the separate Repair and Uninstall buttons in Settings.`,
       };
     } else if (outcomeStatus === 'completed') {
       feedback = canRun
@@ -833,15 +859,6 @@
 
   function cloneStepStates(stepStates) {
     return stepStates.map((item) => ({ ...item }));
-  }
-
-  function isCancelledResultOrError(resultOrError) {
-    if (!resultOrError || typeof resultOrError !== 'object') return false;
-    const code = String(resultOrError.code || '').trim();
-    if (CANCEL_ERROR_CODES.has(code)) return true;
-    if (resultOrError.canceled === true || resultOrError.cancelled === true) return true;
-    if (resultOrError.name === 'AbortError') return true;
-    return false;
   }
 
   async function invokeStepExecutor(step, executors) {
@@ -991,7 +1008,7 @@
         const failedByResult = !stepError && stepResult && typeof stepResult === 'object' && stepResult.ok === false;
         if (stepError || failedByResult) {
           const failureSource = stepError || stepResult;
-          const wasCancelled = isCancelledResultOrError(failureSource);
+          const wasCancelled = isSetupCancelError(failureSource);
           if (wasCancelled) {
             current.status = 'cancelled';
             current.reason = 'cancelled';
@@ -1024,10 +1041,7 @@
             };
           }
 
-          const errorMessage = String(
-            (failureSource && (failureSource.message || failureSource.error))
-            || `${current.label} failed.`,
-          ).trim();
+          const errorMessage = getIpcErrorMessage(failureSource, `${current.label} failed.`);
           const errorCode = failureSource && failureSource.code ? String(failureSource.code) : null;
 
           current.status = 'failed';
@@ -1117,8 +1131,9 @@
     }
   }
 
-  // What must later succeed (or be removed) outside the migration for its pinned failure to be stale.
-  function getCudaMigrationFailureResolver(step) {
+  // The download source a step works on. Its later success or removal outside the migration makes a
+  // pinned failure of that step stale.
+  function getCudaMigrationStepTarget(step) {
     switch (step && step.kind) {
       case CUDA_MIGRATION_STEP_KINDS.REPAIR_PARAKEET_CUDA:
         return { source: 'parakeet' };
@@ -1156,7 +1171,11 @@
       : (String(snapshot.message || '').trim()
         || (stepLabel ? `Step ${stepIndex + 1} of ${totalSteps}: ${stepLabel}` : 'Upgrading CUDA 12 to CUDA 13…'));
     const resolvedBy = status === 'error'
-      ? getCudaMigrationFailureResolver(snapshot.failedStep || snapshot.step)
+      ? getCudaMigrationStepTarget(snapshot.failedStep || snapshot.step)
+      : null;
+    // The running step reports its own download progress; the indicator folds that into this entry.
+    const covers = status === 'active' || status === 'cancelling'
+      ? getCudaMigrationStepTarget(snapshot.step)
       : null;
 
     return {
@@ -1170,6 +1189,7 @@
       cancellable: status === 'active' && !cancelRequested,
       settingsTarget: 'ai-addons',
       ...(resolvedBy ? { resolvedBy } : {}),
+      ...(covers ? { covers } : {}),
     };
   }
 

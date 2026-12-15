@@ -401,6 +401,25 @@
     return !isParakeetReady(parakeetStatus);
   }
 
+  // Start waits this long for an unknown Parakeet status, then records without it.
+  const PRE_RECORD_STATUS_TIMEOUT_MS = 3000;
+
+  /** The status, or null when it did not arrive in time. A slow check never blocks recording. */
+  async function readPreRecordParakeetStatus(readStatus, timeoutMs = PRE_RECORD_STATUS_TIMEOUT_MS) {
+    let timer = null;
+    try {
+      const status = await Promise.race([
+        readStatus(),
+        new Promise((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); }),
+      ]);
+      return status && typeof status.status === 'string' ? status : null;
+    } catch (_error) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   function buildPreRecordParakeetPrompt(parakeetStatus, { isStoreBuild = false } = {}) {
     void isStoreBuild;
     const status = String((parakeetStatus && parakeetStatus.status) || 'not-installed').trim();
@@ -463,6 +482,8 @@
     readDiarizationSetupPromptDismissed,
     writeDiarizationSetupPromptDismissed,
     selectRecordSetupBanner,
+    PRE_RECORD_STATUS_TIMEOUT_MS,
+    readPreRecordParakeetStatus,
     shouldShowPreRecordParakeetPrompt,
     buildPreRecordParakeetPrompt,
   };

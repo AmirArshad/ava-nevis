@@ -286,6 +286,9 @@ def validate_manifest_data(data: Any) -> Dict[str, Any]:
     if "includeDesktop" in data and data["includeDesktop"] is not None:
         if not isinstance(data["includeDesktop"], bool):
             raise CaptureManifestError("includeDesktop must be a bool")
+    if "audioOnly" in data and data["audioOnly"] is not None:
+        if not isinstance(data["audioOnly"], bool):
+            raise CaptureManifestError("audioOnly must be a bool")
     if "transcriptionSelection" in data:
         data["transcriptionSelection"] = coerce_transcription_selection(data.get("transcriptionSelection"))
         if data["transcriptionSelection"] is None:
@@ -368,6 +371,7 @@ class CaptureManifestCoordinator:
         started_at_ns: int,
         started_at_iso: str,
         transcription_selection: Optional[Dict[str, Any]] = None,
+        audio_only: bool = False,
     ) -> "CaptureManifestCoordinator":
         output = Path(output_path)
         session_dir = capture_session_dir_for_output(output)
@@ -391,6 +395,9 @@ class CaptureManifestCoordinator:
             selection = coerce_transcription_selection(transcription_selection)
             if selection is not None:
                 data["transcriptionSelection"] = selection
+            # The user chose to keep the audio without transcribing it. Absent means a normal recording.
+            if audio_only:
+                data["audioOnly"] = True
             lock = FileLock(str(session_dir / SESSION_LOCK_FILENAME))
             lock.acquire()
             coordinator = cls(session_dir, data, file_lock=lock)

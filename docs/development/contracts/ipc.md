@@ -78,7 +78,9 @@ channel names and preload signatures while forwarding optional `{ adapterId?,
 device?, gpuAvailable? }`. Status payloads expose `device`, `executionPrecision`
 (`'float32'`, `'bfloat16'`, or `'int8'`), `modelId`, `availableAdapters`, `legacyV2Installed`,
 and `legacyV2Bytes`; not-installed statuses also carry `requiredFreeBytes`, the
-setup disk-space estimate shown in the download consent. Completed Parakeet v3 attempts persist `language`,
+setup disk-space estimate shown in the download consent, and every
+`availableAdapters` entry carries its own `requiredFreeBytes` beside `downloadBytes`
+so a consent always describes the adapter it would set up. Completed Parakeet v3 attempts persist `language`,
 `detectedLanguage`, `languageSource`, `transcriptionEngine`, `transcriptionModelId`,
 `transcriptionDevice`, and `transcriptionComputeType` in `meetings.json`.
 Status payloads also carry `storageBytes` (H-2): bytes held by the downloaded
@@ -103,6 +105,23 @@ ordinary `retry-transcription` flow once Parakeet is ready). H-3 removed the Whi
 `transcribe-audio`, `transcribe-audio-with-speakers`, and the
 `model-download-progress` push) from main, preload and the IPC snapshot.
 
+`transcription-engine-setup-progress` events carry `{ operationId, operation,
+phase, downloadedBytes, totalBytes, speedBytesPerSec?, etaSeconds?, status?,
+code?, message? }`, where `operation` is `install`, `repair` or `validate`. Every run
+that started ends with exactly one terminal phase: `completed`, `cancelled` or
+`error` (`code` and `message` say why). One setup or validation runs at a time:
+while one is in flight, `setup-transcription-engine` and
+`validate-transcription-engine` resolve with `{ ok: false, code:
+'PARAKEET_SETUP_BUSY', message }` and emit no progress, so the running one is
+untouched.
+
+`start-recording` accepts an optional boolean `audioOnly`; any other value except
+`null` is refused with `INVALID_AUDIO_ONLY`. Main keeps the choice for the whole
+capture, puts `audioOnly: true` on the stop result and on recovered results, and
+treats a later `finalize-recording-transcription` for that audio as
+`skipTranscription` even if the renderer omits the flag. Audio-only recordings get
+a placeholder that says they were saved without a transcript.
+
 ### Speaker labels
 
 `update-meeting` accepts a per-speaker `speakerNames` patch with
@@ -122,7 +141,9 @@ current speaker names to Markdown, text, structured JSON (unless `includeSpeaker
 
 ### Summaries & Chat model library
 
-`get-active-downloads-state` (trusted sender only, `window.electronAPI.getActiveDownloadsState()`) returns `{ items }` summarizing currently in-flight AI add-on setups (`diarization`, `summary`) and Parakeet setups (`parakeet`, including `operationId` so Cancel stays functional after a window reload). It is read-only and never starts a download.
+`get-active-downloads-state` (trusted sender only, `window.electronAPI.getActiveDownloadsState()`) returns `{ items }` summarizing currently in-flight AI add-on setups (`diarization`, `summary`) and Parakeet setups (`parakeet`, including `operationId` so Cancel stays functional after a window reload). It is read-only and never starts a download. `status: 'cancelling'` means a cancel was requested; `cancellable: false` with another status means the setup is past the point where it can be cancelled. `operation` separates `validate`, which downloads nothing and is not listed as a download, from setup. A run returned by this snapshot always ends with a terminal progress event, even if it fails before reporting any progress.
+
+Add-on setup and validation mostly resolve with the full add-on status whether or not they worked. The status then carries `setupOutcome: { state: 'ready' | 'cancelled' | 'error', modelId, message }` for the run that just ended. Callers must read it (renderer: `resolveAiAddonSetupOutcome`) instead of treating a resolved call as success. Add-on progress events also carry `operation` (`setup` or `validate`).
 
 `get-ai-addon-status` includes `summaryLibrary` with the saved default,
 model-specific installation, fit, language, download and reclaimable storage,

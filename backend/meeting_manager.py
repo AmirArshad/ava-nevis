@@ -432,6 +432,10 @@ class MeetingManager:
             except Exception as del_err:
                 print(f"Warning: Could not remove original audio: {del_err}", file=sys.stderr)
 
+        # While the original audio is still there, a scan could import it again and needs the choice.
+        if not source_audio.exists():
+            meeting_scan.remove_audio_only_handoff(source_audio)
+
         if copied_transcript and source_transcript.exists():
             try:
                 source_transcript.unlink()
@@ -641,12 +645,13 @@ class MeetingManager:
                     audio_identity = meeting_scan.file_identity(audio_file)
                     transcript_identity = meeting_scan.file_identity(transcript_file)
                     captions_identity = meeting_scan.file_identity(captions_file)
-                    handoff_file = audio_file.with_name(f"{audio_file.stem}.recovery-request.json")
+                    handoff_file = meeting_scan.recovery_handoff_path(audio_file)
                     handoff_identity = meeting_scan.file_identity(handoff_file)
                     has_existing_transcript = transcript_file.is_file()
+                    audio_only = meeting_scan.audio_only_handoff(audio_file)
                     duration = 0.0
                     matched_captions = None
-                    if has_existing_transcript:
+                    if has_existing_transcript and audio_only is None:
                         duration = meeting_scan.extract_duration_from_transcript_file(transcript_file)
                         transcript_text = self._read_transcript_text(resolved_transcript)
                         if transcript_text:
@@ -678,6 +683,7 @@ class MeetingManager:
                         matched_captions=matched_captions,
                         handoff_identity=handoff_identity,
                         audio_identity=audio_identity,
+                        audio_only=audio_only,
                     )
                 )
 
@@ -734,7 +740,7 @@ class MeetingManager:
                                         or candidate.transcript_identity != meeting_scan.file_identity(candidate.transcript_file)
                                         or candidate.captions_identity != meeting_scan.file_identity(captions_file)
                                         or candidate.handoff_identity != meeting_scan.file_identity(
-                                            candidate.audio_file.with_name(f"{candidate.audio_file.stem}.recovery-request.json"))):
+                                            meeting_scan.recovery_handoff_path(candidate.audio_file))):
                                     skipped += 1
                                     continue
                             except OSError:
@@ -747,7 +753,11 @@ class MeetingManager:
                                 skipped += 1
                                 continue
                             else:
-                                placeholder = self._build_pending_transcript_placeholder(candidate.audio_file.name)
+                                placeholder = (
+                                    meeting_norm.build_audio_only_transcript_placeholder(candidate.audio_file.name)
+                                    if candidate.audio_only is not None
+                                    else self._build_pending_transcript_placeholder(candidate.audio_file.name)
+                                )
                                 try:
                                     with candidate.transcript_file.open('x', encoding='utf-8') as output:
                                         output.write(placeholder)
@@ -766,16 +776,25 @@ class MeetingManager:
                                 )
                                 duration = candidate.duration
 
+                            # An audio-only recording has no transcript even when its placeholder was
+                            # already written, and it must never look like it awaits transcription.
+                            audio_only = candidate.audio_only
+                            awaits_transcript = placeholder_created and audio_only is None
                             meeting = self._build_direct_meeting_record(
                                 meeting_id=candidate.meeting_id,
                                 audio_path=str(resolved_audio),
                                 transcript_path=str(resolved_transcript),
                                 duration=duration,
-                                language="en",
-                                model="unknown",
+                                language=audio_only["language"] if audio_only else "en",
+                                model=audio_only["model"] if audio_only else "unknown",
                                 title=candidate.title,
-                                transcription_status="pending" if placeholder_created else "completed",
-                                transcription_result=None if placeholder_created else {
+                                transcription_status=(
+                                    "failed" if audio_only else "pending" if awaits_transcript else "completed"
+                                ),
+                                transcription_error=(
+                                    meeting_norm.AUDIO_ONLY_TRANSCRIPTION_ERROR if audio_only else None
+                                ),
+                                transcription_result=None if placeholder_created or audio_only else {
                                     "schemaVersion": 1,
                                     "engine": "unknown",
                                 },
@@ -804,6 +823,10 @@ class MeetingManager:
                             file=sys.stderr,
                         )
                     added += len(newly_added)
+                    known_audio_names = existing_audio_names
+            else:
+                known_audio_names = snapshot_audio_names
+            meeting_scan.cleanup_settled_audio_only_handoffs(self.recordings_dir, known_audio_names)
 
             return {
                 'scanned': scanned,

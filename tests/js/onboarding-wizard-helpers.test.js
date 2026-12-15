@@ -1134,3 +1134,233 @@ test('Store re-check keeps the CUDA status returned by the bridge', async () => 
   assert.equal(context.lastStoreSystemCudaStatus, status);
   assert.equal(context.onboardingCudaRecheckError, '');
 });
+
+// Findings on existing installs use the real status that main returns, so sizes and free space are real.
+const { getStatus: getRealParakeetStatus } = require('../../src/main/parakeet-setup');
+const transcriptionEngineHelpers = require('../../src/renderer/transcription-engine-helpers');
+const LINUX_CPU_ID = 'parakeet-onnx-linux-cpu-v1';
+const LINUX_CUDA_ID = 'parakeet-onnx-linux-cuda-v1';
+const LINUX_GPU = {
+  platform: 'linux',
+  arch: 'x64',
+  gpuInfo: { hasGPU: true, driverVersion: '580.95.05', computeCapability: '8.9' },
+};
+const realLinuxStatus = (adapterId, overrides = {}) => ({
+  ...getRealParakeetStatus({
+    userDataDir: path.join(ROOT, 'node_modules', '.no-such-avanevis-profile'),
+    platform: 'linux',
+    arch: 'x64',
+    gpuAvailable: true,
+    gpuInfo: LINUX_GPU.gpuInfo,
+    adapterId,
+  }),
+  ...overrides,
+});
+const adapterOf = (status, adapterId) => status.availableAdapters.find((item) => item.adapterId === adapterId);
+
+test('a wizard re-run keeps an existing GPU install on its own adapter in every state', () => {
+  for (const [status, badge] of [
+    ['ready', 'Ready'],
+    ['repair-required', 'Repair required'],
+    ['corrupt', 'Repair required'],
+  ]) {
+    const parakeetStatus = realLinuxStatus(LINUX_CUDA_ID, { status, installed: true });
+    assert.equal(parakeetStatus.adapterId, LINUX_CUDA_ID);
+    const cuda = adapterOf(parakeetStatus, LINUX_CUDA_ID);
+    // A picker choice left over from an earlier visit must not move the install either.
+    for (const selectedAdapterId of ['', LINUX_CPU_ID]) {
+      const view = buildOnboardingTranscriptionStepView({
+        ...LINUX_GPU, parakeetStatus, selectedAdapterId, savedAdapterId: LINUX_CUDA_ID, formatBytes: formatTestBytes,
+      });
+      assert.equal(view.selectedAdapterId, LINUX_CUDA_ID, status);
+      assert.equal(view.selectedDevice, 'cuda', status);
+      assert.match(view.variantTitle, /NVIDIA GPU/, status);
+      assert.equal(view.statusBadge, badge, status);
+      assert.equal(view.showVariantPicker, false, status);
+      assert.equal(view.canSetup, status !== 'ready', status);
+      assert.equal(view.downloadBytes, cuda.downloadBytes, status);
+      assert.ok(view.downloadSummary.includes(formatTestBytes(cuda.requiredFreeBytes)), status);
+      if (status !== 'ready') assert.equal(view.setupOperation, 'repair', status);
+    }
+  }
+});
+
+test('a GPU install whose device is unavailable offers GPU Repair and never turns into a CPU setup', () => {
+  // The GPU check fails too, so the picker could not offer CUDA for a new install.
+  const view = buildOnboardingTranscriptionStepView({
+    platform: 'linux',
+    arch: 'x64',
+    gpuInfo: { hasGPU: false },
+    parakeetStatus: realLinuxStatus(LINUX_CUDA_ID, { status: 'device-unavailable', installed: true }),
+    savedAdapterId: LINUX_CUDA_ID,
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(view.selectedAdapterId, LINUX_CUDA_ID);
+  assert.equal(view.selectedDevice, 'cuda');
+  assert.equal(view.setupOperation, 'repair');
+  assert.notEqual(view.statusBadge, 'Ready');
+});
+
+test('a new install defaults to CPU, honours a saved or picked GPU, and shows download size and free space together', () => {
+  const parakeetStatus = realLinuxStatus(LINUX_CPU_ID);
+  assert.equal(parakeetStatus.status, 'not-installed');
+  const build = (extra) => buildOnboardingTranscriptionStepView({
+    ...LINUX_GPU, parakeetStatus, formatBytes: formatTestBytes, ...extra,
+  });
+  const expectAdapter = (view, adapterId) => {
+    const adapter = adapterOf(parakeetStatus, adapterId);
+    assert.equal(view.selectedAdapterId, adapterId);
+    assert.equal(view.setupOperation, 'install');
+    assert.ok(view.downloadSummary.includes(formatTestBytes(adapter.downloadBytes)), view.downloadSummary);
+    assert.ok(
+      view.downloadSummary.includes(`Requires about ${formatTestBytes(adapter.requiredFreeBytes)} free disk space.`),
+      view.downloadSummary,
+    );
+  };
+  assert.notEqual(adapterOf(parakeetStatus, LINUX_CPU_ID).requiredFreeBytes, adapterOf(parakeetStatus, LINUX_CUDA_ID).requiredFreeBytes);
+  expectAdapter(build({}), LINUX_CPU_ID);
+  expectAdapter(build({ savedAdapterId: LINUX_CUDA_ID }), LINUX_CUDA_ID);
+  expectAdapter(build({ selectedAdapterId: LINUX_CUDA_ID }), LINUX_CUDA_ID);
+  expectAdapter(build({ savedAdapterId: LINUX_CUDA_ID, selectedAdapterId: LINUX_CPU_ID }), LINUX_CPU_ID);
+  // A saved GPU choice this device cannot run is not offered.
+  expectAdapter(build({ savedAdapterId: LINUX_CUDA_ID, gpuInfo: { hasGPU: false } }), LINUX_CPU_ID);
+
+  const blocked = build({ setupBlocked: true });
+  assert.equal(blocked.setupDisabled, true);
+  assert.match(blocked.consentNote, /Wait for the CUDA 13 upgrade to finish/);
+
+  const macStatus = getRealParakeetStatus({
+    userDataDir: path.join(ROOT, 'node_modules', '.no-such-avanevis-profile'), platform: 'darwin', arch: 'arm64', osRelease: '24.0.0',
+  });
+  const mac = buildOnboardingTranscriptionStepView({ platform: 'darwin', arch: 'arm64', parakeetStatus: macStatus, formatBytes: formatTestBytes });
+  assert.ok(mac.downloadSummary.includes(`Requires about ${formatTestBytes(macStatus.availableAdapters[0].requiredFreeBytes)} free disk space.`), mac.downloadSummary);
+});
+
+test('the wizard shows the free space a Summaries model needs before its setup button', () => {
+  const library = {
+    ...SAMPLE_SUMMARY_LIBRARY,
+    models: SAMPLE_SUMMARY_LIBRARY.models.map((model) => ({ ...model, storageFit: { ok: true, requiredBytes: model.additionalDownloadBytes * 2 } })),
+  };
+  const view = buildOnboardingAddonsStepView({
+    platform: 'win32',
+    arch: 'x64',
+    hasNvidiaGpu: true,
+    gpuInfo: { hasGPU: true, computeCapability: '8.9', driverVersion: '581.00' },
+    aiStatus: {
+      features: {
+        diarization: { status: 'notConfigured', availability: { supported: true, acceleration: 'cuda' } },
+        summary: { status: 'notConfigured', availability: { supported: true, acceleration: 'cuda' } },
+      },
+      summaryLibrary: library,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(view.summary.showSetupButton, true);
+  assert.ok(view.summary.downloadNote.includes(`Requires about ${formatTestBytes(11_560_000_000)} free disk space.`), view.summary.downloadNote);
+});
+
+test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows, never CPU', async () => {
+  const appSource = readAppSource();
+  const elements = new Map();
+  const getElementById = (id) => {
+    if (!elements.has(id)) {
+      elements.set(id, {
+        id, dataset: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} },
+        setAttribute() {}, removeAttribute() {}, replaceChildren() {},
+      });
+    }
+    return elements.get(id);
+  };
+  const setups = [];
+  const context = vm.createContext({
+    document: { getElementById },
+    buildOnboardingTranscriptionStepView,
+    formatBytes: formatTestBytes,
+    onboardingSelectedParakeetAdapterId: '',
+    transcriptionEnginePreferences: transcriptionEngineHelpers.updateTranscriptionEnginePreferences({}, {
+      parakeet: { adapterId: LINUX_CUDA_ID, device: 'cuda' },
+    }),
+    cudaMigrationUiState: { busy: false },
+    parakeetEngineSettingsBusy: false,
+    ensureParakeetSetupProgressListener() {},
+    setupParakeetEngine: async (operation, options) => {
+      const { adapterId, device } = context.transcriptionEnginePreferences.parakeet;
+      setups.push([operation, adapterId, device, options.skipConfirm]);
+    },
+  });
+  context.persistTranscriptionEnginePreferences = (updates) => {
+    context.transcriptionEnginePreferences = transcriptionEngineHelpers
+      .updateTranscriptionEnginePreferences(context.transcriptionEnginePreferences, updates);
+  };
+  vm.runInContext([
+    'isParakeetActionBlocked', 'setOnboardingBadge', 'renderOnboardingTranscriptionStep', 'startOnboardingParakeetSetup',
+  ].map((name) => extractTopLevelFunctionSource(appSource, name)).join('\n'), context);
+
+  const parakeetStatus = realLinuxStatus(LINUX_CUDA_ID, { status: 'repair-required', installed: true });
+  context.renderOnboardingTranscriptionStep({ ...LINUX_GPU, parakeetStatus });
+  assert.equal(getElementById('onboarding-parakeet-setup-btn').textContent, 'Repair Parakeet');
+  await context.startOnboardingParakeetSetup();
+  assert.deepEqual(setups, [['repair', LINUX_CUDA_ID, 'cuda', true]]);
+
+  // While an upgrade runs the button is disabled and a late click starts nothing.
+  context.cudaMigrationUiState.busy = true;
+  context.renderOnboardingTranscriptionStep({ ...LINUX_GPU, parakeetStatus });
+  assert.equal(getElementById('onboarding-parakeet-setup-btn').disabled, true);
+  await context.startOnboardingParakeetSetup();
+  assert.equal(setups.length, 1);
+});
+
+test('a wizard Summaries setup that main resolves as failed or cancelled is not shown as done', async () => {
+  const appSource = readAppSource();
+  const aiHelpers = require('../../src/renderer/ai-addon-ui-helpers');
+  // setup-summary-model resolves with the whole add-on status, whether or not the setup worked.
+  const run = async (setupOutcome, modelStatus) => {
+    const pinned = [];
+    const cleared = [];
+    const progress = {};
+    const context = vm.createContext({
+      ...aiHelpers,
+      onboardingSelectedSummaryModelId: 'qwen35-9b-q4',
+      DEFAULT_SUMMARY_PROFILE: 'standard',
+      loadSettings: () => ({}),
+      aiAddonDownloadState: { summary: progress },
+      setAiAddonProgressState: (_feature, patch) => Object.assign(progress, patch),
+      hideAiAddonProgressSoon() {},
+      clearDownloadsIndicatorEntry: (id) => cleared.push(id),
+      ensureDownloadsIndicatorError: (id, message, modelId) => pinned.push([id, message, modelId]),
+      window: {
+        electronAPI: {
+          setupSummaryModel: async () => ({
+            features: { diarization: { status: 'notConfigured' }, summary: { status: modelStatus, modelId: 'qwen35-9b-q4' } },
+            summaryLibrary: {
+              models: [{
+                modelId: 'qwen35-9b-q4', installed: modelStatus === 'ready', setupComplete: modelStatus === 'ready', status: modelStatus,
+              }],
+            },
+            setupOutcome,
+          }),
+        },
+      },
+    });
+    vm.runInContext(['requireAiAddonSetupSuccess', 'startOnboardingSummarySetup']
+      .map((name) => extractTopLevelFunctionSource(appSource, name)).join('\n'), context);
+    await context.startOnboardingSummarySetup();
+    return { pinned, cleared, progress };
+  };
+
+  const message = 'The model download did not match its checksum.';
+  const failed = await run({ state: 'error', modelId: 'qwen35-9b-q4', message }, 'notConfigured');
+  assert.deepEqual(failed.pinned, [['summary', message, 'qwen35-9b-q4']]);
+  assert.equal(failed.progress.error, true);
+  assert.equal(failed.progress.message, message);
+
+  const cancelled = await run({ state: 'cancelled', modelId: 'qwen35-9b-q4', message: 'Setup was canceled.' }, 'notConfigured');
+  assert.deepEqual(cancelled.pinned, []);
+  assert.deepEqual(cancelled.cleared, ['summary']);
+  assert.equal(cancelled.progress.error, false);
+
+  const ready = await run({ state: 'ready', modelId: 'qwen35-9b-q4', message: '' }, 'ready');
+  assert.deepEqual(ready.pinned, []);
+  assert.equal(ready.progress.terminal, true);
+  assert.equal(ready.progress.error, false);
+});

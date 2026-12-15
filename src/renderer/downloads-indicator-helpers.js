@@ -150,8 +150,12 @@
   function resolveParakeetLabel(operation) {
     const op = String(operation || '').toLowerCase();
     if (op === 'repair') return 'Parakeet v3 (Repair)';
-    if (op === 'validate') return 'Parakeet v3 (Check)';
     return 'Parakeet v3';
+  }
+
+  // "Check setup" tests what is already installed. It downloads nothing, so it is never listed here.
+  function isCheckOnly(operation) {
+    return String(operation || '').trim().toLowerCase() === 'validate';
   }
 
   function isCancelledPhase(phase) {
@@ -247,11 +251,14 @@
     const label = resolveAiAddonLabel(feature, modelId, options.resolveModelLabel);
     const settingsTarget = feature === 'diarization' ? 'diarization' : 'summary';
 
+    const checkOnly = isCheckOnly(progress.operation);
+
     if (isCancelledPhase(phase)) {
-      return releaseSlot(currentState, feature, modelId);
+      return checkOnly ? currentState : releaseSlot(currentState, feature, modelId);
     }
 
     if (phase === 'error' || status === 'error') {
+      if (checkOnly) return currentState;
       return cloneStateWithEntry(beginDownloadAttempt(currentState, feature, { modelId }), feature, {
         id: feature,
         source: feature,
@@ -281,11 +288,13 @@
         : clearResolvedFailures(releasedState, feature, { modelId });
     }
 
-    if (!AI_ADDON_ACTIVE_PHASES.has(phase)) {
+    if (checkOnly || !AI_ADDON_ACTIVE_PHASES.has(phase)) {
       return currentState;
     }
 
     const keepCancelling = Boolean(live && live.status === 'cancelling');
+    // Past the point of no return, a run stays uncancellable until it ends.
+    const canCancel = !keepCancelling && progress.cancellable !== false && !(live && live.cancellable === false);
     const downloadedBytes = normalizeNonNegativeInt(progress.downloadedBytes);
     const totalBytes = normalizePositiveInt(progress.totalBytes);
     const speedBytesPerSec = normalizePositiveInt(progress.speedBytesPerSec);
@@ -302,7 +311,7 @@
       label,
       modelId,
       operationId: null,
-      operation: live ? live.operation : 'setup',
+      operation: progress.operation || (live ? live.operation : 'setup'),
       status: keepCancelling ? 'cancelling' : 'active',
       phase,
       percent,
@@ -313,7 +322,7 @@
       message: keepCancelling
         ? (live.message || 'Cancelling…')
         : (String(progress.message || '').trim() || AI_ADDON_PHASE_MESSAGES[phase] || 'Working…'),
-      cancellable: !keepCancelling,
+      cancellable: canCancel,
       settingsTarget,
       startedAt: live ? live.startedAt : now,
       updatedAt: now,
@@ -340,11 +349,14 @@
       : (live ? live.operation : 'install');
     const label = resolveParakeetLabel(operation);
 
+    const checkOnly = isCheckOnly(event.operation);
+
     if (isCancelledPhase(phase) || event.code === 'AI_ADDON_SETUP_CANCELLED' || event.code === 'PARAKEET_SETUP_CANCELLED') {
-      return cloneStateWithEntry(currentState, 'parakeet', null);
+      return checkOnly ? currentState : cloneStateWithEntry(currentState, 'parakeet', null);
     }
 
     if (phase === 'error' || phase === 'failed' || status === 'error') {
+      if (checkOnly) return currentState;
       return cloneStateWithEntry(currentState, 'parakeet', {
         id: 'parakeet',
         source: 'parakeet',
@@ -371,7 +383,7 @@
       return clearResolvedFailures(cloneStateWithEntry(currentState, 'parakeet', null), 'parakeet');
     }
 
-    if (!PARAKEET_ACTIVE_PHASES.has(phase)) {
+    if (checkOnly || !PARAKEET_ACTIVE_PHASES.has(phase)) {
       return currentState;
     }
 
@@ -382,6 +394,8 @@
 
     const sameOperation = !operationId || !live || !live.operationId || live.operationId === operationId;
     const keepCancelling = Boolean(live && live.status === 'cancelling' && sameOperation);
+    const canCancel = !keepCancelling && event.cancellable !== false
+      && !(live && sameOperation && live.cancellable === false);
     const downloadedBytes = normalizeNonNegativeInt(event.downloadedBytes);
     const totalBytes = normalizePositiveInt(event.totalBytes);
     const speedBytesPerSec = normalizePositiveInt(event.speedBytesPerSec);
@@ -413,7 +427,7 @@
       message: keepCancelling
         ? (live.message || 'Cancelling…')
         : (String(event.message || '').trim() || PARAKEET_PHASE_MESSAGES[phase] || 'Working…'),
-      cancellable: !keepCancelling,
+      cancellable: canCancel,
       settingsTarget: 'transcription',
       startedAt: live && sameOperation ? live.startedAt : now,
       updatedAt: now,
@@ -529,6 +543,7 @@
       startedAt: live ? live.startedAt : (Number.isFinite(entry.startedAt) ? entry.startedAt : now),
       updatedAt: now,
       ...(isError && entry.resolvedBy ? { resolvedBy: entry.resolvedBy } : {}),
+      ...(!isError && entry.covers ? { covers: entry.covers } : {}),
     });
   }
 
@@ -576,8 +591,9 @@
           speedBytesPerSec: item.speedBytesPerSec,
           etaSeconds: item.etaSeconds,
           message: item.message,
+          cancellable: item.cancellable,
         }, { ...options, now: Number.isFinite(item.startedAt) ? item.startedAt : now });
-        if (item.status === 'cancelling' || item.cancellable === false) {
+        if (item.status === 'cancelling') {
           nextState = markDownloadCancelling(nextState, 'parakeet', {
             now,
             message: item.message || 'Cancelling…',
@@ -587,6 +603,7 @@
         const phase = String(item.phase || 'downloading').trim();
         nextState = applyAiAddonProgress(nextState, {
           feature: source,
+          operation: item.operation,
           modelId: item.modelId,
           phase: AI_ADDON_ACTIVE_PHASES.has(phase) ? phase : 'downloading',
           percent: item.percent,
@@ -595,8 +612,9 @@
           speedBytesPerSec: item.speedBytesPerSec,
           etaSeconds: item.etaSeconds,
           message: item.message,
+          cancellable: item.cancellable,
         }, { ...options, now: Number.isFinite(item.startedAt) ? item.startedAt : now });
-        if (item.status === 'cancelling' || item.cancellable === false) {
+        if (item.status === 'cancelling') {
           nextState = markDownloadCancelling(nextState, source, {
             now,
             message: item.message || 'Cancelling…',
@@ -677,7 +695,26 @@
 
   function buildDownloadsIndicatorView(state, options = {}) {
     const currentState = state && state.entries ? state : createDownloadsIndicatorState();
-    const rawEntries = Object.values(currentState.entries);
+    // A multi-step upgrade is one download to the user: the sub-step it is running is not listed on its
+    // own, its transfer details appear on the upgrade instead.
+    const allEntries = Object.values(currentState.entries);
+    const coveredBy = new Map();
+    for (const parent of allEntries) {
+      if (!parent.covers) continue;
+      for (const entry of allEntries) {
+        if (entry !== parent && entry.source === parent.covers.source
+            && isSameTarget(entry.source, entry.modelId, parent.covers.modelId)) {
+          coveredBy.set(entry, parent);
+        }
+      }
+    }
+    const rawEntries = allEntries.filter((entry) => !coveredBy.has(entry));
+    const getDetailText = (entry) => {
+      const text = formatEntryDetailText(entry, options);
+      if (entry.status !== 'active') return text;
+      const subStep = [...coveredBy].find(([child, parent]) => parent === entry && child.status === 'active' && child.downloadedBytes !== null);
+      return subStep ? `${text} · ${formatEntryDetailText(subStep[0], options)}` : text;
+    };
 
     const activeEntries = rawEntries
       .filter((entry) => entry.status === 'active' || entry.status === 'cancelling')
@@ -736,7 +773,7 @@
         percent: entry.percent,
         percentLabel: entry.percent !== null ? `${entry.percent}%` : '',
         indeterminate: itemIndeterminate,
-        detailText: formatEntryDetailText(entry, options),
+        detailText: getDetailText(entry),
         canCancel: entry.status === 'active' && Boolean(entry.cancellable),
         isCancelling,
         isError,

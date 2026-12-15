@@ -11,6 +11,10 @@
 
 const os = require('os');
 const { coerceIntegerDeviceId } = require('../main-process/device-id-helpers');
+const {
+  AUDIO_ONLY_TRANSCRIPTION_ERROR,
+  buildTranscriptionPlaceholderMarkdown,
+} = require('../main-process/transcription-placeholder');
 const { resolveTranscriptionRequest } = require('./transcription-engine-resolver');
 
 const CAPTURE_MODES = new Set([
@@ -207,6 +211,8 @@ function createRecorderService(deps) {
   let pendingMuteAcks = { mic: 0, desktop: 0 };
   let activeDesktopDegraded = false;
   let activeCaptureTranscriptionRequest = null;
+  // The user chose to keep this capture without transcribing it. Lives exactly as long as the request.
+  let activeCaptureAudioOnly = false;
   // Last structured result seen by the live stdout listener (not only stop buffer).
   let lastLiveRecorderResult = null;
   // Suppress unexpected_exit UI after a stop-timeout force-kill (renderer already failed).
@@ -973,6 +979,7 @@ function createRecorderService(deps) {
     resetStopWorkflowState();
 
     activeCaptureTranscriptionRequest = null;
+    activeCaptureAudioOnly = false;
     activeMutedSources = { mic: false, desktop: false };
     pendingMuteAcks = { mic: 0, desktop: 0 };
     activeDesktopDegraded = false;
@@ -1053,28 +1060,35 @@ function createRecorderService(deps) {
     return request;
   }
 
-  function attachCapturedTranscriptionSelection(parsed, selection) {
+  // Paths of finished audio-only captures. Kept after use: finalizing one again must not transcribe it.
+  const capturedAudioOnlyPaths = new Set();
+
+  function isCapturedAudioOnly(audioPath) {
+    return Boolean(audioPath) && capturedAudioOnlyPaths.has(path.resolve(String(audioPath)));
+  }
+
+  // What main froze at start goes on every saved result: the request, and the audio-only choice.
+  function attachCapturedTranscriptionSelection(parsed, selection, audioOnly = false) {
     if (
       !parsed
       || parsed.cancelled
       || !parsed.audioPath
-      || parsed.transcriptionSelection
-      || !selection
       || (parsed.success !== true && parsed.success !== false)
     ) {
       return parsed;
     }
-    return {
-      ...parsed,
-      transcriptionSelection: selection,
+    const attached = {
+      ...(selection && !parsed.transcriptionSelection ? { transcriptionSelection: selection } : {}),
+      ...(audioOnly ? { audioOnly: true } : {}),
     };
+    return Object.keys(attached).length > 0 ? { ...parsed, ...attached } : parsed;
   }
 
-  function parseRecordingStopResultFromStdout(stdoutData, selection = null) {
+  function parseRecordingStopResultFromStdout(stdoutData, selection = null, audioOnly = false) {
     return attachCapturedTranscriptionSelection(parseRecordingStopResult(stdoutData, {
       existsSync: fs.existsSync,
       getRecordingsDir,
-    }), selection);
+    }), selection, audioOnly);
   }
 
   function stopRecordingProcess() {
@@ -1098,8 +1112,10 @@ function createRecorderService(deps) {
 
     const currentProcess = pythonProcess;
     let selectionSnapshot = activeCaptureTranscriptionRequest;
+    const audioOnlySnapshot = activeCaptureAudioOnly;
 
-    recordingStopPromise = new Promise((resolve, reject) => {
+    let sendFailed = false;
+    const stopPromise = new Promise((resolve, reject) => {
       let stdoutData = '';
       let stderrData = '';
       let settled = false;
@@ -1144,7 +1160,7 @@ function createRecorderService(deps) {
         // Prefer a structured stdout result when present, including non-zero
         // exits where Windows may still emit audioPath from finally.
         try {
-          const parsed = parseRecordingStopResultFromStdout(stdoutData, selectionSnapshot);
+          const parsed = parseRecordingStopResultFromStdout(stdoutData, selectionSnapshot, audioOnlySnapshot);
           if (parsed) {
             resolve(parsed);
             return;
@@ -1180,12 +1196,16 @@ function createRecorderService(deps) {
       } catch (error) {
         settled = true;
         cleanupListeners();
+        sendFailed = true;
         resetStopWorkflowState();
         reject(new Error(`Could not send stop command to recorder: ${error.message}`));
       }
     });
 
-    return recordingStopPromise;
+    // A stop that never reached the recorder is over: keeping its rejected promise would make every
+    // retry fail the same way and hide the recorder's own exit.
+    recordingStopPromise = sendFailed ? null : stopPromise;
+    return stopPromise;
   }
 
   function cancelRecordingProcess(expectedSessionId = null) {
@@ -1687,8 +1707,13 @@ function createRecorderService(deps) {
       `${path.basename(audioFile, path.extname(audioFile))}.md`
     );
 
+    const audioOnly = recordingInfo.audioOnly === true;
     if (!fs.existsSync(transcriptPath)) {
-      const transcriptContent = [
+      const transcriptContent = audioOnly ? buildTranscriptionPlaceholderMarkdown({
+        audioPath,
+        duration: recordingInfo.duration || 0,
+        audioOnly: true,
+      }) : [
         `# ${heading}`,
         '',
         `**Date:** ${new Date().toISOString()}`,
@@ -1711,8 +1736,14 @@ function createRecorderService(deps) {
         ? (selection.modelId || 'parakeet-tdt-0.6b-v2')
         : (selection?.modelSize || 'not-transcribed'),
       title,
-      ...(selection ? { transcriptionStatus: 'pending', transcriptionRequest: selection } : {}),
+      ...(audioOnly
+        ? { transcriptionStatus: 'failed', transcriptionError: AUDIO_ONLY_TRANSCRIPTION_ERROR }
+        : (selection ? { transcriptionStatus: 'pending', transcriptionRequest: selection } : {})),
     });
+    // The user asked for no transcript, so there is no request to save and nothing to queue.
+    if (audioOnly) {
+      return;
+    }
     const requestSaved = Boolean(
       selection
       && savedMeeting?.transcriptionRequest?.attemptId
@@ -1975,6 +2006,15 @@ function createRecorderService(deps) {
         };
       }
 
+      const audioOnly = options?.audioOnly ?? false;
+      if (typeof audioOnly !== 'boolean') {
+        return {
+          success: false,
+          code: 'INVALID_AUDIO_ONLY',
+          message: 'Choose whether to transcribe this recording.',
+        };
+      }
+
       let resolvedTranscriptionRequest = null;
       if (options?.transcriptionSelection) {
         let targetOptions = null;
@@ -2214,7 +2254,11 @@ function createRecorderService(deps) {
         if (resolvedTranscriptionRequest) {
           recorderArgs.push('--transcription-selection', JSON.stringify(resolvedTranscriptionRequest));
         }
+        if (audioOnly) {
+          recorderArgs.push('--audio-only');
+        }
         activeCaptureTranscriptionRequest = resolvedTranscriptionRequest;
+        activeCaptureAudioOnly = audioOnly;
         const recorderFfmpeg = pythonConfig?.ffmpegPath || 'ffmpeg';
         proc = spawnTrackedPython(recorderArgs, {
           cwd: pythonConfig.backendPath,
@@ -2518,6 +2562,7 @@ function createRecorderService(deps) {
                   lastLiveRecorderResult = attachCapturedTranscriptionSelection(
                     normalizedLive,
                     activeCaptureTranscriptionRequest,
+                    activeCaptureAudioOnly,
                   );
                 }
                 break;
@@ -2762,6 +2807,9 @@ function createRecorderService(deps) {
       // Quit-cancel recovery may already have persisted this path; tell the
       // renderer to skip the normal transcribe-and-save flow for the same file.
       const delivered = consumeQuitPersistedFlag(result);
+      if (delivered?.audioOnly === true && delivered.audioPath) {
+        capturedAudioOnlyPaths.add(path.resolve(String(delivered.audioPath)));
+      }
       if (
         delivered
         && delivered.audioPath
@@ -2950,6 +2998,7 @@ function createRecorderService(deps) {
     deferRecordingRecovery,
     notifyScanImportSucceeded,
     consumeCapturedTranscriptionRequest,
+    isCapturedAudioOnly,
     registerIpc,
   };
 }

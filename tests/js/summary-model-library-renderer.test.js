@@ -4,9 +4,33 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const { formatAiAddonProgressText } = require('../../src/renderer/formatters');
+const {
+  getIpcErrorMessage,
+  isSetupCancelError,
+  resolveAiAddonSetupOutcome,
+} = require('../../src/renderer/ai-addon-ui-helpers');
 
 const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
 const helpers = source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('function renderSummaryModelLibrary('));
+const requireSetupSuccessSource = source.slice(
+  source.indexOf('function requireAiAddonSetupSuccess('),
+  source.indexOf('async function withAiAddonSetupAction('),
+);
+const setupOutcomeGlobals = { getIpcErrorMessage, isSetupCancelError, resolveAiAddonSetupOutcome };
+
+// Same shape as main's setup-summary-model result: the add-on status, with the outcome of this run on it.
+function makeSummaryStatus({ modelId, status = 'ready', error = null, setupOutcome = { state: 'ready', modelId, message: '' } }) {
+  const ready = status === 'ready';
+  return {
+    features: { summary: { modelId, status, setupComplete: ready, error } },
+    summaryLibrary: {
+      defaultModelId: ready ? modelId : null,
+      models: [{ modelId, installed: ready, setupComplete: ready, status, error, runtimeOutdated: false }],
+    },
+    setupOutcome,
+  };
+}
+
 const context = vm.createContext({ aiAddonStatusSnapshot: null });
 vm.runInContext(helpers, context);
 
@@ -264,6 +288,7 @@ test('in-place progress updates preserve Cancel button node, hide legacy summary
     formatBytes: (n) => `${n} B`,
     DEFAULT_SUMMARY_PROFILE: 'balanced',
     isAiAddonSetupLockingControls: ({ progressActive }) => Boolean(progressActive),
+    ...setupOutcomeGlobals,
     setStatusBadge: (el, status) => { if (el) el.textContent = status; },
     buildAiAddonControlState: () => ({ canConfigure: false }),
     loadSettings: () => ({ summaryProfile: 'balanced' }),
@@ -883,6 +908,7 @@ test('library progress text avoids duplicate percentages, preserves 95% extracti
     isAiAddonProgressPhase: (p) => p.phase === 'downloading' || p.phase === 'extracting-runtime' || p.phase === 'validating',
     DEFAULT_SUMMARY_PROFILE: 'balanced',
     isAiAddonSetupLockingControls: ({ progressActive }) => Boolean(progressActive),
+    ...setupOutcomeGlobals,
     setStatusBadge: () => {},
     buildAiAddonControlState: () => ({ canConfigure: false }),
     loadSettings: () => ({ summaryProfile: 'balanced' }),
@@ -1051,6 +1077,7 @@ function createLibraryLifecycleHarness(overrides = {}) {
     isAiAddonProgressPhase: (p) => p.phase === 'downloading' || p.phase === 'extracting-runtime' || p.phase === 'validating',
     DEFAULT_SUMMARY_PROFILE: 'balanced',
     isAiAddonSetupLockingControls: ({ progressActive }) => Boolean(progressActive),
+    ...setupOutcomeGlobals,
     setStatusBadge: () => {},
     buildAiAddonControlState: () => ({ canConfigure: false }),
     loadSettings: () => ({ summaryProfile: 'balanced' }),
@@ -1073,7 +1100,7 @@ function createLibraryLifecycleHarness(overrides = {}) {
     window: {
       confirm: () => true,
       electronAPI: {
-        setupSummaryModel: async () => {},
+        setupSummaryModel: async ({ modelId }) => makeSummaryStatus({ modelId }),
         validateSummaryModel: async () => {},
         cancelSummaryModelSetup: async () => {},
         ...overrides.electronAPI,
@@ -1084,7 +1111,9 @@ function createLibraryLifecycleHarness(overrides = {}) {
   vm.runInContext(
     source.slice(source.indexOf('function renderAiAddonProgress('), source.indexOf('function renderFootprintRows('))
     + '\n'
-    + source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('async function refreshAiAddonSettings(')),
+    + source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('async function refreshAiAddonSettings('))
+    + '\n'
+    + requireSetupSuccessSource,
     ctx,
   );
   ctx.updateHomeAiAddonCTA = () => {};
@@ -1331,6 +1360,7 @@ function createRepairRendererHarness({ distributionMode = { distributionMode: 'd
       getElementById: (id) => (id === 'summary-model-library' ? container : null),
     },
     cachedDistributionMode: distributionMode,
+    ...setupOutcomeGlobals,
     aiAddonDownloadState: { summary: { active: activeDownload } },
     chatState: { modelState: {} },
     formatBytes: (n) => `${n} B`,
@@ -1342,12 +1372,17 @@ function createRepairRendererHarness({ distributionMode = { distributionMode: 'd
     window: {
       confirm: (msg) => { confirms.push(msg); return true; },
       electronAPI: {
-        setupSummaryModel: async (payload) => { setupCalls.push({ ...payload }); },
+        setupSummaryModel: async (payload) => {
+          setupCalls.push({ ...payload });
+          return makeSummaryStatus({ modelId: payload.modelId });
+        },
       },
     },
   });
   vm.runInContext(
-    source.slice(source.indexOf('function usableSummaryModels('), source.indexOf('function chooseSummaryReplacement(')),
+    source.slice(source.indexOf('function usableSummaryModels('), source.indexOf('function chooseSummaryReplacement('))
+    + '\n'
+    + requireSetupSuccessSource,
     ctx,
   );
   return { ctx, elements, confirms, setupCalls };

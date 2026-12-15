@@ -147,6 +147,28 @@ def build_pending_transcript_placeholder(audio_file_name: str) -> str:
     ])
 
 
+AUDIO_ONLY_TRANSCRIPTION_ERROR = "AUDIO_ONLY_NOT_TRANSCRIBED"
+
+
+def build_audio_only_transcript_placeholder(audio_file_name: str) -> str:
+    """Placeholder for a recording kept without a transcript on purpose.
+
+    Search and History recognise the heading and the first sentence as "not a transcript".
+    Keep in step with src/main-process/transcription-placeholder.js.
+    """
+    return "\n".join([
+        "# Recording Awaiting Transcription",
+        "",
+        f"**File:** {audio_file_name}",
+        f"**Date:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        "**Status:** Saved without a transcript",
+        "",
+        "The recording was saved successfully, but a transcript is not available yet.",
+        "You can transcribe it from AvaNevis History.",
+        "",
+    ])
+
+
 def strip_inline_transcript(meeting: Dict) -> Dict:
     stripped = dict(meeting)
     stripped.pop("transcript", None)

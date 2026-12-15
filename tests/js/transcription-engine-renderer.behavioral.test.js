@@ -185,6 +185,7 @@ test('renderTranscriptionEngineSettings shows engine status, adapter and storage
       formatBytes: (bytes) => `${bytes} B`,
       ACTIVE_PARAKEET_UI_STATES: new Set(['downloading', 'verifying', 'waiting-for-validation', 'validating']),
       buildParakeetSettingsView: engineHelpers.buildParakeetSettingsView,
+      isParakeetActionBlocked: () => false,
     };
     vm.createContext(context);
     vm.runInContext(source, context);
@@ -252,6 +253,7 @@ test('Store-mode Parakeet download-size copy and removal confirmation omit runti
     parakeetSetupProgress: null,
     parakeetEngineOperationError: '',
     parakeetEngineSettingsBusy: false,
+    cudaMigrationUiState: { busy: false },
     parakeetSetupCancelRequested: false,
     cachedDistributionMode: { distributionMode: 'store', isStoreBuild: true },
     formatBytes: (bytes) => `${bytes} B`,
@@ -262,6 +264,7 @@ test('Store-mode Parakeet download-size copy and removal confirmation omit runti
   vm.createContext(storeCtx);
   vm.runInContext([
     extractBalancedSource(appSource, 'function renderTranscriptionEngineSettings() {'),
+    extractBalancedSource(appSource, 'function isParakeetActionBlocked() {'),
     extractBalancedSource(appSource, 'async function removeParakeetEngine() {'),
   ].join('\n'), storeCtx);
 
@@ -284,6 +287,7 @@ test('Store-mode Parakeet download-size copy and removal confirmation omit runti
     parakeetSetupProgress: null,
     parakeetEngineOperationError: '',
     parakeetEngineSettingsBusy: false,
+    cudaMigrationUiState: { busy: false },
     parakeetSetupCancelRequested: false,
     cachedDistributionMode: { distributionMode: 'direct', isStoreBuild: false },
     formatBytes: (bytes) => `${bytes} B`,
@@ -294,6 +298,7 @@ test('Store-mode Parakeet download-size copy and removal confirmation omit runti
   vm.createContext(directCtx);
   vm.runInContext([
     extractBalancedSource(appSource, 'function renderTranscriptionEngineSettings() {'),
+    extractBalancedSource(appSource, 'function isParakeetActionBlocked() {'),
     extractBalancedSource(appSource, 'async function removeParakeetEngine() {'),
   ].join('\n'), directCtx);
 
@@ -399,6 +404,7 @@ test('renderTranscriptionEngineSettings visually hides Ready status text while p
     parakeetSetupCancelRequested: false,
     ACTIVE_PARAKEET_UI_STATES: new Set(['downloading', 'verifying', 'waiting-for-validation', 'validating']),
     buildParakeetSettingsView: engineHelpers.buildParakeetSettingsView,
+    isParakeetActionBlocked: () => false,
     formatBytes: (n) => `${Math.round(n / (1024 * 1024))} MB`,
     getRendererPlatform: () => 'darwin',
     homePromptContext: { arch: 'arm64' },
@@ -507,6 +513,7 @@ test('Parakeet adapter selector uses concise labels, preserves adapter IDs, and 
     parakeetSetupCancelRequested: false,
     ACTIVE_PARAKEET_UI_STATES: new Set(['downloading', 'verifying', 'waiting-for-validation', 'validating']),
     buildParakeetSettingsView: engineHelpers.buildParakeetSettingsView,
+    isParakeetActionBlocked: () => false,
     formatBytes,
     transcriptionEnginePreferences: {
       schemaVersion: 1,

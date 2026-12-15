@@ -954,6 +954,57 @@ test('Parakeet repair admission holds promotion until an active transcription re
   assert.equal(result.status, 'ready');
 });
 
+test('a second Parakeet setup or check is refused as busy and leaves the running setup alone', async () => {
+  const events = [];
+  const setupCalls = [];
+  let releaseSetup;
+  let validationCalls = 0;
+  const harness = createServiceHarness({
+    createAbortableComputeAction: ({ action }) => action(),
+    sendToRenderer: (channel, payload) => events.push({ channel, payload }),
+    setupParakeetImplementation: async (options) => {
+      setupCalls.push(options);
+      options.emitProgress({ phase: 'downloading', downloadedBytes: 1, totalBytes: 2 });
+      await new Promise((resolve) => { releaseSetup = resolve; });
+      return { ok: true, engine: 'parakeet', status: 'ready' };
+    },
+    validateParakeetImplementation: async () => {
+      validationCalls += 1;
+      return { ok: true, engine: 'parakeet', status: 'ready' };
+    },
+  });
+  const handlers = registerHandlers(harness);
+  const first = handlers['setup-transcription-engine']({}, { engine: 'parakeet', operation: 'repair', adapterId: 'cuda' });
+  await new Promise(setImmediate);
+  assert.equal(setupCalls.length, 1);
+  const runningSnapshot = harness.service.getActiveDownloadsSnapshot();
+  const eventsWhileRunning = events.length;
+
+  for (const [channel, options] of [
+    ['setup-transcription-engine', { engine: 'parakeet', operation: 'install', adapterId: 'cpu' }],
+    ['validate-transcription-engine', { engine: 'parakeet' }],
+  ]) {
+    const refused = await handlers[channel]({}, options);
+    assert.equal(refused.ok, false, channel);
+    assert.equal(refused.code, 'PARAKEET_SETUP_BUSY', channel);
+    assert.match(refused.message, /already being set up/);
+  }
+
+  // Nothing about the running setup changed: no second run, no event on its channel, not aborted.
+  assert.equal(setupCalls.length, 1);
+  assert.equal(validationCalls, 0);
+  assert.equal(events.length, eventsWhileRunning);
+  assert.deepEqual(harness.service.getActiveDownloadsSnapshot(), runningSnapshot);
+  assert.equal(setupCalls[0].cancelSignal.aborted, false);
+
+  releaseSetup();
+  assert.equal((await first).status, 'ready');
+
+  // Once it has settled, both work again.
+  assert.equal((await handlers['validate-transcription-engine']({}, { engine: 'parakeet' })).status, 'ready');
+  assert.equal(validationCalls, 1);
+});
+
 const H1_PARAKEET_LANGUAGE_REJECTIONS = [
   { language: 'fa', modelSize: 'small' },
   { language: ' JA ', modelSize: 'medium' },
@@ -2902,7 +2953,7 @@ test('finalizeRecordingTranscription with skipTranscription: true persists audio
   assert.equal(result.meeting.language, 'en');
 
   assert.equal(placeholderCalls.length, 1);
-  assert.equal(placeholderCalls[0].status, 'failed');
+  assert.equal(placeholderCalls[0].audioOnly, true);
   assert.equal(writtenFiles.has('/tmp/avanevis-test/recordings/meeting_audio_only_1.md'), true);
 
   // Must NOT admit any transcription job to the compute queue or Activity queue.
@@ -2912,5 +2963,26 @@ test('finalizeRecordingTranscription with skipTranscription: true persists audio
   // Startup resumePendingTranscriptions must NEVER auto-queue audio-only recordings.
   const resumeResult = await harness.service.resumePendingTranscriptions({ reason: 'startup' });
   assert.equal(resumeResult.enqueuedCount, 0);
+  assert.equal(harness.computeQueue.pendingCount, 0);
+});
+
+test('finalize keeps a capture audio only when main recorded that choice, even if the renderer forgot it', async () => {
+  const saved = [];
+  const audioPath = '/tmp/avanevis-test/recordings/meeting_audio_only_2.opus';
+  const harness = createServiceHarness({
+    isCapturedAudioOnly: (candidate) => candidate === audioPath,
+    addMeetingToHistory: async (payload) => {
+      saved.push(payload);
+      return { id: 'm2', ...payload };
+    },
+  });
+  const result = await harness.service.finalizeRecordingTranscription({
+    audioPath, duration: 2, language: 'en', transcriptionSelection: { engine: 'parakeet', language: 'en' },
+  });
+  assert.equal(result.audioOnly, true);
+  assert.equal(result.enqueued, false);
+  assert.equal(saved[0].transcriptionStatus, 'failed');
+  assert.equal(saved[0].transcriptionError, 'AUDIO_ONLY_NOT_TRANSCRIBED');
+  assert.equal('transcriptionRequest' in saved[0], false);
   assert.equal(harness.computeQueue.pendingCount, 0);
 });

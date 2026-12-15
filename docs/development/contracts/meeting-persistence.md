@@ -30,6 +30,11 @@ and markers. Abandoned staging cleanup must leave these root markers alone. A fa
 cleanup leaves its marker for a later reconciliation; it must not expose a partial
 import as a scanned meeting.
 
+Scan imports a recovered capture whose handoff says `audioOnly: true` as `failed` with
+`AUDIO_ONLY_NOT_TRANSCRIBED` and no `transcriptionRequest`, even when a transcript
+file with that stem already exists. It removes the handoff only after the metadata
+commit (see `recording.md`).
+
 ### Derived History Search Index & Chat Thread Persistence (`userData` only)
 
 - **Search cache (`userData/search/history-index.sqlite`):** Disposable SQLite FTS5 cache (`INDEX_SCHEMA_VERSION = "3"`, `INDEX_FINGERPRINT_VERSION = "fp-v3"`, `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, `unicode61 remove_diacritics 2`, storing `tag` and `speaker_names_hash` on `indexed_meetings`) rebuilt atomically via temp file + writable-handle `fsync` (`r+b` for Windows `FlushFileBuffers`) + `os.replace()` + POSIX parent-dir `fsync` whenever missing, stale in schema, or unreadable (`sqlite3.DatabaseError`), mapping `filelock.Timeout` to `HistoryIndexBusyError` (`SQLITE_BUSY`). `meetings.json`, `.md`, caption timing sidecars, and completed summary sidecars (with matching `sourceTranscriptHash` or legacy completed summaries lacking `sourceTranscriptHash`) remain the sole source of truth; hard deletes remove corresponding index rows immediately on sync so deleted recordings never surface in search or Q&A. Transient read failures or racy mtimes (`< 25 ms`) withhold per-meeting and global stat-fingerprint caching so subsequent syncs self-heal automatically, and `src/main/history-search-service.js` performs disk fingerprint scanning asynchronously off the Electron main thread with bounded stat concurrency.

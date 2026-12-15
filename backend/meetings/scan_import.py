@@ -31,6 +31,7 @@ class ScanCandidate:
     matched_captions: Optional[Dict] = None
     handoff_identity: object = None
     audio_identity: object = None
+    audio_only: Optional[Dict] = None
 
 
 def file_identity(path: Path):
@@ -42,23 +43,77 @@ def file_identity(path: Path):
     return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def recovery_handoff_duration(audio_file: Path) -> Optional[float]:
-    """Read the durable recovery duration only for its matching audio file."""
-    handoff = audio_file.with_name(f"{audio_file.stem}.recovery-request.json")
+HANDOFF_SUFFIX = ".recovery-request.json"
+
+
+def recovery_handoff_path(audio_file: Path) -> Path:
+    return audio_file.with_name(f"{audio_file.stem}{HANDOFF_SUFFIX}")
+
+
+def _read_matching_handoff(audio_file: Path) -> Optional[Dict]:
+    """Read the durable handoff only for its matching audio file."""
+    handoff = recovery_handoff_path(audio_file)
     if handoff.is_symlink():
         return None
     try:
         payload = json.loads(handoff.read_text(encoding="utf-8"))
-        duration = payload.get("duration")
-        if (not isinstance(payload.get("transcriptionSelection"), dict)
-                or not isinstance(payload.get("audioPath"), str)
-                or Path(payload["audioPath"]).resolve(strict=False) != audio_file.resolve(strict=False)
-                or isinstance(duration, bool) or not isinstance(duration, (int, float))
+        if (not isinstance(payload, dict) or not isinstance(payload.get("audioPath"), str)
+                or Path(payload["audioPath"]).resolve(strict=False) != audio_file.resolve(strict=False)):
+            return None
+        return payload
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def recovery_handoff_duration(audio_file: Path) -> Optional[float]:
+    """Read the durable recovery duration only for its matching audio file."""
+    payload = _read_matching_handoff(audio_file)
+    if payload is None:
+        return None
+    if not isinstance(payload.get("transcriptionSelection"), dict) and payload.get("audioOnly") is not True:
+        return None
+    duration = payload.get("duration")
+    try:
+        if (isinstance(duration, bool) or not isinstance(duration, (int, float))
                 or not math.isfinite(duration) or duration <= 0):
             return None
         return float(duration)
-    except (OSError, ValueError, TypeError, AttributeError, OverflowError):
+    except OverflowError:
         return None
+
+
+def audio_only_handoff(audio_file: Path) -> Optional[Dict]:
+    """The labels for a recording the user chose to keep without a transcript, else None."""
+    payload = _read_matching_handoff(audio_file)
+    if payload is None or payload.get("audioOnly") is not True:
+        return None
+    selection = payload.get("transcriptionSelection")
+    selection = selection if isinstance(selection, dict) else {}
+
+    def label(*keys: str, default: str) -> str:
+        return next((selection[key] for key in keys if isinstance(selection.get(key), str) and selection[key]), default)
+
+    return {"language": label("language", default="en"), "model": label("modelId", "modelSize", default="unknown")}
+
+
+def remove_audio_only_handoff(audio_file: Path) -> None:
+    """Drop the handoff once History holds the audio-only state. Other handoffs are acknowledged separately."""
+    if audio_only_handoff(audio_file) is None:
+        return
+    try:
+        recovery_handoff_path(audio_file).unlink(missing_ok=True)
+    except OSError as exc:
+        print(f"Warning: Could not remove {recovery_handoff_path(audio_file).name}: {exc}", file=sys.stderr)
+
+
+def cleanup_settled_audio_only_handoffs(recordings_dir: Path, known_audio_names: set) -> None:
+    """Remove audio-only handoffs whose recording is in History already or no longer exists."""
+    for handoff in recordings_dir.glob(f"*{HANDOFF_SUFFIX}"):
+        stem = handoff.name[:-len(HANDOFF_SUFFIX)]
+        for suffix in (".opus", ".wav"):
+            audio_file = recordings_dir / f"{stem}{suffix}"
+            if audio_file.name in known_audio_names or not audio_file.exists():
+                remove_audio_only_handoff(audio_file)
 
 
 _OGG_OPUS_RATE = 48000.0

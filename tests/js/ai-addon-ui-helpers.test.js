@@ -18,11 +18,14 @@ const {
   getDiarizationHardwareRequirement,
   getDiarizationRemoveConfirmMessage,
   getDiarizationSetupButtonLabel,
+  getIpcErrorMessage,
   getSummarySetupButtonLabel,
   isAiAddonProgressPhase,
   isAiAddonSetupLockingControls,
   isAiAddonTerminalStatus,
+  isSetupCancelError,
   isSpeakrsPackagedCliMissingMessage,
+  resolveAiAddonSetupOutcome,
   resolveDiarizationSetupSource,
   resolveSelectedDiarizationEngine,
 } = require('../../src/renderer/ai-addon-ui-helpers');
@@ -290,4 +293,38 @@ test('buildAiAddonGpuGuidance and getAiAddonPrerequisitePrompt expose exact miss
   for (const link of [...winSpeakrs.links, ...linuxSummary.links]) {
     assert.equal(isTrustedExternalUrl(link.url), true, `Untrusted URL: ${link.url}`);
   }
+});
+
+test('IPC failures read as plain messages and a lost cancel code is still a cancellation', () => {
+  const wrapped = new Error("Error invoking remote method 'setup-summary-model': Error: Summary model setup was canceled.");
+  assert.equal(getIpcErrorMessage(wrapped, 'x'), 'Summary model setup was canceled.');
+  assert.equal(isSetupCancelError(wrapped), true);
+  assert.equal(isSetupCancelError(Object.assign(new Error('x'), { code: 'AI_ADDON_SETUP_CANCELLED' })), true);
+  assert.equal(isSetupCancelError(new Error("Error invoking remote method 'setup-summary-model': Error: Disk full.")), false);
+  assert.equal(getIpcErrorMessage(null, 'Setup failed.'), 'Setup failed.');
+});
+
+test('resolveAiAddonSetupOutcome reads success from the status of the model that was set up', () => {
+  const library = (model) => ({
+    features: { summary: { modelId: 'other', status: 'ready', setupComplete: true } },
+    summaryLibrary: { models: [{ modelId: 'other', status: 'ready', setupComplete: true }, { modelId: 'a', ...model }] },
+  });
+  const check = (result, modelId = 'a') => resolveAiAddonSetupOutcome(result, { feature: 'summary', modelId });
+
+  assert.equal(check(library({ status: 'ready', setupComplete: true })).ok, true);
+  // Another model being ready says nothing about this one.
+  const failed = check({ ...library({ status: 'error', error: 'Checksum mismatch.' }) });
+  assert.deepEqual([failed.ok, failed.cancelled, failed.message], [false, false, 'Checksum mismatch.']);
+  assert.equal(check(library({ status: 'ready', setupComplete: true, runtimeOutdated: true })).ok, false);
+  assert.equal(check(library({ status: 'ready', setupComplete: true, legacyCudaMajor: 12 })).ok, false);
+  assert.equal(check({ features: library({}).features }).ok, false);
+  assert.equal(check(undefined).ok, false);
+  // A failed Repair keeps the old install ready, so what the run reported wins.
+  const repair = check({ ...library({ status: 'ready', setupComplete: true }), setupOutcome: { state: 'error', message: 'Runtime check failed.' } });
+  assert.deepEqual([repair.ok, repair.message], [false, 'Runtime check failed.']);
+  assert.equal(check({ ...library({}), setupOutcome: { state: 'cancelled', message: '' } }).cancelled, true);
+
+  const speaker = (status) => resolveAiAddonSetupOutcome({ features: { diarization: status } }, { feature: 'diarization' });
+  assert.equal(speaker({ status: 'ready', setupComplete: true }).ok, true);
+  assert.equal(speaker({ status: 'error', setupComplete: false, error: 'No GPU.' }).message, 'No GPU.');
 });

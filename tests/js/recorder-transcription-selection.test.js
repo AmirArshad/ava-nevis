@@ -85,13 +85,14 @@ function createRecorderHarness(overrides = {}) {
   return { deps, proc, spawned, historyAdds, staged, handlers, recordingsDir, service };
 }
 
-async function startRecording(harness, selection) {
+async function startRecording(harness, selection, extra = {}) {
   const startPromise = harness.handlers['start-recording']({ sender: {} }, {
     micId: 0,
     loopbackId: 1,
     captureMode: 'mic-and-desktop',
     isFirstRecording: false,
     transcriptionSelection: selection,
+    ...extra,
   });
   await new Promise((resolve) => setImmediate(resolve));
   harness.proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
@@ -519,4 +520,166 @@ test('finalize uses the captured request and ignores a renderer attempt id', asy
   assert.equal(saved.transcriptionRequest.engine, 'parakeet');
   assert.equal(saved.transcriptionRequest.adapterId, captured.adapterId);
   assert.equal(saved.transcriptionRequest.runtimeLockId, captured.runtimeLockId);
+});
+
+const FRENCH = { engine: 'parakeet', language: 'fr' };
+
+function writeRecording(harness, name) {
+  const audioPath = path.join(harness.recordingsDir, name);
+  fs.writeFileSync(audioPath, 'audio');
+  return audioPath;
+}
+
+function emitResult(harness, audioPath) {
+  harness.proc.stdout.emit('data', Buffer.from(`${JSON.stringify({ success: true, audioPath, duration: 2 })}\n`));
+}
+
+// Saved as "kept without a transcript": no request, nothing pending, so resume never queues it.
+function assertSavedAudioOnly(harness, audioPath) {
+  assert.equal(harness.historyAdds.length, 1);
+  const saved = harness.historyAdds[0];
+  assert.equal(saved.audioPath, audioPath);
+  assert.equal(saved.transcriptionStatus, 'failed');
+  assert.equal(saved.transcriptionError, 'AUDIO_ONLY_NOT_TRANSCRIBED');
+  assert.equal('transcriptionRequest' in saved, false);
+  assert.equal(saved.language, 'fr');
+  assert.equal(harness.staged.length, 0);
+  const placeholder = fs.readFileSync(saved.transcriptPath, 'utf8');
+  assert.match(placeholder, /Saved without a transcript/);
+  assert.doesNotMatch(placeholder, /failed|Retry/i);
+}
+
+test('start validates audioOnly strictly and passes it to the recorder', async () => {
+  for (const audioOnly of ['true', 1, 0, '', {}, []]) {
+    const harness = createRecorderHarness();
+    const refused = await harness.handlers['start-recording']({ sender: {} }, {
+      micId: 0, loopbackId: 1, captureMode: 'mic-and-desktop', transcriptionSelection: FRENCH, audioOnly,
+    });
+    assert.equal(refused.success, false, JSON.stringify(audioOnly));
+    assert.equal(refused.code, 'INVALID_AUDIO_ONLY');
+    assert.equal(harness.spawned.length, 0);
+    assert.equal(harness.service.getCaptureState().state, 'idle');
+  }
+  for (const [audioOnly, expected] of [[true, true], [false, false], [undefined, false], [null, false]]) {
+    const harness = createRecorderHarness();
+    assert.equal((await startRecording(harness, FRENCH, { audioOnly })).success, true);
+    assert.equal(harness.spawned[0].includes('--audio-only'), expected, String(audioOnly));
+    harness.service.clearRecordingRuntimeState('test finished');
+  }
+});
+
+test('quitting during an audio-only recording saves it without a transcription request', async () => {
+  const harness = createRecorderHarness();
+  await startRecording(harness, FRENCH, { audioOnly: true });
+  const audioPath = writeRecording(harness, 'recording_quit.wav');
+  const quitPromise = harness.service.handleQuitDuringRecording({ interceptQuit: true, state: 'recording' });
+  await new Promise((resolve) => setImmediate(resolve));
+  emitResult(harness, audioPath);
+  harness.proc.emit('close', 0);
+  await quitPromise;
+  assertSavedAudioOnly(harness, audioPath);
+  assert.equal(harness.deps.quitCalls, 1);
+});
+
+test('a cancelled quit that finishes an audio-only recording keeps it audio only', async () => {
+  const harness = createRecorderHarness({
+    getRecordingStopTimeoutMs: () => 5,
+    dialog: { showMessageBox: async () => ({ response: 0 }) },
+  });
+  await startRecording(harness, FRENCH, { audioOnly: true });
+  const audioPath = writeRecording(harness, 'recording_quit_cancelled.wav');
+  const quitPromise = harness.service.handleQuitDuringRecording({ interceptQuit: true, state: 'recording' });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(harness.historyAdds.length, 0);
+  emitResult(harness, audioPath);
+  harness.proc.emit('close', 0);
+  await quitPromise;
+  assertSavedAudioOnly(harness, audioPath);
+  assert.equal(harness.deps.quitCalls, 0);
+});
+
+test('an audio-only recording recovered after an unexpected recorder exit stays audio only', async () => {
+  const harness = createRecorderHarness();
+  await startRecording(harness, FRENCH, { audioOnly: true });
+  const audioPath = writeRecording(harness, 'recording_exit.wav');
+  emitResult(harness, audioPath);
+  harness.proc.emit('close', 1);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assertSavedAudioOnly(harness, audioPath);
+});
+
+test('a stop that fails and is retried still reports audio only, and the next recording does not', async () => {
+  const harness = createRecorderHarness();
+  let writes = 0;
+  harness.proc.stdin = {
+    write() {
+      writes += 1;
+      if (writes === 1) throw new Error('EPIPE');
+    },
+  };
+  await startRecording(harness, FRENCH, { audioOnly: true });
+  await assert.rejects(harness.handlers['stop-recording']({ sender: {} }), /Could not send stop command/);
+
+  const stopAndFinish = async (name) => {
+    const audioPath = writeRecording(harness, name);
+    const stopPromise = harness.handlers['stop-recording']({ sender: {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    emitResult(harness, audioPath);
+    harness.proc.emit('close', 0);
+    return { audioPath, stopped: await stopPromise };
+  };
+
+  const retried = await stopAndFinish('recording_retry.wav');
+  assert.equal(retried.stopped.audioOnly, true);
+  assert.equal(harness.service.isCapturedAudioOnly(retried.audioPath), true);
+
+  assert.equal((await startRecording(harness, FRENCH)).success, true);
+  const next = await stopAndFinish('recording_next.wav');
+  assert.equal('audioOnly' in next.stopped, false);
+  assert.equal(next.stopped.transcriptionSelection.language, 'fr');
+  assert.equal(harness.service.isCapturedAudioOnly(next.audioPath), false);
+});
+
+test('renderer stop keeps the audio-only choice until a stop returns, then uses main\'s answer', async () => {
+  const source = fs.readFileSync(APP_JS, 'utf8').replace(/\r\n/g, '\n');
+  const start = source.indexOf('async function stopRecording() {');
+  const stopSource = source.slice(start, source.indexOf('async function discardRecording() {', start));
+  const transcribed = [];
+  const stops = [];
+  const context = require('node:vm').createContext({
+    console: { error() {}, warn() {} },
+    activeRecordingAudioOnly: true,
+    activeRecordingTranscriptionSelection: FRENCH,
+    recordingStartTime: null,
+    currentAudioFile: null,
+    currentRecordingDurationSeconds: 0,
+    frozenPresenceElapsedText: '',
+    addLog() {},
+    setTranscriptMessage() {},
+    setRecordingState() {},
+    stopTimer() {},
+    audioVisualizer: { stop() {} },
+    loadMeetingHistory: async () => {},
+    transcribeAudio: async (options) => { transcribed.push(options.skipTranscription); },
+    window: { electronAPI: { stopRecording: () => stops.shift()() } },
+  });
+  require('node:vm').runInContext(stopSource, context);
+
+  stops.push(async () => { throw new Error('Could not send stop command to recorder'); });
+  await context.stopRecording();
+  assert.equal(context.activeRecordingAudioOnly, true);
+
+  stops.push(async () => ({ success: true, audioPath: '/r/a.opus', duration: 2 }));
+  await context.stopRecording();
+  assert.deepEqual(transcribed, [true]);
+  assert.equal(context.activeRecordingAudioOnly, false);
+
+  // After a reload the renderer has forgotten; main's result still says so. The next one is normal.
+  stops.push(async () => ({ success: true, audioPath: '/r/b.opus', duration: 2, audioOnly: true }));
+  stops.push(async () => ({ success: true, audioPath: '/r/c.opus', duration: 2 }));
+  await context.stopRecording();
+  await context.stopRecording();
+  assert.deepEqual(transcribed, [true, true, false]);
+
+  assert.match(source, /startRecording\(\{[\s\S]{0,500}?audioOnly: recordAudioOnly,/);
 });

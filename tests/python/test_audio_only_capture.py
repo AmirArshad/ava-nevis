@@ -1,0 +1,198 @@
+"""A recording kept "audio only" stays that way through crash recovery and the History scan."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import types
+from pathlib import Path
+
+import pytest
+
+import backend.audio.linux_recorder as linux_mod
+import backend.audio.streaming_post_processor as spp
+from backend.audio.capture_manifest import (
+    MANIFEST_FILENAME,
+    CaptureManifestCoordinator,
+    CaptureManifestError,
+    validate_manifest_data,
+)
+from backend.audio.capture_recovery import (
+    audio_only_handoff_hook,
+    list_interrupted_captures,
+    list_recovery_handoffs,
+    recover_capture,
+    write_recovery_handoff,
+)
+from backend.meeting_manager import MeetingManager
+from backend.search.history_index import _is_placeholder_transcript
+from tests.python.test_capture_recovery import _build_interrupted_session, _patch_finalize_io
+
+ROOT = Path(__file__).resolve().parents[2]
+STEM = "recording_2026-12-01T09-30-00"
+MEETING_ID = "20261201_093000"
+_LOCK = json.loads((ROOT / "build/parakeet/linux-cuda.lock.json").read_text(encoding="utf-8"))
+SELECTION = {
+    "schemaVersion": 1,
+    "attemptId": "11111111-1111-4111-8111-111111111111",
+    "engine": "parakeet",
+    "language": "fr",
+    "modelId": _LOCK["model"]["id"],
+    "artifactRevision": _LOCK["model"]["revision"],
+    "adapterId": _LOCK["adapterId"],
+    "runtimeLockId": _LOCK["lockDigest"],
+    "boundaryPolicy": "parakeet-boundaries-v1",
+}
+
+
+def _handoff(root: Path, stem: str = STEM) -> Path:
+    return root / f"{stem}.recovery-request.json"
+
+
+def _interrupted_audio_only_session(root: Path) -> Path:
+    session = _build_interrupted_session(
+        root, stem=STEM, started_at_iso="2026-12-01T09:30:00.000Z", desktop_frames=None, mic_frames=4800,
+    )
+    manifest = session / MANIFEST_FILENAME
+    data = json.loads(manifest.read_text())
+    data.update(transcriptionSelection=SELECTION, audioOnly=True)
+    manifest.write_text(json.dumps(data))
+    return session
+
+
+def _assert_audio_only(meeting: dict, *, language: str = "fr") -> None:
+    assert meeting["transcriptionStatus"] == "failed"
+    assert meeting["transcriptionError"] == "AUDIO_ONLY_NOT_TRANSCRIBED"
+    assert "transcriptionRequest" not in meeting
+    assert "transcriptionResult" not in meeting
+    assert meeting["language"] == language
+
+
+def test_manifest_stores_the_choice_and_files_without_it_stay_normal(tmp_path):
+    for audio_only in (False, True):
+        coordinator = CaptureManifestCoordinator.create(
+            tmp_path / f"recording_{audio_only}.opus", started_at_ns=1,
+            started_at_iso="2026-12-01T09:30:00.000Z", audio_only=audio_only,
+        )
+        data = json.loads((coordinator.session_dir / MANIFEST_FILENAME).read_text())
+        coordinator.close()
+        assert ("audioOnly" in data) is audio_only
+        assert validate_manifest_data(data)
+    for invalid in ("true", 1, {}):
+        with pytest.raises(CaptureManifestError, match="audioOnly"):
+            validate_manifest_data({**data, "audioOnly": invalid})
+
+
+def test_crash_recovery_imports_an_audio_only_capture_without_a_request(tmp_path, monkeypatch):
+    _patch_finalize_io(monkeypatch)
+    session = _interrupted_audio_only_session(tmp_path)
+
+    (candidate,) = list_interrupted_captures(tmp_path)
+    assert candidate["audioOnly"] is True
+    assert "transcriptionSelection" not in candidate
+
+    recovered = recover_capture(tmp_path, session)
+    assert recovered["audioOnly"] is True
+    assert "transcriptionSelection" not in recovered
+    assert "recoveryHandoff" not in recovered
+    # The manifest is gone, so the handoff alone carries the choice to the scan, even after a restart.
+    assert not session.exists()
+    assert _handoff(tmp_path).is_file()
+    assert list_recovery_handoffs(tmp_path) == []
+
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    assert manager.scan_and_sync_recordings()["added"] == 1
+    meeting = manager.get_meeting(MEETING_ID)
+    _assert_audio_only(meeting)
+    assert meeting["model"] == SELECTION["modelId"]
+    assert meeting["durationSeconds"] == pytest.approx(recovered["duration"])
+    assert "Saved without a transcript" in meeting["transcript"]
+    assert "Retry" not in meeting["transcript"] and "failed" not in meeting["transcript"]
+    assert _is_placeholder_transcript(meeting["transcript"], "completed")
+    assert not _handoff(tmp_path).exists()
+    assert manager.scan_and_sync_recordings()["added"] == 0
+
+
+def test_live_stop_keeps_the_choice_until_history_has_the_recording(tmp_path, monkeypatch):
+    _patch_finalize_io(monkeypatch)
+    session = _interrupted_audio_only_session(tmp_path)
+    recorder = types.SimpleNamespace(audio_only=True, transcription_selection=SELECTION)
+    result = spp.finalize_capture(
+        session / MANIFEST_FILENAME, tmp_path / f"{STEM}.opus", before_cleanup=audio_only_handoff_hook(recorder),
+    )
+    audio = Path(result.final_path)
+    assert not session.exists()
+
+    # The app died before it could save the meeting. Its placeholder may already be there.
+    audio.with_suffix(".md").write_text("# Recording Awaiting Transcription\n", encoding="utf-8")
+    crashed = tmp_path / "crashed"
+    crashed.mkdir()
+    for path in (audio, audio.with_suffix(".md")):
+        shutil.copy2(path, crashed / path.name)
+    write_recovery_handoff(crashed, STEM, str(crashed / audio.name), 2.0, SELECTION, audio_only=True)
+    manager = MeetingManager(recordings_dir=str(crashed))
+    assert manager.scan_and_sync_recordings()["added"] == 1
+    _assert_audio_only(manager.get_meeting(MEETING_ID))
+
+    # The normal path: saving the meeting uses the handoff up.
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    manager.add_meeting(
+        str(audio), str(audio.with_suffix(".md")), duration=1, language="fr",
+        transcription_status="failed", transcription_error="AUDIO_ONLY_NOT_TRANSCRIBED",
+    )
+    assert not _handoff(tmp_path).exists()
+    assert manager.scan_and_sync_recordings()["added"] == 0
+    assert len(manager.list_meetings()) == 1
+
+
+def test_handoff_hook_is_only_for_audio_only_and_never_fails_a_stop(tmp_path, capsys):
+    assert audio_only_handoff_hook(types.SimpleNamespace()) is None
+    assert audio_only_handoff_hook(types.SimpleNamespace(audio_only=False)) is None
+    hook = audio_only_handoff_hook(types.SimpleNamespace(audio_only=True, transcription_selection=None))
+    hook(str(tmp_path / "missing" / "a.opus"), 1.0)
+    assert "Could not record the audio-only choice" in capsys.readouterr().err
+
+
+def test_normal_handoffs_are_unchanged_and_settled_audio_only_ones_are_removed(tmp_path):
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    normal = tmp_path / f"{STEM}.wav"
+    shutil.copyfile(ROOT / "tests" / "fixtures" / "speakrs-two-speaker-16k.wav", normal)
+    write_recovery_handoff(tmp_path, STEM, str(normal), 3.0, SELECTION)
+    # Its audio is gone, for example because the recording was deleted.
+    write_recovery_handoff(tmp_path, "recording_gone", str(tmp_path / "recording_gone.opus"), 3.0, None, audio_only=True)
+
+    assert [item["transcriptionSelection"] for item in list_recovery_handoffs(tmp_path)] == [SELECTION]
+    assert manager.scan_and_sync_recordings()["added"] == 1
+    assert manager.get_meeting(MEETING_ID)["transcriptionStatus"] == "pending"
+    assert _handoff(tmp_path).is_file()
+    assert not _handoff(tmp_path, "recording_gone").exists()
+
+
+def test_linux_recorder_cli_passes_the_choice_to_the_recorder(tmp_path, monkeypatch):
+    seen = []
+
+    class Recorder:
+        def __init__(self, **kwargs):
+            seen.append(kwargs["audio_only"])
+            raise RuntimeError("stop here")
+
+    monkeypatch.setattr(linux_mod, "LinuxAudioRecorder", Recorder)
+    for extra in ([], ["--audio-only"]):
+        monkeypatch.setattr("sys.argv", [
+            "linux_recorder", "--mic", "a", "--loopback", "b", "--output", str(tmp_path / "x.wav"), *extra,
+        ])
+        with pytest.raises((SystemExit, RuntimeError)):
+            linux_mod.main()
+    assert seen == [False, True]
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos", "windows"])
+def test_every_recorder_wires_the_choice(platform):
+    source = (ROOT / "backend" / "audio" / f"{platform}_recorder.py").read_text(encoding="utf-8")
+    for wiring in (
+        '"--audio-only", action="store_true"',
+        "audio_only=args.audio_only,",
+        'audio_only=getattr(self, "audio_only", False) is True,',
+        "before_cleanup=audio_only_handoff_hook(self),",
+    ):
+        assert source.count(wiring) == 1, wiring

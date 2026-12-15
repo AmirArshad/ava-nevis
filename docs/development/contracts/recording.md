@@ -46,6 +46,26 @@ Preserve: 48 kHz, stereo, mono-compatible stereo for transcription downmixes, Op
 
 **Temp-file gotchas:** post-processing temps use a deliberately non-scanned `.pcm.tmp` extension (`backend/audio/recorder_temp_paths.py`). Scan-import recovers orphan temps into `{stem}.wav`, or deletes them when a final Opus/WAV already exists. Temps at or below WAV-header size are **dropped, not promoted**. macOS recovery must promote a leftover `.pcm.tmp` to a stable `{stem}.wav` before emitting `outputPath` — never hand Electron the volatile temp path.
 
+### Audio-only captures
+
+"Record audio only" is fixed at start and belongs to the capture, not the renderer.
+Recorders receive `--audio-only` and write `audioOnly: true` to the capture
+manifest; a manifest without the field is a normal capture, and a non-boolean value
+is invalid. Stop, quit, cancelled quit, unexpected recorder exit and crash recovery
+all save such a recording as `failed` with `AUDIO_ONLY_NOT_TRANSCRIBED` and no
+`transcriptionRequest`, so nothing queues it. The audio and its Discard/Stop rules
+are the same as for any other recording.
+
+Recovery results and handoffs for these captures carry `audioOnly: true`. The
+handoff may keep the selection for the language and model labels, but it is never
+returned for staging: the History scan alone consumes it, then removes it once the
+recording is in metadata. A live audio-only stop writes the same handoff before it
+deletes the manifest, so a crash before History is saved keeps the choice. Add
+removes it again.
+
+A stop command that cannot be written to the recorder fails that call only. Stop
+can be retried, and the recorder's own exit is still recovered.
+
 ### Recovery transcription handoff
 
 Recovery writes a per-capture `<outputStem>.recovery-request.json` atomically and

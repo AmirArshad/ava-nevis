@@ -180,6 +180,63 @@
     return parts.join(' · ');
   }
 
+  // Rejections from ipcRenderer.invoke keep only a message, wrapped in Electron's own prefix.
+  function getIpcErrorMessage(error, fallback = '') {
+    const raw = error && typeof error === 'object' ? (error.message || error.error) : error;
+    const text = String(raw || '')
+      .replace(/^Error invoking remote method '[^']*':\s*/, '')
+      .replace(/^(?:[A-Za-z]*Error:\s*)+/, '')
+      .trim();
+    return text || fallback;
+  }
+
+  // Error codes do not survive ipcRenderer.invoke either, so the message main writes for a
+  // cancellation is the fallback. It is matched as a whole phrase, not as any mention of the word.
+  function isSetupCancelError(error) {
+    if (!error || typeof error !== 'object') return false;
+    if (error.canceled === true || error.cancelled === true || error.name === 'AbortError') return true;
+    const code = String(error.code || '');
+    if (code) return code === 'AI_ADDON_SETUP_CANCELLED' || code === 'PARAKEET_SETUP_CANCELLED';
+    return /\b(?:was|were|been) cancell?ed\b/i.test(getIpcErrorMessage(error));
+  }
+
+  /**
+   * Whether a resolved setup really left the add-on usable. Setup mostly resolves with the add-on
+   * status, even after a failure or a cancellation, so a resolved call alone says nothing.
+   */
+  function resolveAiAddonSetupOutcome(result, { feature, modelId = null } = {}) {
+    const fallback = feature === 'summary' ? 'Summaries & Chat setup failed.' : 'Speaker Identification setup failed.';
+    const failed = (message, extra = {}) => ({ ok: false, cancelled: false, message: getIpcErrorMessage(message, fallback), ...extra });
+    if (!result || typeof result !== 'object') {
+      return failed('');
+    }
+    if (result.ok === false) {
+      return failed(result, { cancelled: isSetupCancelError(result), ...(result.code ? { code: result.code } : {}) });
+    }
+    const reported = result.setupOutcome || null;
+    const featureStatus = (result.features && result.features[feature]) || null;
+    const libraryModels = feature === 'summary' && result.summaryLibrary && Array.isArray(result.summaryLibrary.models)
+      ? result.summaryLibrary.models
+      : null;
+    const describesOtherModel = Boolean(
+      feature === 'summary' && modelId && featureStatus && featureStatus.modelId && featureStatus.modelId !== modelId,
+    );
+    const target = modelId && libraryModels
+      ? (libraryModels.find((item) => item && item.modelId === modelId) || null)
+      : (describesOtherModel ? null : featureStatus);
+    if (reported && reported.state === 'cancelled') {
+      return { ok: false, cancelled: true, message: getIpcErrorMessage(reported.message, 'Setup was cancelled.') };
+    }
+    const message = (reported && reported.state === 'error' && reported.message) || (target && target.error) || '';
+    if (reported && reported.state === 'error') {
+      return failed(message);
+    }
+    const ready = Boolean(target && target.status === 'ready' && target.setupComplete !== false);
+    // A failed Repair leaves the old CUDA 12 install ready, so the runtime has to be current as well.
+    const outdated = Boolean(target && (target.runtimeOutdated === true || Number(target.legacyCudaMajor) === 12));
+    return ready && !outdated ? { ok: true, cancelled: false, message: '' } : failed(message);
+  }
+
   function resolveDiarizationSetupSource(buttonId) {
     return buttonId === 'home-setup-diarization-btn' ? 'home' : 'settings';
   }
@@ -227,11 +284,14 @@
     getDiarizationHardwareRequirement,
     getDiarizationRemoveConfirmMessage,
     getDiarizationSetupButtonLabel,
+    getIpcErrorMessage,
     getSummarySetupButtonLabel,
     isAiAddonProgressPhase,
     isAiAddonSetupLockingControls,
     isAiAddonTerminalStatus,
+    isSetupCancelError,
     isSpeakrsPackagedCliMissingMessage,
+    resolveAiAddonSetupOutcome,
     resolveDiarizationSetupSource,
     resolveSelectedDiarizationEngine,
   };

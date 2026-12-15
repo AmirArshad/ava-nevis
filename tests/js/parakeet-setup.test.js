@@ -1333,6 +1333,10 @@ test('modelDir separates float32 and int8 directories and CPU int8 adapter setup
     assert.equal(initialStatus.legacyV2Bytes, 128);
     assert.equal(Array.isArray(initialStatus.availableAdapters), true);
     assert.equal(initialStatus.availableAdapters.length, 2);
+    const cpuChoice = initialStatus.availableAdapters.find((item) => item.device === 'cpu');
+    const cudaChoice = initialStatus.availableAdapters.find((item) => item.device === 'cuda');
+    assert.equal(cpuChoice.requiredFreeBytes, initialStatus.requiredFreeBytes);
+    assert.ok(cudaChoice.requiredFreeBytes > cudaChoice.downloadBytes);
 
     const setupResult = await setupParakeet({
       userDataDir: root,

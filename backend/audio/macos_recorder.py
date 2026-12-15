@@ -26,6 +26,7 @@ from .capture_manifest import (
     mark_capture_discarded_and_cleanup,
     parse_transcription_selection_argument,
 )
+from .capture_recovery import audio_only_handoff_hook
 from .capture_spool_runtime import with_transcription_selection
 from .track_spool import TrackSpool
 from .streaming_post_processor import FinalizationError, finalize_capture
@@ -187,6 +188,7 @@ class MacOSAudioRecorder:
         preroll_seconds: Optional[float] = None,  # None = use default 1.5s, 0 = no preroll (for production with countdown)
         capture_mode: str = "mic-and-desktop",
         transcription_selection=None,
+        audio_only: bool = False,
     ):
         """Initialize the macOS recorder."""
         _send_configuring_devices_event()
@@ -200,6 +202,7 @@ class MacOSAudioRecorder:
         self.desktop_volume = desktop_volume
         self.capture_mode = capture_mode
         self.transcription_selection = transcription_selection
+        self.audio_only = bool(audio_only)
         self.include_mic, self.include_desktop = resolve_capture_mode(capture_mode)
 
         # Recording state
@@ -614,6 +617,7 @@ class MacOSAudioRecorder:
             started_at_ns=started_ns,
             started_at_iso=started_iso,
             transcription_selection=getattr(self, "transcription_selection", None),
+            audio_only=getattr(self, "audio_only", False) is True,
         )
         with self._capture_manifest.batch():
             self._capture_manifest.set_processing_profile("macos-v1")
@@ -782,6 +786,7 @@ class MacOSAudioRecorder:
                 ffmpeg_path=os.environ.get("AVANEVIS_FFMPEG") or "ffmpeg",
                 progress_callback=_progress,
                 coordinator=self._capture_manifest,
+                before_cleanup=audio_only_handoff_hook(self),
             )
         except FinalizationError as exc:
             message = str(exc)
@@ -1430,6 +1435,7 @@ def main():
     )
     parser.add_argument("--output", required=True, help="Output file path")
     parser.add_argument("--transcription-selection", default="", help="Capture-time transcription selection JSON")
+    parser.add_argument("--audio-only", action="store_true", help="Keep this recording without transcribing it")
     parser.add_argument("--duration", type=int, default=0, help="Duration in seconds (0 for manual stop)")
 
     args = parser.parse_args()
@@ -1485,6 +1491,7 @@ def main():
             preroll_seconds=0,  # Production mode: no preroll, countdown in Electron app handles device warm-up
             capture_mode=args.capture_mode,
             transcription_selection=parse_transcription_selection_argument(args.transcription_selection),
+            audio_only=args.audio_only,
         )
 
         # Start recording

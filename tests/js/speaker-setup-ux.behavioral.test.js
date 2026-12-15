@@ -373,6 +373,7 @@ function createSpeakerSetupContext({
     extractBalancedSource(appSource, 'async function refreshAiAddonSettings() {'),
     extractBalancedSource(appSource, 'async function refreshHomeAiAddonPrompt() {'),
     extractBalancedSource(appSource, 'async function withAiAddonAction('),
+    extractBalancedSource(appSource, 'function requireAiAddonSetupSuccess('),
     extractBalancedSource(appSource, 'async function withAiAddonSetupAction('),
     extractBalancedSource(appSource, 'function setupAiAddonSettingsListeners() {'),
     extractBalancedSource(appSource, 'async function getCachedDistributionMode() {'),

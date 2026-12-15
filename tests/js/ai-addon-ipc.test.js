@@ -11,6 +11,11 @@ const { EventEmitter } = require('node:events');
 const { createAiAddonIpc } = require('../../src/main/ai-addon-ipc');
 const { createAsyncActionQueue } = require('../../src/main/ai-compute-queue');
 const { createSummaryProcessSlot } = require('../../src/main/summary-process-slot');
+const {
+  getIpcErrorMessage,
+  isSetupCancelError,
+  resolveAiAddonSetupOutcome,
+} = require('../../src/renderer/ai-addon-ui-helpers');
 
 const GiB = 1024 ** 3;
 const READY_LINUX_CUDA = {
@@ -473,6 +478,9 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
     updateHomeAiAddonCTA: () => {},
     refreshChatEligibility: async () => {},
     showAppToast: (message, tone) => toasts.push({ message, tone }),
+    getIpcErrorMessage,
+    isSetupCancelError,
+    resolveAiAddonSetupOutcome,
     window: {
       confirm: () => true,
       electronAPI: {
@@ -485,7 +493,11 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
             err.loadedModelId = 'qwen3.5-9b-q4-k-m';
             throw err;
           }
-          return { ok: true };
+          return {
+            features: { summary: { modelId: opts.modelId, status: 'ready', setupComplete: true } },
+            summaryLibrary: { models: [{ modelId: opts.modelId, status: 'ready', setupComplete: true }] },
+            setupOutcome: { state: 'ready', modelId: opts.modelId, message: '' },
+          };
         },
         validateSummaryModel: async (opts) => {
           calls.push(['validate', opts]);
@@ -511,6 +523,7 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
     ctx,
   );
   vm.runInContext(appSource.slice(appSource.indexOf('async function refreshAiAddonSettings('), appSource.indexOf('async function refreshHomeAiAddonPrompt(')), ctx);
+  vm.runInContext(appSource.slice(appSource.indexOf('function requireAiAddonSetupSuccess('), appSource.indexOf('async function withAiAddonSetupAction(')), ctx);
 
   const library = {
     defaultModelId: 'qwen3.5-9b-q4-k-m',
@@ -1147,4 +1160,61 @@ test('get-active-downloads-state checks trusted sender and returns in-flight AI 
   const afterFinish = await handlers.get('get-active-downloads-state')({ sender: {} });
   assert.equal(afterFinish.items.find((item) => item.id === 'summary'), undefined);
   assert.ok(trustedChecks >= 5);
+});
+
+test('a setup that resolves after failing or being cancelled carries its outcome, and progress names the operation', async (t) => {
+  const { service, events } = registerHandlers({}, createTempUserData(t));
+  const run = (terminal) => service.runCancellableAiAddonSetup('summary', async () => {
+    service.emitAiAddonProgress({ feature: 'summary', modelId: 'gemma-4-12b', phase: 'downloading', percent: 10, message: 'Downloading' });
+    service.emitAiAddonProgress({ feature: 'summary', modelId: 'gemma-4-12b', ...terminal });
+    // setup-summary-model resolves with the add-on status in every case.
+    return { features: { summary: { modelId: 'gemma-4-12b', status: 'ready', setupComplete: true } } };
+  }, { modelId: 'gemma-4-12b', operation: 'setup' });
+
+  const failed = await run({ phase: 'error', status: 'error', message: 'The CUDA 13 runtime could not be verified.' });
+  assert.deepEqual(failed.setupOutcome, {
+    state: 'error', modelId: 'gemma-4-12b', message: 'The CUDA 13 runtime could not be verified.',
+  });
+  const cancelled = await run({ phase: 'cancelled', status: 'notConfigured', message: 'Summary model setup was canceled.' });
+  assert.equal(cancelled.setupOutcome.state, 'cancelled');
+  const ready = await run({ phase: 'ready', status: 'ready', message: 'Ready.' });
+  assert.equal(ready.setupOutcome.state, 'ready');
+  // The outcome of one run never leaks into the next.
+  const silent = await service.runCancellableAiAddonSetup('summary', async () => ({ features: {} }), { modelId: 'gemma-4-12b' });
+  assert.equal('setupOutcome' in silent, false);
+
+  const progress = events.filter(({ payload }) => payload.feature === 'summary').map(({ payload }) => payload);
+  assert.equal(progress.length, 6);
+  assert.ok(progress.every((payload) => payload.operation === 'setup'), JSON.stringify(progress));
+});
+
+test('a queued setup shown by a reload snapshot still ends when it fails before any progress', async (t) => {
+  const { service, handlers, events } = registerHandlers({}, createTempUserData(t));
+  const terminalEvents = () => events.filter(({ payload }) => payload.feature === 'summary').map(({ payload }) => payload);
+
+  const failingRun = async (error, { served }) => {
+    events.length = 0;
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const run = service.runCancellableAiAddonSetup('summary', async () => { await gate; throw error; }, { modelId: 'gemma-4-12b', operation: 'setup' });
+    if (served) {
+      const snapshot = await handlers.get('get-active-downloads-state')({ sender: {} });
+      assert.equal(snapshot.items.length, 1);
+    }
+    release();
+    await assert.rejects(run, (caught) => caught === error);
+    return terminalEvents();
+  };
+
+  const [failed] = await failingRun(new Error('Not enough disk space.'), { served: true });
+  assert.equal(failed.phase, 'error');
+  assert.equal(failed.message, 'Not enough disk space.');
+
+  // A loaded model is not a failure: the entry just goes away while the user is asked to unload it.
+  const loaded = Object.assign(new Error('Model loaded.'), { code: 'SUMMARY_MODEL_LOADED_IN_MEMORY' });
+  const [ended] = await failingRun(loaded, { served: true });
+  assert.equal(ended.phase, 'cancelled');
+
+  // Nothing was ever shown, so the rejection alone reports it.
+  assert.deepEqual(await failingRun(new Error('Not enough disk space.'), { served: false }), []);
 });

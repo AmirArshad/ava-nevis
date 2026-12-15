@@ -411,6 +411,7 @@ function buildAvailableAdaptersSummary({
       executionPrecision: spec.executionPrecision,
       modelId: spec.modelId,
       downloadBytes: downloadTotalBytes(spec.lock, { allowsRuntimeCodeDownload: !bundled }),
+      requiredFreeBytes: estimateParakeetRequiredDiskBytes(spec.lock, { allowsRuntimeCodeDownload: !bundled }),
       ...(bundled ? { bundledRuntime: true } : {}),
       installed: userDataDir
         ? isAdapterInstalledOnDisk({ userDataDir, spec, distributionMode, resourcesPath, packaged, fsModule })
