@@ -54,6 +54,20 @@ function lines(value) {
   return value.trim().split(/\r?\n/);
 }
 
+test('every job has a timeout so a hang cannot hold the branch queue', () => {
+  // Branch pushes are never cancelled by newer ones (see concurrency in ci.yml), so without a
+  // limit one hung job blocks every later run for GitHub's six-hour default.
+  for (const [name, workflow] of Object.entries({ ci, release })) {
+    for (const [id, job] of Object.entries(workflow.jobs)) {
+      if (job.uses) continue; // Reusable workflow calls set limits in the called workflow.
+      assert.ok(
+        Number.isInteger(job['timeout-minutes']) && job['timeout-minutes'] <= 150,
+        `${name} job ${id} needs a timeout-minutes of at most 150`,
+      );
+    }
+  }
+});
+
 test('all external action and reusable workflow references have immutable SHAs', () => {
   for (const workflow of [ci, release]) {
     for (const job of Object.values(workflow.jobs)) {
