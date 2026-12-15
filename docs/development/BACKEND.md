@@ -98,7 +98,7 @@ For complete cross-process invariants, follow the contract index in root `AGENTS
 
 ### Python backend
 
-Spawned per-invocation by `src/main/` services — not a long-running server. Platform split is explicit and intentional: `windows_recorder.py` vs `macos_recorder.py` vs `linux_recorder.py`. Parakeet selects its platform adapter inside the shared transcription entry point. Shared stdout emitters live in `backend/audio/recorder_stdout.py`; platform recorders keep thin `_send_*` wrappers so the Electron contract stays stable. Module layout detail: `docs/development/BACKEND.md`.
+Spawned per-invocation by `src/main/` services — not a long-running server. Platform split is explicit and intentional: `windows_recorder.py` vs `macos_recorder.py` vs `linux_recorder.py`. Parakeet selects its platform adapter inside the shared transcription entry point. Shared stdout emitters live in `backend/audio/recorder_stdout.py`; platform recorders keep thin `_send_*` wrappers so the Electron contract stays stable.
 
 **Windows gotcha:** manifest-less `*.capture` cleanup must probe `session.lock` with `timeout=0`, re-check `manifest.json`, **release the lock, then** `rmtree`. Releasing before the delete is mandatory on Windows — an open lock file cannot be removed.
 

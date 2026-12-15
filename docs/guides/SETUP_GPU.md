@@ -2,6 +2,8 @@
 
 Parakeet v3 uses CPU `int8` by default on Windows x64 and Linux x86_64, and MLX/Metal on supported Apple Silicon Macs. Download the model in first-launch setup or **Settings → Transcription** before using transcription. Speaker identification and Summaries & Chat each have their own hardware check and setup under **Settings → AI Add-ons**.
 
+> First-launch setup and the CUDA 13 upgrade card are new in v0.5.1, which is not released yet. In v0.5.0, use **Settings → Transcription** and **Repair** on each feature.
+
 ## Windows and Linux NVIDIA requirements
 
 | Feature | Direct download | Microsoft Store |
@@ -16,7 +18,7 @@ For Windows Store builds, install missing components from the NVIDIA links in Se
 
 ## Upgrade from CUDA 12
 
-If an older install still uses CUDA 12, **Settings → AI Add-ons** shows **Upgrade from CUDA 12 to CUDA 13** on Windows and Linux. It lists what will be removed and downloaded before you start. Models that are not upgraded yet keep working if you cancel or a step fails. Microsoft Store builds show guidance only, because CUDA is installed separately.
+If an older install still uses CUDA 12, **Settings → AI Add-ons** shows **Upgrade from CUDA 12 to CUDA 13** on Windows and Linux. It lists what will be removed and downloaded before you start. **Cancel after current step** stops the upgrade safely, and **Retry upgrade to CUDA 13** continues it later. Models that are not upgraded yet keep working. You can also use **Repair** on each feature, then **Uninstall GPU libraries** in **Settings → GPU Acceleration** to remove a leftover CUDA 12 runtime on Linux. Microsoft Store builds show guidance only, because CUDA is installed separately.
 
 ## Repair or switch adapters
 

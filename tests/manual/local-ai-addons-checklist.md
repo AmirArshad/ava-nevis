@@ -28,7 +28,7 @@ Use this checklist when validating speaker identification or local summaries on 
 ## Summary Setup And Generation
 
 - [ ] Start summary setup explicitly from Settings.
-- [ ] Confirm Settings shows progress and a Cancel Download action while runtime/model setup is active.
+- [ ] Confirm Settings shows progress and **Cancel setup** while runtime/model setup is active.
 - [ ] On Direct builds, cancel summary setup during runtime download and confirm partial `.download` files and newly staged runtime artifacts are removed.
 - [ ] Cancel summary setup during validation after a previously ready install and confirm the existing model/runtime remain Ready.
 - [ ] On Direct builds, confirm the pinned llama.cpp runtime downloads, verifies, and extracts before the model is marked ready.
@@ -38,8 +38,7 @@ Use this checklist when validating speaker identification or local summaries on 
 - [ ] Confirm the pinned GGUF model downloads through Hugging Face `huggingface_hub` HTTP with Xet disabled on Hugging Face-hosted artifacts and checksum-verifies before Ready.
 - [ ] Confirm Hugging Face model downloads write temporary files only under the managed summary cache and checksum-verify before moving into place.
 - [ ] Cancel summary setup during the Hugging Face model download and confirm the downloader subprocess exits, partial files are removed, and no Hugging Face token is used.
-- [ ] Generate a summary from Home after a saved transcript.
-- [ ] Generate or regenerate a summary from History.
+- [ ] Generate and regenerate a summary from History.
 - [ ] Confirm `*.summary.json` and `*.summary.md` are written and referenced in meeting metadata.
 - [ ] Confirm Summary tab reopens the saved summary after app restart.
 - [ ] Confirm Copy and Save actions export the saved Markdown summary.
@@ -79,7 +78,7 @@ deferral.
 - [x] **Phase 4:** Settings cards are visually greyed; Set Up / Install Model / Validate / Remove / Switch / token fields disabled from initial HTML and guarded again after status; Home AI add-on CTA starts disabled and does not offer setup; History Generate Summary stays disabled after startup status refresh; unsupported footprints show `Runtime: disabled`; Linux-specific future-version copy is shown. Evidence 2026-08-27: exact copy pinned in `linux-platform-selection.test.js`; `.ai-addon-card.is-unsupported` in `styles.css`; token/speaker-count hidden (`shouldOfferDiarizationSetupFields`); initial and status-driven gates covered in `ai-addon-ui-helpers.test.js` / `history-detail-helpers.test.js`; `generate-summary` rejects unsupported before spawning meeting-manager preflight. Live Settings chrome was not screenshot this session.
 - [x] **Phase 5 packaged fail-closed (2026-08-28):** AppImage and pacman `AVANEVIS_SAFESTORAGE_SMOKE=1` payloads report `diarization.supported: false` and `summary.supported: false` with the Linux future-version reason strings. Setup/generate cannot start from those main-process gates. **Note (pre-merge review 2026-08-28):** the smoke hook now needs `AVANEVIS_ALLOW_SMOKE_HOOKS=1` as well in a packaged build, so re-runs use `AVANEVIS_ALLOW_SMOKE_HOOKS=1 AVANEVIS_SAFESTORAGE_SMOKE=1 <artifact>`.
 - [x] **Phase 5 packaged Settings UI (Omarchy AppImage, 2026-08-28):** Speaker Identification and Meeting Summaries cards are `.is-unsupported` with **Unsupported** badges and the decision-12 status strings. Set Up / Install Model / Validate / Remove / engine radios / Home Set Up / History Generate Summary are `disabled`. Force-clicking Setup does not start a download. `generate-summary` IPC rejects with `Local summaries are not available on Linux in this version. They will return in a future Linux update.` Home add-on CTA stays `display: none`.
-- [ ] **Windows/macOS regression row (pre-merge review 2026-08-28):** Generate Summary in History and Home starts `disabled` in the HTML and is enabled from add-on status. Confirm on Windows and macOS that it becomes clickable on a normal launch, **and** that it is still clickable when the status probe fails (temporarily break `getAiAddonStatus`, e.g. by pointing the add-on root at an unreadable path): clicking must show the setup message with an **Open AI Add-ons in Settings** button rather than doing nothing, and must not open Settings by itself. An authoritative `unsupported` status must still leave it disabled with the platform copy.
+- [ ] **Windows/macOS regression row (pre-merge review 2026-08-28):** **Generate summary** in History starts `disabled` in the HTML and is enabled from add-on status. Confirm on Windows and macOS that it becomes clickable on a normal launch, **and** that it is still clickable when the status probe fails (temporarily break `getAiAddonStatus`, e.g. by pointing the add-on root at an unreadable path): clicking must show the setup message with an **Open AI Add-ons in Settings** button rather than doing nothing, and must not open Settings by itself. An authoritative `unsupported` status must still leave it disabled with the platform copy.
 - [ ] **Historical v2.9 scope:** Linux summaries were initially deferred and later qualified separately under Task 6. Use the current H-9 rows above for v0.5.0.
 
 ## Linux v2.9 Speakrs (CachyOS x86_64 + RTX 4070 — Task 5)
@@ -119,8 +118,8 @@ ambient `LD_LIBRARY_PATH` behavior.
 
 ### v2.9 renderer refresh regression
 
-- [ ] At desktop and narrow widths, Speaker Identification and Meeting Summaries retain their full unsupported reason copy without truncation.
-- [ ] Unsupported badges, cards, engine radios, setup/validate/remove actions, Home setup CTA, and History Generate Summary retain disabled styling with a visible disabled state.
+- [ ] At desktop and narrow widths, Speaker Identification and Summaries & Chat retain their full unsupported reason copy without truncation.
+- [ ] Unsupported badges, cards, engine radios, setup/validate/remove actions, and **Generate summary** in History retain disabled styling with a visible disabled state.
 - [ ] Keyboard focus never lands on disabled Linux add-on controls; enabled navigation and Settings controls retain a visible focus ring.
 - [ ] Reduced-motion mode does not alter unsupported visibility or enable any add-on control.
 
@@ -156,9 +155,9 @@ Use a disposable profile for each first-launch row. Run the shared rows on packa
 
 ### First-launch setup
 
-- [ ] **Fresh profile:** First launch opens setup. Steps are **Set up local transcription**, **Audio & capture defaults**, **Optional local AI add-ons** and **You're ready to record**, with a matching “Step N of M”. No download starts before a setup button is pressed.
-- [ ] **Skip:** On separate fresh profiles, leave setup from each step with **Skip setup**, the close button and Esc. The app is usable at once, nothing downloads, and setup does not return at the next launch.
-- [ ] **Existing users:** With Parakeet installed, a saved recording, Speaker Identification ready or a summary model installed, setup does not open after the update.
+- [ ] **Fresh profile:** First launch opens setup. Steps are **Set up local transcription**, **Audio & capture defaults**, **Optional local AI add-ons** and **You're ready to record**, with a matching “Step N of M”. On some Windows and Linux systems **Check NVIDIA GPU & CUDA setup** comes first (see below). No download starts before a setup button is pressed.
+- [ ] **Skip:** On separate fresh profiles, leave setup from each step with **Skip setup**, the close button, Esc and a click outside the dialog. The app is usable at once, nothing downloads, and setup does not return at the next launch.
+- [ ] **Existing users:** With Parakeet installed, a saved or earlier recording (even one since deleted), Speaker Identification ready or a summary model installed, setup does not open after the update.
 - [ ] **Run again:** **Settings → About → Run setup again** opens setup, including the transcription step when Parakeet is ready. Closing it returns focus to the button.
 - [ ] **Sizes and adapters:** The transcription step shows the download size and free disk space needed for the selected adapter. A new install defaults to CPU on Windows and Linux, and offers NVIDIA GPU only when the GPU and driver qualify. An existing install that needs repair keeps its own adapter.
 - [ ] **Microphone test:** **Test mic** shows a live level. It stops when you change step or close setup. On macOS, also check the microphone permission prompt.
@@ -180,6 +179,7 @@ Use a disposable profile for each first-launch row. Run the shared rows on packa
 ### Chat and summaries without a model
 
 - [ ] **Compatible hardware:** Chat shows a **Set up Summaries & Chat** card, and the composer and starter prompts are disabled. Settings opens only when you select the button. While the model downloads, the button reads **View progress**.
+- [ ] **Damaged install:** With the summary model's files missing, the card reads **Repair Summaries & Chat**.
 - [ ] **Unsupported hardware:** Chat states the requirement and offers **Search History**. There is no setup button and **New chat** is disabled.
 - [ ] **After setup:** Chat becomes usable without a restart.
 

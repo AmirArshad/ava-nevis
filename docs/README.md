@@ -4,7 +4,7 @@ This directory separates current guides, maintainer references, completed implem
 
 ## Current release
 
-- [v0.5.0 release notes](releases/v0.5.0.md)
+- [v0.5.0 release notes](releases/v0.5.0.md) — current release. [v0.5.1](../todo.md#planned-release-v051--onboarding-ux-polish-runtime-upgrades--app-store-submission) is in progress.
 - [v0.4.1 release notes](releases/v0.4.1.md)
 - [v0.4.0 release notes](releases/v0.4.0.md)
 - [v0.5.0 qualification record and open gates](development/V0_5_QUALIFICATION.md)
@@ -56,6 +56,7 @@ Earlier internal releases and their qualification records are retained as histor
 - [Recording smoke checklist](../tests/manual/recording-smoke-checklist.md)
 - [Recording/transcription regression checklist](../tests/manual/recording-transcription-regression-checklist.md)
 - [Local AI add-ons checklist](../tests/manual/local-ai-addons-checklist.md)
+- [Linux experimental beta checklist](../tests/manual/linux-experimental-beta-checklist.md)
 
 ## Legal And Release Notices
 

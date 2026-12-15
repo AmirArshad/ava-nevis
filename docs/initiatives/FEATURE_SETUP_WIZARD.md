@@ -1,6 +1,6 @@
 # Feature: Audio Setup Wizard
 
-> **Partly superseded in `v0.5.1`.** The first-launch setup that shipped covers Parakeet, microphone selection with a live test, capture defaults and optional add-ons. Desktop-audio auto-detection, quality scores and test playback below remain proposals. See [todo.md](../../todo.md) for status.
+> **Partly superseded in `v0.5.1`.** The first-launch setup built for `v0.5.1` (not yet released) covers Parakeet, microphone selection with a live test, capture defaults and optional add-ons. Desktop-audio auto-detection, quality scores and test playback below remain proposals. See [todo.md](../../todo.md) for status.
 
 ## Overview
 
@@ -268,5 +268,5 @@ Desktop Audio: [NVIDIA HDMI Audio ▼] [Test]
 
 ---
 
-**Status:** Planned for v1.0
+**Status:** First-launch setup is in `v0.5.1`. The remaining ideas above are not scheduled.
 **Tracking:** Issue #TBD

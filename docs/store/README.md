@@ -8,14 +8,14 @@ This directory tracks operational prerequisites, packaging metadata templates, a
 
 1. **Microsoft Store (Windows `MSIX`, target `v0.5.1`)** — Complete Partner Center registration, native MSIX qualification and certification.
 2. **Linux — AUR (`avanevis-bin`) & Flathub (`Flatpak`, target `v0.5.1`)** — Claim `avanevis-bin` first via [AUR Package Guide](../guides/AUR_PACKAGE_GUIDE.md), then complete the offline reproducible Flatpak manifest under domain-verified `com.avanevis.AvaNevis`.
-3. **Apple — Developer ID Notarized DMG (`v0.5.0`), then Mac App Store (`MAS`) Prototype (`v0.5.1`)** — Use the [H-9 record](../development/V0_5_QUALIFICATION.md) for Developer ID signing, notarization and remaining final-artifact checks. Run the App Sandbox prototype before committing to Mac App Store submission.
+3. **Apple — Developer ID Notarized DMG (`v0.5.0`), then Mac App Store (`MAS`) Prototype (`v0.5.1`)** — Use the [H-9 record](../development/V0_5_QUALIFICATION.md) for Developer ID signing, notarization and remaining host checks. Run the App Sandbox prototype before committing to Mac App Store submission.
 
 ## Shared Store Prerequisites
 
 - [x] Public privacy policy (`https://avanevis.com/privacy.html`).
 - [x] Public website and support pages (`https://avanevis.com`).
 - [x] High-resolution 1024px app icon and application screenshots.
-- [ ] Working product support mailbox (`support@avanevis.com`) configured without breaking `avanevis.com` web hosting (verify MX/SPF/DKIM/DMARC and Microsoft verification mail delivery).
+- [x] Working product support mailbox (`support@avanevis.com`). Live send and receive verified 2026-12-14. Microsoft verification mail is checked at Partner Center registration.
 - [ ] Frozen store listing copy (short description, long description, category `Productivity`, keywords, age rating responses, and clear upfront hardware/GPU disclosures).
 - [x] Parakeet v3 transcription and Speakrs-only speaker identification implemented. See H-9 for packaged qualification.
 - [ ] Store runtime compliance (`distributionMode = 'store'`): zero runtime code/binary/wheel downloads (only pure model-weight data files downloaded on explicit user action) and store-managed updates (external GitHub updater disabled).

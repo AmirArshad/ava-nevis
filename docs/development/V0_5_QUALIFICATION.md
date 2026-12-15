@@ -1,5 +1,7 @@
 # AvaNevis 0.5.0 Qualification Record
 
+> **v0.5.0 was published on 2026-12-14** from `47e3953`. The entries below keep their original wording. Open checks are tracked in [todo.md](../../todo.md).
+
 This document records platform qualification results on `release/0.5.0` prior to the final `0.5.0` version cut (`package.json` remains `0.4.1` until cross-platform release cut).
 
 ## Slice 3 workflow baseline and inventory
@@ -1079,7 +1081,7 @@ First launch created only the descriptive shortcut. A supplementary silent reins
     2. Repeat the verified Direct shortcut and toast cleanup on the signed release installer.
     3. Verify Store Parakeet GPU with **system CUDA 13 Toolkit + system cuDNN 9**. Complete Partner Center identity/submission (`MS-1`–`MS-3`, `MS-7`–`MS-8`) and WACK on the exact submission package.
     4. Windows Authenticode signing, physical spoken-voice mic quality, and Windows 10 x64 check.
-    5. At release cut: hosted `ci.yml` (`qualify_installers=true`) + `build-release.yml` on the bumped `0.5.0` SHA (NSIS install/uninstall, Python trim, base-runtime hashes, ONNX ETW/VAD, `latest.yml` SHA-512).
+    5. *Done 2026-12-14 ([CI](https://github.com/AmirArshad/ava-nevis/actions/runs/49274254521), [release](https://github.com/AmirArshad/ava-nevis/actions/runs/49276511323)).* At release cut: hosted `ci.yml` (`qualify_installers=true`) + `build-release.yml` on the bumped `0.5.0` SHA (NSIS install/uninstall, Python trim, base-runtime hashes, ONNX ETW/VAD, `latest.yml` SHA-512).
 - **Linux:**
   - **CachyOS x86_64 RTX 4070 `H-9` hardware qualification — COMPLETE (`2026-12-13`, `c30c93f`, see [Linux x86_64 Final Qualification — H-9](#linux-x86_64-final-qualification--h-9-2026-12-13) above).** Full installers (`AppImage`/`pacman`/`deb`), `46.0.0-beta.3` `safeStorage` `v11` & `H-16` idle captures, direct AppImage launch & `H-12` Sponsors, `781e9ac` + `b55a373`/`5467cc9` UI/UX polish, `H-17` live PipeWire mute + reload hydration + `DESKTOP_MONITOR_VANISHED` degradation, `H-18` 12 GB memory-fit hard-block & transient cleanup, Parakeet v3 CPU `int8` & CUDA 13 `fp32` (`7d9c695` ORT tuning + `H-15` parallel hash verification + real English/French/German/Spanish speech + Decision `T2` + fail-closed GPU check), driver-only Speakrs `0.8.1`, tuned `b13023` CUDA 13.5 Summaries & Chat, ZIP64 export, and `M-1` legacy CUDA 12 Repair continuity all passed.
   - **Non-blocking / post-cut Linux items:** fail-closed Speakrs hardware check on a pre-Turing GPU (`< sm_75`) or driver `< 525.60.13` (unit-tested only; host is RTX 4070 `sm_89`, driver `620.85.02`); post-publish live AppImage `latest-linux.yml` updater smoke (`H-11`); and Wave 3 AUR (`avanevis-bin`) / Flathub (`com.avanevis.AvaNevis`), which follow the `v0.5.0` tag.

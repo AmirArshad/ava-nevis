@@ -143,6 +143,13 @@ manifest-pinned binary from `build/resources/ffmpeg`.
 npm run test:all
 ```
 
+### Platform differences in the suites
+
+- `pytest.ini` stops the Python run when one test takes longer than 120 seconds and prints every thread's stack, so a blocked test fails instead of hanging.
+- The Swift helper tests that read real pipes skip on Windows, where `select()` works on sockets only. The helper ships only on macOS. They run on macOS and Linux.
+- Renderer layout tests run with motion reduced and with motion allowed on every host. CI's Windows and macOS runners report reduced motion and most desktops do not.
+- Source-scan tests read files through `readUtf8` in `tests/js/source-scan-helpers.js`, which accepts Windows line endings.
+
 ### Temp files and local machine hygiene
 
 `npm run test:js` and `npm run test:python` run through
@@ -212,6 +219,8 @@ When changing IPC, recording, or local AI behavior, run `npm run test:all` and c
 | Main services | `tests/js/*-service.behavioral.test.js`, `recorder-service.deps.test.js`, IPC contract snapshots |
 | Meeting paths | Recordings-dir guards, symlink rejection, `collectPythonProcessOutput` JSON limits |
 | Compute queue | `runWallClockComputeAction`, `compute-queue-membership.test.js`, transcription/diarization/summary timeouts |
+| First-launch setup and Record prompts | `onboarding-wizard-helpers.test.js`, `record-banner-helpers.test.js`, `downloads-indicator-helpers.test.js`, `cuda-migration-helpers.test.js`, `test_audio_only_capture.py` |
+| Performance behavior | `perf-cold-start.test.js`, `perf-gpu-renderer.test.js`, `test_capture_efficiency.py` |
 | Updates | `pendingUpdateInfo`-only download, `https:` replay validation |
 | Privacy | `backend/common/sensitive_text.py`, redacted progress and AI error fields |
 | Idle network | `tests/js/network-privacy.test.js` (spellcheck dictionary downloads off for every session, main window `webPreferences`, renderer CSP); packaged idle capture method in `V0_5_QUALIFICATION.md` (`H-16`) |
@@ -220,7 +229,7 @@ Full remediation checklist (archived): [`docs/completed/todo-archives/TODO_ARCHI
 
 ## CI Coverage
 
-CI currently runs (`.github/workflows/ci.yml`):
+CI currently runs (`.github/workflows/ci.yml`). Every job has a timeout, which `tests/js/ci-workflow.test.js` enforces:
 
 - Change detection (`changes`): pure documentation pushes/PRs touching only `docs/**/*.md`, `README.md`, `todo.md`, or `.github/markdown-link-config.json` run `validate-docs` and skip heavy OS build/test/audit jobs; per-OS packaging and native Rust/Swift build steps (`package-macos`, Windows `build:dir`/Speakrs in `test-frontend`, and Linux `AppImage`/`pacman`/`deb`/Speakrs in `test-packaging-linux`) run on `workflow_dispatch` or when shared packaging/native/dependency/legal/workflow files or that OS's build/verifier/requirements files change, while routine `src/` / `backend/` / `tests/` pushes run the full Python + JS test suites on all 3 OSes using cached `ffmpeg`; initial/force pushes, missing base SHAs, `workflow_dispatch`, and `schedule` always fail open
 - Python unit tests, native host build-requirements closure checks, and recursive syntax checks on Windows and macOS (`test-backend-windows`, `test-backend-macos`)

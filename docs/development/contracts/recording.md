@@ -36,6 +36,16 @@ Change startup/progress in `backend/audio/windows_recorder.py`, `macos_recorder.
 - Disk space warns below 10 GB and flags critical below 2 GB, but **never auto-stops**. Hourly recording reminders are best-effort and likewise never auto-stop.
 - Recorder startup keeps its 15 s / 10 s wall clock even while the startup-cancel callback is installed. Cancel gets the stop wall-clock budget plus bounded post-kill settlement: **a child that never closes must not leave the cancel promise permanently latched**, while capture presence stays `cancelling` until process truth changes. `recorder-service.js` publishes the authoritative `starting`/`recording`/`stopping`/`cancelling`/`idle` transitions and owns the stop heartbeat and the power-save blocker — dropping the blocker lets the machine sleep mid-recording.
 
+### Spool commits
+
+`TrackSpool` writes on its own thread. It wakes for new audio, commits the first
+chunk at once and then at most once per second, and sleeps when everything written is
+already committed. The macOS recorder groups related manifest updates with
+`CaptureManifestCoordinator.batch()`: one atomic write for the whole block, or a full
+rollback if any part fails. A failed commit is final for that track: the writer stops, later
+appends return `False`, and the recorder reports the failure. It must never retry in a
+loop or report frames that were not committed.
+
 ### Post-processing mix architecture
 
 Mic and desktop audio are recorded **separately and mixed after stop** — deliberately. Do not reintroduce real-time mixing without an intentional redesign.

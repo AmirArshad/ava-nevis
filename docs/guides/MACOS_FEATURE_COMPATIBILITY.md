@@ -25,7 +25,7 @@ This document tracks the current state of major user-facing features on macOS.
 | Optional AI add-ons | Implemented | Speakrs 0.8.1 (CoreML) speaker identification; Summaries & Chat (`llama.cpp` `b13023` Metal with Bonsai 2/2.5, Qwen3.5 4B/9B, Qwen3.8, Gemma 4 E4B/12B/26B-A4B, Ministral 3, and Inkling 2 Mini) with single-slot memory release. |
 | Updates | Implemented | `electron-updater` (Squirrel.Mac `.zip` in-app updates) activates on Developer ID signed builds; ad-hoc builds use manual `.dmg` download from GitHub Releases. |
 | ffmpeg/Opus output | Implemented | ffmpeg is bundled in packaged builds and used for Opus compression with WAV fallback. |
-| GPU acceleration | Implemented | Parakeet v3 uses the bundled MLX/Metal runtime on Apple Silicon. Download the model explicitly in Settings → Transcription. |
+| GPU acceleration | Implemented | Parakeet v3 uses the bundled MLX/Metal runtime on Apple Silicon. Download the model in **Settings → Transcription**, or in first-launch setup from v0.5.1. |
 | Packaged build CI coverage | Implemented | CI builds `build:mac:dir` and verifies helper, `speakrs-cli`, Python, ffmpeg, and DMG layout in the app bundle. |
 
 ## macOS-Specific Behavior Worth Remembering

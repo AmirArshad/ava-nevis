@@ -8,11 +8,11 @@ This matrix documents feature parity, Store-policy compliance, update ownership,
 
 | Channel | Target & Format | `distributionMode` | `storeChannel` | Implementation Status |
 |---|---|---|---|---|
-| **Windows Direct** | Windows 10/11 x64 (NSIS) | `direct` | `null` | H-9 RTX 4070 and clean CPU VM qualification pending |
-| **Windows Microsoft Store** | Windows 10/11 x64 (MSIX) | `store` | `microsoft-store` | H-9 final MSIX hardware and clean-VM qualification pending. Partner Center, WACK and MS-8 pending |
-| **macOS Direct** | Apple Silicon macOS 15+ (DMG / ZIP) | `direct` | `null` | See macOS H-9 evidence and remaining host checks in the qualification record |
+| **Windows Direct** | Windows 10/11 x64 (NSIS) | `direct` | `null` | Released in `v0.5.0`. H-9 passed on an RTX 4070 host (2026-12-13) and in a CPU-only Windows Sandbox (2026-12-14). Windows 10 and Authenticode signing pending |
+| **Windows Microsoft Store** | Windows 10/11 x64 (MSIX) | `store` | `microsoft-store` | Test-identity MSIX passed CPU checks on an RTX 4070 host (2026-12-13) and in a CPU-only Windows Sandbox (2026-12-14). Final `v0.5.1` package, Parakeet GPU with cuDNN 9, Partner Center, WACK and MS-8 pending |
+| **macOS Direct** | Apple Silicon macOS 15+ (DMG / ZIP) | `direct` | `null` | Released in `v0.5.0`, signed and notarized. See the macOS H-9 evidence; a macOS 15 host check is pending |
 | **macOS Mac App Store** | Apple Silicon macOS 15+ (`MAS` `.pkg`) | `store` | `mac-app-store` | `process.mas` store-mode gating implemented; **No-Nerf Go/No-Go App Sandbox prototype (`MAC-3`) open** (not yet built) |
-| **Linux Direct** | Linux x86_64 (AppImage / pacman / experimental deb) | `direct` | `null` | H-9 installer, composite upgrade and CPU baseline evidence recorded on the beta.2 build. Final-pin safeStorage and idle re-check, default AppImage launch, GPU and speech smokes remain open. AUR and Ubuntu desktop checks pending |
+| **Linux Direct** | Linux x86_64 (AppImage / pacman / experimental deb) | `direct` | `null` | Released in `v0.5.0`. H-9 passed on CachyOS with an RTX 4070 and on CPU-only Omarchy (2026-12-13). AUR and Ubuntu desktop checks pending |
 | **Linux Flathub** | Linux x86_64 (`Flatpak`, `com.avanevis.AvaNevis`) | `store` | `flathub` | `FLATPAK_ID` store-mode gating implemented; offline Flatpak manifest, portal testing, & GPU sandbox check (`LNX-1`–`LNX-6`) open |
 
 ---
@@ -38,5 +38,5 @@ This matrix documents feature parity, Store-policy compliance, update ownership,
 ## Remaining Open Gates Before `v0.5.1` Store Submissions
 
 1. **Microsoft Store (MSIX)**. Verify the exact signed package in Partner Center and WACK. Run MS-8 on a clean CPU-only VM and a compatible NVIDIA host, including Parakeet GPU with CUDA 13 and cuDNN 9, driver-only Speakrs, Summaries & Chat, and the idle network capture.
-2. **Linux (AUR and Flathub)**. Complete pending Direct H-9 and Ubuntu desktop checks. Verify the AUR package on the target host, then qualify Flatpak offline builds, portals and NVIDIA access under LNX-2 and LNX-3.
+2. **Linux (AUR and Flathub)**. Complete the Ubuntu desktop check. Verify the AUR package on the target host, then qualify Flatpak offline builds, portals and NVIDIA access under LNX-2 and LNX-3.
 3. **macOS (DMG and MAS)**. Use the macOS H-9 record for signed installer and host evidence. MAC-3 still requires the App Sandbox prototype on the target OS.

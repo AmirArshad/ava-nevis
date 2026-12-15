@@ -14,6 +14,18 @@ Speaker names live in `ai.diarization.speakerNames`, keyed by `Speaker 1` throug
 
 Public methods stay instance methods — the tests monkeypatch them as seams.
 
+### Reading metadata from Node
+
+`list-meetings` and `get-meeting` read `meetings.json` directly in
+`src/main/meeting-manager-client.js` instead of starting Python. The fast path applies
+only when no mutation is running, the file is a regular file of at most 50 MiB, and its
+stat is identical before and after the read. Anything else falls back to the locked
+Python path. Parsed results are cached by stat signature, ignored if the file changed
+within the last 25 ms, and returned as deep copies. Python remains the only writer.
+
+Because of this, record normalization exists twice: `backend/meetings/normalization.py`
+and `meeting-manager-client.js`. Change both together, with their tests.
+
 ### Local audio import commit
 
 Main converts and verifies a user-selected source into a unique app-owned
@@ -37,7 +49,7 @@ commit (see `recording.md`).
 
 ### Derived History Search Index & Chat Thread Persistence (`userData` only)
 
-- **Search cache (`userData/search/history-index.sqlite`):** Disposable SQLite FTS5 cache (`INDEX_SCHEMA_VERSION = "3"`, `INDEX_FINGERPRINT_VERSION = "fp-v3"`, `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, `unicode61 remove_diacritics 2`, storing `tag` and `speaker_names_hash` on `indexed_meetings`) rebuilt atomically via temp file + writable-handle `fsync` (`r+b` for Windows `FlushFileBuffers`) + `os.replace()` + POSIX parent-dir `fsync` whenever missing, stale in schema, or unreadable (`sqlite3.DatabaseError`), mapping `filelock.Timeout` to `HistoryIndexBusyError` (`SQLITE_BUSY`). `meetings.json`, `.md`, caption timing sidecars, and completed summary sidecars (with matching `sourceTranscriptHash` or legacy completed summaries lacking `sourceTranscriptHash`) remain the sole source of truth; hard deletes remove corresponding index rows immediately on sync so deleted recordings never surface in search or Q&A. Transient read failures or racy mtimes (`< 25 ms`) withhold per-meeting and global stat-fingerprint caching so subsequent syncs self-heal automatically, and `src/main/history-search-service.js` performs disk fingerprint scanning asynchronously off the Electron main thread with bounded stat concurrency.
+- **Search cache (`userData/search/history-index.sqlite`):** Disposable SQLite FTS5 cache (`INDEX_SCHEMA_VERSION = "3"`, `INDEX_FINGERPRINT_VERSION = "fp-v3"`, `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, `porter unicode61 remove_diacritics 2`, storing `tag` and `speaker_names_hash` on `indexed_meetings`) rebuilt atomically via temp file (built with journaling and sync off, then switched back before the swap) + writable-handle `fsync` (`r+b` for Windows `FlushFileBuffers`) + `os.replace()` + POSIX parent-dir `fsync` whenever missing, stale in schema, or unreadable (`sqlite3.DatabaseError`), mapping `filelock.Timeout` to `HistoryIndexBusyError` (`SQLITE_BUSY`). `meetings.json`, `.md`, caption timing sidecars, and completed summary sidecars (with matching `sourceTranscriptHash` or legacy completed summaries lacking `sourceTranscriptHash`) remain the sole source of truth; hard deletes remove corresponding index rows immediately on sync so deleted recordings never surface in search or Q&A. Transient read failures or racy mtimes (`< 25 ms`) withhold per-meeting and global stat-fingerprint caching so subsequent syncs self-heal automatically, and `src/main/history-search-service.js` performs disk fingerprint scanning asynchronously off the Electron main thread with bounded stat concurrency.
 - **Chat threads (`userData/chat/threads.json`):** Owned by main-process `src/main/chat-thread-store.js` with serialized mutations, same-directory temp file + `fsync` + atomic rename, and corrupt-file quarantine (`threads.corrupt.<timestamp>.json`). Thread scopes accept canonical types `'all'`, `'selected_meetings'`, and `'none'` (General chat), while corrupt saved scopes fail closed to `{ type: 'selected_meetings', meetingIds: [] }`. Assistant messages persist `chatMode` (`'general'` / `'grounded'`), grounded `retrievalMode` (`'direct_full'` / `'overview'` / `'targeted'`), and optional citation `passageKey` metadata. Deleting a recording leaves historical chat messages intact while citation clicks verify live availability and show a non-blocking toast (`"This recording is no longer in History."`) if missing.
 
 ### Output & naming boundary

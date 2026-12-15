@@ -4,13 +4,13 @@ This document outlines what's shipped, what's in flight, and what's planned. Ava
 
 ## Path to v1.0
 
-**v0.4.1 is public. v0.5.0 is in qualification.** The later versions below are proposed milestones, with room for smaller releases between them. See [current work](../../todo.md) and the [delivery plan](../superpowers/plans/2026-12-13-path-to-v1.md).
+**v0.5.0 is public. v0.5.1 is in progress.** The later versions below are proposed milestones, with room for smaller releases between them. See [current work](../../todo.md) and the [delivery plan](../superpowers/plans/2026-12-13-path-to-v1.md).
 
 The test for v1.0 is whether someone can record a long conversation, isolate the few minutes that matter, check what was said and use the result without giving another app their whole library.
 
 | Milestone | What the user can do | Release condition |
 | --- | --- | --- |
-| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3. | Finish the existing hardware, upgrade and release checks. Continue store work in its own waves. |
+| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3. | v0.5.0 is released. Finish v0.5.1's hardware and upgrade checks, and continue store work in its own waves. |
 | v0.6 · Audio Centre | Mark a moment, trim a selection or split a recording into independent clips. Export audio or transcribe just one clip. Optional `v0.6.x` fast-follow: native toolbar/tray Start, Stop, Mute and device switching. | The original survives cancellation, crashes and deleting a clip. Playback, captions and citations start on the clip’s own timeline. |
 | v0.7 · Reversible edits, cleanup & mini controller | Replace a recording, restore its previous version, compare speech presets, opt into automatic cleanup, and control capture from a cross-platform [toolbar mini controller](FEATURE_TOOLBAR_MINI_CONTROLLER.md) (anchored macOS/Windows popover and pinnable Mini-HUD on Linux Wayland/all OSes). | Recovery works before Replace is enabled. Old text cannot appear as evidence for edited audio. Toolbar controls match main-window capture and device state. |
 | v0.8 · Review and reuse | Correct text, save a recurring Chat scope and turn checked passages into minutes, a decision record or a coding brief. | Review every source before copying or exporting. Basic excerpts work without a language model. |
@@ -27,12 +27,12 @@ The test for v1.0 is whether someone can record a long conversation, isolate the
 
 Local MCP should be free and work on one computer without sign-in, a storage provider or a running network service. [Private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md) addresses a different need, moving selected recordings between devices. Keep it optional and outside the v1.0 dependency chain.
 
-## Implemented on the v0.5.0 branch
+## Implemented in v0.5.0
 
 ### Core
 
 - **Dual audio capture** — microphone + desktop audio recorded in parallel and mixed after the recording stops. WASAPI loopback on Windows; native Swift helper on macOS using CoreAudio process taps on macOS 14.2+ with Swift/PyObjC ScreenCaptureKit fallback; Pulse/PipeWire on Linux.
-- **Local transcription** — the v0.5.0 branch uses Parakeet v3 with automatic language detection, CPU `int8` or optional CUDA 13 on Windows and Linux, and Metal on Apple Silicon.
+- **Local transcription** — Parakeet v3 with automatic language detection, CPU `int8` or optional CUDA 13 on Windows and Linux, and Metal on Apple Silicon.
 - **Local AI add-ons (optional)** — Speakrs speaker identification uses the NVIDIA driver on Windows/Linux or CoreML on Apple Silicon. Summaries & Chat uses `llama.cpp` CUDA 13.5 or Metal.
 - **Local History search & grounded Chat (v3.0.0+)** — disposable SQLite FTS5 full-text search across transcripts and summaries without AI add-ons, plus threaded local Q&A with a 3-tier context router, optional recording-free General chat, clickable timestamp and `Title · Summary` citations (`llama-server` with `llama-cli` fallback), and manual/idle memory unload.
 - **Import local audio** — add WAV, MP3 or Opus to History and queue local transcription while preserving the source file.
@@ -40,7 +40,7 @@ Local MCP should be free and work on one computer without sign-in, a storage pro
 - **Cross-platform installers & in-app updater (v3.0.0+)** — Windows NSIS, macOS DMG/ZIP, and Linux x86_64 AppImage/pacman/experimental `.deb` packages with bundled runtimes and differential in-app updates (plus copyable `pacman`/`apt` commands for system packages and manual `.dmg` fallback for ad-hoc macOS builds).
 - **GPU acceleration** — Separate CUDA 13 feature gates on Windows and Linux and Metal/MLX on Apple Silicon.
 - **Opus compression** — ~95% size reduction vs WAV (≈ 23 MB for a 40-minute recording), with WAV fallback if ffmpeg fails or output verification fails.
-- **Explicit model setup** — download model weights in Settings before the first transcription.
+- **Explicit model setup** — model weights download only after the user starts setup: in Settings, or from first-launch setup starting with v0.5.1.
 - **macOS feature parity** — full parity with Windows including 48 kHz target sample rate (shared soxr VHQ in spool finalization; macOS capture still uses separate mix/align paths in `macos_recorder.py`).
 
 ### Audio quality
@@ -95,8 +95,9 @@ Local MCP should be free and work on one computer without sign-in, a storage pro
 
 ---
 
-## Current release: v0.4.1 (next target: v0.5.0)
+## Current release: v0.5.0 (next target: v0.5.1)
 
+- **v0.5.0 (December 14, 2026)** — Parakeet v3 with 25 European languages replaces Whisper, with CPU `int8` by default on Windows and Linux, optional CUDA 13 and Metal on Apple Silicon. Adds live microphone and desktop mute, ZIP64 export, token-free Speakrs as the only speaker identification engine, and Developer ID signed, notarized macOS builds. See the [v0.5.0 release notes](../releases/v0.5.0.md) and [qualification record](../development/V0_5_QUALIFICATION.md).
 - **v0.4.1 (December 2, 2026)** — Live byte-level Parakeet and Hugging Face summary download progress, summary card progress/cancel lifecycle fixes, CI Dependabot optimization, and clean security audits. See the [v0.4.1 release notes](../releases/v0.4.1.md).
 - **v0.4.0 (December 1, 2026)** — Python `3.13.18` runtime migration across all platforms, `mlx-whisper 0.4.3` on Apple Silicon, `ONNX Runtime 1.32.0`, `Speakrs 0.8.1` (`Rust 1.100.1`), `summary-language-v5` unlocking all catalog models across 11 languages, and updated qualification records. See the [v0.4.0 release notes](../releases/v0.4.0.md) and [v0.4.0 qualification record](../development/V0_4_QUALIFICATION.md).
 - **v0.3.2 (November 30, 2026)** — First public release on `AmirArshad/ava-nevis` following the internal 3.x series. See the [v0.3.2 release notes](../releases/v0.3.2.md).
@@ -153,18 +154,21 @@ claimed. The [v2.9 notes](../releases/v2.9.0.md) and
 [compatibility matrix](../development/V2_9_DEPENDENCY_COMPATIBILITY.md) remain
 historical evidence.
 
-## Planned
+## In progress
 
 ### v0.5.1 — Onboarding, UX polish, runtime upgrades & App Store submission
 
+The first five items below and the cross-platform performance work are implemented on `release/0.5.1` but not released. The CUDA 13 upgrade card has not yet run on a real CUDA 12 install, and packaged, Windows and macOS acceptance is open. See [todo.md](../../todo.md#planned-release-v051--onboarding-ux-polish-runtime-upgrades--app-store-submission).
+
 **Target App Store submission release** (`v0.5.0` ships Direct installers; Microsoft Store MSIX, Flathub Flatpak, and Mac App Store prototype/submission target `v0.5.1` so store users get the onboarding and UX polish below on day one).
 
-- **Guided first-time onboarding wizard (FTUE).** Short, skippable first-launch setup covering Parakeet v3 transcription, quick audio/mic & capture preferences, and optional hardware-gated add-ons (Speakrs speaker identification and Summaries & Chat), with a CUDA check when an NVIDIA setup needs attention. Store-safe: explicit download consent, skippable at any step, and model weights only in Store builds.
-- **Pre-recording Parakeet warning & Record banner priority.** Warn before starting a recording if Parakeet isn't installed yet (**Set up Parakeet** or **Record audio only** so audio capture is never blocked). Show one Record setup banner at a time in strict priority: non-dismissible **Parakeet** first, then optional dismissible **Speaker Identification**, then **Summaries & Chat**.
+- **Guided first-time onboarding wizard (FTUE).** Short, skippable first-launch setup: an NVIDIA check when something needs attention, Parakeet v3, microphone and capture preferences, then optional hardware-gated add-ons (Speakrs speaker identification and Summaries & Chat). Store-safe: explicit download consent, skippable at any step, and model weights only in Store builds.
+- **Pre-recording Parakeet warning & Record banner priority.** Warn before starting a recording if Parakeet isn't installed yet (**Set up Parakeet** or **Record audio only** so audio capture is never blocked). Show one Record setup banner at a time in strict priority: non-dismissible **Parakeet** first, then the dismissible **Speaker Identification** and **Summaries & Chat** banners.
 - **Chat empty state without a model.** Disable the Chat composer when no Summaries & Chat model is installed and show a clear inline card with **Set up Summaries & Chat** on compatible GPUs or a hardware-requirement notice on unsupported devices (removing the silent jump to Settings).
 - **Global pinned download progress indicator.** Pin a compact Downloads indicator with an elegant progress bar across all tabs until active model/runtime downloads complete; clicking expands per-download progress, speed/ETA, **Cancel**, and **View in Settings**.
-- **Unified CUDA 12 → CUDA 13 migration card.** Combine the split model repair and legacy CUDA 12 uninstall steps in a single guided **Upgrade from CUDA 12 to CUDA 13** card at the top of Settings → AI Add-ons (keeping standalone Uninstall/Repair controls as fallback).
-- **Storage, performance & runtime upgrades.** Changeable user-data storage location (`recordings/` + `chat/`) + matching ZIP64 Import/Restore, `backend/` bytecode decision, and bundled Python 3.14 / FFmpeg / `llama.cpp` / `onnx-asr` updates.
+- **Unified CUDA 12 → CUDA 13 migration card.** Combine the separate repair and legacy CUDA 12 uninstall steps in one guided **Upgrade from CUDA 12 to CUDA 13** card at the top of Settings → AI Add-ons (keeping standalone Uninstall/Repair controls as fallback).
+- **Performance.** Lower idle memory, faster cold start, faster long-recording transcription and near-instant History on large libraries. Measured on macOS arm64; Windows and Linux measurements are open.
+- **Storage & runtime upgrades (not started).** Changeable user-data storage location (`recordings/` + `chat/`) + matching ZIP64 Import/Restore, `backend/` bytecode decision, and bundled Python 3.14 / FFmpeg / `llama.cpp` / `onnx-asr` updates.
 
 ### Supporting work
 
@@ -180,7 +184,7 @@ Continue qualification alongside the product milestones. Additional models and s
 - **v0.5.0 Direct release and store-architecture readiness.** Ships Windows NSIS, notarized macOS DMG, and Linux AppImage/pacman/deb with `distributionMode` store compliance implemented and CPU-verified. See the [current qualification and remaining gates](../development/V0_5_QUALIFICATION.md).
 - **Microsoft Store (`MSIX`, target: `v0.5.1`).** Free individual Partner Center registration, MSIX packaging alongside NSIS, store-managed updates, per-feature Windows CUDA detection, and a bundled Parakeet CPU adapter for certification VMs.
 - **AUR (`avanevis-bin`) & Flathub (`Flatpak`, target: `v0.5.1`).** Claim `avanevis-bin` using [AUR_PACKAGE_GUIDE.md](../guides/AUR_PACKAGE_GUIDE.md) and [AUR_PACKAGING_AND_AUTOMATION.md](AUR_PACKAGING_AND_AUTOMATION.md), then publish an offline reproducible Flatpak under domain-verified `com.avanevis.AvaNevis`.
-- **Apple Developer ID notarized DMG (`v0.5.0`) → Mac App Store (`MAS`) prototype (`v0.5.1`).** The H-9 record covers hosted signing and local Gatekeeper evidence. Verify in-app updating on the final notarized v0.5.0 build and run the App Sandbox feasibility prototype targeting `v0.5.1` before App Store Connect submission.
+- **Apple Developer ID notarized DMG (`v0.5.0`) → Mac App Store (`MAS`) prototype (`v0.5.1`).** The H-9 record covers hosted signing and local Gatekeeper evidence. Verify in-app updating on the published v0.5.0 build and run the App Sandbox feasibility prototype targeting `v0.5.1` before App Store Connect submission.
 
 ---
 
@@ -194,7 +198,7 @@ Revisit after the core workflow is dependable:
 
 - **Linux expansion.** Broader desktop/hardware validation beyond the supported Core Beta hosts, including the still-open Ubuntu desktop recording/`safeStorage` smoke. Reference: [LINUX_SUPPORT.md](LINUX_SUPPORT.md).
 - **Optional private meeting-object sync** to user-controlled storage (never to a hosted AvaNevis backend). See [Meeting objects and private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md); not yet scheduled.
-- **Local inference performance** (recording finalization, Parakeet and llama.cpp). See [Local inference performance](LOCAL_INFERENCE_PERFORMANCE.md); further production-default changes remain deferred.
+- **Local inference performance** (recording finalization, Parakeet and llama.cpp). Most of the earlier candidates landed in v0.5.0 and v0.5.1. The [v2.10 investigation](LOCAL_INFERENCE_PERFORMANCE.md) keeps the history, and [todo.md](../../todo.md) tracks what is left, such as a quantized KV cache.
 - **Windows Authenticode signing** — qualify the signed Windows installer with the release credentials.
 - **Companion mobile apps** (iOS / Android) for remote review.
 - **Localized UI** (Spanish, French, etc.).
@@ -218,7 +222,7 @@ Revisit after the core workflow is dependable:
 - **Minor (1.X.0)** — New features, backwards compatible.
 - **Patch (1.2.X)** — Bug fixes and minor improvements.
 
-**Current release version:** v0.4.1 (next planned target: v0.5.0). Hardware acceptance and its limits are recorded separately from CI.
+**Current release version:** v0.5.0 (next planned target: v0.5.1). Hardware acceptance and its limits are recorded separately from CI.
 
 The v2.0 rebrand introduced a new Electron `productName`, which changes the user-data folder. Existing Meeting Transcriber installs won't see their old recordings until the user manually moves the data folder, so that release used a major version bump.
 

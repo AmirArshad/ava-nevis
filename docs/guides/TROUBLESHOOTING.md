@@ -251,6 +251,14 @@ Open **Settings → AI Add-ons** and check the Speakrs status. Update the NVIDIA
 
 ## General Issues
 
+### Start asks about Parakeet before recording
+
+From v0.5.1, Start shows a prompt when Parakeet isn't ready. Choose **Record audio only** to record now, then select **Transcribe** in History after setup. The other button opens **Settings → Transcription** without recording.
+
+### A download stays in the top bar
+
+From v0.5.1, the **Downloads** indicator shows setup progress on every tab. Select it to cancel a download or open its settings. A failed download stays listed until you select **Dismiss** or try again.
+
 ### Model download fails
 
 Open **Settings → Transcription** and check the error. Confirm you have the available disk space shown in setup and a working connection, then retry the download or use **Repair**. Previously saved recordings remain in History. See [GPU setup](SETUP_GPU.md) for accelerator errors.

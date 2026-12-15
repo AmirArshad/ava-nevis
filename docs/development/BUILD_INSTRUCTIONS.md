@@ -159,12 +159,12 @@ The installer includes:
 - ✅ Backend Python scripts
 - ✅ Third-party notices under `resources/legal/`
 
-**Direct-build artifacts downloaded through explicit Settings setup**
+**Direct-build artifacts downloaded through explicit setup (Settings or first-launch setup)**
 
 - Parakeet v3 model weights, Silero VAD for ONNX, and optional GPU runtime wheels
 - CUDA/GPU libraries (optional, user opt-in)
 - Speakrs pinned native model files
-- Summaries & Chat GGUF models (Qwen3.5, Gemma 4) and `llama.cpp` runtimes
+- Summaries & Chat GGUF models ([catalog](LOCAL_AI_MODEL_CATALOG.md)) and `llama.cpp` runtimes
 
 ## Build Artifacts
 
