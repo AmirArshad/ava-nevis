@@ -335,7 +335,13 @@ function createTranscriptionService(deps) {
 
   // Speakrs stage for Parakeet speaker-guided transcription. The guided module
   // runs only in --diarization-only mode since Whisper left in H-3.
-  function buildManagedDiarizationGuidedTranscriptionArgs({ audioPath, modelRef, requiredDevice, engine = 'speakrs' }) {
+  function buildManagedDiarizationGuidedTranscriptionArgs({
+    audioPath,
+    modelRef,
+    requiredDevice,
+    engine = 'speakrs',
+    preparedAudioDir = null,
+  }) {
     const args = [
       '--audio', audioPath,
       '--model-ref', modelRef || SPEAKRS_DIARIZATION_MODEL_ID,
@@ -345,6 +351,9 @@ function createTranscriptionService(deps) {
 
     if (requiredDevice) {
       args.push('--require-device', requiredDevice);
+    }
+    if (preparedAudioDir) {
+      args.push('--prepared-audio-dir', preparedAudioDir);
     }
 
     appendDiarizationEngineArg(args, engine);
@@ -368,6 +377,76 @@ function createTranscriptionService(deps) {
   // Service-scoped so the storage busy gate (hasActiveDownloadsOrSetup) sees
   // in-flight Parakeet setups started through registerIpc.
   const parakeetSetupControllers = new Map();
+
+  // Process-local cache of verified Parakeet device probes. Invalidated on
+  // setup/repair/validation/removal, path or Store CUDA dir changes, runtime
+  // directory stat changes, or any failed Parakeet child execution.
+  const verifiedParakeetProbeCache = new Map();
+
+  function invalidateParakeetProbeCache() {
+    verifiedParakeetProbeCache.clear();
+  }
+
+  function getParakeetRuntimeDirStamp(runtimePath) {
+    if (!runtimePath || typeof fs?.lstatSync !== 'function') {
+      return null;
+    }
+    try {
+      const stat = fs.lstatSync(runtimePath);
+      if (!stat || (typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink())) {
+        return null;
+      }
+      return `${Math.round(Number(stat.mtimeMs) || 0)}:${Math.round(Number(stat.ctimeMs) || 0)}`;
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function buildParakeetProbeCacheKey({ runtimePath, expectedDevice, adapterId = null, windowsSystemCudaDirs = [] }) {
+    const normalizedDir = runtimePath ? path.resolve(runtimePath) : '';
+    const normalizedCuda = Array.isArray(windowsSystemCudaDirs) ? windowsSystemCudaDirs : [];
+    return JSON.stringify([normalizedDir, String(expectedDevice || ''), String(adapterId || ''), normalizedCuda]);
+  }
+
+  function recordVerifiedParakeetProbe({ runtimePath, expectedDevice, adapterId = null, windowsSystemCudaDirs = [] }) {
+    const stamp = getParakeetRuntimeDirStamp(runtimePath);
+    if (!stamp || !runtimePath || !expectedDevice) {
+      return;
+    }
+    const key = buildParakeetProbeCacheKey({ runtimePath, expectedDevice, adapterId, windowsSystemCudaDirs });
+    verifiedParakeetProbeCache.set(key, {
+      device: expectedDevice,
+      deviceAvailable: true,
+      stamp,
+    });
+  }
+
+  function resolveValidatedPreparedAudioPath(candidatePath, expectedDir) {
+    if (!candidatePath || !expectedDir || typeof candidatePath !== 'string') {
+      return null;
+    }
+    const resolvedDir = path.resolve(expectedDir);
+    const resolvedFile = path.resolve(candidatePath);
+    const prefix = resolvedDir.endsWith(path.sep) ? resolvedDir : `${resolvedDir}${path.sep}`;
+    if (!resolvedFile.startsWith(prefix) || path.extname(resolvedFile).toLowerCase() !== '.wav') {
+      return null;
+    }
+    if (typeof fs?.lstatSync !== 'function') {
+      return null;
+    }
+    try {
+      const stat = fs.lstatSync(resolvedFile);
+      if (!stat || (typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink())) {
+        return null;
+      }
+      if (typeof stat.isFile === 'function' && !stat.isFile()) {
+        return null;
+      }
+      return resolvedFile;
+    } catch (_error) {
+      return null;
+    }
+  }
 
   const transcriptionQueueState = createTranscriptionQueueState();
   // meetingId → in-flight job promise (admission lock; reject duplicate retry/resume).
@@ -1147,10 +1226,18 @@ function createTranscriptionService(deps) {
     }) || '';
   }
 
-  async function probeParakeetAtRuntime(runtimePath, expectedDevice, registerProcess, { adapterId = null } = {}) {
+  async function probeParakeetAtRuntime(runtimePath, expectedDevice, registerProcess, { adapterId = null, bypassCache = false } = {}) {
     const windowsSystemCudaDirs = await getParakeetSystemCudaDirs(expectedDevice);
     if (requiresStoreParakeetCuda(expectedDevice) && windowsSystemCudaDirs.length === 0) {
       return { device: 'cpu', deviceAvailable: false };
+    }
+    const cacheKey = buildParakeetProbeCacheKey({ runtimePath, expectedDevice, adapterId, windowsSystemCudaDirs });
+    const currentStamp = getParakeetRuntimeDirStamp(runtimePath);
+    if (!bypassCache && currentStamp) {
+      const cached = verifiedParakeetProbeCache.get(cacheKey);
+      if (cached && cached.stamp === currentStamp && cached.deviceAvailable === true && cached.device === expectedDevice) {
+        return { device: cached.device, deviceAvailable: true };
+      }
     }
     const executable = resolveParakeetPythonExecutable({
       pythonExe: pythonConfig.pythonExe, backendPath: pythonConfig.backendPath,
@@ -1174,11 +1261,17 @@ function createTranscriptionService(deps) {
       cwd: pythonConfig.backendPath,
       registerProcess,
     });
-    return parseDeviceProbeStdout(stdout);
+    const parsed = parseDeviceProbeStdout(stdout);
+    if (parsed && parsed.deviceAvailable === true && parsed.device === expectedDevice) {
+      recordVerifiedParakeetProbe({ runtimePath, expectedDevice, adapterId, windowsSystemCudaDirs });
+    } else {
+      verifiedParakeetProbeCache.delete(cacheKey);
+    }
+    return parsed;
   }
 
   async function runParakeetProcess({ audioFile, candidatePath, request, runtimePath, modelPath,
-    vadPath, speakerTurnsPath = null, registerProcess, beforeSpawn }) {
+    vadPath, speakerTurnsPath = null, preparedAudioPath = null, registerProcess, beforeSpawn }) {
     const spec = getAdapterSpec(request.adapterId);
     const expectedDevice = spec.device;
     const expectedComputeType = spec.executionPrecision || 'float32';
@@ -1202,6 +1295,7 @@ function createTranscriptionService(deps) {
       ];
       if (vadPath) commandArgs.push('--vad-dir', vadPath);
       if (speakerTurnsPath) commandArgs.push('--speaker-turns-json', speakerTurnsPath);
+      if (preparedAudioPath) commandArgs.push('--prepared-audio', preparedAudioPath);
       const executable = resolveParakeetPythonExecutable({
         pythonExe: pythonConfig.pythonExe, backendPath: pythonConfig.backendPath,
         runtimeDir: runtimePath,
@@ -1231,6 +1325,7 @@ function createTranscriptionService(deps) {
           output.assertStdoutWithinLimit();
           if (spawnError) throw spawnError;
           if (code !== 0) {
+            invalidateParakeetProbeCache();
             throw buildParakeetProcessError(output.getStderr(), sanitizeTranscriptionError);
           }
           const result = JSON.parse(output.getStdout());
@@ -1264,6 +1359,12 @@ function createTranscriptionService(deps) {
             }
             previousStart = segment.start;
           }
+          recordVerifiedParakeetProbe({
+            runtimePath,
+            expectedDevice,
+            adapterId: request.adapterId,
+            windowsSystemCudaDirs,
+          });
           resolve(result);
         } catch (error) {
           reject(error);
@@ -1278,7 +1379,11 @@ function createTranscriptionService(deps) {
     return error;
   }
 
-  async function admitParakeetForAttempt(request, registerProcess, { signal = null, throwIfInterrupted = null } = {}) {
+  async function admitParakeetForAttempt(
+    request,
+    registerProcess,
+    { signal = null, throwIfInterrupted = null, skipStandaloneProbe = false } = {},
+  ) {
     const checkInterrupted = () => {
       if (typeof throwIfInterrupted === 'function') {
         throwIfInterrupted();
@@ -1324,17 +1429,19 @@ function createTranscriptionService(deps) {
     }
 
     checkInterrupted();
-    const probe = await (probeParakeetRuntime
-      ? probeParakeetRuntime(runtimePath, { expectedDevice: spec.device, adapterId: request.adapterId, registerProcess })
-      : probeParakeetAtRuntime(runtimePath, spec.device, registerProcess, { adapterId: request.adapterId }));
-    checkInterrupted();
-    if (!probe || probe.deviceAvailable !== true || probe.device !== spec.device) {
-      throw createParakeetError(
-        spec.device === 'cpu'
-          ? 'The Parakeet CPU runtime is unavailable for this attempt.'
-          : 'The Parakeet GPU is unavailable for this attempt.',
-        spec.device === 'cpu' ? 'PARAKEET_RUNTIME_INVALID' : 'PARAKEET_GPU_UNAVAILABLE',
-      );
+    if (probeParakeetRuntime || !skipStandaloneProbe) {
+      const probe = await (probeParakeetRuntime
+        ? probeParakeetRuntime(runtimePath, { expectedDevice: spec.device, adapterId: request.adapterId, registerProcess })
+        : probeParakeetAtRuntime(runtimePath, spec.device, registerProcess, { adapterId: request.adapterId }));
+      checkInterrupted();
+      if (!probe || probe.deviceAvailable !== true || probe.device !== spec.device) {
+        throw createParakeetError(
+          spec.device === 'cpu'
+            ? 'The Parakeet CPU runtime is unavailable for this attempt.'
+            : 'The Parakeet GPU is unavailable for this attempt.',
+          spec.device === 'cpu' ? 'PARAKEET_RUNTIME_INVALID' : 'PARAKEET_GPU_UNAVAILABLE',
+        );
+      }
     }
 
     return {
@@ -1346,12 +1453,13 @@ function createTranscriptionService(deps) {
     };
   }
 
-  function runParakeetDiarizationOnlyProcess({ audioFile, diarizationStatus, registerProcess }) {
+  function runParakeetDiarizationOnlyProcess({ audioFile, diarizationStatus, preparedAudioDir = null, registerProcess }) {
     const args = buildManagedDiarizationGuidedTranscriptionArgs({
       audioPath: audioFile,
       modelRef: diarizationStatus.modelRef,
       requiredDevice: diarizationStatus.requiredDevice,
       engine: diarizationStatus.engine,
+      preparedAudioDir,
     });
     return runDiarizationOnlyProcess({
       spawnProcess: spawnTrackedPython,
@@ -1448,13 +1556,14 @@ function createTranscriptionService(deps) {
               }
             };
 
-            const runAttempt = async (speakerTurns = null) => {
+            const runAttempt = async (speakerTurns = null, { preparedAudioPath = null, skipStandaloneProbe = false } = {}) => {
               throwIfInterrupted();
               let admitted;
               try {
                 admitted = await admitParakeetForAttempt(jobRequest, registerProcess, {
                   signal,
                   throwIfInterrupted,
+                  skipStandaloneProbe,
                 });
               } catch (error) {
                 error.parakeetStage = 'admission';
@@ -1481,6 +1590,7 @@ function createTranscriptionService(deps) {
                     modelPath: admitted.modelPath,
                     vadPath: admitted.vadPath,
                     speakerTurnsPath,
+                    ...(preparedAudioPath ? { preparedAudioPath } : {}),
                     registerProcess,
                     beforeSpawn: throwIfInterrupted,
                   });
@@ -1501,60 +1611,88 @@ function createTranscriptionService(deps) {
               }
             };
 
-            if (!canRunGuided) return runAttempt();
+            const canSkipDirectProbe = !runParakeetProcessForJob;
+            if (!canRunGuided) return runAttempt(null, { skipStandaloneProbe: canSkipDirectProbe });
 
             // Reject invalid Parakeet content before starting even the speaker pass.
             // runAttempt re-admits afterward in case files changed during that pass.
             try {
-              await admitParakeetForAttempt(jobRequest, registerProcess);
+              await admitParakeetForAttempt(jobRequest, registerProcess, {
+                signal,
+                throwIfInterrupted,
+              });
             } catch (error) {
               error.parakeetStage = 'admission';
               throw error;
             }
 
+            let guidedAudioDir = null;
+            let preparedAudioPath = null;
             try {
-              throwIfInterrupted();
-              const diarization = await (runParakeetDiarizationProcessForJob
-                ? runParakeetDiarizationProcessForJob({
-                  audioFile, diarizationStatus: guidedDiarizationStatus, registerProcess,
-                })
-                : runParakeetDiarizationOnlyProcess({
-                  audioFile, diarizationStatus: guidedDiarizationStatus, registerProcess,
-                }));
-              throwIfInterrupted();
-              if (!diarization || diarization.hasUsableWindows !== true
-                  || !Array.isArray(diarization.speakerSegments)) {
-                throw createParakeetError(
-                  'Speaker identification produced no usable transcription windows.',
-                  'PARAKEET_GUIDED_NO_WINDOWS',
-                );
+              if (!runParakeetDiarizationProcessForJob && typeof fs?.promises?.mkdtemp === 'function') {
+                guidedAudioDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'avanevis-parakeet-guided-audio-'));
               }
-
               try {
-                const guidedResult = await runAttempt(diarization);
-                guidedDiarizationResult = guidedResult.diarization || null;
-                return guidedResult;
+                throwIfInterrupted();
+                const diarization = await (runParakeetDiarizationProcessForJob
+                  ? runParakeetDiarizationProcessForJob({
+                    audioFile, diarizationStatus: guidedDiarizationStatus, registerProcess,
+                  })
+                  : runParakeetDiarizationOnlyProcess({
+                    audioFile,
+                    diarizationStatus: guidedDiarizationStatus,
+                    preparedAudioDir: guidedAudioDir,
+                    registerProcess,
+                  }));
+                throwIfInterrupted();
+                preparedAudioPath = resolveValidatedPreparedAudioPath(
+                  diarization && diarization.preparedAudioPath,
+                  guidedAudioDir,
+                );
+                if (!diarization || diarization.hasUsableWindows !== true
+                    || !Array.isArray(diarization.speakerSegments)) {
+                  throw createParakeetError(
+                    'Speaker identification produced no usable transcription windows.',
+                    'PARAKEET_GUIDED_NO_WINDOWS',
+                  );
+                }
+
+                try {
+                  const guidedResult = await runAttempt(diarization, {
+                    preparedAudioPath,
+                    skipStandaloneProbe: canSkipDirectProbe,
+                  });
+                  guidedDiarizationResult = guidedResult.diarization || null;
+                  return guidedResult;
+                } catch (error) {
+                  if (signal?.aborted || error.parakeetStage === 'admission') throw error;
+                  throwIfJobBlocked(meetingId, epoch);
+                  guidanceError = error;
+                }
               } catch (error) {
                 if (signal?.aborted || error.parakeetStage === 'admission') throw error;
                 throwIfJobBlocked(meetingId, epoch);
                 guidanceError = error;
               }
-            } catch (error) {
-              if (signal?.aborted || error.parakeetStage === 'admission') throw error;
-              throwIfJobBlocked(meetingId, epoch);
-              guidanceError = error;
-            }
 
-            const safeReason = summarizeDiarizationError(guidanceError && guidanceError.message)
-              || sanitizeTranscriptionError(guidanceError && guidanceError.message)
-              || 'Speaker-guided transcription failed.';
-            sendToRenderer(
-              'transcription-progress',
-              `Speaker-guided transcription failed; retrying with Parakeet on the full recording. ${safeReason}\n`,
-            );
-            upsertQueueJob(transcriptionQueueState, { meetingId, phase: QUEUE_JOB_PHASES.transcribing, percent: null });
-            publishTranscriptionQueueState();
-            return runAttempt();
+              const safeReason = summarizeDiarizationError(guidanceError && guidanceError.message)
+                || sanitizeTranscriptionError(guidanceError && guidanceError.message)
+                || 'Speaker-guided transcription failed.';
+              sendToRenderer(
+                'transcription-progress',
+                `Speaker-guided transcription failed; retrying with Parakeet on the full recording. ${safeReason}\n`,
+              );
+              upsertQueueJob(transcriptionQueueState, { meetingId, phase: QUEUE_JOB_PHASES.transcribing, percent: null });
+              publishTranscriptionQueueState();
+              return await runAttempt(null, {
+                preparedAudioPath,
+                skipStandaloneProbe: canSkipDirectProbe,
+              });
+            } finally {
+              if (guidedAudioDir) {
+                await fs.promises.rm(guidedAudioDir, { recursive: true, force: true }).catch(() => {});
+              }
+            }
           },
         });
 
@@ -2284,7 +2422,13 @@ function createTranscriptionService(deps) {
           windowsSystemCudaDirs,
           { adapterId },
         );
-        return parseDeviceProbeStdout(stdout);
+        const parsed = parseDeviceProbeStdout(stdout);
+        if (parsed && parsed.deviceAvailable === true && parsed.device === expectedDevice) {
+          recordVerifiedParakeetProbe({ runtimePath: runtimeDir, expectedDevice, adapterId, windowsSystemCudaDirs });
+        } else {
+          invalidateParakeetProbeCache();
+        }
+        return parsed;
       } catch (error) {
         if (cancelSignal && cancelSignal.aborted) throw error;
         if (error && error.code === 'AI_ADDON_SETUP_CANCELLED') throw error;
@@ -2418,6 +2562,7 @@ function createTranscriptionService(deps) {
       const operationId = crypto.randomUUID();
       const controller = new AbortController();
       parakeetSetupControllers.set(operationId, controller);
+      invalidateParakeetProbeCache();
       try {
         const status = await setupParakeetImplementation({
           ...parakeetTargetOptions(options),
@@ -2493,6 +2638,7 @@ function createTranscriptionService(deps) {
       const operationId = crypto.randomUUID();
       const controller = new AbortController();
       parakeetSetupControllers.set(operationId, controller);
+      invalidateParakeetProbeCache();
       sendParakeetProgress(operationId, 'waiting-for-validation');
       try {
         const status = await createAbortableComputeAction({
@@ -2536,6 +2682,7 @@ function createTranscriptionService(deps) {
           message: 'Parakeet removal was skipped because the app is quitting.',
         };
       }
+      invalidateParakeetProbeCache();
       try {
         return await removeParakeet({
           ...parakeetTargetOptions(options),
@@ -2543,6 +2690,8 @@ function createTranscriptionService(deps) {
         });
       } catch (error) {
         return { ok: false, code: error.code || 'PARAKEET_SETUP_BUSY', message: error.message };
+      } finally {
+        invalidateParakeetProbeCache();
       }
     });
 

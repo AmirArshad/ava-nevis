@@ -2381,3 +2381,91 @@ test('Parakeet admission forwards cancelSignal and aborts before probing when ca
   assert.equal(seenSignal, controller.signal);
   assert.equal(probes, 0);
 });
+
+test('ordinary Parakeet production path skips redundant standalone probe and re-probes after failure or invalidation', async (t) => {
+  const fs = require('node:fs');
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-probe-opt-'));
+  const recordingsDir = path.join(rootDir, 'recordings');
+  const runtimeDir = path.join(rootDir, 'runtime');
+  fs.mkdirSync(recordingsDir, { recursive: true });
+  fs.mkdirSync(runtimeDir, { recursive: true });
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+
+  const request = hostParakeetRequest();
+  const device = request.adapterId.includes('metal') ? 'metal' : 'cpu';
+  const computeType = device === 'cpu' ? 'int8' : 'float32';
+  const audioPath = path.join(recordingsDir, 'm.wav');
+  const transcriptPath = path.join(recordingsDir, 'm.md');
+  fs.writeFileSync(audioPath, 'RIFF', 'utf8');
+  fs.writeFileSync(transcriptPath, '# pending\n', 'utf8');
+
+  const meeting = {
+    id: 'probe-opt-meeting',
+    audioPath,
+    transcriptPath,
+    transcriptionStatus: 'pending',
+    transcriptionRequest: { ...request },
+  };
+
+  const spawnedBootstrapCalls = [];
+  const harness = createServiceHarness({
+    app: { getPath: () => rootDir, isPackaged: false },
+    getRecordingsDir: () => recordingsDir,
+    fs,
+    pythonConfig: { backendPath: rootDir, pythonExe: process.execPath, ffmpegPath: 'ffmpeg' },
+    runWallClockComputeAction: async ({ label, action }) => (
+      String(label).startsWith('Meeting lookup') ? meeting : action((proc) => proc, { signal: undefined })
+    ),
+    getGuidedDiarizationStatusForJob: async () => null,
+    getParakeetStatusForJob: async () => ({
+      status: 'ready',
+      artifactRevision: request.artifactRevision,
+      runtimeLockId: request.runtimeLockId,
+      runtimeDir,
+    }),
+    spawnParakeetPython: (args) => {
+      spawnedBootstrapCalls.push(args);
+      const proc = new EventEmitter();
+      proc.stdout = new EventEmitter();
+      proc.stderr = new EventEmitter();
+      proc.kill = () => {};
+      queueMicrotask(() => {
+        const outputIdx = args.indexOf('--output');
+        const candidatePath = outputIdx >= 0 ? args[outputIdx + 1] : '';
+        if (candidatePath) {
+          fs.writeFileSync(candidatePath, '# Meeting Transcription\n\n## Transcript\n\nhello\n', 'utf8');
+          proc.stdout.emit('data', Buffer.from(JSON.stringify({
+            text: 'hello',
+            segments: [{ start: 0, end: 1, text: 'hello' }],
+            duration: 1,
+            engine: 'parakeet',
+            device,
+            computeType,
+            language: 'en',
+            modelId: request.modelId,
+            boundaryPolicy: request.boundaryPolicy,
+            adapterId: request.adapterId,
+            artifactRevision: request.artifactRevision,
+            runtimeLockId: request.runtimeLockId,
+            output_file: candidatePath,
+          })));
+        } else {
+          proc.stdout.emit('data', Buffer.from(JSON.stringify({ device, deviceAvailable: true })));
+        }
+        proc.emit('close', 0);
+      });
+      return proc;
+    },
+    commitTranscriptionAttempt: async () => ({ ...meeting, transcriptionStatus: 'completed' }),
+  });
+
+  const job = harness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
+  await harness.computeQueue.runNext();
+  await job;
+
+  // Ordinary production path launches ONLY the transcriber child (no redundant --probe-device/--probe-cpu child).
+  assert.equal(spawnedBootstrapCalls.length, 1);
+  assert.equal(spawnedBootstrapCalls[0].includes('--run-module'), true);
+  assert.equal(spawnedBootstrapCalls[0].includes('--probe-device'), false);
+  assert.equal(spawnedBootstrapCalls[0].includes('--probe-cpu'), false);
+});

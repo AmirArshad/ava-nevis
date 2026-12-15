@@ -13,6 +13,7 @@ _ONNX_MODEL_NAMES = {
 }
 
 _MAX_CPU_INTRA_THREADS = 8
+_INV_INT16_SCALE = 1.0 / 32768.0
 # Variable-length 0.5-18.7 s audio windows benefit from kSameAsRequested
 # (avoiding power-of-two VRAM spikes on 6-8 GB GPUs) and HEURISTIC cuDNN
 # algorithm selection (avoiding per-shape exhaustive benchmark stalls).
@@ -154,9 +155,17 @@ class _BaseOnnxParakeet:
         import numpy as np
         if len(pcm) % 2:
             raise InvalidParakeetOutput('Invalid PCM length.')
-        audio = np.frombuffer(pcm, dtype='<i2').astype(np.float32) / 32768.0
-        if len(audio) == 0:
+        samples = np.frombuffer(pcm, dtype='<i2')
+        if len(samples) == 0:
             return []
+        # Skip Silero VAD + Conformer execution for pure digital-silence windows
+        # (short-circuits at the first non-zero sample in C for active speech),
+        # except before the first CUDA inference when lazy cuDNN maps must still
+        # be verified.
+        if (self.device != 'cuda' or getattr(self, '_verified_maps_after_infer', False)) and not samples.any():
+            return []
+        audio = samples.astype(np.float32)
+        audio *= _INV_INT16_SCALE
         words = []
         for segment in self.model.recognize(audio, sample_rate=16000):
             tokens = getattr(segment, 'tokens', None)

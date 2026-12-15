@@ -181,3 +181,138 @@ def test_guided_main_requires_diarization_only_and_redacts_errors(monkeypatch, c
     assert 'ERROR:' in captured.err
     assert 'hf_secret_token_value' not in captured.err
     assert '[redacted-token]' in captured.err
+
+
+def test_assign_words_to_speaker_turns_matches_quadratic_reference_exactly():
+    import math
+    import random
+    import re
+
+    def reference_assign(words, speaker_segments):
+        turns = guided.normalize_speaker_turns(speaker_segments)
+        assigned = []
+
+        def word_key(value):
+            return re.sub(r"[^\w]+", "", guided.normalize_whitespace(value).casefold())
+
+        def rank(item):
+            return (-item["_turnOverlap"], item["_turnStart"], item["speaker"])
+
+        for word in words:
+            if not isinstance(word, dict) or not isinstance(word.get("text"), str):
+                continue
+            start = guided._to_float(word.get("start"), math.nan)
+            end = guided._to_float(word.get("end"), math.nan)
+            if not math.isfinite(start) or not math.isfinite(end) or end <= start:
+                continue
+            choices = []
+            for turn in turns:
+                overlap = guided.temporal_overlap(word, turn)
+                if overlap > 0:
+                    choices.append({
+                        **word,
+                        "speaker": turn["speaker"],
+                        "_turnOverlap": overlap,
+                        "_turnStart": turn["start"],
+                    })
+            if not choices:
+                continue
+            candidate = min(choices, key=rank)
+            key = word_key(candidate.get("text"))
+            dup = next((idx for idx, existing in enumerate(assigned)
+                        if key and word_key(existing.get("text")) == key
+                        and guided.temporal_overlap(candidate, existing) > 0), None)
+            if dup is None:
+                assigned.append(candidate)
+            elif rank(candidate) < rank(assigned[dup]):
+                assigned[dup] = candidate
+
+        assigned.sort(key=lambda item: (item["start"], item["end"], item["speaker"]))
+        return [{k: v for k, v in item.items() if not k.startswith("_")} for item in assigned]
+
+    rng = random.Random(20260501)
+    vocab = ["Hello", "hello!", "  HELLO  ", "world", "the", "...", "don't", "10", "αβγ"]
+    for _trial in range(25):
+        turns = []
+        t = 0.0
+        for idx in range(20):
+            start = max(0.0, t + rng.uniform(-0.8, 0.6))
+            end = start + rng.uniform(0.3, 4.5)
+            turns.append({"start": round(start, 3), "end": round(end, 3), "speaker": f"SPEAKER_{idx % 3:02d}"})
+            t = start + rng.uniform(0.4, 2.5)
+        words = []
+        for _ in range(120):
+            ws = rng.uniform(0.0, max(1.0, t + 1.0))
+            we = ws + rng.uniform(-0.05, 0.8)
+            words.append({"start": round(ws, 3), "end": round(we, 3), "text": rng.choice(vocab)})
+        # Add deliberate overlapping duplicates from padded windows + non-dict/NaN noise.
+        words.extend([
+            {"start": turns[0]["start"] + 0.1, "end": turns[0]["start"] + 0.4, "text": "Hello!"},
+            {"start": turns[0]["start"] + 0.15, "end": turns[0]["start"] + 0.45, "text": "  hello  "},
+            {"start": float("nan"), "end": 1.0, "text": "bad"},
+            {"start": 1.0, "end": 2.0, "text": None},
+        ])
+        assert guided.assign_words_to_speaker_turns(words, turns) == reference_assign(words, turns)
+
+
+def test_prepare_diarization_audio_skips_ffmpeg_for_16k_mono_wav_and_converts_others(tmp_path, monkeypatch):
+    import wave
+    from backend.diarization import audio_prep
+
+    wav_16k = tmp_path / "already-16k.wav"
+    with wave.open(str(wav_16k), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"\x01\x00" * 1600)
+
+    spawns = []
+    monkeypatch.setattr(audio_prep.subprocess, "run", lambda cmd, **kw: spawns.append(cmd))
+
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    out = audio_prep.prepare_diarization_audio(str(wav_16k), str(work_dir), ffmpeg_path="ffmpeg")
+    assert out == wav_16k
+    assert spawns == []
+    assert wav_16k.exists()
+
+    wav_48k = tmp_path / "stereo-48k.wav"
+    with wave.open(str(wav_48k), "wb") as handle:
+        handle.setnchannels(2)
+        handle.setsampwidth(2)
+        handle.setframerate(48000)
+        handle.writeframes(b"\x01\x00" * 1600)
+
+    def fake_convert(cmd, **_kw):
+        spawns.append(cmd)
+        Path(cmd[-1]).write_bytes(b"RIFFconverted")
+        return type("Proc", (), {"returncode": 0})()
+
+    monkeypatch.setattr(audio_prep.subprocess, "run", fake_convert)
+    converted = audio_prep.prepare_diarization_audio(str(wav_48k), str(work_dir), ffmpeg_path="ffmpeg")
+    assert len(spawns) == 1
+    assert converted.parent == work_dir
+
+
+def test_diarize_for_guided_transcription_retains_prepared_audio_when_dir_provided(tmp_path, monkeypatch):
+    audio_path = tmp_path / "meeting.opus"
+    audio_path.write_bytes(b"opus")
+    prepared_dir = tmp_path / "shared-prep"
+    prepared_dir.mkdir()
+    prepared_wav = prepared_dir / "meeting.diarization.16k.wav"
+    prepared_wav.write_bytes(b"wav")
+
+    monkeypatch.setattr(guided, "prepare_diarization_audio", lambda _src, wdir, **_kw: Path(wdir) / prepared_wav.name)
+    monkeypatch.setattr(guided, "get_audio_duration_seconds", lambda _p: 3.5)
+    monkeypatch.setattr(
+        guided,
+        "run_diarization",
+        lambda _audio, **_kw: ([{"start": 0.0, "end": 2.0, "speaker": "SPEAKER_00"}], "exclusive_speaker_diarization", "coreml"),
+    )
+
+    result = guided.diarize_for_guided_transcription(
+        audio_path=str(audio_path),
+        prepared_audio_dir=str(prepared_dir),
+    )
+    assert result["preparedAudioPath"] == str(prepared_wav)
+    assert prepared_wav.exists()

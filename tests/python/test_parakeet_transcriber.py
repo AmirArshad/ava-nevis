@@ -658,9 +658,10 @@ def test_onnx_loaders_apply_tuned_session_options_and_cuda_provider_options(monk
     assert cuda_calls[1][1]['sess_options'].intra_op_num_threads == 1
 
 
-def test_metal_parakeet_clears_mlx_cache_after_each_window_and_on_error(monkeypatch):
+def test_metal_parakeet_clears_mlx_cache_periodically_and_on_error(monkeypatch):
     import sys
     from types import ModuleType
+    from backend.transcription.parakeet_mlx import _CACHE_CLEAR_INTERVAL
 
     cleared = []
 
@@ -673,11 +674,12 @@ def test_metal_parakeet_clears_mlx_cache_after_each_window_and_on_error(monkeypa
 
     fake_mx = SimpleNamespace(
         float32='f32',
+        bfloat16='bf16',
         array=lambda _arr: FakeArray(),
         clear_cache=lambda: cleared.append('clear'),
     )
     audio_mod = ModuleType('parakeet_mlx.audio')
-    audio_mod.get_logmel = lambda _audio, _cfg: 'mel'
+    audio_mod.get_logmel = lambda _audio, _cfg: FakeArray()
     parakeet_mod = ModuleType('parakeet_mlx.parakeet')
     parakeet_mod.DecodingConfig = lambda decoding=None: decoding
     parakeet_mod.Greedy = lambda: 'greedy'
@@ -686,15 +688,22 @@ def test_metal_parakeet_clears_mlx_cache_after_each_window_and_on_error(monkeypa
 
     adapter = MetalParakeet('unused')
     adapter.mx = fake_mx
+    adapter._dtype = fake_mx.bfloat16
     adapter.model = SimpleNamespace(
         preprocessor_config=SimpleNamespace(hop_length=160),
         generate=lambda _mel, decoding_config=None: [
             SimpleNamespace(tokens=[SimpleNamespace(text=' hello', start=0.1, duration=0.2)])
         ],
     )
-    words = adapter.transcribe_window(b'\x00\x00' * 320, input_start=0.0, input_end=1.0)
-    assert words == [{'start': 0.1, 'end': 0.30000000000000004, 'text': 'hello', 'estimated': False}]
+    for idx in range(_CACHE_CLEAR_INTERVAL):
+        words = adapter.transcribe_window(b'\x00\x00' * 320, input_start=0.0, input_end=1.0)
+        assert words == [{'start': 0.1, 'end': 0.30000000000000004, 'text': 'hello', 'estimated': False}]
+        if idx < _CACHE_CLEAR_INTERVAL - 1:
+            assert cleared == []
     assert cleared == ['clear']
+
+    adapter.clear_cache()
+    assert cleared == ['clear', 'clear']
 
     adapter.model = SimpleNamespace(
         preprocessor_config=SimpleNamespace(hop_length=160),
@@ -702,11 +711,12 @@ def test_metal_parakeet_clears_mlx_cache_after_each_window_and_on_error(monkeypa
     )
     with pytest.raises(InvalidParakeetOutput, match='Aligned tokens are missing'):
         adapter.transcribe_window(b'\x00\x00' * 320, input_start=0.0, input_end=1.0)
-    assert cleared == ['clear', 'clear']
+    assert cleared == ['clear', 'clear', 'clear']
 
     # Best-effort _clear_mlx_cache failure must never mask generate() or get_logmel() errors.
     adapter.mx = SimpleNamespace(
         float32='f32',
+        bfloat16='bf16',
         array=lambda _arr: FakeArray(),
         clear_cache=lambda: (_ for _ in ()).throw(RuntimeError('metal cache wedged')),
     )
@@ -717,12 +727,174 @@ def test_metal_parakeet_clears_mlx_cache_after_each_window_and_on_error(monkeypa
     cleared_on_logmel = []
     adapter.mx = SimpleNamespace(
         float32='f32',
+        bfloat16='bf16',
         array=lambda _arr: FakeArray(),
         clear_cache=lambda: cleared_on_logmel.append('clear'),
     )
     with pytest.raises(RuntimeError, match='PARAKEET_OUT_OF_MEMORY'):
         adapter.transcribe_window(b'\x00\x00' * 320, input_start=0.0, input_end=1.0)
     assert cleared_on_logmel == ['clear']
+
+
+def test_metal_loader_casts_to_bfloat16_when_available_and_keeps_float32_compute_type(tmp_path, monkeypatch):
+    import sys
+    from types import ModuleType
+    model_dir = tmp_path / 'model'
+    model_dir.mkdir()
+    (model_dir / 'config.json').write_text('{"target":"pinned"}', encoding='utf-8')
+    (model_dir / 'model.safetensors').write_bytes(b'pinned-weights')
+    casts = []
+
+    class Array:
+        def sum(self):
+            return self
+
+        def astype(self, dtype):
+            casts.append(dtype)
+            return self
+
+        def __float__(self):
+            return 4.0
+
+    class Model:
+        def load_weights(self, _path):
+            pass
+
+        def parameters(self):
+            return {'weight': Array()}
+
+        def update(self, _params):
+            pass
+
+    core = ModuleType('mlx.core')
+    core.gpu = object()
+    core.float32 = 'f32'
+    core.bfloat16 = 'bf16'
+    core.metal = SimpleNamespace(is_available=lambda: True)
+    core.set_default_device = lambda _device: None
+    core.ones = lambda _shape, dtype: Array()
+    core.eval = lambda *_values: None
+    mlx = ModuleType('mlx')
+    mlx.core = core
+    utils = ModuleType('mlx.utils')
+    utils.tree_flatten = lambda params: list(params.items())
+    utils.tree_unflatten = dict
+    parakeet = ModuleType('parakeet_mlx')
+    parakeet_utils = ModuleType('parakeet_mlx.utils')
+    parakeet_utils.from_config = lambda _config: Model()
+    for name, module in [('mlx', mlx), ('mlx.core', core), ('mlx.utils', utils),
+                         ('parakeet_mlx', parakeet), ('parakeet_mlx.utils', parakeet_utils)]:
+        monkeypatch.setitem(sys.modules, name, module)
+    adapter = MetalParakeet(str(model_dir))
+    adapter.load_model()
+    assert casts == ['bf16']
+    assert adapter.compute_type == 'float32'
+
+
+def test_parakeet_direct_wav_decode_uses_zero_ffmpeg_spawns_and_reuses_prepared_wav(tmp_path, monkeypatch):
+    import wave
+    from backend.transcription import parakeet_transcriber as pt_mod
+
+    wav_path = tmp_path / 'speech.wav'
+    sample_count = 16000 * 3
+    pcm_data = b''.join(int(i % 1000).to_bytes(2, 'little', signed=True) for i in range(sample_count))
+    with wave.open(str(wav_path), 'wb') as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(pcm_data)
+
+    spawns = []
+    monkeypatch.setattr(pt_mod.subprocess, 'run', lambda *a, **kw: spawns.append(a) or (_ for _ in ()).throw(AssertionError('unexpected ffmpeg spawn')))
+
+    transcriber = ParakeetTranscriber(model_dir='unused', adapter_id='parakeet-mlx-metal-v1', ffmpeg='ffmpeg')
+    assert transcriber._duration(str(wav_path)) == pytest.approx(3.0)
+    win1 = transcriber._decode(str(wav_path), 0.0, 1.5)
+    win2 = transcriber._decode(str(wav_path), 1.5, 3.0)
+    assert len(win1) == 16000 * 1.5 * 2
+    assert len(win2) == 16000 * 1.5 * 2
+    assert win1 == pcm_data[:len(win1)]
+    assert win2 == pcm_data[len(win1):]
+    assert spawns == []
+    transcriber.close()
+
+    # Reuse prepared WAV when source is compressed (e.g. Opus) while preserving source audioPath metadata.
+    fake_source = tmp_path / 'original.opus'
+    fake_source.write_bytes(b'OggS-fake')
+    out_md = tmp_path / 'out.md'
+    transcriber.adapter = FakeAdapter()
+    result = transcriber.transcribe_file(
+        str(fake_source),
+        str(out_md),
+        prepared_audio_path=str(wav_path),
+        guided_turns={
+            'speakerSegments': [{'start': 0.0, 'end': 2.5, 'speaker': 'SPEAKER_00'}],
+            'speakerCount': 1,
+            'modelRef': 'speakrs-community1-vbx',
+            'annotationSource': 'exclusive_speaker_diarization',
+            'device': 'coreml',
+        },
+    )
+    assert spawns == []
+    assert result['diarization']['audioPath'] == str(fake_source)
+    assert out_md.exists()
+
+
+def test_parakeet_non_16k_audio_decodes_once_and_cleans_up_temp_dir(tmp_path, monkeypatch):
+    import wave
+    from backend.transcription import parakeet_transcriber as pt_mod
+
+    source_48k = tmp_path / 'recording-48k.wav'
+    with wave.open(str(source_48k), 'wb') as handle:
+        handle.setnchannels(2)
+        handle.setsampwidth(2)
+        handle.setframerate(48000)
+        handle.writeframes(b'\x01\x00' * (48000 * 2 * 2))
+
+    ffmpeg_calls = []
+    created_temp_dirs = []
+
+    def fake_run(cmd, **kwargs):
+        ffmpeg_calls.append(cmd)
+        target_wav = Path(cmd[-1])
+        created_temp_dirs.append(target_wav.parent)
+        with wave.open(str(target_wav), 'wb') as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(16000)
+            handle.writeframes(b'\x02\x00' * (16000 * 2))
+        return SimpleNamespace(returncode=0, stdout=b'', stderr=b'')
+
+    monkeypatch.setattr(pt_mod.subprocess, 'run', fake_run)
+
+    transcriber = ParakeetTranscriber(model_dir='unused', adapter_id='parakeet-mlx-metal-v1', ffmpeg='ffmpeg')
+    transcriber.adapter = FakeAdapter()
+    result = transcriber.transcribe_file(str(source_48k), save_markdown=False)
+    assert len(ffmpeg_calls) == 1
+    assert result['duration'] == pytest.approx(2.0)
+    assert len(created_temp_dirs) == 1
+    assert not created_temp_dirs[0].exists()
+
+
+def test_cpu_parakeet_skips_pure_silence_windows_without_running_onnx():
+    from backend.transcription.parakeet_onnx import CpuParakeet
+
+    recognize_calls = []
+    adapter = CpuParakeet('unused')
+    adapter.model = SimpleNamespace(
+        recognize=lambda audio, sample_rate=16000: (
+            recognize_calls.append((len(audio), float(audio.max()), sample_rate))
+            or [SimpleNamespace(start=0.0, end=1.0, tokens=['▁hi'], timestamps=[0.1])]
+        ),
+    )
+    assert adapter.transcribe_window(b'\x00\x00' * 16000, input_start=0.0, input_end=1.0) == []
+    assert recognize_calls == []
+
+    words = adapter.transcribe_window(b'\x00\x40' * 160, input_start=0.0, input_end=1.0)
+    assert len(recognize_calls) == 1
+    assert recognize_calls[0][0] == 160
+    assert recognize_calls[0][1] == pytest.approx(16384.0 / 32768.0)
+    assert len(words) == 1
 
 
 def test_recommended_cpu_intra_threads_ignores_bool_and_honors_process_cpu_count(monkeypatch):

@@ -16,7 +16,10 @@ const {
   isPathInsideDirectory,
   mergeCaseInsensitiveEnv,
 } = require('../main-process/path-safety-helpers');
-const { findForeignPythonAbiExtensions } = require('../main-process/python-abi-helpers');
+const {
+  extractPythonExtensionAbiTag,
+  findForeignPythonAbiExtensions,
+} = require('../main-process/python-abi-helpers');
 
 const LIBRARY_NAME = /\.(?:dll|pyd|dylib|so)(?:\.\d+)*$/i;
 const RUNTIME_METADATA = new Set(['install.json', 'device.json']);
@@ -43,9 +46,76 @@ function isLibraryName(fileName) {
   return LIBRARY_NAME.test(String(fileName || ''));
 }
 
+const HASH_READ_BUFFER_MAX_BYTES = 4 * 1024 * 1024;
+const HASH_STREAM_CHUNK_BYTES = 1024 * 1024;
+
+function isStrictlyInsideRoot(candidateReal, realRoot) {
+  if (!candidateReal || !realRoot) {
+    return false;
+  }
+  const normalizedCandidate = process.platform === 'win32'
+    ? path.resolve(candidateReal).toLowerCase()
+    : path.resolve(candidateReal);
+  const normalizedRoot = process.platform === 'win32'
+    ? path.resolve(realRoot).toLowerCase()
+    : path.resolve(realRoot);
+  if (normalizedCandidate === normalizedRoot) {
+    return false;
+  }
+  const prefix = normalizedRoot.endsWith(path.sep) ? normalizedRoot : `${normalizedRoot}${path.sep}`;
+  return normalizedCandidate.startsWith(prefix);
+}
+
+async function hashFileSha256Native(filePath, cancelSignal = null) {
+  if (cancelSignal && cancelSignal.aborted) {
+    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
+  }
+  const fh = await fs.promises.open(filePath, fs.constants.O_RDONLY);
+  try {
+    if (cancelSignal && cancelSignal.aborted) {
+      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
+    }
+    const stat = await fh.stat();
+    if (stat.size <= HASH_READ_BUFFER_MAX_BYTES) {
+      const options = cancelSignal ? { signal: cancelSignal } : undefined;
+      const data = await fh.readFile(options);
+      if (cancelSignal && cancelSignal.aborted) {
+        throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
+      }
+      return crypto.createHash('sha256').update(data).digest('hex');
+    }
+    const hash = crypto.createHash('sha256');
+    const chunk = Buffer.allocUnsafe(HASH_READ_BUFFER_MAX_BYTES);
+    while (true) {
+      if (cancelSignal && cancelSignal.aborted) {
+        throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
+      }
+      const { bytesRead } = await fh.read(chunk, 0, chunk.length, null);
+      if (bytesRead === 0) {
+        break;
+      }
+      hash.update(bytesRead === chunk.length ? chunk : chunk.subarray(0, bytesRead));
+    }
+    if (cancelSignal && cancelSignal.aborted) {
+      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
+    }
+    return hash.digest('hex');
+  } catch (error) {
+    if (error && (error.name === 'AbortError' || error.code === 'ABORT_ERR')) {
+      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
+    }
+    throw error;
+  } finally {
+    await fh.close();
+  }
+}
+
 async function hashFileSha256(filePath, fsModule = fs, cancelSignal = null) {
   if (cancelSignal && cancelSignal.aborted) {
     throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
+  }
+  if (fsModule === fs) {
+    return hashFileSha256Native(filePath, cancelSignal);
   }
   const readStream = fsModule.createReadStream
     ? fsModule.createReadStream(filePath)
@@ -206,8 +276,7 @@ function verifyRuntimeTree(runtimeDir, lock, fsModule = fs) {
   return expected;
 }
 
-const HASH_READ_BUFFER_MAX_BYTES = 4 * 1024 * 1024;
-const HASH_STREAM_CHUNK_BYTES = 256 * 1024;
+// HASH_READ_BUFFER_MAX_BYTES and HASH_STREAM_CHUNK_BYTES are declared above.
 
 async function hashFileFast(filePath, sizeBytes, cancelSignal = null) {
   if (cancelSignal && cancelSignal.aborted) {
@@ -431,35 +500,101 @@ function verifyBundledParakeetRuntimeDir(bundledDir, { expectedPythonAbi = null,
     throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime directory could not be resolved.');
   }
 
+  const readdirSync = fsModule.readdirSync ? fsModule.readdirSync.bind(fsModule) : fs.readdirSync.bind(fs);
+  const expectedAbi = expectedPythonAbi ? String(expectedPythonAbi).toLowerCase() : null;
+  const foundAbis = new Set();
+  const useNativeFastPath = fsModule === fs;
+  const requirePerDirRealpath = !useNativeFastPath || process.platform === 'win32' || rootStat.dev == null;
   let fileCount = 0;
-  for (const entry of walkRuntimeEntries(bundledDir, fsModule)) {
-    if (entry.kind === 'symlink' || entry.kind === 'other') {
-      throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime contains an unexpected link or special file.');
+
+  const checkAbiName = (fileName) => {
+    if (!expectedAbi) return;
+    const lower = fileName.toLowerCase();
+    if (!lower.endsWith('.so') && !lower.endsWith('.pyd')) return;
+    const abiTag = extractPythonExtensionAbiTag(fileName);
+    if (abiTag && abiTag.toLowerCase() !== expectedAbi) {
+      foundAbis.add(abiTag.toLowerCase());
     }
-    let stat;
+  };
+
+  const stack = [bundledDir];
+  while (stack.length > 0) {
+    const currentDir = stack.pop();
+    let children;
     try {
-      stat = lstatSync(entry.fullPath);
+      children = readdirSync(currentDir, { withFileTypes: true });
     } catch (_error) {
-      throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime entry could not be inspected.');
+      throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime directory could not be inspected.');
     }
-    if (
-      (typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink())
-      || (entry.kind === 'directory' && typeof stat.isDirectory === 'function' && !stat.isDirectory())
-      || (entry.kind === 'file' && typeof stat.isFile === 'function' && !stat.isFile())
-    ) {
-      throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime contains an unexpected link or special file.');
-    }
-    let entryReal;
-    try {
-      entryReal = realpathSync(entry.fullPath);
-    } catch (_error) {
-      throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime entry could not be resolved.');
-    }
-    if (entryReal === realRoot || !isPathInsideDirectory(entryReal, realRoot, fsModule)) {
-      throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime entry resolves outside the runtime directory.');
-    }
-    if (entry.kind === 'file') {
+    for (const entry of children) {
+      const name = String((entry && entry.name) || '');
+      if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
+        throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime contains an unexpected entry name.');
+      }
+      if (typeof entry.isSymbolicLink === 'function' && entry.isSymbolicLink()) {
+        throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime contains an unexpected link or special file.');
+      }
+      const fullPath = path.join(currentDir, name);
+      const direntIsDir = typeof entry.isDirectory === 'function' && entry.isDirectory();
+      const direntIsFile = typeof entry.isFile === 'function' && entry.isFile();
+
+      if (useNativeFastPath && direntIsFile && !direntIsDir) {
+        // Every ancestor directory from bundledDir down is verified non-symlink
+        // and contained within realRoot, and dirent confirms a plain file.
+        fileCount += 1;
+        checkAbiName(name);
+        continue;
+      }
+
+      let stat;
+      try {
+        stat = lstatSync(fullPath);
+      } catch (_error) {
+        throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime entry could not be inspected.');
+      }
+      const statIsSymlink = typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink();
+      const statIsDir = typeof stat.isDirectory === 'function' && stat.isDirectory();
+      const statIsFile = typeof stat.isFile === 'function' && stat.isFile();
+      if (
+        statIsSymlink
+        || (direntIsDir && !statIsDir)
+        || (direntIsFile && !statIsFile)
+        || (!statIsDir && !statIsFile)
+      ) {
+        throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime contains an unexpected link or special file.');
+      }
+
+      if (statIsDir) {
+        if (requirePerDirRealpath) {
+          let entryReal;
+          try {
+            entryReal = realpathSync(fullPath);
+          } catch (_error) {
+            throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime entry could not be resolved.');
+          }
+          if (!isStrictlyInsideRoot(entryReal, realRoot)) {
+            throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime entry resolves outside the runtime directory.');
+          }
+        } else if (stat.dev !== rootStat.dev) {
+          throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime entry resolves outside the runtime directory.');
+        }
+        stack.push(fullPath);
+        continue;
+      }
+
+      if (!useNativeFastPath) {
+        let entryReal;
+        try {
+          entryReal = realpathSync(fullPath);
+        } catch (_error) {
+          throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime entry could not be resolved.');
+        }
+        if (!isStrictlyInsideRoot(entryReal, realRoot)) {
+          throw fail('PARAKEET_RUNTIME_INVALID', 'Bundled Parakeet runtime entry resolves outside the runtime directory.');
+        }
+      }
       fileCount += 1;
+      checkAbiName(name);
     }
   }
 
@@ -467,21 +602,16 @@ function verifyBundledParakeetRuntimeDir(bundledDir, { expectedPythonAbi = null,
     throw createStoreBundledRuntimeMissingError('Bundled Parakeet runtime directory is empty.');
   }
 
-  if (expectedPythonAbi) {
-    const abiScan = findForeignPythonAbiExtensions(bundledDir, {
-      expectedAbiTag: expectedPythonAbi,
-      fsModule,
-    });
-    if (abiScan && abiScan.hasMismatch) {
-      const error = fail(
-        'PARAKEET_RUNTIME_INVALID',
-        `Bundled Parakeet runtime contains incompatible Python ABI extensions (${abiScan.foundAbis.join(', ')} instead of ${abiScan.expectedAbiTag}).`,
-      );
-      error.abiMismatch = true;
-      error.expectedPythonAbi = abiScan.expectedAbiTag || expectedPythonAbi;
-      error.foundPythonAbis = abiScan.foundAbis;
-      throw error;
-    }
+  if (expectedAbi && foundAbis.size > 0) {
+    const sortedAbis = [...foundAbis].sort();
+    const error = fail(
+      'PARAKEET_RUNTIME_INVALID',
+      `Bundled Parakeet runtime contains incompatible Python ABI extensions (${sortedAbis.join(', ')} instead of ${expectedAbi}).`,
+    );
+    error.abiMismatch = true;
+    error.expectedPythonAbi = expectedAbi;
+    error.foundPythonAbis = sortedAbis;
+    throw error;
   }
 
   return { ok: true, runtimeDir: realRoot, fileCount };

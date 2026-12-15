@@ -782,3 +782,27 @@ test('verifyRuntimeHashes parallel path verifies small and >4 MiB files, rejects
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('hashFileSha256 native path hashes small and >4 MiB files and rejects cleanly on abort', async () => {
+  const crypto = require('node:crypto');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-native-hash-'));
+  try {
+    const smallBuf = Buffer.from('parakeet-config\n');
+    const largeBuf = Buffer.alloc(4 * 1024 * 1024 + 65536, 0x3c);
+    const smallFile = path.join(root, 'config.json');
+    const largeFile = path.join(root, 'model.safetensors');
+    fs.writeFileSync(smallFile, smallBuf);
+    fs.writeFileSync(largeFile, largeBuf);
+
+    const expectedSmall = crypto.createHash('sha256').update(smallBuf).digest('hex');
+    const expectedLarge = crypto.createHash('sha256').update(largeBuf).digest('hex');
+    assert.equal(await hashFileSha256(smallFile), expectedSmall);
+    assert.equal(await hashFileSha256(largeFile), expectedLarge);
+
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(hashFileSha256(largeFile, fs, controller.signal), { code: 'AI_ADDON_SETUP_CANCELLED' });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

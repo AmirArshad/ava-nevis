@@ -4,10 +4,14 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import wave
+import weakref
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -261,6 +265,95 @@ def _language_label(code: str | None) -> str:
     return _LANGUAGE_NAMES.get(code, code.upper())
 
 
+def _probe_wav_info(audio_path: str) -> dict | None:
+    """Inspect a local WAV header without spawning ffmpeg/ffprobe."""
+    path = Path(audio_path)
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    if not path.is_file() or st.st_size < 44:
+        return None
+    try:
+        with path.open('rb') as header_file:
+            if header_file.read(4) != b'RIFF':
+                return None
+        with wave.open(str(path), 'rb') as handle:
+            comptype = handle.getcomptype()
+            nchannels = handle.getnchannels()
+            sampwidth = handle.getsampwidth()
+            framerate = handle.getframerate()
+            nframes = handle.getnframes()
+    except (wave.Error, OSError, EOFError):
+        return None
+    if comptype != 'NONE' or nchannels <= 0 or sampwidth <= 0 or framerate <= 0 or nframes < 0:
+        return None
+    expected_data_bytes = nframes * nchannels * sampwidth
+    if nframes > 0 and st.st_size < expected_data_bytes + 44:
+        return None
+    duration = float(nframes) / float(framerate)
+    if not math.isfinite(duration) or duration < 0:
+        return None
+    return {
+        'resolved_path': str(path.resolve()),
+        'size': st.st_size,
+        'mtime_ns': st.st_mtime_ns,
+        'nchannels': nchannels,
+        'sampwidth': sampwidth,
+        'framerate': framerate,
+        'nframes': nframes,
+        'duration': duration,
+        'is_16k_mono_pcm16': (nchannels == 1 and sampwidth == 2 and framerate == SAMPLE_RATE),
+    }
+
+
+class _CachedPcmWavSource:
+    """Seekable 16 kHz mono PCM S16LE WAV reader with optional owned temp dir."""
+
+    def __init__(self, *, source_key: tuple[str, int, int], wav_path: str, nframes: int,
+                 temp_dir: str | None = None):
+        self.source_key = source_key
+        self.wav_path = wav_path
+        self.nframes = nframes
+        self.temp_dir = temp_dir
+        self._handle: wave.Wave_read | None = None
+
+    def read_window(self, start: float, end: float) -> bytes:
+        length = end - start
+        if length > 18.701 or length <= 0:
+            raise InvalidParakeetOutput('Audio window exceeds the bounded input.')
+        if self._handle is None:
+            self._handle = wave.open(self.wav_path, 'rb')
+        start_frame = max(0, int(round(start * SAMPLE_RATE)))
+        target_frames = max(0, int(round(length * SAMPLE_RATE)))
+        available = max(0, self.nframes - start_frame)
+        frame_count = min(target_frames, available)
+        if frame_count <= 0:
+            return b''
+        self._handle.setpos(start_frame)
+        pcm = self._handle.readframes(frame_count)
+        if len(pcm) > math.ceil(length * SAMPLE_RATE + 2) * 2:
+            raise InvalidParakeetOutput('Decoded window exceeds its sample bound.')
+        return pcm
+
+    def close(self) -> None:
+        handle = self._handle
+        self._handle = None
+        if handle is not None:
+            try:
+                handle.close()
+            except Exception:
+                pass
+        temp_dir = self.temp_dir
+        self.temp_dir = None
+        if temp_dir:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def _cleanup_pcm_source(source: _CachedPcmWavSource) -> None:
+    source.close()
+
+
 class ParakeetTranscriber(BaseTranscriber):
     def __init__(self, *, model_dir: str, adapter_id: str, ffmpeg: str,
                  ffprobe: str = '', runtime_lock_id: str = '', artifact_revision: str = '',
@@ -274,6 +367,70 @@ class ParakeetTranscriber(BaseTranscriber):
         self.vad_dir = vad_dir
         self.model_id = model_id or _DEFAULT_MODEL_ID
         self.adapter = None
+        self._pcm_source: _CachedPcmWavSource | None = None
+        self._pcm_finalizer: weakref.finalize | None = None
+
+    def _close_audio_cache(self) -> None:
+        finalizer = self._pcm_finalizer
+        self._pcm_finalizer = None
+        source = self._pcm_source
+        self._pcm_source = None
+        if finalizer is not None:
+            finalizer.detach()
+        if source is not None:
+            source.close()
+
+    def close(self) -> None:
+        self._close_audio_cache()
+
+    def _ensure_pcm_source(self, audio_path: str) -> _CachedPcmWavSource:
+        path = Path(audio_path)
+        st = path.stat()
+        source_key = (str(path.resolve()), st.st_size, st.st_mtime_ns)
+        if self._pcm_source is not None and self._pcm_source.source_key == source_key:
+            return self._pcm_source
+
+        self._close_audio_cache()
+        wav_info = _probe_wav_info(audio_path)
+        if wav_info is not None and wav_info['is_16k_mono_pcm16']:
+            source = _CachedPcmWavSource(
+                source_key=source_key,
+                wav_path=wav_info['resolved_path'],
+                nframes=wav_info['nframes'],
+                temp_dir=None,
+            )
+        else:
+            temp_dir = tempfile.mkdtemp(prefix='avanevis-parakeet-decode-')
+            temp_wav = str(Path(temp_dir) / 'decoded_16k_mono.wav')
+            try:
+                subprocess.run(
+                    [
+                        self.ffmpeg, '-nostdin', '-v', 'error', '-y',
+                        '-i', audio_path,
+                        '-ac', '1', '-ar', str(SAMPLE_RATE),
+                        '-f', 'wav', '-acodec', 'pcm_s16le',
+                        temp_wav,
+                    ],
+                    capture_output=True,
+                    check=True,
+                    timeout=300,
+                )
+                decoded_info = _probe_wav_info(temp_wav)
+                if decoded_info is None or not decoded_info['is_16k_mono_pcm16']:
+                    raise InvalidParakeetOutput('Decoded audio is not a valid 16 kHz mono WAV.')
+            except Exception:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+                raise
+            source = _CachedPcmWavSource(
+                source_key=source_key,
+                wav_path=temp_wav,
+                nframes=decoded_info['nframes'],
+                temp_dir=temp_dir,
+            )
+
+        self._pcm_source = source
+        self._pcm_finalizer = weakref.finalize(self, _cleanup_pcm_source, source)
+        return source
 
     def load_model(self):
         if self.adapter_id in _CPU_ADAPTER_IDS:
@@ -288,6 +445,9 @@ class ParakeetTranscriber(BaseTranscriber):
         self.adapter.load_model()
 
     def _duration(self, audio_path: str) -> float:
+        wav_info = _probe_wav_info(audio_path)
+        if wav_info is not None:
+            return wav_info['duration']
         # Installers contain FFmpeg but do not promise an FFprobe binary.
         probe = self.ffprobe if Path(self.ffprobe).is_file() else shutil.which(self.ffprobe)
         if probe:
@@ -315,79 +475,85 @@ class ParakeetTranscriber(BaseTranscriber):
         length = end - start
         if length > 18.701 or length <= 0:
             raise InvalidParakeetOutput('Audio window exceeds the bounded input.')
-        proc = subprocess.run([self.ffmpeg, '-nostdin', '-v', 'error', '-ss', f'{start:.6f}',
-                               '-i', audio_path, '-t', f'{length:.6f}', '-ac', '1',
-                               '-ar', str(SAMPLE_RATE), '-f', 's16le', '-acodec', 'pcm_s16le', '-'],
-                              capture_output=True, check=True, timeout=120)
-        pcm = proc.stdout
-        if len(pcm) > math.ceil(length * SAMPLE_RATE + 2) * 2:
-            raise InvalidParakeetOutput('Decoded window exceeds its sample bound.')
-        return pcm
+        source = self._ensure_pcm_source(audio_path)
+        return source.read_window(start, end)
 
     def transcribe_file(self, audio_path: str, output_path: str | None = None,
                         save_markdown: bool = True, guided_turns: dict | None = None,
-                        captions_output_path: str | None = None):
-        duration = self._duration(audio_path)
-        retained = []
-        diarization = None
-        guided_windows = None
-        speaker_segments = None
-        if guided_turns is not None:
-            from diarization.guided_transcription import build_diarization_guided_windows
+                        captions_output_path: str | None = None,
+                        prepared_audio_path: str | None = None):
+        decode_audio_path = audio_path
+        if prepared_audio_path:
+            prepared_info = _probe_wav_info(prepared_audio_path)
+            if prepared_info is not None and prepared_info['is_16k_mono_pcm16']:
+                decode_audio_path = prepared_audio_path
+        try:
+            duration = self._duration(decode_audio_path)
+            retained = []
+            diarization = None
+            guided_windows = None
+            speaker_segments = None
+            if guided_turns is not None:
+                from diarization.guided_transcription import build_diarization_guided_windows
 
-            if not isinstance(guided_turns, dict) or not isinstance(guided_turns.get('speakerSegments'), list):
-                raise InvalidParakeetOutput('Guided speaker turns are invalid.')
-            speaker_segments = guided_turns['speakerSegments']
-            guided_windows = build_diarization_guided_windows(
-                speaker_segments,
-                audio_duration=duration,
-                padding_seconds=.35,
-                max_window_seconds=18.0,
-                merge_gap_seconds=.6,
-                min_turn_seconds=.5,
-            )
-            if not guided_windows:
-                raise RuntimeError('PARAKEET_GUIDED_NO_WINDOWS')
+                if not isinstance(guided_turns, dict) or not isinstance(guided_turns.get('speakerSegments'), list):
+                    raise InvalidParakeetOutput('Guided speaker turns are invalid.')
+                speaker_segments = guided_turns['speakerSegments']
+                guided_windows = build_diarization_guided_windows(
+                    speaker_segments,
+                    audio_duration=duration,
+                    padding_seconds=.35,
+                    max_window_seconds=18.0,
+                    merge_gap_seconds=.6,
+                    min_turn_seconds=.5,
+                )
+                if not guided_windows:
+                    raise RuntimeError('PARAKEET_GUIDED_NO_WINDOWS')
 
-        if self.adapter is None:
-            self.load_model()
+            if self.adapter is None:
+                self.load_model()
 
-        if guided_turns is None:
-            for window in windows(duration):
-                pcm = self._decode(audio_path, window.input_start, window.input_end)
-                words = self.adapter.transcribe_window(pcm, input_start=window.input_start,
-                                                       input_end=window.input_end)
-                owned = retain_owned(words, window)
-                if retained:
-                    owned = repair_seam(retained, owned, window.ownership_start)
-                retained.extend(owned)
-        else:
-            from diarization.guided_transcription import (
-                assign_words_to_speaker_turns,
-            )
+            if guided_turns is None:
+                for window in windows(duration):
+                    pcm = self._decode(decode_audio_path, window.input_start, window.input_end)
+                    words = self.adapter.transcribe_window(pcm, input_start=window.input_start,
+                                                           input_end=window.input_end)
+                    owned = retain_owned(words, window)
+                    if retained:
+                        owned = repair_seam(retained, owned, window.ownership_start)
+                    retained.extend(owned)
+            else:
+                from diarization.guided_transcription import (
+                    assign_words_to_speaker_turns,
+                )
 
-            words = []
-            for window in guided_windows:
-                pcm = self._decode(audio_path, window['audioStart'], window['audioEnd'])
-                words.extend(self.adapter.transcribe_window(
-                    pcm,
-                    input_start=window['audioStart'],
-                    input_end=window['audioEnd'],
-                ))
-            retained = assign_words_to_speaker_turns(words, speaker_segments)
-            diarization = {
-                'status': 'completed',
-                'model': str(guided_turns.get('modelRef') or ''),
-                'completedAt': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
-                'audioPath': audio_path,
-                'speakerCount': int(guided_turns.get('speakerCount') or len({
-                    str(turn.get('speaker') or '') for turn in speaker_segments
-                    if isinstance(turn, dict)
-                })),
-                'annotationSource': str(guided_turns.get('annotationSource') or ''),
-                'device': str(guided_turns.get('device') or ''),
-                'speakerSegments': speaker_segments,
-            }
+                words = []
+                for window in guided_windows:
+                    pcm = self._decode(decode_audio_path, window['audioStart'], window['audioEnd'])
+                    words.extend(self.adapter.transcribe_window(
+                        pcm,
+                        input_start=window['audioStart'],
+                        input_end=window['audioEnd'],
+                    ))
+                retained = assign_words_to_speaker_turns(words, speaker_segments)
+                diarization = {
+                    'status': 'completed',
+                    'model': str(guided_turns.get('modelRef') or ''),
+                    'completedAt': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
+                    'audioPath': audio_path,
+                    'speakerCount': int(guided_turns.get('speakerCount') or len({
+                        str(turn.get('speaker') or '') for turn in speaker_segments
+                        if isinstance(turn, dict)
+                    })),
+                    'annotationSource': str(guided_turns.get('annotationSource') or ''),
+                    'device': str(guided_turns.get('device') or ''),
+                    'speakerSegments': speaker_segments,
+                }
+        finally:
+            self._close_audio_cache()
+            clear_cache = getattr(self.adapter, 'clear_cache', None)
+            if callable(clear_cache):
+                clear_cache()
         segments = assemble(retained, duration)
         names = {}
         if diarization is not None:
@@ -494,6 +660,7 @@ def main(argv=None):
     parser.add_argument('--ffmpeg', required=True)
     parser.add_argument('--ffprobe', default='')
     parser.add_argument('--speaker-turns-json', default='')
+    parser.add_argument('--prepared-audio', default='')
     parser.add_argument('--captions-output', default='')
     args = parser.parse_args(argv)
     guided_turns = None
@@ -510,6 +677,7 @@ def main(argv=None):
         args.output,
         guided_turns=guided_turns,
         captions_output_path=args.captions_output or None,
+        prepared_audio_path=args.prepared_audio or None,
     )
     sys.stdout.write(json.dumps(result, allow_nan=False) + '\n')
     return 0
