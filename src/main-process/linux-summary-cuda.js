@@ -2,7 +2,7 @@
 
 // Linux Summaries & Chat on CUDA 13 (H-6).
 //
-// The pinned llama.cpp b13023 CUDA 13.5 download carries its own hash-pinned
+// The pinned llama.cpp CUDA 13.5 download carries its own hash-pinned
 // libcudart/libcublas/libcublasLt .so.13, so Summaries & Chat needs nothing
 // from the retired managed CUDA 12 tree. This gate checks only what that build
 // cannot bring with it: an NVIDIA GPU that CUDA 13 supports and a driver new

@@ -214,8 +214,8 @@ def build_llama_cli_args(
         "--simple-io",
     ]
     inference = runtime.get("inference") or {}
-    # Pre-unification legacy b9173 installs (before Repair upgrades them to
-    # b13023) still expect --no-conversation for non-singleTurnOnly ChatML models.
+    # Legacy b9173 installs (before Repair upgrades them) still expect
+    # --no-conversation for non-singleTurnOnly ChatML models.
     if (
         not inference.get("singleTurnOnly")
         and "llama-cpp-b9173-" in str(runtime["executable"])

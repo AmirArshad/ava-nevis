@@ -384,8 +384,6 @@ const B13023_LLAMA_CPP_RUNTIME = deepFreeze({
   releaseUrl: 'https://github.com/ggml-org/llama.cpp/releases/tag/b13023',
 });
 
-const UNIFIED_LLAMA_CPP_RUNTIME = B13023_LLAMA_CPP_RUNTIME;
-
 function ggmlRuntimeArchive(assetId, fileName, sizeBytes, sha256, expandedBytes) {
   return llamaRuntimeArchive(fileName, sizeBytes, sha256, expandedBytes,
     `https://api.github.com/repos/ggml-org/llama.cpp/releases/assets/${assetId}`);
@@ -425,7 +423,7 @@ const B13023_LINUX_COMMON_REQUIRED_FILES = deepFreeze([
   { path: 'llama-b13023/llama-server', sha256: '64b624651cdfdff29b73b582f047b108af287096e02d0c67d2528b26a442a30f', sizeBytes: 30872 },
 ]);
 
-const B13023_LINUX_SYSTEM_LIBRARIES = deepFreeze([
+const LLAMA_LINUX_SYSTEM_LIBRARIES = deepFreeze([
   { fileName: 'libcuda.so.1', source: 'nvidia-driver', relativePath: null },
   { fileName: 'libssl.so.3', source: 'system', relativePath: null },
   { fileName: 'libcrypto.so.3', source: 'system', relativePath: null },
@@ -500,12 +498,13 @@ const B13023_SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
       { fileName: 'libcudart.so.12', source: 'summary-runtime', relativePath: 'cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64/libcudart.so.12' },
       { fileName: 'libcublas.so.12', source: 'summary-runtime', relativePath: 'cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64/libcublas.so.12' },
       { fileName: 'libcublasLt.so.12', source: 'summary-runtime', relativePath: 'cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64/libcublasLt.so.12' },
-      ...B13023_LINUX_SYSTEM_LIBRARIES,
+      ...LLAMA_LINUX_SYSTEM_LIBRARIES,
     ],
     validationStatus: 'ready',
   },
 });
 
+// v0.5.0's CUDA 13.5 build. Existing installs keep using it until Repair.
 const SUMMARY_RUNTIME_CUDA13_ARTIFACTS = deepFreeze({
   'win32-x64': {
     ...SUMMARY_RUNTIME_ARTIFACTS['win32-x64'], ...B13023_LLAMA_CPP_RUNTIME,
@@ -560,13 +559,129 @@ const SUMMARY_RUNTIME_CUDA13_ARTIFACTS = deepFreeze({
       { fileName: 'libcudart.so.13', source: 'summary-runtime', relativePath: 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64/libcudart.so.13' },
       { fileName: 'libcublas.so.13', source: 'summary-runtime', relativePath: 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64/libcublas.so.13' },
       { fileName: 'libcublasLt.so.13', source: 'summary-runtime', relativePath: 'cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64/libcublasLt.so.13' },
-      ...B13023_LINUX_SYSTEM_LIBRARIES,
+      ...LLAMA_LINUX_SYSTEM_LIBRARIES,
+    ],
+    validationStatus: 'ready',
+  },
+});
+
+const B13171_LLAMA_CPP_RUNTIME = deepFreeze({
+  runtime: 'llama.cpp',
+  version: 'b13171',
+  repository: 'ggml-org/llama.cpp',
+  commit: '88405c1afe4557e6e90e078650d94d61a3a568aa',
+  releaseUrl: 'https://github.com/ggml-org/llama.cpp/releases/tag/b13171',
+});
+
+// The build every new install and Repair gets, for every model.
+const UNIFIED_LLAMA_CPP_RUNTIME = B13171_LLAMA_CPP_RUNTIME;
+
+const B13171_LINUX_COMMON_REQUIRED_FILES = deepFreeze([
+  { path: 'llama-b13171/LICENSE', sha256: '94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d', sizeBytes: 1078 },
+  { path: 'llama-b13171/libggml-base.so.1.2.0', sha256: 'be36db670abf6e4703908ab712c6d27d836c82395f666fc03a9a62805df5997e', sizeBytes: 988232 },
+  { path: 'llama-b13171/libggml-cpu-alderlake.so', sha256: '952f553f7b31b754fe399b1e8e53cc950e9b6581b564ceebd4efba4f071707ae', sizeBytes: 1488712 },
+  { path: 'llama-b13171/libggml-cpu-cannonlake.so', sha256: '093a6c94502ef5d71f2828ba5069910412490020819f753dff8d43685725e65e', sizeBytes: 1672208 },
+  { path: 'llama-b13171/libggml-cpu-cascadelake.so', sha256: 'd29d1165dfddb35f2861e9dfc1ce3769c5fbbee63bff516256217637a67faf87', sizeBytes: 1684200 },
+  { path: 'llama-b13171/libggml-cpu-cooperlake.so', sha256: 'b1b29fcd21a964e50e9977298519f807b5522ae7118ccd5455f8cde5565ccd56', sizeBytes: 1684368 },
+  { path: 'llama-b13171/libggml-cpu-haswell.so', sha256: '78872bf6a734ba117d292cc98dec02c324f6654368c395a437766d10d4030c41', sizeBytes: 1488712 },
+  { path: 'llama-b13171/libggml-cpu-icelake.so', sha256: 'e9a3bfbc407db736b0a63e3948f0f1f66f7ba3b2ca281dd18e524eb288e7138b', sizeBytes: 1684200 },
+  { path: 'llama-b13171/libggml-cpu-ivybridge.so', sha256: '9d00eb682ca98b9c6f25d2ba98cfb6a3134a0938096f55f49725b13bf3b5f0f4', sizeBytes: 1412048 },
+  { path: 'llama-b13171/libggml-cpu-piledriver.so', sha256: 'bdc06d69874f8b962f6339689b37d15373b513173c8769743d9ade11a456cc6b', sizeBytes: 1412048 },
+  { path: 'llama-b13171/libggml-cpu-sandybridge.so', sha256: '80bd99d3c6936684d25eda841f7b5cced1ab3648139c9ba829494f2ea523853c', sizeBytes: 1389496 },
+  { path: 'llama-b13171/libggml-cpu-sapphirerapids.so', sha256: 'a90eccb8638b115edc7d0fcbda0e42df3db5bb44bbb6908d067e91932839dacc', sizeBytes: 1930152 },
+  { path: 'llama-b13171/libggml-cpu-skylakex.so', sha256: 'e04fdd7e6dd07a39d43149fc0dc0682fd7b8c9ec53e245121efcd1b75069f0a2', sizeBytes: 1672208 },
+  { path: 'llama-b13171/libggml-cpu-sse42.so', sha256: 'ec30fd6558cd04c5fe9fb415d7b90edc8268490b60f53762d85919cb94365f2e', sizeBytes: 1058464 },
+  { path: 'llama-b13171/libggml-cpu-x64.so', sha256: '851101cc693883cc918c69ab26c06cae1de394bca8f9c4cc6e8c067790ec409c', sizeBytes: 1058576 },
+  { path: 'llama-b13171/libggml-cpu-zen4.so', sha256: 'f8a9ddaff22dc4acaf8ba90fd00f539731d0cfd55e8ca4a3b1c160c7ddcabb91', sizeBytes: 1684368 },
+  { path: 'llama-b13171/libggml-rpc.so', sha256: 'f483625ba831eb3b9f5732dca9b1baadc81dd09424341968246069a7287e120d', sizeBytes: 343264 },
+  { path: 'llama-b13171/libggml.so.1.2.0', sha256: '9793733fafb658222f073e551128f2f5b5862070f063fcb401f4c2e5421cf108', sizeBytes: 55960 },
+  { path: 'llama-b13171/libllama-batched-bench-impl.so', sha256: 'b9d2d4dcba332213caedf994c6ff50ad718ab3ebe33419e9de13f166143f4818', sizeBytes: 44656 },
+  { path: 'llama-b13171/libllama-bench-impl.so', sha256: '812944e0687d7cc16d95f6d6d0acba65649d519882c011adbda9b610597bce5c', sizeBytes: 490064 },
+  { path: 'llama-b13171/libllama-cli-impl.so', sha256: '97226011d3a917ace979394d0a0c4478aa8eae2975b9ee92e64df52290b283ae', sizeBytes: 268744 },
+  { path: 'llama-b13171/libllama-common.so.1.1.1', sha256: '18aae55e09e5fddc5ece74135c4118b0c71870b71a8b93ecfbbb0d596551974d', sizeBytes: 7287032 },
+  { path: 'llama-b13171/libllama-completion-impl.so', sha256: '6fd54582ff206081b53f057c8f5d5fd771185185e6ed4997af54fc5425a7778f', sizeBytes: 143736 },
+  { path: 'llama-b13171/libllama-fit-params-impl.so', sha256: 'e580ffb88b93c7bb2b7084dc208c203fbb62dfd2b2d06114790815ba3ec77d23', sizeBytes: 44344 },
+  { path: 'llama-b13171/libllama-perplexity-impl.so', sha256: 'cf8e55eddc88ab8fb63fbf5444736c3cca6518717e78e92ea75909847db0c778', sizeBytes: 164776 },
+  { path: 'llama-b13171/libllama-quantize-impl.so', sha256: '469f1af25dedb3541d8da0fa22e753f26f222ee77cb651c5020a9389559c4629', sizeBytes: 120592 },
+  { path: 'llama-b13171/libllama-server-impl.so', sha256: '8f5c295f250d6d37e9ae49c595ee1e2166cc196541c02327243810347e7239d0', sizeBytes: 8116536 },
+  { path: 'llama-b13171/libllama.so.1.1.1', sha256: '83128b00361c8a9695c1759f5f5772578e6975f1876aee811bc7bd689214f215', sizeBytes: 6296344 },
+  { path: 'llama-b13171/libmtmd.so.1.1.1', sha256: '55dff74be112bdeb1f045729307f2e898c5bd68ad426a5ad9d3ce66d1b8c6225', sizeBytes: 3051368 },
+  { path: 'llama-b13171/llama-cli', sha256: 'f8ff1a440e49771e3f6457a746e5a1428ab8d879bd8b922acc8e0425f41ed818', sizeBytes: 1559304 },
+  { path: 'llama-b13171/llama-server', sha256: 'd45a47b24d10ce26808e3251bb7cff0b6dae4270e5c47ec885e6fca09f715010', sizeBytes: 30872 },
+]);
+
+const CURRENT_SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
+  'win32-x64': {
+    ...SUMMARY_RUNTIME_ARTIFACTS['win32-x64'], ...B13171_LLAMA_CPP_RUNTIME,
+    id: 'llama-cpp-b13171-win32-x64-cuda-13.5',
+    label: 'llama.cpp b13171 for Windows CUDA 13.5',
+    cudaMajor: 13,
+    artifacts: [
+      ggmlRuntimeArchive(864133954, 'llama-b13171-bin-win-cuda-13.5-x64.zip', 236039904, 'a3dda258640781774c571ad944708a854f8058970c5a64494c8e9af7d13b106a', 294578973),
+      ggmlRuntimeArchive(864126550, 'cudart-llama-bin-win-cuda-13.5-x64.zip', 426314199, 'c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba', 554866512),
+    ],
+  },
+  'darwin-arm64': {
+    ...SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'], ...B13171_LLAMA_CPP_RUNTIME,
+    id: 'llama-cpp-b13171-darwin-arm64-metal',
+    label: 'llama.cpp b13171 for macOS Metal',
+    artifacts: [
+      ggmlRuntimeArchive(864127653, 'llama-b13171-bin-macos-arm64.tar.gz', 17281988, '2aabc6be47f7287c30c734c6af2118a765b8e1db17bde84af3a34c134561d84b', 44905494),
+    ],
+  },
+  'linux-x64': {
+    id: 'llama-cpp-b13171-linux-x64-cuda-13.5',
+    label: 'llama.cpp b13171 for Linux CUDA 13.5',
+    ...B13171_LLAMA_CPP_RUNTIME,
+    platform: 'linux',
+    arch: 'x64',
+    acceleration: 'cuda',
+    cudaMajor: 13,
+    executableName: 'llama-cli',
+    runtimeFamilies: ['llama-cpp-cuda'],
+    artifacts: [
+      {
+        id: 'ggml-llama-cpp-b13171-linux-x64-cuda-13.5',
+        ...ggmlRuntimeArchive(864129057, 'llama-b13171-bin-ubuntu-cuda-13.5-x64.tar.gz', 235030143, '1ebb1a1c3a1bd818a7f8e626ce1722c29cfec232636425f0b5ae750e0d493116', 306984542),
+        license: 'MIT',
+        licenseUrl: `https://github.com/ggml-org/llama.cpp/blob/${B13171_LLAMA_CPP_RUNTIME.commit}/LICENSE`,
+        architecture: 'x64',
+        cudaMajor: 13,
+        requiredFiles: [
+          ...B13171_LINUX_COMMON_REQUIRED_FILES,
+          { path: 'llama-b13171/libggml-cuda.so', sha256: '37bb35f8b1477cbef104d7156e0ecb797622cd6c25263edee288bed0b3a10a08', sizeBytes: 245772352 },
+        ],
+      },
+      {
+        id: 'ggml-llama-cpp-b13171-cudart-linux-x64-cuda-13.5',
+        kind: 'cuda-runtime-archive',
+        ...ggmlRuntimeArchive(864124183, 'cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64.tar.gz', 444078997, '857bdea2a7756053af923f8773f994c2c249dd338c67a7708a3ba7c28e5b033f', 609742080),
+        architecture: 'x64',
+        cudaMajor: 13,
+        dynamicLibraryDir: 'cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64',
+        license: 'NVIDIA proprietary',
+        licenseUrl: 'https://docs.nvidia.com/cuda/eula/index.html',
+        requiredFiles: [
+          { path: 'cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64/libcublas.so.13', sha256: 'b43f57b2185afdc10537b8422177edc7c1436f98cced0d2dc216b5acf9eeb00c', sizeBytes: 57282152 },
+          { path: 'cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64/libcublasLt.so.13', sha256: '34e7a85fe998f33cff4e66968eb32b86ae973e10a66fc62e9ddb58d37763a1ff', sizeBytes: 551653208 },
+          { path: 'cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64/libcudart.so.13', sha256: 'be114eaabb3f3251cf30b6e334be5e8c3cf1b12c0a11c17295a810dd83cc141a', sizeBytes: 806720 },
+        ],
+      },
+    ],
+    requiredDynamicLibraries: [
+      { fileName: 'libcudart.so.13', source: 'summary-runtime', relativePath: 'cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64/libcudart.so.13' },
+      { fileName: 'libcublas.so.13', source: 'summary-runtime', relativePath: 'cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64/libcublas.so.13' },
+      { fileName: 'libcublasLt.so.13', source: 'summary-runtime', relativePath: 'cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64/libcublasLt.so.13' },
+      ...LLAMA_LINUX_SYSTEM_LIBRARIES,
     ],
     validationStatus: 'ready',
   },
 });
 
 const LEGACY_SUMMARY_RUNTIME_IDS = Object.freeze([
+  SUMMARY_RUNTIME_CUDA13_ARTIFACTS['win32-x64'].id,
+  B13023_SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'].id,
+  SUMMARY_RUNTIME_CUDA13_ARTIFACTS['linux-x64'].id,
   SUMMARY_RUNTIME_ARTIFACTS['win32-x64'].id,
   SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'].id,
   SUMMARY_RUNTIME_ARTIFACTS['linux-x64'].id,
@@ -718,7 +833,7 @@ function buildSummaryArtifact({ modelId, label, runtimeArchitecture, runtimeCata
     validationStatus,
     llamaCpp: {
       ...(runtimeCatalog === 'b13023' || runtimeCatalog === 'gemma' || runtimeArchitecture === 'gemma4' || runtimeArchitecture === 'inkling2_loop'
-        ? B13023_LLAMA_CPP_RUNTIME
+        ? UNIFIED_LLAMA_CPP_RUNTIME
         : runtimeCatalog === 'b12631'
           ? B12631_LLAMA_CPP_RUNTIME
           : PINNED_LLAMA_CPP_RUNTIME),
@@ -932,6 +1047,7 @@ const AI_MODEL_CATALOG = deepFreeze({
     b12631RuntimeArtifacts: B12631_SUMMARY_RUNTIME_ARTIFACTS,
     b13023RuntimeArtifacts: B13023_SUMMARY_RUNTIME_ARTIFACTS,
     cuda13RuntimeArtifacts: SUMMARY_RUNTIME_CUDA13_ARTIFACTS,
+    currentRuntimeArtifacts: CURRENT_SUMMARY_RUNTIME_ARTIFACTS,
     retiredModels: RETIRED_SUMMARY_MODELS,
     models: [
       {
@@ -1270,7 +1386,8 @@ function getSummaryArtifactForPlatform(modelId, platform = process.platform, arc
     return null;
   }
 
-  const selectedRuntime = catalog.summary.cuda13RuntimeArtifacts?.[platformKey]
+  const selectedRuntime = catalog.summary.currentRuntimeArtifacts?.[platformKey]
+    || catalog.summary.cuda13RuntimeArtifacts?.[platformKey]
     || (model.runtimeCatalog === 'gemma' && catalog.summary.gemmaRuntimeArtifacts?.[platformKey])
     || (model.runtimeCatalog === 'b13023' && catalog.summary.b13023RuntimeArtifacts?.[platformKey])
     || (model.runtimeCatalog === 'b12631' && catalog.summary.b12631RuntimeArtifacts?.[platformKey]);
@@ -1324,9 +1441,9 @@ function cloneSummaryRuntimeArtifact(runtimeArtifact) {
   };
 }
 
-// CUDA 12 builds pinned before H-6. They are never offered for a new install on
-// Windows or Linux; an existing install keeps working until Repair moves it to
-// the CUDA 13.5 build (see getCompatibleLegacySummaryRuntimes).
+// The per-model builds pinned before every model shared one current build: CUDA 12
+// on Windows and Linux, Metal on macOS. They are never offered for a new install;
+// an existing install keeps working until Repair (see getCompatibleLegacySummaryRuntimes).
 function getPreviousSummaryRuntimeArtifact(platformKey, catalog, model) {
   let runtimeArtifacts = catalog?.summary?.runtimeArtifacts || SUMMARY_RUNTIME_ARTIFACTS;
   if (model?.runtimeCatalog === 'gemma') {
@@ -1364,11 +1481,11 @@ function getSummaryRuntimeArtifactForPlatform(
   const model = modelId && getKnownSummaryModelById(modelId, catalog);
   if (model?.supportedPlatforms && model.supportedPlatforms[platform]?.status !== 'enabled') return null;
   const platformKey = `${platform}-${arch}`;
-  // Every NVIDIA path is CUDA 13 (Decision C1): new installs on Windows and
-  // Linux always get the pinned CUDA 13.5 build, whatever the model.
-  const cuda13Runtime = catalog?.summary?.cuda13RuntimeArtifacts?.[platformKey];
-  if (cuda13Runtime) {
-    return cloneSummaryRuntimeArtifact(cuda13Runtime);
+  // New installs always get the current build, whatever the model. On Windows
+  // and Linux that is always CUDA 13 (Decision C1).
+  const currentRuntime = catalog?.summary?.currentRuntimeArtifacts?.[platformKey];
+  if (currentRuntime) {
+    return cloneSummaryRuntimeArtifact(currentRuntime);
   }
   return cloneSummaryRuntimeArtifact(getPreviousSummaryRuntimeArtifact(platformKey, catalog, model));
 }
@@ -1406,10 +1523,12 @@ function getCompatibleLegacySummaryRuntimes(
       results.push(cloneSummaryRuntimeArtifact(entry));
     }
   };
-  // Legacy runtime continuity: Windows/Linux CUDA 12 builds used before H-6 and
-  // pre-unification macOS b9173/b12631 Metal builds keep working until Repair
+  // Legacy runtime continuity, newest first: the b13023 builds from v0.5.0
+  // (CUDA 13.5, Metal), then the Windows/Linux CUDA 12 builds used before H-6 and
+  // the macOS b9173/b12631 Metal builds. All keep working until Repair
   // (runtimeOutdated). Models requiring b13023+ features (qwen4exp / lazyMode)
   // never fall back to b12631.
+  pushUnique(catalog?.summary?.cuda13RuntimeArtifacts?.[platformKey]);
   pushUnique(getPreviousSummaryRuntimeArtifact(platformKey, catalog, model));
   if (
     (model.runtimeCatalog === 'b13023' || model.runtimeCatalog === 'gemma')
@@ -1431,6 +1550,7 @@ function getSummaryRuntimeById(runtimeId, catalog = AI_MODEL_CATALOG) {
   }
   const summaryCatalog = catalog?.summary || AI_MODEL_CATALOG.summary;
   const maps = [
+    summaryCatalog?.currentRuntimeArtifacts,
     summaryCatalog?.b13023RuntimeArtifacts,
     summaryCatalog?.cuda13RuntimeArtifacts,
     summaryCatalog?.gemmaRuntimeArtifacts,
@@ -2008,6 +2128,8 @@ module.exports = {
   B12631_LLAMA_CPP_RUNTIME,
   B12631_SUMMARY_RUNTIME_ARTIFACTS,
   B13023_LLAMA_CPP_RUNTIME,
+  B13171_LLAMA_CPP_RUNTIME,
+  CURRENT_SUMMARY_RUNTIME_ARTIFACTS,
   B13023_SUMMARY_RUNTIME_ARTIFACTS,
   CURATED_AI_MODELS,
   DEFAULT_DIARIZATION_MODEL_ID,

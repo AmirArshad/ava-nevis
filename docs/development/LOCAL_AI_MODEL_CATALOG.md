@@ -68,8 +68,8 @@ The catalog is organized into three hardware tiers (`Compact`, `Balanced`, and
   `inkling-2-mini` (`IQ4_NL`, 17,627,940,768 bytes).
 
 Bonsai 2 (`9B` — the smallest tier available upstream; Bonsai 2.5 shipped at `27B`
-only) and Bonsai 2.5 (`27B`) use stock `Q2_0` on upstream `llama.cpp` `b13023`
-(upgraded from `b12631`; while `PTQ1_0`, `PQ2_0`, and `-mtp` speculative variants target the custom
+only) and Bonsai 2.5 (`27B`) use stock `Q2_0` on upstream `llama.cpp` `b13171`
+(upgraded from `b13023`; while `PTQ1_0`, `PQ2_0`, and `-mtp` speculative variants target the custom
 `PrismML-Eng/llama.cpp` fork). Both Bonsai models (`2 9B` and `2.5 27B`) and
 `qwen3.8-27b` pass `--reasoning off`,
 `--reasoning-effort none`, and `--reasoning-budget 0` to preserve output tokens
@@ -78,7 +78,7 @@ for structured responses; `qwen4-35b-a3b` passes `--reasoning off`,
 which Qwen4's Jinja template rejects in favor of `off`/`low`/`high`/`xhigh`,
 and lazy-reading the 20B PLE n-gram shard from disk for `12.48 GiB` Metal 32k
 peak RSS on Apple M4 Pro while hard-blocking 12 GB discrete GPUs such as RTX
-4070 as `needs_more_memory`); whereas `inkling-2-mini` on `b13023` passes
+4070 as `needs_more_memory`); whereas `inkling-2-mini` passes
 `--reasoning auto`, `--reasoning-effort minimal`, and `--reasoning-budget 256`
 (with `[Start thinking]...[End thinking]` output stripping).
 The catalog uses text weights with a 32,768-token context window. Memory tiers
@@ -90,26 +90,28 @@ measured `b12631` Metal 32k peak RSS floor (`10,332,700,672` B / `9.62 GiB` in
 [qualification record](V3_2_QUALIFICATION.md) lists verified pins,
 measurements and platform checks.
 
-Since `H-6` (`2026-12-11`), all catalog summary models (Qwen3.5, Gemma 4,
+Since v0.5.1, all catalog summary models (Qwen3.5, Gemma 4,
 Bonsai 2 `9B`, Bonsai 2.5 `27B`, Ministral 3 14B, Qwen 3.8 27B, Qwen 4 35B-A3B,
-and Inkling 2 Mini) default to official `ggml-org/llama.cpp` `b13023` CUDA 13.5
-on Windows x64 and Linux x64 (`SUMMARY_RUNTIME_CUDA13_ARTIFACTS`) and `b13023`
-Metal on macOS arm64.
+and Inkling 2 Mini) default to official `ggml-org/llama.cpp` `b13171`: CUDA 13.5
+on Windows x64 and Linux x64 and Metal on macOS arm64
+(`CURRENT_SUMMARY_RUNTIME_ARTIFACTS`). What was and was not tested on that build is in
+[V0_5_1_RUNTIME_UPGRADES.md](V0_5_1_RUNTIME_UPGRADES.md).
 Windows 11 RTX 4070 32k runtime comparisons and their limits are recorded in the
 [qualification record](V3_2_QUALIFICATION.md).
-Existing CUDA 12 shared runtime installations (`b13023` CUDA 12.4/12.8,
+Existing v0.5.0 installations (`b13023` CUDA 13.5 and Metal,
+`SUMMARY_RUNTIME_CUDA13_ARTIFACTS`) and CUDA 12 shared runtime installations (`b13023` CUDA 12.4/12.8,
 `b12631`, and Qwen3.5 `b9173` / ai-dock `v0.3.0`) remain registered
 (`B13023_SUMMARY_RUNTIME_ARTIFACTS`, `B12631_SUMMARY_RUNTIME_ARTIFACTS`,
 `LEGACY_SUMMARY_RUNTIME_IDS`, `getSummaryRuntimeById`) and accepted by
 `checkSummaryRuntimeCache` (with full pinned SHA-256 verification) as
 legacy-install continuity (`runtimeOutdated: true`) so existing installs keep
-working until the user runs Repair to move to CUDA 13.5 and remove the old files.
+working until the user runs Repair to move to the current build and remove the old files.
 Existing private runtimes remain readable until verified adoption. Check the hardware
 results and remaining gates in the [v3.1 qualification record](V3_1_QUALIFICATION.md),
 [v3.2 qualification record](V3_2_QUALIFICATION.md), and [v0.5.0 qualification record](V0_5_QUALIFICATION.md).
 
 Inkling 2 Mini uses the official ggml-org `IQ4_NL` pin and is wired to the
-shared `b13023` runtime (upgraded from `b12631`, which was 20 commits ahead of
+shared `b13171` runtime (`b12631` and later carry
 the loop-layer scale fix `690b87d8`) with 32,768-token context, bounded
 minimal-reasoning settings (`--reasoning auto`, `--reasoning-effort minimal`,
 `--reasoning-budget 256`), `check_summary_language` reasoning-budget token
@@ -122,19 +124,23 @@ before enabling Chat. Working-memory recommendations remain advisory.
 
 ### Linux and Windows summary runtime pins (H-6: CUDA 13.5 default)
 
-Since `H-6` (`2026-12-11`), new Windows and Linux Summaries & Chat installs for
-every catalog model use `SUMMARY_RUNTIME_CUDA13_ARTIFACTS`:
-- Linux: `llama-cpp-b13023-linux-x64-cuda-13.5`, official `ggml-org/llama.cpp`
-  `b13023` Ubuntu CUDA 13.5 x64 paired with
-  `cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64.tar.gz` (`libcudart.so.13`,
+New Windows and Linux Summaries & Chat installs for every catalog model use
+`CURRENT_SUMMARY_RUNTIME_ARTIFACTS` (CUDA 13.5 since `H-6`, `b13171` since v0.5.1):
+- Linux: `llama-cpp-b13171-linux-x64-cuda-13.5`, official `ggml-org/llama.cpp`
+  `b13171` Ubuntu CUDA 13.5 x64 paired with
+  `cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64.tar.gz` (`libcudart.so.13`,
   `libcublas.so.13`, `libcublasLt.so.13`; no NCCL dependency, no managed CUDA 12
   tree dependency). Linux checks the live CUDA 13 GPU/driver gate
   (`src/main-process/linux-summary-cuda.js`) and verifies single-source `.so.13`
   loading via `/proc/<pid>/maps`.
-- Windows: `llama-cpp-b13023-win32-x64-cuda-13.5`, official `b13023` Windows
+- Windows: `llama-cpp-b13171-win32-x64-cuda-13.5`, official `b13171` Windows
   CUDA 13.5 x64 paired with `cudart-llama-bin-win-cuda-13.5-x64.zip` (Store MSIX
   bundles only the trimmed CUDA 13.5 `llama.cpp` binaries per Decision `S1-A`,
   rejecting CUDA 12 `ggml-cuda.dll`).
+
+v0.5.0 installs keep the `b13023` CUDA 13.5 build
+(`cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64.tar.gz` on Linux) until Repair. It is reported as
+outdated without `legacyCudaMajor`, so the CUDA 12 upgrade card does not list it.
 
 Pre-H-6 CUDA 12 pins remain registered only for legacy-install continuity until
 Repair: the legacy Linux Qwen3.5 summary lane uses
@@ -174,6 +180,9 @@ The first three decisions below record the pre-Workstream-H assessment. Current 
     - Runtime: `parakeet-mlx 0.8.1` (`parakeet_mlx-0.8.1-py3-none-any.whl`, `42,857` B, `cd3cfcd4bfb3cd2ecf6918dc44dbb2ae81a624c020b3afe811544a0cf6e7e889`; `v0.5.1` `executionPrecision: "bfloat16"` `lockDigest` `603f70ed8d522f267efcd6c535dc08593c617ba1cb2df8397d633fe78a46012b`, updated from `v0.5.0` `float32` `f80912e27d21f83167a1dce222fed0612c61d48cdefe8f15829b0480c86207b7`; upgraded from `0.8.0` for commit `ab9a23744`, fixing out-of-bounds Metal STFT reads when `win_length < n_fft`).
 
 ### Local-model runtime evaluation and tuning reference (`2026-12-12`)
+
+This table records the v0.5.0 decisions. The v0.5.1 decisions that replace its `llama.cpp`
+and `onnx-asr` rows are in [V0_5_1_RUNTIME_UPGRADES.md](V0_5_1_RUNTIME_UPGRADES.md).
 
 | Stack | Pinned runtime | Latest upstream (`2026-12-12`) | Decision & implemented tuning | Intentionally deferred (`v0.5.1`) |
 |---|---|---|---|---|

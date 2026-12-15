@@ -1527,6 +1527,7 @@ function validateLinuxCuda13SummaryRuntimePins(runtimeArtifact, auditedRuntimes)
 
 function getAuditedLinuxSummaryRuntimes() {
   return [
+    AI_MODEL_CATALOG.summary.currentRuntimeArtifacts?.['linux-x64'],
     AI_MODEL_CATALOG.summary.b13023RuntimeArtifacts?.['linux-x64'],
     AI_MODEL_CATALOG.summary.cuda13RuntimeArtifacts?.['linux-x64'],
     AI_MODEL_CATALOG.summary.b12631RuntimeArtifacts?.['linux-x64'],
@@ -2333,15 +2334,14 @@ async function checkSummaryRuntimeCache({
         verifyChecksumIfChanged,
       });
       if (legacyResult.installed) {
-        // Legacy runtimes installed before H-6 (CUDA 12) or before macOS b13023
-        // unification keep working, but are flagged outdated so Repair upgrades
-        // them cleanly to the pinned runtime.
+        // Every earlier runtime keeps working, but is flagged outdated so Repair
+        // upgrades it to the pinned one. Only CUDA 12 builds set legacyCudaMajor:
+        // a v0.5.0 install is already CUDA 13 and needs an ordinary Repair.
         const isLegacyCuda12 = (platform === 'win32' || platform === 'linux')
           && isLegacyCuda12SummaryRuntime(legacyRuntime);
-        const isLegacyMacMetal = platform === 'darwin'
-          && Boolean(runtimeArtifact?.id)
-          && legacyRuntime.id !== runtimeArtifact.id;
-        const runtimeOutdated = isLegacyCuda12 || isLegacyMacMetal;
+        const isLegacyMacMetal = platform === 'darwin';
+        const runtimeOutdated = isLegacyCuda12
+          || Boolean(runtimeArtifact?.id && legacyRuntime.id !== runtimeArtifact.id);
         return {
           supported: Boolean(sourceArtifact && legacyRuntime),
           ...legacyResult,

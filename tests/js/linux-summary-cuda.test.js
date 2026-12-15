@@ -23,8 +23,8 @@ const { isLinuxCudaStatusReadyForAdmission } = require('../../src/main-process/l
 
 // /proc maps are POSIX on every host; fixed POSIX paths keep these tests
 // meaningful on Windows CI as well.
-const ROOT = '/home/user/.config/AvaNevis/ai-addons/runtimes/llama-cpp/llama-cpp-b13023-linux-x64-cuda-13.5/extract';
-const CUDART_DIR = `${ROOT}/cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64`;
+const ROOT = '/home/user/.config/AvaNevis/ai-addons/runtimes/llama-cpp/llama-cpp-b13171-linux-x64-cuda-13.5/extract';
+const CUDART_DIR = `${ROOT}/cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64`;
 const MANAGED_CUDA12 = '/home/user/.config/AvaNevis/ai-addons/cuda/python/nvidia';
 const identity = (target) => target;
 
@@ -43,8 +43,8 @@ function buildMaps(files) {
 }
 
 const GOOD_MAPS_FILES = [
-  `${ROOT}/llama-b13023/llama-server`,
-  `${ROOT}/llama-b13023/libggml-cuda.so`,
+  `${ROOT}/llama-b13171/llama-server`,
+  `${ROOT}/llama-b13171/libggml-cuda.so`,
   `${CUDART_DIR}/libcudart.so.13.2.75`,
   `${CUDART_DIR}/libcublas.so.13.4.0.1`,
   `${CUDART_DIR}/libcublasLt.so.13.4.0.1`,
@@ -343,7 +343,7 @@ test('a llama.cpp child that did not load the CUDA 13 runtime or the driver fail
 test('parseMappedLibraryPaths preserves consecutive spaces and tabs in mapped paths', () => {
   const spacedRoot = '/home/alice/My  Data/AvaNevis/ai-addons/runtimes/llama-cpp/cuda-13.5/extract';
   const files = [
-    `${spacedRoot}/llama-b13023/llama-server`,
+    `${spacedRoot}/llama-b13171/llama-server`,
     `${spacedRoot}/cudart/libcudart.so.13.2.75`,
     `${spacedRoot}/cudart/libcublas.so.13.4.0.1`,
     '/usr/lib/libcuda.so.1',

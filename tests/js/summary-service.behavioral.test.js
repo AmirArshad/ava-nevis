@@ -205,7 +205,7 @@ test('generate-summary stays fail-closed before spawning preflight when the feat
   assert.deepEqual(getSpawnedArgs(), []);
 });
 
-const LINUX_CUDA13_RUNTIME = { id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 };
+const LINUX_CUDA13_RUNTIME = { id: 'llama-cpp-b13171-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 };
 const LINUX_LEGACY_CUDA12_RUNTIME = { id: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8', acceleration: 'cuda' };
 
 function linuxInstalledStatus(runtimeArtifact, overrides = {}) {
@@ -749,7 +749,7 @@ test('generate-summary shares resident loopback llama-server with Chat via summa
     },
     summary: { summary: 'Warm server summary' },
   };
-  const runtimeArtifact = { id: 'llama-cpp-b13023-darwin-arm64-metal', acceleration: 'metal' };
+  const runtimeArtifact = { id: 'llama-cpp-b13171-darwin-arm64-metal', acceleration: 'metal' };
   const artifact = {
     id: 'qwen-artifact',
     modelId: 'qwen3.5-9b-q4-k-m',
@@ -1021,7 +1021,7 @@ test('M1: CLI fallback summary strictly releases resident llama-server before sp
     modelLabel: 'Qwen 9B',
     inference: { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
   };
-  const runtimeArtifact = { id: 'llama-cpp-b13023-darwin-arm64-metal' };
+  const runtimeArtifact = { id: 'llama-cpp-b13171-darwin-arm64-metal' };
   const slot = createSummaryProcessSlot({ platform: 'darwin', kill: () => { const e = new Error('ESRCH'); e.code = 'ESRCH'; throw e; } });
 
   const events = [];

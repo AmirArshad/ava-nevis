@@ -75,7 +75,7 @@ function makeQaHarness({
   const recordingsDir = path.join(tmpDir, 'recordings');
   const runtimeArtifactStub = runtimeCudaMajor === 12
     ? { id: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8', acceleration: 'cuda' }
-    : { id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 };
+    : { id: 'llama-cpp-b13171-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 };
   const extractDir = path.join(tmpDir, 'ai-addons', 'models', 'summary', 'qwen3.5-9b-q4-k-m', 'runtime', `${platform}-${arch}`, 'extract', runtimeCudaMajor === 12 ? 'cuda-12.8' : 'cuda-13.5');
   const modelDir = path.join(tmpDir, 'ai-addons', 'models', 'summary', 'qwen3.5-9b-q4-k-m');
   fs.mkdirSync(recordingsDir, { recursive: true });
@@ -545,11 +545,11 @@ test('Linux falls back to llama-cli when llama-server sibling is absent or check
   // Checksum mismatch also forces cli fallback cleanly.
   const mismatchBin = resolveLlamaServerBinary({
     runtimeDir: path.dirname(path.dirname(h.extractDir)),
-    runtimeArtifact: { id: 'llama-cpp-b13023-linux-x64-cuda-13.5' },
+    runtimeArtifact: { id: 'llama-cpp-b13171-linux-x64-cuda-13.5' },
     platform: 'linux',
     fsModule: fs,
     pathModule: path,
-    pinnedLinuxServer: { runtimeId: 'llama-cpp-b13023-linux-x64-cuda-13.5', sha256: '0'.repeat(64), sizeBytes: 1 },
+    pinnedLinuxServer: { runtimeId: 'llama-cpp-b13171-linux-x64-cuda-13.5', sha256: '0'.repeat(64), sizeBytes: 1 },
   });
   assert.equal(mismatchBin.mode, 'cli');
 
@@ -599,7 +599,7 @@ test('Linux llama-server that maps CUDA libraries from a second source or the wr
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-maps-'));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
   const { verifyLinuxLlamaCudaMaps } = require('../../src/main-process/linux-summary-cuda');
-  const root = '/home/user/.config/AvaNevis/ai-addons/runtimes/llama-cpp/llama-cpp-b13023-linux-x64-cuda-13.5/extract';
+  const root = '/home/user/.config/AvaNevis/ai-addons/runtimes/llama-cpp/llama-cpp-b13171-linux-x64-cuda-13.5/extract';
   let mapsText = '';
   const h = makeQaHarness({
     tmpDir,
@@ -1543,7 +1543,7 @@ test('retired bonsai-2-27b-q2-0 threads stay usable when installed, migrate to b
     platform: 'linux',
     arch: 'x64',
     pinnedLinuxServer: {
-      runtimeId: 'llama-cpp-b13023-linux-x64-cuda-13.5',
+      runtimeId: 'llama-cpp-b13171-linux-x64-cuda-13.5',
       sha256: createHash('sha256').update(serverBytes).digest('hex'),
       sizeBytes: serverBytes.length,
     },
@@ -1563,7 +1563,7 @@ test('retired bonsai-2-27b-q2-0 threads stay usable when installed, migrate to b
             runtimeCache: {
               valid: true,
               runtimeDir: path.dirname(extractDir),
-              runtimeArtifact: { id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 },
+              runtimeArtifact: { id: 'llama-cpp-b13171-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 },
             },
           },
         },
@@ -1571,7 +1571,7 @@ test('retired bonsai-2-27b-q2-0 threads stay usable when installed, migrate to b
       };
     },
     getSummaryArtifactForPlatform: (id, p, a) => getSummaryArtifactForPlatform(id, p, a),
-    getSummaryRuntimeArtifactForPlatform: () => ({ id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 }),
+    getSummaryRuntimeArtifactForPlatform: () => ({ id: 'llama-cpp-b13171-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 }),
     getModelById: (feature, id) => getModelById(feature, id),
     getRetiredSummaryModelById: (id) => getRetiredSummaryModelById(id),
     getSummaryArtifactPath: (_dir, artifact) => (artifact.modelId === 'bonsai-2-27b-q2-0' ? model2Path : model25Path),
@@ -1693,7 +1693,7 @@ test('installed legacy bonsai-2-27b-q2-0 thread preserves thread.modelId on tran
     platform: 'linux',
     arch: 'x64',
     pinnedLinuxServer: {
-      runtimeId: 'llama-cpp-b13023-linux-x64-cuda-13.5',
+      runtimeId: 'llama-cpp-b13171-linux-x64-cuda-13.5',
       sha256: createHash('sha256').update(serverBytes).digest('hex'),
       sizeBytes: serverBytes.length,
     },
@@ -1712,7 +1712,7 @@ test('installed legacy bonsai-2-27b-q2-0 thread preserves thread.modelId on tran
             runtimeCache: {
               valid: true,
               runtimeDir: path.dirname(extractDir),
-              runtimeArtifact: { id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 },
+              runtimeArtifact: { id: 'llama-cpp-b13171-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 },
             },
           }
         : {
@@ -1723,7 +1723,7 @@ test('installed legacy bonsai-2-27b-q2-0 thread preserves thread.modelId on tran
             runtimeCache: {
               valid: true,
               runtimeDir: path.dirname(extractDir),
-              runtimeArtifact: { id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 },
+              runtimeArtifact: { id: 'llama-cpp-b13171-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 },
             },
           };
       return {
@@ -1748,7 +1748,7 @@ test('installed legacy bonsai-2-27b-q2-0 thread preserves thread.modelId on tran
       };
     },
     getSummaryArtifactForPlatform: (id, p, a) => getSummaryArtifactForPlatform(id, p, a),
-    getSummaryRuntimeArtifactForPlatform: () => ({ id: 'llama-cpp-b13023-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 }),
+    getSummaryRuntimeArtifactForPlatform: () => ({ id: 'llama-cpp-b13171-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 }),
     getModelById: (feature, id) => getModelById(feature, id),
     getRetiredSummaryModelById: (id) => getRetiredSummaryModelById(id),
     getSummaryArtifactPath: (_dir, artifact) => (artifact.modelId === 'bonsai-2-27b-q2-0' ? model2Path : model25Path),
@@ -1873,7 +1873,7 @@ test('installed legacy bonsai-2-27b-q2-0 thread preserves thread.modelId on tran
   await service.unloadModel('test_cleanup');
 });
 
-test('ensureServerRunning gates b13023 server optimization flags off for legacy v0.3.0 / b9173 / b12631 runtimes', async (t) => {
+test('ensureServerRunning gates b13023+ server optimization flags off for legacy v0.3.0 / b9173 / b12631 runtimes', async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-legacy-flags-'));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
@@ -1906,7 +1906,7 @@ test('M3: two-phase Chat preserves multi-byte UTF-8 ("café") split across Buffe
 
   const progressEvents = [];
   const runtimeDir = path.join(tmpDir, 'runtime');
-  const runtimeArtifact = { id: 'llama-cpp-b13023-darwin-arm64-metal' };
+  const runtimeArtifact = { id: 'llama-cpp-b13171-darwin-arm64-metal' };
   const artifact = {
     modelId: 'qwen3.5-9b-q4-k-m',
     artifactId: 'qwen-art-1',
@@ -2058,7 +2058,7 @@ test('L4: crashed borrowed server clears deferredUnloadReason and answer() bound
     displayName: 'Qwen3.5 9B',
   };
   const runtimeArtifact = {
-    id: 'llama-cpp-b13023-macos-arm64-metal',
+    id: 'llama-cpp-b13171-macos-arm64-metal',
     fileName: 'llama.zip',
     executableRelativePath: 'extract/llama-cli',
   };

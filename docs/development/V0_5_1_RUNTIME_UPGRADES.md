@@ -39,3 +39,30 @@ described as CUDA 12. The status now sets `legacyCudaMajor: 12` only when NVIDIA
 
 Not run: an upgrade from a real v0.4.1 CUDA 12 install (deferred), a Store MSIX build,
 a signed installer.
+
+## llama.cpp b13023 → b13171
+
+- One build for every model on every platform: CUDA 13.5 on Windows and Linux, Metal on macOS.
+  Upstream commit `88405c1afe4557e6e90e078650d94d61a3a568aa`, published 2026-12-11. Every
+  archive hash was computed from the downloaded file and matches the digest GitHub reports.
+- `b13023` and older stay in the catalog so existing installs keep working. They are reported
+  as outdated and offered Repair (about 660 MB on Windows; the models are reused).
+- Upstream [#34157](https://github.com/ggml-org/llama.cpp/issues/34157) reports a Windows CUDA crash
+  on 19k–32k-token prompts on `b13019` and `b13069`, not reproduced on `b13121`. `b13023` sits
+  inside the affected range.
+- Upstream [#34789](https://github.com/ggml-org/llama.cpp/pull/34789) (Metal) is newer than `b13171`.
+  It matters only for attention head sizes that are not a multiple of 16. Every catalog model's
+  GGUF header gives 128, 256 or 512, so none is affected.
+
+| Check | Result |
+|---|---|
+| `npm run test:all` (PowerShell) | Exit 0. Python 1,066 passed, 10 skipped. |
+| v0.5.0 install (b13023, Qwen3.5 4B and 9B) → new build | Both models stayed ready and were marked outdated; the CUDA 12 card stayed hidden. Repair took 27 s and 20 s and removed the old runtime. |
+| Long summary and Chat, Qwen3.5 9B | Correct on both builds. Summary 64.0 s on b13171, 64.5 s on b13023. |
+| Repeated long summary, Qwen3.5 4B, 8 runs per build | b13171: 4 of 8 failed. b13023: 3 of 8 failed. Same error each time: no JSON object in the output. |
+| 30k-token prompt at 32k context (Qwen3.5 4B, 9B; Gemma 4 12B; Bonsai 2.5 27B) | No crash. 12 of 12 planted facts recalled by each model. |
+
+The Qwen3.5 4B failures happen on both builds, so they are not a regression from this upgrade, but
+they are a real reliability problem on long recordings and remain open.
+
+Not run: macOS Metal, Linux CUDA, the other catalog models, a Store MSIX build.
