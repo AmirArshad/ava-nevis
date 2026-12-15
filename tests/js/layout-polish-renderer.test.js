@@ -52,41 +52,47 @@ function runLayoutPolishFixture(signal) {
 test('top settings bar, footer alignment, and About support email render cleanly across widths and scales', { timeout: 60000 }, async (t) => {
   const result = await runLayoutPolishFixture(t.signal);
 
-  for (const width of [600, 820, 900, 1200]) {
-    const states = result.topSettings[width];
-    assert.ok(states, `Missing top settings measurements for width ${width}`);
+  for (const motion of ['no-preference', 'reduce']) {
+    const topSettings = result.topSettingsByMotion[motion];
+    assert.ok(topSettings, `Missing top settings measurements for motion=${motion}`);
 
-    // Idle visually collapses the inactive Test mic visualizer while keeping the polite live region in the a11y tree.
-    assert.notEqual(states.idle.statusDisplay, 'none', `width=${width} idle live region stays in a11y tree`);
-    assert.equal(states.idle.statusPosition, 'absolute', `width=${width} idle statusPosition`);
-    assert.ok(states.idle.statusHeight <= 1, `width=${width} idle statusHeight=${states.idle.statusHeight}`);
-    assert.ok(Math.abs(states.idle.imbalance) <= 0.5, `width=${width} idle imbalance=${states.idle.imbalance}`);
-    assert.equal(states.idle.overlapsControls, false, `width=${width} idle overlap`);
-    assert.equal(states.idle.clipped, false, `width=${width} idle clipped`);
+    for (const width of [600, 820, 900, 1200]) {
+      const states = topSettings[width];
+      assert.ok(states, `Missing top settings measurements for motion=${motion} width=${width}`);
 
-    // Active testing & stopped-with-result states display the visualizer without clipping or overlap.
-    for (const [activeName, expectedState] of [['testing', 'listening'], ['stopped_detected', 'detected']]) {
-      const m = states[activeName];
-      const diag = JSON.stringify({
-        state: m.statusState,
-        display: m.statusDisplay,
-        position: m.statusPosition,
-        computedHeight: m.statusComputedHeight,
-        height: m.statusHeight,
-      });
-      assert.equal(m.statusState, expectedState, `width=${width} ${activeName} statusState (${diag})`);
-      assert.equal(m.statusPosition, 'static', `width=${width} ${activeName} statusPosition (${diag})`);
-      assert.equal(m.statusDisplay, 'grid', `width=${width} ${activeName} statusDisplay (${diag})`);
-      assert.equal(m.statusHeight, 18, `width=${width} ${activeName} statusHeight (${diag})`);
-      assert.ok(m.sectionHeight > states.idle.sectionHeight, `width=${width} ${activeName} should expand from idle`);
-      assert.equal(m.overlapsControls, false, `width=${width} ${activeName} overlap`);
-      assert.equal(m.clipped, false, `width=${width} ${activeName} clipped`);
+      // Idle visually collapses the inactive Test mic visualizer while keeping the polite live region in the a11y tree.
+      assert.notEqual(states.idle.statusDisplay, 'none', `motion=${motion} width=${width} idle live region stays in a11y tree`);
+      assert.equal(states.idle.statusPosition, 'absolute', `motion=${motion} width=${width} idle statusPosition`);
+      assert.ok(states.idle.statusHeight <= 1, `motion=${motion} width=${width} idle statusHeight=${states.idle.statusHeight}`);
+      assert.ok(Math.abs(states.idle.imbalance) <= 0.5, `motion=${motion} width=${width} idle imbalance=${states.idle.imbalance}`);
+      assert.equal(states.idle.overlapsControls, false, `motion=${motion} width=${width} idle overlap`);
+      assert.equal(states.idle.clipped, false, `motion=${motion} width=${width} idle clipped`);
+
+      // Active testing & stopped-with-result states display the visualizer without clipping or overlap.
+      for (const [activeName, expectedState] of [['testing', 'listening'], ['stopped_detected', 'detected']]) {
+        const m = states[activeName];
+        const diag = JSON.stringify({
+          state: m.statusState,
+          display: m.statusDisplay,
+          position: m.statusPosition,
+          computedHeight: m.statusComputedHeight,
+          height: m.statusHeight,
+        });
+        assert.equal(m.statusState, expectedState, `motion=${motion} width=${width} ${activeName} statusState (${diag})`);
+        assert.equal(m.statusPosition, 'static', `motion=${motion} width=${width} ${activeName} statusPosition (${diag})`);
+        assert.equal(m.statusDisplay, 'grid', `motion=${motion} width=${width} ${activeName} statusDisplay (${diag})`);
+        assert.deepEqual(m.immediate, { height: 18, transitions: [] }, `motion=${motion} width=${width} ${activeName} must lay out at once`);
+        assert.equal(m.statusHeight, 18, `motion=${motion} width=${width} ${activeName} statusHeight (${diag})`);
+        assert.ok(m.sectionHeight > states.idle.sectionHeight, `motion=${motion} width=${width} ${activeName} should expand from idle`);
+        assert.equal(m.overlapsControls, false, `motion=${motion} width=${width} ${activeName} overlap`);
+        assert.equal(m.clipped, false, `motion=${motion} width=${width} ${activeName} clipped`);
+      }
+
+      // Returning to idle restores exact idle height and vertical centering.
+      assert.equal(states.stopped_idle.sectionHeight, states.idle.sectionHeight, `motion=${motion} width=${width} stopped_idle height`);
+      assert.equal(states.stopped_idle.statusPosition, 'absolute', `motion=${motion} width=${width} stopped_idle statusPosition`);
+      assert.ok(Math.abs(states.stopped_idle.imbalance) <= 0.5, `motion=${motion} width=${width} stopped_idle imbalance`);
     }
-
-    // Returning to idle restores exact idle height and vertical centering.
-    assert.equal(states.stopped_idle.sectionHeight, states.idle.sectionHeight, `width=${width} stopped_idle height`);
-    assert.equal(states.stopped_idle.statusPosition, 'absolute', `width=${width} stopped_idle statusPosition`);
-    assert.ok(Math.abs(states.stopped_idle.imbalance) <= 0.5, `width=${width} stopped_idle imbalance`);
   }
 
   for (const dpr of [1, 1.25, 1.5, 2]) {

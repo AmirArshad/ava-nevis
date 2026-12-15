@@ -42,7 +42,16 @@ async function runMeasurements(win) {
     return true;
   })()`);
 
-  const topSettings = {};
+  // CI's macOS and Windows hosts report Reduce Motion, desktops usually do not. Emulate both
+  // explicitly so every host measures the same two modes.
+  const setReducedMotion = async (value) => {
+    await dbg.sendCommand('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value }],
+    });
+    await settle(win);
+  };
+
+  const topSettingsByMotion = {};
   const topWidths = [600, 820, 900, 1200];
   const states = [
     { name: 'idle', snapshot: { state: 'idle', active: false, level: 0, meterRatio: 0, message: '', detailMessage: '', deviceMatch: null, testedDeviceName: '' } },
@@ -51,63 +60,75 @@ async function runMeasurements(win) {
     { name: 'stopped_idle', snapshot: { state: 'idle', active: false, level: 0, meterRatio: 0, message: '', detailMessage: '', deviceMatch: null, testedDeviceName: '' } },
   ];
 
-  for (const width of topWidths) {
-    await setViewport(width, 760, 1);
-    topSettings[width] = {};
-    for (const st of states) {
-      await win.webContents.executeJavaScript(`((snap) => {
-        if (typeof renderMicPreflightState === 'function') {
-          renderMicPreflightState(snap);
-        }
-        return true;
-      })(${JSON.stringify(st.snapshot)})`);
-      await settle(win);
-      topSettings[width][st.name] = await win.webContents.executeJavaScript(`(() => {
-        const section = document.querySelector('.setup-section.compact');
-        const mic = section.querySelector('.setup-item-mic');
-        const desk = section.querySelector('.setup-item-desktop');
-        const lang = document.getElementById('transcription-language-setup');
-        const refresh = document.getElementById('refresh-devices');
-        const status = document.getElementById('mic-preflight-status');
-        void section.offsetHeight;
-        void status.offsetHeight;
-        const stStyle = getComputedStyle(status);
-        const sRect = section.getBoundingClientRect();
-        const mRect = mic.getBoundingClientRect();
-        const dRect = desk.getBoundingClientRect();
-        const lRect = lang.getBoundingClientRect();
-        const bRect = refresh.getBoundingClientRect();
-        const stRect = status.getBoundingClientRect();
+  for (const motion of ['no-preference', 'reduce']) {
+    await setReducedMotion(motion);
+    const topSettings = {};
+    topSettingsByMotion[motion] = topSettings;
+    for (const width of topWidths) {
+      await setViewport(width, 760, 1);
+      topSettings[width] = {};
+      for (const st of states) {
+        const immediate = await win.webContents.executeJavaScript(`((snap) => {
+          if (typeof renderMicPreflightState === 'function') {
+            renderMicPreflightState(snap);
+          }
+          // Read in the same task, before any frame can finish a near-zero transition.
+          const status = document.getElementById('mic-preflight-status');
+          return {
+            height: +status.getBoundingClientRect().height.toFixed(2),
+            transitions: status.getAnimations().map((a) => a.transitionProperty || a.animationName || 'unknown'),
+          };
+        })(${JSON.stringify(st.snapshot)})`);
+        await settle(win);
+        topSettings[width][st.name] = await win.webContents.executeJavaScript(`(() => {
+          const section = document.querySelector('.setup-section.compact');
+          const mic = section.querySelector('.setup-item-mic');
+          const desk = section.querySelector('.setup-item-desktop');
+          const lang = document.getElementById('transcription-language-setup');
+          const refresh = document.getElementById('refresh-devices');
+          const status = document.getElementById('mic-preflight-status');
+          void section.offsetHeight;
+          void status.offsetHeight;
+          const stStyle = getComputedStyle(status);
+          const sRect = section.getBoundingClientRect();
+          const mRect = mic.getBoundingClientRect();
+          const dRect = desk.getBoundingClientRect();
+          const lRect = lang.getBoundingClientRect();
+          const bRect = refresh.getBoundingClientRect();
+          const stRect = status.getBoundingClientRect();
 
-        const ctrlTop = Math.min(mRect.top, dRect.top, lRect.top, bRect.top);
-        const ctrlBottom = Math.max(mRect.bottom, dRect.bottom, lRect.bottom, bRect.bottom);
-        const topSpace = ctrlTop - sRect.top;
-        const bottomSpace = sRect.bottom - ctrlBottom;
+          const ctrlTop = Math.min(mRect.top, dRect.top, lRect.top, bRect.top);
+          const ctrlBottom = Math.max(mRect.bottom, dRect.bottom, lRect.bottom, bRect.bottom);
+          const topSpace = ctrlTop - sRect.top;
+          const bottomSpace = sRect.bottom - ctrlBottom;
 
-        const statusVisuallyActive = stStyle.display !== 'none' && stStyle.position !== 'absolute' && stRect.height > 1;
-        const overlapsControls = statusVisuallyActive && [mRect, dRect, lRect, bRect].some((c) =>
-          !(stRect.right <= c.left + 0.5 || stRect.left >= c.right - 0.5 || stRect.bottom <= c.top + 0.5 || stRect.top >= c.bottom - 0.5)
-        );
-        const clipped = [mRect, dRect, lRect, bRect, ...(statusVisuallyActive ? [stRect] : [])].some((c) =>
-          c.left < sRect.left - 0.5 || c.right > sRect.right + 0.5 || c.top < sRect.top - 0.5 || c.bottom > sRect.bottom + 0.5
-        );
+          const statusVisuallyActive = stStyle.display !== 'none' && stStyle.position !== 'absolute' && stRect.height > 1;
+          const overlapsControls = statusVisuallyActive && [mRect, dRect, lRect, bRect].some((c) =>
+            !(stRect.right <= c.left + 0.5 || stRect.left >= c.right - 0.5 || stRect.bottom <= c.top + 0.5 || stRect.top >= c.bottom - 0.5)
+          );
+          const clipped = [mRect, dRect, lRect, bRect, ...(statusVisuallyActive ? [stRect] : [])].some((c) =>
+            c.left < sRect.left - 0.5 || c.right > sRect.right + 0.5 || c.top < sRect.top - 0.5 || c.bottom > sRect.bottom + 0.5
+          );
 
-        return {
-          sectionHeight: +sRect.height.toFixed(2),
-          topSpace: +topSpace.toFixed(2),
-          bottomSpace: +bottomSpace.toFixed(2),
-          imbalance: +(bottomSpace - topSpace).toFixed(2),
-          statusDisplay: stStyle.display,
-          statusPosition: stStyle.position,
-          statusComputedHeight: stStyle.height,
-          statusState: status.dataset.state || '',
-          statusHeight: +stRect.height.toFixed(2),
-          overlapsControls,
-          clipped,
-        };
-      })()`);
+          return {
+            sectionHeight: +sRect.height.toFixed(2),
+            topSpace: +topSpace.toFixed(2),
+            bottomSpace: +bottomSpace.toFixed(2),
+            imbalance: +(bottomSpace - topSpace).toFixed(2),
+            statusDisplay: stStyle.display,
+            statusPosition: stStyle.position,
+            statusComputedHeight: stStyle.height,
+            statusState: status.dataset.state || '',
+            statusHeight: +stRect.height.toFixed(2),
+            overlapsControls,
+            clipped,
+          };
+        })()`);
+        topSettings[width][st.name].immediate = immediate;
+      }
     }
   }
+  await setReducedMotion('no-preference');
 
   const footer = {};
   const footerWidths = [400, 480, 640, 800, 1200, 1600];
@@ -295,7 +316,7 @@ async function runMeasurements(win) {
     };
   })()`);
 
-  return { error: null, topSettings, footer, aboutSupport, historySearch, chatShortViewport };
+  return { error: null, topSettingsByMotion, footer, aboutSupport, historySearch, chatShortViewport };
 }
 
 app.whenReady().then(async () => {

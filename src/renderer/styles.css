@@ -6551,13 +6551,16 @@ select.device-select,
     scroll-behavior: auto;
   }
 
+  /* No transition at all, not a near-zero duration: transition-property defaults to
+     `all`, so any duration would make every element paint layout changes at its old
+     size for a frame or two. Nothing in the renderer listens for transitionend. */
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
   }
 
   .btn-icon-only:hover svg,
