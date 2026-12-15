@@ -76,6 +76,43 @@
     return normalized * h;
   }
 
+  function computeCanvasBackingSize(cssWidth, cssHeight, devicePixelRatio = 1, maxDpr = 2) {
+    if (!Number.isFinite(cssWidth) || !Number.isFinite(cssHeight) || cssWidth <= 0 || cssHeight <= 0) {
+      return null;
+    }
+    const rawDpr = Number(devicePixelRatio);
+    const cap = Number.isFinite(maxDpr) && maxDpr >= 1 ? maxDpr : 2;
+    const dpr = Math.max(1, Math.min(Number.isFinite(rawDpr) && rawDpr > 0 ? rawDpr : 1, cap));
+    const roundedWidth = Math.round(cssWidth);
+    const roundedHeight = Math.round(cssHeight);
+    const backingWidth = Math.round(roundedWidth * dpr);
+    const backingHeight = Math.round(roundedHeight * dpr);
+    if (roundedWidth <= 0 || roundedHeight <= 0 || backingWidth <= 0 || backingHeight <= 0) {
+      return null;
+    }
+    return {
+      cssWidth: roundedWidth,
+      cssHeight: roundedHeight,
+      dpr,
+      backingWidth,
+      backingHeight,
+    };
+  }
+
+  function releaseCanvasBackingStore(canvas) {
+    if (!canvas) return false;
+    let changed = false;
+    if (canvas.width !== 0) {
+      canvas.width = 0;
+      changed = true;
+    }
+    if (canvas.height !== 0) {
+      canvas.height = 0;
+      changed = true;
+    }
+    return changed;
+  }
+
   return {
     roundedBar,
     mapVisualizerLevel,
@@ -83,5 +120,7 @@
     visualizerHistorySize,
     visualizerBarX,
     visualizerBarHeight,
+    computeCanvasBackingSize,
+    releaseCanvasBackingStore,
   };
 }));

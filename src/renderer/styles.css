@@ -116,17 +116,8 @@ body {
   overflow: hidden;
 }
 
-/* Subtle ambient gradient on the app background — adds depth */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(900px 500px at 12% -10%, rgba(var(--accent-rgb), 0.08), transparent 60%),
-    radial-gradient(800px 500px at 105% 10%, rgba(var(--sky-rgb), 0.05), transparent 60%);
-  z-index: 0;
-}
+/* Subtle ambient top sheen is painted directly on body to avoid a full-viewport
+   position: fixed compositor layer while keeping identical visual depth. */
 
 button,
 input,
@@ -178,6 +169,10 @@ h5 {
 .loading-screen.hidden {
   opacity: 0;
   pointer-events: none;
+}
+
+.loading-screen.hidden .loading-spinner {
+  animation: none;
 }
 
 .loading-content {
@@ -242,8 +237,6 @@ h5 {
   padding: 0 0 14px;
   background: rgba(10, 11, 15, 0.6);
   border-right: 1px solid var(--hairline);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
 }
 
 /* Logo sits in a header that matches the top bar height, so the
@@ -325,14 +318,19 @@ h5 {
   border: 1px solid var(--hairline-strong);
   box-shadow: var(--shadow-2);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.15s var(--ease-out), transform 0.15s var(--ease-out);
+  transition: opacity 0.15s var(--ease-out), transform 0.15s var(--ease-out),
+    visibility 0s linear 0.15s;
   z-index: 100;
 }
 
 .rail-btn:hover .rail-tooltip {
   opacity: 1;
+  visibility: visible;
   transform: translateY(-50%) translateX(2px);
+  transition: opacity 0.15s var(--ease-out), transform 0.15s var(--ease-out),
+    visibility 0s;
 }
 
 .rail-spacer { flex: 1; }
@@ -355,8 +353,6 @@ h5 {
   padding: 0 22px;
   border-bottom: 1px solid var(--hairline);
   background: rgba(15, 17, 23, 0.6);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   flex-shrink: 0;
 }
 
@@ -720,7 +716,6 @@ header.legacy-header { display: none; }
   background: var(--accent);
   transform-origin: left center;
   transform: scaleX(0);
-  will-change: transform;
 }
 
 .mic-preflight-text {
@@ -1037,6 +1032,7 @@ select.device-select:disabled {
 }
 
 .status-indicator {
+  position: relative;
   flex: none;
   width: 7px;
   height: 7px;
@@ -1047,7 +1043,16 @@ select.device-select:disabled {
 
 .status-indicator.recording {
   background: var(--crimson);
-  box-shadow: 0 0 0 3px var(--crimson-soft), 0 0 12px var(--crimson-glow);
+  box-shadow: 0 0 0 3px var(--crimson-soft), 0 0 10px var(--crimson-glow);
+}
+
+.status-indicator.recording::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: var(--crimson-glow);
+  pointer-events: none;
   animation: pulse-dot 1.6s var(--ease-in-out) infinite;
 }
 
@@ -1057,9 +1062,26 @@ select.device-select:disabled {
   animation: none;
 }
 
+.status-indicator.muted::after {
+  content: none;
+  animation: none;
+}
+
 @keyframes pulse-dot {
-  0%, 100% { box-shadow: 0 0 0 3px var(--crimson-soft), 0 0 8px var(--crimson-glow); }
-  50%      { box-shadow: 0 0 0 5px rgba(223, 107, 107, 0.04), 0 0 16px var(--crimson-glow); }
+  0%, 100% {
+    transform: scale(0.85);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 0.15;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-indicator.recording::after {
+    animation: none;
+  }
 }
 
 .recording-controls-row {
@@ -1230,11 +1252,6 @@ select.device-select:disabled {
   color: #fff;
   box-shadow: none;
   animation: none;
-}
-
-@keyframes record-glow {
-  0%, 100% { box-shadow: 0 1px 0 rgba(255,255,255,0.1) inset, 0 0 0 1px rgba(255,255,255,0.06), 0 0 24px -4px var(--crimson-glow); }
-  50%      { box-shadow: 0 1px 0 rgba(255,255,255,0.1) inset, 0 0 0 1px rgba(255,255,255,0.06), 0 0 36px -2px rgba(223, 107, 107, 0.55); }
 }
 
 .record-button.recording:hover {
@@ -1663,9 +1680,10 @@ select.device-select:disabled {
   color: #fff;
   font-size: 13px;
   opacity: 0;
+  visibility: hidden;
   transform: translateY(8px);
   pointer-events: none;
-  transition: opacity 160ms ease, transform 160ms ease;
+  transition: opacity 160ms ease, transform 160ms ease, visibility 0s linear 160ms;
   z-index: 2;
 }
 
@@ -1676,7 +1694,9 @@ select.device-select:disabled {
   flex-wrap: wrap;
   gap: var(--space-2);
   opacity: 1;
+  visibility: visible;
   transform: translateY(0);
+  transition: opacity 160ms ease, transform 160ms ease, visibility 0s;
 }
 
 .activity-completion-toast .btn {
@@ -2419,7 +2439,6 @@ select.device-select:disabled {
   background: linear-gradient(90deg, var(--accent) 0%, var(--sky) 100%);
   border-radius: var(--r-pill);
   /* No transition — width is updated every animation frame from JS */
-  will-change: width;
 }
 
 .cap-track-thumb {
@@ -2434,7 +2453,6 @@ select.device-select:disabled {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
   opacity: 0;
   transition: opacity 0.15s var(--ease-out);
-  will-change: left;
 }
 
 .cap-track:hover .cap-track-thumb,
@@ -5544,8 +5562,6 @@ footer {
   position: fixed;
   inset: 0;
   background: rgba(8, 9, 12, 0.78);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   display: flex;
   padding: clamp(12px, 3vw, 24px);
   align-items: center;
@@ -5554,9 +5570,17 @@ footer {
   transition: opacity 0.3s var(--ease-out);
 }
 
+.modal-overlay:not(.hidden) {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
 .modal-overlay.hidden {
+  display: none;
   opacity: 0;
   pointer-events: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .modal-content {
@@ -5715,13 +5739,11 @@ footer {
    ============================================================================ */
 
 body {
-  background: var(--surface-0);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.012), transparent 180px) no-repeat,
+    var(--surface-0);
   font-size: 13px;
   line-height: 1.5;
-}
-
-body::before {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.012), transparent 180px);
 }
 
 h1,
@@ -6212,8 +6234,6 @@ select.device-select,
 
 .modal-overlay {
   background: rgba(8, 10, 11, 0.84);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
 }
 
 @media (max-width: 900px) {
@@ -6759,15 +6779,20 @@ button.history-transcript-timestamp:focus-visible {
   line-height: 1.4;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
   opacity: 0;
+  visibility: hidden;
   transform: translateY(8px);
   pointer-events: none;
-  transition: opacity 0.16s var(--ease-out), transform 0.16s var(--ease-out);
+  transition: opacity 0.16s var(--ease-out), transform 0.16s var(--ease-out),
+    visibility 0s linear 0.16s;
 }
 
 .app-toast.is-visible {
   opacity: 1;
+  visibility: visible;
   transform: translateY(0);
   pointer-events: auto;
+  transition: opacity 0.16s var(--ease-out), transform 0.16s var(--ease-out),
+    visibility 0s;
 }
 
 .app-toast.is-warning {

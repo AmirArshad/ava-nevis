@@ -168,6 +168,8 @@ const {
   visualizerHistorySize,
   visualizerBarX,
   visualizerBarHeight,
+  computeCanvasBackingSize,
+  releaseCanvasBackingStore,
 } = window.canvasHelpers;
 const {
   getKeyboardShortcutAria,
@@ -352,6 +354,92 @@ let activityPacingRefreshTimer = null;
 let startupCudaCheckPromise = null;
 let meetings = [];
 let meetingHistoryRequestEpoch = 0;
+let inFlightQueueHistoryRefreshPromise = null;
+const inFlightMeetingDetailRequests = new Map();
+const prefetchedMeetingDetails = new Map();
+const PREFETCHED_MEETING_TTL_MS = 3000;
+
+function clearInFlightQueueHistoryRefresh() {
+  inFlightQueueHistoryRefreshPromise = null;
+}
+
+function invalidateMeetingDetailCache(meetingId) {
+  if (meetingId == null) {
+    inFlightMeetingDetailRequests.clear();
+    prefetchedMeetingDetails.clear();
+    return;
+  }
+  const key = String(meetingId);
+  inFlightMeetingDetailRequests.delete(key);
+  prefetchedMeetingDetails.delete(key);
+}
+
+function getFreshPrefetchedMeeting(meetingId, { consume = false } = {}) {
+  const key = String(meetingId || '');
+  if (!key) return null;
+  const entry = prefetchedMeetingDetails.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.fetchedAt > PREFETCHED_MEETING_TTL_MS) {
+    prefetchedMeetingDetails.delete(key);
+    return null;
+  }
+  if (consume) {
+    prefetchedMeetingDetails.delete(key);
+  }
+  return entry.meeting;
+}
+
+function fetchMeetingDetailsCoalesced(meetingId, { consumePrefetch = false, storePrefetch = false } = {}) {
+  const key = String(meetingId || '');
+  if (!key) return Promise.resolve(null);
+  if (consumePrefetch) {
+    const cached = getFreshPrefetchedMeeting(key, { consume: true });
+    if (cached) {
+      return Promise.resolve(cached);
+    }
+  }
+  const existing = inFlightMeetingDetailRequests.get(key);
+  if (existing) {
+    return consumePrefetch
+      ? existing.then((meeting) => {
+        prefetchedMeetingDetails.delete(key);
+        return meeting;
+      })
+      : existing;
+  }
+  const request = Promise.resolve(window.electronAPI.getMeeting(key)).then((meeting) => {
+    if (storePrefetch && meeting && inFlightMeetingDetailRequests.get(key) === request) {
+      prefetchedMeetingDetails.set(key, { meeting, fetchedAt: Date.now() });
+    }
+    return meeting;
+  });
+  inFlightMeetingDetailRequests.set(key, request);
+  request.finally(() => {
+    if (inFlightMeetingDetailRequests.get(key) === request) {
+      inFlightMeetingDetailRequests.delete(key);
+    }
+  });
+  return request;
+}
+
+function prefetchReadyMeetingDetails(meetingId) {
+  const key = String(meetingId || '');
+  if (!key || !window.electronAPI || typeof window.electronAPI.getMeeting !== 'function') {
+    return;
+  }
+  invalidateMeetingDetailCache(key);
+  void fetchMeetingDetailsCoalesced(key, { storePrefetch: true }).then((fullMeeting) => {
+    if (!fullMeeting || !fullMeeting.id) return;
+    const existingIdx = findMeetingIndexById(fullMeeting.id);
+    if (existingIdx >= 0) {
+      meetings[existingIdx] = { ...meetings[existingIdx], ...fullMeeting };
+    } else {
+      meetings = [fullMeeting, ...meetings];
+    }
+  }).catch((error) => {
+    console.warn(`Prefetch for completed recording ${key} failed:`, error);
+  });
+}
 let audioVisualizer = null;
 let isFirstRecording = true; // Track if this is first recording (for longer timeout)
 let isInitializing = true; // Track if app is still initializing
@@ -1312,6 +1400,12 @@ function applyMeetingTitleLocally(updated) {
   if (!updated || !updated.id) {
     return;
   }
+  if (typeof invalidateMeetingDetailCache === 'function') {
+    invalidateMeetingDetailCache(updated.id);
+  }
+  if (typeof clearInFlightQueueHistoryRefresh === 'function') {
+    clearInFlightQueueHistoryRefresh();
+  }
   const idx = findMeetingIndexById(updated.id);
   if (idx !== -1) {
     meetings[idx] = { ...meetings[idx], title: updated.title };
@@ -2116,6 +2210,7 @@ function renderHistoryTranscriptMarkdown(transcriptEl, markdown, segments = pars
     return;
   }
 
+  const fragment = document.createDocumentFragment();
   segments.forEach((segment) => {
     const segmentDiv = document.createElement('div');
     segmentDiv.className = 'history-transcript-segment';
@@ -2162,8 +2257,9 @@ function renderHistoryTranscriptMarkdown(transcriptEl, markdown, segments = pars
     text.textContent = segment.text || '';
 
     segmentDiv.append(meta, text);
-    transcriptEl.appendChild(segmentDiv);
+    fragment.appendChild(segmentDiv);
   });
+  transcriptEl.appendChild(fragment);
 }
 
 function handleMacOSPermissionFailure(permissionStatus) {
@@ -3372,38 +3468,59 @@ async function loadAudioDevices() {
 }
 
 // Load meeting history
-async function loadMeetingHistory({ scan = false } = {}) {
-  if (scan) {
-    try {
-      const scanResult = await window.electronAPI.scanRecordings();
-      if (scanResult.added > 0) {
-        addLog(`Found ${scanResult.added} recording(s) not in database`);
-      }
-    } catch (scanError) {
-      console.warn('Scan failed:', scanError);
-    }
+async function loadMeetingHistory({ scan = false, fromQueueEvent = false } = {}) {
+  const canTrackQueueRefresh = typeof inFlightQueueHistoryRefreshPromise !== 'undefined';
+  if (!scan && !fromQueueEvent && canTrackQueueRefresh && inFlightQueueHistoryRefreshPromise) {
+    return inFlightQueueHistoryRefreshPromise;
+  }
+  if (canTrackQueueRefresh && (scan || fromQueueEvent)) {
+    inFlightQueueHistoryRefreshPromise = null;
   }
 
-  const requestEpoch = ++meetingHistoryRequestEpoch;
-  try {
-    const loadedMeetings = await window.electronAPI.listMeetings();
-    if (requestEpoch !== meetingHistoryRequestEpoch) return;
-    meetings = loadedMeetings;
-    if (meetingSearchQueryNormalized) {
-      void runHistorySearch(meetingSearchQuery);
-    } else {
-      renderMeetingList();
+  const run = (async () => {
+    if (scan) {
+      try {
+        const scanResult = await window.electronAPI.scanRecordings();
+        if (scanResult.added > 0) {
+          addLog(`Found ${scanResult.added} recording(s) not in database`);
+        }
+      } catch (scanError) {
+        console.warn('Scan failed:', scanError);
+      }
     }
-    renderActivityList();
-    const emptyDetail = document.getElementById('meeting-details-empty');
-    if (!currentMeetingId && emptyDetail) emptyDetail.style.display = meetings.length ? 'flex' : 'none';
-  } catch (error) {
-    if (requestEpoch !== meetingHistoryRequestEpoch) return;
-    console.error('Failed to load meeting history:', error);
-    setPlaceholder(meetingList, 'Could not load recordings. Refresh to try again.');
-    renderActivityList();
-    return;
+
+    const requestEpoch = ++meetingHistoryRequestEpoch;
+    try {
+      const loadedMeetings = await window.electronAPI.listMeetings();
+      if (requestEpoch !== meetingHistoryRequestEpoch) return;
+      meetings = loadedMeetings;
+      if (meetingSearchQueryNormalized) {
+        void runHistorySearch(meetingSearchQuery);
+      } else {
+        renderMeetingList();
+      }
+      renderActivityList();
+      const emptyDetail = document.getElementById('meeting-details-empty');
+      if (!currentMeetingId && emptyDetail) emptyDetail.style.display = meetings.length ? 'flex' : 'none';
+    } catch (error) {
+      if (requestEpoch !== meetingHistoryRequestEpoch) return;
+      console.error('Failed to load meeting history:', error);
+      setPlaceholder(meetingList, 'Could not load recordings. Refresh to try again.');
+      renderActivityList();
+      return;
+    }
+  })();
+
+  if (fromQueueEvent && canTrackQueueRefresh) {
+    inFlightQueueHistoryRefreshPromise = run;
+    run.finally(() => {
+      if (inFlightQueueHistoryRefreshPromise === run) {
+        inFlightQueueHistoryRefreshPromise = null;
+      }
+    });
   }
+
+  return run;
 }
 
 function applyTagPillView(btn, labelEl, rawTag, { untaggedLabel = 'Add tag' } = {}) {
@@ -3639,6 +3756,12 @@ async function commitMeetingTagChange(meetingId, nextTag) {
   try {
     const updated = await window.electronAPI.updateMeeting(targetId, { tag: nextTag });
     if (meetingTagMutationVersions.get(targetId) !== version) return;
+    if (typeof invalidateMeetingDetailCache === 'function') {
+      invalidateMeetingDetailCache(targetId);
+    }
+    if (typeof clearInFlightQueueHistoryRefresh === 'function') {
+      clearInFlightQueueHistoryRefresh();
+    }
     const resolvedTag = updated ? normalizeTag(updated.tag) : normalizeTag(nextTag);
     const idx = findMeetingIndexById(targetId);
     const merged = { ...(idx !== -1 ? meetings[idx] : {}), ...updated, tag: resolvedTag };
@@ -3753,6 +3876,7 @@ function renderMeetingList() {
 
   // Defense-in-depth: Track rendered IDs to skip duplicates from backend
   const renderedIds = new Set();
+  const fragment = document.createDocumentFragment();
 
   filtered.forEach((meeting) => {
     if (renderedIds.has(meeting.id)) {
@@ -3773,8 +3897,10 @@ function renderMeetingList() {
     if (currentMeetingId !== null && String(currentMeetingId) === String(meeting.id)) {
       item.classList.add('selected');
     }
-    meetingList.appendChild(item);
+    fragment.appendChild(item);
   });
+
+  meetingList.appendChild(fragment);
 
   updateSelectionToolbar();
   restoreInlineTitleEditorFocus();
@@ -3867,6 +3993,12 @@ async function deleteCheckedMeetings() {
   }
 
   meetings = meetings.filter((m) => !ids.includes(String(m.id)));
+  if (typeof invalidateMeetingDetailCache === 'function') {
+    ids.forEach((id) => invalidateMeetingDetailCache(id));
+  }
+  if (typeof clearInFlightQueueHistoryRefresh === 'function') {
+    clearInFlightQueueHistoryRefresh();
+  }
   checkedMeetingIds.clear();
   renderMeetingList();
 
@@ -3949,10 +4081,14 @@ async function selectMeeting(meetingId) {
   updateSummaryTagMismatchBanner(null);
   applyHistoryRetryButtonState(retryBtn, meeting);
   activateHistoryDetailTab(activeHistoryDetailTab);
-  const loading = document.createElement('p');
-  loading.className = 'placeholder';
-  loading.textContent = 'Loading transcript...';
-  transcriptEl.appendChild(loading);
+  const hasReadyPrefetch = typeof getFreshPrefetchedMeeting === 'function'
+    && Boolean(getFreshPrefetchedMeeting(targetId, { consume: false }));
+  if (!hasReadyPrefetch) {
+    const loading = document.createElement('p');
+    loading.className = 'placeholder';
+    loading.textContent = 'Loading transcript...';
+    transcriptEl.appendChild(loading);
+  }
   await refreshMeetingDetails(targetId);
 }
 
@@ -3961,10 +4097,12 @@ async function refreshMeetingDetails(targetId) {
   const transcriptEl = document.getElementById('meeting-transcript');
   const retryBtn = document.getElementById('retry-transcription-btn');
   try {
-    const fullMeeting = await window.electronAPI.getMeeting(targetId);
+    const fullMeeting = typeof fetchMeetingDetailsCoalesced === 'function'
+      ? await fetchMeetingDetailsCoalesced(targetId, { consumePrefetch: true })
+      : await window.electronAPI.getMeeting(targetId);
 
     if (!fullMeeting || currentMeetingId !== targetId || requestEpoch !== meetingDetailRequestEpoch) {
-      return;
+      return fullMeeting || null;
     }
     applyTagPillView(
       document.getElementById('meeting-tag-btn'),
@@ -4030,6 +4168,7 @@ async function refreshMeetingDetails(targetId) {
       showSummaryMessage(resolveEmptySummaryPlaceholderText(aiAddonStatusSnapshot));
     }
     updateSummaryTagMismatchBanner(fullMeeting);
+    return fullMeeting;
   } catch (error) {
     console.error(`Failed to load meeting transcript: ${error.message}`);
     if (currentMeetingId === targetId && requestEpoch === meetingDetailRequestEpoch) {
@@ -4144,6 +4283,12 @@ function wireInlineTitleEditor({
       const updated = await window.electronAPI.updateMeeting(meeting.id, { title: newTitle });
       if (!updated || !updated.title) {
         throw new Error('Recording was not found.');
+      }
+      if (typeof invalidateMeetingDetailCache === 'function') {
+        invalidateMeetingDetailCache(meeting.id);
+      }
+      if (typeof clearInFlightQueueHistoryRefresh === 'function') {
+        clearInFlightQueueHistoryRefresh();
       }
 
       const activeMeeting = getMeeting();
@@ -4593,14 +4738,18 @@ function setupEventListeners() {
         const isTerminal = status === 'ready' || status === 'failed' || status === 'cancelled';
         if (!isTerminal) {
           lastSeenTerminalTranscriptionStatuses.delete(meetingId);
+          invalidateMeetingDetailCache(meetingId);
           continue;
         }
         if (lastSeenTerminalTranscriptionStatuses.get(meetingId) !== status) {
           hasNewTerminalTransition = true;
           lastSeenTerminalTranscriptionStatuses.set(meetingId, status);
+          invalidateMeetingDetailCache(meetingId);
           if (status === 'ready') showCompletionToast(job);
           if (String(currentMeetingId) === meetingId) {
             void refreshMeetingDetails(meetingId);
+          } else if (status === 'ready') {
+            prefetchReadyMeetingDetails(meetingId);
           }
         }
       }
@@ -4610,7 +4759,7 @@ function setupEventListeners() {
         }
       }
       if (hasNewTerminalTransition) {
-        loadMeetingHistory().catch((error) => {
+        loadMeetingHistory({ fromQueueEvent: true }).catch((error) => {
           console.warn('Could not refresh history after queue-state update:', error);
         });
       }
@@ -6195,6 +6344,9 @@ function syncMeetingInList(updatedMeeting) {
   if (!updatedMeeting || !updatedMeeting.id) {
     return;
   }
+  if (typeof invalidateMeetingDetailCache === 'function') {
+    invalidateMeetingDetailCache(updatedMeeting.id);
+  }
 
   const index = findMeetingIndexById(updatedMeeting.id);
   if (index !== -1) {
@@ -7119,10 +7271,12 @@ async function retranscribeMeetingForCaptions(meetingId) {
       syncMeetingInList(result.meeting);
     }
     await loadMeetingHistory();
+    let refreshed = null;
     if (String(currentMeetingId || '') === id) {
-      await selectMeeting(id);
+      refreshed = await refreshMeetingDetails(id);
+    } else {
+      refreshed = await fetchMeetingDetailsCoalesced(id).catch(() => null);
     }
-    const refreshed = await window.electronAPI.getMeeting(id).catch(() => null);
     if (activeTranscriptExportContext && activeTranscriptExportContext.meetingId === id && refreshed) {
       activeTranscriptExportContext.content = refreshed.transcript || activeTranscriptExportContext.content;
       activeTranscriptExportContext.suggestedName = refreshed.title || activeTranscriptExportContext.suggestedName;
@@ -7420,6 +7574,12 @@ async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
 
       // Remove from local list immediately
       meetings = meetings.filter((m) => !meetingIdsEqual(m.id, idToDelete));
+      if (typeof invalidateMeetingDetailCache === 'function') {
+        invalidateMeetingDetailCache(idToDelete);
+      }
+      if (typeof clearInFlightQueueHistoryRefresh === 'function') {
+        clearInFlightQueueHistoryRefresh();
+      }
       renderMeetingList();
       await loadMeetingHistory();
 
@@ -11824,8 +11984,13 @@ class AudioVisualizer {
     this.micTrackEl = document.getElementById('mic-visualizer-track');
     this.desktopTrackEl = document.getElementById('desktop-visualizer-track');
 
-    this.micCtx = this.micCanvas ? this.micCanvas.getContext('2d') : null;
-    this.desktopCtx = this.desktopCanvas ? this.desktopCanvas.getContext('2d') : null;
+    // Defer 2D canvas context creation until recording actually starts and the
+    // visualizer is visible; collapse any initial HTML canvas backing store so
+    // idle windows hold zero visualizer GPU textures/IOSurfaces.
+    this.micCtx = null;
+    this.desktopCtx = null;
+    releaseCanvasBackingStore(this.micCanvas);
+    releaseCanvasBackingStore(this.desktopCanvas);
 
     // Which tracks this recording actually captures. A source that was never
     // opened must not be shown as a flat, permanently silent meter.
@@ -11891,12 +12056,34 @@ class AudioVisualizer {
     };
   }
 
+  _ensureTrackContext(track) {
+    if (!track || !track.canvas) return null;
+    if (!track.ctx && typeof track.canvas.getContext === 'function') {
+      track.ctx = track.canvas.getContext('2d');
+      if (track.id === 'mic') {
+        this.micCtx = track.ctx;
+      } else if (track.id === 'desktop') {
+        this.desktopCtx = track.ctx;
+      }
+    }
+    return track.ctx;
+  }
+
+  _releaseTrackBackingStore(track) {
+    if (!track) return;
+    releaseCanvasBackingStore(track.canvas);
+    track.width = 0;
+    track.height = 0;
+    track.gradient = null;
+    track.gradientHeadX = 0;
+  }
+
   _getIncludedTracks() {
     const tracks = [];
-    if (this.includeMic && this._tracks.mic.canvas && this._tracks.mic.ctx) {
+    if (this.includeMic && this._tracks.mic.canvas) {
       tracks.push(this._tracks.mic);
     }
-    if (this.includeDesktop && this._tracks.desktop.canvas && this._tracks.desktop.ctx) {
+    if (this.includeDesktop && this._tracks.desktop.canvas) {
       tracks.push(this._tracks.desktop);
     }
     return tracks;
@@ -11934,21 +12121,16 @@ class AudioVisualizer {
   }
 
   _setupTrackCanvas(track) {
-    if (!track || !track.canvas || !track.ctx) return false;
+    if (!track || !track.canvas) return false;
     const rect = track.canvas.getBoundingClientRect();
-    if (!Number.isFinite(rect.width) || !Number.isFinite(rect.height) || rect.width <= 0 || rect.height <= 0) {
+    const sized = computeCanvasBackingSize(rect.width, rect.height, window.devicePixelRatio, 2);
+    if (!sized) {
       return false;
     }
-    const rawDpr = Number(window.devicePixelRatio);
-    const dpr = Math.max(1, Math.min(Number.isFinite(rawDpr) && rawDpr > 0 ? rawDpr : 1, 2));
-    const cssWidth = Math.round(rect.width);
-    const cssHeight = Math.round(rect.height);
-    const backingWidth = Math.round(cssWidth * dpr);
-    const backingHeight = Math.round(cssHeight * dpr);
-    if (cssWidth <= 0 || cssHeight <= 0 || backingWidth <= 0 || backingHeight <= 0) {
-      return false;
-    }
+    const ctx = this._ensureTrackContext(track);
+    if (!ctx) return false;
 
+    const { cssWidth, cssHeight, dpr, backingWidth, backingHeight } = sized;
     const dimensionsChanged = track.width !== cssWidth
       || track.height !== cssHeight
       || track.dpr !== dpr
@@ -11965,7 +12147,7 @@ class AudioVisualizer {
       track.gradient = null;
       this._resizeTrackHistory(track, visualizerHistorySize(cssWidth));
     }
-    track.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     return true;
   }
 
@@ -12306,6 +12488,12 @@ class AudioVisualizer {
     if (this.desktopTrackEl) {
       this.desktopTrackEl.hidden = !this.includeDesktop;
     }
+    if (!this.includeMic) {
+      this._releaseTrackBackingStore(this._tracks.mic);
+    }
+    if (!this.includeDesktop) {
+      this._releaseTrackBackingStore(this._tracks.desktop);
+    }
 
     this.isRunning = true;
     if (this.container) {
@@ -12435,6 +12623,8 @@ class AudioVisualizer {
     this.warningShown = false;
     this.hiddenSince = null;
     this.lastDrawTime = -Infinity;
+    this._releaseTrackBackingStore(this._tracks.mic);
+    this._releaseTrackBackingStore(this._tracks.desktop);
     if (this.container) {
       this.container.style.display = 'none';
     }
@@ -12505,12 +12695,13 @@ class AudioVisualizer {
   }
 
   _drawTrack(track, now) {
-    if (!track || !track.canvas || !track.ctx) return;
+    if (!track || !track.canvas) return;
     const rawDpr = Number(window.devicePixelRatio);
     const currentDpr = Math.max(1, Math.min(Number.isFinite(rawDpr) && rawDpr > 0 ? rawDpr : 1, 2));
-    if (track.width <= 0 || track.height <= 0 || track.dpr !== currentDpr) {
+    if (!track.ctx || track.width <= 0 || track.height <= 0 || track.dpr !== currentDpr) {
       if (!this._setupTrackCanvas(track)) return;
     }
+    if (!track.ctx) return;
 
     const { ctx, width, height, color, radius } = track;
     const midY = height / 2;
@@ -12699,27 +12890,37 @@ function setupCustomAudioPlayer() {
     svg.innerHTML = `<path d="${path}"/>`;
   };
 
+  let lastFormattedCurrent = '';
+  let lastAriaValueNow = '';
   const updateProgress = () => {
     const dur = audio.duration || 0;
     const cur = audio.currentTime || 0;
     const pct = dur > 0 ? (cur / dur) * 100 : 0;
     fill.style.width = `${pct}%`;
     thumb.style.left = `${pct}%`;
-    currentEl.textContent = fmt(cur);
-    track.setAttribute('aria-valuenow', String(Math.round(pct)));
+    const formattedCurrent = fmt(cur);
+    if (formattedCurrent !== lastFormattedCurrent) {
+      lastFormattedCurrent = formattedCurrent;
+      currentEl.textContent = formattedCurrent;
+    }
+    const roundedPct = String(Math.round(pct));
+    if (roundedPct !== lastAriaValueNow) {
+      lastAriaValueNow = roundedPct;
+      track.setAttribute('aria-valuenow', roundedPct);
+    }
   };
 
   // ---- Smooth, frame-driven progress (avoids the stuttery 4Hz `timeupdate` event) ----
   let rafId = null;
   const tick = () => {
     rafId = null;
-    if (!audio.paused && !audio.ended) {
+    if (!audio.paused && !audio.ended && !document.hidden) {
       updateProgress();
       rafId = requestAnimationFrame(tick);
     }
   };
   const startTicking = () => {
-    if (rafId === null) rafId = requestAnimationFrame(tick);
+    if (rafId === null && !document.hidden) rafId = requestAnimationFrame(tick);
   };
   const stopTicking = () => {
     if (rafId !== null) {
@@ -12728,6 +12929,17 @@ function setupCustomAudioPlayer() {
     }
     updateProgress();
   };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    } else if (!audio.paused && !audio.ended) {
+      updateProgress();
+      startTicking();
+    }
+  });
 
   const updateDuration = () => {
     durationEl.textContent = fmt(audio.duration || 0);
@@ -13088,6 +13300,12 @@ function setupAudioImport() {
     if (meeting && resultId && !meetings.some((item) => String(item.id) === String(resultId))) {
       meetings.unshift(meeting);
       renderMeetingList();
+    }
+    if (typeof invalidateMeetingDetailCache === 'function') {
+      invalidateMeetingDetailCache(resultId);
+    }
+    if (typeof clearInFlightQueueHistoryRefresh === 'function') {
+      clearInFlightQueueHistoryRefresh();
     }
     resultQueueSeq = 0;
     phase = 'result';
