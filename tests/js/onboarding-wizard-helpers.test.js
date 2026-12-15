@@ -1399,6 +1399,10 @@ test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows,
     }),
     cudaMigrationUiState: { busy: false },
     parakeetEngineSettingsBusy: false,
+    parakeetEngineOperation: null,
+    parakeetSetupProgress: null,
+    parakeetSetupCancelRequested: false,
+    downloadsIndicatorState: { entries: {} },
     ensureParakeetSetupProgressListener() {},
     setupParakeetEngine: async (operation, options) => {
       const { adapterId, device } = context.transcriptionEnginePreferences.parakeet;
@@ -1410,7 +1414,7 @@ test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows,
       .updateTranscriptionEnginePreferences(context.transcriptionEnginePreferences, updates);
   };
   vm.runInContext([
-    'isParakeetActionBlocked', 'setOnboardingBadge', 'getOnboardingTranscriptionView', 'renderOnboardingTranscriptionStep', 'startOnboardingParakeetSetup',
+    'getUntrackedParakeetSetup', 'getParakeetSetupActivity', 'isParakeetActionBlocked', 'setOnboardingBadge', 'getOnboardingTranscriptionView', 'renderOnboardingTranscriptionStep', 'startOnboardingParakeetSetup',
   ].map((name) => extractTopLevelFunctionSource(appSource, name)).join('\n'), context);
 
   const parakeetStatus = realLinuxStatus(LINUX_CUDA_ID, { status: 'repair-required', installed: true });

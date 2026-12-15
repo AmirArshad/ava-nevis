@@ -630,6 +630,40 @@ function downloadResultVerifiedSha256(result, pinnedSha256) {
   );
 }
 
+/**
+ * A downloadFile failure: the message is shown to the user for any feature, and the technical detail
+ * stays on `cause` (and in the log) with the original error code.
+ */
+function createDownloadError(message, cause, code = null) {
+  const error = new Error(`Download failed: ${message}`, {
+    cause: cause instanceof Error ? cause : new Error(cause),
+  });
+  if (code) error.code = code;
+  return error;
+}
+
+function createConnectionError(cause, unreachableHost = null) {
+  const problem = unreachableHost ? `could not connect to ${unreachableHost}` : 'the connection was interrupted';
+  return createDownloadError(`${problem}. Check your connection and try again.`, cause);
+}
+
+function createResumeError(cause) {
+  return createDownloadError('the download could not be resumed. Try again.', cause);
+}
+
+function createSizeError(cause) {
+  return createDownloadError('the file is larger than expected. Try again later.', cause);
+}
+
+function createFileWriteError(cause) {
+  return createDownloadError(
+    cause && cause.code === 'ENOSPC'
+      ? 'not enough free disk space. Free up space and try again.'
+      : 'could not save the file. Check free disk space and folder permissions, then try again.',
+    cause,
+  );
+}
+
 async function downloadFile({
   url,
   destinationPath,
@@ -645,15 +679,19 @@ async function downloadFile({
 }) {
   throwIfAiAddonCanceled(cancelSignal, 'Download was cancelled.');
   const parsedUrl = new URL(url);
+  const host = getDownloadHost(parsedUrl.toString());
   const client = parsedUrl.protocol === 'https:' ? https : null;
   if (!client) {
-    throw new Error('Summary setup artifact downloads require HTTPS.');
+    throw createDownloadError('the download source does not use HTTPS.', `Rejected ${parsedUrl.protocol} download URL.`);
   }
   if (!isAllowedDownloadUrl(parsedUrl.toString())) {
-    throw new Error(`Summary setup artifact download host is not allowed: ${getDownloadHost(parsedUrl.toString())}.`);
+    throw createDownloadError(
+      `${host} is not an approved download source.`,
+      `Download host is not on the allowlist: ${host}.`,
+    );
   }
   if (redirectCount > MAX_DOWNLOAD_REDIRECTS) {
-    throw new Error('Summary setup artifact download followed too many redirects.');
+    throw createDownloadError('the server redirected too many times. Try again later.', `Too many redirects, last host ${host}.`);
   }
 
   const originUrl = _originUrl || parsedUrl.toString();
@@ -810,6 +848,10 @@ async function downloadFile({
       closeAndRemovePartialFile(() => reject(cancelError));
     });
 
+    const logFailure = ({ cause }) => {
+      console.warn(`Download from ${host} failed:`, [cause.code, cause.message].filter(Boolean).join(' '));
+    };
+
     const fail = (error, { keepPartial = false } = {}) => {
       if (settled) {
         return;
@@ -818,6 +860,9 @@ async function downloadFile({
       cleanupCancel?.();
       destroyActiveTransfer(error);
       const isCancel = isAiAddonCancelError(error) || Boolean(cancelSignal && cancelSignal.aborted);
+      if (!isCancel) {
+        logFailure(error);
+      }
       if (keepPartial && !isCancel) {
         closeStreamOnly(() => reject(error));
         return;
@@ -854,10 +899,14 @@ async function downloadFile({
         }
         if (!matched) {
           removePartialFile();
-          const checksumError = new Error('Downloaded artifact checksum does not match the pinned checksum.');
-          checksumError.code = 'CHECKSUM_MISMATCH';
+          const checksumError = createDownloadError(
+            'the file checksum does not match the expected value. Try again.',
+            'Downloaded artifact checksum does not match the pinned checksum.',
+            'CHECKSUM_MISMATCH',
+          );
           settled = true;
           cleanupCancel?.();
+          logFailure(checksumError);
           reject(checksumError);
           return;
         }
@@ -873,7 +922,13 @@ async function downloadFile({
         removePartialFile();
         settled = true;
         cleanupCancel?.();
-        reject(verifyError);
+        if (isAiAddonCancelError(verifyError)) {
+          reject(verifyError);
+          return;
+        }
+        const error = createDownloadError('could not verify the file. Try again.', verifyError, verifyError.code);
+        logFailure(error);
+        reject(error);
       });
     };
 
@@ -922,7 +977,7 @@ async function downloadFile({
       try {
         file.end();
       } catch (endError) {
-        fail(endError);
+        fail(createFileWriteError(endError));
       }
       return true;
     };
@@ -973,7 +1028,7 @@ async function downloadFile({
           finalizeAndVerify();
           return;
         }
-        restartFromZero(new Error('Summary setup artifact download failed with HTTP 416.'));
+        restartFromZero(createResumeError('Server returned HTTP 416 for the resume range.'));
         return;
       }
 
@@ -981,7 +1036,7 @@ async function downloadFile({
       if (response.statusCode === 206) {
         if (!resumeInfo || !resumeValidator) {
           response.resume();
-          restartFromZero(new Error('Summary setup artifact download received unexpected HTTP 206 without an active resume range.'));
+          restartFromZero(createResumeError('Server returned HTTP 206 without an active resume range.'));
           return;
         }
         const parsedRange = parseContentRangeHeader(response.headers['content-range']);
@@ -992,12 +1047,12 @@ async function downloadFile({
           || (parsedRange.total !== null && parsedRange.end !== parsedRange.total - 1)
         ) {
           response.resume();
-          restartFromZero(new Error('Summary setup artifact download received a mismatched Content-Range header.'));
+          restartFromZero(createResumeError('Server returned a mismatched Content-Range header.'));
           return;
         }
         if (parsedRange.total !== null && resumeInfo.totalBytes > 0 && parsedRange.total !== resumeInfo.totalBytes) {
           response.resume();
-          restartFromZero(new Error('Summary setup artifact download total size changed during resume.'));
+          restartFromZero(createResumeError('Total size changed during resume.'));
           return;
         }
         const contentLength = Number(response.headers['content-length']) || 0;
@@ -1006,7 +1061,7 @@ async function downloadFile({
           : (resumeInfo.totalBytes || (contentLength > 0 ? resumeInfo.existingSize + contentLength : 0) || Number(expectedSizeBytes) || 0);
         if (expectedSizeBytes && total && total > expectedSizeBytes * 1.1) {
           response.resume();
-          fail(new Error('Summary setup artifact is larger than the pinned expected size.'), { keepPartial: false });
+          fail(createSizeError(`Server reported ${total} bytes, expected ${expectedSizeBytes}.`), { keepPartial: false });
           return;
         }
         downloaded = resumeInfo.existingSize;
@@ -1031,7 +1086,7 @@ async function downloadFile({
         total = Number(response.headers['content-length']) || Number(expectedSizeBytes) || 0;
         if (expectedSizeBytes && total && total > expectedSizeBytes * 1.1) {
           response.resume();
-          fail(new Error('Summary setup artifact is larger than the pinned expected size.'), { keepPartial: false });
+          fail(createSizeError(`Server reported ${total} bytes, expected ${expectedSizeBytes}.`), { keepPartial: false });
           return;
         }
         const responseEtag = isStrongEtag(response.headers.etag)
@@ -1050,7 +1105,10 @@ async function downloadFile({
         response.resume();
         const isTransientServerError = response.statusCode >= 500 && response.statusCode < 600;
         fail(
-          new Error(`Summary setup artifact download failed with HTTP ${response.statusCode}.`),
+          createDownloadError(
+            `${host} returned HTTP ${response.statusCode}. Try again later.`,
+            `HTTP ${response.statusCode}`,
+          ),
           { keepPartial: Boolean(isTransientServerError && resumeInfo && resumeValidator) },
         );
         return;
@@ -1096,8 +1154,7 @@ async function downloadFile({
         }
         downloaded += chunk.length;
         if (expectedSizeBytes && downloaded > expectedSizeBytes * 1.1) {
-          const sizeError = new Error('Summary setup artifact exceeded the pinned expected size.');
-          fail(sizeError, { keepPartial: false });
+          fail(createSizeError(`Received ${downloaded} bytes, expected ${expectedSizeBytes}.`), { keepPartial: false });
           return;
         }
         if (total > 0) {
@@ -1110,12 +1167,12 @@ async function downloadFile({
           return;
         }
         fail(
-          isAiAddonCancelError(error) ? error : new Error(`Summary setup artifact download stream failed: ${error.message}`),
+          isAiAddonCancelError(error) ? error : createConnectionError(error),
           { keepPartial: preservePartialOnNetworkError },
         );
       });
       file.on('error', (error) => fail(
-        isAiAddonCancelError(error) ? error : new Error(`Could not write summary setup artifact: ${error.message}`),
+        isAiAddonCancelError(error) ? error : createFileWriteError(error),
         { keepPartial: false },
       ));
       file.on('finish', () => {
@@ -1125,7 +1182,7 @@ async function downloadFile({
         fileFinished = true;
         if (total > 0 && downloaded < total) {
           fail(
-            new Error('Summary setup artifact download ended prematurely before all bytes were received.'),
+            createConnectionError(`Response ended prematurely: ${downloaded} of ${total} bytes received.`),
             { keepPartial: preservePartialOnNetworkError },
           );
           return;
@@ -1163,8 +1220,8 @@ async function downloadFile({
       : client.get(parsedUrl, handleResponse);
 
     request.setTimeout(timeoutMs, () => {
-      // Preserve the host-qualified request error message from the error handler.
-      request.destroy(new Error('Summary setup artifact download timed out.'));
+      // The error handlers turn this into the message for the user.
+      request.destroy(new Error(`No data received for ${timeoutMs} ms.`));
     });
     request.on('error', (error) => {
       if (isAiAddonCancelError(error)) {
@@ -1175,7 +1232,7 @@ async function downloadFile({
         return;
       }
       fail(
-        new Error(`Summary setup artifact download failed from ${getDownloadHost(parsedUrl.toString())}: ${error.message}`),
+        createConnectionError(error, responseStream ? null : host),
         { keepPartial: preservePartialOnNetworkError },
       );
     });

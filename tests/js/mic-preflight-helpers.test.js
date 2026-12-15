@@ -19,6 +19,7 @@ const {
   mapRmsToMeterRatio,
   smoothMeterRatio,
 } = require('../../src/renderer/mic-preflight-helpers');
+const { resolveParakeetRecordStatus } = require('../../src/renderer/record-banner-helpers');
 
 const RAW_DSP_OFF = {
   echoCancellation: false,
@@ -675,6 +676,14 @@ test('mic preflight detects unplugged microphone via ended event and readyState 
   assert.equal(timers2.size, 0, 'synchronous stop() inside onStateChange must prevent scheduling a stray poll timer');
 });
 
+// The functions startRecording reads the Parakeet state through.
+function parakeetStateSource(appSource) {
+  return appSource.slice(
+    appSource.indexOf('function getUntrackedParakeetSetup('),
+    appSource.indexOf('function updateHomeAiAddonCTA('),
+  );
+}
+
 test('startRecording transitions synchronously to starting before awaiting stopMicPreflight', async () => {
   const appSource = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
   const start = appSource.indexOf('async function startRecording(');
@@ -702,6 +711,9 @@ test('startRecording transitions synchronously to starting before awaiting stopM
     parakeetPreRecordModalOpen: false,
     parakeetPreRecordCheckInFlight: false,
     parakeetEngineStatus: { status: 'ready' },
+    parakeetEngineOperation: null,
+    downloadsIndicatorState: { entries: {} },
+    resolveParakeetRecordStatus,
     shouldShowPreRecordParakeetPrompt: (status) => status.status !== 'ready',
     promptParakeetBeforeRecording: () => assert.fail('Ready Parakeet must not prompt before recording'),
     startRecordingEpoch: 0,
@@ -719,7 +731,7 @@ test('startRecording transitions synchronously to starting before awaiting stopM
     alert: () => {},
     console,
   });
-  vm.runInContext(appSource.slice(start, end), ctx);
+  vm.runInContext(parakeetStateSource(appSource) + appSource.slice(start, end), ctx);
 
   const pending = ctx.startRecording('mic-only');
   assert.deepEqual(states, ['starting'], 'recordingState must leave idle synchronously before awaiting stopMicPreflight');
@@ -736,7 +748,7 @@ test('a Parakeet status check that hangs or fails never blocks Start', async () 
   const { PRE_RECORD_STATUS_TIMEOUT_MS, readPreRecordParakeetStatus } = require('../../src/renderer/record-banner-helpers');
   assert.ok(PRE_RECORD_STATUS_TIMEOUT_MS > 0 && PRE_RECORD_STATUS_TIMEOUT_MS <= 5000);
   const appSource = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
-  const source = appSource.slice(
+  const source = parakeetStateSource(appSource) + appSource.slice(
     appSource.indexOf('async function startRecording('),
     appSource.indexOf('async function stopRecording('),
   );
@@ -762,6 +774,9 @@ test('a Parakeet status check that hangs or fails never blocks Start', async () 
       parakeetPreRecordCheckInFlight: false,
       // refreshTranscriptionEngineStatus clears the status while it re-checks.
       parakeetEngineStatus: null,
+      parakeetEngineOperation: null,
+      downloadsIndicatorState: { entries: {} },
+      resolveParakeetRecordStatus,
       buildParakeetIpcOptions: (options) => options,
       readPreRecordParakeetStatus: (readStatus) => readPreRecordParakeetStatus(readStatus, 10),
       shouldShowPreRecordParakeetPrompt: (status) => Boolean(status) && status.status !== 'ready',

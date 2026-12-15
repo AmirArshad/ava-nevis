@@ -619,7 +619,8 @@ test('index.html, styles.css, and app.js enforce single-banner hierarchy and per
       lastCudaCheckInfo: null,
       lastStoreSystemCudaStatus: null,
       parakeetEngineStatus: parakeetStatus,
-      parakeetEngineSettingsBusy: false,
+      parakeetEngineOperation: null,
+      downloadsIndicatorState: { entries: {} },
       aiAddonStatusSnapshot: makeAiStatus({ diarizationStatus: 'notConfigured', summaryStatus: 'notConfigured' }),
       aiAddonDownloadState: {
         diarization: { active: false, terminal: false, error: false, message: '' },

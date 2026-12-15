@@ -1844,3 +1844,14 @@ test('isSummaryRuntimeOnlyRepair rejects checksum/replacement error and full re-
   await dlBtn.click();
   assert.equal(dlBtn.disabled, true);
 });
+
+test('a failed setup shows as failed, whatever words its download error contains', () => {
+  const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
+  const appSource = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const ctx = vm.createContext({});
+  vm.runInContext(extractTopLevelFunctionSource(appSource, 'formatSummaryModelStateBadge'), ctx);
+  const badge = (progress) => ctx.formatSummaryModelStateBadge({}, { activeModel: true, progress }).text;
+  const message = 'Download failed: the connection was interrupted. Check your connection and try again.';
+  assert.equal(badge({ terminal: true, error: true, message }), 'Setup failed');
+  assert.equal(badge({ message: 'Downloading the model…' }), 'Downloading…');
+});

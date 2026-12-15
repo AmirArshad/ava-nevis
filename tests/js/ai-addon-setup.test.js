@@ -466,7 +466,7 @@ test('downloadFile removes partial destination when request fails', async () => 
         destinationPath,
         timeoutMs: 1000,
       }),
-      /stream failed|socket failure/i,
+      (error) => /connection was interrupted/.test(error.message) && error.cause.message === 'simulated socket failure',
     );
     assert.equal(fs.existsSync(destinationPath), false);
   } finally {

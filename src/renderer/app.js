@@ -184,6 +184,7 @@ const {
   writeDiarizationSetupPromptDismissed,
   selectRecordSetupBanner,
   readPreRecordParakeetStatus,
+  resolveParakeetRecordStatus,
   shouldShowPreRecordParakeetPrompt,
   buildPreRecordParakeetPrompt,
 } = window.recordBannerHelpers || {};
@@ -3330,6 +3331,26 @@ function dismissSummarySetupPrompts() {
   refreshCurrentMeetingEmptySummaryPlaceholder();
 }
 
+/**
+ * A Parakeet install or repair that this window is not tracking through parakeetEngineOperation: a
+ * step of the CUDA upgrade, or a setup that was already running when the window reloaded.
+ */
+function getUntrackedParakeetSetup() {
+  if (parakeetEngineOperation) return null;
+  const entry = downloadsIndicatorState?.entries?.parakeet;
+  return entry && entry.status !== 'error' ? entry : null;
+}
+
+/** 'install', 'repair', 'validate' or 'remove' while that runs, however it was started. */
+function getParakeetOperation() {
+  return parakeetEngineOperation || getUntrackedParakeetSetup()?.operation || null;
+}
+
+/** The one Parakeet state behind the Record banner and the Start prompt. */
+function getParakeetRecordStatus() {
+  return resolveParakeetRecordStatus(parakeetEngineStatus, getParakeetOperation());
+}
+
 function updateHomeAiAddonCTA(aiStatus) {
   const parakeetBanner = document.getElementById('parakeet-setup-banner');
   const ctaRow = document.getElementById('ai-addon-cta-row');
@@ -3345,7 +3366,7 @@ function updateHomeAiAddonCTA(aiStatus) {
       : null);
   const prompt = bannerSelector
     ? bannerSelector({
-      parakeetStatus: typeof parakeetEngineStatus !== 'undefined' ? parakeetEngineStatus : null,
+      parakeetStatus: getParakeetRecordStatus(),
       aiStatus,
       platform: getRendererPlatform(),
       arch: typeof homePromptContext !== 'undefined' && homePromptContext && homePromptContext.arch ? homePromptContext.arch : '',
@@ -3358,7 +3379,6 @@ function updateHomeAiAddonCTA(aiStatus) {
       diarizationProgressError: Boolean(aiAddonDownloadState.diarization.active && aiAddonDownloadState.diarization.error),
       diarizationDismissed: typeof isDiarizationSetupPromptDismissed === 'function' ? isDiarizationSetupPromptDismissed() : false,
       summaryDismissed: typeof isSummarySetupPromptsDismissed === 'function' ? isSummarySetupPromptsDismissed() : false,
-      parakeetSetupBusy: typeof parakeetEngineSettingsBusy !== 'undefined' ? Boolean(parakeetEngineSettingsBusy) : false,
     })
     : buildHomeAiAddonPrompt({
       aiStatus,
@@ -4640,7 +4660,7 @@ function getAudioOnlyTranscriptionState(meeting) {
   const id = String(meeting?.id || '');
   return resolveAudioOnlyTranscriptionState({
     parakeetStatus: parakeetEngineStatus,
-    parakeetOperation: parakeetEngineOperation,
+    parakeetOperation: getParakeetOperation(),
     inFlight: audioOnlyTranscriptionsInFlight.has(id)
       || transcriptionQueueState.jobs.some((job) => (
         String(job.meetingId) === id && (job.status === 'queued' || job.status === 'active')
@@ -6296,7 +6316,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
 
   // Check Parakeet readiness before leaving idle. If Parakeet is not ready,
   // offer Settings setup or recording audio only without auto-downloading.
-  let currentParakeetStatus = parakeetEngineStatus;
+  let currentParakeetStatus = getParakeetRecordStatus();
   if (
     (!currentParakeetStatus || !currentParakeetStatus.status || currentParakeetStatus.status === 'unknown')
     && typeof window.electronAPI?.getTranscriptionEngineStatus === 'function'
@@ -6309,7 +6329,6 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       ));
       if (fetched) {
         parakeetEngineStatus = fetched;
-        currentParakeetStatus = fetched;
         if (typeof updateHomeAiAddonCTA === 'function') {
           updateHomeAiAddonCTA(aiAddonStatusSnapshot);
         }
@@ -6323,6 +6342,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
     if (recordingState !== 'idle') {
       return;
     }
+    currentParakeetStatus = getParakeetRecordStatus();
   }
 
   let recordAudioOnly = false;
@@ -9151,6 +9171,7 @@ function formatSummaryModelCapabilities(model) {
 function formatSummaryModelStateBadge(model, { activeModel, progress, removalIncomplete, installed }) {
   if (activeModel) {
     if (progress.cancelling) return { text: 'Cancelling…', tone: 'working' };
+    if (progress.terminal && progress.error) return { text: 'Setup failed', tone: 'error' };
     if (progress.terminal && /ready/i.test(progress.message || '')) return { text: 'Ready', tone: 'ready' };
     if (/validat|check/i.test(progress.message || '')) return { text: 'Checking setup…', tone: 'working' };
     if (/extract/i.test(progress.message || '')) return { text: 'Installing…', tone: 'working' };
@@ -10910,10 +10931,11 @@ function renderTranscriptionEngineSettings() {
     && cachedDistributionMode
     && cachedDistributionMode.isStoreBuild,
   );
+  const activity = getParakeetSetupActivity();
   const view = buildParakeetSettingsView({
     status: parakeetEngineStatus,
-    operation: parakeetEngineOperation,
-    progress: parakeetSetupProgress,
+    operation: activity.operation,
+    progress: activity.progress,
     error: parakeetEngineOperationError,
     formatBytes,
     isStoreBuild,
@@ -11065,7 +11087,7 @@ function renderTranscriptionEngineSettings() {
     if (!button) return;
     button.hidden = !actions.has(key);
     button.disabled = key === 'cancel'
-      ? parakeetSetupCancelRequested
+      ? activity.cancelRequested
       : isParakeetActionBlocked();
   };
   setActionVisible('parakeet-setup-btn', 'setup');
@@ -11076,7 +11098,7 @@ function renderTranscriptionEngineSettings() {
   setActionVisible('parakeet-remove-btn', 'remove');
   const cancelButton = document.getElementById('parakeet-cancel-btn');
   if (cancelButton) {
-    cancelButton.textContent = parakeetSetupCancelRequested ? 'Cancelling…' : 'Cancel';
+    cancelButton.textContent = activity.cancelRequested ? 'Cancelling…' : 'Cancel';
   }
   const setupButton = document.getElementById('parakeet-setup-btn');
   if (setupButton) {
@@ -11092,6 +11114,16 @@ function renderTranscriptionEngineSettings() {
   if (typeof renderOnboardingWizardIfOpen === 'function') {
     renderOnboardingWizardIfOpen();
   }
+}
+
+/** What Settings and the wizard show as running. The CUDA upgrade shows its own Parakeet step. */
+function getParakeetSetupActivity() {
+  const untracked = cudaMigrationUiState.busy ? null : getUntrackedParakeetSetup();
+  return {
+    operation: parakeetEngineOperation || untracked?.operation || null,
+    progress: parakeetSetupProgress || untracked,
+    cancelRequested: Boolean(parakeetSetupCancelRequested || untracked?.status === 'cancelling'),
+  };
 }
 
 const ACTIVE_PARAKEET_UI_STATES = new Set([
@@ -11175,6 +11207,7 @@ function handleParakeetSetupProgress(event) {
   if (!event) {
     return;
   }
+  const wasUntracked = Boolean(getUntrackedParakeetSetup());
   if (typeof handleDownloadsIndicatorParakeetProgress === 'function') {
     handleDownloadsIndicatorParakeetProgress(event);
   }
@@ -11182,7 +11215,7 @@ function handleParakeetSetupProgress(event) {
   const isTerminal = phase === 'completed' || phase === 'cancelled' || phase === 'error';
   if (!parakeetEngineSettingsBusy
       || !['install', 'repair', 'validate'].includes(parakeetEngineOperation)) {
-    if (isTerminal && initSettingsTab && initSettingsTab.promise) {
+    if (isTerminal && (wasUntracked || initSettingsTab.promise)) {
       void refreshTranscriptionEngineStatus();
     }
     return;
@@ -11237,6 +11270,7 @@ async function setupParakeetEngine(operation = 'install', { skipConfirm = false 
   parakeetSetupCancelSent = false;
   parakeetEngineOperationError = '';
   renderTranscriptionEngineSettings();
+  updateHomeAiAddonCTA(aiAddonStatusSnapshot);
   if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
     refreshCurrentMeetingAudioOnlyUI();
   }
@@ -11288,6 +11322,7 @@ async function setupParakeetEngine(operation = 'install', { skipConfirm = false 
 async function cancelParakeetSetup() {
   if (!parakeetEngineSettingsBusy
       || !['install', 'repair', 'validate'].includes(parakeetEngineOperation)) {
+    if (getUntrackedParakeetSetup()) await cancelDownloadFromIndicator('parakeet');
     return;
   }
   parakeetSetupCancelRequested = true;
@@ -12249,7 +12284,7 @@ function getCurrentCudaMigrationActivityBlocker() {
 
 /** The upgrade drives Parakeet setup itself, so other Parakeet actions wait until it has settled. */
 function isParakeetActionBlocked() {
-  return Boolean(parakeetEngineSettingsBusy || cudaMigrationUiState.busy);
+  return Boolean(parakeetEngineSettingsBusy || cudaMigrationUiState.busy || getUntrackedParakeetSetup());
 }
 
 /** Parakeet controls elsewhere follow the upgrade starting and ending. */
@@ -14834,8 +14869,18 @@ function resolveDownloadsIndicatorModelLabel(modelId) {
 
 function setDownloadsIndicatorState(nextState) {
   if (!nextState) return;
+  const previousSetup = getUntrackedParakeetSetup();
   downloadsIndicatorState = nextState;
   renderDownloadsIndicator();
+  // Settings, the wizard and the Record banner only have this entry for an untracked setup. When it
+  // ends they wait for the status check that follows, so they never show the old status in between.
+  const setup = getUntrackedParakeetSetup();
+  if (!setup || setup === previousSetup) return;
+  renderTranscriptionEngineSettings();
+  if (setup.operation !== previousSetup?.operation) {
+    updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+    refreshCurrentMeetingAudioOnlyUI();
+  }
 }
 
 function handleDownloadsIndicatorAiAddonProgress(progress) {
@@ -15245,9 +15290,12 @@ async function hydrateActiveDownloadsIndicator() {
   }
   try {
     const snapshot = await window.electronAPI.getActiveDownloadsState();
+    const wasUntracked = Boolean(getUntrackedParakeetSetup());
     setDownloadsIndicatorState(hydrateActiveDownloadsSnapshot(downloadsIndicatorState, snapshot, {
       resolveModelLabel: resolveDownloadsIndicatorModelLabel,
     }));
+    // The setup ended without a final event, so ask for its outcome.
+    if (wasUntracked && !getUntrackedParakeetSetup()) await refreshTranscriptionEngineStatus();
   } catch (error) {
     console.warn('Could not load active downloads state:', error);
   }
@@ -18071,10 +18119,8 @@ function getOnboardingTranscriptionView(ctx) {
     selectedAdapterId: onboardingSelectedParakeetAdapterId,
     savedAdapterId: transcriptionEnginePreferences?.parakeet?.adapterId || '',
     setupBlocked: cudaMigrationUiState.busy,
-    operation: typeof parakeetEngineOperation !== 'undefined' ? parakeetEngineOperation : null,
-    progress: typeof parakeetSetupProgress !== 'undefined' ? parakeetSetupProgress : null,
+    ...getParakeetSetupActivity(),
     error: typeof parakeetEngineOperationError !== 'undefined' ? parakeetEngineOperationError : '',
-    cancelRequested: typeof parakeetSetupCancelRequested !== 'undefined' ? Boolean(parakeetSetupCancelRequested) : false,
     formatBytes,
   });
 }

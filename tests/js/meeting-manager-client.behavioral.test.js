@@ -872,13 +872,20 @@ test('listMeetings falls back to Python on corrupt JSON, duplicates, symlinks, a
     spawnedProcs.push(proc);
     return proc;
   });
+  // The spawn follows real file reads, which take longer on a busy machine.
+  const waitForSpawns = async (count) => {
+    const deadline = Date.now() + 10_000;
+    while (spawnedProcs.length < count && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
 
   // 1. Corrupt JSON falls back to Python and coalesces concurrent callers into 1 spawn.
   fs.writeFileSync(metadataPath, '{not valid json', 'utf8');
   const p1 = client.listMeetings();
   const p2 = client.listMeetings();
   const p3 = client.listMeetings();
-  await new Promise((r) => setTimeout(r, 15));
+  await waitForSpawns(1);
   assert.equal(spawnedProcs.length, 1, 'concurrent listMeetings should coalesce to 1 Python spawn');
   spawnedProcs[0].stdout.emit('data', Buffer.from('[{"id":"from-py"}]'));
   spawnedProcs[0].emit('close', 0);
@@ -886,6 +893,7 @@ test('listMeetings falls back to Python on corrupt JSON, duplicates, symlinks, a
   assert.deepEqual(r1, [{ id: 'from-py' }]);
   assert.deepEqual(r2, [{ id: 'from-py' }]);
   assert.deepEqual(r3, [{ id: 'from-py' }]);
+  assert.equal(spawnedProcs.length, 1, 'no coalesced caller may spawn on its own, not even late');
   assert.notEqual(r1[0], r2[0], 'coalesced callers must receive isolated record copies');
 
   // 2. Duplicate IDs fall back to Python so locked dedup+save runs.
@@ -894,11 +902,12 @@ test('listMeetings falls back to Python on corrupt JSON, duplicates, symlinks, a
     { id: 'dup', title: 'Second', date: '2026-01-01' },
   ]), 'utf8');
   const dupPromise = client.listMeetings();
-  await new Promise((r) => setTimeout(r, 15));
+  await waitForSpawns(2);
   assert.equal(spawnedProcs.length, 2);
   spawnedProcs[1].stdout.emit('data', Buffer.from('[{"id":"dup","title":"First"}]'));
   spawnedProcs[1].emit('close', 0);
   assert.deepEqual(await dupPromise, [{ id: 'dup', title: 'First' }]);
+  assert.equal(spawnedProcs.length, 2);
 
   // 3. In-flight mutation forces listMeetings to serialize via Python.
   fs.writeFileSync(metadataPath, JSON.stringify([{ id: 'm1', title: 'Clean', date: '2026-01-02' }]), 'utf8');
@@ -914,6 +923,7 @@ test('listMeetings falls back to Python on corrupt JSON, duplicates, symlinks, a
   spawnedProcs[3].stdout.emit('data', Buffer.from('[{"id":"m1","title":"Updated"}]'));
   spawnedProcs[3].emit('close', 0);
   await Promise.all([mutPromise, duringMutList]);
+  assert.equal(spawnedProcs.length, 4);
 });
 
 test('M9: getMeeting Node fast-path discards mixed-version hydration when meetings.json changes mid-read', async (t) => {

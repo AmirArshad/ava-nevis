@@ -75,6 +75,20 @@
     return Boolean(parakeetStatus && parakeetStatus.status === 'ready');
   }
 
+  /**
+   * The Parakeet state that the Record banner and the Start prompt both show. A running install or
+   * repair counts as being set up, unless the current install works: it keeps transcribing meanwhile.
+   */
+  function resolveParakeetRecordStatus(parakeetStatus, operation = null) {
+    if (isParakeetReady(parakeetStatus) || (parakeetStatus && parakeetStatus.status === 'unsupported')) {
+      return parakeetStatus;
+    }
+    // A repair can run on a working install, so it says nothing until the status is known.
+    const settingUp = operation === 'install'
+      || (operation === 'repair' && isParakeetStatusKnown(parakeetStatus));
+    return settingUp ? { ...parakeetStatus, status: 'downloading' } : parakeetStatus;
+  }
+
   function isParakeetHardwareEligible({
     parakeetStatus = null,
     platform = '',
@@ -149,9 +163,9 @@
     return !guidance.missingComponent;
   }
 
-  function buildParakeetSetupBanner(parakeetStatus, { parakeetSetupBusy = false } = {}) {
+  function buildParakeetSetupBanner(parakeetStatus) {
     const status = String((parakeetStatus && parakeetStatus.status) || '').trim();
-    if (parakeetSetupBusy || ACTIVE_PARAKEET_STATES.has(status)) {
+    if (ACTIVE_PARAKEET_STATES.has(status)) {
       return {
         banner: 'parakeet',
         feature: 'parakeet',
@@ -311,7 +325,6 @@
     diarizationProgressError = false,
     diarizationDismissed = false,
     summaryDismissed = false,
-    parakeetSetupBusy = false,
   } = {}) {
     // Wait until Parakeet status is known before showing any setup banner so
     // Speaker ID / Summaries never flash ahead of Priority 1 on cold start.
@@ -324,7 +337,7 @@
       if (!isParakeetHardwareEligible({ parakeetStatus, platform, arch })) {
         return null;
       }
-      return buildParakeetSetupBanner(parakeetStatus, { parakeetSetupBusy });
+      return buildParakeetSetupBanner(parakeetStatus);
     }
 
     const diarization = aiStatus && aiStatus.features ? aiStatus.features.diarization : null;
@@ -494,6 +507,7 @@
     selectRecordSetupBanner,
     PRE_RECORD_STATUS_TIMEOUT_MS,
     readPreRecordParakeetStatus,
+    resolveParakeetRecordStatus,
     shouldShowPreRecordParakeetPrompt,
     buildPreRecordParakeetPrompt,
   };

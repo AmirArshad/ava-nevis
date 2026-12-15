@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
+const { EventEmitter } = require('events');
 const fs = require('fs');
 const https = require('https');
 const os = require('os');
@@ -244,7 +245,11 @@ test('downloadFile preserves partial on network drop with ETag and resumes via R
       expectedSizeBytes: fullPayload.length,
       expectedSha256: expectedSha,
     }),
-    /network reset/i,
+    (error) => {
+      assert.equal(error.message, 'Download failed: the connection was interrupted. Check your connection and try again.');
+      assert.equal(error.cause.message, 'network reset');
+      return true;
+    },
   );
 
   // Partial file and metadata sidecar must be preserved after network drop.
@@ -654,7 +659,6 @@ test('downloadFile skips weak ETags in If-Range and rejects premature EOF while 
     totalBytes: fullPayload.length,
   }));
 
-  const { EventEmitter } = require('events');
   const seenHeaders = [];
   const origGet = https.get;
   https.get = (_url, options, callback) => {
@@ -686,7 +690,11 @@ test('downloadFile skips weak ETags in If-Range and rejects premature EOF while 
       destinationPath: dest,
       expectedSizeBytes: fullPayload.length,
     }),
-    /ended prematurely/i,
+    (error) => {
+      assert.match(error.message, /^Download failed: the connection was interrupted\./);
+      assert.match(error.cause.message, /ended prematurely: 8 of 20 bytes/);
+      return true;
+    },
   );
   // Weak ETag must NOT have been sent in If-Range
   assert.equal(seenHeaders.length, 1);
@@ -710,7 +718,6 @@ test('downloadFile never resumes a partial whose sidecar has no recorded source 
     totalBytes: fullPayload.length,
   }));
 
-  const { EventEmitter } = require('events');
   const seenHeaders = [];
   const origGet = https.get;
   https.get = (_url, options, callback) => {
@@ -747,7 +754,6 @@ test('downloadFile reports the pinned hash it fully verified, and nothing when n
   const payload = Buffer.from('verified-payload-bytes');
   const pin = crypto.createHash('sha256').update(payload).digest('hex');
 
-  const { EventEmitter } = require('events');
   const origGet = https.get;
   https.get = (_url, options, callback) => {
     const cb = typeof options === 'function' ? options : callback;
@@ -828,4 +834,67 @@ test('transcription service busy gate reports in-flight Parakeet setup (and neve
   releaseSetup({ status: 'ready' });
   await pending;
   assert.equal(service.hasActiveDownloadsOrSetup(), false);
+});
+
+test('downloadFile failures read the same for every feature and keep the technical detail on cause and in the log', async (t) => {
+  const interrupted = 'Download failed: the connection was interrupted. Check your connection and try again.';
+  const unreachable = 'Download failed: could not connect to huggingface.co. Check your connection and try again.';
+  const withCode = (message, code) => Object.assign(new Error(message), { code });
+  const respond = (statusCode, headers, body) => (cb) => {
+    const res = new PassThrough();
+    res.on('error', () => {}); // A real response does not throw when nothing listens.
+    res.statusCode = statusCode;
+    res.headers = headers;
+    cb(res);
+    body?.(res);
+  };
+  const cases = [
+    ['stream aborted', respond(200, { 'content-length': '20' }, (res) => {
+      res.write('0123');
+      setImmediate(() => res.destroy(withCode('aborted', 'ECONNRESET')));
+    }), interrupted, /aborted/, 'ECONNRESET'],
+    ['offline', (_cb, req) => req.emit('error', withCode('getaddrinfo ENOTFOUND huggingface.co', 'ENOTFOUND')), unreachable, /ENOTFOUND/, 'ENOTFOUND'],
+    ['proxy closed', (_cb, req) => req.emit('error', new Error('Connection to establish proxy tunnel ended unexpectedly')), unreachable, /proxy tunnel/],
+    ['server error', respond(503, {}), 'Download failed: huggingface.co returned HTTP 503. Try again later.', /503/],
+    ['too large', respond(200, { 'content-length': '900' }), 'Download failed: the file is larger than expected. Try again later.', /900 bytes, expected 20/],
+    ['wrong checksum', respond(200, { 'content-length': '20' }, (res) => res.end('x'.repeat(20))),
+      'Download failed: the file checksum does not match the expected value. Try again.', /pinned checksum/],
+  ];
+  for (const [label, run, message, causePattern, causeCode] of cases) {
+    const dest = path.join(makeTempDir(t), 'model.bin');
+    const warnings = [];
+    const warn = t.mock.method(console, 'warn', (...args) => warnings.push(args.join(' ')));
+    const get = t.mock.method(https, 'get', (_url, options, callback) => {
+      const req = new EventEmitter();
+      req.setTimeout = () => {};
+      req.destroy = () => {};
+      process.nextTick(() => run(typeof options === 'function' ? options : callback, req));
+      return req;
+    });
+    await assert.rejects(downloadFile({
+      url: 'https://huggingface.co/owner/repo/resolve/main/model.bin?token=secret',
+      destinationPath: dest,
+      expectedSizeBytes: 20,
+      expectedSha256: sha256Hex(Buffer.from('0123456789abcdefghij')),
+    }), (error) => {
+      assert.equal(error.message, message, label);
+      assert.match(error.cause.message, causePattern, label);
+      assert.equal(error.cause.code, causeCode, label);
+      assert.equal(error.code, label === 'wrong checksum' ? 'CHECKSUM_MISMATCH' : undefined, label);
+      return true;
+    });
+    get.mock.restore();
+    warn.mock.restore();
+    assert.equal(warnings.length, 1, label);
+    assert.match(warnings[0], causePattern, label);
+    assert.doesNotMatch(warnings[0], /secret/, label);
+  }
+
+  await assert.rejects(downloadFile({ url: 'https://example.com/a.bin', destinationPath: '/unused' }), {
+    message: 'Download failed: example.com is not an approved download source.',
+  });
+  // The shared downloader may not name one feature.
+  const source = readUtf8(path.join(ROOT, 'src/ai-addon/download-helpers.js'));
+  const shared = source.slice(source.indexOf('function createDownloadError('), source.indexOf('module.exports'));
+  assert.doesNotMatch(shared, /summary|artifact downloads|setup artifact/i);
 });

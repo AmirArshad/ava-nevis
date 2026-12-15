@@ -1226,6 +1226,8 @@ function createCudaMigrationRendererHarness(overrides = {}) {
     transcriptionQueueState: { busyCount: 0 },
     summaryGenerationMeetingId: null,
     parakeetEngineSettingsBusy: false,
+    parakeetEngineOperation: null,
+    downloadsIndicatorState: { entries: {} },
     aiAddonDownloadState: { summary: {}, diarization: {} },
     window: {
       electronAPI,
@@ -1281,6 +1283,7 @@ function createCudaMigrationRendererHarness(overrides = {}) {
     'function getCudaMigrationDetectionAndPlan()',
     'function formatCudaMigrationStepStatusLabel(step)',
     'function getCurrentCudaMigrationActivityBlocker()',
+    'function getUntrackedParakeetSetup()',
     'function isParakeetActionBlocked()',
     'function syncParakeetControlsWithCudaMigration()',
     'function getCudaMigrationActivityKey(blocker)',
