@@ -62,17 +62,17 @@ const {
   resolveRecoveryFocusTrapAction,
 } = window.recoveryUiHelpers;
 const {
-  FAILURE_AUTO_CLEAR_MS = 10000,
   createDownloadsIndicatorState,
   applyAiAddonProgress: applyDownloadsIndicatorAiAddonProgress,
   applyParakeetSetupProgress: applyDownloadsIndicatorParakeetProgress,
   markDownloadCancelling,
   markDownloadFailed,
   clearDownloadEntry,
+  beginDownloadAttempt,
+  clearResolvedFailures,
   upsertCustomDownloadEntry,
   removeCustomDownloadEntry,
   hydrateActiveDownloadsSnapshot,
-  pruneExpiredErrorEntries,
   buildDownloadsIndicatorView,
 } = window.downloadsIndicatorHelpers || {};
 const {
@@ -80,6 +80,9 @@ const {
   CUDA_MIGRATION_STEP_KINDS,
   detectCudaMigrationState,
   buildCudaMigrationPlan,
+  getCudaMigrationPlanSignature,
+  getCudaMigrationActivityBlocker,
+  buildCudaMigrationCardView,
   createCudaMigrationRunnerState,
   runCudaMigrationPlan,
   buildCudaMigrationDownloadsEntry,
@@ -87,6 +90,7 @@ const {
 const {
   ONBOARDING_VERSION = 1,
   evaluateOnboardingStartup,
+  isSummaryDeviceCheckPending = () => false,
   buildOnboardingCompletionPatch,
   computeOnboardingSteps,
   buildOnboardingStepAnnouncement,
@@ -162,6 +166,7 @@ const {
 } = window.formatters;
 const {
   isAudioOnlyMeeting,
+  resolveAudioOnlyTranscriptionState,
   getHistoryRetryButtonView,
   getMeetingTranscriptionStatusMessage,
   getSummarySetupClarityText,
@@ -349,11 +354,20 @@ let transcriptionEnginePreferences = {
 let parakeetEngineStatus = null;
 let parakeetCudaMigrationStatus = null;
 let cudaMigrationListenersBound = false;
+/** Clicks this soon after the preview changed under the pointer do not count as consent. */
+const CUDA_MIGRATION_REVIEW_MS = 700;
 const cudaMigrationUiState = {
   runnerState: typeof createCudaMigrationRunnerState === 'function'
     ? createCudaMigrationRunnerState()
     : { running: false, cancelRequested: false },
-  consentOpen: false,
+  /** True from the click that starts an upgrade until every status refresh after it has settled. */
+  busy: false,
+  cardVisible: false,
+  parakeetChecked: false,
+  activityKey: '',
+  shownPlanSignature: '',
+  shownPlanChangedAt: 0,
+  notice: '',
   activePlan: null,
   lastProgress: null,
   lastOutcome: null,
@@ -361,6 +375,8 @@ const cudaMigrationUiState = {
   ranSummaryStep: false,
 };
 let activeRecordingAudioOnly = false;
+/** Audio-only recordings whose Transcribe request from History has not settled yet. */
+const audioOnlyTranscriptionsInFlight = new Set();
 let parakeetPreRecordModalOpen = false;
 let parakeetPreRecordCheckInFlight = false;
 let parakeetEngineOperation = null;
@@ -377,7 +393,6 @@ let downloadsIndicatorState = typeof createDownloadsIndicatorState === 'function
   ? createDownloadsIndicatorState()
   : { entries: {} };
 let downloadsIndicatorPopoverOpen = false;
-const downloadsIndicatorErrorTimers = new Map();
 const downloadsIndicatorCustomCancelHandlers = new Map();
 let activeCountdownCancel = null;
 /** Bumped to invalidate an in-flight startRecording() when Discard wins during starting/countdown. */
@@ -734,6 +749,31 @@ async function restoreCurrentHistorySummary(meetingId, message, { isError = fals
   }
   updateSummaryTagMismatchBanner(fullMeeting);
   if (showTab) activateHistoryDetailTab('summary');
+}
+
+// Generate summary never opens Settings by itself. When no model is ready it
+// leaves the user on the recording with a button that does.
+function offerSummarySetupInSettings(meetingId, message) {
+  const summaryEl = document.getElementById('meeting-summary');
+  if (!summaryEl || !meetingIdsEqual(currentMeetingId, meetingId)) {
+    return;
+  }
+  const notice = document.createElement('div');
+  notice.className = 'summary-setup-notice';
+  const hasSavedSummary = !summaryEl.classList.contains('is-empty');
+  if (hasSavedSummary) {
+    const text = document.createElement('p');
+    text.textContent = message;
+    notice.appendChild(text);
+  }
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-small btn-secondary';
+  button.textContent = 'Open AI Add-ons in Settings';
+  button.addEventListener('click', openSettingsAtAiAddons);
+  notice.appendChild(button);
+  if (hasSavedSummary) summaryEl.prepend(notice);
+  else summaryEl.appendChild(notice);
 }
 
 function renderSummaryMarkdown(markdown, options = {}) {
@@ -1826,6 +1866,12 @@ function applyTranscriptionQueueState(payload) {
   };
   syncActivityPacingState(jobs);
   renderActivityList();
+  if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
+    refreshCurrentMeetingAudioOnlyUI();
+  }
+  if (typeof syncCudaMigrationActivity === 'function') {
+    syncCudaMigrationActivity();
+  }
   return true;
 }
 
@@ -2571,6 +2617,9 @@ function applySummaryActionAvailability() {
 }
 
 function updateSummaryGenerationButtons() {
+  if (typeof syncCudaMigrationActivity === 'function') {
+    syncCudaMigrationActivity();
+  }
   const mismatchButton = document.getElementById('summary-tag-mismatch-regenerate');
   if (mismatchButton) mismatchButton.disabled = Boolean(summaryGenerationMeetingId);
   const view = getSummaryGenerationButtonView({
@@ -3710,8 +3759,8 @@ async function init() {
       await refreshHomePrompts();
     }
     await refreshHomeAiAddonPrompt();
-    if (typeof maybeOpenOnboardingWizard === 'function') {
-      maybeOpenOnboardingWizard();
+    if (typeof openOnboardingWizardAfterDeviceCheck === 'function') {
+      void openOnboardingWizardAfterDeviceCheck();
     }
 
     if (recordingState === 'idle' && recordingHydrated) {
@@ -4477,14 +4526,12 @@ async function refreshMeetingDetails(targetId) {
       transcriptEl.appendChild(activity);
     }
     renderMeetingDiarizationStatus(fullMeeting, transcriptEl);
-    const parakeetReady = Boolean(
-      typeof parakeetEngineStatus !== 'undefined'
-      && parakeetEngineStatus
-      && parakeetEngineStatus.status === 'ready',
-    );
     const transcriptionStatusMessage = isMeetingTranscriptionRetryable(fullMeeting) && !retryAvailability.available
       ? `Transcription unavailable. ${retryAvailability.reason}`
-      : getMeetingTranscriptionStatusMessage(fullMeeting, { parakeetReady });
+      : getMeetingTranscriptionStatusMessage(
+        fullMeeting,
+        audioOnly ? { audioOnlyState: getAudioOnlyTranscriptionState(fullMeeting) } : undefined,
+      );
     if (transcriptionStatusMessage && !pending) {
       const statusMessage = document.createElement('p');
       statusMessage.className = (!audioOnly && fullMeeting.transcriptionStatus === 'failed')
@@ -4495,34 +4542,26 @@ async function refreshMeetingDetails(targetId) {
       }
       statusMessage.textContent = transcriptionStatusMessage;
       transcriptEl.appendChild(statusMessage);
-      if (audioOnly && !parakeetReady) {
-        const setupBtn = document.createElement('button');
-        setupBtn.type = 'button';
-        setupBtn.className = 'btn btn-secondary btn-small audio-only-setup-parakeet-btn';
-        setupBtn.textContent = 'Set up Parakeet in Settings';
-        setupBtn.addEventListener('click', () => {
-          openSettingsAtTranscription({
-            focusRepair: parakeetEngineStatus?.status === 'repair-required',
-          });
-        });
-        transcriptEl.appendChild(setupBtn);
-      }
     }
     if (
       audioOnly
-      && parakeetEngineStatus === null
+      && (parakeetEngineStatus === null || parakeetEngineStatus.status === 'unknown')
       && typeof window.electronAPI?.getTranscriptionEngineStatus === 'function'
       && !parakeetEngineSettingsBusy
     ) {
       void window.electronAPI.getTranscriptionEngineStatus(buildParakeetIpcOptions({ includeStorage: false }))
+        .catch(() => null)
         .then((status) => {
-          if (status && typeof status.status === 'string' && !parakeetEngineSettingsBusy) {
-            parakeetEngineStatus = status;
-            updateHomeAiAddonCTA(aiAddonStatusSnapshot);
-            refreshCurrentMeetingAudioOnlyUI();
+          // A Settings check or setup that settled first has the newer answer.
+          if (parakeetEngineSettingsBusy
+              || (parakeetEngineStatus !== null && parakeetEngineStatus.status !== 'unknown')) {
+            return;
           }
-        })
-        .catch(() => {});
+          // A failed check must not leave the button waiting for an answer.
+          parakeetEngineStatus = status && typeof status.status === 'string' ? status : { status: 'unknown' };
+          updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+          refreshCurrentMeetingAudioOnlyUI();
+        });
     }
 
     if (fullMeeting.summary) {
@@ -4550,44 +4589,35 @@ async function refreshMeetingDetails(targetId) {
 
 }
 
-function refreshCurrentMeetingAudioOnlyUI() {
-  if (!currentMeetingId || typeof findMeetingById !== 'function') {
-    return;
-  }
-  const meeting = findMeetingById(currentMeetingId);
-  if (!meeting || typeof isAudioOnlyMeeting !== 'function' || !isAudioOnlyMeeting(meeting)) {
-    return;
-  }
-  const retryBtn = document.getElementById('retry-transcription-btn');
-  applyHistoryRetryButtonState(retryBtn, meeting);
+// Read at render time and again at click time, so a click never acts on an old label.
+function getAudioOnlyTranscriptionState(meeting) {
+  const id = String(meeting?.id || '');
+  return resolveAudioOnlyTranscriptionState({
+    parakeetStatus: parakeetEngineStatus,
+    parakeetOperation: parakeetEngineOperation,
+    inFlight: audioOnlyTranscriptionsInFlight.has(id)
+      || transcriptionQueueState.jobs.some((job) => (
+        String(job.meetingId) === id && (job.status === 'queued' || job.status === 'active')
+      )),
+  });
+}
 
-  const transcriptEl = document.getElementById('meeting-transcript');
-  if (!transcriptEl) {
+// Updates only the audio-only button and its notice; the rest of the detail pane stays as is.
+function refreshCurrentMeetingAudioOnlyUI() {
+  const meeting = findMeetingById(currentMeetingId);
+  if (!isAudioOnlyMeeting(meeting)) {
     return;
   }
-  const parakeetReady = Boolean(
-    typeof parakeetEngineStatus !== 'undefined'
-    && parakeetEngineStatus
-    && parakeetEngineStatus.status === 'ready',
-  );
-  const noticeEl = transcriptEl.querySelector('[data-audio-only-notice="true"]');
-  if (noticeEl) {
-    noticeEl.textContent = getMeetingTranscriptionStatusMessage(meeting, { parakeetReady });
-  }
-  const existingSetupBtn = transcriptEl.querySelector('.audio-only-setup-parakeet-btn');
-  if (parakeetReady && existingSetupBtn) {
-    existingSetupBtn.remove();
-  } else if (!parakeetReady && !existingSetupBtn && noticeEl) {
-    const setupBtn = document.createElement('button');
-    setupBtn.type = 'button';
-    setupBtn.className = 'btn btn-secondary btn-small audio-only-setup-parakeet-btn';
-    setupBtn.textContent = 'Set up Parakeet in Settings';
-    setupBtn.addEventListener('click', () => {
-      openSettingsAtTranscription({
-        focusRepair: parakeetEngineStatus?.status === 'repair-required',
-      });
+  applyHistoryRetryButtonState(document.getElementById('retry-transcription-btn'), meeting);
+
+  const noticeEl = document.getElementById('meeting-transcript')?.querySelector('[data-audio-only-notice="true"]');
+  if (noticeEl && resolveTranscriptionRetryAvailability(meeting).available) {
+    const message = getMeetingTranscriptionStatusMessage(meeting, {
+      audioOnlyState: getAudioOnlyTranscriptionState(meeting),
     });
-    transcriptEl.appendChild(setupBtn);
+    if (noticeEl.textContent !== message) {
+      noticeEl.textContent = message;
+    }
   }
 }
 
@@ -5527,6 +5557,9 @@ function setRecordingState(state) {
   if (typeof renderUpdateUi === 'function') {
     renderUpdateUi();
   }
+  if (typeof syncCudaMigrationActivity === 'function') {
+    syncCudaMigrationActivity();
+  }
 
   // Capture returned to idle: re-query so a deferred once-per-launch prompt can claim.
   if (shouldRequeryRecoveryAfterCaptureIdle(previousState, state)) {
@@ -6228,6 +6261,9 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
         currentParakeetStatus = fetched;
         if (typeof updateHomeAiAddonCTA === 'function') {
           updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+        }
+        if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
+          refreshCurrentMeetingAudioOnlyUI();
         }
       }
     } catch (_error) {
@@ -7277,7 +7313,7 @@ async function generateSummaryForMeeting(meetingId) {
     const message = getSummarySetupMessage(summaryStatus);
     addLog(message, summaryStatus && summaryStatus.status === 'unsupported' ? 'error' : 'warning');
     await restoreCurrentHistorySummary(normalizedMeetingId, message, { isError: summaryStatus?.status === 'error' });
-    openSettingsAtAiAddons();
+    offerSummarySetupInSettings(normalizedMeetingId, message);
     summaryGenerationMeetingId = null;
     summaryGenerationCancelling = false;
     updateSummaryGenerationButtons();
@@ -7496,13 +7532,13 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
   if (!retryBtn) return;
   const retryable = isMeetingTranscriptionRetryable(meeting);
   const availability = retryable ? resolveTranscriptionRetryAvailability(meeting) : { available: false };
-  const parakeetReady = Boolean(
-    typeof parakeetEngineStatus !== 'undefined'
-    && parakeetEngineStatus
-    && parakeetEngineStatus.status === 'ready',
-  );
+  const audioOnly = typeof isAudioOnlyMeeting === 'function'
+    && (isAudioOnlyMeeting(meeting) || audioOnlyTranscriptionsInFlight.has(String(meeting?.id || '')));
   const view = typeof getHistoryRetryButtonView === 'function'
-    ? getHistoryRetryButtonView(meeting, { retryAvailable: availability.available, parakeetReady })
+    ? getHistoryRetryButtonView(meeting, {
+      retryAvailable: availability.available,
+      ...(audioOnly ? { audioOnlyState: getAudioOnlyTranscriptionState(meeting) } : {}),
+    })
     : {
       visible: Boolean(retryable && availability.available),
       disabled: false,
@@ -7515,6 +7551,11 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
   retryBtn.textContent = view.label;
   retryBtn.title = view.title || '';
   retryBtn.classList?.toggle('btn-primary', Boolean(view.isAudioOnly && !view.disabled));
+  if (view.busy) {
+    retryBtn.setAttribute('aria-busy', 'true');
+  } else {
+    retryBtn.removeAttribute?.('aria-busy');
+  }
 }
 
 async function retryMeetingTranscription() {
@@ -7534,14 +7575,23 @@ async function retryMeetingTranscription() {
     return;
   }
   const audioOnly = typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(meeting);
-  if (audioOnly && parakeetEngineStatus?.status !== 'ready') {
-    addLog('Set up Parakeet v3 in Settings > Transcription before transcribing this recording.', 'warning');
-    return;
-  }
-
-  if (retryBtn) {
+  const meetingId = String(currentMeetingId);
+  if (audioOnly) {
+    const audioOnlyState = getAudioOnlyTranscriptionState(meeting);
+    const { action } = getHistoryRetryButtonView(meeting, { audioOnlyState });
+    if (action === 'setup') {
+      openSettingsAtTranscription({ focusRepair: audioOnlyState === 'repair' });
+      return;
+    }
+    if (action !== 'transcribe') {
+      refreshCurrentMeetingAudioOnlyUI();
+      return;
+    }
+    audioOnlyTranscriptionsInFlight.add(meetingId);
+    refreshCurrentMeetingAudioOnlyUI();
+  } else if (retryBtn) {
     retryBtn.disabled = true;
-    retryBtn.textContent = audioOnly ? 'Transcribing...' : 'Retrying...';
+    retryBtn.textContent = 'Retrying...';
   }
   addLog(audioOnly ? `Transcribing ${meeting.title}...` : `Retrying transcription for ${meeting.title}...`);
 
@@ -7549,6 +7599,7 @@ async function retryMeetingTranscription() {
     const result = await window.electronAPI.retryTranscription(
       buildOrdinaryRetryOptions(currentMeetingId),
     );
+    audioOnlyTranscriptionsInFlight.delete(meetingId);
     addLog(audioOnly ? 'Transcription completed.' : 'Transcription retry completed.');
     if (result && result.diarization) {
       addLog('Speaker-guided transcript saved!');
@@ -7562,6 +7613,13 @@ async function retryMeetingTranscription() {
     await selectMeeting(currentMeetingId);
   } catch (error) {
     addLog(`${audioOnly ? 'Transcription' : 'Retry transcription'} failed: ${error.message}`, 'error');
+    if (audioOnlyTranscriptionsInFlight.delete(meetingId)) {
+      // The attempt may have replaced the audio-only marker; reload before enabling the button again.
+      await loadMeetingHistory();
+      if (String(currentMeetingId) === meetingId) {
+        await refreshMeetingDetails(meetingId);
+      }
+    }
   } finally {
     if (retryBtn) {
       applyHistoryRetryButtonState(retryBtn, findMeetingById(currentMeetingId) || meeting);
@@ -8528,6 +8586,9 @@ function setAiAddonProgressState(feature, updates = {}) {
     ...updates,
   };
   renderAiAddonProgress(feature);
+  if (typeof syncCudaMigrationActivity === 'function') {
+    syncCudaMigrationActivity();
+  }
   if (feature === 'diarization' && typeof updateHomeAiAddonCTA === 'function' && aiAddonStatusSnapshot) {
     updateHomeAiAddonCTA(aiAddonStatusSnapshot);
   }
@@ -9707,6 +9768,9 @@ function renderSummaryModelLibrary(library) {
         unloadLoadedModel = true;
       }
       const runSetup = async (shouldUnload) => {
+        if (typeof beginDownloadsIndicatorAttempt === 'function') {
+          beginDownloadsIndicatorAttempt('summary', model.modelId);
+        }
         setAiAddonProgressState('summary', { active: true, terminal: false, cancelling: false, modelId: model.modelId, percent: 0, message: 'Preparing setup…' });
         try {
           await window.electronAPI.setupSummaryModel({
@@ -9742,7 +9806,7 @@ function renderSummaryModelLibrary(library) {
               clearDownloadsIndicatorEntry('summary');
             }
           } else if (typeof ensureDownloadsIndicatorError === 'function') {
-            ensureDownloadsIndicatorError('summary', error.message || 'Setup failed.');
+            ensureDownloadsIndicatorError('summary', error.message || 'Setup failed.', model.modelId);
           }
           setAiAddonProgressState('summary', {
             active: true,
@@ -9867,6 +9931,9 @@ function renderSummaryModelLibrary(library) {
           if (!window.confirm(`Remove ${model.modelName}? About ${formatBytes(model.reclaimableBytes || 0)} can be freed. Saved summaries and conversations stay available.${replacement}`)) return false;
         }
         await window.electronAPI.removeSummaryModel({ modelId: model.modelId, replacementModelId });
+        if (typeof clearResolvedDownloadFailures === 'function') {
+          clearResolvedDownloadFailures('summary', model.modelId);
+        }
         return true;
       }, false, 'danger');
     }
@@ -10444,6 +10511,9 @@ async function withAiAddonAction(button, label, action) {
 }
 
 async function withAiAddonSetupAction(feature, button, label, startMessage, action) {
+  if (typeof beginDownloadsIndicatorAttempt === 'function') {
+    beginDownloadsIndicatorAttempt(feature);
+  }
   setAiAddonControlsDisabled(true);
   setButtonBusy(button, true, label);
   let latestStatus = null;
@@ -10716,7 +10786,9 @@ function setupAiAddonSettingsListeners() {
         return;
       }
       withAiAddonAction(removeSummaryBtn, 'Removing...', async () => {
+        const removedModelId = aiAddonStatusSnapshot?.features?.summary?.modelId || null;
         const status = await window.electronAPI.removeSummaryModel({});
+        clearResolvedDownloadFailures('summary', removedModelId);
         addLog('Summary model removed.');
         return status;
       });
@@ -10949,6 +11021,9 @@ function renderTranscriptionEngineSettings() {
   }
   const repairButton = document.getElementById('parakeet-repair-btn');
   if (repairButton) repairButton.textContent = 'Repair';
+  if (typeof syncCudaMigrationActivity === 'function') {
+    syncCudaMigrationActivity();
+  }
   if (typeof renderOnboardingWizardIfOpen === 'function') {
     renderOnboardingWizardIfOpen();
   }
@@ -10983,6 +11058,9 @@ async function refreshTranscriptionEngineStatus(overrideOptions = null, { allowW
   parakeetEngineStatus = null;
   parakeetEngineOperationError = '';
   renderTranscriptionEngineSettings();
+  if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
+    refreshCurrentMeetingAudioOnlyUI();
+  }
   let nextStatus;
   let nextError = '';
   try {
@@ -11094,6 +11172,9 @@ async function setupParakeetEngine(operation = 'install', { skipConfirm = false 
   parakeetSetupCancelSent = false;
   parakeetEngineOperationError = '';
   renderTranscriptionEngineSettings();
+  if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
+    refreshCurrentMeetingAudioOnlyUI();
+  }
   let setupResult = null;
   try {
     setupResult = await window.electronAPI.setupTranscriptionEngine(buildParakeetIpcOptions({
@@ -11220,12 +11301,18 @@ async function removeParakeetEngine() {
   parakeetEngineOperation = 'remove';
   parakeetEngineOperationError = '';
   renderTranscriptionEngineSettings();
+  if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
+    refreshCurrentMeetingAudioOnlyUI();
+  }
   try {
     const result = await window.electronAPI.removeTranscriptionEngine(buildParakeetIpcOptions());
     if (result && result.status) parakeetEngineStatus = result;
     if (result && result.ok === false) {
       parakeetEngineOperationError = result.message || 'Parakeet could not be removed.';
     } else {
+      if (typeof clearResolvedDownloadFailures === 'function') {
+        clearResolvedDownloadFailures('parakeet');
+      }
       addLog('Parakeet was removed. Download the model again in Settings > Transcription to transcribe new recordings.');
     }
   } catch (error) {
@@ -12010,9 +12097,11 @@ async function refreshParakeetCudaMigrationStatus() {
   }
   if (parakeetEngineStatus && parakeetEngineStatus.device === 'cuda') {
     parakeetCudaMigrationStatus = parakeetEngineStatus;
+    cudaMigrationUiState.parakeetChecked = true;
     return parakeetCudaMigrationStatus;
   }
   if (typeof window.electronAPI?.getTranscriptionEngineStatus !== 'function') {
+    cudaMigrationUiState.parakeetChecked = true;
     return parakeetCudaMigrationStatus;
   }
   try {
@@ -12027,6 +12116,7 @@ async function refreshParakeetCudaMigrationStatus() {
   } catch (_error) {
     // Passive read-only check; keep existing status on transient error.
   }
+  cudaMigrationUiState.parakeetChecked = true;
   return parakeetCudaMigrationStatus;
 }
 
@@ -12052,6 +12142,10 @@ function getCudaMigrationDetectionAndPlan() {
     parakeetCudaStatus: parakeetCudaMigrationStatus,
     parakeetEngineStatus,
     loadedModelState: typeof chatState !== 'undefined' ? chatState.modelState : null,
+    // An unknown distribution mode could be a Store build, so it never offers the upgrade.
+    installedStatusReady: Boolean(
+      cachedDistributionMode && aiAddonStatusSnapshot && cudaMigrationUiState.parakeetChecked,
+    ),
   });
   const plan = buildCudaMigrationPlan(detection, { formatBytes });
   return { detection, plan };
@@ -12074,10 +12168,44 @@ function formatCudaMigrationStepStatusLabel(step) {
   }
 }
 
+function getCurrentCudaMigrationActivityBlocker() {
+  const isSetupActive = (state) => Boolean(state && state.active && !state.terminal && !state.error);
+  return getCudaMigrationActivityBlocker({
+    recordingState,
+    transcriptionBusy: transcriptionQueueState.busyCount > 0,
+    summaryGenerating: Boolean(summaryGenerationMeetingId),
+    chatAnswering: Boolean(chatState.sending),
+    modelStatus: chatState.modelState?.status || '',
+    setupActive: Boolean(parakeetEngineSettingsBusy)
+      || isSetupActive(aiAddonDownloadState.summary)
+      || isSetupActive(aiAddonDownloadState.diarization),
+  });
+}
+
+function getCudaMigrationActivityKey(blocker) {
+  return `${blocker ? blocker.code : ''}|${chatState.modelState?.status || ''}`;
+}
+
+/** Re-render only when work elsewhere in the app starts or stops blocking the upgrade. */
+function syncCudaMigrationActivity() {
+  if (!cudaMigrationUiState.cardVisible || cudaMigrationUiState.busy) return;
+  if (getCudaMigrationActivityKey(getCurrentCudaMigrationActivityBlocker()) !== cudaMigrationUiState.activityKey) {
+    renderCudaMigrationCard();
+  }
+}
+
+// Writing unchanged text would make live regions and screen readers repeat it.
+function setCudaMigrationText(element, text) {
+  if (element && element.textContent !== text) element.textContent = text;
+}
+
 function renderCudaMigrationList(listEl, items) {
   if (!listEl) return;
+  const signature = JSON.stringify(items.map((item) => [item.label, item.sizeLabel || '']));
+  if (listEl.dataset.signature === signature) return;
+  listEl.dataset.signature = signature;
   listEl.replaceChildren();
-  for (const item of items || []) {
+  for (const item of items) {
     const li = document.createElement('li');
     const labelSpan = document.createElement('span');
     labelSpan.textContent = item.label;
@@ -12094,294 +12222,135 @@ function renderCudaMigrationList(listEl, items) {
 
 function renderCudaMigrationStepsList(listEl, steps) {
   if (!listEl) return;
-  listEl.replaceChildren();
-  for (const step of steps || []) {
-    const li = document.createElement('li');
-    li.className = `cuda-migration-step is-${step.status || 'pending'}`;
-    const labelSpan = document.createElement('span');
-    labelSpan.className = 'cuda-migration-step-label';
-    labelSpan.textContent = step.label;
-    const statusSpan = document.createElement('span');
-    statusSpan.className = 'cuda-migration-step-status';
-    statusSpan.textContent = formatCudaMigrationStepStatusLabel(step);
-    li.appendChild(labelSpan);
-    li.appendChild(statusSpan);
-    listEl.appendChild(li);
+  const signature = JSON.stringify(steps.map((step) => [step.id, step.label]));
+  if (listEl.dataset.signature !== signature) {
+    listEl.dataset.signature = signature;
+    listEl.replaceChildren();
+    for (const step of steps) {
+      const li = document.createElement('li');
+      const labelSpan = document.createElement('span');
+      labelSpan.className = 'cuda-migration-step-label';
+      labelSpan.textContent = step.label;
+      const statusSpan = document.createElement('span');
+      statusSpan.className = 'cuda-migration-step-status';
+      li.appendChild(labelSpan);
+      li.appendChild(statusSpan);
+      listEl.appendChild(li);
+    }
   }
+  steps.forEach((step, index) => {
+    const li = listEl.children[index];
+    const className = `cuda-migration-step is-${step.status || 'pending'}`;
+    if (li.className !== className) li.className = className;
+    setCudaMigrationText(li.children[1], formatCudaMigrationStepStatusLabel(step));
+  });
 }
 
 function renderCudaMigrationCard() {
   const card = document.getElementById('cuda-migration-card');
   if (!card) return;
+  const el = (name) => document.getElementById(`cuda-migration-${name}`);
 
-  const titleEl = document.getElementById('cuda-migration-title');
-  const summaryEl = document.getElementById('cuda-migration-summary');
-  const badgeEl = document.getElementById('cuda-migration-badge');
-  const blockersEl = document.getElementById('cuda-migration-blockers');
-  const consentEl = document.getElementById('cuda-migration-consent');
-  const removeSectionEl = document.getElementById('cuda-migration-remove-section');
-  const removeListEl = document.getElementById('cuda-migration-remove-list');
-  const downloadSectionEl = document.getElementById('cuda-migration-download-section');
-  const downloadListEl = document.getElementById('cuda-migration-download-list');
-  const downloadTotalEl = document.getElementById('cuda-migration-download-total');
-  const progressEl = document.getElementById('cuda-migration-progress');
-  const progressTrackEl = document.getElementById('cuda-migration-progress-track');
-  const progressBarEl = document.getElementById('cuda-migration-progress-bar');
-  const progressTextEl = document.getElementById('cuda-migration-progress-text');
-  const stepsEl = document.getElementById('cuda-migration-steps');
-  const feedbackEl = document.getElementById('cuda-migration-feedback');
-  const actionsEl = document.getElementById('cuda-migration-actions');
-  const startBtn = document.getElementById('cuda-migration-start-btn');
-  const cancelBtn = document.getElementById('cuda-migration-cancel-btn');
-  const gpuLinkBtn = document.getElementById('cuda-migration-gpu-link-btn');
-  const dismissBtn = document.getElementById('cuda-migration-dismiss-btn');
-
-  const isRunning = Boolean(cudaMigrationUiState.runnerState && cudaMigrationUiState.runnerState.running);
-  const outcome = cudaMigrationUiState.lastOutcome;
   const { detection, plan } = getCudaMigrationDetectionAndPlan();
+  const activityBlocker = getCurrentCudaMigrationActivityBlocker();
+  const runner = cudaMigrationUiState.runnerState;
+  const view = buildCudaMigrationCardView({
+    detection,
+    plan,
+    busy: cudaMigrationUiState.busy,
+    running: runner.running,
+    cancelRequested: runner.cancelRequested,
+    progress: cudaMigrationUiState.lastProgress,
+    pendingSteps: cudaMigrationUiState.activePlan ? cudaMigrationUiState.activePlan.steps : [],
+    outcome: cudaMigrationUiState.lastOutcome,
+    activityBlocker,
+    notice: cudaMigrationUiState.notice,
+  });
 
-  // macOS never shows the card.
-  if ((homePromptContext && homePromptContext.platform) === 'darwin') {
-    card.hidden = true;
-    return;
+  const shownSignature = view.preview ? view.preview.signature : '';
+  const previousSignature = cudaMigrationUiState.shownPlanSignature;
+  if (previousSignature && shownSignature && previousSignature !== shownSignature) {
+    cudaMigrationUiState.shownPlanChangedAt = Date.now();
+  }
+  cudaMigrationUiState.shownPlanSignature = shownSignature;
+  cudaMigrationUiState.activityKey = getCudaMigrationActivityKey(activityBlocker);
+  cudaMigrationUiState.cardVisible = view.visible;
+
+  const focused = document.activeElement;
+  const focusWasInCard = Boolean(focused && card.contains(focused));
+
+  card.hidden = !view.visible;
+  card.className = `ai-addon-card cuda-migration-card${view.tone ? ` ${view.tone}` : ''}`;
+
+  const badgeEl = el('badge');
+  setCudaMigrationText(badgeEl, view.badgeText);
+  badgeEl.className = view.badgeClass;
+  setCudaMigrationText(el('summary'), view.summary);
+
+  // Hidden text is emptied too: the start button's aria-describedby reads these even while hidden.
+  const blockersEl = el('blockers');
+  blockersEl.hidden = view.blockers.length === 0;
+  renderCudaMigrationList(el('blockers-list'), view.blockers.map((item) => ({ label: `${item.label}: ${item.reason}` })));
+  setCudaMigrationText(el('blockers-title'), view.blockers.length > 0 ? 'Cannot upgrade to CUDA 13 yet' : '');
+  const blockersNoteEl = el('blockers-note');
+  blockersNoteEl.hidden = !view.blockerNote;
+  setCudaMigrationText(blockersNoteEl, view.blockerNote);
+
+  const preview = view.preview;
+  el('preview').hidden = !preview;
+  if (preview) {
+    const introEl = el('preview-intro');
+    introEl.hidden = !preview.intro;
+    setCudaMigrationText(introEl, preview.intro);
+    el('remove-section').hidden = preview.removals.length === 0;
+    renderCudaMigrationList(el('remove-list'), preview.removals);
+    setCudaMigrationText(el('remove-total'), preview.removalTotal);
+    el('download-section').hidden = preview.downloads.length === 0;
+    renderCudaMigrationList(el('download-list'), preview.downloads);
+    setCudaMigrationText(el('download-total'), preview.downloadTotal);
+    renderCudaMigrationList(el('notes'), preview.notes.map((label) => ({ label })));
   }
 
-  const showTerminalOutcome = Boolean(!isRunning && outcome && (outcome.status === 'completed' || outcome.status === 'failed' || outcome.status === 'cancelled'));
-  if (!isRunning && !detection.visible && !showTerminalOutcome) {
-    cudaMigrationUiState.consentOpen = false;
-    card.hidden = true;
-    return;
+  el('progress').hidden = !view.progress;
+  if (view.progress) {
+    el('progress-track').setAttribute('aria-valuenow', String(view.progress.percent));
+    el('progress-bar').style.width = `${view.progress.percent}%`;
+    setCudaMigrationText(el('progress-text'), view.progress.text);
+    renderCudaMigrationStepsList(el('steps'), view.progress.steps);
   }
 
-  card.hidden = false;
-  card.classList.remove('is-complete', 'is-error', 'is-store-guidance');
+  const feedbackEl = el('feedback');
+  feedbackEl.hidden = !view.feedback;
+  feedbackEl.className = `cuda-migration-feedback${view.feedback && view.feedback.tone ? ` ${view.feedback.tone}` : ''}`;
+  setCudaMigrationText(feedbackEl, view.feedback ? view.feedback.text : '');
 
-  if (titleEl) {
-    titleEl.textContent = detection.title || 'Upgrade from CUDA 12 to CUDA 13';
+  const waitEl = el('wait');
+  waitEl.hidden = !view.waitMessage;
+  setCudaMigrationText(waitEl, view.waitMessage);
+
+  const startBtn = el('start-btn');
+  startBtn.hidden = !view.start;
+  startBtn.disabled = Boolean(view.start && view.start.disabled);
+  if (view.start) setCudaMigrationText(startBtn, view.start.label);
+  const cancelBtn = el('cancel-btn');
+  cancelBtn.hidden = !view.cancel;
+  if (view.cancel) {
+    // aria-disabled keeps keyboard focus on the button while the current step finishes.
+    cancelBtn.setAttribute('aria-disabled', String(view.cancel.requested));
+    setCudaMigrationText(cancelBtn, view.cancel.label);
   }
+  const gpuLinkBtn = el('gpu-link-btn');
+  gpuLinkBtn.hidden = !view.showGpuLink;
+  const dismissBtn = el('dismiss-btn');
+  dismissBtn.hidden = !view.showDismiss;
+  el('actions').hidden = [startBtn, cancelBtn, gpuLinkBtn, dismissBtn].every((button) => button.hidden);
 
-  // Store guidance mode (no runtime downloads or uninstall actions)
-  if (!isRunning && detection.mode === 'store-guidance') {
-    cudaMigrationUiState.consentOpen = false;
-    card.classList.add('is-store-guidance');
-    if (badgeEl) {
-      badgeEl.textContent = detection.badgeText || 'Store guidance';
-      badgeEl.className = 'setting-badge';
-    }
-    if (summaryEl) {
-      summaryEl.textContent = detection.guidanceBody || detection.summaryText;
-    }
-    if (blockersEl) blockersEl.hidden = true;
-    if (consentEl) consentEl.hidden = true;
-    if (progressEl) progressEl.hidden = true;
-    if (feedbackEl) feedbackEl.hidden = true;
-    if (startBtn) startBtn.hidden = true;
-    if (cancelBtn) cancelBtn.hidden = true;
-    if (dismissBtn) dismissBtn.hidden = true;
-    if (gpuLinkBtn) gpuLinkBtn.hidden = !detection.showGpuSettingsLink;
-    if (actionsEl) actionsEl.hidden = !detection.showGpuSettingsLink;
-    return;
-  }
+  setCudaMigrationText(el('live'), view.announcement);
 
-  // Active run state
-  if (isRunning) {
-    const progress = cudaMigrationUiState.lastProgress || {
-      percent: 0,
-      message: 'Starting upgrade to CUDA 13…',
-      steps: (cudaMigrationUiState.activePlan && cudaMigrationUiState.activePlan.steps) || [],
-    };
-    const cancelRequested = Boolean(cudaMigrationUiState.runnerState.cancelRequested);
-    const pct = Number.isFinite(progress.percent) ? Math.max(0, Math.min(100, Math.round(progress.percent))) : 0;
-
-    if (badgeEl) {
-      badgeEl.textContent = cancelRequested ? 'Cancelling…' : 'Upgrading…';
-      badgeEl.className = 'setting-badge installing';
-    }
-    if (summaryEl) {
-      summaryEl.textContent = 'Running each upgrade step one at a time while keeping your recordings and model weights.';
-    }
-    if (blockersEl) blockersEl.hidden = true;
-    if (consentEl) consentEl.hidden = true;
-    if (feedbackEl) feedbackEl.hidden = true;
-    if (progressEl) progressEl.hidden = false;
-    if (progressTrackEl) progressTrackEl.setAttribute('aria-valuenow', String(pct));
-    if (progressBarEl) progressBarEl.style.width = `${pct}%`;
-    if (progressTextEl) {
-      progressTextEl.textContent = cancelRequested
-        ? 'Cancelling after the current step finishes…'
-        : (progress.message || 'Upgrading to CUDA 13…');
-    }
-    renderCudaMigrationStepsList(stepsEl, progress.steps || []);
-
-    if (startBtn) startBtn.hidden = true;
-    if (gpuLinkBtn) gpuLinkBtn.hidden = true;
-    if (dismissBtn) dismissBtn.hidden = true;
-    if (cancelBtn) {
-      cancelBtn.hidden = false;
-      cancelBtn.disabled = cancelRequested;
-      cancelBtn.textContent = cancelRequested ? 'Cancelling…' : 'Cancel after current step';
-    }
-    if (actionsEl) actionsEl.hidden = false;
-    return;
-  }
-
-  // Completed outcome with no legacy items remaining
-  if (!detection.visible && outcome && outcome.status === 'completed') {
-    card.classList.add('is-complete');
-    if (badgeEl) {
-      badgeEl.textContent = 'Upgraded';
-      badgeEl.className = 'setting-badge enabled';
-    }
-    if (summaryEl) {
-      summaryEl.textContent = 'All detected CUDA 12 items have been upgraded to CUDA 13.';
-    }
-    if (blockersEl) blockersEl.hidden = true;
-    if (consentEl) consentEl.hidden = true;
-    if (progressEl) {
-      progressEl.hidden = false;
-      if (progressTrackEl) progressTrackEl.setAttribute('aria-valuenow', '100');
-      if (progressBarEl) progressBarEl.style.width = '100%';
-      if (progressTextEl) progressTextEl.textContent = 'Upgrade to CUDA 13 complete.';
-      renderCudaMigrationStepsList(stepsEl, outcome.steps || []);
-    }
-    if (feedbackEl) {
-      feedbackEl.hidden = false;
-      feedbackEl.className = 'cuda-migration-feedback is-success';
-      feedbackEl.textContent = 'Your installed models are ready on CUDA 13.';
-    }
-    if (startBtn) startBtn.hidden = true;
-    if (cancelBtn) cancelBtn.hidden = true;
-    if (gpuLinkBtn) gpuLinkBtn.hidden = true;
-    if (dismissBtn) dismissBtn.hidden = false;
-    if (actionsEl) actionsEl.hidden = false;
-    return;
-  }
-
-  // Direct mode (idle, consent review, or post-failure/post-cancel with remaining items)
-  if (outcome && outcome.status === 'failed') {
-    card.classList.add('is-error');
-  }
-
-  if (badgeEl) {
-    if (outcome && outcome.status === 'failed') {
-      badgeEl.textContent = 'Upgrade stopped';
-      badgeEl.className = 'setting-badge disabled';
-    } else if (outcome && outcome.status === 'cancelled') {
-      badgeEl.textContent = 'Cancelled';
-      badgeEl.className = 'setting-badge';
-    } else {
-      badgeEl.textContent = detection.badgeText || 'CUDA 12 detected';
-      badgeEl.className = detection.canRunMigration ? 'setting-badge' : 'setting-badge disabled';
-    }
-  }
-
-  if (summaryEl) {
-    summaryEl.textContent = detection.summaryText || 'Legacy CUDA 12 components were detected.';
-  }
-
-  // Blockers (never fall back to CPU)
-  if (blockersEl) {
-    const blockedItems = Array.isArray(detection.blockedItems) ? detection.blockedItems : [];
-    if (blockedItems.length > 0) {
-      blockersEl.hidden = false;
-      blockersEl.replaceChildren();
-      const heading = document.createElement('strong');
-      heading.textContent = 'Cannot upgrade to CUDA 13 yet:';
-      blockersEl.appendChild(heading);
-      const list = document.createElement('ul');
-      for (const item of blockedItems) {
-        const li = document.createElement('li');
-        li.textContent = `${item.label}: ${item.reason}`;
-        list.appendChild(li);
-      }
-      blockersEl.appendChild(list);
-    } else {
-      blockersEl.hidden = true;
-      blockersEl.replaceChildren();
-    }
-  }
-
-  // Explicit inline consent review
-  const showConsent = Boolean(cudaMigrationUiState.consentOpen && plan.canRunMigration);
-  if (consentEl) {
-    consentEl.hidden = !showConsent;
-    if (showConsent) {
-      if (removeSectionEl) {
-        removeSectionEl.hidden = plan.removals.length === 0;
-        renderCudaMigrationList(removeListEl, plan.removals);
-      }
-      if (downloadSectionEl) {
-        downloadSectionEl.hidden = plan.downloads.length === 0;
-        renderCudaMigrationList(downloadListEl, plan.downloads);
-      }
-      if (downloadTotalEl) {
-        if (plan.downloads.length > 0) {
-          downloadTotalEl.hidden = false;
-          downloadTotalEl.textContent = `Total download: ${plan.totalDownloadLabel}`;
-        } else {
-          downloadTotalEl.hidden = true;
-          downloadTotalEl.textContent = '';
-        }
-      }
-    }
-  }
-
-  // Previous outcome step summary / error feedback
-  if (progressEl && outcome && (outcome.status === 'failed' || outcome.status === 'cancelled')) {
-    const total = Array.isArray(outcome.steps) && outcome.steps.length > 0 ? outcome.steps.length : 1;
-    const done = Array.isArray(outcome.completedSteps) ? outcome.completedSteps.length : 0;
-    const pct = Math.round((done / total) * 100);
-    progressEl.hidden = false;
-    if (progressTrackEl) progressTrackEl.setAttribute('aria-valuenow', String(pct));
-    if (progressBarEl) progressBarEl.style.width = `${pct}%`;
-    if (progressTextEl) {
-      if (outcome.status === 'failed' && outcome.failedStep) {
-        progressTextEl.textContent = `Stopped at step ${outcome.failedStep.index + 1} (${outcome.failedStep.label}).`;
-      } else {
-        progressTextEl.textContent = done > 0
-          ? `Upgrade cancelled after ${done} of ${total} steps.`
-          : 'Upgrade cancelled.';
-      }
-    }
-    renderCudaMigrationStepsList(stepsEl, outcome.steps || []);
-  } else if (progressEl) {
-    progressEl.hidden = true;
-  }
-
-  if (feedbackEl) {
-    if (outcome && outcome.status === 'failed') {
-      const stepLabel = outcome.failedStep ? outcome.failedStep.label : 'Upgrade step';
-      const detail = outcome.errorMessage || 'An unexpected error occurred.';
-      feedbackEl.hidden = false;
-      feedbackEl.className = 'cuda-migration-feedback is-error';
-      feedbackEl.textContent = `Failed at "${stepLabel}": ${detail} You can retry the upgrade or use the standalone Repair and Uninstall buttons below.`;
-    } else if (outcome && outcome.status === 'cancelled') {
-      feedbackEl.hidden = false;
-      feedbackEl.className = 'cuda-migration-feedback';
-      feedbackEl.textContent = 'Upgrade was cancelled after the active step finished. Remaining items were not changed; you can retry or use the standalone Repair and Uninstall buttons.';
-    } else {
-      feedbackEl.hidden = true;
-      feedbackEl.textContent = '';
-    }
-  }
-
-  if (startBtn) {
-    startBtn.hidden = !plan.canRunMigration || showConsent;
-    startBtn.disabled = false;
-    startBtn.textContent = outcome && (outcome.status === 'failed' || outcome.status === 'cancelled')
-      ? 'Retry upgrade to CUDA 13'
-      : 'Upgrade to CUDA 13';
-  }
-  if (cancelBtn) cancelBtn.hidden = true;
-  if (gpuLinkBtn) gpuLinkBtn.hidden = true;
-  if (dismissBtn) dismissBtn.hidden = true;
-  if (actionsEl) {
-    actionsEl.hidden = Boolean(
-      (!startBtn || startBtn.hidden)
-      && (!cancelBtn || cancelBtn.hidden)
-      && (!gpuLinkBtn || gpuLinkBtn.hidden)
-      && (!dismissBtn || dismissBtn.hidden),
-    );
+  // The title is the fallback rather than the next button, so a held Enter key cannot press it.
+  if (focusWasInCard && (card.hidden || focused.hidden || focused.disabled)) {
+    const target = card.hidden ? document.getElementById('diarization-addon-card') : el('title');
+    if (target) target.focus({ preventScroll: true });
   }
 }
 
@@ -12403,19 +12372,27 @@ function requestCudaMigrationCancel() {
 }
 
 async function startCudaMigration() {
-  if (cudaMigrationUiState.runnerState.running) {
-    return;
-  }
-  if (typeof runCudaMigrationPlan !== 'function') {
+  if (cudaMigrationUiState.busy || cudaMigrationUiState.runnerState.running) {
     return;
   }
 
+  // Read everything again at click time and run only the plan that is on screen.
+  const shownSignature = cudaMigrationUiState.shownPlanSignature;
   const { detection, plan } = getCudaMigrationDetectionAndPlan();
-  if (detection.mode !== 'direct' || !plan.canRunMigration || plan.steps.length === 0) {
+  if (detection.mode !== 'direct' || !plan.canRunMigration || getCurrentCudaMigrationActivityBlocker()) {
+    renderCudaMigrationCard();
+    return;
+  }
+  const planChanged = shownSignature !== getCudaMigrationPlanSignature(plan);
+  const justChanged = Date.now() - cudaMigrationUiState.shownPlanChangedAt < CUDA_MIGRATION_REVIEW_MS;
+  if (planChanged || justChanged) {
+    cudaMigrationUiState.notice = 'Nothing was started, because this list just changed. Review it, then select the button again.';
+    renderCudaMigrationCard();
     return;
   }
 
-  cudaMigrationUiState.consentOpen = false;
+  cudaMigrationUiState.busy = true;
+  cudaMigrationUiState.notice = '';
   cudaMigrationUiState.lastOutcome = null;
   cudaMigrationUiState.activePlan = plan;
   cudaMigrationUiState.lastProgress = null;
@@ -12426,13 +12403,13 @@ async function startCudaMigration() {
     if (!window.avanevisDownloadsIndicator || typeof buildCudaMigrationDownloadsEntry !== 'function') {
       return;
     }
-    if (snapshot.status === 'completed' || snapshot.status === 'cancelled' || snapshot.status === 'failed') {
+    if (snapshot.status === 'completed' || snapshot.status === 'cancelled') {
       window.avanevisDownloadsIndicator.removeEntry(CUDA_MIGRATION_DOWNLOAD_ID);
       return;
     }
     window.avanevisDownloadsIndicator.upsertEntry(
       buildCudaMigrationDownloadsEntry(snapshot),
-      { onCancel: requestCudaMigrationCancel },
+      snapshot.status === 'failed' ? {} : { onCancel: requestCudaMigrationCancel },
     );
   };
 
@@ -12446,6 +12423,9 @@ async function startCudaMigration() {
             return { ok: true };
           }
           const unloadResult = await window.electronAPI.unloadHistoryQaModel();
+          if (unloadResult && unloadResult.busy && unloadResult.unloaded === false) {
+            return { ok: false, code: 'AI_MODEL_BUSY', message: 'A local model is still in use. Wait for it to finish, then retry.' };
+          }
           if (unloadResult && unloadResult.ok === false) {
             return unloadResult;
           }
@@ -12473,6 +12453,9 @@ async function startCudaMigration() {
         },
         repairSummaryModel: async (step) => {
           cudaMigrationUiState.ranSummaryStep = true;
+          if (typeof beginDownloadsIndicatorAttempt === 'function') {
+            beginDownloadsIndicatorAttempt('summary', step.modelId);
+          }
           const repairResult = await window.electronAPI.setupSummaryModel({
             modelId: step.modelId,
             runtimeOnlyRepair: true,
@@ -12495,8 +12478,9 @@ async function startCudaMigration() {
     );
     cudaMigrationUiState.lastOutcome = result;
   } finally {
-    // Always remove the migration entry and any stale sub-step entry we initiated so counts return to 0.
-    if (window.avanevisDownloadsIndicator) {
+    // A failed upgrade stays pinned as one entry until dismissed, retried or resolved. Its message names
+    // the failed step, so the sub-step entries this run started are always removed.
+    if (window.avanevisDownloadsIndicator && result?.status !== 'failed') {
       window.avanevisDownloadsIndicator.removeEntry(CUDA_MIGRATION_DOWNLOAD_ID);
     }
     if (typeof clearDownloadsIndicatorEntry === 'function') {
@@ -12525,6 +12509,7 @@ async function startCudaMigration() {
     if (typeof refreshChatEligibility === 'function') {
       await refreshChatEligibility().catch(() => {});
     }
+    cudaMigrationUiState.busy = false;
     renderCudaMigrationCard();
   }
 }
@@ -12534,42 +12519,20 @@ function setupCudaMigrationListeners() {
   cudaMigrationListenersBound = true;
 
   const startBtn = document.getElementById('cuda-migration-start-btn');
-  const confirmBtn = document.getElementById('cuda-migration-confirm-btn');
-  const consentCancelBtn = document.getElementById('cuda-migration-consent-cancel-btn');
   const cancelBtn = document.getElementById('cuda-migration-cancel-btn');
   const gpuLinkBtn = document.getElementById('cuda-migration-gpu-link-btn');
   const dismissBtn = document.getElementById('cuda-migration-dismiss-btn');
 
   if (startBtn) {
     startBtn.addEventListener('click', () => {
-      if (cudaMigrationUiState.runnerState.running) return;
-      cudaMigrationUiState.consentOpen = true;
-      cudaMigrationUiState.lastOutcome = null;
-      renderCudaMigrationCard();
-      if (confirmBtn && !confirmBtn.hidden && typeof confirmBtn.focus === 'function') {
-        confirmBtn.focus();
-      }
-    });
-  }
-
-  if (consentCancelBtn) {
-    consentCancelBtn.addEventListener('click', () => {
-      cudaMigrationUiState.consentOpen = false;
-      renderCudaMigrationCard();
-      if (startBtn && !startBtn.hidden && typeof startBtn.focus === 'function') {
-        startBtn.focus();
-      }
-    });
-  }
-
-  if (confirmBtn) {
-    confirmBtn.addEventListener('click', () => {
       void startCudaMigration();
     });
   }
 
   if (cancelBtn) {
-    cancelBtn.addEventListener('click', () => {
+    cancelBtn.addEventListener('click', (event) => {
+      // The second click of a double-click on Start can land here once the layout changes.
+      if (event.detail > 1) return;
       requestCudaMigrationCancel();
     });
   }
@@ -12643,6 +12606,9 @@ async function uninstallGPUAcceleration() {
 
   try {
     await window.electronAPI.uninstallGPU();
+    if (typeof clearResolvedDownloadFailures === 'function') {
+      clearResolvedDownloadFailures('legacy-cuda12');
+    }
     await checkGPUStatus();
     await refreshAiAddonSettings();
     alert(
@@ -14786,54 +14752,9 @@ function resolveDownloadsIndicatorModelLabel(modelId) {
   return '';
 }
 
-function clearDownloadsIndicatorErrorTimer(id) {
-  const existing = downloadsIndicatorErrorTimers.get(id);
-  if (existing) {
-    clearTimeout(existing);
-    downloadsIndicatorErrorTimers.delete(id);
-  }
-}
-
-function syncDownloadsIndicatorErrorTimers() {
-  const entries = downloadsIndicatorState && downloadsIndicatorState.entries
-    ? downloadsIndicatorState.entries
-    : {};
-
-  for (const id of [...downloadsIndicatorErrorTimers.keys()]) {
-    if (!entries[id] || entries[id].status !== 'error') {
-      clearDownloadsIndicatorErrorTimer(id);
-    }
-  }
-
-  for (const entry of Object.values(entries)) {
-    if (entry.status !== 'error' || downloadsIndicatorErrorTimers.has(entry.id)) {
-      continue;
-    }
-    const elapsed = Number.isFinite(entry.errorAt) ? Math.max(0, Date.now() - entry.errorAt) : 0;
-    const remaining = Math.max(50, FAILURE_AUTO_CLEAR_MS - elapsed);
-    const timer = setTimeout(() => {
-      downloadsIndicatorErrorTimers.delete(entry.id);
-      if (downloadsIndicatorPopoverOpen) {
-        return;
-      }
-      if (typeof pruneExpiredErrorEntries === 'function') {
-        downloadsIndicatorState = pruneExpiredErrorEntries(downloadsIndicatorState, {
-          now: Date.now(),
-          maxAgeMs: FAILURE_AUTO_CLEAR_MS,
-        });
-      } else if (typeof clearDownloadEntry === 'function') {
-        downloadsIndicatorState = clearDownloadEntry(downloadsIndicatorState, entry.id);
-      }
-      renderDownloadsIndicator();
-    }, remaining);
-    downloadsIndicatorErrorTimers.set(entry.id, timer);
-  }
-}
-
 function setDownloadsIndicatorState(nextState) {
   if (!nextState) return;
   downloadsIndicatorState = nextState;
-  syncDownloadsIndicatorErrorTimers();
   renderDownloadsIndicator();
 }
 
@@ -14851,12 +14772,24 @@ function handleDownloadsIndicatorParakeetProgress(event) {
 
 function clearDownloadsIndicatorEntry(id) {
   if (typeof clearDownloadEntry !== 'function') return;
-  clearDownloadsIndicatorErrorTimer(id);
   downloadsIndicatorCustomCancelHandlers.delete(id);
   setDownloadsIndicatorState(clearDownloadEntry(downloadsIndicatorState, id));
 }
 
-function ensureDownloadsIndicatorError(id, message) {
+// Call when the user starts a setup: a retry replaces its own pinned failure even if it fails
+// again before the first progress event.
+function beginDownloadsIndicatorAttempt(id, modelId = null) {
+  if (typeof beginDownloadAttempt !== 'function') return;
+  setDownloadsIndicatorState(beginDownloadAttempt(downloadsIndicatorState, id, { modelId }));
+}
+
+// Call after a removal that reports no terminal progress event of its own.
+function clearResolvedDownloadFailures(source, modelId = null) {
+  if (typeof clearResolvedFailures !== 'function') return;
+  setDownloadsIndicatorState(clearResolvedFailures(downloadsIndicatorState, source, { modelId }));
+}
+
+function ensureDownloadsIndicatorError(id, message, modelId = null) {
   if (typeof markDownloadFailed !== 'function') return;
   const existing = downloadsIndicatorState?.entries?.[id];
   if (existing && existing.status === 'error') {
@@ -14865,6 +14798,7 @@ function ensureDownloadsIndicatorError(id, message) {
   setDownloadsIndicatorState(markDownloadFailed(downloadsIndicatorState, id, {
     source: id,
     message,
+    ...(modelId ? { modelId } : {}),
     resolveModelLabel: resolveDownloadsIndicatorModelLabel,
   }));
 }
@@ -14874,15 +14808,17 @@ function upsertGlobalDownloadEntry(entry, { onCancel } = {}) {
   const id = String(entry.id).trim();
   if (typeof onCancel === 'function') {
     downloadsIndicatorCustomCancelHandlers.set(id, onCancel);
-  } else if (entry.status === 'completed' || entry.status === 'ready' || entry.status === 'cancelled') {
+  }
+  const nextState = upsertCustomDownloadEntry(downloadsIndicatorState, entry);
+  const nextEntry = nextState.entries[id];
+  if (!nextEntry || nextEntry.status === 'error') {
     downloadsIndicatorCustomCancelHandlers.delete(id);
   }
-  setDownloadsIndicatorState(upsertCustomDownloadEntry(downloadsIndicatorState, entry));
+  setDownloadsIndicatorState(nextState);
 }
 
 function removeGlobalDownloadEntry(id) {
   if (typeof removeCustomDownloadEntry !== 'function' || !id) return;
-  clearDownloadsIndicatorErrorTimer(id);
   downloadsIndicatorCustomCancelHandlers.delete(id);
   setDownloadsIndicatorState(removeCustomDownloadEntry(downloadsIndicatorState, id));
 }
@@ -14999,14 +14935,16 @@ function closeDownloadsPopover({ restoreFocus = false } = {}) {
       trigger.focus();
     }
   }
-  if (wasOpen && typeof pruneExpiredErrorEntries === 'function') {
-    const pruned = pruneExpiredErrorEntries(downloadsIndicatorState, {
-      now: Date.now(),
-      maxAgeMs: FAILURE_AUTO_CLEAR_MS,
-    });
-    if (pruned !== downloadsIndicatorState) {
-      setDownloadsIndicatorState(pruned);
-    }
+}
+
+function dismissDownloadFailure(id) {
+  if (downloadsIndicatorState?.entries?.[id]?.status !== 'error') return;
+  clearDownloadsIndicatorEntry(id);
+  // The focused row is gone; keep keyboard users inside the popover while other rows remain.
+  if (downloadsIndicatorPopoverOpen) {
+    const nextFocus = document.querySelector('#downloads-popover-list [data-download-action="dismiss"]')
+      || document.getElementById('downloads-popover-close');
+    nextFocus?.focus?.();
   }
 }
 
@@ -15137,7 +15075,7 @@ function renderDownloadsIndicator() {
   const labelEl = document.getElementById('downloads-indicator-label');
   const barEl = document.getElementById('downloads-indicator-bar');
   const barFillEl = document.getElementById('downloads-indicator-bar-fill');
-  const countEl = document.getElementById('downloads-indicator-count');
+  const failedEl = document.getElementById('downloads-indicator-failed');
   const summaryEl = document.getElementById('downloads-popover-summary');
   const listEl = document.getElementById('downloads-popover-list');
   const footerSettingsBtn = document.getElementById('downloads-popover-settings-btn');
@@ -15167,8 +15105,9 @@ function renderDownloadsIndicator() {
     barFillEl.classList.toggle('is-indeterminate', Boolean(view.indeterminate));
     barFillEl.style.width = view.indeterminate || view.overallPercent == null ? '' : `${view.overallPercent}%`;
   }
-  if (countEl) {
-    countEl.textContent = view.pillCountLabel;
+  if (failedEl) {
+    failedEl.textContent = view.pillFailedLabel;
+    failedEl.hidden = !view.pillFailedLabel;
   }
   if (summaryEl) {
     summaryEl.textContent = view.popoverSummary;
@@ -15272,7 +15211,7 @@ function setupDownloadsIndicator() {
       if (action === 'cancel' && id) {
         void cancelDownloadFromIndicator(id);
       } else if (action === 'dismiss' && id) {
-        clearDownloadsIndicatorEntry(id);
+        dismissDownloadFailure(id);
       } else if (action === 'settings') {
         navigateToDownloadSettings(actionBtn.dataset.downloadTarget || 'ai-addons');
       }
@@ -15299,9 +15238,6 @@ function setupDownloadsIndicator() {
   registerCleanup(() => {
     document.removeEventListener('keydown', handleDocumentKeydown);
     document.removeEventListener('pointerdown', handleDocumentPointerDown);
-    for (const id of [...downloadsIndicatorErrorTimers.keys()]) {
-      clearDownloadsIndicatorErrorTimer(id);
-    }
   });
 
   // Expose clean extension hook for multi-step setup/migration flows (e.g. CUDA 12 -> 13 migration).
@@ -15314,18 +15250,6 @@ function setupDownloadsIndicator() {
   renderDownloadsIndicator();
   void hydrateActiveDownloadsIndicator();
 }
-
-// Start the app
-init();
-setupTabs();
-setupKeyboardShortcuts();
-setupDevConsole();
-setupCustomAudioPlayer();
-setupTitleEditors();
-setupGPUCTA();
-setupHomeAiAddonCTA();
-setupDownloadsIndicator();
-setupAudioImport();
 
 // ============================================================================
 // Left-Rail Grounded Chat Workspace
@@ -15422,6 +15346,9 @@ function autoResizeChatInput() {
 }
 
 function renderChatModelPill() {
+  if (typeof syncCudaMigrationActivity === 'function') {
+    syncCudaMigrationActivity();
+  }
   const pill = document.getElementById('chat-model-pill');
   const label = document.getElementById('chat-model-pill-label');
   const unloadBtn = document.getElementById('chat-unload-model-btn');
@@ -15442,6 +15369,9 @@ function isChatModelEligible(library = summaryLibrary()) {
 }
 
 function renderChatOnboardingAndComposer() {
+  if (typeof syncCudaMigrationActivity === 'function') {
+    syncCudaMigrationActivity();
+  }
   const onboarding = document.getElementById('chat-onboarding-card');
   const onboardingTitle = document.getElementById('chat-onboarding-title');
   const reasonEl = document.getElementById('chat-onboarding-reason');
@@ -16734,9 +16664,9 @@ async function initChatTab() {
   try {
     if (typeof summaryLibrary === 'function' && !summaryLibrary() && typeof refreshHomeAiAddonPrompt === 'function') {
       await refreshHomeAiAddonPrompt();
-    if (typeof maybeOpenOnboardingWizard === 'function') {
-      maybeOpenOnboardingWizard();
-    }
+      if (typeof openOnboardingWizardAfterDeviceCheck === 'function') {
+        void openOnboardingWizardAfterDeviceCheck();
+      }
     }
     const [elig, mState] = await Promise.all([
       window.electronAPI.getHistoryQaEligibility(),
@@ -18446,6 +18376,7 @@ function renderOnboardingWizard() {
   onboardingWizardStepIndex = idx;
   const activeStep = onboardingWizardSteps[idx];
   const ctx = getOnboardingHardwareContext();
+  const focusedEl = modal.contains(document.activeElement) ? document.activeElement : null;
 
   // Render stepper
   const stepperEl = document.getElementById('onboarding-wizard-stepper');
@@ -18498,6 +18429,20 @@ function renderOnboardingWizard() {
   if (backBtn) backBtn.hidden = isFirst;
   if (nextBtn) nextBtn.hidden = isLast;
   if (finishBtn) finishBtn.hidden = !isLast;
+  restoreOnboardingFocus(modal, focusedEl);
+}
+
+// Re-rendering replaces radio rows and swaps Set up for Cancel. Keep focus on the
+// same radio. Otherwise use the step title, not the new button: a held Enter on
+// Set up must not press Cancel.
+function restoreOnboardingFocus(modal, focusedEl) {
+  if (!focusedEl) return;
+  const focusables = getOnboardingModalFocusableElements(modal);
+  if (focusables.includes(focusedEl) || (focusedEl.isConnected && focusedEl.tabIndex < 0)) return;
+  const target = (focusedEl.type === 'radio'
+    && focusables.find((el) => el.type === 'radio' && el.name === focusedEl.name && el.value === focusedEl.value))
+    || document.getElementById('onboarding-wizard-step-title');
+  target?.focus({ preventScroll: true });
 }
 
 function renderOnboardingWizardIfOpen() {
@@ -18575,7 +18520,9 @@ function openOnboardingWizard({ mode = 'first-launch', triggerElement = null } =
     onboardingWizardInertEls.forEach((el) => { el.inert = true; });
     onboardingWizardOpen = true;
     modal.classList.remove('hidden');
-    modal.addEventListener('keydown', handleOnboardingWizardKeydown);
+    // On document: clicking plain text or removing a focused control moves focus
+    // to <body>, where a listener on the modal would miss Escape and Tab.
+    document.addEventListener('keydown', handleOnboardingWizardKeydown);
     modal.addEventListener('click', handleOnboardingWizardBackdropClick);
   }
 
@@ -18593,9 +18540,9 @@ function closeOnboardingWizard({ markComplete = true, restoreFocus = true } = {}
   if (!onboardingWizardOpen) return;
 
   onboardingWizardOpen = false;
+  document.removeEventListener('keydown', handleOnboardingWizardKeydown);
   if (modal) {
     modal.classList.add('hidden');
-    modal.removeEventListener('keydown', handleOnboardingWizardKeydown);
     modal.removeEventListener('click', handleOnboardingWizardBackdropClick);
   }
   onboardingWizardInertEls.forEach((el) => { el.inert = false; });
@@ -18619,9 +18566,24 @@ function closeOnboardingWizard({ markComplete = true, restoreFocus = true } = {}
   }
 }
 
+// The first status reply reports Summaries & Chat as unsupported while the CUDA
+// probe is still running. The steps are fixed when the wizard opens, so wait for
+// the probe (syncSummaryRuntimeCheckingPoll refreshes the snapshot) first.
+async function openOnboardingWizardAfterDeviceCheck({ attempts = 60, delayMs = 200 } = {}) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (!isSummaryDeviceCheckPending(aiAddonStatusSnapshot)) break;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+  }
+  return maybeOpenOnboardingWizard();
+}
+
 function maybeOpenOnboardingWizard() {
   if (onboardingWizardOpen) return false;
   if (typeof recoveryPromptOpen !== 'undefined' && recoveryPromptOpen) return false;
+  // Never cover a capture that started during startup (its Stop button would be
+  // inert) or stack on another dialog. The next launch evaluates again.
+  if (typeof recordingState !== 'undefined' && recordingState !== 'idle') return false;
+  if (typeof isKeyboardShortcutDialogOpen === 'function' && isKeyboardShortcutDialogOpen()) return false;
   if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return false;
   if (!document.getElementById('onboarding-wizard-modal')) return false;
   if (typeof evaluateOnboardingStartup !== 'function') return false;
@@ -18629,6 +18591,8 @@ function maybeOpenOnboardingWizard() {
   const decision = evaluateOnboardingStartup({
     settings: typeof loadSettings === 'function' ? loadSettings() : {},
     parakeetStatus: typeof parakeetEngineStatus !== 'undefined' ? parakeetEngineStatus : null,
+    aiStatus: typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null,
+    recordingCount: typeof meetings !== 'undefined' && Array.isArray(meetings) ? meetings.length : 0,
     currentVersion: ONBOARDING_VERSION,
   });
 
@@ -18709,6 +18673,9 @@ async function cancelOnboardingDiarizationSetup() {
 async function startOnboardingSummarySetup() {
   const modelId = onboardingSelectedSummaryModelId || null;
   const profile = loadSettings().summaryProfile || DEFAULT_SUMMARY_PROFILE;
+  if (typeof beginDownloadsIndicatorAttempt === 'function') {
+    beginDownloadsIndicatorAttempt('summary', modelId);
+  }
   setAiAddonProgressState('summary', {
     active: true,
     terminal: false,
@@ -18735,7 +18702,7 @@ async function startOnboardingSummarySetup() {
     if (wasCancelled) {
       if (typeof clearDownloadsIndicatorEntry === 'function') clearDownloadsIndicatorEntry('summary');
     } else if (typeof ensureDownloadsIndicatorError === 'function') {
-      ensureDownloadsIndicatorError('summary', error.message || 'Summaries & Chat setup failed.');
+      ensureDownloadsIndicatorError('summary', error.message || 'Summaries & Chat setup failed.', modelId);
     }
     setAiAddonProgressState('summary', {
       active: true,
@@ -18772,8 +18739,8 @@ async function recheckOnboardingSystemCuda() {
   renderOnboardingWizardIfOpen();
   try {
     const result = await window.electronAPI.recheckSystemCuda();
-    if (result && result.systemCuda) {
-      lastStoreSystemCudaStatus = result.systemCuda;
+    if (result && typeof result === 'object') {
+      lastStoreSystemCudaStatus = result;
     }
     if (typeof checkGPUStatus === 'function') {
       await checkGPUStatus().catch(() => {});
@@ -18936,3 +18903,17 @@ function setupOnboardingWizardControls() {
     openOnboardingWizard({ mode: 'rerun', triggerElement: btn });
   });
 }
+
+// Start the app. Keep this block last: init() runs synchronously up to its first
+// await and reads module state such as onboardingWizardOpen, so every top-level
+// let/const above must already be initialized.
+init();
+setupTabs();
+setupKeyboardShortcuts();
+setupDevConsole();
+setupCustomAudioPlayer();
+setupTitleEditors();
+setupGPUCTA();
+setupHomeAiAddonCTA();
+setupDownloadsIndicator();
+setupAudioImport();

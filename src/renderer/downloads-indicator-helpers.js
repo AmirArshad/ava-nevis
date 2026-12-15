@@ -8,8 +8,6 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildDownloadsIndicatorHelpers() {
   'use strict';
 
-  const FAILURE_AUTO_CLEAR_MS = 10000;
-
   const AI_ADDON_ACTIVE_PHASES = new Set([
     'downloading',
     'downloading-runtime',
@@ -31,6 +29,9 @@
     'notConfigured',
     'unsupported',
   ]);
+
+  const FAILED_STATES = new Set(['error', 'failed']);
+  const CLEAN_TERMINAL_STATES = new Set(['ready', 'completed', 'cancelled', 'canceled', 'notConfigured', 'unsupported']);
 
   const PARAKEET_ACTIVE_PHASES = new Set([
     'checking-device',
@@ -158,6 +159,74 @@
     return normalized === 'cancelled' || normalized === 'canceled';
   }
 
+  function isFailure(entry) {
+    return Boolean(entry && entry.status === 'error');
+  }
+
+  // An attempt that already failed never lends its model, start time or message to the next one.
+  function getLiveEntry(entry) {
+    return entry && !isFailure(entry) ? entry : null;
+  }
+
+  // Parakeet and Speaker Identification are single targets; Summaries & Chat has one per model.
+  // An unknown model on either side counts as the same target.
+  function isSameTarget(source, modelIdA, modelIdB) {
+    return source !== 'summary' || !modelIdA || !modelIdB || modelIdA === modelIdB;
+  }
+
+  // Only one summary setup runs at a time, so it uses the 'summary' slot. A pinned failure for a
+  // different model is kept under its own ID instead of being overwritten by the new attempt.
+  function shelveOtherModelFailure(state, id, modelId) {
+    const existing = state.entries[id];
+    if (!isFailure(existing) || isSameTarget(id, existing.modelId, modelId)) {
+      return state;
+    }
+    const shelvedId = `${id}:${existing.modelId}`;
+    const entries = { ...state.entries, [shelvedId]: { ...existing, id: shelvedId } };
+    delete entries[id];
+    return { entries };
+  }
+
+  // A new attempt owns the slot: its own earlier failure goes, other models' failures stay pinned.
+  function beginDownloadAttempt(state, id, options = {}) {
+    const currentState = state && state.entries ? state : createDownloadsIndicatorState();
+    if (!id) return currentState;
+    const modelId = options.modelId || null;
+    let nextState = shelveOtherModelFailure(currentState, id, modelId);
+    if (modelId) {
+      nextState = cloneStateWithEntry(nextState, `${id}:${modelId}`, null);
+    }
+    return isFailure(nextState.entries[id]) ? cloneStateWithEntry(nextState, id, null) : nextState;
+  }
+
+  // Clears failures made stale by a later success or removal of the same target, including a
+  // multi-step failure (CUDA migration) that stopped on that target. Never touches live entries.
+  function clearResolvedFailures(state, source, options = {}) {
+    const currentState = state && state.entries ? state : createDownloadsIndicatorState();
+    const modelId = options.modelId || null;
+    const entries = {};
+    let changed = false;
+    for (const [id, entry] of Object.entries(currentState.entries)) {
+      const resolver = entry.resolvedBy;
+      const resolved = isFailure(entry) && (
+        (entry.source === source && isSameTarget(source, entry.modelId, modelId))
+        || Boolean(resolver && resolver.source === source && isSameTarget(source, resolver.modelId, modelId))
+      );
+      if (resolved) changed = true;
+      else entries[id] = entry;
+    }
+    return changed ? { entries } : currentState;
+  }
+
+  // Cancelled or finished work leaves the slot, unless the slot holds another model's failure.
+  function releaseSlot(state, id, modelId) {
+    const existing = state.entries[id];
+    if (isFailure(existing) && !isSameTarget(id, existing.modelId, modelId)) {
+      return state;
+    }
+    return cloneStateWithEntry(state, id, null);
+  }
+
   function applyAiAddonProgress(state, progress, options = {}) {
     if (!progress || typeof progress !== 'object') {
       return state || createDownloadsIndicatorState();
@@ -168,28 +237,28 @@
     }
 
     const currentState = state && state.entries ? state : createDownloadsIndicatorState();
-    const existing = currentState.entries[feature] || null;
+    const live = getLiveEntry(currentState.entries[feature]);
     const now = Number.isFinite(options.now) ? options.now : Date.now();
     const phase = String(progress.phase || '').trim();
     const status = String(progress.status || '').trim();
     const modelId = (typeof progress.modelId === 'string' && progress.modelId.trim())
       ? progress.modelId.trim()
-      : (existing ? existing.modelId : null);
+      : (live ? live.modelId : null);
     const label = resolveAiAddonLabel(feature, modelId, options.resolveModelLabel);
     const settingsTarget = feature === 'diarization' ? 'diarization' : 'summary';
 
     if (isCancelledPhase(phase)) {
-      return cloneStateWithEntry(currentState, feature, null);
+      return releaseSlot(currentState, feature, modelId);
     }
 
     if (phase === 'error' || status === 'error') {
-      return cloneStateWithEntry(currentState, feature, {
+      return cloneStateWithEntry(beginDownloadAttempt(currentState, feature, { modelId }), feature, {
         id: feature,
         source: feature,
         label,
         modelId,
         operationId: null,
-        operation: existing ? existing.operation : null,
+        operation: live ? live.operation : null,
         status: 'error',
         phase: 'error',
         percent: null,
@@ -200,21 +269,23 @@
         message: String(progress.message || '').trim() || `${label} setup failed.`,
         cancellable: false,
         settingsTarget,
-        startedAt: existing ? existing.startedAt : now,
+        startedAt: live ? live.startedAt : now,
         updatedAt: now,
-        errorAt: now,
       });
     }
 
     if (AI_ADDON_TERMINAL_CLEAN_STATUSES.has(status) || AI_ADDON_TERMINAL_CLEAN_PHASES.has(phase)) {
-      return cloneStateWithEntry(currentState, feature, null);
+      const releasedState = releaseSlot(currentState, feature, modelId);
+      return status === 'unsupported' || phase === 'unsupported'
+        ? releasedState
+        : clearResolvedFailures(releasedState, feature, { modelId });
     }
 
     if (!AI_ADDON_ACTIVE_PHASES.has(phase)) {
       return currentState;
     }
 
-    const keepCancelling = Boolean(existing && existing.status === 'cancelling');
+    const keepCancelling = Boolean(live && live.status === 'cancelling');
     const downloadedBytes = normalizeNonNegativeInt(progress.downloadedBytes);
     const totalBytes = normalizePositiveInt(progress.totalBytes);
     const speedBytesPerSec = normalizePositiveInt(progress.speedBytesPerSec);
@@ -225,13 +296,13 @@
       percent = clampPercent((downloadedBytes / totalBytes) * 100);
     }
 
-    return cloneStateWithEntry(currentState, feature, {
+    return cloneStateWithEntry(beginDownloadAttempt(currentState, feature, { modelId }), feature, {
       id: feature,
       source: feature,
       label,
       modelId,
       operationId: null,
-      operation: existing ? existing.operation : 'setup',
+      operation: live ? live.operation : 'setup',
       status: keepCancelling ? 'cancelling' : 'active',
       phase,
       percent,
@@ -240,13 +311,12 @@
       speedBytesPerSec,
       etaSeconds,
       message: keepCancelling
-        ? (existing.message || 'Cancelling…')
+        ? (live.message || 'Cancelling…')
         : (String(progress.message || '').trim() || AI_ADDON_PHASE_MESSAGES[phase] || 'Working…'),
       cancellable: !keepCancelling,
       settingsTarget,
-      startedAt: existing ? existing.startedAt : now,
+      startedAt: live ? live.startedAt : now,
       updatedAt: now,
-      errorAt: null,
     });
   }
 
@@ -257,15 +327,17 @@
 
     const currentState = state && state.entries ? state : createDownloadsIndicatorState();
     const existing = currentState.entries.parakeet || null;
+    const live = getLiveEntry(existing);
     const now = Number.isFinite(options.now) ? options.now : Date.now();
     const phase = String(event.phase || '').trim().toLowerCase();
     const status = String(event.status || '').trim().toLowerCase();
-    const operationId = (typeof event.operationId === 'string' && event.operationId.trim())
+    const eventOperationId = (typeof event.operationId === 'string' && event.operationId.trim())
       ? event.operationId.trim()
-      : (existing ? existing.operationId : null);
+      : null;
+    const operationId = eventOperationId || (live ? live.operationId : null);
     const operation = (typeof event.operation === 'string' && event.operation.trim())
       ? event.operation.trim().toLowerCase()
-      : (existing ? existing.operation : 'install');
+      : (live ? live.operation : 'install');
     const label = resolveParakeetLabel(operation);
 
     if (isCancelledPhase(phase) || event.code === 'AI_ADDON_SETUP_CANCELLED' || event.code === 'PARAKEET_SETUP_CANCELLED') {
@@ -278,7 +350,7 @@
         source: 'parakeet',
         label,
         modelId: null,
-        operationId,
+        operationId: eventOperationId,
         operation,
         status: 'error',
         phase: 'error',
@@ -290,22 +362,26 @@
         message: String(event.message || '').trim() || 'Parakeet v3 setup failed.',
         cancellable: false,
         settingsTarget: 'transcription',
-        startedAt: existing ? existing.startedAt : now,
+        startedAt: live ? live.startedAt : now,
         updatedAt: now,
-        errorAt: now,
       });
     }
 
     if (phase === 'completed' || phase === 'ready' || status === 'ready') {
-      return cloneStateWithEntry(currentState, 'parakeet', null);
+      return clearResolvedFailures(cloneStateWithEntry(currentState, 'parakeet', null), 'parakeet');
     }
 
     if (!PARAKEET_ACTIVE_PHASES.has(phase)) {
       return currentState;
     }
 
-    const sameOperation = !operationId || !existing || !existing.operationId || existing.operationId === operationId;
-    const keepCancelling = Boolean(existing && existing.status === 'cancelling' && sameOperation);
+    // A late progress tick from the attempt that already failed must not revive it.
+    if (isFailure(existing) && eventOperationId && existing.operationId === eventOperationId) {
+      return currentState;
+    }
+
+    const sameOperation = !operationId || !live || !live.operationId || live.operationId === operationId;
+    const keepCancelling = Boolean(live && live.status === 'cancelling' && sameOperation);
     const downloadedBytes = normalizeNonNegativeInt(event.downloadedBytes);
     const totalBytes = normalizePositiveInt(event.totalBytes);
     const speedBytesPerSec = normalizePositiveInt(event.speedBytesPerSec);
@@ -335,13 +411,12 @@
       speedBytesPerSec: phase === 'downloading' ? speedBytesPerSec : null,
       etaSeconds: phase === 'downloading' ? etaSeconds : null,
       message: keepCancelling
-        ? (existing.message || 'Cancelling…')
+        ? (live.message || 'Cancelling…')
         : (String(event.message || '').trim() || PARAKEET_PHASE_MESSAGES[phase] || 'Working…'),
       cancellable: !keepCancelling,
       settingsTarget: 'transcription',
-      startedAt: existing && sameOperation ? existing.startedAt : now,
+      startedAt: live && sameOperation ? live.startedAt : now,
       updatedAt: now,
-      errorAt: null,
     });
   }
 
@@ -363,7 +438,7 @@
 
   function markDownloadFailed(state, id, options = {}) {
     if (!id) return state || createDownloadsIndicatorState();
-    const currentState = state && state.entries ? state : createDownloadsIndicatorState();
+    const currentState = beginDownloadAttempt(state, id, { modelId: options.modelId });
     const existing = currentState.entries[id] || null;
     const now = Number.isFinite(options.now) ? options.now : Date.now();
     const source = options.source || (existing ? existing.source : String(id));
@@ -396,7 +471,6 @@
       settingsTarget,
       startedAt: existing ? existing.startedAt : now,
       updatedAt: now,
-      errorAt: now,
     });
   }
 
@@ -421,6 +495,7 @@
     }
 
     const existing = currentState.entries[id] || null;
+    const live = getLiveEntry(existing);
     const now = Number.isFinite(options.now) ? options.now : Date.now();
     const isError = status === 'error' || phase === 'error';
     const isCancelling = !isError && status === 'cancelling';
@@ -438,9 +513,9 @@
       id,
       source: String(entry.source || (existing ? existing.source : 'custom')),
       label: String(entry.label || (existing ? existing.label : id)),
-      modelId: entry.modelId !== undefined ? entry.modelId : (existing ? existing.modelId : null),
-      operationId: entry.operationId !== undefined ? entry.operationId : (existing ? existing.operationId : null),
-      operation: entry.operation !== undefined ? entry.operation : (existing ? existing.operation : null),
+      modelId: entry.modelId !== undefined ? entry.modelId : (live ? live.modelId : null),
+      operationId: entry.operationId !== undefined ? entry.operationId : (live ? live.operationId : null),
+      operation: entry.operation !== undefined ? entry.operation : (live ? live.operation : null),
       status: isError ? 'error' : (isCancelling ? 'cancelling' : 'active'),
       phase: phase || (isError ? 'error' : 'downloading'),
       percent,
@@ -448,12 +523,12 @@
       totalBytes: isError ? null : totalBytes,
       speedBytesPerSec: isError ? null : speedBytesPerSec,
       etaSeconds: isError ? null : etaSeconds,
-      message: String(entry.message || (existing ? existing.message : '')).trim() || (isError ? 'Download failed.' : 'Working…'),
+      message: String(entry.message || (live && !isError ? live.message : '')).trim() || (isError ? 'Download failed.' : 'Working…'),
       cancellable: isError || isCancelling ? false : (entry.cancellable !== false),
       settingsTarget: String(entry.settingsTarget || (existing ? existing.settingsTarget : 'ai-addons')),
-      startedAt: existing ? existing.startedAt : (Number.isFinite(entry.startedAt) ? entry.startedAt : now),
+      startedAt: live ? live.startedAt : (Number.isFinite(entry.startedAt) ? entry.startedAt : now),
       updatedAt: now,
-      errorAt: isError ? now : null,
+      ...(isError && entry.resolvedBy ? { resolvedBy: entry.resolvedBy } : {}),
     });
   }
 
@@ -482,6 +557,13 @@
     for (const item of snapshot.items) {
       if (!item || typeof item !== 'object') continue;
       const source = String(item.source || item.feature || '').trim();
+      // The snapshot only restores running work. Failures come from live events, so a refresh can
+      // neither resurrect a dismissed failure nor turn finished work back into a running download.
+      const itemStates = [String(item.status || '').trim(), String(item.phase || '').trim()];
+      if (itemStates.some((value) => FAILED_STATES.has(value))
+          || (managedSources.has(source) && itemStates.some((value) => CLEAN_TERMINAL_STATES.has(value)))) {
+        continue;
+      }
       if (source === 'parakeet') {
         const phase = String(item.phase || 'downloading').trim().toLowerCase();
         nextState = applyParakeetSetupProgress(nextState, {
@@ -526,25 +608,6 @@
     }
 
     return nextState;
-  }
-
-  function pruneExpiredErrorEntries(state, options = {}) {
-    const currentState = state && state.entries ? state : createDownloadsIndicatorState();
-    const now = Number.isFinite(options.now) ? options.now : Date.now();
-    const maxAgeMs = Number.isFinite(options.maxAgeMs) && options.maxAgeMs > 0
-      ? options.maxAgeMs
-      : FAILURE_AUTO_CLEAR_MS;
-
-    let changed = false;
-    const nextEntries = {};
-    for (const [id, entry] of Object.entries(currentState.entries)) {
-      if (entry.status === 'error' && Number.isFinite(entry.errorAt) && (now - entry.errorAt) >= maxAgeMs) {
-        changed = true;
-        continue;
-      }
-      nextEntries[id] = entry;
-    }
-    return changed ? { entries: nextEntries } : currentState;
   }
 
   function formatEntryDetailText(entry, options = {}) {
@@ -622,7 +685,7 @@
 
     const errorEntries = rawEntries
       .filter((entry) => entry.status === 'error')
-      .sort((a, b) => (a.errorAt || a.updatedAt || 0) - (b.errorAt || b.updatedAt || 0));
+      .sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
 
     const ordered = [...activeEntries, ...errorEntries];
     const activeCount = activeEntries.length;
@@ -645,9 +708,8 @@
     if (errorCount > 0) summaryParts.push(`${errorCount} failed`);
     const popoverSummary = summaryParts.join(' · ');
 
-    const pillCountLabel = activeCount > 0
-      ? String(activeCount)
-      : (errorCount > 0 ? String(errorCount) : '');
+    // Running downloads own the label and bar; failures alongside them get their own tag.
+    const pillFailedLabel = activeCount > 0 && errorCount > 0 ? `${errorCount} failed` : '';
 
     let pillAriaLabel = 'Downloads';
     if (activeCount > 0) {
@@ -694,7 +756,7 @@
       overallPercent,
       indeterminate,
       pillLabel,
-      pillCountLabel,
+      pillFailedLabel,
       pillAriaLabel,
       popoverSummary,
       primarySettingsTarget,
@@ -703,7 +765,6 @@
   }
 
   return {
-    FAILURE_AUTO_CLEAR_MS,
     AI_ADDON_ACTIVE_PHASES,
     PARAKEET_ACTIVE_PHASES,
     createDownloadsIndicatorState,
@@ -712,10 +773,11 @@
     markDownloadCancelling,
     markDownloadFailed,
     clearDownloadEntry,
+    beginDownloadAttempt,
+    clearResolvedFailures,
     upsertCustomDownloadEntry,
     removeCustomDownloadEntry,
     hydrateActiveDownloadsSnapshot,
-    pruneExpiredErrorEntries,
     buildDownloadsIndicatorView,
   };
 }));

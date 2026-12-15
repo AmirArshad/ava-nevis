@@ -12,6 +12,9 @@ const {
   CUDA_MIGRATION_STEP_KINDS,
   detectCudaMigrationState,
   buildCudaMigrationPlan,
+  getCudaMigrationPlanSignature,
+  getCudaMigrationActivityBlocker,
+  buildCudaMigrationCardView,
   createCudaMigrationRunnerState,
   runCudaMigrationPlan,
   buildCudaMigrationDownloadsEntry,
@@ -367,6 +370,187 @@ test('summary model blocked ONLY by Avanevis own loaded model remains upgradeabl
     CUDA_MIGRATION_STEP_KINDS.UNLOAD_MODEL,
     CUDA_MIGRATION_STEP_KINDS.REPAIR_SUMMARY_MODEL,
   ]);
+});
+
+// ============================================================================
+// Plan accuracy: sizes, dedupe, refusals, signatures
+// ============================================================================
+
+const GB = 1024 * 1024 * 1024;
+const MB = 1024 * 1024;
+const DIRECT = { isStoreBuild: false, allowsRuntimeCodeDownload: true };
+
+function makeDirectInput(overrides = {}) {
+  return {
+    platform: 'linux',
+    distributionMode: DIRECT,
+    cudaInfo: { managedRuntimePresent: true },
+    aiStatus: {
+      summaryLibrary: {
+        models: [
+          makeLegacySummaryModel({ modelId: 'm1', modelName: 'Model One' }),
+          makeLegacySummaryModel({ modelId: 'm2', modelName: 'Model Two' }),
+        ],
+      },
+    },
+    parakeetCudaStatus: makeLegacyParakeetCuda(),
+    ...overrides,
+  };
+}
+
+test('download rows are deduplicated and totalled, and name what Parakeet Repair really fetches', () => {
+  const plan = buildCudaMigrationPlan(makeDirectInput(), { formatBytes: (n) => `${n / MB} MB` });
+  assert.deepEqual(plan.downloads.map((item) => [item.id, item.sizeLabel]), [
+    ['parakeet-cuda-runtime', '950 MB'],
+    ['summary-cuda13-runtime', '620 MB'],
+  ]);
+  assert.match(plan.downloads[0].label, /model and CUDA 13 runtime/);
+  assert.match(plan.downloads[1].label, /shared by Model One, Model Two/);
+  assert.equal(plan.totalDownloadBytes, 1570 * MB);
+  assert.equal(plan.totalDownloadLabel, '1570 MB');
+  assert.deepEqual(plan.removals.map((item) => item.id), [
+    'linux-managed-cuda12', 'parakeet-cuda12-runtime', 'summary-cuda12-runtime',
+  ]);
+});
+
+test('Parakeet download size falls back to the adapter list that a repair-required status carries', () => {
+  const plan = buildCudaMigrationPlan(makeDirectInput({
+    aiStatus: { summaryLibrary: { models: [] } },
+    parakeetCudaStatus: makeLegacyParakeetCuda({
+      downloadBytes: undefined,
+      availableAdapters: [
+        { adapterId: 'parakeet-onnx-linux-cpu-v1', device: 'cpu', downloadBytes: 1 },
+        { adapterId: 'parakeet-onnx-linux-cuda-v1', device: 'cuda', downloadBytes: 3 * GB },
+      ],
+    }),
+  }));
+  assert.equal(plan.totalDownloadBytes, 3 * GB);
+  assert.equal(plan.hasUnknownDownloadSize, false);
+});
+
+test('Parakeet storage covers models too, so it is never shown as the size of the removed runtime', () => {
+  const plan = buildCudaMigrationPlan(makeDirectInput({ parakeetCudaStatus: makeLegacyParakeetCuda({ storageBytes: 5 * GB }) }));
+  assert.equal(plan.removals.find((item) => item.id === 'parakeet-cuda12-runtime').bytes, null);
+  assert.equal(plan.totalRemovalBytes, 0);
+  assert.equal(plan.totalRemovalLabel, 'not measured');
+});
+
+test('unknown download sizes are stated, never shown as zero', () => {
+  const unknownSummary = { summaryLibrary: { models: [makeLegacySummaryModel({ runtimeDownloadBytes: 0 })] } };
+  const partly = buildCudaMigrationPlan(makeDirectInput({ aiStatus: unknownSummary }));
+  assert.equal(partly.hasUnknownDownloadSize, true);
+  assert.match(partly.totalDownloadLabel, /^at least /);
+  assert.equal(partly.downloads[1].sizeLabel, 'Size not known yet');
+
+  const none = buildCudaMigrationPlan(makeDirectInput({ aiStatus: unknownSummary, parakeetCudaStatus: null }));
+  assert.equal(none.totalDownloadLabel, 'not known yet');
+  assert.doesNotMatch(JSON.stringify([partly, none].map((plan) => plan.downloads.map((item) => item.sizeLabel))), /\b0 (?:B|MB)\b/);
+});
+
+test('models that Repair always refuses are blockers, and keep the Linux CUDA 12 runtime they still use', () => {
+  const detection = detectCudaMigrationState(makeDirectInput({
+    aiStatus: {
+      summaryLibrary: {
+        models: [
+          makeLegacySummaryModel({ modelId: 'm1', modelName: 'Retired', retired: true, replacedByModelName: 'New Model' }),
+          makeLegacySummaryModel({ modelId: 'm2', modelName: 'Damaged', modelWeightsValid: false }),
+          makeLegacySummaryModel({ modelId: 'm3', modelName: 'Fine' }),
+        ],
+      },
+    },
+  }));
+  assert.deepEqual(detection.blockedItems.map((item) => item.label), ['Retired', 'Damaged']);
+  assert.match(detection.blockedItems[0].reason, /replaced by New Model/);
+  assert.match(detection.blockedItems[1].reason, /missing or damaged/);
+  assert.equal(detection.keepsLinuxRuntimeForBlockedModels, true);
+  const plan = buildCudaMigrationPlan(detection);
+  assert.deepEqual(plan.steps.map((step) => step.id), ['unload-model', 'repair-parakeet-cuda', 'repair-summary-m3']);
+  assert.ok(!plan.removals.some((item) => item.id === 'linux-managed-cuda12'));
+});
+
+test('the GPU check blocks Parakeet before any step runs, while an unknown GPU check does not', () => {
+  const blockers = (platform, gpuInfo) => detectCudaMigrationState(makeDirectInput({
+    platform, gpuInfo, cudaInfo: null, aiStatus: { summaryLibrary: { models: [] } },
+  })).blockedItems.map((item) => item.reason).join(' ');
+
+  assert.match(blockers('linux', { hasGPU: true, driverVersion: '575.64.03', computeCapability: '8.9' }), /575\.64\.03 is too old.*580\.65\.06/);
+  assert.match(blockers('linux', { hasGPU: true, driverVersion: '590.10', computeCapability: '6.1' }), /Turing/);
+  assert.match(blockers('win32', { hasGPU: false }), /No NVIDIA GPU/);
+  assert.match(blockers('win32', {
+    hasGPU: true, systemCuda: { backends: { parakeetGpu: { status: 'driver_too_old', guidance: 'Update your NVIDIA driver to 580.00 or newer.' } } },
+  }), /580\.00/);
+  assert.equal(blockers('linux', { hasGPU: true, driverVersion: '580.65.06', computeCapability: '7.5' }), '');
+  assert.equal(blockers('linux', null), '');
+});
+
+test('plan signature changes with steps, sizes or models and is empty without a runnable plan', () => {
+  const sign = (overrides) => getCudaMigrationPlanSignature(buildCudaMigrationPlan(makeDirectInput(overrides)));
+  const base = sign();
+  assert.ok(base);
+  assert.equal(sign(), base);
+  assert.notEqual(sign({ cudaInfo: { managedRuntimePresent: false } }), base);
+  assert.notEqual(sign({ parakeetCudaStatus: makeLegacyParakeetCuda({ downloadBytes: 951 * MB }) }), base);
+  assert.notEqual(sign({ aiStatus: { summaryLibrary: { models: [makeLegacySummaryModel({ modelId: 'm1', modelName: 'Model One' })] } } }), base);
+  assert.equal(sign({ distributionMode: { isStoreBuild: true, allowsRuntimeCodeDownload: false } }), '');
+});
+
+test('plan notes say what stops working when the Linux CUDA 12 runtime goes first or is already gone', () => {
+  const notes = (overrides) => buildCudaMigrationPlan(makeDirectInput(overrides)).notes.join(' ');
+  assert.match(notes(), /removed before the downloads start.*will not run until you retry or repair/);
+  assert.match(notes({ cudaInfo: { managedRuntimePresent: false } }), /only after its CUDA 13 replacement passes.*already gone/);
+  assert.doesNotMatch(notes({ platform: 'win32' }), /shared CUDA 12 runtime/);
+});
+
+test('a direct plan waits until every installed item has been read; Store guidance does not', () => {
+  assert.equal(detectCudaMigrationState(makeDirectInput({ installedStatusReady: false })).visible, false);
+  assert.equal(detectCudaMigrationState(makeDirectInput({
+    installedStatusReady: false, distributionMode: { isStoreBuild: true, allowsRuntimeCodeDownload: false },
+  })).mode, 'store-guidance');
+});
+
+test('activity blockers name the work that has to finish first', () => {
+  assert.equal(getCudaMigrationActivityBlocker({ recordingState: 'idle', modelStatus: 'loaded' }), null);
+  for (const recordingState of ['countdown', 'starting', 'recording', 'stopping', 'cancelling']) {
+    assert.equal(getCudaMigrationActivityBlocker({ recordingState }).code, 'recording');
+  }
+  assert.equal(getCudaMigrationActivityBlocker({ transcriptionBusy: true }).code, 'transcription');
+  assert.equal(getCudaMigrationActivityBlocker({ summaryGenerating: true }).code, 'summary');
+  assert.equal(getCudaMigrationActivityBlocker({ chatAnswering: true }).code, 'chat');
+  assert.equal(getCudaMigrationActivityBlocker({ setupActive: true }).code, 'setup');
+  assert.equal(getCudaMigrationActivityBlocker({ modelStatus: 'loading' }).code, 'model');
+});
+
+test('card view never combines the preview with a running, settling, complete or Store state', () => {
+  const detection = detectCudaMigrationState(makeDirectInput());
+  const plan = buildCudaMigrationPlan(detection);
+  const hidden = { ...detection, visible: false, mode: 'none' };
+  const noPlan = buildCudaMigrationPlan(hidden);
+  const steps = plan.steps.map((step) => ({ ...step, status: 'completed' }));
+  const done = { status: 'completed', steps, completedSteps: steps };
+  const failed = {
+    status: 'failed', steps, completedSteps: steps.slice(0, 2), failedStep: { label: 'Step three' }, errorMessage: 'No space left.',
+  };
+  const summarize = (input) => {
+    const view = buildCudaMigrationCardView(input);
+    return [view.state, Boolean(view.preview), Boolean(view.progress), view.start && view.start.label, Boolean(view.cancel), view.showDismiss];
+  };
+
+  assert.deepEqual(summarize({ detection, plan }), ['ready', true, false, 'Upgrade to CUDA 13', false, false]);
+  assert.deepEqual(summarize({ detection, plan, busy: true, running: true, outcome: failed }), ['running', false, true, null, true, false]);
+  assert.deepEqual(summarize({ detection, plan, busy: true, outcome: done }), ['settling', false, true, null, false, false]);
+  assert.deepEqual(summarize({ detection: hidden, plan: noPlan, outcome: done }), ['complete', false, true, null, false, true]);
+  assert.deepEqual(summarize({ detection, plan, outcome: failed }), ['failed', true, false, 'Retry upgrade to CUDA 13', false, false]);
+  assert.deepEqual(summarize({ detection: hidden, plan: noPlan, outcome: failed }), ['nothing-left', false, false, null, false, true]);
+  assert.deepEqual(summarize({ detection: hidden, plan: noPlan }), ['hidden', false, false, null, false, false]);
+
+  const failedView = buildCudaMigrationCardView({ detection, plan, outcome: failed });
+  assert.match(failedView.feedback.text, /Step three": No space left\. 2 of 5 steps finished\. You can retry/);
+  assert.match(failedView.preview.intro, /what is left/);
+
+  const waiting = buildCudaMigrationCardView({ detection, plan, activityBlocker: { code: 'recording', message: 'Wait for it.' } });
+  assert.equal(waiting.start.disabled, true);
+  assert.equal(waiting.waitMessage, 'Wait for it.');
+  assert.ok(waiting.preview);
 });
 
 // ============================================================================
@@ -734,25 +918,30 @@ test('index.html loads cuda-migration-helpers.js and places #cuda-migration-card
 
   // Card hidden by default
   assert.match(indexHtml, /id="cuda-migration-card"[^>]*\bhidden\b/);
-  // Explicit consent controls and aria-live="polite" present
-  assert.ok(indexHtml.includes('id="cuda-migration-consent"'));
-  assert.ok(indexHtml.includes('id="cuda-migration-confirm-btn"'));
-  assert.ok(indexHtml.includes('id="cuda-migration-consent-cancel-btn"'));
-  assert.ok(indexHtml.includes('id="cuda-migration-start-btn"'));
-  assert.ok(indexHtml.includes('id="cuda-migration-cancel-btn"'));
-  assert.ok(indexHtml.includes('id="cuda-migration-progress-text"'));
-  assert.match(indexHtml, /id="cuda-migration-progress-text"[^>]*aria-live="polite"/);
-  assert.match(indexHtml, /id="cuda-migration-feedback"[^>]*aria-live="polite"/);
+  const cardHtml = indexHtml.slice(cardPos, addonListPos);
+  // One button starts the upgrade and is described by the always-visible preview.
+  assert.doesNotMatch(indexHtml, /cuda-migration-(?:consent|confirm-btn)/);
+  assert.match(cardHtml, /id="cuda-migration-start-btn"[^>]*aria-describedby="[^"]*\bcuda-migration-preview\b/);
+  // A single live region, outside every part that gets hidden, so nothing is announced twice.
+  assert.equal(cardHtml.match(/aria-live=/g).length, 1);
+  assert.match(cardHtml, /id="cuda-migration-live" role="status" aria-live="polite"/);
+  for (const id of ['remove', 'download', 'notes']) {
+    assert.match(cardHtml, new RegExp(`<h5 id="cuda-migration-${id}-title">`));
+    assert.match(cardHtml, new RegExp(`<ul [^>]*aria-labelledby="cuda-migration-${id}-title"`));
+  }
 });
 
 test('styles.css styles .cuda-migration-card and honors prefers-reduced-motion', () => {
   assert.match(stylesCss, /\.cuda-migration-card\b/);
-  assert.match(stylesCss, /\.cuda-migration-consent\b/);
+  assert.match(stylesCss, /\.cuda-migration-preview\b/);
+  assert.doesNotMatch(stylesCss, /\.cuda-migration-consent/);
+  // .btn sets display, so hidden buttons need an explicit rule to disappear.
+  assert.match(stylesCss, /\.cuda-migration-actions \.btn\[hidden\] \{\s*display: none;/);
   assert.match(stylesCss, /\.cuda-migration-steps\b/);
   assert.match(stylesCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*\.cuda-migration/);
 });
 
-test('app.js wires passive Parakeet CUDA status, explicit consent, existing Repair/Uninstall IPCs, and Task D indicator cleanup', () => {
+test('app.js wires passive Parakeet CUDA status, existing Repair/Uninstall IPCs, and Task D indicator cleanup', () => {
   assert.match(appSource, /window\.cudaMigrationHelpers/);
   assert.match(appSource, /parakeetCudaMigrationStatus/);
   assert.match(appSource, /getTranscriptionEngineStatus\(\{\s*engine:\s*'parakeet',\s*device:\s*'cuda',\s*includeStorage:\s*false\s*,?\s*\}\)/);
@@ -800,7 +989,6 @@ function makeFakeElement(tagName = 'div', id = '') {
     dataset: {},
     attributes: {},
     children: [],
-    focused: false,
     scrolledIntoView: false,
     get className() {
       return [...classes].join(' ');
@@ -819,18 +1007,22 @@ function makeFakeElement(tagName = 'div', id = '') {
     setAttribute(k, v) { this.attributes[k] = String(v); },
     getAttribute(k) { return this.attributes[k] ?? null; },
     appendChild(node) { this.children.push(node); return node; },
-    replaceChildren(...nodes) { this.children = [...nodes]; },
+    replaceChildren(...nodes) { this.children = [...nodes]; this.rebuilds = (this.rebuilds || 0) + 1; },
+    contains(node) { return node === el || el.id === 'cuda-migration-card' && Boolean(node && node.inCard); },
+    inCard: id.startsWith('cuda-migration-') && id !== 'cuda-migration-card',
     addEventListener(type, fn) {
       const list = listeners.get(type) || [];
       list.push(fn);
       listeners.set(type, list);
     },
-    click() {
+    click(detail = 1) {
+      if (el.disabled || el.hidden) return;
+      if (el.ownerDocument) el.ownerDocument.activeElement = el;
       for (const fn of listeners.get('click') || []) {
-        fn({ target: el, preventDefault() {} });
+        fn({ target: el, detail, preventDefault() {} });
       }
     },
-    focus() { this.focused = true; },
+    focus() { if (el.ownerDocument) el.ownerDocument.activeElement = el; },
     scrollIntoView() { this.scrolledIntoView = true; },
   };
   return el;
@@ -838,33 +1030,18 @@ function makeFakeElement(tagName = 'div', id = '') {
 
 function createCudaMigrationRendererHarness(overrides = {}) {
   const ids = [
-    'cuda-migration-card',
-    'cuda-migration-title',
-    'cuda-migration-summary',
-    'cuda-migration-badge',
-    'cuda-migration-blockers',
-    'cuda-migration-consent',
-    'cuda-migration-remove-section',
-    'cuda-migration-remove-list',
-    'cuda-migration-download-section',
-    'cuda-migration-download-list',
-    'cuda-migration-download-total',
-    'cuda-migration-progress',
-    'cuda-migration-progress-track',
-    'cuda-migration-progress-bar',
-    'cuda-migration-progress-text',
-    'cuda-migration-steps',
-    'cuda-migration-feedback',
-    'cuda-migration-actions',
-    'cuda-migration-start-btn',
-    'cuda-migration-cancel-btn',
-    'cuda-migration-gpu-link-btn',
-    'cuda-migration-dismiss-btn',
-    'cuda-migration-confirm-btn',
-    'cuda-migration-consent-cancel-btn',
+    ...[...indexHtml.matchAll(/id="(cuda-migration-[^"]+)"/g)].map((match) => match[1]),
     'gpu-settings',
+    'diarization-addon-card',
   ];
   const elements = Object.fromEntries(ids.map((id) => [id, makeFakeElement('div', id)]));
+  const fakeDocument = {
+    activeElement: null,
+    getElementById: (id) => elements[id] || null,
+    createElement: (tag) => makeFakeElement(tag),
+  };
+  for (const element of Object.values(elements)) element.ownerDocument = fakeDocument;
+  const clock = { now: 1_000_000 };
   const ipcCalls = [];
   const downloadsHelpers = require('../../src/renderer/downloads-indicator-helpers');
   let downloadsState = downloadsHelpers.createDownloadsIndicatorState();
@@ -910,10 +1087,14 @@ function createCudaMigrationRendererHarness(overrides = {}) {
 
   const context = {
     console: { error() {}, warn() {}, log() {} },
-    document: {
-      getElementById: (id) => elements[id] || null,
-      createElement: (tag) => makeFakeElement(tag),
-    },
+    document: fakeDocument,
+    Date: { now: () => clock.now },
+    CUDA_MIGRATION_REVIEW_MS: 700,
+    recordingState: 'idle',
+    transcriptionQueueState: { busyCount: 0 },
+    summaryGenerationMeetingId: null,
+    parakeetEngineSettingsBusy: false,
+    aiAddonDownloadState: { summary: {}, diarization: {} },
     window: {
       electronAPI,
       avanevisDownloadsIndicator,
@@ -926,13 +1107,19 @@ function createCudaMigrationRendererHarness(overrides = {}) {
     lastCudaCheckInfo: overrides.cudaInfo || null,
     lastGpuCheckInfo: overrides.gpuInfo || null,
     lastStoreSystemCudaStatus: overrides.systemCuda || null,
-    aiAddonStatusSnapshot: overrides.aiStatus || null,
+    aiAddonStatusSnapshot: overrides.aiStatus || { summaryLibrary: { models: [] } },
     parakeetEngineStatus: overrides.parakeetEngineStatus || null,
     parakeetCudaMigrationStatus: overrides.parakeetCudaStatus || null,
     cudaMigrationListenersBound: false,
     cudaMigrationUiState: {
       runnerState: migrationHelpers.createCudaMigrationRunnerState(),
-      consentOpen: false,
+      busy: false,
+      cardVisible: false,
+      parakeetChecked: true,
+      activityKey: '',
+      shownPlanSignature: '',
+      shownPlanChangedAt: 0,
+      notice: '',
       activePlan: null,
       lastProgress: null,
       lastOutcome: null,
@@ -960,6 +1147,10 @@ function createCudaMigrationRendererHarness(overrides = {}) {
     'async function refreshParakeetCudaMigrationStatus()',
     'function getCudaMigrationDetectionAndPlan()',
     'function formatCudaMigrationStepStatusLabel(step)',
+    'function getCurrentCudaMigrationActivityBlocker()',
+    'function getCudaMigrationActivityKey(blocker)',
+    'function syncCudaMigrationActivity()',
+    'function setCudaMigrationText(element, text)',
     'function renderCudaMigrationList(listEl, items)',
     'function renderCudaMigrationStepsList(listEl, steps)',
     'function renderCudaMigrationCard()',
@@ -969,9 +1160,15 @@ function createCudaMigrationRendererHarness(overrides = {}) {
   ];
   vm.runInContext(fns.map((sig) => extractBalancedFunction(appSource, sig)).join('\n'), context);
 
+  const part = (name) => elements[`cuda-migration-${name}`];
+  const rows = (name) => part(name).children.map((li) => li.children.map((child) => child.textContent));
   return {
     context,
     elements,
+    part,
+    rows,
+    clock,
+    document: fakeDocument,
     ipcCalls,
     getDownloadsView: () => downloadsHelpers.buildDownloadsIndicatorView(downloadsState),
     getCustomCancelHandler: () => customCancelHandler,
@@ -997,10 +1194,12 @@ test('renderer behavioral: passive CUDA check never overwrites CPU parakeetEngin
   ]);
 });
 
-test('renderer behavioral: explicit consent is required before any IPC executes, then Task D returns to 0 on completion', async () => {
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+function makeFullLinuxHarness(overrides = {}) {
   const harness = createCudaMigrationRendererHarness({
     platform: 'linux',
-    cudaInfo: { managedRuntimePresent: true, storageBytes: 2 * 1024 * 1024 * 1024 },
+    cudaInfo: { managedRuntimePresent: true },
     aiStatus: {
       summaryLibrary: {
         models: [
@@ -1013,30 +1212,44 @@ test('renderer behavioral: explicit consent is required before any IPC executes,
     afterCheckGPU: (ctx) => { ctx.lastCudaCheckInfo = { managedRuntimePresent: false }; },
     afterRefreshAi: (ctx) => { ctx.aiAddonStatusSnapshot = { summaryLibrary: { models: [] } }; },
     parakeetCudaQueryResult: { engine: 'parakeet', device: 'cuda', status: 'ready', runtimeOutdated: false },
+    ...overrides,
   });
-
   harness.context.setupCudaMigrationListeners();
   harness.context.renderCudaMigrationCard();
+  return harness;
+}
 
-  assert.equal(harness.elements['cuda-migration-card'].hidden, false);
-  assert.equal(harness.elements['cuda-migration-consent'].hidden, true);
-  assert.equal(harness.elements['cuda-migration-start-btn'].hidden, false);
+const FULL_RUN = [
+  'unloadHistoryQaModel', 'uninstallGPU', 'setupTranscriptionEngine', 'setupSummaryModel', 'setupSummaryModel',
+];
+const mutatingCalls = (harness) => harness.ipcCalls.map(([name]) => name).filter((name) => name !== 'getTranscriptionEngineStatus');
 
-  // Clicking "Upgrade to CUDA 13" opens consent ONLY — zero IPC calls!
-  harness.elements['cuda-migration-start-btn'].click();
-  assert.equal(harness.elements['cuda-migration-consent'].hidden, false);
-  assert.equal(harness.elements['cuda-migration-start-btn'].hidden, true);
-  assert.equal(harness.ipcCalls.length, 0);
+test('renderer behavioral: the preview is visible before any click and one click runs exactly that plan', async () => {
+  const harness = makeFullLinuxHarness();
 
-  // Cancelling consent closes review with zero IPC calls
-  harness.elements['cuda-migration-consent-cancel-btn'].click();
-  assert.equal(harness.elements['cuda-migration-consent'].hidden, true);
-  assert.equal(harness.elements['cuda-migration-start-btn'].hidden, false);
-  assert.equal(harness.ipcCalls.length, 0);
+  assert.equal(harness.part('card').hidden, false);
+  assert.equal(harness.part('preview').hidden, false);
+  assert.equal(harness.part('start-btn').hidden, false);
+  assert.equal(harness.part('start-btn').disabled, false);
+  assert.deepEqual(harness.rows('remove-list'), [
+    ['Shared CUDA 12 runtime installed by an older AvaNevis version'],
+    ['Parakeet v3 (GPU) CUDA 12 runtime'],
+    ['Summaries & Chat CUDA 12 runtime'],
+  ]);
+  assert.equal(harness.part('remove-total').textContent, 'Space freed: not measured');
+  assert.deepEqual(harness.rows('download-list'), [
+    ['Parakeet v3 (GPU) model and CUDA 13 runtime', '950 MB'],
+    ['Summaries & Chat CUDA 13 runtime, shared by Model One, Model Two', '620 MB'],
+  ]);
+  assert.equal(harness.part('download-total').textContent, 'Total download: 1570 MB');
+  assert.equal(harness.ipcCalls.length, 0, 'showing the preview must not call main');
 
-  // Re-open consent and confirm
-  harness.elements['cuda-migration-start-btn'].click();
-  await harness.context.startCudaMigration();
+  harness.part('start-btn').click();
+  assert.equal(harness.part('preview').hidden, true);
+  assert.equal(harness.part('start-btn').hidden, true);
+  assert.equal(harness.part('progress').hidden, false);
+  assert.equal(harness.document.activeElement, harness.part('title'), 'focus stays in the card when the button disappears');
+  while (harness.context.cudaMigrationUiState.busy) await flush();
 
   assert.deepEqual(JSON.parse(JSON.stringify(harness.ipcCalls.slice(0, 5))), [
     ['unloadHistoryQaModel'],
@@ -1046,6 +1259,13 @@ test('renderer behavioral: explicit consent is required before any IPC executes,
     ['setupSummaryModel', { modelId: 'm2', runtimeOnlyRepair: true, unloadLoadedModel: true }],
   ]);
 
+  assert.equal(harness.part('preview').hidden, true);
+  assert.equal(harness.part('dismiss-btn').hidden, false);
+  assert.match(harness.part('live').textContent, /complete/);
+  harness.part('dismiss-btn').click();
+  assert.equal(harness.part('card').hidden, true);
+  assert.equal(harness.document.activeElement, harness.elements['diarization-addon-card']);
+
   // Task D downloads indicator has zero stale entries left
   const view = harness.getDownloadsView();
   assert.equal(view.visible, false);
@@ -1054,7 +1274,8 @@ test('renderer behavioral: explicit consent is required before any IPC executes,
   assert.equal(view.totalCount, 0);
 });
 
-test('renderer behavioral: partial failure leaves clear step error and clears Task D counts to 0', async () => {
+test('renderer behavioral: partial failure leaves clear step error and one pinned migration failure, then retry clears it', async () => {
+  let diskFull = true;
   const harness = createCudaMigrationRendererHarness({
     platform: 'win32',
     aiStatus: {
@@ -1066,7 +1287,7 @@ test('renderer behavioral: partial failure leaves clear step error and clears Ta
       },
     },
     onRepairSummary: async (opts) => {
-      if (opts.modelId === 'm1') {
+      if (opts.modelId === 'm1' && diskFull) {
         throw new Error('Disk full while extracting CUDA 13 runtime.');
       }
       return { ok: true };
@@ -1076,6 +1297,9 @@ test('renderer behavioral: partial failure leaves clear step error and clears Ta
   harness.context.setupCudaMigrationListeners();
   harness.context.renderCudaMigrationCard();
   await harness.context.startCudaMigration();
+  assert.equal(harness.part('progress').hidden, true);
+  assert.equal(harness.part('preview').hidden, false);
+  assert.equal(harness.part('start-btn').textContent, 'Retry upgrade to CUDA 13');
 
   // Only unload + m1 invoked; m2 skipped!
   assert.deepEqual(JSON.parse(JSON.stringify(harness.ipcCalls.slice(0, 2))), [
@@ -1087,9 +1311,18 @@ test('renderer behavioral: partial failure leaves clear step error and clears Ta
   assert.match(harness.elements['cuda-migration-feedback'].textContent, /Disk full/);
   assert.match(harness.elements['cuda-migration-feedback'].textContent, /Repair and Uninstall/i);
 
-  const view = harness.getDownloadsView();
-  assert.equal(view.totalCount, 0);
+  // The failure stays pinned after every post-run refresh, as one entry naming the failed step.
+  let view = harness.getDownloadsView();
   assert.equal(view.activeCount, 0);
+  assert.equal(view.errorCount, 1);
+  assert.deepEqual(view.items.map((item) => item.id), [CUDA_MIGRATION_DOWNLOAD_ID]);
+  assert.match(view.items[0].detailText, /Model One[\s\S]*Disk full/);
+  assert.equal(view.items[0].canCancel, false);
+
+  diskFull = false;
+  await harness.context.startCudaMigration();
+  view = harness.getDownloadsView();
+  assert.equal(view.totalCount, 0);
 });
 
 test('renderer behavioral: Windows Store shows guidance-only card with GPU Acceleration scroll link and no upgrade button', () => {
@@ -1108,7 +1341,8 @@ test('renderer behavioral: Windows Store shows guidance-only card with GPU Accel
 
   assert.equal(harness.elements['cuda-migration-card'].hidden, false);
   assert.equal(harness.elements['cuda-migration-start-btn'].hidden, true);
-  assert.equal(harness.elements['cuda-migration-consent'].hidden, true);
+  assert.equal(harness.elements['cuda-migration-preview'].hidden, true);
+  assert.equal(harness.part('download-list').children.length, 0);
   assert.equal(harness.elements['cuda-migration-gpu-link-btn'].hidden, false);
   assert.match(harness.elements['cuda-migration-summary'].textContent, /CUDA 13/);
 
@@ -1117,3 +1351,215 @@ test('renderer behavioral: Windows Store shows guidance-only card with GPU Accel
   assert.equal(harness.ipcCalls.length, 0);
 });
 
+test('renderer behavioral: a plan that changed since it was shown re-renders instead of running', async () => {
+  const harness = makeFullLinuxHarness();
+  // Main reported something new without a render in between.
+  harness.context.aiAddonStatusSnapshot = {
+    summaryLibrary: { models: [makeLegacySummaryModel({ modelId: 'm3', modelName: 'Model Three', runtimeDownloadBytes: 700 * 1024 * 1024 })] },
+  };
+
+  harness.part('start-btn').click();
+  harness.part('start-btn').click(2); // second half of a double-click must not accept the new list
+  await flush();
+  assert.equal(harness.ipcCalls.length, 0);
+  assert.equal(harness.part('preview').hidden, false);
+  assert.match(harness.rows('download-list')[1][0], /Model Three/);
+  assert.match(harness.part('wait').textContent, /Nothing was started/);
+  assert.match(harness.part('live').textContent, /Nothing was started/);
+  assert.equal(harness.document.activeElement, harness.part('start-btn'));
+
+  harness.clock.now += 1000;
+  harness.part('start-btn').click();
+  while (harness.context.cudaMigrationUiState.busy) await flush();
+  assert.deepEqual(
+    harness.ipcCalls.filter(([name]) => name === 'setupSummaryModel').map(([, opts]) => opts.modelId),
+    ['m3'],
+  );
+});
+
+test('renderer behavioral: a click that lands just after a background refresh changed the list does not start', async () => {
+  const harness = makeFullLinuxHarness();
+  harness.context.parakeetCudaMigrationStatus = { engine: 'parakeet', device: 'cuda', status: 'ready' };
+  harness.context.renderCudaMigrationCard();
+  harness.clock.now += 100;
+  harness.part('start-btn').click();
+  await flush();
+  assert.equal(harness.ipcCalls.length, 0);
+  assert.match(harness.part('wait').textContent, /Nothing was started/);
+});
+
+test('renderer behavioral: double click and calls during the closing refresh start only one upgrade', async () => {
+  let releaseRefresh;
+  const refreshGate = new Promise((resolve) => { releaseRefresh = resolve; });
+  const harness = makeFullLinuxHarness();
+  const refresh = harness.context.checkGPUStatus;
+  harness.context.checkGPUStatus = async () => { await refreshGate; await refresh(); };
+
+  const first = harness.context.startCudaMigration();
+  void harness.context.startCudaMigration();
+  harness.part('cancel-btn').click(2);
+  assert.equal(harness.context.cudaMigrationUiState.runnerState.cancelRequested, false, 'a double-click must not cancel');
+  while (harness.context.cudaMigrationUiState.runnerState.running) await flush();
+
+  // Steps are done but the statuses on screen are still the old ones.
+  harness.context.renderCudaMigrationCard();
+  assert.equal(harness.part('badge').textContent, 'Checking…');
+  assert.equal(harness.part('start-btn').hidden, true);
+  assert.equal(harness.part('preview').hidden, true);
+  await harness.context.startCudaMigration();
+
+  releaseRefresh();
+  await first;
+  assert.deepEqual(mutatingCalls(harness), FULL_RUN);
+  assert.equal(harness.part('badge').textContent, 'Upgraded');
+});
+
+test('renderer behavioral: work in progress disables the button, is rechecked at click time and clears by itself', async () => {
+  const harness = makeFullLinuxHarness();
+  harness.part('start-btn').focus();
+
+  // Recording starts without a render: the click itself must notice.
+  harness.context.recordingState = 'recording';
+  harness.part('start-btn').click();
+  await flush();
+  assert.equal(harness.ipcCalls.length, 0);
+  assert.equal(harness.part('start-btn').disabled, true);
+  assert.match(harness.part('wait').textContent, /recording ends/);
+  assert.equal(harness.part('preview').hidden, false);
+  assert.equal(harness.document.activeElement, harness.part('title'));
+
+  harness.context.recordingState = 'idle';
+  harness.context.transcriptionQueueState = { busyCount: 1 };
+  harness.context.syncCudaMigrationActivity();
+  assert.match(harness.part('wait').textContent, /transcription finishes/);
+
+  harness.context.transcriptionQueueState = { busyCount: 0 };
+  harness.context.syncCudaMigrationActivity();
+  assert.equal(harness.part('start-btn').disabled, false);
+  assert.equal(harness.part('wait').hidden, true);
+});
+
+test('renderer behavioral: removal-only plan shows no download section', () => {
+  const harness = createCudaMigrationRendererHarness({ platform: 'linux', cudaInfo: { managedRuntimePresent: true } });
+  harness.context.renderCudaMigrationCard();
+  assert.equal(harness.part('remove-section').hidden, false);
+  assert.equal(harness.part('download-section').hidden, true);
+  assert.equal(harness.part('start-btn').hidden, false);
+});
+
+test('renderer behavioral: blocked hardware shows the reason with no button and no preview', () => {
+  const harness = createCudaMigrationRendererHarness({
+    platform: 'linux',
+    cudaInfo: { managedRuntimePresent: true },
+    aiStatus: { summaryLibrary: { models: [makeLegacySummaryModel({ repairAvailable: false, repairBlockedReason: 'NVIDIA driver 580.65.06 or newer is required.' })] } },
+  });
+  harness.context.renderCudaMigrationCard();
+  assert.match(harness.rows('blockers-list')[0][0], /Qwen3\.5 9B: NVIDIA driver 580\.65\.06/);
+  assert.equal(harness.part('blockers-note').hidden, false);
+  assert.equal(harness.part('start-btn').hidden, true);
+  assert.equal(harness.part('preview').hidden, true);
+  assert.equal(harness.part('actions').hidden, true);
+});
+
+test('renderer behavioral: failure keeps completed work, then Retry previews and runs only what is left', async () => {
+  let failParakeet = true;
+  const harness = makeFullLinuxHarness({
+    onRepairParakeet: () => (failParakeet ? { ok: false, code: 'INSUFFICIENT_DISK_SPACE', message: 'Not enough disk space.' } : { ok: true }),
+    afterRefreshAi: (ctx) => { if (!failParakeet) ctx.aiAddonStatusSnapshot = { summaryLibrary: { models: [] } }; },
+    parakeetCudaQueryResult: makeLegacyParakeetCuda(),
+  });
+  await harness.context.startCudaMigration();
+
+  assert.equal(harness.part('badge').textContent, 'Upgrade stopped');
+  assert.match(harness.part('feedback').textContent, /Not enough disk space\. 2 of 5 steps finished/);
+  assert.match(harness.part('feedback').textContent, /Repair and Uninstall/);
+  assert.equal(harness.part('live').textContent, harness.part('feedback').textContent);
+  assert.equal(harness.part('preview-intro').hidden, false);
+  assert.deepEqual(harness.rows('remove-list').map(([label]) => label), [
+    'Parakeet v3 (GPU) CUDA 12 runtime', 'Summaries & Chat CUDA 12 runtime',
+  ]);
+
+  failParakeet = false;
+  harness.ipcCalls.length = 0;
+  await harness.context.startCudaMigration();
+  assert.deepEqual(mutatingCalls(harness), FULL_RUN.filter((name) => name !== 'uninstallGPU'));
+});
+
+test('renderer behavioral: leftovers repaired elsewhere after a failure leave a dismissible note, not a stale retry', async () => {
+  const harness = makeFullLinuxHarness({
+    onUnload: () => ({ unloaded: false, busy: true, reason: 'summary_active' }),
+    afterCheckGPU: () => {},
+    afterRefreshAi: () => {},
+    parakeetCudaQueryResult: makeLegacyParakeetCuda(),
+  });
+  await harness.context.startCudaMigration();
+  assert.deepEqual(mutatingCalls(harness), ['unloadHistoryQaModel'], 'a model still in use must stop the upgrade before anything is removed');
+  assert.match(harness.part('feedback').textContent, /still in use/);
+
+  harness.context.lastCudaCheckInfo = { managedRuntimePresent: false };
+  harness.context.aiAddonStatusSnapshot = { summaryLibrary: { models: [] } };
+  harness.context.parakeetCudaMigrationStatus = { status: 'ready', device: 'cuda' };
+  harness.context.renderCudaMigrationCard();
+  assert.equal(harness.part('start-btn').hidden, true);
+  assert.equal(harness.part('feedback').hidden, true);
+  assert.equal(harness.part('dismiss-btn').hidden, false);
+  harness.part('dismiss-btn').click();
+  assert.equal(harness.part('card').hidden, true);
+});
+
+test('renderer behavioral: cancel after the current step keeps focus and offers the remaining plan', async () => {
+  let releaseParakeet;
+  const harness = makeFullLinuxHarness({
+    onRepairParakeet: () => new Promise((resolve) => { releaseParakeet = () => resolve({ ok: true }); }),
+    afterRefreshAi: () => {},
+  });
+  const run = harness.context.startCudaMigration();
+  while (!releaseParakeet) await flush();
+
+  harness.part('cancel-btn').click();
+  assert.equal(harness.part('cancel-btn').getAttribute('aria-disabled'), 'true');
+  assert.equal(harness.document.activeElement, harness.part('cancel-btn'));
+  assert.equal(harness.getDownloadsView().items[0].canCancel, false);
+  releaseParakeet();
+  await run;
+
+  assert.equal(harness.part('badge').textContent, 'Cancelled');
+  assert.match(harness.part('feedback').textContent, /3 of 5 steps finished/);
+  assert.deepEqual(harness.rows('remove-list').map(([label]) => label), ['Summaries & Chat CUDA 12 runtime']);
+  assert.equal(harness.document.activeElement, harness.part('title'));
+  assert.equal(harness.getDownloadsView().totalCount, 0);
+});
+
+test('renderer behavioral: re-rendering unchanged state does not rebuild lists', async () => {
+  const harness = makeFullLinuxHarness();
+  const before = ['remove-list', 'download-list', 'notes'].map((name) => harness.part(name).rebuilds);
+  for (let i = 0; i < 5; i += 1) harness.context.renderCudaMigrationCard();
+  assert.deepEqual(['remove-list', 'download-list', 'notes'].map((name) => harness.part(name).rebuilds), before);
+
+  await harness.context.startCudaMigration();
+  assert.equal(harness.part('steps').rebuilds, 1, 'step rows are updated in place');
+});
+
+test('renderer behavioral: macOS and an unknown distribution mode never show the card or start anything', async () => {
+  for (const setup of [
+    (ctx) => { ctx.homePromptContext = { platform: 'darwin' }; },
+    (ctx) => { ctx.cachedDistributionMode = null; },
+    (ctx) => { ctx.cudaMigrationUiState.parakeetChecked = false; },
+  ]) {
+    const harness = makeFullLinuxHarness();
+    setup(harness.context);
+    await harness.context.startCudaMigration();
+    assert.equal(harness.part('card').hidden, true);
+    assert.equal(harness.ipcCalls.length, 0);
+  }
+});
+
+test('renderer behavioral: switching to a Store build between render and click starts nothing', async () => {
+  const harness = makeFullLinuxHarness();
+  harness.context.cachedDistributionMode = { isStoreBuild: true, allowsRuntimeCodeDownload: false };
+  harness.part('start-btn').click();
+  await flush();
+  assert.equal(harness.ipcCalls.length, 0);
+  assert.equal(harness.part('preview').hidden, true);
+  assert.equal(harness.part('start-btn').hidden, true);
+});

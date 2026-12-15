@@ -454,8 +454,8 @@
     if (!feature) {
       // Status is unknown — either not fetched yet, or the probe threw. On a
       // platform that can run summaries, keep the button live: clicking it
-      // re-fetches status and routes the user to Settings, which is strictly
-      // more useful than a permanently dead control after one failed refresh.
+      // re-fetches status and, if setup is needed, offers a button that opens
+      // Settings. That beats a permanently dead control after one failed refresh.
       // Where the platform cannot support summaries at all, stay fail-closed.
       return {
         enabled: Boolean(platformSupportsSummaries),

@@ -625,13 +625,13 @@
               <span id="downloads-indicator-bar" class="downloads-indicator-bar" aria-hidden="true">
                 <span id="downloads-indicator-bar-fill" class="downloads-indicator-bar-fill"></span>
               </span>
-              <span id="downloads-indicator-count" class="downloads-indicator-count"></span>
+              <span id="downloads-indicator-failed" class="downloads-indicator-failed" hidden></span>
             </button>
             <div
               id="downloads-indicator-popover"
               class="downloads-indicator-popover"
               role="dialog"
-              aria-label="Active downloads"
+              aria-label="Downloads"
               hidden
             >
               <div class="downloads-popover-header">
@@ -2034,33 +2034,38 @@
                     <button id="retry-ai-addon-status-btn" class="btn btn-small" type="button">Retry</button>
                   </div>
 
-                  <div class="ai-addon-card cuda-migration-card" id="cuda-migration-card" hidden>
+                  <div class="ai-addon-card cuda-migration-card" id="cuda-migration-card" role="group" aria-labelledby="cuda-migration-title" hidden>
                     <div class="ai-addon-card-header">
                       <div>
-                        <h4 id="cuda-migration-title">Upgrade from CUDA 12 to CUDA 13</h4>
-                        <p id="cuda-migration-summary" class="setting-description"></p>
+                        <h4 id="cuda-migration-title" tabindex="-1">Upgrade from CUDA 12 to CUDA 13</h4>
+                        <p id="cuda-migration-summary"></p>
                       </div>
                       <span class="setting-badge" id="cuda-migration-badge">CUDA 12 detected</span>
                     </div>
 
-                    <div class="cuda-migration-blockers" id="cuda-migration-blockers" role="status" aria-live="polite" hidden></div>
+                    <p class="cuda-migration-feedback" id="cuda-migration-feedback" hidden></p>
 
-                    <div class="cuda-migration-consent" id="cuda-migration-consent" hidden>
-                      <div class="cuda-migration-consent-section" id="cuda-migration-remove-section" hidden>
-                        <h5>Will be removed</h5>
-                        <ul class="cuda-migration-list" id="cuda-migration-remove-list"></ul>
+                    <div class="cuda-migration-blockers" id="cuda-migration-blockers" hidden>
+                      <h5 id="cuda-migration-blockers-title"></h5>
+                      <ul id="cuda-migration-blockers-list" aria-labelledby="cuda-migration-blockers-title"></ul>
+                      <p id="cuda-migration-blockers-note" hidden></p>
+                    </div>
+
+                    <div class="cuda-migration-preview" id="cuda-migration-preview" hidden>
+                      <p class="cuda-migration-preview-intro" id="cuda-migration-preview-intro" hidden></p>
+                      <div class="cuda-migration-preview-section" id="cuda-migration-remove-section">
+                        <h5 id="cuda-migration-remove-title">Will be removed</h5>
+                        <ul class="cuda-migration-list" id="cuda-migration-remove-list" aria-labelledby="cuda-migration-remove-title"></ul>
+                        <p class="cuda-migration-total" id="cuda-migration-remove-total"></p>
                       </div>
-                      <div class="cuda-migration-consent-section" id="cuda-migration-download-section" hidden>
-                        <h5>Will be downloaded</h5>
-                        <ul class="cuda-migration-list" id="cuda-migration-download-list"></ul>
-                        <p class="cuda-migration-download-total" id="cuda-migration-download-total" hidden></p>
+                      <div class="cuda-migration-preview-section" id="cuda-migration-download-section">
+                        <h5 id="cuda-migration-download-title">Will be downloaded</h5>
+                        <ul class="cuda-migration-list" id="cuda-migration-download-list" aria-labelledby="cuda-migration-download-title"></ul>
+                        <p class="cuda-migration-total" id="cuda-migration-download-total"></p>
                       </div>
-                      <p class="setting-description cuda-migration-consent-note" id="cuda-migration-consent-note">
-                        Your recordings, transcripts, and installed model weights are kept. Each step runs one at a time.
-                      </p>
-                      <div class="ai-addon-actions cuda-migration-consent-actions">
-                        <button type="button" id="cuda-migration-confirm-btn" class="btn btn-primary btn-small">Confirm upgrade</button>
-                        <button type="button" id="cuda-migration-consent-cancel-btn" class="btn btn-secondary btn-small">Cancel</button>
+                      <div class="cuda-migration-preview-section">
+                        <h5 id="cuda-migration-notes-title">What to expect</h5>
+                        <ul class="cuda-migration-notes" id="cuda-migration-notes" aria-labelledby="cuda-migration-notes-title"></ul>
                       </div>
                     </div>
 
@@ -2076,18 +2081,20 @@
                       >
                         <div class="progress-bar" id="cuda-migration-progress-bar"></div>
                       </div>
-                      <p class="progress-text" id="cuda-migration-progress-text" role="status" aria-live="polite"></p>
-                      <ol class="cuda-migration-steps" id="cuda-migration-steps" aria-live="polite"></ol>
+                      <p class="progress-text" id="cuda-migration-progress-text"></p>
+                      <ol class="cuda-migration-steps" id="cuda-migration-steps" aria-label="Upgrade steps"></ol>
                     </div>
 
-                    <p class="cuda-migration-feedback" id="cuda-migration-feedback" role="status" aria-live="polite" hidden></p>
+                    <p class="cuda-migration-wait" id="cuda-migration-wait" hidden></p>
 
                     <div class="ai-addon-actions cuda-migration-actions" id="cuda-migration-actions">
-                      <button type="button" id="cuda-migration-start-btn" class="btn btn-primary btn-small" hidden>Upgrade to CUDA 13</button>
+                      <button type="button" id="cuda-migration-start-btn" class="btn btn-primary btn-small" aria-describedby="cuda-migration-wait cuda-migration-preview" hidden>Upgrade to CUDA 13</button>
                       <button type="button" id="cuda-migration-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel after current step</button>
                       <button type="button" id="cuda-migration-gpu-link-btn" class="btn btn-secondary btn-small" hidden>Open GPU Acceleration</button>
                       <button type="button" id="cuda-migration-dismiss-btn" class="btn btn-secondary btn-small" hidden>Dismiss</button>
                     </div>
+
+                    <p class="sr-only" id="cuda-migration-live" role="status" aria-live="polite"></p>
                   </div>
 
                   <div class="ai-addon-list">

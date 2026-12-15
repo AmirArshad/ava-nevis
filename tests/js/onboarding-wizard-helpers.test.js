@@ -5,12 +5,13 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const { ROOT, readUtf8 } = require('./source-scan-helpers');
+const { ROOT, readUtf8, extractTopLevelFunctionSource } = require('./source-scan-helpers');
 
 const {
   ONBOARDING_VERSION,
   ONBOARDING_STEP_IDS,
   evaluateOnboardingStartup,
+  isSummaryDeviceCheckPending,
   buildOnboardingCompletionPatch,
   shouldShowOnboardingCudaStep,
   computeOnboardingSteps,
@@ -944,4 +945,192 @@ test('maybeOpenOnboardingWizard behavioral test: fresh install opens without sta
   // Missing modal in minimal DOM -> returns cleanly without opening
   const noModal = runCheck({ settings: {}, parakeetStatus: { status: 'not-installed' }, hasModal: false });
   assert.equal(noModal.opened.length, 0);
+});
+
+const readAppSource = () => readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+
+// First get-ai-addon-status reply on a healthy Linux GPU: unsupported only because
+// the CUDA probe is still running.
+const PENDING_REASON = 'Summaries & Chat needs an NVIDIA Turing-or-newer GPU with driver 580.65.06 or newer.';
+const linuxAiStatus = (fitStatus) => ({
+  features: { summary: { availability: { supported: false, reason: PENDING_REASON } } },
+  summaryLibrary: { models: [{ modelId: 'm', installed: false, fit: { status: fitStatus } }] },
+});
+
+test('app.js starts the app only after every top-level binding is initialized', () => {
+  const lines = readAppSource().split('\n');
+  const startLine = lines.indexOf('init();');
+  assert.notEqual(startLine, -1);
+  const lateBinding = lines.findIndex((line, index) => index > startLine && /^(let|const|class)\s/.test(line));
+  assert.equal(lateBinding, -1, `init() runs before line ${lateBinding + 1} is initialized: ${lines[lateBinding]}`);
+});
+
+test('a running Linux CUDA probe is not treated as an unsupported GPU', () => {
+  const linux = {
+    platform: 'linux',
+    arch: 'x64',
+    hasNvidiaGpu: true,
+    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
+  };
+  const pending = linuxAiStatus('runtime_checking');
+  const blocked = linuxAiStatus('unsupported');
+
+  assert.equal(isSummaryDeviceCheckPending(pending), true);
+  assert.equal(isSummaryDeviceCheckPending(blocked), false);
+  assert.equal(isSummaryDeviceCheckPending(null), false);
+
+  assert.equal(shouldShowOnboardingCudaStep({ ...linux, aiStatus: pending }), false);
+  assert.equal(shouldShowOnboardingCudaStep({ ...linux, aiStatus: blocked }), true);
+
+  const view = buildOnboardingCudaStepView({ ...linux, aiStatus: blocked });
+  assert.match(view.guidanceTitle, /isn’t available/);
+  assert.match(view.guidanceBody, /580\.65\.06/);
+  assert.ok(view.links.some((link) => /nvidia\.com/i.test(link.url) && /driver/i.test(link.label)));
+});
+
+test('GPU transcription is not offered when the Linux driver or GPU cannot run CUDA 13', () => {
+  const adapters = [
+    ...LINUX_DIRECT_ADAPTERS.filter((adapter) => adapter.device === 'cpu'),
+    { adapterId: 'parakeet-onnx-linux-cuda-v1', device: 'cuda', executionPrecision: 'float32', downloadBytes: 2_950_000_000 },
+  ];
+  const build = (aiStatus) => JSON.stringify(buildOnboardingTranscriptionStepView({
+    platform: 'linux',
+    arch: 'x64',
+    hasNvidiaGpu: true,
+    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070' },
+    parakeetStatus: { status: 'not-installed', availableAdapters: adapters },
+    aiStatus,
+    formatBytes: formatTestBytes,
+  }));
+  assert.match(build(null), /parakeet-onnx-linux-cuda-v1/);
+  assert.doesNotMatch(build(linuxAiStatus('unsupported')), /parakeet-onnx-linux-cuda-v1/);
+});
+
+test('a profile that has already been used never gets the first-launch wizard', () => {
+  const parakeetStatus = { status: 'not-installed', installed: false };
+  const evaluate = (extra) => evaluateOnboardingStartup({ settings: {}, parakeetStatus, ...extra });
+
+  assert.equal(evaluate({}).action, 'show-wizard');
+  for (const used of [
+    { recordingCount: 1 },
+    { settings: { hasRecordedBefore: true } },
+    { aiStatus: { features: { diarization: { status: 'ready', setupComplete: true } } } },
+    { aiStatus: { summaryLibrary: { models: [{ modelId: 'm', installed: true }] } } },
+  ]) {
+    const decision = evaluate(used);
+    assert.equal(decision.action, 'mark-complete-silently', JSON.stringify(used));
+    assert.equal(decision.reason, 'existing-profile');
+  }
+});
+
+test('the add-on and finish steps report blocked storage and unavailable hardware', () => {
+  const unavailable = { supported: false, reason: 'Needs a supported GPU.' };
+  const finish = buildOnboardingFinishStepView({
+    platform: 'linux',
+    arch: 'x64',
+    aiStatus: { features: { diarization: { availability: unavailable }, summary: { availability: unavailable } } },
+  });
+  for (const id of ['diarization', 'summary']) {
+    assert.equal(finish.items.find((item) => item.id === id).status, 'Unavailable');
+  }
+
+  const addons = buildOnboardingAddonsStepView({
+    platform: 'darwin',
+    arch: 'arm64',
+    aiStatus: {
+      features: { summary: { availability: { supported: true } } },
+      summaryLibrary: {
+        models: [{
+          modelId: 'm',
+          modelName: 'Model',
+          installed: false,
+          fit: { status: 'comfortable' },
+          storageFit: { requiredBytes: 10, availableBytes: 1, blocked: true, reason: 'Not enough space.' },
+        }],
+      },
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(addons.summary.modelOptions[0].disabled, true);
+});
+
+test('the wizard waits for the device check and never covers a recording or another dialog', async () => {
+  const appSource = readAppSource();
+  const build = (overrides = {}) => {
+    const opened = [];
+    const context = vm.createContext({
+      ONBOARDING_VERSION,
+      evaluateOnboardingStartup,
+      buildOnboardingCompletionPatch,
+      isSummaryDeviceCheckPending,
+      loadSettings: () => ({}),
+      saveSettings: () => {},
+      parakeetEngineStatus: { status: 'not-installed', installed: false },
+      aiAddonStatusSnapshot: null,
+      meetings: [],
+      onboardingWizardOpen: false,
+      recoveryPromptOpen: false,
+      recordingState: 'idle',
+      isKeyboardShortcutDialogOpen: () => false,
+      document: { getElementById: (id) => ({ id }) },
+      setTimeout,
+      openOnboardingWizard: (options) => { opened.push(options); return true; },
+      ...overrides,
+    });
+    vm.runInContext(extractTopLevelFunctionSource(appSource, 'maybeOpenOnboardingWizard'), context);
+    vm.runInContext(extractTopLevelFunctionSource(appSource, 'openOnboardingWizardAfterDeviceCheck'), context);
+    return { context, opened };
+  };
+
+  for (const busy of [{ recordingState: 'recording' }, { isKeyboardShortcutDialogOpen: () => true }]) {
+    const { context, opened } = build(busy);
+    assert.equal(context.maybeOpenOnboardingWizard(), false);
+    assert.equal(opened.length, 0);
+  }
+
+  const { context, opened } = build({ aiAddonStatusSnapshot: linuxAiStatus('runtime_checking') });
+  const pending = context.openOnboardingWizardAfterDeviceCheck({ attempts: 1000, delayMs: 1 });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(opened.length, 0, 'must not choose steps while the CUDA probe is running');
+  context.aiAddonStatusSnapshot = linuxAiStatus('comfortable');
+  await pending;
+  assert.equal(opened.length, 1);
+});
+
+test('wizard keeps Escape and focus when a focused control is replaced', () => {
+  const appSource = readAppSource();
+  assert.match(extractTopLevelFunctionSource(appSource, 'openOnboardingWizard'), /document\.addEventListener\('keydown', handleOnboardingWizardKeydown\)/);
+  assert.match(extractTopLevelFunctionSource(appSource, 'closeOnboardingWizard'), /document\.removeEventListener\('keydown', handleOnboardingWizardKeydown\)/);
+
+  const focused = [];
+  const makeEl = (props) => ({ tabIndex: 0, isConnected: true, focus() { focused.push(this); }, ...props });
+  const title = makeEl({ id: 'onboarding-wizard-step-title', tabIndex: -1 });
+  const cancel = makeEl({ type: 'button' });
+  const radio = makeEl({ type: 'radio', name: 'adapter', value: 'gpu' });
+  const context = vm.createContext({
+    document: { getElementById: (id) => (id === title.id ? title : null) },
+    getOnboardingModalFocusableElements: () => [cancel, radio],
+  });
+  vm.runInContext(extractTopLevelFunctionSource(appSource, 'restoreOnboardingFocus'), context);
+
+  context.restoreOnboardingFocus({}, makeEl({ type: 'radio', name: 'adapter', value: 'gpu', isConnected: false }));
+  context.restoreOnboardingFocus({}, makeEl({ type: 'button', isConnected: false }));
+  context.restoreOnboardingFocus({}, cancel);
+  context.restoreOnboardingFocus({}, title);
+  assert.deepEqual(focused, [radio, title]);
+});
+
+test('Store re-check keeps the CUDA status returned by the bridge', async () => {
+  const status = { ready: true, gpuName: 'RTX 4070' };
+  const context = vm.createContext({
+    onboardingCudaRechecking: false,
+    onboardingCudaRecheckError: '',
+    lastStoreSystemCudaStatus: null,
+    renderOnboardingWizardIfOpen: () => {},
+    window: { electronAPI: { recheckSystemCuda: async () => status } },
+  });
+  vm.runInContext(extractTopLevelFunctionSource(readAppSource(), 'recheckOnboardingSystemCuda'), context);
+  await context.recheckOnboardingSystemCuda();
+  assert.equal(context.lastStoreSystemCudaStatus, status);
+  assert.equal(context.onboardingCudaRecheckError, '');
 });

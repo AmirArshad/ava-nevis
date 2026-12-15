@@ -175,9 +175,32 @@
     };
   }
 
+  // Summaries & Chat reports itself unsupported until the CUDA probe answers.
+  function isSummaryDeviceCheckPending(aiStatus) {
+    const models = aiStatus && aiStatus.summaryLibrary && aiStatus.summaryLibrary.models;
+    return Array.isArray(models)
+      && models.some((model) => model && model.fit && model.fit.status === 'runtime_checking');
+  }
+
+  // Parakeet status alone cannot tell a fresh profile from an upgrade: v0.4 used
+  // Whisper, and Parakeet can be removed. Recordings or an installed add-on can.
+  function hasExistingProfileData({ settings = null, aiStatus = null, recordingCount = 0 } = {}) {
+    if (Number(recordingCount) > 0 || Boolean(settings && settings.hasRecordedBefore)) {
+      return true;
+    }
+    const diarization = aiStatus && aiStatus.features && aiStatus.features.diarization;
+    if (diarization && (diarization.status === 'ready' || diarization.setupComplete === true)) {
+      return true;
+    }
+    const models = aiStatus && aiStatus.summaryLibrary && aiStatus.summaryLibrary.models;
+    return Array.isArray(models) && models.some((model) => model && model.installed === true);
+  }
+
   function evaluateOnboardingStartup({
     settings = null,
     parakeetStatus = null,
+    aiStatus = null,
+    recordingCount = 0,
     currentVersion = ONBOARDING_VERSION,
   } = {}) {
     const normalized = settingsPreferencesHelpers && typeof settingsPreferencesHelpers.normalizeSettingsPreferences === 'function'
@@ -219,6 +242,17 @@
         shouldMarkComplete: true,
         version: targetVersion,
         reason: 'parakeet-already-installed',
+      };
+    }
+
+    // Same rule for any other profile that has already been used.
+    if (hasExistingProfileData({ settings, aiStatus, recordingCount })) {
+      return {
+        action: 'mark-complete-silently',
+        shouldShow: false,
+        shouldMarkComplete: true,
+        version: targetVersion,
+        reason: 'existing-profile',
       };
     }
 
@@ -351,11 +385,18 @@
     if ((gpuInfo && gpuInfo.cuda13Supported === false) || (cudaInfo && cudaInfo.cuda13Supported === false)) {
       return true;
     }
-    const summaryAvail = aiStatus && aiStatus.features && aiStatus.features.summary && aiStatus.features.summary.availability;
-    if (summaryAvail && summaryAvail.supported === false && /driver|cuda\s*13|turing|580/i.test(String(summaryAvail.reason || ''))) {
-      return true;
+    return Boolean(getLinuxSummaryGpuBlocker(aiStatus));
+  }
+
+  // Linux GPU checks return only the GPU name, so the Summaries & Chat gate is
+  // what reports a driver or GPU that cannot run CUDA 13.
+  function getLinuxSummaryGpuBlocker(aiStatus) {
+    const availability = aiStatus && aiStatus.features && aiStatus.features.summary && aiStatus.features.summary.availability;
+    if (!availability || availability.supported !== false || isSummaryDeviceCheckPending(aiStatus)) {
+      return '';
     }
-    return false;
+    const reason = String(availability.reason || '').trim();
+    return /driver|cuda\s*13|turing|580/i.test(reason) ? reason : '';
   }
 
   function computeOnboardingSteps({
@@ -518,6 +559,7 @@
       ),
     );
     const driverTooOld = linuxOldDriver || winOldDriver;
+    const linuxGpuBlocker = normalizedPlatform === 'linux' && !driverTooOld ? getLinuxSummaryGpuBlocker(aiStatus) : '';
 
     const components = [
       { id: 'gpu', label: 'Detected GPU', value: gpuName, tone: hasDetectedNvidiaGpu({ hasNvidiaGpu, gpuInfo, systemCuda: effectiveSystemCuda }) ? 'success' : 'muted' },
@@ -557,6 +599,13 @@
       guidanceBody = 'AvaNevis now uses CUDA 13 for GPU transcription and Summaries & Chat. You can finish setup now and upgrade or remove older CUDA 12 files in Settings > AI Add-ons.';
     }
 
+    if (linuxGpuBlocker) {
+      const legacyGuidance = hasLegacyCuda12 ? ` ${guidanceBody}` : '';
+      guidanceTitle = 'CUDA 13 isn’t available on this GPU or driver';
+      guidanceBody = `${linuxGpuBlocker} If your GPU is Turing or newer, update the NVIDIA driver to ${LINUX_CUDA13_MIN_DRIVER} or newer and restart AvaNevis, or continue with CPU transcription.${legacyGuidance}`;
+      links.push({ label: 'Download NVIDIA drivers', url: nvidiaDriverUrl });
+    }
+
     return {
       isStoreBuild: false,
       gpuName,
@@ -590,6 +639,7 @@
     gpuInfo = null,
     cudaInfo = null,
     systemCuda = null,
+    aiStatus = null,
   } = {}) {
     const normalizedPlatform = String(platform || '').trim().toLowerCase();
     if (normalizedPlatform !== 'win32' && normalizedPlatform !== 'linux') {
@@ -602,6 +652,10 @@
         return false;
       }
       if ((gpuInfo && gpuInfo.cuda13Supported === false) || (cudaInfo && cudaInfo.cuda13Supported === false)) {
+        return false;
+      }
+      // Parakeet GPU and Summaries & Chat share the Linux CUDA 13 driver and GPU floor.
+      if (getLinuxSummaryGpuBlocker(aiStatus)) {
         return false;
       }
     }
@@ -628,6 +682,7 @@
     gpuInfo = null,
     cudaInfo = null,
     systemCuda = null,
+    aiStatus = null,
     selectedAdapterId = '',
     operation = null,
     progress = null,
@@ -759,6 +814,7 @@
       gpuInfo,
       cudaInfo,
       systemCuda,
+      aiStatus,
     });
 
     const cpuBytes = (cpuAdapter && Number.isFinite(Number(cpuAdapter.downloadBytes)) && Number(cpuAdapter.downloadBytes) > 0)
@@ -963,7 +1019,7 @@
         const ready = Boolean(model.installed && model.setupComplete && model.status === 'ready');
         const fit = model.fit && typeof model.fit === 'object' ? model.fit : null;
         const memoryBlocked = Boolean(fit && (fit.status === 'needs_more_memory' || fit.blocked === true));
-        const storageBlocked = Boolean(model.storageFit && model.storageFit.ok === false);
+        const storageBlocked = Boolean(model.storageFit && (model.storageFit.blocked === true || model.storageFit.ok === false));
         const disabled = !ready && (memoryBlocked || storageBlocked);
 
         const modelOnlyBytes = Number.isFinite(Number(model.modelDownloadBytes)) && Number(model.modelDownloadBytes) > 0
@@ -1316,7 +1372,9 @@
       ? { id: 'diarization', label: 'Speaker ID (Speakrs)', status: 'Downloading in background', detail: 'Progress stays visible in the top-bar Downloads indicator.', tone: 'active' }
       : (diarizationReady
         ? { id: 'diarization', label: 'Speaker ID (Speakrs)', status: 'Ready', detail: 'Speakers are labelled automatically in new transcripts.', tone: 'ready' }
-        : { id: 'diarization', label: 'Speaker ID (Speakrs)', status: 'Optional', detail: 'Set up anytime in Settings > AI Add-ons.', tone: 'muted' });
+        : (diarization && diarization.availability && diarization.availability.supported === false)
+          ? { id: 'diarization', label: 'Speaker ID (Speakrs)', status: 'Unavailable', detail: 'Needs a supported GPU setup. See Settings > AI Add-ons for requirements.', tone: 'muted' }
+          : { id: 'diarization', label: 'Speaker ID (Speakrs)', status: 'Optional', detail: 'Set up anytime in Settings > AI Add-ons.', tone: 'muted' });
 
     const summaryReady = Boolean(readyLibraryModel || (summary && summary.status === 'ready' && summary.setupComplete));
     const summaryModelName = (readyLibraryModel && readyLibraryModel.modelName) || (summary && summary.modelName) || '';
@@ -1324,7 +1382,9 @@
       ? { id: 'summary', label: 'Summaries & Chat', status: 'Downloading in background', detail: 'Progress stays visible in the top-bar Downloads indicator.', tone: 'active' }
       : (summaryReady
         ? { id: 'summary', label: 'Summaries & Chat', status: 'Ready', detail: summaryModelName ? `Using ${summaryModelName} locally on demand.` : 'Ready for summaries and Chat on demand.', tone: 'ready' }
-        : { id: 'summary', label: 'Summaries & Chat', status: 'Optional', detail: 'Set up anytime in Settings > AI Add-ons.', tone: 'muted' });
+        : (summary && summary.availability && summary.availability.supported === false)
+          ? { id: 'summary', label: 'Summaries & Chat', status: 'Unavailable', detail: 'Needs a supported GPU setup. See Settings > AI Add-ons for requirements.', tone: 'muted' }
+          : { id: 'summary', label: 'Summaries & Chat', status: 'Optional', detail: 'Set up anytime in Settings > AI Add-ons.', tone: 'muted' });
 
     const modeOption = CAPTURE_MODE_OPTIONS.find((opt) => opt.value === defaultCaptureMode) || CAPTURE_MODE_OPTIONS[0];
     const langLabel = transcriptionEngineHelpers && typeof transcriptionEngineHelpers.getTranscriptionLanguageLabel === 'function'
@@ -1383,6 +1443,7 @@
     ONBOARDING_VERSION,
     ONBOARDING_STEP_IDS,
     evaluateOnboardingStartup,
+    isSummaryDeviceCheckPending,
     buildOnboardingCompletionPatch,
     shouldShowOnboardingCudaStep,
     computeOnboardingSteps,

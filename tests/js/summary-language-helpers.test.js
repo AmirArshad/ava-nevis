@@ -952,6 +952,48 @@ test('real regeneration cannot bypass the dialog for a reusable language', async
   assert.equal(context.summaryGenerationMeetingId, null);
 });
 
+test('Generate summary without a model stays on the recording and offers Settings as a button', async () => {
+  const makeEl = () => {
+    const el = {
+      children: [], className: '', textContent: '', onclick: null,
+      classList: { contains: (name) => name === 'is-empty' },
+      appendChild(child) { el.children.push(child); },
+      prepend(child) { el.children.unshift(child); },
+      addEventListener(_type, fn) { el.onclick = fn; },
+    };
+    return el;
+  };
+  const summaryEl = makeEl();
+  let settingsOpened = 0;
+  const context = vm.createContext({
+    summaryGenerationMeetingId: null, summaryGenerationCancelling: false, currentMeetingId: 'meeting',
+    aiAddonStatusSnapshot: null, historySpeakers: null,
+    document: { getElementById: (id) => (id === 'meeting-summary' ? summaryEl : null), createElement: makeEl },
+    addLog() {}, updateSummaryGenerationButtons() {},
+    shouldAbortSummaryGenerationAfterPreflight: () => false,
+    meetingIdsEqual: (a, b) => a === b,
+    usableSummaryModels: () => [],
+    getSummarySetupMessage: () => 'Set up a model first.',
+    restoreCurrentHistorySummary: async () => {},
+    openSettingsAtAiAddons: () => { settingsOpened += 1; },
+    window: { electronAPI: {
+      getAiAddonStatus: async () => ({ features: { summary: { status: 'notConfigured' } }, summaryLibrary: { models: [] } }),
+      generateSummary: () => assert.fail('No model is installed'),
+    } },
+  });
+  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  vm.runInContext(extractTopLevelFunctionSource(source, 'offerSummarySetupInSettings'), context);
+  vm.runInContext(extractTopLevelFunctionSource(source, 'generateSummaryForMeeting'), context);
+
+  await context.generateSummaryForMeeting('meeting');
+  assert.equal(settingsOpened, 0);
+  assert.equal(context.summaryGenerationMeetingId, null);
+  const button = summaryEl.children[0].children.at(-1);
+  assert.equal(button.textContent, 'Open AI Add-ons in Settings');
+  button.onclick();
+  assert.equal(settingsOpened, 1);
+});
+
 test('Prepare summary handles 0/1/2+ usable models and pre-selects summary-capable model when default is Chat-only', async () => {
   const { context, elements } = createDialogHarness();
   const makeControl = () => ({

@@ -8,17 +8,21 @@ const vm = require('node:vm');
 const { ROOT, readUtf8 } = require('./source-scan-helpers');
 const downloadsHelpers = require('../../src/renderer/downloads-indicator-helpers');
 const {
-  FAILURE_AUTO_CLEAR_MS,
+  CUDA_MIGRATION_STEP_KINDS,
+  buildCudaMigrationDownloadsEntry,
+} = require('../../src/renderer/cuda-migration-helpers');
+const {
   createDownloadsIndicatorState,
   applyAiAddonProgress,
   applyParakeetSetupProgress,
   markDownloadCancelling,
   markDownloadFailed,
   clearDownloadEntry,
+  beginDownloadAttempt,
+  clearResolvedFailures,
   upsertCustomDownloadEntry,
   removeCustomDownloadEntry,
   hydrateActiveDownloadsSnapshot,
-  pruneExpiredErrorEntries,
   buildDownloadsIndicatorView,
 } = downloadsHelpers;
 
@@ -33,7 +37,6 @@ test('initial state builds a hidden empty indicator view', () => {
   assert.equal(view.overallPercent, null);
   assert.equal(view.indeterminate, false);
   assert.deepEqual(view.items, []);
-  assert.ok(Number.isFinite(FAILURE_AUTO_CLEAR_MS) && FAILURE_AUTO_CLEAR_MS > 0);
 });
 
 test('Parakeet setup lifecycle tracks indeterminate phases, determinate transfer stats, completion, cancellation, and error', () => {
@@ -246,34 +249,175 @@ test('AI add-on progress handles diarization and summary phases, repair cancel w
   assert.equal(view.totalCount, 0);
 });
 
-test('error auto-clear prunes only expired errors while preserving active and recent entries', () => {
-  let state = createDownloadsIndicatorState();
-  state = markDownloadFailed(state, 'diarization', {
-    source: 'diarization',
-    label: 'Speaker Identification',
-    settingsTarget: 'diarization',
-    message: 'Network timeout.',
-    now: 1000,
-  });
-  state = markDownloadFailed(state, 'parakeet', {
-    source: 'parakeet',
-    label: 'Parakeet v3',
-    settingsTarget: 'transcription',
+const FAR_FUTURE = Number.MAX_SAFE_INTEGER;
+const ids = (state) => buildDownloadsIndicatorView(state).items.map((item) => item.id);
+
+test('a failed download survives arbitrarily long and leaves only through dismiss, retry or success', () => {
+  const failed = applyParakeetSetupProgress(createDownloadsIndicatorState(), {
+    operationId: 'op-1',
+    operation: 'install',
+    phase: 'error',
     message: 'Disk full.',
-    now: 9000,
-  });
-  state = applyAiAddonProgress(state, {
-    feature: 'summary',
-    phase: 'downloading',
-    percent: 10,
-    message: 'Downloading…',
   }, { now: 1000 });
 
-  const pruned = pruneExpiredErrorEntries(state, { now: 12000, maxAgeMs: 10000 });
-  const ids = buildDownloadsIndicatorView(pruned).items.map((item) => item.id);
-  assert.deepEqual(ids, ['summary', 'parakeet']);
-  // Original state was not mutated
-  assert.equal(buildDownloadsIndicatorView(state).items.length, 3);
+  // No expiry API or timestamp is left for anything to prune by.
+  assert.equal(downloadsHelpers.FAILURE_AUTO_CLEAR_MS, undefined);
+  assert.equal(downloadsHelpers.pruneExpiredErrorEntries, undefined);
+  assert.equal('errorAt' in failed.entries.parakeet, false);
+
+  // Unrelated activity and refreshes long afterwards keep it pinned.
+  let later = applyAiAddonProgress(failed, { feature: 'diarization', phase: 'downloading', percent: 5 }, { now: FAR_FUTURE });
+  later = applyAiAddonProgress(later, { feature: 'diarization', phase: 'ready', status: 'ready' }, { now: FAR_FUTURE });
+  later = hydrateActiveDownloadsSnapshot(later, { items: [] }, { now: FAR_FUTURE });
+  assert.deepEqual(later.entries.parakeet, failed.entries.parakeet);
+  assert.equal(buildDownloadsIndicatorView(later).pillLabel, 'Download failed');
+
+  // Dismiss
+  assert.deepEqual(ids(clearDownloadEntry(later, 'parakeet')), []);
+
+  // Retry replaces the failure with fresh running work
+  const retried = applyParakeetSetupProgress(later, { operationId: 'op-2', operation: 'repair', phase: 'checking-device' }, { now: 5000 });
+  assert.deepEqual(ids(retried), ['parakeet']);
+  assert.equal(retried.entries.parakeet.status, 'active');
+  assert.equal(retried.entries.parakeet.startedAt, 5000);
+  assert.equal(retried.entries.parakeet.operation, 'repair');
+
+  // Success
+  assert.deepEqual(ids(applyParakeetSetupProgress(later, { operationId: 'op-3', phase: 'completed', status: 'ready' })), []);
+});
+
+test('beginDownloadAttempt drops the previous failure before the first progress event', () => {
+  let state = markDownloadFailed(createDownloadsIndicatorState(), 'diarization', { message: 'First failure.' });
+  state = beginDownloadAttempt(state, 'diarization');
+  assert.deepEqual(ids(state), []);
+
+  // A retry that fails immediately shows its own message.
+  state = markDownloadFailed(state, 'diarization', { message: 'Second failure.' });
+  assert.equal(buildDownloadsIndicatorView(state).items[0].detailText, 'Second failure.');
+
+  // It never removes a running download.
+  const running = applyAiAddonProgress(state, { feature: 'diarization', phase: 'downloading' });
+  assert.equal(beginDownloadAttempt(running, 'diarization').entries.diarization.status, 'active');
+});
+
+test('a dismissed or pinned failure is never revived by re-hydration or a late progress tick', () => {
+  const failedItem = {
+    id: 'parakeet', source: 'parakeet', operationId: 'op-1', phase: 'error', status: 'error', message: 'Disk full.',
+  };
+  const snapshot = {
+    items: [
+      failedItem,
+      { id: 'summary', source: 'summary', phase: 'error', status: 'active', modelId: 'a' },
+      { id: 'diarization', source: 'diarization', phase: 'cancelled', status: 'active' },
+      { id: 'cuda-migration', source: 'migration', status: 'error', message: 'Stopped.' },
+    ],
+  };
+  assert.deepEqual(ids(hydrateActiveDownloadsSnapshot(createDownloadsIndicatorState(), snapshot)), []);
+
+  const pinned = applyParakeetSetupProgress(createDownloadsIndicatorState(), {
+    operationId: 'op-1', phase: 'error', message: 'Disk full.',
+  });
+  const afterLateTick = applyParakeetSetupProgress(pinned, {
+    operationId: 'op-1', phase: 'downloading', downloadedBytes: 1, totalBytes: 2,
+  });
+  assert.equal(afterLateTick.entries.parakeet.status, 'error');
+});
+
+test('a failure for one summary model stays pinned while another model runs, succeeds or fails', () => {
+  const resolveModelLabel = (modelId) => ({ a: 'Model A', b: 'Model B' })[modelId] || '';
+  const summary = (state, event) => applyAiAddonProgress(state, { feature: 'summary', ...event }, { resolveModelLabel });
+  const failedA = summary(createDownloadsIndicatorState(), { modelId: 'a', phase: 'error', status: 'error', message: 'A failed.' });
+
+  const runningB = summary(failedA, { modelId: 'b', phase: 'downloading', percent: 10 });
+  assert.deepEqual(ids(runningB), ['summary', 'summary:a']);
+  assert.equal(runningB.entries.summary.label, 'Summaries & Chat (Model B)');
+  assert.equal(runningB.entries['summary:a'].label, 'Summaries & Chat (Model A)');
+
+  // B finishing or being cancelled leaves A's failure alone.
+  assert.deepEqual(ids(summary(runningB, { modelId: 'b', phase: 'ready', status: 'ready' })), ['summary:a']);
+  assert.deepEqual(ids(summary(runningB, { modelId: 'b', phase: 'cancelled', status: 'notConfigured' })), ['summary:a']);
+  assert.deepEqual(ids(summary(failedA, { modelId: 'b', phase: 'cancelled' })), ['summary']);
+
+  // Both failures are separately dismissable.
+  const bothFailed = summary(runningB, { modelId: 'b', phase: 'error', status: 'error', message: 'B failed.' });
+  const view = buildDownloadsIndicatorView(bothFailed);
+  assert.equal(view.errorCount, 2);
+  assert.equal(view.pillLabel, '2 downloads failed');
+  assert.deepEqual(ids(clearDownloadEntry(bothFailed, 'summary:a')), ['summary']);
+  assert.deepEqual(ids(clearDownloadEntry(bothFailed, 'summary')), ['summary:a']);
+
+  // Retrying or removing A clears only A's failure.
+  const retriedA = summary(bothFailed, { modelId: 'a', phase: 'downloading' });
+  assert.deepEqual(ids(retriedA), ['summary', 'summary:b']);
+  assert.deepEqual(ids(clearResolvedFailures(bothFailed, 'summary', { modelId: 'a' })), ['summary']);
+
+  // Speaker Identification is one target whatever model ID its events carry.
+  let speaker = applyAiAddonProgress(createDownloadsIndicatorState(), { feature: 'diarization', modelId: 'legacy', phase: 'error' });
+  speaker = applyAiAddonProgress(speaker, { feature: 'diarization', modelId: 'speakrs', phase: 'downloading' });
+  assert.deepEqual(ids(speaker), ['diarization']);
+});
+
+test('removal clears a stale failure but never a running download', () => {
+  let state = markDownloadFailed(createDownloadsIndicatorState(), 'parakeet', { message: 'Disk full.' });
+  state = applyAiAddonProgress(state, { feature: 'diarization', phase: 'downloading' });
+  assert.deepEqual(ids(clearResolvedFailures(state, 'parakeet')), ['diarization']);
+  assert.equal(clearResolvedFailures(state, 'diarization'), state);
+
+  const failed = applyAiAddonProgress(createDownloadsIndicatorState(), { feature: 'diarization', phase: 'error' });
+  assert.deepEqual(ids(applyAiAddonProgress(failed, {
+    feature: 'diarization', phase: 'notConfigured', status: 'notConfigured',
+  })), []);
+});
+
+test('the pill separates running downloads from failures', () => {
+  const running = applyAiAddonProgress(createDownloadsIndicatorState(), { feature: 'summary', phase: 'validating' });
+  let view = buildDownloadsIndicatorView(running);
+  assert.equal(view.pillLabel, '1 download');
+  assert.equal(view.pillFailedLabel, '');
+
+  const mixed = markDownloadFailed(running, 'parakeet', { message: 'Disk full.' });
+  view = buildDownloadsIndicatorView(mixed);
+  assert.equal(view.pillLabel, '1 download');
+  assert.equal(view.pillFailedLabel, '1 failed');
+  assert.equal(view.popoverSummary, '1 active · 1 failed');
+  assert.match(view.pillAriaLabel, /1 download, in progress, 1 failed/);
+
+  view = buildDownloadsIndicatorView(clearDownloadEntry(mixed, 'summary'));
+  assert.equal(view.pillLabel, 'Download failed');
+  assert.equal(view.pillFailedLabel, '');
+  assert.equal(view.indeterminate, false);
+  assert.equal(view.overallPercent, null);
+  assert.doesNotMatch(view.pillAriaLabel, /progress|complete/);
+});
+
+test('a failed CUDA migration entry stays pinned until dismiss, retry or its failed step is resolved', () => {
+  const failedStep = (kind, extra = {}) => upsertCustomDownloadEntry(createDownloadsIndicatorState(), buildCudaMigrationDownloadsEntry({
+    status: 'failed',
+    stepIndex: 1,
+    totalSteps: 3,
+    step: { kind, label: 'Upgrade step', ...extra },
+    message: 'Stopped at step 2.',
+  }), { now: 1000 });
+
+  const parakeet = failedStep(CUDA_MIGRATION_STEP_KINDS.REPAIR_PARAKEET_CUDA);
+  assert.deepEqual(ids(hydrateActiveDownloadsSnapshot(parakeet, { items: [] }, { now: FAR_FUTURE })), ['cuda-migration']);
+  assert.deepEqual(ids(applyAiAddonProgress(parakeet, { feature: 'diarization', phase: 'ready' })), ['cuda-migration']);
+  assert.deepEqual(ids(removeCustomDownloadEntry(parakeet, 'cuda-migration')), []);
+
+  const retried = upsertCustomDownloadEntry(parakeet, { id: 'cuda-migration', source: 'migration', status: 'active' }, { now: 5000 });
+  assert.equal(retried.entries['cuda-migration'].status, 'active');
+  assert.equal(retried.entries['cuda-migration'].startedAt, 5000);
+  assert.equal(retried.entries['cuda-migration'].message, 'Working…');
+  assert.equal('resolvedBy' in retried.entries['cuda-migration'], false);
+
+  assert.deepEqual(ids(applyParakeetSetupProgress(parakeet, { phase: 'completed', status: 'ready' })), []);
+
+  const model = failedStep(CUDA_MIGRATION_STEP_KINDS.REPAIR_SUMMARY_MODEL, { modelId: 'a' });
+  assert.deepEqual(ids(applyAiAddonProgress(model, { feature: 'summary', modelId: 'b', phase: 'ready', status: 'ready' })), ['cuda-migration']);
+  assert.deepEqual(ids(applyAiAddonProgress(model, { feature: 'summary', modelId: 'a', phase: 'ready', status: 'ready' })), []);
+
+  const legacy = failedStep(CUDA_MIGRATION_STEP_KINDS.REMOVE_LEGACY_CUDA12);
+  assert.deepEqual(ids(clearResolvedFailures(legacy, 'legacy-cuda12')), []);
 });
 
 test('hydrateActiveDownloadsSnapshot restores in-flight Parakeet operationId and AI add-ons across reload and reconciles stale entries', () => {
@@ -527,6 +671,7 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
             if (selector === 'button:not([disabled])' && child.tagName === 'BUTTON' && !child.disabled) return child;
             if (selector.startsWith('.') && child.classList.contains(selector.slice(1))) return child;
             if (selector === '[data-download-action="settings"]' && child.dataset.downloadAction === 'settings') return child;
+            if (selector === '[data-download-action="dismiss"]' && child.dataset.downloadAction === 'dismiss') return child;
             if (selector === '.downloads-item-actions > button:last-child'
               && node.classList.contains('downloads-item-actions')
               && child === node.children[node.children.length - 1]) return child;
@@ -550,7 +695,7 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
   const labelEl = makeEl('span', 'downloads-indicator-label');
   const barEl = makeEl('span', 'downloads-indicator-bar');
   const barFillEl = makeEl('span', 'downloads-indicator-bar-fill');
-  const countEl = makeEl('span', 'downloads-indicator-count');
+  const failedEl = makeEl('span', 'downloads-indicator-failed');
   const popover = makeEl('div', 'downloads-indicator-popover');
   popover.hidden = true;
   const summaryEl = makeEl('span', 'downloads-popover-summary');
@@ -569,7 +714,7 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
     ['downloads-indicator-label', labelEl],
     ['downloads-indicator-bar', barEl],
     ['downloads-indicator-bar-fill', barFillEl],
-    ['downloads-indicator-count', countEl],
+    ['downloads-indicator-failed', failedEl],
     ['downloads-indicator-popover', popover],
     ['downloads-popover-summary', summaryEl],
     ['downloads-popover-close', closeBtn],
@@ -592,7 +737,6 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
     downloadsIndicatorBound: false,
     downloadsIndicatorState: downloadsHelpers.createDownloadsIndicatorState(),
     downloadsIndicatorPopoverOpen: false,
-    downloadsIndicatorErrorTimers: new Map(),
     downloadsIndicatorCustomCancelHandlers: new Map(),
     parakeetEngineSettingsBusy: false,
     parakeetEngineOperation: null,
@@ -609,10 +753,14 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
     getPreferredScrollBehavior: () => 'auto',
     addLog() {},
     registerCleanup() {},
-    setTimeout,
-    clearTimeout,
+    setTimeout() { assert.fail('the downloads indicator must not schedule timers'); },
+    setInterval() { assert.fail('the downloads indicator must not schedule timers'); },
     console,
     document: {
+      querySelector(selector) {
+        assert.equal(selector, '#downloads-popover-list [data-download-action="dismiss"]');
+        return listEl.querySelector('[data-download-action="dismiss"]');
+      },
       getElementById: (id) => byId.get(id) || null,
       createElement: (tag) => makeEl(tag),
       addEventListener(type, fn) {
@@ -656,12 +804,12 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
     extractBalanced('function ensureParakeetSetupProgressListener() {'),
     extractBalanced('function setupTranscriptionEngineSettings() {'),
     extractBalanced('function resolveDownloadsIndicatorModelLabel('),
-    extractBalanced('function clearDownloadsIndicatorErrorTimer('),
-    extractBalanced('function syncDownloadsIndicatorErrorTimers() {'),
     extractBalanced('function setDownloadsIndicatorState('),
     extractBalanced('function handleDownloadsIndicatorAiAddonProgress('),
     extractBalanced('function handleDownloadsIndicatorParakeetProgress('),
     extractBalanced('function clearDownloadsIndicatorEntry('),
+    extractBalanced('function beginDownloadsIndicatorAttempt('),
+    extractBalanced('function clearResolvedDownloadFailures('),
     extractBalanced('function ensureDownloadsIndicatorError('),
     extractBalanced('function upsertGlobalDownloadEntry('),
     extractBalanced('function removeGlobalDownloadEntry('),
@@ -669,6 +817,7 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
     extractBalanced('async function cancelDownloadFromIndicator('),
     extractBalanced('function openDownloadsPopover() {'),
     extractBalanced('function closeDownloadsPopover('),
+    extractBalanced('function dismissDownloadFailure('),
     extractBalanced('function createDownloadsItemNode('),
     extractBalanced('function updateDownloadsItemNode('),
     extractBalanced('function renderDownloadsIndicator() {'),
@@ -686,7 +835,7 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
   // Reload hydration populated the top-bar pill and popover row
   assert.equal(container.hidden, false);
   assert.equal(labelEl.textContent, '1 download');
-  assert.equal(countEl.textContent, '1');
+  assert.equal(failedEl.hidden, true);
   assert.equal(listEl.children.length, 1);
   const initialRow = listEl.children[0];
 
@@ -719,4 +868,60 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
   listEl.dispatch('click', { target: cancelBtn });
   await new Promise(setImmediate);
   assert.deepEqual(cancelCalls, [{ engine: 'parakeet', operationId: 'reloaded-op-99' }]);
+
+  // Failures beside a running download get their own tag instead of joining the download count.
+  context.handleDownloadsIndicatorAiAddonProgress({ feature: 'diarization', phase: 'error', message: 'Network timeout.' });
+  assert.equal(labelEl.textContent, '1 download');
+  assert.equal(failedEl.textContent, '1 failed');
+  assert.equal(failedEl.hidden, false);
+  assert.equal(trigger.classList.contains('has-errors-only'), false);
+
+  // Only failures left: no bar, no running label. Closing and reopening keeps them.
+  parakeetProgressCallback({ operationId: 'reloaded-op-99', phase: 'error', message: 'Disk full.' });
+  assert.equal(labelEl.textContent, '2 downloads failed');
+  assert.equal(failedEl.hidden, true);
+  assert.equal(barEl.hidden, true);
+  assert.equal(barFillEl.classList.contains('is-indeterminate'), false);
+  assert.equal(trigger.classList.contains('has-errors-only'), true);
+  context.closeDownloadsPopover();
+  context.openDownloadsPopover();
+  assert.equal(listEl.children.length, 2);
+
+  // Each failure dismisses on its own and focus moves to the next one, then the popover closes.
+  const dismissButton = (row) => row.querySelector('.downloads-item-actions > button:last-child');
+  const [firstRow, secondRow] = listEl.children;
+  listEl.dispatch('click', { target: dismissButton(firstRow) });
+  assert.deepEqual(listEl.children, [secondRow]);
+  assert.equal(dismissButton(secondRow).focusCount, 1);
+  listEl.dispatch('click', { target: dismissButton(secondRow) });
+  assert.equal(container.hidden, true);
+  assert.equal(popover.hidden, true);
+
+  // Starting a retry clears the pinned failure, and an immediate failure shows its own message.
+  context.ensureDownloadsIndicatorError('summary', 'First failure.', 'a');
+  context.beginDownloadsIndicatorAttempt('summary', 'a');
+  assert.equal(container.hidden, true);
+  context.ensureDownloadsIndicatorError('summary', 'Second failure.', 'a');
+  assert.equal(listEl.children[0].querySelector('.downloads-item-detail').textContent, 'Second failure.');
+  context.clearResolvedDownloadFailures('summary', 'a');
+  assert.equal(container.hidden, true);
+
+  // A failed custom entry drops its cancel handler with the running state.
+  context.upsertGlobalDownloadEntry({ id: 'cuda-migration', status: 'active' }, { onCancel() {} });
+  assert.equal(context.downloadsIndicatorCustomCancelHandlers.size, 1);
+  context.upsertGlobalDownloadEntry({ id: 'cuda-migration', status: 'error', message: 'Stopped.' });
+  assert.equal(context.downloadsIndicatorCustomCancelHandlers.size, 0);
+  assert.equal(labelEl.textContent, 'Download failed');
+});
+
+test('renderer clears or replaces stale failures at every setup and removal entry point', () => {
+  const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+  assert.match(appSource, /const runSetup = async \(shouldUnload\) => \{[\s\S]{0,120}beginDownloadsIndicatorAttempt\('summary', model\.modelId\)/);
+  assert.match(appSource, /async function withAiAddonSetupAction\([^)]*\) \{[\s\S]{0,120}beginDownloadsIndicatorAttempt\(feature\)/);
+  assert.match(appSource, /async function startOnboardingSummarySetup\(\) \{[\s\S]{0,320}beginDownloadsIndicatorAttempt\('summary', modelId\)/);
+  assert.match(appSource, /removeSummaryModel\(\{ modelId: model\.modelId, replacementModelId \}\);[\s\S]{0,120}clearResolvedDownloadFailures\('summary', model\.modelId\)/);
+  assert.match(appSource, /removeSummaryModel\(\{\}\);\s*clearResolvedDownloadFailures\('summary', removedModelId\)/);
+  assert.match(appSource, /removeTranscriptionEngine\([\s\S]{0,420}clearResolvedDownloadFailures\('parakeet'\)/);
+  assert.match(appSource, /await window\.electronAPI\.uninstallGPU\(\);[\s\S]{0,120}clearResolvedDownloadFailures\('legacy-cuda12'\)/);
+  assert.doesNotMatch(appSource, /FAILURE_AUTO_CLEAR_MS|pruneExpiredErrorEntries|downloadsIndicatorErrorTimers/);
 });

@@ -17,6 +17,12 @@
     REPAIR_SUMMARY_MODEL: 'repair-summary-model',
   });
 
+  // CUDA 13 gates that main enforces again before every Parakeet GPU setup.
+  const MIN_CUDA13_COMPUTE_CAPABILITY = 7.5;
+  const LINUX_CUDA13_MIN_DRIVER = '580.65.06';
+  const DOWNLOAD_SIZE_UNKNOWN_LABEL = 'Size not known yet';
+  const REMOVAL_SIZE_UNKNOWN_LABEL = 'Size not measured';
+
   const CANCEL_ERROR_CODES = new Set([
     'AI_ADDON_SETUP_CANCELLED',
     'PARAKEET_SETUP_CANCELLED',
@@ -26,13 +32,6 @@
     if (value == null || value === '') return null;
     const numeric = Number(value);
     if (!Number.isFinite(numeric) || numeric <= 0) return null;
-    return Math.floor(numeric);
-  }
-
-  function normalizeNonNegativeBytes(value) {
-    if (value == null || value === '') return null;
-    const numeric = Number(value);
-    if (!Number.isFinite(numeric) || numeric < 0) return null;
     return Math.floor(numeric);
   }
 
@@ -67,6 +66,18 @@
     );
   }
 
+  // Reasons the runtime-only Repair step would always refuse this model, whatever the hardware.
+  function getSummaryRepairRefusal(model) {
+    if (model.retired === true) {
+      const replacement = String(model.replacedByModelName || '').trim() || 'a newer model';
+      return `This model was replaced by ${replacement}. Remove it below and download ${replacement} instead.`;
+    }
+    if (model.modelWeightsValid === false) {
+      return 'Some of its model files are missing or damaged. Use Repair on this model below, which also downloads new model files.';
+    }
+    return null;
+  }
+
   function detectLegacySummaryModels(aiStatus, loadedModelState) {
     const results = [];
     const libraryModels = aiStatus && aiStatus.summaryLibrary && Array.isArray(aiStatus.summaryLibrary.models)
@@ -80,21 +91,20 @@
         if (model.runtimeOutdated !== true || model.legacyCudaMajor !== 12) continue;
 
         const repairFit = model.repairFit || null;
+        const refusal = getSummaryRepairRefusal(model);
         const blockedOnlyByLoadedModel = isSummaryRepairBlockedOnlyByLoadedModel(repairFit, loadedModelState);
-        const blocked = !blockedOnlyByLoadedModel && (
+        const blocked = Boolean(refusal) || (!blockedOnlyByLoadedModel && (
           model.repairAvailable === false
           || Boolean(repairFit && repairFit.blocked === true)
-        );
+        ));
         const blockedReason = blocked
-          ? String(model.repairBlockedReason || (repairFit && repairFit.reason) || 'This device does not meet CUDA 13 requirements.').trim()
+          ? String(refusal || model.repairBlockedReason || (repairFit && repairFit.reason) || 'This device does not meet CUDA 13 requirements.').trim()
           : null;
 
         results.push({
           modelId: String(model.modelId || '').trim(),
           modelName: String(model.modelName || model.modelId || 'Summaries & Chat model').trim(),
-          runtimeDownloadBytes: normalizeNonNegativeBytes(model.runtimeDownloadBytes),
-          remainingModelDownloadBytes: normalizeNonNegativeBytes(model.remainingModelDownloadBytes) || 0,
-          modelWeightsValid: model.modelWeightsValid !== false,
+          runtimeDownloadBytes: normalizePositiveBytes(model.runtimeDownloadBytes),
           blocked,
           blockedReason,
         });
@@ -121,28 +131,62 @@
     }
 
     const repairFit = summary.repairFit || null;
+    const refusal = getSummaryRepairRefusal(summary);
     const blockedOnlyByLoadedModel = isSummaryRepairBlockedOnlyByLoadedModel(repairFit, loadedModelState);
-    const blocked = !blockedOnlyByLoadedModel && (
+    const blocked = Boolean(refusal) || (!blockedOnlyByLoadedModel && (
       summary.repairAvailable === false
       || Boolean(repairFit && repairFit.blocked === true)
-    );
+    ));
     const blockedReason = blocked
-      ? String(summary.repairBlockedReason || (repairFit && repairFit.reason) || 'This device does not meet CUDA 13 requirements.').trim()
+      ? String(refusal || summary.repairBlockedReason || (repairFit && repairFit.reason) || 'This device does not meet CUDA 13 requirements.').trim()
       : null;
     const modelId = String(summary.modelId || '').trim() || 'default';
     results.push({
       modelId,
       modelName: String(summary.modelName || modelId || 'Summaries & Chat model').trim(),
-      runtimeDownloadBytes: normalizeNonNegativeBytes(summary.runtimeDownloadBytes),
-      remainingModelDownloadBytes: normalizeNonNegativeBytes(summary.remainingModelDownloadBytes) || 0,
-      modelWeightsValid: summary.modelWeightsValid !== false,
+      runtimeDownloadBytes: normalizePositiveBytes(summary.runtimeDownloadBytes),
       blocked,
       blockedReason,
     });
     return results;
   }
 
-  function detectLegacyParakeetCuda(platform, parakeetCudaStatus, parakeetEngineStatus) {
+  function isDriverOlderThan(version, minimum) {
+    const text = String(version == null ? '' : version).trim();
+    if (!/^\d+(?:\.\d+)*$/.test(text)) return false;
+    const found = text.split('.').map(Number);
+    const required = minimum.split('.').map(Number);
+    for (let i = 0; i < Math.max(found.length, required.length); i += 1) {
+      const diff = (found[i] || 0) - (required[i] || 0);
+      if (diff !== 0) return diff < 0;
+    }
+    return false;
+  }
+
+  // Parakeet's passive status has no GPU verdict, so read the GPU check directly. Unknown never blocks:
+  // main runs the authoritative check before the step downloads anything.
+  function describeCuda13GpuBlocker(platform, gpuInfo, systemCuda) {
+    if (!gpuInfo) return null;
+    if (gpuInfo.hasGPU === false) {
+      return 'No NVIDIA GPU or driver was detected.';
+    }
+    const driver = (systemCuda && systemCuda.driver) || {};
+    const capability = Number(gpuInfo.computeCapability || driver.computeCapability || NaN);
+    if (Number.isFinite(capability) && capability < MIN_CUDA13_COMPUTE_CAPABILITY) {
+      return 'This NVIDIA GPU does not support CUDA 13. A Turing or newer GPU is required.';
+    }
+    if (platform === 'linux' && isDriverOlderThan(gpuInfo.driverVersion, LINUX_CUDA13_MIN_DRIVER)) {
+      return `NVIDIA driver ${String(gpuInfo.driverVersion).trim()} is too old. Install driver ${LINUX_CUDA13_MIN_DRIVER} or newer, then restart AvaNevis.`;
+    }
+    const backend = systemCuda && systemCuda.backends && systemCuda.backends.parakeetGpu;
+    if (platform === 'win32' && backend && backend.status === 'driver_too_old') {
+      return String(backend.guidance || backend.reason || '').trim()
+        || 'The NVIDIA driver is too old for CUDA 13. Update it, then restart AvaNevis.';
+    }
+    return null;
+  }
+
+  function detectLegacyParakeetCuda(platform, parakeetCudaStatus, parakeetEngineStatus, gpuBlocker) {
     const candidate = (parakeetCudaStatus && typeof parakeetCudaStatus === 'object')
       ? parakeetCudaStatus
       : ((parakeetEngineStatus && typeof parakeetEngineStatus === 'object' && parakeetEngineStatus.device === 'cuda')
@@ -162,19 +206,24 @@
       : defaultAdapterId;
 
     const blocked = Boolean(
-      candidate.repairAvailable === false
+      gpuBlocker
+      || candidate.repairAvailable === false
       || candidate.gpuAvailable === false
       || candidate.code === 'PARAKEET_GPU_UNAVAILABLE',
     );
     const blockedReason = blocked
-      ? String(candidate.repairBlockedReason || candidate.message || 'An NVIDIA GPU and CUDA 13-capable driver are required for Parakeet GPU.').trim()
+      ? String(candidate.repairBlockedReason || gpuBlocker || candidate.message || 'An NVIDIA GPU and CUDA 13-capable driver are required for Parakeet GPU.').trim()
+      : null;
+
+    // A repair-required status carries the download size only in its adapter list.
+    const adapter = Array.isArray(candidate.availableAdapters)
+      ? candidate.availableAdapters.find((item) => item && item.adapterId === adapterId)
       : null;
 
     return {
       adapterId,
       device: 'cuda',
-      downloadBytes: normalizePositiveBytes(candidate.downloadBytes ?? candidate.runtimeDownloadBytes),
-      storageBytes: normalizePositiveBytes(candidate.storageBytes),
+      downloadBytes: normalizePositiveBytes(candidate.downloadBytes ?? (adapter && adapter.downloadBytes)),
       blocked,
       blockedReason,
     };
@@ -221,7 +270,6 @@
       blockedItems: [],
       canRunMigration: false,
       showGpuSettingsLink: false,
-      title: 'Upgrade from CUDA 12 to CUDA 13',
       badgeText: '',
       summaryText: '',
       guidanceBody: '',
@@ -254,6 +302,7 @@
       platform,
       input.parakeetCudaStatus,
       input.parakeetEngineStatus,
+      isStoreBuild ? null : describeCuda13GpuBlocker(platform, gpuInfo, effectiveSystemCuda),
     );
 
     const legacySummaryModels = detectLegacySummaryModels(input.aiStatus, input.loadedModelState);
@@ -265,6 +314,11 @@
     const storeSystemCuda12Only = isStoreBuild && hasStoreSystemCuda12Only(platform, effectiveSystemCuda);
 
     if (!hasLegacyItems && !storeSystemCuda12Only) {
+      return hiddenBase;
+    }
+
+    // Until every installed item has been read, a plan could be missing steps that depend on each other.
+    if (!isStoreBuild && input.installedStatusReady === false) {
       return hiddenBase;
     }
 
@@ -316,7 +370,7 @@
 
     const detectedParts = [];
     if (legacyManagedLinuxRuntime) {
-      detectedParts.push('legacy Linux CUDA 12 runtime');
+      detectedParts.push('the shared CUDA 12 runtime');
     }
     if (parakeetCudaLegacy) {
       detectedParts.push('Parakeet v3 (GPU)');
@@ -328,8 +382,8 @@
     }
 
     const summaryText = canRunMigration
-      ? `Detected CUDA 12 items: ${detectedParts.join(', ')}. Review what will be removed and downloaded before upgrading to CUDA 13.`
-      : `Detected CUDA 12 items (${detectedParts.join(', ')}), but this device currently cannot upgrade them to CUDA 13. No CPU fallback is used for GPU add-ons.`;
+      ? `AvaNevis now uses CUDA 13 for GPU features. Still on CUDA 12: ${detectedParts.join(', ')}.`
+      : `Still on CUDA 12: ${detectedParts.join(', ')}. This device cannot upgrade them to CUDA 13 yet, and GPU add-ons do not fall back to the CPU.`;
 
     return {
       ...hiddenBase,
@@ -341,12 +395,27 @@
       legacySummaryModels,
       storeSystemCuda12Only: false,
       blockedItems,
+      keepsLinuxRuntimeForBlockedModels: Boolean(legacyManagedLinuxRuntime && hasBlockedLinuxSummary),
       canRunMigration,
       showGpuSettingsLink: false,
       badgeText: canRunMigration ? 'CUDA 12 detected' : 'Upgrade blocked',
       summaryText,
       guidanceBody: '',
     };
+  }
+
+  // Sum of known sizes plus a label that never presents an unknown size as zero.
+  function summarizeSizes(items, fmtBytes, unknownLabel) {
+    const known = items.filter((item) => item.bytes != null);
+    const bytes = known.reduce((sum, item) => sum + item.bytes, 0);
+    const hasUnknown = known.length < items.length;
+    let label = '';
+    if (known.length > 0) {
+      label = hasUnknown ? `at least ${fmtBytes(bytes)}` : fmtBytes(bytes);
+    } else if (hasUnknown) {
+      label = unknownLabel;
+    }
+    return { bytes, hasUnknown, label };
   }
 
   function buildCudaMigrationPlan(detectionInput, options = {}) {
@@ -363,9 +432,11 @@
       downloads: [],
       totalRemovalBytes: 0,
       hasUnknownRemovalSize: false,
+      totalRemovalLabel: '',
       totalDownloadBytes: 0,
       hasUnknownDownloadSize: false,
-      totalDownloadLabel: '0 B',
+      totalDownloadLabel: '',
+      notes: [],
       blockedItems: Array.isArray(detection.blockedItems) ? detection.blockedItems.slice() : [],
       steps: [],
     };
@@ -403,7 +474,7 @@
     steps.push({
       id: 'unload-model',
       kind: CUDA_MIGRATION_STEP_KINDS.UNLOAD_MODEL,
-      label: 'Release loaded model',
+      label: 'Unload local model',
       detail: 'Unloads any resident local model before updating CUDA runtimes.',
     });
 
@@ -413,14 +484,14 @@
       removals.push({
         id: 'linux-managed-cuda12',
         kind: 'linux-managed-cuda12',
-        label: 'Legacy AvaNevis CUDA 12 runtime (Linux)',
+        label: 'Shared CUDA 12 runtime installed by an older AvaNevis version',
         bytes,
-        sizeLabel: bytes != null ? fmtBytes(bytes) : 'Size measured during cleanup',
+        sizeLabel: bytes != null ? fmtBytes(bytes) : REMOVAL_SIZE_UNKNOWN_LABEL,
       });
       steps.push({
         id: 'remove-legacy-cuda12',
         kind: CUDA_MIGRATION_STEP_KINDS.REMOVE_LEGACY_CUDA12,
-        label: 'Remove legacy CUDA 12 runtime',
+        label: 'Remove shared CUDA 12 runtime',
         detail: 'Removes the retired AvaNevis CUDA 12 runtime directory.',
       });
     }
@@ -430,16 +501,17 @@
       removals.push({
         id: 'parakeet-cuda12-runtime',
         kind: 'parakeet-cuda12',
-        label: 'Older Parakeet v3 CUDA 12 runtime',
-        bytes: parakeetItem.storageBytes,
-        sizeLabel: parakeetItem.storageBytes != null ? fmtBytes(parakeetItem.storageBytes) : 'Replaced after CUDA 13 check',
+        label: 'Parakeet v3 (GPU) CUDA 12 runtime',
+        bytes: null,
+        sizeLabel: REMOVAL_SIZE_UNKNOWN_LABEL,
       });
+      // Parakeet Repair fetches the model again together with the runtime.
       downloads.push({
         id: 'parakeet-cuda-runtime',
         kind: 'parakeet-cuda',
-        label: 'Parakeet v3 CUDA 13 runtime',
+        label: 'Parakeet v3 (GPU) model and CUDA 13 runtime',
         bytes: parakeetItem.downloadBytes,
-        sizeLabel: parakeetItem.downloadBytes != null ? fmtBytes(parakeetItem.downloadBytes) : 'Size checked during download',
+        sizeLabel: parakeetItem.downloadBytes != null ? fmtBytes(parakeetItem.downloadBytes) : DOWNLOAD_SIZE_UNKNOWN_LABEL,
       });
       steps.push({
         id: 'repair-parakeet-cuda',
@@ -458,33 +530,26 @@
       removals.push({
         id: 'summary-cuda12-runtime',
         kind: 'summary-cuda12',
-        label: 'Older Summaries & Chat CUDA 12 runtime (model weights kept)',
+        label: 'Summaries & Chat CUDA 12 runtime',
         bytes: null,
-        sizeLabel: 'Replaced after CUDA 13 check',
+        sizeLabel: REMOVAL_SIZE_UNKNOWN_LABEL,
       });
 
       const knownRuntimeSizes = repairableSummaries
         .map((m) => m.runtimeDownloadBytes)
         .filter((value) => value != null);
-      let sharedRuntimeBytes = null;
-      if (knownRuntimeSizes.length > 0) {
-        sharedRuntimeBytes = Math.max(...knownRuntimeSizes);
-      }
-
-      if (sharedRuntimeBytes !== 0) {
-        const modelNames = repairableSummaries.map((m) => m.modelName);
-        const sharedLabel = modelNames.length > 1
-          ? `Summaries & Chat CUDA 13 runtime (shared by ${modelNames.length} models)`
-          : `Summaries & Chat CUDA 13 runtime (${modelNames[0]})`;
-        downloads.push({
-          id: 'summary-cuda13-runtime',
-          kind: 'summary-runtime',
-          label: sharedLabel,
-          bytes: sharedRuntimeBytes,
-          sizeLabel: sharedRuntimeBytes != null ? fmtBytes(sharedRuntimeBytes) : 'Size checked during download',
-          sharedByModels: modelNames,
-        });
-      }
+      const sharedRuntimeBytes = knownRuntimeSizes.length > 0 ? Math.max(...knownRuntimeSizes) : null;
+      const modelNames = repairableSummaries.map((m) => m.modelName);
+      downloads.push({
+        id: 'summary-cuda13-runtime',
+        kind: 'summary-runtime',
+        label: modelNames.length > 1
+          ? `Summaries & Chat CUDA 13 runtime, shared by ${modelNames.join(', ')}`
+          : `Summaries & Chat CUDA 13 runtime for ${modelNames[0]}`,
+        bytes: sharedRuntimeBytes,
+        sizeLabel: sharedRuntimeBytes != null ? fmtBytes(sharedRuntimeBytes) : DOWNLOAD_SIZE_UNKNOWN_LABEL,
+        sharedByModels: modelNames,
+      });
 
       for (const model of repairableSummaries) {
         steps.push({
@@ -499,35 +564,20 @@
       }
     }
 
-    let totalRemovalBytes = 0;
-    let hasUnknownRemovalSize = false;
-    for (const item of removals) {
-      if (item.bytes != null) {
-        totalRemovalBytes += item.bytes;
-      } else {
-        hasUnknownRemovalSize = true;
-      }
-    }
+    const removalSize = summarizeSizes(removals, fmtBytes, 'not measured');
+    const downloadSize = summarizeSizes(downloads, fmtBytes, 'not known yet');
 
-    let totalDownloadBytes = 0;
-    let hasUnknownDownloadSize = false;
-    for (const item of downloads) {
-      if (item.bytes != null) {
-        totalDownloadBytes += item.bytes;
-      } else {
-        hasUnknownDownloadSize = true;
-      }
+    const notes = [
+      'Any local model in memory is unloaded first. Then each step runs one at a time.',
+      'Your recordings, transcripts and Summaries & Chat model files are kept.',
+    ];
+    if (parakeetItem || repairableSummaries.length > 0) {
+      notes.push(willRemoveLinuxRuntime && repairableSummaries.length > 0
+        ? 'The shared CUDA 12 runtime is removed before the downloads start. If the upgrade stops early, Summaries & Chat models that are not upgraded yet will not run until you retry or repair them.'
+        : 'Each add-on’s CUDA 12 runtime is removed only after its CUDA 13 replacement passes a check on this device.');
     }
-
-    let totalDownloadLabel = '0 B';
-    if (downloads.length === 0) {
-      totalDownloadLabel = 'No download needed';
-    } else if (totalDownloadBytes > 0 && hasUnknownDownloadSize) {
-      totalDownloadLabel = `At least ${fmtBytes(totalDownloadBytes)}`;
-    } else if (totalDownloadBytes > 0) {
-      totalDownloadLabel = fmtBytes(totalDownloadBytes);
-    } else if (hasUnknownDownloadSize) {
-      totalDownloadLabel = 'Size checked during download';
+    if (detection.platform === 'linux' && repairableSummaries.length > 0 && !detection.legacyManagedLinuxRuntime) {
+      notes.push('The shared CUDA 12 runtime is already gone, so Summaries & Chat models that are not upgraded yet do not run.');
     }
 
     return {
@@ -536,13 +586,239 @@
       canRunMigration: true,
       removals,
       downloads,
-      totalRemovalBytes,
-      hasUnknownRemovalSize,
-      totalDownloadBytes,
-      hasUnknownDownloadSize,
-      totalDownloadLabel,
+      totalRemovalBytes: removalSize.bytes,
+      hasUnknownRemovalSize: removalSize.hasUnknown,
+      totalRemovalLabel: removalSize.label,
+      totalDownloadBytes: downloadSize.bytes,
+      hasUnknownDownloadSize: downloadSize.hasUnknown,
+      totalDownloadLabel: downloadSize.label,
+      notes,
       blockedItems: Array.isArray(detection.blockedItems) ? detection.blockedItems.slice() : [],
       steps,
+    };
+  }
+
+  // Identity of everything the preview shows plus the steps behind it. A click may only run the plan
+  // whose signature matches the preview on screen.
+  function getCudaMigrationPlanSignature(plan) {
+    if (!plan || !plan.canRunMigration) return '';
+    return JSON.stringify([
+      plan.steps.map((step) => [step.id, step.kind, step.adapterId || '', step.modelId || '']),
+      plan.removals.map((item) => [item.id, item.label, item.sizeLabel]),
+      plan.downloads.map((item) => [item.id, item.label, item.sizeLabel, item.bytes]),
+      plan.notes,
+    ]);
+  }
+
+  const BUSY_RECORDING_STATES = new Set(['countdown', 'starting', 'recording', 'stopping', 'cancelling']);
+
+  // Work in this app that the upgrade would interrupt or that still uses the runtimes it replaces.
+  function getCudaMigrationActivityBlocker({
+    recordingState = 'idle',
+    transcriptionBusy = false,
+    summaryGenerating = false,
+    chatAnswering = false,
+    modelStatus = '',
+    setupActive = false,
+  } = {}) {
+    if (BUSY_RECORDING_STATES.has(recordingState)) {
+      return { code: 'recording', message: 'You can upgrade when the current recording ends.' };
+    }
+    if (transcriptionBusy) {
+      return { code: 'transcription', message: 'You can upgrade when transcription finishes.' };
+    }
+    if (summaryGenerating) {
+      return { code: 'summary', message: 'You can upgrade when the current summary finishes.' };
+    }
+    if (chatAnswering) {
+      return { code: 'chat', message: 'You can upgrade when Chat finishes answering.' };
+    }
+    if (setupActive) {
+      return { code: 'setup', message: 'You can upgrade when the other add-on setup finishes.' };
+    }
+    if (modelStatus === 'loading' || modelStatus === 'unloading') {
+      return { code: 'model', message: `You can upgrade when the local model finishes ${modelStatus}.` };
+    }
+    return null;
+  }
+
+  function describeFinishedSteps(outcome) {
+    const total = Array.isArray(outcome.steps) ? outcome.steps.length : 0;
+    const done = Array.isArray(outcome.completedSteps) ? outcome.completedSteps.length : 0;
+    return `${done} of ${total} steps finished.`;
+  }
+
+  function buildCudaMigrationPreview(plan, isRetry) {
+    // When no removal has a size, one line says so instead of repeating it on every row.
+    const anyRemovalMeasured = plan.removals.some((item) => item.bytes != null);
+    return {
+      intro: isRetry ? 'This is what is left. Retrying does only these steps.' : '',
+      removals: plan.removals.map((item) => ({
+        id: item.id,
+        label: item.label,
+        sizeLabel: anyRemovalMeasured ? item.sizeLabel : '',
+      })),
+      removalTotal: plan.removals.length > 0 ? `Space freed: ${plan.totalRemovalLabel}` : '',
+      downloads: plan.downloads,
+      downloadTotal: plan.downloads.length > 0 ? `Total download: ${plan.totalDownloadLabel}` : '',
+      notes: plan.notes,
+      signature: getCudaMigrationPlanSignature(plan),
+    };
+  }
+
+  /**
+   * Everything the card shows, as data. Exactly one state applies at a time, and a preview is present
+   * only where a click could start (or is waiting to start) the same plan.
+   */
+  function buildCudaMigrationCardView({
+    detection,
+    plan,
+    busy = false,
+    running = false,
+    cancelRequested = false,
+    progress = null,
+    pendingSteps = [],
+    outcome = null,
+    activityBlocker = null,
+    notice = '',
+  } = {}) {
+    const view = {
+      state: 'hidden',
+      visible: false,
+      tone: '',
+      badgeText: '',
+      badgeClass: 'setting-badge',
+      summary: '',
+      blockers: [],
+      blockerNote: '',
+      preview: null,
+      waitMessage: '',
+      progress: null,
+      feedback: null,
+      start: null,
+      cancel: null,
+      showGpuLink: false,
+      showDismiss: false,
+      announcement: '',
+    };
+    if (!detection || (detection.platform !== 'win32' && detection.platform !== 'linux')) {
+      return view;
+    }
+
+    if (busy || running) {
+      const snapshot = progress || { percent: 0, message: 'Starting upgrade to CUDA 13…', steps: pendingSteps };
+      const percent = Number.isFinite(snapshot.percent) ? Math.max(0, Math.min(100, Math.round(snapshot.percent))) : 0;
+      let text = snapshot.message || 'Upgrading to CUDA 13…';
+      if (!running) text = 'Checking what is installed now…';
+      else if (cancelRequested) text = 'Cancelling after the current step finishes…';
+      return {
+        ...view,
+        state: running ? 'running' : 'settling',
+        visible: true,
+        badgeText: running && cancelRequested ? 'Cancelling…' : (running ? 'Upgrading…' : 'Checking…'),
+        badgeClass: 'setting-badge installing',
+        summary: 'Each step runs one at a time. Keep AvaNevis open until the upgrade finishes.',
+        progress: { percent, text, steps: snapshot.steps || [] },
+        cancel: running
+          ? { label: cancelRequested ? 'Cancelling…' : 'Cancel after current step', requested: cancelRequested }
+          : null,
+        announcement: text,
+      };
+    }
+
+    if (detection.visible && detection.mode === 'store-guidance') {
+      return {
+        ...view,
+        state: 'store',
+        visible: true,
+        tone: 'is-store-guidance',
+        badgeText: detection.badgeText || 'Store guidance',
+        summary: detection.guidanceBody || detection.summaryText,
+        showGpuLink: Boolean(detection.showGpuSettingsLink),
+      };
+    }
+
+    const outcomeStatus = outcome ? outcome.status : '';
+    if (!detection.visible) {
+      if (outcomeStatus === 'completed') {
+        const text = 'Upgrade to CUDA 13 complete. Your GPU add-ons are ready.';
+        return {
+          ...view,
+          state: 'complete',
+          visible: true,
+          tone: 'is-complete',
+          badgeText: 'Upgraded',
+          badgeClass: 'setting-badge enabled',
+          summary: 'Nothing on this computer uses the CUDA 12 runtimes from AvaNevis anymore.',
+          progress: { percent: 100, text: describeFinishedSteps(outcome), steps: outcome.steps || [] },
+          feedback: { tone: 'is-success', text },
+          showDismiss: true,
+          announcement: text,
+        };
+      }
+      if (outcomeStatus === 'failed' || outcomeStatus === 'cancelled') {
+        // The leftovers were repaired or removed outside this card, so there is nothing to retry.
+        const text = `The last upgrade ${outcomeStatus === 'failed' ? 'stopped early' : 'was cancelled'}, but no CUDA 12 items are left to upgrade.`;
+        return {
+          ...view,
+          state: 'nothing-left',
+          visible: true,
+          badgeText: 'Nothing left',
+          summary: text,
+          showDismiss: true,
+          announcement: text,
+        };
+      }
+      return view;
+    }
+
+    const canRun = Boolean(plan && plan.canRunMigration);
+    const isRetry = outcomeStatus === 'failed' || outcomeStatus === 'cancelled';
+    let feedback = null;
+    if (outcomeStatus === 'failed') {
+      const label = (outcome.failedStep && outcome.failedStep.label) || 'Upgrade step';
+      const detail = String(outcome.errorMessage || 'An unexpected error occurred.').trim().replace(/\.+$/, '');
+      feedback = {
+        tone: 'is-error',
+        text: `Upgrade stopped at "${label}": ${detail}. ${describeFinishedSteps(outcome)} ${canRun ? 'You can retry, or use' : 'You can still use'} the separate Repair and Uninstall buttons in Settings.`,
+      };
+    } else if (outcomeStatus === 'cancelled') {
+      feedback = {
+        tone: '',
+        text: `Upgrade cancelled. ${describeFinishedSteps(outcome)} ${canRun ? 'You can retry, or use' : 'You can still use'} the separate Repair and Uninstall buttons in Settings.`,
+      };
+    } else if (outcomeStatus === 'completed') {
+      feedback = canRun
+        ? { tone: 'is-error', text: 'The upgrade finished, but the items below still use CUDA 12. You can run it again, or use the separate Repair and Uninstall buttons in Settings.' }
+        : { tone: 'is-success', text: 'The upgrade finished. The items listed above still use CUDA 12.' };
+    }
+
+    let state = canRun ? 'ready' : 'blocked';
+    if (outcomeStatus === 'failed' || outcomeStatus === 'cancelled') state = outcomeStatus;
+    let badgeText = detection.badgeText || 'CUDA 12 detected';
+    if (state === 'failed') badgeText = 'Upgrade stopped';
+    else if (state === 'cancelled') badgeText = 'Cancelled';
+
+    const waiting = canRun && activityBlocker;
+    return {
+      ...view,
+      state,
+      visible: true,
+      tone: state === 'failed' ? 'is-error' : '',
+      badgeText,
+      badgeClass: state === 'failed' || !canRun ? 'setting-badge disabled' : 'setting-badge',
+      summary: detection.summaryText,
+      blockers: detection.blockedItems || [],
+      blockerNote: detection.keepsLinuxRuntimeForBlockedModels
+        ? 'The shared CUDA 12 runtime stays installed while these models need it.'
+        : '',
+      preview: canRun ? buildCudaMigrationPreview(plan, isRetry) : null,
+      waitMessage: waiting ? activityBlocker.message : (canRun ? notice : ''),
+      feedback,
+      start: canRun
+        ? { label: isRetry ? 'Retry upgrade to CUDA 13' : 'Upgrade to CUDA 13', disabled: Boolean(waiting) }
+        : null,
+      announcement: (canRun && !waiting && notice) || (feedback ? feedback.text : ''),
     };
   }
 
@@ -841,6 +1117,20 @@
     }
   }
 
+  // What must later succeed (or be removed) outside the migration for its pinned failure to be stale.
+  function getCudaMigrationFailureResolver(step) {
+    switch (step && step.kind) {
+      case CUDA_MIGRATION_STEP_KINDS.REPAIR_PARAKEET_CUDA:
+        return { source: 'parakeet' };
+      case CUDA_MIGRATION_STEP_KINDS.REPAIR_SUMMARY_MODEL:
+        return { source: 'summary', modelId: step.modelId || null };
+      case CUDA_MIGRATION_STEP_KINDS.REMOVE_LEGACY_CUDA12:
+        return { source: 'legacy-cuda12' };
+      default:
+        return null;
+    }
+  }
+
   function buildCudaMigrationDownloadsEntry(snapshot = {}) {
     const statusRaw = String(snapshot.status || 'running').toLowerCase();
     const cancelRequested = Boolean(snapshot.cancelRequested);
@@ -865,6 +1155,9 @@
       ? 'Cancelling after the current step finishes…'
       : (String(snapshot.message || '').trim()
         || (stepLabel ? `Step ${stepIndex + 1} of ${totalSteps}: ${stepLabel}` : 'Upgrading CUDA 12 to CUDA 13…'));
+    const resolvedBy = status === 'error'
+      ? getCudaMigrationFailureResolver(snapshot.failedStep || snapshot.step)
+      : null;
 
     return {
       id: CUDA_MIGRATION_DOWNLOAD_ID,
@@ -876,6 +1169,7 @@
       message,
       cancellable: status === 'active' && !cancelRequested,
       settingsTarget: 'ai-addons',
+      ...(resolvedBy ? { resolvedBy } : {}),
     };
   }
 
@@ -884,6 +1178,9 @@
     CUDA_MIGRATION_STEP_KINDS,
     detectCudaMigrationState,
     buildCudaMigrationPlan,
+    getCudaMigrationPlanSignature,
+    getCudaMigrationActivityBlocker,
+    buildCudaMigrationCardView,
     createCudaMigrationRunnerState,
     runCudaMigrationPlan,
     buildCudaMigrationDownloadsEntry,

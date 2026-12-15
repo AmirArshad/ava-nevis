@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const {
   AUDIO_ONLY_TRANSCRIPTION_ERROR,
   isAudioOnlyMeeting,
+  resolveAudioOnlyTranscriptionState,
   getHistoryRetryButtonView,
   getMeetingTranscriptionStatusMessage,
   getSummarySetupClarityText,
@@ -119,7 +120,30 @@ test('getSummarySetupClarityText explains cancel/retry safety without affecting 
   assert.doesNotMatch(copy, /no account/i);
 });
 
-test('audio-only recordings report clean non-error copy and enable Transcribe once Parakeet is ready', () => {
+test('audio-only state follows Parakeet readiness, setup activity and running jobs', () => {
+  const resolve = resolveAudioOnlyTranscriptionState;
+  const cases = [
+    [{}, 'checking'],
+    [{ parakeetStatus: { status: 'checking' } }, 'checking'],
+    [{ parakeetStatus: { status: 'unknown' } }, 'unknown'],
+    [{ parakeetStatus: { status: 'not-installed' } }, 'setup'],
+    [{ parakeetStatus: { status: 'downloading' } }, 'setup'],
+    [{ parakeetStatus: { status: 'ready' } }, 'ready'],
+    [{ parakeetStatus: { status: 'repair-required', installed: true } }, 'repair'],
+    [{ parakeetStatus: { status: 'device-unavailable', installed: true } }, 'device-unavailable'],
+    [{ parakeetStatus: { status: 'unsupported' } }, 'unsupported'],
+    [{ parakeetStatus: null, parakeetOperation: 'install' }, 'setting-up'],
+    [{ parakeetStatus: { status: 'ready' }, parakeetOperation: 'repair' }, 'setting-up'],
+    [{ parakeetStatus: { status: 'ready' }, parakeetOperation: 'remove' }, 'setup'],
+    [{ parakeetStatus: { status: 'ready' }, parakeetOperation: 'validate' }, 'ready'],
+    [{ parakeetStatus: { status: 'not-installed' }, inFlight: true }, 'transcribing'],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(resolve(input), expected, JSON.stringify(input));
+  }
+});
+
+test('audio-only recordings get one button whose label, title and message agree', () => {
   const audioOnlyMeeting = {
     id: 'meeting_audio_only',
     transcriptionStatus: 'failed',
@@ -132,48 +156,55 @@ test('audio-only recordings report clean non-error copy and enable Transcribe on
   assert.equal(isAudioOnlyMeeting(null), false);
   assert.equal(isMeetingTranscriptionRetryable(audioOnlyMeeting), true);
 
-  const notReadyMsg = getMeetingTranscriptionStatusMessage(audioOnlyMeeting, { parakeetReady: false });
-  assert.match(notReadyMsg, /Audio saved without transcription/i);
-  assert.match(notReadyMsg, /Settings > Transcription/i);
-  assert.doesNotMatch(notReadyMsg, /failed|AUDIO_ONLY_NOT_TRANSCRIBED/i);
+  const cases = [
+    ['ready', 'Transcribe', 'transcribe', /Click Transcribe /],
+    ['setup', 'Set up transcription', 'setup', /Click Set up transcription .*Settings > Transcription/],
+    ['setting-up', 'Set up transcription', 'setup', /is being set up/],
+    ['repair', 'Set up transcription', 'setup', /needs repair\. Click Set up transcription/],
+    ['device-unavailable', 'Set up transcription', 'setup', /device is unavailable\. Click Set up transcription/],
+    ['unknown', 'Set up transcription', 'setup', /could not be checked\. Click Set up transcription/],
+    ['checking', 'Transcribe', null, /Checking whether/],
+    ['unsupported', 'Transcribe', null, /not supported on this device/],
+    ['transcribing', 'Transcribing...', null, /in progress/],
+  ];
+  for (const [audioOnlyState, label, action, messagePattern] of cases) {
+    const view = getHistoryRetryButtonView(audioOnlyMeeting, { audioOnlyState });
+    assert.equal(view.visible, true, audioOnlyState);
+    assert.equal(view.isAudioOnly, true, audioOnlyState);
+    assert.equal(view.label, label, audioOnlyState);
+    assert.equal(view.action, action, audioOnlyState);
+    assert.equal(view.disabled, action === null, audioOnlyState);
+    assert.equal(view.busy, audioOnlyState === 'transcribing', audioOnlyState);
+    assert.ok(view.title, audioOnlyState);
 
-  const readyMsg = getMeetingTranscriptionStatusMessage(audioOnlyMeeting, { parakeetReady: true });
-  assert.match(readyMsg, /Audio saved without transcription/i);
-  assert.match(readyMsg, /Click Transcribe/i);
-  assert.doesNotMatch(readyMsg, /failed|AUDIO_ONLY_NOT_TRANSCRIBED/i);
+    const message = getMeetingTranscriptionStatusMessage(audioOnlyMeeting, { audioOnlyState });
+    assert.match(message, messagePattern, audioOnlyState);
+    assert.doesNotMatch(message, /failed|AUDIO_ONLY_NOT_TRANSCRIBED/i, audioOnlyState);
+    if (action !== 'transcribe') assert.doesNotMatch(message, /Click Transcribe/, audioOnlyState);
+    if (action !== 'setup') assert.doesNotMatch(message, /Click Set up/, audioOnlyState);
+  }
 
-  const disabledView = getHistoryRetryButtonView(audioOnlyMeeting, { retryAvailable: true, parakeetReady: false });
-  assert.deepEqual(disabledView, {
-    visible: true,
-    disabled: true,
-    label: 'Transcribe',
-    title: 'Set up Parakeet v3 in Settings > Transcription to transcribe this recording',
-    isAudioOnly: true,
-    showSetupAction: true,
-  });
+  // Main stages the job as pending; the button must not turn back into Retry meanwhile.
+  const staged = { id: 'meeting_audio_only', transcriptionStatus: 'pending' };
+  assert.equal(getHistoryRetryButtonView(staged, { audioOnlyState: 'transcribing' }).label, 'Transcribing...');
 
-  const enabledView = getHistoryRetryButtonView(audioOnlyMeeting, { retryAvailable: true, parakeetReady: true });
-  assert.deepEqual(enabledView, {
-    visible: true,
-    disabled: false,
-    label: 'Transcribe',
-    title: 'Transcribe this recording with Parakeet v3',
-    isAudioOnly: true,
-    showSetupAction: false,
-  });
+  assert.equal(getHistoryRetryButtonView(audioOnlyMeeting, { retryAvailable: false, audioOnlyState: 'ready' }).visible, false);
+});
 
+test('recordings that are not audio-only keep the ordinary Retry button', () => {
   const ordinaryFailedView = getHistoryRetryButtonView(
     { transcriptionStatus: 'failed', transcriptionError: 'boom' },
-    { retryAvailable: true, parakeetReady: false },
+    { retryAvailable: true },
   );
   assert.equal(ordinaryFailedView.visible, true);
   assert.equal(ordinaryFailedView.disabled, false);
   assert.equal(ordinaryFailedView.label, 'Retry transcription');
+  assert.equal(ordinaryFailedView.title, '');
   assert.equal(ordinaryFailedView.isAudioOnly, false);
 
   const hiddenView = getHistoryRetryButtonView(
     { transcriptionStatus: 'completed' },
-    { retryAvailable: true, parakeetReady: true },
+    { retryAvailable: true },
   );
   assert.equal(hiddenView.visible, false);
 });

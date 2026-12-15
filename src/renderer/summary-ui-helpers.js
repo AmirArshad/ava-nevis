@@ -16,6 +16,88 @@
     );
   }
 
+  // One History button covers every audio-only state. `action` is what a click
+  // does; null means the button is disabled.
+  const AUDIO_ONLY_COPY = Object.freeze({
+    transcribing: {
+      label: 'Transcribing...',
+      title: 'This recording is being transcribed',
+      message: 'Transcription is in progress. Follow it in Activity.',
+      action: null,
+    },
+    ready: {
+      label: 'Transcribe',
+      title: 'Transcribe this recording with Parakeet v3',
+      message: 'Audio saved without transcription. Click Transcribe to generate a transcript with Parakeet v3.',
+      action: 'transcribe',
+    },
+    checking: {
+      label: 'Transcribe',
+      title: 'Checking whether Parakeet v3 is ready',
+      message: 'Audio saved without transcription. Checking whether Parakeet v3 is ready…',
+      action: null,
+    },
+    unsupported: {
+      label: 'Transcribe',
+      title: 'Parakeet v3 is not supported on this device',
+      message: 'Audio saved without transcription. Parakeet v3 is not supported on this device.',
+      action: null,
+    },
+    setup: {
+      label: 'Set up transcription',
+      title: 'Set up Parakeet v3 in Settings > Transcription',
+      message: 'Audio saved without transcription. Click Set up transcription to set up Parakeet v3 in Settings > Transcription.',
+      action: 'setup',
+    },
+    'setting-up': {
+      label: 'Set up transcription',
+      title: 'View Parakeet v3 setup in Settings > Transcription',
+      message: 'Audio saved without transcription. Parakeet v3 is being set up. You can transcribe this recording once setup finishes.',
+      action: 'setup',
+    },
+    repair: {
+      label: 'Set up transcription',
+      title: 'Repair Parakeet v3 in Settings > Transcription',
+      message: 'Audio saved without transcription. Parakeet v3 needs repair. Click Set up transcription to repair it in Settings > Transcription.',
+      action: 'setup',
+    },
+    'device-unavailable': {
+      label: 'Set up transcription',
+      title: 'Review the Parakeet v3 device in Settings > Transcription',
+      message: 'Audio saved without transcription. The Parakeet v3 device is unavailable. Click Set up transcription to review it in Settings > Transcription.',
+      action: 'setup',
+    },
+    unknown: {
+      label: 'Set up transcription',
+      title: 'Check Parakeet v3 in Settings > Transcription',
+      message: 'Audio saved without transcription. Parakeet v3 could not be checked. Click Set up transcription to check it in Settings > Transcription.',
+      action: 'setup',
+    },
+  });
+
+  function getAudioOnlyCopy(state) {
+    return Object.prototype.hasOwnProperty.call(AUDIO_ONLY_COPY, state)
+      ? AUDIO_ONLY_COPY[state]
+      : AUDIO_ONLY_COPY.setup;
+  }
+
+  // Only status 'ready' counts as installed, as on Record. A missing status is
+  // still being checked, which is not the same as not installed.
+  function resolveAudioOnlyTranscriptionState({
+    parakeetStatus = null,
+    parakeetOperation = null,
+    inFlight = false,
+  } = {}) {
+    if (inFlight) return 'transcribing';
+    if (parakeetOperation === 'install' || parakeetOperation === 'repair') return 'setting-up';
+    if (parakeetOperation === 'remove') return 'setup';
+    const status = String((parakeetStatus && parakeetStatus.status) || 'checking').trim().toLowerCase();
+    if (status === 'repair-required' || status === 'corrupt') return 'repair';
+    return ['ready', 'checking', 'unsupported', 'device-unavailable', 'unknown'].includes(status)
+      ? status
+      : 'setup';
+  }
+
   function isMeetingTranscriptionRetryable(meeting) {
     const status = meeting && meeting.transcriptionStatus;
     return status === 'failed' || status === 'pending';
@@ -32,14 +114,12 @@
     WHISPER_RETIRED: 'Whisper has been replaced by Parakeet v3, so this recording can\'t be transcribed with Whisper again. Use Retry transcription to transcribe it with Parakeet v3. Existing transcripts stay readable.',
   });
 
-  function getMeetingTranscriptionStatusMessage(meeting, { parakeetReady = false } = {}) {
+  function getMeetingTranscriptionStatusMessage(meeting, { audioOnlyState = 'checking' } = {}) {
     if (!meeting) {
       return '';
     }
     if (isAudioOnlyMeeting(meeting)) {
-      return parakeetReady
-        ? 'Audio saved without transcription. Click Transcribe to generate a transcript with Parakeet v3.'
-        : 'Audio saved without transcription. Set up Parakeet v3 in Settings > Transcription to transcribe this recording.';
+      return getAudioOnlyCopy(audioOnlyState).message;
     }
     if (meeting.transcriptionStatus === 'failed') {
       const guidance = Object.prototype.hasOwnProperty.call(PARAKEET_FAILURE_GUIDANCE, meeting.transcriptionError)
@@ -58,45 +138,34 @@
     return '';
   }
 
-  function getHistoryRetryButtonView(meeting, { retryAvailable = true, parakeetReady = false } = {}) {
-    if (!isMeetingTranscriptionRetryable(meeting) || !retryAvailable) {
-      return {
-        visible: false,
-        disabled: false,
-        label: 'Retry transcription',
-        title: '',
-        isAudioOnly: false,
-        showSetupAction: false,
-      };
-    }
-    if (isAudioOnlyMeeting(meeting)) {
-      if (parakeetReady) {
-        return {
-          visible: true,
-          disabled: false,
-          label: 'Transcribe',
-          title: 'Transcribe this recording with Parakeet v3',
-          isAudioOnly: true,
-          showSetupAction: false,
-        };
-      }
-      return {
-        visible: true,
-        disabled: true,
-        label: 'Transcribe',
-        title: 'Set up Parakeet v3 in Settings > Transcription to transcribe this recording',
-        isAudioOnly: true,
-        showSetupAction: true,
-      };
-    }
-    return {
+  function getHistoryRetryButtonView(meeting, { retryAvailable = true, audioOnlyState = 'checking' } = {}) {
+    const ordinaryView = {
       visible: true,
       disabled: false,
+      busy: false,
       label: 'Retry transcription',
       title: '',
       isAudioOnly: false,
-      showSetupAction: false,
+      action: 'transcribe',
     };
+    if (!isMeetingTranscriptionRetryable(meeting) || !retryAvailable) {
+      return { ...ordinaryView, visible: false, action: null };
+    }
+    // Once main stages the job the recording reads as pending, so an audio-only
+    // job in flight keeps its own view until it settles.
+    if (isAudioOnlyMeeting(meeting) || audioOnlyState === 'transcribing') {
+      const { label, title, action } = getAudioOnlyCopy(audioOnlyState);
+      return {
+        visible: true,
+        disabled: !action,
+        busy: audioOnlyState === 'transcribing',
+        label,
+        title,
+        isAudioOnly: true,
+        action,
+      };
+    }
+    return ordinaryView;
   }
 
   function shouldAbortSummaryGenerationAfterPreflight({
@@ -131,6 +200,7 @@
   return {
     AUDIO_ONLY_TRANSCRIPTION_ERROR,
     isAudioOnlyMeeting,
+    resolveAudioOnlyTranscriptionState,
     getHistoryRetryButtonView,
     shouldPromptSpeakerNamesBeforeSummary,
     haveSummarySpeakerNamesChanged,
