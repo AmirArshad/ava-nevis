@@ -168,7 +168,14 @@ The first five items below and the cross-platform performance work are implement
 - **Global pinned download progress indicator.** Pin a compact Downloads indicator with an elegant progress bar across all tabs until active model/runtime downloads complete; clicking expands per-download progress, speed/ETA, **Cancel**, and **View in Settings**.
 - **Unified CUDA 12 → CUDA 13 migration card.** Combine the separate repair and legacy CUDA 12 uninstall steps in one guided **Upgrade from CUDA 12 to CUDA 13** card at the top of Settings → AI Add-ons (keeping standalone Uninstall/Repair controls as fallback).
 - **Performance.** Lower idle memory, faster cold start, faster long-recording transcription and near-instant History on large libraries. Measured on macOS arm64; Windows and Linux measurements are open.
-- **Storage & runtime upgrades (not started).** Changeable user-data storage location (`recordings/` + `chat/`) + matching ZIP64 Import/Restore, `backend/` bytecode decision, and bundled Python 3.14 / FFmpeg / `llama.cpp` / `onnx-asr` updates.
+- **Runtime upgrades (not started).** `backend/` bytecode decision, and bundled Python 3.14 / FFmpeg / `llama.cpp` / `onnx-asr` updates.
+
+### v0.5.2 — Storage location & backup restore
+
+Not started. The design is locked in [section 6.7 of the v0.5.0 plan](../superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md#67-workstream-g--storage-location-zip-portability--broader-settings-decisions-locked-2026-12-07).
+
+- **Changeable storage location.** Move recordings and Chat threads to a folder you choose.
+- **ZIP64 Import/Restore.** Bring a v0.5.0 or later export back into AvaNevis. It merges by default, with a separate confirmed option to replace all local data.
 
 ### Supporting work
 
