@@ -1094,6 +1094,8 @@ The first build was about seven times slower than a rebuild. Defender's first sc
 
 **Sharing violations: passed, with one gap.** A second process held real `FILE_SHARE_NONE` handles on a transcript, a captions file and a summary. Each sync finished without an error, cached no fingerprint, and the next sync after release indexed the new text. While its transcript was locked, a recording lost almost all of its passages (1 left of 156), so it could drop out of search until then. Rebuild succeeded when another process held the index up to about 250 ms past the swap. It failed at about 350 ms, beyond the 380 ms retry budget, with a raw `PermissionError`, and with `disk I/O error` when the index was locked exclusively. Failed rebuilds left no temporary files and the next rebuild worked. Those two errors are not mapped to the "History index is busy" message.
 
+**Follow-up (2026-12-15): both gaps are fixed.** Same machine, Python 3.14.11. Sync now also reads the NTFS change time. It found 200 of 200 in-place edits that kept the size and the modified time, and a sync with no changes over the same 3,335 files went from a p50 of about 8 ms to about 12 ms (n=60, sync function only, without starting Python). Rebuild now reports "History index is busy" when a real handle still holds the index after the last retry, whether the handle is exclusive or only blocks deletion. Denied permissions and disk errors keep their own message.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows (remaining non-RTX-desktop host / store / signing gates):**

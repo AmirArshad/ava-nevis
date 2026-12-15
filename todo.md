@@ -170,8 +170,7 @@ Complete these cross-platform verification checks alongside the remaining `v0.5.
   - Run a forced mic-writer stall smoke on packaged `AvaNevis.app` confirming live `RECORDING_THREAD_FAILED` stdout event delivery and recoverable output reporting.
 - [ ] **Windows 10/11 x64 hardware verification:**
   - *Done `2026-12-15` on Windows 11 ([results](docs/development/V0_5_QUALIFICATION.md#windows-history-index-checks-for-v051-2026-12-15)):* History search stayed responsive under live Defender scanning, NTFS timestamp precision is well inside the racy-mtime guard, and locked transcript, captions and summary files recovered on the next sync.
-  - Report a locked index as "History index is busy" when Rebuild runs out of retries. It currently shows a raw `PermissionError` or `disk I/O error`.
-  - Decide whether to detect in-place edits that keep both size and modified time. On Windows, sync misses them until a rebuild. AvaNevis never writes files this way.
+  - *Done `2026-12-15`:* Rebuild reports "History index is busy" when another program still holds the index after the last retry, and sync finds in-place edits that keep both size and modified time.
   - Complete Direct NSIS & Microsoft Store MSIX qualification for the `v0.5.1` packages (clean Windows Sandbox CPU-only, CUDA 13 + cuDNN 9 GPU host matrix, WACK and Partner Center submission).
 - [ ] **Linux x86_64 hardware verification (Omarchy / CachyOS):**
   - Run a multi-hour recording & transcription disk/`tmpfs` check verifying `<userData>/temp/parakeet/` keeps decoded PCM off `/tmp` `tmpfs` and `ENOSPC` / low-space fallback cleanly decodes per-window.

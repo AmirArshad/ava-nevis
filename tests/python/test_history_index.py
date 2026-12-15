@@ -5,8 +5,11 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
+import pytest
+
 from backend.meeting_manager import MeetingManager
 from backend.search.history_index import (
+    HistoryIndexBusyError,
     INDEX_SCHEMA_VERSION,
     build_fts5_query,
     get_history_index_status,
@@ -493,12 +496,8 @@ def test_rebuild_refuses_live_wal_reader(tmp_path):
     try:
         conn.execute('BEGIN')
         conn.execute('SELECT * FROM index_meta').fetchall()
-        try:
+        with pytest.raises(HistoryIndexBusyError):
             rebuild_history_index(rec_dir, index_path)
-        except sqlite3.OperationalError:
-            pass
-        else:
-            raise AssertionError('rebuild replaced a live WAL')
         assert index_path.exists()
     finally:
         conn.close()
@@ -726,7 +725,6 @@ def test_rendered_summary_metadata_after_overview_is_not_indexed(tmp_path):
 
 
 def test_invalid_tags_rejected_even_without_query_tokens(tmp_path):
-    import pytest
     for tags in ([''], ['lecture', '  '], 7, {'lecture': True}):
         with pytest.raises(ValueError):
             search_history_index(tmp_path, tmp_path / 'index', query='', tags=tags, sync=False)
@@ -1204,10 +1202,8 @@ def test_rebuild_history_index_fsyncs_temp_db_and_maps_filelock_timeout_to_busy_
 ):
     """L1: rebuild_history_index fsyncs temp DB before os.replace and maps FileLock Timeout."""
     import os
-    import pytest
     from filelock import FileLock
     from backend.search import history_index as history_index_module
-    from backend.search.history_index import HistoryIndexBusyError
 
     rec_dir = tmp_path / "recordings"
     index_path = tmp_path / "search" / "history-index.sqlite"
@@ -1383,3 +1379,163 @@ def test_l2_fingerprint_version_racy_per_meeting_dual_captions_and_zero_inode(
     sig_c = history_index_module._format_stat_sig(rec_dir / "b.md", fake_st_a, base_dir=rec_dir)
     assert sig_a != sig_b, "ctime_ns change must differentiate st_ino==0 signatures"
     assert sig_a != sig_c, "relative path must differentiate st_ino==0 signatures"
+
+
+@pytest.mark.parametrize("subdir", ["", "imported"])
+@pytest.mark.parametrize("kind", ["transcript", "captions", "summary"])
+def test_sync_finds_in_place_edit_that_keeps_size_and_modified_time(tmp_path, kind, subdir):
+    """On Windows st_ctime is the creation time, so only the NTFS change time shows this edit."""
+    import os
+    import time
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    files_dir = rec_dir / subdir
+    cues = [{"id": 1, "startMs": 1_000, "endMs": 6_000, "speaker": "Alice", "text": "Captions say walrus today."}]
+    entry = _seed_meeting(
+        files_dir,
+        meeting_id="m_kept",
+        title="Kept Timestamps",
+        date_iso="2026-12-15T09:00:00",
+        transcript_md="**[00:01 - 00:05]**\nTranscript says walrus today.\n",
+        cues=None if kind == "transcript" else cues,
+        summary_md="# Summary\n\nSummary says walrus today.\n" if kind == "summary" else None,
+    )
+    if subdir:
+        (files_dir / "meetings.json").replace(rec_dir / "meetings.json")
+    edited = Path({
+        "transcript": entry["transcriptPath"],
+        "captions": entry.get("captionsPath"),
+        "summary": entry.get("ai", {}).get("summary", {}).get("markdownPath"),
+    }[kind])
+
+    MeetingManager(str(rec_dir)).list_meetings()
+    old_ts = time.time() - 10.0
+    for item in rec_dir.rglob("*"):
+        os.utime(item, (old_ts, old_ts))
+    sync_history_index(rec_dir, index_path)
+    sync_history_index(rec_dir, index_path)
+    assert sync_history_index(rec_dir, index_path)["syncedMeetings"] == 0
+
+    before = edited.stat()
+    with open(edited, "r+b") as handle:
+        data = handle.read().replace(b"walrus", b"otters")
+        handle.seek(0)
+        handle.write(data)
+    os.utime(edited, ns=(before.st_atime_ns, before.st_mtime_ns))
+    after = edited.stat()
+    assert (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+
+    assert sync_history_index(rec_dir, index_path)["syncedMeetings"] == 1
+    assert search_history_index(rec_dir, index_path, query="otters")["matchedMeetingCount"] == 1
+    assert sync_history_index(rec_dir, index_path)["syncedMeetings"] == 0
+
+
+def test_sync_finds_meetings_json_edit_that_keeps_size_and_modified_time(tmp_path):
+    import os
+    import time
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    _seed_meeting(
+        rec_dir,
+        meeting_id="m_title",
+        title="Walrus Review",
+        date_iso="2026-12-15T09:00:00",
+        transcript_md="**[00:01 - 00:05]**\nTitle only.\n",
+    )
+    MeetingManager(str(rec_dir)).list_meetings()
+    old_ts = time.time() - 10.0
+    for item in rec_dir.iterdir():
+        os.utime(item, (old_ts, old_ts))
+    sync_history_index(rec_dir, index_path)
+    assert sync_history_index(rec_dir, index_path)["syncedMeetings"] == 0
+
+    meetings_file = rec_dir / "meetings.json"
+    before = meetings_file.stat()
+    data = meetings_file.read_bytes().replace(b"Walrus", b"Otters")
+    with open(meetings_file, "r+b") as handle:
+        handle.write(data)
+    os.utime(meetings_file, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert meetings_file.stat().st_size == before.st_size
+
+    assert sync_history_index(rec_dir, index_path)["syncedMeetings"] == 1
+
+
+def _hold_handle(path, share_mode):
+    """Open a real Windows handle with ``share_mode`` and return a function that closes it."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    ]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel32.CreateFileW(str(path), 0x80000000, share_mode, None, 3, 0x80, None)
+    assert handle not in (None, ctypes.c_void_p(-1).value), ctypes.get_last_error()
+    return lambda: kernel32.CloseHandle(handle)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows sharing modes")
+@pytest.mark.parametrize("share_mode", [0, 3], ids=["exclusive", "no-delete-sharing"])
+def test_rebuild_reports_busy_while_another_handle_holds_the_index(tmp_path, monkeypatch, share_mode):
+    from backend.search import history_index as history_index_module
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    rebuild_history_index(rec_dir, index_path)
+    monkeypatch.setattr(history_index_module, "_REBUILD_REPLACE_BACKOFF_S", (0.001, 0.001))
+
+    release = _hold_handle(index_path, share_mode)
+    try:
+        with pytest.raises(HistoryIndexBusyError, match="another program"):
+            rebuild_history_index(rec_dir, index_path)
+        result = subprocess.run(
+            [sys.executable, "-m", "backend.search.cli", "--recordings-dir", str(rec_dir),
+             "--index-path", str(index_path), "rebuild"],
+            text=True, capture_output=True, cwd=ROOT,
+            env={**__import__("os").environ, "PYTHONPATH": str(ROOT / "backend")},
+        )
+        assert result.returncode == 1
+        assert result.stderr.startswith("History index is busy:"), result.stderr
+    finally:
+        release()
+
+    assert not list(index_path.parent.glob("*.tmp"))
+    assert rebuild_history_index(rec_dir, index_path)["rebuilt"] is True
+
+
+def test_rebuild_does_not_call_denied_access_or_disk_errors_busy(tmp_path, monkeypatch):
+    import os
+    from backend.search import history_index as history_index_module
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    rebuild_history_index(rec_dir, index_path)
+    monkeypatch.setattr(history_index_module, "_REBUILD_REPLACE_BACKOFF_S", (0.001,))
+
+    def denied(_src, _dst):
+        raise PermissionError("access denied")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", denied)
+        with pytest.raises(PermissionError, match="access denied"):
+            rebuild_history_index(rec_dir, index_path)
+
+    real_connect = sqlite3.connect
+
+    def failing_connect(database, *args, **kwargs):
+        if str(database) == str(index_path):
+            error = sqlite3.OperationalError("disk I/O error")
+            error.sqlite_errorcode = sqlite3.SQLITE_IOERR
+            raise error
+        return real_connect(database, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, "connect", failing_connect)
+        with pytest.raises(sqlite3.OperationalError, match="disk I/O error") as exc_info:
+            rebuild_history_index(rec_dir, index_path)
+        assert not isinstance(exc_info.value, HistoryIndexBusyError)

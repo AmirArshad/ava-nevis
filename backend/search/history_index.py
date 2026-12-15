@@ -20,7 +20,9 @@ import time
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import AbstractSet, Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import AbstractSet, Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
+
+from .win_files import directory_change_times, is_held_open
 
 INDEX_SCHEMA_VERSION = "3"
 INDEX_FINGERPRINT_VERSION = "fp-v3"
@@ -742,9 +744,32 @@ def _fsync_directory_best_effort(dir_path: Path) -> None:
             pass
 
 
+class _FileStat(NamedTuple):
+    """The ``os.stat_result`` fields used in index signatures."""
+
+    st_mode: int
+    st_mtime_ns: int
+    st_ctime_ns: int
+    st_size: int
+    st_ino: int
+
+
+def _with_change_time(
+    st: os.stat_result, change_time: Optional[int]
+) -> os.stat_result | _FileStat:
+    """Put the NTFS change time where POSIX keeps it.
+
+    On Windows ``st_ctime`` is the creation time, so an in-place edit that
+    restores the modified time and keeps the size leaves ``st`` unchanged.
+    """
+    if not change_time:
+        return st
+    return _FileStat(st.st_mode, st.st_mtime_ns, change_time, st.st_size, st.st_ino)
+
+
 def _format_stat_sig(
     file_path: Optional[Path],
-    st: Optional[os.stat_result],
+    st: Optional[os.stat_result | _FileStat],
     *,
     base_dir: Optional[Path] = None,
 ) -> str:
@@ -782,15 +807,16 @@ def _compute_sync_fingerprint(
     Covers ``meetings.json`` plus every authoritative ``.md`` and ``.json``
     (e.g. ``.captions.json``) file in ``recordings_dir`` and ``extra_dirs`` so
     in-place edits to transcripts, summaries, or caption sidecars never miss
-    re-indexing while keeping warm no-op sync in the single-digit millisecond
-    range at N=1,000 recordings.
+    re-indexing while keeping warm no-op sync in the low tens of milliseconds
+    at N=1,000 recordings.
     """
     now_ns = time.time_ns()
     racy = False
 
     meetings_file = recordings_dir / "meetings.json"
+    root_change_times = directory_change_times(recordings_dir)
     try:
-        mj_st = os.lstat(meetings_file)
+        mj_st = _with_change_time(os.lstat(meetings_file), root_change_times.get("meetings.json"))
         if _stat.S_ISLNK(mj_st.st_mode):
             return "", True
         mj_part = f"1:{mj_st.st_mtime_ns}:{mj_st.st_ctime_ns}:{mj_st.st_size}:{mj_st.st_ino}"
@@ -809,6 +835,7 @@ def _compute_sync_fingerprint(
         scan_targets.append((rel_dir, recordings_dir / rel_dir))
 
     for rel_prefix, scan_path in scan_targets:
+        change_times = directory_change_times(scan_path) if rel_prefix else root_change_times
         try:
             with os.scandir(scan_path) as iterator:
                 for entry in iterator:
@@ -817,7 +844,9 @@ def _compute_sync_fingerprint(
                         continue
                     rel_key = f"{rel_prefix}/{name_lower}" if rel_prefix else name_lower
                     try:
-                        st = entry.stat(follow_symlinks=False)
+                        st = _with_change_time(
+                            entry.stat(follow_symlinks=False), change_times.get(entry.name)
+                        )
                     except OSError:
                         racy = True
                         continue
@@ -858,8 +887,9 @@ class _RecordingsScanContext:
         self.resolved_dir_norm = os.path.normcase(self.resolved_dir_str)
         self.raw_dir_norm = os.path.normcase(os.path.normpath(str(recordings_dir)))
         self.entries: Dict[str, os.DirEntry[str]] = {}
-        self.stat_cache: Dict[str, Optional[os.stat_result]] = {}
+        self.stat_cache: Dict[str, Optional[os.stat_result | _FileStat]] = {}
         self.extra_dirs: set[str] = set()
+        self.change_times: Dict[str, Dict[str, int]] = {}
         try:
             with os.scandir(self.resolved_dir_str) as iterator:
                 for entry in iterator:
@@ -867,11 +897,23 @@ class _RecordingsScanContext:
         except OSError:
             pass
 
-    def _entry_stat(self, key: str, entry: os.DirEntry[str]) -> Optional[os.stat_result]:
+    def _change_time(self, dir_path: str, name: str) -> Optional[int]:
+        # Listed once per directory, always before the caller reads the file, so
+        # an edit during the sync leaves an older time here and is re-read later.
+        if dir_path not in self.change_times:
+            self.change_times[dir_path] = directory_change_times(dir_path)
+        return self.change_times[dir_path].get(name)
+
+    def _entry_stat(
+        self, key: str, entry: os.DirEntry[str]
+    ) -> Optional[os.stat_result | _FileStat]:
         if key in self.stat_cache:
             return self.stat_cache[key]
         try:
-            st = entry.stat(follow_symlinks=False)
+            st = _with_change_time(
+                entry.stat(follow_symlinks=False),
+                self._change_time(self.resolved_dir_str, entry.name),
+            )
         except OSError:
             st = None
         self.stat_cache[key] = st
@@ -884,7 +926,7 @@ class _RecordingsScanContext:
         *,
         allowed_suffixes: Tuple[str, ...],
         label: str,
-    ) -> Tuple[Optional[Path], Optional[os.stat_result]]:
+    ) -> Tuple[Optional[Path], Optional[os.stat_result | _FileStat]]:
         if not raw_path:
             return None, None
         raw_str = str(raw_path)
@@ -921,7 +963,9 @@ class _RecordingsScanContext:
         if safe_path is None:
             return None, None
         try:
-            st = safe_path.stat()
+            st = _with_change_time(
+                safe_path.stat(), self._change_time(str(safe_path.parent), safe_path.name)
+            )
         except OSError:
             return None, None
         try:
@@ -1205,8 +1249,16 @@ def _create_schema(conn: sqlite3.Connection, *, defer_fts_triggers: bool = False
 
 
 def _raise_if_busy(error: sqlite3.DatabaseError) -> None:
-    if getattr(error, "sqlite_errorcode", 0) & 0xff in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+    if isinstance(error, HistoryIndexBusyError):
         raise error
+    if getattr(error, "sqlite_errorcode", 0) & 0xff in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+        raise HistoryIndexBusyError(str(error)) from error
+
+
+def _raise_if_held_open(error: Exception, *paths: Path) -> None:
+    """Report ``error`` as busy only when a handle on one of ``paths`` explains it."""
+    if any(is_held_open(path) for path in paths):
+        raise HistoryIndexBusyError("another program has the index file open") from error
 
 
 def _schema_is_valid(conn: sqlite3.Connection) -> bool:
@@ -1933,20 +1985,34 @@ _REBUILD_REPLACE_BACKOFF_S = (0.01, 0.02, 0.05, 0.1, 0.2)
 _WINDOWS_SHARING_WINERRORS = frozenset({5, 32, 33})
 
 
+def _is_sharing_error(error: OSError) -> bool:
+    return isinstance(error, PermissionError) or (
+        getattr(error, "winerror", None) in _WINDOWS_SHARING_WINERRORS
+    )
+
+
 def _replace_sqlite_with_retry(src: Path, dst: Path) -> None:
-    """Replace ``dst`` with ``src``, retrying transient Windows NTFS sharing locks."""
+    """Replace ``dst`` with ``src``, retrying transient Windows NTFS sharing locks.
+
+    Raises ``HistoryIndexBusyError`` if a handle still blocks the swap after the
+    last retry. Other failures, such as denied permissions, are raised unchanged.
+    """
     for delay in _REBUILD_REPLACE_BACKOFF_S:
         try:
             os.replace(src, dst)
             return
         except OSError as exc:
-            is_retryable = isinstance(exc, PermissionError) or (
-                getattr(exc, "winerror", None) in _WINDOWS_SHARING_WINERRORS
-            )
-            if not is_retryable:
+            if not _is_sharing_error(exc):
                 raise
             time.sleep(delay)
-    os.replace(src, dst)
+    try:
+        os.replace(src, dst)
+    except OSError as exc:
+        if not _is_sharing_error(exc):
+            raise
+        _raise_if_held_open(exc, dst, src)
+        # Nothing holds the files now, so the handle may have just closed.
+        os.replace(src, dst)
 
 
 def rebuild_history_index(recordings_dir: str | Path, index_path: str | Path) -> Dict[str, Any]:
@@ -1991,21 +2057,28 @@ def rebuild_history_index(recordings_dir: str | Path, index_path: str | Path) ->
             if target.exists():
                 # Refuse replacement while another connection owns the WAL.  A
                 # successful mode switch checkpoints it before any sidecar removal.
-                existing = sqlite3.connect(str(target), timeout=5.0)
                 try:
-                    existing.execute("PRAGMA busy_timeout = 5000")
-                    checkpoint = existing.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-                    if checkpoint and checkpoint[0]:
-                        raise HistoryIndexBusyError("History index WAL is busy")
-                    mode = existing.execute("PRAGMA journal_mode = DELETE").fetchone()
-                    if not mode or mode[0].lower() != "delete":
-                        raise HistoryIndexBusyError("History index WAL could not be closed")
+                    existing = sqlite3.connect(str(target), timeout=5.0)
+                    try:
+                        existing.execute("PRAGMA busy_timeout = 5000")
+                        checkpoint = existing.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                        if checkpoint and checkpoint[0]:
+                            raise HistoryIndexBusyError("History index WAL is busy")
+                        mode = existing.execute("PRAGMA journal_mode = DELETE").fetchone()
+                        if not mode or mode[0].lower() != "delete":
+                            raise HistoryIndexBusyError("History index WAL could not be closed")
+                    finally:
+                        # Closed before the handle check below, which would
+                        # otherwise find this connection.
+                        existing.close()
                 except sqlite3.DatabaseError as error:
+                    _raise_if_busy(error)
                     if getattr(error, "sqlite_errorcode", 0) & 0xff not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+                        _raise_if_held_open(
+                            error, target, *(Path(f"{target}{suffix}") for suffix in ("-wal", "-shm", "-journal"))
+                        )
                         raise
                     # Corrupt databases cannot be checkpointed.
-                finally:
-                    existing.close()
             _remove_sqlite_sidecars(target)
             _replace_sqlite_with_retry(tmp_path, target)
             _fsync_directory_best_effort(target.parent)

@@ -493,3 +493,25 @@ test('M4: disk fingerprint scanning is async (zero readdirSync/lstatSync), coale
   assert.ok(readdirCalls >= 2, 'markDirty must clear inFlightDiskScan so post-mutation scan runs fresh');
   spyFs.promises.readdir = origReaddir;
 });
+
+test('rebuild reports a busy index, and keeps the exit code for any other failure', async (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  let stderr = '';
+  const { handlers } = makeHarness({
+    userDataDir: tmpDir,
+    spawnImpl(_args, proc) {
+      setImmediate(() => {
+        proc.stderr.emit('data', Buffer.from(stderr));
+        proc.emit('close', 1);
+      });
+    },
+  });
+
+  stderr = 'Warning: skipped one file\r\nHistory index is busy: another program has the index file open\r\n';
+  await assert.rejects(handlers.get('rebuild-history-index')({}), /^Error: History index is busy\. Try again in a moment\.$/);
+
+  stderr = 'PermissionError: [WinError 5] Access is denied\n';
+  await assert.rejects(handlers.get('rebuild-history-index')({}), /failed with exit code 1/);
+});

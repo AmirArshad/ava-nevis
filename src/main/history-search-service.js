@@ -386,6 +386,11 @@ function createHistorySearchService(deps) {
           return;
         }
 
+        // search/cli.py prints this prefix only for HistoryIndexBusyError.
+        if (/^History index is busy:/m.test(processOutput.getStderr())) {
+          finish(reject, new Error('History index is busy. Try again in a moment.'));
+          return;
+        }
         finish(reject, new Error(`History search failed with exit code ${code}`));
       });
 
