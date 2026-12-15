@@ -125,7 +125,6 @@ function buildResult(fields) {
     guidance: fields.guidance || '',
     links: Array.isArray(fields.links) ? fields.links : [],
     binDirs: Array.isArray(fields.binDirs) ? fields.binDirs : [],
-    ...(fields.runtimeOutdated ? { runtimeOutdated: true } : {}),
   };
 }
 
@@ -151,7 +150,6 @@ function resolveWindowsFeature({
   feature,
   systemCuda,
   existingManaged = false,
-  legacyCuda12Managed = false,
 }) {
   // Cold cache / not yet checked: fail closed in Store mode, and fail closed
   // unless an already-verified managed runtime exists in Direct mode.
@@ -312,18 +310,6 @@ function resolveWindowsFeature({
         reason: 'Ready with AvaNevis pinned CUDA 13 runtime.',
       });
     }
-    if (legacyCuda12Managed) {
-      return buildResult({
-        ready: true,
-        status: 'ready',
-        source: 'managed_cuda_12_legacy',
-        action: 'repair_in_app',
-        missingPiece: 'CUDA 13 runtime',
-        reason: 'Running on a legacy CUDA 12 runtime. Repair to upgrade to CUDA 13.',
-        guidance: 'Select Repair in Settings > Summaries & Chat to download the pinned CUDA 13 runtime.',
-        runtimeOutdated: true,
-      });
-    }
     const isCuda12Only = !cuda13 && Boolean(cuda12);
     return buildResult({
       ready: false,
@@ -433,7 +419,6 @@ function resolveLinuxFeature({
   feature,
   linuxGpuStatus,
   existingManaged = false,
-  legacyCuda12Managed = false,
 }) {
   if (!linuxGpuStatus || typeof linuxGpuStatus !== 'object' || !linuxGpuStatus.statusCode) {
     return buildResult({
@@ -546,18 +531,6 @@ function resolveLinuxFeature({
         reason: 'Ready with AvaNevis pinned CUDA 13 runtime.',
       });
     }
-    if (legacyCuda12Managed) {
-      return buildResult({
-        ready: true,
-        status: 'ready',
-        source: 'managed_cuda_12_legacy',
-        action: 'repair_in_app',
-        missingPiece: 'CUDA 13 runtime',
-        reason: 'Running on a legacy CUDA 12 runtime. Repair to upgrade to CUDA 13.',
-        guidance: 'Select Repair in Settings > Summaries & Chat to download the pinned CUDA 13 runtime.',
-        runtimeOutdated: true,
-      });
-    }
     if (channel === 'store') {
       return buildResult({
         ready: false,
@@ -633,7 +606,6 @@ function resolveFeatureGpuRuntime({
   systemCuda = null,
   linuxGpuStatus = null,
   existingManaged = false,
-  legacyCuda12Managed = false,
 } = {}) {
   const normalizedChannel = normalizeChannel(channel, distributionMode);
   const normalizedFeature = normalizeFeature(feature);
@@ -665,7 +637,6 @@ function resolveFeatureGpuRuntime({
       feature: normalizedFeature,
       systemCuda,
       existingManaged: Boolean(existingManaged),
-      legacyCuda12Managed: Boolean(legacyCuda12Managed),
     });
   }
 
@@ -675,7 +646,6 @@ function resolveFeatureGpuRuntime({
       feature: normalizedFeature,
       linuxGpuStatus,
       existingManaged: Boolean(existingManaged),
-      legacyCuda12Managed: Boolean(legacyCuda12Managed),
     });
   }
 
@@ -720,7 +690,6 @@ function resolveAllFeatureGpuRuntimes({
       systemCuda,
       linuxGpuStatus,
       existingManaged: Boolean(managed.summaries),
-      legacyCuda12Managed: Boolean(managed.summariesLegacyCuda12),
     }),
     diarization: resolveFeatureGpuRuntime({
       platform,
