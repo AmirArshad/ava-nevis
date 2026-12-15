@@ -1,0 +1,1398 @@
+(function initOnboardingWizardHelpers(root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(
+      require('./settings-preferences-helpers'),
+      require('./record-banner-helpers'),
+      require('./history-detail-helpers'),
+      require('./gpu-status-helpers'),
+      require('./transcription-engine-helpers'),
+      require('./cuda-migration-helpers'),
+    );
+    return;
+  }
+
+  root.onboardingWizardHelpers = factory(
+    root.settingsPreferencesHelpers,
+    root.recordBannerHelpers,
+    root.historyDetailHelpers,
+    root.gpuStatusHelpers,
+    root.transcriptionEngineHelpers,
+    root.cudaMigrationHelpers,
+  );
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildOnboardingWizardHelpers(
+  settingsPreferencesHelpers,
+  recordBannerHelpers,
+  historyDetailHelpers,
+  gpuStatusHelpers,
+  transcriptionEngineHelpers,
+  cudaMigrationHelpers,
+) {
+  'use strict';
+
+  const ONBOARDING_VERSION = (settingsPreferencesHelpers && settingsPreferencesHelpers.ONBOARDING_VERSION) || 1;
+  const LINUX_SPEAKRS_MIN_DRIVER = '525.60.13';
+  const LINUX_CUDA13_MIN_DRIVER = '580.65.06';
+
+  const ONBOARDING_STEP_IDS = Object.freeze([
+    'cuda',
+    'transcription',
+    'settings',
+    'addons',
+    'finish',
+  ]);
+
+  const STEP_CATALOG = Object.freeze({
+    cuda: Object.freeze({
+      id: 'cuda',
+      shortLabel: 'GPU & CUDA',
+      title: 'Check NVIDIA GPU & CUDA setup',
+      description: 'Review your NVIDIA driver and CUDA 13 readiness for optional GPU features. Audio recording and CPU transcription work either way.',
+    }),
+    transcription: Object.freeze({
+      id: 'transcription',
+      shortLabel: 'Transcription',
+      title: 'Set up local transcription',
+      description: 'Parakeet v3 transcribes recordings on this device in 25 European languages. Downloads start only when you click.',
+    }),
+    settings: Object.freeze({
+      id: 'settings',
+      shortLabel: 'Audio & defaults',
+      title: 'Audio & capture defaults',
+      description: 'Choose your microphone, test its signal, and set default recording preferences.',
+    }),
+    addons: Object.freeze({
+      id: 'addons',
+      shortLabel: 'AI add-ons',
+      title: 'Optional local AI add-ons',
+      description: 'Enable automatic speaker labels or local Summaries & Chat. Every download is optional and starts only when you click.',
+    }),
+    finish: Object.freeze({
+      id: 'finish',
+      shortLabel: 'Finish',
+      title: 'You’re ready to record',
+      description: 'Everything runs locally on this device. You can adjust settings or run this setup again anytime.',
+    }),
+  });
+
+  const ACTIVE_PARAKEET_STATES = new Set([
+    'checking-device',
+    'downloading',
+    'verifying',
+    'waiting-for-validation',
+    'validating',
+  ]);
+
+  const TIER_LABELS = Object.freeze({
+    compact: 'Compact',
+    balanced: 'Balanced',
+    'high-capability': 'High-Capability',
+  });
+
+  const CAPTURE_MODE_OPTIONS = Object.freeze([
+    { value: 'mic-and-desktop', label: 'Mic + Desktop audio' },
+    { value: 'mic-only', label: 'Microphone only' },
+    { value: 'desktop-only', label: 'Desktop audio only' },
+  ]);
+
+  function fallbackFormatBytes(bytes) {
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value <= 0) return '0 B';
+    const kb = 1024;
+    const mb = kb * 1024;
+    const gb = mb * 1024;
+    if (value < kb) return `${Math.round(value)} B`;
+    if (value < mb) return `${Math.round(value / kb)} KB`;
+    if (value < gb) return `${Math.round(value / mb)} MB`;
+    return `${(value / gb).toFixed(1)} GB`;
+  }
+
+  function resolveFormatBytes(fn) {
+    return typeof fn === 'function' ? fn : fallbackFormatBytes;
+  }
+
+  function compareDriverVersions(versionA, versionB) {
+    const parse = (raw) => {
+      const text = String(raw == null ? '' : raw).trim();
+      if (!/^\d+(?:\.\d+)*$/.test(text)) return null;
+      return text.split('.').map((part) => Number(part));
+    };
+    const a = parse(versionA);
+    const b = parse(versionB);
+    if (!a || !b) return null;
+    const len = Math.max(a.length, b.length);
+    for (let i = 0; i < len; i += 1) {
+      const va = a[i] || 0;
+      const vb = b[i] || 0;
+      if (va !== vb) return va < vb ? -1 : 1;
+    }
+    return 0;
+  }
+
+  function resolveDriverVersion({ gpuInfo = null, cudaInfo = null, systemCuda = null } = {}) {
+    const candidate = (gpuInfo && gpuInfo.driverVersion)
+      || (systemCuda && systemCuda.driver && systemCuda.driver.driverVersion)
+      || (cudaInfo && cudaInfo.driverVersion)
+      || '';
+    return String(candidate || '').trim();
+  }
+
+  function resolveComputeCapability({ gpuInfo = null, systemCuda = null } = {}) {
+    const raw = (gpuInfo && gpuInfo.computeCapability != null && gpuInfo.computeCapability !== '')
+      ? gpuInfo.computeCapability
+      : (systemCuda && systemCuda.driver && systemCuda.driver.computeCapability != null && systemCuda.driver.computeCapability !== ''
+        ? systemCuda.driver.computeCapability
+        : null);
+    if (raw == null || raw === '') return null;
+    const numeric = Number(raw);
+    return Number.isFinite(numeric) ? numeric : null;
+  }
+
+  function hasDetectedNvidiaGpu({ hasNvidiaGpu = false, gpuInfo = null, systemCuda = null } = {}) {
+    return Boolean(
+      hasNvidiaGpu
+      || (gpuInfo && gpuInfo.hasGPU === true)
+      || (systemCuda && systemCuda.driver && systemCuda.driver.available === true),
+    );
+  }
+
+  function isLinuxDriverBelow(driverVersion, minVersion) {
+    if (!driverVersion) return false;
+    const cmp = compareDriverVersions(driverVersion, minVersion);
+    return cmp !== null && cmp < 0;
+  }
+
+  // ==========================================================================
+  // Persistence & Upgrade Rule
+  // ==========================================================================
+
+  function buildOnboardingCompletionPatch(currentVersion = ONBOARDING_VERSION) {
+    const version = Number.isInteger(currentVersion) && currentVersion > 0
+      ? currentVersion
+      : ONBOARDING_VERSION;
+    return {
+      onboardingCompleted: true,
+      onboardingVersion: version,
+    };
+  }
+
+  function evaluateOnboardingStartup({
+    settings = null,
+    parakeetStatus = null,
+    currentVersion = ONBOARDING_VERSION,
+  } = {}) {
+    const normalized = settingsPreferencesHelpers && typeof settingsPreferencesHelpers.normalizeSettingsPreferences === 'function'
+      ? settingsPreferencesHelpers.normalizeSettingsPreferences(settings || {})
+      : {
+        onboardingCompleted: Boolean(settings && settings.onboardingCompleted === true),
+        onboardingVersion: Number.isInteger(settings && settings.onboardingVersion) && settings.onboardingVersion >= 0
+          ? settings.onboardingVersion
+          : 0,
+      };
+
+    const targetVersion = Number.isInteger(currentVersion) && currentVersion > 0
+      ? currentVersion
+      : ONBOARDING_VERSION;
+
+    if (normalized.onboardingCompleted === true && normalized.onboardingVersion >= targetVersion) {
+      return {
+        action: 'none',
+        shouldShow: false,
+        shouldMarkComplete: false,
+        version: targetVersion,
+        reason: 'already-completed',
+      };
+    }
+
+    const status = String((parakeetStatus && parakeetStatus.status) || '').trim().toLowerCase();
+    const alreadyInstalled = Boolean(
+      parakeetStatus
+      && typeof parakeetStatus === 'object'
+      && (status === 'ready' || parakeetStatus.installed === true),
+    );
+
+    // Upgrade rule: existing installs that already have Parakeet set up are
+    // silently marked complete and never see the first-launch wizard.
+    if (alreadyInstalled) {
+      return {
+        action: 'mark-complete-silently',
+        shouldShow: false,
+        shouldMarkComplete: true,
+        version: targetVersion,
+        reason: 'parakeet-already-installed',
+      };
+    }
+
+    // Transient / unknown status: never falsely complete or nag on probe error.
+    if (!parakeetStatus || typeof parakeetStatus !== 'object' || !status || status === 'unknown' || status === 'checking') {
+      return {
+        action: 'none',
+        shouldShow: false,
+        shouldMarkComplete: false,
+        version: targetVersion,
+        reason: 'status-unknown',
+      };
+    }
+
+    return {
+      action: 'show-wizard',
+      shouldShow: true,
+      shouldMarkComplete: false,
+      version: targetVersion,
+      reason: 'first-launch',
+    };
+  }
+
+  // ==========================================================================
+  // Dynamic Step Computation & Conditional CUDA Check
+  // ==========================================================================
+
+  function detectLegacyCudaContext({
+    platform = '',
+    isStoreBuild = false,
+    gpuInfo = null,
+    cudaInfo = null,
+    systemCuda = null,
+    parakeetStatus = null,
+    parakeetCudaStatus = null,
+    aiStatus = null,
+  } = {}) {
+    if (!cudaMigrationHelpers || typeof cudaMigrationHelpers.detectCudaMigrationState !== 'function') {
+      return { visible: false, hasLegacyItems: false };
+    }
+    return cudaMigrationHelpers.detectCudaMigrationState({
+      platform,
+      distributionMode: { isStoreBuild: Boolean(isStoreBuild), allowsRuntimeCodeDownload: !isStoreBuild },
+      gpuInfo,
+      cudaInfo,
+      systemCuda,
+      parakeetEngineStatus: parakeetStatus,
+      parakeetCudaStatus,
+      aiStatus,
+    });
+  }
+
+  function shouldShowOnboardingCudaStep({
+    platform = '',
+    arch = '',
+    isStoreBuild = false,
+    hasNvidiaGpu = false,
+    gpuInfo = null,
+    cudaInfo = null,
+    systemCuda = null,
+    parakeetStatus = null,
+    parakeetCudaStatus = null,
+    aiStatus = null,
+  } = {}) {
+    void arch;
+    const normalizedPlatform = String(platform || '').trim().toLowerCase();
+    if (normalizedPlatform !== 'win32' && normalizedPlatform !== 'linux') {
+      return false;
+    }
+
+    const migration = detectLegacyCudaContext({
+      platform: normalizedPlatform,
+      isStoreBuild,
+      gpuInfo,
+      cudaInfo,
+      systemCuda,
+      parakeetStatus,
+      parakeetCudaStatus,
+      aiStatus,
+    });
+    if (migration && migration.visible) {
+      return true;
+    }
+
+    const hasGpu = hasDetectedNvidiaGpu({ hasNvidiaGpu, gpuInfo, systemCuda });
+    if (!hasGpu) {
+      return false;
+    }
+
+    const computeCap = resolveComputeCapability({ gpuInfo, systemCuda });
+    if (computeCap !== null && computeCap < 7.5) {
+      return true;
+    }
+
+    if (normalizedPlatform === 'win32' && isStoreBuild === true) {
+      if (!systemCuda || typeof systemCuda !== 'object') {
+        return false;
+      }
+      const overall = String(systemCuda.overallStatus || '').trim().toLowerCase();
+      if (overall === 'ready') {
+        return false;
+      }
+      const backends = systemCuda.backends && typeof systemCuda.backends === 'object' ? systemCuda.backends : {};
+      const anyNotReady = Boolean(
+        (backends.parakeetGpu && backends.parakeetGpu.ready !== true)
+        || (backends.llamaCpp && backends.llamaCpp.ready !== true)
+        || (backends.speakrs && backends.speakrs.ready !== true),
+      );
+      return anyNotReady || (overall !== '' && overall !== 'cpu_only' && overall !== 'not_checked');
+    }
+
+    if (normalizedPlatform === 'win32') {
+      const effectiveSystemCuda = systemCuda || (gpuInfo && gpuInfo.systemCuda) || null;
+      const backends = effectiveSystemCuda && effectiveSystemCuda.backends ? effectiveSystemCuda.backends : {};
+      if (
+        (backends.parakeetGpu && backends.parakeetGpu.status === 'driver_too_old')
+        || (backends.llamaCpp && backends.llamaCpp.status === 'driver_too_old')
+        || (backends.speakrs && backends.speakrs.status === 'driver_too_old')
+      ) {
+        return true;
+      }
+      return false;
+    }
+
+    // Linux Direct with NVIDIA GPU
+    const driverVersion = resolveDriverVersion({ gpuInfo, cudaInfo, systemCuda });
+    if (isLinuxDriverBelow(driverVersion, LINUX_CUDA13_MIN_DRIVER)) {
+      return true;
+    }
+    if ((gpuInfo && gpuInfo.cuda13Supported === false) || (cudaInfo && cudaInfo.cuda13Supported === false)) {
+      return true;
+    }
+    const summaryAvail = aiStatus && aiStatus.features && aiStatus.features.summary && aiStatus.features.summary.availability;
+    if (summaryAvail && summaryAvail.supported === false && /driver|cuda\s*13|turing|580/i.test(String(summaryAvail.reason || ''))) {
+      return true;
+    }
+    return false;
+  }
+
+  function computeOnboardingSteps({
+    mode = 'first-launch',
+    platform = '',
+    arch = '',
+    isStoreBuild = false,
+    hasNvidiaGpu = false,
+    gpuInfo = null,
+    cudaInfo = null,
+    systemCuda = null,
+    parakeetStatus = null,
+    parakeetCudaStatus = null,
+    aiStatus = null,
+  } = {}) {
+    const ids = [];
+
+    if (shouldShowOnboardingCudaStep({
+      platform,
+      arch,
+      isStoreBuild,
+      hasNvidiaGpu,
+      gpuInfo,
+      cudaInfo,
+      systemCuda,
+      parakeetStatus,
+      parakeetCudaStatus,
+      aiStatus,
+    })) {
+      ids.push('cuda');
+    }
+
+    const parakeetReady = Boolean(parakeetStatus && parakeetStatus.status === 'ready');
+    if (!(mode === 'first-launch' && parakeetReady)) {
+      ids.push('transcription');
+    }
+
+    ids.push('settings', 'addons', 'finish');
+
+    const totalSteps = ids.length;
+    return ids.map((id, index) => ({
+      ...STEP_CATALOG[id],
+      index,
+      stepNumber: index + 1,
+      totalSteps,
+    }));
+  }
+
+  function buildOnboardingStepAnnouncement(steps, currentIndex) {
+    if (!Array.isArray(steps) || steps.length === 0) {
+      return '';
+    }
+    const idx = Math.max(0, Math.min(steps.length - 1, Number(currentIndex) || 0));
+    const step = steps[idx];
+    return `Step ${idx + 1} of ${steps.length}: ${step.title}`;
+  }
+
+  // ==========================================================================
+  // Step 1: CUDA / GPU Check View
+  // ==========================================================================
+
+  function buildOnboardingCudaStepView({
+    platform = '',
+    arch = '',
+    isStoreBuild = false,
+    hasNvidiaGpu = false,
+    gpuInfo = null,
+    cudaInfo = null,
+    systemCuda = null,
+    parakeetStatus = null,
+    parakeetCudaStatus = null,
+    aiStatus = null,
+    isRechecking = false,
+    recheckError = '',
+  } = {}) {
+    const normalizedPlatform = String(platform || '').trim().toLowerCase();
+    const effectiveSystemCuda = systemCuda || (gpuInfo && gpuInfo.systemCuda) || null;
+    const driverInfo = effectiveSystemCuda && effectiveSystemCuda.driver ? effectiveSystemCuda.driver : null;
+    const gpuName = (gpuInfo && gpuInfo.gpuName) || (driverInfo && driverInfo.gpuName) || 'NVIDIA GPU';
+    const driverVersion = resolveDriverVersion({ gpuInfo, cudaInfo, systemCuda: effectiveSystemCuda });
+    const computeCap = resolveComputeCapability({ gpuInfo, systemCuda: effectiveSystemCuda });
+    const migration = detectLegacyCudaContext({
+      platform: normalizedPlatform,
+      isStoreBuild,
+      gpuInfo,
+      cudaInfo,
+      systemCuda: effectiveSystemCuda,
+      parakeetStatus,
+      parakeetCudaStatus,
+      aiStatus,
+    });
+    const hasLegacyCuda12 = Boolean(migration && migration.visible && migration.hasLegacyItems);
+    const nvidiaDriverUrl = (gpuStatusHelpers && gpuStatusHelpers.STORE_NVIDIA_URLS && gpuStatusHelpers.STORE_NVIDIA_URLS.nvidiaDrivers)
+      || 'https://www.nvidia.com/drivers';
+
+    if (normalizedPlatform === 'win32' && isStoreBuild === true) {
+      const storeVm = gpuStatusHelpers && typeof gpuStatusHelpers.buildStoreGpuStatusViewModel === 'function'
+        ? gpuStatusHelpers.buildStoreGpuStatusViewModel(effectiveSystemCuda, { isRechecking, recheckError })
+        : null;
+      const isReady = Boolean(effectiveSystemCuda && effectiveSystemCuda.overallStatus === 'ready');
+      return {
+        isStoreBuild: true,
+        gpuName,
+        driverVersion,
+        badgeText: storeVm ? storeVm.badgeText : (isReady ? 'GPU Ready' : 'Setup Needed'),
+        badgeTone: isReady ? 'ready' : 'warning',
+        summary: 'Microsoft Store builds use your PC’s installed NVIDIA driver, CUDA 13 Toolkit, and cuDNN 9 directly. Recording and Parakeet CPU (int8) transcription work without them.',
+        components: storeVm && Array.isArray(storeVm.components) ? storeVm.components : [],
+        guidanceTitle: (storeVm && storeVm.guidance && storeVm.guidance.title) || (isReady ? 'NVIDIA GPU and CUDA 13 ready' : 'Optional GPU setup'),
+        guidanceBody: (storeVm && storeVm.guidance && storeVm.guidance.body)
+          || (isReady
+            ? 'Your NVIDIA driver, CUDA 13 Toolkit, and cuDNN 9 are ready for optional GPU features.'
+            : 'Install the missing NVIDIA components below if you want GPU transcription or Summaries & Chat, then click Re-check system CUDA.'),
+        links: (storeVm && storeVm.guidance && Array.isArray(storeVm.guidance.links)) ? storeVm.guidance.links : [],
+        showRecheckButton: true,
+        recheckDisabled: Boolean(isRechecking),
+        recheckButtonLabel: isRechecking ? 'Re-checking…' : 'Re-check system CUDA',
+        hasLegacyCuda12: Boolean(migration && migration.storeSystemCuda12Only),
+        legacyCudaNote: migration && migration.storeSystemCuda12Only
+          ? 'CUDA 12 Toolkit was detected, but Parakeet GPU and Summaries & Chat require CUDA 13 Toolkit.'
+          : '',
+        showOpenSettingsLink: false,
+      };
+    }
+
+    const unsupportedGpu = computeCap !== null && computeCap < 7.5;
+    if (unsupportedGpu) {
+      return {
+        isStoreBuild: false,
+        gpuName,
+        driverVersion,
+        badgeText: 'CPU Only',
+        badgeTone: 'muted',
+        summary: `${gpuName} is older than Turing (compute capability below 7.5). Recording and Parakeet CPU (int8) transcription work normally; optional GPU features require a Turing or newer NVIDIA GPU.`,
+        components: [
+          { id: 'gpu', label: 'Detected GPU', value: gpuName, tone: 'muted' },
+          ...(driverVersion ? [{ id: 'driver', label: 'NVIDIA Driver', value: driverVersion, tone: 'muted' }] : []),
+        ],
+        guidanceTitle: 'GPU older than Turing',
+        guidanceBody: 'You can continue with bundled CPU (int8) transcription in the next step. Speaker ID, Summaries & Chat, and Parakeet GPU require a Turing or newer NVIDIA GPU.',
+        links: [],
+        showRecheckButton: false,
+        recheckDisabled: false,
+        recheckButtonLabel: '',
+        hasLegacyCuda12,
+        legacyCudaNote: hasLegacyCuda12
+          ? 'Older CUDA 12 files were also detected. You can remove them anytime in Settings > AI Add-ons.'
+          : '',
+        showOpenSettingsLink: hasLegacyCuda12,
+      };
+    }
+
+    const linuxOldDriver = normalizedPlatform === 'linux' && isLinuxDriverBelow(driverVersion, LINUX_CUDA13_MIN_DRIVER);
+    const winOldDriver = normalizedPlatform === 'win32' && Boolean(
+      effectiveSystemCuda
+      && effectiveSystemCuda.backends
+      && (
+        (effectiveSystemCuda.backends.parakeetGpu && effectiveSystemCuda.backends.parakeetGpu.status === 'driver_too_old')
+        || (effectiveSystemCuda.backends.llamaCpp && effectiveSystemCuda.backends.llamaCpp.status === 'driver_too_old')
+      ),
+    );
+    const driverTooOld = linuxOldDriver || winOldDriver;
+
+    const components = [
+      { id: 'gpu', label: 'Detected GPU', value: gpuName, tone: hasDetectedNvidiaGpu({ hasNvidiaGpu, gpuInfo, systemCuda: effectiveSystemCuda }) ? 'success' : 'muted' },
+    ];
+    if (driverVersion) {
+      components.push({
+        id: 'driver',
+        label: 'NVIDIA Driver',
+        value: driverVersion,
+        tone: driverTooOld ? 'warning' : 'success',
+      });
+    }
+    if (hasLegacyCuda12) {
+      components.push({
+        id: 'legacy-cuda',
+        label: 'Legacy CUDA 12',
+        value: 'Detected',
+        tone: 'warning',
+      });
+    }
+
+    let guidanceTitle = 'NVIDIA GPU detected';
+    let guidanceBody = 'Recording and Parakeet CPU (int8) transcription work immediately.';
+    const links = [];
+
+    if (driverTooOld) {
+      const minDriver = normalizedPlatform === 'linux' ? LINUX_CUDA13_MIN_DRIVER : '580.00';
+      const speakrsStillOk = normalizedPlatform === 'linux'
+        && !isLinuxDriverBelow(driverVersion, LINUX_SPEAKRS_MIN_DRIVER);
+      guidanceTitle = 'Update your NVIDIA driver for CUDA 13';
+      guidanceBody = speakrsStillOk
+        ? `Driver ${driverVersion} works for Speaker ID, but Parakeet GPU and Summaries & Chat require NVIDIA driver ${minDriver} or newer. Update your driver if you want those CUDA 13 features, or continue with CPU transcription.`
+        : `Parakeet GPU and Summaries & Chat require NVIDIA driver ${minDriver} or newer. Update your driver from NVIDIA and restart AvaNevis to enable them, or continue with CPU transcription.`;
+      links.push({ label: 'Download NVIDIA drivers', url: nvidiaDriverUrl });
+    } else if (hasLegacyCuda12) {
+      guidanceTitle = 'Legacy CUDA 12 files detected';
+      guidanceBody = 'AvaNevis now uses CUDA 13 for GPU transcription and Summaries & Chat. You can finish setup now and upgrade or remove older CUDA 12 files in Settings > AI Add-ons.';
+    }
+
+    return {
+      isStoreBuild: false,
+      gpuName,
+      driverVersion,
+      badgeText: driverTooOld ? 'Driver Update Needed' : (hasLegacyCuda12 ? 'CUDA 12 Detected' : 'Check GPU'),
+      badgeTone: 'warning',
+      summary: 'Optional GPU features use CUDA 13 on supported NVIDIA GPUs. Recording and Parakeet CPU (int8) transcription work right away.',
+      components,
+      guidanceTitle,
+      guidanceBody,
+      links,
+      showRecheckButton: false,
+      recheckDisabled: false,
+      recheckButtonLabel: '',
+      hasLegacyCuda12,
+      legacyCudaNote: hasLegacyCuda12
+        ? 'Older CUDA 12 runtimes were found on this machine. Use the CUDA 12 to CUDA 13 upgrade card in Settings > AI Add-ons to migrate or clean them up.'
+        : '',
+      showOpenSettingsLink: hasLegacyCuda12,
+    };
+  }
+
+  // ==========================================================================
+  // Step 2: Transcription (Parakeet v3) View
+  // ==========================================================================
+
+  function isParakeetCudaEligible({
+    platform = '',
+    arch = '',
+    isStoreBuild = false,
+    gpuInfo = null,
+    cudaInfo = null,
+    systemCuda = null,
+  } = {}) {
+    const normalizedPlatform = String(platform || '').trim().toLowerCase();
+    if (normalizedPlatform !== 'win32' && normalizedPlatform !== 'linux') {
+      return false;
+    }
+    const effectiveSystemCuda = systemCuda || (gpuInfo && gpuInfo.systemCuda) || null;
+    if (normalizedPlatform === 'linux') {
+      const driverVersion = resolveDriverVersion({ gpuInfo, cudaInfo, systemCuda: effectiveSystemCuda });
+      if (isLinuxDriverBelow(driverVersion, LINUX_CUDA13_MIN_DRIVER)) {
+        return false;
+      }
+      if ((gpuInfo && gpuInfo.cuda13Supported === false) || (cudaInfo && cudaInfo.cuda13Supported === false)) {
+        return false;
+      }
+    }
+    if (!gpuStatusHelpers || typeof gpuStatusHelpers.buildBackendGpuGuidance !== 'function') {
+      return Boolean(!isStoreBuild && gpuInfo && gpuInfo.hasGPU);
+    }
+    const guidance = gpuStatusHelpers.buildBackendGpuGuidance({
+      backend: 'parakeet',
+      platform: normalizedPlatform,
+      arch,
+      isStoreBuild: Boolean(isStoreBuild),
+      gpuInfo: gpuInfo || { hasGPU: false },
+      cudaInfo,
+      systemCuda: effectiveSystemCuda,
+    });
+    return Boolean(guidance && !guidance.missingComponent);
+  }
+
+  function buildOnboardingTranscriptionStepView({
+    parakeetStatus = null,
+    platform = '',
+    arch = '',
+    isStoreBuild = false,
+    gpuInfo = null,
+    cudaInfo = null,
+    systemCuda = null,
+    selectedAdapterId = '',
+    operation = null,
+    progress = null,
+    error = '',
+    cancelRequested = false,
+    formatBytes = null,
+  } = {}) {
+    const fmt = resolveFormatBytes(formatBytes);
+    const normalizedPlatform = String(platform || '').trim().toLowerCase();
+    const normalizedArch = String(arch || '').trim().toLowerCase();
+    const store = Boolean(isStoreBuild);
+    const sourceStatus = parakeetStatus && typeof parakeetStatus === 'object' ? parakeetStatus : {};
+    const rawStatus = String(sourceStatus.status || 'unknown').trim().toLowerCase();
+    const phase = String((progress && progress.phase) || '').trim().toLowerCase();
+
+    const isBusy = Boolean(
+      operation === 'install'
+      || operation === 'repair'
+      || operation === 'validate'
+      || ACTIVE_PARAKEET_STATES.has(phase)
+      || ACTIVE_PARAKEET_STATES.has(rawStatus),
+    );
+    const isUnsupported = Boolean(
+      rawStatus === 'unsupported'
+      || (normalizedPlatform === 'darwin' && normalizedArch && normalizedArch !== 'arm64'),
+    );
+    const isReady = rawStatus === 'ready' && !isBusy;
+    const isRepair = rawStatus === 'repair-required' && !isBusy;
+
+    const settingsView = transcriptionEngineHelpers && typeof transcriptionEngineHelpers.buildParakeetSettingsView === 'function'
+      ? transcriptionEngineHelpers.buildParakeetSettingsView({
+        status: sourceStatus,
+        operation,
+        progress,
+        error,
+        formatBytes: fmt,
+        isStoreBuild: store,
+        platform: normalizedPlatform,
+        arch: normalizedArch,
+        gpuInfo,
+        cudaInfo,
+        systemCuda,
+      })
+      : null;
+
+    if (isUnsupported) {
+      const msg = normalizedPlatform === 'darwin'
+        ? 'Parakeet v3 transcription requires Apple Silicon (arm64). Intel Macs are not supported, though local audio recording still works.'
+        : (sourceStatus.message || 'Parakeet v3 transcription is not supported on this device.');
+      return {
+        state: 'unsupported',
+        isUnsupported: true,
+        isReady: false,
+        isBusy: false,
+        canSetup: false,
+        canCancel: false,
+        showVariantPicker: false,
+        variants: [],
+        selectedAdapterId: '',
+        selectedDevice: '',
+        variantTitle: 'Unavailable on this hardware',
+        variantDetail: '',
+        downloadBytes: null,
+        downloadSummary: '',
+        consentNote: '',
+        gpuNote: '',
+        unsupportedMessage: msg,
+        statusBadge: 'Unsupported',
+        statusTone: 'muted',
+        setupButtonLabel: '',
+        setupOperation: 'install',
+        cancelButtonLabel: 'Cancel',
+        errorText: String(error || '').trim(),
+        progress: { visible: false, percent: null, indeterminate: false, text: '' },
+      };
+    }
+
+    const availableAdapters = Array.isArray(sourceStatus.availableAdapters) ? sourceStatus.availableAdapters : [];
+    const cpuAdapter = availableAdapters.find((a) => a && a.device === 'cpu') || null;
+    const cudaAdapter = availableAdapters.find((a) => a && a.device === 'cuda') || null;
+    const metalAdapter = availableAdapters.find((a) => a && (a.device === 'metal' || a.device === 'mps')) || null;
+
+    // macOS Apple Silicon (MLX Metal)
+    if (normalizedPlatform === 'darwin') {
+      const dlBytes = (metalAdapter && Number.isFinite(Number(metalAdapter.downloadBytes)) && Number(metalAdapter.downloadBytes) > 0)
+        ? Number(metalAdapter.downloadBytes)
+        : (Number.isFinite(Number(sourceStatus.downloadBytes)) && Number(sourceStatus.downloadBytes) > 0
+          ? Number(sourceStatus.downloadBytes)
+          : null);
+      const sizeText = dlBytes ? fmt(dlBytes) : '';
+      return {
+        state: isBusy ? (phase || 'downloading') : rawStatus,
+        isUnsupported: false,
+        isReady,
+        isBusy,
+        canSetup: !isReady && !isBusy && rawStatus !== 'unknown' && rawStatus !== 'checking',
+        canCancel: isBusy && !cancelRequested,
+        showVariantPicker: false,
+        variants: [],
+        selectedAdapterId: (metalAdapter && metalAdapter.adapterId) || sourceStatus.adapterId || '',
+        selectedDevice: 'metal',
+        variantTitle: 'Apple Silicon (MLX Metal)',
+        variantDetail: 'Model weights only · Apple Silicon runtime included with app.',
+        downloadBytes: dlBytes,
+        downloadSummary: sizeText ? `Model weights download: ${sizeText}` : 'Model weights download on this device',
+        consentNote: 'Downloads only when you click Set up Parakeet. Runs locally with no cloud upload.',
+        gpuNote: '',
+        unsupportedMessage: '',
+        statusBadge: isReady ? 'Ready' : (isBusy ? (settingsView ? settingsView.statusLabel : 'Setting up') : (isRepair ? 'Repair required' : 'Not set up')),
+        statusTone: isReady ? 'ready' : (isBusy ? 'active' : 'muted'),
+        setupButtonLabel: isRepair ? 'Repair Parakeet' : 'Set up Parakeet',
+        setupOperation: isRepair ? 'repair' : 'install',
+        cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
+        errorText: String(error || '').trim(),
+        progress: {
+          visible: isBusy,
+          percent: settingsView ? settingsView.progressPercent : null,
+          indeterminate: isBusy && (settingsView ? settingsView.progressPercent == null : true),
+          text: settingsView ? settingsView.progressText : 'Downloading Parakeet v3…',
+        },
+      };
+    }
+
+    // Windows / Linux: CPU int8 default; CUDA 13 only via explicit opt-in when GPU gate passes
+    const cudaEligible = isParakeetCudaEligible({
+      platform: normalizedPlatform,
+      arch: normalizedArch,
+      isStoreBuild: store,
+      gpuInfo,
+      cudaInfo,
+      systemCuda,
+    });
+
+    const cpuBytes = (cpuAdapter && Number.isFinite(Number(cpuAdapter.downloadBytes)) && Number(cpuAdapter.downloadBytes) > 0)
+      ? Number(cpuAdapter.downloadBytes)
+      : (sourceStatus.device === 'cpu' && Number.isFinite(Number(sourceStatus.downloadBytes)) && Number(sourceStatus.downloadBytes) > 0
+        ? Number(sourceStatus.downloadBytes)
+        : null);
+    const cudaBytes = (cudaAdapter && Number.isFinite(Number(cudaAdapter.downloadBytes)) && Number(cudaAdapter.downloadBytes) > 0)
+      ? Number(cudaAdapter.downloadBytes)
+      : (sourceStatus.device === 'cuda' && Number.isFinite(Number(sourceStatus.downloadBytes)) && Number(sourceStatus.downloadBytes) > 0
+        ? Number(sourceStatus.downloadBytes)
+        : null);
+
+    const canOfferCudaOptIn = Boolean(cudaEligible && cpuAdapter && cudaAdapter);
+    const trimmedSelected = String(selectedAdapterId || '').trim();
+    const chosenCuda = canOfferCudaOptIn && trimmedSelected === cudaAdapter.adapterId;
+    const effectiveAdapter = chosenCuda ? cudaAdapter : (cpuAdapter || (sourceStatus.adapterId ? { adapterId: sourceStatus.adapterId, device: sourceStatus.device || 'cpu' } : null));
+    const effectiveDevice = chosenCuda ? 'cuda' : (effectiveAdapter && effectiveAdapter.device) || 'cpu';
+    const effectiveAdapterId = (effectiveAdapter && effectiveAdapter.adapterId) || '';
+    const effectiveBytes = chosenCuda ? cudaBytes : cpuBytes;
+
+    const variants = canOfferCudaOptIn
+      ? [
+        {
+          adapterId: cpuAdapter.adapterId,
+          device: 'cpu',
+          label: 'CPU (int8) — Default',
+          badge: 'Default',
+          downloadBytes: cpuBytes,
+          sizeLabel: cpuBytes ? fmt(cpuBytes) : 'Model weights',
+          detail: store
+            ? 'Model weights only · Runtime included with app · Works on any PC.'
+            : 'Model weights · Bundled CPU runtime included with app · Fast and lightweight.',
+          selected: !chosenCuda,
+        },
+        {
+          adapterId: cudaAdapter.adapterId,
+          device: 'cuda',
+          label: 'NVIDIA GPU (CUDA 13) — Optional',
+          badge: 'Optional GPU',
+          downloadBytes: cudaBytes,
+          sizeLabel: cudaBytes ? fmt(cudaBytes) : 'GPU download',
+          detail: store
+            ? 'Model weights only · Uses your PC’s verified CUDA 13 Toolkit and cuDNN 9.'
+            : 'Faster GPU transcription · Larger download with isolated CUDA 13 support.',
+          selected: chosenCuda,
+        },
+      ]
+      : [];
+
+    let gpuNote = '';
+    const hasGpu = hasDetectedNvidiaGpu({ gpuInfo, systemCuda });
+    if (hasGpu && !cudaEligible) {
+      if (store) {
+        gpuNote = 'Parakeet GPU weights become available after installing NVIDIA CUDA 13 Toolkit and cuDNN 9 on your PC. CPU (int8) weights work right away.';
+      } else {
+        const computeCap = resolveComputeCapability({ gpuInfo, systemCuda });
+        if (computeCap !== null && computeCap < 7.5) {
+          gpuNote = 'Your NVIDIA GPU is older than Turing (CUDA 13 requires Turing or newer). Bundled CPU (int8) transcription works normally.';
+        } else {
+          const minDriver = normalizedPlatform === 'linux' ? LINUX_CUDA13_MIN_DRIVER : '580.00';
+          gpuNote = `NVIDIA GPU transcription requires driver ${minDriver} or newer for CUDA 13. Bundled CPU (int8) transcription works right away.`;
+        }
+      }
+    }
+
+    const variantTitle = effectiveDevice === 'cuda'
+      ? 'NVIDIA GPU (CUDA 13)'
+      : 'CPU (int8)';
+    const variantDetail = store
+      ? (effectiveDevice === 'cuda'
+        ? 'Model weights only · Uses your PC’s verified CUDA 13 Toolkit and cuDNN 9.'
+        : 'Model weights only · CPU runtime included with app.')
+      : (effectiveDevice === 'cuda'
+        ? 'Downloads Parakeet v3 model weights and isolated CUDA 13 support.'
+        : 'Bundled CPU (int8) runtime included with app — downloads model weights only.');
+
+    const sizeText = effectiveBytes ? fmt(effectiveBytes) : '';
+    const downloadSummary = store
+      ? (sizeText ? `Model weights only: ${sizeText}` : 'Model weights only')
+      : (effectiveDevice === 'cuda'
+        ? (sizeText ? `Download size: ${sizeText}` : 'Downloads model and CUDA 13 support')
+        : (sizeText ? `Model download: ${sizeText} (CPU runtime included with app)` : 'Model download (CPU runtime included with app)'));
+
+    const consentNote = store
+      ? 'Explicit download of Parakeet v3 model weights only. Transcription runs locally with no cloud upload.'
+      : 'Downloads only when you click Set up Parakeet. Transcription runs locally with no cloud upload.';
+
+    return {
+      state: isBusy ? (phase || 'downloading') : rawStatus,
+      isUnsupported: false,
+      isReady,
+      isBusy,
+      canSetup: !isReady && !isBusy && rawStatus !== 'unknown' && rawStatus !== 'checking',
+      canCancel: isBusy && !cancelRequested,
+      showVariantPicker: canOfferCudaOptIn && !isReady,
+      variants,
+      selectedAdapterId: effectiveAdapterId,
+      selectedDevice: effectiveDevice,
+      variantTitle,
+      variantDetail,
+      downloadBytes: effectiveBytes,
+      downloadSummary,
+      consentNote,
+      gpuNote,
+      unsupportedMessage: '',
+      statusBadge: isReady ? 'Ready' : (isBusy ? (settingsView ? settingsView.statusLabel : 'Setting up') : (isRepair ? 'Repair required' : 'Not set up')),
+      statusTone: isReady ? 'ready' : (isBusy ? 'active' : 'muted'),
+      setupButtonLabel: isRepair ? 'Repair Parakeet' : 'Set up Parakeet',
+      setupOperation: isRepair ? 'repair' : 'install',
+      cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
+      errorText: String(error || '').trim(),
+      progress: {
+        visible: isBusy,
+        percent: settingsView ? settingsView.progressPercent : null,
+        indeterminate: isBusy && (settingsView ? settingsView.progressPercent == null : true),
+        text: settingsView ? settingsView.progressText : 'Downloading Parakeet v3…',
+      },
+    };
+  }
+
+  // ==========================================================================
+  // Step 3: Preferred Settings (Audio & Capture) View
+  // ==========================================================================
+
+  function buildOnboardingSettingsStepView({
+    devices = [],
+    selectedMicId = '',
+    defaultCaptureMode = 'mic-and-desktop',
+    language = 'auto',
+  } = {}) {
+    // Preserve opaque string device IDs (e.g. Linux pulse-source:...) — NEVER parseInt.
+    const micOptions = Array.isArray(devices)
+      ? devices
+        .filter((d) => d && d.id != null && String(d.id) !== '')
+        .map((d) => ({
+          id: String(d.id),
+          name: String(d.name || d.label || d.id),
+          isDefault: Boolean(d.isDefault),
+        }))
+      : [];
+
+    const normalizedMicId = selectedMicId != null ? String(selectedMicId) : '';
+    const normalizedMode = settingsPreferencesHelpers && typeof settingsPreferencesHelpers.normalizeSettingsPreferences === 'function'
+      ? settingsPreferencesHelpers.normalizeSettingsPreferences({ defaultCaptureMode }).defaultCaptureMode
+      : (CAPTURE_MODE_OPTIONS.some((opt) => opt.value === defaultCaptureMode) ? defaultCaptureMode : 'mic-and-desktop');
+
+    const normalizedLanguage = transcriptionEngineHelpers && typeof transcriptionEngineHelpers.isSupportedTranscriptionLanguage === 'function'
+      ? (transcriptionEngineHelpers.isSupportedTranscriptionLanguage(language) && String(language || '').trim()
+        ? String(language).trim().toLowerCase()
+        : 'auto')
+      : (String(language || '').trim().toLowerCase() || 'auto');
+
+    return {
+      micOptions,
+      selectedMicId: normalizedMicId,
+      captureModes: CAPTURE_MODE_OPTIONS,
+      defaultCaptureMode: normalizedMode,
+      language: normalizedLanguage,
+      languageNote: 'Speech is detected automatically. This selection only labels new recordings.',
+      canTestMic: normalizedMode !== 'desktop-only' && Boolean(normalizedMicId),
+    };
+  }
+
+  // ==========================================================================
+  // Step 4: Optional AI Add-ons & Inline Summaries Model Picker
+  // ==========================================================================
+
+  function selectOnboardingSummaryModel(modelOptions, { preferredModelId = '', defaultModelId = '' } = {}) {
+    if (!Array.isArray(modelOptions) || modelOptions.length === 0) {
+      return null;
+    }
+    const enabled = modelOptions.filter((m) => m && !m.disabled);
+    if (enabled.length === 0) {
+      return null;
+    }
+    const preferred = String(preferredModelId || '').trim();
+    if (preferred) {
+      const match = enabled.find((m) => m.modelId === preferred);
+      if (match) return match;
+    }
+    const defId = String(defaultModelId || '').trim();
+    if (defId) {
+      const match = enabled.find((m) => m.modelId === defId);
+      if (match) return match;
+    }
+    const recommended = enabled.find((m) => m.recommended && !m.ready);
+    if (recommended) return recommended;
+    const anyRecommended = enabled.find((m) => m.recommended);
+    if (anyRecommended) return anyRecommended;
+    const firstUninstalled = enabled.find((m) => !m.ready);
+    if (firstUninstalled) return firstUninstalled;
+    return enabled[0];
+  }
+
+  function buildSummaryModelOptions(summaryLibrary, { isStoreBuild = false, formatBytes = fallbackFormatBytes } = {}) {
+    const models = summaryLibrary && Array.isArray(summaryLibrary.models) ? summaryLibrary.models : [];
+    const store = Boolean(isStoreBuild);
+    return models
+      .filter((model) => model && typeof model === 'object' && model.modelId)
+      .map((model) => {
+        const ready = Boolean(model.installed && model.setupComplete && model.status === 'ready');
+        const fit = model.fit && typeof model.fit === 'object' ? model.fit : null;
+        const memoryBlocked = Boolean(fit && (fit.status === 'needs_more_memory' || fit.blocked === true));
+        const storageBlocked = Boolean(model.storageFit && model.storageFit.ok === false);
+        const disabled = !ready && (memoryBlocked || storageBlocked);
+
+        const modelOnlyBytes = Number.isFinite(Number(model.modelDownloadBytes)) && Number(model.modelDownloadBytes) > 0
+          ? Number(model.modelDownloadBytes)
+          : (Number.isFinite(Number(model.downloadBytes)) && Number(model.downloadBytes) > 0
+            ? Number(model.downloadBytes)
+            : null);
+
+        let downloadBytes = null;
+        if (store) {
+          downloadBytes = modelOnlyBytes
+            ?? (Number.isFinite(Number(model.additionalDownloadBytes)) && Number(model.additionalDownloadBytes) > 0
+              ? Number(model.additionalDownloadBytes)
+              : null);
+        } else if (Number.isFinite(Number(model.additionalDownloadBytes)) && Number(model.additionalDownloadBytes) > 0) {
+          downloadBytes = Number(model.additionalDownloadBytes);
+        } else {
+          const sum = (Number(model.modelDownloadBytes) || 0) + (Number(model.runtimeDownloadBytes) || 0);
+          downloadBytes = sum > 0 ? sum : modelOnlyBytes;
+        }
+
+        let fitLabel = (fit && fit.label) || '';
+        if (!fitLabel && fit && fit.status) {
+          if (fit.status === 'fits') fitLabel = 'Fits on this device';
+          else if (fit.status === 'likely_fits') fitLabel = 'Likely fits';
+          else if (fit.status === 'tight') fitLabel = 'Tight memory';
+          else if (fit.status === 'needs_more_memory') fitLabel = 'Needs more memory';
+        }
+
+        let disabledReason = '';
+        if (disabled) {
+          if (memoryBlocked) {
+            disabledReason = (fit && fit.reason) || 'Requires more GPU/unified memory than detected on this device.';
+          } else if (storageBlocked) {
+            disabledReason = (model.storageFit && model.storageFit.reason) || 'Not enough free disk space for this model.';
+          }
+        }
+
+        return {
+          modelId: String(model.modelId),
+          modelName: String(model.modelName || model.modelId),
+          tier: model.tier || null,
+          tierLabel: TIER_LABELS[model.tier] || '',
+          recommended: Boolean(model.recommended),
+          installed: Boolean(model.installed),
+          ready,
+          downloadBytes,
+          sizeLabel: ready ? 'Installed' : (downloadBytes ? formatBytes(downloadBytes) : ''),
+          fitStatus: (fit && fit.status) || 'unknown',
+          fitLabel,
+          fitReason: (fit && fit.reason) || '',
+          memoryBlocked,
+          storageBlocked,
+          disabled,
+          disabledReason,
+        };
+      });
+  }
+
+  function buildOnboardingAddonsStepView({
+    aiStatus = null,
+    platform = '',
+    arch = '',
+    isStoreBuild = false,
+    hasNvidiaGpu = false,
+    gpuInfo = null,
+    cudaInfo = null,
+    systemCuda = null,
+    diarizationProgress = null,
+    summaryProgress = null,
+    selectedSummaryModelId = '',
+    formatBytes = null,
+  } = {}) {
+    const fmt = resolveFormatBytes(formatBytes);
+    const normalizedPlatform = String(platform || '').trim().toLowerCase();
+    const normalizedArch = String(arch || '').trim().toLowerCase();
+    const store = Boolean(isStoreBuild);
+    const effectiveSystemCuda = systemCuda || (gpuInfo && gpuInfo.systemCuda) || null;
+    const driverVersion = resolveDriverVersion({ gpuInfo, cudaInfo, systemCuda: effectiveSystemCuda });
+
+    const diarization = aiStatus && aiStatus.features ? aiStatus.features.diarization : null;
+    const summary = aiStatus && aiStatus.features ? aiStatus.features.summary : null;
+    const summaryLibrary = aiStatus && aiStatus.summaryLibrary ? aiStatus.summaryLibrary : null;
+
+    // ---- Speaker ID (Speakrs) ----
+    const diarizationReady = Boolean(diarization && (diarization.status === 'ready' || diarization.setupComplete));
+    const diarizationBusy = Boolean(
+      (diarizationProgress && diarizationProgress.active && !diarizationProgress.terminal)
+      || (diarization && (diarization.status === 'downloading' || diarization.status === 'validating')),
+    );
+    const diarizationCancelling = Boolean(diarizationProgress && diarizationProgress.cancelling);
+    const cliMissing = Boolean(diarization && diarization.cliPresent === false);
+
+    let speakrsEligible = recordBannerHelpers && typeof recordBannerHelpers.isSpeakerIdHardwareEligible === 'function'
+      ? recordBannerHelpers.isSpeakerIdHardwareEligible({
+        diarization,
+        platform: normalizedPlatform,
+        arch: normalizedArch,
+        isStoreBuild: store,
+        hasNvidiaGpu: hasDetectedNvidiaGpu({ hasNvidiaGpu, gpuInfo, systemCuda: effectiveSystemCuda }),
+        gpuInfo,
+        cudaInfo,
+        systemCuda: effectiveSystemCuda,
+      })
+      : Boolean(normalizedPlatform === 'darwin' ? normalizedArch === 'arm64' : hasDetectedNvidiaGpu({ hasNvidiaGpu, gpuInfo, systemCuda: effectiveSystemCuda }));
+
+    if (normalizedPlatform === 'linux' && isLinuxDriverBelow(driverVersion, LINUX_SPEAKRS_MIN_DRIVER)) {
+      speakrsEligible = false;
+    }
+    if (cliMissing) {
+      speakrsEligible = false;
+    }
+
+    let diarizationRequirement = '';
+    if (!speakrsEligible) {
+      if (cliMissing) {
+        diarizationRequirement = diarization.cliMissingMessage || diarization.error || 'Speaker ID components are missing. Reinstall AvaNevis to restore them.';
+      } else if (diarization && diarization.availability && diarization.availability.supported === false && diarization.availability.reason) {
+        diarizationRequirement = String(diarization.availability.reason).trim();
+      } else if (normalizedPlatform === 'linux' && isLinuxDriverBelow(driverVersion, LINUX_SPEAKRS_MIN_DRIVER)) {
+        diarizationRequirement = `Speaker ID on Linux requires an NVIDIA GPU (Turing or newer) and driver ${LINUX_SPEAKRS_MIN_DRIVER} or newer. No CUDA Toolkit install is required.`;
+      } else if (gpuStatusHelpers && typeof gpuStatusHelpers.buildBackendGpuGuidance === 'function') {
+        const g = gpuStatusHelpers.buildBackendGpuGuidance({
+          backend: 'speakrs',
+          platform: normalizedPlatform,
+          arch: normalizedArch,
+          isStoreBuild: store,
+          gpuInfo: gpuInfo || { hasGPU: Boolean(hasNvidiaGpu) },
+          cudaInfo,
+          systemCuda: effectiveSystemCuda,
+          availability: diarization && diarization.availability ? diarization.availability : null,
+        });
+        diarizationRequirement = (g && g.message) || 'Requires Apple Silicon or a supported NVIDIA GPU (Turing or newer).';
+      } else {
+        diarizationRequirement = 'Requires Apple Silicon or a supported NVIDIA GPU (Turing or newer).';
+      }
+    }
+
+    const diarizationSizeLabel = historyDetailHelpers && typeof historyDetailHelpers.getDiarizationDownloadSizeLabel === 'function'
+      ? historyDetailHelpers.getDiarizationDownloadSizeLabel(diarization, { platform: normalizedPlatform })
+      : '';
+    const diarizationDownloadNote = store
+      ? (diarizationSizeLabel ? `Model weights download: ${diarizationSizeLabel} (bundled Speakrs CLI included with app).` : 'Model weights only (bundled Speakrs CLI included with app).')
+      : (diarizationSizeLabel ? `Download size: ${diarizationSizeLabel}. Runs locally with no account or token.` : 'Runs locally with no account or token.');
+
+    // ---- Summaries & Chat ----
+    const summaryBusy = Boolean(
+      (summaryProgress && summaryProgress.active && !summaryProgress.terminal)
+      || (summary && (summary.status === 'downloading' || summary.status === 'validating')),
+    );
+    const summaryCancelling = Boolean(summaryProgress && summaryProgress.cancelling);
+
+    let summaryEligible = historyDetailHelpers && typeof historyDetailHelpers.isSummaryHardwareEligible === 'function'
+      ? historyDetailHelpers.isSummaryHardwareEligible({
+        summary,
+        platform: normalizedPlatform,
+        arch: normalizedArch,
+        isStoreBuild: store,
+        hasNvidiaGpu: hasDetectedNvidiaGpu({ hasNvidiaGpu, gpuInfo, systemCuda: effectiveSystemCuda }),
+        gpuInfo,
+        cudaInfo,
+        systemCuda: effectiveSystemCuda,
+      })
+      : Boolean(normalizedPlatform === 'darwin' ? normalizedArch === 'arm64' : hasDetectedNvidiaGpu({ hasNvidiaGpu, gpuInfo, systemCuda: effectiveSystemCuda }));
+
+    if (normalizedPlatform === 'linux' && isLinuxDriverBelow(driverVersion, LINUX_CUDA13_MIN_DRIVER)) {
+      summaryEligible = false;
+    }
+
+    const modelOptions = buildSummaryModelOptions(summaryLibrary, { isStoreBuild: store, formatBytes: fmt });
+    const readyModels = modelOptions.filter((m) => m.ready);
+    const summaryReady = Boolean(
+      readyModels.length > 0
+      || (summary && summary.status === 'ready' && summary.setupComplete),
+    );
+    const installedModelName = readyModels.length > 0
+      ? ((summaryLibrary && summaryLibrary.defaultModelId && readyModels.find((m) => m.modelId === summaryLibrary.defaultModelId)?.modelName) || readyModels[0].modelName)
+      : ((summary && summary.modelName) || '');
+
+    const selectedModel = selectOnboardingSummaryModel(modelOptions, {
+      preferredModelId: selectedSummaryModelId,
+      defaultModelId: summaryLibrary && summaryLibrary.defaultModelId ? summaryLibrary.defaultModelId : '',
+    });
+
+    const memoryInsufficient = Boolean(
+      summaryEligible
+      && !summaryReady
+      && modelOptions.length > 0
+      && !selectedModel
+      && modelOptions.every((m) => m.memoryBlocked),
+    );
+    const storageInsufficient = Boolean(
+      summaryEligible
+      && !summaryReady
+      && modelOptions.length > 0
+      && !selectedModel
+      && !memoryInsufficient
+      && modelOptions.every((m) => m.disabled),
+    );
+
+    let summaryRequirement = '';
+    if (!summaryEligible) {
+      if (summary && summary.availability && summary.availability.supported === false && summary.availability.reason) {
+        summaryRequirement = String(summary.availability.reason).trim();
+      } else if (normalizedPlatform === 'linux' && isLinuxDriverBelow(driverVersion, LINUX_CUDA13_MIN_DRIVER)) {
+        summaryRequirement = `Summaries & Chat on Linux requires an NVIDIA GPU (Turing or newer) and driver ${LINUX_CUDA13_MIN_DRIVER} or newer for CUDA 13.`;
+      } else if (gpuStatusHelpers && typeof gpuStatusHelpers.buildBackendGpuGuidance === 'function') {
+        const g = gpuStatusHelpers.buildBackendGpuGuidance({
+          backend: 'summary',
+          platform: normalizedPlatform,
+          arch: normalizedArch,
+          isStoreBuild: store,
+          gpuInfo: gpuInfo || { hasGPU: Boolean(hasNvidiaGpu) },
+          cudaInfo,
+          systemCuda: effectiveSystemCuda,
+          availability: summary && summary.availability ? summary.availability : null,
+        });
+        summaryRequirement = (g && g.message) || 'Requires Apple Silicon or a supported NVIDIA GPU with CUDA 13.';
+      } else {
+        summaryRequirement = 'Requires Apple Silicon or a supported NVIDIA GPU with CUDA 13.';
+      }
+    } else if (memoryInsufficient) {
+      const firstReason = modelOptions.find((m) => m.disabledReason)?.disabledReason || '';
+      summaryRequirement = firstReason || 'This device does not have enough GPU or unified memory for local Summaries & Chat models.';
+    } else if (storageInsufficient) {
+      const firstReason = modelOptions.find((m) => m.disabledReason)?.disabledReason || '';
+      summaryRequirement = firstReason || 'Not enough free disk space for local Summaries & Chat models.';
+    }
+
+    const showModelPicker = Boolean(summaryEligible && !memoryInsufficient && !storageInsufficient && modelOptions.length > 0);
+    const selectedIsReady = Boolean(selectedModel && selectedModel.ready);
+    const showSummarySetupButton = Boolean(
+      summaryEligible
+      && !memoryInsufficient
+      && !storageInsufficient
+      && !summaryBusy
+      && (showModelPicker ? Boolean(selectedModel && !selectedIsReady) : !summaryReady),
+    );
+
+    const summarySizeLabel = selectedModel && selectedModel.downloadBytes
+      ? fmt(selectedModel.downloadBytes)
+      : (summary && summary.storage && Number(summary.storage.estimatedDownloadBytes) > 0
+        ? fmt(summary.storage.estimatedDownloadBytes)
+        : '');
+
+    const summaryDownloadNote = store
+      ? (summarySizeLabel
+        ? `Model weights only (${summarySizeLabel}) · Runtime included with app.`
+        : 'Model weights only · Runtime included with app.')
+      : (summarySizeLabel
+        ? `Downloads ${summarySizeLabel} to this device. Runs locally on demand.`
+        : 'Downloads to this device and runs locally on demand.');
+
+    const anyAddonBusy = diarizationBusy || summaryBusy;
+
+    return {
+      anyAddonBusy,
+      diarization: {
+        isEligible: speakrsEligible,
+        isReady: diarizationReady,
+        isBusy: diarizationBusy,
+        isCancelling: diarizationCancelling,
+        showSetupButton: Boolean(speakrsEligible && !diarizationReady && !diarizationBusy),
+        setupDisabled: Boolean(summaryBusy),
+        showCancelButton: diarizationBusy,
+        cancelDisabled: diarizationCancelling,
+        buttonLabel: 'Set up Speaker ID',
+        cancelButtonLabel: diarizationCancelling ? 'Cancelling…' : 'Cancel',
+        statusBadge: diarizationReady ? 'Ready' : (diarizationBusy ? 'Setting up' : (speakrsEligible ? 'Optional' : 'Unavailable')),
+        statusTone: diarizationReady ? 'ready' : (diarizationBusy ? 'active' : 'muted'),
+        downloadSizeLabel: diarizationSizeLabel,
+        downloadNote: diarizationDownloadNote,
+        requirementText: diarizationRequirement,
+        progress: {
+          visible: diarizationBusy,
+          percent: diarizationProgress && Number.isFinite(diarizationProgress.percent) ? Math.round(diarizationProgress.percent) : null,
+          text: (diarizationProgress && diarizationProgress.message) || 'Setting up Speaker ID…',
+        },
+        errorText: Boolean(diarizationProgress && diarizationProgress.error && diarizationProgress.message)
+          ? String(diarizationProgress.message)
+          : '',
+      },
+      summary: {
+        isEligible: summaryEligible,
+        isReady: summaryReady,
+        isBusy: summaryBusy,
+        isCancelling: summaryCancelling,
+        memoryInsufficient,
+        storageInsufficient,
+        installedModelName,
+        showModelPicker,
+        modelOptions,
+        selectedModelId: selectedModel ? selectedModel.modelId : null,
+        selectedModelName: selectedModel ? selectedModel.modelName : '',
+        selectedModelReady: selectedIsReady,
+        showSetupButton: showSummarySetupButton,
+        setupDisabled: Boolean(diarizationBusy),
+        showCancelButton: summaryBusy,
+        cancelDisabled: summaryCancelling,
+        buttonLabel: selectedModel ? `Download ${selectedModel.modelName}` : 'Set up Summaries & Chat',
+        cancelButtonLabel: summaryCancelling ? 'Cancelling…' : 'Cancel',
+        statusBadge: summaryReady ? 'Ready' : (summaryBusy ? 'Setting up' : (summaryEligible && !memoryInsufficient ? 'Optional' : 'Unavailable')),
+        statusTone: summaryReady ? 'ready' : (summaryBusy ? 'active' : 'muted'),
+        downloadSizeLabel: summarySizeLabel,
+        downloadNote: summaryDownloadNote,
+        requirementText: summaryRequirement,
+        progress: {
+          visible: summaryBusy,
+          percent: summaryProgress && Number.isFinite(summaryProgress.percent) ? Math.round(summaryProgress.percent) : null,
+          text: (summaryProgress && summaryProgress.message) || 'Setting up Summaries & Chat…',
+        },
+        errorText: Boolean(summaryProgress && summaryProgress.error && summaryProgress.message)
+          ? String(summaryProgress.message)
+          : '',
+      },
+    };
+  }
+
+  // ==========================================================================
+  // Step 5: Finish Summary View
+  // ==========================================================================
+
+  function buildOnboardingFinishStepView({
+    parakeetStatus = null,
+    parakeetBusy = false,
+    aiStatus = null,
+    diarizationBusy = false,
+    summaryBusy = false,
+    selectedMicName = '',
+    defaultCaptureMode = 'mic-and-desktop',
+    language = 'auto',
+  } = {}) {
+    const pStatus = String((parakeetStatus && parakeetStatus.status) || '').trim().toLowerCase();
+    const diarization = aiStatus && aiStatus.features ? aiStatus.features.diarization : null;
+    const summary = aiStatus && aiStatus.features ? aiStatus.features.summary : null;
+    const readyLibraryModel = aiStatus && aiStatus.summaryLibrary && Array.isArray(aiStatus.summaryLibrary.models)
+      ? aiStatus.summaryLibrary.models.find((m) => m && m.installed && m.setupComplete && m.status === 'ready')
+      : null;
+
+    const transcriptionItem = parakeetBusy
+      ? { id: 'transcription', label: 'Transcription (Parakeet v3)', status: 'Downloading in background', detail: 'Progress stays visible in the top-bar Downloads indicator.', tone: 'active' }
+      : (pStatus === 'ready'
+        ? { id: 'transcription', label: 'Transcription (Parakeet v3)', status: 'Ready', detail: 'New recordings will transcribe automatically on this device.', tone: 'ready' }
+        : (pStatus === 'unsupported'
+          ? { id: 'transcription', label: 'Transcription (Parakeet v3)', status: 'Unavailable', detail: 'Audio recording works locally; transcription requires supported hardware.', tone: 'muted' }
+          : { id: 'transcription', label: 'Transcription (Parakeet v3)', status: 'Skipped', detail: 'You can still record audio now and set up Parakeet anytime in Settings.', tone: 'muted' }));
+
+    const diarizationReady = Boolean(diarization && (diarization.status === 'ready' || diarization.setupComplete));
+    const diarizationItem = diarizationBusy
+      ? { id: 'diarization', label: 'Speaker ID (Speakrs)', status: 'Downloading in background', detail: 'Progress stays visible in the top-bar Downloads indicator.', tone: 'active' }
+      : (diarizationReady
+        ? { id: 'diarization', label: 'Speaker ID (Speakrs)', status: 'Ready', detail: 'Speakers are labelled automatically in new transcripts.', tone: 'ready' }
+        : { id: 'diarization', label: 'Speaker ID (Speakrs)', status: 'Optional', detail: 'Set up anytime in Settings > AI Add-ons.', tone: 'muted' });
+
+    const summaryReady = Boolean(readyLibraryModel || (summary && summary.status === 'ready' && summary.setupComplete));
+    const summaryModelName = (readyLibraryModel && readyLibraryModel.modelName) || (summary && summary.modelName) || '';
+    const summaryItem = summaryBusy
+      ? { id: 'summary', label: 'Summaries & Chat', status: 'Downloading in background', detail: 'Progress stays visible in the top-bar Downloads indicator.', tone: 'active' }
+      : (summaryReady
+        ? { id: 'summary', label: 'Summaries & Chat', status: 'Ready', detail: summaryModelName ? `Using ${summaryModelName} locally on demand.` : 'Ready for summaries and Chat on demand.', tone: 'ready' }
+        : { id: 'summary', label: 'Summaries & Chat', status: 'Optional', detail: 'Set up anytime in Settings > AI Add-ons.', tone: 'muted' });
+
+    const modeOption = CAPTURE_MODE_OPTIONS.find((opt) => opt.value === defaultCaptureMode) || CAPTURE_MODE_OPTIONS[0];
+    const langLabel = transcriptionEngineHelpers && typeof transcriptionEngineHelpers.getTranscriptionLanguageLabel === 'function'
+      ? transcriptionEngineHelpers.getTranscriptionLanguageLabel(language)
+      : (language === 'auto' || !language ? 'Auto-detect' : String(language));
+    const micText = String(selectedMicName || '').trim() || 'System default microphone';
+
+    const audioItem = {
+      id: 'audio',
+      label: 'Audio & capture',
+      status: 'Configured',
+      detail: `${micText} · ${modeOption.label} · ${langLabel}`,
+      tone: 'ready',
+    };
+
+    const hasBackgroundDownloads = Boolean(parakeetBusy || diarizationBusy || summaryBusy);
+    return {
+      items: [transcriptionItem, diarizationItem, summaryItem, audioItem],
+      hasBackgroundDownloads,
+      backgroundDownloadsNote: hasBackgroundDownloads
+        ? 'Your active downloads will continue running in the background and stay visible in the top-bar Downloads indicator.'
+        : '',
+      finishButtonLabel: 'Start using AvaNevis',
+    };
+  }
+
+  // ==========================================================================
+  // Accessibility: Focus Trap Helper
+  // ==========================================================================
+
+  function resolveOnboardingFocusTrapAction({
+    key = '',
+    shiftKey = false,
+    activeIndex = -1,
+    focusableCount = 0,
+  } = {}) {
+    if (key === 'Escape') {
+      return { action: 'skip' };
+    }
+    if (key !== 'Tab' || focusableCount <= 0) {
+      return { action: 'none' };
+    }
+    if (activeIndex < 0 || activeIndex >= focusableCount) {
+      return { action: 'focus', targetIndex: shiftKey ? focusableCount - 1 : 0 };
+    }
+    if (!shiftKey && activeIndex === focusableCount - 1) {
+      return { action: 'focus', targetIndex: 0 };
+    }
+    if (shiftKey && activeIndex === 0) {
+      return { action: 'focus', targetIndex: focusableCount - 1 };
+    }
+    return { action: 'none' };
+  }
+
+  return {
+    ONBOARDING_VERSION,
+    ONBOARDING_STEP_IDS,
+    evaluateOnboardingStartup,
+    buildOnboardingCompletionPatch,
+    shouldShowOnboardingCudaStep,
+    computeOnboardingSteps,
+    buildOnboardingStepAnnouncement,
+    buildOnboardingCudaStepView,
+    buildOnboardingTranscriptionStepView,
+    buildOnboardingSettingsStepView,
+    buildOnboardingAddonsStepView,
+    buildOnboardingFinishStepView,
+    selectOnboardingSummaryModel,
+    resolveOnboardingFocusTrapAction,
+  };
+}));

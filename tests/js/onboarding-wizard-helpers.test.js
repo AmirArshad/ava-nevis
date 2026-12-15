@@ -1,0 +1,947 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const { ROOT, readUtf8 } = require('./source-scan-helpers');
+
+const {
+  ONBOARDING_VERSION,
+  ONBOARDING_STEP_IDS,
+  evaluateOnboardingStartup,
+  buildOnboardingCompletionPatch,
+  shouldShowOnboardingCudaStep,
+  computeOnboardingSteps,
+  buildOnboardingStepAnnouncement,
+  buildOnboardingCudaStepView,
+  buildOnboardingTranscriptionStepView,
+  buildOnboardingSettingsStepView,
+  buildOnboardingAddonsStepView,
+  buildOnboardingFinishStepView,
+  selectOnboardingSummaryModel,
+  resolveOnboardingFocusTrapAction,
+} = require('../../src/renderer/onboarding-wizard-helpers');
+
+const formatTestBytes = (bytes) => {
+  const value = Number(bytes) || 0;
+  if (value >= 1024 ** 3) return `${(value / (1024 ** 3)).toFixed(1)} GB`;
+  if (value >= 1024 ** 2) return `${Math.round(value / (1024 ** 2))} MB`;
+  if (value >= 1024) return `${Math.round(value / 1024)} KB`;
+  return `${Math.round(value)} B`;
+};
+
+const STORE_NO_RUNTIME_DOWNLOAD_RE = /\b(wheel|wheels|executable|executables|installer|pip|download[^.\n]{0,40}runtime|runtime[^.\n]{0,30}download)\b/i;
+
+function assertStoreCopyClean(text, label) {
+  assert.doesNotMatch(String(text || ''), STORE_NO_RUNTIME_DOWNLOAD_RE, `Store copy must not mention runtime/wheel/executable downloads (${label}): ${text}`);
+}
+
+const WIN_DIRECT_ADAPTERS = [
+  {
+    adapterId: 'parakeet-onnx-win-cpu-v1',
+    device: 'cpu',
+    executionPrecision: 'int8',
+    downloadBytes: 670_600_000,
+    bundledRuntime: true,
+  },
+  {
+    adapterId: 'parakeet-onnx-win-cuda-v1',
+    device: 'cuda',
+    executionPrecision: 'float32',
+    downloadBytes: 2_950_000_000,
+  },
+];
+
+const LINUX_DIRECT_ADAPTERS = [
+  {
+    adapterId: 'parakeet-onnx-linux-cpu-v1',
+    device: 'cpu',
+    executionPrecision: 'int8',
+    downloadBytes: 670_600_000,
+    bundledRuntime: true,
+  },
+  {
+    adapterId: 'parakeet-onnx-linux-cuda-v1',
+    device: 'cuda',
+    executionPrecision: 'float32',
+    downloadBytes: 3_100_000_000,
+  },
+];
+
+const WIN_STORE_ADAPTERS = [
+  {
+    adapterId: 'parakeet-onnx-win-cpu-v1',
+    device: 'cpu',
+    executionPrecision: 'int8',
+    downloadBytes: 670_600_000,
+    bundledRuntime: true,
+  },
+  {
+    adapterId: 'parakeet-onnx-win-cuda-v1',
+    device: 'cuda',
+    executionPrecision: 'float32',
+    downloadBytes: 2_510_000_000,
+    bundledRuntime: true,
+  },
+];
+
+const SAMPLE_SUMMARY_LIBRARY = {
+  defaultModelId: 'qwen35-9b-q4',
+  availableBytes: 50 * 1024 ** 3,
+  models: [
+    {
+      modelId: 'gemma4-e4b',
+      modelName: 'Gemma 4 E4B',
+      tier: 'compact',
+      installed: false,
+      setupComplete: false,
+      status: 'notConfigured',
+      modelDownloadBytes: 3_200_000_000,
+      runtimeDownloadBytes: 180_000_000,
+      additionalDownloadBytes: 3_380_000_000,
+      fit: { status: 'fits', blocked: false, label: 'Fits on this GPU' },
+      storageFit: { ok: true },
+    },
+    {
+      modelId: 'qwen35-9b-q4',
+      modelName: 'Qwen 3.5 9B',
+      tier: 'balanced',
+      recommended: true,
+      installed: false,
+      setupComplete: false,
+      status: 'notConfigured',
+      modelDownloadBytes: 5_600_000_000,
+      runtimeDownloadBytes: 180_000_000,
+      additionalDownloadBytes: 5_780_000_000,
+      fit: { status: 'fits', blocked: false, label: 'Fits on this GPU' },
+      storageFit: { ok: true },
+    },
+    {
+      modelId: 'qwen4-35b',
+      modelName: 'Qwen 4 35B',
+      tier: 'high-capability',
+      installed: false,
+      setupComplete: false,
+      status: 'notConfigured',
+      modelDownloadBytes: 22_000_000_000,
+      runtimeDownloadBytes: 180_000_000,
+      additionalDownloadBytes: 22_180_000_000,
+      fit: { status: 'needs_more_memory', blocked: true, reason: 'Needs at least 24 GB VRAM (12 GB detected).' },
+      storageFit: { ok: true },
+    },
+  ],
+};
+
+// ============================================================================
+// 1. Persistence & Upgrade Rule
+// ============================================================================
+
+test('evaluateOnboardingStartup handles fresh install, upgrade rule, completed v1, and transient unknown status', () => {
+  assert.equal(ONBOARDING_VERSION, 1);
+
+  // Fresh install (not-installed) -> show wizard
+  const fresh = evaluateOnboardingStartup({
+    settings: {},
+    parakeetStatus: { status: 'not-installed', installed: false },
+  });
+  assert.equal(fresh.action, 'show-wizard');
+  assert.equal(fresh.shouldShow, true);
+  assert.equal(fresh.shouldMarkComplete, false);
+
+  // Fresh install on unsupported Mac -> still allow wizard (preferred settings / info)
+  const unsupportedFresh = evaluateOnboardingStartup({
+    settings: { onboardingCompleted: false, onboardingVersion: 0 },
+    parakeetStatus: { status: 'unsupported', installed: false },
+  });
+  assert.equal(unsupportedFresh.action, 'show-wizard');
+
+  // Upgrade rule: existing install with Parakeet ready -> silently mark complete and NEVER show
+  const upgradeReady = evaluateOnboardingStartup({
+    settings: {},
+    parakeetStatus: { status: 'ready', installed: true },
+  });
+  assert.equal(upgradeReady.action, 'mark-complete-silently');
+  assert.equal(upgradeReady.shouldShow, false);
+  assert.equal(upgradeReady.shouldMarkComplete, true);
+  assert.equal(upgradeReady.version, ONBOARDING_VERSION);
+
+  // Upgrade rule: existing install with installed=true (even if repair-required) -> silently mark complete
+  const upgradeInstalled = evaluateOnboardingStartup({
+    settings: { onboardingCompleted: false, onboardingVersion: 0 },
+    parakeetStatus: { status: 'repair-required', installed: true },
+  });
+  assert.equal(upgradeInstalled.action, 'mark-complete-silently');
+  assert.equal(upgradeInstalled.shouldShow, false);
+  assert.equal(upgradeInstalled.shouldMarkComplete, true);
+
+  // Already completed at current version -> do nothing
+  const completed = evaluateOnboardingStartup({
+    settings: { onboardingCompleted: true, onboardingVersion: ONBOARDING_VERSION },
+    parakeetStatus: { status: 'not-installed', installed: false },
+  });
+  assert.equal(completed.action, 'none');
+  assert.equal(completed.shouldShow, false);
+  assert.equal(completed.shouldMarkComplete, false);
+
+  // Transient unknown / checking / missing status -> never falsely complete or nag
+  for (const status of [null, undefined, {}, { status: 'unknown' }, { status: 'checking' }]) {
+    const transient = evaluateOnboardingStartup({
+      settings: {},
+      parakeetStatus: status,
+    });
+    assert.equal(transient.action, 'none');
+    assert.equal(transient.shouldShow, false);
+    assert.equal(transient.shouldMarkComplete, false);
+  }
+
+  assert.deepEqual(buildOnboardingCompletionPatch(), {
+    onboardingCompleted: true,
+    onboardingVersion: ONBOARDING_VERSION,
+  });
+});
+
+// ============================================================================
+// 2. Dynamic Step Computation & Conditional CUDA / Parakeet Auto-Skip
+// ============================================================================
+
+test('computeOnboardingSteps auto-skips CUDA step on Apple Silicon, CPU-only, and CUDA-13-ready machines', () => {
+  // Apple Silicon fresh install -> skips CUDA step
+  const macSteps = computeOnboardingSteps({
+    platform: 'darwin',
+    arch: 'arm64',
+    parakeetStatus: { status: 'not-installed' },
+    gpuInfo: { hasGPU: false },
+  });
+  assert.deepEqual(macSteps.map((s) => s.id), ['transcription', 'settings', 'addons', 'finish']);
+
+  // CPU-only Windows without NVIDIA GPU -> skips CUDA step
+  const cpuWinSteps = computeOnboardingSteps({
+    platform: 'win32',
+    arch: 'x64',
+    parakeetStatus: { status: 'not-installed' },
+    gpuInfo: { hasGPU: false },
+  });
+  assert.deepEqual(cpuWinSteps.map((s) => s.id), ['transcription', 'settings', 'addons', 'finish']);
+
+  // Windows Direct NVIDIA GPU already CUDA 13 ready -> skips CUDA step
+  const readyNvidiaSteps = computeOnboardingSteps({
+    platform: 'win32',
+    arch: 'x64',
+    parakeetStatus: { status: 'not-installed' },
+    gpuInfo: { hasGPU: true, computeCapability: '8.6', gpuName: 'RTX 3080' },
+    systemCuda: {
+      overallStatus: 'ready',
+      driver: { available: true, driverVersion: '581.00', computeCapability: '8.6' },
+      backends: {
+        speakrs: { ready: true, status: 'ready' },
+        llamaCpp: { ready: true, status: 'ready' },
+        parakeetGpu: { ready: true, status: 'ready' },
+      },
+    },
+  });
+  assert.deepEqual(readyNvidiaSteps.map((s) => s.id), ['transcription', 'settings', 'addons', 'finish']);
+
+  // Windows Store NVIDIA GPU missing CUDA 13 Toolkit/cuDNN -> includes CUDA step FIRST
+  const storeMissingCudaSteps = computeOnboardingSteps({
+    platform: 'win32',
+    arch: 'x64',
+    isStoreBuild: true,
+    parakeetStatus: { status: 'not-installed' },
+    gpuInfo: { hasGPU: true, computeCapability: '8.9', gpuName: 'RTX 4070' },
+    systemCuda: {
+      overallStatus: 'missing_components',
+      driver: { available: true, driverVersion: '581.00', gpuName: 'RTX 4070', computeCapability: '8.9' },
+      backends: {
+        speakrs: { ready: true, status: 'ready' },
+        llamaCpp: { ready: false, status: 'missing_cuda_toolkit', code: 'MISSING_CUDA_TOOLKIT', cudaMajor: 13 },
+        parakeetGpu: { ready: false, status: 'missing_cuda_toolkit', code: 'MISSING_CUDA_13' },
+      },
+    },
+  });
+  assert.deepEqual(storeMissingCudaSteps.map((s) => s.id), ['cuda', 'transcription', 'settings', 'addons', 'finish']);
+
+  // Linux Direct NVIDIA with old driver (550 < 580.65.06) -> includes CUDA step FIRST
+  const linuxOldDriverSteps = computeOnboardingSteps({
+    platform: 'linux',
+    arch: 'x64',
+    parakeetStatus: { status: 'not-installed' },
+    gpuInfo: { hasGPU: true, computeCapability: '8.6', driverVersion: '550.54.14', gpuName: 'RTX 3060' },
+  });
+  assert.deepEqual(linuxOldDriverSteps.map((s) => s.id), ['cuda', 'transcription', 'settings', 'addons', 'finish']);
+
+  // Linux Direct with legacy managed CUDA 12 tree -> includes CUDA step FIRST
+  const linuxLegacySteps = computeOnboardingSteps({
+    platform: 'linux',
+    arch: 'x64',
+    parakeetStatus: { status: 'not-installed' },
+    gpuInfo: { hasGPU: true, computeCapability: '8.6', driverVersion: '580.88.01' },
+    cudaInfo: { managedRuntimePresent: true, managedRuntimeBytes: 1_500_000_000 },
+  });
+  assert.deepEqual(linuxLegacySteps.map((s) => s.id), ['cuda', 'transcription', 'settings', 'addons', 'finish']);
+
+  // First-launch skips Parakeet step when Parakeet is already ready; rerun keeps it visible for review
+  const firstLaunchReadyParakeet = computeOnboardingSteps({
+    mode: 'first-launch',
+    platform: 'darwin',
+    arch: 'arm64',
+    parakeetStatus: { status: 'ready', installed: true },
+  });
+  assert.deepEqual(firstLaunchReadyParakeet.map((s) => s.id), ['settings', 'addons', 'finish']);
+
+  const rerunReadyParakeet = computeOnboardingSteps({
+    mode: 'rerun',
+    platform: 'darwin',
+    arch: 'arm64',
+    parakeetStatus: { status: 'ready', installed: true },
+  });
+  assert.deepEqual(rerunReadyParakeet.map((s) => s.id), ['transcription', 'settings', 'addons', 'finish']);
+
+  assert.equal(shouldShowOnboardingCudaStep({ platform: 'darwin', arch: 'arm64', gpuInfo: { hasGPU: true } }), false);
+  assert.deepEqual(ONBOARDING_STEP_IDS, ['cuda', 'transcription', 'settings', 'addons', 'finish']);
+});
+
+test('buildOnboardingCudaStepView produces Store-safe guidance and legacy CUDA 12 note', () => {
+  const storeView = buildOnboardingCudaStepView({
+    platform: 'win32',
+    arch: 'x64',
+    isStoreBuild: true,
+    gpuInfo: { hasGPU: true, gpuName: 'RTX 4070', computeCapability: '8.9' },
+    systemCuda: {
+      overallStatus: 'missing_components',
+      driver: { available: true, driverVersion: '581.00', gpuName: 'RTX 4070', computeCapability: '8.9' },
+      cuda13: null,
+      cudnn9: { found: false },
+      backends: {
+        speakrs: { ready: true, status: 'ready' },
+        llamaCpp: { ready: false, status: 'missing_cuda_toolkit', code: 'MISSING_CUDA_TOOLKIT', cudaMajor: 13 },
+        parakeetGpu: { ready: false, status: 'missing_cuda_toolkit', code: 'MISSING_CUDA_13', guidance: 'Install CUDA 13 Toolkit and cuDNN 9.' },
+      },
+    },
+  });
+  assert.equal(storeView.showRecheckButton, true);
+  assert.equal(storeView.isStoreBuild, true);
+  assert.ok(storeView.components.length >= 3);
+  assert.ok(storeView.links.some((link) => link.url === 'https://developer.nvidia.com/cuda-downloads'));
+  assertStoreCopyClean(storeView.summary, 'store cuda summary');
+  assertStoreCopyClean(storeView.guidanceBody, 'store cuda guidance');
+
+  const linuxLegacyView = buildOnboardingCudaStepView({
+    platform: 'linux',
+    arch: 'x64',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, gpuName: 'RTX 3080', computeCapability: '8.6', driverVersion: '580.88.01' },
+    cudaInfo: { managedRuntimePresent: true, managedRuntimeBytes: 1_500_000_000 },
+  });
+  assert.equal(linuxLegacyView.hasLegacyCuda12, true);
+  assert.equal(linuxLegacyView.showOpenSettingsLink, true);
+  assert.match(linuxLegacyView.legacyCudaNote, /CUDA 12/i);
+});
+
+// ============================================================================
+// 3. Transcription Step (Parakeet v3) across Platforms & Store Mode
+// ============================================================================
+
+test('buildOnboardingTranscriptionStepView covers Windows Direct, Linux Direct, Windows Store, macOS arm64, and macOS x64', () => {
+  // Windows Direct with eligible NVIDIA GPU: CPU default + explicit opt-in CUDA 13 radio choice
+  const winDirectGpu = buildOnboardingTranscriptionStepView({
+    platform: 'win32',
+    arch: 'x64',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, computeCapability: '8.6', gpuName: 'RTX 3080' },
+    parakeetStatus: {
+      status: 'not-installed',
+      device: 'cpu',
+      downloadBytes: 670_600_000,
+      bundledRuntime: true,
+      availableAdapters: WIN_DIRECT_ADAPTERS,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(winDirectGpu.showVariantPicker, true);
+  assert.equal(winDirectGpu.selectedAdapterId, 'parakeet-onnx-win-cpu-v1');
+  assert.equal(winDirectGpu.selectedDevice, 'cpu');
+  assert.equal(winDirectGpu.variants.length, 2);
+  assert.equal(winDirectGpu.variants[0].device, 'cpu');
+  assert.equal(winDirectGpu.variants[1].device, 'cuda');
+  assert.match(winDirectGpu.variants[0].sizeLabel, /640 MB|670/);
+  assert.match(winDirectGpu.variants[1].sizeLabel, /2\.7 GB|2\.8 GB/);
+  assert.equal(winDirectGpu.canSetup, true);
+
+  // Explicit opt-in to CUDA selects CUDA adapter
+  const winDirectCudaOptIn = buildOnboardingTranscriptionStepView({
+    platform: 'win32',
+    arch: 'x64',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, computeCapability: '8.6', gpuName: 'RTX 3080' },
+    selectedAdapterId: 'parakeet-onnx-win-cuda-v1',
+    parakeetStatus: {
+      status: 'not-installed',
+      device: 'cpu',
+      downloadBytes: 670_600_000,
+      availableAdapters: WIN_DIRECT_ADAPTERS,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(winDirectCudaOptIn.selectedAdapterId, 'parakeet-onnx-win-cuda-v1');
+  assert.equal(winDirectCudaOptIn.selectedDevice, 'cuda');
+
+  // Windows Direct CPU-only (no NVIDIA GPU): CPU only, no CUDA picker
+  const winDirectCpuOnly = buildOnboardingTranscriptionStepView({
+    platform: 'win32',
+    arch: 'x64',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: false },
+    parakeetStatus: {
+      status: 'not-installed',
+      device: 'cpu',
+      downloadBytes: 670_600_000,
+      bundledRuntime: true,
+      availableAdapters: WIN_DIRECT_ADAPTERS,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(winDirectCpuOnly.showVariantPicker, false);
+  assert.equal(winDirectCpuOnly.selectedDevice, 'cpu');
+  assert.equal(winDirectCpuOnly.canSetup, true);
+
+  // Linux Direct with eligible NVIDIA GPU (driver >= 580.65.06): CPU default + explicit CUDA 13 opt-in
+  const linuxDirectGpu = buildOnboardingTranscriptionStepView({
+    platform: 'linux',
+    arch: 'x64',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, computeCapability: '8.6', driverVersion: '580.88.01' },
+    parakeetStatus: {
+      status: 'not-installed',
+      device: 'cpu',
+      downloadBytes: 670_600_000,
+      bundledRuntime: true,
+      availableAdapters: LINUX_DIRECT_ADAPTERS,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(linuxDirectGpu.showVariantPicker, true);
+  assert.equal(linuxDirectGpu.selectedDevice, 'cpu');
+  assert.equal(linuxDirectGpu.variants[1].adapterId, 'parakeet-onnx-linux-cuda-v1');
+
+  // Linux Direct with driver 550 (below CUDA 13 580.65.06 floor): CPU only, no CUDA opt-in
+  const linuxOldDriver = buildOnboardingTranscriptionStepView({
+    platform: 'linux',
+    arch: 'x64',
+    isStoreBuild: false,
+    gpuInfo: { hasGPU: true, computeCapability: '8.6', driverVersion: '550.54.14' },
+    parakeetStatus: {
+      status: 'not-installed',
+      device: 'cpu',
+      downloadBytes: 670_600_000,
+      bundledRuntime: true,
+      availableAdapters: LINUX_DIRECT_ADAPTERS,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(linuxOldDriver.showVariantPicker, false);
+  assert.equal(linuxOldDriver.selectedDevice, 'cpu');
+
+  // Windows Store WITHOUT verified CUDA 13 + cuDNN 9: weights only, no CUDA choice, Store-safe copy
+  const winStoreNoCuda = buildOnboardingTranscriptionStepView({
+    platform: 'win32',
+    arch: 'x64',
+    isStoreBuild: true,
+    gpuInfo: { hasGPU: true, computeCapability: '8.9' },
+    systemCuda: {
+      driver: { available: true, driverVersion: '581.00', computeCapability: '8.9' },
+      backends: { parakeetGpu: { ready: false, status: 'missing_cudnn' } },
+    },
+    parakeetStatus: {
+      status: 'not-installed',
+      device: 'cpu',
+      downloadBytes: 670_600_000,
+      bundledRuntime: true,
+      availableAdapters: WIN_STORE_ADAPTERS,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(winStoreNoCuda.showVariantPicker, false);
+  assert.equal(winStoreNoCuda.selectedDevice, 'cpu');
+  assert.ok(winStoreNoCuda.gpuNote, 'shows read-only Store CUDA note when NVIDIA GPU present');
+  assertStoreCopyClean(winStoreNoCuda.variantDetail, 'store cpu detail');
+  assertStoreCopyClean(winStoreNoCuda.downloadSummary, 'store cpu downloadSummary');
+  assertStoreCopyClean(winStoreNoCuda.consentNote, 'store cpu consentNote');
+  assertStoreCopyClean(winStoreNoCuda.gpuNote, 'store cpu gpuNote');
+
+  // Windows Store WITH verified CUDA 13 + cuDNN 9: offers CUDA 13 weights opt-in, Store-safe copy
+  const winStoreCudaReady = buildOnboardingTranscriptionStepView({
+    platform: 'win32',
+    arch: 'x64',
+    isStoreBuild: true,
+    gpuInfo: { hasGPU: true, computeCapability: '8.9' },
+    systemCuda: {
+      driver: { available: true, driverVersion: '581.00', computeCapability: '8.9' },
+      cuda13: { version: '13.5' },
+      cudnn9: { found: true, cudaMajor: 13 },
+      backends: { parakeetGpu: { ready: true, status: 'ready' } },
+    },
+    parakeetStatus: {
+      status: 'not-installed',
+      device: 'cpu',
+      downloadBytes: 670_600_000,
+      bundledRuntime: true,
+      availableAdapters: WIN_STORE_ADAPTERS,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(winStoreCudaReady.showVariantPicker, true);
+  assert.equal(winStoreCudaReady.selectedDevice, 'cpu');
+  for (const variant of winStoreCudaReady.variants) {
+    assertStoreCopyClean(variant.detail, `store variant ${variant.device}`);
+  }
+  assertStoreCopyClean(winStoreCudaReady.consentNote, 'store cuda consentNote');
+
+  // macOS Apple Silicon (arm64): MLX Metal
+  const macArm = buildOnboardingTranscriptionStepView({
+    platform: 'darwin',
+    arch: 'arm64',
+    parakeetStatus: {
+      status: 'not-installed',
+      device: 'metal',
+      downloadBytes: 1_240_000_000,
+      bundledRuntime: true,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(macArm.showVariantPicker, false);
+  assert.match(macArm.variantTitle, /Apple Silicon|MLX/i);
+  assert.equal(macArm.canSetup, true);
+  assert.match(macArm.downloadSummary, /1\.2 GB/);
+
+  // macOS Intel (x64): unsupported read-only, no setup button
+  const macIntel = buildOnboardingTranscriptionStepView({
+    platform: 'darwin',
+    arch: 'x64',
+    parakeetStatus: { status: 'unsupported' },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(macIntel.isUnsupported, true);
+  assert.equal(macIntel.canSetup, false);
+  assert.match(macIntel.unsupportedMessage, /Apple Silicon/i);
+});
+
+// ============================================================================
+// 4. Optional AI Add-ons & Inline Summaries Model Picker
+// ============================================================================
+
+test('buildOnboardingAddonsStepView enforces independent Linux Speakrs vs Summaries CUDA 13 gates and hardware ceilings', () => {
+  // Linux NVIDIA Turing+ with driver 550.54.14: PASSES Speakrs (>= 525.60.13), FAILS Summaries CUDA 13 (< 580.65.06)
+  const linuxDriver550 = buildOnboardingAddonsStepView({
+    platform: 'linux',
+    arch: 'x64',
+    isStoreBuild: false,
+    hasNvidiaGpu: true,
+    gpuInfo: { hasGPU: true, computeCapability: '8.6', driverVersion: '550.54.14' },
+    aiStatus: {
+      features: {
+        diarization: {
+          status: 'notConfigured',
+          availability: { supported: true, acceleration: 'cuda' },
+          storage: { estimatedDownloadBytes: 31_000_000 },
+        },
+        summary: {
+          status: 'notConfigured',
+          availability: { supported: false, reason: 'Summaries & Chat requires NVIDIA driver 580.65.06 or newer for CUDA 13.' },
+        },
+      },
+      summaryLibrary: SAMPLE_SUMMARY_LIBRARY,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(linuxDriver550.diarization.isEligible, true);
+  assert.equal(linuxDriver550.diarization.showSetupButton, true);
+  assert.equal(linuxDriver550.summary.isEligible, false);
+  assert.equal(linuxDriver550.summary.showSetupButton, false);
+  assert.equal(linuxDriver550.summary.showModelPicker, false);
+  assert.match(linuxDriver550.summary.requirementText, /580\.65\.06|CUDA 13/i);
+  assert.doesNotMatch(linuxDriver550.summary.requirementText, /cpu fallback|cloud/i);
+
+  // CPU-only Windows -> both read-only with NO setup buttons, no CPU/cloud alternatives
+  const cpuOnly = buildOnboardingAddonsStepView({
+    platform: 'win32',
+    arch: 'x64',
+    hasNvidiaGpu: false,
+    gpuInfo: { hasGPU: false },
+    aiStatus: {
+      features: {
+        diarization: { status: 'notConfigured', availability: { supported: false } },
+        summary: { status: 'notConfigured', availability: { supported: false } },
+      },
+      summaryLibrary: SAMPLE_SUMMARY_LIBRARY,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(cpuOnly.diarization.showSetupButton, false);
+  assert.equal(cpuOnly.summary.showSetupButton, false);
+  assert.ok(cpuOnly.diarization.requirementText.length > 0);
+  assert.ok(cpuOnly.summary.requirementText.length > 0);
+
+  // Pascal GPU (< sm_75) -> both read-only with NO setup buttons
+  const pascalGpu = buildOnboardingAddonsStepView({
+    platform: 'win32',
+    arch: 'x64',
+    hasNvidiaGpu: true,
+    gpuInfo: { hasGPU: true, gpuName: 'GTX 1080', computeCapability: '6.1' },
+    aiStatus: {
+      features: {
+        diarization: { status: 'notConfigured', availability: { supported: true, acceleration: 'cuda' } },
+        summary: { status: 'notConfigured', availability: { supported: true, acceleration: 'cuda' } },
+      },
+      summaryLibrary: SAMPLE_SUMMARY_LIBRARY,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(pascalGpu.diarization.showSetupButton, false);
+  assert.equal(pascalGpu.summary.showSetupButton, false);
+
+  // Intel macOS -> both read-only with NO setup buttons
+  const intelMac = buildOnboardingAddonsStepView({
+    platform: 'darwin',
+    arch: 'x64',
+    aiStatus: {
+      features: {
+        diarization: { status: 'unsupported' },
+        summary: { status: 'unsupported' },
+      },
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(intelMac.diarization.showSetupButton, false);
+  assert.equal(intelMac.summary.showSetupButton, false);
+  assert.match(intelMac.diarization.requirementText, /Apple Silicon/i);
+  assert.match(intelMac.summary.requirementText, /Apple Silicon/i);
+});
+
+test('buildOnboardingAddonsStepView exposes inline Summaries model picker, disables needs_more_memory, and stays Store-safe', () => {
+  // Compatible Windows Store machine with CUDA 13 ready -> inline picker with pure weights copy
+  const storeReady = buildOnboardingAddonsStepView({
+    platform: 'win32',
+    arch: 'x64',
+    isStoreBuild: true,
+    hasNvidiaGpu: true,
+    gpuInfo: { hasGPU: true, computeCapability: '8.9' },
+    systemCuda: {
+      driver: { available: true, driverVersion: '581.00', computeCapability: '8.9' },
+      cuda13: { version: '13.5' },
+      backends: {
+        speakrs: { ready: true, status: 'ready' },
+        llamaCpp: { ready: true, status: 'ready', cudaMajor: 13 },
+      },
+    },
+    aiStatus: {
+      features: {
+        diarization: { status: 'notConfigured', availability: { supported: true, acceleration: 'cuda' } },
+        summary: { status: 'notConfigured', availability: { supported: true, acceleration: 'cuda' } },
+      },
+      summaryLibrary: SAMPLE_SUMMARY_LIBRARY,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(storeReady.summary.isEligible, true);
+  assert.equal(storeReady.summary.showModelPicker, true);
+  assert.equal(storeReady.summary.showSetupButton, true);
+  assert.equal(storeReady.summary.selectedModelId, 'qwen35-9b-q4');
+  assert.equal(storeReady.summary.modelOptions.length, 3);
+  const bigModel = storeReady.summary.modelOptions.find((m) => m.modelId === 'qwen4-35b');
+  assert.equal(bigModel.disabled, true);
+  assert.match(bigModel.disabledReason, /24 GB VRAM/i);
+  // Store mode uses pure modelDownloadBytes, not runtimeDownloadBytes
+  const selectedOpt = storeReady.summary.modelOptions.find((m) => m.modelId === 'qwen35-9b-q4');
+  assert.equal(selectedOpt.downloadBytes, 5_600_000_000);
+  assertStoreCopyClean(storeReady.summary.downloadNote, 'store summary downloadNote');
+  assertStoreCopyClean(storeReady.summary.requirementText, 'store summary requirement');
+  assertStoreCopyClean(storeReady.diarization.downloadNote, 'store diarization downloadNote');
+
+  // Selecting an alternative fitting model updates selectedModelId
+  const customSelection = buildOnboardingAddonsStepView({
+    platform: 'darwin',
+    arch: 'arm64',
+    selectedSummaryModelId: 'gemma4-e4b',
+    aiStatus: {
+      features: {
+        diarization: { status: 'ready', setupComplete: true, availability: { supported: true, acceleration: 'coreml' } },
+        summary: { status: 'notConfigured', availability: { supported: true, acceleration: 'metal' } },
+      },
+      summaryLibrary: SAMPLE_SUMMARY_LIBRARY,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(customSelection.diarization.isReady, true);
+  assert.equal(customSelection.summary.selectedModelId, 'gemma4-e4b');
+  assert.equal(customSelection.summary.selectedModelName, 'Gemma 4 E4B');
+
+  // All models needs_more_memory -> read-only memory requirement and NO setup button
+  const lowVram = buildOnboardingAddonsStepView({
+    platform: 'win32',
+    arch: 'x64',
+    hasNvidiaGpu: true,
+    gpuInfo: { hasGPU: true, computeCapability: '7.5' },
+    aiStatus: {
+      features: {
+        diarization: { status: 'notConfigured', availability: { supported: true, acceleration: 'cuda' } },
+        summary: { status: 'notConfigured', availability: { supported: true, acceleration: 'cuda' } },
+      },
+      summaryLibrary: {
+        defaultModelId: 'gemma4-e4b',
+        models: [
+          {
+            modelId: 'gemma4-e4b',
+            modelName: 'Gemma 4 E4B',
+            installed: false,
+            fit: { status: 'needs_more_memory', blocked: true, reason: 'Needs at least 6 GB VRAM (4 GB detected).' },
+          },
+        ],
+      },
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(lowVram.summary.memoryInsufficient, true);
+  assert.equal(lowVram.summary.showSetupButton, false);
+  assert.match(lowVram.summary.requirementText, /6 GB VRAM|memory/i);
+  assert.equal(selectOnboardingSummaryModel(lowVram.summary.modelOptions), null);
+});
+
+// ============================================================================
+// 5. Preferred Settings (Opaque Linux Device IDs) & Finish Summary
+// ============================================================================
+
+test('buildOnboardingSettingsStepView preserves opaque Linux device IDs without parseInt', () => {
+  const opaqueId = 'pulse-source:alsa_input.usb-046d_C920-02.analog-stereo';
+  const view = buildOnboardingSettingsStepView({
+    devices: [
+      { id: opaqueId, name: 'USB Mic' },
+      { id: '0', name: 'Built-in Mic' },
+    ],
+    selectedMicId: opaqueId,
+    defaultCaptureMode: 'mic-only',
+    language: 'fr',
+  });
+  assert.equal(view.selectedMicId, opaqueId);
+  assert.equal(typeof view.selectedMicId, 'string');
+  assert.equal(view.micOptions[0].id, opaqueId);
+  assert.equal(view.micOptions[1].id, '0');
+  assert.equal(view.defaultCaptureMode, 'mic-only');
+  assert.equal(view.language, 'fr');
+  assert.equal(view.canTestMic, true);
+  assert.match(view.languageNote, /detected automatically/i);
+
+  const desktopOnly = buildOnboardingSettingsStepView({
+    devices: [{ id: opaqueId, name: 'USB Mic' }],
+    selectedMicId: opaqueId,
+    defaultCaptureMode: 'desktop-only',
+    language: 'auto',
+  });
+  assert.equal(desktopOnly.canTestMic, false);
+});
+
+test('buildOnboardingFinishStepView summarizes ready, background downloads, and audio preferences', () => {
+  const view = buildOnboardingFinishStepView({
+    parakeetStatus: { status: 'not-installed' },
+    parakeetBusy: true,
+    aiStatus: {
+      features: {
+        diarization: { status: 'ready', setupComplete: true },
+        summary: { status: 'notConfigured' },
+      },
+    },
+    diarizationBusy: false,
+    summaryBusy: true,
+    selectedMicName: 'Studio USB Mic',
+    defaultCaptureMode: 'mic-and-desktop',
+    language: 'auto',
+  });
+  assert.equal(view.hasBackgroundDownloads, true);
+  assert.match(view.backgroundDownloadsNote, /Downloads|top bar|continue/i);
+  assert.ok(view.items.some((item) => item.id === 'transcription' && item.tone === 'active'));
+  assert.ok(view.items.some((item) => item.id === 'diarization' && item.tone === 'ready'));
+  assert.ok(view.items.some((item) => item.id === 'summary' && item.tone === 'active'));
+  assert.ok(view.items.some((item) => item.id === 'audio' && item.detail.includes('Studio USB Mic')));
+});
+
+// ============================================================================
+// 6. Accessibility: Focus Trap, Esc-as-Skip, Step Announcements
+// ============================================================================
+
+test('resolveOnboardingFocusTrapAction wraps Tab / Shift+Tab and maps Escape to skip', () => {
+  assert.deepEqual(
+    resolveOnboardingFocusTrapAction({ key: 'Escape', shiftKey: false, activeIndex: 1, focusableCount: 4 }),
+    { action: 'skip' },
+  );
+  assert.deepEqual(
+    resolveOnboardingFocusTrapAction({ key: 'Tab', shiftKey: false, activeIndex: 3, focusableCount: 4 }),
+    { action: 'focus', targetIndex: 0 },
+  );
+  assert.deepEqual(
+    resolveOnboardingFocusTrapAction({ key: 'Tab', shiftKey: true, activeIndex: 0, focusableCount: 4 }),
+    { action: 'focus', targetIndex: 3 },
+  );
+  assert.deepEqual(
+    resolveOnboardingFocusTrapAction({ key: 'Tab', shiftKey: false, activeIndex: 1, focusableCount: 4 }),
+    { action: 'none' },
+  );
+  assert.deepEqual(
+    resolveOnboardingFocusTrapAction({ key: 'Tab', shiftKey: false, activeIndex: -1, focusableCount: 4 }),
+    { action: 'focus', targetIndex: 0 },
+  );
+  assert.deepEqual(
+    resolveOnboardingFocusTrapAction({ key: 'Enter', shiftKey: false, activeIndex: 0, focusableCount: 4 }),
+    { action: 'none' },
+  );
+
+  const steps = computeOnboardingSteps({ platform: 'darwin', arch: 'arm64', parakeetStatus: { status: 'not-installed' } });
+  assert.match(buildOnboardingStepAnnouncement(steps, 0), /^Step 1 of 4:/);
+  assert.match(buildOnboardingStepAnnouncement(steps, 2), /^Step 3 of 4:/);
+});
+
+// ============================================================================
+// 7. Structural & Behavioral Guardrails (HTML / CSS / app.js)
+// ============================================================================
+
+test('index.html, styles.css, and app.js wire accessible onboarding wizard without forbidden identifiers or auto-downloads', () => {
+  const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
+  const css = readUtf8(path.join(ROOT, 'src/renderer/styles.css'));
+  const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+
+  // Forbidden legacy identifiers must never appear
+  assert.doesNotMatch(html, /id="ftue-modal"|showFirstTimeSetup/);
+  assert.doesNotMatch(appSource, /showFirstTimeSetup|ftue-modal/);
+
+  // Accessible dialog markup & Settings trigger
+  assert.match(html, /id="onboarding-wizard-modal"[^>]*role="dialog"[^>]*aria-modal="true"/);
+  assert.match(html, /aria-labelledby="onboarding-wizard-step-title"/);
+  assert.match(html, /aria-describedby="onboarding-wizard-step-desc"/);
+  assert.match(html, /id="onboarding-wizard-live"[^>]*aria-live="polite"/);
+  assert.match(html, /id="settings-rerun-onboarding-btn"/);
+  assert.match(html, /Run setup again/);
+  assert.match(html, /src="onboarding-wizard-helpers\.js"/);
+
+  // Reduced-motion support in CSS
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?#onboarding-wizard-modal|\.onboarding-wizard/);
+
+  // app.js exposes onboarding lifecycle without cancelling background downloads on close
+  assert.match(appSource, /function maybeOpenOnboardingWizard\(/);
+  assert.match(appSource, /function openOnboardingWizard\(/);
+  assert.match(appSource, /function closeOnboardingWizard\(/);
+  assert.match(appSource, /settings-rerun-onboarding-btn/);
+
+  // Extract closeOnboardingWizard and verify closing marks completion and NEVER cancels downloads
+  const closeStart = appSource.indexOf('function closeOnboardingWizard(');
+  assert.notEqual(closeStart, -1);
+  const closeOpen = appSource.indexOf('{', appSource.indexOf(') {', closeStart));
+  let depth = 0;
+  let closeSrc = '';
+  for (let i = closeOpen; i < appSource.length; i += 1) {
+    if (appSource[i] === '{') depth += 1;
+    else if (appSource[i] === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        closeSrc = appSource.slice(closeStart, i + 1);
+        break;
+      }
+    }
+  }
+  assert.ok(closeSrc.length > 0, 'closeOnboardingWizard body extracted');
+  assert.doesNotMatch(
+    closeSrc,
+    /cancelParakeetSetup|cancelTranscriptionEngineSetup|cancelDiarizationSetup|cancelSummaryModelSetup/,
+    'Closing onboarding wizard must NEVER cancel running downloads',
+  );
+  assert.match(closeSrc, /stopMicPreflight/, 'Closing onboarding wizard stops mic preflight cleanly');
+
+  // Verify openOnboardingWizard never starts any download on mount
+  const openStart = appSource.indexOf('function openOnboardingWizard(');
+  assert.notEqual(openStart, -1);
+  const openOpen = appSource.indexOf('{', appSource.indexOf(') {', openStart));
+  depth = 0;
+  let openSrc = '';
+  for (let i = openOpen; i < appSource.length; i += 1) {
+    if (appSource[i] === '{') depth += 1;
+    else if (appSource[i] === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        openSrc = appSource.slice(openStart, i + 1);
+        break;
+      }
+    }
+  }
+  assert.ok(openSrc.length > 0, 'openOnboardingWizard body extracted');
+  assert.doesNotMatch(
+    openSrc,
+    /setupTranscriptionEngine|setupDiarization|setupSummaryModel|setupParakeetEngine/,
+    'Opening onboarding wizard must NEVER auto-start any download',
+  );
+});
+
+test('maybeOpenOnboardingWizard behavioral test: fresh install opens without starting downloads; upgrade marks complete silently', () => {
+  const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+  const start = appSource.indexOf('function maybeOpenOnboardingWizard(');
+  assert.notEqual(start, -1);
+  const open = appSource.indexOf('{', start);
+  let depth = 0;
+  let fnSrc = '';
+  for (let i = open; i < appSource.length; i += 1) {
+    if (appSource[i] === '{') depth += 1;
+    else if (appSource[i] === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        fnSrc = appSource.slice(start, i + 1);
+        break;
+      }
+    }
+  }
+
+  const runCheck = ({ settings, parakeetStatus, hasModal = true }) => {
+    const saved = [];
+    const opened = [];
+    const downloads = [];
+    const context = {
+      ONBOARDING_VERSION,
+      evaluateOnboardingStartup,
+      buildOnboardingCompletionPatch,
+      loadSettings: () => settings,
+      saveSettings: (patch) => saved.push(patch),
+      parakeetEngineStatus: parakeetStatus,
+      onboardingWizardOpen: false,
+      recoveryPromptOpen: false,
+      document: {
+        getElementById: (id) => (hasModal && id === 'onboarding-wizard-modal' ? { id } : null),
+      },
+      openOnboardingWizard: (opts) => opened.push(opts),
+      setupParakeetEngine: () => downloads.push('parakeet'),
+      window: {
+        electronAPI: {
+          setupTranscriptionEngine: () => downloads.push('parakeet'),
+          setupDiarization: () => downloads.push('diarization'),
+          setupSummaryModel: () => downloads.push('summary'),
+        },
+      },
+    };
+    vm.createContext(context);
+    vm.runInContext(fnSrc, context);
+    const result = context.maybeOpenOnboardingWizard();
+    return { result, saved, opened, downloads };
+  };
+
+  // Fresh install opens wizard, zero downloads started
+  const fresh = runCheck({ settings: {}, parakeetStatus: { status: 'not-installed', installed: false } });
+  assert.equal(fresh.opened.length, 1);
+  assert.deepEqual(fresh.downloads, []);
+  assert.deepEqual(fresh.saved, []);
+
+  // Upgrade with Parakeet ready -> silently marks complete, does NOT open
+  const upgrade = runCheck({ settings: {}, parakeetStatus: { status: 'ready', installed: true } });
+  assert.equal(upgrade.opened.length, 0);
+  assert.deepEqual(upgrade.saved, [{ onboardingCompleted: true, onboardingVersion: ONBOARDING_VERSION }]);
+  assert.deepEqual(upgrade.downloads, []);
+
+  // Missing modal in minimal DOM -> returns cleanly without opening
+  const noModal = runCheck({ settings: {}, parakeetStatus: { status: 'not-installed' }, hasModal: false });
+  assert.equal(noModal.opened.length, 0);
+});

@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+  ONBOARDING_VERSION,
   VALID_CAPTURE_MODES,
   VALID_DEFAULT_EXPORT_FORMATS,
   DEFAULT_SETTINGS_PREFERENCES,
@@ -12,7 +13,8 @@ const {
   buildRetiredWhisperCacheRows,
 } = require('../../src/renderer/settings-preferences-helpers');
 
-test('exports expected capture modes, export formats, and defaults', () => {
+test('exports expected capture modes, export formats, onboarding version, and defaults', () => {
+  assert.equal(ONBOARDING_VERSION, 1);
   assert.deepEqual(VALID_CAPTURE_MODES, ['mic-and-desktop', 'mic-only', 'desktop-only']);
   assert.deepEqual(VALID_DEFAULT_EXPORT_FORMATS, ['md', 'txt', 'json', 'srt', 'vtt']);
   assert.deepEqual(DEFAULT_SETTINGS_PREFERENCES, {
@@ -117,6 +119,47 @@ test('buildPortableSettingsSnapshot strips secrets, tokens, paths, and local dev
   assert.equal(snapshot.dataDir, undefined);
   assert.equal(snapshot.exportPath, undefined);
   assert.deepEqual(snapshot.nested, { safeFlag: true });
+});
+
+test('normalizeSettingsPreferences normalizes onboardingCompleted and onboardingVersion safely', () => {
+  const empty = normalizeSettingsPreferences({});
+  assert.equal(empty.onboardingCompleted, false);
+  assert.equal(empty.onboardingVersion, 0);
+
+  const completed = normalizeSettingsPreferences({
+    onboardingCompleted: true,
+    onboardingVersion: 1,
+  });
+  assert.equal(completed.onboardingCompleted, true);
+  assert.equal(completed.onboardingVersion, 1);
+
+  const stringVersion = normalizeSettingsPreferences({
+    onboardingCompleted: true,
+    onboardingVersion: '2',
+  });
+  assert.equal(stringVersion.onboardingCompleted, true);
+  assert.equal(stringVersion.onboardingVersion, 2);
+
+  for (const invalid of [
+    { onboardingCompleted: 'yes', onboardingVersion: -1 },
+    { onboardingCompleted: 1, onboardingVersion: 1.5 },
+    { onboardingCompleted: null, onboardingVersion: Number.NaN },
+    { onboardingCompleted: undefined, onboardingVersion: 'abc' },
+    { onboardingCompleted: false, onboardingVersion: true },
+  ]) {
+    const normalized = normalizeSettingsPreferences(invalid);
+    assert.equal(normalized.onboardingCompleted, false);
+    assert.equal(normalized.onboardingVersion, 0);
+  }
+
+  // Portable snapshot omits machine-local onboarding completion state so a new device can run setup.
+  const snapshot = buildPortableSettingsSnapshot({
+    defaultCaptureMode: 'mic-only',
+    onboardingCompleted: true,
+    onboardingVersion: 1,
+  });
+  assert.equal(snapshot.onboardingCompleted, undefined);
+  assert.equal(snapshot.onboardingVersion, undefined);
 });
 
 test('normalizeSettingsPreferences and portable snapshot prefer transcriptionLanguage over legacy whisper.language', () => {

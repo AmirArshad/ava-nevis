@@ -8,6 +8,8 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildSettingsPreferencesHelpers() {
   'use strict';
 
+  const ONBOARDING_VERSION = 1;
+
   const VALID_CAPTURE_MODES = Object.freeze([
     'mic-and-desktop',
     'mic-only',
@@ -81,6 +83,19 @@
     return fallback;
   }
 
+  function normalizeOnboardingVersionPreference(value) {
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 0) {
+      return value;
+    }
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+      const parsed = Number(value.trim());
+      if (Number.isInteger(parsed) && parsed >= 0) {
+        return parsed;
+      }
+    }
+    return 0;
+  }
+
   function normalizeSettingsPreferences(raw) {
     const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     const whisperSource = source.whisper && typeof source.whisper === 'object' ? source.whisper : null;
@@ -111,6 +126,8 @@
         source.exportIncludeSpeakers,
         DEFAULT_SETTINGS_PREFERENCES.exportIncludeSpeakers,
       ),
+      onboardingCompleted: normalizeBooleanPreference(source.onboardingCompleted, false),
+      onboardingVersion: normalizeOnboardingVersionPreference(source.onboardingVersion),
     };
   }
 
@@ -145,9 +162,11 @@
   function buildPortableSettingsSnapshot(rawSettings) {
     const normalized = normalizeSettingsPreferences(rawSettings);
     const cleaned = stripSensitiveAndPathFields(normalized);
-    // Strip machine-local audio device IDs as well; keep portable user preferences.
+    // Strip machine-local audio device IDs and onboarding completion flags; keep portable user preferences.
     delete cleaned.micId;
     delete cleaned.desktopId;
+    delete cleaned.onboardingCompleted;
+    delete cleaned.onboardingVersion;
     return {
       ...cleaned,
       defaultCaptureMode: normalized.defaultCaptureMode,
@@ -261,6 +280,7 @@
   }
 
   return {
+    ONBOARDING_VERSION,
     VALID_CAPTURE_MODES,
     VALID_DEFAULT_EXPORT_FORMATS,
     DEFAULT_SETTINGS_PREFERENCES,

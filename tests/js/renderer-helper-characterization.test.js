@@ -60,6 +60,7 @@ const EXPECTED_RENDERER_GLOBALS = [
   'meetingHelpers',
   'gpuSettingsHelpers',
   'gpuStatusHelpers',
+  'recordBannerHelpers',
   'platformSelectionHelpers',
   'canvasHelpers',
   'keyboardShortcutHelpers',
@@ -70,6 +71,9 @@ const EXPECTED_RENDERER_GLOBALS = [
   'micPreflightHelpers',
   'settingsPreferencesHelpers',
   'sponsorsLinkHelpers',
+  'downloadsIndicatorHelpers',
+  'cudaMigrationHelpers',
+  'onboardingWizardHelpers',
 ];
 
 const VENDOR_SCRIPT_SRCS = new Set([
@@ -94,6 +98,7 @@ const EXPECTED_SCRIPT_ORDER = [
   'meeting-helpers.js',
   'gpu-settings-helpers.js',
   'gpu-status-helpers.js',
+  'record-banner-helpers.js',
   'platform-selection-helpers.js',
   'canvas-helpers.js',
   'keyboard-shortcut-helpers.js',
@@ -106,6 +111,9 @@ const EXPECTED_SCRIPT_ORDER = [
   'mic-preflight-helpers.js',
   'settings-preferences-helpers.js',
   'sponsors-link-helpers.js',
+  'downloads-indicator-helpers.js',
+  'cuda-migration-helpers.js',
+  'onboarding-wizard-helpers.js',
   'app.js',
 ];
 

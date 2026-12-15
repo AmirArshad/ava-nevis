@@ -85,6 +85,19 @@ const {
   buildCudaMigrationDownloadsEntry,
 } = window.cudaMigrationHelpers || {};
 const {
+  ONBOARDING_VERSION = 1,
+  evaluateOnboardingStartup,
+  buildOnboardingCompletionPatch,
+  computeOnboardingSteps,
+  buildOnboardingStepAnnouncement,
+  buildOnboardingCudaStepView,
+  buildOnboardingTranscriptionStepView,
+  buildOnboardingSettingsStepView,
+  buildOnboardingAddonsStepView,
+  buildOnboardingFinishStepView,
+  resolveOnboardingFocusTrapAction,
+} = window.onboardingWizardHelpers || {};
+const {
   buildAiAddonControlState,
   buildChatEmptyStateView,
   buildHomeAiAddonPrompt,
@@ -3697,6 +3710,9 @@ async function init() {
       await refreshHomePrompts();
     }
     await refreshHomeAiAddonPrompt();
+    if (typeof maybeOpenOnboardingWizard === 'function') {
+      maybeOpenOnboardingWizard();
+    }
 
     if (recordingState === 'idle' && recordingHydrated) {
       addLog('Ready to record!');
@@ -3765,6 +3781,9 @@ async function loadAudioDevices({ refresh = false } = {}) {
     applySavedSettings(devices, hostFamily);
     if (typeof updateMicPreflightControlsVisibility === 'function') {
       updateMicPreflightControlsVisibility();
+    }
+    if (typeof syncOnboardingAudioDevices === 'function') {
+      syncOnboardingAudioDevices();
     }
   } catch (error) {
     console.error('Failed to load devices:', error);
@@ -4990,6 +5009,9 @@ function setupEventListeners() {
     if (typeof updateMicPreflightControlsVisibility === 'function') {
       updateMicPreflightControlsVisibility();
     }
+    if (typeof syncOnboardingAudioDevices === 'function') {
+      syncOnboardingAudioDevices();
+    }
   });
 
   desktopSelect.addEventListener('change', () => {
@@ -5255,6 +5277,9 @@ function setupEventListeners() {
   }
   if (typeof setupStorageAndZipExportSettings === 'function') {
     setupStorageAndZipExportSettings();
+  }
+  if (typeof setupOnboardingWizardControls === 'function') {
+    setupOnboardingWizardControls();
   }
 
   // Check if user has recorded before (for timeout settings)
@@ -8513,6 +8538,9 @@ function setAiAddonProgressState(feature, updates = {}) {
       renderSummaryModelLibrary(aiAddonStatusSnapshot.summaryLibrary);
     }
   }
+  if (typeof renderOnboardingWizardIfOpen === 'function') {
+    renderOnboardingWizardIfOpen();
+  }
 }
 
 const aiAddonProgressHideTimers = {
@@ -10278,6 +10306,9 @@ function updateAiAddonSettings(status) {
   if (typeof renderCudaMigrationCard === 'function') {
     renderCudaMigrationCard();
   }
+  if (typeof renderOnboardingWizardIfOpen === 'function') {
+    renderOnboardingWizardIfOpen();
+  }
 }
 
 async function refreshAiAddonSettings() {
@@ -10366,6 +10397,9 @@ async function refreshHomeAiAddonPrompt() {
     }
     if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
       refreshCurrentMeetingAudioOnlyUI();
+    }
+    if (typeof renderOnboardingWizardIfOpen === 'function') {
+      renderOnboardingWizardIfOpen();
     }
     return status;
   } catch (error) {
@@ -10915,6 +10949,9 @@ function renderTranscriptionEngineSettings() {
   }
   const repairButton = document.getElementById('parakeet-repair-btn');
   if (repairButton) repairButton.textContent = 'Repair';
+  if (typeof renderOnboardingWizardIfOpen === 'function') {
+    renderOnboardingWizardIfOpen();
+  }
 }
 
 const ACTIVE_PARAKEET_UI_STATES = new Set([
@@ -11025,9 +11062,10 @@ function handleParakeetSetupProgress(event) {
   renderTranscriptionEngineSettings();
 }
 
-async function setupParakeetEngine(operation = 'install') {
+async function setupParakeetEngine(operation = 'install', { skipConfirm = false } = {}) {
   if (parakeetEngineSettingsBusy) return;
-  if (operation !== 'repair'
+  if (!skipConfirm
+      && operation !== 'repair'
       && typeof confirm === 'function'
       && typeof getParakeetDownloadConsentMessage === 'function') {
     const isStoreBuild = Boolean(
@@ -16696,6 +16734,9 @@ async function initChatTab() {
   try {
     if (typeof summaryLibrary === 'function' && !summaryLibrary() && typeof refreshHomeAiAddonPrompt === 'function') {
       await refreshHomeAiAddonPrompt();
+    if (typeof maybeOpenOnboardingWizard === 'function') {
+      maybeOpenOnboardingWizard();
+    }
     }
     const [elig, mState] = await Promise.all([
       window.electronAPI.getHistoryQaEligibility(),
@@ -17217,6 +17258,9 @@ function renderMicPreflightState(snapshot) {
       micPreflightLastAnnouncedKey = announceKey;
       textEl.textContent = nextMessage;
     }
+  }
+  if (typeof syncOnboardingMicPreflightState === 'function') {
+    syncOnboardingMicPreflightState(micPreflightSnapshot);
   }
 }
 
@@ -17773,4 +17817,1122 @@ function setupStorageAndZipExportSettings() {
       }
     });
   }
+}
+
+
+// ============================================================================
+// Guided First-Launch Onboarding Wizard (Explicit Downloads, Store-Safe)
+// ============================================================================
+
+let onboardingWizardOpen = false;
+let onboardingWizardMode = 'first-launch';
+let onboardingWizardSteps = [];
+let onboardingWizardStepIndex = 0;
+let onboardingWizardTriggerEl = null;
+let onboardingWizardInertEls = [];
+let onboardingSelectedParakeetAdapterId = '';
+let onboardingSelectedSummaryModelId = '';
+let onboardingCudaRechecking = false;
+let onboardingCudaRecheckError = '';
+let onboardingWizardListenersBound = false;
+
+function getOnboardingHardwareContext() {
+  const hasPromptCtx = typeof homePromptContext !== 'undefined' && homePromptContext;
+  const isStoreBuild = Boolean(
+    typeof cachedDistributionMode !== 'undefined'
+    && cachedDistributionMode
+    && cachedDistributionMode.isStoreBuild,
+  );
+  return {
+    platform: typeof getRendererPlatform === 'function' ? getRendererPlatform() : '',
+    arch: hasPromptCtx && homePromptContext.arch ? homePromptContext.arch : '',
+    isStoreBuild,
+    hasNvidiaGpu: Boolean(hasPromptCtx && homePromptContext.hasNvidiaGpu),
+    gpuInfo: typeof lastGpuCheckInfo !== 'undefined' ? lastGpuCheckInfo : null,
+    cudaInfo: typeof lastCudaCheckInfo !== 'undefined' ? lastCudaCheckInfo : null,
+    systemCuda: typeof lastStoreSystemCudaStatus !== 'undefined' ? lastStoreSystemCudaStatus : null,
+    parakeetStatus: typeof parakeetEngineStatus !== 'undefined' ? parakeetEngineStatus : null,
+    parakeetCudaStatus: typeof parakeetCudaMigrationStatus !== 'undefined' ? parakeetCudaMigrationStatus : null,
+    aiStatus: typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null,
+  };
+}
+
+function getOnboardingModalFocusableElements(modal) {
+  if (!modal || typeof modal.querySelectorAll !== 'function') return [];
+  const root = modal.querySelector('.onboarding-wizard-content') || modal;
+  const selector = 'button:not([disabled]), select:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+  return Array.from(root.querySelectorAll(selector)).filter((el) => {
+    if (!el || el.hidden) return false;
+    let node = el;
+    while (node && node !== root) {
+      if (node.hidden) return false;
+      if (node.classList && node.classList.contains('hidden')) return false;
+      node = node.parentElement;
+    }
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      const style = window.getComputedStyle(el);
+      if (style && (style.display === 'none' || style.visibility === 'hidden')) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+function setOnboardingBadge(el, label, tone) {
+  if (!el) return;
+  el.textContent = label || '';
+  el.classList.remove('enabled', 'disabled', 'installing');
+  if (tone === 'ready') el.classList.add('enabled');
+  else if (tone === 'active') el.classList.add('installing');
+  else el.classList.add('disabled');
+}
+
+function announceOnboardingStep(steps, index) {
+  const liveEl = document.getElementById('onboarding-wizard-live');
+  if (!liveEl) return;
+  const text = typeof buildOnboardingStepAnnouncement === 'function'
+    ? buildOnboardingStepAnnouncement(steps, index)
+    : '';
+  liveEl.textContent = '';
+  if (text) {
+    setTimeout(() => {
+      if (onboardingWizardOpen && liveEl) {
+        liveEl.textContent = text;
+      }
+    }, 20);
+  }
+}
+
+function syncOnboardingAudioDevices() {
+  const modalSelect = document.getElementById('onboarding-mic-select');
+  const mainMic = typeof micSelect !== 'undefined' && micSelect ? micSelect : document.getElementById('mic-select');
+  if (!modalSelect || !mainMic || !mainMic.options) return;
+
+  const fragment = document.createDocumentFragment();
+  for (const opt of Array.from(mainMic.options)) {
+    const clone = document.createElement('option');
+    clone.value = String(opt.value);
+    clone.textContent = opt.textContent;
+    if (opt.dataset?.deviceName) clone.dataset.deviceName = opt.dataset.deviceName;
+    if (opt.dataset?.isDefault) clone.dataset.isDefault = opt.dataset.isDefault;
+    fragment.appendChild(clone);
+  }
+  modalSelect.replaceChildren(fragment);
+  modalSelect.value = String(mainMic.value || '');
+}
+
+function syncOnboardingMicPreflightState(snapshot) {
+  const btn = document.getElementById('onboarding-mic-preflight-btn');
+  const statusEl = document.getElementById('onboarding-mic-preflight-status');
+  const meterFill = document.getElementById('onboarding-mic-preflight-meter-fill');
+  const textEl = document.getElementById('onboarding-mic-preflight-text');
+  if (!btn || !statusEl) return;
+
+  const snap = snapshot || { state: 'idle', active: false, meterRatio: 0, message: '', detailMessage: '' };
+  const active = typeof isMicPreflightActiveState === 'function'
+    ? isMicPreflightActiveState(snap)
+    : Boolean(snap.active);
+  const state = snap.state || 'idle';
+  const captureMode = typeof getDefaultCaptureMode === 'function' ? getDefaultCaptureMode() : 'mic-and-desktop';
+  const isDesktopOnly = captureMode === 'desktop-only';
+  const modalMic = document.getElementById('onboarding-mic-select');
+  const hasMic = Boolean(modalMic && String(modalMic.value || '').trim() !== '');
+
+  btn.textContent = active ? 'Stop test' : 'Test mic';
+  btn.classList.toggle('is-active', active);
+  btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  btn.disabled = isDesktopOnly || !hasMic || recordingState !== 'idle';
+
+  const showStatus = !isDesktopOnly && state !== 'idle';
+  statusEl.hidden = !showStatus;
+  statusEl.dataset.state = state;
+  if (meterFill && meterFill.style) {
+    const ratio = active && typeof snap.meterRatio === 'number' && Number.isFinite(snap.meterRatio)
+      ? Math.max(0, Math.min(1, snap.meterRatio))
+      : 0;
+    meterFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+  }
+  if (textEl) {
+    textEl.textContent = state === 'idle' ? '' : (snap.message || '');
+  }
+}
+
+function renderOnboardingCudaStep(ctx) {
+  if (typeof buildOnboardingCudaStepView !== 'function') return;
+  const view = buildOnboardingCudaStepView({
+    ...ctx,
+    isRechecking: onboardingCudaRechecking,
+    recheckError: onboardingCudaRecheckError,
+  });
+
+  setOnboardingBadge(document.getElementById('onboarding-cuda-badge'), view.badgeText, view.badgeTone);
+  const summaryEl = document.getElementById('onboarding-cuda-summary');
+  if (summaryEl) summaryEl.textContent = view.summary || '';
+
+  const compEl = document.getElementById('onboarding-cuda-components');
+  if (compEl) {
+    const frag = document.createDocumentFragment();
+    for (const item of view.components || []) {
+      const row = document.createElement('div');
+      row.className = 'onboarding-kv-row';
+      const label = document.createElement('span');
+      label.className = 'onboarding-kv-label';
+      label.textContent = item.label;
+      const value = document.createElement('span');
+      value.className = `onboarding-kv-value${item.tone === 'success' ? ' is-success' : (item.tone === 'warning' ? ' is-warning' : '')}`;
+      value.textContent = item.detail ? `${item.value} (${item.detail})` : item.value;
+      row.appendChild(label);
+      row.appendChild(value);
+      frag.appendChild(row);
+    }
+    compEl.replaceChildren(frag);
+  }
+
+  const titleEl = document.getElementById('onboarding-cuda-guidance-title');
+  const bodyEl = document.getElementById('onboarding-cuda-guidance-body');
+  if (titleEl) titleEl.textContent = view.guidanceTitle || '';
+  if (bodyEl) bodyEl.textContent = view.guidanceBody || '';
+
+  const linksEl = document.getElementById('onboarding-cuda-links');
+  if (linksEl) {
+    if (typeof renderOfficialGuidanceLinks === 'function') {
+      renderOfficialGuidanceLinks(linksEl, view.links || []);
+    } else {
+      linksEl.replaceChildren();
+    }
+    linksEl.hidden = !view.links || view.links.length === 0;
+  }
+
+  const legacyEl = document.getElementById('onboarding-cuda-legacy-note');
+  if (legacyEl) {
+    legacyEl.textContent = view.legacyCudaNote || '';
+    legacyEl.hidden = !view.legacyCudaNote;
+  }
+
+  const recheckBtn = document.getElementById('onboarding-cuda-recheck-btn');
+  if (recheckBtn) {
+    recheckBtn.hidden = !view.showRecheckButton;
+    recheckBtn.disabled = Boolean(view.recheckDisabled);
+    recheckBtn.textContent = view.recheckButtonLabel || 'Re-check system CUDA';
+  }
+
+  const openSettingsBtn = document.getElementById('onboarding-cuda-open-settings-btn');
+  if (openSettingsBtn) {
+    openSettingsBtn.hidden = !view.showOpenSettingsLink;
+  }
+}
+
+function renderOnboardingTranscriptionStep(ctx) {
+  if (typeof buildOnboardingTranscriptionStepView !== 'function') return;
+  const view = buildOnboardingTranscriptionStepView({
+    ...ctx,
+    selectedAdapterId: onboardingSelectedParakeetAdapterId,
+    operation: typeof parakeetEngineOperation !== 'undefined' ? parakeetEngineOperation : null,
+    progress: typeof parakeetSetupProgress !== 'undefined' ? parakeetSetupProgress : null,
+    error: typeof parakeetEngineOperationError !== 'undefined' ? parakeetEngineOperationError : '',
+    cancelRequested: typeof parakeetSetupCancelRequested !== 'undefined' ? Boolean(parakeetSetupCancelRequested) : false,
+    formatBytes,
+  });
+
+  onboardingSelectedParakeetAdapterId = view.selectedAdapterId || '';
+
+  setOnboardingBadge(document.getElementById('onboarding-parakeet-badge'), view.statusBadge, view.statusTone);
+  const variantTitleEl = document.getElementById('onboarding-parakeet-variant-title');
+  if (variantTitleEl) variantTitleEl.textContent = view.variantTitle || '';
+
+  const variantDetailEl = document.getElementById('onboarding-parakeet-variant-detail');
+  if (variantDetailEl) {
+    variantDetailEl.textContent = view.variantDetail || '';
+    variantDetailEl.hidden = !view.variantDetail || view.showVariantPicker;
+  }
+
+  const variantsEl = document.getElementById('onboarding-parakeet-variants');
+  if (variantsEl) {
+    if (view.showVariantPicker && view.variants.length > 0) {
+      const frag = document.createDocumentFragment();
+      for (const variant of view.variants) {
+        const label = document.createElement('label');
+        label.className = `onboarding-radio-option${variant.selected ? ' is-selected' : ''}${view.isBusy ? ' is-disabled' : ''}`;
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'onboarding-parakeet-variant';
+        radio.value = variant.adapterId;
+        radio.checked = Boolean(variant.selected);
+        radio.disabled = Boolean(view.isBusy);
+        radio.addEventListener('change', () => {
+          if (!radio.checked) return;
+          onboardingSelectedParakeetAdapterId = variant.adapterId;
+          renderOnboardingWizard();
+        });
+
+        const copy = document.createElement('div');
+        copy.className = 'onboarding-radio-copy';
+        const head = document.createElement('div');
+        head.className = 'onboarding-radio-head';
+        const title = document.createElement('span');
+        title.className = 'onboarding-radio-title';
+        title.textContent = variant.label;
+        const meta = document.createElement('span');
+        meta.className = 'onboarding-radio-meta';
+        const sizeSpan = document.createElement('span');
+        sizeSpan.className = 'onboarding-pill';
+        sizeSpan.textContent = variant.sizeLabel;
+        meta.appendChild(sizeSpan);
+        head.appendChild(title);
+        head.appendChild(meta);
+
+        const detail = document.createElement('span');
+        detail.className = 'onboarding-radio-detail';
+        detail.textContent = variant.detail;
+
+        copy.appendChild(head);
+        copy.appendChild(detail);
+        label.appendChild(radio);
+        label.appendChild(copy);
+        frag.appendChild(label);
+      }
+      variantsEl.replaceChildren(frag);
+      variantsEl.hidden = false;
+    } else {
+      variantsEl.replaceChildren();
+      variantsEl.hidden = true;
+    }
+  }
+
+  const unsupportedEl = document.getElementById('onboarding-parakeet-unsupported');
+  if (unsupportedEl) {
+    unsupportedEl.textContent = view.unsupportedMessage || '';
+    unsupportedEl.hidden = !view.isUnsupported;
+  }
+
+  const downloadSummaryEl = document.getElementById('onboarding-parakeet-download-summary');
+  if (downloadSummaryEl) {
+    downloadSummaryEl.textContent = view.downloadSummary || '';
+    downloadSummaryEl.hidden = view.isUnsupported || view.isReady || !view.downloadSummary;
+  }
+
+  const gpuNoteEl = document.getElementById('onboarding-parakeet-gpu-note');
+  if (gpuNoteEl) {
+    gpuNoteEl.textContent = view.gpuNote || '';
+    gpuNoteEl.hidden = !view.gpuNote;
+  }
+
+  const consentEl = document.getElementById('onboarding-parakeet-consent-note');
+  if (consentEl) {
+    consentEl.textContent = view.consentNote || '';
+    consentEl.hidden = view.isUnsupported || view.isReady || !view.consentNote;
+  }
+
+  const errorEl = document.getElementById('onboarding-parakeet-error');
+  if (errorEl) {
+    errorEl.textContent = view.errorText || '';
+    errorEl.hidden = !view.errorText;
+  }
+
+  const progressWrap = document.getElementById('onboarding-parakeet-progress');
+  const progressTrack = document.getElementById('onboarding-parakeet-progress-track');
+  const progressBar = document.getElementById('onboarding-parakeet-progress-bar');
+  const progressText = document.getElementById('onboarding-parakeet-progress-text');
+  if (progressWrap) progressWrap.hidden = !view.progress.visible;
+  if (progressBar) {
+    progressBar.classList.toggle('is-indeterminate', Boolean(view.progress.indeterminate));
+    progressBar.style.width = view.progress.percent == null ? '28%' : `${view.progress.percent}%`;
+  }
+  if (progressTrack) {
+    if (view.progress.percent == null) progressTrack.removeAttribute('aria-valuenow');
+    else progressTrack.setAttribute('aria-valuenow', String(view.progress.percent));
+  }
+  if (progressText) progressText.textContent = view.progress.text || '';
+
+  const setupBtn = document.getElementById('onboarding-parakeet-setup-btn');
+  if (setupBtn) {
+    setupBtn.hidden = !view.canSetup;
+    setupBtn.disabled = Boolean(view.isBusy);
+    setupBtn.textContent = view.setupButtonLabel || 'Set up Parakeet';
+    setupBtn.dataset.operation = view.setupOperation || 'install';
+  }
+
+  const cancelBtn = document.getElementById('onboarding-parakeet-cancel-btn');
+  if (cancelBtn) {
+    cancelBtn.hidden = !view.isBusy;
+    cancelBtn.disabled = !view.canCancel;
+    cancelBtn.textContent = view.cancelButtonLabel || 'Cancel';
+  }
+}
+
+function renderOnboardingSettingsStep() {
+  syncOnboardingAudioDevices();
+  const prefs = typeof normalizeSettingsPreferences === 'function'
+    ? normalizeSettingsPreferences(loadSettings())
+    : { defaultCaptureMode: 'mic-and-desktop' };
+  const captureEl = document.getElementById('onboarding-capture-mode');
+  if (captureEl) {
+    captureEl.value = prefs.defaultCaptureMode || 'mic-and-desktop';
+  }
+  const langEl = document.getElementById('onboarding-language-select');
+  if (langEl && typeof populateTranscriptionLanguageSelect === 'function') {
+    populateTranscriptionLanguageSelect(langEl, transcriptionEnginePreferences?.transcriptionLanguage || 'auto');
+  }
+  const view = typeof buildOnboardingSettingsStepView === 'function'
+    ? buildOnboardingSettingsStepView({
+      selectedMicId: document.getElementById('onboarding-mic-select')?.value || '',
+      defaultCaptureMode: prefs.defaultCaptureMode,
+      language: transcriptionEnginePreferences?.transcriptionLanguage || 'auto',
+    })
+    : null;
+  const noteEl = document.getElementById('onboarding-language-note');
+  if (noteEl && view && view.languageNote) {
+    noteEl.textContent = view.languageNote;
+  }
+  syncOnboardingMicPreflightState(typeof micPreflightSnapshot !== 'undefined' ? micPreflightSnapshot : null);
+}
+
+function renderOnboardingAddonsStep(ctx) {
+  if (typeof buildOnboardingAddonsStepView !== 'function') return;
+  const view = buildOnboardingAddonsStepView({
+    ...ctx,
+    diarizationProgress: typeof aiAddonDownloadState !== 'undefined' ? aiAddonDownloadState.diarization : null,
+    summaryProgress: typeof aiAddonDownloadState !== 'undefined' ? aiAddonDownloadState.summary : null,
+    selectedSummaryModelId: onboardingSelectedSummaryModelId,
+    formatBytes,
+  });
+
+  // ---- Speaker ID ----
+  const d = view.diarization;
+  setOnboardingBadge(document.getElementById('onboarding-diarization-badge'), d.statusBadge, d.statusTone);
+  const dNote = document.getElementById('onboarding-diarization-download-note');
+  if (dNote) {
+    dNote.textContent = d.downloadNote || '';
+    dNote.hidden = !d.isEligible || d.isReady || !d.downloadNote;
+  }
+  const dReq = document.getElementById('onboarding-diarization-requirement');
+  if (dReq) {
+    dReq.textContent = d.requirementText || '';
+    dReq.hidden = d.isEligible || !d.requirementText;
+  }
+  const dErr = document.getElementById('onboarding-diarization-error');
+  if (dErr) {
+    dErr.textContent = d.errorText || '';
+    dErr.hidden = !d.errorText;
+  }
+  const dProg = document.getElementById('onboarding-diarization-progress');
+  const dTrack = document.getElementById('onboarding-diarization-progress-track');
+  const dBar = document.getElementById('onboarding-diarization-progress-bar');
+  const dProgText = document.getElementById('onboarding-diarization-progress-text');
+  if (dProg) dProg.hidden = !d.progress.visible;
+  if (dBar) {
+    dBar.classList.toggle('is-indeterminate', d.progress.percent == null);
+    dBar.style.width = d.progress.percent == null ? '28%' : `${d.progress.percent}%`;
+  }
+  if (dTrack) {
+    if (d.progress.percent == null) dTrack.removeAttribute('aria-valuenow');
+    else dTrack.setAttribute('aria-valuenow', String(d.progress.percent));
+  }
+  if (dProgText) dProgText.textContent = d.progress.text || '';
+
+  const dSetupBtn = document.getElementById('onboarding-diarization-setup-btn');
+  if (dSetupBtn) {
+    dSetupBtn.hidden = !d.showSetupButton;
+    dSetupBtn.disabled = Boolean(d.setupDisabled);
+    dSetupBtn.textContent = d.buttonLabel || 'Set up Speaker ID';
+  }
+  const dCancelBtn = document.getElementById('onboarding-diarization-cancel-btn');
+  if (dCancelBtn) {
+    dCancelBtn.hidden = !d.showCancelButton;
+    dCancelBtn.disabled = Boolean(d.cancelDisabled);
+    dCancelBtn.textContent = d.cancelButtonLabel || 'Cancel';
+  }
+
+  // ---- Summaries & Chat + Inline Model Picker ----
+  const s = view.summary;
+  onboardingSelectedSummaryModelId = s.selectedModelId || '';
+  setOnboardingBadge(document.getElementById('onboarding-summary-badge'), s.statusBadge, s.statusTone);
+
+  const sInstalled = document.getElementById('onboarding-summary-installed-note');
+  if (sInstalled) {
+    sInstalled.textContent = s.isReady && s.installedModelName
+      ? `Installed model: ${s.installedModelName}. You can also select another model below or manage models anytime in Settings.`
+      : '';
+    sInstalled.hidden = !(s.isReady && s.installedModelName);
+  }
+
+  const sReq = document.getElementById('onboarding-summary-requirement');
+  if (sReq) {
+    sReq.textContent = s.requirementText || '';
+    sReq.hidden = (s.isEligible && !s.memoryInsufficient && !s.storageInsufficient) || !s.requirementText;
+  }
+
+  const pickerEl = document.getElementById('onboarding-summary-model-picker');
+  if (pickerEl) {
+    if (s.showModelPicker && s.modelOptions.length > 0) {
+      const frag = document.createDocumentFragment();
+      for (const opt of s.modelOptions) {
+        const isSelected = opt.modelId === s.selectedModelId;
+        const label = document.createElement('label');
+        label.className = `onboarding-radio-option${isSelected ? ' is-selected' : ''}${opt.disabled || s.isBusy ? ' is-disabled' : ''}`;
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'onboarding-summary-model';
+        radio.value = opt.modelId;
+        radio.checked = isSelected;
+        radio.disabled = Boolean(opt.disabled || s.isBusy);
+        radio.addEventListener('change', () => {
+          if (!radio.checked) return;
+          onboardingSelectedSummaryModelId = opt.modelId;
+          renderOnboardingWizard();
+        });
+
+        const copy = document.createElement('div');
+        copy.className = 'onboarding-radio-copy';
+        const head = document.createElement('div');
+        head.className = 'onboarding-radio-head';
+
+        const title = document.createElement('span');
+        title.className = 'onboarding-radio-title';
+        title.textContent = opt.modelName;
+
+        const meta = document.createElement('span');
+        meta.className = 'onboarding-radio-meta';
+        if (opt.tierLabel) {
+          const tierPill = document.createElement('span');
+          tierPill.className = 'onboarding-pill';
+          tierPill.textContent = opt.tierLabel;
+          meta.appendChild(tierPill);
+        }
+        if (opt.recommended && !opt.disabled && !opt.ready) {
+          const recPill = document.createElement('span');
+          recPill.className = 'onboarding-pill is-accent';
+          recPill.textContent = 'Recommended';
+          meta.appendChild(recPill);
+        }
+        if (opt.sizeLabel) {
+          const sizePill = document.createElement('span');
+          sizePill.className = `onboarding-pill${opt.ready ? ' is-ready' : ''}`;
+          sizePill.textContent = opt.sizeLabel;
+          meta.appendChild(sizePill);
+        }
+        head.appendChild(title);
+        head.appendChild(meta);
+
+        const detail = document.createElement('span');
+        detail.className = 'onboarding-radio-detail';
+        detail.textContent = opt.disabled
+          ? opt.disabledReason
+          : (opt.ready ? 'Ready to use in Summaries & Chat' : (opt.fitLabel || 'Available to download'));
+
+        copy.appendChild(head);
+        copy.appendChild(detail);
+        label.appendChild(radio);
+        label.appendChild(copy);
+        frag.appendChild(label);
+      }
+      pickerEl.replaceChildren(frag);
+      pickerEl.hidden = false;
+    } else {
+      pickerEl.replaceChildren();
+      pickerEl.hidden = true;
+    }
+  }
+
+  const sNote = document.getElementById('onboarding-summary-download-note');
+  if (sNote) {
+    sNote.textContent = s.downloadNote || '';
+    sNote.hidden = !s.showSetupButton || !s.downloadNote;
+  }
+
+  const sErr = document.getElementById('onboarding-summary-error');
+  if (sErr) {
+    sErr.textContent = s.errorText || '';
+    sErr.hidden = !s.errorText;
+  }
+
+  const sProg = document.getElementById('onboarding-summary-progress');
+  const sTrack = document.getElementById('onboarding-summary-progress-track');
+  const sBar = document.getElementById('onboarding-summary-progress-bar');
+  const sProgText = document.getElementById('onboarding-summary-progress-text');
+  if (sProg) sProg.hidden = !s.progress.visible;
+  if (sBar) {
+    sBar.classList.toggle('is-indeterminate', s.progress.percent == null);
+    sBar.style.width = s.progress.percent == null ? '28%' : `${s.progress.percent}%`;
+  }
+  if (sTrack) {
+    if (s.progress.percent == null) sTrack.removeAttribute('aria-valuenow');
+    else sTrack.setAttribute('aria-valuenow', String(s.progress.percent));
+  }
+  if (sProgText) sProgText.textContent = s.progress.text || '';
+
+  const sSetupBtn = document.getElementById('onboarding-summary-setup-btn');
+  if (sSetupBtn) {
+    sSetupBtn.hidden = !s.showSetupButton;
+    sSetupBtn.disabled = Boolean(s.setupDisabled);
+    sSetupBtn.textContent = s.buttonLabel || 'Set up Summaries & Chat';
+  }
+  const sCancelBtn = document.getElementById('onboarding-summary-cancel-btn');
+  if (sCancelBtn) {
+    sCancelBtn.hidden = !s.showCancelButton;
+    sCancelBtn.disabled = Boolean(s.cancelDisabled);
+    sCancelBtn.textContent = s.cancelButtonLabel || 'Cancel';
+  }
+}
+
+function renderOnboardingFinishStep(ctx) {
+  if (typeof buildOnboardingFinishStepView !== 'function') return;
+  const mainMic = typeof micSelect !== 'undefined' && micSelect ? micSelect : document.getElementById('mic-select');
+  const selectedOpt = mainMic && mainMic.options && mainMic.selectedIndex >= 0 ? mainMic.options[mainMic.selectedIndex] : null;
+  const selectedMicName = selectedOpt ? String(selectedOpt.textContent || '').trim() : '';
+  const prefs = typeof normalizeSettingsPreferences === 'function'
+    ? normalizeSettingsPreferences(loadSettings())
+    : { defaultCaptureMode: 'mic-and-desktop' };
+
+  const view = buildOnboardingFinishStepView({
+    parakeetStatus: ctx.parakeetStatus,
+    parakeetBusy: Boolean(typeof parakeetEngineSettingsBusy !== 'undefined' && parakeetEngineSettingsBusy),
+    aiStatus: ctx.aiStatus,
+    diarizationBusy: Boolean(typeof aiAddonDownloadState !== 'undefined' && aiAddonDownloadState.diarization?.active && !aiAddonDownloadState.diarization?.terminal),
+    summaryBusy: Boolean(typeof aiAddonDownloadState !== 'undefined' && aiAddonDownloadState.summary?.active && !aiAddonDownloadState.summary?.terminal),
+    selectedMicName,
+    defaultCaptureMode: prefs.defaultCaptureMode,
+    language: transcriptionEnginePreferences?.transcriptionLanguage || 'auto',
+  });
+
+  const bgNote = document.getElementById('onboarding-finish-downloads-note');
+  if (bgNote) {
+    bgNote.textContent = view.backgroundDownloadsNote || '';
+    bgNote.hidden = !view.hasBackgroundDownloads;
+  }
+
+  const listEl = document.getElementById('onboarding-finish-summary-list');
+  if (listEl) {
+    const frag = document.createDocumentFragment();
+    for (const item of view.items || []) {
+      const row = document.createElement('div');
+      row.className = 'onboarding-finish-item';
+      row.setAttribute('role', 'listitem');
+      const copy = document.createElement('div');
+      copy.className = 'onboarding-finish-copy';
+      const label = document.createElement('span');
+      label.className = 'onboarding-finish-label';
+      label.textContent = item.label;
+      const detail = document.createElement('span');
+      detail.className = 'onboarding-finish-detail';
+      detail.textContent = item.detail;
+      copy.appendChild(label);
+      copy.appendChild(detail);
+
+      const badge = document.createElement('span');
+      badge.className = 'setting-badge';
+      setOnboardingBadge(badge, item.status, item.tone);
+
+      row.appendChild(copy);
+      row.appendChild(badge);
+      frag.appendChild(row);
+    }
+    listEl.replaceChildren(frag);
+  }
+
+  const finishBtn = document.getElementById('onboarding-wizard-finish-btn');
+  if (finishBtn) {
+    finishBtn.textContent = view.finishButtonLabel || 'Start using AvaNevis';
+  }
+}
+
+function renderOnboardingWizard() {
+  const modal = document.getElementById('onboarding-wizard-modal');
+  if (!modal || !onboardingWizardOpen) return;
+  if (!Array.isArray(onboardingWizardSteps) || onboardingWizardSteps.length === 0) return;
+
+  const idx = Math.max(0, Math.min(onboardingWizardSteps.length - 1, onboardingWizardStepIndex));
+  onboardingWizardStepIndex = idx;
+  const activeStep = onboardingWizardSteps[idx];
+  const ctx = getOnboardingHardwareContext();
+
+  // Render stepper
+  const stepperEl = document.getElementById('onboarding-wizard-stepper');
+  if (stepperEl) {
+    const frag = document.createDocumentFragment();
+    onboardingWizardSteps.forEach((step, stepIdx) => {
+      const li = document.createElement('li');
+      const isCurrent = stepIdx === idx;
+      const isDone = stepIdx < idx;
+      li.className = `onboarding-stepper-item${isCurrent ? ' is-current' : ''}${isDone ? ' is-done' : ''}`;
+      if (isCurrent) li.setAttribute('aria-current', 'step');
+      const num = document.createElement('span');
+      num.className = 'onboarding-stepper-num';
+      num.textContent = String(stepIdx + 1);
+      const text = document.createElement('span');
+      text.textContent = step.shortLabel;
+      li.appendChild(num);
+      li.appendChild(text);
+      frag.appendChild(li);
+    });
+    stepperEl.replaceChildren(frag);
+  }
+
+  // Header title & description
+  const titleEl = document.getElementById('onboarding-wizard-step-title');
+  const descEl = document.getElementById('onboarding-wizard-step-desc');
+  if (titleEl) titleEl.textContent = activeStep.title;
+  if (descEl) descEl.textContent = activeStep.description;
+
+  // Show only the active panel
+  for (const panel of modal.querySelectorAll('.onboarding-step-panel')) {
+    panel.hidden = panel.dataset.onboardingStep !== activeStep.id;
+  }
+
+  // Render active step content
+  if (activeStep.id === 'cuda') renderOnboardingCudaStep(ctx);
+  else if (activeStep.id === 'transcription') renderOnboardingTranscriptionStep(ctx);
+  else if (activeStep.id === 'settings') renderOnboardingSettingsStep();
+  else if (activeStep.id === 'addons') renderOnboardingAddonsStep(ctx);
+  else if (activeStep.id === 'finish') renderOnboardingFinishStep(ctx);
+
+  // Footer navigation controls
+  const isFirst = idx === 0;
+  const isLast = idx === onboardingWizardSteps.length - 1;
+  const skipBtn = document.getElementById('onboarding-wizard-skip-btn');
+  const backBtn = document.getElementById('onboarding-wizard-back-btn');
+  const nextBtn = document.getElementById('onboarding-wizard-next-btn');
+  const finishBtn = document.getElementById('onboarding-wizard-finish-btn');
+  if (skipBtn) skipBtn.hidden = isLast;
+  if (backBtn) backBtn.hidden = isFirst;
+  if (nextBtn) nextBtn.hidden = isLast;
+  if (finishBtn) finishBtn.hidden = !isLast;
+}
+
+function renderOnboardingWizardIfOpen() {
+  if (onboardingWizardOpen) {
+    renderOnboardingWizard();
+  }
+}
+
+function handleOnboardingWizardKeydown(event) {
+  if (!onboardingWizardOpen) return;
+  const modal = document.getElementById('onboarding-wizard-modal');
+  const focusables = getOnboardingModalFocusableElements(modal);
+  const activeIndex = focusables.indexOf(document.activeElement);
+  const action = typeof resolveOnboardingFocusTrapAction === 'function'
+    ? resolveOnboardingFocusTrapAction({
+      key: event.key,
+      shiftKey: Boolean(event.shiftKey),
+      activeIndex,
+      focusableCount: focusables.length,
+    })
+    : { action: event.key === 'Escape' ? 'skip' : 'none' };
+
+  if (action.action === 'skip') {
+    event.preventDefault();
+    event.stopPropagation();
+    closeOnboardingWizard({ markComplete: true, restoreFocus: true });
+    return;
+  }
+  if (action.action === 'focus' && focusables[action.targetIndex]) {
+    event.preventDefault();
+    focusables[action.targetIndex].focus();
+  }
+}
+
+function handleOnboardingWizardBackdropClick(event) {
+  const modal = document.getElementById('onboarding-wizard-modal');
+  if (modal && event.target === modal) {
+    closeOnboardingWizard({ markComplete: true, restoreFocus: true });
+  }
+}
+
+function goToOnboardingStep(nextIndex) {
+  if (!onboardingWizardOpen) return;
+  const prevStep = onboardingWizardSteps[onboardingWizardStepIndex];
+  const clamped = Math.max(0, Math.min(onboardingWizardSteps.length - 1, nextIndex));
+  if (clamped === onboardingWizardStepIndex) return;
+  if (prevStep && prevStep.id === 'settings' && typeof stopMicPreflight === 'function') {
+    void stopMicPreflight({ retainResult: false });
+  }
+  onboardingWizardStepIndex = clamped;
+  renderOnboardingWizard();
+  announceOnboardingStep(onboardingWizardSteps, onboardingWizardStepIndex);
+  const titleEl = document.getElementById('onboarding-wizard-step-title');
+  if (titleEl && typeof titleEl.focus === 'function') {
+    titleEl.focus();
+  }
+}
+
+function openOnboardingWizard({ mode = 'first-launch', triggerElement = null } = {}) {
+  const modal = document.getElementById('onboarding-wizard-modal');
+  if (!modal) return false;
+  if (typeof computeOnboardingSteps !== 'function') return false;
+
+  const ctx = getOnboardingHardwareContext();
+  onboardingWizardMode = mode === 'rerun' ? 'rerun' : 'first-launch';
+  onboardingWizardSteps = computeOnboardingSteps({ ...ctx, mode: onboardingWizardMode });
+  onboardingWizardStepIndex = 0;
+  onboardingSelectedParakeetAdapterId = '';
+  onboardingSelectedSummaryModelId = '';
+  onboardingCudaRecheckError = '';
+
+  if (!onboardingWizardOpen) {
+    onboardingWizardTriggerEl = triggerElement || document.activeElement || null;
+    onboardingWizardInertEls = Array.from(document.body.children).filter((el) => el !== modal && !el.inert);
+    onboardingWizardInertEls.forEach((el) => { el.inert = true; });
+    onboardingWizardOpen = true;
+    modal.classList.remove('hidden');
+    modal.addEventListener('keydown', handleOnboardingWizardKeydown);
+    modal.addEventListener('click', handleOnboardingWizardBackdropClick);
+  }
+
+  renderOnboardingWizard();
+  announceOnboardingStep(onboardingWizardSteps, onboardingWizardStepIndex);
+  const titleEl = document.getElementById('onboarding-wizard-step-title');
+  if (titleEl && typeof titleEl.focus === 'function') {
+    titleEl.focus();
+  }
+  return true;
+}
+
+function closeOnboardingWizard({ markComplete = true, restoreFocus = true } = {}) {
+  const modal = document.getElementById('onboarding-wizard-modal');
+  if (!onboardingWizardOpen) return;
+
+  onboardingWizardOpen = false;
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.removeEventListener('keydown', handleOnboardingWizardKeydown);
+    modal.removeEventListener('click', handleOnboardingWizardBackdropClick);
+  }
+  onboardingWizardInertEls.forEach((el) => { el.inert = false; });
+  onboardingWizardInertEls = [];
+
+  if (typeof stopMicPreflight === 'function') {
+    void stopMicPreflight({ retainResult: false });
+  }
+
+  if (markComplete && typeof saveSettings === 'function') {
+    const patch = typeof buildOnboardingCompletionPatch === 'function'
+      ? buildOnboardingCompletionPatch(ONBOARDING_VERSION)
+      : { onboardingCompleted: true, onboardingVersion: ONBOARDING_VERSION };
+    saveSettings(patch);
+  }
+
+  const trigger = onboardingWizardTriggerEl;
+  onboardingWizardTriggerEl = null;
+  if (restoreFocus && trigger && trigger.isConnected && typeof trigger.focus === 'function' && !trigger.disabled) {
+    trigger.focus();
+  }
+}
+
+function maybeOpenOnboardingWizard() {
+  if (onboardingWizardOpen) return false;
+  if (typeof recoveryPromptOpen !== 'undefined' && recoveryPromptOpen) return false;
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return false;
+  if (!document.getElementById('onboarding-wizard-modal')) return false;
+  if (typeof evaluateOnboardingStartup !== 'function') return false;
+
+  const decision = evaluateOnboardingStartup({
+    settings: typeof loadSettings === 'function' ? loadSettings() : {},
+    parakeetStatus: typeof parakeetEngineStatus !== 'undefined' ? parakeetEngineStatus : null,
+    currentVersion: ONBOARDING_VERSION,
+  });
+
+  if (decision.action === 'mark-complete-silently') {
+    if (typeof saveSettings === 'function') {
+      const patch = typeof buildOnboardingCompletionPatch === 'function'
+        ? buildOnboardingCompletionPatch(decision.version)
+        : { onboardingCompleted: true, onboardingVersion: decision.version };
+      saveSettings(patch);
+    }
+    return false;
+  }
+
+  if (decision.action === 'show-wizard') {
+    return openOnboardingWizard({ mode: 'first-launch' });
+  }
+  return false;
+}
+
+async function startOnboardingParakeetSetup() {
+  if (parakeetEngineSettingsBusy) return;
+  const setupBtn = document.getElementById('onboarding-parakeet-setup-btn');
+  const operation = setupBtn?.dataset?.operation === 'repair' ? 'repair' : 'install';
+
+  const adapters = Array.isArray(parakeetEngineStatus?.availableAdapters) ? parakeetEngineStatus.availableAdapters : [];
+  const chosenAdapter = onboardingSelectedParakeetAdapterId
+    ? adapters.find((item) => item && item.adapterId === onboardingSelectedParakeetAdapterId)
+    : null;
+  if (chosenAdapter && typeof persistTranscriptionEnginePreferences === 'function') {
+    persistTranscriptionEnginePreferences({
+      parakeet: {
+        adapterId: chosenAdapter.adapterId,
+        ...(chosenAdapter.device ? { device: chosenAdapter.device } : {}),
+      },
+    });
+  }
+
+  if (typeof ensureParakeetSetupProgressListener === 'function') {
+    ensureParakeetSetupProgressListener();
+  }
+  await setupParakeetEngine(operation, { skipConfirm: true });
+}
+
+async function startOnboardingDiarizationSetup() {
+  const btn = document.getElementById('onboarding-diarization-setup-btn');
+  if (typeof withAiAddonSetupAction !== 'function') return;
+  await withAiAddonSetupAction('diarization', btn, 'Setting up…', 'Speaker identification setup', async () => {
+    setAiAddonProgressState('diarization', {
+      active: true,
+      terminal: false,
+      error: false,
+      cancelling: false,
+      percent: 0,
+      message: 'Starting speaker identification setup…',
+    });
+    const status = await window.electronAPI.setupDiarization({ engine: 'speakrs' });
+    addLog('Speaker identification setup checked.');
+    return status;
+  });
+}
+
+async function cancelOnboardingDiarizationSetup() {
+  const prevMsg = aiAddonDownloadState.diarization?.message || '';
+  setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and cleaning up partial files…' });
+  try {
+    const result = await window.electronAPI.cancelDiarizationSetup();
+    if (!result || !result.canceled) {
+      if (!aiAddonDownloadState.diarization?.terminal) {
+        setAiAddonProgressState('diarization', { cancelling: false, message: prevMsg });
+      }
+    }
+  } catch (error) {
+    addLog(`Failed to cancel speaker identification setup: ${error.message}`, 'error');
+    setAiAddonProgressState('diarization', { cancelling: false, message: prevMsg });
+  }
+}
+
+async function startOnboardingSummarySetup() {
+  const modelId = onboardingSelectedSummaryModelId || null;
+  const profile = loadSettings().summaryProfile || DEFAULT_SUMMARY_PROFILE;
+  setAiAddonProgressState('summary', {
+    active: true,
+    terminal: false,
+    error: false,
+    cancelling: false,
+    modelId,
+    percent: 0,
+    message: 'Preparing Summaries & Chat setup…',
+  });
+  try {
+    await window.electronAPI.setupSummaryModel({
+      ...(modelId ? { modelId } : { profile }),
+    });
+    if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
+      setAiAddonProgressState('summary', { terminal: true, cancelling: false });
+      hideAiAddonProgressSoon('summary', 2500);
+    }
+    if (typeof refreshAiAddonSettings === 'function') await refreshAiAddonSettings();
+    if (typeof refreshChatEligibility === 'function') await refreshChatEligibility();
+  } catch (error) {
+    const wasCancelled = Boolean(
+      error && (error.code === 'AI_ADDON_SETUP_CANCELLED' || error.name === 'AbortError' || /cancell?ed/i.test(error.message || '')),
+    );
+    if (wasCancelled) {
+      if (typeof clearDownloadsIndicatorEntry === 'function') clearDownloadsIndicatorEntry('summary');
+    } else if (typeof ensureDownloadsIndicatorError === 'function') {
+      ensureDownloadsIndicatorError('summary', error.message || 'Summaries & Chat setup failed.');
+    }
+    setAiAddonProgressState('summary', {
+      active: true,
+      terminal: true,
+      error: !wasCancelled,
+      cancelling: false,
+      modelId,
+      percent: wasCancelled ? 0 : 100,
+      message: error.message || (wasCancelled ? 'Summary model setup was canceled.' : 'Setup failed.'),
+    });
+    hideAiAddonProgressSoon('summary', 5000);
+    if (typeof refreshAiAddonSettings === 'function') await refreshAiAddonSettings();
+  }
+}
+
+async function cancelOnboardingSummarySetup() {
+  setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and cleaning up partial files…' });
+  try {
+    const result = await window.electronAPI.cancelSummaryModelSetup();
+    if (!result || !result.canceled) {
+      setAiAddonProgressState('summary', { active: false, cancelling: false, terminal: false, error: false });
+    }
+  } catch (error) {
+    addLog(`Failed to cancel summary model setup: ${error.message}`, 'error');
+    setAiAddonProgressState('summary', { cancelling: false });
+  }
+}
+
+async function recheckOnboardingSystemCuda() {
+  if (onboardingCudaRechecking) return;
+  if (typeof window.electronAPI?.recheckSystemCuda !== 'function') return;
+  onboardingCudaRechecking = true;
+  onboardingCudaRecheckError = '';
+  renderOnboardingWizardIfOpen();
+  try {
+    const result = await window.electronAPI.recheckSystemCuda();
+    if (result && result.systemCuda) {
+      lastStoreSystemCudaStatus = result.systemCuda;
+    }
+    if (typeof checkGPUStatus === 'function') {
+      await checkGPUStatus().catch(() => {});
+    }
+    if (typeof refreshHomeAiAddonPrompt === 'function') {
+      await refreshHomeAiAddonPrompt().catch(() => {});
+    }
+  } catch (error) {
+    onboardingCudaRecheckError = error?.message || 'Could not re-check NVIDIA CUDA setup.';
+  } finally {
+    onboardingCudaRechecking = false;
+    renderOnboardingWizardIfOpen();
+  }
+}
+
+async function triggerOnboardingMicPreflight() {
+  const mainBtn = document.getElementById('mic-preflight-btn');
+  if (mainBtn && !mainBtn.disabled && typeof mainBtn.click === 'function') {
+    mainBtn.click();
+    return;
+  }
+  if (typeof isMicPreflightActiveState === 'function' && isMicPreflightActiveState(micPreflightSnapshot)) {
+    await stopMicPreflight({ retainResult: true });
+    return;
+  }
+  if (typeof createMicPreflightController !== 'function') return;
+  const modalMic = document.getElementById('onboarding-mic-select');
+  const selectedId = modalMic ? String(modalMic.value || '').trim() : '';
+  if (!selectedId) return;
+  if (!micPreflightController) {
+    micPreflightController = createMicPreflightController({
+      getUserMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
+      enumerateDevices: () => (
+        navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === 'function'
+          ? navigator.mediaDevices.enumerateDevices()
+          : Promise.resolve([])
+      ),
+      createAudioContext: () => {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        return new AudioCtx();
+      },
+      onStateChange: renderMicPreflightState,
+    });
+  }
+  const selectedOption = modalMic.options && modalMic.selectedIndex >= 0 ? modalMic.options[modalMic.selectedIndex] : null;
+  const rawDeviceName = selectedOption?.dataset?.deviceName
+    || (selectedOption ? String(selectedOption.textContent || '').replace(/\s*\(\d+\s*Hz\)\s*$/i, '').trim() : '');
+  const isDefault = Boolean(
+    selectedOption?.dataset?.isDefault === 'true'
+    || (lastDefaultInputId !== null && selectedId === lastDefaultInputId),
+  );
+  await micPreflightController.start({
+    captureMode: getDefaultCaptureMode(),
+    isRecording: recordingState !== 'idle',
+    isRecordingStopping: recordingState === 'stopping',
+    isRecordingCancelling: recordingState === 'cancelling',
+    selectedMicId: selectedId,
+    selectedMicLabel: rawDeviceName,
+    isSystemDefault: isDefault,
+  });
+}
+
+function setupOnboardingWizardControls() {
+  if (onboardingWizardListenersBound) return;
+  onboardingWizardListenersBound = true;
+
+  document.getElementById('onboarding-wizard-close-btn')?.addEventListener('click', () => {
+    closeOnboardingWizard({ markComplete: true, restoreFocus: true });
+  });
+  document.getElementById('onboarding-wizard-skip-btn')?.addEventListener('click', () => {
+    closeOnboardingWizard({ markComplete: true, restoreFocus: true });
+  });
+  document.getElementById('onboarding-wizard-back-btn')?.addEventListener('click', () => {
+    goToOnboardingStep(onboardingWizardStepIndex - 1);
+  });
+  document.getElementById('onboarding-wizard-next-btn')?.addEventListener('click', () => {
+    goToOnboardingStep(onboardingWizardStepIndex + 1);
+  });
+  document.getElementById('onboarding-wizard-finish-btn')?.addEventListener('click', () => {
+    closeOnboardingWizard({ markComplete: true, restoreFocus: true });
+  });
+
+  document.getElementById('onboarding-cuda-recheck-btn')?.addEventListener('click', () => {
+    void recheckOnboardingSystemCuda();
+  });
+  document.getElementById('onboarding-cuda-open-settings-btn')?.addEventListener('click', () => {
+    closeOnboardingWizard({ markComplete: true, restoreFocus: false });
+    if (typeof openSettingsAtAiAddons === 'function') {
+      openSettingsAtAiAddons();
+    } else if (typeof activateTab === 'function') {
+      activateTab('settings');
+    }
+  });
+
+  document.getElementById('onboarding-parakeet-setup-btn')?.addEventListener('click', () => {
+    void startOnboardingParakeetSetup();
+  });
+  document.getElementById('onboarding-parakeet-cancel-btn')?.addEventListener('click', () => {
+    void cancelParakeetSetup();
+  });
+
+  document.getElementById('onboarding-diarization-setup-btn')?.addEventListener('click', () => {
+    void startOnboardingDiarizationSetup();
+  });
+  document.getElementById('onboarding-diarization-cancel-btn')?.addEventListener('click', () => {
+    void cancelOnboardingDiarizationSetup();
+  });
+
+  document.getElementById('onboarding-summary-setup-btn')?.addEventListener('click', () => {
+    void startOnboardingSummarySetup();
+  });
+  document.getElementById('onboarding-summary-cancel-btn')?.addEventListener('click', () => {
+    void cancelOnboardingSummarySetup();
+  });
+
+  document.getElementById('onboarding-mic-select')?.addEventListener('change', (event) => {
+    const nextMicId = String(event.target?.value || '');
+    if (typeof micSelect !== 'undefined' && micSelect) {
+      micSelect.value = nextMicId;
+      syncDeviceSelectTitle(micSelect);
+    }
+    saveSettings({ micId: nextMicId });
+    if (typeof stopMicPreflight === 'function') {
+      void stopMicPreflight({ retainResult: false });
+    }
+    if (typeof updateMicPreflightControlsVisibility === 'function') {
+      updateMicPreflightControlsVisibility();
+    }
+    syncOnboardingMicPreflightState(micPreflightSnapshot);
+  });
+
+  document.getElementById('onboarding-mic-preflight-btn')?.addEventListener('click', () => {
+    void triggerOnboardingMicPreflight();
+  });
+
+  document.getElementById('onboarding-capture-mode')?.addEventListener('change', (event) => {
+    const nextMode = String(event.target?.value || 'mic-and-desktop');
+    saveSettings({ defaultCaptureMode: nextMode });
+    if (nextMode === 'desktop-only' && typeof stopMicPreflight === 'function') {
+      void stopMicPreflight({ retainResult: false });
+    }
+    if (typeof syncRecordingAndExportSettingsControls === 'function') {
+      syncRecordingAndExportSettingsControls();
+    }
+    syncOnboardingMicPreflightState(micPreflightSnapshot);
+  });
+
+  document.getElementById('onboarding-language-select')?.addEventListener('change', (event) => {
+    const nextLang = String(event.target?.value || 'auto');
+    if (typeof persistTranscriptionEnginePreferences === 'function') {
+      persistTranscriptionEnginePreferences({ transcriptionLanguage: nextLang });
+    }
+  });
+
+  document.getElementById('settings-rerun-onboarding-btn')?.addEventListener('click', (event) => {
+    const btn = event.currentTarget;
+    if (typeof refreshHomeAiAddonPrompt === 'function') {
+      void refreshHomeAiAddonPrompt();
+    }
+    openOnboardingWizard({ mode: 'rerun', triggerElement: btn });
+  });
 }

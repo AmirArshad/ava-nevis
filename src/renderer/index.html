@@ -37,6 +37,7 @@
     <script src="sponsors-link-helpers.js" defer></script>
     <script src="downloads-indicator-helpers.js" defer></script>
     <script src="cuda-migration-helpers.js" defer></script>
+    <script src="onboarding-wizard-helpers.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
@@ -248,6 +249,192 @@
         <div class="modal-actions">
           <button type="button" id="recording-recovery-later-btn" class="btn btn-secondary">Later</button>
           <button type="button" id="recording-recovery-now-btn" class="btn btn-primary">Recover Now</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Guided first-launch onboarding wizard (explicit downloads, Store-safe) -->
+    <div id="onboarding-wizard-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="onboarding-wizard-step-title" aria-describedby="onboarding-wizard-step-desc">
+      <div class="modal-content onboarding-wizard-content">
+        <div id="onboarding-wizard-live" class="sr-only" role="status" aria-live="polite"></div>
+        <div class="modal-header onboarding-wizard-header">
+          <div class="onboarding-wizard-header-top">
+            <ol id="onboarding-wizard-stepper" class="onboarding-stepper" aria-label="Setup steps"></ol>
+            <button type="button" id="onboarding-wizard-close-btn" class="btn-icon-only onboarding-close-btn" aria-label="Skip setup" title="Skip setup (Esc)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"/>
+                <line x1="6" y1="6" x2="18" y2="18"/>
+              </svg>
+            </button>
+          </div>
+          <h2 id="onboarding-wizard-step-title" tabindex="-1">Set up local transcription</h2>
+          <p id="onboarding-wizard-step-desc" class="setting-description onboarding-step-desc"></p>
+        </div>
+
+        <div class="modal-body onboarding-wizard-body">
+          <!-- Step: CUDA / GPU Check (conditional) -->
+          <section id="onboarding-step-cuda" class="onboarding-step-panel" data-onboarding-step="cuda" hidden>
+            <div class="onboarding-card">
+              <div class="onboarding-card-header">
+                <h3>NVIDIA GPU &amp; CUDA 13</h3>
+                <span id="onboarding-cuda-badge" class="setting-badge">Checking</span>
+              </div>
+              <p id="onboarding-cuda-summary" class="setting-description"></p>
+              <div id="onboarding-cuda-components" class="onboarding-kv-list"></div>
+              <div id="onboarding-cuda-guidance" class="onboarding-note-box">
+                <h4 id="onboarding-cuda-guidance-title" class="onboarding-note-title"></h4>
+                <p id="onboarding-cuda-guidance-body" class="setting-description"></p>
+                <div id="onboarding-cuda-links" class="store-gpu-links"></div>
+              </div>
+              <p id="onboarding-cuda-legacy-note" class="setting-description onboarding-sub-note" hidden></p>
+              <div class="onboarding-card-actions">
+                <button type="button" id="onboarding-cuda-recheck-btn" class="btn btn-secondary btn-small" hidden>Re-check system CUDA</button>
+                <button type="button" id="onboarding-cuda-open-settings-btn" class="btn btn-secondary btn-small" hidden>Open AI Add-ons in Settings</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Step: Transcription (Parakeet v3) -->
+          <section id="onboarding-step-transcription" class="onboarding-step-panel" data-onboarding-step="transcription" hidden>
+            <div class="onboarding-card">
+              <div class="onboarding-card-header">
+                <div>
+                  <h3>Parakeet v3</h3>
+                  <p id="onboarding-parakeet-variant-title" class="onboarding-card-subtitle"></p>
+                </div>
+                <span id="onboarding-parakeet-badge" class="setting-badge">Not set up</span>
+              </div>
+              <p id="onboarding-parakeet-variant-detail" class="setting-description"></p>
+              <div id="onboarding-parakeet-variants" class="onboarding-radio-list" role="radiogroup" aria-label="Parakeet v3 hardware variant" hidden></div>
+              <p id="onboarding-parakeet-unsupported" class="setting-description onboarding-readonly-note" hidden></p>
+              <p id="onboarding-parakeet-download-summary" class="onboarding-size-line" hidden></p>
+              <p id="onboarding-parakeet-gpu-note" class="setting-description onboarding-sub-note" hidden></p>
+              <p id="onboarding-parakeet-consent-note" class="setting-description onboarding-consent-note" hidden></p>
+              <p id="onboarding-parakeet-error" class="modal-inline-error" role="alert" hidden></p>
+              <div id="onboarding-parakeet-progress" class="onboarding-progress" hidden>
+                <div id="onboarding-parakeet-progress-track" class="progress-bar-container" role="progressbar" aria-label="Parakeet v3 setup progress" aria-valuemin="0" aria-valuemax="100">
+                  <div id="onboarding-parakeet-progress-bar" class="progress-bar"></div>
+                </div>
+                <p id="onboarding-parakeet-progress-text" class="progress-text" role="status" aria-live="polite">Downloading Parakeet v3…</p>
+              </div>
+              <div class="onboarding-card-actions">
+                <button type="button" id="onboarding-parakeet-setup-btn" class="btn btn-primary btn-small" hidden>Set up Parakeet</button>
+                <button type="button" id="onboarding-parakeet-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Step: Preferred Settings (Audio & capture) -->
+          <section id="onboarding-step-settings" class="onboarding-step-panel" data-onboarding-step="settings" hidden>
+            <div class="onboarding-card onboarding-form-card">
+              <div class="ai-addon-field">
+                <label for="onboarding-mic-select">Microphone</label>
+                <div class="onboarding-mic-row">
+                  <select id="onboarding-mic-select" class="device-select">
+                    <option value="">Loading…</option>
+                  </select>
+                  <button type="button" id="onboarding-mic-preflight-btn" class="btn btn-secondary btn-small" aria-controls="onboarding-mic-preflight-status" aria-pressed="false">
+                    Test mic
+                  </button>
+                </div>
+                <div id="onboarding-mic-preflight-status" class="onboarding-mic-preflight-status" data-state="idle" role="status" aria-live="polite" hidden>
+                  <div class="mic-preflight-meter" aria-hidden="true">
+                    <div id="onboarding-mic-preflight-meter-fill" class="mic-preflight-meter-fill"></div>
+                  </div>
+                  <span id="onboarding-mic-preflight-text" class="mic-preflight-text"></span>
+                </div>
+              </div>
+
+              <div class="onboarding-settings-grid">
+                <div class="ai-addon-field">
+                  <label for="onboarding-capture-mode">Default capture mode</label>
+                  <select id="onboarding-capture-mode" class="device-select">
+                    <option value="mic-and-desktop">Mic + Desktop audio</option>
+                    <option value="mic-only">Microphone only</option>
+                    <option value="desktop-only">Desktop audio only</option>
+                  </select>
+                </div>
+
+                <div class="ai-addon-field">
+                  <label for="onboarding-language-select">Default language label</label>
+                  <select id="onboarding-language-select" class="device-select" aria-describedby="onboarding-language-note">
+                    <option value="auto">Auto-detect</option>
+                  </select>
+                </div>
+              </div>
+              <p id="onboarding-language-note" class="setting-description onboarding-sub-note">
+                Speech is detected automatically. This selection only labels new recordings.
+              </p>
+            </div>
+          </section>
+
+          <!-- Step: Optional AI Add-ons -->
+          <section id="onboarding-step-addons" class="onboarding-step-panel" data-onboarding-step="addons" hidden>
+            <div class="onboarding-addons-stack">
+              <div id="onboarding-addon-diarization" class="onboarding-card">
+                <div class="onboarding-card-header">
+                  <div>
+                    <h3>Speaker Identification (Speakrs)</h3>
+                    <p class="onboarding-card-subtitle">Automatically label speakers in new transcripts.</p>
+                  </div>
+                  <span id="onboarding-diarization-badge" class="setting-badge">Optional</span>
+                </div>
+                <p id="onboarding-diarization-download-note" class="setting-description" hidden></p>
+                <p id="onboarding-diarization-requirement" class="setting-description onboarding-readonly-note" hidden></p>
+                <p id="onboarding-diarization-error" class="modal-inline-error" role="alert" hidden></p>
+                <div id="onboarding-diarization-progress" class="onboarding-progress" hidden>
+                  <div id="onboarding-diarization-progress-track" class="progress-bar-container" role="progressbar" aria-label="Speaker ID setup progress" aria-valuemin="0" aria-valuemax="100">
+                    <div id="onboarding-diarization-progress-bar" class="progress-bar"></div>
+                  </div>
+                  <p id="onboarding-diarization-progress-text" class="progress-text" role="status" aria-live="polite">Setting up Speaker ID…</p>
+                </div>
+                <div class="onboarding-card-actions">
+                  <button type="button" id="onboarding-diarization-setup-btn" class="btn btn-primary btn-small" hidden>Set up Speaker ID</button>
+                  <button type="button" id="onboarding-diarization-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
+                </div>
+              </div>
+
+              <div id="onboarding-addon-summary" class="onboarding-card">
+                <div class="onboarding-card-header">
+                  <div>
+                    <h3>Summaries &amp; Chat</h3>
+                    <p class="onboarding-card-subtitle">Generate local summaries on demand and ask questions about recordings.</p>
+                  </div>
+                  <span id="onboarding-summary-badge" class="setting-badge">Optional</span>
+                </div>
+                <p id="onboarding-summary-installed-note" class="setting-description" hidden></p>
+                <p id="onboarding-summary-requirement" class="setting-description onboarding-readonly-note" hidden></p>
+                <div id="onboarding-summary-model-picker" class="onboarding-model-picker" role="radiogroup" aria-label="Choose a Summaries &amp; Chat model" hidden></div>
+                <p id="onboarding-summary-download-note" class="setting-description onboarding-sub-note" hidden></p>
+                <p id="onboarding-summary-error" class="modal-inline-error" role="alert" hidden></p>
+                <div id="onboarding-summary-progress" class="onboarding-progress" hidden>
+                  <div id="onboarding-summary-progress-track" class="progress-bar-container" role="progressbar" aria-label="Summaries and Chat setup progress" aria-valuemin="0" aria-valuemax="100">
+                    <div id="onboarding-summary-progress-bar" class="progress-bar"></div>
+                  </div>
+                  <p id="onboarding-summary-progress-text" class="progress-text" role="status" aria-live="polite">Setting up Summaries &amp; Chat…</p>
+                </div>
+                <div class="onboarding-card-actions">
+                  <button type="button" id="onboarding-summary-setup-btn" class="btn btn-primary btn-small" hidden>Set up Summaries &amp; Chat</button>
+                  <button type="button" id="onboarding-summary-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Step: Finish -->
+          <section id="onboarding-step-finish" class="onboarding-step-panel" data-onboarding-step="finish" hidden>
+            <div id="onboarding-finish-downloads-note" class="onboarding-note-box onboarding-note-active" role="status" hidden></div>
+            <div id="onboarding-finish-summary-list" class="onboarding-finish-list" role="list"></div>
+          </section>
+        </div>
+
+        <div class="modal-actions onboarding-wizard-footer">
+          <button type="button" id="onboarding-wizard-skip-btn" class="btn btn-secondary onboarding-skip-btn">Skip setup</button>
+          <div class="onboarding-wizard-nav-actions">
+            <button type="button" id="onboarding-wizard-back-btn" class="btn btn-secondary" hidden>Back</button>
+            <button type="button" id="onboarding-wizard-next-btn" class="btn btn-primary">Next</button>
+            <button type="button" id="onboarding-wizard-finish-btn" class="btn btn-primary" hidden>Start using AvaNevis</button>
+          </div>
         </div>
       </div>
     </div>
@@ -2146,6 +2333,7 @@
                 <div class="settings-group" id="about-settings">
                   <div class="setting-header">
                     <h3>About</h3>
+                    <button type="button" id="settings-rerun-onboarding-btn" class="btn btn-secondary btn-small">Run setup again</button>
                   </div>
                   <div class="gpu-info">
                     <div class="info-row">
