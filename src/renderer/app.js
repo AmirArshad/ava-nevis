@@ -76,6 +76,15 @@ const {
   buildDownloadsIndicatorView,
 } = window.downloadsIndicatorHelpers || {};
 const {
+  CUDA_MIGRATION_DOWNLOAD_ID = 'cuda-migration',
+  CUDA_MIGRATION_STEP_KINDS,
+  detectCudaMigrationState,
+  buildCudaMigrationPlan,
+  createCudaMigrationRunnerState,
+  runCudaMigrationPlan,
+  buildCudaMigrationDownloadsEntry,
+} = window.cudaMigrationHelpers || {};
+const {
   buildAiAddonControlState,
   buildChatEmptyStateView,
   buildHomeAiAddonPrompt,
@@ -325,6 +334,19 @@ let transcriptionEnginePreferences = {
   whisper: { language: 'en', modelSize: 'small' },
 };
 let parakeetEngineStatus = null;
+let parakeetCudaMigrationStatus = null;
+let cudaMigrationListenersBound = false;
+const cudaMigrationUiState = {
+  runnerState: typeof createCudaMigrationRunnerState === 'function'
+    ? createCudaMigrationRunnerState()
+    : { running: false, cancelRequested: false },
+  consentOpen: false,
+  activePlan: null,
+  lastProgress: null,
+  lastOutcome: null,
+  ranParakeetStep: false,
+  ranSummaryStep: false,
+};
 let activeRecordingAudioOnly = false;
 let parakeetPreRecordModalOpen = false;
 let parakeetPreRecordCheckInFlight = false;
@@ -10253,6 +10275,9 @@ function updateAiAddonSettings(status) {
   if (historyLanguageCaptionMeeting) {
     updateSummaryLanguageCaptions(historyLanguageCaptionMeeting);
   }
+  if (typeof renderCudaMigrationCard === 'function') {
+    renderCudaMigrationCard();
+  }
 }
 
 async function refreshAiAddonSettings() {
@@ -10936,8 +10961,14 @@ async function refreshTranscriptionEngineStatus(overrideOptions = null, { allowW
     return parakeetEngineStatus;
   }
   parakeetEngineStatus = nextStatus;
+  if (nextStatus && nextStatus.device === 'cuda') {
+    parakeetCudaMigrationStatus = nextStatus;
+  }
   parakeetEngineOperationError = nextError;
   renderTranscriptionEngineSettings();
+  if (typeof renderCudaMigrationCard === 'function') {
+    renderCudaMigrationCard();
+  }
   if (typeof updateHomeAiAddonCTA === 'function') {
     updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
   }
@@ -11263,6 +11294,10 @@ async function initSettingsTabOnce() {
   setupAiAddonSettingsListeners();
   await refreshAiAddonSettings();
 
+  setupCudaMigrationListeners();
+  await refreshParakeetCudaMigrationStatus();
+  renderCudaMigrationCard();
+
   if (typeof syncRecordingAndExportSettingsControls === 'function') {
     syncRecordingAndExportSettingsControls();
   }
@@ -11540,6 +11575,9 @@ async function recheckStoreSystemCuda() {
   } finally {
     isRecheckingSystemCuda = false;
     renderStoreGpuStatusPanel(lastStoreSystemCudaStatus, { isRechecking: false, recheckError });
+    if (typeof renderCudaMigrationCard === 'function') {
+      renderCudaMigrationCard();
+    }
   }
 }
 
@@ -11909,6 +11947,609 @@ async function checkGPUStatus() {
     if (aiAddonStatusSnapshot && typeof updateAiAddonSettings === 'function') {
       updateAiAddonSettings(aiAddonStatusSnapshot);
     }
+    if (typeof renderCudaMigrationCard === 'function') {
+      renderCudaMigrationCard();
+    }
+  }
+}
+
+// ============================================================================
+// Settings Tab - Unified CUDA 12 -> CUDA 13 Migration Card (Windows & Linux)
+// ============================================================================
+
+async function refreshParakeetCudaMigrationStatus() {
+  let platform = homePromptContext && homePromptContext.platform ? homePromptContext.platform : '';
+  if (!platform && typeof window.electronAPI?.getPlatform === 'function') {
+    try {
+      platform = await window.electronAPI.getPlatform();
+    } catch (_error) {
+      platform = '';
+    }
+  }
+  if (platform !== 'win32' && platform !== 'linux') {
+    parakeetCudaMigrationStatus = null;
+    return null;
+  }
+  if (parakeetEngineStatus && parakeetEngineStatus.device === 'cuda') {
+    parakeetCudaMigrationStatus = parakeetEngineStatus;
+    return parakeetCudaMigrationStatus;
+  }
+  if (typeof window.electronAPI?.getTranscriptionEngineStatus !== 'function') {
+    return parakeetCudaMigrationStatus;
+  }
+  try {
+    const status = await window.electronAPI.getTranscriptionEngineStatus({
+      engine: 'parakeet',
+      device: 'cuda',
+      includeStorage: false,
+    });
+    if (status && typeof status === 'object') {
+      parakeetCudaMigrationStatus = status;
+    }
+  } catch (_error) {
+    // Passive read-only check; keep existing status on transient error.
+  }
+  return parakeetCudaMigrationStatus;
+}
+
+function getCudaMigrationDetectionAndPlan() {
+  if (typeof detectCudaMigrationState !== 'function' || typeof buildCudaMigrationPlan !== 'function') {
+    return {
+      detection: { visible: false, mode: 'none', canRunMigration: false },
+      plan: { visible: false, mode: 'none', canRunMigration: false, steps: [], removals: [], downloads: [], blockedItems: [] },
+    };
+  }
+  const platform = (homePromptContext && homePromptContext.platform) || '';
+  const systemCuda = lastStoreSystemCudaStatus
+    || (lastCudaCheckInfo && lastCudaCheckInfo.systemCuda)
+    || (lastGpuCheckInfo && lastGpuCheckInfo.systemCuda)
+    || null;
+  const detection = detectCudaMigrationState({
+    platform,
+    distributionMode: cachedDistributionMode,
+    cudaInfo: lastCudaCheckInfo,
+    gpuInfo: lastGpuCheckInfo,
+    systemCuda,
+    aiStatus: aiAddonStatusSnapshot,
+    parakeetCudaStatus: parakeetCudaMigrationStatus,
+    parakeetEngineStatus,
+    loadedModelState: typeof chatState !== 'undefined' ? chatState.modelState : null,
+  });
+  const plan = buildCudaMigrationPlan(detection, { formatBytes });
+  return { detection, plan };
+}
+
+function formatCudaMigrationStepStatusLabel(step) {
+  switch (step && step.status) {
+    case 'running':
+      return 'Running…';
+    case 'completed':
+      return 'Done';
+    case 'failed':
+      return 'Failed';
+    case 'cancelled':
+      return 'Cancelled';
+    case 'skipped':
+      return 'Skipped';
+    default:
+      return 'Pending';
+  }
+}
+
+function renderCudaMigrationList(listEl, items) {
+  if (!listEl) return;
+  listEl.replaceChildren();
+  for (const item of items || []) {
+    const li = document.createElement('li');
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = item.label;
+    li.appendChild(labelSpan);
+    if (item.sizeLabel) {
+      const sizeSpan = document.createElement('span');
+      sizeSpan.className = 'cuda-migration-list-size';
+      sizeSpan.textContent = item.sizeLabel;
+      li.appendChild(sizeSpan);
+    }
+    listEl.appendChild(li);
+  }
+}
+
+function renderCudaMigrationStepsList(listEl, steps) {
+  if (!listEl) return;
+  listEl.replaceChildren();
+  for (const step of steps || []) {
+    const li = document.createElement('li');
+    li.className = `cuda-migration-step is-${step.status || 'pending'}`;
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'cuda-migration-step-label';
+    labelSpan.textContent = step.label;
+    const statusSpan = document.createElement('span');
+    statusSpan.className = 'cuda-migration-step-status';
+    statusSpan.textContent = formatCudaMigrationStepStatusLabel(step);
+    li.appendChild(labelSpan);
+    li.appendChild(statusSpan);
+    listEl.appendChild(li);
+  }
+}
+
+function renderCudaMigrationCard() {
+  const card = document.getElementById('cuda-migration-card');
+  if (!card) return;
+
+  const titleEl = document.getElementById('cuda-migration-title');
+  const summaryEl = document.getElementById('cuda-migration-summary');
+  const badgeEl = document.getElementById('cuda-migration-badge');
+  const blockersEl = document.getElementById('cuda-migration-blockers');
+  const consentEl = document.getElementById('cuda-migration-consent');
+  const removeSectionEl = document.getElementById('cuda-migration-remove-section');
+  const removeListEl = document.getElementById('cuda-migration-remove-list');
+  const downloadSectionEl = document.getElementById('cuda-migration-download-section');
+  const downloadListEl = document.getElementById('cuda-migration-download-list');
+  const downloadTotalEl = document.getElementById('cuda-migration-download-total');
+  const progressEl = document.getElementById('cuda-migration-progress');
+  const progressTrackEl = document.getElementById('cuda-migration-progress-track');
+  const progressBarEl = document.getElementById('cuda-migration-progress-bar');
+  const progressTextEl = document.getElementById('cuda-migration-progress-text');
+  const stepsEl = document.getElementById('cuda-migration-steps');
+  const feedbackEl = document.getElementById('cuda-migration-feedback');
+  const actionsEl = document.getElementById('cuda-migration-actions');
+  const startBtn = document.getElementById('cuda-migration-start-btn');
+  const cancelBtn = document.getElementById('cuda-migration-cancel-btn');
+  const gpuLinkBtn = document.getElementById('cuda-migration-gpu-link-btn');
+  const dismissBtn = document.getElementById('cuda-migration-dismiss-btn');
+
+  const isRunning = Boolean(cudaMigrationUiState.runnerState && cudaMigrationUiState.runnerState.running);
+  const outcome = cudaMigrationUiState.lastOutcome;
+  const { detection, plan } = getCudaMigrationDetectionAndPlan();
+
+  // macOS never shows the card.
+  if ((homePromptContext && homePromptContext.platform) === 'darwin') {
+    card.hidden = true;
+    return;
+  }
+
+  const showTerminalOutcome = Boolean(!isRunning && outcome && (outcome.status === 'completed' || outcome.status === 'failed' || outcome.status === 'cancelled'));
+  if (!isRunning && !detection.visible && !showTerminalOutcome) {
+    cudaMigrationUiState.consentOpen = false;
+    card.hidden = true;
+    return;
+  }
+
+  card.hidden = false;
+  card.classList.remove('is-complete', 'is-error', 'is-store-guidance');
+
+  if (titleEl) {
+    titleEl.textContent = detection.title || 'Upgrade from CUDA 12 to CUDA 13';
+  }
+
+  // Store guidance mode (no runtime downloads or uninstall actions)
+  if (!isRunning && detection.mode === 'store-guidance') {
+    cudaMigrationUiState.consentOpen = false;
+    card.classList.add('is-store-guidance');
+    if (badgeEl) {
+      badgeEl.textContent = detection.badgeText || 'Store guidance';
+      badgeEl.className = 'setting-badge';
+    }
+    if (summaryEl) {
+      summaryEl.textContent = detection.guidanceBody || detection.summaryText;
+    }
+    if (blockersEl) blockersEl.hidden = true;
+    if (consentEl) consentEl.hidden = true;
+    if (progressEl) progressEl.hidden = true;
+    if (feedbackEl) feedbackEl.hidden = true;
+    if (startBtn) startBtn.hidden = true;
+    if (cancelBtn) cancelBtn.hidden = true;
+    if (dismissBtn) dismissBtn.hidden = true;
+    if (gpuLinkBtn) gpuLinkBtn.hidden = !detection.showGpuSettingsLink;
+    if (actionsEl) actionsEl.hidden = !detection.showGpuSettingsLink;
+    return;
+  }
+
+  // Active run state
+  if (isRunning) {
+    const progress = cudaMigrationUiState.lastProgress || {
+      percent: 0,
+      message: 'Starting upgrade to CUDA 13…',
+      steps: (cudaMigrationUiState.activePlan && cudaMigrationUiState.activePlan.steps) || [],
+    };
+    const cancelRequested = Boolean(cudaMigrationUiState.runnerState.cancelRequested);
+    const pct = Number.isFinite(progress.percent) ? Math.max(0, Math.min(100, Math.round(progress.percent))) : 0;
+
+    if (badgeEl) {
+      badgeEl.textContent = cancelRequested ? 'Cancelling…' : 'Upgrading…';
+      badgeEl.className = 'setting-badge installing';
+    }
+    if (summaryEl) {
+      summaryEl.textContent = 'Running each upgrade step one at a time while keeping your recordings and model weights.';
+    }
+    if (blockersEl) blockersEl.hidden = true;
+    if (consentEl) consentEl.hidden = true;
+    if (feedbackEl) feedbackEl.hidden = true;
+    if (progressEl) progressEl.hidden = false;
+    if (progressTrackEl) progressTrackEl.setAttribute('aria-valuenow', String(pct));
+    if (progressBarEl) progressBarEl.style.width = `${pct}%`;
+    if (progressTextEl) {
+      progressTextEl.textContent = cancelRequested
+        ? 'Cancelling after the current step finishes…'
+        : (progress.message || 'Upgrading to CUDA 13…');
+    }
+    renderCudaMigrationStepsList(stepsEl, progress.steps || []);
+
+    if (startBtn) startBtn.hidden = true;
+    if (gpuLinkBtn) gpuLinkBtn.hidden = true;
+    if (dismissBtn) dismissBtn.hidden = true;
+    if (cancelBtn) {
+      cancelBtn.hidden = false;
+      cancelBtn.disabled = cancelRequested;
+      cancelBtn.textContent = cancelRequested ? 'Cancelling…' : 'Cancel after current step';
+    }
+    if (actionsEl) actionsEl.hidden = false;
+    return;
+  }
+
+  // Completed outcome with no legacy items remaining
+  if (!detection.visible && outcome && outcome.status === 'completed') {
+    card.classList.add('is-complete');
+    if (badgeEl) {
+      badgeEl.textContent = 'Upgraded';
+      badgeEl.className = 'setting-badge enabled';
+    }
+    if (summaryEl) {
+      summaryEl.textContent = 'All detected CUDA 12 items have been upgraded to CUDA 13.';
+    }
+    if (blockersEl) blockersEl.hidden = true;
+    if (consentEl) consentEl.hidden = true;
+    if (progressEl) {
+      progressEl.hidden = false;
+      if (progressTrackEl) progressTrackEl.setAttribute('aria-valuenow', '100');
+      if (progressBarEl) progressBarEl.style.width = '100%';
+      if (progressTextEl) progressTextEl.textContent = 'Upgrade to CUDA 13 complete.';
+      renderCudaMigrationStepsList(stepsEl, outcome.steps || []);
+    }
+    if (feedbackEl) {
+      feedbackEl.hidden = false;
+      feedbackEl.className = 'cuda-migration-feedback is-success';
+      feedbackEl.textContent = 'Your installed models are ready on CUDA 13.';
+    }
+    if (startBtn) startBtn.hidden = true;
+    if (cancelBtn) cancelBtn.hidden = true;
+    if (gpuLinkBtn) gpuLinkBtn.hidden = true;
+    if (dismissBtn) dismissBtn.hidden = false;
+    if (actionsEl) actionsEl.hidden = false;
+    return;
+  }
+
+  // Direct mode (idle, consent review, or post-failure/post-cancel with remaining items)
+  if (outcome && outcome.status === 'failed') {
+    card.classList.add('is-error');
+  }
+
+  if (badgeEl) {
+    if (outcome && outcome.status === 'failed') {
+      badgeEl.textContent = 'Upgrade stopped';
+      badgeEl.className = 'setting-badge disabled';
+    } else if (outcome && outcome.status === 'cancelled') {
+      badgeEl.textContent = 'Cancelled';
+      badgeEl.className = 'setting-badge';
+    } else {
+      badgeEl.textContent = detection.badgeText || 'CUDA 12 detected';
+      badgeEl.className = detection.canRunMigration ? 'setting-badge' : 'setting-badge disabled';
+    }
+  }
+
+  if (summaryEl) {
+    summaryEl.textContent = detection.summaryText || 'Legacy CUDA 12 components were detected.';
+  }
+
+  // Blockers (never fall back to CPU)
+  if (blockersEl) {
+    const blockedItems = Array.isArray(detection.blockedItems) ? detection.blockedItems : [];
+    if (blockedItems.length > 0) {
+      blockersEl.hidden = false;
+      blockersEl.replaceChildren();
+      const heading = document.createElement('strong');
+      heading.textContent = 'Cannot upgrade to CUDA 13 yet:';
+      blockersEl.appendChild(heading);
+      const list = document.createElement('ul');
+      for (const item of blockedItems) {
+        const li = document.createElement('li');
+        li.textContent = `${item.label}: ${item.reason}`;
+        list.appendChild(li);
+      }
+      blockersEl.appendChild(list);
+    } else {
+      blockersEl.hidden = true;
+      blockersEl.replaceChildren();
+    }
+  }
+
+  // Explicit inline consent review
+  const showConsent = Boolean(cudaMigrationUiState.consentOpen && plan.canRunMigration);
+  if (consentEl) {
+    consentEl.hidden = !showConsent;
+    if (showConsent) {
+      if (removeSectionEl) {
+        removeSectionEl.hidden = plan.removals.length === 0;
+        renderCudaMigrationList(removeListEl, plan.removals);
+      }
+      if (downloadSectionEl) {
+        downloadSectionEl.hidden = plan.downloads.length === 0;
+        renderCudaMigrationList(downloadListEl, plan.downloads);
+      }
+      if (downloadTotalEl) {
+        if (plan.downloads.length > 0) {
+          downloadTotalEl.hidden = false;
+          downloadTotalEl.textContent = `Total download: ${plan.totalDownloadLabel}`;
+        } else {
+          downloadTotalEl.hidden = true;
+          downloadTotalEl.textContent = '';
+        }
+      }
+    }
+  }
+
+  // Previous outcome step summary / error feedback
+  if (progressEl && outcome && (outcome.status === 'failed' || outcome.status === 'cancelled')) {
+    const total = Array.isArray(outcome.steps) && outcome.steps.length > 0 ? outcome.steps.length : 1;
+    const done = Array.isArray(outcome.completedSteps) ? outcome.completedSteps.length : 0;
+    const pct = Math.round((done / total) * 100);
+    progressEl.hidden = false;
+    if (progressTrackEl) progressTrackEl.setAttribute('aria-valuenow', String(pct));
+    if (progressBarEl) progressBarEl.style.width = `${pct}%`;
+    if (progressTextEl) {
+      if (outcome.status === 'failed' && outcome.failedStep) {
+        progressTextEl.textContent = `Stopped at step ${outcome.failedStep.index + 1} (${outcome.failedStep.label}).`;
+      } else {
+        progressTextEl.textContent = done > 0
+          ? `Upgrade cancelled after ${done} of ${total} steps.`
+          : 'Upgrade cancelled.';
+      }
+    }
+    renderCudaMigrationStepsList(stepsEl, outcome.steps || []);
+  } else if (progressEl) {
+    progressEl.hidden = true;
+  }
+
+  if (feedbackEl) {
+    if (outcome && outcome.status === 'failed') {
+      const stepLabel = outcome.failedStep ? outcome.failedStep.label : 'Upgrade step';
+      const detail = outcome.errorMessage || 'An unexpected error occurred.';
+      feedbackEl.hidden = false;
+      feedbackEl.className = 'cuda-migration-feedback is-error';
+      feedbackEl.textContent = `Failed at "${stepLabel}": ${detail} You can retry the upgrade or use the standalone Repair and Uninstall buttons below.`;
+    } else if (outcome && outcome.status === 'cancelled') {
+      feedbackEl.hidden = false;
+      feedbackEl.className = 'cuda-migration-feedback';
+      feedbackEl.textContent = 'Upgrade was cancelled after the active step finished. Remaining items were not changed; you can retry or use the standalone Repair and Uninstall buttons.';
+    } else {
+      feedbackEl.hidden = true;
+      feedbackEl.textContent = '';
+    }
+  }
+
+  if (startBtn) {
+    startBtn.hidden = !plan.canRunMigration || showConsent;
+    startBtn.disabled = false;
+    startBtn.textContent = outcome && (outcome.status === 'failed' || outcome.status === 'cancelled')
+      ? 'Retry upgrade to CUDA 13'
+      : 'Upgrade to CUDA 13';
+  }
+  if (cancelBtn) cancelBtn.hidden = true;
+  if (gpuLinkBtn) gpuLinkBtn.hidden = true;
+  if (dismissBtn) dismissBtn.hidden = true;
+  if (actionsEl) {
+    actionsEl.hidden = Boolean(
+      (!startBtn || startBtn.hidden)
+      && (!cancelBtn || cancelBtn.hidden)
+      && (!gpuLinkBtn || gpuLinkBtn.hidden)
+      && (!dismissBtn || dismissBtn.hidden),
+    );
+  }
+}
+
+function requestCudaMigrationCancel() {
+  if (!cudaMigrationUiState.runnerState.running || cudaMigrationUiState.runnerState.cancelRequested) {
+    return;
+  }
+  cudaMigrationUiState.runnerState.cancelRequested = true;
+  if (window.avanevisDownloadsIndicator && typeof buildCudaMigrationDownloadsEntry === 'function') {
+    window.avanevisDownloadsIndicator.upsertEntry(
+      buildCudaMigrationDownloadsEntry({
+        ...(cudaMigrationUiState.lastProgress || {}),
+        status: 'running',
+        cancelRequested: true,
+      }),
+    );
+  }
+  renderCudaMigrationCard();
+}
+
+async function startCudaMigration() {
+  if (cudaMigrationUiState.runnerState.running) {
+    return;
+  }
+  if (typeof runCudaMigrationPlan !== 'function') {
+    return;
+  }
+
+  const { detection, plan } = getCudaMigrationDetectionAndPlan();
+  if (detection.mode !== 'direct' || !plan.canRunMigration || plan.steps.length === 0) {
+    return;
+  }
+
+  cudaMigrationUiState.consentOpen = false;
+  cudaMigrationUiState.lastOutcome = null;
+  cudaMigrationUiState.activePlan = plan;
+  cudaMigrationUiState.lastProgress = null;
+  cudaMigrationUiState.ranParakeetStep = false;
+  cudaMigrationUiState.ranSummaryStep = false;
+
+  const syncDownloadsIndicator = (snapshot) => {
+    if (!window.avanevisDownloadsIndicator || typeof buildCudaMigrationDownloadsEntry !== 'function') {
+      return;
+    }
+    if (snapshot.status === 'completed' || snapshot.status === 'cancelled' || snapshot.status === 'failed') {
+      window.avanevisDownloadsIndicator.removeEntry(CUDA_MIGRATION_DOWNLOAD_ID);
+      return;
+    }
+    window.avanevisDownloadsIndicator.upsertEntry(
+      buildCudaMigrationDownloadsEntry(snapshot),
+      { onCancel: requestCudaMigrationCancel },
+    );
+  };
+
+  let result = null;
+  try {
+    result = await runCudaMigrationPlan(
+      plan,
+      {
+        unloadModel: async () => {
+          if (typeof window.electronAPI?.unloadHistoryQaModel !== 'function') {
+            return { ok: true };
+          }
+          const unloadResult = await window.electronAPI.unloadHistoryQaModel();
+          if (unloadResult && unloadResult.ok === false) {
+            return unloadResult;
+          }
+          return { ok: true };
+        },
+        removeLegacyCudaRuntime: async () => {
+          const uninstallResult = await window.electronAPI.uninstallGPU();
+          if (uninstallResult && uninstallResult.ok === false) {
+            return uninstallResult;
+          }
+          return { ok: true };
+        },
+        repairParakeetCuda: async (step) => {
+          cudaMigrationUiState.ranParakeetStep = true;
+          const repairResult = await window.electronAPI.setupTranscriptionEngine({
+            engine: 'parakeet',
+            adapterId: step.adapterId,
+            device: 'cuda',
+            operation: 'repair',
+          });
+          if (repairResult && repairResult.ok === false) {
+            return repairResult;
+          }
+          return { ok: true };
+        },
+        repairSummaryModel: async (step) => {
+          cudaMigrationUiState.ranSummaryStep = true;
+          const repairResult = await window.electronAPI.setupSummaryModel({
+            modelId: step.modelId,
+            runtimeOnlyRepair: true,
+            unloadLoadedModel: true,
+          });
+          if (repairResult && repairResult.ok === false) {
+            return repairResult;
+          }
+          return { ok: true };
+        },
+      },
+      {
+        state: cudaMigrationUiState.runnerState,
+        onProgress: (snapshot) => {
+          cudaMigrationUiState.lastProgress = snapshot;
+          syncDownloadsIndicator(snapshot);
+          renderCudaMigrationCard();
+        },
+      },
+    );
+    cudaMigrationUiState.lastOutcome = result;
+  } finally {
+    // Always remove the migration entry and any stale sub-step entry we initiated so counts return to 0.
+    if (window.avanevisDownloadsIndicator) {
+      window.avanevisDownloadsIndicator.removeEntry(CUDA_MIGRATION_DOWNLOAD_ID);
+    }
+    if (typeof clearDownloadsIndicatorEntry === 'function') {
+      if (cudaMigrationUiState.ranParakeetStep) {
+        clearDownloadsIndicatorEntry('parakeet');
+      }
+      if (cudaMigrationUiState.ranSummaryStep) {
+        clearDownloadsIndicatorEntry('summary');
+      }
+    }
+    cudaMigrationUiState.activePlan = null;
+    cudaMigrationUiState.ranParakeetStep = false;
+    cudaMigrationUiState.ranSummaryStep = false;
+
+    // Refresh all Settings surfaces so standalone Repair/Uninstall stay accurate and usable.
+    if (typeof checkGPUStatus === 'function') {
+      await checkGPUStatus().catch(() => {});
+    }
+    if (typeof refreshTranscriptionEngineStatus === 'function') {
+      await refreshTranscriptionEngineStatus().catch(() => {});
+    }
+    await refreshParakeetCudaMigrationStatus().catch(() => {});
+    if (typeof refreshAiAddonSettings === 'function') {
+      await refreshAiAddonSettings().catch(() => {});
+    }
+    if (typeof refreshChatEligibility === 'function') {
+      await refreshChatEligibility().catch(() => {});
+    }
+    renderCudaMigrationCard();
+  }
+}
+
+function setupCudaMigrationListeners() {
+  if (cudaMigrationListenersBound) return;
+  cudaMigrationListenersBound = true;
+
+  const startBtn = document.getElementById('cuda-migration-start-btn');
+  const confirmBtn = document.getElementById('cuda-migration-confirm-btn');
+  const consentCancelBtn = document.getElementById('cuda-migration-consent-cancel-btn');
+  const cancelBtn = document.getElementById('cuda-migration-cancel-btn');
+  const gpuLinkBtn = document.getElementById('cuda-migration-gpu-link-btn');
+  const dismissBtn = document.getElementById('cuda-migration-dismiss-btn');
+
+  if (startBtn) {
+    startBtn.addEventListener('click', () => {
+      if (cudaMigrationUiState.runnerState.running) return;
+      cudaMigrationUiState.consentOpen = true;
+      cudaMigrationUiState.lastOutcome = null;
+      renderCudaMigrationCard();
+      if (confirmBtn && !confirmBtn.hidden && typeof confirmBtn.focus === 'function') {
+        confirmBtn.focus();
+      }
+    });
+  }
+
+  if (consentCancelBtn) {
+    consentCancelBtn.addEventListener('click', () => {
+      cudaMigrationUiState.consentOpen = false;
+      renderCudaMigrationCard();
+      if (startBtn && !startBtn.hidden && typeof startBtn.focus === 'function') {
+        startBtn.focus();
+      }
+    });
+  }
+
+  if (confirmBtn) {
+    confirmBtn.addEventListener('click', () => {
+      void startCudaMigration();
+    });
+  }
+
+  if (cancelBtn) {
+    cancelBtn.addEventListener('click', () => {
+      requestCudaMigrationCancel();
+    });
+  }
+
+  if (gpuLinkBtn) {
+    gpuLinkBtn.addEventListener('click', () => {
+      const gpuSection = document.getElementById('gpu-settings');
+      if (gpuSection && typeof gpuSection.scrollIntoView === 'function') {
+        gpuSection.scrollIntoView({ block: 'start', behavior: getPreferredScrollBehavior() });
+      }
+    });
+  }
+
+  if (dismissBtn) {
+    dismissBtn.addEventListener('click', () => {
+      cudaMigrationUiState.lastOutcome = null;
+      renderCudaMigrationCard();
+    });
   }
 }
 
