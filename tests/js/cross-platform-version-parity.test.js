@@ -41,7 +41,7 @@ test('bundled Python and FFmpeg versions stay identical across Windows, macOS, a
   const macPy = BUILD_DOWNLOADS.pythonMac.url.match(pythonPattern)?.[1];
   const linPy = BUILD_DOWNLOADS.pythonLinux.url.match(pythonPattern)?.[1];
   assert.ok(winPy && macPy && linPy);
-  assert.equal(winPy, '3.13.18+20261208');
+  assert.equal(winPy, '3.14.11+20261211');
   assert.equal(macPy, winPy);
   assert.equal(linPy, winPy);
 
@@ -71,13 +71,13 @@ test('shared Python build requirements stay identical across Windows, macOS, and
   }
 });
 
-test('Parakeet locks share Python 3.13 and aligned shared package versions across Windows, macOS, and Linux', () => {
+test('Parakeet locks share Python 3.14 and aligned shared package versions across Windows, macOS, and Linux', () => {
   const win = parseWheelMap('windows-cuda.lock.json');
   const lin = parseWheelMap('linux-cuda.lock.json');
   const mac = parseWheelMap('macos-metal.lock.json');
 
   for (const [name, parsed] of [['windows', win], ['linux', lin], ['macos', mac]]) {
-    assert.equal(parsed.lock.python, '3.13', `${name} Parakeet lock must target Python 3.13`);
+    assert.equal(parsed.lock.python, '3.14', `${name} Parakeet lock must target Python 3.14`);
   }
 
   for (const pkg of ['numpy', 'packaging']) {

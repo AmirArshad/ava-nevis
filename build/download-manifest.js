@@ -8,19 +8,19 @@ const BUILD_DOWNLOADS = Object.freeze({
     sha256: '4aaf54db0bfc9435f7c3660e1a00237a4b556042bfeea64bde44c2e0194e6ee5',
   }),
   pythonWin: Object.freeze({
-    label: 'Windows standalone Python 3.13.18+20261208',
-    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18+20261208-x86_64-pc-windows-msvc-install_only.tar.gz',
-    sha256: '89d16cf58d195a2f50b50843467c2682952f1e532a6d3ce3bba41c121a59f97d',
+    label: 'Windows standalone Python 3.14.11+20261211',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.14.11+20261211-x86_64-pc-windows-msvc-install_only.tar.gz',
+    sha256: '521fdd74ef79bf764ac0c58ab1873bfb1953b9605e6c4f6f4253122970876dfa',
   }),
   pythonMac: Object.freeze({
-    label: 'macOS standalone Python 3.13.18+20261208',
-    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18+20261208-aarch64-apple-darwin-install_only.tar.gz',
-    sha256: 'fedfd1f2c307105634469cb1985812d54a23341b9a12d363f8877174b0e8cd92',
+    label: 'macOS standalone Python 3.14.11+20261211',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.14.11+20261211-aarch64-apple-darwin-install_only.tar.gz',
+    sha256: 'a1dc7f402ad6c4939b080bf2d63ba9cd2b1a47d33d21402cec1f97c58a5d89f6',
   }),
   pythonLinux: Object.freeze({
-    label: 'Linux standalone Python 3.13.18+20261208',
-    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18+20261208-x86_64-unknown-linux-gnu-install_only.tar.gz',
-    sha256: '6e24eee2abe08fd5947b9ca12511eafdfc4bf26a78567e085c2e08cfd039d685',
+    label: 'Linux standalone Python 3.14.11+20261211',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.14.11+20261211-x86_64-unknown-linux-gnu-install_only.tar.gz',
+    sha256: 'f6950575f0de7fd0ef59a93842fbaa104d1261b72c5264e03ca36bd5ffb08b09',
   }),
   ffmpegWin: Object.freeze({
     label: 'Windows ffmpeg 8.1.2 essentials build',

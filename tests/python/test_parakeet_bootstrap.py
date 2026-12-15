@@ -32,25 +32,25 @@ def test_windows_pth_ignores_ambient_pythonpath(tmp_path: Path):
     backend = tmp_path / "backend"
     runtime.mkdir()
     backend.mkdir()
-    pth = tmp_path / "python313._pth"
-    pth.write_text("python313.zip\n.\n../dist-packages\nimport site\n", encoding="utf-8")
+    pth = tmp_path / "python314._pth"
+    pth.write_text("python314.zip\n.\n../dist-packages\nimport site\n", encoding="utf-8")
     ambient = str(tmp_path / "evil-ambient")
     paths = build_isolated_sys_path(
         runtime_dir=str(runtime),
         backend_dir=str(backend),
         pth_file=str(pth),
         current_path=[
-            "/usr/lib/python3.13",
+            "/usr/lib/python3.14",
             str(tmp_path / "other" / "site-packages"),
             "/usr/lib/python3/dist-packages",
             str(tmp_path / "ambient-modules"),
         ],
         ambient_pythonpath=ambient,
-        stdlib_paths=["/usr/lib/python3.13"],
+        stdlib_paths=["/usr/lib/python3.14"],
     )
     assert str(runtime.resolve()) in paths
     assert str(backend.resolve()) in paths
-    assert "/usr/lib/python3.13" in paths
+    assert "/usr/lib/python3.14" in paths
     assert ambient not in paths
     assert str(tmp_path / "ambient-modules") not in paths
     assert all("site-packages" not in entry and "dist-packages" not in entry for entry in paths)
@@ -65,11 +65,11 @@ def test_isolated_path_does_not_keep_ambient_sys_path(tmp_path: Path):
     paths = build_isolated_sys_path(
         runtime_dir=str(runtime),
         backend_dir=str(backend),
-        current_path=[str(ambient), "/usr/lib/python3/dist-packages", "/usr/lib/python3.13"],
-        stdlib_paths=["/usr/lib/python3.13", "/usr/lib/python3/dist-packages"],
+        current_path=[str(ambient), "/usr/lib/python3/dist-packages", "/usr/lib/python3.14"],
+        stdlib_paths=["/usr/lib/python3.14", "/usr/lib/python3/dist-packages"],
         ambient_pythonpath=str(ambient),
     )
-    assert paths == [str(runtime.resolve()), str(backend.resolve()), "/usr/lib/python3.13"]
+    assert paths == [str(runtime.resolve()), str(backend.resolve()), "/usr/lib/python3.14"]
 
 
 class _FakeArray:
@@ -441,14 +441,14 @@ def test_bundled_site_packages_is_added_only_when_explicitly_provided(tmp_path: 
     without_bundled = build_isolated_sys_path(
         runtime_dir=str(runtime),
         backend_dir=str(backend),
-        stdlib_paths=["/usr/lib/python3.13"],
+        stdlib_paths=["/usr/lib/python3.14"],
     )
     assert str(bundled.resolve()) not in without_bundled
 
     with_bundled = build_isolated_sys_path(
         runtime_dir=str(runtime),
         backend_dir=str(backend),
-        stdlib_paths=["/usr/lib/python3.13"],
+        stdlib_paths=["/usr/lib/python3.14"],
         bundled_site_packages=str(bundled),
     )
     assert str(bundled.resolve()) in with_bundled

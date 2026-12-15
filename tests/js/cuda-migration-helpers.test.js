@@ -69,6 +69,7 @@ function makeLegacyParakeetCuda(overrides = {}) {
     device: 'cuda',
     status: 'repair-required',
     runtimeOutdated: true,
+    legacyCudaMajor: 12,
     downloadBytes: 950 * 1024 * 1024,
     storageBytes: 880 * 1024 * 1024,
     ...overrides,

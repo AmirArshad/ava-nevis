@@ -126,7 +126,7 @@ test('enrichCheckCudaStatus caches active Python version after first success', a
     flushRedactedProgress: () => {},
     getActivePythonVersion: async () => {
       versionCalls += 1;
-      return { output: 'Python 3.13.18', parsed: { version: '3.13.18', major: 3, minor: 13 } };
+      return { output: 'Python 3.14.11', parsed: { version: '3.14.11', major: 3, minor: 14 } };
     },
     terminateProcessBestEffort: () => {},
     assertTrustedRendererSender: () => {},
@@ -150,8 +150,8 @@ test('enrichCheckCudaStatus caches active Python version after first success', a
   });
 
   assert.equal(versionCalls, 1);
-  assert.equal(first.pythonVersion, '3.13.18');
-  assert.equal(second.pythonVersion, '3.13.18');
+  assert.equal(first.pythonVersion, '3.14.11');
+  assert.equal(second.pythonVersion, '3.14.11');
 });
 
 test('invalidateCachedCudaStatus clears TTL cache used by getCachedCudaStatus', () => {
@@ -165,7 +165,7 @@ test('invalidateCachedCudaStatus clears TTL cache used by getCachedCudaStatus', 
     appendSpawnLogBuffer: (buf, data) => `${buf}${data}`,
     sendRedactedProgress: () => {},
     flushRedactedProgress: () => {},
-    getActivePythonVersion: async () => ({ output: 'Python 3.13.18', parsed: { version: '3.13.18' } }),
+    getActivePythonVersion: async () => ({ output: 'Python 3.14.11', parsed: { version: '3.14.11' } }),
     terminateProcessBestEffort: () => {},
     assertTrustedRendererSender: () => {},
   });
@@ -204,12 +204,12 @@ test('a leftover managed Whisper CUDA runtime never reaches Windows direct admis
       appendSpawnLogBuffer: (buf, data) => `${buf}${data}`,
       sendRedactedProgress: () => {},
       flushRedactedProgress: () => {},
-      getActivePythonVersion: async () => ({ output: 'Python 3.13.18', parsed: { version: '3.13.18' } }),
+      getActivePythonVersion: async () => ({ output: 'Python 3.14.11', parsed: { version: '3.14.11' } }),
       terminateProcessBestEffort: () => {},
       assertTrustedRendererSender: () => {},
     });
     const cudaRoot = path.join(root, 'ai-addons', 'cuda', 'windows');
-    const generation = 'windows-cuda12-cp313-v2-00000000-0000-0000-0000-000000000000';
+    const generation = 'windows-cuda12-cp314-v2-00000000-0000-0000-0000-000000000000';
     fs.mkdirSync(path.join(cudaRoot, generation), { recursive: true });
     fs.writeFileSync(path.join(cudaRoot, 'active'), generation);
 

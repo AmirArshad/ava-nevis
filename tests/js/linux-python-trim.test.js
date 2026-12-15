@@ -25,17 +25,17 @@ const {
 const ROOT = path.join(__dirname, '..', '..');
 const PREPARE_RESOURCES_SOURCE = fs.readFileSync(path.join(ROOT, 'build', 'prepare-resources.js'), 'utf8');
 
-const SITE = 'lib/python3.13/site-packages';
+const SITE = 'lib/python3.14/site-packages';
 
 const PRUNED_PATHS = Object.freeze([
-  'lib/python3.13/tkinter/__init__.py',
-  'lib/python3.13/idlelib/idle.py',
-  'lib/python3.13/turtledemo/__main__.py',
-  'lib/python3.13/turtle.py',
-  'lib/python3.13/pydoc_data/topics.py',
-  'lib/python3.13/venv/__init__.py',
-  'lib/python3.13/ensurepip/__init__.py',
-  'lib/python3.13/lib-dynload/_tkinter.cpython-313-x86_64-linux-gnu.so',
+  'lib/python3.14/tkinter/__init__.py',
+  'lib/python3.14/idlelib/idle.py',
+  'lib/python3.14/turtledemo/__main__.py',
+  'lib/python3.14/turtle.py',
+  'lib/python3.14/pydoc_data/topics.py',
+  'lib/python3.14/venv/__init__.py',
+  'lib/python3.14/ensurepip/__init__.py',
+  'lib/python3.14/lib-dynload/_tkinter.cpython-314-x86_64-linux-gnu.so',
   'lib/libtcl9.0.so',
   'lib/libtcl9tk9.0.so',
   'lib/tcl9.0/init.tcl',
@@ -43,39 +43,39 @@ const PRUNED_PATHS = Object.freeze([
   'lib/tcl9/9.0/msgcat.tm',
   'lib/itcl4.3.8/itcl.tcl',
   'lib/thread3.0.6/pkgIndex.tcl',
-  'include/python3.13/Python.h',
+  'include/python3.14/Python.h',
   'lib/pkgconfig/python3.pc',
   'share/terminfo/x/xterm',
-  'share/man/man1/python3.13.1',
-  'bin/idle3.13',
-  'bin/pydoc3.13',
-  'bin/python3.13-config',
+  'share/man/man1/python3.14.1',
+  'bin/idle3.14',
+  'bin/pydoc3.14',
+  'bin/python3.14-config',
   `${SITE}/setuptools/__init__.py`,
   `${SITE}/setuptools-84.2.1.dist-info/RECORD`,
   `${SITE}/_distutils_hack/__init__.py`,
   `${SITE}/distutils-precedence.pth`,
   `${SITE}/numpy/tests/test_numpy_version.py`,
   `${SITE}/numpy/_core/tests/test_api.py`,
-  `${SITE}/numpy/_core/tests/__pycache__/test_api.cpython-313.pyc`,
+  `${SITE}/numpy/_core/tests/__pycache__/test_api.cpython-314.pyc`,
   `${SITE}/fsspec/tests/abstract/__init__.py`,
   `${SITE}/pulsectl/tests/test_with_dummy_instance.py`,
-  `${SITE}/setuptools/__pycache__/__init__.cpython-313.pyc`,
-  'lib/python3.13/tkinter/__pycache__/__init__.cpython-313.pyc',
+  `${SITE}/setuptools/__pycache__/__init__.cpython-314.pyc`,
+  'lib/python3.14/tkinter/__pycache__/__init__.cpython-314.pyc',
 ]);
 
 const KEPT_PATHS = Object.freeze([
-  'lib/python3.13/os.py',
-  'lib/python3.13/pydoc.py',
-  'lib/python3.13/unittest/__init__.py',
-  'lib/python3.13/curses/__init__.py',
-  'lib/python3.13/encodings/utf_8.py',
-  'lib/python3.13/lib-dynload/_ssl.cpython-313-x86_64-linux-gnu.so',
-  'lib/python3.13/lib-dynload/_ctypes.cpython-313-x86_64-linux-gnu.so',
-  'lib/python3.13/config-3.13-x86_64-linux-gnu/Makefile',
+  'lib/python3.14/os.py',
+  'lib/python3.14/pydoc.py',
+  'lib/python3.14/unittest/__init__.py',
+  'lib/python3.14/curses/__init__.py',
+  'lib/python3.14/encodings/utf_8.py',
+  'lib/python3.14/lib-dynload/_ssl.cpython-314-x86_64-linux-gnu.so',
+  'lib/python3.14/lib-dynload/_ctypes.cpython-314-x86_64-linux-gnu.so',
+  'lib/python3.14/config-3.14-x86_64-linux-gnu/Makefile',
   'lib/libpython3.so',
   `${SITE}/numpy/__init__.py`,
   `${SITE}/numpy/testing/__init__.py`,
-  `${SITE}/numpy/_core/_multiarray_umath.cpython-313-x86_64-linux-gnu.so`,
+  `${SITE}/numpy/_core/_multiarray_umath.cpython-314-x86_64-linux-gnu.so`,
   `${SITE}/huggingface_hub/file_download.py`,
   `${SITE}/onnxruntime/__init__.py`,
   `${SITE}/soxr/__init__.py`,
@@ -84,13 +84,13 @@ const KEPT_PATHS = Object.freeze([
   'bin/f2py',
   'bin/hf',
   // Shipped bytecode stays: packaged runs never write it and spawn per call.
-  'lib/python3.13/subprocess.py',
-  'lib/python3.13/__pycache__/subprocess.cpython-313.pyc',
-  'lib/python3.13/json/__init__.py',
-  'lib/python3.13/json/__pycache__/__init__.cpython-313.pyc',
-  'lib/python3.13/encodings/__pycache__/utf_8.cpython-313.pyc',
-  `${SITE}/numpy/__pycache__/__init__.cpython-313.pyc`,
-  `${SITE}/huggingface_hub/__pycache__/file_download.cpython-313.pyc`,
+  'lib/python3.14/subprocess.py',
+  'lib/python3.14/__pycache__/subprocess.cpython-314.pyc',
+  'lib/python3.14/json/__init__.py',
+  'lib/python3.14/json/__pycache__/__init__.cpython-314.pyc',
+  'lib/python3.14/encodings/__pycache__/utf_8.cpython-314.pyc',
+  `${SITE}/numpy/__pycache__/__init__.cpython-314.pyc`,
+  `${SITE}/huggingface_hub/__pycache__/file_download.cpython-314.pyc`,
 ]);
 
 function writeFile(filePath, contents = 'x') {
@@ -105,13 +105,13 @@ function makePythonTree(root, { elfSections = STRIPPED_PYTHON_SECTIONS } = {}) {
   for (const rel of LINUX_PYTHON_STRIP_DEBUG_TARGETS) {
     writeElfWithSections(path.join(root, ...rel.split('/')), elfSections);
   }
-  fs.chmodSync(path.join(root, 'bin', 'python3.13'), 0o755);
-  fs.symlinkSync('python3.13', path.join(root, 'bin', 'python3'));
-  fs.symlinkSync('libpython3.13.so.1.0', path.join(root, 'lib', 'libpython3.13.so'));
-  fs.symlinkSync('idle3.13', path.join(root, 'bin', 'idle3'));
+  fs.chmodSync(path.join(root, 'bin', 'python3.14'), 0o755);
+  fs.symlinkSync('python3.14', path.join(root, 'bin', 'python3'));
+  fs.symlinkSync('libpython3.14.so.1.0', path.join(root, 'lib', 'libpython3.14.so'));
+  fs.symlinkSync('idle3.14', path.join(root, 'bin', 'idle3'));
   // Dangling launcher symlink: must still be pruned (lstat, not exists()).
-  fs.symlinkSync('pydoc3.13-missing', path.join(root, 'bin', 'pydoc3'));
-  fs.symlinkSync('python3.13-config', path.join(root, 'bin', 'python3-config'));
+  fs.symlinkSync('pydoc3.14-missing', path.join(root, 'bin', 'pydoc3'));
+  fs.symlinkSync('python3.14-config', path.join(root, 'bin', 'python3-config'));
   return root;
 }
 
@@ -184,8 +184,8 @@ test('trimLinuxPackagedPython prunes dead weight and keeps runtime modules', () 
     });
 
     assert.deepEqual(strip.map((result) => [result.path, result.stripped]), [
-      ['lib/libpython3.13.so.1.0', false],
-      ['bin/python3.13', false],
+      ['lib/libpython3.14.so.1.0', false],
+      ['bin/python3.14', false],
     ]);
     for (const rel of PRUNED_PATHS) {
       assert.equal(exists(pythonDir, rel), false, `${rel} should be pruned`);
@@ -193,7 +193,7 @@ test('trimLinuxPackagedPython prunes dead weight and keeps runtime modules', () 
     for (const rel of ['bin/idle3', 'bin/pydoc3', 'bin/python3-config', 'share', 'include']) {
       assert.equal(exists(pythonDir, rel), false, `${rel} should be pruned`);
     }
-    for (const rel of [...KEPT_PATHS, 'bin/python3', 'lib/libpython3.13.so', ...LINUX_PYTHON_STRIP_DEBUG_TARGETS]) {
+    for (const rel of [...KEPT_PATHS, 'bin/python3', 'lib/libpython3.14.so', ...LINUX_PYTHON_STRIP_DEBUG_TARGETS]) {
       assert.equal(exists(pythonDir, rel), true, `${rel} must be kept`);
     }
     const removedBytes = prune.reduce((sum, category) => sum + category.bytes, 0);
@@ -231,7 +231,7 @@ test('findLinuxPythonTrimViolations reports reintroduced dead weight and bad ELF
 
     // Shipped-bytecode coverage moved to linux-python-bytecode.js (L-2b); a missing
     // __pycache__ is not a trim violation.
-    fs.rmSync(path.join(pythonDir, 'lib', 'python3.13', 'json', '__pycache__'), { recursive: true });
+    fs.rmSync(path.join(pythonDir, 'lib', 'python3.14', 'json', '__pycache__'), { recursive: true });
     writeFile(path.join(pythonDir, ...SITE.split('/'), 'tokenizers', 'tests', 'a.py'));
     writeFile(path.join(pythonDir, ...SITE.split('/'), 'setuptools', '__init__.py'));
     writeFile(path.join(pythonDir, 'lib', 'tk9.0', 'tk.tcl'));
@@ -241,27 +241,27 @@ test('findLinuxPythonTrimViolations reports reintroduced dead weight and bad ELF
     assert.match(violations, /setuptools .* still present: .*site-packages\/setuptools/);
     assert.match(violations, /Tcl\/Tk .* still present: lib\/tk9\.0/);
 
-    const libpython = path.join(pythonDir, 'lib', 'libpython3.13.so.1.0');
+    const libpython = path.join(pythonDir, 'lib', 'libpython3.14.so.1.0');
     writeElfWithSections(libpython, UNSTRIPPED_PYTHON_SECTIONS);
-    assert.match(findLinuxPythonTrimViolations(pythonDir).join('\n'), /libpython3\.13\.so\.1\.0 still carries debug sections \(\.debug_info, \.rela\.debug_info, \.debug_line\)/);
+    assert.match(findLinuxPythonTrimViolations(pythonDir).join('\n'), /libpython3\.14\.so\.1\.0 still carries debug sections \(\.debug_info, \.rela\.debug_info, \.debug_line\)/);
     writeElfWithSections(libpython, ['.dynsym', '.text']);
-    assert.match(findLinuxPythonTrimViolations(pythonDir).join('\n'), /libpython3\.13\.so\.1\.0 is missing required \.symtab section/);
+    assert.match(findLinuxPythonTrimViolations(pythonDir).join('\n'), /libpython3\.14\.so\.1\.0 is missing required \.symtab section/);
     fs.writeFileSync(libpython, 'not elf');
-    assert.match(findLinuxPythonTrimViolations(pythonDir).join('\n'), /libpython3\.13\.so\.1\.0 is not a readable ELF64 image/);
-    fs.rmSync(path.join(pythonDir, 'bin', 'python3.13'));
-    assert.match(findLinuxPythonTrimViolations(pythonDir).join('\n'), /missing bin\/python3\.13/);
+    assert.match(findLinuxPythonTrimViolations(pythonDir).join('\n'), /libpython3\.14\.so\.1\.0 is not a readable ELF64 image/);
+    fs.rmSync(path.join(pythonDir, 'bin', 'python3.14'));
+    assert.match(findLinuxPythonTrimViolations(pythonDir).join('\n'), /missing bin\/python3\.14/);
   });
 });
 
 test('stripLinuxPythonDebugInfo fails loudly and leaves the original when strip fails', () => {
   withTempDir('avanevis-linux-strip-fail-', (dir) => {
     const pythonDir = makePythonTree(path.join(dir, 'python'), { elfSections: UNSTRIPPED_PYTHON_SECTIONS });
-    const libpython = path.join(pythonDir, 'lib', 'libpython3.13.so.1.0');
+    const libpython = path.join(pythonDir, 'lib', 'libpython3.14.so.1.0');
     const original = fs.readFileSync(libpython);
 
     assert.throws(
       () => stripLinuxPythonDebugInfo(pythonDir, { stripExecutable: path.join(dir, 'missing-strip') }),
-      /strip --strip-debug failed for lib\/libpython3\.13\.so\.1\.0/,
+      /strip --strip-debug failed for lib\/libpython3\.14\.so\.1\.0/,
     );
     assert.deepEqual(fs.readFileSync(libpython), original);
     assert.equal(fs.existsSync(`${libpython}.strip-debug.tmp`), false);
@@ -298,7 +298,7 @@ test('stripLinuxPythonDebugInfo strips a real debug ELF with GNU strip and keeps
       assert.equal(compiled.status, 0, compiled.stderr);
       assert.ok(readElfSectionNames(output).includes('.debug_info'));
     }
-    const exe = path.join(pythonDir, 'bin', 'python3.13');
+    const exe = path.join(pythonDir, 'bin', 'python3.14');
     const modeBefore = fs.statSync(exe).mode & 0o7777;
 
     const results = stripLinuxPythonDebugInfo(pythonDir);

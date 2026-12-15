@@ -13,7 +13,7 @@
  * mtime, survive any copy, and are never revalidated against source, so:
  *
  * - the reconcile runs on every Linux prepare (fresh or already prepared tree),
- *   compiling every .py under lib/python3.13, rewriting only files whose bytes
+ *   compiling every .py under lib/python3.14, rewriting only files whose bytes
  *   differ and deleting every other __pycache__ entry. A stale or pre-L-2b tree
  *   is upgraded, a re-run leaves the tree byte-identical, and bytecode can never
  *   outlive a source change made by re-staging, pip or a trim;
@@ -40,10 +40,10 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const LINUX_PYTHON_BYTECODE_SOURCE_ROOT = 'lib/python3.13';
-const LINUX_PYTHON_BYTECODE_CACHE_TAG = 'cpython-313';
-// importlib.util.MAGIC_NUMBER for CPython 3.13; the runtime probe re-checks it.
-const LINUX_PYTHON_PYC_MAGIC_HEX = 'f30d0d0a';
+const LINUX_PYTHON_BYTECODE_SOURCE_ROOT = 'lib/python3.14';
+const LINUX_PYTHON_BYTECODE_CACHE_TAG = 'cpython-314';
+// importlib.util.MAGIC_NUMBER for CPython 3.14; the runtime probe re-checks it.
+const LINUX_PYTHON_PYC_MAGIC_HEX = '2b0e0d0a';
 // PEP 552 flags word: bit 0 = hash-based, bit 1 = check_source. 0b01 = unchecked hash.
 const LINUX_PYTHON_PYC_UNCHECKED_HASH_FLAGS = 0b01;
 const PYC_HEADER_BYTES = 16;
@@ -113,7 +113,7 @@ function compileLinuxPackagedPythonBytecode(pythonDir, {
   }
   if (summary.magic !== LINUX_PYTHON_PYC_MAGIC_HEX || summary.cacheTag !== LINUX_PYTHON_BYTECODE_CACHE_TAG) {
     throw new Error(
-      `${platformLabel} packaged Python bytecode compiler is not CPython 3.13 (magic ${summary.magic}, tag ${summary.cacheTag})`,
+      `${platformLabel} packaged Python bytecode compiler is not CPython 3.14 (magic ${summary.magic}, tag ${summary.cacheTag})`,
     );
   }
   const classified = classifyLinuxPythonBytecodeCompileFailures(summary.failures, allowlist);
@@ -159,8 +159,8 @@ function lstatOrNull(targetPath) {
 
 /**
  * Static view of shipped bytecode. Every .pyc anywhere under the Python root
- * must be `<dir>/__pycache__/<stem>.cpython-313.pyc` beside `<dir>/<stem>.py`,
- * with the 3.13 magic and unchecked-hash flags; every .py under lib/python3.13
+ * must be `<dir>/__pycache__/<stem>.cpython-314.pyc` beside `<dir>/<stem>.py`,
+ * with the 3.14 magic and unchecked-hash flags; every .py under lib/python3.14
  * must have one unless allowlisted as uncompilable. Returns violations and the
  * (pyc, source, embedded hash) entries the runtime probe re-hashes.
  */
@@ -228,7 +228,7 @@ function inspectLinuxPythonBytecode(pythonDir, {
           continue;
         }
         if (header.magicHex !== LINUX_PYTHON_PYC_MAGIC_HEX) {
-          violations.push(`bytecode magic ${header.magicHex} is not CPython 3.13: ${rel}`);
+          violations.push(`bytecode magic ${header.magicHex} is not CPython 3.14: ${rel}`);
           continue;
         }
         if (header.flags !== LINUX_PYTHON_PYC_UNCHECKED_HASH_FLAGS) {

@@ -228,7 +228,7 @@ test('prunePackagedPip removes pip packages, ensurepip, and wrappers on Windows,
     fs.writeFileSync(path.join(winPython, 'Lib', 'site-packages', 'pipewire.pth'), 'keep');
     fs.writeFileSync(path.join(winPython, 'Lib', 'site-packages', 'onnxruntime', '__init__.py'), 'keep');
     fs.writeFileSync(path.join(winPython, 'Scripts', 'pip.exe'), 'exe');
-    fs.writeFileSync(path.join(winPython, 'Scripts', 'pip3.13.exe'), 'exe');
+    fs.writeFileSync(path.join(winPython, 'Scripts', 'pip3.14.exe'), 'exe');
     fs.writeFileSync(path.join(winPython, 'Scripts', 'other.exe'), 'keep');
 
     const winRemoved = prunePackagedPip(winPython, { platform: 'win32' });
@@ -239,40 +239,40 @@ test('prunePackagedPip removes pip packages, ensurepip, and wrappers on Windows,
     assert.equal(fs.existsSync(path.join(winPython, 'Lib', 'site-packages', 'pip.pth')), false);
     assert.equal(fs.existsSync(path.join(winPython, 'Lib', 'site-packages', 'pipewire.pth')), true);
     assert.equal(fs.existsSync(path.join(winPython, 'Scripts', 'pip.exe')), false);
-    assert.equal(fs.existsSync(path.join(winPython, 'Scripts', 'pip3.13.exe')), false);
+    assert.equal(fs.existsSync(path.join(winPython, 'Scripts', 'pip3.14.exe')), false);
     assert.equal(fs.existsSync(path.join(winPython, 'Lib', 'site-packages', 'onnxruntime', '__init__.py')), true);
     assert.equal(fs.existsSync(path.join(winPython, 'Scripts', 'other.exe')), true);
 
     // POSIX (macOS and Linux) layouts
     for (const platform of ['darwin', 'linux']) {
       const posixPython = path.join(tempDir, `${platform}-python`);
-      fs.mkdirSync(path.join(posixPython, 'lib', 'python3.13', 'ensurepip', '_bundled'), { recursive: true });
-      fs.mkdirSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip'), { recursive: true });
-      fs.mkdirSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip-26.3.dist-info'), { recursive: true });
-      fs.mkdirSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'numpy'), { recursive: true });
+      fs.mkdirSync(path.join(posixPython, 'lib', 'python3.14', 'ensurepip', '_bundled'), { recursive: true });
+      fs.mkdirSync(path.join(posixPython, 'lib', 'python3.14', 'site-packages', 'pip'), { recursive: true });
+      fs.mkdirSync(path.join(posixPython, 'lib', 'python3.14', 'site-packages', 'pip-26.3.dist-info'), { recursive: true });
+      fs.mkdirSync(path.join(posixPython, 'lib', 'python3.14', 'site-packages', 'numpy'), { recursive: true });
       fs.mkdirSync(path.join(posixPython, 'bin'), { recursive: true });
-      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.13', 'ensurepip', '_bundled', 'pip-26.3-py3-none-any.whl'), 'whl');
-      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip', '__init__.py'), 'pip');
-      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip-26.3.dist-info', 'METADATA'), 'pip');
-      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip-26.3.pth'), 'pip');
-      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pipewire.pth'), 'keep');
-      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'numpy', '__init__.py'), 'keep');
+      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.14', 'ensurepip', '_bundled', 'pip-26.3-py3-none-any.whl'), 'whl');
+      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.14', 'site-packages', 'pip', '__init__.py'), 'pip');
+      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.14', 'site-packages', 'pip-26.3.dist-info', 'METADATA'), 'pip');
+      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.14', 'site-packages', 'pip-26.3.pth'), 'pip');
+      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.14', 'site-packages', 'pipewire.pth'), 'keep');
+      fs.writeFileSync(path.join(posixPython, 'lib', 'python3.14', 'site-packages', 'numpy', '__init__.py'), 'keep');
       fs.writeFileSync(path.join(posixPython, 'bin', 'pip'), 'sh');
       fs.writeFileSync(path.join(posixPython, 'bin', 'pip3'), 'sh');
-      fs.writeFileSync(path.join(posixPython, 'bin', 'pip3.13'), 'sh');
+      fs.writeFileSync(path.join(posixPython, 'bin', 'pip3.14'), 'sh');
       fs.writeFileSync(path.join(posixPython, 'bin', 'python3'), 'keep');
 
       const removed = prunePackagedPip(posixPython, { platform });
       assert.equal(removed.length, 7);
-      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.13', 'ensurepip')), false);
-      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip')), false);
-      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip-26.3.dist-info')), false);
-      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pip-26.3.pth')), false);
-      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'pipewire.pth')), true);
+      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.14', 'ensurepip')), false);
+      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.14', 'site-packages', 'pip')), false);
+      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.14', 'site-packages', 'pip-26.3.dist-info')), false);
+      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.14', 'site-packages', 'pip-26.3.pth')), false);
+      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.14', 'site-packages', 'pipewire.pth')), true);
       assert.equal(fs.existsSync(path.join(posixPython, 'bin', 'pip')), false);
       assert.equal(fs.existsSync(path.join(posixPython, 'bin', 'pip3')), false);
-      assert.equal(fs.existsSync(path.join(posixPython, 'bin', 'pip3.13')), false);
-      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.13', 'site-packages', 'numpy', '__init__.py')), true);
+      assert.equal(fs.existsSync(path.join(posixPython, 'bin', 'pip3.14')), false);
+      assert.equal(fs.existsSync(path.join(posixPython, 'lib', 'python3.14', 'site-packages', 'numpy', '__init__.py')), true);
       assert.equal(fs.existsSync(path.join(posixPython, 'bin', 'python3')), true);
     }
   } finally {
@@ -372,8 +372,8 @@ test('macOS packaged Python resolves dependencies from macOS 14 arm64 wheels wit
     '--no-deps',
     '--platform', 'macosx_14_0_arm64',
     '--implementation', 'cp',
-    '--python-version', '3.13',
-    '--abi', 'cp313',
+    '--python-version', '3.14',
+    '--abi', 'cp314',
     '--dest', '/tmp/avanevis-macos-wheels',
     '-r', '/repo/requirements-macos-build.txt',
   ]);
@@ -410,15 +410,15 @@ test('resolvePrebuiltSwiftHelperBinary resolves arch-specific or fallback releas
 
 test('Windows embedded Python path config enables pip and backend imports', () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-python-pth-'));
-  const pthFile = path.join(tempDir, 'python313._pth');
-  fs.writeFileSync(pthFile, 'python313.zip\n.\n#import site\n', 'utf8');
+  const pthFile = path.join(tempDir, 'python314._pth');
+  fs.writeFileSync(pthFile, 'python314.zip\n.\n#import site\n', 'utf8');
 
   ensureWindowsEmbeddedPythonPathConfig(pthFile);
 
   const lines = fs.readFileSync(pthFile, 'utf8').trim().split(/\r?\n/);
   assert.ok(lines.includes('../backend'));
   assert.ok(lines.includes('./Lib/site-packages'));
-  assert.ok(lines.includes('python313.zip'));
+  assert.ok(lines.includes('python314.zip'));
   assert.ok(lines.includes('.'));
   assert.equal(lines.at(-1), 'import site');
   assert.equal(lines.filter((line) => line === 'import site').length, 1);
@@ -426,12 +426,12 @@ test('Windows embedded Python path config enables pip and backend imports', () =
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-test('Windows Astral standalone Python path config creates python313._pth from scratch with Lib and DLLs', () => {
+test('Windows Astral standalone Python path config creates python314._pth from scratch with Lib and DLLs', () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-python-astral-pth-'));
   try {
     fs.mkdirSync(path.join(tempDir, 'Lib'), { recursive: true });
     fs.mkdirSync(path.join(tempDir, 'DLLs'), { recursive: true });
-    const pthFile = path.join(tempDir, 'python313._pth');
+    const pthFile = path.join(tempDir, 'python314._pth');
 
     ensureWindowsEmbeddedPythonPathConfig(pthFile);
 
@@ -441,7 +441,7 @@ test('Windows Astral standalone Python path config creates python313._pth from s
     assert.ok(lines.includes('./Lib'));
     assert.ok(lines.includes('./DLLs'));
     assert.ok(lines.includes('.'));
-    assert.equal(lines.includes('python313.zip'), false);
+    assert.equal(lines.includes('python314.zip'), false);
     assert.equal(lines.at(-1), 'import site');
     assert.equal(lines.filter((line) => line === 'import site').length, 1);
   } finally {
@@ -718,7 +718,7 @@ test('resolveArchiveExtractorPython probes Windows candidates in order and skips
       if (command === 'python') {
         return { status: 1 };
       }
-      if (command === 'py' && args[0] === '-3.13') {
+      if (command === 'py' && args[0] === '-3.14') {
         return { error: new Error('ENOENT'), status: null };
       }
       if (command === 'py' && args[0] === '-3') {
@@ -730,7 +730,7 @@ test('resolveArchiveExtractorPython probes Windows candidates in order and skips
   assert.deepEqual(fallbackResolved, { command: 'py', args: ['-3'] });
   assert.deepEqual(fallbackProbed, [
     ['python', []],
-    ['py', ['-3.13']],
+    ['py', ['-3.14']],
     ['py', ['-3']],
   ]);
 

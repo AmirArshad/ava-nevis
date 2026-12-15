@@ -985,14 +985,14 @@ test('buildPythonModuleArgs builds generic backend module entrypoints', () => {
 
 
 test('parsePythonVersion supports CUDA installer runtime checks', () => {
-  assert.deepEqual(parsePythonVersion('Python 3.13.18'), {
+  assert.deepEqual(parsePythonVersion('Python 3.14.11'), {
     major: 3,
-    minor: 13,
-    patch: 18,
-    version: '3.13.18',
+    minor: 14,
+    patch: 11,
+    version: '3.14.11',
   });
   assert.equal(parsePythonVersion('not python'), null);
-  assert.equal(isSupportedCudaInstallPythonVersion(parsePythonVersion('Python 3.13.18')), true);
+  assert.equal(isSupportedCudaInstallPythonVersion(parsePythonVersion('Python 3.14.11')), true);
   assert.equal(isSupportedCudaInstallPythonVersion(parsePythonVersion('Python 3.11.9')), false);
 });
 

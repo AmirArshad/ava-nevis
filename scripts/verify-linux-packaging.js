@@ -285,7 +285,7 @@ function diffPackagedBytecode(before, after) {
  * Workstream E build-time trims must hold in every packaged layout: stripped
  * debug info (symbol tables kept), no backend bytecode, no site-packages tests/,
  * no setuptools, and no unused stdlib GUI/dev trees. Workstream B (L-2b): every
- * shipped .pyc is an optimization-0, CPython 3.13, unchecked-hash file beside
+ * shipped .pyc is an optimization-0, CPython 3.14, unchecked-hash file beside
  * its source, and every stdlib/site-packages source has one. The runtime probe
  * additionally re-hashes each source with the packaged interpreter.
  */
@@ -377,7 +377,7 @@ function assertLinuxParakeetBaseRuntime(resourcesRoot, {
 
 /** H-3: no retired Whisper package may remain in the packaged Python tree. */
 function assertNoRetiredWhisperPythonPackages(resourcesRoot) {
-  const sitePackages = path.join(resourcesRoot, 'python', 'lib', 'python3.13', 'site-packages');
+  const sitePackages = path.join(resourcesRoot, 'python', 'lib', 'python3.14', 'site-packages');
   if (!fs.existsSync(sitePackages)) {
     return;
   }
@@ -457,8 +457,8 @@ function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true, 
   for (const filePath of packagedFiles) {
     const rel = path.relative(resourcesRoot, filePath).replace(/\\/g, '/');
     if (
-      /^python\/lib\/python3\.13\/site-packages\/pip(?:\/|-[^/]+\.(?:dist|egg)-info\/|(?:-[^/]+)?\.pth$)/i.test(rel)
-      || /^python\/lib\/python3\.13\/ensurepip(?:\/|$)/i.test(rel)
+      /^python\/lib\/python3\.14\/site-packages\/pip(?:\/|-[^/]+\.(?:dist|egg)-info\/|(?:-[^/]+)?\.pth$)/i.test(rel)
+      || /^python\/lib\/python3\.14\/ensurepip(?:\/|$)/i.test(rel)
       || /^python\/bin\/pip(?:\d+(?:\.\d+)*)?$/i.test(rel)
     ) {
       fail(`Linux package must not bundle pip: ${rel}`);
@@ -492,7 +492,7 @@ function assertLinuxPackagedRuntimeIsolation(resourcesRoot, { env = {}, spawnSyn
     fs.writeFileSync(path.join(hostileDir, 'pulsectl.py'), 'raise RuntimeError("hostile PYTHONPATH won")\n');
     const result = spawnSyncFn(layout.pythonPath, ['-c', [
       'import os, sys',
-      'assert sys.version_info[:3] >= (3, 13, 18), sys.version',
+      'assert sys.version_info[:3] >= (3, 14, 11), sys.version',
       'assert os.environ.get("AVANEVIS_PACKAGED") == "1"',
       'assert os.environ.get("PYTHONNOUSERSITE") == "1"',
       'assert os.environ.get("PYTHONDONTWRITEBYTECODE") == "1" and sys.dont_write_bytecode',

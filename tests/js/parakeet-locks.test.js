@@ -149,10 +149,10 @@ test('missing hashes, sdists, CUDA 12, and shared managed-tree wheels are reject
   const abi = cloneLock(catalog.ADAPTERS.MACOS_METAL);
   const msgpack = abi.wheels.find((wheel) => wheel.packageName === 'msgpack');
   msgpack.fileName = 'msgpack-1.2.4-cp312-cp312-macosx_11_0_arm64.whl';
-  assert.throws(() => catalog.assertParakeetLockIntegrity(abi), /CPython 3\.13/);
+  assert.throws(() => catalog.assertParakeetLockIntegrity(abi), /CPython 3\.14/);
 
   const platformWheel = cloneLock(catalog.ADAPTERS.MACOS_METAL);
-  platformWheel.wheels.find((wheel) => wheel.packageName === 'msgpack').fileName = 'msgpack-1.2.4-cp313-cp313-win_amd64.whl';
+  platformWheel.wheels.find((wheel) => wheel.packageName === 'msgpack').fileName = 'msgpack-1.2.4-cp314-cp314-win_amd64.whl';
   assert.throws(() => catalog.assertParakeetLockIntegrity(platformWheel), /darwin arm64/);
 });
 

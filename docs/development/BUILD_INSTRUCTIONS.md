@@ -23,7 +23,7 @@ Install Python dependencies for your platform:
 ### Windows
 
 ```bash
-py -3.13 -m pip install -r requirements-windows.txt -r requirements-dev.txt
+py -3.14 -m pip install -r requirements-windows.txt -r requirements-dev.txt
 ```
 
 ### macOS
@@ -152,7 +152,7 @@ Do not commit `dist/` or downloaded `build/resources/` runtimes.
 The installer includes:
 
 - ✅ Electron application (UI)
-- ✅ Bundled CPython 3.13.18+ standalone runtime (`Lib/`, `DLLs/`, and isolated `python313._pth` on Windows)
+- ✅ Bundled CPython 3.14.18+ standalone runtime (`Lib/`, `DLLs/`, and isolated `python314._pth` on Windows)
 - ✅ Platform Python stack from `requirements-*-build.txt` and bundled Parakeet v3 base runtime (ONNX CPU on Windows and Linux, MLX/Metal on Apple Silicon)
 - ✅ ffmpeg binary
 - ✅ `speakrs-cli` (Speakrs 0.8.1; Windows and Linux x64 CUDA, macOS arm64 CoreML). Setup downloads the pinned model files separately.
@@ -348,4 +348,4 @@ After building the installer:
 2. Verify packaged resources match the current platform/runtime inputs
 3. Set up or verify CI/CD release automation
 
-For Apple ID notarization, create a notarytool Keychain profile interactively with `xcrun notarytool store-credentials` (omit the password argument so it prompts securely), then set `APPLE_KEYCHAIN_PROFILE` and optionally `APPLE_KEYCHAIN`. Raw `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` credentials are rejected unless a complete API credential set or profile is selected. Complete API credentials take precedence over a profile for both app and DMG. Hosted CI requires App Store Connect API credentials: set the `APPLE_API_KEY` secret to the full `.p8` file contents, and set `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` secrets. The workflow writes the key to a private temporary file and removes it after verification. Existing Apple ID CI configurations must migrate to these API secrets; a hosted runner does not retain Keychain profiles. On a runner with a preconfigured profile, set the `APPLE_KEYCHAIN_PROFILE` repository variable and optionally `APPLE_KEYCHAIN`. Build hosts need Python 3.13 with `tarfile.data_filter` available (`py -3.13` on Windows); the repo-local `.venv` is preferred.
+For Apple ID notarization, create a notarytool Keychain profile interactively with `xcrun notarytool store-credentials` (omit the password argument so it prompts securely), then set `APPLE_KEYCHAIN_PROFILE` and optionally `APPLE_KEYCHAIN`. Raw `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` credentials are rejected unless a complete API credential set or profile is selected. Complete API credentials take precedence over a profile for both app and DMG. Hosted CI requires App Store Connect API credentials: set the `APPLE_API_KEY` secret to the full `.p8` file contents, and set `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` secrets. The workflow writes the key to a private temporary file and removes it after verification. Existing Apple ID CI configurations must migrate to these API secrets; a hosted runner does not retain Keychain profiles. On a runner with a preconfigured profile, set the `APPLE_KEYCHAIN_PROFILE` repository variable and optionally `APPLE_KEYCHAIN`. Build hosts need Python 3.14 with `tarfile.data_filter` available (`py -3.14` on Windows); the repo-local `.venv` is preferred.

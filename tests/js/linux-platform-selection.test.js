@@ -98,15 +98,15 @@ test('getRecorderModule selects explicit platform modules including Linux', () =
   );
 });
 
-test('Linux Python test wrappers prefer python3.13 before python3 (CachyOS python3 is 3.14)', () => {
+test('Linux Python test wrappers prefer python3.14 before python3 (CachyOS python3 is 3.14)', () => {
   const runPythonTests = fs.readFileSync(path.join(__dirname, '../../scripts/run-python-tests.js'), 'utf8');
   const checkPythonSyntax = fs.readFileSync(path.join(__dirname, '../../scripts/check-python-syntax.js'), 'utf8');
   for (const source of [runPythonTests, checkPythonSyntax]) {
-    const python313 = source.indexOf("command: 'python3.13'");
+    const python314 = source.indexOf("command: 'python3.14'");
     const python3 = source.indexOf("command: 'python3'");
-    assert.ok(python313 >= 0, 'missing python3.13 candidate');
+    assert.ok(python314 >= 0, 'missing python3.14 candidate');
     assert.ok(python3 >= 0, 'missing python3 candidate');
-    assert.ok(python313 < python3, 'python3.13 must be tried before python3');
+    assert.ok(python314 < python3, 'python3.14 must be tried before python3');
   }
 });
 

@@ -1,10 +1,10 @@
 # AvaNevis Agent Guide
 
-Local recording, import and transcription. Electron, plain JS, Python 3.13, Swift and Rust. Pins in package.json and native manifests.
+Local recording, import and transcription. Electron, plain JS, Python 3.14, Swift and Rust. Pins in package.json and native manifests.
 
 ## Quick commands
 
-Use repo root, npm lockfile and Python 3.13 .venv.
+Use repo root, npm lockfile and Python 3.14 .venv.
 
 | Task | Command / expected signal |
 |---|---|
@@ -14,7 +14,7 @@ Use repo root, npm lockfile and Python 3.13 .venv.
 | Python regression / syntax | `npm run test:python` / `npm run test:python-syntax` — exit 0 |
 | Full pre-PR gate | `npm run test:all` — exit 0; hardware acceptance remains manual |
 | Windows / macOS / Linux installers | `npm run build` / `npm run build:mac` / `npm run build:linux` on the matching host — artifacts in dist/ |
-| Agent setup checks | `python3 scripts/agents/validate_setup.py` — exit 0 (Windows: `py -3.13`) |
+| Agent setup checks | `python3 scripts/agents/validate_setup.py` — exit 0 (Windows: `py -3.14`) |
 
 Native checks in docs/development/TESTING.md.
 

@@ -526,16 +526,16 @@ test('main.js caches and coalesces python --version across verifyPythonInstallat
   assert.equal(runCalls, 1, 'concurrent callers must share one python --version probe');
   assert.equal(spawnCalls, 0);
 
-  resolveRun({ code: 0, stdout: 'Python 3.13.5\n', stderr: '' });
+  resolveRun({ code: 0, stdout: 'Python 3.14.5\n', stderr: '' });
   const [verified, active, sysInfo] = await Promise.all([pVerify, pActive, pSysInfo]);
   assert.equal(verified.success, true);
-  assert.equal(verified.version, '3.13.5');
-  assert.equal(active.output, 'Python 3.13.5');
-  assert.deepEqual({ ...sysInfo }, { app: '0.5.1', electron: '40.0.0', python: '3.13.5' });
+  assert.equal(verified.version, '3.14.5');
+  assert.equal(active.output, 'Python 3.14.5');
+  assert.deepEqual({ ...sysInfo }, { app: '0.5.1', electron: '40.0.0', python: '3.14.5' });
 
   // Subsequent calls hit the cache with zero additional spawns.
   const cachedSysInfo = await handlers['get-system-info']();
-  assert.equal(cachedSysInfo.python, '3.13.5');
+  assert.equal(cachedSysInfo.python, '3.14.5');
   assert.equal(runCalls, 1);
   assert.equal(spawnCalls, 0);
 });
@@ -556,7 +556,7 @@ test('main.js does not cache a failed python --version probe so retries run live
       if (attempts === 1) {
         return { code: 1, stdout: '', stderr: 'transient error' };
       }
-      return { code: 0, stdout: 'Python 3.13.5\n', stderr: '' };
+      return { code: 0, stdout: 'Python 3.14.5\n', stderr: '' };
     },
   });
   vm.runInContext(probeSource, ctx);
@@ -567,11 +567,11 @@ test('main.js does not cache a failed python --version probe so retries run live
 
   const second = await ctx.verifyPythonInstallation();
   assert.equal(second.success, true);
-  assert.equal(second.version, '3.13.5');
+  assert.equal(second.version, '3.14.5');
   assert.equal(attempts, 2);
 
   const third = await ctx.verifyPythonInstallation();
-  assert.equal(third.version, '3.13.5');
+  assert.equal(third.version, '3.14.5');
   assert.equal(attempts, 2);
 });
 

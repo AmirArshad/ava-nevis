@@ -9,7 +9,7 @@
  * scripts/verify-msix-packaging.js. Direct builds download and verify Parakeet
  * wheels against build/parakeet/windows-cuda.lock.json at runtime and are not
  * affected. Store mode checks the bundled tree with verifyBundledParakeetRuntimeDir
- * (containment and cp313 ABI, no per-file lock inventory), so these removals do
+ * (containment and cp314 ABI, no per-file lock inventory), so these removals do
  * not change Store runtime admission.
  *
  * Kept deliberately (not provably dead, or gated by Decision E1): sympy, mpmath,

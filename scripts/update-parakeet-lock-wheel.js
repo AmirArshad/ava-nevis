@@ -21,6 +21,14 @@
 // a CUDA major move, where the NVIDIA package names change), then proves the
 // whole closure resolves, including the extras named in --set. Wheels it does
 // not name keep their pinned entries.
+//
+//   node scripts/update-parakeet-lock-wheel.js --lock linux-cuda --python 3.14
+//
+// Interpreter mode moves the lock to another CPython minor version. Every
+// version-specific wheel is replaced by the same release built for the new ABI,
+// on the same platform tag when one exists. ABI-neutral and abi3 wheels keep
+// their entries. It fails if any wheel is missing, then proves the whole closure
+// for the new interpreter.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -704,6 +712,84 @@ async function rebuildLockClosure(lock, {
   };
 }
 
+// A release can ship several macOS wheels for one ABI (14.0 and 15.0), so the
+// current platform tag wins. Builders sometimes raise a tag between ABIs
+// (macosx_10_13 to 10_15); then the only wheel for the new ABI is used.
+async function retargetLockPython(lock, {
+  python,
+  fetchJson: fetchJsonImpl = fetchJson,
+  fetchBuffer: fetchBufferImpl = fetchBuffer,
+} = {}) {
+  const versionMatch = /^(\d+)\.(\d+)$/.exec(String(python || ''));
+  if (!versionMatch) throw new Error('--python must be a major.minor version such as 3.14.');
+  const abi = `cp${versionMatch[1]}${versionMatch[2]}`;
+  const target = { ...lockTarget(lock), python };
+  const wheels = [];
+  const packages = [];
+  const changes = [];
+  for (const wheel of lock.wheels) {
+    const parsed = parseWheelFileName(wheel.fileName);
+    const release = await fetchJsonImpl(`https://pypi.org/pypi/${encodeURIComponent(wheel.packageName)}/${encodeURIComponent(wheel.version)}/json`);
+    if (Array.isArray(release.vulnerabilities) && release.vulnerabilities.length) {
+      throw new Error(`${wheel.packageName} ${wheel.version} has PyPI advisories: ${release.vulnerabilities.map((item) => item.id).join(', ')}.`);
+    }
+    let requiresDist = release.info && Array.isArray(release.info.requires_dist) ? release.info.requires_dist : [];
+    let stored = wheel;
+    if (/^cp\d+$/.test(parsed.abiTag) && parsed.abiTag !== abi) {
+      const candidates = (release.urls || []).filter((item) => {
+        if (item.packagetype !== 'bdist_wheel' || item.yanked) return false;
+        const candidate = parseCatalogWheelFileName(item.filename);
+        if (!candidate || candidate.version !== parsed.version || candidate.pythonTag !== abi || candidate.abiTag !== abi) return false;
+        try {
+          assertWheelTargetCompatible(item.filename, target);
+          return true;
+        } catch {
+          return false;
+        }
+      });
+      const samePlatform = candidates.filter((item) => parseCatalogWheelFileName(item.filename).platformTag === parsed.platformTag);
+      const usable = samePlatform.length ? samePlatform : candidates;
+      if (usable.length !== 1) {
+        const names = candidates.map((item) => item.filename).join('\n  ') || '(none)';
+        throw new Error(`${wheel.packageName} ${wheel.version} needs exactly one ${abi} wheel for ${parsed.platformTag}; found:\n  ${names}`);
+      }
+      const [file] = usable;
+      if (!String(file.url || '').startsWith(PYPI_FILE_HOST)) {
+        throw new Error(`Unexpected wheel URL host for ${file.filename}: ${file.url}`);
+      }
+      const entry = buildWheelEntry({
+        packageName: wheel.packageName,
+        version: wheel.version,
+        fileName: file.filename,
+        url: file.url,
+        buffer: await fetchBufferImpl(file.url),
+        expectedSha256: file.digests && file.digests.sha256,
+        expectedSize: file.size,
+        fallbackLicense: wheel.license,
+      });
+      requiresDist = entry.requiresDist || [];
+      stored = { ...entry };
+      delete stored.requiresDist;
+      changes.push({ packageName: wheel.packageName, from: wheel.fileName, to: stored.fileName, sha256: stored.sha256 });
+    }
+    assertWheelTargetCompatible(stored.fileName, target);
+    wheels.push(stored);
+    // CPU locks run on the app's own numpy and ONNX Runtime, which the build
+    // requirements pin, so the lock does not repeat them.
+    packages.push({
+      name: wheel.packageName,
+      version: wheel.version,
+      requiresDist: lock.usesBundledOnnxRuntime
+        ? requiresDist.filter((raw) => !['numpy', 'onnxruntime'].includes(normalizePackageName(parseRequirement(raw).name)))
+        : requiresDist,
+    });
+  }
+  const next = { ...lock, python, wheels };
+  assertDependencyClosure({ packages, environment: environmentForLock(next) });
+  next.lockDigest = canonicalLockDigest(next);
+  return { lock: next, summary: { python, changes, lockDigest: next.lockDigest } };
+}
+
 async function updateWheel({ lockName, packageName, version, fileName, license }) {
   const lock = readLock(lockName);
   const updated = await updateLockWheel(lock, { packageName, version, fileName, license });
@@ -779,6 +865,13 @@ async function main(argv) {
     console.log(JSON.stringify(rebuilt.summary, null, 2));
     return 0;
   }
+  if (args.python) {
+    const retargeted = await retargetLockPython(readLock(args.lock), { python: args.python });
+    // Print first: the catalog's REQUIRED_WHEEL_HASHES must move with the wheels.
+    console.log(JSON.stringify(retargeted.summary, null, 2));
+    writeLock(args.lock, retargeted.lock);
+    return 0;
+  }
   if (!args.package || !args.version) throw new Error('--package and --version are required.');
   const summary = await updateWheel({
     lockName: args.lock,
@@ -810,6 +903,7 @@ module.exports = {
   parseWheelFileName,
   rebuildLockClosure,
   replaceWheel,
+  retargetLockPython,
   selectReleaseFile,
   selectTargetReleaseFile,
   updateLockWheel,

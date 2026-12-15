@@ -314,7 +314,7 @@ test('parsePsProcessTable parses macOS ps output, filters to rootPid tree, and c
     '  102   100  45000 /Applications/AvaNevis.app/Contents/Frameworks/AvaNevis Helper (GPU).app/Contents/MacOS/AvaNevis Helper (GPU) --type=gpu-process',
     '  103   100  15000 /Applications/AvaNevis.app/Contents/Frameworks/AvaNevis Helper.app/Contents/MacOS/AvaNevis Helper --type=utility',
     '  104   100 300000 /Applications/AvaNevis.app/Contents/Resources/python/bin/python3 -m transcription.parakeet_transcriber',
-    '  105   100 2549504 (python3.13)',
+    '  105   100 2549504 (python3.14)',
     '  999     1 999999 /usr/sbin/unrelated-daemon --flag',
   ].join('\n');
 
@@ -502,7 +502,7 @@ test('buildIsolatedElectronEnv forwards Windows CUDA/cuDNN vars and isolates pro
   assert.equal(nvsmi, 'C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe');
 });
 
-test('terminateElectronTree skips PowerShell CIM when Windows models already exited and cleans macOS (python3.13) groups', async () => {
+test('terminateElectronTree skips PowerShell CIM when Windows models already exited and cleans macOS (python3.14) groups', async () => {
   const { terminateElectronTree } = require('../../scripts/benchmarks/v0_5_performance_baseline');
 
   // Windows: child exited cleanly, recorded model already dead -> zero CIM or taskkill calls.
@@ -536,14 +536,14 @@ test('terminateElectronTree skips PowerShell CIM when Windows models already exi
     },
   });
 
-  // macOS: parenthesized "(python3.13)" accounting name still matches and gets SIGKILLed.
+  // macOS: parenthesized "(python3.14)" accounting name still matches and gets SIGKILLed.
   const macChild = Object.assign(new EventEmitter(), { pid: 300, exitCode: 0, signalCode: null });
   const killedGroups = [];
   const aliveGroups = new Set([301]);
   await terminateElectronTree(
     macChild,
     null,
-    new Map([[301, { pid: 301, role: 'python', cmdline: '(python3.13)' }]]),
+    new Map([[301, { pid: 301, role: 'python', cmdline: '(python3.14)' }]]),
     {
       platform: 'darwin',
       signalPosixGroupFn: (pid, sig) => {

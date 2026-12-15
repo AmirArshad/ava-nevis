@@ -81,7 +81,7 @@ function makeCleanRuntimeSources(rootDir) {
   fs.writeFileSync(path.join(parakeetSrc, 'onnx_asr', '__init__.py'), 'VERSION = "0.12.0"\n', 'utf8');
   fs.writeFileSync(path.join(parakeetSrc, 'onnxruntime', '__init__.py'), '');
   fs.writeFileSync(path.join(parakeetSrc, 'onnxruntime', 'capi', 'onnxruntime_providers_cuda.dll'), Buffer.from('ort-cuda'));
-  fs.writeFileSync(path.join(parakeetSrc, 'onnxruntime', 'capi', 'onnxruntime_pybind11_state.cp313-win_amd64.pyd'), Buffer.from('ort-py'));
+  fs.writeFileSync(path.join(parakeetSrc, 'onnxruntime', 'capi', 'onnxruntime_pybind11_state.cp314-win_amd64.pyd'), Buffer.from('ort-py'));
   return { llamaSrc, parakeetSrc };
 }
 
@@ -500,7 +500,7 @@ test('stageStoreRuntimes trims the staged Store Parakeet copy, leaves the source
     for (const kept of [
       'onnxruntime/capi/onnxruntime_providers_cuda.dll',
       'onnxruntime/capi/onnxruntime_providers_shared.dll',
-      'onnxruntime/capi/onnxruntime_pybind11_state.cp313-win_amd64.pyd',
+      'onnxruntime/capi/onnxruntime_pybind11_state.cp314-win_amd64.pyd',
       'numpy/testing/__init__.py',
       'onnx_asr/__init__.py',
     ]) {
@@ -519,14 +519,14 @@ test('stageStoreRuntimes trims the staged Store Parakeet copy, leaves the source
     fs.mkdirSync(path.dirname(reinjected), { recursive: true });
     fs.writeFileSync(reinjected, '');
     assert.throws(
-      () => verifyStagedParakeetRuntimeDir(parakeetDir, 'cp313', fs),
+      () => verifyStagedParakeetRuntimeDir(parakeetDir, 'cp314', fs),
       { code: 'MSIX_PARAKEET_RUNTIME_INVALID', message: /numpy\/linalg\/Tests/ },
     );
     fs.rmSync(path.dirname(reinjected), { recursive: true });
-    verifyStagedParakeetRuntimeDir(parakeetDir, 'cp313', fs);
+    verifyStagedParakeetRuntimeDir(parakeetDir, 'cp314', fs);
     writeMinimalPeExecutable(path.join(parakeetDir, 'onnxruntime', 'capi', 'ONNXRUNTIME_PROVIDERS_TENSORRT.DLL'));
     assert.throws(
-      () => verifyStagedParakeetRuntimeDir(parakeetDir, 'cp313', fs),
+      () => verifyStagedParakeetRuntimeDir(parakeetDir, 'cp314', fs),
       { code: 'MSIX_PARAKEET_RUNTIME_INVALID', message: /TensorRT provider/ },
     );
   } finally {
@@ -564,7 +564,7 @@ test('stageStoreRuntimes produces Store runtimes accepted by manifest-store and 
 
     const parakeetCheck = verifyBundledParakeetRuntimeDir(
       path.join(stagingRoot, 'runtimes', 'parakeet'),
-      { expectedPythonAbi: 'cp313' },
+      { expectedPythonAbi: 'cp314' },
     );
     assert.equal(parakeetCheck.ok, true);
 
@@ -636,10 +636,10 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
     await hook(context);
     assert.equal(inspectPackagedSpeakrsLayout({ platform: 'win32', resourcesPath }).ok, true);
     const isolated = path.join(resourcesPath, 'python', 'parakeet');
-    for (const name of ['python.exe', 'python313.dll', 'python3.dll', 'msvcp140_1.dll', ...crt]) {
+    for (const name of ['python.exe', 'python314.dll', 'python3.dll', 'msvcp140_1.dll', ...crt]) {
       assert.deepEqual(fs.readFileSync(path.join(isolated, name)), fs.readFileSync(path.join(resourcesPath, 'python', name)));
     }
-    assert.equal(fs.readFileSync(path.join(isolated, 'python313._pth'), 'utf8'),
+    assert.equal(fs.readFileSync(path.join(isolated, 'python314._pth'), 'utf8'),
       '../Lib\n../DLLs\n..\n../../backend\n../../runtimes/parakeet\n');
     const runtime = path.join(resourcesPath, 'runtimes', 'llama-cpp');
     for (const dir of [runtime, path.join(runtime, 'extract')]) {

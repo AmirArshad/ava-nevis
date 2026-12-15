@@ -73,7 +73,7 @@ const MLX_MODEL_FILES = Object.freeze([
 const REQUIRED_WHEEL_HASHES = Object.freeze({
   [ADAPTERS.LINUX_CUDA]: Object.freeze({
     'onnx-asr': '5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a',
-    'onnxruntime-gpu': 'd3cec70e7a7dcfb085e0e6458210211541a33ffbf89c6a6e4e3d6adf7262cd6d',
+    'onnxruntime-gpu': '98a4ec16dd3c39cff09f1fcbc11fe7cd8074d9953ee6ca3827d5c2847c2a92db',
     'nvidia-cublas': 'dcc6d63884c53d07e267ce7e6feac17b2538cebaafec5db865736c3e28e4dc84',
     'nvidia-cuda-nvrtc': '86b4d68058807988b7d9af5b44917a0601e9c337f35ccd657bfb3c759ff8d8bc',
     'nvidia-cuda-runtime': 'df2b79a8852f10d1fef8c848489c49eebb5754051bf870202a862831412b179d',
@@ -81,7 +81,7 @@ const REQUIRED_WHEEL_HASHES = Object.freeze({
     'nvidia-cufft': 'b8be26837a5abad2b5b74f3e92dd29f622a42934b355be0961a48712cbba23ad',
     'nvidia-curand': '22bb226a857e5888fe6b54ae465fc4371296bcff13a35f79e19691bcf454f529',
     'nvidia-nvjitlink': '280d7cb9649704145f074b8dbde500de04ce02d0872e066e20a83c17bcaa93eb',
-    numpy: '824025655df929268bfe6b47ed91a00d14209a6f760847cf150be446829e1ce4',
+    numpy: 'c48960d420e90cf305cb1fde0d4e6082cc90512cda87a9acf0b6e04e91cf4abe',
     protobuf: '89f23aa53c24553a2416fd4fd1ec06f74fa42b14b546d8883128813f775bbfd2',
     flatbuffers: '7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4',
     packaging: '81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2',
@@ -91,7 +91,7 @@ const REQUIRED_WHEEL_HASHES = Object.freeze({
     mpmath: 'a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c',
   }),
   [ADAPTERS.WINDOWS_CUDA]: Object.freeze({
-    'onnxruntime-gpu': '9e7b6b5772c5cd99be9c47dace5f0b2faf4608f6ab638cdc0bccc096405baaee',
+    'onnxruntime-gpu': '03905e264ed72ac091b8b77acbfa7cc191cedf912c27c6fd26ee25e7b877b53b',
     'nvidia-cublas': 'c310b749eea855b88fafb906de08d6819b87216c6711640771764fea5dcd8546',
     'nvidia-cuda-nvrtc': 'e8e6c10b251385707ae3abd7b4ee118de6736fd7678d0f0f4eab4d759f679c21',
     'nvidia-cuda-runtime': 'f225d3fa5ea6bfbb58fc4979ef72375cbe661d9107f0d8a4ff22cc151525e4a9',
@@ -108,7 +108,7 @@ const REQUIRED_WHEEL_HASHES = Object.freeze({
   }),
   [ADAPTERS.MACOS_METAL]: Object.freeze({
     'parakeet-mlx': 'cd3cfcd4bfb3cd2ecf6918dc44dbb2ae81a624c020b3afe811544a0cf6e7e889',
-    mlx: '4e073e8a5668bb957dbee82a571e7c8379bcd75f0a24a986228d661ab90bcd05',
+    mlx: '4fbef7eda29f5688e7df12378ebf5c1428d40289d8348f93abf49bbeeadfcbd9',
     'mlx-metal': 'c662c3543b9c5da2cbe121269cdf099d14447a48dac2d4d3e96965df3629c787',
   }),
 });
@@ -138,14 +138,16 @@ const BASE_ADAPTERS = Object.freeze({
   'darwin:arm64': ADAPTERS.MACOS_METAL,
 });
 
-// Explicit upgrade-compatibility aliases for prior lock digests whose bundled
-// model and wheel closures are identical and only executionPrecision changed
-// (v0.5.0 macOS MLX float32 -> v0.5.1 bfloat16). Saved pending/failed jobs and
+// Explicit upgrade-compatibility aliases for prior lock digests of a runtime
+// that ships inside the app, with the same model and package versions. On macOS
+// v0.5.1 moved MLX from float32 to bfloat16 (second digest) and then from the
+// CPython 3.13 to the 3.14 build of the same wheels. Saved pending/failed jobs and
 // recovery handoffs normalize onto the active lock while unknown/foreign
 // digests continue to fail closed with PARAKEET_SELECTION_UNAVAILABLE.
 const COMPATIBLE_RUNTIME_LOCK_ALIASES = Object.freeze({
   [ADAPTERS.MACOS_METAL]: Object.freeze([
     'f80912e27d21f83167a1dce222fed0612c61d48cdefe8f15829b0480c86207b7',
+    '603f70ed8d522f267efcd6c535dc08593c617ba1cb2df8397d633fe78a46012b',
   ]),
 });
 

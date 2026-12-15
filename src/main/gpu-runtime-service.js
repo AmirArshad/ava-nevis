@@ -552,7 +552,7 @@ function createGpuRuntimeService(deps) {
             addonName: 'Managed CUDA 12 runtime',
             foundAbis: abiScan.foundAbis,
             expectedAbiTag: abiScan.expectedAbiTag,
-            repairGuidance: 'Use Repair or Uninstall in Settings to reinstall it for Python 3.13.',
+            repairGuidance: 'Use Repair or Uninstall in Settings to reinstall it for Python 3.14.',
           }),
         };
       }

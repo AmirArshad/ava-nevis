@@ -665,7 +665,7 @@ function findPythonWithFilelock() {
     ...(process.env.AVANEVIS_TEST_PYTHON ? [process.env.AVANEVIS_TEST_PYTHON] : []),
     path.join(repoRoot, '.venv', 'bin', 'python'),
     path.join(repoRoot, '.venv', 'Scripts', 'python.exe'),
-    'python3.13',
+    'python3.14',
     'python3',
     'python',
   ];

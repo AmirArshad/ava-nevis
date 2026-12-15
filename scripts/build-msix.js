@@ -859,7 +859,7 @@ function stageStoreRuntimes({
   stagingRoot,
   llamaCppSourceDir,
   parakeetSourceDir,
-  expectedPythonAbi = 'cp313',
+  expectedPythonAbi = 'cp314',
   fsModule = fs,
 } = {}) {
   if (!stagingRoot || typeof stagingRoot !== 'string') {
@@ -1191,17 +1191,17 @@ function createMsixAfterPackHook({
       }
       fsModule.copyFileSync(source, path.join(path.dirname(llama.executablePath), name));
     }
-    verifyStagedParakeetRuntimeDir(path.join(resourcesPath, 'runtimes', 'parakeet'), 'cp313', fsModule);
+    verifyStagedParakeetRuntimeDir(path.join(resourcesPath, 'runtimes', 'parakeet'), 'cp314', fsModule);
     // A cached executable outside WindowsApps cannot load the package's
     // native Python extensions. Keep the no-site interpreter in the MSIX.
     const python = path.join(resourcesPath, 'python');
     const isolated = path.join(python, 'parakeet');
     fsModule.mkdirSync(isolated, { recursive: true });
-    for (const name of ['python.exe', 'python313.dll', 'python3.dll', 'msvcp140.dll',
+    for (const name of ['python.exe', 'python314.dll', 'python3.dll', 'msvcp140.dll',
       'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']) {
       fsModule.copyFileSync(path.join(python, name), path.join(isolated, name));
     }
-    fsModule.writeFileSync(path.join(isolated, 'python313._pth'),
+    fsModule.writeFileSync(path.join(isolated, 'python314._pth'),
       '../Lib\n../DLLs\n..\n../../backend\n../../runtimes/parakeet\n');
     return manifestPath;
   };

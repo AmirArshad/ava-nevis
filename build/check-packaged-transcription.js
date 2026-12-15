@@ -23,7 +23,7 @@ const RETIRED_WHISPER_BACKEND_FILES = Object.freeze([
 function assertNoRetiredWhisperArtifacts(resourcesDir) {
   const sitePackageDirs = [
     path.join(resourcesDir, 'python', 'Lib', 'site-packages'),
-    path.join(resourcesDir, 'python', 'lib', 'python3.13', 'site-packages'),
+    path.join(resourcesDir, 'python', 'lib', 'python3.14', 'site-packages'),
   ];
   for (const siteDir of sitePackageDirs) {
     if (!fs.existsSync(siteDir)) {

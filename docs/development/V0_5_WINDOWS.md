@@ -7,6 +7,10 @@ affect shortcuts and registration outside the Electron profile. Keep raw capture
 paths, certificate details, transcripts and logs private. Record SHA, package
 version, OS, driver, Toolkit, cuDNN, artifact hashes, timings, results and skips.
 
+This runbook is for `release/0.5.0`, which ships Python 3.13 and llama.cpp
+b13023. On `release/0.5.1` use Python 3.14 and the llama.cpp archive and SHA-256
+in `src/ai-addon-state.js` instead; the wheel loop reads the current lock.
+
 ## 1. Prepare once on the RTX 4070
 
 Bring Node 24, Python 3.13, Rust MSVC x64, VS C++ tools, Windows SDK with

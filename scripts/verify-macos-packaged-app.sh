@@ -18,7 +18,7 @@ SPEAKRS_WAV_BIN="$APP_PATH/Contents/Resources/bin/speakrs-two-speaker-16k.wav"
 SPEAKRS_WAV_BACKEND="$APP_PATH/Contents/Resources/backend/diarization/fixtures/speakrs-two-speaker-16k.wav"
 PYTHON_PATH="$APP_PATH/Contents/Resources/python/bin/python3"
 FFMPEG_PATH="$APP_PATH/Contents/Resources/ffmpeg/ffmpeg"
-SITE_PACKAGES="$APP_PATH/Contents/Resources/python/lib/python3.13/site-packages"
+SITE_PACKAGES="$APP_PATH/Contents/Resources/python/lib/python3.14/site-packages"
 BACKEND_PATH="$APP_PATH/Contents/Resources/backend"
 
 echo "Verifying packaged macOS app: $APP_PATH"
@@ -132,7 +132,7 @@ shopt -u nullglob nocaseglob
 
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$BACKEND_PATH" "$PYTHON_PATH" -c "
 import sys
-assert sys.version_info[:3] >= (3, 13, 18), sys.version
+assert sys.version_info[:3] >= (3, 14, 11), sys.version
 import importlib.util as u
 assert all(u.find_spec(n) is None for n in ('mlx_whisper', 'torch', 'faster_whisper', 'ctranslate2')), 'retired Whisper package importable'
 import huggingface_hub
@@ -155,8 +155,8 @@ node "$REPO_ROOT/scripts/verify-parakeet-base-runtime.js" \
   --arch arm64 \
   --resources "$APP_PATH/Contents/Resources"
 
-# H-15: Verify packaged macOS Python ships CPython 3.13 unchecked-hash bytecode
-# matching every bundled source under lib/python3.13 without mutating the app,
+# H-15: Verify packaged macOS Python ships CPython 3.14 unchecked-hash bytecode
+# matching every bundled source under lib/python3.14 without mutating the app,
 # and that Contents/Resources/backend ships zero bytecode files.
 BACKEND_PYC="$(find "$BACKEND_PATH" \( -name '__pycache__' -o -name '*.pyc' \) -print -quit)"
 if [[ -n "$BACKEND_PYC" ]]; then

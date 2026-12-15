@@ -18,9 +18,9 @@ The packaging flow is intentionally explicit:
 
 `build/download-manifest.js` pins build-time downloads and their SHA-256 hashes:
 
-- Windows standalone Python (Astral `python-build-standalone` `3.13.18+`)
-- macOS standalone Python (Astral `python-build-standalone` `3.13.18+`)
-- Linux standalone Python (Astral `python-build-standalone` `3.13.18+`, same release as Windows and macOS)
+- Windows standalone Python (Astral `python-build-standalone` `3.14.11+`)
+- macOS standalone Python (Astral `python-build-standalone` `3.14.11+`)
+- Linux standalone Python (Astral `python-build-standalone` `3.14.11+`, same release as Windows and macOS)
 - Windows ffmpeg (gyan.dev essentials)
 - macOS ffmpeg (shaka-project/static-ffmpeg-binaries `ffmpeg-osx-arm64`, arm64)
 - Linux ffmpeg (shaka-project/static-ffmpeg-binaries `ffmpeg-linux-x64`)
@@ -50,7 +50,7 @@ This avoids shipping stale prepared resources after build-time changes.
 - verifies the checksum
 - extracts Python into `build/resources/python` through traversal-guarded extraction
 - bootstraps pip from the pinned wheel
-- authors an isolated `python313._pth` so packaged imports resolve without inheriting ambient paths
+- authors an isolated `python314._pth` so packaged imports resolve without inheriting ambient paths
 - installs Windows runtime requirements (`requirements-windows-build.txt`)
 - stages `ffmpeg.exe`
 - builds and stages `speakrs-cli.exe` plus its validation fixture WAV and `speakrs-integrity.json` under `build/resources/bin`
@@ -89,7 +89,7 @@ Electron bundles these prepared resources via `package.json` `extraResources`.
 resources/
 ├── python/
 │   ├── python.exe
-│   ├── python313._pth
+│   ├── python314._pth
 │   ├── DLLs/
 │   └── Lib/site-packages/
 ├── ffmpeg/

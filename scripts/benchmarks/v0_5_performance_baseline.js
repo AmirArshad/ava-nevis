@@ -999,7 +999,7 @@ function startProcTreeSampler(rootPid, t0MonoNs, modelProcesses) {
         maxHwmByRole[proc.role] = Math.max(maxHwmByRole[proc.role] || 0, proc.vmHwmBytes);
       }
       if (proc.role === 'python') {
-        // On macOS, ps can report only "(python3.13)" without argv; track any
+        // On macOS, ps can report only "(python3.14)" without argv; track any
         // Python child on darwin so detached model groups are still cleaned up.
         if (
           process.platform === 'darwin'

@@ -225,7 +225,7 @@ test('backend Python caches use only their platform and shared development requi
     ['test-backend-macos', 'macos'],
     ['test-packaging-linux', 'linux'],
   ]) {
-    const setup = getStep(ci.jobs[job], 'Set up Python 3.13');
+    const setup = getStep(ci.jobs[job], 'Set up Python 3.14');
     assert.equal(setup.with.cache, 'pip');
     assert.deepEqual(lines(setup.with['cache-dependency-path']), [
       `requirements-${platform}.txt`,
@@ -233,12 +233,12 @@ test('backend Python caches use only their platform and shared development requi
       'requirements-dev.txt',
     ]);
   }
-  const macPackageSetup = getStep(ci.jobs['package-macos'], 'Set up Python 3.13');
+  const macPackageSetup = getStep(ci.jobs['package-macos'], 'Set up Python 3.14');
   assert.equal(macPackageSetup.with.cache, 'pip');
   assert.equal(macPackageSetup.with['cache-dependency-path'], 'requirements-macos-build.txt');
 
   const releaseBuild = release.jobs['build-installer'];
-  const releasePythonSetup = getStep(releaseBuild, 'Set up Python 3.13');
+  const releasePythonSetup = getStep(releaseBuild, 'Set up Python 3.14');
   assert.equal(releasePythonSetup.with.cache, 'pip');
   assert.equal(releasePythonSetup.with['cache-dependency-path'], '${{ matrix.pip-cache-dependency-path }}');
   assert.deepEqual(

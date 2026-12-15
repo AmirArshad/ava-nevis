@@ -356,7 +356,7 @@ test('gpu-runtime-service hard-rejects install/ensure/uninstall in store mode wh
       appendSpawnLogBuffer: (buf, chunk) => `${buf}${chunk}`,
       sendRedactedProgress: () => {},
       flushRedactedProgress: () => {},
-      getActivePythonVersion: async () => ({ output: 'Python 3.13.18', parsed: { major: 3, minor: 13, patch: 18, version: '3.13.18' } }),
+      getActivePythonVersion: async () => ({ output: 'Python 3.14.11', parsed: { major: 3, minor: 14, patch: 11, version: '3.14.11' } }),
       terminateProcessBestEffort: async () => {},
       assertTrustedRendererSender: () => {},
       distributionMode: storeDist,
@@ -578,7 +578,7 @@ test('Parakeet in store mode downloads zero wheels, uses bundled runtime, and le
   const vadBytes = Buffer.from('silero-vad-weights');
   const testLock = {
     lockDigest: 'a'.repeat(64),
-    python: '3.13',
+    python: '3.14',
     model: {
       repository: 'istupakov/parakeet-tdt-0.6b-v2-onnx',
       revision: 'rev1',
@@ -591,7 +591,7 @@ test('Parakeet in store mode downloads zero wheels, uses bundled runtime, and le
     },
     wheels: [
       {
-        fileName: 'onnxruntime_gpu-1.23.2-cp313-cp313-win_amd64.whl',
+        fileName: 'onnxruntime_gpu-1.23.2-cp314-cp314-win_amd64.whl',
         url: 'https://files.pythonhosted.org/packages/example/onnxruntime_gpu.whl',
         sha256: 'b'.repeat(64),
         sizeBytes: 1234,

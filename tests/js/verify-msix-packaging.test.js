@@ -60,7 +60,7 @@ function makeCleanRuntimeSources(rootDir) {
   fs.writeFileSync(path.join(parakeetSrc, 'onnx_asr', '__init__.py'), 'VERSION = "0.12.0"\n', 'utf8');
   fs.writeFileSync(path.join(parakeetSrc, 'onnxruntime', '__init__.py'), '');
   writeMinimalPeExecutable(
-    path.join(parakeetSrc, 'onnxruntime', 'capi', 'onnxruntime_pybind11_state.cp313-win_amd64.pyd'),
+    path.join(parakeetSrc, 'onnxruntime', 'capi', 'onnxruntime_pybind11_state.cp314-win_amd64.pyd'),
     Buffer.from('ort-py'),
   );
   return { llamaSrc, parakeetSrc };
@@ -366,7 +366,7 @@ test('Store verifiers enforce Windows Python and Store Parakeet build-time trims
     };
 
     // Unpacked: pruned Python payload (any case) and a missing required runtime file.
-    for (const rel of ['python/python313.PDB', 'python/Lib/TkInter/__init__.py', 'python/tcl/tcl8.6/init.tcl',
+    for (const rel of ['python/python314.PDB', 'python/Lib/TkInter/__init__.py', 'python/tcl/tcl8.6/init.tcl',
       'python/Lib/site-packages/setuptools/__init__.py', 'python/Lib/site-packages/numpy/tests/test_x.py']) {
       const target = inject(rel);
       assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_PYTHON_TRIM_VIOLATION' }, rel);
@@ -376,10 +376,10 @@ test('Store verifiers enforce Windows Python and Store Parakeet build-time trims
     fs.rmSync(path.join(resourcesDir, 'python', 'tcl'), { recursive: true, force: true });
     fs.rmSync(path.join(resourcesDir, 'python', 'Lib', 'site-packages', 'setuptools'), { recursive: true, force: true });
     fs.rmSync(path.join(resourcesDir, 'python', 'Lib', 'site-packages', 'numpy', 'tests'), { recursive: true, force: true });
-    const dllPath = path.join(resourcesDir, 'python', 'python313.dll');
+    const dllPath = path.join(resourcesDir, 'python', 'python314.dll');
     const dll = fs.readFileSync(dllPath);
     fs.rmSync(dllPath);
-    assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_PYTHON_TRIM_VIOLATION', message: /python313\.dll/ });
+    assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_PYTHON_TRIM_VIOLATION', message: /python314\.dll/ });
     fs.writeFileSync(dllPath, dll);
 
     // Unpacked: pruned Parakeet payload.
@@ -423,12 +423,12 @@ test('Store verifiers enforce Windows Python and Store Parakeet build-time trims
     assert.throws(() => verifyMsixArchive(tensorrtMsix), { code: 'MSIX_PARAKEET_RUNTIME_INVALID', message: /tensorrt/ });
 
     const missingDllEntries = new Map(cleanEntries);
-    missingDllEntries.delete('app/resources/python/python313.dll');
+    missingDllEntries.delete('app/resources/python/python314.dll');
     const missingDllMsix = path.join(rootDir, 'missing-python-dll.msix');
     writeMsixFromEntries(missingDllMsix, missingDllEntries);
     assert.throws(
       () => verifyMsixArchive(missingDllMsix),
-      { code: 'MSIX_PYTHON_TRIM_VIOLATION', message: /required path missing: python313\.dll/ },
+      { code: 'MSIX_PYTHON_TRIM_VIOLATION', message: /required path missing: python314\.dll/ },
     );
   } finally {
     fs.rmSync(rootDir, { recursive: true, force: true });
@@ -628,7 +628,7 @@ test('verifyMsixArchive enforces case-insensitive runtime matching, ggml-cuda.dl
     // 3. Non-AMD64 .pyd or empty .dll in parakeet fails closed
     const badParakeetPydEntries = new Map(cleanEntries);
     badParakeetPydEntries.set(
-      'app/resources/runtimes/parakeet/onnxruntime/capi/onnxruntime_pybind11_state.cp313-win_amd64.pyd',
+      'app/resources/runtimes/parakeet/onnxruntime/capi/onnxruntime_pybind11_state.cp314-win_amd64.pyd',
       writeMinimalPeExecutable(null, Buffer.from('arm64-pyd'), 0xaa64),
     );
     const badParakeetPydMsix = path.join(rootDir, 'bad-parakeet-pyd.msix');

@@ -104,7 +104,7 @@ test('afterPack rejects an archive with Whisper first-time setup on every platfo
 
   // Retired Whisper site-packages and backend files fail closed across platforms.
   await packRenderer(tempDir, currentResources, renderer);
-  const retiredPkg = path.join(currentResources, 'python', 'lib', 'python3.13', 'site-packages', 'faster_whisper');
+  const retiredPkg = path.join(currentResources, 'python', 'lib', 'python3.14', 'site-packages', 'faster_whisper');
   fs.mkdirSync(retiredPkg, { recursive: true });
   await assert.rejects(
     () => afterPack(packContext('linux', tempDir, currentResources)),
@@ -164,10 +164,10 @@ test('afterPack refreshes win32 Speakrs integrity after Authenticode changes bin
       /build-time trims \(1\): PDB debug symbols \(\*\.pdb\) still present: DLLs\/_SSL\.PDB/,
     );
     fs.rmSync(path.join(pythonDir, 'DLLs', '_SSL.PDB'));
-    fs.rmSync(path.join(pythonDir, 'python313.dll'));
+    fs.rmSync(path.join(pythonDir, 'python314.dll'));
     await assert.rejects(
       () => afterPack(context),
-      /required path missing: python313\.dll/,
+      /required path missing: python314\.dll/,
     );
     fs.rmSync(pythonDir, { recursive: true, force: true });
     await assert.rejects(

@@ -3,8 +3,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const SUPPORTED_PYTHON_VERSION = '3.13';
-const SUPPORTED_PYTHON_ABI_TAG = 'cp313';
+const SUPPORTED_PYTHON_VERSION = '3.14';
+const SUPPORTED_PYTHON_ABI_TAG = 'cp314';
 
 function pythonVersionToAbiTag(version) {
   const match = /^(\d+)\.(\d+)/.exec(String(version || '').trim());
@@ -23,7 +23,7 @@ function abiTagToPythonVersion(abiTag) {
 }
 
 /**
- * Extract a CPython version-specific ABI tag (e.g. `cp311`, `cp313`) from a
+ * Extract a CPython version-specific ABI tag (e.g. `cp311`, `cp314`) from a
  * compiled extension filename. Returns `null` for `abi3` wheels and plain C
  * shared libraries such as `libcublas.so.12` or `cudnn64_9.dll`.
  */

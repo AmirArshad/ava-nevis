@@ -203,7 +203,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 - **Type:** Flatpak packaging implementation (`packaging/flathub/`)
 - **Research / Pre-flight:**
   1. Select current supported Freedesktop SDK + `org.electronjs.Electron2.BaseApp` runtime.
-  2. Audit complete runtime dependency inventory (Node/Electron, Python 3.13 + wheels, Rust `speakrs-cli`, trimmed `llama.cpp` / Parakeet runtimes, FFmpeg via `org.freedesktop.Platform.ffmpeg-full`). Use the Speakrs model-pack attribution and current runtime inventory.
+  2. Audit complete runtime dependency inventory (Node/Electron, Python 3.14 + wheels, Rust `speakrs-cli`, trimmed `llama.cpp` / Parakeet runtimes, FFmpeg via `org.freedesktop.Platform.ffmpeg-full`). Use the Speakrs model-pack attribution and current runtime inventory.
 - **Implementation:**
   1. Generate pinned offline build sources (`flatpak-node-generator`, `flatpak-pip-generator`, `flatpak-cargo-generator`) with SHA-256 hashes for every source.
   2. Author `com.avanevis.AvaNevis.yml` with minimal, commented `finish-args` (Wayland/X11/IPC, PulseAudio/PipeWire capture, `org.freedesktop.secrets`, XDG portals for recordings instead of broad `--filesystem=home`, `--share=network` for explicit model-weight downloads only, `--device=dri` + NVIDIA GL/CUDA testing).

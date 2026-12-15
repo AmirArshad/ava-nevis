@@ -16,7 +16,7 @@
  * .pyc files and owns the shipped-bytecode verification (L-2b).
  *
  * Kept deliberately (not provably dead, or gated by Decision E1): numpy/testing,
- * unittest, pydoc.py, curses, lib/python3.13/config-*, onnxruntime
+ * unittest, pydoc.py, curses, lib/python3.14/config-*, onnxruntime
  * transformers/quantization/tools, and every console-script entry point.
  */
 
@@ -24,14 +24,14 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const LINUX_PYTHON_STDLIB_DIR = 'lib/python3.13';
-const LINUX_PYTHON_SITE_PACKAGES_DIR = 'lib/python3.13/site-packages';
+const LINUX_PYTHON_STDLIB_DIR = 'lib/python3.14';
+const LINUX_PYTHON_SITE_PACKAGES_DIR = 'lib/python3.14/site-packages';
 
 // `strip --strip-debug` only: .symtab and .dynsym must survive so extension
 // modules still resolve Py* symbols and native backtraces keep function names.
 const LINUX_PYTHON_STRIP_DEBUG_TARGETS = Object.freeze([
-  'lib/libpython3.13.so.1.0',
-  'bin/python3.13',
+  'lib/libpython3.14.so.1.0',
+  'bin/python3.14',
 ]);
 
 const LINUX_PYTHON_REQUIRED_ELF_SECTIONS = Object.freeze(['.dynsym', '.symtab']);

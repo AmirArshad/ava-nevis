@@ -136,10 +136,10 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-    - name: Set up Python 3.13
+    - name: Set up Python 3.14
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        python-version: '3.13'
+        python-version: '3.14'
         cache: 'pip'
         cache-dependency-path: |
           requirements-windows.txt
@@ -191,10 +191,10 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-    - name: Set up Python 3.13
+    - name: Set up Python 3.14
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        python-version: '3.13'
+        python-version: '3.14'
         cache: 'pip'
         cache-dependency-path: |
           requirements-macos.txt
@@ -285,10 +285,10 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-    - name: Set up Python 3.13
+    - name: Set up Python 3.14
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        python-version: '3.13'
+        python-version: '3.14'
         cache: 'pip'
         cache-dependency-path: requirements-macos-build.txt
 
@@ -617,10 +617,10 @@ jobs:
         node-version: '24'
         cache: 'npm'
 
-    - name: Set up Python 3.13
+    - name: Set up Python 3.14
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        python-version: '3.13'
+        python-version: '3.14'
         cache: 'pip'
         cache-dependency-path: |
           requirements-linux.txt
@@ -779,12 +779,12 @@ jobs:
       if: matrix.kind == 'npm'
       run: npm audit --audit-level=high
 
-    - name: Set up Python 3.13
+    - name: Set up Python 3.14
       if: matrix.kind == 'pip'
       id: audit-python
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        python-version: '3.13'
+        python-version: '3.14'
 
     - name: Find pip cache directory
       if: matrix.kind == 'pip'
@@ -835,11 +835,11 @@ jobs:
       with:
         node-version: '24'
 
-    - name: Set up Python 3.13
+    - name: Set up Python 3.14
       id: audit-python
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        python-version: '3.13'
+        python-version: '3.14'
 
     - name: Find pip cache directory
       id: pip-cache-dir

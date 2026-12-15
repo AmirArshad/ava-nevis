@@ -1,6 +1,6 @@
 # Backend Development Notes
 
-The backend is a set of Python 3.13 modules spawned by the Electron main process. It records audio, enumerates devices, manages recording metadata (retaining legacy `meeting` module/file/schema names until a dedicated refactor), runs transcription, and executes optional local AI add-ons.
+The backend is a set of Python 3.14 modules spawned by the Electron main process. It records audio, enumerates devices, manages recording metadata (retaining legacy `meeting` module/file/schema names until a dedicated refactor), runs transcription, and executes optional local AI add-ons.
 
 For cross-process invariants (recorder stdout JSON, compute queue, AI add-ons, packaging), use root `AGENTS.md`. Electron spawns these modules from Pattern C services under `src/main/` (wired by `src/main.js`).
 
@@ -47,19 +47,19 @@ Use the repo-root setup instructions in [CONTRIBUTING.md](../../CONTRIBUTING.md)
 Windows:
 
 ```bash
-py -3.13 -m pip install -r requirements-windows.txt -r requirements-dev.txt
+py -3.14 -m pip install -r requirements-windows.txt -r requirements-dev.txt
 ```
 
 macOS:
 
 ```bash
-python3.13 -m pip install -r requirements-macos.txt -r requirements-dev.txt
+python3.14 -m pip install -r requirements-macos.txt -r requirements-dev.txt
 ```
 
 Linux:
 
 ```bash
-python3.13 -m pip install -r requirements-linux.txt -r requirements-dev.txt
+python3.14 -m pip install -r requirements-linux.txt -r requirements-dev.txt
 ```
 
 ## Useful Commands

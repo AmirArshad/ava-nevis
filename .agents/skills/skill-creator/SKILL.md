@@ -359,7 +359,7 @@ the existing npm-installed YAML parser:
 python3 scripts/agents/validate_setup.py
 ```
 
-Use `py -3.13` on Windows. The bundled `scripts/quick_validate.py` is a generic
+Use `py -3.14` on Windows. The bundled `scripts/quick_validate.py` is a generic
 upstream helper for standalone skills; it does not support this repo's manual
 invocation metadata. Do not install extra parsers or remove supported fields to
 satisfy that helper. Fix reported repository validation issues and rerun the

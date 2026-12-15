@@ -79,7 +79,7 @@ try {
         Assert-AuthenticodeSigned -FilePath $exe
         Assert-AuthenticodeSigned -FilePath (Join-Path $installDir 'resources/bin/speakrs-cli.exe')
     }
-    foreach ($relative in @('resources/app.asar', 'resources/python/python.exe', 'resources/python/python313._pth',
+    foreach ($relative in @('resources/app.asar', 'resources/python/python.exe', 'resources/python/python314._pth',
                            'resources/python/DLLs/_ctypes.pyd', 'resources/ffmpeg/ffmpeg.exe',
                            'resources/bin/speakrs-cli.exe', 'resources/bin/speakrs-two-speaker-16k.wav')) {
         $file = Get-Item (Join-Path $installDir $relative)
@@ -91,7 +91,7 @@ try {
     }
     # Windows build-time trims (build/windows-python-trim.js) and H-3 retired
     # Whisper packages; Test-Path ignores case.
-    foreach ($relative in @('resources/python/python313.pdb', 'resources/python/DLLs/_ctypes.pdb',
+    foreach ($relative in @('resources/python/python314.pdb', 'resources/python/DLLs/_ctypes.pdb',
                            'resources/python/tcl', 'resources/python/include', 'resources/python/libs',
                            'resources/python/DLLs/_tkinter.pyd', 'resources/python/Lib/tkinter',
                            'resources/python/Lib/venv', 'resources/python/Lib/site-packages/setuptools',
@@ -112,7 +112,7 @@ try {
     $env:PYTHONNOUSERSITE = '1'
     $env:PYTHONDONTWRITEBYTECODE = '1'
     $env:ORT_DISABLE_TELEMETRY = '1'
-    & (Join-Path $installDir 'resources/python/python.exe') -c "import os, sys; assert sys.version_info[:3] >= (3, 13, 18), sys.version; os.environ['ORT_RUNNING_UNIT_TESTS']='0'; import transcription; assert os.environ['ORT_RUNNING_UNIT_TESTS']=='1'; import onnxruntime, importlib.util as u; assert onnxruntime.__version__=='1.32.0'; assert all(u.find_spec(n) is None for n in ('faster_whisper', 'ctranslate2', 'mlx_whisper', 'torch')), 'retired Whisper/torch package bundled'; print(sys.version.split()[0], onnxruntime.__version__)"
+    & (Join-Path $installDir 'resources/python/python.exe') -c "import os, sys; assert sys.version_info[:3] >= (3, 14, 11), sys.version; os.environ['ORT_RUNNING_UNIT_TESTS']='0'; import transcription; assert os.environ['ORT_RUNNING_UNIT_TESTS']=='1'; import onnxruntime, importlib.util as u; assert onnxruntime.__version__=='1.32.0'; assert all(u.find_spec(n) is None for n in ('faster_whisper', 'ctranslate2', 'mlx_whisper', 'torch')), 'retired Whisper/torch package bundled'; print(sys.version.split()[0], onnxruntime.__version__)"
     if ($LASTEXITCODE -ne 0) { throw 'Installed Python runtime imports failed' }
     & (Join-Path $installDir 'resources/ffmpeg/ffmpeg.exe') -version
     if ($LASTEXITCODE -ne 0) { throw 'Installed FFmpeg failed' }

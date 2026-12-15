@@ -111,7 +111,7 @@ test('verify-parakeet-base-runtime validates macOS base runtime with codesigned 
   const runtimeDir = writeTree(root, 'parakeet-mlx-metal-v1', FAKE_DIGEST, files);
 
   assert.equal(isMachOExemptPath('mlx/lib/libmlx.dylib'), true);
-  assert.equal(isMachOExemptPath('mlx/core.cpython-313-darwin.so'), true);
+  assert.equal(isMachOExemptPath('mlx/core.cpython-314-darwin.so'), true);
   assert.equal(isMachOExemptPath('parakeet_mlx/__init__.py'), false);
   assert.equal(isMachOExemptPath('mlx/lib/mlx.metallib'), false);
   assert.equal(isMachOFile(path.join(runtimeDir, 'mlx', 'lib', 'libmlx.dylib')), true);

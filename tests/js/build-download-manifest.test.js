@@ -15,14 +15,14 @@ const {
 test('BUILD_DOWNLOADS uses pinned direct download URLs', () => {
   assert.equal(
     BUILD_DOWNLOADS.pythonWin.url,
-    'https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18+20261208-x86_64-pc-windows-msvc-install_only.tar.gz',
+    'https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.14.11+20261211-x86_64-pc-windows-msvc-install_only.tar.gz',
   );
-  assert.equal(BUILD_DOWNLOADS.pythonWin.sha256, '89d16cf58d195a2f50b50843467c2682952f1e532a6d3ce3bba41c121a59f97d');
+  assert.equal(BUILD_DOWNLOADS.pythonWin.sha256, '521fdd74ef79bf764ac0c58ab1873bfb1953b9605e6c4f6f4253122970876dfa');
   assert.equal(
     BUILD_DOWNLOADS.pythonMac.url,
-    'https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18+20261208-aarch64-apple-darwin-install_only.tar.gz',
+    'https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.14.11+20261211-aarch64-apple-darwin-install_only.tar.gz',
   );
-  assert.equal(BUILD_DOWNLOADS.pythonMac.sha256, 'fedfd1f2c307105634469cb1985812d54a23341b9a12d363f8877174b0e8cd92');
+  assert.equal(BUILD_DOWNLOADS.pythonMac.sha256, 'a1dc7f402ad6c4939b080bf2d63ba9cd2b1a47d33d21402cec1f97c58a5d89f6');
   assert.equal(BUILD_DOWNLOADS.ffmpegWin.url, 'https://github.com/GyanD/codexffmpeg/releases/download/8.1.2/ffmpeg-8.1.2-essentials_build.zip');
   assert.equal(BUILD_DOWNLOADS.ffmpegWin.sha256, 'db580001caa24ac104c8cb856cd113a87b0a443f7bdf47d8c12b1d740584a2ec');
   assert.equal(
@@ -33,9 +33,9 @@ test('BUILD_DOWNLOADS uses pinned direct download URLs', () => {
   assert.equal(BUILD_DOWNLOADS.ffmpegMac.sha256, 'bae78d9849a6e99eadcc83872f4de68adbd149d0847290bbada612d25c12f15e');
   assert.equal(
     BUILD_DOWNLOADS.pythonLinux.url,
-    'https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.13.18+20261208-x86_64-unknown-linux-gnu-install_only.tar.gz',
+    'https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.14.11+20261211-x86_64-unknown-linux-gnu-install_only.tar.gz',
   );
-  assert.equal(BUILD_DOWNLOADS.pythonLinux.sha256, '6e24eee2abe08fd5947b9ca12511eafdfc4bf26a78567e085c2e08cfd039d685');
+  assert.equal(BUILD_DOWNLOADS.pythonLinux.sha256, 'f6950575f0de7fd0ef59a93842fbaa104d1261b72c5264e03ca36bd5ffb08b09');
   assert.equal(
     BUILD_DOWNLOADS.ffmpegLinux.url,
     'https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-2/ffmpeg-linux-x64',
@@ -61,9 +61,9 @@ test('BUILD_DOWNLOADS does not pin speakrs or ort compile-time downloads', () =>
 
 
 test('getBuildDownload returns manifest entries and rejects unknown keys', () => {
-  assert.equal(getBuildDownload('pythonWin').label, 'Windows standalone Python 3.13.18+20261208');
-  assert.equal(getBuildDownload('pythonMac').label, 'macOS standalone Python 3.13.18+20261208');
-  assert.equal(getBuildDownload('pythonLinux').label, 'Linux standalone Python 3.13.18+20261208');
+  assert.equal(getBuildDownload('pythonWin').label, 'Windows standalone Python 3.14.11+20261211');
+  assert.equal(getBuildDownload('pythonMac').label, 'macOS standalone Python 3.14.11+20261211');
+  assert.equal(getBuildDownload('pythonLinux').label, 'Linux standalone Python 3.14.11+20261211');
   assert.throws(() => getBuildDownload('missing'), /Unknown build download/);
 });
 

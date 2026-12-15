@@ -42,7 +42,7 @@ function parsePythonVersion(output) {
 }
 
 function isSupportedCudaInstallPythonVersion(versionInfo) {
-  return Boolean(versionInfo && versionInfo.major === 3 && versionInfo.minor === 13);
+  return Boolean(versionInfo && versionInfo.major === 3 && versionInfo.minor === 14);
 }
 
 function getUnsupportedPlatformCudaProbeError(platform = process.platform) {

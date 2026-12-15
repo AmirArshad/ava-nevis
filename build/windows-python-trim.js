@@ -37,7 +37,9 @@ const WINDOWS_PYTHON_STDLIB_DIR = 'Lib';
 const WINDOWS_PYTHON_SITE_PACKAGES_DIR = 'Lib/site-packages';
 
 // Tcl/Tk 8.6 (`tcl86t.dll`, `tk86t.dll`) and Tcl 9 (`tcl90.dll`, `tcl9tk90.dll`) names.
-const TK_EXTENSION_AND_DLL_PATTERN = /^(?:_tkinter(?:\.[\w-]+)?\.pyd|(?:tcl|tk)\d+t?\.dll|tcl\d+tk\d+t?\.dll)$/i;
+// Tcl 9 builds (python-build-standalone 3.14) also ship libtommath.dll. zlib1.dll is Tcl's
+// too: no other binary in the tree imports either.
+const TK_EXTENSION_AND_DLL_PATTERN = /^(?:_tkinter(?:\.[\w-]+)?\.pyd|(?:tcl|tk)\d+t?\.dll|tcl\d+tk\d+t?\.dll|libtommath\.dll|zlib1\.dll)$/i;
 
 /**
  * Ordered prune rules, relative to the packaged Python root. A path nested in an
@@ -111,8 +113,8 @@ const WINDOWS_PYTHON_REQUIRED_PATHS = Object.freeze([
   'msvcp140.dll',
   'msvcp140_1.dll',
   'python.exe',
-  'python313.dll',
-  'python313._pth',
+  'python314.dll',
+  'python314._pth',
   'Lib/encodings/__init__.py',
   'Lib/pydoc.py',
   'Lib/unittest/__init__.py',

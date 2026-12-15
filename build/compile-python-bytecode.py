@@ -5,7 +5,7 @@ Run by build/linux-python-bytecode.js with the bundled interpreter:
     python3 -s -B -P -X pycache_prefix=<empty temp dir> compile-python-bytecode.py <python_root>
 
 with PYTHONHASHSEED=0 and no other PYTHON* variables. For every .py under
-<python_root>/lib/python3.13 it compiles the source at optimization level 0 and
+<python_root>/lib/python3.14 it compiles the source at optimization level 0 and
 writes __pycache__/<stem>.<cache_tag>.pyc as an unchecked-hash pyc (flags 0b01,
 source hash from importlib.util.source_hash). Existing files are compared byte
 for byte and only rewritten when they differ, so a re-run leaves the tree
@@ -28,7 +28,7 @@ import marshal
 import os
 import sys
 
-STDLIB_REL = os.path.join("lib", "python3.13")
+STDLIB_REL = os.path.join("lib", "python3.14")
 UNCHECKED_HASH_FLAGS = (0b01).to_bytes(4, "little")
 
 

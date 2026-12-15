@@ -1,4 +1,4 @@
-"""Tests for Speakrs qualification fixture generator on Python 3.13+."""
+"""Tests for Speakrs qualification fixture generator on Python 3.14+."""
 
 import importlib.util
 import struct

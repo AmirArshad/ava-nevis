@@ -104,7 +104,7 @@ test('trimWindowsPackagedPython removes PDBs, Tcl/Tk, GUI/dev stdlib, headers, s
       'Lib/site-packages/somepkg/native.pdb',
       'python.pdb',
       'python3.pdb',
-      'python313.pdb',
+      'python314.pdb',
       'pythonw.pdb',
     ]));
     assert.deepEqual(sorted(byLabel['Tk extension module and Tcl/Tk DLLs (DLLs/)'].removed), [
@@ -147,13 +147,13 @@ test('Windows trims match names case-insensitively on directories and files, and
     const pythonDir = path.join(dir, 'python');
     writeWindowsPythonTree(pythonDir);
     const shouted = [
-      'PYTHON313.PDB',
+      'PYTHON314.PDB',
       'DLLs/_CTYPES.Pdb',
       'DLLs/_TKINTER.PYD',
       'DLLs/TCL86T.DLL',
       'TCL/tcl8.6/init.tcl',
       'Include/Python.h',
-      'LIBS/python313.lib',
+      'LIBS/python314.lib',
       'Lib/TkInter/__init__.py',
       'Lib/Turtle.py',
       'Lib/site-packages/SetupTools/__init__.py',
@@ -174,20 +174,22 @@ test('Windows trims match names case-insensitively on directories and files, and
 
   // Archive/verifier view: any case, either separator.
   for (const [rel, expected] of [
-    ['python313.pdb', true],
-    ['PYTHON313.PDB', true],
+    ['python314.pdb', true],
+    ['PYTHON314.PDB', true],
     ['DLLs\\libssl-3-x64.PDB', true],
     ['dlls/_tkinter.pyd', true],
-    ['DLLs/_tkinter.cp313-win_amd64.pyd', true],
+    ['DLLs/_tkinter.cp314-win_amd64.pyd', true],
     ['tcl90.dll', true],
     ['DLLs/tcl9tk90.dll', true],
+    ['DLLs/libtommath.dll', true],
+    ['DLLs/zlib1.dll', true],
     ['LIB\\TKINTER\\__init__.py', true],
     ['lib/site-packages/numpy/_core/TESTS/test_api.py', true],
     ['Lib\\site-packages\\setuptools-84.2.1.dist-info\\RECORD', true],
     ['include/Python.h', true],
     ['libs/python3.lib', true],
     ['tcl/tk8.6/tk.tcl', true],
-    ['python313.dll', false],
+    ['python314.dll', false],
     ['DLLs/_ctypes.pyd', false],
     ['DLLs/libcrypto-3-x64.dll', false],
     ['Lib/pydoc.py', false],
@@ -198,7 +200,7 @@ test('Windows trims match names case-insensitively on directories and files, and
     ['Lib/site-packages/tests_helper/__init__.py', false],
     ['Lib/site-packages/numpy/pdb_notes.txt', false],
     ['Lib/tests/not_site_packages.py', false],
-    ['Lib/__pycache__/os.cpython-313.pyc', false],
+    ['Lib/__pycache__/os.cpython-314.pyc', false],
     ['Scripts/tqdm.exe', false],
   ]) {
     assert.equal(Boolean(matchWindowsPythonPrunablePath(rel)), expected, rel);
@@ -221,10 +223,10 @@ test('findWindowsPythonTrimViolations reports missing required runtime paths and
   withTempDir('avanevis-win-trim-required-', (dir) => {
     const pythonDir = writeWindowsPythonTree(path.join(dir, 'python'));
     assert.deepEqual(findWindowsPythonTrimViolations(pythonDir), []);
-    fs.rmSync(path.join(pythonDir, 'python313.dll'));
+    fs.rmSync(path.join(pythonDir, 'python314.dll'));
     fs.rmSync(path.join(pythonDir, 'Lib', 'site-packages', 'huggingface_hub'), { recursive: true });
     assert.deepEqual(findWindowsPythonTrimViolations(pythonDir), [
-      'required path missing: python313.dll',
+      'required path missing: python314.dll',
       'required path missing: Lib/site-packages/huggingface_hub/__init__.py',
     ]);
     assert.deepEqual(findWindowsPythonTrimViolations(pythonDir, { requiredPaths: [] }), []);
@@ -244,7 +246,7 @@ test('verify-windows-python-trim CLI passes a trimmed unpacked tree and fails an
     const pythonDir = writeWindowsPythonTree(path.join(unpacked, 'resources', 'python'), { withPrunable: true });
     const failed = spawnSync(process.execPath, [VERIFY_SCRIPT, '--unpacked', unpacked], { encoding: 'utf8' });
     assert.equal(failed.status, 1);
-    assert.match(failed.stderr, /PDB debug symbols \(\*\.pdb\) still present: python313\.pdb/);
+    assert.match(failed.stderr, /PDB debug symbols \(\*\.pdb\) still present: python314\.pdb/);
 
     trimWindowsPackagedPython(pythonDir);
     const ok = spawnSync(process.execPath, [VERIFY_SCRIPT, '--unpacked', unpacked], { encoding: 'utf8' });
@@ -317,7 +319,7 @@ const PARAKEET_KEPT_FILES = Object.freeze([
   'onnxruntime/capi/onnxruntime.dll',
   'onnxruntime/capi/onnxruntime_providers_cuda.dll',
   'onnxruntime/capi/onnxruntime_providers_shared.dll',
-  'onnxruntime/capi/onnxruntime_pybind11_state.cp313-win_amd64.pyd',
+  'onnxruntime/capi/onnxruntime_pybind11_state.cp314-win_amd64.pyd',
   'onnxruntime/capi/onnxruntime_inference_collection.py',
   'onnxruntime/transformers/__init__.py',
   'onnxruntime/quantization/__init__.py',
@@ -325,7 +327,7 @@ const PARAKEET_KEPT_FILES = Object.freeze([
   'onnxruntime_gpu-1.23.2.dist-info/RECORD',
   'numpy/__init__.py',
   'numpy/__config__.py',
-  'numpy/_core/_multiarray_umath.cp313-win_amd64.pyd',
+  'numpy/_core/_multiarray_umath.cp314-win_amd64.pyd',
   'numpy/testing/__init__.py',
   'numpy/typing/__init__.py',
   'numpy/_core/include/numpy/README.md',

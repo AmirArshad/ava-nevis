@@ -15,6 +15,7 @@ const {
   parseWheelFileName,
   rebuildLockClosure,
   replaceWheel,
+  retargetLockPython,
   selectReleaseFile,
   selectTargetReleaseFile,
   updateLockWheel,
@@ -241,7 +242,7 @@ test('pin lists keep extras and reject malformed pins', () => {
 });
 
 test('closure honours the requested extras of a pinned package', () => {
-  const environment = environmentForLock({ python: '3.13', platform: 'linux', arch: 'x64' });
+  const environment = environmentForLock({ python: '3.14', platform: 'linux', arch: 'x64' });
   const ort = { name: 'onnxruntime-gpu', version: '1.32.0', requiresDist: ['nvidia-cuda-runtime~=13.0; extra == "cuda"'] };
   assert.doesNotThrow(() => assertDependencyClosure({ packages: [ort], environment }));
   assert.throws(() => assertDependencyClosure({ packages: [{ ...ort, extras: ['cuda'] }], environment }), /nvidia-cuda-runtime/);
@@ -252,9 +253,9 @@ test('closure honours the requested extras of a pinned package', () => {
 });
 
 test('closure rebuild swaps a CUDA generation, recomputes the digest and fails on a missing requirement', async () => {
-  const target = { python: '3.13', platform: 'linux', arch: 'x64' };
+  const target = { python: '3.14', platform: 'linux', arch: 'x64' };
   const keep = {
-    packageName: 'numpy', version: '2.0.0', fileName: 'numpy-2.0.0-cp313-cp313-manylinux_2_28_x86_64.whl',
+    packageName: 'numpy', version: '2.0.0', fileName: 'numpy-2.0.0-cp314-cp314-manylinux_2_28_x86_64.whl',
     sha256: 'a'.repeat(64), sizeBytes: 1, url: 'https://files.pythonhosted.org/packages/aa/numpy.whl', license: 'BSD',
     extractedFiles: [{ path: 'numpy/x', sizeBytes: 1, sha256: 'b'.repeat(64) }],
   };
@@ -324,4 +325,84 @@ test('closure rebuild swaps a CUDA generation, recomputes the digest and fails o
     fetchBuffer: async () => { fetchedUntrusted = true; return runtime; },
   }), /Unexpected wheel URL host/);
   assert.equal(fetchedUntrusted, false);
+});
+
+function pypiStub(releases) {
+  const buffers = new Map();
+  return {
+    fetchJson: async (url) => {
+      const [, name, version] = /pypi\/([^/]+)\/([^/]+)\/json$/.exec(url);
+      const release = releases[name];
+      assert.equal(release.version, version);
+      return {
+        info: { requires_dist: release.requires || [] },
+        vulnerabilities: release.vulnerabilities || [],
+        urls: release.files.map((filename) => {
+          const buffer = wheelBuffer({
+            [`${name}-${version}.dist-info/METADATA`]: [
+              'Metadata-Version: 2.4', `Name: ${name}`, `Version: ${version}`, 'License-Expression: MIT',
+              ...(release.requires || []).map((item) => `Requires-Dist: ${item}`), '', '',
+            ].join('\n'),
+            [`${name}/${filename}.txt`]: filename,
+          });
+          const fileUrl = `https://files.pythonhosted.org/packages/${filename}`;
+          buffers.set(fileUrl, buffer);
+          return { packagetype: 'bdist_wheel', filename, url: fileUrl, size: buffer.length, digests: { sha256: sha256(buffer) } };
+        }),
+      };
+    },
+    fetchBuffer: async (url) => buffers.get(url),
+  };
+}
+
+function smallLock(overrides = {}) {
+  const wheel = (packageName, version, fileName) => ({
+    packageName, version, fileName, url: `https://files.pythonhosted.org/packages/${fileName}`, sha256: 'a'.repeat(64), sizeBytes: 1, license: 'MIT', extractedFiles: [],
+  });
+  return {
+    adapterId: 'test', platform: 'darwin', arch: 'arm64', python: '3.13', executionPrecision: 'fp32', lockDigest: '0'.repeat(64),
+    model: { revision: 'r' },
+    wheels: [
+      wheel('native', '1.0.0', 'native-1.0.0-cp313-cp313-macosx_10_13_universal2.whl'),
+      wheel('pure', '1.0.0', 'pure-1.0.0-py3-none-any.whl'),
+    ],
+    ...overrides,
+  };
+}
+
+test('interpreter mode moves only version-specific wheels and proves the closure', async () => {
+  const stub = pypiStub({
+    native: { version: '1.0.0', requires: ['pure>=1'], files: [
+      'native-1.0.0-cp313-cp313-macosx_10_13_universal2.whl',
+      'native-1.0.0-cp314-cp314-macosx_10_15_universal2.whl',
+      'native-1.0.0-cp314-cp314t-macosx_10_15_universal2.whl',
+      'native-1.0.0-cp314-cp314-win_amd64.whl',
+    ] },
+    pure: { version: '1.0.0', files: ['pure-1.0.0-py3-none-any.whl'] },
+  });
+  const lock = smallLock();
+  const { lock: next, summary } = await retargetLockPython(lock, { python: '3.14', ...stub });
+  assert.equal(next.python, '3.14');
+  assert.deepEqual(next.wheels.map((item) => item.fileName), [
+    'native-1.0.0-cp314-cp314-macosx_10_15_universal2.whl', 'pure-1.0.0-py3-none-any.whl',
+  ]);
+  assert.deepEqual(next.wheels[1], lock.wheels[1]);
+  assert.equal(Object.hasOwn(next.wheels[0], 'requiresDist'), false);
+  assert.equal(next.lockDigest, catalog.canonicalLockDigest(next));
+  assert.deepEqual(summary.changes.map((item) => item.packageName), ['native']);
+});
+
+test('interpreter mode refuses a missing wheel, an open requirement, an advisory and a bad version', async () => {
+  const pure = { version: '1.0.0', files: ['pure-1.0.0-py3-none-any.whl'] };
+  const cp314 = ['native-1.0.0-cp314-cp314-macosx_10_13_universal2.whl'];
+  await assert.rejects(retargetLockPython(smallLock(), { python: '3.14', ...pypiStub({
+    native: { version: '1.0.0', files: ['native-1.0.0-cp313-cp313-macosx_10_13_universal2.whl'] }, pure,
+  }) }), /exactly one cp314 wheel/);
+  await assert.rejects(retargetLockPython(smallLock(), { python: '3.14', ...pypiStub({
+    native: { version: '1.0.0', requires: ['absent>=1'], files: cp314 }, pure,
+  }) }), /absent/);
+  await assert.rejects(retargetLockPython(smallLock(), { python: '3.14', ...pypiStub({
+    native: { version: '1.0.0', files: cp314, vulnerabilities: [{ id: 'PYSEC-1' }] }, pure,
+  }) }), /PYSEC-1/);
+  await assert.rejects(retargetLockPython(smallLock(), { python: '3' }), /major\.minor/);
 });

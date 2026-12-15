@@ -27,21 +27,33 @@ function makeTempDir(prefix) {
 }
 
 test('extractPythonExtensionAbiTag detects cp3xx extensions and ignores abi3 or plain C shared libraries', () => {
-  assert.equal(pythonVersionToAbiTag('3.13.18'), 'cp313');
+  assert.equal(pythonVersionToAbiTag('3.14.11'), 'cp314');
   assert.equal(pythonVersionToAbiTag('3.11'), 'cp311');
   assert.equal(extractPythonExtensionAbiTag('_C.cp311-win_amd64.pyd'), 'cp311');
   assert.equal(extractPythonExtensionAbiTag('onnxruntime_pybind11_state.cpython-311-x86_64-linux-gnu.so'), 'cp311');
-  assert.equal(extractPythonExtensionAbiTag('core.cpython-313-darwin.so'), 'cp313');
+  assert.equal(extractPythonExtensionAbiTag('core.cpython-314-darwin.so'), 'cp314');
   assert.equal(extractPythonExtensionAbiTag('av.abi3.so'), null);
   assert.equal(extractPythonExtensionAbiTag('libcublas.so.12'), null);
   assert.equal(extractPythonExtensionAbiTag('cudnn64_9.dll'), null);
 });
 
-test('findForeignPythonAbiExtensions flags cp311 extensions and ignores cp313, abi3, and symlinks', () => {
+test('cp313 extensions from an earlier release are foreign to the Python 3.14 runtime', () => {
+  const root = makeTempDir('avanevis-abi-scan-313-');
+  try {
+    fs.writeFileSync(path.join(root, 'a.cp313-win_amd64.pyd'), 'old');
+    fs.writeFileSync(path.join(root, 'b.cpython-313-darwin.so'), 'old');
+    assert.equal(SUPPORTED_PYTHON_ABI_TAG, 'cp314');
+    assert.deepEqual(findForeignPythonAbiExtensions(root, {}).foundAbis, ['cp313']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('findForeignPythonAbiExtensions flags cp311 extensions and ignores cp314, abi3, and symlinks', () => {
   const root = makeTempDir('avanevis-abi-scan-');
   try {
     fs.mkdirSync(path.join(root, 'pkg'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'pkg', 'ok.cpython-313-x86_64-linux-gnu.so'), 'ok');
+    fs.writeFileSync(path.join(root, 'pkg', 'ok.cpython-314-x86_64-linux-gnu.so'), 'ok');
     fs.writeFileSync(path.join(root, 'pkg', 'ok_abi3.abi3.so'), 'ok');
     fs.writeFileSync(path.join(root, 'pkg', 'legacy.cpython-311-x86_64-linux-gnu.so'), 'bad');
     fs.writeFileSync(path.join(root, 'pkg', 'win_legacy.cp311-win_amd64.pyd'), 'bad');
@@ -97,13 +109,13 @@ test('Parakeet setup reports repair-required with ABI guidance for legacy cp311 
       userDataDir,
       platform: 'linux',
       arch: 'x64',
-      expectedPythonVersion: '3.13',
+      expectedPythonVersion: '3.14',
     });
     assert.equal(status.status, 'repair-required');
     assert.equal(status.code, 'PARAKEET_ARTIFACT_INVALID');
     assert.equal(status.abiMismatch, true);
     assert.deepEqual(status.foundPythonAbis, ['cp311']);
-    assert.match(status.message, /Python 3\.11 \(cp311\)/);
+    assert.equal(status.runtimeOutdated, true);
     assert.match(status.message, /Repair/);
   } finally {
     fs.rmSync(userDataDir, { recursive: true, force: true });
@@ -114,11 +126,11 @@ test('buildPythonAbiMismatchMessage formats user-facing guidance', () => {
   const message = buildPythonAbiMismatchMessage({
     addonName: 'Parakeet transcription runtime',
     foundAbis: ['cp311'],
-    expectedAbiTag: 'cp313',
+    expectedAbiTag: 'cp314',
     repairGuidance: 'Use Repair in Settings.',
   });
   assert.equal(
     message,
-    'Parakeet transcription runtime was built for Python 3.11 (cp311) and is incompatible with Python 3.13 (cp313). Use Repair in Settings.',
+    'Parakeet transcription runtime was built for Python 3.11 (cp311) and is incompatible with Python 3.14 (cp314). Use Repair in Settings.',
   );
 });

@@ -9,7 +9,7 @@ const AdmZip = require('adm-zip');
 const { stageParakeetBaseRuntime } = require('./parakeet-base-runtime');
 const { BUILD_DOWNLOADS, getBuildDownload, hashString, verifyFileChecksum } = require('./download-manifest');
 
-const PYTHON_VERSION = '3.13.18';
+const PYTHON_VERSION = '3.14.11';
 
 const BUILD_DIR = path.join(__dirname, 'resources');
 const PYTHON_DIR = path.join(BUILD_DIR, 'python');
@@ -239,15 +239,15 @@ async function stageFfmpegSourceArchive(targetDir = LEGAL_DIR) {
   return destPath;
 }
 
-function ensureWindowsEmbeddedPythonPathConfig(pthFile = path.join(PYTHON_DIR, 'python313._pth')) {
+function ensureWindowsEmbeddedPythonPathConfig(pthFile = path.join(PYTHON_DIR, 'python314._pth')) {
   const dirPath = path.dirname(pthFile);
   fs.mkdirSync(dirPath, { recursive: true });
   const pthContent = fs.existsSync(pthFile) ? fs.readFileSync(pthFile, 'utf8') : '';
   const lines = pthContent.split(/\r?\n/);
   const cleanedLines = lines.filter((line) => line.trim() !== '');
-  const hasZipEntry = cleanedLines.some((line) => line.trim().toLowerCase() === 'python313.zip');
+  const hasZipEntry = cleanedLines.some((line) => line.trim().toLowerCase() === 'python314.zip');
   const isLegacyEmbed = hasZipEntry
-    || (!fs.existsSync(path.join(dirPath, 'Lib')) && fs.existsSync(path.join(dirPath, 'python313.zip')));
+    || (!fs.existsSync(path.join(dirPath, 'Lib')) && fs.existsSync(path.join(dirPath, 'python314.zip')));
 
   const normalizedLines = [];
   const seen = new Set();
@@ -258,7 +258,7 @@ function ensureWindowsEmbeddedPythonPathConfig(pthFile = path.join(PYTHON_DIR, '
     if (trimmed === '#import site' || trimmed === 'import site') {
       continue;
     }
-    if (!isLegacyEmbed && trimmed.toLowerCase() === 'python313.zip') {
+    if (!isLegacyEmbed && trimmed.toLowerCase() === 'python314.zip') {
       continue;
     }
 
@@ -543,8 +543,8 @@ function buildMacOSPythonWheelhouseCommands(requirementsPath, wheelhousePath, { 
       ...depFlags,
       '--platform', MACOS_PYTHON_WHEEL_PLATFORM,
       '--implementation', 'cp',
-      '--python-version', '3.13',
-      '--abi', 'cp313',
+      '--python-version', '3.14',
+      '--abi', 'cp314',
       '--dest', wheelhousePath,
       '-r', requirementsPath,
     ],
@@ -626,10 +626,10 @@ function prunePackagedPip(pythonDir = PYTHON_DIR, { platform = process.platform,
   const isWin = platform === 'win32';
   const sitePackagesDir = isWin
     ? path.join(pythonDir, 'Lib', 'site-packages')
-    : path.join(pythonDir, 'lib', 'python3.13', 'site-packages');
+    : path.join(pythonDir, 'lib', 'python3.14', 'site-packages');
   const ensurepipDir = isWin
     ? path.join(pythonDir, 'Lib', 'ensurepip')
-    : path.join(pythonDir, 'lib', 'python3.13', 'ensurepip');
+    : path.join(pythonDir, 'lib', 'python3.14', 'ensurepip');
   const scriptsDir = isWin
     ? path.join(pythonDir, 'Scripts')
     : path.join(pythonDir, 'bin');
@@ -1038,9 +1038,9 @@ function resolveArchiveExtractorPython({
     candidates.push([venvPython, []]);
   }
   if (isWin) {
-    candidates.push(['python', []], ['py', ['-3.13']], ['py', ['-3']]);
+    candidates.push(['python', []], ['py', ['-3.14']], ['py', ['-3']]);
   } else {
-    candidates.push(['python3.13', []], ['python3', []], ['python', []]);
+    candidates.push(['python3.14', []], ['python3', []], ['python', []]);
   }
 
   for (const [command, prefixArgs] of candidates) {
@@ -1647,7 +1647,7 @@ async function prepareResources() {
   if (existing.pythonExists) {
     console.log('✓ Python runtime already prepared');
     
-    // Always ensure python313._pth keeps isolated stdlib/site/backend paths current.
+    // Always ensure python314._pth keeps isolated stdlib/site/backend paths current.
     if (IS_WINDOWS) {
       ensureWindowsEmbeddedPythonPathConfig();
       console.log('');
@@ -1666,7 +1666,7 @@ async function prepareResources() {
       // Make python executable
       execSync(`chmod +x "${pythonExe}"`, { stdio: 'inherit' });
 
-      await ensurePipInstalled(pythonExe, path.join(PYTHON_DIR, 'lib', 'python3.13', 'site-packages'));
+      await ensurePipInstalled(pythonExe, path.join(PYTHON_DIR, 'lib', 'python3.14', 'site-packages'));
 
       console.log('[4/4] Installing Python dependencies...');
 
@@ -1699,7 +1699,7 @@ async function prepareResources() {
       console.log('[3/4] Setting up pip...');
       const pythonExe = path.join(PYTHON_DIR, 'bin', 'python3');
       execSync(`chmod +x "${pythonExe}"`, { stdio: 'inherit' });
-      await ensurePipInstalled(pythonExe, path.join(PYTHON_DIR, 'lib', 'python3.13', 'site-packages'));
+      await ensurePipInstalled(pythonExe, path.join(PYTHON_DIR, 'lib', 'python3.14', 'site-packages'));
 
       console.log('[4/4] Installing Python dependencies...');
       const requirementsPath = fs.existsSync(REQUIREMENTS_LINUX_BUILD)
@@ -1712,7 +1712,7 @@ async function prepareResources() {
       prunePackagedPip(PYTHON_DIR, { platform: 'linux' });
       console.log('✓ Python setup complete!\n');
     } else if (IS_WINDOWS) {
-      // Windows: Download Astral standalone Python 3.13.18+ (Lib/ + DLLs/ layout)
+      // Windows: Download Astral standalone Python 3.14.11+ (Lib/ + DLLs/ layout)
       console.log('[1/4] Downloading standalone Python for Windows (x64)...');
       await stageStandalonePythonArchive('pythonWin', 'python-windows.tar.gz');
 
@@ -1723,8 +1723,8 @@ async function prepareResources() {
         throw new Error('Prepared Windows standalone Python is missing python.exe, Lib/encodings, or DLLs/_ctypes.pyd');
       }
 
-      console.log('[3/4] Setting up isolated python313._pth and pip...');
-      // Write an explicit python313._pth beside python.exe so packaged runs ignore
+      console.log('[3/4] Setting up isolated python314._pth and pip...');
+      // Write an explicit python314._pth beside python.exe so packaged runs ignore
       // ambient PYTHONPATH/user-site and resolve Lib, DLLs, site-packages, and ../backend,
       // while allowing Parakeet's private launcher to omit "import site".
       ensureWindowsEmbeddedPythonPathConfig();

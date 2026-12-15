@@ -1100,7 +1100,7 @@ test('store mode Parakeet setup, compute admission, validation, and removal use 
   const resourcesRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-store-resources-'));
   const bundledDir = path.join(resourcesRoot, 'runtimes', 'parakeet');
   fs.mkdirSync(path.join(bundledDir, 'onnxruntime', 'capi'), { recursive: true });
-  const bundledFile = path.join(bundledDir, 'onnxruntime', 'capi', 'ort.cpython-313-x86_64-linux-gnu.so');
+  const bundledFile = path.join(bundledDir, 'onnxruntime', 'capi', 'ort.cpython-314-x86_64-linux-gnu.so');
   fs.writeFileSync(bundledFile, 'bundled-ort');
   const bundledRealDir = fs.realpathSync(bundledDir);
 
@@ -1497,6 +1497,7 @@ function seedCuda12Generation(root, adapterId, digest) {
   const generation = path.join(root, 'ai-addons', 'runtimes', 'parakeet', adapterId, digest);
   fs.mkdirSync(path.join(generation, 'nvidia', 'cublas', 'lib'), { recursive: true });
   fs.writeFileSync(path.join(generation, 'nvidia', 'cublas', 'lib', 'libcublas.so.12'), 'cuda12');
+  fs.mkdirSync(path.join(generation, 'nvidia_cublas_cu12-12.9.2.10.dist-info'));
   fs.writeFileSync(path.join(generation, 'install.json'), JSON.stringify({ schemaVersion: 1, files: [] }));
   fs.writeFileSync(path.join(generation, 'device.json'), JSON.stringify({ deviceAvailable: true, device: 'cuda' }));
   return generation;
@@ -1517,6 +1518,7 @@ test('H-5: committed CUDA locks have a new digest, so a seeded CUDA 12 generatio
   assert.equal(status.status, 'repair-required');
   assert.equal(status.installed, true);
   assert.equal(status.runtimeOutdated, true);
+  assert.equal(status.legacyCudaMajor, 12);
   assert.match(status.message, /Repair/);
   assert.notEqual(status.runtimeLockId, CUDA12_LINUX_LOCK_DIGEST);
 
@@ -1528,6 +1530,37 @@ test('H-5: committed CUDA locks have a new digest, so a seeded CUDA 12 generatio
   });
   assert.equal(defaultAdapter, getBaseAdapterId({ platform: 'linux', arch: 'x64' }));
   assert.notEqual(defaultAdapter, adapterId);
+});
+
+test('a v0.5.0 CUDA 13 generation built for Python 3.13 is outdated, but is not reported as CUDA 12', () => {
+  const V0_5_0_DIGESTS = {
+    'parakeet-onnx-linux-cuda-v1': '14752bae',
+    'parakeet-onnx-win-cuda-v1': 'df6b1976',
+  };
+  for (const [adapterId, digest] of Object.entries(V0_5_0_DIGESTS)) {
+    const windows = adapterId.includes('win');
+    const root = userData();
+    const generation = path.join(root, 'ai-addons', 'runtimes', 'parakeet', adapterId, digest.repeat(8));
+    fs.mkdirSync(path.join(generation, 'nvidia_cudnn_cu13-9.28.1.4.dist-info'), { recursive: true });
+    fs.mkdirSync(path.join(generation, 'numpy'));
+    fs.writeFileSync(path.join(generation, 'numpy', windows
+      ? '_multiarray_umath.cp313-win_amd64.pyd'
+      : '_multiarray_umath.cpython-313-x86_64-linux-gnu.so'), 'cp313');
+    const status = getStatus({
+      userDataDir: root,
+      platform: windows ? 'win32' : 'linux',
+      arch: 'x64',
+      osRelease: windows ? '10.0.22631' : '6.0.0',
+      adapterId,
+      includeStorage: false,
+    });
+    assert.equal(status.status, 'repair-required', adapterId);
+    assert.equal(status.installed, true, adapterId);
+    assert.equal(status.runtimeOutdated, true, adapterId);
+    assert.equal(status.legacyCudaMajor, undefined, adapterId);
+    assert.deepEqual(status.foundPythonAbis, ['cp313'], adapterId);
+    assert.match(status.message, /earlier Parakeet runtime is installed\. Use Repair/, adapterId);
+  }
 });
 
 test('H-5: Repair replaces a CUDA 12 generation with the CUDA 13 one and then removes the old generation', async () => {

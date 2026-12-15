@@ -20,18 +20,18 @@ const {
 
 const ROOT = path.join(__dirname, '..', '..');
 const PREPARE_RESOURCES_SOURCE = fs.readFileSync(path.join(ROOT, 'build', 'prepare-resources.js'), 'utf8');
-const STDLIB = 'lib/python3.13';
+const STDLIB = 'lib/python3.14';
 const SITE = `${STDLIB}/site-packages`;
 
-/** Absolute path of a CPython 3.13 interpreter (repo .venv first), or null. */
-function findPython313() {
+/** Absolute path of a CPython 3.14 interpreter (repo .venv first), or null. */
+function findPython314() {
   if (process.platform === 'win32') {
     return null;
   }
   const candidates = [
-    process.env.AVANEVIS_TEST_PYTHON313,
+    process.env.AVANEVIS_TEST_PYTHON314,
     path.join(ROOT, '.venv', 'bin', 'python'),
-    'python3.13',
+    'python3.14',
     'python3',
   ].filter(Boolean);
   for (const candidate of candidates) {
@@ -39,15 +39,15 @@ function findPython313() {
       encoding: 'utf8',
     });
     const lines = String(result.stdout || '').trim().split('\n');
-    if (result.status === 0 && lines[0] === 'cpython-313' && lines[1]) {
+    if (result.status === 0 && lines[0] === 'cpython-314' && lines[1]) {
       return path.isAbsolute(candidate) ? candidate : lines[1];
     }
   }
   return null;
 }
 
-const PYTHON313 = findPython313();
-const skipReason = PYTHON313 ? false : 'needs a CPython 3.13 interpreter (repo .venv or python3.13)';
+const PYTHON314 = findPython314();
+const skipReason = PYTHON314 ? false : 'needs a CPython 3.14 interpreter (repo .venv or python3.14)';
 
 function writeFile(filePath, contents = 'x') {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -71,10 +71,10 @@ const SOURCES = Object.freeze({
 });
 
 function pycPathFor(sourcePath) {
-  return path.join(path.dirname(sourcePath), '__pycache__', `${path.basename(sourcePath, '.py')}.cpython-313.pyc`);
+  return path.join(path.dirname(sourcePath), '__pycache__', `${path.basename(sourcePath, '.py')}.cpython-314.pyc`);
 }
 
-/** A fake Python root: lib/python3.13 sources plus the debris pip and older builds leave behind. */
+/** A fake Python root: lib/python3.14 sources plus the debris pip and older builds leave behind. */
 function makeSourceTree(pythonDir, { debris = true } = {}) {
   for (const [rel, contents] of Object.entries(SOURCES)) {
     writeFile(path.join(pythonDir, ...rel.split('/')), Buffer.from(contents, 'latin1'));
@@ -83,21 +83,21 @@ function makeSourceTree(pythonDir, { debris = true } = {}) {
     const stdlib = path.join(pythonDir, ...STDLIB.split('/'));
     // Timestamp-based pyc as pip writes it (flags 0), plus files the build must drop.
     writeFile(pycPathFor(path.join(stdlib, 'mod.py')), Buffer.concat([Buffer.from(LINUX_PYTHON_PYC_MAGIC_HEX, 'hex'), Buffer.alloc(12), Buffer.from('stale')]));
-    writeFile(path.join(stdlib, '__pycache__', 'gone.cpython-313.pyc'), 'orphan');
-    writeFile(path.join(stdlib, '__pycache__', 'mod.cpython-313.opt-1.pyc'), 'optimized');
+    writeFile(path.join(stdlib, '__pycache__', 'gone.cpython-314.pyc'), 'orphan');
+    writeFile(path.join(stdlib, '__pycache__', 'mod.cpython-314.opt-1.pyc'), 'optimized');
     writeFile(path.join(stdlib, '__pycache__', 'mod.cpython-312.pyc'), 'other tag');
-    writeFile(path.join(stdlib, 'removed_pkg', '__pycache__', 'x.cpython-313.pyc'), 'orphan dir');
+    writeFile(path.join(stdlib, 'removed_pkg', '__pycache__', 'x.cpython-314.pyc'), 'orphan dir');
   }
   return pythonDir;
 }
 
 function compile(pythonDir, options = {}) {
-  return compileLinuxPackagedPythonBytecode(pythonDir, { pythonExecutable: PYTHON313, ...options });
+  return compileLinuxPackagedPythonBytecode(pythonDir, { pythonExecutable: PYTHON314, ...options });
 }
 
 /** Hashes computed by the real interpreter, keyed like inspect entries. */
 function realSourceHashes(pythonDir, entries) {
-  const result = spawnSync(PYTHON313, ['-I', '-B', '-c', [
+  const result = spawnSync(PYTHON314, ['-I', '-B', '-c', [
     'import importlib.util, json, os, sys',
     'request = json.load(sys.stdin)',
     'print(json.dumps({rel: importlib.util.source_hash(open(os.path.join(request["root"], rel), "rb").read()).hex() for rel in request["sources"]}))',
@@ -160,7 +160,7 @@ test('compile reconciles a stale tree to unchecked-hash bytecode the real interp
       fs.utimesSync(path.join(pythonDir, ...rel.split('/')), future, future);
     }
     const before = snapshotTree(pythonDir);
-    const run = spawnSync(PYTHON313, ['-I', '-B', '-v', '-c', [
+    const run = spawnSync(PYTHON314, ['-I', '-B', '-v', '-c', [
       'import sys',
       `sys.path[:0] = [${JSON.stringify(path.join(pythonDir, STDLIB))}, ${JSON.stringify(path.join(pythonDir, ...SITE.split('/')))}]`,
       'import pkg, thirdparty',
@@ -209,7 +209,7 @@ test('a source edit is caught by the hash check and fixed by the next reconcile'
     assert.deepEqual(violations, [], 'the static view cannot see a stale unchecked hash');
     const mismatches = findLinuxPythonBytecodeHashMismatches(entries, realSourceHashes(pythonDir, entries));
     assert.equal(mismatches.length, 1);
-    assert.match(mismatches[0], /bytecode does not match its source .*lib\/python3\.13\/pkg\/__pycache__\/sub\.cpython-313\.pyc/);
+    assert.match(mismatches[0], /bytecode does not match its source .*lib\/python3\.14\/pkg\/__pycache__\/sub\.cpython-314\.pyc/);
 
     const summary = compile(pythonDir);
     assert.equal(summary.written, 1);
@@ -218,7 +218,7 @@ test('a source edit is caught by the hash check and fixed by the next reconcile'
     assert.deepEqual(findLinuxPythonBytecodeHashMismatches(fixed, realSourceHashes(pythonDir, fixed)), []);
 
     fs.rmSync(subPath);
-    assert.match(inspectLinuxPythonBytecode(pythonDir).violations.join('\n'), /orphan bytecode without source: lib\/python3\.13\/pkg\/__pycache__\/sub\.cpython-313\.pyc/);
+    assert.match(inspectLinuxPythonBytecode(pythonDir).violations.join('\n'), /orphan bytecode without source: lib\/python3\.14\/pkg\/__pycache__\/sub\.cpython-314\.pyc/);
     assert.equal(compile(pythonDir).removed, 1);
     assert.deepEqual(inspectLinuxPythonBytecode(pythonDir).violations, []);
   });
@@ -250,7 +250,7 @@ test('compile failures fail the build unless allowlisted, and allowlisted source
     assert.deepEqual(inspectLinuxPythonBytecode(pythonDir, { allowlist }).violations, []);
     assert.match(
       inspectLinuxPythonBytecode(pythonDir).violations.join('\n'),
-      /shipped source has no bytecode: lib\/python3\.13\/site-packages\/thirdparty\/samples\/py2_sample\.py/,
+      /shipped source has no bytecode: lib\/python3\.14\/site-packages\/thirdparty\/samples\/py2_sample\.py/,
     );
   });
 });
@@ -259,7 +259,7 @@ test('compile refuses sourceless bytecode outside __pycache__', { skip: skipReas
   withTempDir('avanevis-pyc-sourceless-', (dir) => {
     const pythonDir = makeSourceTree(path.join(dir, 'python'), { debris: false });
     writeFile(path.join(pythonDir, STDLIB, 'legacy.pyc'), 'sourceless');
-    assert.throws(() => compile(pythonDir), /unexpected sourceless \.pyc outside __pycache__: lib\/python3\.13\/legacy\.pyc/);
+    assert.throws(() => compile(pythonDir), /unexpected sourceless \.pyc outside __pycache__: lib\/python3\.14\/legacy\.pyc/);
   });
 });
 
@@ -269,7 +269,7 @@ test('compile runs the bundled interpreter in a clean, deterministic, non-writin
     const calls = [];
     const summary = {
       magic: LINUX_PYTHON_PYC_MAGIC_HEX,
-      cacheTag: 'cpython-313',
+      cacheTag: 'cpython-314',
       sources: 1,
       compiled: 1,
       written: 1,
@@ -301,7 +301,7 @@ test('compile runs the bundled interpreter in a clean, deterministic, non-writin
       () => compileLinuxPackagedPythonBytecode(pythonDir, {
         spawnSyncFn: () => ({ status: 0, stdout: `${JSON.stringify({ ...summary, magic: 'cb0d0d0a', cacheTag: 'cpython-312' })}\n` }),
       }),
-      /not CPython 3\.13/,
+      /not CPython 3\.14/,
     );
     assert.throws(
       () => compileLinuxPackagedPythonBytecode(pythonDir, { spawnSyncFn: () => ({ status: 0, stdout: 'noise' }) }),

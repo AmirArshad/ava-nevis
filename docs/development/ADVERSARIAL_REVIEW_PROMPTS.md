@@ -214,7 +214,7 @@ Allowed paths only:
 Starting lenses (not exclusive):
 - Packaged app resolving PATH helper instead of bundled binary
 - Failed explicit Parakeet GPU request stays failed. Check the separate CPU adapter and the driver-only Speakrs gate independently.
-- Dev PYTHONPATH vs packaged python313._pth / backend layout
+- Dev PYTHONPATH vs packaged python314._pth / backend layout
 - Wrong ffmpeg / site-packages or cross-major CUDA DLL loading after Parakeet GPU setup/repair
 - Performance: cold start probes, redundant device/GPU checks at launch
 - Silent fallback that looks like success but is CPU-only forever

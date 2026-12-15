@@ -465,7 +465,7 @@ test('setupParakeet fails closed before download with Free X.XX GB and retry whe
   const dir = makeTempDir(t);
   const fakeLock = {
     lockDigest: 'a'.repeat(64),
-    python: '3.13.0',
+    python: '3.14.0',
     model: {
       repository: 'org/parakeet',
       revision: 'rev1',

@@ -582,6 +582,17 @@ function listObsoleteRuntimeDirs(runtimePath, fsModule = fs) {
   return dirs;
 }
 
+// NVIDIA's CUDA 12 wheels carry the major in their distribution name
+// (nvidia_cublas_cu12); the CUDA 13 set has at most nvidia_cudnn_cu13.
+function hasCuda12Wheels(runtimePath, fsModule = fs) {
+  const readdirSync = fsModule.readdirSync || fs.readdirSync;
+  try {
+    return readdirSync(runtimePath).some((name) => /^nvidia_\w+_cu12-.+\.dist-info$/i.test(String(name)));
+  } catch (_error) {
+    return false;
+  }
+}
+
 function scanRuntimeAbiMismatch(dirs, expectedPythonAbi, fsModule) {
   const foundAbis = new Set();
   for (const dir of dirs) {
@@ -908,7 +919,7 @@ function getStatus({
           addonName: 'Parakeet transcription runtime',
           foundAbis: activeAbiScan.foundAbis,
           expectedAbiTag: expectedPythonAbi,
-          repairGuidance: 'Use Repair in Settings to reinstall Parakeet for Python 3.13.',
+          repairGuidance: 'Use Repair in Settings to reinstall Parakeet for Python 3.14.',
         }),
       });
     }
@@ -925,22 +936,20 @@ function getStatus({
       ...targetIdentity,
       code: 'PARAKEET_ARTIFACT_INVALID',
       installed: true,
-      ...(obsoleteAbis.length > 0 ? {
-        abiMismatch: true,
-        expectedPythonAbi,
-        foundPythonAbis: obsoleteAbis,
-        message: buildPythonAbiMismatchMessage({
-          addonName: 'Parakeet transcription runtime',
-          foundAbis: obsoleteAbis,
-          expectedAbiTag: expectedPythonAbi,
-          repairGuidance: 'Use Repair in Settings to reinstall Parakeet for Python 3.13.',
-        }),
-      } : (!runtimeExists && obsoleteRuntimeDirs.length > 0 ? {
-        // An earlier pinned runtime generation (for example the CUDA 12 build
-        // before H-5) is never admitted; Repair replaces and then removes it.
+      // An earlier pinned runtime generation is never admitted; Repair replaces
+      // and then removes it. The generation can differ in its Python ABI, its
+      // CUDA major or both: v0.4.1 shipped cp313 with CUDA 12, v0.5.0 cp313 with
+      // CUDA 13. Only the first belongs on the CUDA 12 upgrade card.
+      ...(!runtimeExists && obsoleteRuntimeDirs.length > 0 ? {
         runtimeOutdated: true,
-        message: 'An earlier Parakeet runtime is installed. Use Repair in Settings to download the current pinned runtime.',
-      } : {})),
+        ...(obsoleteRuntimeDirs.some((dir) => hasCuda12Wheels(dir, fsModule)) ? { legacyCudaMajor: 12 } : {}),
+        ...(obsoleteAbis.length > 0 ? {
+          abiMismatch: true,
+          expectedPythonAbi,
+          foundPythonAbis: obsoleteAbis,
+        } : {}),
+        message: 'An earlier Parakeet runtime is installed. Use Repair in Settings to download the one this version of AvaNevis needs.',
+      } : {}),
     });
   }
   const deviceRecord = readJson(path.join(runtimePath, DEVICE_RECORD), fsModule);
@@ -1179,7 +1188,7 @@ async function getComputeStatus(options = {}) {
         addonName: 'Parakeet transcription runtime',
         foundAbis: abiScan.foundAbis,
         expectedAbiTag: expectedPythonAbi,
-        repairGuidance: 'Use Repair in Settings to reinstall Parakeet for Python 3.13.',
+        repairGuidance: 'Use Repair in Settings to reinstall Parakeet for Python 3.14.',
       }),
     });
   }

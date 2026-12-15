@@ -195,6 +195,8 @@
     if (candidate.status !== 'repair-required' || candidate.runtimeOutdated !== true || candidate.device !== 'cuda') {
       return null;
     }
+    // An outdated CUDA 13 runtime needs an ordinary Repair, not this upgrade.
+    if (Number(candidate.legacyCudaMajor) !== 12) return null;
 
     const defaultAdapterId = platform === 'win32'
       ? 'parakeet-onnx-win-cuda-v1'

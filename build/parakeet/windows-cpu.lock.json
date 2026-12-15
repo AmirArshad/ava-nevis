@@ -3,7 +3,7 @@
   "adapterId": "parakeet-onnx-win-cpu-v1",
   "platform": "win32",
   "arch": "x64",
-  "python": "3.13",
+  "python": "3.14",
   "device": "cpu",
   "cudaMajor": null,
   "executionPrecision": "int8",
