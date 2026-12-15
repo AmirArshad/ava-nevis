@@ -321,8 +321,8 @@ test('supports macOS diarization only on Apple Silicon MPS policy', () => {
   assert.equal(getDiarizationAvailability('linux', 'x64', { summaryCudaStatus: summaryDriverTooOld }).supported, true);
 
   for (const [status, pattern] of [
-    [{ ...driverReading, statusCode: 'driverTooOld', driverVersion: '470.256.02' }, /470\.256\.02 is too old for Speaker ID/],
-    [{ ...driverReading, statusCode: 'unsupportedGpu', computeCapability: '6.1' }, /older than Speaker ID supports/],
+    [{ ...driverReading, statusCode: 'driverTooOld', driverVersion: '470.256.02' }, /470\.256\.02 is too old for Speaker Identification/],
+    [{ ...driverReading, statusCode: 'unsupportedGpu', computeCapability: '6.1' }, /older than Speaker Identification supports/],
     [{ feature: 'summary', statusCode: 'noDevice', deviceAvailable: false, error: 'No NVIDIA GPU was found.' }, /No NVIDIA GPU was found/],
     [{ feature: 'summary', statusCode: 'probeError', deviceAvailable: false, error: 'nvidia-smi timed out' }, /nvidia-smi timed out/],
   ]) {

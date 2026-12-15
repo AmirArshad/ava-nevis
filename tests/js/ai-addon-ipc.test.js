@@ -1130,7 +1130,7 @@ test('get-active-downloads-state checks trusted sender and returns in-flight AI 
     });
     await setupGate;
     if (cancelSignal.aborted) {
-      throw service.createAiAddonCancelError('Summary model setup was canceled.');
+      throw service.createAiAddonCancelError('Summaries & Chat setup was cancelled.');
     }
     return { ok: true };
   }, { modelId: 'gemma-4-12b', operation: 'setup' });
@@ -1175,7 +1175,7 @@ test('a setup that resolves after failing or being cancelled carries its outcome
   assert.deepEqual(failed.setupOutcome, {
     state: 'error', modelId: 'gemma-4-12b', message: 'The CUDA 13 runtime could not be verified.',
   });
-  const cancelled = await run({ phase: 'cancelled', status: 'notConfigured', message: 'Summary model setup was canceled.' });
+  const cancelled = await run({ phase: 'cancelled', status: 'notConfigured', message: 'Summaries & Chat setup was cancelled.' });
   assert.equal(cancelled.setupOutcome.state, 'cancelled');
   const ready = await run({ phase: 'ready', status: 'ready', message: 'Ready.' });
   assert.equal(ready.setupOutcome.state, 'ready');

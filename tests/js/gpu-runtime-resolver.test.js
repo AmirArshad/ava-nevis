@@ -232,7 +232,7 @@ test('Table-driven Windows resolver matrix: {none, 13, 13 without cuDNN, 12 only
   }
 });
 
-test('Table-driven Linux and macOS resolver matrix preserves Linux Speaker ID driver-only and CUDA 13 Summaries invariants', () => {
+test('Table-driven Linux and macOS resolver matrix preserves Linux Speaker Identification driver-only and CUDA 13 Summaries invariants', () => {
   const linuxStates = {
     none: { statusCode: 'noDevice', deviceAvailable: false },
     ready: { statusCode: 'ready', deviceAvailable: true, gpuName: 'RTX 4070', driverVersion: '585.10.00', computeCapability: '8.9' },

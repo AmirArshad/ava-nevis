@@ -65,7 +65,7 @@ function runArchiveExtractionInWorker(
           return;
         }
         cancelRequested = true;
-        const error = new Error('AI add-on setup was canceled.');
+        const error = new Error('AI add-on setup was cancelled.');
         error.name = 'AbortError';
         error.code = 'AI_ADDON_SETUP_CANCELLED';
         try {

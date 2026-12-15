@@ -23,6 +23,8 @@ const {
   buildOnboardingFinishStepView,
   selectOnboardingSummaryModel,
   resolveOnboardingFocusTrapAction,
+  buildOnboardingStepperView,
+  isOnboardingSetupPrimary,
 } = require('../../src/renderer/onboarding-wizard-helpers');
 
 const formatTestBytes = (bytes) => {
@@ -678,6 +680,24 @@ test('buildOnboardingAddonsStepView exposes inline Summaries model picker, disab
   assert.equal(customSelection.summary.selectedModelId, 'gemma4-e4b');
   assert.equal(customSelection.summary.selectedModelName, 'Gemma 4 E4B');
 
+  // A running download names the model being downloaded, not the current selection.
+  const downloadingOther = buildOnboardingAddonsStepView({
+    platform: 'darwin',
+    arch: 'arm64',
+    selectedSummaryModelId: 'qwen35-9b-q4',
+    summaryProgress: { active: true, modelId: 'gemma4-e4b', message: 'Downloading…' },
+    aiStatus: {
+      features: {
+        diarization: { status: 'ready', setupComplete: true, availability: { supported: true, acceleration: 'coreml' } },
+        summary: { status: 'notConfigured', availability: { supported: true, acceleration: 'metal' } },
+      },
+      summaryLibrary: SAMPLE_SUMMARY_LIBRARY,
+    },
+    formatBytes: formatTestBytes,
+  });
+  assert.equal(downloadingOther.summary.isBusy, true);
+  assert.equal(downloadingOther.summary.selectedModelName, 'Gemma 4 E4B');
+
   // All models needs_more_memory -> read-only memory requirement and NO setup button
   const lowVram = buildOnboardingAddonsStepView({
     platform: 'win32',
@@ -731,7 +751,7 @@ test('buildOnboardingSettingsStepView preserves opaque Linux device IDs without 
   assert.equal(view.defaultCaptureMode, 'mic-only');
   assert.equal(view.language, 'fr');
   assert.equal(view.canTestMic, true);
-  assert.match(view.languageNote, /detected automatically/i);
+  assert.match(view.languageNote, /detects the language automatically/i);
 
   const desktopOnly = buildOnboardingSettingsStepView({
     devices: [{ id: opaqueId, name: 'USB Mic' }],
@@ -744,16 +764,20 @@ test('buildOnboardingSettingsStepView preserves opaque Linux device IDs without 
 
 test('buildOnboardingFinishStepView summarizes ready, background downloads, and audio preferences', () => {
   const view = buildOnboardingFinishStepView({
-    parakeetStatus: { status: 'not-installed' },
-    parakeetBusy: true,
-    aiStatus: {
-      features: {
-        diarization: { status: 'ready', setupComplete: true },
-        summary: { status: 'notConfigured' },
+    transcriptionView: buildOnboardingTranscriptionStepView({
+      ...LINUX_GPU, parakeetStatus: realLinuxStatus(LINUX_CPU_ID, { status: 'not-installed' }), operation: 'install',
+    }),
+    addonsView: buildOnboardingAddonsStepView({
+      platform: 'darwin',
+      arch: 'arm64',
+      aiStatus: {
+        features: {
+          diarization: { status: 'ready', setupComplete: true, availability: { supported: true } },
+          summary: { status: 'notConfigured', availability: { supported: true } },
+        },
       },
-    },
-    diarizationBusy: false,
-    summaryBusy: true,
+      summaryProgress: { active: true, message: 'Downloading…' },
+    }),
     selectedMicName: 'Studio USB Mic',
     defaultCaptureMode: 'mic-and-desktop',
     language: 'auto',
@@ -764,6 +788,97 @@ test('buildOnboardingFinishStepView summarizes ready, background downloads, and 
   assert.ok(view.items.some((item) => item.id === 'diarization' && item.tone === 'ready'));
   assert.ok(view.items.some((item) => item.id === 'summary' && item.tone === 'active'));
   assert.ok(view.items.some((item) => item.id === 'audio' && item.detail.includes('Studio USB Mic')));
+});
+
+test('Finish repeats the states of the earlier steps', () => {
+  const transcription = (parakeetStatus, extra = {}) => {
+    const transcriptionView = buildOnboardingTranscriptionStepView({
+      ...LINUX_GPU, parakeetStatus: realLinuxStatus(LINUX_CPU_ID, parakeetStatus), ...extra,
+    });
+    const item = buildOnboardingFinishStepView({ transcriptionView }).items.find(({ id }) => id === 'transcription');
+    return { item, transcriptionView };
+  };
+  const repair = transcription({ status: 'repair-required', installed: true });
+  assert.equal(repair.item.status, repair.transcriptionView.statusBadge);
+  assert.equal(repair.item.tone, 'warning');
+  assert.match(repair.item.detail, /Repair Parakeet in Settings > Transcription/);
+
+  const failed = transcription({ status: 'not-installed' }, { error: 'The download failed.' });
+  assert.equal(failed.item.status, 'Setup failed');
+  assert.equal(failed.item.tone, 'warning');
+
+  const fresh = transcription({ status: 'not-installed' });
+  assert.equal(fresh.item.status, fresh.transcriptionView.statusBadge);
+  assert.equal(fresh.item.tone, 'muted');
+  assert.equal(transcription({ status: 'ready' }).item.tone, 'ready');
+
+  const addonsView = buildOnboardingAddonsStepView({
+    platform: 'linux',
+    arch: 'x64',
+    aiStatus: { features: {
+      diarization: { availability: { supported: false, reason: 'Needs a supported GPU.' } },
+      summary: { availability: { supported: false, reason: 'Needs driver 580 or newer.' } },
+    } },
+  });
+  const items = buildOnboardingFinishStepView({ addonsView }).items;
+  for (const id of ['diarization', 'summary']) {
+    const item = items.find((entry) => entry.id === id);
+    assert.equal(item.status, 'Unavailable');
+    assert.equal(item.status, addonsView[id].statusBadge);
+    assert.equal(item.detail, addonsView[id].requirementText);
+  }
+});
+
+test('the stepper shows the count, finished and current segments, and step names for screen readers', () => {
+  const steps = computeOnboardingSteps({ platform: 'darwin', arch: 'arm64', parakeetStatus: { status: 'not-installed' } });
+  const view = buildOnboardingStepperView(steps, 2);
+  assert.equal(view.countText, 'Step 3 of 4');
+  assert.deepEqual(view.items.map(({ isDone, isCurrent }) => [isDone, isCurrent]), [
+    [true, false], [true, false], [false, true], [false, false],
+  ]);
+
+  const createElement = (tagName) => ({
+    tagName, className: '', textContent: '', children: [], attributes: {},
+    setAttribute(name, value) { this.attributes[name] = value; },
+    appendChild(child) { this.children.push(child); },
+    replaceChildren(...children) { this.children = children; },
+  });
+  const count = createElement('span');
+  const stepper = createElement('ol');
+  const context = vm.createContext({
+    document: {
+      createElement,
+      getElementById: (id) => ({ 'onboarding-wizard-count': count, 'onboarding-wizard-stepper': stepper })[id] || null,
+    },
+  });
+  vm.runInContext(extractTopLevelFunctionSource(readAppSource(), 'renderOnboardingStepper'), context);
+  context.renderOnboardingStepper(view);
+  assert.equal(count.textContent, 'Step 3 of 4');
+  assert.deepEqual(stepper.children.map((li) => [li.className, li.attributes['aria-current'] || '']), [
+    ['is-done', ''], ['is-done', ''], ['', 'step'], ['', ''],
+  ]);
+  for (const [index, li] of stepper.children.entries()) {
+    assert.equal(li.children[0].className, 'sr-only');
+    assert.equal(li.children[0].textContent, steps[index].shortLabel);
+  }
+});
+
+test('each wizard step has one primary button', () => {
+  const view = (parakeetStatus, extra = {}) => buildOnboardingTranscriptionStepView({
+    ...LINUX_GPU, parakeetStatus: realLinuxStatus(LINUX_CPU_ID, parakeetStatus), ...extra,
+  });
+  assert.equal(isOnboardingSetupPrimary('transcription', view({ status: 'not-installed' })), true);
+  assert.equal(isOnboardingSetupPrimary('transcription', view({ status: 'repair-required', installed: true })), true);
+  assert.equal(isOnboardingSetupPrimary('transcription', view({ status: 'ready' })), false);
+  assert.equal(isOnboardingSetupPrimary('transcription', view({ status: 'not-installed' }, { operation: 'install' })), false);
+  assert.equal(isOnboardingSetupPrimary('addons', view({ status: 'not-installed' })), false);
+
+  const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
+  for (const id of ['onboarding-diarization-setup-btn', 'onboarding-summary-setup-btn']) {
+    assert.match(html, new RegExp(`<button(?=[^>]*id="${id}")(?=[^>]*btn-secondary)(?![^>]*btn-primary)[^>]*>`));
+  }
+  // The download action sits above the model list it applies to.
+  assert.ok(html.indexOf('id="onboarding-summary-action-row"') < html.indexOf('id="onboarding-summary-model-picker"'));
 });
 
 // ============================================================================
@@ -1026,9 +1141,11 @@ test('a profile that has already been used never gets the first-launch wizard', 
 test('the add-on and finish steps report blocked storage and unavailable hardware', () => {
   const unavailable = { supported: false, reason: 'Needs a supported GPU.' };
   const finish = buildOnboardingFinishStepView({
-    platform: 'linux',
-    arch: 'x64',
-    aiStatus: { features: { diarization: { availability: unavailable }, summary: { availability: unavailable } } },
+    addonsView: buildOnboardingAddonsStepView({
+      platform: 'linux',
+      arch: 'x64',
+      aiStatus: { features: { diarization: { availability: unavailable }, summary: { availability: unavailable } } },
+    }),
   });
   for (const id of ['diarization', 'summary']) {
     assert.equal(finish.items.find((item) => item.id === id).status, 'Unavailable');
@@ -1293,18 +1410,21 @@ test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows,
       .updateTranscriptionEnginePreferences(context.transcriptionEnginePreferences, updates);
   };
   vm.runInContext([
-    'isParakeetActionBlocked', 'setOnboardingBadge', 'renderOnboardingTranscriptionStep', 'startOnboardingParakeetSetup',
+    'isParakeetActionBlocked', 'setOnboardingBadge', 'getOnboardingTranscriptionView', 'renderOnboardingTranscriptionStep', 'startOnboardingParakeetSetup',
   ].map((name) => extractTopLevelFunctionSource(appSource, name)).join('\n'), context);
 
   const parakeetStatus = realLinuxStatus(LINUX_CUDA_ID, { status: 'repair-required', installed: true });
-  context.renderOnboardingTranscriptionStep({ ...LINUX_GPU, parakeetStatus });
+  const renderStep = () => context.renderOnboardingTranscriptionStep(
+    context.getOnboardingTranscriptionView({ ...LINUX_GPU, parakeetStatus }),
+  );
+  renderStep();
   assert.equal(getElementById('onboarding-parakeet-setup-btn').textContent, 'Repair Parakeet');
   await context.startOnboardingParakeetSetup();
   assert.deepEqual(setups, [['repair', LINUX_CUDA_ID, 'cuda', true]]);
 
   // While an upgrade runs the button is disabled and a late click starts nothing.
   context.cudaMigrationUiState.busy = true;
-  context.renderOnboardingTranscriptionStep({ ...LINUX_GPU, parakeetStatus });
+  renderStep();
   assert.equal(getElementById('onboarding-parakeet-setup-btn').disabled, true);
   await context.startOnboardingParakeetSetup();
   assert.equal(setups.length, 1);
@@ -1354,7 +1474,7 @@ test('a wizard Summaries setup that main resolves as failed or cancelled is not 
   assert.equal(failed.progress.error, true);
   assert.equal(failed.progress.message, message);
 
-  const cancelled = await run({ state: 'cancelled', modelId: 'qwen35-9b-q4', message: 'Setup was canceled.' }, 'notConfigured');
+  const cancelled = await run({ state: 'cancelled', modelId: 'qwen35-9b-q4', message: 'Setup was cancelled.' }, 'notConfigured');
   assert.deepEqual(cancelled.pinned, []);
   assert.deepEqual(cancelled.cleared, ['summary']);
   assert.equal(cancelled.progress.error, false);

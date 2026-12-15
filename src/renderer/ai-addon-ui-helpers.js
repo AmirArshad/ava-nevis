@@ -22,7 +22,7 @@
       || status === 'unsupported';
   }
 
-  const SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE = 'This AvaNevis install is incomplete. Reinstall AvaNevis.';
+  const SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE = 'Speaker Identification components are missing. Reinstall AvaNevis to restore them.';
 
   function isAiAddonProgressPhase(progress) {
     const phase = progress && progress.phase;
@@ -49,11 +49,11 @@
   }
 
   function getDiarizationSetupButtonLabel() {
-    return 'Enable speaker identification';
+    return 'Set up Speaker Identification';
   }
 
   function getSummarySetupButtonLabel() {
-    return 'Enable summaries';
+    return 'Set up Summaries & Chat';
   }
 
   function getAiAddonValidateButtonLabel() {
@@ -65,19 +65,19 @@
   }
 
   function getDiarizationRemoveConfirmMessage() {
-    return 'Disable and remove Speakrs speaker identification from this device?';
+    return 'Disable Speaker Identification and remove it from this device?';
   }
 
   function isSpeakrsPackagedCliMissingMessage(value) {
     const text = String(value || '');
-    return /incomplete/i.test(text) && /Reinstall AvaNevis/.test(text);
+    return /incomplete|components are missing/i.test(text) && /Reinstall AvaNevis/.test(text);
   }
 
   function getDiarizationDownloadConsentMessage({ feature, platform, isStoreBuild = false } = {}) {
     const acceleration = feature && feature.availability && feature.availability.acceleration;
     const sizeLabel = getDiarizationDownloadSizeLabel(feature, { platform, fallbackDefault: true });
     const requirement = getDiarizationHardwareRequirement({ platform, acceleration, isStoreBuild });
-    return `Download Speakrs for speaker identification (${sizeLabel})?\n\nRequires ${requirement}.\n\nExisting recordings, transcripts, and speaker names remain untouched.`;
+    return `Download Speaker Identification (${sizeLabel})?\n\nRequires ${requirement}.\n\nExisting recordings, transcripts, and speaker names remain untouched.`;
   }
 
   function formatBytesCompact(bytes) {

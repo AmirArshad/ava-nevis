@@ -387,7 +387,7 @@ function buildGuidedDiarizationAiMetadata({
       status: 'error',
       model: diarizationStatus && diarizationStatus.modelId,
       completedAt: new Date().toISOString(),
-      error: error || 'Speaker identification failed.',
+      error: error || 'Speaker Identification failed.',
     };
   }
 

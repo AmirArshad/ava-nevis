@@ -388,8 +388,8 @@
         checking: 'Checking Parakeet…',
         unsupported: sourceStatus.message || 'Parakeet is not supported on this system.',
         'device-unavailable': isCpuMode
-          ? 'CPU runtime unavailable. Recheck or repair Parakeet to use it.'
-          : 'Compatible GPU not found. Recheck or repair Parakeet to use it.',
+          ? 'CPU runtime unavailable. Recheck or repair Parakeet.'
+          : 'Compatible GPU not found. Recheck or repair Parakeet.',
         'not-installed': runtimeBundled
           ? 'Download the Parakeet v3 model to use it on this device.'
           : (isCpuMode
@@ -406,7 +406,7 @@
           : 'Testing Parakeet v3 on your GPU…',
         ready: 'Ready',
         'repair-required': sourceStatus.message || (runtimeBundled
-          ? 'Parakeet model files are missing or damaged. Run Repair to re-download the model.'
+          ? 'Parakeet model files are missing or damaged. Run Repair to download the model again.'
           : 'Parakeet files are missing or damaged. Run Repair to reinstall them.'),
         removing: 'Removing Parakeet…',
       };
@@ -491,7 +491,7 @@
         ? Math.max(0, Number(sourceStatus.legacyV2Bytes))
         : 0;
       const legacyV2Notice = legacyV2Installed
-        ? `Legacy Parakeet v2 files (${formatBytes(legacyV2Bytes)}) are still on disk and will be cleaned up automatically after upgrading to Parakeet v3 or removing Parakeet.`
+        ? `Parakeet v2 files (${formatBytes(legacyV2Bytes)}) are still on this device. They are removed after you set up Parakeet v3 or remove Parakeet.`
         : '';
 
       const gpuGuidance = (platform && (state === 'device-unavailable' || state === 'unsupported'))
@@ -595,14 +595,14 @@
         : '';
 
       if (ACTIVE_SETUP_STATES.has(state)) {
-        return 'Runs locally on this device — no cloud upload. Cancel stops setup and cleans up partial files without affecting saved recordings or any prior Ready install.';
+        return 'Transcription runs on this device. Cancelling removes partial files and keeps saved recordings and any working Parakeet setup.';
       }
       if (state === 'not-installed' || state === 'repair-required') {
         const isCpuMode = sourceStatus.device === 'cpu';
         const scope = runtimeBundled
           ? 'model files'
           : (isCpuMode ? 'CPU (int8) model and runtime files' : 'model and runtime files');
-        return `${diskNote}Downloads ${scope} to this device and runs locally with no cloud upload. You can cancel or retry at any time; saved recordings and any prior Ready install stay untouched.`;
+        return `${diskNote}Downloads ${scope}. Transcription runs on this device. No audio is uploaded. Cancelling keeps saved recordings and any working Parakeet setup.`;
       }
       if (state === 'ready') {
         return '';
@@ -632,7 +632,7 @@
       if (downloadBytes != null) {
         lines.push(
           runtimeBundled
-            ? `Model download: ${formatBytes(downloadBytes)} (runtime included with app)`
+            ? `Model download: ${formatBytes(downloadBytes)} (runtime included with AvaNevis)`
             : `Model and runtime download: ${formatBytes(downloadBytes)}`,
         );
       }
@@ -640,10 +640,10 @@
         lines.push(`Free disk space needed: ${formatBytes(requiredFreeBytes)}`);
       }
       if (sourceStatus.legacyV2Installed) {
-        lines.push('Legacy Parakeet v2 model files will be cleaned up automatically after v3 is activated.');
+        lines.push('Parakeet v2 files are removed after Parakeet v3 is ready.');
       }
-      lines.push('Transcription runs on this device. Your audio stays on this device.');
-      lines.push('You can cancel or retry at any time. Existing recordings and any prior Ready install remain untouched.');
+      lines.push('Transcription runs on this device. No audio is uploaded.');
+      lines.push('You can cancel at any time. Saved recordings and any working Parakeet setup are kept.');
       return lines.join('\n');
     }
 

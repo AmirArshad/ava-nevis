@@ -46,7 +46,7 @@
       <div class="loading-content">
         <div class="loading-spinner"></div>
         <h2 class="loading-title">AvaNevis</h2>
-        <p class="loading-message" id="loading-message">Initializing...</p>
+        <p class="loading-message" id="loading-message">Initializing…</p>
       </div>
     </div>
 
@@ -219,11 +219,11 @@
     <div id="parakeet-pre-record-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="parakeet-pre-record-title" aria-describedby="parakeet-pre-record-description">
       <div class="modal-content parakeet-pre-record-modal-content">
         <div class="modal-header">
-          <h2 id="parakeet-pre-record-title" tabindex="-1">Parakeet v3 isn’t set up yet</h2>
+          <h2 id="parakeet-pre-record-title" tabindex="-1">Parakeet v3 isn’t set up</h2>
         </div>
         <div class="modal-body">
           <p id="parakeet-pre-record-description" class="setting-description">
-            Your audio will be saved locally and can be transcribed from History once Parakeet v3 is set up in Settings. Nothing will download automatically.
+            Record audio now and transcribe it later from History after setting up Parakeet v3. Nothing downloads automatically.
           </p>
         </div>
         <div class="modal-actions">
@@ -259,7 +259,10 @@
         <div id="onboarding-wizard-live" class="sr-only" role="status" aria-live="polite"></div>
         <div class="modal-header onboarding-wizard-header">
           <div class="onboarding-wizard-header-top">
-            <ol id="onboarding-wizard-stepper" class="onboarding-stepper" aria-label="Setup steps"></ol>
+            <div class="onboarding-progress-row">
+              <span id="onboarding-wizard-count" aria-hidden="true"></span>
+              <ol id="onboarding-wizard-stepper" class="onboarding-stepper" aria-label="Setup steps"></ol>
+            </div>
             <button type="button" id="onboarding-wizard-close-btn" class="btn-icon-only onboarding-close-btn" aria-label="Skip setup" title="Skip setup (Esc)">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <line x1="18" y1="6" x2="6" y2="18"/>
@@ -363,7 +366,7 @@
                 </div>
               </div>
               <p id="onboarding-language-note" class="setting-description onboarding-sub-note">
-                Speech is detected automatically. This selection only labels new recordings.
+                Parakeet detects the language automatically. This setting only labels new recordings.
               </p>
             </div>
           </section>
@@ -374,8 +377,8 @@
               <div id="onboarding-addon-diarization" class="onboarding-card">
                 <div class="onboarding-card-header">
                   <div>
-                    <h3>Speaker Identification (Speakrs)</h3>
-                    <p class="onboarding-card-subtitle">Automatically label speakers in new transcripts.</p>
+                    <h3>Speaker Identification</h3>
+                    <p class="onboarding-card-subtitle">Adds speaker labels to new transcripts.</p>
                   </div>
                   <span id="onboarding-diarization-badge" class="setting-badge">Optional</span>
                 </div>
@@ -383,13 +386,13 @@
                 <p id="onboarding-diarization-requirement" class="setting-description onboarding-readonly-note" hidden></p>
                 <p id="onboarding-diarization-error" class="modal-inline-error" role="alert" hidden></p>
                 <div id="onboarding-diarization-progress" class="onboarding-progress" hidden>
-                  <div id="onboarding-diarization-progress-track" class="progress-bar-container" role="progressbar" aria-label="Speaker ID setup progress" aria-valuemin="0" aria-valuemax="100">
+                  <div id="onboarding-diarization-progress-track" class="progress-bar-container" role="progressbar" aria-label="Speaker Identification setup progress" aria-valuemin="0" aria-valuemax="100">
                     <div id="onboarding-diarization-progress-bar" class="progress-bar"></div>
                   </div>
-                  <p id="onboarding-diarization-progress-text" class="progress-text" role="status" aria-live="polite">Setting up Speaker ID…</p>
+                  <p id="onboarding-diarization-progress-text" class="progress-text" role="status" aria-live="polite">Setting up Speaker Identification…</p>
                 </div>
                 <div class="onboarding-card-actions">
-                  <button type="button" id="onboarding-diarization-setup-btn" class="btn btn-primary btn-small" hidden>Set up Speaker ID</button>
+                  <button type="button" id="onboarding-diarization-setup-btn" class="btn btn-secondary btn-small" hidden>Set up Speaker Identification</button>
                   <button type="button" id="onboarding-diarization-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
                 </div>
               </div>
@@ -398,25 +401,28 @@
                 <div class="onboarding-card-header">
                   <div>
                     <h3>Summaries &amp; Chat</h3>
-                    <p class="onboarding-card-subtitle">Generate local summaries on demand and ask questions about recordings.</p>
+                    <p class="onboarding-card-subtitle">Summarizes recordings and answers questions about them on this device.</p>
                   </div>
                   <span id="onboarding-summary-badge" class="setting-badge">Optional</span>
                 </div>
                 <p id="onboarding-summary-installed-note" class="setting-description" hidden></p>
                 <p id="onboarding-summary-requirement" class="setting-description onboarding-readonly-note" hidden></p>
-                <div id="onboarding-summary-model-picker" class="onboarding-model-picker" role="radiogroup" aria-label="Choose a Summaries &amp; Chat model" hidden></div>
-                <p id="onboarding-summary-download-note" class="setting-description onboarding-sub-note" hidden></p>
-                <p id="onboarding-summary-error" class="modal-inline-error" role="alert" hidden></p>
-                <div id="onboarding-summary-progress" class="onboarding-progress" hidden>
-                  <div id="onboarding-summary-progress-track" class="progress-bar-container" role="progressbar" aria-label="Summaries and Chat setup progress" aria-valuemin="0" aria-valuemax="100">
-                    <div id="onboarding-summary-progress-bar" class="progress-bar"></div>
+                <div id="onboarding-summary-action-row" class="onboarding-model-action">
+                  <p id="onboarding-summary-selected-model" class="onboarding-radio-title" hidden></p>
+                  <p id="onboarding-summary-download-note" class="setting-description onboarding-sub-note" hidden></p>
+                  <p id="onboarding-summary-error" class="modal-inline-error" role="alert" hidden></p>
+                  <div id="onboarding-summary-progress" class="onboarding-progress" hidden>
+                    <div id="onboarding-summary-progress-track" class="progress-bar-container" role="progressbar" aria-label="Summaries and Chat setup progress" aria-valuemin="0" aria-valuemax="100">
+                      <div id="onboarding-summary-progress-bar" class="progress-bar"></div>
+                    </div>
+                    <p id="onboarding-summary-progress-text" class="progress-text" role="status" aria-live="polite">Setting up Summaries &amp; Chat…</p>
                   </div>
-                  <p id="onboarding-summary-progress-text" class="progress-text" role="status" aria-live="polite">Setting up Summaries &amp; Chat…</p>
+                  <div class="onboarding-card-actions">
+                    <button type="button" id="onboarding-summary-setup-btn" class="btn btn-secondary btn-small" hidden>Set up Summaries &amp; Chat</button>
+                    <button type="button" id="onboarding-summary-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
+                  </div>
                 </div>
-                <div class="onboarding-card-actions">
-                  <button type="button" id="onboarding-summary-setup-btn" class="btn btn-primary btn-small" hidden>Set up Summaries &amp; Chat</button>
-                  <button type="button" id="onboarding-summary-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
-                </div>
+                <div id="onboarding-summary-model-picker" class="onboarding-model-picker" role="radiogroup" aria-label="Choose a Summaries &amp; Chat model" hidden></div>
               </div>
             </div>
           </section>
@@ -653,15 +659,6 @@
                 </button>
               </div>
               <div id="downloads-popover-list" class="downloads-popover-list"></div>
-              <div class="downloads-popover-footer">
-                <button
-                  type="button"
-                  id="downloads-popover-settings-btn"
-                  class="btn btn-secondary btn-small downloads-popover-settings-btn"
-                >
-                  View in Settings
-                </button>
-              </div>
             </div>
           </div>
           <div id="recording-presence" class="top-bar-status recording-presence" hidden>
@@ -892,8 +889,8 @@
               id="gpu-cta"
               class="gpu-cta"
               style="display: none"
-              title="Open GPU Acceleration settings for Speaker ID and Summaries &amp; Chat"
-              aria-label="Open GPU Acceleration settings for Speaker ID and Summaries &amp; Chat"
+              title="Open GPU Acceleration settings for Speaker Identification and Summaries &amp; Chat"
+              aria-label="Open GPU Acceleration settings for Speaker Identification and Summaries &amp; Chat"
             >
               <span class="gpu-cta-icon" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -902,7 +899,7 @@
               </span>
               <span class="gpu-cta-text">
                 <strong>GPU Acceleration settings</strong>
-                <span class="gpu-cta-sub">NVIDIA GPU detected — view GPU status in Settings for Speaker ID and Summaries &amp; Chat</span>
+                <span class="gpu-cta-sub">NVIDIA GPU detected. View GPU status in Settings for Speaker Identification and Summaries &amp; Chat</span>
               </span>
               <span class="gpu-cta-arrow" aria-hidden="true">→</span>
             </button>
@@ -915,7 +912,7 @@
             >
               <div class="diarization-setup-prompt-copy">
                 <h3 id="parakeet-setup-banner-title">Set up Parakeet v3 to transcribe recordings</h3>
-                <p id="parakeet-setup-banner-message">Download the local Parakeet v3 model in Settings &gt; Transcription to transcribe recordings on this device. You can still record audio only right now.</p>
+                <p id="parakeet-setup-banner-message">Download Parakeet v3 in Settings &gt; Transcription. You can record audio without transcription.</p>
               </div>
               <div class="diarization-setup-prompt-controls">
                 <div class="ai-addon-actions">
@@ -953,7 +950,7 @@
                 id="ai-addon-cta-dismiss"
                 class="btn btn-secondary btn-small ai-addon-cta-dismiss"
                 aria-label="Dismiss Summaries &amp; Chat setup prompt"
-                title="Dismiss (you can still set up Summaries &amp; Chat anytime in Settings)"
+                title="Dismiss. You can set up Summaries &amp; Chat later in Settings."
               >
                 Dismiss
               </button>
@@ -966,18 +963,18 @@
             >
               <div class="diarization-setup-prompt-copy">
                 <h3 id="diarization-setup-prompt-title">Label speakers automatically</h3>
-                <p id="diarization-setup-prompt-message" data-speakrs-static>Download Speakrs once to label speakers in new transcripts.</p>
+                <p id="diarization-setup-prompt-message" data-speakrs-static>Set up Speaker Identification to label speakers in new transcripts.</p>
               </div>
               <div class="diarization-setup-prompt-controls">
                 <div class="ai-addon-actions">
-                  <button id="home-setup-diarization-btn" class="btn btn-primary btn-small" disabled>Enable speaker identification</button>
+                  <button id="home-setup-diarization-btn" class="btn btn-primary btn-small" disabled>Set up Speaker Identification</button>
                   <button id="home-cancel-diarization-btn" class="btn btn-secondary btn-small cancel-download-btn" type="button">Cancel download</button>
                   <button
                     type="button"
                     id="diarization-setup-prompt-dismiss"
                     class="btn btn-secondary btn-small diarization-setup-prompt-dismiss"
-                    aria-label="Dismiss Speaker ID setup prompt"
-                    title="Dismiss (you can still enable Speaker ID anytime in Settings)"
+                    aria-label="Dismiss Speaker Identification setup prompt"
+                    title="Dismiss. You can set up Speaker Identification later in Settings."
                   >
                     Dismiss
                   </button>
@@ -1597,7 +1594,7 @@
                 <input
                   type="search"
                   id="chat-thread-search"
-                  placeholder="Filter chats..."
+                  placeholder="Filter chats…"
                   aria-label="Filter chat threads"
                 />
               </div>
@@ -1649,9 +1646,9 @@
                 <div class="chat-stream">
                   <section class="chat-onboarding-card" id="chat-onboarding-card" hidden>
                     <div class="chat-onboarding-copy">
-                      <h3 id="chat-onboarding-title">Set up a Chat model</h3>
+                      <h3 id="chat-onboarding-title">Set up Summaries &amp; Chat</h3>
                       <p id="chat-onboarding-reason">
-                        Chat uses a local Summaries &amp; Chat model. Set one up in Settings to ask questions about your recordings. Keyword search in History still works anytime.
+                        Chat needs a Summaries &amp; Chat model on this device. Choose and download one in Settings &gt; AI Add-ons. You can still search transcripts in History.
                       </p>
                     </div>
                     <div class="chat-onboarding-actions" id="chat-onboarding-actions">
@@ -1660,15 +1657,16 @@
                         id="chat-open-ai-settings-btn"
                         class="btn btn-primary btn-small"
                       >
-                        Set up a Chat model
+                        Set up Summaries &amp; Chat
                       </button>
+                      <button type="button" id="chat-search-history-btn" class="btn btn-primary btn-small" hidden>Search History</button>
                       <button
                         type="button"
                         id="chat-onboarding-dismiss-btn"
                         class="btn btn-secondary btn-small"
                         hidden
                         aria-label="Dismiss Summaries &amp; Chat setup prompt"
-                        title="Dismiss (you can still set up Summaries &amp; Chat anytime in Settings)"
+                        title="Dismiss. You can set up Summaries &amp; Chat later in Settings."
                       >
                         Dismiss
                       </button>
@@ -1679,7 +1677,7 @@
                     <p class="chat-empty-kicker" id="chat-empty-kicker">Local only · Linked to timestamps</p>
                     <h3 id="chat-empty-heading">Ask about your recordings</h3>
                     <p class="chat-empty-subtitle" id="chat-empty-subtitle">
-                      Answers use only your saved transcripts and link directly to matching timestamps. The local model loads on demand and can be unloaded anytime to free memory.
+                      Answers use only your saved transcripts and link to timestamps. The model runs on this device, and you can unload it to free memory.
                     </p>
                     <div class="chat-starter-grid" id="chat-starter-prompts"></div>
                   </div>
@@ -1870,7 +1868,7 @@
                       </div>
                       <details class="transcription-engine-evidence">
                         <summary>About Parakeet v3</summary>
-                        <p>Parakeet v3 runs on the CPU (int8, 670.6 MB model) on Windows and Linux, on an NVIDIA GPU after the optional GPU download, and on Apple Silicon. Languages: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian. Existing transcripts in other languages stay readable, searchable and exportable.</p>
+                        <p>Parakeet v3 runs on the CPU (int8) or a supported NVIDIA GPU on Windows and Linux, and on Apple Silicon Macs. Languages: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian. Existing transcripts in other languages stay readable, searchable and exportable.</p>
                       </details>
                     </div>
                   </div>
@@ -2028,7 +2026,7 @@
                   </div>
 
                   <p class="setting-description">
-                    These optional features run on this device. Enabling an add-on downloads its model files. Removing it deletes those files.
+                    These optional features run on this device. Setting up an add-on downloads its model files. Removing it deletes those files.
                   </p>
                   <div class="ai-addon-actions" id="ai-addon-retry-row" hidden>
                     <button id="retry-ai-addon-status-btn" class="btn btn-small" type="button">Retry</button>
@@ -2102,7 +2100,7 @@
                       <div class="ai-addon-card-header">
                         <div>
                           <h4>Speaker Identification</h4>
-                          <p data-speakrs-static>Speakrs automatically labels speakers in new transcripts.</p>
+                          <p data-speakrs-static>Labels speakers in new transcripts.</p>
                         </div>
                         <span class="setting-badge" id="diarization-status-badge">Checking&hellip;</span>
                       </div>
@@ -2117,7 +2115,7 @@
                         <p class="progress-text" id="diarization-progress-text">Starting&hellip;</p>
                       </div>
                       <div class="ai-addon-actions">
-                        <button id="setup-diarization-btn" class="btn btn-primary btn-small" disabled>Enable speaker identification</button>
+                        <button id="setup-diarization-btn" class="btn btn-primary btn-small" disabled>Set up Speaker Identification</button>
                         <button id="cancel-diarization-btn" class="btn btn-secondary btn-small cancel-download-btn">Cancel download</button>
                         <button id="validate-diarization-btn" class="btn btn-small" disabled>Check setup</button>
                         <button id="remove-diarization-btn" class="btn btn-danger btn-small" disabled>Disable and remove…</button>
@@ -2155,7 +2153,7 @@
                         <p class="progress-text" id="summary-progress-text">Starting&hellip;</p>
                       </div>
                       <div class="ai-addon-actions">
-                        <button id="setup-summary-btn" class="btn btn-primary btn-small" disabled>Enable summaries</button>
+                        <button id="setup-summary-btn" class="btn btn-primary btn-small" disabled>Set up Summaries &amp; Chat</button>
                         <button id="cancel-summary-btn" class="btn btn-secondary btn-small cancel-download-btn">Cancel download</button>
                         <button id="validate-summary-btn" class="btn btn-small" disabled>Check setup</button>
                         <button id="remove-summary-btn" class="btn btn-danger btn-small" disabled>Disable and remove…</button>

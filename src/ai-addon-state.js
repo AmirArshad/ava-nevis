@@ -876,7 +876,7 @@ const AI_MODEL_CATALOG = deepFreeze({
       {
         id: SPEAKRS_DIARIZATION_MODEL_ID,
         engine: 'speakrs',
-        label: 'Speaker identification (speakrs)',
+        label: 'Speaker Identification (speakrs)',
         provider: 'huggingface',
         license: 'MIT + CC-BY-4.0 + Apache-2.0 (see pack ATTRIBUTION.md)',
         licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
@@ -1662,7 +1662,7 @@ function getAiAddonPaths(userDataDir) {
   };
 }
 
-const LINUX_DIARIZATION_UNAVAILABLE_REASON = 'Speaker identification on Linux requires an NVIDIA GPU (x86_64, Turing or newer) and the NVIDIA driver. CPU mode is not supported.';
+const LINUX_DIARIZATION_UNAVAILABLE_REASON = 'Speaker Identification on Linux requires an NVIDIA GPU (x86_64, Turing or newer) and the NVIDIA driver. CPU mode is not supported.';
 const LINUX_SUMMARY_UNAVAILABLE_REASON = 'Summaries & Chat on Linux need an NVIDIA GPU (x86_64, Turing or newer) with a driver that supports CUDA 13. CPU and cloud modes are not supported.';
 // A Summaries & Chat install made before H-6 still runs its CUDA 12 build with
 // the managed CUDA 12 admission it always had, until the user runs Repair.
@@ -1685,7 +1685,7 @@ function getLinuxSpeakrsUnavailableReason({ arch, gpuStatus } = {}) {
     return LINUX_DIARIZATION_UNAVAILABLE_REASON;
   }
   const detail = String(speakrsStatus.error || speakrsStatus.statusCode).trim();
-  return `Speaker identification on Linux requires an NVIDIA GPU and driver. ${detail} CPU mode is not supported.`;
+  return `Speaker Identification on Linux requires an NVIDIA GPU and driver. ${detail} CPU mode is not supported.`;
 }
 
 function isStoreDistributionOption(options) {
@@ -1727,7 +1727,7 @@ function getDiarizationAvailability(platform, arch, options = {}) {
         return {
           supported: false,
           reason: (speakrsBackend && (speakrsBackend.guidance || speakrsBackend.reason))
-            || 'Speaker identification requires a compatible NVIDIA GPU and driver.',
+            || 'Speaker Identification requires a compatible NVIDIA GPU and driver.',
           acceleration: 'unsupported',
           runtimeDevice: null,
           automaticAfterTranscription: false,
@@ -1756,7 +1756,7 @@ function getDiarizationAvailability(platform, arch, options = {}) {
   if (platform === 'darwin') {
     return {
       supported: false,
-      reason: 'Speaker identification on macOS requires Apple Silicon. Intel Macs are not supported.',
+      reason: 'Speaker Identification on macOS requires Apple Silicon. Intel Macs are not supported.',
       acceleration: 'unsupported',
       runtimeDevice: null,
       automaticAfterTranscription: false,
@@ -1788,7 +1788,7 @@ function getDiarizationAvailability(platform, arch, options = {}) {
 
   return {
     supported: false,
-    reason: 'Speaker identification is not supported on this platform.',
+    reason: 'Speaker Identification is not supported on this platform.',
     acceleration: 'unsupported',
     runtimeDevice: null,
     automaticAfterTranscription: false,

@@ -20,57 +20,57 @@
   // does; null means the button is disabled.
   const AUDIO_ONLY_COPY = Object.freeze({
     transcribing: {
-      label: 'Transcribing...',
+      label: 'Transcribing…',
       title: 'This recording is being transcribed',
-      message: 'Transcription is in progress. Follow it in Activity.',
+      message: 'Transcription is in progress. View it in Activity.',
       action: null,
     },
     ready: {
       label: 'Transcribe',
       title: 'Transcribe this recording with Parakeet v3',
-      message: 'Audio saved without transcription. Click Transcribe to generate a transcript with Parakeet v3.',
+      message: 'Audio saved without a transcript. Select Transcribe to create one with Parakeet v3.',
       action: 'transcribe',
     },
     checking: {
       label: 'Transcribe',
       title: 'Checking whether Parakeet v3 is ready',
-      message: 'Audio saved without transcription. Checking whether Parakeet v3 is ready…',
+      message: 'Audio saved without a transcript. Checking whether Parakeet v3 is ready…',
       action: null,
     },
     unsupported: {
       label: 'Transcribe',
       title: 'Parakeet v3 is not supported on this device',
-      message: 'Audio saved without transcription. Parakeet v3 is not supported on this device.',
+      message: 'Audio saved without a transcript. Parakeet v3 is not supported on this device.',
       action: null,
     },
     setup: {
       label: 'Set up transcription',
       title: 'Set up Parakeet v3 in Settings > Transcription',
-      message: 'Audio saved without transcription. Click Set up transcription to set up Parakeet v3 in Settings > Transcription.',
+      message: 'Audio saved without a transcript. Set up Parakeet v3 to transcribe this recording.',
       action: 'setup',
     },
     'setting-up': {
-      label: 'Set up transcription',
+      label: 'View progress',
       title: 'View Parakeet v3 setup in Settings > Transcription',
-      message: 'Audio saved without transcription. Parakeet v3 is being set up. You can transcribe this recording once setup finishes.',
+      message: 'Audio saved without a transcript. You can transcribe this recording after Parakeet v3 setup finishes.',
       action: 'setup',
     },
     repair: {
-      label: 'Set up transcription',
+      label: 'Repair Parakeet',
       title: 'Repair Parakeet v3 in Settings > Transcription',
-      message: 'Audio saved without transcription. Parakeet v3 needs repair. Click Set up transcription to repair it in Settings > Transcription.',
+      message: 'Audio saved without a transcript. Repair Parakeet v3 in Settings > Transcription.',
       action: 'setup',
     },
     'device-unavailable': {
-      label: 'Set up transcription',
-      title: 'Review the Parakeet v3 device in Settings > Transcription',
-      message: 'Audio saved without transcription. The Parakeet v3 device is unavailable. Click Set up transcription to review it in Settings > Transcription.',
+      label: 'Open Transcription settings',
+      title: 'Check the Parakeet v3 device in Settings > Transcription',
+      message: 'Audio saved without a transcript. The Parakeet v3 device is unavailable. Check it in Settings > Transcription.',
       action: 'setup',
     },
     unknown: {
-      label: 'Set up transcription',
+      label: 'Open Transcription settings',
       title: 'Check Parakeet v3 in Settings > Transcription',
-      message: 'Audio saved without transcription. Parakeet v3 could not be checked. Click Set up transcription to check it in Settings > Transcription.',
+      message: 'Audio saved without a transcript. The Parakeet v3 status is unknown. Check it in Settings > Transcription.',
       action: 'setup',
     },
   });
@@ -101,6 +101,53 @@
   function isMeetingTranscriptionRetryable(meeting) {
     const status = meeting && meeting.transcriptionStatus;
     return status === 'failed' || status === 'pending';
+  }
+
+  /** Real transcript text, not the note main writes while a recording waits for one. */
+  function hasMeetingTranscript(meeting) {
+    const transcript = String((meeting && meeting.transcript) || '');
+    const isPlaceholder = /^# Recording Awaiting Transcription\s*\n/.test(transcript)
+      && transcript.includes('The recording was saved successfully, but a transcript is not available yet.');
+    return Boolean(transcript.trim()) && !isPlaceholder;
+  }
+
+  const TRANSCRIPT_GATES = Object.freeze({
+    available: { available: true, reason: '', summaryMessage: '' },
+    pending: {
+      available: false,
+      reason: 'Available after transcription finishes.',
+      summaryMessage: 'A summary needs a transcript. You can generate one after transcription finishes.',
+    },
+    transcribe: {
+      available: false,
+      reason: 'Transcribe this recording first.',
+      summaryMessage: 'A summary needs a transcript. Transcribe this recording first.',
+    },
+    none: {
+      available: false,
+      reason: 'This recording has no transcript.',
+      summaryMessage: 'A summary needs a transcript, and this recording has none.',
+    },
+  });
+
+  /**
+   * Whether Summary, Chat, Copy and Export have a transcript to work on. `loaded` is false while
+   * only the list row is known: a row that is not transcribed yet stays blocked until then.
+   */
+  function getTranscriptActionGate(meeting, { loaded = true, retryAvailable = true, audioOnlyState = '' } = {}) {
+    let state = 'none';
+    if (hasMeetingTranscript(meeting) || (!loaded && !isMeetingTranscriptionRetryable(meeting))) {
+      state = 'available';
+    } else if (audioOnlyState === 'transcribing') {
+      state = 'pending';
+    } else if (!retryAvailable || audioOnlyState === 'unsupported') {
+      state = 'none';
+    } else if (meeting && meeting.transcriptionStatus === 'pending') {
+      state = 'pending';
+    } else if (isMeetingTranscriptionRetryable(meeting)) {
+      state = 'transcribe';
+    }
+    return { state, ...TRANSCRIPT_GATES[state] };
   }
 
   // Parakeet jobs persist a sanitized error code; show the next step instead of the code.
@@ -207,6 +254,8 @@
     getMeetingTranscriptionStatusMessage,
     getSummarySetupClarityText,
     isMeetingTranscriptionRetryable,
+    hasMeetingTranscript,
+    getTranscriptActionGate,
     shouldAbortSummaryGenerationAfterPreflight,
   };
 }));

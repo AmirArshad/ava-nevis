@@ -333,19 +333,19 @@ test('getRecordingPresenceView shows recording, stopping, and cancelling pills',
   });
   assert.deepEqual(getRecordingPresenceView('stopping', '1:02:03'), {
     visible: true,
-    label: 'Finishing recording...',
+    label: 'Finishing recording…',
     timeText: '1:02:03',
     modifier: 'stopping',
   });
   assert.deepEqual(getRecordingPresenceView('cancelling', '1:02:03'), {
     visible: true,
-    label: 'Cancelling recording...',
+    label: 'Cancelling recording…',
     timeText: '1:02:03',
     modifier: 'cancelling',
   });
   assert.deepEqual(getRecordingPresenceView('stopping', null), {
     visible: true,
-    label: 'Finishing recording...',
+    label: 'Finishing recording…',
     timeText: null,
     modifier: 'stopping',
   });

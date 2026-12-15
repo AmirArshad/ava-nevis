@@ -452,7 +452,7 @@ test('Parakeet storage covers models too, so it is never shown as the size of th
   const plan = buildCudaMigrationPlan(makeDirectInput({ parakeetCudaStatus: makeLegacyParakeetCuda({ storageBytes: 5 * GB }) }));
   assert.equal(plan.removals.find((item) => item.id === 'parakeet-cuda12-runtime').bytes, null);
   assert.equal(plan.totalRemovalBytes, 0);
-  assert.equal(plan.totalRemovalLabel, 'not measured');
+  assert.equal(plan.totalRemovalLabel, 'unknown');
 });
 
 test('the preview states the free disk space the upgrade needs before it can start', () => {
@@ -475,10 +475,10 @@ test('unknown download sizes are stated, never shown as zero', () => {
   const partly = buildCudaMigrationPlan(makeDirectInput({ aiStatus: unknownSummary }));
   assert.equal(partly.hasUnknownDownloadSize, true);
   assert.match(partly.totalDownloadLabel, /^at least /);
-  assert.equal(partly.downloads[1].sizeLabel, 'Size not known yet');
+  assert.equal(partly.downloads[1].sizeLabel, 'Size unknown');
 
   const none = buildCudaMigrationPlan(makeDirectInput({ aiStatus: unknownSummary, parakeetCudaStatus: null }));
-  assert.equal(none.totalDownloadLabel, 'not known yet');
+  assert.equal(none.totalDownloadLabel, 'unknown');
   assert.doesNotMatch(JSON.stringify([partly, none].map((plan) => plan.downloads.map((item) => item.sizeLabel))), /\b0 (?:B|MB)\b/);
 });
 
@@ -501,7 +501,52 @@ test('models that Repair always refuses are blockers, and keep the Linux CUDA 12
   const plan = buildCudaMigrationPlan(detection);
   assert.deepEqual(plan.steps.map((step) => step.id), ['unload-model', 'repair-parakeet-cuda', 'repair-summary-m3']);
   assert.ok(!plan.removals.some((item) => item.id === 'linux-managed-cuda12'));
-  assert.match(plan.notes.join(' '), /stays installed, because models that cannot be upgraded yet still use it/);
+  // The blockers box says why the shared runtime stays, so the notes do not repeat it.
+  const view = buildCudaMigrationCardView({ detection, plan });
+  assert.match(view.blockerNote, /shared CUDA 12 runtime stays installed/);
+  assert.doesNotMatch(view.preview.notes.join(' '), /stays installed/);
+});
+
+test('a partly blocked plan names what this run upgrades, and completion claims only that', () => {
+  const makeDetection = (overrides = {}) => detectCudaMigrationState(makeDirectInput({
+    aiStatus: {
+      summaryLibrary: {
+        models: [
+          makeLegacySummaryModel({ modelId: 'm1', modelName: 'Damaged', modelWeightsValid: false }),
+          makeLegacySummaryModel({ modelId: 'm2', modelName: 'Fine' }),
+        ],
+      },
+    },
+    ...overrides,
+  }));
+  const detection = makeDetection();
+  const plan = buildCudaMigrationPlan(detection);
+  const partial = buildCudaMigrationCardView({ detection, plan });
+  assert.equal(partial.blockersTitle, 'Some components cannot be upgraded yet');
+  assert.equal(partial.blockersTone, '');
+  assert.equal(partial.preview.intro, 'This run upgrades only: Parakeet v3 (GPU), Fine.');
+  assert.equal(partial.start.disabled, false);
+
+  const blocked = detectCudaMigrationState(makeDirectInput({
+    parakeetCudaStatus: null,
+    aiStatus: { summaryLibrary: { models: [makeLegacySummaryModel({ modelName: 'Damaged', modelWeightsValid: false })] } },
+  }));
+  const blockedView = buildCudaMigrationCardView({ detection: blocked, plan: buildCudaMigrationPlan(blocked) });
+  assert.equal(blockedView.blockersTitle, 'Cannot upgrade to CUDA 13 yet');
+  assert.equal(blockedView.blockersTone, 'is-error');
+  assert.equal(blockedView.start, null);
+
+  const everything = detectCudaMigrationState(makeDirectInput());
+  assert.equal(buildCudaMigrationCardView({ detection: everything, plan: buildCudaMigrationPlan(everything) }).preview.intro, '');
+
+  const completed = plan.steps.map((step) => ({ ...step, status: 'completed' }));
+  const outcome = { status: 'completed', steps: completed, completedSteps: completed };
+  const left = buildCudaMigrationCardView({ detection: blocked, plan: buildCudaMigrationPlan(blocked), outcome });
+  assert.match(left.feedback.text, /complete for Parakeet v3 \(GPU\), Fine\. The components listed below still use CUDA 12\./);
+  const hidden = { ...detection, visible: false, mode: 'none' };
+  const finished = buildCudaMigrationCardView({ detection: hidden, plan: buildCudaMigrationPlan(hidden), outcome });
+  assert.equal(finished.summary, 'Upgraded: Parakeet v3 (GPU), Fine. AvaNevis no longer uses its CUDA 12 runtimes.');
+  assert.doesNotMatch(finished.summary + finished.feedback.text, /all|every/i);
 });
 
 test('the GPU check blocks Parakeet before any step runs, while an unknown GPU check does not', () => {
@@ -581,7 +626,7 @@ test('card view never combines the preview with a running, settling, complete or
 
   const failedView = buildCudaMigrationCardView({ detection, plan, outcome: failed });
   assert.match(failedView.feedback.text, /Step three": No space left\. 2 of 5 steps finished\. .*keep working on CUDA 12\. You can retry/);
-  assert.match(failedView.preview.intro, /what is left/);
+  assert.match(failedView.preview.intro, /only the remaining steps/);
 
   const waiting = buildCudaMigrationCardView({ detection, plan, activityBlocker: { code: 'recording', message: 'Wait for it.' } });
   assert.equal(waiting.start.disabled, true);
@@ -871,7 +916,7 @@ test('a failed or cancelled upgrade never removes the shared CUDA 12 runtime tha
   for (const stopAt of repairs) {
     for (const stop of [
       () => { throw new Error('No space left on device.'); },
-      () => ({ ok: false, cancelled: true, message: 'Setup was canceled.' }),
+      () => ({ ok: false, cancelled: true, message: 'Setup was cancelled.' }),
     ]) {
       let removed = false;
       const run = async (step) => (step.id === stopAt.id ? stop() : { ok: true });
@@ -885,7 +930,7 @@ test('a failed or cancelled upgrade never removes the shared CUDA 12 runtime tha
       assert.equal(removed, false, `${stopAt.id} stopped the upgrade, so the tree must stay`);
 
       const { feedback } = buildCudaMigrationCardView({ detection, plan, outcome: result });
-      assert.match(feedback.text, /not upgraded yet keep working on CUDA 12/);
+      assert.match(feedback.text, /not upgraded keep working on CUDA 12/);
     }
   }
 
@@ -905,7 +950,7 @@ test('runner shows no Electron IPC wrapper and reads a cancellation from the mes
     repairSummaryModel: async () => { throw new Error(message); },
   }, { state: createCudaMigrationRunnerState() });
 
-  const cancelled = await runWith("Error invoking remote method 'setup-summary-model': AbortError: Summary model setup was canceled.");
+  const cancelled = await runWith("Error invoking remote method 'setup-summary-model': AbortError: Summaries & Chat setup was cancelled.");
   assert.equal(cancelled.status, 'cancelled');
   assert.equal(cancelled.errorMessage, null);
 
@@ -968,7 +1013,7 @@ test('buildCudaMigrationDownloadsEntry feeds Task D with expected id, source, se
   });
   assert.equal(activeEntry.id, CUDA_MIGRATION_DOWNLOAD_ID);
   assert.equal(activeEntry.source, 'migration');
-  assert.equal(activeEntry.label, 'CUDA 12 → 13 upgrade');
+  assert.equal(activeEntry.label, 'CUDA 13 upgrade');
   assert.equal(activeEntry.settingsTarget, 'ai-addons');
   assert.equal(activeEntry.status, 'active');
   assert.equal(activeEntry.cancellable, true);
@@ -1327,7 +1372,7 @@ test('renderer behavioral: the preview is visible before any click and one click
     ['Parakeet v3 (GPU) CUDA 12 runtime'],
     ['Summaries & Chat CUDA 12 runtime'],
   ]);
-  assert.equal(harness.part('remove-total').textContent, 'Space freed: not measured');
+  assert.equal(harness.part('remove-total').textContent, 'Space to be freed: unknown');
   assert.deepEqual(harness.rows('download-list'), [
     ['Parakeet v3 (GPU) model and CUDA 13 runtime', '950 MB'],
     ['Summaries & Chat CUDA 13 runtime, shared by Model One, Model Two', '620 MB'],
@@ -1455,8 +1500,8 @@ test('renderer behavioral: a plan that changed since it was shown re-renders ins
   assert.equal(harness.ipcCalls.length, 0);
   assert.equal(harness.part('preview').hidden, false);
   assert.match(harness.rows('download-list')[1][0], /Model Three/);
-  assert.match(harness.part('wait').textContent, /Nothing was started/);
-  assert.match(harness.part('live').textContent, /Nothing was started/);
+  assert.match(harness.part('wait').textContent, /nothing was started/);
+  assert.match(harness.part('live').textContent, /nothing was started/);
   assert.equal(harness.document.activeElement, harness.part('start-btn'));
 
   harness.clock.now += 1000;
@@ -1476,7 +1521,7 @@ test('renderer behavioral: a click that lands just after a background refresh ch
   harness.part('start-btn').click();
   await flush();
   assert.equal(harness.ipcCalls.length, 0);
-  assert.match(harness.part('wait').textContent, /Nothing was started/);
+  assert.match(harness.part('wait').textContent, /nothing was started/);
 });
 
 test('renderer behavioral: double click and calls during the closing refresh start only one upgrade', async () => {
@@ -1616,7 +1661,7 @@ test('renderer behavioral: cancel after the current step keeps focus and offers 
   await run;
 
   assert.equal(harness.part('badge').textContent, 'Cancelled');
-  assert.match(harness.part('feedback').textContent, /2 of 5 steps finished\. Summaries & Chat models that are not upgraded yet keep working on CUDA 12/);
+  assert.match(harness.part('feedback').textContent, /2 of 5 steps finished\. Summaries & Chat models that are not upgraded keep working on CUDA 12/);
   assert.deepEqual(harness.rows('remove-list').map(([label]) => label), [
     'Shared CUDA 12 runtime installed by an older AvaNevis version', 'Summaries & Chat CUDA 12 runtime',
   ]);
@@ -1687,10 +1732,10 @@ test('renderer behavioral: a Summaries Repair that main resolves as failed stops
 });
 
 test('renderer behavioral: cancelling the Summaries step from its own Cancel ends as cancelled, never as a failure', async () => {
-  const message = 'Repair was canceled. The model keeps using CUDA 12 until Repair finishes.';
+  const message = 'Repair was cancelled. The model keeps using CUDA 12 until Repair finishes.';
   const cases = {
     'resolved by main': async (opts) => makeAddonStatus(opts.modelId, stillOnCuda12, { state: 'cancelled', modelId: opts.modelId, message }),
-    'rejected without a code': async () => { throw new Error("Error invoking remote method 'setup-summary-model': AbortError: Summary model setup was canceled."); },
+    'rejected without a code': async () => { throw new Error("Error invoking remote method 'setup-summary-model': AbortError: Summaries & Chat setup was cancelled."); },
   };
   for (const [name, onRepairSummary] of Object.entries(cases)) {
     const harness = makeFullLinuxHarness({ onRepairSummary, parakeetCudaQueryResult: makeReadyParakeetResult(), afterRefreshAi: () => {} });

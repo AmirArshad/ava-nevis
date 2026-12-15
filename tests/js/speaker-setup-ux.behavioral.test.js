@@ -398,7 +398,7 @@ test('first-time Speakrs setup confirms download consent and leaves buttons unlo
 
   await cancelledCtx.elements.get('setup-diarization-btn').click();
   assert.equal(cancelledCtx.confirmCalls.length, 1);
-  assert.match(cancelledCtx.confirmCalls[0], /Download Speakrs for speaker identification/i);
+  assert.match(cancelledCtx.confirmCalls[0], /^Download Speaker Identification \(/);
   assert.doesNotMatch(cancelledCtx.confirmCalls[0], /token-free|No account or token/i);
   assert.match(cancelledCtx.confirmCalls[0], /31 MB/);
   assert.match(cancelledCtx.confirmCalls[0], /NVIDIA GPU and driver \(no CUDA Toolkit required\)/);
@@ -619,7 +619,7 @@ test('Recording detail renders error recovery CTA and non-labeled setup hint nav
   assert.equal(errorBanner.classList.contains('is-error'), true);
   assert.match(errorBanner.children[0].children[0].textContent, /CoreML failed to initialize/);
   const errorCta = errorBanner.children[1];
-  assert.equal(errorCta.textContent, 'Open speaker setup');
+  assert.equal(errorCta.textContent, 'Open Speaker Identification');
 
   await errorCta.click();
   assert.deepEqual(ctx.activatedTabs, ['settings']);
@@ -638,7 +638,7 @@ test('Recording detail renders error recovery CTA and non-labeled setup hint nav
   assert.ok(hintBanner);
   assert.equal(hintBanner.classList.contains('is-hint'), true);
   assert.match(hintBanner.children[0].children[0].textContent, /Apple Silicon \(CoreML\)/);
-  assert.equal(hintBanner.children[1].textContent, 'Set up speaker labels');
+  assert.equal(hintBanner.children[1].textContent, 'Set up Speaker Identification');
 });
 
 test('Historical Pyannote/Speakrs speakerNames remain editable and unobstructed when Speakrs is notConfigured', () => {
@@ -745,16 +745,16 @@ test('standalone updateAiAddonSettings preserves Home Retry setup and applyAiAdd
   assert.equal(homeBtn.textContent, 'Retry setup');
 
   // While .is-loading is set, applyAiAddonButtonState preserves 'Setting up...'
-  ctx.setButtonBusy(homeBtn, true, 'Setting up...');
-  assert.equal(homeBtn.textContent, 'Setting up...');
+  ctx.setButtonBusy(homeBtn, true, 'Setting up…');
+  assert.equal(homeBtn.textContent, 'Setting up…');
   assert.equal(homeBtn.classList.contains('is-loading'), true);
 
   ctx.applyAiAddonButtonState({
     setupButton: homeBtn,
     controlState: { canConfigure: true, canValidate: false, canRemove: false },
-    setupLabel: 'Enable speaker identification',
+    setupLabel: 'Enable Speaker Identification',
   });
-  assert.equal(homeBtn.textContent, 'Setting up...');
+  assert.equal(homeBtn.textContent, 'Setting up…');
   assert.equal(homeBtn.disabled, true);
 });
 
@@ -912,7 +912,7 @@ test('late cancel refusal preserves a real terminal failure', async () => {
 
 test('serialized admission cancellation is not logged as setup failure', async () => {
   const ctx = createSpeakerSetupContext({
-    setupDiarizationImpl: async () => { throw new Error("Error invoking remote method 'setup-diarization': Error: Speaker identification setup was canceled."); },
+    setupDiarizationImpl: async () => { throw new Error("Error invoking remote method 'setup-diarization': Error: Speaker Identification setup was cancelled."); },
   });
   await ctx.elements.get('home-setup-diarization-btn').click();
   assert.equal(ctx.aiAddonDownloadState.diarization.error, false);
@@ -980,10 +980,10 @@ test('rejected speaker cancel preserves a concurrent terminal result', async () 
 });
 
 test('shared setup handler retains summary cancellation behavior', async () => {
-  for (const [cancelling, message] of [[true, 'serialized failure'], [false, "Error invoking remote method: Error: Summary model setup was canceled."]]) {
+  for (const [cancelling, message] of [[true, 'serialized failure'], [false, "Error invoking remote method: Error: Summaries & Chat setup was cancelled."]]) {
     const ctx = createSpeakerSetupContext();
     ctx.aiAddonDownloadState.summary.cancelling = cancelling;
-    await ctx.withAiAddonSetupAction('summary', ctx.elements.get('setup-summary-btn'), 'Installing...', 'Summary model setup', async () => { throw new Error(message); });
+    await ctx.withAiAddonSetupAction('summary', ctx.elements.get('setup-summary-btn'), 'Installing…', 'Summary model setup', async () => { throw new Error(message); });
     assert.equal(ctx.aiAddonDownloadState.summary.terminal, true);
     assert.equal(ctx.aiAddonDownloadState.summary.error, false);
     ctx.clearAiAddonProgressHideTimer('summary');

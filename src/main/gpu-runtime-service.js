@@ -487,7 +487,7 @@ function createGpuRuntimeService(deps) {
     return cachedSummaryCudaStatus;
   }
 
-  function createGpuRuntimeCancelError(message = 'GPU runtime setup was canceled.') {
+  function createGpuRuntimeCancelError(message = 'GPU runtime setup was cancelled.') {
     const error = new Error(message);
     error.code = 'GPU_RUNTIME_ACTION_CANCELLED';
     error.name = 'AbortError';
@@ -500,7 +500,7 @@ function createGpuRuntimeService(deps) {
     }
     const reason = signal.reason && signal.reason.message
       ? signal.reason.message
-      : message || 'GPU runtime setup was canceled.';
+      : message || 'GPU runtime setup was cancelled.';
     throw createGpuRuntimeCancelError(reason);
   }
 
@@ -518,7 +518,7 @@ function createGpuRuntimeService(deps) {
     fsModule,
     cancelSignal = null,
   }) {
-    throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was canceled.');
+    throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was cancelled.');
     let fingerprints = '';
     try {
       const validatedRoot = validateLinuxCudaManagedRoot(managedRoot, fsModule);
@@ -575,7 +575,7 @@ function createGpuRuntimeService(deps) {
       catalog,
       fsModule,
     });
-    throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was canceled.');
+    throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was cancelled.');
     if (result && result.ok) {
       try {
         linuxCudaIntegrityMemo = {
@@ -972,7 +972,7 @@ function createGpuRuntimeService(deps) {
       }
     }
 
-    throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was canceled.');
+    throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was cancelled.');
     return new Promise((resolve, reject) => {
       const finish = (status) => {
         const withPresence = attachManagedRuntimePresence(status);
@@ -1036,7 +1036,7 @@ function createGpuRuntimeService(deps) {
       }
 
       try {
-        throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was canceled.');
+        throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was cancelled.');
       } catch (error) {
         reject(error);
         return;
@@ -1066,7 +1066,7 @@ function createGpuRuntimeService(deps) {
 
   function createGpuRuntimeInstallRetiredError() {
     const error = new Error(
-      'AvaNevis no longer installs a CUDA runtime. Speaker ID and Summaries & Chat use your NVIDIA driver directly. '
+      'AvaNevis no longer installs a CUDA runtime. Speaker Identification and Summaries & Chat use your NVIDIA driver directly. '
       + 'Parakeet GPU transcription has its own setup in Settings > Transcription.',
     );
     error.code = 'unsupportedPlatform';

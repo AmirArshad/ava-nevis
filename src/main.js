@@ -539,10 +539,10 @@ function abortInFlightAiSetup() {
 function abortInFlightAiWork() {
   abortInFlightAiSetup();
   if (summaryService) {
-    summaryService.abortActiveSummaryForQuit('Summary generation was canceled because the app is quitting.');
+    summaryService.abortActiveSummaryForQuit('Summary generation was cancelled because the app is quitting.');
   }
   if (historyQaService) {
-    historyQaService.cancelActiveQuestion('Local Q&A was canceled because the app is quitting.');
+    historyQaService.cancelActiveQuestion('Local Q&A was cancelled because the app is quitting.');
   }
 }
 
@@ -580,7 +580,7 @@ async function drainAiWorkBeforeQuit() {
 
   abortInFlightAiSetup();
   if (summaryService) {
-    summaryService.abortActiveSummaryForQuit('Summary generation was canceled because the app is quitting.');
+    summaryService.abortActiveSummaryForQuit('Summary generation was cancelled because the app is quitting.');
   }
 
   if (skipComputeDrain) {

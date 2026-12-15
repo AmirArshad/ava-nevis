@@ -230,7 +230,7 @@ test('History Retry is hidden with a plain reason when Parakeet v3 cannot transc
   assert.match(detail, /const pending = pendingStatus && retryAvailability\.available;/);
   // The generated "awaiting" placeholder stays hidden for any pending recording,
   // including one Parakeet v3 cannot transcribe.
-  assert.match(detail, /!\(pendingStatus && generatedPlaceholder\)/);
+  assert.match(detail, /if \(hasMeetingTranscript\(fullMeeting\)\)/);
   assert.doesNotMatch(appSource, /retry-whisper-transcription-btn|whisper-retry-modal|buildWhisperRetryOptions/);
 });
 
@@ -270,7 +270,7 @@ test('Store-mode Parakeet download-size copy and removal confirmation omit runti
 
   storeCtx.renderTranscriptionEngineSettings();
   assert.equal(storeNodes.get('parakeet-download-size').hidden, false);
-  assert.equal(storeNodes.get('parakeet-download-size').textContent, 'Model download: 123456 B (runtime included with app).');
+  assert.equal(storeNodes.get('parakeet-download-size').textContent, 'Model download: 123456 B (runtime included with AvaNevis).');
   assert.equal(storeNodes.get('parakeet-status-text').textContent, 'Download the Parakeet v3 model to use it on this device.');
 
   await storeCtx.removeParakeetEngine();

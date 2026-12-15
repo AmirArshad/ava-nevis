@@ -135,7 +135,7 @@
   }
 
   function formatAiAddonProgressText(progress) {
-    const message = progress && progress.message ? progress.message : 'Working...';
+    const message = progress && progress.message ? progress.message : 'Working…';
     const percent = Number.isFinite(progress && progress.percent)
       ? Math.max(0, Math.min(100, progress.percent))
       : null;

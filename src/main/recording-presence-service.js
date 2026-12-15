@@ -63,8 +63,8 @@ function buildTrayView(captureState, now = Date.now()) {
   if (state === 'starting') {
     return {
       title: 'REC',
-      tooltip: 'AvaNevis - Starting recording...',
-      statusLabel: 'Starting recording...',
+      tooltip: 'AvaNevis - Starting recording…',
+      statusLabel: 'Starting recording…',
       trayImage: 'recording',
     };
   }
@@ -88,7 +88,7 @@ function buildTrayView(captureState, now = Date.now()) {
     return {
       title: '',
       tooltip: 'AvaNevis - Finishing recording',
-      statusLabel: 'Finishing recording...',
+      statusLabel: 'Finishing recording…',
       trayImage: 'idle',
     };
   }
@@ -97,7 +97,7 @@ function buildTrayView(captureState, now = Date.now()) {
     return {
       title: '',
       tooltip: 'AvaNevis - Cancelling recording',
-      statusLabel: 'Cancelling recording...',
+      statusLabel: 'Cancelling recording…',
       trayImage: 'idle',
     };
   }

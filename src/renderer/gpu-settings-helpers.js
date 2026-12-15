@@ -78,9 +78,9 @@
   function getUnsupportedGpuSettingsCopy(platform) {
     if (platform === 'linux') {
       return {
-        description: 'No NVIDIA GPU was detected. Transcription uses Parakeet on CPU. Speaker ID and Summaries & Chat need an NVIDIA GPU and driver (tested on CachyOS x86_64 with an RTX 4070; other NVIDIA Linux setups are best-effort).',
+        description: 'No NVIDIA GPU was detected. Transcription can use the CPU (int8). Speaker Identification and Summaries & Chat need an NVIDIA GPU and driver (tested on CachyOS x86_64 with an RTX 4070; other NVIDIA Linux setups are best-effort).',
         statusLabel: 'CPU transcription',
-        diagnostics: 'Speaker ID and Summaries & Chat need an NVIDIA GPU and driver; transcription does not.',
+        diagnostics: 'Speaker Identification and Summaries & Chat need an NVIDIA GPU and driver; transcription does not.',
       };
     }
     return {
@@ -91,15 +91,15 @@
   }
 
   function getLinuxCudaSettingsDescription() {
-    return 'Speaker ID uses your NVIDIA driver directly. Summaries & Chat requires a CUDA 13-capable NVIDIA driver, and Parakeet GPU transcription has its own setup in Settings > Transcription. Tested on CachyOS x86_64 with an NVIDIA RTX 4070; other NVIDIA Linux setups are best-effort.';
+    return 'Speaker Identification uses your NVIDIA driver directly. Summaries & Chat requires a CUDA 13-capable NVIDIA driver, and Parakeet GPU transcription has its own setup in Settings > Transcription. Tested on CachyOS x86_64 with an NVIDIA RTX 4070; other NVIDIA Linux setups are best-effort.';
   }
 
   function getLinuxLegacyCudaRuntimeCopy() {
-    return 'Speaker ID does not use it. Older Summaries & Chat installations may still need it. First, run Repair in Summaries & Chat to move them to CUDA 13. You can then uninstall the older runtime here.';
+    return 'Speaker Identification does not use it. Older Summaries & Chat installations may still need it. First, run Repair in Summaries & Chat to move them to CUDA 13. You can then uninstall the older runtime here.';
   }
 
   function getLinuxCudaUninstallConfirmSuffix() {
-    return 'Speaker ID does not use it. Summaries & Chat models set up before this version that still need it stop working until you run Repair in Summaries & Chat. Transcription is not affected.\n\n';
+    return 'Speaker Identification does not use it. Summaries & Chat models set up before this version that still need it stop working until you run Repair in Summaries & Chat. Transcription is not affected.\n\n';
   }
 
   function hasLinuxManagedCudaRuntime(cudaInfo) {
@@ -147,7 +147,7 @@
     if (platform === 'darwin') {
       if (arch === 'arm64') {
         return {
-          description: 'Apple Silicon Metal, MLX, and CoreML acceleration is built in for Parakeet, Speaker ID, and Summaries & Chat. No NVIDIA driver or CUDA setup is needed.',
+          description: 'Apple Silicon Metal, MLX, and CoreML acceleration is built in for Parakeet, Speaker Identification, and Summaries & Chat. No NVIDIA driver or CUDA setup is needed.',
           statusLabel: 'Apple Silicon (Built-in)',
           guidanceTitle: '',
           guidanceBody: '',
@@ -155,8 +155,8 @@
         };
       }
       return {
-        description: 'Apple Silicon (arm64) is required on macOS for Parakeet v3 transcription, Speaker ID, and Summaries & Chat. Intel Macs are not supported.',
-        statusLabel: 'Apple Silicon Required',
+        description: 'Apple Silicon (arm64) is required on macOS for Parakeet v3 transcription, Speaker Identification, and Summaries & Chat. Intel Macs are not supported.',
+        statusLabel: 'Apple Silicon required',
         guidanceTitle: 'Apple Silicon required on macOS',
         guidanceBody: 'Apple Silicon (arm64) is required for Metal, MLX, and CoreML acceleration and Parakeet v3 transcription on macOS.',
         links: [],
@@ -181,20 +181,20 @@
 
       if (!hasGpu) {
         return {
-          description: 'No NVIDIA GPU or driver was detected. Parakeet ONNX CPU (int8) transcription works without a GPU. Speaker ID and Summaries & Chat require an NVIDIA GPU and driver.',
-          statusLabel: 'CPU Only',
+          description: 'No NVIDIA GPU or driver was detected. CPU (int8) transcription does not need a GPU. Speaker Identification and Summaries & Chat require an NVIDIA GPU and driver.',
+          statusLabel: 'CPU only',
           guidanceTitle: 'NVIDIA GPU and driver required for GPU features',
-          guidanceBody: 'Install or update your NVIDIA driver to enable Speaker ID (driver-only, no CUDA Toolkit required) and Summaries & Chat. Parakeet GPU transcription has its own setup in Settings > Transcription.',
+          guidanceBody: 'Install or update your NVIDIA driver to enable Speaker Identification (driver-only, no CUDA Toolkit required) and Summaries & Chat. Parakeet GPU transcription has its own setup in Settings > Transcription.',
           links: [driverLink],
         };
       }
 
       if (isUnsupportedGpu) {
         return {
-          description: `${gpuName} is older than Turing (compute capability ${computeCap}, requires 7.5+). Recording and Parakeet ONNX CPU (int8) transcription work normally.`,
-          statusLabel: 'CPU Only',
+          description: `${gpuName} is older than Turing (compute capability ${computeCap}, requires 7.5+). Recording and CPU (int8) transcription do not need a supported NVIDIA GPU.`,
+          statusLabel: 'CPU only',
           guidanceTitle: 'GPU not supported by CUDA 13',
-          guidanceBody: `${gpuName} is not supported by CUDA 13. Transcription runs on CPU (Parakeet ONNX int8). GPU transcription, Speaker ID, and Summaries & Chat require a Turing or newer NVIDIA GPU.`,
+          guidanceBody: `${gpuName} is not supported by CUDA 13. Transcription can use the CPU (int8). GPU transcription, Speaker Identification, and Summaries & Chat require a Turing or newer NVIDIA GPU.`,
           links: [],
         };
       }
@@ -206,7 +206,7 @@
         );
         return {
           description: `${gpuName} detected, but the NVIDIA driver is too old for CUDA 13.`,
-          statusLabel: 'Driver Update Needed',
+          statusLabel: 'Driver update needed',
           guidanceTitle: 'Update your NVIDIA driver',
           guidanceBody: `Install NVIDIA driver ${minVersion} or newer for CUDA 13 features, then restart AvaNevis.`,
           links: [driverLink],
@@ -215,7 +215,7 @@
 
       if (effectiveSystemCuda && effectiveSystemCuda.cuda13) {
         return {
-          description: 'Speaker ID uses your NVIDIA driver directly. GPU transcription and Summaries & Chat download their own CUDA 13 files when you set them up.',
+          description: 'Speaker Identification uses your NVIDIA driver directly. GPU transcription and Summaries & Chat download their own CUDA 13 files when you set them up.',
           statusLabel: 'CUDA 13 Ready',
           guidanceTitle: '',
           guidanceBody: '',
@@ -224,8 +224,8 @@
       }
 
       return {
-        description: 'Speaker ID uses your NVIDIA driver directly. GPU transcription (Settings > Transcription) and Summaries & Chat download their own CUDA 13 files when you set them up.',
-        statusLabel: 'Driver Detected',
+        description: 'Speaker Identification uses your NVIDIA driver directly. GPU transcription (Settings > Transcription) and Summaries & Chat download their own CUDA 13 files when you set them up.',
+        statusLabel: 'Driver detected',
         guidanceTitle: '',
         guidanceBody: '',
         links: [],
@@ -247,24 +247,24 @@
           description: unsupported.description,
           statusLabel: unsupported.statusLabel,
           guidanceTitle: 'NVIDIA GPU and driver required for GPU features',
-          guidanceBody: 'Parakeet ONNX CPU (int8) transcription works without a GPU. Speaker ID (CUDA-only, Turing or newer) uses your NVIDIA driver directly, and Summaries & Chat requires a CUDA 13-capable NVIDIA driver.',
+          guidanceBody: 'CPU (int8) transcription does not need a GPU. Speaker Identification (CUDA-only, Turing or newer) uses your NVIDIA driver directly, and Summaries & Chat requires a CUDA 13-capable NVIDIA driver.',
           links: [driverLink],
         };
       }
 
       if (isUnsupportedGpu) {
         return {
-          description: `${gpuName} is older than Turing (compute capability ${computeCap}, requires 7.5+). Transcription runs on CPU (Parakeet ONNX int8).`,
+          description: `${gpuName} is older than Turing (compute capability ${computeCap}, requires 7.5+). Transcription can use the CPU (int8).`,
           statusLabel: 'CPU transcription',
           guidanceTitle: 'GPU not supported by CUDA 13',
-          guidanceBody: `${gpuName} is not supported by CUDA 13. Transcription runs on CPU (Parakeet ONNX int8). On Linux, Speaker ID and Summaries & Chat require a Turing or newer NVIDIA GPU (no CPU fallback).`,
+          guidanceBody: `${gpuName} is not supported by CUDA 13. Transcription can use the CPU (int8). On Linux, Speaker Identification and Summaries & Chat require a Turing or newer NVIDIA GPU (no CPU fallback).`,
           links: [],
         };
       }
 
       return {
         description: `${gpuName} detected. ${getLinuxCudaSettingsDescription()}`,
-        statusLabel: 'Driver Detected',
+        statusLabel: 'Driver detected',
         guidanceTitle: legacyRuntime ? 'Older CUDA 12 runtime still installed' : '',
         guidanceBody: legacyRuntime ? getLinuxLegacyCudaRuntimeCopy() : '',
         links: [],

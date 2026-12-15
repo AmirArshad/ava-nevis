@@ -752,9 +752,9 @@
     if (activeCount > 0) {
       const pct = overallPercent !== null ? `, ${overallPercent}% complete` : ', in progress';
       const errSuffix = errorCount > 0 ? `, ${errorCount} failed` : '';
-      pillAriaLabel = `${pillLabel}${pct}${errSuffix}. Open downloads details`;
+      pillAriaLabel = `${pillLabel}${pct}${errSuffix}. Open Downloads`;
     } else if (errorCount > 0) {
-      pillAriaLabel = `${pillLabel}. Open downloads details`;
+      pillAriaLabel = `${pillLabel}. Open Downloads`;
     }
 
     const items = ordered.map((entry) => {
@@ -780,10 +780,6 @@
       };
     });
 
-    const primarySettingsTarget = ordered.length > 0
-      ? (ordered[0].settingsTarget || 'ai-addons')
-      : 'ai-addons';
-
     return {
       visible,
       activeCount,
@@ -796,7 +792,6 @@
       pillFailedLabel,
       pillAriaLabel,
       popoverSummary,
-      primarySettingsTarget,
       items,
     };
   }

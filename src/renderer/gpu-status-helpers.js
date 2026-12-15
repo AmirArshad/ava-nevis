@@ -138,32 +138,32 @@
       || (backends.parakeetGpu && backends.parakeetGpu.status === 'unsupported_gpu')
       || (driver.computeCapability != null && driver.computeCapability !== '' && Number(driver.computeCapability) < 7.5);
 
-    let badgeText = 'CPU Only';
+    let badgeText = 'CPU only';
     let badgeClass = '';
     if (isRechecking) {
       badgeText = 'Checking…';
       badgeClass = 'installing';
     } else if (overallStatus === 'not_checked') {
-      badgeText = 'Not Checked';
+      badgeText = 'Not checked';
       badgeClass = '';
     } else if (overallStatus === 'ready') {
-      badgeText = 'GPU Ready';
+      badgeText = 'GPU ready';
       badgeClass = 'enabled';
     } else if (unsupportedGpu) {
-      badgeText = 'CPU Only';
+      badgeText = 'CPU only';
       badgeClass = 'disabled';
     } else if (overallStatus === 'partial') {
       badgeText = 'Partial GPU';
       badgeClass = 'disabled';
     } else if (overallStatus === 'driver_too_old') {
-      badgeText = 'Driver Update Needed';
+      badgeText = 'Driver update needed';
       badgeClass = 'disabled';
     } else if (overallStatus === 'missing_components') {
-      badgeText = 'Setup Needed';
+      badgeText = 'Setup needed';
       badgeClass = 'disabled';
     }
 
-    const description = 'Microsoft Store builds use your PC\'s installed NVIDIA driver, CUDA Toolkit, and cuDNN 9 directly. Recording and CPU transcription work on any Windows PC.';
+    const description = 'Microsoft Store builds use your PC\'s installed NVIDIA driver, CUDA Toolkit, and cuDNN 9 directly. Recording and CPU (int8) transcription do not need them.';
 
     const driverTooOld = hasDriver && (
       (backends.speakrs && backends.speakrs.status === 'driver_too_old')
@@ -228,15 +228,15 @@
     const features = [
       {
         id: 'recordingAndCpu',
-        label: 'Recording & CPU Transcription',
+        label: 'Recording and CPU transcription',
         ready: true,
         statusText: 'Ready',
         tone: 'success',
-        detail: 'Audio recording and bundled Parakeet CPU (int8) transcription are always ready.',
+        detail: 'Recording is ready. CPU (int8) transcription is available after downloading the Parakeet model.',
       },
       {
         id: 'speakrs',
-        label: 'Speaker ID',
+        label: 'Speaker Identification',
         ready: speakrsReady,
         statusText: speakrsReady
           ? 'Ready'
@@ -316,15 +316,15 @@
         guidance = {
           visible: true,
           title: 'Running in CPU mode',
-          body: 'No NVIDIA GPU or driver was detected. Recording and CPU transcription work normally. Speaker ID, Summaries & Chat, and GPU transcription require an NVIDIA GPU.',
+          body: 'No NVIDIA GPU or driver was detected. Recording and CPU (int8) transcription do not need an NVIDIA GPU. Speaker Identification, Summaries & Chat, and GPU transcription require an NVIDIA GPU.',
           links: [driverLink],
         };
       } else if (unsupportedGpu) {
         const gpuLabel = driver.gpuName || 'This NVIDIA GPU';
         guidance = {
           visible: true,
-          title: 'GPU not supported by CUDA 13 (running on CPU)',
-          body: `${gpuLabel} is older than Turing (compute capability below 7.5). Recording and Parakeet ONNX CPU (int8) transcription work normally. Speaker ID, Summaries & Chat, and GPU transcription require a Turing or newer NVIDIA GPU.`,
+          title: 'GPU not supported by CUDA 13',
+          body: `${gpuLabel} is older than Turing (compute capability below 7.5). Recording and CPU (int8) transcription do not need a supported NVIDIA GPU. Speaker Identification, Summaries & Chat, and GPU transcription require a Turing or newer NVIDIA GPU.`,
           links: [],
         };
       } else if (driverTooOld) {
@@ -381,7 +381,7 @@
         guidance = {
           visible: true,
           title: 'Install cuDNN 9 for GPU transcription',
-          body: 'Speaker ID and Summaries & Chat are ready. Install NVIDIA cuDNN 9 for CUDA 13 to enable Parakeet GPU, then select Re-check.',
+          body: 'Speaker Identification and Summaries & Chat have what they need. GPU transcription also needs cuDNN 9 for CUDA 13. Install it, then select Re-check.',
           links: [cudnn13Link],
         };
       } else if (backends.parakeetGpu && !backends.parakeetGpu.ready
@@ -393,8 +393,8 @@
             ? 'Install CUDA 13 Toolkit for GPU transcription'
             : 'Install CUDA 13 Toolkit and cuDNN 9 for GPU transcription',
           body: hasCuda13Cudnn9
-            ? 'Speaker ID and Summaries & Chat are ready. Parakeet GPU requires CUDA 13 Toolkit. Select Re-check after installing.'
-            : 'Speaker ID and Summaries & Chat are ready. Parakeet GPU requires CUDA 13 Toolkit plus cuDNN 9 (for CUDA 13). Select Re-check after installing.',
+            ? 'Speaker Identification and Summaries & Chat have what they need. GPU transcription also needs the CUDA 13 Toolkit. Install it, then select Re-check.'
+            : 'Speaker Identification and Summaries & Chat have what they need. GPU transcription also needs the CUDA 13 Toolkit and cuDNN 9 for CUDA 13. Install them, then select Re-check.',
           links: buildParakeetMissingLinks(),
         };
       } else {
@@ -405,8 +405,8 @@
             ? 'Install CUDA 13 Toolkit and cuDNN 9'
             : 'Install CUDA Toolkits and cuDNN 9',
           body: llamaNeedsCuda13
-            ? 'Speaker ID is ready with your NVIDIA driver. Install CUDA 13 Toolkit for Summaries & Chat, and add cuDNN 9 (for CUDA 13) for Parakeet GPU. Select Re-check after installing.'
-            : 'Speaker ID is ready with your NVIDIA driver. Install CUDA 12 Toolkit for Summaries & Chat, and CUDA 13 Toolkit plus cuDNN 9 (for CUDA 13) for Parakeet GPU. Select Re-check after installing.',
+            ? 'Speaker Identification needs only the NVIDIA driver. Summaries & Chat need the CUDA 13 Toolkit. GPU transcription also needs cuDNN 9 for CUDA 13. Install them, then select Re-check.'
+            : 'Speaker Identification needs only the NVIDIA driver. Summaries & Chat need the CUDA 12 Toolkit. GPU transcription needs the CUDA 13 Toolkit and cuDNN 9 for CUDA 13. Install them, then select Re-check.',
           links: uniqueLinks([
             ...(llamaNeedsCuda13 ? [] : [{ label: 'CUDA 12 Toolkit Archive', url: urls.cuda12Archive || STORE_NVIDIA_URLS.cuda12Archive }]),
             cuda13Link,
@@ -504,7 +504,7 @@
         const gpuLabel = driver.gpuName || 'This NVIDIA GPU';
         return {
           title: 'GPU not supported by CUDA 13',
-          message: `${gpuLabel} is older than Turing (compute capability below 7.5). Transcription runs on CPU (Parakeet ONNX int8). GPU features require a Turing or newer NVIDIA GPU.`,
+          message: `${gpuLabel} is older than Turing (compute capability below 7.5). Transcription can use the CPU (int8). GPU features require a Turing or newer NVIDIA GPU.`,
           missingComponent: 'Turing or newer NVIDIA GPU',
           action: 'cpu_only',
           links: [],
@@ -513,8 +513,8 @@
 
       if (!hasDriver || (entry && entry.status === 'unavailable')) {
         const messages = {
-          parakeet: 'No NVIDIA GPU or driver was detected. Parakeet GPU requires an NVIDIA driver, CUDA 13 Toolkit, and cuDNN 9 (for CUDA 13). Parakeet ONNX CPU (int8) is available without a GPU.',
-          speakrs: 'Speaker ID requires an NVIDIA GPU and compatible NVIDIA driver (no CUDA Toolkit or cuDNN install is required).',
+          parakeet: 'No NVIDIA GPU or driver was detected. Parakeet GPU requires an NVIDIA driver, CUDA 13 Toolkit, and cuDNN 9 (for CUDA 13). CPU (int8) transcription does not need a GPU.',
+          speakrs: 'Speaker Identification requires an NVIDIA GPU and compatible NVIDIA driver (no CUDA Toolkit or cuDNN install is required).',
           summary: 'Summaries & Chat require an NVIDIA GPU, NVIDIA driver, and matching CUDA Toolkit.',
         };
         return {
@@ -537,16 +537,16 @@
       if (normalizedBackend === 'speakrs') {
         if (entry && entry.ready) {
           return {
-            title: 'Speaker ID GPU ready',
-            message: 'NVIDIA GPU and driver detected. Speaker ID uses your NVIDIA driver directly — no CUDA Toolkit or cuDNN install is required.',
+            title: 'Speaker Identification GPU ready',
+            message: 'NVIDIA GPU and driver detected. Speaker Identification uses your NVIDIA driver directly. No CUDA Toolkit or cuDNN installation is required.',
             missingComponent: null,
             links: [],
           };
         }
         return {
-          title: 'NVIDIA driver required for Speaker ID',
+          title: 'NVIDIA driver required for Speaker Identification',
           message: (entry && (entry.guidance || entry.reason))
-            || 'Speaker ID requires an NVIDIA GPU and compatible NVIDIA driver (no CUDA Toolkit or cuDNN install is required).',
+            || 'Speaker Identification requires an NVIDIA GPU and compatible NVIDIA driver (no CUDA Toolkit or cuDNN install is required).',
           missingComponent: 'NVIDIA driver',
           links: [driverLink],
         };
@@ -587,7 +587,7 @@
       }
 
       const featureName = 'Parakeet GPU';
-      const cpuNote = ' Parakeet ONNX CPU (int8) is available without a GPU.';
+      const cpuNote = ' CPU (int8) transcription does not need a GPU.';
       if (entry && entry.ready) {
         return {
           title: `${featureName} ready`,
@@ -628,7 +628,7 @@
         const gpuLabel = (gpuInfo && gpuInfo.gpuName) || (detectedDriver && detectedDriver.gpuName) || 'This NVIDIA GPU';
         return {
           title: 'GPU not supported by CUDA 13',
-          message: `${gpuLabel} is older than Turing (compute capability below 7.5). Transcription runs on CPU (Parakeet ONNX int8). GPU features require a Turing or newer NVIDIA GPU.`,
+          message: `${gpuLabel} is older than Turing (compute capability below 7.5). Transcription can use the CPU (int8). GPU features require a Turing or newer NVIDIA GPU.`,
           missingComponent: 'Turing or newer NVIDIA GPU',
           action: 'cpu_only',
           links: [],
@@ -642,7 +642,7 @@
         if (!hasGpu) {
           return {
             title: 'NVIDIA driver required for Parakeet GPU',
-            message: 'Parakeet GPU acceleration requires an NVIDIA GPU with a driver that supports CUDA 13. Parakeet ONNX CPU (int8) is available without a GPU.',
+            message: 'Parakeet GPU acceleration requires an NVIDIA GPU with a driver that supports CUDA 13. CPU (int8) transcription does not need a GPU.',
             missingComponent: 'NVIDIA driver',
             action: 'cpu_only',
             links: [driverLink],
@@ -660,7 +660,7 @@
         }
         return {
           title: 'NVIDIA GPU detected',
-          message: 'Parakeet GPU setup in Settings > Transcription downloads its isolated pinned CUDA 13 runtime. Parakeet ONNX CPU (int8) is also available.',
+          message: 'Parakeet GPU setup in Settings > Transcription downloads a separate CUDA 13 runtime. CPU (int8) transcription is also available.',
           missingComponent: null,
           action: 'download_in_app',
           links: [],
@@ -670,8 +670,8 @@
       if (normalizedBackend === 'speakrs') {
         if (!hasGpu) {
           return {
-            title: 'NVIDIA GPU and driver required for Speaker ID',
-            message: 'Speaker ID needs a compatible NVIDIA GPU and driver. No CUDA Toolkit or cuDNN installation is required.',
+            title: 'NVIDIA GPU and driver required for Speaker Identification',
+            message: 'Speaker Identification needs a compatible NVIDIA GPU and driver. No CUDA Toolkit or cuDNN installation is required.',
             missingComponent: 'NVIDIA GPU and compatible NVIDIA driver',
             action: 'cpu_only',
             links: [driverLink],
@@ -681,7 +681,7 @@
           const minVersion = extractMinimumDriverVersion(sysBackends.speakrs, '527.41', availability);
           return {
             title: 'Update your NVIDIA driver',
-            message: `Speaker ID needs NVIDIA driver ${minVersion} or newer. Update your driver, then restart AvaNevis.`,
+            message: `Speaker Identification needs NVIDIA driver ${minVersion} or newer. Update your driver, then restart AvaNevis.`,
             missingComponent: 'NVIDIA driver',
             action: 'update_driver_and_recheck',
             links: [driverLink],
@@ -689,16 +689,16 @@
         }
         if (availability && availability.supported === false) {
           return {
-            title: 'NVIDIA GPU and driver required for Speaker ID',
-            message: 'Speaker ID needs a compatible NVIDIA GPU and driver. No CUDA Toolkit or cuDNN installation is required.',
+            title: 'NVIDIA GPU and driver required for Speaker Identification',
+            message: 'Speaker Identification needs a compatible NVIDIA GPU and driver. No CUDA Toolkit or cuDNN installation is required.',
             missingComponent: 'NVIDIA GPU and compatible NVIDIA driver',
             action: 'cpu_only',
             links: [driverLink],
           };
         }
         return {
-          title: 'Speaker ID GPU ready',
-          message: 'Speaker ID uses your NVIDIA driver directly. No CUDA Toolkit or cuDNN installation is required.',
+          title: 'Speaker Identification GPU ready',
+          message: 'Speaker Identification uses your NVIDIA driver directly. No CUDA Toolkit or cuDNN installation is required.',
           missingComponent: null,
           action: 'none',
           links: [],
@@ -749,13 +749,13 @@
       const computeCap = (gpuInfo && gpuInfo.computeCapability) || null;
       const reasonText = String((availability && availability.reason) || '');
       const isUnsupportedGpu = (computeCap != null && computeCap !== '' && Number(computeCap) < 7.5)
-        || /compute capability\s*7\.5|older than.*turing|older than speaker id supports/i.test(reasonText);
+        || /compute capability\s*7\.5|older than.*turing|older than speaker id(?:entification)? supports/i.test(reasonText);
 
       if (isUnsupportedGpu) {
         const gpuLabel = (gpuInfo && gpuInfo.gpuName) || 'This NVIDIA GPU';
         return {
           title: 'GPU not supported by CUDA 13',
-          message: `${gpuLabel} is older than Turing (compute capability below 7.5). Transcription runs on CPU (Parakeet ONNX int8). On Linux, Speaker ID and Summaries & Chat require a Turing or newer NVIDIA GPU (no CPU fallback).`,
+          message: `${gpuLabel} is older than Turing (compute capability below 7.5). Transcription can use the CPU (int8). On Linux, Speaker Identification and Summaries & Chat require a Turing or newer NVIDIA GPU (no CPU fallback).`,
           missingComponent: 'Turing or newer NVIDIA GPU',
           action: 'cpu_only',
           links: [],
@@ -767,14 +767,14 @@
         if (!hasGpu) {
           return {
             title: 'NVIDIA GPU and driver required for Parakeet GPU',
-            message: 'Parakeet GPU acceleration on Linux requires an NVIDIA GPU with a driver that supports CUDA 13. Parakeet ONNX CPU (int8) works without a GPU.',
+            message: 'Parakeet GPU acceleration on Linux requires an NVIDIA GPU with a driver that supports CUDA 13. CPU (int8) transcription does not need a GPU.',
             missingComponent: 'NVIDIA GPU and driver',
             links: [driverLink],
           };
         }
         return {
           title: 'NVIDIA GPU detected',
-          message: 'Parakeet GPU setup in Settings > Transcription downloads its pinned CUDA 13 runtime. Parakeet ONNX CPU (int8) is also available.',
+          message: 'Parakeet GPU setup in Settings > Transcription downloads a separate CUDA 13 runtime. CPU (int8) transcription is also available.',
           missingComponent: null,
           links: [],
         };
@@ -785,15 +785,15 @@
       if (normalizedBackend === 'speakrs') {
         if (!hasGpu || (availability && availability.supported === false)) {
           return {
-            title: 'NVIDIA GPU and driver required for Speaker ID',
-            message: 'Speaker ID on Linux is CUDA-only (no CPU fallback) and requires an NVIDIA GPU (Turing or newer) and driver. No CUDA Toolkit install is required.',
+            title: 'NVIDIA GPU and driver required for Speaker Identification',
+            message: 'Speaker Identification on Linux is CUDA-only (no CPU fallback) and requires an NVIDIA GPU (Turing or newer) and driver. No CUDA Toolkit install is required.',
             missingComponent: 'NVIDIA GPU and driver',
             links: [driverLink],
           };
         }
         return {
-          title: 'Speaker ID GPU ready',
-          message: 'NVIDIA GPU and driver detected. Speaker ID runs directly on your NVIDIA driver; no CUDA Toolkit install is required.',
+          title: 'Speaker Identification GPU ready',
+          message: 'NVIDIA GPU and driver detected. Speaker Identification runs directly on your NVIDIA driver. No CUDA Toolkit installation is required.',
           missingComponent: null,
           links: [],
         };

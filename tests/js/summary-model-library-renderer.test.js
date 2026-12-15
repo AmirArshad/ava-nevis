@@ -369,7 +369,7 @@ test('renderChatModelChoice implements 0/1/2+ usable model UX without duplicate 
   assert.equal(els['chat-model-select'].hidden, true);
   assert.equal(els['chat-model-label'].hidden, true);
   assert.equal(els['chat-manage-models'].hidden, false);
-  assert.equal(els['chat-manage-models'].textContent, 'Set up a model');
+  assert.equal(els['chat-manage-models'].textContent, 'Set up Summaries & Chat');
 
   // 1 usable model
   library = { defaultModelId: 'a', models: [{ modelId: 'a', modelName: 'Qwen3.5 9B', installed: true, setupComplete: true, status: 'ready' }] };
@@ -1180,7 +1180,7 @@ test('Cancel setup followed by AI_ADDON_SETUP_CANCELLED rejection suppresses err
   await cancelBtn.click();
   assert.equal(ctx.aiAddonDownloadState.summary.cancelling, true);
 
-  const cancelError = new Error('Summary model setup was canceled.');
+  const cancelError = new Error('Summaries & Chat setup was cancelled.');
   cancelError.code = 'AI_ADDON_SETUP_CANCELLED';
   rejectSetup(cancelError);
   await clickPromise;

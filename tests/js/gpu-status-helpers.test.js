@@ -61,7 +61,7 @@ test('shouldShowStoreGpuStatusPanel shows only for Windows Store builds and stay
 test('buildStoreGpuStatusViewModel covers all 6 Store GPU states with plain copy and trusted NVIDIA links', () => {
   // 1. Clean Windows (no GPU)
   const s1 = buildStoreGpuStatusViewModel(makeSystemCuda());
-  assert.equal(s1.badgeText, 'CPU Only');
+  assert.equal(s1.badgeText, 'CPU only');
   assert.equal(s1.features.find((f) => f.id === 'recordingAndCpu').ready, true);
   assert.equal(s1.features.find((f) => f.id === 'speakrs').ready, false);
   assert.equal(s1.features.find((f) => f.id === 'llamaCpp').ready, false);
@@ -110,7 +110,7 @@ test('buildStoreGpuStatusViewModel covers all 6 Store GPU states with plain copy
   assert.equal(s4.features.find((f) => f.id === 'llamaCpp').ready, true);
   assert.equal(s4.features.find((f) => f.id === 'llamaCpp').statusText, 'Ready (CUDA 12)');
   assert.equal(s4.features.find((f) => f.id === 'parakeetGpu').statusText, 'CUDA 13 + cuDNN 9 needed');
-  assert.match(s4.guidance.body, /Parakeet GPU requires CUDA 13 Toolkit plus cuDNN 9 \(for CUDA 13\)/);
+  assert.match(s4.guidance.body, /GPU transcription also needs the CUDA 13 Toolkit and cuDNN 9 for CUDA 13/);
   assert.doesNotMatch(s4.guidance.body, /CUDA 12 Toolkit/);
 
   // 5. Full CUDA 13 + cuDNN 9 ready
@@ -120,7 +120,7 @@ test('buildStoreGpuStatusViewModel covers all 6 Store GPU states with plain copy
     cuda13: { major: 13, minor: 1, version: '13.1', binDir: 'C:\\CUDA\\v13.1\\bin' },
     cudnn9: { found: true, version: '9.10', binDir: 'C:\\CUDNN\\v9.10\\bin\\13.1', cudaMajor: 13, installations: [{ version: '9.10', binDir: 'C:\\CUDNN\\v9.10\\bin\\13.1', cudaMajor: 13 }] },
   }));
-  assert.equal(s5.badgeText, 'GPU Ready');
+  assert.equal(s5.badgeText, 'GPU ready');
   assert.equal(s5.badgeClass, 'enabled');
   assert.equal(s5.guidance.visible, false);
   assert.equal(s5.features.every((f) => f.ready), true);
@@ -189,7 +189,7 @@ test('Settings displays the rejected recheck error alongside the last known GPU 
   };
   await vm.runInNewContext(`${handlers}
 recheckStoreSystemCuda();`, context);
-  assert.equal(elements['gpu-status-badge'].textContent, 'GPU Ready');
+  assert.equal(elements['gpu-status-badge'].textContent, 'GPU ready');
   assert.equal(elements['store-gpu-guidance'].hidden, false);
   assert.match(elements['store-gpu-guidance-body'].textContent, /Probe timed out.*Try selecting Re-check/);
   assert.equal(elements['recheck-system-cuda-btn'].disabled, false);
@@ -242,7 +242,7 @@ test('Settings guidance handles driver_too_old cleanly with and without a Toolki
     llamaCudaMajor: 12,
     driver: { available: true, gpuName: 'NVIDIA GeForce GTX 1080', driverVersion: '512.15', maxCudaVersion: '11.6', maxCudaMajor: 11 },
   }));
-  assert.equal(oldDriverNoToolkit.badgeText, 'Driver Update Needed');
+  assert.equal(oldDriverNoToolkit.badgeText, 'Driver update needed');
   assert.equal(oldDriverNoToolkit.guidance.visible, true);
   assert.equal(oldDriverNoToolkit.guidance.title, 'Update your NVIDIA driver');
   assert.match(oldDriverNoToolkit.guidance.body, /527\.41/);
@@ -255,7 +255,7 @@ test('Settings guidance handles driver_too_old cleanly with and without a Toolki
     llamaCudaMajor: 13,
     driver: { available: true, gpuName: 'NVIDIA GeForce RTX 4070', driverVersion: '512.15', maxCudaVersion: '11.6', maxCudaMajor: 11 },
   }));
-  assert.equal(oldDriverCuda13.badgeText, 'Driver Update Needed');
+  assert.equal(oldDriverCuda13.badgeText, 'Driver update needed');
   assert.match(oldDriverCuda13.guidance.body, /580\.00/);
   assert.match(oldDriverCuda13.guidance.body, /Re-check/i);
 
@@ -294,8 +294,8 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
     cudaInfo: { installed: false },
   });
   assert.equal(winParakeet.missingComponent, null);
-  assert.match(winParakeet.message, /pinned CUDA 13 runtime/);
-  assert.match(winParakeet.message, /Parakeet ONNX CPU \(int8\)/i);
+  assert.match(winParakeet.message, /downloads a separate CUDA 13 runtime/);
+  assert.match(winParakeet.message, /CPU \(int8\)/);
   allResults.push(winParakeet);
 
   const winSpeakrs = buildBackendGpuGuidance({
@@ -325,7 +325,7 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
     gpuInfo: { hasGPU: false },
     cudaInfo: { installed: false },
   });
-  assert.match(linuxParakeet.message, /Parakeet ONNX CPU \(int8\)/i);
+  assert.match(linuxParakeet.message, /CPU \(int8\)/);
   assert.match(linuxParakeet.message, /CUDA 13/);
   allResults.push(linuxParakeet);
 
@@ -448,14 +448,14 @@ test('H-8 UI guidance: unsupported pre-Turing GPU (< sm_75) explains CPU transcr
     driver: { available: true, gpuName: 'GeForce GTX 1080', driverVersion: '585.10', computeCapability: '6.1', maxCudaVersion: '13.5', maxCudaMajor: 13 },
     cuda13: { major: 13, minor: 5, version: '13.5', binDir: 'C:\\CUDA\\v13.5\\bin' },
   }));
-  assert.equal(preTuringStore.badgeText, 'CPU Only');
+  assert.equal(preTuringStore.badgeText, 'CPU only');
   assert.equal(preTuringStore.features.find((f) => f.id === 'recordingAndCpu').ready, true);
   assert.equal(preTuringStore.features.find((f) => f.id === 'parakeetGpu').statusText, 'Turing+ GPU needed');
   assert.equal(preTuringStore.features.find((f) => f.id === 'speakrs').statusText, 'Turing+ GPU needed');
   assert.equal(preTuringStore.features.find((f) => f.id === 'llamaCpp').statusText, 'Turing+ GPU needed');
   assert.equal(preTuringStore.guidance.visible, true);
   assert.match(preTuringStore.guidance.title, /not supported by CUDA 13/i);
-  assert.match(preTuringStore.guidance.body, /Parakeet ONNX CPU \(int8\)/i);
+  assert.match(preTuringStore.guidance.body, /CPU \(int8\)/);
 
   const preTuringDirectWin = buildBackendGpuGuidance({
     backend: 'parakeet',
@@ -464,7 +464,7 @@ test('H-8 UI guidance: unsupported pre-Turing GPU (< sm_75) explains CPU transcr
     gpuInfo: { hasGPU: true, gpuName: 'GeForce GTX 1080', computeCapability: '6.1' },
   });
   assert.equal(preTuringDirectWin.action, 'cpu_only');
-  assert.match(preTuringDirectWin.message, /CPU \(Parakeet ONNX int8\)/i);
+  assert.match(preTuringDirectWin.message, /CPU \(int8\)/);
 
   const preTuringLinux = buildBackendGpuGuidance({
     backend: 'summary',
@@ -473,8 +473,8 @@ test('H-8 UI guidance: unsupported pre-Turing GPU (< sm_75) explains CPU transcr
     gpuInfo: { hasGPU: true, gpuName: 'GeForce GTX 1080', computeCapability: '6.1' },
   });
   assert.equal(preTuringLinux.action, 'cpu_only');
-  assert.match(preTuringLinux.message, /CPU \(Parakeet ONNX int8\)/i);
-  assert.match(preTuringLinux.message, /Speaker ID and Summaries & Chat require a Turing or newer NVIDIA GPU/i);
+  assert.match(preTuringLinux.message, /CPU \(int8\)/);
+  assert.match(preTuringLinux.message, /Speaker Identification and Summaries & Chat require a Turing or newer NVIDIA GPU/i);
 
   // Store unverified flat cuDNN 9 (cudaMajor: null) is NOT treated as CUDA 13 ready
   const flatNullVm = buildStoreGpuStatusViewModel(makeSystemCuda({
@@ -488,7 +488,7 @@ test('H-8 UI guidance: unsupported pre-Turing GPU (< sm_75) explains CPU transcr
 
   // Cold-cache Store view model reports Not Checked rather than CPU Only
   const coldVm = buildStoreGpuStatusViewModel(null);
-  assert.equal(coldVm.badgeText, 'Not Checked');
+  assert.equal(coldVm.badgeText, 'Not checked');
 
   // Direct Windows driver_too_old surfaces update guidance for Speakrs and Summaries too
   const oldDriverSystemCuda = makeSystemCuda({
@@ -538,8 +538,8 @@ test('Direct Windows driver_too_old takes precedence over availability.supported
       speakrs: {
         ready: false,
         status: 'driver_too_old',
-        reason: 'Driver 520.56 is older than 527.41 required for Speaker ID.',
-        guidance: 'Update your NVIDIA driver to 580.00 or newer for Speaker ID and CUDA 13 features, then restart AvaNevis.',
+        reason: 'Driver 520.56 is older than 527.41 required for Speaker Identification.',
+        guidance: 'Update your NVIDIA driver to 580.00 or newer for Speaker Identification and CUDA 13 features, then restart AvaNevis.',
       },
       llamaCpp: {
         ready: false,
@@ -562,7 +562,7 @@ test('Direct Windows driver_too_old takes precedence over availability.supported
     platform: 'win32',
     isStoreBuild: false,
     gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070', computeCapability: '8.9', systemCuda: oldDriverSystemCuda },
-    availability: { supported: false, reason: 'Installed NVIDIA driver 520.56 is older than 527.41 required for Speaker ID.' },
+    availability: { supported: false, reason: 'Installed NVIDIA driver 520.56 is older than 527.41 required for Speaker Identification.' },
   });
   assert.equal(speakrsOutdated.title, 'Update your NVIDIA driver');
   assert.equal(speakrsOutdated.action, 'update_driver_and_recheck');
@@ -607,7 +607,7 @@ test('Direct Windows driver_too_old takes precedence over availability.supported
     gpuInfo: { hasGPU: false, systemCuda: oldDriverSystemCuda },
     availability: { supported: false },
   });
-  assert.equal(missingGpuWithStaleSystemCuda.title, 'NVIDIA GPU and driver required for Speaker ID');
+  assert.equal(missingGpuWithStaleSystemCuda.title, 'NVIDIA GPU and driver required for Speaker Identification');
   assert.equal(missingGpuWithStaleSystemCuda.action, 'cpu_only');
   assert.doesNotMatch(missingGpuWithStaleSystemCuda.message, /PTX JIT/i);
 
@@ -619,7 +619,7 @@ test('Direct Windows driver_too_old takes precedence over availability.supported
     gpuInfo: { hasGPU: true, gpuName: 'RTX 4070', computeCapability: '8.9' },
     availability: { supported: false },
   });
-  assert.equal(speakrsUnavailable.title, 'NVIDIA GPU and driver required for Speaker ID');
+  assert.equal(speakrsUnavailable.title, 'NVIDIA GPU and driver required for Speaker Identification');
   assert.doesNotMatch(speakrsUnavailable.message, /PTX JIT/i);
 
   // Direct Windows Speaker ID ready copy is plain English
@@ -630,8 +630,8 @@ test('Direct Windows driver_too_old takes precedence over availability.supported
     gpuInfo: { hasGPU: true, gpuName: 'RTX 4070', computeCapability: '8.9' },
     availability: { supported: true },
   });
-  assert.equal(speakrsReady.title, 'Speaker ID GPU ready');
-  assert.equal(speakrsReady.message, 'Speaker ID uses your NVIDIA driver directly. No CUDA Toolkit or cuDNN installation is required.');
+  assert.equal(speakrsReady.title, 'Speaker Identification GPU ready');
+  assert.equal(speakrsReady.message, 'Speaker Identification uses your NVIDIA driver directly. No CUDA Toolkit or cuDNN installation is required.');
 });
 
 test('Store summary guidance and view model reconcile CUDA major defaults (absent -> 13, explicit 12 -> 12, explicit 13 -> 13) and split driver component', () => {

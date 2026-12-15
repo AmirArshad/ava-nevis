@@ -156,7 +156,7 @@ test('behavioral: createAbortableComputeAction rejects when cancelSignal is alre
   await assert.rejects(
     () => queue.createAbortableComputeAction({
       cancelSignal: controller.signal,
-      cancelMessage: 'Speaker identification setup was canceled.',
+      cancelMessage: 'Speaker Identification setup was cancelled.',
       action: async () => 'should-not-run',
     }),
     (error) => error && error.name === 'AbortError',

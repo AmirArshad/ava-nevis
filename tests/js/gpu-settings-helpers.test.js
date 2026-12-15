@@ -45,7 +45,7 @@ test('resolveGpuSettingsSurface keeps Windows on the driver-only surface and Lin
 test('unsupported GPU settings copy says Linux GPU features need only an NVIDIA GPU and driver', () => {
   const linux = getUnsupportedGpuSettingsCopy('linux');
   assert.match(linux.description, /No NVIDIA GPU was detected/i);
-  assert.match(linux.description, /Transcription uses Parakeet on CPU/);
+  assert.match(linux.description, /Transcription can use the CPU \(int8\)/);
   assert.doesNotMatch(JSON.stringify(linux), /whisper/i);
   assert.doesNotMatch(JSON.stringify(linux), /CUDA 12|opt-in/i);
   assert.match(linux.description, /best-effort/i);
@@ -68,19 +68,19 @@ test('CUDA settings surface appears on Linux only for a leftover managed CUDA 12
 test('Linux GPU settings copy distinguishes separate feature requirements and explains the leftover CUDA 12 runtime', () => {
   assert.equal(Object.keys(gpuSettingsHelpers).length, 12);
   assert.match(getLinuxCudaSettingsDescription(), /Tested on CachyOS/i);
-  assert.match(getLinuxCudaSettingsDescription(), /Speaker ID uses your NVIDIA driver directly/);
+  assert.match(getLinuxCudaSettingsDescription(), /Speaker Identification uses your NVIDIA driver directly/);
   assert.match(getLinuxCudaSettingsDescription(), /Summaries & Chat requires a CUDA 13-capable NVIDIA driver/);
   assert.match(getLinuxCudaSettingsDescription(), /Settings > Transcription/);
   assert.doesNotMatch(getLinuxCudaSettingsDescription(), /does not install a CUDA runtime on Linux/);
   const legacyCopy = getLinuxLegacyCudaRuntimeCopy();
-  assert.match(legacyCopy, /Speaker ID does not use it/);
+  assert.match(legacyCopy, /Speaker Identification does not use it/);
   assert.match(legacyCopy, /run Repair in Summaries & Chat/);
   assert.ok(
     legacyCopy.indexOf('Repair in Summaries & Chat') < legacyCopy.indexOf('uninstall'),
     'Repair guidance must precede Uninstall guidance',
   );
   assert.match(getLinuxCudaUninstallConfirmSuffix(), /Transcription is not affected/);
-  assert.match(getLinuxCudaUninstallConfirmSuffix(), /Speaker ID does not use it/);
+  assert.match(getLinuxCudaUninstallConfirmSuffix(), /Speaker Identification does not use it/);
   for (const copy of [getLinuxCudaSettingsDescription(), legacyCopy, getLinuxCudaUninstallConfirmSuffix()]) {
     assert.doesNotMatch(copy, /whisper|return to CPU|install it again/i);
   }
@@ -134,14 +134,14 @@ test('buildDirectGpuSettingsGuidance returns per-platform wording and allowliste
 
   assert.equal(cases[0].statusLabel, 'Apple Silicon (Built-in)');
   assert.match(cases[0].description, /Metal.*MLX.*CoreML/i);
-  assert.equal(cases[1].statusLabel, 'Apple Silicon Required');
+  assert.equal(cases[1].statusLabel, 'Apple Silicon required');
   assert.match(cases[1].guidanceBody, /Apple Silicon.*required/i);
 
-  assert.equal(cases[2].statusLabel, 'CPU Only');
+  assert.equal(cases[2].statusLabel, 'CPU only');
   assert.ok(cases[2].links.length > 0);
   for (const windowsGpu of [cases[3], cases[4], cases[5]]) {
-    assert.equal(windowsGpu.statusLabel, 'Driver Detected');
-    assert.match(windowsGpu.description, /Speaker ID uses your NVIDIA driver directly/i);
+    assert.equal(windowsGpu.statusLabel, 'Driver detected');
+    assert.match(windowsGpu.description, /Speaker Identification uses your NVIDIA driver directly/i);
     assert.match(windowsGpu.description, /Settings > Transcription/);
     assert.doesNotMatch(windowsGpu.description, /managed CUDA/i);
   }
@@ -152,9 +152,9 @@ test('buildDirectGpuSettingsGuidance returns per-platform wording and allowliste
   assert.equal(cases[6].links.length, 1);
   assert.equal(cases[6].links[0].label, 'Download NVIDIA drivers');
   for (const linuxGpu of [cases[7], cases[8], cases[9]]) {
-    assert.equal(linuxGpu.statusLabel, 'Driver Detected');
+    assert.equal(linuxGpu.statusLabel, 'Driver detected');
     assert.match(linuxGpu.description, /RTX 4070 detected/);
-    assert.match(linuxGpu.description, /Speaker ID uses your NVIDIA driver directly/i);
+    assert.match(linuxGpu.description, /Speaker Identification uses your NVIDIA driver directly/i);
     assert.deepEqual(linuxGpu.links, []);
   }
   assert.equal(cases[7].guidanceTitle, '');
@@ -180,9 +180,9 @@ test('H-8 buildDirectGpuSettingsGuidance handles pre-Turing GPUs and Windows sys
     arch: 'x64',
     gpuInfo: { hasGPU: true, gpuName: 'GeForce GTX 1080', computeCapability: '6.1' },
   });
-  assert.equal(winPreTuring.statusLabel, 'CPU Only');
+  assert.equal(winPreTuring.statusLabel, 'CPU only');
   assert.match(winPreTuring.guidanceTitle, /not supported by CUDA 13/i);
-  assert.match(winPreTuring.guidanceBody, /CPU \(Parakeet ONNX int8\)/i);
+  assert.match(winPreTuring.guidanceBody, /CPU \(int8\)/);
   assert.deepEqual(winPreTuring.links, []);
 
   const linuxPreTuring = buildDirectGpuSettingsGuidance({
@@ -191,8 +191,8 @@ test('H-8 buildDirectGpuSettingsGuidance handles pre-Turing GPUs and Windows sys
     gpuInfo: { hasGPU: true, gpuName: 'GeForce GTX 1080', computeCapability: '6.1' },
   });
   assert.equal(linuxPreTuring.statusLabel, 'CPU transcription');
-  assert.match(linuxPreTuring.guidanceBody, /CPU \(Parakeet ONNX int8\)/i);
-  assert.match(linuxPreTuring.guidanceBody, /Speaker ID and Summaries & Chat require a Turing or newer NVIDIA GPU/i);
+  assert.match(linuxPreTuring.guidanceBody, /CPU \(int8\)/);
+  assert.match(linuxPreTuring.guidanceBody, /Speaker Identification and Summaries & Chat require a Turing or newer NVIDIA GPU/i);
 
   const winSystemCuda13 = buildDirectGpuSettingsGuidance({
     platform: 'win32',
@@ -206,7 +206,7 @@ test('H-8 buildDirectGpuSettingsGuidance handles pre-Turing GPUs and Windows sys
   assert.equal(winSystemCuda13.statusLabel, 'CUDA 13 Ready');
   assert.equal(
     winSystemCuda13.description,
-    'Speaker ID uses your NVIDIA driver directly. GPU transcription and Summaries & Chat download their own CUDA 13 files when you set them up.',
+    'Speaker Identification uses your NVIDIA driver directly. GPU transcription and Summaries & Chat download their own CUDA 13 files when you set them up.',
   );
 
   const winDriverTooOld = buildDirectGpuSettingsGuidance({
@@ -222,7 +222,7 @@ test('H-8 buildDirectGpuSettingsGuidance handles pre-Turing GPUs and Windows sys
       },
     },
   });
-  assert.equal(winDriverTooOld.statusLabel, 'Driver Update Needed');
+  assert.equal(winDriverTooOld.statusLabel, 'Driver update needed');
   assert.equal(winDriverTooOld.guidanceTitle, 'Update your NVIDIA driver');
   assert.equal(
     winDriverTooOld.guidanceBody,

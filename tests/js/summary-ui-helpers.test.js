@@ -6,6 +6,8 @@ const assert = require('node:assert/strict');
 const {
   AUDIO_ONLY_TRANSCRIPTION_ERROR,
   isAudioOnlyMeeting,
+  hasMeetingTranscript,
+  getTranscriptActionGate,
   resolveAudioOnlyTranscriptionState,
   getHistoryRetryButtonView,
   getMeetingTranscriptionStatusMessage,
@@ -157,15 +159,15 @@ test('audio-only recordings get one button whose label, title and message agree'
   assert.equal(isMeetingTranscriptionRetryable(audioOnlyMeeting), true);
 
   const cases = [
-    ['ready', 'Transcribe', 'transcribe', /Click Transcribe /],
-    ['setup', 'Set up transcription', 'setup', /Click Set up transcription .*Settings > Transcription/],
-    ['setting-up', 'Set up transcription', 'setup', /is being set up/],
-    ['repair', 'Set up transcription', 'setup', /needs repair\. Click Set up transcription/],
-    ['device-unavailable', 'Set up transcription', 'setup', /device is unavailable\. Click Set up transcription/],
-    ['unknown', 'Set up transcription', 'setup', /could not be checked\. Click Set up transcription/],
+    ['ready', 'Transcribe', 'transcribe', /Select Transcribe /],
+    ['setup', 'Set up transcription', 'setup', /Set up Parakeet v3 to transcribe this recording/],
+    ['setting-up', 'View progress', 'setup', /after Parakeet v3 setup finishes/],
+    ['repair', 'Repair Parakeet', 'setup', /Repair Parakeet v3 in Settings > Transcription/],
+    ['device-unavailable', 'Open Transcription settings', 'setup', /device is unavailable\. Check it in Settings > Transcription/],
+    ['unknown', 'Open Transcription settings', 'setup', /status is unknown\. Check it in Settings > Transcription/],
     ['checking', 'Transcribe', null, /Checking whether/],
     ['unsupported', 'Transcribe', null, /not supported on this device/],
-    ['transcribing', 'Transcribing...', null, /in progress/],
+    ['transcribing', 'Transcribing…', null, /in progress/],
   ];
   for (const [audioOnlyState, label, action, messagePattern] of cases) {
     const view = getHistoryRetryButtonView(audioOnlyMeeting, { audioOnlyState });
@@ -180,15 +182,40 @@ test('audio-only recordings get one button whose label, title and message agree'
     const message = getMeetingTranscriptionStatusMessage(audioOnlyMeeting, { audioOnlyState });
     assert.match(message, messagePattern, audioOnlyState);
     assert.doesNotMatch(message, /failed|AUDIO_ONLY_NOT_TRANSCRIBED/i, audioOnlyState);
-    if (action !== 'transcribe') assert.doesNotMatch(message, /Click Transcribe/, audioOnlyState);
-    if (action !== 'setup') assert.doesNotMatch(message, /Click Set up/, audioOnlyState);
+    if (action !== 'transcribe') assert.doesNotMatch(message, /Select Transcribe/, audioOnlyState);
+    if (action !== 'setup') assert.doesNotMatch(message, /Set up|Settings/, audioOnlyState);
   }
 
   // Main stages the job as pending; the button must not turn back into Retry meanwhile.
   const staged = { id: 'meeting_audio_only', transcriptionStatus: 'pending' };
-  assert.equal(getHistoryRetryButtonView(staged, { audioOnlyState: 'transcribing' }).label, 'Transcribing...');
+  assert.equal(getHistoryRetryButtonView(staged, { audioOnlyState: 'transcribing' }).label, 'Transcribing…');
 
   assert.equal(getHistoryRetryButtonView(audioOnlyMeeting, { retryAvailable: false, audioOnlyState: 'ready' }).visible, false);
+});
+
+test('summary, Chat, copy and export wait for a transcript and say why', () => {
+  const audioOnly = { transcriptionStatus: 'failed', transcriptionError: AUDIO_ONLY_TRANSCRIPTION_ERROR };
+  const placeholder = '# Recording Awaiting Transcription\n\nThe recording was saved successfully, but a transcript is not available yet.';
+  const withText = { transcriptionStatus: 'completed', transcript: '# Recording\n\nHello.' };
+  const cases = [
+    ['audio-only', audioOnly, { audioOnlyState: 'setup' }, 'transcribe'],
+    ['audio-only, running', audioOnly, { audioOnlyState: 'transcribing' }, 'pending'],
+    ['audio-only, unsupported device', audioOnly, { audioOnlyState: 'unsupported' }, 'none'],
+    ['failed', { transcriptionStatus: 'failed', transcriptionError: 'boom' }, {}, 'transcribe'],
+    ['failed, unsupported language', { transcriptionStatus: 'failed' }, { retryAvailable: false }, 'none'],
+    ['pending placeholder', { transcriptionStatus: 'pending', transcript: placeholder }, {}, 'pending'],
+    ['completed', withText, {}, 'available'],
+    ['failed retry that kept its transcript', { ...withText, transcriptionStatus: 'failed' }, {}, 'available'],
+    ['completed, details not loaded', { transcriptionStatus: 'completed' }, { loaded: false }, 'available'],
+    ['completed but empty', { transcriptionStatus: 'completed', transcript: '' }, {}, 'none'],
+  ];
+  for (const [label, meeting, options, state] of cases) {
+    const gate = getTranscriptActionGate(meeting, options);
+    assert.equal(gate.state, state, label);
+    assert.equal(gate.available, state === 'available', label);
+    assert.equal(Boolean(gate.reason && gate.summaryMessage), state !== 'available', label);
+    assert.equal(hasMeetingTranscript(meeting), Boolean(meeting.transcript) && meeting.transcript !== placeholder, label);
+  }
 });
 
 test('recordings that are not audio-only keep the ordinary Retry button', () => {

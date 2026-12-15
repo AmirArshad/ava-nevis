@@ -162,7 +162,7 @@ def _build_progress_tracker(
             payload: Dict[str, Any] = {
                 "type": "progress",
                 "phase": "downloading",
-                "message": "Downloading local summary model through Hugging Face accelerated transfer.",
+                "message": "Downloading the Summaries & Chat model…",
                 "downloadedBytes": downloaded,
                 "totalBytes": total_bytes,
                 "percent": percent,
@@ -256,7 +256,7 @@ def download_hugging_face_file(
     _emit({
         "type": "progress",
         "phase": "downloading",
-        "message": "Downloading local summary model through Hugging Face accelerated transfer.",
+        "message": "Downloading the Summaries & Chat model…",
         "downloadedBytes": 0,
         "totalBytes": expected_size or None,
         "percent": 0,
@@ -285,7 +285,7 @@ def download_hugging_face_file(
         _emit({
             "type": "progress",
             "phase": "validating",
-            "message": "Verifying local summary model download.",
+            "message": "Verifying the Summaries & Chat model download…",
             "downloadedBytes": size,
             "totalBytes": expected_size or size,
             "percent": 100,
@@ -309,7 +309,7 @@ def download_hugging_face_file(
     _emit({
         "type": "progress",
         "phase": "downloaded",
-        "message": "Downloaded local summary model through Hugging Face accelerated transfer.",
+        "message": "Downloaded the Summaries & Chat model.",
         "downloadedBytes": final_size,
         "totalBytes": expected_size or final_size,
         "percent": 100,

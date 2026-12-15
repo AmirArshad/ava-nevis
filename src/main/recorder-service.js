@@ -1547,7 +1547,7 @@ function createRecorderService(deps) {
     // Stop was already sent (or the recorder finished while the dialog was open).
     // Do not claim recording continues — await the outstanding stop and persist.
     sendToRenderer('recording-progress', {
-      message: 'Quit canceled. Finishing the recording that was already stopping…',
+      message: 'Quit cancelled. Finishing the recording that was already stopping…',
       code: 'QUIT_CANCELED_STOP_IN_PROGRESS',
     });
 
@@ -1563,7 +1563,7 @@ function createRecorderService(deps) {
       } else {
         result = await waitForRecordingStop({
           forceKillOnTimeout: false,
-          timeoutMessage: 'Recorder stop is taking longer than expected after quit was canceled.',
+          timeoutMessage: 'Recorder stop is taking longer than expected after quit was cancelled.',
         });
       }
 
@@ -1573,7 +1573,7 @@ function createRecorderService(deps) {
         sendToRenderer('recording-saved-during-quit', {
           audioPath: result.audioPath,
           duration: result.duration || 0,
-          message: 'Recording finished and saved after quit was canceled. Open History to continue.',
+          message: 'Recording finished and saved after quit was cancelled. Open History to continue.',
         });
         sendToRenderer('recording-progress', {
           message: 'Recording finished and saved. Open History to continue.',
@@ -1600,7 +1600,7 @@ function createRecorderService(deps) {
       sendToRenderer('recording-warning', {
         type: 'quit_cancel_stop_failed',
         code: 'QUIT_CANCEL_STOP_FAILED',
-        message: 'Quit was canceled, but the recorder had already been told to stop and did not finish saving. Check History after relaunch, or try Stop again if the recorder is still running.',
+        message: 'Quit was cancelled, but the recorder had already been told to stop and did not finish saving. Check History after relaunch, or try Stop again if the recorder is still running.',
         level: 'warning',
       });
     } finally {
@@ -1622,7 +1622,7 @@ function createRecorderService(deps) {
       // path: this flow otherwise emits only recording-progress, never
       // app-quit-progress, leaving shortcuts/mouse Start admitted.
       sendToRenderer('app-quit-progress', {
-        message: quitState.progressMessage || 'Stopping the recorder before quitting...',
+        message: quitState.progressMessage || 'Stopping the recorder before quitting…',
         code: 'QUIT_RECORDING',
       });
       if (quitState.progressMessage) {
@@ -1679,8 +1679,8 @@ function createRecorderService(deps) {
         clearQuitCommitted();
         sendToRenderer('app-quit-progress', { code: 'QUIT_CANCELLED', message: '' });
         const canceledMessage = quitState.state === 'stopping'
-          ? 'Quit canceled. Saving continues.'
-          : 'Quit canceled. Recording continues.';
+          ? 'Quit cancelled. Saving continues.'
+          : 'Quit cancelled. Recording continues.';
         sendToRenderer('recording-progress', canceledMessage);
       }
     })());

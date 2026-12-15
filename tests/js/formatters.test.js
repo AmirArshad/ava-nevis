@@ -68,7 +68,7 @@ test('formatAiAddonProgressText includes percent and byte progress', () => {
     }),
     /Downloading 1 KB of 2 KB \(50%\)/,
   );
-  assert.equal(formatAiAddonProgressText({}), 'Working...');
+  assert.equal(formatAiAddonProgressText({}), 'Working…');
 });
 
 test('formatAiAddonProgressText surfaces speed and ETA when provided', () => {

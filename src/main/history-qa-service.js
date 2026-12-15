@@ -847,7 +847,7 @@ function createHistoryQaService(deps) {
   }
 
   async function abortActiveAndUnloadForQuit() {
-    cancelActiveQuestion('Local Q&A canceled because the app is quitting.');
+    cancelActiveQuestion('Local Q&A cancelled because the app is quitting.');
     return unloadModel('app_quit');
   }
 

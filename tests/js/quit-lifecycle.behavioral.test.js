@@ -367,7 +367,7 @@ test('quit-cancel persist marks stop IPC result alreadyPersistedForQuit (no doub
   await liveService.handleQuitDuringRecording({
     interceptQuit: true,
     state: 'stopping',
-    progressMessage: 'Finishing the current recording before quitting...',
+    progressMessage: 'Finishing the current recording before quitting…',
   });
 
   assert.equal(dialogOpened, true);
@@ -420,7 +420,7 @@ test('quit-cancel: stop result before cancel still yields alreadyPersistedForQui
   const quitPromise = liveService.handleQuitDuringRecording({
     interceptQuit: true,
     state: 'stopping',
-    progressMessage: 'Finishing...',
+    progressMessage: 'Finishing…',
   });
 
   // Wait until quit timed out and dialog is pending, then finish the recorder
@@ -490,7 +490,7 @@ test('F1: quit cancel after stop was sent awaits stop and persists instead of cl
   await liveService.handleQuitDuringRecording({
     interceptQuit: true,
     state: 'recording',
-    progressMessage: 'Stopping and saving the current recording before quitting...',
+    progressMessage: 'Stopping and saving the current recording before quitting…',
   });
 
   assert.equal(dialogOpened, true);
@@ -557,7 +557,7 @@ test('F7: recorder finishing while forced-quit dialog is open still persists (no
   const quitPromise = liveService.handleQuitDuringRecording({
     interceptQuit: true,
     state: 'recording',
-    progressMessage: 'Stopping...',
+    progressMessage: 'Stopping…',
   });
 
   // Wait until stop timed out and dialog is pending, then finish the recorder
@@ -617,7 +617,7 @@ test('forced quit retires a recorder that did not stop before re-entering before
   await liveService.handleQuitDuringRecording({
     interceptQuit: true,
     state: 'recording',
-    progressMessage: 'Stopping...',
+    progressMessage: 'Stopping…',
   });
 
   assert.equal(longProc.killed, true);
@@ -937,7 +937,7 @@ test('summary quit abort terminates an active Linux CUDA probe', async () => {
     service.abortActiveSummaryForQuit('quit during CUDA admission');
     assert.equal(probeProcess.killed, true, 'quit must terminate a live CUDA probe');
     releaseProbe();
-    await assert.rejects(resultPromise, /canceled because the app is quitting/);
+    await assert.rejects(resultPromise, /cancelled because the app is quitting/);
   } finally {
     releaseProbe();
     assert.equal(service.hasActiveSummaryGeneration(), false);
@@ -1093,7 +1093,7 @@ test('F4: terminateNonAbortableQuitComputeJobs terminates tracked transcription 
 test('F4: shouldSkipQuitComputeDrain is true for transcription-class jobs', () => {
   assert.equal(shouldSkipQuitComputeDrain({ label: 'Transcription' }), true);
   assert.equal(shouldSkipQuitComputeDrain({ label: 'Speaker-guided transcription' }), true);
-  assert.equal(shouldSkipQuitComputeDrain({ label: 'Speaker identification' }), true);
+  assert.equal(shouldSkipQuitComputeDrain({ label: 'Speaker Identification' }), true);
   assert.equal(shouldSkipQuitComputeDrain({ label: 'Transcription retry' }), true);
   assert.equal(shouldSkipQuitComputeDrain({ label: 'Summary generation' }), false);
   assert.equal(isNonAbortableLongComputeJob({ label: 'Meeting lookup' }), false);

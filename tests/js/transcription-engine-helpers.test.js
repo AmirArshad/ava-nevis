@@ -247,7 +247,7 @@ test('buildParakeetSettingsView switches copy to model-only in Store mode while 
   assert.equal(cpuReady.runsOn, 'CPU (int8)');
   assert.equal(cpuReady.setupClarityText, '');
   assert.equal(cpuReady.legacyV2Installed, true);
-  assert.match(cpuReady.legacyV2Notice, /Legacy Parakeet v2 files/);
+  assert.match(cpuReady.legacyV2Notice, /^Parakeet v2 files \(/);
 
   const directRepair = buildParakeetSettingsView({ status: { status: 'repair-required' } });
   assert.equal(directRepair.runtimeBundled, false);
@@ -279,7 +279,7 @@ test('buildParakeetSettingsView switches copy to model-only in Store mode while 
       status: { ...(storeOpts.status || {}), status: 'repair-required' },
     });
     assert.equal(repair.runtimeBundled, true);
-    assert.equal(repair.statusText, 'Parakeet model files are missing or damaged. Run Repair to re-download the model.');
+    assert.equal(repair.statusText, 'Parakeet model files are missing or damaged. Run Repair to download the model again.');
   }
 });
 
@@ -303,14 +303,14 @@ test('buildParakeetSettingsView surfaces speed/ETA transfer stats and setup clar
   });
   assert.equal(downloading.progressPercent, 30);
   assert.equal(downloading.progressText, '142 MB / 480 MB · 12.4 MB/s · 27s left (30%)');
-  assert.match(downloading.setupClarityText, /no cloud upload/i);
-  assert.match(downloading.setupClarityText, /prior Ready install/i);
+  assert.match(downloading.setupClarityText, /runs on this device/i);
+  assert.match(downloading.setupClarityText, /any working Parakeet setup/i);
 
   const notInstalled = buildParakeetSettingsView({
     status: { status: 'not-installed', downloadBytes: 480 * MB, requiredFreeBytes: 960 * MB },
   });
   assert.match(notInstalled.setupClarityText, /free disk space/i);
-  assert.match(notInstalled.setupClarityText, /cancel or retry/i);
+  assert.match(notInstalled.setupClarityText, /Cancelling keeps saved recordings/);
 
   const consentDirect = getParakeetDownloadConsentMessage({
     status: { downloadBytes: 480 * MB, requiredFreeBytes: 960 * MB },
@@ -318,15 +318,15 @@ test('buildParakeetSettingsView surfaces speed/ETA transfer stats and setup clar
   });
   assert.match(consentDirect, /Model and runtime download:/);
   assert.match(consentDirect, /Free disk space needed:/);
-  assert.match(consentDirect, /Transcription runs on this device\. Your audio stays on this device\./);
+  assert.match(consentDirect, /Transcription runs on this device\. No audio is uploaded\./);
   assert.doesNotMatch(consentDirect, /no account/i);
-  assert.match(consentDirect, /prior Ready install remain untouched/i);
+  assert.match(consentDirect, /any working Parakeet setup are kept/i);
 
   const consentStore = getParakeetDownloadConsentMessage({
     status: { downloadBytes: 480 * MB },
     runtimeBundled: true,
   });
-  assert.match(consentStore, /runtime included with app/i);
+  assert.match(consentStore, /runtime included with AvaNevis/i);
 });
 
 

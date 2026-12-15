@@ -139,7 +139,7 @@
     if (recordingState === 'stopping') {
       return {
         visible: true,
-        label: 'Finishing recording...',
+        label: 'Finishing recording…',
         timeText: elapsedText || null,
         modifier: 'stopping',
       };
@@ -148,7 +148,7 @@
     if (recordingState === 'cancelling') {
       return {
         visible: true,
-        label: 'Cancelling recording...',
+        label: 'Cancelling recording…',
         timeText: elapsedText || null,
         modifier: 'cancelling',
       };

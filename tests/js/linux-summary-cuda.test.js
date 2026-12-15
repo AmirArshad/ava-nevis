@@ -144,7 +144,7 @@ function fakeSpawn({ stdout = '', code = 0, error = null, hang = false } = {}) {
   return { spawnFn, calls };
 }
 
-test('the Speaker ID gate reads the same nvidia-smi status: Turing+ and a CUDA 12 driver, no CPU fallback (H-7)', () => {
+test('the Speaker Identification gate reads the same nvidia-smi status: Turing+ and a CUDA 12 driver, no CPU fallback (H-7)', () => {
   assert.equal(LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY, 7.5);
   assert.equal(LINUX_SPEAKRS_MIN_DRIVER, '525.60.13');
   const fromQuery = (row) => evaluateLinuxSummaryCudaStatus({ gpus: parseNvidiaSmiSummaryQuery(row), checkedAt: 'now' });
@@ -165,12 +165,12 @@ test('the Speaker ID gate reads the same nvidia-smi status: Turing+ and a CUDA 1
 
   const driverTooOld = evaluateLinuxSpeakrsGpuStatus(fromQuery('NVIDIA GeForce RTX 3060, 515.105.01, 8.6'));
   assert.equal(driverTooOld.statusCode, 'driverTooOld');
-  assert.match(driverTooOld.error, /515\.105\.01 is too old for Speaker ID[^]*525\.60\.13/);
+  assert.match(driverTooOld.error, /515\.105\.01 is too old for Speaker Identification[^]*525\.60\.13/);
 
   for (const row of ['NVIDIA GeForce GTX 1080, 620.85.02, 6.1', 'Tesla V100, 620.85.02, 7.0']) {
     const old = evaluateLinuxSpeakrsGpuStatus(fromQuery(row));
     assert.equal(old.statusCode, 'unsupportedGpu');
-    assert.match(old.error, /older than Speaker ID supports/);
+    assert.match(old.error, /older than Speaker Identification supports/);
   }
 
   assert.equal(evaluateLinuxSpeakrsGpuStatus(fromQuery('')).statusCode, 'noDevice');

@@ -22,8 +22,8 @@
   // CUDA 13 gates that main enforces again before every Parakeet GPU setup.
   const MIN_CUDA13_COMPUTE_CAPABILITY = 7.5;
   const LINUX_CUDA13_MIN_DRIVER = '580.65.06';
-  const DOWNLOAD_SIZE_UNKNOWN_LABEL = 'Size not known yet';
-  const REMOVAL_SIZE_UNKNOWN_LABEL = 'Size not measured';
+  const DOWNLOAD_SIZE_UNKNOWN_LABEL = 'Size unknown';
+  const REMOVAL_SIZE_UNKNOWN_LABEL = 'Size unknown';
 
   function normalizePositiveBytes(value) {
     if (value == null || value === '') return null;
@@ -323,8 +323,8 @@
 
     if (isStoreBuild) {
       const guidanceBody = platform === 'win32'
-        ? 'Store builds do not download CUDA runtime libraries in-app. Install the system CUDA 13 Toolkit and cuDNN 9 (for CUDA 13) on this PC, then re-check status in GPU Acceleration.'
-        : 'Store builds do not download CUDA runtime libraries in-app. Update your NVIDIA driver outside AvaNevis; installed recordings and transcripts remain untouched.';
+        ? 'This Store version cannot download CUDA runtimes. Install the CUDA 13 Toolkit and cuDNN 9 for CUDA 13 on this PC, then select Re-check system CUDA in GPU Acceleration.'
+        : 'This Store version cannot download CUDA runtimes. Update the NVIDIA driver outside AvaNevis. Recordings and transcripts are kept.';
 
       return {
         ...hiddenBase,
@@ -337,10 +337,10 @@
         storeSystemCuda12Only,
         canRunMigration: false,
         showGpuSettingsLink: platform === 'win32',
-        badgeText: 'Store guidance',
+        badgeText: 'CUDA 12 detected',
         summaryText: platform === 'win32'
-          ? 'CUDA 12 configuration detected. Store builds require system CUDA 13 instead of an in-app runtime upgrade.'
-          : 'CUDA 12 configuration detected. Store builds cannot upgrade it in-app.',
+          ? 'CUDA 12 detected. This Store version uses the CUDA 13 Toolkit installed on this PC.'
+          : 'CUDA 12 detected. This Store version cannot upgrade it.',
         guidanceBody,
       };
     }
@@ -572,22 +572,20 @@
       });
     }
 
-    const removalSize = summarizeSizes(removals, fmtBytes, 'not measured');
-    const downloadSize = summarizeSizes(downloads, fmtBytes, 'not known yet');
+    const removalSize = summarizeSizes(removals, fmtBytes, 'unknown');
+    const downloadSize = summarizeSizes(downloads, fmtBytes, 'unknown');
     // Old runtimes stay until their replacement works, so the steps' needs add up.
     const freeSpace = summarizeSizes(downloads.map((item) => ({ bytes: item.requiredFreeBytes })), fmtBytes, '');
 
     const notes = [
-      'Any local model in memory is unloaded first. Then each step runs one at a time.',
+      'Any loaded model is unloaded first. Steps then run one at a time.',
       'Your recordings, transcripts and Summaries & Chat model files are kept.',
     ];
     if (parakeetItem || repairableSummaries.length > 0) {
       notes.push('Each add-on’s CUDA 12 runtime is removed only after its CUDA 13 replacement passes a check on this device.');
     }
     if (willRemoveLinuxRuntime && repairableSummaries.length > 0) {
-      notes.push('The shared CUDA 12 runtime is removed last. If the upgrade stops early, Summaries & Chat models that are not upgraded yet keep working on CUDA 12.');
-    } else if (detection.legacyManagedLinuxRuntime && hasBlockedLinuxSummary) {
-      notes.push('The shared CUDA 12 runtime stays installed, because models that cannot be upgraded yet still use it.');
+      notes.push('The shared CUDA 12 runtime is removed last. If the upgrade stops early, Summaries & Chat models that are not upgraded keep working on CUDA 12.');
     }
     if (detection.platform === 'linux' && repairableSummaries.length > 0 && !detection.legacyManagedLinuxRuntime) {
       notes.push('The shared CUDA 12 runtime is already gone, so Summaries & Chat models that are not upgraded yet do not run.');
@@ -666,17 +664,36 @@
     return plan.steps.some((step) => step.kind === CUDA_MIGRATION_STEP_KINDS.REPAIR_SUMMARY_MODEL);
   }
 
+  // What these steps move to CUDA 13. Unloading and removing a runtime upgrade nothing.
+  function listUpgradedComponents(steps) {
+    return (Array.isArray(steps) ? steps : []).flatMap((step) => {
+      if (step.kind === CUDA_MIGRATION_STEP_KINDS.REPAIR_PARAKEET_CUDA) return ['Parakeet v3 (GPU)'];
+      if (step.kind === CUDA_MIGRATION_STEP_KINDS.REPAIR_SUMMARY_MODEL) return [step.modelName || step.modelId];
+      return [];
+    });
+  }
+
+  function describePlannedUpgrades(plan) {
+    const upgrades = listUpgradedComponents(plan.steps);
+    return upgrades.length > 0
+      ? `This run upgrades only: ${upgrades.join(', ')}.`
+      : 'This run only removes the shared CUDA 12 runtime.';
+  }
+
   function buildCudaMigrationPreview(plan, isRetry) {
     // When no removal has a size, one line says so instead of repeating it on every row.
     const anyRemovalMeasured = plan.removals.some((item) => item.bytes != null);
     return {
-      intro: isRetry ? 'This is what is left. Retrying does only these steps.' : '',
+      intro: [
+        plan.blockedItems.length > 0 ? describePlannedUpgrades(plan) : '',
+        isRetry ? 'Retry runs only the remaining steps listed below.' : '',
+      ].filter(Boolean).join(' '),
       removals: plan.removals.map((item) => ({
         id: item.id,
         label: item.label,
         sizeLabel: anyRemovalMeasured ? item.sizeLabel : '',
       })),
-      removalTotal: plan.removals.length > 0 ? `Space freed: ${plan.totalRemovalLabel}` : '',
+      removalTotal: plan.removals.length > 0 ? `Space to be freed: ${plan.totalRemovalLabel}` : '',
       downloads: plan.downloads,
       downloadTotal: plan.downloads.length > 0 ? [
         `Total download: ${plan.totalDownloadLabel}`,
@@ -711,6 +728,8 @@
       badgeClass: 'setting-badge',
       summary: '',
       blockers: [],
+      blockersTitle: '',
+      blockersTone: '',
       blockerNote: '',
       preview: null,
       waitMessage: '',
@@ -738,7 +757,7 @@
         visible: true,
         badgeText: running && cancelRequested ? 'Cancelling…' : (running ? 'Upgrading…' : 'Checking…'),
         badgeClass: 'setting-badge installing',
-        summary: 'Each step runs one at a time. Keep AvaNevis open until the upgrade finishes.',
+        summary: 'Steps run one at a time. Keep AvaNevis open until the upgrade finishes.',
         progress: { percent, text, steps: snapshot.steps || [] },
         cancel: running
           ? { label: cancelRequested ? 'Cancelling…' : 'Cancel after current step', requested: cancelRequested }
@@ -753,7 +772,7 @@
         state: 'store',
         visible: true,
         tone: 'is-store-guidance',
-        badgeText: detection.badgeText || 'Store guidance',
+        badgeText: detection.badgeText || 'CUDA 12 detected',
         summary: detection.guidanceBody || detection.summaryText,
         showGpuLink: Boolean(detection.showGpuSettingsLink),
       };
@@ -762,7 +781,8 @@
     const outcomeStatus = outcome ? outcome.status : '';
     if (!detection.visible) {
       if (outcomeStatus === 'completed') {
-        const text = 'Upgrade to CUDA 13 complete. Your GPU add-ons are ready.';
+        const text = 'CUDA 13 upgrade complete.';
+        const upgraded = listUpgradedComponents(outcome.completedSteps);
         return {
           ...view,
           state: 'complete',
@@ -770,7 +790,7 @@
           tone: 'is-complete',
           badgeText: 'Upgraded',
           badgeClass: 'setting-badge enabled',
-          summary: 'Nothing on this computer uses the CUDA 12 runtimes from AvaNevis anymore.',
+          summary: `${upgraded.length > 0 ? `Upgraded: ${upgraded.join(', ')}. ` : ''}AvaNevis no longer uses its CUDA 12 runtimes.`,
           progress: { percent: 100, text: describeFinishedSteps(outcome), steps: outcome.steps || [] },
           feedback: { tone: 'is-success', text },
           showDismiss: true,
@@ -798,7 +818,7 @@
     // Legacy Linux models need the shared tree, which may have been removed before this run.
     const legacyStillRuns = detection.platform !== 'linux' || Boolean(detection.legacyManagedLinuxRuntime);
     const keepsWorking = canRun && legacyStillRuns && hasSummaryUpgradeLeft(plan)
-      ? 'Summaries & Chat models that are not upgraded yet keep working on CUDA 12. '
+      ? 'Summaries & Chat models that are not upgraded keep working on CUDA 12. '
       : '';
     let feedback = null;
     if (outcomeStatus === 'failed') {
@@ -814,9 +834,10 @@
         text: `Upgrade cancelled. ${describeFinishedSteps(outcome)} ${keepsWorking}${canRun ? 'You can retry, or use' : 'You can still use'} the separate Repair and Uninstall buttons in Settings.`,
       };
     } else if (outcomeStatus === 'completed') {
+      const upgradedNow = listUpgradedComponents(outcome.completedSteps);
       feedback = canRun
-        ? { tone: 'is-error', text: 'The upgrade finished, but the items below still use CUDA 12. You can run it again, or use the separate Repair and Uninstall buttons in Settings.' }
-        : { tone: 'is-success', text: 'The upgrade finished. The items listed above still use CUDA 12.' };
+        ? { tone: 'is-error', text: 'The upgrade finished, but the components below still use CUDA 12. Run it again, or use the separate Repair and Uninstall buttons in Settings.' }
+        : { tone: 'is-success', text: `CUDA 13 upgrade complete${upgradedNow.length > 0 ? ` for ${upgradedNow.join(', ')}` : ''}. The components listed below still use CUDA 12.` };
     }
 
     let state = canRun ? 'ready' : 'blocked';
@@ -825,6 +846,7 @@
     if (state === 'failed') badgeText = 'Upgrade stopped';
     else if (state === 'cancelled') badgeText = 'Cancelled';
 
+    const blockers = detection.blockedItems || [];
     const waiting = canRun && activityBlocker;
     return {
       ...view,
@@ -834,7 +856,11 @@
       badgeText,
       badgeClass: state === 'failed' || !canRun ? 'setting-badge disabled' : 'setting-badge',
       summary: detection.summaryText,
-      blockers: detection.blockedItems || [],
+      blockers,
+      blockersTitle: blockers.length > 0
+        ? (canRun ? 'Some components cannot be upgraded yet' : 'Cannot upgrade to CUDA 13 yet')
+        : '',
+      blockersTone: blockers.length > 0 && !canRun ? 'is-error' : '',
       blockerNote: detection.keepsLinuxRuntimeForBlockedModels
         ? 'The shared CUDA 12 runtime stays installed while these models need it.'
         : '',
@@ -1110,7 +1136,7 @@
         totalSteps,
         percent: 100,
         step: null,
-        message: 'Upgrade to CUDA 13 complete.',
+        message: 'CUDA 13 upgrade complete.',
         steps: cloneStepStates(stepStates),
       });
 
@@ -1181,7 +1207,7 @@
     return {
       id: CUDA_MIGRATION_DOWNLOAD_ID,
       source: 'migration',
-      label: 'CUDA 12 → 13 upgrade',
+      label: 'CUDA 13 upgrade',
       phase,
       status,
       percent: Number.isFinite(snapshot.percent) ? Math.max(0, Math.min(100, Math.round(snapshot.percent))) : null,

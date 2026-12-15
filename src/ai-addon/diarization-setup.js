@@ -390,7 +390,7 @@ async function setupNativeSpeakrs({
   now, downloader, emitProgress, cancelSignal, runtimeValidator, requiredDevice,
   withExclusiveDiskMutation, previousDiarizationState, hasLegacyState, onActivated,
 }) {
-  const cancelMessage = 'Speaker identification setup was canceled.';
+  const cancelMessage = 'Speaker Identification setup was cancelled.';
   const runtimeCache = await checkSpeakrsRuntimeCache({ userDataDir, platform, arch, fsModule, catalog });
   if (!runtimeCache.valid) throw new Error(runtimeCache.reason);
   if (!validateSpeakrsModelTransport(artifact.modelPack, artifact.modelFiles)) {
@@ -470,7 +470,7 @@ async function setupNativeSpeakrs({
           feature: 'diarization',
           phase: 'downloading',
           status: 'downloading',
-          message: 'Downloading Speakrs speaker models.',
+          message: 'Downloading Speaker Identification models…',
           percent: Math.round(bytes / totalBytes * 80),
           downloadedBytes: bytes,
           totalBytes,
@@ -553,7 +553,7 @@ async function setupNativeSpeakrs({
     }
     emitSafeProgress(emitProgress, {
       feature: 'diarization', phase: 'ready', status: 'ready',
-      message: 'Speaker identification setup is ready.', modelId, percent: 100,
+      message: 'Speaker Identification setup is ready.', modelId, percent: 100,
     });
   } finally {
     if (ownsStaging) removePathBestEffort(staging, fsModule);
@@ -574,7 +574,7 @@ async function installSpeakrsArtifacts({
   replacement = null,
   distributionMode = null,
 } = {}) {
-  throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
   const artifact = getSpeakrsSetupArtifactsForPlatform(platform, arch, catalog);
   const modelPack = artifact?.modelPack;
   if (!artifact || !modelPack || !Array.isArray(artifact.modelFiles) || artifact.modelFiles.length === 0) {
@@ -662,7 +662,7 @@ async function installSpeakrsArtifacts({
       mkdirSync?.(runtimeStagingDir, { recursive: true });
     }
     for (let index = 0; index < downloads.length; index += 1) {
-      throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
+      throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
       const item = downloads[index];
       const tempPath = item.kind === 'model'
         ? modelDownloadPath
@@ -733,7 +733,7 @@ async function installSpeakrsArtifacts({
           includeFileNames: item.kind === 'runtime' ? item.file.keepFileNames : null,
         },
       );
-      throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
+      throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
       completedBytes += Number(item.file.sizeBytes) || 0;
     }
     if (modelStagingDir) {
@@ -765,7 +765,7 @@ async function installSpeakrsArtifacts({
         files: runtimeFiles,
       }, null, 2)}\n`);
     }
-    throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
+    throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
     if (modelStagingDir) {
       await commitStagedDirectory(modelStagingDir, revisionDir, fsModule, platform);
       committedPaths.push(revisionDir);
@@ -844,11 +844,11 @@ async function validateDiarizationSetup({
   cudaStatus = null,
   summaryCudaStatus = null,
 } = {}) {
-  throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
   emitSafeProgress(emitProgress, {
     feature: 'diarization',
     phase: 'validating',
-    message: 'Validating speaker identification setup.',
+    message: 'Checking Speaker Identification setup…',
     percent: 85,
   });
 
@@ -916,7 +916,7 @@ async function validateDiarizationSetup({
           throw runtimeError;
         }
         status = 'error';
-        message = runtimeError.message || 'Speaker identification runtime validation failed.';
+        message = runtimeError.message || 'Speaker Identification runtime validation failed.';
         error = message;
       }
     }
@@ -1023,11 +1023,11 @@ async function setupDiarizationAddon({
   cudaStatus = null,
   summaryCudaStatus = null,
 } = {}) {
-  throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
   emitSafeProgress(emitProgress, {
     feature: 'diarization',
     phase: 'validating',
-    message: 'Checking speaker identification setup.',
+    message: 'Checking Speaker Identification setup…',
     percent: 0,
   });
 
@@ -1140,7 +1140,7 @@ async function setupDiarizationAddon({
       emitSafeProgress(emitProgress, {
         feature: 'diarization', phase: canceled ? 'cancelled' : 'error',
         status: canceled ? 'notConfigured' : 'error',
-        message: canceled ? 'Speaker identification setup was canceled. Partial downloads were removed.' : error.message,
+        message: canceled ? 'Speaker Identification setup was cancelled. Partial downloads were removed.' : error.message,
         modelId: selectedModelId,
       });
       if (!canceled) throw error;
@@ -1169,7 +1169,7 @@ async function setupDiarizationAddon({
       throw preflightError;
     }
     const mutateLegacyCleanup = async () => {
-      throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
+      throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
       await cleanupLegacyDiarizationArtifacts({ userDataDir, fsModule });
       updateManifestFeature({
         userDataDir,
@@ -1224,7 +1224,7 @@ async function setupDiarizationAddon({
     });
   } catch (installError) {
     if (isAiAddonCancelError(installError)) {
-      const message = 'Speaker identification setup was canceled. Partial downloads were removed.';
+      const message = 'Speaker Identification setup was cancelled. Partial downloads were removed.';
       updateManifestFeature({
         userDataDir,
         feature: 'diarization',
@@ -1239,7 +1239,7 @@ async function setupDiarizationAddon({
   }
 
   try {
-    throwIfAiAddonCanceled(cancelSignal, 'Speaker identification setup was canceled.');
+    throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
     return await validateDiarizationSetup({
       userDataDir,
       platform,
@@ -1260,7 +1260,7 @@ async function setupDiarizationAddon({
     if (!isAiAddonCancelError(validationError)) {
       throw validationError;
     }
-    const message = 'Speaker identification setup was canceled. Partial downloads were removed.';
+    const message = 'Speaker Identification setup was cancelled. Partial downloads were removed.';
     updateManifestFeature({
       userDataDir,
       feature: 'diarization',
@@ -1299,7 +1299,7 @@ async function removeDiarizationSetup({
   emitSafeProgress(emitProgress, {
     feature: 'diarization',
     phase: 'removing',
-    message: 'Removing speaker identification setup.',
+    message: 'Removing Speaker Identification setup…',
     modelId,
   });
 
@@ -1325,7 +1325,7 @@ async function removeDiarizationSetup({
     feature: 'diarization',
     phase: 'notConfigured',
     status: 'notConfigured',
-    message: 'Speaker identification setup was removed.',
+    message: 'Speaker Identification setup was removed.',
     modelId,
   });
 

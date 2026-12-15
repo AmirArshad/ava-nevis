@@ -116,7 +116,7 @@ test('Parakeet setup lifecycle tracks indeterminate phases, determinate transfer
     operationId: 'op-1',
     phase: 'cancelled',
     code: 'AI_ADDON_SETUP_CANCELLED',
-    message: 'Parakeet setup was canceled.',
+    message: 'Parakeet setup was cancelled.',
   }, { now: 4000 });
   view = buildDownloadsIndicatorView(state);
   assert.equal(view.visible, false);
@@ -545,6 +545,8 @@ test('index.html and styles.css wire top-bar downloads indicator with accessible
   assert.match(html, /id="downloads-indicator-popover"[\s\S]*?role="dialog"/);
   assert.match(html, /id="downloads-indicator-label"[^>]*aria-live="polite"/);
   assert.match(html, /id="downloads-popover-summary"[^>]*aria-live="polite"/);
+  // Each row has its own View in Settings, so the footer does not repeat it.
+  assert.doesNotMatch(html + css, /downloads-popover-(?:footer|settings-btn)/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.downloads-indicator-bar-fill\.is-indeterminate/);
 });
 
@@ -567,6 +569,7 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
     return '';
   }
 
+  let focused = null;
   function makeEl(tag, id = '') {
     const classes = new Set();
     const attrs = new Map();
@@ -684,6 +687,7 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
       },
       focus() {
         this.focusCount += 1;
+        focused = this;
       },
     };
     return el;
@@ -701,12 +705,10 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
   const summaryEl = makeEl('span', 'downloads-popover-summary');
   const closeBtn = makeEl('button', 'downloads-popover-close');
   const listEl = makeEl('div', 'downloads-popover-list');
-  const footerSettingsBtn = makeEl('button', 'downloads-popover-settings-btn');
   container.appendChild(trigger);
   container.appendChild(popover);
   popover.appendChild(closeBtn);
   popover.appendChild(listEl);
-  popover.appendChild(footerSettingsBtn);
 
   const byId = new Map([
     ['downloads-indicator', container],
@@ -719,9 +721,9 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
     ['downloads-popover-summary', summaryEl],
     ['downloads-popover-close', closeBtn],
     ['downloads-popover-list', listEl],
-    ['downloads-popover-settings-btn', footerSettingsBtn],
   ]);
 
+  const railButton = makeEl('button', 'active-rail-button');
   const docListeners = new Map();
   let parakeetListenerSubscriptions = 0;
   let parakeetProgressCallback = null;
@@ -757,7 +759,12 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
     setInterval() { assert.fail('the downloads indicator must not schedule timers'); },
     console,
     document: {
+      // A removed or hidden element loses focus, as in the browser.
+      get activeElement() {
+        return focused && (focused === railButton || (container.contains(focused) && !focused.closest('[hidden]'))) ? focused : null;
+      },
       querySelector(selector) {
+        if (selector === '.icon-rail .rail-btn.active') return railButton;
         assert.equal(selector, '#downloads-popover-list [data-download-action="dismiss"]');
         return listEl.querySelector('[data-download-action="dismiss"]');
       },
@@ -896,6 +903,25 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
   listEl.dispatch('click', { target: dismissButton(secondRow) });
   assert.equal(container.hidden, true);
   assert.equal(popover.hidden, true);
+  // The indicator went away with its last download, so focus moves to the open page's rail button.
+  assert.equal(railButton.focusCount, 1);
+  assert.equal(context.document.activeElement, railButton);
+
+  // A focused row that finishes while another one stays moves focus to Close, never to the page.
+  context.handleDownloadsIndicatorAiAddonProgress({ feature: 'diarization', phase: 'downloading', percent: 10 });
+  context.handleDownloadsIndicatorAiAddonProgress({ feature: 'summary', modelId: 'a', phase: 'downloading', percent: 10 });
+  context.openDownloadsPopover();
+  listEl.children[0].querySelector('.downloads-item-actions > button:last-child').focus();
+  const closeFocus = closeBtn.focusCount;
+  context.clearDownloadsIndicatorEntry(listEl.children[0].dataset.downloadId);
+  assert.equal(closeBtn.focusCount, closeFocus + 1);
+  // The last one finishing on its own hides the indicator. Focus elsewhere on the page is left alone.
+  context.clearDownloadsIndicatorEntry(listEl.children[0].dataset.downloadId);
+  assert.equal(container.hidden, true);
+  assert.equal(railButton.focusCount, 2);
+  context.handleDownloadsIndicatorAiAddonProgress({ feature: 'diarization', phase: 'downloading', percent: 10 });
+  context.clearDownloadsIndicatorEntry('diarization');
+  assert.equal(railButton.focusCount, 2);
 
   // Starting a retry clears the pinned failure, and an immediate failure shows its own message.
   context.ensureDownloadsIndicatorError('summary', 'First failure.', 'a');

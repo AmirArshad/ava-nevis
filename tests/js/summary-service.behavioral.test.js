@@ -247,7 +247,7 @@ test('Linux summary admission uses the live CUDA 13 result when the cache is col
     getAiAddonRuntimeOptions: (options) => ({ cudaStatus: null, summaryCudaStatus: null, ...options }),
     resolveCudaStatusForTranscription: async () => {
       checks.push('managed-cuda12-probe');
-      throw new Error('Speaker ID managed CUDA 12 must not gate a CUDA 13 summary');
+      throw new Error('Speaker Identification managed CUDA 12 must not gate a CUDA 13 summary');
     },
     resolveSummaryCudaStatus: async ({ registerProcess, cancelSignal }) => {
       assert.equal(typeof registerProcess, 'function');

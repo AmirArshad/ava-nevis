@@ -725,7 +725,7 @@ function createHydrationCompositionContext({ mainProbe, recoveryProbe } = {}) {
       classList: { add() {}, remove() {} },
       querySelector: () => ({ textContent: '' }),
     },
-    statusText: { textContent: 'Initializing...' },
+    statusText: { textContent: 'Initializing…' },
     statusIndicator: { classList: { add() {}, remove() {} } },
     micSelect: { disabled: true },
     desktopSelect: { disabled: true },
@@ -880,7 +880,7 @@ test('real quit-progress wiring closes and reopens admission with UI transitions
   let closedConfirmation = false;
   context.closeSummaryLanguageConfirmation = (value) => { closedConfirmation = value === null; };
   // QUIT_RECORDING (emitted by the async recording-quit path) closes admission.
-  onQuitProgress({ message: 'Stopping and saving the current recording before quitting...', code: 'QUIT_RECORDING' });
+  onQuitProgress({ message: 'Stopping and saving the current recording before quitting…', code: 'QUIT_RECORDING' });
   assert.equal(context.rendererQuitCommitted, true);
   assert.equal(closedConfirmation, true);
   assert.equal(context.recordBtn.disabled, true);
@@ -1066,7 +1066,7 @@ test('removal confirmations and surfaced reasons use disable/enable wording', ()
   assert.match(appSource, /Disable and remove the Summaries & Chat model from this device\?/);
   assert.doesNotMatch(appSource, /confirm\('Remove the local summary model/);
   const manifestSource = readUtf8(path.join(ROOT, 'src', 'ai-addon', 'manifest-store.js'));
-  assert.doesNotMatch(manifestSource, /Remove and reinstall speaker identification setup/);
+  assert.doesNotMatch(manifestSource, /Remove and reinstall Speaker Identification setup/);
   assert.doesNotMatch(manifestSource, /Your saved token will be kept/);
 });
 

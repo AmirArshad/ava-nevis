@@ -303,7 +303,7 @@ test('table-driven banner hierarchy covers state x platform x hardware x dismiss
         systemCuda: hw.systemCuda,
       }),
       hw.speakerEligible,
-      `${hw.name}: Speaker ID hardware eligibility`,
+      `${hw.name}: Speaker Identification hardware eligibility`,
     );
 
     for (const pk of parakeetStates) {
@@ -357,10 +357,10 @@ test('table-driven banner hierarchy covers state x platform x hardware x dismiss
             && addons.diarizationStatus !== 'ready'
             && !dismissed.diarizationDismissed
           ) {
-            assert.ok(result, `${caseId}: expected Speaker ID banner`);
-            assert.equal(result.banner, 'diarization', `${caseId}: Speaker ID takes priority 2`);
-            assert.equal(result.priority, 2, `${caseId}: Speaker ID priority is 2`);
-            assert.equal(result.dismissible, true, `${caseId}: Speaker ID setup banner is dismissible`);
+            assert.ok(result, `${caseId}: expected Speaker Identification banner`);
+            assert.equal(result.banner, 'diarization', `${caseId}: Speaker Identification takes priority 2`);
+            assert.equal(result.priority, 2, `${caseId}: Speaker Identification priority is 2`);
+            assert.equal(result.dismissible, true, `${caseId}: Speaker Identification setup banner is dismissible`);
           } else if (
             hw.summaryEligible
             && addons.summaryStatus !== 'ready'
@@ -410,7 +410,7 @@ test('Parakeet active setup and error/device-unavailable states stay priority 1 
   }
 });
 
-test('Speaker ID active progress and broken installs stay visible and non-dismissible once Parakeet is ready', () => {
+test('Speaker Identification active progress and broken installs stay visible and non-dismissible once Parakeet is ready', () => {
   const activeDownloadAi = makeAiStatus({ diarizationStatus: 'downloading', summaryStatus: 'notConfigured' });
   const activeBanner = selectRecordSetupBanner({
     parakeetStatus: { status: 'ready' },
@@ -495,7 +495,8 @@ test('shouldShowPreRecordParakeetPrompt and buildPreRecordParakeetPrompt cover a
     assert.ok(prompt.title.length > 0);
     assert.ok(prompt.description.length > 0);
     assert.equal(prompt.recordAudioOnlyLabel, 'Record audio only');
-    assert.match(prompt.description, /saved/i);
+    assert.match(prompt.description, /record audio/i);
+    assert.match(prompt.description, /History/);
     assert.doesNotMatch(prompt.description, /wheel|executable|runtime archive/i);
   }
 
@@ -505,15 +506,26 @@ test('shouldShowPreRecordParakeetPrompt and buildPreRecordParakeetPrompt cover a
   assert.equal(notInstalledPrompt.showSetupAction, true);
 
   const repairPrompt = buildPreRecordParakeetPrompt({ status: 'repair-required' });
-  assert.equal(repairPrompt.setupLabel, 'Set up Parakeet');
+  assert.equal(repairPrompt.setupLabel, 'Repair Parakeet');
   assert.equal(repairPrompt.focusRepair, true);
   assert.equal(repairPrompt.showSetupAction, true);
+
+  for (const [status, label] of [
+    ['downloading', 'View progress'],
+    ['validating', 'View progress'],
+    ['device-unavailable', 'Open Transcription settings'],
+    ['error', 'Open Transcription settings'],
+  ]) {
+    const prompt = buildPreRecordParakeetPrompt({ status });
+    assert.equal(prompt.setupLabel, label, status);
+    assert.equal(prompt.focusRepair, false, status);
+  }
 
   const unsupportedPrompt = buildPreRecordParakeetPrompt({ status: 'unsupported' });
   assert.equal(unsupportedPrompt.showSetupAction, false);
 });
 
-test('index.html, styles.css, and app.js enforce single-banner hierarchy and persisted Speaker ID dismissal', () => {
+test('index.html, styles.css, and app.js enforce single-banner hierarchy and persisted Speaker Identification dismissal', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const vm = require('node:vm');
@@ -532,7 +544,7 @@ test('index.html, styles.css, and app.js enforce single-banner hierarchy and per
   assert.match(html, /id="parakeet-setup-banner"/);
   assert.match(html, /id="parakeet-setup-banner-btn"/);
   assert.doesNotMatch(html, /id="parakeet-setup-banner-dismiss"/);
-  assert.match(html, /id="diarization-setup-prompt-dismiss"[^>]*aria-label="Dismiss Speaker ID setup prompt"/);
+  assert.match(html, /id="diarization-setup-prompt-dismiss"[^>]*aria-label="Dismiss Speaker Identification setup prompt"/);
   assert.match(html, /id="parakeet-pre-record-modal"[^>]*role="dialog"[^>]*aria-modal="true"/);
   assert.match(html, /id="parakeet-pre-record-setup-btn"/);
   assert.match(html, /id="parakeet-pre-record-audio-only-btn"/);

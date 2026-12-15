@@ -444,7 +444,7 @@ test('downloadFile explicit Cancel deletes partial + meta even with ETag and nev
       expectedSizeBytes: 100,
       cancelSignal: controller.signal,
     }),
-    /canceled/i,
+    /cancelled/i,
   );
 
   assert.equal(fs.existsSync(partialFile), false);

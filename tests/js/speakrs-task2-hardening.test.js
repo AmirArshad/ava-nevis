@@ -179,7 +179,7 @@ async function installValidTestSetup(userDataDir, catalog, emitProgress) {
 function createAbortDownloader() {
   return async ({ destinationPath }) => {
     fs.writeFileSync(destinationPath, ARCHIVE_BYTES);
-    const error = new Error('Speaker identification setup was canceled.');
+    const error = new Error('Speaker Identification setup was cancelled.');
     error.name = 'AbortError';
     error.code = 'AI_ADDON_SETUP_CANCELLED';
     throw error;
@@ -188,7 +188,7 @@ function createAbortDownloader() {
 
 function createCancelingRuntimeValidator() {
   return async () => {
-    const error = new Error('Speaker identification setup was canceled.');
+    const error = new Error('Speaker Identification setup was cancelled.');
     error.name = 'AbortError';
     error.code = 'AI_ADDON_SETUP_CANCELLED';
     throw error;
@@ -989,7 +989,7 @@ test('cancellation during runtime extraction removes attempt staging and downloa
       extractor: async (_archivePath, destinationDir) => {
         fs.mkdirSync(destinationDir, { recursive: true });
         fs.writeFileSync(path.join(destinationDir, 'partial.dll'), 'partial');
-        const error = new Error('Speaker identification setup was canceled.');
+        const error = new Error('Speaker Identification setup was cancelled.');
         error.name = 'AbortError';
         error.code = 'AI_ADDON_SETUP_CANCELLED';
         throw error;
@@ -1452,8 +1452,8 @@ test('Linux Speakrs setup stays unsupported without a ready NVIDIA driver readin
   for (const { summaryCudaStatus, reason } of [
     { summaryCudaStatus: null, reason: /NVIDIA GPU \(x86_64, Turing or newer\) and the NVIDIA driver/ },
     { summaryCudaStatus: { statusCode: 'noDevice', error: 'No NVIDIA GPU was found.' }, reason: /No NVIDIA GPU was found/ },
-    { summaryCudaStatus: { ...READY_LINUX_DRIVER, driverVersion: '470.256.02', statusCode: 'driverTooOld' }, reason: /too old for Speaker ID/ },
-    { summaryCudaStatus: { ...READY_LINUX_DRIVER, computeCapability: '6.1', statusCode: 'unsupportedGpu' }, reason: /older than Speaker ID supports/ },
+    { summaryCudaStatus: { ...READY_LINUX_DRIVER, driverVersion: '470.256.02', statusCode: 'driverTooOld' }, reason: /too old for Speaker Identification/ },
+    { summaryCudaStatus: { ...READY_LINUX_DRIVER, computeCapability: '6.1', statusCode: 'unsupportedGpu' }, reason: /older than Speaker Identification supports/ },
   ]) {
     const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-speakrs-nocuda-'));
     try {

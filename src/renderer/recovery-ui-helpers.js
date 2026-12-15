@@ -1,5 +1,5 @@
 (function attachRecoveryUiHelpers(root) {
-  const FINISHING_RECORDING_LABEL = 'Finishing recording...';
+  const FINISHING_RECORDING_LABEL = 'Finishing recording…';
   const RECOVERING_BANNER_LABEL = 'Recovering interrupted recording…';
 
   function formatApproxDuration(seconds) {

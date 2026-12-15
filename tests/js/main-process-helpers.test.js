@@ -1529,23 +1529,23 @@ test('getRecorderEventAction maps structured stop stages to progress messages', 
   const stopStages = [
     {
       event: 'post_processing_started',
-      message: 'Finishing recording...',
-      fallback: 'Finishing recording...',
+      message: 'Finishing recording…',
+      fallback: 'Finishing recording…',
     },
     {
       event: 'audio_normalizing',
-      message: 'Normalizing audio...',
-      fallback: 'Normalizing audio...',
+      message: 'Normalizing audio…',
+      fallback: 'Normalizing audio…',
     },
     {
       event: 'audio_mixing',
-      message: 'Mixing audio...',
-      fallback: 'Mixing audio...',
+      message: 'Mixing audio…',
+      fallback: 'Mixing audio…',
     },
     {
       event: 'audio_encoding',
-      message: 'Encoding audio...',
-      fallback: 'Encoding audio...',
+      message: 'Encoding audio…',
+      fallback: 'Encoding audio…',
     },
     {
       event: 'post_processing_complete',
@@ -1776,7 +1776,7 @@ test('getQuitInterceptState treats an active recording as graceful-stop eligible
   }), {
     interceptQuit: true,
     state: 'recording',
-    progressMessage: 'Stopping and saving the current recording before quitting...',
+    progressMessage: 'Stopping and saving the current recording before quitting…',
   });
 });
 
@@ -1789,7 +1789,7 @@ test('getQuitInterceptState prioritizes an in-progress stop over recording state
   }), {
     interceptQuit: true,
     state: 'stopping',
-    progressMessage: 'Finishing the current recording before quitting...',
+    progressMessage: 'Finishing the current recording before quitting…',
   });
 });
 
@@ -1803,7 +1803,7 @@ test('getQuitInterceptState prioritizes cancel-in-progress over recording state'
   }), {
     interceptQuit: true,
     state: 'cancelling',
-    progressMessage: 'Cancelling the current recording before quitting...',
+    progressMessage: 'Cancelling the current recording before quitting…',
   });
 });
 

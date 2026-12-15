@@ -145,7 +145,7 @@ async function installSummaryRuntime({
     const clampedStage = Math.max(0, Math.min(100, Number(stagePercent) || 0));
     return Math.round((percentStart + ((percentEnd - percentStart) * clampedStage) / 100) * 100) / 100;
   };
-  throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
   const sourceArtifact = getSummaryArtifactForPlatform(modelId, platform, arch, catalog);
   const runtimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, modelId);
   const artifact = sourceArtifact && { ...sourceArtifact, runtimeArtifactId: runtimeArtifact?.id, ...(runtimeDirOverride ? { runtimeDirOverride } : {}) };
@@ -214,7 +214,7 @@ async function installSummaryRuntime({
     emitSafeProgress(emitProgress, {
       feature: 'summary',
       phase: 'downloading-runtime',
-      message: 'Downloading local summary runtime.',
+      message: 'Downloading the Summaries & Chat runtime…',
       modelId,
       percent: mapRuntimePercent(sliceStart),
       downloadedBytes: clampBytes(completedRuntimeBytes, totalRuntimeBytes),
@@ -248,7 +248,7 @@ async function installSummaryRuntime({
           emitSafeProgress(emitProgress, {
             feature: 'summary',
             phase: 'downloading-runtime',
-            message: 'Downloading local summary runtime.',
+            message: 'Downloading the Summaries & Chat runtime…',
             percent: mapRuntimePercent(sliceStart + sliceSpan * 0.9 * archiveFraction),
             downloadedBytes: aggregateDownloaded,
             totalBytes: aggregateTotal,
@@ -278,11 +278,11 @@ async function installSummaryRuntime({
       emitSafeProgress(emitProgress, {
         feature: 'summary',
         phase: 'validating',
-        message: 'Verifying local summary runtime download.',
+        message: 'Verifying the Summaries & Chat runtime download…',
         modelId,
         percent: mapRuntimePercent(sliceStart + sliceSpan * 0.95),
       });
-      throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
+      throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
     } catch (cancelError) {
       if (unlinkSync) {
         try {
@@ -322,7 +322,7 @@ async function installSummaryRuntime({
     emitSafeProgress(emitProgress, {
       feature: 'summary',
       phase: 'extracting-runtime',
-      message: 'Installing local summary runtime.',
+      message: 'Installing the Summaries & Chat runtime…',
       modelId,
       percent: mapRuntimePercent(sliceEnd),
     });
@@ -525,11 +525,11 @@ async function validateSummaryModel({
       throw new Error('Unknown summary model.');
     }
   }
-  throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
   emitSafeProgress(emitProgress, {
     feature: 'summary',
     phase: 'validating',
-    message: 'Validating local summary model.',
+    message: 'Checking the Summaries & Chat model…',
     modelId: selectedModelId,
     percent: validationPercent,
   });
@@ -592,7 +592,7 @@ async function validateSummaryModel({
     }
   }
 
-  throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
   updateManifestFeature({
     userDataDir,
     feature: 'summary',
@@ -696,7 +696,7 @@ async function setupSummaryModel({
     throw new Error(`${defaultRetired.label} has been replaced by ${defaultRetired.replacedByLabel || 'a newer model'}. Download ${defaultRetired.replacedByLabel || 'the replacement model'} in Settings instead.`);
   }
   const selectedModelId = resolveModelId('summary', modelId || defaultModelId, catalog);
-  throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
   const sourceArtifact = getSummaryArtifactForPlatform(selectedModelId, platform, arch, catalog);
   const runtimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, selectedModelId);
   const artifact = sourceArtifact && { ...sourceArtifact, runtimeArtifactId: runtimeArtifact?.id };
@@ -720,7 +720,7 @@ async function setupSummaryModel({
   emitSafeProgress(emitProgress, {
     feature: 'summary',
     phase: 'downloading',
-    message: 'Checking local summary setup artifact.',
+    message: 'Checking Summaries & Chat files…',
     modelId: selectedModelId,
     percent: 0,
   });
@@ -833,7 +833,7 @@ async function setupSummaryModel({
       if (candidate.valid && candidate.runtimeArtifact?.id === runtimeArtifact?.id && candidate.runtimeDir !== sharedRuntimeDir) {
         try {
           await runExclusiveMutation(async () => {
-            throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
+            throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
             if (!fsModule.existsSync(sharedRuntimeDir)) {
               fsModule.mkdirSync(path.dirname(sharedRuntimeDir), { recursive: true });
               fsModule.renameSync(candidate.runtimeDir, sharedRuntimeDir);
@@ -1058,7 +1058,7 @@ async function setupSummaryModel({
       });
     } catch (validationError) {
       if (isAiAddonCancelError(validationError)) {
-        const message = 'Summary model setup was canceled. Existing local model and runtime were kept.';
+        const message = 'Summaries & Chat setup was cancelled. Existing local model and runtime were kept.';
         await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: false });
         updateManifestFeature({
           userDataDir,
@@ -1104,7 +1104,7 @@ async function setupSummaryModel({
 
   if (!runtimeCache.valid) {
     try {
-      throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
+      throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
       const target = getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
       const staging = `${target}.staging`;
       const backup = `${target}.backup`;
@@ -1114,7 +1114,7 @@ async function setupSummaryModel({
           emitProgress, downloader, extractor, cancelSignal, runtimeDirOverride: staging,
           percentStart: 0, percentEnd: runtimeEndPercent, distributionMode, resourcesPath });
         await runExclusiveMutation(async () => {
-          throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
+          throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
           if (!fsModule.existsSync(target) && fsModule.existsSync(backup)) fsModule.renameSync(backup, target);
           fsModule.rmSync(backup, { recursive: true, force: true });
           const hadTarget = fsModule.existsSync(target);
@@ -1146,7 +1146,7 @@ async function setupSummaryModel({
     } catch (runtimeError) {
       if (isAiAddonCancelError(runtimeError) && repairingLegacyRuntime && hadValidModelBeforeSetup) {
         const { legacyLabel } = describeLegacySummaryRuntimeRepair(installedRuntimeCache, runtimeArtifact);
-        const message = `Repair was canceled. The model keeps using ${legacyLabel} until Repair finishes.`;
+        const message = `Repair was cancelled. The model keeps using ${legacyLabel} until Repair finishes.`;
         await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: true });
         emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'ready', message, modelId: selectedModelId, percent: 0 });
         return checkAiAddonSetupStatus({
@@ -1165,7 +1165,7 @@ async function setupSummaryModel({
         });
       }
       if (isAiAddonCancelError(runtimeError)) {
-        const message = 'Summary model setup was canceled. Partial downloads were removed.';
+        const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
         if (!hadValidModelBeforeSetup) {
           clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
         } else {
@@ -1315,9 +1315,9 @@ async function setupSummaryModel({
           });
         }
         try {
-          throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
+          throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
         } catch (cancelError) {
-          const message = 'Summary model setup was canceled. Partial downloads were removed.';
+          const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
           if (!hadValidModelBeforeSetup) {
             clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
           } else {
@@ -1358,7 +1358,7 @@ async function setupSummaryModel({
           emitSafeProgress(emitProgress, {
             feature: 'summary',
             phase: 'validating',
-            message: 'Verifying local summary model download.',
+            message: 'Verifying the Summaries & Chat model download…',
             percent: Math.round(sliceEnd * 100) / 100,
             downloadedBytes: clampBytes(completedModelBytes, totalModelBytes),
             totalBytes: totalModelBytes || artifact.estimatedSizeBytes,
@@ -1441,10 +1441,10 @@ async function setupSummaryModel({
               feature: 'summary',
               phase: isValidating ? 'validating' : 'downloading',
               message: isValidating
-                ? 'Verifying local summary model download.'
+                ? 'Verifying the Summaries & Chat model download…'
                 : (isHuggingFaceSummaryArtifact(shardArtifact)
-                  ? 'Downloading local summary model through Hugging Face accelerated transfer.'
-                  : 'Downloading local summary setup artifact.'),
+                  ? 'Downloading the Summaries & Chat model…'
+                  : 'Downloading Summaries & Chat files…'),
               percent,
               downloadedBytes: aggregateDownloaded,
               totalBytes: aggregateTotal,
@@ -1468,7 +1468,7 @@ async function setupSummaryModel({
           }
         }
         if (isAiAddonCancelError(downloadError)) {
-          const message = 'Summary model setup was canceled. Partial downloads were removed.';
+          const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
           if (!hadValidModelBeforeSetup) {
             clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
           } else {
@@ -1549,7 +1549,7 @@ async function setupSummaryModel({
       }
 
       try {
-        throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
+        throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
       } catch (cancelError) {
         if (unlinkSync) {
           try {
@@ -1558,7 +1558,7 @@ async function setupSummaryModel({
             // Best effort cleanup only.
           }
         }
-        const message = 'Summary model setup was canceled. Partial downloads were removed.';
+        const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
         if (!hadValidModelBeforeSetup) {
           clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
         } else {
@@ -1598,7 +1598,7 @@ async function setupSummaryModel({
       emitSafeProgress(emitProgress, {
         feature: 'summary',
         phase: 'validating',
-        message: 'Verifying local summary model download.',
+        message: 'Verifying the Summaries & Chat model download…',
         modelId: selectedModelId,
         percent: Math.round(sliceEnd * 100) / 100,
       });
@@ -1610,7 +1610,7 @@ async function setupSummaryModel({
         actualSha256 = downloadResultVerifiedSha256(modelDownloadResult, shard.sha256)
           ? shard.sha256
           : await hashFileSha256(tempPath, fsModule);
-        throwIfAiAddonCanceled(cancelSignal, 'Summary model setup was canceled.');
+        throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
       } catch (verifyError) {
         if (unlinkSync) {
           try {
@@ -1620,7 +1620,7 @@ async function setupSummaryModel({
           }
         }
         if (isAiAddonCancelError(verifyError)) {
-          const message = 'Summary model setup was canceled. Partial downloads were removed.';
+          const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
           if (!hadValidModelBeforeSetup) {
             clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
           } else {
@@ -1856,10 +1856,10 @@ async function setupSummaryModel({
       const percent = status === 'ready' ? 100 : 0;
       const { legacyLabel } = describeLegacySummaryRuntimeRepair(installedRuntimeCache, runtimeArtifact);
       const message = keepLegacy
-        ? `Repair was canceled. The model keeps using ${legacyLabel} until Repair finishes.`
+        ? `Repair was cancelled. The model keeps using ${legacyLabel} until Repair finishes.`
         : hadValidModelBeforeSetup && hadValidRuntimeBeforeSetup
-          ? 'Summary model setup was canceled. Existing local model and runtime were kept.'
-          : 'Summary model setup was canceled. Partial downloads were removed.';
+          ? 'Summaries & Chat setup was cancelled. Existing local model and runtime were kept.'
+          : 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
       await cleanupDownloadedSummaryArtifacts({
         includeModel: !hadValidModelBeforeSetup,
         includeRuntime: !hadValidRuntimeBeforeSetup,
@@ -1969,7 +1969,7 @@ async function removeSummaryModel({
     };
   }
   saveAiAddonManifest({ userDataDir, manifest, fsModule, catalog });
-  emitSafeProgress(emitProgress, { feature: 'summary', phase: 'removing', message: 'Removing local summary model.', modelId: selectedModelId });
+  emitSafeProgress(emitProgress, { feature: 'summary', phase: 'removing', message: 'Removing the Summaries & Chat model…', modelId: selectedModelId });
   try {
     await runExclusiveMutation(async () => {
       fsModule.rmSync(getSummaryModelCacheDir(userDataDir, selectedModelId), { recursive: true, force: true });

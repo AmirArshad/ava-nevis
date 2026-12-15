@@ -189,7 +189,7 @@ function resolveWindowsFeature({
   if (!hasDriver) {
     const featureLabel = feature === 'parakeetGpu'
       ? 'Parakeet GPU transcription'
-      : (feature === 'summaries' ? 'Summaries & Chat' : 'Speaker ID');
+      : (feature === 'summaries' ? 'Summaries & Chat' : 'Speaker Identification');
     return buildResult({
       ready: false,
       status: 'no_gpu',
@@ -197,7 +197,7 @@ function resolveWindowsFeature({
       action: 'cpu_only',
       missingPiece: 'NVIDIA GPU and driver',
       reason: `No NVIDIA GPU or driver was detected. ${featureLabel} requires an NVIDIA GPU.`,
-      guidance: 'Recording and Parakeet ONNX CPU (int8) transcription work without an NVIDIA GPU. Install an NVIDIA driver if this PC has an NVIDIA GPU.',
+      guidance: 'Recording and CPU (int8) transcription do not need an NVIDIA GPU. Install an NVIDIA driver if this PC has an NVIDIA GPU.',
       links: [DRIVER_LINK],
     });
   }
@@ -213,7 +213,7 @@ function resolveWindowsFeature({
       action: 'cpu_only',
       missingPiece: 'Turing or newer NVIDIA GPU (compute capability 7.5+)',
       reason: `${gpuName} is older than CUDA 13 supports (requires compute capability 7.5 or newer, Turing or later).`,
-      guidance: 'Transcription runs on CPU (Parakeet ONNX int8). GPU acceleration requires a Turing or newer NVIDIA GPU.',
+      guidance: 'Transcription can use the CPU (int8). GPU acceleration requires a Turing or newer NVIDIA GPU.',
     });
   }
 
@@ -229,7 +229,7 @@ function resolveWindowsFeature({
         source: 'none',
         action: 'update_driver_and_recheck',
         missingPiece: `NVIDIA driver (${CUDA_DRIVER_MIN_VERSIONS.cuda12}+)`,
-        reason: `NVIDIA driver ${driver.driverVersion || 'installed'} is too old for Speaker ID.`,
+        reason: `NVIDIA driver ${driver.driverVersion || 'installed'} is too old for Speaker Identification.`,
         guidance: `Update your NVIDIA driver to ${CUDA_DRIVER_MIN_VERSIONS.cuda12} or newer from NVIDIA, then select Re-check.`,
         links: [DRIVER_LINK],
       });
@@ -376,7 +376,7 @@ function resolveWindowsFeature({
           : (isCuda12Only
             ? `CUDA ${cuda12.version} Toolkit was detected, but Parakeet GPU requires CUDA 13 and cuDNN 9.`
             : 'NVIDIA GPU and CUDA 13 driver detected. Parakeet GPU downloads its isolated pinned CUDA 13 runtime in app.'),
-        guidance: 'Download the pinned CUDA 13 runtime in app from Settings > Transcription. Parakeet ONNX CPU (int8) is also available.',
+        guidance: 'Download the CUDA 13 runtime from Settings > Transcription. CPU (int8) transcription is also available.',
       });
     }
 
@@ -413,7 +413,7 @@ function resolveWindowsFeature({
       reason: isCuda12Only
         ? `CUDA ${cuda12.version} Toolkit was detected, but Parakeet GPU requires ${missingPiece}.`
         : `${missingPiece} was not detected.`,
-      guidance: `Install NVIDIA ${missingPiece} from NVIDIA, then select Re-check. Parakeet ONNX CPU (int8) works without GPU setup.`,
+      guidance: `Install NVIDIA ${missingPiece} from NVIDIA, then select Re-check. CPU (int8) transcription does not need GPU setup.`,
       links,
     });
   }
@@ -470,7 +470,7 @@ function resolveLinuxFeature({
       action: 'cpu_only',
       missingPiece: 'NVIDIA GPU and driver',
       reason: 'No NVIDIA GPU was found.',
-      guidance: 'Transcription runs on CPU (Parakeet ONNX int8). On Linux, Speaker ID and Summaries & Chat require a Turing or newer NVIDIA GPU (no CPU fallback).',
+      guidance: 'Transcription can use the CPU (int8). On Linux, Speaker Identification and Summaries & Chat require a Turing or newer NVIDIA GPU (no CPU fallback).',
       links: [DRIVER_LINK],
     });
   }
@@ -483,7 +483,7 @@ function resolveLinuxFeature({
       action: 'cpu_only',
       missingPiece: 'Turing or newer NVIDIA GPU (compute capability 7.5+)',
       reason: `${gpuName || 'This NVIDIA GPU'} is not supported by CUDA 13 (needs compute capability ${CUDA_13_MIN_COMPUTE_CAPABILITY} or newer, Turing or later).`,
-      guidance: 'Transcription runs on CPU (Parakeet ONNX int8). On Linux, Speaker ID and Summaries & Chat require a Turing or newer NVIDIA GPU (no CPU fallback).',
+      guidance: 'Transcription can use the CPU (int8). On Linux, Speaker Identification and Summaries & Chat require a Turing or newer NVIDIA GPU (no CPU fallback).',
     });
   }
 
@@ -506,7 +506,7 @@ function resolveLinuxFeature({
         source: 'none',
         action: 'update_driver_and_recheck',
         missingPiece: `NVIDIA driver (${LINUX_SPEAKRS_MIN_DRIVER}+)`,
-        reason: speakrs.error || `NVIDIA driver ${driverVersion || ''} is too old for Speaker ID.`,
+        reason: speakrs.error || `NVIDIA driver ${driverVersion || ''} is too old for Speaker Identification.`,
         guidance: `Update your NVIDIA driver to ${LINUX_SPEAKRS_MIN_DRIVER} or newer, then re-check.`,
         links: [DRIVER_LINK],
       });
@@ -517,8 +517,8 @@ function resolveLinuxFeature({
       source: 'none',
       action: 'cpu_only',
       missingPiece: 'Turing or newer NVIDIA GPU (compute capability 7.5+)',
-      reason: speakrs.error || 'Speaker ID on Linux requires a Turing or newer NVIDIA GPU.',
-      guidance: 'Transcription runs on CPU (Parakeet ONNX int8). On Linux, Speaker ID requires a Turing or newer NVIDIA GPU (no CPU fallback).',
+      reason: speakrs.error || 'Speaker Identification on Linux requires a Turing or newer NVIDIA GPU.',
+      guidance: 'Transcription can use the CPU (int8). On Linux, Speaker Identification requires a Turing or newer NVIDIA GPU (no CPU fallback).',
     });
   }
 
@@ -599,7 +599,7 @@ function resolveLinuxFeature({
         action: 'download_in_app',
         missingPiece: 'CUDA 13 + cuDNN 9 runtime',
         reason: 'NVIDIA GPU and CUDA 13 driver detected.',
-        guidance: 'Download the pinned Parakeet CUDA 13 runtime in app from Settings > Transcription. Parakeet ONNX CPU (int8) is also available.',
+        guidance: 'Download the Parakeet CUDA 13 runtime from Settings > Transcription. CPU (int8) transcription is also available.',
       });
     }
     return buildResult({
@@ -609,7 +609,7 @@ function resolveLinuxFeature({
       action: 'install_nvidia_and_recheck',
       missingPiece: 'CUDA 13 Toolkit and cuDNN 9 (for CUDA 13)',
       reason: 'Store builds cannot download executable CUDA runtimes.',
-      guidance: 'Install NVIDIA CUDA 13 Toolkit and cuDNN 9 from NVIDIA, then select Re-check. Parakeet ONNX CPU (int8) is available without GPU setup.',
+      guidance: 'Install NVIDIA CUDA 13 Toolkit and cuDNN 9 from NVIDIA, then select Re-check. CPU (int8) transcription does not need GPU setup.',
       links: [CUDA_13_LINK, CUDNN_13_LINK],
     });
   }
@@ -655,7 +655,7 @@ function resolveFeatureGpuRuntime({
       action: 'cpu_only',
       missingPiece: 'Apple Silicon',
       reason: 'Intel Macs are not supported for Parakeet v3 transcription or local AI features.',
-      guidance: 'Apple Silicon (arm64) is required on macOS for Parakeet v3, Speaker ID, and Summaries & Chat.',
+      guidance: 'Apple Silicon (arm64) is required on macOS for Parakeet v3, Speaker Identification, and Summaries & Chat.',
     });
   }
 
@@ -686,7 +686,7 @@ function resolveFeatureGpuRuntime({
     action: 'cpu_only',
     missingPiece: 'Supported platform',
     reason: 'GPU acceleration is not supported on this platform or architecture.',
-    guidance: 'Recording and CPU transcription remain available where supported.',
+    guidance: 'Recording and CPU (int8) transcription do not need GPU acceleration.',
   });
 }
 

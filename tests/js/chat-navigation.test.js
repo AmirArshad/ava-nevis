@@ -356,6 +356,19 @@ test('narrow Chat drawer closes scope popover on open, clears inert on tab switc
   assert.equal(chatTab.classList.contains('is-sidebar-drawer-open'), false);
   assert.equal(chatInput.focused, 1);
   assert.equal(ctx.drawerTest.getOpener(), null);
+
+  // On hardware that cannot run Chat, Ask in Chat shows the Chat tab but never adds an unusable chat.
+  const created = [];
+  ctx.window.electronAPI.createChatThread = async (request) => { created.push(request); return {}; };
+  ctx.chatState.eligibility = { eligible: false };
+  ctx.getSummaryHardwareContext = () => ({});
+  ctx.isSummaryHardwareEligible = () => false;
+  await ctx.drawerTest.openHistoryMeetingInChat('m1');
+  assert.equal(created.length, 0);
+  // Supported hardware without a model still gets the chat, with the setup card above it.
+  ctx.isSummaryHardwareEligible = () => true;
+  await ctx.drawerTest.openHistoryMeetingInChat('m1');
+  assert.equal(created.length, 1);
 });
 
 test('sendCurrentChatQuestion and sendChatQuestionText refuse to send and never jump to Settings when no model is installed', async () => {

@@ -84,7 +84,7 @@ function createCancellableProcessRegistrar({
   cancelSignal = null,
   terminateProcess = () => {},
   createCancelError = () => {
-    const error = new Error('Operation was canceled.');
+    const error = new Error('Operation was cancelled.');
     error.name = 'AbortError';
     return error;
   },

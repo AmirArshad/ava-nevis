@@ -571,7 +571,7 @@ test('downloadFile tears down active transfer on cancellation', async () => {
         timeoutMs: 1000,
         cancelSignal: controller.signal,
       }),
-      /canceled/i,
+      /cancelled/i,
     );
 
     assert.equal(counters.responseDestroyed, 1);
@@ -713,7 +713,7 @@ test('Hugging Face downloader kills child process and rejects on cancellation', 
     });
     controller.abort();
 
-    await assert.rejects(downloadPromise, /canceled/i);
+    await assert.rejects(downloadPromise, /cancelled/i);
     assert.equal(child.signalCode, 'SIGTERM');
     assert.equal(fsModule.existsSync(stagingPath), false);
   } finally {
@@ -1494,9 +1494,9 @@ test('setupSummaryModel keeps validating phase and avoids 100->95 percent regres
       fsModule.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'bin');
     },
   });
-  const validatingEvents = events.filter((e) => e.phase === 'validating' && e.message === 'Verifying local summary model download.');
+  const validatingEvents = events.filter((e) => e.phase === 'validating' && e.message === 'Verifying the Summaries & Chat model download…');
   assert.ok(validatingEvents.length >= 2);
-  const postDownloadValidating = events.find((e) => e.message === 'Validating local summary model.');
+  const postDownloadValidating = events.find((e) => e.message === 'Checking the Summaries & Chat model…');
   assert.equal(postDownloadValidating.percent, 100);
 });
 
@@ -1577,7 +1577,7 @@ test('downloadHuggingFaceSummaryArtifact handles CRLF split across chunks and su
     onProgress: (p) => canceledUpdates.push(p),
   });
   controller.abort();
-  await assert.rejects(cancelPromise, /canceled/i);
+  await assert.rejects(cancelPromise, /cancelled/i);
   assert.equal(killCalled, true);
   assert.equal(canceledUpdates.length, 0);
 });
@@ -1751,7 +1751,7 @@ test('summary setup cancels an in-progress runtime extractor through its cancell
       extractorStarted = true;
       return new Promise((_resolve, reject) => {
         cancelSignal.addEventListener('abort', () => {
-          const error = new Error('Summary model setup was canceled.');
+          const error = new Error('Summaries & Chat setup was cancelled.');
           error.name = 'AbortError';
           reject(error);
         }, { once: true });
@@ -1796,7 +1796,7 @@ test('summary model cancellation preserves a previously valid runtime', async ()
       }
       fsModule.writeFileSync(destinationPath, 'partial model');
       controller.abort();
-      const error = new Error('Summary model setup was canceled.');
+      const error = new Error('Summaries & Chat setup was cancelled.');
       error.name = 'AbortError';
       throw error;
     },
@@ -2230,7 +2230,7 @@ test('speakrs setup cancellation removes partial downloads', async () => {
     downloader: async ({ destinationPath }) => {
       fsModule.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES);
       controller.abort();
-      const error = new Error('Speaker identification setup was canceled.');
+      const error = new Error('Speaker Identification setup was cancelled.');
       error.name = 'AbortError';
       throw error;
     },
@@ -2384,7 +2384,7 @@ test('failed Speakrs preflight with legacy state rejects cleanly and leaves prot
       },
     }),
     (error) => error.code === 'SPEAKRS_PACKAGED_CLI_MISSING'
-      && error.message === 'This AvaNevis install is incomplete. Reinstall AvaNevis.',
+      && error.message === 'Speaker Identification components are missing. Reinstall AvaNevis to restore them.',
   );
 
   assert.deepEqual(fsModule.readFileSync(legacyHub), snapshot.hub);
@@ -2450,7 +2450,7 @@ test('packaged Speakrs setup rejects a missing bundled CLI before download', asy
 
   assert.equal(status.features.diarization.engine, 'speakrs');
   assert.equal(status.features.diarization.status, 'error');
-  assert.match(status.features.diarization.error, /incomplete/i);
+  assert.match(status.features.diarization.error, /components are missing/i);
   assert.match(status.features.diarization.error, /Reinstall AvaNevis/);
   assert.doesNotMatch(status.features.diarization.error, /re-run speaker setup|FileNotFoundError|traceback/i);
   assert.deepEqual(downloadUrls, []);
@@ -3967,7 +3967,7 @@ test('multi-shard GGUF setup verifies all shards, aggregates progress/storage, a
       }
       realFs.writeFileSync(destinationPath, Buffer.from('partial-shard-2'));
       controller.abort();
-      const err = new Error('Summary model setup was canceled.');
+      const err = new Error('Summaries & Chat setup was cancelled.');
       err.code = AI_ADDON_CANCEL_CODE;
       throw err;
     },
@@ -4488,7 +4488,7 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
     } else if (mode.startsWith('cancel-')) {
       assert.equal(terminalEvent.phase, 'cancelled', mode);
       assert.equal(terminalEvent.status, 'ready', mode);
-      assert.match(terminalEvent.message, /^Repair was canceled\. The model keeps using its older macOS Metal runtime until Repair finishes\.$/, mode);
+      assert.match(terminalEvent.message, /^Repair was cancelled\. The model keeps using its older macOS Metal runtime until Repair finishes\.$/, mode);
       assert.doesNotMatch(messages, /Repair failed/, `${mode}: cancellation must not emit failure copy`);
       assert.equal(persistedModel.status, 'ready', mode);
       assert.equal(persistedModel.error ?? null, null, `${mode}: cancellation must not persist an error`);
@@ -4502,7 +4502,7 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
       assert.equal(terminalEvent.phase, 'error', mode);
       assert.equal(terminalEvent.status, 'ready', mode);
       assert.match(terminalEvent.message, /^Repair failed:.*The model keeps using its older macOS Metal runtime\.$/, mode);
-      assert.doesNotMatch(messages, /Repair was canceled/, `${mode}: failure must not emit cancellation copy`);
+      assert.doesNotMatch(messages, /Repair was cancelled/, `${mode}: failure must not emit cancellation copy`);
       assert.equal(persistedModel.status, 'ready', mode);
       assert.match(persistedModel.error || '', /^Repair failed:.*The model keeps using its older macOS Metal runtime\.$/, mode);
       assert.match(status.features.summary.error || '', /^Repair failed:.*The model keeps using its older macOS Metal runtime\.$/, mode);

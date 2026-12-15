@@ -114,12 +114,12 @@ test('resolveSelectedDiarizationEngine always resolves to Speakrs', () => {
 });
 
 test('Speakrs remove confirm copy never mentions tokens', () => {
-  assert.match(getDiarizationRemoveConfirmMessage(), /Disable and remove Speakrs/i);
+  assert.match(getDiarizationRemoveConfirmMessage(), /Disable Speaker Identification and remove it/i);
   assert.doesNotMatch(getDiarizationRemoveConfirmMessage(), /token|hugging face/i);
 });
 
 test('packaged missing CLI copy tells the user to reinstall, not re-run setup', () => {
-  assert.match(SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE, /incomplete/i);
+  assert.match(SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE, /components are missing/i);
   assert.match(SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE, /Reinstall AvaNevis/);
   assert.doesNotMatch(SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE, /re-run speaker setup|FileNotFoundError|traceback/i);
   assert.equal(isSpeakrsPackagedCliMissingMessage(SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE), true);
@@ -132,8 +132,8 @@ test('setup source resolves home vs settings button', () => {
 });
 
 test('add-on button labels are Speakrs-only', () => {
-  assert.equal(getDiarizationSetupButtonLabel(), 'Enable speaker identification');
-  assert.equal(getSummarySetupButtonLabel(), 'Enable summaries');
+  assert.equal(getDiarizationSetupButtonLabel(), 'Set up Speaker Identification');
+  assert.equal(getSummarySetupButtonLabel(), 'Set up Summaries & Chat');
   assert.equal(getAiAddonValidateButtonLabel(), 'Check setup');
   assert.equal(getAiAddonRemoveButtonLabel(), 'Disable and remove…');
 });
@@ -156,7 +156,7 @@ test('Settings and Home show static Speakrs text without engine chooser or token
   const statics = [...html.matchAll(/<p[^>]*data-speakrs-static[^>]*>([\s\S]*?)<\/p>/gi)];
   assert.equal(statics.length, 2);
   for (const match of statics) {
-    assert.match(match[1], /Speakrs/);
+    assert.match(match[1], /labels? speakers in new transcripts/i);
   }
   assert.doesNotMatch(html, /class="diarization-engine-static"/);
   assert.doesNotMatch(html, /No account needed/i);
@@ -169,7 +169,7 @@ test('getDiarizationDownloadConsentMessage states Speakrs download, size, hardwa
     isStoreBuild: true,
     feature: { storage: { estimatedDownloadBytes: 31 * 1024 * 1024 } },
   });
-  assert.match(winConsent, /Download Speakrs for speaker identification/i);
+  assert.match(winConsent, /^Download Speaker Identification \(/);
   assert.doesNotMatch(winConsent, /token-free|No account or token/i);
   assert.match(winConsent, /31 MB/);
   assert.match(winConsent, /Requires NVIDIA GPU and driver \(no CUDA Toolkit required\)\./);
@@ -296,8 +296,8 @@ test('buildAiAddonGpuGuidance and getAiAddonPrerequisitePrompt expose exact miss
 });
 
 test('IPC failures read as plain messages and a lost cancel code is still a cancellation', () => {
-  const wrapped = new Error("Error invoking remote method 'setup-summary-model': Error: Summary model setup was canceled.");
-  assert.equal(getIpcErrorMessage(wrapped, 'x'), 'Summary model setup was canceled.');
+  const wrapped = new Error("Error invoking remote method 'setup-summary-model': Error: Summaries & Chat setup was cancelled.");
+  assert.equal(getIpcErrorMessage(wrapped, 'x'), 'Summaries & Chat setup was cancelled.');
   assert.equal(isSetupCancelError(wrapped), true);
   assert.equal(isSetupCancelError(Object.assign(new Error('x'), { code: 'AI_ADDON_SETUP_CANCELLED' })), true);
   assert.equal(isSetupCancelError(new Error("Error invoking remote method 'setup-summary-model': Error: Disk full.")), false);

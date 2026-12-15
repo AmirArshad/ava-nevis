@@ -94,6 +94,8 @@ const {
   buildOnboardingCompletionPatch,
   computeOnboardingSteps,
   buildOnboardingStepAnnouncement,
+  buildOnboardingStepperView,
+  isOnboardingSetupPrimary,
   buildOnboardingCudaStepView,
   buildOnboardingTranscriptionStepView,
   buildOnboardingSettingsStepView,
@@ -171,6 +173,8 @@ const {
   getMeetingTranscriptionStatusMessage,
   getSummarySetupClarityText,
   isMeetingTranscriptionRetryable,
+  hasMeetingTranscript,
+  getTranscriptActionGate,
   shouldAbortSummaryGenerationAfterPreflight,
   shouldPromptSpeakerNamesBeforeSummary,
   haveSummarySpeakerNamesChanged,
@@ -1156,7 +1160,7 @@ function createMeetingListItem(meeting) {
   info.type = 'button';
   info.className = 'meeting-info';
   info.setAttribute('aria-label', meeting.title);
-  info.addEventListener('click', () => selectMeeting(meeting.id));
+  info.addEventListener('click', () => selectMeeting(meeting.id, { reveal: true }));
 
   const title = document.createElement('div');
   title.className = 'meeting-item-title';
@@ -1444,7 +1448,9 @@ function renderActivityList() {
     const meta = document.createElement('div');
     meta.className = 'activity-row-meta';
     const chip = document.createElement('span');
-    chip.className = `activity-chip ${row.status === 'active' ? (row.phase || 'transcribing') : row.status}`;
+    chip.className = row.status === 'audio_only'
+      ? 'meeting-item-audio-only-badge'
+      : `activity-chip ${row.status === 'active' ? (row.phase || 'transcribing') : row.status}`;
     chip.textContent = row.chip;
     meta.appendChild(chip);
     if (row.durationLabel) {
@@ -1882,7 +1888,7 @@ function applyTranscriptionQueueState(payload) {
 function openMeetingInHistory(meetingId) {
   activateTab('history');
   activateHistoryDetailTab('transcript');
-  void selectMeeting(meetingId);
+  void selectMeeting(meetingId, { reveal: true });
 }
 
 async function openHistorySpeakerNames(meetingId) {
@@ -2546,7 +2552,7 @@ function setCopyButtonState(button, label, disabled) {
   button.disabled = disabled;
 }
 
-function setButtonBusy(button, busy, busyLabel = 'Working...') {
+function setButtonBusy(button, busy, busyLabel = 'Working…') {
   if (!button) {
     return;
   }
@@ -2608,10 +2614,13 @@ function applySummaryActionAvailability() {
     platformSupportsSummaries: platform === 'win32' || platform === 'darwin',
   });
   if (aiAddonStatusSnapshot?.summaryLibrary && usableSummaryModels().length) { control.enabled = true; control.title = ''; }
+  const transcriptGate = typeof currentMeetingTranscriptGate !== 'undefined' ? currentMeetingTranscriptGate : { available: true };
+  if (control.enabled && !transcriptGate.available) { control.enabled = false; control.title = transcriptGate.reason; }
   const mismatchButton = document.getElementById('summary-tag-mismatch-regenerate');
   if (mismatchButton) mismatchButton.disabled = !control.enabled || Boolean(summaryGenerationMeetingId);
   for (const button of getSummaryGenerationButtons()) {
     button.disabled = !control.enabled;
+    button.classList?.toggle('btn-primary', transcriptGate.available);
     if (control.title) {
       button.title = control.title;
     } else {
@@ -2662,7 +2671,7 @@ async function cancelSummaryGeneration(meetingId) {
 
   summaryGenerationCancelling = true;
   updateSummaryGenerationButtons();
-  addLog('Cancelling summary generation...');
+  addLog('Cancelling summary generation…');
   if (closeSummaryLanguageConfirmation) {
     closeSummaryLanguageConfirmation(null);
     return;
@@ -3235,6 +3244,27 @@ function getSummaryHardwareContext(aiStatus = typeof aiAddonStatusSnapshot !== '
   };
 }
 
+// Whether the open recording has a transcript for Summary, Chat, Copy and Export to use.
+let currentMeetingTranscriptGate = { available: true, state: 'available', reason: '', summaryMessage: '' };
+
+function updateTranscriptActions(meeting, { loaded = true } = {}) {
+  const audioOnly = isAudioOnlyMeeting(meeting) || audioOnlyTranscriptionsInFlight.has(String(meeting?.id || ''));
+  currentMeetingTranscriptGate = getTranscriptActionGate(meeting, {
+    loaded,
+    retryAvailable: !isMeetingTranscriptionRetryable(meeting) || resolveTranscriptionRetryAvailability(meeting).available,
+    ...(audioOnly ? { audioOnlyState: getAudioOnlyTranscriptionState(meeting) } : {}),
+  });
+  const { available, reason } = currentMeetingTranscriptGate;
+  for (const id of ['ask-meeting-in-chat-btn', 'copy-transcript-btn', 'save-meeting-transcript-btn']) {
+    const button = document.getElementById(id);
+    if (!button) continue;
+    if (button.dataset.defaultTitle === undefined) button.dataset.defaultTitle = button.title || '';
+    button.disabled = !available;
+    button.title = available ? button.dataset.defaultTitle : reason;
+  }
+  updateSummaryGenerationButtons();
+}
+
 function resolveEmptySummaryPlaceholderText(aiStatus = typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null) {
   const hasUsableModel = Boolean(
     (typeof usableSummaryModels === 'function' && usableSummaryModels().length > 0)
@@ -3248,8 +3278,9 @@ function resolveEmptySummaryPlaceholderText(aiStatus = typeof aiAddonStatusSnaps
       hasUsableModel,
       hardwareSupported,
       dismissed: isSummarySetupPromptsDismissed(),
+      transcriptMessage: typeof currentMeetingTranscriptGate !== 'undefined' ? currentMeetingTranscriptGate.summaryMessage : '',
     })
-    : 'No summary yet. Click Generate summary once Summaries & Chat is set up in Settings.';
+    : 'No summary yet. Set up Summaries & Chat to generate a summary.';
 }
 
 function refreshCurrentMeetingEmptySummaryPlaceholder() {
@@ -3696,7 +3727,7 @@ async function init() {
 
   // Show initializing state
   setRecordingState('initializing');
-  statusText.textContent = 'Initializing...';
+  statusText.textContent = 'Initializing…';
 
   try {
     if (typeof getCachedDistributionMode === 'function') {
@@ -3714,7 +3745,7 @@ async function init() {
 
     // Step 1: Load saved preferences. Parakeet v3 readiness is shown in
     // Settings; its model download never starts without explicit consent.
-    updateLoading('Checking system setup...');
+    updateLoading('Checking system setup…');
     loadTranscriptionPreferences();
 
     // Hide loading screen immediately to show UI
@@ -3725,13 +3756,13 @@ async function init() {
     }
 
     // Step 2: Wait for audio system warm-up (while UI is visible)
-    addLog('Initializing audio system...');
-    statusText.textContent = 'Initializing audio...';
+    addLog('Initializing audio system…');
+    statusText.textContent = 'Initializing audio…';
     
     await warmUpPromise;
 
     // Step 3: Load audio devices
-    addLog('Loading audio devices...');
+    addLog('Loading audio devices…');
     await loadAudioDevices();
 
     // Resume an in-progress capture before slower history/AI work so a reload
@@ -3799,7 +3830,7 @@ async function init() {
 // Load audio devices
 async function loadAudioDevices({ refresh = false } = {}) {
   try {
-    addLog('Loading audio devices...');
+    addLog('Loading audio devices…');
     const devices = await window.electronAPI.getAudioDevices(refresh ? { refresh: true } : undefined);
     const hostFamily = inferRendererHostFamily(navigator.platform);
 
@@ -3820,10 +3851,10 @@ async function loadAudioDevices({ refresh = false } = {}) {
     lastDefaultInputId = normalizeDefaultInputId(devices.defaults?.default_input);
 
     // Populate microphone dropdown with raw device name & default identity on each option
-    populateSelect(micSelect, 'Select microphone...', devices.inputs, { defaultId: lastDefaultInputId });
+    populateSelect(micSelect, 'Select microphone…', devices.inputs, { defaultId: lastDefaultInputId });
     populateSelect(
       desktopSelect,
-      'Select desktop audio...',
+      'Select desktop audio…',
       decorateDesktopDevices(devices.loopbacks, hostFamily),
     );
 
@@ -4392,8 +4423,17 @@ async function deleteCheckedMeetings() {
   }
 }
 
-// Select meeting from history
-async function selectMeeting(meetingId) {
+// In the narrow layout the detail pane sits below the list, so opening a recording scrolls to it.
+function revealMeetingDetails() {
+  const listRect = meetingList.getBoundingClientRect();
+  if (meetingDetails.getBoundingClientRect().top >= listRect.bottom) {
+    meetingDetails.scrollIntoView({ block: 'start', behavior: getPreferredScrollBehavior() });
+  }
+}
+
+// Select meeting from history. `reveal` is only for a recording the user just opened; refreshes
+// must not move the page.
+async function selectMeeting(meetingId, { reveal = false } = {}) {
   const selectionEpoch = ++meetingSelectionRequestEpoch;
   const targetId = String(meetingId);
   const meeting = meetings.find((m) => String(m.id) === targetId);
@@ -4407,6 +4447,7 @@ async function selectMeeting(meetingId) {
     nextMeetingId: targetId,
     titleEditorOpen: isHistoryTitleEditorOpen(),
   })) {
+    if (reveal) revealMeetingDetails();
     return;
   }
 
@@ -4447,6 +4488,7 @@ async function selectMeeting(meetingId) {
   // Show details panel immediately while transcript loads in the background
   document.getElementById('meeting-details-empty').style.display = 'none';
   meetingDetails.style.display = 'flex';
+  if (reveal) revealMeetingDetails();
 
   const transcriptEl = document.getElementById('meeting-transcript');
   const retryBtn = document.getElementById('retry-transcription-btn');
@@ -4456,6 +4498,7 @@ async function selectMeeting(meetingId) {
   clearElement(transcriptEl);
   renderSummaryMarkdown('');
   updateSummaryTagMismatchBanner(null);
+  updateTranscriptActions(meeting, { loaded: false });
   applyHistoryRetryButtonState(retryBtn, meeting);
   activateHistoryDetailTab(activeHistoryDetailTab);
   const hasReadyPrefetch = typeof getFreshPrefetchedMeeting === 'function'
@@ -4463,7 +4506,7 @@ async function selectMeeting(meetingId) {
   if (!hasReadyPrefetch) {
     const loading = document.createElement('p');
     loading.className = 'placeholder';
-    loading.textContent = 'Loading transcript...';
+    loading.textContent = 'Loading transcript…';
     transcriptEl.appendChild(loading);
   }
   await refreshMeetingDetails(targetId);
@@ -4487,6 +4530,7 @@ async function refreshMeetingDetails(targetId) {
       fullMeeting.tag,
     );
     updateSummaryLanguageCaptions(fullMeeting);
+    updateTranscriptActions(fullMeeting);
     applyHistoryRetryButtonState(retryBtn, fullMeeting);
     clearElement(transcriptEl);
 
@@ -4497,9 +4541,7 @@ async function refreshMeetingDetails(targetId) {
     const audioOnly = typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(fullMeeting);
     const pending = pendingStatus && retryAvailability.available;
     const transcript = String(fullMeeting.transcript || '');
-    const generatedPlaceholder = /^# Recording Awaiting Transcription\s*\n/.test(transcript)
-      && transcript.includes('The recording was saved successfully, but a transcript is not available yet.');
-    if (transcript && !(pendingStatus && generatedPlaceholder) && !(audioOnly && generatedPlaceholder)) {
+    if (hasMeetingTranscript(fullMeeting)) {
       transcriptEl.dataset.markdown = transcript;
       const segments = parseTranscriptMarkdownSegments(transcript);
       renderHistorySpeakers(fullMeeting, segments);
@@ -4611,6 +4653,10 @@ function refreshCurrentMeetingAudioOnlyUI() {
   const meeting = findMeetingById(currentMeetingId);
   if (!isAudioOnlyMeeting(meeting)) {
     return;
+  }
+  if (!currentMeetingTranscriptGate.available) {
+    updateTranscriptActions(meeting);
+    refreshCurrentMeetingEmptySummaryPlaceholder();
   }
   applyHistoryRetryButtonState(document.getElementById('retry-transcription-btn'), meeting);
 
@@ -5933,20 +5979,20 @@ function updateButtonUI() {
       button.classList.add('processing');
       button.disabled = true;
       icon.textContent = '⏳';
-      text.textContent = getRecordButtonLabel('initializing') || 'Initializing...';
+      text.textContent = getRecordButtonLabel('initializing') || 'Initializing…';
       statusIndicator.classList.remove('recording');
       statusIndicator.classList.remove('muted');
-      statusText.textContent = 'Initializing...';
+      statusText.textContent = 'Initializing…';
       break;
 
     case 'starting':
       button.classList.add('processing');
       button.disabled = true;
       icon.textContent = '⏳';
-      text.textContent = getRecordButtonLabel('starting') || 'Starting...';
+      text.textContent = getRecordButtonLabel('starting') || 'Starting…';
       statusIndicator.classList.remove('recording');
       statusIndicator.classList.remove('muted');
-      statusText.textContent = 'Running checks...';
+      statusText.textContent = 'Running checks…';
       break;
 
     case 'idle':
@@ -6000,7 +6046,7 @@ function updateButtonUI() {
       button.classList.add('processing');
       button.disabled = true;
       icon.textContent = '⏳';
-      text.textContent = 'Cancelling...';
+      text.textContent = 'Cancelling…';
       statusIndicator.classList.remove('recording');
       statusIndicator.classList.remove('muted');
       statusText.textContent = 'Cancelling recording…';
@@ -6013,7 +6059,7 @@ function updateButtonUI() {
       text.textContent = `Starting in ${countdownValue}...`;
       statusIndicator.classList.remove('recording');
       statusIndicator.classList.remove('muted');
-      statusText.textContent = 'Preparing...';
+      statusText.textContent = 'Preparing…';
       break;
 
     default:
@@ -6132,8 +6178,8 @@ function promptParakeetBeforeRecording(status) {
   const promptView = typeof buildPreRecordParakeetPrompt === 'function'
     ? buildPreRecordParakeetPrompt(status, { isStoreBuild })
     : {
-      title: 'Parakeet v3 isn’t set up yet',
-      description: 'Your audio will be saved locally and can be transcribed from History once Parakeet v3 is set up in Settings. Nothing will download automatically.',
+      title: 'Parakeet v3 isn’t set up',
+      description: 'Record audio now and transcribe it later from History after setting up Parakeet v3. Nothing downloads automatically.',
       setupLabel: 'Set up Parakeet',
       recordAudioOnlyLabel: 'Record audio only',
       showSetupAction: true,
@@ -6335,7 +6381,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       return;
     }
     if (!preflightPassed) {
-      addLog('Recording canceled by preflight checks.', 'warning');
+      addLog('Recording cancelled by preflight checks.', 'warning');
       setIdleIfCurrentStart();
       return;
     }
@@ -6375,7 +6421,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       }
 
       if (attempt > 1) {
-        addLog(`Retrying recording (attempt ${attempt}/${maxAttempts})...`);
+        addLog(`Retrying recording (attempt ${attempt}/${maxAttempts})…`);
         // Wait a moment before retrying
         await new Promise(resolve => setTimeout(resolve, 1000));
         if (startWasDiscarded()) {
@@ -6383,7 +6429,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
           return;
         }
       } else {
-        addLog('Starting recording...');
+        addLog('Starting recording…');
       }
 
       // Start countdown in parallel with backend initialization
@@ -6591,7 +6637,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
         return; // Give up
       } else {
         // Try again
-        addLog(`Attempt ${attempt} failed. Retrying...`, 'warning');
+        addLog(`Attempt ${attempt} failed. Retrying…`, 'warning');
       }
     }
   }
@@ -6644,7 +6690,7 @@ function startCountdown() {
 // Stop recording and auto-transcribe
 async function stopRecording() {
   try {
-    addLog('Stopping recording...');
+    addLog('Stopping recording…');
 
     // Immediately update UI to show we're stopping
     if (Number.isFinite(recordingStartTime)) {
@@ -6683,8 +6729,8 @@ async function stopRecording() {
         addLog(`Recording failed: ${result.message || result.code}`, 'error');
         setTranscriptMessage(result.message || 'Recording failed.', true);
         addLog(recordAudioOnly
-          ? 'Saving recovered recording (audio only)...'
-          : 'Starting transcription for recovered recording...');
+          ? 'Saving recovered recording (audio only)…'
+          : 'Starting transcription for recovered recording…');
         await transcribeAudio({
           stopErrorNote: result.message || result.code || 'Recording saved with processing errors.',
           transcriptionSelection: activeRecordingTranscriptionSelection,
@@ -6716,7 +6762,7 @@ async function stopRecording() {
       }
 
       // Auto-transcribe unless the user chose Record audio only.
-      addLog(recordAudioOnly ? 'Saving recording (audio only)...' : 'Starting transcription...');
+      addLog(recordAudioOnly ? 'Saving recording (audio only)…' : 'Starting transcription…');
       await transcribeAudio({
         transcriptionSelection: activeRecordingTranscriptionSelection,
         skipTranscription: recordAudioOnly,
@@ -6751,7 +6797,7 @@ async function discardRecording() {
   }
 
   try {
-    addLog('Cancelling recording...');
+    addLog('Cancelling recording…');
     discardRequestedForStart = true;
     startRecordingEpoch += 1;
     cancelActiveCountdown();
@@ -7080,7 +7126,7 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
     manageModels.hidden = false;
     manageModels.textContent = usableModels.length
       ? 'Manage models'
-      : (library.models?.some((m) => m.installed) ? 'Manage models' : 'Set up a model');
+      : (library.models?.some((m) => m.installed) ? 'Manage models' : 'Set up Summaries & Chat');
   }
   const modal = document.getElementById('summary-language-modal');
   const select = document.getElementById('summary-transcript-language');
@@ -7291,7 +7337,7 @@ async function generateSummaryForMeeting(meetingId) {
     await historySpeakers?.flushPendingSaves();
     aiStatus = await window.electronAPI.getAiAddonStatus();
   } catch (error) {
-    addLog(`Summary setup status unavailable: ${error.message}`, 'error');
+    addLog(`Summaries & Chat setup status unavailable: ${error.message}`, 'error');
     summaryGenerationMeetingId = null;
     summaryGenerationCancelling = false;
     updateSummaryGenerationButtons();
@@ -7456,8 +7502,8 @@ async function transcribeAudio(options = {}) {
       currentRecordingMeeting = meeting;
       applyCurrentRecordingTitle();
       if (savedAudioOnly) {
-        addLog('Recording saved (audio only). Set up Parakeet v3 in Settings to transcribe.');
-        setTranscriptMessage('Recording saved (audio only). Set up Parakeet v3 in Settings to transcribe.', false);
+        addLog('Audio saved to History without a transcript.');
+        setTranscriptMessage('Audio saved to History without a transcript.', false);
       } else {
         addLog(`Queued transcription for ${meeting.title || meeting.id}`);
       }
@@ -7472,7 +7518,7 @@ async function transcribeAudio(options = {}) {
       renderActivityList();
     } else {
       addLog(savedAudioOnly
-        ? 'Recording saved (audio only). Set up Parakeet v3 in Settings to transcribe.'
+        ? 'Audio saved to History without a transcript.'
         : 'Recording saved; transcription queued.');
     }
 
@@ -7555,7 +7601,9 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
   retryBtn.disabled = Boolean(view.disabled);
   retryBtn.textContent = view.label;
   retryBtn.title = view.title || '';
-  retryBtn.classList?.toggle('btn-primary', Boolean(view.isAudioOnly && !view.disabled));
+  // Without a transcript every other action is blocked, so transcription is the primary one.
+  const needsTranscript = typeof currentMeetingTranscriptGate !== 'undefined' && currentMeetingTranscriptGate.state === 'transcribe';
+  retryBtn.classList?.toggle('btn-primary', Boolean((view.isAudioOnly || needsTranscript) && !view.disabled));
   if (view.busy) {
     retryBtn.setAttribute('aria-busy', 'true');
   } else {
@@ -7596,9 +7644,9 @@ async function retryMeetingTranscription() {
     refreshCurrentMeetingAudioOnlyUI();
   } else if (retryBtn) {
     retryBtn.disabled = true;
-    retryBtn.textContent = 'Retrying...';
+    retryBtn.textContent = 'Retrying…';
   }
-  addLog(audioOnly ? `Transcribing ${meeting.title}...` : `Retrying transcription for ${meeting.title}...`);
+  addLog(audioOnly ? `Transcribing ${meeting.title}…` : `Retrying transcription for ${meeting.title}…`);
 
   try {
     const result = await window.electronAPI.retryTranscription(
@@ -7609,7 +7657,7 @@ async function retryMeetingTranscription() {
     if (result && result.diarization) {
       addLog('Speaker-guided transcript saved!');
     } else if (result && result.diarizationError) {
-      addLog(`Speaker identification noted an error; transcript was saved. ${result.diarizationError}`, 'warning');
+      addLog(`Speaker Identification failed. The transcript was saved without speaker labels. ${result.diarizationError}`, 'warning');
     }
     if (result && result.meeting) {
       syncMeetingInList(result.meeting);
@@ -7650,7 +7698,8 @@ function copyMeetingTranscript() {
     setCopyButtonState(btn, 'Copied!', true);
 
     setTimeout(() => {
-      setCopyButtonState(btn, 'Copy', false);
+      // The user may have opened a recording without a transcript meanwhile.
+      setCopyButtonState(btn, 'Copy', !currentMeetingTranscriptGate.available);
     }, COPY_SUCCESS_TIMEOUT_MS);
   }).catch(err => {
     console.error('Failed to copy:', err);
@@ -7937,7 +7986,7 @@ async function retranscribeMeetingForCaptions(meetingId) {
     errorEl.textContent = '';
     errorEl.hidden = true;
   }
-  addLog(`Re-transcribing recording ${id} to generate subtitle timings...`);
+  addLog(`Re-transcribing recording ${id} to generate subtitle timings…`);
   try {
     const result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(id));
     if (typeof clearInFlightQueueHistoryRefresh === 'function') {
@@ -8459,7 +8508,7 @@ function startRecordingPresencePoll() {
         addLog('Recording discard finished while this window was reloading.');
         return;
       }
-      addLog('Recording finished while this window was reloading. Refreshing History...');
+      addLog('Recording finished while this window was reloading. Refreshing History…');
       try {
         await loadMeetingHistory({ scan: true });
       } catch (error) {
@@ -8559,11 +8608,11 @@ function renderAiAddonProgress(feature) {
     el.style.display = state.active ? 'block' : 'none';
     el.setAttribute?.('aria-busy', state.active && !state.cancelling ? 'true' : 'false');
     bar.style.width = `${Math.max(0, Math.min(100, state.percent || 0))}%`;
-    textEl.textContent = state.cancelling ? 'Cancelling and cleaning up partial files...' : (state.message || 'Starting...');
+    textEl.textContent = state.cancelling ? 'Cancelling and cleaning up partial files…' : (state.message || 'Starting…');
     if (cancelEl) {
       cancelEl.style.display = showCancel ? 'inline-flex' : 'none';
       cancelEl.disabled = Boolean(state.cancelling);
-      cancelEl.textContent = state.cancelling ? 'Cancelling...' : 'Cancel Download';
+      cancelEl.textContent = state.cancelling ? 'Cancelling…' : 'Cancel Download';
       cancelEl.toggleAttribute?.('aria-busy', Boolean(state.cancelling));
     }
   };
@@ -9806,7 +9855,7 @@ function renderSummaryModelLibrary(library) {
             return runSetup(true);
           }
           const wasCancelled = isSetupCancelError(error);
-          const message = getIpcErrorMessage(error, wasCancelled ? 'Summary model setup was canceled.' : 'Setup failed.');
+          const message = getIpcErrorMessage(error, wasCancelled ? 'Summaries & Chat setup was cancelled.' : 'Setup failed.');
           if (wasCancelled) {
             if (typeof clearDownloadsIndicatorEntry === 'function') {
               clearDownloadsIndicatorEntry('summary');
@@ -9904,7 +9953,7 @@ function renderSummaryModelLibrary(library) {
                   cancelling: false,
                   percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
                   modelId: model.modelId,
-                  message: getIpcErrorMessage(error, wasCancelled ? 'Setup check canceled.' : 'Validation failed.'),
+                  message: getIpcErrorMessage(error, wasCancelled ? 'Setup check cancelled.' : 'Validation failed.'),
                 });
                 hideAiAddonProgressSoon('summary', 5000);
                 if (wasCancelled) {
@@ -10149,7 +10198,7 @@ function renderChatModelChoice() {
     : isSummaryHardwareEligible(getSummaryHardwareContext(aiAddonStatusSnapshot));
   const hideUninstalledSetupAction = usable.length === 0 && !hardwareSupported;
   manage.hidden = hideUninstalledSetupAction;
-  manage.textContent = usable.length ? 'Manage models' : (hasInstalledModel ? 'Manage models' : 'Set up a model');
+  manage.textContent = usable.length ? 'Manage models' : (hasInstalledModel ? 'Manage models' : 'Set up Summaries & Chat');
   manage.onclick = openSettingsAtAiAddons;
 
   if (usable.length === 0 && !hasUnavailableSaved) {
@@ -10284,7 +10333,7 @@ function updateAiAddonSettings(status) {
           isStoreBuild,
         });
         if (missingDirectWinGpu) {
-          statusMessage = `${statusMessage} No NVIDIA GPU was detected on this Windows PC; speaker identification requires an NVIDIA GPU (CUDA).`;
+          statusMessage = `${statusMessage} No NVIDIA GPU was detected on this Windows PC; Speaker Identification requires an NVIDIA GPU (CUDA).`;
         }
         statusText.textContent = statusMessage;
         statusText.hidden = !statusMessage;
@@ -10668,20 +10717,20 @@ function setupAiAddonSettingsListeners() {
         return null;
       }
     }
-    return withAiAddonSetupAction('diarization', button, 'Setting up...', 'Speaker identification setup', async () => {
+    return withAiAddonSetupAction('diarization', button, 'Setting up…', 'Speaker Identification setup', async () => {
       setAiAddonProgressState('diarization', {
         active: true,
         terminal: false,
         error: false,
         cancelling: false,
         percent: 0,
-        message: 'Starting speaker identification setup...',
+        message: 'Starting Speaker Identification setup…',
       });
       const status = requireAiAddonSetupSuccess(
         'diarization',
         await window.electronAPI.setupDiarization({ engine: 'speakrs' }),
       );
-      addLog('Speaker identification setup checked.');
+      addLog('Speaker Identification setup checked.');
       return status;
     });
   }
@@ -10693,14 +10742,14 @@ function setupAiAddonSettingsListeners() {
         setAiAddonProgressState('diarization', { cancelling: false, message: previousMessage });
       }
     };
-    setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and cleaning up partial files...' });
+    setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and cleaning up partial files…' });
     try {
       const result = await window.electronAPI.cancelDiarizationSetup();
       if (!result || !result.canceled) {
         restoreProgress();
       }
     } catch (error) {
-      addLog(`Failed to cancel speaker identification setup: ${error.message}`, 'error');
+      addLog(`Failed to cancel Speaker Identification setup: ${error.message}`, 'error');
       appendAiAddonLog(`ERROR: ${error.message}`);
       restoreProgress();
     }
@@ -10725,9 +10774,9 @@ function setupAiAddonSettingsListeners() {
       if (!canRunControlAction('diarization', 'validate')) {
         return;
       }
-      withAiAddonAction(validateDiarizationBtn, 'Validating...', async () => {
+      withAiAddonAction(validateDiarizationBtn, 'Validating…', async () => {
         const status = await window.electronAPI.validateDiarizationSetup();
-        addLog('Speaker identification validation complete.');
+        addLog('Speaker Identification validation complete.');
         return status;
       });
     });
@@ -10741,9 +10790,9 @@ function setupAiAddonSettingsListeners() {
       if (!confirm(getDiarizationRemoveConfirmMessage())) {
         return;
       }
-      withAiAddonAction(removeDiarizationBtn, 'Removing...', async () => {
+      withAiAddonAction(removeDiarizationBtn, 'Removing…', async () => {
         const status = await window.electronAPI.removeDiarizationSetup();
-        addLog('Speaker identification setup removed.');
+        addLog('Speaker Identification setup removed.');
         return status;
       });
     });
@@ -10754,11 +10803,11 @@ function setupAiAddonSettingsListeners() {
       if (!canRunControlAction('summary', 'configure')) {
         return;
       }
-      withAiAddonSetupAction('summary', setupSummaryBtn, 'Installing...', 'Summary model setup', async () => {
+      withAiAddonSetupAction('summary', setupSummaryBtn, 'Installing…', 'Summaries & Chat setup', async () => {
         const status = requireAiAddonSetupSuccess('summary', await window.electronAPI.setupSummaryModel({
           profile: summaryProfileSelect ? summaryProfileSelect.value : DEFAULT_SUMMARY_PROFILE,
         }));
-        addLog('Summary model setup checked.');
+        addLog('Summaries & Chat setup checked.');
         return status;
       });
     });
@@ -10766,14 +10815,14 @@ function setupAiAddonSettingsListeners() {
 
   if (cancelSummaryBtn) {
     cancelSummaryBtn.addEventListener('click', async () => {
-      setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and cleaning up partial files...' });
+      setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and cleaning up partial files…' });
       try {
         const result = await window.electronAPI.cancelSummaryModelSetup();
         if (!result || !result.canceled) {
           setAiAddonProgressState('summary', { active: false, cancelling: false, terminal: false, error: false });
         }
       } catch (error) {
-        addLog(`Failed to cancel summary model setup: ${error.message}`, 'error');
+        addLog(`Failed to cancel Summaries & Chat setup: ${error.message}`, 'error');
         appendAiAddonLog(`ERROR: ${error.message}`);
         setAiAddonProgressState('summary', { cancelling: false });
       }
@@ -10785,7 +10834,7 @@ function setupAiAddonSettingsListeners() {
       if (!canRunControlAction('summary', 'validate')) {
         return;
       }
-      withAiAddonAction(validateSummaryBtn, 'Validating...', async () => {
+      withAiAddonAction(validateSummaryBtn, 'Validating…', async () => {
         const status = await window.electronAPI.validateSummaryModel({});
         addLog('Summary model validation complete.');
         return status;
@@ -10801,7 +10850,7 @@ function setupAiAddonSettingsListeners() {
       if (!confirm('Disable and remove the Summaries & Chat model from this device? Summaries and Chat will stay off until you enable them again. Your recordings and transcripts are not affected.')) {
         return;
       }
-      withAiAddonAction(removeSummaryBtn, 'Removing...', async () => {
+      withAiAddonAction(removeSummaryBtn, 'Removing…', async () => {
         const removedModelId = aiAddonStatusSnapshot?.features?.summary?.modelId || null;
         const status = await window.electronAPI.removeSummaryModel({});
         clearResolvedDownloadFailures('summary', removedModelId);
@@ -10928,7 +10977,7 @@ function renderTranscriptionEngineSettings() {
     downloadSize.textContent = view.downloadBytes == null
       ? ''
       : (runtimeBundled
-        ? `Model download: ${formatBytes(view.downloadBytes)} (runtime included with app).`
+        ? `Model download: ${formatBytes(view.downloadBytes)} (runtime included with AvaNevis).`
         : `Model and runtime download: ${formatBytes(view.downloadBytes)} total.`);
   }
   if (legacyV2Notice) {
@@ -11749,7 +11798,7 @@ async function checkGPUStatus() {
   };
   resetInstallButton();
 
-  statusBadge.textContent = 'Checking...';
+  statusBadge.textContent = 'Checking…';
   statusBadge.className = 'setting-badge';
   if (gpuRow3) {
     gpuRow3.hidden = false;
@@ -11850,7 +11899,7 @@ async function checkGPUStatus() {
         }
         if (gpuRow4) gpuRow4.hidden = false;
 
-        statusBadge.textContent = 'Apple Silicon Required';
+        statusBadge.textContent = 'Apple Silicon required';
         statusBadge.classList.add('disabled');
       }
 
@@ -11870,10 +11919,10 @@ async function checkGPUStatus() {
         ? buildDirectGpuSettingsGuidance({ platform, arch: homePromptContext.arch || 'x64', gpuInfo, systemCuda })
         : null;
       gpuDescription.textContent = (directGuidance && directGuidance.description)
-        || 'Speaker ID uses your NVIDIA driver directly. GPU transcription and Summaries & Chat download their own CUDA 13 files when you set them up.';
-      const badgeLabel = (directGuidance && directGuidance.statusLabel) || (hasGpu ? 'Driver Detected' : 'CPU Only');
-      const isDirectCpuOnly = !hasGpu || badgeLabel === 'CPU Only';
-      const isDirectDriverTooOld = badgeLabel === 'Driver Update Needed';
+        || 'Speaker Identification uses your NVIDIA driver directly. GPU transcription and Summaries & Chat download their own CUDA 13 files when you set them up.';
+      const badgeLabel = (directGuidance && directGuidance.statusLabel) || (hasGpu ? 'Driver detected' : 'CPU only');
+      const isDirectCpuOnly = !hasGpu || badgeLabel === 'CPU only';
+      const isDirectDriverTooOld = badgeLabel === 'Driver update needed';
       const detectedDriverVersion = (systemCuda && systemCuda.driver && typeof systemCuda.driver.driverVersion === 'string' && systemCuda.driver.driverVersion.trim())
         ? systemCuda.driver.driverVersion.trim()
         : '';
@@ -11916,7 +11965,7 @@ async function checkGPUStatus() {
         gpuValue3.className = 'info-value';
         if (gpuRow3) gpuRow3.hidden = false;
       } else if (isDirectCpuOnly) {
-        gpuValue3.textContent = 'CPU transcription (Parakeet ONNX int8)';
+        gpuValue3.textContent = 'CPU (int8) transcription';
         gpuValue3.className = 'info-value';
         if (gpuRow3) gpuRow3.hidden = false;
       } else {
@@ -11976,7 +12025,7 @@ async function checkGPUStatus() {
         gpuValue3.className = 'info-value warning';
         if (gpuRow3) gpuRow3.hidden = false;
       } else if (!hasGpu || isPreTuring) {
-        gpuValue3.textContent = 'CPU transcription (Parakeet ONNX int8)';
+        gpuValue3.textContent = 'CPU (int8) transcription';
         gpuValue3.className = 'info-value';
         if (gpuRow3) gpuRow3.hidden = false;
       } else {
@@ -11993,7 +12042,7 @@ async function checkGPUStatus() {
       if (gpuRow4) gpuRow4.hidden = true;
 
       statusBadge.textContent = (directGuidance && directGuidance.statusLabel)
-        || (hasGpu && !isPreTuring ? 'Driver Detected' : unsupportedCopy.statusLabel);
+        || (hasGpu && !isPreTuring ? 'Driver detected' : unsupportedCopy.statusLabel);
       statusBadge.classList.add(hasGpu && !isPreTuring ? 'enabled' : 'disabled');
       installBtn.style.display = 'none';
       installBtn.disabled = true;
@@ -12318,8 +12367,9 @@ function renderCudaMigrationCard() {
   // Hidden text is emptied too: the start button's aria-describedby reads these even while hidden.
   const blockersEl = el('blockers');
   blockersEl.hidden = view.blockers.length === 0;
+  blockersEl.className = `cuda-migration-blockers${view.blockersTone ? ` ${view.blockersTone}` : ''}`;
   renderCudaMigrationList(el('blockers-list'), view.blockers.map((item) => ({ label: `${item.label}: ${item.reason}` })));
-  setCudaMigrationText(el('blockers-title'), view.blockers.length > 0 ? 'Cannot upgrade to CUDA 13 yet' : '');
+  setCudaMigrationText(el('blockers-title'), view.blockersTitle);
   const blockersNoteEl = el('blockers-note');
   blockersNoteEl.hidden = !view.blockerNote;
   setCudaMigrationText(blockersNoteEl, view.blockerNote);
@@ -12414,7 +12464,7 @@ async function startCudaMigration() {
   const planChanged = shownSignature !== getCudaMigrationPlanSignature(plan);
   const justChanged = Date.now() - cudaMigrationUiState.shownPlanChangedAt < CUDA_MIGRATION_REVIEW_MS;
   if (planChanged || justChanged) {
-    cudaMigrationUiState.notice = 'Nothing was started, because this list just changed. Review it, then select the button again.';
+    cudaMigrationUiState.notice = 'The list changed, so nothing was started. Review it, then select Upgrade again.';
     renderCudaMigrationCard();
     return;
   }
@@ -12631,7 +12681,7 @@ async function uninstallGPUAcceleration() {
   if (!confirmed) return;
 
   const statusBadge = document.getElementById('gpu-status-badge');
-  statusBadge.textContent = 'Uninstalling...';
+  statusBadge.textContent = 'Uninstalling…';
   statusBadge.className = 'setting-badge';
 
   try {
@@ -14905,7 +14955,7 @@ async function cancelDownloadFromIndicator(id) {
     if (entry.source === 'diarization') {
       const previousMessage = aiAddonDownloadState.diarization?.message || '';
       if (typeof setAiAddonProgressState === 'function') {
-        setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and cleaning up partial files...' });
+        setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and cleaning up partial files…' });
       }
       const result = typeof window.electronAPI?.cancelDiarizationSetup === 'function'
         ? await window.electronAPI.cancelDiarizationSetup()
@@ -14922,7 +14972,7 @@ async function cancelDownloadFromIndicator(id) {
     if (entry.source === 'summary') {
       const previousMessage = aiAddonDownloadState.summary?.message || '';
       if (typeof setAiAddonProgressState === 'function') {
-        setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and cleaning up partial files...' });
+        setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and cleaning up partial files…' });
       }
       const result = typeof window.electronAPI?.cancelSummaryModelSetup === 'function'
         ? await window.electronAPI.cancelSummaryModelSetup()
@@ -15116,13 +15166,17 @@ function renderDownloadsIndicator() {
   const failedEl = document.getElementById('downloads-indicator-failed');
   const summaryEl = document.getElementById('downloads-popover-summary');
   const listEl = document.getElementById('downloads-popover-list');
-  const footerSettingsBtn = document.getElementById('downloads-popover-settings-btn');
 
+  const hadFocus = container.contains(document.activeElement);
   container.hidden = !view.visible;
 
   if (!view.visible) {
     if (downloadsIndicatorPopoverOpen) {
       closeDownloadsPopover({ restoreFocus: false });
+    }
+    // The indicator is gone with its last download. The open page's rail button is always there.
+    if (hadFocus) {
+      document.querySelector('.icon-rail .rail-btn.active')?.focus();
     }
     if (listEl && listEl.childNodes.length > 0) {
       listEl.replaceChildren();
@@ -15150,10 +15204,6 @@ function renderDownloadsIndicator() {
   if (summaryEl) {
     summaryEl.textContent = view.popoverSummary;
   }
-  if (footerSettingsBtn) {
-    footerSettingsBtn.dataset.downloadTarget = view.primarySettingsTarget || 'ai-addons';
-  }
-
   if (listEl) {
     // Reuse existing row elements by ID so keyboard focus stays intact during live updates.
     const existingById = new Map();
@@ -15181,6 +15231,10 @@ function renderDownloadsIndicator() {
         listEl.insertBefore(row, currentAtIndex || null);
       }
     });
+    // A row that finished or lost its button must not drop focus out of the open popover.
+    if (hadFocus && downloadsIndicatorPopoverOpen && !container.contains(document.activeElement)) {
+      document.getElementById('downloads-popover-close')?.focus();
+    }
   }
 }
 
@@ -15209,7 +15263,6 @@ function setupDownloadsIndicator() {
   const popover = document.getElementById('downloads-indicator-popover');
   const closeBtn = document.getElementById('downloads-popover-close');
   const listEl = document.getElementById('downloads-popover-list');
-  const footerSettingsBtn = document.getElementById('downloads-popover-settings-btn');
 
   if (trigger && popover) {
     trigger.addEventListener('click', () => {
@@ -15231,12 +15284,6 @@ function setupDownloadsIndicator() {
   if (closeBtn) {
     closeBtn.addEventListener('click', () => {
       closeDownloadsPopover({ restoreFocus: true });
-    });
-  }
-
-  if (footerSettingsBtn) {
-    footerSettingsBtn.addEventListener('click', () => {
-      navigateToDownloadSettings(footerSettingsBtn.dataset.downloadTarget || 'ai-addons');
     });
   }
 
@@ -15470,10 +15517,11 @@ function renderChatOnboardingAndComposer() {
       isUnsupportedHardware: false,
       isBrokenInstall: false,
       showSetupButton: !eligible && !resettingRemovedOverride,
-      title: 'Set up a Chat model',
-      reason: `${chatState.eligibility?.reason || 'Choose an available model in Settings.'} Keyword search in History still works anytime.`,
-      buttonLabel: 'Set up a Chat model',
-      inputPlaceholder: 'Set up a Chat model to ask questions…',
+      showSearchButton: false,
+      title: 'Set up Summaries & Chat',
+      reason: `${chatState.eligibility?.reason || 'Choose a Summaries & Chat model in Settings > AI Add-ons.'} You can still search transcripts in History.`,
+      buttonLabel: 'Set up Summaries & Chat',
+      inputPlaceholder: 'Set up Summaries & Chat first',
     };
 
   if (onboarding) {
@@ -15493,11 +15541,23 @@ function renderChatOnboardingAndComposer() {
       openSettingsBtn.textContent = emptyStateView.buttonLabel;
     }
   }
+  const searchHistoryBtn = document.getElementById('chat-search-history-btn');
+  if (searchHistoryBtn) {
+    searchHistoryBtn.hidden = !emptyStateView.showSearchButton;
+  }
+  const newChatBtn = document.getElementById('chat-new-thread-btn');
+  if (newChatBtn) {
+    const unsupported = Boolean(emptyStateView.isUnsupportedHardware);
+    newChatBtn.disabled = unsupported;
+    newChatBtn.title = unsupported ? emptyStateView.title : '';
+    newChatBtn.classList.toggle('btn-primary', !unsupported);
+    newChatBtn.classList.toggle('btn-secondary', unsupported);
+  }
   if (dismissBtn) {
     dismissBtn.hidden = true;
   }
   if (onboardingActions) {
-    onboardingActions.hidden = !emptyStateView.showSetupButton;
+    onboardingActions.hidden = !emptyStateView.showSetupButton && !emptyStateView.showSearchButton;
   }
 
   const composerDisabled = Boolean(!chatState.sending && emptyStateView.composerDisabled);
@@ -15558,9 +15618,9 @@ function renderChatOnboardingAndComposer() {
   }
   if (emptySubtitle) {
     emptySubtitle.textContent = isGeneralMode
-      ? 'Answers use your local model’s general knowledge without searching your recordings or adding citations. Switch scope anytime to ask about your transcripts.'
+      ? 'Answers come from the model on this device, without your recordings or citations. Change the scope to ask about your transcripts.'
       : (hasRecordings
-        ? 'Answers use only your saved transcripts and link directly to matching timestamps. The local model loads on demand and can be unloaded anytime to free memory.'
+        ? 'Answers use only your saved transcripts and link to timestamps. The model runs on this device, and you can unload it to free memory.'
         : 'Record or import audio to ask questions about it.');
   }
 
@@ -15583,12 +15643,12 @@ function renderChatOnboardingAndComposer() {
   if (input) {
     input.disabled = composerDisabled;
     input.placeholder = composerDisabled
-      ? (emptyStateView.inputPlaceholder || 'Set up a Chat model to ask questions…')
+      ? (emptyStateView.inputPlaceholder || 'Set up Summaries & Chat first')
       : (isGeneralMode ? 'Ask anything (no recordings attached)…' : 'Ask a question…');
     input.setAttribute(
       'aria-label',
       composerDisabled
-        ? (emptyStateView.inputPlaceholder || 'Chat unavailable until a model is set up')
+        ? (emptyStateView.inputPlaceholder || 'Set up Summaries & Chat first')
         : (isGeneralMode ? 'Ask a general question without recordings' : 'Ask a question about your recordings'),
     );
   }
@@ -15691,7 +15751,8 @@ function renderChatThreadSidebar() {
     if (!drawerOpen && document.activeElement && document.activeElement !== document.body) return;
     const target = container.querySelector('.chat-thread-item.is-active .chat-thread-select-btn')
       || container.querySelector('.chat-thread-select-btn')
-      || document.getElementById('chat-new-thread-btn');
+      || document.querySelector('#chat-new-thread-btn:not(:disabled)')
+      || document.getElementById('chat-thread-search');
     target?.focus();
   };
   clearElement(container);
@@ -16618,7 +16679,7 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
         autoResizeChatInput();
       }
     }
-    const isCancelled = error && (error.code === 'HISTORY_QA_CANCELLED' || /stopped|canceled/i.test(error.message || ''));
+    const isCancelled = error && (error.code === 'HISTORY_QA_CANCELLED' || /stopped|cancell?ed/i.test(error.message || ''));
     showAppToast(isCancelled ? 'Response generation stopped.' : (error?.message || 'Could not generate local answer.'), isCancelled ? 'info' : 'error');
   } finally {
     chatState.sending = false;
@@ -16666,6 +16727,12 @@ async function openHistoryMeetingInChat(meetingId) {
   const navigation = ++chatState.navigation;
   await initChatTab();
   if (navigation !== chatState.navigation) return;
+  // Chat cannot run on this hardware: its empty state says why, so do not add a chat nobody can use.
+  if (
+    chatState.eligibility?.eligible === false
+    && typeof isSummaryHardwareEligible === 'function'
+    && !isSummaryHardwareEligible(getSummaryHardwareContext())
+  ) return;
 
   // Reuse an empty thread already scoped solely to this meeting if present, else create one.
   const reusable = chatState.threads.find((t) => (
@@ -16884,6 +16951,11 @@ function setupChatWorkspace() {
 
   document.getElementById('chat-open-ai-settings-btn')?.addEventListener('click', () => {
     openSettingsAtAiAddons();
+  });
+
+  document.getElementById('chat-search-history-btn')?.addEventListener('click', () => {
+    activateTab('history');
+    document.getElementById('meeting-search')?.focus();
   });
 
   document.getElementById('chat-onboarding-dismiss-btn')?.addEventListener('click', () => {
@@ -17853,7 +17925,8 @@ function setOnboardingBadge(el, label, tone) {
   el.classList.remove('enabled', 'disabled', 'installing');
   if (tone === 'ready') el.classList.add('enabled');
   else if (tone === 'active') el.classList.add('installing');
-  else el.classList.add('disabled');
+  // 'disabled' is the amber warning style. Optional and unavailable items keep the neutral badge.
+  else if (tone === 'warning') el.classList.add('disabled');
 }
 
 function announceOnboardingStep(steps, index) {
@@ -17991,9 +18064,9 @@ function renderOnboardingCudaStep(ctx) {
   }
 }
 
-function renderOnboardingTranscriptionStep(ctx) {
-  if (typeof buildOnboardingTranscriptionStepView !== 'function') return;
-  const view = buildOnboardingTranscriptionStepView({
+function getOnboardingTranscriptionView(ctx) {
+  if (typeof buildOnboardingTranscriptionStepView !== 'function') return null;
+  return buildOnboardingTranscriptionStepView({
     ...ctx,
     selectedAdapterId: onboardingSelectedParakeetAdapterId,
     savedAdapterId: transcriptionEnginePreferences?.parakeet?.adapterId || '',
@@ -18004,7 +18077,10 @@ function renderOnboardingTranscriptionStep(ctx) {
     cancelRequested: typeof parakeetSetupCancelRequested !== 'undefined' ? Boolean(parakeetSetupCancelRequested) : false,
     formatBytes,
   });
+}
 
+function renderOnboardingTranscriptionStep(view) {
+  if (!view) return;
   setOnboardingBadge(document.getElementById('onboarding-parakeet-badge'), view.statusBadge, view.statusTone);
   const variantTitleEl = document.getElementById('onboarding-parakeet-variant-title');
   if (variantTitleEl) variantTitleEl.textContent = view.variantTitle || '';
@@ -18159,17 +18235,20 @@ function renderOnboardingSettingsStep() {
   syncOnboardingMicPreflightState(typeof micPreflightSnapshot !== 'undefined' ? micPreflightSnapshot : null);
 }
 
-function renderOnboardingAddonsStep(ctx) {
-  if (typeof buildOnboardingAddonsStepView !== 'function') return;
-  const view = buildOnboardingAddonsStepView({
+function getOnboardingAddonsView(ctx) {
+  if (typeof buildOnboardingAddonsStepView !== 'function') return null;
+  return buildOnboardingAddonsStepView({
     ...ctx,
     diarizationProgress: typeof aiAddonDownloadState !== 'undefined' ? aiAddonDownloadState.diarization : null,
     summaryProgress: typeof aiAddonDownloadState !== 'undefined' ? aiAddonDownloadState.summary : null,
     selectedSummaryModelId: onboardingSelectedSummaryModelId,
     formatBytes,
   });
+}
 
-  // ---- Speaker ID ----
+function renderOnboardingAddonsStep(view) {
+  if (!view) return;
+  // ---- Speaker Identification ----
   const d = view.diarization;
   setOnboardingBadge(document.getElementById('onboarding-diarization-badge'), d.statusBadge, d.statusTone);
   const dNote = document.getElementById('onboarding-diarization-download-note');
@@ -18206,7 +18285,7 @@ function renderOnboardingAddonsStep(ctx) {
   if (dSetupBtn) {
     dSetupBtn.hidden = !d.showSetupButton;
     dSetupBtn.disabled = Boolean(d.setupDisabled);
-    dSetupBtn.textContent = d.buttonLabel || 'Set up Speaker ID';
+    dSetupBtn.textContent = d.buttonLabel || 'Set up Speaker Identification';
   }
   const dCancelBtn = document.getElementById('onboarding-diarization-cancel-btn');
   if (dCancelBtn) {
@@ -18223,7 +18302,7 @@ function renderOnboardingAddonsStep(ctx) {
   const sInstalled = document.getElementById('onboarding-summary-installed-note');
   if (sInstalled) {
     sInstalled.textContent = s.isReady && s.installedModelName
-      ? `Installed model: ${s.installedModelName}. You can also select another model below or manage models anytime in Settings.`
+      ? `Installed model: ${s.installedModelName}. Manage models in Settings > AI Add-ons.`
       : '';
     sInstalled.hidden = !(s.isReady && s.installedModelName);
   }
@@ -18306,11 +18385,19 @@ function renderOnboardingAddonsStep(ctx) {
     }
   }
 
+  const sSelected = document.getElementById('onboarding-summary-selected-model');
+  if (sSelected) {
+    sSelected.textContent = s.selectedModelName || '';
+    sSelected.hidden = !(s.showSetupButton || s.isBusy) || !s.selectedModelName;
+  }
   const sNote = document.getElementById('onboarding-summary-download-note');
   if (sNote) {
     sNote.textContent = s.downloadNote || '';
     sNote.hidden = !s.showSetupButton || !s.downloadNote;
   }
+
+  const sActionRow = document.getElementById('onboarding-summary-action-row');
+  if (sActionRow) sActionRow.hidden = !s.showSetupButton && !s.isBusy && !s.errorText;
 
   const sErr = document.getElementById('onboarding-summary-error');
   if (sErr) {
@@ -18357,11 +18444,8 @@ function renderOnboardingFinishStep(ctx) {
     : { defaultCaptureMode: 'mic-and-desktop' };
 
   const view = buildOnboardingFinishStepView({
-    parakeetStatus: ctx.parakeetStatus,
-    parakeetBusy: Boolean(typeof parakeetEngineSettingsBusy !== 'undefined' && parakeetEngineSettingsBusy),
-    aiStatus: ctx.aiStatus,
-    diarizationBusy: Boolean(typeof aiAddonDownloadState !== 'undefined' && aiAddonDownloadState.diarization?.active && !aiAddonDownloadState.diarization?.terminal),
-    summaryBusy: Boolean(typeof aiAddonDownloadState !== 'undefined' && aiAddonDownloadState.summary?.active && !aiAddonDownloadState.summary?.terminal),
+    transcriptionView: getOnboardingTranscriptionView(ctx),
+    addonsView: getOnboardingAddonsView(ctx),
     selectedMicName,
     defaultCaptureMode: prefs.defaultCaptureMode,
     language: transcriptionEnginePreferences?.transcriptionLanguage || 'auto',
@@ -18408,6 +18492,23 @@ function renderOnboardingFinishStep(ctx) {
   }
 }
 
+function renderOnboardingStepper(view) {
+  const countEl = document.getElementById('onboarding-wizard-count');
+  if (countEl) countEl.textContent = view.countText;
+  const stepperEl = document.getElementById('onboarding-wizard-stepper');
+  if (!stepperEl) return;
+  stepperEl.replaceChildren(...view.items.map((step) => {
+    const li = document.createElement('li');
+    if (step.isCurrent) li.setAttribute('aria-current', 'step');
+    if (step.isDone) li.className = 'is-done';
+    const label = document.createElement('span');
+    label.className = 'sr-only';
+    label.textContent = step.label;
+    li.appendChild(label);
+    return li;
+  }));
+}
+
 function renderOnboardingWizard() {
   const modal = document.getElementById('onboarding-wizard-modal');
   if (!modal || !onboardingWizardOpen) return;
@@ -18419,27 +18520,7 @@ function renderOnboardingWizard() {
   const ctx = getOnboardingHardwareContext();
   const focusedEl = modal.contains(document.activeElement) ? document.activeElement : null;
 
-  // Render stepper
-  const stepperEl = document.getElementById('onboarding-wizard-stepper');
-  if (stepperEl) {
-    const frag = document.createDocumentFragment();
-    onboardingWizardSteps.forEach((step, stepIdx) => {
-      const li = document.createElement('li');
-      const isCurrent = stepIdx === idx;
-      const isDone = stepIdx < idx;
-      li.className = `onboarding-stepper-item${isCurrent ? ' is-current' : ''}${isDone ? ' is-done' : ''}`;
-      if (isCurrent) li.setAttribute('aria-current', 'step');
-      const num = document.createElement('span');
-      num.className = 'onboarding-stepper-num';
-      num.textContent = String(stepIdx + 1);
-      const text = document.createElement('span');
-      text.textContent = step.shortLabel;
-      li.appendChild(num);
-      li.appendChild(text);
-      frag.appendChild(li);
-    });
-    stepperEl.replaceChildren(frag);
-  }
+  renderOnboardingStepper(buildOnboardingStepperView(onboardingWizardSteps, idx));
 
   // Header title & description
   const titleEl = document.getElementById('onboarding-wizard-step-title');
@@ -18453,10 +18534,11 @@ function renderOnboardingWizard() {
   }
 
   // Render active step content
+  const transcriptionView = activeStep.id === 'transcription' ? getOnboardingTranscriptionView(ctx) : null;
   if (activeStep.id === 'cuda') renderOnboardingCudaStep(ctx);
-  else if (activeStep.id === 'transcription') renderOnboardingTranscriptionStep(ctx);
+  else if (activeStep.id === 'transcription') renderOnboardingTranscriptionStep(transcriptionView);
   else if (activeStep.id === 'settings') renderOnboardingSettingsStep();
-  else if (activeStep.id === 'addons') renderOnboardingAddonsStep(ctx);
+  else if (activeStep.id === 'addons') renderOnboardingAddonsStep(getOnboardingAddonsView(ctx));
   else if (activeStep.id === 'finish') renderOnboardingFinishStep(ctx);
 
   // Footer navigation controls
@@ -18468,7 +18550,12 @@ function renderOnboardingWizard() {
   const finishBtn = document.getElementById('onboarding-wizard-finish-btn');
   if (skipBtn) skipBtn.hidden = isLast;
   if (backBtn) backBtn.hidden = isFirst;
-  if (nextBtn) nextBtn.hidden = isLast;
+  if (nextBtn) {
+    const setupIsPrimary = isOnboardingSetupPrimary(activeStep.id, transcriptionView);
+    nextBtn.hidden = isLast;
+    nextBtn.classList.toggle('btn-primary', !setupIsPrimary);
+    nextBtn.classList.toggle('btn-secondary', setupIsPrimary);
+  }
   if (finishBtn) finishBtn.hidden = !isLast;
   restoreOnboardingFocus(modal, focusedEl);
 }
@@ -18675,20 +18762,20 @@ async function startOnboardingParakeetSetup() {
 async function startOnboardingDiarizationSetup() {
   const btn = document.getElementById('onboarding-diarization-setup-btn');
   if (typeof withAiAddonSetupAction !== 'function') return;
-  await withAiAddonSetupAction('diarization', btn, 'Setting up…', 'Speaker identification setup', async () => {
+  await withAiAddonSetupAction('diarization', btn, 'Setting up…', 'Speaker Identification setup', async () => {
     setAiAddonProgressState('diarization', {
       active: true,
       terminal: false,
       error: false,
       cancelling: false,
       percent: 0,
-      message: 'Starting speaker identification setup…',
+      message: 'Starting Speaker Identification setup…',
     });
     const status = requireAiAddonSetupSuccess(
       'diarization',
       await window.electronAPI.setupDiarization({ engine: 'speakrs' }),
     );
-    addLog('Speaker identification setup checked.');
+    addLog('Speaker Identification setup checked.');
     return status;
   });
 }
@@ -18704,7 +18791,7 @@ async function cancelOnboardingDiarizationSetup() {
       }
     }
   } catch (error) {
-    addLog(`Failed to cancel speaker identification setup: ${error.message}`, 'error');
+    addLog(`Failed to cancel Speaker Identification setup: ${error.message}`, 'error');
     setAiAddonProgressState('diarization', { cancelling: false, message: prevMsg });
   }
 }
@@ -18736,7 +18823,7 @@ async function startOnboardingSummarySetup() {
     if (typeof refreshChatEligibility === 'function') await refreshChatEligibility();
   } catch (error) {
     const wasCancelled = isSetupCancelError(error);
-    const message = getIpcErrorMessage(error, wasCancelled ? 'Summary model setup was canceled.' : 'Summaries & Chat setup failed.');
+    const message = getIpcErrorMessage(error, wasCancelled ? 'Summaries & Chat setup was cancelled.' : 'Summaries & Chat setup failed.');
     if (wasCancelled) {
       if (typeof clearDownloadsIndicatorEntry === 'function') clearDownloadsIndicatorEntry('summary');
     } else if (typeof ensureDownloadsIndicatorError === 'function') {
@@ -18764,7 +18851,7 @@ async function cancelOnboardingSummarySetup() {
       setAiAddonProgressState('summary', { active: false, cancelling: false, terminal: false, error: false });
     }
   } catch (error) {
-    addLog(`Failed to cancel summary model setup: ${error.message}`, 'error');
+    addLog(`Failed to cancel Summaries & Chat setup: ${error.message}`, 'error');
     setAiAddonProgressState('summary', { cancelling: false });
   }
 }

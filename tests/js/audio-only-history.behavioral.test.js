@@ -60,13 +60,17 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
   const logs = [];
   const stored = new Map(meetings.map((meeting) => [meeting.id, meeting]));
   const noop = () => {};
+  const transcriptActions = Object.fromEntries(
+    ['ask-meeting-in-chat-btn', 'copy-transcript-btn', 'save-meeting-transcript-btn']
+      .map((id) => [id, Object.assign(createElement('button'), { id, title: id })]),
+  );
   const context = vm.createContext({
     ...summaryUiHelpers,
     resolveTranscriptionRetryAvailability: engineHelpers.resolveTranscriptionRetryAvailability,
     buildOrdinaryRetryOptions: engineHelpers.buildOrdinaryRetryOptions,
     console,
     document: {
-      getElementById: (id) => ({ 'retry-transcription-btn': button, 'meeting-transcript': transcript }[id] || null),
+      getElementById: (id) => ({ 'retry-transcription-btn': button, 'meeting-transcript': transcript, ...transcriptActions }[id] || null),
       createElement,
     },
     window: {
@@ -83,6 +87,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     meetings: [...meetings],
     currentMeetingId,
     meetingDetailRequestEpoch: 0,
+    currentMeetingTranscriptGate: null,
     parakeetEngineStatus: parakeetStatus,
     parakeetEngineOperation: null,
     parakeetEngineOperationError: '',
@@ -113,6 +118,8 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     updateSummaryTagMismatchBanner: noop,
     restoreInlineTitleEditorFocus: noop,
     updateHomeAiAddonCTA: noop,
+    updateSummaryGenerationButtons: noop,
+    refreshCurrentMeetingEmptySummaryPlaceholder: noop,
     renderTranscriptionEngineSettings: noop,
     syncActivityPacingState: noop,
     renderActivityList: noop,
@@ -122,6 +129,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     'applyTranscriptionQueueState',
     'refreshMeetingDetails',
     'getAudioOnlyTranscriptionState',
+    'updateTranscriptActions',
     'refreshCurrentMeetingAudioOnlyUI',
     'applyHistoryRetryButtonState',
     'retryMeetingTranscription',
@@ -133,6 +141,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     context,
     button,
     transcript,
+    transcriptActions,
     retries,
     settingsOpens,
     statusProbes,
@@ -153,7 +162,7 @@ test('audio-only detail shows one button that opens Settings until Parakeet is r
   assert.equal(h.button.textContent, 'Set up transcription');
   assert.equal(h.button.disabled, false);
   assert.equal(h.button.style.display, 'inline-flex');
-  assert.match(h.notice(), /Click Set up transcription/);
+  assert.match(h.notice(), /Set up Parakeet v3 to transcribe/);
   assert.deepEqual(h.paneButtons(), []);
 
   await h.context.retryMeetingTranscription();
@@ -165,14 +174,14 @@ test('audio-only detail shows one button that opens Settings until Parakeet is r
   h.setStatus({ status: 'ready' });
   assert.equal(h.button.textContent, 'Transcribe');
   assert.equal(h.button.disabled, false);
-  assert.match(h.notice(), /Click Transcribe /);
+  assert.match(h.notice(), /Select Transcribe /);
   assert.equal(h.transcript.children[0], noticeNode);
   assert.equal(h.retries.length, 0);
 
   // Removing it flips back.
   h.setStatus({ status: 'not-installed' });
   assert.equal(h.button.textContent, 'Set up transcription');
-  assert.match(h.notice(), /Click Set up transcription/);
+  assert.match(h.notice(), /Set up Parakeet v3 to transcribe/);
 
   h.setStatus({ status: 'ready' });
   const run = h.context.retryMeetingTranscription();
@@ -183,6 +192,24 @@ test('audio-only detail shows one button that opens Settings until Parakeet is r
   await run;
   assert.equal(h.button.style.display, 'none');
   assert.equal(h.button.getAttribute('aria-busy'), null);
+});
+
+test('Chat, copy and export stay disabled with a reason until the recording has a transcript', async () => {
+  const h = createHarness({ meetings: [audioOnly('m1')], parakeetStatus: { status: 'ready' } });
+  const states = () => Object.values(h.transcriptActions).map((action) => [action.disabled, action.title]);
+  const blocked = (reason) => Object.values(h.transcriptActions).map(() => [true, reason]);
+  await h.context.refreshMeetingDetails('m1');
+  assert.deepEqual(states(), blocked('Transcribe this recording first.'));
+  assert.equal(h.context.currentMeetingTranscriptGate.state, 'transcribe');
+
+  const run = h.context.retryMeetingTranscription();
+  assert.deepEqual(states(), blocked('Available after transcription finishes.'));
+
+  h.stored.set('m1', { id: 'm1', transcriptionStatus: 'completed', transcript: '# Recording\n\nHello.' });
+  Object.assign(h.context, { parseTranscriptMarkdownSegments: () => [], renderHistorySpeakers() {}, renderHistoryTranscriptMarkdown() {} });
+  h.retries[0].resolve({});
+  await run;
+  assert.deepEqual(states(), Object.values(h.transcriptActions).map((action) => [false, action.id]));
 });
 
 test('a click uses the current Parakeet state, not the label drawn earlier', async () => {
@@ -213,7 +240,7 @@ test('an unchecked Parakeet status waits for its check, and a failed check still
 
   h.statusProbes[0].reject(new Error('probe failed'));
   await settle();
-  assert.equal(h.button.textContent, 'Set up transcription');
+  assert.equal(h.button.textContent, 'Open Transcription settings');
   assert.equal(h.button.disabled, false);
 
   // Reopening checks again after a failure, and a newer answer wins over that check.
@@ -247,7 +274,7 @@ test('a running audio-only transcription keeps its busy state on its own recordi
   await h.context.refreshMeetingDetails('m1');
   const run = h.context.retryMeetingTranscription();
   const assertRunning = () => {
-    assert.equal(h.button.textContent, 'Transcribing...');
+    assert.equal(h.button.textContent, 'Transcribing…');
     assert.equal(h.button.disabled, true);
     assert.equal(h.button.getAttribute('aria-busy'), 'true');
   };
@@ -289,7 +316,7 @@ test('a rejected audio-only transcription returns to Transcribe', async () => {
   await run;
   assert.equal(h.button.textContent, 'Transcribe');
   assert.equal(h.button.disabled, false);
-  assert.match(h.notice(), /Click Transcribe /);
+  assert.match(h.notice(), /Select Transcribe /);
 });
 
 test('a job started from Activity also marks the open audio-only recording as transcribing', async () => {
@@ -299,7 +326,7 @@ test('a job started from Activity also marks the open audio-only recording as tr
   assert.equal(h.button.textContent, 'Transcribe');
   assert.equal(h.button.disabled, false);
   h.context.applyTranscriptionQueueState({ seq: 2, jobs: [{ meetingId: 'm1', status: 'queued' }] });
-  assert.equal(h.button.textContent, 'Transcribing...');
+  assert.equal(h.button.textContent, 'Transcribing…');
   assert.equal(h.button.disabled, true);
 });
 
@@ -323,10 +350,11 @@ test('other failed recordings, including saved Whisper requests, retry whatever 
     assert.equal(h.button.textContent, 'Retry transcription');
     assert.equal(h.button.title, '');
     assert.equal(h.button.disabled, false);
-    assert.equal(h.button.classList.contains('btn-primary'), false);
+    // Without a transcript, transcription is the one primary action.
+    assert.equal(h.button.classList.contains('btn-primary'), true);
 
     const run = h.context.retryMeetingTranscription();
-    assert.equal(h.button.textContent, 'Retrying...');
+    assert.equal(h.button.textContent, 'Retrying…');
     assert.equal(h.button.disabled, true);
     assert.deepEqual(h.retries.map((entry) => entry.options), [{ meetingId: 'm1' }]);
     h.retries[0].reject(new Error('still failing'));
@@ -335,6 +363,31 @@ test('other failed recordings, including saved Whisper requests, retry whatever 
     assert.equal(h.button.disabled, false);
     assert.equal(h.settingsOpens.length, 0);
   }
+});
+
+test('opening a recording in the narrow layout scrolls to its details, and refreshes never do', () => {
+  const scrolls = [];
+  const layout = { listBottom: 400, detailsTop: 420 };
+  const context = vm.createContext({
+    meetingList: { getBoundingClientRect: () => ({ bottom: layout.listBottom }) },
+    meetingDetails: {
+      getBoundingClientRect: () => ({ top: layout.detailsTop }),
+      scrollIntoView: (options) => scrolls.push({ ...options }),
+    },
+    getPreferredScrollBehavior: () => 'auto',
+  });
+  vm.runInContext(extractTopLevelFunctionSource(appSource, 'revealMeetingDetails'), context);
+  context.revealMeetingDetails();
+  assert.deepEqual(scrolls, [{ block: 'start', behavior: 'auto' }]);
+  // Side by side, the details are already in view.
+  layout.detailsTop = 100;
+  context.revealMeetingDetails();
+  assert.equal(scrolls.length, 1);
+
+  // Only a recording the user opened asks for it.
+  const opened = [...appSource.matchAll(/selectMeeting\([^;\n]*\{ reveal: true \}\)/g)];
+  assert.equal(opened.length, 2);
+  assert.match(extractTopLevelFunctionSource(appSource, 'selectMeeting'), /\{ reveal = false \} = \{\}/);
 });
 
 test('the separate audio-only setup button is gone', () => {

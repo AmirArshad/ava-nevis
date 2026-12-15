@@ -199,7 +199,7 @@ function diarizationFeature(overrides = {}) {
 
 for (const [platform, arch] of [['linux', 'x64'], ['win32', 'x64'], ['darwin', 'arm64']]) {
   for (const status of ['notConfigured', 'downloading', 'validating']) {
-    test(`${platform}/${arch}: '${status}' speaker identification is not a per-meeting failure`, async () => {
+    test(`${platform}/${arch}: '${status}' Speaker Identification is not a per-meeting failure`, async () => {
       await withProcess({ platform, arch }, async () => {
         const progress = [];
         const { service } = createLinuxTranscriptionService({
@@ -222,7 +222,7 @@ for (const [platform, arch] of [['linux', 'x64'], ['win32', 'x64'], ['darwin', '
   }
 }
 
-test('Linux unconfigured speaker identification skips the live NVIDIA GPU probe', async () => {
+test('Linux unconfigured Speaker Identification skips the live NVIDIA GPU probe', async () => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
     let cudaResolves = 0;
     const { service } = createLinuxTranscriptionService({
@@ -430,7 +430,7 @@ test('a terminal admission failure is not re-probed by the post-pass', async () 
     // an answer that cannot change within a single job.
     assert.equal(admissionProbes, 1);
     assert.equal(
-      progress.filter((line) => line.includes('Speaker identification is unavailable')).length,
+      progress.filter((line) => line.includes('Speaker Identification is unavailable')).length,
       1,
     );
   });
@@ -486,7 +486,7 @@ test('an unconfigured Speakrs install writes no diarization metadata for a compl
     assert.equal(result.transcriptionDevice || result.device, 'cuda');
     assert.equal(result.diarizationError, null);
     assert.deepEqual(aiUpdates, []);
-    assert.deepEqual(progress.filter((line) => line.includes('Speaker identification')), []);
+    assert.deepEqual(progress.filter((line) => line.includes('Speaker Identification')), []);
   });
 });
 

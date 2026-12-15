@@ -5808,7 +5808,7 @@ h5 {
   font-family: var(--font-display);
 }
 
-:where(button, input, select, textarea, a[href], [tabindex]):focus-visible {
+:where(button, input, select, textarea, a[href], [tabindex]:not(#onboarding-wizard-step-title)):focus-visible {
   outline: 2px solid var(--accent-strong) !important;
   outline-offset: 2px !important;
   box-shadow: var(--focus-ring) !important;
@@ -6447,6 +6447,11 @@ select.device-select,
     align-items: stretch;
     flex-direction: column;
     gap: var(--space-2);
+  }
+
+  /* The row basis would become a minimum height in the column layout. */
+  .diarization-setup-prompt-copy {
+    flex-basis: auto;
   }
 
   .diarization-setup-prompt-controls {
@@ -7264,6 +7269,11 @@ button.history-transcript-timestamp:focus-visible {
 .chat-onboarding-card.is-unsupported {
   background: var(--surface-2);
   border-color: var(--hairline-strong);
+}
+
+/* Chat cannot run here, so the prompts that promise answers stay hidden. */
+.chat-onboarding-card.is-unsupported:not([hidden]) ~ .chat-empty-state {
+  display: none;
 }
 
 .chat-onboarding-card.is-error {
@@ -9722,15 +9732,6 @@ button.history-transcript-timestamp:focus-visible {
   border-color: transparent;
 }
 
-.downloads-popover-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: var(--space-2) var(--space-4) var(--space-3);
-  border-top: 1px solid var(--hairline-soft);
-  flex-shrink: 0;
-}
-
 @media (max-width: 640px) {
   /* Anchor the popover to the top bar so it cannot run under the rail beside the Recording pill. */
   .downloads-indicator {
@@ -9810,11 +9811,17 @@ button.history-transcript-timestamp:focus-visible {
   margin-top: var(--space-2);
   padding: 8px 10px;
   border-radius: var(--r-sm);
-  background: var(--crimson-soft);
-  border: 1px solid rgba(223, 107, 107, 0.28);
+  background: var(--surface-3);
+  border: 1px solid var(--hairline);
   color: var(--text-primary);
   font-size: 12.5px;
   line-height: 1.45;
+}
+
+/* Nothing can be upgraded. */
+.cuda-migration-blockers.is-error {
+  background: var(--crimson-soft);
+  border-color: rgba(223, 107, 107, 0.28);
 }
 
 .cuda-migration-blockers[hidden] {
@@ -10056,73 +10063,50 @@ button.history-transcript-timestamp:focus-visible {
 .onboarding-wizard-header {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  padding-top: var(--space-2);
+  gap: var(--space-1);
 }
 
 .onboarding-wizard-header-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 4px;
+  gap: var(--space-3);
+}
+
+.onboarding-progress-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-secondary);
+  font: 500 11px/1.4 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .onboarding-stepper {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
+  gap: var(--space-1);
   list-style: none;
 }
 
-.onboarding-stepper-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--hairline);
-  background: var(--surface-2);
-  color: var(--text-tertiary);
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1.3;
-  transition: background-color 0.15s var(--ease-out), border-color 0.15s var(--ease-out), color 0.15s var(--ease-out);
-}
-
-.onboarding-stepper-item.is-current {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text-primary);
-}
-
-.onboarding-stepper-item.is-done {
-  border-color: rgba(88, 179, 134, 0.35);
-  color: var(--text-secondary);
-}
-
-.onboarding-stepper-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.onboarding-stepper li {
   width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--surface-3);
-  font-size: 10.5px;
-  font-weight: 600;
+  height: 2px;
+  background: var(--text-tertiary);
 }
 
-.onboarding-stepper-item.is-current .onboarding-stepper-num {
+.onboarding-stepper .is-done {
+  height: 4px;
+  background: var(--text-secondary);
+}
+
+.onboarding-stepper [aria-current="step"] {
+  width: 28px;
+  height: 4px;
   background: var(--accent);
-  color: #141218;
-}
-
-.onboarding-stepper-item.is-done .onboarding-stepper-num {
-  background: rgba(88, 179, 134, 0.22);
-  color: var(--emerald);
 }
 
 .onboarding-close-btn {
@@ -10131,6 +10115,30 @@ button.history-transcript-timestamp:focus-visible {
 
 .onboarding-step-desc {
   margin: 0;
+  max-width: none;
+}
+
+/* The title only receives focus from script. The bar marks it; forced colors drops the
+   shadow and shows the outline instead. */
+#onboarding-wizard-step-title:focus-visible {
+  outline: 2px solid transparent;
+  margin-inline-start: calc(-1 * var(--space-2));
+  padding-inline-start: var(--space-2);
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+@media (forced-colors: active) {
+  .onboarding-stepper li {
+    background: GrayText;
+  }
+
+  .onboarding-stepper .is-done {
+    background: CanvasText;
+  }
+
+  .onboarding-stepper [aria-current="step"] {
+    background: Highlight;
+  }
 }
 
 .onboarding-wizard-body {
@@ -10219,8 +10227,13 @@ button.history-transcript-timestamp:focus-visible {
 }
 
 .onboarding-radio-option.is-disabled {
-  opacity: 0.62;
   cursor: not-allowed;
+}
+
+/* Dim the choice, not the reason it is unavailable. */
+.onboarding-radio-option.is-disabled .onboarding-radio-title,
+.onboarding-radio-option.is-disabled .onboarding-pill {
+  color: var(--text-tertiary);
 }
 
 .onboarding-radio-option input[type="radio"] {
@@ -10398,6 +10411,34 @@ button.history-transcript-timestamp:focus-visible {
   display: none;
 }
 
+/* Keeps the selected model, its size and the download button visible while the list scrolls. */
+.onboarding-model-action {
+  position: sticky;
+  /* Reaches over the scroller's own padding, so models never show above the row. */
+  top: -16px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: -8px -16px 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-2);
+}
+
+.onboarding-model-action[hidden] {
+  display: none;
+}
+
+/* Keeps a model reached with the arrow keys out from under the sticky row. */
+.onboarding-model-picker input {
+  scroll-margin-top: 150px;
+}
+
+.onboarding-model-action .onboarding-radio-title {
+  margin: 0;
+}
+
 .onboarding-form-card {
   gap: 14px;
 }
@@ -10441,6 +10482,10 @@ button.history-transcript-timestamp:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+#onboarding-finish-downloads-note {
+  margin-bottom: 8px;
 }
 
 .onboarding-finish-item {
@@ -10488,7 +10533,6 @@ button.history-transcript-timestamp:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   #onboarding-wizard-modal,
   #onboarding-wizard-modal .modal-content,
-  .onboarding-stepper-item,
   .onboarding-radio-option,
   .onboarding-progress .progress-bar {
     transition: none;

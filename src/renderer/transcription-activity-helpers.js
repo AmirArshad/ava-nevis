@@ -1,5 +1,6 @@
 (function attachTranscriptionActivityHelpers(root) {
   const SESSION_READY_CAP = 5;
+  const AUDIO_ONLY_ROW_CAP = 5;
   const SOFT_QUEUE_DEPTH_WARNING = 3;
   const DEFAULT_MEETING_TITLE_RE = /^(?:Meeting|Recording) \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 
@@ -13,6 +14,7 @@
     failed: 'Failed',
     cancelled: 'Cancelled',
     unavailable: 'Can’t transcribe',
+    audio_only: 'Audio only',
   });
 
   // Parakeet v3 language gate (H-2). Resolved lazily: the engine helpers load
@@ -30,6 +32,13 @@
       return { available: true };
     }
     return engineHelpers.resolveTranscriptionRetryAvailability(meeting);
+  }
+
+  // Resolved lazily for the same reason.
+  function isAudioOnly(meeting) {
+    const summaryHelpers = root.summaryUiHelpers
+      || (typeof require === 'function' ? require('./summary-ui-helpers') : null);
+    return Boolean(summaryHelpers && summaryHelpers.isAudioOnlyMeeting(meeting));
   }
 
   function resolveMeetingDurationSeconds(meeting = {}, fallback = 0) {
@@ -239,13 +248,13 @@
       return 'Saving…';
     }
     if (recordingState === 'starting') {
-      return 'Starting...';
+      return 'Starting…';
     }
     if (recordingState === 'countdown') {
       return null; // caller keeps countdown text
     }
     if (recordingState === 'initializing') {
-      return 'Initializing...';
+      return 'Initializing…';
     }
     return 'Start Recording';
   }
@@ -408,6 +417,21 @@
     if (status !== 'pending' && status !== 'failed') {
       return null;
     }
+    if (isAudioOnly(meeting)) {
+      // Stored as 'failed', but nothing failed. History has the one transcription button.
+      return {
+        meetingId: String(meeting.id),
+        title: String(meeting.title || 'Untitled recording').trim() || 'Untitled recording',
+        durationLabel: formatDurationLabel(resolveMeetingDurationSeconds(meeting)),
+        chip: ACTIVITY_CHIP_LABELS.audio_only,
+        pacingDetail: '',
+        status: 'audio_only',
+        phase: null,
+        percent: null,
+        source: 'durable',
+        actions: ['rename', 'delete', 'open'],
+      };
+    }
     const availability = resolveRetryAvailability(meeting);
     if (!availability.available) {
       // Never silently "Queued": main refuses this language on every resume.
@@ -446,6 +470,7 @@
   /**
    * Project queue-state + durable pending/failed meetings into Activity rows.
    * Session Ready rows come from queue status=ready (cap SESSION_READY_CAP).
+   * Audio-only rows have no work left, so the newest AUDIO_ONLY_ROW_CAP follow the work rows.
    */
   function buildActivityRows({
     queueState = {},
@@ -505,6 +530,7 @@
       .filter(Boolean);
     readyRows.forEach((row) => seen.add(row.meetingId));
 
+    const audioOnlyRows = [];
     for (const meeting of meetings || []) {
       const id = String(meeting && meeting.id || '');
       if (!id || seen.has(id)) {
@@ -514,11 +540,12 @@
       const row = activityRowFromDurableMeeting(meeting);
       if (row) {
         seen.add(row.meetingId);
-        rows.push(row);
+        (row.status === 'audio_only' ? audioOnlyRows : rows).push(row);
       }
     }
 
-    return rows.concat(readyRows);
+    // History lists meetings newest first.
+    return rows.concat(audioOnlyRows.slice(0, AUDIO_ONLY_ROW_CAP), readyRows);
   }
 
   function getActivityEmptyStateText() {
@@ -545,6 +572,7 @@
 
   const helpers = {
     SESSION_READY_CAP,
+    AUDIO_ONLY_ROW_CAP,
     SOFT_QUEUE_DEPTH_WARNING,
     ACTIVITY_CHIP_LABELS,
     resolveMeetingDurationSeconds,

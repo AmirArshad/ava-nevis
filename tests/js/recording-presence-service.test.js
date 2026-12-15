@@ -200,8 +200,8 @@ test('buildTrayView returns idle, starting, recording, and stopping labels', () 
 
   assert.deepEqual(buildTrayView({ state: 'starting', startedAt: null }, 1_000), {
     title: 'REC',
-    tooltip: 'AvaNevis - Starting recording...',
-    statusLabel: 'Starting recording...',
+    tooltip: 'AvaNevis - Starting recording…',
+    statusLabel: 'Starting recording…',
     trayImage: 'recording',
   });
 
@@ -215,14 +215,14 @@ test('buildTrayView returns idle, starting, recording, and stopping labels', () 
   assert.deepEqual(buildTrayView({ state: 'stopping', startedAt: 1_000 }, 3_724_000), {
     title: '',
     tooltip: 'AvaNevis - Finishing recording',
-    statusLabel: 'Finishing recording...',
+    statusLabel: 'Finishing recording…',
     trayImage: 'idle',
   });
 
   assert.deepEqual(buildTrayView({ state: 'cancelling', startedAt: 1_000 }, 3_724_000), {
     title: '',
     tooltip: 'AvaNevis - Cancelling recording',
-    statusLabel: 'Cancelling recording...',
+    statusLabel: 'Cancelling recording…',
     trayImage: 'idle',
   });
 });

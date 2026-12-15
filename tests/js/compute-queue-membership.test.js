@@ -114,7 +114,7 @@ test('addon validation and guided Parakeet wall-clock wrappers appear in source'
   const diarizationValidate = extractIpcHandlerSource(combined, 'validate-diarization-setup')
     || combined;
   assert.match(combined, /addonValidation/);
-  assert.match(combined, /Speaker identification validation/);
+  assert.match(combined, /Speaker Identification validation/);
   assert.match(combined, /Summary model validation/);
   assert.match(combined, /guidedParakeetTranscription/);
   // GPU/preload serialize on gpuResourceActionQueue between jobs (Phase 2).

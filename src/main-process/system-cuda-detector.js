@@ -1045,7 +1045,7 @@ function evaluateWindowsSystemCudaBackends({
     return {
       backends: {
         recording,
-        speakrs: inactiveGpu('Speaker ID'),
+        speakrs: inactiveGpu('Speaker Identification'),
         llamaCpp: inactiveGpu('Summaries & Chat'),
         parakeetGpu: inactiveGpu('Parakeet GPU Transcription'),
       },
@@ -1070,9 +1070,9 @@ function evaluateWindowsSystemCudaBackends({
       ready: false,
       status: 'unavailable',
       code: 'NO_NVIDIA_DRIVER',
-      label: 'Speaker ID',
+      label: 'Speaker Identification',
       reason: 'Requires an NVIDIA GPU and driver.',
-      guidance: 'Recording and CPU transcription remain ready without an NVIDIA GPU.',
+      guidance: 'Recording and CPU (int8) transcription do not need an NVIDIA GPU.',
       binDirs: [],
     };
   } else if (unsupportedGpu) {
@@ -1080,9 +1080,9 @@ function evaluateWindowsSystemCudaBackends({
       ready: false,
       status: 'unsupported_gpu',
       code: 'UNSUPPORTED_GPU',
-      label: 'Speaker ID',
+      label: 'Speaker Identification',
       reason: `${driver.gpuName || 'This NVIDIA GPU'} (compute capability ${driver.computeCapability}) is older than Turing (7.5) and is not supported.`,
-      guidance: 'Recording and Parakeet ONNX CPU (int8) transcription remain ready.',
+      guidance: 'Recording and CPU (int8) transcription do not need a supported NVIDIA GPU.',
       binDirs: [],
     };
   } else if (!driverSupportsCuda12) {
@@ -1090,7 +1090,7 @@ function evaluateWindowsSystemCudaBackends({
       ready: false,
       status: 'driver_too_old',
       code: 'DRIVER_TOO_OLD',
-      label: 'Speaker ID',
+      label: 'Speaker Identification',
       reason: `NVIDIA driver ${driver.driverVersion || 'installed'} is too old for CUDA 12 acceleration.`,
       guidance: `Update your NVIDIA driver to ${CUDA_DRIVER_MIN_VERSIONS.cuda12} or newer from NVIDIA.`,
       binDirs: [],
@@ -1100,7 +1100,7 @@ function evaluateWindowsSystemCudaBackends({
       ready: true,
       status: 'ready',
       code: 'READY',
-      label: 'Speaker ID',
+      label: 'Speaker Identification',
       reason: 'Ready (uses NVIDIA driver directly; no CUDA Toolkit required).',
       guidance: '',
       binDirs: [],
@@ -1122,14 +1122,14 @@ function evaluateWindowsSystemCudaBackends({
       status: 'unavailable',
       code: 'NO_NVIDIA_DRIVER',
       reason: 'Requires an NVIDIA GPU, driver, and CUDA Toolkit.',
-      guidance: 'Recording and CPU transcription remain ready without an NVIDIA GPU.',
+      guidance: 'Recording and CPU (int8) transcription do not need an NVIDIA GPU.',
     });
   } else if (unsupportedGpu) {
     Object.assign(llamaCpp, {
       status: 'unsupported_gpu',
       code: 'UNSUPPORTED_GPU',
       reason: `${driver.gpuName || 'This NVIDIA GPU'} (compute capability ${driver.computeCapability}) is not supported by CUDA 13 (requires Turing 7.5 or newer).`,
-      guidance: 'Recording and Parakeet ONNX CPU (int8) transcription remain ready.',
+      guidance: 'Recording and CPU (int8) transcription do not need a supported NVIDIA GPU.',
     });
   } else if (!knownLlamaMajor) {
     Object.assign(llamaCpp, {
@@ -1186,7 +1186,7 @@ function evaluateWindowsSystemCudaBackends({
         code: 'NO_NVIDIA_DRIVER',
         label,
         reason: `Requires an NVIDIA GPU, CUDA ${major} Toolkit, and cuDNN 9.`,
-        guidance: 'CPU transcription remains ready without an NVIDIA GPU.',
+        guidance: 'CPU (int8) transcription does not need an NVIDIA GPU.',
         cudaMajor: null,
         cudaVersion: null,
         cudnnVersion: null,
@@ -1200,7 +1200,7 @@ function evaluateWindowsSystemCudaBackends({
         code: 'UNSUPPORTED_GPU',
         label,
         reason: `${driver.gpuName || 'This NVIDIA GPU'} (compute capability ${driver.computeCapability}) is not supported by CUDA ${major} (requires Turing 7.5 or newer).`,
-        guidance: 'Transcription runs on CPU (Parakeet ONNX int8).',
+        guidance: 'Transcription can use the CPU (int8).',
         cudaMajor: null,
         cudaVersion: null,
         cudnnVersion: null,

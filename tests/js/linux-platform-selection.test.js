@@ -883,7 +883,7 @@ test('Linux Speakrs CUDA admission terminates a probe registered after cancel du
   }
 });
 
-test('Linux Speakrs admission normalizes GPU runtime abort only when setup was canceled', async () => {
+test('Linux Speakrs admission normalizes GPU runtime abort only when setup was cancelled', async () => {
   for (const [cancel, failureCode] of [[true, 'GPU_RUNTIME_ACTION_CANCELLED'], [false, 'GPU_RUNTIME_ACTION_CANCELLED'], [true, 'CUDA_INTEGRITY_FAILED']]) {
     let releaseProbe;
     let probeStarted;
@@ -899,7 +899,7 @@ test('Linux Speakrs admission normalizes GPU runtime abort only when setup was c
       resolveSummaryCudaStatus: async ({ cancelSignal }) => {
         probeStarted();
         await gate;
-        const error = new Error(cancelSignal?.reason?.message || 'GPU runtime setup was canceled.');
+        const error = new Error(cancelSignal?.reason?.message || 'GPU runtime setup was cancelled.');
         error.name = 'AbortError';
         error.code = failureCode;
         throw error;

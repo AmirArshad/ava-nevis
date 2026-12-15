@@ -9,7 +9,7 @@ let canceled = false;
 
 function throwIfCanceled() {
   if (canceled) {
-    const error = new Error('AI add-on setup was canceled.');
+    const error = new Error('AI add-on setup was cancelled.');
     error.name = 'AbortError';
     error.code = 'AI_ADDON_SETUP_CANCELLED';
     throw error;
@@ -91,7 +91,7 @@ function runTarCommand(args) {
     tar.on('close', (code) => {
       activeTar = null;
       if (canceled) {
-        const error = new Error('AI add-on setup was canceled.');
+        const error = new Error('AI add-on setup was cancelled.');
         error.name = 'AbortError';
         error.code = 'AI_ADDON_SETUP_CANCELLED';
         reject(error);

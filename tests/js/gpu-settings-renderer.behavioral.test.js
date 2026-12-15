@@ -186,7 +186,7 @@ test('Direct Windows ready -> outdated -> ready transitions clear hidden diagnos
   // 2. Transition to outdated driver
   harness.state.gpuInfo = { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070', computeCapability: '8.9', systemCuda: outdatedSystemCuda };
   await harness.runCheck();
-  assert.equal(elements['gpu-status-badge'].textContent, 'Driver Update Needed');
+  assert.equal(elements['gpu-status-badge'].textContent, 'Driver update needed');
   assert.equal(elements['gpu-status-badge'].className, 'setting-badge disabled');
   assert.equal(elements['gpu-value-2'].textContent, '520.56 · Update needed');
   assert.equal(elements['gpu-value-2'].className, 'info-value warning');
@@ -295,8 +295,8 @@ test('checkGPUStatus error path marks rows unavailable and hides direct GPU guid
     cudaInfo: null,
     checkGpuError: new Error('probe failed'),
   });
-  harness.elements['gpu-value-1'].textContent = 'Checking...';
-  harness.elements['gpu-value-2'].textContent = 'Checking...';
+  harness.elements['gpu-value-1'].textContent = 'Checking…';
+  harness.elements['gpu-value-2'].textContent = 'Checking…';
   harness.elements['direct-gpu-guidance'].hidden = false;
 
   await harness.runCheck();

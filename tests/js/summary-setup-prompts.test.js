@@ -127,6 +127,8 @@ function createPromptRendererHarness({
     'chat-onboarding-reason',
     'chat-onboarding-actions',
     'chat-open-ai-settings-btn',
+    'chat-search-history-btn',
+    'chat-new-thread-btn',
     'chat-onboarding-dismiss-btn',
     'chat-composer-dock',
     'chat-scope-btn',
@@ -368,10 +370,10 @@ test('buildChatEmptyStateView and shouldShowChatOnboardingPrompt cover compatibl
       assert.equal(view.hardwareSupported, true, scenario.label);
       assert.equal(view.isUnsupportedHardware, false, scenario.label);
       assert.equal(view.showSetupButton, true, scenario.label);
-      assert.equal(view.title, 'Set up a Chat model', scenario.label);
-      assert.equal(view.buttonLabel, 'Set up a Chat model', scenario.label);
+      assert.equal(view.title, 'Set up Summaries & Chat', scenario.label);
+      assert.equal(view.buttonLabel, 'Set up Summaries & Chat', scenario.label);
       assert.match(view.reason, /Summaries & Chat/i, scenario.label);
-      assert.match(view.reason, /Keyword search in History/i, scenario.label);
+      assert.match(view.reason, /You can still search transcripts in History/, scenario.label);
     }
   }
 
@@ -537,10 +539,15 @@ test('unsupported / CPU-only hardware hides Home CTA, disables Chat composer, an
       assert.equal(elements.get('chat-onboarding-card').hidden, false, `${scenario.label}: Chat requirements card visible`);
       assert.equal(elements.get('chat-onboarding-card').classList.contains('is-unsupported'), true, `${scenario.label}: unsupported style class set`);
       assert.match(elements.get('chat-onboarding-reason').textContent, scenario.expectedReason, `${scenario.label}: requirements notice accurate`);
-      assert.match(elements.get('chat-onboarding-reason').textContent, /Keyword search in History/i, `${scenario.label}: mentions History search`);
+      assert.match(elements.get('chat-onboarding-reason').textContent, /You can still search transcripts in History/, `${scenario.label}: mentions History search`);
       assert.equal(elements.get('chat-open-ai-settings-btn').hidden, true, `${scenario.label}: no Chat setup button`);
-      assert.equal(elements.get('chat-onboarding-actions').hidden, true, `${scenario.label}: actions container hidden`);
+      assert.equal(elements.get('chat-onboarding-actions').hidden, false, `${scenario.label}: actions container visible`);
+      assert.equal(elements.get('chat-search-history-btn').hidden, false, `${scenario.label}: Search History is the action`);
       assert.equal(elements.get('chat-onboarding-dismiss-btn').hidden, true, `${scenario.label}: dismiss hidden`);
+      const newChat = elements.get('chat-new-thread-btn');
+      assert.equal(newChat.disabled, true, `${scenario.label}: New chat disabled`);
+      assert.equal(newChat.title, elements.get('chat-onboarding-title').textContent, `${scenario.label}: New chat says why`);
+      assert.equal(newChat.classList.contains('btn-primary'), false, `${scenario.label}: Search History is the only primary`);
       assert.equal(elements.get('chat-manage-models').hidden, true, `${scenario.label}: Chat composer setup action hidden`);
       assert.equal(elements.get('chat-input').disabled, true, `${scenario.label}: Chat input disabled`);
       assert.equal(elements.get('chat-send-btn').disabled, true, `${scenario.label}: Chat send disabled`);
@@ -593,14 +600,15 @@ test('supported hardware shows Home CTA (dismissible) and Chat empty state with 
 
     assert.equal(firstBoot.elements.get('ai-addon-cta-row').style.display, 'flex', `${scenario.label}: Home CTA row visible`);
     assert.equal(firstBoot.elements.get('ai-addon-cta').style.display, 'flex', `${scenario.label}: Home CTA visible`);
-    assert.equal(firstBoot.elements.get('ai-addon-cta').title, 'Summarize recordings & use Chat');
-    assert.equal(firstBoot.elements.get('ai-addon-cta').getAttribute('aria-label'), 'Summarize recordings & use Chat');
+    assert.equal(firstBoot.elements.get('ai-addon-cta').title, 'Set up Summaries & Chat');
+    assert.equal(firstBoot.elements.get('ai-addon-cta').getAttribute('aria-label'), 'Set up Summaries & Chat');
     assert.equal(firstBoot.elements.get('ai-addon-cta-dismiss').hidden, false, `${scenario.label}: Home dismiss button visible`);
     assert.equal(firstBoot.elements.get('chat-onboarding-card').hidden, false, `${scenario.label}: Chat empty-state card visible`);
     assert.equal(firstBoot.elements.get('chat-onboarding-card').classList.contains('is-unsupported'), false);
-    assert.equal(firstBoot.elements.get('chat-onboarding-title').textContent, 'Set up a Chat model');
+    assert.equal(firstBoot.elements.get('chat-onboarding-title').textContent, 'Set up Summaries & Chat');
     assert.equal(firstBoot.elements.get('chat-open-ai-settings-btn').hidden, false, `${scenario.label}: Chat setup button visible`);
-    assert.equal(firstBoot.elements.get('chat-open-ai-settings-btn').textContent, 'Set up a Chat model');
+    assert.equal(firstBoot.elements.get('chat-open-ai-settings-btn').textContent, 'Set up Summaries & Chat');
+    assert.equal(firstBoot.elements.get('chat-new-thread-btn').disabled, false, `${scenario.label}: New chat stays enabled`);
     assert.equal(firstBoot.elements.get('chat-onboarding-dismiss-btn').hidden, true, `${scenario.label}: Chat empty-state card is not dismissed into a disabled composer`);
     assert.equal(firstBoot.elements.get('chat-input').disabled, true, `${scenario.label}: Chat input disabled without model`);
     assert.equal(firstBoot.elements.get('chat-send-btn').disabled, true, `${scenario.label}: Chat send disabled without model`);
@@ -694,9 +702,9 @@ test('cold-start GPU transition and Store recheck update Home, Chat, and History
   assert.equal(elements.get('ai-addon-cta-row').style.display, 'flex');
   assert.equal(elements.get('chat-onboarding-card').hidden, false);
   assert.equal(elements.get('chat-open-ai-settings-btn').hidden, false);
-  assert.equal(elements.get('chat-open-ai-settings-btn').textContent, 'Set up a Chat model');
+  assert.equal(elements.get('chat-open-ai-settings-btn').textContent, 'Set up Summaries & Chat');
   assert.equal(elements.get('chat-input').disabled, true);
-  assert.match(elements.get('meeting-summary').textContent, /set up in Settings/i);
+  assert.match(elements.get('meeting-summary').textContent, /Set up Summaries & Chat to generate a summary/);
 
   // Dismissing updates History empty summary placeholder immediately to concise copy.
   ctx.dismissSummarySetupPrompts();
@@ -712,10 +720,10 @@ test('cold-start GPU transition and Store recheck update Home, Chat, and History
 
   summaryEl.classList.add('is-empty');
   delete summaryEl.dataset.markdown;
-  summaryEl.textContent = 'Generating summary...';
+  summaryEl.textContent = 'Generating summary…';
   ctx.summaryGenerationMeetingId = 'meeting-42';
   ctx.refreshCurrentMeetingEmptySummaryPlaceholder();
-  assert.equal(summaryEl.textContent, 'Generating summary...');
+  assert.equal(summaryEl.textContent, 'Generating summary…');
 });
 
 test('throwing localStorage getter or setter falls back cleanly to in-memory session dismissal', () => {

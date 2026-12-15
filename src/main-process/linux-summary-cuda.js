@@ -166,13 +166,13 @@ function evaluateLinuxSpeakrsGpuStatus(gpuStatus) {
   if (!(Number(fields.computeCapability) >= LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY)) {
     return buildSpeakrsStatus('unsupportedGpu', {
       ...fields,
-      error: `${fields.gpuName || 'This NVIDIA GPU'} is older than Speaker ID supports (needs compute capability ${LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY} or newer, Turing or later).`,
+      error: `${fields.gpuName || 'This NVIDIA GPU'} is older than Speaker Identification supports (needs compute capability ${LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY} or newer, Turing or later).`,
     });
   }
   if (!fields.driverVersion || compareDriverVersions(fields.driverVersion, LINUX_SPEAKRS_MIN_DRIVER) < 0) {
     return buildSpeakrsStatus('driverTooOld', {
       ...fields,
-      error: `NVIDIA driver ${fields.driverVersion || 'version unknown'} is too old for Speaker ID. Update it to ${LINUX_SPEAKRS_MIN_DRIVER} or newer.`,
+      error: `NVIDIA driver ${fields.driverVersion || 'version unknown'} is too old for Speaker Identification. Update it to ${LINUX_SPEAKRS_MIN_DRIVER} or newer.`,
     });
   }
   return buildSpeakrsStatus('ready', fields);
@@ -198,7 +198,7 @@ function killProbeGroup(proc, killProcess = process.kill) {
 }
 
 function createCancelError() {
-  const error = new Error('Summaries & Chat device check was canceled.');
+  const error = new Error('Summaries & Chat device check was cancelled.');
   error.name = 'AbortError';
   error.code = 'GPU_RUNTIME_ACTION_CANCELLED';
   return error;

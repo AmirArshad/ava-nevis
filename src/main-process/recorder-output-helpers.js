@@ -275,7 +275,7 @@ function getRecorderEventAction(eventPayload = {}) {
       return {
         initProgress: {
           stage: 'configuring',
-          message: eventMessage || 'Configuring audio devices...',
+          message: eventMessage || 'Configuring audio devices…',
         },
         warning: null,
         recordingStartedMessage: null,
@@ -286,7 +286,7 @@ function getRecorderEventAction(eventPayload = {}) {
       return {
         initProgress: {
           stage: 'mic_opened',
-          message: eventMessage || 'Microphone ready...',
+          message: eventMessage || 'Microphone ready…',
         },
         warning: null,
         recordingStartedMessage: null,
@@ -297,7 +297,7 @@ function getRecorderEventAction(eventPayload = {}) {
       return {
         initProgress: {
           stage: 'desktop_opened',
-          message: eventMessage || 'Desktop audio ready...',
+          message: eventMessage || 'Desktop audio ready…',
         },
         warning: null,
         recordingStartedMessage: null,
@@ -333,7 +333,7 @@ function getRecorderEventAction(eventPayload = {}) {
         initProgress: null,
         warning: null,
         recordingStartedMessage: null,
-        progressMessage: eventMessage || 'Finishing recording...',
+        progressMessage: eventMessage || 'Finishing recording…',
       };
 
     case 'audio_normalizing':
@@ -341,7 +341,7 @@ function getRecorderEventAction(eventPayload = {}) {
         initProgress: null,
         warning: null,
         recordingStartedMessage: null,
-        progressMessage: eventMessage || 'Normalizing audio...',
+        progressMessage: eventMessage || 'Normalizing audio…',
       };
 
     case 'audio_mixing':
@@ -349,7 +349,7 @@ function getRecorderEventAction(eventPayload = {}) {
         initProgress: null,
         warning: null,
         recordingStartedMessage: null,
-        progressMessage: eventMessage || 'Mixing audio...',
+        progressMessage: eventMessage || 'Mixing audio…',
       };
 
     case 'audio_encoding':
@@ -357,7 +357,7 @@ function getRecorderEventAction(eventPayload = {}) {
         initProgress: null,
         warning: null,
         recordingStartedMessage: null,
-        progressMessage: eventMessage || 'Encoding audio...',
+        progressMessage: eventMessage || 'Encoding audio…',
       };
 
     case 'post_processing_complete':
@@ -529,7 +529,7 @@ function getQuitInterceptState({
     return {
       interceptQuit: true,
       state: 'cancelling',
-      progressMessage: 'Cancelling the current recording before quitting...',
+      progressMessage: 'Cancelling the current recording before quitting…',
     };
   }
 
@@ -537,7 +537,7 @@ function getQuitInterceptState({
     return {
       interceptQuit: true,
       state: 'stopping',
-      progressMessage: 'Finishing the current recording before quitting...',
+      progressMessage: 'Finishing the current recording before quitting…',
     };
   }
 
@@ -545,14 +545,14 @@ function getQuitInterceptState({
     return {
       interceptQuit: true,
       state: 'recording',
-      progressMessage: 'Stopping and saving the current recording before quitting...',
+      progressMessage: 'Stopping and saving the current recording before quitting…',
     };
   }
 
   return {
     interceptQuit: true,
     state: 'starting',
-    progressMessage: 'Stopping the recorder before quitting...',
+    progressMessage: 'Stopping the recorder before quitting…',
   };
 }
 

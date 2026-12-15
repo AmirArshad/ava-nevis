@@ -197,7 +197,7 @@ function formatTransferProgress({ downloadedBytes, totalBytes, speedBytesPerSec,
   return parts.join(' · ');
 }
 
-function createAiAddonCancelError(message = 'AI add-on setup was canceled.') {
+function createAiAddonCancelError(message = 'AI add-on setup was cancelled.') {
   const error = new Error(message);
   error.name = 'AbortError';
   error.code = AI_ADDON_CANCEL_CODE;

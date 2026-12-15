@@ -174,7 +174,7 @@
 
   function isSpeakrsPackagedCliMissingMessage(value) {
     const text = String(value || '');
-    return /incomplete/i.test(text) && /Reinstall AvaNevis/.test(text);
+    return /incomplete|components are missing/i.test(text) && /Reinstall AvaNevis/.test(text);
   }
 
   function formatDownloadSize(bytes) {
@@ -232,18 +232,18 @@
       return '';
     }
     if (platform === 'win32' && isStoreBuild && /driver|nvidia|system cuda|gpu/i.test(text)) {
-      return 'Install or update your NVIDIA driver, then click Re-check system CUDA in GPU Acceleration or Check setup.';
+      return 'Install or update the NVIDIA driver, then select Re-check system CUDA in GPU Acceleration or Check setup.';
     }
     if (platform === 'linux' && /cuda|libcud|driver|nvidia|gpu/i.test(text)) {
       return 'Install or update your NVIDIA driver, then retry or run Check setup.';
     }
     if (/download|network|timeout|checksum|hash|sha256|validat|corrupt|fetch|connect/i.test(text)) {
-      return 'Retry Enable speaker identification, run Check setup, or use Disable and remove to start fresh.';
+      return 'Select Set up Speaker Identification again, run Check setup, or use Disable and remove to start over.';
     }
     if (/dependency|runtime|module|import|installed/.test(text)) {
-      return 'Enable speaker identification again or check setup, or use Disable and remove to start fresh.';
+      return 'Select Set up Speaker Identification again, run Check setup, or use Disable and remove to start over.';
     }
-    return 'Check setup again or enable speaker identification again, or use Disable and remove to start fresh.';
+    return 'Run Check setup, select Set up Speaker Identification again, or use Disable and remove to start over.';
   }
 
   function getDiarizationSetupMessage(feature, { platform, isStoreBuild = false } = {}) {
@@ -256,7 +256,7 @@
       return 'Speaker labels are added automatically to new transcripts.';
     }
     if (status === 'unsupported') {
-      return reason || 'Speaker identification is not supported on this platform.';
+      return reason || 'Speaker Identification is not supported on this platform.';
     }
     if (status === 'notConfigured') {
       if (reason) {
@@ -273,19 +273,19 @@
       const detailSentence = detailSummary
         ? ` ${detailSummary[0].toUpperCase()}${detailSummary.slice(1)}.`
         : '';
-      return `Download Speakrs to enable automatic speaker labels.${detailSentence}`;
+      return `Set up Speaker Identification to label speakers in new transcripts.${detailSentence}`;
     }
     if (status === 'downloading') {
-      return 'Downloading Speakrs speaker identification model pack…';
+      return 'Downloading Speaker Identification files…';
     }
     if (status === 'validating') {
-      return 'Checking speaker identification setup…';
+      return 'Checking Speaker Identification setup…';
     }
     if (status === 'error') {
       const hint = getDiarizationErrorRecoveryHint(reason, { platform, isStoreBuild });
-      return `${reason || 'Speaker identification setup failed.'}${hint ? ` ${hint}` : ''}`;
+      return `${reason || 'Speaker Identification setup failed.'}${hint ? ` ${hint}` : ''}`;
     }
-    return reason || 'Speaker identification setup is available only on supported platforms.';
+    return reason || 'Speaker Identification setup is available only on supported platforms.';
   }
 
   function resolveGpuStatusHelpers() {
@@ -320,42 +320,49 @@
     });
   }
 
+  function isSummaryModelMissingReason(reason) {
+    return /^Summary model artifact is not installed\.?$/i.test(String(reason || '').trim());
+  }
+
   function getSummarySetupMessage(feature, { platform = '', isStoreBuild = false } = {}) {
     if (!feature) {
-      return 'Summary setup status is unavailable. Open Settings to check setup for the local summary model.';
+      return 'The Summaries & Chat setup status is unavailable. Check it in Settings > AI Add-ons.';
     }
 
     const status = feature && feature.status;
     const reason = featureReason(feature);
     if (status === 'ready' && feature && feature.setupComplete) {
-      return 'Ready. Generate summaries from any transcript or ask questions in Chat.';
+      return 'Ready. Generate summaries from transcripts or ask questions in Chat.';
     }
     if (status === 'unsupported') {
-      return reason || 'Local summaries are not supported on this platform.';
+      return reason || 'Summaries & Chat is not supported on this platform.';
     }
     if (status === 'downloading') {
-      return 'Downloading the local summary model. Wait for setup to finish before using Summaries or Chat.';
+      return 'Downloading the Summaries & Chat model. Summaries and Chat are available after setup finishes.';
     }
     if (status === 'validating') {
-      return reason || 'Checking the local summary model. Try again once finished.';
+      return reason || 'Checking the Summaries & Chat model. Try again after the check finishes.';
     }
     if (status === 'error') {
       const lower = String(reason || '').toLowerCase();
       if (platform === 'win32' && isStoreBuild && /cuda|driver|nvidia|gpu/i.test(lower)) {
-        return `${reason} Install or update your NVIDIA driver and matching CUDA Toolkit, then click Re-check system CUDA in GPU Acceleration or Check setup.`;
+        return `${reason} Install or update your NVIDIA driver and matching CUDA Toolkit, then select Re-check system CUDA in GPU Acceleration or Check setup.`;
       }
       if (platform === 'win32' && /driver|nvidia|gpu/i.test(lower)) {
-        return `${reason} Install or update your NVIDIA driver, then try Enable summaries again or Check setup.`;
+        return `${reason} Install or update your NVIDIA driver, then select Set up Summaries & Chat again or run Check setup.`;
       }
       if (platform === 'linux' && /cuda|driver|nvidia|gpu/i.test(lower)) {
-        return `${reason} Ensure your NVIDIA driver and CUDA runtime are ready in GPU Acceleration, then try Enable summaries again or Check setup.`;
+        return `${reason} Ensure your NVIDIA driver and CUDA runtime are ready in GPU Acceleration, then select Set up Summaries & Chat again or run Check setup.`;
       }
-      return `${reason || 'Summary model setup failed.'} Try Enable summaries again, Check setup, or Disable and remove to start fresh.`;
+      return `${reason || 'Summaries & Chat setup failed.'} Select Set up Summaries & Chat again, run Check setup, or use Disable and remove to start over.`;
     }
     if (status === 'ready') {
       return reason || 'Setup is incomplete. Run Check setup in Settings.';
     }
-    return reason || 'Enable Summaries & Chat in Settings first.';
+    // No model yet is the ordinary first-run state, not an error to report by artifact name.
+    return reason && !isSummaryModelMissingReason(reason)
+      ? reason
+      : 'Set up Summaries & Chat to generate a summary.';
   }
 
   function hasPositiveSize(value) {
@@ -707,15 +714,17 @@
     return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
   }
 
+  const HISTORY_SEARCH_HINT = 'You can still search transcripts in History.';
+
   function appendHistorySearchHint(text) {
     const base = ensureSentencePunctuation(text);
     if (!base) {
-      return 'Keyword search in History still works anytime.';
+      return HISTORY_SEARCH_HINT;
     }
-    if (/keyword search in history/i.test(base)) {
+    if (base.includes(HISTORY_SEARCH_HINT)) {
       return base;
     }
-    return `${base} Keyword search in History still works anytime.`;
+    return `${base} ${HISTORY_SEARCH_HINT}`;
   }
 
   function isUsableSummaryLibraryModel(model) {
@@ -771,6 +780,7 @@
         isUnsupportedHardware: false,
         isBrokenInstall: false,
         showSetupButton: false,
+        showSearchButton: false,
         title: '',
         reason: '',
         buttonLabel: '',
@@ -813,7 +823,7 @@
         : '';
       let baseReason = explicitUnsupportedReason
         || (guidance && guidance.message ? String(guidance.message).trim() : '')
-        || 'Local Summaries & Chat requires Apple Silicon or a supported NVIDIA GPU with CUDA 13.';
+        || 'Summaries & Chat requires Apple Silicon or a supported NVIDIA GPU with CUDA 13.';
       if (missingCudaToolkit && /select Re-check\.?$/i.test(baseReason)) {
         baseReason = baseReason.replace(/select Re-check\.?$/i, 'select Re-check in Settings > GPU Acceleration.');
       }
@@ -824,6 +834,7 @@
         isUnsupportedHardware: true,
         isBrokenInstall: false,
         showSetupButton: false,
+        showSearchButton: true,
         title: missingCudaToolkit
           ? `${guidance.missingComponent} required for Chat`
           : 'Chat isn’t available on this device',
@@ -844,16 +855,16 @@
         isUnsupportedHardware: false,
         isBrokenInstall: false,
         showSetupButton: true,
-        title: isDownloading ? 'Setting up a Chat model…' : 'Checking your Chat model…',
+        title: isDownloading ? 'Setting up Summaries & Chat…' : 'Checking Summaries & Chat…',
         reason: appendHistorySearchHint(
           isDownloading
-            ? 'Downloading the local Summaries & Chat model. Chat will unlock as soon as setup finishes.'
-            : 'Checking the local Summaries & Chat model. Chat will unlock once validation finishes.',
+            ? 'The Summaries & Chat model is downloading. Chat is available after setup finishes.'
+            : 'The Summaries & Chat model is being checked. Chat is available after the check finishes.',
         ),
-        buttonLabel: 'View setup in Settings',
+        buttonLabel: 'View progress',
         inputPlaceholder: isDownloading
-          ? 'Waiting for Chat model setup to finish…'
-          : 'Waiting for Chat model check to finish…',
+          ? 'Chat is available after setup finishes'
+          : 'Chat is available after the check finishes',
       };
     }
 
@@ -861,7 +872,7 @@
       const brokenReason = (selectedModel && selectedModel.error)
         || (summary && summary.error)
         || eligibilityReason
-        || 'Your local Summaries & Chat model needs repair before you can use Chat.';
+        || 'The Summaries & Chat model needs repair before you can use Chat.';
       return {
         showCard: true,
         composerDisabled: true,
@@ -872,14 +883,14 @@
         title: 'Repair Summaries & Chat',
         reason: appendHistorySearchHint(brokenReason),
         buttonLabel: 'Repair in Settings',
-        inputPlaceholder: 'Repair Summaries & Chat in Settings to ask questions…',
+        inputPlaceholder: 'Repair Summaries & Chat first',
       };
     }
 
     if (hasUsableModelInLibrary) {
       const selectionReason = (selectedModel && (selectedModel.error || (selectedModel.fit && selectedModel.fit.reason)))
         || eligibilityReason
-        || 'Choose an available model below or manage models in Settings.';
+        || 'Choose another model below, or manage models in Settings > AI Add-ons.';
       return {
         showCard: true,
         composerDisabled: true,
@@ -887,10 +898,10 @@
         isUnsupportedHardware: false,
         isBrokenInstall: false,
         showSetupButton: true,
-        title: 'Selected Chat model is unavailable',
+        title: 'The selected model is unavailable',
         reason: appendHistorySearchHint(selectionReason),
         buttonLabel: 'Manage models',
-        inputPlaceholder: 'Choose an available model to ask questions…',
+        inputPlaceholder: 'Choose another model to ask questions',
       };
     }
 
@@ -901,12 +912,12 @@
       isUnsupportedHardware: false,
       isBrokenInstall: false,
       showSetupButton: true,
-      title: 'Set up a Chat model',
+      title: 'Set up Summaries & Chat',
       reason: appendHistorySearchHint(
-        'Chat uses a local Summaries & Chat model. Set one up in Settings to ask questions about your recordings.',
+        'Chat needs a Summaries & Chat model on this device. Choose and download one in Settings > AI Add-ons.',
       ),
-      buttonLabel: 'Set up a Chat model',
-      inputPlaceholder: 'Set up a Chat model to ask questions…',
+      buttonLabel: 'Set up Summaries & Chat',
+      inputPlaceholder: 'Set up Summaries & Chat first',
     };
   }
 
@@ -914,17 +925,21 @@
     hasUsableModel = false,
     hardwareSupported = true,
     dismissed = false,
+    transcriptMessage = '',
   } = {}) {
-    if (hasUsableModel) {
-      return 'No summary yet. Click Generate summary to create one.';
+    if (!hasUsableModel && !hardwareSupported) {
+      return 'No summary yet. Summaries require a supported NVIDIA GPU or Apple Silicon.';
     }
-    if (!hardwareSupported) {
-      return 'No summary yet. Local summaries require a supported NVIDIA GPU or Apple Silicon.';
+    if (transcriptMessage) {
+      return transcriptMessage;
+    }
+    if (hasUsableModel) {
+      return 'No summary yet. Select Generate summary to create one.';
     }
     if (dismissed) {
       return 'No summary yet.';
     }
-    return 'No summary yet. Click Generate summary once Summaries & Chat is set up in Settings.';
+    return 'No summary yet. Set up Summaries & Chat to generate a summary.';
   }
 
   function buildHomeAiAddonPrompt({
@@ -965,7 +980,7 @@
           const detailSentence = detailSummary
             ? ` ${detailSummary[0].toUpperCase()}${detailSummary.slice(1)}.`
             : '';
-          message = `Download Speakrs once to label speakers in new transcripts.${detailSentence}`;
+          message = `Set up Speaker Identification to label speakers in new transcripts.${detailSentence}`;
         }
       }
       return {
@@ -991,10 +1006,10 @@
       const isBrokenInstall = hasSummaryBrokenInstall({ summary, summaryLibrary });
       return {
         feature: 'summary',
-        title: isBrokenInstall ? 'Repair Summaries & Chat' : 'Summarize recordings & use Chat',
+        title: isBrokenInstall ? 'Repair Summaries & Chat' : 'Set up Summaries & Chat',
         message: isBrokenInstall
           ? getSummarySetupMessage(summary, { platform, isStoreBuild })
-          : 'Set up the local summary model to generate summaries on demand and ask questions in Chat.',
+          : 'Download a Summaries & Chat model to summarize recordings and ask questions about them on this device.',
         dismissible: !isBrokenInstall,
         isError: isBrokenInstall,
       };
@@ -1032,10 +1047,10 @@
     if (meetingDiarization && meetingDiarization.status === 'error') {
       const rawError = String(meetingDiarization.error || '').trim();
       const recoveryHint = diarization && diarization.status === 'ready'
-        ? 'Speaker identification is set up on this device. Retry transcription or check available GPU memory if it fails again.'
+        ? 'Speaker Identification is set up on this device. Retry transcription or check available GPU memory if it fails again.'
         : (diarization
           ? getDiarizationSetupMessage(diarization, { platform, isStoreBuild })
-          : 'Open Settings to review speaker identification setup.');
+          : 'Open Settings to review Speaker Identification setup.');
       const combinedErrorText = `${rawError} ${featureReason(diarization)}`.toLowerCase();
       let links = [];
       if ((platform === 'win32' || platform === 'linux') && /driver|nvidia|cuda|gpu/i.test(combinedErrorText)) {
@@ -1051,8 +1066,8 @@
       }
       return {
         kind: 'error',
-        message: `Speaker identification failed for this recording. ${rawError || 'The transcript was saved without speaker labels.'}`,
-        actionLabel: 'Open speaker setup',
+        message: `Speaker Identification failed for this recording. ${rawError || 'The transcript was saved without speaker labels.'}`,
+        actionLabel: 'Open Speaker Identification',
         recoveryHint,
         ...(links.length > 0 ? { links } : {}),
       };
@@ -1079,8 +1094,8 @@
     });
     return {
       kind: 'setup-hint',
-      message: `Enable Speakrs speaker identification to add speaker labels automatically to new recordings (${requirement}).`,
-      actionLabel: 'Set up speaker labels',
+      message: `Set up Speaker Identification to label speakers in new recordings (${requirement}).`,
+      actionLabel: 'Set up Speaker Identification',
     };
   }
 

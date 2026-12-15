@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 
 const {
   SESSION_READY_CAP,
+  AUDIO_ONLY_ROW_CAP,
   SOFT_QUEUE_DEPTH_WARNING,
   getActivityChipLabel,
   isCpuTranscriptionJob,
@@ -51,7 +52,7 @@ test('record button never says Transcribing', () => {
   assert.equal(getRecordButtonLabel('stopping'), 'Saving…');
   assert.equal(getRecordButtonLabel('stopping', 'Encoding audio…'), 'Encoding audio…');
   assert.equal(getRecordButtonLabel('idle'), 'Start Recording');
-  assert.notEqual(getRecordButtonLabel('stopping'), 'Transcribing...');
+  assert.notEqual(getRecordButtonLabel('stopping'), 'Transcribing…');
 });
 
 test('activity chips map queue phases and optional percent', () => {
@@ -307,4 +308,37 @@ test('a recording in a language Parakeet v3 cannot transcribe is shown as unavai
   }
   assert.equal(byId.get('fr-pending').chip, 'Queued');
   assert.ok(byId.get('fr-pending').actions.includes('cancel'));
+});
+
+test('audio-only recordings are neutral rows until they are transcribed', () => {
+  const audioOnly = (id, extra = {}) => ({
+    id, title: id, duration: 60, transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED', ...extra,
+  });
+  const build = (meetings, jobs = []) => buildActivityRows({ queueState: { jobs }, meetings });
+
+  // A language Parakeet cannot transcribe is explained in History, as its badge is there too.
+  for (const meeting of [audioOnly('m1'), audioOnly('m1', { language: 'zh' })]) {
+    const [row] = build([meeting]);
+    assert.equal(row.chip, 'Audio only');
+    assert.equal(row.status, 'audio_only');
+    assert.deepEqual(row.actions, ['rename', 'delete', 'open']);
+  }
+  assert.equal(countResumablePendingMeetings([audioOnly('m1')], { jobs: [] }), 0);
+
+  // Once transcription is asked for, the row follows its job, then the saved result.
+  for (const [status, chip, action] of [['queued', 'Queued', 'cancel'], ['active', 'Transcribing', 'cancel'], ['failed', 'Failed', 'retry']]) {
+    const rows = build([audioOnly('m1')], [{ meetingId: 'm1', title: 'm1', status }]);
+    assert.equal(rows.length, 1, status);
+    assert.equal(rows[0].chip, chip);
+    assert.ok(rows[0].actions.includes(action), status);
+  }
+  const [failed] = build([audioOnly('m1', { transcriptionError: 'PARAKEET_RUNTIME_INVALID' })]);
+  assert.equal(failed.chip, 'Failed');
+  assert.ok(failed.actions.includes('retry'));
+
+  // Work comes first, and only the newest audio-only recordings are listed.
+  const many = Array.from({ length: AUDIO_ONLY_ROW_CAP + 2 }, (_, i) => audioOnly(`a${i}`));
+  const ids = build([...many, { id: 'p1', transcriptionStatus: 'pending' }], [{ meetingId: 'r1', status: 'ready' }])
+    .map((row) => row.meetingId);
+  assert.deepEqual(ids, ['p1', ...many.slice(0, AUDIO_ONLY_ROW_CAP).map((m) => m.id), 'r1']);
 });

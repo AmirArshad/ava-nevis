@@ -152,7 +152,7 @@ function createAiAddonIpc(deps) {
       || status === 'unsupported';
   }
 
-  function createAiAddonCancelError(message = 'AI add-on setup was canceled.') {
+  function createAiAddonCancelError(message = 'AI add-on setup was cancelled.') {
     const error = new Error(message);
     error.name = 'AbortError';
     error.code = AI_ADDON_CANCEL_CODE;
@@ -235,7 +235,7 @@ function createAiAddonIpc(deps) {
 
   function runCancellableAiAddonSetup(feature, action, meta = {}) {
     if (aiAddonSetupAbortControllers.has(feature)) {
-      return Promise.reject(new Error(`${feature === 'summary' ? 'Summary model' : 'Speaker identification'} setup is already running.`));
+      return Promise.reject(new Error(`${feature === 'summary' ? 'Summary model' : 'Speaker Identification'} setup is already running.`));
     }
 
     const controller = new AbortController();
@@ -284,7 +284,7 @@ function createAiAddonIpc(deps) {
             ...(entry.modelId ? { modelId: entry.modelId } : {}),
             phase: isCancelled ? 'cancelled' : 'error',
             status: isCancelled ? 'notConfigured' : 'error',
-            message: error?.message || (isCancelled ? 'Setup was canceled.' : 'Setup failed.'),
+            message: error?.message || (isCancelled ? 'Setup was cancelled.' : 'Setup failed.'),
           });
         }
         throw error;
@@ -353,7 +353,7 @@ function createAiAddonIpc(deps) {
     };
   }
 
-  function abortInFlightAiSetup(message = 'Local AI work was canceled because the app is quitting.') {
+  function abortInFlightAiSetup(message = 'Local AI work was cancelled because the app is quitting.') {
     for (const controller of aiAddonSetupAbortControllers.values()) {
       try {
         controller.abort(createAiAddonCancelError(message));
@@ -404,7 +404,7 @@ function createAiAddonIpc(deps) {
       return await resolveSummaryCudaStatus({ registerProcess, cancelSignal });
     } catch (error) {
       if (cancelSignal?.aborted && error?.code === 'GPU_RUNTIME_ACTION_CANCELLED') {
-        throw createAiAddonCancelError('Summary model setup was canceled.');
+        throw createAiAddonCancelError('Summaries & Chat setup was cancelled.');
       }
       throw error;
     }
@@ -456,7 +456,7 @@ function createAiAddonIpc(deps) {
       registerProcess,
       cancelSignal,
       terminateProcess: terminateProcessBestEffort,
-      createCancelError: () => createAiAddonCancelError('Speaker identification setup was canceled.'),
+      createCancelError: () => createAiAddonCancelError('Speaker Identification setup was cancelled.'),
     });
     try {
       registrar.throwIfCancelled();
@@ -468,7 +468,7 @@ function createAiAddonIpc(deps) {
       return { summaryCudaStatus };
     } catch (error) {
       if (cancelSignal?.aborted && (error?.code === 'GPU_RUNTIME_ACTION_CANCELLED' || error?.code === AI_ADDON_CANCEL_CODE)) {
-        throw createAiAddonCancelError('Speaker identification setup was canceled.');
+        throw createAiAddonCancelError('Speaker Identification setup was cancelled.');
       }
       throw error;
     } finally {
@@ -491,7 +491,7 @@ function createAiAddonIpc(deps) {
       registerProcess,
       cancelSignal,
       terminateProcess: terminateProcessBestEffort,
-      createCancelError: () => createAiAddonCancelError('Speaker identification setup was canceled.'),
+      createCancelError: () => createAiAddonCancelError('Speaker Identification setup was cancelled.'),
     });
     try {
       registrar.throwIfCancelled();
@@ -503,7 +503,7 @@ function createAiAddonIpc(deps) {
       return status;
     } catch (error) {
       if (cancelSignal?.aborted && error?.code === 'GPU_RUNTIME_ACTION_CANCELLED') {
-        throw createAiAddonCancelError('Speaker identification setup was canceled.');
+        throw createAiAddonCancelError('Speaker Identification setup was cancelled.');
       }
       throw error;
     } finally {
@@ -512,14 +512,14 @@ function createAiAddonIpc(deps) {
   }
 
   function createRemovalBusyError(feature) {
-    const label = feature === 'summary' ? 'summary model' : 'speaker identification setup';
+    const label = feature === 'summary' ? 'summary model' : 'Speaker Identification setup';
     const error = new Error(`Wait for local AI work to finish before removing the ${label}.`);
     error.code = 'AI_ADDON_REMOVE_COMPUTE_BUSY';
     return error;
   }
 
   function createSetupBusyError() {
-    const error = new Error('Wait for local AI work to finish before changing speaker identification setup.');
+    const error = new Error('Wait for local AI work to finish before changing Speaker Identification setup.');
     error.code = 'AI_ADDON_SETUP_COMPUTE_BUSY';
     return error;
   }
@@ -647,7 +647,7 @@ function createAiAddonIpc(deps) {
       throw error;
     }
     if (cancelSignal?.aborted) {
-      throw createAiAddonCancelError('Summary model setup was canceled.');
+      throw createAiAddonCancelError('Summaries & Chat setup was cancelled.');
     }
   }
 
@@ -698,7 +698,7 @@ function createAiAddonIpc(deps) {
     if (isQuitCommitted()) {
       const error = new Error(
         action === 'setup'
-          ? 'Cannot change speaker identification setup while the app is quitting.'
+          ? 'Cannot change Speaker Identification setup while the app is quitting.'
           : 'Cannot remove local AI files while the app is quitting.',
       );
       error.code = 'QUIT_IN_PROGRESS';
@@ -761,16 +761,16 @@ function createAiAddonIpc(deps) {
       return Promise.reject(preflightError);
     }
     if (cancelSignal?.aborted) {
-      throw createAiAddonCancelError('Speaker identification setup was canceled.');
+      throw createAiAddonCancelError('Speaker Identification setup was cancelled.');
     }
 
     return createAbortableComputeAction({
       cancelSignal,
-      cancelMessage: 'Speaker identification setup was canceled.',
+      cancelMessage: 'Speaker Identification setup was cancelled.',
       action: async () => {
         return runWallClockComputeAction({
         timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
-        label: 'Speaker identification validation',
+        label: 'Speaker Identification validation',
         terminateProcess: terminateProcessBestEffort,
         action: async (registerProcess) => {
           if (process.platform === 'linux') {
@@ -790,7 +790,7 @@ function createAiAddonIpc(deps) {
           }
           return new Promise((resolve, reject) => {
           if (cancelSignal && cancelSignal.aborted) {
-            reject(createAiAddonCancelError('Speaker identification setup was canceled.'));
+            reject(createAiAddonCancelError('Speaker Identification setup was cancelled.'));
             return;
           }
 
@@ -817,7 +817,7 @@ function createAiAddonIpc(deps) {
                   // Termination is best effort; its implementation bounds the wait.
                 }
                 cleanupCancel();
-                reject(createAiAddonCancelError('Speaker identification setup was canceled.'));
+                reject(createAiAddonCancelError('Speaker Identification setup was cancelled.'));
               };
               cancelSignal.addEventListener('abort', handleAbort, { once: true });
               return () => cancelSignal.removeEventListener('abort', handleAbort);
@@ -867,7 +867,7 @@ function createAiAddonIpc(deps) {
               return;
             }
             const reason = summarizeDiarizationError(errorOutput);
-            finish(reject, new Error(reason || 'Speaker identification runtime validation failed.'));
+            finish(reject, new Error(reason || 'Speaker Identification runtime validation failed.'));
           });
           python.on('error', (error) => finish(reject, error));
           });
@@ -888,15 +888,15 @@ function createAiAddonIpc(deps) {
 
     return createAbortableComputeAction({
       cancelSignal,
-      cancelMessage: 'Summary model setup was canceled.',
+      cancelMessage: 'Summaries & Chat setup was cancelled.',
       action: async () => {
         const platform = process.platform;
         if (isQuitCommitted() || cancelSignal?.aborted) {
-          throw createAiAddonCancelError('Summary model setup was canceled.');
+          throw createAiAddonCancelError('Summaries & Chat setup was cancelled.');
         }
         const deviceMemory = await getSummaryDeviceMemory({ live: true, fresh: true });
         if (isQuitCommitted() || cancelSignal?.aborted) {
-          throw createAiAddonCancelError('Summary model setup was canceled.');
+          throw createAiAddonCancelError('Summaries & Chat setup was cancelled.');
         }
         const effectiveCudaStatus = cudaStatus !== undefined
           ? cudaStatus
@@ -934,7 +934,7 @@ function createAiAddonIpc(deps) {
               : [];
             return await new Promise((resolve, reject) => {
               if (cancelSignal && cancelSignal.aborted) {
-                reject(createAiAddonCancelError('Summary model setup was canceled.'));
+                reject(createAiAddonCancelError('Summaries & Chat setup was cancelled.'));
                 return;
               }
 
@@ -974,7 +974,7 @@ function createAiAddonIpc(deps) {
                     }
                     settled = true;
                     terminateProcessBestEffort(python);
-                    reject(createAiAddonCancelError('Summary model setup was canceled.'));
+                    reject(createAiAddonCancelError('Summaries & Chat setup was cancelled.'));
                   };
                   cancelSignal.addEventListener('abort', handleAbort, { once: true });
                   return () => cancelSignal.removeEventListener('abort', handleAbort);
@@ -1083,13 +1083,13 @@ function createAiAddonIpc(deps) {
         try {
           gpuStatus = await runWallClockComputeAction({
             timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
-            label: 'Speaker identification GPU admission',
+            label: 'Speaker Identification GPU admission',
             terminateProcess: terminateProcessBestEffort,
             action: (registerProcess) => resolveSpeakerIdGpuStatus({ registerProcess, cancelSignal }),
           });
         } catch (error) {
           if (error?.code === AI_ADDON_CANCEL_CODE) {
-            emitAiAddonProgress({ feature: 'diarization', phase: 'cancelled', status: 'notConfigured', message: 'Speaker identification setup was canceled.' });
+            emitAiAddonProgress({ feature: 'diarization', phase: 'cancelled', status: 'notConfigured', message: 'Speaker Identification setup was cancelled.' });
           }
           throw error;
         }
@@ -1110,7 +1110,7 @@ function createAiAddonIpc(deps) {
                 throw createSetupBusyError();
               }
               if (error && error.code === 'QUIT_IN_PROGRESS') {
-                const mapped = new Error('Cannot change speaker identification setup while the app is quitting.');
+                const mapped = new Error('Cannot change Speaker Identification setup while the app is quitting.');
                 mapped.code = 'QUIT_IN_PROGRESS';
                 throw mapped;
               }
@@ -1118,7 +1118,7 @@ function createAiAddonIpc(deps) {
             }
           },
         }));
-      }, { operation: 'setup', message: 'Starting speaker identification setup…' });
+      }, { operation: 'setup', message: 'Starting Speaker Identification setup…' });
     });
 
     ipcMain.handle('cancel-diarization-setup', async (event) => {
@@ -1129,17 +1129,17 @@ function createAiAddonIpc(deps) {
     ipcMain.handle('validate-diarization-setup', async (event) => {
       assertTrustedRendererSender(event);
       if (aiAddonSetupAbortControllers.has('diarization')) {
-        throw new Error('Speaker identification setup is already running. Cancel it or wait for it to finish before validating.');
+        throw new Error('Speaker Identification setup is already running. Cancel it or wait for it to finish before validating.');
       }
 
       return enqueueAiAddonAction(async () => {
         const probeCuda = () => {
           if (isQuitCommitted()) {
-            throw new Error('Cannot check speaker identification setup while AvaNevis is quitting.');
+            throw new Error('Cannot check Speaker Identification setup while AvaNevis is quitting.');
           }
           return runWallClockComputeAction({
             timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
-            label: 'Speaker identification GPU admission',
+            label: 'Speaker Identification GPU admission',
             terminateProcess: terminateProcessBestEffort,
             action: (registerProcess, { signal }) => resolveSpeakerIdGpuStatus({ registerProcess, cancelSignal: signal }),
           });
@@ -1162,7 +1162,7 @@ function createAiAddonIpc(deps) {
     ipcMain.handle('remove-diarization-setup', async (event) => {
       assertTrustedRendererSender(event);
       if (aiAddonSetupAbortControllers.has('diarization')) {
-        throw new Error('Speaker identification setup is already running. Cancel it before removing setup.');
+        throw new Error('Speaker Identification setup is already running. Cancel it before removing setup.');
       }
       assertRemovalCanRun('diarization');
 
@@ -1219,7 +1219,7 @@ function createAiAddonIpc(deps) {
           cudaStatus,
           ...(summaryCudaStatus !== undefined ? { summaryCudaStatus } : {}),
         }));
-      }, { operation: 'setup', modelId: safeOptions.modelId || null, message: 'Starting summary model setup…' });
+      }, { operation: 'setup', modelId: safeOptions.modelId || null, message: 'Starting Summaries & Chat setup…' });
     });
 
     ipcMain.handle('cancel-summary-model-setup', async (event) => {
@@ -1275,7 +1275,7 @@ function createAiAddonIpc(deps) {
         } catch (error) {
           if (error.code === 'SUMMARY_MODEL_EXIT_UNCONFIRMED' || error.code === 'QUIT_IN_PROGRESS') throw error;
           if (!cancelSignal.aborted && error.code !== AI_ADDON_CANCEL_CODE) throw error;
-          emitAiAddonProgress({ feature: 'summary', phase: 'cancelled', modelId: safeOptions.modelId, message: 'Setup check canceled.' });
+          emitAiAddonProgress({ feature: 'summary', phase: 'cancelled', modelId: safeOptions.modelId, message: 'Setup check cancelled.' });
           const fallbackDeviceMemory = isQuitCommitted() || safeOptions.unloadLoadedModel === true
             ? admission?.deviceMemory ?? null
             : await getSummaryDeviceMemory({ live: true, fresh: true });
@@ -1285,13 +1285,13 @@ function createAiAddonIpc(deps) {
             summaryCudaStatus: admission?.summaryCudaStatus ?? readCachedSummaryCudaStatus(),
           }));
         }
-      }, { operation: 'validate', modelId: safeOptions.modelId || null, phase: 'validating', message: 'Checking summary model setup…' });
+      }, { operation: 'validate', modelId: safeOptions.modelId || null, phase: 'validating', message: 'Checking Summaries & Chat setup…' });
     });
 
     ipcMain.handle('remove-summary-model', async (event, options = {}) => {
       assertTrustedRendererSender(event);
       if (aiAddonSetupAbortControllers.has('summary')) {
-        throw new Error('Summary model setup is already running. Cancel it before removing the model.');
+        throw new Error('Summaries & Chat setup is already running. Cancel it before removing the model.');
       }
       assertRemovalCanRun('summary');
       validateSummaryModelRemovalRequest({
@@ -1402,7 +1402,7 @@ function registerAiAddonIpc(ipcMain, deps) {
  * Standalone cancel-error factory for composition-root wiring before the
  * full AI add-on service exists (e.g. createAiComputeQueue deps).
  */
-function createAiAddonCancelErrorStandalone(message = 'AI add-on setup was canceled.') {
+function createAiAddonCancelErrorStandalone(message = 'AI add-on setup was cancelled.') {
   const error = new Error(message);
   error.name = 'AbortError';
   error.code = AI_ADDON_CANCEL_CODE;

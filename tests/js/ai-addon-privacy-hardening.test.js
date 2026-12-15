@@ -528,7 +528,7 @@ test('packaged missing Speakrs CLI rejects validation before Python spawn', asyn
       }),
       (error) => error
         && error.code === 'SPEAKRS_PACKAGED_CLI_MISSING'
-        && /incomplete/i.test(error.message)
+        && /components are missing/i.test(error.message)
         && /Reinstall AvaNevis/.test(error.message)
         && !/FileNotFoundError|traceback|re-run speaker setup/i.test(error.message),
     );

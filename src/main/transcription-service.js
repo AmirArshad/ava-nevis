@@ -1152,7 +1152,7 @@ function createTranscriptionService(deps) {
       if (typeof resolveSummaryCudaStatus === 'function') {
         summaryCudaStatus = await resolveSummaryCudaStatus({ registerProcess });
       } else {
-        const error = new Error('Linux speaker identification requires the live NVIDIA GPU check.');
+        const error = new Error('Linux Speaker Identification requires the live NVIDIA GPU check.');
         error.code = 'LINUX_CUDA_RESOLVER_UNAVAILABLE';
         throw error;
       }
@@ -1268,7 +1268,7 @@ function createTranscriptionService(deps) {
       if (speakrsFailure) {
         sendToRenderer(
           'transcription-progress',
-          `Speaker identification is unavailable; continuing with normal transcription. ${speakrsFailure}\n`,
+          `Speaker Identification is unavailable; continuing with normal transcription. ${speakrsFailure}\n`,
         );
         return {
           engine,
@@ -1284,7 +1284,7 @@ function createTranscriptionService(deps) {
       }
       sendToRenderer(
         'transcription-progress',
-        `Speaker identification status unavailable; continuing with normal transcription. ${error.message}\n`,
+        `Speaker Identification status unavailable; continuing with normal transcription. ${error.message}\n`,
       );
       // Only surface a durable failure when the user actually configured the
       // feature. If the status probe itself threw we cannot tell, so degrade
@@ -1305,7 +1305,7 @@ function createTranscriptionService(deps) {
   async function requireDiarizationComputeAdmission(expectedEngine, { registerProcess } = {}) {
     const { availability, statusOptions } = await resolveDiarizationAvailability({ registerProcess });
     if (!availability.supported || !availability.runtimeDevice) {
-      throw new Error(availability.reason || 'Speaker identification is not supported on this platform.');
+      throw new Error(availability.reason || 'Speaker Identification is not supported on this platform.');
     }
     const aiStatus = await checkAiAddonSetupStatus(getAiAddonRuntimeOptions({
       computeAdmission: true,
@@ -1327,7 +1327,7 @@ function createTranscriptionService(deps) {
         speakrsRuntimeError
         || diarizationStatus?.error
         || diarizationStatus?.runtimeCache?.reason
-        || 'Speaker identification setup is not ready.',
+        || 'Speaker Identification setup is not ready.',
       );
     }
     throwIfPackagedSpeakrsCliMissing(engine);
@@ -1743,7 +1743,7 @@ function createTranscriptionService(deps) {
       if (typeof throwIfInterrupted === 'function') {
         throwIfInterrupted();
       } else if (signal && signal.aborted) {
-        throw signal.reason || createParakeetError('Parakeet transcription was canceled.', 'TRANSCRIPTION_CANCELLED');
+        throw signal.reason || createParakeetError('Parakeet transcription was cancelled.', 'TRANSCRIPTION_CANCELLED');
       }
     };
     checkInterrupted();
@@ -1876,7 +1876,7 @@ function createTranscriptionService(deps) {
         try {
           guidedDiarizationStatus = await runWallClockComputeAction({
             timeoutMs: AI_COMPUTE_TIMEOUT_MS.meetingPreflight,
-            label: 'Speaker identification admission', meetingId,
+            label: 'Speaker Identification admission', meetingId,
             terminateProcess: terminateProcessBestEffort,
             action: (registerProcess) => (getGuidedDiarizationStatusForJob
               ? getGuidedDiarizationStatusForJob({ registerProcess })
@@ -2024,7 +2024,7 @@ function createTranscriptionService(deps) {
                 if (!diarization || diarization.hasUsableWindows !== true
                     || !Array.isArray(diarization.speakerSegments)) {
                   throw createParakeetError(
-                    'Speaker identification produced no usable transcription windows.',
+                    'Speaker Identification produced no usable transcription windows.',
                     'PARAKEET_GUIDED_NO_WINDOWS',
                   );
                 }
@@ -2747,7 +2747,7 @@ function createTranscriptionService(deps) {
 
     function assertParakeetOperationAllowed(cancelSignal, operation) {
       if (cancelSignal && cancelSignal.aborted) {
-        const error = new Error(`Parakeet ${operation} was canceled.`);
+        const error = new Error(`Parakeet ${operation} was cancelled.`);
         error.code = 'AI_ADDON_SETUP_CANCELLED';
         throw error;
       }
@@ -2881,7 +2881,7 @@ function createTranscriptionService(deps) {
             (cancelSignal && cancelSignal.aborted)
             || (error && (error.name === 'AbortError' || error.code === 'GPU_RUNTIME_ACTION_CANCELLED'))
           ) {
-            const cancelErr = new Error('Parakeet setup was canceled.');
+            const cancelErr = new Error('Parakeet setup was cancelled.');
             cancelErr.code = 'AI_ADDON_SETUP_CANCELLED';
             throw cancelErr;
           }
@@ -3032,7 +3032,7 @@ function createTranscriptionService(deps) {
           runValidationAndPromotion: ({ cancelSignal, onWaiting, action }) => (
             createAbortableComputeAction({
               cancelSignal,
-              cancelMessage: 'Parakeet setup was canceled.',
+              cancelMessage: 'Parakeet setup was cancelled.',
               onWaiting: () => {
                 if (typeof onWaiting === 'function') onWaiting();
               },
@@ -3123,7 +3123,7 @@ function createTranscriptionService(deps) {
       try {
         const status = await createAbortableComputeAction({
           cancelSignal: controller.signal,
-          cancelMessage: 'Parakeet validation was canceled.',
+          cancelMessage: 'Parakeet validation was cancelled.',
           onWaiting: () => sendParakeetProgress(operationId, 'waiting-for-validation'),
           action: async () => {
             assertParakeetOperationAllowed(controller.signal, 'validation');
@@ -3204,7 +3204,7 @@ function createTranscriptionService(deps) {
         engine: passiveDiarizationStatus && passiveDiarizationStatus.engine,
         modelRef: passiveModelRef,
       })) {
-        throw new Error('Speaker identification setup is not ready.');
+        throw new Error('Speaker Identification setup is not ready.');
       }
       const diarizeEngine = resolveSpawnDiarizationEngine(passiveDiarizationStatus.engine);
       throwIfPackagedSpeakrsCliMissing(diarizeEngine);
@@ -3232,7 +3232,7 @@ function createTranscriptionService(deps) {
         try {
           return await runWallClockComputeAction({
             timeoutMs: AI_COMPUTE_TIMEOUT_MS.diarization,
-            label: 'Speaker identification',
+            label: 'Speaker Identification',
             terminateProcess: terminateProcessBestEffort,
             action: async (registerProcess) => {
               const admitted = await requireDiarizationComputeAdmission(diarizeEngine, { registerProcess });

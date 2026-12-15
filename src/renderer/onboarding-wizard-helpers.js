@@ -46,31 +46,31 @@
       id: 'cuda',
       shortLabel: 'GPU & CUDA',
       title: 'Check NVIDIA GPU & CUDA setup',
-      description: 'Review your NVIDIA driver and CUDA 13 readiness for optional GPU features. Audio recording and CPU transcription work either way.',
+      description: 'Check the NVIDIA GPU and driver for optional GPU features.',
     }),
     transcription: Object.freeze({
       id: 'transcription',
       shortLabel: 'Transcription',
       title: 'Set up local transcription',
-      description: 'Parakeet v3 transcribes recordings on this device in 25 European languages. Downloads start only when you click.',
+      description: 'Parakeet v3 transcribes recordings in 25 European languages on this device.',
     }),
     settings: Object.freeze({
       id: 'settings',
       shortLabel: 'Audio & defaults',
       title: 'Audio & capture defaults',
-      description: 'Choose your microphone, test its signal, and set default recording preferences.',
+      description: 'Choose a microphone, test its signal and set recording defaults.',
     }),
     addons: Object.freeze({
       id: 'addons',
       shortLabel: 'AI add-ons',
       title: 'Optional local AI add-ons',
-      description: 'Enable automatic speaker labels or local Summaries & Chat. Every download is optional and starts only when you click.',
+      description: 'Add speaker labels or Summaries & Chat on this device. Each download is optional and starts only when you select it.',
     }),
     finish: Object.freeze({
       id: 'finish',
       shortLabel: 'Finish',
       title: 'You’re ready to record',
-      description: 'Everything runs locally on this device. You can adjust settings or run this setup again anytime.',
+      description: 'Recordings are processed on this device. You can change these choices or run setup again in Settings.',
     }),
   });
 
@@ -454,6 +454,27 @@
     return `Step ${idx + 1} of ${steps.length}: ${step.title}`;
   }
 
+  function buildOnboardingStepperView(steps, index) {
+    const list = Array.isArray(steps) ? steps : [];
+    return {
+      countText: `Step ${index + 1} of ${list.length}`,
+      items: list.map((step, stepIndex) => ({
+        label: step.shortLabel,
+        isCurrent: stepIndex === index,
+        isDone: stepIndex < index,
+      })),
+    };
+  }
+
+  // One filled button per step: Set up Parakeet while it can be pressed, otherwise Next.
+  // Add-ons are optional, so their setup buttons never outrank Next.
+  function isOnboardingSetupPrimary(stepId, transcriptionView) {
+    return Boolean(stepId === 'transcription'
+      && transcriptionView
+      && transcriptionView.canSetup
+      && !transcriptionView.setupDisabled);
+  }
+
   // ==========================================================================
   // Step 1: CUDA / GPU Check View
   // ==========================================================================
@@ -501,22 +522,22 @@
         isStoreBuild: true,
         gpuName,
         driverVersion,
-        badgeText: storeVm ? storeVm.badgeText : (isReady ? 'GPU Ready' : 'Setup Needed'),
+        badgeText: storeVm ? storeVm.badgeText : (isReady ? 'GPU ready' : 'Setup needed'),
         badgeTone: isReady ? 'ready' : 'warning',
-        summary: 'Microsoft Store builds use your PC’s installed NVIDIA driver, CUDA 13 Toolkit, and cuDNN 9 directly. Recording and Parakeet CPU (int8) transcription work without them.',
+        summary: 'GPU features in the Microsoft Store version use the NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 for CUDA 13 installed on this PC. You can record now and set up CPU transcription in the next step.',
         components: storeVm && Array.isArray(storeVm.components) ? storeVm.components : [],
         guidanceTitle: (storeVm && storeVm.guidance && storeVm.guidance.title) || (isReady ? 'NVIDIA GPU and CUDA 13 ready' : 'Optional GPU setup'),
         guidanceBody: (storeVm && storeVm.guidance && storeVm.guidance.body)
           || (isReady
-            ? 'Your NVIDIA driver, CUDA 13 Toolkit, and cuDNN 9 are ready for optional GPU features.'
-            : 'Install the missing NVIDIA components below if you want GPU transcription or Summaries & Chat, then click Re-check system CUDA.'),
+            ? 'The NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 on this PC are ready for GPU features.'
+            : 'To use GPU transcription or Summaries & Chat, install the missing NVIDIA components, then select Re-check system CUDA.'),
         links: (storeVm && storeVm.guidance && Array.isArray(storeVm.guidance.links)) ? storeVm.guidance.links : [],
         showRecheckButton: true,
         recheckDisabled: Boolean(isRechecking),
         recheckButtonLabel: isRechecking ? 'Re-checking…' : 'Re-check system CUDA',
         hasLegacyCuda12: Boolean(migration && migration.storeSystemCuda12Only),
         legacyCudaNote: migration && migration.storeSystemCuda12Only
-          ? 'CUDA 12 Toolkit was detected, but Parakeet GPU and Summaries & Chat require CUDA 13 Toolkit.'
+          ? 'CUDA 12 Toolkit was detected. GPU transcription and Summaries & Chat require CUDA 13 Toolkit.'
           : '',
         showOpenSettingsLink: false,
       };
@@ -528,22 +549,22 @@
         isStoreBuild: false,
         gpuName,
         driverVersion,
-        badgeText: 'CPU Only',
+        badgeText: 'CPU only',
         badgeTone: 'muted',
-        summary: `${gpuName} is older than Turing (compute capability below 7.5). Recording and Parakeet CPU (int8) transcription work normally; optional GPU features require a Turing or newer NVIDIA GPU.`,
+        summary: `${gpuName} is older than Turing (compute capability below 7.5). You can record now and set up CPU transcription in the next step.`,
         components: [
           { id: 'gpu', label: 'Detected GPU', value: gpuName, tone: 'muted' },
           ...(driverVersion ? [{ id: 'driver', label: 'NVIDIA Driver', value: driverVersion, tone: 'muted' }] : []),
         ],
         guidanceTitle: 'GPU older than Turing',
-        guidanceBody: 'You can continue with bundled CPU (int8) transcription in the next step. Speaker ID, Summaries & Chat, and Parakeet GPU require a Turing or newer NVIDIA GPU.',
+        guidanceBody: 'GPU transcription, Speaker Identification and Summaries & Chat require a Turing or newer NVIDIA GPU.',
         links: [],
         showRecheckButton: false,
         recheckDisabled: false,
         recheckButtonLabel: '',
         hasLegacyCuda12,
         legacyCudaNote: hasLegacyCuda12
-          ? 'Older CUDA 12 files were also detected. You can remove them anytime in Settings > AI Add-ons.'
+          ? 'CUDA 12 files were also detected. You can remove them in Settings > AI Add-ons.'
           : '',
         showOpenSettingsLink: hasLegacyCuda12,
       };
@@ -575,34 +596,34 @@
     if (hasLegacyCuda12) {
       components.push({
         id: 'legacy-cuda',
-        label: 'Legacy CUDA 12',
+        label: 'CUDA 12 files',
         value: 'Detected',
         tone: 'warning',
       });
     }
 
     let guidanceTitle = 'NVIDIA GPU detected';
-    let guidanceBody = 'Recording and Parakeet CPU (int8) transcription work immediately.';
+    let guidanceBody = 'Speaker Identification uses the NVIDIA driver and does not need CUDA 13.';
     const links = [];
 
     if (driverTooOld) {
       const minDriver = normalizedPlatform === 'linux' ? LINUX_CUDA13_MIN_DRIVER : '580.00';
       const speakrsStillOk = normalizedPlatform === 'linux'
         && !isLinuxDriverBelow(driverVersion, LINUX_SPEAKRS_MIN_DRIVER);
-      guidanceTitle = 'Update your NVIDIA driver for CUDA 13';
+      guidanceTitle = 'CUDA 13 needs a newer NVIDIA driver';
       guidanceBody = speakrsStillOk
-        ? `Driver ${driverVersion} works for Speaker ID, but Parakeet GPU and Summaries & Chat require NVIDIA driver ${minDriver} or newer. Update your driver if you want those CUDA 13 features, or continue with CPU transcription.`
-        : `Parakeet GPU and Summaries & Chat require NVIDIA driver ${minDriver} or newer. Update your driver from NVIDIA and restart AvaNevis to enable them, or continue with CPU transcription.`;
+        ? `Driver ${driverVersion} supports Speaker Identification. GPU transcription and Summaries & Chat require NVIDIA driver ${minDriver} or newer. To use them, update the driver and restart AvaNevis.`
+        : `GPU transcription and Summaries & Chat require NVIDIA driver ${minDriver} or newer. To use them, update the driver and restart AvaNevis.`;
       links.push({ label: 'Download NVIDIA drivers', url: nvidiaDriverUrl });
     } else if (hasLegacyCuda12) {
-      guidanceTitle = 'Legacy CUDA 12 files detected';
-      guidanceBody = 'AvaNevis now uses CUDA 13 for GPU transcription and Summaries & Chat. You can finish setup now and upgrade or remove older CUDA 12 files in Settings > AI Add-ons.';
+      guidanceTitle = 'CUDA 12 files detected';
+      guidanceBody = 'GPU transcription and Summaries & Chat now use CUDA 13. You can finish setup first and upgrade later.';
     }
 
     if (linuxGpuBlocker) {
       const legacyGuidance = hasLegacyCuda12 ? ` ${guidanceBody}` : '';
       guidanceTitle = 'CUDA 13 isn’t available on this GPU or driver';
-      guidanceBody = `${linuxGpuBlocker} If your GPU is Turing or newer, update the NVIDIA driver to ${LINUX_CUDA13_MIN_DRIVER} or newer and restart AvaNevis, or continue with CPU transcription.${legacyGuidance}`;
+      guidanceBody = `${linuxGpuBlocker} If the GPU is Turing or newer, update the NVIDIA driver to ${LINUX_CUDA13_MIN_DRIVER} or newer and restart AvaNevis.${legacyGuidance}`;
       links.push({ label: 'Download NVIDIA drivers', url: nvidiaDriverUrl });
     }
 
@@ -610,9 +631,9 @@
       isStoreBuild: false,
       gpuName,
       driverVersion,
-      badgeText: driverTooOld ? 'Driver Update Needed' : (hasLegacyCuda12 ? 'CUDA 12 Detected' : 'Check GPU'),
+      badgeText: driverTooOld ? 'Driver update needed' : (hasLegacyCuda12 ? 'CUDA 12 detected' : 'Check GPU'),
       badgeTone: 'warning',
-      summary: 'Optional GPU features use CUDA 13 on supported NVIDIA GPUs. Recording and Parakeet CPU (int8) transcription work right away.',
+      summary: 'GPU transcription and Summaries & Chat require CUDA 13. You can record now and set up CPU transcription in the next step.',
       components,
       guidanceTitle,
       guidanceBody,
@@ -622,7 +643,7 @@
       recheckButtonLabel: '',
       hasLegacyCuda12,
       legacyCudaNote: hasLegacyCuda12
-        ? 'Older CUDA 12 runtimes were found on this machine. Use the CUDA 12 to CUDA 13 upgrade card in Settings > AI Add-ons to migrate or clean them up.'
+        ? 'Upgrade or remove the CUDA 12 runtimes in Settings > AI Add-ons.'
         : '',
       showOpenSettingsLink: hasLegacyCuda12,
     };
@@ -735,7 +756,7 @@
 
     if (isUnsupported) {
       const msg = normalizedPlatform === 'darwin'
-        ? 'Parakeet v3 transcription requires Apple Silicon (arm64). Intel Macs are not supported, though local audio recording still works.'
+        ? 'Parakeet v3 requires Apple Silicon (arm64). This Mac can record audio but cannot transcribe it.'
         : (sourceStatus.message || 'Parakeet v3 transcription is not supported on this device.');
       return {
         state: 'unsupported',
@@ -785,6 +806,20 @@
     };
     const blockedNote = setupBlocked && !isBusy && !isReady ? 'Wait for the CUDA 13 upgrade to finish.' : '';
 
+    // The download starts only from this button, so the note names it.
+    const localNote = 'Transcription runs on this device. No audio is uploaded.';
+    const buildConsentNote = (download) => (isBusy ? localNote : `Select ${isRepair ? 'Repair' : 'Set up'} Parakeet to download ${download}. ${localNote}`);
+    const describeVariant = (device) => {
+      if (device === 'cuda') {
+        return store
+          ? 'Model weights only. Uses the CUDA 13 Toolkit and cuDNN 9 installed on this PC.'
+          : 'Includes the Parakeet model and a separate CUDA 13 runtime.';
+      }
+      return store
+        ? 'Model weights only. The CPU runtime is included with AvaNevis.'
+        : 'Model download only. The CPU runtime is included with AvaNevis.';
+    };
+
     const availableAdapters = Array.isArray(sourceStatus.availableAdapters) ? sourceStatus.availableAdapters : [];
     const cpuAdapter = availableAdapters.find((a) => a && a.device === 'cpu') || null;
     const cudaAdapter = availableAdapters.find((a) => a && a.device === 'cuda') || null;
@@ -806,16 +841,16 @@
         selectedAdapterId: (metalAdapter && metalAdapter.adapterId) || sourceStatus.adapterId || '',
         selectedDevice: 'metal',
         variantTitle: 'Apple Silicon (MLX Metal)',
-        variantDetail: 'Model weights only · Apple Silicon runtime included with app.',
+        variantDetail: 'Model download only. The Apple Silicon runtime is included with AvaNevis.',
         downloadBytes: dlBytes,
         downloadSummary: withFreeSpace(
-          sizeText ? `Model weights download: ${sizeText}` : 'Model weights download on this device',
+          sizeText ? `Download size: ${sizeText}` : 'Model download',
           metalAdapter || sourceStatus,
         ),
-        consentNote: blockedNote || 'Downloads only when you click Set up Parakeet. Runs locally with no cloud upload.',
+        consentNote: blockedNote || buildConsentNote('the model'),
         gpuNote: '',
         unsupportedMessage: '',
-        statusTone: isReady ? 'ready' : (isBusy ? 'active' : 'muted'),
+        statusTone: isReady ? 'ready' : (isBusy ? 'active' : (isRepair ? 'warning' : 'muted')),
         setupButtonLabel: isRepair ? 'Repair Parakeet' : 'Set up Parakeet',
         setupOperation: isRepair ? 'repair' : 'install',
         cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
@@ -865,25 +900,21 @@
         {
           adapterId: cpuAdapter.adapterId,
           device: 'cpu',
-          label: 'CPU (int8) — Default',
+          label: 'CPU (int8), default',
           badge: 'Default',
           downloadBytes: cpuBytes,
           sizeLabel: cpuBytes ? fmt(cpuBytes) : 'Model weights',
-          detail: store
-            ? 'Model weights only · Runtime included with app · Works on any PC.'
-            : 'Model weights · Bundled CPU runtime included with app · Fast and lightweight.',
+          detail: describeVariant('cpu'),
           selected: !chosenCuda,
         },
         {
           adapterId: cudaAdapter.adapterId,
           device: 'cuda',
-          label: 'NVIDIA GPU (CUDA 13) — Optional',
+          label: 'NVIDIA GPU (CUDA 13)',
           badge: 'Optional GPU',
           downloadBytes: cudaBytes,
           sizeLabel: cudaBytes ? fmt(cudaBytes) : 'GPU download',
-          detail: store
-            ? 'Model weights only · Uses your PC’s verified CUDA 13 Toolkit and cuDNN 9.'
-            : 'Faster GPU transcription · Larger download with isolated CUDA 13 support.',
+          detail: describeVariant('cuda'),
           selected: chosenCuda,
         },
       ]
@@ -891,16 +922,17 @@
 
     let gpuNote = '';
     const hasGpu = hasDetectedNvidiaGpu({ gpuInfo, systemCuda });
+    const cpuAvailability = hasInstall ? '' : ' CPU transcription is available after downloading the Parakeet model.';
     if (hasGpu && !cudaEligible) {
       if (store) {
-        gpuNote = 'Parakeet GPU weights become available after installing NVIDIA CUDA 13 Toolkit and cuDNN 9 on your PC. CPU (int8) weights work right away.';
+        gpuNote = `GPU transcription requires the CUDA 13 Toolkit and cuDNN 9 for CUDA 13 on this PC.${cpuAvailability}`;
       } else {
         const computeCap = resolveComputeCapability({ gpuInfo, systemCuda });
         if (computeCap !== null && computeCap < 7.5) {
-          gpuNote = 'Your NVIDIA GPU is older than Turing (CUDA 13 requires Turing or newer). Bundled CPU (int8) transcription works normally.';
+          gpuNote = `GPU transcription requires a Turing or newer NVIDIA GPU.${cpuAvailability}`;
         } else {
           const minDriver = normalizedPlatform === 'linux' ? LINUX_CUDA13_MIN_DRIVER : '580.00';
-          gpuNote = `NVIDIA GPU transcription requires driver ${minDriver} or newer for CUDA 13. Bundled CPU (int8) transcription works right away.`;
+          gpuNote = `GPU transcription requires NVIDIA driver ${minDriver} or newer for CUDA 13.${cpuAvailability}`;
         }
       }
     }
@@ -908,25 +940,17 @@
     const variantTitle = effectiveDevice === 'cuda'
       ? 'NVIDIA GPU (CUDA 13)'
       : 'CPU (int8)';
-    const variantDetail = store
-      ? (effectiveDevice === 'cuda'
-        ? 'Model weights only · Uses your PC’s verified CUDA 13 Toolkit and cuDNN 9.'
-        : 'Model weights only · CPU runtime included with app.')
-      : (effectiveDevice === 'cuda'
-        ? 'Downloads Parakeet v3 model weights and isolated CUDA 13 support.'
-        : 'Bundled CPU (int8) runtime included with app — downloads model weights only.');
+    const variantDetail = describeVariant(effectiveDevice);
 
     const sizeText = effectiveBytes ? fmt(effectiveBytes) : '';
     const downloadSummary = withFreeSpace(store
       ? (sizeText ? `Model weights only: ${sizeText}` : 'Model weights only')
-      : (effectiveDevice === 'cuda'
-        ? (sizeText ? `Download size: ${sizeText}` : 'Downloads model and CUDA 13 support')
-        : (sizeText ? `Model download: ${sizeText} (CPU runtime included with app)` : 'Model download (CPU runtime included with app)')),
+      : (sizeText ? `Download size: ${sizeText}` : (effectiveDevice === 'cuda' ? 'Model and CUDA 13 runtime' : 'Model download')),
     effectiveAdapter);
 
-    const consentNote = blockedNote || (store
-      ? 'Explicit download of Parakeet v3 model weights only. Transcription runs locally with no cloud upload.'
-      : 'Downloads only when you click Set up Parakeet. Transcription runs locally with no cloud upload.');
+    const consentNote = blockedNote || buildConsentNote(store
+      ? 'the model weights'
+      : (effectiveDevice === 'cuda' ? 'the model and CUDA 13 runtime' : 'the model'));
 
     return {
       state: isBusy ? (phase || 'downloading') : rawStatus,
@@ -946,7 +970,7 @@
       consentNote,
       gpuNote,
       unsupportedMessage: '',
-      statusTone: isReady ? 'ready' : (isBusy ? 'active' : 'muted'),
+      statusTone: isReady ? 'ready' : (isBusy ? 'active' : (isRepair ? 'warning' : 'muted')),
       setupButtonLabel: isRepair ? 'Repair Parakeet' : 'Set up Parakeet',
       setupOperation: isRepair ? 'repair' : 'install',
       cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
@@ -998,7 +1022,7 @@
       captureModes: CAPTURE_MODE_OPTIONS,
       defaultCaptureMode: normalizedMode,
       language: normalizedLanguage,
-      languageNote: 'Speech is detected automatically. This selection only labels new recordings.',
+      languageNote: 'Parakeet detects the language automatically. This setting only labels new recordings.',
       canTestMic: normalizedMode !== 'desktop-only' && Boolean(normalizedMicId),
     };
   }
@@ -1076,7 +1100,7 @@
         let disabledReason = '';
         if (disabled) {
           if (memoryBlocked) {
-            disabledReason = (fit && fit.reason) || 'Requires more GPU/unified memory than detected on this device.';
+            disabledReason = (fit && fit.reason) || 'This model needs more GPU or unified memory than this device has.';
           } else if (storageBlocked) {
             disabledReason = (model.storageFit && model.storageFit.reason) || 'Not enough free disk space for this model.';
           }
@@ -1161,11 +1185,11 @@
     let diarizationRequirement = '';
     if (!speakrsEligible) {
       if (cliMissing) {
-        diarizationRequirement = diarization.cliMissingMessage || diarization.error || 'Speaker ID components are missing. Reinstall AvaNevis to restore them.';
+        diarizationRequirement = diarization.cliMissingMessage || diarization.error || 'Speaker Identification components are missing. Reinstall AvaNevis to restore them.';
       } else if (diarization && diarization.availability && diarization.availability.supported === false && diarization.availability.reason) {
         diarizationRequirement = String(diarization.availability.reason).trim();
       } else if (normalizedPlatform === 'linux' && isLinuxDriverBelow(driverVersion, LINUX_SPEAKRS_MIN_DRIVER)) {
-        diarizationRequirement = `Speaker ID on Linux requires an NVIDIA GPU (Turing or newer) and driver ${LINUX_SPEAKRS_MIN_DRIVER} or newer. No CUDA Toolkit install is required.`;
+        diarizationRequirement = `Speaker Identification on Linux requires an NVIDIA GPU (Turing or newer) and driver ${LINUX_SPEAKRS_MIN_DRIVER} or newer. No CUDA Toolkit install is required.`;
       } else if (gpuStatusHelpers && typeof gpuStatusHelpers.buildBackendGpuGuidance === 'function') {
         const g = gpuStatusHelpers.buildBackendGpuGuidance({
           backend: 'speakrs',
@@ -1187,8 +1211,8 @@
       ? historyDetailHelpers.getDiarizationDownloadSizeLabel(diarization, { platform: normalizedPlatform })
       : '';
     const diarizationDownloadNote = store
-      ? (diarizationSizeLabel ? `Model weights download: ${diarizationSizeLabel} (bundled Speakrs CLI included with app).` : 'Model weights only (bundled Speakrs CLI included with app).')
-      : (diarizationSizeLabel ? `Download size: ${diarizationSizeLabel}. Runs locally with no account or token.` : 'Runs locally with no account or token.');
+      ? `Model weights only${diarizationSizeLabel ? `: ${diarizationSizeLabel}` : ''}. Runs on this device. No account or token is required.`
+      : `${diarizationSizeLabel ? `Download size: ${diarizationSizeLabel}. ` : ''}Runs on this device. No account or token is required.`;
 
     // ---- Summaries & Chat ----
     const summaryBusy = Boolean(
@@ -1293,13 +1317,7 @@
     const summaryFreeSpaceNote = selectedModel && selectedModel.requiredFreeBytes
       ? ` Requires about ${fmt(selectedModel.requiredFreeBytes)} free disk space.`
       : '';
-    const summaryDownloadNote = (store
-      ? (summarySizeLabel
-        ? `Model weights only (${summarySizeLabel}) · Runtime included with app.`
-        : 'Model weights only · Runtime included with app.')
-      : (summarySizeLabel
-        ? `Downloads ${summarySizeLabel} to this device. Runs locally on demand.`
-        : 'Downloads to this device and runs locally on demand.')) + summaryFreeSpaceNote;
+    const summaryDownloadNote = `${store ? 'Model weights only' : 'Download size'}${summarySizeLabel ? `: ${summarySizeLabel}` : (store ? '' : ' is not known yet')}.${summaryFreeSpaceNote} Runs on this device.`;
 
     const anyAddonBusy = diarizationBusy || summaryBusy;
 
@@ -1314,7 +1332,7 @@
         setupDisabled: Boolean(summaryBusy),
         showCancelButton: diarizationBusy,
         cancelDisabled: diarizationCancelling,
-        buttonLabel: 'Set up Speaker ID',
+        buttonLabel: 'Set up Speaker Identification',
         cancelButtonLabel: diarizationCancelling ? 'Cancelling…' : 'Cancel',
         statusBadge: diarizationReady ? 'Ready' : (diarizationBusy ? 'Setting up' : (speakrsEligible ? 'Optional' : 'Unavailable')),
         statusTone: diarizationReady ? 'ready' : (diarizationBusy ? 'active' : 'muted'),
@@ -1324,7 +1342,7 @@
         progress: {
           visible: diarizationBusy,
           percent: diarizationProgress && Number.isFinite(diarizationProgress.percent) ? Math.round(diarizationProgress.percent) : null,
-          text: (diarizationProgress && diarizationProgress.message) || 'Setting up Speaker ID…',
+          text: (diarizationProgress && diarizationProgress.message) || 'Setting up Speaker Identification…',
         },
         errorText: Boolean(diarizationProgress && diarizationProgress.error && diarizationProgress.message)
           ? String(diarizationProgress.message)
@@ -1341,7 +1359,10 @@
         showModelPicker,
         modelOptions,
         selectedModelId: selectedModel ? selectedModel.modelId : null,
-        selectedModelName: selectedModel ? selectedModel.modelName : '',
+        // A running download may be for another model, for example after the wizard was reopened.
+        selectedModelName: (summaryBusy
+          ? modelOptions.find((m) => m.modelId === String((summaryProgress && summaryProgress.modelId) || ''))
+          : selectedModel)?.modelName || '',
         selectedModelReady: selectedIsReady,
         showSetupButton: showSummarySetupButton,
         setupDisabled: Boolean(diarizationBusy),
@@ -1349,7 +1370,7 @@
         cancelDisabled: summaryCancelling,
         buttonLabel: selectedModel ? `Download ${selectedModel.modelName}` : 'Set up Summaries & Chat',
         cancelButtonLabel: summaryCancelling ? 'Cancelling…' : 'Cancel',
-        statusBadge: summaryReady ? 'Ready' : (summaryBusy ? 'Setting up' : (summaryEligible && !memoryInsufficient ? 'Optional' : 'Unavailable')),
+        statusBadge: summaryReady ? 'Ready' : (summaryBusy ? 'Setting up' : (summaryEligible && !memoryInsufficient && !storageInsufficient ? 'Optional' : 'Unavailable')),
         statusTone: summaryReady ? 'ready' : (summaryBusy ? 'active' : 'muted'),
         downloadSizeLabel: summarySizeLabel,
         downloadNote: summaryDownloadNote,
@@ -1370,49 +1391,73 @@
   // Step 5: Finish Summary View
   // ==========================================================================
 
+  const FINISH_ACTIVE_STATUS = Object.freeze({
+    status: 'Setting up',
+    detail: 'Available after setup finishes.',
+    tone: 'active',
+  });
+
+  function buildFinishTranscriptionStatus(view) {
+    if (view.isBusy) return FINISH_ACTIVE_STATUS;
+    if (view.isReady) {
+      return { status: view.statusBadge, detail: 'New recordings are transcribed on this device.', tone: 'ready' };
+    }
+    if (view.isUnsupported) {
+      return { status: view.statusBadge, detail: view.unsupportedMessage, tone: 'muted' };
+    }
+    if (view.setupOperation === 'repair') {
+      return {
+        status: view.statusBadge,
+        detail: view.state === 'device-unavailable'
+          ? 'Open Settings > Transcription to check the device or repair Parakeet. You can still record audio.'
+          : 'Repair Parakeet in Settings > Transcription. You can still record audio.',
+        tone: 'warning',
+      };
+    }
+    if (view.errorText) {
+      return { status: 'Setup failed', detail: 'Set up Parakeet again in Settings > Transcription. You can still record audio.', tone: 'warning' };
+    }
+    if (!view.canSetup) {
+      return { status: 'Not checked', detail: 'Check Parakeet in Settings > Transcription. You can still record audio.', tone: 'muted' };
+    }
+    return { status: view.statusBadge, detail: 'You can record now and set up Parakeet later in Settings > Transcription.', tone: 'muted' };
+  }
+
+  function buildFinishAddonStatus(view, readyDetail) {
+    if (view.isBusy) return FINISH_ACTIVE_STATUS;
+    if (view.isReady) return { status: view.statusBadge, detail: readyDetail, tone: 'ready' };
+    if (view.errorText) return { status: 'Setup failed', detail: 'Try again in Settings > AI Add-ons.', tone: 'warning' };
+    if (view.requirementText) return { status: view.statusBadge, detail: view.requirementText, tone: 'muted' };
+    return { status: view.statusBadge, detail: 'You can set this up later in Settings > AI Add-ons.', tone: 'muted' };
+  }
+
+  // Takes the views of the earlier steps, so a setup state cannot read differently here.
   function buildOnboardingFinishStepView({
-    parakeetStatus = null,
-    parakeetBusy = false,
-    aiStatus = null,
-    diarizationBusy = false,
-    summaryBusy = false,
+    transcriptionView = null,
+    addonsView = null,
     selectedMicName = '',
     defaultCaptureMode = 'mic-and-desktop',
     language = 'auto',
   } = {}) {
-    const pStatus = String((parakeetStatus && parakeetStatus.status) || '').trim().toLowerCase();
-    const diarization = aiStatus && aiStatus.features ? aiStatus.features.diarization : null;
-    const summary = aiStatus && aiStatus.features ? aiStatus.features.summary : null;
-    const readyLibraryModel = aiStatus && aiStatus.summaryLibrary && Array.isArray(aiStatus.summaryLibrary.models)
-      ? aiStatus.summaryLibrary.models.find((m) => m && m.installed && m.setupComplete && m.status === 'ready')
-      : null;
-
-    const transcriptionItem = parakeetBusy
-      ? { id: 'transcription', label: 'Transcription (Parakeet v3)', status: 'Downloading in background', detail: 'Progress stays visible in the top-bar Downloads indicator.', tone: 'active' }
-      : (pStatus === 'ready'
-        ? { id: 'transcription', label: 'Transcription (Parakeet v3)', status: 'Ready', detail: 'New recordings will transcribe automatically on this device.', tone: 'ready' }
-        : (pStatus === 'unsupported'
-          ? { id: 'transcription', label: 'Transcription (Parakeet v3)', status: 'Unavailable', detail: 'Audio recording works locally; transcription requires supported hardware.', tone: 'muted' }
-          : { id: 'transcription', label: 'Transcription (Parakeet v3)', status: 'Skipped', detail: 'You can still record audio now and set up Parakeet anytime in Settings.', tone: 'muted' }));
-
-    const diarizationReady = Boolean(diarization && (diarization.status === 'ready' || diarization.setupComplete));
-    const diarizationItem = diarizationBusy
-      ? { id: 'diarization', label: 'Speaker ID (Speakrs)', status: 'Downloading in background', detail: 'Progress stays visible in the top-bar Downloads indicator.', tone: 'active' }
-      : (diarizationReady
-        ? { id: 'diarization', label: 'Speaker ID (Speakrs)', status: 'Ready', detail: 'Speakers are labelled automatically in new transcripts.', tone: 'ready' }
-        : (diarization && diarization.availability && diarization.availability.supported === false)
-          ? { id: 'diarization', label: 'Speaker ID (Speakrs)', status: 'Unavailable', detail: 'Needs a supported GPU setup. See Settings > AI Add-ons for requirements.', tone: 'muted' }
-          : { id: 'diarization', label: 'Speaker ID (Speakrs)', status: 'Optional', detail: 'Set up anytime in Settings > AI Add-ons.', tone: 'muted' });
-
-    const summaryReady = Boolean(readyLibraryModel || (summary && summary.status === 'ready' && summary.setupComplete));
-    const summaryModelName = (readyLibraryModel && readyLibraryModel.modelName) || (summary && summary.modelName) || '';
-    const summaryItem = summaryBusy
-      ? { id: 'summary', label: 'Summaries & Chat', status: 'Downloading in background', detail: 'Progress stays visible in the top-bar Downloads indicator.', tone: 'active' }
-      : (summaryReady
-        ? { id: 'summary', label: 'Summaries & Chat', status: 'Ready', detail: summaryModelName ? `Using ${summaryModelName} locally on demand.` : 'Ready for summaries and Chat on demand.', tone: 'ready' }
-        : (summary && summary.availability && summary.availability.supported === false)
-          ? { id: 'summary', label: 'Summaries & Chat', status: 'Unavailable', detail: 'Needs a supported GPU setup. See Settings > AI Add-ons for requirements.', tone: 'muted' }
-          : { id: 'summary', label: 'Summaries & Chat', status: 'Optional', detail: 'Set up anytime in Settings > AI Add-ons.', tone: 'muted' });
+    const transcription = transcriptionView || buildOnboardingTranscriptionStepView();
+    const addons = addonsView || buildOnboardingAddonsStepView();
+    const transcriptionItem = {
+      id: 'transcription',
+      label: 'Transcription (Parakeet v3)',
+      ...buildFinishTranscriptionStatus(transcription),
+    };
+    const diarizationItem = {
+      id: 'diarization',
+      label: 'Speaker Identification',
+      ...buildFinishAddonStatus(addons.diarization, 'New transcripts include speaker labels.'),
+    };
+    const summaryItem = {
+      id: 'summary',
+      label: 'Summaries & Chat',
+      ...buildFinishAddonStatus(addons.summary, addons.summary.installedModelName
+        ? `Uses ${addons.summary.installedModelName} on this device.`
+        : 'Summaries and Chat run on this device.'),
+    };
 
     const modeOption = CAPTURE_MODE_OPTIONS.find((opt) => opt.value === defaultCaptureMode) || CAPTURE_MODE_OPTIONS[0];
     const langLabel = transcriptionEngineHelpers && typeof transcriptionEngineHelpers.getTranscriptionLanguageLabel === 'function'
@@ -1428,12 +1473,12 @@
       tone: 'ready',
     };
 
-    const hasBackgroundDownloads = Boolean(parakeetBusy || diarizationBusy || summaryBusy);
+    const hasBackgroundDownloads = Boolean(transcription.isBusy || addons.anyAddonBusy);
     return {
       items: [transcriptionItem, diarizationItem, summaryItem, audioItem],
       hasBackgroundDownloads,
       backgroundDownloadsNote: hasBackgroundDownloads
-        ? 'Your active downloads will continue running in the background and stay visible in the top-bar Downloads indicator.'
+        ? 'Downloads continue in the background. View progress in Downloads.'
         : '',
       finishButtonLabel: 'Start using AvaNevis',
     };
@@ -1476,6 +1521,8 @@
     shouldShowOnboardingCudaStep,
     computeOnboardingSteps,
     buildOnboardingStepAnnouncement,
+    buildOnboardingStepperView,
+    isOnboardingSetupPrimary,
     buildOnboardingCudaStepView,
     buildOnboardingTranscriptionStepView,
     buildOnboardingSettingsStepView,
