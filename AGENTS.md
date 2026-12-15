@@ -8,12 +8,12 @@ Use repo root, npm lockfile and Python 3.14 .venv.
 
 | Task | Command / expected signal |
 |---|---|
-| Node install | `npm ci` — installs locked dependencies |
-| Run / dev | `npm start` / `npm run dev` — opens Electron; audio needs a desktop session; then `npm run clean:windows-dev` |
-| JS syntax / regression | `npm run test:syntax` / `npm test` — exit 0 |
-| Python regression / syntax | `npm run test:python` / `npm run test:python-syntax` — exit 0 |
-| Full pre-PR gate | `npm run test:all` — exit 0; hardware acceptance remains manual |
-| Windows / macOS / Linux installers | `npm run build` / `npm run build:mac` / `npm run build:linux` on the matching host — artifacts in dist/ |
+| Node install | `npm ci` — locked deps |
+| Run / dev | `npm start` / `npm run dev` — Electron (needs desktop session); then `npm run clean:windows-dev` |
+| JS syntax / tests | `npm run test:syntax` / `npm test` — exit 0 |
+| Python tests / syntax | `npm run test:python` / `npm run test:python-syntax` — exit 0 |
+| Full pre-PR gate | `npm run test:all` — exit 0; hardware acceptance is manual |
+| Installers | `npm run build` / `npm run build:mac` / `npm run build:linux` on matching host — `dist/` |
 | Agent setup checks | `python3 scripts/agents/validate_setup.py` — exit 0 (Windows: `py -3.14`) |
 
 Native checks in docs/development/TESTING.md.
@@ -21,23 +21,23 @@ Native checks in docs/development/TESTING.md.
 ## Repo map
 
 - `src/main.js`: lifecycle, tray, quit drain, wiring; keep it a composition root.
-- Follow `src/renderer/app.js` → `window.electronAPI` in `src/preload.js` → `src/main/` service → `src/main/python-runtime.js` → Python. Read both sides for contract changes.
-- Capture, persist, search, updates (`src/main/`): `recorder-service.js` (`backend/audio/`), `audio-import-service.js`, `backend/meeting_manager.py` (`backend/meetings/`), `history-search-service.js` (`backend/search/`), `updater-service.js`.
-- Local AI (`src/main/` + `src/ai-addon/`): `transcription-service.js` (`backend/transcription/`), `backend/diarization/`, `summary-service.js` (`backend/summaries/`), `history-qa-service.js` (`backend/history_qa/`), `summary-process-slot.js`.
+- Follow `src/renderer/app.js` → `window.electronAPI` in `src/preload.js` → `src/main/` → `src/main/python-runtime.js` → Python. Read both sides for contract changes.
+- Capture/persist/search/updates (`src/main/`): `recorder-service.js` (`backend/audio/`), `audio-import-service.js`, `backend/meeting_manager.py` (`backend/meetings/`), `history-search-service.js` (`backend/search/`), `updater-service.js`.
+- Local AI (`src/main/`, `src/ai-addon/`): `transcription-service.js` (`backend/transcription/`), `backend/diarization/`, `summary-service.js` (`backend/summaries/`), `history-qa-service.js` (`backend/history_qa/`), `summary-process-slot.js`.
 - Packaging: `build/prepare-resources.js`, `build/download-manifest.js`, package.json, `.github/workflows/`. Native: `swift/AudioCaptureHelper/`, `native/speakrs-cli/`.
-- Pure renderer logic: `src/renderer/*-helpers.js` with `tests/js/*-helpers.test.js`. Keep plain JS and explicit platforms. Python spawns per call.
+- Pure renderer logic: `src/renderer/*-helpers.js` + `tests/js/*-helpers.test.js`. Plain JS, explicit platforms, Python spawns per call.
 
 ## Invariants / do-not
 
-- Never add cloud processing, telemetry, background uploads, embedded/proxied secrets or hidden downloads. Model/add-on setup is explicit; summaries are user-triggered. Keep tokens in safeStorage and validated stdin. Jail legacy cleanup.
-- Store recordings, metadata, FTS5 search, Chat threads and AI sidecars in Electron userData, never the repo. Preserve locks, atomic writes, recovery, non-destructive speaker names/tags and stop/discard distinctions.
-- One model process runs at a time, releasing before switching, setup tests or removal. Keep citations verified against retrieved transcripts.
-- Preserve Windows 10/11 x64, macOS arm64 and Linux x86_64 targets (packaging owns macOS minimum). New transcription is Parakeet v3 only: bundled CPU int8 on Windows/Linux, CUDA 13 after explicit setup (keep Windows DLL paths within MAX_PATH), MLX on Apple Silicon; no CPU fallback for GPU requests.
-- Linux device IDs are opaque strings; never parseInt them. Keep feature GPU gates and Repair, plus legacy Uninstall. Linux speaker ID is driver-only Speakrs; Summaries & Chat need their own CUDA gate. Never add CPU/cloud fallbacks for those add-ons.
-- Keep supported Omarchy/CachyOS Hyprland/Wayland/PipeWire distinct from experimental tiers. Use compatibility evidence for acceptance claims; never infer hardware success from CI.
-- Change IPC owner, preload, every renderer caller and characterization tests together. Keep facade export key sets and AI_ADDON_PROGRESS_CHANNEL / AI_ADDON_CANCEL_CODE values.
-- UI/docs use `recording`/`audio`/`Summaries & Chat` in plain copy; internal modules, IPC, DOM IDs and on-disk `meetings.json`/`meeting_*` names stay.
-- Never edit generated resources, dist, native targets, Swift .build, caches or local data. Update locks deliberately; never commit secrets or local settings. Follow `.agents/README.md` privacy checks before commits/publication.
+- No cloud processing, telemetry, background uploads, embedded/proxied secrets or hidden downloads. Model/add-on setup is explicit; summaries are user-triggered. Tokens stay in safeStorage and validated stdin; jail legacy cleanup.
+- Store recordings, metadata, FTS5 search, Chat threads and AI sidecars in Electron userData, never the repo. Preserve locks, atomic writes, recovery, non-destructive speaker names/tags and stop/discard semantics.
+- Run one model process at a time; release before switching, setup tests or removal. Keep citations verified against retrieved transcripts.
+- Preserve Windows 10/11 x64, macOS arm64 and Linux x86_64 (packaging owns macOS minimum). New transcription is Parakeet v3 only: bundled CPU int8 (Windows/Linux), CUDA 13 after explicit setup (Windows DLLs within MAX_PATH), MLX (Apple Silicon); no CPU fallback for GPU requests.
+- Linux device IDs are opaque strings; never parseInt. Keep feature GPU gates, Repair and legacy Uninstall. Linux speaker ID is driver-only Speakrs; Summaries & Chat need their own CUDA gate; never add CPU/cloud fallbacks.
+- Keep supported Omarchy/CachyOS Hyprland/Wayland/PipeWire distinct from experimental tiers. Base acceptance claims on compatibility evidence, never CI alone.
+- Update IPC owner, preload, all renderer callers and characterization tests together. Keep facade export keys and AI_ADDON_PROGRESS_CHANNEL / AI_ADDON_CANCEL_CODE values.
+- UI/docs use `recording`/`audio`/`Summaries & Chat`; internal modules, IPC, DOM IDs and `meetings.json`/`meeting_*` names stay.
+- Never edit generated resources, dist, native targets, Swift .build, caches or local data. Update locks deliberately; never commit secrets/local settings. Follow `.agents/README.md` privacy checks before commits/publication.
 - Read the applicable canonical contract before editing:
 
 | Surface | Read first |
@@ -51,44 +51,44 @@ Native checks in docs/development/TESTING.md.
 
 ## Working agreements
 
-- Default inline; delegate independent high-context work or when asked. Keep plans file-level; skip for trivial fixes. No forced chains.
-- Preserve behavior before simplifying; extract behind stable interfaces and explicit platforms.
+- Default inline; delegate independent high-context work or when asked. File-level plans only; skip for trivial fixes. No forced chains.
+- Code quality: map blast radius first (callers, tests, fixtures, config, exports, data-loss/security risks); for bug fixes, grep callers and fix root cause once. Smallest complete change: existing helper → stdlib/platform → installed dep → minimal code; delete before adding; no unrequested abstractions/wrappers/options. Never cut trust-boundary validation, data-loss handling, security, hardware calibration or requested scope.
+- Leave a focused test for new non-trivial logic (branches, loops, parsers, security, bug fixes); skip for trivial edits. Mark deliberate limits with `shortcut: <limit>, <when to upgrade>`. End replies with a brief skip/risk note when relevant.
 - Iterate with focused tests; run `npm run test:all` before PRs and cross-cutting, recorder, persistence, packaging or security changes. Docs/setup edits use their own checks. Use real types/bytes where fakes hide behavior.
-- Reuse passing evidence while code/deps/env are unchanged, including at commit/push. Inspect the final diff; repeat checks only for changed inputs or unresolved concerns. One lead owns full-suite/installer gates.
-- Search paths/symbols first; load contracts once. Read plans selectively; query lockfile keys instead of dumping files. Skip generated/ignored trees unless diagnosing.
-- Log verbose output to ignored files, keep exit code, read summaries/failures. Wait for completion; no short polls. Run one build per output tree unless inputs change; clear `ELECTRON_RUN_AS_NODE` before launching packaged Electron.
-- Stage/commit/push/publish only with user authorization; editing permission is not enough. Never credit an agent/AI tool in commits or PRs: no `Co-Authored-By` or "Generated with" lines.
-- Edit AGENTS.md, adapters or skill wiring only for explicit instruction/setup work. Keep runtime facts in contracts and status in todo.md.
-- Trust scripts/tests and compatibility evidence over stale prose; resolve conflicts at the canonical contract.
+- Reuse passing evidence while code/deps/env are unchanged (including commit/push); inspect final diff and rerun only for changed inputs or open risks. One lead owns full-suite/installer gates.
+- Search paths/symbols first; load contracts once; read plans/lockfiles selectively; skip generated/ignored trees.
+- Log verbose output to ignored files, keep exit code, read summaries/failures; wait for completion (no short polls). One build per output tree; clear `ELECTRON_RUN_AS_NODE` before launching packaged Electron.
+- Stage/commit/push/publish only with user authorization; never credit AI tools in commits/PRs (`Co-Authored-By` / "Generated with").
+- Edit AGENTS.md, adapters or skill wiring only for explicit instruction/setup work. Keep runtime facts in contracts and status in todo.md; trust scripts/tests/evidence over stale prose.
 
 ## Skills index
 
-Load `.agents/skills/<name>/SKILL.md` once per match. Prefer repo adaptations to global duplicates. Explicit-only skills must not auto-run. Discovery grants no publish/discard permission.
+Load `.agents/skills/<name>/SKILL.md` once per match; prefer repo adaptations. Explicit-only skills never auto-run; discovery grants no publish/discard permission.
 
 | Skill | Trigger |
 |---|---|
-| writing-plans | Requested plan or substantive multi-file design |
-| executing-plans | Implement a supplied/resumed written plan |
-| finishing-a-development-branch | Explicitly requested integration/cleanup decision |
-| verification-before-completion | Before claiming completion, a fix or passing checks |
-| systematic-debugging | Investigate a bug, failed test or unexpected behavior |
-| requesting-code-review | Targeted review would materially reduce risk |
-| gh-fix-ci | Diagnose failing GitHub Actions checks for a PR |
+| writing-plans | Requested plan or multi-file design |
+| executing-plans | Implement a supplied/resumed plan |
+| finishing-a-development-branch | Explicit integration/cleanup decision |
+| verification-before-completion | Before claiming completion or passing checks |
+| systematic-debugging | Investigate a bug, failed test or anomaly |
+| requesting-code-review | Requested review or high-risk change |
+| gh-fix-ci | Diagnose failing GitHub Actions PR checks |
 | gh-address-comments | Address GitHub PR review or issue comments |
-| security-best-practices | Explicitly requested security practices review |
-| security-threat-model | Explicitly requested repository threat model |
+| security-best-practices | Explicitly requested security review |
+| security-threat-model | Explicitly requested threat model |
 | grill-me | Explicitly requested design interview |
-| grill-with-docs | Explicitly requested design interview with ADR/glossary capture |
+| grill-with-docs | Explicit design interview + ADR/glossary |
 | handoff | Explicitly requested conversation handoff |
-| to-spec | Explicitly requested spec synthesis and issue publication |
+| to-spec | Explicit spec synthesis and issue creation |
 | skill-creator | Author or update a project skill |
-| release-runbook | Sequenced build/review prompts with model routing |
-| windows-sandbox | Clean Windows guest testing for Direct, Store or CPU benchmarks |
+| release-runbook | Sequenced build/review prompts with routing |
+| windows-sandbox | Clean Windows guest testing (Direct/Store/CPU) |
 | update-release-website | Preparing or publishing a public release |
-| frontend-design | Visual, layout, HTML or CSS work in src/renderer |
+| frontend-design | Visual/layout/HTML/CSS work in src/renderer |
+| ponytail-audit | Whole-repo bug, race and bloat audit |
+| ponytail-debt | List shortcut comments and missing triggers |
 
 ## Deeper docs
 
-Windows evidence: docs/development/V0_5_QUALIFICATION.md.
-
-Hardware acceptance: tests/manual/recording-smoke-checklist.md and tests/manual/local-ai-addons-checklist.md. Status: todo.md.
+Windows: docs/development/V0_5_QUALIFICATION.md. Hardware acceptance: tests/manual/recording-smoke-checklist.md, tests/manual/local-ai-addons-checklist.md. Status: todo.md.

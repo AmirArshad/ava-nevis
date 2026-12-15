@@ -58,6 +58,22 @@
       "computedHash": "3f7fad93a3841d5315de80405a18fac9d32ca0f2287c24c305353b0b8568b6c8",
       "localModified": true
     },
+    "ponytail-audit": {
+      "source": "DietrichGebert/ponytail",
+      "sourceType": "github",
+      "skillPath": "skills/ponytail-audit/SKILL.md",
+      "sourceRevision": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+      "upstreamFileSha256": "2b3223a02c386d1263e1b08343cb8eb3a53e444cdafb1d79e26c8ec2a8fcad28",
+      "localModified": true
+    },
+    "ponytail-debt": {
+      "source": "DietrichGebert/ponytail",
+      "sourceType": "github",
+      "skillPath": "skills/ponytail-debt/SKILL.md",
+      "sourceRevision": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+      "upstreamFileSha256": "b5ec2762f6ba8c4af9ea7173aa6c9f91b88655a25e43f9de0264f6ce8722b25f",
+      "localModified": true
+    },
     "requesting-code-review": {
       "source": "obra/superpowers",
       "sourceType": "github",
