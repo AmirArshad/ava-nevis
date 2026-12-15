@@ -2071,7 +2071,12 @@ test('L4: crashed borrowed server clears deferredUnloadReason and answer() bound
   };
 
   const { createSummaryProcessSlot, getSummarySlotCoordinator } = require('../../src/main/summary-process-slot');
-  const summarySlot = createSummaryProcessSlot();
+  // Pin the slot to the simulated platform (darwin) so release probing never
+  // depends on the host that runs the test.
+  const summarySlot = createSummaryProcessSlot({
+    platform: 'darwin',
+    kill: () => { const error = new Error('ESRCH'); error.code = 'ESRCH'; throw error; },
+  });
 
   const service = createHistoryQaService({
     app: { getPath: () => tmpDir },
@@ -2204,9 +2209,18 @@ test('L4: crashed borrowed server clears deferredUnloadReason and answer() bound
   assert.equal(service.getModelState().status, 'loaded', 'fresh server must not be unloaded by stale deferredUnloadReason');
 
   // 2. answer() bounds close wait when qa_runner hangs after emitting its final JSON line.
+  // A real hung child process keeps the event loop alive; this EventEmitter fake does
+  // not, and answer()'s close-grace timer is unref'd, so hold a handle while it waits.
+  const hungChildHandle = setInterval(() => {}, 10);
   const startedAt = Date.now();
-  const res = await service.askHistory({ question: 'Does hung close terminate promptly?' });
-  const elapsedMs = Date.now() - startedAt;
+  let res;
+  let elapsedMs;
+  try {
+    res = await service.askHistory({ question: 'Does hung close terminate promptly?' });
+    elapsedMs = Date.now() - startedAt;
+  } finally {
+    clearInterval(hungChildHandle);
+  }
   assert.equal(res.status, 'answered');
   assert.equal(res.assistantMessage.content, 'Completed promptly despite hung child.');
   assert.ok(elapsedMs < 2000, `expected bounded close, took ${elapsedMs}ms`);
