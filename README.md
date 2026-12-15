@@ -38,9 +38,9 @@ The installers bundle the required runtime. A system Python installation is not 
 
 ![AvaNevis recording screen](docs/assets/record-screen.png)
 
-1. Open AvaNevis and grant microphone or desktop-audio permissions when requested.
+1. Open AvaNevis and grant microphone or desktop-audio permissions when requested. First-launch setup can download Parakeet, check your microphone and add optional features. You can skip it and run it again from **Settings → About**.
 2. Choose the audio sources on the Record tab, start recording, and stop when finished. You can also choose **Import audio** from History or the navigation rail.
-3. Transcribe locally. In **Settings → Transcription**, choose **Download model** to set up Parakeet. Windows and Linux use the bundled CPU runtime by default, with optional NVIDIA GPU setup. Apple Silicon uses Metal. Search, review, and export the resulting transcript from History.
+3. Transcribe locally. If you skipped Parakeet setup, choose **Download model** in **Settings → Transcription**. You can also record audio only and transcribe it later. Windows and Linux use the bundled CPU runtime by default, with optional NVIDIA GPU setup. Apple Silicon uses Metal. Search, review, and export the resulting transcript from History.
 
 Optional speaker identification (Speakrs) and **Summaries & Chat** are installed explicitly in Settings. They require compatible hardware and additional model downloads. Speakrs runs locally without a token on Windows (CUDA), macOS (Apple Silicon CoreML), and Linux (CUDA on the NVIDIA driver; no CUDA runtime install). On Linux, Speakrs and Summaries & Chat each check for a compatible NVIDIA GPU and driver. See the [GPU setup guide](docs/guides/SETUP_GPU.md) for the feature requirements.
 

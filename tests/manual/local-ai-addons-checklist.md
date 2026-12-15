@@ -56,11 +56,11 @@ Use this checklist when validating speaker identification or local summaries on 
 ## Speakrs Speaker Identification UI & Legacy Cleanup
 
 - [ ] Settings shows Speakrs as the sole speaker-identification option (no engine selector or Hugging Face token field).
-- [ ] New-user Home speaker prompt shows Speakrs setup (no token field).
+- [ ] New-user Record-tab banner **Label speakers automatically** opens Speaker Identification setup (no token field). It appears only once Parakeet is ready and can be dismissed.
 - [ ] Legacy Pyannote installations (`manifest.diarization.engine === 'pyannote'`) normalize cleanly on load to Speakrs (`notConfigured`) without throwing, and obsolete `dependencies/diarization/` and `tokens/diarization-huggingface-token.bin` are cleaned up without touching recordings, transcripts, or historical `ai.diarization` metadata.
 - [ ] Remove deletes Speakrs models and any legacy private ORT tree while preserving Parakeet and Summaries & Chat installations.
 - [ ] Setup/Remove is rejected while setup is running or compute/preload/GPU-runtime work is pending. A job that starts after setup is queued must not begin exclusive deletion.
-- [ ] Packaged missing bundled `speakrs-cli`: Home and Settings show the incomplete-install / Reinstall AvaNevis copy. Set Up is disabled for Speakrs (it cannot restore the bundled binary). Do not tell the user to re-run speaker setup. No Python `FileNotFoundError` or traceback. Dev-mode missing CLI keeps the dev copy and does not show Reinstall AvaNevis.
+- [ ] Packaged missing bundled `speakrs-cli`: the Record banner and Settings show “Speaker Identification components are missing. Reinstall AvaNevis to restore them.” Set Up is disabled for Speakrs (it cannot restore the bundled binary). Do not tell the user to re-run speaker setup. No Python `FileNotFoundError` or traceback. Dev-mode missing CLI keeps the dev copy and does not show Reinstall AvaNevis.
 - [ ] Windows Speakrs setup: no token field; downloads the pinned native Speakrs 0.8 model files; Ready; a new recording uses native CUDA guided transcription and writes `*.speakers.json` without token values.
 - [ ] macOS Speakrs setup: Apple Silicon CoreML-only (no CPU fallback); no token field; Ready; a new recording uses `coreml` guided transcription and writes `*.speakers.json`.
 - [ ] Settings > About credits Speakrs (Apache-2.0). Open third-party notices includes the Speakrs pack table and bundled `speakrs-cli`.
@@ -79,7 +79,7 @@ deferral.
 - [x] **Phase 4:** Settings cards are visually greyed; Set Up / Install Model / Validate / Remove / Switch / token fields disabled from initial HTML and guarded again after status; Home AI add-on CTA starts disabled and does not offer setup; History Generate Summary stays disabled after startup status refresh; unsupported footprints show `Runtime: disabled`; Linux-specific future-version copy is shown. Evidence 2026-08-27: exact copy pinned in `linux-platform-selection.test.js`; `.ai-addon-card.is-unsupported` in `styles.css`; token/speaker-count hidden (`shouldOfferDiarizationSetupFields`); initial and status-driven gates covered in `ai-addon-ui-helpers.test.js` / `history-detail-helpers.test.js`; `generate-summary` rejects unsupported before spawning meeting-manager preflight. Live Settings chrome was not screenshot this session.
 - [x] **Phase 5 packaged fail-closed (2026-08-28):** AppImage and pacman `AVANEVIS_SAFESTORAGE_SMOKE=1` payloads report `diarization.supported: false` and `summary.supported: false` with the Linux future-version reason strings. Setup/generate cannot start from those main-process gates. **Note (pre-merge review 2026-08-28):** the smoke hook now needs `AVANEVIS_ALLOW_SMOKE_HOOKS=1` as well in a packaged build, so re-runs use `AVANEVIS_ALLOW_SMOKE_HOOKS=1 AVANEVIS_SAFESTORAGE_SMOKE=1 <artifact>`.
 - [x] **Phase 5 packaged Settings UI (Omarchy AppImage, 2026-08-28):** Speaker Identification and Meeting Summaries cards are `.is-unsupported` with **Unsupported** badges and the decision-12 status strings. Set Up / Install Model / Validate / Remove / engine radios / Home Set Up / History Generate Summary are `disabled`. Force-clicking Setup does not start a download. `generate-summary` IPC rejects with `Local summaries are not available on Linux in this version. They will return in a future Linux update.` Home add-on CTA stays `display: none`.
-- [ ] **Windows/macOS regression row (pre-merge review 2026-08-28):** Generate Summary in History and Home starts `disabled` in the HTML and is enabled from add-on status. Confirm on Windows and macOS that it becomes clickable on a normal launch, **and** that it is still clickable when the status probe fails (temporarily break `getAiAddonStatus`, e.g. by pointing the add-on root at an unreadable path): clicking must surface the setup message and open Settings rather than doing nothing. An authoritative `unsupported` status must still leave it disabled with the platform copy.
+- [ ] **Windows/macOS regression row (pre-merge review 2026-08-28):** Generate Summary in History and Home starts `disabled` in the HTML and is enabled from add-on status. Confirm on Windows and macOS that it becomes clickable on a normal launch, **and** that it is still clickable when the status probe fails (temporarily break `getAiAddonStatus`, e.g. by pointing the add-on root at an unreadable path): clicking must show the setup message with an **Open AI Add-ons in Settings** button rather than doing nothing, and must not open Settings by itself. An authoritative `unsupported` status must still leave it disabled with the platform copy.
 - [ ] **Historical v2.9 scope:** Linux summaries were initially deferred and later qualified separately under Task 6. Use the current H-9 rows above for v0.5.0.
 
 ## Linux v2.9 Speakrs (CachyOS x86_64 + RTX 4070 — Task 5)
@@ -126,7 +126,7 @@ ambient `LD_LIBRARY_PATH` behavior.
 
 ## Failure Modes
 
-- [ ] Missing summary model routes the user to Settings and does not start generation.
+- [ ] With no summary model, **Generate summary** shows a setup message with an **Open AI Add-ons in Settings** button, stays on the recording and does not start generation.
 - [ ] Runtime missing `llama-cli` keeps summary setup out of Ready.
 - [ ] Checksum mismatch keeps summary setup out of Ready and explains the mismatch.
 - [ ] Untrusted summary/runtime download host keeps setup out of Ready.
@@ -149,3 +149,48 @@ ambient `LD_LIBRARY_PATH` behavior.
 - [ ] **3-tier Chat router, `Title · Summary` citations & General chat:** Verify full-transcript fit on a 1–3 recording scope, conversational follow-up resolution (`"Go deeper..."`), `Title · Summary` citation pills opening the History Summary tab, and **No recordings (General chat)** / **Clear recording context** / **Ask without recordings** answering locally with zero citations and mode-switch history isolation.
 - [ ] **Compact adaptive Speakers drawer (≥5 s voice samples) & Summary format picker:** Verify History **Speakers** renders compact single-line rows (timestamp preview button without a stacked `Sample` sub-label, using a ≥5 s speech segment when available), opens by default only for 1–2 speakers when at least one is unnamed, auto-collapses for 3+ speakers with named chips + `+N` overflow + `N unnamed`, preserves manual expand/collapse per recording attempt (resetting on re-transcription), and confirm **Prepare summary** always shows **Summary format** for both tagged and untagged recordings without modifying the recording's saved tag.
 - [ ] **Structured JSON (`.json`) export:** Export a recording via **Save transcript as → Structured JSON (`.json`)** with **Include speaker labels** both checked and unchecked; confirm `schemaVersion: 1` (`avanevis-transcript`), valid caption cues (or graceful `missing`/`stale` degradation), completed summary data, speaker-hash omission when speakers are excluded, and zero host filesystem paths.
+
+## v0.5.1 Onboarding, Downloads, Chat And CUDA 13 Upgrade
+
+Use a disposable profile for each first-launch row. Run the shared rows on packaged Windows Direct, macOS and Linux builds. Rows that need a Store MSIX, macOS or a real CUDA 12 install say so.
+
+### First-launch setup
+
+- [ ] **Fresh profile:** First launch opens setup. Steps are **Set up local transcription**, **Audio & capture defaults**, **Optional local AI add-ons** and **You're ready to record**, with a matching “Step N of M”. No download starts before a setup button is pressed.
+- [ ] **Skip:** On separate fresh profiles, leave setup from each step with **Skip setup**, the close button and Esc. The app is usable at once, nothing downloads, and setup does not return at the next launch.
+- [ ] **Existing users:** With Parakeet installed, a saved recording, Speaker Identification ready or a summary model installed, setup does not open after the update.
+- [ ] **Run again:** **Settings → About → Run setup again** opens setup, including the transcription step when Parakeet is ready. Closing it returns focus to the button.
+- [ ] **Sizes and adapters:** The transcription step shows the download size and free disk space needed for the selected adapter. A new install defaults to CPU on Windows and Linux, and offers NVIDIA GPU only when the GPU and driver qualify. An existing install that needs repair keeps its own adapter.
+- [ ] **Microphone test:** **Test mic** shows a live level. It stops when you change step or close setup. On macOS, also check the microphone permission prompt.
+- [ ] **Add-ons:** Speaker Identification and Summaries & Chat start only from their own buttons and show their size first. Unsupported hardware shows the requirement and no setup button.
+- [ ] **Close during a download:** Close setup while Parakeet downloads. The download continues in the Downloads indicator and finishes as Ready.
+- [ ] **NVIDIA & CUDA step (Windows/Linux):** It appears for a pre-Turing GPU, a driver too old for CUDA 13 or a leftover CUDA 12 install. It does not appear with no NVIDIA GPU or with a GPU that is ready.
+- [ ] **Windows Store MSIX:** With a compatible GPU but no CUDA 13 Toolkit or cuDNN 9, the CUDA step explains what to install and **Re-check system CUDA** updates it. Setup downloads model weights only.
+- [ ] **macOS:** No CUDA step, adapter choice or CUDA wording appears.
+- [ ] **Keyboard and screen reader:** Focus stays inside setup and moves to each step title, and the step change is announced.
+
+### Downloads indicator
+
+- [ ] **Every tab:** Start a Parakeet and a Speaker Identification setup. The top bar shows the count and progress on every tab. The popover shows size, speed and time left for each, and **View in Settings** opens the matching section.
+- [ ] **Cancel:** Cancel from the popover. The row shows “Cancelling…” and then clears, partial files are removed and an earlier Ready install still works.
+- [ ] **Failure:** Disconnect the network during a download. The failure stays visible with a plain message until you select **Dismiss** or a retry from Settings or setup starts.
+- [ ] **Reload:** Reload the window during a download. The row returns with working progress and **Cancel**.
+- [ ] **Check setup:** Running **Check setup** does not add a row.
+
+### Chat and summaries without a model
+
+- [ ] **Compatible hardware:** Chat shows a **Set up Summaries & Chat** card, and the composer and starter prompts are disabled. Settings opens only when you select the button. While the model downloads, the button reads **View progress**.
+- [ ] **Unsupported hardware:** Chat states the requirement and offers **Search History**. There is no setup button and **New chat** is disabled.
+- [ ] **After setup:** Chat becomes usable without a restart.
+
+### CUDA 12 to CUDA 13 upgrade
+
+Automated tests cover the plan and its order. These rows need a real install made by a release that used CUDA 12. Back up the profile first.
+
+- [ ] **Windows Direct (real CUDA 12 install):** The card is at the top of **Settings → AI Add-ons** and lists what will be removed, what will be downloaded and the free space needed. **Upgrade to CUDA 13** repairs Parakeet and then each listed Summaries & Chat model. Each works on CUDA 13 afterwards, and the card reports completion and can be dismissed.
+- [ ] **Linux (real CUDA 12 install):** Same as Windows. The shared `ai-addons/cuda` tree is removed last, after every model is repaired.
+- [ ] **Cancel and retry (real CUDA 12 install):** Select **Cancel after current step**. Models not upgraded yet still run on CUDA 12. **Retry upgrade to CUDA 13** runs only the remaining steps.
+- [ ] **Failure (real CUDA 12 install):** Disconnect the network during a step. The upgrade stops there, later steps do not run and the shared Linux runtime stays.
+- [ ] **Busy app (real CUDA 12 install):** The upgrade does not start while a recording, transcription, summary, Chat answer or another setup is running.
+- [ ] **Windows Store MSIX (leftover CUDA 12 install):** The card gives guidance and **Open GPU Acceleration** only. It has no upgrade button and downloads nothing.
+- [ ] **No card:** macOS and profiles without a CUDA 12 install never show it.

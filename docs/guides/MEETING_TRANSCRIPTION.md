@@ -10,6 +10,8 @@ After a successful recording or audio import flow, the app stores:
 - a markdown transcript (`.md`)
 - metadata in `meetings.json`
 
+A recording made with **Record audio only** has no transcript until you select **Transcribe** in History.
+
 Recording data lives in Electron's `userData` recordings directory, not in the repository.
 
 ## History View Behavior

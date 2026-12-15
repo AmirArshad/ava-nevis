@@ -86,14 +86,14 @@ Ship static `build/iconRecording.png` (18×18) and `build/iconRecording@2x.png` 
 - [ ] Mid-recording output-device switch (e.g. AirPods at 44.1 kHz) on the tap path — note pitch shift/desync if any.
 - [ ] Quit during an active recording and verify the app does not silently lose data.
 - [ ] Stop a long recording and verify post-processing completes without clipping the tail.
-- [ ] **Stop stages (Release 2 Task 6):** while stopping, confirm UI progress advances through visible stages (Finishing / Normalizing / Mixing / Encoding) via `recording-progress`, and that live capture (`REC` pill / menu-bar) is distinguishable from finalization (`Finishing recording...` tray/pill stopping state). Stages must come from stdout JSON events, not stderr alone.
+- [ ] **Stop stages (Release 2 Task 6):** while stopping, confirm UI progress advances through visible stages (Finishing / Normalizing / Mixing / Encoding) via `recording-progress`, and that live capture (`REC` pill / menu-bar) is distinguishable from finalization (`Finishing recording…` tray/pill stopping state). Stages must come from stdout JSON events, not stderr alone.
 
 ## Windows
 
 - [ ] Record microphone + WASAPI loopback audio together.
 - [ ] Verify mixed output still sounds balanced and stereo channels are intact.
 - [ ] Verify stopping a long recording completes without timeout or truncated output.
-- [ ] **Stop stages (Release 2 Task 6):** same as macOS — visible stage changes during stop; capture (`REC`) vs finalization (`Finishing recording...`) distinguishable.
+- [ ] **Stop stages (Release 2 Task 6):** same as macOS — visible stage changes during stop; capture (`REC`) vs finalization (`Finishing recording…`) distinguishable.
 - [ ] **Disk reserve (Release 2 Task 6):** with free space below 10 GB (or a test double), confirm a single `recording-warning` / native safety toast when crossing warning, and escalation to critical below 2 GB; recording must **not** auto-stop.
 
 ## Historical Linux (Phases 3–4 closed — 60-minute soak cancelled; Phase 5 Core Beta packaging closed 2026-08-28)
@@ -124,7 +124,7 @@ Evidence 2026-08-27 on `test host` (Omarchy 4.0.1) used the product recorder CLI
 - [ ] Prompt copy shows candidate count + approximate disk usage; singular/plural matches count; no filesystem paths in UI.
 - [ ] `Later` → status stays `available`, prompt does not reappear this launch, banner remains on every tab with count/size; new recording still starts.
 - [ ] Reload renderer during `available` or `recovering`: banner restores; prompt does **not** show a second time (`promptEligible` already claimed).
-- [ ] Accepted recovery: banner shows `Recovering interrupted recording… (n of m)` (distinct from stopping pill `Finishing recording...`); app does not look frozen.
+- [ ] Accepted recovery: banner shows `Recovering interrupted recording… (n of m)` (distinct from stopping pill `Finishing recording…`); app does not look frozen.
 - [ ] Forced failure (corrupt fixture): error banner with `Retry`; all capture files kept; next launch re-prompts.
 - [ ] Partial failure: copy distinguishes finished vs remaining; `Retry` excludes already-successful candidates; `Dismiss` returns to `available` with unresolved set still banner-visible.
 - [ ] Quit during active recovery: unfinished candidates recoverable next launch; no quit-triggered capture deletion.
@@ -133,10 +133,10 @@ Evidence 2026-08-27 on `test host` (Omarchy 4.0.1) used the product recorder CLI
 
 ## Cross-platform
 
-- [ ] On an isolated profile, confirm startup does not begin a transcription model download. After explicit setup, run a short English and a supported non-English fixture. Verify the language picker labels saved requests and Parakeet detects the actual spoken language. Check transcript and subtitle export. Record results against [H-9](../../docs/development/V0_5_QUALIFICATION.md).
+- [ ] On an isolated profile, confirm first launch opens setup and no transcription model download begins until you start one. After explicit setup, run a short English and a supported non-English fixture. Verify the language picker labels saved requests and Parakeet detects the actual spoken language. Check transcript and subtitle export. Record results against [H-9](../../docs/development/V0_5_QUALIFICATION.md).
 
-- [ ] **Mandatory CPU-only release gate (Windows 11 x64 / Linux x86_64, no GPU):** On a clean CPU-only machine or VM with zero settings changes: clean install & first launch → open **Settings → Transcription → Download model** and confirm consent → record or import audio → confirm Parakeet v3 CPU `int8` transcription completes with calm CPU pacing UX (no alarming GPU warnings; elapsed/remaining guidance shown in Activity while continuing to use the app or starting another recording remains available) → open completed transcript in History and export.
-- [ ] Verify explicit Parakeet model download progress and readiness in Settings.
+- [ ] **Mandatory CPU-only release gate (Windows 11 x64 / Linux x86_64, no GPU):** On a clean CPU-only machine or VM with zero settings changes: clean install & first launch → select **Set up Parakeet** in first-launch setup (repeat on another clean profile with **Skip setup**, then **Settings → Transcription → Download model** and confirm) → record or import audio → confirm Parakeet v3 CPU `int8` transcription completes with calm CPU pacing UX (no alarming GPU warnings; elapsed/remaining guidance shown in Activity while continuing to use the app or starting another recording remains available) → open completed transcript in History and export.
+- [ ] Verify explicit Parakeet model download progress and readiness in Settings and the Downloads indicator.
 - [x] Verify meeting history save/delete/scan still behaves correctly.
 - [x] Verify the app can be launched, record, stop, transcribe, and save a meeting end to end.
 - [x] **Background transcription queue (PR2):** Stop Meeting 1 → Start unlocks as soon as the file is saved (status pill `Ready · 1 transcribing`); start Meeting 2 while Meeting 1 is still transcribing. Activity shows Meeting 1 Transcribing / Meeting 2 Queued with correct titles. Include a **CPU transcription** run (no CUDA / force CPU) and confirm Meeting 2 capture is not obviously glitched.
@@ -220,6 +220,21 @@ the same document (2026-09-04); Linux renderer smoke was recorded 2026-09-05
 - [ ] Quit mid-recording and accept the drain: the meeting is persisted once and transcription enqueues.
 - [x] Cancel during startup (before `recording_started`): no meeting, no orphan capture directory.
 - [x] Fixture transcription of each mode's output produces a sensible transcript.
+
+## v0.5.1 Audio-only Recordings And Record Banner
+
+Start each row without Parakeet installed unless it says otherwise. Run on packaged Windows, macOS and Linux builds. First-launch setup and the Downloads indicator are in the [add-ons checklist](local-ai-addons-checklist.md#v051-onboarding-downloads-chat-and-cuda-13-upgrade).
+
+- [ ] **Start without Parakeet:** Every start shows “Parakeet v3 isn’t set up” with **Cancel**, **Record audio only** and **Set up Parakeet**. Cancel starts nothing. Setup opens Parakeet setup and does not record.
+- [ ] **Record audio only:** Record and stop. The recording is saved and plays, Activity shows **Audio only**, and nothing is queued. Repeat for mic-only and desktop-only capture.
+- [ ] **Transcribe later:** In History, the recording offers **Set up transcription**, then **View progress** during setup, then **Transcribe** when Parakeet is ready. The transcript is correct, and Copy, Export and Summary become available.
+- [ ] **No automatic queueing:** Finish Parakeet setup and relaunch. Audio-only recordings stay untranscribed until you select **Transcribe**, and they are not counted in the resume banner.
+- [ ] **Start during setup:** While Parakeet downloads, Start says it is still being set up and offers **View progress** and **Record audio only**. The download continues while you record.
+- [ ] **Damaged Parakeet:** With model files missing, the prompt and banner offer **Repair Parakeet**.
+- [ ] **Quit and crash:** Quit during an audio-only recording. On a second run, force-kill the app and recover at the next launch. Both recordings are saved as **Audio only** with no transcription queued.
+- [ ] **Discard:** Discard an audio-only recording. Nothing appears in History.
+- [ ] **Banner order:** The Record tab shows one banner at a time: Parakeet (no dismiss button), then **Label speakers automatically** once Parakeet is ready, then **Set up Summaries & Chat**. Dismissed banners stay dismissed after a relaunch. Add-ons the hardware cannot run are skipped.
+- [ ] **Parakeet ready:** Start records at once with no prompt, and the recording is transcribed as usual.
 
 ## Related guardrails
 

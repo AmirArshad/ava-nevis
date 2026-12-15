@@ -1,5 +1,7 @@
 # Feature: Audio Setup Wizard
 
+> **Partly superseded in `v0.5.1`.** The first-launch setup that shipped covers Parakeet, microphone selection with a live test, capture defaults and optional add-ons. Desktop-audio auto-detection, quality scores and test playback below remain proposals. See [todo.md](../../todo.md) for status.
+
 ## Overview
 
 An interactive setup wizard that helps users configure their audio sources for optimal recording and transcription quality.

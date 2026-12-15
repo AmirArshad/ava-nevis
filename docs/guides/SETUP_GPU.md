@@ -1,6 +1,6 @@
 # GPU setup
 
-Parakeet v3 uses CPU `int8` by default on Windows x64 and Linux x86_64, and MLX/Metal on supported Apple Silicon Macs. Download the model in **Settings → Transcription** before using transcription. Speaker identification and Summaries & Chat each have their own hardware check and setup under **Settings → AI Add-ons**.
+Parakeet v3 uses CPU `int8` by default on Windows x64 and Linux x86_64, and MLX/Metal on supported Apple Silicon Macs. Download the model in first-launch setup or **Settings → Transcription** before using transcription. Speaker identification and Summaries & Chat each have their own hardware check and setup under **Settings → AI Add-ons**.
 
 ## Windows and Linux NVIDIA requirements
 
@@ -13,6 +13,10 @@ Parakeet v3 uses CPU `int8` by default on Windows x64 and Linux x86_64, and MLX/
 On Linux, Speakrs requires Turing or newer and driver **525.60.13** or newer. The Linux CUDA 13 gate checks for Turing or newer and driver **580.65.06** or newer. Windows checks driver **580.00** or newer for CUDA 13 and **527.41** or newer for Speakrs. Use the per-feature status in **Settings → GPU Acceleration** to see what your system currently supports.
 
 For Windows Store builds, install missing components from the NVIDIA links in Settings and select **Re-check system CUDA**. Core recording and Parakeet CPU transcription remain available on a CPU-only host. See the [store parity matrix](../store/DISTRIBUTION_PARITY_MATRIX.md) for the remaining Store qualification checks.
+
+## Upgrade from CUDA 12
+
+If an older install still uses CUDA 12, **Settings → AI Add-ons** shows **Upgrade from CUDA 12 to CUDA 13** on Windows and Linux. It lists what will be removed and downloaded before you start. Models that are not upgraded yet keep working if you cancel or a step fails. Microsoft Store builds show guidance only, because CUDA is installed separately.
 
 ## Repair or switch adapters
 

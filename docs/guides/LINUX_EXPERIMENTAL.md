@@ -2,11 +2,11 @@
 
 Omarchy 4 and CachyOS x86_64 on Hyprland/Wayland (PipeWire with `pipewire-pulse`) are **Supported**. Everything else in this guide is an **experimental beta**: the same Core Beta payload may run, but we have not proven it on that hardware.
 
-Linux Core Beta uses the bundled Parakeet v3 CPU `int8` runtime by default. Download model weights in **Settings → Transcription**. Optional Parakeet GPU setup downloads the pinned CUDA 13 runtime for that adapter.
+Linux Core Beta uses the bundled Parakeet v3 CPU `int8` runtime by default. Download model weights in first-launch setup or **Settings → Transcription**. Optional Parakeet GPU setup downloads the pinned CUDA 13 runtime for that adapter.
 
 Speakrs speaker identification uses the NVIDIA driver directly on Turing or newer with driver 525.60.13 or newer. Summaries & Chat uses its own pinned CUDA 13.5 runtime and requires Turing or newer with driver 580.65.06 or newer. Both add-ons require explicit setup. See [GPU setup](SETUP_GPU.md) for the separate feature requirements and [H-9 qualification](../development/V0_5_QUALIFICATION.md) for evidence and pending checks.
 
-Legacy managed CUDA 12 trees may be retained for existing older Summaries & Chat installs. Repairing those installs moves them to the current runtime. Settings retains Uninstall for leftover trees.
+Legacy managed CUDA 12 trees may be retained for existing older Summaries & Chat installs. The **Upgrade from CUDA 12 to CUDA 13** card in **Settings → AI Add-ons**, or Repair on each install, moves them to the current runtime. Settings retains Uninstall for leftover trees.
 
 Friend hardware evidence uses [tests/manual/linux-experimental-beta-checklist.md](../../tests/manual/linux-experimental-beta-checklist.md). Automated packaging tests do not count as distro validation.
 
