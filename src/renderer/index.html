@@ -34,6 +34,7 @@
     <script src="mic-preflight-helpers.js" defer></script>
     <script src="settings-preferences-helpers.js" defer></script>
     <script src="sponsors-link-helpers.js" defer></script>
+    <script src="downloads-indicator-helpers.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
@@ -398,6 +399,63 @@
             <span class="subtitle">Audio Recorder &amp; Transcriber</span>
           </div>
           <div class="top-bar-spacer"></div>
+          <div id="downloads-indicator" class="downloads-indicator" hidden>
+            <button
+              type="button"
+              id="downloads-indicator-trigger"
+              class="top-bar-status downloads-indicator-trigger"
+              aria-expanded="false"
+              aria-controls="downloads-indicator-popover"
+              aria-haspopup="dialog"
+            >
+              <svg class="downloads-indicator-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12" />
+                <path d="M7 10l5 5 5-5" />
+                <path d="M5 20h14" />
+              </svg>
+              <span id="downloads-indicator-label" class="downloads-indicator-label" aria-live="polite"></span>
+              <span id="downloads-indicator-bar" class="downloads-indicator-bar" aria-hidden="true">
+                <span id="downloads-indicator-bar-fill" class="downloads-indicator-bar-fill"></span>
+              </span>
+              <span id="downloads-indicator-count" class="downloads-indicator-count"></span>
+            </button>
+            <div
+              id="downloads-indicator-popover"
+              class="downloads-indicator-popover"
+              role="dialog"
+              aria-label="Active downloads"
+              hidden
+            >
+              <div class="downloads-popover-header">
+                <div class="downloads-popover-heading">
+                  <span class="downloads-popover-title">Downloads</span>
+                  <span id="downloads-popover-summary" class="downloads-popover-summary" aria-live="polite"></span>
+                </div>
+                <button
+                  type="button"
+                  id="downloads-popover-close"
+                  class="btn-icon-only downloads-popover-close"
+                  aria-label="Close downloads"
+                  title="Close"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                </button>
+              </div>
+              <div id="downloads-popover-list" class="downloads-popover-list"></div>
+              <div class="downloads-popover-footer">
+                <button
+                  type="button"
+                  id="downloads-popover-settings-btn"
+                  class="btn btn-secondary btn-small downloads-popover-settings-btn"
+                >
+                  View in Settings
+                </button>
+              </div>
+            </div>
+          </div>
           <div id="recording-presence" class="top-bar-status recording-presence" hidden>
             <span class="recording-presence-dot" aria-hidden="true"></span>
             <span id="recording-presence-label" aria-live="polite">Recording</span>

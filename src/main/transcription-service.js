@@ -548,9 +548,19 @@ function createTranscriptionService(deps) {
     }
   }
 
-  // Service-scoped so the storage busy gate (hasActiveDownloadsOrSetup) sees
-  // in-flight Parakeet setups started through registerIpc.
+  // Service-scoped so the storage busy gate (hasActiveDownloadsOrSetup) and
+  // global download snapshot see in-flight Parakeet setups started through registerIpc.
   const parakeetSetupControllers = new Map();
+  const parakeetSetupSnapshots = new Map();
+
+  function getActiveDownloadsSnapshot() {
+    const items = [];
+    for (const [operationId, snapshot] of parakeetSetupSnapshots.entries()) {
+      if (!parakeetSetupControllers.has(operationId)) continue;
+      items.push({ ...snapshot });
+    }
+    return items;
+  }
 
   // Process-local cache of verified Parakeet device probes. Invalidated on
   // setup/repair/validation/removal, path or Store CUDA dir changes, runtime
@@ -2731,13 +2741,43 @@ function createTranscriptionService(deps) {
       }
     }
 
-    function sendParakeetProgress(operationId, phase) {
-      sendToRenderer('transcription-engine-setup-progress', {
+    function sendParakeetProgress(operationId, phase, extra = {}) {
+      const existing = parakeetSetupSnapshots.get(operationId);
+      const isTerminal = phase === 'completed' || phase === 'cancelled' || phase === 'error';
+      const payload = {
         operationId,
+        ...(existing?.operation ? { operation: existing.operation } : {}),
         phase,
-        downloadedBytes: 0,
-        totalBytes: 0,
-      });
+        downloadedBytes: extra.downloadedBytes || 0,
+        totalBytes: extra.totalBytes || 0,
+        ...(Number.isFinite(extra.speedBytesPerSec) && extra.speedBytesPerSec >= 0
+          ? { speedBytesPerSec: Math.round(extra.speedBytesPerSec) }
+          : {}),
+        ...(Number.isFinite(extra.etaSeconds) && extra.etaSeconds >= 0
+          ? { etaSeconds: Math.round(extra.etaSeconds) }
+          : {}),
+        ...(extra.status ? { status: extra.status } : {}),
+        ...(extra.code ? { code: extra.code } : {}),
+        ...(extra.message ? { message: extra.message } : {}),
+      };
+      if (isTerminal) {
+        parakeetSetupSnapshots.delete(operationId);
+      } else if (existing) {
+        const controller = parakeetSetupControllers.get(operationId);
+        const isCancelling = existing.status === 'cancelling' || Boolean(controller?.signal?.aborted);
+        parakeetSetupSnapshots.set(operationId, {
+          ...existing,
+          phase,
+          status: isCancelling ? 'cancelling' : 'active',
+          cancellable: !isCancelling,
+          downloadedBytes: payload.downloadedBytes,
+          totalBytes: payload.totalBytes,
+          speedBytesPerSec: payload.speedBytesPerSec ?? null,
+          etaSeconds: payload.etaSeconds ?? null,
+          updatedAt: Date.now(),
+        });
+      }
+      sendToRenderer('transcription-engine-setup-progress', payload);
     }
 
     function parakeetBootstrapArgs(runtimeDir, commandArgs, { adapterId = null } = {}) {
@@ -2920,27 +2960,38 @@ function createTranscriptionService(deps) {
         };
       }
       const operationId = crypto.randomUUID();
+      const operation = options.operation === 'repair' ? 'repair' : 'install';
       const controller = new AbortController();
+      const startedAt = Date.now();
       parakeetSetupControllers.set(operationId, controller);
+      parakeetSetupSnapshots.set(operationId, {
+        id: 'parakeet',
+        source: 'parakeet',
+        operationId,
+        operation,
+        phase: 'downloading',
+        status: 'active',
+        downloadedBytes: 0,
+        totalBytes: 0,
+        speedBytesPerSec: null,
+        etaSeconds: null,
+        cancellable: true,
+        startedAt,
+        updatedAt: startedAt,
+      });
       invalidateParakeetProbeCache();
       try {
         const status = await setupParakeetImplementation({
           ...parakeetTargetOptions(options),
           operationId,
-          operation: options.operation === 'repair' ? 'repair' : 'install',
+          operation,
           cancelSignal: controller.signal,
           downloader: downloadFile,
-          emitProgress: (progress) => sendToRenderer('transcription-engine-setup-progress', {
-            operationId,
-            phase: progress.phase,
+          emitProgress: (progress) => sendParakeetProgress(operationId, progress.phase, {
             downloadedBytes: progress.downloadedBytes || 0,
             totalBytes: progress.totalBytes || 0,
-            ...(Number.isFinite(progress.speedBytesPerSec) && progress.speedBytesPerSec >= 0
-              ? { speedBytesPerSec: Math.round(progress.speedBytesPerSec) }
-              : {}),
-            ...(Number.isFinite(progress.etaSeconds) && progress.etaSeconds >= 0
-              ? { etaSeconds: Math.round(progress.etaSeconds) }
-              : {}),
+            speedBytesPerSec: progress.speedBytesPerSec,
+            etaSeconds: progress.etaSeconds,
           }),
           materializeRuntime: materializeParakeetRuntime,
           probeDevice: probeParakeetDevice,
@@ -2960,8 +3011,18 @@ function createTranscriptionService(deps) {
             })
           ),
         });
+        sendParakeetProgress(operationId, 'completed', { status: status?.status || 'ready' });
         return { ...status, operationId };
       } catch (error) {
+        const isCancelled = Boolean(
+          error.code === 'AI_ADDON_SETUP_CANCELLED'
+          || error.code === 'PARAKEET_SETUP_CANCELLED'
+          || controller.signal.aborted,
+        );
+        sendParakeetProgress(operationId, isCancelled ? 'cancelled' : 'error', {
+          code: error.code || (isCancelled ? 'AI_ADDON_SETUP_CANCELLED' : 'PARAKEET_ARTIFACT_INVALID'),
+          message: error.message,
+        });
         return {
           ok: false,
           operationId,
@@ -2970,12 +3031,19 @@ function createTranscriptionService(deps) {
         };
       } finally {
         parakeetSetupControllers.delete(operationId);
+        parakeetSetupSnapshots.delete(operationId);
       }
     });
 
     ipcMain.handle('cancel-transcription-engine-setup', async (event, options = {}) => {
       assertTrustedRendererSender(event);
       const controller = parakeetSetupControllers.get(options.operationId);
+      const snapshot = parakeetSetupSnapshots.get(options.operationId);
+      if (snapshot) {
+        snapshot.status = 'cancelling';
+        snapshot.cancellable = false;
+        snapshot.updatedAt = Date.now();
+      }
       if (controller) {
         controller.abort();
       }
@@ -2997,7 +3065,23 @@ function createTranscriptionService(deps) {
       }
       const operationId = crypto.randomUUID();
       const controller = new AbortController();
+      const startedAt = Date.now();
       parakeetSetupControllers.set(operationId, controller);
+      parakeetSetupSnapshots.set(operationId, {
+        id: 'parakeet',
+        source: 'parakeet',
+        operationId,
+        operation: 'validate',
+        phase: 'waiting-for-validation',
+        status: 'active',
+        downloadedBytes: 0,
+        totalBytes: 0,
+        speedBytesPerSec: null,
+        etaSeconds: null,
+        cancellable: true,
+        startedAt,
+        updatedAt: startedAt,
+      });
       invalidateParakeetProbeCache();
       sendParakeetProgress(operationId, 'waiting-for-validation');
       try {
@@ -3016,8 +3100,18 @@ function createTranscriptionService(deps) {
             });
           },
         });
+        sendParakeetProgress(operationId, 'completed', { status: status?.status || 'ready' });
         return { ...status, operationId };
       } catch (error) {
+        const isCancelled = Boolean(
+          error.code === 'AI_ADDON_SETUP_CANCELLED'
+          || error.code === 'PARAKEET_SETUP_CANCELLED'
+          || controller.signal.aborted,
+        );
+        sendParakeetProgress(operationId, isCancelled ? 'cancelled' : 'error', {
+          code: error.code || (isCancelled ? 'AI_ADDON_SETUP_CANCELLED' : 'PARAKEET_ARTIFACT_INVALID'),
+          message: error.message,
+        });
         return {
           ok: false,
           operationId,
@@ -3026,6 +3120,7 @@ function createTranscriptionService(deps) {
         };
       } finally {
         parakeetSetupControllers.delete(operationId);
+        parakeetSetupSnapshots.delete(operationId);
       }
     });
 
@@ -3520,6 +3615,7 @@ function createTranscriptionService(deps) {
     clearMeetingDeleteGuard,
     getBusyTranscriptionJobCount,
     hasActiveDownloadsOrSetup: () => parakeetSetupControllers.size > 0,
+    getActiveDownloadsSnapshot,
     getTranscriptionQueueStatePayload,
     publishTranscriptionQueueState,
     syncMeetingTitleToQueue,

@@ -1059,3 +1059,92 @@ test('validate-summary-model uses installed legacy CUDA 12 runtime major for res
     );
   });
 });
+
+test('get-active-downloads-state checks trusted sender and returns in-flight AI add-on and extra Parakeet snapshots', async (t) => {
+  const userDataDir = createTempUserData(t);
+  let trustedChecks = 0;
+  let releaseSetup;
+  const setupGate = new Promise((resolve) => {
+    releaseSetup = resolve;
+  });
+  const extraParakeet = [{
+    id: 'parakeet',
+    source: 'parakeet',
+    operationId: 'parakeet-op-123',
+    operation: 'install',
+    phase: 'downloading',
+    status: 'active',
+    downloadedBytes: 50 * 1024 * 1024,
+    totalBytes: 100 * 1024 * 1024,
+    cancellable: true,
+    startedAt: 1000,
+    updatedAt: 1000,
+  }];
+
+  const { service, handlers } = registerHandlers({
+    assertTrustedRendererSender: (event) => {
+      trustedChecks += 1;
+      if (!event || event.untrusted) {
+        throw new Error('Untrusted IPC sender');
+      }
+    },
+    getExtraActiveDownloadsSnapshots: () => extraParakeet,
+  }, userDataDir);
+
+  await assert.rejects(
+    () => handlers.get('get-active-downloads-state')({ untrusted: true }),
+    /Untrusted IPC sender/,
+  );
+
+  // Idle AI add-ons still surface extra in-flight snapshots (e.g. Parakeet with operationId)
+  const initial = await handlers.get('get-active-downloads-state')({ sender: {} });
+  assert.equal(initial.items.length, 1);
+  assert.equal(initial.items[0].id, 'parakeet');
+  assert.equal(initial.items[0].operationId, 'parakeet-op-123');
+
+  // Active AI add-on setup updates snapshot via emitAiAddonProgress and transitions to cancelling on cancel
+  const activeRun = service.runCancellableAiAddonSetup('summary', async (cancelSignal) => {
+    service.emitAiAddonProgress({
+      feature: 'summary',
+      modelId: 'gemma-4-12b',
+      phase: 'downloading',
+      percent: 42,
+      downloadedBytes: 420,
+      totalBytes: 1000,
+      speedBytesPerSec: 100,
+      etaSeconds: 6,
+      message: 'Downloading Gemma 4 12B…',
+    });
+    await setupGate;
+    if (cancelSignal.aborted) {
+      throw service.createAiAddonCancelError('Summary model setup was canceled.');
+    }
+    return { ok: true };
+  }, { modelId: 'gemma-4-12b', operation: 'setup' });
+
+  await new Promise(setImmediate);
+  const midFlight = await handlers.get('get-active-downloads-state')({ sender: {} });
+  assert.equal(midFlight.items.length, 2);
+  const summaryItem = midFlight.items.find((item) => item.id === 'summary');
+  assert.ok(summaryItem);
+  assert.equal(summaryItem.modelId, 'gemma-4-12b');
+  assert.equal(summaryItem.percent, 42);
+  assert.equal(summaryItem.status, 'active');
+  assert.equal(summaryItem.cancellable, true);
+
+  const cancelResult = await handlers.get('cancel-summary-model-setup')({ sender: {} });
+  assert.equal(cancelResult.canceled, true);
+
+  const cancellingState = await handlers.get('get-active-downloads-state')({ sender: {} });
+  const cancellingSummary = cancellingState.items.find((item) => item.id === 'summary');
+  assert.ok(cancellingSummary);
+  assert.equal(cancellingSummary.status, 'cancelling');
+  assert.equal(cancellingSummary.cancellable, false);
+
+  releaseSetup();
+  await assert.rejects(activeRun, (error) => error.code === 'AI_ADDON_SETUP_CANCELLED');
+
+  const afterFinish = await handlers.get('get-active-downloads-state')({ sender: {} });
+  assert.equal(afterFinish.items.find((item) => item.id === 'summary'), undefined);
+  assert.ok(trustedChecks >= 5);
+});

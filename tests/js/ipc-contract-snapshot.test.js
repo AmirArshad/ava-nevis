@@ -48,6 +48,7 @@ const EXPECTED_INVOKE_CHANNELS = [
   'export-user-data-zip',
   'finalize-recording-transcription',
   'generate-summary',
+  'get-active-downloads-state',
   'get-ai-addon-status',
   'get-arch',
   'get-audio-devices',

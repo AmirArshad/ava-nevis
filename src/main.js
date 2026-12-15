@@ -999,6 +999,7 @@ aiAddonIpc = createAiAddonIpc({
   isQuitCommitted,
   distributionMode,
   getSystemCudaDllDirs,
+  getExtraActiveDownloadsSnapshots: () => (transcriptionService ? transcriptionService.getActiveDownloadsSnapshot() : []),
 });
 aiAddonIpc.registerIpc(ipcMain);
 const {

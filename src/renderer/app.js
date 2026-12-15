@@ -62,6 +62,20 @@ const {
   resolveRecoveryFocusTrapAction,
 } = window.recoveryUiHelpers;
 const {
+  FAILURE_AUTO_CLEAR_MS = 10000,
+  createDownloadsIndicatorState,
+  applyAiAddonProgress: applyDownloadsIndicatorAiAddonProgress,
+  applyParakeetSetupProgress: applyDownloadsIndicatorParakeetProgress,
+  markDownloadCancelling,
+  markDownloadFailed,
+  clearDownloadEntry,
+  upsertCustomDownloadEntry,
+  removeCustomDownloadEntry,
+  hydrateActiveDownloadsSnapshot,
+  pruneExpiredErrorEntries,
+  buildDownloadsIndicatorView,
+} = window.downloadsIndicatorHelpers || {};
+const {
   buildAiAddonControlState,
   buildHomeAiAddonPrompt,
   buildRecordingSpeakerSetupGuidance,
@@ -309,6 +323,14 @@ let parakeetSetupCancelSent = false;
 let parakeetEngineOperationError = '';
 let parakeetEngineSettingsBusy = false;
 let transcriptionEngineSettingsListenersBound = false;
+let parakeetSetupProgressListenerBound = false;
+let downloadsIndicatorBound = false;
+let downloadsIndicatorState = typeof createDownloadsIndicatorState === 'function'
+  ? createDownloadsIndicatorState()
+  : { entries: {} };
+let downloadsIndicatorPopoverOpen = false;
+const downloadsIndicatorErrorTimers = new Map();
+const downloadsIndicatorCustomCancelHandlers = new Map();
 let activeCountdownCancel = null;
 /** Bumped to invalidate an in-flight startRecording() when Discard wins during starting/countdown. */
 let startRecordingEpoch = 0;
@@ -8067,6 +8089,10 @@ function handleAiAddonProgress(progress) {
     return;
   }
 
+  if (typeof handleDownloadsIndicatorAiAddonProgress === 'function') {
+    handleDownloadsIndicatorAiAddonProgress(progress);
+  }
+
   const percent = Number.isFinite(progress.percent)
     ? progress.percent
     : aiAddonDownloadState[progress.feature].percent;
@@ -9209,6 +9235,9 @@ function renderSummaryModelLibrary(library) {
           const loadedConflict = !shouldUnload ? parseSummaryModelLoadedInMemoryError(error) : null;
           if (loadedConflict) {
             setAiAddonProgressState('summary', { active: false, terminal: false, cancelling: false, modelId: null, message: '' });
+            if (typeof clearDownloadsIndicatorEntry === 'function') {
+              clearDownloadsIndicatorEntry('summary');
+            }
             const loadedModelName = loadedConflict.loadedModelName
               || (loadedConflict.loadedModelId ? resolveLibraryModelName(loadedConflict.loadedModelId) : null)
               || chatState.modelState?.modelName
@@ -9221,6 +9250,13 @@ function renderSummaryModelLibrary(library) {
             return runSetup(true);
           }
           const wasCancelled = Boolean(error && (error.code === 'AI_ADDON_SETUP_CANCELLED' || error.name === 'AbortError' || /cancell?ed/i.test(error.message || '')));
+          if (wasCancelled) {
+            if (typeof clearDownloadsIndicatorEntry === 'function') {
+              clearDownloadsIndicatorEntry('summary');
+            }
+          } else if (typeof ensureDownloadsIndicatorError === 'function') {
+            ensureDownloadsIndicatorError('summary', error.message || 'Setup failed.');
+          }
           setAiAddonProgressState('summary', {
             active: true,
             terminal: true,
@@ -9909,6 +9945,9 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
       appendAiAddonLog(`ERROR: ${error.message}`);
     }
     if (wasCancelled) {
+      if (typeof clearDownloadsIndicatorEntry === 'function') {
+        clearDownloadsIndicatorEntry(feature);
+      }
       setAiAddonProgressState(feature, {
         active: true,
         terminal: true,
@@ -9919,6 +9958,9 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
       });
       hideAiAddonProgressSoon(feature, 2500);
     } else {
+      if (typeof ensureDownloadsIndicatorError === 'function') {
+        ensureDownloadsIndicatorError(feature, error?.message || `${startMessage} failed.`);
+      }
       setAiAddonProgressState(feature, {
         active: true,
         terminal: true,
@@ -10450,8 +10492,22 @@ async function sendParakeetSetupCancellation() {
 }
 
 function handleParakeetSetupProgress(event) {
-  if (!event || !parakeetEngineSettingsBusy
+  if (!event) {
+    return;
+  }
+  if (typeof handleDownloadsIndicatorParakeetProgress === 'function') {
+    handleDownloadsIndicatorParakeetProgress(event);
+  }
+  const phase = String(event.phase || '').toLowerCase();
+  const isTerminal = phase === 'completed' || phase === 'cancelled' || phase === 'error';
+  if (!parakeetEngineSettingsBusy
       || !['install', 'repair', 'validate'].includes(parakeetEngineOperation)) {
+    if (isTerminal && initSettingsTab && initSettingsTab.promise) {
+      void refreshTranscriptionEngineStatus();
+    }
+    return;
+  }
+  if (isTerminal) {
     return;
   }
   const operationId = String(event.operationId || '');
@@ -10515,6 +10571,14 @@ async function setupParakeetEngine(operation = 'install') {
     }
   } catch (error) {
     parakeetEngineOperationError = error.message || 'Parakeet setup failed.';
+    if (typeof handleDownloadsIndicatorParakeetProgress === 'function') {
+      handleDownloadsIndicatorParakeetProgress({
+        operationId: parakeetSetupOperationId,
+        operation: parakeetEngineOperation,
+        phase: parakeetSetupCancelRequested ? 'cancelled' : 'error',
+        message: parakeetEngineOperationError,
+      });
+    }
   } finally {
     parakeetEngineOperation = null;
     parakeetSetupProgress = null;
@@ -10561,6 +10625,14 @@ async function validateParakeetEngine() {
     }
   } catch (error) {
     parakeetEngineOperationError = error.message || 'Parakeet validation failed.';
+    if (typeof handleDownloadsIndicatorParakeetProgress === 'function') {
+      handleDownloadsIndicatorParakeetProgress({
+        operationId: parakeetSetupOperationId,
+        operation: 'validate',
+        phase: parakeetSetupCancelRequested ? 'cancelled' : 'error',
+        message: parakeetEngineOperationError,
+      });
+    }
   } finally {
     parakeetEngineOperation = null;
     parakeetSetupProgress = null;
@@ -10620,6 +10692,13 @@ async function removeParakeetEngine() {
   }
 }
 
+function ensureParakeetSetupProgressListener() {
+  if (parakeetSetupProgressListenerBound) return;
+  if (typeof window.electronAPI?.onTranscriptionEngineSetupProgress !== 'function') return;
+  parakeetSetupProgressListenerBound = true;
+  registerCleanup(window.electronAPI.onTranscriptionEngineSetupProgress(handleParakeetSetupProgress));
+}
+
 function setupTranscriptionEngineSettings() {
   if (transcriptionEngineSettingsListenersBound) return;
   transcriptionEngineSettingsListenersBound = true;
@@ -10650,9 +10729,7 @@ function setupTranscriptionEngineSettings() {
   document.getElementById('parakeet-remove-btn')?.addEventListener('click', () => {
     void removeParakeetEngine();
   });
-  if (typeof window.electronAPI.onTranscriptionEngineSetupProgress === 'function') {
-    registerCleanup(window.electronAPI.onTranscriptionEngineSetupProgress(handleParakeetSetupProgress));
-  }
+  ensureParakeetSetupProgressListener();
 }
 
 // ============================================================================
@@ -13527,6 +13604,551 @@ function setupAudioImport() {
   }
 }
 
+// ============================================================================
+// Global Pinned Download Progress Indicator
+// ============================================================================
+
+function resolveDownloadsIndicatorModelLabel(modelId) {
+  if (!modelId) return '';
+  const models = aiAddonStatusSnapshot?.summaryLibrary?.models;
+  if (Array.isArray(models)) {
+    const found = models.find((item) => item && item.modelId === modelId);
+    if (found && found.modelName) {
+      return found.modelName;
+    }
+  }
+  return '';
+}
+
+function clearDownloadsIndicatorErrorTimer(id) {
+  const existing = downloadsIndicatorErrorTimers.get(id);
+  if (existing) {
+    clearTimeout(existing);
+    downloadsIndicatorErrorTimers.delete(id);
+  }
+}
+
+function syncDownloadsIndicatorErrorTimers() {
+  const entries = downloadsIndicatorState && downloadsIndicatorState.entries
+    ? downloadsIndicatorState.entries
+    : {};
+
+  for (const id of [...downloadsIndicatorErrorTimers.keys()]) {
+    if (!entries[id] || entries[id].status !== 'error') {
+      clearDownloadsIndicatorErrorTimer(id);
+    }
+  }
+
+  for (const entry of Object.values(entries)) {
+    if (entry.status !== 'error' || downloadsIndicatorErrorTimers.has(entry.id)) {
+      continue;
+    }
+    const elapsed = Number.isFinite(entry.errorAt) ? Math.max(0, Date.now() - entry.errorAt) : 0;
+    const remaining = Math.max(50, FAILURE_AUTO_CLEAR_MS - elapsed);
+    const timer = setTimeout(() => {
+      downloadsIndicatorErrorTimers.delete(entry.id);
+      if (downloadsIndicatorPopoverOpen) {
+        return;
+      }
+      if (typeof pruneExpiredErrorEntries === 'function') {
+        downloadsIndicatorState = pruneExpiredErrorEntries(downloadsIndicatorState, {
+          now: Date.now(),
+          maxAgeMs: FAILURE_AUTO_CLEAR_MS,
+        });
+      } else if (typeof clearDownloadEntry === 'function') {
+        downloadsIndicatorState = clearDownloadEntry(downloadsIndicatorState, entry.id);
+      }
+      renderDownloadsIndicator();
+    }, remaining);
+    downloadsIndicatorErrorTimers.set(entry.id, timer);
+  }
+}
+
+function setDownloadsIndicatorState(nextState) {
+  if (!nextState) return;
+  downloadsIndicatorState = nextState;
+  syncDownloadsIndicatorErrorTimers();
+  renderDownloadsIndicator();
+}
+
+function handleDownloadsIndicatorAiAddonProgress(progress) {
+  if (typeof applyDownloadsIndicatorAiAddonProgress !== 'function') return;
+  setDownloadsIndicatorState(applyDownloadsIndicatorAiAddonProgress(downloadsIndicatorState, progress, {
+    resolveModelLabel: resolveDownloadsIndicatorModelLabel,
+  }));
+}
+
+function handleDownloadsIndicatorParakeetProgress(event) {
+  if (typeof applyDownloadsIndicatorParakeetProgress !== 'function') return;
+  setDownloadsIndicatorState(applyDownloadsIndicatorParakeetProgress(downloadsIndicatorState, event));
+}
+
+function clearDownloadsIndicatorEntry(id) {
+  if (typeof clearDownloadEntry !== 'function') return;
+  clearDownloadsIndicatorErrorTimer(id);
+  downloadsIndicatorCustomCancelHandlers.delete(id);
+  setDownloadsIndicatorState(clearDownloadEntry(downloadsIndicatorState, id));
+}
+
+function ensureDownloadsIndicatorError(id, message) {
+  if (typeof markDownloadFailed !== 'function') return;
+  const existing = downloadsIndicatorState?.entries?.[id];
+  if (existing && existing.status === 'error') {
+    return;
+  }
+  setDownloadsIndicatorState(markDownloadFailed(downloadsIndicatorState, id, {
+    source: id,
+    message,
+    resolveModelLabel: resolveDownloadsIndicatorModelLabel,
+  }));
+}
+
+function upsertGlobalDownloadEntry(entry, { onCancel } = {}) {
+  if (typeof upsertCustomDownloadEntry !== 'function' || !entry || !entry.id) return;
+  const id = String(entry.id).trim();
+  if (typeof onCancel === 'function') {
+    downloadsIndicatorCustomCancelHandlers.set(id, onCancel);
+  } else if (entry.status === 'completed' || entry.status === 'ready' || entry.status === 'cancelled') {
+    downloadsIndicatorCustomCancelHandlers.delete(id);
+  }
+  setDownloadsIndicatorState(upsertCustomDownloadEntry(downloadsIndicatorState, entry));
+}
+
+function removeGlobalDownloadEntry(id) {
+  if (typeof removeCustomDownloadEntry !== 'function' || !id) return;
+  clearDownloadsIndicatorErrorTimer(id);
+  downloadsIndicatorCustomCancelHandlers.delete(id);
+  setDownloadsIndicatorState(removeCustomDownloadEntry(downloadsIndicatorState, id));
+}
+
+function navigateToDownloadSettings(target) {
+  closeDownloadsPopover({ restoreFocus: false });
+  if (target === 'transcription') {
+    activateTab('settings');
+    const section = document.getElementById('transcription-settings');
+    if (section && typeof section.scrollIntoView === 'function') {
+      section.scrollIntoView({ block: 'start', behavior: getPreferredScrollBehavior() });
+    }
+    return;
+  }
+  if (target === 'diarization') {
+    openSettingsAtDiarizationAddon();
+    return;
+  }
+  if (target === 'summary') {
+    activateTab('settings');
+    const card = document.getElementById('summary-addon-card') || document.getElementById('ai-addons-settings');
+    if (card && typeof card.scrollIntoView === 'function') {
+      card.scrollIntoView({ block: 'start', behavior: getPreferredScrollBehavior() });
+    }
+    return;
+  }
+  openSettingsAtAiAddons();
+}
+
+async function cancelDownloadFromIndicator(id) {
+  const entry = downloadsIndicatorState?.entries?.[id];
+  if (!entry || entry.status !== 'active' || !entry.cancellable) {
+    return;
+  }
+
+  if (typeof markDownloadCancelling === 'function') {
+    setDownloadsIndicatorState(markDownloadCancelling(downloadsIndicatorState, id));
+  }
+
+  try {
+    if (entry.source === 'parakeet') {
+      if (parakeetEngineSettingsBusy && ['install', 'repair', 'validate'].includes(parakeetEngineOperation)) {
+        await cancelParakeetSetup();
+      } else if (entry.operationId && typeof window.electronAPI?.cancelTranscriptionEngineSetup === 'function') {
+        await window.electronAPI.cancelTranscriptionEngineSetup(
+          buildSetupCancellationOptions(entry.operationId),
+        );
+      } else {
+        await hydrateActiveDownloadsIndicator();
+      }
+      return;
+    }
+
+    if (entry.source === 'diarization') {
+      if (typeof setAiAddonProgressState === 'function') {
+        setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and cleaning up partial files...' });
+      }
+      const result = typeof window.electronAPI?.cancelDiarizationSetup === 'function'
+        ? await window.electronAPI.cancelDiarizationSetup()
+        : null;
+      if (!result || !result.canceled) {
+        await hydrateActiveDownloadsIndicator();
+      }
+      return;
+    }
+
+    if (entry.source === 'summary') {
+      if (typeof setAiAddonProgressState === 'function') {
+        setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and cleaning up partial files...' });
+      }
+      const result = typeof window.electronAPI?.cancelSummaryModelSetup === 'function'
+        ? await window.electronAPI.cancelSummaryModelSetup()
+        : null;
+      if (!result || !result.canceled) {
+        await hydrateActiveDownloadsIndicator();
+      }
+      return;
+    }
+
+    const customHandler = downloadsIndicatorCustomCancelHandlers.get(id);
+    if (typeof customHandler === 'function') {
+      await customHandler(entry);
+    }
+  } catch (error) {
+    addLog(`Could not cancel download: ${error.message || error}`, 'error');
+    await hydrateActiveDownloadsIndicator();
+  }
+}
+
+function openDownloadsPopover() {
+  const trigger = document.getElementById('downloads-indicator-trigger');
+  const popover = document.getElementById('downloads-indicator-popover');
+  if (!trigger || !popover) return;
+  downloadsIndicatorPopoverOpen = true;
+  popover.hidden = false;
+  trigger.setAttribute('aria-expanded', 'true');
+  const firstAction = popover.querySelector('button:not([disabled])');
+  if (firstAction && typeof firstAction.focus === 'function') {
+    firstAction.focus();
+  }
+}
+
+function closeDownloadsPopover({ restoreFocus = false } = {}) {
+  const trigger = document.getElementById('downloads-indicator-trigger');
+  const popover = document.getElementById('downloads-indicator-popover');
+  const wasOpen = downloadsIndicatorPopoverOpen;
+  downloadsIndicatorPopoverOpen = false;
+  if (popover) {
+    popover.hidden = true;
+  }
+  if (trigger) {
+    trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus && wasOpen && !trigger.closest('[hidden]') && typeof trigger.focus === 'function') {
+      trigger.focus();
+    }
+  }
+  if (wasOpen && typeof pruneExpiredErrorEntries === 'function') {
+    const pruned = pruneExpiredErrorEntries(downloadsIndicatorState, {
+      now: Date.now(),
+      maxAgeMs: FAILURE_AUTO_CLEAR_MS,
+    });
+    if (pruned !== downloadsIndicatorState) {
+      setDownloadsIndicatorState(pruned);
+    }
+  }
+}
+
+function createDownloadsItemNode(item) {
+  const row = document.createElement('div');
+  row.className = 'downloads-item';
+  row.dataset.downloadId = item.id;
+
+  const top = document.createElement('div');
+  top.className = 'downloads-item-top';
+
+  const labelEl = document.createElement('span');
+  labelEl.className = 'downloads-item-label';
+  top.appendChild(labelEl);
+
+  const statusEl = document.createElement('span');
+  statusEl.className = 'downloads-item-status';
+  top.appendChild(statusEl);
+  row.appendChild(top);
+
+  const barEl = document.createElement('div');
+  barEl.className = 'downloads-item-bar';
+  barEl.setAttribute('aria-hidden', 'true');
+  const barFillEl = document.createElement('span');
+  barFillEl.className = 'downloads-item-bar-fill';
+  barEl.appendChild(barFillEl);
+  row.appendChild(barEl);
+
+  const detailEl = document.createElement('div');
+  detailEl.className = 'downloads-item-detail';
+  detailEl.setAttribute('aria-live', 'polite');
+  row.appendChild(detailEl);
+
+  const actionsEl = document.createElement('div');
+  actionsEl.className = 'downloads-item-actions';
+
+  const settingsBtn = document.createElement('button');
+  settingsBtn.type = 'button';
+  settingsBtn.className = 'btn btn-small downloads-item-btn downloads-item-link-btn';
+  settingsBtn.dataset.downloadAction = 'settings';
+  settingsBtn.textContent = 'View in Settings';
+  actionsEl.appendChild(settingsBtn);
+
+  const primaryBtn = document.createElement('button');
+  primaryBtn.type = 'button';
+  primaryBtn.className = 'btn btn-secondary btn-small downloads-item-btn';
+  actionsEl.appendChild(primaryBtn);
+
+  row.appendChild(actionsEl);
+  return row;
+}
+
+function updateDownloadsItemNode(row, item) {
+  row.classList.toggle('is-error', Boolean(item.isError));
+  row.classList.toggle('is-cancelling', Boolean(item.isCancelling));
+
+  const labelEl = row.querySelector('.downloads-item-label');
+  if (labelEl) {
+    labelEl.textContent = item.label;
+    labelEl.title = item.label;
+  }
+
+  const statusEl = row.querySelector('.downloads-item-status');
+  if (statusEl) {
+    if (item.isError) {
+      statusEl.textContent = 'Failed';
+    } else if (item.isCancelling) {
+      statusEl.textContent = 'Cancelling…';
+    } else {
+      statusEl.textContent = item.percentLabel || '';
+    }
+  }
+
+  const barEl = row.querySelector('.downloads-item-bar');
+  const barFillEl = row.querySelector('.downloads-item-bar-fill');
+  if (barEl && barFillEl) {
+    barEl.hidden = Boolean(item.isError);
+    barFillEl.classList.toggle('is-indeterminate', Boolean(item.indeterminate));
+    barFillEl.style.width = item.indeterminate || item.percent == null ? '' : `${item.percent}%`;
+  }
+
+  const detailEl = row.querySelector('.downloads-item-detail');
+  if (detailEl) {
+    detailEl.textContent = item.detailText;
+  }
+
+  const settingsBtn = row.querySelector('[data-download-action="settings"]');
+  if (settingsBtn) {
+    settingsBtn.dataset.downloadTarget = item.settingsTarget || 'ai-addons';
+  }
+
+  const primaryBtn = row.querySelector('.downloads-item-actions > button:last-child');
+  if (primaryBtn) {
+    primaryBtn.dataset.downloadId = item.id;
+    if (item.isError) {
+      primaryBtn.dataset.downloadAction = 'dismiss';
+      primaryBtn.textContent = 'Dismiss';
+      primaryBtn.disabled = false;
+      primaryBtn.hidden = false;
+    } else if (item.isCancelling) {
+      primaryBtn.dataset.downloadAction = 'cancel';
+      primaryBtn.textContent = 'Cancelling…';
+      primaryBtn.disabled = true;
+      primaryBtn.hidden = false;
+    } else if (item.canCancel) {
+      primaryBtn.dataset.downloadAction = 'cancel';
+      primaryBtn.textContent = 'Cancel';
+      primaryBtn.disabled = false;
+      primaryBtn.hidden = false;
+    } else {
+      primaryBtn.dataset.downloadAction = '';
+      primaryBtn.hidden = true;
+    }
+  }
+}
+
+function renderDownloadsIndicator() {
+  const container = document.getElementById('downloads-indicator');
+  if (!container || typeof buildDownloadsIndicatorView !== 'function') return;
+
+  const view = buildDownloadsIndicatorView(downloadsIndicatorState, {
+    formatCompactBytes: typeof formatCompactBytesForProgress === 'function' ? formatCompactBytesForProgress : undefined,
+    formatSpeed: typeof formatSpeedForProgress === 'function' ? formatSpeedForProgress : undefined,
+    formatEta: typeof formatEtaForProgress === 'function' ? formatEtaForProgress : undefined,
+  });
+
+  const trigger = document.getElementById('downloads-indicator-trigger');
+  const labelEl = document.getElementById('downloads-indicator-label');
+  const barEl = document.getElementById('downloads-indicator-bar');
+  const barFillEl = document.getElementById('downloads-indicator-bar-fill');
+  const countEl = document.getElementById('downloads-indicator-count');
+  const summaryEl = document.getElementById('downloads-popover-summary');
+  const listEl = document.getElementById('downloads-popover-list');
+  const footerSettingsBtn = document.getElementById('downloads-popover-settings-btn');
+
+  container.hidden = !view.visible;
+
+  if (!view.visible) {
+    if (downloadsIndicatorPopoverOpen) {
+      closeDownloadsPopover({ restoreFocus: false });
+    }
+    if (listEl && listEl.childNodes.length > 0) {
+      listEl.replaceChildren();
+    }
+    return;
+  }
+
+  if (trigger) {
+    trigger.classList.toggle('has-errors-only', view.activeCount === 0 && view.errorCount > 0);
+    trigger.setAttribute('aria-label', view.pillAriaLabel);
+  }
+  if (labelEl) {
+    labelEl.textContent = view.pillLabel;
+  }
+  if (barEl && barFillEl) {
+    const showBar = view.activeCount > 0;
+    barEl.hidden = !showBar;
+    barFillEl.classList.toggle('is-indeterminate', Boolean(view.indeterminate));
+    barFillEl.style.width = view.indeterminate || view.overallPercent == null ? '' : `${view.overallPercent}%`;
+  }
+  if (countEl) {
+    countEl.textContent = view.pillCountLabel;
+  }
+  if (summaryEl) {
+    summaryEl.textContent = view.popoverSummary;
+  }
+  if (footerSettingsBtn) {
+    footerSettingsBtn.dataset.downloadTarget = view.primarySettingsTarget || 'ai-addons';
+  }
+
+  if (listEl) {
+    // Reuse existing row elements by ID so keyboard focus stays intact during live updates.
+    const existingById = new Map();
+    for (const child of Array.from(listEl.children)) {
+      const id = child.dataset?.downloadId;
+      if (id) existingById.set(id, child);
+    }
+
+    const activeIds = new Set(view.items.map((item) => item.id));
+    for (const [id, node] of existingById.entries()) {
+      if (!activeIds.has(id)) {
+        node.remove();
+        existingById.delete(id);
+      }
+    }
+
+    view.items.forEach((item, index) => {
+      let row = existingById.get(item.id);
+      if (!row) {
+        row = createDownloadsItemNode(item);
+      }
+      updateDownloadsItemNode(row, item);
+      const currentAtIndex = listEl.children[index];
+      if (currentAtIndex !== row) {
+        listEl.insertBefore(row, currentAtIndex || null);
+      }
+    });
+  }
+}
+
+async function hydrateActiveDownloadsIndicator() {
+  if (typeof window.electronAPI?.getActiveDownloadsState !== 'function'
+      || typeof hydrateActiveDownloadsSnapshot !== 'function') {
+    return;
+  }
+  try {
+    const snapshot = await window.electronAPI.getActiveDownloadsState();
+    setDownloadsIndicatorState(hydrateActiveDownloadsSnapshot(downloadsIndicatorState, snapshot, {
+      resolveModelLabel: resolveDownloadsIndicatorModelLabel,
+    }));
+  } catch (error) {
+    console.warn('Could not load active downloads state:', error);
+  }
+}
+
+function setupDownloadsIndicator() {
+  if (downloadsIndicatorBound) return;
+  downloadsIndicatorBound = true;
+
+  ensureParakeetSetupProgressListener();
+
+  const trigger = document.getElementById('downloads-indicator-trigger');
+  const popover = document.getElementById('downloads-indicator-popover');
+  const closeBtn = document.getElementById('downloads-popover-close');
+  const listEl = document.getElementById('downloads-popover-list');
+  const footerSettingsBtn = document.getElementById('downloads-popover-settings-btn');
+
+  if (trigger && popover) {
+    trigger.addEventListener('click', () => {
+      if (downloadsIndicatorPopoverOpen) {
+        closeDownloadsPopover({ restoreFocus: true });
+      } else {
+        openDownloadsPopover();
+      }
+    });
+
+    trigger.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && downloadsIndicatorPopoverOpen) {
+        event.preventDefault();
+        closeDownloadsPopover({ restoreFocus: true });
+      }
+    });
+  }
+
+  if (closeBtn) {
+    closeBtn.addEventListener('click', () => {
+      closeDownloadsPopover({ restoreFocus: true });
+    });
+  }
+
+  if (footerSettingsBtn) {
+    footerSettingsBtn.addEventListener('click', () => {
+      navigateToDownloadSettings(footerSettingsBtn.dataset.downloadTarget || 'ai-addons');
+    });
+  }
+
+  if (listEl) {
+    listEl.addEventListener('click', (event) => {
+      const actionBtn = event.target?.closest?.('[data-download-action]');
+      if (!actionBtn || actionBtn.disabled) return;
+      const action = actionBtn.dataset.downloadAction;
+      const id = actionBtn.dataset.downloadId || '';
+      if (action === 'cancel' && id) {
+        void cancelDownloadFromIndicator(id);
+      } else if (action === 'dismiss' && id) {
+        clearDownloadsIndicatorEntry(id);
+      } else if (action === 'settings') {
+        navigateToDownloadSettings(actionBtn.dataset.downloadTarget || 'ai-addons');
+      }
+    });
+  }
+
+  const handleDocumentKeydown = (event) => {
+    if (event.key === 'Escape' && downloadsIndicatorPopoverOpen) {
+      event.preventDefault();
+      closeDownloadsPopover({ restoreFocus: true });
+    }
+  };
+
+  const handleDocumentPointerDown = (event) => {
+    if (!downloadsIndicatorPopoverOpen) return;
+    if (popover?.contains(event.target) || trigger?.contains(event.target)) {
+      return;
+    }
+    closeDownloadsPopover({ restoreFocus: false });
+  };
+
+  document.addEventListener('keydown', handleDocumentKeydown);
+  document.addEventListener('pointerdown', handleDocumentPointerDown);
+  registerCleanup(() => {
+    document.removeEventListener('keydown', handleDocumentKeydown);
+    document.removeEventListener('pointerdown', handleDocumentPointerDown);
+    for (const id of [...downloadsIndicatorErrorTimers.keys()]) {
+      clearDownloadsIndicatorErrorTimer(id);
+    }
+  });
+
+  // Expose clean extension hook for multi-step setup/migration flows (e.g. CUDA 12 -> 13 migration).
+  window.avanevisDownloadsIndicator = {
+    upsertEntry: upsertGlobalDownloadEntry,
+    removeEntry: removeGlobalDownloadEntry,
+    hydrate: hydrateActiveDownloadsIndicator,
+  };
+
+  renderDownloadsIndicator();
+  void hydrateActiveDownloadsIndicator();
+}
+
 // Start the app
 init();
 setupTabs();
@@ -13536,6 +14158,7 @@ setupCustomAudioPlayer();
 setupTitleEditors();
 setupGPUCTA();
 setupHomeAiAddonCTA();
+setupDownloadsIndicator();
 setupAudioImport();
 
 // ============================================================================

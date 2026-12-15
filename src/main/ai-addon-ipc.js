@@ -125,11 +125,30 @@ function createAiAddonIpc(deps) {
     getResidentSummaryModelState = () => null,
     releaseSummaryModel = async () => ensureSummaryProcessExited(),
     runExclusiveSummaryMutation = (action) => action(),
+    getExtraActiveDownloadsSnapshots = () => [],
   } = deps;
 
   const aiAddonActionQueue = injectedAiAddonActionQueue || createAsyncActionQueue();
   const enqueueAiAddonAction = aiAddonActionQueue.enqueue;
   const aiAddonSetupAbortControllers = new Map();
+  const activeAiAddonDownloads = new Map();
+
+  function isTerminalAiAddonProgressPayload(payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    const phase = String(payload.phase || '');
+    const status = String(payload.status || '');
+    return phase === 'cancelled'
+      || phase === 'canceled'
+      || phase === 'error'
+      || phase === 'notConfigured'
+      || phase === 'unsupported'
+      || phase === 'completed'
+      || phase === 'ready'
+      || status === 'ready'
+      || status === 'error'
+      || status === 'notConfigured'
+      || status === 'unsupported';
+  }
 
   function createAiAddonCancelError(message = 'AI add-on setup was canceled.') {
     const error = new Error(message);
@@ -139,23 +158,101 @@ function createAiAddonIpc(deps) {
   }
 
   function emitAiAddonProgress(payload) {
+    if (payload && (payload.feature === 'diarization' || payload.feature === 'summary')) {
+      const feature = payload.feature;
+      if (isTerminalAiAddonProgressPayload(payload)) {
+        activeAiAddonDownloads.delete(feature);
+      } else if (aiAddonSetupAbortControllers.has(feature)) {
+        const current = activeAiAddonDownloads.get(feature);
+        const now = Date.now();
+        const controller = aiAddonSetupAbortControllers.get(feature);
+        const isCancelling = Boolean(
+          (current && current.status === 'cancelling')
+          || (controller && controller.signal && controller.signal.aborted),
+        );
+        activeAiAddonDownloads.set(feature, {
+          id: feature,
+          source: feature,
+          feature,
+          modelId: (typeof payload.modelId === 'string' && payload.modelId.trim())
+            ? payload.modelId.trim()
+            : (current ? current.modelId : null),
+          operation: current ? current.operation : 'setup',
+          phase: String(payload.phase || (current ? current.phase : 'downloading')),
+          status: isCancelling ? 'cancelling' : 'active',
+          percent: Number.isFinite(payload.percent) ? payload.percent : (current ? current.percent : null),
+          downloadedBytes: Number.isFinite(payload.downloadedBytes) ? payload.downloadedBytes : (current ? current.downloadedBytes : null),
+          totalBytes: Number.isFinite(payload.totalBytes) && payload.totalBytes > 0 ? payload.totalBytes : (current ? current.totalBytes : null),
+          speedBytesPerSec: Number.isFinite(payload.speedBytesPerSec) ? payload.speedBytesPerSec : null,
+          etaSeconds: Number.isFinite(payload.etaSeconds) ? payload.etaSeconds : null,
+          message: typeof payload.message === 'string' && payload.message.trim()
+            ? payload.message
+            : (current ? current.message : ''),
+          cancellable: !isCancelling && !(controller && controller.committed),
+          emittedActiveProgress: true,
+          startedAt: current ? current.startedAt : now,
+          updatedAt: now,
+        });
+      }
+    }
     sendToRenderer(AI_ADDON_PROGRESS_CHANNEL, payload);
   }
 
-  function runCancellableAiAddonSetup(feature, action) {
+  function runCancellableAiAddonSetup(feature, action, meta = {}) {
     if (aiAddonSetupAbortControllers.has(feature)) {
       return Promise.reject(new Error(`${feature === 'summary' ? 'Summary model' : 'Speaker identification'} setup is already running.`));
     }
 
     const controller = new AbortController();
     aiAddonSetupAbortControllers.set(feature, controller);
+    const startedAt = Date.now();
+    activeAiAddonDownloads.set(feature, {
+      id: feature,
+      source: feature,
+      feature,
+      modelId: typeof meta.modelId === 'string' && meta.modelId.trim() ? meta.modelId.trim() : null,
+      operation: typeof meta.operation === 'string' && meta.operation.trim() ? meta.operation.trim() : 'setup',
+      phase: typeof meta.phase === 'string' && meta.phase.trim() ? meta.phase.trim() : 'downloading',
+      status: 'active',
+      percent: null,
+      downloadedBytes: null,
+      totalBytes: null,
+      speedBytesPerSec: null,
+      etaSeconds: null,
+      message: typeof meta.message === 'string' ? meta.message : '',
+      cancellable: true,
+      emittedActiveProgress: false,
+      startedAt,
+      updatedAt: startedAt,
+    });
 
     return enqueueAiAddonAction(async () => {
       try {
-        return await action(controller.signal, () => { controller.committed = true; });
+        return await action(controller.signal, () => {
+          controller.committed = true;
+          const entry = activeAiAddonDownloads.get(feature);
+          if (entry) {
+            entry.cancellable = false;
+            entry.updatedAt = Date.now();
+          }
+        });
+      } catch (error) {
+        const entry = activeAiAddonDownloads.get(feature);
+        if (entry && entry.emittedActiveProgress && error?.code !== 'SUMMARY_MODEL_LOADED_IN_MEMORY') {
+          const isCancelled = Boolean(error?.code === AI_ADDON_CANCEL_CODE || controller.signal.aborted);
+          emitAiAddonProgress({
+            feature,
+            ...(entry.modelId ? { modelId: entry.modelId } : {}),
+            phase: isCancelled ? 'cancelled' : 'error',
+            status: isCancelled ? 'notConfigured' : 'error',
+            message: error?.message || (isCancelled ? 'Setup was canceled.' : 'Setup failed.'),
+          });
+        }
+        throw error;
       } finally {
         if (aiAddonSetupAbortControllers.get(feature) === controller) {
           aiAddonSetupAbortControllers.delete(feature);
+          activeAiAddonDownloads.delete(feature);
         }
       }
     });
@@ -167,8 +264,53 @@ function createAiAddonIpc(deps) {
       return { canceled: false, message: 'No setup download is currently running.' };
     }
 
+    const entry = activeAiAddonDownloads.get(feature);
+    if (entry) {
+      entry.status = 'cancelling';
+      entry.cancellable = false;
+      entry.message = 'Cancelling…';
+      entry.updatedAt = Date.now();
+    }
+
     controller.abort(createAiAddonCancelError());
     return { canceled: true };
+  }
+
+  function getActiveDownloadsSnapshot() {
+    const items = [];
+    for (const [feature, entry] of activeAiAddonDownloads.entries()) {
+      const controller = aiAddonSetupAbortControllers.get(feature);
+      if (!controller) continue;
+      items.push({
+        id: entry.id,
+        source: entry.source,
+        feature: entry.feature,
+        modelId: entry.modelId,
+        operation: entry.operation,
+        phase: entry.phase,
+        status: entry.status,
+        percent: entry.percent,
+        downloadedBytes: entry.downloadedBytes,
+        totalBytes: entry.totalBytes,
+        speedBytesPerSec: entry.speedBytesPerSec,
+        etaSeconds: entry.etaSeconds,
+        message: entry.message,
+        cancellable: Boolean(entry.cancellable && !controller.committed),
+        startedAt: entry.startedAt,
+        updatedAt: entry.updatedAt,
+      });
+    }
+    return items;
+  }
+
+  function getActiveDownloadsState() {
+    const extra = typeof getExtraActiveDownloadsSnapshots === 'function'
+      ? getExtraActiveDownloadsSnapshots()
+      : [];
+    const extraItems = Array.isArray(extra) ? extra : [];
+    return {
+      items: [...getActiveDownloadsSnapshot(), ...extraItems],
+    };
   }
 
   function abortInFlightAiSetup(message = 'Local AI work was canceled because the app is quitting.') {
@@ -837,6 +979,11 @@ function createAiAddonIpc(deps) {
   }
 
   function registerIpc(ipcMain) {
+    ipcMain.handle('get-active-downloads-state', async (event) => {
+      assertTrustedRendererSender(event);
+      return getActiveDownloadsState();
+    });
+
     ipcMain.handle('get-ai-addon-status', async (event, options = {}) => {
       const checkDevice = options?.checkDevice === true;
       if (checkDevice) assertTrustedRendererSender(event);
@@ -931,7 +1078,7 @@ function createAiAddonIpc(deps) {
             }
           },
         }));
-      });
+      }, { operation: 'setup', message: 'Starting speaker identification setup…' });
     });
 
     ipcMain.handle('cancel-diarization-setup', async (event) => {
@@ -1027,7 +1174,7 @@ function createAiAddonIpc(deps) {
           cudaStatus,
           ...(summaryCudaStatus !== undefined ? { summaryCudaStatus } : {}),
         }));
-      });
+      }, { operation: 'setup', modelId: safeOptions.modelId || null, message: 'Starting summary model setup…' });
     });
 
     ipcMain.handle('cancel-summary-model-setup', async (event) => {
@@ -1093,7 +1240,7 @@ function createAiAddonIpc(deps) {
             summaryCudaStatus: admission?.summaryCudaStatus ?? readCachedSummaryCudaStatus(),
           }));
         }
-      });
+      }, { operation: 'validate', modelId: safeOptions.modelId || null, phase: 'validating', message: 'Checking summary model setup…' });
     });
 
     ipcMain.handle('remove-summary-model', async (event, options = {}) => {
@@ -1185,6 +1332,8 @@ function createAiAddonIpc(deps) {
     cancelAiAddonSetup,
     abortInFlightAiSetup,
     hasInFlightAiAddonSetup,
+    getActiveDownloadsSnapshot,
+    getActiveDownloadsState,
     aiAddonActionQueue,
     enqueueAiAddonAction,
     getAiAddonRuntimeOptions,

@@ -201,6 +201,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Local AI add-ons
   // Pass { checkDevice: true } for an explicit live Summaries & Chat device check.
+  getActiveDownloadsState: () => ipcRenderer.invoke('get-active-downloads-state'),
   getAiAddonStatus: (options = {}) => ipcRenderer.invoke('get-ai-addon-status', options),
   setupDiarization: (options) => ipcRenderer.invoke('setup-diarization', options),
   cancelDiarizationSetup: () => ipcRenderer.invoke('cancel-diarization-setup'),
