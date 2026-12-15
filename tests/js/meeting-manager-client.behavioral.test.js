@@ -618,3 +618,289 @@ test('addMeetingToHistory and update-meeting validate and forward --tag / --clea
   );
   assert.equal(spawnedArgs.length, 7);
 });
+
+const fs = require('node:fs');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { spawnSync } = require('node:child_process');
+const {
+  ADAPTERS,
+  BOUNDARY_POLICY,
+  MLX_MODEL_REVISION,
+  PARAKEET_MODEL_ID,
+} = require('../../src/main/transcription-engine-catalog');
+
+function makeRealDirClient(userDataDir, spawnTrackedPython) {
+  return createMeetingManagerClient({
+    app: { getPath: () => userDataDir },
+    path,
+    fs,
+    spawnTrackedPython,
+    pythonConfig: { backendPath: path.resolve(__dirname, '..', '..', 'backend') },
+    getBackendModuleArgs: (moduleName, args) => [moduleName, ...args],
+    collectPythonProcessOutput(python) {
+      let stdout = '';
+      let stderr = '';
+      python.stdout.on('data', (data) => { stdout += data.toString(); });
+      python.stderr.on('data', (data) => { stderr += data.toString(); });
+      return {
+        getStdout: () => stdout,
+        getStderr: () => stderr,
+        assertStdoutWithinLimit() {},
+      };
+    },
+    appendSpawnLogBuffer: (buffer, chunk) => buffer + String(chunk),
+    assertTrustedRendererSender() {},
+    sanitizeTranscriptionError: (value) => value,
+    getRecordingsDir: () => path.join(userDataDir, 'recordings'),
+    assertSafeExistingRecordingAudioPath: (value) => value,
+    assertSafeExistingTranscriptPath: (value) => value,
+    validateAiMetadataPaths: (value) => value,
+  });
+}
+
+function findPythonWithFilelock() {
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const candidates = [
+    ...(process.env.AVANEVIS_TEST_PYTHON ? [process.env.AVANEVIS_TEST_PYTHON] : []),
+    path.join(repoRoot, '.venv', 'bin', 'python'),
+    path.join(repoRoot, '.venv', 'Scripts', 'python.exe'),
+    'python3.13',
+    'python3',
+    'python',
+  ];
+  for (const candidate of candidates) {
+    if ((candidate.includes(path.sep) || candidate.includes('/')) && !fs.existsSync(candidate)) {
+      continue;
+    }
+    const probe = spawnSync(candidate, ['-c', 'import filelock'], { stdio: 'ignore' });
+    if (probe && probe.status === 0) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+test('listMeetings and getMeeting Node fast-path match Python normalization, cache safely, and detect external edits', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-mm-fast-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const recDir = path.join(tmpDir, 'recordings');
+  fs.mkdirSync(recDir, { recursive: true });
+
+  const transcript1Text = '# Audio Transcript\n\n**[00:01 - 00:05] Speaker 1:** Hello café world.\n';
+  const transcript1Hash = `sha256:${crypto.createHash('sha256').update(transcript1Text, 'utf8').digest('hex')}`;
+  const transcript1Path = path.join(recDir, 'meeting_1.md');
+  const audio1Path = path.join(recDir, 'meeting_1.opus');
+  const summary1Path = path.join(recDir, 'meeting_1_summary.md');
+  const captions1Path = path.join(recDir, 'meeting_1.captions.json');
+  fs.writeFileSync(audio1Path, 'OggS');
+  fs.writeFileSync(transcript1Path, transcript1Text, 'utf8');
+  fs.writeFileSync(summary1Path, '# Summary\n\nKey takeaway.\n', 'utf8');
+  fs.writeFileSync(captions1Path, JSON.stringify({
+    schemaVersion: 1,
+    sourceTranscriptHash: transcript1Hash,
+    engine: 'parakeet',
+    timingPrecision: 'word',
+    cues: [
+      { id: 1, startMs: 1000, endMs: 5000, speaker: 'Speaker 1', text: 'Hello café world.' },
+    ],
+  }), 'utf8');
+
+  const transcript2Path = path.join(recDir, 'meeting_2.md');
+  const audio2Path = path.join(recDir, 'meeting_2.opus');
+  fs.writeFileSync(audio2Path, 'OggS');
+  fs.writeFileSync(transcript2Path, '# Audio Transcript\n\nOlder recording.\n', 'utf8');
+
+  const attemptId = '11111111-1111-4111-8111-111111111111';
+  const runtimeLockId = 'a'.repeat(64);
+  const meetings = [
+    {
+      id: 'm_older',
+      title: 'Older Sync',
+      date: '2026-01-01T10:00:00Z',
+      duration: '1:00',
+      durationSeconds: 60,
+      audioPath: audio2Path,
+      transcriptPath: transcript2Path,
+      language: 'en',
+      model: 'base',
+      tag: 'invalid-legacy-tag',
+      transcriptionRequest: { engine: 'unknown-bogus' },
+      transcriptionResult: { schemaVersion: 1, engine: 'unknown' },
+      transcript: 'should be stripped in listMeetings',
+    },
+    {
+      id: 'm_newer',
+      title: 'Newer Sync',
+      date: '2026-02-01T10:00:00Z',
+      duration: '2:00',
+      durationSeconds: 120,
+      audioPath: audio1Path,
+      transcriptPath: transcript1Path,
+      captionsPath: captions1Path,
+      language: 'de',
+      model: PARAKEET_MODEL_ID,
+      tag: 'Voice Memo',
+      transcriptionResult: {
+        schemaVersion: 1,
+        attemptId,
+        engine: 'parakeet',
+        language: 'auto',
+        device: 'metal',
+        computeType: 'float32',
+        modelId: PARAKEET_MODEL_ID,
+        artifactRevision: MLX_MODEL_REVISION,
+        adapterId: ADAPTERS.MACOS_METAL,
+        runtimeLockId,
+        boundaryPolicy: BOUNDARY_POLICY,
+        detectedLanguage: 'de',
+        languageSource: 'parakeet-v3-auto',
+        transcriptHash: transcript1Hash,
+      },
+      ai: {
+        diarization: {
+          status: 'completed',
+          speakerNames: { 'Speaker 1': '  Élodie* --> ', SPEAKER_02: 'Bob', BadKey: 'Ignored' },
+        },
+        summary: {
+          status: 'completed',
+          markdownPath: summary1Path,
+          sourceTranscriptHash: transcript1Hash,
+        },
+      },
+    },
+  ];
+  const metadataPath = path.join(recDir, 'meetings.json');
+  fs.writeFileSync(metadataPath, JSON.stringify(meetings, null, 2), 'utf8');
+  // Backdate mtime past the racy-mtime window so the cache hit path is exercised deterministically.
+  const past = new Date(Date.now() - 5000);
+  fs.utimesSync(metadataPath, past, past);
+
+  let spawnCount = 0;
+  const client = makeRealDirClient(tmpDir, () => {
+    spawnCount += 1;
+    throw new Error('Fast path must not spawn Python for clean meetings.json');
+  });
+
+  const listed1 = await client.listMeetings();
+  assert.equal(spawnCount, 0);
+  assert.deepEqual(listed1.map((m) => m.id), ['m_newer', 'm_older']);
+  assert.equal(listed1[0].tag, 'voice-note');
+  assert.equal(listed1[0].transcriptionResult.device, 'mps');
+  assert.equal(listed1[0].transcriptionResult.detectedLanguage, 'de');
+  assert.match(listed1[0].speakerNamesHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(listed1[1].tag, null);
+  assert.equal(Object.hasOwn(listed1[1], 'transcript'), false);
+  assert.equal(Object.hasOwn(listed1[1], 'transcriptionRequest'), false);
+  assert.deepEqual(listed1[1].transcriptionResult, {
+    schemaVersion: 1,
+    engine: 'unknown',
+    artifactRevision: null,
+  });
+
+  // Mutating returned object/array must not corrupt the in-memory cache.
+  listed1[0].title = 'MUTATED_BY_CALLER';
+  listed1.push({ id: 'bogus' });
+  const listed2 = await client.listMeetings();
+  assert.equal(spawnCount, 0);
+  assert.equal(listed2.length, 2);
+  assert.equal(listed2[0].title, 'Newer Sync');
+
+  const gotNewer = await client.getMeeting('m_newer');
+  assert.equal(spawnCount, 0);
+  assert.equal(gotNewer.transcript, transcript1Text);
+  assert.equal(gotNewer.summary, '# Summary\n\nKey takeaway.\n');
+  assert.equal(gotNewer.summaryStale, false);
+  assert.equal(gotNewer.captionsAvailable, true);
+  assert.equal(gotNewer.captionsStatus, 'ready');
+  assert.equal(gotNewer.captionsCueCount, 1);
+  assert.equal(gotNewer.captionsTimingPrecision, 'word');
+
+  // Verify exact parity with Python meeting_manager when Python+filelock is available.
+  const pythonExe = findPythonWithFilelock();
+  if (pythonExe) {
+    const backendDir = path.resolve(__dirname, '..', '..', 'backend');
+    const pyList = spawnSync(pythonExe, ['-m', 'meeting_manager', '--recordings-dir', recDir, 'list'], {
+      cwd: backendDir,
+      encoding: 'utf8',
+    });
+    assert.equal(pyList.status, 0, pyList.stderr);
+    assert.deepEqual(listed2, JSON.parse(pyList.stdout));
+
+    const pyGet = spawnSync(pythonExe, ['-m', 'meeting_manager', '--recordings-dir', recDir, 'get', 'm_newer'], {
+      cwd: backendDir,
+      encoding: 'utf8',
+    });
+    assert.equal(pyGet.status, 0, pyGet.stderr);
+    assert.deepEqual(gotNewer, JSON.parse(pyGet.stdout));
+  }
+
+  // External edit to meetings.json is detected immediately on next listMeetings.
+  meetings[1].title = 'Externally Renamed Sync';
+  fs.writeFileSync(metadataPath, JSON.stringify(meetings, null, 2), 'utf8');
+  const listedAfterEdit = await client.listMeetings();
+  assert.equal(spawnCount, 0);
+  assert.equal(listedAfterEdit[0].title, 'Externally Renamed Sync');
+});
+
+test('listMeetings falls back to Python on corrupt JSON, duplicates, symlinks, and coalesces concurrent spawns', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-mm-fallback-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const recDir = path.join(tmpDir, 'recordings');
+  fs.mkdirSync(recDir, { recursive: true });
+  const metadataPath = path.join(recDir, 'meetings.json');
+
+  const spawnedProcs = [];
+  const client = makeRealDirClient(tmpDir, (args) => {
+    const proc = new EventEmitter();
+    proc.stdout = new EventEmitter();
+    proc.stderr = new EventEmitter();
+    proc.args = args;
+    spawnedProcs.push(proc);
+    return proc;
+  });
+
+  // 1. Corrupt JSON falls back to Python and coalesces concurrent callers into 1 spawn.
+  fs.writeFileSync(metadataPath, '{not valid json', 'utf8');
+  const p1 = client.listMeetings();
+  const p2 = client.listMeetings();
+  const p3 = client.listMeetings();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(spawnedProcs.length, 1, 'concurrent listMeetings should coalesce to 1 Python spawn');
+  spawnedProcs[0].stdout.emit('data', Buffer.from('[{"id":"from-py"}]'));
+  spawnedProcs[0].emit('close', 0);
+  const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+  assert.deepEqual(r1, [{ id: 'from-py' }]);
+  assert.deepEqual(r2, [{ id: 'from-py' }]);
+  assert.deepEqual(r3, [{ id: 'from-py' }]);
+  assert.notEqual(r1[0], r2[0], 'coalesced callers must receive isolated record copies');
+
+  // 2. Duplicate IDs fall back to Python so locked dedup+save runs.
+  fs.writeFileSync(metadataPath, JSON.stringify([
+    { id: 'dup', title: 'First', date: '2026-01-02' },
+    { id: 'dup', title: 'Second', date: '2026-01-01' },
+  ]), 'utf8');
+  const dupPromise = client.listMeetings();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(spawnedProcs.length, 2);
+  spawnedProcs[1].stdout.emit('data', Buffer.from('[{"id":"dup","title":"First"}]'));
+  spawnedProcs[1].emit('close', 0);
+  assert.deepEqual(await dupPromise, [{ id: 'dup', title: 'First' }]);
+
+  // 3. In-flight mutation forces listMeetings to serialize via Python.
+  fs.writeFileSync(metadataPath, JSON.stringify([{ id: 'm1', title: 'Clean', date: '2026-01-02' }]), 'utf8');
+  const handlers = {};
+  client.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
+  const mutPromise = handlers['update-meeting']({}, { meetingId: 'm1', updates: { title: 'Updated' } });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(spawnedProcs.length, 3);
+  const duringMutList = client.listMeetings();
+  assert.equal(spawnedProcs.length, 4, 'listMeetings during in-flight mutation must spawn Python');
+  spawnedProcs[2].stdout.emit('data', Buffer.from('{"id":"m1","title":"Updated"}'));
+  spawnedProcs[2].emit('close', 0);
+  spawnedProcs[3].stdout.emit('data', Buffer.from('[{"id":"m1","title":"Updated"}]'));
+  spawnedProcs[3].emit('close', 0);
+  await Promise.all([mutPromise, duringMutList]);
+});

@@ -783,3 +783,95 @@ def test_mixed_markdown_speaker_boundaries_overlays_and_highlighting(tmp_path):
     assert hit['snippetParts'][0] == {'text': 'Bob', 'match': True}
     assert hit['snippetParts'][1] == {'text': ': ', 'match': False}
     assert 'After timing' in hit['excerpt']
+
+
+def test_warm_noop_sync_is_o1_and_detects_external_file_and_metadata_edits(tmp_path, monkeypatch):
+    import os
+    import time
+    from backend.search import history_index as history_index_module
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+
+    entry_a = _seed_meeting(
+        rec_dir,
+        meeting_id="m_alpha",
+        title="Alpha Review",
+        date_iso="2026-11-20T09:00:00",
+        transcript_md="**[00:01 - 00:05]**\nOriginal alpha transcript content.\n",
+    )
+    _seed_meeting(
+        rec_dir,
+        meeting_id="m_beta",
+        title="Beta Review",
+        date_iso="2026-11-20T10:00:00",
+        transcript_md="**[00:01 - 00:05]**\nOriginal beta transcript content.\n",
+    )
+
+    # Pre-create lock file via MeetingManager and backdate mtimes past the racy-mtime window.
+    MeetingManager(str(rec_dir)).list_meetings()
+    old_ts = time.time() - 10.0
+    for item in list(rec_dir.iterdir()) + [rec_dir]:
+        os.utime(item, (old_ts, old_ts))
+
+    cold_stats = sync_history_index(rec_dir, index_path)
+    assert cold_stats["rebuilt"] is True
+    assert cold_stats["totalMeetings"] == 2
+
+    # Warm no-op sync must complete in O(1) without instantiating MeetingManager or reading recordings.
+    def fail_manager():
+        raise AssertionError("O(1) warm no-op sync must not instantiate MeetingManager")
+
+    monkeypatch.setattr(history_index_module, "_get_meeting_manager_cls", fail_manager)
+    noop_stats = sync_history_index(rec_dir, index_path)
+    assert noop_stats["rebuilt"] is False
+    assert noop_stats["syncedMeetings"] == 0
+    assert noop_stats["removedMeetings"] == 0
+    assert noop_stats["totalMeetings"] == 2
+    assert noop_stats["totalPassages"] == cold_stats["totalPassages"]
+    monkeypatch.undo()
+
+    # 1. Updating 1 recording in meetings.json re-indexes only that 1 recording without reading the untouched one.
+    read_paths = []
+    real_read = history_index_module._read_utf8_and_hash
+
+    def tracking_read(file_path, label):
+        read_paths.append(Path(file_path).name)
+        return real_read(file_path, label)
+
+    monkeypatch.setattr(history_index_module, "_read_utf8_and_hash", tracking_read)
+    metadata = json.loads((rec_dir / "meetings.json").read_text(encoding="utf-8"))
+    for row in metadata:
+        if row["id"] == "m_alpha":
+            row["title"] = "Alpha Renamed External"
+    (rec_dir / "meetings.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+
+    inc_stats = sync_history_index(rec_dir, index_path)
+    assert inc_stats["syncedMeetings"] == 1
+    assert "m_beta_transcript.md" not in read_paths
+    assert search_history_index(rec_dir, index_path, query="Renamed External")["matchedMeetingCount"] == 1
+    monkeypatch.undo()
+
+    # 2. Atomic replacement of an existing transcript .md file updates recordings_dir mtime and triggers re-indexing.
+    transcript_a = Path(entry_a["transcriptPath"])
+    tmp_transcript = rec_dir / "m_alpha_transcript.md.tmp"
+    tmp_transcript.write_text("**[00:01 - 00:05]**\nReplaced transcript with xylophone_calibration_token.\n", encoding="utf-8")
+    os.replace(tmp_transcript, transcript_a)
+
+    edit_stats = sync_history_index(rec_dir, index_path)
+    assert edit_stats["syncedMeetings"] == 1
+    hit = search_history_index(rec_dir, index_path, query="xylophone_calibration_token")
+    assert [m["meetingId"] for m in hit["meetings"]] == ["m_alpha"]
+
+    # 3. Verify cold rebuild created triggers & indexes so deletes remove FTS5 hits cleanly.
+    with sqlite3.connect(str(index_path)) as conn:
+        triggers = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")}
+        indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+    assert {"passages_ai", "passages_ad", "passages_au"}.issubset(triggers)
+    assert {"idx_passages_meeting_seq", "idx_indexed_meetings_date"}.issubset(indexes)
+
+    manager = MeetingManager(str(rec_dir))
+    assert manager.delete_meeting("m_alpha") is True
+    del_stats = sync_history_index(rec_dir, index_path)
+    assert del_stats["removedMeetings"] == 1
+    assert search_history_index(rec_dir, index_path, query="xylophone_calibration_token")["matchedMeetingCount"] == 0

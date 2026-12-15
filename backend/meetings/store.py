@@ -3,13 +3,25 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
+
+_RACY_MTIME_WINDOW_NS = 25_000_000
+
+
+def _metadata_stat_signature(path: Path) -> Optional[Tuple[int, int, int, int]]:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
 
 
 @contextmanager
@@ -22,12 +34,28 @@ def metadata_guard(manager):
 
 def load_meetings_unlocked(manager) -> List[Dict]:
     """Load meetings without acquiring the metadata guard."""
+    cache = getattr(manager, '_meetings_raw_cache', None)
+    sig = _metadata_stat_signature(manager.metadata_file)
+    if (
+        cache is not None
+        and sig is not None
+        and cache[0] == sig
+        and abs(time.time_ns() - sig[0]) >= _RACY_MTIME_WINDOW_NS
+    ):
+        return json.loads(cache[1])
+
     try:
-        with open(manager.metadata_file, 'r', encoding='utf-8') as f:
-            return json.load(f)
+        with open(manager.metadata_file, 'rb') as f:
+            raw_bytes = f.read()
+        parsed = json.loads(raw_bytes)
+        if sig is not None:
+            manager._meetings_raw_cache = (sig, raw_bytes)
+        return parsed
     except FileNotFoundError:
+        manager._meetings_raw_cache = None
         return []
     except json.JSONDecodeError as exc:
+        manager._meetings_raw_cache = None
         backup_path = manager._backup_corrupt_metadata(exc)
         warning_path = backup_path.name if backup_path else manager.metadata_file.name
         print(
@@ -83,6 +111,7 @@ def save_meetings_unlocked(manager, meetings: List[Dict]):
     import meeting_manager as meeting_manager_module
 
     os_mod = meeting_manager_module.os
+    payload = json.dumps(meetings, indent=2, ensure_ascii=False).encode('utf-8')
     temp_fd, temp_path = tempfile.mkstemp(
         prefix='meetings.',
         suffix='.tmp',
@@ -90,14 +119,16 @@ def save_meetings_unlocked(manager, meetings: List[Dict]):
     )
 
     try:
-        with os_mod.fdopen(temp_fd, 'w', encoding='utf-8') as f:
-            json.dump(meetings, f, indent=2, ensure_ascii=False)
+        with os_mod.fdopen(temp_fd, 'wb') as f:
+            f.write(payload)
             f.flush()
             os_mod.fsync(f.fileno())
 
         os_mod.replace(temp_path, manager.metadata_file)
         manager._corrupt_metadata_backup_path = None
         manager._corrupt_metadata_signature = None
+        new_sig = _metadata_stat_signature(manager.metadata_file)
+        manager._meetings_raw_cache = (new_sig, payload) if new_sig is not None else None
 
         try:
             dir_fd = os_mod.open(manager.recordings_dir, os_mod.O_RDONLY)
@@ -107,6 +138,9 @@ def save_meetings_unlocked(manager, meetings: List[Dict]):
                 os_mod.close(dir_fd)
         except (AttributeError, OSError):
             pass
+    except BaseException:
+        manager._meetings_raw_cache = None
+        raise
     finally:
         if os_mod.path.exists(temp_path):
             os_mod.unlink(temp_path)
@@ -119,12 +153,21 @@ def list_meetings_locked(manager) -> List[Dict]:
     seen_ids = set()
     unique_meetings = []
     duplicates_found = 0
+    is_sorted_desc = True
+    prev_date = None
 
     for meeting in meetings:
         meeting_id = meeting.get('id')
         if meeting_id not in seen_ids:
             seen_ids.add(meeting_id)
             unique_meetings.append(meeting)
+            date_val = meeting.get('date', '')
+            if isinstance(date_val, str):
+                if prev_date is not None and date_val > prev_date:
+                    is_sorted_desc = False
+                prev_date = date_val
+            else:
+                is_sorted_desc = False
         else:
             duplicates_found += 1
 
@@ -132,7 +175,8 @@ def list_meetings_locked(manager) -> List[Dict]:
         print(f"Warning: Found and removed {duplicates_found} duplicate meeting(s) from database", file=sys.stderr)
         manager._save_meetings_unlocked(unique_meetings)
 
-    unique_meetings.sort(key=lambda m: m.get('date', ''), reverse=True)
+    if not is_sorted_desc:
+        unique_meetings.sort(key=lambda m: m.get('date', ''), reverse=True)
     return unique_meetings
 
 

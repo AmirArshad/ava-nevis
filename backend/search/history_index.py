@@ -8,23 +8,19 @@ atomically rebuilt whenever missing, stale in schema, or corrupted.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
 import re
 import sqlite3
+import sys
 import tempfile
+import time
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import AbstractSet, Any, Dict, Iterable, List, Optional, Sequence, Tuple
-
-from meeting_manager import MeetingManager
-from meetings import normalization as meeting_norm
-from meetings.speaker_names import normalize_speaker_names, speaker_names_hash
-from summaries import language_labels as summary_language_labels
-from summaries import summary_pipeline
-from transcription import captions as transcript_captions
 
 INDEX_SCHEMA_VERSION = "3"
 TOKENIZER_SPEC = "porter unicode61 remove_diacritics 2"
@@ -40,14 +36,67 @@ HARD_MAX_PASSAGE_CHARS = 600
 
 UNTIMED_CHUNK_CHARS = 450
 
+_RACY_MTIME_WINDOW_NS = 25_000_000
+
 _TOKEN_SPLIT_RE = re.compile(r'[^\s"*^():\[\]{}<>,.!?;:/\\|`~+=@#$%&-]+')
 _CJK_CHAR_RE = re.compile(
     r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]"
 )
 _ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_HSPACE_RE = re.compile(r"[ \t]+")
+_HEADING_2_6_RE = re.compile(r"^#{2,6}\s+")
+_HEADING_1_RE = re.compile(r"^#\s+")
+_HEADING_ANY_RE = re.compile(r"^#{1,6}\s+")
+_LIST_BULLET_RE = re.compile(r"^[-*]\s+")
+_SPEAKER_NUM_RE = re.compile(r"speaker\s+(\d+)", re.IGNORECASE)
+_SPEAKER_UNDERSCORE_RE = re.compile(r"speaker_(\d{2})", re.IGNORECASE)
+
+_SUMMARY_META_LINE_RE_CACHE: Optional[re.Pattern[str]] = None
+_MEETING_NORM_CACHE = None
+_SUMMARY_PIPELINE_CACHE = None
+_CAPTIONS_MODULE_CACHE = None
 
 
-def _build_summary_meta_line_re() -> re.Pattern[str]:
+def _get_meeting_manager_cls():
+    from meeting_manager import MeetingManager
+    return MeetingManager
+
+
+def _get_meeting_norm():
+    global _MEETING_NORM_CACHE
+    if _MEETING_NORM_CACHE is None:
+        from meetings import normalization as meeting_norm
+        _MEETING_NORM_CACHE = meeting_norm
+    return _MEETING_NORM_CACHE
+
+
+def _get_speaker_names_helpers():
+    from meetings.speaker_names import normalize_speaker_names, speaker_names_hash
+    return normalize_speaker_names, speaker_names_hash
+
+
+def _get_summary_pipeline():
+    global _SUMMARY_PIPELINE_CACHE
+    if _SUMMARY_PIPELINE_CACHE is None:
+        from summaries import summary_pipeline
+        _SUMMARY_PIPELINE_CACHE = summary_pipeline
+    return _SUMMARY_PIPELINE_CACHE
+
+
+def _get_captions_module():
+    global _CAPTIONS_MODULE_CACHE
+    if _CAPTIONS_MODULE_CACHE is None:
+        from transcription import captions as transcript_captions
+        _CAPTIONS_MODULE_CACHE = transcript_captions
+    return _CAPTIONS_MODULE_CACHE
+
+
+def _get_summary_meta_line_re() -> re.Pattern[str]:
+    global _SUMMARY_META_LINE_RE_CACHE
+    if _SUMMARY_META_LINE_RE_CACHE is not None:
+        return _SUMMARY_META_LINE_RE_CACHE
+    from summaries import language_labels as summary_language_labels
+
     keys = {
         "Profile",
         "Model",
@@ -66,13 +115,11 @@ def _build_summary_meta_line_re() -> re.Pattern[str]:
         keys.update(row[8:11])
     keys.update(summary_language_labels.TAG_META_LABELS.values())
     escaped = "|".join(sorted((re.escape(k) for k in keys if k), key=len, reverse=True))
-    return re.compile(
+    _SUMMARY_META_LINE_RE_CACHE = re.compile(
         rf"^\*\*(?:{escaped}):?\*\*.*$",
         re.IGNORECASE,
     )
-
-
-_SUMMARY_META_LINE_RE = _build_summary_meta_line_re()
+    return _SUMMARY_META_LINE_RE_CACHE
 
 
 def _utc_now_iso() -> str:
@@ -80,13 +127,23 @@ def _utc_now_iso() -> str:
 
 
 def _strip_sentinels(value: Any) -> str:
-    cleaned = str(value or "").replace(SNIPPET_START, "").replace(SNIPPET_END, "")
-    return re.sub(r"[ \t]+", " ", cleaned).strip()
+    cleaned = value if type(value) is str else str(value or "")
+    if SNIPPET_START in cleaned:
+        cleaned = cleaned.replace(SNIPPET_START, "")
+    if SNIPPET_END in cleaned:
+        cleaned = cleaned.replace(SNIPPET_END, "")
+    if "\t" in cleaned or "  " in cleaned:
+        cleaned = _HSPACE_RE.sub(" ", cleaned)
+    return cleaned.strip()
 
 
 def _clean_inline(value: Any) -> str:
-    cleaned = str(value or "").replace(SNIPPET_START, "").replace(SNIPPET_END, "")
-    return re.sub(r"\s+", " ", cleaned).strip()
+    cleaned = value if type(value) is str else str(value or "")
+    if SNIPPET_START in cleaned:
+        cleaned = cleaned.replace(SNIPPET_START, "")
+    if SNIPPET_END in cleaned:
+        cleaned = cleaned.replace(SNIPPET_END, "")
+    return " ".join(cleaned.split())
 
 
 def _contains_cjk(text: str) -> bool:
@@ -407,16 +464,18 @@ def _chunk_plain_paragraphs(
         if reset_speaker:
             current_speaker = ""
 
+    summary_meta_line_re = _get_summary_meta_line_re()
+
     for raw_line in lines:
         stripped = raw_line.strip()
         if not stripped:
             flush_para()
             continue
-        if re.match(r"^#{2,6}\s+", stripped):
+        if _HEADING_2_6_RE.match(stripped):
             before_first_section = False
-        if in_header_preamble and re.match(r"^#\s+", stripped):
+        if in_header_preamble and _HEADING_1_RE.match(stripped):
             continue
-        if (in_header_preamble or (kind == "summary" and before_first_section)) and _SUMMARY_META_LINE_RE.match(stripped):
+        if (in_header_preamble or (kind == "summary" and before_first_section)) and summary_meta_line_re.match(stripped):
             continue
         if stripped in ("---", "***", "___"):
             flush_para(reset_speaker=True)
@@ -428,12 +487,12 @@ def _chunk_plain_paragraphs(
         in_header_preamble = False
         if stripped.startswith("#"):
             flush_para(reset_speaker=True)
-            heading_text = _clean_inline(re.sub(r"^#{1,6}\s+", "", stripped))
+            heading_text = _clean_inline(_HEADING_ANY_RE.sub("", stripped))
             if heading_text:
                 current_lines.append(heading_text)
             continue
 
-        line_body = re.sub(r"^[-*]\s+", "", stripped)
+        line_body = _LIST_BULLET_RE.sub("", stripped)
         if kind == "transcript":
             detected_speaker, speaker_text = _split_markdown_speaker_prefix(line_body)
             if detected_speaker:
@@ -511,8 +570,8 @@ def _split_markdown_speaker_prefix(raw_line: str) -> Tuple[str, str]:
         match = pattern.match(cleaned)
         if match:
             speaker = _clean_inline(match.group("speaker"))
-            numbered = re.fullmatch(r"speaker\s+(\d+)", speaker, re.IGNORECASE)
-            underscored = re.fullmatch(r"speaker_(\d{2})", speaker, re.IGNORECASE)
+            numbered = _SPEAKER_NUM_RE.fullmatch(speaker)
+            underscored = _SPEAKER_UNDERSCORE_RE.fullmatch(speaker)
             if numbered:
                 speaker = f"Speaker {numbered.group(1).lstrip('0') or '0'}"
             elif underscored:
@@ -524,21 +583,28 @@ def _split_markdown_speaker_prefix(raw_line: str) -> Tuple[str, str]:
 
 
 def _build_markdown_passages(transcript_text: str) -> List[Dict[str, Any]]:
+    summary_pipeline = _get_summary_pipeline()
+    ts_re = summary_pipeline.TRANSCRIPT_TIMESTAMP_RE
+    untimed_re = summary_pipeline.UNTIMED_SPEAKER_RE
+    parse_ts = summary_pipeline.parse_timestamp
+
     lines = str(transcript_text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
     passages: List[Dict[str, Any]] = []
     index = 0
     plain_lines: List[str] = []
 
     def flush_plain() -> None:
+        if not plain_lines:
+            return
         for passage in _chunk_plain_paragraphs("\n".join(plain_lines), kind="transcript"):
             passages.append({**passage, "speaker": passage["speaker"] or None})
         plain_lines.clear()
 
     while index < len(lines):
         stripped = lines[index].strip()
-        ts_match = summary_pipeline.TRANSCRIPT_TIMESTAMP_RE.match(stripped)
+        ts_match = ts_re.match(stripped)
         if not ts_match:
-            untimed = summary_pipeline.UNTIMED_SPEAKER_RE.match(stripped)
+            untimed = untimed_re.match(stripped)
             if not untimed:
                 plain_lines.append(lines[index])
                 index += 1
@@ -551,8 +617,8 @@ def _build_markdown_passages(transcript_text: str) -> List[Dict[str, Any]]:
             while cursor < len(lines):
                 body = lines[cursor].strip()
                 if (not body or body.startswith("#") or body in ("---", "***", "___")
-                        or summary_pipeline.TRANSCRIPT_TIMESTAMP_RE.match(body)
-                        or summary_pipeline.UNTIMED_SPEAKER_RE.match(body)):
+                        or ts_re.match(body)
+                        or untimed_re.match(body)):
                     break
                 text_parts.append(_clean_inline(body))
                 cursor += 1
@@ -564,8 +630,8 @@ def _build_markdown_passages(transcript_text: str) -> List[Dict[str, Any]]:
             continue
 
         flush_plain()
-        start_sec = max(0.0, float(summary_pipeline.parse_timestamp(ts_match.group("start"))))
-        end_sec = max(start_sec, float(summary_pipeline.parse_timestamp(ts_match.group("end"))))
+        start_sec = max(0.0, float(parse_ts(ts_match.group("start"))))
+        end_sec = max(start_sec, float(parse_ts(ts_match.group("end"))))
         start_ms = int(round(start_sec * 1000.0))
         end_ms = max(start_ms + 100, int(round(end_sec * 1000.0)))
 
@@ -583,9 +649,9 @@ def _build_markdown_passages(transcript_text: str) -> List[Dict[str, Any]]:
         while cursor < len(lines):
             next_stripped = lines[cursor].strip()
             if (
-                summary_pipeline.TRANSCRIPT_TIMESTAMP_RE.match(next_stripped)
-                or summary_pipeline.UNTIMED_SPEAKER_RE.match(next_stripped)
-                or re.match(r"^#{1,6}\s+", next_stripped)
+                ts_re.match(next_stripped)
+                or untimed_re.match(next_stripped)
+                or _HEADING_ANY_RE.match(next_stripped)
                 or next_stripped in ("---", "***", "___")
             ):
                 break
@@ -619,107 +685,355 @@ def _build_markdown_passages(transcript_text: str) -> List[Dict[str, Any]]:
     return passages
 
 
-def _resolve_meeting_captions(
-    manager: MeetingManager,
-    meeting: Dict[str, Any],
-    transcript_hash: str,
-) -> Tuple[str, Optional[List[Dict[str, Any]]]]:
-    candidates: List[Path] = []
+import stat as _stat
+
+
+def _hash_lf_text(text: str) -> str:
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n") if "\r" in text else text
+    return f"sha256:{hashlib.sha256(normalized.encode('utf-8')).hexdigest()}"
+
+
+def _read_utf8_and_hash(file_path: Path, label: str) -> Tuple[str, str]:
+    try:
+        with open(file_path, "rb") as handle:
+            raw = handle.read()
+    except OSError as exc:
+        print(f"Warning: Could not read {label}: {exc}", file=sys.stderr)
+        return "", ""
+    try:
+        text = raw.decode("utf-8")
+        if b"\r" not in raw:
+            return text, f"sha256:{hashlib.sha256(raw).hexdigest()}"
+        normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+        return text, f"sha256:{hashlib.sha256(normalized.encode('utf-8')).hexdigest()}"
+    except UnicodeDecodeError:
+        text = raw.decode("utf-8", errors="replace")
+        return text, _hash_lf_text(text)
+
+
+def _format_stat_sig(file_path: Optional[Path], st: Optional[os.stat_result]) -> str:
+    if file_path is None or st is None:
+        return ""
+    return f"{file_path}|{st.st_mtime_ns}|{st.st_size}|{st.st_ino}"
+
+
+def _is_racy_mtime(mtime_ns: int, now_ns: int) -> bool:
+    return abs(now_ns - mtime_ns) < _RACY_MTIME_WINDOW_NS
+
+
+def _compute_sync_fingerprint(
+    recordings_dir: Path,
+    extra_dirs: Sequence[str] = (),
+) -> Tuple[str, bool]:
+    """Return (fingerprint, is_racy) using O(1) stat calls on recordings_dir & meetings.json."""
+    now_ns = time.time_ns()
+    racy = False
+
+    try:
+        rec_st = os.stat(recordings_dir)
+        rec_part = f"1:{rec_st.st_mtime_ns}:{rec_st.st_ctime_ns}:{rec_st.st_ino}"
+        if _is_racy_mtime(rec_st.st_mtime_ns, now_ns):
+            racy = True
+    except OSError:
+        rec_part = "0"
+
+    meetings_file = recordings_dir / "meetings.json"
+    try:
+        mj_st = os.lstat(meetings_file)
+        if _stat.S_ISLNK(mj_st.st_mode):
+            return "", True
+        mj_part = f"1:{mj_st.st_mtime_ns}:{mj_st.st_ctime_ns}:{mj_st.st_size}:{mj_st.st_ino}"
+        if _is_racy_mtime(mj_st.st_mtime_ns, now_ns):
+            racy = True
+    except OSError:
+        mj_part = "0"
+
+    extra_parts: List[str] = []
+    for rel_dir in extra_dirs:
+        if not rel_dir:
+            continue
+        sub = recordings_dir / rel_dir
+        try:
+            sub_st = os.stat(sub)
+            extra_parts.append(f"{rel_dir}=1:{sub_st.st_mtime_ns}:{sub_st.st_ctime_ns}:{sub_st.st_ino}")
+            if _is_racy_mtime(sub_st.st_mtime_ns, now_ns):
+                racy = True
+        except OSError:
+            extra_parts.append(f"{rel_dir}=0")
+
+    fp = f"v1|{rec_part}|{mj_part}|{'|'.join(extra_parts)}"
+    return fp, racy
+
+
+class _RecordingsScanContext:
+    """Single-pass directory entry index for fast, symlink-safe file resolution during sync."""
+
+    def __init__(self, recordings_dir: Path) -> None:
+        self.recordings_dir = recordings_dir
+        self.resolved_dir_str = os.path.realpath(str(recordings_dir))
+        self.resolved_dir_path = Path(self.resolved_dir_str)
+        self.resolved_dir_norm = os.path.normcase(self.resolved_dir_str)
+        self.raw_dir_norm = os.path.normcase(os.path.normpath(str(recordings_dir)))
+        self.entries: Dict[str, os.DirEntry[str]] = {}
+        self.stat_cache: Dict[str, Optional[os.stat_result]] = {}
+        self.extra_dirs: set[str] = set()
+        try:
+            with os.scandir(self.resolved_dir_str) as iterator:
+                for entry in iterator:
+                    self.entries[os.path.normcase(entry.name)] = entry
+        except OSError:
+            pass
+
+    def _entry_stat(self, key: str, entry: os.DirEntry[str]) -> Optional[os.stat_result]:
+        if key in self.stat_cache:
+            return self.stat_cache[key]
+        try:
+            st = entry.stat(follow_symlinks=False)
+        except OSError:
+            st = None
+        self.stat_cache[key] = st
+        return st
+
+    def resolve_file(
+        self,
+        manager: Any,
+        raw_path: Any,
+        *,
+        allowed_suffixes: Tuple[str, ...],
+        label: str,
+    ) -> Tuple[Optional[Path], Optional[os.stat_result]]:
+        if not raw_path:
+            return None, None
+        raw_str = str(raw_path)
+        norm_path = os.path.normpath(raw_str)
+        parent_str, name = os.path.split(norm_path)
+        parent_norm = os.path.normcase(parent_str)
+
+        if name and (parent_norm == self.resolved_dir_norm or parent_norm == self.raw_dir_norm):
+            suffix = os.path.splitext(name)[1].lower()
+            if suffix not in allowed_suffixes:
+                print(
+                    f"Warning: Ignoring {label} path with unsupported extension: {raw_str}",
+                    file=sys.stderr,
+                )
+                return None, None
+            key = os.path.normcase(name)
+            entry = self.entries.get(key)
+            if entry is None:
+                return None, None
+            if entry.is_symlink():
+                print(f"Warning: Ignoring symlink {label}: {raw_str}", file=sys.stderr)
+                return None, None
+            st = self._entry_stat(key, entry)
+            if st is None or not _stat.S_ISREG(st.st_mode):
+                return None, None
+            return self.resolved_dir_path / entry.name, st
+
+        safe_path = manager._resolve_accessible_recordings_file(
+            Path(raw_str),
+            allowed_suffixes=allowed_suffixes,
+            must_exist=True,
+            label=label,
+        )
+        if safe_path is None:
+            return None, None
+        try:
+            st = safe_path.stat()
+        except OSError:
+            return None, None
+        try:
+            rel_parent = safe_path.parent.relative_to(self.resolved_dir_path)
+            rel_parent_str = str(rel_parent)
+            if rel_parent_str and rel_parent_str != ".":
+                self.extra_dirs.add(rel_parent_str)
+        except ValueError:
+            pass
+        return safe_path, st
+
+
+def _captions_candidate_paths(meeting: Dict[str, Any]) -> List[str]:
+    candidates: List[str] = []
     explicit_path = meeting.get("captionsPath")
     if explicit_path:
-        candidates.append(Path(str(explicit_path)))
+        candidates.append(str(explicit_path))
     audio_path = meeting.get("audioPath")
     if audio_path:
-        candidates.append(transcript_captions.captions_sidecar_path_for_audio(Path(str(audio_path))))
+        audio_str = str(audio_path)
+        root_part, _ext = os.path.splitext(audio_str)
+        candidates.append(f"{root_part}.captions.json")
+    return candidates
 
+
+def _resolve_meeting_captions(
+    manager: Any,
+    meeting: Dict[str, Any],
+    transcript_hash: str,
+    scan_ctx: Optional[_RecordingsScanContext] = None,
+) -> Tuple[str, Optional[List[Dict[str, Any]]], str]:
+    candidates = _captions_candidate_paths(meeting)
+    if not candidates:
+        return "", None, ""
+
+    transcript_captions = None
     seen = set()
+    sig_parts: List[str] = []
     for candidate in candidates:
-        safe_path = manager._resolve_accessible_recordings_file(
-            candidate,
-            allowed_suffixes=(".json",),
-            must_exist=True,
-            label="captions",
-        )
+        if scan_ctx is not None:
+            safe_path, st = scan_ctx.resolve_file(
+                manager,
+                candidate,
+                allowed_suffixes=(".json",),
+                label="captions",
+            )
+        else:
+            safe_path = manager._resolve_accessible_recordings_file(
+                Path(candidate),
+                allowed_suffixes=(".json",),
+                must_exist=True,
+                label="captions",
+            )
+            try:
+                st = safe_path.stat() if safe_path is not None else None
+            except OSError:
+                st = None
         if safe_path is None:
             continue
         key = str(safe_path)
         if key in seen:
             continue
         seen.add(key)
+        sig_parts.append(_format_stat_sig(safe_path, st))
         try:
-            raw_text = safe_path.read_text(encoding="utf-8")
+            raw_text, raw_hash = _read_utf8_and_hash(safe_path, "captions")
+            if not raw_text:
+                continue
             payload = json.loads(raw_text)
         except (OSError, UnicodeError, json.JSONDecodeError):
             continue
+        if transcript_captions is None:
+            transcript_captions = _get_captions_module()
         valid, _reason = transcript_captions.validate_captions_payload(
             payload,
             expected_transcript_hash=transcript_hash,
             require_non_empty=True,
         )
         if valid:
-            return transcript_captions.hash_transcript_text(raw_text), list(payload["cues"])
+            return raw_hash, list(payload["cues"]), ";".join(sig_parts)
 
-    return "", None
+    return "", None, ";".join(sig_parts)
 
 
 def _resolve_meeting_summary_text(
-    manager: MeetingManager,
+    manager: Any,
     meeting: Dict[str, Any],
     transcript_hash: str,
-) -> Tuple[str, str]:
+    scan_ctx: Optional[_RecordingsScanContext] = None,
+) -> Tuple[str, str, str]:
     summary_meta = (meeting.get("ai") or {}).get("summary")
     if not isinstance(summary_meta, dict):
-        return "", ""
+        return "", "", ""
     status = summary_meta.get("status")
     if status not in (None, "completed"):
-        return "", ""
+        return "", "", ""
 
     expected_hash = str(summary_meta.get("sourceTranscriptHash") or "").strip()
     if expected_hash:
         if expected_hash != transcript_hash:
-            return "", ""
+            return "", "", ""
     else:
         if status != "completed":
-            return "", ""
+            return "", "", ""
         transcription_result = meeting.get("transcriptionResult")
         has_attempt_id = isinstance(transcription_result, dict) and bool(transcription_result.get("attemptId"))
-        has_attempt_path = ".transcript-" in Path(str(meeting.get("transcriptPath") or "")).name
+        has_attempt_path = ".transcript-" in os.path.basename(str(meeting.get("transcriptPath") or ""))
         if has_attempt_id or has_attempt_path:
-            return "", ""
+            return "", "", ""
 
     summary_path = summary_meta.get("markdownPath")
     if not summary_path:
-        return "", ""
-    safe_path = manager._resolve_accessible_recordings_file(
-        Path(str(summary_path)),
-        allowed_suffixes=(".md",),
-        must_exist=True,
-        label="summary",
-    )
+        return "", "", ""
+    if scan_ctx is not None:
+        safe_path, st = scan_ctx.resolve_file(
+            manager,
+            summary_path,
+            allowed_suffixes=(".md",),
+            label="summary",
+        )
+    else:
+        safe_path = manager._resolve_accessible_recordings_file(
+            Path(str(summary_path)),
+            allowed_suffixes=(".md",),
+            must_exist=True,
+            label="summary",
+        )
+        try:
+            st = safe_path.stat() if safe_path is not None else None
+        except OSError:
+            st = None
     if safe_path is None:
-        return "", ""
-    text = manager._read_text_file(safe_path, "summary")
+        return "", "", ""
+    text, text_hash = _read_utf8_and_hash(safe_path, "summary")
+    sig = _format_stat_sig(safe_path, st)
     if not text.strip():
-        return "", ""
-    return transcript_captions.hash_transcript_text(text), text
+        return "", "", sig
+    return text_hash, text, sig
 
 
-def _connect_sqlite(db_path: Path) -> sqlite3.Connection:
+def _connect_sqlite(db_path: Path, *, fast_build: bool = False) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path), timeout=5.0)
     try:
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode = WAL;")
-        conn.execute("PRAGMA synchronous = NORMAL;")
-        conn.execute("PRAGMA busy_timeout = 5000;")
-        conn.execute("PRAGMA foreign_keys = ON;")
+        if fast_build:
+            conn.execute("PRAGMA journal_mode = OFF;")
+            conn.execute("PRAGMA synchronous = OFF;")
+            conn.execute("PRAGMA temp_store = MEMORY;")
+            conn.execute("PRAGMA cache_size = -64000;")
+            conn.execute("PRAGMA locking_mode = EXCLUSIVE;")
+            conn.execute("PRAGMA foreign_keys = OFF;")
+        else:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            conn.execute("PRAGMA synchronous = NORMAL;")
+            conn.execute("PRAGMA busy_timeout = 5000;")
+            conn.execute("PRAGMA foreign_keys = ON;")
+            conn.execute("PRAGMA temp_store = MEMORY;")
+            conn.execute("PRAGMA cache_size = -16000;")
         return conn
     except BaseException:
         conn.close()
         raise
 
 
-def _create_schema(conn: sqlite3.Connection) -> None:
+def _create_indexes_and_triggers(conn: sqlite3.Connection) -> None:
+    conn.executescript(
+        """
+        CREATE INDEX IF NOT EXISTS idx_passages_meeting_seq
+            ON passages(meeting_id, seq_index);
+
+        CREATE INDEX IF NOT EXISTS idx_indexed_meetings_date
+            ON indexed_meetings(date_iso DESC);
+
+        CREATE TRIGGER IF NOT EXISTS passages_ai AFTER INSERT ON passages BEGIN
+            INSERT INTO passages_fts(rowid, title, speaker, text)
+            VALUES (new.passage_id, new.title, new.speaker, new.text);
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS passages_ad AFTER DELETE ON passages BEGIN
+            INSERT INTO passages_fts(passages_fts, rowid, title, speaker, text)
+            VALUES ('delete', old.passage_id, old.title, old.speaker, old.text);
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS passages_au AFTER UPDATE ON passages BEGIN
+            INSERT INTO passages_fts(passages_fts, rowid, title, speaker, text)
+            VALUES ('delete', old.passage_id, old.title, old.speaker, old.text);
+            INSERT INTO passages_fts(rowid, title, speaker, text)
+            VALUES (new.passage_id, new.title, new.speaker, new.text);
+        END;
+        """
+    )
+
+
+def _create_schema(conn: sqlite3.Connection, *, defer_fts_triggers: bool = False) -> None:
     conn.executescript(
         f"""
         CREATE TABLE IF NOT EXISTS index_meta (
@@ -742,6 +1056,13 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             updated_at TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS meeting_file_stats (
+            meeting_id TEXT PRIMARY KEY,
+            transcript_sig TEXT NOT NULL,
+            captions_sig TEXT NOT NULL,
+            summary_sig TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS passages (
             passage_id INTEGER PRIMARY KEY AUTOINCREMENT,
             meeting_id TEXT NOT NULL REFERENCES indexed_meetings(meeting_id) ON DELETE CASCADE,
@@ -755,12 +1076,6 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             source_transcript_hash TEXT NOT NULL
         );
 
-        CREATE INDEX IF NOT EXISTS idx_passages_meeting_seq
-            ON passages(meeting_id, seq_index);
-
-        CREATE INDEX IF NOT EXISTS idx_indexed_meetings_date
-            ON indexed_meetings(date_iso DESC);
-
         CREATE VIRTUAL TABLE IF NOT EXISTS passages_fts USING fts5(
             title,
             speaker,
@@ -769,25 +1084,10 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             content_rowid='passage_id',
             tokenize='{TOKENIZER_SPEC}'
         );
-
-        CREATE TRIGGER IF NOT EXISTS passages_ai AFTER INSERT ON passages BEGIN
-            INSERT INTO passages_fts(rowid, title, speaker, text)
-            VALUES (new.passage_id, new.title, new.speaker, new.text);
-        END;
-
-        CREATE TRIGGER IF NOT EXISTS passages_ad AFTER DELETE ON passages BEGIN
-            INSERT INTO passages_fts(passages_fts, rowid, title, speaker, text)
-            VALUES ('delete', old.passage_id, old.title, old.speaker, old.text);
-        END;
-
-        CREATE TRIGGER IF NOT EXISTS passages_au AFTER UPDATE ON passages BEGIN
-            INSERT INTO passages_fts(passages_fts, rowid, title, speaker, text)
-            VALUES ('delete', old.passage_id, old.title, old.speaker, old.text);
-            INSERT INTO passages_fts(rowid, title, speaker, text)
-            VALUES (new.passage_id, new.title, new.speaker, new.text);
-        END;
         """
     )
+    if not defer_fts_triggers:
+        _create_indexes_and_triggers(conn)
     conn.execute(
         "INSERT OR REPLACE INTO index_meta(key, value) VALUES ('schema_version', ?)",
         (INDEX_SCHEMA_VERSION,),
@@ -820,7 +1120,7 @@ def _schema_is_valid(conn: sqlite3.Connection) -> bool:
         }
         if not {"tag", "speaker_names_hash"}.issubset(cols):
             return False
-        conn.execute("SELECT count(*) FROM passages_fts").fetchone()
+        conn.execute("SELECT rowid FROM passages_fts LIMIT 1").fetchone()
         return True
     except sqlite3.DatabaseError as error:
         _raise_if_busy(error)
@@ -836,14 +1136,12 @@ def _remove_sqlite_sidecars(db_path: Path) -> None:
             pass
 
 
-def _extract_meeting_snapshot(
-    manager: MeetingManager,
-    meeting: Dict[str, Any],
-) -> Optional[Dict[str, Any]]:
+def _extract_meeting_header(meeting: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     meeting_id = str(meeting.get("id") or "").strip()
     if not meeting_id:
         return None
-
+    meeting_norm = _get_meeting_norm()
+    normalize_speaker_names, speaker_names_hash = _get_speaker_names_helpers()
     title = _clean_inline(meeting.get("title") or "Untitled recording") or "Untitled recording"
     date_iso = _clean_inline(meeting.get("date") or "")
     duration_sec = _parse_duration_seconds(meeting)
@@ -854,39 +1152,9 @@ def _extract_meeting_snapshot(
     speaker_names = normalize_speaker_names(speaker_names)
     names_hash = speaker_names_hash(speaker_names)
     status = str(meeting.get("transcriptionStatus") or "completed").strip().lower()
-    title_hash = transcript_captions.hash_transcript_text(
+    title_hash = _hash_lf_text(
         f"{title}|{date_iso}|{language}|{status}|{tag}|{names_hash}"
     )
-
-    transcript_text = ""
-    raw_transcript_path = meeting.get("transcriptPath")
-    if raw_transcript_path:
-        safe_transcript_path = manager._resolve_accessible_recordings_file(
-            Path(str(raw_transcript_path)),
-            allowed_suffixes=(".md",),
-            must_exist=True,
-            label="transcript",
-        )
-        if safe_transcript_path is not None:
-            transcript_text = manager._read_transcript_text(safe_transcript_path)
-
-    if not transcript_text and meeting.get("transcript"):
-        transcript_text = str(meeting["transcript"])
-
-    transcript_hash = ""
-    captions_hash = ""
-    summary_hash = ""
-    caption_cues: Optional[List[Dict[str, Any]]] = None
-    summary_text = ""
-
-    if transcript_text.strip() and not _is_placeholder_transcript(transcript_text, status):
-        transcript_hash = transcript_captions.hash_transcript_text(transcript_text)
-        captions_hash, caption_cues = _resolve_meeting_captions(manager, meeting, transcript_hash)
-        summary_hash, summary_text = _resolve_meeting_summary_text(manager, meeting, transcript_hash)
-        if summary_hash:
-            # Reindex existing summaries when passage extraction rules change.
-            summary_hash = transcript_captions.hash_transcript_text(f"summary-passages-v2|{summary_hash}")
-
     return {
         "meeting_id": meeting_id,
         "title": title,
@@ -894,15 +1162,156 @@ def _extract_meeting_snapshot(
         "duration_sec": duration_sec,
         "language": language,
         "tag": tag,
-        "speaker_names_hash": names_hash,
         "speaker_names": speaker_names,
+        "speaker_names_hash": names_hash,
+        "status": status,
+        "title_hash": title_hash,
+    }
+
+
+def _stat_meeting_files_fast(
+    manager: Any,
+    meeting: Dict[str, Any],
+    scan_ctx: _RecordingsScanContext,
+    now_ns: int,
+) -> Optional[Tuple[str, str, str]]:
+    """Compute stat-only file signatures without reading file contents; returns None if racy or inline transcript."""
+    if meeting.get("transcript"):
+        return None
+
+    transcript_sig = ""
+    raw_transcript_path = meeting.get("transcriptPath")
+    if raw_transcript_path:
+        t_path, t_st = scan_ctx.resolve_file(
+            manager,
+            raw_transcript_path,
+            allowed_suffixes=(".md",),
+            label="transcript",
+        )
+        if t_st is not None and _is_racy_mtime(t_st.st_mtime_ns, now_ns):
+            return None
+        transcript_sig = _format_stat_sig(t_path, t_st)
+
+    cap_parts: List[str] = []
+    seen_cap = set()
+    for candidate in _captions_candidate_paths(meeting):
+        c_path, c_st = scan_ctx.resolve_file(
+            manager,
+            candidate,
+            allowed_suffixes=(".json",),
+            label="captions",
+        )
+        if c_path is None:
+            continue
+        key = str(c_path)
+        if key in seen_cap:
+            continue
+        seen_cap.add(key)
+        if c_st is not None and _is_racy_mtime(c_st.st_mtime_ns, now_ns):
+            return None
+        cap_parts.append(_format_stat_sig(c_path, c_st))
+    captions_sig = ";".join(cap_parts)
+
+    summary_sig = ""
+    summary_meta = (meeting.get("ai") or {}).get("summary")
+    if isinstance(summary_meta, dict) and summary_meta.get("status") in (None, "completed"):
+        summary_path = summary_meta.get("markdownPath")
+        if summary_path:
+            s_path, s_st = scan_ctx.resolve_file(
+                manager,
+                summary_path,
+                allowed_suffixes=(".md",),
+                label="summary",
+            )
+            if s_st is not None and _is_racy_mtime(s_st.st_mtime_ns, now_ns):
+                return None
+            summary_sig = _format_stat_sig(s_path, s_st)
+
+    return transcript_sig, captions_sig, summary_sig
+
+
+def _extract_meeting_snapshot(
+    manager: Any,
+    meeting: Dict[str, Any],
+    *,
+    scan_ctx: Optional[_RecordingsScanContext] = None,
+    header: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    hdr = header if header is not None else _extract_meeting_header(meeting)
+    if hdr is None:
+        return None
+
+    status = hdr["status"]
+    transcript_text = ""
+    transcript_file_hash = ""
+    transcript_sig = ""
+    raw_transcript_path = meeting.get("transcriptPath")
+    if raw_transcript_path:
+        if scan_ctx is not None:
+            safe_transcript_path, t_st = scan_ctx.resolve_file(
+                manager,
+                raw_transcript_path,
+                allowed_suffixes=(".md",),
+                label="transcript",
+            )
+        else:
+            safe_transcript_path = manager._resolve_accessible_recordings_file(
+                Path(str(raw_transcript_path)),
+                allowed_suffixes=(".md",),
+                must_exist=True,
+                label="transcript",
+            )
+            try:
+                t_st = safe_transcript_path.stat() if safe_transcript_path is not None else None
+            except OSError:
+                t_st = None
+        if safe_transcript_path is not None:
+            transcript_text, transcript_file_hash = _read_utf8_and_hash(safe_transcript_path, "transcript")
+            transcript_sig = _format_stat_sig(safe_transcript_path, t_st)
+
+    if not transcript_text and meeting.get("transcript"):
+        transcript_text = str(meeting["transcript"])
+        transcript_file_hash = _hash_lf_text(transcript_text)
+
+    transcript_hash = ""
+    captions_hash = ""
+    summary_hash = ""
+    captions_sig = ""
+    summary_sig = ""
+    caption_cues: Optional[List[Dict[str, Any]]] = None
+    summary_text = ""
+
+    if transcript_text.strip() and not _is_placeholder_transcript(transcript_text, status):
+        transcript_hash = transcript_file_hash or _hash_lf_text(transcript_text)
+        captions_hash, caption_cues, captions_sig = _resolve_meeting_captions(
+            manager, meeting, transcript_hash, scan_ctx=scan_ctx
+        )
+        summary_hash, summary_text, summary_sig = _resolve_meeting_summary_text(
+            manager, meeting, transcript_hash, scan_ctx=scan_ctx
+        )
+        if summary_hash:
+            # Reindex existing summaries when passage extraction rules change.
+            summary_hash = _hash_lf_text(f"summary-passages-v2|{summary_hash}")
+
+    return {
+        "meeting_id": hdr["meeting_id"],
+        "title": hdr["title"],
+        "date_iso": hdr["date_iso"],
+        "duration_sec": hdr["duration_sec"],
+        "language": hdr["language"],
+        "tag": hdr["tag"],
+        "speaker_names_hash": hdr["speaker_names_hash"],
+        "speaker_names": hdr["speaker_names"],
         "transcript_hash": transcript_hash,
         "summary_hash": summary_hash,
         "captions_hash": captions_hash,
-        "title_hash": title_hash,
+        "title_hash": hdr["title_hash"],
         "transcript_text": transcript_text,
         "caption_cues": caption_cues,
         "summary_text": summary_text,
+        "transcript_sig": transcript_sig,
+        "captions_sig": captions_sig,
+        "summary_sig": summary_sig,
     }
 
 
@@ -930,10 +1339,13 @@ def _build_passages_for_snapshot(snapshot: Dict[str, Any]) -> List[Dict[str, Any
         else:
             transcript_passages = _build_markdown_passages(snapshot["transcript_text"])
 
+        speaker_names = snapshot["speaker_names"]
         for item in transcript_passages:
             text = _strip_sentinels(item["text"])
             if not text:
                 continue
+            raw_speaker = item.get("speaker") or ""
+            resolved_speaker = speaker_names.get(raw_speaker) or raw_speaker
             passages.append(
                 {
                     "kind": "transcript",
@@ -941,7 +1353,7 @@ def _build_passages_for_snapshot(snapshot: Dict[str, Any]) -> List[Dict[str, Any
                     "start_ms": item["start_ms"],
                     "end_ms": item["end_ms"],
                     "title": title,
-                    "speaker": _strip_sentinels(snapshot["speaker_names"].get(item.get("speaker", "")) or item.get("speaker", "")),
+                    "speaker": _strip_sentinels(resolved_speaker) if resolved_speaker else "",
                     "text": text,
                     "source_transcript_hash": transcript_hash,
                 }
@@ -970,59 +1382,142 @@ def _build_passages_for_snapshot(snapshot: Dict[str, Any]) -> List[Dict[str, Any
     return passages
 
 
-def _sync_connection(conn: sqlite3.Connection, recordings_dir: Path) -> Dict[str, Any]:
+def _try_noop_sync_fast_path(
+    conn: sqlite3.Connection,
+    recordings_dir: Path,
+) -> Optional[Dict[str, Any]]:
+    """Return cached sync stats in O(1) when recordings_dir & meetings.json are unchanged."""
+    meta_rows = conn.execute(
+        """
+        SELECT key, value FROM index_meta
+        WHERE key IN (
+            'sync_fingerprint',
+            'sync_extra_dirs',
+            'total_meetings',
+            'total_passages',
+            'last_synced_at'
+        )
+        """
+    ).fetchall()
+    meta = {row["key"]: row["value"] for row in meta_rows}
+    stored_fp = meta.get("sync_fingerprint")
+    if not stored_fp:
+        return None
+    total_meetings_raw = meta.get("total_meetings")
+    total_passages_raw = meta.get("total_passages")
+    if total_meetings_raw is None or total_passages_raw is None:
+        return None
+
+    extra_dirs_raw = meta.get("sync_extra_dirs") or ""
+    extra_dirs = [d for d in extra_dirs_raw.split("\n") if d] if extra_dirs_raw else ()
+    current_fp, is_racy = _compute_sync_fingerprint(recordings_dir, extra_dirs)
+    if is_racy or not current_fp or current_fp != stored_fp:
+        return None
+
+    return {
+        "schemaVersion": INDEX_SCHEMA_VERSION,
+        "syncedMeetings": 0,
+        "removedMeetings": 0,
+        "totalMeetings": int(total_meetings_raw),
+        "totalPassages": int(total_passages_raw),
+        "lastSyncedAt": meta.get("last_synced_at") or _utc_now_iso(),
+    }
+
+
+def _sync_connection(
+    conn: sqlite3.Connection,
+    recordings_dir: Path,
+    *,
+    fresh_build: bool = False,
+) -> Dict[str, Any]:
+    if not fresh_build:
+        fast_stats = _try_noop_sync_fast_path(conn, recordings_dir)
+        if fast_stats is not None:
+            return fast_stats
+
+    MeetingManager = _get_meeting_manager_cls()
     manager = MeetingManager(recordings_dir=str(recordings_dir))
     meetings = manager.list_meetings()
+    # Capture the baseline fingerprint after list_meetings() so first-time
+    # creation of meetings.json.lock does not invalidate stable_fp.
+    pre_fp_base, _pre_racy = _compute_sync_fingerprint(recordings_dir)
+    scan_ctx = _RecordingsScanContext(recordings_dir)
+    now_ns = time.time_ns()
 
-    existing_rows = {
-        row["meeting_id"]: dict(row)
-        for row in conn.execute(
-            "SELECT meeting_id, transcript_hash, summary_hash, captions_hash, title_hash, tag, speaker_names_hash FROM indexed_meetings"
-        ).fetchall()
-    }
+    if fresh_build:
+        existing_rows: Dict[str, Dict[str, Any]] = {}
+        existing_file_stats: Dict[str, Tuple[str, str, str]] = {}
+    else:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS meeting_file_stats (
+                meeting_id TEXT PRIMARY KEY,
+                transcript_sig TEXT NOT NULL,
+                captions_sig TEXT NOT NULL,
+                summary_sig TEXT NOT NULL
+            )
+            """
+        )
+        existing_rows = {
+            row["meeting_id"]: dict(row)
+            for row in conn.execute(
+                "SELECT meeting_id, transcript_hash, summary_hash, captions_hash, title_hash, tag, speaker_names_hash FROM indexed_meetings"
+            ).fetchall()
+        }
+        existing_file_stats = {
+            row["meeting_id"]: (row["transcript_sig"], row["captions_sig"], row["summary_sig"])
+            for row in conn.execute(
+                "SELECT meeting_id, transcript_sig, captions_sig, summary_sig FROM meeting_file_stats"
+            ).fetchall()
+        }
 
     snapshots: List[Dict[str, Any]] = []
     live_ids = set()
     for meeting in meetings:
-        snap = _extract_meeting_snapshot(manager, meeting)
-        if snap is None or snap["meeting_id"] in live_ids:
+        hdr = _extract_meeting_header(meeting)
+        if hdr is None:
             continue
-        live_ids.add(snap["meeting_id"])
-        snapshots.append(snap)
+        mid = hdr["meeting_id"]
+        if mid in live_ids:
+            continue
+        live_ids.add(mid)
+
+        prev = existing_rows.get(mid)
+        prev_sigs = existing_file_stats.get(mid)
+        if (
+            prev is not None
+            and prev_sigs is not None
+            and prev["title_hash"] == hdr["title_hash"]
+            and prev["tag"] == hdr["tag"]
+            and prev["speaker_names_hash"] == hdr["speaker_names_hash"]
+        ):
+            fast_sigs = _stat_meeting_files_fast(manager, meeting, scan_ctx, now_ns)
+            if fast_sigs is not None and fast_sigs == prev_sigs:
+                continue
+
+        snap = _extract_meeting_snapshot(manager, meeting, scan_ctx=scan_ctx, header=hdr)
+        if snap is not None:
+            snapshots.append(snap)
 
     removed_ids = [mid for mid in existing_rows if mid not in live_ids]
     added_or_updated = 0
     now_iso = _utc_now_iso()
 
-    with conn:
-        for mid in removed_ids:
-            conn.execute("DELETE FROM passages WHERE meeting_id = ?", (mid,))
-            conn.execute("DELETE FROM indexed_meetings WHERE meeting_id = ?", (mid,))
+    extra_dirs_sorted = sorted(scan_ctx.extra_dirs)
+    post_fp, _post_racy = _compute_sync_fingerprint(recordings_dir, extra_dirs_sorted)
+    if extra_dirs_sorted:
+        pre_fp_check, _ = _compute_sync_fingerprint(recordings_dir, extra_dirs_sorted)
+        stable_fp = post_fp if pre_fp_check == post_fp else ""
+    else:
+        stable_fp = post_fp if pre_fp_base == post_fp else ""
 
+    if fresh_build:
+        meeting_rows = []
+        file_stat_rows = []
+        passage_rows = []
         for snap in snapshots:
             mid = snap["meeting_id"]
-            prev = existing_rows.get(mid)
-            if (
-                prev
-                and prev["title_hash"] == snap["title_hash"]
-                and prev["transcript_hash"] == snap["transcript_hash"]
-                and prev["captions_hash"] == snap["captions_hash"]
-                and prev["summary_hash"] == snap["summary_hash"]
-                and prev["tag"] == snap["tag"]
-                and prev["speaker_names_hash"] == snap["speaker_names_hash"]
-            ):
-                continue
-
-            passages = _build_passages_for_snapshot(snap)
-            conn.execute("DELETE FROM passages WHERE meeting_id = ?", (mid,))
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO indexed_meetings (
-                    meeting_id, title, date_iso, duration_sec, language,
-                    tag, speaker_names_hash,
-                    transcript_hash, summary_hash, captions_hash, title_hash, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+            meeting_rows.append(
                 (
                     mid,
                     snap["title"],
@@ -1036,16 +1531,13 @@ def _sync_connection(conn: sqlite3.Connection, recordings_dir: Path) -> Dict[str
                     snap["captions_hash"],
                     snap["title_hash"],
                     now_iso,
-                ),
+                )
             )
-            conn.executemany(
-                """
-                INSERT INTO passages (
-                    meeting_id, kind, seq_index, start_ms, end_ms,
-                    title, speaker, text, source_transcript_hash
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
+            file_stat_rows.append(
+                (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"])
+            )
+            for p in _build_passages_for_snapshot(snap):
+                passage_rows.append(
                     (
                         mid,
                         p["kind"],
@@ -1057,18 +1549,157 @@ def _sync_connection(conn: sqlite3.Connection, recordings_dir: Path) -> Dict[str
                         p["text"],
                         p["source_transcript_hash"],
                     )
-                    for p in passages
-                ],
-            )
+                )
             added_or_updated += 1
 
-        conn.execute(
-            "INSERT OR REPLACE INTO index_meta(key, value) VALUES ('last_synced_at', ?)",
-            (now_iso,),
-        )
+        total_meetings = len(meeting_rows)
+        total_passages = len(passage_rows)
 
-    total_meetings = conn.execute("SELECT COUNT(*) FROM indexed_meetings").fetchone()[0]
-    total_passages = conn.execute("SELECT COUNT(*) FROM passages").fetchone()[0]
+        with conn:
+            if meeting_rows:
+                conn.executemany(
+                    """
+                    INSERT INTO indexed_meetings (
+                        meeting_id, title, date_iso, duration_sec, language,
+                        tag, speaker_names_hash,
+                        transcript_hash, summary_hash, captions_hash, title_hash, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    meeting_rows,
+                )
+                conn.executemany(
+                    """
+                    INSERT INTO meeting_file_stats (
+                        meeting_id, transcript_sig, captions_sig, summary_sig
+                    ) VALUES (?, ?, ?, ?)
+                    """,
+                    file_stat_rows,
+                )
+            if passage_rows:
+                conn.executemany(
+                    """
+                    INSERT INTO passages (
+                        meeting_id, kind, seq_index, start_ms, end_ms,
+                        title, speaker, text, source_transcript_hash
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    passage_rows,
+                )
+            conn.executemany(
+                "INSERT OR REPLACE INTO index_meta(key, value) VALUES (?, ?)",
+                [
+                    ("last_synced_at", now_iso),
+                    ("sync_fingerprint", stable_fp),
+                    ("sync_extra_dirs", "\n".join(extra_dirs_sorted)),
+                    ("total_meetings", str(total_meetings)),
+                    ("total_passages", str(total_passages)),
+                ],
+            )
+    else:
+        stat_refresh_rows: List[Tuple[str, str, str, str]] = []
+        with conn:
+            for mid in removed_ids:
+                conn.execute("DELETE FROM passages WHERE meeting_id = ?", (mid,))
+                conn.execute("DELETE FROM indexed_meetings WHERE meeting_id = ?", (mid,))
+                conn.execute("DELETE FROM meeting_file_stats WHERE meeting_id = ?", (mid,))
+
+            for snap in snapshots:
+                mid = snap["meeting_id"]
+                prev = existing_rows.get(mid)
+                if (
+                    prev
+                    and prev["title_hash"] == snap["title_hash"]
+                    and prev["transcript_hash"] == snap["transcript_hash"]
+                    and prev["captions_hash"] == snap["captions_hash"]
+                    and prev["summary_hash"] == snap["summary_hash"]
+                    and prev["tag"] == snap["tag"]
+                    and prev["speaker_names_hash"] == snap["speaker_names_hash"]
+                ):
+                    stat_refresh_rows.append(
+                        (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"])
+                    )
+                    continue
+
+                passages = _build_passages_for_snapshot(snap)
+                conn.execute("DELETE FROM passages WHERE meeting_id = ?", (mid,))
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO indexed_meetings (
+                        meeting_id, title, date_iso, duration_sec, language,
+                        tag, speaker_names_hash,
+                        transcript_hash, summary_hash, captions_hash, title_hash, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        mid,
+                        snap["title"],
+                        snap["date_iso"],
+                        snap["duration_sec"],
+                        snap["language"],
+                        snap["tag"],
+                        snap["speaker_names_hash"],
+                        snap["transcript_hash"],
+                        snap["summary_hash"],
+                        snap["captions_hash"],
+                        snap["title_hash"],
+                        now_iso,
+                    ),
+                )
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO meeting_file_stats (
+                        meeting_id, transcript_sig, captions_sig, summary_sig
+                    ) VALUES (?, ?, ?, ?)
+                    """,
+                    (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"]),
+                )
+                conn.executemany(
+                    """
+                    INSERT INTO passages (
+                        meeting_id, kind, seq_index, start_ms, end_ms,
+                        title, speaker, text, source_transcript_hash
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            mid,
+                            p["kind"],
+                            p["seq_index"],
+                            p["start_ms"],
+                            p["end_ms"],
+                            p["title"],
+                            p["speaker"],
+                            p["text"],
+                            p["source_transcript_hash"],
+                        )
+                        for p in passages
+                    ],
+                )
+                added_or_updated += 1
+
+            if stat_refresh_rows:
+                conn.executemany(
+                    """
+                    INSERT OR REPLACE INTO meeting_file_stats (
+                        meeting_id, transcript_sig, captions_sig, summary_sig
+                    ) VALUES (?, ?, ?, ?)
+                    """,
+                    stat_refresh_rows,
+                )
+
+            total_meetings = int(conn.execute("SELECT COUNT(*) FROM indexed_meetings").fetchone()[0])
+            total_passages = int(conn.execute("SELECT COUNT(*) FROM passages").fetchone()[0])
+            conn.executemany(
+                "INSERT OR REPLACE INTO index_meta(key, value) VALUES (?, ?)",
+                [
+                    ("last_synced_at", now_iso),
+                    ("sync_fingerprint", stable_fp),
+                    ("sync_extra_dirs", "\n".join(extra_dirs_sorted)),
+                    ("total_meetings", str(total_meetings)),
+                    ("total_passages", str(total_passages)),
+                ],
+            )
+
     return {
         "schemaVersion": INDEX_SCHEMA_VERSION,
         "syncedMeetings": added_or_updated,
@@ -1094,13 +1725,15 @@ def rebuild_history_index(recordings_dir: str | Path, index_path: str | Path) ->
     tmp_path = Path(tmp_name)
 
     try:
-        conn = _connect_sqlite(tmp_path)
+        conn = _connect_sqlite(tmp_path, fast_build=True)
         try:
-            _create_schema(conn)
-            stats = _sync_connection(conn, rec_dir)
-            # Switch temp file to DELETE mode before replacing so no stale -wal
-            # from the temp filename remains orphaned.
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            _create_schema(conn, defer_fts_triggers=True)
+            stats = _sync_connection(conn, rec_dir, fresh_build=True)
+            with conn:
+                conn.execute("INSERT INTO passages_fts(passages_fts) VALUES('rebuild');")
+            _create_indexes_and_triggers(conn)
+            conn.execute("PRAGMA foreign_keys = ON;")
+            conn.execute("PRAGMA synchronous = NORMAL;")
             conn.execute("PRAGMA journal_mode = DELETE;")
         finally:
             conn.close()
@@ -1271,6 +1904,7 @@ def build_scope_sql_filters(
     if tags is not None:
         if not isinstance(tags, (list, tuple)):
             raise ValueError("Invalid recording tags in scope filter.")
+        meeting_norm = _get_meeting_norm()
         cleaned_tags: List[str] = []
         seen_tags = set()
         for raw_tag in tags:

@@ -2719,3 +2719,36 @@ def test_summary_speaker_names_hash_rejects_invalid_values(value):
 
     with pytest.raises(ValueError, match='Invalid speakerNamesHash'):
         normalize_ai_feature_metadata(None, 'summary', {'speakerNamesHash': value})
+
+
+def test_store_stat_cache_returns_isolated_copies_and_detects_external_edits(tmp_path):
+    import os
+    import time
+
+    recordings = tmp_path / 'recordings'
+    audio, transcript = _create_source_files(recordings, 'cache_check')
+    manager = MeetingManager(str(recordings))
+    added = manager.add_meeting(str(audio), str(transcript), 12, title='Original Title')
+    manager.update_meeting(added['id'], speaker_names={'Speaker 1': 'Alice'})
+
+    # Backdate mtime past the racy-mtime window so the stat-validated raw-bytes cache hits.
+    old_ts = time.time() - 10.0
+    os.utime(manager.metadata_file, (old_ts, old_ts))
+
+    first = manager.list_meetings()
+    assert len(first) == 1
+    assert first[0]['title'] == 'Original Title'
+    first[0]['title'] = 'Mutated Caller Copy'
+    first[0]['ai']['diarization']['speakerNames']['Speaker 1'] = 'Mutated'
+
+    second = manager.list_meetings()
+    assert second[0]['title'] == 'Original Title'
+    assert second[0]['ai']['diarization']['speakerNames']['Speaker 1'] == 'Alice'
+
+    # External edit to meetings.json immediately invalidates cache.
+    raw = json.loads(manager.metadata_file.read_text(encoding='utf-8'))
+    raw[0]['title'] = 'Externally Edited Title'
+    manager.metadata_file.write_text(json.dumps(raw, indent=2), encoding='utf-8')
+
+    third = manager.list_meetings()
+    assert third[0]['title'] == 'Externally Edited Title'

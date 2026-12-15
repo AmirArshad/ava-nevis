@@ -231,3 +231,85 @@ test('searchHistory forwards normalized tags via --tags and --stdin-json and rej
     /Unsupported recording tag/,
   );
 });
+
+test('searchHistory detects external meetings.json edits, caches warm results, and coalesces concurrent duplicate calls', async (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const recDir = path.join(tmpDir, 'recordings');
+  fs.mkdirSync(recDir, { recursive: true });
+  const metaFile = path.join(recDir, 'meetings.json');
+  fs.writeFileSync(metaFile, '[{"id":"m1","title":"Initial"}]', 'utf8');
+  const past = new Date(Date.now() - 5000);
+  fs.utimesSync(metaFile, past, past);
+  fs.utimesSync(recDir, past, past);
+
+  let holdProc = null;
+  let autoFinish = true;
+  const { service, spawned } = makeHarness({
+    userDataDir: tmpDir,
+    spawnImpl(args, proc) {
+      if (!autoFinish) {
+        holdProc = proc;
+        return;
+      }
+      setImmediate(() => {
+        if (args.includes('sync') || (args.includes('search') && !args.includes('--no-sync'))) {
+          fs.mkdirSync(path.dirname(service.getIndexPath()), { recursive: true });
+          fs.writeFileSync(service.getIndexPath(), 'sqlite-placeholder');
+          fs.utimesSync(service.getIndexPath(), past, past);
+        }
+        if (args.includes('sync')) {
+          proc.stdout.emit('data', Buffer.from(JSON.stringify({ totalMeetings: 1, syncedMeetings: 0 })));
+        } else {
+          proc.stdout.emit('data', Buffer.from(JSON.stringify({ query: 'alpha', matchedMeetingCount: 1, meetings: [{ meetingId: 'm1' }] })));
+        }
+        proc.emit('close', 0);
+      });
+    },
+  });
+
+  // 1st search syncs and populates warm result cache.
+  const first = await service.searchHistory({ query: 'alpha' });
+  assert.equal(spawned.length, 1);
+  assert.equal(spawned[0].args.includes('--no-sync'), false);
+
+  // 2nd identical search hits result cache with zero Python spawns & returns an isolated clone.
+  first.meetings[0].meetingId = 'mutated';
+  const cached = await service.searchHistory({ query: 'alpha' });
+  assert.equal(spawned.length, 1);
+  assert.equal(cached.meetings[0].meetingId, 'm1');
+
+  // External edit to meetings.json (without markDirty) invalidates cache and forces sync (no --no-sync).
+  fs.writeFileSync(metaFile, '[{"id":"m1","title":"Externally Updated Title"}]', 'utf8');
+  await service.searchHistory({ query: 'alpha' });
+  assert.equal(spawned.length, 2);
+  assert.equal(spawned[1].args.includes('--no-sync'), false);
+
+  // Concurrent duplicate searches coalesce to 1 Python spawn.
+  autoFinish = false;
+  const c1 = service.searchHistory({ query: 'concurrent-query' });
+  const c2 = service.searchHistory({ query: 'concurrent-query' });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(spawned.length, 3);
+  assert.ok(holdProc);
+  holdProc.stdout.emit('data', Buffer.from(JSON.stringify({ query: 'concurrent-query', matchedMeetingCount: 1, meetings: [{ meetingId: 'm1' }] })));
+  holdProc.emit('close', 0);
+  const [rc1, rc2] = await Promise.all([c1, c2]);
+  assert.deepEqual(rc1, rc2);
+  assert.notEqual(rc1.meetings[0], rc2.meetings[0]);
+
+  // Concurrent non-forced ensureSynced calls coalesce to 1 Python spawn.
+  service.markDirty();
+  holdProc = null;
+  const s1 = service.ensureSynced();
+  const s2 = service.ensureSynced();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(spawned.length, 4);
+  assert.ok(holdProc);
+  holdProc.stdout.emit('data', Buffer.from(JSON.stringify({ totalMeetings: 1, syncedMeetings: 0 })));
+  holdProc.emit('close', 0);
+  const [rs1, rs2] = await Promise.all([s1, s2]);
+  assert.deepEqual(rs1, { totalMeetings: 1, syncedMeetings: 0 });
+  assert.deepEqual(rs2, { totalMeetings: 1, syncedMeetings: 0 });
+});
