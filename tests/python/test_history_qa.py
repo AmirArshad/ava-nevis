@@ -589,6 +589,10 @@ def test_qa_runner_missing_citation_repair_verification_failed_and_sse_streaming
             return
 
         def do_POST(self):
+            # Drain the request body before answering. Replying with it still
+            # unread makes Windows reset the connection as the handler closes,
+            # which the client sees as WinError 10053 instead of the response.
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
             resp = json.dumps(
                 {
                     "choices": [
