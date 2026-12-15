@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 
 const { AI_MODEL_CATALOG, getAiAddonPaths } = require('../ai-addon-state');
+const { redactSensitiveText } = require('../ai-progress-sanitizer');
 const {
   createTransferSpeedTracker,
   forceKillChildProcess,
@@ -295,10 +296,22 @@ async function downloadHuggingFaceSummaryArtifact({ artifact, destinationPath, e
         finish(resolve);
         return;
       }
+      const stderrLines = stderrOutput.trim().split(/\r?\n/).filter(Boolean);
       const reason = helperErrorMessage
-        || stderrOutput.trim().split(/\r?\n/).filter(Boolean).pop()
+        || stderrLines[stderrLines.length - 1]
         || `Hugging Face downloader exited with code ${code}.`;
-      const error = new Error(reason.replace(/^ERROR:\s*/i, ''));
+      // The helper's message is plain copy for the user. Its ERROR line names the real failure, so
+      // keep that on `cause` and in the log, as createDownloadError does for Node downloads.
+      const rawReason = redactSensitiveText(
+        (stderrLines.filter((line) => /^ERROR:/i.test(line)).pop() || '').replace(/^ERROR:\s*/i, ''),
+      );
+      const error = new Error(
+        reason.replace(/^ERROR:\s*/i, ''),
+        helperErrorMessage && rawReason ? { cause: new Error(rawReason) } : undefined,
+      );
+      if (error.cause) {
+        console.warn('Hugging Face model download failed:', rawReason);
+      }
       if (helperErrorCode) {
         error.code = helperErrorCode;
       }

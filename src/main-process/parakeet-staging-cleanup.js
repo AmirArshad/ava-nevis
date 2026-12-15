@@ -61,11 +61,13 @@ async function cleanupParakeetStagingLeftovers({
   if (!userDataDir) return report;
   const options = { fsModule, pathModule, platform };
   try {
-    const activeIds = resolveActiveOperationIds(activeOperationIds);
     const entries = [];
     const jail = await resolveJail(userDataDir, PARAKEET_STAGING_JAIL_SEGMENTS, options);
     if (jail.status === 'ok') {
       const names = await fsModule.promises.readdir(jail.jailPath);
+      // Read after the listing: a setup registers its id before it creates its
+      // tree, so every tree listed above is either in this set or a leftover.
+      const activeIds = resolveActiveOperationIds(activeOperationIds);
       for (const name of names.sort()) {
         const isStagingTree = PARAKEET_STAGING_OPERATION_PATTERN.test(name);
         const isActive = activeIds === null || activeIds.has(String(name).toLowerCase());

@@ -382,6 +382,7 @@ test('src/main.js keeps app.whenReady() critical path non-blocking and defers he
     'cleanupLegacyDiarizationArtifacts',
     'scheduleRetiredWhisperCleanup',
     'scheduleRetiredLinuxCudaCleanup',
+    'scheduleStaleParakeetStagingCleanup',
     'createTray()',
     'discoverInterruptedCaptures',
   ]) {
@@ -392,6 +393,26 @@ test('src/main.js keeps app.whenReady() critical path non-blocking and defers he
     );
   }
   assert.match(whenReadyBody, /scheduleDeferredStartupTasks\(mainWindow\)/);
+
+  // The disk cleanups run from the deferred tasks, on the shared queue and behind the activity guards.
+  const deferredTasks = extractTopLevelFunctionSource(mainSource, 'runDeferredStartupTasks');
+  for (const cleanup of [
+    'scheduleRetiredWhisperCleanup',
+    'scheduleRetiredLinuxCudaCleanup',
+    'scheduleStaleParakeetStagingCleanup',
+  ]) {
+    assert.match(deferredTasks, new RegExp(`\\b${cleanup}\\(\\);`), `${cleanup} must be scheduled at startup`);
+    const source = extractTopLevelFunctionSource(mainSource, cleanup);
+    for (const guard of [
+      /gpuResourceActionQueue\.enqueue\(/,
+      /isQuitCommitted\(\)/,
+      /isLocalAiActivityBlockingCleanup\(\)/,
+      /isRecorderActiveForCleanup\(\)/,
+      /\.catch\(/,
+    ]) {
+      assert.match(source, guard, `${cleanup} must keep ${guard}`);
+    }
+  }
 });
 
 test('hasStartupRecoveryCandidates skips Python spawn on empty/normal recordings dir and detects .capture / .recovery-request.json', async () => {

@@ -19,11 +19,9 @@
   const TRANSCRIPT_TIMESTAMP_LINE_RE = /^(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?)\s+-\s+(\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(.*)$/;
   const SPEAKER_PREFIX_RE = /^(Speaker\s+\d+|SPEAKER_\d{2}|Unknown):\s*(.*)$/i;
   const UNTIMED_SPEAKER_RE = /^\*\*([^*\n:]{1,64}):\*\*\s*(.*)$/;
-  // CommonMark does not open or close underscore emphasis inside a word, so an
-  // underscore with a word character on the outside is literal text (file
-  // names, SPEAKER_00). The run must also not start or end with a space.
-  const UNDERSCORE_STRONG_RE = /(^|[^\p{L}\p{N}_])__([^_\s](?:[^_]*[^_\s])?)__(?![\p{L}\p{N}_])/gu;
-  const UNDERSCORE_EMPHASIS_RE = /(^|[^\p{L}\p{N}_])_([^_\s](?:[^_]*[^_\s])?)_(?![\p{L}\p{N}_])/gu;
+  // Underscore emphasis (_x_, __x__, ___x___) only counts outside a word, so file names and
+  // SPEAKER_00 keep their underscores. The text inside may hold intraword underscores of its own.
+  const UNDERSCORE_EMPHASIS_RE = /(^|[^\p{L}\p{N}_])(_{1,3})([^_\s](?:(?:[^_]|(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}]))*[^_\s])?)\2(?![\p{L}\p{N}_])/gu;
 
   function normalizeHistoryDetailTab(tab) {
     const normalized = String(tab || '').trim();
@@ -36,11 +34,10 @@
       .replace(/\[([^\]]+)]\([^)]+\)/g, '$1')
       .replace(/`([^`]*)`/g, '$1')
       .replace(/\*\*([^*]+)\*\*/g, '$1')
-      // Underscore emphasis only outside a word, as CommonMark reads it, so a
-      // file name like meeting_2026_12_15_notes.md keeps its underscores.
-      .replace(UNDERSCORE_STRONG_RE, '$1$2')
+      .replace(UNDERSCORE_EMPHASIS_RE, '$1$3')
       .replace(/\*([^*]+)\*/g, '$1')
-      .replace(UNDERSCORE_EMPHASIS_RE, '$1$2')
+      // Second pass for emphasis nested inside the runs stripped above.
+      .replace(UNDERSCORE_EMPHASIS_RE, '$1$3')
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -99,7 +96,9 @@
         if (!line || isMarkdownBoundaryLine(line)) continue;
         const untimed = UNTIMED_SPEAKER_RE.exec(line);
         if (untimed) hasStructuredSegments = true;
-        const textParts = [cleanMarkdownText(untimed ? untimed[2] : line)];
+        // The header's File line holds a file name, not markdown: __init__.py stays as it is.
+        const isFileLine = Boolean(untimed) && untimed[1] === 'File';
+        const textParts = [isFileLine ? untimed[2].trim() : cleanMarkdownText(untimed ? untimed[2] : line)];
         let cursor = index + 1;
         while (cursor < lines.length && lines[cursor].trim() && !isMarkdownBoundaryLine(lines[cursor])
           && !UNTIMED_SPEAKER_RE.test(lines[cursor].trim())) {

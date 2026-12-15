@@ -1072,6 +1072,28 @@ Windows 11 Enterprise x64 build 26100, remote display only, no NVIDIA driver or 
 
 First launch created only the descriptive shortcut. A supplementary silent reinstall exercised notification registration. A test notification from the installed renderer reported `shown`. Both `AvaNevis.lnk` and `AvaNevis Audio Recorder & Transcriber.lnk` and HKCU toast CLSID `{A7E2C4F1-9B83-4D2E-8F61-1C0A9E5B7D33}` were present before uninstall. After stopping the test processes and uninstalling interactively through Settings → Apps, both links, the CLSID, executable and uninstall entry were absent, with zero app processes. This verifies notification registration and cleanup. The guest had no microphone, so a live recording reminder was not exercised.
 
+## Windows History index checks for v0.5.1 (2026-12-15)
+
+Windows 11 Pro x64 build 26300, NTFS on NVMe (4 KiB clusters), Node 22.15.0, Python 3.13.17, code at `70dd566`. Defender real-time protection stayed on. An EICAR probe in the test folder was blocked, so the folder was not excluded. The real `history-search-service.js`, `search/cli.py` and `history_index.py` ran against a synthetic profile of 1,000 recordings (3,335 files, 49,404 passages). The packaged app and its UI were not used.
+
+**Search latency and main-thread blocking: passed.** The service made zero synchronous file calls in every phase.
+
+| Measurement | Result |
+|---|---|
+| First index build | 8,298.7 ms (one run) |
+| Rebuild on the same files | 1,108.6 ms (one run) |
+| Sync with no changes | p50 15.8 ms, max 121.0 ms (n=20) |
+| Search, new query | p50 105.0 ms, max 113.0 ms (n=20) |
+| Search, cached query | p50 16.3 ms, max 18.8 ms (n=20) |
+| Longest main-thread block | 9.1 ms, or 23.0 ms while Defender scanned the same folder |
+| Control: the same scan done synchronously | 18.4–22.2 ms block on every scan (n=15) |
+
+The first build was about seven times slower than a rebuild. Defender's first scan of new files is the likely cause, but it was not isolated.
+
+**NTFS timestamps: passed, with one gap.** Writes shared a modified time for at most 1.4 ms, well inside the 25 ms racy-mtime guard. All 40 same-size in-place edits were found by the next sync. `os.scandir()` reports `st_ino` as `0` on Windows, so the inode adds nothing to the Python fingerprint there, and `st_ctime` is the creation time. An in-place edit that keeps both the size and the modified time is therefore missed by every later sync until the index is rebuilt. AvaNevis replaces files atomically, which was detected even with the modified time restored. Only an outside tool that preserves timestamps can cause the gap.
+
+**Sharing violations: passed, with one gap.** A second process held real `FILE_SHARE_NONE` handles on a transcript, a captions file and a summary. Each sync finished without an error, cached no fingerprint, and the next sync after release indexed the new text. While its transcript was locked, a recording lost almost all of its passages (1 left of 156), so it could drop out of search until then. Rebuild succeeded when another process held the index up to about 250 ms past the swap. It failed at about 350 ms, beyond the 380 ms retry budget, with a raw `PermissionError`, and with `disk I/O error` when the index was locked exclusively. Failed rebuilds left no temporary files and the next rebuild worked. Those two errors are not mapped to the "History index is busy" message.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows (remaining non-RTX-desktop host / store / signing gates):**

@@ -1418,6 +1418,41 @@ test('setup summary model uses Hugging Face downloader for pinned Hugging Face m
   assert.equal(status.features.summary.status, 'ready');
 });
 
+test('downloadHuggingFaceSummaryArtifact shows the plain message and keeps the raw reason for the log', async (t) => {
+  const warnings = [];
+  t.mock.method(console, 'warn', (...args) => warnings.push(args.join(' ')));
+  const fsModule = createMemoryFs();
+  const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  const artifact = getSummaryArtifactForPlatform('summary-model', 'win32', 'x64', catalog);
+  const message = 'Download failed: could not connect to huggingface.co. Check your connection and try again.';
+  fsModule.__spawn = () => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    setImmediate(() => {
+      child.stderr.emit('data', 'hub noise https://cdn.example/model?X-Signature=abc\n');
+      child.stderr.emit('data', 'ERROR: ConnectError: certificate verify failed token=abc123\n');
+      child.stdout.emit('data', `${JSON.stringify({ type: 'error', code: 'CONNECTION_FAILED', message })}\n`);
+      child.emit('close', 1);
+    });
+    return child;
+  };
+  await assert.rejects(
+    downloadHuggingFaceSummaryArtifact({
+      artifact, destinationPath: '/tmp/model.gguf', userDataDir: '/tmp', pythonExe: '/python', backendPath: '/app/backend', fsModule,
+    }),
+    (error) => {
+      assert.equal(error.message, message);
+      assert.equal(error.code, 'CONNECTION_FAILED');
+      assert.equal(error.cause.message, 'ConnectError: certificate verify failed token=[redacted-token]');
+      return true;
+    },
+  );
+  assert.deepEqual(warnings, [
+    'Hugging Face model download failed: ConnectError: certificate verify failed token=[redacted-token]',
+  ]);
+});
+
 test('downloadHuggingFaceSummaryArtifact forwards progress metadata and ignores result lines', async () => {
   const fsModule = createMemoryFs();
   const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });

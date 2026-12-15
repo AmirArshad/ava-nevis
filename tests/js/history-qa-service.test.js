@@ -2071,12 +2071,7 @@ test('L4: crashed borrowed server clears deferredUnloadReason and answer() bound
   };
 
   const { createSummaryProcessSlot, getSummarySlotCoordinator } = require('../../src/main/summary-process-slot');
-  // Pin the slot to the simulated platform (darwin) so release probing never
-  // depends on the host that runs the test.
-  const summarySlot = createSummaryProcessSlot({
-    platform: 'darwin',
-    kill: () => { const error = new Error('ESRCH'); error.code = 'ESRCH'; throw error; },
-  });
+  const summarySlot = createSummaryProcessSlot();
 
   const service = createHistoryQaService({
     app: { getPath: () => tmpDir },
@@ -2211,6 +2206,7 @@ test('L4: crashed borrowed server clears deferredUnloadReason and answer() bound
   // 2. answer() bounds close wait when qa_runner hangs after emitting its final JSON line.
   // A real hung child process keeps the event loop alive; this EventEmitter fake does
   // not, and answer()'s close-grace timer is unref'd, so hold a handle while it waits.
+  // Without it Node 22 cancels the test on every OS; Node 24 (used in CI) does not.
   const hungChildHandle = setInterval(() => {}, 10);
   const startedAt = Date.now();
   let res;

@@ -1,4 +1,5 @@
 import hashlib
+from pathlib import Path
 
 import pytest
 
@@ -443,140 +444,234 @@ def test_hf_downloader_main_emits_checksum_mismatch_code_on_integrity_error(tmp_
     assert out_lines[-1]["code"] == "CHECKSUM_MISMATCH"
 
 
+CONNECT_FAILED = 'Download failed: could not connect to {host}. Check your connection and try again.'
+INTERRUPTED = 'Download failed: the connection was interrupted. Check your connection and try again.'
+NOT_SAVED = (
+    'Download failed: could not save the file. Check free disk space and folder permissions, then try again.'
+)
+DISK_FULL = 'Download failed: not enough free disk space. Free up space and try again.'
 
-def _failure_message(exc):
-    return hf_model_downloader.download_failure_event(exc)["message"]
+
+def _raised(outer, cause=None, context=None):
+    """``outer`` as Python leaves it after ``raise outer from cause`` or a raise inside ``except context``."""
+    try:
+        if cause is not None:
+            raise outer from cause
+        if context is not None:
+            try:
+                raise context
+            except BaseException:
+                raise outer
+        raise outer
+    except BaseException as exc:
+        return exc
 
 
-def test_download_failure_messages_match_the_node_downloader(monkeypatch):
+def _failure(exc, **kwargs):
+    event = hf_model_downloader.download_failure_event(exc, **kwargs)
+    return event.get('code'), event['message']
+
+
+def test_network_failures_follow_the_node_rule_for_connect_and_interrupted(monkeypatch):
+    import socket
+    import ssl
+
+    import httpx2
+
     monkeypatch.delenv('HF_ENDPOINT', raising=False)
+    failures = [
+        httpx2.ConnectError('[Errno 11001] getaddrinfo failed'),
+        httpx2.ReadTimeout('The read operation timed out'),
+        httpx2.ReadError('read failed'),
+        httpx2.WriteError('write failed'),
+        httpx2.ProxyError('407 Proxy Authentication Required'),
+        httpx2.RemoteProtocolError('Server disconnected without sending a response.'),
+        ssl.SSLCertVerificationError(1, 'certificate verify failed'),
+        socket.gaierror(11001, 'getaddrinfo failed'),
+        ConnectionRefusedError(111, 'Connection refused'),
+        ConnectionResetError(104, 'Connection reset by peer'),
+        TimeoutError('timed out'),
+        OSError('Consistency check failed: file should be of size 10 but has size 4 (model.gguf).'),
+    ]
+    for error in failures:
+        # Before the file starts to arrive the host was never reached; after that the transfer broke.
+        assert _failure(error) == ('CONNECTION_FAILED', CONNECT_FAILED.format(host='huggingface.co')), repr(error)
+        assert _failure(error, response_started=True) == ('CONNECTION_INTERRUPTED', INTERRUPTED), repr(error)
 
-    # DNS / offline: never reached the host.
-    import socket
-    dns = ConnectionError('HTTPSConnectionPool(host=huggingface.co, port=443)')
-    dns.__cause__ = socket.gaierror(-2, 'Name or service not known')
-    assert hf_model_downloader.describe_download_failure(dns) == (
-        'CONNECTION_FAILED',
-        'could not connect to huggingface.co. Check your connection and try again.',
+
+def test_hub_lookup_errors_are_never_reported_as_disk_errors(monkeypatch):
+    import ssl
+
+    import httpx2
+    from huggingface_hub.errors import FileMetadataError, LocalEntryNotFoundError, OfflineModeIsEnabled
+
+    monkeypatch.setenv('HF_ENDPOINT', 'https://user:secret@hf-mirror.example/')
+    expected = ('CONNECTION_FAILED', CONNECT_FAILED.format(host='hf-mirror.example'))
+    tls = _raised(
+        httpx2.ConnectError('certificate verify failed'),
+        cause=ssl.SSLCertVerificationError(1, 'certificate verify failed'),
     )
-    assert _failure_message(dns) == (
-        'Download failed: could not connect to huggingface.co. '
-        'Check your connection and try again.'
-    )
-    assert _failure_message(ConnectionRefusedError(111, 'Connection refused')) == (
-        'Download failed: could not connect to huggingface.co. '
-        'Check your connection and try again.'
+    for cause in (tls, FileMetadataError('missing X-Repo-Commit header'), OfflineModeIsEnabled('offline'), None):
+        assert isinstance(LocalEntryNotFoundError('x'), OSError)
+        assert _failure(_raised(LocalEntryNotFoundError('cannot find the files'), cause=cause)) == expected
+
+    # The Hub answered with an error status: that is the more useful reason.
+    request = httpx2.Request('GET', 'https://hf-mirror.example/model')
+    from huggingface_hub.errors import HfHubHTTPError
+    unavailable = HfHubHTTPError('503 Server Error', response=httpx2.Response(503, request=request))
+    assert _failure(_raised(LocalEntryNotFoundError('cannot find the files'), cause=unavailable)) == (
+        'HTTP_ERROR', 'Download failed: hf-mirror.example returned HTTP 503. Try again later.',
     )
 
-    # Timeout and connection reset: the transfer broke mid-flight.
-    interrupted = (
-        'Download failed: the connection was interrupted. Check your connection and try again.'
-    )
-    assert _failure_message(TimeoutError('timed out')) == interrupted
-    assert _failure_message(ConnectionResetError(104, 'Connection reset by peer')) == interrupted
-    assert _failure_message(ConnectionError('Connection broken: IncompleteRead')) == interrupted
 
-    class ReadTimeout(Exception):
-        pass
+def test_file_errors_win_over_an_earlier_network_error():
+    import errno
 
-    assert hf_model_downloader.describe_download_failure(ReadTimeout('read timed out'))[0] == (
-        'CONNECTION_INTERRUPTED'
-    )
+    import httpx2
 
-    # Disk space and other write failures.
-    import errno as errno_module
-    assert _failure_message(OSError(errno_module.ENOSPC, 'No space left on device')) == (
-        'Download failed: not enough free disk space. Free up space and try again.'
-    )
-    assert _failure_message(PermissionError(errno_module.EACCES, 'Permission denied')) == (
-        'Download failed: could not save the file. '
-        'Check free disk space and folder permissions, then try again.'
-    )
+    reset = httpx2.ReadError('connection reset')
+    denied = PermissionError(errno.EACCES, 'Permission denied')
+    assert _failure(denied, response_started=True) == ('FILE_WRITE', NOT_SAVED)
+    assert _failure(_raised(denied, context=reset), response_started=True) == ('FILE_WRITE', NOT_SAVED)
+    assert _failure(OSError(errno.ENOSPC, 'No space left'), response_started=True) == ('DISK_SPACE', DISK_FULL)
+    # The hub re-raises a failed move as a bare OSError; its context says why.
+    wrapped = _raised(OSError('could not restore the file'), context=OSError(errno.ENOSPC, 'No space left'))
+    assert _failure(wrapped, response_started=True) == ('DISK_SPACE', DISK_FULL)
+    # "raise ... from None" hides the earlier error on purpose.
+    hidden = ValueError('bad input')
+    hidden.__context__ = reset
+    hidden.__suppress_context__ = True
+    assert _failure(hidden) == (None, 'bad input')
 
-    # Checksum mismatch keeps the code the Node side keys cleanup off.
-    mismatch = hf_model_downloader._ArtifactIntegrityError(
-        'Hugging Face download checksum does not match the pinned checksum.'
-    )
-    assert hf_model_downloader.describe_download_failure(mismatch) == (
+
+def test_integrity_errors_keep_the_code_the_node_side_cleans_up_on():
+    error = hf_model_downloader._ArtifactIntegrityError
+    assert _failure(error('Hugging Face download checksum does not match the pinned checksum.')) == (
         'CHECKSUM_MISMATCH',
-        'the file checksum does not match the expected value. Try again.',
+        'Download failed: the file checksum does not match the expected value. Try again.',
     )
-    oversize = hf_model_downloader._ArtifactIntegrityError(
-        'Hugging Face download is larger than the pinned expected size.'
-    )
-    assert hf_model_downloader.describe_download_failure(oversize) == (
-        'CHECKSUM_MISMATCH',
-        'the file is larger than expected. Try again later.',
+    assert _failure(error('Hugging Face download is larger than the pinned expected size.')) == (
+        'CHECKSUM_MISMATCH', 'Download failed: the file is larger than expected. Try again later.',
     )
 
 
-def test_download_failure_maps_http_status_and_custom_endpoint_host(monkeypatch):
-    monkeypatch.setenv('HF_ENDPOINT', 'https://hf-mirror.example/')
-
-    class _Response:
-        status_code = 503
-
-    class HfHubHTTPError(Exception):
-        response = _Response()
-
-    assert hf_model_downloader.describe_download_failure(HfHubHTTPError('503 Server Error: ...')) == (
-        'HTTP_ERROR',
-        'hf-mirror.example returned HTTP 503. Try again later.',
-    )
-    assert _failure_message(ConnectionRefusedError(111, 'Connection refused')) == (
-        'Download failed: could not connect to hf-mirror.example. '
-        'Check your connection and try again.'
-    )
+def test_unknown_failures_keep_the_redacted_raw_error():
+    assert hf_model_downloader.download_failure_event(ValueError('bad token=abc123')) == {
+        'type': 'error', 'message': 'bad token=[redacted-token]',
+    }
 
 
-def test_download_failure_keeps_the_redacted_raw_error_for_unknown_failures():
-    event = hf_model_downloader.download_failure_event(ValueError('Pinned checksum is required.'))
-    assert event == {'type': 'error', 'message': 'Pinned checksum is required.'}
-    assert 'code' not in event
+# Runs the real module and the pinned huggingface_hub against a loopback server.
+# Retry sleeps are skipped; nothing else is replaced.
+_RUN_DOWNLOADER = (
+    'import time; time.sleep = lambda *_: None; '
+    'from summaries import hf_model_downloader; hf_model_downloader.main()'
+)
 
 
-def test_hf_downloader_main_emits_a_plain_connection_message_and_logs_the_raw_error(
-    tmp_path, monkeypatch, capsys
-):
+def _run_downloader(tmp_path, endpoint, **extra_env):
     import json
-    import socket
+    import os
+    import subprocess
     import sys
 
     destination = tmp_path / 'cache' / 'model.gguf'
-
-    def raise_dns_failure(**kwargs):
-        raise ConnectionError(
-            'HTTPSConnectionPool(host=huggingface.co, port=443): Max retries exceeded'
-        ) from socket.gaierror(-2, 'Name or service not known')
-
-    monkeypatch.delenv('HF_ENDPOINT', raising=False)
-    monkeypatch.setattr(hf_model_downloader, 'download_hugging_face_file', raise_dns_failure)
-    monkeypatch.setattr(
-        sys,
-        'argv',
-        [
-            'hf_model_downloader',
-            '--repo', 'owner/model',
-            '--revision', 'abc123',
-            '--filename', 'model.gguf',
-            '--destination', str(destination),
-            '--destination-root', str(destination.parent),
-            '--expected-sha256', 'a' * 64,
-        ],
-    )
-    with pytest.raises(SystemExit) as exc_info:
-        hf_model_downloader.main()
-    assert exc_info.value.code == 1
-
-    captured = capsys.readouterr()
-    event = [json.loads(line) for line in captured.out.strip().splitlines() if line.strip()][-1]
-    assert event == {
-        'type': 'error',
-        'message': (
-            'Download failed: could not connect to huggingface.co. '
-            'Check your connection and try again.'
-        ),
-        'code': 'CONNECTION_FAILED',
+    env = {
+        key: value for key, value in os.environ.items()
+        if not key.upper().startswith('HF_') and key.upper() not in {'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY'}
     }
-    assert 'Max retries exceeded' not in event['message']
-    assert 'Max retries exceeded' in captured.err
+    env.update({
+        'HF_ENDPOINT': endpoint,
+        'NO_PROXY': '127.0.0.1',
+        'PYTHONPATH': str(Path(hf_model_downloader.__file__).resolve().parents[1]),
+        **extra_env,
+    })
+    result = subprocess.run(
+        [
+            sys.executable, '-c', _RUN_DOWNLOADER,
+            '--repo', 'owner/model', '--revision', 'a' * 40, '--filename', 'model.gguf',
+            '--destination', str(destination), '--destination-root', str(destination.parent),
+            '--expected-sha256', 'a' * 64, '--cache-root', str(tmp_path / 'hf-cache'),
+        ],
+        capture_output=True, text=True, encoding='utf-8', env=env, timeout=120,
+    )
+    assert result.returncode == 1, result.stderr
+    events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    log_lines = [line for line in result.stderr.splitlines() if line.startswith('ERROR: ')]
+    assert len(log_lines) == 1
+    return events[-1], log_lines[0]
+
+
+@pytest.fixture
+def loopback_server():
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    servers = []
+
+    def start(respond):
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                return
+
+            def do_HEAD(self):
+                respond(self)
+
+            def do_GET(self):
+                respond(self)
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True).start()
+        servers.append(server)
+        return server.server_address[1]
+
+    yield start
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def _reply(handler, *, length, body=b'', hub=True):
+    handler.send_response(200)
+    handler.send_header('Content-Length', str(length))
+    if hub:
+        handler.send_header('ETag', '"abc"')
+        handler.send_header('X-Repo-Commit', 'a' * 40)
+    handler.end_headers()
+    if handler.command == 'GET':
+        handler.wfile.write(body)
+
+
+def test_real_hub_reports_an_unreachable_host(tmp_path, loopback_server):
+    expected = {'type': 'error', 'code': 'CONNECTION_FAILED', 'message': CONNECT_FAILED.format(host='127.0.0.1')}
+
+    # TLS failure: an HTTPS request to a plain HTTP port.
+    port = loopback_server(lambda handler: _reply(handler, length=0))
+    event, log_line = _run_downloader(tmp_path / 'tls', f'https://127.0.0.1:{port}')
+    assert event == expected
+    assert 'ConnectError' in log_line and 'SSL' in log_line, 'the log names the real reason'
+
+    # A captive portal answers 200 with its own page.
+    port = loopback_server(lambda handler: _reply(handler, length=5, body=b'login', hub=False))
+    event, log_line = _run_downloader(tmp_path / 'portal', f'http://127.0.0.1:{port}')
+    assert event == expected
+    assert 'FileMetadataError' in log_line
+
+    # The server hangs up without answering.
+    port = loopback_server(lambda handler: setattr(handler, 'close_connection', True))
+    event, _log_line = _run_downloader(tmp_path / 'hangup', f'http://127.0.0.1:{port}')
+    assert event == expected
+
+    event, _log_line = _run_downloader(tmp_path / 'offline', f'http://127.0.0.1:{port}', HF_HUB_OFFLINE='1')
+    assert event == expected
+
+
+def test_real_hub_reports_a_transfer_that_breaks_as_interrupted(tmp_path, loopback_server):
+    def cut_off(handler):
+        _reply(handler, length=200_000, body=b'x' * 1000)
+        handler.close_connection = True
+
+    port = loopback_server(cut_off)
+    event, log_line = _run_downloader(tmp_path, f'http://127.0.0.1:{port}')
+    assert event == {'type': 'error', 'code': 'CONNECTION_INTERRUPTED', 'message': INTERRUPTED}
+    assert 'RemoteProtocolError' in log_line

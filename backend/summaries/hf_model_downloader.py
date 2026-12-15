@@ -15,11 +15,14 @@ import math
 import os
 import re
 import shutil
+import socket
+import ssl
 import sys
 import threading
 import time
+from itertools import islice
 from pathlib import Path
-from typing import Any, Dict, Iterator, Tuple
+from typing import Any, Callable, Dict, Iterator, Tuple
 from urllib.parse import urlsplit
 
 from common.sensitive_text import redact_sensitive_text
@@ -36,43 +39,27 @@ class _ArtifactIntegrityError(RuntimeError):
 # Plain download failure messages, word for word the ones the Node downloader
 # shows (src/ai-addon/download-helpers.js: createDownloadError and friends), so
 # a bundled-Python download and a Node download fail the same way for the user.
-# The raw exception still goes to stderr for the log.
+# The raw exception chain goes to stderr, which Node logs.
 DOWNLOAD_ERROR_PREFIX = "Download failed: "
 DEFAULT_DOWNLOAD_HOST = "huggingface.co"
 
-_CONNECT_FAILURE_NAMES = frozenset({
-    "ConnectTimeout",
-    "ConnectTimeoutError",
-    "ConnectionRefusedError",
-    "MaxRetryError",
-    "NameResolutionError",
-    "NewConnectionError",
-    "ProxyError",
-    "gaierror",
-    "herror",
-})
-_CONNECT_FAILURE_ERRNOS = frozenset(
+# huggingface_hub 2.x uses httpx2; requirements also allow versions built on the
+# other clients. Any exception type from these packages is a network failure.
+_HTTP_CLIENT_PACKAGES = frozenset({"httpx2", "httpcore2", "httpx", "httpcore", "requests", "urllib3", "h11", "h2"})
+# huggingface_hub wraps "could not reach the Hub" in types that subclass
+# FileNotFoundError or OSError, so they must never be read as disk errors.
+_HUB_UNREACHABLE_NAMES = frozenset({"FileMetadataError", "LocalEntryNotFoundError", "OfflineModeIsEnabled"})
+_HUB_INCOMPLETE_DOWNLOAD_TEXT = "Consistency check failed"
+_NETWORK_ERRNOS = frozenset(
     getattr(errno, name)
-    for name in ("ECONNREFUSED", "EHOSTUNREACH", "ENETDOWN", "ENETUNREACH", "EHOSTDOWN")
+    for name in (
+        "ECONNABORTED", "ECONNREFUSED", "ECONNRESET", "EHOSTDOWN", "EHOSTUNREACH",
+        "ENETDOWN", "ENETRESET", "ENETUNREACH", "ENOTCONN", "EPIPE", "ETIMEDOUT",
+    )
     if hasattr(errno, name)
 )
-_INTERRUPTED_NAMES = frozenset({
-    "BrokenPipeError",
-    "ChunkedEncodingError",
-    "ConnectionAbortedError",
-    "ConnectionResetError",
-    "IncompleteRead",
-    "ProtocolError",
-    "ReadTimeout",
-    "ReadTimeoutError",
-    "Timeout",
-    "TimeoutError",
-})
-_INTERRUPTED_ERRNOS = frozenset(
-    getattr(errno, name)
-    for name in ("ECONNRESET", "ECONNABORTED", "EPIPE", "ETIMEDOUT")
-    if hasattr(errno, name)
-)
+_WINDOWS_DISK_FULL_ERRORS = frozenset({39, 112})
+_MAX_LOGGED_CAUSES = 6
 
 
 def _download_host() -> str:
@@ -86,13 +73,16 @@ def _download_host() -> str:
 
 
 def _exception_chain(exc: BaseException) -> Iterator[BaseException]:
-    """The exception and everything it was raised from, innermost last."""
+    """The exception and what it was raised from, outermost first, as a traceback shows it."""
     seen: set[int] = set()
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
         yield current
-        current = current.__cause__ or current.__context__
+        if current.__cause__ is not None:
+            current = current.__cause__
+        else:
+            current = None if current.__suppress_context__ else current.__context__
 
 
 def _http_status_code(error: BaseException) -> int | None:
@@ -107,8 +97,28 @@ def _http_status_code(error: BaseException) -> int | None:
     return None
 
 
-def describe_download_failure(exc: BaseException) -> Tuple[str, str]:
-    """Map a download exception to the Node downloader's (code, message) pair."""
+def _is_network_error(error: BaseException) -> bool:
+    if any(base.__module__.split(".")[0] in _HTTP_CLIENT_PACKAGES for base in type(error).__mro__):
+        return True
+    if isinstance(error, (ConnectionError, TimeoutError, ssl.SSLError, socket.gaierror, socket.herror)):
+        return True
+    if not isinstance(error, OSError):
+        return False
+    winerror = getattr(error, "winerror", None)
+    return (
+        error.errno in _NETWORK_ERRNOS
+        or (isinstance(winerror, int) and 10000 <= winerror <= 11999)
+        or _HUB_INCOMPLETE_DOWNLOAD_TEXT in str(error)
+    )
+
+
+def describe_download_failure(exc: BaseException, *, response_started: bool = False) -> Tuple[str, str]:
+    """Map a download exception to the Node downloader's (code, message) pair.
+
+    ``response_started`` says whether the file had begun to arrive. As in the
+    Node downloader, a network failure before that means the host could not be
+    reached, and one after it means the connection was interrupted.
+    """
     if isinstance(exc, _ArtifactIntegrityError):
         text = str(exc).lower()
         if "checksum" in text:
@@ -117,49 +127,59 @@ def describe_download_failure(exc: BaseException) -> Tuple[str, str]:
             return "CHECKSUM_MISMATCH", "the file is larger than expected. Try again later."
         return "CHECKSUM_MISMATCH", "could not verify the file. Try again."
 
-    chain = list(_exception_chain(exc))
-    for error in chain:
+    network_failure = (
+        ("CONNECTION_INTERRUPTED", "the connection was interrupted. Check your connection and try again.")
+        if response_started
+        else (
+            "CONNECTION_FAILED",
+            f"could not connect to {_download_host()}. Check your connection and try again.",
+        )
+    )
+    write_failure = (
+        "FILE_WRITE",
+        "could not save the file. Check free disk space and folder permissions, then try again.",
+    )
+    hub_unreachable = False
+    unspecific_os_error = False
+    # The outermost error that says what went wrong wins: an error raised while
+    # handling an earlier one is the reason the download stopped.
+    for error in _exception_chain(exc):
         status = _http_status_code(error)
         if status is not None:
             return "HTTP_ERROR", f"{_download_host()} returned HTTP {status}. Try again later."
-    for error in chain:
-        if getattr(error, "errno", None) == errno.ENOSPC:
-            return "DISK_SPACE", "not enough free disk space. Free up space and try again."
-    for error in chain:
-        name = type(error).__name__
-        errno_value = getattr(error, "errno", None)
-        # The connection was made and then broke: the same wording the Node
-        # downloader uses once a response stream exists.
-        if name in _INTERRUPTED_NAMES or errno_value in _INTERRUPTED_ERRNOS:
-            return "CONNECTION_INTERRUPTED", "the connection was interrupted. Check your connection and try again."
-        # Never reached the host at all (DNS, offline, refused).
-        if name in _CONNECT_FAILURE_NAMES or errno_value in _CONNECT_FAILURE_ERRNOS:
-            return (
-                "CONNECTION_FAILED",
-                f"could not connect to {_download_host()}. Check your connection and try again.",
-            )
-    for error in chain:
-        # requests.ConnectionError and urllib3 errors that carry no usable
-        # detail still mean the transfer never completed.
-        if "Connection" in type(error).__name__ or "Timeout" in type(error).__name__:
-            return "CONNECTION_INTERRUPTED", "the connection was interrupted. Check your connection and try again."
-    if isinstance(exc, OSError):
-        return (
-            "FILE_WRITE",
-            "could not save the file. Check free disk space and folder permissions, then try again.",
-        )
+        if any(base.__name__ in _HUB_UNREACHABLE_NAMES for base in type(error).__mro__):
+            hub_unreachable = True
+            continue
+        if _is_network_error(error):
+            return network_failure
+        if isinstance(error, OSError):
+            if error.errno == errno.ENOSPC or getattr(error, "winerror", None) in _WINDOWS_DISK_FULL_ERRORS:
+                return "DISK_SPACE", "not enough free disk space. Free up space and try again."
+            if error.errno is not None:
+                return write_failure
+            unspecific_os_error = True
+    if hub_unreachable:
+        return network_failure
+    if unspecific_os_error:
+        return write_failure
     return "", ""
 
 
-def download_failure_event(exc: BaseException) -> Dict[str, Any]:
+def download_failure_event(exc: BaseException, *, response_started: bool = False) -> Dict[str, Any]:
     """The stdout error event for a failed download: plain message, no raw network text."""
-    code, message = describe_download_failure(exc)
+    code, message = describe_download_failure(exc, response_started=response_started)
     if not message:
         return {"type": "error", "message": _safe_error(exc)}
-    event: Dict[str, Any] = {"type": "error", "message": f"{DOWNLOAD_ERROR_PREFIX}{message}"}
-    if code:
-        event["code"] = code
-    return event
+    return {"type": "error", "message": f"{DOWNLOAD_ERROR_PREFIX}{message}", "code": code}
+
+
+def download_failure_log_line(exc: BaseException) -> str:
+    """One redacted line naming the error and its causes, for the app log."""
+    parts = [
+        f"{type(error).__name__}: {_safe_error(error)}"
+        for error in islice(_exception_chain(exc), _MAX_LOGGED_CAUSES)
+    ]
+    return " <- ".join(parts)
 
 
 def _emit(event: Dict[str, Any]) -> None:
@@ -170,11 +190,15 @@ def _build_progress_tracker(
     expected_size: int = 0,
     interval_seconds: float = PROGRESS_INTERVAL_SECONDS,
     clock=time.monotonic,
+    on_response_started: Callable[[], None] | None = None,
 ):
     # Do not subclass huggingface_hub.utils.tqdm: _create_progress_bar disables
     # subclasses of huggingface_hub.utils.tqdm when HF_HUB_DISABLE_PROGRESS_BARS=1.
     class _DownloadProgressBar:
         def __init__(self, *args: Any, total: int | None = None, initial: int = 0, **kwargs: Any) -> None:
+            # The hub creates the bar once the file response has arrived.
+            if on_response_started is not None:
+                on_response_started()
             resolved_total = int(total) if total and int(total) > 0 else (
                 int(expected_size) if expected_size and int(expected_size) > 0 else None
             )
@@ -361,6 +385,7 @@ def download_hugging_face_file(
     expected_size: int = 0,
     expected_sha256: str = "",
     cache_root: str | None = None,
+    on_response_started: Callable[[], None] | None = None,
 ) -> Dict[str, Any]:
     expected_relative_path = _parse_safe_hf_repo_path(filename)
     if not re.fullmatch(r"[a-fA-F0-9]{64}", expected_sha256 or ""):
@@ -400,7 +425,7 @@ def download_hugging_face_file(
             revision=revision,
             local_dir=str(download_dir),
             token=False,
-            tqdm_class=_build_progress_tracker(expected_size),
+            tqdm_class=_build_progress_tracker(expected_size, on_response_started=on_response_started),
         )
         source_path = Path(downloaded_path).resolve()
         expected_source_path = (download_dir / expected_relative_path).resolve()
@@ -473,6 +498,7 @@ def main() -> None:
     os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
     os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 
+    response_started = threading.Event()
     try:
         result = download_hugging_face_file(
             repo=args.repo,
@@ -483,12 +509,13 @@ def main() -> None:
             expected_size=args.expected_size,
             expected_sha256=args.expected_sha256,
             cache_root=args.cache_root,
+            on_response_started=response_started.set,
         )
         _emit({"type": "result", **result})
     except Exception as exc:
-        # The user sees the plain message; the raw error stays on stderr (log).
-        _emit(download_failure_event(exc))
-        print(f"ERROR: {_safe_error(exc)}", file=sys.stderr)
+        # The user sees the plain message; Node logs the raw chain from stderr.
+        _emit(download_failure_event(exc, response_started=response_started.is_set()))
+        print(f"ERROR: {download_failure_log_line(exc)}", file=sys.stderr)
         sys.exit(1)
 
 

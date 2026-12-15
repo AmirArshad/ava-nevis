@@ -881,6 +881,29 @@ test('cleanMarkdownText keeps intraword underscores while stripping real emphasi
   // A run that only looks like emphasis is left alone.
   assert.equal(cleanMarkdownText('_ not emphasis _'), '_ not emphasis _');
   assert.equal(cleanMarkdownText('leading_ and _trailing'), 'leading_ and _trailing');
+
+  // Emphasis around text that has intraword underscores of its own, and nested runs.
+  assert.equal(cleanMarkdownText('_see foo_bar.md_ first'), 'see foo_bar.md first');
+  assert.equal(cleanMarkdownText('__foo_bar.md__'), 'foo_bar.md');
+  assert.equal(cleanMarkdownText('___both___'), 'both');
+  assert.equal(cleanMarkdownText('__a _b_ c__ and _d_'), 'a b c and d');
+  assert.equal(cleanMarkdownText('_día_ y año_nuevo_é'), 'día y año_nuevo_é');
+});
+
+test('cleanMarkdownText stays fast on long underscore runs', () => {
+  const started = process.hrtime.bigint();
+  for (const text of ['_a '.repeat(40_000), '_a_b'.repeat(40_000), '_'.repeat(80_000), `_${'a_b '.repeat(40_000)}`]) {
+    cleanMarkdownText(text);
+  }
+  const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+  assert.ok(elapsedMs < 3000, `expected linear time, took ${elapsedMs} ms`);
+});
+
+test('the transcript File line shows the file name exactly', () => {
+  for (const name of ['__init__.py', '2*3*4.wav', '_draft_.opus', 'a`b`.wav', '[mix](1).wav']) {
+    const [segment] = parseTranscriptMarkdownSegments(`**File:** ${name}\n**Language:** _en_\n`);
+    assert.deepEqual([segment.speaker, segment.text], ['File', name]);
+  }
 });
 
 test('transcript segments keep underscores in file names and speaker keys', () => {

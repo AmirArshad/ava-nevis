@@ -132,6 +132,32 @@ test('a missing profile, a missing staging folder and a second run are all no-op
   assert.deepEqual(second.errors, []);
 });
 
+test('a setup that starts while the folder is being listed keeps its tree', async (t) => {
+  const userData = path.join(makeTemp(t), 'userData');
+  seedStagingTree(userData, OP_A);
+  const active = [];
+  const report = await cleanupParakeetStagingLeftovers({
+    userDataDir: userData,
+    activeOperationIds: () => active,
+    fsModule: {
+      ...fs,
+      promises: {
+        ...fs.promises,
+        readdir: async (...args) => {
+          if (!active.length) {
+            // Setup registers its id first, then creates its tree.
+            active.push({ operationId: OP_B });
+            seedStagingTree(userData, OP_B);
+          }
+          return fs.promises.readdir(...args);
+        },
+      },
+    },
+  });
+  assert.deepEqual(report.removed.map((entry) => path.basename(entry)), [OP_A]);
+  assert.deepEqual(report.kept.map((entry) => path.basename(entry)), [OP_B]);
+});
+
 test('shouldContinue stops the sweep before the next removal', async (t) => {
   const userData = path.join(makeTemp(t), 'userData');
   seedStagingTree(userData, OP_A);
@@ -151,14 +177,15 @@ test('shouldContinue stops the sweep before the next removal', async (t) => {
   assert.equal(fs.existsSync(path.join(userData, 'ai-addons', 'staging', 'parakeet')), true);
 });
 
-test('a symlinked staging tree is refused, not followed', { skip: process.platform === 'win32' ? 'needs POSIX symlinks' : false }, async (t) => {
+test('a linked staging tree is refused, not followed', async (t) => {
   const root = makeTemp(t);
   const userData = path.join(root, 'userData');
   const outside = path.join(root, 'outside');
   writeFile(path.join(outside, 'precious.bin'), 'keep me');
   const jail = path.join(userData, 'ai-addons', 'staging', 'parakeet');
   fs.mkdirSync(jail, { recursive: true });
-  fs.symlinkSync(outside, path.join(jail, OP_A), 'dir');
+  // Windows junctions need no elevation, unlike symlinks.
+  fs.symlinkSync(outside, path.join(jail, OP_A), process.platform === 'win32' ? 'junction' : 'dir');
 
   const report = await cleanupParakeetStagingLeftovers({ userDataDir: userData });
 
