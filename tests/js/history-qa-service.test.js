@@ -23,15 +23,27 @@ function createFakeProcess() {
   proc.pid = fakePid;
   proc.stdout = new EventEmitter();
   proc.stderr = new EventEmitter();
-  proc.stdin = {
-    chunks: [],
-    end(data) {
-      if (data !== undefined) {
-        this.chunks.push(String(data));
-      }
-      proc._stdinText = this.chunks.join('');
-    },
+  const stdinEmitter = new EventEmitter();
+  stdinEmitter.chunks = [];
+  stdinEmitter.write = (data) => {
+    if (data !== undefined) {
+      const str = String(data);
+      stdinEmitter.chunks.push(str);
+      proc._stdinText = stdinEmitter.chunks.join('');
+      stdinEmitter.emit('data', str);
+    }
+    return true;
   };
+  stdinEmitter.end = (data) => {
+    if (data !== undefined) {
+      const str = String(data);
+      stdinEmitter.chunks.push(str);
+      proc._stdinText = stdinEmitter.chunks.join('');
+      stdinEmitter.emit('data', str);
+    }
+    stdinEmitter.emit('end');
+  };
+  proc.stdin = stdinEmitter;
   proc.kill = (signal = 'SIGTERM') => {
     proc.killedSignal = signal;
     setImmediate(() => proc.emit('close', 0));
@@ -91,6 +103,8 @@ function makeQaHarness({
   const handlers = new Map();
   const spawnedServers = [];
   const spawnedPython = [];
+  const retrievalPayloads = [];
+  const answerPayloads = [];
   let queueRuns = 0;
 
   const chatThreadStore = createChatThreadStore({ app: { getPath: () => tmpDir }, path, fs });
@@ -234,8 +248,78 @@ function makeQaHarness({
     spawnTrackedPython(args) {
       const proc = createFakeProcess();
       spawnedPython.push({ args, proc });
+      if (args.includes('history_qa.qa_runner') && args.includes('--two-phase')) {
+        let stdinBuf = '';
+        let closed = false;
+        proc.once('close', () => { closed = true; });
+        const handleLine = (line) => {
+          if (closed || !line.trim()) return;
+          const msg = JSON.parse(line);
+          if (msg.op === 'retrieve') {
+            proc._retrievePayload = msg;
+            retrievalPayloads.push(msg);
+            setImmediate(() => {
+              if (closed) return;
+              const currentEvidence = retrievalEvidence;
+              proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
+                phase: 'retrieved',
+                evidenceCount: currentEvidence.length,
+                searchedMeetingCount,
+                evidence: currentEvidence,
+              })}\n`));
+              if (currentEvidence.length === 0) {
+                proc.emit('close', 0);
+              }
+            });
+          } else if (msg.op === 'abort') {
+            setImmediate(() => {
+              if (!closed) proc.emit('close', 0);
+            });
+          } else if (msg.op === 'answer') {
+            answerPayloads.push(msg);
+            setImmediate(() => {
+              if (closed) return;
+              if (onQaRunnerPayload) {
+                onQaRunnerPayload(msg, proc);
+                return;
+              }
+              proc.stderr.emit('data', Buffer.from(`${JSON.stringify({
+                type: 'progress',
+                feature: 'history-qa',
+                phase: 'generating',
+                percent: 60,
+                message: 'Synthesizing locally…',
+              })}\n`));
+              proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
+                status: 'answered',
+                answerMarkdown: 'Beta launches on December 4 [E1].',
+                citations: msg.evidence || retrievalEvidence,
+                searchedMeetingCount,
+                evidenceCount: (msg.evidence || retrievalEvidence).length,
+              })}\n`));
+              proc.emit('close', 0);
+            });
+          }
+        };
+        proc.stdin.on('data', (chunk) => {
+          stdinBuf += String(chunk);
+          const lines = stdinBuf.split('\n');
+          stdinBuf = lines.pop();
+          for (const line of lines) handleLine(line);
+        });
+        proc.stdin.on('end', () => {
+          if (stdinBuf.trim()) {
+            const tail = stdinBuf;
+            stdinBuf = '';
+            handleLine(tail);
+          }
+        });
+        return proc;
+      }
       setImmediate(() => {
         if (args.includes('history_qa.retrieval')) {
+          const parsed = JSON.parse(proc._stdinText || '{}');
+          retrievalPayloads.push(parsed);
           proc.stdout.emit('data', Buffer.from(JSON.stringify({
             searchedMeetingCount,
             evidence: retrievalEvidence,
@@ -243,6 +327,7 @@ function makeQaHarness({
           proc.emit('close', 0);
         } else if (args.includes('history_qa.qa_runner')) {
           const stdinPayload = JSON.parse(proc._stdinText || '{}');
+          answerPayloads.push(stdinPayload);
           if (onQaRunnerPayload) {
             onQaRunnerPayload(stdinPayload, proc);
             return;
@@ -296,6 +381,8 @@ function makeQaHarness({
     events,
     spawnedServers,
     spawnedPython,
+    retrievalPayloads,
+    answerPayloads,
     getQueueRuns: () => queueRuns,
     getSyncCalls: () => syncCalls,
     setRetrievalEvidence(next, count = 1) {
@@ -358,6 +445,9 @@ test('lazy llama-server boots with 127.0.0.1 + LLAMA_API_KEY env, reuses warm se
   assert.equal(first.status, 'answered');
   assert.equal(first.modelLoaded, true);
   assert.equal(h.spawnedServers.length, 1);
+  // Single Python invocation per grounded Chat turn (two-phase retrieval + answer, zero separate retrieval spawn).
+  assert.equal(h.spawnedPython.length, 1);
+  assert.equal(h.spawnedPython.filter((e) => e.args.includes('history_qa.retrieval')).length, 0);
   assert.deepEqual(h.getModelByIdCalls()[0], ['summary', 'qwen3.5-9b-q4-k-m']);
   assert.equal(h.service.getModelState().modelName, 'Qwen 3.5 9B (Q4_K_M)');
 
@@ -392,6 +482,7 @@ test('lazy llama-server boots with 127.0.0.1 + LLAMA_API_KEY env, reuses warm se
   });
   assert.equal(second.status, 'answered');
   assert.equal(h.spawnedServers.length, 1);
+  assert.equal(h.spawnedPython.length, 2);
   assert.equal(capturedRunnerPayloads[1].history.length, 2);
   assert.ok(
     h.events.some((e) => e.channel === 'history-qa-progress' && /Queued behind active local AI work/.test(e.payload.message)),
@@ -473,7 +564,8 @@ test('Linux falls back to llama-cli when llama-server sibling is absent or check
   const badCudaHarness = makeQaHarness({ tmpDir: tmpBadCuda, cudaReady: false });
   await assert.rejects(() => badCudaHarness.handlers.get('ask-history')({}, { question: 'Launch?' }), /CUDA 13\. NVIDIA driver 535\.0[^]*CPU mode is not supported/);
   assert.equal(badCudaHarness.spawnedServers.length, 0);
-  assert.equal(badCudaHarness.spawnedPython.filter((p) => p.args.includes('history_qa.qa_runner')).length, 0);
+  assert.equal(badCudaHarness.answerPayloads.length, 0);
+  assert.ok(badCudaHarness.spawnedPython[0].proc.killedSignal);
   assert.equal(badCudaHarness.managedCudaProbes.length, 0);
 });
 
@@ -600,7 +692,8 @@ test('canceled queued question never starts model work', async (t) => {
   release();
   await assert.rejects(pending, (error) => error.code === HISTORY_QA_CANCEL_CODE);
   assert.equal(harness.spawnedServers.length, 0);
-  assert.equal(harness.spawnedPython.filter((entry) => entry.args.includes('history_qa.qa_runner')).length, 0);
+  assert.equal(harness.answerPayloads.length, 0);
+  assert.ok(harness.spawnedPython[0].proc.killedSignal);
 });
 
 test('idle unload waits until an active warm question finishes', async (t) => {
@@ -763,8 +856,7 @@ test('ask-history forwards draftMarkdown streaming progress, threadContext, shif
   assert.equal(runnerPayloads[1].history.length, 2);
 
   // threadContext was forwarded to retrieval preflight on the follow-up turn.
-  const retrievalSpawns = h.spawnedPython.filter((entry) => entry.args.includes('history_qa.retrieval'));
-  const secondRetrievalPayload = JSON.parse(retrievalSpawns[1].proc._stdinText);
+  const secondRetrievalPayload = h.retrievalPayloads[1];
   assert.deepEqual(secondRetrievalPayload.threadContext, {
     lastCitedMeetingIds: ['m1'],
     lastQuestion: 'When does beta launch?',
@@ -775,9 +867,7 @@ test('ask-history forwards draftMarkdown streaming progress, threadContext, shif
     threadId: first.thread.id,
     question: 'Clarify the timeline?',
   });
-  const thirdRetrievalPayload = JSON.parse(
-    h.spawnedPython.filter((entry) => entry.args.includes('history_qa.retrieval'))[2].proc._stdinText,
-  );
+  const thirdRetrievalPayload = h.retrievalPayloads[2];
   assert.deepEqual(thirdRetrievalPayload.threadContext, {
     lastCitedMeetingIds: ['m1'],
     lastQuestion: 'When does beta launch?',
@@ -821,8 +911,7 @@ test('late stderr progress events are suppressed after cancel and threadContext 
     question: 'Retry question?',
   });
   const heldProc = await secondRunner.promise;
-  const retrievalSpawns = h.spawnedPython.filter((entry) => entry.args.includes('history_qa.retrieval'));
-  const secondRetrievalPayload = JSON.parse(retrievalSpawns[1].proc._stdinText);
+  const secondRetrievalPayload = h.retrievalPayloads[1];
   assert.deepEqual(secondRetrievalPayload.threadContext, {
     lastCitedMeetingIds: [],
     lastQuestion: 'Initial failed question?',
@@ -862,8 +951,7 @@ test('scope changes exclude whole mixed-citation turns from history and retrieva
   h.setRetrievalEvidence([citation('m1', 'call', '2026-11-18')]);
   await h.handlers.get('ask-history')({}, { threadId: first.thread.id, question: 'Follow up?', scope: { type: 'all', tags: ['call'], dateFrom: '2026-11-01', dateTo: '2026-11-30' } });
   assert.deepEqual(payloads[1].history, []);
-  const retrieval = h.spawnedPython.filter((entry) => entry.args.includes('history_qa.retrieval'));
-  assert.equal(JSON.parse(retrieval[1].proc._stdinText).threadContext, undefined);
+  assert.equal(h.retrievalPayloads[1].threadContext, undefined);
 });
 
 test('live memory is checked after server exit, and exact reuse does not reallocate', async (t) => {
@@ -1205,6 +1293,7 @@ test('general chat (scope.type = none) bypasses FTS5/zero-hit gate, enforces CUD
   assert.deepEqual(gen1.assistantMessage.citations, []);
   assert.equal(gen1.assistantMessage.chatMode, 'general');
   assert.equal(h.getSyncCalls(), 0);
+  assert.equal(h.retrievalPayloads.length, 0);
   assert.equal(h.spawnedPython.filter((e) => e.args.includes('history_qa.retrieval')).length, 0);
   assert.equal(runnerPayloads[0].chatMode, 'general');
   assert.equal(runnerPayloads[0].contextTokens, 32768);
@@ -1255,8 +1344,7 @@ test('general chat (scope.type = none) bypasses FTS5/zero-hit gate, enforces CUD
   assert.equal(h.getSyncCalls(), 1);
   assert.equal(runnerPayloads[2].chatMode, 'grounded');
   assert.deepEqual(runnerPayloads[2].history, []);
-  const retrievalSpawns = () => h.spawnedPython.filter((e) => e.args.includes('history_qa.retrieval'));
-  const firstGroundedRetrieval = JSON.parse(retrievalSpawns()[0].proc._stdinText);
+  const firstGroundedRetrieval = h.retrievalPayloads[0];
   assert.equal(firstGroundedRetrieval.contextTokens, 32768);
   assert.equal(firstGroundedRetrieval.threadContext, undefined);
   assert.equal(firstGroundedRetrieval.priorTurnContext, undefined);
@@ -1268,7 +1356,7 @@ test('general chat (scope.type = none) bypasses FTS5/zero-hit gate, enforces CUD
   });
   assert.equal(gr2.chatMode, 'grounded');
   assert.equal(runnerPayloads[3].history.length, 2);
-  const secondGroundedRetrieval = JSON.parse(retrievalSpawns()[1].proc._stdinText);
+  const secondGroundedRetrieval = h.retrievalPayloads[1];
   assert.deepEqual(secondGroundedRetrieval.priorTurnContext, {
     lastQuestion: 'When does beta launch?',
     lastCitedMeetingIds: ['m1'],
@@ -1285,7 +1373,7 @@ test('general chat (scope.type = none) bypasses FTS5/zero-hit gate, enforces CUD
   });
   assert.equal(gen3.chatMode, 'general');
   assert.equal(h.getSyncCalls(), 2);
-  assert.equal(retrievalSpawns().length, 2);
+  assert.equal(h.retrievalPayloads.length, 2);
   assert.equal(runnerPayloads[4].chatMode, 'general');
   assert.deepEqual(runnerPayloads[4].history, []);
 
@@ -1348,15 +1436,14 @@ test('ensureServerRunning passes valid reasoningEffort before reasoningBudget an
   assert.notEqual(lazyIdx, -1);
   assert.equal(serverArgs[lazyIdx + 1], 'auto');
 
-  const retrievalSpawns = () => h.spawnedPython.filter((e) => e.args.includes('history_qa.retrieval'));
-  const firstRetrievalPayload = JSON.parse(retrievalSpawns()[0].proc._stdinText);
+  const firstRetrievalPayload = h.retrievalPayloads[0];
   assert.equal(firstRetrievalPayload.history, undefined);
 
   await h.handlers.get('ask-history')({}, {
     threadId: turn1.thread.id,
     question: 'What else did Alice mention?',
   });
-  const secondRetrievalPayload = JSON.parse(retrievalSpawns()[1].proc._stdinText);
+  const secondRetrievalPayload = h.retrievalPayloads[1];
   assert.deepEqual(secondRetrievalPayload.history, runnerPayloads[1].history);
   assert.equal(secondRetrievalPayload.history.length, 2);
   assert.equal(secondRetrievalPayload.history[0].content, 'When does beta launch?');

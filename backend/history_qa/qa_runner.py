@@ -59,6 +59,7 @@ _ANSWER_MARKDOWN_KEY_RE = re.compile(r'"answerMarkdown"\s*:\s*"')
 _HEX_4_RE = re.compile(r"^[0-9a-fA-F]{4}$")
 _STREAM_CITATION_RE = re.compile(r"\[E\d+(?:\s*[,;/]\s*E\d+)*\]")
 _STREAM_TRAILING_CITATION_RE = re.compile(r"\s*\[E\d*(?:\s*[,;/]\s*(?:E\d*)?)*$")
+_DIRECT_FULL_EVIDENCE_ACK = "Understood. I have the recording passages ready and will cite them inline with [Ek]."
 
 
 def emit_progress(
@@ -305,6 +306,7 @@ def build_qa_messages(
     evidence: Sequence[Dict[str, Any]],
     history: Optional[Sequence[Dict[str, Any]]] = None,
     history_max_tokens: int = MAX_HISTORY_TOKENS,
+    retrieval_mode: str = "",
 ) -> List[Dict[str, str]]:
     system_prompt = "\n".join(
         [
@@ -339,6 +341,26 @@ def build_qa_messages(
 
     turns = bound_conversation_history(history, max_tokens=history_max_tokens)
     digest = next((turn["content"] for turn in turns if turn["role"] == "context"), "")
+    messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
+    if retrieval_mode == "direct_full" and evidence_lines:
+        # Place immutable full-scope evidence before conversation turns (strictly in
+        # user role with alternating assistant ack for Gemma/Mistral template safety)
+        # so multi-turn follow-ups reuse the entire KV-cache transcript prefix.
+        messages.append({
+            "role": "user",
+            "content": "Evidence passages from local recording history:\n\n" + "\n\n".join(evidence_lines),
+        })
+        messages.append({"role": "assistant", "content": _DIRECT_FULL_EVIDENCE_ACK})
+        messages.extend(turn for turn in turns if turn["role"] != "context")
+        user_content = "\n\n".join(
+            [
+                *([digest] if digest else []),
+                str(question or "").strip(),
+            ]
+        )
+        messages.append({"role": "user", "content": user_content})
+        return messages
+
     user_content = "\n\n".join(
         [
             *([digest] if digest else []),
@@ -348,7 +370,6 @@ def build_qa_messages(
         ]
     )
 
-    messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
     messages.extend(turn for turn in turns if turn["role"] != "context")
     messages.append({"role": "user", "content": user_content})
     return messages
@@ -372,6 +393,7 @@ class QAPromptBudget:
         self.question = question
         self.history = payload.get("history")
         self.chat_mode = _resolve_chat_mode(payload)
+        self.retrieval_mode = str(payload.get("retrievalMode") or "").strip()
         if self.chat_mode == "general":
             fixed_tokens = self.message_tokens(build_general_chat_messages(question=question))
             available = self.context_limit - fixed_tokens
@@ -392,10 +414,18 @@ class QAPromptBudget:
             history_max_tokens=self.history_limit,
         )
 
-    def messages(self, evidence: Sequence[Dict[str, Any]]) -> List[Dict[str, str]]:
+    def messages(
+        self,
+        evidence: Sequence[Dict[str, Any]],
+        *,
+        retrieval_mode: Optional[str] = None,
+    ) -> List[Dict[str, str]]:
         return build_qa_messages(
-            question=self.question, evidence=evidence, history=self.history,
+            question=self.question,
+            evidence=evidence,
+            history=self.history,
             history_max_tokens=self.history_limit,
+            retrieval_mode=self.retrieval_mode if retrieval_mode is None else retrieval_mode,
         )
 
     def generation_tokens(self, messages: Sequence[Dict[str, str]]) -> int:
@@ -811,9 +841,12 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
         retrieval_mode = str(retrieval.get("retrievalMode") or "")
 
     if evidence:
+        budget.retrieval_mode = retrieval_mode
         fitted_evidence, messages = budget.fit_evidence(evidence)
         if retrieval_mode == "direct_full" and len(fitted_evidence) < len(evidence):
             retrieval_mode = "overview"
+            budget.retrieval_mode = retrieval_mode
+            messages = budget.messages(fitted_evidence)
         evidence = fitted_evidence
     if not evidence:
         return {
@@ -852,7 +885,10 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
             },
         ]
         if len(messages) > 2 and budget.generation_tokens(repair_messages) < MIN_GENERATION_TOKENS:
-            repair_messages = [messages[0], *repair_messages[-3:]]
+            if retrieval_mode == "direct_full" and len(messages) >= 4:
+                repair_messages = [messages[0], messages[1], messages[2], *repair_messages[-3:]]
+            else:
+                repair_messages = [messages[0], *repair_messages[-3:]]
         if budget.generation_tokens(repair_messages) >= MIN_GENERATION_TOKENS:
             if repair_reason == "missing_citations":
                 emit_progress("citation-repair", "Adding inline citations…", percent=92)
@@ -903,6 +939,79 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def run_two_phase_session(stdin=None, stdout=None) -> None:
+    """Handle one grounded Chat turn (retrieve then answer) in a single Python process.
+
+    Phase 1 reads a single NDJSON retrieve line, runs FTS5 retrieval in-process, and
+    writes a ``{"phase": "retrieved", ...}`` line. Zero-hit queries exit immediately so
+    main never acquires the GPU compute queue or loads llama-server. On a hit, Phase 2
+    reads the answer payload once main has admitted/warmed llama-server, executes the
+    completion + citation verification using the in-memory evidence, and prints the
+    final JSON response.
+    """
+    in_stream = sys.stdin if stdin is None else stdin
+    out_stream = sys.stdout if stdout is None else stdout
+
+    raw_retrieve = in_stream.readline()
+    if not raw_retrieve or not raw_retrieve.strip():
+        return
+    retrieve_payload = json.loads(raw_retrieve)
+    recordings_dir = retrieve_payload.get("recordingsDir")
+    index_path = retrieve_payload.get("indexPath")
+    if not recordings_dir or not index_path:
+        raise ValueError("Two-phase QA runner requires recordingsDir and indexPath.")
+
+    question = str(retrieve_payload.get("question") or "").strip()
+    retrieval = retrieve_evidence(
+        recordings_dir,
+        index_path,
+        question=question,
+        scope=retrieve_payload.get("scope"),
+        thread_context=retrieve_payload.get("threadContext"),
+        prior_turn_context=retrieve_payload.get("priorTurnContext"),
+        max_evidence_blocks=(
+            int(retrieve_payload["maxEvidenceBlocks"])
+            if retrieve_payload.get("maxEvidenceBlocks") is not None
+            else None
+        ),
+        max_evidence_tokens=QAPromptBudget(retrieve_payload, question).evidence_tokens(),
+        sync=bool(retrieve_payload.get("sync", False)),
+    )
+    evidence = list(retrieval.get("evidence") or [])
+    phase1 = {
+        "phase": "retrieved",
+        "evidenceCount": len(evidence),
+        "searchedMeetingCount": int(retrieval.get("searchedMeetingCount") or 0),
+        "detectedDateFilter": str(retrieval.get("detectedDateFilter") or ""),
+        "retrievalMode": str(retrieval.get("retrievalMode") or ""),
+        "evidence": evidence,
+    }
+    out_stream.write(json.dumps(phase1, ensure_ascii=False) + "\n")
+    out_stream.flush()
+
+    if not evidence:
+        return
+
+    raw_answer = in_stream.readline()
+    if not raw_answer or not raw_answer.strip():
+        return
+    answer_payload = json.loads(raw_answer)
+    if str(answer_payload.get("op") or "").strip().lower() == "abort":
+        return
+
+    merged_payload = {
+        **retrieve_payload,
+        **answer_payload,
+        "evidence": evidence,
+        "searchedMeetingCount": phase1["searchedMeetingCount"],
+        "detectedDateFilter": phase1["detectedDateFilter"],
+        "retrievalMode": phase1["retrievalMode"],
+    }
+    result = execute_qa_request(merged_payload)
+    out_stream.write(json.dumps(result, ensure_ascii=False) + "\n")
+    out_stream.flush()
+
+
 def main() -> None:
     def handle_sigterm(_signum, _frame):
         sys.exit(143)
@@ -910,8 +1019,14 @@ def main() -> None:
     signal.signal(signal.SIGTERM, handle_sigterm)
 
     parser = argparse.ArgumentParser(description="AvaNevis local grounded History Q&A runner")
-    parser.add_argument("--stdin-json", action="store_true", required=True)
-    parser.parse_args()
+    mode_group = parser.add_mutually_exclusive_group(required=True)
+    mode_group.add_argument("--stdin-json", action="store_true")
+    mode_group.add_argument("--two-phase", action="store_true")
+    args = parser.parse_args()
+
+    if args.two_phase:
+        run_two_phase_session()
+        return
 
     payload = json.loads(sys.stdin.read() or "{}")
     result = execute_qa_request(payload)

@@ -3,6 +3,15 @@
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 
+const slotCoordinators = new WeakMap();
+
+function getSummarySlotCoordinator(ensureExited) {
+  if (typeof ensureExited !== 'function') {
+    return null;
+  }
+  return slotCoordinators.get(ensureExited) || null;
+}
+
 function releaseError() {
   const error = new Error('AvaNevis could not confirm that the previous local model released memory. Use Free memory to retry, or restart AvaNevis.');
   error.code = 'SUMMARY_MODEL_EXIT_UNCONFIRMED';
@@ -80,6 +89,15 @@ function createSummaryProcessSlot({
     return entry.pendingCheck;
   }
 
+  let serverHost = null;
+  const coordinator = {
+    getServerHost: () => serverHost,
+    setServerHost: (host) => {
+      serverHost = host || null;
+    },
+  };
+  slotCoordinators.set(ensureExited, coordinator);
+
   return {
     spawnModel,
     ensureExited,
@@ -89,4 +107,4 @@ function createSummaryProcessSlot({
   };
 }
 
-module.exports = { createSummaryProcessSlot };
+module.exports = { createSummaryProcessSlot, getSummarySlotCoordinator };

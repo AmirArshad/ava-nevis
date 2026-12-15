@@ -515,3 +515,80 @@ def test_plain_and_mixed_transcripts_chunk_without_losing_text(tmp_path):
         ("Dr. Lee", "Discussed quotas. Followed up on training."),
         ("Unknown", "Unattributed next steps."),
     ]
+
+
+def test_generate_summary_multi_chunk_uses_loopback_llama_server_with_stable_prefix(monkeypatch, tmp_path):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import backend.summaries.summary_runner as sr
+
+    runtime_dir = tmp_path / "runtime"
+    (runtime_dir / "extract").mkdir(parents=True)
+    cli_name = "llama-cli.exe" if sys.platform.startswith("win") else "llama-cli"
+    (runtime_dir / "extract" / cli_name).write_text("cli", encoding="utf-8")
+    model_path = tmp_path / "model.gguf"
+    model_path.write_text("gguf", encoding="utf-8")
+
+    # Build a transcript large enough to split into 2 chunks under a tight chunk budget.
+    lines = ["# Review", ""]
+    for idx in range(20):
+        lines.append(f"**[00:{idx:02d} - 00:{idx + 1:02d}] Alice:** Discussing Orion milestone {idx + 1} and local summary caching.")
+    transcript = tmp_path / "meeting.md"
+    transcript.write_text("\n".join(lines), encoding="utf-8")
+    tx_hash = sr.hash_transcript_text(transcript.read_text(encoding="utf-8"))
+
+    monkeypatch.setattr(sr, "resolve_chunk_token_budget", lambda _rt, _prof: 180)
+    monkeypatch.setattr("backend.summaries.llama_runtime.run_llama_process", lambda *a, **k: pytest.fail("must not spawn llama-cli"))
+
+    seen_requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            req = json.loads(self.rfile.read(length).decode("utf-8"))
+            seen_requests.append(req)
+            user_msg = req["messages"][-1]["content"]
+            if user_msg.startswith("Quoted prose data:"):
+                reply = json.dumps({"language": "en", "certain": True, "share": 1.0})
+            else:
+                reply = json.dumps({
+                    "summary": "Alice reviewed the Orion milestones and confirmed local summary caching across chunks.",
+                    "topics": [{"topic": "Orion milestones", "details": "Local summary caching confirmed."}],
+                })
+            body = json.dumps({"choices": [{"message": {"content": reply}}]}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    try:
+        result = sr.generate_summary(
+            meeting_id="m-multi",
+            transcript_path=str(transcript),
+            runtime_dir=str(runtime_dir),
+            model_path=str(model_path),
+            output_json=str(tmp_path / "out.summary.json"),
+            output_markdown=str(tmp_path / "out.summary.md"),
+            language="en",
+            tag="meeting",
+            model_id="qwen3.5-9b-q4-k-m",
+            source_transcript_hash=tx_hash,
+            server_url=f"http://127.0.0.1:{port}",
+            server_token="multi-chunk-token",
+        )
+        assert result["status"] == "completed"
+        chunk_calls = [r for r in seen_requests if r["messages"][-1]["content"].startswith("Chunk ")]
+        assert len(chunk_calls) >= 2
+        # All chunk calls share the exact same static system prefix with cache_prompt=True.
+        assert len({r["messages"][0]["content"] for r in chunk_calls}) == 1
+        assert all(r["cache_prompt"] is True for r in seen_requests)
+    finally:
+        server.shutdown()
+        server.server_close()

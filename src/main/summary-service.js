@@ -41,6 +41,7 @@ const {
 } = require('../ai-addon-state');
 const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
 const { normalizeTag } = require('../renderer/tag-helpers');
+const { getSummarySlotCoordinator } = require('./summary-process-slot');
 
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -436,7 +437,7 @@ function createSummaryService(deps) {
           }
           return terminateProcessBestEffort(proc);
         },
-        action: async (registerProcess) => {
+        action: async (registerProcess, wallClockOpts) => {
         if (controller.signal.aborted) throw createAiAddonCancelError('Summary generation was canceled.');
         let cudaStatus;
         let summaryCudaStatus;
@@ -545,7 +546,70 @@ function createSummaryService(deps) {
           };
         }
         let spawnedSummary = false;
+        let borrowedServer = null;
+        let cleanupServerAbort = () => {};
+        const serverHost = getSummarySlotCoordinator(ensureSummaryProcessExited)?.getServerHost?.() || null;
         try {
+        if (serverHost) {
+          const runtimeArtifact = admittedStatus.features.summary.runtimeCache?.runtimeArtifact || null;
+          const binaryInfo = serverHost.resolveServerBinary({ runtimeDir, runtimeArtifact });
+          if (binaryInfo && binaryInfo.mode === 'server') {
+            if (!activeSummaryGeneration || activeSummaryGeneration.controller !== controller || controller.signal.aborted) {
+              clearActiveSummaryGeneration();
+              throw createAiAddonCancelError('Summary generation was canceled.');
+            }
+            activeSummaryGeneration.phase = 'summary';
+            activeSummaryGeneration.process = null;
+            const serverAbortController = new AbortController();
+            const forwardAbort = (signal) => {
+              if (!serverAbortController.signal.aborted) {
+                serverAbortController.abort(signal?.reason || createAiAddonCancelError('Summary generation was canceled.'));
+              }
+            };
+            const onCancelAbort = () => forwardAbort(controller.signal);
+            const onWallClockAbort = () => forwardAbort(wallClockOpts?.signal);
+            controller.signal.addEventListener('abort', onCancelAbort, { once: true });
+            if (controller.signal.aborted) forwardAbort(controller.signal);
+            if (wallClockOpts && wallClockOpts.signal) {
+              wallClockOpts.signal.addEventListener('abort', onWallClockAbort, { once: true });
+              if (wallClockOpts.signal.aborted) forwardAbort(wallClockOpts.signal);
+            }
+            cleanupServerAbort = () => {
+              controller.signal.removeEventListener('abort', onCancelAbort);
+              wallClockOpts?.signal?.removeEventListener('abort', onWallClockAbort);
+            };
+            const wasLoaded = Boolean(serverHost.isModelLoaded?.());
+            sendToRenderer('summary-progress', {
+              meetingId: normalizedMeetingId,
+              phase: 'loading-model',
+              message: wasLoaded ? 'Using loaded local model…' : 'Loading local model into memory…',
+            });
+            borrowedServer = await serverHost.acquireServerForSummary({
+              modelId: selectedModelId,
+              modelName: artifact.modelLabel || artifact.label || selectedModelId,
+              modelPath,
+              runtimeDir,
+              artifact,
+              runtimeArtifact,
+              binaryInfo,
+              cancelSignal: serverAbortController.signal,
+            });
+            cleanupServerAbort();
+            cleanupServerAbort = () => {};
+            summaryEnv = {
+              ...summaryEnv,
+              AVANEVIS_LLAMA_SERVER_URL: borrowedServer.url,
+              LLAMA_API_KEY: borrowedServer.token,
+            };
+          }
+        }
+        if (!borrowedServer) {
+          summaryEnv = {
+            ...summaryEnv,
+            AVANEVIS_LLAMA_SERVER_URL: '',
+            LLAMA_API_KEY: '',
+          };
+        }
         return await new Promise((resolve, reject) => {
         if (!activeSummaryGeneration || activeSummaryGeneration.controller !== controller || controller.signal.aborted) {
           clearActiveSummaryGeneration();
@@ -576,8 +640,10 @@ function createSummaryService(deps) {
           tag: meetingTag,
           template: requestedTemplate,
         });
-        const python = spawnSummaryPython(summaryArgs, { cwd: pythonConfig.backendPath, env: summaryEnv });
-        spawnedSummary = true;
+        const python = (borrowedServer ? spawnTrackedPython : spawnSummaryPython)(summaryArgs, { cwd: pythonConfig.backendPath, env: summaryEnv });
+        if (!borrowedServer) {
+          spawnedSummary = true;
+        }
         activeSummaryGeneration.process = python;
         registerProcess(python);
 
@@ -840,6 +906,10 @@ function createSummaryService(deps) {
         });
         });
         } finally {
+          cleanupServerAbort();
+          if (borrowedServer) {
+            borrowedServer.release();
+          }
           if (spawnedSummary) {
             await ensureSummaryProcessExited().catch(() => {});
           }

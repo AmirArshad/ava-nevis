@@ -786,10 +786,12 @@ def test_christopher_follow_up_uses_full_transcript_without_fts(tmp_path, monkey
     assert first["retrievalMode"] == "direct_full"
 
     def complete(**kwargs):
-        prompt = kwargs["messages"][-1]["content"]
-        assert "night shift" in prompt and "fault report" in prompt
-        assert "lunch menu" not in prompt
-        assert kwargs["messages"][1]["content"] == "What did Christopher want?"
+        evidence_msg = kwargs["messages"][1]["content"]
+        assert "night shift" in evidence_msg and "fault report" in evidence_msg
+        assert "lunch menu" not in evidence_msg
+        assert kwargs["messages"][2]["role"] == "assistant"
+        assert kwargs["messages"][3]["content"] == "What did Christopher want?"
+        assert kwargs["messages"][-1]["content"] == "He said more than that go deeper"
         return json.dumps({
             "answerMarkdown": "He wanted to start with the night shift [E2].\n\nHe asked for a fault report [E3].",
             "citedEvidenceIds": ["E2", "E3"],
@@ -2258,3 +2260,120 @@ def test_qa_runner_resolves_model_sampling_and_enables_cache_prompt(monkeypatch)
                 temperature=0.1,
                 **bad_kwargs,
             )
+
+
+def test_two_phase_qa_runner_single_process_hit_and_zero_hit(tmp_path):
+    import io
+    from backend.history_qa.qa_runner import run_two_phase_session
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    _seed_meeting(
+        rec_dir,
+        "orion",
+        "Orion Sync",
+        "2026-11-18T10:00:00",
+        "**[00:10 - 00:30]** **Alice:**\nOrion release date is November 14 and Bob owns installer signing.\n",
+    )
+    sync_history_index(rec_dir, index_path)
+
+    # 1. Zero-hit exits immediately after Phase 1 without reading a second line.
+    zero_in = io.StringIO(json.dumps({
+        "op": "retrieve",
+        "recordingsDir": str(rec_dir),
+        "indexPath": str(index_path),
+        "question": "Where is Atlantis?",
+        "scope": {"type": "selected_meetings", "meetingIds": []},
+        "contextTokens": 32768,
+        "sync": False,
+    }) + "\n")
+    zero_out = io.StringIO()
+    run_two_phase_session(stdin=zero_in, stdout=zero_out)
+    zero_lines = [json.loads(line) for line in zero_out.getvalue().splitlines() if line.strip()]
+    assert len(zero_lines) == 1
+    assert zero_lines[0]["phase"] == "retrieved"
+    assert zero_lines[0]["evidenceCount"] == 0
+
+    # 2. Hit completes Phase 1 + Phase 2 in ONE invocation against loopback mock server.
+    seen_requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            seen_requests.append(json.loads(self.rfile.read(length).decode("utf-8")))
+            payload = json.dumps({
+                "answerMarkdown": "Orion releases on November 14 [E1].",
+                "citedEvidenceIds": ["E1"],
+                "insufficientEvidence": False,
+            })
+            body = json.dumps({"choices": [{"message": {"content": payload}}]}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    try:
+        hit_in = io.StringIO(
+            json.dumps({
+                "op": "retrieve",
+                "recordingsDir": str(rec_dir),
+                "indexPath": str(index_path),
+                "question": "When is the Orion release date?",
+                "scope": {"type": "all"},
+                "contextTokens": 32768,
+                "sync": False,
+            }) + "\n"
+            + json.dumps({
+                "op": "answer",
+                "executionMode": "server",
+                "serverUrl": f"http://127.0.0.1:{port}",
+                "serverToken": "two-phase-tok",
+                "stream": False,
+                "contextTokens": 32768,
+            }) + "\n"
+        )
+        hit_out = io.StringIO()
+        run_two_phase_session(stdin=hit_in, stdout=hit_out)
+        hit_lines = [json.loads(line) for line in hit_out.getvalue().splitlines() if line.strip()]
+        assert len(hit_lines) == 2
+        assert hit_lines[0]["phase"] == "retrieved"
+        assert hit_lines[0]["evidenceCount"] == 1
+        assert hit_lines[0]["retrievalMode"] == "direct_full"
+        assert hit_lines[1]["status"] == "answered"
+        assert hit_lines[1]["citations"][0]["meetingId"] == "orion"
+        assert len(seen_requests) == 1
+        assert seen_requests[0]["cache_prompt"] is True
+        # direct_full places evidence in messages[1] (user role), never system role.
+        assert seen_requests[0]["messages"][0]["role"] == "system"
+        assert "November 14" not in seen_requests[0]["messages"][0]["content"]
+        assert seen_requests[0]["messages"][1]["role"] == "user"
+        assert "November 14" in seen_requests[0]["messages"][1]["content"]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_direct_full_multi_turn_prefix_is_byte_identical_across_turns():
+    evidence = [
+        {"evidenceId": "E1", "meetingId": "m1", "meetingTitle": "Orion Sync", "meetingDate": "2026-11-18", "startSec": 10, "speaker": "Alice", "text": "Orion ships Nov 14."},
+    ]
+    turn1 = build_qa_messages(question="When does Orion ship?", evidence=evidence, history=[], retrieval_mode="direct_full")
+    turn2 = build_qa_messages(
+        question="Who announced it?",
+        evidence=evidence,
+        history=[
+            {"role": "user", "content": "When does Orion ship?"},
+            {"role": "assistant", "content": "Orion ships Nov 14 [E1]."},
+        ],
+        retrieval_mode="direct_full",
+    )
+    # Turn 2 begins with the exact same [system, user(evidence), assistant(ack), user(Q1)] prefix!
+    assert turn2[:4] == turn1
+    assert [m["role"] for m in turn2] == ["system", "user", "assistant", "user", "assistant", "user"]

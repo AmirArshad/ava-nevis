@@ -892,3 +892,107 @@ def test_apply_inference_descriptor_validates_and_forwards_sampling_flags(tmp_pa
     legacy_args = build_llama_cli_args(legacy_b9173, prompt_path=str(tmp_path / "prompt.txt"), max_tokens=256)
     assert "--no-conversation" in legacy_args
     assert legacy_args.index("--no-conversation") < legacy_args.index("--single-turn")
+
+
+def test_validate_loopback_server_url_and_prompt_message_split():
+    from backend.summaries.llama_runtime import split_summary_prompt_messages, validate_loopback_server_url
+    from backend.summaries.summary_language import build_language_check_prompt
+    from backend.summaries.summary_pipeline import build_chunk_summary_prompt, build_final_merge_prompt
+    from backend.summaries.summary_runner import build_json_repair_prompt
+
+    assert validate_loopback_server_url("http://127.0.0.1:45678") == ("http://127.0.0.1:45678", 45678)
+    for bad_url in (
+        "https://127.0.0.1:45678",
+        "http://localhost:45678",
+        "http://192.168.1.10:45678",
+        "http://user:pass@127.0.0.1:45678",
+        "http://127.0.0.1:45678/v1",
+        "http://127.0.0.1:45678?x=1",
+        "http://127.0.0.1:0",
+    ):
+        with pytest.raises(SummaryRuntimeError):
+            validate_loopback_server_url(bad_url)
+
+    # Chunk 1 & Chunk 2 share an identical static trusted system prefix; transcript stays in user role.
+    c1 = split_summary_prompt_messages(build_chunk_summary_prompt({"index": 1, "text": "Alice said hello."}, language="en", tag="meeting"))
+    c2 = split_summary_prompt_messages(build_chunk_summary_prompt({"index": 2, "text": "Bob confirmed Nov 14."}, language="en", tag="meeting"))
+    assert len(c1) == 2 and c1[0]["role"] == "system" and c1[1]["role"] == "user"
+    assert c1[0]["content"] == c2[0]["content"]
+    assert "Alice said hello." not in c1[0]["content"] and "Alice said hello." in c1[1]["content"]
+    assert "Bob confirmed Nov 14." in c2[1]["content"]
+
+    # Language checks share an identical static system prefix; quoted prose stays in user role.
+    l1 = split_summary_prompt_messages(build_language_check_prompt("First sample prose.", transcript=False))
+    l2 = split_summary_prompt_messages(build_language_check_prompt("Second sample prose.", transcript=False))
+    assert l1[0]["role"] == "system" and l1[0]["content"] == l2[0]["content"]
+    assert "First sample prose." not in l1[0]["content"] and "First sample prose." in l1[1]["content"]
+
+    # Final merge & JSON repair keep untrusted data strictly in user role.
+    m_msgs = split_summary_prompt_messages(build_final_merge_prompt([{"summary": "Overview text"}], language="en", tag="meeting"))
+    assert m_msgs[0]["role"] == "system" and "Overview text" not in m_msgs[0]["content"] and "Overview text" in m_msgs[1]["content"]
+
+    r_msgs = split_summary_prompt_messages(build_json_repair_prompt("broken {", language="en", grounded_prompt="Transcript secret", tag="meeting"))
+    assert r_msgs[0]["role"] == "system" and "Transcript secret" not in r_msgs[0]["content"] and "Transcript secret" in r_msgs[1]["content"]
+
+
+def test_run_llama_prompt_routes_through_loopback_server_with_sampling_and_proxy_bypass(monkeypatch, tmp_path):
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from backend.summaries.llama_runtime import apply_inference_descriptor, run_llama_prompt
+
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            seen.append({"path": self.path, "auth": self.headers.get("Authorization"), "body": body})
+            resp = json.dumps({"choices": [{"message": {"content": '{"summary":"Server ok","topics":[]}'}}]}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(resp)))
+            self.end_headers()
+            self.wfile.write(resp)
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    try:
+        prompt_path = tmp_path / "chunk-1.prompt.txt"
+        prompt_path.write_text("System instructions\n\nChunk 1 transcript:\n\nAlice spoke.", encoding="utf-8")
+        runtime = apply_inference_descriptor(
+            {
+                "executable": str(tmp_path / "llama-cli"),
+                "modelPath": str(tmp_path / "model.gguf"),
+                "serverUrl": f"http://127.0.0.1:{port}",
+                "serverToken": "secret-tok",
+            },
+            {
+                "contextTokens": 32768,
+                "family": "qwen",
+                "promptFormat": "chatml",
+                "disableThinking": True,
+                "sampling": {"topP": 0.8, "topK": 20, "minP": 0.0, "repeatPenalty": 1.0, "presencePenalty": 0.0},
+            },
+        )
+        out = run_llama_prompt(runtime, prompt_path=str(prompt_path), max_tokens=512, temperature=0.1)
+        assert json.loads(out)["summary"] == "Server ok"
+        assert len(seen) == 1
+        assert seen[0]["path"] == "/v1/chat/completions"
+        assert seen[0]["auth"] == "Bearer secret-tok"
+        req_body = seen[0]["body"]
+        assert req_body["cache_prompt"] is True
+        assert req_body["response_format"] == {"type": "json_object"}
+        assert req_body["chat_template_kwargs"] == {"enable_thinking": False}
+        assert req_body["min_p"] == 0.0 and req_body["top_p"] == 0.8 and req_body["top_k"] == 20
+        assert req_body["messages"][0] == {"role": "system", "content": "System instructions"}
+        assert req_body["messages"][1] == {"role": "user", "content": "Chunk 1 transcript:\n\nAlice spoke."}
+    finally:
+        server.shutdown()
+        server.server_close()

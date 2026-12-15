@@ -7,6 +7,7 @@ future generation runner will use.
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import platform as platform_module
@@ -15,14 +16,19 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 
 LLAMA_CONTEXT_TOKENS = 32768
 LLAMA_SMOKE_CONTEXT_TOKENS = 512
 LLAMA_SMOKE_PREDICT_TOKENS = 1
 DEFAULT_GPU_LAYERS = -1
+LLAMA_SERVER_URL_ENV = "AVANEVIS_LLAMA_SERVER_URL"
+LLAMA_API_KEY_ENV = "LLAMA_API_KEY"
 
 
 def _is_valid_number(value: Any) -> bool:
@@ -498,6 +504,141 @@ def run_llama_process(args: List[str], *, timeout_seconds: int, cwd: str, env: O
     return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
 
 
+class _RejectRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_SUMMARY_PROMPT_SPLIT_PATTERNS = (
+    re.compile(r"\n\n(?=Chunk \d+ transcript:\n\n)"),
+    re.compile(r"\n\n(?=Quoted prose data:\n\n)"),
+    re.compile(r"\n\n(?=Validated chunk summaries JSON:\n\n)"),
+    re.compile(r"\n\n(?=Original grounded instructions and source \(retain their language and evidence\):\n\n)"),
+)
+
+
+def validate_loopback_server_url(server_url: str) -> Tuple[str, int]:
+    """Ensure resident llama-server URL is strictly plain HTTP on 127.0.0.1."""
+    raw = str(server_url or "").strip()
+    parsed = urllib.parse.urlparse(raw)
+    if (
+        parsed.scheme != "http"
+        or parsed.hostname != "127.0.0.1"
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise SummaryRuntimeError("Refusing non-loopback llama-server URL.")
+
+    try:
+        port = int(parsed.port or 0)
+    except ValueError as exc:
+        raise SummaryRuntimeError("Invalid llama-server port.") from exc
+    if port < 1 or port > 65535:
+        raise SummaryRuntimeError("Invalid llama-server port.")
+
+    return f"http://127.0.0.1:{port}", port
+
+
+def split_summary_prompt_messages(prompt_text: str) -> List[Dict[str, str]]:
+    """Split summary prompts into a static trusted system prefix and variable user data.
+
+    Keeping static template/language/schema instructions in the leading system message
+    maximizes llama-server KV-cache prefix reuse across multi-chunk map-reduce calls and
+    language checks while keeping untrusted transcript/model data strictly in user role.
+    """
+    text = str(prompt_text or "")
+    for pattern in _SUMMARY_PROMPT_SPLIT_PATTERNS:
+        parts = pattern.split(text, maxsplit=1)
+        if len(parts) == 2 and parts[0].strip() and parts[1].strip():
+            return [
+                {"role": "system", "content": parts[0]},
+                {"role": "user", "content": parts[1]},
+            ]
+    return [{"role": "user", "content": text}]
+
+
+def run_llama_server_prompt(
+    runtime: Dict[str, Any],
+    *,
+    prompt_path: str,
+    max_tokens: int,
+    server_url: str,
+    server_token: str,
+    temperature: float = 0.1,
+    timeout_seconds: int = 900,
+) -> str:
+    """Execute one summary prompt against the resident loopback llama-server."""
+    if max_tokens <= 0:
+        raise SummaryRuntimeError("max_tokens must be greater than 0.")
+    if not _is_valid_number(temperature) or not (0.0 <= float(temperature) <= 2.0):
+        raise SummaryRuntimeError("temperature must be a finite number between 0.0 and 2.0.")
+
+    base_url, _port = validate_loopback_server_url(server_url)
+    token = str(server_token or "").strip()
+    if not token:
+        raise SummaryRuntimeError("Missing llama-server bearer token.")
+
+    prompt_text = Path(prompt_path).read_text(encoding="utf-8")
+    messages = split_summary_prompt_messages(prompt_text)
+
+    inference = runtime.get("inference") if isinstance(runtime, dict) else None
+    inference = inference if isinstance(inference, dict) else {}
+    sampling = _validate_sampling_descriptor(inference.get("sampling")) or {}
+
+    request_payload: Dict[str, Any] = {
+        "messages": messages,
+        "temperature": float(temperature),
+        "max_tokens": int(max_tokens),
+        "stream": False,
+        "cache_prompt": True,
+        "response_format": {"type": "json_object"},
+    }
+    if "topP" in sampling:
+        request_payload["top_p"] = sampling["topP"]
+    if "topK" in sampling:
+        request_payload["top_k"] = sampling["topK"]
+    if "minP" in sampling:
+        request_payload["min_p"] = sampling["minP"]
+    if "repeatPenalty" in sampling:
+        request_payload["repeat_penalty"] = sampling["repeatPenalty"]
+    if "presencePenalty" in sampling:
+        request_payload["presence_penalty"] = sampling["presencePenalty"]
+    if inference.get("disableThinking") is not False:
+        request_payload["chat_template_kwargs"] = {"enable_thinking": False}
+
+    body = json.dumps(request_payload, allow_nan=False).encode("utf-8")
+    request = urllib.request.Request(
+        f"{base_url}/v1/chat/completions",
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {token}",
+        },
+        method="POST",
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _RejectRedirects())
+    try:
+        with opener.open(request, timeout=timeout_seconds) as response:
+            raw_body = response.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        raise SummaryRuntimeError(f"Local summary server returned HTTP {exc.code}.") from exc
+    except urllib.error.URLError as exc:
+        raise SummaryRuntimeError(f"Could not reach local summary server: {exc.reason}") from exc
+
+    try:
+        parsed = json.loads(raw_body)
+    except json.JSONDecodeError as exc:
+        raise SummaryRuntimeError("Local summary server returned invalid JSON.") from exc
+    choices = parsed.get("choices") or []
+    if not choices or not isinstance(choices[0], dict):
+        raise SummaryRuntimeError("Local summary server returned no completion choices.")
+    message = choices[0].get("message") or {}
+    return str(message.get("content") or "")
+
+
 def run_llama_prompt(
     runtime: Dict[str, Any],
     *,
@@ -506,6 +647,17 @@ def run_llama_prompt(
     temperature: float = 0.1,
     timeout_seconds: int = 900,
 ) -> str:
+    server_url = str(runtime.get("serverUrl") or "").strip() if isinstance(runtime, dict) else ""
+    if server_url:
+        return run_llama_server_prompt(
+            runtime,
+            prompt_path=prompt_path,
+            max_tokens=max_tokens,
+            server_url=server_url,
+            server_token=str(runtime.get("serverToken") or ""),
+            temperature=temperature,
+            timeout_seconds=timeout_seconds,
+        )
     args = build_llama_cli_args(
         runtime,
         prompt_path=prompt_path,

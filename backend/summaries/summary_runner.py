@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -15,7 +16,16 @@ from common.sensitive_text import redact_sensitive_text
 from meetings.normalization import normalize_recording_tag
 from meetings.speaker_names import normalize_speaker_names, speaker_names_hash
 
-from .llama_runtime import apply_inference_descriptor, build_summary_progress_event, resolve_llama_runtime, run_llama_prompt, smoke_test_llama_runtime
+from .llama_runtime import (
+    LLAMA_API_KEY_ENV,
+    LLAMA_SERVER_URL_ENV,
+    apply_inference_descriptor,
+    build_summary_progress_event,
+    resolve_llama_runtime,
+    run_llama_prompt,
+    smoke_test_llama_runtime,
+    validate_loopback_server_url,
+)
 from .summary_language import (LANGUAGE_POLICY_VERSION, is_model_language_supported, SummaryLanguageError, language_instruction, check_summary_language)
 from .sidecar_io import save_summary_outputs, sidecar_paths
 from .templates import TEMPLATE_VERSION, get_template, resolve_template_id
@@ -276,6 +286,8 @@ def generate_summary(
     arch: Optional[str] = None,
     run_prompt: Optional[Callable[[Dict[str, Any], str, int], str]] = None,
     inference_descriptor: Optional[Dict[str, Any]] = None,
+    server_url: Optional[str] = None,
+    server_token: Optional[str] = None,
 ) -> Dict[str, Any]:
     emit_progress(meeting_id, "loading-transcript", "Loading transcript for local summary.")
     normalized_tag = normalize_recording_tag(tag, strict=False)
@@ -289,6 +301,13 @@ def generate_summary(
         raise SummaryLanguageError("Transcript changed. Confirm the transcript language again.")
     segments = load_summary_segments(transcript_path, speakers_json_path, speaker_names)
     runtime = apply_inference_descriptor(resolve_llama_runtime(runtime_dir=runtime_dir, model_path=model_path, platform=platform, arch=arch), inference_descriptor)
+    if server_url and str(server_url).strip():
+        validated_url, _port = validate_loopback_server_url(str(server_url))
+        runtime = {
+            **runtime,
+            "serverUrl": validated_url,
+            "serverToken": str(server_token or ""),
+        }
 
     prompt_runner = run_prompt or (lambda resolved_runtime, prompt_path, max_tokens: run_llama_prompt(
         resolved_runtime,
@@ -406,6 +425,8 @@ def main() -> None:
         if args.template is not None and (normalized_template is None or normalized_template != args.template):
             raise ValueError("Unsupported summary format.")
         speaker_names = normalize_speaker_names(json.loads(args.speaker_names_json), strict=True)
+        server_url = os.environ.get(LLAMA_SERVER_URL_ENV, "").strip() or None
+        server_token = os.environ.get(LLAMA_API_KEY_ENV, "").strip() or None
         result = generate_summary(
             meeting_id=args.meeting_id,
             transcript_path=args.transcript,
@@ -425,11 +446,17 @@ def main() -> None:
             inference_descriptor=json.loads(args.inference_json),
             platform=args.platform,
             arch=args.arch,
+            server_url=server_url,
+            server_token=server_token,
         )
         print(json.dumps(result, ensure_ascii=True))
     except Exception as exc:
         emit_progress(args.meeting_id, "error", "Local summary generation failed.")
-        print(f"ERROR: {_safe_message(exc)}", file=sys.stderr)
+        token = os.environ.get(LLAMA_API_KEY_ENV, "").strip()
+        safe_err = _safe_message(exc)
+        if token:
+            safe_err = safe_err.replace(token, "<redacted>")
+        print(f"ERROR: {safe_err}", file=sys.stderr)
         sys.exit(1)
 
 

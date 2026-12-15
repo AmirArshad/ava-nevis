@@ -48,6 +48,7 @@ const { verifyLinuxLlamaCudaMaps } = require('../main-process/linux-summary-cuda
 const { mergeCaseInsensitiveEnv } = require('../main-process/path-safety-helpers');
 const { redactSensitiveText } = require('../ai-progress-sanitizer');
 const { normalizeDistributionCapabilities } = require('./distribution-mode');
+const { getSummarySlotCoordinator } = require('./summary-process-slot');
 
 const HISTORY_QA_MODEL_STATE_CHANNEL = 'history-qa-model-state';
 const HISTORY_QA_PROGRESS_CHANNEL = 'history-qa-progress';
@@ -454,6 +455,7 @@ function createHistoryQaService(deps) {
   let idleTimer = null;
   let activeUnloadPromise = null;
   let activeQaRequest = null;
+  let summaryBorrowCount = 0;
 
   function sanitizeModelStatePayload(state) {
     return {
@@ -495,7 +497,7 @@ function createHistoryQaService(deps) {
   }
 
   function hasLoadedOrActiveWork() {
-    return Boolean(residentServer || activeQaRequest || modelState.status !== 'unloaded');
+    return Boolean(residentServer || activeQaRequest || summaryBorrowCount > 0 || modelState.status !== 'unloaded');
   }
 
   function clearIdleTimer() {
@@ -507,7 +509,7 @@ function createHistoryQaService(deps) {
 
   function resetIdleTimer() {
     clearIdleTimer();
-    if (!residentServer || !Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
+    if (!residentServer || summaryBorrowCount > 0 || !Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
       return;
     }
     idleTimer = setTimeout(() => {
@@ -761,6 +763,9 @@ function createHistoryQaService(deps) {
       }
 
       const server = residentServer;
+      if (server && summaryBorrowCount > 0 && (reason === 'manual' || reason === 'idle_timeout')) {
+        return { unloaded: true, alreadyUnloaded: true };
+      }
       if (!server) {
         const outstanding = getOutstandingSummaryProcess();
         if (outstanding && (hasActiveSummaryGeneration(outstanding) || hasInFlightAiAddonSetup())) {
@@ -1076,6 +1081,269 @@ function createHistoryQaService(deps) {
     }
   }
 
+  const MAX_TWO_PHASE_STDOUT_BYTES = 16 * 1024 * 1024;
+  const MAX_TWO_PHASE_STDERR_CHARS = 65536;
+
+  function startTwoPhaseQaSession({ env = {}, threadId }) {
+    const python = spawnTrackedPython(
+      getBackendModuleArgs('history_qa.qa_runner', ['--two-phase']),
+      {
+        cwd: pythonConfig.backendPath,
+        env,
+      },
+    );
+
+    // Compatibility fallback for minimal test doubles that stub stdin with only end().
+    if (!python.stdin || typeof python.stdin.write !== 'function') {
+      try {
+        python.stdin?.end?.();
+      } catch (_err) {
+        // Ignore stub close error.
+      }
+      return null;
+    }
+
+    let closed = false;
+    let exitCode = null;
+    let exitError = null;
+    let disposed = false;
+    let stdoutOverflowed = false;
+    let stdoutBytes = 0;
+    let stdoutRemainder = '';
+    const stdoutLines = [];
+    const lineWaiters = [];
+    let stderrLog = '';
+    let stderrRemainder = '';
+    let progressEnabled = false;
+    let activeRegistrar = null;
+
+    let resolveClose;
+    const closePromise = new Promise((resolve) => {
+      resolveClose = resolve;
+    });
+
+    const rejectAllWaiters = (err) => {
+      while (lineWaiters.length > 0) {
+        const waiter = lineWaiters.shift();
+        waiter.reject(err);
+      }
+    };
+
+    const makeCloseError = () => {
+      if (activeRegistrar && activeRegistrar.isCancelled()) {
+        return createQaCancelError();
+      }
+      if (exitError) {
+        return exitError;
+      }
+      const safeErr = redactSensitiveText(stderrLog.trim());
+      return new Error(safeErr || `history_qa.qa_runner exited with code ${exitCode}.`);
+    };
+
+    if (python.stdout && typeof python.stdout.on === 'function') {
+      python.stdout.on('data', (chunk) => {
+        const text = String(chunk);
+        stdoutBytes += Buffer.byteLength(text, 'utf8');
+        if (stdoutBytes > MAX_TWO_PHASE_STDOUT_BYTES) {
+          stdoutOverflowed = true;
+          rejectAllWaiters(new Error('history_qa.qa_runner output exceeded the maximum allowed size.'));
+          return;
+        }
+        const split = splitBufferedLines(text, stdoutRemainder);
+        stdoutRemainder = split.remainder;
+        for (const line of split.lines) {
+          if (!line.trim()) {
+            continue;
+          }
+          if (lineWaiters.length > 0) {
+            const waiter = lineWaiters.shift();
+            waiter.resolve(line);
+          } else {
+            stdoutLines.push(line);
+          }
+        }
+      });
+    }
+
+    if (python.stderr && typeof python.stderr.on === 'function') {
+      python.stderr.on('data', (chunk) => {
+        const text = String(chunk);
+        stderrLog += text;
+        if (stderrLog.length > MAX_TWO_PHASE_STDERR_CHARS) {
+          stderrLog = stderrLog.slice(-MAX_TWO_PHASE_STDERR_CHARS);
+        }
+        if (!progressEnabled || (activeRegistrar && activeRegistrar.isCancelled())) {
+          return;
+        }
+        const split = splitBufferedLines(text, stderrRemainder);
+        stderrRemainder = split.remainder;
+        for (const line of split.lines) {
+          if (!progressEnabled || (activeRegistrar && activeRegistrar.isCancelled())) {
+            return;
+          }
+          const parsed = parseAiBackendProgressLine(line, 'history-qa');
+          if (parsed) {
+            emitQaProgress({
+              threadId,
+              phase: parsed.phase,
+              message: parsed.message,
+              percent: parsed.percent,
+              ...(parsed.draftMarkdown ? { draftMarkdown: parsed.draftMarkdown } : {}),
+            });
+          }
+        }
+      });
+    }
+
+    if (python.stdin && typeof python.stdin.on === 'function') {
+      python.stdin.on('error', () => {});
+    }
+
+    python.on('error', (err) => {
+      closed = true;
+      exitError = err;
+      if (activeQaRequest && activeQaRequest.process === python) {
+        activeQaRequest.process = null;
+      }
+      rejectAllWaiters(makeCloseError());
+      resolveClose();
+    });
+
+    python.on('close', (code) => {
+      closed = true;
+      exitCode = code;
+      if (stdoutRemainder.trim()) {
+        const tail = stdoutRemainder;
+        stdoutRemainder = '';
+        if (lineWaiters.length > 0) {
+          const waiter = lineWaiters.shift();
+          waiter.resolve(tail);
+        } else {
+          stdoutLines.push(tail);
+        }
+      }
+      if (activeQaRequest && activeQaRequest.process === python) {
+        activeQaRequest.process = null;
+      }
+      rejectAllWaiters(makeCloseError());
+      resolveClose();
+    });
+
+    function readNextLine(timeoutMs, { retainOnTimeout = false } = {}) {
+      if (stdoutOverflowed) {
+        return Promise.reject(new Error('history_qa.qa_runner output exceeded the maximum allowed size.'));
+      }
+      if (stdoutLines.length > 0) {
+        return Promise.resolve(stdoutLines.shift());
+      }
+      if (closed) {
+        return Promise.reject(makeCloseError());
+      }
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const waiter = {
+          resolve: (line) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(line);
+          },
+          reject: (err) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            reject(err);
+          },
+        };
+        const timer = setTimeout(() => {
+          const idx = lineWaiters.indexOf(waiter);
+          if (idx !== -1) lineWaiters.splice(idx, 1);
+          void Promise.resolve(terminateProcessBestEffort(python)).catch(() => {});
+          if (retainOnTimeout) {
+            historySearchService.retainProcessUntilExit(python);
+          }
+          waiter.reject(new Error(`${retainOnTimeout ? 'history_qa.retrieval' : 'history_qa.qa_runner'} timed out.`));
+        }, timeoutMs);
+        timer.unref?.();
+        lineWaiters.push(waiter);
+      });
+    }
+
+    function dispose() {
+      if (disposed || closed) {
+        disposed = true;
+        return;
+      }
+      disposed = true;
+      progressEnabled = false;
+      try {
+        python.stdin?.end?.(`${JSON.stringify({ op: 'abort' })}\n`);
+      } catch (_err) {
+        // Best-effort abort write.
+      }
+      void Promise.resolve(terminateProcessBestEffort(python)).catch(() => {});
+    }
+
+    return {
+      process: python,
+      isAlive: () => !closed && !disposed && !stdoutOverflowed,
+      async retrieve({ payload, timeoutMs, registrar }) {
+        registrar.throwIfCancelled();
+        activeRegistrar = registrar;
+        registrar.register(python);
+        try {
+          python.stdin.write(`${JSON.stringify({ op: 'retrieve', ...(payload || {}) })}\n`);
+        } catch (_writeErr) {
+          // Close/error handler will reject readNextLine.
+        }
+        const rawLine = await readNextLine(timeoutMs, { retainOnTimeout: true });
+        if (registrar.isCancelled()) {
+          throw createQaCancelError();
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(rawLine);
+        } catch (err) {
+          throw new Error(`Failed to parse history_qa.qa_runner output: ${err.message}`);
+        }
+        if (!Array.isArray(parsed.evidence) || parsed.evidence.length === 0) {
+          disposed = true;
+        }
+        return parsed;
+      },
+      async answer({ payload, timeoutMs, registrar }) {
+        registrar.throwIfCancelled();
+        activeRegistrar = registrar;
+        registrar.register(python);
+        progressEnabled = true;
+        try {
+          python.stdin.end(`${JSON.stringify({ op: 'answer', ...(payload || {}) })}\n`);
+        } catch (_writeErr) {
+          // Close/error handler will reject readNextLine.
+        }
+        const rawLine = await readNextLine(timeoutMs, { retainOnTimeout: false });
+        await closePromise;
+        progressEnabled = false;
+        if (registrar.isCancelled()) {
+          throw createQaCancelError();
+        }
+        if (stdoutOverflowed) {
+          throw new Error('history_qa.qa_runner output exceeded the maximum allowed size.');
+        }
+        if (exitCode !== 0 && exitCode !== null) {
+          const safeErr = redactSensitiveText(stderrLog.trim());
+          throw new Error(safeErr || `history_qa.qa_runner exited with code ${exitCode}.`);
+        }
+        try {
+          return JSON.parse(rawLine);
+        } catch (err) {
+          throw new Error(`Failed to parse history_qa.qa_runner output: ${err.message}`);
+        }
+      },
+      dispose,
+    };
+  }
+
   async function runPythonStdinJson({ moduleName, args = [], payload, env = {}, timeoutMs, registrar, threadId, emitProgressEvents = false, modelBearing = false }) {
     let spawnedModelBearing = false;
     try {
@@ -1220,6 +1488,8 @@ function createHistoryQaService(deps) {
     activeQaRequest = { threadId: null, controller, phase: 'admitting', process: null };
     clearIdleTimer();
     let thread = null;
+    let twoPhaseSession = null;
+    let cleanupQueuedSessionAbort = () => {};
     const checkCurrent = () => {
       if (controller.signal.aborted || isQuitCommitted()) throw controller.signal.reason || createQaCancelError();
       if (hasInFlightAiAddonSetup()) throw new Error('Local AI setup is in progress; please retry.');
@@ -1428,28 +1698,50 @@ function createHistoryQaService(deps) {
             }
           : null;
 
-        const runRetrieval = () => runPythonStdinJson({
-          moduleName: 'history_qa.retrieval',
-          args: [
-            '--recordings-dir',
-            path.join(app.getPath('userData'), 'recordings'),
-            '--index-path',
-            historySearchService.getIndexPath(),
-            '--stdin-json',
-          ],
-          payload: {
-            question,
-            scope: effectiveScope,
-            contextTokens: activeContextTokens,
-            ...(historyTurns.length > 0 ? { history: historyTurns } : {}),
-            ...(threadContext ? { threadContext } : {}),
-            ...(priorTurnContext ? { priorTurnContext } : {}),
-            sync: false,
-          },
-          timeoutMs: retrievalTimeoutMs,
-          registrar: preflightRegistrar,
-          threadId: thread.id,
-        });
+        const recordingsDir = path.join(app.getPath('userData'), 'recordings');
+        const indexPath = historySearchService.getIndexPath();
+        const retrievalPayload = {
+          question,
+          scope: effectiveScope,
+          contextTokens: activeContextTokens,
+          ...(historyTurns.length > 0 ? { history: historyTurns } : {}),
+          ...(threadContext ? { threadContext } : {}),
+          ...(priorTurnContext ? { priorTurnContext } : {}),
+          sync: false,
+        };
+        const runRetrieval = () => {
+          const preflightEnv = buildClearedHuggingFaceTokenEnv(buildHuggingFaceOfflineEnv());
+          const session = startTwoPhaseQaSession({
+            env: preflightEnv,
+            threadId: thread.id,
+          });
+          if (session) {
+            twoPhaseSession = session;
+            return session.retrieve({
+              payload: {
+                recordingsDir,
+                indexPath,
+                ...retrievalPayload,
+              },
+              timeoutMs: retrievalTimeoutMs,
+              registrar: preflightRegistrar,
+            });
+          }
+          return runPythonStdinJson({
+            moduleName: 'history_qa.retrieval',
+            args: [
+              '--recordings-dir',
+              recordingsDir,
+              '--index-path',
+              indexPath,
+              '--stdin-json',
+            ],
+            payload: retrievalPayload,
+            timeoutMs: retrievalTimeoutMs,
+            registrar: preflightRegistrar,
+            threadId: thread.id,
+          });
+        };
         const retrieval = await historySearchService.enqueueOperation(async () => {
           assertFresh();
           return runRetrieval();
@@ -1466,6 +1758,14 @@ function createHistoryQaService(deps) {
         retrievalMode = typeof retrieval.retrievalMode === 'string'
           ? retrieval.retrievalMode
           : '';
+
+        if (twoPhaseSession && evidence.length > 0) {
+          const handleQueuedAbort = () => {
+            twoPhaseSession?.dispose();
+          };
+          controller.signal.addEventListener('abort', handleQueuedAbort, { once: true });
+          cleanupQueuedSessionAbort = () => controller.signal.removeEventListener('abort', handleQueuedAbort);
+        }
 
         // Zero-hit preflight gate: NEVER acquire compute queue or allocate VRAM!
         if (evidence.length === 0) {
@@ -1680,6 +1980,39 @@ function createHistoryQaService(deps) {
             }
 
             try {
+              assertFresh();
+              const runnerContextTokens = Number(admitted.artifact?.inference?.contextTokens) || activeContextTokens || 32768;
+              const qaPayload = {
+                question,
+                chatMode,
+                evidence,
+                history: historyTurns,
+                searchedMeetingCount,
+                detectedDateFilter,
+                retrievalMode,
+                contextTokens: runnerContextTokens,
+                executionMode,
+                inferenceDescriptor: admitted.artifact.inference || { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
+                stream: executionMode === 'server',
+                ...(executionMode === 'server' ? { serverUrl, serverToken } : { runtimeDir, modelPath }),
+              };
+              if (executionMode === 'server' && twoPhaseSession && twoPhaseSession.isAlive()) {
+                const session = twoPhaseSession;
+                cleanupQueuedSessionAbort();
+                cleanupQueuedSessionAbort = () => {};
+                twoPhaseSession = null;
+                return await session.answer({
+                  payload: qaPayload,
+                  timeoutMs: qaTimeoutMs,
+                  registrar,
+                });
+              }
+              if (twoPhaseSession) {
+                cleanupQueuedSessionAbort();
+                cleanupQueuedSessionAbort = () => {};
+                twoPhaseSession.dispose();
+                twoPhaseSession = null;
+              }
               const runnerEnv = await buildRuntimeSpawnEnv({
                 userDataDir,
                 artifact: admitted.artifact,
@@ -1687,24 +2020,10 @@ function createHistoryQaService(deps) {
                 runtimeDir,
               });
               assertFresh();
-              const runnerContextTokens = Number(admitted.artifact?.inference?.contextTokens) || activeContextTokens || 32768;
               const output = await runPythonStdinJson({
                 moduleName: 'history_qa.qa_runner',
                 args: ['--stdin-json'],
-                payload: {
-                  question,
-                  chatMode,
-                  evidence,
-                  history: historyTurns,
-                  searchedMeetingCount,
-                  detectedDateFilter,
-                  retrievalMode,
-                  contextTokens: runnerContextTokens,
-                  executionMode,
-                  inferenceDescriptor: admitted.artifact.inference || { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
-                  stream: executionMode === 'server',
-                  ...(executionMode === 'server' ? { serverUrl, serverToken } : { runtimeDir, modelPath }),
-                },
+                payload: qaPayload,
                 env: runnerEnv,
                 timeoutMs: qaTimeoutMs,
                 registrar,
@@ -1793,6 +2112,11 @@ function createHistoryQaService(deps) {
       }
       throw error;
     } finally {
+      cleanupQueuedSessionAbort();
+      if (twoPhaseSession) {
+        twoPhaseSession.dispose();
+        twoPhaseSession = null;
+      }
       if (activeQaRequest?.controller === controller) activeQaRequest = null;
       if (!activeQaRequest && residentServer && !residentServer.unloading && !residentServer.exited) resetIdleTimer();
     }
@@ -1915,6 +2239,74 @@ function createHistoryQaService(deps) {
       assertTrustedRendererSender(event);
       const thread = await chatThreadStore.updateThreadScope(options?.threadId, options?.scope);
       return { thread };
+    });
+  }
+
+  async function acquireServerForSummary({
+    modelId,
+    modelName,
+    modelPath,
+    runtimeDir,
+    artifact,
+    runtimeArtifact,
+    binaryInfo,
+    cancelSignal,
+    checkLiveAdmission,
+  }) {
+    clearIdleTimer();
+    summaryBorrowCount += 1;
+    let released = false;
+    const release = () => {
+      if (released) {
+        return;
+      }
+      released = true;
+      summaryBorrowCount = Math.max(0, summaryBorrowCount - 1);
+      if (summaryBorrowCount === 0 && !activeQaRequest && residentServer && !residentServer.unloading && !residentServer.exited) {
+        resetIdleTimer();
+      }
+    };
+    try {
+      const server = await ensureServerRunning({
+        modelId,
+        modelName,
+        modelPath,
+        runtimeDir,
+        artifact,
+        runtimeArtifact,
+        binaryInfo,
+        cancelSignal,
+        checkLiveAdmission: checkLiveAdmission || (async () => {}),
+      });
+      return {
+        url: server.url,
+        token: server.token,
+        release,
+      };
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  function resolveServerBinaryForSummary({ runtimeDir, runtimeArtifact }) {
+    return resolveLlamaServerBinary({
+      runtimeDir,
+      runtimeArtifact,
+      platform,
+      fsModule: fs,
+      pathModule: path,
+      pinnedLinuxServer,
+      bundledRuntime: !normalizeDistributionCapabilities(distributionMode).allowsRuntimeCodeDownload,
+    });
+  }
+
+  const slotCoordinator = getSummarySlotCoordinator(ensureSummaryProcessExited);
+  if (slotCoordinator) {
+    slotCoordinator.setServerHost({
+      resolveServerBinary: resolveServerBinaryForSummary,
+      acquireServerForSummary,
+      isModelLoaded,
     });
   }
 

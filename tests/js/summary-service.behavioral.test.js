@@ -672,3 +672,297 @@ test('generate-summary rejects unknown and noncanonical formats before starting 
   }
   assert.deepEqual(harness.getSpawnedArgs(), []);
 });
+
+test('generate-summary shares resident loopback llama-server with Chat via summary-process-slot and preserves single-model invariant', async (t) => {
+  const { createSummaryProcessSlot } = require('../../src/main/summary-process-slot');
+  const { createHistoryQaService } = require('../../src/main/history-qa-service');
+  const { createChatThreadStore } = require('../../src/main/chat-thread-store');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-summary-shared-srv-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const recordingsDir = path.join(tmpDir, 'recordings');
+  const runtimeDir = path.join(tmpDir, 'runtime');
+  const extractDir = path.join(runtimeDir, 'extract');
+  fs.mkdirSync(recordingsDir, { recursive: true });
+  fs.mkdirSync(extractDir, { recursive: true });
+  fs.writeFileSync(path.join(extractDir, 'llama-cli'), 'cli');
+  fs.writeFileSync(path.join(extractDir, 'llama-server'), 'server');
+  const modelPath = path.join(tmpDir, 'model.gguf');
+  fs.writeFileSync(modelPath, 'gguf');
+  const transcriptPath = path.join(recordingsDir, 'meeting.md');
+  fs.writeFileSync(transcriptPath, '# Meeting\n');
+
+  let groupAlive = false;
+  const slot = createSummaryProcessSlot({
+    platform: 'darwin',
+    releaseTimeoutMs: 50,
+    pollMs: 2,
+    kill: () => {
+      if (!groupAlive) {
+        throw Object.assign(new Error('exited'), { code: 'ESRCH' });
+      }
+    },
+  });
+
+  const spawnedServers = [];
+  const spawnedSummaryPythonCalls = [];
+  const spawnedTrackedPythonCalls = [];
+  const progressEvents = [];
+  let releaseSummaryRunner = null;
+
+  const makeProc = (pid) => {
+    const proc = createProcess();
+    proc.pid = pid;
+    proc.avanevisProcessGroup = true;
+    const stdinEmitter = new EventEmitter();
+    stdinEmitter.chunks = [];
+    stdinEmitter.write = (data) => { stdinEmitter.chunks.push(String(data)); stdinEmitter.emit('data', String(data)); return true; };
+    stdinEmitter.end = (data) => { if (data !== undefined) { stdinEmitter.chunks.push(String(data)); stdinEmitter.emit('data', String(data)); } stdinEmitter.emit('end'); };
+    proc.stdin = stdinEmitter;
+    proc.kill = (sig = 'SIGTERM') => {
+      proc.killed = true;
+      proc.killedSignal = sig;
+      groupAlive = false;
+      setImmediate(() => proc.emit('close', 0));
+    };
+    return proc;
+  };
+
+  let pidSeq = 41000;
+  const meeting = {
+    id: 'meeting_1',
+    transcriptPath,
+    transcriptionStatus: 'completed',
+    ai: {},
+  };
+  const summaryResult = {
+    metadata: {
+      profile: 'balanced',
+      model: 'Qwen 9B',
+      generatedAt: '2026-07-10T00:00:00.000Z',
+      sourceTranscriptHash: confirmedHash,
+      language: 'en',
+      languageSource: 'userConfirmed',
+      modelId: 'qwen3.5-9b-q4-k-m',
+      languagePolicyVersion: 'summary-language-v5',
+    },
+    summary: { summary: 'Warm server summary' },
+  };
+  const runtimeArtifact = { id: 'llama-cpp-b13023-darwin-arm64-metal', acceleration: 'metal' };
+  const artifact = {
+    id: 'qwen-artifact',
+    modelId: 'qwen3.5-9b-q4-k-m',
+    modelLabel: 'Qwen 9B',
+    filename: 'model.gguf',
+    inference: { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
+  };
+  const statusFn = async () => ({
+    features: {
+      summary: {
+        status: 'ready',
+        setupComplete: true,
+        modelId: 'qwen3.5-9b-q4-k-m',
+        artifactId: 'qwen-artifact',
+        cache: { valid: true },
+        runtimeCache: { valid: true, runtimeDir, runtimeArtifact },
+      },
+    },
+  });
+
+  const spawnTrackedPython = (args, opts = {}) => {
+    const proc = makeProc(++pidSeq);
+    spawnedTrackedPythonCalls.push({ args: [...args], env: opts.env || {}, proc });
+    const joined = args.join(' ');
+    if (joined.includes('meeting_manager') && joined.includes(' get ')) {
+      setImmediate(() => {
+        proc.stdout.emit('data', Buffer.from(JSON.stringify(meeting)));
+        proc.emit('close', 0);
+      });
+    } else if (joined.includes('update-ai')) {
+      setImmediate(() => {
+        const idx = args.indexOf('--summary-json');
+        const committed = JSON.parse(args[idx + 1]);
+        proc.stdout.emit('data', Buffer.from(JSON.stringify({ ...meeting, ai: { summary: committed } })));
+        proc.emit('close', 0);
+      });
+    } else if (args.includes('summaries.summary_runner')) {
+      const finishRunner = () => {
+        const outJson = args[args.indexOf('--output-json') + 1];
+        const outMd = args[args.indexOf('--output-markdown') + 1];
+        fs.writeFileSync(outJson, JSON.stringify({ summary: 'Warm server summary' }));
+        fs.writeFileSync(outMd, '# Summary\n');
+        proc.stdout.emit('data', Buffer.from(JSON.stringify(summaryResult)));
+        proc.emit('close', 0);
+      };
+      releaseSummaryRunner = finishRunner;
+    } else if (args.includes('history_qa.qa_runner') && args.includes('--two-phase')) {
+      let buf = '';
+      const handleLine = (line) => {
+        if (!line.trim()) return;
+        const msg = JSON.parse(line);
+        if (msg.op === 'retrieve') {
+          setImmediate(() => {
+            proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
+              phase: 'retrieved',
+              evidenceCount: 1,
+              searchedMeetingCount: 1,
+              evidence: [{ evidenceId: 'E1', meetingId: 'meeting_1', meetingTitle: 'M1', text: 'Hi' }],
+            })}\n`));
+          });
+        } else if (msg.op === 'answer') {
+          setImmediate(() => {
+            proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
+              status: 'answered',
+              answerMarkdown: 'Grounded [E1].',
+              citations: msg.evidence,
+              searchedMeetingCount: 1,
+              evidenceCount: 1,
+            })}\n`));
+            proc.emit('close', 0);
+          });
+        }
+      };
+      proc.stdin.on('data', (chunk) => {
+        buf += String(chunk);
+        const lines = buf.split('\n');
+        buf = lines.pop();
+        for (const l of lines) handleLine(l);
+      });
+    }
+    return proc;
+  };
+
+  const spawnSummaryPython = (args, opts) => {
+    spawnedSummaryPythonCalls.push(args);
+    return slot.spawnModel(() => spawnTrackedPython(args, opts));
+  };
+
+  const spawnSummaryServer = (exePath, args, opts) => slot.spawnModel(() => {
+    const proc = makeProc(++pidSeq);
+    groupAlive = true;
+    spawnedServers.push({ exePath, args, env: opts.env, proc });
+    return proc;
+  });
+
+  const collectPythonProcessOutput = (python) => {
+    let stdout = '';
+    let stderr = '';
+    python.stdout.on('data', (d) => { stdout += String(d); });
+    python.stderr.on('data', (d) => { stderr += String(d); });
+    return { getStdout: () => stdout, getStderr: () => stderr, assertStdoutWithinLimit() {} };
+  };
+
+  const summaryService = createSummaryService({
+    app: { getPath: () => tmpDir },
+    path,
+    fs,
+    platform: 'darwin',
+    arch: 'arm64',
+    pythonConfig: { backendPath: tmpDir },
+    spawnTrackedPython,
+    spawnSummaryPython,
+    ensureSummaryProcessExited: slot.ensureExited,
+    getBackendModuleArgs: (mod, extra = []) => ['-m', mod, ...extra],
+    enqueueAiComputeAction: (action) => action(),
+    createAiAddonCancelError: createAiAddonCancelErrorStandalone,
+    getAiAddonRuntimeOptions: (opts) => opts || {},
+    buildSummaryArgs: (opts) => [
+      '-m', 'summaries.summary_runner',
+      '--output-json', opts.outputJson,
+      '--output-markdown', opts.outputMarkdown,
+      '--language', opts.transcriptLanguage,
+      '--source-transcript-hash', opts.sourceTranscriptHash,
+      '--model-id', opts.modelId,
+    ],
+    collectPythonProcessOutput,
+    sendToRenderer: (ch, payload) => progressEvents.push({ ch, payload }),
+    appendSpawnLogBuffer: (acc, chunk) => acc + String(chunk),
+    appendSpawnJsonStdout: (acc, chunk) => acc + String(chunk),
+    assertTrustedRendererSender: () => {},
+    assertSafeExistingTranscriptPath: (p) => p,
+    assertSafeExistingSegmentsPath: (p) => p,
+    terminateProcessBestEffort: async (proc) => proc?.kill?.(),
+    summarizeSummaryValidationError: (msg) => msg || 'failed',
+    checkAiAddonSetupStatus: statusFn,
+    getSummaryArtifactForPlatform: () => artifact,
+    getSummaryArtifactPath: () => modelPath,
+    getSummaryRuntimeDir: () => runtimeDir,
+  });
+
+  const historyQaService = createHistoryQaService({
+    app: { getPath: () => tmpDir },
+    path,
+    fs,
+    platform: 'darwin',
+    arch: 'arm64',
+    idleTimeoutMs: 60000,
+    pythonConfig: { backendPath: tmpDir },
+    spawnTrackedPython,
+    spawnSummaryPython,
+    spawnServerProcess: spawnSummaryServer,
+    ensureSummaryProcessExited: slot.ensureExited,
+    getOutstandingSummaryProcess: slot.getOutstandingProcess,
+    hasActiveSummaryGeneration: (proc) => summaryService.getActiveSummaryProcess() === proc,
+    getBackendModuleArgs: (mod, extra = []) => ['-m', mod, ...extra],
+    collectPythonProcessOutput,
+    enqueueAiComputeAction: (action) => action(),
+    enqueueGpuResourceActionForQa: (action) => action(),
+    getAiAddonRuntimeOptions: (opts) => opts || {},
+    checkAiAddonSetupStatus: statusFn,
+    getSummaryArtifactForPlatform: () => artifact,
+    getSummaryRuntimeArtifactForPlatform: () => runtimeArtifact,
+    getModelById: () => ({ id: 'qwen3.5-9b-q4-k-m', label: 'Qwen 9B' }),
+    getSummaryArtifactPath: () => modelPath,
+    getSummaryRuntimeDir: () => runtimeDir,
+    historySearchService: {
+      getGeneration: () => 1,
+      enqueueOperation: (action) => action(),
+      retainProcessUntilExit: () => {},
+      getIndexPath: () => path.join(tmpDir, 'index.sqlite'),
+      ensureSynced: async () => {},
+    },
+    chatThreadStore: createChatThreadStore({ app: { getPath: () => tmpDir }, path, fs }),
+    allocateLoopbackPort: async () => 47891,
+    probeServerHealth: async () => true,
+    terminateProcessBestEffort: async (proc) => proc?.kill?.(),
+  });
+
+  const summaryHandlers = {};
+  summaryService.registerIpc({ handle: (ch, fn) => { summaryHandlers[ch] = fn; } });
+
+  // 1. Start summary generation -> boots shared llama-server via summary-process-slot.
+  const summaryPromise = summaryHandlers['generate-summary']({ sender: {} }, confirmedOptions);
+  await new Promise((r) => setTimeout(r, 25));
+
+  assert.equal(spawnedServers.length, 1);
+  assert.equal(spawnedSummaryPythonCalls.length, 0);
+  assert.equal(slot.hasOutstandingProcess(), true);
+  const runnerCall = spawnedTrackedPythonCalls.find((c) => c.args.includes('summaries.summary_runner'));
+  assert.ok(runnerCall);
+  assert.equal(runnerCall.env.AVANEVIS_LLAMA_SERVER_URL, 'http://127.0.0.1:47891');
+  assert.equal(runnerCall.env.LLAMA_API_KEY, spawnedServers[0].env.LLAMA_API_KEY);
+  assert.ok(!runnerCall.args.some((a) => String(a).includes(spawnedServers[0].env.LLAMA_API_KEY)));
+
+  // Manual Free memory while summary actively borrows llama-server must NOT kill it mid-summary.
+  const busyUnload = await historyQaService.unloadModel('manual');
+  assert.equal(busyUnload.alreadyUnloaded, true);
+  assert.equal(spawnedServers[0].proc.killed, false);
+
+  // Complete summary generation; llama-server stays warm for subsequent Chat!
+  releaseSummaryRunner();
+  const sumRes = await summaryPromise;
+  assert.equal(sumRes.meeting.ai.summary.status, 'completed');
+  assert.equal(historyQaService.isModelLoaded(), true);
+
+  // 2. Subsequent Chat turn with the same model reuses the warm llama-server with ZERO reload!
+  const chatRes = await historyQaService.askHistory({ question: 'What happened?' });
+  assert.equal(chatRes.status, 'answered');
+  assert.equal(spawnedServers.length, 1);
+
+  // 3. Competing GPU work cleanly unloads the shared llama-server and frees the process slot.
+  await historyQaService.ensureUnloadedForCompetingWork('competing_compute');
+  assert.equal(historyQaService.isModelLoaded(), false);
+  assert.equal(slot.hasOutstandingProcess(), false);
+  assert.equal(spawnedServers[0].proc.killedSignal, 'SIGTERM');
+});
