@@ -1461,23 +1461,24 @@
                 <div class="chat-stream">
                   <section class="chat-onboarding-card" id="chat-onboarding-card" hidden>
                     <div class="chat-onboarding-copy">
-                      <h3>Set up a local model to use Chat</h3>
+                      <h3 id="chat-onboarding-title">Set up a Chat model</h3>
                       <p id="chat-onboarding-reason">
-                        Set up the local Summaries &amp; Chat add-on in Settings to ask questions across your transcripts. Keyword search in History works without any add-ons.
+                        Chat uses a local Summaries &amp; Chat model. Set one up in Settings to ask questions about your recordings. Keyword search in History still works anytime.
                       </p>
                     </div>
-                    <div class="chat-onboarding-actions">
+                    <div class="chat-onboarding-actions" id="chat-onboarding-actions">
                       <button
                         type="button"
                         id="chat-open-ai-settings-btn"
                         class="btn btn-primary btn-small"
                       >
-                        Manage models in Settings
+                        Set up a Chat model
                       </button>
                       <button
                         type="button"
                         id="chat-onboarding-dismiss-btn"
                         class="btn btn-secondary btn-small"
+                        hidden
                         aria-label="Dismiss Summaries &amp; Chat setup prompt"
                         title="Dismiss (you can still set up Summaries &amp; Chat anytime in Settings)"
                       >
@@ -1556,7 +1557,7 @@
                     </div>
                   </div>
 
-                  <div class="chat-composer-dock">
+                  <div class="chat-composer-dock" id="chat-composer-dock">
                     <div class="chat-composer-input-row">
                       <textarea
                         id="chat-input"

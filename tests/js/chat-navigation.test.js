@@ -357,3 +357,85 @@ test('narrow Chat drawer closes scope popover on open, clears inert on tab switc
   assert.equal(chatInput.focused, 1);
   assert.equal(ctx.drawerTest.getOpener(), null);
 });
+
+test('sendCurrentChatQuestion and sendChatQuestionText refuse to send and never jump to Settings when no model is installed', async () => {
+  const askCalls = [];
+  let openedSettings = 0;
+  let activatedTabs = [];
+  const input = { value: 'What did we decide?', disabled: false, style: {}, scrollHeight: 24, focus() {} };
+  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const libHelpers = source.slice(source.indexOf('function usableSummaryModels('), source.indexOf('function summaryModelHasFiles('));
+  const start = source.indexOf('const chatState = {');
+  const end = source.indexOf('function setupChatWorkspace()', start);
+
+  // Case 1: summaryLibrary reports 0 usable models.
+  const ctx = vm.createContext({
+    window: {
+      electronAPI: {
+        askHistory: async (req) => { askCalls.push(req); return {}; },
+      },
+    },
+    document: { getElementById: (id) => (id === 'chat-input' ? input : null) },
+    console,
+    confirm: () => true,
+    meetings: [],
+    openSettingsAtAiAddons: () => { openedSettings += 1; },
+    activateTab: (tab) => { activatedTabs.push(tab); },
+    summaryLibrary: () => ({
+      defaultModelId: 'qwen3.5-9b-q4-k-m',
+      models: [
+        { modelId: 'qwen3.5-9b-q4-k-m', installed: false, setupComplete: false, status: 'notConfigured' },
+      ],
+    }),
+  });
+  vm.runInContext(libHelpers + '\n' + source.slice(start, end) + `
+    renderChatThreadSidebar = () => {};
+    renderChatOnboardingAndComposer = () => {};
+    renderChatStream = () => {};
+    closeChatMobileSidebar = () => {};
+    showAppToast = () => {};
+    globalThis.chat = { chatState, sendCurrentChatQuestion, sendChatQuestionText };
+  `, ctx);
+
+  await ctx.chat.sendCurrentChatQuestion();
+  assert.equal(askCalls.length, 0);
+  assert.equal(openedSettings, 0);
+  assert.deepEqual(activatedTabs, []);
+  assert.equal(input.value, 'What did we decide?');
+
+  await ctx.chat.sendChatQuestionText('Direct question', { restoreInputOnError: false });
+  assert.equal(askCalls.length, 0);
+  assert.equal(openedSettings, 0);
+  assert.deepEqual(activatedTabs, []);
+
+  // Case 2: summaryLibrary is null and eligibility is explicitly false.
+  const ctx2 = vm.createContext({
+    window: {
+      electronAPI: {
+        askHistory: async (req) => { askCalls.push(req); return {}; },
+      },
+    },
+    document: { getElementById: (id) => (id === 'chat-input' ? input : null) },
+    console,
+    confirm: () => true,
+    meetings: [],
+    openSettingsAtAiAddons: () => { openedSettings += 1; },
+    activateTab: (tab) => { activatedTabs.push(tab); },
+    summaryLibrary: () => null,
+  });
+  vm.runInContext(source.slice(start, end) + `
+    renderChatThreadSidebar = () => {};
+    renderChatOnboardingAndComposer = () => {};
+    renderChatStream = () => {};
+    closeChatMobileSidebar = () => {};
+    showAppToast = () => {};
+    globalThis.chat = { chatState, sendCurrentChatQuestion, sendChatQuestionText };
+  `, ctx2);
+  ctx2.chat.chatState.eligibility = { eligible: false, reason: 'No local model installed.' };
+
+  await ctx2.chat.sendCurrentChatQuestion();
+  await ctx2.chat.sendChatQuestionText('Another direct question', { restoreInputOnError: false });
+  assert.equal(askCalls.length, 0);
+  assert.equal(openedSettings, 0);
+  assert.deepEqual(activatedTabs, []);
+});

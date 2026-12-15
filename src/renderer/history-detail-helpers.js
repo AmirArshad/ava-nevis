@@ -683,10 +683,62 @@
     systemCuda = null,
     dismissed = false,
   } = {}) {
+    void summary;
+    void summaryLibrary;
+    void platform;
+    void arch;
+    void isStoreBuild;
+    void hasNvidiaGpu;
+    void gpuInfo;
+    void cudaInfo;
+    void systemCuda;
+    void dismissed;
     if (eligible || resettingRemovedOverride) {
       return false;
     }
-    const hardwareEligible = isSummaryHardwareEligible({
+    return true;
+  }
+
+  function ensureSentencePunctuation(text) {
+    const trimmed = String(text || '').trim();
+    if (!trimmed) {
+      return '';
+    }
+    return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+  }
+
+  function appendHistorySearchHint(text) {
+    const base = ensureSentencePunctuation(text);
+    if (!base) {
+      return 'Keyword search in History still works anytime.';
+    }
+    if (/keyword search in history/i.test(base)) {
+      return base;
+    }
+    return `${base} Keyword search in History still works anytime.`;
+  }
+
+  function isUsableSummaryLibraryModel(model) {
+    return Boolean(model && model.installed && model.setupComplete && model.status === 'ready');
+  }
+
+  function buildChatEmptyStateView({
+    eligible = false,
+    resettingRemovedOverride = false,
+    summary = null,
+    summaryLibrary = null,
+    selectedModelId = null,
+    eligibilityReason = '',
+    platform = '',
+    arch = '',
+    isStoreBuild = false,
+    hasNvidiaGpu = false,
+    gpuInfo = null,
+    cudaInfo = null,
+    systemCuda = null,
+    dismissed = false,
+  } = {}) {
+    const hardwareSupported = isSummaryHardwareEligible({
       summary,
       platform,
       arch,
@@ -696,13 +748,166 @@
       cudaInfo,
       systemCuda,
     });
-    if (!hardwareEligible) {
-      return false;
+    const showCard = shouldShowChatOnboardingPrompt({
+      eligible,
+      resettingRemovedOverride,
+      summary,
+      summaryLibrary,
+      platform,
+      arch,
+      isStoreBuild,
+      hasNvidiaGpu,
+      gpuInfo,
+      cudaInfo,
+      systemCuda,
+      dismissed,
+    });
+
+    if (!showCard) {
+      return {
+        showCard: false,
+        composerDisabled: Boolean(!eligible || resettingRemovedOverride),
+        hardwareSupported: eligible ? true : hardwareSupported,
+        isUnsupportedHardware: false,
+        isBrokenInstall: false,
+        showSetupButton: false,
+        title: '',
+        reason: '',
+        buttonLabel: '',
+        inputPlaceholder: '',
+      };
     }
-    if (dismissed && !hasSummaryBrokenInstall({ summary, summaryLibrary })) {
-      return false;
+
+    const models = summaryLibrary && Array.isArray(summaryLibrary.models) ? summaryLibrary.models : [];
+    const usableModels = models.filter(isUsableSummaryLibraryModel);
+    const hasUsableModelInLibrary = usableModels.length > 0;
+    const effectiveModelId = selectedModelId || (summaryLibrary && summaryLibrary.defaultModelId) || null;
+    const selectedModel = effectiveModelId
+      ? models.find((model) => model && model.modelId === effectiveModelId) || null
+      : null;
+    const isBrokenInstall = hasSummaryBrokenInstall({ summary, summaryLibrary });
+
+    if (!hardwareSupported) {
+      const normalizedPlatform = String(platform || '').trim().toLowerCase();
+      const effectiveGpuInfo = gpuInfo || { hasGPU: Boolean(hasNvidiaGpu) };
+      const guidance = normalizedPlatform
+        ? buildAiAddonGpuGuidance({
+          featureType: 'summary',
+          feature: summary,
+          platform: normalizedPlatform,
+          arch,
+          isStoreBuild,
+          gpuInfo: effectiveGpuInfo,
+          cudaInfo,
+          systemCuda,
+        })
+        : null;
+      const missingCudaToolkit = Boolean(
+        isStoreBuild
+        && normalizedPlatform === 'win32'
+        && guidance
+        && (guidance.missingComponent === 'CUDA 13 Toolkit' || guidance.missingComponent === 'CUDA 12 Toolkit'),
+      );
+      const explicitUnsupportedReason = summary && summary.availability && summary.availability.supported === false && summary.availability.reason
+        ? String(summary.availability.reason).trim()
+        : '';
+      let baseReason = explicitUnsupportedReason
+        || (guidance && guidance.message ? String(guidance.message).trim() : '')
+        || 'Local Summaries & Chat requires Apple Silicon or a supported NVIDIA GPU with CUDA 13.';
+      if (missingCudaToolkit && /select Re-check\.?$/i.test(baseReason)) {
+        baseReason = baseReason.replace(/select Re-check\.?$/i, 'select Re-check in Settings > GPU Acceleration.');
+      }
+      return {
+        showCard: true,
+        composerDisabled: true,
+        hardwareSupported: false,
+        isUnsupportedHardware: true,
+        isBrokenInstall: false,
+        showSetupButton: false,
+        title: missingCudaToolkit
+          ? `${guidance.missingComponent} required for Chat`
+          : 'Chat isn’t available on this device',
+        reason: appendHistorySearchHint(baseReason),
+        buttonLabel: '',
+        inputPlaceholder: missingCudaToolkit
+          ? `Install ${guidance.missingComponent} to use Chat`
+          : 'Chat isn’t available on this device',
+      };
     }
-    return true;
+
+    if (summary && (summary.status === 'downloading' || summary.status === 'validating')) {
+      const isDownloading = summary.status === 'downloading';
+      return {
+        showCard: true,
+        composerDisabled: true,
+        hardwareSupported: true,
+        isUnsupportedHardware: false,
+        isBrokenInstall: false,
+        showSetupButton: true,
+        title: isDownloading ? 'Setting up a Chat model…' : 'Checking your Chat model…',
+        reason: appendHistorySearchHint(
+          isDownloading
+            ? 'Downloading the local Summaries & Chat model. Chat will unlock as soon as setup finishes.'
+            : 'Checking the local Summaries & Chat model. Chat will unlock once validation finishes.',
+        ),
+        buttonLabel: 'View setup in Settings',
+        inputPlaceholder: isDownloading
+          ? 'Waiting for Chat model setup to finish…'
+          : 'Waiting for Chat model check to finish…',
+      };
+    }
+
+    if (isBrokenInstall) {
+      const brokenReason = (selectedModel && selectedModel.error)
+        || (summary && summary.error)
+        || eligibilityReason
+        || 'Your local Summaries & Chat model needs repair before you can use Chat.';
+      return {
+        showCard: true,
+        composerDisabled: true,
+        hardwareSupported: true,
+        isUnsupportedHardware: false,
+        isBrokenInstall: true,
+        showSetupButton: true,
+        title: 'Repair Summaries & Chat',
+        reason: appendHistorySearchHint(brokenReason),
+        buttonLabel: 'Repair in Settings',
+        inputPlaceholder: 'Repair Summaries & Chat in Settings to ask questions…',
+      };
+    }
+
+    if (hasUsableModelInLibrary) {
+      const selectionReason = (selectedModel && (selectedModel.error || (selectedModel.fit && selectedModel.fit.reason)))
+        || eligibilityReason
+        || 'Choose an available model below or manage models in Settings.';
+      return {
+        showCard: true,
+        composerDisabled: true,
+        hardwareSupported: true,
+        isUnsupportedHardware: false,
+        isBrokenInstall: false,
+        showSetupButton: true,
+        title: 'Selected Chat model is unavailable',
+        reason: appendHistorySearchHint(selectionReason),
+        buttonLabel: 'Manage models',
+        inputPlaceholder: 'Choose an available model to ask questions…',
+      };
+    }
+
+    return {
+      showCard: true,
+      composerDisabled: true,
+      hardwareSupported: true,
+      isUnsupportedHardware: false,
+      isBrokenInstall: false,
+      showSetupButton: true,
+      title: 'Set up a Chat model',
+      reason: appendHistorySearchHint(
+        'Chat uses a local Summaries & Chat model. Set one up in Settings to ask questions about your recordings.',
+      ),
+      buttonLabel: 'Set up a Chat model',
+      inputPlaceholder: 'Set up a Chat model to ask questions…',
+    };
   }
 
   function getEmptySummaryPlaceholderMessage({
@@ -927,6 +1132,7 @@
     SUMMARY_SETUP_PROMPTS_DISMISSED_STORAGE_KEY,
     buildAiAddonControlState,
     buildAiAddonGpuGuidance,
+    buildChatEmptyStateView,
     buildHomeAiAddonPrompt,
     buildRecordingSpeakerSetupGuidance,
     canRunAiAddonControlAction,

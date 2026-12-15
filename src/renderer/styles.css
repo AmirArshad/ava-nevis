@@ -7244,6 +7244,16 @@ button.history-transcript-timestamp:focus-visible {
   border: 1px solid rgba(var(--accent-rgb), 0.32);
 }
 
+.chat-onboarding-card.is-unsupported {
+  background: var(--surface-2);
+  border-color: var(--hairline-strong);
+}
+
+.chat-onboarding-card.is-error {
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.10), rgba(var(--surface-2-rgb, 32, 36, 40), 0.92));
+  border-color: rgba(245, 158, 11, 0.55);
+}
+
 .chat-onboarding-copy {
   flex: 1 1 320px;
   min-width: 0;
@@ -7268,6 +7278,10 @@ button.history-transcript-timestamp:focus-visible {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.chat-onboarding-actions[hidden] {
+  display: none;
 }
 
 .chat-onboarding-actions [hidden] {
@@ -7818,6 +7832,36 @@ button.history-transcript-timestamp:focus-visible {
 .chat-composer-dock:focus-within {
   border-color: var(--accent-line);
   box-shadow: var(--focus-ring), 0 8px 24px rgba(0, 0, 0, 0.34);
+}
+
+.chat-composer-dock.is-disabled {
+  background: var(--surface-1);
+  border-color: var(--hairline);
+  box-shadow: none;
+}
+
+.chat-composer-dock.is-disabled:focus-within {
+  border-color: var(--hairline);
+  box-shadow: none;
+}
+
+.chat-composer-dock.is-disabled .chat-composer-input-row {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.chat-composer-dock.is-disabled .chat-input:disabled {
+  cursor: not-allowed;
+  color: var(--text-tertiary);
+}
+
+.chat-composer-dock.is-disabled .chat-scope-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.chat-composer-dock.is-disabled .chat-composer-hint {
+  opacity: 0.52;
 }
 
 .chat-scope-btn {

@@ -77,6 +77,7 @@ const {
 } = window.downloadsIndicatorHelpers || {};
 const {
   buildAiAddonControlState,
+  buildChatEmptyStateView,
   buildHomeAiAddonPrompt,
   buildRecordingSpeakerSetupGuidance,
   canRunAiAddonControlAction,
@@ -10023,8 +10024,7 @@ function renderChatModelChoice() {
   const hardwareSupported = !hardwareContextKnown || typeof isSummaryHardwareEligible !== 'function'
     ? true
     : isSummaryHardwareEligible(getSummaryHardwareContext(aiAddonStatusSnapshot));
-  const dismissed = typeof isSummarySetupPromptsDismissed === 'function' && isSummarySetupPromptsDismissed();
-  const hideUninstalledSetupAction = usable.length === 0 && !hasInstalledModel && (!hardwareSupported || dismissed);
+  const hideUninstalledSetupAction = usable.length === 0 && !hardwareSupported;
   manage.hidden = hideUninstalledSetupAction;
   manage.textContent = usable.length ? 'Manage models' : (hasInstalledModel ? 'Manage models' : 'Set up a model');
   manage.onclick = openSettingsAtAiAddons;
@@ -14764,7 +14764,13 @@ function isChatModelEligible(library = summaryLibrary()) {
 
 function renderChatOnboardingAndComposer() {
   const onboarding = document.getElementById('chat-onboarding-card');
+  const onboardingTitle = document.getElementById('chat-onboarding-title');
   const reasonEl = document.getElementById('chat-onboarding-reason');
+  const onboardingActions = document.getElementById('chat-onboarding-actions');
+  const openSettingsBtn = document.getElementById('chat-open-ai-settings-btn');
+  const dismissBtn = document.getElementById('chat-onboarding-dismiss-btn');
+  const composerDock = document.getElementById('chat-composer-dock')
+    || (typeof document.querySelector === 'function' ? document.querySelector('.chat-composer-dock') : null);
   const sendBtn = document.getElementById('chat-send-btn');
   const input = document.getElementById('chat-input');
   const headerTitle = document.getElementById('chat-thread-title');
@@ -14787,31 +14793,77 @@ function renderChatOnboardingAndComposer() {
   const eligible = isChatModelEligible(library);
   const currentScope = getCurrentChatScope();
   const isGeneralMode = currentScope.type === 'none';
-  if (onboarding) {
-    const hardwareContext = typeof getSummaryHardwareContext === 'function'
-      ? getSummaryHardwareContext(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null)
-      : { summary: null, summaryLibrary: library };
-    const dismissed = typeof isSummarySetupPromptsDismissed === 'function' && isSummarySetupPromptsDismissed();
-    const showOnboarding = typeof shouldShowChatOnboardingPrompt === 'function'
-      ? shouldShowChatOnboardingPrompt({
-        eligible,
-        resettingRemovedOverride,
-        ...hardwareContext,
-        summaryLibrary: library || hardwareContext.summaryLibrary,
-        dismissed,
-      })
-      : (!eligible && !resettingRemovedOverride);
-    onboarding.hidden = !showOnboarding;
-    const dismissBtn = document.getElementById('chat-onboarding-dismiss-btn');
-    if (dismissBtn) {
-      const isBrokenInstall = typeof hasSummaryBrokenInstall === 'function'
-        && hasSummaryBrokenInstall({
-          summary: hardwareContext.summary,
+
+  const hardwareContext = typeof getSummaryHardwareContext === 'function'
+    ? getSummaryHardwareContext(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null)
+    : { summary: null, summaryLibrary: library };
+  const dismissed = typeof isSummarySetupPromptsDismissed === 'function' && isSummarySetupPromptsDismissed();
+  const emptyStateView = typeof buildChatEmptyStateView === 'function'
+    ? buildChatEmptyStateView({
+      eligible,
+      resettingRemovedOverride,
+      ...hardwareContext,
+      summaryLibrary: library || hardwareContext.summaryLibrary,
+      selectedModelId,
+      eligibilityReason: chatState.eligibility?.reason || '',
+      dismissed,
+    })
+    : {
+      showCard: typeof shouldShowChatOnboardingPrompt === 'function'
+        ? shouldShowChatOnboardingPrompt({
+          eligible,
+          resettingRemovedOverride,
+          ...hardwareContext,
           summaryLibrary: library || hardwareContext.summaryLibrary,
-        });
-      dismissBtn.hidden = Boolean(isBrokenInstall);
+          dismissed,
+        })
+        : (!eligible && !resettingRemovedOverride),
+      composerDisabled: !eligible || resettingRemovedOverride,
+      hardwareSupported: true,
+      isUnsupportedHardware: false,
+      isBrokenInstall: false,
+      showSetupButton: !eligible && !resettingRemovedOverride,
+      title: 'Set up a Chat model',
+      reason: `${chatState.eligibility?.reason || 'Choose an available model in Settings.'} Keyword search in History still works anytime.`,
+      buttonLabel: 'Set up a Chat model',
+      inputPlaceholder: 'Set up a Chat model to ask questions…',
+    };
+
+  if (onboarding) {
+    onboarding.hidden = !emptyStateView.showCard;
+    onboarding.classList?.toggle('is-unsupported', Boolean(emptyStateView.showCard && emptyStateView.isUnsupportedHardware));
+    onboarding.classList?.toggle('is-error', Boolean(emptyStateView.showCard && emptyStateView.isBrokenInstall));
+  }
+  if (onboardingTitle && emptyStateView.title) {
+    onboardingTitle.textContent = emptyStateView.title;
+  }
+  if (reasonEl && emptyStateView.reason) {
+    reasonEl.textContent = emptyStateView.reason;
+  }
+  if (openSettingsBtn) {
+    openSettingsBtn.hidden = !emptyStateView.showSetupButton;
+    if (emptyStateView.buttonLabel) {
+      openSettingsBtn.textContent = emptyStateView.buttonLabel;
     }
   }
+  if (dismissBtn) {
+    dismissBtn.hidden = true;
+  }
+  if (onboardingActions) {
+    onboardingActions.hidden = !emptyStateView.showSetupButton;
+  }
+
+  const composerDisabled = Boolean(!chatState.sending && emptyStateView.composerDisabled);
+  if (composerDock) {
+    composerDock.classList?.toggle('is-disabled', composerDisabled);
+    if (typeof composerDock.setAttribute === 'function') {
+      composerDock.setAttribute('aria-disabled', composerDisabled ? 'true' : 'false');
+    }
+  }
+  if (composerDisabled && chatState.popoverOpen && typeof toggleChatScopePopover === 'function') {
+    toggleChatScopePopover(false);
+  }
+
   const hasRecordings = typeof meetings !== 'undefined' && Array.isArray(meetings) && meetings.length > 0;
   for (const starter of document.getElementById('chat-starter-prompts')?.children || []) {
     const emptyAction = starter.dataset?.emptyAction;
@@ -14823,11 +14875,6 @@ function renderChatOnboardingAndComposer() {
       starter.disabled = !eligible || (!isGeneralMode && !hasRecordings)
         || chatState.scopeUpdatePending || chatThreadDetailPending();
     }
-  }
-  if (reasonEl) {
-    const selected = library?.models?.find((model) => model.modelId === selectedModelId);
-    const reason = selected?.error || selected?.fit?.reason || chatState.eligibility?.reason || 'Choose an available model in Settings.';
-    reasonEl.textContent = `${reason} Keyword search in History still works anytime.`;
   }
 
   const scopeText = formatChatScopeLabel(
@@ -14847,7 +14894,7 @@ function renderChatOnboardingAndComposer() {
   }
   if (scopeBtn) {
     scopeBtn.classList.toggle('is-general-mode', isGeneralMode);
-    scopeBtn.disabled = chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending();
+    scopeBtn.disabled = composerDisabled || chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending();
   }
   if (scopeLabel) {
     scopeLabel.textContent = scopeText;
@@ -14883,15 +14930,19 @@ function renderChatOnboardingAndComposer() {
       sendBtn.textContent = 'Send';
       sendBtn.classList.remove('btn-danger');
       sendBtn.classList.add('btn-primary');
-      sendBtn.disabled = !eligible || !hasInput || chatState.scopeUpdatePending || chatThreadDetailPending();
+      sendBtn.disabled = composerDisabled || !eligible || !hasInput || chatState.scopeUpdatePending || chatThreadDetailPending();
     }
   }
   if (input) {
-    input.disabled = false;
-    input.placeholder = isGeneralMode ? 'Ask anything (no recordings attached)…' : 'Ask a question…';
+    input.disabled = composerDisabled;
+    input.placeholder = composerDisabled
+      ? (emptyStateView.inputPlaceholder || 'Set up a Chat model to ask questions…')
+      : (isGeneralMode ? 'Ask anything (no recordings attached)…' : 'Ask a question…');
     input.setAttribute(
       'aria-label',
-      isGeneralMode ? 'Ask a general question without recordings' : 'Ask a question about your recordings',
+      composerDisabled
+        ? (emptyStateView.inputPlaceholder || 'Chat unavailable until a model is set up')
+        : (isGeneralMode ? 'Ask a general question without recordings' : 'Ask a question about your recordings'),
     );
   }
 }
@@ -15227,6 +15278,7 @@ function renderChatStream() {
         btn.textContent = promptText;
         btn.disabled = !eligible || (!isGeneralMode && meetings.length === 0) || chatThreadDetailPending();
         btn.addEventListener('click', () => {
+          if (!isChatModelEligible()) return;
           const input = document.getElementById('chat-input');
           if (!input) return;
           input.value = promptText;
@@ -15259,7 +15311,7 @@ function renderChatStream() {
   };
 
   const handleNoticeAction = async (actionId, precedingQuestion) => {
-    if (!precedingQuestion || chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending()) {
+    if (!precedingQuestion || !isChatModelEligible() || chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending()) {
       return;
     }
     const navigation = chatState.navigation;
@@ -15309,12 +15361,13 @@ function renderChatStream() {
       if (precedingQuestion && Array.isArray(notice.actions) && notice.actions.length > 0) {
         const actionsRow = document.createElement('div');
         actionsRow.className = 'chat-callout-actions';
+        const noticeActionEligible = isChatModelEligible();
         for (const action of notice.actions) {
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'btn btn-small btn-secondary chat-callout-action-btn';
           btn.textContent = action.label;
-          btn.disabled = chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending();
+          btn.disabled = !noticeActionEligible || chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending();
           btn.addEventListener('click', () => {
             void handleNoticeAction(action.id, precedingQuestion);
           });
@@ -15757,6 +15810,9 @@ function toggleChatScopePopover(forceOpen = null) {
   const btn = document.getElementById('chat-scope-btn');
   if (!popover || !btn) return;
   const open = forceOpen !== null ? forceOpen : !chatState.popoverOpen;
+  if (open && typeof isChatModelEligible === 'function' && !isChatModelEligible()) {
+    return;
+  }
   chatState.popoverOpen = open;
   popover.hidden = !open;
   btn.setAttribute('aria-expanded', String(open));
@@ -15864,7 +15920,6 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
         if (typeof autoResizeChatInput === 'function') autoResizeChatInput();
       }
     }
-    openSettingsAtAiAddons();
     return;
   }
 
@@ -15941,7 +15996,7 @@ async function sendCurrentChatQuestion() {
 
   if (chatState.scopeUpdatePending || chatThreadDetailPending()) return;
   const input = document.getElementById('chat-input');
-  if (!input) return;
+  if (!input || input.disabled || (typeof isChatModelEligible === 'function' && !isChatModelEligible())) return;
   const question = input.value.replace(/\s+/g, ' ').trim();
   if (!question) {
     return;
