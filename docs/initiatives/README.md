@@ -5,6 +5,8 @@ Planned or active future work lives here. Completed designs should move to `../c
 ## Active / planned
 
 - [Roadmap](ROADMAP.md)
+- [Cross-platform toolbar mini controller](FEATURE_TOOLBAR_MINI_CONTROLLER.md) — proposed `v0.6.x` (native tray quick-controls) → `v0.7` (rich popover & pinnable Mini-HUD)
+- [Chromium browser extension](FEATURE_CHROMIUM_EXTENSION.md) — optional `v0.9`–`v1.1` companion for isolated tab, multi-tab, and desktop capture (non-blocking for `v1.0`)
 - [Linux support](LINUX_SUPPORT.md) — Core Beta and the accepted v2.9 Linux-AI work are shipped; evidence is in the compatibility matrix
 - [AUR packaging and release automation](AUR_PACKAGING_AND_AUTOMATION.md)
 - [Acoustic echo cancellation](FEATURE_ECHO_CANCELLATION.md)

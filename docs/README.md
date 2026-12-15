@@ -66,6 +66,8 @@ Earlier internal releases and their qualification records are retained as histor
 ## New Initiatives
 
 - [Roadmap](initiatives/ROADMAP.md)
+- [Cross-platform toolbar mini controller](initiatives/FEATURE_TOOLBAR_MINI_CONTROLLER.md)
+- [Chromium browser extension](initiatives/FEATURE_CHROMIUM_EXTENSION.md)
 - [Acoustic echo cancellation](initiatives/FEATURE_ECHO_CANCELLATION.md)
 - [Linux support](initiatives/LINUX_SUPPORT.md)
 - [Audio setup wizard](initiatives/FEATURE_SETUP_WIZARD.md)

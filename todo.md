@@ -141,10 +141,10 @@ Follow-up release after `v0.5.0` ships (`v0.5.0` stays frozen as the Direct rele
 
 See the [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) and [delivery plan](docs/superpowers/plans/2026-12-13-path-to-v1.md). These proposals leave the current release and store gates unchanged.
 
-- [ ] **v0.6** — Audio Centre, bookmarks, trim, split, audio export and isolated clip transcription.
-- [ ] **v0.7** — recoverable replacement, speech cleanup previews and opt-in defaults.
+- [ ] **v0.6** — Audio Centre, bookmarks, trim, split, audio export and isolated clip transcription (plus optional `v0.6.x` native tray quick-controls & device picker).
+- [ ] **v0.7** — recoverable replacement, speech cleanup previews, opt-in defaults and cross-platform [toolbar mini controller](docs/initiatives/FEATURE_TOOLBAR_MINI_CONTROLLER.md).
 - [ ] **v0.8** — transcript corrections, saved Chat scopes and source-linked documents.
-- [ ] **v0.9** — scoped local MCP for coding clients, independent of private sync.
+- [ ] **v0.9** — scoped local MCP for coding clients (independent of private sync) and optional paired [Chromium browser extension](docs/initiatives/FEATURE_CHROMIUM_EXTENSION.md) (non-blocking for v1.0; store release may follow in v1.1).
 - [ ] **v1.0** — prove backup restore, upgrades and the complete offline workflow on supported targets.
 
 ## Deferred work
