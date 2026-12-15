@@ -168,7 +168,7 @@ The first five items below and the cross-platform performance work are implement
 - **Global pinned download progress indicator.** Pin a compact Downloads indicator with an elegant progress bar across all tabs until active model/runtime downloads complete; clicking expands per-download progress, speed/ETA, **Cancel**, and **View in Settings**.
 - **Unified CUDA 12 → CUDA 13 migration card.** Combine the separate repair and legacy CUDA 12 uninstall steps in one guided **Upgrade from CUDA 12 to CUDA 13** card at the top of Settings → AI Add-ons (keeping standalone Uninstall/Repair controls as fallback).
 - **Performance.** Lower idle memory, faster cold start, faster long-recording transcription and near-instant History on large libraries. Measured on macOS arm64; Windows and Linux measurements are open.
-- **Runtime upgrades (not started).** `backend/` bytecode decision, and bundled Python 3.14 / FFmpeg / `llama.cpp` / `onnx-asr` updates.
+- **Runtime upgrades.** Done and tested on Windows: bundled Python 3.14 and `llama.cpp b13171`, with a smaller KV cache for four models. Still open: macOS and Linux checks, the FFmpeg update and the `backend/` bytecode decision. `onnx-asr 0.13.0` is held. See [the results](../development/V0_5_1_RUNTIME_UPGRADES.md).
 
 ### v0.5.2 — Storage location & backup restore
 
@@ -205,7 +205,7 @@ Revisit after the core workflow is dependable:
 
 - **Linux expansion.** Broader desktop/hardware validation beyond the supported Core Beta hosts, including the still-open Ubuntu desktop recording/`safeStorage` smoke. Reference: [LINUX_SUPPORT.md](LINUX_SUPPORT.md).
 - **Optional private meeting-object sync** to user-controlled storage (never to a hosted AvaNevis backend). See [Meeting objects and private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md); not yet scheduled.
-- **Local inference performance** (recording finalization, Parakeet and llama.cpp). Most of the earlier candidates landed in v0.5.0 and v0.5.1. The [v2.10 investigation](LOCAL_INFERENCE_PERFORMANCE.md) keeps the history, and [todo.md](../../todo.md) tracks what is left, such as a quantized KV cache on macOS.
+- **Local inference performance** (recording finalization, Parakeet and llama.cpp). Most of the earlier candidates landed in v0.5.0 and v0.5.1. The [v2.10 investigation](LOCAL_INFERENCE_PERFORMANCE.md) keeps the history, and [todo.md](../../todo.md) tracks what is left, such as a quantized KV cache on Linux and macOS.
 - **Windows Authenticode signing** — qualify the signed Windows installer with the release credentials.
 - **Companion mobile apps** (iOS / Android) for remote review.
 - **Localized UI** (Spanish, French, etc.).

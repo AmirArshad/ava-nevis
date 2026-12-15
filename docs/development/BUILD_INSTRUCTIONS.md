@@ -152,7 +152,7 @@ Do not commit `dist/` or downloaded `build/resources/` runtimes.
 The installer includes:
 
 - ✅ Electron application (UI)
-- ✅ Bundled CPython 3.14.18+ standalone runtime (`Lib/`, `DLLs/`, and isolated `python314._pth` on Windows)
+- ✅ Bundled CPython 3.14.11 standalone runtime (`Lib/`, `DLLs/`, and isolated `python314._pth` on Windows)
 - ✅ Platform Python stack from `requirements-*-build.txt` and bundled Parakeet v3 base runtime (ONNX CPU on Windows and Linux, MLX/Metal on Apple Silicon)
 - ✅ ffmpeg binary
 - ✅ `speakrs-cli` (Speakrs 0.8.1; Windows and Linux x64 CUDA, macOS arm64 CoreML). Setup downloads the pinned model files separately.

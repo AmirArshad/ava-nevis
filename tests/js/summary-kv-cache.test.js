@@ -20,17 +20,17 @@ function pair(modelId, platform, arch) {
   };
 }
 
-test('every measured model gets a q8_0 KV cache on the current Windows and Linux CUDA build', () => {
+test('every measured model gets a q8_0 KV cache on the current Windows CUDA build', () => {
   const catalogIds = AI_MODEL_CATALOG.summary.models.map((model) => model.id);
   for (const modelId of QUANTIZED_KV_MODEL_IDS) {
     assert.ok(catalogIds.includes(modelId), modelId);
     assert.equal(getSummaryKvCacheType(pair(modelId, 'win32', 'x64')), 'q8_0', modelId);
-    assert.equal(getSummaryKvCacheType(pair(modelId, 'linux', 'x64')), 'q8_0', modelId);
   }
 });
 
-test('the KV cache stays at the default on macOS, for unmeasured models and in Store builds', () => {
+test('the KV cache stays at the default on Linux and macOS, for unmeasured models and in Store builds', () => {
   const measured = QUANTIZED_KV_MODEL_IDS[0];
+  assert.equal(getSummaryKvCacheType(pair(measured, 'linux', 'x64')), null);
   assert.equal(getSummaryKvCacheType(pair(measured, 'darwin', 'arm64')), null);
   assert.equal(getSummaryKvCacheType({ ...pair(measured, 'win32', 'x64'), distributionMode: 'store' }), null);
   for (const { id } of AI_MODEL_CATALOG.summary.models) {

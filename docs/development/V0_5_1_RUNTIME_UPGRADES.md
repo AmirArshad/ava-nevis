@@ -15,6 +15,8 @@ All local runs were on one machine: Windows 11 x64, RTX 4070 12 GB, NVIDIA drive
   (PyPI JSON, 2026-12-15). Only the cp313 wheels were swapped for the cp314 builds of the same release.
 - Tcl 9 in the new Windows build adds `libtommath.dll`. It and `zlib1.dll` are used by no
   other binary in the tree, so the Windows trim now removes both.
+- Python 3.14 includes Zstandard. The Windows archive's license file covers it; the Linux one does
+  not, so its notice now ships in `legal/zstandard-LICENSE.txt` on every platform.
 
 ### Effect on existing installs
 
@@ -67,7 +69,7 @@ they are a real reliability problem on long recordings and remain open.
 
 Not run: macOS Metal, Linux CUDA, the other catalog models, a Store MSIX build.
 
-## Quantized KV cache (`q8_0`) — on for measured CUDA models
+## Quantized KV cache (`q8_0`) — on for measured models on Windows
 
 The two upstream fixes it depends on, [#33682](https://github.com/ggml-org/llama.cpp/pull/33682) (CUDA)
 and [#33887](https://github.com/ggml-org/llama.cpp/pull/33887) (Metal), are ancestors of the `b13171`
@@ -83,11 +85,11 @@ transcript holding 12 planted facts. One run per cell.
 | Gemma 4 12B | 8,201 → 7,773 | 428 | 51.2 → 47.4 | 12 → 12 |
 | Bonsai 2.5 27B | 9,545 → 8,677 | 868 | 43.0 → 41.2 | 12 → 12 |
 
-It is on only for those four models on an installed CUDA 13 build `b13171` or newer
+It is on only for those four models, on Windows, on an installed CUDA 13 build `b13171` or newer
 (`src/ai-addon/summary-kv-cache.js`). It stays off for:
 
 - installs still on an earlier build, until Repair;
-- macOS Metal, until it is tested on a Mac;
+- Linux CUDA and macOS Metal, until each is tested on real hardware;
 - Store builds, because packaging does not check which llama.cpp build was bundled;
 - models that were not measured.
 
@@ -96,10 +98,11 @@ Memory-fit estimates are unchanged, so they are now slightly cautious for these 
 In the packaged app, the running `llama-server` had the cache flags on a repaired `b13171` profile
 and did not on a `b13023` profile. The Qwen3.5 9B summary and Chat answer were the same in both.
 Qwen3.5 4B failed 1 of 8 repeated long summaries with `q8_0`. The `llama-cli` fallback accepted the
-flags on Qwen3.5 4B and Bonsai 2.5 27B. `npm run test:all` (PowerShell): exit 0, JS 1,997 passed,
-14 skipped; Python 1,067 passed, 10 skipped.
+flags on Qwen3.5 4B and Bonsai 2.5 27B. `npm run test:all` (PowerShell) on the
+final code: exit 0, JS 1,999 passed, 14 skipped; Python 1,067 passed, 10 skipped. The final packaged
+build also transcribed a 5-minute file on CUDA and CPU and answered in Chat.
 
-Not run: Linux CUDA (same setting, untested there), macOS Metal.
+Not run: Linux CUDA, macOS Metal.
 
 ## onnx-asr 0.13.0 and Silero VAD v6.3 — held
 
@@ -138,5 +141,5 @@ Not part of this work. Version, hashes and notices are unchanged.
 | Host | Check |
 |---|---|
 | macOS arm64 | Packaged launch, recording and Parakeet MLX on Python 3.14; Summaries & Chat on `b13171` Metal, new install and Repair; then `q8_0` KV cache on Metal |
-| Linux x86_64 + NVIDIA | Packaged launch and recording on Python 3.14; Parakeet GPU Repair from v0.5.0 and CUDA transcription; Summaries & Chat Repair to `b13171`, CUDA library checks, long prompts with `q8_0` |
+| Linux x86_64 + NVIDIA | Packaged launch and recording on Python 3.14; Parakeet GPU Repair from v0.5.0 and CUDA transcription; Summaries & Chat Repair to `b13171`, CUDA library checks; then `q8_0` KV cache with long prompts |
 | Windows x64 | Upgrade from a real CUDA 12 install (deferred); Store MSIX; signed installer; GPUs other than the RTX 4070 |

@@ -75,7 +75,7 @@ function makeQaHarness({
   const recordingsDir = path.join(tmpDir, 'recordings');
   const runtimeArtifactStub = runtimeCudaMajor === 12
     ? { id: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8', acceleration: 'cuda' }
-    : { id: 'llama-cpp-b13171-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 };
+    : { id: `llama-cpp-b13171-${platform}-x64-cuda-13.5`, platform, acceleration: 'cuda', cudaMajor: 13 };
   const extractDir = path.join(tmpDir, 'ai-addons', 'models', 'summary', 'qwen3.5-9b-q4-k-m', 'runtime', `${platform}-${arch}`, 'extract', runtimeCudaMajor === 12 ? 'cuda-12.8' : 'cuda-13.5');
   const modelDir = path.join(tmpDir, 'ai-addons', 'models', 'summary', 'qwen3.5-9b-q4-k-m');
   fs.mkdirSync(recordingsDir, { recursive: true });
@@ -459,8 +459,7 @@ test('lazy llama-server boots with 127.0.0.1 + LLAMA_API_KEY env, reuses warm se
   assert.ok(srv.args.includes('--no-warmup'));
   assert.equal(srv.args[srv.args.indexOf('--flash-attn') + 1], 'auto');
   assert.equal(srv.args[srv.args.indexOf('--cache-ram') + 1], '1024');
-  assert.equal(srv.args[srv.args.indexOf('--cache-type-k') + 1], 'q8_0');
-  assert.equal(srv.args[srv.args.indexOf('--cache-type-v') + 1], 'q8_0');
+  assert.equal(srv.args.includes('--cache-type-k'), false);
   assert.ok(!srv.args.some((a) => a.includes('LLAMA_API_KEY') || a.length === 64));
   const token = srv.env.LLAMA_API_KEY;
   assert.match(token, /^[a-f0-9]{64}$/);
@@ -1894,6 +1893,19 @@ test('ensureServerRunning gates b13023+ server optimization flags off for legacy
   assert.equal(legacyArgs.includes('--cache-ram'), false);
   assert.equal(legacyArgs.includes('--cache-type-k'), false);
   await legacyHarness.handlers.get('unload-history-qa-model')({});
+});
+
+test('llama-server gets the q8_0 KV cache flags on Windows CUDA', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-kv-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const h = makeQaHarness({ tmpDir, platform: 'win32' });
+  await h.handlers.get('ask-history')({}, { question: 'Check cache flags' });
+  assert.equal(h.spawnedServers.length, 1);
+  const { args } = h.spawnedServers[0];
+  assert.equal(args[args.indexOf('--cache-type-k') + 1], 'q8_0');
+  assert.equal(args[args.indexOf('--cache-type-v') + 1], 'q8_0');
+  await h.handlers.get('unload-history-qa-model')({});
 });
 
 test('M3: two-phase Chat preserves multi-byte UTF-8 ("café") split across Buffer boundaries on stdout and stderr', async (t) => {

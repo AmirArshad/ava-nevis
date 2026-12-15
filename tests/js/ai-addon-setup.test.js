@@ -2848,6 +2848,57 @@ test('a failed or canceled Repair keeps the legacy CUDA 12 summary install worki
   }
 });
 
+test('a v0.5.0 CUDA 13.5 summary install keeps working, and Repair replaces it without CUDA 12 wording', async () => {
+  const { AI_ADDON_CANCEL_CODE } = require('../../src/ai-addon/progress-events');
+  for (const mode of ['success', 'fail-download', 'cancel-download', 'fail-validate', 'cancel-validate']) {
+    const fsModule = createMemoryFs();
+    const userDataDir = '/tmp/AvaNevis';
+    const { catalog } = await installLegacyCuda12Summary(fsModule, userDataDir);
+    // Turn that install into the v0.5.0 one: an older build that is already CUDA 13.5.
+    const runtimesDir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp');
+    const oldId = 'llama-cpp-b13023-win32-x64-cuda-13.5';
+    const newId = catalog.summary.currentRuntimeArtifacts['win32-x64'].id;
+    const oldDir = path.join(runtimesDir, oldId);
+    fsModule.renameSync(path.join(runtimesDir, 'summary-runtime-win32-x64-cuda-12.4'), oldDir);
+    catalog.summary.cuda13RuntimeArtifacts = {
+      'win32-x64': { ...structuredClone(catalog.summary.runtimeArtifacts['win32-x64']), id: oldId, cudaMajor: 13 },
+    };
+
+    const before = await checkAiAddonSetupStatus({ userDataDir, platform: 'win32', arch: 'x64', fsModule, catalog });
+    const entry = before.summaryLibrary.models.find((model) => model.modelId === 'summary-model');
+    assert.equal(before.features.summary.setupComplete, true, mode);
+    assert.equal(before.features.summary.runtimeCache.runtimeArtifact.id, oldId, mode);
+    assert.equal(entry.runtimeOutdated, true, mode);
+    assert.equal(entry.legacyCudaMajor ?? null, null, mode);
+    assert.doesNotMatch(entry.repairMessage || '', /CUDA 12/, mode);
+
+    const stop = () => {
+      const error = new Error('stopped');
+      if (mode.startsWith('cancel-')) error.code = AI_ADDON_CANCEL_CODE;
+      throw error;
+    };
+    const after = await setupSummaryModel({ userDataDir, platform: 'win32', arch: 'x64', modelId: 'summary-model', fsModule, catalog,
+      downloader: async ({ url, destinationPath }) => {
+        assert.equal(url, 'https://github.com/example/runtime13.zip', mode);
+        if (mode.endsWith('-download')) stop();
+        fsModule.writeFileSync(destinationPath, 'runtime archive 13\n');
+      },
+      extractor: async (_archive, extractDir) => fsModule.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'new-bin'),
+      runtimeValidator: async () => {
+        assert.equal(fsModule.existsSync(oldDir), true, mode);
+        if (mode.endsWith('-validate')) stop();
+      },
+    });
+    const repaired = mode === 'success';
+    assert.equal(after.features.summary.setupComplete, true, mode);
+    assert.equal(after.features.summary.runtimeCache.runtimeArtifact.id, repaired ? newId : oldId, mode);
+    assert.equal(Boolean(after.features.summary.runtimeOutdated), !repaired, mode);
+    assert.equal(fsModule.existsSync(oldDir), !repaired, mode);
+    assert.equal(fsModule.existsSync(path.join(runtimesDir, newId)), repaired, mode);
+    assert.doesNotMatch(after.features.summary.error || '', /CUDA 12/, mode);
+  }
+});
+
 test('multi-model legacy CUDA 12 Repair removes unvalidated CUDA 13.5 runtime on failure or cancel', async () => {
   const { AI_ADDON_CANCEL_CODE } = require('../../src/ai-addon/progress-events');
   const { loadManifest, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
@@ -3330,7 +3381,7 @@ test('setupSummaryModel uses getDeviceMemory for pre-check when static deviceMem
   assert.equal(downloads, 0);
 });
 
-test('validateSummaryRuntimeArtifact accepts the current b13171 pins and the legacy b13023 and b12631 pins runtime pins', () => {
+test('validateSummaryRuntimeArtifact accepts the current b13171 pins and the legacy b13023 and b12631 pins', () => {
   const { validateSummaryRuntimeArtifact } = require('../../src/ai-addon/manifest-store');
   const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
   for (const [platform, arch] of [['darwin', 'arm64'], ['win32', 'x64'], ['linux', 'x64']]) {

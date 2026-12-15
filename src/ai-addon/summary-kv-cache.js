@@ -16,14 +16,15 @@ const QUANTIZED_KV_MODEL_IDS = Object.freeze([
 ]);
 
 /**
- * Returns 'q8_0' only for a measured model on a CUDA 13 build that holds the fix,
- * otherwise null (llama.cpp's default cache). Metal stays off until it is tested on
- * a Mac. Store builds stay off because their bundled runtime's build is not verified.
+ * Returns 'q8_0' only for a measured model on a Windows CUDA 13 build that holds the
+ * fix, otherwise null (llama.cpp's default cache). Linux and macOS stay off until they
+ * are tested on real hardware. Store builds stay off because their bundled runtime's
+ * build is not verified.
  */
 function getSummaryKvCacheType({ artifact, runtimeArtifact, distributionMode } = {}) {
   if (!QUANTIZED_KV_MODEL_IDS.includes(artifact?.modelId)) return null;
   if (!normalizeDistributionCapabilities(distributionMode).allowsRuntimeCodeDownload) return null;
-  if (getSummaryRuntimeCudaMajor(runtimeArtifact) !== 13) return null;
+  if (runtimeArtifact?.platform !== 'win32' || getSummaryRuntimeCudaMajor(runtimeArtifact) !== 13) return null;
   const build = /^llama-cpp-b(\d+)-/.exec(String(runtimeArtifact?.id || ''));
   return build && Number(build[1]) >= MIN_QUANTIZED_KV_BUILD ? 'q8_0' : null;
 }
