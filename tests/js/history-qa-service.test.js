@@ -2044,8 +2044,9 @@ test('L4: crashed borrowed server clears deferredUnloadReason and answer() bound
   const spawnedServers = [];
   const runtimeDir = path.join(tmpDir, 'runtime');
   fs.mkdirSync(path.join(runtimeDir, 'extract'), { recursive: true });
-  const serverBin = path.join(runtimeDir, 'extract', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server');
-  const cliBin = path.join(runtimeDir, 'extract', process.platform === 'win32' ? 'llama-cli.exe' : 'llama-cli');
+  // Names follow the simulated platform below (darwin), not the host running the test.
+  const serverBin = path.join(runtimeDir, 'extract', 'llama-server');
+  const cliBin = path.join(runtimeDir, 'extract', 'llama-cli');
   fs.writeFileSync(serverBin, 'fake-server');
   fs.writeFileSync(cliBin, 'fake-cli');
   const modelPath = path.join(tmpDir, 'model.gguf');
@@ -2059,7 +2060,7 @@ test('L4: crashed borrowed server clears deferredUnloadReason and answer() bound
   const runtimeArtifact = {
     id: 'llama-cpp-b13023-macos-arm64-metal',
     fileName: 'llama.zip',
-    executableRelativePath: process.platform === 'win32' ? 'extract/llama-cli.exe' : 'extract/llama-cli',
+    executableRelativePath: 'extract/llama-cli',
   };
   const artifact = {
     modelId: model.id,

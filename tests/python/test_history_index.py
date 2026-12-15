@@ -1115,6 +1115,7 @@ def test_transient_read_error_on_transcript_summary_and_captions_self_heals_on_n
     """M1: Transient OSError during transcript/summary/captions read must not poison stat cache."""
     import os
     import time
+    from contextlib import closing
     from backend.search import history_index as history_index_module
     from backend.transcription.captions import hash_transcript_text
 
@@ -1181,7 +1182,9 @@ def test_transient_read_error_on_transcript_summary_and_captions_self_heals_on_n
         assert failed_once["hit"] is True
 
         # Global sync_fingerprint must be empty and m_err must NOT have a cached stat row.
-        with sqlite3.connect(str(index_path)) as conn:
+        # closing(): a sqlite3 connection's own context manager leaves the file open, and the next
+        # pass could not unlink it on Windows.
+        with closing(sqlite3.connect(str(index_path))) as conn:
             fp_row = conn.execute("SELECT value FROM index_meta WHERE key = 'sync_fingerprint'").fetchone()
             assert fp_row is not None and fp_row[0] == ""
             stat_row = conn.execute(

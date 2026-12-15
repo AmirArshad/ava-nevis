@@ -26,6 +26,15 @@ from audio.swift_audio_capture import SwiftAudioCapture, _float32_peak
 from audio.swift_pcm_alignment import SwiftPcmAligner
 from audio.track_spool import DEFAULT_FLUSH_INTERVAL_S, TrackSpool
 
+# The Swift helper ships only on macOS and its readers select() on real pipes, which POSIX
+# allows and Windows does not (select there takes sockets only). On Windows the reader would
+# exit at once and the test's own os.write would then block forever on the full 4 KiB pipe.
+# These tests keep real pipes and run on the macOS and Linux CI jobs.
+requires_selectable_pipes = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="macOS Swift helper readers need select() on pipes, which Windows does not support",
+)
+
 
 def _open_spool(tmp_path: Path, **spool_kwargs):
     coordinator = CaptureManifestCoordinator.create(
@@ -166,6 +175,7 @@ def test_capture_manifest_batch_coalesces_writes_and_rolls_back_on_error(tmp_pat
         coordinator.close()
 
 
+@requires_selectable_pipes
 def test_swift_audio_capture_batches_small_pipe_reads_losslessly():
     """16 x 512-frame writes on stdout pipe batch into ~2 sink calls with exact PCM parity."""
     r_fd, w_fd = os.pipe()
@@ -227,6 +237,7 @@ def test_swift_audio_capture_batches_small_pipe_reads_losslessly():
     assert capture.read_peak_level == pytest.approx(0.875, abs=1e-6)
 
 
+@requires_selectable_pipes
 def test_swift_audio_capture_self_pipe_wakes_readers_immediately_on_stop():
     """Both stdout and stderr reader threads wake in <100 ms via wakeup self-pipe."""
     out_r, out_w = os.pipe()
@@ -337,6 +348,7 @@ def test_macos_recorder_sink_updates_desktop_level_and_batches_manifest_setup(tm
         recorder._release_capture_spools()
 
 
+@requires_selectable_pipes
 def test_swift_capture_mid_batch_mute_and_unmute_preserve_capture_time_mute_state(tmp_path):
     """H1: mute->unmute and unmute->mute mid-batch never leak nonzero muted frames to spool."""
     from audio.mute_gate import SourceMuteGate
@@ -418,6 +430,7 @@ def test_swift_capture_mid_batch_mute_and_unmute_preserve_capture_time_mute_stat
     assert float(np.max(np.abs(unmute_to_mute[512:]))) == 0.0
 
 
+@requires_selectable_pipes
 def test_swift_capture_batching_does_not_shift_first_audio_time():
     """M8: first_audio_time reflects arrival of first contributing bytes, not delayed batch flush."""
     r_fd, w_fd = os.pipe()

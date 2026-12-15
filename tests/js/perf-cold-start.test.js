@@ -348,7 +348,7 @@ test('macOS getMacOSPermissionStatus coalesces concurrent identical probes witho
 });
 
 test('src/main.js keeps app.whenReady() critical path non-blocking and defers heavy checks & cleanups', () => {
-  const mainSource = readUtf8(path.join(ROOT, 'src', 'main.js')).replace(/\r\n/g, '\n');
+  const mainSource = readUtf8(path.join(ROOT, 'src', 'main.js'));
 
   // Heavy / deferred-only modules are not eagerly required at module top level.
   const topSection = mainSource.slice(0, mainSource.indexOf('installSessionNetworkPrivacy(app);'));
@@ -444,11 +444,27 @@ test('hasStartupRecoveryCandidates skips Python spawn on empty/normal recordings
   }
 });
 
-test('main.js caches and coalesces python --version across verifyPythonInstallation, getActivePythonVersion, and get-system-info', async () => {
-  const mainSource = readUtf8(path.join(ROOT, 'src', 'main.js'));
+function extractPythonVersionProbeSource(mainSource) {
   const start = mainSource.indexOf('let cachedPythonVersionOutput = null;');
   const end = mainSource.indexOf('/**\n * Verify FFmpeg', start);
   assert.ok(start >= 0 && end > start, 'expected Python version probe block in src/main.js');
+  return mainSource.slice(start, end);
+}
+
+test('readUtf8 gives source scans LF text even from a CRLF checkout', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-crlf-scan-'));
+  try {
+    const file = path.join(tmpDir, 'crlf.js');
+    fs.writeFileSync(file, '/**\r\n * Verify FFmpeg\r\n */\r\n');
+    assert.equal(readUtf8(file), '/**\n * Verify FFmpeg\n */\n');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('main.js caches and coalesces python --version across verifyPythonInstallation, getActivePythonVersion, and get-system-info', async () => {
+  const mainSource = readUtf8(path.join(ROOT, 'src', 'main.js'));
+  const probeSource = extractPythonVersionProbeSource(mainSource);
   const systemInfoMatch = mainSource.match(/ipcMain\.handle\(['"]get-system-info['"][\s\S]*?\n\}\);/);
   assert.ok(systemInfoMatch, 'expected get-system-info handler in src/main.js');
 
@@ -480,7 +496,7 @@ test('main.js caches and coalesces python --version across verifyPythonInstallat
       },
     },
   });
-  vm.runInContext(`${mainSource.slice(start, end)}\n${systemInfoMatch[0]}`, ctx);
+  vm.runInContext(`${probeSource}\n${systemInfoMatch[0]}`, ctx);
 
   const pVerify = ctx.verifyPythonInstallation();
   const pActive = ctx.getActivePythonVersion();
@@ -505,8 +521,7 @@ test('main.js caches and coalesces python --version across verifyPythonInstallat
 
 test('main.js does not cache a failed python --version probe so retries run live', async () => {
   const mainSource = readUtf8(path.join(ROOT, 'src', 'main.js'));
-  const start = mainSource.indexOf('let cachedPythonVersionOutput = null;');
-  const end = mainSource.indexOf('/**\n * Verify FFmpeg', start);
+  const probeSource = extractPythonVersionProbeSource(mainSource);
   let attempts = 0;
   const ctx = vm.createContext({
     app: { isPackaged: false },
@@ -523,7 +538,7 @@ test('main.js does not cache a failed python --version probe so retries run live
       return { code: 0, stdout: 'Python 3.13.5\n', stderr: '' };
     },
   });
-  vm.runInContext(mainSource.slice(start, end), ctx);
+  vm.runInContext(probeSource, ctx);
 
   const first = await ctx.verifyPythonInstallation();
   assert.equal(first.success, false);
