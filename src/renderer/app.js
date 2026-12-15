@@ -2222,6 +2222,9 @@ function renderHistorySpeakers(meeting, segments) {
           expectedSourceTranscriptHash: await (state.transcriptHash ||= hashSummaryTranscript(meeting.transcript)),
           expectedTranscriptionAttemptId: meeting.transcriptionResult?.attemptId || '',
         });
+        if (typeof clearInFlightQueueHistoryRefresh === 'function') {
+          clearInFlightQueueHistoryRefresh();
+        }
         syncMeetingInList(updated);
         if (historySpeakers !== state) return;
         state.names = updated.ai?.diarization?.speakerNames || {};
@@ -6684,6 +6687,9 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
         message.textContent = 'Saving recording details…';
         try {
           const updated = await window.electronAPI.updateMeeting(meeting.id, updates);
+          if (typeof clearInFlightQueueHistoryRefresh === 'function') {
+            clearInFlightQueueHistoryRefresh();
+          }
           if (closed) return;
           syncMeetingInList(updated);
           if (meetingIdsEqual(currentMeetingId, updated.id)) {
@@ -7365,6 +7371,9 @@ async function retranscribeMeetingForCaptions(meetingId) {
   addLog(`Re-transcribing recording ${id} to generate subtitle timings...`);
   try {
     const result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(id));
+    if (typeof clearInFlightQueueHistoryRefresh === 'function') {
+      clearInFlightQueueHistoryRefresh();
+    }
     if (result && result.meeting) {
       syncMeetingInList(result.meeting);
     }

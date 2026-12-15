@@ -2035,3 +2035,181 @@ test('M3: two-phase Chat preserves multi-byte UTF-8 ("café") split across Buffe
 
   await service.unloadModel('manual');
 });
+
+test('L4: crashed borrowed server clears deferredUnloadReason and answer() bounds hung child close', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-l4-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const terminatedProcs = [];
+  const spawnedServers = [];
+  const runtimeDir = path.join(tmpDir, 'runtime');
+  fs.mkdirSync(path.join(runtimeDir, 'extract'), { recursive: true });
+  const serverBin = path.join(runtimeDir, 'extract', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server');
+  const cliBin = path.join(runtimeDir, 'extract', process.platform === 'win32' ? 'llama-cli.exe' : 'llama-cli');
+  fs.writeFileSync(serverBin, 'fake-server');
+  fs.writeFileSync(cliBin, 'fake-cli');
+  const modelPath = path.join(tmpDir, 'model.gguf');
+  fs.writeFileSync(modelPath, 'gguf');
+
+  const model = {
+    id: 'qwen3.5-9b-q4-k-m',
+    label: 'Qwen3.5 9B',
+    displayName: 'Qwen3.5 9B',
+  };
+  const runtimeArtifact = {
+    id: 'llama-cpp-b13023-macos-arm64-metal',
+    fileName: 'llama.zip',
+    executableRelativePath: process.platform === 'win32' ? 'extract/llama-cli.exe' : 'extract/llama-cli',
+  };
+  const artifact = {
+    modelId: model.id,
+    artifactId: 'qwen-art-l4',
+    fileName: 'model.gguf',
+    modelLabel: 'Qwen3.5 9B',
+    inference: { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
+  };
+
+  const { createSummaryProcessSlot, getSummarySlotCoordinator } = require('../../src/main/summary-process-slot');
+  const summarySlot = createSummaryProcessSlot();
+
+  const service = createHistoryQaService({
+    app: { getPath: () => tmpDir },
+    path,
+    fs,
+    platform: 'darwin',
+    arch: 'arm64',
+    idleTimeoutMs: 60000,
+    pythonConfig: { backendPath: tmpDir },
+    getBackendModuleArgs: (mod, args) => ['-m', mod, ...args],
+    getRecordingsDir: () => path.join(tmpDir, 'recordings'),
+    ensureSummaryProcessExited: summarySlot.ensureExited,
+    enqueueAiComputeAction: (fn) => fn(),
+    enqueueGpuResourceActionForQa: (fn) => fn(),
+    getAiAddonRuntimeOptions: (opts) => opts || {},
+    chatThreadStore: createChatThreadStore({ app: { getPath: () => tmpDir }, path, fs }),
+    historySearchService: {
+      getGeneration: () => 1,
+      enqueueOperation: (fn) => fn(),
+      retainProcessUntilExit: () => {},
+      ensureSynced: async () => ({}),
+      getIndexPath: () => path.join(tmpDir, 'search', 'history-index.sqlite'),
+    },
+    checkAiAddonSetupStatus: async () => ({
+      features: {
+        summary: {
+          status: 'ready',
+          setupComplete: true,
+          modelId: model.id,
+          artifactId: artifact.artifactId,
+          cache: { valid: true, installed: true },
+          runtimeCache: { valid: true, runtimeDir, runtimeArtifact },
+          availability: { supported: true },
+        },
+      },
+    }),
+    getModelById: () => model,
+    getSummaryArtifactForPlatform: () => artifact,
+    getSummaryRuntimeArtifactForPlatform: () => runtimeArtifact,
+    getSummaryArtifactPath: () => modelPath,
+    getSummaryRuntimeDir: () => runtimeDir,
+    probeServerHealth: async () => true,
+    allocateLoopbackPort: async () => 45123,
+    answerCloseGraceMs: 40,
+    terminateProcessBestEffort: async (proc) => {
+      terminatedProcs.push(proc);
+      proc.killed = true;
+      setImmediate(() => proc.emit('close', 0));
+    },
+    spawnServerProcess: () => {
+      const proc = createFakeProcess();
+      spawnedServers.push(proc);
+      return proc;
+    },
+    spawnTrackedPython: (args) => {
+      const proc = createFakeProcess();
+      if (args.includes('history_qa.qa_runner') && args.includes('--two-phase')) {
+        let phase = 0;
+        const onInput = (chunk) => {
+          if (!chunk) return;
+          phase += 1;
+          if (phase === 1) {
+            setImmediate(() => {
+              proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
+                phase: 'retrieved',
+                evidenceCount: 1,
+                searchedMeetingCount: 1,
+                detectedDateFilter: '',
+                retrievalMode: 'direct_full',
+                evidence: [{ id: 'E1', meetingId: 'm1', text: 'Hung close test.' }],
+              })}\n`, 'utf8'));
+            });
+          } else {
+            // Emit final answer JSON line, then intentionally hang (never emit 'close')!
+            setImmediate(() => {
+              proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
+                status: 'answered',
+                answerMarkdown: 'Completed promptly despite hung child.',
+                citations: [{ id: 'E1', meetingId: 'm1', title: 'Test', startMs: 0 }],
+              })}\n`, 'utf8'));
+            });
+          }
+        };
+        proc.stdin = { on() {}, write: onInput, end: onInput };
+      }
+      return proc;
+    },
+    collectPythonProcessOutput(proc) {
+      let stdout = '';
+      let stderr = '';
+      proc.stdout.on('data', (c) => { stdout += String(c); });
+      proc.stderr.on('data', (c) => { stderr += String(c); });
+      return { getStdout: () => stdout, getStderr: () => stderr, assertStdoutWithinLimit() {} };
+    },
+  });
+
+  const serverHost = getSummarySlotCoordinator(summarySlot.ensureExited).getServerHost();
+  assert.ok(serverHost, 'expected summary server host registered on slot');
+
+  // 1. Borrow server, trigger deferred unload, then crash server #1 before release.
+  const b1 = await serverHost.acquireServerForSummary({
+    modelId: model.id,
+    modelName: model.displayName,
+    modelPath,
+    runtimeDir,
+    artifact,
+    runtimeArtifact,
+    binaryInfo: { executablePath: serverBin, runtimeDir },
+  });
+  assert.equal(spawnedServers.length, 1);
+  // Request idle unload while borrowed -> sets deferredUnloadReason.
+  await service.unloadModel('idle_timeout', { cancelActive: false });
+  // Crash server #1 -> must clear stale deferredUnloadReason!
+  spawnedServers[0].emit('close', 1);
+  b1.release();
+
+  // Borrow fresh server #2 and release it -> server #2 MUST stay resident (not erroneously unloaded)!
+  const b2 = await serverHost.acquireServerForSummary({
+    modelId: model.id,
+    modelName: model.displayName,
+    modelPath,
+    runtimeDir,
+    artifact,
+    runtimeArtifact,
+    binaryInfo: { executablePath: serverBin, runtimeDir },
+  });
+  assert.equal(spawnedServers.length, 2);
+  b2.release();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(service.getModelState().status, 'loaded', 'fresh server must not be unloaded by stale deferredUnloadReason');
+
+  // 2. answer() bounds close wait when qa_runner hangs after emitting its final JSON line.
+  const startedAt = Date.now();
+  const res = await service.askHistory({ question: 'Does hung close terminate promptly?' });
+  const elapsedMs = Date.now() - startedAt;
+  assert.equal(res.status, 'answered');
+  assert.equal(res.assistantMessage.content, 'Completed promptly despite hung child.');
+  assert.ok(elapsedMs < 2000, `expected bounded close, took ${elapsedMs}ms`);
+  assert.ok(terminatedProcs.length >= 1, 'hung qa_runner child must be terminated');
+
+  await service.unloadModel('manual');
+});

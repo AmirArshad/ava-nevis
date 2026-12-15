@@ -66,3 +66,66 @@ test('only the latest History refresh can update History and Activity', async (t
     });
   }
 });
+
+test('L8: caption re-transcribe and speaker-name edits clear in-flight queue history refresh before reloading', async () => {
+  let clearedCount = 0;
+  const requests = [];
+  const context = vm.createContext({
+    window: {
+      electronAPI: {
+        listMeetings: () => new Promise((resolve) => { requests.push(resolve); }),
+        retryTranscription: async () => ({ meeting: { id: 'm1', title: 'Updated' } }),
+      },
+    },
+    document: { getElementById: () => null },
+    console,
+    meetings: [],
+    meetingHistoryRequestEpoch: 0,
+    meetingSearchQueryNormalized: '',
+    currentMeetingId: null,
+    meetingList: {},
+    inFlightQueueHistoryRefreshPromise: null,
+    activeTranscriptExportContext: null,
+    transcriptExportBusy: false,
+    addLog() {},
+    setPlaceholder() {},
+    renderMeetingList() {},
+    renderActivityList() {},
+    syncMeetingInList() {},
+    buildOrdinaryRetryOptions: (id) => ({ meetingId: id }),
+    fetchMeetingDetailsCoalesced: async () => null,
+    clearInFlightQueueHistoryRefresh() {
+      clearedCount += 1;
+      context.inFlightQueueHistoryRefreshPromise = null;
+    },
+  });
+  vm.runInContext(extractTopLevelFunctionSource(appSource, 'loadMeetingHistory'), context);
+  vm.runInContext(extractTopLevelFunctionSource(appSource, 'retranscribeMeetingForCaptions'), context);
+
+  // Start an in-flight queue-triggered refresh.
+  const queueRefresh = context.loadMeetingHistory({ fromQueueEvent: true });
+  assert.equal(requests.length, 1);
+  assert.ok(context.inFlightQueueHistoryRefreshPromise);
+
+  // Caption re-transcribe must clear the pre-mutation in-flight queue refresh and start a fresh listMeetings() call.
+  const retranscribePromise = context.retranscribeMeetingForCaptions('m1');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(clearedCount, 1);
+  assert.equal(requests.length, 2, 'post-mutation loadMeetingHistory must not join pre-mutation queue refresh');
+
+  requests[1]([{ id: 'm1', title: 'Fresh after retranscribe' }]);
+  requests[0]([{ id: 'm1', title: 'Stale queue snapshot' }]);
+  await Promise.all([queueRefresh, retranscribePromise]);
+  assert.equal(context.meetings[0].title, 'Fresh after retranscribe');
+
+  // Verify speaker-name edit paths in app.js also call clearInFlightQueueHistoryRefresh().
+  const speakerEditIdx = appSource.indexOf('speakerNames: { [speaker]: name }');
+  assert.ok(speakerEditIdx > 0);
+  const inlineBlock = appSource.slice(speakerEditIdx, speakerEditIdx + 450);
+  assert.ok(inlineBlock.includes('clearInFlightQueueHistoryRefresh()'), 'inline speaker-name edit must clear in-flight queue refresh');
+
+  const modalEditIdx = appSource.indexOf('updates.speakerNames = speakerNames;');
+  assert.ok(modalEditIdx > 0);
+  const modalBlock = appSource.slice(modalEditIdx, modalEditIdx + 650);
+  assert.ok(modalBlock.includes('clearInFlightQueueHistoryRefresh()'), 'Prepare Summary speaker-name edit must clear in-flight queue refresh');
+});

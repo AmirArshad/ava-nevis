@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import AbstractSet, Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 INDEX_SCHEMA_VERSION = "3"
+INDEX_FINGERPRINT_VERSION = "fp-v3"
 TOKENIZER_SPEC = "porter unicode61 remove_diacritics 2"
 SNIPPET_START = "\x01"
 SNIPPET_END = "\x02"
@@ -711,10 +712,53 @@ def _read_utf8_and_hash(file_path: Path, label: str) -> Tuple[str, str]:
         return text, _hash_lf_text(text)
 
 
-def _format_stat_sig(file_path: Optional[Path], st: Optional[os.stat_result]) -> str:
+class HistoryIndexBusyError(sqlite3.OperationalError):
+    """Raised when the history index rebuild lock or WAL is busy."""
+
+    sqlite_errorcode = sqlite3.SQLITE_BUSY
+
+
+def _fsync_file(file_path: Path) -> None:
+    with open(file_path, "r+b") as handle:
+        os.fsync(handle.fileno())
+
+
+def _fsync_directory_best_effort(dir_path: Path) -> None:
+    if os.name == "nt":
+        return
+    flags = getattr(os, "O_RDONLY", 0) | getattr(os, "O_DIRECTORY", 0)
+    try:
+        dir_fd = os.open(str(dir_path), flags)
+    except OSError:
+        return
+    try:
+        os.fsync(dir_fd)
+    except OSError:
+        pass
+    finally:
+        try:
+            os.close(dir_fd)
+        except OSError:
+            pass
+
+
+def _format_stat_sig(
+    file_path: Optional[Path],
+    st: Optional[os.stat_result],
+    *,
+    base_dir: Optional[Path] = None,
+) -> str:
     if file_path is None or st is None:
         return ""
-    return f"{file_path}|{st.st_mtime_ns}|{st.st_size}|{st.st_ino}"
+    if base_dir is not None:
+        try:
+            rel = os.path.relpath(str(file_path), str(base_dir))
+            path_key = os.path.normcase(rel.replace("\\", "/"))
+        except ValueError:
+            path_key = os.path.normcase(str(file_path).replace("\\", "/"))
+    else:
+        path_key = os.path.normcase(str(file_path).replace("\\", "/"))
+    return f"{path_key}|{st.st_mtime_ns}|{st.st_ctime_ns}|{st.st_size}|{st.st_ino}"
 
 
 def _is_racy_mtime(mtime_ns: int, now_ns: int) -> bool:
@@ -755,7 +799,7 @@ def _compute_sync_fingerprint(
     except OSError:
         mj_part = "0"
 
-    file_records: List[Tuple[str, str, int, int, int]] = []
+    file_records: List[Tuple[str, str, int, int, int, int]] = []
     scan_targets: List[Tuple[str, Path]] = [("", recordings_dir)]
     seen_extra: set[str] = set()
     for rel_dir in extra_dirs:
@@ -775,25 +819,32 @@ def _compute_sync_fingerprint(
                     try:
                         st = entry.stat(follow_symlinks=False)
                     except OSError:
+                        racy = True
                         continue
                     if _stat.S_ISLNK(st.st_mode):
-                        file_records.append((rel_key, "L", 0, 0, 0))
+                        file_records.append((rel_key, "L", 0, 0, 0, 0))
                     elif _stat.S_ISREG(st.st_mode):
-                        file_records.append((rel_key, "F", st.st_mtime_ns, st.st_size, st.st_ino))
+                        file_records.append(
+                            (rel_key, "F", st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+                        )
                         if _is_racy_mtime(st.st_mtime_ns, now_ns):
                             racy = True
         except OSError:
             if rel_prefix:
-                file_records.append((f"{rel_prefix}/__missing__", "M", 0, 0, 0))
+                file_records.append((f"{rel_prefix}/__missing__", "M", 0, 0, 0, 0))
 
     file_records.sort(key=lambda item: item[0])
     hasher = hashlib.blake2b(digest_size=16)
-    for rel_key, kind, mtime_ns, size, ino in file_records:
-        hasher.update(f"{rel_key}\0{kind}\0{mtime_ns}\0{size}\0{ino}\n".encode("utf-8", "surrogatepass"))
+    for rel_key, kind, mtime_ns, ctime_ns, size, ino in file_records:
+        hasher.update(
+            f"{rel_key}\0{kind}\0{mtime_ns}\0{ctime_ns}\0{size}\0{ino}\n".encode(
+                "utf-8", "surrogatepass"
+            )
+        )
     files_part = f"{len(file_records)}:{hasher.hexdigest()}"
 
     extra_part = "|".join(sorted(seen_extra))
-    fp = f"v2|{mj_part}|{files_part}|{extra_part}"
+    fp = f"{INDEX_FINGERPRINT_VERSION}|{mj_part}|{files_part}|{extra_part}"
     return fp, racy
 
 
@@ -901,14 +952,23 @@ def _resolve_meeting_captions(
     meeting: Dict[str, Any],
     transcript_hash: str,
     scan_ctx: Optional[_RecordingsScanContext] = None,
-) -> Tuple[str, Optional[List[Dict[str, Any]]], str]:
+    *,
+    now_ns: Optional[int] = None,
+    base_dir: Optional[Path] = None,
+) -> Tuple[str, Optional[List[Dict[str, Any]]], str, bool, bool]:
     candidates = _captions_candidate_paths(meeting)
     if not candidates:
-        return "", None, ""
+        return "", None, "", False, False
 
+    check_now_ns = time.time_ns() if now_ns is None else now_ns
     transcript_captions = None
     seen = set()
     sig_parts: List[str] = []
+    matched_hash = ""
+    matched_cues: Optional[List[Dict[str, Any]]] = None
+    had_read_error = False
+    has_racy_stat = False
+
     for candidate in candidates:
         if scan_ctx is not None:
             safe_path, st = scan_ctx.resolve_file(
@@ -934,9 +994,18 @@ def _resolve_meeting_captions(
         if key in seen:
             continue
         seen.add(key)
-        sig_parts.append(_format_stat_sig(safe_path, st))
+        if st is not None and _is_racy_mtime(st.st_mtime_ns, check_now_ns):
+            has_racy_stat = True
+        sig_parts.append(_format_stat_sig(safe_path, st, base_dir=base_dir))
+        if matched_cues is not None:
+            # Continue collecting stat signatures for remaining candidates so
+            # captions_sig matches _stat_meeting_files_fast unconditionally.
+            continue
         try:
             raw_text, raw_hash = _read_utf8_and_hash(safe_path, "captions")
+            if not raw_hash:
+                had_read_error = True
+                continue
             if not raw_text:
                 continue
             payload = json.loads(raw_text)
@@ -950,9 +1019,11 @@ def _resolve_meeting_captions(
             require_non_empty=True,
         )
         if valid:
-            return raw_hash, list(payload["cues"]), ";".join(sig_parts)
+            matched_hash = raw_hash
+            matched_cues = list(payload["cues"])
 
-    return "", None, ";".join(sig_parts)
+    captions_sig = "" if (had_read_error or has_racy_stat) else ";".join(sig_parts)
+    return matched_hash, matched_cues, captions_sig, had_read_error, has_racy_stat
 
 
 def _resolve_meeting_summary_text(
@@ -960,30 +1031,33 @@ def _resolve_meeting_summary_text(
     meeting: Dict[str, Any],
     transcript_hash: str,
     scan_ctx: Optional[_RecordingsScanContext] = None,
-) -> Tuple[str, str, str]:
+    *,
+    now_ns: Optional[int] = None,
+    base_dir: Optional[Path] = None,
+) -> Tuple[str, str, str, bool, bool]:
     summary_meta = (meeting.get("ai") or {}).get("summary")
     if not isinstance(summary_meta, dict):
-        return "", "", ""
+        return "", "", "", False, False
     status = summary_meta.get("status")
     if status not in (None, "completed"):
-        return "", "", ""
+        return "", "", "", False, False
 
     expected_hash = str(summary_meta.get("sourceTranscriptHash") or "").strip()
     if expected_hash:
         if expected_hash != transcript_hash:
-            return "", "", ""
+            return "", "", "", False, False
     else:
         if status != "completed":
-            return "", "", ""
+            return "", "", "", False, False
         transcription_result = meeting.get("transcriptionResult")
         has_attempt_id = isinstance(transcription_result, dict) and bool(transcription_result.get("attemptId"))
         has_attempt_path = ".transcript-" in os.path.basename(str(meeting.get("transcriptPath") or ""))
         if has_attempt_id or has_attempt_path:
-            return "", "", ""
+            return "", "", "", False, False
 
     summary_path = summary_meta.get("markdownPath")
     if not summary_path:
-        return "", "", ""
+        return "", "", "", False, False
     if scan_ctx is not None:
         safe_path, st = scan_ctx.resolve_file(
             manager,
@@ -1003,12 +1077,16 @@ def _resolve_meeting_summary_text(
         except OSError:
             st = None
     if safe_path is None:
-        return "", "", ""
+        return "", "", "", False, False
+    check_now_ns = time.time_ns() if now_ns is None else now_ns
+    has_racy_stat = st is not None and _is_racy_mtime(st.st_mtime_ns, check_now_ns)
     text, text_hash = _read_utf8_and_hash(safe_path, "summary")
-    sig = _format_stat_sig(safe_path, st)
+    if not text_hash:
+        return "", "", "", True, has_racy_stat
+    sig = "" if has_racy_stat else _format_stat_sig(safe_path, st, base_dir=base_dir)
     if not text.strip():
-        return "", "", sig
-    return text_hash, text, sig
+        return "", "", sig, False, has_racy_stat
+    return text_hash, text, sig, False, has_racy_stat
 
 
 def _connect_sqlite(db_path: Path, *, fast_build: bool = False) -> sqlite3.Connection:
@@ -1222,7 +1300,7 @@ def _format_summary_eligibility_sig(meeting: Dict[str, Any]) -> str:
     has_attempt_path = (
         "1" if ".transcript-" in os.path.basename(str(meeting.get("transcriptPath") or "")) else "0"
     )
-    return f"elig:{status_part}|{source_hash}|{md_path}|{attempt_id}|{has_attempt_path}"
+    return f"{INDEX_FINGERPRINT_VERSION}|elig:{status_part}|{source_hash}|{md_path}|{attempt_id}|{has_attempt_path}"
 
 
 def _stat_meeting_files_fast(
@@ -1235,6 +1313,7 @@ def _stat_meeting_files_fast(
     if meeting.get("transcript"):
         return None
 
+    base_dir = scan_ctx.resolved_dir_path
     transcript_sig = ""
     raw_transcript_path = meeting.get("transcriptPath")
     if raw_transcript_path:
@@ -1246,7 +1325,7 @@ def _stat_meeting_files_fast(
         )
         if t_st is not None and _is_racy_mtime(t_st.st_mtime_ns, now_ns):
             return None
-        transcript_sig = _format_stat_sig(t_path, t_st)
+        transcript_sig = _format_stat_sig(t_path, t_st, base_dir=base_dir)
 
     cap_parts: List[str] = []
     seen_cap = set()
@@ -1265,7 +1344,7 @@ def _stat_meeting_files_fast(
         seen_cap.add(key)
         if c_st is not None and _is_racy_mtime(c_st.st_mtime_ns, now_ns):
             return None
-        cap_parts.append(_format_stat_sig(c_path, c_st))
+        cap_parts.append(_format_stat_sig(c_path, c_st, base_dir=base_dir))
     captions_sig = ";".join(cap_parts)
 
     summary_file_sig = ""
@@ -1281,7 +1360,7 @@ def _stat_meeting_files_fast(
             )
             if s_st is not None and _is_racy_mtime(s_st.st_mtime_ns, now_ns):
                 return None
-            summary_file_sig = _format_stat_sig(s_path, s_st)
+            summary_file_sig = _format_stat_sig(s_path, s_st, base_dir=base_dir)
 
     summary_sig = f"{_format_summary_eligibility_sig(meeting)}|{summary_file_sig}"
     return transcript_sig, captions_sig, summary_sig
@@ -1293,15 +1372,25 @@ def _extract_meeting_snapshot(
     *,
     scan_ctx: Optional[_RecordingsScanContext] = None,
     header: Optional[Dict[str, Any]] = None,
+    now_ns: Optional[int] = None,
 ) -> Optional[Dict[str, Any]]:
     hdr = header if header is not None else _extract_meeting_header(meeting)
     if hdr is None:
         return None
 
+    check_now_ns = time.time_ns() if now_ns is None else now_ns
+    if scan_ctx is not None:
+        base_dir: Optional[Path] = scan_ctx.resolved_dir_path
+    else:
+        raw_rec_dir = getattr(manager, "recordings_dir", None)
+        base_dir = Path(os.path.realpath(str(raw_rec_dir))) if raw_rec_dir else None
+
     status = hdr["status"]
     transcript_text = ""
     transcript_file_hash = ""
     transcript_sig = ""
+    had_read_error = False
+    has_racy_stat = False
     raw_transcript_path = meeting.get("transcriptPath")
     if raw_transcript_path:
         if scan_ctx is not None:
@@ -1323,8 +1412,14 @@ def _extract_meeting_snapshot(
             except OSError:
                 t_st = None
         if safe_transcript_path is not None:
+            if t_st is not None and _is_racy_mtime(t_st.st_mtime_ns, check_now_ns):
+                has_racy_stat = True
             transcript_text, transcript_file_hash = _read_utf8_and_hash(safe_transcript_path, "transcript")
-            transcript_sig = _format_stat_sig(safe_transcript_path, t_st)
+            if not transcript_file_hash:
+                had_read_error = True
+                transcript_sig = ""
+            elif not has_racy_stat:
+                transcript_sig = _format_stat_sig(safe_transcript_path, t_st, base_dir=base_dir)
 
     if not transcript_text and meeting.get("transcript"):
         transcript_text = str(meeting["transcript"])
@@ -1340,17 +1435,41 @@ def _extract_meeting_snapshot(
 
     if transcript_text.strip() and not _is_placeholder_transcript(transcript_text, status):
         transcript_hash = transcript_file_hash or _hash_lf_text(transcript_text)
-        captions_hash, caption_cues, captions_sig = _resolve_meeting_captions(
-            manager, meeting, transcript_hash, scan_ctx=scan_ctx
+        (
+            captions_hash,
+            caption_cues,
+            captions_sig,
+            cap_read_err,
+            cap_racy,
+        ) = _resolve_meeting_captions(
+            manager,
+            meeting,
+            transcript_hash,
+            scan_ctx=scan_ctx,
+            now_ns=check_now_ns,
+            base_dir=base_dir,
         )
-        summary_hash, summary_text, summary_sig = _resolve_meeting_summary_text(
-            manager, meeting, transcript_hash, scan_ctx=scan_ctx
+        (
+            summary_hash,
+            summary_text,
+            summary_sig,
+            sum_read_err,
+            sum_racy,
+        ) = _resolve_meeting_summary_text(
+            manager,
+            meeting,
+            transcript_hash,
+            scan_ctx=scan_ctx,
+            now_ns=check_now_ns,
+            base_dir=base_dir,
         )
+        had_read_error = had_read_error or cap_read_err or sum_read_err
+        has_racy_stat = has_racy_stat or cap_racy or sum_racy
         if summary_hash:
             # Reindex existing summaries when passage extraction rules change.
             summary_hash = _hash_lf_text(f"summary-passages-v2|{summary_hash}")
 
-    summary_sig = f"{_format_summary_eligibility_sig(meeting)}|{summary_sig}"
+    summary_sig = "" if (had_read_error or has_racy_stat) else f"{_format_summary_eligibility_sig(meeting)}|{summary_sig}"
 
     return {
         "meeting_id": hdr["meeting_id"],
@@ -1371,6 +1490,8 @@ def _extract_meeting_snapshot(
         "transcript_sig": transcript_sig,
         "captions_sig": captions_sig,
         "summary_sig": summary_sig,
+        "had_read_error": had_read_error,
+        "has_racy_stat": has_racy_stat,
     }
 
 
@@ -1564,7 +1685,9 @@ def _sync_connection(
             if fast_sigs is not None and fast_sigs == prev_sigs:
                 continue
 
-        snap = _extract_meeting_snapshot(manager, meeting, scan_ctx=scan_ctx, header=hdr)
+        snap = _extract_meeting_snapshot(
+            manager, meeting, scan_ctx=scan_ctx, header=hdr, now_ns=now_ns
+        )
         if snap is not None:
             snapshots.append(snap)
 
@@ -1572,12 +1695,17 @@ def _sync_connection(
     added_or_updated = 0
     now_iso = _utc_now_iso()
 
+    any_read_error = any(bool(snap.get("had_read_error")) for snap in snapshots)
+    any_racy_stat = any(bool(snap.get("has_racy_stat")) for snap in snapshots)
+
     extra_dirs_sorted = sorted(scan_ctx.extra_dirs)
     post_fp, post_racy = _compute_sync_fingerprint(recordings_dir, extra_dirs_sorted)
     extra_dirs_covered = set(extra_dirs_sorted).issubset(set(known_extra_dirs))
     if (
         not pre_racy
         and not post_racy
+        and not any_read_error
+        and not any_racy_stat
         and bool(pre_fp)
         and bool(post_fp)
         and extra_dirs_covered
@@ -1609,9 +1737,10 @@ def _sync_connection(
                     now_iso,
                 )
             )
-            file_stat_rows.append(
-                (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"])
-            )
+            if not snap.get("had_read_error") and not snap.get("has_racy_stat"):
+                file_stat_rows.append(
+                    (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"])
+                )
             for p in _build_passages_for_snapshot(snap):
                 passage_rows.append(
                     (
@@ -1643,6 +1772,7 @@ def _sync_connection(
                     """,
                     meeting_rows,
                 )
+            if file_stat_rows:
                 conn.executemany(
                     """
                     INSERT INTO meeting_file_stats (
@@ -1673,6 +1803,7 @@ def _sync_connection(
             )
     else:
         stat_refresh_rows: List[Tuple[str, str, str, str]] = []
+        stat_clear_ids: List[Tuple[str]] = []
         with conn:
             for mid in removed_ids:
                 conn.execute("DELETE FROM passages WHERE meeting_id = ?", (mid,))
@@ -1681,6 +1812,7 @@ def _sync_connection(
 
             for snap in snapshots:
                 mid = snap["meeting_id"]
+                can_cache_stats = not snap.get("had_read_error") and not snap.get("has_racy_stat")
                 prev = existing_rows.get(mid)
                 if (
                     prev
@@ -1691,9 +1823,12 @@ def _sync_connection(
                     and prev["tag"] == snap["tag"]
                     and prev["speaker_names_hash"] == snap["speaker_names_hash"]
                 ):
-                    stat_refresh_rows.append(
-                        (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"])
-                    )
+                    if can_cache_stats:
+                        stat_refresh_rows.append(
+                            (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"])
+                        )
+                    else:
+                        stat_clear_ids.append((mid,))
                     continue
 
                 passages = _build_passages_for_snapshot(snap)
@@ -1721,14 +1856,17 @@ def _sync_connection(
                         now_iso,
                     ),
                 )
-                conn.execute(
-                    """
-                    INSERT OR REPLACE INTO meeting_file_stats (
-                        meeting_id, transcript_sig, captions_sig, summary_sig
-                    ) VALUES (?, ?, ?, ?)
-                    """,
-                    (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"]),
-                )
+                if can_cache_stats:
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO meeting_file_stats (
+                            meeting_id, transcript_sig, captions_sig, summary_sig
+                        ) VALUES (?, ?, ?, ?)
+                        """,
+                        (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"]),
+                    )
+                else:
+                    conn.execute("DELETE FROM meeting_file_stats WHERE meeting_id = ?", (mid,))
                 conn.executemany(
                     """
                     INSERT INTO passages (
@@ -1761,6 +1899,11 @@ def _sync_connection(
                     ) VALUES (?, ?, ?, ?)
                     """,
                     stat_refresh_rows,
+                )
+            if stat_clear_ids:
+                conn.executemany(
+                    "DELETE FROM meeting_file_stats WHERE meeting_id = ?",
+                    stat_clear_ids,
                 )
 
             total_meetings = int(conn.execute("SELECT COUNT(*) FROM indexed_meetings").fetchone()[0])
@@ -1808,14 +1951,19 @@ def _replace_sqlite_with_retry(src: Path, dst: Path) -> None:
 
 def rebuild_history_index(recordings_dir: str | Path, index_path: str | Path) -> Dict[str, Any]:
     """Atomically build a fresh SQLite FTS5 index via cross-process lock + temp file + os.replace."""
-    from filelock import FileLock
+    from filelock import FileLock, Timeout as FileLockTimeout
 
     rec_dir = Path(recordings_dir)
     target = Path(index_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     rebuild_lock = FileLock(str(target.parent / f"{target.name}.rebuild.lock"), timeout=30)
 
-    with rebuild_lock:
+    try:
+        rebuild_lock.acquire()
+    except FileLockTimeout as exc:
+        raise HistoryIndexBusyError("History index rebuild lock is busy") from exc
+
+    try:
         fd, tmp_name = tempfile.mkstemp(
             prefix=f".{target.name}.rebuild.",
             suffix=".sqlite.tmp",
@@ -1839,6 +1987,7 @@ def rebuild_history_index(recordings_dir: str | Path, index_path: str | Path) ->
                 conn.close()
 
             _remove_sqlite_sidecars(tmp_path)
+            _fsync_file(tmp_path)
             if target.exists():
                 # Refuse replacement while another connection owns the WAL.  A
                 # successful mode switch checkpoints it before any sidecar removal.
@@ -1847,10 +1996,10 @@ def rebuild_history_index(recordings_dir: str | Path, index_path: str | Path) ->
                     existing.execute("PRAGMA busy_timeout = 5000")
                     checkpoint = existing.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
                     if checkpoint and checkpoint[0]:
-                        raise sqlite3.OperationalError("History index WAL is busy")
+                        raise HistoryIndexBusyError("History index WAL is busy")
                     mode = existing.execute("PRAGMA journal_mode = DELETE").fetchone()
                     if not mode or mode[0].lower() != "delete":
-                        raise sqlite3.OperationalError("History index WAL could not be closed")
+                        raise HistoryIndexBusyError("History index WAL could not be closed")
                 except sqlite3.DatabaseError as error:
                     if getattr(error, "sqlite_errorcode", 0) & 0xff not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
                         raise
@@ -1859,6 +2008,7 @@ def rebuild_history_index(recordings_dir: str | Path, index_path: str | Path) ->
                     existing.close()
             _remove_sqlite_sidecars(target)
             _replace_sqlite_with_retry(tmp_path, target)
+            _fsync_directory_best_effort(target.parent)
         finally:
             if tmp_path.exists():
                 try:
@@ -1866,6 +2016,8 @@ def rebuild_history_index(recordings_dir: str | Path, index_path: str | Path) ->
                 except OSError:
                     pass
             _remove_sqlite_sidecars(tmp_path)
+    finally:
+        rebuild_lock.release()
 
     return {
         **stats,

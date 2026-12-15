@@ -1107,3 +1107,271 @@ def test_rebuild_history_index_retries_transient_permission_error_on_replace(tmp
     assert stats["rebuilt"] is True
     assert stats["totalMeetings"] == 1
     assert attempts == 3
+
+
+def test_transient_read_error_on_transcript_summary_and_captions_self_heals_on_next_sync(
+    tmp_path, monkeypatch
+):
+    """M1: Transient OSError during transcript/summary/captions read must not poison stat cache."""
+    import os
+    import time
+    from backend.search import history_index as history_index_module
+    from backend.transcription.captions import hash_transcript_text
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+
+    md_text = "**[00:01 - 00:05]**\nTransient recovery transcript_alpha_token.\n"
+    md_hash = hash_transcript_text(md_text)
+    cap_path = rec_dir / "m_err.captions.json"
+    summary_path = rec_dir / "m_err_summary.md"
+
+    entry = _seed_meeting(
+        rec_dir,
+        meeting_id="m_err",
+        title="Transient Error Recording",
+        date_iso="2026-11-25T09:00:00",
+        transcript_md=md_text,
+    )
+    cap_payload = {
+        "schemaVersion": 1,
+        "sourceTranscriptHash": md_hash,
+        "engine": "parakeet",
+        "timingPrecision": "word",
+        "cues": [{"id": 1, "startMs": 3000, "endMs": 6000, "text": "Transient caption_beta_token."}],
+    }
+    cap_path.write_text(json.dumps(cap_payload), encoding="utf-8")
+    summary_path.write_text("# Summary\n\nTransient summary_gamma_token.\n", encoding="utf-8")
+
+    meta = json.loads((rec_dir / "meetings.json").read_text(encoding="utf-8"))
+    meta[0]["captionsPath"] = str(cap_path)
+    meta[0]["ai"] = {
+        "summary": {
+            "status": "completed",
+            "markdownPath": str(summary_path),
+            "sourceTranscriptHash": md_hash,
+        }
+    }
+    (rec_dir / "meetings.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    old_ts = time.time() - 10.0
+    for item in list(rec_dir.iterdir()) + [rec_dir]:
+        os.utime(item, (old_ts, old_ts))
+
+    real_read = history_index_module._read_utf8_and_hash
+
+    for fail_label, expected_token in (
+        ("transcript", "caption_beta_token"),
+        ("captions", "caption_beta_token"),
+        ("summary", "summary_gamma_token"),
+    ):
+        if index_path.exists():
+            index_path.unlink()
+
+        failed_once = {"hit": False}
+
+        def flaky_read(file_path, label):
+            if label == fail_label and not failed_once["hit"]:
+                failed_once["hit"] = True
+                return "", ""
+            return real_read(file_path, label)
+
+        monkeypatch.setattr(history_index_module, "_read_utf8_and_hash", flaky_read)
+        sync_history_index(rec_dir, index_path)
+        assert failed_once["hit"] is True
+
+        # Global sync_fingerprint must be empty and m_err must NOT have a cached stat row.
+        with sqlite3.connect(str(index_path)) as conn:
+            fp_row = conn.execute("SELECT value FROM index_meta WHERE key = 'sync_fingerprint'").fetchone()
+            assert fp_row is not None and fp_row[0] == ""
+            stat_row = conn.execute(
+                "SELECT meeting_id FROM meeting_file_stats WHERE meeting_id = 'm_err'"
+            ).fetchone()
+            assert stat_row is None
+
+        # Next sync without changing any files must self-heal and make the token searchable.
+        healed = sync_history_index(rec_dir, index_path)
+        assert healed["syncedMeetings"] == 1
+        assert search_history_index(rec_dir, index_path, query=expected_token)["matchedMeetingCount"] == 1
+        monkeypatch.undo()
+
+
+def test_rebuild_history_index_fsyncs_temp_db_and_maps_filelock_timeout_to_busy_error(
+    tmp_path, monkeypatch
+):
+    """L1: rebuild_history_index fsyncs temp DB before os.replace and maps FileLock Timeout."""
+    import os
+    import pytest
+    from filelock import FileLock
+    from backend.search import history_index as history_index_module
+    from backend.search.history_index import HistoryIndexBusyError
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    _seed_meeting(
+        rec_dir,
+        meeting_id="m_l1",
+        title="Durability Check",
+        date_iso="2026-11-26T09:00:00",
+        transcript_md="**[00:01 - 00:05]**\nDurability check content.\n",
+    )
+
+    events = []
+    real_fsync_file = history_index_module._fsync_file
+    real_replace = history_index_module._replace_sqlite_with_retry
+
+    def tracked_fsync(path):
+        events.append(("fsync", Path(path).name))
+        return real_fsync_file(path)
+
+    def tracked_replace(src, dst):
+        events.append(("replace", Path(src).name, Path(dst).name))
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(history_index_module, "_fsync_file", tracked_fsync)
+    monkeypatch.setattr(history_index_module, "_replace_sqlite_with_retry", tracked_replace)
+
+    stats = rebuild_history_index(rec_dir, index_path)
+    assert stats["rebuilt"] is True
+    assert len(events) == 2
+    assert events[0][0] == "fsync"
+    assert events[1][0] == "replace"
+    assert events[0][1] == events[1][1]
+    monkeypatch.undo()
+
+    # Verify _fsync_file opens with writable mode ("r+b") required by Windows FlushFileBuffers.
+    open_modes = []
+    real_open = open
+
+    def spy_open(path, mode="r", *args, **kwargs):
+        if Path(path) == index_path:
+            open_modes.append(mode)
+        return real_open(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", spy_open)
+    history_index_module._fsync_file(index_path)
+    monkeypatch.undo()
+    assert open_modes == ["r+b"]
+
+    # Hold the rebuild lock externally and verify Timeout maps cleanly to HistoryIndexBusyError.
+    lock_path = index_path.parent / f"{index_path.name}.rebuild.lock"
+    holder = FileLock(str(lock_path), timeout=1)
+    holder.acquire()
+    try:
+        orig_filelock = FileLock
+
+        def fast_timeout_lock(path, timeout=30, **kwargs):
+            return orig_filelock(path, timeout=0.01, **kwargs)
+
+        import filelock as filelock_mod
+
+        monkeypatch.setattr(filelock_mod, "FileLock", fast_timeout_lock)
+        with pytest.raises(HistoryIndexBusyError, match="rebuild lock is busy") as exc_info:
+            rebuild_history_index(rec_dir, index_path)
+        assert isinstance(exc_info.value, sqlite3.OperationalError)
+        assert exc_info.value.sqlite_errorcode == sqlite3.SQLITE_BUSY
+    finally:
+        monkeypatch.undo()
+        holder.release()
+
+
+def test_l2_fingerprint_version_racy_per_meeting_dual_captions_and_zero_inode(
+    tmp_path, monkeypatch
+):
+    """L2: version token, per-meeting racy guard, dual-caption sig parity, and st_ino==0."""
+    import os
+    import time
+    from backend.search import history_index as history_index_module
+    from backend.transcription.captions import hash_transcript_text
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+
+    md_text = "**[00:01 - 00:05]**\nDual captions fast-path content.\n"
+    md_hash = hash_transcript_text(md_text)
+    entry = _seed_meeting(
+        rec_dir,
+        meeting_id="m_dual",
+        title="Dual Captions",
+        date_iso="2026-11-27T09:00:00",
+        transcript_md=md_text,
+    )
+    attempt_cap = rec_dir / "m_dual.transcript-att1.captions.json"
+    legacy_cap = rec_dir / "m_dual.captions.json"
+    valid_cap_json = json.dumps(
+        {
+            "schemaVersion": 1,
+            "sourceTranscriptHash": md_hash,
+            "engine": "parakeet",
+            "timingPrecision": "word",
+            "cues": [{"id": 1, "startMs": 1000, "endMs": 4000, "text": "Dual captions fast-path content."}],
+        }
+    )
+    attempt_cap.write_text(valid_cap_json, encoding="utf-8")
+    legacy_cap.write_text(valid_cap_json, encoding="utf-8")
+
+    meta = json.loads((rec_dir / "meetings.json").read_text(encoding="utf-8"))
+    meta[0]["audioPath"] = str(rec_dir / "m_dual.opus")
+    meta[0]["captionsPath"] = str(attempt_cap)
+    (rec_dir / "meetings.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    # 1. Racy mtime (brand-new file inside 25 ms window) must NOT persist meeting_file_stats.
+    now_s = time.time()
+    os.utime(entry["transcriptPath"], (now_s, now_s))
+    sync_history_index(rec_dir, index_path)
+    with sqlite3.connect(str(index_path)) as conn:
+        racy_row = conn.execute(
+            "SELECT meeting_id FROM meeting_file_stats WHERE meeting_id = 'm_dual'"
+        ).fetchone()
+        assert racy_row is None, "racy file must not persist per-meeting stat signature"
+
+    # 2. Backdate past racy window -> stats persist and dual-caption meeting hits fast path (0 reads)!
+    old_ts = time.time() - 10.0
+    for item in list(rec_dir.iterdir()) + [rec_dir]:
+        os.utime(item, (old_ts, old_ts))
+
+    sync_history_index(rec_dir, index_path)
+
+    # Touch meetings.json (no change to m_dual) to force per-meeting sync loop.
+    meta.append(
+        {
+            "id": "m_other",
+            "title": "Other",
+            "date": "2026-11-27T10:00:00",
+            "duration": "00:00:10",
+            "language": "en",
+            "transcriptionStatus": "completed",
+        }
+    )
+    (rec_dir / "meetings.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    old_ts2 = time.time() - 5.0
+    os.utime(rec_dir / "meetings.json", (old_ts2, old_ts2))
+
+    read_files = []
+    real_read = history_index_module._read_utf8_and_hash
+
+    def spy_read(file_path, label):
+        read_files.append(Path(file_path).name)
+        return real_read(file_path, label)
+
+    monkeypatch.setattr(history_index_module, "_read_utf8_and_hash", spy_read)
+    inc = sync_history_index(rec_dir, index_path)
+    assert inc["syncedMeetings"] == 1
+    assert read_files == [], f"dual-caption meeting should hit fast path with 0 file reads, got {read_files}"
+
+    # 3. Bumping INDEX_FINGERPRINT_VERSION invalidates both global fingerprint and per-meeting stats.
+    monkeypatch.setattr(history_index_module, "INDEX_FINGERPRINT_VERSION", "fp-v999")
+    sync_history_index(rec_dir, index_path)
+    assert len(read_files) >= 1, "version bump must force re-reading meeting files"
+    monkeypatch.undo()
+
+    # 4. Windows st_ino == 0 still produces unique signatures by relative path + mtime + ctime + size.
+    from types import SimpleNamespace
+
+    fake_st_a = SimpleNamespace(st_mtime_ns=2_000_000_000, st_ctime_ns=3_000_000_000, st_size=120, st_ino=0)
+    fake_st_b = SimpleNamespace(st_mtime_ns=2_000_000_000, st_ctime_ns=3_000_000_001, st_size=120, st_ino=0)
+    sig_a = history_index_module._format_stat_sig(rec_dir / "a.md", fake_st_a, base_dir=rec_dir)
+    sig_b = history_index_module._format_stat_sig(rec_dir / "a.md", fake_st_b, base_dir=rec_dir)
+    sig_c = history_index_module._format_stat_sig(rec_dir / "b.md", fake_st_a, base_dir=rec_dir)
+    assert sig_a != sig_b, "ctime_ns change must differentiate st_ino==0 signatures"
+    assert sig_a != sig_c, "relative path must differentiate st_ino==0 signatures"

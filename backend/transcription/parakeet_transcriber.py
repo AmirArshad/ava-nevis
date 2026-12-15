@@ -398,6 +398,44 @@ def _cleanup_pcm_source(source: _CachedPcmWavSource) -> None:
     source.close()
 
 
+_WHOLE_FILE_DECODE_MIN_TIMEOUT_S = 300.0
+_WHOLE_FILE_DECODE_MAX_TIMEOUT_S = 1800.0
+_WHOLE_FILE_DECODE_HEADROOM_BYTES = 64 * 1024 * 1024
+
+
+def _compute_whole_file_decode_timeout(duration_seconds: float | None) -> float:
+    if duration_seconds is None or not math.isfinite(duration_seconds) or duration_seconds <= 0:
+        return _WHOLE_FILE_DECODE_MIN_TIMEOUT_S
+    scaled = 120.0 + float(duration_seconds) * 0.25
+    return max(_WHOLE_FILE_DECODE_MIN_TIMEOUT_S, min(_WHOLE_FILE_DECODE_MAX_TIMEOUT_S, scaled))
+
+
+def _is_disk_space_ffmpeg_error(exc: Exception) -> bool:
+    if isinstance(exc, OSError):
+        return True
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return True
+    if isinstance(exc, subprocess.CalledProcessError):
+        raw_err = exc.stderr
+        if isinstance(raw_err, bytes):
+            err_text = raw_err.decode('utf-8', errors='replace')
+        else:
+            err_text = str(raw_err or '')
+        lower = err_text.lower()
+        return any(
+            marker in lower
+            for marker in (
+                'no space left on device',
+                'enospc',
+                'disk full',
+                'not enough space',
+                'there is not enough space on the disk',
+                'quota exceeded',
+            )
+        )
+    return False
+
+
 class ParakeetTranscriber(BaseTranscriber):
     def __init__(self, *, model_dir: str, adapter_id: str, ffmpeg: str,
                  ffprobe: str = '', runtime_lock_id: str = '', artifact_revision: str = '',
@@ -415,6 +453,8 @@ class ParakeetTranscriber(BaseTranscriber):
         self.adapter = None
         self._pcm_source: _CachedPcmWavSource | None = None
         self._pcm_finalizer: weakref.finalize | None = None
+        self._per_window_fallback_keys: set[tuple[str, int, int]] = set()
+        self._active_duration: float | None = None
 
     def _close_audio_cache(self) -> None:
         finalizer = self._pcm_finalizer
@@ -429,10 +469,17 @@ class ParakeetTranscriber(BaseTranscriber):
     def close(self) -> None:
         self._close_audio_cache()
 
-    def _ensure_pcm_source(self, audio_path: str) -> _CachedPcmWavSource:
+    def _ensure_pcm_source(
+        self,
+        audio_path: str,
+        *,
+        duration: float | None = None,
+    ) -> _CachedPcmWavSource | None:
         path = Path(audio_path)
         st = path.stat()
         source_key = (str(path.resolve()), st.st_size, st.st_mtime_ns)
+        if source_key in self._per_window_fallback_keys:
+            return None
         if self._pcm_source is not None and self._pcm_source.source_key == source_key:
             return self._pcm_source
 
@@ -452,10 +499,31 @@ class ParakeetTranscriber(BaseTranscriber):
                 decode_dir_path = Path(caller_temp_dir)
                 if decode_dir_path.is_symlink() or not decode_dir_path.is_dir():
                     raise InvalidParakeetOutput('Invalid decode temporary directory.')
-                temp_wav = str(decode_dir_path / 'decoded_16k_mono.wav')
+                space_check_dir = str(decode_dir_path)
             else:
-                temp_dir = tempfile.mkdtemp(prefix='avanevis-parakeet-decode-')
-                temp_wav = str(Path(temp_dir) / 'decoded_16k_mono.wav')
+                space_check_dir = tempfile.gettempdir()
+
+            if duration is not None and math.isfinite(duration) and duration > 0:
+                estimated_wav_bytes = int(math.ceil(duration * SAMPLE_RATE * 2)) + 4096
+                try:
+                    free_bytes = shutil.disk_usage(space_check_dir).free
+                    if free_bytes < estimated_wav_bytes + _WHOLE_FILE_DECODE_HEADROOM_BYTES:
+                        self._per_window_fallback_keys.add(source_key)
+                        return None
+                except OSError:
+                    pass
+
+            try:
+                if caller_temp_dir:
+                    temp_wav = str(Path(caller_temp_dir) / 'decoded_16k_mono.wav')
+                else:
+                    temp_dir = tempfile.mkdtemp(prefix='avanevis-parakeet-decode-')
+                    temp_wav = str(Path(temp_dir) / 'decoded_16k_mono.wav')
+            except OSError:
+                self._per_window_fallback_keys.add(source_key)
+                return None
+
+            decode_timeout = _compute_whole_file_decode_timeout(duration)
             try:
                 subprocess.run(
                     [
@@ -467,12 +535,12 @@ class ParakeetTranscriber(BaseTranscriber):
                     ],
                     capture_output=True,
                     check=True,
-                    timeout=300,
+                    timeout=decode_timeout,
                 )
                 decoded_info = _probe_wav_info(temp_wav)
                 if decoded_info is None or not decoded_info['is_16k_mono_pcm16']:
                     raise InvalidParakeetOutput('Decoded audio is not a valid 16 kHz mono WAV.')
-            except Exception:
+            except Exception as exc:
                 if temp_dir:
                     shutil.rmtree(temp_dir, ignore_errors=True)
                 else:
@@ -480,6 +548,9 @@ class ParakeetTranscriber(BaseTranscriber):
                         Path(temp_wav).unlink(missing_ok=True)
                     except OSError:
                         pass
+                if _is_disk_space_ffmpeg_error(exc):
+                    self._per_window_fallback_keys.add(source_key)
+                    return None
                 raise
             source = _CachedPcmWavSource(
                 source_key=source_key,
@@ -532,11 +603,33 @@ class ParakeetTranscriber(BaseTranscriber):
             raise InvalidParakeetOutput('Audio duration is invalid.')
         return duration
 
+    def _decode_window_ffmpeg(self, audio_path: str, start: float, end: float) -> bytes:
+        length = end - start
+        proc = subprocess.run(
+            [
+                self.ffmpeg, '-nostdin', '-v', 'error',
+                '-ss', f'{start:.6f}',
+                '-i', audio_path,
+                '-t', f'{length:.6f}',
+                '-ac', '1', '-ar', str(SAMPLE_RATE),
+                '-f', 's16le', '-acodec', 'pcm_s16le', '-',
+            ],
+            capture_output=True,
+            check=True,
+            timeout=120,
+        )
+        pcm = proc.stdout
+        if len(pcm) > math.ceil(length * SAMPLE_RATE + 2) * 2:
+            raise InvalidParakeetOutput('Decoded window exceeds its sample bound.')
+        return pcm
+
     def _decode(self, audio_path: str, start: float, end: float) -> bytes:
         length = end - start
         if length > 18.701 or length <= 0:
             raise InvalidParakeetOutput('Audio window exceeds the bounded input.')
-        source = self._ensure_pcm_source(audio_path)
+        source = self._ensure_pcm_source(audio_path, duration=self._active_duration)
+        if source is None:
+            return self._decode_window_ffmpeg(audio_path, start, end)
         return source.read_window(start, end)
 
     def transcribe_file(self, audio_path: str, output_path: str | None = None,
@@ -550,6 +643,7 @@ class ParakeetTranscriber(BaseTranscriber):
                 decode_audio_path = prepared_audio_path
         try:
             duration = self._duration(decode_audio_path)
+            self._active_duration = duration
             retained = []
             diarization = None
             guided_windows = None
@@ -576,7 +670,11 @@ class ParakeetTranscriber(BaseTranscriber):
 
             if guided_turns is None:
                 for window in windows(duration):
-                    pcm = self._decode(decode_audio_path, window.input_start, window.input_end)
+                    pcm = self._decode(
+                        decode_audio_path,
+                        window.input_start,
+                        window.input_end,
+                    )
                     words = self.adapter.transcribe_window(pcm, input_start=window.input_start,
                                                            input_end=window.input_end)
                     owned = retain_owned(words, window)
@@ -590,7 +688,11 @@ class ParakeetTranscriber(BaseTranscriber):
 
                 words = []
                 for window in guided_windows:
-                    pcm = self._decode(decode_audio_path, window['audioStart'], window['audioEnd'])
+                    pcm = self._decode(
+                        decode_audio_path,
+                        window['audioStart'],
+                        window['audioEnd'],
+                    )
                     words.extend(self.adapter.transcribe_window(
                         pcm,
                         input_start=window['audioStart'],
@@ -611,6 +713,7 @@ class ParakeetTranscriber(BaseTranscriber):
                     'speakerSegments': speaker_segments,
                 }
         finally:
+            self._active_duration = None
             self._close_audio_cache()
             clear_cache = getattr(self.adapter, 'clear_cache', None)
             if callable(clear_cache):

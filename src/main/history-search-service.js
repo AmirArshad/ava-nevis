@@ -14,6 +14,7 @@ const { normalizeTagsFilter } = require('../renderer/tag-helpers');
 const VALID_ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?$/;
 const MAX_SEARCH_CACHE_ENTRIES = 32;
 const RACY_MTIME_WINDOW_MS = 25;
+const SCAN_STAT_CONCURRENCY = 32;
 
 function cloneSearchResult(value) {
   if (typeof structuredClone === 'function') {
@@ -22,30 +23,60 @@ function cloneSearchResult(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-function statPathSignature(fs, targetPath, { rejectSymlink = false } = {}) {
+function formatStatSignature(st, { rejectSymlink = false, nowMs = Date.now() } = {}) {
+  if (!st) {
+    return { key: '0', racy: false, exists: false };
+  }
+  if (rejectSymlink && typeof st.isSymbolicLink === 'function' && st.isSymbolicLink()) {
+    return { key: 'symlink', racy: true, exists: true };
+  }
+  const mtimeMs = typeof st.mtimeNs === 'bigint'
+    ? Number(st.mtimeNs / 1_000_000n)
+    : Number(st.mtimeMs || 0);
+  const key = `1:${st.mtimeNs ?? st.mtimeMs}:${st.ctimeNs ?? st.ctimeMs}:${st.size ?? 0}:${st.ino ?? 0}`;
+  const racy = Math.abs(nowMs - mtimeMs) < RACY_MTIME_WINDOW_MS;
+  return { key, racy, exists: true };
+}
+
+async function statPathSignatureAsync(fs, targetPath, { rejectSymlink = false, nowMs = Date.now() } = {}) {
+  const fsp = fs?.promises;
+  const asyncStat = typeof fsp?.lstat === 'function'
+    ? fsp.lstat.bind(fsp)
+    : (typeof fsp?.stat === 'function' ? fsp.stat.bind(fsp) : null);
+  if (asyncStat) {
+    try {
+      const st = await asyncStat(targetPath, { bigint: true });
+      return formatStatSignature(st, { rejectSymlink, nowMs });
+    } catch (_err) {
+      return { key: '0', racy: false, exists: false };
+    }
+  }
   const statFn = typeof fs?.lstatSync === 'function'
     ? fs.lstatSync.bind(fs)
     : (typeof fs?.statSync === 'function' ? fs.statSync.bind(fs) : null);
   if (!statFn) {
-    return { key: 'u', racy: false };
+    return { key: 'u', racy: false, exists: false };
   }
   try {
     const st = statFn(targetPath, { bigint: true });
-    if (!st) {
-      return { key: '0', racy: false };
-    }
-    if (rejectSymlink && typeof st.isSymbolicLink === 'function' && st.isSymbolicLink()) {
-      return { key: 'symlink', racy: true };
-    }
-    const mtimeMs = typeof st.mtimeNs === 'bigint'
-      ? Number(st.mtimeNs / 1_000_000n)
-      : Number(st.mtimeMs || 0);
-    const key = `1:${st.mtimeNs ?? st.mtimeMs}:${st.ctimeNs ?? st.ctimeMs}:${st.size ?? 0}:${st.ino ?? 0}`;
-    const racy = Math.abs(Date.now() - mtimeMs) < RACY_MTIME_WINDOW_MS;
-    return { key, racy };
+    return formatStatSignature(st, { rejectSymlink, nowMs });
   } catch (_err) {
-    return { key: '0', racy: false };
+    return { key: '0', racy: false, exists: false };
   }
+}
+
+async function runBoundedPool(items, concurrency, worker) {
+  if (!items.length) return;
+  let nextIdx = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  const runners = Array.from({ length: workerCount }, async () => {
+    while (nextIdx < items.length) {
+      const current = nextIdx;
+      nextIdx += 1;
+      await worker(items[current]);
+    }
+  });
+  await Promise.all(runners);
 }
 
 function clampInt(value, fallback, min, max) {
@@ -99,8 +130,10 @@ function createHistorySearchService(deps) {
   let dirtyGeneration = 1;
   let lastSyncedDiskKey = null;
   let queueTail = Promise.resolve();
+  let activeQueuedOps = 0;
   let backgroundSyncScheduled = false;
   let inFlightSync = null;
+  let inFlightDiskScan = null;
   const inFlightSearches = new Map();
   const searchResultCache = new Map();
   const lingeringProcesses = new Set();
@@ -118,27 +151,30 @@ function createHistorySearchService(deps) {
     return path.join(getSearchDir(), 'history-index.sqlite');
   }
 
-  function scanAuthoritativeFilesFingerprint(recordingsDir) {
-    if (typeof fs?.readdirSync !== 'function') {
+  async function scanAuthoritativeFilesFingerprintAsync(recordingsDir) {
+    const fsp = fs?.promises;
+    const asyncReaddir = typeof fsp?.readdir === 'function' ? fsp.readdir.bind(fsp) : null;
+    const asyncStat = typeof fsp?.lstat === 'function'
+      ? fsp.lstat.bind(fsp)
+      : (typeof fsp?.stat === 'function' ? fsp.stat.bind(fsp) : null);
+
+    if (!asyncReaddir || !asyncStat) {
       return { key: 'u', racy: false };
     }
-    const statFn = typeof fs?.lstatSync === 'function'
-      ? fs.lstatSync.bind(fs)
-      : (typeof fs?.statSync === 'function' ? fs.statSync.bind(fs) : null);
-    if (!statFn) {
-      return { key: 'u', racy: false };
-    }
+
     const nowMs = Date.now();
+    const candidateFiles = [];
     const records = [];
     let racy = false;
 
-    const visitDir = (dirPath, relPrefix, depth) => {
+    const visitDir = async (dirPath, relPrefix, depth) => {
       let entries;
       try {
-        entries = fs.readdirSync(dirPath, { withFileTypes: true });
+        entries = await asyncReaddir(dirPath, { withFileTypes: true });
       } catch (_err) {
         return;
       }
+      const subdirs = [];
       for (const entry of entries) {
         const name = entry && entry.name ? String(entry.name) : '';
         if (!name) continue;
@@ -148,39 +184,47 @@ function createHistorySearchService(deps) {
 
         if (typeof entry.isDirectory === 'function' && entry.isDirectory()) {
           if (depth < 1 && !name.startsWith('.') && !lower.endsWith('.capture')) {
-            visitDir(fullPath, relKey, depth + 1);
+            subdirs.push({ fullPath, relKey });
           }
           continue;
         }
         const isAuthFile = lower.endsWith('.md') || (lower.endsWith('.json') && lower !== 'meetings.json');
         if (!isAuthFile) continue;
-
-        try {
-          const st = statFn(fullPath, { bigint: true });
-          if (!st) continue;
-          if (typeof st.isSymbolicLink === 'function' && st.isSymbolicLink()) {
-            records.push(`${relKey}\x00L\x000\x000\x000`);
-            continue;
-          }
-          if (typeof st.isFile === 'function' && !st.isFile()) {
-            continue;
-          }
-          const mtimeNs = st.mtimeNs ?? st.mtimeMs ?? 0;
-          const mtimeMs = typeof st.mtimeNs === 'bigint'
-            ? Number(st.mtimeNs / 1_000_000n)
-            : Number(st.mtimeMs || 0);
-          if (Math.abs(nowMs - mtimeMs) < RACY_MTIME_WINDOW_MS) {
-            racy = true;
-          }
-          records.push(`${relKey}\x00F\x00${mtimeNs}\x00${st.size ?? 0}\x00${st.ino ?? 0}`);
-        } catch (_err) {
-          // File disappeared mid-scan; treat as racy so caller re-checks.
-          racy = true;
-        }
+        candidateFiles.push({ fullPath, relKey });
+      }
+      for (const sub of subdirs) {
+        await visitDir(sub.fullPath, sub.relKey, depth + 1);
       }
     };
 
-    visitDir(recordingsDir, '', 0);
+    await visitDir(recordingsDir, '', 0);
+
+    await runBoundedPool(candidateFiles, SCAN_STAT_CONCURRENCY, async ({ fullPath, relKey }) => {
+      try {
+        const st = await asyncStat(fullPath, { bigint: true });
+        if (!st) return;
+        if (typeof st.isSymbolicLink === 'function' && st.isSymbolicLink()) {
+          records.push(`${relKey}\x00L\x000\x000\x000\x000`);
+          return;
+        }
+        if (typeof st.isFile === 'function' && !st.isFile()) {
+          return;
+        }
+        const mtimeNs = st.mtimeNs ?? st.mtimeMs ?? 0;
+        const ctimeNs = st.ctimeNs ?? st.ctimeMs ?? 0;
+        const mtimeMs = typeof st.mtimeNs === 'bigint'
+          ? Number(st.mtimeNs / 1_000_000n)
+          : Number(st.mtimeMs || 0);
+        if (Math.abs(nowMs - mtimeMs) < RACY_MTIME_WINDOW_MS) {
+          racy = true;
+        }
+        records.push(`${relKey}\x00F\x00${mtimeNs}\x00${ctimeNs}\x00${st.size ?? 0}\x00${st.ino ?? 0}`);
+      } catch (_err) {
+        // File disappeared mid-scan; treat as racy so caller re-checks.
+        racy = true;
+      }
+    });
+
     records.sort();
     const hash = crypto.createHash('sha256');
     for (const rec of records) {
@@ -193,23 +237,45 @@ function createHistorySearchService(deps) {
     };
   }
 
-  function readRecordingsDiskFingerprint() {
+  function readRecordingsDiskFingerprintAsync({ fresh = false } = {}) {
+    if (!fresh && inFlightDiskScan) {
+      return inFlightDiskScan;
+    }
     const recordingsDir = getRecordingsDir();
-    const dirSig = statPathSignature(fs, recordingsDir);
-    const metaSig = statPathSignature(fs, path.join(recordingsDir, 'meetings.json'), { rejectSymlink: true });
-    const filesSig = scanAuthoritativeFilesFingerprint(recordingsDir);
-    return {
-      key: `${dirSig.key}|${metaSig.key}|${filesSig.key}`,
-      racy: dirSig.racy || metaSig.racy || filesSig.racy,
-    };
+    const scanPromise = (async () => {
+      const nowMs = Date.now();
+      const [dirSig, metaSig, filesSig] = await Promise.all([
+        statPathSignatureAsync(fs, recordingsDir, { nowMs }),
+        statPathSignatureAsync(fs, path.join(recordingsDir, 'meetings.json'), { rejectSymlink: true, nowMs }),
+        scanAuthoritativeFilesFingerprintAsync(recordingsDir),
+      ]);
+      return {
+        key: `${dirSig.key}|${metaSig.key}|${filesSig.key}`,
+        racy: dirSig.racy || metaSig.racy || filesSig.racy,
+      };
+    })();
+    if (!fresh) {
+      inFlightDiskScan = scanPromise;
+      const clearInFlight = () => {
+        if (inFlightDiskScan === scanPromise) {
+          inFlightDiskScan = null;
+        }
+      };
+      scanPromise.then(clearInFlight, clearInFlight);
+    }
+    return scanPromise;
   }
 
-  function readIndexFileFingerprint(indexPath) {
-    const dbSig = statPathSignature(fs, indexPath);
-    const walSig = statPathSignature(fs, `${indexPath}-wal`);
+  async function readIndexFileFingerprintAsync(indexPath) {
+    const nowMs = Date.now();
+    const [dbSig, walSig] = await Promise.all([
+      statPathSignatureAsync(fs, indexPath, { nowMs }),
+      statPathSignatureAsync(fs, `${indexPath}-wal`, { nowMs }),
+    ]);
     return {
       key: `${dbSig.key}|${walSig.key}`,
       racy: dbSig.racy || walSig.racy,
+      exists: dbSig.exists,
     };
   }
 
@@ -244,14 +310,20 @@ function createHistorySearchService(deps) {
     dirty = true;
     dirtyGeneration += 1;
     lastSyncedDiskKey = null;
+    inFlightDiskScan = null;
     clearSearchCache();
     inFlightSearches.clear();
   }
 
   function enqueueOperation(action) {
-    const run = queueTail.catch(() => {}).then(() => {
-      if (lingeringProcesses.size) throw new Error('Previous history operation is still stopping; please retry.');
-      return action();
+    activeQueuedOps += 1;
+    const run = queueTail.catch(() => {}).then(async () => {
+      try {
+        if (lingeringProcesses.size) throw new Error('Previous history operation is still stopping; please retry.');
+        return await action();
+      } finally {
+        activeQueuedOps = Math.max(0, activeQueuedOps - 1);
+      }
     });
     queueTail = run.catch(() => {});
     return run;
@@ -327,26 +399,32 @@ function createHistorySearchService(deps) {
     if (isQuitCommitted()) {
       throw new Error('Cannot sync history index while the app is quitting.');
     }
-    const preCheckDisk = readRecordingsDiskFingerprint();
+    const genBeforeScan = dirtyGeneration;
+    const preCheckDisk = await readRecordingsDiskFingerprintAsync();
+    const genAfterScan = dirtyGeneration;
     if (
       !force
       && inFlightSync
-      && inFlightSync.gen === dirtyGeneration
+      && inFlightSync.gen === genAfterScan
       && inFlightSync.diskKey === preCheckDisk.key
     ) {
       return inFlightSync.promise;
     }
 
+    const queueWasIdle = activeQueuedOps === 0 && genBeforeScan === genAfterScan;
     const syncEntry = {
-      gen: dirtyGeneration,
+      gen: genAfterScan,
       diskKey: preCheckDisk.key,
       promise: null,
     };
     const promise = enqueueOperation(async () => {
       const indexPath = getIndexPath();
-      const preDisk = readRecordingsDiskFingerprint();
+      const preDisk = (queueWasIdle && dirtyGeneration === genAfterScan)
+        ? preCheckDisk
+        : await readRecordingsDiskFingerprintAsync({ fresh: true });
       const diskChanged = lastSyncedDiskKey === null || preDisk.key !== lastSyncedDiskKey;
-      if (!force && !dirty && !diskChanged && fs.existsSync(indexPath)) {
+      const idxSig = await readIndexFileFingerprintAsync(indexPath);
+      if (!force && !dirty && !diskChanged && idxSig.exists) {
         return {
           indexPath,
           skipped: true,
@@ -355,7 +433,7 @@ function createHistorySearchService(deps) {
       const syncGen = dirtyGeneration;
       const result = await runSearchCli(['sync']);
       if (dirtyGeneration === syncGen) {
-        const postDisk = readRecordingsDiskFingerprint();
+        const postDisk = await readRecordingsDiskFingerprintAsync({ fresh: true });
         dirty = false;
         lastSyncedDiskKey = preDisk.key === postDisk.key ? preDisk.key : null;
         if (result && ((result.syncedMeetings || 0) > 0 || (result.removedMeetings || 0) > 0 || result.rebuilt)) {
@@ -411,23 +489,26 @@ function createHistorySearchService(deps) {
 
     const searchKey = JSON.stringify([query, limit, maxMatches, meetingId, dateFrom, dateTo, tags]);
     const indexPathImmediate = getIndexPath();
-    const diskNow = readRecordingsDiskFingerprint();
+    const genBeforeScan = dirtyGeneration;
+    const [diskNow, idxImmediate] = await Promise.all([
+      readRecordingsDiskFingerprintAsync(),
+      readIndexFileFingerprintAsync(indexPathImmediate),
+    ]);
     const genNow = dirtyGeneration;
 
     if (
       !dirty
+      && genBeforeScan === genNow
       && !diskNow.racy
       && lastSyncedDiskKey !== null
       && diskNow.key === lastSyncedDiskKey
-      && fs.existsSync(indexPathImmediate)
+      && idxImmediate.exists
+      && !idxImmediate.racy
     ) {
-      const idxNow = readIndexFileFingerprint(indexPathImmediate);
-      if (!idxNow.racy) {
-        const cacheKey = `${genNow}\0${diskNow.key}\0${idxNow.key}\0${searchKey}`;
-        const hit = getCachedSearchResult(cacheKey);
-        if (hit !== null) {
-          return hit;
-        }
+      const cacheKey = `${genNow}\0${diskNow.key}\0${idxImmediate.key}\0${searchKey}`;
+      const hit = getCachedSearchResult(cacheKey);
+      if (hit !== null) {
+        return hit;
       }
     }
 
@@ -437,22 +518,21 @@ function createHistorySearchService(deps) {
       return existingSearch.then(cloneSearchResult);
     }
 
+    const queueWasIdle = activeQueuedOps === 0 && genBeforeScan === genNow;
     const runPromise = enqueueOperation(async () => {
       const indexPath = getIndexPath();
       const syncGen = dirtyGeneration;
-      const preDisk = readRecordingsDiskFingerprint();
+      const canReuseInitialScan = queueWasIdle && syncGen === genNow && indexPath === indexPathImmediate;
+      const preDisk = canReuseInitialScan ? diskNow : await readRecordingsDiskFingerprintAsync({ fresh: true });
+      const preIdx = canReuseInitialScan ? idxImmediate : await readIndexFileFingerprintAsync(indexPath);
       const diskChanged = lastSyncedDiskKey === null || preDisk.key !== lastSyncedDiskKey;
-      const indexExists = fs.existsSync(indexPath);
-      const shouldSync = dirty || diskChanged || !indexExists;
+      const shouldSync = dirty || diskChanged || !preIdx.exists;
 
-      if (!shouldSync && !preDisk.racy) {
-        const preIdx = readIndexFileFingerprint(indexPath);
-        if (!preIdx.racy) {
-          const cacheKey = `${syncGen}\0${preDisk.key}\0${preIdx.key}\0${searchKey}`;
-          const hit = getCachedSearchResult(cacheKey);
-          if (hit !== null) {
-            return hit;
-          }
+      if (!shouldSync && !preDisk.racy && !preIdx.racy) {
+        const cacheKey = `${syncGen}\0${preDisk.key}\0${preIdx.key}\0${searchKey}`;
+        const hit = getCachedSearchResult(cacheKey);
+        if (hit !== null) {
+          return hit;
         }
       }
 
@@ -482,7 +562,10 @@ function createHistorySearchService(deps) {
 
       const result = await runSearchCli(args, { query, ...(tags.length > 0 ? { tags } : {}) });
       if (dirtyGeneration !== syncGen) throw new Error('History changed while searching; please retry.');
-      const postDisk = readRecordingsDiskFingerprint();
+      const [postDisk, postIdx] = await Promise.all([
+        readRecordingsDiskFingerprintAsync({ fresh: true }),
+        readIndexFileFingerprintAsync(indexPath),
+      ]);
       if (shouldSync && dirtyGeneration === syncGen) {
         dirty = false;
         lastSyncedDiskKey = preDisk.key === postDisk.key ? preDisk.key : null;
@@ -494,13 +577,11 @@ function createHistorySearchService(deps) {
         && !postDisk.racy
         && preDisk.key === postDisk.key
         && lastSyncedDiskKey === postDisk.key
-        && fs.existsSync(indexPath)
+        && postIdx.exists
+        && !postIdx.racy
       ) {
-        const postIdx = readIndexFileFingerprint(indexPath);
-        if (!postIdx.racy) {
-          const cacheKey = `${syncGen}\0${postDisk.key}\0${postIdx.key}\0${searchKey}`;
-          setCachedSearchResult(cacheKey, result);
-        }
+        const cacheKey = `${syncGen}\0${postDisk.key}\0${postIdx.key}\0${searchKey}`;
+        setCachedSearchResult(cacheKey, result);
       }
       return result;
     });
@@ -521,11 +602,11 @@ function createHistorySearchService(deps) {
     }
     return enqueueOperation(async () => {
       const syncGen = dirtyGeneration;
-      const preDisk = readRecordingsDiskFingerprint();
+      const preDisk = await readRecordingsDiskFingerprintAsync({ fresh: true });
       clearSearchCache();
       const result = await runSearchCli(['rebuild']);
       if (dirtyGeneration === syncGen) {
-        const postDisk = readRecordingsDiskFingerprint();
+        const postDisk = await readRecordingsDiskFingerprintAsync({ fresh: true });
         dirty = false;
         lastSyncedDiskKey = preDisk.key === postDisk.key ? preDisk.key : null;
       }

@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -110,12 +111,19 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
     active = operation;
     operation.promise = (async () => {
       let staging;
+      let reservedStagingKey = null;
       try {
         await validateImportSelection(options);
         sendToRenderer('import-audio-progress', { phase: 'preparing' });
-        await fs.promises.mkdir(getRecordingsDir(), { recursive: true });
-        staging = await fs.promises.mkdtemp(path.join(getRecordingsDir(), prefix));
-        activeStagingDirs.add(path.resolve(staging));
+        const recordingsDir = getRecordingsDir();
+        await fs.promises.mkdir(recordingsDir, { recursive: true });
+        // Pre-register the unique staging path BEFORE mkdir so a concurrent
+        // deferred cleanupStaging() can never observe the directory untracked (L7).
+        const candidateStaging = path.join(recordingsDir, `${prefix}${crypto.randomUUID()}`);
+        reservedStagingKey = path.resolve(candidateStaging);
+        activeStagingDirs.add(reservedStagingKey);
+        await fs.promises.mkdir(candidateStaging);
+        staging = candidateStaging;
         const output = path.join(staging, 'audio.opus');
         const duration = await convert(source, output, operation);
         if (operation.cancelled || isQuitCommitted()) throw Object.assign(new Error('Import cancelled.'), { code: 'IMPORT_CANCELLED' });
@@ -155,7 +163,7 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
         } catch (error) {
           console.warn('Could not remove import staging:', error.message);
         } finally {
-          if (staging) activeStagingDirs.delete(path.resolve(staging));
+          if (reservedStagingKey) activeStagingDirs.delete(reservedStagingKey);
           active = null;
         }
       }

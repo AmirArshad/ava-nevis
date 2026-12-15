@@ -340,3 +340,64 @@ test('warm-up-audio-system times out without leaving the IPC pending', { timeout
   assert.equal(result.deviceCount, 0);
   assert.equal(hanging.killCalls >= 1, true);
 });
+
+test('get-audio-devices({ refresh: true }) bypasses in-flight enumeration and ignores older out-of-order warm-up snapshots', async () => {
+  const { EventEmitter } = require('node:events');
+  const procs = [];
+  const service = createService({
+    platform: 'darwin',
+    spawnImpl: () => {
+      const proc = new EventEmitter();
+      proc.stdout = new EventEmitter();
+      proc.stderr = new EventEmitter();
+      proc.kill = () => {};
+      procs.push(proc);
+      return proc;
+    },
+  });
+  const handlers = {};
+  service.registerIpc({
+    handle(channel, handler) {
+      handlers[channel] = handler;
+    },
+  });
+
+  // Start warm-up probe (seq 1) and leave it pending.
+  const warmUpPromise = handlers['warm-up-audio-system']();
+  assert.equal(procs.length, 1);
+
+  // User clicks Refresh Devices -> { refresh: true } MUST launch a fresh probe (seq 2).
+  const refreshPromise = handlers['get-audio-devices']({}, { refresh: true });
+  assert.equal(procs.length, 2);
+
+  // Finish seq 2 FIRST with newly plugged-in microphone.
+  procs[1].stdout.emit('data', Buffer.from(JSON.stringify({
+    input_devices: [{ id: 1, name: 'Fresh USB Mic' }],
+    loopback_devices: [],
+    defaults: { default_input: 1 },
+  })));
+  procs[1].emit('close', 0);
+  const refreshed = await refreshPromise;
+  assert.equal(refreshed.inputs[0].name, 'Fresh USB Mic');
+
+  // Now older seq 1 settles late with stale device list -> MUST NOT overwrite warmedDeviceSnapshot!
+  procs[0].stdout.emit('data', Buffer.from(JSON.stringify({
+    input_devices: [{ id: 0, name: 'Stale Built-in Mic' }],
+    loopback_devices: [],
+    defaults: { default_input: 0 },
+  })));
+  procs[0].emit('close', 0);
+  await warmUpPromise;
+
+  // Next non-refresh get-audio-devices must NOT serve seq 1's stale list; it spawns seq 3.
+  const nextPromise = handlers['get-audio-devices']({});
+  assert.equal(procs.length, 3);
+  procs[2].stdout.emit('data', Buffer.from(JSON.stringify({
+    input_devices: [{ id: 1, name: 'Fresh USB Mic' }],
+    loopback_devices: [],
+    defaults: { default_input: 1 },
+  })));
+  procs[2].emit('close', 0);
+  const next = await nextPromise;
+  assert.equal(next.inputs[0].name, 'Fresh USB Mic');
+});

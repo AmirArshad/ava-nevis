@@ -360,40 +360,117 @@ function createTranscriptionService(deps) {
     return buildManagedPythonModuleArgs('diarization.guided_transcription', args);
   }
 
-  const activeParakeetDecodeDirs = new Set();
+  const activeParakeetTempDirs = new Set();
+  const PARAKEET_TEMP_DIR_NAME_RE = /^avanevis-parakeet-(?:decode|guided-audio|turns)-[A-Za-z0-9._-]+$/;
 
-  async function cleanupParakeetDecodeTempDirs() {
-    if (
-      typeof os?.tmpdir !== 'function'
-      || typeof fs?.promises?.readdir !== 'function'
-      || typeof fs?.promises?.lstat !== 'function'
-      || typeof fs?.promises?.realpath !== 'function'
-      || typeof fs?.promises?.rm !== 'function'
-    ) {
-      return { removed: [] };
-    }
-    const removed = [];
-    let realTmpRoot = null;
+  function getParakeetTempRootInfo() {
+    let userDataDir = null;
     try {
-      realTmpRoot = await fs.promises.realpath(os.tmpdir());
+      const candidate = typeof app?.getPath === 'function' ? app.getPath('userData') : null;
+      if (typeof candidate === 'string' && candidate.trim()) {
+        userDataDir = candidate.trim();
+      }
     } catch (_error) {
-      return { removed };
+      userDataDir = null;
+    }
+    if (userDataDir) {
+      return {
+        underUserData: true,
+        userDataDir,
+        rootDir: path.join(userDataDir, 'temp', 'parakeet'),
+      };
+    }
+    const fallbackRoot = typeof os?.tmpdir === 'function' ? os.tmpdir() : null;
+    return {
+      underUserData: false,
+      userDataDir: null,
+      rootDir: fallbackRoot,
+    };
+  }
+
+  function comparableJailPath(targetPath) {
+    const normalized = path.normalize(String(targetPath || ''));
+    return (process.platform === 'win32' || process.platform === 'darwin')
+      ? normalized.toLowerCase()
+      : normalized;
+  }
+
+  async function resolveJailedParakeetUserDataTempRoot({ create = false } = {}) {
+    const info = getParakeetTempRootInfo();
+    if (!info.underUserData || !info.userDataDir) {
+      return { status: 'unsupported', dir: null };
+    }
+    if (
+      typeof fs?.promises?.realpath !== 'function'
+      || typeof fs?.promises?.lstat !== 'function'
+    ) {
+      return { status: 'unsupported', dir: null };
+    }
+    let realUserData;
+    try {
+      realUserData = await fs.promises.realpath(info.userDataDir);
+    } catch (_error) {
+      return { status: 'unsupported', dir: null };
+    }
+    let cursor = realUserData;
+    for (const segment of ['temp', 'parakeet']) {
+      const next = path.join(cursor, segment);
+      let st = null;
+      try {
+        st = await fs.promises.lstat(next);
+      } catch (error) {
+        if (!error || error.code !== 'ENOENT' || !create) {
+          return { status: 'missing', dir: null };
+        }
+        if (typeof fs?.promises?.mkdir !== 'function') {
+          return { status: 'unsupported', dir: null };
+        }
+        try {
+          await fs.promises.mkdir(next);
+        } catch (mkdirError) {
+          if (!mkdirError || mkdirError.code !== 'EEXIST') {
+            throw mkdirError;
+          }
+        }
+        st = await fs.promises.lstat(next);
+      }
+      if (!st || st.isSymbolicLink() || !st.isDirectory()) {
+        return { status: 'unsafe', dir: null };
+      }
+      const resolvedNext = await fs.promises.realpath(next);
+      if (comparableJailPath(resolvedNext) !== comparableJailPath(next)) {
+        return { status: 'unsafe', dir: null };
+      }
+      cursor = resolvedNext;
+    }
+    return { status: 'ok', dir: cursor };
+  }
+
+  async function sweepParakeetTempRoot(rootDir, removed) {
+    if (!rootDir) {
+      return;
+    }
+    let realRoot = null;
+    try {
+      realRoot = await fs.promises.realpath(rootDir);
+    } catch (_error) {
+      return;
     }
     let entries = [];
     try {
-      entries = await fs.promises.readdir(realTmpRoot, { withFileTypes: true });
+      entries = await fs.promises.readdir(realRoot, { withFileTypes: true });
     } catch (error) {
       if (error && error.code !== 'ENOENT') {
-        console.warn('Could not scan temp dir for stale Parakeet decode directories:', error.message);
+        console.warn('Could not scan temp dir for stale Parakeet temp directories:', error.message);
       }
-      return { removed };
+      return;
     }
     for (const entry of entries) {
-      if (!entry || !/^avanevis-parakeet-decode-[A-Za-z0-9._-]+$/.test(entry.name)) {
+      if (!entry || !PARAKEET_TEMP_DIR_NAME_RE.test(entry.name)) {
         continue;
       }
-      const candidatePath = path.join(realTmpRoot, entry.name);
-      if (activeParakeetDecodeDirs.has(candidatePath)) {
+      const candidatePath = path.join(realRoot, entry.name);
+      if (activeParakeetTempDirs.has(candidatePath)) {
         continue;
       }
       try {
@@ -402,10 +479,10 @@ function createTranscriptionService(deps) {
           continue;
         }
         const resolved = await fs.promises.realpath(candidatePath);
-        if (resolved !== candidatePath) {
+        if (comparableJailPath(resolved) !== comparableJailPath(candidatePath)) {
           continue;
         }
-        if (activeParakeetDecodeDirs.has(resolved)) {
+        if (activeParakeetTempDirs.has(resolved)) {
           continue;
         }
         await fs.promises.rm(candidatePath, {
@@ -417,8 +494,41 @@ function createTranscriptionService(deps) {
         removed.push(candidatePath);
       } catch (error) {
         if (error && error.code !== 'ENOENT') {
-          console.warn('Could not clean up stale Parakeet decode temp directory:', error.message);
+          console.warn('Could not clean up stale Parakeet temp directory:', error.message);
         }
+      }
+    }
+  }
+
+  async function cleanupParakeetDecodeTempDirs() {
+    if (
+      typeof fs?.promises?.readdir !== 'function'
+      || typeof fs?.promises?.lstat !== 'function'
+      || typeof fs?.promises?.realpath !== 'function'
+      || typeof fs?.promises?.rm !== 'function'
+    ) {
+      return { removed: [] };
+    }
+    const removed = [];
+    const scannedRoots = new Set();
+
+    const jailedUserData = await resolveJailedParakeetUserDataTempRoot({ create: false });
+    if (jailedUserData.status === 'ok' && jailedUserData.dir) {
+      scannedRoots.add(jailedUserData.dir);
+      await sweepParakeetTempRoot(jailedUserData.dir, removed);
+    }
+
+    // Legacy sweep for any stale Parakeet temp directories left in os.tmpdir()
+    // by earlier builds or unit test runs without userData.
+    if (typeof os?.tmpdir === 'function') {
+      try {
+        const realTmpRoot = await fs.promises.realpath(os.tmpdir());
+        if (!scannedRoots.has(realTmpRoot)) {
+          scannedRoots.add(realTmpRoot);
+          await sweepParakeetTempRoot(realTmpRoot, removed);
+        }
+      } catch (_error) {
+        // Best-effort legacy sweep.
       }
     }
     return { removed };
@@ -1429,11 +1539,29 @@ function createTranscriptionService(deps) {
     return parsed;
   }
 
-  async function acquireParakeetDecodeTempDir() {
-    if (typeof fs?.promises?.mkdtemp !== 'function' || typeof os?.tmpdir !== 'function') {
+  async function acquireParakeetTempDir(prefix) {
+    if (typeof fs?.promises?.mkdtemp !== 'function') {
       return { dir: null, release: async () => {} };
     }
-    let dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'avanevis-parakeet-decode-'));
+    const info = getParakeetTempRootInfo();
+    let rootDir = null;
+    if (info.underUserData) {
+      const jailed = await resolveJailedParakeetUserDataTempRoot({ create: true });
+      if (jailed.status === 'unsafe') {
+        throw createParakeetError(
+          'Parakeet temporary directory path failed safety checks.',
+          'PARAKEET_INVALID_OUTPUT',
+        );
+      }
+      rootDir = jailed.status === 'ok' ? jailed.dir : (typeof os?.tmpdir === 'function' ? os.tmpdir() : null);
+    } else if (info.rootDir) {
+      rootDir = info.rootDir;
+    }
+    if (!rootDir) {
+      return { dir: null, release: async () => {} };
+    }
+
+    let dir = await fs.promises.mkdtemp(path.join(rootDir, prefix));
     let tracked = dir;
     if (typeof fs?.promises?.realpath === 'function') {
       try {
@@ -1442,7 +1570,7 @@ function createTranscriptionService(deps) {
         tracked = dir;
       }
     }
-    activeParakeetDecodeDirs.add(tracked);
+    activeParakeetTempDirs.add(tracked);
     return {
       dir,
       release: async () => {
@@ -1456,10 +1584,22 @@ function createTranscriptionService(deps) {
         } catch (_error) {
           // Best-effort; stale dir is also cleaned up on next startup.
         } finally {
-          if (trackedDir) activeParakeetDecodeDirs.delete(trackedDir);
+          if (trackedDir) activeParakeetTempDirs.delete(trackedDir);
         }
       },
     };
+  }
+
+  async function acquireParakeetDecodeTempDir() {
+    try {
+      return await acquireParakeetTempDir('avanevis-parakeet-decode-');
+    } catch (error) {
+      if (error && error.code === 'PARAKEET_INVALID_OUTPUT') {
+        throw error;
+      }
+      console.warn('Could not allocate Parakeet decode temp directory; continuing with fallback:', error?.message || error);
+      return { dir: null, release: async () => {} };
+    }
   }
 
   async function runParakeetProcess({ audioFile, candidatePath, request, runtimePath, modelPath,
@@ -1777,12 +1917,15 @@ function createTranscriptionService(deps) {
               }
               throwIfInterrupted();
 
-              let turnsDirectory = null;
+              let turnsTemp = null;
               let speakerTurnsPath = null;
               try {
                 if (speakerTurns) {
-                  turnsDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'avanevis-parakeet-turns-'));
-                  speakerTurnsPath = path.join(turnsDirectory, 'speaker-turns.json');
+                  turnsTemp = await acquireParakeetTempDir('avanevis-parakeet-turns-');
+                  if (!turnsTemp.dir) {
+                    throw createParakeetError('Could not create speaker-guided turns directory.', 'PARAKEET_GUIDED_TEMP_FAILED');
+                  }
+                  speakerTurnsPath = path.join(turnsTemp.dir, 'speaker-turns.json');
                   await fs.promises.writeFile(speakerTurnsPath, `${JSON.stringify(speakerTurns)}\n`, 'utf8');
                 }
                 throwIfInterrupted();
@@ -1811,8 +1954,8 @@ function createTranscriptionService(deps) {
                   throw error;
                 }
               } finally {
-                if (turnsDirectory) {
-                  await fs.promises.rm(turnsDirectory, { recursive: true, force: true }).catch(() => {});
+                if (turnsTemp) {
+                  await turnsTemp.release();
                 }
               }
             };
@@ -1832,11 +1975,22 @@ function createTranscriptionService(deps) {
               throw error;
             }
 
+            let guidedAudioTemp = null;
             let guidedAudioDir = null;
             let preparedAudioPath = null;
             try {
               if (!runParakeetDiarizationProcessForJob && typeof fs?.promises?.mkdtemp === 'function') {
-                guidedAudioDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'avanevis-parakeet-guided-audio-'));
+                try {
+                  guidedAudioTemp = await acquireParakeetTempDir('avanevis-parakeet-guided-audio-');
+                  guidedAudioDir = guidedAudioTemp.dir;
+                } catch (tempError) {
+                  if (tempError && tempError.code === 'PARAKEET_INVALID_OUTPUT') {
+                    throw tempError;
+                  }
+                  console.warn('Could not allocate guided audio cache directory; continuing without shared decode cache:', tempError?.message || tempError);
+                  guidedAudioTemp = null;
+                  guidedAudioDir = null;
+                }
               }
               try {
                 throwIfInterrupted();
@@ -1895,8 +2049,8 @@ function createTranscriptionService(deps) {
                 skipStandaloneProbe: canSkipDirectProbe,
               });
             } finally {
-              if (guidedAudioDir) {
-                await fs.promises.rm(guidedAudioDir, { recursive: true, force: true }).catch(() => {});
+              if (guidedAudioTemp) {
+                await guidedAudioTemp.release();
               }
             }
           },

@@ -138,6 +138,30 @@ const BASE_ADAPTERS = Object.freeze({
   'darwin:arm64': ADAPTERS.MACOS_METAL,
 });
 
+// Explicit upgrade-compatibility aliases for prior lock digests whose bundled
+// model and wheel closures are identical and only executionPrecision changed
+// (v0.5.0 macOS MLX float32 -> v0.5.1 bfloat16). Saved pending/failed jobs and
+// recovery handoffs normalize onto the active lock while unknown/foreign
+// digests continue to fail closed with PARAKEET_SELECTION_UNAVAILABLE.
+const COMPATIBLE_RUNTIME_LOCK_ALIASES = Object.freeze({
+  [ADAPTERS.MACOS_METAL]: Object.freeze([
+    'f80912e27d21f83167a1dce222fed0612c61d48cdefe8f15829b0480c86207b7',
+  ]),
+});
+
+function isCompatibleRuntimeLockId(adapterId, runtimeLockId, activeLockId) {
+  const candidate = String(runtimeLockId == null ? '' : runtimeLockId).trim().toLowerCase();
+  const expected = String(activeLockId == null ? '' : activeLockId).trim().toLowerCase();
+  if (!candidate || !expected) {
+    return false;
+  }
+  if (candidate === expected) {
+    return true;
+  }
+  const aliases = COMPATIBLE_RUNTIME_LOCK_ALIASES[adapterId];
+  return Array.isArray(aliases) && aliases.includes(candidate);
+}
+
 // AvaNevis's Linux managed CUDA 12 tree, shared by Speaker ID and Summaries &
 // Chat. Parakeet keeps its own pinned runtime outside it.
 const MANAGED_CUDA12_ROOT = 'ai-addons/cuda/python';
@@ -648,6 +672,7 @@ module.exports = {
   ADAPTERS,
   BASE_ADAPTERS,
   BOUNDARY_POLICY,
+  COMPATIBLE_RUNTIME_LOCK_ALIASES,
   ENGINE_PARAKEET,
   ENGINE_WHISPER,
   EXECUTION_PRECISION,
@@ -675,6 +700,7 @@ module.exports = {
   getAdapterSpec,
   getBaseAdapterId,
   isBaseAdapter,
+  isCompatibleRuntimeLockId,
   listSupportedTargets,
   loadLock,
   modelRelativeDir,

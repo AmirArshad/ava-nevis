@@ -849,12 +849,19 @@ function getStatus({
     if (!hasPositiveDeviceEvidence(deviceRecord, expectedDevice) && bundled.kind === 'base') {
       // Continuity for pre-H-1 direct base-adapter installs whose device record
       // lived under userData/ai-addons/runtimes/parakeet/<adapter>/<digest>/.
-      const legacyRecord = readJson(
-        path.join(runtimeDir(userDataDir, target.adapterId, target.lock.lockDigest), DEVICE_RECORD),
-        fsModule,
-      );
-      if (hasPositiveDeviceEvidence(legacyRecord, expectedDevice)) {
-        deviceRecord = legacyRecord;
+      const candidateDigests = [
+        target.lock.lockDigest,
+        ...(catalog.COMPATIBLE_RUNTIME_LOCK_ALIASES[target.adapterId] || []),
+      ];
+      for (const digest of candidateDigests) {
+        const legacyRecord = readJson(
+          path.join(runtimeDir(userDataDir, target.adapterId, digest), DEVICE_RECORD),
+          fsModule,
+        );
+        if (hasPositiveDeviceEvidence(legacyRecord, expectedDevice)) {
+          deviceRecord = legacyRecord;
+          break;
+        }
       }
     }
     if (!hasPositiveDeviceEvidence(deviceRecord, expectedDevice)) {

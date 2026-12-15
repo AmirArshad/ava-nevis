@@ -207,3 +207,50 @@ test('M6: deferred startup cleanupStaging skips an active import staging directo
   assert.equal(res.meeting.id, 'm6-saved');
   assert.equal(require('node:fs').existsSync(observedStagingPath), false, 'staging dir cleaned after import completes');
 });
+
+test('L7: staging directory is registered before mkdir so concurrent cleanupStaging cannot race its creation', async (t) => {
+  const nodeFs = require('node:fs');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'avanevis-import-l7-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const recordingsDir = path.join(root, 'recordings');
+  await fs.mkdir(recordingsDir, { recursive: true });
+  const source = path.join(root, 'race.wav');
+  execFileSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=0.1', '-y', source]);
+
+  let racedCleanupPromise = null;
+  let createdStagingDir = null;
+  const origMkdir = nodeFs.promises.mkdir;
+  let service;
+  nodeFs.promises.mkdir = async function patchedMkdir(targetPath, opts) {
+    const res = await origMkdir.call(this, targetPath, opts);
+    if (String(path.basename(String(targetPath))).startsWith('.audio-import-')) {
+      createdStagingDir = String(targetPath);
+      // Fire cleanupStaging immediately upon directory creation, BEFORE start() resumes!
+      racedCleanupPromise = service.cleanupStaging();
+      await racedCleanupPromise;
+    }
+    return res;
+  };
+  t.after(() => { nodeFs.promises.mkdir = origMkdir; });
+
+  service = createAudioImportService({
+    dialog: { showOpenDialog: async () => ({ filePaths: [source] }) },
+    getMainWindow: () => null,
+    getRecordingsDir: () => recordingsDir,
+    ffmpegPath,
+    isQuitCommitted: () => false,
+    validateImportSelection: async () => {},
+    sendToRenderer: () => {},
+    finalizeRecordingTranscription: async ({ audioPath }) => {
+      assert.equal(nodeFs.existsSync(audioPath), true, 'staging audio must survive concurrent cleanup at mkdir');
+      return { success: true, meeting: { id: 'l7-saved' } };
+    },
+  });
+
+  await service.select();
+  const res = await service.start({});
+  assert.ok(createdStagingDir);
+  assert.ok(racedCleanupPromise);
+  assert.equal(res.meeting.id, 'l7-saved');
+  assert.equal(nodeFs.existsSync(createdStagingDir), false);
+});

@@ -134,6 +134,7 @@ class TrackSpool:
         self._pending_since: Optional[float] = None
         self._soft_warning_emitted = False
         self._failed = False
+        self._commit_failed = False
         self._fail_reason: Optional[str] = None
         self._closed = False
         self._silence_gap_warning_emitted = False
@@ -291,12 +292,13 @@ class TrackSpool:
             return self._result()
 
         try:
-            if final_frame_count is not None and final_frame_count > self._written_frames:
-                pad_frames = final_frame_count - self._written_frames
-                self._write_silence(pad_frames)
-                self._written_frames = final_frame_count
+            if not self._commit_failed:
+                if final_frame_count is not None and final_frame_count > self._written_frames:
+                    pad_frames = final_frame_count - self._written_frames
+                    self._write_silence(pad_frames)
+                    self._written_frames = final_frame_count
 
-            self._flush_and_commit(force=True)
+                self._flush_and_commit(force=True)
             self._close_current_segment()
         except Exception as exc:  # noqa: BLE001 - close must not raise into stop path
             self._mark_failed(f"close failed: {exc}")
@@ -338,6 +340,8 @@ class TrackSpool:
         )
 
     def _next_wait_timeout(self) -> Optional[float]:
+        if self._commit_failed:
+            return None
         if self._idle_poll_timeout_s is not None:
             return self._idle_poll_timeout_s
         if not self._has_uncommitted_data():
@@ -350,6 +354,8 @@ class TrackSpool:
     def _writer_loop(self) -> None:
         try:
             while True:
+                if self._commit_failed:
+                    return
                 if self._test_block_writer is not None and not self._test_block_writer.is_set():
                     # Test seam: wait until the test unblocks the writer.
                     self._test_block_writer.wait(timeout=0.05)
@@ -358,6 +364,8 @@ class TrackSpool:
                 timeout = self._next_wait_timeout()
                 if timeout is not None and timeout <= 0.0:
                     self._flush_and_commit(force=False)
+                    if self._commit_failed:
+                        return
                     continue
 
                 try:
@@ -365,6 +373,8 @@ class TrackSpool:
                 except queue.Empty:
                     self._idle_empty_polls += 1
                     self._flush_and_commit(force=False)
+                    if self._commit_failed:
+                        return
                     continue
 
                 if item is None:
@@ -387,6 +397,8 @@ class TrackSpool:
                         raise RuntimeError("injected writer failure")
 
                     self._apply_chunk(payload, frame_position)
+                    if self._commit_failed:
+                        break
 
                     if self._test_block_writer is not None and not self._test_block_writer.is_set():
                         break
@@ -405,11 +417,16 @@ class TrackSpool:
                     if self._queued_bytes <= 0:
                         self._pending_since = None
 
+                if self._commit_failed:
+                    return
+
                 if stop_requested:
                     self._flush_and_commit(force=True)
                     return
 
                 self._flush_and_commit(force=False)
+                if self._commit_failed:
+                    return
         except Exception as exc:  # noqa: BLE001 - surface via append False
             self._mark_failed(f"writer exception: {exc}")
             try:
@@ -465,7 +482,7 @@ class TrackSpool:
             return
         max_chunk_frames = max(1, MAX_SILENCE_CHUNK_BYTES // self._frame_bytes)
         remaining = frame_count
-        while remaining > 0:
+        while remaining > 0 and not self._commit_failed:
             chunk_frames = min(remaining, max_chunk_frames)
             self._write_bytes(b"\x00" * (chunk_frames * self._frame_bytes))
             remaining -= chunk_frames
@@ -473,17 +490,21 @@ class TrackSpool:
     def _write_bytes(self, payload: bytes) -> None:
         payload_len = len(payload)
         offset = 0
-        while offset < payload_len:
+        while offset < payload_len and not self._commit_failed:
             self._ensure_segment_open()
             remaining_capacity = self._segment_bytes - self._current_segment_bytes
             if remaining_capacity <= 0:
                 self._roll_segment()
+                if self._commit_failed:
+                    return
                 continue
             take = min(payload_len - offset, remaining_capacity)
             # Keep frame alignment inside a segment.
             take -= take % self._frame_bytes
             if take <= 0:
                 self._roll_segment()
+                if self._commit_failed:
+                    return
                 continue
             if offset == 0 and take == payload_len:
                 self._current_handle.write(payload)
@@ -494,6 +515,8 @@ class TrackSpool:
             offset += take
             if self._current_segment_bytes >= self._segment_bytes:
                 self._roll_segment()
+                if self._commit_failed:
+                    return
 
     def _ensure_segment_open(self) -> None:
         if self._current_handle is not None:
@@ -535,6 +558,9 @@ class TrackSpool:
         ``flush_interval_s`` and skipped entirely when no new frames were written.
         """
         now = self._clock()
+        if self._commit_failed:
+            self._last_flush_at = now
+            return
         if not self._has_uncommitted_data():
             if not force:
                 self._last_flush_at = now
@@ -559,7 +585,9 @@ class TrackSpool:
                     committed_frames=self._written_frames,
                 )
             except (CaptureManifestError, OSError) as exc:
+                self._commit_failed = True
                 self._mark_failed(f"manifest commit failed: {exc}")
+                self._last_flush_at = self._clock()
                 return
             self._committed_frames = self._written_frames
             self._committed_segments = segments_snapshot

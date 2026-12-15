@@ -227,3 +227,49 @@ test('admission enforces exact device and computeType for GPU and CPU int8', () 
     device: 'metal',
   }), { ok: true, device: 'metal', computeType: 'bfloat16' });
 });
+
+test('M2: saved v0.5.0 macOS MLX lockDigest resolves and resumes onto active bfloat16 lock while rejecting foreign digests', () => {
+  const MAC = { platform: 'darwin', arch: 'arm64', osRelease: '24.0.0' };
+  const v050LockId = 'f80912e27d21f83167a1dce222fed0612c61d48cdefe8f15829b0480c86207b7';
+  const activeSpec = catalog.getAdapterSpec(catalog.ADAPTERS.MACOS_METAL);
+  assert.notEqual(v050LockId, activeSpec.runtimeLockId);
+
+  const savedV050Request = {
+    schemaVersion: 1,
+    attemptId: 'attempt-v050-upgrade',
+    engine: 'parakeet',
+    modelId: activeSpec.modelId,
+    artifactRevision: activeSpec.artifactRevision,
+    adapterId: catalog.ADAPTERS.MACOS_METAL,
+    runtimeLockId: v050LockId,
+    language: 'auto',
+    boundaryPolicy: activeSpec.boundaryPolicy,
+  };
+
+  // Stored pending/failed/recovery request from v0.5.0 validates and normalizes to active bfloat16 lock.
+  const resumed = resolver.validateStoredRequest(savedV050Request, MAC);
+  assert.equal(resumed.ok, true);
+  assert.equal(resumed.request.runtimeLockId, activeSpec.runtimeLockId);
+  assert.equal(resumed.request.attemptId, 'attempt-v050-upgrade');
+
+  // Explicit resolution carrying the v0.5.0 lockDigest also normalizes onto the active lock.
+  const resolved = resolver.resolveTranscriptionRequest(savedV050Request, MAC);
+  assert.equal(resolved.ok, true);
+  assert.equal(resolved.request.runtimeLockId, activeSpec.runtimeLockId);
+
+  // Unknown or foreign digests still fail closed on macOS and on Linux/Windows.
+  const foreignMac = resolver.validateStoredRequest({ ...savedV050Request, runtimeLockId: 'a'.repeat(64) }, MAC);
+  assert.equal(foreignMac.ok, false);
+  assert.equal(foreignMac.code, 'PARAKEET_SELECTION_UNAVAILABLE');
+
+  const linuxSpec = catalog.getAdapterSpec(catalog.ADAPTERS.LINUX_CUDA);
+  const crossPlatformAlias = resolver.validateStoredRequest({
+    ...savedV050Request,
+    modelId: linuxSpec.modelId,
+    artifactRevision: linuxSpec.artifactRevision,
+    adapterId: catalog.ADAPTERS.LINUX_CUDA,
+    runtimeLockId: v050LockId,
+  }, LINUX);
+  assert.equal(crossPlatformAlias.ok, false);
+  assert.equal(crossPlatformAlias.code, 'PARAKEET_SELECTION_UNAVAILABLE');
+});

@@ -13,14 +13,24 @@ function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-search-svc-'));
 }
 
-function makeHarness({ userDataDir, spawnImpl, isQuitCommitted = () => false, assertTrustedRendererSender } = {}) {
+async function waitForCondition(predicate, timeoutMs = 1000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) {
+      throw new Error('Timed out waiting for async condition');
+    }
+    await new Promise((r) => setTimeout(r, 2));
+  }
+}
+
+function makeHarness({ userDataDir, fsImpl = fs, spawnImpl, isQuitCommitted = () => false, assertTrustedRendererSender } = {}) {
   const handlers = new Map();
   const spawned = [];
 
   const service = createHistorySearchService({
     app: { getPath: () => userDataDir },
     path,
-    fs,
+    fs: fsImpl,
     pythonConfig: { backendPath: path.join(userDataDir, 'backend') },
     getBackendModuleArgs: (mod, args) => ['-m', mod, ...args],
     getRecordingsDir: () => path.join(userDataDir, 'recordings'),
@@ -117,7 +127,7 @@ test('dirtyGeneration stays dirty when mutation arrives while sync is in-flight'
   });
 
   const syncPromise = service.ensureSynced();
-  await new Promise((r) => setImmediate(r));
+  await waitForCondition(() => Boolean(holdProc));
   assert.ok(holdProc);
 
   // Mutation happens while sync subprocess is still running!
@@ -188,7 +198,7 @@ test('private query is passed on stdin and stale search results are rejected', a
     proc.stdin = { end(value) { input = JSON.parse(value); } };
   } });
   const pending = service.searchHistory({ query: '-private meeting' });
-  await new Promise((resolve) => setImmediate(resolve));
+  await waitForCondition(() => Boolean(child));
   assert.equal(spawned[0].args.includes('-private meeting'), false);
   assert.equal(input.query, '-private meeting');
   service.markDirty();
@@ -290,7 +300,7 @@ test('searchHistory detects external meetings.json edits, caches warm results, a
   autoFinish = false;
   const c1 = service.searchHistory({ query: 'concurrent-query' });
   const c2 = service.searchHistory({ query: 'concurrent-query' });
-  await new Promise((r) => setImmediate(r));
+  await waitForCondition(() => Boolean(holdProc));
   assert.equal(spawned.length, 3);
   assert.ok(holdProc);
   holdProc.stdout.emit('data', Buffer.from(JSON.stringify({ query: 'concurrent-query', matchedMeetingCount: 1, meetings: [{ meetingId: 'm1' }] })));
@@ -304,7 +314,7 @@ test('searchHistory detects external meetings.json edits, caches warm results, a
   holdProc = null;
   const s1 = service.ensureSynced();
   const s2 = service.ensureSynced();
-  await new Promise((r) => setImmediate(r));
+  await waitForCondition(() => Boolean(holdProc));
   assert.equal(spawned.length, 4);
   assert.ok(holdProc);
   holdProc.stdout.emit('data', Buffer.from(JSON.stringify({ totalMeetings: 1, syncedMeetings: 0 })));
@@ -387,4 +397,99 @@ test('H2: in-place edits to .md and .captions.json invalidate Node LRU cache and
   assert.equal(spawned.length, spawnsBeforeCapEdit + 1, 'in-place .captions.json edit must bypass Node LRU');
   assert.equal(spawned[spawned.length - 1].args.includes('--no-sync'), false);
   assert.equal(r4.meetings[0].meetingId, 'm1-v3');
+});
+
+test('M4: disk fingerprint scanning is async (zero readdirSync/lstatSync), coalesces concurrent scans, and scans once on cache hit', async (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const recDir = path.join(tmpDir, 'recordings');
+  fs.mkdirSync(recDir, { recursive: true });
+  const metaFile = path.join(recDir, 'meetings.json');
+  const mdFile = path.join(recDir, 'meeting_async.md');
+  fs.writeFileSync(metaFile, '[{"id":"m1","title":"Async"}]', 'utf8');
+  fs.writeFileSync(mdFile, '# Transcript\nasync scan test\n', 'utf8');
+  const past = new Date(Date.now() - 5000);
+  for (const p of [metaFile, mdFile, recDir]) {
+    fs.utimesSync(p, past, past);
+  }
+
+  let readdirCalls = 0;
+  let syncCalls = 0;
+  const spyFs = {
+    existsSync() { syncCalls += 1; return fs.existsSync(...arguments); },
+    readdirSync() { syncCalls += 1; throw new Error('readdirSync must not be called on main thread'); },
+    lstatSync() { syncCalls += 1; throw new Error('lstatSync must not be called on main thread'); },
+    statSync() { syncCalls += 1; throw new Error('statSync must not be called on main thread'); },
+    promises: {
+      readdir: async (...args) => {
+        readdirCalls += 1;
+        return fs.promises.readdir(...args);
+      },
+      lstat: (...args) => fs.promises.lstat(...args),
+      stat: (...args) => fs.promises.stat(...args),
+    },
+  };
+
+  const { service, spawned } = makeHarness({
+    userDataDir: tmpDir,
+    fsImpl: spyFs,
+    spawnImpl(_args, proc) {
+      setImmediate(() => {
+        if (!fs.existsSync(service.getIndexPath())) {
+          fs.mkdirSync(path.dirname(service.getIndexPath()), { recursive: true });
+          fs.writeFileSync(service.getIndexPath(), 'sqlite-async');
+          fs.utimesSync(service.getIndexPath(), past, past);
+        }
+        proc.stdout.emit('data', Buffer.from(JSON.stringify({ query: 'async', matchedMeetingCount: 1, meetings: [{ meetingId: 'm1' }] })));
+        proc.emit('close', 0);
+      });
+    },
+  });
+
+  // 1st search (cold): 2 async readdir passes (initial scan reused for preDisk + postDisk), zero sync fs calls.
+  await service.searchHistory({ query: 'async' });
+  assert.equal(syncCalls, 0);
+  assert.equal(readdirCalls, 2);
+  assert.equal(spawned.length, 1);
+
+  // 2nd search (warm cache hit): at most 1 async readdir pass, zero Python spawns.
+  readdirCalls = 0;
+  await service.searchHistory({ query: 'async' });
+  assert.equal(syncCalls, 0);
+  assert.equal(readdirCalls, 1);
+  assert.equal(spawned.length, 1);
+
+  // Concurrent warm cache hits coalesce into a single async readdir pass.
+  readdirCalls = 0;
+  await Promise.all([
+    service.searchHistory({ query: 'async' }),
+    service.searchHistory({ query: 'async' }),
+    service.searchHistory({ query: 'async' }),
+  ]);
+  assert.equal(syncCalls, 0);
+  assert.equal(readdirCalls, 1);
+  assert.equal(spawned.length, 1);
+
+  // markDirty() invalidates any in-flight scan so post-mutation callers start a fresh scan.
+  let releaseFirstScan;
+  let blockNextReaddir = true;
+  const origReaddir = spyFs.promises.readdir;
+  spyFs.promises.readdir = async (...args) => {
+    readdirCalls += 1;
+    if (blockNextReaddir) {
+      blockNextReaddir = false;
+      await new Promise((resolve) => { releaseFirstScan = resolve; });
+    }
+    return fs.promises.readdir(...args);
+  };
+  readdirCalls = 0;
+  const preMutation = service.searchHistory({ query: 'async' });
+  await waitForCondition(() => typeof releaseFirstScan === 'function');
+  service.markDirty();
+  const postMutation = service.searchHistory({ query: 'async' });
+  releaseFirstScan();
+  await Promise.allSettled([preMutation, postMutation]);
+  assert.ok(readdirCalls >= 2, 'markDirty must clear inFlightDiskScan so post-mutation scan runs fresh');
+  spyFs.promises.readdir = origReaddir;
 });

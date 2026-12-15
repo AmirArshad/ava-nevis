@@ -597,3 +597,202 @@ def test_track_spool_does_not_advance_committed_frames_on_manifest_permission_er
     finally:
         monkeypatch.setattr(os, "replace", real_replace)
         coordinator.close()
+
+
+def test_track_spool_commit_oserror_does_not_busy_spin_and_closes_promptly(tmp_path):
+    """H1: Manifest commit OSError must not busy-spin _writer_loop or hang close()."""
+    coordinator, spool = _open_spool(tmp_path, flush_interval_s=0.05)
+    commit_calls = 0
+    original_commit = coordinator.commit_track
+
+    def failing_commit(*args, **kwargs):
+        nonlocal commit_calls
+        commit_calls += 1
+        if commit_calls == 1:
+            return original_commit(*args, **kwargs)
+        raise OSError("disk full during manifest commit")
+
+    coordinator.commit_track = failing_commit  # type: ignore[method-assign]
+    try:
+        chunk = np.full((256, 2), 0.1, dtype=np.float32).tobytes()
+        assert spool.append(chunk)
+        deadline = time.monotonic() + 2.0
+        while spool.committed_frames < 256 and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert spool.committed_frames == 256
+
+        # Trigger a second commit past flush_interval_s that fails with OSError.
+        time.sleep(0.07)
+        assert spool.append(chunk)
+
+        # Wait for the writer thread to see the failure and exit cleanly rather than spinning.
+        spool._worker.join(timeout=2.0)
+        assert not spool._worker.is_alive(), "writer thread stayed alive / busy-spun after commit OSError"
+        assert commit_calls == 2, f"expected 1 success + 1 failed commit, got {commit_calls}"
+
+        # Ensure subsequent appends reject immediately and close() returns promptly.
+        assert not spool.append(chunk)
+        started_close = time.monotonic()
+        result = spool.close()
+        close_elapsed = time.monotonic() - started_close
+        assert close_elapsed < 1.0, f"close() took {close_elapsed:.2f}s"
+        assert result.fail_reason is not None
+        assert "manifest commit failed" in result.fail_reason
+        assert result.committed_frames == 256
+        assert commit_calls == 2
+    finally:
+        coordinator.commit_track = original_commit  # type: ignore[method-assign]
+        coordinator.close()
+
+
+def test_capture_manifest_batch_resets_depth_and_rolls_back_on_base_exception(tmp_path):
+    """L3: KeyboardInterrupt inside batch() must reset _batch_depth and roll back state."""
+    coordinator = CaptureManifestCoordinator.create(
+        tmp_path / "batch_base_exc.opus",
+        started_at_ns=1,
+        started_at_iso="2026-07-13T10:00:00.000Z",
+    )
+    try:
+        coordinator.add_track("mic", sample_rate=48000, channels=2, dtype="<f4")
+        coordinator.commit_track("mic", segments=["mic_0000.pcm.part"], committed_frames=100)
+        with pytest.raises(KeyboardInterrupt):
+            with coordinator.batch():
+                coordinator.commit_track("mic", segments=["mic_0000.pcm.part"], committed_frames=999)
+                raise KeyboardInterrupt("simulated ctrl-c")
+
+        assert coordinator._batch_depth == 0
+        assert coordinator._batch_dirty is False
+        assert coordinator.get_track("mic")["committedFrames"] == 100
+
+        # Subsequent commits must still persist normally.
+        coordinator.commit_track("mic", segments=["mic_0000.pcm.part"], committed_frames=200)
+        assert coordinator.get_track("mic")["committedFrames"] == 200
+    finally:
+        coordinator.close()
+
+
+def test_macos_recorder_main_emits_live_recording_thread_failed_on_mic_stall(
+    tmp_path, monkeypatch
+):
+    """M5: Mic stall setting _external_stop_event must still emit live RECORDING_THREAD_FAILED."""
+    import io
+    import json
+    import sys
+    from audio import macos_recorder
+
+    emitted_messages = []
+
+    class FakeMacOSRecorder:
+        def __init__(self, **kwargs):
+            self.is_running = False
+            self._running_lock = threading.Lock()
+            self._error_lock = threading.Lock()
+            self._error_event = threading.Event()
+            self._last_error = None
+            self._external_stop_event = None
+            self.recording_failure = None
+            self.recording_duration = 0.0
+            self.final_output_path = None
+            self.desktop_diagnostics = {}
+            self.transcription_selection = None
+            self.output_path = kwargs["output_path"]
+
+        def start_recording(self):
+            self.is_running = True
+            return True
+
+        def is_recording(self):
+            with self._running_lock:
+                return self.is_running
+
+        def _has_async_recording_error(self):
+            return self._error_event.is_set()
+
+        def _consume_desktop_helper_failure(self):
+            return None
+
+        def get_audio_levels(self):
+            # Simulate mic writer stall: record error, then _set_running(False)
+            # sets _external_stop_event while main loop is about to re-check it.
+            with self._error_lock:
+                self._last_error = "Audio capture writer stalled"
+            self._error_event.set()
+            with self._running_lock:
+                self.is_running = False
+            if self._external_stop_event is not None:
+                self._external_stop_event.set()
+            return (0.1, 0.0)
+
+        def stop_recording(self):
+            self.recording_failure = {
+                "code": "RECORDING_THREAD_FAILED",
+                "message": "Audio capture writer stalled",
+            }
+            return False
+
+        def cancel_recording(self):
+            return True
+
+        def _resolve_recoverable_output_path(self):
+            return None
+
+        def _abort_startup(self):
+            pass
+
+    monkeypatch.setattr(macos_recorder, "MacOSAudioRecorder", FakeMacOSRecorder)
+    monkeypatch.setattr(macos_recorder, "log_recorder_ffmpeg_path", lambda: None)
+    monkeypatch.setattr(macos_recorder, "_send_configuring_devices_event", lambda: None)
+    monkeypatch.setattr(macos_recorder, "_send_json_message", lambda payload: emitted_messages.append(payload))
+    monkeypatch.setattr(
+        macos_recorder,
+        "_send_error_message",
+        lambda code, message, **extra: emitted_messages.append(
+            {"type": "error", "code": code, "message": message, **extra}
+        ),
+    )
+    monkeypatch.setattr(
+        macos_recorder,
+        "sd",
+        type("FakeSD", (), {"query_devices": staticmethod(lambda: [])})(),
+        raising=False,
+    )
+    stdin_release = threading.Event()
+
+    class BlockingStdin:
+        def __iter__(self):
+            stdin_release.wait(timeout=5.0)
+            return iter(())
+
+    monkeypatch.setattr(sys, "stdin", BlockingStdin())
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "macos_recorder.py",
+            "--mic",
+            "0",
+            "--loopback",
+            "0",
+            "--capture-mode",
+            "mic-only",
+            "--output",
+            str(tmp_path / "stall.opus"),
+        ],
+    )
+
+    try:
+        with pytest.raises(SystemExit) as exc_info:
+            macos_recorder.main()
+        assert exc_info.value.code == 1
+    finally:
+        stdin_release.set()
+
+    live_errors = [
+        m for m in emitted_messages
+        if m.get("type") == "error" and m.get("code") == "RECORDING_THREAD_FAILED"
+    ]
+    assert len(live_errors) == 1, f"expected live RECORDING_THREAD_FAILED event, got: {emitted_messages}"
+    assert "stalled" in live_errors[0]["message"].lower()
+    final_results = [m for m in emitted_messages if m.get("success") is False]
+    assert len(final_results) == 1
+    assert final_results[0]["code"] == "RECORDING_THREAD_FAILED"

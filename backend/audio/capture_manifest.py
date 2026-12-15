@@ -449,21 +449,21 @@ class CaptureManifestCoordinator:
             self._ensure_open()
             snapshot = copy.deepcopy(self._data) if self._batch_depth == 0 else None
             self._batch_depth += 1
+            succeeded = False
             try:
                 yield self
-            except Exception:
+                succeeded = True
+            finally:
                 self._batch_depth -= 1
-                if self._batch_depth == 0:
+                if not succeeded and self._batch_depth == 0:
                     self._batch_dirty = False
                     if snapshot is not None:
                         self._data = snapshot
-                raise
-            self._batch_depth -= 1
             if self._batch_depth == 0 and self._batch_dirty:
                 self._batch_dirty = False
                 try:
                     self._write_atomic_unlocked()
-                except Exception:
+                except BaseException:
                     if snapshot is not None:
                         self._data = snapshot
                     raise

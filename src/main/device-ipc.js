@@ -127,8 +127,8 @@ function createDeviceIpc(deps) {
     cachedAudioOutput = null;
   }
 
-  function runDeviceManagerEnumeration() {
-    if (inFlightDeviceEnumeration) {
+  function runDeviceManagerEnumeration({ bypassInFlight = false } = {}) {
+    if (!bypassInFlight && inFlightDeviceEnumeration) {
       return inFlightDeviceEnumeration;
     }
 
@@ -565,12 +565,12 @@ function createDeviceIpc(deps) {
         cachedAudioOutput = null;
       } else if (
         warmedDeviceSnapshot
-        && warmedDeviceSnapshot.seq !== lastConsumedDeviceSeq
+        && warmedDeviceSnapshot.seq > lastConsumedDeviceSeq
         && (now() - warmedDeviceSnapshot.cachedAt) < warmUpDeviceCacheTtlMs
       ) {
         const snapshot = warmedDeviceSnapshot;
         warmedDeviceSnapshot = null;
-        lastConsumedDeviceSeq = snapshot.seq;
+        lastConsumedDeviceSeq = Math.max(lastConsumedDeviceSeq, snapshot.seq);
         return {
           inputs: snapshot.data.input_devices,
           loopbacks: snapshot.data.loopback_devices,
@@ -578,10 +578,10 @@ function createDeviceIpc(deps) {
         };
       }
 
-      const result = await runDeviceManagerEnumeration();
+      const result = await runDeviceManagerEnumeration({ bypassInFlight: forceRefresh });
       if (result.ok) {
-        lastConsumedDeviceSeq = result.seq;
-        if (warmedDeviceSnapshot && warmedDeviceSnapshot.seq === result.seq) {
+        lastConsumedDeviceSeq = Math.max(lastConsumedDeviceSeq, result.seq);
+        if (warmedDeviceSnapshot && warmedDeviceSnapshot.seq <= lastConsumedDeviceSeq) {
           warmedDeviceSnapshot = null;
         }
         return {
@@ -632,7 +632,10 @@ function createDeviceIpc(deps) {
         const inputs = result.data?.input_devices;
         const loopbacks = result.data?.loopback_devices;
         if (Array.isArray(inputs) && Array.isArray(loopbacks)) {
-          if (result.seq !== lastConsumedDeviceSeq) {
+          if (
+            result.seq > lastConsumedDeviceSeq
+            && (!warmedDeviceSnapshot || result.seq > warmedDeviceSnapshot.seq)
+          ) {
             warmedDeviceSnapshot = {
               seq: result.seq,
               data: result.data,

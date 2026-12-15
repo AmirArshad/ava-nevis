@@ -1603,6 +1603,23 @@ def main():
             print(f"\nStopping recording...", file=sys.stderr)
             recorder.stop_recording()
 
+    async_error_emitted = False
+
+    def emit_async_recording_error_if_needed() -> bool:
+        nonlocal async_error_emitted
+        if async_error_emitted:
+            return False
+        if stdin_command["cmd"] == RECORDER_STDIN_CANCEL:
+            return False
+        if not recorder._has_async_recording_error():
+            return False
+        async_error_emitted = True
+        with recorder._error_lock:
+            error_msg = recorder._last_error or "Unknown recording error"
+        print(f"CRITICAL: Recording thread error: {error_msg}", file=sys.stderr)
+        _send_error_message("RECORDING_THREAD_FAILED", error_msg)
+        return True
+
     try:
         if args.duration > 0:
             # Fixed duration (interruptible on hard mic spool / stop / cancel)
@@ -1610,16 +1627,13 @@ def main():
             for _ in range(int(args.duration)):
                 if stop_event.is_set():
                     break
-                if recorder._has_async_recording_error():
-                    with recorder._error_lock:
-                        error_msg = recorder._last_error or "Unknown recording error"
-                    print(f"CRITICAL: Recording thread error: {error_msg}", file=sys.stderr)
-                    _send_error_message("RECORDING_THREAD_FAILED", error_msg)
+                if emit_async_recording_error_if_needed():
                     break
                 recorder._consume_desktop_helper_failure()
                 if not recorder.is_recording():
                     break
-                time.sleep(1)
+                stop_event.wait(1)
+            emit_async_recording_error_if_needed()
             finish_capture_from_stdin_or_duration()
         else:
             print(f"Recording... (send 'stop' or 'cancel' to stdin)", file=sys.stderr)
@@ -1627,11 +1641,7 @@ def main():
             # Main loop - continuously send audio levels for visualization
             # PERFORMANCE: 5 FPS updates to minimize CPU/IPC overhead (matches Windows)
             while not stop_event.is_set():
-                if recorder._has_async_recording_error():
-                    with recorder._error_lock:
-                        error_msg = recorder._last_error or "Unknown recording error"
-                    print(f"CRITICAL: Recording thread error: {error_msg}", file=sys.stderr)
-                    _send_error_message("RECORDING_THREAD_FAILED", error_msg)
+                if emit_async_recording_error_if_needed():
                     break
 
                 # Late desktop helper failures degrade to mic-only; keep recording.
@@ -1654,6 +1664,7 @@ def main():
 
                 stop_event.wait(0.2)  # 5 FPS updates (200ms interval), instant wake on stop/cancel/error
 
+            emit_async_recording_error_if_needed()
             finish_capture_from_stdin_or_duration()
     except KeyboardInterrupt:
         print(f"\nCtrl+C received", file=sys.stderr)

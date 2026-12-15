@@ -1055,3 +1055,75 @@ def test_cuda_parakeet_verifies_linux_maps_after_first_nonsilent_and_speech_wind
     with pytest.raises(RuntimeError, match='^PARAKEET_GPU_UNAVAILABLE$'):
         adapter.transcribe_window(b'\x00\x40' * 160, input_start=1.0, input_end=2.0)
     assert len(calls) == 3
+
+
+def test_m3_scaled_whole_file_timeout_and_enospc_per_window_fallback(tmp_path, monkeypatch):
+    """M3: whole-file decode scales timeout with duration and falls back to per-window on ENOSPC."""
+    import errno
+    import subprocess
+    import wave
+    from backend.transcription import parakeet_transcriber as pt_mod
+
+    # 1. Timeout scales with duration (floor 300s, cap 1800s).
+    assert pt_mod._compute_whole_file_decode_timeout(None) == 300.0
+    assert pt_mod._compute_whole_file_decode_timeout(60.0) == 300.0
+    assert pt_mod._compute_whole_file_decode_timeout(3600.0) == pytest.approx(1020.0)
+    assert pt_mod._compute_whole_file_decode_timeout(20000.0) == 1800.0
+
+    # 2. Whole-file decode hitting ENOSPC falls back cleanly to per-window decode without retrying whole-file.
+    source_48k = tmp_path / 'long-48k.wav'
+    with wave.open(str(source_48k), 'wb') as handle:
+        handle.setnchannels(2)
+        handle.setsampwidth(2)
+        handle.setframerate(48000)
+        handle.writeframes(b'\x01\x00' * (48000 * 2 * 2))
+
+    whole_file_attempts = []
+    per_window_attempts = []
+
+    def fake_run(cmd, **kwargs):
+        if cmd[-1] == '-':
+            per_window_attempts.append((cmd, kwargs.get('timeout')))
+            return SimpleNamespace(returncode=0, stdout=b'\x02\x00' * 16000, stderr=b'')
+        whole_file_attempts.append((cmd, kwargs.get('timeout')))
+        raise subprocess.CalledProcessError(
+            1, cmd, output=b'', stderr=b'Error writing decoded_16k_mono.wav: No space left on device'
+        )
+
+    monkeypatch.setattr(pt_mod.subprocess, 'run', fake_run)
+    transcriber = ParakeetTranscriber(
+        model_dir='unused',
+        adapter_id='parakeet-mlx-metal-v1',
+        ffmpeg='ffmpeg',
+        decode_temp_dir=str(tmp_path),
+    )
+    transcriber._active_duration = 3600.0
+    pcm1 = transcriber._decode(str(source_48k), 0.0, 1.0)
+    pcm2 = transcriber._decode(str(source_48k), 1.0, 2.0)
+    assert len(pcm1) == 32000
+    assert len(pcm2) == 32000
+    assert len(whole_file_attempts) == 1, 'whole-file decode should not be retried after ENOSPC'
+    assert whole_file_attempts[0][1] == pytest.approx(1020.0)
+    assert len(per_window_attempts) == 2
+    assert per_window_attempts[0][1] == 120
+    assert not (tmp_path / 'decoded_16k_mono.wav').exists()
+
+    # 3. Low free disk space precheck skips whole-file temp decode completely.
+    transcriber2 = ParakeetTranscriber(
+        model_dir='unused',
+        adapter_id='parakeet-mlx-metal-v1',
+        ffmpeg='ffmpeg',
+        decode_temp_dir=str(tmp_path),
+    )
+    transcriber2._active_duration = 3600.0
+    monkeypatch.setattr(
+        pt_mod.shutil,
+        'disk_usage',
+        lambda _p: SimpleNamespace(total=100_000_000, used=99_000_000, free=1_000_000),
+    )
+    whole_file_attempts.clear()
+    per_window_attempts.clear()
+    pcm3 = transcriber2._decode(str(source_48k), 0.0, 1.0)
+    assert len(pcm3) == 32000
+    assert whole_file_attempts == []
+    assert len(per_window_attempts) == 1

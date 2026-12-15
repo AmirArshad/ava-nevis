@@ -2676,3 +2676,165 @@ test('M12: Parakeet probe cache invalidates when CUDA status changes between gui
   await o4;
   assert.equal(probeCalls, 3);
 });
+
+test('M3: cleanupParakeetDecodeTempDirs cleans all three prefixes under userData/temp/parakeet and legacy tmpdir without following symlinks', async (t) => {
+  const fs = require('node:fs');
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-m3-userdata-'));
+  const targetOutside = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-m3-outside-'));
+  const parakeetRoot = path.join(userDataDir, 'temp', 'parakeet');
+  fs.mkdirSync(parakeetRoot, { recursive: true });
+  t.after(() => {
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+    fs.rmSync(targetOutside, { recursive: true, force: true });
+  });
+
+  const d1 = fs.mkdtempSync(path.join(parakeetRoot, 'avanevis-parakeet-decode-'));
+  const d2 = fs.mkdtempSync(path.join(parakeetRoot, 'avanevis-parakeet-guided-audio-'));
+  const d3 = fs.mkdtempSync(path.join(parakeetRoot, 'avanevis-parakeet-turns-'));
+  const unrelated = fs.mkdtempSync(path.join(parakeetRoot, 'keep-other-'));
+  const symlinkDir = path.join(parakeetRoot, 'avanevis-parakeet-decode-symlink');
+  fs.symlinkSync(targetOutside, symlinkDir);
+  const sentinelOutside = path.join(targetOutside, 'keep.txt');
+  fs.writeFileSync(sentinelOutside, 'preserve', 'utf8');
+
+  // Also seed a legacy stale dir in os.tmpdir().
+  const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-parakeet-turns-'));
+  t.after(() => fs.rmSync(legacyDir, { recursive: true, force: true }));
+
+  const harness = createServiceHarness({
+    app: { getPath: () => userDataDir, isPackaged: false },
+    fs,
+  });
+
+  const result = await harness.service.cleanupParakeetDecodeTempDirs();
+  assert.equal(fs.existsSync(d1), false, 'decode temp dir under userData should be removed');
+  assert.equal(fs.existsSync(d2), false, 'guided-audio temp dir under userData should be removed');
+  assert.equal(fs.existsSync(d3), false, 'turns temp dir under userData should be removed');
+  assert.equal(fs.existsSync(legacyDir), false, 'legacy turns temp dir in os.tmpdir should be removed');
+  assert.equal(fs.existsSync(unrelated), true, 'unrelated dir must be preserved');
+  assert.equal(fs.existsSync(sentinelOutside), true, 'symlink target must never be deleted');
+  assert.ok(result.removed.length >= 4);
+});
+
+test('L5: guided GPU job fails fast before Speakrs when probe fails and degrades cleanly when mkdtemp fails', async (t) => {
+  const fs = require('node:fs');
+  const { getAdapterSpec } = require('../../src/main/transcription-engine-catalog');
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-l5-guided-'));
+  const recordingsDir = path.join(userDataDir, 'recordings');
+  fs.mkdirSync(recordingsDir, { recursive: true });
+  t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
+
+  const audioPath = path.join(recordingsDir, 'l5.opus');
+  const transcriptPath = path.join(recordingsDir, 'l5.md');
+  fs.writeFileSync(audioPath, 'OggS', 'utf8');
+  fs.writeFileSync(transcriptPath, '# pending\n', 'utf8');
+
+  const request = hostParakeetRequest();
+  const spec = getAdapterSpec(request.adapterId);
+  const meeting = {
+    id: 'l5-meeting',
+    audioPath,
+    transcriptPath,
+    transcriptionStatus: 'pending',
+    transcriptionRequest: { ...request },
+  };
+
+  // 1. Guided job with unavailable GPU/device must fail fast BEFORE calling Speakrs.
+  let speakrsCalled = 0;
+  const failFastHarness = createServiceHarness({
+    app: { getPath: () => userDataDir, isPackaged: false },
+    getRecordingsDir: () => recordingsDir,
+    fs,
+    runWallClockComputeAction: async ({ label, action }) => (
+      String(label).startsWith('Meeting lookup') ? meeting : action((proc) => proc, { signal: undefined })
+    ),
+    getGuidedDiarizationStatusForJob: async () => ({
+      engine: 'speakrs',
+      modelRef: 'speakrs-community1-vbx',
+      requiredDevice: spec.device === 'metal' ? 'coreml' : 'cuda',
+    }),
+    getParakeetStatusForJob: async () => ({
+      status: 'ready',
+      artifactRevision: request.artifactRevision,
+      runtimeLockId: request.runtimeLockId,
+    }),
+    probeParakeetRuntime: async () => ({ deviceAvailable: false, device: 'none' }),
+    runParakeetDiarizationProcessForJob: async () => {
+      speakrsCalled += 1;
+      return { hasUsableWindows: true, speakerSegments: [] };
+    },
+    failTranscriptionAttempt: async () => ({ ...meeting, transcriptionStatus: 'failed' }),
+  });
+
+  const ffJob = failFastHarness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
+  await assert.rejects(failFastHarness.computeQueue.runNext(), (err) => err && (err.code === 'PARAKEET_GPU_UNAVAILABLE' || err.code === 'PARAKEET_RUNTIME_INVALID'));
+  await assert.rejects(ffJob, (err) => err && (err.code === 'PARAKEET_GPU_UNAVAILABLE' || err.code === 'PARAKEET_RUNTIME_INVALID'));
+  assert.equal(speakrsCalled, 0, 'Speakrs must not run when pre-diarization admission fails');
+
+  // 2. When turns mkdtemp fails in guided mode, job degrades cleanly to full-recording Parakeet.
+  let fallbackCalls = 0;
+  const flakyFs = {
+    ...fs,
+    existsSync: fs.existsSync.bind(fs),
+    promises: {
+      ...fs.promises,
+      mkdtemp: async (prefix) => {
+        if (String(prefix).includes('avanevis-parakeet-turns-')) {
+          const err = new Error('ENOSPC: no space left on device');
+          err.code = 'ENOSPC';
+          throw err;
+        }
+        return fs.promises.mkdtemp(prefix);
+      },
+    },
+  };
+  const fallbackHarness = createServiceHarness({
+    app: { getPath: () => userDataDir, isPackaged: false },
+    getRecordingsDir: () => recordingsDir,
+    fs: flakyFs,
+    runWallClockComputeAction: async ({ label, action }) => (
+      String(label).startsWith('Meeting lookup') ? meeting : action((proc) => proc, { signal: undefined })
+    ),
+    getGuidedDiarizationStatusForJob: async () => ({
+      engine: 'speakrs',
+      modelRef: 'speakrs-community1-vbx',
+      requiredDevice: spec.device === 'metal' ? 'coreml' : 'cuda',
+    }),
+    getParakeetStatusForJob: async () => ({
+      status: 'ready',
+      artifactRevision: request.artifactRevision,
+      runtimeLockId: request.runtimeLockId,
+    }),
+    probeParakeetRuntime: async () => ({ deviceAvailable: true, device: spec.device }),
+    runParakeetDiarizationProcessForJob: async () => ({
+      hasUsableWindows: true,
+      speakerSegments: [{ start: 0, end: 1, speaker: 'SPEAKER_00' }],
+    }),
+    runParakeetProcessForJob: async ({ candidatePath, speakerTurnsPath }) => {
+      assert.equal(speakerTurnsPath, null, 'fallback run must be unguided');
+      fallbackCalls += 1;
+      fs.writeFileSync(candidatePath, '# Audio Transcript\n\n## Transcript\n\nFallback ok\n', 'utf8');
+      return {
+        text: 'Fallback ok',
+        segments: [{ start: 0, end: 1, text: 'Fallback ok' }],
+        duration: 1,
+        engine: 'parakeet',
+        device: spec.device,
+        computeType: spec.executionPrecision || 'float32',
+        language: 'en',
+        modelId: request.modelId,
+        boundaryPolicy: request.boundaryPolicy,
+        adapterId: request.adapterId,
+        artifactRevision: request.artifactRevision,
+        runtimeLockId: request.runtimeLockId,
+        output_file: candidatePath,
+      };
+    },
+    commitTranscriptionAttempt: async () => ({ ...meeting, transcriptionStatus: 'completed' }),
+  });
+
+  const fbJob = fallbackHarness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
+  await fallbackHarness.computeQueue.runNext();
+  await fbJob;
+  assert.equal(fallbackCalls, 1, 'guided turns mkdtemp failure must degrade cleanly to full-recording Parakeet');
+});

@@ -441,6 +441,7 @@ function createHistoryQaService(deps) {
     baseEnv = process.env,
     retrievalTimeoutMs = 30 * 1000,
     qaTimeoutMs = AI_COMPUTE_TIMEOUT_MS.historyQa,
+    answerCloseGraceMs = 3000,
   } = deps;
 
   let modelState = {
@@ -1047,6 +1048,7 @@ function createHistoryQaService(deps) {
       exitPromise,
     };
 
+    deferredUnloadReason = null;
     residentServer = serverEntry;
     proc.on('error', (err) => {
       exited = true;
@@ -1054,6 +1056,7 @@ function createHistoryQaService(deps) {
       serverEntry.token = null;
       if (residentServer === serverEntry) {
         residentServer = null;
+        deferredUnloadReason = null;
         clearIdleTimer();
         if (!serverEntry.unloading) reportUnloaded(`server_error:${err?.message || 'spawn_failed'}`);
       }
@@ -1067,6 +1070,7 @@ function createHistoryQaService(deps) {
       serverEntry.token = null;
       if (residentServer === serverEntry) {
         residentServer = null;
+        deferredUnloadReason = null;
         clearIdleTimer();
         if (!serverEntry.unloading) reportUnloaded(`process_exited_${code}`);
       }
@@ -1385,8 +1389,23 @@ function createHistoryQaService(deps) {
           // Close/error handler will reject readNextLine.
         }
         const rawLine = await readNextLine(timeoutMs, { retainOnTimeout: false });
-        await closePromise;
         progressEnabled = false;
+        let closeTimer = null;
+        const closedInTime = await Promise.race([
+          closePromise.then(() => true),
+          new Promise((resolve) => {
+            closeTimer = setTimeout(() => resolve(false), answerCloseGraceMs);
+            closeTimer.unref?.();
+          }),
+        ]);
+        if (closeTimer) {
+          clearTimeout(closeTimer);
+        }
+        if (!closedInTime && !closed) {
+          disposed = true;
+          historySearchService?.retainProcessUntilExit?.(python);
+          void Promise.resolve(terminateProcessBestEffort(python)).catch(() => {});
+        }
         if (registrar.isCancelled()) {
           throw createQaCancelError();
         }

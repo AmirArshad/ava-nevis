@@ -382,7 +382,10 @@ function validateCaptionsPayloadStructure(payload) {
 }
 
 function cloneMeetingRecord(meeting) {
-  return { ...meeting };
+  if (typeof structuredClone === 'function') {
+    return structuredClone(meeting);
+  }
+  return JSON.parse(JSON.stringify(meeting));
 }
 
 /**

@@ -799,13 +799,19 @@ test('listMeetings and getMeeting Node fast-path match Python normalization, cac
     artifactRevision: null,
   });
 
-  // Mutating returned object/array must not corrupt the in-memory cache.
+  // Mutating returned object/array (including nested ai/transcriptionResult) must not corrupt the in-memory cache (L6).
   listed1[0].title = 'MUTATED_BY_CALLER';
+  listed1[0].ai.diarization.speakerNames['Speaker 1'] = 'CORRUPTED';
+  listed1[0].ai.summary.status = 'corrupted';
+  listed1[0].transcriptionResult.detectedLanguage = 'zz';
   listed1.push({ id: 'bogus' });
   const listed2 = await client.listMeetings();
   assert.equal(spawnCount, 0);
   assert.equal(listed2.length, 2);
   assert.equal(listed2[0].title, 'Newer Sync');
+  assert.equal(listed2[0].ai.diarization.speakerNames['Speaker 1'], '  Élodie* --> ');
+  assert.equal(listed2[0].ai.summary.status, 'completed');
+  assert.equal(listed2[0].transcriptionResult.detectedLanguage, 'de');
 
   const gotNewer = await client.getMeeting('m_newer');
   assert.equal(spawnCount, 0);
@@ -816,6 +822,11 @@ test('listMeetings and getMeeting Node fast-path match Python normalization, cac
   assert.equal(gotNewer.captionsStatus, 'ready');
   assert.equal(gotNewer.captionsCueCount, 1);
   assert.equal(gotNewer.captionsTimingPrecision, 'word');
+
+  // Mutating nested fields on getMeeting() result must not corrupt cache either.
+  gotNewer.ai.diarization.speakerNames['Speaker 1'] = 'MUTATED_GET';
+  const gotNewerAgain = await client.getMeeting('m_newer');
+  assert.equal(gotNewerAgain.ai.diarization.speakerNames['Speaker 1'], '  Élodie* --> ');
 
   // Verify exact parity with Python meeting_manager when Python+filelock is available.
   const pythonExe = findPythonWithFilelock();
@@ -833,7 +844,7 @@ test('listMeetings and getMeeting Node fast-path match Python normalization, cac
       encoding: 'utf8',
     });
     assert.equal(pyGet.status, 0, pyGet.stderr);
-    assert.deepEqual(gotNewer, JSON.parse(pyGet.stdout));
+    assert.deepEqual(gotNewerAgain, JSON.parse(pyGet.stdout));
   }
 
   // External edit to meetings.json is detected immediately on next listMeetings.
