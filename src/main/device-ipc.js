@@ -13,6 +13,8 @@
 const DISK_WARNING_BYTES = 10 * 1024 * 1024 * 1024;
 const DISK_CRITICAL_BYTES = 2 * 1024 * 1024 * 1024;
 const DEVICE_MANAGER_TIMEOUT_MS = 10000;
+const WARM_UP_DEVICE_CACHE_TTL_MS = 5000;
+const AUDIO_OUTPUT_CACHE_TTL_MS = 15000;
 const DISK_SPACE_WARNING_MESSAGE =
   'Less than 10 GB is available. Long recordings may run out of space.';
 const DISK_SPACE_CRITICAL_MESSAGE =
@@ -94,10 +96,103 @@ function createDeviceIpc(deps) {
     MACOS_PERMISSION_CHECK_TIMEOUT_MS,
     platform = process.platform,
     logWarn = (...args) => console.warn(...args),
+    now = () => Date.now(),
   } = deps;
   const deviceManagerTimeoutMs = Number.isFinite(deps.deviceManagerTimeoutMs) && deps.deviceManagerTimeoutMs > 0
     ? deps.deviceManagerTimeoutMs
     : DEVICE_MANAGER_TIMEOUT_MS;
+  const warmUpDeviceCacheTtlMs = Number.isFinite(deps.warmUpDeviceCacheTtlMs) && deps.warmUpDeviceCacheTtlMs >= 0
+    ? deps.warmUpDeviceCacheTtlMs
+    : WARM_UP_DEVICE_CACHE_TTL_MS;
+  const audioOutputCacheTtlMs = Number.isFinite(deps.audioOutputCacheTtlMs) && deps.audioOutputCacheTtlMs >= 0
+    ? deps.audioOutputCacheTtlMs
+    : AUDIO_OUTPUT_CACHE_TTL_MS;
+
+  // Coalesce concurrent device_manager probes and allow the startup
+  // warm-up-audio-system -> get-audio-devices handoff to reuse one Python spawn.
+  let deviceEnumerationSeq = 0;
+  let lastConsumedDeviceSeq = 0;
+  let inFlightDeviceEnumeration = null;
+  let warmedDeviceSnapshot = null;
+
+  // Short-TTL cache + single-flight coalescing for macOS system_profiler diagnostics.
+  let cachedAudioOutput = null;
+  let inFlightAudioOutputProbe = null;
+
+  // Single-flight coalescing for concurrent macOS permission checks (never cached across time).
+  const inFlightMacOSPermissionProbes = new Map();
+
+  function invalidateCaches() {
+    warmedDeviceSnapshot = null;
+    cachedAudioOutput = null;
+  }
+
+  function runDeviceManagerEnumeration() {
+    if (inFlightDeviceEnumeration) {
+      return inFlightDeviceEnumeration;
+    }
+
+    const seq = ++deviceEnumerationSeq;
+    const probe = new Promise((resolve) => {
+      let settled = false;
+      let output = '';
+      let errorOutput = '';
+      let python;
+
+      const finish = (result) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timeout);
+        resolve({ seq, ...result });
+      };
+
+      const timeout = setTimeout(() => {
+        try { python.kill(); } catch (e) { /* ignore */ }
+        finish({ ok: false, timedOut: true, errorOutput });
+      }, deviceManagerTimeoutMs);
+
+      try {
+        python = spawnTrackedPython(getBackendModuleArgs('device_manager'), { cwd: pythonConfig.backendPath });
+      } catch (spawnError) {
+        finish({ ok: false, spawnError, errorOutput });
+        return;
+      }
+
+      python.stdout.on('data', (data) => {
+        output = appendSpawnLogBuffer(output, data);
+      });
+
+      python.stderr.on('data', (data) => {
+        errorOutput = appendSpawnLogBuffer(errorOutput, data);
+      });
+
+      python.on('close', (code) => {
+        if (code !== 0) {
+          finish({ ok: false, code, errorOutput });
+          return;
+        }
+        try {
+          const data = JSON.parse(output);
+          finish({ ok: true, data });
+        } catch (parseError) {
+          finish({ ok: false, parseError, errorOutput });
+        }
+      });
+
+      python.on('error', (processError) => {
+        finish({ ok: false, processError, errorOutput });
+      });
+    }).finally(() => {
+      if (inFlightDeviceEnumeration === probe) {
+        inFlightDeviceEnumeration = null;
+      }
+    });
+
+    inFlightDeviceEnumeration = probe;
+    return probe;
+  }
 
   function linuxDeviceManagerFailure(errorOutput) {
     const message = extractDeviceManagerError(errorOutput)
@@ -170,80 +265,52 @@ function createDeviceIpc(deps) {
    * Checks that selected devices exist and are accessible.
    * GRACEFUL: Returns valid=true with warning if check fails, allowing recording to proceed.
    */
-  function validateSelectedDevices({ micId, loopbackId, captureMode }) {
-    return new Promise((resolve) => {
-      let resolved = false;
-      let output = '';
-      let errorOutput = '';
+  async function validateSelectedDevices({ micId, loopbackId, captureMode }) {
+    const result = await runDeviceManagerEnumeration();
 
-      // Timeout handler
-      const timeout = setTimeout(() => {
-        if (!resolved) {
-          resolved = true;
-          try { python.kill(); } catch (e) { /* ignore */ }
-          console.warn(platform === 'linux'
-            ? 'validate-devices timed out'
-            : 'validate-devices timed out - allowing recording to proceed');
-          resolve(platform === 'linux'
-            ? linuxDeviceManagerFailure('ERROR: Device validation timed out')
-            : proceedAnyway('Device validation timed out - proceeding anyway'));
-        }
-      }, deviceManagerTimeoutMs);
-
-      let python;
-      try {
-        python = spawnTrackedPython(getBackendModuleArgs('device_manager'), { cwd: pythonConfig.backendPath });
-      } catch (e) {
-        clearTimeout(timeout);
-        console.error('Failed to spawn device_manager module:', e);
-        resolve(platform === 'linux'
-          ? linuxDeviceManagerFailure('ERROR: Could not start device validation')
-          : proceedAnyway('Could not validate devices - proceeding anyway'));
-        return;
-      }
-
-      python.stdout.on('data', (data) => { output = appendSpawnLogBuffer(output, data); });
-      python.stderr.on('data', (data) => { errorOutput = appendSpawnLogBuffer(errorOutput, data); });
-
-      python.on('close', (code) => {
-        if (resolved) return;
-        resolved = true;
-        clearTimeout(timeout);
-
-        if (code !== 0) {
-          console.warn('validate-devices failed with code', code);
-          resolve(platform === 'linux'
-            ? linuxDeviceManagerFailure(errorOutput)
-            : proceedAnyway('Device enumeration failed - proceeding anyway'));
-          return;
-        }
-
-        try {
-          const data = JSON.parse(output);
-          resolve(evaluateSelectedDevices(data, {
-            micId,
-            loopbackId,
-            platform,
-            captureMode,
-          }));
-        } catch (e) {
-          console.warn('Failed to parse device list:', e);
-          resolve(platform === 'linux'
-            ? linuxDeviceManagerFailure('ERROR: Could not parse device list')
-            : proceedAnyway('Could not parse device list - proceeding anyway'));
-        }
+    if (result.ok) {
+      return evaluateSelectedDevices(result.data, {
+        micId,
+        loopbackId,
+        platform,
+        captureMode,
       });
+    }
 
-      python.on('error', (err) => {
-        if (resolved) return;
-        resolved = true;
-        clearTimeout(timeout);
-        console.error('validate-devices error:', err);
-        resolve(platform === 'linux'
-          ? linuxDeviceManagerFailure('ERROR: Device validation error')
-          : proceedAnyway('Device validation error - proceeding anyway'));
-      });
-    });
+    if (result.timedOut) {
+      console.warn(platform === 'linux'
+        ? 'validate-devices timed out'
+        : 'validate-devices timed out - allowing recording to proceed');
+      return platform === 'linux'
+        ? linuxDeviceManagerFailure('ERROR: Device validation timed out')
+        : proceedAnyway('Device validation timed out - proceeding anyway');
+    }
+
+    if (result.spawnError) {
+      console.error('Failed to spawn device_manager module:', result.spawnError);
+      return platform === 'linux'
+        ? linuxDeviceManagerFailure('ERROR: Could not start device validation')
+        : proceedAnyway('Could not validate devices - proceeding anyway');
+    }
+
+    if (result.processError) {
+      console.error('validate-devices error:', result.processError);
+      return platform === 'linux'
+        ? linuxDeviceManagerFailure('ERROR: Device validation error')
+        : proceedAnyway('Device validation error - proceeding anyway');
+    }
+
+    if (result.parseError) {
+      console.warn('Failed to parse device list:', result.parseError);
+      return platform === 'linux'
+        ? linuxDeviceManagerFailure('ERROR: Could not parse device list')
+        : proceedAnyway('Could not parse device list - proceeding anyway');
+    }
+
+    console.warn('validate-devices failed with code', result.code);
+    return platform === 'linux'
+      ? linuxDeviceManagerFailure(result.errorOutput)
+      : proceedAnyway('Device enumeration failed - proceeding anyway');
   }
 
   /**
@@ -253,15 +320,23 @@ function createDeviceIpc(deps) {
    * active output device, but we still surface the current output target so
    * manual validation can confirm behavior on real hardware.
    */
-  function checkAudioOutputSupport() {
+  function checkAudioOutputSupport(options = {}) {
     if (platform !== 'darwin') {
       // Windows WASAPI loopback works with all devices
       return { supported: true, warning: null };
     }
 
+    const forceRefresh = Boolean(options && options.refresh === true);
+    if (!forceRefresh && cachedAudioOutput && (now() - cachedAudioOutput.cachedAt) < audioOutputCacheTtlMs) {
+      return Promise.resolve({ ...cachedAudioOutput.result });
+    }
+    if (!forceRefresh && inFlightAudioOutputProbe) {
+      return inFlightAudioOutputProbe.then((result) => ({ ...result }));
+    }
+
     const TIMEOUT_MS = 5000; // 5 second timeout
 
-    return new Promise((resolve) => {
+    const probe = new Promise((resolve) => {
       let resolved = false;
       let output = '';
 
@@ -316,12 +391,14 @@ function createDeviceIpc(deps) {
             }
           }
 
-          resolve({
+          const result = {
             supported: true,
             warning: null,
             deviceName,
             deviceTransport,
-          });
+          };
+          cachedAudioOutput = { result, cachedAt: now() };
+          resolve(result);
         } catch (e) {
           resolve({ supported: true, warning: null }); // Parse error, assume OK
         }
@@ -334,7 +411,16 @@ function createDeviceIpc(deps) {
         console.error('check-audio-output error:', err);
         resolve({ supported: true, warning: null });
       });
+    }).finally(() => {
+      if (inFlightAudioOutputProbe === probe) {
+        inFlightAudioOutputProbe = null;
+      }
     });
+
+    if (!forceRefresh) {
+      inFlightAudioOutputProbe = probe;
+    }
+    return probe.then((result) => ({ ...result }));
   }
 
   /**
@@ -359,10 +445,18 @@ function createDeviceIpc(deps) {
       });
     }
 
-    return new Promise((resolve) => {
+    const integerMicId = coerceIntegerDeviceId(micId);
+    const probeKey = skipMicrophoneCheck
+      ? 'skip'
+      : (integerMicId != null ? `mic:${integerMicId}` : 'default');
+    const existingProbe = inFlightMacOSPermissionProbes.get(probeKey);
+    if (existingProbe) {
+      return existingProbe;
+    }
+
+    const probe = new Promise((resolve) => {
       let settled = false;
       let timeoutHandle = null;
-      const integerMicId = coerceIntegerDeviceId(micId);
       const extraArgs = ['--skip-screen-recording-check'];
       if (skipMicrophoneCheck) {
         extraArgs.push('--skip-microphone-check');
@@ -433,7 +527,14 @@ function createDeviceIpc(deps) {
         console.warn('Permission status check failed:', error.message);
         settle(buildMacOSPermissionCheckFailureStatus('Could not run macOS permission checks before recording.'));
       });
+    }).finally(() => {
+      if (inFlightMacOSPermissionProbes.get(probeKey) === probe) {
+        inFlightMacOSPermissionProbes.delete(probeKey);
+      }
     });
+
+    inFlightMacOSPermissionProbes.set(probeKey, probe);
+    return probe;
   }
 
   function registerIpc(ipcMain) {
@@ -449,80 +550,74 @@ function createDeviceIpc(deps) {
       return await checkDiskSpace();
     });
 
-    ipcMain.handle('check-audio-output', async () => {
-      return checkAudioOutputSupport();
+    ipcMain.handle('check-audio-output', async (event, options) => {
+      return checkAudioOutputSupport(options);
     });
 
     ipcMain.handle('get-macos-permission-status', async () => {
       return getMacOSPermissionStatus();
     });
 
-    ipcMain.handle('get-audio-devices', async () => {
-      return new Promise((resolve, reject) => {
-        let settled = false;
-        let output = '';
-        let errorOutput = '';
-        let python;
-
-        const finish = (handler) => {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          clearTimeout(timeout);
-          handler();
+    ipcMain.handle('get-audio-devices', async (event, options) => {
+      const forceRefresh = Boolean(options && options.refresh === true);
+      if (forceRefresh) {
+        warmedDeviceSnapshot = null;
+      } else if (
+        warmedDeviceSnapshot
+        && warmedDeviceSnapshot.seq !== lastConsumedDeviceSeq
+        && (now() - warmedDeviceSnapshot.cachedAt) < warmUpDeviceCacheTtlMs
+      ) {
+        const snapshot = warmedDeviceSnapshot;
+        warmedDeviceSnapshot = null;
+        lastConsumedDeviceSeq = snapshot.seq;
+        return {
+          inputs: snapshot.data.input_devices,
+          loopbacks: snapshot.data.loopback_devices,
+          defaults: snapshot.data.defaults,
         };
+      }
 
-        const timeout = setTimeout(() => {
-          try { python.kill(); } catch (e) { /* ignore */ }
-          const detail = platform === 'linux'
-            ? (extractDeviceManagerError(errorOutput)
-              || LINUX_AUDIO_SESSION_ERROR)
-            : 'Device enumeration timed out';
-          finish(() => reject(new Error(detail)));
-        }, deviceManagerTimeoutMs);
-
-        try {
-          python = spawnTrackedPython(getBackendModuleArgs('device_manager'), { cwd: pythonConfig.backendPath });
-        } catch (e) {
-          const detail = platform === 'linux'
-            ? LINUX_AUDIO_SESSION_ERROR
-            : (e?.message || 'Could not start device enumeration');
-          finish(() => reject(new Error(detail)));
-          return;
+      const result = await runDeviceManagerEnumeration();
+      if (result.ok) {
+        lastConsumedDeviceSeq = result.seq;
+        if (warmedDeviceSnapshot && warmedDeviceSnapshot.seq === result.seq) {
+          warmedDeviceSnapshot = null;
         }
+        return {
+          inputs: result.data.input_devices,
+          loopbacks: result.data.loopback_devices,
+          defaults: result.data.defaults,
+        };
+      }
 
-        python.stdout.on('data', (data) => {
-          output = appendSpawnLogBuffer(output, data);
-        });
+      if (result.timedOut) {
+        const detail = platform === 'linux'
+          ? (extractDeviceManagerError(result.errorOutput)
+            || LINUX_AUDIO_SESSION_ERROR)
+          : 'Device enumeration timed out';
+        throw new Error(detail);
+      }
 
-        python.stderr.on('data', (data) => {
-          errorOutput = appendSpawnLogBuffer(errorOutput, data);
-        });
+      if (result.spawnError) {
+        const detail = platform === 'linux'
+          ? LINUX_AUDIO_SESSION_ERROR
+          : (result.spawnError?.message || 'Could not start device enumeration');
+        throw new Error(detail);
+      }
 
-        python.on('close', (code) => {
-          if (code === 0) {
-            try {
-              const data = JSON.parse(output);
-              // Reformat to match UI expectations
-              finish(() => resolve({
-                inputs: data.input_devices,
-                loopbacks: data.loopback_devices,
-                defaults: data.defaults
-              }));
-            } catch (e) {
-              finish(() => reject(new Error(`Failed to parse device list: ${e.message}`)));
-            }
-          } else {
-            const detail = platform === 'linux'
-              ? (extractDeviceManagerError(errorOutput)
-                || LINUX_AUDIO_SESSION_ERROR)
-              : errorOutput;
-            finish(() => reject(new Error(`Python process exited with code ${code}: ${detail}`)));
-          }
-        });
-        python.on('error', (err) => finish(() => reject(err)));
-      });
+      if (result.processError) {
+        throw result.processError;
+      }
+
+      if (result.parseError) {
+        throw new Error(`Failed to parse device list: ${result.parseError.message}`);
+      }
+
+      const detail = platform === 'linux'
+        ? (extractDeviceManagerError(result.errorOutput)
+          || LINUX_AUDIO_SESSION_ERROR)
+        : result.errorOutput;
+      throw new Error(`Python process exited with code ${result.code}: ${detail}`);
     });
 
     /**
@@ -530,63 +625,38 @@ function createDeviceIpc(deps) {
      * This should be called on app startup to initialize audio drivers
      */
     ipcMain.handle('warm-up-audio-system', async () => {
-      return new Promise((resolve) => {
-        let settled = false;
-        let output = '';
-        let python;
+      const result = await runDeviceManagerEnumeration();
 
-        const finish = (payload) => {
-          if (settled) {
-            return;
+      if (result.ok) {
+        const inputs = result.data?.input_devices;
+        const loopbacks = result.data?.loopback_devices;
+        if (Array.isArray(inputs) && Array.isArray(loopbacks)) {
+          if (result.seq !== lastConsumedDeviceSeq) {
+            warmedDeviceSnapshot = {
+              seq: result.seq,
+              data: result.data,
+              cachedAt: now(),
+            };
           }
-          settled = true;
-          clearTimeout(timeout);
-          resolve(payload);
-        };
-
-        const timeout = setTimeout(() => {
-          try { python.kill(); } catch (e) { /* ignore */ }
-          console.log('Audio system warm-up timed out');
-          finish({ success: true, deviceCount: 0 });
-        }, deviceManagerTimeoutMs);
-
-        try {
-          // Step 1: Enumerate devices (forces driver initialization)
-          python = spawnTrackedPython(getBackendModuleArgs('device_manager'), { cwd: pythonConfig.backendPath });
-        } catch (e) {
-          console.log('Audio system warm-up completed (spawn error)');
-          finish({ success: true, deviceCount: 0 });
-          return;
+          console.log('Audio system warmed up successfully');
+          console.log(`  Found ${inputs.length} input devices`);
+          console.log(`  Found ${loopbacks.length} loopback devices`);
+          return { success: true, deviceCount: inputs.length + loopbacks.length };
         }
+        console.log('Audio system enumeration completed (with parsing error)');
+        return { success: true, deviceCount: 0 };
+      }
 
-        python.stdout.on('data', (data) => {
-          output = appendSpawnLogBuffer(output, data);
-        });
-
-        python.on('close', (code) => {
-          if (code === 0) {
-            try {
-              const data = JSON.parse(output);
-              console.log('Audio system warmed up successfully');
-              console.log(`  Found ${data.input_devices.length} input devices`);
-              console.log(`  Found ${data.loopback_devices.length} loopback devices`);
-              finish({ success: true, deviceCount: data.input_devices.length + data.loopback_devices.length });
-            } catch (e) {
-              // Even if parsing fails, enumeration happened so drivers are warm
-              console.log('Audio system enumeration completed (with parsing error)');
-              finish({ success: true, deviceCount: 0 });
-            }
-          } else {
-            // Even if it failed, we tried to initialize
-            console.log('Audio system warm-up completed (with error)');
-            finish({ success: true, deviceCount: 0 });
-          }
-        });
-        python.on('error', () => {
-          console.log('Audio system warm-up completed (spawn error)');
-          finish({ success: true, deviceCount: 0 });
-        });
-      });
+      if (result.timedOut) {
+        console.log('Audio system warm-up timed out');
+      } else if (result.spawnError || result.processError) {
+        console.log('Audio system warm-up completed (spawn error)');
+      } else if (result.parseError) {
+        console.log('Audio system enumeration completed (with parsing error)');
+      } else {
+        console.log('Audio system warm-up completed (with error)');
+      }
+      return { success: true, deviceCount: 0 };
     });
   }
 
@@ -595,6 +665,7 @@ function createDeviceIpc(deps) {
     validateSelectedDevices,
     checkAudioOutputSupport,
     getMacOSPermissionStatus,
+    invalidateCaches,
     registerIpc,
   };
 }
@@ -620,6 +691,8 @@ module.exports = {
   DISK_WARNING_BYTES,
   DISK_CRITICAL_BYTES,
   DEVICE_MANAGER_TIMEOUT_MS,
+  WARM_UP_DEVICE_CACHE_TTL_MS,
+  AUDIO_OUTPUT_CACHE_TTL_MS,
   DISK_SPACE_WARNING_MESSAGE,
   DISK_SPACE_CRITICAL_MESSAGE,
 };
