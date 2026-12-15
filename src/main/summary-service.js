@@ -39,6 +39,7 @@ const {
   getSummaryArtifactForPlatform: defaultGetSummaryArtifactForPlatform,
   getSummaryRuntimeCudaMajor,
 } = require('../ai-addon-state');
+const { withSummaryKvCacheType } = require('../ai-addon/summary-kv-cache');
 const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
 const { normalizeTag } = require('../renderer/tag-helpers');
 const { getSummarySlotCoordinator } = require('./summary-process-slot');
@@ -644,7 +645,14 @@ function createSummaryService(deps) {
           modelId: selectedModelId,
           transcriptLanguage,
           sourceTranscriptHash,
-          inferenceDescriptor: artifact.inference || { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
+          inferenceDescriptor: withSummaryKvCacheType(
+            artifact.inference || { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
+            {
+              artifact,
+              runtimeArtifact: admittedStatus.features.summary.runtimeCache?.runtimeArtifact,
+              distributionMode,
+            },
+          ),
           tag: meetingTag,
           template: requestedTemplate,
         });

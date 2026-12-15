@@ -41,6 +41,7 @@ const {
   getRetiredSummaryModelById: defaultGetRetiredSummaryModelById,
   getSummaryRuntimeCudaMajor,
 } = require('../ai-addon-state');
+const { getSummaryKvCacheType, withSummaryKvCacheType } = require('../ai-addon/summary-kv-cache');
 const {
   buildSummaryRuntimeEnv: defaultBuildSummaryRuntimeEnv,
 } = require('../ai-addon/manifest-store');
@@ -954,6 +955,7 @@ function createHistoryQaService(deps) {
       runtimeArtifact?.bundledRuntime
       || (llamaBuildMatch && Number(llamaBuildMatch[1]) >= 13023),
     );
+    const kvCacheType = getSummaryKvCacheType({ artifact, runtimeArtifact, distributionMode });
     const args = [
       '--host',
       '127.0.0.1',
@@ -969,6 +971,7 @@ function createHistoryQaService(deps) {
       '1',
       '--no-webui',
       ...(supportsModernServerFlags ? ['--no-warmup', '--flash-attn', 'auto', '--cache-ram', '1024'] : []),
+      ...(kvCacheType ? ['--cache-type-k', kvCacheType, '--cache-type-v', kvCacheType] : []),
       '--reasoning',
       artifact.inference?.disableThinking === false ? 'auto' : 'off',
     ];
@@ -2074,7 +2077,10 @@ function createHistoryQaService(deps) {
                 retrievalMode,
                 contextTokens: runnerContextTokens,
                 executionMode,
-                inferenceDescriptor: admitted.artifact.inference || { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
+                inferenceDescriptor: withSummaryKvCacheType(
+                  admitted.artifact.inference || { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
+                  { artifact: admitted.artifact, runtimeArtifact: admitted.runtimeArtifact, distributionMode },
+                ),
                 stream: executionMode === 'server',
                 ...(executionMode === 'server' ? { serverUrl, serverToken } : { runtimeDir, modelPath }),
               };

@@ -66,3 +66,77 @@ The Qwen3.5 4B failures happen on both builds, so they are not a regression from
 they are a real reliability problem on long recordings and remain open.
 
 Not run: macOS Metal, Linux CUDA, the other catalog models, a Store MSIX build.
+
+## Quantized KV cache (`q8_0`) — on for measured CUDA models
+
+The two upstream fixes it depends on, [#33682](https://github.com/ggml-org/llama.cpp/pull/33682) (CUDA)
+and [#33887](https://github.com/ggml-org/llama.cpp/pull/33887) (Metal), are ancestors of the `b13171`
+commit and not of `b13023` (GitHub compare, 2026-12-15).
+
+Measured with `llama-server`, the app's own flags, a 32k context and a 30k-token synthetic
+transcript holding 12 planted facts. One run per cell.
+
+| Model | VRAM f16 → q8_0 (MiB, peak) | Saved | Generation (tokens/s) | Facts recalled |
+|---|---|---|---|---|
+| Qwen3.5 4B | 3,957 → 3,593 | 364 | 99.6 → 106.6 | 12 → 12 |
+| Qwen3.5 9B | 6,245 → 5,855 | 390 | 68.0 → 70.7 | 12 → 12 |
+| Gemma 4 12B | 8,201 → 7,773 | 428 | 51.2 → 47.4 | 12 → 12 |
+| Bonsai 2.5 27B | 9,545 → 8,677 | 868 | 43.0 → 41.2 | 12 → 12 |
+
+It is on only for those four models on an installed CUDA 13 build `b13171` or newer
+(`src/ai-addon/summary-kv-cache.js`). It stays off for:
+
+- installs still on an earlier build, until Repair;
+- macOS Metal, until it is tested on a Mac;
+- Store builds, because packaging does not check which llama.cpp build was bundled;
+- models that were not measured.
+
+Memory-fit estimates are unchanged, so they are now slightly cautious for these models.
+
+In the packaged app, the running `llama-server` had the cache flags on a repaired `b13171` profile
+and did not on a `b13023` profile. The Qwen3.5 9B summary and Chat answer were the same in both.
+Qwen3.5 4B failed 1 of 8 repeated long summaries with `q8_0`. The `llama-cli` fallback accepted the
+flags on Qwen3.5 4B and Bonsai 2.5 27B. `npm run test:all` (PowerShell): exit 0, JS 1,997 passed,
+14 skipped; Python 1,067 passed, 10 skipped.
+
+Not run: Linux CUDA (same setting, untested there), macOS Metal.
+
+## onnx-asr 0.13.0 and Silero VAD v6.3 — held
+
+`onnx-asr 0.12.0` and the pinned VAD (`b3e3ee3c`) stay. 0.13.0 rewrites the VAD and moves
+`batch_size` from `with_vad()` to `recognize()`, so the adapter needs a small change. Both were
+compared through the app's own CPU int8 adapter and window code, with ONNX Runtime 1.32.0:
+
+| Word error rate, % | 0.12.0 + pinned VAD | 0.12.0 + v6.3 | 0.13.0 + pinned VAD | 0.13.0 + v6.3 |
+|---|---|---|---|---|
+| Clean speech | 9.13 | 8.96 | 9.22 | 8.78 |
+| Quiet (−30 dB) | 12.09 | 11.30 | 11.83 | 11.57 |
+| Noise, 10 dB SNR | 12.52 | 12.52 | 12.52 | 12.43 |
+| Noise, 0 dB SNR | 47.22 | 49.91 | 48.26 | 49.39 |
+
+Speech was the 73-clip LibriSpeech test sample joined with random pauses, with light text
+normalization, so compare columns rather than reading the absolute rates. Added noise was synthetic.
+No combination transcribed words from noise alone, and speed was the same.
+
+The differences are small and mixed: slightly better on clean and quiet speech, slightly worse in
+heavy noise. Adopting either would change the Parakeet locks, sending every GPU install through
+Repair again, for no clear gain. CUDA and real noisy meetings were not tested. Reconsider with a
+larger set of real recordings.
+
+## `@electron/asar` 4.3.4 — held
+
+Stable `electron-builder` 26.18.1 pins `@electron/asar` 3.4.1 exactly. Only the 27.0.0 alpha accepts
+4.x. Reconsider when electron-builder 27 is stable. The `glob` advisory it would clear affects
+build tools only.
+
+## FFmpeg — still open
+
+Not part of this work. Version, hashes and notices are unchanged.
+
+## Hardware checks still open
+
+| Host | Check |
+|---|---|
+| macOS arm64 | Packaged launch, recording and Parakeet MLX on Python 3.14; Summaries & Chat on `b13171` Metal, new install and Repair; then `q8_0` KV cache on Metal |
+| Linux x86_64 + NVIDIA | Packaged launch and recording on Python 3.14; Parakeet GPU Repair from v0.5.0 and CUDA transcription; Summaries & Chat Repair to `b13171`, CUDA library checks, long prompts with `q8_0` |
+| Windows x64 | Upgrade from a real CUDA 12 install (deferred); Store MSIX; signed installer; GPUs other than the RTX 4070 |

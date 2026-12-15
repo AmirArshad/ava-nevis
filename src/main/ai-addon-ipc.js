@@ -42,6 +42,7 @@ const {
   getSummaryRuntimeCudaMajor,
   resolveModelId,
 } = require('../ai-addon-state');
+const { withSummaryKvCacheType } = require('../ai-addon/summary-kv-cache');
 const { getSummaryModelFit } = require('../ai-addon/summary-device-fit');
 const { managedLinuxCudaRuntimeExists } = require('../main-process/linux-cuda-runtime-helpers');
 const {
@@ -956,7 +957,7 @@ function createAiAddonIpc(deps) {
                 validateRuntime: true,
                 modelId,
                 modelLabel: artifact.modelLabel || artifact.modelId,
-                inferenceDescriptor: artifact.inference,
+                inferenceDescriptor: withSummaryKvCacheType(artifact.inference, { artifact, runtimeArtifact, distributionMode }),
               }), {
                 cwd: pythonConfig.backendPath,
                 env: buildClearedHuggingFaceTokenEnv(summaryEnv),

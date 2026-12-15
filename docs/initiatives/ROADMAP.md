@@ -205,7 +205,7 @@ Revisit after the core workflow is dependable:
 
 - **Linux expansion.** Broader desktop/hardware validation beyond the supported Core Beta hosts, including the still-open Ubuntu desktop recording/`safeStorage` smoke. Reference: [LINUX_SUPPORT.md](LINUX_SUPPORT.md).
 - **Optional private meeting-object sync** to user-controlled storage (never to a hosted AvaNevis backend). See [Meeting objects and private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md); not yet scheduled.
-- **Local inference performance** (recording finalization, Parakeet and llama.cpp). Most of the earlier candidates landed in v0.5.0 and v0.5.1. The [v2.10 investigation](LOCAL_INFERENCE_PERFORMANCE.md) keeps the history, and [todo.md](../../todo.md) tracks what is left, such as a quantized KV cache.
+- **Local inference performance** (recording finalization, Parakeet and llama.cpp). Most of the earlier candidates landed in v0.5.0 and v0.5.1. The [v2.10 investigation](LOCAL_INFERENCE_PERFORMANCE.md) keeps the history, and [todo.md](../../todo.md) tracks what is left, such as a quantized KV cache on macOS.
 - **Windows Authenticode signing** — qualify the signed Windows installer with the release credentials.
 - **Companion mobile apps** (iOS / Android) for remote review.
 - **Localized UI** (Spanish, French, etc.).

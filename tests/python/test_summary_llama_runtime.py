@@ -551,6 +551,23 @@ def test_build_llama_cli_args_emits_valid_lazy_mode(lazy_mode):
     assert '--reasoning-effort' not in args
 
 
+def test_build_llama_cli_args_quantizes_the_kv_cache_only_when_main_asks():
+    from backend.summaries.llama_runtime import apply_inference_descriptor
+
+    def args_for(**extra):
+        return build_llama_cli_args(apply_inference_descriptor(
+            {'platform': 'win32', 'executable': '/runtime/llama-cli', 'modelPath': '/model.gguf'},
+            {'contextTokens': 32768, 'family': 'qwen', 'promptFormat': 'chatml', **extra},
+        ), prompt_path='/prompt')
+
+    args = args_for(kvCacheType='q8_0')
+    assert args[args.index('--cache-type-k') + 1] == 'q8_0'
+    assert args[args.index('--cache-type-v') + 1] == 'q8_0'
+    for bad in (None, '', 'f16', 'q4_0', True):
+        assert '--cache-type-k' not in args_for(kvCacheType=bad)
+    assert '--cache-type-k' not in args_for()
+
+
 def test_build_llama_cli_args_ignores_invalid_lazy_mode():
     from backend.summaries.llama_runtime import apply_inference_descriptor
 

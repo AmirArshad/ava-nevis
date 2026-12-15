@@ -237,7 +237,7 @@ inference smoke record.
 ## Updating llama.cpp Runtime Pins
 
 1. Update `PINNED_LLAMA_CPP_RUNTIME` / `UNIFIED_LLAMA_CPP_RUNTIME` (and model-specific runtime entries) in `src/ai-addon-state.js` with the release tag and commit.
-2. Update every platform entry in `B13023_SUMMARY_RUNTIME_ARTIFACTS` / `SUMMARY_RUNTIME_CUDA13_ARTIFACTS` (and legacy `SUMMARY_RUNTIME_ARTIFACTS` where applicable).
+2. Update every platform entry in `CURRENT_SUMMARY_RUNTIME_ARTIFACTS` and keep the build it replaces in the legacy lists, so existing installs work until Repair. When a pin or model changes, re-measure the KV cache list in `src/ai-addon/summary-kv-cache.js`.
 3. Include all runtime archives needed for the platform, including CUDA dependency archives when required.
 4. Keep runtime archive URLs under trusted release hosts covered by the setup download host allowlist; setup rejects unallowed hosts even when SHA-256 metadata exists.
 5. Keep `executableName` (`llama-cli`) and `serverExecutableName` (`llama-server`) aligned with the extracted layout under `ai-addons/runtimes/llama-cpp/<runtime-id>/extract/` so Windows DLLs, Linux `.so` libraries, and macOS dylibs remain beside the executables. Shared runtimes are reused across models pinned to the same runtime ID.

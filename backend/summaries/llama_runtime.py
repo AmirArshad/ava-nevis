@@ -234,6 +234,9 @@ def build_llama_cli_args(
     lazy_mode = inference.get("lazyMode")
     if isinstance(lazy_mode, str) and lazy_mode in ("auto", "on", "off"):
         args.extend(("--lazy-mode", lazy_mode))
+    # Main sets this only when the installed build and model are known to support it.
+    if inference.get("kvCacheType") == "q8_0":
+        args.extend(("--cache-type-k", "q8_0", "--cache-type-v", "q8_0"))
     sampling = _validate_sampling_descriptor(inference.get("sampling"))
     if isinstance(sampling, dict):
         if _is_valid_number(sampling.get("topP")):

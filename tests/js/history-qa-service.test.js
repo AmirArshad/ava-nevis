@@ -166,7 +166,7 @@ function makeQaHarness({
         },
       },
     })),
-    getSummaryArtifactForPlatform: getSummaryArtifactForPlatform || (() => ({ id: 'qwen-artifact', fileName: 'Qwen3.5-9B-Q4_K_M.gguf' })),
+    getSummaryArtifactForPlatform: getSummaryArtifactForPlatform || (() => ({ id: 'qwen-artifact', modelId: 'qwen3.5-9b-q4-k-m', fileName: 'Qwen3.5-9B-Q4_K_M.gguf' })),
     getSummaryRuntimeArtifactForPlatform: () => ({ ...runtimeArtifactStub }),
     getModelById: (feature, modelId) => {
       getModelByIdCalls.push([feature, modelId]);
@@ -459,6 +459,8 @@ test('lazy llama-server boots with 127.0.0.1 + LLAMA_API_KEY env, reuses warm se
   assert.ok(srv.args.includes('--no-warmup'));
   assert.equal(srv.args[srv.args.indexOf('--flash-attn') + 1], 'auto');
   assert.equal(srv.args[srv.args.indexOf('--cache-ram') + 1], '1024');
+  assert.equal(srv.args[srv.args.indexOf('--cache-type-k') + 1], 'q8_0');
+  assert.equal(srv.args[srv.args.indexOf('--cache-type-v') + 1], 'q8_0');
   assert.ok(!srv.args.some((a) => a.includes('LLAMA_API_KEY') || a.length === 64));
   const token = srv.env.LLAMA_API_KEY;
   assert.match(token, /^[a-f0-9]{64}$/);
@@ -1890,6 +1892,7 @@ test('ensureServerRunning gates b13023+ server optimization flags off for legacy
   assert.equal(legacyArgs.includes('--no-warmup'), false);
   assert.equal(legacyArgs.includes('--flash-attn'), false);
   assert.equal(legacyArgs.includes('--cache-ram'), false);
+  assert.equal(legacyArgs.includes('--cache-type-k'), false);
   await legacyHarness.handlers.get('unload-history-qa-model')({});
 });
 
