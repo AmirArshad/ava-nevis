@@ -31,6 +31,31 @@ _apply_helper_error = apply_helper_error
 # First packaged launch pays Gatekeeper + SCShareableContent / TCC registration.
 SWIFT_HELPER_READY_TIMEOUT_SECONDS = 15.0
 
+# Batch small CoreAudio/SCK pipe writes (~4-8 KiB every 10-20 ms) up to ~4096
+# stereo float32 frames (~85 ms at 48 kHz) or 60 ms max latency before sink
+# delivery to cut Python wakeups, lock traffic, and TrackSpool queue churn.
+SWIFT_PIPE_BATCH_FRAMES_AT_48K = 4096
+SWIFT_PIPE_BATCH_MAX_WAIT_SECONDS = 0.06
+
+
+def _float32_peak(audio_data: np.ndarray) -> float:
+    """Compute max(abs(audio_data)) without allocating a temporary abs array."""
+    if not audio_data.size:
+        return 0.0
+    hi = float(audio_data.max())
+    lo = float(audio_data.min())
+    return hi if hi >= -lo else -lo
+
+
+def _drain_fd_nonblocking(fd: int) -> None:
+    try:
+        while True:
+            chunk = os.read(fd, 64)
+            if not chunk:
+                break
+    except (BlockingIOError, OSError):
+        pass
+
 
 def _log_helper_search_miss(possible_paths: list[Path], *, packaged: bool) -> None:
     if packaged:
@@ -164,6 +189,12 @@ class SwiftAudioCapture:
 
         self._stdout_thread: Optional[threading.Thread] = None
         self._stderr_thread: Optional[threading.Thread] = None
+        self._wakeup_lock = threading.Lock()
+        self._audio_wakeup_r: Optional[int] = None
+        self._audio_wakeup_w: Optional[int] = None
+        self._status_wakeup_r: Optional[int] = None
+        self._status_wakeup_w: Optional[int] = None
+        self.status_wakeup_event: Optional[threading.Event] = None
 
         # Separate buffers for handling chunk boundaries at different alignment stages
         # (byte alignment to float32, then frame alignment to channel count)
@@ -210,6 +241,68 @@ class SwiftAudioCapture:
             self.warning_messages.append(payload)
             self._warning_codes_sent.add(code)
             self.warning_event.set()
+        self._notify_status_wakeup()
+
+    def _notify_status_wakeup(self) -> None:
+        wakeup = getattr(self, "status_wakeup_event", None)
+        if wakeup is not None:
+            wakeup.set()
+
+    def _open_wakeup_pipes(self) -> None:
+        self._close_wakeup_pipes()
+        lock = getattr(self, "_wakeup_lock", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._wakeup_lock = lock
+        with lock:
+            audio_r, audio_w = os.pipe()
+            status_r, status_w = os.pipe()
+            for fd in (audio_r, audio_w, status_r, status_w):
+                os.set_blocking(fd, False)
+            self._audio_wakeup_r = audio_r
+            self._audio_wakeup_w = audio_w
+            self._status_wakeup_r = status_r
+            self._status_wakeup_w = status_w
+
+    def _signal_wakeup_pipes(self) -> None:
+        lock = getattr(self, "_wakeup_lock", None)
+        if lock is None:
+            return
+        with lock:
+            for fd in (
+                getattr(self, "_audio_wakeup_w", None),
+                getattr(self, "_status_wakeup_w", None),
+            ):
+                if fd is None:
+                    continue
+                try:
+                    os.write(fd, b"\x01")
+                except (BlockingIOError, OSError):
+                    pass
+
+    def _close_wakeup_pipes(
+        self,
+        *,
+        close_audio: bool = True,
+        close_status: bool = True,
+    ) -> None:
+        lock = getattr(self, "_wakeup_lock", None)
+        if lock is None:
+            return
+        attrs = []
+        if close_audio:
+            attrs.extend(("_audio_wakeup_r", "_audio_wakeup_w"))
+        if close_status:
+            attrs.extend(("_status_wakeup_r", "_status_wakeup_w"))
+        with lock:
+            for attr in attrs:
+                fd = getattr(self, attr, None)
+                if fd is not None:
+                    setattr(self, attr, None)
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
 
     def _missing_audio_help(self) -> str:
         backend = self.helper_capture_backend
@@ -327,6 +420,7 @@ class SwiftAudioCapture:
             print(f"  Swift helper process started (PID: {self.process.pid})", file=sys.stderr)
 
             self._recording_event.set()
+            self._open_wakeup_pipes()
 
             # Start threads to read stdout (audio) and stderr (status)
             self._stdout_thread = threading.Thread(target=self._read_audio_data, daemon=True)
@@ -370,15 +464,18 @@ class SwiftAudioCapture:
             return False
 
     def _read_audio_data(self):
-        """Read raw PCM float32 audio data from stdout."""
-        import os
+        """Read raw PCM float32 audio data from stdout with read batching and event wakeup."""
         import select
 
-        # Buffer size: ~100ms of audio at a time
-        # float32 = 4 bytes per sample, stereo = 2 channels
-        # Swift sends interleaved samples: L R L R L R ...
-        chunk_frames = int(self.sample_rate * 0.1)  # 100ms worth of frames
-        chunk_bytes = chunk_frames * self._pcm_aligner.bytes_per_sample * self.channels
+        # Target ~4096 frames (~85 ms at 48 kHz) per batch, matching the mic
+        # callback blocksize while flushing partial reads within 60 ms.
+        frame_bytes = self._pcm_aligner.bytes_per_sample * self.channels
+        target_batch_frames = max(
+            1024,
+            int(round(self.sample_rate * (SWIFT_PIPE_BATCH_FRAMES_AT_48K / 48000.0))),
+        )
+        target_batch_bytes = target_batch_frames * frame_bytes
+        chunk_bytes = max(target_batch_bytes, int(self.sample_rate * 0.1) * frame_bytes)
 
         # Track samples for debugging
         total_samples = 0
@@ -390,12 +487,36 @@ class SwiftAudioCapture:
             return
 
         stdout_fd = process.stdout.fileno()
+        wakeup_r = getattr(self, "_audio_wakeup_r", None)
+        read_fds = [process.stdout] if wakeup_r is None else [process.stdout, wakeup_r]
         process_audio_bytes = self._pcm_aligner.process_audio_bytes
 
         # Track time for "no audio" warning
-        import time
-        start_time = time.time()
+        start_time = time.monotonic()
         no_audio_warning_sent = False
+        pending_parts: list[bytes] = []
+        pending_len = 0
+        batch_deadline = 0.0
+        saw_eof = False
+
+        def flush_pending() -> bool:
+            nonlocal pending_len, total_samples, chunk_count
+            if pending_len <= 0:
+                return True
+            payload = pending_parts[0] if len(pending_parts) == 1 else b"".join(pending_parts)
+            pending_parts.clear()
+            pending_len = 0
+            audio_data = process_audio_bytes(payload)
+            if audio_data is None:
+                return True
+            chunk_peak = _float32_peak(audio_data)
+            if not self._ingest_audio_chunk(audio_data, chunk_peak=chunk_peak):
+                return False
+            total_samples += len(audio_data)
+            chunk_count += 1
+            if chunk_count == 1:
+                print(f"  First audio chunk received: {len(audio_data)} samples", file=sys.stderr)
+            return True
 
         try:
             while self.process:
@@ -405,16 +526,51 @@ class SwiftAudioCapture:
                 if process.poll() is not None and not self._recording_event.is_set():
                     break
 
-                # Use select to check if data is available (100ms timeout)
-                # This prevents blocking forever and allows clean shutdown
-                ready, _, _ = select.select([process.stdout], [], [], 0.1)
+                recording_active = self._recording_event.is_set()
+                if pending_len > 0:
+                    remaining = batch_deadline - time.monotonic()
+                    if remaining <= 0.0 or not recording_active:
+                        if not flush_pending():
+                            break
+                        continue
+                    timeout: Optional[float] = remaining
+                elif not recording_active:
+                    # Stop/cleanup already waited for the child (or timed out);
+                    # do a non-blocking drain check and exit promptly.
+                    timeout = 0.0
+                elif not no_audio_warning_sent and chunk_count == 0:
+                    timeout = max(0.05, 3.0 - (time.monotonic() - start_time))
+                elif wakeup_r is not None:
+                    timeout = None
+                else:
+                    timeout = 0.1
+
+                ready, _, _ = select.select(read_fds, [], [], timeout)
+
+                if wakeup_r is not None and wakeup_r in ready:
+                    _drain_fd_nonblocking(wakeup_r)
+                    if process.stdout not in ready:
+                        if pending_len > 0 and not flush_pending():
+                            break
+                        if not self._recording_event.is_set():
+                            break
+                        continue
 
                 if not ready:
-                    if process.poll() is not None:
+                    if pending_len > 0:
+                        if not flush_pending():
+                            break
+                        continue
+                    if not self._recording_event.is_set() or process.poll() is not None:
                         break
 
                     # Warn if no audio received after 3 seconds (and helper is still running)
-                    if not no_audio_warning_sent and chunk_count == 0 and self._recording_event.is_set() and time.time() - start_time > 3.0:
+                    if (
+                        not no_audio_warning_sent
+                        and chunk_count == 0
+                        and self._recording_event.is_set()
+                        and (time.monotonic() - start_time) >= 3.0
+                    ):
                         message = "Desktop audio stream started but no system audio samples have been received."
                         print(f"  WARNING: {message}", file=sys.stderr)
                         print("    - Check that system audio is playing", file=sys.stderr)
@@ -436,38 +592,49 @@ class SwiftAudioCapture:
                 # Unlike file.read(n) which blocks until n bytes are available
                 new_data = os.read(stdout_fd, chunk_bytes)
                 if not new_data:
-                    if process.poll() is not None:
-                        break
-                    continue
-
-                audio_data = process_audio_bytes(new_data)
-                if audio_data is None:
-                    continue
-
-                # Add to buffer or optional sink (thread-safe)
-                chunk_peak = float(np.max(np.abs(audio_data))) if audio_data.size else 0.0
-                if not self._ingest_audio_chunk(audio_data, chunk_peak=chunk_peak):
+                    saw_eof = True
+                    flush_pending()
                     break
 
-                total_samples += len(audio_data)
-                chunk_count += 1
+                # Fast path: already a full batch on a single read (avoid list/join overhead)
+                if pending_len == 0 and (
+                    len(new_data) >= target_batch_bytes or not self._recording_event.is_set()
+                ):
+                    audio_data = process_audio_bytes(new_data)
+                    if audio_data is None:
+                        continue
+                    chunk_peak = _float32_peak(audio_data)
+                    if not self._ingest_audio_chunk(audio_data, chunk_peak=chunk_peak):
+                        break
+                    total_samples += len(audio_data)
+                    chunk_count += 1
+                    if chunk_count == 1:
+                        print(f"  First audio chunk received: {len(audio_data)} samples", file=sys.stderr)
+                    continue
 
-                # Log first chunk to confirm data is flowing
-                if chunk_count == 1:
-                    print(f"  First audio chunk received: {len(audio_data)} samples", file=sys.stderr)
+                if pending_len == 0:
+                    batch_deadline = time.monotonic() + SWIFT_PIPE_BATCH_MAX_WAIT_SECONDS
+                pending_parts.append(new_data)
+                pending_len += len(new_data)
+
+                if pending_len >= target_batch_bytes or not self._recording_event.is_set():
+                    if not flush_pending():
+                        break
+
+            # Flush any buffered tail bytes before final drain.
+            flush_pending()
 
             # Drain any remaining data after stop signal (with size limit to prevent blocking)
             # This ensures we capture audio right up to the stop point
-            if self.process and self.process.stdout:
+            if not saw_eof and self.process and self.process.stdout:
                 try:
                     # Drain up to 4MB of remaining data to preserve tail audio
                     max_drain = 4 * 1024 * 1024
                     drained_total = 0
                     while drained_total < max_drain:
-                        ready, _, _ = select.select([self.process.stdout], [], [], 0.2)
+                        drain_timeout = 0.0 if not self._recording_event.is_set() else 0.2
+                        ready, _, _ = select.select([self.process.stdout], [], [], drain_timeout)
                         if not ready:
-                            if self.process.poll() is not None:
-                                break
                             break
                         new_data = os.read(stdout_fd, chunk_bytes)
                         if not new_data:
@@ -479,7 +646,7 @@ class SwiftAudioCapture:
                         if audio_data is None:
                             continue
 
-                        chunk_peak = float(np.max(np.abs(audio_data))) if audio_data.size else 0.0
+                        chunk_peak = _float32_peak(audio_data)
                         if not self._ingest_audio_chunk(audio_data, chunk_peak=chunk_peak):
                             break
                         total_samples += len(audio_data)
@@ -497,16 +664,22 @@ class SwiftAudioCapture:
                 print(msg, file=sys.stderr)
                 self.last_error = msg
                 self.error_event.set()
+                self._notify_status_wakeup()
 
     def _process_status_line(self, line: str) -> None:
         """Handle one stderr status line from the Swift helper."""
         process_helper_status_line(self, line)
+        if getattr(self, "error_event", None) is not None and self.error_event.is_set():
+            self._notify_status_wakeup()
+        elif getattr(self, "warning_event", None) is not None and self.warning_event.is_set():
+            self._notify_status_wakeup()
 
     def _read_status_messages(self):
-        """Read JSON status messages from stderr."""
+        """Read JSON status messages from stderr without idle polling."""
         import select
 
         message_count = 0
+        wakeup_r = getattr(self, "_status_wakeup_r", None)
         try:
             while self.process:
                 process = self.process
@@ -516,7 +689,30 @@ class SwiftAudioCapture:
                 process_exited = process.poll() is not None
                 should_wait_for_more = self._recording_event.is_set() and not process_exited
 
-                ready, _, _ = select.select([process.stderr], [], [], 0.1 if should_wait_for_more else 0)
+                read_fds = (
+                    [process.stderr, wakeup_r]
+                    if (should_wait_for_more and wakeup_r is not None)
+                    else [process.stderr]
+                )
+                timeout = (
+                    None
+                    if (should_wait_for_more and wakeup_r is not None)
+                    else (0.1 if should_wait_for_more else 0)
+                )
+                ready, _, _ = select.select(read_fds, [], [], timeout)
+
+                if wakeup_r is not None and wakeup_r in ready:
+                    _drain_fd_nonblocking(wakeup_r)
+                    if process.stderr not in ready:
+                        if process.poll() is not None or not self._recording_event.is_set():
+                            # Do one non-blocking drain check before exiting.
+                            ready_final, _, _ = select.select([process.stderr], [], [], 0)
+                            if not ready_final:
+                                break
+                            ready = ready_final
+                        else:
+                            continue
+
                 if not ready:
                     if process_exited or not self._recording_event.is_set():
                         break
@@ -543,7 +739,8 @@ class SwiftAudioCapture:
                     if not ready_more:
                         break
 
-                if not drained_any and (process_exited or not self._recording_event.is_set()):
+                if not drained_any:
+                    # process.stderr was readable yet readline() returned b"" (EOF).
                     break
 
             exit_reason = "unknown"
@@ -627,6 +824,7 @@ class SwiftAudioCapture:
         # Keep self.process assigned until after the stderr thread joins; the
         # status reader uses it to drain final capture_stats diagnostics.
         self._recording_event.clear()
+        self._signal_wakeup_pipes()
 
         if self._stdout_thread and self._stdout_thread.is_alive():
             self._stdout_thread.join(timeout=4.0)
@@ -634,6 +832,10 @@ class SwiftAudioCapture:
                 print("  WARNING: Audio reader thread did not exit cleanly", file=sys.stderr)
         if self._stderr_thread and self._stderr_thread.is_alive():
             self._stderr_thread.join(timeout=4.0)
+        self._close_wakeup_pipes(
+            close_audio=not (self._stdout_thread and self._stdout_thread.is_alive()),
+            close_status=not (self._stderr_thread and self._stderr_thread.is_alive()),
+        )
 
         if exit_code is not None and exit_code != 0:
             print(f"  Swift helper exited with code {exit_code}", file=sys.stderr)
@@ -710,10 +912,12 @@ class SwiftAudioCapture:
             except Exception as sink_err:
                 self.last_error = f"Desktop audio sink failed: {sink_err}"
                 self.error_event.set()
+                self._notify_status_wakeup()
                 return False
             if not accepted:
                 self.last_error = "Desktop audio sink rejected audio (writer backpressure)"
                 self.error_event.set()
+                self._notify_status_wakeup()
                 return False
             with self.buffer_lock:
                 self._sink_chunk_count += 1
@@ -737,6 +941,7 @@ class SwiftAudioCapture:
         """Clean up resources, joining reader threads before returning."""
         self._recording_event.clear()
         self._ready_event.clear()
+        self._signal_wakeup_pipes()
 
         if self.process and self.process.poll() is None:
             try:
@@ -755,6 +960,10 @@ class SwiftAudioCapture:
         if self._stderr_thread and self._stderr_thread.is_alive():
             self._stderr_thread.join(timeout=4.0)
 
+        self._close_wakeup_pipes(
+            close_audio=not (self._stdout_thread and self._stdout_thread.is_alive()),
+            close_status=not (self._stderr_thread and self._stderr_thread.is_alive()),
+        )
         self.process = None
         self._stdout_thread = None
         self._stderr_thread = None

@@ -18,6 +18,7 @@ class SwiftPcmAligner:
     def __init__(self, channels: int, *, bytes_per_sample: int = 4):
         self.channels = channels
         self.bytes_per_sample = bytes_per_sample
+        self._frame_bytes = bytes_per_sample * channels
         self.partial_bytes: bytes = b''
         self.partial_samples: Optional[np.ndarray] = None
 
@@ -79,6 +80,13 @@ class SwiftPcmAligner:
 
     def process_audio_bytes(self, data: bytes) -> Optional[np.ndarray]:
         """Process raw bytes into audio frames through both alignment stages."""
+        if (
+            not self.partial_bytes
+            and self.partial_samples is None
+            and data
+            and len(data) % self._frame_bytes == 0
+        ):
+            return np.frombuffer(data, dtype=np.float32).reshape(-1, self.channels)
         samples = self.bytes_to_samples(data)
         if samples is None:
             return None

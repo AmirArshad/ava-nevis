@@ -7,13 +7,15 @@ must never be scan-imported as meeting audio.
 
 from __future__ import annotations
 
+import copy
+from contextlib import contextmanager
 import json
 import os
 import re
 import shutil
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, Iterator, List, Optional, Union
 
 from filelock import FileLock, Timeout
 
@@ -306,9 +308,13 @@ class CaptureManifestCoordinator:
         file_lock: FileLock,
     ) -> None:
         self._session_dir = Path(session_dir)
+        self._manifest_path = self._session_dir / MANIFEST_FILENAME
+        self._temp_manifest_path = self._session_dir / f"{MANIFEST_FILENAME}.tmp"
         self._data = data
         self._file_lock = file_lock
         self._thread_lock = threading.RLock()
+        self._batch_depth = 0
+        self._batch_dirty = False
         self._closed = False
 
     @property
@@ -404,6 +410,36 @@ class CaptureManifestCoordinator:
 
         return cls(session_path, data, file_lock=lock)
 
+    @contextmanager
+    def batch(self) -> Iterator["CaptureManifestCoordinator"]:
+        """Coalesce multiple manifest mutations into a single atomic fsync+replace.
+
+        If any mutation or the final atomic write fails, in-memory state is
+        rolled back to the pre-batch snapshot so partial updates never leak.
+        """
+        with self._thread_lock:
+            self._ensure_open()
+            snapshot = copy.deepcopy(self._data) if self._batch_depth == 0 else None
+            self._batch_depth += 1
+            try:
+                yield self
+            except Exception:
+                self._batch_depth -= 1
+                if self._batch_depth == 0:
+                    self._batch_dirty = False
+                    if snapshot is not None:
+                        self._data = snapshot
+                raise
+            self._batch_depth -= 1
+            if self._batch_depth == 0 and self._batch_dirty:
+                self._batch_dirty = False
+                try:
+                    self._write_atomic_unlocked()
+                except Exception:
+                    if snapshot is not None:
+                        self._data = snapshot
+                    raise
+
     def add_track(
         self,
         name: str,
@@ -433,7 +469,7 @@ class CaptureManifestCoordinator:
                 "segments": [],
             }
             self._data["tracks"][name] = track
-            self._write_atomic_unlocked()
+            self._persist_unlocked()
 
     def commit_track(
         self,
@@ -450,14 +486,26 @@ class CaptureManifestCoordinator:
                 raise CaptureManifestError(f"Unknown track: {name}")
             safe_segments = [_validate_segment_name(item) for item in segments]
             frames = _validate_frame_count(committed_frames, field_name="committedFrames")
-            track["segments"] = safe_segments
-            track["committedFrames"] = frames
+            validated_first_ns = None
             if first_frame_monotonic_ns is not None:
-                track["firstFrameMonotonicNs"] = _validate_frame_count(
+                validated_first_ns = _validate_frame_count(
                     first_frame_monotonic_ns,
                     field_name="firstFrameMonotonicNs",
                 )
-            self._write_atomic_unlocked()
+            if (
+                track["segments"] == safe_segments
+                and track["committedFrames"] == frames
+                and (
+                    validated_first_ns is None
+                    or track.get("firstFrameMonotonicNs") == validated_first_ns
+                )
+            ):
+                return
+            track["segments"] = safe_segments
+            track["committedFrames"] = frames
+            if validated_first_ns is not None:
+                track["firstFrameMonotonicNs"] = validated_first_ns
+            self._persist_unlocked()
 
     def set_state(self, state: str) -> None:
         with self._thread_lock:
@@ -465,7 +513,7 @@ class CaptureManifestCoordinator:
             if state not in VALID_STATES:
                 raise CaptureManifestError(f"Invalid capture state: {state!r}")
             self._data["state"] = state
-            self._write_atomic_unlocked()
+            self._persist_unlocked()
 
     def set_processing_profile(self, profile: str) -> None:
         with self._thread_lock:
@@ -473,7 +521,7 @@ class CaptureManifestCoordinator:
             if profile not in VALID_PROCESSING_PROFILES:
                 raise CaptureManifestError(f"Invalid processingProfile: {profile!r}")
             self._data["processingProfile"] = profile
-            self._write_atomic_unlocked()
+            self._persist_unlocked()
 
     def set_mix_params(
         self,
@@ -489,7 +537,7 @@ class CaptureManifestCoordinator:
                 "desktopVolume": float(desktop_volume),
                 "micBoost": float(mic_boost),
             }
-            self._write_atomic_unlocked()
+            self._persist_unlocked()
 
     def set_alignment(
         self,
@@ -512,13 +560,13 @@ class CaptureManifestCoordinator:
                     int(mic_leading_pad_frames), field_name="micLeadingPadFrames"
                 ),
             }
-            self._write_atomic_unlocked()
+            self._persist_unlocked()
 
     def set_include_desktop(self, include: bool) -> None:
         with self._thread_lock:
             self._ensure_open()
             self._data["includeDesktop"] = bool(include)
-            self._write_atomic_unlocked()
+            self._persist_unlocked()
 
     def set_primary_track(self, name: str) -> None:
         """Persist the source that defines one-track finalization geometry."""
@@ -531,7 +579,7 @@ class CaptureManifestCoordinator:
                     f"primaryTrack {name!r} is missing from capture tracks"
                 )
             self._data["primaryTrack"] = name
-            self._write_atomic_unlocked()
+            self._persist_unlocked()
 
     def set_final_relative_path(self, relative_path: str) -> None:
         with self._thread_lock:
@@ -547,7 +595,7 @@ class CaptureManifestCoordinator:
             if not _SAFE_RELATIVE_FILE_RE.match(relative_path):
                 raise CaptureManifestError(f"Invalid finalRelativePath: {relative_path!r}")
             self._data["finalRelativePath"] = relative_path
-            self._write_atomic_unlocked()
+            self._persist_unlocked()
 
     def get_track(self, name: str) -> Dict[str, Any]:
         with self._thread_lock:
@@ -562,7 +610,7 @@ class CaptureManifestCoordinator:
 
     def to_dict(self) -> Dict[str, Any]:
         with self._thread_lock:
-            return json.loads(json.dumps(self._data))
+            return copy.deepcopy(self._data)
 
     def close(self) -> None:
         with self._thread_lock:
@@ -578,12 +626,16 @@ class CaptureManifestCoordinator:
         if self._closed:
             raise CaptureManifestError("Capture manifest coordinator is closed")
 
+    def _persist_unlocked(self) -> None:
+        if self._batch_depth > 0:
+            self._batch_dirty = True
+            return
+        self._write_atomic_unlocked()
+
     def _write_atomic_unlocked(self) -> None:
-        manifest_path = self._session_dir / MANIFEST_FILENAME
-        temp_path = self._session_dir / f"{MANIFEST_FILENAME}.tmp"
         payload = json.dumps(self._data, indent=2, sort_keys=True) + "\n"
-        with open(temp_path, "w", encoding="utf-8", newline="\n") as handle:
+        with open(self._temp_manifest_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp_path, manifest_path)
+        os.replace(self._temp_manifest_path, self._manifest_path)

@@ -27,8 +27,9 @@ PathLike = Union[str, Path]
 
 DEFAULT_MAX_QUEUE_BYTES = 8 * 1024 * 1024
 DEFAULT_SEGMENT_BYTES = 64 * 1024 * 1024
+DEFAULT_SEGMENT_BUFFER_BYTES = 256 * 1024
 DEFAULT_STALL_TIMEOUT_S = 30.0
-DEFAULT_FLUSH_INTERVAL_S = 1.0
+DEFAULT_FLUSH_INTERVAL_S = 5.0
 SOFT_HIGH_WATER_RATIO = 0.75
 # Bound silence-fill allocations independently of segment size (64 MiB segments
 # must not imply 64 MiB zero buffers for long Windows desktop gaps).
@@ -92,7 +93,7 @@ class TrackSpool:
         clock: Callable[[], float] = time.monotonic,
         pause_writer: Optional[threading.Event] = None,
         close_join_timeout_s: Optional[float] = None,
-        idle_poll_timeout_s: float = 0.05,
+        idle_poll_timeout_s: Optional[float] = None,
     ) -> None:
         if max_queue_bytes <= 0:
             raise ValueError("max_queue_bytes must be positive")
@@ -102,7 +103,7 @@ class TrackSpool:
             raise ValueError("stall_timeout_s must be positive")
         if flush_interval_s <= 0:
             raise ValueError("flush_interval_s must be positive")
-        if idle_poll_timeout_s <= 0:
+        if idle_poll_timeout_s is not None and idle_poll_timeout_s <= 0:
             raise ValueError("idle_poll_timeout_s must be positive")
 
         self._coordinator = manifest_coordinator
@@ -113,10 +114,13 @@ class TrackSpool:
         self._dtype = dtype
         self._frame_bytes = frame_byte_size(channels, dtype)
         self._max_queue_bytes = int(max_queue_bytes)
+        self._soft_limit_bytes = int(self._max_queue_bytes * SOFT_HIGH_WATER_RATIO)
         self._segment_bytes = int(segment_bytes)
         self._stall_timeout_s = float(stall_timeout_s)
         self._flush_interval_s = float(flush_interval_s)
-        self._idle_poll_timeout_s = float(idle_poll_timeout_s)
+        self._idle_poll_timeout_s = (
+            float(idle_poll_timeout_s) if idle_poll_timeout_s is not None else None
+        )
         self._idle_empty_polls = 0
         self._on_soft_warning = on_soft_warning
         self._clock = clock
@@ -137,9 +141,11 @@ class TrackSpool:
         self._written_frames = 0
         self._committed_frames = 0
         self._segments: List[str] = []
+        self._committed_segments: List[str] = []
         self._current_handle = None
         self._current_segment_name: Optional[str] = None
         self._current_segment_bytes = 0
+        self._handle_dirty = False
         self._segment_index = 0
         # Advances only when committedFrames increase (or forced commit).
         self._last_commit_advance_at = self._clock()
@@ -184,22 +190,22 @@ class TrackSpool:
     def append(self, pcm: bytes, frame_position: Optional[int] = None) -> bool:
         if self._closed or self._failed:
             return False
-        if not isinstance(pcm, (bytes, bytearray, memoryview)):
+        if type(pcm) is bytes:
+            payload = pcm
+        elif isinstance(pcm, (bytes, bytearray, memoryview)):
+            payload = bytes(pcm)
+        else:
             raise TypeError("pcm must be bytes-like")
-        payload = bytes(pcm)
-        if len(payload) % self._frame_bytes != 0:
+        payload_len = len(payload)
+        if payload_len % self._frame_bytes != 0:
             raise ValueError(
-                f"PCM byte length {len(payload)} is not divisible by frame size {self._frame_bytes}"
+                f"PCM byte length {payload_len} is not divisible by frame size {self._frame_bytes}"
             )
         if frame_position is not None:
             if isinstance(frame_position, bool) or not isinstance(frame_position, int) or frame_position < 0:
                 raise ValueError("frame_position must be a non-negative int")
 
-        if self._is_stalled():
-            self._mark_failed("sustained no-progress")
-            return False
-
-        # The closed check, the byte accounting, and the enqueue all happen
+        # The closed check, stall check, byte accounting, and enqueue all happen
         # under one lock, and close() flips _closed under the same lock. Without
         # that, a chunk could pass the check, close() could complete (writer
         # joined, segments closed), and the enqueue would then report success
@@ -207,27 +213,33 @@ class TrackSpool:
         with self._queued_lock:
             if self._closed or self._failed:
                 return False
-            if self._queued_bytes + len(payload) > self._max_queue_bytes:
+            if (
+                self._queued_bytes > 0
+                and self._pending_since is not None
+                and (self._clock() - self._pending_since) >= self._stall_timeout_s
+            ):
+                self._mark_failed("sustained no-progress")
+                return False
+            if self._queued_bytes + payload_len > self._max_queue_bytes:
                 self._mark_failed("hard queue cap exceeded")
                 return False
             was_empty = self._queued_bytes <= 0
-            self._queued_bytes += len(payload)
+            self._queued_bytes += payload_len
             if was_empty and self._queued_bytes > 0:
                 self._pending_since = self._clock()
             queued_after = self._queued_bytes
             try:
                 self._queue.put_nowait((payload, frame_position))
             except queue.Full:
-                self._queued_bytes = max(0, self._queued_bytes - len(payload))
+                self._queued_bytes = max(0, self._queued_bytes - payload_len)
                 if self._queued_bytes <= 0:
                     self._pending_since = None
                 self._mark_failed("queue put failed")
                 return False
 
-        soft_limit = int(self._max_queue_bytes * SOFT_HIGH_WATER_RATIO)
         if (
             not self._soft_warning_emitted
-            and queued_after >= soft_limit
+            and queued_after >= self._soft_limit_bytes
             and callable(self._on_soft_warning)
         ):
             self._soft_warning_emitted = True
@@ -319,6 +331,22 @@ class TrackSpool:
         if self._fail_reason is None:
             self._fail_reason = reason
 
+    def _has_uncommitted_data(self) -> bool:
+        return (
+            self._written_frames != self._committed_frames
+            or self._segments != self._committed_segments
+        )
+
+    def _next_wait_timeout(self) -> Optional[float]:
+        if self._idle_poll_timeout_s is not None:
+            return self._idle_poll_timeout_s
+        if not self._has_uncommitted_data():
+            # Everything written is already durably committed; block indefinitely
+            # until the next chunk or close() sentinel arrives.
+            return None
+        remaining = self._flush_interval_s - (self._clock() - self._last_flush_at)
+        return max(0.0, remaining)
+
     def _writer_loop(self) -> None:
         try:
             while True:
@@ -327,8 +355,13 @@ class TrackSpool:
                     self._test_block_writer.wait(timeout=0.05)
                     continue
 
+                timeout = self._next_wait_timeout()
+                if timeout is not None and timeout <= 0.0:
+                    self._flush_and_commit(force=False)
+                    continue
+
                 try:
-                    item = self._queue.get(timeout=self._idle_poll_timeout_s)
+                    item = self._queue.get(timeout=timeout)
                 except queue.Empty:
                     self._idle_empty_polls += 1
                     self._flush_and_commit(force=False)
@@ -338,16 +371,44 @@ class TrackSpool:
                     self._flush_and_commit(force=True)
                     return
 
-                payload, frame_position = item
+                # Drain any immediately queued chunks in one batch to cut lock/GIL churn.
+                drained_bytes = 0
+                stop_requested = False
+                current = item
+                while True:
+                    payload, frame_position = current
+                    drained_bytes += len(payload)
+
+                    if self._test_raise_on_write:
+                        with self._queued_lock:
+                            self._queued_bytes = max(0, self._queued_bytes - drained_bytes)
+                            if self._queued_bytes <= 0:
+                                self._pending_since = None
+                        raise RuntimeError("injected writer failure")
+
+                    self._apply_chunk(payload, frame_position)
+
+                    if self._test_block_writer is not None and not self._test_block_writer.is_set():
+                        break
+
+                    try:
+                        nxt = self._queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    if nxt is None:
+                        stop_requested = True
+                        break
+                    current = nxt
+
                 with self._queued_lock:
-                    self._queued_bytes = max(0, self._queued_bytes - len(payload))
+                    self._queued_bytes = max(0, self._queued_bytes - drained_bytes)
                     if self._queued_bytes <= 0:
                         self._pending_since = None
 
-                if self._test_raise_on_write:
-                    raise RuntimeError("injected writer failure")
+                if stop_requested:
+                    self._flush_and_commit(force=True)
+                    return
 
-                self._apply_chunk(payload, frame_position)
                 self._flush_and_commit(force=False)
         except Exception as exc:  # noqa: BLE001 - surface via append False
             self._mark_failed(f"writer exception: {exc}")
@@ -410,21 +471,25 @@ class TrackSpool:
             remaining -= chunk_frames
 
     def _write_bytes(self, payload: bytes) -> None:
+        payload_len = len(payload)
         offset = 0
-        while offset < len(payload):
+        while offset < payload_len:
             self._ensure_segment_open()
             remaining_capacity = self._segment_bytes - self._current_segment_bytes
             if remaining_capacity <= 0:
                 self._roll_segment()
                 continue
-            take = min(len(payload) - offset, remaining_capacity)
+            take = min(payload_len - offset, remaining_capacity)
             # Keep frame alignment inside a segment.
             take -= take % self._frame_bytes
             if take <= 0:
                 self._roll_segment()
                 continue
-            view = payload[offset : offset + take]
-            self._current_handle.write(view)
+            if offset == 0 and take == payload_len:
+                self._current_handle.write(payload)
+            else:
+                self._current_handle.write(memoryview(payload)[offset : offset + take])
+            self._handle_dirty = True
             self._current_segment_bytes += take
             offset += take
             if self._current_segment_bytes >= self._segment_bytes:
@@ -435,9 +500,10 @@ class TrackSpool:
             return
         name = f"{self._track_name}_{self._segment_index:04d}.pcm.part"
         path = self._session_dir / name
-        self._current_handle = open(path, "ab")
+        self._current_handle = open(path, "ab", buffering=DEFAULT_SEGMENT_BUFFER_BYTES)
         self._current_segment_name = name
         self._current_segment_bytes = path.stat().st_size if path.exists() else 0
+        self._handle_dirty = False
         if name not in self._segments:
             self._segments.append(name)
 
@@ -450,8 +516,10 @@ class TrackSpool:
         if self._current_handle is None:
             return
         try:
-            self._current_handle.flush()
-            os.fsync(self._current_handle.fileno())
+            if self._handle_dirty:
+                self._current_handle.flush()
+                os.fsync(self._current_handle.fileno())
+                self._handle_dirty = False
         finally:
             self._current_handle.close()
             self._current_handle = None
@@ -462,30 +530,39 @@ class TrackSpool:
         """Fsync + manifest commit at most once per flush_interval unless forced.
 
         ``writtenFrames`` may be ahead of ``committedFrames`` between intervals.
-        Stall detection uses ``_pending_since`` (queued work age), not idle gaps.
-        Interval pacing uses ``_last_flush_at`` so idle tracks do not rewrite the
-        manifest on every Empty poll.
+        The first written chunk commits promptly so crash recovery immediately
+        sees the active segment; subsequent steady-state commits are paced by
+        ``flush_interval_s`` and skipped entirely when no new frames were written.
         """
         now = self._clock()
-        if not force and (now - self._last_flush_at) < self._flush_interval_s:
+        if not self._has_uncommitted_data():
+            if not force:
+                self._last_flush_at = now
             return
 
-        if self._current_handle is not None:
+        initial_commit = self._committed_frames == 0 and self._written_frames > 0
+        if not force and not initial_commit and (now - self._last_flush_at) < self._flush_interval_s:
+            return
+
+        if self._current_handle is not None and self._handle_dirty:
             self._current_handle.flush()
             os.fsync(self._current_handle.fileno())
+            self._handle_dirty = False
 
         with self._commit_lock:
             previous = self._committed_frames
+            segments_snapshot = list(self._segments)
             try:
                 self._coordinator.commit_track(
                     self._track_name,
-                    segments=list(self._segments),
+                    segments=segments_snapshot,
                     committed_frames=self._written_frames,
                 )
             except CaptureManifestError as exc:
                 self._mark_failed(f"manifest commit failed: {exc}")
                 return
             self._committed_frames = self._written_frames
+            self._committed_segments = segments_snapshot
             self._last_flush_at = self._clock()
             if self._committed_frames != previous or force:
                 self._last_commit_advance_at = self._last_flush_at
