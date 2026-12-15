@@ -267,6 +267,18 @@ the tree. Unknown entries such as `windows` are kept, the jail folder goes only
 when empty, the cached CUDA status is invalidated after a removal, and a JSON
 report is logged only when something changed.
 
+**Parakeet staging cleanup.** `src/main-process/parakeet-staging-cleanup.js`
+runs once per start on `gpuResourceActionQueue` after the two cleanups above,
+with the same skip rules and the same path jail
+(`userData/ai-addons/staging/parakeet`). Quitting mid-setup leaves the staging
+tree `setupParakeet` would have removed, and nothing reads a staging tree
+across starts, so every child directory whose name is an operation id (a UUID,
+or the `operation` fallback of `stagingDir()`) is removed — except one whose
+operation is still in flight in this process
+(`transcriptionService.getActiveDownloadsSnapshot()`; everything is kept when
+that list cannot be read). Unknown entries are kept, the jail folder goes only
+when empty, and a JSON report is logged only when something changed.
+
 ### GPU compute serialization and timeouts
 
 One main-process queue (`aiComputeActionQueue`, from `src/main/ai-compute-queue.js`) so only one GPU-heavy job runs at a time.

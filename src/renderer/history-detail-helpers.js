@@ -19,6 +19,11 @@
   const TRANSCRIPT_TIMESTAMP_LINE_RE = /^(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?)\s+-\s+(\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(.*)$/;
   const SPEAKER_PREFIX_RE = /^(Speaker\s+\d+|SPEAKER_\d{2}|Unknown):\s*(.*)$/i;
   const UNTIMED_SPEAKER_RE = /^\*\*([^*\n:]{1,64}):\*\*\s*(.*)$/;
+  // CommonMark does not open or close underscore emphasis inside a word, so an
+  // underscore with a word character on the outside is literal text (file
+  // names, SPEAKER_00). The run must also not start or end with a space.
+  const UNDERSCORE_STRONG_RE = /(^|[^\p{L}\p{N}_])__([^_\s](?:[^_]*[^_\s])?)__(?![\p{L}\p{N}_])/gu;
+  const UNDERSCORE_EMPHASIS_RE = /(^|[^\p{L}\p{N}_])_([^_\s](?:[^_]*[^_\s])?)_(?![\p{L}\p{N}_])/gu;
 
   function normalizeHistoryDetailTab(tab) {
     const normalized = String(tab || '').trim();
@@ -31,9 +36,11 @@
       .replace(/\[([^\]]+)]\([^)]+\)/g, '$1')
       .replace(/`([^`]*)`/g, '$1')
       .replace(/\*\*([^*]+)\*\*/g, '$1')
-      .replace(/__([^_]+)__/g, '$1')
+      // Underscore emphasis only outside a word, as CommonMark reads it, so a
+      // file name like meeting_2026_12_15_notes.md keeps its underscores.
+      .replace(UNDERSCORE_STRONG_RE, '$1$2')
       .replace(/\*([^*]+)\*/g, '$1')
-      .replace(/_([^_]+)_/g, '$1')
+      .replace(UNDERSCORE_EMPHASIS_RE, '$1$2')
       .replace(/\s+/g, ' ')
       .trim();
   }

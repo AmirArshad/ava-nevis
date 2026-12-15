@@ -724,6 +724,38 @@ function scheduleRetiredLinuxCudaCleanup() {
   });
 }
 
+// Remove Parakeet staging trees left by a setup that the app quit out of
+// (userData/ai-addons/staging/parakeet/<operationId>). Same queue, guards and
+// path jail as the two cleanups above; a tree whose operation is still in
+// flight in this process is kept.
+function scheduleStaleParakeetStagingCleanup() {
+  if (isQuitCommitted()) return;
+  const canContinueCleanup = () => !isQuitCommitted()
+    && !isLocalAiActivityBlockingCleanup()
+    && !isRecorderActiveForCleanup();
+  void gpuResourceActionQueue.enqueue(async () => {
+    if (!canContinueCleanup()) {
+      console.log('Parakeet staging cleanup skipped: local AI work or recording is active or the app is quitting. It runs again next start.');
+      return;
+    }
+    const { cleanupParakeetStagingLeftovers } = require('./main-process/parakeet-staging-cleanup');
+    const report = await cleanupParakeetStagingLeftovers({
+      userDataDir: app.getPath('userData'),
+      activeOperationIds: () => (transcriptionService
+        && typeof transcriptionService.getActiveDownloadsSnapshot === 'function'
+        ? transcriptionService.getActiveDownloadsSnapshot()
+        : []),
+      platform: process.platform,
+      shouldContinue: canContinueCleanup,
+    });
+    if (report.removed.length || report.refused.length || report.errors.length || report.stopped) {
+      console.log('Parakeet staging cleanup:', JSON.stringify(report));
+    }
+  }).catch((error) => {
+    console.warn('Parakeet staging cleanup failed:', error?.message || error);
+  });
+}
+
 function openTrustedExternalUrl(url) {
   const trustedUrl = resolveExternalUrl(url);
   if (!trustedUrl) {
@@ -1818,6 +1850,7 @@ function runDeferredStartupTasks() {
 
   scheduleRetiredWhisperCleanup();
   scheduleRetiredLinuxCudaCleanup();
+  scheduleStaleParakeetStagingCleanup();
 
   // Passive Windows system CUDA 13 + cuDNN 9 detection once on startup in both
   // Direct and Store builds (Decision C1, H-8; never blocks launch).

@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {
   buildAiAddonControlState,
   canRunAiAddonControlAction,
+  cleanMarkdownText,
   getUnsupportedAiAddonFootprintRows,
   getDiarizationHardwareRequirement,
   getDiarizationSetupMessage,
@@ -856,4 +857,44 @@ test('buildRecordingSpeakerSetupGuidance handles error, setup-hint, and historic
     'Speaker Identification is set up on this device. Retry transcription or check available GPU memory if it fails again.',
   );
   assert.doesNotMatch(readyRecovery.recoveryHint, /added automatically to new transcripts/i);
+});
+
+test('cleanMarkdownText keeps intraword underscores while stripping real emphasis', () => {
+  // The transcript File line: a file name must survive display cleanup intact.
+  assert.equal(
+    cleanMarkdownText('**File:** meeting_2026_12_15_notes.md'),
+    'File: meeting_2026_12_15_notes.md',
+  );
+  assert.equal(cleanMarkdownText('audio_import_2026.wav'), 'audio_import_2026.wav');
+  assert.equal(cleanMarkdownText('SPEAKER_00: hello'), 'SPEAKER_00: hello');
+  assert.equal(cleanMarkdownText('snake_case and __dunder__ mixed'), 'snake_case and dunder mixed');
+
+  // Real emphasis is still stripped.
+  assert.equal(cleanMarkdownText('_emphasis_ here'), 'emphasis here');
+  assert.equal(cleanMarkdownText('__strong__ here'), 'strong here');
+  assert.equal(cleanMarkdownText('a _mid sentence_ note'), 'a mid sentence note');
+  assert.equal(cleanMarkdownText('(_parenthesised_)'), '(parenthesised)');
+  assert.equal(cleanMarkdownText('_one_ and _two_'), 'one and two');
+  assert.equal(cleanMarkdownText('**bold** and *star* and `code`'), 'bold and star and code');
+  assert.equal(cleanMarkdownText('[link](https://example.test/a_b)'), 'link');
+
+  // A run that only looks like emphasis is left alone.
+  assert.equal(cleanMarkdownText('_ not emphasis _'), '_ not emphasis _');
+  assert.equal(cleanMarkdownText('leading_ and _trailing'), 'leading_ and _trailing');
+});
+
+test('transcript segments keep underscores in file names and speaker keys', () => {
+  const segments = parseTranscriptMarkdownSegments([
+    '# Audio Transcript',
+    '',
+    '**File:** meeting_2026_12_15_notes.md',
+    '',
+    '## Transcript',
+    '',
+    '**[00:00 - 00:04]** **SPEAKER_00:** opened budget_2026_q1.xlsx',
+  ].join('\n'));
+  const fileLine = segments.find((segment) => segment.speaker === 'File');
+  assert.equal(fileLine.text, 'meeting_2026_12_15_notes.md');
+  const spoken = segments.find((segment) => segment.speaker === 'SPEAKER_00');
+  assert.equal(spoken.text, 'opened budget_2026_q1.xlsx');
 });

@@ -8,6 +8,7 @@ the app's catalog pinning and checksum verification in JavaScript.
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import math
@@ -18,7 +19,8 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Iterator, Tuple
+from urllib.parse import urlsplit
 
 from common.sensitive_text import redact_sensitive_text
 
@@ -29,6 +31,135 @@ SPEED_MIN_SAMPLE_SECONDS = 0.15
 
 class _ArtifactIntegrityError(RuntimeError):
     """Raised when a downloaded artifact fails path, size, or checksum validation."""
+
+
+# Plain download failure messages, word for word the ones the Node downloader
+# shows (src/ai-addon/download-helpers.js: createDownloadError and friends), so
+# a bundled-Python download and a Node download fail the same way for the user.
+# The raw exception still goes to stderr for the log.
+DOWNLOAD_ERROR_PREFIX = "Download failed: "
+DEFAULT_DOWNLOAD_HOST = "huggingface.co"
+
+_CONNECT_FAILURE_NAMES = frozenset({
+    "ConnectTimeout",
+    "ConnectTimeoutError",
+    "ConnectionRefusedError",
+    "MaxRetryError",
+    "NameResolutionError",
+    "NewConnectionError",
+    "ProxyError",
+    "gaierror",
+    "herror",
+})
+_CONNECT_FAILURE_ERRNOS = frozenset(
+    getattr(errno, name)
+    for name in ("ECONNREFUSED", "EHOSTUNREACH", "ENETDOWN", "ENETUNREACH", "EHOSTDOWN")
+    if hasattr(errno, name)
+)
+_INTERRUPTED_NAMES = frozenset({
+    "BrokenPipeError",
+    "ChunkedEncodingError",
+    "ConnectionAbortedError",
+    "ConnectionResetError",
+    "IncompleteRead",
+    "ProtocolError",
+    "ReadTimeout",
+    "ReadTimeoutError",
+    "Timeout",
+    "TimeoutError",
+})
+_INTERRUPTED_ERRNOS = frozenset(
+    getattr(errno, name)
+    for name in ("ECONNRESET", "ECONNABORTED", "EPIPE", "ETIMEDOUT")
+    if hasattr(errno, name)
+)
+
+
+def _download_host() -> str:
+    """The host the user is told about: the configured HF endpoint."""
+    endpoint = os.environ.get("HF_ENDPOINT") or ""
+    try:
+        host = urlsplit(endpoint).hostname
+    except ValueError:
+        host = None
+    return host or DEFAULT_DOWNLOAD_HOST
+
+
+def _exception_chain(exc: BaseException) -> Iterator[BaseException]:
+    """The exception and everything it was raised from, innermost last."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        yield current
+        current = current.__cause__ or current.__context__
+
+
+def _http_status_code(error: BaseException) -> int | None:
+    response = getattr(error, "response", None)
+    for value in (getattr(response, "status_code", None), getattr(error, "status_code", None)):
+        try:
+            status = int(value)
+        except (TypeError, ValueError):
+            continue
+        if 400 <= status <= 599:
+            return status
+    return None
+
+
+def describe_download_failure(exc: BaseException) -> Tuple[str, str]:
+    """Map a download exception to the Node downloader's (code, message) pair."""
+    if isinstance(exc, _ArtifactIntegrityError):
+        text = str(exc).lower()
+        if "checksum" in text:
+            return "CHECKSUM_MISMATCH", "the file checksum does not match the expected value. Try again."
+        if "larger" in text:
+            return "CHECKSUM_MISMATCH", "the file is larger than expected. Try again later."
+        return "CHECKSUM_MISMATCH", "could not verify the file. Try again."
+
+    chain = list(_exception_chain(exc))
+    for error in chain:
+        status = _http_status_code(error)
+        if status is not None:
+            return "HTTP_ERROR", f"{_download_host()} returned HTTP {status}. Try again later."
+    for error in chain:
+        if getattr(error, "errno", None) == errno.ENOSPC:
+            return "DISK_SPACE", "not enough free disk space. Free up space and try again."
+    for error in chain:
+        name = type(error).__name__
+        errno_value = getattr(error, "errno", None)
+        # The connection was made and then broke: the same wording the Node
+        # downloader uses once a response stream exists.
+        if name in _INTERRUPTED_NAMES or errno_value in _INTERRUPTED_ERRNOS:
+            return "CONNECTION_INTERRUPTED", "the connection was interrupted. Check your connection and try again."
+        # Never reached the host at all (DNS, offline, refused).
+        if name in _CONNECT_FAILURE_NAMES or errno_value in _CONNECT_FAILURE_ERRNOS:
+            return (
+                "CONNECTION_FAILED",
+                f"could not connect to {_download_host()}. Check your connection and try again.",
+            )
+    for error in chain:
+        # requests.ConnectionError and urllib3 errors that carry no usable
+        # detail still mean the transfer never completed.
+        if "Connection" in type(error).__name__ or "Timeout" in type(error).__name__:
+            return "CONNECTION_INTERRUPTED", "the connection was interrupted. Check your connection and try again."
+    if isinstance(exc, OSError):
+        return (
+            "FILE_WRITE",
+            "could not save the file. Check free disk space and folder permissions, then try again.",
+        )
+    return "", ""
+
+
+def download_failure_event(exc: BaseException) -> Dict[str, Any]:
+    """The stdout error event for a failed download: plain message, no raw network text."""
+    code, message = describe_download_failure(exc)
+    if not message:
+        return {"type": "error", "message": _safe_error(exc)}
+    event: Dict[str, Any] = {"type": "error", "message": f"{DOWNLOAD_ERROR_PREFIX}{message}"}
+    if code:
+        event["code"] = code
+    return event
 
 
 def _emit(event: Dict[str, Any]) -> None:
@@ -354,12 +485,9 @@ def main() -> None:
             cache_root=args.cache_root,
         )
         _emit({"type": "result", **result})
-    except _ArtifactIntegrityError as exc:
-        _emit({"type": "error", "code": "CHECKSUM_MISMATCH", "message": _safe_error(exc)})
-        print(f"ERROR: {_safe_error(exc)}", file=sys.stderr)
-        sys.exit(1)
     except Exception as exc:
-        _emit({"type": "error", "message": _safe_error(exc)})
+        # The user sees the plain message; the raw error stays on stderr (log).
+        _emit(download_failure_event(exc))
         print(f"ERROR: {_safe_error(exc)}", file=sys.stderr)
         sys.exit(1)
 

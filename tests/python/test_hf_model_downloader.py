@@ -442,3 +442,141 @@ def test_hf_downloader_main_emits_checksum_mismatch_code_on_integrity_error(tmp_
     assert out_lines[-1]["type"] == "error"
     assert out_lines[-1]["code"] == "CHECKSUM_MISMATCH"
 
+
+
+def _failure_message(exc):
+    return hf_model_downloader.download_failure_event(exc)["message"]
+
+
+def test_download_failure_messages_match_the_node_downloader(monkeypatch):
+    monkeypatch.delenv('HF_ENDPOINT', raising=False)
+
+    # DNS / offline: never reached the host.
+    import socket
+    dns = ConnectionError('HTTPSConnectionPool(host=huggingface.co, port=443)')
+    dns.__cause__ = socket.gaierror(-2, 'Name or service not known')
+    assert hf_model_downloader.describe_download_failure(dns) == (
+        'CONNECTION_FAILED',
+        'could not connect to huggingface.co. Check your connection and try again.',
+    )
+    assert _failure_message(dns) == (
+        'Download failed: could not connect to huggingface.co. '
+        'Check your connection and try again.'
+    )
+    assert _failure_message(ConnectionRefusedError(111, 'Connection refused')) == (
+        'Download failed: could not connect to huggingface.co. '
+        'Check your connection and try again.'
+    )
+
+    # Timeout and connection reset: the transfer broke mid-flight.
+    interrupted = (
+        'Download failed: the connection was interrupted. Check your connection and try again.'
+    )
+    assert _failure_message(TimeoutError('timed out')) == interrupted
+    assert _failure_message(ConnectionResetError(104, 'Connection reset by peer')) == interrupted
+    assert _failure_message(ConnectionError('Connection broken: IncompleteRead')) == interrupted
+
+    class ReadTimeout(Exception):
+        pass
+
+    assert hf_model_downloader.describe_download_failure(ReadTimeout('read timed out'))[0] == (
+        'CONNECTION_INTERRUPTED'
+    )
+
+    # Disk space and other write failures.
+    import errno as errno_module
+    assert _failure_message(OSError(errno_module.ENOSPC, 'No space left on device')) == (
+        'Download failed: not enough free disk space. Free up space and try again.'
+    )
+    assert _failure_message(PermissionError(errno_module.EACCES, 'Permission denied')) == (
+        'Download failed: could not save the file. '
+        'Check free disk space and folder permissions, then try again.'
+    )
+
+    # Checksum mismatch keeps the code the Node side keys cleanup off.
+    mismatch = hf_model_downloader._ArtifactIntegrityError(
+        'Hugging Face download checksum does not match the pinned checksum.'
+    )
+    assert hf_model_downloader.describe_download_failure(mismatch) == (
+        'CHECKSUM_MISMATCH',
+        'the file checksum does not match the expected value. Try again.',
+    )
+    oversize = hf_model_downloader._ArtifactIntegrityError(
+        'Hugging Face download is larger than the pinned expected size.'
+    )
+    assert hf_model_downloader.describe_download_failure(oversize) == (
+        'CHECKSUM_MISMATCH',
+        'the file is larger than expected. Try again later.',
+    )
+
+
+def test_download_failure_maps_http_status_and_custom_endpoint_host(monkeypatch):
+    monkeypatch.setenv('HF_ENDPOINT', 'https://hf-mirror.example/')
+
+    class _Response:
+        status_code = 503
+
+    class HfHubHTTPError(Exception):
+        response = _Response()
+
+    assert hf_model_downloader.describe_download_failure(HfHubHTTPError('503 Server Error: ...')) == (
+        'HTTP_ERROR',
+        'hf-mirror.example returned HTTP 503. Try again later.',
+    )
+    assert _failure_message(ConnectionRefusedError(111, 'Connection refused')) == (
+        'Download failed: could not connect to hf-mirror.example. '
+        'Check your connection and try again.'
+    )
+
+
+def test_download_failure_keeps_the_redacted_raw_error_for_unknown_failures():
+    event = hf_model_downloader.download_failure_event(ValueError('Pinned checksum is required.'))
+    assert event == {'type': 'error', 'message': 'Pinned checksum is required.'}
+    assert 'code' not in event
+
+
+def test_hf_downloader_main_emits_a_plain_connection_message_and_logs_the_raw_error(
+    tmp_path, monkeypatch, capsys
+):
+    import json
+    import socket
+    import sys
+
+    destination = tmp_path / 'cache' / 'model.gguf'
+
+    def raise_dns_failure(**kwargs):
+        raise ConnectionError(
+            'HTTPSConnectionPool(host=huggingface.co, port=443): Max retries exceeded'
+        ) from socket.gaierror(-2, 'Name or service not known')
+
+    monkeypatch.delenv('HF_ENDPOINT', raising=False)
+    monkeypatch.setattr(hf_model_downloader, 'download_hugging_face_file', raise_dns_failure)
+    monkeypatch.setattr(
+        sys,
+        'argv',
+        [
+            'hf_model_downloader',
+            '--repo', 'owner/model',
+            '--revision', 'abc123',
+            '--filename', 'model.gguf',
+            '--destination', str(destination),
+            '--destination-root', str(destination.parent),
+            '--expected-sha256', 'a' * 64,
+        ],
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        hf_model_downloader.main()
+    assert exc_info.value.code == 1
+
+    captured = capsys.readouterr()
+    event = [json.loads(line) for line in captured.out.strip().splitlines() if line.strip()][-1]
+    assert event == {
+        'type': 'error',
+        'message': (
+            'Download failed: could not connect to huggingface.co. '
+            'Check your connection and try again.'
+        ),
+        'code': 'CONNECTION_FAILED',
+    }
+    assert 'Max retries exceeded' not in event['message']
+    assert 'Max retries exceeded' in captured.err
