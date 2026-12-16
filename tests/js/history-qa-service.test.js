@@ -2237,5 +2237,29 @@ test('L4: crashed borrowed server clears deferredUnloadReason and answer() bound
   assert.ok(elapsedMs < 2000, `expected bounded close, took ${elapsedMs}ms`);
   assert.ok(terminatedProcs.length >= 1, 'hung qa_runner child must be terminated');
 
+  // 3. Releasing a borrowed summary with { aborted: true } recycles the resident server
+  // so slot 0 cannot remain stuck burning GPU behind a cancelled summary request.
+  const b3 = await serverHost.acquireServerForSummary({
+    modelId: model.id,
+    modelName: model.displayName,
+    modelPath,
+    runtimeDir,
+    artifact,
+    runtimeArtifact,
+    binaryInfo: { executablePath: serverBin, runtimeDir },
+  });
+  assert.equal(service.isModelLoaded(), true);
+  const serverToRecycle = spawnedServers[spawnedServers.length - 1];
+  const origKill = serverToRecycle.kill.bind(serverToRecycle);
+  serverToRecycle.kill = (sig) => {
+    const out = origKill(sig);
+    setImmediate(() => serverToRecycle.emit('close', 0));
+    return out;
+  };
+  await b3.release({ aborted: true });
+  assert.equal(service.isModelLoaded(), false);
+  assert.equal(service.getModelState().status, 'unloaded');
+  assert.equal(service.getModelState().reason, 'summary_aborted');
+
   await service.unloadModel('manual');
 });

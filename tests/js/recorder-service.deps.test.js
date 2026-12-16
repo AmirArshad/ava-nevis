@@ -1698,3 +1698,53 @@ test('stop timeout force-kills a child that never closes', async () => {
   await new Promise((resolve) => setImmediate(resolve));
   service.clearRecordingRuntimeState('test teardown');
 });
+
+test('consumeCapturedAudioOnly returns true once and evicts the path from capturedAudioOnlyPaths', async () => {
+  const { EventEmitter } = require('node:events');
+  const proc = new EventEmitter();
+  proc.stdout = new EventEmitter();
+  proc.stderr = new EventEmitter();
+  proc.stdin = { write() {} };
+  proc.killed = false;
+  proc.pid = 4251;
+  proc.kill = () => { proc.killed = true; };
+
+  const { deps } = createMinimalDeps({
+    isQuitCommitted: () => false,
+    spawnTrackedPython: () => proc,
+  });
+  const service = createRecorderService(deps);
+  const handlers = {};
+  service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
+
+  const startPromise = handlers['start-recording'](
+    { sender: {} },
+    { micId: 0, loopbackId: 'none', isFirstRecording: false, audioOnly: true },
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
+    type: 'event', event: 'recording_started', message: 'Recording started!',
+  })}\n`));
+  const started = await startPromise;
+  assert.equal(started.success, true);
+
+  const stopPromise = handlers['stop-recording']({ sender: {} });
+  await new Promise((resolve) => setImmediate(resolve));
+  const audioPath = path.join(deps.getRecordingsDir(), 'audio-only-evict.wav');
+  fs.writeFileSync(audioPath, 'x');
+  proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
+    success: true,
+    audioPath,
+    duration: 2,
+  })}\n`));
+  proc.emit('close', 0);
+  const stopped = await stopPromise;
+
+  assert.equal(stopped.audioOnly, true);
+  assert.equal(service.isCapturedAudioOnly(audioPath), true);
+  assert.equal(service.consumeCapturedAudioOnly(audioPath), true);
+  assert.equal(service.isCapturedAudioOnly(audioPath), false);
+  assert.equal(service.consumeCapturedAudioOnly(audioPath), false);
+  assert.equal(service.consumeCapturedAudioOnly(''), false);
+  assert.equal(service.consumeCapturedAudioOnly(null), false);
+});

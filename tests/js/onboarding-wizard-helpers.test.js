@@ -1214,6 +1214,152 @@ test('the wizard waits for the device check and never covers a recording or anot
   assert.equal(opened.length, 1);
 });
 
+test('evaluateOnboardingStartup skips auto-open when a download is active or user left the Record tab', () => {
+  const base = {
+    settings: {},
+    parakeetStatus: { status: 'not-installed', installed: false },
+  };
+
+  const activeDownload = evaluateOnboardingStartup({ ...base, hasActiveDownload: true });
+  assert.equal(activeDownload.action, 'none');
+  assert.equal(activeDownload.shouldShow, false);
+  assert.equal(activeDownload.shouldMarkComplete, false);
+  assert.equal(activeDownload.reason, 'download-active');
+
+  for (const activeStatus of ['downloading', 'verifying', 'validating', 'checking-device', 'waiting-for-validation']) {
+    const parakeetBusy = evaluateOnboardingStartup({
+      settings: {},
+      parakeetStatus: { status: activeStatus, installed: false },
+    });
+    assert.equal(parakeetBusy.action, 'none', activeStatus);
+    assert.equal(parakeetBusy.reason, 'download-active', activeStatus);
+  }
+
+  for (const tab of ['history', 'chat', 'settings']) {
+    const away = evaluateOnboardingStartup({ ...base, activeTab: tab });
+    assert.equal(away.action, 'none', tab);
+    assert.equal(away.shouldShow, false, tab);
+    assert.equal(away.shouldMarkComplete, false, tab);
+    assert.equal(away.reason, 'not-on-record-tab', tab);
+  }
+
+  // Existing profiles still silently mark complete even if the user switched tabs or started a download.
+  const existingOnSettings = evaluateOnboardingStartup({
+    ...base,
+    recordingCount: 1,
+    hasActiveDownload: true,
+    activeTab: 'settings',
+  });
+  assert.equal(existingOnSettings.action, 'mark-complete-silently');
+  assert.equal(existingOnSettings.reason, 'existing-profile');
+});
+
+test('openOnboardingWizardAfterDeviceCheck short-circuits before polling when completed or recordings exist, and maybeOpenOnboardingWizard skips active downloads or non-Record tabs', async () => {
+  const appSource = readAppSource();
+  const build = (overrides = {}) => {
+    const opened = [];
+    const saved = [];
+    let pollSleeps = 0;
+    const context = vm.createContext({
+      ONBOARDING_VERSION,
+      evaluateOnboardingStartup,
+      buildOnboardingCompletionPatch,
+      isSummaryDeviceCheckPending,
+      loadSettings: () => ({}),
+      saveSettings: (patch) => saved.push(patch),
+      parakeetEngineStatus: { status: 'not-installed', installed: false },
+      aiAddonStatusSnapshot: null,
+      meetings: [],
+      onboardingWizardOpen: false,
+      recoveryPromptOpen: false,
+      recordingState: 'idle',
+      isKeyboardShortcutDialogOpen: () => false,
+      parakeetEngineOperation: null,
+      aiAddonDownloadState: {
+        diarization: { active: false, terminal: false },
+        summary: { active: false, terminal: false },
+      },
+      downloadsIndicatorState: { entries: {} },
+      cudaMigrationUiState: { busy: false },
+      document: {
+        getElementById: (id) => ({ id }),
+        querySelector: (selector) => (selector === '.tab-pane.active' ? { id: 'record-tab' } : null),
+      },
+      setTimeout: (fn, ms) => {
+        pollSleeps += 1;
+        return setTimeout(fn, ms);
+      },
+      openOnboardingWizard: (options) => { opened.push(options); return true; },
+      ...overrides,
+    });
+    vm.runInContext(extractTopLevelFunctionSource(appSource, 'maybeOpenOnboardingWizard'), context);
+    vm.runInContext(extractTopLevelFunctionSource(appSource, 'openOnboardingWizardAfterDeviceCheck'), context);
+    return { context, opened, saved, getPollSleeps: () => pollSleeps };
+  };
+
+  // Already completed: short-circuits before polling loop (0 sleeps) even while CUDA probe is pending
+  const completed = build({
+    loadSettings: () => ({ onboardingCompleted: true, onboardingVersion: ONBOARDING_VERSION }),
+    aiAddonStatusSnapshot: linuxAiStatus('runtime_checking'),
+  });
+  assert.equal(await completed.context.openOnboardingWizardAfterDeviceCheck({ attempts: 60, delayMs: 200 }), false);
+  assert.equal(completed.getPollSleeps(), 0);
+  assert.equal(completed.opened.length, 0);
+
+  // Existing recordings (meetings.length > 0): short-circuits before polling loop and marks complete silently
+  const withMeetings = build({
+    meetings: [{ id: 'meeting_1' }],
+    aiAddonStatusSnapshot: linuxAiStatus('runtime_checking'),
+  });
+  assert.equal(await withMeetings.context.openOnboardingWizardAfterDeviceCheck({ attempts: 60, delayMs: 200 }), false);
+  assert.equal(withMeetings.getPollSleeps(), 0);
+  assert.equal(withMeetings.opened.length, 0);
+  assert.deepEqual(withMeetings.saved, [{ onboardingCompleted: true, onboardingVersion: ONBOARDING_VERSION }]);
+
+  // Active AI / Parakeet downloads skip auto-opening
+  for (const activeCase of [
+    { parakeetEngineOperation: 'install' },
+    { aiAddonDownloadState: { diarization: { active: true, terminal: false }, summary: { active: false, terminal: false } } },
+    { aiAddonDownloadState: { diarization: { active: false, terminal: false }, summary: { active: true, terminal: false } } },
+    { downloadsIndicatorState: { entries: { summary: { status: 'active' } } } },
+    { downloadsIndicatorState: { entries: { parakeet: { status: 'cancelling' } } } },
+    { cudaMigrationUiState: { busy: true } },
+  ]) {
+    const run = build(activeCase);
+    assert.equal(run.context.maybeOpenOnboardingWizard(), false, JSON.stringify(activeCase));
+    assert.equal(run.opened.length, 0, JSON.stringify(activeCase));
+  }
+
+  // Terminal progress or failed indicator entries do NOT block first-launch wizard
+  const nonBlocking = build({
+    aiAddonDownloadState: { diarization: { active: true, terminal: true }, summary: { active: false, terminal: false } },
+    downloadsIndicatorState: { entries: { summary: { status: 'error' } } },
+  });
+  assert.equal(nonBlocking.context.maybeOpenOnboardingWizard(), true);
+  assert.equal(nonBlocking.opened.length, 1);
+
+  // Navigated away from Record tab (querySelector and record-tab classList fallback) skips auto-opening
+  for (const docOverride of [
+    {
+      getElementById: (id) => ({ id }),
+      querySelector: (selector) => (selector === '.tab-pane.active' ? { id: 'settings-tab' } : null),
+    },
+    {
+      getElementById: (id) => ({ id }),
+      querySelector: (selector) => (selector === '.tab-pane.active' ? { id: 'chat-tab' } : null),
+    },
+    {
+      getElementById: (id) => (id === 'record-tab'
+        ? { id, classList: { contains: (cls) => cls !== 'active' } }
+        : { id }),
+    },
+  ]) {
+    const away = build({ document: docOverride });
+    assert.equal(away.context.maybeOpenOnboardingWizard(), false);
+    assert.equal(away.opened.length, 0);
+  }
+});
+
 test('wizard keeps Escape and focus when a focused control is replaced', () => {
   const appSource = readAppSource();
   assert.match(extractTopLevelFunctionSource(appSource, 'openOnboardingWizard'), /document\.addEventListener\('keydown', handleOnboardingWizardKeydown\)/);

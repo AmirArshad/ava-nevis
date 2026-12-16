@@ -53,6 +53,7 @@ const {
   assertParakeetWheelDownloadAllowed,
   getStatus: getParakeetStatus,
   getComputeStatus: getParakeetComputeStatus,
+  invalidateStatusCache: invalidateParakeetStatusCache,
   modelDir: parakeetModelDir,
   removeParakeet,
   resolveDefaultParakeetAdapterId: defaultResolveDefaultParakeetAdapterId,
@@ -181,6 +182,7 @@ function createTranscriptionService(deps) {
     probeParakeetRuntime = null,
     runParakeetProcessForJob = null,
     consumeCapturedTranscriptionRequest = null,
+    consumeCapturedAudioOnly = null,
     isCapturedAudioOnly = () => false,
     updateMeetingAiMetadata = null,
     listMeetings = async () => [],
@@ -571,6 +573,7 @@ function createTranscriptionService(deps) {
 
   function invalidateParakeetProbeCache() {
     verifiedParakeetProbeCache.clear();
+    invalidateParakeetStatusCache();
   }
 
   function getParakeetRuntimeDirStamp(runtimePath) {
@@ -2395,8 +2398,12 @@ function createTranscriptionService(deps) {
       throw new Error('finalize-recording-transcription requires addMeetingToHistory');
     }
     // Main knows how the capture was started, so an audio-only recording stays audio only whatever the
-    // renderer remembers.
-    const isAudioOnly = skipTranscription === true || isCapturedAudioOnly(audioPath) === true;
+    // renderer remembers. Always consume the path even when skipTranscription is already true so the
+    // recorder's set stays bounded.
+    const consumedAudioOnly = typeof consumeCapturedAudioOnly === 'function'
+      ? consumeCapturedAudioOnly(audioPath) === true
+      : isCapturedAudioOnly(audioPath) === true;
+    const isAudioOnly = skipTranscription === true || consumedAudioOnly;
     const normalizedTag = (tag === null || tag === undefined || (typeof tag === 'string' && !tag.trim()))
       ? null
       : normalizeTagStrict(tag);
@@ -2720,9 +2727,10 @@ function createTranscriptionService(deps) {
   }
 
   function parakeetTargetOptions(options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
     let storeSystemCuda;
-    if (options.systemCuda !== undefined) {
-      storeSystemCuda = options.systemCuda;
+    if (opts.systemCuda !== undefined) {
+      storeSystemCuda = opts.systemCuda;
     } else if (process.platform === 'win32' && isStoreDistributionMode() && typeof getCachedCudaStatus === 'function') {
       const cached = getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus();
       storeSystemCuda = cached && cached.systemCuda ? cached.systemCuda : null;
@@ -2735,10 +2743,11 @@ function createTranscriptionService(deps) {
       distributionMode,
       resourcesPath,
       packaged: Boolean(app && app.isPackaged),
-      ...(options.adapterId ? { adapterId: options.adapterId } : {}),
-      ...(options.device ? { device: options.device } : {}),
-      ...(typeof options.gpuAvailable === 'boolean' ? { gpuAvailable: options.gpuAvailable } : {}),
-      ...(options.preferCpu === true ? { preferCpu: true } : {}),
+      ...(opts.adapterId ? { adapterId: opts.adapterId } : {}),
+      ...(opts.device ? { device: opts.device } : {}),
+      ...(typeof opts.gpuAvailable === 'boolean' ? { gpuAvailable: opts.gpuAvailable } : {}),
+      ...(opts.preferCpu === true ? { preferCpu: true } : {}),
+      ...(opts.includeStorage === false ? { includeStorage: false } : {}),
       ...(storeSystemCuda !== undefined ? { systemCuda: storeSystemCuda } : {}),
     };
   }
@@ -2971,12 +2980,17 @@ function createTranscriptionService(deps) {
 
     ipcMain.handle('get-transcription-engine-status', async (event, options = {}) => {
       assertTrustedRendererSender(event);
-      return requireParakeetEngine(options) || getParakeetStatus(parakeetTargetOptions(options));
+      const opts = options && typeof options === 'object' ? options : {};
+      return requireParakeetEngine(opts) || getParakeetStatus({
+        ...parakeetTargetOptions(opts),
+        useCache: true,
+      });
     });
 
     ipcMain.handle('setup-transcription-engine', async (event, options = {}) => {
       assertTrustedRendererSender(event);
-      const rejected = requireParakeetEngine(options);
+      const opts = options && typeof options === 'object' ? options : {};
+      const rejected = requireParakeetEngine(opts);
       if (rejected) {
         return rejected;
       }
@@ -2992,7 +3006,7 @@ function createTranscriptionService(deps) {
         return busy;
       }
       const operationId = crypto.randomUUID();
-      const operation = options.operation === 'repair' ? 'repair' : 'install';
+      const operation = opts.operation === 'repair' ? 'repair' : 'install';
       const controller = new AbortController();
       const startedAt = Date.now();
       parakeetSetupControllers.set(operationId, controller);
@@ -3014,7 +3028,7 @@ function createTranscriptionService(deps) {
       invalidateParakeetProbeCache();
       try {
         const status = await setupParakeetImplementation({
-          ...parakeetTargetOptions(options),
+          ...parakeetTargetOptions(opts),
           operationId,
           operation,
           cancelSignal: controller.signal,
@@ -3064,13 +3078,15 @@ function createTranscriptionService(deps) {
       } finally {
         parakeetSetupControllers.delete(operationId);
         parakeetSetupSnapshots.delete(operationId);
+        invalidateParakeetProbeCache();
       }
     });
 
     ipcMain.handle('cancel-transcription-engine-setup', async (event, options = {}) => {
       assertTrustedRendererSender(event);
-      const controller = parakeetSetupControllers.get(options.operationId);
-      const snapshot = parakeetSetupSnapshots.get(options.operationId);
+      const opts = options && typeof options === 'object' ? options : {};
+      const controller = parakeetSetupControllers.get(opts.operationId);
+      const snapshot = parakeetSetupSnapshots.get(opts.operationId);
       if (snapshot) {
         snapshot.status = 'cancelling';
         snapshot.cancellable = false;
@@ -3079,12 +3095,13 @@ function createTranscriptionService(deps) {
       if (controller) {
         controller.abort();
       }
-      return { ok: true, operationId: options.operationId || null };
+      return { ok: true, operationId: opts.operationId || null };
     });
 
     ipcMain.handle('validate-transcription-engine', async (event, options = {}) => {
       assertTrustedRendererSender(event);
-      const rejected = requireParakeetEngine(options);
+      const opts = options && typeof options === 'object' ? options : {};
+      const rejected = requireParakeetEngine(opts);
       if (rejected) {
         return rejected;
       }
@@ -3129,7 +3146,7 @@ function createTranscriptionService(deps) {
             assertParakeetOperationAllowed(controller.signal, 'validation');
             sendParakeetProgress(operationId, 'validating');
             return validateParakeetImplementation({
-              ...parakeetTargetOptions(options),
+              ...parakeetTargetOptions(opts),
               probeDevice: probeParakeetDevice,
               cancelSignal: controller.signal,
               isQuitCommitted,
@@ -3157,12 +3174,14 @@ function createTranscriptionService(deps) {
       } finally {
         parakeetSetupControllers.delete(operationId);
         parakeetSetupSnapshots.delete(operationId);
+        invalidateParakeetProbeCache();
       }
     });
 
     ipcMain.handle('remove-transcription-engine', async (event, options = {}) => {
       assertTrustedRendererSender(event);
-      const rejected = requireParakeetEngine(options);
+      const opts = options && typeof options === 'object' ? options : {};
+      const rejected = requireParakeetEngine(opts);
       if (rejected) {
         return rejected;
       }
@@ -3176,7 +3195,7 @@ function createTranscriptionService(deps) {
       invalidateParakeetProbeCache();
       try {
         return await removeParakeet({
-          ...parakeetTargetOptions(options),
+          ...parakeetTargetOptions(opts),
           hasPendingWork: () => hasPendingAiComputeWork() || parakeetSetupControllers.size > 0,
         });
       } catch (error) {

@@ -1068,3 +1068,91 @@ def test_run_llama_prompt_routes_through_loopback_server_with_sampling_and_proxy
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_run_llama_server_prompt_streams_sse_and_enforces_response_size_cap(monkeypatch, tmp_path):
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import backend.summaries.llama_runtime as llama_runtime
+    from backend.summaries.llama_runtime import run_llama_server_prompt
+
+    mode = {"kind": "sse_ok"}
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            seen.append({"path": self.path, "auth": self.headers.get("Authorization"), "body": body})
+            if mode["kind"] == "sse_ok":
+                chunks = [
+                    b": keep-alive\n\n",
+                    b'data: {"choices":[{"delta":{"content":"{\\"summary\\":\\"Streamed "}}]}\n\n',
+                    b'data: {"choices":[{"delta":{"content":"ok\\",\\"topics\\":[]}"}}]}\n\n',
+                    b"data: [DONE]\n\n",
+                ]
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.end_headers()
+                for chunk in chunks:
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            elif mode["kind"] == "sse_oversize":
+                payload = b'data: {"choices":[{"delta":{"content":"' + (b"x" * 256) + b'"}}]}\n\n'
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(payload)
+                self.wfile.flush()
+            else:
+                resp = json.dumps({"choices": [{"message": {"content": "y" * 256}}]}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(resp)))
+                self.end_headers()
+                self.wfile.write(resp)
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    prompt_path = tmp_path / "prompt.txt"
+    prompt_path.write_text("Summarize this.", encoding="utf-8")
+    try:
+        out = run_llama_server_prompt(
+            {},
+            prompt_path=str(prompt_path),
+            max_tokens=128,
+            server_url=f"http://127.0.0.1:{port}",
+            server_token="tok-sse",
+        )
+        assert json.loads(out) == {"summary": "Streamed ok", "topics": []}
+        assert seen[0]["auth"] == "Bearer tok-sse"
+        assert seen[0]["body"]["stream"] is True
+
+        monkeypatch.setattr(llama_runtime, "MAX_LLAMA_SERVER_RESPONSE_BYTES", 128)
+        mode["kind"] = "sse_oversize"
+        with pytest.raises(SummaryRuntimeError, match="maximum allowed size"):
+            run_llama_server_prompt(
+                {},
+                prompt_path=str(prompt_path),
+                max_tokens=128,
+                server_url=f"http://127.0.0.1:{port}",
+                server_token="tok-sse",
+            )
+
+        mode["kind"] = "json_oversize"
+        with pytest.raises(SummaryRuntimeError, match="maximum allowed size"):
+            run_llama_server_prompt(
+                {},
+                prompt_path=str(prompt_path),
+                max_tokens=128,
+                server_url=f"http://127.0.0.1:{port}",
+                server_token="tok-sse",
+            )
+    finally:
+        server.shutdown()
+        server.server_close()

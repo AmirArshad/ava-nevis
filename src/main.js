@@ -1005,6 +1005,9 @@ const capturedTranscriptionBridge = {
   consume() {
     return null;
   },
+  consumeAudioOnly() {
+    return false;
+  },
   isAudioOnly() {
     return false;
   },
@@ -1019,6 +1022,7 @@ transcriptionService = createTranscriptionService({
   spawnTrackedPython,
   spawnParakeetPython,
   consumeCapturedTranscriptionRequest: (audioPath) => capturedTranscriptionBridge.consume(audioPath),
+  consumeCapturedAudioOnly: (audioPath) => capturedTranscriptionBridge.consumeAudioOnly(audioPath),
   isCapturedAudioOnly: (audioPath) => capturedTranscriptionBridge.isAudioOnly(audioPath),
   getBackendModuleArgs,
   enqueueAiComputeAction: enqueueGpuExclusiveComputeAction,
@@ -1192,6 +1196,7 @@ recorderService = createRecorderService({
   },
 });
 capturedTranscriptionBridge.consume = (audioPath) => recorderService.consumeCapturedTranscriptionRequest(audioPath);
+capturedTranscriptionBridge.consumeAudioOnly = (audioPath) => recorderService.consumeCapturedAudioOnly(audioPath);
 capturedTranscriptionBridge.isAudioOnly = (audioPath) => recorderService.isCapturedAudioOnly(audioPath);
 recorderService.registerIpc(ipcMain);
 

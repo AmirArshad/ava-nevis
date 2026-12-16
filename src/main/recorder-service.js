@@ -1060,11 +1060,19 @@ function createRecorderService(deps) {
     return request;
   }
 
-  // Paths of finished audio-only captures. Kept after use: finalizing one again must not transcribe it.
+  // Paths of finished audio-only captures awaiting finalization. Consumed once finalizeRecordingTranscription
+  // reads the path so the set stays bounded across long sessions.
   const capturedAudioOnlyPaths = new Set();
 
   function isCapturedAudioOnly(audioPath) {
     return Boolean(audioPath) && capturedAudioOnlyPaths.has(path.resolve(String(audioPath)));
+  }
+
+  function consumeCapturedAudioOnly(audioPath) {
+    if (!audioPath) {
+      return false;
+    }
+    return capturedAudioOnlyPaths.delete(path.resolve(String(audioPath)));
   }
 
   // What main froze at start goes on every saved result: the request, and the audio-only choice.
@@ -2807,7 +2815,12 @@ function createRecorderService(deps) {
       // Quit-cancel recovery may already have persisted this path; tell the
       // renderer to skip the normal transcribe-and-save flow for the same file.
       const delivered = consumeQuitPersistedFlag(result);
-      if (delivered?.audioOnly === true && delivered.audioPath) {
+      if (
+        delivered?.audioOnly === true
+        && delivered.audioPath
+        && !delivered.cancelled
+        && !delivered.alreadyPersistedForQuit
+      ) {
         capturedAudioOnlyPaths.add(path.resolve(String(delivered.audioPath)));
       }
       if (
@@ -2998,6 +3011,7 @@ function createRecorderService(deps) {
     deferRecordingRecovery,
     notifyScanImportSucceeded,
     consumeCapturedTranscriptionRequest,
+    consumeCapturedAudioOnly,
     isCapturedAudioOnly,
     registerIpc,
   };

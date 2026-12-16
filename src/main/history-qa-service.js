@@ -2350,23 +2350,30 @@ function createHistoryQaService(deps) {
     clearIdleTimer();
     summaryBorrowCount += 1;
     let released = false;
-    const release = () => {
+    const release = ({ aborted = false } = {}) => {
       if (released) {
-        return;
+        return Promise.resolve();
       }
       released = true;
       summaryBorrowCount = Math.max(0, summaryBorrowCount - 1);
+      if (aborted && summaryBorrowCount === 0 && residentServer && !residentServer.exited) {
+        deferredUnloadReason = null;
+        return unloadModel('summary_aborted', { cancelActive: false }).catch((err) => {
+          console.warn('Unload of local Q&A model after aborted summary failed:', err?.message || err);
+        });
+      }
       if (summaryBorrowCount === 0 && deferredUnloadReason && residentServer && !residentServer.unloading && !residentServer.exited) {
         const pendingReason = deferredUnloadReason;
         deferredUnloadReason = null;
         void unloadModel(pendingReason, { cancelActive: false }).catch((err) => {
           console.warn('Deferred unload of local Q&A model failed:', err?.message || err);
         });
-        return;
+        return Promise.resolve();
       }
       if (summaryBorrowCount === 0 && !activeQaRequest && residentServer && !residentServer.unloading && !residentServer.exited) {
         resetIdleTimer();
       }
+      return Promise.resolve();
     };
     try {
       const server = await ensureServerRunning({

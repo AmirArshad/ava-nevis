@@ -65,7 +65,7 @@ def _open_handle(path: str, access: int, flags: int):
 
 
 def directory_change_times(directory: str | os.PathLike[str]) -> Dict[str, int]:
-    """Map each entry name in ``directory`` to its NTFS change time.
+    """Map each ``os.path.normcase``-normalized entry name in ``directory`` to its NTFS change time.
 
     The change time moves on every write, even when a program restores the
     modified time afterwards. One directory listing covers every file, so no
@@ -98,7 +98,7 @@ def directory_change_times(directory: str | os.PathLike[str]) -> Dict[str, int]:
                 if change_time > 0:
                     start = offset + _DIR_INFO_HEADER.size
                     name = raw[start:start + name_bytes].decode("utf-16-le", "surrogatepass")
-                    times[name] = change_time
+                    times[os.path.normcase(name)] = change_time
                 if not next_offset:
                     break
                 offset += next_offset

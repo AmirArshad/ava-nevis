@@ -202,6 +202,8 @@
     aiStatus = null,
     recordingCount = 0,
     currentVersion = ONBOARDING_VERSION,
+    hasActiveDownload = false,
+    activeTab = 'record',
   } = {}) {
     const normalized = settingsPreferencesHelpers && typeof settingsPreferencesHelpers.normalizeSettingsPreferences === 'function'
       ? settingsPreferencesHelpers.normalizeSettingsPreferences(settings || {})
@@ -264,6 +266,29 @@
         shouldMarkComplete: false,
         version: targetVersion,
         reason: 'status-unknown',
+      };
+    }
+
+    // Never auto-open the wizard while a Parakeet or AI add-on download is already running.
+    if (Boolean(hasActiveDownload) || ACTIVE_PARAKEET_STATES.has(status)) {
+      return {
+        action: 'none',
+        shouldShow: false,
+        shouldMarkComplete: false,
+        version: targetVersion,
+        reason: 'download-active',
+      };
+    }
+
+    // Never interrupt when the user has already navigated away from the Record tab.
+    const normalizedTab = String(activeTab || 'record').trim().toLowerCase();
+    if (normalizedTab !== 'record') {
+      return {
+        action: 'none',
+        shouldShow: false,
+        shouldMarkComplete: false,
+        version: targetVersion,
+        reason: 'not-on-record-tab',
       };
     }
 

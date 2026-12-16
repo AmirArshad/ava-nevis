@@ -632,6 +632,9 @@ test('a stop that fails and is retried still reports audio only, and the next re
   const retried = await stopAndFinish('recording_retry.wav');
   assert.equal(retried.stopped.audioOnly, true);
   assert.equal(harness.service.isCapturedAudioOnly(retried.audioPath), true);
+  assert.equal(harness.service.consumeCapturedAudioOnly(retried.audioPath), true);
+  assert.equal(harness.service.isCapturedAudioOnly(retried.audioPath), false);
+  assert.equal(harness.service.consumeCapturedAudioOnly(retried.audioPath), false);
 
   assert.equal((await startRecording(harness, FRENCH)).success, true);
   const next = await stopAndFinish('recording_next.wav');

@@ -11,11 +11,13 @@ const { createAsyncActionQueue } = require('../../src/main/ai-compute-queue');
 
 const {
   assertParakeetWheelDownloadAllowed,
+  cleanupLegacyV2Models,
   downloadPlan,
   downloadTotalBytes,
   estimateParakeetRequiredDiskBytes,
   getComputeStatus,
   getStatus,
+  invalidateStatusCache,
   modelDir,
   removeParakeet,
   resolveEffectiveRuntimeDir,
@@ -1837,4 +1839,141 @@ test('getComputeStatus propagates cancelSignal abort instead of reporting repair
     }),
     (error) => error && error.message === 'cancelled-before-hash',
   );
+});
+
+test('getStatus with useCache memoizes passive reads, returns defensive clones, and invalidates on mutations', async () => {
+  const root = userData();
+  const lock = fixtureLock();
+  const adapterId = 'parakeet-onnx-linux-cuda-v1';
+  await setupParakeet(setupOptions(root, lock));
+
+  let lstatCalls = 0;
+  let readdirCalls = 0;
+  const spyFs = {
+    ...fs,
+    lstatSync(...args) {
+      lstatCalls += 1;
+      return fs.lstatSync(...args);
+    },
+    readdirSync(...args) {
+      readdirCalls += 1;
+      return fs.readdirSync(...args);
+    },
+  };
+
+  const query = {
+    userDataDir: root,
+    platform: 'linux',
+    arch: 'x64',
+    lock,
+    adapterId,
+    device: 'cuda',
+    includeStorage: false,
+    fsModule: spyFs,
+    useCache: true,
+  };
+
+  const first = getStatus(query);
+  assert.equal(first.status, 'ready');
+  assert.equal('storageBytes' in first, false);
+  const firstLstatCalls = lstatCalls;
+  const firstReaddirCalls = readdirCalls;
+  assert.ok(firstLstatCalls > 0, 'first cold call should inspect filesystem');
+
+  // Mutating the returned object must not corrupt the cached copy.
+  first.status = 'mutated';
+  if (Array.isArray(first.availableAdapters) && first.availableAdapters.length > 0) {
+    first.availableAdapters[0].adapterId = 'tampered';
+  }
+
+  const second = getStatus(query);
+  assert.equal(second.status, 'ready');
+  assert.notEqual(second.availableAdapters[0]?.adapterId, 'tampered');
+  assert.equal(lstatCalls, firstLstatCalls, 'cached read should not run lstatSync again');
+  assert.equal(readdirCalls, firstReaddirCalls, 'cached read should not run readdirSync again');
+
+  // Distinct includeStorage option uses its own cache key and returns storageBytes.
+  const withStorage = getStatus({ ...query, includeStorage: true });
+  assert.equal(withStorage.status, 'ready');
+  assert.equal(typeof withStorage.storageBytes, 'number');
+  assert.ok(lstatCalls > firstLstatCalls, 'different includeStorage key should miss cache');
+
+  // Explicit invalidation forces a fresh filesystem check.
+  const beforeInvalidateLstat = lstatCalls;
+  invalidateStatusCache();
+  const afterInvalidate = getStatus(query);
+  assert.equal(afterInvalidate.status, 'ready');
+  assert.ok(lstatCalls > beforeInvalidateLstat, 'invalidated cache should re-read filesystem');
+
+  // validateParakeet invalidates the passive status cache.
+  const beforeValidateLstat = lstatCalls;
+  await validateParakeet({
+    userDataDir: root,
+    platform: 'linux',
+    arch: 'x64',
+    lock,
+    adapterId,
+    device: 'cuda',
+    probeDevice: async () => ({ deviceAvailable: true, device: 'cuda' }),
+  });
+  const afterValidate = getStatus(query);
+  assert.equal(afterValidate.status, 'ready');
+  assert.ok(lstatCalls > beforeValidateLstat, 'validateParakeet should invalidate passive status cache');
+
+  // cleanupLegacyV2Models invalidates the passive status cache when it removes a legacy dir.
+  const legacyDir = path.join(root, 'ai-addons', 'models', 'transcription', 'parakeet', '313705ff6f8d');
+  fs.mkdirSync(legacyDir, { recursive: true });
+  fs.writeFileSync(path.join(legacyDir, 'old.bin'), 'legacy');
+  const beforeCleanupLstat = lstatCalls;
+  const cleaned = cleanupLegacyV2Models(root);
+  assert.equal(cleaned.removedCount, 1);
+  const afterCleanup = getStatus(query);
+  assert.equal(afterCleanup.legacyV2Installed, false);
+  assert.ok(lstatCalls > beforeCleanupLstat, 'cleanupLegacyV2Models should invalidate passive status cache');
+
+  // removeParakeet invalidates the passive status cache so subsequent reads see not-installed.
+  await removeParakeet({
+    userDataDir: root,
+    platform: 'linux',
+    arch: 'x64',
+    lock,
+    adapterId,
+    device: 'cuda',
+  });
+  const afterRemove = getStatus(query);
+  assert.equal(afterRemove.status, 'not-installed');
+});
+
+test('getComputeStatus stays live and detects tampering even after useCache populates passive status', async () => {
+  const root = userData();
+  const lock = fixtureLock();
+  const adapterId = 'parakeet-onnx-linux-cuda-v1';
+  await setupParakeet(setupOptions(root, lock));
+
+  const cached = getStatus({
+    userDataDir: root,
+    platform: 'linux',
+    arch: 'x64',
+    lock,
+    adapterId,
+    device: 'cuda',
+    includeStorage: false,
+    useCache: true,
+  });
+  assert.equal(cached.status, 'ready');
+
+  // Tamper with model file on disk without calling any mutation helper.
+  const modelFile = path.join(modelDir(root, lock.model.revision), lock.model.files[0].path);
+  fs.writeFileSync(modelFile, Buffer.alloc(lock.bytes.modelBytes.length, 0xff));
+
+  const computeStatus = await getComputeStatus({
+    userDataDir: root,
+    platform: 'linux',
+    arch: 'x64',
+    lock,
+    adapterId,
+    device: 'cuda',
+  });
+  assert.equal(computeStatus.status, 'repair-required');
+  assert.equal(computeStatus.code, 'PARAKEET_ARTIFACT_INVALID');
 });

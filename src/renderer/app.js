@@ -18744,6 +18744,24 @@ function closeOnboardingWizard({ markComplete = true, restoreFocus = true } = {}
 // probe is still running. The steps are fixed when the wizard opens, so wait for
 // the probe (syncSummaryRuntimeCheckingPoll refreshes the snapshot) first.
 async function openOnboardingWizardAfterDeviceCheck({ attempts = 60, delayMs = 200 } = {}) {
+  const startupSettings = typeof loadSettings === 'function' ? loadSettings() : {};
+  const recordingCount = typeof meetings !== 'undefined' && Array.isArray(meetings) ? meetings.length : 0;
+  if (
+    (startupSettings && startupSettings.onboardingCompleted === true)
+    || recordingCount > 0
+    || (
+      typeof evaluateOnboardingStartup === 'function'
+      && evaluateOnboardingStartup({
+        settings: startupSettings,
+        parakeetStatus: typeof parakeetEngineStatus !== 'undefined' ? parakeetEngineStatus : null,
+        aiStatus: typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null,
+        recordingCount,
+        currentVersion: ONBOARDING_VERSION,
+      }).action !== 'show-wizard'
+    )
+  ) {
+    return maybeOpenOnboardingWizard();
+  }
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (!isSummaryDeviceCheckPending(aiAddonStatusSnapshot)) break;
     await new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -18762,12 +18780,49 @@ function maybeOpenOnboardingWizard() {
   if (!document.getElementById('onboarding-wizard-modal')) return false;
   if (typeof evaluateOnboardingStartup !== 'function') return false;
 
+  const hasActiveDownload = Boolean(
+    (typeof parakeetEngineOperation !== 'undefined' && parakeetEngineOperation)
+    || (typeof getParakeetOperation === 'function' && getParakeetOperation())
+    || (
+      typeof aiAddonDownloadState !== 'undefined'
+      && aiAddonDownloadState
+      && (
+        (aiAddonDownloadState.diarization && aiAddonDownloadState.diarization.active && !aiAddonDownloadState.diarization.terminal)
+        || (aiAddonDownloadState.summary && aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal)
+      )
+    )
+    || (
+      typeof downloadsIndicatorState !== 'undefined'
+      && downloadsIndicatorState
+      && downloadsIndicatorState.entries
+      && Object.values(downloadsIndicatorState.entries).some(
+        (entry) => entry && (entry.status === 'active' || entry.status === 'cancelling'),
+      )
+    )
+    || (typeof cudaMigrationUiState !== 'undefined' && cudaMigrationUiState && cudaMigrationUiState.busy),
+  );
+
+  let activeTab = 'record';
+  const activePane = typeof document.querySelector === 'function'
+    ? document.querySelector('.tab-pane.active')
+    : null;
+  if (activePane && typeof activePane.id === 'string' && activePane.id.endsWith('-tab')) {
+    activeTab = activePane.id.slice(0, -4);
+  } else {
+    const recordPane = document.getElementById('record-tab');
+    if (recordPane && recordPane.classList && typeof recordPane.classList.contains === 'function') {
+      activeTab = recordPane.classList.contains('active') ? 'record' : 'other';
+    }
+  }
+
   const decision = evaluateOnboardingStartup({
     settings: typeof loadSettings === 'function' ? loadSettings() : {},
     parakeetStatus: typeof parakeetEngineStatus !== 'undefined' ? parakeetEngineStatus : null,
     aiStatus: typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null,
     recordingCount: typeof meetings !== 'undefined' && Array.isArray(meetings) ? meetings.length : 0,
     currentVersion: ONBOARDING_VERSION,
+    hasActiveDownload,
+    activeTab,
   });
 
   if (decision.action === 'mark-complete-silently') {

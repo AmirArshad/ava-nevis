@@ -1229,3 +1229,203 @@ test('M1: CLI fallback summary strictly releases resident llama-server before sp
   assert.deepEqual(events, ['server-spawn', 'server-kill:SIGTERM', 'cli-summary-spawn']);
   assert.equal(historyQaService.isModelLoaded(), false);
 });
+
+test('cancelling a borrowed summary recycles the resident llama-server so slot 0 is not blocked', async (t) => {
+  const { createSummaryProcessSlot } = require('../../src/main/summary-process-slot');
+  const { createHistoryQaService } = require('../../src/main/history-qa-service');
+  const { createChatThreadStore } = require('../../src/main/chat-thread-store');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-summary-cancel-recycle-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const runtimeDir = path.join(tmpDir, 'runtime');
+  const extractDir = path.join(runtimeDir, 'extract');
+  fs.mkdirSync(extractDir, { recursive: true });
+  fs.writeFileSync(path.join(extractDir, 'llama-cli'), '#!/bin/sh\n', 'utf8');
+  fs.writeFileSync(path.join(extractDir, 'llama-server'), '#!/bin/sh\n', 'utf8');
+  const modelPath = path.join(tmpDir, 'model.gguf');
+  fs.writeFileSync(modelPath, 'gguf', 'utf8');
+  const transcriptPath = path.join(tmpDir, 'transcript.md');
+  fs.writeFileSync(transcriptPath, '# Transcript\n\nLong meeting content.\n', 'utf8');
+  const sourceHash = `sha256:${createHash('sha256').update('# Transcript\n\nLong meeting content.\n', 'utf8').digest('hex')}`;
+
+  const events = [];
+  const slot = createSummaryProcessSlot({
+    platform: 'darwin',
+    kill: () => { const e = new Error('ESRCH'); e.code = 'ESRCH'; throw e; },
+  });
+  const spawnSummaryServer = () => slot.spawnModel(() => {
+    events.push('server-spawn');
+    const proc = new EventEmitter();
+    proc.pid = 77201;
+    proc.avanevisProcessGroup = true;
+    proc.stdout = new EventEmitter();
+    proc.stderr = new EventEmitter();
+    proc.kill = (sig = 'SIGTERM') => {
+      events.push(`server-kill:${sig}`);
+      setImmediate(() => proc.emit('close', 0));
+      return true;
+    };
+    return proc;
+  });
+
+  let runnerProc = null;
+  let resolveRunnerSpawned;
+  const runnerSpawned = new Promise((resolve) => { resolveRunnerSpawned = resolve; });
+  const spawnTrackedPython = (args) => {
+    const proc = new EventEmitter();
+    proc.stdout = new EventEmitter();
+    proc.stderr = new EventEmitter();
+    let killed = false;
+    proc.kill = (sig = 'SIGTERM') => {
+      if (killed) return true;
+      killed = true;
+      events.push(`python-kill:${sig}`);
+      setImmediate(() => proc.emit('close', 1));
+      return true;
+    };
+    const mod = args[1];
+    if (mod === 'meeting_manager') {
+      setImmediate(() => {
+        proc.stdout.emit('data', JSON.stringify({
+          id: 'm_cancel',
+          title: 'Cancel Test',
+          transcriptPath,
+          transcriptionStatus: 'completed',
+          ai: {},
+        }));
+        proc.emit('close', 0);
+      });
+    } else if (mod === 'summaries.summary_runner') {
+      events.push('summary-runner-spawn');
+      runnerProc = proc;
+      resolveRunnerSpawned();
+    }
+    return proc;
+  };
+
+  const artifact = {
+    id: 'qwen-art-1',
+    artifactId: 'qwen-art-1',
+    modelId: 'qwen3.5-9b-q4-k-m',
+    modelLabel: 'Qwen 9B',
+    inference: { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
+  };
+  const runtimeArtifact = { id: 'llama-cpp-b13171-darwin-arm64-metal' };
+  const statusFn = async () => ({
+    features: {
+      summary: {
+        status: 'ready',
+        setupComplete: true,
+        modelId: 'qwen3.5-9b-q4-k-m',
+        artifactId: 'qwen-art-1',
+        cache: { valid: true, installed: true },
+        runtimeCache: { valid: true, runtimeDir, runtimeArtifact },
+        availability: { supported: true },
+      },
+    },
+  });
+  const collectPythonProcessOutput = (proc) => {
+    let stdout = '';
+    let stderr = '';
+    proc.stdout.on('data', (c) => { stdout += String(c); });
+    proc.stderr.on('data', (c) => { stderr += String(c); });
+    return { getStdout: () => stdout, getStderr: () => stderr, assertStdoutWithinLimit() {} };
+  };
+
+  const historyQaService = createHistoryQaService({
+    app: { getPath: () => tmpDir },
+    path,
+    fs,
+    platform: 'darwin',
+    arch: 'arm64',
+    idleTimeoutMs: 60000,
+    pythonConfig: { backendPath: tmpDir },
+    spawnTrackedPython,
+    spawnSummaryPython: spawnTrackedPython,
+    spawnServerProcess: spawnSummaryServer,
+    ensureSummaryProcessExited: slot.ensureExited,
+    getOutstandingSummaryProcess: slot.getOutstandingProcess,
+    getBackendModuleArgs: (mod, extra = []) => ['-m', mod, ...extra],
+    collectPythonProcessOutput,
+    enqueueAiComputeAction: (action) => action(),
+    enqueueGpuResourceActionForQa: (action) => action(),
+    getAiAddonRuntimeOptions: (opts) => opts || {},
+    checkAiAddonSetupStatus: statusFn,
+    getSummaryArtifactForPlatform: () => artifact,
+    getSummaryRuntimeArtifactForPlatform: () => runtimeArtifact,
+    getModelById: () => ({ id: 'qwen3.5-9b-q4-k-m', label: 'Qwen 9B' }),
+    getSummaryArtifactPath: () => modelPath,
+    getSummaryRuntimeDir: () => runtimeDir,
+    historySearchService: {
+      getGeneration: () => 1,
+      enqueueOperation: (action) => action(),
+      retainProcessUntilExit: () => {},
+      getIndexPath: () => path.join(tmpDir, 'index.sqlite'),
+      ensureSynced: async () => {},
+    },
+    chatThreadStore: createChatThreadStore({ app: { getPath: () => tmpDir }, path, fs }),
+    allocateLoopbackPort: async () => 47893,
+    probeServerHealth: async () => true,
+    terminateProcessBestEffort: async (proc) => proc?.kill?.('SIGTERM'),
+  });
+
+  const summaryService = createSummaryService({
+    app: { getPath: () => tmpDir },
+    path,
+    fs,
+    platform: 'darwin',
+    arch: 'arm64',
+    pythonConfig: { backendPath: tmpDir },
+    spawnTrackedPython,
+    spawnSummaryPython: spawnTrackedPython,
+    ensureSummaryProcessExited: slot.ensureExited,
+    releaseSummaryModel: (reason) => historyQaService.ensureUnloadedForCompetingWork(reason),
+    getBackendModuleArgs: (mod, extra = []) => ['-m', mod, ...extra],
+    enqueueAiComputeAction: (action) => action(),
+    createAiAddonCancelError: (m) => Object.assign(new Error(m), { code: 'AI_ADDON_SETUP_CANCELLED' }),
+    getAiAddonRuntimeOptions: (opts) => opts || {},
+    buildSummaryArgs: () => ['-m', 'summaries.summary_runner'],
+    collectPythonProcessOutput,
+    sendToRenderer: () => {},
+    appendSpawnLogBuffer: (a, c) => a + String(c),
+    appendSpawnJsonStdout: (a, c) => a + String(c),
+    assertTrustedRendererSender: () => {},
+    assertSafeExistingTranscriptPath: (p) => p,
+    assertSafeExistingSegmentsPath: (p) => p,
+    terminateProcessBestEffort: async (proc) => proc?.kill?.('SIGTERM'),
+    summarizeSummaryValidationError: (m) => m || 'failed',
+    checkAiAddonSetupStatus: statusFn,
+    getSummaryArtifactForPlatform: () => artifact,
+    getSummaryArtifactPath: () => modelPath,
+    getSummaryRuntimeDir: () => runtimeDir,
+  });
+
+  const summaryHandlers = {};
+  summaryService.registerIpc({ handle: (ch, fn) => { summaryHandlers[ch] = fn; } });
+
+  const genPromise = summaryHandlers['generate-summary']({ sender: {} }, {
+    meetingId: 'm_cancel',
+    transcriptLanguage: 'en',
+    sourceTranscriptHash: sourceHash,
+    modelId: 'qwen3.5-9b-q4-k-m',
+    profile: 'balanced',
+  });
+
+  await runnerSpawned;
+  assert.ok(runnerProc, 'expected summary_runner process to be spawned');
+  assert.equal(historyQaService.isModelLoaded(), true);
+
+  const cancelRes = await summaryHandlers['cancel-summary-generation']({ sender: {} }, { meetingId: 'm_cancel' });
+  assert.equal(cancelRes.canceled, true);
+
+  await assert.rejects(genPromise, (err) => err && err.code === 'AI_ADDON_SETUP_CANCELLED');
+  assert.equal(historyQaService.isModelLoaded(), false);
+  assert.equal(historyQaService.getModelState().reason, 'summary_aborted');
+  assert.deepEqual(events, [
+    'server-spawn',
+    'summary-runner-spawn',
+    'python-kill:SIGTERM',
+    'server-kill:SIGTERM',
+  ]);
+});

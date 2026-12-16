@@ -29,6 +29,7 @@ LLAMA_SMOKE_PREDICT_TOKENS = 1
 DEFAULT_GPU_LAYERS = -1
 LLAMA_SERVER_URL_ENV = "AVANEVIS_LLAMA_SERVER_URL"
 LLAMA_API_KEY_ENV = "LLAMA_API_KEY"
+MAX_LLAMA_SERVER_RESPONSE_BYTES = 16 * 1024 * 1024
 
 
 def _is_valid_number(value: Any) -> bool:
@@ -607,7 +608,7 @@ def run_llama_server_prompt(
         "messages": resolved_messages,
         "temperature": float(temperature),
         "max_tokens": int(max_tokens),
-        "stream": False,
+        "stream": True,
         "cache_prompt": True,
         "response_format": {"type": "json_object"},
     }
@@ -637,7 +638,49 @@ def run_llama_server_prompt(
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _RejectRedirects())
     try:
         with opener.open(request, timeout=timeout_seconds) as response:
-            raw_body = response.read().decode("utf-8", errors="replace")
+            content_type = str(response.headers.get("Content-Type") or "").lower()
+            if "text/event-stream" in content_type:
+                chunks: List[str] = []
+                total_bytes = 0
+                while True:
+                    remaining = MAX_LLAMA_SERVER_RESPONSE_BYTES - total_bytes
+                    raw_line = response.readline(remaining + 1)
+                    if not raw_line:
+                        break
+                    total_bytes += len(raw_line)
+                    if total_bytes > MAX_LLAMA_SERVER_RESPONSE_BYTES:
+                        raise SummaryRuntimeError("Local summary server response exceeded maximum allowed size.")
+                    line = raw_line.decode("utf-8", errors="replace").strip()
+                    if not line or line.startswith(":") or not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        event = json.loads(data_str)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(event, dict):
+                        continue
+                    if event.get("error"):
+                        raise SummaryRuntimeError("Local summary server returned an error.")
+                    choices = event.get("choices") or []
+                    if not choices or not isinstance(choices[0], dict):
+                        continue
+                    delta = choices[0].get("delta")
+                    if isinstance(delta, dict):
+                        piece = str(delta.get("content") or "")
+                    else:
+                        msg = choices[0].get("message")
+                        piece = str((msg or {}).get("content") or "") if isinstance(msg, dict) else ""
+                    if piece:
+                        chunks.append(piece)
+                return "".join(chunks)
+
+            raw_bytes = response.read(MAX_LLAMA_SERVER_RESPONSE_BYTES + 1)
+            if len(raw_bytes) > MAX_LLAMA_SERVER_RESPONSE_BYTES:
+                raise SummaryRuntimeError("Local summary server response exceeded maximum allowed size.")
+            raw_body = raw_bytes.decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         raise SummaryRuntimeError(f"Local summary server returned HTTP {exc.code}.") from exc
     except urllib.error.URLError as exc:

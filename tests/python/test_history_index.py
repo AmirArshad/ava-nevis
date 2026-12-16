@@ -1539,3 +1539,93 @@ def test_rebuild_does_not_call_denied_access_or_disk_errors_busy(tmp_path, monke
         with pytest.raises(sqlite3.OperationalError, match="disk I/O error") as exc_info:
             rebuild_history_index(rec_dir, index_path)
         assert not isinstance(exc_info.value, HistoryIndexBusyError)
+
+
+def test_win_files_directory_change_times_normalizes_keys_with_normcase(tmp_path, monkeypatch):
+    import ctypes
+    import os
+    from backend.search import win_files
+
+    def build_dir_entry(name: str, change_time: int, is_last: bool) -> bytes:
+        encoded = name.encode("utf-16-le")
+        header_size = win_files._DIR_INFO_HEADER.size
+        entry_len = header_size + len(encoded)
+        padded_len = (entry_len + 7) & ~7
+        next_offset = 0 if is_last else padded_len
+        header = win_files._DIR_INFO_HEADER.pack(
+            next_offset, 0, 0, 0, 0, change_time, 0, 0, 0, len(encoded), 0
+        )
+        return header + encoded + b"\x00" * (padded_len - entry_len)
+
+    payload = (
+        build_dir_entry("MEETINGS.JSON", 111_000, False)
+        + build_dir_entry("Meeting_1.MD", 222_000, True)
+    )
+    calls = {"count": 0, "closed": False}
+
+    class FakeKernel32:
+        def GetFileInformationByHandleEx(self, _handle, _info_class, buf, _size):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                ctypes.memmove(buf, payload, len(payload))
+                return 1
+            return 0
+
+        def CloseHandle(self, _handle):
+            calls["closed"] = True
+
+    monkeypatch.setattr(win_files.sys, "platform", "win32")
+    monkeypatch.setattr(win_files, "_get_kernel32", lambda: FakeKernel32())
+    monkeypatch.setattr(win_files, "_open_handle", lambda *_args: (1234, 0))
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: win_files._ERROR_NO_MORE_FILES, raising=False)
+    monkeypatch.setattr(os.path, "normcase", lambda p: str(p).lower())
+
+    result = win_files.directory_change_times(tmp_path)
+    assert calls["closed"] is True
+    assert result == {"meetings.json": 111_000, "meeting_1.md": 222_000}
+
+
+def test_history_index_change_time_lookups_normalize_windows_case(tmp_path, monkeypatch):
+    import os
+    from backend.search import history_index as history_index_module
+
+    rec_dir = tmp_path / "recordings"
+    sub_dir = rec_dir / "SubDir"
+    sub_dir.mkdir(parents=True)
+    (rec_dir / "meetings.json").write_text("[]", encoding="utf-8")
+    (rec_dir / "Meeting_A.md").write_text("# Audio Transcript\n\nHello\n", encoding="utf-8")
+    (sub_dir / "Extra_Note.md").write_text("# Audio Transcript\n\nWorld\n", encoding="utf-8")
+
+    # Simulate Windows os.path.normcase (lowercasing) on any OS.
+    monkeypatch.setattr(os.path, "normcase", lambda p: str(p).lower())
+
+    change_map = {
+        str(rec_dir).lower(): {"meetings.json": 1001, "meeting_a.md": 2002},
+        str(sub_dir).lower(): {"extra_note.md": 3003},
+    }
+    monkeypatch.setattr(
+        history_index_module,
+        "directory_change_times",
+        lambda d: dict(change_map.get(str(d).lower(), {})),
+    )
+
+    fp1, _ = history_index_module._compute_sync_fingerprint(rec_dir, extra_dirs=("SubDir",))
+    # Bump meetings.json change time -> fingerprint must change even with identical mtime/size.
+    change_map[str(rec_dir).lower()]["meetings.json"] = 1002
+    fp2, _ = history_index_module._compute_sync_fingerprint(rec_dir, extra_dirs=("SubDir",))
+    assert fp1 != fp2
+
+    # Bump mixed-case root file change time -> fingerprint must change.
+    change_map[str(rec_dir).lower()]["meeting_a.md"] = 2003
+    fp3, _ = history_index_module._compute_sync_fingerprint(rec_dir, extra_dirs=("SubDir",))
+    assert fp2 != fp3
+
+    # Bump mixed-case extra_dir file change time -> fingerprint must change.
+    change_map[str(sub_dir).lower()]["extra_note.md"] = 3004
+    fp4, _ = history_index_module._compute_sync_fingerprint(rec_dir, extra_dirs=("SubDir",))
+    assert fp3 != fp4
+
+    # _RecordingsScanContext._change_time must normalize both dir_path and entry name.
+    scan_ctx = history_index_module._RecordingsScanContext(rec_dir)
+    assert scan_ctx._change_time(str(rec_dir), "MEETINGS.JSON") == 1002
+    assert scan_ctx._change_time(str(sub_dir), "EXTRA_NOTE.MD") == 3004

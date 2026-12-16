@@ -548,6 +548,8 @@ function createSummaryService(deps) {
           };
         }
         let spawnedSummary = false;
+        let summaryRunnerSpawned = false;
+        let summaryRunnerFinishedNormally = false;
         let borrowedServer = null;
         let cleanupServerAbort = () => {};
         const serverHost = getSummarySlotCoordinator(ensureSummaryProcessExited)?.getServerHost?.() || null;
@@ -657,6 +659,7 @@ function createSummaryService(deps) {
           template: requestedTemplate,
         });
         const python = (borrowedServer ? spawnTrackedPython : spawnSummaryPython)(summaryArgs, { cwd: pythonConfig.backendPath, env: summaryEnv });
+        summaryRunnerSpawned = true;
         if (!borrowedServer) {
           spawnedSummary = true;
         }
@@ -738,6 +741,9 @@ function createSummaryService(deps) {
               await cleanupAttemptFiles();
               finish(reject, new Error(summarizeSummaryValidationError(errorOutput)));
               return;
+            }
+            if (!wallClockOpts?.signal?.aborted) {
+              summaryRunnerFinishedNormally = true;
             }
 
             const result = JSON.parse(output);
@@ -924,7 +930,10 @@ function createSummaryService(deps) {
         } finally {
           cleanupServerAbort();
           if (borrowedServer) {
-            borrowedServer.release();
+            const abortedMidRequest = summaryRunnerSpawned
+              && !summaryRunnerFinishedNormally
+              && Boolean(controller.signal.aborted || wallClockOpts?.signal?.aborted);
+            await Promise.resolve(borrowedServer.release({ aborted: abortedMidRequest })).catch(() => {});
           }
           if (spawnedSummary) {
             await ensureSummaryProcessExited().catch(() => {});

@@ -2986,3 +2986,95 @@ test('finalize keeps a capture audio only when main recorded that choice, even i
   assert.equal('transcriptionRequest' in saved[0], false);
   assert.equal(harness.computeQueue.pendingCount, 0);
 });
+
+test('finalize consumes capturedAudioOnly even when skipTranscription is already true', async () => {
+  const consumed = [];
+  const saved = [];
+  const audioPath = '/tmp/avanevis-test/recordings/meeting_audio_only_3.opus';
+  const harness = createServiceHarness({
+    consumeCapturedAudioOnly: (candidate) => {
+      consumed.push(candidate);
+      return candidate === audioPath;
+    },
+    addMeetingToHistory: async (payload) => {
+      saved.push(payload);
+      return { id: 'm3', ...payload };
+    },
+  });
+  const result = await harness.service.finalizeRecordingTranscription({
+    audioPath,
+    duration: 2,
+    language: 'en',
+    transcriptionSelection: { engine: 'parakeet', language: 'en' },
+    skipTranscription: true,
+  });
+  assert.equal(result.audioOnly, true);
+  assert.deepEqual(consumed, [audioPath]);
+  assert.equal(saved[0].transcriptionError, 'AUDIO_ONLY_NOT_TRANSCRIBED');
+});
+
+test('Parakeet IPC handlers safely handle null and non-object options without throwing', async () => {
+  const harness = createServiceHarness();
+  const handlers = {};
+  harness.service.registerIpc({
+    handle(channel, handler) {
+      handlers[channel] = handler;
+    },
+  });
+  const trustedEvent = { sender: {} };
+
+  for (const badOptions of [null, undefined, 'parakeet', 42]) {
+    const statusRes = await handlers['get-transcription-engine-status'](trustedEvent, badOptions);
+    assert.equal(statusRes.ok, false);
+    assert.equal(statusRes.code, 'UNKNOWN_ENGINE');
+
+    const setupRes = await handlers['setup-transcription-engine'](trustedEvent, badOptions);
+    assert.equal(setupRes.ok, false);
+    assert.equal(setupRes.code, 'UNKNOWN_ENGINE');
+
+    const cancelRes = await handlers['cancel-transcription-engine-setup'](trustedEvent, badOptions);
+    assert.equal(cancelRes.ok, true);
+    assert.equal(cancelRes.operationId, null);
+
+    const validateRes = await handlers['validate-transcription-engine'](trustedEvent, badOptions);
+    assert.equal(validateRes.ok, false);
+    assert.equal(validateRes.code, 'UNKNOWN_ENGINE');
+
+    const removeRes = await handlers['remove-transcription-engine'](trustedEvent, badOptions);
+    assert.equal(removeRes.ok, false);
+    assert.equal(removeRes.code, 'UNKNOWN_ENGINE');
+  }
+});
+
+test('get-transcription-engine-status forwards includeStorage: false and returns defensive cached copies', async () => {
+  const harness = createServiceHarness();
+  const handlers = {};
+  harness.service.registerIpc({
+    handle(channel, handler) {
+      handlers[channel] = handler;
+    },
+  });
+  const trustedEvent = { sender: {} };
+
+  const first = await handlers['get-transcription-engine-status'](trustedEvent, {
+    engine: 'parakeet',
+    includeStorage: false,
+  });
+  assert.equal(first.ok, true);
+  assert.equal('storageBytes' in first, false);
+
+  first.status = 'mutated';
+  const second = await handlers['get-transcription-engine-status'](trustedEvent, {
+    engine: 'parakeet',
+    includeStorage: false,
+  });
+  assert.equal(second.ok, true);
+  assert.notEqual(second.status, 'mutated');
+  assert.equal('storageBytes' in second, false);
+
+  const withStorage = await handlers['get-transcription-engine-status'](trustedEvent, {
+    engine: 'parakeet',
+  });
+  assert.equal(withStorage.ok, true);
+  assert.equal(typeof withStorage.storageBytes, 'number');
+});

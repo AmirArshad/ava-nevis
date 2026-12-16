@@ -816,7 +816,10 @@ def _compute_sync_fingerprint(
     meetings_file = recordings_dir / "meetings.json"
     root_change_times = directory_change_times(recordings_dir)
     try:
-        mj_st = _with_change_time(os.lstat(meetings_file), root_change_times.get("meetings.json"))
+        mj_st = _with_change_time(
+            os.lstat(meetings_file),
+            root_change_times.get(os.path.normcase("meetings.json")),
+        )
         if _stat.S_ISLNK(mj_st.st_mode):
             return "", True
         mj_part = f"1:{mj_st.st_mtime_ns}:{mj_st.st_ctime_ns}:{mj_st.st_size}:{mj_st.st_ino}"
@@ -845,7 +848,8 @@ def _compute_sync_fingerprint(
                     rel_key = f"{rel_prefix}/{name_lower}" if rel_prefix else name_lower
                     try:
                         st = _with_change_time(
-                            entry.stat(follow_symlinks=False), change_times.get(entry.name)
+                            entry.stat(follow_symlinks=False),
+                            change_times.get(os.path.normcase(entry.name)),
                         )
                     except OSError:
                         racy = True
@@ -900,9 +904,10 @@ class _RecordingsScanContext:
     def _change_time(self, dir_path: str, name: str) -> Optional[int]:
         # Listed once per directory, always before the caller reads the file, so
         # an edit during the sync leaves an older time here and is re-read later.
-        if dir_path not in self.change_times:
-            self.change_times[dir_path] = directory_change_times(dir_path)
-        return self.change_times[dir_path].get(name)
+        dir_key = os.path.normcase(dir_path)
+        if dir_key not in self.change_times:
+            self.change_times[dir_key] = directory_change_times(dir_path)
+        return self.change_times[dir_key].get(os.path.normcase(name))
 
     def _entry_stat(
         self, key: str, entry: os.DirEntry[str]
