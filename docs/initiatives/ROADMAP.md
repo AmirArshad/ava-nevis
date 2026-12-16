@@ -156,19 +156,17 @@ historical evidence.
 
 ## In progress
 
-### v0.5.1 — Onboarding, UX polish, runtime upgrades & App Store submission
+### v0.5.1 — Onboarding, UX polish & runtime upgrades
 
-The first five items below and the cross-platform performance work are implemented on `release/0.5.1` but not released. The CUDA 13 upgrade card has not yet run on a real CUDA 12 install, and packaged, Windows and macOS acceptance is open. See [todo.md](../../todo.md#planned-release-v051--onboarding-ux-polish-runtime-upgrades--app-store-submission).
-
-**Target App Store submission release** (`v0.5.0` ships Direct installers; Microsoft Store MSIX, Flathub Flatpak, and Mac App Store prototype/submission target `v0.5.1` so store users get the onboarding and UX polish below on day one).
+Implemented on `release/0.5.1` and trimmed on `2026-12-16` to ship Direct installers first. Lean packaged smokes on Linux, macOS, and Windows Direct remain before release; Waves 2–4 App Store submissions are decoupled to run post-release from the published `v0.5.1` tag (or `v0.5.2`). See [todo.md](../../todo.md#planned-release-v051--onboarding-ux-polish--runtime-upgrades).
 
 - **Guided first-time onboarding wizard (FTUE).** Short, skippable first-launch setup: an NVIDIA check when something needs attention, Parakeet v3, microphone and capture preferences, then optional hardware-gated add-ons (Speakrs speaker identification and Summaries & Chat). Store-safe: explicit download consent, skippable at any step, and model weights only in Store builds.
 - **Pre-recording Parakeet warning & Record banner priority.** Warn before starting a recording if Parakeet isn't installed yet (**Set up Parakeet** or **Record audio only** so audio capture is never blocked). Show one Record setup banner at a time in strict priority: non-dismissible **Parakeet** first, then the dismissible **Speaker Identification** and **Summaries & Chat** banners.
 - **Chat empty state without a model.** Disable the Chat composer when no Summaries & Chat model is installed and show a clear inline card with **Set up Summaries & Chat** on compatible GPUs or a hardware-requirement notice on unsupported devices (removing the silent jump to Settings).
 - **Global pinned download progress indicator.** Pin a compact Downloads indicator with an elegant progress bar across all tabs until active model/runtime downloads complete; clicking expands per-download progress, speed/ETA, **Cancel**, and **View in Settings**.
-- **Unified CUDA 12 → CUDA 13 migration card.** Combine the separate repair and legacy CUDA 12 uninstall steps in one guided **Upgrade from CUDA 12 to CUDA 13** card at the top of Settings → AI Add-ons (keeping standalone Uninstall/Repair controls as fallback).
-- **Performance.** Lower idle memory, faster cold start, faster long-recording transcription and near-instant History on large libraries. Measured on macOS arm64; Windows and Linux measurements are open.
-- **Runtime upgrades.** Done and tested on Windows: bundled Python 3.14 and `llama.cpp b13171`, with a smaller KV cache for four models. Still open: macOS and Linux checks, the FFmpeg update and the `backend/` bytecode decision. `onnx-asr 0.13.0` is held. See [the results](../development/V0_5_1_RUNTIME_UPGRADES.md).
+- **Unified CUDA 12 → CUDA 13 migration card.** Combine the separate repair and legacy CUDA 12 uninstall steps in one guided **Upgrade from CUDA 12 to CUDA 13** card at the top of Settings → AI Add-ons (keeping standalone Uninstall/Repair controls as fallback; real CUDA 12 install check deferred to `v0.5.3`).
+- **Performance.** Lower idle memory, faster cold start, faster long-recording transcription and near-instant History on large libraries. Measured on macOS arm64.
+- **Runtime upgrades.** Bundled Python `3.14.11`, `llama.cpp b13171`, `q8_0` KV cache for four models on Windows CUDA (kept off on macOS and Linux for `v0.5.1`), long-summary JSON truncation fix, and `semver@7.8.6` security override (`GHSA-rfgr-cjwv-66j6`). FFmpeg, macOS/Linux KV-cache measurement, held runtime upgrades, and `backend/` bytecode defer to `v0.5.3`. See [the results](../development/V0_5_1_RUNTIME_UPGRADES.md).
 
 ### v0.5.2 — Storage location & backup restore
 
@@ -176,6 +174,15 @@ Not started. The design is locked in [section 6.7 of the v0.5.0 plan](../superpo
 
 - **Changeable storage location.** Move recordings and Chat threads to a folder you choose.
 - **ZIP64 Import/Restore.** Bring a v0.5.0 or later export back into AvaNevis. It merges by default, with a separate confirmed option to replace all local data.
+
+### v0.5.3 — Runtime maintenance, KV cache & deep qualification
+
+Dedicated maintenance point release for items deferred out of `v0.5.1` (`2026-12-16`):
+
+- **Bundled FFmpeg security upgrade** (`8.1.2 → 8.1.3` / `9.1+`) once cross-platform static builds are available.
+- **macOS Metal & Linux CUDA `q8_0` KV cache measurement** before enabling quantized KV cache beyond Windows CUDA.
+- **Held runtime & packaging upgrades** (`onnx-asr 0.13.0`, `@electron/asar 4.3.4+` with `electron-builder` 27, Python `3.15`, and `H-10` Stage 2 `backend/` bytecode).
+- **Deep hardware, summary & accessibility qualification** (real CUDA 12 → 13 migration, Linux `tmpfs`/`ENOSPC` & GPU-hidden stress checks, macOS 25-language `bfloat16` WER & forced mic-stall check, `llama-server` vs `llama-cli` A/B summary quality, and formal HiDPI/focus accessibility pass).
 
 ### Supporting work
 
@@ -186,12 +193,12 @@ Continue qualification alongside the product milestones. Additional models and s
 - **24+ GiB CUDA Inkling 2 Mini & high-capability host qualification.** Inkling 2 Mini, Gemma 4 26B-A4B, and Qwen 3.8 27B passed Apple Silicon Metal 32k qualification on `b12631`; complete native 24+ GiB Windows/Linux CUDA host checks.
 - **Expanded Gemma 4 & new-model language checks.** Extend Gemma 4 summaries beyond Apple Silicon English and qualify summary languages (`summary-language-v4+`) for Bonsai 2 9B, Bonsai 2.5 27B, Inkling 2 Mini, and peer catalog models per platform.
 
-### Packaging & Distribution (`v0.5.0` Direct → `v0.5.1` App Stores)
+### Packaging & Distribution (`v0.5.0` / `v0.5.1` Direct → post-`v0.5.1` App Stores)
 
-- **v0.5.0 Direct release and store-architecture readiness.** Ships Windows NSIS, notarized macOS DMG, and Linux AppImage/pacman/deb with `distributionMode` store compliance implemented and CPU-verified. See the [current qualification and remaining gates](../development/V0_5_QUALIFICATION.md).
-- **Microsoft Store (`MSIX`, target: `v0.5.1`).** Free individual Partner Center registration, MSIX packaging alongside NSIS, store-managed updates, per-feature Windows CUDA detection, and a bundled Parakeet CPU adapter for certification VMs.
-- **AUR (`avanevis-bin`) & Flathub (`Flatpak`, target: `v0.5.1`).** Claim `avanevis-bin` using [AUR_PACKAGE_GUIDE.md](../guides/AUR_PACKAGE_GUIDE.md) and [AUR_PACKAGING_AND_AUTOMATION.md](AUR_PACKAGING_AND_AUTOMATION.md), then publish an offline reproducible Flatpak under domain-verified `com.avanevis.AvaNevis`.
-- **Apple Developer ID notarized DMG (`v0.5.0`) → Mac App Store (`MAS`) prototype (`v0.5.1`).** The H-9 record covers hosted signing and local Gatekeeper evidence. Verify in-app updating on the published v0.5.0 build and run the App Sandbox feasibility prototype targeting `v0.5.1` before App Store Connect submission.
+- **Direct releases and store-architecture readiness.** Ships Windows NSIS, notarized macOS DMG, and Linux AppImage/pacman/deb with `distributionMode` store compliance implemented and CPU-verified. See the [current qualification and remaining gates](../development/V0_5_QUALIFICATION.md).
+- **Microsoft Store (`MSIX`, post-`v0.5.1`).** Free individual Partner Center registration, MSIX packaging alongside NSIS, store-managed updates, per-feature Windows CUDA detection, and a bundled Parakeet CPU adapter for certification VMs.
+- **AUR (`avanevis-bin`) & Flathub (`Flatpak`, post-`v0.5.1`).** Claim `avanevis-bin` using [AUR_PACKAGE_GUIDE.md](../guides/AUR_PACKAGE_GUIDE.md) and [AUR_PACKAGING_AND_AUTOMATION.md](AUR_PACKAGING_AND_AUTOMATION.md), then publish an offline reproducible Flatpak under domain-verified `com.avanevis.AvaNevis`.
+- **Apple Developer ID notarized DMG (`v0.5.0`) → Mac App Store (`MAS`) prototype (post-`v0.5.1`).** The H-9 record covers hosted signing and local Gatekeeper evidence. Verify in-app updating on the published v0.5.0 build and run the App Sandbox feasibility prototype before App Store Connect submission.
 
 ---
 
