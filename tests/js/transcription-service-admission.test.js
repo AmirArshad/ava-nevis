@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const os = require('node:os');
+const realFs = require('node:fs');
 const { EventEmitter } = require('node:events');
 
 const { createTranscriptionService } = require('../../src/main/transcription-service');
@@ -3077,4 +3078,56 @@ test('get-transcription-engine-status forwards includeStorage: false and returns
   });
   assert.equal(withStorage.ok, true);
   assert.equal(typeof withStorage.storageBytes, 'number');
+});
+
+test('a failed audio-only save keeps the choice, so finalizing again still does not transcribe', async () => {
+  const audioPath = '/tmp/avanevis-test/recordings/meeting_audio_only_4.opus';
+  const captured = new Set([audioPath]);
+  const saved = [];
+  let saves = 0;
+  const harness = createServiceHarness({
+    isCapturedAudioOnly: (candidate) => captured.has(candidate),
+    consumeCapturedAudioOnly: (candidate) => captured.delete(candidate),
+    addMeetingToHistory: async (payload) => {
+      saves += 1;
+      if (saves === 1) {
+        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+      }
+      saved.push(payload);
+      return { id: 'm4', ...payload };
+    },
+  });
+  const options = {
+    audioPath, duration: 2, language: 'en', transcriptionSelection: { engine: 'parakeet', language: 'en' },
+  };
+
+  const failed = await harness.service.finalizeRecordingTranscription(options);
+  assert.equal(failed.code, 'ENOSPC');
+  assert.equal(captured.has(audioPath), true);
+
+  const retried = await harness.service.finalizeRecordingTranscription(options);
+  assert.equal(retried.audioOnly, true);
+  assert.equal(saved[0].transcriptionError, 'AUDIO_ONLY_NOT_TRANSCRIBED');
+  assert.equal(harness.computeQueue.pendingCount, 0);
+  assert.equal(captured.size, 0);
+});
+
+test('a Settings status check reads the disk again and refreshes what passive checks see', async (t) => {
+  const userDataDir = realFs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-status-cache-'));
+  t.after(() => realFs.rmSync(userDataDir, { recursive: true, force: true }));
+  const harness = createServiceHarness({ app: { getPath: () => userDataDir, isPackaged: false } });
+  const handlers = {};
+  harness.service.registerIpc({ handle: (channel, handler) => { handlers[channel] = handler; } });
+  const readStatus = (extra = {}) => handlers['get-transcription-engine-status'](
+    { sender: {} },
+    { engine: 'parakeet', ...extra },
+  );
+
+  assert.equal((await readStatus({ includeStorage: false })).legacyV2Installed, false);
+  // Changed outside the app: nothing here invalidates the cache.
+  realFs.mkdirSync(path.join(userDataDir, 'ai-addons', 'models', 'transcription', 'parakeet', '8ae155301e23d820d82aa60d24817c900e69e487'), { recursive: true });
+
+  assert.equal((await readStatus({ includeStorage: false })).legacyV2Installed, false, 'passive checks stay cached');
+  assert.equal((await readStatus()).legacyV2Installed, true, 'Recheck and Settings must not return the cached answer');
+  assert.equal((await readStatus({ includeStorage: false })).legacyV2Installed, true);
 });

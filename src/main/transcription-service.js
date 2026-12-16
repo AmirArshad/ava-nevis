@@ -1770,6 +1770,7 @@ function createTranscriptionService(deps) {
     });
     if (status.status !== 'ready' || status.runtimeLockId !== request.runtimeLockId
         || status.artifactRevision !== request.artifactRevision) {
+      invalidateParakeetStatusCache();
       throw createParakeetError(
         'The exact saved Parakeet runtime or model is unavailable.',
         status.code || 'PARAKEET_SELECTION_UNAVAILABLE',
@@ -2398,12 +2399,9 @@ function createTranscriptionService(deps) {
       throw new Error('finalize-recording-transcription requires addMeetingToHistory');
     }
     // Main knows how the capture was started, so an audio-only recording stays audio only whatever the
-    // renderer remembers. Always consume the path even when skipTranscription is already true so the
-    // recorder's set stays bounded.
-    const consumedAudioOnly = typeof consumeCapturedAudioOnly === 'function'
-      ? consumeCapturedAudioOnly(audioPath) === true
-      : isCapturedAudioOnly(audioPath) === true;
-    const isAudioOnly = skipTranscription === true || consumedAudioOnly;
+    // renderer remembers. The choice is dropped only once the recording is saved, so a failed save can
+    // be finalized again without transcribing it.
+    const isAudioOnly = skipTranscription === true || isCapturedAudioOnly(audioPath) === true;
     const normalizedTag = (tag === null || tag === undefined || (typeof tag === 'string' && !tag.trim()))
       ? null
       : normalizeTagStrict(tag);
@@ -2462,6 +2460,9 @@ function createTranscriptionService(deps) {
     }
 
     if (isAudioOnly) {
+      if (typeof consumeCapturedAudioOnly === 'function') {
+        consumeCapturedAudioOnly(audioPath);
+      }
       return {
         success: true,
         enqueued: false,
@@ -2981,10 +2982,17 @@ function createTranscriptionService(deps) {
     ipcMain.handle('get-transcription-engine-status', async (event, options = {}) => {
       assertTrustedRendererSender(event);
       const opts = options && typeof options === 'object' ? options : {};
-      return requireParakeetEngine(opts) || getParakeetStatus({
-        ...parakeetTargetOptions(opts),
-        useCache: true,
-      });
+      const rejected = requireParakeetEngine(opts);
+      if (rejected) {
+        return rejected;
+      }
+      // Passive checks skip storage sizes and may reuse the last answer. Settings asks for sizes: read
+      // the disk again, and drop the cached answer so passive checks agree with what Settings shows.
+      const passive = opts.includeStorage === false;
+      if (!passive) {
+        invalidateParakeetStatusCache();
+      }
+      return getParakeetStatus({ ...parakeetTargetOptions(opts), useCache: passive });
     });
 
     ipcMain.handle('setup-transcription-engine', async (event, options = {}) => {

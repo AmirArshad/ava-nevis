@@ -1061,7 +1061,7 @@ function createRecorderService(deps) {
   }
 
   // Paths of finished audio-only captures awaiting finalization. Consumed once finalizeRecordingTranscription
-  // reads the path so the set stays bounded across long sessions.
+  // has saved the recording, so the set stays bounded and a failed save keeps the choice.
   const capturedAudioOnlyPaths = new Set();
 
   function isCapturedAudioOnly(audioPath) {

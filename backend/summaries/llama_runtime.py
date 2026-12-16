@@ -642,6 +642,9 @@ def run_llama_server_prompt(
             if "text/event-stream" in content_type:
                 chunks: List[str] = []
                 total_bytes = 0
+                # http.client ends readline() quietly when the server dies mid-reply, so only
+                # [DONE] proves the text is complete.
+                completed = False
                 while True:
                     remaining = MAX_LLAMA_SERVER_RESPONSE_BYTES - total_bytes
                     raw_line = response.readline(remaining + 1)
@@ -655,6 +658,7 @@ def run_llama_server_prompt(
                         continue
                     data_str = line[5:].strip()
                     if data_str == "[DONE]":
+                        completed = True
                         break
                     try:
                         event = json.loads(data_str)
@@ -675,6 +679,8 @@ def run_llama_server_prompt(
                         piece = str((msg or {}).get("content") or "") if isinstance(msg, dict) else ""
                     if piece:
                         chunks.append(piece)
+                if not completed:
+                    raise SummaryRuntimeError("Local summary server stopped before finishing its reply.")
                 return "".join(chunks)
 
             raw_bytes = response.read(MAX_LLAMA_SERVER_RESPONSE_BYTES + 1)

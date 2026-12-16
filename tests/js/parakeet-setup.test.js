@@ -1921,14 +1921,16 @@ test('getStatus with useCache memoizes passive reads, returns defensive clones, 
   assert.ok(lstatCalls > beforeValidateLstat, 'validateParakeet should invalidate passive status cache');
 
   // cleanupLegacyV2Models invalidates the passive status cache when it removes a legacy dir.
-  const legacyDir = path.join(root, 'ai-addons', 'models', 'transcription', 'parakeet', '313705ff6f8d');
+  const legacyDir = path.join(root, 'ai-addons', 'models', 'transcription', 'parakeet', '8ae155301e23d820d82aa60d24817c900e69e487');
   fs.mkdirSync(legacyDir, { recursive: true });
   fs.writeFileSync(path.join(legacyDir, 'old.bin'), 'legacy');
   const beforeCleanupLstat = lstatCalls;
-  const cleaned = cleanupLegacyV2Models(root);
+  // The fixture's own model uses the other legacy revision, so keep it.
+  const cleaned = cleanupLegacyV2Models(root, fs, { preserveModelDir: modelDir(root, lock.model.revision) });
   assert.equal(cleaned.removedCount, 1);
+  assert.equal(fs.existsSync(legacyDir), false);
   const afterCleanup = getStatus(query);
-  assert.equal(afterCleanup.legacyV2Installed, false);
+  assert.equal(afterCleanup.status, 'ready');
   assert.ok(lstatCalls > beforeCleanupLstat, 'cleanupLegacyV2Models should invalidate passive status cache');
 
   // removeParakeet invalidates the passive status cache so subsequent reads see not-installed.

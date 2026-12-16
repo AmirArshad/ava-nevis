@@ -126,8 +126,13 @@ untouched.
 `null` is refused with `INVALID_AUDIO_ONLY`. Main keeps the choice for the whole
 capture, puts `audioOnly: true` on the stop result and on recovered results, and
 treats a later `finalize-recording-transcription` for that audio as
-`skipTranscription` even if the renderer omits the flag. Audio-only recordings get
-a placeholder that says they were saved without a transcript.
+`skipTranscription` even if the renderer omits the flag, until the recording is saved
+to History. A failed save keeps the choice. Audio-only recordings get a placeholder that
+says they were saved without a transcript.
+
+`get-transcription-engine-status` with `includeStorage: false` is a passive check and may
+return a cached answer. Without it (Settings, **Recheck**) main reads the disk again and
+drops the cached answer. Setup, validation, removal and refused transcription admission drop it too.
 
 ### Speaker labels
 
