@@ -198,6 +198,7 @@ Moved from `v0.5.1` on `2026-12-15`. Not started. The [locked design](docs/super
 See the [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) and [delivery plan](docs/superpowers/plans/2026-12-13-path-to-v1.md). These proposals leave the current release and store gates unchanged.
 
 - [ ] **v0.6** — Audio Centre, bookmarks, trim, split, audio export and isolated clip transcription (plus optional `v0.6.x` native tray quick-controls & device picker).
+  - [ ] **Upgrade all components after an app update** — on the first launch after an update, one window offers **Upgrade All Components** instead of a separate Repair for each add-on ([scope](docs/superpowers/plans/2026-12-13-path-to-v1.md#component-upgrades-after-an-app-update)).
 - [ ] **v0.7** — recoverable replacement, speech cleanup previews, opt-in defaults and cross-platform [toolbar mini controller](docs/initiatives/FEATURE_TOOLBAR_MINI_CONTROLLER.md).
 - [ ] **v0.8** — transcript corrections, saved Chat scopes and source-linked documents.
 - [ ] **v0.9** — scoped local MCP for coding clients (independent of private sync) and optional paired [Chromium browser extension](docs/initiatives/FEATURE_CHROMIUM_EXTENSION.md) (non-blocking for v1.0; store release may follow in v1.1).
