@@ -3,6 +3,7 @@
 import importlib
 
 from .summary_pipeline import (
+    SummaryOutputTruncatedError,
     SummaryValidationError,
     build_chunk_summary_prompt,
     build_final_merge_prompt,
@@ -30,6 +31,7 @@ def __getattr__(name):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
+    "SummaryOutputTruncatedError",
     "SummaryValidationError",
     "build_chunk_summary_prompt",
     "build_final_merge_prompt",

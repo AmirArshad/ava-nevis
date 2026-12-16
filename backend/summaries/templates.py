@@ -9,6 +9,7 @@ from meetings.normalization import normalize_recording_tag
 
 TEMPLATE_VERSION = "tag-templates-v1"
 SCHEMA_PLACEHOLDER_SUMMARY = "short grounded overview"
+MAX_TOPIC_TIMESTAMPS = 3
 
 
 def _field(
@@ -541,17 +542,90 @@ def get_template(tag: Optional[str] = None, *, fallback: str = "meeting") -> Dic
     return SUMMARY_TEMPLATES[template_id]
 
 
+def build_summary_json_schema(
+    tag: Optional[str] = None,
+    *,
+    fallback: str = "meeting",
+    max_timestamps: int = MAX_TOPIC_TIMESTAMPS,
+    max_section_items: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Build an OpenAI-compatible json_schema response_format for ``tag``.
+
+    Bounds list-valued timestamp fields with ``maxItems`` so llama-server's
+    grammar mechanically prevents runaway timestamp enumeration while keeping
+    every template's JSON keys unchanged. ``max_section_items`` is only set on
+    truncation retries so normal summaries never cap real meeting items.
+    """
+    template = get_template(tag, fallback=fallback)
+    bounded_max = max(1, int(max_timestamps))
+    bounded_section_max = max(1, int(max_section_items)) if max_section_items is not None else None
+    properties: Dict[str, Any] = {"summary": {"type": "string"}}
+    required = ["summary"]
+    for field in template["array_fields"]:
+        required.append(field)
+        example = template["field_schemas"][field]["schema_example"]
+        item_properties: Dict[str, Any] = {}
+        item_required = []
+        for key, value in example.items():
+            item_required.append(key)
+            if isinstance(value, list):
+                item_properties[key] = {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": bounded_max,
+                }
+            elif key in ("due", "timestamp"):
+                item_properties[key] = {"type": ["string", "null"]}
+            else:
+                item_properties[key] = {"type": "string"}
+        field_schema: Dict[str, Any] = {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": item_properties,
+                "required": item_required,
+                "additionalProperties": False,
+            },
+        }
+        if bounded_section_max is not None:
+            field_schema["maxItems"] = bounded_section_max
+        properties[field] = field_schema
+    schema_name = f"avanevis_summary_{template['template_id'].replace('-', '_')}"
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": schema_name,
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": properties,
+                "required": required,
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
 def render_schema_instruction(tag: Optional[str] = None, *, fallback: str = "meeting") -> str:
     """Render the strict JSON schema instruction block for ``tag``."""
     template = get_template(tag, fallback=fallback)
     shape: Dict[str, Any] = {"summary": SCHEMA_PLACEHOLDER_SUMMARY}
+    has_timestamps_array = False
     for field in template["array_fields"]:
-        shape[field] = [template["field_schemas"][field]["schema_example"]]
-    lines = ["Return only valid JSON with this exact shape:", "{"]
-    items = list(shape.items())
-    for index, (key, value) in enumerate(items):
-        comma = "," if index < len(items) - 1 else ""
-        lines.append(f'  "{key}": {json.dumps(value, ensure_ascii=False)}{comma}')
-    lines.append("}")
-    lines.append(template["schema_footer"])
-    return "\n".join(lines)
+        example = template["field_schemas"][field]["schema_example"]
+        if any(isinstance(value, list) for value in example.values()):
+            has_timestamps_array = True
+        shape[field] = [example]
+    compact_example = json.dumps(shape, ensure_ascii=False, separators=(",", ":"))
+    timestamp_rule = (
+        f"For timestamps arrays, include at most {MAX_TOPIC_TIMESTAMPS} key timestamps from the transcript; "
+        "if the transcript has no timestamps, use [] for timestamps and null for timestamp and never invent timestamps. "
+        if has_timestamps_array
+        else "If the transcript has no timestamps, use null for timestamp and never invent timestamps. "
+    ) + "Consolidate repeated points into concise unique items instead of listing every turn."
+    return "\n".join([
+        "Return only valid JSON on a single line (no indentation or extra line breaks) with this exact shape:",
+        compact_example,
+        template["schema_footer"],
+        timestamp_rule,
+    ])

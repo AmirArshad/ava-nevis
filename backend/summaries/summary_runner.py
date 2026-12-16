@@ -21,6 +21,7 @@ from .llama_runtime import (
     LLAMA_SERVER_URL_ENV,
     apply_inference_descriptor,
     build_summary_progress_event,
+    load_summary_prompt_messages,
     resolve_llama_runtime,
     run_llama_prompt,
     smoke_test_llama_runtime,
@@ -28,8 +29,9 @@ from .llama_runtime import (
 )
 from .summary_language import (LANGUAGE_POLICY_VERSION, is_model_language_supported, SummaryLanguageError, language_instruction, check_summary_language)
 from .sidecar_io import save_summary_outputs, sidecar_paths
-from .templates import TEMPLATE_VERSION, get_template, resolve_template_id
+from .templates import TEMPLATE_VERSION, build_summary_json_schema, get_template, resolve_template_id
 from .summary_pipeline import (
+    SummaryOutputTruncatedError,
     SummaryValidationError,
     assert_summary_grounded_in_transcript,
     build_chunk_summary_messages,
@@ -95,7 +97,13 @@ def load_summary_segments(transcript_path: str, speakers_json_path: Optional[str
             for segment in parse_markdown_transcript(transcript_text)]
 
 
-def write_prompt(path: Path, prompt: str, *, messages: Optional[List[Dict[str, str]]] = None) -> None:
+def write_prompt(
+    path: Path,
+    prompt: str,
+    *,
+    messages: Optional[List[Dict[str, str]]] = None,
+    response_format: Optional[Dict[str, Any]] = None,
+) -> None:
     path.write_text(prompt, encoding="utf-8")
     messages_path = path.with_name(f"{path.name}.messages.json")
     if messages is not None:
@@ -105,6 +113,41 @@ def write_prompt(path: Path, prompt: str, *, messages: Optional[List[Dict[str, s
             messages_path.unlink()
         except OSError:
             pass
+    schema_path = path.with_name(f"{path.name}.schema.json")
+    if response_format is not None:
+        schema_path.write_text(json.dumps(response_format, ensure_ascii=False), encoding="utf-8")
+    elif schema_path.exists():
+        try:
+            schema_path.unlink()
+        except OSError:
+            pass
+
+
+def build_truncation_retry_messages(prompt_path: Path) -> List[Dict[str, str]]:
+    """Build structured [system, user] messages to regenerate more concisely after truncation.
+
+    Never quotes the truncated runaway output back to the model; preserves
+    system/user role isolation from the original grounded prompt.
+    """
+    brevity_directive = (
+        "The previous response reached the output token limit before completing the JSON object. "
+        "Regenerate a tighter, more concise compact single-line JSON summary from the transcript: "
+        "keep each summary or detail to one short sentence, merge repeated points into unique items, "
+        "keep at most 6 items per section, and include at most 2 key timestamps per item."
+    )
+    original_messages = load_summary_prompt_messages(str(prompt_path))
+    if original_messages and original_messages[0].get("role") == "system":
+        return [
+            {
+                "role": "system",
+                "content": f"{original_messages[0]['content']}\n\n{brevity_directive}",
+            },
+            *original_messages[1:],
+        ]
+    return [
+        {"role": "system", "content": brevity_directive},
+        *original_messages,
+    ]
 
 
 def build_json_repair_messages(
@@ -165,12 +208,15 @@ def run_summary_prompt_with_repair(
     language: Optional[str] = None,
     tag: Optional[str] = None,
 ) -> Dict[str, Any]:
-    raw_output = run_prompt(runtime, str(prompt_path), max_tokens)
+    current_prompt_path = prompt_path
     last_error: Optional[ValueError] = None
     template_id = resolve_template_id(tag, fallback="meeting") if tag is not None else None
+    summary_schema = build_summary_json_schema(template_id or "meeting")
 
     for attempt in range(0, MAX_SUMMARY_REPAIR_ATTEMPTS + 1):
+        raw_output = ""
         try:
+            raw_output = run_prompt(runtime, str(current_prompt_path), max_tokens)
             summary = repair_summary_json(raw_output, tag=template_id)
             summary = assert_summary_grounded_in_transcript(summary, chunk_text, language=language, tag=template_id)
             if language:
@@ -181,12 +227,15 @@ def run_summary_prompt_with_repair(
             if attempt >= MAX_SUMMARY_REPAIR_ATTEMPTS:
                 break
 
+            truncated = isinstance(exc, SummaryOutputTruncatedError)
             denied_transcript = "denied transcript content" in str(exc)
             emit_progress(
                 meeting_id,
                 "json-repair",
                 "Regenerating summary after language mismatch or indeterminate prose."
                 if isinstance(exc, SummaryLanguageError)
+                else "Regenerating a more concise summary after reaching the output length limit."
+                if truncated
                 else "Regenerating summary after ungrounded model output."
                 if denied_transcript
                 else "Repairing malformed summary JSON.",
@@ -194,7 +243,25 @@ def run_summary_prompt_with_repair(
             if denied_transcript or isinstance(exc, SummaryLanguageError):
                 # Re-run the original grounded prompt; repairing the denial JSON
                 # just teaches the model to polish an empty summary.
-                raw_output = run_prompt(runtime, str(prompt_path), max_tokens)
+                current_prompt_path = prompt_path
+                continue
+
+            if truncated:
+                # Never quote a truncated/runaway reply back into repair: it invites
+                # the model to repeat the same runaway list and hit the limit again.
+                retry_prompt_path = work_path / f"{repair_name}-retry-{attempt + 1}.prompt.txt"
+                retry_messages = build_truncation_retry_messages(prompt_path)
+                write_prompt(
+                    retry_prompt_path,
+                    "\n\n".join(msg["content"] for msg in retry_messages),
+                    messages=retry_messages,
+                    response_format=build_summary_json_schema(
+                        template_id or "meeting",
+                        max_timestamps=2,
+                        max_section_items=6,
+                    ),
+                )
+                current_prompt_path = retry_prompt_path
                 continue
 
             repair_prompt_path = work_path / f"{repair_name}-repair-{attempt + 1}.prompt.txt"
@@ -208,8 +275,9 @@ def run_summary_prompt_with_repair(
                 repair_prompt_path,
                 "\n\n".join(msg["content"] for msg in repair_messages),
                 messages=repair_messages,
+                response_format=summary_schema,
             )
-            raw_output = run_prompt(runtime, str(repair_prompt_path), max_tokens)
+            current_prompt_path = repair_prompt_path
 
     raise last_error or SummaryValidationError("summary JSON repair failed")
 
@@ -259,6 +327,7 @@ def generate_summary_from_segments(
                 transcript=True,
                 tag=template_id,
             )
+        summary_schema = build_summary_json_schema(template_id)
         for chunk in chunks:
             emit_progress(meeting_id, "chunk-summary", "Summarizing transcript chunk.", chunk_index=chunk["index"], chunk_total=len(chunks))
             prompt_path = work_path / f"chunk-{chunk['index']}.prompt.txt"
@@ -267,6 +336,7 @@ def generate_summary_from_segments(
                 prompt_path,
                 "\n\n".join(msg["content"] for msg in chunk_messages),
                 messages=chunk_messages,
+                response_format=summary_schema,
             )
             chunk_summaries.append(run_summary_prompt_with_repair(
                 meeting_id=meeting_id,
@@ -291,6 +361,7 @@ def generate_summary_from_segments(
             final_prompt_path,
             "\n\n".join(msg["content"] for msg in merge_messages),
             messages=merge_messages,
+            response_format=summary_schema,
         )
         final_summary = run_summary_prompt_with_repair(
             meeting_id=meeting_id,

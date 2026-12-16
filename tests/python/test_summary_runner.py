@@ -589,6 +589,72 @@ def test_generate_summary_multi_chunk_uses_loopback_llama_server_with_stable_pre
         # All chunk calls share the exact same static system prefix with cache_prompt=True.
         assert len({r["messages"][0]["content"] for r in chunk_calls}) == 1
         assert all(r["cache_prompt"] is True for r in seen_requests)
+        assert all(r["response_format"]["type"] == "json_schema" for r in chunk_calls)
+        lang_calls = [r for r in seen_requests if r["messages"][-1]["content"].startswith("Quoted prose data:")]
+        assert all(r["response_format"] == {"type": "json_object"} for r in lang_calls)
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_summary_runner_regenerates_concisely_on_truncation_without_quoting_runaway_output(tmp_path):
+    from backend.summaries.summary_pipeline import SummaryOutputTruncatedError
+    from backend.summaries.summary_runner import generate_summary_from_segments
+
+    seen_prompts = []
+
+    def fake_run_prompt(_runtime, prompt_path, _max_tokens):
+        p = Path(prompt_path)
+        msgs = json.loads(p.with_name(f"{p.name}.messages.json").read_text(encoding="utf-8"))
+        schema = json.loads(p.with_name(f"{p.name}.schema.json").read_text(encoding="utf-8"))
+        seen_prompts.append((p.name, msgs, schema))
+        if len(seen_prompts) == 1:
+            raise SummaryOutputTruncatedError("Local summary output reached the token limit before finishing.")
+        return json.dumps({
+            "summary": "Concise regenerated summary.",
+            "topics": [{"title": "Topic 1", "summary": "Short detail.", "timestamps": ["00:05"]}],
+            "decisions": [],
+            "action_items": [],
+            "risks": [],
+            "open_questions": [],
+        })
+
+    result = generate_summary_from_segments(
+        meeting_id="m-trunc",
+        segments=[{"start": 5.0, "end": 12.0, "speaker": "Alex", "text": "We reviewed the rollout plan and next steps."}],
+        runtime={"contextTokens": 32768},
+        profile="balanced",
+        tag="meeting",
+        run_prompt=fake_run_prompt,
+    )
+
+    assert result["summary"] == "Concise regenerated summary."
+    assert len(seen_prompts) == 2
+    first_name, first_msgs, first_schema = seen_prompts[0]
+    retry_name, retry_msgs, retry_schema = seen_prompts[1]
+    assert first_name == "chunk-1.prompt.txt"
+    assert retry_name == "chunk-1-retry-1.prompt.txt"
+    assert retry_msgs[0]["role"] == "system"
+    assert "reached the output token limit" in retry_msgs[0]["content"]
+    assert "Invalid model output" not in retry_msgs[-1]["content"]
+    assert retry_msgs[-1] == first_msgs[-1]
+    assert first_schema["json_schema"]["schema"]["properties"]["topics"]["items"]["properties"]["timestamps"]["maxItems"] == 3
+    assert "maxItems" not in first_schema["json_schema"]["schema"]["properties"]["topics"]
+    assert retry_schema["json_schema"]["schema"]["properties"]["topics"]["items"]["properties"]["timestamps"]["maxItems"] == 2
+    assert retry_schema["json_schema"]["schema"]["properties"]["topics"]["maxItems"] == 6
+
+    # When both attempts are truncated (e.g. llama-cli returning cut-off JSON with
+    # a closed inner topic), it must fail closed rather than salvaging topics[0].
+    truncated_cli_output = (
+        '{"summary":"Main","topics":[{"title":"T1","summary":"Inner topic","timestamps":["00:05"]}],'
+        '"decisions":[],"action_items":[{"task":"Cut off'
+    )
+    with pytest.raises(SummaryOutputTruncatedError):
+        generate_summary_from_segments(
+            meeting_id="m-trunc-fail",
+            segments=[{"start": 5.0, "end": 12.0, "speaker": "Alex", "text": "We reviewed the rollout plan and next steps."}],
+            runtime={"contextTokens": 32768},
+            profile="balanced",
+            tag="meeting",
+            run_prompt=lambda _rt, _pp, _mt: truncated_cli_output,
+        )

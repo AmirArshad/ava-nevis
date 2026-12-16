@@ -22,6 +22,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from .summary_pipeline import SummaryOutputTruncatedError
+
 
 LLAMA_CONTEXT_TOKENS = 32768
 LLAMA_SMOKE_CONTEXT_TOKENS = 512
@@ -574,6 +576,32 @@ def load_summary_prompt_messages(prompt_path: str) -> List[Dict[str, str]]:
     return [{"role": "user", "content": prompt_text}]
 
 
+def _validate_response_format(value: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(value, dict):
+        return None
+    rf_type = value.get("type")
+    if rf_type == "json_object":
+        return {"type": "json_object"}
+    if rf_type == "json_schema":
+        js = value.get("json_schema")
+        if isinstance(js, dict) and isinstance(js.get("schema"), dict):
+            return value
+    return None
+
+
+def load_summary_prompt_schema(prompt_path: str) -> Optional[Dict[str, Any]]:
+    """Load an optional structured JSON schema sidecar beside ``prompt_path``."""
+    path = Path(prompt_path)
+    sidecar = path.with_name(f"{path.name}.schema.json")
+    if sidecar.is_file() and not sidecar.is_symlink():
+        try:
+            parsed = json.loads(sidecar.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            parsed = None
+        return _validate_response_format(parsed)
+    return None
+
+
 def run_llama_server_prompt(
     runtime: Dict[str, Any],
     *,
@@ -584,6 +612,7 @@ def run_llama_server_prompt(
     temperature: float = 0.1,
     timeout_seconds: int = 900,
     messages: Optional[List[Dict[str, str]]] = None,
+    response_format: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Execute one summary prompt against the resident loopback llama-server."""
     if max_tokens <= 0:
@@ -600,6 +629,10 @@ def run_llama_server_prompt(
     if resolved_messages is None:
         resolved_messages = load_summary_prompt_messages(prompt_path)
 
+    resolved_response_format = (
+        _validate_response_format(response_format) if response_format is not None else load_summary_prompt_schema(prompt_path)
+    ) or {"type": "json_object"}
+
     inference = runtime.get("inference") if isinstance(runtime, dict) else None
     inference = inference if isinstance(inference, dict) else {}
     sampling = _validate_sampling_descriptor(inference.get("sampling")) or {}
@@ -610,7 +643,7 @@ def run_llama_server_prompt(
         "max_tokens": int(max_tokens),
         "stream": True,
         "cache_prompt": True,
-        "response_format": {"type": "json_object"},
+        "response_format": resolved_response_format,
     }
     if "topP" in sampling:
         request_payload["top_p"] = sampling["topP"]
@@ -645,6 +678,7 @@ def run_llama_server_prompt(
                 # http.client ends readline() quietly when the server dies mid-reply, so only
                 # [DONE] proves the text is complete.
                 completed = False
+                finish_reason: Optional[str] = None
                 while True:
                     remaining = MAX_LLAMA_SERVER_RESPONSE_BYTES - total_bytes
                     raw_line = response.readline(remaining + 1)
@@ -671,6 +705,8 @@ def run_llama_server_prompt(
                     choices = event.get("choices") or []
                     if not choices or not isinstance(choices[0], dict):
                         continue
+                    if choices[0].get("finish_reason") is not None:
+                        finish_reason = str(choices[0]["finish_reason"])
                     delta = choices[0].get("delta")
                     if isinstance(delta, dict):
                         piece = str(delta.get("content") or "")
@@ -681,6 +717,10 @@ def run_llama_server_prompt(
                         chunks.append(piece)
                 if not completed:
                     raise SummaryRuntimeError("Local summary server stopped before finishing its reply.")
+                if finish_reason == "length":
+                    raise SummaryOutputTruncatedError(
+                        "Local summary output reached the token limit before finishing."
+                    )
                 return "".join(chunks)
 
             raw_bytes = response.read(MAX_LLAMA_SERVER_RESPONSE_BYTES + 1)
@@ -699,6 +739,10 @@ def run_llama_server_prompt(
     choices = parsed.get("choices") or []
     if not choices or not isinstance(choices[0], dict):
         raise SummaryRuntimeError("Local summary server returned no completion choices.")
+    if str(choices[0].get("finish_reason") or "") == "length":
+        raise SummaryOutputTruncatedError(
+            "Local summary output reached the token limit before finishing."
+        )
     message = choices[0].get("message") or {}
     return str(message.get("content") or "")
 

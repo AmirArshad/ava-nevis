@@ -1172,3 +1172,97 @@ def test_run_llama_server_prompt_streams_sse_and_enforces_response_size_cap(monk
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_run_llama_server_prompt_rejects_finish_reason_length_and_loads_schema_sidecar(tmp_path):
+    import json
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    from summaries.llama_runtime import run_llama_server_prompt
+    from summaries.summary_pipeline import SummaryOutputTruncatedError
+    from summaries.templates import build_summary_json_schema
+
+    seen = []
+    mode = {"kind": "sse_length"}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            seen.append(body)
+            if mode["kind"] == "sse_length":
+                chunks = [
+                    b'data: {"choices":[{"delta":{"content":"{\\"summary\\":\\"Ok\\",\\"topics\\":[{\\"title\\":\\"T\\",\\"summary\\":\\"Inner\\"}]"}}]}\n\n',
+                    b'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n',
+                    b"data: [DONE]\n\n",
+                ]
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.end_headers()
+                for chunk in chunks:
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            elif mode["kind"] == "json_length":
+                resp = json.dumps({
+                    "choices": [{"message": {"content": '{"summary":"Cut'}, "finish_reason": "length"}],
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(resp)))
+                self.end_headers()
+                self.wfile.write(resp)
+            else:
+                resp = json.dumps({
+                    "choices": [{"message": {"content": '{"summary":"Done","topics":[]}'}, "finish_reason": "stop"}],
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(resp)))
+                self.end_headers()
+                self.wfile.write(resp)
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    prompt_path = tmp_path / "chunk-1.prompt.txt"
+    prompt_path.write_text("Summarize this.", encoding="utf-8")
+    schema_rf = build_summary_json_schema("meeting")
+    prompt_path.with_name(f"{prompt_path.name}.schema.json").write_text(
+        json.dumps(schema_rf), encoding="utf-8"
+    )
+    try:
+        with pytest.raises(SummaryOutputTruncatedError, match="token limit"):
+            run_llama_server_prompt(
+                {},
+                prompt_path=str(prompt_path),
+                max_tokens=1600,
+                server_url=f"http://127.0.0.1:{port}",
+                server_token="tok-len",
+            )
+        assert seen[0]["response_format"] == schema_rf
+
+        mode["kind"] = "json_length"
+        with pytest.raises(SummaryOutputTruncatedError, match="token limit"):
+            run_llama_server_prompt(
+                {},
+                prompt_path=str(prompt_path),
+                max_tokens=1600,
+                server_url=f"http://127.0.0.1:{port}",
+                server_token="tok-len",
+            )
+
+        mode["kind"] = "json_stop"
+        out = run_llama_server_prompt(
+            {},
+            prompt_path=str(prompt_path),
+            max_tokens=1600,
+            server_url=f"http://127.0.0.1:{port}",
+            server_token="tok-len",
+        )
+        assert json.loads(out)["summary"] == "Done"
+    finally:
+        server.shutdown()
+        server.server_close()

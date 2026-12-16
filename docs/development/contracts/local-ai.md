@@ -158,10 +158,13 @@ default. Unrelated library weights and speaker models are outside that hash scop
   absence-of-transcript denials are rejected before output-language checking,
   using the shared retry budget.
   Chunk estimates use UTF-8 byte count divided by four (rounded up), retaining
-  ASCII behavior while reserving more space for multilingual text. JSON repair
-  keeps the complete grounded prompt and quotes at most 12,000 UTF-8 bytes of
-  invalid output, dropping any incomplete final code point. The context remains
-  32,768 tokens and the retry budget remains one. This heuristic is not exact
+  ASCII behavior while reserving more space for multilingual text. Malformed JSON
+  repair keeps the complete grounded prompt and quotes at most 12,000 UTF-8 bytes
+  of invalid output, dropping any incomplete final code point; output truncated at
+  the token limit (`finish_reason == "length"` or an unclosed root JSON object,
+  never salvaging nested child objects) instead regenerates concisely from the
+  original grounded prompt without quoting the runaway reply, using the same
+  one-retry budget and 32,768-token context. This heuristic is not exact
   tokenizer admission or a guarantee that arbitrary prompts fit the context.
   JSON schema keys, sentinels, names and timestamps remain stable; Markdown labels
   are localized. Language evidence is separate from platform runtime admission.
@@ -341,7 +344,12 @@ loaded model.
   in its environment, never argv. The runner accepts loopback URLs only.
 - Prompts keep their roles through a `<prompt>.messages.json` file beside the prompt.
   Without a valid one, the whole prompt is sent as `user`. Never split prompt text
-  into roles with a pattern.
+  into roles with a pattern. Summary prompts also write a sibling `<prompt>.schema.json`
+  (`response_format: json_schema`, bounding `timestamps` arrays with `maxItems: 3`, and
+  bounding section arrays on truncation retries only); prompts without a valid schema
+  sidecar (such as language checks) keep `response_format: {"type": "json_object"}`.
+  `run_llama_server_prompt` fails closed on `finish_reason == "length"` so truncated
+  replies are never silently accepted.
 - A manual or idle unload during a summary is deferred until the last borrower
   releases the server. Other unload reasons, such as quit, are not deferred.
 - Without a usable `llama-server`, main releases the slot and runs `llama-cli`.

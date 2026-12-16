@@ -695,3 +695,71 @@ def test_sanitize_prompt_control_tokens_strips_inkling_and_mistral_tokens():
     for token in tokens:
         assert token not in cleaned
     assert "prefix" in cleaned and "suffix" in cleaned
+
+
+def test_extract_json_object_rejects_truncated_root_instead_of_salvaging_inner_topic():
+    from summaries.summary_pipeline import SummaryOutputTruncatedError, extract_json_object
+
+    # Previously, raw_decode skipped past the unclosed root object and silently
+    # returned topics[0] (which has a "summary" key) as an empty full summary.
+    truncated_with_inner = (
+        '{"summary":"Full meeting overview","topics":['
+        '{"title":"Topic 1","summary":"First topic prose","timestamps":["00:09"]}'
+        '],"decisions":[],"action_items":[],"risks":[{"risk":"Cut off'
+    )
+    with pytest.raises(SummaryOutputTruncatedError, match="truncated"):
+        extract_json_object(truncated_with_inner)
+
+    runaway_timestamps = (
+        '{"summary":"Overview","topics":[{"title":"Topic 1","summary":"Details",'
+        '"timestamps":["00:00","00:01","00:02","00:03'
+    )
+    with pytest.raises(SummaryOutputTruncatedError, match="truncated"):
+        extract_json_object(runaway_timestamps)
+
+    # Non-JSON prose with a brace before the real JSON object still parses cleanly.
+    wrapped = 'Note {draft}: {"summary": "Valid summary", "topics": []}'
+    assert extract_json_object(wrapped)["summary"] == "Valid summary"
+
+
+def test_summary_json_schema_bounds_timestamps_and_keeps_all_templates_compact():
+    import json
+    from summaries.templates import (
+        MAX_TOPIC_TIMESTAMPS,
+        SUMMARY_TEMPLATES,
+        build_summary_json_schema,
+        render_schema_instruction,
+    )
+
+    for tag, template in SUMMARY_TEMPLATES.items():
+        rf = build_summary_json_schema(tag)
+        assert rf["type"] == "json_schema"
+        assert rf["json_schema"]["strict"] is True
+        schema = rf["json_schema"]["schema"]
+        assert schema["additionalProperties"] is False
+        assert set(schema["required"]) == {"summary", *template["array_fields"]}
+        for field in template["array_fields"]:
+            item_schema = schema["properties"][field]["items"]
+            assert item_schema["additionalProperties"] is False
+            example = template["field_schemas"][field]["schema_example"]
+            assert set(item_schema["required"]) == set(example.keys())
+            for key, value in example.items():
+                prop = item_schema["properties"][key]
+                if isinstance(value, list):
+                    assert prop == {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "maxItems": MAX_TOPIC_TIMESTAMPS,
+                    }
+                elif key in ("due", "timestamp"):
+                    assert prop == {"type": ["string", "null"]}
+                else:
+                    assert prop == {"type": "string"}
+
+        instruction = render_schema_instruction(tag)
+        lines = instruction.splitlines()
+        assert "single line" in lines[0]
+        # Second line is a valid compact single-line JSON example.
+        parsed_example = json.loads(lines[1])
+        assert set(parsed_example.keys()) == {"summary", *template["array_fields"]}
+        assert "never invent timestamps" in instruction

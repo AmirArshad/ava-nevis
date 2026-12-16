@@ -83,6 +83,38 @@ class SummaryValidationError(ValueError):
     """Raised when a generated summary does not match the persisted shape."""
 
 
+class SummaryOutputTruncatedError(SummaryValidationError):
+    """Raised when model output hit the token limit before completing valid JSON."""
+
+
+_JSON_OBJECT_START_RE = re.compile(r'^\{\s*(?:"|\})')
+
+
+def _is_unclosed_json_object(text: str, start: int) -> bool:
+    """Return True if the JSON object opening at ``start`` never closes before EOF."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for ch in text[start:]:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return False
+    return depth > 0
+
+
 def get_summary_profile(profile: str = "balanced") -> Dict[str, Any]:
     """Return a safe profile config, defaulting unknown values to balanced."""
     config = SUMMARY_PROFILE_CONFIGS.get(str(profile or "").strip(), SUMMARY_PROFILE_CONFIGS["balanced"])
@@ -510,11 +542,17 @@ def extract_json_object(raw_output: str) -> Dict[str, Any]:
 
     try:
         parsed = json.loads(output)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as root_exc:
         start = output.find("{")
+        if start == -1:
+            raise SummaryValidationError("model output did not contain a JSON object") from root_exc
         end = output.rfind("}")
-        if start == -1 or end == -1 or end <= start:
-            raise SummaryValidationError("model output did not contain a JSON object")
+        if end == -1 or end <= start:
+            if _JSON_OBJECT_START_RE.match(output[start:]):
+                raise SummaryOutputTruncatedError(
+                    "model output JSON was truncated before completion"
+                ) from root_exc
+            raise SummaryValidationError("model output did not contain a JSON object") from root_exc
         try:
             parsed = json.loads(output[start:end + 1])
         except json.JSONDecodeError as exc:
@@ -524,7 +562,17 @@ def extract_json_object(raw_output: str) -> Dict[str, Any]:
             while pos != -1:
                 try:
                     candidate, _ = decoder.raw_decode(output, pos)
-                except json.JSONDecodeError:
+                except json.JSONDecodeError as decode_exc:
+                    # Never step inside an unclosed root JSON object (e.g. truncated
+                    # output) and salvage a nested item like topics[0] as the summary.
+                    if _JSON_OBJECT_START_RE.match(output[pos:]):
+                        if _is_unclosed_json_object(output, pos):
+                            raise SummaryOutputTruncatedError(
+                                "model output JSON was truncated before completion"
+                            ) from decode_exc
+                        raise SummaryValidationError(
+                            f"model output JSON could not be parsed: {decode_exc}"
+                        ) from decode_exc
                     pos = output.find("{", pos + 1)
                     continue
                 if isinstance(candidate, dict):
