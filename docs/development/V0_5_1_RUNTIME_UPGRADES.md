@@ -2,8 +2,9 @@
 
 What each upgrade changed, what was run, where, and what was not. The plan is in
 [2026-12-15-v0.5.1-runtime-upgrades.md](../superpowers/plans/2026-12-15-v0.5.1-runtime-upgrades.md).
-All local runs were on one machine: Windows 11 x64, RTX 4070 12 GB, NVIDIA driver 621.47,
-2026-12-15, in throwaway profiles. **Nothing here was run on macOS or Linux.**
+All `2026-12-15` local runs were on one machine: Windows 11 x64, RTX 4070 12 GB, NVIDIA driver 621.47,
+in throwaway profiles (**nothing from that pass was run on macOS or Linux**). The `2026-12-16`
+long-recording summary truncation follow-up below was measured on Linux x86_64 (RTX 4070 12 GB).
 
 ## Python 3.13.18 → 3.14.11
 
@@ -65,9 +66,73 @@ a signed installer.
 | 30k-token prompt at 32k context (Qwen3.5 4B, 9B; Gemma 4 12B; Bonsai 2.5 27B) | No crash. 12 of 12 planted facts recalled by each model. |
 
 The Qwen3.5 4B failures happen on both builds, so they are not a regression from this upgrade, but
-they are a real reliability problem on long recordings and remain open.
+they are a real reliability problem on long recordings and remain open (see the 2026-12-16 follow-up below).
 
 Not run: macOS Metal, Linux CUDA, the other catalog models, a Store MSIX build.
+
+## Long-recording summary JSON truncation fix (2026-12-16)
+
+Investigation on Linux x86_64 (RTX 4070 12 GB) against resident `llama-server b13171` using the
+app's real sampling descriptors and server flags (`balanced` profile, `meeting` template, 1,600-token cap)
+identified three compounding causes behind `"model output did not contain a JSON object"` and silent
+truncation on long recordings:
+
+1. **Unbounded `timestamps` arrays and missing untimed guidance (`backend/summaries/templates.py`):**
+   Six templates asked for `"timestamps": ["MM:SS"]` with no cardinality cap while `llama-server`
+   used `response_format: {"type": "json_object"}`. On untimed transcripts, Qwen3.5 9B invented
+   consecutive timestamps (`"00:00", "00:01", ...`) until hitting 1,600 tokens; on repetitive timed
+   transcripts, it enumerated every transcript timestamp. Prompt rules alone still ran away on
+   2 of 4 timed runs without `json_schema` `maxItems`.
+2. **Pretty-printed JSON indentation bloat:** The multi-line indented schema example caused models
+   to spend ~450–550 tokens on whitespace and indented timestamp lines, pushing a varied 30-minute
+   6-chapter meeting (`realistic_timed`) past 1,600 tokens on 8 of 8 baseline Qwen3.5 9B runs.
+3. **Ignored `finish_reason == "length"`, silent inner-object salvage, and doomed repair:**
+   `run_llama_server_prompt` did not inspect `finish_reason`. When root JSON cut off after
+   `topics[0]` closed, `extract_json_object` skipped past the unclosed root `{` and returned
+   `topics[0]` (which has a `"summary"` key), while `validate_summary_json` defaulted all missing
+   section arrays to `[]` — silently saving one topic as an empty meeting summary. When no `}`
+   existed, `build_json_repair_messages` quoted the truncated runaway list back into the repair
+   prompt, repeating the exact same 1,600-token cutoff.
+
+### Changes
+
+- `backend/summaries/templates.py`: Switched `render_schema_instruction()` to a compact single-line
+  JSON example with explicit timestamp-cap, no-invented-timestamps, and deduplication rules
+  (benefiting both `llama-server` and `llama-cli`), and added `build_summary_json_schema()` to
+  generate strict per-template `json_schema` (`timestamps` bounded with `maxItems: 3`; optional
+  `max_section_items` used only on truncation retries so normal summaries stay uncapped).
+- `backend/summaries/summary_pipeline.py` & `backend/summaries/__init__.py`: Added
+  `SummaryOutputTruncatedError(SummaryValidationError)` and hardened `extract_json_object()` so it
+  never steps inside an unclosed root JSON object to salvage a nested child object.
+- `backend/summaries/llama_runtime.py`: Loads optional sibling `<prompt>.schema.json` sidecars
+  (falling back to `{"type": "json_object"}` for language checks and callers without a sidecar) and
+  fails closed with `SummaryOutputTruncatedError` on `finish_reason == "length"` (SSE and non-SSE).
+- `backend/summaries/summary_runner.py`: Writes `.schema.json` beside chunk, merge, repair, and
+  retry prompts; retries `SummaryOutputTruncatedError` once via concise regeneration from the
+  original grounded prompt without quoting runaway output (`max_timestamps=2`, `max_section_items=6`).
+- `backend/history_qa/qa_runner.py` was inspected and left unchanged (grounded Chat has no
+  unbounded `timestamps` arrays or inner-object salvage path and already fails closed via
+  `parse_qa_json` / `citation_verifier`).
+
+### Evidence (`b13171`, Linux x86_64, RTX 4070 12 GB, 8 runs per case)
+
+| Model | Case | Before (complete / silent corrupt / fail) | Before avg time (tokens) | After (complete / corrupt / fail) | After avg time (tokens) |
+|---|---|---|---:|---|---:|
+| Qwen3.5 9B | `synthetic_untimed` (260 lines) | 0/8 (0 corrupt, 8 fail) | 44.96 s (1600×2) | **8/8** (0 / 0) | **19.92 s** (544–1155) |
+| Qwen3.5 9B | `synthetic_timed` (260 lines) | 0/8 (2 corrupt, 6 fail) | 40.96 s (1600) | **8/8** (0 / 0) | **12.13 s** (744–1010) |
+| Qwen3.5 9B | `realistic_timed` (~30 min, 6 topics) | 0/8 (8 corrupt, 0 fail) | 21.55 s (1600) | **8/8** (0 / 0) | **13.95 s** (905–1263) |
+| Qwen3.5 9B | `qual_en` (`tests/fixtures/...-en.md`) | 1/1 (1 run) | 7.76 s (565) | **8/8** (0 / 0) | **4.64 s** (316–327) |
+| Gemma 4 12B | `synthetic_untimed` (260 lines) | 2/8 (6 corrupt, 0 fail) | 32.66 s (1508–1600) | **8/8** (0 / 0) | **18.93 s** (727–896) |
+| Gemma 4 12B | `realistic_timed` (~30 min, 6 topics) | 8/8 (0 / 0) | 30.01 s (1253–1430) | **8/8** (0 / 0) | **21.59 s** (853–927) |
+| Gemma 4 12B | `qual_en` (`tests/fixtures/...-en.md`) | 8/8 (0 / 0) | 11.09 s (508–558) | **8/8** (0 / 0) | **5.41 s** (210–242) |
+
+Additional checks on Qwen3.5 9B:
+- Template/profile/language matrix on `b13171`: **7/7 passed** (`other`, `lecture`, `call`, `concise`, `detailed`, `action-items`, German `de`).
+- Legacy `llama-server b13023` accepted `json_schema` with `maxItems: 3` (`realistic_timed` 1,011 tokens, 15.15 s).
+- `llama-cli b13171` fallback passed both `synthetic_untimed` (11.31 s) and `realistic_timed` (15.03 s) in compact single-line JSON.
+- `npm run test:all` passed with new focused regression tests (JS 2,022 passed / 2 skipped; Python 1,075 passed / 9 skipped).
+
+Not run: Qwen3.5 4B direct re-measurement, macOS Metal, Windows CUDA / `q8_0` KV cache.
 
 ## Quantized KV cache (`q8_0`) — on for measured models on Windows
 
