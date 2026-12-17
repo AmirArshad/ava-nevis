@@ -78,6 +78,7 @@ def check_microphone_permission(mic_device_id: int | None = None) -> tuple[bool,
             try:
                 selected_device = devices[mic_device_id]
             except Exception:
+                # recording-preflight-helpers.js matches this text to tell unplugged from denied.
                 return False, f"Selected microphone device (ID: {mic_device_id}) not found"
 
             input_channels = int(selected_device.get('max_input_channels', 0))

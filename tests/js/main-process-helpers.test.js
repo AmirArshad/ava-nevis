@@ -1946,6 +1946,36 @@ test('buildRecordingPreflightReport blocks start with actionable macOS permissio
 });
 
 
+test('buildRecordingPreflightReport reports an unplugged macOS microphone as a missing device, not a denied permission', () => {
+  const base = {
+    platform: 'darwin',
+    permissionCheck: {
+      microphone: {
+        granted: false,
+        error: 'Selected microphone device (ID: 3) not found',
+        help: 'Grant microphone permission in: System Settings > Privacy & Security > Microphone',
+      },
+      screen_recording: { granted: null, skipped: true },
+      desktop_audio: { available: true },
+    },
+  };
+  const missingError = 'Microphone device (ID: 3) not found. It may have been disconnected.';
+  const result = buildRecordingPreflightReport({
+    ...base,
+    deviceCheck: { valid: false, errors: [missingError], warnings: [] },
+  });
+  assert.equal(result.canStart, false);
+  assert.deepEqual(result.errors, [missingError]);
+  assert.equal(result.permissionStatus.missingMicrophone, false);
+  assert.equal(result.permissionStatus.settingsTarget, null);
+
+  // Unplugged between the two probes: still blocked, still not a permission problem.
+  const raced = buildRecordingPreflightReport({ ...base, deviceCheck: { valid: true, errors: [], warnings: [] } });
+  assert.equal(raced.canStart, false);
+  assert.match(raced.errors.join('\n'), /may have been disconnected/);
+  assert.equal(raced.permissionStatus.missingMicrophone, false);
+});
+
 test('buildRecordingPreflightReport allows macOS start when proactive screen check is skipped', () => {
   const result = buildRecordingPreflightReport({
     platform: 'darwin',

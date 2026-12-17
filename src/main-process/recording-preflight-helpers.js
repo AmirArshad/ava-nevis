@@ -122,12 +122,21 @@ function buildRecordingPreflightReport({
   }
 
   if (platform === 'darwin' && permissionCheck) {
+    // check_permissions.py cannot open a microphone that was unplugged. That is a
+    // missing device, not a denied permission, so do not send the user to System Settings.
+    const microphoneDisconnected = includeMic
+      && /^Selected microphone device \(ID: .+\) not found$/.test(permissionCheck.microphone?.error || '');
     const missingMicrophone = includeMic
+      && !microphoneDisconnected
       && permissionCheck.microphone?.granted === false;
     const missingScreenRecording = includeDesktop
       && permissionCheck.screen_recording?.granted === false;
     const missingDesktopAudio = includeDesktop
       && permissionCheck.desktop_audio?.available === false;
+
+    if (microphoneDisconnected && errors.length === 0) {
+      errors.push('The selected microphone was not found. It may have been disconnected.');
+    }
 
     if (missingMicrophone) {
       errors.push(buildPermissionErrorMessage('Microphone', permissionCheck.microphone));
