@@ -199,6 +199,7 @@ Combines Storage location & backup restore (moved from `v0.5.2` on `2026-12-17`)
   - Failed or stopped questions leave an empty "New chat".
   - The countdown before a recording is included in the audio.
   - Wording: a CPU job can say "Waiting for GPU or model setup", and Parakeet setup errors can say "Summary setup artifact".
+- [ ] **Remove the unused token storage code:** no current download needs a Hugging Face token, and only tests use `src/ai-addon-token-store.js` (left over from Pyannote). Remove it, the Linux secure storage self-check (`AVANEVIS_SAFESTORAGE_SMOKE`), the token migration smoke script and fixture, and their tests and docs. Keep the cleanup that deletes an old saved token, and keep clearing the Hugging Face variables for child processes. Electron upgrades then no longer need a matching version check in two source files.
 - [ ] **Correct licence wording with the next build:** `THIRD_PARTY_NOTICES.md` lists `soxr` as BSD, but it is LGPL-2.1-or-later. The licence text in Settings says Linux CUDA uses the ai-dock build and NVIDIA NCCL; only older installs do.
 - [ ] **Measure and evaluate `q8_0` KV cache on macOS Metal & Linux CUDA** — benchmark long-prompt quality and generation speed on Apple Silicon and Linux before enabling (kept off in `v0.5.1`).
 - [ ] **Reassess held runtime & packaging upgrades:**
