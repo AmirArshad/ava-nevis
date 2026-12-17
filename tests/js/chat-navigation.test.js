@@ -454,7 +454,7 @@ test('sendCurrentChatQuestion and sendChatQuestionText refuse to send and never 
 });
 
 test('toasts drop the prefix Electron adds to errors from main', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8').replace(/\r\n/g, '\n');
   const start = source.indexOf('function showAppToast(');
   const toastEl = { classList: { add() {}, remove() {} } };
   const showAppToast = vm.runInNewContext(`(${source.slice(start, source.indexOf('\n}\n', start) + 2)})`, {
