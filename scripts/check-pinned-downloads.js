@@ -10,6 +10,7 @@ const { isAllowedDownloadUrl } = require('../src/ai-addon/download-helpers');
 const { AI_MODEL_CATALOG } = require('../src/ai-addon-state');
 const catalog = require('../src/main/transcription-engine-catalog');
 const { downloadPlan } = require('../src/main/parakeet-setup');
+const { downloadPlan: qwen3AsrDownloadPlan } = require('../src/main/qwen3-asr-setup');
 
 const ATTEMPTS = 4;
 const CONCURRENCY = 8;
@@ -25,6 +26,9 @@ function collectPinnedFiles() {
     for (const entry of downloadPlan(catalog.loadLock(adapterId))) {
       entry.urls.forEach((url) => addFile(files, url, entry));
     }
+  }
+  for (const entry of qwen3AsrDownloadPlan()) {
+    entry.urls.forEach((url) => addFile(files, url, entry));
   }
   (function walk(value) {
     if (!value || typeof value !== 'object') return;

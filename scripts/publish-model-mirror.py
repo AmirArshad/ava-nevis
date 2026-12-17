@@ -23,6 +23,7 @@ MIRRORS = ROOT / "src" / "ai-addon" / "model-mirrors.json"
 CARDS = ROOT / "scripts" / "model-mirrors"
 SPEAKRS_LEGAL = ROOT / "legal" / "speakrs-model-pack"
 CC_BY = SPEAKRS_LEGAL / "LICENSES" / "CC-BY-4.0.txt"
+APACHE_2 = SPEAKRS_LEGAL / "LICENSES" / "Apache-2.0.txt"
 HUB = "https://huggingface.co"
 
 
@@ -49,6 +50,12 @@ def pinned_files(repository: str, revision: str) -> list[dict]:
             if group and (group["repository"], group["revision"]) == (repository, revision):
                 for entry in group["files"]:
                     add(entry)
+    for lock_path in sorted((ROOT / "build" / "qwen3-asr").glob("*.lock.json")):
+        lock = json.loads(lock_path.read_text("utf-8"))
+        for model in (lock.get("models") or {}).values():
+            if model and (model.get("repository"), model.get("revision")) == (repository, revision):
+                for entry in model.get("files") or []:
+                    add(entry)
     if repository == "avencera/speakrs-models":
         pins = json.loads((ROOT / "src" / "ai-addon" / "speakrs-model-files.json").read_text("utf-8"))
         for entry in pins["cudaPins"] + pins["coremlPins"]:
@@ -64,6 +71,8 @@ def notices(name: str) -> dict[str, Path]:
         return {item: SPEAKRS_LEGAL / item for item in wanted}
     if name == "silero-vad-onnx":
         return {"LICENSE": CARDS / "silero-vad-LICENSE.txt"}
+    if name.startswith("qwen3-asr-"):
+        return {"LICENSE": APACHE_2}
     return {"LICENSE": CC_BY}
 
 

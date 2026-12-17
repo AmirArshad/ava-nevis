@@ -1,0 +1,207 @@
+"""Tests for pure-FFmpeg Qwen3-ASR audio chunking (zero onnxruntime imports)."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import wave
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from backend.transcription import qwen3_asr_chunking as chunking
+from backend.transcription.qwen3_asr_chunking import (
+    HARD_MAX_CHUNK_SEC,
+    Qwen3AsrChunkingError,
+    cleanup_jailed_temp_dir,
+    create_jailed_temp_dir,
+    parse_silencedetect_output,
+    plan_chunk_windows,
+    segment_audio_to_chunks,
+)
+
+
+def _write_pcm_wav(path: Path, *, duration_sec: float, sample_rate: int = 16000) -> Path:
+    nframes = int(round(duration_sec * sample_rate))
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(b"\x00\x00" * nframes)
+    return path
+
+
+def test_no_onnxruntime_imported_by_chunking_module():
+    assert "onnxruntime" not in sys.modules
+
+
+def test_parse_silencedetect_output_extracts_intervals():
+    stderr = """
+[silencedetect @ 000001] silence_start: 12.400
+[silencedetect @ 000001] silence_end: 13.100 | silence_duration: 0.700
+[silencedetect @ 000001] silence_start: 38.250
+[silencedetect @ 000001] silence_end: 39.000 | silence_duration: 0.750
+"""
+    intervals = parse_silencedetect_output(stderr)
+    assert intervals == [(12.4, 13.1), (38.25, 39.0)]
+
+
+def test_plan_chunk_windows_uses_silence_boundaries():
+    # 65s recording with silences around 24.5s and 50.0s.
+    windows = plan_chunk_windows(
+        65.0,
+        silences=[(10.0, 10.6), (24.0, 25.0), (49.5, 50.5)],
+        max_chunk_sec=28.0,
+        overlap_sec=0.5,
+    )
+    assert windows == [
+        (0.0, 24.5),
+        (24.5, 50.0),
+        (50.0, 65.0),
+    ]
+    for start, end in windows:
+        assert 0 < (end - start) <= HARD_MAX_CHUNK_SEC
+
+
+def test_plan_chunk_windows_hard_splits_with_overlap_when_no_silence():
+    windows = plan_chunk_windows(
+        60.0,
+        silences=[],
+        max_chunk_sec=28.0,
+        overlap_sec=0.5,
+    )
+    assert windows == [
+        (0.0, 28.0),
+        (27.5, 55.5),
+        (55.0, 60.0),
+    ]
+    for start, end in windows:
+        assert 0 < (end - start) <= 28.0 + 1e-6
+
+
+def test_short_clip_produces_single_chunk_without_silencedetect(tmp_path, monkeypatch):
+    audio = _write_pcm_wav(tmp_path / "short.wav", duration_sec=18.5)
+    ffmpeg_bin = tmp_path / "ffmpeg.exe"
+    ffmpeg_bin.write_bytes(b"fake-ffmpeg")
+    temp_root = tmp_path / "temp_root"
+
+    ffmpeg_calls = []
+
+    def fake_run(cmd, **kwargs):
+        ffmpeg_calls.append(cmd)
+        # Write a valid 16kHz mono WAV to the output path (last arg).
+        out_path = Path(cmd[-1])
+        _write_pcm_wav(out_path, duration_sec=18.5)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(chunking.subprocess, "run", fake_run)
+
+    with segment_audio_to_chunks(
+        audio,
+        ffmpeg_path=str(ffmpeg_bin),
+        temp_root=temp_root,
+    ) as session:
+        assert len(session.chunks) == 1
+        assert session.chunks[0].index == 0
+        assert session.chunks[0].start_sec == 0.0
+        assert session.chunks[0].end_sec == pytest.approx(18.5, abs=1e-3)
+        assert Path(session.chunks[0].path).is_file()
+        assert session.temp_dir.parent == temp_root.resolve()
+        # Only one decode call; silencedetect must NOT have been called.
+        assert len(ffmpeg_calls) == 1
+        assert "-af" not in ffmpeg_calls[0]
+        assert "-ss" not in ffmpeg_calls[0]
+        created_dir = session.temp_dir
+
+    # Context manager exit must clean up the jailed temp dir.
+    assert not created_dir.exists()
+    assert "onnxruntime" not in sys.modules
+
+
+def test_long_clip_silence_bounded_split_and_cleanup(tmp_path, monkeypatch):
+    audio = _write_pcm_wav(tmp_path / "long.wav", duration_sec=62.0)
+    ffmpeg_bin = tmp_path / "ffmpeg.exe"
+    ffmpeg_bin.write_bytes(b"fake-ffmpeg")
+    temp_root = tmp_path / "temp_root"
+
+    def fake_run(cmd, **kwargs):
+        if "-af" in cmd:
+            return SimpleNamespace(
+                returncode=0,
+                stdout="",
+                stderr=(
+                    "[silencedetect] silence_start: 25.0\n"
+                    "[silencedetect] silence_end: 26.0\n"
+                    "[silencedetect] silence_start: 51.0\n"
+                    "[silencedetect] silence_end: 52.0\n"
+                ),
+            )
+        out_path = Path(cmd[-1])
+        _write_pcm_wav(out_path, duration_sec=5.0)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(chunking.subprocess, "run", fake_run)
+
+    session = segment_audio_to_chunks(
+        audio,
+        ffmpeg_path=str(ffmpeg_bin),
+        temp_root=temp_root,
+        max_chunk_sec=28.0,
+    )
+    try:
+        assert len(session.chunks) == 3
+        assert [(c.start_sec, c.end_sec) for c in session.chunks] == [
+            (0.0, 25.5),
+            (25.5, 51.5),
+            (51.5, 62.0),
+        ]
+        for chunk in session.chunks:
+            assert chunk.duration_sec <= HARD_MAX_CHUNK_SEC
+            assert Path(chunk.path).is_file()
+        job_dir = session.temp_dir
+    finally:
+        session.cleanup()
+
+    assert not job_dir.exists()
+    assert "onnxruntime" not in sys.modules
+
+
+def test_temp_dir_cleaned_up_when_ffmpeg_decode_fails(tmp_path, monkeypatch):
+    audio = _write_pcm_wav(tmp_path / "fail.wav", duration_sec=10.0)
+    ffmpeg_bin = tmp_path / "ffmpeg.exe"
+    ffmpeg_bin.write_bytes(b"fake-ffmpeg")
+    temp_root = tmp_path / "temp_root"
+
+    def fake_run(cmd, **kwargs):
+        return SimpleNamespace(returncode=1, stdout="", stderr="decode error")
+
+    monkeypatch.setattr(chunking.subprocess, "run", fake_run)
+
+    with pytest.raises(Qwen3AsrChunkingError, match="FFmpeg failed decoding chunk"):
+        segment_audio_to_chunks(
+            audio,
+            ffmpeg_path=str(ffmpeg_bin),
+            temp_root=temp_root,
+        )
+
+    # temp_root may exist, but no leftover per-job subdirs should remain.
+    assert list(temp_root.iterdir()) == []
+
+
+def test_cleanup_jailed_temp_dir_refuses_outside_root(tmp_path):
+    root = tmp_path / "jail"
+    outside = tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    marker = outside / "keep.txt"
+    marker.write_text("safe", encoding="utf-8")
+
+    assert cleanup_jailed_temp_dir(outside, temp_root=root) is False
+    assert outside.exists()
+    assert marker.exists()
+
+    job_dir, resolved_root = create_jailed_temp_dir(temp_root=root)
+    assert job_dir.exists()
+    assert cleanup_jailed_temp_dir(job_dir, temp_root=resolved_root) is True
+    assert not job_dir.exists()

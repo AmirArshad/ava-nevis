@@ -1,0 +1,155 @@
+{
+  "schemaVersion": 1,
+  "runtimeVersion": "v0.8.60",
+  "runtimeProject": "CrispStrobe/CrispASR",
+  "runtimeLicense": "MIT",
+  "models": {
+    "qwen3-asr-0.6b": {
+      "id": "qwen3-asr-0.6b",
+      "variant": "0.6b",
+      "displayName": "Qwen3-ASR 0.6B (Fast)",
+      "backendFlag": "qwen3",
+      "repository": "cstr/qwen3-asr-0.6b-GGUF",
+      "revision": "9583ae4cc0f74c1d1fa0e82f85657dbf876deb30",
+      "precision": "Q4_K",
+      "license": "Apache-2.0",
+      "minimumRamBytes": 4294967296,
+      "recommendedRamBytes": 8589934592,
+      "estimatedWorkingRamBytes": 1288490188,
+      "files": [
+        {
+          "path": "qwen3-asr-0.6b-q4_k.gguf",
+          "sizeBytes": 669367968,
+          "sha256": "968e5695eaa8a6cafa2da1e080869072fdba8f3509c4b8dc1f489d519629bc91"
+        }
+      ]
+    },
+    "qwen3-asr-1.7b": {
+      "id": "qwen3-asr-1.7b",
+      "variant": "1.7b",
+      "displayName": "Qwen3-ASR 1.7B (Best Quality)",
+      "backendFlag": "qwen3-1.7b",
+      "repository": "cstr/qwen3-asr-1.7b-GGUF",
+      "revision": "4ce923c5130a538937b4e692d97f80e92414aea7",
+      "precision": "Q4_K",
+      "license": "Apache-2.0",
+      "minimumRamBytes": 12884901888,
+      "recommendedRamBytes": 17179869184,
+      "estimatedWorkingRamBytes": 4294967296,
+      "files": [
+        {
+          "path": "qwen3-asr-1.7b-q4_k.gguf",
+          "sizeBytes": 1607208832,
+          "sha256": "c63ddb13133829495c8317f5135b2b3a81dd5e4c5f9e3691f5e18c1b87ed8626"
+        }
+      ]
+    }
+  },
+  "runtimes": {
+    "crispasr-win-x64-cpu-avx2-v0.8.60": {
+      "id": "crispasr-win-x64-cpu-avx2-v0.8.60",
+      "platform": "win32",
+      "arch": "x64",
+      "device": "cpu",
+      "cpuIsa": "avx2",
+      "cudaMajor": null,
+      "archiveType": "zip",
+      "executableRelativePath": "crispasr-windows-x86_64-cpu/crispasr.exe",
+      "fileName": "crispasr-windows-x86_64-cpu.zip",
+      "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-windows-x86_64-cpu.zip",
+      "sizeBytes": 10014052,
+      "sha256": "fb8627056e18729c10128e542eb64792ccf77083c2a4f66a14999b37f1d19cbb",
+      "license": "MIT"
+    },
+    "crispasr-win-x64-cpu-legacy-v0.8.60": {
+      "id": "crispasr-win-x64-cpu-legacy-v0.8.60",
+      "platform": "win32",
+      "arch": "x64",
+      "device": "cpu",
+      "cpuIsa": "legacy",
+      "cudaMajor": null,
+      "archiveType": "zip",
+      "executableRelativePath": "crispasr-windows-x86_64-cpu-legacy/crispasr.exe",
+      "fileName": "crispasr-windows-x86_64-cpu-legacy.zip",
+      "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-windows-x86_64-cpu-legacy.zip",
+      "sizeBytes": 9424919,
+      "sha256": "4b07de82322b5ab40d73e5376a59217867658bab17e11fe5c0eda07d5ca28f34",
+      "license": "MIT"
+    },
+    "crispasr-win-x64-cuda13-v0.8.60": {
+      "id": "crispasr-win-x64-cuda13-v0.8.60",
+      "platform": "win32",
+      "arch": "x64",
+      "device": "cuda",
+      "cpuIsa": "any",
+      "cudaMajor": 13,
+      "archiveType": "zip",
+      "executableRelativePath": "crispasr-windows-x86_64-cuda13/crispasr.exe",
+      "fileName": "crispasr-windows-x86_64-cuda13.zip",
+      "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-windows-x86_64-cuda13.zip",
+      "sizeBytes": 615190713,
+      "sha256": "854fadd5bd1db27022a4de23519893ac563b4ef179e43e71e82334ef4612c097",
+      "license": "MIT"
+    },
+    "crispasr-linux-x64-cpu-avx2-v0.8.60": {
+      "id": "crispasr-linux-x64-cpu-avx2-v0.8.60",
+      "platform": "linux",
+      "arch": "x64",
+      "device": "cpu",
+      "cpuIsa": "avx2",
+      "cudaMajor": null,
+      "archiveType": "tar.gz",
+      "executableRelativePath": "crispasr-linux-x86_64/crispasr",
+      "fileName": "crispasr-linux-x86_64.tar.gz",
+      "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-linux-x86_64.tar.gz",
+      "sizeBytes": 45880356,
+      "sha256": "f1b5c0d8908a40c2ac7671c1bd8cdae185edd303148fecbd167bd8cefdc874ef",
+      "license": "MIT"
+    },
+    "crispasr-linux-x64-cpu-legacy-v0.8.60": {
+      "id": "crispasr-linux-x64-cpu-legacy-v0.8.60",
+      "platform": "linux",
+      "arch": "x64",
+      "device": "cpu",
+      "cpuIsa": "legacy",
+      "cudaMajor": null,
+      "archiveType": "tar.gz",
+      "executableRelativePath": "crispasr-linux-x86_64-cpu-legacy/crispasr",
+      "fileName": "crispasr-linux-x86_64-cpu-legacy.tar.gz",
+      "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-linux-x86_64-cpu-legacy.tar.gz",
+      "sizeBytes": 45558563,
+      "sha256": "3252becb573053075e387b482414136e27f3f500e09c3e6ce559f500155f01f9",
+      "license": "MIT"
+    },
+    "crispasr-linux-x64-cuda13-v0.8.60": {
+      "id": "crispasr-linux-x64-cuda13-v0.8.60",
+      "platform": "linux",
+      "arch": "x64",
+      "device": "cuda",
+      "cpuIsa": "any",
+      "cudaMajor": 13,
+      "archiveType": "tar.gz",
+      "executableRelativePath": "crispasr-linux-x86_64-cuda13/crispasr",
+      "fileName": "crispasr-linux-x86_64-cuda13.tar.gz",
+      "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-linux-x86_64-cuda13.tar.gz",
+      "sizeBytes": 233047501,
+      "sha256": "4209a584dd54adae3e456ace4e46a709e71ec88b8f662d41af097344c4a792fa",
+      "license": "MIT"
+    },
+    "crispasr-macos-arm64-metal-v0.8.60": {
+      "id": "crispasr-macos-arm64-metal-v0.8.60",
+      "platform": "darwin",
+      "arch": "arm64",
+      "device": "metal",
+      "cpuIsa": "arm64",
+      "cudaMajor": null,
+      "archiveType": "tar.gz",
+      "executableRelativePath": "crispasr-macos-arm64/crispasr",
+      "fileName": "crispasr-macos-arm64.tar.gz",
+      "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-macos-arm64.tar.gz",
+      "sizeBytes": 19385104,
+      "sha256": "025cdb693e4ddfde8e2fb8a43bf07320572039992a4e4071a5481a42afbffd19",
+      "license": "MIT"
+    }
+  }
+}

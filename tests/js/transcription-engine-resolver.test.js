@@ -297,3 +297,61 @@ test('M2: saved v0.5.0 macOS MLX lockDigest resolves and resumes onto active bfl
   assert.equal(crossPlatformAlias.ok, false);
   assert.equal(crossPlatformAlias.code, 'PARAKEET_SELECTION_UNAVAILABLE');
 });
+
+test('Qwen3-ASR requests resolve model variants, languages (including fa), contextTerms, device, and reject client authority', () => {
+  const WIN = { platform: 'win32', arch: 'x64', cpuSupportsAvx2: false, generateAttemptId: () => 'attempt-qwen-1' };
+
+  const defaultResolved = resolver.resolveTranscriptionRequest({
+    engine: 'qwen3-asr',
+    language: 'fa',
+    contextTerms: '  Metformin\nAtorvastatin\x00  ',
+  }, WIN);
+  assert.equal(defaultResolved.ok, true);
+  assert.equal(defaultResolved.request.engine, 'qwen3-asr');
+  assert.equal(defaultResolved.request.modelId, 'qwen3-asr-0.6b');
+  assert.equal(defaultResolved.request.variant, '0.6b');
+  assert.equal(defaultResolved.request.language, 'fa');
+  assert.equal(defaultResolved.request.device, 'cpu');
+  assert.equal(defaultResolved.request.runtimeId, 'crispasr-win-x64-cpu-legacy-v0.8.60');
+  assert.equal(defaultResolved.request.contextTerms, 'Metformin Atorvastatin');
+  assert.equal(defaultResolved.request.boundaryPolicy, 'qwen3-asr-boundaries-v1');
+
+  const largeCuda = resolver.resolveTranscriptionRequest({
+    engine: 'qwen3-asr',
+    modelId: 'qwen3-asr-1.7b',
+    language: 'auto',
+    device: 'cuda',
+  }, WIN);
+  assert.equal(largeCuda.ok, true);
+  assert.equal(largeCuda.request.modelId, 'qwen3-asr-1.7b');
+  assert.equal(largeCuda.request.device, 'cuda');
+  assert.equal(largeCuda.request.runtimeId, 'crispasr-win-x64-cuda13-v0.8.60');
+
+  const unsupportedLang = resolver.resolveTranscriptionRequest({
+    engine: 'qwen3-asr',
+    language: 'xx',
+  }, WIN);
+  assert.equal(unsupportedLang.ok, false);
+  assert.equal(unsupportedLang.code, 'QWEN3_ASR_UNSUPPORTED_LANGUAGE');
+
+  const clientAuthority = resolver.resolveTranscriptionRequest({
+    engine: 'qwen3-asr',
+    language: 'fa',
+    modelPath: '/evil/model.gguf',
+  }, WIN);
+  assert.equal(clientAuthority.ok, false);
+  assert.equal(clientAuthority.code, 'QWEN3_ASR_SELECTION_UNAVAILABLE');
+
+  // validateStoredRequest accepts exact stored Qwen3-ASR request and rejects drifted revision/runtime.
+  const storedOk = resolver.validateStoredRequest(defaultResolved.request, WIN);
+  assert.equal(storedOk.ok, true);
+  assert.equal(storedOk.request.modelId, 'qwen3-asr-0.6b');
+  assert.equal(storedOk.request.language, 'fa');
+
+  const storedBadRev = resolver.validateStoredRequest({
+    ...defaultResolved.request,
+    artifactRevision: '0'.repeat(40),
+  }, WIN);
+  assert.equal(storedBadRev.ok, false);
+  assert.equal(storedBadRev.code, 'QWEN3_ASR_SELECTION_UNAVAILABLE');
+});

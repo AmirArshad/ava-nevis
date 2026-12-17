@@ -24,6 +24,18 @@
       "upstreamRevision": "67f963b6a1d94fcd4678948237b3cc8bd69bf1d8",
       "repository": "avanevis/speakrs-models",
       "revision": "fca15f494d22044e538148ee32f3e594df98dd14"
+    },
+    {
+      "upstreamRepository": "cstr/qwen3-asr-0.6b-GGUF",
+      "upstreamRevision": "9583ae4cc0f74c1d1fa0e82f85657dbf876deb30",
+      "repository": "avanevis/qwen3-asr-0.6b-gguf",
+      "revision": "b9eaf38b545d6556a645d73d77d96ed121729549"
+    },
+    {
+      "upstreamRepository": "cstr/qwen3-asr-1.7b-GGUF",
+      "upstreamRevision": "4ce923c5130a538937b4e692d97f80e92414aea7",
+      "repository": "avanevis/qwen3-asr-1.7b-gguf",
+      "revision": "e916c46dd91775f0c3184b956f387a870484eb0a"
     }
   ]
 }

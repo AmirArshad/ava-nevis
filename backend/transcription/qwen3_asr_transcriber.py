@@ -1,0 +1,908 @@
+"""Offline Qwen3-ASR transcriber adapter backed by the CrispASR GGML CLI.
+
+Zero ``onnxruntime`` imports anywhere in this module or its dependencies so
+non-AVX2 Windows CPUs (e.g., Intel Ivy Bridge i5-3470) never hit 0xC000001D.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import subprocess
+import threading
+import unicodedata
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+
+from .base_transcriber import BaseTranscriber
+from .captions import (
+    CAPTIONS_SCHEMA_VERSION,
+    VALID_CAPTION_ENGINES,
+    build_caption_cues,
+    build_captions_payload,
+    hash_transcript_text,
+    write_captions_sidecar_atomic,
+)
+from .formatting import build_transcript_markdown
+from .qwen3_asr_chunking import (
+    AudioChunk,
+    ChunkedAudioSession,
+    DEFAULT_MAX_CHUNK_SEC,
+    DEFAULT_OVERLAP_SEC,
+    HARD_MAX_CHUNK_SEC,
+    segment_audio_to_chunks,
+)
+
+
+DEFAULT_MODEL_ID = "qwen3-asr-0.6b"
+DEFAULT_CHUNK_TIMEOUT_SEC = 300.0
+DEFAULT_VALIDATE_TIMEOUT_SEC = 15.0
+MAX_CONTEXT_CHARS = 1000
+
+_MODEL_BACKEND_MAP = {
+    "qwen3-asr-0.6b": "qwen3",
+    "qwen3-0.6b": "qwen3",
+    "0.6b": "qwen3",
+    "qwen3": "qwen3",
+    "qwen3-asr-1.7b": "qwen3-1.7b",
+    "qwen3-1.7b": "qwen3-1.7b",
+    "1.7b": "qwen3-1.7b",
+}
+
+_MODEL_LABELS = {
+    "qwen3-asr-0.6b": "Qwen3-ASR 0.6B",
+    "qwen3-asr-1.7b": "Qwen3-ASR 1.7B",
+}
+
+_LANGUAGE_ALIASES = {
+    "persian": "fa",
+    "farsi": "fa",
+    "english": "en",
+    "arabic": "ar",
+    "french": "fr",
+    "german": "de",
+    "spanish": "es",
+    "italian": "it",
+    "portuguese": "pt",
+    "russian": "ru",
+    "turkish": "tr",
+    "chinese": "zh",
+    "mandarin": "zh",
+    "japanese": "ja",
+    "korean": "ko",
+    "hindi": "hi",
+    "urdu": "ur",
+    "dutch": "nl",
+    "polish": "pl",
+    "swedish": "sv",
+    "ukrainian": "uk",
+}
+
+_LANGUAGE_NAMES = {
+    "fa": "Persian (Farsi)",
+    "en": "English",
+    "ar": "Arabic",
+    "fr": "French",
+    "de": "German",
+    "es": "Spanish",
+    "it": "Italian",
+    "pt": "Portuguese",
+    "ru": "Russian",
+    "tr": "Turkish",
+    "zh": "Chinese",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "hi": "Hindi",
+    "ur": "Urdu",
+    "nl": "Dutch",
+    "pl": "Polish",
+    "sv": "Swedish",
+    "uk": "Ukrainian",
+}
+
+_TIMESTAMP_RE = re.compile(
+    r"^\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?\s*$"
+)
+_WHITESPACE_RE = re.compile(r"\s+")
+# Preserve Persian ZWNJ (\u200c) and ZWJ (\u200d) while stripping control characters.
+_PRESERVED_FORMAT_CHARS = frozenset({"\u200c", "\u200d"})
+
+
+class Qwen3AsrError(RuntimeError):
+    """Base error for Qwen3-ASR transcription operations."""
+
+
+class Qwen3AsrValidationError(Qwen3AsrError):
+    """Raised when runtime binary or GGUF model validation fails."""
+
+
+class Qwen3AsrProcessError(Qwen3AsrError):
+    """Raised when CrispASR exits non-zero or times out."""
+
+    def __init__(self, message: str, *, exit_code: Optional[int] = None, stderr: str = "") -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
+        self.stderr = stderr
+
+
+class Qwen3AsrCancelledError(Qwen3AsrError):
+    """Raised when transcription is cancelled mid-flight."""
+
+
+def default_cpu_threads(cpu_count: Optional[int] = None) -> int:
+    """Return a bounded sensible thread count for GGML CPU execution."""
+    detected = cpu_count if cpu_count is not None else (os.cpu_count() or 4)
+    cores = max(1, int(detected))
+    if cores <= 4:
+        return cores
+    return min(8, max(4, cores // 2))
+
+
+def normalize_model_id(model_id: Optional[str]) -> str:
+    raw = str(model_id or DEFAULT_MODEL_ID).strip().lower()
+    if raw in ("qwen3-asr-1.7b", "qwen3-1.7b", "1.7b"):
+        return "qwen3-asr-1.7b"
+    if raw in ("qwen3-asr-0.6b", "qwen3-0.6b", "0.6b", "qwen3", ""):
+        return "qwen3-asr-0.6b"
+    raise Qwen3AsrValidationError(f"Unsupported Qwen3-ASR model ID: {model_id!r}")
+
+
+def resolve_crispasr_backend(model_id: Optional[str]) -> str:
+    canonical = normalize_model_id(model_id)
+    return _MODEL_BACKEND_MAP[canonical]
+
+
+def normalize_device(device: Optional[str]) -> Tuple[str, str]:
+    """Return ``(gpu_backend_flag, metadata_device)`` for a requested device."""
+    raw = str(device or "cpu").strip().lower()
+    if raw == "cpu":
+        return "cpu", "cpu"
+    if raw == "cuda":
+        return "cuda", "cuda"
+    if raw in ("metal", "mps"):
+        return "metal", "mps" if raw == "mps" else "metal"
+    raise Qwen3AsrValidationError(f"Unsupported Qwen3-ASR device: {device!r}")
+
+
+def normalize_language_code(language: Optional[str]) -> Optional[str]:
+    """Normalize a language hint or detected language to lowercase ISO code or ``None``."""
+    raw = str(language or "").strip().lower()
+    if not raw or raw in ("auto", "unknown", "none", "und"):
+        return None
+    if raw in _LANGUAGE_ALIASES:
+        return _LANGUAGE_ALIASES[raw]
+    # Strip locale/region suffix like fa-IR or en_US -> fa / en.
+    primary = re.split(r"[-_]", raw, maxsplit=1)[0]
+    if primary in _LANGUAGE_ALIASES:
+        return _LANGUAGE_ALIASES[primary]
+    if re.fullmatch(r"[a-z]{2,3}", primary):
+        return primary
+    return None
+
+
+def _language_label(code: Optional[str]) -> str:
+    if not code:
+        return "Auto-detected"
+    return _LANGUAGE_NAMES.get(code, code.upper())
+
+
+def sanitize_context_terms(raw: Any, max_chars: int = MAX_CONTEXT_CHARS) -> str:
+    """Strip control chars, collapse whitespace, and bound length for CLI ``--context``."""
+    if raw is None:
+        return ""
+    text = str(raw)
+    if not text:
+        return ""
+
+    cleaned_chars: List[str] = []
+    for ch in text:
+        if ch in _PRESERVED_FORMAT_CHARS:
+            cleaned_chars.append(ch)
+            continue
+        codepoint = ord(ch)
+        if codepoint < 0x20 or (0x7F <= codepoint <= 0x9F):
+            # Replace line breaks and tabs with space so tokens don't glue together.
+            if ch in ("\n", "\r", "\t"):
+                cleaned_chars.append(" ")
+            continue
+        cat = unicodedata.category(ch)
+        if cat in ("Cc", "Cf", "Cs", "Co"):
+            continue
+        cleaned_chars.append(ch)
+
+    collapsed = _WHITESPACE_RE.sub(" ", "".join(cleaned_chars)).strip()
+    limit = max(0, int(max_chars))
+    if limit == 0 or not collapsed:
+        return ""
+    if len(collapsed) <= limit:
+        return collapsed
+
+    truncated = collapsed[:limit]
+    # Avoid cutting mid-word when a whitespace boundary exists in the latter half.
+    last_space = truncated.rfind(" ")
+    if last_space >= limit // 2:
+        truncated = truncated[:last_space]
+    return truncated.strip()
+
+
+def build_crispasr_command(
+    *,
+    runtime_bin: str,
+    model_path: str,
+    model_id: str,
+    wav_chunk_path: str,
+    output_prefix: str,
+    language: str = "auto",
+    context_terms: str = "",
+    device: str = "cpu",
+    threads: Optional[int] = None,
+) -> List[str]:
+    """Build the verified ``crispasr`` CLI argument vector."""
+    backend = resolve_crispasr_backend(model_id)
+    gpu_backend, _ = normalize_device(device)
+    lang_code = normalize_language_code(language) or "auto"
+    sanitized_context = sanitize_context_terms(context_terms)
+    thread_count = max(1, int(threads)) if threads is not None else default_cpu_threads()
+
+    cmd: List[str] = [
+        str(runtime_bin),
+        "--backend",
+        backend,
+        "-m",
+        str(model_path),
+        "-f",
+        str(wav_chunk_path),
+        "-l",
+        lang_code,
+        "--gpu-backend",
+        gpu_backend,
+    ]
+    if gpu_backend == "cpu":
+        cmd.append("-ng")
+    cmd.extend(["-t", str(thread_count)])
+    if sanitized_context:
+        cmd.extend(["--context", sanitized_context])
+    cmd.extend(["-oj", "-of", str(output_prefix), "-np"])
+    return cmd
+
+
+def _parse_timestamp_str(value: Any) -> Optional[float]:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)) and math.isfinite(value):
+        return max(0.0, float(value))
+    text = str(value).strip()
+    match = _TIMESTAMP_RE.match(text)
+    if not match:
+        return None
+    hours = int(match.group(1) or 0)
+    minutes = int(match.group(2))
+    seconds = int(match.group(3))
+    frac_str = match.group(4) or "0"
+    millis = int(frac_str.ljust(3, "0")[:3])
+    return hours * 3600.0 + minutes * 60.0 + seconds + millis / 1000.0
+
+
+def _to_finite_nonneg_float(value: Any) -> Optional[float]:
+    if value is None:
+        return None
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(num):
+        return None
+    return max(0.0, num)
+
+
+def _clean_segment_text(value: Any) -> str:
+    return _WHITESPACE_RE.sub(" ", str(value or "")).strip()
+
+
+def _extract_language_from_payload(payload: Dict[str, Any]) -> Optional[str]:
+    candidates = [
+        (payload.get("result") or {}).get("language") if isinstance(payload.get("result"), dict) else None,
+        payload.get("detected_language"),
+        payload.get("detectedLanguage"),
+        payload.get("language"),
+    ]
+    for candidate in candidates:
+        code = normalize_language_code(candidate)
+        if code:
+            return code
+    return None
+
+
+def parse_crispasr_output(
+    json_path: Optional[Union[str, Path]],
+    *,
+    stdout_text: str = "",
+    chunk_duration_sec: float = 0.0,
+) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """Parse CrispASR JSON output (with stdout fallback) into chunk-local segments + language."""
+    segments: List[Dict[str, Any]] = []
+    detected_language: Optional[str] = None
+    payload: Optional[Dict[str, Any]] = None
+
+    if json_path is not None:
+        path = Path(json_path)
+        if path.is_file():
+            raw_json = path.read_text(encoding="utf-8", errors="replace").strip()
+            if raw_json:
+                try:
+                    parsed = json.loads(raw_json)
+                    if isinstance(parsed, dict):
+                        payload = parsed
+                except json.JSONDecodeError as exc:
+                    raise Qwen3AsrProcessError(f"CrispASR wrote malformed JSON: {exc}") from exc
+
+    if payload is not None:
+        detected_language = _extract_language_from_payload(payload)
+
+        raw_transcription = payload.get("transcription")
+        if isinstance(raw_transcription, list) and raw_transcription:
+            for item in raw_transcription:
+                if not isinstance(item, dict):
+                    continue
+                text = _clean_segment_text(item.get("text"))
+                if not text:
+                    continue
+                start_sec: Optional[float] = None
+                end_sec: Optional[float] = None
+                offsets = item.get("offsets")
+                if isinstance(offsets, dict):
+                    start_ms = _to_finite_nonneg_float(offsets.get("from"))
+                    end_ms = _to_finite_nonneg_float(offsets.get("to"))
+                    if start_ms is not None:
+                        start_sec = start_ms / 1000.0
+                    if end_ms is not None:
+                        end_sec = end_ms / 1000.0
+                timestamps = item.get("timestamps")
+                if (start_sec is None or end_sec is None) and isinstance(timestamps, dict):
+                    if start_sec is None:
+                        start_sec = _parse_timestamp_str(timestamps.get("from"))
+                    if end_sec is None:
+                        end_sec = _parse_timestamp_str(timestamps.get("to"))
+                if start_sec is None:
+                    start_sec = 0.0
+                if end_sec is None or end_sec < start_sec:
+                    end_sec = max(start_sec, chunk_duration_sec)
+                segments.append({"start": round(start_sec, 3), "end": round(end_sec, 3), "text": text})
+
+        raw_segments = payload.get("segments")
+        if not segments and isinstance(raw_segments, list) and raw_segments:
+            for item in raw_segments:
+                if not isinstance(item, dict):
+                    continue
+                text = _clean_segment_text(item.get("text"))
+                if not text:
+                    continue
+                start_sec = _to_finite_nonneg_float(item.get("start"))
+                end_sec = _to_finite_nonneg_float(item.get("end"))
+                if start_sec is None:
+                    start_ms = _to_finite_nonneg_float(
+                        item.get("startMs") if item.get("startMs") is not None else item.get("start_ms")
+                    )
+                    if start_ms is not None:
+                        start_sec = start_ms / 1000.0
+                if end_sec is None:
+                    end_ms = _to_finite_nonneg_float(
+                        item.get("endMs") if item.get("endMs") is not None else item.get("end_ms")
+                    )
+                    if end_ms is not None:
+                        end_sec = end_ms / 1000.0
+                if start_sec is None:
+                    start_sec = 0.0
+                if end_sec is None or end_sec < start_sec:
+                    end_sec = max(start_sec, chunk_duration_sec)
+                segments.append({"start": round(start_sec, 3), "end": round(end_sec, 3), "text": text})
+
+        if not segments:
+            top_text = _clean_segment_text(payload.get("text"))
+            if top_text:
+                segments.append({
+                    "start": 0.0,
+                    "end": round(max(0.0, chunk_duration_sec), 3),
+                    "text": top_text,
+                })
+
+    if not segments:
+        fallback_text = _clean_segment_text(stdout_text)
+        if fallback_text:
+            segments.append({
+                "start": 0.0,
+                "end": round(max(0.0, chunk_duration_sec), 3),
+                "text": fallback_text,
+            })
+
+    return segments, detected_language
+
+
+def offset_chunk_segments(
+    chunk_segments: Sequence[Dict[str, Any]],
+    *,
+    chunk_start_sec: float,
+    chunk_duration_sec: float,
+    total_duration_sec: Optional[float] = None,
+) -> List[Dict[str, Any]]:
+    """Shift chunk-local segment timestamps by ``chunk_start_sec`` and bound them cleanly."""
+    shifted: List[Dict[str, Any]] = []
+    max_local = max(0.0, float(chunk_duration_sec))
+    for seg in chunk_segments:
+        text = _clean_segment_text(seg.get("text"))
+        if not text:
+            continue
+        local_start = _to_finite_nonneg_float(seg.get("start")) or 0.0
+        local_end = _to_finite_nonneg_float(seg.get("end"))
+        if local_end is None:
+            local_end = max_local
+        if max_local > 0:
+            local_start = min(local_start, max_local)
+            local_end = min(local_end, max_local)
+        if local_end < local_start:
+            local_end = local_start
+        abs_start = chunk_start_sec + local_start
+        abs_end = chunk_start_sec + local_end
+        if total_duration_sec is not None and math.isfinite(total_duration_sec) and total_duration_sec >= 0:
+            abs_start = min(abs_start, total_duration_sec)
+            abs_end = min(abs_end, total_duration_sec)
+        if abs_end < abs_start:
+            abs_end = abs_start
+        shifted.append({
+            "start": round(abs_start, 3),
+            "end": round(abs_end, 3),
+            "text": text,
+        })
+    return shifted
+
+
+def _normalize_word_token(word: str) -> str:
+    return re.sub(r"^[^\w\u0600-\u06FF]+|[^\w\u0600-\u06FF]+$", "", word.lower())
+
+
+def deduplicate_overlap_segments(
+    existing: List[Dict[str, Any]],
+    incoming: Sequence[Dict[str, Any]],
+    *,
+    overlap_window_sec: float = 1.5,
+) -> List[Dict[str, Any]]:
+    """Trim or drop small duplicated boundary overlap between consecutive chunks."""
+    if not incoming:
+        return existing
+
+    merged = list(existing)
+    for idx, seg in enumerate(incoming):
+        current = dict(seg)
+        if idx == 0 and merged:
+            prev = merged[-1]
+            # Only check boundary overlap when timestamps are close or overlapping.
+            if current["start"] <= prev["end"] + overlap_window_sec:
+                prev_words = prev["text"].split()
+                curr_words = current["text"].split()
+                prev_norm = [_normalize_word_token(w) for w in prev_words]
+                curr_norm = [_normalize_word_token(w) for w in curr_words]
+                max_k = min(len(prev_norm), len(curr_norm), 6)
+                overlap_k = 0
+                for k in range(max_k, 0, -1):
+                    if prev_norm[-k:] == curr_norm[:k] and any(curr_norm[:k]):
+                        overlap_k = k
+                        break
+                if overlap_k > 0:
+                    remaining_words = curr_words[overlap_k:]
+                    if not remaining_words:
+                        continue
+                    current["text"] = " ".join(remaining_words).strip()
+                    current["start"] = round(max(current["start"], prev["end"]), 3)
+                    if current["end"] < current["start"]:
+                        current["end"] = current["start"]
+
+        if merged and current["start"] < merged[-1]["start"]:
+            current["start"] = merged[-1]["start"]
+            if current["end"] < current["start"]:
+                current["end"] = current["start"]
+
+        merged.append(current)
+
+    return merged
+
+
+def aggregate_detected_language(
+    chunk_languages: Sequence[Tuple[Optional[str], float]],
+) -> Optional[str]:
+    """Return duration-weighted majority language across chunks (ties broken by first seen)."""
+    weights: Dict[str, float] = {}
+    first_seen_order: List[str] = []
+    for raw_lang, duration in chunk_languages:
+        code = normalize_language_code(raw_lang)
+        if not code:
+            continue
+        weight = float(duration) if (math.isfinite(duration) and duration > 0) else 1.0
+        if code not in weights:
+            weights[code] = 0.0
+            first_seen_order.append(code)
+        weights[code] += weight
+
+    if not weights:
+        return None
+    best_code = first_seen_order[0]
+    best_weight = weights[best_code]
+    for code in first_seen_order[1:]:
+        if weights[code] > best_weight:
+            best_code = code
+            best_weight = weights[code]
+    return best_code
+
+
+def _terminate_process_cleanly(proc: Optional[subprocess.Popen], *, grace_sec: float = 2.0) -> None:
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=grace_sec)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        proc.kill()
+        proc.wait(timeout=2.0)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+class Qwen3AsrTranscriber(BaseTranscriber):
+    """BaseTranscriber implementation driving the prebuilt ``crispasr`` GGML CLI."""
+
+    def __init__(
+        self,
+        *,
+        runtime_bin: str,
+        model_path: str,
+        model_id: str = DEFAULT_MODEL_ID,
+        device: str = "cpu",
+        language: str = "auto",
+        context_terms: str = "",
+        ffmpeg_path: Optional[str] = None,
+        temp_root: Optional[Union[str, Path]] = None,
+        threads: Optional[int] = None,
+        max_chunk_sec: float = DEFAULT_MAX_CHUNK_SEC,
+        overlap_sec: float = DEFAULT_OVERLAP_SEC,
+        chunk_timeout_sec: float = DEFAULT_CHUNK_TIMEOUT_SEC,
+    ) -> None:
+        self.runtime_bin = str(runtime_bin or "").strip()
+        self.model_path = str(model_path or "").strip()
+        self.model_id = normalize_model_id(model_id)
+        self.gpu_backend, self.device = normalize_device(device)
+        self.requested_language = normalize_language_code(language) or "auto"
+        self.context_terms = sanitize_context_terms(context_terms)
+        self.ffmpeg_path = ffmpeg_path
+        self.temp_root = Path(temp_root) if temp_root else None
+        self.threads = max(1, int(threads)) if threads is not None else default_cpu_threads()
+        self.max_chunk_sec = min(max(1.0, float(max_chunk_sec)), HARD_MAX_CHUNK_SEC)
+        self.overlap_sec = max(0.0, float(overlap_sec))
+        self.chunk_timeout_sec = max(1.0, float(chunk_timeout_sec))
+
+        self._loaded = False
+        self._runtime_version: Optional[str] = None
+        self._proc_lock = threading.Lock()
+        self._active_proc: Optional[subprocess.Popen] = None
+        self._active_session: Optional[ChunkedAudioSession] = None
+        self._cancelled = threading.Event()
+
+    def load_model(self) -> None:
+        """Verify runtime binary and GGUF model file are ready for execution."""
+        if not self.runtime_bin or not Path(self.runtime_bin).is_file():
+            raise Qwen3AsrValidationError(f"CrispASR runtime binary not found: {self.runtime_bin}")
+        model_file = Path(self.model_path)
+        if not self.model_path or not model_file.is_file():
+            raise Qwen3AsrValidationError(f"Qwen3-ASR GGUF model file not found: {self.model_path}")
+        try:
+            with model_file.open("rb") as fh:
+                header = fh.read(4)
+            if not header:
+                raise Qwen3AsrValidationError(f"Qwen3-ASR GGUF model file is empty: {self.model_path}")
+        except OSError as exc:
+            raise Qwen3AsrValidationError(f"Qwen3-ASR GGUF model file is unreadable: {exc}") from exc
+        self._loaded = True
+
+    def unload_model(self) -> None:
+        """Cancel any active subprocess, release temp files, and mark unloaded."""
+        self.cancel()
+        self._loaded = False
+
+    def cancel(self) -> None:
+        """Signal cancellation, terminate active child process, and clean active temp session."""
+        self._cancelled.set()
+        with self._proc_lock:
+            proc = self._active_proc
+            session = self._active_session
+        _terminate_process_cleanly(proc)
+        if session is not None:
+            session.cleanup()
+
+    def validate_runtime(self, *, timeout_sec: float = DEFAULT_VALIDATE_TIMEOUT_SEC) -> Dict[str, Any]:
+        """Run ``crispasr --version`` and verify the GGUF model file is readable."""
+        self.load_model()
+        try:
+            proc = subprocess.run(
+                [self.runtime_bin, "--version"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_sec,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise Qwen3AsrValidationError("CrispASR --version check timed out.") from exc
+        except OSError as exc:
+            raise Qwen3AsrValidationError(f"Failed to execute CrispASR binary: {exc}") from exc
+
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "").strip()
+            raise Qwen3AsrValidationError(
+                f"CrispASR --version exited with code {proc.returncode}: {detail}"
+            )
+
+        version_line = (proc.stdout or proc.stderr or "").strip().splitlines()
+        self._runtime_version = version_line[0].strip() if version_line else ""
+        return {
+            "ok": True,
+            "engine": "qwen3-asr",
+            "modelId": self.model_id,
+            "device": self.device,
+            "gpuBackend": self.gpu_backend,
+            "runtimeVersion": self._runtime_version,
+            "runtimeBin": self.runtime_bin,
+            "modelPath": self.model_path,
+        }
+
+    def get_model_info(self) -> Dict[str, Any]:
+        return {
+            "engine": "qwen3-asr",
+            "modelId": self.model_id,
+            "backend": resolve_crispasr_backend(self.model_id),
+            "device": self.device,
+            "gpuBackend": self.gpu_backend,
+            "computeType": "gguf",
+            "threads": self.threads,
+            "loaded": self._loaded,
+            "runtimeVersion": self._runtime_version,
+        }
+
+    def _run_chunk(
+        self,
+        chunk: AudioChunk,
+        *,
+        output_prefix: Path,
+        language: str,
+        context_terms: str,
+    ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        if self._cancelled.is_set():
+            raise Qwen3AsrCancelledError("Transcription cancelled.")
+
+        cmd = build_crispasr_command(
+            runtime_bin=self.runtime_bin,
+            model_path=self.model_path,
+            model_id=self.model_id,
+            wav_chunk_path=chunk.path,
+            output_prefix=str(output_prefix),
+            language=language,
+            context_terms=context_terms,
+            device=self.device,
+            threads=self.threads,
+        )
+
+        proc: Optional[subprocess.Popen] = None
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            with self._proc_lock:
+                self._active_proc = proc
+                if self._cancelled.is_set():
+                    _terminate_process_cleanly(proc)
+                    raise Qwen3AsrCancelledError("Transcription cancelled.")
+
+            stdout_text, stderr_text = proc.communicate(timeout=self.chunk_timeout_sec)
+        except subprocess.TimeoutExpired as exc:
+            _terminate_process_cleanly(proc)
+            raise Qwen3AsrProcessError(
+                f"CrispASR timed out on chunk {chunk.index + 1} after {self.chunk_timeout_sec:.0f}s."
+            ) from exc
+        except OSError as exc:
+            raise Qwen3AsrProcessError(f"Failed to launch CrispASR: {exc}") from exc
+        finally:
+            with self._proc_lock:
+                if self._active_proc is proc:
+                    self._active_proc = None
+
+        if self._cancelled.is_set():
+            raise Qwen3AsrCancelledError("Transcription cancelled.")
+
+        if proc.returncode != 0:
+            detail = (stderr_text or stdout_text or "").strip()
+            snippet = detail[-500:] if len(detail) > 500 else detail
+            raise Qwen3AsrProcessError(
+                f"CrispASR failed on chunk {chunk.index + 1} (exit {proc.returncode}): {snippet}",
+                exit_code=proc.returncode,
+                stderr=stderr_text or "",
+            )
+
+        json_path = Path(f"{output_prefix}.json")
+        return parse_crispasr_output(
+            json_path,
+            stdout_text=stdout_text or "",
+            chunk_duration_sec=chunk.duration_sec,
+        )
+
+    def _write_captions_sidecar(
+        self,
+        *,
+        captions_output_path: str,
+        markdown: str,
+        caption_cues: List[Dict[str, Any]],
+        caption_precision: str,
+    ) -> None:
+        transcript_hash = hash_transcript_text(markdown)
+        if "qwen3-asr" in VALID_CAPTION_ENGINES:
+            payload = build_captions_payload(
+                source_transcript_hash=transcript_hash,
+                engine="qwen3-asr",
+                cues=caption_cues,
+                timing_precision=caption_precision,
+            )
+        else:
+            payload = {
+                "schemaVersion": CAPTIONS_SCHEMA_VERSION,
+                "sourceTranscriptHash": transcript_hash,
+                "engine": "qwen3-asr",
+                "timingPrecision": caption_precision,
+                "cues": list(caption_cues),
+            }
+        write_captions_sidecar_atomic(captions_output_path, payload)
+
+    def transcribe_file(
+        self,
+        audio_path: str,
+        output_path: Optional[str] = None,
+        save_markdown: bool = True,
+        *,
+        captions_output_path: Optional[str] = None,
+        language: Optional[str] = None,
+        context_terms: Optional[str] = None,
+        progress_callback: Optional[Callable[[int, int, int], None]] = None,
+    ) -> Dict[str, Any]:
+        """Transcribe ``audio_path`` into standard AvaNevis segments, Markdown, and captions."""
+        self._cancelled.clear()
+        if not self._loaded:
+            self.load_model()
+
+        effective_lang_hint = (
+            normalize_language_code(language) or "auto"
+            if language is not None
+            else self.requested_language
+        )
+        effective_context = (
+            sanitize_context_terms(context_terms)
+            if context_terms is not None
+            else self.context_terms
+        )
+
+        session: Optional[ChunkedAudioSession] = None
+        all_segments: List[Dict[str, Any]] = []
+        chunk_languages: List[Tuple[Optional[str], float]] = []
+
+        try:
+            session = segment_audio_to_chunks(
+                audio_path,
+                ffmpeg_path=self.ffmpeg_path,
+                temp_root=self.temp_root,
+                max_chunk_sec=self.max_chunk_sec,
+                overlap_sec=self.overlap_sec,
+            )
+            with self._proc_lock:
+                self._active_session = session
+
+            total_chunks = len(session.chunks)
+            duration = session.duration_sec
+
+            if progress_callback is not None:
+                progress_callback(0, total_chunks, 0 if total_chunks > 0 else 100)
+
+            for idx, chunk in enumerate(session.chunks):
+                if self._cancelled.is_set():
+                    raise Qwen3AsrCancelledError("Transcription cancelled.")
+                output_prefix = session.temp_dir / f"result_{idx:04d}"
+                local_segments, chunk_lang = self._run_chunk(
+                    chunk,
+                    output_prefix=output_prefix,
+                    language=effective_lang_hint,
+                    context_terms=effective_context,
+                )
+                if chunk_lang:
+                    chunk_languages.append((chunk_lang, chunk.duration_sec))
+                shifted = offset_chunk_segments(
+                    local_segments,
+                    chunk_start_sec=chunk.start_sec,
+                    chunk_duration_sec=chunk.duration_sec,
+                    total_duration_sec=duration,
+                )
+                all_segments = deduplicate_overlap_segments(all_segments, shifted)
+                done = idx + 1
+                if progress_callback is not None:
+                    percent = int(round((done / total_chunks) * 100)) if total_chunks > 0 else 100
+                    progress_callback(done, total_chunks, min(100, max(0, percent)))
+        finally:
+            with self._proc_lock:
+                self._active_session = None
+            if session is not None:
+                session.cleanup()
+
+        detected_language = aggregate_detected_language(chunk_languages)
+        if detected_language:
+            final_language = detected_language
+            language_source = "qwen3-asr-detected"
+        elif effective_lang_hint != "auto":
+            final_language = effective_lang_hint
+            language_source = "qwen3-asr-requested"
+        else:
+            final_language = "auto"
+            language_source = "qwen3-asr-auto"
+
+        caption_cues, caption_precision = build_caption_cues(all_segments, audio_duration=duration)
+        full_text = " ".join(seg["text"] for seg in all_segments).strip()
+        engine_label = _MODEL_LABELS.get(self.model_id, "Qwen3-ASR")
+
+        if save_markdown and output_path:
+            markdown = build_transcript_markdown(
+                audio_path=audio_path,
+                language_label=_language_label(detected_language or (effective_lang_hint if effective_lang_hint != "auto" else None)),
+                duration=duration,
+                segments=all_segments,
+                engine_label=engine_label,
+                include_speakers=False,
+            )
+            if not all_segments:
+                markdown += "\nNo speech transcribed.\n"
+            out_file = Path(output_path)
+            out_file.parent.mkdir(parents=True, exist_ok=True)
+            out_file.write_text(markdown, encoding="utf-8")
+            if captions_output_path:
+                self._write_captions_sidecar(
+                    captions_output_path=captions_output_path,
+                    markdown=markdown,
+                    caption_cues=caption_cues,
+                    caption_precision=caption_precision,
+                )
+
+        result: Dict[str, Any] = {
+            "text": full_text,
+            "segments": all_segments,
+            "captionCues": caption_cues,
+            "captionEngine": "qwen3-asr",
+            "captionTimingPrecision": caption_precision,
+            "language": final_language,
+            "detectedLanguage": detected_language,
+            "languageSource": language_source,
+            "duration": duration,
+            "output_file": output_path if (save_markdown and output_path) else None,
+            "device": self.device,
+            "computeType": "gguf",
+            "engine": "qwen3-asr",
+            "modelId": self.model_id,
+            "transcriptionEngine": "qwen3-asr",
+            "transcriptionModel": self.model_id,
+            "transcriptionDevice": self.device,
+        }
+        if save_markdown and output_path and captions_output_path:
+            result["captions_file"] = captions_output_path
+        return result

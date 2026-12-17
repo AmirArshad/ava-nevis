@@ -13,7 +13,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 
 CAPTIONS_SCHEMA_VERSION = 1
-VALID_CAPTION_ENGINES = frozenset({"faster-whisper", "mlx-whisper", "parakeet"})
+VALID_CAPTION_ENGINES = frozenset({"faster-whisper", "mlx-whisper", "parakeet", "qwen3-asr"})
 VALID_TIMING_PRECISIONS = frozenset({"segment", "word"})
 MAX_CUE_DURATION_MS = 7000
 MAX_CUE_CHARS = 84

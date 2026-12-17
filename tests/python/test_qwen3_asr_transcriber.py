@@ -1,0 +1,471 @@
+"""Tests for Qwen3-ASR CrispASR transcriber adapter and bootstrap CLI (zero onnxruntime)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import wave
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from backend.transcription import qwen3_asr_bootstrap as bootstrap
+from backend.transcription import qwen3_asr_chunking as chunking
+from backend.transcription import qwen3_asr_transcriber as transcriber_mod
+from backend.transcription.qwen3_asr_transcriber import (
+    Qwen3AsrProcessError,
+    Qwen3AsrTranscriber,
+    Qwen3AsrValidationError,
+    aggregate_detected_language,
+    build_crispasr_command,
+    deduplicate_overlap_segments,
+    offset_chunk_segments,
+    parse_crispasr_output,
+    sanitize_context_terms,
+)
+
+
+MIXED_FARSI_MEDICAL = "بیمار با تشخیص hypertension و مصرف metformin 500mg مراجعه کرد"
+
+
+def _write_pcm_wav(path: Path, *, duration_sec: float, sample_rate: int = 16000) -> Path:
+    nframes = int(round(duration_sec * sample_rate))
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(b"\x00\x00" * nframes)
+    return path
+
+
+def test_no_onnxruntime_imported_by_transcriber_or_bootstrap():
+    assert "onnxruntime" not in sys.modules
+
+
+def test_sanitize_context_terms_strips_controls_preserves_farsi_zwnj_and_caps_length():
+    raw = "  hypertension,\x00\x07\n\tmetformin 500mg،   می\u200cشود\r\nبیمارستان\u200cها  "
+    cleaned = sanitize_context_terms(raw)
+    assert cleaned == "hypertension, metformin 500mg، می\u200cشود بیمارستان\u200cها"
+    assert "\x00" not in cleaned
+    assert "\n" not in cleaned
+    assert "\u200c" in cleaned
+
+    long_input = " ".join(["metformin"] * 200)
+    capped = sanitize_context_terms(long_input, max_chars=50)
+    assert len(capped) <= 50
+    assert not capped.endswith(" ")
+    assert sanitize_context_terms(None) == ""
+    assert sanitize_context_terms("   \x00\x01  ") == ""
+
+
+def test_build_crispasr_command_flags_for_cpu_cuda_and_1_7b():
+    cpu_cmd = build_crispasr_command(
+        runtime_bin="/bin/crispasr",
+        model_path="/models/qwen3-0.6b.gguf",
+        model_id="qwen3-asr-0.6b",
+        wav_chunk_path="/tmp/chunk_0000.wav",
+        output_prefix="/tmp/result_0000",
+        language="fa",
+        context_terms="hypertension, metformin 500mg",
+        device="cpu",
+        threads=4,
+    )
+    assert cpu_cmd == [
+        "/bin/crispasr",
+        "--backend", "qwen3",
+        "-m", "/models/qwen3-0.6b.gguf",
+        "-f", "/tmp/chunk_0000.wav",
+        "-l", "fa",
+        "--gpu-backend", "cpu",
+        "-ng",
+        "-t", "4",
+        "--context", "hypertension, metformin 500mg",
+        "-oj", "-of", "/tmp/result_0000",
+        "-np",
+    ]
+
+    cuda_cmd = build_crispasr_command(
+        runtime_bin="/bin/crispasr",
+        model_path="/models/qwen3-1.7b.gguf",
+        model_id="qwen3-asr-1.7b",
+        wav_chunk_path="/tmp/chunk_0001.wav",
+        output_prefix="/tmp/result_0001",
+        language="auto",
+        context_terms="   ",
+        device="cuda",
+        threads=6,
+    )
+    assert "--backend" in cuda_cmd
+    assert cuda_cmd[cuda_cmd.index("--backend") + 1] == "qwen3-1.7b"
+    assert "--gpu-backend" in cuda_cmd
+    assert cuda_cmd[cuda_cmd.index("--gpu-backend") + 1] == "cuda"
+    assert "-ng" not in cuda_cmd
+    assert "--context" not in cuda_cmd
+
+
+def test_parse_crispasr_output_handles_transcription_format_with_farsi_medical_text(tmp_path):
+    json_file = tmp_path / "result_0000.json"
+    payload = {
+        "result": {"language": "fa"},
+        "transcription": [
+            {
+                "timestamps": {"from": "00:00:00,250", "to": "00:00:04,750"},
+                "offsets": {"from": 250, "to": 4750},
+                "text": f"  {MIXED_FARSI_MEDICAL}  ",
+            }
+        ],
+    }
+    json_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    segments, lang = parse_crispasr_output(json_file, chunk_duration_sec=10.0)
+    assert lang == "fa"
+    assert segments == [
+        {"start": 0.25, "end": 4.75, "text": MIXED_FARSI_MEDICAL}
+    ]
+
+
+def test_parse_crispasr_output_handles_segments_format_and_stdout_fallback(tmp_path):
+    json_file = tmp_path / "segments.json"
+    payload = {
+        "language": "Persian",
+        "segments": [
+            {"start": 1.0, "end": 3.5, "text": "فشار خون بیمار کنترل شد"},
+            {"start": 3.5, "end": 6.2, "text": "dose of metformin 500mg"},
+        ],
+    }
+    json_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    segments, lang = parse_crispasr_output(json_file, chunk_duration_sec=8.0)
+    assert lang == "fa"
+    assert len(segments) == 2
+    assert segments[0]["text"] == "فشار خون بیمار کنترل شد"
+    assert segments[1]["text"] == "dose of metformin 500mg"
+
+    # Missing JSON falls back to stdout text.
+    fallback_segs, fallback_lang = parse_crispasr_output(
+        tmp_path / "missing.json",
+        stdout_text=MIXED_FARSI_MEDICAL,
+        chunk_duration_sec=5.0,
+    )
+    assert fallback_lang is None
+    assert fallback_segs == [{"start": 0.0, "end": 5.0, "text": MIXED_FARSI_MEDICAL}]
+
+
+def test_offset_and_deduplicate_overlap_segments():
+    chunk0 = offset_chunk_segments(
+        [{"start": 0.0, "end": 28.0, "text": "بیمار با تشخیص hypertension مراجعه کرد"}],
+        chunk_start_sec=0.0,
+        chunk_duration_sec=28.0,
+        total_duration_sec=55.0,
+    )
+    chunk1 = offset_chunk_segments(
+        [{"start": 0.0, "end": 12.0, "text": "مراجعه کرد و مصرف metformin 500mg آغاز شد"}],
+        chunk_start_sec=27.5,
+        chunk_duration_sec=27.5,
+        total_duration_sec=55.0,
+    )
+    assert chunk1[0]["start"] == 27.5
+    assert chunk1[0]["end"] == 39.5
+
+    merged = deduplicate_overlap_segments(chunk0, chunk1)
+    assert len(merged) == 2
+    assert merged[0]["text"] == "بیمار با تشخیص hypertension مراجعه کرد"
+    assert merged[1]["text"] == "و مصرف metformin 500mg آغاز شد"
+    assert merged[1]["start"] >= merged[0]["end"]
+
+
+def test_aggregate_detected_language_duration_weighted():
+    assert aggregate_detected_language([("en", 4.0), ("fa", 26.0), ("fa", 20.0)]) == "fa"
+    assert aggregate_detected_language([("auto", 30.0), (None, 10.0)]) is None
+    # Tie goes to first seen.
+    assert aggregate_detected_language([("fa", 10.0), ("en", 10.0)]) == "fa"
+
+
+def test_transcribe_file_multi_chunk_end_to_end_with_mocked_crispasr(tmp_path, monkeypatch):
+    audio = _write_pcm_wav(tmp_path / "clinic.wav", duration_sec=52.0)
+    runtime_bin = tmp_path / "crispasr.exe"
+    runtime_bin.write_bytes(b"fake-crispasr")
+    model_file = tmp_path / "qwen3-asr-0.6b-q4_k.gguf"
+    model_file.write_bytes(b"GGUF\x00\x00\x00\x00")
+    ffmpeg_bin = tmp_path / "ffmpeg.exe"
+    ffmpeg_bin.write_bytes(b"fake-ffmpeg")
+    temp_root = tmp_path / "qwen3_tmp"
+
+    def fake_ffmpeg_run(cmd, **kwargs):
+        if "-af" in cmd:
+            return SimpleNamespace(
+                returncode=0,
+                stdout="",
+                stderr="[silencedetect] silence_start: 26.0\n[silencedetect] silence_end: 27.0\n",
+            )
+        _write_pcm_wav(Path(cmd[-1]), duration_sec=5.0)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(chunking.subprocess, "run", fake_ffmpeg_run)
+
+    crisp_calls = []
+
+    class FakePopen:
+        def __init__(self, cmd, **kwargs):
+            self.cmd = cmd
+            self.returncode = 0
+            crisp_calls.append(cmd)
+
+        def poll(self):
+            return self.returncode
+
+        def communicate(self, timeout=None):
+            prefix = Path(self.cmd[self.cmd.index("-of") + 1])
+            idx = len(crisp_calls) - 1
+            if idx == 0:
+                payload = {
+                    "result": {"language": "fa"},
+                    "transcription": [
+                        {
+                            "offsets": {"from": 500, "to": 12500},
+                            "text": MIXED_FARSI_MEDICAL,
+                        }
+                    ],
+                }
+            else:
+                payload = {
+                    "result": {"language": "fa"},
+                    "transcription": [
+                        {
+                            "offsets": {"from": 1000, "to": 14000},
+                            "text": "توصیه به پیگیری HbA1c سه ماه آینده شد",
+                        }
+                    ],
+                }
+            Path(f"{prefix}.json").write_text(
+                json.dumps(payload, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            return "", ""
+
+    monkeypatch.setattr(transcriber_mod.subprocess, "Popen", FakePopen)
+
+    progress_events = []
+    out_md = tmp_path / "clinic.md"
+    out_captions = tmp_path / "clinic.captions.json"
+
+    transcriber = Qwen3AsrTranscriber(
+        runtime_bin=str(runtime_bin),
+        model_path=str(model_file),
+        model_id="qwen3-asr-0.6b",
+        device="cpu",
+        language="fa",
+        context_terms="hypertension, metformin 500mg, HbA1c",
+        ffmpeg_path=str(ffmpeg_bin),
+        temp_root=temp_root,
+        threads=4,
+    )
+    result = transcriber.transcribe_file(
+        str(audio),
+        output_path=str(out_md),
+        captions_output_path=str(out_captions),
+        progress_callback=lambda done, total, pct: progress_events.append((done, total, pct)),
+    )
+
+    assert len(crisp_calls) == 2
+    assert result["engine"] == "qwen3-asr"
+    assert result["transcriptionEngine"] == "qwen3-asr"
+    assert result["transcriptionModel"] == "qwen3-asr-0.6b"
+    assert result["transcriptionDevice"] == "cpu"
+    assert result["detectedLanguage"] == "fa"
+    assert result["language"] == "fa"
+    assert len(result["segments"]) == 2
+    assert result["segments"][0] == {
+        "start": 0.5,
+        "end": 12.5,
+        "text": MIXED_FARSI_MEDICAL,
+    }
+    # Second chunk started at 26.5s (midpoint of 26.0..27.0 silence).
+    assert result["segments"][1] == {
+        "start": 27.5,
+        "end": 40.5,
+        "text": "توصیه به پیگیری HbA1c سه ماه آینده شد",
+    }
+    assert MIXED_FARSI_MEDICAL in result["text"]
+    assert progress_events == [(0, 2, 0), (1, 2, 50), (2, 2, 100)]
+
+    md_text = out_md.read_text(encoding="utf-8")
+    assert MIXED_FARSI_MEDICAL in md_text
+    assert "Qwen3-ASR 0.6B" in md_text
+    assert out_captions.is_file()
+    captions_payload = json.loads(out_captions.read_text(encoding="utf-8"))
+    assert captions_payload["engine"] == "qwen3-asr"
+    assert len(captions_payload["cues"]) == 2
+
+    # Temp directory must be cleaned up after completion.
+    assert list(temp_root.iterdir()) == []
+    assert "onnxruntime" not in sys.modules
+
+
+def test_crispasr_nonzero_exit_raises_and_cleans_temp_dir(tmp_path, monkeypatch):
+    audio = _write_pcm_wav(tmp_path / "short.wav", duration_sec=8.0)
+    runtime_bin = tmp_path / "crispasr.exe"
+    runtime_bin.write_bytes(b"fake-crispasr")
+    model_file = tmp_path / "qwen3.gguf"
+    model_file.write_bytes(b"GGUF\x00\x00\x00\x00")
+    ffmpeg_bin = tmp_path / "ffmpeg.exe"
+    ffmpeg_bin.write_bytes(b"fake-ffmpeg")
+    temp_root = tmp_path / "qwen3_tmp"
+
+    monkeypatch.setattr(
+        chunking.subprocess,
+        "run",
+        lambda cmd, **kwargs: (
+            _write_pcm_wav(Path(cmd[-1]), duration_sec=8.0)
+            and SimpleNamespace(returncode=0, stdout="", stderr="")
+        ),
+    )
+
+    class FailingPopen:
+        def __init__(self, cmd, **kwargs):
+            self.returncode = 2
+
+        def poll(self):
+            return self.returncode
+
+        def communicate(self, timeout=None):
+            return "", "fatal: failed to load gguf model"
+
+    monkeypatch.setattr(transcriber_mod.subprocess, "Popen", FailingPopen)
+
+    transcriber = Qwen3AsrTranscriber(
+        runtime_bin=str(runtime_bin),
+        model_path=str(model_file),
+        ffmpeg_path=str(ffmpeg_bin),
+        temp_root=temp_root,
+    )
+    with pytest.raises(Qwen3AsrProcessError, match="exit 2"):
+        transcriber.transcribe_file(str(audio), save_markdown=False)
+
+    assert list(temp_root.iterdir()) == []
+
+
+def test_validate_runtime_smoke_success_and_failure(tmp_path, monkeypatch):
+    runtime_bin = tmp_path / "crispasr.exe"
+    runtime_bin.write_bytes(b"fake-crispasr")
+    model_file = tmp_path / "qwen3.gguf"
+    model_file.write_bytes(b"GGUF\x00\x00\x00\x00")
+
+    monkeypatch.setattr(
+        transcriber_mod.subprocess,
+        "run",
+        lambda cmd, **kwargs: SimpleNamespace(returncode=0, stdout="crispasr v0.8.60\n", stderr=""),
+    )
+
+    transcriber = Qwen3AsrTranscriber(
+        runtime_bin=str(runtime_bin),
+        model_path=str(model_file),
+        model_id="qwen3-asr-0.6b",
+        device="cpu",
+    )
+    info = transcriber.validate_runtime()
+    assert info["ok"] is True
+    assert info["runtimeVersion"] == "crispasr v0.8.60"
+    assert transcriber.get_model_info()["loaded"] is True
+
+    monkeypatch.setattr(
+        transcriber_mod.subprocess,
+        "run",
+        lambda cmd, **kwargs: SimpleNamespace(returncode=1, stdout="", stderr="bad binary"),
+    )
+    with pytest.raises(Qwen3AsrValidationError, match="exited with code 1"):
+        transcriber.validate_runtime()
+
+
+def test_bootstrap_validate_and_transcribe_cli(tmp_path, monkeypatch, capsys):
+    audio = _write_pcm_wav(tmp_path / "visit.wav", duration_sec=6.0)
+    runtime_bin = tmp_path / "crispasr.exe"
+    runtime_bin.write_bytes(b"fake-crispasr")
+    model_file = tmp_path / "qwen3.gguf"
+    model_file.write_bytes(b"GGUF\x00\x00\x00\x00")
+    ffmpeg_bin = tmp_path / "ffmpeg.exe"
+    ffmpeg_bin.write_bytes(b"fake-ffmpeg")
+    temp_root = tmp_path / "boot_tmp"
+    out_md = tmp_path / "visit.md"
+
+    monkeypatch.setattr(
+        transcriber_mod.subprocess,
+        "run",
+        lambda cmd, **kwargs: SimpleNamespace(returncode=0, stdout="crispasr 0.8.60\n", stderr=""),
+    )
+    rc = bootstrap.main([
+        "--mode", "validate",
+        "--runtime-bin", str(runtime_bin),
+        "--model-path", str(model_file),
+        "--model-id", "qwen3-asr-0.6b",
+        "--device", "cpu",
+    ])
+    assert rc == 0
+    captured = capsys.readouterr()
+    val_json = json.loads(captured.out)
+    assert val_json["ok"] is True
+    assert val_json["runtimeVersion"] == "crispasr 0.8.60"
+    progress_lines = [json.loads(line) for line in captured.err.strip().splitlines()]
+    assert all(ev["type"] == "progress" and ev["feature"] == "transcription" for ev in progress_lines)
+
+    monkeypatch.setattr(
+        chunking.subprocess,
+        "run",
+        lambda cmd, **kwargs: (
+            _write_pcm_wav(Path(cmd[-1]), duration_sec=6.0)
+            and SimpleNamespace(returncode=0, stdout="", stderr="")
+        ),
+    )
+
+    class FakePopen:
+        def __init__(self, cmd, **kwargs):
+            self.cmd = cmd
+            self.returncode = 0
+
+        def poll(self):
+            return 0
+
+        def communicate(self, timeout=None):
+            prefix = Path(self.cmd[self.cmd.index("-of") + 1])
+            Path(f"{prefix}.json").write_text(
+                json.dumps(
+                    {
+                        "result": {"language": "fa"},
+                        "transcription": [
+                            {"offsets": {"from": 0, "to": 5500}, "text": MIXED_FARSI_MEDICAL}
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            return "", ""
+
+    monkeypatch.setattr(transcriber_mod.subprocess, "Popen", FakePopen)
+
+    rc = bootstrap.main([
+        "--mode", "transcribe",
+        "--runtime-bin", str(runtime_bin),
+        "--model-path", str(model_file),
+        "--model-id", "qwen3-asr-0.6b",
+        "--device", "cpu",
+        "--audio-path", str(audio),
+        "--language", "fa",
+        "--context-terms", "hypertension, metformin 500mg",
+        "--ffmpeg-path", str(ffmpeg_bin),
+        "--temp-root", str(temp_root),
+        "--output-markdown", str(out_md),
+        "--title", "Clinic Visit",
+    ])
+    assert rc == 0
+    captured = capsys.readouterr()
+    out_json = json.loads(captured.out)
+    assert out_json["text"] == MIXED_FARSI_MEDICAL
+    assert out_json["detectedLanguage"] == "fa"
+    assert out_json["title"] == "Clinic Visit"
+    assert out_md.is_file()
+    assert MIXED_FARSI_MEDICAL in out_md.read_text(encoding="utf-8")
+    assert list(temp_root.iterdir()) == []
+    assert "onnxruntime" not in sys.modules

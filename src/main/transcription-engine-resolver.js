@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 
 const catalog = require('./transcription-engine-catalog');
+const qwen3Catalog = require('./qwen3-asr-catalog');
 
 // Whisper selections a stored request may still carry (Whisper was removed in
 // H-3). They are only validated so an old record can be read and moved to
@@ -43,10 +44,10 @@ function createAttemptId(generateAttemptId) {
   return crypto.randomUUID();
 }
 
-function rejectClientAuthority(input) {
+function rejectClientAuthority(input, errorCode = 'PARAKEET_SELECTION_UNAVAILABLE') {
   for (const key of CLIENT_AUTHORITY_KEYS) {
     if (present(input, key)) {
-      return failure('PARAKEET_SELECTION_UNAVAILABLE', 'Transcription requests cannot supply paths, URLs, or hashes.');
+      return failure(errorCode, 'Transcription requests cannot supply paths, URLs, or hashes.');
     }
   }
   return null;
@@ -176,6 +177,68 @@ function resolveParakeet(input, options, attemptId) {
   };
 }
 
+function unsupportedQwen3AsrLanguageFailure() {
+  return failure(
+    'QWEN3_ASR_UNSUPPORTED_LANGUAGE',
+    'Qwen3-ASR does not support the requested language.',
+  );
+}
+
+function resolveQwen3Asr(input, options, attemptId) {
+  const authority = rejectClientAuthority(input, 'QWEN3_ASR_SELECTION_UNAVAILABLE');
+  if (authority) {
+    return authority;
+  }
+  const rawLanguage = normalizeToken(input.language);
+  if (!qwen3Catalog.isSupportedQwen3AsrLanguage(rawLanguage)) {
+    return unsupportedQwen3AsrLanguageFailure();
+  }
+  const requestedModel = present(input, 'modelId')
+    ? String(input.modelId).trim()
+    : (present(input, 'variant') ? String(input.variant).trim() : qwen3Catalog.QWEN3_ASR_DEFAULT_MODEL_ID);
+  const modelSpec = qwen3Catalog.getQwen3AsrModelSpec(requestedModel);
+  if (!modelSpec) {
+    return failure('QWEN3_ASR_SELECTION_UNAVAILABLE', `Unknown Qwen3-ASR model "${requestedModel}".`);
+  }
+  if (present(input, 'artifactRevision') && String(input.artifactRevision).trim() !== modelSpec.revision) {
+    return failure('QWEN3_ASR_SELECTION_UNAVAILABLE', 'Qwen3-ASR artifact revision does not match the pinned catalog revision.');
+  }
+  if (present(input, 'boundaryPolicy') && String(input.boundaryPolicy).trim() !== qwen3Catalog.QWEN3_ASR_BOUNDARY_POLICY) {
+    return failure('QWEN3_ASR_SELECTION_UNAVAILABLE', 'Qwen3-ASR boundary policy does not match the active policy.');
+  }
+  const requestedDevice = normalizeToken(input.device || options.device) || null;
+  const runtimeResult = qwen3Catalog.resolveQwen3AsrRuntimeSpec({
+    platform: options.platform || process.platform,
+    arch: options.arch || process.arch,
+    device: requestedDevice,
+    cpuSupportsAvx2: options.cpuSupportsAvx2 === true,
+  });
+  if (!runtimeResult.ok) {
+    return runtimeResult;
+  }
+  if (present(input, 'runtimeId') && String(input.runtimeId).trim() !== runtimeResult.runtimeId) {
+    return failure('QWEN3_ASR_SELECTION_UNAVAILABLE', 'Qwen3-ASR runtime does not match the active platform runtime.');
+  }
+  const contextTerms = qwen3Catalog.sanitizeContextTerms(input.contextTerms);
+  return {
+    ok: true,
+    legacy: false,
+    request: {
+      schemaVersion: 1,
+      attemptId,
+      engine: qwen3Catalog.ENGINE_QWEN3_ASR,
+      modelId: modelSpec.id,
+      variant: modelSpec.variant,
+      artifactRevision: modelSpec.revision,
+      runtimeId: runtimeResult.runtimeId,
+      device: runtimeResult.device,
+      language: rawLanguage || 'auto',
+      boundaryPolicy: qwen3Catalog.QWEN3_ASR_BOUNDARY_POLICY,
+      ...(contextTerms ? { contextTerms } : {}),
+    },
+  };
+}
+
 function resolveTranscriptionRequest(input, options = {}) {
   const source = input || {};
   const attemptId = createAttemptId(options.generateAttemptId);
@@ -207,6 +270,9 @@ function resolveTranscriptionRequest(input, options = {}) {
   }
   if (engine === catalog.ENGINE_PARAKEET) {
     return resolveParakeet(source, options, attemptId);
+  }
+  if (engine === catalog.ENGINE_QWEN3_ASR) {
+    return resolveQwen3Asr(source, options, attemptId);
   }
   return failure('UNKNOWN_ENGINE', 'Unknown transcription engine.');
 }
@@ -266,6 +332,54 @@ function validateStoredRequest(input, options = {}) {
         language,
         modelSize,
         artifactRevision: null,
+      },
+    };
+  }
+  if (engine === catalog.ENGINE_QWEN3_ASR) {
+    const authority = rejectClientAuthority(source, 'QWEN3_ASR_SELECTION_UNAVAILABLE');
+    if (authority) {
+      return authority;
+    }
+    const modelSpec = qwen3Catalog.getQwen3AsrModelSpec(source.modelId);
+    const storedLanguage = normalizeToken(source.language);
+    const languageValid = storedLanguage === 'auto'
+      || qwen3Catalog.QWEN3_ASR_SUPPORTED_LANGUAGES.includes(storedLanguage);
+    if (!modelSpec
+      || source.artifactRevision !== modelSpec.revision
+      || source.boundaryPolicy !== qwen3Catalog.QWEN3_ASR_BOUNDARY_POLICY
+      || !languageValid) {
+      return failure('QWEN3_ASR_SELECTION_UNAVAILABLE', 'Exact saved Qwen3-ASR model or revision is unavailable.');
+    }
+    const runtimeResult = qwen3Catalog.resolveQwen3AsrRuntimeSpec({
+      platform: options.platform || process.platform,
+      arch: options.arch || process.arch,
+      device: normalizeToken(source.device) || null,
+      cpuSupportsAvx2: options.cpuSupportsAvx2 === true,
+    });
+    if (!runtimeResult.ok) {
+      return failure('QWEN3_ASR_SELECTION_UNAVAILABLE', runtimeResult.message);
+    }
+    if (present(source, 'runtimeId') && String(source.runtimeId).trim() !== runtimeResult.runtimeId) {
+      // Allow AVX2/legacy CPU runtime difference only if both are CPU runtimes on the same platform/arch?
+      // No — stored request validation requires exact runtimeId match unless omitted.
+      return failure('QWEN3_ASR_SELECTION_UNAVAILABLE', 'Exact saved Qwen3-ASR runtime is unavailable.');
+    }
+    const contextTerms = qwen3Catalog.sanitizeContextTerms(source.contextTerms);
+    return {
+      ok: true,
+      legacy: false,
+      request: {
+        schemaVersion: 1,
+        attemptId: source.attemptId || null,
+        engine: qwen3Catalog.ENGINE_QWEN3_ASR,
+        modelId: modelSpec.id,
+        variant: modelSpec.variant,
+        artifactRevision: modelSpec.revision,
+        runtimeId: runtimeResult.runtimeId,
+        device: runtimeResult.device,
+        language: storedLanguage,
+        boundaryPolicy: qwen3Catalog.QWEN3_ASR_BOUNDARY_POLICY,
+        ...(contextTerms ? { contextTerms } : {}),
       },
     };
   }
