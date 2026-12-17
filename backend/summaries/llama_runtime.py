@@ -29,6 +29,7 @@ LLAMA_CONTEXT_TOKENS = 32768
 LLAMA_SMOKE_CONTEXT_TOKENS = 512
 LLAMA_SMOKE_PREDICT_TOKENS = 1
 DEFAULT_GPU_LAYERS = -1
+LLAMA_CLI_SCHEMA_MIN_BUILD = 13171
 LLAMA_SERVER_URL_ENV = "AVANEVIS_LLAMA_SERVER_URL"
 LLAMA_API_KEY_ENV = "LLAMA_API_KEY"
 MAX_LLAMA_SERVER_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -753,6 +754,14 @@ def run_llama_server_prompt(
     return str(message.get("content") or "")
 
 
+def _llama_cli_accepts_prompt_schema(runtime: Dict[str, Any]) -> bool:
+    """Older llama-cli builds (seen on b12631) fail every prompt given a schema."""
+    # shortcut: Store and legacy folders carry no build id and stay unconstrained;
+    # pass the build from main if their llama-cli fallback needs the schema.
+    build = re.search(r"llama-cpp-b(\d+)-", str(runtime["executable"]))
+    return build is not None and int(build.group(1)) >= LLAMA_CLI_SCHEMA_MIN_BUILD
+
+
 def run_llama_prompt(
     runtime: Dict[str, Any],
     *,
@@ -778,6 +787,12 @@ def run_llama_prompt(
         temperature=temperature,
         max_tokens=max_tokens,
     )
+    response_format = load_summary_prompt_schema(prompt_path) or {}
+    if response_format.get("type") == "json_schema" and _llama_cli_accepts_prompt_schema(runtime):
+        # Same constraint as the server path; llama-cli wants the bare schema in a file.
+        schema_path = Path(f"{prompt_path}.cli-schema.json")
+        schema_path.write_text(json.dumps(response_format["json_schema"]["schema"]), encoding="utf-8")
+        args.extend(("--json-schema-file", str(schema_path)))
     prompt_text = Path(prompt_path).read_text(encoding="utf-8")
     result = run_llama_process(
         args,

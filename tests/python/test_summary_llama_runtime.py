@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import re
 
@@ -234,6 +235,44 @@ def test_run_llama_prompt_uses_executable_directory(monkeypatch, tmp_path):
 
     assert output == '{"summary":"ok"}'
     assert calls[0][4] == str(executable.parent)
+
+
+def test_run_llama_prompt_constrains_only_builds_that_accept_the_schema(monkeypatch, tmp_path):
+    calls = []
+
+    class Result:
+        returncode = 0
+        stdout = '{"summary": "ok"}'
+        stderr = ''
+
+    def fake_run(args, **_kwargs):
+        calls.append(args)
+        return Result()
+
+    def run(build_dir):
+        executable = tmp_path / build_dir / 'llama-cli'
+        executable.parent.mkdir(exist_ok=True)
+        run_llama_prompt(
+            {'executable': str(executable), 'modelPath': str(tmp_path / 'model.gguf')},
+            prompt_path=str(prompt),
+            max_tokens=64,
+        )
+        return calls[-1]
+
+    monkeypatch.setattr('backend.summaries.llama_runtime.subprocess.run', fake_run)
+    prompt = tmp_path / 'prompt.txt'
+    prompt.write_text('Summarize.', encoding='utf-8')
+    assert '--json-schema-file' not in run('llama-cpp-b13171-macos-arm64-metal')
+
+    schema = {'type': 'object', 'properties': {'topics': {'type': 'array', 'maxItems': 6}}}
+    (tmp_path / 'prompt.txt.schema.json').write_text(json.dumps({
+        'type': 'json_schema', 'json_schema': {'name': 'meeting', 'schema': schema},
+    }), encoding='utf-8')
+    args = run('llama-cpp-b13171-macos-arm64-metal')
+    schema_file = args[args.index('--json-schema-file') + 1]
+    assert json.loads(Path(schema_file).read_text(encoding='utf-8')) == schema
+    for build_dir in ('llama-cpp-b12631-macos-arm64-metal', 'unknown-runtime'):
+        assert '--json-schema-file' not in run(build_dir)
 
 
 def test_run_llama_prompt_strips_echoed_prompt(monkeypatch, tmp_path):
