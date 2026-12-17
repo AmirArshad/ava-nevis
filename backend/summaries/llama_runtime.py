@@ -7,6 +7,7 @@ future generation runner will use.
 
 from __future__ import annotations
 
+import http.client
 import json
 import math
 import os
@@ -33,6 +34,7 @@ LLAMA_CLI_SCHEMA_MIN_BUILD = 13171
 LLAMA_SERVER_URL_ENV = "AVANEVIS_LLAMA_SERVER_URL"
 LLAMA_API_KEY_ENV = "LLAMA_API_KEY"
 MAX_LLAMA_SERVER_RESPONSE_BYTES = 16 * 1024 * 1024
+SERVER_STOPPED_MESSAGE = "The local model quit before finishing the summary. Generate it again to restart it."
 
 
 def _is_valid_number(value: Any) -> bool:
@@ -723,7 +725,7 @@ def run_llama_server_prompt(
                     if piece:
                         chunks.append(piece)
                 if not completed:
-                    raise SummaryRuntimeError("Local summary server stopped before finishing its reply.")
+                    raise SummaryRuntimeError(SERVER_STOPPED_MESSAGE)
                 if finish_reason == "length":
                     raise SummaryOutputTruncatedError(
                         "Local summary output reached the token limit before finishing."
@@ -738,6 +740,8 @@ def run_llama_server_prompt(
         raise SummaryRuntimeError(f"Local summary server returned HTTP {exc.code}.") from exc
     except urllib.error.URLError as exc:
         raise SummaryRuntimeError(f"Could not reach local summary server: {exc.reason}") from exc
+    except (ConnectionError, http.client.HTTPException) as exc:
+        raise SummaryRuntimeError(SERVER_STOPPED_MESSAGE) from exc
 
     try:
         parsed = json.loads(raw_body)

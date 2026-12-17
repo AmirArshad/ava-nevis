@@ -1163,6 +1163,8 @@ def test_run_llama_server_prompt_streams_sse_and_enforces_response_size_cap(monk
                 self.end_headers()
                 self.wfile.write(b'data: {"choices":[{"delta":{"content":"{\\"summary\\":\\"Cut"}}]}\n\n')
                 self.wfile.flush()
+            elif mode["kind"] == "server_died":
+                self.close_connection = True
             elif mode["kind"] == "sse_oversize":
                 payload = b'data: {"choices":[{"delta":{"content":"' + (b"x" * 256) + b'"}}]}\n\n'
                 self.send_response(200)
@@ -1198,15 +1200,16 @@ def test_run_llama_server_prompt_streams_sse_and_enforces_response_size_cap(monk
         assert seen[0]["auth"] == "Bearer tok-sse"
         assert seen[0]["body"]["stream"] is True
 
-        mode["kind"] = "sse_truncated"
-        with pytest.raises(SummaryRuntimeError, match="before finishing"):
-            run_llama_server_prompt(
-                {},
-                prompt_path=str(prompt_path),
-                max_tokens=128,
-                server_url=f"http://127.0.0.1:{port}",
-                server_token="tok-sse",
-            )
+        for kind in ("sse_truncated", "server_died"):
+            mode["kind"] = kind
+            with pytest.raises(SummaryRuntimeError, match="quit before finishing the summary"):
+                run_llama_server_prompt(
+                    {},
+                    prompt_path=str(prompt_path),
+                    max_tokens=128,
+                    server_url=f"http://127.0.0.1:{port}",
+                    server_token="tok-sse",
+                )
 
         monkeypatch.setattr(llama_runtime, "MAX_LLAMA_SERVER_RESPONSE_BYTES", 128)
         mode["kind"] = "sse_oversize"

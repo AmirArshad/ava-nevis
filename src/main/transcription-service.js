@@ -366,6 +366,10 @@ function createTranscriptionService(deps) {
 
   const activeParakeetTempDirs = new Set();
   const PARAKEET_TEMP_DIR_NAME_RE = /^avanevis-parakeet-(?:decode|guided-audio|turns)-[A-Za-z0-9._-]+$/;
+  // Python children that were killed by Cancel or Quit cannot remove their own temp folders, which
+  // hold transcript text or decoded audio. Only folders older than this app session are removed.
+  const PYTHON_TEMP_DIR_NAME_RE = /^avanevis-(?:summary|qa-cli|diarization|guided-diarization)-[A-Za-z0-9._-]+$/;
+  const sessionStartedAtMs = Date.now() - process.uptime() * 1000;
 
   function getParakeetTempRootInfo() {
     let userDataDir = null;
@@ -470,7 +474,8 @@ function createTranscriptionService(deps) {
       return;
     }
     for (const entry of entries) {
-      if (!entry || !PARAKEET_TEMP_DIR_NAME_RE.test(entry.name)) {
+      const ownedByPython = Boolean(entry) && PYTHON_TEMP_DIR_NAME_RE.test(entry.name);
+      if (!entry || (!ownedByPython && !PARAKEET_TEMP_DIR_NAME_RE.test(entry.name))) {
         continue;
       }
       const candidatePath = path.join(realRoot, entry.name);
@@ -480,6 +485,9 @@ function createTranscriptionService(deps) {
       try {
         const stat = await fs.promises.lstat(candidatePath);
         if (!stat || stat.isSymbolicLink() || !stat.isDirectory()) {
+          continue;
+        }
+        if (ownedByPython && stat.mtimeMs >= sessionStartedAtMs) {
           continue;
         }
         const resolved = await fs.promises.realpath(candidatePath);
@@ -522,8 +530,8 @@ function createTranscriptionService(deps) {
       await sweepParakeetTempRoot(jailedUserData.dir, removed);
     }
 
-    // Legacy sweep for any stale Parakeet temp directories left in os.tmpdir()
-    // by earlier builds or unit test runs without userData.
+    // Sweep os.tmpdir() for Parakeet directories left by earlier builds or unit
+    // test runs without userData, and for folders left by killed Python children.
     if (typeof os?.tmpdir === 'function') {
       try {
         const realTmpRoot = await fs.promises.realpath(os.tmpdir());

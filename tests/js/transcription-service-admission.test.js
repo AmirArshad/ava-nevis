@@ -2611,6 +2611,37 @@ test('H5: main-owned Parakeet decode temp dir is removed on forced termination a
   assert.equal(cleanupResult.removed.length, 1);
 });
 
+test('startup removes temp folders of killed Python children from earlier sessions only', async (t) => {
+  const fs = require('node:fs');
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-python-temp-test-'));
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+  const fakeTmpDir = path.join(rootDir, 'tmp');
+  fs.mkdirSync(fakeTmpDir);
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const makeDir = (name, old) => {
+    const dir = path.join(fakeTmpDir, name);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'chunk-1.prompt.txt'), 'transcript text', 'utf8');
+    if (old) fs.utimesSync(dir, yesterday, yesterday);
+    return dir;
+  };
+  const stale = ['summary', 'qa-cli', 'diarization', 'guided-diarization'].map((kind) => makeDir(`avanevis-${kind}-old1`, true));
+  const current = makeDir('avanevis-summary-live', false);
+  const unrelated = makeDir('avanevis-other-old', true);
+
+  const harness = createServiceHarness({
+    app: { getPath: () => rootDir, isPackaged: false },
+    getRecordingsDir: () => rootDir,
+    fs,
+    os: { ...os, tmpdir: () => fakeTmpDir },
+  });
+  const result = await harness.service.cleanupParakeetDecodeTempDirs();
+  assert.equal(result.removed.length, stale.length);
+  assert.deepEqual(stale.filter((dir) => fs.existsSync(dir)), []);
+  assert.equal(fs.existsSync(current), true);
+  assert.equal(fs.existsSync(unrelated), true);
+});
+
 test('M12: Parakeet probe cache invalidates when CUDA status changes between guided jobs', async (t) => {
   const fs = require('node:fs');
   const origPlatform = Object.getOwnPropertyDescriptor(process, 'platform');

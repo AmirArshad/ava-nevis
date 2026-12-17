@@ -455,9 +455,12 @@ test('sendCurrentChatQuestion and sendChatQuestionText refuse to send and never 
 
 test('toasts drop the prefix Electron adds to errors from main', () => {
   const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8').replace(/\r\n/g, '\n');
-  const start = source.indexOf('function showAppToast(');
+  const functionSource = (name) => {
+    const start = source.indexOf(`function ${name}(`);
+    return source.slice(start, source.indexOf('\n}\n', start) + 2);
+  };
   const toastEl = { classList: { add() {}, remove() {} } };
-  const showAppToast = vm.runInNewContext(`(${source.slice(start, source.indexOf('\n}\n', start) + 2)})`, {
+  const showAppToast = vm.runInNewContext(`${functionSource('stripIpcErrorPrefix')}; ${functionSource('showAppToast')}; showAppToast`, {
     document: { getElementById: () => toastEl }, setTimeout: () => 0, clearTimeout: () => {},
   });
   showAppToast("Error invoking remote method 'ask-history': Error: The local model quit.", 'error');

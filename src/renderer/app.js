@@ -754,6 +754,8 @@ async function restoreCurrentHistorySummary(meetingId, message, { isError = fals
   if (!meetingIdsEqual(currentMeetingId, meetingId)) return;
   if (fullMeeting?.summary) {
     renderSummaryMarkdown(fullMeeting.summary, { stale: fullMeeting.summaryStale });
+    // The saved summary stays on screen, so say why a new one was not made.
+    if (isError) showAppToast(message, 'error', 8000);
   } else {
     showSummaryMessage(message, isError);
   }
@@ -2825,11 +2827,15 @@ function openSettingsAtTranscription({ focusRepair = false } = {}) {
   }
 }
 
-function showAppToast(message, variant = 'info', durationMs = 4000) {
-  // Electron wraps errors from main in its own prefix, which callers may have put mid-sentence.
-  const text = String(message || '')
+// Electron wraps errors from main in its own prefix, which callers may have put mid-sentence.
+function stripIpcErrorPrefix(message) {
+  return String(message || '')
     .replace(/Error invoking remote method '[^']*':\s*(?:[A-Za-z]*Error:\s*)*/g, '')
     .trim();
+}
+
+function showAppToast(message, variant = 'info', durationMs = 4000) {
+  const text = stripIpcErrorPrefix(message);
   if (!text) {
     return;
   }
@@ -7450,7 +7456,7 @@ async function generateSummaryForMeeting(meetingId) {
       return;
     }
 
-    const message = `Summary generation failed. Transcript is unchanged. ${error.message}`;
+    const message = `Summary generation failed. Transcript is unchanged. ${stripIpcErrorPrefix(error.message)}`;
     addLog(message, 'error');
     await restoreCurrentHistorySummary(normalizedMeetingId, message, { isError: true });
   } finally {

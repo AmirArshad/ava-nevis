@@ -45,6 +45,9 @@ Setup stages runtime downloads and reserves the resource queue before promotion.
 hard-links installed model and VAD files into staging only after a full SHA-256 match
 with the catalog; anything else is downloaded. Windows Python children always use
 UTF-8 for standard streams (`PYTHONIOENCODING`), because Node writes and reads UTF-8.
+Cancel and Quit kill Python children, so `cleanupParakeetDecodeTempDirs` removes their
+leftover `avanevis-*` folders in the system temp folder (transcript prompts, decoded
+audio) at the next launch, only when they are older than the app session.
 The setup smoke runs on the compute and resource queues before the installation
 becomes Ready. Removal reserves the resource queue, records a retryable intent
 in the manifest and preserves the chosen replacement across restart. Cleanup is

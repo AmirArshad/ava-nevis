@@ -185,6 +185,12 @@ def test_validate_summary_json_requires_structured_object():
         validate_summary_json({'summary': 'ok', 'topics': 'bad'})
 
 
+def test_validate_summary_json_drops_null_words_from_owner_and_due():
+    item = {'task': 'Send none of the files', 'owner': 'None', 'due': ' null ', 'timestamp': '00:01'}
+    validated = validate_summary_json({'summary': 'ok', 'action_items': [item]}, tag='meeting')
+    assert validated['action_items'] == [{**item, 'owner': None, 'due': None}]
+
+
 def test_validate_summary_json_normalizes_optional_arrays():
     validated = validate_summary_json({
         'summary': ' Meeting covered launch readiness. ',

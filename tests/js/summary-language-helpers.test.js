@@ -602,6 +602,7 @@ test('summary messages hide the mismatch banner and restoring a summary refreshe
   const meeting = { id: 'recording', summary: 'Saved summary' };
   const summaryEl = { dataset: { markdown: meeting.summary }, classList: { add() {} } };
   const updates = [];
+  const toasts = [];
   const context = loadRendererFunctions({
     document: { getElementById: () => summaryEl },
     currentMeetingId: meeting.id,
@@ -611,10 +612,14 @@ test('summary messages hide the mismatch banner and restoring a summary refreshe
     updateSummaryActionState() {},
     updateSummaryTagMismatchBanner: (value) => updates.push([value, summaryEl.dataset.markdown]),
     renderSummaryMarkdown: (markdown) => { summaryEl.dataset.markdown = markdown; },
+    showAppToast: (...args) => toasts.push(args),
   }, 'showSummaryMessage', 'restoreCurrentHistorySummary');
   context.showSummaryMessage('Generating local summary…');
   await context.restoreCurrentHistorySummary(meeting.id, 'Cancelled', { showTab: false });
   assert.deepEqual(updates, [[null, 'Saved summary'], [meeting, 'Saved summary']]);
+  assert.deepEqual(toasts, []);
+  await context.restoreCurrentHistorySummary(meeting.id, 'Failed', { isError: true, showTab: false });
+  assert.deepEqual(toasts, [['Failed', 'error', 8000]]);
 });
 
 test('language captions use readable names without an add-on snapshot', () => {

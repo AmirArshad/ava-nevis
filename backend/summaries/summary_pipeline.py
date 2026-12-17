@@ -637,6 +637,11 @@ def validate_summary_json(summary: Any, *, tag: Optional[str] = None) -> Dict[st
         normalized["template"] = template["template_id"]
     for field in template["array_fields"]:
         normalized[field] = _require_list(summary, field)
+        for item in normalized[field]:
+            for key in ("owner", "due"):
+                # Small models sometimes write the word instead of a JSON null.
+                if str(item.get(key) or "").strip().lower() in ("null", "none"):
+                    item[key] = None
 
     return normalized
 
