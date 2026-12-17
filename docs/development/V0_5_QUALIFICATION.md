@@ -1164,9 +1164,9 @@ was still waiting for a macOS runner, so these checks used a local **unsigned** 
 - The menu-bar icon is visible on a dark background. On a crowded menu bar beside the notch, macOS can hide the wider
   **REC** item during a recording. The icon code is the same as in `v0.5.0`.
 
-Still needs a person: the menu-bar icon on a light background, choosing files in the native Open and Save panels,
-the first-time permission prompts, and VoiceOver.
-Not run: a download failing while offline, switching AirPods mid-recording, and an in-app update from `v0.5.0`.
+Signed off by the maintainer on 2026-12-17: the menu-bar icon on a light background, choosing files in the native
+Open and Save panels, and the first-time permission prompts.
+Not run: VoiceOver, a download failing while offline, switching AirPods mid-recording, and an in-app update from `v0.5.0`.
 
 ## Windows x64 v0.5.1 smoke (2026-12-17)
 
