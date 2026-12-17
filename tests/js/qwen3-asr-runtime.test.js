@@ -241,6 +241,7 @@ test('verifyQwen3AsrModelFiles and verifyQwen3AsrRuntimeFiles enforce full SHA-2
       executableRelativePath: exeRel,
       sizeBytes: 100,
       sha256: archiveHash,
+      extractedSha256: sha256(JSON.stringify([[exeRel, sha256(exeBytes)]])),
     };
     fs.writeFileSync(path.join(runtimeDir, 'install.json'), JSON.stringify({
       schemaVersion: 1,
@@ -261,6 +262,21 @@ test('verifyQwen3AsrModelFiles and verifyQwen3AsrRuntimeFiles enforce full SHA-2
     fs.writeFileSync(exeFull, Buffer.from('MZ-TAMPERED-crispasr-bi'));
     await assert.rejects(
       () => runtime.verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec),
+      (err) => err && err.code === 'QWEN3_ASR_RUNTIME_INVALID',
+    );
+
+    const tamperedExe = fs.readFileSync(exeFull);
+    const recordPath = path.join(runtimeDir, 'install.json');
+    const rewrittenRecord = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
+    rewrittenRecord.extractedFiles[0].sha256 = sha256(tamperedExe);
+    rewrittenRecord.extractedFiles[0].sizeBytes = tamperedExe.length;
+    fs.writeFileSync(recordPath, JSON.stringify(rewrittenRecord));
+    await assert.rejects(
+      () => runtime.verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec),
+      (err) => err && err.code === 'QWEN3_ASR_RUNTIME_INVALID' && /inventory/.test(err.message),
+    );
+    await assert.rejects(
+      () => runtime.verifyQwen3AsrRuntimeFiles(runtimeDir, { ...runtimeSpec, extractedSha256: undefined }),
       (err) => err && err.code === 'QWEN3_ASR_RUNTIME_INVALID',
     );
   } finally {
@@ -346,6 +362,7 @@ test('H3/H4: verifyQwen3AsrRuntimeFiles rejects unexpected binaries, symlinked e
       executableRelativePath: exeRel,
       sizeBytes: 100,
       sha256: archiveHash,
+      extractedSha256: sha256(JSON.stringify([[exeRel, sha256(exeBytes)]])),
     };
     fs.writeFileSync(path.join(runtimeDir, 'install.json'), JSON.stringify({
       schemaVersion: 1,

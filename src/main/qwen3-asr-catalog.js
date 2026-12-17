@@ -147,7 +147,7 @@ function assertQwen3AsrLockIntegrity(lock) {
     if (!Number.isInteger(runtime.sizeBytes) || runtime.sizeBytes <= 0) {
       throw lockFailure('QWEN3_ASR_LOCK_SIZE', `Qwen3-ASR runtime ${key} is missing a valid sizeBytes.`);
     }
-    if (!isPinnedSha256(runtime.sha256)) {
+    if (!isPinnedSha256(runtime.sha256) || !isPinnedSha256(runtime.extractedSha256)) {
       throw lockFailure('QWEN3_ASR_LOCK_HASH', `Qwen3-ASR runtime ${key} is missing a valid SHA-256.`);
     }
     if (typeof runtime.license !== 'string' || !runtime.license.trim()) {
@@ -286,12 +286,12 @@ function sanitizeContextTerms(raw) {
   if (typeof raw !== 'string') {
     return '';
   }
-  // Replace line breaks/tabs with spaces, strip all other ASCII control chars
-  // (0x00-0x1F, 0x7F), collapse whitespace, trim, and cap to max length.
+  // Replace line breaks/tabs with spaces, strip all other control chars
+  // (0x00-0x1F, 0x7F-0x9F), collapse whitespace, trim, and cap to max length.
   const cleaned = raw
     .replace(/[\r\n\t]+/g, ' ')
     // eslint-disable-next-line no-control-regex
-    .replace(/[\x00-\x1F\x7F]+/g, '')
+    .replace(/[\x00-\x1F\x7F-\x9F]+/g, '')
     .replace(/\s+/g, ' ')
     .trim();
   if (!cleaned) {

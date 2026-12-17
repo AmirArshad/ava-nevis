@@ -866,6 +866,14 @@ async function verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { fsModule = 
     recordedRelPaths.add(process.platform === 'win32' ? normalizedRel.toLowerCase() : normalizedRel);
   }
 
+  const rows = record.extractedFiles.map((entry) => [entry.path.replace(/\\/g, '/'), entry.sha256]);
+  rows.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const extractedSha256 = crypto.createHash('sha256').update(JSON.stringify(rows), 'utf8').digest('hex');
+  if (!/^[a-f0-9]{64}$/.test(String(runtimeSpec.extractedSha256 || ''))
+    || extractedSha256 !== runtimeSpec.extractedSha256) {
+    throw fail('QWEN3_ASR_RUNTIME_INVALID', 'Qwen3-ASR runtime extracted file inventory does not match the pinned runtime.');
+  }
+
   // Reject any unexpected executable or shared-library file not present in the recorded manifest inventory.
   for (const found of foundFiles) {
     const key = process.platform === 'win32' ? found.relPath.toLowerCase() : found.relPath;

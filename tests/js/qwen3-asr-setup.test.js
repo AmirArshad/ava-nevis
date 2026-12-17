@@ -18,19 +18,7 @@ function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
-/**
- * Helper: install a synthetic valid model + runtime directly on disk with real
- * files matching the catalog lock sizes/hashes? Because catalog files are 669 MB,
- * we test setupQwen3Asr using an injected downloader that writes small payloads
- * and a stubbed fsModule OR by testing real hash verification with exact catalog
- * sizes via sparse/mocked verification. Better: test real files on disk with a
- * thin fs wrapper that reports catalog sizeBytes/sha256 for large files OR test
- * setupQwen3Asr with real small files via `downloadResultVerifiedSha256` and
- * real statfs/fs! Wait: `setupQwen3Asr` checks `stat.size === file.sizeBytes`
- * and `hashFileSha256`. Let's use real temp dirs and a lightweight fs proxy that
- * only virtualizes `size` for the 669 MB GGUF file while keeping all renames,
- * staging, rollback, and SHA-256 checks real!
- */
+// Keep real files and atomic renames while simulating large download sizes.
 function createVirtualSizeFs(realFs, fileSizeOverrides) {
   const overrideSize = (filePath, stat) => {
     const base = path.basename(String(filePath || ''));
@@ -100,6 +88,25 @@ test('setupQwen3Asr uses mirror-first fallback, verifies hashes, extracts runtim
       cpuSupportsAvx2: false,
     }).runtime;
 
+    // Use a fixture inventory pin for the single synthetic executable.
+    const setupPath = require.resolve('../../src/main/qwen3-asr-setup');
+    const originalSetup = require.cache[setupPath];
+    const admit = qwen3Runtime.resolveQwen3AsrDeviceAdmission;
+    const exeBytes = Buffer.from('MZ-fake-crispasr-legacy-binary');
+    const extractedSha256 = sha256(JSON.stringify([[rtSpec.executableRelativePath, sha256(exeBytes)]]));
+    let fixtureSetup;
+    try {
+      qwen3Runtime.resolveQwen3AsrDeviceAdmission = (options) => {
+        const result = admit(options);
+        return { ...result, runtime: { ...result.runtime, extractedSha256 } };
+      };
+      delete require.cache[setupPath];
+      fixtureSetup = require(setupPath);
+    } finally {
+      require.cache[setupPath] = originalSetup;
+      qwen3Runtime.resolveQwen3AsrDeviceAdmission = admit;
+    }
+
     const fsProxy = createVirtualSizeFs(fs, {
       [modelSpec.files[0].path]: modelSpec.files[0].sizeBytes,
       [rtSpec.fileName]: rtSpec.sizeBytes,
@@ -121,10 +128,30 @@ test('setupQwen3Asr uses mirror-first fallback, verifies hashes, extracts runtim
     const extractor = async (_archivePath, extractDir) => {
       const exeFull = path.join(extractDir, ...rtSpec.executableRelativePath.split('/'));
       fs.mkdirSync(path.dirname(exeFull), { recursive: true });
-      fs.writeFileSync(exeFull, Buffer.from('MZ-fake-crispasr-legacy-binary'));
+      fs.writeFileSync(exeFull, exeBytes);
     };
 
-    const result = await qwen3Setup.setupQwen3Asr({
+    const targetModelDir = qwen3Runtime.getQwen3AsrModelDir(userDataDir, modelSpec.id, modelSpec.revision);
+    fs.mkdirSync(targetModelDir, { recursive: true });
+    fs.writeFileSync(path.join(targetModelDir, 'prior.marker'), 'preserved');
+    let queued = false;
+    await assert.rejects(() => fixtureSetup.setupQwen3Asr({
+      userDataDir, modelId: modelSpec.id, platform: 'win32', arch: 'x64',
+      totalRamBytes: 8 * GIB, freeRamBytes: 4 * GIB, cpuSupportsAvx2: false,
+      downloader, extractor, fsModule: fsProxy, operationId: 'op-smoke-failure',
+      runPromotion: async ({ action }) => { queued = true; return action(); },
+      runSmokeValidation: async ({ modelDir, executablePath }) => {
+        assert.equal(queued, true);
+        assert.notEqual(modelDir, targetModelDir);
+        assert.ok(fs.existsSync(executablePath));
+        throw new Error('smoke failed');
+      },
+    }), /smoke failed/);
+    assert.equal(fs.readFileSync(path.join(targetModelDir, 'prior.marker'), 'utf8'), 'preserved');
+    fs.rmSync(targetModelDir, { recursive: true, force: true });
+    attemptedUrls.length = 0;
+
+    const result = await fixtureSetup.setupQwen3Asr({
       userDataDir,
       modelId: 'qwen3-asr-0.6b',
       platform: 'win32',
@@ -137,6 +164,11 @@ test('setupQwen3Asr uses mirror-first fallback, verifies hashes, extracts runtim
       extractor,
       fsModule: fsProxy,
       operationId: 'op-test-1',
+      runSmokeValidation: async ({ modelDir, executablePath }) => {
+        assert.ok(fs.existsSync(path.join(modelDir, modelSpec.files[0].path)));
+        assert.ok(fs.existsSync(executablePath));
+        assert.equal(fs.existsSync(qwen3Runtime.getQwen3AsrModelDir(userDataDir, modelSpec.id, modelSpec.revision)), false);
+      },
     });
 
     assert.equal(result.ok, true);

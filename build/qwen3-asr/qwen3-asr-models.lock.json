@@ -59,7 +59,8 @@
       "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-windows-x86_64-cpu.zip",
       "sizeBytes": 10014052,
       "sha256": "fb8627056e18729c10128e542eb64792ccf77083c2a4f66a14999b37f1d19cbb",
-      "license": "MIT"
+      "license": "MIT",
+      "extractedSha256": "1e3249817c7b6d373092b597dff4883aea7adad5673f6f401b93cbf21fb6bba5"
     },
     "crispasr-win-x64-cpu-legacy-v0.8.60": {
       "id": "crispasr-win-x64-cpu-legacy-v0.8.60",
@@ -74,7 +75,8 @@
       "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-windows-x86_64-cpu-legacy.zip",
       "sizeBytes": 9424919,
       "sha256": "4b07de82322b5ab40d73e5376a59217867658bab17e11fe5c0eda07d5ca28f34",
-      "license": "MIT"
+      "license": "MIT",
+      "extractedSha256": "6b9bae00f52394bd93b88e7bc886161047e2420afc4883278aed5c9083ae8602"
     },
     "crispasr-win-x64-cuda13-v0.8.60": {
       "id": "crispasr-win-x64-cuda13-v0.8.60",
@@ -89,7 +91,8 @@
       "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-windows-x86_64-cuda13.zip",
       "sizeBytes": 615190713,
       "sha256": "854fadd5bd1db27022a4de23519893ac563b4ef179e43e71e82334ef4612c097",
-      "license": "MIT"
+      "license": "MIT",
+      "extractedSha256": "2b8ca9cc527a30a4d93c5da43f55c20f5bfa0cbac54eea820806152909a1c751"
     },
     "crispasr-linux-x64-cpu-avx2-v0.8.60": {
       "id": "crispasr-linux-x64-cpu-avx2-v0.8.60",
@@ -104,7 +107,8 @@
       "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-linux-x86_64.tar.gz",
       "sizeBytes": 45880356,
       "sha256": "f1b5c0d8908a40c2ac7671c1bd8cdae185edd303148fecbd167bd8cefdc874ef",
-      "license": "MIT"
+      "license": "MIT",
+      "extractedSha256": "84759ac89d71346bde2949e88c577fac1542af6e5736c6efd15766991c941dc5"
     },
     "crispasr-linux-x64-cpu-legacy-v0.8.60": {
       "id": "crispasr-linux-x64-cpu-legacy-v0.8.60",
@@ -119,7 +123,8 @@
       "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-linux-x86_64-cpu-legacy.tar.gz",
       "sizeBytes": 45558563,
       "sha256": "3252becb573053075e387b482414136e27f3f500e09c3e6ce559f500155f01f9",
-      "license": "MIT"
+      "license": "MIT",
+      "extractedSha256": "2b07060cbfdf3de7490dadea422dc388e05e65ad8d06936b5fbde6e70727845f"
     },
     "crispasr-linux-x64-cuda13-v0.8.60": {
       "id": "crispasr-linux-x64-cuda13-v0.8.60",
@@ -134,7 +139,8 @@
       "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-linux-x86_64-cuda13.tar.gz",
       "sizeBytes": 233047501,
       "sha256": "4209a584dd54adae3e456ace4e46a709e71ec88b8f662d41af097344c4a792fa",
-      "license": "MIT"
+      "license": "MIT",
+      "extractedSha256": "85006a86879f308359c320f0a88a6e3d66ff535a44137e54d39201ce73756e6d"
     },
     "crispasr-macos-arm64-metal-v0.8.60": {
       "id": "crispasr-macos-arm64-metal-v0.8.60",
@@ -149,7 +155,8 @@
       "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-macos-arm64.tar.gz",
       "sizeBytes": 19385104,
       "sha256": "025cdb693e4ddfde8e2fb8a43bf07320572039992a4e4071a5481a42afbffd19",
-      "license": "MIT"
+      "license": "MIT",
+      "extractedSha256": "bfda39869bbdae1166e2eab2b0927809fc38534c7fff3a9060a2254d5a4d531e"
     }
   }
 }

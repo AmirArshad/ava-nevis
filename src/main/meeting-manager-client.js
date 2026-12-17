@@ -16,6 +16,8 @@ const {
   PARAKEET_SUPPORTED_LANGUAGES,
 } = require('./transcription-engine-catalog');
 
+const { QWEN3_ASR_MODELS, QWEN3_ASR_SUPPORTED_LANGUAGES, QWEN3_ASR_BOUNDARY_POLICY, sanitizeContextTerms } = require('./qwen3-asr-catalog');
+
 const MAX_FAST_READ_METADATA_BYTES = 50 * 1024 * 1024;
 const RACY_MTIME_WINDOW_MS = 25;
 
@@ -31,7 +33,7 @@ const PARAKEET_MODEL_IDS = new Set([PARAKEET_MODEL_ID, LEGACY_PARAKEET_MODEL_ID]
 const PARAKEET_SUPPORTED_LANGUAGES_SET = new Set(PARAKEET_SUPPORTED_LANGUAGES);
 const VALID_TRANSCRIPTION_DEVICES = new Set(['cpu', 'cuda', 'mps']);
 const TRANSCRIPTION_DEVICE_ALIASES = Object.freeze({ metal: 'mps' });
-const VALID_CAPTION_ENGINES = new Set(['faster-whisper', 'mlx-whisper', 'parakeet']);
+const VALID_CAPTION_ENGINES = new Set(['faster-whisper', 'mlx-whisper', 'parakeet', 'qwen3-asr']);
 const VALID_TIMING_PRECISIONS = new Set(['segment', 'word']);
 const PARAKEET_ADAPTER_REVISIONS = Object.freeze({
   [PARAKEET_MODEL_ID]: Object.freeze({
@@ -117,6 +119,48 @@ function normalizeTranscriptionComputeType(value) {
   return cleaned ? cleaned.slice(0, 40) : null;
 }
 
+function normalizeQwenMetadata(value, target, isRequest) {
+  const invalid = () => { throw new Error(isRequest ? 'INVALID_TRANSCRIPTION_REQUEST' : 'INVALID_TRANSCRIPTION_RESULT'); };
+  const modelId = boundedToken(String(value.modelId || (!isRequest && value.transcriptionModelId) || '').toLowerCase(), TOKEN_RE);
+  if (!QWEN3_ASR_MODELS.includes(modelId) || (target.language !== 'auto' && !QWEN3_ASR_SUPPORTED_LANGUAGES.includes(target.language))) invalid();
+  target.modelId = modelId;
+  if (value.variant != null && value.variant !== '') {
+    const variant = boundedToken(String(value.variant).toLowerCase(), TOKEN_RE);
+    if (modelId !== `qwen3-asr-${variant}`) invalid();
+    target.variant = variant;
+  }
+  for (const [key, pattern] of [['artifactRevision', HEX40_RE], ['runtimeId', TOKEN_RE], ['boundaryPolicy', TOKEN_RE]]) {
+    if (isRequest || (value[key] != null && value[key] !== '')) {
+      const raw = key === 'artifactRevision' ? String(value[key] || '').toLowerCase() : value[key];
+      const token = boundedToken(raw, pattern);
+      if (key === 'boundaryPolicy' && token !== QWEN3_ASR_BOUNDARY_POLICY) invalid();
+      target[key] = token;
+    }
+  }
+  if (isRequest) {
+    if (value.device != null && value.device !== '') {
+      const device = boundedToken(String(value.device).toLowerCase(), TOKEN_RE);
+      if (!['cpu', 'cuda', 'metal'].includes(device)) invalid();
+      target.device = device;
+    }
+    if (value.contextTerms != null && value.contextTerms !== '') {
+      if (typeof value.contextTerms !== 'string') invalid();
+      const terms = sanitizeContextTerms(value.contextTerms);
+      if (terms) target.contextTerms = terms;
+    }
+  } else {
+    if (value.detectedLanguage != null && value.detectedLanguage !== '') {
+      const detected = boundedToken(String(value.detectedLanguage).toLowerCase(), LANGUAGE_RE);
+      if (detected !== 'auto') {
+        if (!QWEN3_ASR_SUPPORTED_LANGUAGES.includes(detected)) invalid();
+        target.detectedLanguage = detected;
+      }
+    }
+    if (value.languageSource != null && value.languageSource !== '') target.languageSource = boundedToken(String(value.languageSource), TOKEN_RE);
+  }
+  return target;
+}
+
 function normalizeTranscriptionRequest(value) {
   if (value === null || value === undefined) {
     return null;
@@ -128,7 +172,7 @@ function normalizeTranscriptionRequest(value) {
   if (!engine) {
     return null;
   }
-  if (engine !== 'whisper' && engine !== 'parakeet') {
+  if (engine !== 'whisper' && engine !== 'parakeet' && engine !== 'qwen3-asr') {
     throw new Error('UNKNOWN_ENGINE');
   }
   requireSchemaVersion1(value.schemaVersion);
@@ -155,6 +199,8 @@ function normalizeTranscriptionRequest(value) {
     request.modelSize = modelSize;
     return request;
   }
+
+  if (engine === 'qwen3-asr') return normalizeQwenMetadata(value, request, true);
 
   const modelId = boundedToken(value.modelId, TOKEN_RE);
   const adapterId = boundedToken(value.adapterId, TOKEN_RE);
@@ -191,7 +237,7 @@ function normalizeTranscriptionResult(value) {
     throw new Error('INVALID_TRANSCRIPTION_RESULT');
   }
   const engine = String(value.engine == null ? '' : value.engine).trim().toLowerCase();
-  if (engine !== 'whisper' && engine !== 'parakeet' && engine !== 'unknown') {
+  if (engine !== 'whisper' && engine !== 'parakeet' && engine !== 'qwen3-asr' && engine !== 'unknown') {
     throw new Error(engine ? 'UNKNOWN_ENGINE' : 'INVALID_TRANSCRIPTION_RESULT');
   }
   requireSchemaVersion1(value.schemaVersion);
@@ -243,6 +289,8 @@ function normalizeTranscriptionResult(value) {
     result.modelSize = modelSize;
     return result;
   }
+
+  if (engine === 'qwen3-asr') return normalizeQwenMetadata(value, result, false);
 
   const modelId = boundedToken(value.modelId, TOKEN_RE);
   const adapterId = boundedToken(value.adapterId, TOKEN_RE);
@@ -1462,11 +1510,15 @@ function createMeetingManagerClient(deps) {
   }
 
   function boundedTranscriptionRecord(value) {
-    return boundedRecord(value, TRANSCRIPTION_REQUEST_KEYS);
+    return boundedRecord(value, value?.engine === 'qwen3-asr'
+      ? [...TRANSCRIPTION_REQUEST_KEYS, 'runtimeId', 'variant', 'device', 'contextTerms']
+      : TRANSCRIPTION_REQUEST_KEYS);
   }
 
   function boundedTranscriptionResult(value) {
-    return boundedRecord(value, TRANSCRIPTION_RESULT_KEYS);
+    return boundedRecord(value, value?.engine === 'qwen3-asr'
+      ? [...TRANSCRIPTION_RESULT_KEYS, 'runtimeId', 'variant']
+      : TRANSCRIPTION_RESULT_KEYS);
   }
 
   function runMeetingManagerCommand(args, registerProcess = null) {

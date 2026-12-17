@@ -735,8 +735,10 @@
             variant: 'secondary',
             disabled: Boolean(cancelRequested),
           });
+        } else if (state === 'unsupported' && installed) {
+          actions.push({ id: 'remove', label: 'Remove', variant: 'danger', disabled: Boolean(actionBlocked || operation) });
         } else if (state === 'removing' || state === 'checking' || state === 'unsupported') {
-          // No actions while removing, checking, or unsupported.
+          // No actions while removing or checking, or for unsupported models that are not installed.
         } else if (ready) {
           if (!isActive) {
             actions.push({

@@ -241,6 +241,7 @@ test('validateCaptionsSidecar validates schema-v1 payloads and reports exact fai
 
   assert.deepEqual(VALID_EXPORT_FORMATS, ['md', 'txt', 'json', 'srt', 'vtt']);
   assert.ok(VALID_CAPTION_ENGINES.includes('parakeet'));
+  assert.equal(validateCaptionsSidecar({ ...validPayload, engine: 'qwen3-asr' }, expectedHash).valid, true);
   assert.ok(VALID_TIMING_PRECISIONS.includes('word'));
 
   const okResult = validateCaptionsSidecar(validPayload, expectedHash);

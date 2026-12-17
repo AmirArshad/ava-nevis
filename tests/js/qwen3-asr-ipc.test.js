@@ -192,6 +192,32 @@ function createHarness(overrides = {}) {
   };
 }
 
+test('Qwen status, setup and validation use the installed CPU default and honor explicit CUDA', async (t) => {
+  if (process.platform === 'darwin' || process.arch !== 'x64') return t.skip('CPU/CUDA runtime selection requires x64 Windows or Linux');
+  const seen = [];
+  const h = createHarness({
+    immediateQueue: true,
+    detectQwen3AsrCuda13: async () => true,
+    getQwen3AsrStatusImplementation: async ({ device }) => { seen.push(['status', device]); return { status: 'ready', runtime: { device, installed: true }, models: [] }; },
+    setupQwen3AsrImplementation: async ({ device }) => { seen.push(['setup', device]); return { device }; },
+    validateQwen3AsrImplementation: async ({ device }) => { seen.push(['validate', device]); return { ok: false }; },
+  });
+  t.after(h.cleanup);
+  const spec = resolveQwen3AsrRuntimeSpec({ platform: process.platform, arch: process.arch, device: 'cpu', cpuSupportsAvx2: false });
+  const dir = getQwen3AsrRuntimeDir(h.root, spec.runtimeId);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'install.json'), '{}');
+  for (const channel of ['get-transcription-engine-status', 'setup-transcription-engine', 'validate-transcription-engine']) {
+    await h.handlers[channel]({}, { engine: 'qwen3-asr' });
+    await h.handlers[channel]({}, { engine: 'qwen3-asr', device: 'cuda' });
+  }
+  for (const operation of ['status', 'setup', 'validate']) {
+    const devices = seen.filter(([name]) => name === operation).map(([, device]) => device);
+    assert.ok(devices.includes('cpu'), `${operation} defaults to CPU`);
+    assert.ok(devices.includes('cuda'), `${operation} honors CUDA`);
+  }
+});
+
 test('get-transcription-engine-status returns populated Qwen3-ASR fields and preserves Parakeet / unknown engine behavior', async (t) => {
   let receivedArgs = null;
   const h = createHarness({
@@ -514,7 +540,11 @@ test('remove-transcription-engine for qwen3-asr rejects when compute is busy and
   assert.deepEqual(removedCalls, ['qwen3-asr-0.6b']);
 });
 
-test('queued Qwen3-ASR transcription verifies artifacts, spawns bootstrap CLI, forwards progress, and commits metadata', async (t) => {
+test('queued Qwen3-ASR verifies artifacts, forwards progress and commits metadata', (t) => runQueuedQwen(t, 'success'));
+test('lost commit reply preserves published Markdown', (t) => runQueuedQwen(t, 'lost'));
+test('confirmed failed commit cleans both candidates', (t) => runQueuedQwen(t, 'failed'));
+
+async function runQueuedQwen(t, outcome) {
   const modelSpec = getQwen3AsrModelSpec('qwen3-asr-0.6b');
   const runtimeRes = resolveQwen3AsrRuntimeSpec({
     platform: process.platform,
@@ -554,7 +584,12 @@ test('queued Qwen3-ASR transcription verifies artifacts, spawns bootstrap CLI, f
     }),
     commitTranscriptionAttempt: async (meetingId, payload) => {
       committedPayload = { meetingId, payload };
+      if (outcome !== 'success') throw new Error('commit unavailable');
       return { ...meetingRecord, transcriptionStatus: 'completed' };
+    },
+    failTranscriptionAttempt: async () => {
+      if (outcome === 'lost') throw new Error('STALE_TRANSCRIPTION_ATTEMPT');
+      return { transcriptionStatus: 'failed' };
     },
     onSpawn: (args, opts) => {
       if (args[0] === 'meeting_manager' && args.includes('get')) {
@@ -612,13 +647,20 @@ test('queued Qwen3-ASR transcription verifies artifacts, spawns bootstrap CLI, f
     transcriptionRequest: request,
   };
 
-  const result = await h.service.admitMeetingTranscriptionJob({
+  const job = h.service.admitMeetingTranscriptionJob({
     meetingId: meetingRecord.id,
     title: meetingRecord.title,
     durationSeconds: 12.5,
     request,
   });
 
+  if (outcome !== 'success') {
+    await assert.rejects(job, /commit unavailable/);
+    assert.equal(fs.existsSync(committedPayload.payload.candidatePath), outcome === 'lost');
+    if (outcome === 'failed') assert.equal(fs.existsSync(committedPayload.payload.captionsCandidatePath), false);
+    return;
+  }
+  const result = await job;
   assert.equal(result.engine, 'qwen3-asr');
   assert.ok(transcribeSpawn);
   const cli = transcribeSpawn.args;
@@ -654,7 +696,7 @@ test('queued Qwen3-ASR transcription verifies artifacts, spawns bootstrap CLI, f
   assert.equal(committedPayload.payload.result.languageSource, 'qwen3-asr-detected');
   const expectedDevice = runtimeRes.device === 'metal' ? 'mps' : runtimeRes.device;
   assert.equal(committedPayload.payload.result.transcriptionDevice, expectedDevice);
-});
+}
 
 test('queued Qwen3-ASR transcription fails closed when model or runtime verification fails without spawning Python', async (t) => {
   const resolved = resolveTranscriptionRequest(

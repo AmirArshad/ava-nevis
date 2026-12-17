@@ -700,6 +700,7 @@ async function setupQwen3Asr({
   cancelSignal = null,
   isQuitCommitted = null,
   runPromotion = null,
+  runSmokeValidation = null,
   downloader = downloadFile,
   extractor = extractRuntimeArchive,
   fsModule = fs,
@@ -1053,6 +1054,21 @@ async function setupQwen3Asr({
       throwIfQuitCommitted(isQuitCommitted, 'setup');
       throwIfCanceled(cancelSignal);
 
+      if (typeof runSmokeValidation !== 'function') {
+        throw fail('QWEN3_ASR_SETUP_INVALID', 'Qwen3-ASR setup requires smoke validation.');
+      }
+      const modelDir = modelAlreadyValid ? targetModelDir : stageModelDir;
+      const runtimeDir = runtimeAlreadyValid ? targetRuntimeDir : stageRuntimeDir;
+      await runSmokeValidation({
+        modelDir,
+        executablePath: path.join(runtimeDir, 'extract', ...runtimeSpec.executableRelativePath.split('/')),
+        modelId: modelSpec.id,
+        device: runtimeSpec.device,
+        cancelSignal,
+      });
+      throwIfQuitCommitted(isQuitCommitted, 'setup');
+      throwIfCanceled(cancelSignal);
+
       emitSafeProgress(onProgress, {
         phase: 'finalizing',
         modelId: modelSpec.id,
@@ -1075,7 +1091,7 @@ async function setupQwen3Asr({
       runtimePromotion?.commit();
     };
 
-    if ((!modelAlreadyValid || !runtimeAlreadyValid) && typeof runPromotion === 'function') {
+    if (typeof runPromotion === 'function') {
       await runPromotion({
         cancelSignal,
         onWaiting: () => emitSafeProgress(onProgress, {

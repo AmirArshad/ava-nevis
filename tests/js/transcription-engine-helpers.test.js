@@ -632,6 +632,20 @@ test('buildQwen3AsrSettingsView maps hardware-fit badges, model actions, progres
   );
 });
 
+test('unsupported Qwen models only allow removal when installed and idle', () => {
+  const { buildQwen3AsrSettingsView } = requireHelpers();
+  const status = { supported: false, status: 'unsupported', models: [
+    { id: 'qwen3-asr-0.6b', installed: true, ready: true },
+    { id: 'qwen3-asr-1.7b', installed: false },
+  ] };
+  const view = buildQwen3AsrSettingsView({ status });
+  assert.deepEqual(view.models[0].actions.map((action) => action.id), ['remove']);
+  assert.equal(view.models[0].actions[0].disabled, false);
+  assert.deepEqual(view.models[1].actions, []);
+  assert.equal(buildQwen3AsrSettingsView({ status, actionBlocked: true }).models[0].actions[0].disabled, true);
+  assert.equal(buildQwen3AsrSettingsView({ status, operation: 'remove', operationModelId: 'qwen3-asr-0.6b' }).models[0].actions[0].disabled, true);
+});
+
 test('C3 cross-layer contract: real qwen3-asr-setup.getStatus() feeds directly into buildQwen3AsrSettingsView and buildOnboardingQwenStepView', async () => {
   const fs = require('node:fs');
   const os = require('node:os');

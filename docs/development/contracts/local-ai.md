@@ -303,7 +303,11 @@ gated by `allowsRuntimeCodeDownload` (fail-closed `STORE_RUNTIME_DOWNLOAD_DISABL
 in Store builds, while removal stays allowed). Setup/repair reserves the
 resource queue before atomic promotion, enforces an ancestor-aware symlink jail
 across staging/extract/promotion/removal, scans `extract/` for unexpected
-binaries, and validates with a bounded 1 s silent-WAV smoke inference. Main
+binaries, and runs a bounded 1 s silent-WAV inference before promotion.
+For each verified archive, pin `extractedSha256` as the SHA-256 of compact UTF-8
+JSON containing one `[relativePosixPath, lowercaseSha256]` pair per regular file,
+sorted by path in ordinal order. Verify this pin before trusting the installed
+inventory, then hash each file again before execution. Main
 owns per-job temp directories under `<userData>/temp/qwen3-asr/`, cleans them
 after process settlement, and sweeps abandoned directories at startup via
 `cleanupQwen3AsrTempDirs`.

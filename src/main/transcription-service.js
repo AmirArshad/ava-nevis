@@ -2738,7 +2738,7 @@ function createTranscriptionService(deps) {
       freeRamBytes: typeof os.freemem === 'function' ? os.freemem() : null,
       cpuSupportsAvx2,
       hasCuda13,
-      device: opts.device || null,
+      device: opts.device || resolveDefaultQwen3AsrDeviceSync({ hasCuda13, cpuSupportsAvx2 }),
       modelId: opts.modelId || null,
       distributionMode,
       includeStorage: opts.includeStorage !== false,
@@ -2893,6 +2893,7 @@ function createTranscriptionService(deps) {
     const args = getBackendModuleArgs('transcription.qwen3_asr_bootstrap', cliArgs);
     try {
       return await new Promise((resolve, reject) => {
+        if (typeof beforeSpawn === 'function') beforeSpawn();
         const child = spawnTrackedPython(args, {
           cwd: pythonConfig.backendPath,
           env: buildQwen3AsrChildEnv(),
@@ -2982,6 +2983,7 @@ function createTranscriptionService(deps) {
     let candidatePath = null;
     let captionsCandidatePath = null;
     let completed = false;
+    let commitDispatched = false;
     try {
       if (isStoreDistributionMode()) {
         throw createQwen3AsrStoreDisabledError();
@@ -3110,6 +3112,7 @@ function createTranscriptionService(deps) {
             transcriptionResult: { ...childResult, engine: ENGINE_QWEN3_ASR },
           });
         }
+        throwIfJobBlocked(meetingId, epoch);
         const normalizedDevice = childResult.device === 'metal' ? 'mps' : (childResult.device || jobRequest.device || 'cpu');
         const resolvedModelId = childResult.modelId || jobRequest.modelId;
         const committed = await runWallClockComputeAction({
@@ -3117,29 +3120,33 @@ function createTranscriptionService(deps) {
           label: 'Meeting status update',
           meetingId,
           terminateProcess: terminateProcessBestEffort,
-          action: (registerProcess) => commitTranscriptionAttempt(meetingId, {
-            attemptId: jobRequest.attemptId,
-            candidatePath,
-            ...(captionsCandidatePath ? { captionsCandidatePath } : {}),
-            result: {
-              ...jobRequest,
-              engine: ENGINE_QWEN3_ASR,
-              transcriptionEngine: ENGINE_QWEN3_ASR,
-              modelId: resolvedModelId,
-              transcriptionModelId: resolvedModelId,
-              language: childResult.detectedLanguage
-                || (jobRequest.language && jobRequest.language !== 'auto' ? jobRequest.language : childResult.language)
-                || 'auto',
-              ...(childResult.detectedLanguage ? { detectedLanguage: childResult.detectedLanguage } : {}),
-              ...(childResult.languageSource ? { languageSource: childResult.languageSource } : {}),
-              device: normalizedDevice,
-              transcriptionDevice: normalizedDevice,
-              computeType: 'Q4_K',
-              transcriptionComputeType: 'Q4_K',
-            },
-            cancelGeneration: getTranscriptionCancelGuardGeneration(transcriptionQueueState, meetingId),
-            deleteGeneration: getTranscriptionDeleteGuardGeneration(transcriptionQueueState, meetingId),
-          }, registerProcess),
+          action: (registerProcess) => {
+            throwIfJobBlocked(meetingId, epoch);
+            commitDispatched = true;
+            return commitTranscriptionAttempt(meetingId, {
+              attemptId: jobRequest.attemptId,
+              candidatePath,
+              ...(captionsCandidatePath ? { captionsCandidatePath } : {}),
+              result: {
+                ...jobRequest,
+                engine: ENGINE_QWEN3_ASR,
+                transcriptionEngine: ENGINE_QWEN3_ASR,
+                modelId: resolvedModelId,
+                transcriptionModelId: resolvedModelId,
+                language: childResult.detectedLanguage
+                  || (jobRequest.language && jobRequest.language !== 'auto' ? jobRequest.language : childResult.language)
+                  || 'auto',
+                ...(childResult.detectedLanguage ? { detectedLanguage: childResult.detectedLanguage } : {}),
+                ...(childResult.languageSource ? { languageSource: childResult.languageSource } : {}),
+                device: normalizedDevice,
+                transcriptionDevice: normalizedDevice,
+                computeType: 'Q4_K',
+                transcriptionComputeType: 'Q4_K',
+              },
+              cancelGeneration: getTranscriptionCancelGuardGeneration(transcriptionQueueState, meetingId),
+              deleteGeneration: getTranscriptionDeleteGuardGeneration(transcriptionQueueState, meetingId),
+            }, registerProcess);
+          },
         });
         completed = true;
         captionsCandidatePath = null;
@@ -3160,10 +3167,9 @@ function createTranscriptionService(deps) {
       publishTranscriptionQueueState();
       return result;
     } catch (error) {
-      await cleanupAttemptCaptionsSidecar(captionsCandidatePath);
-      if (!completed && candidatePath) {
-        await fs.promises.rm(candidatePath, { force: true }).catch(() => {});
-      }
+      // Python may have published this Markdown before its reply was lost.
+      // Only a successful guarded failure proves a dispatched commit lost.
+      let safeToRemove = !commitDispatched;
       const deleted = error?.code === 'TRANSCRIPTION_DELETED'
         || isTranscriptionJobDeleted(transcriptionQueueState, meetingId);
       const currentAttemptToken = inFlightAttemptTokenByMeetingId.get(meetingId);
@@ -3179,16 +3185,21 @@ function createTranscriptionService(deps) {
       if (!completed && !isQuitCommitted() && !deleted
           && error?.code !== 'TRANSCRIPTION_QUIT_SKIPPED' && typeof failTranscriptionAttempt === 'function') {
         try {
-          await failTranscriptionAttempt(
+          const failed = await failTranscriptionAttempt(
             meetingId,
             jobRequest.attemptId,
             userCancelled
               ? USER_CANCELLED_TRANSCRIPTION_ERROR
               : sanitizeTranscriptionError(error.code || error.message),
           );
+          if (failed?.transcriptionStatus === 'failed') safeToRemove = true;
         } catch (_) {
           // Stale/deleted attempt.
         }
+      }
+      if (safeToRemove) {
+        await cleanupAttemptCaptionsSidecar(captionsCandidatePath);
+        if (candidatePath) await fs.promises.rm(candidatePath, { force: true }).catch(() => {});
       }
       if (userCancelled) {
         if (!superseded) {
@@ -4236,7 +4247,7 @@ function createTranscriptionService(deps) {
           const setupResult = await setupQwen3AsrImplementation({
             userDataDir: app.getPath('userData'),
             modelId,
-            device,
+            device: device || resolveDefaultQwen3AsrDeviceSync({ hasCuda13, cpuSupportsAvx2 }),
             platform: process.platform,
             arch: process.arch,
             totalRamBytes: typeof os.totalmem === 'function' ? os.totalmem() : null,
@@ -4247,6 +4258,20 @@ function createTranscriptionService(deps) {
             operationId,
             cancelSignal: controller.signal,
             isQuitCommitted,
+            runSmokeValidation: ({ modelDir, executablePath, modelId: smokeModelId, device: smokeDevice, cancelSignal }) =>
+              runWallClockComputeAction({
+                timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
+                label: 'Qwen3-ASR setup validation',
+                terminateProcess: terminateProcessBestEffort,
+                action: (registerProcess) => runQwen3AsrBootstrapValidate({
+                  runtimeBin: executablePath,
+                  modelPath: resolveQwen3AsrModelFilePath(modelDir, getQwen3AsrModelSpec(smokeModelId)),
+                  modelId: smokeModelId,
+                  device: smokeDevice,
+                  cancelSignal,
+                  registerProcess,
+                }),
+              }),
             runPromotion: ({ cancelSignal, onWaiting, action }) => {
               assertQwen3AsrOperationAllowed(cancelSignal, 'setup');
               if (typeof onWaiting === 'function') {
@@ -4511,7 +4536,7 @@ function createTranscriptionService(deps) {
               const fileCheck = await validateQwen3AsrImplementation({
                 userDataDir: app.getPath('userData'),
                 modelId,
-                device,
+                device: device || resolveDefaultQwen3AsrDeviceSync({ hasCuda13, cpuSupportsAvx2 }),
                 platform: process.platform,
                 arch: process.arch,
                 cpuSupportsAvx2,

@@ -1015,3 +1015,40 @@ test('M9: getMeeting Node fast-path discards mixed-version hydration when meetin
   assert.equal(spawnedProcs.length, 1, 'must fall back to locked Python path on concurrent metadata change');
   assert.equal(result.title, 'V2 Title (Consistent From Python)');
 });
+
+
+test('Qwen request and result fields reach add, stage, and commit commands', async () => {
+  const calls = [];
+  const client = createMeetingManagerClient({
+    app: { getPath: () => '/tmp/avanevis-test' }, path,
+    spawnTrackedPython(args) {
+      calls.push(args);
+      const proc = new EventEmitter();
+      proc.stdout = new EventEmitter();
+      proc.stderr = new EventEmitter();
+      process.nextTick(() => proc.emit('close', 0));
+      return proc;
+    },
+    pythonConfig: { backendPath: '/tmp/backend' },
+    getBackendModuleArgs: (name, args) => [name, ...args],
+    collectPythonProcessOutput: () => ({ getStdout: () => '{"id":"meeting-1"}', getStderr: () => '', assertStdoutWithinLimit() {} }),
+    appendSpawnLogBuffer: (buffer, chunk) => buffer + String(chunk),
+    assertTrustedRendererSender() {}, sanitizeTranscriptionError: (value) => value,
+    getRecordingsDir: () => '/tmp/avanevis-test/recordings',
+    assertSafeExistingRecordingAudioPath: (value) => value,
+    assertSafeExistingTranscriptPath: (value) => value, validateAiMetadataPaths: (value) => value,
+  });
+  const record = { engine: 'qwen3-asr', runtimeId: 'runtime', variant: '0.6b', device: 'cuda', contextTerms: 'Ava', token: 'secret' };
+  await client.addMeetingToHistory({ audioPath: '/tmp/audio.opus', transcriptionRequest: record });
+  await client.stageTranscriptionRequest('meeting-1', record);
+  await client.commitTranscriptionAttempt('meeting-1', { attemptId: 'attempt', candidatePath: '/tmp/candidate', result: record });
+  for (const args of calls) {
+    const flag = args.includes('--request-json') ? '--request-json' : '--result-json';
+    const actual = JSON.parse(args[args.indexOf(flag) + 1]);
+    assert.deepEqual(actual, {
+      engine: 'qwen3-asr', runtimeId: 'runtime', variant: '0.6b', device: 'cuda',
+      ...(flag === '--request-json' ? { contextTerms: 'Ava' } : {}),
+    });
+  }
+  assert.equal(calls.length, 3);
+});

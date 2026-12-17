@@ -899,6 +899,7 @@ class Qwen3AsrTranscriber(BaseTranscriber):
             if progress_callback is not None:
                 progress_callback(0, total_chunks, 0 if total_chunks > 0 else 100)
 
+            previous_chunk_end = None
             for chunk in iter_audio_chunks(plan, cancel_check=self._check_cancelled):
                 self._check_cancelled()
                 output_prefix = plan.temp_dir / f"result_{chunk.index:04d}"
@@ -927,7 +928,11 @@ class Qwen3AsrTranscriber(BaseTranscriber):
                     chunk_duration_sec=chunk.duration_sec,
                     total_duration_sec=duration,
                 )
-                all_segments = deduplicate_overlap_segments(all_segments, shifted)
+                if previous_chunk_end is not None and chunk.start_sec < previous_chunk_end:
+                    all_segments = deduplicate_overlap_segments(all_segments, shifted)
+                else:
+                    all_segments.extend(shifted)
+                previous_chunk_end = chunk.end_sec
                 done = chunk.index + 1
                 if progress_callback is not None:
                     percent = int(round((done / total_chunks) * 100)) if total_chunks > 0 else 100

@@ -9,7 +9,7 @@
   const CAPTIONS_SCHEMA_VERSION = 1;
   const TRANSCRIPT_EXPORT_JSON_SCHEMA_VERSION = 1;
   const VALID_EXPORT_FORMATS = Object.freeze(['md', 'txt', 'json', 'srt', 'vtt']);
-  const VALID_CAPTION_ENGINES = new Set(['faster-whisper', 'mlx-whisper', 'parakeet']);
+  const VALID_CAPTION_ENGINES = new Set(['faster-whisper', 'mlx-whisper', 'parakeet', 'qwen3-asr']);
   const VALID_TIMING_PRECISIONS = new Set(['segment', 'word']);
   const MIN_CUE_DURATION_MS = 100;
   const SHA256_HASH_RE = /^sha256:[a-f0-9]{64}$/;

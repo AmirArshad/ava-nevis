@@ -213,6 +213,23 @@ def test_aggregate_detected_language_duration_weighted():
     assert aggregate_detected_language([("fa", 10.0), ("en", 10.0)]) == "fa"
 
 
+def test_transcribe_preserves_repetition_across_nonoverlapping_chunks(tmp_path, monkeypatch):
+    transcriber = Qwen3AsrTranscriber(runtime_bin="runtime", model_path="model")
+    transcriber._loaded = True
+    chunks = [
+        SimpleNamespace(index=0, start_sec=0.0, end_sec=10.0, duration_sec=10.0, path=tmp_path / "0.wav"),
+        SimpleNamespace(index=1, start_sec=10.0, end_sec=20.0, duration_sec=10.0, path=tmp_path / "1.wav"),
+    ]
+    plan = SimpleNamespace(windows=chunks, duration_sec=20.0, temp_dir=tmp_path, cleanup=lambda: None)
+    monkeypatch.setattr(transcriber_mod, "plan_audio_chunks", lambda *args, **kwargs: plan)
+    monkeypatch.setattr(transcriber_mod, "iter_audio_chunks", lambda *args, **kwargs: iter(chunks))
+    monkeypatch.setattr(transcriber, "_run_chunk", lambda chunk, **kwargs: (
+        [{"start": 9.0 if chunk.index == 0 else 0.0,
+          "end": 10.0 if chunk.index == 0 else 1.0, "text": "hello"}], None))
+    result = transcriber.transcribe_file("audio.wav", save_markdown=False)
+    assert [segment["text"] for segment in result["segments"]] == ["hello", "hello"]
+
+
 def test_transcribe_file_multi_chunk_end_to_end_with_mocked_crispasr(tmp_path, monkeypatch):
     audio = _write_pcm_wav(tmp_path / "clinic.wav", duration_sec=52.0)
     runtime_bin = tmp_path / "crispasr.exe"
