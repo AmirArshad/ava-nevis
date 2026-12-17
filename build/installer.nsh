@@ -6,10 +6,6 @@
   DetailPrint "Extracting AI components..."
   DetailPrint "This may take 5-10 minutes on older hardware."
   DetailPrint "Please be patient while files are being extracted."
-  ; After an upgrade the desktop shortcut can keep the previous version's icon.
-  ; The stock refresh runs too soon after the shortcut is written, so repeat it.
-  Sleep 1500
-  System::Call 'Shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
 !macroend
 
 ; Initialize on launch
