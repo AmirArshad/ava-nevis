@@ -174,6 +174,14 @@ const {
   findLinuxPythonBytecodeHashMismatches,
 } = require(path.join(repoRoot, 'build', 'linux-python-bytecode'));
 
+const { findMacOSPythonTrimViolations } = require(path.join(repoRoot, 'build', 'macos-python-trim'));
+
+const trimViolations = findMacOSPythonTrimViolations(pythonDir);
+if (trimViolations.length > 0) {
+  console.error(`ERROR: Packaged macOS Python still carries pruned paths:\n  ${trimViolations.join('\n  ')}`);
+  process.exit(1);
+}
+
 const { violations, entries } = inspectLinuxPythonBytecode(pythonDir);
 if (violations.length > 0) {
   console.error(`ERROR: Packaged macOS Python bytecode violations (${violations.length}):\n  ${violations.slice(0, 10).join('\n  ')}`);

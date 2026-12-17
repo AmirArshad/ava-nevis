@@ -41,9 +41,11 @@ const {
   SPEAKRS_VALIDATE_WAV_NAME,
 } = require('../src/ai-addon/speakrs-cli-integrity');
 const { trimLinuxPackagedPython } = require('./linux-python-trim');
+const { trimMacOSPackagedPython } = require('./macos-python-trim');
 const { trimWindowsPackagedPython } = require('./windows-python-trim');
 const { compileLinuxPackagedPythonBytecode } = require('./linux-python-bytecode');
 const LINUX_PYTHON_TRIM_SOURCE = path.join(__dirname, 'linux-python-trim.js');
+const MACOS_PYTHON_TRIM_SOURCE = path.join(__dirname, 'macos-python-trim.js');
 const WINDOWS_PYTHON_TRIM_SOURCES = Object.freeze([
   path.join(__dirname, 'windows-trim-engine.js'),
   path.join(__dirname, 'windows-python-trim.js'),
@@ -328,6 +330,9 @@ function buildResourceManifest() {
       ...(process.platform === 'linux'
         ? { linuxPythonTrim: hashString(readTextOrEmpty(LINUX_PYTHON_TRIM_SOURCE)) }
         : {}),
+      ...(process.platform === 'darwin'
+        ? { macosPythonTrim: hashString(readTextOrEmpty(MACOS_PYTHON_TRIM_SOURCE)) }
+        : {}),
       // Windows-only for the same reason (L-3). The Store Parakeet trim policy is
       // applied at MSIX staging time and is not a prepared-resource input.
       ...(process.platform === 'win32'
@@ -404,6 +409,7 @@ const PYTHON_INPUT_KEYS = new Set([
   'requirementsWindowsBuild',
   'requirementsLinuxBuild',
   'linuxPythonTrim',
+  'macosPythonTrim',
   'windowsPythonTrim',
 ]);
 const BIN_INPUT_KEYS = new Set([
@@ -702,6 +708,16 @@ function applyWindowsPythonTrims(pythonDir = PYTHON_DIR) {
     }
   }
   console.log('✓ Windows packaged Python trims applied\n');
+}
+
+function applyMacOSPythonTrims(pythonDir = PYTHON_DIR) {
+  console.log('Trimming macOS packaged Python (Tcl/Tk)...');
+  for (const category of trimMacOSPackagedPython(pythonDir)) {
+    if (category.removed.length > 0) {
+      console.log(`  → Removed ${category.label}: ${category.removed.length} paths, ${category.bytes} bytes`);
+    }
+  }
+  console.log('✓ macOS packaged Python trims applied\n');
 }
 
 function applyLinuxPythonBytecode(pythonDir = PYTHON_DIR, options = {}) {
@@ -1769,6 +1785,8 @@ async function prepareResources() {
   }
 
   if (IS_MAC) {
+    // Before the bytecode pass, so pruned sources leave no stale .pyc files.
+    applyMacOSPythonTrims();
     // Reconcile macOS packaged Python to deterministic unchecked-hash bytecode
     // on every prepare (fresh or already prepared) so electron-builder mtime
     // rewrites never make shipped .pyc files stale under PYTHONDONTWRITEBYTECODE=1.
