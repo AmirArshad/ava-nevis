@@ -1143,9 +1143,15 @@ The smoke found and fixed: a misleading permission message when the selected mic
 System Audio not selected on new profiles (`d1cbdf3`), invented timestamps in untimed summaries (`d468c16`),
 malformed `llama-cli` output saved as a summary (`beef478`) and an unconstrained `llama-cli` fallback (`161fc6a`).
 
-**Recheck at `3fe48f2`.** `npm run test:all` passed (2,034 JS and 1,096 Python tests). The signed build of this commit
-was still waiting for a macOS runner, so these checks used a local **unsigned** (ad-hoc signed) build, which passed
-`scripts/verify-macos-packaged-app.sh`. Signature and notarization are not checked for this commit.
+**Recheck at `3fe48f2`.** `npm run test:all` passed (2,034 JS and 1,096 Python tests). The hosted macOS job for
+this commit was cancelled without getting a runner, so these checks used local builds. The table below is from an
+**unsigned** (ad-hoc signed) build.
+
+The main checks were then repeated on a local build signed with the Developer ID certificate (same app code). Its
+signature is valid with a secure timestamp, and `scripts/verify-macos-packaged-app.sh` passed. First-launch setup from the
+`avanevis` copies (47.8 s and 16.8 s), the two-speaker import, recording, a Qwen3.5 4B summary, the model crash message
+and the temp-folder cleanup all passed. It is **not notarized**: the notarization keys are only in GitHub, so Gatekeeper
+reports `Unnotarized Developer ID`.
 
 | Check on the unsigned `3fe48f2` app | Result |
 |---|---|
