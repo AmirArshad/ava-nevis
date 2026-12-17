@@ -1,6 +1,6 @@
-# AvaNevis Distribution Parity Matrix (`v0.5.0` Direct / `v0.5.1` App Stores)
+# AvaNevis Distribution Parity Matrix (Direct / App Stores)
 
-This matrix documents feature parity, Store-policy compliance, update ownership, and verified qualification evidence across all six AvaNevis distribution channels. **`v0.5.0`** ships Direct installers with Store-mode architecture implemented; **App Store submissions (Microsoft Store MSIX, Flathub Flatpak, and Mac App Store prototype/submission) target `v0.5.1`**.
+This matrix documents feature parity, Store-policy compliance, update ownership, and verified qualification evidence across all six AvaNevis distribution channels. **`v0.5.0`** ships Direct installers with Store-mode architecture implemented; **App Store submissions (Microsoft Store MSIX, Flathub Flatpak, and Mac App Store prototype/submission) follow the `v0.5.1` Direct release**, from its tag or from `v0.5.2`.
 
 > **Evidence rule:** Cells explicitly distinguish **code-implemented behavior**, **verified hardware/packaging evidence** (linked to [V0_5_QUALIFICATION.md](../development/V0_5_QUALIFICATION.md) and [V0_4_QUALIFICATION.md](../development/V0_4_QUALIFICATION.md)), and **open qualification/portal gates**. Unexecuted VM, GPU, OS, or sandbox checks are never marked as passed.
 
@@ -9,7 +9,7 @@ This matrix documents feature parity, Store-policy compliance, update ownership,
 | Channel | Target & Format | `distributionMode` | `storeChannel` | Implementation Status |
 |---|---|---|---|---|
 | **Windows Direct** | Windows 10/11 x64 (NSIS) | `direct` | `null` | Released in `v0.5.0`. H-9 passed on an RTX 4070 host (2026-12-13) and in a CPU-only Windows Sandbox (2026-12-14). Windows 10 and Authenticode signing pending |
-| **Windows Microsoft Store** | Windows 10/11 x64 (MSIX) | `store` | `microsoft-store` | Test-identity MSIX passed CPU checks on an RTX 4070 host (2026-12-13) and in a CPU-only Windows Sandbox (2026-12-14). Final `v0.5.1` package, Parakeet GPU with cuDNN 9, Partner Center, WACK and MS-8 pending |
+| **Windows Microsoft Store** | Windows 10/11 x64 (MSIX) | `store` | `microsoft-store` | Test-identity MSIX passed CPU checks on an RTX 4070 host (2026-12-13) and in a CPU-only Windows Sandbox (2026-12-14). Final submission package, Parakeet GPU with cuDNN 9, Partner Center, WACK and MS-8 pending |
 | **macOS Direct** | Apple Silicon macOS 15+ (DMG / ZIP) | `direct` | `null` | Released in `v0.5.0`, signed and notarized. See the macOS H-9 evidence; a macOS 15 host check is pending |
 | **macOS Mac App Store** | Apple Silicon macOS 15+ (`MAS` `.pkg`) | `store` | `mac-app-store` | `process.mas` store-mode gating implemented; **No-Nerf Go/No-Go App Sandbox prototype (`MAC-3`) open** (not yet built) |
 | **Linux Direct** | Linux x86_64 (AppImage / pacman / experimental deb) | `direct` | `null` | Released in `v0.5.0`. H-9 passed on CachyOS with an RTX 4070 and on CPU-only Omarchy (2026-12-13). AUR and Ubuntu desktop checks pending |
@@ -35,7 +35,7 @@ This matrix documents feature parity, Store-policy compliance, update ownership,
 
 ---
 
-## Remaining Open Gates Before `v0.5.1` Store Submissions
+## Remaining Open Gates Before Store Submissions
 
 1. **Microsoft Store (MSIX)**. Verify the exact signed package in Partner Center and WACK. Run MS-8 on a clean CPU-only VM and a compatible NVIDIA host, including Parakeet GPU with CUDA 13 and cuDNN 9, driver-only Speakrs, Summaries & Chat, and the idle network capture.
 2. **Linux (AUR and Flathub)**. Complete the Ubuntu desktop check. Verify the AUR package on the target host, then qualify Flatpak offline builds, portals and NVIDIA access under LNX-2 and LNX-3.

@@ -1,8 +1,10 @@
 # AvaNevis v0.5.x & App Store Execution Runbook
 
-This runbook contains the complete, reviewed, self-contained task specifications for delivering **AvaNevis `v0.5.0`** (Direct release) and executing the three-store rollout targeting **`v0.5.1`** (**Microsoft Store → AUR + Flathub → Apple Developer ID DMG (`v0.5.0`) → Mac App Store prototype (`v0.5.1`)**).
+This runbook contains the complete, reviewed, self-contained task specifications for delivering **AvaNevis `v0.5.0`** (Direct release) and executing the three-store rollout that follows the **`v0.5.1`** Direct release (**Microsoft Store → AUR + Flathub → Apple Developer ID DMG (`v0.5.0`) → Mac App Store prototype (`v0.5.1`)**).
 
-> **Store target update (`2026-12-14`):** `v0.5.0` ships Direct installers with Store-mode architecture implemented and CPU-verified. **App Store submissions (Wave 2 Microsoft Store MSIX, Wave 3 Flathub Flatpak, and Wave 4 Mac App Store prototype/submission) are retargeted to `v0.5.1`** so store users receive the `v0.5.1` guided FTUE onboarding wizard, Chat empty state, global download progress indicator, and Record banner priority.
+> **Store target update (`2026-12-16`):** Store submissions are decoupled from the `v0.5.1` Direct release. They follow from its published tag, or from `v0.5.2`. The `v0.5.1` targets in the wave headings below mean the earliest version to submit.
+>
+> **Earlier update (`2026-12-14`):** `v0.5.0` ships Direct installers with Store-mode architecture implemented and CPU-verified. **App Store submissions (Wave 2 Microsoft Store MSIX, Wave 3 Flathub Flatpak, and Wave 4 Mac App Store prototype/submission) are retargeted to `v0.5.1`** so store users receive the `v0.5.1` guided FTUE onboarding wizard, Chat empty state, global download progress indicator, and Record banner priority.
 
 Every task follows the same structure: **Goal & Constraints**, **Research / Pre-flight**, **Implementation / Deliverable**, and **Verification Gate**. Always read the relevant canonical contracts under [docs/development/contracts/](../development/contracts/) before editing code (`local-ai.md`, `packaging.md`, `ipc.md`, `recording.md`, `meeting-persistence.md`, `macos-audio.md`).
 

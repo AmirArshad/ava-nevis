@@ -26,7 +26,7 @@ A transcript should be easy to make and useful long after the call ends. AvaNevi
 
 ## Install
 
-Choose an installer on the [AvaNevis download page](https://avanevis.com/#download). The latest release is **v0.5.0** (see its [release notes](docs/releases/v0.5.0.md)); previous public releases include **v0.4.1** ([release notes](docs/releases/v0.4.1.md)), **v0.4.0** ([release notes](docs/releases/v0.4.0.md)), and **v0.3.2** ([release notes](docs/releases/v0.3.2.md)).
+Choose an installer on the [AvaNevis download page](https://avanevis.com/#download). This branch documents the upcoming v0.5.1. The latest published release is **v0.5.0** (see its [release notes](docs/releases/v0.5.0.md)); previous public releases include **v0.4.1** ([release notes](docs/releases/v0.4.1.md)), **v0.4.0** ([release notes](docs/releases/v0.4.0.md)), and **v0.3.2** ([release notes](docs/releases/v0.3.2.md)).
 
 - **Windows 10/11 x64** — Run the `AvaNevis-Setup-<version>.exe` installer. Installers may be unsigned when signing credentials are not configured, and Windows SmartScreen may warn.
 - **macOS 15 or later, Apple Silicon** — Open the DMG and drag AvaNevis into Applications. Official releases (`v0.5.0+`) are Developer ID signed and Apple notarized. Local builds without signing credentials are ad-hoc signed and may require **Open Anyway** in Privacy & Security. See the [macOS installation guide](docs/guides/MACOS_INSTALLATION.md).
@@ -38,7 +38,7 @@ The installers bundle the required runtime. A system Python installation is not 
 
 ![AvaNevis recording screen](docs/assets/record-screen.png)
 
-1. Open AvaNevis and grant microphone or desktop-audio permissions when requested. From v0.5.1 (not released yet), first-launch setup can download Parakeet, check your microphone and add optional features. You can skip it and run it again from **Settings → About**.
+1. Open AvaNevis and grant microphone or desktop-audio permissions when requested. From v0.5.1, first-launch setup can download Parakeet, check your microphone and add optional features. You can skip it and run it again from **Settings → About**.
 2. Choose the audio sources on the Record tab, start recording, and stop when finished. You can also choose **Import audio** from History or the navigation rail.
 3. Transcribe locally. Choose **Download model** in **Settings → Transcription** if Parakeet isn't set up yet. From v0.5.1 you can also record audio only and transcribe it later. Windows and Linux use the bundled CPU runtime by default, with optional NVIDIA GPU setup. Apple Silicon uses Metal. Search, review, and export the resulting transcript from History.
 

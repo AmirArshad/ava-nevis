@@ -2,13 +2,13 @@
 
 This directory tracks operational prerequisites, packaging metadata templates, and submission checklists for publishing AvaNevis on desktop app stores. For the full engineering design, dependency assessment, and phase sequencing, see the [v0.5.0 Release, Upgrade, and App Store Distribution Plan](../superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md).
 
-## Target Rollout Order (`v0.5.1` Store Submissions)
+## Target Rollout Order (After the `v0.5.1` Direct Release)
 
-> **Target version (`2026-12-14`):** `v0.5.0` ships Direct installers (Windows NSIS, notarized macOS DMG, Linux AppImage/pacman/deb) with store-mode architecture ready. **App Store submissions (Microsoft Store MSIX, Flathub Flatpak, and the Mac App Store prototype/submission) target `v0.5.1`** so store users receive the `v0.5.1` guided FTUE onboarding, Chat empty state, global download indicator, and Record banner hierarchy on day one.
+> **Target version (`2026-12-16`):** Store submissions no longer block `v0.5.1`. They follow from the published `v0.5.1` tag, or from `v0.5.2`. `v0.5.0` ships Direct installers (Windows NSIS, notarized macOS DMG, Linux AppImage/pacman/deb) with store-mode architecture ready. App Store submissions (Microsoft Store MSIX, Flathub Flatpak, and the Mac App Store prototype/submission) use `v0.5.1` or later so store users receive the `v0.5.1` guided FTUE onboarding, Chat empty state, global download indicator, and Record banner hierarchy on day one.
 
-1. **Microsoft Store (Windows `MSIX`, target `v0.5.1`)** — Complete Partner Center registration, native MSIX qualification and certification.
-2. **Linux — AUR (`avanevis-bin`) & Flathub (`Flatpak`, target `v0.5.1`)** — Claim `avanevis-bin` first via [AUR Package Guide](../guides/AUR_PACKAGE_GUIDE.md), then complete the offline reproducible Flatpak manifest under domain-verified `com.avanevis.AvaNevis`.
-3. **Apple — Developer ID Notarized DMG (`v0.5.0`), then Mac App Store (`MAS`) Prototype (`v0.5.1`)** — Use the [H-9 record](../development/V0_5_QUALIFICATION.md) for Developer ID signing, notarization and remaining host checks. Run the App Sandbox prototype before committing to Mac App Store submission.
+1. **Microsoft Store (Windows `MSIX`, after `v0.5.1`)** — Complete Partner Center registration, native MSIX qualification and certification.
+2. **Linux — AUR (`avanevis-bin`) & Flathub (`Flatpak`, after `v0.5.1`)** — Claim `avanevis-bin` first via [AUR Package Guide](../guides/AUR_PACKAGE_GUIDE.md), then complete the offline reproducible Flatpak manifest under domain-verified `com.avanevis.AvaNevis`.
+3. **Apple — Developer ID Notarized DMG (`v0.5.0`), then Mac App Store (`MAS`) Prototype (after `v0.5.1`)** — Use the [H-9 record](../development/V0_5_QUALIFICATION.md) for Developer ID signing, notarization and remaining host checks. Run the App Sandbox prototype before committing to Mac App Store submission.
 
 ## Shared Store Prerequisites
 

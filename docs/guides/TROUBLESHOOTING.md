@@ -259,6 +259,10 @@ From v0.5.1, Start shows a prompt when Parakeet isn't ready. Choose **Record aud
 
 From v0.5.1, the **Downloads** indicator shows setup progress on every tab. Select it to cancel a download or open its settings. A failed download stays listed until you select **Dismiss** or try again.
 
+### Parakeet needs repair after updating to v0.5.1
+
+This affects Parakeet on an NVIDIA GPU. The GPU runtime from v0.5.0 was built for Python 3.13, and v0.5.1 uses Python 3.14. Select **Repair** in **Settings → Transcription**. The model is reused. Until then you can choose **Record audio only** and transcribe later.
+
 ### Model download fails
 
 Open **Settings → Transcription** and check the error. Confirm you have the available disk space shown in setup and a working connection, then retry the download or use **Repair**. Previously saved recordings remain in History. See [GPU setup](SETUP_GPU.md) for accelerator errors.

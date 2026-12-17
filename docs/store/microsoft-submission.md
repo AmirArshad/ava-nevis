@@ -23,9 +23,9 @@ Complete the current Partner Center questionnaire from the actual application an
 - Match the package identity, publisher and display name to Partner Center; use the mapping in [microsoft-identity.md](microsoft-identity.md). Confirm the four-part package version ends in `.0`, visual assets, capabilities, signing, package size and upload validation for the actual file.
 - Record an artifact digest with the MS-8 evidence so the package audited is the package uploaded. Resolve any audit or upload failures before submission.
 
-### Target version & qualification status (updated 2026-12-14)
+### Target version & qualification status (updated 2026-12-16)
 
-**Target submission version: `v0.5.1`** (`v0.5.0` ships as the Direct release; Microsoft Store MSIX submission is retargeted to `v0.5.1` so Store users receive the guided FTUE onboarding wizard, Chat empty state, global download indicator, and Record banner priority). Re-confirm the Electron pin and reviewer walkthrough against the exact `v0.5.1` MSIX before upload.
+**Target submission version: `v0.5.1` or later.** The submission is decoupled from the `v0.5.1` Direct release and follows from its published tag, or from `v0.5.2` (`v0.5.0` ships as the Direct release; Microsoft Store MSIX submission is retargeted to `v0.5.1` so Store users receive the guided FTUE onboarding wizard, Chat empty state, global download indicator, and Record banner priority). Re-confirm the Electron pin and reviewer walkthrough against the exact `v0.5.1` MSIX before upload.
 
 Earlier `v0.5.0` pre-cut evidence (2026-12-13): Gate A2 approved `v0.5.0` on Electron `46.0.0-beta.3`. The [pre-cut artifact hashes and audit](../development/V0_5_QUALIFICATION.md#windows-qualification-follow-up-2026-12-13) cover test identity `0.4.1.0` only. The signed x64 archive passed structural verification (5,359 entries, 45 visual assets). Windows rejected the test certificate chain and WACK required elevation. No certification report exists. Keep MS-5, MS-6 and MS-8 open pending `v0.5.1` package build, system cuDNN 9, trusted AppX launch and uninstall, clean CPU-only testing and elevated WACK. Supply all three Partner Center identity variables locally and verify the final `v0.5.1` submission archive without either test switch.
 

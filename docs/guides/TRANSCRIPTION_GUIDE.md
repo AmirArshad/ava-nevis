@@ -4,7 +4,7 @@ AvaNevis records microphone audio, desktop audio or both. When using both source
 
 ## Set up Parakeet v3
 
-> First-launch setup and **Record audio only** are new in v0.5.1, which is not released yet. In v0.5.0, set up Parakeet in **Settings → Transcription**.
+> First-launch setup and **Record audio only** require v0.5.1 or later. In v0.5.0, set up Parakeet in **Settings → Transcription**.
 
 1. Select **Set up Parakeet** in first-launch setup, or open **Settings → Transcription → Download model** and review the download before confirming. Windows and Linux Direct packages include the CPU `int8` runtime. Apple Silicon Direct packages include the MLX/Metal runtime.
 2. On Windows and Linux you can also set up the NVIDIA GPU adapter under **Run Parakeet on**. See [GPU setup](SETUP_GPU.md) for requirements and repair.

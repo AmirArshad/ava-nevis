@@ -2,7 +2,7 @@
 
 Parakeet v3 uses CPU `int8` by default on Windows x64 and Linux x86_64, and MLX/Metal on supported Apple Silicon Macs. Download the model in first-launch setup or **Settings → Transcription** before using transcription. Speaker identification and Summaries & Chat each have their own hardware check and setup under **Settings → AI Add-ons**.
 
-> First-launch setup and the CUDA 13 upgrade card are new in v0.5.1, which is not released yet. In v0.5.0, use **Settings → Transcription** and **Repair** on each feature.
+> First-launch setup and the CUDA 13 upgrade card require v0.5.1 or later. In v0.5.0, use **Settings → Transcription** and **Repair** on each feature.
 
 ## Windows and Linux NVIDIA requirements
 
@@ -21,6 +21,8 @@ For Windows Store builds, install missing components from the NVIDIA links in Se
 If an older install still uses CUDA 12, **Settings → AI Add-ons** shows **Upgrade from CUDA 12 to CUDA 13** on Windows and Linux. It lists what will be removed and downloaded before you start. **Cancel after current step** stops the upgrade safely, and **Retry upgrade to CUDA 13** continues it later. Models that are not upgraded yet keep working. You can also use **Repair** on each feature, then **Uninstall GPU libraries** in **Settings → GPU Acceleration** to remove a leftover CUDA 12 runtime on Linux. Microsoft Store builds show guidance only, because CUDA is installed separately.
 
 ## Repair or switch adapters
+
+After updating from v0.5.0 to v0.5.1, Parakeet GPU needs **Repair** once because the app moved from Python 3.13 to 3.14. Repair downloads the GPU runtime again (about 1.4 GB on Windows or 1.6 GB on Linux) and reuses the model. CPU and Apple Silicon setups need nothing. Summaries & Chat keeps working and offers **Repair** to move to the newer `llama.cpp` runtime.
 
 In **Settings → Transcription**, use **Repair** if the installed Parakeet setup is damaged, or **Remove** to reclaim its downloaded files. If a GPU job fails, use Activity or History to check the error. An explicit GPU request fails closed. To use CPU on Windows or Linux, select the CPU adapter for new work and use its model setup if prompted.
 
