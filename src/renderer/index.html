@@ -270,7 +270,7 @@
               </svg>
             </button>
           </div>
-          <h2 id="onboarding-wizard-step-title" tabindex="-1">Set up local transcription</h2>
+          <h2 id="onboarding-wizard-step-title" tabindex="-1">Choose a transcription engine</h2>
           <p id="onboarding-wizard-step-desc" class="setting-description onboarding-step-desc"></p>
         </div>
 
@@ -297,32 +297,100 @@
             </div>
           </section>
 
-          <!-- Step: Transcription (Parakeet v3) -->
+          <!-- Step: Transcription (Parakeet v3 or Qwen3-ASR) -->
           <section id="onboarding-step-transcription" class="onboarding-step-panel" data-onboarding-step="transcription" hidden>
-            <div class="onboarding-card">
-              <div class="onboarding-card-header">
-                <div>
-                  <h3>Parakeet v3</h3>
-                  <p id="onboarding-parakeet-variant-title" class="onboarding-card-subtitle"></p>
+            <div class="onboarding-engine-list" role="group" aria-label="Transcription engine">
+              <div class="onboarding-card onboarding-engine-card" data-engine="parakeet-v3">
+                <h3 class="onboarding-engine-heading">
+                  <button type="button"
+                          id="onboarding-parakeet-trigger"
+                          class="onboarding-engine-trigger"
+                          aria-expanded="false"
+                          aria-controls="onboarding-parakeet-drawer"
+                          aria-pressed="false">
+                    <span class="onboarding-engine-indicator" aria-hidden="true"></span>
+                    <span class="onboarding-engine-copy">
+                      <span class="onboarding-engine-title">Parakeet v3</span>
+                      <span class="onboarding-engine-subtitle">25 European languages · Fast everyday use</span>
+                    </span>
+                    <span id="onboarding-parakeet-badge" class="setting-badge enabled" hidden>Ready</span>
+                  </button>
+                </h3>
+                <div id="onboarding-parakeet-drawer"
+                     class="onboarding-engine-drawer"
+                     role="region"
+                     aria-labelledby="onboarding-parakeet-trigger"
+                     inert>
+                  <div class="onboarding-engine-clip">
+                    <div class="onboarding-engine-details">
+                      <p id="onboarding-parakeet-variant-title" class="onboarding-card-subtitle"></p>
+                      <p id="onboarding-parakeet-variant-detail" class="setting-description"></p>
+                      <div id="onboarding-parakeet-variants" class="onboarding-radio-list" role="radiogroup" aria-label="Parakeet v3 hardware variant" hidden></div>
+                      <p id="onboarding-parakeet-ready-note" class="setting-description" hidden>Ready to transcribe on this device.</p>
+                      <p id="onboarding-parakeet-unsupported" class="setting-description onboarding-readonly-note" hidden></p>
+                      <p id="onboarding-parakeet-download-summary" class="onboarding-size-line" hidden></p>
+                      <p id="onboarding-parakeet-gpu-note" class="setting-description onboarding-sub-note" hidden></p>
+                      <p id="onboarding-parakeet-consent-note" class="setting-description onboarding-consent-note" hidden></p>
+                      <p id="onboarding-parakeet-error" class="modal-inline-error" role="alert" hidden></p>
+                      <div id="onboarding-parakeet-progress" class="onboarding-progress" hidden>
+                        <div id="onboarding-parakeet-progress-track" class="progress-bar-container" role="progressbar" aria-label="Parakeet v3 setup progress" aria-valuemin="0" aria-valuemax="100">
+                          <div id="onboarding-parakeet-progress-bar" class="progress-bar"></div>
+                        </div>
+                        <p id="onboarding-parakeet-progress-text" class="progress-text" role="status" aria-live="polite">Downloading Parakeet v3…</p>
+                      </div>
+                      <div class="onboarding-card-actions">
+                        <button type="button" id="onboarding-parakeet-setup-btn" class="btn btn-primary btn-small" hidden>Set up Parakeet</button>
+                        <button type="button" id="onboarding-parakeet-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <span id="onboarding-parakeet-badge" class="setting-badge">Not set up</span>
               </div>
-              <p id="onboarding-parakeet-variant-detail" class="setting-description"></p>
-              <div id="onboarding-parakeet-variants" class="onboarding-radio-list" role="radiogroup" aria-label="Parakeet v3 hardware variant" hidden></div>
-              <p id="onboarding-parakeet-unsupported" class="setting-description onboarding-readonly-note" hidden></p>
-              <p id="onboarding-parakeet-download-summary" class="onboarding-size-line" hidden></p>
-              <p id="onboarding-parakeet-gpu-note" class="setting-description onboarding-sub-note" hidden></p>
-              <p id="onboarding-parakeet-consent-note" class="setting-description onboarding-consent-note" hidden></p>
-              <p id="onboarding-parakeet-error" class="modal-inline-error" role="alert" hidden></p>
-              <div id="onboarding-parakeet-progress" class="onboarding-progress" hidden>
-                <div id="onboarding-parakeet-progress-track" class="progress-bar-container" role="progressbar" aria-label="Parakeet v3 setup progress" aria-valuemin="0" aria-valuemax="100">
-                  <div id="onboarding-parakeet-progress-bar" class="progress-bar"></div>
+
+              <div class="onboarding-card onboarding-engine-card" data-engine="qwen3-asr">
+                <h3 class="onboarding-engine-heading">
+                  <button type="button"
+                          id="onboarding-qwen-trigger"
+                          class="onboarding-engine-trigger"
+                          aria-expanded="false"
+                          aria-controls="onboarding-qwen-drawer"
+                          aria-pressed="false">
+                    <span class="onboarding-engine-indicator" aria-hidden="true"></span>
+                    <span class="onboarding-engine-copy">
+                      <span class="onboarding-engine-title">Qwen3-ASR</span>
+                      <span class="onboarding-engine-subtitle">52 languages · Persian (Farsi) and more</span>
+                    </span>
+                    <span id="onboarding-qwen-badge" class="setting-badge enabled" hidden>Ready</span>
+                  </button>
+                </h3>
+                <div id="onboarding-qwen-drawer"
+                     class="onboarding-engine-drawer"
+                     role="region"
+                     aria-labelledby="onboarding-qwen-trigger"
+                     inert>
+                  <div class="onboarding-engine-clip">
+                    <div class="onboarding-engine-details">
+                      <fieldset class="onboarding-model-fieldset">
+                        <legend>Choose a model</legend>
+                        <div id="onboarding-qwen-variants" class="onboarding-radio-list"></div>
+                      </fieldset>
+                      <p id="onboarding-qwen-fit-note" class="setting-description onboarding-sub-note" hidden></p>
+                      <p id="onboarding-qwen-download-summary" class="onboarding-size-line"></p>
+                      <p class="setting-description">Audio stays on this device.</p>
+                      <p id="onboarding-qwen-error" class="modal-inline-error" role="alert" hidden></p>
+                      <div id="onboarding-qwen-progress" class="onboarding-progress" hidden>
+                        <div id="onboarding-qwen-progress-track" class="progress-bar-container" role="progressbar" aria-label="Qwen3-ASR setup progress" aria-valuemin="0" aria-valuemax="100">
+                          <div id="onboarding-qwen-progress-bar" class="progress-bar"></div>
+                        </div>
+                        <p id="onboarding-qwen-progress-text" class="progress-text" role="status" aria-live="polite">Downloading Qwen3-ASR…</p>
+                      </div>
+                      <div class="onboarding-card-actions">
+                        <button type="button" id="onboarding-qwen-setup-btn" class="btn btn-primary btn-small">Set up Qwen3-ASR</button>
+                        <button type="button" id="onboarding-qwen-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <p id="onboarding-parakeet-progress-text" class="progress-text" role="status" aria-live="polite">Downloading Parakeet v3…</p>
-              </div>
-              <div class="onboarding-card-actions">
-                <button type="button" id="onboarding-parakeet-setup-btn" class="btn btn-primary btn-small" hidden>Set up Parakeet</button>
-                <button type="button" id="onboarding-parakeet-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
               </div>
             </div>
           </section>
@@ -1815,18 +1883,46 @@
               </nav>
 
               <div class="settings-content">
-                <!-- Transcription: Parakeet v3 is the only engine (Decision T1). -->
+                <!-- Transcription: Parakeet v3 and Qwen3-ASR local engine management -->
                 <div class="settings-group" id="transcription-settings" tabindex="-1">
                   <div class="setting-header">
                     <h3>Transcription</h3>
-                    <span class="setting-badge" id="parakeet-status-badge">Checking…</span>
+                    <span class="setting-badge enabled" id="transcription-active-engine-badge">Using Parakeet v3</span>
                   </div>
-                  <p class="setting-description" id="parakeet-engine-description">
-                    Parakeet v3 transcribes audio on this device and automatically detects 25 European languages.
+                  <p class="setting-description" id="transcription-section-description">
+                    Choose which engine transcribes new recordings and imports.
                   </p>
 
+                  <div class="transcription-engine-switcher" role="tablist" aria-label="Transcription engines">
+                    <button type="button"
+                            role="tab"
+                            id="settings-parakeet-tab"
+                            aria-controls="parakeet-engine-card"
+                            aria-selected="true"
+                            tabindex="0">
+                      Parakeet v3
+                    </button>
+                    <button type="button"
+                            role="tab"
+                            id="settings-qwen-tab"
+                            aria-controls="qwen-engine-card"
+                            aria-selected="false"
+                            tabindex="-1">
+                      Qwen3-ASR
+                    </button>
+                  </div>
+
                   <div class="transcription-engine-settings">
-                    <div class="transcription-engine-card is-active" id="parakeet-engine-card">
+                    <div class="transcription-engine-card is-active"
+                         id="parakeet-engine-card"
+                         role="tabpanel"
+                         aria-labelledby="settings-parakeet-tab">
+                      <div class="transcription-panel-head">
+                        <p class="setting-description" id="parakeet-engine-description">
+                          Parakeet v3 transcribes audio on this device and automatically detects 25 European languages.
+                        </p>
+                        <span class="setting-badge" id="parakeet-status-badge">Checking…</span>
+                      </div>
                       <dl class="transcription-engine-facts" id="parakeet-engine-row">
                         <div class="transcription-engine-fact">
                           <dt>Model</dt>
@@ -1841,19 +1937,10 @@
                           <dd id="parakeet-storage-used">Checking…</dd>
                         </div>
                       </dl>
-                      <div class="settings-inline-grid transcription-defaults-grid">
-                        <div class="ai-addon-field">
-                          <label for="settings-default-language">Default language</label>
-                          <select id="settings-default-language" class="device-select" aria-describedby="settings-default-language-hint">
-                            <option value="auto">Auto-detect</option>
-                          </select>
-                          <p class="setting-description" id="settings-default-language-hint">Saved as a label on new recordings and imports. Synced with Record.</p>
-                        </div>
-                        <div class="ai-addon-field" id="parakeet-adapter-row" hidden>
-                          <label for="parakeet-adapter-select">Run Parakeet on</label>
-                          <select id="parakeet-adapter-select" class="device-select" aria-label="Parakeet runtime mode" aria-describedby="parakeet-adapter-hint"></select>
-                          <p class="setting-description" id="parakeet-adapter-hint" hidden></p>
-                        </div>
+                      <div class="ai-addon-field" id="parakeet-adapter-row" hidden>
+                        <label for="parakeet-adapter-select">Run Parakeet on</label>
+                        <select id="parakeet-adapter-select" class="device-select" aria-label="Parakeet runtime mode" aria-describedby="parakeet-adapter-hint"></select>
+                        <p class="setting-description" id="parakeet-adapter-hint" hidden></p>
                       </div>
                       <p class="transcription-engine-status" id="parakeet-status-text" role="status" aria-live="polite">Checking Parakeet…</p>
                       <p class="transcription-engine-active-warning" id="parakeet-active-warning" role="status" hidden>
@@ -1871,6 +1958,7 @@
                       <p class="transcription-engine-clarity setting-description" id="parakeet-setup-clarity" hidden></p>
                       <div id="parakeet-gpu-guidance" class="inline-gpu-guidance" hidden></div>
                       <div class="transcription-engine-actions">
+                        <button type="button" id="parakeet-use-btn" class="btn btn-primary btn-small" hidden>Use Parakeet v3</button>
                         <button type="button" id="parakeet-setup-btn" class="btn btn-primary btn-small" hidden>Download model</button>
                         <button type="button" id="parakeet-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
                         <button type="button" id="parakeet-recheck-btn" class="btn btn-secondary btn-small" hidden>Recheck</button>
@@ -1882,6 +1970,47 @@
                         <summary>About Parakeet v3</summary>
                         <p>Parakeet v3 runs on the CPU (int8) or a supported NVIDIA GPU on Windows and Linux, and on Apple Silicon Macs. Languages: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian. Existing transcripts in other languages stay readable, searchable and exportable.</p>
                       </details>
+                    </div>
+
+                    <div class="transcription-engine-card"
+                         id="qwen-engine-card"
+                         role="tabpanel"
+                         aria-labelledby="settings-qwen-tab"
+                         hidden>
+                      <p class="setting-description" id="qwen-engine-description">
+                        52 languages, including Persian (Farsi). Transcription runs on this device.
+                      </p>
+                      <p class="transcription-engine-operation-error" id="qwen-engine-unsupported" role="status" hidden></p>
+                      <div id="qwen-model-list" class="transcription-model-list"></div>
+                    </div>
+                  </div>
+
+                  <div class="transcription-shared-defaults">
+                    <div class="ai-addon-field">
+                      <label for="settings-default-language">Default language</label>
+                      <select id="settings-default-language" class="device-select" aria-describedby="settings-default-language-hint">
+                        <option value="auto">Auto-detect</option>
+                      </select>
+                      <p class="setting-description" id="settings-default-language-hint">Parakeet detects the language automatically. Saved as a label on new recordings and imports. Synced with Record.</p>
+                    </div>
+
+                    <div id="qwen-vocabulary-field" class="ai-addon-field" hidden>
+                      <label for="qwen-custom-vocabulary">Custom vocabulary (optional)</label>
+                      <textarea id="qwen-custom-vocabulary"
+                                class="transcription-vocabulary"
+                                rows="3"
+                                maxlength="1000"
+                                dir="auto"
+                                spellcheck="false"
+                                autocomplete="off"
+                                aria-describedby="qwen-vocabulary-hint qwen-vocabulary-count"
+                                placeholder="metformin, HbA1c, فشار خون"></textarea>
+                      <div class="transcription-vocabulary-footer">
+                        <p id="qwen-vocabulary-hint" class="setting-description">
+                          Separate terms with commas or new lines. Help Qwen3-ASR recognise medical, technical or mixed-language terms. Saved only on this device.
+                        </p>
+                        <span id="qwen-vocabulary-count" class="transcription-vocabulary-count" dir="ltr">0 / 1000</span>
+                      </div>
                     </div>
                   </div>
                 </div>

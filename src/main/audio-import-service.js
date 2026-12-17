@@ -107,13 +107,31 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
       return { success: false, code: 'IMPORT_INVALID_TAG', error: tagError.message || 'Unsupported recording tag.' };
     }
     const source = selected;
+    const rawSelection = options && options.transcriptionSelection && typeof options.transcriptionSelection === 'object'
+      ? { ...options.transcriptionSelection }
+      : null;
+    const hasTopLevelSelection = Boolean(
+      options && (options.engine || options.modelId || options.contextTerms || options.device),
+    );
+    const effectiveTranscriptionSelection = rawSelection || hasTopLevelSelection
+      ? {
+        ...(options && options.engine ? { engine: options.engine } : {}),
+        ...(options && options.modelId ? { modelId: options.modelId } : {}),
+        ...(options && options.device ? { device: options.device } : {}),
+        ...(options && options.contextTerms ? { contextTerms: options.contextTerms } : {}),
+        ...(rawSelection || {}),
+      }
+      : options.transcriptionSelection;
+    const validationOptions = effectiveTranscriptionSelection !== undefined
+      ? { ...options, transcriptionSelection: effectiveTranscriptionSelection }
+      : options;
     const operation = { cancelled: false, child: null, phase: 'preparing', promise: null };
     active = operation;
     operation.promise = (async () => {
       let staging;
       let reservedStagingKey = null;
       try {
-        await validateImportSelection(options);
+        await validateImportSelection(validationOptions);
         sendToRenderer('import-audio-progress', { phase: 'preparing' });
         const recordingsDir = getRecordingsDir();
         await fs.promises.mkdir(recordingsDir, { recursive: true });
@@ -127,13 +145,13 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
         const output = path.join(staging, 'audio.opus');
         const duration = await convert(source, output, operation);
         if (operation.cancelled || isQuitCommitted()) throw Object.assign(new Error('Import cancelled.'), { code: 'IMPORT_CANCELLED' });
-        await validateImportSelection(options);
+        await validateImportSelection(validationOptions);
         if (operation.cancelled || isQuitCommitted()) throw Object.assign(new Error('Import cancelled.'), { code: 'IMPORT_CANCELLED' });
         operation.phase = 'saving';
         sendToRenderer('import-audio-progress', { phase: 'saving' });
         const result = await finalizeRecordingTranscription({ audioPath: output, duration,
           title: path.basename(source, path.extname(source)), language: options.language,
-          modelSize: options.modelSize, transcriptionSelection: options.transcriptionSelection,
+          modelSize: options.modelSize, transcriptionSelection: effectiveTranscriptionSelection,
           ...(normalizedTag ? { tag: normalizedTag } : {}) });
         if (result && (result.success || result.meeting || result.pendingMeeting)) selected = null;
         if (result && !result.success) {

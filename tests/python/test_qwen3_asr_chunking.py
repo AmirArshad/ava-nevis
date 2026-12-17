@@ -33,7 +33,18 @@ def _write_pcm_wav(path: Path, *, duration_sec: float, sample_rate: int = 16000)
 
 
 def test_no_onnxruntime_imported_by_chunking_module():
-    assert "onnxruntime" not in sys.modules
+    import subprocess
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; import backend.transcription.qwen3_asr_chunking; assert 'onnxruntime' not in sys.modules",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
 def test_parse_silencedetect_output_extracts_intervals():
@@ -116,7 +127,6 @@ def test_short_clip_produces_single_chunk_without_silencedetect(tmp_path, monkey
 
     # Context manager exit must clean up the jailed temp dir.
     assert not created_dir.exists()
-    assert "onnxruntime" not in sys.modules
 
 
 def test_long_clip_silence_bounded_split_and_cleanup(tmp_path, monkeypatch):
@@ -164,7 +174,6 @@ def test_long_clip_silence_bounded_split_and_cleanup(tmp_path, monkeypatch):
         session.cleanup()
 
     assert not job_dir.exists()
-    assert "onnxruntime" not in sys.modules
 
 
 def test_temp_dir_cleaned_up_when_ffmpeg_decode_fails(tmp_path, monkeypatch):

@@ -41,7 +41,18 @@ def _write_pcm_wav(path: Path, *, duration_sec: float, sample_rate: int = 16000)
 
 
 def test_no_onnxruntime_imported_by_transcriber_or_bootstrap():
-    assert "onnxruntime" not in sys.modules
+    import subprocess
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; import backend.transcription.qwen3_asr_transcriber; import backend.transcription.qwen3_asr_bootstrap; assert 'onnxruntime' not in sys.modules",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
 def test_sanitize_context_terms_strips_controls_preserves_farsi_zwnj_and_caps_length():
@@ -301,7 +312,6 @@ def test_transcribe_file_multi_chunk_end_to_end_with_mocked_crispasr(tmp_path, m
 
     # Temp directory must be cleaned up after completion.
     assert list(temp_root.iterdir()) == []
-    assert "onnxruntime" not in sys.modules
 
 
 def test_crispasr_nonzero_exit_raises_and_cleans_temp_dir(tmp_path, monkeypatch):
@@ -468,4 +478,3 @@ def test_bootstrap_validate_and_transcribe_cli(tmp_path, monkeypatch, capsys):
     assert out_md.is_file()
     assert MIXED_FARSI_MEDICAL in out_md.read_text(encoding="utf-8")
     assert list(temp_root.iterdir()) == []
-    assert "onnxruntime" not in sys.modules

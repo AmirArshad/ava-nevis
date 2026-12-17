@@ -22,7 +22,7 @@ function failingFirst(error) {
 }
 
 test('every mirror pins full commits in the avanevis organisation', () => {
-  assert.equal(MODEL_MIRRORS.length, 4);
+  assert.equal(MODEL_MIRRORS.length, 6);
   for (const mirror of MODEL_MIRRORS) {
     assert.match(mirror.repository, /^avanevis\/[\w.-]+$/);
     assert.match(mirror.revision, /^[0-9a-f]{40}$/);

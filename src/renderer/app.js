@@ -42,6 +42,12 @@ const {
   resolveActivityRenameCommit,
 } = window.transcriptionActivityHelpers;
 const {
+  ENGINE_PARAKEET = 'parakeet',
+  ENGINE_QWEN3_ASR = 'qwen3-asr',
+  QWEN3_ASR_MAX_CONTEXT_CHARS = 1000,
+  normalizeActiveEngine,
+  normalizeQwenModelId,
+  clampQwenContextTerms,
   normalizeTranscriptionEnginePreferences,
   updateTranscriptionEnginePreferences,
   snapshotTranscriptionSelection: snapshotEngineSelection,
@@ -53,6 +59,10 @@ const {
   resolveTranscriptionRetryAvailability,
   buildParakeetSettingsView,
   getParakeetDownloadConsentMessage,
+  describeQwen3AsrModel,
+  formatActiveTranscriptionEngineLabel,
+  getQwen3AsrRemoveConfirmMessage,
+  buildQwen3AsrSettingsView,
 } = window.transcriptionEngineHelpers;
 const {
   getRecoveryPromptView,
@@ -98,6 +108,7 @@ const {
   isOnboardingSetupPrimary,
   buildOnboardingCudaStepView,
   buildOnboardingTranscriptionStepView,
+  buildOnboardingQwenStepView,
   buildOnboardingSettingsStepView,
   buildOnboardingAddonsStepView,
   buildOnboardingFinishStepView,
@@ -362,6 +373,17 @@ let transcriptionEnginePreferences = {
   whisper: { language: 'en', modelSize: 'small' },
 };
 let parakeetEngineStatus = null;
+let qwenEngineStatus = null;
+let qwenEngineSettingsBusy = false;
+let qwenEngineOperation = null;
+let qwenEngineOperationModelId = '';
+let qwenSetupProgress = null;
+let qwenSetupOperationId = null;
+let qwenSetupCancelRequested = false;
+let qwenSetupCancelSent = false;
+let qwenEngineOperationError = '';
+let qwenEngineOperationErrorModelId = '';
+let settingsTranscriptionActiveTab = 'parakeet';
 let parakeetCudaMigrationStatus = null;
 let cudaMigrationListenersBound = false;
 /** Clicks this soon after the preview changed under the pointer do not count as consent. */
@@ -2163,7 +2185,12 @@ function buildSpeakerRow(prefix, sample, names, player, signal) {
 
 function setHistorySpeakerLabel(button, speaker, names) {
   const name = names[speaker] || speaker;
-  button.textContent = name;
+  const bdi = typeof button.querySelector === 'function' ? button.querySelector('bdi') : null;
+  if (bdi) {
+    bdi.textContent = name;
+  } else {
+    button.textContent = name;
+  }
   button.setAttribute('aria-label', `Edit name for ${name}`);
 }
 
@@ -2443,6 +2470,11 @@ function renderHistoryTranscriptMarkdown(transcriptEl, markdown, segments = pars
   if (!segments.length) {
     transcriptEl.classList.add('markdown-body');
     renderMarkdownInto(transcriptEl, markdown);
+    if (typeof transcriptEl.querySelectorAll === 'function') {
+      transcriptEl.querySelectorAll('p, li, blockquote').forEach((el) => {
+        el.setAttribute('dir', 'auto');
+      });
+    }
     return;
   }
 
@@ -2461,12 +2493,14 @@ function renderHistoryTranscriptMarkdown(transcriptEl, markdown, segments = pars
 
     const meta = document.createElement('div');
     meta.className = 'history-transcript-meta';
+    meta.setAttribute('dir', 'ltr');
 
     if (startSec !== null) {
       const timestamp = document.createElement('button');
       timestamp.type = 'button';
       timestamp.title = `Jump audio to ${segment.start}`;
       timestamp.setAttribute('aria-label', `Jump audio to ${segment.start}`);
+      timestamp.setAttribute('dir', 'ltr');
       timestamp.addEventListener('click', () => seekMeetingAudio(startSec));
       timestamp.className = 'history-transcript-timestamp';
       timestamp.textContent = `[${segment.start} - ${segment.end}]`;
@@ -2477,19 +2511,24 @@ function renderHistoryTranscriptMarkdown(transcriptEl, markdown, segments = pars
       const editable = historySpeakers && isCanonicalSpeakerKey(segment.speaker);
       const speaker = document.createElement(editable ? 'button' : 'span');
       speaker.className = 'history-transcript-speaker';
+      speaker.setAttribute('dir', 'ltr');
+      const speakerBdi = document.createElement('bdi');
+      speakerBdi.setAttribute('dir', 'auto');
+      speaker.appendChild(speakerBdi);
       if (editable) {
         speaker.type = 'button';
         speaker.dataset.speakerKey = segment.speaker;
         setHistorySpeakerLabel(speaker, segment.speaker, historySpeakers.names);
         speaker.addEventListener('click', () => focusHistorySpeaker(segment.speaker));
       } else {
-        speaker.textContent = segment.speaker;
+        speakerBdi.textContent = segment.speaker;
       }
       meta.appendChild(speaker);
     }
 
     const text = document.createElement('div');
     text.className = 'history-transcript-text';
+    text.setAttribute('dir', 'auto');
     text.textContent = segment.text || '';
 
     segmentDiv.append(meta, text);
@@ -3356,8 +3395,24 @@ function getParakeetOperation() {
   return parakeetEngineOperation || getUntrackedParakeetSetup()?.operation || null;
 }
 
-/** The one Parakeet state behind the Record banner and the Start prompt. */
+/** The one active-engine state behind the Record banner and the Start prompt. */
 function getParakeetRecordStatus() {
+  const activeEngine = typeof transcriptionEnginePreferences !== 'undefined'
+    && transcriptionEnginePreferences
+    && transcriptionEnginePreferences.activeEngine === 'qwen3-asr'
+    ? 'qwen3-asr'
+    : 'parakeet';
+  if (activeEngine === 'qwen3-asr') {
+    const modelId = transcriptionEnginePreferences?.qwen3Asr?.modelId || 'qwen3-asr-0.6b';
+    const models = Array.isArray(qwenEngineStatus?.models) ? qwenEngineStatus.models : [];
+    const activeModel = models.find((entry) => entry && entry.id === modelId) || null;
+    if (activeModel && activeModel.ready) {
+      return { status: 'ready', installed: true, engine: 'qwen3-asr', modelId };
+    }
+    if (qwenEngineOperation === 'install' || qwenEngineOperation === 'repair') {
+      return { status: 'downloading', installed: Boolean(activeModel?.installed), engine: 'qwen3-asr', modelId };
+    }
+  }
   return resolveParakeetRecordStatus(parakeetEngineStatus, getParakeetOperation());
 }
 
@@ -3661,30 +3716,68 @@ function persistTranscriptionEnginePreferences(updates = {}) {
   return transcriptionEnginePreferences;
 }
 
-// Fill a <select> with Auto-detect + Parakeet v3's 25 languages (one list for
-// Record, import and Settings) and select the given value.
-function populateTranscriptionLanguageSelect(select, value) {
+// Fill a <select> with Auto-detect + the active engine's supported languages
+// (one list for Record, import, onboarding, and Settings) and select the value.
+function populateTranscriptionLanguageSelect(select, value, engine = null) {
   if (!select) return;
-  if (select.dataset?.languageOptions !== 'parakeet-v3') {
-    const options = buildTranscriptionLanguageOptions().map((entry) => {
+  const activeEngine = engine
+    || (typeof transcriptionEnginePreferences !== 'undefined' && transcriptionEnginePreferences?.activeEngine)
+    || 'parakeet';
+  if (select.dataset?.languageOptions !== activeEngine) {
+    const options = buildTranscriptionLanguageOptions(activeEngine).map((entry) => {
       const option = document.createElement('option');
       option.value = entry.value;
       option.textContent = entry.label;
       return option;
     });
     select.replaceChildren(...options);
-    if (select.dataset) select.dataset.languageOptions = 'parakeet-v3';
+    if (select.dataset) select.dataset.languageOptions = activeEngine;
   }
-  select.value = isSupportedTranscriptionLanguage(value) && value ? value : 'auto';
+  select.value = isSupportedTranscriptionLanguage(value, activeEngine) && value ? value : 'auto';
 }
 
 function syncTranscriptionLanguageControls() {
+  const activeEngine = transcriptionEnginePreferences?.activeEngine || 'parakeet';
   const language = transcriptionEnginePreferences.transcriptionLanguage || 'auto';
-  populateTranscriptionLanguageSelect(languageSelect, language);
-  const settingsLangSelect = typeof document !== 'undefined' && typeof document.getElementById === 'function'
-    ? document.getElementById('settings-default-language')
-    : null;
-  populateTranscriptionLanguageSelect(settingsLangSelect, language);
+  populateTranscriptionLanguageSelect(languageSelect, language, activeEngine);
+  if (languageSelect) {
+    languageSelect.title = activeEngine === 'qwen3-asr'
+      ? 'Choose the main spoken language or use Auto-detect for mixed-language audio.'
+      : 'The spoken language is detected automatically. Your selection only labels the recording.';
+  }
+  const hasDoc = typeof document !== 'undefined' && typeof document.getElementById === 'function';
+  const settingsLangSelect = hasDoc ? document.getElementById('settings-default-language') : null;
+  populateTranscriptionLanguageSelect(settingsLangSelect, language, activeEngine);
+  const settingsLangHint = hasDoc ? document.getElementById('settings-default-language-hint') : null;
+  if (settingsLangHint) {
+    settingsLangHint.textContent = activeEngine === 'qwen3-asr'
+      ? 'Choose the main spoken language or use Auto-detect for mixed-language audio.'
+      : 'Parakeet detects the language automatically. Saved as a label on new recordings and imports. Synced with Record.';
+  }
+  const importLangSelect = hasDoc ? document.getElementById('import-audio-language') : null;
+  if (importLangSelect) {
+    populateTranscriptionLanguageSelect(importLangSelect, importLangSelect.value || language, activeEngine);
+  }
+  const onboardingLangSelect = hasDoc ? document.getElementById('onboarding-language-select') : null;
+  if (onboardingLangSelect && !(typeof onboardingWizardOpen !== 'undefined' && onboardingWizardOpen)) {
+    populateTranscriptionLanguageSelect(onboardingLangSelect, language, activeEngine);
+  }
+  const vocabField = hasDoc ? document.getElementById('qwen-vocabulary-field') : null;
+  if (vocabField) {
+    vocabField.hidden = activeEngine !== 'qwen3-asr';
+  }
+  const vocabInput = hasDoc ? document.getElementById('qwen-custom-vocabulary') : null;
+  const vocabCount = hasDoc ? document.getElementById('qwen-vocabulary-count') : null;
+  const vocabValue = typeof transcriptionEnginePreferences?.qwen3Asr?.contextTerms === 'string'
+    ? transcriptionEnginePreferences.qwen3Asr.contextTerms
+    : '';
+  const maxChars = typeof QWEN3_ASR_MAX_CONTEXT_CHARS === 'number' ? QWEN3_ASR_MAX_CONTEXT_CHARS : 1000;
+  if (vocabInput && document.activeElement !== vocabInput) {
+    vocabInput.value = vocabValue;
+  }
+  if (vocabCount) {
+    vocabCount.textContent = `${Array.from(vocabInput ? vocabInput.value : vocabValue).length} / ${maxChars}`;
+  }
 }
 
 // Load the saved transcription preferences once at startup, migrating them
@@ -6428,7 +6521,10 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
   }
 
   activeRecordingTranscriptionSelection = snapshotTranscriptionSelection();
-  const selectionCheck = isSupportedTranscriptionLanguage(activeRecordingTranscriptionSelection.language)
+  const selectionCheck = isSupportedTranscriptionLanguage(
+    activeRecordingTranscriptionSelection.language,
+    activeRecordingTranscriptionSelection.engine,
+  )
     ? { ok: true }
     : { ok: false };
   if (!selectionCheck.ok) {
@@ -7474,10 +7570,13 @@ async function transcribeAudio(options = {}) {
     || activeRecordingTranscriptionSelection
     || snapshotTranscriptionSelection();
   const language = capturedSelection?.language || 'auto';
-  const modelSize = 'Parakeet v3';
+  const capturedEngine = capturedSelection?.engine || 'parakeet';
+  const modelSize = capturedEngine === 'qwen3-asr'
+    ? (capturedSelection?.modelId === 'qwen3-asr-1.7b' ? 'Qwen3-ASR 1.7B' : 'Qwen3-ASR 0.6B')
+    : 'Parakeet v3';
   const stopErrorNote = typeof options.stopErrorNote === 'string' ? options.stopErrorNote : '';
 
-  const selection = isSupportedTranscriptionLanguage(language) ? { ok: true } : { ok: false };
+  const selection = isSupportedTranscriptionLanguage(language, capturedEngine) ? { ok: true } : { ok: false };
   if (!selection.ok) {
     reportUnsupportedTranscriptionSelection(selection);
     activeRecordingTranscriptionSelection = null;
@@ -10971,11 +11070,24 @@ function renderTranscriptionEngineSettings() {
     parakeetBadge.classList.add(isBusy ? 'installing' : (view.state === 'ready' ? 'enabled' : 'disabled'));
   }
 
+  const activeEngine = typeof transcriptionEnginePreferences !== 'undefined' && transcriptionEnginePreferences?.activeEngine
+    ? transcriptionEnginePreferences.activeEngine
+    : 'parakeet';
+  const activeEngineBadge = document.getElementById('transcription-active-engine-badge');
+  if (activeEngineBadge && typeof formatActiveTranscriptionEngineLabel === 'function') {
+    activeEngineBadge.textContent = formatActiveTranscriptionEngineLabel(transcriptionEnginePreferences);
+  }
+  const parakeetUseBtn = document.getElementById('parakeet-use-btn');
+  if (parakeetUseBtn) {
+    parakeetUseBtn.hidden = !(view.state === 'ready' && activeEngine !== 'parakeet');
+    parakeetUseBtn.disabled = isParakeetActionBlocked();
+  }
+
   parakeetStatusText.textContent = view.statusText;
   if (parakeetStatusText.classList) {
     parakeetStatusText.classList.toggle('sr-only', view.state === 'ready');
   }
-  if (parakeetActiveWarning) parakeetActiveWarning.hidden = !view.activeUnavailable;
+  if (parakeetActiveWarning) parakeetActiveWarning.hidden = activeEngine !== 'parakeet' || !view.activeUnavailable;
   if (operationError) {
     operationError.textContent = parakeetEngineOperationError;
     operationError.hidden = !parakeetEngineOperationError;
@@ -11119,11 +11231,412 @@ function renderTranscriptionEngineSettings() {
   }
   const repairButton = document.getElementById('parakeet-repair-btn');
   if (repairButton) repairButton.textContent = 'Repair';
+  if (typeof renderQwen3AsrSettings === 'function') {
+    renderQwen3AsrSettings();
+  }
   if (typeof syncCudaMigrationActivity === 'function') {
     syncCudaMigrationActivity();
   }
   if (typeof renderOnboardingWizardIfOpen === 'function') {
     renderOnboardingWizardIfOpen();
+  }
+}
+
+function setSettingsTranscriptionTab(tabEngine, { focus = false } = {}) {
+  const nextTab = tabEngine === 'qwen3-asr' ? 'qwen3-asr' : 'parakeet';
+  settingsTranscriptionActiveTab = nextTab;
+  const parakeetTab = document.getElementById('settings-parakeet-tab');
+  const qwenTab = document.getElementById('settings-qwen-tab');
+  const parakeetPanel = document.getElementById('parakeet-engine-card');
+  const qwenPanel = document.getElementById('qwen-engine-card');
+  const isQwen = nextTab === 'qwen3-asr';
+
+  if (parakeetTab) {
+    parakeetTab.setAttribute('aria-selected', isQwen ? 'false' : 'true');
+    parakeetTab.tabIndex = isQwen ? -1 : 0;
+  }
+  if (qwenTab) {
+    qwenTab.setAttribute('aria-selected', isQwen ? 'true' : 'false');
+    qwenTab.tabIndex = isQwen ? 0 : -1;
+  }
+  if (parakeetPanel) parakeetPanel.hidden = isQwen;
+  if (qwenPanel) qwenPanel.hidden = !isQwen;
+
+  if (focus) {
+    (isQwen ? qwenTab : parakeetTab)?.focus();
+  }
+  if (isQwen && qwenEngineStatus === null && typeof refreshQwen3AsrEngineStatus === 'function') {
+    void refreshQwen3AsrEngineStatus();
+  }
+}
+
+function isQwenActionBlocked() {
+  return Boolean(
+    qwenEngineSettingsBusy
+    || (typeof cudaMigrationUiState !== 'undefined' && cudaMigrationUiState && cudaMigrationUiState.busy),
+  );
+}
+
+function renderQwen3AsrSettings() {
+  const listEl = document.getElementById('qwen-model-list');
+  if (!listEl || typeof buildQwen3AsrSettingsView !== 'function') return;
+
+  const activeEngine = transcriptionEnginePreferences?.activeEngine || 'parakeet';
+  const activeModelId = transcriptionEnginePreferences?.qwen3Asr?.modelId || 'qwen3-asr-0.6b';
+  const view = buildQwen3AsrSettingsView({
+    status: qwenEngineStatus,
+    activeEngine,
+    activeModelId,
+    operation: qwenEngineOperation,
+    operationModelId: qwenEngineOperationModelId,
+    progress: qwenSetupProgress,
+    error: qwenEngineOperationError,
+    errorModelId: qwenEngineOperationErrorModelId,
+    cancelRequested: qwenSetupCancelRequested,
+    actionBlocked: isQwenActionBlocked(),
+    formatBytes,
+  });
+
+  const unsupportedEl = document.getElementById('qwen-engine-unsupported');
+  if (unsupportedEl) {
+    unsupportedEl.textContent = view.unsupportedMessage || '';
+    unsupportedEl.hidden = view.supported || !view.unsupportedMessage;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const model of view.models) {
+    const row = document.createElement('div');
+    row.className = 'transcription-model-row';
+    row.dataset.modelId = model.id;
+
+    const heading = document.createElement('div');
+    heading.className = 'transcription-model-heading';
+
+    const title = document.createElement('span');
+    title.className = 'transcription-model-title';
+    title.textContent = model.title;
+
+    const badges = document.createElement('span');
+    badges.className = 'transcription-model-badges';
+    if (model.fitBadge) {
+      const fitPill = document.createElement('span');
+      fitPill.className = `onboarding-pill${model.fitBadgeTone === 'accent' ? ' is-accent' : (model.fitBadgeTone === 'warn' ? ' is-warn' : '')}`;
+      fitPill.textContent = model.fitBadge;
+      badges.appendChild(fitPill);
+    }
+    if (model.statusBadge) {
+      const statusBadge = document.createElement('span');
+      statusBadge.className = `setting-badge${model.statusBadgeTone ? ` ${model.statusBadgeTone}` : ''}`;
+      statusBadge.textContent = model.statusBadge;
+      badges.appendChild(statusBadge);
+    }
+    heading.append(title, badges);
+    row.appendChild(heading);
+
+    const meta = document.createElement('p');
+    meta.className = 'transcription-model-meta';
+    meta.textContent = model.metaLine;
+    row.appendChild(meta);
+
+    if (model.fitNote) {
+      const fitNote = document.createElement('p');
+      fitNote.className = 'transcription-model-fit-note';
+      fitNote.textContent = model.fitNote;
+      row.appendChild(fitNote);
+    }
+
+    if (model.errorText) {
+      const errEl = document.createElement('p');
+      errEl.className = 'transcription-engine-operation-error';
+      errEl.setAttribute('role', 'alert');
+      errEl.textContent = model.errorText;
+      row.appendChild(errEl);
+    }
+
+    if (model.progress && model.progress.visible) {
+      const progressWrap = document.createElement('div');
+      progressWrap.className = 'transcription-engine-progress';
+      const track = document.createElement('div');
+      track.className = 'progress-bar-container';
+      track.setAttribute('role', 'progressbar');
+      track.setAttribute('aria-label', `Qwen3-ASR ${model.shortLabel} progress`);
+      track.setAttribute('aria-valuemin', '0');
+      track.setAttribute('aria-valuemax', '100');
+      if (model.progress.percent != null) {
+        track.setAttribute('aria-valuenow', String(model.progress.percent));
+      }
+      const bar = document.createElement('div');
+      bar.className = `progress-bar${model.progress.indeterminate ? ' is-indeterminate' : ''}`;
+      bar.style.width = model.progress.percent == null ? '28%' : `${model.progress.percent}%`;
+      track.appendChild(bar);
+      const text = document.createElement('p');
+      text.className = 'progress-text';
+      text.setAttribute('role', 'status');
+      text.setAttribute('aria-live', 'polite');
+      text.textContent = model.progress.text || '';
+      progressWrap.append(track, text);
+      row.appendChild(progressWrap);
+    }
+
+    if (model.actions.length > 0) {
+      const actionsEl = document.createElement('div');
+      actionsEl.className = 'transcription-model-actions';
+      for (const action of model.actions) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `btn btn-${action.variant} btn-small`;
+        btn.textContent = action.label;
+        btn.disabled = Boolean(action.disabled);
+        btn.dataset.qwenAction = action.id;
+        btn.dataset.modelId = model.id;
+        actionsEl.appendChild(btn);
+      }
+      row.appendChild(actionsEl);
+    }
+
+    frag.appendChild(row);
+  }
+  listEl.replaceChildren(frag);
+}
+
+async function refreshQwen3AsrEngineStatus({ allowWhileBusy = false, includeStorage = true } = {}) {
+  if (qwenEngineSettingsBusy && !allowWhileBusy) return qwenEngineStatus;
+  refreshQwen3AsrEngineStatus._epoch = (refreshQwen3AsrEngineStatus._epoch || 0) + 1;
+  const epoch = refreshQwen3AsrEngineStatus._epoch;
+  let nextStatus = null;
+  let nextError = '';
+  try {
+    if (typeof window.electronAPI?.getTranscriptionEngineStatus !== 'function') {
+      throw new Error('Qwen3-ASR status is unavailable in this version.');
+    }
+    nextStatus = await window.electronAPI.getTranscriptionEngineStatus({
+      engine: 'qwen3-asr',
+      includeStorage,
+    });
+  } catch (error) {
+    nextStatus = { engine: 'qwen3-asr', status: 'unknown', supported: true, models: [] };
+    nextError = error?.message || 'Could not check Qwen3-ASR status.';
+  }
+  if (epoch !== refreshQwen3AsrEngineStatus._epoch || (qwenEngineSettingsBusy && !allowWhileBusy)) {
+    return qwenEngineStatus;
+  }
+  qwenEngineStatus = nextStatus;
+  if (nextError) {
+    qwenEngineOperationError = nextError;
+    qwenEngineOperationErrorModelId = '';
+  }
+  renderTranscriptionEngineSettings();
+  if (typeof updateHomeAiAddonCTA === 'function') {
+    updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
+  }
+  return qwenEngineStatus;
+}
+
+function updateQwenDownloadsIndicator(event) {
+  const modelMeta = typeof describeQwen3AsrModel === 'function'
+    ? describeQwen3AsrModel(event?.modelId || qwenEngineOperationModelId)
+    : { shortLabel: '0.6B' };
+  const phase = String(event?.phase || '').toLowerCase();
+  if (phase === 'completed' || phase === 'cancelled') {
+    if (typeof removeGlobalDownloadEntry === 'function') {
+      removeGlobalDownloadEntry('qwen3-asr');
+    }
+    return;
+  }
+  if (typeof upsertGlobalDownloadEntry !== 'function') return;
+  const isError = phase === 'error';
+  upsertGlobalDownloadEntry({
+    id: 'qwen3-asr',
+    label: `Qwen3-ASR ${modelMeta.shortLabel}`,
+    status: isError ? 'error' : (qwenSetupCancelRequested ? 'cancelling' : 'active'),
+    phase: phase || 'downloading',
+    percent: Number.isFinite(Number(event?.percent)) ? Math.round(Number(event.percent)) : null,
+    downloadedBytes: event?.downloadedBytes,
+    totalBytes: event?.totalBytes,
+    speedBytesPerSec: event?.speedBytesPerSec,
+    etaSeconds: event?.etaSeconds,
+    message: event?.message || (isError ? 'Qwen3-ASR setup failed.' : `Downloading Qwen3-ASR ${modelMeta.shortLabel}…`),
+    settingsTarget: 'transcription',
+  }, {
+    onCancel: () => cancelQwen3AsrSetup(),
+  });
+}
+
+function handleQwen3AsrSetupProgress(event) {
+  if (!event) return;
+  updateQwenDownloadsIndicator(event);
+  const phase = String(event.phase || '').toLowerCase();
+  const isTerminal = phase === 'completed' || phase === 'cancelled' || phase === 'error';
+  if (!qwenEngineSettingsBusy) {
+    if (isTerminal) {
+      void refreshQwen3AsrEngineStatus();
+    }
+    return;
+  }
+  if (isTerminal) return;
+  const operationId = String(event.operationId || '');
+  if (qwenSetupOperationId && operationId && operationId !== qwenSetupOperationId) return;
+  if (operationId) qwenSetupOperationId = operationId;
+  if (event.modelId) qwenEngineOperationModelId = String(event.modelId);
+  qwenSetupProgress = {
+    phase: event.phase,
+    percent: event.percent,
+    downloadedBytes: event.downloadedBytes,
+    totalBytes: event.totalBytes,
+    speedBytesPerSec: event.speedBytesPerSec,
+    etaSeconds: event.etaSeconds,
+    message: event.message,
+  };
+  if (qwenSetupCancelRequested) void sendQwen3AsrSetupCancellation();
+  renderTranscriptionEngineSettings();
+}
+
+async function sendQwen3AsrSetupCancellation() {
+  if (!qwenSetupOperationId || qwenSetupCancelSent) return;
+  qwenSetupCancelSent = true;
+  try {
+    await window.electronAPI.cancelTranscriptionEngineSetup({
+      engine: 'qwen3-asr',
+      operationId: qwenSetupOperationId,
+    });
+  } catch (error) {
+    qwenEngineOperationError = error?.message || 'Could not cancel Qwen3-ASR setup.';
+    qwenEngineOperationErrorModelId = qwenEngineOperationModelId;
+    renderTranscriptionEngineSettings();
+  }
+}
+
+async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess = false } = {}) {
+  if (isQwenActionBlocked()) return;
+  const normalizedModelId = typeof normalizeQwenModelId === 'function'
+    ? normalizeQwenModelId(modelId)
+    : (modelId || 'qwen3-asr-0.6b');
+  if (typeof ensureParakeetSetupProgressListener === 'function') {
+    ensureParakeetSetupProgressListener();
+  }
+  qwenEngineSettingsBusy = true;
+  qwenEngineOperation = repair ? 'repair' : 'install';
+  qwenEngineOperationModelId = normalizedModelId;
+  qwenSetupProgress = { phase: 'downloading', percent: null };
+  qwenSetupOperationId = null;
+  qwenSetupCancelRequested = false;
+  qwenSetupCancelSent = false;
+  qwenEngineOperationError = '';
+  qwenEngineOperationErrorModelId = '';
+  updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'downloading' });
+  renderTranscriptionEngineSettings();
+
+  try {
+    const result = await window.electronAPI.setupTranscriptionEngine({
+      engine: 'qwen3-asr',
+      modelId: normalizedModelId,
+      ...(repair ? { repair: true } : {}),
+    });
+    if (result && result.ok === false
+        && result.code !== 'QWEN3_ASR_SETUP_CANCELLED'
+        && result.code !== 'AI_ADDON_SETUP_CANCELLED') {
+      qwenEngineOperationError = result.message || 'Qwen3-ASR setup did not finish.';
+      qwenEngineOperationErrorModelId = normalizedModelId;
+      updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'error', message: qwenEngineOperationError });
+    } else if (result && result.ok !== false && !qwenSetupCancelRequested) {
+      updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'completed' });
+      const meta = typeof describeQwen3AsrModel === 'function' ? describeQwen3AsrModel(normalizedModelId) : { shortLabel: normalizedModelId };
+      addLog(`Qwen3-ASR ${meta.shortLabel} is ready on this device.`);
+      if (activateOnSuccess) {
+        persistTranscriptionEnginePreferences({
+          activeEngine: 'qwen3-asr',
+          qwen3Asr: { modelId: normalizedModelId },
+        });
+      }
+    } else {
+      updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'cancelled' });
+    }
+  } catch (error) {
+    qwenEngineOperationError = error?.message || 'Qwen3-ASR setup failed.';
+    qwenEngineOperationErrorModelId = normalizedModelId;
+    updateQwenDownloadsIndicator({
+      modelId: normalizedModelId,
+      phase: qwenSetupCancelRequested ? 'cancelled' : 'error',
+      message: qwenEngineOperationError,
+    });
+  } finally {
+    const savedErr = qwenEngineOperationError;
+    const savedErrModel = qwenEngineOperationErrorModelId;
+    qwenEngineOperation = null;
+    qwenEngineOperationModelId = '';
+    qwenSetupProgress = null;
+    qwenSetupOperationId = null;
+    qwenSetupCancelRequested = false;
+    qwenSetupCancelSent = false;
+    await refreshQwen3AsrEngineStatus({ allowWhileBusy: true });
+    qwenEngineSettingsBusy = false;
+    if (savedErr) {
+      qwenEngineOperationError = savedErr;
+      qwenEngineOperationErrorModelId = savedErrModel;
+    }
+    renderTranscriptionEngineSettings();
+    if (typeof updateHomeAiAddonCTA === 'function') {
+      updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
+    }
+  }
+}
+
+async function cancelQwen3AsrSetup() {
+  if (!qwenEngineSettingsBusy) return;
+  qwenSetupCancelRequested = true;
+  renderTranscriptionEngineSettings();
+  await sendQwen3AsrSetupCancellation();
+}
+
+async function removeQwen3AsrModel(modelId) {
+  if (isQwenActionBlocked()) return;
+  const normalizedModelId = typeof normalizeQwenModelId === 'function'
+    ? normalizeQwenModelId(modelId)
+    : (modelId || 'qwen3-asr-0.6b');
+  const isActive = transcriptionEnginePreferences?.activeEngine === 'qwen3-asr'
+    && (transcriptionEnginePreferences?.qwen3Asr?.modelId || 'qwen3-asr-0.6b') === normalizedModelId;
+  const promptText = typeof getQwen3AsrRemoveConfirmMessage === 'function'
+    ? getQwen3AsrRemoveConfirmMessage(normalizedModelId, { isActive })
+    : `Remove Qwen3-ASR ${normalizedModelId}? Saved recordings and transcripts will stay in History.`;
+  if (typeof confirm === 'function' && !confirm(promptText)) {
+    return;
+  }
+  qwenEngineSettingsBusy = true;
+  qwenEngineOperation = 'remove';
+  qwenEngineOperationModelId = normalizedModelId;
+  qwenEngineOperationError = '';
+  qwenEngineOperationErrorModelId = '';
+  renderTranscriptionEngineSettings();
+  try {
+    const result = await window.electronAPI.removeTranscriptionEngine({
+      engine: 'qwen3-asr',
+      modelId: normalizedModelId,
+    });
+    if (result && result.ok === false) {
+      qwenEngineOperationError = result.message || 'Could not remove Qwen3-ASR model.';
+      qwenEngineOperationErrorModelId = normalizedModelId;
+    } else {
+      const meta = typeof describeQwen3AsrModel === 'function' ? describeQwen3AsrModel(normalizedModelId) : { shortLabel: normalizedModelId };
+      addLog(`Qwen3-ASR ${meta.shortLabel} was removed from this device.`);
+    }
+  } catch (error) {
+    qwenEngineOperationError = error?.message || 'Could not remove Qwen3-ASR model.';
+    qwenEngineOperationErrorModelId = normalizedModelId;
+  } finally {
+    const savedErr = qwenEngineOperationError;
+    const savedErrModel = qwenEngineOperationErrorModelId;
+    qwenEngineOperation = null;
+    qwenEngineOperationModelId = '';
+    await refreshQwen3AsrEngineStatus({ allowWhileBusy: true });
+    qwenEngineSettingsBusy = false;
+    if (savedErr) {
+      qwenEngineOperationError = savedErr;
+      qwenEngineOperationErrorModelId = savedErrModel;
+    }
+    renderTranscriptionEngineSettings();
+    if (typeof updateHomeAiAddonCTA === 'function') {
+      updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
+    }
   }
 }
 
@@ -11216,6 +11729,12 @@ async function sendParakeetSetupCancellation() {
 
 function handleParakeetSetupProgress(event) {
   if (!event) {
+    return;
+  }
+  if (String(event.engine || '').trim().toLowerCase() === 'qwen3-asr') {
+    if (typeof handleQwen3AsrSetupProgress === 'function') {
+      handleQwen3AsrSetupProgress(event);
+    }
     return;
   }
   const wasUntracked = Boolean(getUntrackedParakeetSetup());
@@ -11456,6 +11975,75 @@ function ensureParakeetSetupProgressListener() {
 function setupTranscriptionEngineSettings() {
   if (transcriptionEngineSettingsListenersBound) return;
   transcriptionEngineSettingsListenersBound = true;
+  const parakeetTab = document.getElementById('settings-parakeet-tab');
+  const qwenTab = document.getElementById('settings-qwen-tab');
+  parakeetTab?.addEventListener('click', () => setSettingsTranscriptionTab('parakeet'));
+  qwenTab?.addEventListener('click', () => setSettingsTranscriptionTab('qwen3-asr'));
+  const handleSwitcherKeydown = (event) => {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      event.preventDefault();
+      setSettingsTranscriptionTab(settingsTranscriptionActiveTab === 'qwen3-asr' ? 'parakeet' : 'qwen3-asr', { focus: true });
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      setSettingsTranscriptionTab('parakeet', { focus: true });
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      setSettingsTranscriptionTab('qwen3-asr', { focus: true });
+    }
+  };
+  parakeetTab?.addEventListener('keydown', handleSwitcherKeydown);
+  qwenTab?.addEventListener('keydown', handleSwitcherKeydown);
+  setSettingsTranscriptionTab(transcriptionEnginePreferences?.activeEngine === 'qwen3-asr' ? 'qwen3-asr' : 'parakeet');
+
+  document.getElementById('parakeet-use-btn')?.addEventListener('click', () => {
+    if (isParakeetActionBlocked()) return;
+    persistTranscriptionEnginePreferences({ activeEngine: 'parakeet' });
+    if (typeof updateHomeAiAddonCTA === 'function') {
+      updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
+    }
+  });
+  document.getElementById('qwen-model-list')?.addEventListener('click', (event) => {
+    const btn = event.target?.closest?.('button[data-qwen-action]');
+    if (!btn || btn.disabled) return;
+    const action = btn.dataset.qwenAction;
+    const modelId = btn.dataset.modelId || 'qwen3-asr-0.6b';
+    if (action === 'download') {
+      void setupQwen3AsrModel(modelId, { repair: false });
+    } else if (action === 'repair') {
+      void setupQwen3AsrModel(modelId, { repair: true });
+    } else if (action === 'cancel') {
+      void cancelQwen3AsrSetup();
+    } else if (action === 'use') {
+      persistTranscriptionEnginePreferences({
+        activeEngine: 'qwen3-asr',
+        qwen3Asr: { modelId },
+      });
+      if (typeof updateHomeAiAddonCTA === 'function') {
+        updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
+      }
+    } else if (action === 'remove') {
+      void removeQwen3AsrModel(modelId);
+    }
+  });
+
+  const vocabInput = document.getElementById('qwen-custom-vocabulary');
+  vocabInput?.addEventListener('input', () => {
+    const maxChars = typeof QWEN3_ASR_MAX_CONTEXT_CHARS === 'number' ? QWEN3_ASR_MAX_CONTEXT_CHARS : 1000;
+    const clamped = typeof clampQwenContextTerms === 'function'
+      ? clampQwenContextTerms(vocabInput.value)
+      : String(vocabInput.value || '').slice(0, maxChars);
+    if (vocabInput.value !== clamped) {
+      vocabInput.value = clamped;
+    }
+    const vocabCount = document.getElementById('qwen-vocabulary-count');
+    if (vocabCount) {
+      vocabCount.textContent = `${Array.from(clamped).length} / ${maxChars}`;
+    }
+    persistTranscriptionEnginePreferences({
+      qwen3Asr: { contextTerms: clamped },
+    });
+  });
+
   document.getElementById('parakeet-adapter-select')?.addEventListener('change', (event) => {
     const select = event.target;
     const adapterId = String(select?.value || '').trim();
@@ -11525,7 +12113,10 @@ async function initSettingsTabOnce() {
   }
 
   setupTranscriptionEngineSettings();
-  await refreshTranscriptionEngineStatus();
+  await Promise.all([
+    refreshTranscriptionEngineStatus(),
+    refreshQwen3AsrEngineStatus(),
+  ]);
 
   setupAiAddonSettingsListeners();
   await refreshAiAddonSettings();
@@ -14637,15 +15228,33 @@ function setupAudioImport() {
     if (invoker?.isConnected) invoker.focus();
   }
   function updateFields() {
-    // Parakeet v3 is the only engine (T1); the language list matches Settings.
-    const checking = parakeetEngineStatus == null;
-    const ready = parakeetEngineStatus?.status === 'ready';
-    const languageOk = isSupportedTranscriptionLanguage(language.value);
+    const activeEngine = transcriptionEnginePreferences?.activeEngine || 'parakeet';
+    const isQwen = activeEngine === 'qwen3-asr';
+    let checking = false;
+    let ready = false;
+    if (isQwen) {
+      checking = qwenEngineStatus == null;
+      const modelId = transcriptionEnginePreferences?.qwen3Asr?.modelId || 'qwen3-asr-0.6b';
+      const activeModel = Array.isArray(qwenEngineStatus?.models)
+        ? qwenEngineStatus.models.find((entry) => entry && entry.id === modelId)
+        : null;
+      ready = Boolean(activeModel && activeModel.ready);
+    } else {
+      checking = parakeetEngineStatus == null;
+      ready = parakeetEngineStatus?.status === 'ready';
+    }
+    const languageOk = isSupportedTranscriptionLanguage(language.value, activeEngine);
     byId('guidance').textContent = checking
-      ? 'Checking Parakeet setup…'
+      ? (isQwen ? 'Checking Qwen3-ASR setup…' : 'Checking Parakeet setup…')
       : (!ready
-        ? 'Parakeet needs setup in Settings > Transcription. Cancel to set it up, then import again.'
-        : (!languageOk ? 'Choose Auto-detect or one of the 25 supported languages.' : ''));
+        ? (isQwen
+          ? 'Qwen3-ASR needs setup in Settings > Transcription. Cancel to set it up, then import again.'
+          : 'Parakeet needs setup in Settings > Transcription. Cancel to set it up, then import again.')
+        : (!languageOk
+          ? (isQwen
+            ? 'Choose Auto-detect or a language supported by Qwen3-ASR.'
+            : 'Choose Auto-detect or one of the 25 supported languages.')
+          : ''));
     submit.disabled = checking || !ready || !languageOk;
   }
   async function chooseFile() {
@@ -17954,6 +18563,9 @@ let onboardingWizardStepIndex = 0;
 let onboardingWizardTriggerEl = null;
 let onboardingWizardInertEls = [];
 let onboardingSelectedParakeetAdapterId = '';
+let onboardingSelectedEngineId = '';
+let onboardingExpandedEngineId = null;
+let onboardingSelectedQwenModelId = '';
 let onboardingSelectedSummaryModelId = '';
 let onboardingCudaRechecking = false;
 let onboardingCudaRecheckError = '';
@@ -17976,6 +18588,7 @@ function getOnboardingHardwareContext() {
     systemCuda: typeof lastStoreSystemCudaStatus !== 'undefined' ? lastStoreSystemCudaStatus : null,
     parakeetStatus: typeof parakeetEngineStatus !== 'undefined' ? parakeetEngineStatus : null,
     parakeetCudaStatus: typeof parakeetCudaMigrationStatus !== 'undefined' ? parakeetCudaMigrationStatus : null,
+    qwenStatus: typeof qwenEngineStatus !== 'undefined' ? qwenEngineStatus : null,
     aiStatus: typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null,
   };
 }
@@ -17989,6 +18602,7 @@ function getOnboardingModalFocusableElements(modal) {
     let node = el;
     while (node && node !== root) {
       if (node.hidden) return false;
+      if (node.inert || (typeof node.hasAttribute === 'function' && node.hasAttribute('inert'))) return false;
       if (node.classList && node.classList.contains('hidden')) return false;
       node = node.parentElement;
     }
@@ -18160,11 +18774,120 @@ function getOnboardingTranscriptionView(ctx) {
   });
 }
 
-function renderOnboardingTranscriptionStep(view) {
+function getOnboardingQwenView(ctx) {
+  if (typeof buildOnboardingQwenStepView !== 'function') return null;
+  return buildOnboardingQwenStepView({
+    qwenStatus: ctx?.qwenStatus ?? (typeof qwenEngineStatus !== 'undefined' ? qwenEngineStatus : null),
+    selectedModelId: onboardingSelectedQwenModelId,
+    savedModelId: transcriptionEnginePreferences?.qwen3Asr?.modelId || '',
+    operation: typeof qwenEngineOperation !== 'undefined' ? qwenEngineOperation : null,
+    operationModelId: typeof qwenEngineOperationModelId !== 'undefined' ? qwenEngineOperationModelId : '',
+    progress: typeof qwenSetupProgress !== 'undefined' ? qwenSetupProgress : null,
+    error: typeof qwenEngineOperationError !== 'undefined' ? qwenEngineOperationError : '',
+    cancelRequested: Boolean(typeof qwenSetupCancelRequested !== 'undefined' && qwenSetupCancelRequested),
+    setupBlocked: Boolean(typeof cudaMigrationUiState !== 'undefined' && cudaMigrationUiState && cudaMigrationUiState.busy),
+    formatBytes,
+  });
+}
+
+function setOnboardingEngineDrawerState(card, trigger, drawer, { selected, expanded, disabled }) {
+  if (!card || !trigger || !drawer) return;
+  if (!expanded && typeof document !== 'undefined' && drawer.contains && drawer.contains(document.activeElement)) {
+    trigger.focus?.({ preventScroll: true });
+  }
+  card.classList.toggle('is-selected', Boolean(selected));
+  card.classList.toggle('is-expanded', Boolean(expanded));
+  trigger.setAttribute('aria-pressed', selected ? 'true' : 'false');
+  trigger.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  trigger.disabled = Boolean(disabled);
+  drawer.inert = !expanded;
+  if (expanded) {
+    drawer.removeAttribute?.('inert');
+  } else {
+    drawer.setAttribute?.('inert', '');
+  }
+}
+
+function toggleOnboardingEngineCard(engineId) {
+  const normalized = engineId === 'qwen3-asr' ? 'qwen3-asr' : 'parakeet';
+  const parakeetBusy = Boolean(getParakeetSetupActivity()?.operation);
+  const qwenBusy = Boolean(typeof qwenEngineOperation !== 'undefined' && qwenEngineOperation);
+  if (parakeetBusy || qwenBusy) return;
+
+  if (onboardingExpandedEngineId === normalized) {
+    onboardingExpandedEngineId = null;
+  } else {
+    onboardingSelectedEngineId = normalized;
+    onboardingExpandedEngineId = normalized;
+    if (normalized === 'qwen3-asr' && qwenEngineStatus === null && typeof refreshQwen3AsrEngineStatus === 'function') {
+      void refreshQwen3AsrEngineStatus();
+    }
+  }
+  renderOnboardingWizard();
+}
+
+function renderOnboardingTranscriptionStep(view, qwenView = null) {
   if (!view) return;
-  setOnboardingBadge(document.getElementById('onboarding-parakeet-badge'), view.statusBadge, view.statusTone);
+  const effectiveQwen = qwenView
+    || (typeof getOnboardingQwenView === 'function' && typeof getOnboardingHardwareContext === 'function'
+      ? getOnboardingQwenView(getOnboardingHardwareContext())
+      : null);
+  const anyEngineBusy = Boolean(view.isBusy || (effectiveQwen && effectiveQwen.isBusy));
+  if (typeof onboardingSelectedEngineId !== 'undefined' && typeof onboardingExpandedEngineId !== 'undefined') {
+    if (view.isBusy) {
+      onboardingSelectedEngineId = 'parakeet';
+      onboardingExpandedEngineId = 'parakeet';
+    } else if (effectiveQwen && effectiveQwen.isBusy) {
+      onboardingSelectedEngineId = 'qwen3-asr';
+      onboardingExpandedEngineId = 'qwen3-asr';
+    }
+  }
+
+  const hasQuerySelector = typeof document !== 'undefined' && typeof document.querySelector === 'function';
+  if (hasQuerySelector && typeof setOnboardingEngineDrawerState === 'function') {
+    const parakeetCard = document.querySelector('#onboarding-step-transcription .onboarding-engine-card[data-engine="parakeet-v3"]');
+    const parakeetTrigger = document.getElementById('onboarding-parakeet-trigger');
+    const parakeetDrawer = document.getElementById('onboarding-parakeet-drawer');
+    const qwenCard = document.querySelector('#onboarding-step-transcription .onboarding-engine-card[data-engine="qwen3-asr"]');
+    const qwenTrigger = document.getElementById('onboarding-qwen-trigger');
+    const qwenDrawer = document.getElementById('onboarding-qwen-drawer');
+    const selectedEngine = typeof onboardingSelectedEngineId !== 'undefined' ? onboardingSelectedEngineId : '';
+    const expandedEngine = typeof onboardingExpandedEngineId !== 'undefined' ? onboardingExpandedEngineId : null;
+
+    setOnboardingEngineDrawerState(parakeetCard, parakeetTrigger, parakeetDrawer, {
+      selected: selectedEngine === 'parakeet',
+      expanded: expandedEngine === 'parakeet',
+      disabled: anyEngineBusy,
+    });
+    setOnboardingEngineDrawerState(qwenCard, qwenTrigger, qwenDrawer, {
+      selected: selectedEngine === 'qwen3-asr',
+      expanded: expandedEngine === 'qwen3-asr',
+      disabled: anyEngineBusy,
+    });
+  }
+
+  const parakeetBadge = document.getElementById('onboarding-parakeet-badge');
+  if (parakeetBadge) {
+    parakeetBadge.hidden = !view.isReady;
+    if (view.isReady) setOnboardingBadge(parakeetBadge, 'Ready', 'ready');
+  }
+  const qwenBadge = document.getElementById('onboarding-qwen-badge');
+  if (qwenBadge) {
+    const qwenReady = Boolean(effectiveQwen && effectiveQwen.anyReady);
+    qwenBadge.hidden = !qwenReady;
+    if (qwenReady) setOnboardingBadge(qwenBadge, 'Ready', 'ready');
+  }
+
+  const parakeetReadyNote = document.getElementById('onboarding-parakeet-ready-note');
+  if (parakeetReadyNote) {
+    parakeetReadyNote.hidden = !view.isReady;
+  }
+
   const variantTitleEl = document.getElementById('onboarding-parakeet-variant-title');
-  if (variantTitleEl) variantTitleEl.textContent = view.variantTitle || '';
+  if (variantTitleEl) {
+    variantTitleEl.textContent = view.variantTitle || '';
+    variantTitleEl.hidden = view.isReady || !view.variantTitle;
+  }
 
   const variantDetailEl = document.getElementById('onboarding-parakeet-variant-detail');
   if (variantDetailEl) {
@@ -18287,6 +19010,107 @@ function renderOnboardingTranscriptionStep(view) {
     cancelBtn.disabled = !view.canCancel;
     cancelBtn.textContent = view.cancelButtonLabel || 'Cancel';
   }
+
+  // ---- Qwen3-ASR drawer ----
+  if (!effectiveQwen) return;
+  onboardingSelectedQwenModelId = effectiveQwen.selectedModelId || onboardingSelectedQwenModelId;
+
+  const qwenVariantsEl = document.getElementById('onboarding-qwen-variants');
+  if (qwenVariantsEl) {
+    const signature = effectiveQwen.variants
+      .map((v) => `${v.modelId}:${v.selected ? 1 : 0}:${v.disabled ? 1 : 0}:${v.fitBadge}:${v.detail}`)
+      .join('|');
+    if (qwenVariantsEl.dataset.variantsSignature !== signature) {
+      const frag = document.createDocumentFragment();
+      for (const variant of effectiveQwen.variants) {
+        const label = document.createElement('label');
+        label.className = `onboarding-radio-option${variant.selected ? ' is-selected' : ''}${variant.disabled ? ' is-disabled' : ''}`;
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'onboarding-qwen-variant';
+        radio.value = variant.modelId;
+        radio.checked = Boolean(variant.selected);
+        radio.disabled = Boolean(variant.disabled);
+        radio.addEventListener('change', () => {
+          if (!radio.checked) return;
+          onboardingSelectedQwenModelId = variant.modelId;
+          renderOnboardingWizard();
+        });
+
+        const copy = document.createElement('span');
+        copy.className = 'onboarding-radio-copy';
+        const head = document.createElement('span');
+        head.className = 'onboarding-radio-head';
+        const title = document.createElement('span');
+        title.className = 'onboarding-radio-title';
+        title.textContent = variant.title;
+        head.appendChild(title);
+        if (variant.fitBadge) {
+          const pill = document.createElement('span');
+          pill.className = `onboarding-pill${variant.fitBadgeTone === 'accent' ? ' is-accent' : (variant.fitBadgeTone === 'warn' ? ' is-warn' : '')}`;
+          pill.textContent = variant.fitBadge;
+          head.appendChild(pill);
+        }
+        const detail = document.createElement('span');
+        detail.className = 'onboarding-radio-detail';
+        detail.textContent = variant.detail;
+        copy.append(head, detail);
+        label.append(radio, copy);
+        frag.appendChild(label);
+      }
+      qwenVariantsEl.replaceChildren(frag);
+      qwenVariantsEl.dataset.variantsSignature = signature;
+    }
+  }
+
+  const qwenFitNoteEl = document.getElementById('onboarding-qwen-fit-note');
+  if (qwenFitNoteEl) {
+    qwenFitNoteEl.textContent = effectiveQwen.fitNote || '';
+    qwenFitNoteEl.hidden = !effectiveQwen.fitNote;
+  }
+
+  const qwenDownloadEl = document.getElementById('onboarding-qwen-download-summary');
+  if (qwenDownloadEl) {
+    qwenDownloadEl.textContent = effectiveQwen.downloadSummary || '';
+    qwenDownloadEl.hidden = !effectiveQwen.downloadSummary;
+  }
+
+  const qwenErrorEl = document.getElementById('onboarding-qwen-error');
+  if (qwenErrorEl) {
+    qwenErrorEl.textContent = effectiveQwen.errorText || '';
+    qwenErrorEl.hidden = !effectiveQwen.errorText;
+  }
+
+  const qwenProgWrap = document.getElementById('onboarding-qwen-progress');
+  const qwenProgTrack = document.getElementById('onboarding-qwen-progress-track');
+  const qwenProgBar = document.getElementById('onboarding-qwen-progress-bar');
+  const qwenProgText = document.getElementById('onboarding-qwen-progress-text');
+  if (qwenProgWrap) qwenProgWrap.hidden = !effectiveQwen.progress.visible;
+  if (qwenProgBar) {
+    qwenProgBar.classList.toggle('is-indeterminate', Boolean(effectiveQwen.progress.indeterminate));
+    qwenProgBar.style.width = effectiveQwen.progress.percent == null ? '28%' : `${effectiveQwen.progress.percent}%`;
+  }
+  if (qwenProgTrack) {
+    if (effectiveQwen.progress.percent == null) qwenProgTrack.removeAttribute('aria-valuenow');
+    else qwenProgTrack.setAttribute('aria-valuenow', String(effectiveQwen.progress.percent));
+  }
+  if (qwenProgText) qwenProgText.textContent = effectiveQwen.progress.text || '';
+
+  const qwenSetupBtn = document.getElementById('onboarding-qwen-setup-btn');
+  if (qwenSetupBtn) {
+    qwenSetupBtn.hidden = !effectiveQwen.canSetup;
+    qwenSetupBtn.disabled = Boolean(effectiveQwen.isBusy || effectiveQwen.setupDisabled);
+    qwenSetupBtn.textContent = effectiveQwen.setupButtonLabel || 'Set up Qwen3-ASR';
+    qwenSetupBtn.dataset.operation = effectiveQwen.setupOperation || 'install';
+    qwenSetupBtn.dataset.modelId = effectiveQwen.selectedModelId || 'qwen3-asr-0.6b';
+  }
+
+  const qwenCancelBtn = document.getElementById('onboarding-qwen-cancel-btn');
+  if (qwenCancelBtn) {
+    qwenCancelBtn.hidden = !effectiveQwen.isBusy;
+    qwenCancelBtn.disabled = !effectiveQwen.canCancel;
+    qwenCancelBtn.textContent = effectiveQwen.cancelButtonLabel || 'Cancel';
+  }
 }
 
 function renderOnboardingSettingsStep() {
@@ -18298,15 +19122,17 @@ function renderOnboardingSettingsStep() {
   if (captureEl) {
     captureEl.value = prefs.defaultCaptureMode || 'mic-and-desktop';
   }
+  const chosenEngine = onboardingSelectedEngineId || transcriptionEnginePreferences?.activeEngine || 'parakeet';
   const langEl = document.getElementById('onboarding-language-select');
   if (langEl && typeof populateTranscriptionLanguageSelect === 'function') {
-    populateTranscriptionLanguageSelect(langEl, transcriptionEnginePreferences?.transcriptionLanguage || 'auto');
+    populateTranscriptionLanguageSelect(langEl, transcriptionEnginePreferences?.transcriptionLanguage || 'auto', chosenEngine);
   }
   const view = typeof buildOnboardingSettingsStepView === 'function'
     ? buildOnboardingSettingsStepView({
       selectedMicId: document.getElementById('onboarding-mic-select')?.value || '',
       defaultCaptureMode: prefs.defaultCaptureMode,
       language: transcriptionEnginePreferences?.transcriptionLanguage || 'auto',
+      activeEngine: chosenEngine,
     })
     : null;
   const noteEl = document.getElementById('onboarding-language-note');
@@ -18524,8 +19350,11 @@ function renderOnboardingFinishStep(ctx) {
     ? normalizeSettingsPreferences(loadSettings())
     : { defaultCaptureMode: 'mic-and-desktop' };
 
+  const chosenEngine = onboardingSelectedEngineId || transcriptionEnginePreferences?.activeEngine || 'parakeet';
   const view = buildOnboardingFinishStepView({
     transcriptionView: getOnboardingTranscriptionView(ctx),
+    qwenView: getOnboardingQwenView(ctx),
+    selectedEngine: chosenEngine,
     addonsView: getOnboardingAddonsView(ctx),
     selectedMicName,
     defaultCaptureMode: prefs.defaultCaptureMode,
@@ -18616,8 +19445,9 @@ function renderOnboardingWizard() {
 
   // Render active step content
   const transcriptionView = activeStep.id === 'transcription' ? getOnboardingTranscriptionView(ctx) : null;
+  const qwenView = activeStep.id === 'transcription' ? getOnboardingQwenView(ctx) : null;
   if (activeStep.id === 'cuda') renderOnboardingCudaStep(ctx);
-  else if (activeStep.id === 'transcription') renderOnboardingTranscriptionStep(transcriptionView);
+  else if (activeStep.id === 'transcription') renderOnboardingTranscriptionStep(transcriptionView, qwenView);
   else if (activeStep.id === 'settings') renderOnboardingSettingsStep();
   else if (activeStep.id === 'addons') renderOnboardingAddonsStep(getOnboardingAddonsView(ctx));
   else if (activeStep.id === 'finish') renderOnboardingFinishStep(ctx);
@@ -18632,7 +19462,10 @@ function renderOnboardingWizard() {
   if (skipBtn) skipBtn.hidden = isLast;
   if (backBtn) backBtn.hidden = isFirst;
   if (nextBtn) {
-    const setupIsPrimary = isOnboardingSetupPrimary(activeStep.id, transcriptionView);
+    const setupIsPrimary = isOnboardingSetupPrimary(activeStep.id, transcriptionView, {
+      expandedEngineId: onboardingExpandedEngineId,
+      qwenView,
+    });
     nextBtn.hidden = isLast;
     nextBtn.classList.toggle('btn-primary', !setupIsPrimary);
     nextBtn.classList.toggle('btn-secondary', setupIsPrimary);
@@ -18720,8 +19553,16 @@ function openOnboardingWizard({ mode = 'first-launch', triggerElement = null } =
   onboardingWizardSteps = computeOnboardingSteps({ ...ctx, mode: onboardingWizardMode });
   onboardingWizardStepIndex = 0;
   onboardingSelectedParakeetAdapterId = '';
+  onboardingSelectedEngineId = onboardingWizardMode === 'rerun'
+    ? (transcriptionEnginePreferences?.activeEngine || 'parakeet')
+    : '';
+  onboardingExpandedEngineId = null;
+  onboardingSelectedQwenModelId = transcriptionEnginePreferences?.qwen3Asr?.modelId || '';
   onboardingSelectedSummaryModelId = '';
   onboardingCudaRecheckError = '';
+  if (qwenEngineStatus === null && typeof refreshQwen3AsrEngineStatus === 'function') {
+    void refreshQwen3AsrEngineStatus({ includeStorage: false });
+  }
 
   if (!onboardingWizardOpen) {
     onboardingWizardTriggerEl = triggerElement || document.activeElement || null;
@@ -18853,6 +19694,7 @@ function maybeOpenOnboardingWizard() {
   const decision = evaluateOnboardingStartup({
     settings: typeof loadSettings === 'function' ? loadSettings() : {},
     parakeetStatus: typeof parakeetEngineStatus !== 'undefined' ? parakeetEngineStatus : null,
+    qwenStatus: typeof qwenEngineStatus !== 'undefined' ? qwenEngineStatus : null,
     aiStatus: typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null,
     recordingCount: typeof meetings !== 'undefined' && Array.isArray(meetings) ? meetings.length : 0,
     currentVersion: ONBOARDING_VERSION,
@@ -18893,6 +19735,16 @@ async function startOnboardingParakeetSetup() {
     ensureParakeetSetupProgressListener();
   }
   await setupParakeetEngine(operation, { skipConfirm: true });
+}
+
+async function startOnboardingQwenSetup() {
+  if (isQwenActionBlocked()) return;
+  const setupBtn = document.getElementById('onboarding-qwen-setup-btn');
+  const repair = setupBtn?.dataset?.operation === 'repair';
+  const modelId = setupBtn?.dataset?.modelId || onboardingSelectedQwenModelId || 'qwen3-asr-0.6b';
+  onboardingSelectedEngineId = 'qwen3-asr';
+  onboardingExpandedEngineId = 'qwen3-asr';
+  await setupQwen3AsrModel(modelId, { repair, activateOnSuccess: true });
 }
 
 async function startOnboardingDiarizationSetup() {
@@ -19096,11 +19948,41 @@ function setupOnboardingWizardControls() {
     }
   });
 
+  const onboardingParakeetTrigger = document.getElementById('onboarding-parakeet-trigger');
+  const onboardingQwenTrigger = document.getElementById('onboarding-qwen-trigger');
+  onboardingParakeetTrigger?.addEventListener('click', () => {
+    toggleOnboardingEngineCard('parakeet');
+  });
+  onboardingQwenTrigger?.addEventListener('click', () => {
+    toggleOnboardingEngineCard('qwen3-asr');
+  });
+  const handleEngineTriggerKeydown = (event) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const target = event.currentTarget === onboardingParakeetTrigger ? onboardingQwenTrigger : onboardingParakeetTrigger;
+      target?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      onboardingParakeetTrigger?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      onboardingQwenTrigger?.focus();
+    }
+  };
+  onboardingParakeetTrigger?.addEventListener('keydown', handleEngineTriggerKeydown);
+  onboardingQwenTrigger?.addEventListener('keydown', handleEngineTriggerKeydown);
+
   document.getElementById('onboarding-parakeet-setup-btn')?.addEventListener('click', () => {
     void startOnboardingParakeetSetup();
   });
   document.getElementById('onboarding-parakeet-cancel-btn')?.addEventListener('click', () => {
     void cancelParakeetSetup();
+  });
+  document.getElementById('onboarding-qwen-setup-btn')?.addEventListener('click', () => {
+    void startOnboardingQwenSetup();
+  });
+  document.getElementById('onboarding-qwen-cancel-btn')?.addEventListener('click', () => {
+    void cancelQwen3AsrSetup();
   });
 
   document.getElementById('onboarding-diarization-setup-btn')?.addEventListener('click', () => {

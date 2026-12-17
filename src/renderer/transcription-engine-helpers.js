@@ -9,10 +9,15 @@
   function buildTranscriptionEngineHelpers() {
     'use strict';
 
-    const ENGINE_NAMES = Object.freeze(['whisper', 'parakeet']);
-    // Decision T1 (H-1): Parakeet v3 is the only engine for new work. Saved
-    // Whisper preferences stay readable but no longer select the engine.
-    const ACTIVE_ENGINE = 'parakeet';
+    const ENGINE_PARAKEET = 'parakeet';
+    const ENGINE_QWEN3_ASR = 'qwen3-asr';
+    const ENGINE_NAMES = Object.freeze(['whisper', ENGINE_PARAKEET, ENGINE_QWEN3_ASR]);
+    // Parakeet v3 is the default engine; Qwen3-ASR is selectable after setup.
+    // Saved Whisper preferences stay readable but no longer select an engine.
+    const ACTIVE_ENGINE = ENGINE_PARAKEET;
+    const QWEN3_ASR_MODELS = Object.freeze(['qwen3-asr-0.6b', 'qwen3-asr-1.7b']);
+    const QWEN3_ASR_DEFAULT_MODEL_ID = 'qwen3-asr-0.6b';
+    const QWEN3_ASR_MAX_CONTEXT_CHARS = 1000;
     // Decision T2 (H-2): Parakeet v3's 25 languages plus Auto-detect. This list
     // must match PARAKEET_SUPPORTED_LANGUAGES in
     // src/main/transcription-engine-catalog.js (tests/js pins them together).
@@ -45,6 +50,61 @@
       uk: 'Ukrainian',
     });
     const PARAKEET_SUPPORTED_LANGUAGES = Object.freeze(Object.keys(PARAKEET_LANGUAGE_NAMES));
+    // 30 base ISO language codes supported by Qwen3-ASR (30 languages + 22
+    // Chinese dialects, including Persian/Farsi `fa`). Must match
+    // QWEN3_ASR_SUPPORTED_LANGUAGES in src/main/qwen3-asr-catalog.js.
+    const QWEN3_ASR_LANGUAGE_NAMES = Object.freeze({
+      ar: 'Arabic',
+      cs: 'Czech',
+      da: 'Danish',
+      de: 'German',
+      el: 'Greek',
+      en: 'English',
+      es: 'Spanish',
+      fa: 'Persian (Farsi)',
+      fi: 'Finnish',
+      fil: 'Filipino',
+      fr: 'French',
+      hi: 'Hindi',
+      hu: 'Hungarian',
+      id: 'Indonesian',
+      it: 'Italian',
+      ja: 'Japanese',
+      ko: 'Korean',
+      mk: 'Macedonian',
+      ms: 'Malay',
+      nl: 'Dutch',
+      pl: 'Polish',
+      pt: 'Portuguese',
+      ro: 'Romanian',
+      ru: 'Russian',
+      sv: 'Swedish',
+      th: 'Thai',
+      tr: 'Turkish',
+      vi: 'Vietnamese',
+      yue: 'Cantonese',
+      zh: 'Chinese',
+    });
+    const QWEN3_ASR_SUPPORTED_LANGUAGES = Object.freeze(Object.keys(QWEN3_ASR_LANGUAGE_NAMES));
+    const QWEN3_ASR_PERSIAN_OPTION_LABEL = 'Persian (Farsi) — فارسی';
+    const QWEN3_ASR_MODEL_METADATA = Object.freeze({
+      'qwen3-asr-0.6b': Object.freeze({
+        id: 'qwen3-asr-0.6b',
+        variant: '0.6b',
+        shortLabel: '0.6B',
+        title: '0.6B — Fast & Lightweight',
+        description: 'Good for CPUs and 8 GB RAM',
+        fallbackSizeLabel: '~670 MB',
+      }),
+      'qwen3-asr-1.7b': Object.freeze({
+        id: 'qwen3-asr-1.7b',
+        variant: '1.7b',
+        shortLabel: '1.7B',
+        title: '1.7B — High Accuracy',
+        description: 'Best with a GPU or 16 GB+ RAM',
+        fallbackSizeLabel: '~1.6 GB',
+      }),
+    });
     // Names for languages saved by older versions that Parakeet v3 cannot transcribe.
     const RETIRED_LANGUAGE_NAMES = Object.freeze({
       zh: 'Chinese',
@@ -61,6 +121,74 @@
       'waiting-for-validation',
       'validating',
     ]);
+
+    function normalizeActiveEngine(value) {
+      const normalized = String(value == null ? '' : value).trim().toLowerCase();
+      if (normalized === ENGINE_QWEN3_ASR) return ENGINE_QWEN3_ASR;
+      return ENGINE_PARAKEET;
+    }
+
+    function normalizeQwenModelId(value) {
+      const token = String(value == null ? '' : value).trim().toLowerCase();
+      if (token === 'qwen3-asr-1.7b' || token === '1.7b') return 'qwen3-asr-1.7b';
+      if (token === 'qwen3-asr-0.6b' || token === '0.6b') return 'qwen3-asr-0.6b';
+      return QWEN3_ASR_DEFAULT_MODEL_ID;
+    }
+
+    function clampQwenContextTerms(raw) {
+      if (typeof raw !== 'string') return '';
+      // Strip NUL and non-whitespace ASCII control characters while preserving
+      // Persian characters, ZWNJ (\u200C), newlines, and mixed-language punctuation.
+      // eslint-disable-next-line no-control-regex
+      const cleaned = raw.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/g, '');
+      const chars = Array.from(cleaned);
+      if (chars.length <= QWEN3_ASR_MAX_CONTEXT_CHARS) return cleaned;
+      return chars.slice(0, QWEN3_ASR_MAX_CONTEXT_CHARS).join('');
+    }
+
+    function sanitizeQwenContextTermsForRequest(raw) {
+      if (typeof raw !== 'string') return '';
+      const cleaned = raw
+        .replace(/[\r\n\t]+/g, ' ')
+        // eslint-disable-next-line no-control-regex
+        .replace(/[\x00-\x1F\x7F]+/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!cleaned) return '';
+      const chars = Array.from(cleaned);
+      if (chars.length <= QWEN3_ASR_MAX_CONTEXT_CHARS) return cleaned;
+      return chars.slice(0, QWEN3_ASR_MAX_CONTEXT_CHARS).join('').trimEnd();
+    }
+
+    function sanitizeQwen3AsrPreference(value) {
+      if (!value || typeof value !== 'object') return null;
+      const hasModelId = typeof value.modelId === 'string' && value.modelId.trim() !== '';
+      const modelId = hasModelId ? normalizeQwenModelId(value.modelId) : '';
+      const hasContextTerms = typeof value.contextTerms === 'string';
+      const contextTerms = hasContextTerms ? clampQwenContextTerms(value.contextTerms) : '';
+      const device = typeof value.device === 'string' && value.device.trim()
+        ? value.device.trim().toLowerCase()
+        : '';
+      if (!modelId && !contextTerms && !device) return null;
+      return {
+        modelId: modelId || QWEN3_ASR_DEFAULT_MODEL_ID,
+        ...(contextTerms ? { contextTerms } : {}),
+        ...(device ? { device } : {}),
+      };
+    }
+
+    function sanitizeEngineLanguages(value) {
+      if (!value || typeof value !== 'object') return null;
+      const result = {};
+      for (const engineId of [ENGINE_PARAKEET, ENGINE_QWEN3_ASR]) {
+        if (!Object.prototype.hasOwnProperty.call(value, engineId)) continue;
+        const lang = normalizeTranscriptionLanguage(value[engineId]);
+        if (lang && isSupportedTranscriptionLanguage(lang, engineId)) {
+          result[engineId] = lang;
+        }
+      }
+      return Object.keys(result).length > 0 ? result : null;
+    }
 
     function sanitizeParakeetPreference(value) {
       if (!value || typeof value !== 'object') return null;
@@ -82,23 +210,28 @@
       // Legacy Whisper fields stay readable in saved settings; they no longer
       // select an engine or a model (Whisper was removed in H-3).
       const migrated = fallbackMigration(settings);
+      const activeEngine = normalizeActiveEngine(settings.activeEngine);
       const normalizedParakeet = sanitizeParakeetPreference(settings.parakeet);
-      const languagePreference = resolveTranscriptionLanguagePreference(settings);
+      const normalizedQwen3Asr = sanitizeQwen3AsrPreference(settings.qwen3Asr);
+      const normalizedEngineLanguages = sanitizeEngineLanguages(settings.engineLanguages);
+      const languagePreference = resolveTranscriptionLanguagePreference(settings, activeEngine);
       const preferences = {
         schemaVersion: 1,
-        activeEngine: ACTIVE_ENGINE,
+        activeEngine,
         transcriptionLanguage: languagePreference.language,
         whisper: {
           language: migrated.whisper?.language == null ? 'en' : migrated.whisper.language,
           modelSize: migrated.whisper?.modelSize == null ? 'small' : migrated.whisper.modelSize,
         },
         ...(normalizedParakeet ? { parakeet: normalizedParakeet } : {}),
+        ...(normalizedQwen3Asr ? { qwen3Asr: normalizedQwen3Asr } : {}),
+        ...(normalizedEngineLanguages ? { engineLanguages: normalizedEngineLanguages } : {}),
       };
       const alreadyVersioned = Number(settings.schemaVersion) === 1
         && settings.whisper
         && typeof settings.whisper === 'object';
       const shouldPersist = !alreadyVersioned
-        || settings.activeEngine !== ACTIVE_ENGINE
+        || settings.activeEngine !== activeEngine
         || settings.whisper.language !== preferences.whisper.language
         || settings.whisper.modelSize !== preferences.whisper.modelSize
         || languagePreference.shouldPersist;
@@ -120,7 +253,9 @@
       // startup does not rewrite settings (e.g., large-v3) unnecessarily.
       const modelSize = rawModel || 'small';
       return {
-        activeEngine: versioned && settings.activeEngine === 'parakeet' ? 'parakeet' : 'whisper',
+        activeEngine: versioned && (settings.activeEngine === ENGINE_PARAKEET || settings.activeEngine === ENGINE_QWEN3_ASR)
+          ? settings.activeEngine
+          : 'whisper',
         whisper: {
           language: String(source.language || 'en').trim().toLowerCase(),
           modelSize,
@@ -129,7 +264,11 @@
     }
 
     function updateTranscriptionEnginePreferences(current = {}, updates = {}) {
-      const activeEngine = ACTIVE_ENGINE;
+      const previousEngine = normalizeActiveEngine(current.activeEngine);
+      const hasEngineUpdate = Object.prototype.hasOwnProperty.call(updates, 'activeEngine');
+      const activeEngine = hasEngineUpdate
+        ? normalizeActiveEngine(updates.activeEngine)
+        : previousEngine;
       const currentWhisper = current.whisper && typeof current.whisper === 'object'
         ? current.whisper
         : {};
@@ -139,18 +278,59 @@
       const nextParakeet = Object.prototype.hasOwnProperty.call(updates, 'parakeet')
         ? sanitizeParakeetPreference(updates.parakeet)
         : sanitizeParakeetPreference(current.parakeet);
-      const requestedLanguage = Object.prototype.hasOwnProperty.call(updates, 'transcriptionLanguage')
+      const mergedQwen = Object.prototype.hasOwnProperty.call(updates, 'qwen3Asr')
+        ? (updates.qwen3Asr === null
+          ? null
+          : sanitizeQwen3AsrPreference({
+            ...(current.qwen3Asr && typeof current.qwen3Asr === 'object' ? current.qwen3Asr : {}),
+            ...(updates.qwen3Asr && typeof updates.qwen3Asr === 'object' ? updates.qwen3Asr : {}),
+          }))
+        : sanitizeQwen3AsrPreference(current.qwen3Asr);
+
+      const baseEngineLanguages = sanitizeEngineLanguages(current.engineLanguages) || {};
+      const updatedEngineLanguages = Object.prototype.hasOwnProperty.call(updates, 'engineLanguages')
+        ? (sanitizeEngineLanguages(updates.engineLanguages) || {})
+        : {};
+      const nextEngineLanguages = { ...baseEngineLanguages, ...updatedEngineLanguages };
+
+      const currentLanguage = normalizeTranscriptionLanguage(current.transcriptionLanguage);
+      const hasLanguageUpdate = Object.prototype.hasOwnProperty.call(updates, 'transcriptionLanguage');
+      const requestedLanguage = hasLanguageUpdate
         ? normalizeTranscriptionLanguage(updates.transcriptionLanguage)
         : null;
-      const currentLanguage = normalizeTranscriptionLanguage(current.transcriptionLanguage);
+
       let transcriptionLanguage = AUTO_DETECT_LANGUAGE;
-      if (requestedLanguage !== null) {
-        transcriptionLanguage = requestedLanguage && isSupportedTranscriptionLanguage(requestedLanguage)
+      if (hasEngineUpdate && activeEngine !== previousEngine) {
+        if (currentLanguage && isSupportedTranscriptionLanguage(currentLanguage, previousEngine)) {
+          nextEngineLanguages[previousEngine] = currentLanguage;
+        } else if (!nextEngineLanguages[previousEngine]) {
+          nextEngineLanguages[previousEngine] = AUTO_DETECT_LANGUAGE;
+        }
+        if (requestedLanguage !== null) {
+          transcriptionLanguage = requestedLanguage && isSupportedTranscriptionLanguage(requestedLanguage, activeEngine)
+            ? requestedLanguage
+            : AUTO_DETECT_LANGUAGE;
+        } else if (
+          nextEngineLanguages[activeEngine]
+          && isSupportedTranscriptionLanguage(nextEngineLanguages[activeEngine], activeEngine)
+        ) {
+          transcriptionLanguage = nextEngineLanguages[activeEngine];
+        } else if (currentLanguage && isSupportedTranscriptionLanguage(currentLanguage, activeEngine)) {
+          transcriptionLanguage = currentLanguage;
+        }
+        nextEngineLanguages[activeEngine] = transcriptionLanguage;
+      } else if (requestedLanguage !== null) {
+        transcriptionLanguage = requestedLanguage && isSupportedTranscriptionLanguage(requestedLanguage, activeEngine)
           ? requestedLanguage
           : AUTO_DETECT_LANGUAGE;
-      } else if (currentLanguage && isSupportedTranscriptionLanguage(currentLanguage)) {
+        if (Object.keys(nextEngineLanguages).length > 0 || activeEngine === ENGINE_QWEN3_ASR) {
+          nextEngineLanguages[activeEngine] = transcriptionLanguage;
+        }
+      } else if (currentLanguage && isSupportedTranscriptionLanguage(currentLanguage, activeEngine)) {
         transcriptionLanguage = currentLanguage;
       }
+
+      const finalEngineLanguages = sanitizeEngineLanguages(nextEngineLanguages);
       return {
         schemaVersion: 1,
         activeEngine,
@@ -164,20 +344,42 @@
             : String(updateWhisper.modelSize),
         },
         ...(nextParakeet ? { parakeet: nextParakeet } : {}),
+        ...(mergedQwen ? { qwen3Asr: mergedQwen } : {}),
+        ...(finalEngineLanguages ? { engineLanguages: finalEngineLanguages } : {}),
       };
     }
 
     function snapshotTranscriptionSelection(preferences = {}) {
-      // New work is always Parakeet v3 with the saved language (Auto-detect by
-      // default; main validates it). Main picks the GPU adapter only when its
-      // runtime is ready, unless a saved adapter or device names one explicitly.
+      const activeEngine = normalizeActiveEngine(preferences.activeEngine);
+      const language = normalizeTranscriptionLanguage(preferences.transcriptionLanguage);
+      if (activeEngine === ENGINE_QWEN3_ASR) {
+        const qwen = preferences.qwen3Asr && typeof preferences.qwen3Asr === 'object'
+          ? preferences.qwen3Asr
+          : {};
+        const modelId = normalizeQwenModelId(qwen.modelId);
+        const contextTerms = sanitizeQwenContextTermsForRequest(qwen.contextTerms);
+        const device = typeof qwen.device === 'string' && qwen.device.trim()
+          ? qwen.device.trim().toLowerCase()
+          : '';
+        return {
+          engine: ENGINE_QWEN3_ASR,
+          modelId,
+          language: isSupportedTranscriptionLanguage(language, ENGINE_QWEN3_ASR) && language
+            ? language
+            : AUTO_DETECT_LANGUAGE,
+          ...(contextTerms ? { contextTerms } : {}),
+          ...(device ? { device } : {}),
+        };
+      }
+      // Parakeet v3 with the saved language (Auto-detect by default; main validates it).
       const parakeet = preferences.parakeet && typeof preferences.parakeet === 'object'
         ? preferences.parakeet
         : {};
-      const language = normalizeTranscriptionLanguage(preferences.transcriptionLanguage);
       return {
-        engine: 'parakeet',
-        language: isSupportedTranscriptionLanguage(language) && language ? language : AUTO_DETECT_LANGUAGE,
+        engine: ENGINE_PARAKEET,
+        language: isSupportedTranscriptionLanguage(language, ENGINE_PARAKEET) && language
+          ? language
+          : AUTO_DETECT_LANGUAGE,
         ...(parakeet.adapterId ? { adapterId: String(parakeet.adapterId) } : {}),
         ...(parakeet.device ? { device: String(parakeet.device) } : {}),
       };
@@ -192,11 +394,13 @@
     }
 
     // '' is accepted like main does: an empty stored language means Auto-detect.
-    function isSupportedTranscriptionLanguage(value) {
+    function isSupportedTranscriptionLanguage(value, engine = ENGINE_PARAKEET) {
       const language = normalizeTranscriptionLanguage(value);
-      return language === ''
-        || language === AUTO_DETECT_LANGUAGE
-        || PARAKEET_SUPPORTED_LANGUAGES.includes(language);
+      if (language === '' || language === AUTO_DETECT_LANGUAGE) return true;
+      if (normalizeActiveEngine(engine) === ENGINE_QWEN3_ASR) {
+        return QWEN3_ASR_SUPPORTED_LANGUAGES.includes(language);
+      }
+      return PARAKEET_SUPPORTED_LANGUAGES.includes(language);
     }
 
     let languageDisplayNames = null;
@@ -218,13 +422,25 @@
       const language = normalizeTranscriptionLanguage(value);
       if (!language || language === AUTO_DETECT_LANGUAGE) return 'Auto-detect';
       return PARAKEET_LANGUAGE_NAMES[language]
+        || QWEN3_ASR_LANGUAGE_NAMES[language]
         || RETIRED_LANGUAGE_NAMES[language]
         || lookupDisplayLanguageName(language)
         || language.toUpperCase();
     }
 
-    // One picker for recording defaults, import and Settings.
-    function buildTranscriptionLanguageOptions() {
+    // Engine-aware language picker for recording defaults, import, onboarding, and Settings.
+    function buildTranscriptionLanguageOptions(engine = ENGINE_PARAKEET) {
+      if (normalizeActiveEngine(engine) === ENGINE_QWEN3_ASR) {
+        const remaining = QWEN3_ASR_SUPPORTED_LANGUAGES
+          .filter((code) => code !== 'fa')
+          .map((code) => ({ value: code, label: QWEN3_ASR_LANGUAGE_NAMES[code] }))
+          .sort((left, right) => left.label.localeCompare(right.label, 'en'));
+        return [
+          { value: AUTO_DETECT_LANGUAGE, label: 'Auto-detect' },
+          { value: 'fa', label: QWEN3_ASR_PERSIAN_OPTION_LABEL },
+          ...remaining,
+        ];
+      }
       const languages = PARAKEET_SUPPORTED_LANGUAGES
         .map((code) => ({ value: code, label: PARAKEET_LANGUAGE_NAMES[code] }))
         .sort((left, right) => left.label.localeCompare(right.label, 'en'));
@@ -232,11 +448,12 @@
     }
 
     // Reads the saved language preference. A missing preference is derived
-    // once from the legacy Whisper language; a language Parakeet v3 cannot
+    // once from the legacy Whisper language; a language the active engine cannot
     // transcribe becomes Auto-detect. Only transcriptionLanguage is written;
     // the legacy Whisper fields are left as they are.
-    function resolveTranscriptionLanguagePreference(savedSettings = {}) {
+    function resolveTranscriptionLanguagePreference(savedSettings = {}, engine = null) {
       const settings = savedSettings && typeof savedSettings === 'object' ? savedSettings : {};
+      const activeEngine = engine ? normalizeActiveEngine(engine) : normalizeActiveEngine(settings.activeEngine);
       const hasSaved = Object.prototype.hasOwnProperty.call(settings, 'transcriptionLanguage')
         && settings.transcriptionLanguage != null;
       let source;
@@ -248,7 +465,7 @@
         source = settings.language;
       }
       const raw = normalizeTranscriptionLanguage(source);
-      const supported = Boolean(raw) && isSupportedTranscriptionLanguage(raw);
+      const supported = Boolean(raw) && isSupportedTranscriptionLanguage(raw, activeEngine);
       const language = supported ? raw : AUTO_DETECT_LANGUAGE;
       return {
         language,
@@ -258,41 +475,371 @@
       };
     }
 
-    function unsupportedLanguageReason(language) {
+    function unsupportedLanguageReason(language, engine = ENGINE_PARAKEET) {
+      if (normalizeActiveEngine(engine) === ENGINE_QWEN3_ASR) {
+        return `Qwen3-ASR can't transcribe ${getTranscriptionLanguageLabel(language)}, the language saved with this recording. Existing transcripts stay readable, searchable and exportable.`;
+      }
       return `Parakeet v3 can't transcribe ${getTranscriptionLanguageLabel(language)}, the language saved with this recording. It supports 25 European languages. Existing transcripts stay readable, searchable and exportable.`;
     }
 
-    // Mirrors main's Retry and startup-resume rule: a saved Parakeet request is
-    // reused as is; otherwise the saved request language (or the recording
-    // language) must be one Parakeet v3 can transcribe.
-    function resolveTranscriptionRetryAvailability(meeting) {
+    // Mirrors main's Retry and startup-resume rule: a saved Parakeet or Qwen3-ASR
+    // request is validated against its engine; otherwise the saved language must
+    // be supported by the active engine (Parakeet by default).
+    function resolveTranscriptionRetryAvailability(meeting, activeEngine = ENGINE_PARAKEET) {
       if (!meeting || typeof meeting !== 'object') {
         return { available: false, code: null, reason: '' };
       }
       const request = meeting.transcriptionRequest && typeof meeting.transcriptionRequest === 'object'
         ? meeting.transcriptionRequest
         : null;
-      if (request && normalizeTranscriptionLanguage(request.engine) === 'parakeet') {
+      const requestEngine = request ? normalizeTranscriptionLanguage(request.engine) : '';
+      if (requestEngine === ENGINE_QWEN3_ASR) {
         const requestLanguage = normalizeTranscriptionLanguage(request.language);
-        if (!isSupportedTranscriptionLanguage(requestLanguage)) {
+        if (!isSupportedTranscriptionLanguage(requestLanguage, ENGINE_QWEN3_ASR)) {
           return {
             available: false,
-            code: 'PARAKEET_UNSUPPORTED_LANGUAGE',
-            reason: unsupportedLanguageReason(requestLanguage),
+            code: 'QWEN3_ASR_UNSUPPORTED_LANGUAGE',
+            reason: unsupportedLanguageReason(requestLanguage, ENGINE_QWEN3_ASR),
             language: requestLanguage,
           };
         }
         return { available: true, code: null, reason: '', language: requestLanguage };
       }
+      if (requestEngine === ENGINE_PARAKEET) {
+        const requestLanguage = normalizeTranscriptionLanguage(request.language);
+        if (!isSupportedTranscriptionLanguage(requestLanguage, ENGINE_PARAKEET)) {
+          return {
+            available: false,
+            code: 'PARAKEET_UNSUPPORTED_LANGUAGE',
+            reason: unsupportedLanguageReason(requestLanguage, ENGINE_PARAKEET),
+            language: requestLanguage,
+          };
+        }
+        return { available: true, code: null, reason: '', language: requestLanguage };
+      }
+      const fallbackEngine = normalizeActiveEngine(activeEngine);
       const language = normalizeTranscriptionLanguage((request && request.language) || meeting.language || '');
-      if (isSupportedTranscriptionLanguage(language)) {
+      if (isSupportedTranscriptionLanguage(language, fallbackEngine)) {
         return { available: true, code: null, reason: '', language };
       }
       return {
         available: false,
-        code: 'PARAKEET_UNSUPPORTED_LANGUAGE',
-        reason: unsupportedLanguageReason(language),
+        code: fallbackEngine === ENGINE_QWEN3_ASR ? 'QWEN3_ASR_UNSUPPORTED_LANGUAGE' : 'PARAKEET_UNSUPPORTED_LANGUAGE',
+        reason: unsupportedLanguageReason(language, fallbackEngine),
         language,
+      };
+    }
+
+    function describeQwen3AsrModel(modelId) {
+      const normalizedId = normalizeQwenModelId(modelId);
+      return QWEN3_ASR_MODEL_METADATA[normalizedId] || QWEN3_ASR_MODEL_METADATA[QWEN3_ASR_DEFAULT_MODEL_ID];
+    }
+
+    function describeQwenDeviceShort(device) {
+      const normalized = String(device || '').trim().toLowerCase();
+      if (normalized === 'cuda') return 'NVIDIA GPU';
+      if (normalized === 'metal' || normalized === 'mps') return 'Apple silicon';
+      if (normalized === 'cpu') return 'CPU';
+      return 'this device';
+    }
+
+    function formatActiveTranscriptionEngineLabel(preferences = {}) {
+      const activeEngine = normalizeActiveEngine(preferences && preferences.activeEngine);
+      if (activeEngine === ENGINE_QWEN3_ASR) {
+        const meta = describeQwen3AsrModel(preferences && preferences.qwen3Asr && preferences.qwen3Asr.modelId);
+        return `Using Qwen3-ASR ${meta.shortLabel}`;
+      }
+      return 'Using Parakeet v3';
+    }
+
+    function getQwen3AsrRemoveConfirmMessage(modelId, { isActive = false } = {}) {
+      const meta = describeQwen3AsrModel(modelId);
+      if (isActive) {
+        return `Remove Qwen3-ASR ${meta.shortLabel}? New audio cannot be transcribed with this model until you download it again. Saved recordings and transcripts will stay in History.`;
+      }
+      return `Remove Qwen3-ASR ${meta.shortLabel} from this device? Saved recordings and transcripts will stay in History.`;
+    }
+
+    function buildQwen3AsrSettingsView({
+      status = null,
+      activeEngine = ENGINE_PARAKEET,
+      activeModelId = '',
+      operation = null,
+      operationModelId = '',
+      progress = null,
+      error = '',
+      errorModelId = '',
+      cancelRequested = false,
+      actionBlocked = false,
+      formatBytes = formatBytesFallback,
+    } = {}) {
+      const fmt = typeof formatBytes === 'function' ? formatBytes : formatBytesFallback;
+      const sourceStatus = status && typeof status === 'object' ? status : null;
+      const isChecking = !sourceStatus || String(sourceStatus.status || '').toLowerCase() === 'checking';
+      const supported = sourceStatus ? sourceStatus.supported !== false && String(sourceStatus.status || '').toLowerCase() !== 'unsupported' : true;
+      const unsupportedMessage = !supported
+        ? String(sourceStatus.message || 'Qwen3-ASR is not supported on this device.')
+        : '';
+      const device = (sourceStatus && sourceStatus.device) || 'cpu';
+      const deviceLabel = describeQwenDeviceShort(device);
+      const recommendedModelId = sourceStatus && sourceStatus.recommendedModelId
+        ? normalizeQwenModelId(sourceStatus.recommendedModelId)
+        : QWEN3_ASR_DEFAULT_MODEL_ID;
+      const isEngineActive = normalizeActiveEngine(activeEngine) === ENGINE_QWEN3_ASR;
+      const normalizedActiveModelId = activeModelId ? normalizeQwenModelId(activeModelId) : '';
+      const normalizedOpModelId = operationModelId ? normalizeQwenModelId(operationModelId) : '';
+      const normalizedErrorModelId = errorModelId ? normalizeQwenModelId(errorModelId) : '';
+      const phase = String((progress && progress.phase) || '').toLowerCase();
+      const statusModels = Array.isArray(sourceStatus && sourceStatus.models) ? sourceStatus.models : [];
+
+      const models = QWEN3_ASR_MODELS.map((id) => {
+        const meta = describeQwen3AsrModel(id);
+        const rawModel = statusModels.find((entry) => entry && entry.id === id) || null;
+        const fit = rawModel && rawModel.fit && typeof rawModel.fit === 'object' ? rawModel.fit : null;
+        const fitStatus = !supported
+          ? 'unsupported'
+          : (isChecking ? 'checking' : String((fit && fit.status) || 'fits').toLowerCase());
+        const hardBlocked = Boolean(!supported || fitStatus === 'needs_more_memory' || (fit && fit.hardBlocked === true));
+        const isRecommended = Boolean(supported && !isChecking && !hardBlocked && fitStatus === 'fits' && id === recommendedModelId);
+
+        let fitBadge = '';
+        let fitBadgeTone = '';
+        let fitNote = '';
+        if (!supported) {
+          fitBadge = 'Unavailable';
+          fitBadgeTone = 'muted';
+          fitNote = unsupportedMessage;
+        } else if (isChecking) {
+          fitBadge = 'Checking device…';
+          fitBadgeTone = 'muted';
+        } else if (hardBlocked) {
+          fitBadge = 'Needs more memory';
+          fitBadgeTone = 'warn';
+          fitNote = (fit && fit.reason) || `This device needs more available memory to run ${meta.shortLabel}. Choose 0.6B instead.`;
+        } else if (fitStatus === 'tight') {
+          fitBadge = 'Tight on RAM';
+          fitBadgeTone = 'warn';
+          fitNote = (fit && fit.reason) || 'This model may slow down other apps. Choose 0.6B for lower memory use.';
+        } else if (isRecommended) {
+          fitBadge = 'Recommended';
+          fitBadgeTone = 'accent';
+        }
+
+        const installed = Boolean(rawModel && rawModel.installed);
+        const ready = Boolean(rawModel && rawModel.ready);
+        const needsRepair = Boolean(rawModel && (rawModel.needsRepair || rawModel.status === 'repair-required'));
+        const isThisModelOp = Boolean(operation && (!normalizedOpModelId || normalizedOpModelId === id));
+        const isActive = Boolean(isEngineActive && normalizedActiveModelId === id && ready);
+
+        let state = 'available';
+        if (!supported) {
+          state = 'unsupported';
+        } else if (isChecking) {
+          state = 'checking';
+        } else if (isThisModelOp && operation === 'remove') {
+          state = 'removing';
+        } else if (isThisModelOp && ACTIVE_SETUP_STATES.has(phase)) {
+          state = phase;
+        } else if (isThisModelOp && (operation === 'install' || operation === 'repair')) {
+          state = 'downloading';
+        } else if (isThisModelOp && operation === 'validate') {
+          state = 'validating';
+        } else if (ready) {
+          state = 'ready';
+        } else if (needsRepair) {
+          state = 'repair-required';
+        } else if (hardBlocked) {
+          state = 'blocked';
+        }
+
+        const isBusy = ACTIVE_SETUP_STATES.has(state) || state === 'removing';
+        let statusBadge = '';
+        let statusBadgeTone = '';
+        if (isBusy) {
+          statusBadgeTone = 'installing';
+          if (state === 'verifying') statusBadge = 'Checking files…';
+          else if (state === 'waiting-for-validation') statusBadge = 'Waiting…';
+          else if (state === 'validating') statusBadge = 'Verifying';
+          else if (state === 'removing') statusBadge = 'Removing';
+          else statusBadge = 'Downloading';
+        } else if (isActive) {
+          statusBadge = 'In use';
+          statusBadgeTone = 'enabled';
+        } else if (ready) {
+          statusBadge = 'Ready';
+          statusBadgeTone = 'enabled';
+        } else if (needsRepair) {
+          statusBadge = 'Repair needed';
+          statusBadgeTone = 'disabled';
+        }
+
+        const rawDownloadBytes = rawModel && rawModel.downloadBytes != null ? Number(rawModel.downloadBytes) : NaN;
+        const downloadBytes = Number.isFinite(rawDownloadBytes) && rawDownloadBytes > 0 ? rawDownloadBytes : null;
+        const rawModelBytes = rawModel && rawModel.modelBytes != null ? Number(rawModel.modelBytes) : NaN;
+        const modelBytes = Number.isFinite(rawModelBytes) && rawModelBytes > 0 ? rawModelBytes : null;
+        const rawRequiredFreeBytes = rawModel && rawModel.requiredFreeBytes != null ? Number(rawModel.requiredFreeBytes) : NaN;
+        const requiredFreeBytes = Number.isFinite(rawRequiredFreeBytes) && rawRequiredFreeBytes > 0 ? rawRequiredFreeBytes : null;
+
+        let metaLine = `${meta.fallbackSizeLabel} · ${meta.description}`;
+        if (ready && modelBytes) {
+          metaLine = `${fmt(modelBytes)} on this device · ${deviceLabel}`;
+        } else if (ready) {
+          metaLine = `Ready on this device · ${deviceLabel}`;
+        } else if (downloadBytes) {
+          metaLine = `${fmt(downloadBytes)} download · ${meta.description}`;
+        }
+
+        const downloadedBytes = Number(progress && progress.downloadedBytes);
+        const totalBytes = Number(progress && progress.totalBytes);
+        const hasDownloaded = isThisModelOp && progress && progress.downloadedBytes != null && Number.isFinite(downloadedBytes) && downloadedBytes >= 0;
+        const hasTotal = isThisModelOp && progress && progress.totalBytes != null && Number.isFinite(totalBytes) && totalBytes > 0;
+        const explicitPercent = isThisModelOp && progress && progress.percent != null && Number.isFinite(Number(progress.percent))
+          ? Math.max(0, Math.min(100, Math.round(Number(progress.percent))))
+          : null;
+        const progressPercent = state === 'downloading'
+          ? (hasDownloaded && hasTotal
+            ? Math.max(0, Math.min(100, Math.round((downloadedBytes / totalBytes) * 100)))
+            : explicitPercent)
+          : null;
+
+        let progressText = '';
+        if (state === 'downloading') {
+          const stats = formatParakeetTransferStats({
+            downloadedBytes: hasDownloaded ? downloadedBytes : null,
+            totalBytes: hasTotal ? totalBytes : null,
+            speedBytesPerSec: progress && progress.speedBytesPerSec,
+            etaSeconds: progress && progress.etaSeconds,
+          });
+          progressText = stats
+            ? (progressPercent != null ? `${stats} (${progressPercent}%)` : stats)
+            : `Downloading Qwen3-ASR ${meta.shortLabel}…`;
+        } else if (state === 'verifying') {
+          progressText = 'Checking files…';
+        } else if (state === 'waiting-for-validation') {
+          progressText = 'Waiting for other work to finish…';
+        } else if (state === 'validating') {
+          progressText = `Verifying Qwen3-ASR ${meta.shortLabel}…`;
+        } else if (state === 'removing') {
+          progressText = `Removing Qwen3-ASR ${meta.shortLabel}…`;
+        }
+
+        const rowError = error && (!normalizedErrorModelId || normalizedErrorModelId === id)
+          ? String(error)
+          : '';
+        const otherBusy = Boolean(actionBlocked || (operation && !isThisModelOp));
+        const actions = [];
+        if (ACTIVE_SETUP_STATES.has(state)) {
+          actions.push({
+            id: 'cancel',
+            label: cancelRequested ? 'Cancelling…' : 'Cancel',
+            variant: 'secondary',
+            disabled: Boolean(cancelRequested),
+          });
+        } else if (state === 'removing' || state === 'checking' || state === 'unsupported') {
+          // No actions while removing, checking, or unsupported.
+        } else if (ready) {
+          if (!isActive) {
+            actions.push({
+              id: 'use',
+              label: `Use ${meta.shortLabel}`,
+              variant: 'primary',
+              disabled: otherBusy,
+            });
+          }
+          actions.push({
+            id: 'repair',
+            label: 'Repair',
+            variant: 'secondary',
+            disabled: otherBusy,
+          });
+          actions.push({
+            id: 'remove',
+            label: 'Remove',
+            variant: 'danger',
+            disabled: otherBusy,
+          });
+        } else if (needsRepair) {
+          actions.push({
+            id: 'repair',
+            label: 'Repair',
+            variant: 'primary',
+            disabled: otherBusy,
+          });
+          if (installed) {
+            actions.push({
+              id: 'remove',
+              label: 'Remove',
+              variant: 'danger',
+              disabled: otherBusy,
+            });
+          }
+        } else if (hardBlocked) {
+          if (installed) {
+            actions.push({
+              id: 'remove',
+              label: 'Remove',
+              variant: 'danger',
+              disabled: otherBusy,
+            });
+          }
+        } else {
+          actions.push({
+            id: 'download',
+            label: rowError ? 'Retry' : 'Download',
+            variant: 'primary',
+            disabled: otherBusy,
+          });
+        }
+
+        return {
+          id,
+          variant: meta.variant,
+          shortLabel: meta.shortLabel,
+          title: meta.title,
+          description: meta.description,
+          installed,
+          ready,
+          needsRepair,
+          isActive,
+          isRecommended,
+          hardBlocked,
+          fitStatus,
+          fitBadge,
+          fitBadgeTone,
+          fitNote,
+          state,
+          isBusy,
+          statusBadge,
+          statusBadgeTone,
+          downloadBytes,
+          modelBytes,
+          requiredFreeBytes,
+          sizeLabel: downloadBytes ? fmt(downloadBytes) : meta.fallbackSizeLabel,
+          metaLine,
+          progress: {
+            visible: isBusy,
+            percent: progressPercent,
+            indeterminate: isBusy && progressPercent == null,
+            text: progressText,
+          },
+          errorText: rowError,
+          actions,
+        };
+      });
+
+      return {
+        supported,
+        unsupportedMessage,
+        checking: isChecking,
+        device,
+        deviceLabel,
+        recommendedModelId,
+        activeModelId: normalizedActiveModelId,
+        isEngineActive,
+        storageBytes: sourceStatus && sourceStatus.storageBytes != null && Number.isFinite(Number(sourceStatus.storageBytes))
+          ? Number(sourceStatus.storageBytes)
+          : null,
+        models,
       };
     }
 
@@ -655,9 +1202,19 @@
     }
 
     return {
+      ENGINE_PARAKEET,
+      ENGINE_QWEN3_ASR,
       ENGINE_NAMES,
       AUTO_DETECT_LANGUAGE,
       PARAKEET_SUPPORTED_LANGUAGES,
+      QWEN3_ASR_MODELS,
+      QWEN3_ASR_DEFAULT_MODEL_ID,
+      QWEN3_ASR_MAX_CONTEXT_CHARS,
+      QWEN3_ASR_SUPPORTED_LANGUAGES,
+      normalizeActiveEngine,
+      normalizeQwenModelId,
+      clampQwenContextTerms,
+      sanitizeQwenContextTermsForRequest,
       normalizeTranscriptionEnginePreferences,
       updateTranscriptionEnginePreferences,
       snapshotTranscriptionSelection,
@@ -673,6 +1230,11 @@
       buildParakeetSettingsView,
       buildParakeetSetupClarityText,
       getParakeetDownloadConsentMessage,
+      describeQwen3AsrModel,
+      describeQwenDeviceShort,
+      formatActiveTranscriptionEngineLabel,
+      getQwen3AsrRemoveConfirmMessage,
+      buildQwen3AsrSettingsView,
     };
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this);

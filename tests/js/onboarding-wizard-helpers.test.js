@@ -18,6 +18,7 @@ const {
   buildOnboardingStepAnnouncement,
   buildOnboardingCudaStepView,
   buildOnboardingTranscriptionStepView,
+  buildOnboardingQwenStepView,
   buildOnboardingSettingsStepView,
   buildOnboardingAddonsStepView,
   buildOnboardingFinishStepView,
@@ -1633,4 +1634,124 @@ test('a wizard Summaries setup that main resolves as failed or cancelled is not 
   assert.deepEqual(ready.pinned, []);
   assert.equal(ready.progress.terminal, true);
   assert.equal(ready.progress.error, false);
+});
+
+test('Slice 4: collapsible onboarding Qwen3-ASR step, primary button rule, Finish summary, and startup skip', () => {
+  const qwenStatus = {
+    engine: 'qwen3-asr',
+    status: 'not-installed',
+    supported: true,
+    device: 'cpu',
+    recommendedModelId: 'qwen3-asr-0.6b',
+    models: [
+      {
+        id: 'qwen3-asr-0.6b',
+        installed: false,
+        ready: false,
+        downloadBytes: 670_000_000,
+        fit: { status: 'fits', hardBlocked: false },
+      },
+      {
+        id: 'qwen3-asr-1.7b',
+        installed: false,
+        ready: false,
+        downloadBytes: 1_600_000_000,
+        fit: { status: 'needs_more_memory', hardBlocked: true, reason: 'This device needs more available memory to run 1.7B. Choose 0.6B instead.' },
+      },
+    ],
+  };
+
+  const qwenView = buildOnboardingQwenStepView({
+    qwenStatus,
+    selectedModelId: 'qwen3-asr-1.7b',
+    formatBytes: formatTestBytes,
+  });
+  // Hard-blocked 1.7B falls back to recommended 0.6B
+  assert.equal(qwenView.selectedModelId, 'qwen3-asr-0.6b');
+  assert.equal(qwenView.selectedShortLabel, '0.6B');
+  assert.equal(qwenView.canSetup, true);
+  assert.equal(qwenView.variants[0].fitBadge, 'Recommended');
+  assert.equal(qwenView.variants[1].fitBadge, 'Needs more memory');
+  assert.equal(qwenView.variants[1].disabled, true);
+
+  const parakeetView = buildOnboardingTranscriptionStepView({
+    platform: 'win32',
+    arch: 'x64',
+    parakeetStatus: { status: 'not-installed', availableAdapters: WIN_DIRECT_ADAPTERS },
+    formatBytes: formatTestBytes,
+  });
+  // Both drawers collapsed -> Next is primary (isOnboardingSetupPrimary = false)
+  assert.equal(isOnboardingSetupPrimary('transcription', parakeetView, { expandedEngineId: null, qwenView }), false);
+  // Expanded Qwen drawer with canSetup -> Set up Qwen3-ASR is primary
+  assert.equal(isOnboardingSetupPrimary('transcription', parakeetView, { expandedEngineId: 'qwen3-asr', qwenView }), true);
+  // Expanded Parakeet drawer with canSetup -> Set up Parakeet is primary
+  assert.equal(isOnboardingSetupPrimary('transcription', parakeetView, { expandedEngineId: 'parakeet', qwenView }), true);
+
+  // Settings step reflects Qwen language note and accepts fa
+  const settingsView = buildOnboardingSettingsStepView({
+    activeEngine: 'qwen3-asr',
+    language: 'fa',
+  });
+  assert.equal(settingsView.language, 'fa');
+  assert.match(settingsView.languageNote, /mixed-language audio/i);
+
+  // Finish step names Qwen3-ASR and variant
+  const finish = buildOnboardingFinishStepView({
+    transcriptionView: parakeetView,
+    qwenView: { ...qwenView, isBusy: true },
+    selectedEngine: 'qwen3-asr',
+    language: 'fa',
+  });
+  const transcriptionItem = finish.items.find((item) => item.id === 'transcription');
+  assert.equal(transcriptionItem.label, 'Transcription (Qwen3-ASR 0.6B)');
+  assert.equal(finish.hasBackgroundDownloads, true);
+
+  // Startup silently completes onboarding when Qwen3-ASR is already ready
+  const startup = evaluateOnboardingStartup({
+    settings: {},
+    parakeetStatus: { status: 'not-installed', installed: false },
+    qwenStatus: { ready: true, installed: true },
+  });
+  assert.equal(startup.action, 'mark-complete-silently');
+  assert.equal(startup.reason, 'qwen3-asr-already-installed');
+});
+
+test('Slice 4: collapsible onboarding markup, Settings switcher, vocabulary cap, and RTL/Bidi transcript rules', () => {
+  const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
+  const css = readUtf8(path.join(ROOT, 'src/renderer/styles.css'));
+  const appSource = readAppSource();
+
+  // Both onboarding drawers start collapsed with inert and aria-expanded="false"
+  assert.match(html, /id="onboarding-parakeet-trigger"[^>]*aria-expanded="false"/);
+  assert.match(html, /id="onboarding-qwen-trigger"[^>]*aria-expanded="false"/);
+  assert.match(html, /id="onboarding-parakeet-drawer"[^>]*inert/);
+  assert.match(html, /id="onboarding-qwen-drawer"[^>]*inert/);
+
+  // Settings 2-tab switcher, persistent active engine badge, and 1000-char vocabulary
+  assert.match(html, /id="transcription-active-engine-badge"/);
+  assert.match(html, /id="settings-parakeet-tab"[^>]*role="tab"|role="tab"[^>]*id="settings-parakeet-tab"/);
+  assert.match(html, /id="settings-qwen-tab"[^>]*role="tab"|role="tab"[^>]*id="settings-qwen-tab"/);
+  assert.match(html, /id="qwen-custom-vocabulary"[^>]*maxlength="1000"[^>]*dir="auto"[^>]*spellcheck="false"/);
+  assert.match(html, /id="qwen-vocabulary-count"[^>]*dir="ltr">0 \/ 1000<\/span>/);
+
+  // Accordion motion, reduced-motion, and scoped RTL/Bidi CSS
+  assert.match(css, /\.onboarding-engine-drawer\s*\{[\s\S]*?grid-template-rows:\s*0fr;/);
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.onboarding-engine-drawer/);
+  assert.match(css, /\.history-transcript-text,[\s\S]*?unicode-bidi:\s*plaintext;/);
+  assert.match(css, /\.history-transcript-meta,[\s\S]*?direction:\s*ltr;/);
+
+  // Focus trap excludes descendants of [inert]
+  const focusSrc = extractTopLevelFunctionSource(appSource, 'getOnboardingModalFocusableElements');
+  assert.match(focusSrc, /node\.inert|hasAttribute\('inert'\)/);
+
+  // History transcript renderer sets dir="ltr" on meta/timestamps, <bdi dir="auto"> on speakers, and dir="auto" on text
+  const renderSrc = extractTopLevelFunctionSource(appSource, 'renderHistoryTranscriptMarkdown');
+  assert.match(renderSrc, /meta\.setAttribute\('dir', 'ltr'\)/);
+  assert.match(renderSrc, /timestamp\.setAttribute\('dir', 'ltr'\)/);
+  assert.match(renderSrc, /createElement\('bdi'\)/);
+  assert.match(renderSrc, /text\.setAttribute\('dir', 'auto'\)/);
+
+  // setHistorySpeakerLabel updates <bdi> when present
+  const speakerSrc = extractTopLevelFunctionSource(appSource, 'setHistorySpeakerLabel');
+  assert.match(speakerSrc, /querySelector\('bdi'\)/);
 });

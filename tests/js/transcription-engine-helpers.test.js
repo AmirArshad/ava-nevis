@@ -493,3 +493,141 @@ test('normalizeTranscriptionEnginePreferences preserves legacy whisper modelSize
   assert.equal(normalized.preferences.whisper.modelSize, 'large-v3');
   assert.equal(normalized.shouldPersist, false);
 });
+
+test('Qwen3-ASR language catalog matches main, pins Persian after Auto-detect, and aligns 1000-char vocabulary cap', () => {
+  const mainCatalog = require('../../src/main/qwen3-asr-catalog');
+  const {
+    QWEN3_ASR_SUPPORTED_LANGUAGES,
+    QWEN3_ASR_MAX_CONTEXT_CHARS,
+    buildTranscriptionLanguageOptions,
+    isSupportedTranscriptionLanguage,
+  } = requireHelpers();
+
+  assert.deepEqual([...QWEN3_ASR_SUPPORTED_LANGUAGES].sort(), [...mainCatalog.QWEN3_ASR_SUPPORTED_LANGUAGES].sort());
+  assert.equal(QWEN3_ASR_SUPPORTED_LANGUAGES.length, 30);
+  assert.equal(QWEN3_ASR_MAX_CONTEXT_CHARS, mainCatalog.QWEN3_ASR_MAX_CONTEXT_CHARS);
+  assert.equal(QWEN3_ASR_MAX_CONTEXT_CHARS, 1000);
+
+  const qwenOptions = buildTranscriptionLanguageOptions('qwen3-asr');
+  assert.equal(qwenOptions.length, 31);
+  assert.deepEqual(qwenOptions[0], { value: 'auto', label: 'Auto-detect' });
+  assert.deepEqual(qwenOptions[1], { value: 'fa', label: 'Persian (Farsi) — فارسی' });
+  const remainder = qwenOptions.slice(2);
+  assert.ok(!remainder.some((opt) => opt.value === 'fa'), 'Persian is not duplicated in remainder');
+  const remainderLabels = remainder.map((opt) => opt.label);
+  assert.deepEqual(remainderLabels, [...remainderLabels].sort((a, b) => a.localeCompare(b, 'en')));
+
+  assert.equal(isSupportedTranscriptionLanguage('fa', 'qwen3-asr'), true);
+  assert.equal(isSupportedTranscriptionLanguage('fa', 'parakeet'), false);
+});
+
+test('engine switching preserves per-engine language preferences and Qwen3-ASR selection snapshot', () => {
+  const {
+    updateTranscriptionEnginePreferences,
+    snapshotTranscriptionSelection,
+    formatActiveTranscriptionEngineLabel,
+    resolveTranscriptionRetryAvailability,
+  } = requireHelpers();
+
+  let prefs = {
+    schemaVersion: 1,
+    activeEngine: 'parakeet',
+    transcriptionLanguage: 'de',
+    whisper: { language: 'en', modelSize: 'small' },
+  };
+  prefs = updateTranscriptionEnginePreferences(prefs, {
+    activeEngine: 'qwen3-asr',
+    qwen3Asr: { modelId: 'qwen3-asr-1.7b', contextTerms: 'metformin, فشار خون، دیابت\u200C' },
+    transcriptionLanguage: 'fa',
+  });
+  assert.equal(prefs.activeEngine, 'qwen3-asr');
+  assert.equal(prefs.transcriptionLanguage, 'fa');
+  assert.equal(formatActiveTranscriptionEngineLabel(prefs), 'Using Qwen3-ASR 1.7B');
+
+  assert.deepEqual(snapshotTranscriptionSelection(prefs), {
+    engine: 'qwen3-asr',
+    modelId: 'qwen3-asr-1.7b',
+    language: 'fa',
+    contextTerms: 'metformin, فشار خون، دیابت\u200C',
+  });
+
+  // Switch back to Parakeet: restores prior Parakeet language ('de') and keeps Qwen vocabulary saved
+  prefs = updateTranscriptionEnginePreferences(prefs, { activeEngine: 'parakeet' });
+  assert.equal(prefs.activeEngine, 'parakeet');
+  assert.equal(prefs.transcriptionLanguage, 'de');
+  assert.equal(prefs.qwen3Asr.contextTerms, 'metformin, فشار خون، دیابت\u200C');
+  assert.deepEqual(snapshotTranscriptionSelection(prefs), { engine: 'parakeet', language: 'de' });
+  assert.equal(formatActiveTranscriptionEngineLabel(prefs), 'Using Parakeet v3');
+
+  // Switch back to Qwen3-ASR: restores Persian ('fa')
+  prefs = updateTranscriptionEnginePreferences(prefs, { activeEngine: 'qwen3-asr' });
+  assert.equal(prefs.transcriptionLanguage, 'fa');
+
+  // Retry availability honors Qwen3-ASR language list
+  assert.equal(
+    resolveTranscriptionRetryAvailability({ transcriptionRequest: { engine: 'qwen3-asr', language: 'fa' } }).available,
+    true,
+  );
+  assert.equal(
+    resolveTranscriptionRetryAvailability({ transcriptionRequest: { engine: 'qwen3-asr', language: 'xx' } }).available,
+    false,
+  );
+});
+
+test('buildQwen3AsrSettingsView maps hardware-fit badges, model actions, progress, and active removal copy', () => {
+  const { buildQwen3AsrSettingsView, getQwen3AsrRemoveConfirmMessage } = requireHelpers();
+  const status = {
+    engine: 'qwen3-asr',
+    status: 'ready',
+    supported: true,
+    device: 'cpu',
+    recommendedModelId: 'qwen3-asr-0.6b',
+    models: [
+      {
+        id: 'qwen3-asr-0.6b',
+        installed: true,
+        ready: true,
+        modelBytes: 670_000_000,
+        fit: { status: 'fits', hardBlocked: false },
+      },
+      {
+        id: 'qwen3-asr-1.7b',
+        installed: false,
+        ready: false,
+        downloadBytes: 1_600_000_000,
+        fit: { status: 'tight', hardBlocked: false },
+      },
+    ],
+  };
+
+  const view = buildQwen3AsrSettingsView({
+    status,
+    activeEngine: 'qwen3-asr',
+    activeModelId: 'qwen3-asr-0.6b',
+  });
+  assert.equal(view.models[0].fitBadge, 'Recommended');
+  assert.equal(view.models[0].statusBadge, 'In use');
+  assert.deepEqual(view.models[0].actions.map((a) => a.id), ['repair', 'remove']);
+  assert.equal(view.models[1].fitBadge, 'Tight on RAM');
+  assert.deepEqual(view.models[1].actions.map((a) => a.id), ['download']);
+
+  const blockedView = buildQwen3AsrSettingsView({
+    status: {
+      ...status,
+      models: [
+        status.models[0],
+        { id: 'qwen3-asr-1.7b', installed: false, ready: false, fit: { status: 'needs_more_memory', hardBlocked: true } },
+      ],
+    },
+    activeEngine: 'parakeet',
+  });
+  assert.equal(blockedView.models[0].statusBadge, 'Ready');
+  assert.deepEqual(blockedView.models[0].actions.map((a) => a.id), ['use', 'repair', 'remove']);
+  assert.equal(blockedView.models[1].fitBadge, 'Needs more memory');
+  assert.deepEqual(blockedView.models[1].actions, []);
+
+  assert.match(
+    getQwen3AsrRemoveConfirmMessage('qwen3-asr-0.6b', { isActive: true }),
+    /Remove Qwen3-ASR 0\.6B\? New audio cannot be transcribed with this model until you download it again\./,
+  );
+});

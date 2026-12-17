@@ -51,8 +51,8 @@
     transcription: Object.freeze({
       id: 'transcription',
       shortLabel: 'Transcription',
-      title: 'Set up local transcription',
-      description: 'Parakeet v3 transcribes recordings in 25 European languages on this device.',
+      title: 'Choose a transcription engine',
+      description: 'Transcribe audio on this device. Choose an engine to see download options.',
     }),
     settings: Object.freeze({
       id: 'settings',
@@ -199,6 +199,7 @@
   function evaluateOnboardingStartup({
     settings = null,
     parakeetStatus = null,
+    qwenStatus = null,
     aiStatus = null,
     recordingCount = 0,
     currentVersion = ONBOARDING_VERSION,
@@ -229,21 +230,30 @@
     }
 
     const status = String((parakeetStatus && parakeetStatus.status) || '').trim().toLowerCase();
-    const alreadyInstalled = Boolean(
+    const parakeetAlreadyInstalled = Boolean(
       parakeetStatus
       && typeof parakeetStatus === 'object'
       && (status === 'ready' || parakeetStatus.installed === true),
     );
+    const qwenAlreadyInstalled = Boolean(
+      qwenStatus
+      && typeof qwenStatus === 'object'
+      && (
+        qwenStatus.ready === true
+        || qwenStatus.installed === true
+        || (Array.isArray(qwenStatus.models) && qwenStatus.models.some((m) => m && (m.ready === true || m.installed === true)))
+      ),
+    );
 
-    // Upgrade rule: existing installs that already have Parakeet set up are
-    // silently marked complete and never see the first-launch wizard.
-    if (alreadyInstalled) {
+    // Upgrade rule: existing installs that already have a transcription engine
+    // set up are silently marked complete and never see the first-launch wizard.
+    if (parakeetAlreadyInstalled || qwenAlreadyInstalled) {
       return {
         action: 'mark-complete-silently',
         shouldShow: false,
         shouldMarkComplete: true,
         version: targetVersion,
-        reason: 'parakeet-already-installed',
+        reason: parakeetAlreadyInstalled ? 'parakeet-already-installed' : 'qwen3-asr-already-installed',
       };
     }
 
@@ -435,6 +445,7 @@
     systemCuda = null,
     parakeetStatus = null,
     parakeetCudaStatus = null,
+    qwenStatus = null,
     aiStatus = null,
   } = {}) {
     const ids = [];
@@ -455,7 +466,11 @@
     }
 
     const parakeetReady = Boolean(parakeetStatus && parakeetStatus.status === 'ready');
-    if (!(mode === 'first-launch' && parakeetReady)) {
+    const qwenReady = Boolean(
+      qwenStatus
+      && (qwenStatus.ready === true || (Array.isArray(qwenStatus.models) && qwenStatus.models.some((m) => m && m.ready === true))),
+    );
+    if (!(mode === 'first-launch' && (parakeetReady || qwenReady))) {
       ids.push('transcription');
     }
 
@@ -491,13 +506,20 @@
     };
   }
 
-  // One filled button per step: Set up Parakeet while it can be pressed, otherwise Next.
+  // One filled button per step: Set up while an expanded engine drawer can run setup, otherwise Next.
   // Add-ons are optional, so their setup buttons never outrank Next.
-  function isOnboardingSetupPrimary(stepId, transcriptionView) {
-    return Boolean(stepId === 'transcription'
-      && transcriptionView
-      && transcriptionView.canSetup
-      && !transcriptionView.setupDisabled);
+  function isOnboardingSetupPrimary(stepId, transcriptionView, extra = null) {
+    if (stepId !== 'transcription' || !transcriptionView) return false;
+    if (extra && Object.prototype.hasOwnProperty.call(extra, 'expandedEngineId')) {
+      const expanded = extra.expandedEngineId;
+      if (!expanded) return false;
+      if (expanded === 'qwen3-asr') {
+        const qwenView = extra.qwenView || null;
+        return Boolean(qwenView && qwenView.canSetup && !qwenView.setupDisabled);
+      }
+      return Boolean(transcriptionView.canSetup && !transcriptionView.setupDisabled);
+    }
+    return Boolean(transcriptionView.canSetup && !transcriptionView.setupDisabled);
   }
 
   // ==========================================================================
@@ -1010,6 +1032,150 @@
   }
 
   // ==========================================================================
+  // Step 2b: Transcription (Qwen3-ASR) View
+  // ==========================================================================
+
+  function buildOnboardingQwenStepView({
+    qwenStatus = null,
+    selectedModelId = '',
+    savedModelId = '',
+    operation = null,
+    operationModelId = '',
+    progress = null,
+    error = '',
+    cancelRequested = false,
+    setupBlocked = false,
+    formatBytes = null,
+  } = {}) {
+    const fmt = resolveFormatBytes(formatBytes);
+    const settingsView = transcriptionEngineHelpers && typeof transcriptionEngineHelpers.buildQwen3AsrSettingsView === 'function'
+      ? transcriptionEngineHelpers.buildQwen3AsrSettingsView({
+        status: qwenStatus,
+        activeEngine: 'qwen3-asr',
+        activeModelId: savedModelId || selectedModelId || '',
+        operation,
+        operationModelId,
+        progress,
+        error,
+        cancelRequested,
+        actionBlocked: setupBlocked,
+        formatBytes: fmt,
+      })
+      : null;
+
+    const models = settingsView ? settingsView.models : [];
+    const isUnsupported = settingsView ? !settingsView.supported : false;
+    const isChecking = settingsView ? settingsView.checking : true;
+    const isBusy = Boolean(
+      operation === 'install'
+      || operation === 'repair'
+      || operation === 'validate'
+      || models.some((m) => m.isBusy),
+    );
+    const anyReady = models.some((m) => m.ready);
+
+    const pickModel = () => {
+      if (isBusy && operationModelId) {
+        const activeOpModel = models.find((m) => m.id === operationModelId);
+        if (activeOpModel) return activeOpModel;
+      }
+      if (selectedModelId) {
+        const chosen = models.find((m) => m.id === selectedModelId);
+        if (chosen && !chosen.hardBlocked) return chosen;
+      }
+      if (savedModelId) {
+        const saved = models.find((m) => m.id === savedModelId);
+        if (saved && !saved.hardBlocked) return saved;
+      }
+      const recommended = models.find((m) => m.isRecommended && !m.hardBlocked);
+      if (recommended) return recommended;
+      const readyModel = models.find((m) => m.ready);
+      if (readyModel) return readyModel;
+      const firstAllowed = models.find((m) => !m.hardBlocked);
+      return firstAllowed || models[0] || null;
+    };
+
+    const chosenModel = pickModel();
+    const effectiveModelId = chosenModel ? chosenModel.id : 'qwen3-asr-0.6b';
+    const effectiveShortLabel = chosenModel ? chosenModel.shortLabel : '0.6B';
+    const selectedReady = Boolean(chosenModel && chosenModel.ready && !isBusy);
+    const selectedRepair = Boolean(chosenModel && chosenModel.needsRepair && !isBusy);
+    const selectedBlocked = Boolean(chosenModel && chosenModel.hardBlocked);
+
+    const variants = models.map((model) => ({
+      modelId: model.id,
+      shortLabel: model.shortLabel,
+      title: model.title,
+      description: model.description,
+      sizeLabel: model.sizeLabel,
+      detail: `${model.sizeLabel} · ${model.description}`,
+      fitStatus: model.fitStatus,
+      fitBadge: model.fitBadge,
+      fitBadgeTone: model.fitBadgeTone,
+      fitNote: model.fitNote,
+      hardBlocked: model.hardBlocked,
+      ready: model.ready,
+      installed: model.installed,
+      selected: model.id === effectiveModelId,
+      disabled: Boolean(isUnsupported || model.hardBlocked || isBusy || setupBlocked),
+    }));
+
+    const deviceLabel = settingsView ? settingsView.deviceLabel : 'CPU';
+    const downloadSizeText = chosenModel ? chosenModel.sizeLabel : '~670 MB';
+    const requiredFreeNote = chosenModel && chosenModel.requiredFreeBytes
+      ? ` · ${fmt(chosenModel.requiredFreeBytes)} free required`
+      : '';
+    const downloadSummary = isUnsupported
+      ? ''
+      : (selectedReady
+        ? 'Ready to transcribe on this device.'
+        : `Download ${downloadSizeText} · Runs on ${deviceLabel}${requiredFreeNote}`);
+
+    const fitNote = isUnsupported
+      ? (settingsView.unsupportedMessage || 'Qwen3-ASR is not supported on this device.')
+      : (chosenModel && chosenModel.fitNote ? chosenModel.fitNote : '');
+
+    const canSetup = Boolean(!isUnsupported && !isChecking && !selectedReady && !isBusy && !selectedBlocked);
+    const activeProgress = chosenModel && chosenModel.progress && chosenModel.progress.visible
+      ? chosenModel.progress
+      : (models.find((m) => m.progress && m.progress.visible)?.progress || {
+        visible: isBusy,
+        percent: null,
+        indeterminate: isBusy,
+        text: `Downloading Qwen3-ASR ${effectiveShortLabel}…`,
+      });
+
+    const statusBadge = anyReady && !isBusy
+      ? 'Ready'
+      : (isBusy ? 'Setting up' : (isUnsupported ? 'Unavailable' : (selectedRepair ? 'Repair required' : 'Not set up')));
+
+    return {
+      engine: 'qwen3-asr',
+      isUnsupported,
+      unsupportedMessage: isUnsupported ? (settingsView.unsupportedMessage || 'Qwen3-ASR is not supported on this device.') : '',
+      isChecking,
+      isReady: selectedReady,
+      anyReady,
+      isBusy,
+      canSetup,
+      setupDisabled: Boolean(setupBlocked || isChecking || selectedBlocked),
+      canCancel: isBusy && !cancelRequested,
+      selectedModelId: effectiveModelId,
+      selectedShortLabel: effectiveShortLabel,
+      variants,
+      fitNote,
+      downloadSummary,
+      statusBadge,
+      statusTone: anyReady && !isBusy ? 'ready' : (isBusy ? 'active' : (selectedRepair ? 'warning' : 'muted')),
+      setupButtonLabel: selectedRepair ? 'Repair Qwen3-ASR' : 'Set up Qwen3-ASR',
+      setupOperation: selectedRepair ? 'repair' : 'install',
+      cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
+      errorText: String(error || '').trim(),
+      progress: activeProgress,
+    };
+  }
+
+  // ==========================================================================
   // Step 3: Preferred Settings (Audio & Capture) View
   // ==========================================================================
 
@@ -1018,6 +1184,7 @@
     selectedMicId = '',
     defaultCaptureMode = 'mic-and-desktop',
     language = 'auto',
+    activeEngine = 'parakeet',
   } = {}) {
     // Preserve opaque string device IDs (e.g. Linux pulse-source:...) — NEVER parseInt.
     const micOptions = Array.isArray(devices)
@@ -1035,11 +1202,19 @@
       ? settingsPreferencesHelpers.normalizeSettingsPreferences({ defaultCaptureMode }).defaultCaptureMode
       : (CAPTURE_MODE_OPTIONS.some((opt) => opt.value === defaultCaptureMode) ? defaultCaptureMode : 'mic-and-desktop');
 
+    const normalizedEngine = transcriptionEngineHelpers && typeof transcriptionEngineHelpers.normalizeActiveEngine === 'function'
+      ? transcriptionEngineHelpers.normalizeActiveEngine(activeEngine)
+      : (activeEngine === 'qwen3-asr' ? 'qwen3-asr' : 'parakeet');
+
     const normalizedLanguage = transcriptionEngineHelpers && typeof transcriptionEngineHelpers.isSupportedTranscriptionLanguage === 'function'
-      ? (transcriptionEngineHelpers.isSupportedTranscriptionLanguage(language) && String(language || '').trim()
+      ? (transcriptionEngineHelpers.isSupportedTranscriptionLanguage(language, normalizedEngine) && String(language || '').trim()
         ? String(language).trim().toLowerCase()
         : 'auto')
       : (String(language || '').trim().toLowerCase() || 'auto');
+
+    const languageNote = normalizedEngine === 'qwen3-asr'
+      ? 'Choose the main spoken language or use Auto-detect for mixed-language audio.'
+      : 'Parakeet detects the language automatically. This setting only labels new recordings.';
 
     return {
       micOptions,
@@ -1047,7 +1222,7 @@
       captureModes: CAPTURE_MODE_OPTIONS,
       defaultCaptureMode: normalizedMode,
       language: normalizedLanguage,
-      languageNote: 'Parakeet detects the language automatically. This setting only labels new recordings.',
+      languageNote,
       canTestMic: normalizedMode !== 'desktop-only' && Boolean(normalizedMicId),
     };
   }
@@ -1422,7 +1597,7 @@
     tone: 'active',
   });
 
-  function buildFinishTranscriptionStatus(view) {
+  function buildFinishTranscriptionStatus(view, engineName = 'Parakeet') {
     if (view.isBusy) return FINISH_ACTIVE_STATUS;
     if (view.isReady) {
       return { status: view.statusBadge, detail: 'New recordings are transcribed on this device.', tone: 'ready' };
@@ -1434,18 +1609,18 @@
       return {
         status: view.statusBadge,
         detail: view.state === 'device-unavailable'
-          ? 'Open Settings > Transcription to check the device or repair Parakeet. You can still record audio.'
-          : 'Repair Parakeet in Settings > Transcription. You can still record audio.',
+          ? `Open Settings > Transcription to check the device or repair ${engineName}. You can still record audio.`
+          : `Repair ${engineName} in Settings > Transcription. You can still record audio.`,
         tone: 'warning',
       };
     }
     if (view.errorText) {
-      return { status: 'Setup failed', detail: 'Set up Parakeet again in Settings > Transcription. You can still record audio.', tone: 'warning' };
+      return { status: 'Setup failed', detail: `Set up ${engineName} again in Settings > Transcription. You can still record audio.`, tone: 'warning' };
     }
     if (!view.canSetup) {
-      return { status: 'Not checked', detail: 'Check Parakeet in Settings > Transcription. You can still record audio.', tone: 'muted' };
+      return { status: 'Not checked', detail: `Check ${engineName} in Settings > Transcription. You can still record audio.`, tone: 'muted' };
     }
-    return { status: view.statusBadge, detail: 'You can record now and set up Parakeet later in Settings > Transcription.', tone: 'muted' };
+    return { status: view.statusBadge, detail: `You can record now and set up ${engineName} later in Settings > Transcription.`, tone: 'muted' };
   }
 
   function buildFinishAddonStatus(view, readyDetail) {
@@ -1459,6 +1634,8 @@
   // Takes the views of the earlier steps, so a setup state cannot read differently here.
   function buildOnboardingFinishStepView({
     transcriptionView = null,
+    qwenView = null,
+    selectedEngine = 'parakeet',
     addonsView = null,
     selectedMicName = '',
     defaultCaptureMode = 'mic-and-desktop',
@@ -1466,11 +1643,18 @@
   } = {}) {
     const transcription = transcriptionView || buildOnboardingTranscriptionStepView();
     const addons = addonsView || buildOnboardingAddonsStepView();
-    const transcriptionItem = {
-      id: 'transcription',
-      label: 'Transcription (Parakeet v3)',
-      ...buildFinishTranscriptionStatus(transcription),
-    };
+    const isQwenSelected = selectedEngine === 'qwen3-asr' && Boolean(qwenView);
+    const transcriptionItem = isQwenSelected
+      ? {
+        id: 'transcription',
+        label: `Transcription (Qwen3-ASR ${qwenView.selectedShortLabel || '0.6B'})`,
+        ...buildFinishTranscriptionStatus(qwenView, 'Qwen3-ASR'),
+      }
+      : {
+        id: 'transcription',
+        label: 'Transcription (Parakeet v3)',
+        ...buildFinishTranscriptionStatus(transcription, 'Parakeet'),
+      };
     const diarizationItem = {
       id: 'diarization',
       label: 'Speaker Identification',
@@ -1498,7 +1682,7 @@
       tone: 'ready',
     };
 
-    const hasBackgroundDownloads = Boolean(transcription.isBusy || addons.anyAddonBusy);
+    const hasBackgroundDownloads = Boolean(transcription.isBusy || (qwenView && qwenView.isBusy) || addons.anyAddonBusy);
     return {
       items: [transcriptionItem, diarizationItem, summaryItem, audioItem],
       hasBackgroundDownloads,
@@ -1550,6 +1734,7 @@
     isOnboardingSetupPrimary,
     buildOnboardingCudaStepView,
     buildOnboardingTranscriptionStepView,
+    buildOnboardingQwenStepView,
     buildOnboardingSettingsStepView,
     buildOnboardingAddonsStepView,
     buildOnboardingFinishStepView,
