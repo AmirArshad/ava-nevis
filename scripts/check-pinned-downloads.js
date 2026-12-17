@@ -1,0 +1,113 @@
+#!/usr/bin/env node
+'use strict';
+
+// Checks that every file AvaNevis downloads still exists with the pinned size and, where the
+// host reports it, the pinned SHA-256. Reads headers only; no model data is downloaded.
+//
+//   node scripts/check-pinned-downloads.js
+
+const { isAllowedDownloadUrl } = require('../src/ai-addon/download-helpers');
+const { AI_MODEL_CATALOG } = require('../src/ai-addon-state');
+const catalog = require('../src/main/transcription-engine-catalog');
+const { downloadPlan } = require('../src/main/parakeet-setup');
+
+const ATTEMPTS = 4;
+const CONCURRENCY = 8;
+const TIMEOUT_MS = 30000;
+
+function addFile(files, url, { sizeBytes, sha256 }) {
+  if (!files.has(url)) files.set(url, { url, sizeBytes: Number(sizeBytes) || null, sha256: sha256 || null });
+}
+
+function collectPinnedFiles() {
+  const files = new Map();
+  for (const adapterId of Object.values(catalog.ADAPTERS)) {
+    for (const entry of downloadPlan(catalog.loadLock(adapterId))) {
+      entry.urls.forEach((url) => addFile(files, url, entry));
+    }
+  }
+  (function walk(value) {
+    if (!value || typeof value !== 'object') return;
+    if (typeof value.downloadUrl === 'string') {
+      (value.downloadUrls || [value.downloadUrl]).forEach((url) => addFile(files, url, value));
+    }
+    Object.values(value).forEach(walk);
+  }(AI_MODEL_CATALOG));
+  return [...files.values()];
+}
+
+/** Null when the response matches the pin, otherwise the reason it does not. */
+function describeMismatch(file, { status, size, sha256 }) {
+  if (status !== 200) return `HTTP ${status}`;
+  if (file.sizeBytes && size && size !== file.sizeBytes) return `size ${size}, expected ${file.sizeBytes}`;
+  if (file.sha256 && sha256 && sha256 !== file.sha256) return `SHA-256 ${sha256}, expected ${file.sha256}`;
+  return null;
+}
+
+function isTemporary(status) {
+  return status === 429 || status >= 500;
+}
+
+async function readHeaders(file) {
+  const options = { method: 'HEAD', signal: AbortSignal.timeout(TIMEOUT_MS) };
+  if (new URL(file.url).hostname === 'huggingface.co') {
+    // Large files answer with a redirect whose headers carry the stored size and SHA-256.
+    const response = await fetch(file.url, { ...options, redirect: 'manual', headers: { 'Accept-Encoding': 'identity' } });
+    const linked = String(response.headers.get('x-linked-etag') || '').replace(/"/g, '');
+    if (/^[0-9a-f]{64}$/.test(linked)) {
+      return { status: 200, size: Number(response.headers.get('x-linked-size')), sha256: linked };
+    }
+  }
+  const api = new URL(file.url).hostname === 'api.github.com';
+  if (api) {
+    // Asset metadata; the token only raises the shared CI rate limit.
+    const token = process.env.GITHUB_TOKEN;
+    const response = await fetch(file.url, {
+      ...options, method: 'GET', headers: { Accept: 'application/vnd.github+json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    });
+    const asset = response.ok ? await response.json() : {};
+    return { status: response.status, size: asset.size, sha256: String(asset.digest || '').replace(/^sha256:/, '') };
+  }
+  const response = await fetch(file.url, { ...options, headers: { 'Accept-Encoding': 'identity' } });
+  return { status: response.status, size: Number(response.headers.get('content-length')) };
+}
+
+async function checkFile(file) {
+  if (!isAllowedDownloadUrl(file.url)) return 'not on the app download allowlist';
+  for (let attempt = 1; ; attempt += 1) {
+    let problem;
+    let retry = true;
+    try {
+      const result = await readHeaders(file);
+      problem = describeMismatch(file, result);
+      retry = isTemporary(result.status);
+    } catch (error) {
+      problem = error.message;
+    }
+    if (!problem || !retry || attempt >= ATTEMPTS) return problem;
+    await new Promise((resolve) => { setTimeout(resolve, 2000 * attempt ** 2); });
+  }
+}
+
+async function main() {
+  const files = collectPinnedFiles();
+  const failures = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
+    while (next < files.length) {
+      const file = files[next];
+      next += 1;
+      const problem = await checkFile(file);
+      if (problem) failures.push(`${file.url}: ${problem}`);
+    }
+  }));
+  failures.sort().forEach((line) => console.error(`FAILED ${line}`));
+  console.log(`${files.length - failures.length} of ${files.length} pinned downloads are available and unchanged.`);
+  return failures.length ? 1 : 0;
+}
+
+if (require.main === module) {
+  main().then((code) => { process.exitCode = code; });
+}
+
+module.exports = { collectPinnedFiles, describeMismatch };

@@ -66,13 +66,16 @@ Users download these artifacts on first use or during explicit setup in Settings
 **Attribution (CC BY 4.0):** When using Parakeet transcription, credit the model, for example:  
 *Transcription uses NVIDIA Parakeet ([nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), CC BY 4.0).*
 
+AvaNevis downloads the Parakeet and Silero VAD files from its own unmodified copies under [`avanevis`](https://huggingface.co/avanevis) on Hugging Face, or from the sources above if a copy is unavailable.
+
 ### Optional speaker diarization — Speakrs model packs
 
-The token-free Speakrs engine downloads a platform model pack from a dedicated
-AvaNevis model-artifact release. The pack is not included in the application
-installer. Each pack contains `ATTRIBUTION.md` and complete license texts; the
-same source notices are installed under
-`Resources/legal/speakrs-model-pack/`.
+The token-free Speakrs engine downloads its model files from the unmodified
+AvaNevis copy at [`avanevis/speakrs-models`](https://huggingface.co/avanevis/speakrs-models),
+or from [`avencera/speakrs-models`](https://huggingface.co/avencera/speakrs-models)
+if that copy is unavailable. They are not included in the application installer.
+The AvaNevis copy contains `ATTRIBUTION.md` and complete license texts; the same
+notices are installed under `Resources/legal/speakrs-model-pack/`.
 
 | Title | Author | Source | License | Changes |
 |-------|--------|--------|---------|---------|

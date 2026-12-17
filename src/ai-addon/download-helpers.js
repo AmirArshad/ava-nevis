@@ -1117,11 +1117,13 @@ async function downloadFile({
       } else {
         response.resume();
         const isTransientServerError = response.statusCode >= 500 && response.statusCode < 600;
+        const statusError = createDownloadError(
+          `${host} returned HTTP ${response.statusCode}. Try again later.`,
+          `HTTP ${response.statusCode}`,
+        );
+        statusError.httpStatus = response.statusCode;
         fail(
-          createDownloadError(
-            `${host} returned HTTP ${response.statusCode}. Try again later.`,
-            `HTTP ${response.statusCode}`,
-          ),
+          statusError,
           { keepPartial: Boolean(isTransientServerError && resumeInfo && resumeValidator) },
         );
         return;

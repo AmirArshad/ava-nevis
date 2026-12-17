@@ -228,6 +228,30 @@ test('admission enforces exact device and computeType for GPU and CPU int8', () 
   }), { ok: true, device: 'metal', computeType: 'bfloat16' });
 });
 
+test('saved v0.5.0 CPU requests move to the current ONNX model while unknown revisions fail closed', () => {
+  for (const [platform, adapterId, runtimeLockId] of [
+    ['win32', catalog.ADAPTERS.WINDOWS_CPU, 'bef26e4c2a92bc5dcbfa6b2710438504bf2287e8ce1cf270b6e8fb6059b10ebc'],
+    ['linux', catalog.ADAPTERS.LINUX_CPU, 'f3132fb200157aa8049aef2dca0c4d32803b45b5f294239891031a214e5fb290'],
+  ]) {
+    const target = { platform, arch: 'x64' };
+    const spec = catalog.getAdapterSpec(adapterId);
+    const saved = {
+      schemaVersion: 1, attemptId: 'attempt-v050', engine: 'parakeet', modelId: spec.modelId,
+      artifactRevision: catalog.PREVIOUS_ONNX_MODEL_REVISION, adapterId, runtimeLockId,
+      language: 'auto', boundaryPolicy: spec.boundaryPolicy,
+    };
+    for (const result of [
+      resolver.validateStoredRequest(saved, target),
+      resolver.resolveTranscriptionRequest(saved, target),
+    ]) {
+      assert.equal(result.ok, true);
+      assert.equal(result.request.artifactRevision, catalog.ONNX_MODEL_REVISION);
+      assert.equal(result.request.runtimeLockId, spec.runtimeLockId);
+    }
+    assert.equal(resolver.validateStoredRequest({ ...saved, artifactRevision: 'a'.repeat(40) }, target).ok, false);
+  }
+});
+
 test('M2: saved v0.5.0 macOS MLX lockDigest resolves and resumes onto active bfloat16 lock while rejecting foreign digests', () => {
   const MAC = { platform: 'darwin', arch: 'arm64', osRelease: '24.0.0' };
   const v050LockId = 'f80912e27d21f83167a1dce222fed0612c61d48cdefe8f15829b0480c86207b7';

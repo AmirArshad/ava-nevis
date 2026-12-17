@@ -12,14 +12,14 @@
   "model": {
     "id": "parakeet-tdt-0.6b-v3",
     "repository": "istupakov/parakeet-tdt-0.6b-v3-onnx",
-    "revision": "8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce",
+    "revision": "12905fe4f1766394867ef901b8ef4673a1f4fe2b",
     "precision": "float32",
     "license": "CC-BY-4.0",
     "files": [
       {
         "path": "config.json",
-        "sizeBytes": 97,
-        "sha256": "666903c76b9798caf2c210afd4f6cd60b08a8dbf9800ec8d7a3bc0d2148ac466"
+        "sizeBytes": 221,
+        "sha256": "eaab520009b972fb278a2ecdadb80661031aac7d14cda8b23b6a89eefe1ddd1c"
       },
       {
         "path": "vocab.txt",
@@ -28,23 +28,23 @@
       },
       {
         "path": "nemo128.onnx",
-        "sizeBytes": 139764,
-        "sha256": "a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f"
+        "sizeBytes": 138778,
+        "sha256": "52a876971ab68a567d3654ae5790234601146ca2808381204e00fdc5b99a3c07"
       },
       {
         "path": "decoder_joint-model.onnx",
-        "sizeBytes": 72520893,
-        "sha256": "e978ddf6688527182c10fde2eb4b83068421648985ef23f7a86be732be8706c1"
+        "sizeBytes": 72520894,
+        "sha256": "71908bef686a06e9be1c75479cc9137bd577709ad1384bd197e432c1dc1da583"
       },
       {
         "path": "encoder-model.onnx",
-        "sizeBytes": 41770866,
-        "sha256": "98a74b21b4cc0017c1e7030319a4a96f4a9506e50f0708f3a516d02a77c96bb1"
+        "sizeBytes": 3410015,
+        "sha256": "81107a685fe531b58219307cc59d10028d9253c65eade7aafac4f5c1827c86e9"
       },
       {
         "path": "encoder-model.onnx.data",
-        "sizeBytes": 2435420160,
-        "sha256": "9a22d372c51455c34f13405da2520baefb7125bd16981397561423ed32d24f36"
+        "sizeBytes": 2476376064,
+        "sha256": "81b62fa5b3f59c1efa380f7f8cf7ad58b524b77b1a7a4885b0f215212d0fc949"
       }
     ]
   },
@@ -16799,5 +16799,5 @@
       ]
     }
   ],
-  "lockDigest": "f0de13ea6c3e2272c6ff8e21dc31540318218f8135c256f80a5d00cbd90d201c"
+  "lockDigest": "810110f2dd6b3eed1aba2dba39aa62d5e1bd8efc2095445ba44cafd3ce0208c0"
 }

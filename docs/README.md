@@ -47,6 +47,7 @@ Earlier internal releases and their qualification records are retained as histor
 - [Backend development notes](development/BACKEND.md)
 - [macOS icon notes](development/MACOS_ICONS.md)
 - [Local AI model catalog](development/LOCAL_AI_MODEL_CATALOG.md)
+- [Speech model hosting](development/MODEL_HOSTING.md)
 - [Speakrs soak / benchmarks](development/SPEAKRS_BENCHMARKS.md)
 - [Release compliance](development/RELEASE_COMPLIANCE.md)
 - [Dependabot triage](development/DEPENDABOT_TRIAGE.md) (historical May 2026)

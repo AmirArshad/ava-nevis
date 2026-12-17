@@ -22,6 +22,8 @@ the `2026-12-17` macOS results on an Apple M4 Pro.
 
 ### Effect on existing installs
 
+This table covers the Python change alone. The later [Parakeet model update](../superpowers/plans/2026-12-17-model-hosting.md) means Windows and Linux installs also download a new model through Repair.
+
 | Install | After the update |
 |---|---|
 | CPU (Windows, Linux), Apple Silicon | The runtime ships in the app. The model is reused. Nothing to do. |

@@ -37,11 +37,10 @@ const ADAPTERS = Object.freeze({
   MACOS_METAL: 'parakeet-mlx-metal-v1',
 });
 
-const ONNX_MODEL_REVISION = '8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce';
-// ONNX_MODEL_REVISION left the upstream history in December 2026 and now returns 404. It
-// stays the model's identity (folder names, saved transcripts); downloads use a commit that
-// still serves the same bytes. Never point this at main, which has different model files.
-const ONNX_MODEL_DOWNLOAD_REVISION = '96a516af41686ac16739edcdf3f3292d8cab5789';
+const ONNX_MODEL_REVISION = '12905fe4f1766394867ef901b8ef4673a1f4fe2b';
+// Used through v0.5.0. Saved transcripts and queued jobs may still name it; Repair replaces
+// the installed files. Download locations are in src/ai-addon/model-mirrors.json.
+const PREVIOUS_ONNX_MODEL_REVISION = '8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce';
 const ONNX_MODEL_REPOSITORY = 'istupakov/parakeet-tdt-0.6b-v3-onnx';
 const VAD_REVISION = 'b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6';
 const VAD_REPOSITORY = 'istupakov/silero-vad-onnx';
@@ -49,20 +48,20 @@ const MLX_MODEL_REVISION = 'ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15';
 const MLX_MODEL_REPOSITORY = 'mlx-community/parakeet-tdt-0.6b-v3';
 
 const ONNX_MODEL_FILES = Object.freeze([
-  Object.freeze({ path: 'config.json', sizeBytes: 97, sha256: '666903c76b9798caf2c210afd4f6cd60b08a8dbf9800ec8d7a3bc0d2148ac466' }),
+  Object.freeze({ path: 'config.json', sizeBytes: 221, sha256: 'eaab520009b972fb278a2ecdadb80661031aac7d14cda8b23b6a89eefe1ddd1c' }),
   Object.freeze({ path: 'vocab.txt', sizeBytes: 93939, sha256: 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d' }),
-  Object.freeze({ path: 'nemo128.onnx', sizeBytes: 139764, sha256: 'a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f' }),
-  Object.freeze({ path: 'decoder_joint-model.onnx', sizeBytes: 72520893, sha256: 'e978ddf6688527182c10fde2eb4b83068421648985ef23f7a86be732be8706c1' }),
-  Object.freeze({ path: 'encoder-model.onnx', sizeBytes: 41770866, sha256: '98a74b21b4cc0017c1e7030319a4a96f4a9506e50f0708f3a516d02a77c96bb1' }),
-  Object.freeze({ path: 'encoder-model.onnx.data', sizeBytes: 2435420160, sha256: '9a22d372c51455c34f13405da2520baefb7125bd16981397561423ed32d24f36' }),
+  Object.freeze({ path: 'nemo128.onnx', sizeBytes: 138778, sha256: '52a876971ab68a567d3654ae5790234601146ca2808381204e00fdc5b99a3c07' }),
+  Object.freeze({ path: 'decoder_joint-model.onnx', sizeBytes: 72520894, sha256: '71908bef686a06e9be1c75479cc9137bd577709ad1384bd197e432c1dc1da583' }),
+  Object.freeze({ path: 'encoder-model.onnx', sizeBytes: 3410015, sha256: '81107a685fe531b58219307cc59d10028d9253c65eade7aafac4f5c1827c86e9' }),
+  Object.freeze({ path: 'encoder-model.onnx.data', sizeBytes: 2476376064, sha256: '81b62fa5b3f59c1efa380f7f8cf7ad58b524b77b1a7a4885b0f215212d0fc949' }),
 ]);
 
 const ONNX_INT8_MODEL_FILES = Object.freeze([
-  Object.freeze({ path: 'config.json', sizeBytes: 97, sha256: '666903c76b9798caf2c210afd4f6cd60b08a8dbf9800ec8d7a3bc0d2148ac466' }),
+  Object.freeze({ path: 'config.json', sizeBytes: 221, sha256: 'eaab520009b972fb278a2ecdadb80661031aac7d14cda8b23b6a89eefe1ddd1c' }),
   Object.freeze({ path: 'vocab.txt', sizeBytes: 93939, sha256: 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d' }),
-  Object.freeze({ path: 'nemo128.onnx', sizeBytes: 139764, sha256: 'a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f' }),
-  Object.freeze({ path: 'decoder_joint-model.int8.onnx', sizeBytes: 18202004, sha256: 'eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70' }),
-  Object.freeze({ path: 'encoder-model.int8.onnx', sizeBytes: 652183999, sha256: '6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09' }),
+  Object.freeze({ path: 'nemo128.onnx', sizeBytes: 138778, sha256: '52a876971ab68a567d3654ae5790234601146ca2808381204e00fdc5b99a3c07' }),
+  Object.freeze({ path: 'decoder_joint-model.int8.onnx', sizeBytes: 30045854, sha256: 'f47653b884df8e3ff8fb8153140398c2e3cbc76ef90d1265e2051041e6822c2c' }),
+  Object.freeze({ path: 'encoder-model.int8.onnx', sizeBytes: 636386400, sha256: 'e8d4ad9e39f32d3fa75d7b688bd125fb9e4e471f84ef633254d8407982c80642' }),
 ]);
 
 const VAD_FILES = Object.freeze([
@@ -148,12 +147,21 @@ const BASE_ADAPTERS = Object.freeze({
 // CPython 3.13 to the 3.14 build of the same wheels. Saved pending/failed jobs and
 // recovery handoffs normalize onto the active lock while unknown/foreign
 // digests continue to fail closed with PARAKEET_SELECTION_UNAVAILABLE.
+// Windows/Linux CPU digests moved in v0.5.1 with the int8 model (ONNX_MODEL_REVISION).
 const COMPATIBLE_RUNTIME_LOCK_ALIASES = Object.freeze({
+  [ADAPTERS.WINDOWS_CPU]: Object.freeze(['bef26e4c2a92bc5dcbfa6b2710438504bf2287e8ce1cf270b6e8fb6059b10ebc']),
+  [ADAPTERS.LINUX_CPU]: Object.freeze(['f3132fb200157aa8049aef2dca0c4d32803b45b5f294239891031a214e5fb290']),
   [ADAPTERS.MACOS_METAL]: Object.freeze([
     'f80912e27d21f83167a1dce222fed0612c61d48cdefe8f15829b0480c86207b7',
     '603f70ed8d522f267efcd6c535dc08593c617ba1cb2df8397d633fe78a46012b',
   ]),
 });
+
+/** True for the active model revision, or the one this release replaces through Repair. */
+function isCompatibleModelRevision(revision, activeRevision) {
+  return revision === activeRevision
+    || (activeRevision === ONNX_MODEL_REVISION && revision === PREVIOUS_ONNX_MODEL_REVISION);
+}
 
 function isCompatibleRuntimeLockId(adapterId, runtimeLockId, activeLockId) {
   const candidate = String(runtimeLockId == null ? '' : runtimeLockId).trim().toLowerCase();
@@ -690,7 +698,7 @@ module.exports = {
   MLX_MODEL_REVISION,
   ONNX_INT8_MODEL_FILES,
   ONNX_MODEL_FILES,
-  ONNX_MODEL_DOWNLOAD_REVISION,
+  PREVIOUS_ONNX_MODEL_REVISION,
   ONNX_MODEL_REVISION,
   PARAKEET_MODEL_ID,
   PARAKEET_SUPPORTED_LANGUAGES,
@@ -707,6 +715,7 @@ module.exports = {
   getAdapterSpec,
   getBaseAdapterId,
   isBaseAdapter,
+  isCompatibleModelRevision,
   isCompatibleRuntimeLockId,
   listSupportedTargets,
   loadLock,

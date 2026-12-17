@@ -1055,19 +1055,72 @@ test('setupParakeet emits monotonic intra-file progress across 3-group ONNX+VAD+
   }
 });
 
-test('ONNX model downloads use a commit that still exists while the pinned revision stays the identity', () => {
-  const {
-    ADAPTERS, ONNX_MODEL_DOWNLOAD_REVISION, ONNX_MODEL_REVISION, loadLock,
-  } = require('../../src/main/transcription-engine-catalog');
+test('model downloads try the AvaNevis copy first and the pinned upstream commit second', () => {
+  const { ADAPTERS, loadLock } = require('../../src/main/transcription-engine-catalog');
+  const { getModelMirror } = require('../../src/ai-addon/model-mirrors');
   for (const adapterId of Object.values(ADAPTERS)) {
     const lock = loadLock(adapterId);
     for (const entry of downloadPlan(lock, { allowsRuntimeCodeDownload: false })) {
-      const pinned = lock[entry.kind].revision;
-      const expected = pinned === ONNX_MODEL_REVISION ? ONNX_MODEL_DOWNLOAD_REVISION : pinned;
-      assert.ok(entry.url.includes(`/resolve/${expected}/`), entry.url);
+      const { repository, revision } = lock[entry.kind];
+      const mirror = getModelMirror(repository, revision);
+      assert.match(mirror.repository, /^avanevis\//);
+      assert.match(mirror.revision, /^[0-9a-f]{40}$/);
+      assert.equal(entry.urls.length, 2);
+      assert.ok(entry.urls[0].startsWith(`https://huggingface.co/${mirror.repository}/resolve/${mirror.revision}/`));
+      assert.ok(entry.urls[1].startsWith(`https://huggingface.co/${repository}/resolve/${revision}/`));
     }
-    // Existing installs keep their model folder, so nothing is downloaded again.
-    assert.ok(modelDir('root', lock.model.revision).includes(lock.model.revision));
+  }
+});
+
+test('updating from the v0.5.0 CPU model asks for Repair and removes only that precision afterwards', async () => {
+  const catalog = require('../../src/main/transcription-engine-catalog');
+  const root = userData();
+  const previousCpu = modelDir(root, catalog.PREVIOUS_ONNX_MODEL_REVISION, catalog.EXECUTION_PRECISION_INT8);
+  const previousGpu = modelDir(root, catalog.PREVIOUS_ONNX_MODEL_REVISION, catalog.EXECUTION_PRECISION);
+  const resourcesRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-cpu-resources-'));
+  const bundledCapi = path.join(resourcesRoot, 'runtimes', 'parakeet', 'onnxruntime', 'capi');
+  fs.mkdirSync(bundledCapi, { recursive: true });
+  fs.writeFileSync(path.join(bundledCapi, 'ort.cpython-314-x86_64-linux-gnu.so'), 'bundled-ort');
+  const target = {
+    userDataDir: root,
+    platform: 'linux',
+    arch: 'x64',
+    adapterId: catalog.ADAPTERS.LINUX_CPU,
+    device: 'cpu',
+    distributionMode: { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false },
+    resourcesPath: resourcesRoot,
+  };
+  const lock = fixtureLock();
+  lock.device = 'cpu';
+  lock.executionPrecision = catalog.EXECUTION_PRECISION_INT8;
+  lock.model.revision = catalog.ONNX_MODEL_REVISION;
+  try {
+    assert.equal(getStatus({ ...target, lock }).status, 'not-installed');
+    for (const dir of [previousCpu, previousGpu]) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'config.json'), '{}');
+    }
+    invalidateStatusCache();
+    const outdated = getStatus({ ...target, lock });
+    assert.equal(outdated.status, 'repair-required');
+    assert.equal(outdated.modelOutdated, true);
+    assert.match(outdated.message, /Use Repair/);
+
+    const repaired = await setupParakeet({
+      ...target,
+      lock,
+      operation: 'repair',
+      operationId: 'replace-previous-model',
+      downloader: downloaderFor(lock),
+      materializeRuntime: materializeFor(lock),
+      probeDevice: async () => ({ device: 'cpu', deviceAvailable: true }),
+    });
+    assert.equal(repaired.status, 'ready');
+    assert.equal(fs.existsSync(previousCpu), false);
+    assert.equal(fs.existsSync(previousGpu), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(resourcesRoot, { recursive: true, force: true });
   }
 });
 

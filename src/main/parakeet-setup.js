@@ -25,6 +25,7 @@ const {
   downloadResultVerifiedSha256,
   isAllowedDownloadUrl,
 } = require('../ai-addon/download-helpers');
+const { downloadFromSources, modelFileUrls } = require('../ai-addon/model-mirrors');
 const { createTransferSpeedTracker } = require('../ai-addon/progress-events');
 const {
   isPathInsideDirectory,
@@ -213,11 +214,6 @@ function removeTree(target, fsModule) {
   }
 }
 
-function huggingfaceFileUrl(repository, revision, filePath) {
-  const encoded = String(filePath || '').split('/').map((part) => encodeURIComponent(part)).join('/');
-  return `https://huggingface.co/${repository}/resolve/${revision}/${encoded}`;
-}
-
 function downloadPlan(lock, { allowsRuntimeCodeDownload = true } = {}) {
   const files = [];
   const groups = [
@@ -228,14 +224,11 @@ function downloadPlan(lock, { allowsRuntimeCodeDownload = true } = {}) {
     if (!group || !Array.isArray(group.files)) {
       continue;
     }
-    const downloadRevision = group.revision === catalog.ONNX_MODEL_REVISION
-      ? catalog.ONNX_MODEL_DOWNLOAD_REVISION
-      : group.revision;
     for (const file of group.files) {
       files.push({
         kind,
         relativePath: `${kind}/${file.path}`,
-        url: huggingfaceFileUrl(group.repository, downloadRevision, file.path),
+        urls: modelFileUrls(group.repository, group.revision, file.path),
         sha256: file.sha256,
         sizeBytes: file.sizeBytes,
       });
@@ -246,7 +239,7 @@ function downloadPlan(lock, { allowsRuntimeCodeDownload = true } = {}) {
       files.push({
         kind: 'wheel',
         relativePath: `wheels/${wheel.fileName}`,
-        url: wheel.url,
+        urls: [wheel.url],
         sha256: wheel.sha256,
         sizeBytes: wheel.sizeBytes,
         fileName: wheel.fileName,
@@ -747,6 +740,27 @@ function cleanupLegacyV2Models(userDataDir, fsModule = fs, { preserveModelDir = 
   return { removedCount };
 }
 
+/** Folder of the ONNX model this target used before its current revision, or null. */
+function supersededOnnxModelDir(userDataDir, target) {
+  return target.artifactRevision === catalog.ONNX_MODEL_REVISION
+    ? modelDir(userDataDir, catalog.PREVIOUS_ONNX_MODEL_REVISION, target.executionPrecision)
+    : null;
+}
+
+// Call only after the replacement is promoted. Each precision is removed with its own
+// replacement, so a GPU Repair never deletes the CPU model or the other way round.
+function removeSupersededOnnxModel(userDataDir, target, fsModule = fs) {
+  const previous = supersededOnnxModelDir(userDataDir, target);
+  if (!previous || !isDirectRealChild(previous, parakeetModelsRoot(userDataDir), fsModule)) {
+    return;
+  }
+  try {
+    removeTree(previous, fsModule);
+  } catch (_error) {
+    // Best-effort: a leftover folder only uses disk space and the next Repair retries it.
+  }
+}
+
 let statusCacheByFs = new WeakMap();
 const MAX_STATUS_CACHE_ENTRIES_PER_FS = 32;
 
@@ -979,8 +993,16 @@ function getStatus({
       }));
     }
     if (!modelExists) {
-      return cacheAndReturn(publicStatus('not-installed', {
+      const previousModelDir = supersededOnnxModelDir(userDataDir, target);
+      const modelOutdated = Boolean(previousModelDir && fsModule.existsSync(previousModelDir));
+      return cacheAndReturn(publicStatus(modelOutdated ? 'repair-required' : 'not-installed', {
         ...targetIdentity,
+        ...(modelOutdated ? {
+          code: 'PARAKEET_ARTIFACT_INVALID',
+          installed: true,
+          modelOutdated: true,
+          message: 'An earlier Parakeet model is installed. Use Repair in Settings to download the one this version of AvaNevis needs.',
+        } : {}),
         downloadBytes: downloadTotalBytes(target.lock, { allowsRuntimeCodeDownload: false }),
         requiredFreeBytes: estimateParakeetRequiredDiskBytes(target.lock, { allowsRuntimeCodeDownload: false }),
         bundledRuntime: true,
@@ -1377,14 +1399,14 @@ async function receiveDownload({
   fsModule,
   onProgress,
 }) {
-  if (!isAllowedDownloadUrl(file.url)) {
+  if (!file.urls.every((url) => isAllowedDownloadUrl(url))) {
     throw fail('PARAKEET_ARTIFACT_INVALID', 'Parakeet download URL is not on the allowlist.', 'redirect');
   }
   const destination = path.join(stagingRoot, ...file.relativePath.split('/'));
   fsModule.mkdirSync(path.dirname(destination), { recursive: true });
   const partial = `${destination}.partial`;
-  const result = await downloader({
-    url: file.url,
+  const result = await downloadFromSources(downloader, {
+    urls: file.urls,
     destinationPath: partial,
     expectedSizeBytes: file.sizeBytes,
     expectedSha256: file.sha256,
@@ -1977,6 +1999,7 @@ async function setupParakeet({
             pruneObsoleteRuntimeGenerations(userDataDir, target.adapterId, null, fsModule);
           }
           cleanupLegacyV2Models(userDataDir, fsModule, { preserveModelDir: modelDestination });
+          removeSupersededOnnxModel(userDataDir, target, fsModule);
           invalidateStatusCache();
           return getStatus({
             userDataDir,
@@ -2026,6 +2049,7 @@ async function setupParakeet({
         commitPromotions(promoted, fsModule);
         pruneObsoleteRuntimeGenerations(userDataDir, target.adapterId, target.lock.lockDigest, fsModule);
         cleanupLegacyV2Models(userDataDir, fsModule, { preserveModelDir: modelDestination });
+        removeSupersededOnnxModel(userDataDir, target, fsModule);
         invalidateStatusCache();
         return getStatus({
           userDataDir,
@@ -2241,6 +2265,7 @@ async function removeParakeet({
     });
     removeTree(modelDir(userDataDir, target.artifactRevision, target.executionPrecision), fsModule);
     cleanupLegacyV2Models(userDataDir, fsModule);
+    removeSupersededOnnxModel(userDataDir, target, fsModule);
     if (bundled) {
       const deviceFile = storeDeviceRecordPath(userDataDir, target.adapterId);
       if (pathIsInside(deviceFile, userDataDir, fsModule) && fsModule.existsSync(deviceFile) && fsModule.rmSync) {

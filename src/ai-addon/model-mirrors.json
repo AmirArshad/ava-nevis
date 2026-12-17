@@ -1,0 +1,29 @@
+{
+  "tag": "avanevis-r1",
+  "mirrors": [
+    {
+      "upstreamRepository": "istupakov/parakeet-tdt-0.6b-v3-onnx",
+      "upstreamRevision": "12905fe4f1766394867ef901b8ef4673a1f4fe2b",
+      "repository": "avanevis/parakeet-tdt-0.6b-v3-onnx",
+      "revision": "51f2d445b216b7292189ac7e40b286aff2ce48f4"
+    },
+    {
+      "upstreamRepository": "mlx-community/parakeet-tdt-0.6b-v3",
+      "upstreamRevision": "ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15",
+      "repository": "avanevis/parakeet-tdt-0.6b-v3-mlx",
+      "revision": "4afae853db3a87fb177fbf19c8cfa50b68889a1c"
+    },
+    {
+      "upstreamRepository": "istupakov/silero-vad-onnx",
+      "upstreamRevision": "b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6",
+      "repository": "avanevis/silero-vad-onnx",
+      "revision": "be9a75c731eab67fd16bfae2abec286cd89ec87f"
+    },
+    {
+      "upstreamRepository": "avencera/speakrs-models",
+      "upstreamRevision": "67f963b6a1d94fcd4678948237b3cc8bd69bf1d8",
+      "repository": "avanevis/speakrs-models",
+      "revision": "fca15f494d22044e538148ee32f3e594df98dd14"
+    }
+  ]
+}

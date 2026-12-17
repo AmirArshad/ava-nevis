@@ -367,3 +367,17 @@ def test_parakeet_v3_inconclusive_detected_language_auto_is_absent():
     assert detected["detectedLanguage"] == "de"
     with pytest.raises(TranscriptionMetadataError):
         normalize_transcription_result({**base, "detectedLanguage": "xx"})
+
+
+@pytest.mark.parametrize("revision, valid", [
+    ("12905fe4f1766394867ef901b8ef4673a1f4fe2b", True),
+    ("8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce", True),  # Saved by v0.5.0.
+    ("96a516af41686ac16739edcdf3f3292d8cab5789", False),
+])
+def test_parakeet_onnx_results_accept_the_current_and_previous_model(revision, valid):
+    result = {**_result("parakeet"), "modelId": "parakeet-tdt-0.6b-v3", "artifactRevision": revision}
+    if valid:
+        assert normalize_transcription_result(result)["artifactRevision"] == revision
+    else:
+        with pytest.raises(TranscriptionMetadataError):
+            normalize_transcription_result(result)

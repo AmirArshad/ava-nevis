@@ -145,7 +145,9 @@ function resolveParakeet(input, options, attemptId) {
   const spec = catalog.getAdapterSpec(target.adapterId);
   const mismatches = [
     sameIfPresent(input, 'modelId', spec.modelId, 'Parakeet model'),
-    sameIfPresent(input, 'artifactRevision', spec.artifactRevision, 'Parakeet artifact'),
+    present(input, 'artifactRevision') && catalog.isCompatibleModelRevision(input.artifactRevision, spec.artifactRevision)
+      ? null
+      : sameIfPresent(input, 'artifactRevision', spec.artifactRevision, 'Parakeet artifact'),
     sameIfPresent(input, 'adapterId', spec.adapterId, 'Parakeet adapter'),
     present(input, 'runtimeLockId') && !catalog.isCompatibleRuntimeLockId(spec.adapterId, input.runtimeLockId, spec.runtimeLockId)
       ? failure('PARAKEET_SELECTION_UNAVAILABLE', 'Parakeet runtime does not match the installed Parakeet revision.')
@@ -296,7 +298,7 @@ function validateStoredRequest(input, options = {}) {
     || storedLanguage === 'en'
     || catalog.PARAKEET_SUPPORTED_LANGUAGES.includes(storedLanguage);
   const identityMatches = source.modelId === spec.modelId
-    && source.artifactRevision === spec.artifactRevision
+    && catalog.isCompatibleModelRevision(source.artifactRevision, spec.artifactRevision)
     && source.adapterId === spec.adapterId
     && catalog.isCompatibleRuntimeLockId(spec.adapterId, source.runtimeLockId, spec.runtimeLockId)
     && source.boundaryPolicy === spec.boundaryPolicy

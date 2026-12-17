@@ -11,6 +11,7 @@ const {
   LEGACY_PARAKEET_MODEL_REVISIONS,
   MLX_MODEL_REVISION,
   ONNX_MODEL_REVISION,
+  isCompatibleModelRevision,
   PARAKEET_MODEL_ID,
   PARAKEET_SUPPORTED_LANGUAGES,
 } = require('./transcription-engine-catalog');
@@ -169,7 +170,7 @@ function normalizeTranscriptionRequest(value) {
     || !PARAKEET_MODEL_IDS.has(modelId)
     || !validRevisions
     || !Object.hasOwn(validRevisions, adapterId)
-    || validRevisions[adapterId] !== revision
+    || !isCompatibleModelRevision(revision, validRevisions[adapterId])
     || boundary !== BOUNDARY_POLICY
   ) {
     throw new Error('INVALID_TRANSCRIPTION_REQUEST');
@@ -257,7 +258,7 @@ function normalizeTranscriptionResult(value) {
     || !PARAKEET_MODEL_IDS.has(modelId)
     || !validRevisions
     || !Object.hasOwn(validRevisions, adapterId)
-    || validRevisions[adapterId] !== revision
+    || !isCompatibleModelRevision(revision, validRevisions[adapterId])
     || boundary !== BOUNDARY_POLICY
   ) {
     throw new Error('INVALID_TRANSCRIPTION_RESULT');

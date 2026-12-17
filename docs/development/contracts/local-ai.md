@@ -389,6 +389,22 @@ renders the persisted codes `PARAKEET_ARTIFACT_INVALID`, `PARAKEET_RUNTIME_INVAL
 as plain Parakeet-only guidance (Repair, driver check, CPU option in Settings,
 or Retry with Parakeet v3), and never implies an automatic CPU or Whisper fallback.
 
+**Speech model downloads (`v0.5.1`).** Parakeet, Silero VAD and Speakrs files come
+from the AvaNevis copy first and the original repository second
+(`src/ai-addon/model-mirrors.{js,json}`; [upkeep](../MODEL_HOSTING.md)). Both are
+pinned to full commits and must match the same size and SHA-256. Only HTTP 401, 403,
+404, 410 or 5xx from our copy moves on to the original; a cancel, connection failure,
+full disk or checksum mismatch never does. The original repository and commit stay the
+model identity in folder names and saved recordings.
+
+**Parakeet ONNX model revision (`v0.5.1`).** Windows and Linux use
+`ONNX_MODEL_REVISION` (`12905fe…`) for CPU `int8` and CUDA `fp32`. Recordings made with
+`PREVIOUS_ONNX_MODEL_REVISION` (`8f23f0c…`, `v0.5.0`) stay valid in both the JS and Python
+checks, but that model is never admitted for new work. An install that has only the
+previous model is `repair-required`, with `modelOutdated: true` on bundled CPU runtimes.
+Repair removes the previous folder for that precision only after the new model is
+verified and promoted.
+
 **Parakeet CUDA runtime (H-5).** The Windows and Linux CUDA `float32` adapters
 pin `onnxruntime-gpu` 1.32.0 (CUDA 13 build) with its own CUDA 13.5 and cuDNN
 9.28.1.4 wheel closure (`build/parakeet/{linux,windows}-cuda.lock.json`,

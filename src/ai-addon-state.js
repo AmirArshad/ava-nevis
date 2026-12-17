@@ -10,6 +10,9 @@ const {
   SPEAKRS_MODELS_REPO,
   getSpeakrsModelPackArtifact,
 } = require('./ai-addon/speakrs-pack-spec');
+const { getModelMirror } = require('./ai-addon/model-mirrors');
+
+const SPEAKRS_MODEL_MIRROR = getModelMirror(SPEAKRS_MODELS_REPO, SPEAKRS_MODEL_PACK_REVISION);
 
 const MANIFEST_VERSION = 1;
 const DEFAULT_SUMMARY_PROFILE = 'balanced';
@@ -996,7 +999,7 @@ const AI_MODEL_CATALOG = deepFreeze({
         license: 'MIT + CC-BY-4.0 + Apache-2.0 (see pack ATTRIBUTION.md)',
         licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
         licenseUrls: {
-          attribution: `https://huggingface.co/${SPEAKRS_MODELS_REPO}/blob/${SPEAKRS_MODEL_PACK_REVISION}/ATTRIBUTION.md`,
+          attribution: `https://huggingface.co/${SPEAKRS_MODEL_MIRROR.repository}/blob/${SPEAKRS_MODEL_MIRROR.revision}/ATTRIBUTION.md`,
           embeddingAndPlda: 'https://creativecommons.org/licenses/by/4.0/',
           speakrs: 'https://github.com/avencera/speakrs/blob/v0.8.1/LICENSE',
         },

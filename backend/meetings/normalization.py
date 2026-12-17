@@ -200,7 +200,9 @@ PARAKEET_MODEL_ID = "parakeet-tdt-0.6b-v3"
 LEGACY_PARAKEET_MODEL_ID = "parakeet-tdt-0.6b-v2"
 PARAKEET_MODEL_IDS = {PARAKEET_MODEL_ID, LEGACY_PARAKEET_MODEL_ID}
 PARAKEET_BOUNDARY_POLICY = "parakeet-boundaries-v1"
-ONNX_ARTIFACT_REVISION = "8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce"
+ONNX_ARTIFACT_REVISION = "12905fe4f1766394867ef901b8ef4673a1f4fe2b"
+# Used through v0.5.0; saved transcripts and queued jobs keep naming it.
+PREVIOUS_ONNX_ARTIFACT_REVISION = "8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce"
 MLX_ARTIFACT_REVISION = "ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15"
 LEGACY_ONNX_ARTIFACT_REVISION = "0bbb45a3365852604aef28b538a8f066f4ccaa85"
 LEGACY_MLX_ARTIFACT_REVISION = "8ae155301e23d820d82aa60d24817c900e69e487"
@@ -243,6 +245,13 @@ def _bounded_token(value: object, *, pattern: re.Pattern[str], code: str) -> str
 def _require_schema_version(value: object, code: str) -> None:
     if type(value) is not int or value != 1:
         _reject(code)
+
+
+def _is_compatible_model_revision(revision: str, active_revision: str) -> bool:
+    """Accept the active model revision, or the ONNX one it replaced in v0.5.1."""
+    return revision == active_revision or (
+        active_revision == ONNX_ARTIFACT_REVISION and revision == PREVIOUS_ONNX_ARTIFACT_REVISION
+    )
 
 
 def _optional_revision(value: object) -> Optional[str]:
@@ -304,7 +313,7 @@ def normalize_transcription_request(value: object, *, require_explicit: bool = F
         not valid_language
         or model_id not in PARAKEET_MODEL_IDS
         or adapter_id not in valid_revisions
-        or valid_revisions[adapter_id] != revision
+        or not _is_compatible_model_revision(revision, valid_revisions[adapter_id])
         or boundary != PARAKEET_BOUNDARY_POLICY
     ):
         _reject("INVALID_TRANSCRIPTION_REQUEST")
@@ -384,7 +393,7 @@ def normalize_transcription_result(value: object, *, attempt_id: Optional[str] =
         not valid_language
         or model_id not in PARAKEET_MODEL_IDS
         or adapter_id not in valid_revisions
-        or valid_revisions[adapter_id] != revision
+        or not _is_compatible_model_revision(revision, valid_revisions[adapter_id])
         or boundary != PARAKEET_BOUNDARY_POLICY
     ):
         _reject("INVALID_TRANSCRIPTION_RESULT")

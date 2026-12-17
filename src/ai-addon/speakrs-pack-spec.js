@@ -3,6 +3,7 @@
 const path = require('path');
 
 const SPEAKRS_MODEL_FILES = require('./speakrs-model-files.json');
+const { huggingFaceFileUrl, modelFileUrls } = require('./model-mirrors');
 
 const SPEAKRS_MODELS_REPO = 'avencera/speakrs-models';
 const SPEAKRS_MODEL_PACK_REVISION = '67f963b6a1d94fcd4678948237b3cc8bd69bf1d8';
@@ -187,11 +188,9 @@ function getSpeakrsSourceTotalBytes(platformOrKey, arch) {
 }
 
 function buildSpeakrsSourceDownloadUrl(filePath) {
-  const encodedPath = normalizeSpeakrsRelativePath(filePath)
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/');
-  return `https://huggingface.co/${SPEAKRS_MODELS_REPO}/resolve/${SPEAKRS_MODEL_PACK_REVISION}/${encodedPath}`;
+  return huggingFaceFileUrl(
+    SPEAKRS_MODELS_REPO, SPEAKRS_MODEL_PACK_REVISION, normalizeSpeakrsRelativePath(filePath),
+  );
 }
 
 function getSpeakrsPackFileName(platformOrKey, arch) {
@@ -204,7 +203,9 @@ function buildSpeakrsSourceArtifacts(platformOrKey, arch) {
   return getSpeakrsSourceFiles(platformOrKey, arch).map((file) => ({
     ...file,
     id: `speakrs-source-${file.path.replace(/[^A-Za-z0-9._-]+/g, '_')}`,
+    // The upstream address identifies the file; downloads try `downloadUrls` in order.
     downloadUrl: buildSpeakrsSourceDownloadUrl(file.path),
+    downloadUrls: modelFileUrls(SPEAKRS_MODELS_REPO, SPEAKRS_MODEL_PACK_REVISION, file.path),
   }));
 }
 

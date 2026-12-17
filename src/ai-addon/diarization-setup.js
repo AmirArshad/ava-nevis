@@ -24,6 +24,7 @@ const {
   downloadResultVerifiedSha256,
   isAllowedDownloadUrl,
 } = require('./download-helpers');
+const { downloadFromSources } = require('./model-mirrors');
 
 const {
   checkAiAddonSetupStatus,
@@ -483,8 +484,8 @@ async function setupNativeSpeakrs({
         const filePath = resolveContainedSpeakrsPath(staging, file.path);
         ensureNativeSpeakrsDirectory(userDataDir, path.dirname(filePath), fsModule);
         emitDownload(completedBytes);
-        const downloadResult = await downloader({
-          url: file.downloadUrl,
+        const downloadResult = await downloadFromSources(downloader, {
+          urls: file.downloadUrls || [file.downloadUrl],
           destinationPath: filePath,
           expectedSizeBytes: file.sizeBytes,
           expectedSha256: file.sha256,
