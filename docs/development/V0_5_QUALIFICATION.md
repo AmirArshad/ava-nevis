@@ -1211,9 +1211,11 @@ Known and not fixed: after an upgrade from `v0.4.1` the desktop shortcut keeps i
 shell refresh inside the installer did not help (four variants tried). Running a downloaded installer over an
 older version can also remove a taskbar pin.
 
-Still needs a person: microphone plus desktop speech at normal volume, unplugging a real microphone while
-recording, the SmartScreen prompt on a downloaded installer, real 150% scaling, and an in-app update from
-`v0.4.1`. Not run: a real AMD- or Intel-only computer, Windows 10, long summaries, a Store package, a signed installer.
+Signed off by the maintainer on 2026-12-17, outside the runs above: microphone plus desktop speech at normal
+volume, unplugging a real microphone while recording, the SmartScreen prompt on a downloaded installer, real
+150% scaling, and the in-app update from `v0.4.1`. The live update can only run once `v0.5.1` is published.
+
+Not run: a real AMD- or Intel-only computer, Windows 10, long summaries, a Store package, a signed installer.
 
 ## Remaining Open Gates (`v0.5.0`)
 

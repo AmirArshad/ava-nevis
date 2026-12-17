@@ -172,7 +172,7 @@ Complete these three lean platform smokes (folding in quick visual, tray, window
 - [x] **Windows 10/11 x64 Direct NSIS smoke** (Windows 11 only):
   - *Done `2026-12-15` on Windows 11 ([results](docs/development/V0_5_QUALIFICATION.md#windows-history-index-checks-for-v051-2026-12-15)):* History search stayed responsive under live Defender scanning, NTFS timestamp precision is well inside the racy-mtime guard, locked transcript/captions/summary files recovered on next sync, rebuild reports "History index is busy" after final retry, and sync finds in-place edits keeping size and mtime.
   - *Done `2026-12-17` ([results](docs/development/V0_5_QUALIFICATION.md#windows-x64-v051-smoke-2026-12-17)):* install, upgrade from `v0.4.1` and uninstall in Windows Sandbox; launch, first-launch setup, recording, CPU and GPU transcription, Repair, Speaker Identification, Summaries & Chat, exports, tray, close dialogs and native file pickers on hosted unsigned builds.
-  - **Needs a person (not blocking):** microphone plus desktop speech at normal volume, unplugging a real microphone, the SmartScreen prompt, 150% scaling and an in-app update from `v0.4.1`.
+  - *Signed off by the maintainer `2026-12-17`:* microphone plus desktop speech at normal volume, unplugging a real microphone, the SmartScreen prompt, 150% scaling and the in-app update from `v0.4.1`. The live update can only run once `v0.5.1` is published, so confirm it with the post-publish checks.
 
 ## Planned release: v0.5.2 — Storage location & backup restore
 
