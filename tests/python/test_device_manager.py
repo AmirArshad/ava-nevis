@@ -114,7 +114,7 @@ def test_windows_wasapi_default_mic_survives_dedup_and_missing_output():
         def get_default_input_device_info(self):
             return {'index': 0}
 
-        def get_default_output_device_info(self):
+        def get_default_wasapi_loopback(self):
             raise OSError('No output')
 
         def terminate(self):
@@ -128,7 +128,7 @@ def test_windows_wasapi_default_mic_survives_dedup_and_missing_output():
     assert [device['id'] for device in devices['input_devices']] == [0, 1]
 
 
-def test_windows_default_directions_are_independent_without_wasapi():
+def test_windows_default_desktop_source_is_the_loopback_of_the_default_output():
     class FakeAudio:
         def get_host_api_info_by_type(self, api):
             raise OSError('No WASAPI')
@@ -139,10 +139,13 @@ def test_windows_default_directions_are_independent_without_wasapi():
         def get_default_output_device_info(self):
             return {'index': 0}
 
+        def get_default_wasapi_loopback(self):
+            return {'index': 5}
+
         def terminate(self):
             pass
 
     dm = object.__new__(device_manager.DeviceManager)
     dm.audio_backend = type('Backend', (), {'paWASAPI': 13})
     dm.pa = FakeAudio()
-    assert dm._get_default_devices_windows() == {'default_input': -1, 'default_output': 0}
+    assert dm._get_default_devices_windows() == {'default_input': -1, 'default_output': 5}

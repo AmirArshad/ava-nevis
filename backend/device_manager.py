@@ -483,7 +483,8 @@ class DeviceManager:
         """Resolve each direction independently on input- or output-only hosts."""
         default_input = self._windows_default_input()
         try:
-            default_output = self.pa.get_default_output_device_info().get("index", -1)
+            # Desktop sources are WASAPI loopbacks, so the output's own id never matches one.
+            default_output = self.pa.get_default_wasapi_loopback().get("index", -1)
         except Exception as exc:
             print(f"Warning: Could not get default output: {exc}", file=sys.stderr)
             default_output = -1
