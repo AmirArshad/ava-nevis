@@ -9,8 +9,8 @@ soxr==1.2.0
 filelock==4.5.3
 huggingface-hub==2.7.0
 onnxruntime==1.32.0
-tqdm==4.70.1
-PyYAML==6.0.4
+tqdm==4.70.2
+PyYAML==6.0.5
 flatbuffers==26.12.11
 packaging==26.4
 protobuf==7.37.0

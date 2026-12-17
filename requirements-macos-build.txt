@@ -28,8 +28,8 @@ truststore==0.10.5
 fsspec==2026.9.0
 h11==0.16.0
 packaging==26.4
-PyYAML==6.0.4
-tqdm==4.70.1
+PyYAML==6.0.5
+tqdm==4.70.2
 click==8.5.1
 typing-extensions==4.16.0
 anyio==4.16.0
