@@ -1007,6 +1007,22 @@ test('setupParakeet emits monotonic intra-file progress across 3-group ONNX+VAD+
   }
 });
 
+test('ONNX model downloads use a commit that still exists while the pinned revision stays the identity', () => {
+  const {
+    ADAPTERS, ONNX_MODEL_DOWNLOAD_REVISION, ONNX_MODEL_REVISION, loadLock,
+  } = require('../../src/main/transcription-engine-catalog');
+  for (const adapterId of Object.values(ADAPTERS)) {
+    const lock = loadLock(adapterId);
+    for (const entry of downloadPlan(lock, { allowsRuntimeCodeDownload: false })) {
+      const pinned = lock[entry.kind].revision;
+      const expected = pinned === ONNX_MODEL_REVISION ? ONNX_MODEL_DOWNLOAD_REVISION : pinned;
+      assert.ok(entry.url.includes(`/resolve/${expected}/`), entry.url);
+    }
+    // Existing installs keep their model folder, so nothing is downloaded again.
+    assert.ok(modelDir('root', lock.model.revision).includes(lock.model.revision));
+  }
+});
+
 test('downloadPlan and helpers enforce store-mode wheel exclusion and runtime path resolution', () => {
   const lock = fixtureLock();
   const vadBytes = Buffer.from('vad-store-bytes');

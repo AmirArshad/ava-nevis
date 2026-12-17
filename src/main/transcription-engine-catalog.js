@@ -38,6 +38,10 @@ const ADAPTERS = Object.freeze({
 });
 
 const ONNX_MODEL_REVISION = '8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce';
+// ONNX_MODEL_REVISION left the upstream history in December 2026 and now returns 404. It
+// stays the model's identity (folder names, saved transcripts); downloads use a commit that
+// still serves the same bytes. Never point this at main, which has different model files.
+const ONNX_MODEL_DOWNLOAD_REVISION = '96a516af41686ac16739edcdf3f3292d8cab5789';
 const ONNX_MODEL_REPOSITORY = 'istupakov/parakeet-tdt-0.6b-v3-onnx';
 const VAD_REVISION = 'b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6';
 const VAD_REPOSITORY = 'istupakov/silero-vad-onnx';
@@ -686,6 +690,7 @@ module.exports = {
   MLX_MODEL_REVISION,
   ONNX_INT8_MODEL_FILES,
   ONNX_MODEL_FILES,
+  ONNX_MODEL_DOWNLOAD_REVISION,
   ONNX_MODEL_REVISION,
   PARAKEET_MODEL_ID,
   PARAKEET_SUPPORTED_LANGUAGES,

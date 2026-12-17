@@ -228,11 +228,14 @@ function downloadPlan(lock, { allowsRuntimeCodeDownload = true } = {}) {
     if (!group || !Array.isArray(group.files)) {
       continue;
     }
+    const downloadRevision = group.revision === catalog.ONNX_MODEL_REVISION
+      ? catalog.ONNX_MODEL_DOWNLOAD_REVISION
+      : group.revision;
     for (const file of group.files) {
       files.push({
         kind,
         relativePath: `${kind}/${file.path}`,
-        url: huggingfaceFileUrl(group.repository, group.revision, file.path),
+        url: huggingfaceFileUrl(group.repository, downloadRevision, file.path),
         sha256: file.sha256,
         sizeBytes: file.sizeBytes,
       });
