@@ -180,7 +180,7 @@ Windows, macOS and Linux packaged smokes are complete. They ran on builds up to 
 
 ## Planned release: v0.5.2 — Multilingual ASR (Farsi focus)
 
-Fast-follow release after `v0.5.1` to add an optional local multilingual transcription engine (`H-10` — Qwen3-ASR) focused on Farsi (Persian) and languages outside Parakeet v3's 25 European languages. Not started.
+Fast-follow release after `v0.5.1` to add an optional local multilingual transcription engine (`H-10` — Qwen3-ASR) focused on Farsi (Persian) and languages outside Parakeet v3's 25 European languages. Not started. See the [design plan](docs/superpowers/plans/2026-12-17-v0.5.2-qwen3-asr-multilingual.md).
 
 - [ ] **`H-10` Stage 1 & Stage 2: Multilingual ASR add-on (Qwen3-ASR, Farsi focus)** — benchmark candidate Farsi/multilingual models for medical dictation and low-end CPU-only hardware, integrate behind a removable engine-adapter boundary, self-host pinned weights under `avanevis`, and expose both the lightweight (`0.6B`) and larger (`1.7B`) model options during onboarding (and Settings).
 

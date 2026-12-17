@@ -171,7 +171,7 @@ Implemented on `release/0.5.1` and trimmed on `2026-12-16` to ship Direct instal
 
 ### v0.5.2 — Multilingual ASR (Farsi focus)
 
-Fast-follow release after `v0.5.1`. Not started.
+Fast-follow release after `v0.5.1`. Not started. See the [design plan](../superpowers/plans/2026-12-17-v0.5.2-qwen3-asr-multilingual.md).
 
 - **Optional multilingual transcription engine (`H-10` — Qwen3-ASR).** Add local transcription for Farsi (Persian) and other languages outside Parakeet v3's 25 European languages behind a removable engine-adapter boundary, offering both the lightweight (`0.6B`) and larger (`1.7B`) model options during onboarding and in Settings.
 
