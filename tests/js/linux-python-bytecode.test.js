@@ -329,7 +329,7 @@ test('prepare-resources reconciles unchecked-hash bytecode on Linux (after trims
   );
   assert.match(
     PREPARE_RESOURCES_SOURCE,
-    /if \(IS_MAC\) \{(?:\s*\/\/[^\n]*\n)*\s*applyMacOSPythonBytecode\(\);\s*\}/,
+    /if \(IS_MAC\) \{(?:\s*\/\/[^\n]*\n)*\s*applyMacOSPythonTrims\(\);(?:\s*\/\/[^\n]*\n)*\s*applyMacOSPythonBytecode\(\);\s*\}/,
   );
   assert.equal(PREPARE_RESOURCES_SOURCE.match(/applyLinuxPythonBytecode\(\);/g).length, 1);
   assert.equal(PREPARE_RESOURCES_SOURCE.match(/applyMacOSPythonBytecode\(\);/g).length, 1);
