@@ -1150,8 +1150,13 @@ this commit was cancelled without getting a runner, so these checks used local b
 The main checks were then repeated on a local build signed with the Developer ID certificate (same app code). Its
 signature is valid with a secure timestamp, and `scripts/verify-macos-packaged-app.sh` passed. First-launch setup from the
 `avanevis` copies (47.8 s and 16.8 s), the two-speaker import, recording, a Qwen3.5 4B summary, the model crash message
-and the temp-folder cleanup all passed. It is **not notarized**: the notarization keys are only in GitHub, so Gatekeeper
-reports `Unnotarized Developer ID`.
+and the temp-folder cleanup all passed.
+
+**Notarized build.** A local release build of `3fe48f2` was then signed, notarized by Apple and stapled. The strict
+`scripts/verify-macos-installer.sh` run passed, and Gatekeeper accepts the DMG and the app as `Notarized Developer ID`
+(DMG SHA-256 `881083cd447cdb861a0ccc3cfcf69f86e8b2c3d06157499a6e205306e51ed9bb`). The app copied from that DMG passed
+first-launch setup (44.2 s and 17.2 s), the two-speaker import and a recording. Later code changes, starting with
+`6cf15a7`, are not in this build.
 
 | Check on the unsigned `3fe48f2` app | Result |
 |---|---|
