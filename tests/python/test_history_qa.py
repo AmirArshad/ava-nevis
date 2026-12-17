@@ -2424,6 +2424,7 @@ def test_chat_rejects_a_reply_cut_off_by_a_stopped_server(chat_mode):
         server.shutdown()
         server.server_close()
     assert str(error.value) == SERVER_STOPPED_MESSAGE
+    assert "stopped" not in SERVER_STOPPED_MESSAGE  # Chat would report it as the user pressing Stop
     # No repair request is sent to a server that is gone.
     assert len(requests) == 1
 

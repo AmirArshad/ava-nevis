@@ -55,7 +55,8 @@ MAX_REPAIR_ATTEMPTS = 1
 DEFAULT_HTTP_TIMEOUT_SECONDS = 300
 MAX_INSPECTED_SOURCES = 6
 MAX_DRAFT_PREVIEW_CHARS = 16_000
-SERVER_STOPPED_MESSAGE = "The local model stopped before finishing its answer. Ask again to restart it."
+# Chat shows any error containing "stopped" or "cancelled" as the user's own Stop.
+SERVER_STOPPED_MESSAGE = "The local model quit before finishing its answer. Ask again to restart it."
 
 _ANSWER_MARKDOWN_KEY_RE = re.compile(r'"answerMarkdown"\s*:\s*"')
 _HEX_4_RE = re.compile(r"^[0-9a-fA-F]{4}$")

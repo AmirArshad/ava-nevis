@@ -2133,7 +2133,7 @@ test('a failed Chat answer shows one error line, not progress events or a traceb
               proc.stderr.emit('data', Buffer.from([
                 'Traceback (most recent call last):',
                 `  File "${tmpDir}/qa_runner.py", line 677, in call_llama_server`,
-                'ERROR: The local model stopped before finishing its answer.',
+                'ERROR: The local model quit before finishing its answer.',
                 JSON.stringify({ type: 'progress', feature: 'history-qa', phase: 'json-repair', message: 'Formatting answer…' }),
                 '',
               ].join('\n')));
@@ -2159,7 +2159,7 @@ test('a failed Chat answer shows one error line, not progress events or a traceb
   });
 
   await assert.rejects(service.askHistory({ question: 'Where did they meet?' }), (error) => {
-    assert.equal(error.message, 'The local model stopped before finishing its answer.');
+    assert.equal(error.message, 'The local model quit before finishing its answer.');
     return true;
   });
 
