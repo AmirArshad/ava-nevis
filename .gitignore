@@ -70,14 +70,10 @@ logs/
 !.env.example
 nul
 
-# Claude Code — keep shared rules/skills commit-able; ignore local-only files
+# Local AI tool configs
 .claude/settings.local.json
 CLAUDE.local.md
-
-# Agent
 .agent/
-
-# Personal agent overlays and tool caches (shared instructions remain tracked)
 AGENTS.override.md
 .opencode/node_modules/
 .opencode/package.json

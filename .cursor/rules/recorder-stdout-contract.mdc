@@ -1,7 +1,0 @@
----
-description: Recorder stdout JSON contract and Electron parser coupling
-globs: backend/audio/**,src/main.js,src/main/recorder-service.js,src/main-process-helpers.js,src/main-process/recorder-output-helpers.js,tests/js/main-process-helpers.test.js,tests/js/recorder-event-contract.test.js
-alwaysApply: false
----
-
-Read `docs/development/contracts/recording.md` before changing matching files.

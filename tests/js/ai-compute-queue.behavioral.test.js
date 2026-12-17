@@ -16,7 +16,7 @@ const {
   createAiComputeQueue,
 } = require('../../src/main/ai-compute-queue');
 
-/** Mirrors AGENTS.md / Phase 0.2: handlers that MUST use the compute queue. */
+/** Mirrors docs/development/contracts/local-ai.md / Phase 0.2: handlers that MUST use the compute queue. */
 const COMPUTE_QUEUE_ACTIONS = [
   'transcribe-audio',
   'transcribe-audio-with-speakers',

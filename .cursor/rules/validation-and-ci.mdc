@@ -1,7 +1,0 @@
----
-description: Regression tests, CI expectations, and manual smoke paths
-globs: tests/**,.github/workflows/**
-alwaysApply: false
----
-
-Read `docs/development/TESTING.md` before changing matching files.

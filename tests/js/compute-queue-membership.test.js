@@ -15,7 +15,7 @@ const {
   formatComputeTimeoutLabel,
 } = require('../../src/main-process-helpers');
 
-/** Handlers that MUST run on aiComputeActionQueue (AGENTS.md). */
+/** Handlers that MUST run on aiComputeActionQueue (docs/development/contracts/local-ai.md). */
 const COMPUTE_QUEUE_HANDLERS = [
   'diarize-transcript',
   'generate-summary',

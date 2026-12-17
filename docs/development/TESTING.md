@@ -211,7 +211,7 @@ This is especially important for:
 
 ## Regression themes
 
-When changing IPC, recording, or local AI behavior, run `npm run test:all` and consult root [`AGENTS.md`](../../AGENTS.md). High-value automated areas:
+When changing IPC, recording, or local AI behavior, run `npm run test:all` and consult the relevant contract in `docs/development/contracts/`. High-value automated areas:
 
 | Area | Examples |
 |------|----------|
@@ -288,7 +288,6 @@ Check commands per toolchain — full setup lives in `README.md`:
 - JS: `npm test` (regression suite + `node --check` over all `src/**/*.js`)
 - Python: `npm run test:python`, `npm run test:python-syntax`
 - Everything: `npm run test:all`
-- Agent setup / instructions: `python3 scripts/agents/validate_setup.py` (Windows: `py -3.14`)
 - Device smoke: `python backend/device_manager.py`
 - macOS helper: `swift build -c release --arch arm64` inside `swift/AudioCaptureHelper`
 

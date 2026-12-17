@@ -1,7 +1,0 @@
----
-description: Python backend — platform modules, spawn contracts, and quick checks
-globs: backend/**
-alwaysApply: false
----
-
-Read `docs/development/BACKEND.md` before changing matching files.

@@ -1,7 +1,0 @@
----
-description: Load the official frontend-design skill before visual changes to AvaNevis renderer surfaces.
-globs: src/renderer/**/*.html,src/renderer/**/*.css,src/renderer/app.js
-alwaysApply: false
----
-
-Read `.agents/skills/frontend-design/SKILL.md` before changing matching files.

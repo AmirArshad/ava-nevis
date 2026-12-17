@@ -1,7 +1,0 @@
----
-description: macOS desktop audio — Swift helper PCM contract, permissions, packaging
-globs: swift/**,backend/audio/macos_recorder.py,backend/audio/swift_audio_capture.py,build/prepare-resources.js
-alwaysApply: false
----
-
-Read `docs/development/contracts/macos-audio.md` before changing matching files.

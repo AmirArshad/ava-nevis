@@ -49,7 +49,6 @@ Earlier internal releases and their qualification records are retained as histor
 - [Local AI model catalog](development/LOCAL_AI_MODEL_CATALOG.md)
 - [Speakrs soak / benchmarks](development/SPEAKRS_BENCHMARKS.md)
 - [Release compliance](development/RELEASE_COMPLIANCE.md)
-- [Adversarial review prompts](development/ADVERSARIAL_REVIEW_PROMPTS.md)
 - [Dependabot triage](development/DEPENDABOT_TRIAGE.md) (historical May 2026)
 
 ## Validation Checklists
