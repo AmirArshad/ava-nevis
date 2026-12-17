@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import signal
 import sys
 from pathlib import Path
@@ -139,6 +140,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     configure_utf8_stdio()
+    if sys.platform == "win32" and os.environ.get("AVANEVIS_PACKAGED") == "1":
+        # CrispASR runs outside the bundle. Its loader needs Python's app-local
+        # VC++ and OpenMP DLLs for both validation and transcription.
+        os.environ["PATH"] = str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", "")
     parser = build_arg_parser()
     args = parser.parse_args(argv)
 

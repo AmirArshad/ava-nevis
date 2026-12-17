@@ -4,7 +4,7 @@ Keep `prepare-resources`, download manifest pins/tests, `package.json` extra res
 
 Packaged Python must set `AVANEVIS_PACKAGED=1`, ignore ambient Python paths, set `PYTHONNOUSERSITE=1` and `PYTHONDONTWRITEBYTECODE=1`, while allowing managed add-on paths ahead of bundled backend. Linux tray uses PNG assets and skips Tray construction without an SNI watcher. macOS ad-hoc signing, helper staging/signing, and updater filename coupling remain verified release gates.
 
-Windows x64 ships the app-local Visual C++ runtime. On every prepare, add the two release MSVCP DLLs from the checksum-pinned VC143 archive beside Python’s VCRUNTIME pair. Copy VCRUNTIME140 beside Speakrs and the three required DLLs beside Store llama.cpp in its resolved flat or `extract/` directory. Verify both unpacked and archived Store copies against Python. Never rely on developer-installed redistributables.
+Windows x64 ships the app-local Visual C++ runtime. On every prepare, add the release OpenMP (VCOMP140) and two MSVCP DLLs from the checksum-pinned VC143 archive beside Python’s VCRUNTIME pair. Copy VCRUNTIME140 beside Speakrs and the three required DLLs beside Store llama.cpp in its resolved flat or `extract/` directory. Verify both unpacked and archived Store copies against Python. Never rely on developer-installed redistributables.
 
 Store MSIX stages a separate Python executable, interpreter DLLs, CRT and no-site `python314._pth` under `resources/python/parakeet`. Keep this launcher inside WindowsApps so it can load the packaged standard-library extensions. Direct builds retain their isolated cache launcher.
 

@@ -304,6 +304,9 @@ in Store builds, while removal stays allowed). Setup/repair reserves the
 resource queue before atomic promotion, enforces an ancestor-aware symlink jail
 across staging/extract/promotion/removal, scans `extract/` for unexpected
 binaries, and runs a bounded 1 s silent-WAV inference before promotion.
+Packaged Windows Qwen launches expose the bundled Python directory to CrispASR
+for app-local VC++ and OpenMP resolution. Status reads reuse the system CUDA
+probe cache without initiating a new hardware scan.
 For each verified archive, pin `extractedSha256` as the SHA-256 of compact UTF-8
 JSON containing one `[relativePosixPath, lowercaseSha256]` pair per regular file,
 sorted by path in ordinal order. Verify this pin before trusting the installed

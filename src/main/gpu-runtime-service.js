@@ -260,7 +260,7 @@ function createGpuRuntimeService(deps) {
     return probe;
   }
 
-  async function getSystemCudaStatus({ forceRefresh = false } = {}) {
+  async function getSystemCudaStatus({ forceRefresh = false, cachedOnly = false } = {}) {
     if (pendingSystemCudaStatus) return pendingSystemCudaStatus;
     if (!forceRefresh && cachedSystemCudaStatus) {
       if (isWindowsStoreMode() && !cachedCudaStatus) {
@@ -268,7 +268,7 @@ function createGpuRuntimeService(deps) {
       }
       return cachedSystemCudaStatus;
     }
-    return startSystemCudaProbe();
+    return cachedOnly ? null : startSystemCudaProbe();
   }
 
   async function getSystemCudaDllDirs(backendKey = 'parakeetGpu') {

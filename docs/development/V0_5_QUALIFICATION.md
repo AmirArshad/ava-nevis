@@ -4,6 +4,26 @@
 
 This document records platform qualification results on `release/0.5.0` prior to the final `0.5.0` version cut (`package.json` remains `0.4.1` until cross-platform release cut).
 
+## Windows v0.5.2 branch qualification (2026-12-17)
+
+Tested `release/0.5.2` from `d7ea651` with the fixes in this change. The package version was still 0.5.1. These unsigned local builds are separate from the published 0.5.1 artifacts. SHA-256 for the final builds follows.
+
+| Build | SHA-256 |
+|---|---|
+| Direct x64 NSIS | `8ded2ab10ba23c55534f73cce83dedd780d629aa286c7fc718389bbd437e8463` |
+| Store x64 MSIX, test identity | `524365ea82a783c45d353a813f41f1eabd86e4c65b75ec52bfa3faf43ded239c` |
+
+Used isolated profiles and the repository's 14.22 s synthetic English two-voice WAV. Exercised packaged renderer controls and preload calls over loopback. No host capture. The checks below span rebuilds, with final artifact retests identified separately.
+
+- **Direct CPU.** Windows 11 Enterprise Sandbox build 26100, 8 GiB, AVX2, microphone disabled, no hardware GPU, CUDA or installed VC runtime. Silent NSIS install succeeded. Onboarding initially downloaded Qwen3-ASR 0.6B but failed at `crispasr --version` with `0xC0000135`. Exposing the existing Python DLL directory alone failed. Adding VCOMP140 succeeded. After staging OpenMP from the same pinned VC143 archive and exposing the bundled DLLs in the Qwen worker, onboarding reached Ready in a fresh profile.
+- **Recording and import.** Played the WAV inside the guest and recorded 21.82 s via desktop-only WASAPI loopback. Stop and finalize produced a searchable CPU Qwen transcript and captions. Native WAV import, retry with the saved model, and SRT/VTT serialization of its segment cue passed. The fixture term matched both recordings before any reindex. Retrying the import with Parakeet CPU int8 also succeeded. Both entries and Qwen setup survived process restart. A test notification showed, both Start links and the toast CLSID existed, and silent uninstall cleared links, CLSID, executable, uninstall entry and processes while retaining the isolated recordings.
+- **Direct GPU.** Windows 11 build 26300, RTX 4070, driver 621.47, CUDA 13.5 and cuDNN 9. CUDA setup initially succeeded but status lost the system probe and listed no models. With the cache fix, Qwen 0.6B imported the WAV and 1.7B retried it on CUDA. Settings listed both as Ready. Selecting 1.7B and entering mixed Persian/English vocabulary persisted across restart. The renderer computed RTL for Persian-first text, LTR for English-first text and isolated LTR timestamps. SRT and WebVTT serializers produced the expected 0–14.22 s interval.
+- **Store.** Verified both unpacked and archived MSIX layouts with `npm run verify:msix`. Ran the unpacked Store build on the same GPU host. Store mode disabled self-update and blocked Qwen setup with `STORE_RUNTIME_DOWNLOAD_DISABLED`. The same restriction had mistakenly blocked bundled Parakeet jobs after successful setup. The new regression failed before the fix. On the rebuilt Store tree the failed import retried on CUDA float32, a second import used CPU int8, and both produced search hits. Qwen remained blocked.
+- **Final Direct retest.** Reinstalled the final NSIS in the guest and retried both saved recordings. Parakeet and Qwen CPU both returned the fixture term. Audio-only stop and finalize saved a third recording with `AUDIO_ONLY_NOT_TRANSCRIBED` and no queued work. Discarding another session left three entries. Final unpacked Direct also retried 1.7B on CUDA with the expected term and one caption cue.
+- **Checks.** Node 24.22.1 and Python 3.14.11. `npm run test:all` passed (2,079 JS and 1,131 Python passed, 14 JS and 10 Python skipped). All 289 pinned download probes passed.
+
+**Limits.** No Windows 10 i5-3470 or physical non-AVX2 hardware, microphone, simultaneous physical sources, consented Farsi speech, or medical accuracy measurements. Mixed text checks cover direction, not speech accuracy. No native subtitle Save As, interactive installer walkthrough, five-minute network trace, signed Store activation, WindowsApps isolation, WACK or Partner Center run. No trust changes or publishing. Repeat installed-package checks on signed release artifacts.
+
 ## Slice 3 workflow baseline and inventory
 
 The baseline is the first attempt of each 2026-12-02 run at `a56b376`. Durations are elapsed minutes and seconds from each job's GitHub Actions start and completion timestamps. All listed jobs succeeded. Parallel job times can overlap.

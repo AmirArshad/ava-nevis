@@ -1823,7 +1823,7 @@ test('delete during Parakeet result commit cannot publish a Ready queue row', as
 });
 
 test('Parakeet jobs commit a candidate and retain the prior transcript on invalid output', async () => {
-  async function runAttempt(candidateMarkdown) {
+  async function runAttempt(candidateMarkdown, distributionMode) {
     const request = hostParakeetRequest();
     const files = new Map([
       ['/tmp/avanevis-test/recordings/parakeet-retry.md', '# Old committed transcript\n'],
@@ -1838,6 +1838,7 @@ test('Parakeet jobs commit a candidate and retain the prior transcript on invali
     const commits = [];
     const failedAttempts = [];
     const harness = createServiceHarness({
+      distributionMode,
       fs: {
         existsSync: () => true,
         promises: {
@@ -1878,6 +1879,12 @@ test('Parakeet jobs commit a candidate and retain the prior transcript on invali
   assert.equal(failed.commits.length, 0);
   assert.equal(failed.failedAttempts[0].attemptId, failed.request.attemptId);
   assert.equal(failed.files.get(failed.meeting.transcriptPath), '# Old committed transcript\n');
+
+  const store = await runAttempt('# Meeting Transcription\n\n## Transcript\n\nstore transcript', {
+    distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false,
+  });
+  assert.equal(store.outcome.error, undefined);
+  assert.equal(store.commits[0].payload.result.engine, 'parakeet');
 
   const passed = await runAttempt('# Meeting Transcription\n\n## Transcript\n\nnew transcript');
   assert.equal(passed.outcome.error, undefined);

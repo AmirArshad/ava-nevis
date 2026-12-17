@@ -2051,9 +2051,6 @@ function createTranscriptionService(deps) {
     let guidanceError = null;
     let updatedMeeting = null;
     try {
-      if (isStoreDistributionMode()) {
-        throw createQwen3AsrStoreDisabledError();
-      }
       const result = await enqueueAiComputeAction(async () => {
         throwIfJobBlocked(meetingId, epoch);
         setActiveQueueMeeting(transcriptionQueueState, meetingId);
@@ -2063,7 +2060,7 @@ function createTranscriptionService(deps) {
         publishTranscriptionQueueState();
         const meeting = await lookupMeetingById(meetingId);
         throwIfJobBlocked(meetingId, epoch);
-        const stored = validateStoredRequest(meeting?.transcriptionRequest, await qwen3AsrTargetOptions());
+        const stored = validateStoredRequest(meeting?.transcriptionRequest, transcriptionTargetOptions());
         const exactRequest = stored.ok
           && Object.keys(jobRequest).every((key) => stored.request[key] === jobRequest[key])
           && Object.keys(stored.request).every((key) => jobRequest[key] === stored.request[key]);
@@ -2566,9 +2563,10 @@ function createTranscriptionService(deps) {
           cached = null;
         }
       }
-      if (!systemCuda && allowLiveProbe && typeof getSystemCudaStatus === 'function') {
+      if (!systemCuda && typeof getSystemCudaStatus === 'function') {
         try {
-          systemCuda = await getSystemCudaStatus();
+          // Direct startup caches the system probe separately from check-cuda.
+          systemCuda = await getSystemCudaStatus({ cachedOnly: !allowLiveProbe });
         } catch (_error) {
           systemCuda = null;
         }

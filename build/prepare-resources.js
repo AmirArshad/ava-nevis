@@ -689,9 +689,13 @@ async function stageWindowsCppRuntime() {
   await downloadFile(getBuildDownload('vcRuntimeWin'), archive);
   try {
     const zip = new AdmZip(archive);
-    const crt = 'Contents/VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.CRT/';
-    for (const name of ['msvcp140.dll', 'msvcp140_1.dll']) {
-      const bytes = zip.readFile(crt + name);
+    const root = 'Contents/VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.';
+    for (const [component, name] of [
+      ['CRT', 'msvcp140.dll'],
+      ['CRT', 'msvcp140_1.dll'],
+      ['OpenMP', 'vcomp140.dll'],
+    ]) {
+      const bytes = zip.readFile(root + component + '/' + name);
       if (!bytes?.length) throw new Error(`Missing x64 CRT entry: ${name}`);
       fs.writeFileSync(path.join(PYTHON_DIR, name), bytes);
     }

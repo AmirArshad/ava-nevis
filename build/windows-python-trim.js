@@ -112,6 +112,7 @@ const WINDOWS_PYTHON_REQUIRED_PATHS = Object.freeze([
   'vcruntime140_1.dll',
   'msvcp140.dll',
   'msvcp140_1.dll',
+  'vcomp140.dll',
   'python.exe',
   'python314.dll',
   'python314._pth',

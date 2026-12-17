@@ -218,6 +218,25 @@ test('Qwen status, setup and validation use the installed CPU default and honor 
   }
 });
 
+test('Windows Qwen status sees Direct system CUDA before check-cuda runs', async (t) => {
+  if (process.platform !== 'win32') return t.skip('Windows system CUDA cache');
+  const reads = [];
+  const h = createHarness({
+    detectQwen3AsrCuda13: null,
+    getCachedCudaStatus: () => null,
+    getSystemCudaStatus: async (options) => {
+      reads.push(options);
+      return { driver: { available: true, maxCudaMajor: 13, computeCapability: '8.9' } };
+    },
+    getQwen3AsrStatusImplementation: async ({ device, hasCuda13 }) => ({ device, hasCuda13, models: [] }),
+  });
+  t.after(h.cleanup);
+  const status = await h.handlers['get-transcription-engine-status']({}, { engine: 'qwen3-asr' });
+  assert.deepEqual(reads, [{ cachedOnly: true }]);
+  assert.equal(status.device, 'cuda');
+  assert.equal(status.hasCuda13, true);
+});
+
 test('get-transcription-engine-status returns populated Qwen3-ASR fields and preserves Parakeet / unknown engine behavior', async (t) => {
   let receivedArgs = null;
   const h = createHarness({

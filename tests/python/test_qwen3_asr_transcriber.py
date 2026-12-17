@@ -556,6 +556,9 @@ def test_bootstrap_validate_and_transcribe_cli(tmp_path, monkeypatch, capsys):
         "run",
         lambda cmd, **kwargs: SimpleNamespace(returncode=0, stdout="crispasr 0.8.60\n", stderr=""),
     )
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("AVANEVIS_PACKAGED", "1")
+    monkeypatch.setenv("PATH", "existing")
     rc = bootstrap.main([
         "--mode", "validate",
         "--runtime-bin", str(runtime_bin),
@@ -565,6 +568,7 @@ def test_bootstrap_validate_and_transcribe_cli(tmp_path, monkeypatch, capsys):
     ])
     assert rc == 0
     captured = capsys.readouterr()
+    assert bootstrap.os.environ["PATH"].split(bootstrap.os.pathsep) == [str(Path(sys.executable).parent), "existing"]
     val_json = json.loads(captured.out)
     assert val_json["ok"] is True
     assert val_json["runtimeVersion"] == "crispasr 0.8.60"

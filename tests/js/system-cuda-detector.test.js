@@ -917,6 +917,8 @@ test('a failed shared Store scan invalidates prior CUDA admission and can recove
     detectSystemCuda: () => new Promise((resolve, reject) => scans.push({ resolve, reject })),
   });
   const result = detect({ platform: 'win32', env: host.env, fsModule: fs, pathModule: path });
+  assert.equal(await service.getSystemCudaStatus({ cachedOnly: true }), null);
+  assert.equal(scans.length, 0);
   const startup = service.getSystemCudaStatus();
   const recheck = service.recheckSystemCuda();
   await Promise.resolve();
@@ -924,6 +926,7 @@ test('a failed shared Store scan invalidates prior CUDA admission and can recove
   assert.equal(service.getCachedCudaStatus(), null);
   scans[0].resolve(result);
   assert.equal(await startup, result);
+  assert.equal(await service.getSystemCudaStatus({ cachedOnly: true }), result);
   assert.equal((await recheck).overallStatus, result.overallStatus);
   assert.equal(service.getCachedCudaStatus().installed, true);
   assert.deepEqual(await service.getSystemCudaDllDirs('llamaCpp'), [cuda12.binDir]);
