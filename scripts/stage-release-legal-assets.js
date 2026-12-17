@@ -14,18 +14,12 @@ const OUTPUT_DIR = process.env.RELEASE_LEGAL_DIR
   ? path.resolve(process.env.RELEASE_LEGAL_DIR)
   : path.join(REPO_ROOT, 'release-legal');
 
-function createLegalBundleZip(legalDir, version) {
-  const zipPath = path.join(OUTPUT_DIR, `avanevis-legal-${version}.zip`);
+function createLegalBundleZip(legalDir, version, outputDir = OUTPUT_DIR) {
+  const zipPath = path.join(outputDir, `avanevis-legal-${version}.zip`);
   const zip = new AdmZip();
 
-  for (const entry of fs.readdirSync(legalDir, { withFileTypes: true })) {
-    if (!entry.isFile()) {
-      continue;
-    }
-
-    zip.addLocalFile(path.join(legalDir, entry.name));
-  }
-
+  // Includes subfolders: the Speakrs model-pack attribution and licenses live in one.
+  zip.addLocalFolder(legalDir);
   zip.writeZip(zipPath);
   return zipPath;
 }
@@ -81,4 +75,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { main, stageSourceWithRetry };
+module.exports = { createLegalBundleZip, main, stageSourceWithRetry };

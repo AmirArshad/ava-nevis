@@ -8,17 +8,18 @@ For a public release, use [`update-release-website`](../../.agents/skills/update
 
 ## Automated (CI)
 
-On tag push, the publish job:
+On tag push, the release workflow:
 
 1. Builds Windows `.exe`, macOS `.dmg` + `.zip`, and Linux `.AppImage`, `.pkg.tar.zst`, and experimental `.deb` installers plus differential update metadata (`latest.yml`, `latest-mac.yml`, `latest-linux.yml`, `*.blockmap`).
 2. Runs `node scripts/stage-release-legal-assets.js`, which:
    - Verifies and attaches **`ffmpeg-8.1.2.tar.xz`** (SHA-256 pinned in `build/download-manifest.js`).
-   - Attaches **`THIRD_PARTY_NOTICES.md`** and **`avanevis-legal-<version>.zip`** (notices + legal snippets).
+   - Attaches **`THIRD_PARTY_NOTICES.md`** and **`avanevis-legal-<version>.zip`** (notices, legal snippets and the Speakrs model-pack licenses).
 3. Appends the FFmpeg section from `docs/development/RELEASE_FFMPEG_NOTICE.md` to GitHub release notes.
+4. Creates a **draft** GitHub Release. Check it, then publish it by hand.
 
 ## Manual verification
 
-- [ ] `package.json` version matches the git tag.
+- [ ] `package.json` and `package-lock.json` versions match the git tag, and `docs/releases/v<version>.md` exists. The workflow stops before building otherwise.
 - [ ] `npm run test:all` passed on the release commit.
 - [ ] GitHub release page lists **installers + ffmpeg source + legal zip** on the same release.
 - [ ] Release notes include the FFmpeg (GPLv3) section (appended by CI).
@@ -31,7 +32,7 @@ On tag push, the publish job:
 node scripts/generate-python-sbom.js
 
 # Dry-run legal assets (downloads ffmpeg source; requires network)
-RELEASE_VERSION=v0.4.1 node scripts/stage-release-legal-assets.js
+node scripts/stage-release-legal-assets.js
 ```
 
 ## Installer contents
