@@ -4,7 +4,8 @@ What each upgrade changed, what was run, where, and what was not. The plan is in
 [2026-12-15-v0.5.1-runtime-upgrades.md](../superpowers/plans/2026-12-15-v0.5.1-runtime-upgrades.md).
 All `2026-12-15` local runs were on one machine: Windows 11 x64, RTX 4070 12 GB, NVIDIA driver 621.47,
 in throwaway profiles (**nothing from that pass was run on macOS or Linux**). The `2026-12-16`
-long-recording summary truncation follow-up below was measured on Linux x86_64 (RTX 4070 12 GB).
+long-recording summary truncation follow-up below was measured on Linux x86_64 (RTX 4070 12 GB), and
+the `2026-12-17` macOS results on an Apple M4 Pro.
 
 ## Python 3.13.18 → 3.14.11
 
@@ -132,7 +133,29 @@ Additional checks on Qwen3.5 9B:
 - `llama-cli b13171` fallback passed both `synthetic_untimed` (11.31 s) and `realistic_timed` (15.03 s) in compact single-line JSON.
 - `npm run test:all` passed with new focused regression tests (JS 2,022 passed / 2 skipped; Python 1,075 passed / 9 skipped).
 
-Not run: Qwen3.5 4B direct re-measurement, macOS Metal, Windows CUDA / `q8_0` KV cache.
+Not run: Windows CUDA / `q8_0` KV cache. Qwen3.5 4B and macOS Metal were measured on `2026-12-17`, below.
+
+### macOS Metal (`b13171`, Apple M4 Pro 48 GB, `2026-12-17`)
+
+Same cases through `llama-server`. "Retried" counts runs that needed the concise second attempt, which
+keeps at most 6 items per section. No run was corrupt or failed.
+
+| Model | Case | Complete | Average time | Retried |
+|---|---|---|---:|---:|
+| Qwen3.5 4B | `synthetic_untimed` | 8/8 | 15.0 s | not recorded |
+| Qwen3.5 4B | `synthetic_timed` | 8/8 | 69.4 s | 3 |
+| Qwen3.5 4B | `realistic_timed` | 8/8 | 21.7 s | not recorded |
+| Qwen3.5 4B | German | 8/8 | 18.4 s | 1 |
+| Qwen3.5 9B | `synthetic_untimed` | 6/6 | 92.9 s | 4 |
+| Qwen3.5 9B | `synthetic_timed` | 6/6 | 134.4 s | 5 |
+| Qwen3.5 9B | `realistic_timed` | 6/6 | 39.1 s | not recorded |
+
+- 4 of the 8 German Qwen3.5 4B summaries contained stray Chinese characters.
+- Gemma 4 12B was not run on macOS.
+- The `llama-cli` fallback had no schema and failed 3 of 6 runs with an error. With the schema passed as
+  `--json-schema-file` it completed 6 of 6 on `b13171`. `b12631` rejects every prompt with that flag, so
+  the app sends it only to builds `b13171` and newer. Store and legacy runtime folders carry no build id
+  and stay unconstrained.
 
 ## Quantized KV cache (`q8_0`) — on for measured models on Windows
 
@@ -205,6 +228,6 @@ Not part of this work. Version, hashes and notices are unchanged.
 
 | Host | Check |
 |---|---|
-| macOS arm64 | Packaged launch, recording and Parakeet MLX on Python 3.14; Summaries & Chat on `b13171` Metal, new install and Repair; then `q8_0` KV cache on Metal |
+| macOS arm64 | `q8_0` KV cache on Metal; Gemma 4 12B long summaries. The packaged checks passed ([results](V0_5_QUALIFICATION.md#macos-apple-silicon-v051-smoke-2026-12-17)) |
 | Linux x86_64 + NVIDIA | Packaged launch and recording on Python 3.14; Parakeet GPU Repair from v0.5.0 and CUDA transcription; Summaries & Chat Repair to `b13171`, CUDA library checks; then `q8_0` KV cache with long prompts |
 | Windows x64 | Upgrade from a real CUDA 12 install (deferred); Store MSIX; signed installer; GPUs other than the RTX 4070 |

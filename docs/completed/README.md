@@ -26,4 +26,4 @@ Implemented designs, completed feature plans, historical audits, remediation sum
 - [Audits](audits/)
 - [Pre-public launch status archive](todo-archives/pre-public-launch.md)
 - [TODO archives](todo-archives/)
-- [Archived agent snapshot](archive/AGENT_GUIDE.md) — historical only; never restore as CLAUDE.md or AGENTS.md. Current owners are root AGENTS.md and docs/development/contracts/.
+- Archived agent snapshot (removed from the public repository) — historical only; never restore as CLAUDE.md or AGENTS.md. Current owners are root AGENTS.md and docs/development/contracts/.

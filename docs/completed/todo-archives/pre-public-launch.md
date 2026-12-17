@@ -262,7 +262,7 @@ delaying v2.11.0 for these updates. The following items describe the review at t
 ### Agent usage improvements — 2026-11-15
 
 Audited repo instructions, builds and recent repo-specific Codex session evidence.
-The [usage audit](../../../docs/development/AGENT_USAGE_AUDIT.md) records duplicate personal
+The usage audit (since removed) records duplicate personal
 Superpowers workflows, large-context/parallel-work amplification and the limits
 of token counters. Six core skills are now concise, verification reuses unchanged
 inputs, and setup checks enforce instruction budgets and real invocation-policy
@@ -827,4 +827,4 @@ Pyannote removal.
 
 ## Agent setup maintenance
 
-- [x] Canonical four-tool instructions and skill links — implemented and preservation-audited; see [audit](../../../docs/development/AGENT_SETUP_AUDIT.md).
+- [x] Canonical four-tool instructions and skill links — implemented and preservation-audited; see the setup audit (since removed).

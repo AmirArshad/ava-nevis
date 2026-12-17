@@ -1096,6 +1096,57 @@ The first build was about seven times slower than a rebuild. Defender's first sc
 
 **Follow-up (2026-12-15): both gaps are fixed.** Same machine, Python 3.14.11. Sync now also reads the NTFS change time. It found 200 of 200 in-place edits that kept the size and the modified time, and a sync with no changes over the same 3,335 files went from a p50 of about 8 ms to about 12 ms (n=60, sync function only, without starting Python). Rebuild now reports "History index is busy" when a real handle still holds the index after the last retry, whether the handle is exclusive or only blocks deletion. Denied permissions and disk errors keep their own message.
 
+## macOS Apple Silicon v0.5.1 smoke (2026-12-17)
+
+Host: macOS `26.7.3`, Apple M4 Pro, 48 GB. All runs used throwaway profiles.
+
+**Signed build.** The hosted dry run [50024263742](https://github.com/AmirArshad/ava-nevis/actions/runs/50024263742)
+at `ddcda44` passed on Windows, macOS and Linux. `codesign`, `stapler` and `spctl` (Notarized Developer ID)
+passed for its DMG and app, and `scripts/verify-macos-packaged-app.sh` passed with
+`AVANEVIS_REQUIRE_SIGNED_RELEASE=1`.
+
+The later run [50034141553](https://github.com/AmirArshad/ava-nevis/actions/runs/50034141553) at `161fc6a` also
+built all three platforms, and the same signature, notarization and packaging checks passed
+(DMG SHA-256 `98481a38d8746b4cd70bf207e081c90744db2a9467df36a33c713c4e872392ef`). Its first macOS job was dropped
+because GitHub had no free macOS runner; the rerun passed.
+
+| Check on the signed `ddcda44` app | Result |
+|---|---|
+| Fresh profile: first-launch setup, Parakeet and Speaker Identification | Ready in 52.5 s and 18.5 s |
+| Live microphone meter; System Audio selected by default | Pass |
+| Record, stop, transcribe | Started in 2.1 s, stopped in 457 ms |
+| Two-speaker import | Correct in 3.0 s |
+
+| Check on the signed `161fc6a` app, Qwen3.5 9B | Result |
+|---|---|
+| Summaries & Chat Repair with the runtime missing | Ready in 17.6 s |
+| Untimed summary in History | Complete in 109.6 s, no invented times |
+| Model killed before a Chat answer starts | Restarts and answers |
+| Model killed during a Chat answer | Says the model quit and to ask again |
+| Missing microphone | Reported as not found, not as a denied permission |
+| `llama-cli` fallback with the packaged backend | 3 of 3 complete (1 retried) |
+
+| Check on earlier local `0.5.1` builds (packaged and development) | Result |
+|---|---|
+| Skipping setup; cancelling a download; reloading the window during one | Pass |
+| Audio-only recording, then transcribing it later | Pass |
+| Discard, quit and force-quit recovery | Pass |
+| English and German transcription; mute and gap handling | Pass |
+| Playback, search, five export formats, banners, Repair | Pass |
+| Summaries & Chat new install on `b13171` Metal | Ready in 76.7 s |
+| Summaries & Chat Repair from `v0.5.0` | 13.4 s, model reused, old runtime removed |
+| Summary cancel, quit, model switch and removal, `kill -9` recovery, damaged-install Repair | Pass |
+| Long summaries | [50 of 50 complete](V0_5_1_RUNTIME_UPGRADES.md#macos-metal-b13171-apple-m4-pro-48-gb-2026-12-17) |
+
+The smoke found and fixed: a misleading permission message when the selected microphone is unplugged
+(`510b79b`), Chat accepting a cut-off answer or reporting a crash as a user stop (`a751095`, `ddcda44`),
+System Audio not selected on new profiles (`d1cbdf3`), invented timestamps in untimed summaries (`d468c16`),
+malformed `llama-cli` output saved as a summary (`beef478`) and an unconstrained `llama-cli` fallback (`161fc6a`).
+
+Still needs a person: the menu-bar icon on light and dark backgrounds, the buttons in the close dialogs,
+choosing files in the native Open and Save panels, the first-time permission prompts, and VoiceOver.
+Not run: a download failing while offline, switching AirPods mid-recording, and an in-app update from `v0.5.0`.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows (remaining non-RTX-desktop host / store / signing gates):**
