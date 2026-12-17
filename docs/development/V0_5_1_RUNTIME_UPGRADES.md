@@ -227,6 +227,31 @@ build tools only.
 
 Not part of this work. Version, hashes and notices are unchanged.
 
+## Pre-release dependency pass (2026-12-17)
+
+### Upgraded
+
+| Dependency | Change | Notes |
+|---|---|---|
+| `electron` | `46.0.0-beta.3` → `46.0.0-beta.5` | 7 commits: 77 Chromium/ANGLE/Dawn/Skia/V8 security and bug fixes (`#56353`), PGO profiles, and removal of two superseded patches (`#56310` moves the private D-Bus status-icon connection into `TrayIconLinux`; `#56325` adopts upstream Node `kNoAddonPermissionForLinkedBindings`, unused by AvaNevis). Chromium (`160.0.8195.20`) and Node (`26.15.0`) stay on the same majors. Updated `package.json`, `package-lock.json`, both Linux version guards (`src/ai-addon-token-store.js`, `src/main-process/linux-electron-bootstrap.js`), and `tests/js/linux-packaging.test.js`. |
+| `marked` | `18.4.1` → `18.4.2` | Parser bug fixes, quadratic email lookahead ReDoS fix (`#4276`), and `Object.prototype` property guard in `marked.use()` (`#4355`). DOMPurify remains the sole HTML sanitizer; verified with the real Chromium strict-CSP test and updated `THIRD_PARTY_NOTICES.md`. |
+| `PyYAML` | `6.0.4` → `6.0.5` | Security fix (`CVE-2026-142207`, base60 int limit) and `6.0.4` merge-key regression fix across `requirements-{windows,macos,linux}-build.txt` + `legal/PYTHON-BUNDLED-PACKAGES.md`. `cp314` wheels verified on PyPI for Windows x64, macOS arm64 and Linux x86_64 (`check-build-requirements-closure.py`). |
+| `tqdm` | `4.70.1` → `4.70.2` | Pure-Python (`py3-none-any`) patch release across `requirements-{windows,macos,linux}-build.txt` + `legal/PYTHON-BUNDLED-PACKAGES.md`. |
+| `dtolnay/rust-toolchain` | `683b588c…` → `d915a31d…` | CI-only GitHub Action pin in `ci.yml`, `build-release.yml` and `tests/js/speakrs-packaging.test.js` (covers Dependabot PR #20; adds Rust `1.100.1` patch metadata). |
+
+### Already absorbed or held
+
+- **`protobuf` `7.37.0` (Dependabot PR #14):** already at `7.37.0` in `requirements-{linux,windows}-build.txt` since `43c689d8` (transitive dep of `onnxruntime`); `build/parakeet/*-cuda.lock.json` stays held at `7.36.2` with the Parakeet locks.
+- **`@electron/asar` `3.4.1` → `4.3.4` (Dependabot PR #19):** held (see above).
+- **`electron-builder` `26.18.0` → `26.18.1`:** held; only fixes `fpm`/`rpmbuild 4.20+` for RPMs, which AvaNevis does not ship.
+- **`huggingface-hub` `2.7.0` → `2.8.0`:** held; minor release changing download resume, offline cache fallback, and Xet token refresh — would require live model-download re-testing across OSs.
+- **`filelock` `4.5.3` → `4.6.1`:** held; minor release directly used in capture manifest/recovery locking with no security fix for supported platforms.
+- **`pipWheel` `26.3` → `26.3.1` (`build/download-manifest.js`):** held; build-time-only (pruned before packaging), no advisory, avoids unnecessary resource-manifest invalidation.
+- **`python-build-standalone` `20261211` → `20261215`:** held; CPython is still `3.14.11` and `20261211` is hardware-tested.
+- **`gaurav-nelson/github-action-markdown-link-check` `1.0.17`:** held; deprecated upstream but already `continue-on-error: true` in `ci.yml`.
+- **Rust / Cargo (`native/speakrs-cli`, `native/speakrs-cpu-smoke`) and Swift (`swift/AudioCaptureHelper`):** all direct crates and Rust `1.100.1` are current with `0` `cargo audit --deny warnings` findings; Swift helper has no external packages.
+- **Pre-decided holds unchanged:** `onnx-asr 0.12.0` + Silero VAD, FFmpeg `8.1.2`, Python `3.15`, Parakeet locks, `onnxruntime 1.32.0`, `llama.cpp b13171`, `parakeet-mlx 0.8.1`, Speakrs `0.8.1`, and `vcRuntimeWin 14.44.17.14`.
+
 ## Hardware checks still open
 
 | Host | Check |
