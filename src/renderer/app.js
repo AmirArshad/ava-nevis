@@ -12838,6 +12838,13 @@ function initUpdateUi() {
       aiConfirmWaitBtn.addEventListener('click', () => {
         updateAiConfirmPending = false;
         renderUpdateUi();
+        const primaryBtn = document.getElementById('update-popover-primary-btn');
+        const titleEl = document.getElementById('update-popover-title');
+        if (primaryBtn && !primaryBtn.hidden && !primaryBtn.disabled && typeof primaryBtn.focus === 'function') {
+          primaryBtn.focus();
+        } else if (titleEl && typeof titleEl.focus === 'function') {
+          titleEl.focus();
+        }
       });
     }
 
@@ -13059,7 +13066,7 @@ function renderUpdateUi() {
     const ring = document.getElementById('rail-update-ring');
     const ringFill = document.getElementById('rail-update-ring-fill');
     if (ring) {
-      ring.hidden = !vm.rail.showRing;
+      ring.toggleAttribute('hidden', !vm.rail.showRing);
     }
     if (ringFill) {
       ringFill.setAttribute('stroke-dasharray', String(vm.progress.ringDashArray));
@@ -13070,16 +13077,19 @@ function renderUpdateUi() {
     const iconReady = document.getElementById('rail-update-icon-ready');
     const iconSpinner = document.getElementById('rail-update-icon-spinner');
     const iconAlert = document.getElementById('rail-update-icon-alert');
-    if (iconArrow) iconArrow.hidden = vm.rail.iconKind !== 'arrow-up';
-    if (iconReady) iconReady.hidden = vm.rail.iconKind !== 'check-restart';
-    if (iconSpinner) iconSpinner.hidden = vm.rail.iconKind !== 'spinner';
-    if (iconAlert) iconAlert.hidden = vm.rail.iconKind !== 'alert';
+    if (iconArrow) iconArrow.toggleAttribute('hidden', vm.rail.iconKind !== 'arrow-up');
+    if (iconReady) iconReady.toggleAttribute('hidden', vm.rail.iconKind !== 'check-restart');
+    if (iconSpinner) iconSpinner.toggleAttribute('hidden', vm.rail.iconKind !== 'spinner');
+    if (iconAlert) iconAlert.toggleAttribute('hidden', vm.rail.iconKind !== 'alert');
   }
 
   // Surface 2: Anchored popover
+  const popover = document.getElementById('update-popover');
   const chip = document.getElementById('update-status-chip');
   const chipLabel = document.getElementById('update-status-chip-label');
+  const titleDot = document.getElementById('update-popover-title-dot');
   const titleEl = document.getElementById('update-popover-title');
+  const subtitleEl = document.getElementById('update-popover-subtitle');
   const versionBadge = document.getElementById('update-popover-version');
   const notesEl = document.getElementById('update-popover-notes');
   const progressBlock = document.getElementById('update-popover-progress');
@@ -13100,9 +13110,23 @@ function renderUpdateUi() {
   const tertiaryBtn = document.getElementById('update-popover-tertiary-btn');
   const liveRegion = document.getElementById('update-popover-live');
 
-  if (chip) chip.dataset.tone = vm.popover.tone;
+  if (popover) {
+    popover.dataset.compact = vm.popover.compact ? 'true' : 'false';
+  }
+  if (chip) {
+    chip.dataset.tone = vm.popover.tone;
+    chip.hidden = !vm.popover.chipLabel;
+  }
   if (chipLabel) chipLabel.textContent = vm.popover.chipLabel;
+  if (titleDot) {
+    titleDot.dataset.tone = vm.popover.tone;
+    titleDot.hidden = !vm.popover.showTitleDot;
+  }
   if (titleEl) titleEl.textContent = vm.popover.title;
+  if (subtitleEl) {
+    subtitleEl.textContent = vm.popover.subtitle || '';
+    subtitleEl.hidden = !vm.popover.subtitle;
+  }
   if (versionBadge) {
     versionBadge.textContent = vm.popover.versionDelta;
     versionBadge.hidden = !vm.popover.versionDelta;
@@ -13344,9 +13368,9 @@ async function handleInstallUpdateNow({ confirmAiInterrupt = false } = {}) {
         } else {
           renderUpdateUi();
         }
-        const aiConfirmRestartBtn = document.getElementById('update-ai-confirm-restart');
-        if (aiConfirmRestartBtn && typeof aiConfirmRestartBtn.focus === 'function') {
-          aiConfirmRestartBtn.focus();
+        const aiConfirmWaitBtn = document.getElementById('update-ai-confirm-wait');
+        if (aiConfirmWaitBtn && typeof aiConfirmWaitBtn.focus === 'function') {
+          aiConfirmWaitBtn.focus();
         }
         return;
       }

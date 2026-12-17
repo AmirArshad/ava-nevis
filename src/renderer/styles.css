@@ -2165,18 +2165,21 @@ select.device-select:disabled {
   height: 100%;
   color: var(--text-tertiary);
   font-size: 13px;
-  gap: 8px;
+  gap: 12px;
 }
 
-.empty-state::before {
-  content: "";
-  width: 40px;
-  height: 40px;
-  border-radius: var(--r-md);
-  background:
-    linear-gradient(135deg, var(--accent-soft), rgba(var(--sky-rgb), 0.06));
-  border: 1px solid var(--hairline-strong);
-  margin-bottom: 4px;
+.history-empty-logo {
+  display: block;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  opacity: 0.72;
+  pointer-events: none;
+  user-select: none;
+}
+
+#meeting-details-empty .placeholder {
+  margin: 0;
 }
 
 .meeting-details {
@@ -4936,8 +4939,13 @@ footer {
   animation: updatePopoverIn 0.18s var(--ease-out);
 }
 
-.update-popover[hidden] {
+.update-popover[hidden],
+#update-popover [hidden] {
   display: none;
+}
+
+.update-popover[data-compact="true"] {
+  width: 324px;
 }
 
 @keyframes updatePopoverIn {
@@ -4956,15 +4964,14 @@ footer {
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4) var(--space-2);
-  border-bottom: 1px solid var(--hairline-soft);
+  padding: 12px 16px;
   flex-shrink: 0;
 }
 
 .update-popover-heading {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
   flex: 1;
 }
@@ -4974,6 +4981,33 @@ footer {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.update-popover-meta-row:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.update-popover-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.update-popover-title-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--emerald);
+  flex-shrink: 0;
+}
+
+.update-popover-subtitle {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-tertiary);
 }
 
 .update-status-chip {
@@ -5100,9 +5134,13 @@ footer {
   flex-direction: column;
   flex: 1 1 auto;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  padding: 0 16px 12px;
   overflow-y: auto;
   min-height: 0;
+}
+
+.update-popover-body:not(:has(> :not([hidden]))) {
+  display: none;
 }
 
 .update-release-notes {
@@ -5309,10 +5347,19 @@ footer {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-4) var(--space-3);
-  border-top: 1px solid var(--hairline-soft);
+  padding: 0 16px 12px;
   background: var(--surface-1);
   flex-shrink: 0;
+}
+
+.update-popover:has(.update-popover-body > :not([hidden])) .update-popover-footer {
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.update-popover-footer:not(:has(button:not([hidden]))),
+.update-popover-footer-primary:not(:has(button:not([hidden]))) {
+  display: none;
 }
 
 .update-popover-footer-primary {
@@ -5428,7 +5475,8 @@ footer {
 }
 
 @media (max-width: 640px) {
-  .update-popover {
+  .update-popover,
+  .update-popover[data-compact="true"] {
     left: calc(var(--rail-width) + 6px);
     bottom: 8px;
     width: calc(100vw - var(--rail-width) - 12px);

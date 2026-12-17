@@ -294,7 +294,10 @@
         popover: {
           tone: 'neutral',
           chipLabel: 'Store managed',
+          showTitleDot: false,
+          compact: true,
           title: storeModeLabel,
+          subtitle: '',
           versionDelta: currentTag || '',
           hasReleaseNotes: false,
           showProgress: false,
@@ -414,7 +417,7 @@
         railShowDot = false;
         break;
       case 'manual-required':
-        railTone = 'lilac';
+        railTone = 'amber';
         railIconKind = 'arrow-up';
         railTooltip = availableTag
           ? `Update ${availableTag} available`
@@ -435,23 +438,50 @@
         break;
     }
 
+    const lastCheckedText = formatUpdateLastChecked(state.lastCheckedAt, nowMs);
+    const formattedLastCheckedSubtitle = lastCheckedText === 'Never'
+      ? ''
+      : (lastCheckedText === 'Just now' ? 'Last checked just now' : `Last checked ${lastCheckedText}`);
+
     let popoverTone = 'neutral';
-    let popoverChipLabel = 'Updates';
+    let popoverChipLabel = '';
     let popoverTitle = 'Up to date';
+    let popoverSubtitle = '';
+    let popoverShowTitleDot = false;
     let primaryAction = { visible: false, action: null, label: '', disabled: false, variant: 'primary' };
     let secondaryAction = { visible: false, action: null, label: '', disabled: false };
     let tertiaryAction = { visible: false, action: null, label: '' };
 
     switch (status) {
+      case 'idle':
+        if (state.lastCheckedAt) {
+          popoverTone = 'emerald';
+          popoverChipLabel = '';
+          popoverShowTitleDot = true;
+          popoverTitle = 'Up to date';
+          popoverSubtitle = formattedLastCheckedSubtitle;
+        } else {
+          popoverTone = 'neutral';
+          popoverChipLabel = '';
+          popoverTitle = 'Updates';
+          popoverSubtitle = 'Not checked yet';
+        }
+        primaryAction = {
+          visible: true,
+          action: 'check',
+          label: 'Check for updates',
+          disabled: mode === 'dev-unpackaged',
+          variant: 'secondary',
+        };
+        break;
       case 'checking':
         popoverTone = 'lilac';
         popoverChipLabel = 'Checking';
-        popoverTitle = 'Checking for updates';
-        primaryAction = { visible: true, action: null, label: 'Checking…', disabled: true, variant: 'secondary' };
+        popoverTitle = 'Checking for updates…';
         break;
       case 'available':
         popoverTone = 'lilac';
-        popoverChipLabel = 'Update available';
+        popoverChipLabel = 'New release';
         popoverTitle = 'Update available';
         primaryAction = { visible: true, action: 'download', label: 'Download update', disabled: false, variant: 'primary' };
         secondaryAction = { visible: true, action: 'github', label: 'GitHub', disabled: false };
@@ -479,8 +509,7 @@
       case 'installing':
         popoverTone = 'emerald';
         popoverChipLabel = 'Installing';
-        popoverTitle = 'Restarting to update';
-        primaryAction = { visible: true, action: null, label: 'Restarting…', disabled: true, variant: 'ready' };
+        popoverTitle = 'Restarting to update…';
         break;
       case 'manual-required':
         popoverTone = 'amber';
@@ -506,8 +535,10 @@
       case 'up-to-date':
       default:
         popoverTone = 'emerald';
-        popoverChipLabel = 'Current';
+        popoverChipLabel = '';
+        popoverShowTitleDot = true;
         popoverTitle = 'Up to date';
+        popoverSubtitle = formattedLastCheckedSubtitle;
         primaryAction = {
           visible: true,
           action: 'check',
@@ -518,9 +549,27 @@
         break;
     }
 
-    const hasReleaseNotes = Boolean(state.releaseNotes && String(state.releaseNotes).trim());
+    const releaseNotesAllowedStatus = (
+      status === 'available'
+      || status === 'downloading'
+      || status === 'ready-to-install'
+      || status === 'manual-required'
+    );
+    const hasReleaseNotes = releaseNotesAllowedStatus
+      && Boolean(state.releaseNotes && String(state.releaseNotes).trim());
     const showRecordingNotice = status === 'ready-to-install' && isRecordingActive;
     const showAiConfirm = status === 'ready-to-install' && aiConfirmPending && !isRecordingActive;
+    if (showAiConfirm) {
+      primaryAction = { ...primaryAction, visible: false };
+      secondaryAction = { ...secondaryAction, visible: false };
+      tertiaryAction = { ...tertiaryAction, visible: false };
+    }
+    const popoverCompact = (
+      status === 'idle'
+      || status === 'up-to-date'
+      || status === 'checking'
+      || status === 'installing'
+    );
     const showManualPackage = mode === 'manual-package'
       && Boolean(manualInstallCommand)
       && (status === 'manual-required' || status === 'available');
@@ -669,7 +718,10 @@
       popover: {
         tone: popoverTone,
         chipLabel: popoverChipLabel,
+        showTitleDot: popoverShowTitleDot,
+        compact: popoverCompact,
         title: popoverTitle,
+        subtitle: popoverSubtitle,
         versionDelta,
         hasReleaseNotes,
         showProgress: status === 'downloading',

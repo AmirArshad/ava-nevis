@@ -450,3 +450,95 @@ test('Updates Settings preserves hidden on rows and buttons with author display 
   }
   assert.match(css, /#updates-settings \[hidden\]\s*\{\s*display:\s*none;/);
 });
+
+test('buildUpdateViewModel distinguishes idle, up-to-date, checking, installing, release notes, and AI confirm footer suppression', () => {
+  const nowMs = Date.parse('2026-11-20T15:00:00.000Z');
+
+  const idleNeverVm = buildUpdateViewModel(makeBaseState({
+    status: 'idle',
+    lastCheckedAt: null,
+    releaseNotes: 'stale notes',
+  }), { nowMs });
+  assert.equal(idleNeverVm.popover.title, 'Updates');
+  assert.equal(idleNeverVm.popover.subtitle, 'Not checked yet');
+  assert.equal(idleNeverVm.popover.chipLabel, '');
+  assert.equal(idleNeverVm.popover.showTitleDot, false);
+  assert.equal(idleNeverVm.popover.compact, true);
+  assert.equal(idleNeverVm.popover.hasReleaseNotes, false);
+  assert.equal(idleNeverVm.popover.primaryAction.visible, true);
+  assert.equal(idleNeverVm.popover.secondaryAction.visible, false);
+
+  const upToDateVm = buildUpdateViewModel(makeBaseState({
+    status: 'up-to-date',
+    lastCheckedAt: '2026-11-20T14:55:00.000Z',
+    releaseNotes: 'stale notes',
+  }), { nowMs });
+  assert.equal(upToDateVm.popover.title, 'Up to date');
+  assert.equal(upToDateVm.popover.subtitle, 'Last checked 5m ago');
+  assert.equal(upToDateVm.popover.chipLabel, '');
+  assert.equal(upToDateVm.popover.showTitleDot, true);
+  assert.equal(upToDateVm.popover.compact, true);
+  assert.equal(upToDateVm.popover.hasReleaseNotes, false);
+  assert.equal(upToDateVm.popover.primaryAction.visible, true);
+  assert.equal(upToDateVm.popover.secondaryAction.visible, false);
+  assert.equal(upToDateVm.popover.tertiaryAction.visible, false);
+
+  const checkingVm = buildUpdateViewModel(makeBaseState({
+    status: 'checking',
+    manualCheck: true,
+    releaseNotes: 'stale notes',
+  }), { nowMs });
+  assert.equal(checkingVm.popover.compact, true);
+  assert.equal(checkingVm.popover.hasReleaseNotes, false);
+  assert.equal(checkingVm.popover.primaryAction.visible, false);
+  assert.equal(checkingVm.popover.secondaryAction.visible, false);
+
+  const installingVm = buildUpdateViewModel(makeBaseState({
+    status: 'installing',
+    availableVersion: '3.0.0',
+    releaseNotes: 'stale notes',
+  }), { nowMs });
+  assert.equal(installingVm.popover.compact, true);
+  assert.equal(installingVm.popover.hasReleaseNotes, false);
+  assert.equal(installingVm.popover.primaryAction.visible, false);
+
+  const manualVm = buildUpdateViewModel(makeBaseState({
+    status: 'manual-required',
+    mode: 'manual-package',
+    availableVersion: '3.0.0',
+    manualPackageKind: 'pacman',
+    releaseNotes: '## Changes\n- Fix',
+  }), { nowMs });
+  assert.equal(manualVm.rail.tone, 'amber');
+  assert.equal(manualVm.popover.hasReleaseNotes, true);
+  assert.equal(manualVm.popover.compact, false);
+
+  const aiConfirmVm = buildUpdateViewModel(makeBaseState({
+    status: 'ready-to-install',
+    availableVersion: '3.0.0',
+  }), { isRecordingActive: false, aiConfirmPending: true });
+  assert.equal(aiConfirmVm.popover.showAiConfirm, true);
+  assert.equal(aiConfirmVm.popover.primaryAction.visible, false);
+  assert.equal(aiConfirmVm.popover.secondaryAction.visible, false);
+  assert.equal(aiConfirmVm.popover.tertiaryAction.visible, false);
+});
+
+test('Update popover hides unused buttons, collapses empty body/footer, uses SVG toggleAttribute, and History empty state uses logo', () => {
+  const renderer = path.join(__dirname, '../../src/renderer');
+  const html = fs.readFileSync(path.join(renderer, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(renderer, 'styles.css'), 'utf8');
+  const appJs = fs.readFileSync(path.join(renderer, 'app.js'), 'utf8');
+
+  assert.match(css, /#update-popover \[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(css, /\.update-popover-body:not\(:has\(> :not\(\[hidden\]\)\)\)/);
+  assert.match(css, /\.update-popover-footer:not\(:has\(button:not\(\[hidden\]\)\)\)/);
+  assert.match(appJs, /ring\.toggleAttribute\('hidden'/);
+  assert.match(appJs, /iconArrow\.toggleAttribute\('hidden'/);
+  assert.match(appJs, /iconReady\.toggleAttribute\('hidden'/);
+  assert.match(appJs, /iconSpinner\.toggleAttribute\('hidden'/);
+  assert.match(appJs, /iconAlert\.toggleAttribute\('hidden'/);
+
+  const emptySection = html.match(/<div id="meeting-details-empty"[^>]*>([\s\S]*?)<\/div>/)[1];
+  assert.match(emptySection, /<img[^>]*src="logo\.png"/);
+  assert.doesNotMatch(css, /\.empty-state::before\s*\{/);
+});

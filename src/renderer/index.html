@@ -707,9 +707,13 @@
                 <span class="update-status-chip-dot" aria-hidden="true"></span>
                 <span id="update-status-chip-label">Update available</span>
               </span>
+            </div>
+            <div class="update-popover-title-row">
+              <span id="update-popover-title-dot" class="update-popover-title-dot" data-tone="emerald" aria-hidden="true" hidden></span>
+              <h2 id="update-popover-title" class="update-popover-title" tabindex="-1">Update available</h2>
               <span id="update-popover-version" class="update-version-badge" hidden></span>
             </div>
-            <h2 id="update-popover-title" class="update-popover-title" tabindex="-1">Update available</h2>
+            <p id="update-popover-subtitle" class="update-popover-subtitle" hidden></p>
           </div>
           <button
             type="button"
@@ -1293,6 +1297,14 @@
               <!-- Main Content: Meeting Details -->
               <main class="history-content">
                 <div id="meeting-details-empty" class="empty-state">
+                  <img
+                    class="history-empty-logo"
+                    src="logo.png"
+                    width="52"
+                    height="52"
+                    alt=""
+                    aria-hidden="true"
+                  />
                   <p class="placeholder">Select a recording to view details</p>
                 </div>
 
