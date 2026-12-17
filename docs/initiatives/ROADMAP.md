@@ -169,16 +169,17 @@ Implemented on `release/0.5.1` and trimmed on `2026-12-16` to ship Direct instal
 - **Runtime upgrades.** Bundled Python `3.14.11`, `llama.cpp b13171`, `q8_0` KV cache for four models on Windows CUDA (kept off on macOS and Linux for `v0.5.1`), long-summary JSON truncation fix, and `semver@7.8.6` security override (`GHSA-rfgr-cjwv-66j6`). FFmpeg, macOS/Linux KV-cache measurement, held runtime upgrades, and `backend/` bytecode defer to `v0.5.3`. See [the results](../development/V0_5_1_RUNTIME_UPGRADES.md).
 - **Self-hosted speech models and a newer Parakeet.** Speech models download from our own copies first and the original authors second. Windows and Linux move to a newer Parakeet v3 release, so existing users need one Repair. See [the plan and results](../superpowers/plans/2026-12-17-model-hosting.md).
 
-### v0.5.2 — Storage location & backup restore
+### v0.5.2 — Multilingual ASR (Farsi focus)
 
-Not started. The design is locked in [section 6.7 of the v0.5.0 plan](../superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md#67-workstream-g--storage-location-zip-portability--broader-settings-decisions-locked-2026-12-07).
+Fast-follow release after `v0.5.1`. Not started.
 
-- **Changeable storage location.** Move recordings and Chat threads to a folder you choose.
-- **ZIP64 Import/Restore.** Bring a v0.5.0 or later export back into AvaNevis. It merges by default, with a separate confirmed option to replace all local data.
+- **Optional multilingual transcription engine (`H-10` — Qwen3-ASR).** Add local transcription for Farsi (Persian) and other languages outside Parakeet v3's 25 European languages behind a removable engine-adapter boundary, offering both the lightweight (`0.6B`) and larger (`1.7B`) model options during onboarding and in Settings.
 
-### v0.5.3 — Runtime maintenance, KV cache & deep qualification
+### v0.5.3 — Storage location, backup restore & runtime maintenance
 
-Dedicated maintenance point release for items deferred out of `v0.5.1` (`2026-12-16`):
+Combines Workstream G (moved from `v0.5.2` on `2026-12-17`; design locked in [section 6.7 of the v0.5.0 plan](../superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md#67-workstream-g--storage-location-zip-portability--broader-settings-decisions-locked-2026-12-07)) with the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`):
+
+- **Changeable storage location & ZIP64 Import/Restore.** Move recordings and Chat threads to a folder you choose, and restore a `v0.5.0+` ZIP64 export (Merge by default, with a separate confirmed option to replace all local data).
 
 - **Bundled FFmpeg security upgrade** (`8.1.2 → 8.1.3` / `9.1+`) once cross-platform static builds are available.
 - **macOS Metal & Linux CUDA `q8_0` KV cache measurement** before enabling quantized KV cache beyond Windows CUDA.
