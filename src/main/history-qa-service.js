@@ -913,6 +913,16 @@ function createHistoryQaService(deps) {
     return buildClearedHuggingFaceTokenEnv(combined);
   }
 
+  function createSetupInProgressError() {
+    return new Error('Local AI setup is in progress; please retry.');
+  }
+
+  function assertServerCanStart(cancelSignal) {
+    if (cancelSignal?.aborted || isQuitCommitted()) throw cancelSignal?.reason || createQaCancelError();
+    // Not a cancellation: the user never stopped this request.
+    if (hasInFlightAiAddonSetup()) throw createSetupInProgressError();
+  }
+
   async function ensureServerRunning({
     modelId,
     modelName,
@@ -950,7 +960,7 @@ function createHistoryQaService(deps) {
     const userDataDir = app.getPath('userData');
     const token = crypto.randomBytes(32).toString('hex');
     const port = await awaitAbortable(allocateLoopbackPort(), cancelSignal);
-    if (cancelSignal?.aborted || isQuitCommitted() || hasInFlightAiAddonSetup()) throw cancelSignal?.reason || createQaCancelError();
+    assertServerCanStart(cancelSignal);
     const runtimeId = String(runtimeArtifact?.id || '');
     const llamaBuildMatch = /^llama-cpp-b(\d+)-/.exec(runtimeId);
     const supportsModernServerFlags = Boolean(
@@ -994,7 +1004,7 @@ function createHistoryQaService(deps) {
       runtimeDir,
       serverToken: token,
     });
-    if (cancelSignal?.aborted || isQuitCommitted() || hasInFlightAiAddonSetup()) throw cancelSignal?.reason || createQaCancelError();
+    assertServerCanStart(cancelSignal);
 
     emitModelState({
       status: 'loading',
@@ -1589,7 +1599,7 @@ function createHistoryQaService(deps) {
     let cleanupQueuedSessionAbort = () => {};
     const checkCurrent = () => {
       if (controller.signal.aborted || isQuitCommitted()) throw controller.signal.reason || createQaCancelError();
-      if (hasInFlightAiAddonSetup()) throw new Error('Local AI setup is in progress; please retry.');
+      if (hasInFlightAiAddonSetup()) throw createSetupInProgressError();
     };
     try {
     checkCurrent();

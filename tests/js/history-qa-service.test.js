@@ -2202,6 +2202,7 @@ test('L4: crashed borrowed server clears deferredUnloadReason and answer() bound
 
   const { createSummaryProcessSlot, getSummarySlotCoordinator } = require('../../src/main/summary-process-slot');
   const summarySlot = createSummaryProcessSlot();
+  let setupInFlight = false;
 
   const service = createHistoryQaService({
     app: { getPath: () => tmpDir },
@@ -2215,6 +2216,7 @@ test('L4: crashed borrowed server clears deferredUnloadReason and answer() bound
     getRecordingsDir: () => path.join(tmpDir, 'recordings'),
     ensureSummaryProcessExited: summarySlot.ensureExited,
     enqueueAiComputeAction: (fn) => fn(),
+    hasInFlightAiAddonSetup: () => setupInFlight,
     enqueueGpuResourceActionForQa: (fn) => fn(),
     getAiAddonRuntimeOptions: (opts) => opts || {},
     chatThreadStore: createChatThreadStore({ app: { getPath: () => tmpDir }, path, fs }),
@@ -2375,6 +2377,23 @@ test('L4: crashed borrowed server clears deferredUnloadReason and answer() bound
   assert.equal(service.isModelLoaded(), false);
   assert.equal(service.getModelState().status, 'unloaded');
   assert.equal(service.getModelState().reason, 'summary_aborted');
+
+  // 4. An add-on setup in progress blocks a new server, and is not reported as a user cancel.
+  setupInFlight = true;
+  await assert.rejects(serverHost.acquireServerForSummary({
+    modelId: model.id,
+    modelName: model.displayName,
+    modelPath,
+    runtimeDir,
+    artifact,
+    runtimeArtifact,
+    binaryInfo: { executablePath: serverBin, runtimeDir },
+  }), (error) => {
+    assert.notEqual(error.name, 'AbortError');
+    assert.match(error.message, /setup is in progress; please retry/);
+    return true;
+  });
+  setupInFlight = false;
 
   await service.unloadModel('manual');
 });
