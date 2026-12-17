@@ -931,9 +931,16 @@ test('generate-summary shares resident loopback llama-server with Chat via summa
   const summaryHandlers = {};
   summaryService.registerIpc({ handle: (ch, fn) => { summaryHandlers[ch] = fn; } });
 
+  // Wait for the event itself: a fixed delay is too short on a busy CI machine.
+  const waitUntil = async (condition) => {
+    for (let i = 0; i < 1000 && !condition(); i += 1) await new Promise((r) => setTimeout(r, 5));
+  };
+  const summaryRunnerCalls = () => spawnedTrackedPythonCalls
+    .filter((c) => c.args.includes('summaries.summary_runner')).length;
+
   // 1. Start summary generation -> boots shared llama-server via summary-process-slot.
   const summaryPromise = summaryHandlers['generate-summary']({ sender: {} }, confirmedOptions);
-  await new Promise((r) => setTimeout(r, 25));
+  await waitUntil(() => summaryRunnerCalls() === 1);
 
   assert.equal(spawnedServers.length, 1);
   assert.equal(spawnedSummaryPythonCalls.length, 0);
@@ -958,7 +965,7 @@ test('generate-summary shares resident loopback llama-server with Chat via summa
   // 3. M1: Chat -> Summary and Summary -> Summary both reuse the warm llama-server with ZERO reload!
   let releaseSecondSummary = null;
   const secondSummaryPromise = summaryHandlers['generate-summary']({ sender: {} }, confirmedOptions);
-  await new Promise((r) => setTimeout(r, 25));
+  await waitUntil(() => summaryRunnerCalls() === 2);
   assert.equal(spawnedServers.length, 1, 'Chat -> Summary must reuse resident llama-server');
   releaseSummaryRunner();
   const sumRes2 = await secondSummaryPromise;
@@ -970,7 +977,7 @@ test('generate-summary shares resident loopback llama-server with Chat via summa
   const qaHandlers = {};
   historyQaService.registerIpc({ handle: (ch, fn) => { qaHandlers[ch] = fn; } });
   const thirdSummaryPromise = summaryHandlers['generate-summary']({ sender: {} }, confirmedOptions);
-  await new Promise((r) => setTimeout(r, 25));
+  await waitUntil(() => summaryRunnerCalls() === 3);
   assert.equal(spawnedServers.length, 1, 'Summary -> Summary must reuse resident llama-server');
 
   const busyUnload = await qaHandlers['unload-history-qa-model']({ sender: {} });
@@ -982,7 +989,7 @@ test('generate-summary shares resident loopback llama-server with Chat via summa
   releaseSummaryRunner();
   const sumRes3 = await thirdSummaryPromise;
   assert.equal(sumRes3.meeting.ai.summary.status, 'completed');
-  await new Promise((r) => setTimeout(r, 25));
+  await waitUntil(() => !historyQaService.isModelLoaded() && !slot.hasOutstandingProcess());
   assert.equal(historyQaService.isModelLoaded(), false, 'deferred manual unload must run as soon as summary releases');
   assert.equal(slot.hasOutstandingProcess(), false);
   assert.equal(spawnedServers[0].proc.killedSignal, 'SIGTERM');
