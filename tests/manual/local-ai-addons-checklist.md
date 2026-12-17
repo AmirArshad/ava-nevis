@@ -185,7 +185,7 @@ Use a disposable profile for each first-launch row. Run the shared rows on packa
 
 ### Parakeet model update
 
-- [ ] **Update from v0.5.0:** On Windows and Linux, Parakeet asks for Repair on CPU and on GPU. After Repair, transcription works and old transcripts still open. Apple Silicon keeps its model and needs no Repair. *Windows CPU and GPU Repair and transcription passed `2026-12-17` ([results](../../docs/development/V0_5_QUALIFICATION.md#windows-x64-v051-smoke-2026-12-17)). macOS opened a `v0.5.0` install as Ready without Repair. Linux is open.*
+- [x] **Update from v0.5.0:** On Windows and Linux, Parakeet asks for Repair on CPU and on GPU. After Repair, transcription works and old transcripts still open. Apple Silicon keeps its model and needs no Repair. *Windows CPU and GPU Repair and transcription passed `2026-12-17` ([results](../../docs/development/V0_5_QUALIFICATION.md#windows-x64-v051-smoke-2026-12-17)). macOS opened a `v0.5.0` install as Ready without Repair. Linux CPU `int8` and GPU `fp32` (`12905fe`) setup, `v0.5.0` GPU Repair and transcription passed `2026-12-17` ([results](../../docs/development/V0_5_QUALIFICATION.md#linux-x86_64-v051-smoke-2026-12-17)).*
 
 ### CUDA 12 to CUDA 13 upgrade
 

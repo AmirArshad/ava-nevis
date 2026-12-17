@@ -232,5 +232,5 @@ Not part of this work. Version, hashes and notices are unchanged.
 | Host | Check |
 |---|---|
 | macOS arm64 | `q8_0` KV cache on Metal; Gemma 4 12B long summaries. The packaged checks passed ([results](V0_5_QUALIFICATION.md#macos-apple-silicon-v051-smoke-2026-12-17)) |
-| Linux x86_64 + NVIDIA | Packaged launch and recording on Python 3.14; Parakeet GPU Repair from v0.5.0 and CUDA transcription, with the [new Parakeet model](../superpowers/plans/2026-12-17-model-hosting.md) that has not yet run on Linux; Summaries & Chat Repair to `b13171`, CUDA library checks; then `q8_0` KV cache with long prompts |
+| Linux x86_64 + NVIDIA | The packaged checks passed on `2026-12-17` ([results](V0_5_QUALIFICATION.md#linux-x86_64-v051-smoke-2026-12-17)): Python `3.14.11` AppImage/unpacked launch and recording, Parakeet `12905fe` CPU `int8` & GPU `fp32` setup/Repair/transcription, Speakrs `0.8.1` CUDA, Summaries & Chat `b13023` → `b13171` Repair, cancel-on-disconnect, and `Qwen3.5 4B` long-summary spot-checks. Still open: `q8_0` KV cache evaluation with long prompts (deferred to `v0.5.3`) |
 | Windows x64 | The packaged checks passed ([results](V0_5_QUALIFICATION.md#windows-x64-v051-smoke-2026-12-17)). Still open: long summaries; upgrade from a real CUDA 12 install (deferred); Store MSIX; signed installer; GPUs other than the RTX 4070 |

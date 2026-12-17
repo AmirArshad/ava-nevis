@@ -1244,6 +1244,44 @@ volume, unplugging a real microphone while recording, the SmartScreen prompt on 
 
 Not run: a real AMD- or Intel-only computer, Windows 10, long summaries, a Store package, a signed installer.
 
+## Linux x86_64 v0.5.1 smoke (2026-12-17)
+
+Host: CachyOS x86_64 (Linux 7.3.9), Hyprland/Wayland, PipeWire, NVIDIA GeForce RTX 4070 12 GB (driver 620.85.02).
+Every run used a throwaway `--user-data-dir` profile against the local `v0.5.1` packaged build (`3fe48f2` app code;
+bundled Python `3.14.11`).
+
+- **Automated tests & compliance on `release/0.5.1`:** `WAYLAND_DISPLAY= npm run test:all` passed (JS `2,039` passed,
+  `3` skipped; Python `1,098` passed, `5` skipped; syntax checks passed). `node scripts/check-pinned-downloads.js`
+  passed (`278` of `278` pinned downloads available and unchanged). Security audits passed with `0` vulnerabilities:
+  `npm audit --omit=dev`, `.venv/bin/pip-audit`, and `cargo audit --deny warnings` (`127` + `72` crates).
+  `legal/PYTHON-BUNDLED-PACKAGES.md` matches `scripts/generate-python-sbom.js` (`69` pins).
+- **Installers built and verified (`npm run build:linux`, `verify:linux:packaged -- --unpacked --appimage --pacman --deb`,
+  `verify-speakrs-packaging.js --packaged`):**
+  - `AvaNevis-Setup-0.5.1.AppImage` (`257 MB`, SHA-256 `392eea22807ef892b8a893c522790e0233037cf365d4ce3d27f13530a6fbf201`)
+  - `AvaNevis-Setup-0.5.1.pkg.tar.zst` (`238 MB`, SHA-256 `961b75f7abca316b6d8868f18a83ba89415fd147b5596ca16a595f1bd95317d3`)
+  - `AvaNevis-Setup-0.5.1.deb` (`195 MB`, SHA-256 `b5f1028b5896daafaa6ec6faee2dda30941ec18c85a49a5cfb4ace4637447536`)
+  - Bundled `parakeet-onnx-linux-cpu-v1` base runtime (`59` files) and `speakrs-cli` layout verified.
+
+| Check on packaged Linux `v0.5.1` (`AppImage` & `linux-unpacked`) | Result |
+|---|---|
+| `AppImage --appimage-help` (non-FUSE2) and direct AppImage launch | Pass; boots with RTX 4070 detected and opens first-launch setup |
+| First-launch setup (4 steps, sizes shown, no auto-download, Skip, **Run setup again**) | Pass; CPU `int8` default (`638 MB`) + NVIDIA GPU (`3.9 GB`), **Test mic**, Speaker ID (`~31 MB`), Summaries & Chat with 12 GB memory-fit gating |
+| Record tab banner, Chat empty state, visual rendering on Hyprland/Wayland | Pass; crisp dark UI, Parakeet banner shown without dismiss, Chat composer disabled with **Set up Summaries & Chat**, centered footer |
+| Tray registration (`org.kde.StatusNotifierWatcher`) | Pass (`StatusNotifierItem` registered) |
+| Audio-only recording without Parakeet (`mic-and-desktop` PipeWire) | Pass; Parakeet warning offers **Record audio only**, saves `.opus` to History as **Audio only**, queue stays empty (`0` jobs) |
+| Parakeet CPU `int8` (`12905fe`) fresh setup & transcription | Pass; setup `12.3 s`, 14 s fixture transcribed in `1.60 s` (clean English) |
+| Parakeet GPU `fp32` (`12905fe`, `cp314` CUDA 13) setup, `v0.5.0` `cp313` Repair & transcription | Pass; `v0.5.0` `cp313` detected as `repair-required` (`runtimeOutdated: true`, `legacyCudaMajor` unset so CUDA 12 card stays hidden), Repair `37.4 s` kept matching `12905fe` model files (same inode/mtime), cold CUDA `float32` transcription `4.47 s` (byte-identical text) |
+| Speaker Identification (`speakrs 0.8.1` CUDA driver-only) setup & guided transcription | Pass; setup `2.8 s`, guided Parakeet + Speakrs CUDA `4.30 s` (`6` segments, `provider: cuda`, zero errors) |
+| Summaries & Chat (`Qwen3.5 4B` on `llama.cpp b13171` CUDA 13.5) setup & live summary | Pass; setup `68.8 s`, live summary on recorded fixture `6.43 s` |
+| Summaries & Chat Repair (`b13023` → `b13171`) | Pass; `24.6 s`, `b13023` removed, `b13171` restored, `3.2 GB` GGUF model reused (same inode/mtime) |
+| Resident `llama-server` cancel-on-disconnect + recovery | Pass; cancelled mid-stream (`canceled: true`, `AbortError`) in `3.0 s`, subsequent summaries succeeded, no leftover summary temp dirs after relaunch |
+| `Qwen3.5 4B` long-summary spot-check on Linux RTX 4070 (`b13171`) | Pass; 240-line untimed (`21.6 s`, 6 topics, zero invented timestamps) and 180-segment timed (`20.1 s`, 6 chapters, bounded timestamps) both complete without truncation |
+| Grounded Chat with verified citations (`Qwen3.5 4B` `b13171`) | Pass (`1.47 s`, verified `[E1]` citation matching fixture facts) |
+| Native file picker (`selectImportAudio`) & idle close behaviour | App stayed responsive and did not crash; interactive GTK dialog button clicks on Hyprland were not driven end-to-end |
+
+Not run: live AppImage post-publish update (requires published `v0.5.1`), real CUDA 12 install migration (deferred to
+`v0.5.3`), Omarchy CPU-only re-run, and interactive clicking of native GTK open/close dialog buttons.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows (remaining non-RTX-desktop host / store / signing gates):**
