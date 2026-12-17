@@ -2051,6 +2051,121 @@ test('M3: two-phase Chat preserves multi-byte UTF-8 ("café") split across Buffe
   await service.unloadModel('manual');
 });
 
+test('a failed Chat answer shows one error line, not progress events or a traceback', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-err-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const extractDir = path.join(tmpDir, 'runtime', 'extract');
+  fs.mkdirSync(extractDir, { recursive: true });
+  fs.writeFileSync(path.join(extractDir, 'llama-cli'), 'cli');
+  fs.writeFileSync(path.join(extractDir, 'llama-server'), 'srv');
+  const modelPath = path.join(tmpDir, 'model.gguf');
+  fs.writeFileSync(modelPath, 'gguf');
+
+  const runtimeDir = path.join(tmpDir, 'runtime');
+  const runtimeArtifact = { id: 'llama-cpp-b13171-darwin-arm64-metal' };
+  const artifact = {
+    modelId: 'qwen3.5-9b-q4-k-m',
+    artifactId: 'qwen-art-1',
+    modelLabel: 'Qwen 9B',
+    inference: { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
+  };
+  const service = createHistoryQaService({
+    app: { getPath: () => tmpDir },
+    path,
+    fs,
+    platform: 'darwin',
+    arch: 'arm64',
+    idleTimeoutMs: 60000,
+    pythonConfig: { backendPath: tmpDir },
+    getBackendModuleArgs: (mod, extra = []) => ['-m', mod, ...extra],
+    enqueueAiComputeAction: (fn) => fn(),
+    enqueueGpuResourceActionForQa: (fn) => fn(),
+    getAiAddonRuntimeOptions: (opts) => opts || {},
+    checkAiAddonSetupStatus: async () => ({
+      features: {
+        summary: {
+          status: 'ready',
+          setupComplete: true,
+          modelId: 'qwen3.5-9b-q4-k-m',
+          artifactId: 'qwen-art-1',
+          cache: { valid: true, installed: true },
+          runtimeCache: { valid: true, runtimeDir, runtimeArtifact },
+          availability: { supported: true },
+        },
+      },
+    }),
+    getSummaryArtifactForPlatform: () => artifact,
+    getSummaryRuntimeArtifactForPlatform: () => runtimeArtifact,
+    getModelById: () => ({ id: 'qwen3.5-9b-q4-k-m', label: 'Qwen 9B' }),
+    getSummaryArtifactPath: () => modelPath,
+    getSummaryRuntimeDir: () => runtimeDir,
+    historySearchService: {
+      getGeneration: () => 1,
+      enqueueOperation: (fn) => fn(),
+      retainProcessUntilExit: () => {},
+      getIndexPath: () => path.join(tmpDir, 'idx.sqlite'),
+      ensureSynced: async () => {},
+    },
+    chatThreadStore: createChatThreadStore({ app: { getPath: () => tmpDir }, path, fs }),
+    allocateLoopbackPort: async () => 47899,
+    probeServerHealth: async () => true,
+    spawnServerProcess: () => createFakeProcess(),
+    terminateProcessBestEffort: async (proc) => proc?.kill?.(),
+    sendToRenderer: () => {},
+    spawnTrackedPython: (args) => {
+      const proc = createFakeProcess();
+      if (args.includes('history_qa.qa_runner') && args.includes('--two-phase')) {
+        let phase = 0;
+        const handleInput = (chunk) => {
+          if (!chunk) return;
+          phase += 1;
+          if (phase === 1) {
+            setImmediate(() => proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
+              phase: 'retrieved',
+              evidenceCount: 1,
+              searchedMeetingCount: 1,
+              retrievalMode: 'direct_full',
+              evidence: [{ id: 'E1', meetingId: 'm1', text: 'Evidence.' }],
+            })}\n`)));
+          } else {
+            setImmediate(() => {
+              proc.stderr.emit('data', Buffer.from([
+                'Traceback (most recent call last):',
+                `  File "${tmpDir}/qa_runner.py", line 677, in call_llama_server`,
+                'ERROR: The local model stopped before finishing its answer.',
+                JSON.stringify({ type: 'progress', feature: 'history-qa', phase: 'json-repair', message: 'Formatting answer…' }),
+                '',
+              ].join('\n')));
+              proc.emit('close', 1);
+            });
+          }
+        };
+        proc.stdin = {
+          on() {},
+          write: handleInput,
+          end: handleInput,
+        };
+      }
+      return proc;
+    },
+    collectPythonProcessOutput(proc) {
+      let stdout = '';
+      let stderr = '';
+      proc.stdout.on('data', (c) => { stdout += String(c); });
+      proc.stderr.on('data', (c) => { stderr += String(c); });
+      return { getStdout: () => stdout, getStderr: () => stderr, assertStdoutWithinLimit() {} };
+    },
+  });
+
+  await assert.rejects(service.askHistory({ question: 'Where did they meet?' }), (error) => {
+    assert.equal(error.message, 'The local model stopped before finishing its answer.');
+    return true;
+  });
+
+  await service.unloadModel('manual');
+});
+
 test('L4: crashed borrowed server clears deferredUnloadReason and answer() bounds hung child close', async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-l4-'));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));

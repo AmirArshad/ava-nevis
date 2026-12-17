@@ -2381,3 +2381,65 @@ def test_direct_full_multi_turn_prefix_is_byte_identical_across_turns():
     # Turn 2 begins with the exact same [system, user(evidence), assistant(ack), user(Q1)] prefix!
     assert turn2[:4] == turn1
     assert [m["role"] for m in turn2] == ["system", "user", "assistant", "user", "assistant", "user"]
+
+
+@pytest.mark.parametrize("chat_mode", ["general", "grounded"])
+def test_chat_rejects_a_reply_cut_off_by_a_stopped_server(chat_mode):
+    from backend.history_qa.qa_runner import SERVER_STOPPED_MESSAGE, execute_qa_request
+
+    requests = []
+
+    class StoppedServerHandler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def do_POST(self):
+            requests.append(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            # The connection closes without [DONE], as when llama-server crashes.
+            piece = {"choices": [{"delta": {"content": "Half an answer that never"}}]}
+            self.wfile.write(f"data: {json.dumps(piece)}\n\n".encode("utf-8"))
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), StoppedServerHandler)
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    try:
+        with pytest.raises(RuntimeError) as error:
+            execute_qa_request(
+                {
+                    "question": "What was confirmed?",
+                    "chatMode": chat_mode,
+                    "contextTokens": 8192,
+                    "executionMode": "server",
+                    "stream": True,
+                    "serverUrl": f"http://127.0.0.1:{server.server_address[1]}",
+                    "serverToken": "tok",
+                    "evidence": [
+                        {"evidenceId": "E1", "meetingId": "m1", "meetingTitle": "Sync", "excerpt": "The date is confirmed."}
+                    ],
+                }
+            )
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert str(error.value) == SERVER_STOPPED_MESSAGE
+    # No repair request is sent to a server that is gone.
+    assert len(requests) == 1
+
+
+def test_qa_runner_reports_one_error_line_without_a_traceback(monkeypatch, capsys):
+    from backend.history_qa import qa_runner
+
+    monkeypatch.setattr(qa_runner.sys, "argv", ["qa_runner", "--two-phase"])
+    monkeypatch.setattr(qa_runner.signal, "signal", lambda *_args: None)
+
+    def fail():
+        raise RuntimeError("The model stopped (Bearer secret-token).")
+
+    monkeypatch.setattr(qa_runner, "run_two_phase_session", fail)
+    with pytest.raises(SystemExit) as exit_info:
+        qa_runner.main()
+    assert exit_info.value.code == 1
+    stderr = capsys.readouterr().err
+    assert stderr.strip() == "ERROR: The model stopped (Bearer [redacted-token])."

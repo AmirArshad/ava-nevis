@@ -16,6 +16,7 @@
 const crypto = require('crypto');
 const http = require('http');
 const net = require('net');
+const os = require('os');
 const childProcess = require('child_process');
 const { StringDecoder } = require('node:string_decoder');
 
@@ -28,6 +29,7 @@ const {
   parseAiBackendProgressLine,
   splitBufferedLines,
   signalProcessTree,
+  summarizeAiBackendError,
 } = require('../main-process-helpers');
 const {
   checkAiAddonSetupStatus: defaultCheckAiAddonSetupStatus,
@@ -1133,6 +1135,16 @@ function createHistoryQaService(deps) {
   const MAX_TWO_PHASE_STDOUT_BYTES = 16 * 1024 * 1024;
   const MAX_TWO_PHASE_STDERR_CHARS = 65536;
 
+  // Chat shows this text, so keep only the last error line: no progress events or traceback.
+  function summarizeQaStderr(stderr) {
+    return summarizeAiBackendError({
+      errorOutput: String(stderr || '').split(/\r?\n/)
+        .filter((line) => !parseAiBackendProgressLine(line, 'history-qa')).join('\n'),
+      userDataDir: app.getPath('userData'),
+      homeDir: os.homedir(),
+    });
+  }
+
   function startTwoPhaseQaSession({ env = {}, threadId }) {
     const python = spawnTrackedPython(
       getBackendModuleArgs('history_qa.qa_runner', ['--two-phase']),
@@ -1187,7 +1199,7 @@ function createHistoryQaService(deps) {
       if (exitError) {
         return exitError;
       }
-      const safeErr = redactSensitiveText(stderrLog.trim());
+      const safeErr = summarizeQaStderr(stderrLog);
       return new Error(safeErr || `history_qa.qa_runner exited with code ${exitCode}.`);
     };
 
@@ -1416,7 +1428,7 @@ function createHistoryQaService(deps) {
           throw new Error('history_qa.qa_runner output exceeded the maximum allowed size.');
         }
         if (exitCode !== 0 && exitCode !== null) {
-          const safeErr = redactSensitiveText(stderrLog.trim());
+          const safeErr = summarizeQaStderr(stderrLog);
           throw new Error(safeErr || `history_qa.qa_runner exited with code ${exitCode}.`);
         }
         try {
@@ -1529,7 +1541,7 @@ function createHistoryQaService(deps) {
           }
           return;
         }
-        const safeErr = redactSensitiveText(processOutput.getStderr().trim());
+        const safeErr = summarizeQaStderr(processOutput.getStderr());
         finish(reject, new Error(safeErr || `${moduleName} exited with code ${code}.`));
       });
 

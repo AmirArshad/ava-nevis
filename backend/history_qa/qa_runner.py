@@ -9,6 +9,7 @@ fail-closed citation verification.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import re
 import signal
@@ -54,6 +55,7 @@ MAX_REPAIR_ATTEMPTS = 1
 DEFAULT_HTTP_TIMEOUT_SECONDS = 300
 MAX_INSPECTED_SOURCES = 6
 MAX_DRAFT_PREVIEW_CHARS = 16_000
+SERVER_STOPPED_MESSAGE = "The local model stopped before finishing its answer. Ask again to restart it."
 
 _ANSWER_MARKDOWN_KEY_RE = re.compile(r'"answerMarkdown"\s*:\s*"')
 _HEX_4_RE = re.compile(r"^[0-9a-fA-F]{4}$")
@@ -619,6 +621,9 @@ def call_llama_server(
                 last_emit_time = 0.0
                 last_check_time = 0.0
                 pending_raw_chars = 0
+                # http.client ends the body quietly when the server dies mid-reply, so only
+                # [DONE] proves the answer is complete.
+                completed = False
 
                 for raw_line in response:
                     line = raw_line.decode("utf-8", errors="replace").strip()
@@ -628,6 +633,7 @@ def call_llama_server(
                         continue
                     data_str = line[5:].strip()
                     if data_str == "[DONE]":
+                        completed = True
                         break
                     try:
                         event = json.loads(data_str)
@@ -663,6 +669,8 @@ def call_llama_server(
                                 last_emit_time = now
                                 on_draft_update(preview)
 
+                if not completed:
+                    raise RuntimeError(SERVER_STOPPED_MESSAGE)
                 full_content = "".join(chunks)
                 if on_draft_update is not None:
                     final_preview = preview_extractor(full_content)
@@ -675,6 +683,10 @@ def call_llama_server(
         raise RuntimeError(f"Local Q&A server returned HTTP {exc.code}.") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Could not reach local Q&A server: {exc.reason}") from exc
+    except TimeoutError as exc:
+        raise RuntimeError("Local Q&A server did not reply in time.") from exc
+    except (http.client.HTTPException, ConnectionError) as exc:
+        raise RuntimeError(SERVER_STOPPED_MESSAGE) from exc
 
     parsed = json.loads(raw_body)
     choices = parsed.get("choices") or []
@@ -1024,13 +1036,18 @@ def main() -> None:
     mode_group.add_argument("--two-phase", action="store_true")
     args = parser.parse_args()
 
-    if args.two_phase:
-        run_two_phase_session()
-        return
+    try:
+        if args.two_phase:
+            run_two_phase_session()
+            return
 
-    payload = json.loads(sys.stdin.read() or "{}")
-    result = execute_qa_request(payload)
-    print(json.dumps(result, ensure_ascii=False))
+        payload = json.loads(sys.stdin.read() or "{}")
+        result = execute_qa_request(payload)
+        print(json.dumps(result, ensure_ascii=False))
+    except Exception as exc:
+        # Chat shows this line, so keep it to the message instead of a traceback.
+        print(f"ERROR: {redact_sensitive_text(str(exc) or type(exc).__name__)}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
