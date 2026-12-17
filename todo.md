@@ -160,7 +160,7 @@ Follow-ups from this work:
 
 ### Remaining `v0.5.1` pre-release verification gates (Direct installers)
 
-Windows, macOS and Linux packaged smokes are complete. Only the notarized macOS build check remains open before cutting `v0.5.1`. The final app code is `3fe48f2`; later commits only change docs.
+Windows, macOS and Linux packaged smokes are complete. They ran on `3fe48f2`. The final app code is `6cf15a7`, which adds a History logo and update popover polish; later commits only change docs. Still open before cutting `v0.5.1`: a passing Windows CI job and a notarized macOS build that include `6cf15a7`.
 
 - [x] **Linux x86_64 core packaged smoke:**
   - *Done `2026-12-17` on CachyOS x86_64 Hyprland/Wayland RTX 4070 ([results](docs/development/V0_5_QUALIFICATION.md#linux-x86_64-v051-smoke-2026-12-17)):* built and verified `AppImage`, `pacman`, `deb`, and `linux-unpacked` (Python `3.14.11`); passed non-FUSE2 AppImage launch, 4-step onboarding, audio-only PipeWire recording, Parakeet `12905fe` CPU `int8` (`1.60 s`) and GPU `fp32` (`4.47 s`) setup/Repair (including `v0.5.0` `cp313` Repair keeping matching model files), Speakrs `0.8.1` CUDA guided transcription, Summaries & Chat `b13023` → `b13171` Repair (reusing GGUF), live summary + cancel-on-disconnect + `Qwen3.5 4B` long untimed/timed spot-checks, grounded Chat with verified citations, tray registration, and visual rendering inspection.
