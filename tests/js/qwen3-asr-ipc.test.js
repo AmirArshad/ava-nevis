@@ -628,8 +628,14 @@ test('queued Qwen3-ASR transcription verifies artifacts, spawns bootstrap CLI, f
   assert.equal(cli[cli.indexOf('--language') + 1], 'fa');
   assert.equal(cli.includes('--context-terms=AvaNevis CrispASR'), true);
   const jobTempRoot = cli[cli.indexOf('--temp-root') + 1];
-  const expectedTempPrefix = path.join(fs.realpathSync(h.root), 'temp', 'qwen3-asr', 'avanevis-qwen3-asr-');
-  assert.ok(jobTempRoot.startsWith(expectedTempPrefix));
+  const resolvedRoot = await fs.promises.realpath(h.root);
+  const expectedTempPrefix = path.join(resolvedRoot, 'temp', 'qwen3-asr', 'avanevis-qwen3-asr-');
+  assert.ok(
+    process.platform === 'win32'
+      ? jobTempRoot.toLowerCase().startsWith(expectedTempPrefix.toLowerCase())
+      : jobTempRoot.startsWith(expectedTempPrefix),
+    `Expected ${jobTempRoot} to start with ${expectedTempPrefix}`,
+  );
   assert.equal(fs.existsSync(jobTempRoot), false, 'per-job Qwen3-ASR temp dir must be removed in finally');
   assert.equal(cli.includes('--title=Farsi Sync'), true);
   assert.equal(transcribeSpawn.opts.env.HF_TOKEN_PATH, os.devNull);
