@@ -452,3 +452,16 @@ test('sendCurrentChatQuestion and sendChatQuestionText refuse to send and never 
   assert.equal(openedSettings, 0);
   assert.deepEqual(activatedTabs, []);
 });
+
+test('toasts drop the prefix Electron adds to errors from main', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const start = source.indexOf('function showAppToast(');
+  const toastEl = { classList: { add() {}, remove() {} } };
+  const showAppToast = vm.runInNewContext(`(${source.slice(start, source.indexOf('\n}\n', start) + 2)})`, {
+    document: { getElementById: () => toastEl }, setTimeout: () => 0, clearTimeout: () => {},
+  });
+  showAppToast("Error invoking remote method 'ask-history': Error: The local model quit.", 'error');
+  assert.equal(toastEl.textContent, 'The local model quit.');
+  showAppToast("Could not refresh chats: Error invoking remote method 'list-chat-threads': TypeError: Busy.", 'error');
+  assert.equal(toastEl.textContent, 'Could not refresh chats: Busy.');
+});

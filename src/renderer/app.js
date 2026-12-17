@@ -2826,7 +2826,10 @@ function openSettingsAtTranscription({ focusRepair = false } = {}) {
 }
 
 function showAppToast(message, variant = 'info', durationMs = 4000) {
-  const text = String(message || '').trim();
+  // Electron wraps errors from main in its own prefix, which callers may have put mid-sentence.
+  const text = String(message || '')
+    .replace(/Error invoking remote method '[^']*':\s*(?:[A-Za-z]*Error:\s*)*/g, '')
+    .trim();
   if (!text) {
     return;
   }
