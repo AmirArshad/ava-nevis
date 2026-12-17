@@ -365,12 +365,12 @@ test('Speakrs GitHub Actions use reviewed commit SHAs rather than moving refs', 
   assert.doesNotMatch(RELEASE_WORKFLOW, /dtolnay\/rust-toolchain@master/);
   assert.doesNotMatch(CI_WORKFLOW, /uses:\s*Swatinem\/rust-cache@v2\s/);
   assert.doesNotMatch(RELEASE_WORKFLOW, /uses:\s*Swatinem\/rust-cache@v2\s/);
-  assert.match(CI_WORKFLOW, /dtolnay\/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8/);
-  assert.match(RELEASE_WORKFLOW, /dtolnay\/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8/);
+  assert.match(CI_WORKFLOW, /dtolnay\/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31/);
+  assert.match(RELEASE_WORKFLOW, /dtolnay\/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31/);
   assert.match(CI_WORKFLOW, /Swatinem\/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0/);
   assert.match(RELEASE_WORKFLOW, /Swatinem\/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0/);
-  assert.match(CI_WORKFLOW, /dtolnay\/rust-toolchain master as of 2026-11-03/);
-  assert.match(RELEASE_WORKFLOW, /dtolnay\/rust-toolchain master as of 2026-11-03/);
+  assert.match(CI_WORKFLOW, /dtolnay\/rust-toolchain master as of 2026-12-09/);
+  assert.match(RELEASE_WORKFLOW, /dtolnay\/rust-toolchain master as of 2026-12-09/);
   assert.match(CI_WORKFLOW, /Swatinem\/rust-cache v2\.9\.3/);
   assert.match(RELEASE_WORKFLOW, /Swatinem\/rust-cache v2\.9\.3/);
 });
