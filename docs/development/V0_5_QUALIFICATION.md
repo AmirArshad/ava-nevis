@@ -1287,6 +1287,22 @@ bundled Python `3.14.11`).
 Not run: live AppImage post-publish update (requires published `v0.5.1`), real CUDA 12 install migration (deferred to
 `v0.5.3`), Omarchy CPU-only re-run, and interactive clicking of native GTK open/close dialog buttons.
 
+### Electron `46.0.0-beta.5` follow-up smoke (`2026-12-17`, `4e44cb17` / `a0d46084`)
+
+Slim packaged re-check on the same CachyOS x86_64 Hyprland/Wayland host after the pre-release dependency pass
+(`Electron 46.0.0-beta.5`, `marked 18.4.2`, `PyYAML 6.0.5`, `tqdm 4.70.2`), using throwaway `--user-data-dir` profiles
+and `ELECTRON_RUN_AS_NODE` cleared:
+
+- **Build & verifier:** `npm ci`, `npm run prepare-build`, `electron-builder build --linux AppImage --x64 --publish never`
+  (`dist/linux-unpacked/avanevis` + `dist/AvaNevis-Setup-0.5.1.AppImage`), and `node scripts/verify-linux-packaging.js --unpacked --appimage`
+  all passed (bundled Python `3.14.11`, `PyYAML 6.0.5`, `tqdm 4.70.2`, `ffmpeg n8.1.2`, `parakeet-onnx-linux-cpu-v1` 59 files, static non-FUSE2 AppImage runtime).
+- **Launch & console:** Packaged app opened cleanly on Wayland (`ozonePlatform: wayland`, `gnome_libsecret`, Electron `46.0.0-beta.5`) with 0 renderer console errors/exceptions and no unexpected app or D-Bus stderr.
+- **Tray (Electron PR #56310):** Registered `avanevis_status_icon_1` (`Status: Active`) on `org.kde.StatusNotifierWatcher`, exposed `/com/canonical/dbusmenu` (`Ready`, `Show AvaNevis`, `Quit AvaNevis`), handled `StatusNotifierItem.Activate`, and deregistered cleanly on exit.
+- **Record & transcribe:** 3.2 s mic-only PipeWire recording saved and verified as Opus (`48,876` bytes); Parakeet v3 CPU `int8` setup (`18.0 s`) and background transcription (`1.6 s`, `transcriptionStatus: completed`, transcript `.md` verified on disk) passed.
+- **Clean quit & cleanup:** Triggering `Quit AvaNevis` via DBusMenu exited with code `0`, 0 leftover processes, and throwaway `/tmp/avanevis-smoke-*` directories deleted.
+
+Not re-run in this follow-up: `pacman`/`.deb` targets, GPU `fp32`/Repair matrix, Speakrs, Summaries & Chat, and `npm run test:all`.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows (remaining non-RTX-desktop host / store / signing gates):**
