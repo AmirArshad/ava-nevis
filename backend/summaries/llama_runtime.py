@@ -22,7 +22,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from .summary_pipeline import SummaryOutputTruncatedError
+from .summary_pipeline import SummaryOutputTruncatedError, find_json_object_end
 
 
 LLAMA_CONTEXT_TOKENS = 32768
@@ -373,7 +373,13 @@ def strip_llama_prompt_echo(raw_output: str, prompt_text: str) -> str:
             search_region = after_marker[trunc_match.end():] if trunc_match else after_marker
             # Prefer the last top-level JSON object: generation output comes after
             # any echoed schema example that also starts with `\n{`.
-            json_index = search_region.rfind("\n{")
+            # Step over whole objects so a nested item on its own line is never the start.
+            json_index = -1
+            next_index = search_region.find("\n{")
+            while next_index != -1:
+                json_index = next_index
+                object_end = find_json_object_end(search_region, next_index + 1)
+                next_index = search_region.find("\n{", object_end) if object_end != -1 else -1
             if json_index != -1:
                 return search_region[json_index + 1:].strip()
             if trunc_match:

@@ -722,6 +722,37 @@ def test_extract_json_object_rejects_truncated_root_instead_of_salvaging_inner_t
     assert extract_json_object(wrapped)["summary"] == "Valid summary"
 
 
+@pytest.mark.parametrize("raw_output", [
+    '{summary: "Overview", "topics":[%s]}',
+    '{\n  // note\n  "summary":"Overview","topics":[%s],}',
+    '{\u201csummary\u201d: \u201cOverview\u201d, "topics":[%s]}',
+    "{'summary': 'Overview', 'topics': [%s,",
+    '"summary":"Overview","topics":[%s]}',
+    '"summary":"Overview","topics":[%s,%s]}',
+])
+def test_extract_json_object_never_salvages_an_item_from_a_malformed_root(raw_output):
+    from summaries.summary_pipeline import SummaryValidationError, extract_json_object
+
+    item = '{"title":"Topic 1","summary":"First topic prose","timestamps":[]}'
+    with pytest.raises(SummaryValidationError):
+        extract_json_object(raw_output.replace("%s", item))
+
+
+def test_extract_json_object_keeps_doubled_braces_and_escapes():
+    from summaries.summary_pipeline import extract_json_object
+
+    assert extract_json_object('{{"summary":"Overview","topics":[]}}')["summary"] == "Overview"
+    escaped = '{"summary":"Caf\\u00e9 \\"quoted\\" { \\\\ \\ud83d\\ude00","topics":[]}'
+    assert extract_json_object(f"Note: {escaped} done }}")["summary"] == 'Caf\u00e9 "quoted" { \\ \U0001f600'
+
+
+def test_extract_json_object_rejects_an_escape_that_cannot_be_saved():
+    from summaries.summary_pipeline import SummaryValidationError, extract_json_object
+
+    with pytest.raises(SummaryValidationError, match="Unicode"):
+        extract_json_object('{"summary":"Broken \\ud83d emoji","topics":[]}')
+
+
 def test_summary_json_schema_bounds_timestamps_and_keeps_all_templates_compact():
     import json
     from summaries.templates import (

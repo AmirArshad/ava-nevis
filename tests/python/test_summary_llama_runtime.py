@@ -366,6 +366,26 @@ def test_strip_llama_prompt_echo_skips_schema_brace_inside_truncated_echo():
     assert strip_llama_prompt_echo(raw_output, prompt_text) == '{"summary":"Speakers tested audio.","topics":[]}'
 
 
+def test_strip_llama_prompt_echo_keeps_root_when_items_start_their_own_lines():
+    prompt_text = 'You are AvaNevis, a local-only meeting summarizer.\n\nChunk 1 transcript:\nHello world'
+    reply = (
+        '{"summary":"Whole meeting","topics":[\n'
+        '{"title":"A","summary":"First"},\n'
+        '{"title":"B","summary":"Last"}\n'
+        ']}'
+    )
+    raw_output = (
+        '> You are AvaNevis, a local-only meeting summarizer.\n\n'
+        'Chunk 1 transcript:\n'
+        'Hello ... (truncated)\n\n'
+        + reply
+    )
+
+    assert strip_llama_prompt_echo(raw_output, prompt_text) == reply
+    # A cut-off reply keeps its root too, so the caller can see it is incomplete.
+    assert strip_llama_prompt_echo(raw_output[:-2], prompt_text) == reply[:-2].strip()
+
+
 def test_strip_llama_cli_chrome_handles_crlf_windows_stdout():
     raw_output = (
         'available commands:\r\n'
