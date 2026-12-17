@@ -174,7 +174,7 @@ Windows, macOS and Linux packaged smokes are complete. They ran on builds up to 
   - *Done `2026-12-17` ([results](docs/development/V0_5_QUALIFICATION.md#windows-x64-v051-smoke-2026-12-17)):* install, upgrade from `v0.4.1` and uninstall in Windows Sandbox; launch, first-launch setup, recording, CPU and GPU transcription, Repair, Speaker Identification, Summaries & Chat, exports, tray, close dialogs and native file pickers on hosted unsigned builds.
   - *Signed off by the maintainer `2026-12-17`:* microphone plus desktop speech at normal volume, unplugging a real microphone, the SmartScreen prompt, 150% scaling and the in-app update from `v0.4.1`. The live update can only run once `v0.5.1` is published, so confirm it with the post-publish checks.
 - [ ] **Release steps, once the gates above pass:**
-  - Update the hardware checks and known limits in the [release notes](docs/releases/v0.5.1.md) with the signed/notarized macOS results (Linux results recorded `2026-12-17`).
+  - *Done `2026-12-17`:* hardware checks in the [release notes](docs/releases/v0.5.1.md) include the Linux and signed/notarized macOS results.
   - Work through the [release checklist](docs/development/RELEASE_COMPLIANCE.md) (`npm run test:all`, `node scripts/check-pinned-downloads.js` `278/278`, `npm audit`, `pip-audit`, `cargo audit`, and version/SBOM parity all passed on Linux `2026-12-17`).
   - After publishing: confirm the in-app update on Windows, macOS and the Linux AppImage, update the website, and merge to `master`, which also starts the weekly download check.
 
