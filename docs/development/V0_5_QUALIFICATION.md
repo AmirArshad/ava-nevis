@@ -1179,6 +1179,28 @@ Signed off by the maintainer on 2026-12-17: the menu-bar icon on a light backgro
 Open and Save panels, and the first-time permission prompts.
 Not run: VoiceOver, a download failing while offline, switching AirPods mid-recording, and an in-app update from `v0.5.0`.
 
+### macOS Electron `46.0.0-beta.5` follow-up smoke (`2026-12-17`, `4e44cb17` / `a0d46084`)
+
+Slim packaged re-check on Apple Silicon (`macOS 26.7`) after the pre-release dependency pass (`Electron 46.0.0-beta.5`,
+`marked 18.4.2`, `PyYAML 6.0.5`, `tqdm 4.70.2`), using a throwaway `--user-data-dir` profile and `ELECTRON_RUN_AS_NODE`
+cleared (`dist/notarized-3fe48f2` untouched):
+
+- **Build & verifier:** `AVANEVIS_SKIP_DIST_CLEAN=1 npm run build:mac:dir` (`dist/mac-arm64/AvaNevis.app`, `975 MB`) and
+  `npm run verify:mac:packaged` passed (ad-hoc deep strict codesign valid, bundled Python `3.14.11` with `PyYAML 6.0.5`
+  and `tqdm 4.70.2`, `1,611` unchecked-hash `.pyc` files, arm64 `ffmpeg n8.1.2`, `audiocapture-helper`, `speakrs-cli`,
+  and `parakeet-mlx-metal-v1` base runtime `6,717` files verified).
+- **Launch & console:** Packaged app opened cleanly (`app: 0.5.1`, `electron: 46.0.0-beta.5`, `python: 3.14.11`,
+  `ffmpeg: n8.1.2`) with 0 renderer console errors/exceptions and no unexpected app stderr.
+- **Menu-bar icon:** `createTray()` initialized cleanly with zero tray warnings/errors; bundled `iconTemplate.png` and
+  `iconRecording.png` present in `Contents/Resources`.
+- **Record & transcribe:** 2.5 s mic-only recording (`MacBook Pro Microphone`) saved and verified as Opus (`37,962`
+  bytes); Parakeet v3 MLX setup (`parakeet-mlx-metal-v1`, `metal`, `parakeet-tdt-0.6b-v3`) and
+  `finalizeRecordingTranscription` (`2.16 s`, `transcriptionStatus: completed`, transcript `.md` written on disk) passed.
+- **Clean quit & cleanup:** `SIGTERM` exited cleanly with code `0`, 0 leftover packaged processes, and the throwaway
+  `--user-data-dir` was deleted.
+
+Not re-run in this follow-up: Developer ID signing/notarization, Speakrs, Summaries & Chat, and `npm run test:all`.
+
 ## Windows x64 v0.5.1 smoke (2026-12-17)
 
 Host: Windows 11 x64, RTX 4070 12 GB, plus clean Windows Sandbox guests without an NVIDIA GPU. Every host run
