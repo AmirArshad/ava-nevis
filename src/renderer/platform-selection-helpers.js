@@ -135,6 +135,23 @@
     return isAvailable(defaultId) ? String(defaultId) : '';
   }
 
+  /**
+   * macOS lists one virtual System Audio source with its own id, so the default
+   * output id never matches it. Select it when no choice was saved; otherwise a
+   * new profile cannot start a recording that includes desktop audio.
+   */
+  function resolveInitialDesktopSelection({ savedId, defaultId, devices, hostFamily }) {
+    if (
+      hostFamily === 'darwin'
+      && (savedId === undefined || savedId === null)
+      && Array.isArray(devices)
+      && devices.length === 1
+    ) {
+      return toOpaqueDeviceId(devices[0]?.id);
+    }
+    return resolveInitialDeviceSelection({ savedId, defaultId, devices });
+  }
+
   return {
     inferRendererHostFamily,
     getEmptyMicrophoneDeviceGuidance,
@@ -143,5 +160,6 @@
     decorateDesktopDevices,
     isDesktopCaptureDisabledSelection,
     resolveInitialDeviceSelection,
+    resolveInitialDesktopSelection,
   };
 }));

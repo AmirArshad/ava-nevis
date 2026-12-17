@@ -160,3 +160,26 @@ test('resolveInitialDeviceSelection stringifies numeric ids and ignores a -1 def
     '-1',
   );
 });
+
+test('resolveInitialDesktopSelection picks the macOS System Audio source only when nothing was saved', () => {
+  const {
+    resolveInitialDesktopSelection,
+  } = require('../../src/renderer/platform-selection-helpers');
+  const systemAudio = [{ id: -1, name: 'System Audio (ScreenCaptureKit)' }];
+  const base = { defaultId: 2, devices: systemAudio, hostFamily: 'darwin' };
+
+  assert.equal(resolveInitialDesktopSelection(base), '-1');
+  assert.equal(resolveInitialDesktopSelection({ ...base, defaultId: -1 }), '-1');
+  assert.equal(resolveInitialDesktopSelection({ ...base, savedId: '-1' }), '-1');
+  assert.equal(resolveInitialDesktopSelection({ ...base, savedId: '' }), '');
+  assert.equal(resolveInitialDesktopSelection({ ...base, devices: [] }), '');
+
+  // Other platforms keep the exact host-default match and the -1 error guard.
+  for (const hostFamily of ['win32', 'linux', 'unknown']) {
+    assert.equal(resolveInitialDesktopSelection({ ...base, defaultId: -1, hostFamily }), '');
+    assert.equal(
+      resolveInitialDesktopSelection({ defaultId: 7, devices: [{ id: 7 }, { id: 8 }], hostFamily }),
+      '7',
+    );
+  }
+});

@@ -220,6 +220,7 @@ const {
   decorateDesktopDevices,
   isDesktopCaptureDisabledSelection,
   resolveInitialDeviceSelection,
+  resolveInitialDesktopSelection,
 } = window.platformSelectionHelpers;
 const {
   roundedBar,
@@ -3716,10 +3717,11 @@ function applySavedSettings(devices = {}, hostFamily = 'unknown') {
     devices: devices.inputs,
   });
   syncDeviceSelectTitle(micSelect);
-  desktopSelect.value = resolveInitialDeviceSelection({
+  desktopSelect.value = resolveInitialDesktopSelection({
     savedId: settings.desktopId,
     defaultId: devices.defaults?.default_output,
     devices: decorateDesktopDevices(devices.loopbacks, hostFamily),
+    hostFamily,
   });
   syncDeviceSelectTitle(desktopSelect);
 
