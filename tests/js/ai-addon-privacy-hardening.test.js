@@ -67,6 +67,24 @@ test('ordinary and isolated Python children enforce telemetry and patched HTTP t
   }
 });
 
+test('Windows Python children exchange UTF-8 text with the app', { skip: process.platform !== 'win32' }, () => {
+  const { spawnSync } = require('node:child_process');
+  const python = path.join(__dirname, '..', '..', '.venv', 'Scripts', 'python.exe');
+  const runtime = createPythonRuntime({
+    app: { isPackaged: false },
+    spawn() { return new EventEmitter(); },
+    path,
+    fs: require('node:fs'),
+    dirname: path.join(__dirname, '..', '..', 'src'),
+  });
+  const env = runtime.buildPythonEnv({ PYTHONIOENCODING: 'cp1252' });
+  assert.equal(env.PYTHONIOENCODING, 'utf-8');
+  if (!require('node:fs').existsSync(python)) return;
+  const text = 'Zażółć Müller €4,000 سلام';
+  const result = spawnSync(python, ['-c', 'import sys; sys.stdout.write(sys.stdin.read())'], { env, input: text });
+  assert.equal(result.stdout.toString('utf8'), text);
+});
+
 function createFakeValidationChild({ writeThrows = false, emitStdinError = false } = {}) {
   const proc = new EventEmitter();
   proc.stdout = new EventEmitter();
