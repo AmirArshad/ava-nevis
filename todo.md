@@ -156,7 +156,7 @@ Follow-ups from this work:
 - [x] **`v0.5.1` runtime upgrades** (`2026-12-15`, [results](docs/development/V0_5_1_RUNTIME_UPGRADES.md)): bundled Python `3.13.18 → 3.14.11`, `llama.cpp` `b13023 → b13171`, and a `q8_0` KV cache for four models on Windows CUDA (one benchmark run each; Gemma 4 12B generates about 7% slower and Bonsai 2.5 27B about 4% slower). `q8_0` KV cache remains **off** on macOS and Linux for `v0.5.1` (matching `v0.5.0`, zero regression risk; measurement deferred to [`v0.5.3`](#planned-release-v053--runtime-maintenance-kv-cache--deep-qualification)).
 - [x] **Long summary JSON truncation fix (`Qwen3.5 9B` & `Gemma 4 12B` verified `8/8` on Linux RTX 4070 `b13171`, `2026-12-16`, [results](docs/development/V0_5_1_RUNTIME_UPGRADES.md#long-recording-summary-json-truncation-fix-2026-12-16))** — compact single-line schema prompt + timestamp/dedup rules (`templates.py`), per-template `json_schema` sidecars bounding `timestamps` arrays (`maxItems: 3`) on `llama-server`, fail-closed `finish_reason == "length"` detection (`llama_runtime.py`) and root-object truncation detection (`extract_json_object`), and concise regeneration retry (`summary_runner.py`). macOS confirmed `2026-12-17` with `Qwen3.5 4B` (32 of 32) and `9B` (18 of 18); the Linux `Qwen3.5 4B` spot-check is in the smoke below and Windows confirmation is deferred to [`v0.5.3`](#planned-release-v053--runtime-maintenance-kv-cache--deep-qualification).
 - [x] **Resolve the `semver` advisory** ([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6), moderate, `>=7.0.0 <7.8.6` via `electron-updater@6.8.12`) — added `"semver@7": "7.8.6"` to `package.json` `overrides` and refreshed `package-lock.json` (`2026-12-16`; `npm audit --omit=dev` reports `0` vulnerabilities).
-- [ ] **Host our own copies of the speech models and refresh Parakeet** ([plan and results](docs/superpowers/plans/2026-12-17-model-hosting.md), [runbook](docs/development/MODEL_HOSTING.md), moved from `v0.5.3` on `2026-12-17`) — the pinned commit of `istupakov/parakeet-tdt-0.6b-v3-onnx` disappeared upstream in December 2026, so new Parakeet setups failed on Windows and Linux. Unmodified copies of all speech models are now published under [`avanevis`](https://huggingface.co/avanevis); the app uses them first and the original second. Windows/Linux move to Parakeet `12905fe` for CPU `int8` and GPU `fp32`, through Repair for existing users. macOS, VAD and Speakrs files are unchanged. A weekly check covers every pinned download. **Open:** merge into `release/0.5.1`, rebuild the installers, and run one GPU Repair and one Linux setup with the new model.
+- [ ] **Host our own copies of the speech models and refresh Parakeet** ([plan and results](docs/superpowers/plans/2026-12-17-model-hosting.md), [runbook](docs/development/MODEL_HOSTING.md), moved from `v0.5.3` on `2026-12-17`) — the pinned commit of `istupakov/parakeet-tdt-0.6b-v3-onnx` disappeared upstream in December 2026, so new Parakeet setups failed on Windows and Linux. Unmodified copies of all speech models are now published under [`avanevis`](https://huggingface.co/avanevis); the app uses them first and the original second. Windows/Linux move to Parakeet `12905fe` for CPU `int8` and GPU `fp32`, through Repair for existing users. macOS, VAD and Speakrs files are unchanged. A weekly check covers every pinned download. *Merged and rebuilt `2026-12-17`; GPU and CPU Repair passed in the Windows build.* **Open:** one Linux setup with the new model.
 
 ### Remaining `v0.5.1` pre-release verification gates (Direct installers)
 
@@ -169,9 +169,10 @@ Complete these three lean platform smokes (folding in quick visual, tray, window
 - [ ] **macOS arm64 core packaged smoke:**
   - *Done `2026-12-17` ([results](docs/development/V0_5_QUALIFICATION.md#macos-apple-silicon-v051-smoke-2026-12-17)):* launch, onboarding, recording, Parakeet MLX and Speaker Identification on a signed, notarized build; Summaries & Chat on `llama.cpp b13171` Metal (fresh install and Repair).
   - **Needs a person:** menu-bar icon on light and dark backgrounds, window-close dialog buttons, choosing files in the native Open and Save panels, and first-time permission prompts.
-- [ ] **Windows 10/11 x64 Direct NSIS smoke:**
+- [x] **Windows 10/11 x64 Direct NSIS smoke** (Windows 11 only):
   - *Done `2026-12-15` on Windows 11 ([results](docs/development/V0_5_QUALIFICATION.md#windows-history-index-checks-for-v051-2026-12-15)):* History search stayed responsive under live Defender scanning, NTFS timestamp precision is well inside the racy-mtime guard, locked transcript/captions/summary files recovered on next sync, rebuild reports "History index is busy" after final retry, and sync finds in-place edits keeping size and mtime.
-  - Run a quick Direct NSIS smoke (install, launch, CPU/GPU sanity, plus visual/tray/file-picker/onboarding spot-check).
+  - *Done `2026-12-17` ([results](docs/development/V0_5_QUALIFICATION.md#windows-x64-v051-smoke-2026-12-17)):* install, upgrade from `v0.4.1` and uninstall in Windows Sandbox; launch, first-launch setup, recording, CPU and GPU transcription, Repair, Speaker Identification, Summaries & Chat, exports, tray, close dialogs and native file pickers on hosted unsigned builds.
+  - **Needs a person (not blocking):** microphone plus desktop speech at normal volume, unplugging a real microphone, the SmartScreen prompt, 150% scaling and an in-app update from `v0.4.1`.
 
 ## Planned release: v0.5.2 — Storage location & backup restore
 
@@ -184,6 +185,14 @@ Moved from `v0.5.1` on `2026-12-15`. Not started. The [locked design](docs/super
 Dedicated maintenance and qualification point release for items deferred out of `v0.5.1` (`2026-12-16`) so `v0.5.2` stays focused on storage location & backup restore.
 
 - [ ] **Upgrade bundled FFmpeg** `8.1.2 → 8.1.3` / `9.1+` on all three OSs for upstream security fixes (`CVE-2026-137906`, WAV/filter out-of-bounds reads, HLS/DASH demuxer null dereferences). Windows `GyanD/codexffmpeg` already ships `9.1`; macOS and Linux wait for `shaka-project/static-ffmpeg-binaries` `n8.1.3`/`n9.x` or another static provider.
+- [ ] **Small fixes found in the `v0.5.1` Windows smoke:**
+  - A word at the start of a speaker turn can be dropped ("I will add…" becomes "will add…"). `v0.5.0` does the same.
+  - The desktop shortcut keeps its old icon after an upgrade from `v0.4.1`. Refreshing it from inside the installer did not help.
+  - Temp folders with transcript text are only removed at the next launch. Remove them as soon as a summary is cancelled.
+  - The ZIP export removes private paths from `meetings.json` but not from `*.speakers.json`.
+  - Failed or stopped questions leave an empty "New chat".
+  - The countdown before a recording is included in the audio.
+  - Wording: a CPU job can say "Waiting for GPU or model setup", and Parakeet setup errors can say "Summary setup artifact".
 - [ ] **Measure and evaluate `q8_0` KV cache on macOS Metal & Linux CUDA** — benchmark long-prompt quality and generation speed on Apple Silicon and Linux before enabling (kept off in `v0.5.1`).
 - [ ] **Reassess held runtime & packaging upgrades:**
   - `onnx-asr 0.13.0` + Silero VAD v6.3 (no clear accuracy gain yet, and every GPU install would need Repair again).

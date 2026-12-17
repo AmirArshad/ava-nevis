@@ -232,4 +232,4 @@ Not part of this work. Version, hashes and notices are unchanged.
 |---|---|
 | macOS arm64 | `q8_0` KV cache on Metal; Gemma 4 12B long summaries. The packaged checks passed ([results](V0_5_QUALIFICATION.md#macos-apple-silicon-v051-smoke-2026-12-17)) |
 | Linux x86_64 + NVIDIA | Packaged launch and recording on Python 3.14; Parakeet GPU Repair from v0.5.0 and CUDA transcription; Summaries & Chat Repair to `b13171`, CUDA library checks; then `q8_0` KV cache with long prompts |
-| Windows x64 | Upgrade from a real CUDA 12 install (deferred); Store MSIX; signed installer; GPUs other than the RTX 4070 |
+| Windows x64 | The packaged checks passed ([results](V0_5_QUALIFICATION.md#windows-x64-v051-smoke-2026-12-17)). Still open: long summaries; upgrade from a real CUDA 12 install (deferred); Store MSIX; signed installer; GPUs other than the RTX 4070 |

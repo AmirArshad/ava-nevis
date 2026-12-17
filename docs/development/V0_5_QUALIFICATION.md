@@ -1147,6 +1147,74 @@ Still needs a person: the menu-bar icon on light and dark backgrounds, the butto
 choosing files in the native Open and Save panels, the first-time permission prompts, and VoiceOver.
 Not run: a download failing while offline, switching AirPods mid-recording, and an in-app update from `v0.5.0`.
 
+## Windows x64 v0.5.1 smoke (2026-12-17)
+
+Host: Windows 11 x64, RTX 4070 12 GB, plus clean Windows Sandbox guests without an NVIDIA GPU. Every host run
+used a throwaway profile and an app extracted from a hosted installer build. Installers ran only in the Sandbox.
+Several fixes landed during the smoke, so each table names the build it used.
+
+| Build | Run | Installer SHA-256 | Used for |
+|---|---|---|---|
+| `ac0a76e` | [50054923766](https://github.com/AmirArshad/ava-nevis/actions/runs/50054923766) | `4e7ed7505dd4c81269e509222899e915eb3b2e3d304f803c0f335dbc9dd6f996` | Recording, Sandbox install and upgrade |
+| `2024660` | [50056133812](https://github.com/AmirArshad/ava-nevis/actions/runs/50056133812) | `47388787f998f003601df69ce612ef823ce16c2834b0af7b0eb6f4dd83c9eff8` | GPU upgrade and Repair |
+| `e62e720` | [50068422324](https://github.com/AmirArshad/ava-nevis/actions/runs/50068422324) | `3a0ae5401104be5daa475255041d48261a4c88fb1f465374d04b149b5daa938f` | Fresh GPU setup, summaries, Chat, Sandbox recheck |
+| `3fe48f2` (final code) | [50079412152](https://github.com/AmirArshad/ava-nevis/actions/runs/50079412152) | `7aa722c22b3144f898093ff440ed77cea4a2a2b2ccacb60ff43b07cbcd60b9e7` | Repair and transcription with the new Parakeet model |
+
+| Install and first launch (Sandbox, no GPU) | Result |
+|---|---|
+| Interactive install; launch from the shortcut | Pass, 688.5 MB in about 20 s; ready in about 4 s. Only GitHub was contacted |
+| First-launch setup: sizes shown, four ways to skip, **Run setup again** | Pass |
+| Parakeet CPU setup with the setup window closed mid-download; import and playback | Pass, transcript in 4 s |
+| Native Open and Save panels; close dialog idle and while recording | Pass |
+| Tray icon on light and dark taskbars; 125% scaling | Pass |
+| Offline and interrupted downloads | Plain message, retry works |
+| `v0.4.1` → `v0.5.1` over the top | Same data folder, recordings unchanged, setup window stays closed, one uninstall entry. The desktop shortcut kept the old icon |
+| Desktop audio source on a fresh profile (`e62e720`) | Selected by default; desktop-only recording saved |
+| Uninstall; silent per-machine install and uninstall | Clean, recordings kept, installed files match the installer |
+
+| Recording (host, `ac0a76e`) | Result |
+|---|---|
+| Audio-only Start with microphone, desktop and both | Started in 3.3–3.9 s including the countdown, stopped in 3.5–3.8 s |
+| Discard, mute, quit while recording, forced kill and recovery | Pass |
+| Recording during Parakeet setup; damaged-model Repair | Pass, Repair in 13 s |
+| CPU transcription of a short recording | 3.1–3.8 s, 46 of 47 words |
+
+| GPU and local AI (host) | Build | Result |
+|---|---|---|
+| `v0.5.0` profile opened in the new build | `2024660` | Data unchanged, setup window closed, CUDA 12 card hidden, no CPU fallback before Repair |
+| Parakeet GPU Repair, then GPU and CPU transcription | `2024660` | Text identical to `v0.5.0` |
+| Summaries & Chat Repair to `b13171` (Qwen3.5 4B and 9B) | `2024660` | One Repair moved both in about 25 s (632 MB), models reused, `q8_0` cache on |
+| Fresh GPU setup through first-launch setup, then transcription, two speakers, summary and Chat | `e62e720` | Pass |
+| Chat and History search in Persian, Greek, Japanese, German, Polish and French | `e62e720` | Pass (each language in Chat or search) |
+| Untimed summaries; `llama-cli` fallback; malformed model output | `e62e720` | No invented times in 4 of 4; 3 of 3 valid; saved summary never replaced by bad output |
+| Model killed during Chat, while idle and during a summary; quit during a summary | `e62e720` | Nothing partial saved, no process left; app closed in 0.5 s |
+| Five export formats and the ZIP | `e62e720` | Pass |
+| GPU Repair when the model already matches | `e62e720` | Downloaded the 1.26 GB runtime only, ready 40 s after confirming |
+| GPU Repair from `v0.5.0` to the new Parakeet model | `3fe48f2` | 3.9 GB, ready in 148 s; old GPU model and runtime removed, CPU model untouched |
+| CPU Repair from `v0.5.0` to the new Parakeet model | `3fe48f2` | 667 MB, ready in 13 s |
+| Two-speaker clip on GPU and CPU with the new model | `3fe48f2` | Ready in 10.6 s and 6.4 s, text identical to `v0.5.0` |
+| Cancelling Repair mid-download; leftover temp folder at the next launch | `3fe48f2` | Previous setup kept; folder removed |
+
+The smoke found and fixed: new Parakeet setups failing because the pinned model commit was removed upstream
+(`2024660`, then `5ef18e0`), no desktop audio source selected on new profiles (`ad99baf`), non-English text
+corrupted or rejected in Chat and History search (`6a4c823`), Repair downloading a matching model again and
+failing when another program briefly held a file (`5399120`), and transcript text left in the temp folder after
+cancelling or quitting a summary, with failed summaries showing a raw error or nothing (`679e871`).
+
+The app and backend source inside each extracted installer used for the GPU checks matched its commit. The final
+installer was not installed by hand: by then only model, summary and temp-file code had changed.
+
+One Repair attempt ran at about 3.5 MB/s because Hugging Face assigned a slow server. The same server was equally
+slow outside the app, and a retry ran at full speed.
+
+Known and not fixed: after an upgrade from `v0.4.1` the desktop shortcut keeps its old icon. Repeating the
+shell refresh inside the installer did not help (four variants tried). Running a downloaded installer over an
+older version can also remove a taskbar pin.
+
+Still needs a person: microphone plus desktop speech at normal volume, unplugging a real microphone while
+recording, the SmartScreen prompt on a downloaded installer, real 150% scaling, and an in-app update from
+`v0.4.1`. Not run: a real AMD- or Intel-only computer, Windows 10, long summaries, a Store package, a signed installer.
+
 ## Remaining Open Gates (`v0.5.0`)
 
 - **Windows (remaining non-RTX-desktop host / store / signing gates):**
