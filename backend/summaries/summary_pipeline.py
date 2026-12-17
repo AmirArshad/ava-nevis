@@ -641,6 +641,17 @@ def validate_summary_json(summary: Any, *, tag: Optional[str] = None) -> Dict[st
     return normalized
 
 
+def clear_summary_timestamps(summary: Dict[str, Any], *, tag: Optional[str] = None) -> Dict[str, Any]:
+    """Drop timestamps from a summary of a transcript that has none: the model made them up."""
+    for field in get_template(tag or summary.get("template"), fallback="meeting")["array_fields"]:
+        for item in summary.get(field) or []:
+            if "timestamps" in item:
+                item["timestamps"] = []
+            if "timestamp" in item:
+                item["timestamp"] = None
+    return summary
+
+
 # Match only clear denials that the transcript/content was absent. Do not match
 # affirmative phrases like "the transcript provided by the vendor".
 UNGROUNDED_SUMMARY_RE = re.compile(

@@ -121,6 +121,61 @@ def test_generate_summary_from_segments_skips_merge_for_single_chunk():
     assert 'final-merge' not in calls[0][0]
 
 
+def _summary_with_timestamps(text):
+    return json.dumps({
+        'summary': text,
+        'topics': [{'title': 'Launch', 'timestamps': ['00:00', '00:30']}],
+        'decisions': [{'decision': 'Ship it', 'timestamp': '02:15'}],
+    })
+
+
+def test_untimed_transcript_never_saves_model_invented_timestamps():
+    prompts = []
+
+    def run_prompt(_runtime, prompt_path, _max_tokens):
+        prompts.append(Path(prompt_path).read_text(encoding='utf-8'))
+        return _summary_with_timestamps('Final' if 'final-merge' in prompt_path else 'Chunk')
+
+    for repeat, calls in ((1, 1), (2000, 3)):
+        prompts.clear()
+        summary = generate_summary_from_segments(
+            meeting_id='20260107_104555',
+            segments=[
+                {'speaker': 'Speaker 1', 'text': 'Launch approved. ' * repeat},
+                {'speaker': 'Speaker 2', 'text': 'Rollout planning. ' * repeat},
+            ],
+            runtime={'runtime': 'llama.cpp', 'contextTokens': 7600},
+            profile='concise',
+            tag='meeting',
+            run_prompt=run_prompt,
+        )
+
+        assert len(prompts) == calls
+        assert summary['topics'][0]['title'] == 'Launch'
+        assert summary['topics'][0]['timestamps'] == []
+        assert summary['decisions'][0]['decision'] == 'Ship it'
+        assert summary['decisions'][0]['timestamp'] is None
+    # The merge prompt must not carry the chunks' invented times either.
+    assert '02:15' not in prompts[-1]
+
+
+def test_timed_transcript_keeps_summary_timestamps():
+    summary = generate_summary_from_segments(
+        meeting_id='20260107_104555',
+        segments=[
+            {'start': 0, 'end': 140, 'speaker': 'Speaker 1', 'text': 'Launch approved'},
+            {'speaker': 'Speaker 2', 'text': 'Untimed aside'},
+        ],
+        runtime={'runtime': 'llama.cpp'},
+        profile='balanced',
+        tag='meeting',
+        run_prompt=lambda *_args: _summary_with_timestamps('Summary'),
+    )
+
+    assert summary['topics'][0]['timestamps'] == ['00:00', '00:30']
+    assert summary['decisions'][0]['timestamp'] == '02:15'
+
+
 def test_resolve_chunk_token_budget_uses_available_context_without_shrinking_profile():
     assert resolve_chunk_token_budget({'contextTokens': 32768}, {'chunk_tokens': 16000, 'max_output_tokens': 1600}) == 25168
     assert resolve_chunk_token_budget({'contextTokens': 8192}, {'chunk_tokens': 16000, 'max_output_tokens': 1600}) == 16000

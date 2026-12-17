@@ -39,6 +39,7 @@ from .summary_pipeline import (
     build_final_merge_messages,
     build_final_merge_prompt,
     chunk_transcript,
+    clear_summary_timestamps,
     get_summary_profile,
     parse_markdown_transcript,
     repair_summary_json,
@@ -312,6 +313,9 @@ def generate_summary_from_segments(
     if not chunks:
         raise SummaryValidationError("Transcript has no summary-ready segments.")
 
+    # Prompt rules alone do not stop small models from inventing times for untimed speech.
+    timed = any(segment.get("start") is not None and segment.get("end") is not None for segment in segments)
+
     chunk_summaries: List[Dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="avanevis-summary-") as work_dir:
         work_path = Path(work_dir)
@@ -338,7 +342,7 @@ def generate_summary_from_segments(
                 messages=chunk_messages,
                 response_format=summary_schema,
             )
-            chunk_summaries.append(run_summary_prompt_with_repair(
+            chunk_summary = run_summary_prompt_with_repair(
                 meeting_id=meeting_id,
                 runtime=runtime,
                 prompt_path=prompt_path,
@@ -349,7 +353,10 @@ def generate_summary_from_segments(
                 language=language,
                 chunk_text=str(chunk.get("text") or ""),
                 tag=template_id,
-            ))
+            )
+            if not timed:
+                chunk_summary = clear_summary_timestamps(chunk_summary, tag=template_id)
+            chunk_summaries.append(chunk_summary)
 
         if len(chunk_summaries) == 1:
             return validate_summary_json(chunk_summaries[0], tag=template_id)
@@ -377,6 +384,8 @@ def generate_summary_from_segments(
             ),
             tag=template_id,
         )
+        if not timed:
+            final_summary = clear_summary_timestamps(final_summary, tag=template_id)
 
     return validate_summary_json(final_summary, tag=template_id)
 
