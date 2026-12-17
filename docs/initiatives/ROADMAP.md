@@ -184,6 +184,7 @@ Combines Workstream G (moved from `v0.5.2` on `2026-12-17`; design locked in [se
 
 - **Bundled FFmpeg security upgrade** (`8.1.2 → 8.1.3` / `9.1+`) once cross-platform static builds are available.
 - **macOS Metal & Linux CUDA `q8_0` KV cache measurement** before enabling quantized KV cache beyond Windows CUDA.
+- **Fix legacy per-model Summaries & Chat runtime adoption during Repair** (found in the `v0.5.1` Windows live-update smoke): verify extracted Windows/macOS summary runtime files so stale per-model `models/summary/<id>/runtime/` folders (e.g. `b9173` CUDA 12) are never adopted as a current shared runtime (`b13171` CUDA 13.5) and always upgrade via Repair.
 - **Small fixes from the `v0.5.1` Windows smoke**, such as a dropped first word in a speaker turn, private paths left in the ZIP export and the old desktop icon after an upgrade. The full list is in [todo.md](../../todo.md#planned-release-v053--runtime-maintenance-kv-cache--deep-qualification).
 - **Half-size (`fp16`) Parakeet for GPU**, a 1.5 GB download instead of 2.5 GB. Speed and VRAM still need measuring.
 - **Held runtime & packaging upgrades** (`onnx-asr 0.13.0`, `@electron/asar 4.3.4+` with `electron-builder` 27, Python `3.15`, and `H-10` Stage 2 `backend/` bytecode).
