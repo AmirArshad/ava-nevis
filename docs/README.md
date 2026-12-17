@@ -4,8 +4,8 @@ This directory separates current guides, maintainer references, completed implem
 
 ## Current release
 
-- [v0.5.0 release notes](releases/v0.5.0.md) — latest published release.
-- [v0.5.1 release notes](releases/v0.5.1.md) — next release, not published yet ([status](../todo.md#planned-release-v051--onboarding-ux-polish--runtime-upgrades), [runtime upgrades](development/V0_5_1_RUNTIME_UPGRADES.md)).
+- [v0.5.1 release notes](releases/v0.5.1.md) — latest release ([status](../todo.md#released-v051--onboarding-ux-polish--runtime-upgrades), [runtime upgrades](development/V0_5_1_RUNTIME_UPGRADES.md)).
+- [v0.5.0 release notes](releases/v0.5.0.md)
 - [v0.4.1 release notes](releases/v0.4.1.md)
 - [v0.4.0 release notes](releases/v0.4.0.md)
 - [v0.5.0 and v0.5.1 qualification record and open gates](development/V0_5_QUALIFICATION.md)

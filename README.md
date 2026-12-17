@@ -26,7 +26,7 @@ A transcript should be easy to make and useful long after the call ends. AvaNevi
 
 ## Install
 
-Choose an installer on the [AvaNevis download page](https://avanevis.com/#download). This branch documents the upcoming v0.5.1. The latest published release is **v0.5.0** (see its [release notes](docs/releases/v0.5.0.md)); previous public releases include **v0.4.1** ([release notes](docs/releases/v0.4.1.md)), **v0.4.0** ([release notes](docs/releases/v0.4.0.md)), and **v0.3.2** ([release notes](docs/releases/v0.3.2.md)).
+Choose an installer on the [AvaNevis download page](https://avanevis.com/#download). The latest release is **v0.5.1** (see its [release notes](docs/releases/v0.5.1.md)); previous public releases include **v0.5.0** ([release notes](docs/releases/v0.5.0.md)), **v0.4.1** ([release notes](docs/releases/v0.4.1.md)), **v0.4.0** ([release notes](docs/releases/v0.4.0.md)), and **v0.3.2** ([release notes](docs/releases/v0.3.2.md)).
 
 - **Windows 10/11 x64** — Run the `AvaNevis-Setup-<version>.exe` installer. Installers may be unsigned when signing credentials are not configured, and Windows SmartScreen may warn.
 - **macOS 15 or later, Apple Silicon** — Open the DMG and drag AvaNevis into Applications. Official releases (`v0.5.0+`) are Developer ID signed and Apple notarized. Local builds without signing credentials are ad-hoc signed and may require **Open Anyway** in Privacy & Security. See the [macOS installation guide](docs/guides/MACOS_INSTALLATION.md).

@@ -4,13 +4,13 @@ This document outlines what's shipped, what's in flight, and what's planned. Ava
 
 ## Path to v1.0
 
-**v0.5.0 is public. v0.5.1 is in progress.** The later versions below are proposed milestones, with room for smaller releases between them. See [current work](../../todo.md) and the [delivery plan](../superpowers/plans/2026-12-13-path-to-v1.md).
+**v0.5.1 is public.** The later versions below are proposed milestones, with room for smaller releases between them. See [current work](../../todo.md) and the [delivery plan](../superpowers/plans/2026-12-13-path-to-v1.md).
 
 The test for v1.0 is whether someone can record a long conversation, isolate the few minutes that matter, check what was said and use the result without giving another app their whole library.
 
 | Milestone | What the user can do | Release condition |
 | --- | --- | --- |
-| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3. | v0.5.0 is released. Finish v0.5.1's Linux checks and the signed macOS build check, and continue store work in its own waves. |
+| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3. | v0.5.1 is released. Continue store work in its own waves, then ship v0.5.2 (multilingual ASR) and v0.5.3 (storage/restore & maintenance). |
 | v0.6 · Audio Centre | Mark a moment, trim a selection or split a recording into independent clips. Export audio or transcribe just one clip. After an app update, bring every installed AI component up to date with one **Upgrade All Components** button. Optional `v0.6.x` fast-follow: native toolbar/tray Start, Stop, Mute and device switching. | The original survives cancellation, crashes and deleting a clip. Playback, captions and citations start on the clip’s own timeline. |
 | v0.7 · Reversible edits, cleanup & mini controller | Replace a recording, restore its previous version, compare speech presets, opt into automatic cleanup, and control capture from a cross-platform [toolbar mini controller](FEATURE_TOOLBAR_MINI_CONTROLLER.md) (anchored macOS/Windows popover and pinnable Mini-HUD on Linux Wayland/all OSes). | Recovery works before Replace is enabled. Old text cannot appear as evidence for edited audio. Toolbar controls match main-window capture and device state. |
 | v0.8 · Review and reuse | Correct text, save a recurring Chat scope and turn checked passages into minutes, a decision record or a coding brief. | Review every source before copying or exporting. Basic excerpts work without a language model. |
@@ -95,8 +95,9 @@ Local MCP should be free and work on one computer without sign-in, a storage pro
 
 ---
 
-## Current release: v0.5.0 (next target: v0.5.1)
+## Current release: v0.5.1 (next target: v0.5.2)
 
+- **v0.5.1 (December 17, 2026)** — Guided first-launch setup, **Record audio only** before Parakeet is installed, global top-bar **Downloads** indicator, clear Chat empty state, unified **Upgrade from CUDA 12 to CUDA 13** card, cross-platform performance optimizations, self-hosted speech models under `avanevis` with a refreshed Windows/Linux Parakeet v3 model (`12905fe`), long-summary JSON truncation fix, and runtime upgrades (`Python 3.14.11`, `Electron 46.0.0-beta.5`, `llama.cpp b13171`, `q8_0` KV cache for four models on Windows CUDA). See the [v0.5.1 release notes](../releases/v0.5.1.md) and [runtime upgrades record](../development/V0_5_1_RUNTIME_UPGRADES.md).
 - **v0.5.0 (December 14, 2026)** — Parakeet v3 with 25 European languages replaces Whisper, with CPU `int8` by default on Windows and Linux, optional CUDA 13 and Metal on Apple Silicon. Adds live microphone and desktop mute, ZIP64 export, token-free Speakrs as the only speaker identification engine, and Developer ID signed, notarized macOS builds. See the [v0.5.0 release notes](../releases/v0.5.0.md) and [qualification record](../development/V0_5_QUALIFICATION.md).
 - **v0.4.1 (December 2, 2026)** — Live byte-level Parakeet and Hugging Face summary download progress, summary card progress/cancel lifecycle fixes, CI Dependabot optimization, and clean security audits. See the [v0.4.1 release notes](../releases/v0.4.1.md).
 - **v0.4.0 (December 1, 2026)** — Python `3.13.18` runtime migration across all platforms, `mlx-whisper 0.4.3` on Apple Silicon, `ONNX Runtime 1.32.0`, `Speakrs 0.8.1` (`Rust 1.100.1`), `summary-language-v5` unlocking all catalog models across 11 languages, and updated qualification records. See the [v0.4.0 release notes](../releases/v0.4.0.md) and [v0.4.0 qualification record](../development/V0_4_QUALIFICATION.md).
@@ -156,9 +157,9 @@ historical evidence.
 
 ## In progress
 
-### v0.5.1 — Onboarding, UX polish & runtime upgrades
+### v0.5.1 — Onboarding, UX polish & runtime upgrades (released `2026-12-17`)
 
-Implemented on `release/0.5.1` and trimmed on `2026-12-16` to ship Direct installers first. The Windows Direct and macOS checks are done and signed off (`2026-12-17`). The Linux checks and the signature check on the final macOS build are still open in [todo.md](../../todo.md#remaining-v051-pre-release-verification-gates-direct-installers). Waves 2–4 App Store submissions are decoupled to run post-release from the published `v0.5.1` tag (or `v0.5.2`).
+Shipped as Direct installers on `2026-12-17` ([release notes](../releases/v0.5.1.md), [qualification](../../todo.md#released-v051--onboarding-ux-polish--runtime-upgrades)). Waves 2–4 App Store submissions are decoupled to run post-release from the published `v0.5.1` tag (or `v0.5.2`).
 
 - **Guided first-time onboarding wizard (FTUE).** Short, skippable first-launch setup: an NVIDIA check when something needs attention, Parakeet v3, microphone and capture preferences, then optional hardware-gated add-ons (Speakrs speaker identification and Summaries & Chat). Store-safe: explicit download consent, skippable at any step, and model weights only in Store builds.
 - **Pre-recording Parakeet warning & Record banner priority.** Warn before starting a recording if Parakeet isn't installed yet (**Set up Parakeet** or **Record audio only** so audio capture is never blocked). Show one Record setup banner at a time in strict priority: non-dismissible **Parakeet** first, then the dismissible **Speaker Identification** and **Summaries & Chat** banners.
@@ -240,7 +241,7 @@ Revisit after the core workflow is dependable:
 - **Minor (1.X.0)** — New features, backwards compatible.
 - **Patch (1.2.X)** — Bug fixes and minor improvements.
 
-**Current release version:** v0.5.0 (next planned target: v0.5.1). Hardware acceptance and its limits are recorded separately from CI.
+**Current release version:** v0.5.1 (next planned target: v0.5.2). Hardware acceptance and its limits are recorded separately from CI.
 
 The v2.0 rebrand introduced a new Electron `productName`, which changes the user-data folder. Existing Meeting Transcriber installs won't see their old recordings until the user manually moves the data folder, so that release used a major version bump.
 

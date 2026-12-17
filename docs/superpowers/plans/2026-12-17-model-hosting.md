@@ -1,6 +1,6 @@
 # Self-hosted speech models and Parakeet refresh (v0.5.1)
 
-**Status:** merged into `release/0.5.1` as `5ef18e0` (2026-12-17) and checked in a hosted Windows build. Linux is still open in [todo.md](../../../todo.md#remaining-v051-pre-release-verification-gates-direct-installers).
+**Status:** merged into `release/0.5.1` as `5ef18e0` (`2026-12-17`), verified on Windows, Linux, and macOS packaged builds, and shipped in `v0.5.1` ([todo.md](../../../todo.md#released-v051--onboarding-ux-polish--runtime-upgrades)).
 
 **Goal:** first-time setup of Parakeet and Speaker Identification keeps working even if an upstream author moves or deletes files, and Windows/Linux move to one new Parakeet release.
 
