@@ -1414,6 +1414,50 @@ async function receiveDownload({
   return destination;
 }
 
+// Put an already installed file into staging when it still matches the pinned hash, so Repair
+// downloads only what changed. Returns false when the file must be downloaded.
+async function reuseInstalledFile({ file, installedRoot, stagingRoot, fsModule, cancelSignal }) {
+  if (!installedRoot) {
+    return false;
+  }
+  const source = path.join(installedRoot, ...file.relativePath.split('/').slice(1));
+  const destination = path.join(stagingRoot, ...file.relativePath.split('/'));
+  try {
+    const stat = fsModule.lstatSync(source);
+    if (!stat.isFile() || stat.size !== Number(file.sizeBytes)
+      || await hashFileSha256(source, fsModule, cancelSignal) !== file.sha256) {
+      return false;
+    }
+    fsModule.mkdirSync(path.dirname(destination), { recursive: true });
+    // A hard link needs no extra space, and promotion only renames or unlinks these paths.
+    fsModule.linkSync(source, destination);
+    return true;
+  } catch (error) {
+    throwIfCanceled(cancelSignal);
+    return false;
+  }
+}
+
+const TRANSIENT_RENAME_CODES = new Set(['EACCES', 'EBUSY', 'EPERM']);
+const RENAME_ATTEMPTS = 10;
+const RENAME_RETRY_DELAY_MS = 100;
+
+// On Windows, antivirus or an indexer can briefly hold a file in a new tree, and one failed rename
+// would discard the whole download. Waits synchronously because cancellation must not interleave.
+function renameWithRetry(from, to, fsModule) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      fsModule.renameSync(from, to);
+      return;
+    } catch (error) {
+      if (!TRANSIENT_RENAME_CODES.has(error && error.code) || attempt >= RENAME_ATTEMPTS) {
+        throw error;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RENAME_RETRY_DELAY_MS);
+    }
+  }
+}
+
 function stagePromotion(stagingPath, destination, fsModule) {
   const previous = `${destination}.previous`;
   if (fsModule.existsSync(previous)) {
@@ -1421,14 +1465,14 @@ function stagePromotion(stagingPath, destination, fsModule) {
   }
   const hadDestination = fsModule.existsSync(destination);
   if (hadDestination) {
-    fsModule.renameSync(destination, previous);
+    renameWithRetry(destination, previous, fsModule);
   }
   try {
     fsModule.mkdirSync(path.dirname(destination), { recursive: true });
-    fsModule.renameSync(stagingPath, destination);
+    renameWithRetry(stagingPath, destination, fsModule);
   } catch (error) {
     if (hadDestination && fsModule.existsSync(previous) && !fsModule.existsSync(destination)) {
-      fsModule.renameSync(previous, destination);
+      renameWithRetry(previous, destination, fsModule);
     }
     throw error;
   }
@@ -1571,7 +1615,7 @@ function rollbackPromotions(promoted, fsModule) {
       removeTree(item.destination, fsModule);
     }
     if (item.hadDestination && fsModule.existsSync(item.previous) && !fsModule.existsSync(item.destination)) {
-      fsModule.renameSync(item.previous, item.destination);
+      renameWithRetry(item.previous, item.destination, fsModule);
     }
   }
 }
@@ -1758,7 +1802,17 @@ async function setupParakeet({
   try {
     removeTree(stage, fsModule);
     fsModule.mkdirSync(stage, { recursive: true });
-    const plan = downloadPlan(target.lock, { allowsRuntimeCodeDownload: !bundled });
+    const fullPlan = downloadPlan(target.lock, { allowsRuntimeCodeDownload: !bundled });
+    const installedRoots = { model: modelDestination, vad: vadDestination };
+    const plan = [];
+    for (const file of fullPlan) {
+      assertSetupMayProceed();
+      if (!await reuseInstalledFile({
+        file, installedRoot: installedRoots[file.kind], stagingRoot: stage, fsModule, cancelSignal,
+      })) {
+        plan.push(file);
+      }
+    }
     if (storeMode && plan.some((f) => f.kind === 'wheel')) {
       throw createStoreRuntimeDownloadDisabledError(
         'Parakeet runtime wheel downloads are disabled in Store builds.',
@@ -1766,7 +1820,7 @@ async function setupParakeet({
     }
     let completed = 0;
     let highestEmittedBytes = 0;
-    const total = downloadTotalBytes(target.lock, { allowsRuntimeCodeDownload: !bundled });
+    const total = plan.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0);
     const speedTracker = createTransferSpeedTracker();
     const resolveAggregateTransferStats = (downloadedBytes, progress = null) => {
       const tracked = speedTracker.update(downloadedBytes, total);

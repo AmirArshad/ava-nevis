@@ -41,7 +41,10 @@ The add-on manifest holds a `summaryLibrary` of catalog model IDs and one
 weights. Models own their weights and cache under `ai-addons/models/summary`.
 `ai-addons/runtimes/llama-cpp/<runtime-id>` is shared by installations that pin the
 same runtime. A verified private runtime remains readable during adoption.
-Setup stages runtime downloads and reserves the resource queue before promotion.
+Setup stages runtime downloads and reserves the resource queue before promotion. Parakeet setup
+hard-links installed model and VAD files into staging only after a full SHA-256 match
+with the catalog; anything else is downloaded. Windows Python children always use
+UTF-8 for standard streams (`PYTHONIOENCODING`), because Node writes and reads UTF-8.
 The setup smoke runs on the compute and resource queues before the installation
 becomes Ready. Removal reserves the resource queue, records a retryable intent
 in the manifest and preserves the chosen replacement across restart. Cleanup is

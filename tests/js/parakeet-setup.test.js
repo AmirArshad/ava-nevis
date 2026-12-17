@@ -736,6 +736,54 @@ test('pinned VAD is promoted and hashed with the generation', async () => {
   );
 });
 
+test('repair reuses installed model files that match the pinned hash and downloads damaged ones', async () => {
+  const root = userData();
+  const lock = fixtureLock();
+  await setupParakeet(setupOptions(root, lock));
+  const modelFile = path.join(modelDir(root, lock.model.revision), 'config.json');
+  const repair = async (operationId) => {
+    const downloaded = [];
+    const totals = [];
+    await setupParakeet(setupOptions(root, lock, {
+      operation: 'repair',
+      operationId,
+      downloader: downloaderFor(lock, ({ name }) => downloaded.push(name)),
+      emitProgress: ({ phase, totalBytes }) => { if (phase === 'downloading') totals.push(totalBytes); },
+    }));
+    assert.deepEqual(fs.readFileSync(modelFile), lock.bytes.modelBytes);
+    return { downloaded, total: totals.at(-1) };
+  };
+  assert.deepEqual(await repair('op-reuse'), { downloaded: ['demo.whl'], total: lock.bytes.wheelBytes.length });
+
+  // Same size, different bytes: only the full hash can tell.
+  fs.writeFileSync(modelFile, 'no');
+  assert.deepEqual((await repair('op-damaged')).downloaded, ['config.json', 'demo.whl']);
+});
+
+test('promotion retries a rename that another program briefly blocks', async () => {
+  const root = userData();
+  const lock = fixtureLock();
+  let blocked = 2;
+  const busyFs = new Proxy(fs, {
+    get(target, prop, receiver) {
+      if (prop === 'renameSync') {
+        return (from, to) => {
+          if (String(to).includes(`${path.sep}runtimes${path.sep}`) && blocked > 0) {
+            blocked -= 1;
+            throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+          }
+          return fs.renameSync(from, to);
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  const status = await setupParakeet(setupOptions(root, lock, { fsModule: busyFs }));
+  assert.equal(blocked, 0);
+  assert.equal(status.status, 'ready');
+});
+
 test('a failed later promotion restores the whole previous generation', async () => {
   const root = userData();
   const lock = fixtureLock();
