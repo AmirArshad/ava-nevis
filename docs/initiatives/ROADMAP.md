@@ -10,7 +10,7 @@ The test for v1.0 is whether someone can record a long conversation, isolate the
 
 | Milestone | What the user can do | Release condition |
 | --- | --- | --- |
-| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3. | v0.5.0 is released. Finish v0.5.1's hardware and upgrade checks, and continue store work in its own waves. |
+| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3. | v0.5.0 is released. Finish v0.5.1's Linux checks and the signed macOS build check, and continue store work in its own waves. |
 | v0.6 · Audio Centre | Mark a moment, trim a selection or split a recording into independent clips. Export audio or transcribe just one clip. After an app update, bring every installed AI component up to date with one **Upgrade All Components** button. Optional `v0.6.x` fast-follow: native toolbar/tray Start, Stop, Mute and device switching. | The original survives cancellation, crashes and deleting a clip. Playback, captions and citations start on the clip’s own timeline. |
 | v0.7 · Reversible edits, cleanup & mini controller | Replace a recording, restore its previous version, compare speech presets, opt into automatic cleanup, and control capture from a cross-platform [toolbar mini controller](FEATURE_TOOLBAR_MINI_CONTROLLER.md) (anchored macOS/Windows popover and pinnable Mini-HUD on Linux Wayland/all OSes). | Recovery works before Replace is enabled. Old text cannot appear as evidence for edited audio. Toolbar controls match main-window capture and device state. |
 | v0.8 · Review and reuse | Correct text, save a recurring Chat scope and turn checked passages into minutes, a decision record or a coding brief. | Review every source before copying or exporting. Basic excerpts work without a language model. |
@@ -158,7 +158,7 @@ historical evidence.
 
 ### v0.5.1 — Onboarding, UX polish & runtime upgrades
 
-Implemented on `release/0.5.1` and trimmed on `2026-12-16` to ship Direct installers first. Lean packaged smokes on Linux, macOS, and Windows Direct remain before release; Waves 2–4 App Store submissions are decoupled to run post-release from the published `v0.5.1` tag (or `v0.5.2`). See [todo.md](../../todo.md#planned-release-v051--onboarding-ux-polish--runtime-upgrades).
+Implemented on `release/0.5.1` and trimmed on `2026-12-16` to ship Direct installers first. The Windows Direct and macOS checks are done and signed off (`2026-12-17`). The Linux checks and the signature check on the final macOS build are still open in [todo.md](../../todo.md#remaining-v051-pre-release-verification-gates-direct-installers). Waves 2–4 App Store submissions are decoupled to run post-release from the published `v0.5.1` tag (or `v0.5.2`).
 
 - **Guided first-time onboarding wizard (FTUE).** Short, skippable first-launch setup: an NVIDIA check when something needs attention, Parakeet v3, microphone and capture preferences, then optional hardware-gated add-ons (Speakrs speaker identification and Summaries & Chat). Store-safe: explicit download consent, skippable at any step, and model weights only in Store builds.
 - **Pre-recording Parakeet warning & Record banner priority.** Warn before starting a recording if Parakeet isn't installed yet (**Set up Parakeet** or **Record audio only** so audio capture is never blocked). Show one Record setup banner at a time in strict priority: non-dismissible **Parakeet** first, then the dismissible **Speaker Identification** and **Summaries & Chat** banners.
@@ -167,6 +167,7 @@ Implemented on `release/0.5.1` and trimmed on `2026-12-16` to ship Direct instal
 - **Unified CUDA 12 → CUDA 13 migration card.** Combine the separate repair and legacy CUDA 12 uninstall steps in one guided **Upgrade from CUDA 12 to CUDA 13** card at the top of Settings → AI Add-ons (keeping standalone Uninstall/Repair controls as fallback; real CUDA 12 install check deferred to `v0.5.3`).
 - **Performance.** Lower idle memory, faster cold start, faster long-recording transcription and near-instant History on large libraries. Measured on macOS arm64.
 - **Runtime upgrades.** Bundled Python `3.14.11`, `llama.cpp b13171`, `q8_0` KV cache for four models on Windows CUDA (kept off on macOS and Linux for `v0.5.1`), long-summary JSON truncation fix, and `semver@7.8.6` security override (`GHSA-rfgr-cjwv-66j6`). FFmpeg, macOS/Linux KV-cache measurement, held runtime upgrades, and `backend/` bytecode defer to `v0.5.3`. See [the results](../development/V0_5_1_RUNTIME_UPGRADES.md).
+- **Self-hosted speech models and a newer Parakeet.** Speech models download from our own copies first and the original authors second. Windows and Linux move to a newer Parakeet v3 release, so existing users need one Repair. See [the plan and results](../superpowers/plans/2026-12-17-model-hosting.md).
 
 ### v0.5.2 — Storage location & backup restore
 
@@ -181,6 +182,8 @@ Dedicated maintenance point release for items deferred out of `v0.5.1` (`2026-12
 
 - **Bundled FFmpeg security upgrade** (`8.1.2 → 8.1.3` / `9.1+`) once cross-platform static builds are available.
 - **macOS Metal & Linux CUDA `q8_0` KV cache measurement** before enabling quantized KV cache beyond Windows CUDA.
+- **Small fixes from the `v0.5.1` Windows smoke**, such as a dropped first word in a speaker turn, private paths left in the ZIP export and the old desktop icon after an upgrade. The full list is in [todo.md](../../todo.md#planned-release-v053--runtime-maintenance-kv-cache--deep-qualification).
+- **Half-size (`fp16`) Parakeet for GPU**, a 1.5 GB download instead of 2.5 GB. Speed and VRAM still need measuring.
 - **Held runtime & packaging upgrades** (`onnx-asr 0.13.0`, `@electron/asar 4.3.4+` with `electron-builder` 27, Python `3.15`, and `H-10` Stage 2 `backend/` bytecode).
 - **Deep hardware, summary & accessibility qualification** (real CUDA 12 → 13 migration, Linux `tmpfs`/`ENOSPC` & GPU-hidden stress checks, macOS 25-language `bfloat16` WER & forced mic-stall check, `llama-server` vs `llama-cli` A/B summary quality, and formal HiDPI/focus accessibility pass).
 
@@ -191,7 +194,7 @@ Continue qualification alongside the product milestones. Additional models and s
 ### Summaries & Chat
 
 - **24+ GiB CUDA Inkling 2 Mini & high-capability host qualification.** Inkling 2 Mini, Gemma 4 26B-A4B, and Qwen 3.8 27B passed Apple Silicon Metal 32k qualification on `b12631`; complete native 24+ GiB Windows/Linux CUDA host checks.
-- **Expanded Gemma 4 & new-model language checks.** Extend Gemma 4 summaries beyond Apple Silicon English and qualify summary languages (`summary-language-v4+`) for Bonsai 2 9B, Bonsai 2.5 27B, Inkling 2 Mini, and peer catalog models per platform.
+- **Summary language checks.** Since v0.4.0 (`summary-language-v5`), every catalog model can summarize in all 11 supported languages. Quality still needs checking per language and platform.
 
 ### Packaging & Distribution (`v0.5.0` / `v0.5.1` Direct → post-`v0.5.1` App Stores)
 

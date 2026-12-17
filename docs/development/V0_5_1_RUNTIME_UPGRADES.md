@@ -69,7 +69,8 @@ a signed installer.
 | 30k-token prompt at 32k context (Qwen3.5 4B, 9B; Gemma 4 12B; Bonsai 2.5 27B) | No crash. 12 of 12 planted facts recalled by each model. |
 
 The Qwen3.5 4B failures happen on both builds, so they are not a regression from this upgrade, but
-they are a real reliability problem on long recordings and remain open (see the 2026-12-16 follow-up below).
+they were a real reliability problem on long recordings. The 2026-12-16 fix below addressed it, and Qwen3.5 4B
+then completed all 32 macOS runs. Windows has not been rechecked.
 
 Not run: macOS Metal, Linux CUDA, the other catalog models, a Store MSIX build.
 
@@ -231,5 +232,5 @@ Not part of this work. Version, hashes and notices are unchanged.
 | Host | Check |
 |---|---|
 | macOS arm64 | `q8_0` KV cache on Metal; Gemma 4 12B long summaries. The packaged checks passed ([results](V0_5_QUALIFICATION.md#macos-apple-silicon-v051-smoke-2026-12-17)) |
-| Linux x86_64 + NVIDIA | Packaged launch and recording on Python 3.14; Parakeet GPU Repair from v0.5.0 and CUDA transcription; Summaries & Chat Repair to `b13171`, CUDA library checks; then `q8_0` KV cache with long prompts |
+| Linux x86_64 + NVIDIA | Packaged launch and recording on Python 3.14; Parakeet GPU Repair from v0.5.0 and CUDA transcription, with the [new Parakeet model](../superpowers/plans/2026-12-17-model-hosting.md) that has not yet run on Linux; Summaries & Chat Repair to `b13171`, CUDA library checks; then `q8_0` KV cache with long prompts |
 | Windows x64 | The packaged checks passed ([results](V0_5_QUALIFICATION.md#windows-x64-v051-smoke-2026-12-17)). Still open: long summaries; upgrade from a real CUDA 12 install (deferred); Store MSIX; signed installer; GPUs other than the RTX 4070 |

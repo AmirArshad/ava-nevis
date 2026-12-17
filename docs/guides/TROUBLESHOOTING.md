@@ -132,7 +132,7 @@ Open **Settings → Transcription** and use **Download model** or **Repair**, ac
 
 **Symptom:** Setting up a model in **Settings → AI Add-ons → Summaries & Chat** is slow while downloading, or **Cancel setup** appears to wait briefly.
 
-**Cause:** Local summary/Chat models range from ~2.6 GB (**Bonsai 2 9B** / **Qwen3.5 4B**) up to ~17.6 GB (**Inkling 2 Mini**) plus platform `llama.cpp` runtime archives. AvaNevis uses the bundled Python `huggingface_hub` HTTP downloader with native Xet acceleration disabled (`HF_HUB_DISABLE_XET=1`) for Hugging Face-hosted models, so download speed depends on your connection, disk speed, and Hugging Face availability.
+**Cause:** Local summary/Chat models range from ~2.6 GB (**Bonsai 2 9B** / **Qwen3.5 4B**) up to ~23.4 GB (**Qwen4-35B-A3B**) plus platform `llama.cpp` runtime archives. AvaNevis uses the bundled Python `huggingface_hub` HTTP downloader with native Xet acceleration disabled (`HF_HUB_DISABLE_XET=1`) for Hugging Face-hosted models, so download speed depends on your connection, disk speed, and Hugging Face availability.
 
 **Expected behavior:** No Hugging Face token is required for public Summaries & Chat models or Speakrs speaker identification. **Cancel setup** stops the download subprocess, waits briefly for cleanup, and removes partial files while preserving any older ready models and runtimes.
 
@@ -261,7 +261,7 @@ From v0.5.1, the **Downloads** indicator shows setup progress on every tab. Sele
 
 ### Parakeet needs repair after updating to v0.5.1
 
-This affects Parakeet on an NVIDIA GPU. The GPU runtime from v0.5.0 was built for Python 3.13, and v0.5.1 uses Python 3.14. Select **Repair** in **Settings → Transcription**. The model is reused. Until then you can choose **Record audio only** and transcribe later.
+This is expected on Windows and Linux, on CPU or GPU, because v0.5.1 uses a newer Parakeet model. Select **Repair** in **Settings → Transcription**. If you use both CPU and GPU, repair each one separately. See [GPU setup](SETUP_GPU.md#repair-or-switch-adapters) for download sizes. Existing transcripts are kept. Until then you can choose **Record audio only** and transcribe later.
 
 ### Model download fails
 

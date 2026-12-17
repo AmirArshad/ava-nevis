@@ -22,7 +22,7 @@ If an older install still uses CUDA 12, **Settings → AI Add-ons** shows **Upgr
 
 ## Repair or switch adapters
 
-After updating from v0.5.0 to v0.5.1, Parakeet GPU needs **Repair** once because the app moved from Python 3.13 to 3.14. Repair downloads the GPU runtime again (about 1.4 GB on Windows or 1.6 GB on Linux) and reuses the model. CPU and Apple Silicon setups need nothing. Summaries & Chat keeps working and offers **Repair** to move to the newer `llama.cpp` runtime.
+After updating from v0.5.0 to v0.5.1, Parakeet needs **Repair** once on Windows and Linux, on CPU or GPU, because the model changed. The CPU download is about 670 MB. The GPU download also replaces the runtime and is about 3.9 GB on Windows or 4.1 GB on Linux. If you use both, repair each one separately. Until then you can choose **Record audio only** and transcribe later. Apple Silicon needs nothing, and existing transcripts are kept. Summaries & Chat keeps working and offers **Repair** to move to the newer `llama.cpp` runtime.
 
 In **Settings → Transcription**, use **Repair** if the installed Parakeet setup is damaged, or **Remove** to reclaim its downloaded files. If a GPU job fails, use Activity or History to check the error. An explicit GPU request fails closed. To use CPU on Windows or Linux, select the CPU adapter for new work and use its model setup if prompted.
 

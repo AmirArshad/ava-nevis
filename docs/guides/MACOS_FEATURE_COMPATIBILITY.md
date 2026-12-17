@@ -22,7 +22,7 @@ This document tracks the current state of major user-facing features on macOS.
 | Transcript loading | Implemented | History detail panel renders immediately and loads transcript asynchronously. |
 | History search & local Chat | Implemented | Local SQLite FTS5 full-text search (no AI add-ons needed), plus streaming grounded Chat with clickable timestamp citations (`llama-server` with `llama-cli` fallback). |
 | Tags & speaker naming | Implemented | 11 canonical recording tags with dedicated summary templates and non-destructive inline speaker naming with timestamped voice previews. |
-| Optional AI add-ons | Implemented | Speakrs 0.8.1 (CoreML) speaker identification; Summaries & Chat (`llama.cpp` `b13171` Metal with Bonsai 2/2.5, Qwen3.5 4B/9B, Qwen3.8, Gemma 4 E4B/12B/26B-A4B, Ministral 3, and Inkling 2 Mini) with single-slot memory release. |
+| Optional AI add-ons | Implemented | Speakrs 0.8.1 (CoreML) speaker identification; Summaries & Chat (`llama.cpp` `b13171` Metal with Bonsai 2/2.5, Qwen3.5 4B/9B, Qwen3.8, Gemma 4 E4B/12B/26B-A4B, Ministral 3, Qwen4-35B-A3B, and Inkling 2 Mini) with single-slot memory release. |
 | Updates | Implemented | `electron-updater` (Squirrel.Mac `.zip` in-app updates) activates on Developer ID signed builds; ad-hoc builds use manual `.dmg` download from GitHub Releases. |
 | ffmpeg/Opus output | Implemented | ffmpeg is bundled in packaged builds and used for Opus compression with WAV fallback. |
 | GPU acceleration | Implemented | Parakeet v3 uses the bundled MLX/Metal runtime on Apple Silicon. Download the model in **Settings → Transcription**, or in first-launch setup from v0.5.1. |

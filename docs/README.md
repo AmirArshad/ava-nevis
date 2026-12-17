@@ -8,7 +8,7 @@ This directory separates current guides, maintainer references, completed implem
 - [v0.5.1 release notes](releases/v0.5.1.md) — next release, not published yet ([status](../todo.md#planned-release-v051--onboarding-ux-polish--runtime-upgrades), [runtime upgrades](development/V0_5_1_RUNTIME_UPGRADES.md)).
 - [v0.4.1 release notes](releases/v0.4.1.md)
 - [v0.4.0 release notes](releases/v0.4.0.md)
-- [v0.5.0 qualification record and open gates](development/V0_5_QUALIFICATION.md)
+- [v0.5.0 and v0.5.1 qualification record and open gates](development/V0_5_QUALIFICATION.md)
 - [H-11 tracked documentation inventory](development/H11_TRACKED_DOC_INVENTORY.md)
 - [v0.4.0 qualification record](development/V0_4_QUALIFICATION.md)
 - [v0.3.2 release notes](releases/v0.3.2.md) — first public release. Install manually from internal 3.x builds.
@@ -45,6 +45,7 @@ Earlier internal releases and their qualification records are retained as histor
 - [Testing guide](development/TESTING.md)
 - [Installer implementation](development/INSTALLER_IMPLEMENTATION.md)
 - [Backend development notes](development/BACKEND.md)
+- [Linux audio troubleshooting](development/LINUX_AUDIO_TROUBLESHOOTING.md)
 - [macOS icon notes](development/MACOS_ICONS.md)
 - [Local AI model catalog](development/LOCAL_AI_MODEL_CATALOG.md)
 - [Speech model hosting](development/MODEL_HOSTING.md)
@@ -71,12 +72,13 @@ Earlier internal releases and their qualification records are retained as histor
 - [Cross-platform toolbar mini controller](initiatives/FEATURE_TOOLBAR_MINI_CONTROLLER.md)
 - [Chromium browser extension](initiatives/FEATURE_CHROMIUM_EXTENSION.md)
 - [Acoustic echo cancellation](initiatives/FEATURE_ECHO_CANCELLATION.md)
-- [Linux support](initiatives/LINUX_SUPPORT.md)
+- [AUR packaging and automation](initiatives/AUR_PACKAGING_AND_AUTOMATION.md)
 - [Audio setup wizard](initiatives/FEATURE_SETUP_WIZARD.md)
 - [macOS audio architecture improvements](initiatives/MACOS_AUDIO_ARCHITECTURE.md)
 
 ## Completed Reference (kept under initiatives/)
 
+- [Linux support plan](initiatives/LINUX_SUPPORT.md) — historical; see the [current Linux guide](guides/LINUX_EXPERIMENTAL.md)
 - [Back-to-back recording & transcription queue](initiatives/FEATURE_BACKGROUND_TRANSCRIPTION_QUEUE.md) — shipped in v2.6.0 · [before/after SVG](architecture/background-transcription-queue-before-after.svg)
 
 - [AvaNevis codebase refactor](initiatives/AVANEVIS_CODEBASE_REFACTOR.md) — **complete** (2026-07-09); design + phase history for maintainers

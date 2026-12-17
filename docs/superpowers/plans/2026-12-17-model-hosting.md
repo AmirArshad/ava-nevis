@@ -1,6 +1,6 @@
 # Self-hosted speech models and Parakeet refresh (v0.5.1)
 
-**Status:** done on branch `plan/model-hosting` (2026-12-17). Not yet merged into `release/0.5.1` or built into an installer.
+**Status:** merged into `release/0.5.1` as `5ef18e0` (2026-12-17) and checked in a hosted Windows build. Linux is still open in [todo.md](../../../todo.md#remaining-v051-pre-release-verification-gates-direct-installers).
 
 **Goal:** first-time setup of Parakeet and Speaker Identification keeps working even if an upstream author moves or deletes files, and Windows/Linux move to one new Parakeet release.
 
@@ -118,6 +118,8 @@ Free public storage is "best-effort" with no promised amount, which is why the u
 The Repair run used a placeholder for the bundled runtime and skipped the device probe; transcription was run separately.
 
 **Not run:** the packaged app with these changes, GPU Repair with the new model, GPU speed and memory, Linux, macOS, and a long recording.
+
+**Checked later on 2026-12-17:** GPU and CPU Repair from v0.5.0 and a short transcription on each passed in the packaged Windows app at `3fe48f2` ([Windows smoke](../../development/V0_5_QUALIFICATION.md#windows-x64-v051-smoke-2026-12-17)). On macOS, new setup from our copies and an existing `v0.5.0` Parakeet install passed on a local unsigned build ([macOS smoke](../../development/V0_5_QUALIFICATION.md#macos-apple-silicon-v051-smoke-2026-12-17)). With the new Windows/Linux model, GPU speed and memory, Linux and a long recording are still not run.
 
 ## Keeping it up to date
 

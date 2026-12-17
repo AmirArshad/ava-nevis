@@ -187,7 +187,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 ### Task LNX-0: Publish AUR `avanevis-bin`
 
 - **Type:** Arch User Repository packaging
-- **Steps:** Follow [docs/guides/AUR_PACKAGE_GUIDE.md](../guides/AUR_PACKAGE_GUIDE.md) and [docs/initiatives/AUR_PACKAGING_AND_AUTOMATION.md](../initiatives/AUR_PACKAGING_AND_AUTOMATION.md) to claim `avanevis-bin`, update `PKGBUILD` / `.SRCINFO` for `v0.5.0`, verify clean install/uninstall on CachyOS/Arch, and push to AUR.
+- **Steps:** Follow [docs/guides/AUR_PACKAGE_GUIDE.md](../guides/AUR_PACKAGE_GUIDE.md) and [docs/initiatives/AUR_PACKAGING_AND_AUTOMATION.md](../initiatives/AUR_PACKAGING_AND_AUTOMATION.md) to claim `avanevis-bin`, update `PKGBUILD` / `.SRCINFO` for `v0.5.1` once it is published, verify clean install/uninstall on CachyOS/Arch, and push to AUR.
 
 ---
 

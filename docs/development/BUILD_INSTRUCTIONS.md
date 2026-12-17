@@ -83,7 +83,7 @@ Creates a complete NSIS installer (.exe):
 npm run build
 ```
 
-Output: `dist/AvaNevis-Setup-<version>.exe` (~600-800MB)
+Output: `dist/AvaNevis-Setup-<version>.exe` (about 200 MB)
 
 ### Windows unpacked build (for testing)
 
@@ -219,9 +219,9 @@ The NSIS installer provides:
 - Try running `npm run prepare-build` again
 - Delete `build/resources/resource-manifest.json` and rerun if you suspect stale resource state
 
-### Installer is too large (>1GB)
+### Windows installer is too large (over 300 MB)
 
-- Normal size is 600-800MB
+- Normal size is about 200 MB
 - Check for accidentally bundled model weights
 - Ensure recordings/ folder is gitignored
 

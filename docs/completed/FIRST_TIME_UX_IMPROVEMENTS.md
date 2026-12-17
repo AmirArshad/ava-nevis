@@ -8,7 +8,7 @@ This update significantly improves the first-time user experience by addressing 
 
 ### 1. ✅ Increased Recording Timeout with Progress Feedback
 
-**Files Changed:** [src/main.js](src/main.js#L498-L521)
+**Files Changed:** [src/main.js](../../src/main.js#L498-L521)
 
 - **Before:** 5-second fixed timeout
 - **After:** 15 seconds for first recording, 10 seconds for subsequent recordings
@@ -21,9 +21,9 @@ This update significantly improves the first-time user experience by addressing 
 ### 2. ✅ Audio System Warm-Up on Startup
 
 **Files Changed:**
-- [src/main.js](src/main.js#L402-L439) - Backend handlers
-- [src/preload.js](src/preload.js#L14-L17) - API exposure
-- [src/renderer/app.js](src/renderer/app.js#L83-L128) - UI integration
+- [src/main.js](../../src/main.js#L402-L439) - Backend handlers
+- [src/preload.js](../../src/preload.js#L14-L17) - API exposure
+- [src/renderer/app.js](../../src/renderer/app.js#L83-L128) - UI integration
 
 **How it works:**
 1. On app startup, immediately enumerate audio devices
@@ -38,9 +38,9 @@ This update significantly improves the first-time user experience by addressing 
 ### 3. ✅ First-Time Setup with Model Download Progress
 
 **Files Changed:**
-- [src/main.js](src/main.js#L441-L517) - Model check and download handlers
-- [src/renderer/app.js](src/renderer/app.js#L94-L100) - First-time detection
-- [src/renderer/app.js](src/renderer/app.js#L130-L239) - Setup UI overlay
+- [src/main.js](../../src/main.js#L441-L517) - Model check and download handlers
+- [src/renderer/app.js](../../src/renderer/app.js#L94-L100) - First-time detection
+- [src/renderer/app.js](../../src/renderer/app.js#L130-L239) - Setup UI overlay
 
 **What happens on first launch:**
 1. App checks if Whisper AI model is downloaded
@@ -70,7 +70,7 @@ This update significantly improves the first-time user experience by addressing 
 
 ### 4. ✅ Retry Logic with Better Error Handling
 
-**Files Changed:** [src/renderer/app.js](src/renderer/app.js#L530-L631)
+**Files Changed:** [src/renderer/app.js](../../src/renderer/app.js#L530-L631)
 
 **Retry Strategy:**
 - Attempts recording up to 2 times automatically
@@ -87,9 +87,9 @@ This update significantly improves the first-time user experience by addressing 
 ### 5. ✅ Recording Initialization Progress Tracking
 
 **Files Changed:**
-- [src/main.js](src/main.js#L462-L472) - Send progress events
-- [src/preload.js](src/preload.js#L46-L48) - New event listener
-- [src/renderer/app.js](src/renderer/app.js#L407-L411) - Display progress
+- [src/main.js](../../src/main.js#L462-L472) - Send progress events
+- [src/preload.js](../../src/preload.js#L46-L48) - New event listener
+- [src/renderer/app.js](../../src/renderer/app.js#L407-L411) - Display progress
 
 **Real-time feedback:**
 - Status updates during recording initialization
@@ -98,7 +98,7 @@ This update significantly improves the first-time user experience by addressing 
 
 ### 6. ✅ Persistent State Tracking
 
-**Files Changed:** [src/renderer/app.js](src/renderer/app.js#L34-L35, #L429-L433, #L569-L572)
+**Files Changed:** [src/renderer/app.js](../../src/renderer/app.js#L34-L35) (also L429-L433 and L569-L572)
 
 **New State Variables:**
 - `isFirstRecording` - Tracks if user has ever recorded successfully

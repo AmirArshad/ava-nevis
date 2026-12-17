@@ -237,6 +237,7 @@ CI currently runs (`.github/workflows/ci.yml`). Every job has a timeout, which `
 - Path-gated Swift helper build, Speakrs CLI tests + CPU smoke, and packaged macOS app/DMG verification including unchecked-hash Python bytecode verification (`package-macos`)
 - Ubuntu Linux job (`test-packaging-linux`): `xvfb-run -a npm run test:all` on every code push, plus path-gated Speakrs CLI tests/smoke, resource preparation, AppImage + pacman + experimental deb, and `scripts/verify-linux-packaging.js` (bundled Python/ffmpeg/backend/`speakrs-cli`, static AppImage runtime, pacman `.PKGINFO`, Debian control)
 - Security & dependency audits (`security-audit`, `optional-runtime-audit`, `cargo-audit`): `npm audit`, cross-platform build-requirements closure + strict `pip_audit_inventory.py` checks for Windows/macOS/Linux build pins on `ubuntu-latest`, `pip-audit` across all five Parakeet locks (`parakeet-linux-cpu`, `parakeet-linux-cuda`, `parakeet-macos-metal`, `parakeet-windows-cpu`, `parakeet-windows-cuda`) plus bootstrap `pip` with drift detection and canary, and `cargo audit --deny warnings`
+- Pinned download check (`check-pinned-downloads`, Mondays and manual runs): every model, runtime and wheel address is still available and unchanged
 - Documentation checks (`validate-docs`): markdownlint and link checks
 - On-demand qualification (`workflow_dispatch` with `qualify_installers=true`, moved off routine per-push CI in `H-15`): Windows NSIS install/uninstall (`scripts/verify-windows-installer.ps1`), read-only macOS DMG verification (`scripts/verify-macos-installer.sh`), Windows ONNX Runtime 1.32.0 vs 1.31.1 ETW telemetry + Silero VAD parity (`scripts/qualify-windows-onnx.ps1`), and Linux `strace` CPU ONNX VAD network/parity qualification (`scripts/qualify-onnx-vad.py`). Run locally or via manual workflow dispatch whenever bumping `onnxruntime`.
 
@@ -283,7 +284,7 @@ If the change touches recorder failure handling or process messaging, also compa
 
 ## Validation
 
-Check commands per toolchain — full setup lives in `README.md`:
+Check commands per toolchain — full setup lives in [CONTRIBUTING.md](../../CONTRIBUTING.md):
 
 - JS: `npm test` (regression suite + `node --check` over all `src/**/*.js`)
 - Python: `npm run test:python`, `npm run test:python-syntax`
@@ -293,7 +294,7 @@ Check commands per toolchain — full setup lives in `README.md`:
 
 **Which one to run.** Start with the smallest relevant command. Escalate to `npm run test:all` when the change is cross-cutting, or touches recorder, persistence, packaging, or security — and always before opening a PR. These two rules do not conflict: small-first is for iterating, `test:all` is the pre-PR gate.
 
-Hardware-dependent paths are covered by manual checklists, not CI: `tests/manual/recording-smoke-checklist.md` and `tests/manual/local-ai-addons-checklist.md`. Targeted adversarial review prompts: `docs/development/ADVERSARIAL_REVIEW_PROMPTS.md`.
+Hardware-dependent paths are covered by manual checklists, not CI: `tests/manual/recording-smoke-checklist.md` and `tests/manual/local-ai-addons-checklist.md`.
 
 **Fakes must model the real dependency.** A green suite is not evidence when the test double is shaped more conveniently than the library. The 2026-08-28 Linux pre-merge review found three defects hidden this way — `is_pulse_port_unavailable` matched every `FakePort` and no real `pulsectl.EnumValue`, and no tray test ever decoded an actual image file. When a helper interprets a third-party object or a shipped asset, assert against the real type (`pytest.importorskip`) or the real bytes, not only a hand-written stand-in.
 

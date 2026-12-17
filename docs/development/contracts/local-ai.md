@@ -30,7 +30,7 @@ No cloud transcription. No telemetry or analytics. No background uploads. No net
 
 Electron's built-in spellchecker stays off. Left alone, Electron downloads a Hunspell dictionary for the system locale from `redirector.gvt1.com` (Google) whenever a session is created, including the `electron-updater` partition, and re-adds the locale default on every launch. This is measured on Linux; Electron documents the same downloader for Windows, and macOS uses the system spellchecker instead. `webPreferences.spellcheck: false` and `setSpellCheckerEnabled(false)` do not stop that download, even when the disabled state is already stored in the profile. `src/main-process/network-privacy.js` therefore handles `session-created`, registered at the top level of `src/main.js` before `app.whenReady()`: it clears the session's dictionary list first (this cancels the pending load), disables spellcheck and points the dictionary downloader at an inert `file:` URL. The handler must stay synchronous: on the probe, clearing the list 50 ms after `session-created` already let the request out. Spelling underlines are off on every platform, macOS included (`spellcheck: false` and `setSpellCheckerEnabled(false)` also switch off the system spellchecker there). The main window takes its `webPreferences` from `buildMainWindowWebPreferences` (`spellcheck: false`, sandboxed, context-isolated). `tests/js/network-privacy.test.js` pins all of this. Do not add `--disable-background-networking`, `--disable-component-update`, `--disable-domain-reliability` or `--no-pings`: Electron 46 does not compile them in.
 
-A new `BrowserWindow`, session partition, `net`/`fetch` caller or Electron pin needs a new packaged idle capture (method and Linux/macOS evidence: `V0_5_QUALIFICATION.md`, `H-16`). Windows NSIS and MSIX captures remain `H-9` host gates.
+A new `BrowserWindow`, session partition, `net`/`fetch` caller or Electron pin needs a new packaged idle capture (method and evidence: `V0_5_QUALIFICATION.md`, `H-16`). The Windows Direct and Store builds passed on `2026-12-13`.
 
 ### Local AI add-ons: catalog-driven and explicit
 
@@ -360,7 +360,8 @@ loaded model.
   releases the server. Other unload reasons, such as quit, are not deferred.
 - Without a usable `llama-server`, main releases the slot and runs `llama-cli`.
 - Cancelling ends the runner and closes its connection, which stops generation.
-  Hardware confirmation and the output comparison with `llama-cli` are open in `todo.md`.
+  Cancelling a summary passed on macOS (`2026-12-17`, `V0_5_QUALIFICATION.md`). The Linux
+  check and the `v0.5.3` output comparison with `llama-cli` are open in `todo.md`.
 
 ### Parakeet device probe reuse
 

@@ -546,11 +546,11 @@ Seamless upgrade from v1.4.0:
 ## Files Modified
 
 ### Core Changes
-1. [requirements.txt](requirements.txt) - Replaced scipy with soxr
-2. [backend/audio_recorder.py](backend/audio_recorder.py) - Updated resampling logic
-3. [package.json](package.json) - Build configuration updates
-4. [build/prepare-resources.js](build/prepare-resources.js) - Added model download
-5. [build/installer.nsh](build/installer.nsh) - Custom NSIS script (NEW)
+1. [requirements.txt](../../requirements.txt) - Replaced scipy with soxr
+2. `backend/audio_recorder.py` - Updated resampling logic
+3. [package.json](../../package.json) - Build configuration updates
+4. [build/prepare-resources.js](../../build/prepare-resources.js) - Added model download
+5. [build/installer.nsh](../../build/installer.nsh) - Custom NSIS script (NEW)
 
 ### Documentation
 6. [INSTALLER_PERFORMANCE_IMPROVEMENTS.md](INSTALLER_PERFORMANCE_IMPROVEMENTS.md) - This document (NEW)

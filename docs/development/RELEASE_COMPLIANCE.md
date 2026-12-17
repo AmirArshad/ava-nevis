@@ -21,6 +21,7 @@ On tag push, the release workflow:
 
 - [ ] `package.json` and `package-lock.json` versions match the git tag, and `docs/releases/v<version>.md` exists. The workflow stops before building otherwise.
 - [ ] `npm run test:all` passed on the release commit.
+- [ ] `node scripts/check-pinned-downloads.js` passed (see [model hosting](MODEL_HOSTING.md#weekly-check)).
 - [ ] GitHub release page lists **installers + ffmpeg source + legal zip** on the same release.
 - [ ] Release notes include the FFmpeg (GPLv3) section (appended by CI).
 - [ ] Optional: run `node scripts/generate-python-sbom.js` and commit updated `legal/PYTHON-BUNDLED-PACKAGES.md` if build pins changed.

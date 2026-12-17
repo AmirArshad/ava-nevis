@@ -6,7 +6,7 @@ Use this checklist when validating speaker identification or local summaries on 
 
 - [ ] Confirm no network activity occurs during transcription, diarization, or summary generation.
 - [ ] Confirm network activity occurs only when the user explicitly starts Parakeet, Speakrs, or Summaries & Chat setup, or uses an external link. Account for scheduled update checks and any enabled automatic update downloads on Direct builds.
-- [ ] Idle packaged app in a disposable profile for at least 5 minutes with connection capture: expect only GitHub update traffic on Direct builds and no app-initiated update traffic in Store builds. Check for any spellcheck dictionary request, including `redirector.gvt1.com` (`H-16`). Use the [H-9 qualification record](../../docs/development/V0_5_QUALIFICATION.md) for dated Linux and macOS capture results. Windows NSIS and MSIX captures remain open. Check that misspelled text has no underlines.
+- [ ] Idle packaged app in a disposable profile for at least 5 minutes with connection capture: expect only GitHub update traffic on Direct builds and no app-initiated update traffic in Store builds. Check for any spellcheck dictionary request, including `redirector.gvt1.com` (`H-16`). Use the [H-9 qualification record](../../docs/development/V0_5_QUALIFICATION.md) for dated Linux, macOS and Windows (Direct and Store) capture results. Check that misspelled text has no underlines.
 - [ ] Confirm Speakrs pinned model-file downloads occur only when the user explicitly starts **Speakrs** setup.
 - [ ] Confirm no Hugging Face token is requested, stored, or logged by Speakrs or Summaries & Chat.
 - [ ] Confirm bearer tokens, legacy `Authorization: token ...`, `token=` / `access_token=` / `api_key=` values, `X-Api-Key`, and URL credentials are redacted from setup/runtime errors.
@@ -182,6 +182,10 @@ Use a disposable profile for each first-launch row. Run the shared rows on packa
 - [ ] **Damaged install:** With the summary model's files missing, the card reads **Repair Summaries & Chat**.
 - [ ] **Unsupported hardware:** Chat states the requirement and offers **Search History**. There is no setup button and **New chat** is disabled.
 - [ ] **After setup:** Chat becomes usable without a restart.
+
+### Parakeet model update
+
+- [ ] **Update from v0.5.0:** On Windows and Linux, Parakeet asks for Repair on CPU and on GPU. After Repair, transcription works and old transcripts still open. Apple Silicon keeps its model and needs no Repair. *Windows CPU and GPU Repair and transcription passed `2026-12-17` ([results](../../docs/development/V0_5_QUALIFICATION.md#windows-x64-v051-smoke-2026-12-17)). macOS opened a `v0.5.0` install as Ready without Repair. Linux is open.*
 
 ### CUDA 12 to CUDA 13 upgrade
 

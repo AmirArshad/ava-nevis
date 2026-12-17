@@ -19,8 +19,8 @@
 
 ## Packaging Rules
 
-- **Version format:** Must be a four-part numeric version ending in `.0` (for example, `0.5.0.0` for AvaNevis `0.5.0`).
+- **Version format:** Must be a four-part numeric version ending in `.0` (for example, `0.5.1.0` for AvaNevis `0.5.1`).
 - **Application ID:** Keep stable once first published (e.g., `AvaNevis`).
-- **Privacy policy URL:** Enter `https://avanevis.com/privacy` under Partner Center’s privacy policy and support information. Verify it in the submission preview.
+- **Privacy policy URL:** Enter `https://avanevis.com/privacy.html` under Partner Center’s privacy policy and support information. Verify it in the submission preview.
 - **Signing:** Microsoft Store re-signs submitted MSIX packages during certification. Local test-install builds may use a disposable local self-signed test certificate (never committed to Git).
 - **Direct NSIS parity:** Keep the direct-download `nsis` target (`com.avanevis.app`) independent of MSIX identity settings so existing direct installers and `electron-updater` feeds remain unchanged.
