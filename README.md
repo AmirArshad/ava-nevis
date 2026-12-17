@@ -19,14 +19,14 @@ A transcript should be easy to make and useful long after the call ends. AvaNevi
 ## What you can do
 
 - **Record long sessions** — Audio is written to disk as you record. Interrupted sessions can be recovered after relaunch.
-- **Transcribe on your device** — Use Parakeet v3 with automatic detection across 25 European languages.
+- **Transcribe on your device** — Choose between **Parakeet v3** (automatic detection across 25 European languages) and optional **Qwen3-ASR** (`0.6B` fast/lightweight or `1.7B` high-accuracy, 52 languages and dialects including Persian/Farsi, with optional local custom vocabulary and bidirectional RTL/LTR transcript display).
 - **Find the moment you need** — Tag recordings, search transcripts without an AI add-on, and click a timestamp to jump to the audio.
 - **Export in open formats** — Save transcripts as Markdown, plain text, or JSON, or export SRT and VTT subtitles.
 - **Add local AI when you want it** — Identify and rename speakers, generate summaries, and ask Chat questions about recordings with verified citations that link back to the transcript.
 
 ## Install
 
-Choose an installer on the [AvaNevis download page](https://avanevis.com/#download). The latest release is **v0.5.1** (see its [release notes](docs/releases/v0.5.1.md)); previous public releases include **v0.5.0** ([release notes](docs/releases/v0.5.0.md)), **v0.4.1** ([release notes](docs/releases/v0.4.1.md)), **v0.4.0** ([release notes](docs/releases/v0.4.0.md)), and **v0.3.2** ([release notes](docs/releases/v0.3.2.md)).
+Choose an installer on the [AvaNevis download page](https://avanevis.com/#download). The upcoming release is **v0.5.2** (see its [release notes](docs/releases/v0.5.2.md)); previous public releases include **v0.5.1** ([release notes](docs/releases/v0.5.1.md)), **v0.5.0** ([release notes](docs/releases/v0.5.0.md)), **v0.4.1** ([release notes](docs/releases/v0.4.1.md)), **v0.4.0** ([release notes](docs/releases/v0.4.0.md)), and **v0.3.2** ([release notes](docs/releases/v0.3.2.md)).
 
 - **Windows 10/11 x64** — Run the `AvaNevis-Setup-<version>.exe` installer. Installers may be unsigned when signing credentials are not configured, and Windows SmartScreen may warn.
 - **macOS 15 or later, Apple Silicon** — Open the DMG and drag AvaNevis into Applications. Official releases (`v0.5.0+`) are Developer ID signed and Apple notarized. Local builds without signing credentials are ad-hoc signed and may require **Open Anyway** in Privacy & Security. See the [macOS installation guide](docs/guides/MACOS_INSTALLATION.md).
@@ -38,9 +38,9 @@ The installers bundle the required runtime. A system Python installation is not 
 
 ![AvaNevis recording screen](docs/assets/record-screen.png)
 
-1. Open AvaNevis and grant microphone or desktop-audio permissions when requested. From v0.5.1, first-launch setup can download Parakeet, check your microphone and add optional features. You can skip it and run it again from **Settings → About**.
+1. Open AvaNevis and grant microphone or desktop-audio permissions when requested. First-launch setup lets you choose **Parakeet v3** or **Qwen3-ASR** (`0.6B` or `1.7B`), check your microphone, and add optional features. You can skip it and run it again from **Settings → About**.
 2. Choose the audio sources on the Record tab, start recording, and stop when finished. You can also choose **Import audio** from History or the navigation rail.
-3. Transcribe locally. Choose **Download model** in **Settings → Transcription** if Parakeet isn't set up yet. From v0.5.1 you can also record audio only and transcribe it later. Windows and Linux use the bundled CPU runtime by default, with optional NVIDIA GPU setup. Apple Silicon uses Metal. Search, review, and export the resulting transcript from History.
+3. Transcribe locally. Manage engines and models in **Settings → Transcription** (you can also record audio only and transcribe it later). Parakeet v3 uses the bundled CPU runtime on Windows and Linux with optional NVIDIA GPU setup and Metal on Apple Silicon; Qwen3-ASR runs GGML/GGUF models via CrispASR on CPU (including legacy non-AVX2 CPUs), NVIDIA CUDA 13, or Apple Silicon Metal. Search, review, and export the resulting transcript from History.
 
 Optional speaker identification (Speakrs) and **Summaries & Chat** are installed only when you start their setup. They require compatible hardware and additional model downloads. Speakrs runs locally without a token on Windows (CUDA), macOS (Apple Silicon CoreML), and Linux (CUDA on the NVIDIA driver; no CUDA runtime install). On Linux, Speakrs and Summaries & Chat each check for a compatible NVIDIA GPU and driver. See the [GPU setup guide](docs/guides/SETUP_GPU.md) for the feature requirements.
 

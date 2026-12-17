@@ -184,6 +184,24 @@ function unsupportedQwen3AsrLanguageFailure() {
   );
 }
 
+function resolveDefaultQwen3AsrDevice(options, platform, arch) {
+  const normalizedPlatform = normalizeToken(platform);
+  const normalizedArch = normalizeToken(arch);
+  if (normalizedPlatform === 'darwin' && normalizedArch === 'arm64') {
+    return 'metal';
+  }
+  if (present(options, 'defaultQwen3AsrDevice')) {
+    const rawDefault = normalizeToken(options.defaultQwen3AsrDevice);
+    if (rawDefault === 'cuda' || rawDefault === 'cpu') {
+      return rawDefault;
+    }
+  }
+  if (options && options.hasCuda13 === true) {
+    return 'cuda';
+  }
+  return 'cpu';
+}
+
 function resolveQwen3Asr(input, options, attemptId) {
   const authority = rejectClientAuthority(input, 'QWEN3_ASR_SELECTION_UNAVAILABLE');
   if (authority) {
@@ -206,11 +224,14 @@ function resolveQwen3Asr(input, options, attemptId) {
   if (present(input, 'boundaryPolicy') && String(input.boundaryPolicy).trim() !== qwen3Catalog.QWEN3_ASR_BOUNDARY_POLICY) {
     return failure('QWEN3_ASR_SELECTION_UNAVAILABLE', 'Qwen3-ASR boundary policy does not match the active policy.');
   }
-  const requestedDevice = normalizeToken(input.device || options.device) || null;
+  const targetPlatform = options.platform || process.platform;
+  const targetArch = options.arch || process.arch;
+  const explicitDevice = normalizeToken(input.device || options.device) || null;
+  const resolvedDevice = explicitDevice || resolveDefaultQwen3AsrDevice(options, targetPlatform, targetArch);
   const runtimeResult = qwen3Catalog.resolveQwen3AsrRuntimeSpec({
-    platform: options.platform || process.platform,
-    arch: options.arch || process.arch,
-    device: requestedDevice,
+    platform: targetPlatform,
+    arch: targetArch,
+    device: resolvedDevice,
     cpuSupportsAvx2: options.cpuSupportsAvx2 === true,
   });
   if (!runtimeResult.ok) {
@@ -350,10 +371,14 @@ function validateStoredRequest(input, options = {}) {
       || !languageValid) {
       return failure('QWEN3_ASR_SELECTION_UNAVAILABLE', 'Exact saved Qwen3-ASR model or revision is unavailable.');
     }
+    const targetPlatform = options.platform || process.platform;
+    const targetArch = options.arch || process.arch;
+    const storedDevice = normalizeToken(source.device)
+      || resolveDefaultQwen3AsrDevice(options, targetPlatform, targetArch);
     const runtimeResult = qwen3Catalog.resolveQwen3AsrRuntimeSpec({
-      platform: options.platform || process.platform,
-      arch: options.arch || process.arch,
-      device: normalizeToken(source.device) || null,
+      platform: targetPlatform,
+      arch: targetArch,
+      device: storedDevice,
       cpuSupportsAvx2: options.cpuSupportsAvx2 === true,
     });
     if (!runtimeResult.ok) {

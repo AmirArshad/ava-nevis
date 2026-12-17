@@ -151,7 +151,7 @@ test('setupQwen3Asr uses mirror-first fallback, verifies hashes, extracts runtim
     assert.match(attemptedUrls[0], /huggingface\.co\/avanevis\/qwen3-asr-0\.6b-gguf/);
     assert.match(attemptedUrls[1], /huggingface\.co\/cstr\/qwen3-asr-0\.6b-GGUF/);
 
-    // Passive getStatus reports ready
+    // Passive getStatus reports ready with canonical Array models shape (C3)
     const status = await qwen3Setup.getStatus({
       userDataDir,
       platform: 'win32',
@@ -163,10 +163,27 @@ test('setupQwen3Asr uses mirror-first fallback, verifies hashes, extracts runtim
       fsModule: fsProxy,
     });
     assert.equal(status.status, 'ready');
+    assert.equal(status.installed, true);
+    assert.equal(status.ready, true);
+    assert.equal(status.supported, true);
+    assert.equal(status.activeModelId, 'qwen3-asr-0.6b');
+    assert.equal(status.device, 'cpu');
+    assert.equal(status.runtimeInstalled, true);
+    assert.equal(status.runtimeId, rtSpec.id);
+    assert.ok(status.runtimeDownloadBytes > 0);
     assert.deepEqual(status.installedModels, ['qwen3-asr-0.6b']);
-    assert.equal(status.models['qwen3-asr-0.6b'].status, 'ready');
-    assert.equal(status.models['qwen3-asr-1.7b'].status, 'not-installed');
-    assert.equal(status.models['qwen3-asr-1.7b'].fit.hardBlocked, true);
+    assert.equal(Array.isArray(status.models), true);
+    const model06Status = status.models.find((m) => m.id === 'qwen3-asr-0.6b');
+    const model17Status = status.models.find((m) => m.id === 'qwen3-asr-1.7b');
+    assert.ok(model06Status);
+    assert.ok(model17Status);
+    assert.equal(model06Status.status, 'ready');
+    assert.equal(model06Status.ready, true);
+    assert.equal(model06Status.needsRepair, false);
+    assert.ok(model06Status.modelBytes > 0);
+    assert.equal(model17Status.status, 'not-installed');
+    assert.equal(model17Status.ready, false);
+    assert.equal(model17Status.fit.hardBlocked, true);
     assert.equal(status.runtime.id, rtSpec.id);
     assert.equal(status.runtime.valid, true);
     assert.ok(status.storageBytes > 0);
@@ -328,6 +345,64 @@ test('removeQwen3Asr keeps shared runtime while another model remains, then remo
     assert.equal(second.removedRuntimes, true);
     assert.equal(fs.existsSync(dir17), false);
     assert.equal(fs.existsSync(rtDir), false);
+  } finally {
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test('C4: Microsoft Store distributionMode disables Qwen3-ASR status/setup/validate while keeping removal allowed', async () => {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qwen3-store-'));
+  try {
+    const storeMode = { distributionMode: 'store', allowsRuntimeCodeDownload: false };
+    const status = await qwen3Setup.getStatus({
+      userDataDir,
+      platform: 'win32',
+      arch: 'x64',
+      cpuSupportsAvx2: true,
+      hasCuda13: true,
+      distributionMode: storeMode,
+    });
+    assert.equal(status.supported, false);
+    assert.equal(status.status, 'unsupported');
+    assert.equal(status.ready, false);
+    assert.equal(status.reason, 'Qwen3-ASR runtime downloads are not available in Microsoft Store builds.');
+    assert.equal(Array.isArray(status.models), true);
+    assert.ok(status.models.every((m) => m.status === 'unsupported' && m.ready === false));
+
+    let downloaded = false;
+    await assert.rejects(
+      () => qwen3Setup.setupQwen3Asr({
+        userDataDir,
+        modelId: 'qwen3-asr-0.6b',
+        platform: 'win32',
+        arch: 'x64',
+        cpuSupportsAvx2: true,
+        distributionMode: storeMode,
+        downloader: async () => { downloaded = true; },
+      }),
+      (err) => err && err.code === 'STORE_RUNTIME_DOWNLOAD_DISABLED',
+    );
+    assert.equal(downloaded, false);
+
+    const validated = await qwen3Setup.validateQwen3Asr({
+      userDataDir,
+      modelId: 'qwen3-asr-0.6b',
+      platform: 'win32',
+      arch: 'x64',
+      cpuSupportsAvx2: true,
+      distributionMode: storeMode,
+    });
+    assert.equal(validated.ok, false);
+    assert.equal(validated.code, 'STORE_RUNTIME_DOWNLOAD_DISABLED');
+
+    // Removal remains allowed to clean up previously installed assets.
+    const spec06 = qwen3Catalog.getQwen3AsrModelSpec('qwen3-asr-0.6b');
+    const dir06 = qwen3Runtime.getQwen3AsrModelDir(userDataDir, spec06.id, spec06.revision);
+    fs.mkdirSync(dir06, { recursive: true });
+    fs.writeFileSync(path.join(dir06, 'file.gguf'), 'a');
+    const removed = qwen3Setup.removeQwen3Asr({ userDataDir, modelId: 'qwen3-asr-0.6b' });
+    assert.equal(removed.ok, true);
+    assert.deepEqual(removed.removedModels, ['qwen3-asr-0.6b']);
   } finally {
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }

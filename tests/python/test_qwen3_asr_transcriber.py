@@ -15,6 +15,7 @@ from backend.transcription import qwen3_asr_bootstrap as bootstrap
 from backend.transcription import qwen3_asr_chunking as chunking
 from backend.transcription import qwen3_asr_transcriber as transcriber_mod
 from backend.transcription.qwen3_asr_transcriber import (
+    Qwen3AsrCancelledError,
     Qwen3AsrProcessError,
     Qwen3AsrTranscriber,
     Qwen3AsrValidationError,
@@ -114,6 +115,24 @@ def test_build_crispasr_command_flags_for_cpu_cuda_and_1_7b():
     assert cuda_cmd[cuda_cmd.index("--gpu-backend") + 1] == "cuda"
     assert "-ng" not in cuda_cmd
     assert "--context" not in cuda_cmd
+
+
+def test_build_crispasr_command_leading_hyphen_context_is_flag_safe():
+    for raw_ctx in ("-5 dB", "--help", "---flag"):
+        cmd = build_crispasr_command(
+            runtime_bin="/bin/crispasr",
+            model_path="/models/qwen3-0.6b.gguf",
+            model_id="qwen3-asr-0.6b",
+            wav_chunk_path="/tmp/chunk_0000.wav",
+            output_prefix="/tmp/result_0000",
+            language="en",
+            context_terms=raw_ctx,
+            device="cpu",
+            threads=4,
+        )
+        ctx_val = cmd[cmd.index("--context") + 1]
+        assert not ctx_val.startswith("-")
+        assert ctx_val.strip() == raw_ctx
 
 
 def test_parse_crispasr_output_handles_transcription_format_with_farsi_medical_text(tmp_path):
@@ -362,24 +381,49 @@ def test_validate_runtime_smoke_success_and_failure(tmp_path, monkeypatch):
     runtime_bin.write_bytes(b"fake-crispasr")
     model_file = tmp_path / "qwen3.gguf"
     model_file.write_bytes(b"GGUF\x00\x00\x00\x00")
+    temp_root = tmp_path / "validate_tmp"
 
-    monkeypatch.setattr(
-        transcriber_mod.subprocess,
-        "run",
-        lambda cmd, **kwargs: SimpleNamespace(returncode=0, stdout="crispasr v0.8.60\n", stderr=""),
-    )
+    run_calls = []
+
+    def fake_validate_run(cmd, **kwargs):
+        run_calls.append((cmd, kwargs.get("timeout")))
+        if "--version" in cmd:
+            return SimpleNamespace(returncode=0, stdout="crispasr v0.8.60\n", stderr="")
+        # Verify the real 1.0 s 16 kHz mono PCM16 silent WAV was generated inside temp_root.
+        wav_path = Path(cmd[cmd.index("-f") + 1])
+        assert wav_path.is_file()
+        assert wav_path.parent.parent == temp_root.resolve()
+        with wave.open(str(wav_path), "rb") as wf:
+            assert wf.getnchannels() == 1
+            assert wf.getsampwidth() == 2
+            assert wf.getframerate() == 16000
+            assert wf.getnframes() == 16000
+        assert cmd[cmd.index("--backend") + 1] == "qwen3"
+        assert cmd[cmd.index("-l") + 1] == "en"
+        assert cmd[cmd.index("--gpu-backend") + 1] == "cpu"
+        assert "-ng" in cmd
+        assert "-oj" in cmd
+        assert "-np" in cmd
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(transcriber_mod.subprocess, "run", fake_validate_run)
 
     transcriber = Qwen3AsrTranscriber(
         runtime_bin=str(runtime_bin),
         model_path=str(model_file),
         model_id="qwen3-asr-0.6b",
         device="cpu",
+        temp_root=temp_root,
     )
     info = transcriber.validate_runtime()
     assert info["ok"] is True
+    assert info["smokeInference"] is True
     assert info["runtimeVersion"] == "crispasr v0.8.60"
     assert transcriber.get_model_info()["loaded"] is True
+    assert len(run_calls) == 2
+    assert list(temp_root.iterdir()) == []
 
+    # Failure during --version raises Qwen3AsrValidationError.
     monkeypatch.setattr(
         transcriber_mod.subprocess,
         "run",
@@ -387,6 +431,96 @@ def test_validate_runtime_smoke_success_and_failure(tmp_path, monkeypatch):
     )
     with pytest.raises(Qwen3AsrValidationError, match="exited with code 1"):
         transcriber.validate_runtime()
+
+    # Failure during smoke inference raises Qwen3AsrValidationError and cleans up temp dir.
+    def fake_smoke_fail(cmd, **kwargs):
+        if "--version" in cmd:
+            return SimpleNamespace(returncode=0, stdout="crispasr v0.8.60\n", stderr="")
+        return SimpleNamespace(returncode=3, stdout="", stderr="cuda init failed")
+
+    monkeypatch.setattr(transcriber_mod.subprocess, "run", fake_smoke_fail)
+    with pytest.raises(Qwen3AsrValidationError, match="smoke inference exited with code 3"):
+        transcriber.validate_runtime()
+    assert list(temp_root.iterdir()) == []
+
+
+def test_transcribe_file_deletes_chunk_wav_and_json_incrementally_and_supports_mid_prep_cancel(tmp_path, monkeypatch):
+    audio = _write_pcm_wav(tmp_path / "clinic_inc.wav", duration_sec=52.0)
+    runtime_bin = tmp_path / "crispasr.exe"
+    runtime_bin.write_bytes(b"fake-crispasr")
+    model_file = tmp_path / "qwen3-asr-0.6b-q4_k.gguf"
+    model_file.write_bytes(b"GGUF\x00\x00\x00\x00")
+    ffmpeg_bin = tmp_path / "ffmpeg.exe"
+    ffmpeg_bin.write_bytes(b"fake-ffmpeg")
+    temp_root = tmp_path / "inc_tmp"
+
+    def fake_ffmpeg_run(cmd, **kwargs):
+        if "-af" in cmd:
+            return SimpleNamespace(
+                returncode=0,
+                stdout="",
+                stderr="[silencedetect] silence_start: 26.0\n[silencedetect] silence_end: 27.0\n",
+            )
+        _write_pcm_wav(Path(cmd[-1]), duration_sec=5.0)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(chunking.subprocess, "run", fake_ffmpeg_run)
+
+    observed_files_per_chunk = []
+
+    class InspectingPopen:
+        def __init__(self, cmd, **kwargs):
+            self.cmd = cmd
+            self.returncode = 0
+            wav_path = Path(cmd[cmd.index("-f") + 1])
+            job_dir = wav_path.parent
+            # Only the current chunk WAV should exist; prior WAV and JSON must already be deleted.
+            observed_files_per_chunk.append(sorted(p.name for p in job_dir.iterdir()))
+
+        def poll(self):
+            return 0
+
+        def communicate(self, timeout=None):
+            prefix = Path(self.cmd[self.cmd.index("-of") + 1])
+            Path(f"{prefix}.json").write_text(
+                json.dumps({"result": {"language": "en"}, "text": "hello world"}),
+                encoding="utf-8",
+            )
+            return "", ""
+
+    monkeypatch.setattr(transcriber_mod.subprocess, "Popen", InspectingPopen)
+
+    transcriber = Qwen3AsrTranscriber(
+        runtime_bin=str(runtime_bin),
+        model_path=str(model_file),
+        ffmpeg_path=str(ffmpeg_bin),
+        temp_root=temp_root,
+    )
+    transcriber.transcribe_file(str(audio), save_markdown=False)
+    assert observed_files_per_chunk == [["chunk_0000.wav"], ["chunk_0001.wav"]]
+    assert list(temp_root.iterdir()) == []
+
+    # Mid-preparation cancellation during silencedetect must raise Qwen3AsrCancelledError and clean up.
+    popen_called = False
+
+    class NeverCalledPopen:
+        def __init__(self, cmd, **kwargs):
+            nonlocal popen_called
+            popen_called = True
+
+    def cancel_in_silencedetect(cmd, **kwargs):
+        if "-af" in cmd:
+            transcriber.cancel()
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(chunking.subprocess, "run", cancel_in_silencedetect)
+    monkeypatch.setattr(transcriber_mod.subprocess, "Popen", NeverCalledPopen)
+
+    with pytest.raises(Qwen3AsrCancelledError):
+        transcriber.transcribe_file(str(audio), save_markdown=False)
+    assert popen_called is False
+    assert list(temp_root.iterdir()) == []
 
 
 def test_bootstrap_validate_and_transcribe_cli(tmp_path, monkeypatch, capsys):

@@ -41,6 +41,19 @@
     'validating',
   ]);
 
+  const QWEN3_ASR_ACTIVE_PHASES = new Set([
+    'checking-device',
+    'downloading',
+    'downloading-model',
+    'downloading-runtime',
+    'extracting',
+    'extracting-runtime',
+    'verifying',
+    'waiting-for-validation',
+    'validating',
+    'finalizing',
+  ]);
+
   const PARAKEET_PHASE_MESSAGES = Object.freeze({
     'checking-device': 'Checking GPU and CUDA driver…',
     downloading: 'Downloading Parakeet v3…',
@@ -151,6 +164,16 @@
     const op = String(operation || '').toLowerCase();
     if (op === 'repair') return 'Parakeet v3 (Repair)';
     return 'Parakeet v3';
+  }
+
+  function resolveQwen3AsrLabel(modelId, operation) {
+    const token = String(modelId || '').trim().toLowerCase();
+    const shortLabel = token === 'qwen3-asr-1.7b' || token === '1.7b'
+      ? '1.7B'
+      : (token === 'qwen3-asr-0.6b' || token === '0.6b' ? '0.6B' : '');
+    const base = shortLabel ? `Qwen3-ASR ${shortLabel}` : 'Qwen3-ASR';
+    const op = String(operation || '').trim().toLowerCase();
+    return op === 'repair' ? `${base} (Repair)` : base;
   }
 
   // "Check setup" tests what is already installed. It downloads nothing, so it is never listed here.
@@ -523,9 +546,14 @@
       percent = clampPercent((downloadedBytes / totalBytes) * 100);
     }
 
+    const engine = typeof entry.engine === 'string' && entry.engine.trim()
+      ? entry.engine.trim()
+      : (existing && existing.engine ? existing.engine : null);
+
     return cloneStateWithEntry(currentState, id, {
       id,
       source: String(entry.source || (existing ? existing.source : 'custom')),
+      ...(engine ? { engine } : {}),
       label: String(entry.label || (existing ? existing.label : id)),
       modelId: entry.modelId !== undefined ? entry.modelId : (live ? live.modelId : null),
       operationId: entry.operationId !== undefined ? entry.operationId : (live ? live.operationId : null),
@@ -558,7 +586,7 @@
     }
 
     const now = Number.isFinite(options.now) ? options.now : Date.now();
-    const managedSources = new Set(['parakeet', 'diarization', 'summary']);
+    const managedSources = new Set(['parakeet', 'qwen3-asr', 'diarization', 'summary']);
     const nextEntries = {};
 
     // Preserve error entries and custom (non-managed) entries; managed active entries are reconciled from main's authoritative snapshot.
@@ -571,7 +599,8 @@
     let nextState = { entries: nextEntries };
     for (const item of snapshot.items) {
       if (!item || typeof item !== 'object') continue;
-      const source = String(item.source || item.feature || '').trim();
+      const isQwen = item.source === 'qwen3-asr' || item.feature === 'qwen3-asr' || item.engine === 'qwen3-asr';
+      const source = isQwen ? 'qwen3-asr' : String(item.source || item.feature || '').trim();
       // The snapshot only restores running work. Failures come from live events, so a refresh can
       // neither resurrect a dismissed failure nor turn finished work back into a running download.
       const itemStates = [String(item.status || '').trim(), String(item.phase || '').trim()];
@@ -579,7 +608,52 @@
           || (managedSources.has(source) && itemStates.some((value) => CLEAN_TERMINAL_STATES.has(value)))) {
         continue;
       }
-      if (source === 'parakeet') {
+      if (source === 'qwen3-asr') {
+        if (isCheckOnly(item.operation)) continue;
+        const id = (typeof item.id === 'string' && item.id.trim()) ? item.id.trim() : 'qwen3-asr';
+        const modelId = (typeof item.modelId === 'string' && item.modelId.trim()) ? item.modelId.trim() : null;
+        const operationId = (typeof item.operationId === 'string' && item.operationId.trim()) ? item.operationId.trim() : null;
+        const operation = (typeof item.operation === 'string' && item.operation.trim())
+          ? item.operation.trim().toLowerCase()
+          : 'install';
+        const rawPhase = String(item.phase || 'downloading').trim().toLowerCase();
+        const phase = QWEN3_ASR_ACTIVE_PHASES.has(rawPhase) ? rawPhase : 'downloading';
+        const isCancelling = String(item.status || '').trim().toLowerCase() === 'cancelling';
+        const downloadedBytes = normalizeNonNegativeInt(item.downloadedBytes);
+        const totalBytes = normalizePositiveInt(item.totalBytes);
+        const speedBytesPerSec = normalizePositiveInt(item.speedBytesPerSec);
+        const etaSeconds = normalizeNonNegativeInt(item.etaSeconds);
+        let percent = clampPercent(item.percent);
+        if (percent === null && downloadedBytes !== null && totalBytes !== null) {
+          percent = clampPercent((downloadedBytes / totalBytes) * 100);
+        }
+        const label = (typeof item.label === 'string' && item.label.trim())
+          ? item.label.trim()
+          : resolveQwen3AsrLabel(modelId, operation);
+        nextState = cloneStateWithEntry(nextState, id, {
+          id,
+          source: 'qwen3-asr',
+          engine: 'qwen3-asr',
+          label,
+          modelId,
+          operationId,
+          operation,
+          status: isCancelling ? 'cancelling' : 'active',
+          phase,
+          percent,
+          downloadedBytes,
+          totalBytes,
+          speedBytesPerSec,
+          etaSeconds,
+          message: isCancelling
+            ? (String(item.message || '').trim() || 'Cancelling…')
+            : (String(item.message || '').trim() || `Downloading ${label}…`),
+          cancellable: isCancelling ? false : (item.cancellable !== false),
+          settingsTarget: 'transcription',
+          startedAt: Number.isFinite(item.startedAt) ? item.startedAt : now,
+          updatedAt: now,
+        });
+      } else if (source === 'parakeet') {
         const phase = String(item.phase || 'downloading').trim().toLowerCase();
         nextState = applyParakeetSetupProgress(nextState, {
           operationId: item.operationId,
@@ -764,6 +838,7 @@
       return {
         id: entry.id,
         source: entry.source,
+        engine: entry.engine || null,
         label: entry.label,
         status: entry.status,
         phase: entry.phase,
@@ -799,6 +874,7 @@
   return {
     AI_ADDON_ACTIVE_PHASES,
     PARAKEET_ACTIVE_PHASES,
+    QWEN3_ASR_ACTIVE_PHASES,
     createDownloadsIndicatorState,
     applyAiAddonProgress,
     applyParakeetSetupProgress,

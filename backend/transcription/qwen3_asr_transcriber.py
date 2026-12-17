@@ -13,6 +13,7 @@ import re
 import subprocess
 import threading
 import unicodedata
+import wave
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
@@ -28,10 +29,16 @@ from .captions import (
 from .formatting import build_transcript_markdown
 from .qwen3_asr_chunking import (
     AudioChunk,
+    AudioChunkPlan,
     ChunkedAudioSession,
     DEFAULT_MAX_CHUNK_SEC,
     DEFAULT_OVERLAP_SEC,
     HARD_MAX_CHUNK_SEC,
+    SAMPLE_RATE,
+    cleanup_jailed_temp_dir,
+    create_jailed_temp_dir,
+    iter_audio_chunks,
+    plan_audio_chunks,
     segment_audio_to_chunks,
 )
 
@@ -39,6 +46,7 @@ from .qwen3_asr_chunking import (
 DEFAULT_MODEL_ID = "qwen3-asr-0.6b"
 DEFAULT_CHUNK_TIMEOUT_SEC = 300.0
 DEFAULT_VALIDATE_TIMEOUT_SEC = 15.0
+DEFAULT_VALIDATE_INFERENCE_TIMEOUT_SEC = 60.0
 MAX_CONTEXT_CHARS = 1000
 
 _MODEL_BACKEND_MAP = {
@@ -263,7 +271,11 @@ def build_crispasr_command(
         cmd.append("-ng")
     cmd.extend(["-t", str(thread_count)])
     if sanitized_context:
-        cmd.extend(["--context", sanitized_context])
+        # CrispASR rejects `--context=<val>` as an unknown argument; prepend a
+        # leading space when the value starts with '-' so it can never be parsed
+        # as a CLI flag while preserving terms such as "-5 dB".
+        safe_context = f" {sanitized_context}" if sanitized_context.startswith("-") else sanitized_context
+        cmd.extend(["--context", safe_context])
     cmd.extend(["-oj", "-of", str(output_prefix), "-np"])
     return cmd
 
@@ -535,6 +547,17 @@ def aggregate_detected_language(
     return best_code
 
 
+def _write_silent_wav(path: Path, *, duration_sec: float = 1.0, sample_rate: int = SAMPLE_RATE) -> Path:
+    """Write a silent 16 kHz mono 16-bit PCM WAV file using stdlib ``wave``."""
+    nframes = max(1, int(round(duration_sec * sample_rate)))
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(b"\x00\x00" * nframes)
+    return path
+
+
 def _terminate_process_cleanly(proc: Optional[subprocess.Popen], *, grace_sec: float = 2.0) -> None:
     if proc is None or proc.poll() is not None:
         return
@@ -590,8 +613,12 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         self._runtime_version: Optional[str] = None
         self._proc_lock = threading.Lock()
         self._active_proc: Optional[subprocess.Popen] = None
-        self._active_session: Optional[ChunkedAudioSession] = None
+        self._active_session: Optional[Union[ChunkedAudioSession, AudioChunkPlan]] = None
         self._cancelled = threading.Event()
+
+    def _check_cancelled(self) -> None:
+        if self._cancelled.is_set():
+            raise Qwen3AsrCancelledError("Transcription cancelled.")
 
     def load_model(self) -> None:
         """Verify runtime binary and GGUF model file are ready for execution."""
@@ -624,8 +651,13 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         if session is not None:
             session.cleanup()
 
-    def validate_runtime(self, *, timeout_sec: float = DEFAULT_VALIDATE_TIMEOUT_SEC) -> Dict[str, Any]:
-        """Run ``crispasr --version`` and verify the GGUF model file is readable."""
+    def validate_runtime(
+        self,
+        *,
+        timeout_sec: float = DEFAULT_VALIDATE_TIMEOUT_SEC,
+        inference_timeout_sec: float = DEFAULT_VALIDATE_INFERENCE_TIMEOUT_SEC,
+    ) -> Dict[str, Any]:
+        """Run ``crispasr --version`` and a 1.0 s silent WAV smoke inference inside a jailed temp dir."""
         self.load_model()
         try:
             proc = subprocess.run(
@@ -649,6 +681,50 @@ class Qwen3AsrTranscriber(BaseTranscriber):
 
         version_line = (proc.stdout or proc.stderr or "").strip().splitlines()
         self._runtime_version = version_line[0].strip() if version_line else ""
+
+        job_dir, resolved_root = create_jailed_temp_dir(
+            temp_root=self.temp_root,
+            prefix="avanevis-qwen3-validate-",
+        )
+        try:
+            silence_wav = _write_silent_wav(job_dir / "smoke_silence.wav", duration_sec=1.0)
+            output_prefix = job_dir / "smoke_result"
+            smoke_cmd = build_crispasr_command(
+                runtime_bin=self.runtime_bin,
+                model_path=self.model_path,
+                model_id=self.model_id,
+                wav_chunk_path=str(silence_wav),
+                output_prefix=str(output_prefix),
+                language="en",
+                context_terms="",
+                device=self.device,
+                threads=self.threads,
+            )
+            try:
+                smoke_proc = subprocess.run(
+                    smoke_cmd,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=inference_timeout_sec,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise Qwen3AsrValidationError(
+                    f"CrispASR smoke inference timed out after {inference_timeout_sec:.0f}s."
+                ) from exc
+            except OSError as exc:
+                raise Qwen3AsrValidationError(f"Failed to execute CrispASR smoke inference: {exc}") from exc
+
+            if smoke_proc.returncode != 0:
+                detail = (smoke_proc.stderr or smoke_proc.stdout or "").strip()
+                snippet = detail[-500:] if len(detail) > 500 else detail
+                raise Qwen3AsrValidationError(
+                    f"CrispASR smoke inference exited with code {smoke_proc.returncode}: {snippet}"
+                )
+        finally:
+            cleanup_jailed_temp_dir(job_dir, temp_root=resolved_root)
+
         return {
             "ok": True,
             "engine": "qwen3-asr",
@@ -658,6 +734,7 @@ class Qwen3AsrTranscriber(BaseTranscriber):
             "runtimeVersion": self._runtime_version,
             "runtimeBin": self.runtime_bin,
             "modelPath": self.model_path,
+            "smokeInference": True,
         }
 
     def get_model_info(self) -> Dict[str, Any]:
@@ -797,37 +874,51 @@ class Qwen3AsrTranscriber(BaseTranscriber):
             else self.context_terms
         )
 
-        session: Optional[ChunkedAudioSession] = None
+        plan: Optional[AudioChunkPlan] = None
         all_segments: List[Dict[str, Any]] = []
         chunk_languages: List[Tuple[Optional[str], float]] = []
 
         try:
-            session = segment_audio_to_chunks(
+            self._check_cancelled()
+            plan = plan_audio_chunks(
                 audio_path,
                 ffmpeg_path=self.ffmpeg_path,
                 temp_root=self.temp_root,
                 max_chunk_sec=self.max_chunk_sec,
                 overlap_sec=self.overlap_sec,
+                cancel_check=self._check_cancelled,
             )
             with self._proc_lock:
-                self._active_session = session
+                self._active_session = plan
+                if self._cancelled.is_set():
+                    raise Qwen3AsrCancelledError("Transcription cancelled.")
 
-            total_chunks = len(session.chunks)
-            duration = session.duration_sec
+            total_chunks = len(plan.windows)
+            duration = plan.duration_sec
 
             if progress_callback is not None:
                 progress_callback(0, total_chunks, 0 if total_chunks > 0 else 100)
 
-            for idx, chunk in enumerate(session.chunks):
-                if self._cancelled.is_set():
-                    raise Qwen3AsrCancelledError("Transcription cancelled.")
-                output_prefix = session.temp_dir / f"result_{idx:04d}"
-                local_segments, chunk_lang = self._run_chunk(
-                    chunk,
-                    output_prefix=output_prefix,
-                    language=effective_lang_hint,
-                    context_terms=effective_context,
-                )
+            for chunk in iter_audio_chunks(plan, cancel_check=self._check_cancelled):
+                self._check_cancelled()
+                output_prefix = plan.temp_dir / f"result_{chunk.index:04d}"
+                json_output = Path(f"{output_prefix}.json")
+                try:
+                    local_segments, chunk_lang = self._run_chunk(
+                        chunk,
+                        output_prefix=output_prefix,
+                        language=effective_lang_hint,
+                        context_terms=effective_context,
+                    )
+                finally:
+                    try:
+                        json_output.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    try:
+                        Path(chunk.path).unlink(missing_ok=True)
+                    except OSError:
+                        pass
                 if chunk_lang:
                     chunk_languages.append((chunk_lang, chunk.duration_sec))
                 shifted = offset_chunk_segments(
@@ -837,15 +928,15 @@ class Qwen3AsrTranscriber(BaseTranscriber):
                     total_duration_sec=duration,
                 )
                 all_segments = deduplicate_overlap_segments(all_segments, shifted)
-                done = idx + 1
+                done = chunk.index + 1
                 if progress_callback is not None:
                     percent = int(round((done / total_chunks) * 100)) if total_chunks > 0 else 100
                     progress_callback(done, total_chunks, min(100, max(0, percent)))
         finally:
             with self._proc_lock:
                 self._active_session = None
-            if session is not None:
-                session.cleanup()
+            if plan is not None:
+                plan.cleanup()
 
         detected_language = aggregate_detected_language(chunk_languages)
         if detected_language:

@@ -631,3 +631,50 @@ test('buildQwen3AsrSettingsView maps hardware-fit badges, model actions, progres
     /Remove Qwen3-ASR 0\.6B\? New audio cannot be transcribed with this model until you download it again\./,
   );
 });
+
+test('C3 cross-layer contract: real qwen3-asr-setup.getStatus() feeds directly into buildQwen3AsrSettingsView and buildOnboardingQwenStepView', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { getStatus } = require('../../src/main/qwen3-asr-setup');
+  const { buildQwen3AsrSettingsView } = requireHelpers();
+  const { buildOnboardingQwenStepView } = require('../../src/renderer/onboarding-wizard-helpers');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qwen-c3-'));
+  try {
+    const status = await getStatus({
+      userDataDir: tmpDir,
+      platform: 'win32',
+      arch: 'x64',
+      totalRamBytes: 16 * 1024 ** 3,
+      freeRamBytes: 10 * 1024 ** 3,
+      cpuSupportsAvx2: true,
+      hasCuda13: false,
+    });
+
+    assert.equal(status.ok, true);
+    assert.equal(status.engine, 'qwen3-asr');
+
+    const settingsView = buildQwen3AsrSettingsView({ status });
+    assert.equal(Array.isArray(settingsView.models), true);
+    assert.equal(settingsView.models.length, 2);
+    for (const model of settingsView.models) {
+      assert.equal(typeof model.downloadBytes, 'number', `${model.id} must have numeric downloadBytes`);
+      assert.ok(model.downloadBytes > 0, `${model.id} downloadBytes must be > 0`);
+      assert.ok(['fits', 'tight', 'needs_more_memory'].includes(model.fitStatus), `${model.id} fitStatus must be valid`);
+      assert.equal(Array.isArray(model.actions), true, `${model.id} actions must be an array`);
+      assert.ok(model.actions.length > 0, `${model.id} on 16GB AVX2 host must expose download action`);
+    }
+
+    const onboardingView = buildOnboardingQwenStepView({ qwenStatus: status });
+    assert.equal(Array.isArray(onboardingView.variants), true);
+    assert.equal(onboardingView.variants.length, 2);
+    for (const variant of onboardingView.variants) {
+      assert.ok(['fits', 'tight', 'needs_more_memory'].includes(variant.fitStatus), `${variant.modelId} onboarding fitStatus must be valid`);
+      assert.ok(variant.sizeLabel && !variant.sizeLabel.startsWith('~'), `${variant.modelId} onboarding sizeLabel must use real downloadBytes`);
+    }
+    assert.equal(onboardingView.canSetup, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

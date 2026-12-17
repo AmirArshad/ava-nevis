@@ -281,3 +281,119 @@ test('buildQwen3AsrChildEnv clears Hugging Face token environment variables', ()
   assert.equal(env.HF_TOKEN_PATH, os.devNull);
   assert.equal(env.CUSTOM_VAR, 'keep-me');
 });
+
+test('H2/M1: detectCpuAvx2SupportAsync runs non-blockingly and executes cleanly on Windows without PowerShell parse errors', async () => {
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({ probe: async () => true }), true);
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({ probe: async () => false }), false);
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({ platform: 'darwin', arch: 'arm64' }), false);
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({
+    platform: 'linux',
+    arch: 'x64',
+    fsModule: { promises: { readFile: async () => 'flags : avx avx2\n' } },
+  }), true);
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({
+    platform: 'win32',
+    arch: 'x64',
+    execFile: (_cmd, _args, _opts, cb) => cb(null, '1\r\n', ''),
+  }), true);
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({
+    platform: 'win32',
+    arch: 'x64',
+    execFile: (_cmd, _args, _opts, cb) => cb(new Error('timeout')),
+  }), false);
+
+  if (process.platform === 'win32' && process.arch === 'x64') {
+    const cp = require('child_process');
+    const raw = await new Promise((resolve, reject) => {
+      cp.execFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', runtime.WINDOWS_AVX2_CHECK_SCRIPT],
+        { encoding: 'utf8', timeout: 10000, windowsHide: true },
+        (err, stdout, stderr) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          resolve({ stdout: String(stdout || '').trim(), stderr: String(stderr || '').trim() });
+        },
+      );
+    });
+    assert.equal(raw.stderr, '', 'PowerShell AVX2 probe must emit no syntax/runtime errors');
+    assert.ok(raw.stdout === '1' || raw.stdout === '0');
+
+    runtime.resetCpuAvx2Cache();
+    const detected = await runtime.detectCpuAvx2SupportAsync();
+    assert.equal(typeof detected, 'boolean');
+    assert.equal(detected, raw.stdout === '1');
+    assert.equal(runtime.getCachedCpuAvx2Support(), detected);
+  }
+});
+
+test('H3/H4: verifyQwen3AsrRuntimeFiles rejects unexpected binaries, symlinked extract root, and ancestor junctions', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qwen3-h3h4-'));
+  try {
+    const runtimeDir = path.join(tmpDir, 'ai-addons', 'runtimes', 'qwen3-asr', 'crispasr-win-x64-cpu-legacy-v0.8.60');
+    const exeRel = 'crispasr-windows-x86_64-cpu-legacy/crispasr.exe';
+    const exeBytes = Buffer.from('MZ-fake-crispasr-binary');
+    const exeFull = path.join(runtimeDir, 'extract', ...exeRel.split('/'));
+    fs.mkdirSync(path.dirname(exeFull), { recursive: true });
+    fs.writeFileSync(exeFull, exeBytes);
+
+    const archiveHash = 'b'.repeat(64);
+    const runtimeSpec = {
+      id: 'crispasr-win-x64-cpu-legacy-v0.8.60',
+      fileName: 'crispasr-windows-x86_64-cpu-legacy.zip',
+      executableRelativePath: exeRel,
+      sizeBytes: 100,
+      sha256: archiveHash,
+    };
+    fs.writeFileSync(path.join(runtimeDir, 'install.json'), JSON.stringify({
+      schemaVersion: 1,
+      runtimeId: runtimeSpec.id,
+      archiveSha256: archiveHash,
+      extractedFiles: [{
+        path: exeRel,
+        sizeBytes: exeBytes.length,
+        sha256: sha256(exeBytes),
+      }],
+    }));
+
+    // Passes initially with rootDir ancestor jail check.
+    const ok = await runtime.verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { rootDir: tmpDir });
+    assert.equal(ok.ok, true);
+
+    // Drop an unexpected DLL next to the executable -> must be rejected!
+    const rogueDll = path.join(path.dirname(exeFull), 'evil.dll');
+    fs.writeFileSync(rogueDll, Buffer.from('MZ-rogue-dll'));
+    await assert.rejects(
+      () => runtime.verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { rootDir: tmpDir }),
+      (err) => err && err.code === 'QWEN3_ASR_RUNTIME_INVALID' && /unexpected executable or shared library/i.test(err.message),
+    );
+    fs.unlinkSync(rogueDll);
+
+    // Reject symlinked extract root directory (using junction on Windows or symlink on POSIX).
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qwen3-outside-'));
+    try {
+      const symlinkRuntimeDir = path.join(tmpDir, 'symlink-runtime');
+      fs.mkdirSync(symlinkRuntimeDir, { recursive: true });
+      fs.writeFileSync(path.join(symlinkRuntimeDir, 'install.json'), fs.readFileSync(path.join(runtimeDir, 'install.json')));
+      fs.symlinkSync(outsideDir, path.join(symlinkRuntimeDir, 'extract'), process.platform === 'win32' ? 'junction' : 'dir');
+      await assert.rejects(
+        () => runtime.verifyQwen3AsrRuntimeFiles(symlinkRuntimeDir, runtimeSpec, { rootDir: tmpDir }),
+        (err) => err && err.code === 'QWEN3_ASR_RUNTIME_INVALID',
+      );
+
+      // Ancestor symlink/junction inside rootDir -> assertSafePathInsideRoot must reject!
+      const linkParent = path.join(tmpDir, 'linked-ancestor');
+      fs.symlinkSync(outsideDir, linkParent, process.platform === 'win32' ? 'junction' : 'dir');
+      assert.throws(
+        () => runtime.assertSafePathInsideRoot(tmpDir, path.join(linkParent, 'nested', 'file.gguf')),
+        (err) => err && err.code === 'QWEN3_ASR_PATH_UNSAFE',
+      );
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

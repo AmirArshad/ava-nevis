@@ -805,7 +805,7 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
           }],
         }),
         cancelTranscriptionEngineSetup: async (opts) => {
-          cancelCalls.push(opts);
+          cancelCalls.push({ ...opts });
           return { ok: true };
         },
       },
@@ -1021,4 +1021,508 @@ test('an upgrade and the step it is running count as one download', () => {
   // An unrelated download is still listed beside it.
   const withSpeakers = applyAiAddonProgress(state, { feature: 'diarization', operation: 'setup', phase: 'downloading' });
   assert.equal(buildDownloadsIndicatorView(withSpeakers).activeCount, 2);
+});
+
+test('hydrateActiveDownloadsSnapshot restores Qwen3-ASR downloads by source, feature, or engine and preserves fields (M5)', () => {
+  let state = createDownloadsIndicatorState();
+
+  // Hydrate via source: 'qwen3-asr' (0.6B)
+  state = hydrateActiveDownloadsSnapshot(state, {
+    items: [
+      {
+        id: 'qwen3-asr',
+        source: 'qwen3-asr',
+        modelId: 'qwen3-asr-0.6b',
+        operationId: 'qwen-op-1',
+        operation: 'install',
+        phase: 'downloading-model',
+        status: 'active',
+        downloadedBytes: 200 * 1024 * 1024,
+        totalBytes: 400 * 1024 * 1024,
+        cancellable: true,
+        startedAt: 500,
+      },
+    ],
+  }, { now: 1000 });
+
+  let entry = state.entries['qwen3-asr'];
+  assert.ok(entry);
+  assert.equal(entry.id, 'qwen3-asr');
+  assert.equal(entry.source, 'qwen3-asr');
+  assert.equal(entry.engine, 'qwen3-asr');
+  assert.equal(entry.modelId, 'qwen3-asr-0.6b');
+  assert.equal(entry.operationId, 'qwen-op-1');
+  assert.equal(entry.operation, 'install');
+  assert.equal(entry.phase, 'downloading-model');
+  assert.equal(entry.status, 'active');
+  assert.equal(entry.downloadedBytes, 200 * 1024 * 1024);
+  assert.equal(entry.totalBytes, 400 * 1024 * 1024);
+  assert.equal(entry.percent, 50);
+  assert.equal(entry.cancellable, true);
+  assert.equal(entry.label, 'Qwen3-ASR 0.6B');
+  assert.equal(entry.settingsTarget, 'transcription');
+
+  // Hydrate via engine: 'qwen3-asr' (1.7B) with cancelling status
+  state = hydrateActiveDownloadsSnapshot(state, {
+    items: [
+      {
+        id: 'qwen3-asr-1.7b',
+        feature: 'transcription',
+        engine: 'qwen3-asr',
+        modelId: 'qwen3-asr-1.7b',
+        operationId: 'qwen-op-2',
+        operation: 'install',
+        phase: 'downloading-runtime',
+        status: 'cancelling',
+        percent: 75,
+        cancellable: true,
+        startedAt: 700,
+      },
+    ],
+  }, { now: 1200 });
+
+  // Stale previous qwen3-asr entry is reconciled away
+  assert.equal(state.entries['qwen3-asr'], undefined);
+  entry = state.entries['qwen3-asr-1.7b'];
+  assert.ok(entry);
+  assert.equal(entry.engine, 'qwen3-asr');
+  assert.equal(entry.label, 'Qwen3-ASR 1.7B');
+  assert.equal(entry.operationId, 'qwen-op-2');
+  assert.equal(entry.status, 'cancelling');
+  assert.equal(entry.cancellable, false);
+  assert.equal(entry.percent, 75);
+
+  // Hydrate via feature: 'qwen3-asr'
+  const byFeature = hydrateActiveDownloadsSnapshot(createDownloadsIndicatorState(), {
+    items: [
+      {
+        feature: 'qwen3-asr',
+        modelId: 'qwen3-asr-1.7b',
+        operationId: 'qwen-op-3',
+        phase: 'extracting-runtime',
+        status: 'active',
+        cancellable: false,
+      },
+    ],
+  }, { now: 1500 });
+  const view = buildDownloadsIndicatorView(byFeature);
+  assert.equal(view.items.length, 1);
+  assert.equal(view.items[0].id, 'qwen3-asr');
+  assert.equal(view.items[0].engine, 'qwen3-asr');
+  assert.equal(view.items[0].label, 'Qwen3-ASR 1.7B');
+  assert.equal(view.items[0].operationId, 'qwen-op-3');
+  assert.equal(view.items[0].canCancel, false);
+});
+
+test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navigates to Qwen tab, and updates progress in place (M5/M6/L2)', async () => {
+  const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+  const transcriptionHelpers = require('../../src/renderer/transcription-engine-helpers');
+
+  function extractBalanced(marker) {
+    const start = appSource.indexOf(marker);
+    assert.notEqual(start, -1, `missing ${marker}`);
+    const open = appSource.indexOf('{', appSource.indexOf(') {', start));
+    let depth = 0;
+    for (let i = open; i < appSource.length; i += 1) {
+      if (appSource[i] === '{') depth += 1;
+      if (appSource[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return appSource.slice(start, i + 1);
+      }
+    }
+    assert.fail(`unbalanced ${marker}`);
+    return '';
+  }
+
+  function makeEl(tag, id = '') {
+    const classes = new Set();
+    const attrs = new Map();
+    const listeners = new Map();
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      id,
+      hidden: false,
+      disabled: false,
+      textContent: '',
+      title: '',
+      dataset: {},
+      style: {},
+      children: [],
+      parentNode: null,
+      replaceChildrenCount: 0,
+      scrollCalls: [],
+      get childNodes() { return this.children; },
+      get className() { return [...classes].join(' '); },
+      set className(value) {
+        classes.clear();
+        for (const token of String(value || '').split(/\s+/).filter(Boolean)) classes.add(token);
+      },
+      classList: {
+        add(...names) { names.forEach((n) => classes.add(n)); },
+        remove(...names) { names.forEach((n) => classes.delete(n)); },
+        contains(name) { return classes.has(name); },
+        toggle(name, force) {
+          if (force === undefined) {
+            if (classes.has(name)) classes.delete(name);
+            else classes.add(name);
+          } else if (force) {
+            classes.add(name);
+          } else {
+            classes.delete(name);
+          }
+        },
+      },
+      setAttribute(name, value) { attrs.set(name, String(value)); },
+      getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
+      removeAttribute(name) { attrs.delete(name); },
+      append(...items) {
+        for (const item of items) this.appendChild(item);
+      },
+      appendChild(child) {
+        if (child && child._isFragment) {
+          for (const nested of [...child.children]) this.appendChild(nested);
+          return child;
+        }
+        if (child.parentNode) child.remove();
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      insertBefore(child, ref) {
+        if (child.parentNode) child.remove();
+        child.parentNode = this;
+        const idx = ref ? this.children.indexOf(ref) : -1;
+        if (idx === -1) this.children.push(child);
+        else this.children.splice(idx, 0, child);
+        return child;
+      },
+      remove() {
+        if (!this.parentNode) return;
+        const idx = this.parentNode.children.indexOf(this);
+        if (idx !== -1) this.parentNode.children.splice(idx, 1);
+        this.parentNode = null;
+      },
+      replaceChildren(...items) {
+        this.replaceChildrenCount += 1;
+        for (const c of [...this.children]) c.parentNode = null;
+        this.children = [];
+        for (const item of items) this.appendChild(item);
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener() {},
+      dispatch(type, event = {}) {
+        const evt = { target: this, preventDefault() {}, ...event };
+        for (const fn of listeners.get(type) || []) fn(evt);
+      },
+      contains(node) {
+        let cur = node;
+        while (cur) {
+          if (cur === this) return true;
+          cur = cur.parentNode;
+        }
+        return false;
+      },
+      closest(selector) {
+        let cur = this;
+        while (cur) {
+          if (selector === '[hidden]' && cur.hidden) return cur;
+          if (selector === '[data-download-action]' && cur.dataset.downloadAction) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      querySelector(selector) {
+        const walk = (node) => {
+          for (const child of node.children) {
+            if (selector === 'button:not([disabled])' && child.tagName === 'BUTTON' && !child.disabled) return child;
+            if (selector.startsWith('.') && child.classList.contains(selector.slice(1))) return child;
+            if (selector === '[data-download-action="settings"]' && child.dataset.downloadAction === 'settings') return child;
+            if (selector === '[data-download-action="dismiss"]' && child.dataset.downloadAction === 'dismiss') return child;
+            if (selector === '.downloads-item-actions > button:last-child'
+              && node.classList.contains('downloads-item-actions')
+              && child === node.children[node.children.length - 1]) return child;
+            const nested = walk(child);
+            if (nested) return nested;
+          }
+          return null;
+        };
+        return walk(this);
+      },
+      scrollIntoView(opts) {
+        this.scrollCalls.push(opts);
+      },
+      focus() {},
+    };
+    return el;
+  }
+
+  const container = makeEl('div', 'downloads-indicator');
+  container.hidden = true;
+  const trigger = makeEl('button', 'downloads-indicator-trigger');
+  const labelEl = makeEl('span', 'downloads-indicator-label');
+  const barEl = makeEl('span', 'downloads-indicator-bar');
+  const barFillEl = makeEl('span', 'downloads-indicator-bar-fill');
+  const failedEl = makeEl('span', 'downloads-indicator-failed');
+  const popover = makeEl('div', 'downloads-indicator-popover');
+  popover.hidden = true;
+  const summaryEl = makeEl('span', 'downloads-popover-summary');
+  const closeBtn = makeEl('button', 'downloads-popover-close');
+  const listEl = makeEl('div', 'downloads-popover-list');
+  const qwenModelList = makeEl('div', 'qwen-model-list');
+  const transcriptionSection = makeEl('section', 'transcription-settings');
+  const onboardingQwenProg = makeEl('div', 'onboarding-qwen-progress');
+  const onboardingQwenTrack = makeEl('div', 'onboarding-qwen-progress-track');
+  const onboardingQwenBar = makeEl('div', 'onboarding-qwen-progress-bar');
+  const onboardingQwenText = makeEl('p', 'onboarding-qwen-progress-text');
+  const onboardingQwenCancel = makeEl('button', 'onboarding-qwen-cancel-btn');
+  container.appendChild(trigger);
+  container.appendChild(popover);
+  popover.appendChild(closeBtn);
+  popover.appendChild(listEl);
+
+  const byId = new Map([
+    ['downloads-indicator', container],
+    ['downloads-indicator-trigger', trigger],
+    ['downloads-indicator-label', labelEl],
+    ['downloads-indicator-bar', barEl],
+    ['downloads-indicator-bar-fill', barFillEl],
+    ['downloads-indicator-failed', failedEl],
+    ['downloads-indicator-popover', popover],
+    ['downloads-popover-summary', summaryEl],
+    ['downloads-popover-close', closeBtn],
+    ['downloads-popover-list', listEl],
+    ['qwen-model-list', qwenModelList],
+    ['transcription-settings', transcriptionSection],
+    ['onboarding-qwen-progress', onboardingQwenProg],
+    ['onboarding-qwen-progress-track', onboardingQwenTrack],
+    ['onboarding-qwen-progress-bar', onboardingQwenBar],
+    ['onboarding-qwen-progress-text', onboardingQwenText],
+    ['onboarding-qwen-cancel-btn', onboardingQwenCancel],
+  ]);
+
+  const callOrder = [];
+  const cancelCalls = [];
+  let onboardingFullRenderCalls = 0;
+
+  const context = {
+    ...downloadsHelpers,
+    ...transcriptionHelpers,
+    applyDownloadsIndicatorAiAddonProgress: downloadsHelpers.applyAiAddonProgress,
+    applyDownloadsIndicatorParakeetProgress: downloadsHelpers.applyParakeetSetupProgress,
+    buildSetupCancellationOptions: (operationId) => ({ engine: 'parakeet', operationId }),
+    parakeetSetupProgressListenerBound: false,
+    downloadsIndicatorBound: false,
+    downloadsIndicatorState: downloadsHelpers.createDownloadsIndicatorState(),
+    downloadsIndicatorPopoverOpen: false,
+    downloadsIndicatorCustomCancelHandlers: new Map(),
+    parakeetEngineSettingsBusy: false,
+    parakeetEngineOperation: null,
+    parakeetSetupOperationId: null,
+    parakeetSetupProgress: null,
+    parakeetSetupCancelRequested: false,
+    qwenEngineStatus: {
+      engine: 'qwen3-asr',
+      status: 'not-installed',
+      supported: true,
+      device: 'cpu',
+      recommendedModelId: 'qwen3-asr-0.6b',
+      models: [
+        { id: 'qwen3-asr-0.6b', installed: false, ready: false, downloadBytes: 670_000_000, fit: { status: 'fits', hardBlocked: false } },
+        { id: 'qwen3-asr-1.7b', installed: false, ready: false, downloadBytes: 1_600_000_000, fit: { status: 'fits', hardBlocked: false } },
+      ],
+    },
+    qwenEngineSettingsBusy: false,
+    qwenEngineOperation: null,
+    qwenEngineOperationModelId: '',
+    qwenSetupProgress: null,
+    qwenSetupOperationId: null,
+    qwenSetupCancelRequested: false,
+    qwenSetupCancelSent: false,
+    qwenSetupOwnedByRenderer: false,
+    qwenEngineOperationError: '',
+    qwenEngineOperationErrorModelId: '',
+    onboardingWizardOpen: false,
+    onboardingWizardSteps: [{ id: 'transcription' }],
+    onboardingWizardStepIndex: 0,
+    getOnboardingHardwareContext: () => ({}),
+    getOnboardingQwenView: () => ({
+      isBusy: true,
+      canCancel: !context.qwenSetupCancelRequested,
+      cancelButtonLabel: context.qwenSetupCancelRequested ? 'Cancelling…' : 'Cancel',
+      progress: {
+        visible: true,
+        percent: context.qwenSetupProgress?.percent ?? null,
+        indeterminate: context.qwenSetupProgress?.percent == null,
+        text: context.qwenSetupProgress?.message || 'Downloading…',
+      },
+    }),
+    renderOnboardingWizard() {
+      onboardingFullRenderCalls += 1;
+    },
+    formatBytes: (b) => `${Math.round(Number(b) / (1024 * 1024))} MB`,
+    isQwenActionBlocked: () => Boolean(context.qwenEngineSettingsBusy),
+    renderTranscriptionEngineSettings() {},
+    refreshTranscriptionEngineStatus: async () => {},
+    refreshQwen3AsrEngineStatus: async () => {},
+    activateTab(tab) {
+      callOrder.push(`activateTab:${tab}`);
+    },
+    openSettingsAtAiAddons() {},
+    openSettingsAtDiarizationAddon() {},
+    setSettingsTranscriptionTab(tab) {
+      callOrder.push(`setSettingsTranscriptionTab:${tab}`);
+    },
+    transcriptionEnginePreferences: { activeEngine: 'parakeet', transcriptionLanguage: 'auto' },
+    getPreferredScrollBehavior: () => {
+      callOrder.push('scrollIntoView');
+      return 'auto';
+    },
+    addLog() {},
+    registerCleanup() {},
+    console,
+    document: {
+      activeElement: null,
+      querySelector: () => null,
+      getElementById: (id) => byId.get(id) || null,
+      createElement: (tag) => makeEl(tag),
+      createDocumentFragment: () => ({ _isFragment: true, children: [], appendChild(c) { this.children.push(c); return c; } }),
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    window: {
+      electronAPI: {
+        onTranscriptionEngineSetupProgress: () => () => {},
+        getActiveDownloadsState: async () => ({
+          items: [{
+            id: 'qwen3-asr',
+            source: 'qwen3-asr',
+            engine: 'qwen3-asr',
+            modelId: 'qwen3-asr-1.7b',
+            operationId: 'qwen-reloaded-77',
+            operation: 'install',
+            phase: 'downloading',
+            status: 'active',
+            downloadedBytes: 400 * 1024 * 1024,
+            totalBytes: 1600 * 1024 * 1024,
+            percent: 25,
+            cancellable: true,
+            startedAt: 1000,
+          }],
+        }),
+        cancelTranscriptionEngineSetup: async (opts) => {
+          cancelCalls.push({ ...opts });
+          return { ok: true };
+        },
+      },
+    },
+  };
+
+  vm.createContext(context);
+  vm.runInContext([
+    extractBalanced('function getQwen3AsrSettingsView() {'),
+    extractBalanced('function getQwenModelActionsSignature('),
+    extractBalanced('function updateQwen3AsrModelProgressInPlace('),
+    extractBalanced('function updateOnboardingQwenProgressInPlace() {'),
+    extractBalanced('function renderQwen3AsrSettings() {'),
+    extractBalanced('function updateQwenDownloadsIndicator('),
+    extractBalanced('function handleQwen3AsrSetupProgress('),
+    extractBalanced('async function sendQwen3AsrSetupCancellation() {'),
+    extractBalanced('function handleParakeetSetupProgress('),
+    extractBalanced('function ensureParakeetSetupProgressListener() {'),
+    extractBalanced('function resolveDownloadsIndicatorModelLabel('),
+    extractBalanced('function getUntrackedParakeetSetup('),
+    extractBalanced('function setDownloadsIndicatorState('),
+    extractBalanced('function upsertGlobalDownloadEntry('),
+    extractBalanced('function removeGlobalDownloadEntry('),
+    extractBalanced('function navigateToDownloadSettings('),
+    extractBalanced('async function cancelDownloadFromIndicator('),
+    extractBalanced('function openDownloadsPopover() {'),
+    extractBalanced('function closeDownloadsPopover('),
+    extractBalanced('function createDownloadsItemNode('),
+    extractBalanced('function updateDownloadsItemNode('),
+    extractBalanced('function renderDownloadsIndicator() {'),
+    extractBalanced('async function hydrateActiveDownloadsIndicator() {'),
+    extractBalanced('function setupDownloadsIndicator() {'),
+  ].join('\n'), context);
+
+  // M5: Hydrate active Qwen3-ASR download across reload
+  context.setupDownloadsIndicator();
+  await new Promise(setImmediate);
+
+  assert.equal(context.qwenSetupOperationId, 'qwen-reloaded-77');
+  assert.equal(context.qwenEngineOperationModelId, 'qwen3-asr-1.7b');
+  assert.equal(context.qwenEngineOperation, 'install');
+  assert.equal(context.qwenEngineSettingsBusy, true);
+  assert.equal(context.qwenSetupCancelRequested, false);
+  assert.equal(listEl.children.length, 1);
+  assert.equal(listEl.children[0].querySelector('.downloads-item-label').textContent, 'Qwen3-ASR 1.7B');
+
+  // L2: Clicking "View in Settings" selects Qwen tab BEFORE scrolling
+  const settingsBtn = listEl.children[0].querySelector('[data-download-action="settings"]');
+  listEl.dispatch('click', { target: settingsBtn });
+  assert.deepEqual(callOrder, [
+    'activateTab:settings',
+    'setSettingsTranscriptionTab:qwen3-asr',
+    'scrollIntoView',
+  ]);
+  assert.equal(transcriptionSection.scrollCalls.length, 1);
+
+  // M6: Initial structural render creates rows; subsequent downloading ticks update IN PLACE without replaceChildren
+  context.renderQwen3AsrSettings();
+  assert.equal(qwenModelList.replaceChildrenCount, 1);
+  const initialRow = qwenModelList.children.find((row) => row.dataset.modelId === 'qwen3-asr-1.7b');
+  assert.ok(initialRow);
+
+  context.handleQwen3AsrSetupProgress({
+    engine: 'qwen3-asr',
+    modelId: 'qwen3-asr-1.7b',
+    operationId: 'qwen-reloaded-77',
+    phase: 'downloading',
+    downloadedBytes: 800 * 1024 * 1024,
+    totalBytes: 1600 * 1024 * 1024,
+    percent: 50,
+  });
+  assert.equal(qwenModelList.replaceChildrenCount, 1, 'downloading tick must not call replaceChildren');
+  assert.equal(qwenModelList.children.find((row) => row.dataset.modelId === 'qwen3-asr-1.7b'), initialRow);
+  assert.equal(initialRow.querySelector('.progress-bar').style.width, '50%');
+  assert.equal(initialRow.querySelector('.progress-bar-container').getAttribute('aria-valuenow'), '50');
+  assert.match(initialRow.querySelector('.progress-text').textContent, /50%/);
+  assert.equal(onboardingFullRenderCalls, 0, 'closed onboarding modal must not re-render on progress ticks');
+
+  // M6: When onboarding is open on transcription step, progress updates in place without full renderOnboardingWizard()
+  context.onboardingWizardOpen = true;
+  onboardingQwenProg.hidden = false;
+  onboardingQwenCancel.hidden = false;
+  context.handleQwen3AsrSetupProgress({
+    engine: 'qwen3-asr',
+    modelId: 'qwen3-asr-1.7b',
+    operationId: 'qwen-reloaded-77',
+    phase: 'downloading',
+    downloadedBytes: 1200 * 1024 * 1024,
+    totalBytes: 1600 * 1024 * 1024,
+    percent: 75,
+    message: 'Downloading 75%',
+  });
+  assert.equal(onboardingFullRenderCalls, 0, 'open onboarding transcription step updates Qwen progress in place');
+  assert.equal(onboardingQwenBar.style.width, '75%');
+  assert.equal(onboardingQwenTrack.getAttribute('aria-valuenow'), '75');
+  assert.equal(onboardingQwenText.textContent, 'Downloading 75%');
+
+  // M6: Structural phase transition (downloading -> verifying) triggers structural re-render
+  context.handleQwen3AsrSetupProgress({
+    engine: 'qwen3-asr',
+    modelId: 'qwen3-asr-1.7b',
+    operationId: 'qwen-reloaded-77',
+    phase: 'verifying',
+  });
+  assert.equal(qwenModelList.replaceChildrenCount, 2, 'phase transition must re-render structurally');
+
+  // M5: Cancel from popover passes { engine: 'qwen3-asr', operationId }
+  const cancelBtn = listEl.children[0].querySelector('.downloads-item-actions > button:last-child');
+  listEl.dispatch('click', { target: cancelBtn });
+  await new Promise(setImmediate);
+  assert.deepEqual(cancelCalls, [{ engine: 'qwen3-asr', operationId: 'qwen-reloaded-77' }]);
 });

@@ -17,7 +17,7 @@ import uuid
 import wave
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple, Union
+from typing import Callable, Iterator, List, Optional, Sequence, Tuple, Union
 
 
 SAMPLE_RATE = 16000
@@ -419,6 +419,188 @@ class ChunkedAudioSession:
         self.cleanup()
 
 
+class AudioChunkPlan:
+    """Planned chunk windows and jailed temp directory for incremental decoding."""
+
+    def __init__(
+        self,
+        *,
+        source_path: Path,
+        ffmpeg_path: str,
+        windows: List[Tuple[float, float]],
+        temp_dir: Path,
+        temp_root: Path,
+        duration_sec: float,
+        single_full_file: bool = False,
+    ) -> None:
+        self.source_path = source_path
+        self.ffmpeg_path = ffmpeg_path
+        self.windows = windows
+        self.temp_dir = temp_dir
+        self.temp_root = temp_root
+        self.duration_sec = duration_sec
+        self.single_full_file = single_full_file
+        self._cleaned = False
+
+    def cleanup(self) -> bool:
+        if self._cleaned:
+            return False
+        self._cleaned = True
+        return cleanup_jailed_temp_dir(self.temp_dir, temp_root=self.temp_root)
+
+    def __enter__(self) -> "AudioChunkPlan":
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.cleanup()
+
+
+def plan_audio_chunks(
+    audio_path: Union[str, Path],
+    *,
+    ffmpeg_path: Optional[str] = None,
+    temp_root: Optional[Union[str, Path]] = None,
+    max_chunk_sec: float = DEFAULT_MAX_CHUNK_SEC,
+    single_chunk_max_sec: float = HARD_MAX_CHUNK_SEC,
+    overlap_sec: float = DEFAULT_OVERLAP_SEC,
+    min_chunk_sec: float = DEFAULT_MIN_CHUNK_SEC,
+    noise_db: float = DEFAULT_SILENCE_NOISE_DB,
+    min_silence_sec: float = DEFAULT_MIN_SILENCE_SEC,
+    cancel_check: Optional[Callable[[], None]] = None,
+) -> AudioChunkPlan:
+    """Plan chunk windows for ``audio_path`` inside a jailed temp dir without decoding WAVs yet.
+
+    Checks ``cancel_check`` before probing duration, before running ``silencedetect``,
+    and after ``silencedetect`` completes. Cleans up the jailed temp dir on any error.
+    """
+    if cancel_check is not None:
+        cancel_check()
+
+    source = Path(audio_path)
+    if not source.is_file():
+        raise Qwen3AsrChunkingError(f"Audio file not found: {source}")
+
+    ffmpeg = resolve_ffmpeg_path(ffmpeg_path)
+    if cancel_check is not None:
+        cancel_check()
+
+    duration_sec = probe_audio_duration(source, ffmpeg_path=ffmpeg)
+    if cancel_check is not None:
+        cancel_check()
+
+    job_dir, resolved_root = create_jailed_temp_dir(temp_root=temp_root)
+
+    try:
+        if duration_sec == 0:
+            return AudioChunkPlan(
+                source_path=source,
+                ffmpeg_path=ffmpeg,
+                windows=[],
+                temp_dir=job_dir,
+                temp_root=resolved_root,
+                duration_sec=0.0,
+                single_full_file=False,
+            )
+
+        bounded_max = min(max(1.0, float(max_chunk_sec)), HARD_MAX_CHUNK_SEC)
+        bounded_single_max = min(max(bounded_max, float(single_chunk_max_sec)), HARD_MAX_CHUNK_SEC)
+
+        if duration_sec <= bounded_single_max + 1e-6:
+            return AudioChunkPlan(
+                source_path=source,
+                ffmpeg_path=ffmpeg,
+                windows=[(0.0, round(duration_sec, 6))],
+                temp_dir=job_dir,
+                temp_root=resolved_root,
+                duration_sec=duration_sec,
+                single_full_file=True,
+            )
+
+        if cancel_check is not None:
+            cancel_check()
+        silences = detect_silences(
+            source,
+            ffmpeg_path=ffmpeg,
+            noise_db=noise_db,
+            min_silence_sec=min_silence_sec,
+        )
+        if cancel_check is not None:
+            cancel_check()
+
+        raw_windows = plan_chunk_windows(
+            duration_sec,
+            silences=silences,
+            max_chunk_sec=bounded_max,
+            single_chunk_max_sec=bounded_single_max,
+            overlap_sec=overlap_sec,
+            min_chunk_sec=min_chunk_sec,
+        )
+        windows = [
+            (start_sec, end_sec)
+            for start_sec, end_sec in raw_windows
+            if round(max(0.0, end_sec - start_sec), 6) > 0
+        ]
+        return AudioChunkPlan(
+            source_path=source,
+            ffmpeg_path=ffmpeg,
+            windows=windows,
+            temp_dir=job_dir,
+            temp_root=resolved_root,
+            duration_sec=duration_sec,
+            single_full_file=False,
+        )
+    except BaseException:
+        cleanup_jailed_temp_dir(job_dir, temp_root=resolved_root)
+        raise
+
+
+def decode_single_chunk(
+    plan: AudioChunkPlan,
+    index: int,
+    start_sec: float,
+    end_sec: float,
+) -> AudioChunk:
+    """Decode one planned chunk window into ``plan.temp_dir``."""
+    chunk_dur = round(max(0.0, end_sec - start_sec), 6)
+    wav_path = plan.temp_dir / f"chunk_{index:04d}.wav"
+    if plan.single_full_file and index == 0:
+        decode_wav_chunk(plan.source_path, wav_path, ffmpeg_path=plan.ffmpeg_path)
+    else:
+        decode_wav_chunk(
+            plan.source_path,
+            wav_path,
+            ffmpeg_path=plan.ffmpeg_path,
+            start_sec=start_sec,
+            duration_sec=chunk_dur,
+        )
+    return AudioChunk(
+        index=index,
+        path=str(wav_path),
+        start_sec=start_sec,
+        end_sec=end_sec,
+        duration_sec=chunk_dur,
+    )
+
+
+def iter_audio_chunks(
+    plan: AudioChunkPlan,
+    *,
+    cancel_check: Optional[Callable[[], None]] = None,
+) -> Iterator[AudioChunk]:
+    """Yield one decoded chunk WAV at a time and unlink it immediately after use."""
+    for idx, (start_sec, end_sec) in enumerate(plan.windows):
+        if cancel_check is not None:
+            cancel_check()
+        chunk = decode_single_chunk(plan, idx, start_sec, end_sec)
+        try:
+            yield chunk
+        finally:
+            try:
+                Path(chunk.path).unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def segment_audio_to_chunks(
     audio_path: Union[str, Path],
     *,
@@ -436,87 +618,28 @@ def segment_audio_to_chunks(
     On any error during segmentation, the created temporary directory is cleaned up
     before re-raising.
     """
-    source = Path(audio_path)
-    if not source.is_file():
-        raise Qwen3AsrChunkingError(f"Audio file not found: {source}")
-
-    ffmpeg = resolve_ffmpeg_path(ffmpeg_path)
-    duration_sec = probe_audio_duration(source, ffmpeg_path=ffmpeg)
-    job_dir, resolved_root = create_jailed_temp_dir(temp_root=temp_root)
-
+    plan = plan_audio_chunks(
+        audio_path,
+        ffmpeg_path=ffmpeg_path,
+        temp_root=temp_root,
+        max_chunk_sec=max_chunk_sec,
+        single_chunk_max_sec=single_chunk_max_sec,
+        overlap_sec=overlap_sec,
+        min_chunk_sec=min_chunk_sec,
+        noise_db=noise_db,
+        min_silence_sec=min_silence_sec,
+    )
     try:
-        if duration_sec == 0:
-            return ChunkedAudioSession(
-                chunks=[],
-                temp_dir=job_dir,
-                temp_root=resolved_root,
-                duration_sec=0.0,
-            )
-
-        bounded_max = min(max(1.0, float(max_chunk_sec)), HARD_MAX_CHUNK_SEC)
-        bounded_single_max = min(max(bounded_max, float(single_chunk_max_sec)), HARD_MAX_CHUNK_SEC)
-
-        if duration_sec <= bounded_single_max + 1e-6:
-            wav_path = job_dir / "chunk_0000.wav"
-            decode_wav_chunk(source, wav_path, ffmpeg_path=ffmpeg)
-            chunk = AudioChunk(
-                index=0,
-                path=str(wav_path),
-                start_sec=0.0,
-                end_sec=round(duration_sec, 6),
-                duration_sec=round(duration_sec, 6),
-            )
-            return ChunkedAudioSession(
-                chunks=[chunk],
-                temp_dir=job_dir,
-                temp_root=resolved_root,
-                duration_sec=duration_sec,
-            )
-
-        silences = detect_silences(
-            source,
-            ffmpeg_path=ffmpeg,
-            noise_db=noise_db,
-            min_silence_sec=min_silence_sec,
-        )
-        windows = plan_chunk_windows(
-            duration_sec,
-            silences=silences,
-            max_chunk_sec=bounded_max,
-            single_chunk_max_sec=bounded_single_max,
-            overlap_sec=overlap_sec,
-            min_chunk_sec=min_chunk_sec,
-        )
-
-        chunks: List[AudioChunk] = []
-        for idx, (start_sec, end_sec) in enumerate(windows):
-            chunk_dur = round(max(0.0, end_sec - start_sec), 6)
-            if chunk_dur <= 0:
-                continue
-            wav_path = job_dir / f"chunk_{idx:04d}.wav"
-            decode_wav_chunk(
-                source,
-                wav_path,
-                ffmpeg_path=ffmpeg,
-                start_sec=start_sec,
-                duration_sec=chunk_dur,
-            )
-            chunks.append(
-                AudioChunk(
-                    index=idx,
-                    path=str(wav_path),
-                    start_sec=start_sec,
-                    end_sec=end_sec,
-                    duration_sec=chunk_dur,
-                )
-            )
-
+        chunks = [
+            decode_single_chunk(plan, idx, start_sec, end_sec)
+            for idx, (start_sec, end_sec) in enumerate(plan.windows)
+        ]
         return ChunkedAudioSession(
             chunks=chunks,
-            temp_dir=job_dir,
-            temp_root=resolved_root,
-            duration_sec=duration_sec,
+            temp_dir=plan.temp_dir,
+            temp_root=plan.temp_root,
+            duration_sec=plan.duration_sec,
         )
-    except Exception:
-        cleanup_jailed_temp_dir(job_dir, temp_root=resolved_root)
+    except BaseException:
+        plan.cleanup()
         raise

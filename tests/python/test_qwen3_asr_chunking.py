@@ -16,7 +16,9 @@ from backend.transcription.qwen3_asr_chunking import (
     Qwen3AsrChunkingError,
     cleanup_jailed_temp_dir,
     create_jailed_temp_dir,
+    iter_audio_chunks,
     parse_silencedetect_output,
+    plan_audio_chunks,
     plan_chunk_windows,
     segment_audio_to_chunks,
 )
@@ -214,3 +216,90 @@ def test_cleanup_jailed_temp_dir_refuses_outside_root(tmp_path):
     assert job_dir.exists()
     assert cleanup_jailed_temp_dir(job_dir, temp_root=resolved_root) is True
     assert not job_dir.exists()
+
+
+def test_iter_audio_chunks_decodes_and_unlinks_one_chunk_at_a_time(tmp_path, monkeypatch):
+    audio = _write_pcm_wav(tmp_path / "long_inc.wav", duration_sec=62.0)
+    ffmpeg_bin = tmp_path / "ffmpeg.exe"
+    ffmpeg_bin.write_bytes(b"fake-ffmpeg")
+    temp_root = tmp_path / "temp_root"
+
+    def fake_run(cmd, **kwargs):
+        if "-af" in cmd:
+            return SimpleNamespace(
+                returncode=0,
+                stdout="",
+                stderr=(
+                    "[silencedetect] silence_start: 25.0\n"
+                    "[silencedetect] silence_end: 26.0\n"
+                    "[silencedetect] silence_start: 51.0\n"
+                    "[silencedetect] silence_end: 52.0\n"
+                ),
+            )
+        out_path = Path(cmd[-1])
+        _write_pcm_wav(out_path, duration_sec=5.0)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(chunking.subprocess, "run", fake_run)
+
+    with plan_audio_chunks(
+        audio,
+        ffmpeg_path=str(ffmpeg_bin),
+        temp_root=temp_root,
+        max_chunk_sec=28.0,
+    ) as plan:
+        assert len(plan.windows) == 3
+        # No WAV files should exist yet before iteration begins.
+        assert list(plan.temp_dir.glob("*.wav")) == []
+
+        seen_paths = []
+        for chunk in iter_audio_chunks(plan):
+            wav_files = list(plan.temp_dir.glob("*.wav"))
+            assert wav_files == [Path(chunk.path)]
+            for prev_path in seen_paths:
+                assert not prev_path.exists()
+            seen_paths.append(Path(chunk.path))
+
+        assert len(seen_paths) == 3
+        assert list(plan.temp_dir.glob("*.wav")) == []
+        job_dir = plan.temp_dir
+
+    assert not job_dir.exists()
+
+
+def test_plan_audio_chunks_honors_cancel_check_before_silencedetect_and_cleans_up(tmp_path, monkeypatch):
+    audio = _write_pcm_wav(tmp_path / "cancel_prep.wav", duration_sec=62.0)
+    ffmpeg_bin = tmp_path / "ffmpeg.exe"
+    ffmpeg_bin.write_bytes(b"fake-ffmpeg")
+    temp_root = tmp_path / "temp_root"
+
+    ffmpeg_calls = []
+
+    def fake_run(cmd, **kwargs):
+        ffmpeg_calls.append(cmd)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(chunking.subprocess, "run", fake_run)
+
+    class _Cancelled(RuntimeError):
+        pass
+
+    check_count = 0
+
+    def cancel_before_silencedetect():
+        nonlocal check_count
+        check_count += 1
+        # 1st check: start, 2nd: after ffmpeg resolve, 3rd: after probe, 4th: before silencedetect
+        if check_count >= 4:
+            raise _Cancelled("cancelled during prep")
+
+    with pytest.raises(_Cancelled, match="cancelled during prep"):
+        plan_audio_chunks(
+            audio,
+            ffmpeg_path=str(ffmpeg_bin),
+            temp_root=temp_root,
+            cancel_check=cancel_before_silencedetect,
+        )
+
+    assert ffmpeg_calls == []
+    assert list(temp_root.iterdir()) == []

@@ -134,6 +134,25 @@ says they were saved without a transcript.
 return a cached answer. Without it (Settings, **Recheck**) main reads the disk again and
 drops the cached answer. Setup, validation, removal and refused transcription admission drop it too.
 
+### Qwen3-ASR engine options & status (`v0.5.2`)
+
+The same five transcription-engine channels (`get-transcription-engine-status`,
+`setup-transcription-engine`, `cancel-transcription-engine-setup`,
+`validate-transcription-engine`, `remove-transcription-engine`) accept
+`{ engine: 'qwen3-asr', modelId?: 'qwen3-asr-0.6b' | 'qwen3-asr-1.7b', device?, repair? }`.
+Status returns a canonical array in `models` (`id`, `variant`, `displayName`, `installed`,
+`ready`, `needsRepair`, `status`, `downloadBytes`, `modelBytes`, `requiredFreeBytes`,
+`fit`) alongside `recommendedModelId`, `activeModelId`, `device`, `cpuSupportsAvx2`,
+`hasCuda13`, `runtimeInstalled`, `runtimeId`, `runtimeDownloadBytes`, and `storageBytes`.
+Store builds (`allowsRuntimeCodeDownload === false`) report `supported: false` and fail closed
+on setup, validation, and compute with `STORE_RUNTIME_DOWNLOAD_DISABLED` while keeping
+removal available. `transcription-engine-setup-progress` and `get-active-downloads-state`
+carry `engine: 'qwen3-asr'`, `modelId`, `operationId`, and bounded `percent`. Recording,
+import, Retry, and resume requests accept `{ engine: 'qwen3-asr', modelId, language,
+contextTerms?, device? }` and persist `transcriptionEngine: 'qwen3-asr'`,
+`transcriptionModelId`, `transcriptionDevice`, `transcriptionComputeType`, `detectedLanguage`,
+and `languageSource`.
+
 ### Speaker labels
 
 `update-meeting` accepts a per-speaker `speakerNames` patch with

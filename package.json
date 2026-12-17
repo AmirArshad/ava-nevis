@@ -290,6 +290,7 @@
     "files": [
       "src/**/*",
       "build/parakeet/*.lock.json",
+      "build/qwen3-asr/*.lock.json",
       "THIRD_PARTY_NOTICES.md",
       "legal/**/*",
       "package.json",

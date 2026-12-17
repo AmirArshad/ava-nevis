@@ -1026,6 +1026,7 @@ transcriptionService = createTranscriptionService({
   isCapturedAudioOnly: (audioPath) => capturedTranscriptionBridge.isAudioOnly(audioPath),
   getBackendModuleArgs,
   enqueueAiComputeAction: enqueueGpuExclusiveComputeAction,
+  enqueueGpuResourceAction: enqueueGpuResourceActionWithUnload,
   createAbortableComputeAction: createGpuExclusiveAbortableComputeAction,
   hasPendingAiComputeWork: () => aiComputeActionQueue.hasPendingWork(),
   getCachedCudaStatus,
@@ -1069,6 +1070,7 @@ audioImportService.registerIpc(ipcMain);
 const {
   cleanupGuidedTranscriptTempFiles,
   cleanupParakeetDecodeTempDirs,
+  cleanupQwen3AsrTempDirs,
 } = transcriptionService;
 
 summaryService = createSummaryService({
@@ -1843,6 +1845,9 @@ function runDeferredStartupTasks() {
   });
   void cleanupParakeetDecodeTempDirs().catch((error) => {
     console.warn('Could not clean Parakeet decode temp dirs:', error?.message || error);
+  });
+  void cleanupQwen3AsrTempDirs().catch((error) => {
+    console.warn('Could not clean Qwen3-ASR temp dirs:', error?.message || error);
   });
 
   // Best-effort cleanup of retired legacy diarization dependencies/token files

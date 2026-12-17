@@ -381,6 +381,7 @@ let qwenSetupProgress = null;
 let qwenSetupOperationId = null;
 let qwenSetupCancelRequested = false;
 let qwenSetupCancelSent = false;
+let qwenSetupOwnedByRenderer = false;
 let qwenEngineOperationError = '';
 let qwenEngineOperationErrorModelId = '';
 let settingsTranscriptionActiveTab = 'parakeet';
@@ -11277,13 +11278,11 @@ function isQwenActionBlocked() {
   );
 }
 
-function renderQwen3AsrSettings() {
-  const listEl = document.getElementById('qwen-model-list');
-  if (!listEl || typeof buildQwen3AsrSettingsView !== 'function') return;
-
+function getQwen3AsrSettingsView() {
+  if (typeof buildQwen3AsrSettingsView !== 'function') return null;
   const activeEngine = transcriptionEnginePreferences?.activeEngine || 'parakeet';
   const activeModelId = transcriptionEnginePreferences?.qwen3Asr?.modelId || 'qwen3-asr-0.6b';
-  const view = buildQwen3AsrSettingsView({
+  return buildQwen3AsrSettingsView({
     status: qwenEngineStatus,
     activeEngine,
     activeModelId,
@@ -11296,6 +11295,127 @@ function renderQwen3AsrSettings() {
     actionBlocked: isQwenActionBlocked(),
     formatBytes,
   });
+}
+
+function getQwenModelActionsSignature(actions) {
+  return Array.isArray(actions)
+    ? actions.map((action) => `${action.id}:${action.variant}`).join(',')
+    : '';
+}
+
+function updateQwen3AsrModelProgressInPlace(modelId) {
+  const listEl = document.getElementById('qwen-model-list');
+  const view = getQwen3AsrSettingsView();
+  if (!listEl || !view) return false;
+
+  const targetId = modelId
+    ? (typeof normalizeQwenModelId === 'function' ? normalizeQwenModelId(modelId) : String(modelId))
+    : qwenEngineOperationModelId;
+  if (!targetId) return false;
+
+  const model = view.models.find((entry) => entry.id === targetId);
+  if (!model) return false;
+
+  const rows = Array.from(listEl.children || []);
+  const row = rows.find((child) => child?.dataset?.modelId === model.id) || null;
+  if (!row) return false;
+
+  const expectedActionsSig = getQwenModelActionsSignature(model.actions);
+  const progressWrap = row.querySelector('.transcription-engine-progress');
+  const errorEl = row.querySelector('.transcription-engine-operation-error');
+  const wantsProgress = Boolean(model.progress && model.progress.visible);
+  const wantsError = Boolean(model.errorText);
+
+  if (row.dataset.modelState !== model.state
+      || row.dataset.actionsSignature !== expectedActionsSig
+      || Boolean(progressWrap) !== wantsProgress
+      || Boolean(errorEl) !== wantsError) {
+    return false;
+  }
+
+  if (wantsProgress && progressWrap) {
+    const track = progressWrap.querySelector('.progress-bar-container');
+    const bar = progressWrap.querySelector('.progress-bar');
+    const text = progressWrap.querySelector('.progress-text');
+    if (track) {
+      if (model.progress.percent == null) {
+        track.removeAttribute?.('aria-valuenow');
+      } else {
+        track.setAttribute('aria-valuenow', String(model.progress.percent));
+      }
+    }
+    if (bar) {
+      bar.classList.toggle('is-indeterminate', Boolean(model.progress.indeterminate));
+      bar.style.width = model.progress.percent == null ? '28%' : `${model.progress.percent}%`;
+    }
+    if (text) {
+      text.textContent = model.progress.text || '';
+    }
+  }
+
+  const actionsEl = row.querySelector('.transcription-model-actions');
+  if (actionsEl) {
+    const buttons = Array.from(actionsEl.children || []);
+    for (const action of model.actions) {
+      const btn = buttons.find((el) => el?.dataset?.qwenAction === action.id);
+      if (btn) {
+        btn.disabled = Boolean(action.disabled);
+        btn.textContent = action.label;
+      }
+    }
+  }
+
+  return true;
+}
+
+function updateOnboardingQwenProgressInPlace() {
+  if (typeof onboardingWizardOpen === 'undefined' || !onboardingWizardOpen) {
+    return true;
+  }
+  const activeStep = Array.isArray(onboardingWizardSteps)
+    ? onboardingWizardSteps[onboardingWizardStepIndex]
+    : null;
+  if (!activeStep || activeStep.id !== 'transcription') {
+    return false;
+  }
+  if (typeof getOnboardingQwenView !== 'function' || typeof getOnboardingHardwareContext !== 'function') {
+    return false;
+  }
+  const effectiveQwen = getOnboardingQwenView(getOnboardingHardwareContext());
+  if (!effectiveQwen) return false;
+
+  const qwenProgWrap = document.getElementById('onboarding-qwen-progress');
+  const qwenProgTrack = document.getElementById('onboarding-qwen-progress-track');
+  const qwenProgBar = document.getElementById('onboarding-qwen-progress-bar');
+  const qwenProgText = document.getElementById('onboarding-qwen-progress-text');
+  const qwenCancelBtn = document.getElementById('onboarding-qwen-cancel-btn');
+
+  if (!qwenProgWrap || !qwenCancelBtn) return false;
+  if (Boolean(!qwenProgWrap.hidden) !== Boolean(effectiveQwen.progress && effectiveQwen.progress.visible)
+      || Boolean(!qwenCancelBtn.hidden) !== Boolean(effectiveQwen.isBusy)) {
+    return false;
+  }
+
+  if (qwenProgBar) {
+    qwenProgBar.classList.toggle('is-indeterminate', Boolean(effectiveQwen.progress.indeterminate));
+    qwenProgBar.style.width = effectiveQwen.progress.percent == null ? '28%' : `${effectiveQwen.progress.percent}%`;
+  }
+  if (qwenProgTrack) {
+    if (effectiveQwen.progress.percent == null) qwenProgTrack.removeAttribute?.('aria-valuenow');
+    else qwenProgTrack.setAttribute('aria-valuenow', String(effectiveQwen.progress.percent));
+  }
+  if (qwenProgText) {
+    qwenProgText.textContent = effectiveQwen.progress.text || '';
+  }
+  qwenCancelBtn.disabled = !effectiveQwen.canCancel;
+  qwenCancelBtn.textContent = effectiveQwen.cancelButtonLabel || 'Cancel';
+  return true;
+}
+
+function renderQwen3AsrSettings() {
+  const listEl = document.getElementById('qwen-model-list');
+  const view = getQwen3AsrSettingsView();
+  if (!listEl || !view) return;
 
   const unsupportedEl = document.getElementById('qwen-engine-unsupported');
   if (unsupportedEl) {
@@ -11308,6 +11428,8 @@ function renderQwen3AsrSettings() {
     const row = document.createElement('div');
     row.className = 'transcription-model-row';
     row.dataset.modelId = model.id;
+    row.dataset.modelState = model.state;
+    row.dataset.actionsSignature = getQwenModelActionsSignature(model.actions);
 
     const heading = document.createElement('div');
     heading.className = 'transcription-model-heading';
@@ -11447,6 +11569,11 @@ function updateQwenDownloadsIndicator(event) {
   const isError = phase === 'error';
   upsertGlobalDownloadEntry({
     id: 'qwen3-asr',
+    source: 'qwen3-asr',
+    engine: 'qwen3-asr',
+    modelId: event?.modelId || qwenEngineOperationModelId || null,
+    operationId: event?.operationId || qwenSetupOperationId || null,
+    operation: event?.operation || qwenEngineOperation || 'install',
     label: `Qwen3-ASR ${modelMeta.shortLabel}`,
     status: isError ? 'error' : (qwenSetupCancelRequested ? 'cancelling' : 'active'),
     phase: phase || 'downloading',
@@ -11473,7 +11600,28 @@ function handleQwen3AsrSetupProgress(event) {
     }
     return;
   }
-  if (isTerminal) return;
+  if (isTerminal) {
+    if (!qwenSetupOwnedByRenderer) {
+      const finishedModelId = event.modelId ? String(event.modelId) : qwenEngineOperationModelId;
+      qwenEngineSettingsBusy = false;
+      qwenEngineOperation = null;
+      qwenEngineOperationModelId = '';
+      qwenSetupProgress = null;
+      qwenSetupOperationId = null;
+      qwenSetupCancelRequested = false;
+      qwenSetupCancelSent = false;
+      if (phase === 'error') {
+        qwenEngineOperationError = event.message || 'Qwen3-ASR setup failed.';
+        qwenEngineOperationErrorModelId = finishedModelId;
+      }
+      renderQwen3AsrSettings();
+      if (typeof onboardingWizardOpen !== 'undefined' && onboardingWizardOpen && typeof renderOnboardingWizard === 'function') {
+        renderOnboardingWizard();
+      }
+      void refreshQwen3AsrEngineStatus();
+    }
+    return;
+  }
   const operationId = String(event.operationId || '');
   if (qwenSetupOperationId && operationId && operationId !== qwenSetupOperationId) return;
   if (operationId) qwenSetupOperationId = operationId;
@@ -11488,7 +11636,15 @@ function handleQwen3AsrSetupProgress(event) {
     message: event.message,
   };
   if (qwenSetupCancelRequested) void sendQwen3AsrSetupCancellation();
-  renderTranscriptionEngineSettings();
+  const targetModelId = event.modelId ? String(event.modelId) : qwenEngineOperationModelId;
+  if (!updateQwen3AsrModelProgressInPlace(targetModelId)) {
+    renderQwen3AsrSettings();
+  }
+  if (typeof onboardingWizardOpen !== 'undefined' && onboardingWizardOpen) {
+    if (!updateOnboardingQwenProgressInPlace() && typeof renderOnboardingWizard === 'function') {
+      renderOnboardingWizard();
+    }
+  }
 }
 
 async function sendQwen3AsrSetupCancellation() {
@@ -11515,6 +11671,7 @@ async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess =
     ensureParakeetSetupProgressListener();
   }
   qwenEngineSettingsBusy = true;
+  qwenSetupOwnedByRenderer = true;
   qwenEngineOperation = repair ? 'repair' : 'install';
   qwenEngineOperationModelId = normalizedModelId;
   qwenSetupProgress = { phase: 'downloading', percent: null };
@@ -11568,6 +11725,7 @@ async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess =
     qwenSetupOperationId = null;
     qwenSetupCancelRequested = false;
     qwenSetupCancelSent = false;
+    qwenSetupOwnedByRenderer = false;
     await refreshQwen3AsrEngineStatus({ allowWhileBusy: true });
     qwenEngineSettingsBusy = false;
     if (savedErr) {
@@ -11584,7 +11742,14 @@ async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess =
 async function cancelQwen3AsrSetup() {
   if (!qwenEngineSettingsBusy) return;
   qwenSetupCancelRequested = true;
-  renderTranscriptionEngineSettings();
+  if (!updateQwen3AsrModelProgressInPlace(qwenEngineOperationModelId)) {
+    renderQwen3AsrSettings();
+  }
+  if (typeof onboardingWizardOpen !== 'undefined' && onboardingWizardOpen) {
+    if (!updateOnboardingQwenProgressInPlace() && typeof renderOnboardingWizard === 'function') {
+      renderOnboardingWizard();
+    }
+  }
   await sendQwen3AsrSetupCancellation();
 }
 
@@ -15592,10 +15757,29 @@ function removeGlobalDownloadEntry(id) {
   setDownloadsIndicatorState(removeCustomDownloadEntry(downloadsIndicatorState, id));
 }
 
-function navigateToDownloadSettings(target) {
+function navigateToDownloadSettings(target, downloadIdOrEntry = null) {
   closeDownloadsPopover({ restoreFocus: false });
   if (target === 'transcription') {
     activateTab('settings');
+    const entry = downloadIdOrEntry && typeof downloadIdOrEntry === 'object'
+      ? downloadIdOrEntry
+      : (typeof downloadIdOrEntry === 'string' && downloadIdOrEntry
+        ? downloadsIndicatorState?.entries?.[downloadIdOrEntry] || { id: downloadIdOrEntry }
+        : null);
+    const isQwenEntry = Boolean(
+      entry && (
+        entry.engine === 'qwen3-asr'
+        || entry.source === 'qwen3-asr'
+        || String(entry.id || '').startsWith('qwen3-asr')
+      ),
+    );
+    if (typeof setSettingsTranscriptionTab === 'function') {
+      if (isQwenEntry) {
+        setSettingsTranscriptionTab('qwen3-asr');
+      } else if (entry && (entry.source === 'parakeet' || entry.id === 'parakeet')) {
+        setSettingsTranscriptionTab('parakeet');
+      }
+    }
     const section = document.getElementById('transcription-settings');
     if (section && typeof section.scrollIntoView === 'function') {
       section.scrollIntoView({ block: 'start', behavior: getPreferredScrollBehavior() });
@@ -15635,6 +15819,27 @@ async function cancelDownloadFromIndicator(id) {
         await window.electronAPI.cancelTranscriptionEngineSetup(
           buildSetupCancellationOptions(entry.operationId),
         );
+      } else {
+        await hydrateActiveDownloadsIndicator();
+      }
+      return;
+    }
+
+    if (entry.source === 'qwen3-asr' || entry.engine === 'qwen3-asr' || String(entry.id || '').startsWith('qwen3-asr')) {
+      const opId = entry.operationId || (typeof qwenSetupOperationId !== 'undefined' ? qwenSetupOperationId : null);
+      if (typeof qwenSetupCancelRequested !== 'undefined') {
+        qwenSetupCancelRequested = true;
+      }
+      if (opId && typeof window.electronAPI?.cancelTranscriptionEngineSetup === 'function') {
+        if (typeof qwenSetupCancelSent !== 'undefined') {
+          qwenSetupCancelSent = true;
+        }
+        await window.electronAPI.cancelTranscriptionEngineSetup({
+          engine: 'qwen3-asr',
+          operationId: opId,
+        });
+      } else if (typeof qwenEngineSettingsBusy !== 'undefined' && qwenEngineSettingsBusy && typeof cancelQwen3AsrSetup === 'function') {
+        await cancelQwen3AsrSetup();
       } else {
         await hydrateActiveDownloadsIndicator();
       }
@@ -15811,6 +16016,7 @@ function updateDownloadsItemNode(row, item) {
   const settingsBtn = row.querySelector('[data-download-action="settings"]');
   if (settingsBtn) {
     settingsBtn.dataset.downloadTarget = item.settingsTarget || 'ai-addons';
+    settingsBtn.dataset.downloadId = item.id;
   }
 
   const primaryBtn = row.querySelector('.downloads-item-actions > button:last-child');
@@ -15935,11 +16141,54 @@ async function hydrateActiveDownloadsIndicator() {
   try {
     const snapshot = await window.electronAPI.getActiveDownloadsState();
     const wasUntracked = Boolean(getUntrackedParakeetSetup());
-    setDownloadsIndicatorState(hydrateActiveDownloadsSnapshot(downloadsIndicatorState, snapshot, {
+    const wasHydratedQwen = Boolean(
+      typeof qwenEngineSettingsBusy !== 'undefined'
+      && qwenEngineSettingsBusy
+      && (typeof qwenSetupOwnedByRenderer === 'undefined' || !qwenSetupOwnedByRenderer)
+      && downloadsIndicatorState?.entries
+      && Object.values(downloadsIndicatorState.entries).some(
+        (entry) => entry && (entry.source === 'qwen3-asr' || entry.engine === 'qwen3-asr') && entry.status !== 'error',
+      ),
+    );
+    const nextState = hydrateActiveDownloadsSnapshot(downloadsIndicatorState, snapshot, {
       resolveModelLabel: resolveDownloadsIndicatorModelLabel,
-    }));
+    });
+    const qwenEntry = Object.values(nextState.entries || {}).find(
+      (entry) => entry
+        && (entry.source === 'qwen3-asr' || entry.engine === 'qwen3-asr')
+        && (entry.status === 'active' || entry.status === 'cancelling'),
+    ) || null;
+    if (qwenEntry && typeof qwenEngineSettingsBusy !== 'undefined') {
+      if (qwenEntry.operationId) qwenSetupOperationId = qwenEntry.operationId;
+      if (qwenEntry.modelId) qwenEngineOperationModelId = qwenEntry.modelId;
+      qwenEngineOperation = qwenEntry.operation || 'install';
+      qwenEngineSettingsBusy = true;
+      qwenSetupCancelRequested = qwenEntry.status === 'cancelling';
+      qwenSetupProgress = {
+        phase: qwenEntry.phase || 'downloading',
+        percent: qwenEntry.percent,
+        downloadedBytes: qwenEntry.downloadedBytes,
+        totalBytes: qwenEntry.totalBytes,
+        speedBytesPerSec: qwenEntry.speedBytesPerSec,
+        etaSeconds: qwenEntry.etaSeconds,
+        message: qwenEntry.message,
+      };
+    }
+    setDownloadsIndicatorState(nextState);
     // The setup ended without a final event, so ask for its outcome.
     if (wasUntracked && !getUntrackedParakeetSetup()) await refreshTranscriptionEngineStatus();
+    if (wasHydratedQwen && !qwenEntry && typeof qwenEngineSettingsBusy !== 'undefined') {
+      qwenEngineSettingsBusy = false;
+      qwenEngineOperation = null;
+      qwenEngineOperationModelId = '';
+      qwenSetupOperationId = null;
+      qwenSetupCancelRequested = false;
+      qwenSetupCancelSent = false;
+      qwenSetupProgress = null;
+      if (typeof refreshQwen3AsrEngineStatus === 'function') {
+        await refreshQwen3AsrEngineStatus();
+      }
+    }
   } catch (error) {
     console.warn('Could not load active downloads state:', error);
   }
@@ -15990,7 +16239,7 @@ function setupDownloadsIndicator() {
       } else if (action === 'dismiss' && id) {
         dismissDownloadFailure(id);
       } else if (action === 'settings') {
-        navigateToDownloadSettings(actionBtn.dataset.downloadTarget || 'ai-addons');
+        navigateToDownloadSettings(actionBtn.dataset.downloadTarget || 'ai-addons', id);
       }
     });
   }

@@ -84,3 +84,16 @@ test('sanitizeContextTerms strips control chars and newlines, trims, and caps at
   const capped = qwen3Catalog.sanitizeContextTerms(longText);
   assert.equal(Array.from(capped).length, qwen3Catalog.QWEN3_ASR_MAX_CONTEXT_CHARS);
 });
+
+test('package.json bundles build/qwen3-asr/*.lock.json and loadQwen3AsrLock loads both models', () => {
+  const pkg = require('../../package.json');
+  const files = pkg && pkg.build && Array.isArray(pkg.build.files) ? pkg.build.files : [];
+  assert.equal(
+    files.includes('build/qwen3-asr/*.lock.json'),
+    true,
+    'package.json build.files must include build/qwen3-asr/*.lock.json',
+  );
+  const lock = qwen3Catalog.loadQwen3AsrLock();
+  assert.ok(lock.models['qwen3-asr-0.6b']);
+  assert.ok(lock.models['qwen3-asr-1.7b']);
+});

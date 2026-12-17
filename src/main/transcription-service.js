@@ -62,7 +62,10 @@ const {
   vadDir: parakeetVadDir,
   validateParakeet,
 } = require('./parakeet-setup');
-const { normalizeDistributionCapabilities } = require('./distribution-mode');
+const {
+  STORE_RUNTIME_DOWNLOAD_DISABLED,
+  normalizeDistributionCapabilities,
+} = require('./distribution-mode');
 const {
   PARAKEET_SUPPORTED_LANGUAGES,
   getAdapterSpec,
@@ -109,11 +112,14 @@ const {
   ENGINE_QWEN3_ASR,
   QWEN3_ASR_DEFAULT_MODEL_ID,
   getQwen3AsrModelSpec,
+  resolveQwen3AsrRuntimeSpec,
   sanitizeContextTerms,
 } = require('./qwen3-asr-catalog');
 const {
+  INSTALL_RECORD: QWEN3_ASR_INSTALL_RECORD,
   buildQwen3AsrChildEnv,
-  detectCpuAvx2Support,
+  detectCpuAvx2SupportAsync,
+  getCachedCpuAvx2Support,
   getQwen3AsrModelDir,
   getQwen3AsrRuntimeDir,
   getQwen3AsrRuntimeExecutablePath,
@@ -127,6 +133,135 @@ const {
   setupQwen3Asr,
   validateQwen3Asr,
 } = require('./qwen3-asr-setup');
+
+const QWEN3_ASR_STORE_DISABLED_REASON = 'Qwen3-ASR runtime downloads are not available in Microsoft Store builds.';
+const QWEN3_ASR_TEMP_DIR_NAME_RE = /^avanevis-qwen3-asr-[A-Za-z0-9._-]+$/;
+
+function comparablePathForJail(targetPath, pathModule = require('path')) {
+  const normalized = pathModule.normalize(String(targetPath || ''));
+  return (process.platform === 'win32' || process.platform === 'darwin')
+    ? normalized.toLowerCase()
+    : normalized;
+}
+
+async function resolveJailedQwen3AsrTempRoot(
+  userDataDir,
+  { create = false, fsModule = require('fs'), pathModule = require('path') } = {},
+) {
+  if (typeof userDataDir !== 'string' || !userDataDir.trim()) {
+    return { status: 'unsupported', dir: null };
+  }
+  if (
+    typeof fsModule?.promises?.realpath !== 'function'
+    || typeof fsModule?.promises?.lstat !== 'function'
+  ) {
+    return { status: 'unsupported', dir: null };
+  }
+  let realUserData;
+  try {
+    realUserData = await fsModule.promises.realpath(userDataDir.trim());
+  } catch (_error) {
+    return { status: 'unsupported', dir: null };
+  }
+  let cursor = realUserData;
+  for (const segment of ['temp', 'qwen3-asr']) {
+    const next = pathModule.join(cursor, segment);
+    let st = null;
+    try {
+      st = await fsModule.promises.lstat(next);
+    } catch (error) {
+      if (!error || error.code !== 'ENOENT' || !create) {
+        return { status: 'missing', dir: null };
+      }
+      if (typeof fsModule?.promises?.mkdir !== 'function') {
+        return { status: 'unsupported', dir: null };
+      }
+      try {
+        await fsModule.promises.mkdir(next);
+      } catch (mkdirError) {
+        if (!mkdirError || mkdirError.code !== 'EEXIST') {
+          throw mkdirError;
+        }
+      }
+      st = await fsModule.promises.lstat(next);
+    }
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) {
+      return { status: 'unsafe', dir: null };
+    }
+    const resolvedNext = await fsModule.promises.realpath(next);
+    if (comparablePathForJail(resolvedNext, pathModule) !== comparablePathForJail(next, pathModule)) {
+      return { status: 'unsafe', dir: null };
+    }
+    cursor = resolvedNext;
+  }
+  return { status: 'ok', dir: cursor };
+}
+
+async function cleanupQwen3AsrTempDirs(
+  userDataDir,
+  { fsModule = require('fs'), pathModule = require('path'), activeDirs = null } = {},
+) {
+  if (
+    typeof fsModule?.promises?.readdir !== 'function'
+    || typeof fsModule?.promises?.lstat !== 'function'
+    || typeof fsModule?.promises?.realpath !== 'function'
+    || typeof fsModule?.promises?.rm !== 'function'
+  ) {
+    return { removed: [] };
+  }
+  const jailed = await resolveJailedQwen3AsrTempRoot(userDataDir, {
+    create: false,
+    fsModule,
+    pathModule,
+  });
+  if (jailed.status !== 'ok' || !jailed.dir) {
+    return { removed: [] };
+  }
+  const removed = [];
+  let entries = [];
+  try {
+    entries = await fsModule.promises.readdir(jailed.dir, { withFileTypes: true });
+  } catch (error) {
+    if (error && error.code !== 'ENOENT') {
+      console.warn('Could not scan temp dir for stale Qwen3-ASR temp directories:', error.message);
+    }
+    return { removed };
+  }
+  for (const entry of entries) {
+    if (!entry || !QWEN3_ASR_TEMP_DIR_NAME_RE.test(entry.name)) {
+      continue;
+    }
+    const candidatePath = pathModule.join(jailed.dir, entry.name);
+    if (activeDirs && activeDirs.has(candidatePath)) {
+      continue;
+    }
+    try {
+      const stat = await fsModule.promises.lstat(candidatePath);
+      if (!stat || stat.isSymbolicLink() || !stat.isDirectory()) {
+        continue;
+      }
+      const resolved = await fsModule.promises.realpath(candidatePath);
+      if (comparablePathForJail(resolved, pathModule) !== comparablePathForJail(candidatePath, pathModule)) {
+        continue;
+      }
+      if (activeDirs && activeDirs.has(resolved)) {
+        continue;
+      }
+      await fsModule.promises.rm(candidatePath, {
+        recursive: true,
+        force: true,
+        maxRetries: 3,
+        retryDelay: 25,
+      });
+      removed.push(candidatePath);
+    } catch (error) {
+      if (error && error.code !== 'ENOENT') {
+        console.warn('Could not clean up stale Qwen3-ASR temp directory:', error.message);
+      }
+    }
+  }
+  return { removed };
+}
 
 /**
  * @param {object} deps
@@ -172,6 +307,7 @@ function createTranscriptionService(deps) {
     spawnTrackedPython,
     getBackendModuleArgs,
     enqueueAiComputeAction,
+    enqueueGpuResourceAction = null,
     createAbortableComputeAction = ({ action }) => enqueueAiComputeAction(action),
     hasPendingAiComputeWork = () => false,
     getCachedCudaStatus,
@@ -226,7 +362,7 @@ function createTranscriptionService(deps) {
     removeQwen3AsrImplementation = removeQwen3Asr,
     verifyQwen3AsrModelFilesImplementation = verifyQwen3AsrModelFiles,
     verifyQwen3AsrRuntimeFilesImplementation = verifyQwen3AsrRuntimeFiles,
-    detectCpuAvx2SupportImplementation = detectCpuAvx2Support,
+    detectCpuAvx2SupportImplementation = null,
     detectQwen3AsrCuda13 = null,
     runQwen3AsrProcessForJob = null,
   } = deps;
@@ -396,6 +532,7 @@ function createTranscriptionService(deps) {
   }
 
   const activeParakeetTempDirs = new Set();
+  const activeQwen3AsrTempDirs = new Set();
   const PARAKEET_TEMP_DIR_NAME_RE = /^avanevis-parakeet-(?:decode|guided-audio|turns)-[A-Za-z0-9._-]+$/;
   // Python children that were killed by Cancel or Quit cannot remove their own temp folders, which
   // hold transcript text or decoded audio. Only folders older than this app session are removed.
@@ -575,6 +712,22 @@ function createTranscriptionService(deps) {
       }
     }
     return { removed };
+  }
+
+  async function cleanupServiceQwen3AsrTempDirs(explicitUserDataDir = null) {
+    let targetDir = explicitUserDataDir;
+    if (!targetDir) {
+      try {
+        targetDir = typeof app?.getPath === 'function' ? app.getPath('userData') : null;
+      } catch (_error) {
+        targetDir = null;
+      }
+    }
+    return cleanupQwen3AsrTempDirs(targetDir, {
+      fsModule: fs,
+      pathModule: path,
+      activeDirs: activeQwen3AsrTempDirs,
+    });
   }
 
   async function cleanupGuidedTranscriptTempFiles() {
@@ -1898,6 +2051,9 @@ function createTranscriptionService(deps) {
     let guidanceError = null;
     let updatedMeeting = null;
     try {
+      if (isStoreDistributionMode()) {
+        throw createQwen3AsrStoreDisabledError();
+      }
       const result = await enqueueAiComputeAction(async () => {
         throwIfJobBlocked(meetingId, epoch);
         setActiveQueueMeeting(transcriptionQueueState, meetingId);
@@ -1907,7 +2063,7 @@ function createTranscriptionService(deps) {
         publishTranscriptionQueueState();
         const meeting = await lookupMeetingById(meetingId);
         throwIfJobBlocked(meetingId, epoch);
-        const stored = validateStoredRequest(meeting?.transcriptionRequest, transcriptionTargetOptions());
+        const stored = validateStoredRequest(meeting?.transcriptionRequest, await qwen3AsrTargetOptions());
         const exactRequest = stored.ok
           && Object.keys(jobRequest).every((key) => stored.request[key] === jobRequest[key])
           && Object.keys(stored.request).every((key) => jobRequest[key] === stored.request[key]);
@@ -2261,16 +2417,141 @@ function createTranscriptionService(deps) {
     return error;
   }
 
-  async function detectHasCuda13({ allowLiveProbe = false, cancelSignal = null } = {}) {
-    if (typeof detectQwen3AsrCuda13 === 'function') {
-      try {
-        return Boolean(await detectQwen3AsrCuda13({ allowLiveProbe, cancelSignal }));
-      } catch (_error) {
+  function createQwen3AsrStoreDisabledError() {
+    return createQwen3AsrError(QWEN3_ASR_STORE_DISABLED_REASON, STORE_RUNTIME_DOWNLOAD_DISABLED);
+  }
+
+  let lastDetectedCpuAvx2 = null;
+  let lastDetectedHasCuda13 = null;
+
+  async function resolveCpuAvx2Support() {
+    let supported = false;
+    try {
+      if (typeof detectCpuAvx2SupportImplementation === 'function') {
+        supported = Boolean(await Promise.resolve(detectCpuAvx2SupportImplementation({
+          platform: process.platform,
+          arch: process.arch,
+        })));
+      } else {
+        supported = Boolean(await detectCpuAvx2SupportAsync({
+          platform: process.platform,
+          arch: process.arch,
+        }));
+      }
+    } catch (_error) {
+      supported = false;
+    }
+    lastDetectedCpuAvx2 = supported;
+    return supported;
+  }
+
+  function hasInstalledQwen3AsrRuntimeSync(userDataDir, device, cpuSupportsAvx2 = false) {
+    if (!userDataDir || typeof fs?.existsSync !== 'function') {
+      return false;
+    }
+    try {
+      const spec = resolveQwen3AsrRuntimeSpec({
+        platform: process.platform,
+        arch: process.arch,
+        device,
+        cpuSupportsAvx2,
+      });
+      if (!spec || !spec.ok || !spec.runtimeId) {
         return false;
       }
+      const runtimeDir = getQwen3AsrRuntimeDir(userDataDir, spec.runtimeId);
+      return fs.existsSync(path.join(runtimeDir, QWEN3_ASR_INSTALL_RECORD));
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function detectCachedHasCuda13Sync() {
+    if (typeof lastDetectedHasCuda13 === 'boolean') {
+      return lastDetectedHasCuda13;
     }
     if (process.platform === 'darwin') {
       return false;
+    }
+    if (typeof getCachedCudaStatus === 'function') {
+      try {
+        const cached = getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus();
+        if (cached && typeof cached === 'object') {
+          if (cached.available === true && Number(cached.cudaMajor) >= 13) {
+            return true;
+          }
+          if (cached.systemCuda) {
+            const resolved = resolveFeatureGpuRuntime({
+              platform: process.platform,
+              arch: process.arch,
+              distributionMode,
+              feature: 'summaries',
+              systemCuda: cached.systemCuda,
+              existingManaged: false,
+            });
+            if (resolved && (resolved.ready === true || resolved.action === 'download_in_app')) {
+              return true;
+            }
+          }
+          if (cached.summaryCudaStatus) {
+            const resolved = resolveFeatureGpuRuntime({
+              platform: process.platform,
+              arch: process.arch,
+              distributionMode,
+              feature: 'summaries',
+              linuxGpuStatus: cached.summaryCudaStatus,
+              existingManaged: false,
+            });
+            if (resolved && (resolved.ready === true || resolved.action === 'download_in_app')) {
+              return true;
+            }
+          }
+        }
+      } catch (_error) {
+        // Ignore cache probe errors.
+      }
+    }
+    return null;
+  }
+
+  function resolveDefaultQwen3AsrDeviceSync({ hasCuda13 = null, cpuSupportsAvx2 = false } = {}) {
+    if (process.platform === 'darwin' && process.arch === 'arm64') {
+      return 'metal';
+    }
+    let userDataDir = null;
+    try {
+      userDataDir = typeof app?.getPath === 'function' ? app.getPath('userData') : null;
+    } catch (_error) {
+      userDataDir = null;
+    }
+    const cudaInstalled = hasInstalledQwen3AsrRuntimeSync(userDataDir, 'cuda', cpuSupportsAvx2);
+    const cpuInstalled = hasInstalledQwen3AsrRuntimeSync(userDataDir, 'cpu', cpuSupportsAvx2)
+      || hasInstalledQwen3AsrRuntimeSync(userDataDir, 'cpu', !cpuSupportsAvx2);
+    const cudaAvailable = typeof hasCuda13 === 'boolean' ? hasCuda13 : detectCachedHasCuda13Sync();
+    if (cudaAvailable === true) {
+      return (cudaInstalled || !cpuInstalled) ? 'cuda' : 'cpu';
+    }
+    if (cudaAvailable === false) {
+      return 'cpu';
+    }
+    return (cudaInstalled && !cpuInstalled) ? 'cuda' : 'cpu';
+  }
+
+  async function detectHasCuda13({ allowLiveProbe = false, cancelSignal = null } = {}) {
+    const record = (value) => {
+      const normalized = Boolean(value);
+      lastDetectedHasCuda13 = normalized;
+      return normalized;
+    };
+    if (typeof detectQwen3AsrCuda13 === 'function') {
+      try {
+        return record(await detectQwen3AsrCuda13({ allowLiveProbe, cancelSignal }));
+      } catch (_error) {
+        return record(false);
+      }
+    }
+    if (process.platform === 'darwin') {
+      return record(false);
     }
     if (process.platform === 'win32') {
       let systemCuda = null;
@@ -2302,10 +2583,10 @@ function createTranscriptionService(deps) {
           existingManaged: false,
         });
         if (resolved && (resolved.ready === true || resolved.action === 'download_in_app')) {
-          return true;
+          return record(true);
         }
       }
-      return Boolean(cached && cached.available === true && Number(cached.cudaMajor) >= 13);
+      return record(cached && cached.available === true && Number(cached.cudaMajor) >= 13);
     }
     if (process.platform === 'linux') {
       let linuxGpuStatus = null;
@@ -2337,35 +2618,85 @@ function createTranscriptionService(deps) {
           existingManaged: false,
         });
         if (resolved && (resolved.ready === true || resolved.action === 'download_in_app')) {
-          return true;
+          return record(true);
         }
       }
-      return Boolean(cached && cached.available === true && Number(cached.cudaMajor) >= 13);
+      return record(cached && cached.available === true && Number(cached.cudaMajor) >= 13);
     }
-    return false;
+    return record(false);
+  }
+
+  function normalizeQwen3AsrModelsArray(rawModels, { storeDisabled = false } = {}) {
+    const list = Array.isArray(rawModels)
+      ? rawModels
+      : (rawModels && typeof rawModels === 'object' ? Object.values(rawModels) : []);
+    return list
+      .filter((entry) => entry && typeof entry === 'object' && entry.id)
+      .map((entry) => {
+        const spec = getQwen3AsrModelSpec(entry.id);
+        const modelStatus = storeDisabled ? 'unsupported' : (entry.status || 'not-installed');
+        const ready = !storeDisabled && (entry.ready === true || modelStatus === 'ready');
+        const needsRepair = !storeDisabled && (entry.needsRepair === true || modelStatus === 'repair-required');
+        const fitRaw = entry.fit && typeof entry.fit === 'object' ? entry.fit : null;
+        const fit = fitRaw
+          ? {
+            status: fitRaw.status || 'fits',
+            recommendedModelId: fitRaw.recommendedModelId || QWEN3_ASR_DEFAULT_MODEL_ID,
+            hardBlocked: Boolean(fitRaw.hardBlocked),
+            reason: fitRaw.reason == null ? null : String(fitRaw.reason),
+          }
+          : {
+            status: 'fits',
+            recommendedModelId: QWEN3_ASR_DEFAULT_MODEL_ID,
+            hardBlocked: false,
+            reason: null,
+          };
+        return {
+          ...entry,
+          id: entry.id,
+          variant: entry.variant || (spec ? spec.variant : null),
+          displayName: entry.displayName || (spec ? spec.displayName : entry.id),
+          installed: Boolean(entry.installed),
+          ready,
+          needsRepair,
+          status: modelStatus,
+          downloadBytes: Number(entry.downloadBytes) || 0,
+          modelBytes: Number(entry.modelBytes ?? entry.modelDownloadBytes) || 0,
+          requiredFreeBytes: Number(entry.requiredFreeBytes) || 0,
+          fit,
+        };
+      });
   }
 
   function formatQwen3AsrStatus(rawStatus, opts = {}) {
     const raw = rawStatus && typeof rawStatus === 'object' ? rawStatus : {};
-    const installedModels = Array.isArray(raw.installedModels) ? raw.installedModels : [];
-    const modelsMap = raw.models && typeof raw.models === 'object' ? raw.models : {};
+    const storeDisabled = isStoreDistributionMode();
+    const modelsArray = normalizeQwen3AsrModelsArray(raw.models, { storeDisabled });
+    const installedModels = storeDisabled
+      ? []
+      : (Array.isArray(raw.installedModels)
+        ? raw.installedModels
+        : modelsArray.filter((entry) => entry.ready).map((entry) => entry.id));
     const runtime = raw.runtime && typeof raw.runtime === 'object' ? raw.runtime : null;
     const requestedModelId = opts && typeof opts.modelId === 'string' && opts.modelId.trim()
       ? opts.modelId.trim()
       : null;
     const recommendedModelId = raw.recommendedModelId || QWEN3_ASR_DEFAULT_MODEL_ID;
     let activeModelId = null;
-    if (requestedModelId && installedModels.includes(requestedModelId)) {
-      activeModelId = requestedModelId;
-    } else if (installedModels.includes(recommendedModelId)) {
-      activeModelId = recommendedModelId;
-    } else if (installedModels.length > 0) {
-      activeModelId = installedModels[0];
+    if (!storeDisabled) {
+      if (requestedModelId && installedModels.includes(requestedModelId)) {
+        activeModelId = requestedModelId;
+      } else if (installedModels.includes(recommendedModelId)) {
+        activeModelId = recommendedModelId;
+      } else if (installedModels.length > 0) {
+        activeModelId = installedModels[0];
+      }
     }
-    const status = raw.status || 'not-installed';
-    const ready = status === 'ready';
+    const status = storeDisabled ? 'unsupported' : (raw.status || 'not-installed');
+    const ready = !storeDisabled && status === 'ready';
     const installed = ready || status === 'repair-required' || installedModels.length > 0
-      || Object.values(modelsMap).some((entry) => Boolean(entry && entry.installed));
+      || modelsArray.some((entry) => Boolean(entry && entry.installed))
+      || Boolean(runtime && runtime.installed);
     return {
       ...raw,
       ok: raw.ok !== false,
@@ -2373,28 +2704,32 @@ function createTranscriptionService(deps) {
       status,
       installed,
       ready,
-      supported: Boolean(raw.supported),
+      supported: !storeDisabled && Boolean(raw.supported),
+      ...(storeDisabled
+        ? {
+          code: STORE_RUNTIME_DOWNLOAD_DISABLED,
+          reason: QWEN3_ASR_STORE_DISABLED_REASON,
+          message: QWEN3_ASR_STORE_DISABLED_REASON,
+        }
+        : {}),
       recommendedModelId,
       activeModelId,
-      device: runtime ? (runtime.device || null) : null,
+      device: runtime ? (runtime.device || null) : (raw.device || null),
       cpuSupportsAvx2: Boolean(raw.cpuSupportsAvx2),
       hasCuda13: Boolean(raw.hasCuda13),
-      runtimeInstalled: Boolean(runtime && runtime.installed),
-      runtimeId: runtime ? (runtime.id || null) : null,
-      runtimeDownloadBytes: runtime ? (Number(runtime.downloadBytes) || 0) : 0,
+      runtimeInstalled: runtime ? Boolean(runtime.installed) : Boolean(raw.runtimeInstalled),
+      runtimeId: runtime ? (runtime.id || null) : (raw.runtimeId || null),
+      runtimeDownloadBytes: runtime ? (Number(runtime.downloadBytes) || 0) : (Number(raw.runtimeDownloadBytes) || 0),
       ...(Object.prototype.hasOwnProperty.call(raw, 'storageBytes')
         ? { storageBytes: Number(raw.storageBytes) || 0 }
         : {}),
-      models: modelsMap,
+      models: modelsArray,
     };
   }
 
   async function getQwen3AsrEngineStatus(opts = {}) {
     const hasCuda13 = await detectHasCuda13({ allowLiveProbe: false });
-    const cpuSupportsAvx2 = detectCpuAvx2SupportImplementation({
-      platform: process.platform,
-      arch: process.arch,
-    });
+    const cpuSupportsAvx2 = await resolveCpuAvx2Support();
     const raw = await getQwen3AsrStatusImplementation({
       userDataDir: app.getPath('userData'),
       platform: process.platform,
@@ -2404,6 +2739,8 @@ function createTranscriptionService(deps) {
       cpuSupportsAvx2,
       hasCuda13,
       device: opts.device || null,
+      modelId: opts.modelId || null,
+      distributionMode,
       includeStorage: opts.includeStorage !== false,
       verifyChecksums: opts.verifyChecksums === true,
       fsModule: fs,
@@ -2497,7 +2834,7 @@ function createTranscriptionService(deps) {
     });
   }
 
-  function runQwen3AsrProcess({
+  async function runQwen3AsrProcess({
     audioFile,
     candidatePath,
     captionsCandidatePath,
@@ -2513,7 +2850,24 @@ function createTranscriptionService(deps) {
     if (typeof beforeSpawn === 'function') {
       beforeSpawn();
     }
-    const tempRoot = path.join(app.getPath('userData'), 'temp', 'qwen3-asr');
+    const userDataDir = app.getPath('userData');
+    const jailedTempRoot = await resolveJailedQwen3AsrTempRoot(userDataDir, {
+      create: true,
+      fsModule: fs,
+      pathModule: path,
+    });
+    if (jailedTempRoot.status !== 'ok' || !jailedTempRoot.dir) {
+      throw createQwen3AsrError('Qwen3-ASR temp directory failed path safety check.', 'QWEN3_ASR_PATH_UNSAFE');
+    }
+    const safeAttemptId = String(request?.attemptId || crypto.randomUUID()).replace(/[^A-Za-z0-9._-]/g, '_');
+    const jobTempDir = path.join(jailedTempRoot.dir, `avanevis-qwen3-asr-${safeAttemptId}`);
+    await fs.promises.mkdir(jobTempDir, { recursive: true });
+    const tempDirStat = await fs.promises.lstat(jobTempDir);
+    if (!tempDirStat || tempDirStat.isSymbolicLink() || !tempDirStat.isDirectory()) {
+      throw createQwen3AsrError('Qwen3-ASR job temp directory is unsafe.', 'QWEN3_ASR_PATH_UNSAFE');
+    }
+    activeQwen3AsrTempDirs.add(jobTempDir);
+
     const cliArgs = [
       '--mode', 'transcribe',
       '--runtime-bin', runtimeBin,
@@ -2522,90 +2876,100 @@ function createTranscriptionService(deps) {
       '--device', device,
       '--audio-path', audioFile,
       '--language', request.language || 'auto',
-      '--temp-root', tempRoot,
+      '--temp-root', jobTempDir,
       '--output-markdown', candidatePath,
       '--output-captions', captionsCandidatePath,
     ];
     const sanitizedContext = sanitizeContextTerms(request.contextTerms);
     if (sanitizedContext) {
-      cliArgs.push('--context-terms', sanitizedContext);
+      cliArgs.push(`--context-terms=${sanitizedContext}`);
     }
     if (pythonConfig && pythonConfig.ffmpegPath) {
       cliArgs.push('--ffmpeg-path', pythonConfig.ffmpegPath);
     }
     if (title) {
-      cliArgs.push('--title', String(title));
+      cliArgs.push(`--title=${String(title)}`);
     }
     const args = getBackendModuleArgs('transcription.qwen3_asr_bootstrap', cliArgs);
-    return new Promise((resolve, reject) => {
-      const child = spawnTrackedPython(args, {
-        cwd: pythonConfig.backendPath,
-        env: buildQwen3AsrChildEnv(),
-      });
-      if (typeof registerProcess === 'function') {
-        registerProcess(child);
-      }
-      const output = collectPythonProcessOutput(child, { jsonResult: true });
-      let stderrBuffer = '';
-      if (child && child.stderr && typeof child.stderr.on === 'function') {
-        child.stderr.on('data', (chunk) => {
-          stderrBuffer += chunk.toString();
-          const lines = stderrBuffer.split(/\r?\n/);
-          stderrBuffer = lines.pop() || '';
-          for (const line of lines) {
-            const progressEvent = parseAiBackendProgressLine(line, 'transcription');
-            if (progressEvent) {
-              if (Number.isFinite(progressEvent.percent)) {
-                upsertQueueJob(transcriptionQueueState, {
-                  meetingId,
-                  phase: QUEUE_JOB_PHASES.transcribing,
-                  percent: Math.max(0, Math.min(100, Math.round(progressEvent.percent))),
-                });
-                publishTranscriptionQueueState();
-              }
-              const msg = progressEvent.message || line;
-              if (msg && msg.trim()) {
-                sendToRenderer('transcription-progress', `${redactSensitiveText(msg)}\n`);
+    try {
+      return await new Promise((resolve, reject) => {
+        const child = spawnTrackedPython(args, {
+          cwd: pythonConfig.backendPath,
+          env: buildQwen3AsrChildEnv(),
+        });
+        if (typeof registerProcess === 'function') {
+          registerProcess(child);
+        }
+        const output = collectPythonProcessOutput(child, { jsonResult: true });
+        let stderrBuffer = '';
+        if (child && child.stderr && typeof child.stderr.on === 'function') {
+          child.stderr.on('data', (chunk) => {
+            stderrBuffer += chunk.toString();
+            const lines = stderrBuffer.split(/\r?\n/);
+            stderrBuffer = lines.pop() || '';
+            for (const line of lines) {
+              const progressEvent = parseAiBackendProgressLine(line, 'transcription');
+              if (progressEvent) {
+                if (Number.isFinite(progressEvent.percent)) {
+                  upsertQueueJob(transcriptionQueueState, {
+                    meetingId,
+                    phase: QUEUE_JOB_PHASES.transcribing,
+                    percent: Math.max(0, Math.min(100, Math.round(progressEvent.percent))),
+                  });
+                  publishTranscriptionQueueState();
+                }
+                const msg = progressEvent.message || line;
+                if (msg && msg.trim()) {
+                  sendToRenderer('transcription-progress', `${redactSensitiveText(msg)}\n`);
+                }
               }
             }
+          });
+        }
+        let settled = false;
+        let spawnError = null;
+        child.on('error', (error) => {
+          spawnError = error;
+        });
+        child.on('close', (code) => {
+          if (settled) return;
+          settled = true;
+          if (stderrBuffer.trim()) {
+            const progressEvent = parseAiBackendProgressLine(stderrBuffer, 'transcription');
+            if (progressEvent && progressEvent.message) {
+              sendToRenderer('transcription-progress', `${redactSensitiveText(progressEvent.message)}\n`);
+            }
+          }
+          try {
+            output.assertStdoutWithinLimit();
+            if (spawnError) throw spawnError;
+            if (code !== 0) {
+              const detail = sanitizeTranscriptionError(output.getStderr().trim())
+                || 'Qwen3-ASR transcription failed.';
+              throw createQwen3AsrError(detail, 'QWEN3_ASR_PROCESS_FAILED');
+            }
+            const result = JSON.parse(output.getStdout());
+            if (!result || result.engine !== ENGINE_QWEN3_ASR
+              || !Array.isArray(result.segments)
+              || !Number.isFinite(result.duration) || result.duration < 0
+              || typeof result.text !== 'string') {
+              throw createQwen3AsrError('Qwen3-ASR returned invalid or mismatched output.', 'QWEN3_ASR_INVALID_OUTPUT');
+            }
+            resolve(result);
+          } catch (error) {
+            reject(error);
           }
         });
-      }
-      let settled = false;
-      let spawnError = null;
-      child.on('error', (error) => {
-        spawnError = error;
       });
-      child.on('close', (code) => {
-        if (settled) return;
-        settled = true;
-        if (stderrBuffer.trim()) {
-          const progressEvent = parseAiBackendProgressLine(stderrBuffer, 'transcription');
-          if (progressEvent && progressEvent.message) {
-            sendToRenderer('transcription-progress', `${redactSensitiveText(progressEvent.message)}\n`);
-          }
-        }
-        try {
-          output.assertStdoutWithinLimit();
-          if (spawnError) throw spawnError;
-          if (code !== 0) {
-            const detail = sanitizeTranscriptionError(output.getStderr().trim())
-              || 'Qwen3-ASR transcription failed.';
-            throw createQwen3AsrError(detail, 'QWEN3_ASR_PROCESS_FAILED');
-          }
-          const result = JSON.parse(output.getStdout());
-          if (!result || result.engine !== ENGINE_QWEN3_ASR
-            || !Array.isArray(result.segments)
-            || !Number.isFinite(result.duration) || result.duration < 0
-            || typeof result.text !== 'string') {
-            throw createQwen3AsrError('Qwen3-ASR returned invalid or mismatched output.', 'QWEN3_ASR_INVALID_OUTPUT');
-          }
-          resolve(result);
-        } catch (error) {
-          reject(error);
-        }
-      });
-    });
+    } finally {
+      activeQwen3AsrTempDirs.delete(jobTempDir);
+      await fs.promises.rm(jobTempDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 50,
+      }).catch(() => {});
+    }
   }
 
   async function runQwen3AsrMeetingJob({
@@ -2619,6 +2983,9 @@ function createTranscriptionService(deps) {
     let captionsCandidatePath = null;
     let completed = false;
     try {
+      if (isStoreDistributionMode()) {
+        throw createQwen3AsrStoreDisabledError();
+      }
       const result = await enqueueAiComputeAction(async () => {
         throwIfJobBlocked(meetingId, epoch);
         setActiveQueueMeeting(transcriptionQueueState, meetingId);
@@ -2628,7 +2995,7 @@ function createTranscriptionService(deps) {
         publishTranscriptionQueueState();
         const meeting = await lookupMeetingById(meetingId);
         throwIfJobBlocked(meetingId, epoch);
-        const stored = validateStoredRequest(meeting?.transcriptionRequest, transcriptionTargetOptions());
+        const stored = validateStoredRequest(meeting?.transcriptionRequest, await qwen3AsrTargetOptions());
         if (!stored.ok || !requestsHaveSameIdentity(stored.request, jobRequest)) {
           throw createQwen3AsrError('Saved Qwen3-ASR selection is unavailable.', 'QWEN3_ASR_SELECTION_UNAVAILABLE');
         }
@@ -2668,10 +3035,7 @@ function createTranscriptionService(deps) {
               );
             }
             const hasCuda13 = await detectHasCuda13({ allowLiveProbe: true, cancelSignal: signal });
-            const cpuSupportsAvx2 = detectCpuAvx2SupportImplementation({
-              platform: process.platform,
-              arch: process.arch,
-            });
+            const cpuSupportsAvx2 = await resolveCpuAvx2Support();
             const runtimeAdmission = resolveQwen3AsrDeviceAdmission({
               requestedDevice: jobRequest.device || null,
               platform: process.platform,
@@ -2693,11 +3057,12 @@ function createTranscriptionService(deps) {
             await verifyQwen3AsrModelFilesImplementation(modelDir, modelSpec, {
               fsModule: fs,
               cancelSignal: signal,
+              rootDir: userDataDir,
             });
             const runtimeVerified = await verifyQwen3AsrRuntimeFilesImplementation(
               runtimeDir,
               runtimeAdmission.runtime,
-              { fsModule: fs, cancelSignal: signal },
+              { fsModule: fs, cancelSignal: signal, rootDir: userDataDir },
             );
             throwIfInterrupted();
             const modelPath = resolveQwen3AsrModelFilePath(modelDir, modelSpec);
@@ -2872,10 +3237,19 @@ function createTranscriptionService(deps) {
       platform: process.platform,
       arch: process.arch,
       osRelease: typeof os.release === 'function' ? os.release() : '',
-      cpuSupportsAvx2: detectCpuAvx2SupportImplementation({
-        platform: process.platform,
-        arch: process.arch,
-      }),
+    };
+  }
+
+  async function qwen3AsrTargetOptions() {
+    const base = transcriptionTargetOptions();
+    const hasCuda13 = await detectHasCuda13({ allowLiveProbe: false });
+    const cpuSupportsAvx2 = await resolveCpuAvx2Support();
+    const defaultQwen3AsrDevice = resolveDefaultQwen3AsrDeviceSync({ hasCuda13, cpuSupportsAvx2 });
+    return {
+      ...base,
+      cpuSupportsAvx2,
+      hasCuda13,
+      defaultQwen3AsrDevice,
     };
   }
 
@@ -2893,7 +3267,18 @@ function createTranscriptionService(deps) {
     } catch (_error) {
       defaultParakeetAdapterId = null;
     }
-    return defaultParakeetAdapterId ? { ...base, defaultParakeetAdapterId } : base;
+    const cachedAvx2 = typeof lastDetectedCpuAvx2 === 'boolean'
+      ? lastDetectedCpuAvx2
+      : getCachedCpuAvx2Support();
+    const defaultQwen3AsrDevice = resolveDefaultQwen3AsrDeviceSync({
+      cpuSupportsAvx2: cachedAvx2,
+    });
+    return {
+      ...base,
+      ...(defaultParakeetAdapterId ? { defaultParakeetAdapterId } : {}),
+      cpuSupportsAvx2: cachedAvx2,
+      defaultQwen3AsrDevice,
+    };
   }
 
   function createRetiredWhisperError() {
@@ -2955,9 +3340,11 @@ function createTranscriptionService(deps) {
       && leftKeys.every((key, index) => key === rightKeys[index] && left[key] === right[key]);
   }
 
-  function canonicalStoredRequest(meeting) {
+  async function canonicalStoredRequest(meeting) {
     if (!meeting || !meeting.transcriptionRequest) return null;
-    const stored = validateStoredRequest(meeting.transcriptionRequest, transcriptionTargetOptions());
+    const isQwen3 = String(meeting.transcriptionRequest.engine || '').trim().toLowerCase() === ENGINE_QWEN3_ASR;
+    const targetOpts = isQwen3 ? await qwen3AsrTargetOptions() : transcriptionTargetOptions();
+    const stored = validateStoredRequest(meeting.transcriptionRequest, targetOpts);
     if (!stored.ok) {
       const error = new Error(stored.message);
       error.code = stored.code;
@@ -2989,7 +3376,7 @@ function createTranscriptionService(deps) {
       error.code = 'PENDING_MEETING_PERSIST_FAILED';
       throw error;
     }
-    const canonical = canonicalStoredRequest(staged);
+    const canonical = await canonicalStoredRequest(staged);
     if (!staged || staged.id !== meetingId || !requestsHaveSameIdentity(canonical, request)) {
       const error = new Error('Transcription request was not saved.');
       error.code = 'PENDING_MEETING_PERSIST_FAILED';
@@ -3011,7 +3398,7 @@ function createTranscriptionService(deps) {
     return Object.keys(choices).length ? choices : null;
   }
 
-  function resolveFinalizeTranscriptionRequest({
+  async function resolveFinalizeTranscriptionRequest({
     audioPath,
     language,
     modelSize,
@@ -3020,7 +3407,9 @@ function createTranscriptionService(deps) {
     if (typeof consumeCapturedTranscriptionRequest === 'function') {
       const captured = consumeCapturedTranscriptionRequest(audioPath);
       if (captured) {
-        const stored = validateStoredRequest(captured, transcriptionTargetOptions());
+        const isQwen3 = String(captured.engine || '').trim().toLowerCase() === ENGINE_QWEN3_ASR;
+        const targetOpts = isQwen3 ? await qwen3AsrTargetOptions() : transcriptionTargetOptions();
+        const stored = validateStoredRequest(captured, targetOpts);
         if (!stored.ok) {
           const error = new Error(stored.message);
           error.code = stored.code;
@@ -3031,9 +3420,11 @@ function createTranscriptionService(deps) {
     }
     const supplied = choiceSelection(transcriptionSelection);
     if (supplied && (supplied.engine || supplied.adapterId || supplied.device)) {
+      const isQwen3 = String(supplied.engine || '').trim().toLowerCase() === ENGINE_QWEN3_ASR;
+      const targetOpts = isQwen3 ? await qwen3AsrTargetOptions() : newWorkTargetOptions();
       const resolved = resolveTranscriptionRequest(
         supplied.language == null && language ? { ...supplied, language } : supplied,
-        newWorkTargetOptions(),
+        targetOpts,
       );
       if (!resolved.ok) {
         const error = new Error(resolved.message);
@@ -3048,18 +3439,23 @@ function createTranscriptionService(deps) {
   }
 
   async function validateImportSelection(options = {}) {
-    const request = resolveFinalizeTranscriptionRequest({
+    const request = await resolveFinalizeTranscriptionRequest({
       audioPath: '', language: options.language, modelSize: options.modelSize,
       transcriptionSelection: options.transcriptionSelection,
     });
     if (request.engine === ENGINE_QWEN3_ASR) {
+      if (isStoreDistributionMode()) {
+        throw createQwen3AsrStoreDisabledError();
+      }
       const status = await getQwen3AsrEngineStatus({
         modelId: request.modelId,
         device: request.device || null,
         includeStorage: false,
         verifyChecksums: false,
       });
-      const modelEntry = status && status.models && status.models[request.modelId];
+      const modelEntry = Array.isArray(status?.models)
+        ? status.models.find((entry) => entry && entry.id === request.modelId)
+        : null;
       if (!status || status.status !== 'ready' || !modelEntry || modelEntry.status !== 'ready') {
         throw Object.assign(new Error('Qwen3-ASR needs setup in Settings.'), { code: 'IMPORT_SETUP_REQUIRED' });
       }
@@ -3098,7 +3494,7 @@ function createTranscriptionService(deps) {
       ? null
       : normalizeTagStrict(tag);
 
-    const request = resolveFinalizeTranscriptionRequest({
+    const request = await resolveFinalizeTranscriptionRequest({
       audioPath,
       language,
       modelSize,
@@ -3320,7 +3716,7 @@ function createTranscriptionService(deps) {
             ? String(meeting.transcriptionRequest.engine || '').trim().toLowerCase()
             : '';
           const storedRequest = (storedEngine === 'parakeet' || storedEngine === ENGINE_QWEN3_ASR)
-            ? canonicalStoredRequest(meeting)
+            ? await canonicalStoredRequest(meeting)
             : null;
           let request = storedRequest ? { ...storedRequest } : null;
           let needsStage = !storedRequest;
@@ -3677,17 +4073,37 @@ function createTranscriptionService(deps) {
       };
     }
 
+    function clampProgressPercent(value) {
+      if (value == null || value === '' || !Number.isFinite(Number(value))) {
+        return null;
+      }
+      return Math.max(0, Math.min(100, Math.round(Number(value))));
+    }
+
     function sendQwen3AsrProgress(operationId, phase, extra = {}) {
       const existing = parakeetSetupSnapshots.get(operationId);
       const isTerminal = phase === 'completed' || phase === 'cancelled' || phase === 'error';
+      const downloadedBytes = extra.downloadedBytes || 0;
+      const totalBytes = extra.totalBytes || 0;
+      let percent = clampProgressPercent(extra.percent);
+      if (percent === null) {
+        if (phase === 'completed') {
+          percent = 100;
+        } else if (totalBytes > 0) {
+          percent = clampProgressPercent((downloadedBytes / totalBytes) * 100);
+        } else if (existing && Number.isFinite(existing.percent)) {
+          percent = clampProgressPercent(existing.percent);
+        }
+      }
       const payload = {
         engine: ENGINE_QWEN3_ASR,
         ...(extra.modelId || existing?.modelId ? { modelId: extra.modelId || existing.modelId } : {}),
         operationId,
         ...(existing?.operation ? { operation: existing.operation } : {}),
         phase,
-        downloadedBytes: extra.downloadedBytes || 0,
-        totalBytes: extra.totalBytes || 0,
+        downloadedBytes,
+        totalBytes,
+        ...(percent !== null ? { percent } : {}),
         ...(Number.isFinite(extra.speedBytesPerSec) && extra.speedBytesPerSec >= 0
           ? { speedBytesPerSec: Math.round(extra.speedBytesPerSec) }
           : {}),
@@ -3710,6 +4126,7 @@ function createTranscriptionService(deps) {
           cancellable: !isCancelling,
           downloadedBytes: payload.downloadedBytes,
           totalBytes: payload.totalBytes,
+          ...(percent !== null ? { percent } : {}),
           speedBytesPerSec: payload.speedBytesPerSec ?? null,
           etaSeconds: payload.etaSeconds ?? null,
           updatedAt: Date.now(),
@@ -3760,6 +4177,14 @@ function createTranscriptionService(deps) {
       assertTrustedRendererSender(event);
       const opts = options && typeof options === 'object' ? options : {};
       if (opts.engine === ENGINE_QWEN3_ASR) {
+        if (isStoreDistributionMode()) {
+          return {
+            ok: false,
+            engine: ENGINE_QWEN3_ASR,
+            code: STORE_RUNTIME_DOWNLOAD_DISABLED,
+            message: QWEN3_ASR_STORE_DISABLED_REASON,
+          };
+        }
         if (isQuitCommitted()) {
           return {
             ok: false,
@@ -3795,6 +4220,7 @@ function createTranscriptionService(deps) {
           status: 'active',
           downloadedBytes: 0,
           totalBytes: 0,
+          percent: 0,
           speedBytesPerSec: null,
           etaSeconds: null,
           cancellable: true,
@@ -3803,10 +4229,10 @@ function createTranscriptionService(deps) {
         });
         try {
           const hasCuda13 = await detectHasCuda13({ allowLiveProbe: true, cancelSignal: controller.signal });
-          const cpuSupportsAvx2 = detectCpuAvx2SupportImplementation({
-            platform: process.platform,
-            arch: process.arch,
-          });
+          const cpuSupportsAvx2 = await resolveCpuAvx2Support();
+          const reservePromotionQueue = typeof enqueueGpuResourceAction === 'function'
+            ? enqueueGpuResourceAction
+            : enqueueAiComputeAction;
           const setupResult = await setupQwen3AsrImplementation({
             userDataDir: app.getPath('userData'),
             modelId,
@@ -3817,9 +4243,20 @@ function createTranscriptionService(deps) {
             freeRamBytes: typeof os.freemem === 'function' ? os.freemem() : null,
             cpuSupportsAvx2,
             hasCuda13,
+            distributionMode,
             operationId,
             cancelSignal: controller.signal,
             isQuitCommitted,
+            runPromotion: ({ cancelSignal, onWaiting, action }) => {
+              assertQwen3AsrOperationAllowed(cancelSignal, 'setup');
+              if (typeof onWaiting === 'function') {
+                onWaiting();
+              }
+              return reservePromotionQueue(async () => {
+                assertQwen3AsrOperationAllowed(cancelSignal, 'setup');
+                return action();
+              });
+            },
             downloader: downloadFile,
             fsModule: fs,
             onProgress: (progress) => {
@@ -3830,6 +4267,7 @@ function createTranscriptionService(deps) {
                 modelId: progress.modelId || modelId,
                 downloadedBytes: progress.downloadedBytes || 0,
                 totalBytes: progress.totalBytes || 0,
+                percent: progress.percent,
                 speedBytesPerSec: progress.speedBytesPerSec,
                 etaSeconds: progress.etaSeconds,
                 message: progress.message,
@@ -3843,6 +4281,7 @@ function createTranscriptionService(deps) {
           });
           sendQwen3AsrProgress(operationId, 'completed', {
             modelId: setupResult?.modelId || modelId,
+            percent: 100,
             status: updatedStatus.status || 'ready',
           });
           return {
@@ -4009,6 +4448,14 @@ function createTranscriptionService(deps) {
       assertTrustedRendererSender(event);
       const opts = options && typeof options === 'object' ? options : {};
       if (opts.engine === ENGINE_QWEN3_ASR) {
+        if (isStoreDistributionMode()) {
+          return {
+            ok: false,
+            engine: ENGINE_QWEN3_ASR,
+            code: STORE_RUNTIME_DOWNLOAD_DISABLED,
+            message: QWEN3_ASR_STORE_DISABLED_REASON,
+          };
+        }
         if (isQuitCommitted()) {
           return {
             ok: false,
@@ -4043,26 +4490,24 @@ function createTranscriptionService(deps) {
           status: 'active',
           downloadedBytes: 0,
           totalBytes: 0,
+          percent: 0,
           speedBytesPerSec: null,
           etaSeconds: null,
           cancellable: true,
           startedAt,
           updatedAt: startedAt,
         });
-        sendQwen3AsrProgress(operationId, 'waiting-for-validation', { modelId });
+        sendQwen3AsrProgress(operationId, 'waiting-for-validation', { modelId, percent: 0 });
         try {
           const validationResult = await createAbortableComputeAction({
             cancelSignal: controller.signal,
             cancelMessage: 'Qwen3-ASR validation was cancelled.',
-            onWaiting: () => sendQwen3AsrProgress(operationId, 'waiting-for-validation', { modelId }),
+            onWaiting: () => sendQwen3AsrProgress(operationId, 'waiting-for-validation', { modelId, percent: 0 }),
             action: async () => {
               assertQwen3AsrOperationAllowed(controller.signal, 'validation');
-              sendQwen3AsrProgress(operationId, 'validating', { modelId });
+              sendQwen3AsrProgress(operationId, 'validating', { modelId, percent: 50 });
               const hasCuda13 = await detectHasCuda13({ allowLiveProbe: true, cancelSignal: controller.signal });
-              const cpuSupportsAvx2 = detectCpuAvx2SupportImplementation({
-                platform: process.platform,
-                arch: process.arch,
-              });
+              const cpuSupportsAvx2 = await resolveCpuAvx2Support();
               const fileCheck = await validateQwen3AsrImplementation({
                 userDataDir: app.getPath('userData'),
                 modelId,
@@ -4071,6 +4516,7 @@ function createTranscriptionService(deps) {
                 arch: process.arch,
                 cpuSupportsAvx2,
                 hasCuda13,
+                distributionMode,
                 cancelSignal: controller.signal,
                 fsModule: fs,
               });
@@ -4653,7 +5099,9 @@ function createTranscriptionService(deps) {
         const explicitSelection = choiceSelection(options.transcriptionSelection);
         let nextRequest;
         if (explicitSelection) {
-          const resolved = resolveTranscriptionRequest(explicitSelection, newWorkTargetOptions());
+          const isExplicitQwen3 = String(explicitSelection.engine || '').trim().toLowerCase() === ENGINE_QWEN3_ASR;
+          const targetOpts = isExplicitQwen3 ? await qwen3AsrTargetOptions() : newWorkTargetOptions();
+          const resolved = resolveTranscriptionRequest(explicitSelection, targetOpts);
           if (!resolved.ok) {
             const error = new Error(resolved.message);
             error.code = resolved.code;
@@ -4670,7 +5118,8 @@ function createTranscriptionService(deps) {
             ? String(meeting.transcriptionRequest.engine || '').trim().toLowerCase()
             : '';
           if (savedEngine === ENGINE_QWEN3_ASR) {
-            const stored = validateStoredRequest(meeting.transcriptionRequest, transcriptionTargetOptions());
+            const qwenTargetOpts = await qwen3AsrTargetOptions();
+            const stored = validateStoredRequest(meeting.transcriptionRequest, qwenTargetOpts);
             if (stored.ok) {
               nextRequest = { ...stored.request };
             } else {
@@ -4687,7 +5136,7 @@ function createTranscriptionService(deps) {
                   ...(savedDevice ? { device: savedDevice } : {}),
                   ...(savedContextTerms ? { contextTerms: savedContextTerms } : {}),
                 },
-                newWorkTargetOptions(),
+                qwenTargetOpts,
               );
               if (!refreshed.ok) {
                 const error = new Error(refreshed.message);
@@ -4774,6 +5223,7 @@ function createTranscriptionService(deps) {
     resolveGuidedDiarizationStatus,
     cleanupGuidedTranscriptTempFiles,
     cleanupParakeetDecodeTempDirs,
+    cleanupQwen3AsrTempDirs: cleanupServiceQwen3AsrTempDirs,
     invalidateParakeetProbeCache,
     admitMeetingTranscriptionJob,
     finalizeRecordingTranscription,
@@ -4801,4 +5251,8 @@ function registerTranscriptionService(ipcMain, deps) {
   return service;
 }
 
-module.exports = { createTranscriptionService, registerTranscriptionService };
+module.exports = {
+  cleanupQwen3AsrTempDirs,
+  createTranscriptionService,
+  registerTranscriptionService,
+};

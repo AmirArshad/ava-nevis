@@ -11,20 +11,21 @@ const {
   resolveQwen3AsrRuntimeSpec,
 } = require('./qwen3-asr-catalog');
 const { buildClearedHuggingFaceTokenEnv } = require('../main-process-helpers');
-const { isPathInsideDirectory } = require('../main-process/path-safety-helpers');
+const {
+  isPathInsideDirectory,
+  resolveExistingRealPath,
+} = require('../main-process/path-safety-helpers');
 
 const GIB = 1024 * 1024 * 1024;
 const HASH_READ_BUFFER_MAX_BYTES = 4 * 1024 * 1024;
 const INSTALL_RECORD = 'install.json';
+const UNEXPECTED_RUNTIME_BINARY_RE = /\.(?:exe|dll|so(?:\.[0-9A-Za-z._-]+)?|dylib|pyd)$/i;
 
 // PF_AVX2_INSTRUCTIONS_AVAILABLE = 40 (Win32 kernel32!IsProcessorFeaturePresent)
-const WINDOWS_AVX2_CHECK_SCRIPT = [
-  '$sig = "[DllImport(\\"kernel32.dll\\")] public static extern bool IsProcessorFeaturePresent(uint feature);";',
-  '$t = Add-Type -MemberDefinition $sig -Name "Avx2Check" -Namespace "AvaNevis" -PassThru;',
-  'if ($t::IsProcessorFeaturePresent(40)) { Write-Output "1" } else { Write-Output "0" }',
-].join(' ');
+const WINDOWS_AVX2_CHECK_SCRIPT = 'Add-Type -TypeDefinition \'using System.Runtime.InteropServices; public static class AvaNevisCpu { [DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint feature); }\'; if ([AvaNevisCpu]::IsProcessorFeaturePresent(40)) { Write-Output \'1\' } else { Write-Output \'0\' }';
 
 let cachedSystemAvx2 = null;
+let cachedSystemAvx2Promise = null;
 
 function fail(code, message) {
   const error = new Error(message);
@@ -34,6 +35,11 @@ function fail(code, message) {
 
 function resetCpuAvx2Cache() {
   cachedSystemAvx2 = null;
+  cachedSystemAvx2Promise = null;
+}
+
+function getCachedCpuAvx2Support() {
+  return cachedSystemAvx2 === true;
 }
 
 function parseLinuxCpuinfoAvx2(content) {
@@ -90,7 +96,7 @@ function detectCpuAvx2Support({
         ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_AVX2_CHECK_SCRIPT],
         {
           encoding: 'utf8',
-          timeout: 2000,
+          timeout: 5000,
           windowsHide: true,
           stdio: ['ignore', 'pipe', 'ignore'],
         },
@@ -105,6 +111,91 @@ function detectCpuAvx2Support({
     cachedSystemAvx2 = supported;
   }
   return supported;
+}
+
+/**
+ * Non-blocking host x64 AVX2 probe. Caches the in-flight/resolved promise so
+ * Electron's main thread is never blocked by PowerShell startup or file I/O.
+ * Always defaults conservatively to `false` (AVX1-safe legacy binary) on error.
+ */
+async function detectCpuAvx2SupportAsync({
+  platform = process.platform,
+  arch = process.arch,
+  probe = null,
+  fsModule = null,
+  execFile = null,
+} = {}) {
+  if (typeof probe === 'function') {
+    try {
+      return (await probe({ platform, arch })) === true;
+    } catch (_error) {
+      return false;
+    }
+  }
+  if (arch !== 'x64') {
+    return false;
+  }
+  const useCache = !fsModule && !execFile && platform === process.platform && arch === process.arch;
+  if (useCache && cachedSystemAvx2 !== null) {
+    return cachedSystemAvx2;
+  }
+  if (useCache && cachedSystemAvx2Promise) {
+    return cachedSystemAvx2Promise;
+  }
+
+  const runProbe = async () => {
+    let supported = false;
+    try {
+      if (platform === 'linux') {
+        const reader = fsModule || fs;
+        if (reader.promises && typeof reader.promises.readFile === 'function') {
+          const cpuinfo = await reader.promises.readFile('/proc/cpuinfo', 'utf8');
+          supported = parseLinuxCpuinfoAvx2(cpuinfo);
+        } else if (typeof reader.readFileSync === 'function') {
+          const cpuinfo = reader.readFileSync('/proc/cpuinfo', 'utf8');
+          supported = parseLinuxCpuinfoAvx2(cpuinfo);
+        }
+      } else if (platform === 'win32') {
+        const runner = execFile || childProcess.execFile;
+        const out = await new Promise((resolve, reject) => {
+          runner(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_AVX2_CHECK_SCRIPT],
+            {
+              encoding: 'utf8',
+              timeout: 5000,
+              windowsHide: true,
+            },
+            (error, stdout) => {
+              if (error) {
+                reject(error);
+                return;
+              }
+              resolve(stdout);
+            },
+          );
+        });
+        supported = String(out || '').trim() === '1';
+      }
+    } catch (_error) {
+      supported = false;
+    }
+    if (useCache) {
+      cachedSystemAvx2 = supported;
+    }
+    return supported;
+  };
+
+  if (useCache) {
+    const promise = runProbe().finally(() => {
+      if (cachedSystemAvx2Promise === promise) {
+        cachedSystemAvx2Promise = null;
+      }
+    });
+    cachedSystemAvx2Promise = promise;
+    return promise;
+  }
+  return runProbe();
 }
 
 function getQwen3AsrModelsRoot(userDataDir) {
@@ -447,6 +538,89 @@ async function hashFileSha256(filePath, fsModule = fs, cancelSignal = null) {
   return crypto.createHash('sha256').update(data).digest('hex');
 }
 
+function comparableRealPath(targetPath) {
+  const normalized = path.normalize(String(targetPath || ''));
+  return (process.platform === 'win32' || process.platform === 'darwin')
+    ? normalized.toLowerCase()
+    : normalized;
+}
+
+/**
+ * Strict ancestor-aware path jail: checks every existing ancestor segment from
+ * `rootDir` down to `targetPath` and rejects any symbolic link, junction, or
+ * path escape outside `rootDir`.
+ */
+function assertSafePathInsideRoot(
+  rootDir,
+  targetPath,
+  {
+    fsModule = fs,
+    code = 'QWEN3_ASR_PATH_UNSAFE',
+    expectDirectory = false,
+  } = {},
+) {
+  if (!rootDir || typeof rootDir !== 'string' || !targetPath || typeof targetPath !== 'string') {
+    throw fail(code, 'Path jail requires valid root and target paths.');
+  }
+  const lstatSync = fsModule.lstatSync || fs.lstatSync;
+  const realRoot = resolveExistingRealPath(rootDir, fsModule);
+  if (!realRoot) {
+    throw fail(code, 'Allowed root directory does not exist.');
+  }
+  const rootStat = (fsModule.statSync || lstatSync)(realRoot);
+  if (!rootStat || (typeof rootStat.isDirectory === 'function' && !rootStat.isDirectory())) {
+    throw fail(code, 'Allowed root path is not a directory.');
+  }
+
+  const resolvedRoot = path.resolve(rootDir);
+  const resolvedTarget = path.resolve(targetPath);
+  const rel = path.relative(resolvedRoot, resolvedTarget);
+  if (rel === '') {
+    return { exists: true, resolvedTarget: realRoot, realRoot };
+  }
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw fail(code, 'Path escapes allowed root directory.');
+  }
+
+  const segments = rel.split(path.sep).filter(Boolean);
+  let cursor = realRoot;
+  let exists = true;
+  for (let i = 0; i < segments.length; i += 1) {
+    const segment = segments[i];
+    cursor = path.join(cursor, segment);
+    let stat = null;
+    try {
+      stat = lstatSync(cursor);
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        exists = false;
+        for (let j = i + 1; j < segments.length; j += 1) {
+          cursor = path.join(cursor, segments[j]);
+        }
+        break;
+      }
+      throw fail(code, `Unable to inspect path segment: ${(error && error.message) || error}`);
+    }
+    if (!stat || (typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink())) {
+      throw fail(code, 'Refusing to traverse a symbolic link or junction.');
+    }
+    const isLast = i === segments.length - 1;
+    if (!isLast || expectDirectory) {
+      if (typeof stat.isDirectory === 'function' && !stat.isDirectory()) {
+        throw fail(code, 'Expected a regular directory inside Qwen3-ASR jail.');
+      }
+    }
+    const realCursor = resolveExistingRealPath(cursor, fsModule);
+    if (!realCursor || !isPathInsideDirectory(realCursor, realRoot)) {
+      throw fail(code, 'Resolved path escapes allowed root directory.');
+    }
+    if (comparableRealPath(realCursor) !== comparableRealPath(cursor)) {
+      throw fail(code, 'Refusing to traverse a symbolic link or junction.');
+    }
+  }
+  return { exists, resolvedTarget: cursor, realRoot };
+}
+
 function assertRegularNonSymlinkFile(filePath, fsModule, code, label) {
   const lstatSync = fsModule.lstatSync || fsModule.statSync;
   let stat;
@@ -464,10 +638,28 @@ function assertRegularNonSymlinkFile(filePath, fsModule, code, label) {
   return stat;
 }
 
-function scanTreeForSymlinks(rootDir, fsModule, code, label) {
+function scanExtractTreeAndListFiles(rootDir, fsModule, code, label) {
   const readdirSync = fsModule.readdirSync || fs.readdirSync;
   const lstatSync = fsModule.lstatSync || fsModule.statSync;
-  const stack = [rootDir];
+  const resolvedRoot = path.resolve(rootDir);
+  let rootStat;
+  try {
+    rootStat = lstatSync(resolvedRoot);
+  } catch (_error) {
+    throw fail(code, `${label} extract directory is missing.`);
+  }
+  if (!rootStat
+    || (typeof rootStat.isSymbolicLink === 'function' && rootStat.isSymbolicLink())
+    || (typeof rootStat.isDirectory === 'function' && !rootStat.isDirectory())) {
+    throw fail(code, `${label} extract directory cannot be a symbolic link.`);
+  }
+  const realRoot = resolveExistingRealPath(resolvedRoot, fsModule);
+  if (!realRoot || comparableRealPath(realRoot) !== comparableRealPath(resolvedRoot)) {
+    throw fail(code, `${label} extract directory cannot traverse a symbolic link or junction.`);
+  }
+
+  const foundFiles = [];
+  const stack = [resolvedRoot];
   while (stack.length > 0) {
     const current = stack.pop();
     const entries = readdirSync(current, { withFileTypes: true });
@@ -480,21 +672,40 @@ function scanTreeForSymlinks(rootDir, fsModule, code, label) {
       if (!stat || (typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink())) {
         throw fail(code, `${label} contains an unexpected symbolic link.`);
       }
+      const realEntry = resolveExistingRealPath(fullPath, fsModule);
+      if (!realEntry || !isPathInsideDirectory(realEntry, realRoot)
+        || comparableRealPath(realEntry) !== comparableRealPath(fullPath)) {
+        throw fail(code, `${label} contains an unexpected symbolic link or junction.`);
+      }
       if (typeof stat.isDirectory === 'function' && stat.isDirectory()) {
         stack.push(fullPath);
-      } else if (typeof stat.isFile === 'function' && !stat.isFile()) {
+      } else if (typeof stat.isFile === 'function' && stat.isFile()) {
+        const relPath = path.relative(resolvedRoot, fullPath).split(path.sep).join('/');
+        foundFiles.push({ relPath, fullPath, stat });
+      } else {
         throw fail(code, `${label} contains an unsupported file entry.`);
       }
     }
   }
+  return foundFiles;
 }
 
 /**
  * Full SHA-256 verification of all pinned model files for a Qwen3-ASR model.
  */
-async function verifyQwen3AsrModelFiles(modelDir, modelSpec, { fsModule = fs, cancelSignal = null } = {}) {
+async function verifyQwen3AsrModelFiles(modelDir, modelSpec, { fsModule = fs, cancelSignal = null, rootDir = null } = {}) {
   if (!modelDir || !modelSpec || !Array.isArray(modelSpec.files) || modelSpec.files.length === 0) {
     throw fail('QWEN3_ASR_ARTIFACT_INVALID', 'Qwen3-ASR model specification is incomplete.');
+  }
+  if (rootDir) {
+    const jailCheck = assertSafePathInsideRoot(rootDir, modelDir, {
+      fsModule,
+      code: 'QWEN3_ASR_ARTIFACT_INVALID',
+      expectDirectory: true,
+    });
+    if (!jailCheck.exists) {
+      throw fail('QWEN3_ASR_ARTIFACT_INVALID', `Qwen3-ASR model directory is missing for ${modelSpec.id}.`);
+    }
   }
   const resolvedRoot = path.resolve(modelDir);
   if (!fsModule.existsSync(resolvedRoot)) {
@@ -511,6 +722,13 @@ async function verifyQwen3AsrModelFiles(modelDir, modelSpec, { fsModule = fs, ca
     const filePath = path.resolve(resolvedRoot, ...String(file.path).split('/'));
     if (!isPathInsideDirectory(filePath, resolvedRoot)) {
       throw fail('QWEN3_ASR_ARTIFACT_INVALID', `Qwen3-ASR model file path escapes root: ${file.path}.`);
+    }
+    const fileCheck = assertSafePathInsideRoot(resolvedRoot, filePath, {
+      fsModule,
+      code: 'QWEN3_ASR_ARTIFACT_INVALID',
+    });
+    if (!fileCheck.exists) {
+      throw fail('QWEN3_ASR_ARTIFACT_INVALID', `Qwen3-ASR model file ${file.path} is missing.`);
     }
     const stat = assertRegularNonSymlinkFile(
       filePath,
@@ -539,9 +757,19 @@ async function verifyQwen3AsrModelFiles(modelDir, modelSpec, { fsModule = fs, ca
 /**
  * Full SHA-256 and tree verification of an installed Qwen3-ASR runtime.
  */
-async function verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { fsModule = fs, cancelSignal = null } = {}) {
+async function verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { fsModule = fs, cancelSignal = null, rootDir = null } = {}) {
   if (!runtimeDir || !runtimeSpec || !runtimeSpec.id || !runtimeSpec.executableRelativePath) {
     throw fail('QWEN3_ASR_RUNTIME_INVALID', 'Qwen3-ASR runtime specification is incomplete.');
+  }
+  if (rootDir) {
+    const jailCheck = assertSafePathInsideRoot(rootDir, runtimeDir, {
+      fsModule,
+      code: 'QWEN3_ASR_RUNTIME_INVALID',
+      expectDirectory: true,
+    });
+    if (!jailCheck.exists) {
+      throw fail('QWEN3_ASR_RUNTIME_INVALID', `Qwen3-ASR runtime directory is missing for ${runtimeSpec.id}.`);
+    }
   }
   const resolvedRoot = path.resolve(runtimeDir);
   if (!fsModule.existsSync(resolvedRoot)) {
@@ -554,10 +782,20 @@ async function verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { fsModule = 
   }
 
   const extractDir = path.join(resolvedRoot, 'extract');
-  if (!fsModule.existsSync(extractDir)) {
+  const extractCheck = assertSafePathInsideRoot(resolvedRoot, extractDir, {
+    fsModule,
+    code: 'QWEN3_ASR_RUNTIME_INVALID',
+    expectDirectory: true,
+  });
+  if (!extractCheck.exists) {
     throw fail('QWEN3_ASR_RUNTIME_INVALID', 'Qwen3-ASR runtime extract directory is missing.');
   }
-  scanTreeForSymlinks(extractDir, fsModule, 'QWEN3_ASR_RUNTIME_INVALID', 'Qwen3-ASR runtime');
+  const foundFiles = scanExtractTreeAndListFiles(
+    extractCheck.resolvedTarget,
+    fsModule,
+    'QWEN3_ASR_RUNTIME_INVALID',
+    'Qwen3-ASR runtime',
+  );
 
   const executablePath = path.resolve(extractDir, ...String(runtimeSpec.executableRelativePath).split('/'));
   if (!isPathInsideDirectory(executablePath, extractDir)) {
@@ -576,6 +814,10 @@ async function verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { fsModule = 
   // Verify retained archive if present against catalog SHA-256.
   const archivePath = path.join(resolvedRoot, 'archive', runtimeSpec.fileName);
   if (fsModule.existsSync(archivePath)) {
+    assertSafePathInsideRoot(resolvedRoot, archivePath, {
+      fsModule,
+      code: 'QWEN3_ASR_RUNTIME_INVALID',
+    });
     const archiveStat = assertRegularNonSymlinkFile(
       archivePath,
       fsModule,
@@ -614,12 +856,30 @@ async function verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { fsModule = 
     throw fail('QWEN3_ASR_RUNTIME_INVALID', 'Qwen3-ASR runtime install record does not match the pinned runtime.');
   }
 
+  const recordedRelPaths = new Set();
+  for (const entry of record.extractedFiles) {
+    if (!entry || typeof entry.path !== 'string' || !/^[a-f0-9]{64}$/.test(String(entry.sha256 || ''))
+      || !Number.isInteger(entry.sizeBytes) || entry.sizeBytes < 0) {
+      throw fail('QWEN3_ASR_RUNTIME_INVALID', 'Qwen3-ASR runtime install record contains an invalid file hash entry.');
+    }
+    const normalizedRel = entry.path.replace(/\\/g, '/');
+    recordedRelPaths.add(process.platform === 'win32' ? normalizedRel.toLowerCase() : normalizedRel);
+  }
+
+  // Reject any unexpected executable or shared-library file not present in the recorded manifest inventory.
+  for (const found of foundFiles) {
+    const key = process.platform === 'win32' ? found.relPath.toLowerCase() : found.relPath;
+    if (!recordedRelPaths.has(key) && UNEXPECTED_RUNTIME_BINARY_RE.test(found.relPath)) {
+      throw fail(
+        'QWEN3_ASR_RUNTIME_INVALID',
+        `Qwen3-ASR runtime contains an unexpected executable or shared library: ${found.relPath}.`,
+      );
+    }
+  }
+
   let sawExecutable = false;
   const expectedRelExe = String(runtimeSpec.executableRelativePath).replace(/\\/g, '/');
   for (const entry of record.extractedFiles) {
-    if (!entry || typeof entry.path !== 'string' || !/^[a-f0-9]{64}$/.test(String(entry.sha256 || ''))) {
-      throw fail('QWEN3_ASR_RUNTIME_INVALID', 'Qwen3-ASR runtime install record contains an invalid file hash entry.');
-    }
     const normalizedRel = entry.path.replace(/\\/g, '/');
     const filePath = path.resolve(extractDir, ...normalizedRel.split('/'));
     if (!isPathInsideDirectory(filePath, extractDir)) {
@@ -631,7 +891,7 @@ async function verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { fsModule = 
       'QWEN3_ASR_RUNTIME_INVALID',
       `Qwen3-ASR runtime file ${entry.path}`,
     );
-    if (Number.isInteger(entry.sizeBytes) && stat.size !== entry.sizeBytes) {
+    if (stat.size !== entry.sizeBytes) {
       throw fail('QWEN3_ASR_RUNTIME_INVALID', `Qwen3-ASR runtime file ${entry.path} size mismatch.`);
     }
     const digest = await hashFileSha256(filePath, fsModule, cancelSignal);
@@ -662,9 +922,13 @@ function buildQwen3AsrChildEnv(extra = {}) {
 
 module.exports = {
   INSTALL_RECORD,
+  WINDOWS_AVX2_CHECK_SCRIPT,
+  assertSafePathInsideRoot,
   buildQwen3AsrChildEnv,
   detectCpuAvx2Support,
+  detectCpuAvx2SupportAsync,
   evaluateQwen3AsrDeviceFit,
+  getCachedCpuAvx2Support,
   getQwen3AsrModelDir,
   getQwen3AsrModelsRoot,
   getQwen3AsrRuntimeDir,

@@ -289,6 +289,25 @@ operation is still in flight in this process
 that list cannot be read). Unknown entries are kept, the jail folder goes only
 when empty, and a JSON report is logged only when something changed.
 
+**Qwen3-ASR local runtime and temp cleanup (`v0.5.2`).** Optional Qwen3-ASR
+(`qwen3-asr-0.6b` and `qwen3-asr-1.7b`, `Q4_K` GGUF) is pinned in
+`build/qwen3-asr/qwen3-asr-models.lock.json` (packaged via `package.json`),
+downloaded mirror-first from `avanevis/qwen3-asr-{0.6b,1.7b}-gguf` with
+upstream `cstr/qwen3-asr-{0.6b,1.7b}-GGUF` fallback and full SHA-256 checks,
+and executed via the pinned CrispASR `v0.8.60` GGML binary (Windows/Linux AVX2
+or AVX1-safe legacy CPU, Windows/Linux CUDA 13, macOS arm64 Metal) with zero
+`onnxruntime` imports on the Qwen3-ASR Python path. Windows/Linux AVX2 probing
+runs asynchronously on Qwen3-ASR paths only (never on Parakeet-only paths) and
+defaults conservatively to legacy CPU on probe failure. Runtime downloads are
+gated by `allowsRuntimeCodeDownload` (fail-closed `STORE_RUNTIME_DOWNLOAD_DISABLED`
+in Store builds, while removal stays allowed). Setup/repair reserves the
+resource queue before atomic promotion, enforces an ancestor-aware symlink jail
+across staging/extract/promotion/removal, scans `extract/` for unexpected
+binaries, and validates with a bounded 1 s silent-WAV smoke inference. Main
+owns per-job temp directories under `<userData>/temp/qwen3-asr/`, cleans them
+after process settlement, and sweeps abandoned directories at startup via
+`cleanupQwen3AsrTempDirs`.
+
 ### GPU compute serialization and timeouts
 
 One main-process queue (`aiComputeActionQueue`, from `src/main/ai-compute-queue.js`) so only one GPU-heavy job runs at a time.

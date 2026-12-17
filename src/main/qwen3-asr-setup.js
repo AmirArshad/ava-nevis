@@ -16,7 +16,8 @@ const {
 } = require('./qwen3-asr-catalog');
 const {
   INSTALL_RECORD,
-  detectCpuAvx2Support,
+  assertSafePathInsideRoot,
+  detectCpuAvx2SupportAsync,
   evaluateQwen3AsrDeviceFit,
   getQwen3AsrModelDir,
   getQwen3AsrModelsRoot,
@@ -30,6 +31,10 @@ const {
   verifyQwen3AsrModelFiles,
   verifyQwen3AsrRuntimeFiles,
 } = require('./qwen3-asr-runtime');
+const {
+  STORE_RUNTIME_DOWNLOAD_DISABLED,
+  normalizeDistributionCapabilities,
+} = require('./distribution-mode');
 const {
   assertEnoughDiskSpace,
   downloadFile,
@@ -45,8 +50,13 @@ const {
 const { extractRuntimeArchive } = require('../ai-addon/archive-install');
 const {
   isPathInsideDirectory,
-  resolveExistingRealPath,
 } = require('../main-process/path-safety-helpers');
+
+const QWEN3_ASR_STORE_DISABLED_REASON = 'Qwen3-ASR runtime downloads are not available in Microsoft Store builds.';
+
+function isRuntimeDownloadDisabled(distributionMode) {
+  return !normalizeDistributionCapabilities(distributionMode).allowsRuntimeCodeDownload;
+}
 
 function fail(code, message, reason) {
   const error = new Error(message);
@@ -256,14 +266,32 @@ function readJsonSafe(filePath, fsModule = fs) {
   }
 }
 
-function modelInventoryMatches(modelDir, modelSpec, fsModule = fs) {
+function modelInventoryMatches(modelDir, modelSpec, fsModule = fs, rootDir = null) {
   if (!modelDir || !modelSpec || !fsModule.existsSync(modelDir)) {
     return false;
+  }
+  if (rootDir) {
+    try {
+      const check = assertSafePathInsideRoot(rootDir, modelDir, {
+        fsModule,
+        code: 'QWEN3_ASR_ARTIFACT_INVALID',
+        expectDirectory: true,
+      });
+      if (!check.exists) {
+        return false;
+      }
+    } catch (_error) {
+      return false;
+    }
   }
   const lstatSync = fsModule.lstatSync || fsModule.statSync;
   for (const file of modelSpec.files) {
     const filePath = path.join(modelDir, ...String(file.path).split('/'));
     try {
+      assertSafePathInsideRoot(modelDir, filePath, {
+        fsModule,
+        code: 'QWEN3_ASR_ARTIFACT_INVALID',
+      });
       const stat = lstatSync(filePath);
       if (!stat
         || (typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink())
@@ -278,14 +306,44 @@ function modelInventoryMatches(modelDir, modelSpec, fsModule = fs) {
   return true;
 }
 
-function runtimeInventoryMatches(runtimeDir, runtimeSpec, fsModule = fs) {
+function runtimeInventoryMatches(runtimeDir, runtimeSpec, fsModule = fs, rootDir = null) {
   if (!runtimeDir || !runtimeSpec || !fsModule.existsSync(runtimeDir)) {
     return false;
   }
+  if (rootDir) {
+    try {
+      const check = assertSafePathInsideRoot(rootDir, runtimeDir, {
+        fsModule,
+        code: 'QWEN3_ASR_RUNTIME_INVALID',
+        expectDirectory: true,
+      });
+      if (!check.exists) {
+        return false;
+      }
+    } catch (_error) {
+      return false;
+    }
+  }
   const lstatSync = fsModule.lstatSync || fsModule.statSync;
   const extractDir = path.join(runtimeDir, 'extract');
+  try {
+    const extractCheck = assertSafePathInsideRoot(runtimeDir, extractDir, {
+      fsModule,
+      code: 'QWEN3_ASR_RUNTIME_INVALID',
+      expectDirectory: true,
+    });
+    if (!extractCheck.exists) {
+      return false;
+    }
+  } catch (_error) {
+    return false;
+  }
   const exePath = path.join(extractDir, ...String(runtimeSpec.executableRelativePath).split('/'));
   try {
+    assertSafePathInsideRoot(extractDir, exePath, {
+      fsModule,
+      code: 'QWEN3_ASR_RUNTIME_INVALID',
+    });
     const exeStat = lstatSync(exePath);
     if (!exeStat
       || (typeof exeStat.isSymbolicLink === 'function' && exeStat.isSymbolicLink())
@@ -347,9 +405,29 @@ async function collectExtractedFileHashes(extractDir, fsModule = fs, cancelSigna
   return files;
 }
 
-function promoteStagedDirectory(stageDir, targetDir, operationId, fsModule = fs) {
-  fsModule.mkdirSync(path.dirname(targetDir), { recursive: true });
+function promoteStagedDirectory(userDataDir, stageDir, targetDir, operationId, fsModule = fs) {
+  assertSafePathInsideRoot(userDataDir, stageDir, {
+    fsModule,
+    code: 'QWEN3_ASR_SETUP_INVALID',
+    expectDirectory: true,
+  });
+  assertSafePathInsideRoot(userDataDir, targetDir, {
+    fsModule,
+    code: 'QWEN3_ASR_SETUP_INVALID',
+    expectDirectory: true,
+  });
   const backupDir = `${targetDir}.backup-${operationId}`;
+  assertSafePathInsideRoot(userDataDir, backupDir, {
+    fsModule,
+    code: 'QWEN3_ASR_SETUP_INVALID',
+    expectDirectory: true,
+  });
+  fsModule.mkdirSync(path.dirname(targetDir), { recursive: true });
+  assertSafePathInsideRoot(userDataDir, path.dirname(targetDir), {
+    fsModule,
+    code: 'QWEN3_ASR_SETUP_INVALID',
+    expectDirectory: true,
+  });
   let movedExisting = false;
   if (fsModule.existsSync(targetDir)) {
     fsModule.renameSync(targetDir, backupDir);
@@ -400,14 +478,17 @@ async function getStatus({
   cpuSupportsAvx2 = undefined,
   hasCuda13 = false,
   device = null,
+  modelId = null,
+  distributionMode = null,
   includeStorage = true,
   verifyChecksums = false,
   cancelSignal = null,
   fsModule = fs,
 } = {}) {
+  const storeDisabled = isRuntimeDownloadDisabled(distributionMode);
   const resolvedAvx2 = typeof cpuSupportsAvx2 === 'boolean'
     ? cpuSupportsAvx2
-    : detectCpuAvx2Support({ platform, arch });
+    : await detectCpuAvx2SupportAsync({ platform, arch });
 
   const admission = resolveQwen3AsrDeviceAdmission({
     requestedDevice: device,
@@ -416,6 +497,7 @@ async function getStatus({
     hasCuda13,
     cpuSupportsAvx2: resolvedAvx2,
   });
+  const supported = !storeDisabled && admission.ok;
 
   const modelSpecs = listQwen3AsrModelSpecs();
   const runtimeSpec = admission.ok ? admission.runtime : null;
@@ -427,18 +509,22 @@ async function getStatus({
   if (runtimeExists && runtimeSpec) {
     if (verifyChecksums === true) {
       try {
-        await verifyQwen3AsrRuntimeFiles(runtimeDirPath, runtimeSpec, { fsModule, cancelSignal });
+        await verifyQwen3AsrRuntimeFiles(runtimeDirPath, runtimeSpec, {
+          fsModule,
+          cancelSignal,
+          rootDir: userDataDir,
+        });
         runtimeValid = true;
       } catch (_error) {
         runtimeValid = false;
       }
     } else {
-      runtimeValid = runtimeInventoryMatches(runtimeDirPath, runtimeSpec, fsModule);
+      runtimeValid = runtimeInventoryMatches(runtimeDirPath, runtimeSpec, fsModule, userDataDir);
     }
   }
 
   const runtimeDownloadBytes = runtimeSpec && !runtimeValid ? runtimeSpec.sizeBytes : 0;
-  const models = {};
+  const models = [];
   const installedModels = [];
   let anyModelInstalled = false;
   let anyModelNeedsRepair = false;
@@ -453,13 +539,17 @@ async function getStatus({
       anyModelInstalled = true;
       if (verifyChecksums === true) {
         try {
-          await verifyQwen3AsrModelFiles(modelDirPath, modelSpec, { fsModule, cancelSignal });
+          await verifyQwen3AsrModelFiles(modelDirPath, modelSpec, {
+            fsModule,
+            cancelSignal,
+            rootDir: userDataDir,
+          });
           modelValid = true;
         } catch (_error) {
           modelValid = false;
         }
       } else {
-        modelValid = modelInventoryMatches(modelDirPath, modelSpec, fsModule);
+        modelValid = modelInventoryMatches(modelDirPath, modelSpec, fsModule, userDataDir);
       }
     }
 
@@ -482,7 +572,7 @@ async function getStatus({
     });
 
     let modelStatus = 'not-installed';
-    if (!admission.ok) {
+    if (!supported) {
       modelStatus = 'unsupported';
     } else if (modelValid && runtimeValid) {
       modelStatus = 'ready';
@@ -494,7 +584,7 @@ async function getStatus({
       }
     }
 
-    models[modelSpec.id] = {
+    models.push({
       id: modelSpec.id,
       variant: modelSpec.variant,
       displayName: modelSpec.displayName,
@@ -502,16 +592,19 @@ async function getStatus({
       precision: modelSpec.precision,
       installed: modelExists,
       valid: modelValid,
+      ready: modelStatus === 'ready',
+      needsRepair: modelStatus === 'repair-required',
       status: modelStatus,
+      modelBytes: modelPayloadBytes,
       modelDownloadBytes,
       downloadBytes: totalDownloadBytes,
       requiredFreeBytes,
       fit,
-    };
+    });
   }
 
   let overallStatus = 'not-installed';
-  if (!admission.ok) {
+  if (!supported) {
     overallStatus = 'unsupported';
   } else if (installedModels.length > 0 && runtimeValid) {
     overallStatus = 'ready';
@@ -519,24 +612,55 @@ async function getStatus({
     overallStatus = 'repair-required';
   }
 
-  const defaultFit = models[QWEN3_ASR_DEFAULT_MODEL_ID]
-    ? models[QWEN3_ASR_DEFAULT_MODEL_ID].fit
-    : null;
+  const defaultModelEntry = models.find((item) => item.id === QWEN3_ASR_DEFAULT_MODEL_ID) || models[0] || null;
+  const defaultFit = defaultModelEntry ? defaultModelEntry.fit : null;
   const recommendedModelId = (defaultFit && defaultFit.recommendedModelId) || QWEN3_ASR_DEFAULT_MODEL_ID;
-  const defaultModelEntry = models[QWEN3_ASR_DEFAULT_MODEL_ID];
+
+  const requestedModelId = typeof modelId === 'string' && modelId.trim() ? modelId.trim() : null;
+  let activeModelId = null;
+  if (requestedModelId && installedModels.includes(requestedModelId)) {
+    activeModelId = requestedModelId;
+  } else if (installedModels.includes(recommendedModelId)) {
+    activeModelId = recommendedModelId;
+  } else if (installedModels.length > 0) {
+    activeModelId = installedModels[0];
+  }
+
+  const ready = overallStatus === 'ready';
+  const installed = ready || overallStatus === 'repair-required' || anyModelInstalled || runtimeExists;
+  const unsupportedMeta = storeDisabled
+    ? {
+      code: STORE_RUNTIME_DOWNLOAD_DISABLED,
+      reason: QWEN3_ASR_STORE_DISABLED_REASON,
+      message: QWEN3_ASR_STORE_DISABLED_REASON,
+    }
+    : (!admission.ok
+      ? {
+        code: admission.code,
+        reason: admission.message,
+        message: admission.message,
+      }
+      : {});
 
   return {
     ok: true,
     engine: ENGINE_QWEN3_ASR,
     status: overallStatus,
-    supported: admission.ok,
-    ...(admission.ok ? {} : { code: admission.code, message: admission.message }),
+    installed,
+    ready,
+    supported,
+    ...unsupportedMeta,
     platform,
     arch,
+    device: runtimeSpec ? runtimeSpec.device : null,
     cpuSupportsAvx2: resolvedAvx2,
     hasCuda13: hasCuda13 === true,
     recommendedModelId,
+    activeModelId,
     installedModels,
+    runtimeInstalled: runtimeExists,
+    runtimeId: runtimeSpec ? runtimeSpec.id : null,
+    runtimeDownloadBytes: runtimeSpec ? runtimeSpec.sizeBytes : 0,
     models,
     runtime: runtimeSpec
       ? {
@@ -571,9 +695,11 @@ async function setupQwen3Asr({
   freeRamBytes = os.freemem(),
   cpuSupportsAvx2 = undefined,
   hasCuda13 = false,
+  distributionMode = null,
   onProgress = null,
   cancelSignal = null,
   isQuitCommitted = null,
+  runPromotion = null,
   downloader = downloadFile,
   extractor = extractRuntimeArchive,
   fsModule = fs,
@@ -581,6 +707,10 @@ async function setupQwen3Asr({
 } = {}) {
   throwIfQuitCommitted(isQuitCommitted, 'setup');
   throwIfCanceled(cancelSignal);
+
+  if (isRuntimeDownloadDisabled(distributionMode)) {
+    throw fail(STORE_RUNTIME_DOWNLOAD_DISABLED, QWEN3_ASR_STORE_DISABLED_REASON);
+  }
 
   if (!userDataDir) {
     throw fail('QWEN3_ASR_SETUP_INVALID', 'userDataDir is required for Qwen3-ASR setup.');
@@ -593,7 +723,7 @@ async function setupQwen3Asr({
 
   const resolvedAvx2 = typeof cpuSupportsAvx2 === 'boolean'
     ? cpuSupportsAvx2
-    : detectCpuAvx2Support({ platform, arch });
+    : await detectCpuAvx2SupportAsync({ platform, arch });
 
   const admission = resolveQwen3AsrDeviceAdmission({
     requestedDevice: device,
@@ -625,12 +755,26 @@ async function setupQwen3Asr({
 
   const targetModelDir = getQwen3AsrModelDir(userDataDir, modelSpec.id, modelSpec.revision);
   const targetRuntimeDir = getQwen3AsrRuntimeDir(userDataDir, runtimeSpec.id);
+  assertSafePathInsideRoot(userDataDir, targetModelDir, {
+    fsModule,
+    code: 'QWEN3_ASR_SETUP_INVALID',
+    expectDirectory: true,
+  });
+  assertSafePathInsideRoot(userDataDir, targetRuntimeDir, {
+    fsModule,
+    code: 'QWEN3_ASR_SETUP_INVALID',
+    expectDirectory: true,
+  });
 
   // Check if model or runtime is already installed and passes full SHA-256 verification.
   let modelAlreadyValid = false;
   if (fsModule.existsSync(targetModelDir)) {
     try {
-      await verifyQwen3AsrModelFiles(targetModelDir, modelSpec, { fsModule, cancelSignal });
+      await verifyQwen3AsrModelFiles(targetModelDir, modelSpec, {
+        fsModule,
+        cancelSignal,
+        rootDir: userDataDir,
+      });
       modelAlreadyValid = true;
     } catch (_error) {
       modelAlreadyValid = false;
@@ -640,7 +784,11 @@ async function setupQwen3Asr({
   let runtimeAlreadyValid = false;
   if (fsModule.existsSync(targetRuntimeDir)) {
     try {
-      await verifyQwen3AsrRuntimeFiles(targetRuntimeDir, runtimeSpec, { fsModule, cancelSignal });
+      await verifyQwen3AsrRuntimeFiles(targetRuntimeDir, runtimeSpec, {
+        fsModule,
+        cancelSignal,
+        rootDir: userDataDir,
+      });
       runtimeAlreadyValid = true;
     } catch (_error) {
       runtimeAlreadyValid = false;
@@ -669,6 +817,12 @@ async function setupQwen3Asr({
   const stageRuntimeDir = path.join(stageRoot, 'runtime');
   const stageArchiveDir = path.join(stageRuntimeDir, 'archive');
   const stageExtractDir = path.join(stageRuntimeDir, 'extract');
+
+  assertSafePathInsideRoot(userDataDir, stageRoot, {
+    fsModule,
+    code: 'QWEN3_ASR_SETUP_INVALID',
+    expectDirectory: true,
+  });
 
   const totalDownloadBytes = modelDownloadBytes + runtimeDownloadBytes;
   let completedBytes = 0;
@@ -847,6 +1001,13 @@ async function setupQwen3Asr({
 
       throwIfCanceled(cancelSignal);
 
+      // Verify extract directory itself is not a symlink/junction before inspecting extracted tree.
+      assertSafePathInsideRoot(stageRoot, stageExtractDir, {
+        fsModule,
+        code: 'QWEN3_ASR_RUNTIME_INVALID',
+        expectDirectory: true,
+      });
+
       // Remove the compressed archive after verified extraction so we do not double disk usage.
       removeTreeBestEffort(stageArchiveDir, fsModule);
 
@@ -876,33 +1037,61 @@ async function setupQwen3Asr({
       }, fsModule);
 
       // Verify staged runtime before promotion.
-      await verifyQwen3AsrRuntimeFiles(stageRuntimeDir, runtimeSpec, { fsModule, cancelSignal });
+      await verifyQwen3AsrRuntimeFiles(stageRuntimeDir, runtimeSpec, {
+        fsModule,
+        cancelSignal,
+        rootDir: stageRoot,
+      });
     }
 
     throwIfQuitCommitted(isQuitCommitted, 'setup');
     throwIfCanceled(cancelSignal);
 
-    // 3. Atomically promote staged directories with rollback on failure.
-    emitSafeProgress(onProgress, {
-      phase: 'finalizing',
-      modelId: modelSpec.id,
-      runtimeId: runtimeSpec.id,
-      message: 'Finalizing Qwen3-ASR installation…',
-      downloadedBytes: totalDownloadBytes,
-      totalBytes: totalDownloadBytes,
-      percent: 96,
-    });
+    // 3. Atomically promote staged directories with rollback on failure,
+    //    serialized against active compute when `runPromotion` is provided.
+    const executePromotion = async () => {
+      throwIfQuitCommitted(isQuitCommitted, 'setup');
+      throwIfCanceled(cancelSignal);
 
-    if (!modelAlreadyValid) {
-      modelPromotion = promoteStagedDirectory(stageModelDir, targetModelDir, opId, fsModule);
-    }
-    if (!runtimeAlreadyValid) {
-      runtimePromotion = promoteStagedDirectory(stageRuntimeDir, targetRuntimeDir, opId, fsModule);
-    }
+      emitSafeProgress(onProgress, {
+        phase: 'finalizing',
+        modelId: modelSpec.id,
+        runtimeId: runtimeSpec.id,
+        message: 'Finalizing Qwen3-ASR installation…',
+        downloadedBytes: totalDownloadBytes,
+        totalBytes: totalDownloadBytes,
+        percent: 96,
+      });
 
-    // Both promotions succeeded; remove backups.
-    modelPromotion?.commit();
-    runtimePromotion?.commit();
+      if (!modelAlreadyValid) {
+        modelPromotion = promoteStagedDirectory(userDataDir, stageModelDir, targetModelDir, opId, fsModule);
+      }
+      if (!runtimeAlreadyValid) {
+        runtimePromotion = promoteStagedDirectory(userDataDir, stageRuntimeDir, targetRuntimeDir, opId, fsModule);
+      }
+
+      // Both promotions succeeded; remove backups.
+      modelPromotion?.commit();
+      runtimePromotion?.commit();
+    };
+
+    if ((!modelAlreadyValid || !runtimeAlreadyValid) && typeof runPromotion === 'function') {
+      await runPromotion({
+        cancelSignal,
+        onWaiting: () => emitSafeProgress(onProgress, {
+          phase: 'waiting-for-promotion',
+          modelId: modelSpec.id,
+          runtimeId: runtimeSpec.id,
+          message: 'Waiting for active AI work to finish before finalizing Qwen3-ASR…',
+          downloadedBytes: totalDownloadBytes,
+          totalBytes: totalDownloadBytes,
+          percent: 94,
+        }),
+        action: executePromotion,
+      });
+    } else {
+      await executePromotion();
+    }
 
     emitSafeProgress(onProgress, {
       phase: 'ready',
@@ -946,9 +1135,18 @@ async function validateQwen3Asr({
   arch = process.arch,
   cpuSupportsAvx2 = undefined,
   hasCuda13 = false,
+  distributionMode = null,
   cancelSignal = null,
   fsModule = fs,
 } = {}) {
+  if (isRuntimeDownloadDisabled(distributionMode)) {
+    return {
+      ok: false,
+      code: STORE_RUNTIME_DOWNLOAD_DISABLED,
+      message: QWEN3_ASR_STORE_DISABLED_REASON,
+    };
+  }
+
   const modelSpec = getQwen3AsrModelSpec(modelId);
   if (!modelSpec) {
     return {
@@ -960,7 +1158,7 @@ async function validateQwen3Asr({
 
   const resolvedAvx2 = typeof cpuSupportsAvx2 === 'boolean'
     ? cpuSupportsAvx2
-    : detectCpuAvx2Support({ platform, arch });
+    : await detectCpuAvx2SupportAsync({ platform, arch });
 
   const admission = resolveQwen3AsrDeviceAdmission({
     requestedDevice: device,
@@ -978,8 +1176,16 @@ async function validateQwen3Asr({
   const runtimeDirPath = getQwen3AsrRuntimeDir(userDataDir, runtimeSpec.id);
 
   try {
-    await verifyQwen3AsrModelFiles(modelDirPath, modelSpec, { fsModule, cancelSignal });
-    const runtimeCheck = await verifyQwen3AsrRuntimeFiles(runtimeDirPath, runtimeSpec, { fsModule, cancelSignal });
+    await verifyQwen3AsrModelFiles(modelDirPath, modelSpec, {
+      fsModule,
+      cancelSignal,
+      rootDir: userDataDir,
+    });
+    const runtimeCheck = await verifyQwen3AsrRuntimeFiles(runtimeDirPath, runtimeSpec, {
+      fsModule,
+      cancelSignal,
+      rootDir: userDataDir,
+    });
     return {
       ok: true,
       engine: ENGINE_QWEN3_ASR,
@@ -1005,35 +1211,11 @@ async function validateQwen3Asr({
  * non-symlink directory and stays inside `baseDir`.
  */
 function assertPathJailed(baseDir, targetDir, fsModule = fs) {
-  const lstatSync = fsModule.lstatSync || fs.lstatSync;
-  const realBase = resolveExistingRealPath(baseDir, fsModule);
-  if (!realBase) {
-    throw fail('QWEN3_ASR_REMOVE_REFUSED', 'Qwen3-ASR userData directory does not exist.');
-  }
-  const rel = path.relative(path.resolve(baseDir), path.resolve(targetDir));
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
-    throw fail('QWEN3_ASR_REMOVE_REFUSED', 'Removal path escapes userData jail.');
-  }
-  const segments = rel.split(path.sep).filter(Boolean);
-  let cursor = realBase;
-  for (const segment of segments) {
-    cursor = path.join(cursor, segment);
-    if (!fsModule.existsSync(cursor)) {
-      return { exists: false, resolvedTarget: cursor };
-    }
-    const stat = lstatSync(cursor);
-    if (!stat || (typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink())) {
-      throw fail('QWEN3_ASR_REMOVE_REFUSED', 'Refusing to remove across a symbolic link or junction.');
-    }
-    if (typeof stat.isDirectory === 'function' && !stat.isDirectory()) {
-      throw fail('QWEN3_ASR_REMOVE_REFUSED', 'Expected a regular directory inside Qwen3-ASR jail.');
-    }
-    const realCursor = resolveExistingRealPath(cursor, fsModule);
-    if (!realCursor || !isPathInsideDirectory(realCursor, realBase)) {
-      throw fail('QWEN3_ASR_REMOVE_REFUSED', 'Resolved path escapes userData jail.');
-    }
-  }
-  return { exists: true, resolvedTarget: cursor };
+  return assertSafePathInsideRoot(baseDir, targetDir, {
+    fsModule,
+    code: 'QWEN3_ASR_REMOVE_REFUSED',
+    expectDirectory: true,
+  });
 }
 
 function hasAnyInstalledModel(userDataDir, fsModule = fs) {

@@ -224,8 +224,22 @@ PARAKEET_SUPPORTED_LANGUAGES = {
     "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu",
     "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk",
 }
-REQUEST_ENGINES = {"whisper", "parakeet"}
-RESULT_ENGINES = {"whisper", "parakeet", "unknown"}
+QWEN3_ASR_MODEL_IDS = {"qwen3-asr-0.6b", "qwen3-asr-1.7b"}
+QWEN3_ASR_VARIANTS = {"0.6b", "1.7b"}
+QWEN3_ASR_MODEL_VARIANTS = {
+    "qwen3-asr-0.6b": "0.6b",
+    "qwen3-asr-1.7b": "1.7b",
+}
+QWEN3_ASR_BOUNDARY_POLICY = "qwen3-asr-boundaries-v1"
+QWEN3_ASR_MAX_CONTEXT_CHARS = 1000
+QWEN3_ASR_REQUEST_DEVICES = {"cpu", "cuda", "metal"}
+QWEN3_ASR_SUPPORTED_LANGUAGES = {
+    "ar", "cs", "da", "de", "el", "en", "es", "fa", "fi", "fil",
+    "fr", "hi", "hu", "id", "it", "ja", "ko", "mk", "ms", "nl",
+    "pl", "pt", "ro", "ru", "sv", "th", "tr", "vi", "yue", "zh",
+}
+REQUEST_ENGINES = {"whisper", "parakeet", "qwen3-asr"}
+RESULT_ENGINES = {"whisper", "parakeet", "qwen3-asr", "unknown"}
 RESULT_DEVICES = {"cpu", "cuda", "mps"}
 
 
@@ -258,6 +272,28 @@ def _optional_revision(value: object) -> Optional[str]:
     if value in (None, ""):
         return None
     return _bounded_token(str(value).strip().lower(), pattern=_HEX40_RE, code="INVALID_TRANSCRIPTION_REQUEST")
+
+
+def _normalize_qwen3_context_terms(value: object, *, code: str) -> Optional[str]:
+    if value in (None, ""):
+        return None
+    if not isinstance(value, str):
+        _reject(code)
+    cleaned_chars = []
+    for ch in value:
+        if ch in ("\u200c", "\u200d"):
+            cleaned_chars.append(ch)
+            continue
+        codepoint = ord(ch)
+        if codepoint < 0x20 or (0x7F <= codepoint <= 0x9F):
+            if ch in ("\n", "\r", "\t"):
+                cleaned_chars.append(" ")
+            continue
+        cleaned_chars.append(ch)
+    collapsed = re.sub(r"\s+", " ", "".join(cleaned_chars)).strip()
+    if not collapsed:
+        return None
+    return collapsed[:QWEN3_ASR_MAX_CONTEXT_CHARS].strip() or None
 
 
 def normalize_transcription_request(value: object, *, require_explicit: bool = False) -> Optional[Dict]:
@@ -296,6 +332,43 @@ def normalize_transcription_request(value: object, *, require_explicit: bool = F
         if value.get("artifactRevision") not in (None, ""):
             _reject("INVALID_TRANSCRIPTION_REQUEST")
         request["modelSize"] = model_size
+        return request
+
+    if engine == "qwen3-asr":
+        model_id = _bounded_token(str(value.get("modelId") or "").lower(), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
+        if model_id not in QWEN3_ASR_MODEL_IDS:
+            _reject("INVALID_TRANSCRIPTION_REQUEST")
+        if language != "auto" and language not in QWEN3_ASR_SUPPORTED_LANGUAGES:
+            _reject("INVALID_TRANSCRIPTION_REQUEST")
+        revision = _bounded_token(str(value.get("artifactRevision") or "").lower(), pattern=_HEX40_RE, code="INVALID_TRANSCRIPTION_REQUEST")
+        runtime_id = _bounded_token(value.get("runtimeId"), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
+        boundary = _bounded_token(value.get("boundaryPolicy"), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
+        if boundary != QWEN3_ASR_BOUNDARY_POLICY:
+            _reject("INVALID_TRANSCRIPTION_REQUEST")
+        request.update({
+            "modelId": model_id,
+            "artifactRevision": revision,
+            "runtimeId": runtime_id,
+            "boundaryPolicy": boundary,
+        })
+        variant = value.get("variant")
+        if variant not in (None, ""):
+            normalized_variant = _bounded_token(str(variant).lower(), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
+            if normalized_variant not in QWEN3_ASR_VARIANTS or normalized_variant != QWEN3_ASR_MODEL_VARIANTS[model_id]:
+                _reject("INVALID_TRANSCRIPTION_REQUEST")
+            request["variant"] = normalized_variant
+        req_device = value.get("device")
+        if req_device not in (None, ""):
+            normalized_req_device = _bounded_token(str(req_device).lower(), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
+            if normalized_req_device not in QWEN3_ASR_REQUEST_DEVICES:
+                _reject("INVALID_TRANSCRIPTION_REQUEST")
+            request["device"] = normalized_req_device
+        context_terms = _normalize_qwen3_context_terms(
+            value.get("contextTerms"),
+            code="INVALID_TRANSCRIPTION_REQUEST",
+        )
+        if context_terms is not None:
+            request["contextTerms"] = context_terms
         return request
 
     model_id = _bounded_token(value.get("modelId"), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
@@ -347,8 +420,10 @@ def normalize_transcription_result(value: object, *, attempt_id: Optional[str] =
     if attempt_id and result_attempt != attempt_id:
         _reject("STALE_TRANSCRIPTION_ATTEMPT")
     language = _bounded_token(str(value.get("language") or "").lower(), pattern=_LANGUAGE_RE, code="INVALID_TRANSCRIPTION_RESULT")
-    device = normalize_transcription_device(value.get("device"))
-    compute_type = normalize_transcription_compute_type(value.get("computeType") or value.get("compute_type"))
+    device = normalize_transcription_device(value.get("device") or value.get("transcriptionDevice"))
+    compute_type = normalize_transcription_compute_type(
+        value.get("computeType") or value.get("compute_type") or value.get("transcriptionComputeType")
+    )
     if device not in RESULT_DEVICES or not compute_type:
         _reject("INVALID_TRANSCRIPTION_RESULT")
     transcript_hash = value.get("transcriptHash")
@@ -376,6 +451,71 @@ def normalize_transcription_result(value: object, *, attempt_id: Optional[str] =
         if value.get("artifactRevision") not in (None, ""):
             _reject("INVALID_TRANSCRIPTION_RESULT")
         result["modelSize"] = model_size
+        return result
+
+    if engine == "qwen3-asr":
+        model_id = _bounded_token(
+            str(value.get("modelId") or value.get("transcriptionModelId") or "").lower(),
+            pattern=_TOKEN_RE,
+            code="INVALID_TRANSCRIPTION_RESULT",
+        )
+        if model_id not in QWEN3_ASR_MODEL_IDS:
+            _reject("INVALID_TRANSCRIPTION_RESULT")
+        if language != "auto" and language not in QWEN3_ASR_SUPPORTED_LANGUAGES:
+            _reject("INVALID_TRANSCRIPTION_RESULT")
+        result["modelId"] = model_id
+        variant = value.get("variant")
+        if variant not in (None, ""):
+            normalized_variant = _bounded_token(str(variant).lower(), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_RESULT")
+            if normalized_variant not in QWEN3_ASR_VARIANTS or normalized_variant != QWEN3_ASR_MODEL_VARIANTS[model_id]:
+                _reject("INVALID_TRANSCRIPTION_RESULT")
+            result["variant"] = normalized_variant
+        raw_revision = value.get("artifactRevision")
+        if raw_revision not in (None, ""):
+            result["artifactRevision"] = _bounded_token(
+                str(raw_revision).lower(),
+                pattern=_HEX40_RE,
+                code="INVALID_TRANSCRIPTION_RESULT",
+            )
+        raw_runtime_id = value.get("runtimeId")
+        if raw_runtime_id not in (None, ""):
+            result["runtimeId"] = _bounded_token(
+                raw_runtime_id,
+                pattern=_TOKEN_RE,
+                code="INVALID_TRANSCRIPTION_RESULT",
+            )
+        raw_boundary = value.get("boundaryPolicy")
+        if raw_boundary not in (None, ""):
+            boundary = _bounded_token(raw_boundary, pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_RESULT")
+            if boundary != QWEN3_ASR_BOUNDARY_POLICY:
+                _reject("INVALID_TRANSCRIPTION_RESULT")
+            result["boundaryPolicy"] = boundary
+        detected_language = value.get("detectedLanguage")
+        if detected_language not in (None, ""):
+            detected_language = _bounded_token(
+                str(detected_language).lower(),
+                pattern=_LANGUAGE_RE,
+                code="INVALID_TRANSCRIPTION_RESULT",
+            )
+            if detected_language == "auto":
+                detected_language = None
+            elif detected_language not in QWEN3_ASR_SUPPORTED_LANGUAGES:
+                _reject("INVALID_TRANSCRIPTION_RESULT")
+        else:
+            detected_language = None
+        language_source = value.get("languageSource")
+        if language_source not in (None, ""):
+            language_source = _bounded_token(
+                str(language_source),
+                pattern=_TOKEN_RE,
+                code="INVALID_TRANSCRIPTION_RESULT",
+            )
+        else:
+            language_source = None
+        if detected_language is not None:
+            result["detectedLanguage"] = detected_language
+        if language_source is not None:
+            result["languageSource"] = language_source
         return result
 
     model_id = _bounded_token(value.get("modelId"), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_RESULT")

@@ -8,7 +8,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 
-const { createTranscriptionService } = require('../../src/main/transcription-service');
+const {
+  cleanupQwen3AsrTempDirs,
+  createTranscriptionService,
+} = require('../../src/main/transcription-service');
 const { createAudioImportService } = require('../../src/main/audio-import-service');
 const {
   ENGINE_QWEN3_ASR,
@@ -205,10 +208,10 @@ test('get-transcription-engine-status returns populated Qwen3-ASR fields and pre
         hasCuda13: args.hasCuda13,
         recommendedModelId: 'qwen3-asr-1.7b',
         installedModels: ['qwen3-asr-0.6b', 'qwen3-asr-1.7b'],
-        models: {
-          'qwen3-asr-0.6b': { id: 'qwen3-asr-0.6b', installed: true, valid: true, status: 'ready' },
-          'qwen3-asr-1.7b': { id: 'qwen3-asr-1.7b', installed: true, valid: true, status: 'ready' },
-        },
+        models: [
+          { id: 'qwen3-asr-0.6b', variant: '0.6b', displayName: 'Qwen3-ASR 0.6B', installed: true, ready: true, needsRepair: false, status: 'ready', downloadBytes: 0, modelBytes: 669_000_000, requiredFreeBytes: 0, fit: { status: 'fits', recommendedModelId: 'qwen3-asr-1.7b', hardBlocked: false, reason: null } },
+          { id: 'qwen3-asr-1.7b', variant: '1.7b', displayName: 'Qwen3-ASR 1.7B', installed: true, ready: true, needsRepair: false, status: 'ready', downloadBytes: 0, modelBytes: 1_800_000_000, requiredFreeBytes: 0, fit: { status: 'fits', recommendedModelId: 'qwen3-asr-1.7b', hardBlocked: false, reason: null } },
+        ],
         runtime: {
           id: 'crispasr-win-x64-cuda13',
           device: 'cuda',
@@ -243,8 +246,9 @@ test('get-transcription-engine-status returns populated Qwen3-ASR fields and pre
   assert.equal(status.runtimeId, 'crispasr-win-x64-cuda13');
   assert.equal(status.runtimeDownloadBytes, 50_000_000);
   assert.equal(status.storageBytes, 1_234_567);
-  assert.ok(status.models['qwen3-asr-0.6b']);
-  assert.ok(status.models['qwen3-asr-1.7b']);
+  assert.equal(Array.isArray(status.models), true);
+  assert.ok(status.models.find((m) => m.id === 'qwen3-asr-0.6b'));
+  assert.ok(status.models.find((m) => m.id === 'qwen3-asr-1.7b'));
 
   assert.equal(receivedArgs.cpuSupportsAvx2, true);
   assert.equal(receivedArgs.hasCuda13, true);
@@ -273,6 +277,7 @@ test('setup-transcription-engine for qwen3-asr emits progress, exposes active do
         modelId,
         downloadedBytes: 500,
         totalBytes: 1000,
+        percent: 42,
         speedBytesPerSec: 125,
         etaSeconds: 4,
         message: 'Downloading Qwen3-ASR 0.6B...',
@@ -329,6 +334,7 @@ test('setup-transcription-engine for qwen3-asr emits progress, exposes active do
   assert.equal(snapshot[0].operation, 'repair');
   assert.equal(snapshot[0].downloadedBytes, 500);
   assert.equal(snapshot[0].totalBytes, 1000);
+  assert.equal(snapshot[0].percent, 42);
   assert.equal(h.service.hasActiveDownloadsOrSetup(), true);
 
   // Concurrent Qwen3-ASR and Parakeet setups are both rejected while active.
@@ -355,8 +361,10 @@ test('setup-transcription-engine for qwen3-asr emits progress, exposes active do
   assert.equal(progressEvents[0].modelId, 'qwen3-asr-0.6b');
   assert.equal(progressEvents[0].operation, 'repair');
   assert.equal(progressEvents[0].phase, 'downloading-model');
+  assert.equal(progressEvents[0].percent, 42);
   assert.equal(progressEvents[1].engine, 'qwen3-asr');
   assert.equal(progressEvents[1].phase, 'completed');
+  assert.equal(progressEvents[1].percent, 100);
   assert.equal(progressEvents[1].status, 'ready');
 });
 
@@ -618,9 +626,11 @@ test('queued Qwen3-ASR transcription verifies artifacts, spawns bootstrap CLI, f
   assert.equal(cli[cli.indexOf('--mode') + 1], 'transcribe');
   assert.equal(cli[cli.indexOf('--model-id') + 1], 'qwen3-asr-0.6b');
   assert.equal(cli[cli.indexOf('--language') + 1], 'fa');
-  assert.equal(cli[cli.indexOf('--context-terms') + 1], 'AvaNevis CrispASR');
-  assert.equal(cli[cli.indexOf('--temp-root') + 1], path.join(h.root, 'temp', 'qwen3-asr'));
-  assert.equal(cli[cli.indexOf('--title') + 1], 'Farsi Sync');
+  assert.equal(cli.includes('--context-terms=AvaNevis CrispASR'), true);
+  const jobTempRoot = cli[cli.indexOf('--temp-root') + 1];
+  assert.ok(jobTempRoot.startsWith(path.join(h.root, 'temp', 'qwen3-asr', 'avanevis-qwen3-asr-')));
+  assert.equal(fs.existsSync(jobTempRoot), false, 'per-job Qwen3-ASR temp dir must be removed in finally');
+  assert.equal(cli.includes('--title=Farsi Sync'), true);
   assert.equal(transcribeSpawn.opts.env.HF_TOKEN_PATH, os.devNull);
 
   const progressMsgs = h.events
@@ -797,4 +807,192 @@ test('resumePendingTranscriptions admits stored pending Qwen3-ASR meetings witho
   assert.equal(resumed.enqueuedCount, 1);
   assert.deepEqual(resumed.meetingIds, ['pending-qwen-1']);
   assert.equal(h.computeQueue.pendingCount, 1);
+});
+
+test('C4: Store distributionMode blocks Qwen3-ASR setup, validate, import, and queued transcription while allowing remove', async (t) => {
+  const storeMode = { distributionMode: 'store', allowsRuntimeCodeDownload: false };
+  let removed = false;
+  const h = createHarness({
+    immediateQueue: true,
+    distributionMode: storeMode,
+    removeQwen3AsrImplementation: () => {
+      removed = true;
+      return { ok: true, removedModels: ['qwen3-asr-0.6b'], removedRuntimes: true };
+    },
+    getQwen3AsrStatusImplementation: async () => ({
+      ok: true,
+      engine: ENGINE_QWEN3_ASR,
+      status: 'unsupported',
+      supported: false,
+      models: [{ id: 'qwen3-asr-0.6b', installed: false, ready: false, status: 'unsupported' }],
+      runtime: null,
+      storageBytes: 0,
+    }),
+  });
+  t.after(() => h.cleanup());
+
+  const status = await h.handlers['get-transcription-engine-status']({}, { engine: 'qwen3-asr' });
+  assert.equal(status.supported, false);
+  assert.equal(status.status, 'unsupported');
+  assert.equal(status.reason, 'Qwen3-ASR runtime downloads are not available in Microsoft Store builds.');
+  assert.equal(Array.isArray(status.models), true);
+
+  const setupRes = await h.handlers['setup-transcription-engine']({}, { engine: 'qwen3-asr' });
+  assert.equal(setupRes.ok, false);
+  assert.equal(setupRes.code, 'STORE_RUNTIME_DOWNLOAD_DISABLED');
+
+  const valRes = await h.handlers['validate-transcription-engine']({}, { engine: 'qwen3-asr' });
+  assert.equal(valRes.ok, false);
+  assert.equal(valRes.code, 'STORE_RUNTIME_DOWNLOAD_DISABLED');
+
+  await assert.rejects(
+    () => h.service.validateImportSelection({
+      language: 'fa',
+      transcriptionSelection: { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b' },
+    }),
+    (err) => err && err.code === 'STORE_RUNTIME_DOWNLOAD_DISABLED',
+  );
+
+  const resolved = resolveTranscriptionRequest(
+    { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b', language: 'fa' },
+    { platform: process.platform, arch: process.arch, cpuSupportsAvx2: false },
+  );
+  await assert.rejects(
+    () => h.service.admitMeetingTranscriptionJob({ meetingId: 'store-blocked-1', request: resolved.request }),
+    (err) => err && err.code === 'STORE_RUNTIME_DOWNLOAD_DISABLED',
+  );
+
+  const removeRes = await h.handlers['remove-transcription-engine']({}, { engine: 'qwen3-asr' });
+  assert.equal(removeRes.ok, true);
+  assert.equal(removed, true);
+});
+
+test('M1: Parakeet-only paths never invoke AVX2 detection', async (t) => {
+  let avx2Calls = 0;
+  const h = createHarness({
+    detectCpuAvx2SupportImplementation: () => {
+      avx2Calls += 1;
+      return true;
+    },
+  });
+  t.after(() => h.cleanup());
+
+  h.service.getNewWorkTargetOptions();
+  await h.handlers['get-transcription-engine-status']({}, { engine: 'whisper' });
+  assert.equal(avx2Calls, 0, 'Parakeet and non-Qwen paths must never invoke AVX2 detection');
+});
+
+test('M3: setup-transcription-engine for Qwen3-ASR downloads off-queue and serializes promotion via enqueueGpuResourceAction', async (t) => {
+  const gpuQueue = createQueue();
+  let downloadStarted = false;
+  let promoted = false;
+  const h = createHarness({
+    enqueueGpuResourceAction: (action) => gpuQueue.enqueue(action),
+    setupQwen3AsrImplementation: async ({ modelId, runPromotion }) => {
+      downloadStarted = true;
+      await runPromotion({
+        action: async () => {
+          promoted = true;
+        },
+      });
+      return { ok: true, engine: ENGINE_QWEN3_ASR, modelId, runtimeId: 'crispasr-test-cpu', device: 'cpu' };
+    },
+    getQwen3AsrStatusImplementation: async () => ({
+      ok: true,
+      engine: ENGINE_QWEN3_ASR,
+      status: 'ready',
+      supported: true,
+      models: [{ id: 'qwen3-asr-0.6b', installed: true, ready: true, status: 'ready' }],
+      runtime: { id: 'crispasr-test-cpu', device: 'cpu', installed: true, valid: true, downloadBytes: 10 },
+    }),
+  });
+  t.after(() => h.cleanup());
+
+  const setupPromise = h.handlers['setup-transcription-engine']({}, { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(downloadStarted, true, 'download must start off-queue');
+  assert.equal(promoted, false, 'promotion must wait for gpu resource queue');
+  assert.equal(gpuQueue.pendingCount, 1);
+
+  await gpuQueue.runNext();
+  const res = await setupPromise;
+  assert.equal(res.ok, true);
+  assert.equal(promoted, true);
+});
+
+test('H5 + M4: cleanupQwen3AsrTempDirs sweeps stale job dirs safely and leading-hyphen args use = syntax', async (t) => {
+  const tmpUserData = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qwen3-sweep-'));
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qwen3-outside-'));
+  t.after(() => {
+    fs.rmSync(tmpUserData, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  });
+
+  const qwenTempRoot = path.join(tmpUserData, 'temp', 'qwen3-asr');
+  const staleJobDir = path.join(qwenTempRoot, 'avanevis-qwen3-asr-stale-123');
+  const unrelatedDir = path.join(qwenTempRoot, 'keep-other-dir');
+  fs.mkdirSync(staleJobDir, { recursive: true });
+  fs.writeFileSync(path.join(staleJobDir, 'decoded.wav'), 'audio');
+  fs.mkdirSync(unrelatedDir, { recursive: true });
+  const symlinkJobDir = path.join(qwenTempRoot, 'avanevis-qwen3-asr-symlink');
+  fs.symlinkSync(outsideDir, symlinkJobDir, process.platform === 'win32' ? 'junction' : 'dir');
+  fs.writeFileSync(path.join(outsideDir, 'precious.txt'), 'do-not-delete');
+
+  const cleaned = await cleanupQwen3AsrTempDirs(tmpUserData);
+  assert.equal(cleaned.removed.length, 1);
+  assert.equal(fs.existsSync(staleJobDir), false);
+  assert.equal(fs.existsSync(unrelatedDir), true);
+  assert.equal(fs.existsSync(path.join(outsideDir, 'precious.txt')), true);
+
+  // Leading-hyphen title & contextTerms must use --flag=value syntax.
+  const modelSpec = getQwen3AsrModelSpec('qwen3-asr-0.6b');
+  const resolved = resolveTranscriptionRequest(
+    { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b', language: 'en', contextTerms: '--leading-term' },
+    { platform: process.platform, arch: process.arch, cpuSupportsAvx2: false },
+  );
+  let capturedCli = null;
+  let meetingRecord = null;
+  const h = createHarness({
+    immediateQueue: true,
+    verifyQwen3AsrModelFilesImplementation: async () => ({ ok: true, modelId: modelSpec.id, files: [] }),
+    verifyQwen3AsrRuntimeFilesImplementation: async (_dir, rtSpec) => ({
+      ok: true,
+      runtimeId: rtSpec.id,
+      executablePath: path.join(tmpUserData, 'crispasr.exe'),
+    }),
+    commitTranscriptionAttempt: async () => ({ ...meetingRecord, transcriptionStatus: 'completed' }),
+    onSpawn: (args) => {
+      if (args[0] === 'meeting_manager' && args.includes('get')) {
+        return createFakeChild({ stdout: JSON.stringify(meetingRecord), exitCode: 0 });
+      }
+      if (args[0] === 'transcription.qwen3_asr_bootstrap') {
+        capturedCli = args;
+        const outMd = args[args.indexOf('--output-markdown') + 1];
+        fs.writeFileSync(outMd, '# Test\n\n## Transcript\n\n[00:00] hello\n', 'utf8');
+        return createFakeChild({
+          stdout: JSON.stringify({ engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b', device: 'cpu', duration: 1, text: 'hello', segments: [{ start: 0, end: 1, text: 'hello' }] }),
+          exitCode: 0,
+        });
+      }
+      return createFakeChild({ stdout: '{}', exitCode: 0 });
+    },
+  });
+  t.after(() => h.cleanup());
+
+  const audioFile = path.join(h.recordingsDir, 'hyphen.opus');
+  fs.writeFileSync(audioFile, 'fake');
+  meetingRecord = {
+    id: 'm-hyphen',
+    title: '--leading-title',
+    audioPath: audioFile,
+    transcriptPath: path.join(h.recordingsDir, 'hyphen.md'),
+    duration: 1,
+    language: 'en',
+    transcriptionStatus: 'pending',
+    transcriptionRequest: resolved.request,
+  };
+  await h.service.admitMeetingTranscriptionJob({ meetingId: 'm-hyphen', title: '--leading-title', request: resolved.request });
+  assert.ok(capturedCli);
+  assert.equal(capturedCli.includes('--context-terms=--leading-term'), true);
+  assert.equal(capturedCli.includes('--title=--leading-title'), true);
 });

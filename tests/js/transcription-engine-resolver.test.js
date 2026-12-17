@@ -355,3 +355,48 @@ test('Qwen3-ASR requests resolve model variants, languages (including fa), conte
   assert.equal(storedBadRev.ok, false);
   assert.equal(storedBadRev.code, 'QWEN3_ASR_SELECTION_UNAVAILABLE');
 });
+
+test('H1: omitted Qwen3-ASR device resolves consistently with installed/preferred CUDA, Metal, or CPU without overriding explicit device', () => {
+  const winCudaDefault = resolver.resolveTranscriptionRequest(
+    { engine: 'qwen3-asr', language: 'fa' },
+    { platform: 'win32', arch: 'x64', hasCuda13: true, defaultQwen3AsrDevice: 'cuda', cpuSupportsAvx2: true },
+  );
+  assert.equal(winCudaDefault.ok, true);
+  assert.equal(winCudaDefault.request.device, 'cuda');
+  assert.equal(winCudaDefault.request.runtimeId, 'crispasr-win-x64-cuda13-v0.8.60');
+
+  const winHasCudaOnly = resolver.resolveTranscriptionRequest(
+    { engine: 'qwen3-asr', language: 'fa' },
+    { platform: 'win32', arch: 'x64', hasCuda13: true, cpuSupportsAvx2: true },
+  );
+  assert.equal(winHasCudaOnly.ok, true);
+  assert.equal(winHasCudaOnly.request.device, 'cuda');
+  assert.equal(winHasCudaOnly.request.runtimeId, 'crispasr-win-x64-cuda13-v0.8.60');
+
+  // Explicit device: 'cuda' ALWAYS resolves to CUDA even when defaultQwen3AsrDevice is 'cpu'.
+  const explicitCuda = resolver.resolveTranscriptionRequest(
+    { engine: 'qwen3-asr', language: 'fa', device: 'cuda' },
+    { platform: 'win32', arch: 'x64', hasCuda13: false, defaultQwen3AsrDevice: 'cpu', cpuSupportsAvx2: true },
+  );
+  assert.equal(explicitCuda.ok, true);
+  assert.equal(explicitCuda.request.device, 'cuda');
+  assert.equal(explicitCuda.request.runtimeId, 'crispasr-win-x64-cuda13-v0.8.60');
+
+  // Explicit device: 'cpu' wins over defaultQwen3AsrDevice: 'cuda'.
+  const explicitCpu = resolver.resolveTranscriptionRequest(
+    { engine: 'qwen3-asr', language: 'fa', device: 'cpu' },
+    { platform: 'win32', arch: 'x64', hasCuda13: true, defaultQwen3AsrDevice: 'cuda', cpuSupportsAvx2: true },
+  );
+  assert.equal(explicitCpu.ok, true);
+  assert.equal(explicitCpu.request.device, 'cpu');
+  assert.equal(explicitCpu.request.runtimeId, 'crispasr-win-x64-cpu-avx2-v0.8.60');
+
+  // macOS arm64 always resolves Metal even if a foreign default is passed.
+  const macMetal = resolver.resolveTranscriptionRequest(
+    { engine: 'qwen3-asr', language: 'fa' },
+    { platform: 'darwin', arch: 'arm64', defaultQwen3AsrDevice: 'cuda' },
+  );
+  assert.equal(macMetal.ok, true);
+  assert.equal(macMetal.request.device, 'metal');
+  assert.equal(macMetal.request.runtimeId, 'crispasr-macos-arm64-metal-v0.8.60');
+});

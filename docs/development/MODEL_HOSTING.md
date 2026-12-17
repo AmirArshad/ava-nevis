@@ -8,6 +8,8 @@ AvaNevis keeps its own unmodified copies of the speech models it downloads, unde
 | [`avanevis/parakeet-tdt-0.6b-v3-mlx`](https://huggingface.co/avanevis/parakeet-tdt-0.6b-v3-mlx) | `mlx-community/parakeet-tdt-0.6b-v3` | Parakeet on macOS |
 | [`avanevis/silero-vad-onnx`](https://huggingface.co/avanevis/silero-vad-onnx) | `istupakov/silero-vad-onnx` | Speech detection on Windows and Linux |
 | [`avanevis/speakrs-models`](https://huggingface.co/avanevis/speakrs-models) | `avencera/speakrs-models` | Speaker Identification |
+| [`avanevis/qwen3-asr-0.6b-gguf`](https://huggingface.co/avanevis/qwen3-asr-0.6b-gguf) | `cstr/qwen3-asr-0.6b-GGUF` | Qwen3-ASR 0.6B (`Q4_K` GGUF) on Windows, macOS, and Linux |
+| [`avanevis/qwen3-asr-1.7b-gguf`](https://huggingface.co/avanevis/qwen3-asr-1.7b-gguf) | `cstr/qwen3-asr-1.7b-GGUF` | Qwen3-ASR 1.7B (`Q4_K` GGUF) on Windows, macOS, and Linux |
 
 Summaries & Chat models, `llama.cpp` builds and Python wheels are not copied. The weekly check below still covers them.
 
@@ -15,7 +17,7 @@ Summaries & Chat models, `llama.cpp` builds and Python wheels are not copied. Th
 
 - `src/ai-addon/model-mirrors.json` maps each original repository and commit to our repository and commit. Both are pinned to full commits.
 - The app downloads from our copy first. It uses the original only when ours answers HTTP 401, 403, 404, 410 or 5xx. A cancel, connection failure, full disk or checksum mismatch stops the download instead.
-- File lists, sizes and SHA-256 values stay in `build/parakeet/*.lock.json` and `src/ai-addon/speakrs-model-files.json`. Both sources must match them.
+- File lists, sizes and SHA-256 values stay in `build/parakeet/*.lock.json`, `build/qwen3-asr/*.lock.json` and `src/ai-addon/speakrs-model-files.json`. Both sources must match them.
 - The original repository and commit stay the model's identity in folder names and saved recordings. Changing where a file is hosted never makes anyone download it again.
 
 ## Rules for the published copies
