@@ -1143,8 +1143,29 @@ The smoke found and fixed: a misleading permission message when the selected mic
 System Audio not selected on new profiles (`d1cbdf3`), invented timestamps in untimed summaries (`d468c16`),
 malformed `llama-cli` output saved as a summary (`beef478`) and an unconstrained `llama-cli` fallback (`161fc6a`).
 
-Still needs a person: the menu-bar icon on light and dark backgrounds, the buttons in the close dialogs,
-choosing files in the native Open and Save panels, the first-time permission prompts, and VoiceOver.
+**Recheck at `3fe48f2`.** `npm run test:all` passed (2,034 JS and 1,096 Python tests). The signed build of this commit
+was still waiting for a macOS runner, so these checks used a local **unsigned** (ad-hoc signed) build, which passed
+`scripts/verify-macos-packaged-app.sh`. Signature and notarization are not checked for this commit.
+
+| Check on the unsigned `3fe48f2` app | Result |
+|---|---|
+| Fresh profile: Parakeet and Speaker Identification | Ready in 44.8 s and 16.8 s; every model file came from the `avanevis` copies |
+| Parakeet installed by the published `v0.5.0` | Opens as Ready without Repair and transcribes |
+| Parakeet Repair with the matching model | 1.7 s, same model file kept, no download |
+| Two-speaker import (two distinct synthetic voices) | 2 speakers in 2.2 s |
+| Microphone and System Audio: record, stop, transcribe | Started in 1.1 s, stopped in 456 ms |
+| Summaries & Chat Repair, then a short Qwen3.5 4B summary | Model kept; complete in 13.4 s |
+| Model killed during a summary | Plain pop-up message; the saved summary stays |
+| Quit during a summary, then relaunch | Leftover temp folder removed; a newer folder is kept |
+| Real buttons in the close dialogs, idle and recording | Cancel, minimize and keep recording work; Stop and Quit saves the recording |
+
+- `tests/fixtures/speakrs-two-speaker-16k.wav` gives one speaker on macOS. The `v0.5.0` binary gives the same result, so
+  it is not a regression. Short words at a speaker change can be lost or given to the wrong speaker, as in `161fc6a`.
+- The menu-bar icon is visible on a dark background. On a crowded menu bar beside the notch, macOS can hide the wider
+  **REC** item during a recording. The icon code is the same as in `v0.5.0`.
+
+Still needs a person: the menu-bar icon on a light background, choosing files in the native Open and Save panels,
+the first-time permission prompts, and VoiceOver.
 Not run: a download failing while offline, switching AirPods mid-recording, and an in-app update from `v0.5.0`.
 
 ## Windows x64 v0.5.1 smoke (2026-12-17)

@@ -168,7 +168,9 @@ Complete these three lean platform smokes (folding in quick visual, tray, window
   - Spot-check on-screen rendering, tray, window-close dialogs, native file picker, and onboarding.
 - [ ] **macOS arm64 core packaged smoke:**
   - *Done `2026-12-17` ([results](docs/development/V0_5_QUALIFICATION.md#macos-apple-silicon-v051-smoke-2026-12-17)):* launch, onboarding, recording, Parakeet MLX and Speaker Identification on a signed, notarized build; Summaries & Chat on `llama.cpp b13171` Metal (fresh install and Repair).
-  - **Needs a person:** menu-bar icon on light and dark backgrounds, window-close dialog buttons, choosing files in the native Open and Save panels, and first-time permission prompts.
+  - *Rechecked `2026-12-17` at `3fe48f2` on a local unsigned build:* model downloads from the `avanevis` copies, a `v0.5.0` Parakeet install, Repair without a download, summary crash and quit cleanup, recording, and the window-close dialog buttons.
+  - **Open:** signature and notarization checks on a signed build of `3fe48f2` or later.
+  - **Needs a person:** menu-bar icon on a light background, choosing files in the native Open and Save panels, and first-time permission prompts.
 - [x] **Windows 10/11 x64 Direct NSIS smoke** (Windows 11 only):
   - *Done `2026-12-15` on Windows 11 ([results](docs/development/V0_5_QUALIFICATION.md#windows-history-index-checks-for-v051-2026-12-15)):* History search stayed responsive under live Defender scanning, NTFS timestamp precision is well inside the racy-mtime guard, locked transcript/captions/summary files recovered on next sync, rebuild reports "History index is busy" after final retry, and sync finds in-place edits keeping size and mtime.
   - *Done `2026-12-17` ([results](docs/development/V0_5_QUALIFICATION.md#windows-x64-v051-smoke-2026-12-17)):* install, upgrade from `v0.4.1` and uninstall in Windows Sandbox; launch, first-launch setup, recording, CPU and GPU transcription, Repair, Speaker Identification, Summaries & Chat, exports, tray, close dialogs and native file pickers on hosted unsigned builds.
