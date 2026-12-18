@@ -1031,6 +1031,7 @@ transcriptionService = createTranscriptionService({
   hasPendingAiComputeWork: () => aiComputeActionQueue.hasPendingWork(),
   getCachedCudaStatus,
   resolveSummaryCudaStatus,
+  getCachedSummaryCudaStatus,
   buildCudaRuntimeEnv,
   getAiAddonRuntimeOptions,
   collectPythonProcessOutput,

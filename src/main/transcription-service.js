@@ -312,6 +312,7 @@ function createTranscriptionService(deps) {
     hasPendingAiComputeWork = () => false,
     getCachedCudaStatus,
     resolveSummaryCudaStatus = null,
+    getCachedSummaryCudaStatus = null,
     buildCudaRuntimeEnv,
     getAiAddonRuntimeOptions,
     collectPythonProcessOutput,
@@ -2470,6 +2471,26 @@ function createTranscriptionService(deps) {
     if (process.platform === 'darwin') {
       return false;
     }
+    if (process.platform === 'linux' && typeof getCachedSummaryCudaStatus === 'function') {
+      try {
+        const linuxGpuStatus = getCachedSummaryCudaStatus({ allowStale: true }) || getCachedSummaryCudaStatus();
+        if (linuxGpuStatus) {
+          const resolved = resolveFeatureGpuRuntime({
+            platform: 'linux',
+            arch: process.arch,
+            distributionMode,
+            feature: 'summaries',
+            linuxGpuStatus,
+            existingManaged: false,
+          });
+          if (resolved && (resolved.ready === true || resolved.action === 'download_in_app')) {
+            return true;
+          }
+        }
+      } catch (_error) {
+        // Ignore cache probe errors.
+      }
+    }
     if (typeof getCachedCudaStatus === 'function') {
       try {
         const cached = getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus();
@@ -2596,6 +2617,13 @@ function createTranscriptionService(deps) {
         }
       }
       let cached = null;
+      if (!linuxGpuStatus && typeof getCachedSummaryCudaStatus === 'function') {
+        try {
+          linuxGpuStatus = getCachedSummaryCudaStatus({ allowStale: true }) || getCachedSummaryCudaStatus();
+        } catch (_error) {
+          linuxGpuStatus = null;
+        }
+      }
       if (!linuxGpuStatus && typeof getCachedCudaStatus === 'function') {
         try {
           cached = getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus();
@@ -2726,7 +2754,7 @@ function createTranscriptionService(deps) {
   }
 
   async function getQwen3AsrEngineStatus(opts = {}) {
-    const hasCuda13 = await detectHasCuda13({ allowLiveProbe: false });
+    const hasCuda13 = await detectHasCuda13({ allowLiveProbe: opts.refresh === true });
     const cpuSupportsAvx2 = await resolveCpuAvx2Support();
     const raw = await getQwen3AsrStatusImplementation({
       userDataDir: app.getPath('userData'),

@@ -237,6 +237,47 @@ test('Windows Qwen status sees Direct system CUDA before check-cuda runs', async
   assert.equal(status.hasCuda13, true);
 });
 
+test('get-transcription-engine-status reads cached Linux summary CUDA 13 probe and live-probes on refresh', { skip: process.platform !== 'linux' }, async (t) => {
+  const cacheReads = [];
+  let liveProbes = 0;
+  const readyLinuxGpu = {
+    deviceAvailable: true,
+    statusCode: 'ready',
+    gpuName: 'NVIDIA GeForce RTX 4070',
+    driverVersion: '620.85.02',
+    computeCapability: '8.9',
+  };
+  let cached = readyLinuxGpu;
+  const h = createHarness({
+    detectQwen3AsrCuda13: null,
+    detectCpuAvx2SupportImplementation: () => true,
+    getCachedCudaStatus: () => null,
+    getCachedSummaryCudaStatus: (options) => {
+      cacheReads.push(options);
+      return cached;
+    },
+    resolveSummaryCudaStatus: async () => {
+      liveProbes += 1;
+      cached = readyLinuxGpu;
+      return readyLinuxGpu;
+    },
+    getQwen3AsrStatusImplementation: async ({ device, hasCuda13 }) => ({ device, hasCuda13, models: [] }),
+  });
+  t.after(h.cleanup);
+
+  const passiveStatus = await h.handlers['get-transcription-engine-status']({}, { engine: 'qwen3-asr' });
+  assert.equal(liveProbes, 0);
+  assert.ok(cacheReads.length >= 1);
+  assert.equal(passiveStatus.device, 'cuda');
+  assert.equal(passiveStatus.hasCuda13, true);
+
+  cached = null;
+  const refreshedStatus = await h.handlers['get-transcription-engine-status']({}, { engine: 'qwen3-asr', refresh: true });
+  assert.equal(liveProbes, 1);
+  assert.equal(refreshedStatus.device, 'cuda');
+  assert.equal(refreshedStatus.hasCuda13, true);
+});
+
 test('get-transcription-engine-status returns populated Qwen3-ASR fields and preserves Parakeet / unknown engine behavior', async (t) => {
   let receivedArgs = null;
   const h = createHarness({
