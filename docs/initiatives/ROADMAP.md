@@ -4,13 +4,13 @@ This document outlines what's shipped, what's in flight, and what's planned. Ava
 
 ## Path to v1.0
 
-**v0.5.1 is public.** The later versions below are proposed milestones, with room for smaller releases between them. See [current work](../../todo.md) and the [delivery plan](../superpowers/plans/2026-12-13-path-to-v1.md).
+**v0.5.2 is public.** The later versions below are proposed milestones, with room for smaller releases between them. See [current work](../../todo.md) and the [delivery plan](../superpowers/plans/2026-12-13-path-to-v1.md).
 
 The test for v1.0 is whether someone can record a long conversation, isolate the few minutes that matter, check what was said and use the result without giving another app their whole library.
 
 | Milestone | What the user can do | Release condition |
 | --- | --- | --- |
-| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3. | v0.5.1 is released. Continue store work in its own waves, then ship v0.5.2 (multilingual ASR) and v0.5.3 (storage/restore & maintenance). |
+| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3 or optional Qwen3-ASR (52 languages including Persian/Farsi). | v0.5.2 is released. Continue store work in its own waves, then ship v0.5.3 (storage/restore & maintenance). |
 | v0.6 · Audio Centre | Mark a moment, trim a selection or split a recording into independent clips. Export audio or transcribe just one clip. After an app update, bring every installed AI component up to date with one **Upgrade All Components** button. Optional `v0.6.x` fast-follow: native toolbar/tray Start, Stop, Mute and device switching. | The original survives cancellation, crashes and deleting a clip. Playback, captions and citations start on the clip’s own timeline. |
 | v0.7 · Reversible edits, cleanup & mini controller | Replace a recording, restore its previous version, compare speech presets, opt into automatic cleanup, and control capture from a cross-platform [toolbar mini controller](FEATURE_TOOLBAR_MINI_CONTROLLER.md) (anchored macOS/Windows popover and pinnable Mini-HUD on Linux Wayland/all OSes). | Recovery works before Replace is enabled. Old text cannot appear as evidence for edited audio. Toolbar controls match main-window capture and device state. |
 | v0.8 · Review and reuse | Correct text, save a recurring Chat scope and turn checked passages into minutes, a decision record or a coding brief. | Review every source before copying or exporting. Basic excerpts work without a language model. |
@@ -95,8 +95,9 @@ Local MCP should be free and work on one computer without sign-in, a storage pro
 
 ---
 
-## Current release: v0.5.1 (next target: v0.5.2)
+## Current release: v0.5.2 (next target: v0.5.3)
 
+- **v0.5.2 (December 18, 2026)** — Optional **Qwen3-ASR** (`0.6B` `Q8_0` and `1.7B` `Q4_K`) local multilingual transcription via CrispASR `v0.8.60` (52 languages and dialects including Persian/Farsi, legacy non-AVX2 CPU safety, self-hosted `avanevis` mirrors, optional local custom vocabulary, and bidirectional RTL/LTR transcripts), collapsible onboarding engine cards, unified **Settings → Transcription** switcher, and Windows/Linux CUDA 13 status detection fixes. See the [v0.5.2 release notes](../releases/v0.5.2.md) and [Persian accuracy record](../development/qwen3-asr-accuracy.md).
 - **v0.5.1 (December 17, 2026)** — Guided first-launch setup, **Record audio only** before Parakeet is installed, global top-bar **Downloads** indicator, clear Chat empty state, unified **Upgrade from CUDA 12 to CUDA 13** card, cross-platform performance optimizations, self-hosted speech models under `avanevis` with a refreshed Windows/Linux Parakeet v3 model (`12905fe`), long-summary JSON truncation fix, and runtime upgrades (`Python 3.14.11`, `Electron 46.0.0-beta.5`, `llama.cpp b13171`, `q8_0` KV cache for four models on Windows CUDA). See the [v0.5.1 release notes](../releases/v0.5.1.md) and [runtime upgrades record](../development/V0_5_1_RUNTIME_UPGRADES.md).
 - **v0.5.0 (December 14, 2026)** — Parakeet v3 with 25 European languages replaces Whisper, with CPU `int8` by default on Windows and Linux, optional CUDA 13 and Metal on Apple Silicon. Adds live microphone and desktop mute, ZIP64 export, token-free Speakrs as the only speaker identification engine, and Developer ID signed, notarized macOS builds. See the [v0.5.0 release notes](../releases/v0.5.0.md) and [qualification record](../development/V0_5_QUALIFICATION.md).
 - **v0.4.1 (December 2, 2026)** — Live byte-level Parakeet and Hugging Face summary download progress, summary card progress/cancel lifecycle fixes, CI Dependabot optimization, and clean security audits. See the [v0.4.1 release notes](../releases/v0.4.1.md).
