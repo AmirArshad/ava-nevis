@@ -303,3 +303,27 @@ def test_plan_audio_chunks_honors_cancel_check_before_silencedetect_and_cleans_u
 
     assert ffmpeg_calls == []
     assert list(temp_root.iterdir()) == []
+
+
+def test_plan_chunk_windows_prefers_longer_sentence_pause_over_brief_later_dip():
+    # Models a real recording where a 0.96s sentence-end pause at 50.36..51.32s
+    # precedes a brief 0.50s mid-word hesitation at 52.35..52.85s.
+    windows = plan_chunk_windows(
+        104.11,
+        silences=[
+            (23.84, 24.60),  # 0.76s turn boundary
+            (26.35, 26.85),  # 0.50s brief pause
+            (50.36, 51.32),  # 0.96s sentence boundary
+            (52.35, 52.85),  # 0.50s mid-word dip
+            (76.71, 77.30),  # 0.59s sentence boundary
+        ],
+        max_chunk_sec=28.0,
+    )
+    assert windows == [
+        (0.0, 24.22),
+        (24.22, 50.84),
+        (50.84, 77.005),
+        (77.005, 104.11),
+    ]
+    for start, end in windows:
+        assert 0 < (end - start) <= HARD_MAX_CHUNK_SEC

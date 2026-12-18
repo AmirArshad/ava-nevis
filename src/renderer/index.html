@@ -1994,8 +1994,9 @@
                       <p class="setting-description" id="settings-default-language-hint">Parakeet detects the language automatically. Saved as a label on new recordings and imports. Synced with Record.</p>
                     </div>
 
-                    <div id="qwen-vocabulary-field" class="ai-addon-field" hidden>
-                      <label for="qwen-custom-vocabulary">Custom vocabulary (optional)</label>
+                    <details id="qwen-vocabulary-field" hidden>
+                      <summary>Custom vocabulary (optional)</summary>
+                      <label class="sr-only" for="qwen-custom-vocabulary">Custom vocabulary</label>
                       <textarea id="qwen-custom-vocabulary"
                                 class="transcription-vocabulary"
                                 rows="3"
@@ -2007,11 +2008,11 @@
                                 placeholder="metformin, HbA1c, فشار خون"></textarea>
                       <div class="transcription-vocabulary-footer">
                         <p id="qwen-vocabulary-hint" class="setting-description">
-                          Separate terms with commas or new lines. Help Qwen3-ASR recognise medical, technical or mixed-language terms. Saved only on this device.
+                          Separate names or technical terms with commas or new lines. Saved only on this device.
                         </p>
                         <span id="qwen-vocabulary-count" class="transcription-vocabulary-count" dir="ltr">0 / 1000</span>
                       </div>
-                    </div>
+                    </details>
                   </div>
                 </div>
 

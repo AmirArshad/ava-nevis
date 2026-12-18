@@ -1733,6 +1733,13 @@ test('Slice 4: collapsible onboarding markup, Settings switcher, vocabulary cap,
   assert.match(html, /id="settings-qwen-tab"[^>]*role="tab"|role="tab"[^>]*id="settings-qwen-tab"/);
   assert.match(html, /id="qwen-custom-vocabulary"[^>]*maxlength="1000"[^>]*dir="auto"[^>]*spellcheck="false"/);
   assert.match(html, /id="qwen-vocabulary-count"[^>]*dir="ltr">0 \/ 1000<\/span>/);
+  const vocabulary = html.match(/<details\b([^>]*\bid="qwen-vocabulary-field"[^>]*)>([\s\S]*?)<\/details>/);
+  assert.ok(vocabulary, 'Vocabulary uses a native keyboard-accessible disclosure');
+  assert.doesNotMatch(vocabulary[1], /\bopen\b/, 'Vocabulary starts collapsed');
+  assert.match(vocabulary[2], /^\s*<summary>Custom vocabulary.*?<\/summary>/);
+  assert.match(vocabulary[2], /<label[^>]*for="qwen-custom-vocabulary"[\s\S]*<textarea id="qwen-custom-vocabulary"/);
+  assert.match(css, /\.transcription-model-actions\s*\{\s*grid-column: 2;\s*grid-row: 1 \/ 3;/);
+  assert.match(css, /#onboarding-qwen-variants\s*\{[^}]*repeat\(auto-fit,/);
 
   // Accordion motion, reduced-motion, and scoped RTL/Bidi CSS
   assert.match(css, /\.onboarding-engine-drawer\s*\{[\s\S]*?grid-template-rows:\s*0fr;/);

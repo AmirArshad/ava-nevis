@@ -307,8 +307,10 @@ def plan_chunk_windows(
         limit = min(duration_sec, cursor + bounded_max)
         earliest = cursor + bounded_min
 
-        # Pick the latest silence boundary inside [earliest, limit].
+        # Score silence boundaries inside [earliest, limit], preferring longer
+        # sentence/turn pauses over brief mid-phrase dips while keeping chunks well-filled.
         best_cut: Optional[float] = None
+        best_score: float = float("-inf")
         for s_start, s_end in normalized_silences:
             if s_end < earliest:
                 continue
@@ -324,8 +326,12 @@ def plan_chunk_windows(
             else:
                 # Silence spans across the whole [earliest, limit] window.
                 candidate = limit
-            if best_cut is None or candidate > best_cut:
+            fill_ratio = (candidate - cursor) / bounded_max
+            silence_dur = max(0.0, s_end - s_start)
+            score = fill_ratio + 0.5 * min(silence_dur, 1.5)
+            if best_cut is None or score > best_score or (score == best_score and candidate > best_cut):
                 best_cut = candidate
+                best_score = score
 
         if best_cut is not None and best_cut > cursor + eps:
             windows.append((round(cursor, 6), round(best_cut, 6)))

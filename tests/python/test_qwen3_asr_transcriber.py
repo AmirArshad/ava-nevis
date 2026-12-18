@@ -633,3 +633,45 @@ def test_bootstrap_validate_and_transcribe_cli(tmp_path, monkeypatch, capsys):
     assert out_md.is_file()
     assert MIXED_FARSI_MEDICAL in out_md.read_text(encoding="utf-8")
     assert list(temp_root.iterdir()) == []
+
+
+def test_parse_crispasr_output_extracts_crispasr_nested_language_and_stderr_fallback(tmp_path):
+    # CrispASR v0.8.60 emits `"crispasr": {"language": "fa"}` rather than `"result"`.
+    json_nested = tmp_path / "nested_lang.json"
+    json_nested.write_text(
+        json.dumps(
+            {
+                "crispasr": {"backend": "qwen3", "language": "fa"},
+                "transcription": [
+                    {"offsets": {"from": 0, "to": 2000}, "text": "سلام"}
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    segs, lang = parse_crispasr_output(json_nested, chunk_duration_sec=2.0)
+    assert lang == "fa"
+    assert segs == [{"start": 0.0, "end": 2.0, "text": "سلام"}]
+
+    # When JSON carries `"language": "auto"`, fall back to CrispASR stderr detection line.
+    json_auto = tmp_path / "auto_lang.json"
+    json_auto.write_text(
+        json.dumps(
+            {
+                "crispasr": {"backend": "qwen3", "language": "auto"},
+                "transcription": [
+                    {"offsets": {"from": 0, "to": 2000}, "text": "سلام"}
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    segs_auto, lang_auto = parse_crispasr_output(
+        json_auto,
+        stderr_text="crispasr[qwen3]: detected 'persian' (p=1.000) via model output\n",
+        chunk_duration_sec=2.0,
+    )
+    assert lang_auto == "fa"
+    assert segs_auto == [{"start": 0.0, "end": 2.0, "text": "سلام"}]

@@ -114,6 +114,10 @@ _TIMESTAMP_RE = re.compile(
     r"^\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?\s*$"
 )
 _WHITESPACE_RE = re.compile(r"\s+")
+_STDERR_DETECTED_LANG_RE = re.compile(
+    r"crispasr\[qwen3\]:\s*detected\s+['\"]([a-zA-Z_-]+)['\"]",
+    re.IGNORECASE,
+)
 # Preserve Persian ZWNJ (\u200c) and ZWJ (\u200d) while stripping control characters.
 _PRESERVED_FORMAT_CHARS = frozenset({"\u200c", "\u200d"})
 
@@ -316,6 +320,7 @@ def _clean_segment_text(value: Any) -> str:
 def _extract_language_from_payload(payload: Dict[str, Any]) -> Optional[str]:
     candidates = [
         (payload.get("result") or {}).get("language") if isinstance(payload.get("result"), dict) else None,
+        (payload.get("crispasr") or {}).get("language") if isinstance(payload.get("crispasr"), dict) else None,
         payload.get("detected_language"),
         payload.get("detectedLanguage"),
         payload.get("language"),
@@ -327,10 +332,20 @@ def _extract_language_from_payload(payload: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def _extract_language_from_stderr(stderr_text: str) -> Optional[str]:
+    if not stderr_text:
+        return None
+    match = _STDERR_DETECTED_LANG_RE.search(stderr_text)
+    if not match:
+        return None
+    return normalize_language_code(match.group(1))
+
+
 def parse_crispasr_output(
     json_path: Optional[Union[str, Path]],
     *,
     stdout_text: str = "",
+    stderr_text: str = "",
     chunk_duration_sec: float = 0.0,
 ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
     """Parse CrispASR JSON output (with stdout fallback) into chunk-local segments + language."""
@@ -428,6 +443,9 @@ def parse_crispasr_output(
                 "end": round(max(0.0, chunk_duration_sec), 3),
                 "text": fallback_text,
             })
+
+    if not detected_language and stderr_text:
+        detected_language = _extract_language_from_stderr(stderr_text)
 
     return segments, detected_language
 
@@ -818,6 +836,7 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         return parse_crispasr_output(
             json_path,
             stdout_text=stdout_text or "",
+            stderr_text=stderr_text or "",
             chunk_duration_sec=chunk.duration_sec,
         )
 
