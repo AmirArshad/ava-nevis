@@ -560,11 +560,12 @@ test('remove-transcription-engine for qwen3-asr rejects when compute is busy and
 });
 
 test('queued Qwen3-ASR verifies artifacts, forwards progress and commits metadata', (t) => runQueuedQwen(t, 'success'));
+test('queued Qwen3-ASR 1.7B commits Q4_K metadata', (t) => runQueuedQwen(t, 'success', 'qwen3-asr-1.7b'));
 test('lost commit reply preserves published Markdown', (t) => runQueuedQwen(t, 'lost'));
 test('confirmed failed commit cleans both candidates', (t) => runQueuedQwen(t, 'failed'));
 
-async function runQueuedQwen(t, outcome) {
-  const modelSpec = getQwen3AsrModelSpec('qwen3-asr-0.6b');
+async function runQueuedQwen(t, outcome, modelId = 'qwen3-asr-0.6b') {
+  const modelSpec = getQwen3AsrModelSpec(modelId);
   const runtimeRes = resolveQwen3AsrRuntimeSpec({
     platform: process.platform,
     arch: process.arch,
@@ -576,7 +577,7 @@ async function runQueuedQwen(t, outcome) {
   const resolved = resolveTranscriptionRequest(
     {
       engine: 'qwen3-asr',
-      modelId: 'qwen3-asr-0.6b',
+      modelId,
       language: 'fa',
       contextTerms: 'AvaNevis\n\tCrispASR',
     },
@@ -632,7 +633,7 @@ async function runQueuedQwen(t, outcome) {
           ],
           stdout: JSON.stringify({
             engine: 'qwen3-asr',
-            modelId: 'qwen3-asr-0.6b',
+            modelId,
             device: runtimeRes.device,
             computeType: 'gguf',
             language: 'fa',
@@ -685,7 +686,7 @@ async function runQueuedQwen(t, outcome) {
   const cli = transcribeSpawn.args;
   assert.equal(cli[0], 'transcription.qwen3_asr_bootstrap');
   assert.equal(cli[cli.indexOf('--mode') + 1], 'transcribe');
-  assert.equal(cli[cli.indexOf('--model-id') + 1], 'qwen3-asr-0.6b');
+  assert.equal(cli[cli.indexOf('--model-id') + 1], modelId);
   assert.equal(cli[cli.indexOf('--language') + 1], 'fa');
   assert.equal(cli.includes('--context-terms=AvaNevis CrispASR'), true);
   const jobTempRoot = cli[cli.indexOf('--temp-root') + 1];
@@ -709,8 +710,9 @@ async function runQueuedQwen(t, outcome) {
   assert.ok(committedPayload);
   assert.equal(committedPayload.meetingId, 'meeting-qwen-1');
   assert.equal(committedPayload.payload.result.transcriptionEngine, 'qwen3-asr');
-  assert.equal(committedPayload.payload.result.transcriptionModelId, 'qwen3-asr-0.6b');
-  assert.equal(committedPayload.payload.result.transcriptionComputeType, 'Q4_K');
+  assert.equal(committedPayload.payload.result.transcriptionModelId, modelId);
+  assert.equal(committedPayload.payload.result.computeType, modelId === 'qwen3-asr-0.6b' ? 'Q8_0' : 'Q4_K');
+  assert.equal(committedPayload.payload.result.transcriptionComputeType, modelSpec.precision);
   assert.equal(committedPayload.payload.result.detectedLanguage, 'fa');
   assert.equal(committedPayload.payload.result.languageSource, 'qwen3-asr-detected');
   const expectedDevice = runtimeRes.device === 'metal' ? 'mps' : runtimeRes.device;

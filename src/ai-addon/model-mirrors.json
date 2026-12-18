@@ -1,5 +1,5 @@
 {
-  "tag": "avanevis-r1",
+  "tag": "avanevis-r2",
   "mirrors": [
     {
       "upstreamRepository": "istupakov/parakeet-tdt-0.6b-v3-onnx",
@@ -29,7 +29,7 @@
       "upstreamRepository": "cstr/qwen3-asr-0.6b-GGUF",
       "upstreamRevision": "9583ae4cc0f74c1d1fa0e82f85657dbf876deb30",
       "repository": "avanevis/qwen3-asr-0.6b-gguf",
-      "revision": "b9eaf38b545d6556a645d73d77d96ed121729549"
+      "revision": "de0bfe5062d0e605072f210918a69c89ee7d67dc"
     },
     {
       "upstreamRepository": "cstr/qwen3-asr-1.7b-GGUF",

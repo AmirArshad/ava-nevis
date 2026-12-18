@@ -290,7 +290,7 @@ that list cannot be read). Unknown entries are kept, the jail folder goes only
 when empty, and a JSON report is logged only when something changed.
 
 **Qwen3-ASR local runtime and temp cleanup (`v0.5.2`).** Optional Qwen3-ASR
-(`qwen3-asr-0.6b` and `qwen3-asr-1.7b`, `Q4_K` GGUF) is pinned in
+(`qwen3-asr-0.6b` Q8_0 and `qwen3-asr-1.7b` Q4_K GGUF) is pinned in
 `build/qwen3-asr/qwen3-asr-models.lock.json` (packaged via `package.json`),
 downloaded mirror-first from `avanevis/qwen3-asr-{0.6b,1.7b}-gguf` with
 upstream `cstr/qwen3-asr-{0.6b,1.7b}-GGUF` fallback and full SHA-256 checks,
@@ -314,6 +314,16 @@ inventory, then hash each file again before execution. Main
 owns per-job temp directories under `<userData>/temp/qwen3-asr/`, cleans them
 after process settlement, and sweeps abandoned directories at startup via
 `cleanupQwen3AsrTempDirs`.
+
+Qwen decodes 16 kHz mono PCM in windows of up to 30 seconds. For long
+recordings the default planner targets at most 28 seconds, reserves four
+seconds of new audio for the final window and overlaps hard cuts by half a
+second. It trims repeated words only across overlapping windows. In Auto,
+keep native Qwen language reporting enabled and disable external language
+identification on decoding retries. Only catalog languages can contribute
+to the duration-weighted vote. CrispASR v0.8.60 echoes the language request
+in `crispasr.language`, so this field cannot establish a detection.
+Keep CLI diagnostics private. See the [accuracy investigation](../qwen3-asr-accuracy.md).
 
 ### GPU compute serialization and timeouts
 

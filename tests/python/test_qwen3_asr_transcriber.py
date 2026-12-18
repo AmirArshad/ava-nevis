@@ -115,6 +115,8 @@ def test_build_crispasr_command_flags_for_cpu_cuda_and_1_7b():
     assert cuda_cmd[cuda_cmd.index("--gpu-backend") + 1] == "cuda"
     assert "-ng" not in cuda_cmd
     assert "--context" not in cuda_cmd
+    assert "-np" not in cuda_cmd
+    assert cuda_cmd[cuda_cmd.index("--lid-backend") + 1] == "off"
 
 
 def test_build_crispasr_command_leading_hyphen_context_is_flag_safe():
@@ -213,6 +215,13 @@ def test_aggregate_detected_language_duration_weighted():
     assert aggregate_detected_language([("fa", 10.0), ("en", 10.0)]) == "fa"
 
 
+def test_qwen_language_detection_matches_persistence_catalog():
+    from meetings.normalization import QWEN3_ASR_SUPPORTED_LANGUAGES
+
+    assert set(transcriber_mod._LANGUAGE_NAMES) == QWEN3_ASR_SUPPORTED_LANGUAGES
+    assert aggregate_detected_language([("zz", 20.0), ("Farsi", 4.0)]) == "fa"
+
+
 def test_transcribe_preserves_repetition_across_nonoverlapping_chunks(tmp_path, monkeypatch):
     transcriber = Qwen3AsrTranscriber(runtime_bin="runtime", model_path="model")
     transcriber._loaded = True
@@ -268,7 +277,7 @@ def test_transcribe_file_multi_chunk_end_to_end_with_mocked_crispasr(tmp_path, m
             idx = len(crisp_calls) - 1
             if idx == 0:
                 payload = {
-                    "result": {"language": "fa"},
+                    "crispasr": {"language": "fa"},
                     "transcription": [
                         {
                             "offsets": {"from": 500, "to": 12500},
@@ -278,7 +287,7 @@ def test_transcribe_file_multi_chunk_end_to_end_with_mocked_crispasr(tmp_path, m
                 }
             else:
                 payload = {
-                    "result": {"language": "fa"},
+                    "crispasr": {"language": "fa"},
                     "transcription": [
                         {
                             "offsets": {"from": 1000, "to": 14000},
@@ -321,7 +330,8 @@ def test_transcribe_file_multi_chunk_end_to_end_with_mocked_crispasr(tmp_path, m
     assert result["transcriptionEngine"] == "qwen3-asr"
     assert result["transcriptionModel"] == "qwen3-asr-0.6b"
     assert result["transcriptionDevice"] == "cpu"
-    assert result["detectedLanguage"] == "fa"
+    assert result["detectedLanguage"] is None
+    assert result["languageSource"] == "qwen3-asr-requested"
     assert result["language"] == "fa"
     assert len(result["segments"]) == 2
     assert result["segments"][0] == {
@@ -377,7 +387,7 @@ def test_crispasr_nonzero_exit_raises_and_cleans_temp_dir(tmp_path, monkeypatch)
             return self.returncode
 
         def communicate(self, timeout=None):
-            return "", "fatal: failed to load gguf model"
+            return "", "fatal: /private/model context: secret words"
 
     monkeypatch.setattr(transcriber_mod.subprocess, "Popen", FailingPopen)
 
@@ -387,9 +397,12 @@ def test_crispasr_nonzero_exit_raises_and_cleans_temp_dir(tmp_path, monkeypatch)
         ffmpeg_path=str(ffmpeg_bin),
         temp_root=temp_root,
     )
-    with pytest.raises(Qwen3AsrProcessError, match="exit 2"):
+    with pytest.raises(Qwen3AsrProcessError, match="exit 2") as error:
         transcriber.transcribe_file(str(audio), save_markdown=False)
 
+    assert "/private" not in str(error.value)
+    assert "secret words" not in str(error.value)
+    assert error.value.stderr == ""
     assert list(temp_root.iterdir()) == []
 
 
@@ -635,7 +648,7 @@ def test_bootstrap_validate_and_transcribe_cli(tmp_path, monkeypatch, capsys):
     assert list(temp_root.iterdir()) == []
 
 
-def test_parse_crispasr_output_extracts_crispasr_nested_language_and_stderr_fallback(tmp_path):
+def test_parse_crispasr_output_ignores_requested_language_and_reads_native_detection(tmp_path):
     # CrispASR v0.8.60 emits `"crispasr": {"language": "fa"}` rather than `"result"`.
     json_nested = tmp_path / "nested_lang.json"
     json_nested.write_text(
@@ -651,7 +664,7 @@ def test_parse_crispasr_output_extracts_crispasr_nested_language_and_stderr_fall
         encoding="utf-8",
     )
     segs, lang = parse_crispasr_output(json_nested, chunk_duration_sec=2.0)
-    assert lang == "fa"
+    assert lang is None
     assert segs == [{"start": 0.0, "end": 2.0, "text": "سلام"}]
 
     # When JSON carries `"language": "auto"`, fall back to CrispASR stderr detection line.
@@ -675,3 +688,18 @@ def test_parse_crispasr_output_extracts_crispasr_nested_language_and_stderr_fall
     )
     assert lang_auto == "fa"
     assert segs_auto == [{"start": 0.0, "end": 2.0, "text": "سلام"}]
+
+
+@pytest.mark.parametrize("name, code", [
+    ("Czech", "cs"), ("Danish", "da"), ("Greek", "el"),
+    ("Finnish", "fi"), ("Filipino", "fil"), ("Hungarian", "hu"),
+    ("Indonesian", "id"), ("Macedonian", "mk"), ("Malay", "ms"),
+    ("Romanian", "ro"), ("Thai", "th"), ("Vietnamese", "vi"),
+    ("Cantonese", "yue"), ("non", None), ("zz", None), ("Urdu", None),
+])
+def test_detected_language_names_from_cli(name, code, tmp_path):
+    _, detected = parse_crispasr_output(
+        tmp_path / "missing.json",
+        stderr_text=f"crispasr[qwen3]: detected '{name}' (p=1.000) via model output\n",
+    )
+    assert detected == code

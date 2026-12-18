@@ -9,7 +9,7 @@ tags: [gguf, ggml, automatic-speech-recognition, qwen3-asr, multilingual]
 
 # Qwen3-ASR 0.6B GGUF: AvaNevis copy
 
-An unmodified copy of the `Q4_K` GGUF speech-to-text model that [AvaNevis](https://avanevis.com) downloads for lightweight multilingual transcription (52 languages and dialects, including Persian/Farsi) on Windows, macOS, and Linux.
+[AvaNevis](https://avanevis.com) uses this unmodified `Q8_0` GGUF for lightweight multilingual transcription on Windows, macOS and Linux, including Persian (Farsi). The previous `Q4_K` file remains available under [avanevis-r1](https://huggingface.co/avanevis/qwen3-asr-0.6b-gguf/tree/avanevis-r1).
 
 ## Credit and licence
 

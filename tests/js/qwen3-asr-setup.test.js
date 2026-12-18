@@ -133,7 +133,17 @@ test('setupQwen3Asr uses mirror-first fallback, verifies hashes, extracts runtim
 
     const targetModelDir = qwen3Runtime.getQwen3AsrModelDir(userDataDir, modelSpec.id, modelSpec.revision);
     fs.mkdirSync(targetModelDir, { recursive: true });
-    fs.writeFileSync(path.join(targetModelDir, 'prior.marker'), 'preserved');
+    // The Q4 and Q8 files share an upstream revision directory.
+    const priorWeights = path.join(targetModelDir, 'qwen3-asr-0.6b-q4_k.gguf');
+    fs.writeFileSync(priorWeights, 'preserved');
+    const beforeRepair = await qwen3Setup.getStatus({
+      userDataDir, platform: 'win32', arch: 'x64', cpuSupportsAvx2: false,
+      totalRamBytes: 8 * GIB, freeRamBytes: 4 * GIB, fsModule: fsProxy,
+    });
+    const oldModel = beforeRepair.models.find((model) => model.id === modelSpec.id);
+    assert.equal(oldModel.status, 'repair-required');
+    assert.equal(oldModel.ready, false);
+    assert.equal(oldModel.modelDownloadBytes, modelSpec.files[0].sizeBytes);
     let queued = false;
     await assert.rejects(() => fixtureSetup.setupQwen3Asr({
       userDataDir, modelId: modelSpec.id, platform: 'win32', arch: 'x64',
@@ -147,8 +157,7 @@ test('setupQwen3Asr uses mirror-first fallback, verifies hashes, extracts runtim
         throw new Error('smoke failed');
       },
     }), /smoke failed/);
-    assert.equal(fs.readFileSync(path.join(targetModelDir, 'prior.marker'), 'utf8'), 'preserved');
-    fs.rmSync(targetModelDir, { recursive: true, force: true });
+    assert.equal(fs.readFileSync(priorWeights, 'utf8'), 'preserved');
     attemptedUrls.length = 0;
 
     const result = await fixtureSetup.setupQwen3Asr({
@@ -167,11 +176,13 @@ test('setupQwen3Asr uses mirror-first fallback, verifies hashes, extracts runtim
       runSmokeValidation: async ({ modelDir, executablePath }) => {
         assert.ok(fs.existsSync(path.join(modelDir, modelSpec.files[0].path)));
         assert.ok(fs.existsSync(executablePath));
-        assert.equal(fs.existsSync(qwen3Runtime.getQwen3AsrModelDir(userDataDir, modelSpec.id, modelSpec.revision)), false);
+        assert.equal(fs.readFileSync(priorWeights, 'utf8'), 'preserved');
       },
     });
 
     assert.equal(result.ok, true);
+    assert.equal(fs.existsSync(priorWeights), false);
+    assert.ok(fs.existsSync(path.join(targetModelDir, 'qwen3-asr-0.6b-q8_0.gguf')));
     assert.equal(result.modelId, 'qwen3-asr-0.6b');
     assert.equal(result.runtimeId, rtSpec.id);
     assert.equal(fs.existsSync(result.executablePath), true);

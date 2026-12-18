@@ -11,6 +11,19 @@ const runtime = require('../../src/main/qwen3-asr-runtime');
 
 const GIB = 1024 * 1024 * 1024;
 
+test('Qwen model lock pins 0.6B Q8_0 and 1.7B Q4_K artifacts', () => {
+  const { getQwen3AsrModelSpec } = require('../../src/main/qwen3-asr-catalog');
+  const small = getQwen3AsrModelSpec('qwen3-asr-0.6b');
+  assert.equal(small.revision, '9583ae4cc0f74c1d1fa0e82f85657dbf876deb30');
+  assert.equal(small.precision, 'Q8_0');
+  assert.deepEqual(small.files, [{
+    path: 'qwen3-asr-0.6b-q8_0.gguf',
+    sizeBytes: 1006809760,
+    sha256: 'f547589d5ca582e093b2d3312ad9ff13b609b43d413f972c0e92b823dde70a00',
+  }]);
+  assert.equal(getQwen3AsrModelSpec('qwen3-asr-1.7b').precision, 'Q4_K');
+});
+
 function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
@@ -96,6 +109,12 @@ test('evaluateQwen3AsrDeviceFit hard-blocks 1.7B on <=8.5 GB RAM without CUDA 13
   assert.equal(fit06.status, 'fits');
   assert.equal(fit06.hardBlocked, false);
   assert.equal(fit06.recommendedModelId, 'qwen3-asr-0.6b');
+  const lowFreeMemory = runtime.evaluateQwen3AsrDeviceFit({
+    modelId: 'qwen3-asr-0.6b', totalRamBytes: 8 * GIB, freeRamBytes: 1.75 * GIB,
+    cpuSupportsAvx2: false, platform: 'win32', arch: 'x64',
+  });
+  assert.equal(lowFreeMemory.status, 'tight');
+  assert.equal(lowFreeMemory.hardBlocked, false);
 
   const fit17Blocked = runtime.evaluateQwen3AsrDeviceFit({
     modelId: 'qwen3-asr-1.7b',

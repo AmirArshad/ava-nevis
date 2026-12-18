@@ -146,16 +146,18 @@ def test_normalize_qwen3_asr_request_rejects_invalid_fields(bad_override):
     assert exc_info.value.code == "INVALID_TRANSCRIPTION_REQUEST"
 
 
-def test_normalize_qwen3_asr_result_normalizes_metal_and_compute_type():
+@pytest.mark.parametrize("compute_type", ["Q4_K", "Q8_0"])
+def test_normalize_qwen3_asr_result_normalizes_metal_and_compute_type(compute_type):
     attempt_id = str(uuid.uuid4())
     res = normalize_transcription_result(
-        _make_qwen3_result(attempt_id, device="metal", transcriptionDevice="metal"),
+        _make_qwen3_result(attempt_id, device="metal", transcriptionDevice="metal",
+                           computeType=compute_type, transcriptionComputeType=compute_type),
         attempt_id=attempt_id,
     )
     assert res["engine"] == "qwen3-asr"
     assert res["modelId"] == "qwen3-asr-0.6b"
     assert res["device"] == "mps"
-    assert res["computeType"] == "q4_k"
+    assert res["computeType"] == compute_type.lower()
     assert res["detectedLanguage"] == "fa"
     assert res["languageSource"] == "qwen3-asr-detected"
 

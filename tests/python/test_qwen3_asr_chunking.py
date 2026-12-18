@@ -93,6 +93,26 @@ def test_plan_chunk_windows_hard_splits_with_overlap_when_no_silence():
         assert 0 < (end - start) <= 28.0 + 1e-6
 
 
+def test_plan_chunk_windows_reserves_new_audio_without_losing_hard_split_overlap():
+    assert plan_chunk_windows(55.6) == [(0.0, 28.0), (27.5, 51.6), (51.1, 55.6)]
+    assert plan_chunk_windows(55.5) == [(0.0, 28.0), (27.5, 55.5)]
+
+
+def test_plan_chunk_windows_reserves_tail_after_silence_cut():
+    windows = plan_chunk_windows(56.1, silences=[(27.5, 28.0), (55.2, 55.6)])
+    assert windows == [(0.0, 27.75), (27.75, 52.1), (51.6, 56.1)]
+
+
+def test_plan_chunk_windows_clips_silence_to_reserved_tail_boundary():
+    windows = plan_chunk_windows(60.0, silences=[(28.0, 28.0), (54.0, 59.0)])
+    assert windows == [(0.0, 28.0), (28.0, 55.0), (55.0, 60.0)]
+
+
+def test_plan_chunk_windows_small_custom_size_makes_progress():
+    windows = plan_chunk_windows(1.1, max_chunk_sec=1, single_chunk_max_sec=1)
+    assert windows == [(0.0, 1.0), (0.75, 1.1)]
+
+
 def test_short_clip_produces_single_chunk_without_silencedetect(tmp_path, monkeypatch):
     audio = _write_pcm_wav(tmp_path / "short.wav", duration_sec=18.5)
     ffmpeg_bin = tmp_path / "ffmpeg.exe"

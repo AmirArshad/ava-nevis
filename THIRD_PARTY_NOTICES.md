@@ -73,7 +73,7 @@ AvaNevis downloads the Parakeet and Silero VAD files from its own unmodified cop
 | Item | License | Source |
 |------|---------|--------|
 | Qwen3-ASR (`Qwen/Qwen3-ASR-0.6B`, `Qwen/Qwen3-ASR-1.7B`) | **Apache-2.0** | [Qwen/Qwen3-ASR-0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B), [Qwen/Qwen3-ASR-1.7B](https://huggingface.co/Qwen/Qwen3-ASR-1.7B) |
-| GGUF `Q4_K` weights (`qwen3-asr-0.6b-q4_k.gguf`, `qwen3-asr-1.7b-q4_k.gguf`) | **Apache-2.0** | [`cstr/qwen3-asr-0.6b-GGUF`](https://huggingface.co/cstr/qwen3-asr-0.6b-GGUF), [`cstr/qwen3-asr-1.7b-GGUF`](https://huggingface.co/cstr/qwen3-asr-1.7b-GGUF); mirrored under [`avanevis/qwen3-asr-0.6b-gguf`](https://huggingface.co/avanevis/qwen3-asr-0.6b-gguf) and [`avanevis/qwen3-asr-1.7b-gguf`](https://huggingface.co/avanevis/qwen3-asr-1.7b-gguf) |
+| GGUF weights (`qwen3-asr-0.6b-q8_0.gguf`, `qwen3-asr-1.7b-q4_k.gguf`) | **Apache-2.0** | [`cstr/qwen3-asr-0.6b-GGUF`](https://huggingface.co/cstr/qwen3-asr-0.6b-GGUF), [`cstr/qwen3-asr-1.7b-GGUF`](https://huggingface.co/cstr/qwen3-asr-1.7b-GGUF); mirrored under [`avanevis/qwen3-asr-0.6b-gguf`](https://huggingface.co/avanevis/qwen3-asr-0.6b-gguf) and [`avanevis/qwen3-asr-1.7b-gguf`](https://huggingface.co/avanevis/qwen3-asr-1.7b-gguf) |
 | CrispASR GGML runtime (`v0.8.60`, downloaded only on explicit Direct setup) | **MIT** | [CrispStrobe/CrispASR](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.60); exact archive URLs and SHA-256 in `build/qwen3-asr/qwen3-asr-models.lock.json` |
 
 ### Optional speaker diarization — Speakrs model packs

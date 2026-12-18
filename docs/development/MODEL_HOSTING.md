@@ -8,7 +8,7 @@ AvaNevis keeps its own unmodified copies of the speech models it downloads, unde
 | [`avanevis/parakeet-tdt-0.6b-v3-mlx`](https://huggingface.co/avanevis/parakeet-tdt-0.6b-v3-mlx) | `mlx-community/parakeet-tdt-0.6b-v3` | Parakeet on macOS |
 | [`avanevis/silero-vad-onnx`](https://huggingface.co/avanevis/silero-vad-onnx) | `istupakov/silero-vad-onnx` | Speech detection on Windows and Linux |
 | [`avanevis/speakrs-models`](https://huggingface.co/avanevis/speakrs-models) | `avencera/speakrs-models` | Speaker Identification |
-| [`avanevis/qwen3-asr-0.6b-gguf`](https://huggingface.co/avanevis/qwen3-asr-0.6b-gguf) | `cstr/qwen3-asr-0.6b-GGUF` | Qwen3-ASR 0.6B (`Q4_K` GGUF) on Windows, macOS, and Linux |
+| [`avanevis/qwen3-asr-0.6b-gguf`](https://huggingface.co/avanevis/qwen3-asr-0.6b-gguf) | `cstr/qwen3-asr-0.6b-GGUF` | Qwen3-ASR 0.6B (`Q8_0` GGUF, `avanevis-r2`) on Windows, macOS, and Linux |
 | [`avanevis/qwen3-asr-1.7b-gguf`](https://huggingface.co/avanevis/qwen3-asr-1.7b-gguf) | `cstr/qwen3-asr-1.7b-GGUF` | Qwen3-ASR 1.7B (`Q4_K` GGUF) on Windows, macOS, and Linux |
 
 Summaries & Chat models, `llama.cpp` builds and Python wheels are not copied. The weekly check below still covers them.

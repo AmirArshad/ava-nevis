@@ -11,16 +11,16 @@
       "backendFlag": "qwen3",
       "repository": "cstr/qwen3-asr-0.6b-GGUF",
       "revision": "9583ae4cc0f74c1d1fa0e82f85657dbf876deb30",
-      "precision": "Q4_K",
+      "precision": "Q8_0",
       "license": "Apache-2.0",
       "minimumRamBytes": 4294967296,
       "recommendedRamBytes": 8589934592,
-      "estimatedWorkingRamBytes": 1288490188,
+      "estimatedWorkingRamBytes": 2147483648,
       "files": [
         {
-          "path": "qwen3-asr-0.6b-q4_k.gguf",
-          "sizeBytes": 669367968,
-          "sha256": "968e5695eaa8a6cafa2da1e080869072fdba8f3509c4b8dc1f489d519629bc91"
+          "path": "qwen3-asr-0.6b-q8_0.gguf",
+          "sizeBytes": 1006809760,
+          "sha256": "f547589d5ca582e093b2d3312ad9ff13b609b43d413f972c0e92b823dde70a00"
         }
       ]
     },

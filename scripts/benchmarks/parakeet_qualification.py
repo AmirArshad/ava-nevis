@@ -31,6 +31,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
+if __package__:
+    from .score_transcriptions import edit_distance
+else:
+    from score_transcriptions import edit_distance
+
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKER = Path(__file__).with_name("parakeet_qualification_worker.py")
@@ -90,17 +95,7 @@ def normalize_words(value: str) -> list[str]:
 def word_error_rate(reference: list[str], actual: list[str]) -> float | None:
     if not reference:
         return None
-    prior = list(range(len(actual) + 1))
-    for row, expected in enumerate(reference, start=1):
-        current = [row]
-        for column, observed in enumerate(actual, start=1):
-            current.append(min(
-                prior[column] + 1,
-                current[column - 1] + 1,
-                prior[column - 1] + (expected != observed),
-            ))
-        prior = current
-    return prior[-1] / len(reference)
+    return edit_distance(reference, actual) / len(reference)
 
 
 def load_reference(path: Path) -> dict[str, Any]:

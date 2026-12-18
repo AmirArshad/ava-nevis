@@ -304,8 +304,9 @@ def plan_chunk_windows(
             windows.append((round(cursor, 6), round(duration_sec, 6)))
             break
 
-        limit = min(duration_sec, cursor + bounded_max)
         earliest = cursor + bounded_min
+        # Leave enough new audio for the final window when the sizes permit it.
+        limit = min(cursor + bounded_max, max(earliest, duration_sec - bounded_min))
 
         # Score silence boundaries inside [earliest, limit], preferring longer
         # sentence/turn pauses over brief mid-phrase dips while keeping chunks well-filled.
@@ -316,16 +317,8 @@ def plan_chunk_windows(
                 continue
             if s_start > limit:
                 break
-            mid = 0.5 * (s_start + s_end)
-            if earliest <= mid <= limit:
-                candidate = mid
-            elif earliest <= s_end <= limit:
-                candidate = s_end
-            elif earliest <= s_start <= limit:
-                candidate = s_start
-            else:
-                # Silence spans across the whole [earliest, limit] window.
-                candidate = limit
+            # Center the cut in the usable part of the pause, away from speech.
+            candidate = 0.5 * (max(earliest, s_start) + min(limit, s_end))
             fill_ratio = (candidate - cursor) / bounded_max
             silence_dur = max(0.0, s_end - s_start)
             score = fill_ratio + 0.5 * min(silence_dur, 1.5)

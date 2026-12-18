@@ -4,6 +4,11 @@
 
 [v0.5.1](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.1) was cut on `2026-12-17` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.1.md), [status](#released-v051--onboarding-ux-polish--runtime-upgrades)). Next planned release: [v0.5.2](#planned-release-v052--multilingual-asr-farsi-focus).
 
+### v0.5.2 transcription
+
+- [x] Use Q8_0 for Qwen3-ASR 0.6B and keep 1.7B on Q4_K. [Persian accuracy results](docs/development/qwen3-asr-accuracy.md) cover Windows CPU and CUDA. Existing 0.6B installs require Repair.
+- [ ] Check packaged Q8_0 on a physical i5-3470 with 8 GB RAM, including a long recording and review of names, numbers and negations.
+
 ### v0.5.0 pre-build polish
 
 All four items were finished before the release build. See the [release plan](docs/superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md#required-pre-build-polish).

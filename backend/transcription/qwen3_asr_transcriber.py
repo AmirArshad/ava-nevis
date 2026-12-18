@@ -64,32 +64,8 @@ _MODEL_LABELS = {
     "qwen3-asr-1.7b": "Qwen3-ASR 1.7B",
 }
 
-_LANGUAGE_ALIASES = {
-    "persian": "fa",
-    "farsi": "fa",
-    "english": "en",
-    "arabic": "ar",
-    "french": "fr",
-    "german": "de",
-    "spanish": "es",
-    "italian": "it",
-    "portuguese": "pt",
-    "russian": "ru",
-    "turkish": "tr",
-    "chinese": "zh",
-    "mandarin": "zh",
-    "japanese": "ja",
-    "korean": "ko",
-    "hindi": "hi",
-    "urdu": "ur",
-    "dutch": "nl",
-    "polish": "pl",
-    "swedish": "sv",
-    "ukrainian": "uk",
-}
-
 _LANGUAGE_NAMES = {
-    "fa": "Persian (Farsi)",
+    "fa": "Persian",
     "en": "English",
     "ar": "Arabic",
     "fr": "French",
@@ -103,12 +79,25 @@ _LANGUAGE_NAMES = {
     "ja": "Japanese",
     "ko": "Korean",
     "hi": "Hindi",
-    "ur": "Urdu",
     "nl": "Dutch",
     "pl": "Polish",
     "sv": "Swedish",
-    "uk": "Ukrainian",
+    "cs": "Czech",
+    "da": "Danish",
+    "el": "Greek",
+    "fi": "Finnish",
+    "fil": "Filipino",
+    "hu": "Hungarian",
+    "id": "Indonesian",
+    "mk": "Macedonian",
+    "ms": "Malay",
+    "ro": "Romanian",
+    "th": "Thai",
+    "vi": "Vietnamese",
+    "yue": "Cantonese",
 }
+_LANGUAGE_ALIASES = {name.lower(): code for code, name in _LANGUAGE_NAMES.items()}
+_LANGUAGE_ALIASES.update({"farsi": "fa", "mandarin": "zh"})
 
 _TIMESTAMP_RE = re.compile(
     r"^\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?\s*$"
@@ -183,20 +172,16 @@ def normalize_language_code(language: Optional[str]) -> Optional[str]:
     raw = str(language or "").strip().lower()
     if not raw or raw in ("auto", "unknown", "none", "und"):
         return None
-    if raw in _LANGUAGE_ALIASES:
-        return _LANGUAGE_ALIASES[raw]
     # Strip locale/region suffix like fa-IR or en_US -> fa / en.
     primary = re.split(r"[-_]", raw, maxsplit=1)[0]
-    if primary in _LANGUAGE_ALIASES:
-        return _LANGUAGE_ALIASES[primary]
-    if re.fullmatch(r"[a-z]{2,3}", primary):
-        return primary
-    return None
+    return primary if primary in _LANGUAGE_NAMES else _LANGUAGE_ALIASES.get(primary)
 
 
 def _language_label(code: Optional[str]) -> str:
     if not code:
         return "Auto-detected"
+    if code == "fa":
+        return "Persian (Farsi)"
     return _LANGUAGE_NAMES.get(code, code.upper())
 
 
@@ -280,7 +265,13 @@ def build_crispasr_command(
         # as a CLI flag while preserving terms such as "-5 dB".
         safe_context = f" {sanitized_context}" if sanitized_context.startswith("-") else sanitized_context
         cmd.extend(["--context", safe_context])
-    cmd.extend(["-oj", "-of", str(output_prefix), "-np"])
+    cmd.extend(["-oj", "-of", str(output_prefix)])
+    if lang_code == "auto":
+        # Keep Qwen's native detection diagnostic. Disable external language
+        # identification on the CLI's token-limit retry.
+        cmd.extend(["--lid-backend", "off"])
+    else:
+        cmd.append("-np")
     return cmd
 
 
@@ -318,9 +309,9 @@ def _clean_segment_text(value: Any) -> str:
 
 
 def _extract_language_from_payload(payload: Dict[str, Any]) -> Optional[str]:
+    # v0.8.60 crispasr.language echoes -l, even when the model never detected it.
     candidates = [
         (payload.get("result") or {}).get("language") if isinstance(payload.get("result"), dict) else None,
-        (payload.get("crispasr") or {}).get("language") if isinstance(payload.get("crispasr"), dict) else None,
         payload.get("detected_language"),
         payload.get("detectedLanguage"),
         payload.get("language"),
@@ -814,7 +805,7 @@ class Qwen3AsrTranscriber(BaseTranscriber):
                 f"CrispASR timed out on chunk {chunk.index + 1} after {self.chunk_timeout_sec:.0f}s."
             ) from exc
         except OSError as exc:
-            raise Qwen3AsrProcessError(f"Failed to launch CrispASR: {exc}") from exc
+            raise Qwen3AsrProcessError("Failed to launch CrispASR.") from exc
         finally:
             with self._proc_lock:
                 if self._active_proc is proc:
@@ -824,12 +815,9 @@ class Qwen3AsrTranscriber(BaseTranscriber):
             raise Qwen3AsrCancelledError("Transcription cancelled.")
 
         if proc.returncode != 0:
-            detail = (stderr_text or stdout_text or "").strip()
-            snippet = detail[-500:] if len(detail) > 500 else detail
             raise Qwen3AsrProcessError(
-                f"CrispASR failed on chunk {chunk.index + 1} (exit {proc.returncode}): {snippet}",
+                f"CrispASR failed on chunk {chunk.index + 1} (exit {proc.returncode}).",
                 exit_code=proc.returncode,
-                stderr=stderr_text or "",
             )
 
         json_path = Path(f"{output_prefix}.json")

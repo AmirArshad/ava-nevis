@@ -7,6 +7,18 @@ Hugging Face downloads use patched certifi rather than the independent native
 Xet trust stack. Keep the hf-xet dependency pin for Hub dependency closure;
 re-enable acceleration only after its trust handling is patched and qualified.
 
+## Qwen3-ASR transcription
+
+The [Qwen lock](../../build/qwen3-asr/qwen3-asr-models.lock.json) supplies file
+sizes, digests and the precision recorded on success. Use Q8_0 for 0.6B
+(1,006,809,760 bytes) and Q4_K for 1.7B. See the [Persian benchmark](qwen3-asr-accuracy.md).
+
+Existing 0.6B Q4_K installations need **Repair** in Settings. Both files
+belong to the same upstream revision. Setup checks the actual filename,
+size and hash, then validates the staged replacement before swapping the
+directory. A failed validation leaves the old files in place. No model is
+downloaded automatically. Previously saved transcript metadata stays intact.
+
 ## Rules
 
 ### Summary language policy

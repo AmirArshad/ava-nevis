@@ -16,6 +16,29 @@ It includes:
 
 It does not yet include full end-to-end recorder automation with real audio devices.
 
+## Measuring transcription accuracy
+
+Keep audio, reference text and hypotheses outside the checkout. For each
+configuration, write a local UTF-8 JSONL file with one aligned pair per line.
+Include failures as empty hypotheses so dropped speech still counts.
+
+```json
+{"reference":"این یک آزمایش است","hypothesis":"این یک آزمایش"}
+```
+
+Run `python scripts/benchmarks/score_transcriptions.py pairs.jsonl`. The
+offline scorer adds edit counts across utterances before dividing by the
+total reference length. It reports both word error rate (WER) and character
+error rate (CER) as fractions, or `null` for a zero denominator. Whitespace
+separates words and is ignored for CER. Both sides receive NFC normalization,
+case folding, punctuation splitting, Persian yeh/kaf and digit normalization,
+and removal of joiners, tatweel and Arabic vocalization marks. These rules
+are for comparison only. The app preserves transcript spelling.
+
+Use identical audio and references for paired runs. Report missing output,
+names, numbers, negations and unwanted script changes separately. See the
+[Qwen3-ASR Persian comparison](qwen3-asr-accuracy.md) for an example.
+
 ## Prerequisites
 
 - Node.js 22.12+; Node 24 is used in CI

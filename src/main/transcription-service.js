@@ -3090,6 +3090,8 @@ function createTranscriptionService(deps) {
             return {
               ...child,
               device: child.device || runtimeAdmission.device,
+              modelId: modelSpec.id,
+              computeType: modelSpec.precision,
               transcriptContent: markdown,
             };
           },
@@ -3138,8 +3140,8 @@ function createTranscriptionService(deps) {
                 ...(childResult.languageSource ? { languageSource: childResult.languageSource } : {}),
                 device: normalizedDevice,
                 transcriptionDevice: normalizedDevice,
-                computeType: 'Q4_K',
-                transcriptionComputeType: 'Q4_K',
+                computeType: childResult.computeType,
+                transcriptionComputeType: childResult.computeType,
               },
               cancelGeneration: getTranscriptionCancelGuardGeneration(transcriptionQueueState, meetingId),
               deleteGeneration: getTranscriptionDeleteGuardGeneration(transcriptionQueueState, meetingId),

@@ -275,7 +275,7 @@ function evaluateQwen3AsrDeviceFit({
         reason: 'Qwen3-ASR 0.6B requires at least 4 GB of system memory.',
       };
     }
-    if (freeRam !== null && freeRam < 1.5 * GIB) {
+    if (freeRam !== null && freeRam < spec.estimatedWorkingRamBytes) {
       return {
         status: 'tight',
         recommendedModelId: QWEN3_ASR_DEFAULT_MODEL_ID,
