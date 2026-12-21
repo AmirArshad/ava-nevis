@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { getSummaryModelFit } = require('./summary-device-fit');
+const { SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE } = require('../main-process/ai-progress-helpers');
 
 const {
   AI_MODEL_CATALOG,
@@ -510,6 +511,32 @@ function getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule,
   return defaultId ? undefined : selectedModelId;
 }
 
+// True for an active model on a per-model legacy runtime folder when Repair can
+// install the pinned runtime on this device (the same repairFit the library uses).
+function isPerModelRuntimeRepairReachable({
+  runtimeCache, model, artifact, platform, arch, catalog, cudaStatus, summaryCudaStatus, deviceMemory, distributionMode,
+}) {
+  if (runtimeCache?.legacyPerModelRuntime !== true || runtimeCache.runtimeOutdated !== true || !model || model.retired) {
+    return false;
+  }
+  const primaryRuntimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, model.id);
+  const replacementAvailability = getSummaryAvailability(platform, arch, {
+    cudaStatus,
+    summaryCudaStatus,
+    runtimeCudaMajor: getSummaryRuntimeCudaMajor(primaryRuntimeArtifact) || 13,
+    distributionMode,
+  });
+  const repairFit = getSummaryModelFit({
+    model,
+    artifact: artifact || getSummaryArtifactForPlatform(model.id, platform, arch, catalog),
+    availability: replacementAvailability,
+    runtimeArtifact: primaryRuntimeArtifact,
+    deviceMemory,
+    platform,
+  });
+  return repairFit?.blocked !== true;
+}
+
 async function validateSummaryModel({
   userDataDir,
   platform = process.platform,
@@ -594,6 +621,14 @@ async function validateSummaryModel({
     message = runtimeCache.reason;
   } else if (!cache.installed) {
     status = 'notConfigured';
+  } else if (cache.valid && runtimeCache.valid && isPerModelRuntimeRepairReachable({
+    runtimeCache, model: selectedModel, artifact: cache.artifact, platform, arch, catalog,
+    cudaStatus, summaryCudaStatus, deviceMemory, distributionMode,
+  })) {
+    // Decision D13: an active model whose Repair is reachable does not run on an
+    // unpinned per-model folder, not even for the setup smoke test.
+    status = 'error';
+    message = SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE;
   } else if (cache.valid && runtimeCache.valid && typeof runtimeValidator === 'function') {
     try {
       await runtimeValidator({

@@ -4599,6 +4599,45 @@ test('a retired model is listed only with files on disk, a ready record or a pen
   assert.ok(await listed({ status: 'error', removalPending: true }));
 });
 
+test('Check setup never runs an active model on a per-model legacy runtime while Repair is reachable', async () => {
+  const { getLegacySummaryRuntimeDir, saveAiAddonManifest, loadManifest } = require('../../src/ai-addon/manifest-store');
+  const userDataDir = '/tmp/AvaNevisPerModelValidate';
+  const catalog = addCuda13PrimaryRuntime(createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 }));
+  catalog.summary.currentRuntimeArtifacts['win32-x64'].artifacts[0].requiredFiles = [
+    { path: 'llama-cli.exe', sha256: sha256Text('cuda13-bin'), sizeBytes: Buffer.byteLength('cuda13-bin') },
+  ];
+  catalog.summary.retiredModels = [createRetiredSummaryFixtureModel(catalog.summary.models[0], 'retired-model', 'Retired Model', {
+    retired: true, replacedByModelId: 'summary-model', replacedByLabel: 'Summary Model',
+  })];
+  const cases = [
+    { modelId: 'summary-model', deviceMemory: undefined, validates: false, label: 'active, Repair reachable' },
+    { modelId: 'retired-model', deviceMemory: undefined, validates: true, label: 'retired' },
+    { modelId: 'summary-model', deviceMemory: { gpuCompatibility: 'incompatible' }, validates: true, label: 'active, Repair unavailable on this device' },
+  ];
+  for (const { modelId, deviceMemory, validates, label } of cases) {
+    const fsModule = createMemoryFs();
+    const artifact = getSummaryArtifactForPlatform(modelId, 'win32', 'x64', catalog);
+    fsModule.writeFileSync(getSummaryArtifactPath(userDataDir, artifact), 'checksum target\n');
+    fsModule.writeFileSync(path.join(getLegacySummaryRuntimeDir(userDataDir, artifact), 'extract', 'llama-cli.exe'), 'b9173-bin');
+    saveAiAddonManifest({ userDataDir, fsModule, catalog, manifest: {
+      features: { summary: { status: 'notConfigured', modelId } },
+      summaryLibrary: { defaultModelId: null, models: { [modelId]: { status: 'error', modelId } } },
+    } });
+    let validatorRuns = 0;
+    await validateSummaryModel({
+      userDataDir, platform: 'win32', arch: 'x64', modelId, fsModule, catalog, deviceMemory,
+      runtimeValidator: async () => { validatorRuns += 1; },
+    });
+    const manifest = loadManifest({ userDataDir, fsModule, catalog });
+    assert.equal(validatorRuns, validates ? 1 : 0, label);
+    assert.equal(manifest.summaryLibrary.models[modelId].status, validates ? 'ready' : 'error', label);
+    if (!validates) {
+      assert.match(manifest.summaryLibrary.models[modelId].error, /needs Repair/, label);
+      assert.equal(manifest.summaryLibrary.defaultModelId, null, `${label}: never becomes the default`);
+    }
+  }
+});
+
 test('a cancelled or failed runtime-only Repair keeps a retired or active default model and its weights', async () => {
   const { saveAiAddonManifest, loadManifest, getLegacySummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
   const userDataDir = '/tmp/AvaNevisRetiredRepairCancel';
