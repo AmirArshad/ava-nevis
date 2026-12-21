@@ -15,6 +15,7 @@ This directory separates current guides, maintainer references, completed implem
 - [v0.3.2 release notes](releases/v0.3.2.md) — first public release. Install manually from internal 3.x builds.
 - [Release downloads](https://github.com/AmirArshad/ava-nevis/releases)
 - [Roadmap and open qualification](../todo.md)
+- [v0.5.3 release plan: phases, slices and orchestration](superpowers/plans/2026-12-21-v0.5.3-release-plan.md)
 - [v0.5.0 release, upgrade, and app store plan](superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md)
 - [App store distribution guide](store/README.md) ([execution runbook](store/RUNBOOK.md), [distribution parity matrix](store/DISTRIBUTION_PARITY_MATRIX.md))
 
