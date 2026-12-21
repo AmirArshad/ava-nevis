@@ -53,6 +53,25 @@ test('notices and model catalog agree on official and legacy summary runtime lic
   assert.match(catalog, /no NCCL dependency/);
 });
 
+test('notices, SBOM, lock and Settings agree that bundled soxr is LGPL-2.1-or-later', () => {
+  const notices = fs.readFileSync(path.join(repoRoot, 'THIRD_PARTY_NOTICES.md'), 'utf8');
+  const sbom = fs.readFileSync(path.join(repoRoot, 'legal', 'PYTHON-BUNDLED-PACKAGES.md'), 'utf8');
+  const macLock = JSON.parse(fs.readFileSync(path.join(repoRoot, 'build', 'parakeet', 'macos-metal.lock.json'), 'utf8'));
+  const aboutHtml = fs.readFileSync(path.join(repoRoot, 'src', 'renderer', 'index.html'), 'utf8');
+  const about = aboutHtml.match(/<p class="about-credits">([\s\S]*?)<\/p>/g).join(' ').replace(/\s+/g, ' ');
+
+  const sbomVersion = sbom.match(/^\| soxr \| ([^ |]+) \|/m)[1];
+  const lockWheel = macLock.wheels.find((wheel) => wheel.packageName === 'soxr');
+  assert.equal(lockWheel.version, sbomVersion);
+  assert.equal(lockWheel.license, 'LGPL-2.1-or-later');
+  assert.match(notices, new RegExp(`^\\| \\[soxr\\][^\\n]*\`${sbomVersion.replace(/\./g, '\\.')}\`[^\\n]*\\| \\*\\*LGPL-2\\.1-or-later\\*\\*`, 'm'));
+  assert.doesNotMatch(notices, /^\|[^\n]*\bsoxr\b[^\n]*\| BSD \|$/m);
+  assert.match(about, /soxr \(LGPL-2\.1-or-later\)/);
+  // ai-dock and NCCL are legacy Linux Qwen3.5 runtimes only; new installs use official llama.cpp.
+  assert.doesNotMatch(about, /Linux CUDA also uses/);
+  assert.match(about, /Linux Qwen3\.5 installs from older versions also use the <a[^>]*>ai-dock Linux build<\/a ?> \(MIT build scripts\) and NVIDIA NCCL[^.]*until Repair\./);
+});
+
 test('getLegalNoticesPath prefers packaged resources/legal when present', () => {
   const tempResources = path.join(repoRoot, 'tests', 'fixtures', 'legal-notices-packaged');
   const packagedNotices = path.join(tempResources, 'legal', 'THIRD_PARTY_NOTICES.md');
