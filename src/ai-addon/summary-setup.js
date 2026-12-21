@@ -53,6 +53,7 @@ const {
   getSummaryRuntimeArchiveDir,
   hashFileSha256,
   validateSummaryRuntimeArtifact,
+  getSummaryRuntimeRequiredFiles,
   validatePinnedSummarySetup,
   createValidation,
   buildFeatureUpdates,
@@ -824,9 +825,11 @@ async function setupSummaryModel({
     });
   }
 
-  // Adopt a verified private runtime from a legacy installation without fetching it again.
+  // Adopt a private runtime from a legacy installation without fetching it again,
+  // only when every extracted file matches the current runtime's pins.
   const sharedRuntimeDir = isStore ? null : getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
-  if (!isStore && sharedRuntimeDir && !fsModule.existsSync(sharedRuntimeDir) && typeof fsModule.renameSync === 'function') {
+  if (!isStore && sharedRuntimeDir && !fsModule.existsSync(sharedRuntimeDir) && typeof fsModule.renameSync === 'function'
+    && getSummaryRuntimeRequiredFiles(runtimeArtifact).length > 0) {
     const manifest = loadManifest({ userDataDir, fsModule, catalog });
     for (const installedModelId of Object.keys(manifest.summaryLibrary.models)) {
       const candidate = await checkSummaryRuntimeCache({ userDataDir, platform, arch, modelId: installedModelId, fsModule, catalog, verifyChecksum: true });
@@ -1127,19 +1130,7 @@ async function setupSummaryModel({
           }
           promotedRuntimeState = { targetDir: target, backupDir: backup, hadBackup: hadTarget };
         });
-        if (!repairingLegacyRuntime) {
-          await cleanupAdoptedLegacySummaryRuntimes({
-            userDataDir,
-            artifact,
-            runtimeArtifact,
-            sharedRuntimeDir: target,
-            platform,
-            arch,
-            fsModule,
-            catalog,
-            runExclusiveMutation,
-          });
-        }
+        // Older runtimes are removed by validateSummaryModel, only after this one passes.
       } finally {
         fsModule.rmSync(staging, { recursive: true, force: true });
       }

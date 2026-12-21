@@ -199,9 +199,20 @@ function createMemoryFs() {
       const resolvedFilePath = pathVariants(targetPath).find((variant) => files.has(variant));
       return {
         isDirectory: () => pathVariants(targetPath).some((variant) => dirs.has(variant)),
+        isFile: () => Boolean(resolvedFilePath),
         size: resolvedFilePath ? files.get(resolvedFilePath).length : 0,
         mtimeMs: 1_700_000_000_000,
       };
+    },
+    lstatSync(targetPath) {
+      if (!this.existsSync(targetPath)) {
+        throw Object.assign(new Error(`Missing path: ${targetPath}`), { code: 'ENOENT' });
+      }
+      return { ...this.statSync(targetPath), isSymbolicLink: () => false };
+    },
+    realpathSync(targetPath) {
+      this.lstatSync(targetPath);
+      return path.resolve(targetPath);
     },
     createReadStream(filePath) {
       const resolvedFilePath = pathVariants(filePath).find((variant) => files.has(variant));
@@ -1153,8 +1164,10 @@ test('summary runtime cache stays in userData and requires llama-cli', async () 
     modelId: DEFAULT_SUMMARY_MODEL_ID,
     fsModule,
   });
-  assert.equal(installedCache.valid, true);
+  assert.equal(installedCache.installed, true);
   assert.equal(installedCache.executablePath, nestedRuntimeExecutable);
+  // The Windows runtime pins every extracted file, so this stand-in is not the pinned build.
+  assert.equal(installedCache.valid, false);
 });
 
 test('validate summary model accepts installed model and runtime with matching checksum', async () => {
@@ -2699,10 +2712,13 @@ test('summary setup blocks insufficient peak disk space before downloading', asy
   assert.equal(downloads, 0);
 });
 
-test('legacy summary setup adopts its shared runtime and keeps ready weights offline', async () => {
+test('legacy summary setup adopts a private runtime that matches the pins and keeps ready weights offline', async () => {
   const { getSharedSummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
   const fsModule = createMemoryFs();
   const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  catalog.summary.runtimeArtifacts['win32-x64'].artifacts[0].requiredFiles = [
+    { path: 'llama-cli.exe', sha256: sha256Text('bin'), sizeBytes: 3 },
+  ];
   const userDataDir = '/tmp/AvaNevis';
   const modelId = 'summary-model';
   const artifact = getSummaryArtifactForPlatform(modelId, 'win32', 'x64', catalog);
@@ -2724,6 +2740,239 @@ test('legacy summary setup adopts its shared runtime and keeps ready weights off
   assert.equal(status.features.summary.setupComplete, true);
   assert.equal(fsModule.existsSync(legacyRuntime), false);
   assert.equal(fsModule.readFileSync(weights, 'utf8'), 'checksum target\n');
+});
+
+test('a stale per-model b9173 runtime folder is flagged for Repair on Windows, macOS and Linux', async () => {
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  const { getLegacySummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
+  const { isSummaryRuntimeRepairRequired } = require('../../src/main-process/ai-progress-helpers');
+  const userDataDir = '/tmp/AvaNevis';
+  const modelId = 'gemma-4-e4b';
+  // Layouts of the early per-model installs: b9173 on Windows and macOS, ai-dock v0.3.0 on Linux.
+  const staleExecutables = {
+    win32: 'llama-cli.exe',
+    darwin: path.join('build', 'bin', 'llama-cli'),
+    linux: path.join('cuda-12.8', 'llama-cli'),
+  };
+  for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64']]) {
+    const fsModule = createMemoryFs();
+    const artifact = getSummaryArtifactForPlatform(modelId, platform, arch, AI_MODEL_CATALOG);
+    const legacyDir = getLegacySummaryRuntimeDir(userDataDir, artifact);
+    fsModule.writeFileSync(path.join(legacyDir, 'extract', staleExecutables[platform]), 'b9173-bin');
+    for (const verifyChecksum of [false, true]) {
+      const runtimeCache = await checkSummaryRuntimeCache({
+        userDataDir, platform, arch, modelId, fsModule, catalog: AI_MODEL_CATALOG, verifyChecksum,
+      });
+      const label = `${platform} verifyChecksum=${verifyChecksum}`;
+      assert.equal(runtimeCache.runtimeDir, legacyDir, label);
+      assert.equal(runtimeCache.installed, true, label);
+      assert.equal(runtimeCache.valid, false, label);
+      assert.equal(runtimeCache.validationStatus, 'error', label);
+      assert.equal(isSummaryRuntimeRepairRequired({ runtimeCache }), true, label);
+    }
+  }
+});
+
+function sha256Text(text) {
+  return crypto.createHash('sha256').update(Buffer.from(text)).digest('hex');
+}
+
+// Two installed models: summary-model on a newer shared CUDA 12 runtime (outdated,
+// Repair moves it to the current build) and summary-model-2 with an early per-model
+// runtime folder whose files match no pin.
+function installStaleAndSharedLegacySummaries(fsModule, userDataDir, { pinCurrentRuntime }) {
+  const { getLegacySummaryRuntimeDir, saveAiAddonManifest, loadManifest } = require('../../src/ai-addon/manifest-store');
+  const catalog = addCuda13PrimaryRuntime(createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 }));
+  if (pinCurrentRuntime) {
+    catalog.summary.currentRuntimeArtifacts['win32-x64'].artifacts[0].requiredFiles = [
+      { path: 'llama-cli.exe', sha256: sha256Text('cuda13-bin'), sizeBytes: Buffer.byteLength('cuda13-bin') },
+    ];
+  }
+  const secondModel = structuredClone(catalog.summary.models[0]);
+  secondModel.id = 'summary-model-2';
+  secondModel.label = 'Summary Model 2';
+  secondModel.artifact.platformArtifacts['win32-x64'].id = 'summary-artifact-win32-x64-2';
+  catalog.summary.models.push(secondModel);
+  for (const id of ['summary-model', 'summary-model-2']) {
+    fsModule.writeFileSync(getSummaryArtifactPath(userDataDir, getSummaryArtifactForPlatform(id, 'win32', 'x64', catalog)), 'checksum target\n');
+  }
+  const runtimesDir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp');
+  const newerSharedDir = path.join(runtimesDir, 'summary-runtime-win32-x64-cuda-12.4');
+  fsModule.writeFileSync(path.join(newerSharedDir, 'extract', 'llama-cli.exe'), 'cuda12-bin');
+  const staleDir = getLegacySummaryRuntimeDir(userDataDir, getSummaryArtifactForPlatform('summary-model-2', 'win32', 'x64', catalog));
+  fsModule.writeFileSync(path.join(staleDir, 'extract', 'llama-cli.exe'), 'b9173-bin');
+  const manifest = loadManifest({ userDataDir, fsModule, catalog });
+  manifest.summaryLibrary.defaultModelId = 'summary-model';
+  manifest.summaryLibrary.models['summary-model'] = { status: 'ready', modelId: 'summary-model' };
+  manifest.summaryLibrary.models['summary-model-2'] = { status: 'ready', modelId: 'summary-model-2' };
+  saveAiAddonManifest({ userDataDir, fsModule, catalog, manifest });
+  return {
+    catalog,
+    newerSharedDir,
+    staleDir,
+    currentDir: path.join(runtimesDir, 'summary-runtime-win32-x64-cuda-13.5'),
+  };
+}
+
+test('Repair never adopts an unverified per-model runtime folder as the current shared runtime', async () => {
+  const { AI_ADDON_CANCEL_CODE } = require('../../src/ai-addon/progress-events');
+  for (const pinCurrentRuntime of [false, true]) {
+    for (const mode of ['success', 'fail-validate', 'cancel-validate']) {
+      const label = `pinned=${pinCurrentRuntime} ${mode}`;
+      const fsModule = createMemoryFs();
+      const userDataDir = '/tmp/AvaNevis';
+      const { catalog, newerSharedDir, staleDir, currentDir } = installStaleAndSharedLegacySummaries(fsModule, userDataDir, { pinCurrentRuntime });
+      const downloads = [];
+      const status = await setupSummaryModel({
+        userDataDir, platform: 'win32', arch: 'x64', modelId: 'summary-model', fsModule, catalog,
+        downloader: async ({ url, destinationPath }) => {
+          downloads.push(url);
+          fsModule.writeFileSync(destinationPath, 'runtime archive 13\n');
+        },
+        extractor: async (_archive, extractDir) => fsModule.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'cuda13-bin'),
+        runtimeValidator: async ({ runtimeDir }) => {
+          assert.equal(runtimeDir, currentDir, label);
+          assert.equal(fsModule.readFileSync(path.join(currentDir, 'extract', 'llama-cli.exe'), 'utf8'), 'cuda13-bin', label);
+          assert.equal(fsModule.existsSync(newerSharedDir), true, `${label}: the newer shared runtime stays while Repair validates`);
+          if (mode !== 'success') {
+            const error = new Error(mode === 'cancel-validate' ? 'canceled' : 'smoke failed');
+            if (mode === 'cancel-validate') error.code = AI_ADDON_CANCEL_CODE;
+            throw error;
+          }
+        },
+      });
+      assert.deepEqual(downloads, ['https://github.com/example/runtime13.zip'], `${label}: Repair downloads the pinned build`);
+      assert.equal(status.features.summary.setupComplete, true, label);
+      if (mode === 'success') {
+        assert.equal(status.features.summary.runtimeCache.runtimeDir, currentDir, label);
+        assert.equal(fsModule.readFileSync(path.join(currentDir, 'extract', 'llama-cli.exe'), 'utf8'), 'cuda13-bin', label);
+      } else {
+        assert.equal(fsModule.existsSync(path.join(newerSharedDir, 'extract', 'llama-cli.exe')), true, label);
+        assert.equal(fsModule.existsSync(path.join(staleDir, 'extract', 'llama-cli.exe')), true, label);
+        assert.equal(fsModule.existsSync(currentDir), false, label);
+      }
+    }
+  }
+});
+
+test('Repair of a stale per-model runtime downloads the pinned build and keeps the newer shared runtime until it validates', async () => {
+  const { AI_ADDON_CANCEL_CODE } = require('../../src/ai-addon/progress-events');
+  const { isSummaryRuntimeRepairRequired } = require('../../src/main-process/ai-progress-helpers');
+  for (const mode of ['fail-validate', 'cancel-validate']) {
+    const fsModule = createMemoryFs();
+    const userDataDir = '/tmp/AvaNevis';
+    const { catalog, newerSharedDir, staleDir, currentDir } = installStaleAndSharedLegacySummaries(fsModule, userDataDir, { pinCurrentRuntime: true });
+    const before = await checkAiAddonSetupStatus({ userDataDir, platform: 'win32', arch: 'x64', fsModule, catalog });
+    const staleEntry = before.summaryLibrary.models.find((model) => model.modelId === 'summary-model-2');
+    assert.equal(staleEntry.status, 'error', mode);
+    const staleRuntime = await checkSummaryRuntimeCache({ userDataDir, platform: 'win32', arch: 'x64', modelId: 'summary-model-2', fsModule, catalog });
+    assert.equal(staleRuntime.runtimeDir, staleDir, mode);
+    assert.equal(isSummaryRuntimeRepairRequired({ runtimeCache: staleRuntime }), true, mode);
+
+    const downloads = [];
+    await setupSummaryModel({
+      userDataDir, platform: 'win32', arch: 'x64', modelId: 'summary-model-2', fsModule, catalog,
+      downloader: async ({ url, destinationPath }) => {
+        downloads.push(url);
+        fsModule.writeFileSync(destinationPath, 'runtime archive 13\n');
+      },
+      extractor: async (_archive, extractDir) => fsModule.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'cuda13-bin'),
+      runtimeValidator: async ({ runtimeDir }) => {
+        assert.equal(runtimeDir, currentDir, mode);
+        assert.equal(fsModule.existsSync(newerSharedDir), true, `${mode}: the newer shared runtime stays while Repair validates`);
+        const error = new Error(mode === 'cancel-validate' ? 'canceled' : 'smoke failed');
+        if (mode === 'cancel-validate') error.code = AI_ADDON_CANCEL_CODE;
+        throw error;
+      },
+    });
+    assert.deepEqual(downloads, ['https://github.com/example/runtime13.zip'], mode);
+    assert.equal(fsModule.readFileSync(path.join(newerSharedDir, 'extract', 'llama-cli.exe'), 'utf8'), 'cuda12-bin', mode);
+    assert.equal(fsModule.existsSync(path.join(staleDir, 'extract', 'llama-cli.exe')), true, mode);
+  }
+});
+
+test('a pinned summary runtime binds the exact pinned executable', async () => {
+  const realFs = require('node:fs');
+  const root = realFs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-runtime-bind-'));
+  const runtimeDir = path.join(root, 'runtime');
+  const pinnedCli = path.join(runtimeDir, 'extract', 'llama-b13171', 'llama-cli');
+  realFs.mkdirSync(path.dirname(pinnedCli), { recursive: true });
+  realFs.writeFileSync(pinnedCli, 'pinned-cli');
+  const catalog = createCatalogWithPinnedSummaryArtifact();
+  const runtime = catalog.summary.runtimeArtifacts['win32-x64'];
+  runtime.executableName = 'llama-cli';
+  runtime.artifacts[0].requiredFiles = [
+    { path: 'llama-b13171/llama-cli', sha256: sha256Text('pinned-cli'), sizeBytes: Buffer.byteLength('pinned-cli') },
+  ];
+  const check = (verifyChecksum) => checkSummaryRuntimeCache({
+    userDataDir: root, platform: 'win32', arch: 'x64', modelId: 'summary-model', fsModule: realFs, catalog,
+    verifyChecksum, runtimeDirOverride: runtimeDir,
+  });
+  try {
+    assert.equal((await check(true)).valid, true);
+    assert.equal((await check(true)).executablePath, pinnedCli);
+    // A second llama-cli beside the pinned one is what a launcher could pick instead.
+    for (const planted of [path.join(runtimeDir, 'extract', 'llama-cli'), path.join(runtimeDir, 'extract', 'other', 'LLAMA-CLI')]) {
+      realFs.mkdirSync(path.dirname(planted), { recursive: true });
+      realFs.writeFileSync(planted, 'other-cli');
+      for (const verifyChecksum of [false, true]) {
+        const cache = await check(verifyChecksum);
+        assert.equal(cache.valid, false, `${planted} verifyChecksum=${verifyChecksum}`);
+        assert.match(cache.reason, /pinned llama-cli/, planted);
+      }
+      realFs.rmSync(planted);
+    }
+    assert.equal((await check(false)).valid, true);
+  } finally {
+    realFs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('summary checksum caches notice a file changed in place with its size and mtime kept', async () => {
+  const realFs = require('node:fs');
+  const root = realFs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-checksum-cache-'));
+  const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  const runtime = catalog.summary.runtimeArtifacts['win32-x64'];
+  runtime.artifacts[0].requiredFiles = [
+    { path: 'llama-cli.exe', sha256: sha256Text('pinned-cli'), sizeBytes: Buffer.byteLength('pinned-cli') },
+  ];
+  const artifact = getSummaryArtifactForPlatform('summary-model', 'win32', 'x64', catalog);
+  const weights = getSummaryArtifactPath(root, artifact);
+  const runtimeCli = path.join(getSummaryRuntimeDir(root, artifact, realFs, catalog), 'extract', 'llama-cli.exe');
+  realFs.mkdirSync(path.dirname(weights), { recursive: true });
+  realFs.mkdirSync(path.dirname(runtimeCli), { recursive: true });
+  realFs.writeFileSync(weights, 'checksum target\n');
+  realFs.writeFileSync(runtimeCli, 'pinned-cli');
+  // Whole seconds, so restoring the mtime after a rewrite gives the identical mtimeMs.
+  const fixedTime = new Date(1_700_000_000_000);
+  for (const filePath of [weights, runtimeCli]) realFs.utimesSync(filePath, fixedTime, fixedTime);
+  const options = {
+    userDataDir: root, platform: 'win32', arch: 'x64', modelId: 'summary-model', fsModule: realFs, catalog,
+    verifyChecksum: true, verifyChecksumIfChanged: true,
+  };
+  const rewriteKeepingSizeAndMtime = (filePath, contents) => {
+    const { mtimeMs, size } = realFs.statSync(filePath);
+    assert.equal(Buffer.byteLength(contents), size);
+    realFs.writeFileSync(filePath, contents);
+    realFs.utimesSync(filePath, fixedTime, fixedTime);
+    assert.equal(realFs.statSync(filePath).mtimeMs, mtimeMs);
+  };
+  try {
+    assert.equal((await checkSummaryRuntimeCache(options)).valid, true);
+    assert.equal((await checkSummaryRuntimeCache(options)).checksumSkippedUnchanged, true);
+    assert.equal((await checkSummaryModelCache(options)).valid, true);
+    assert.equal((await checkSummaryModelCache(options)).valid, true);
+
+    rewriteKeepingSizeAndMtime(runtimeCli, 'tampered!!');
+    const runtimeCache = await checkSummaryRuntimeCache(options);
+    assert.equal(runtimeCache.valid, false);
+    assert.match(runtimeCache.reason, /hash mismatch/);
+
+    rewriteKeepingSizeAndMtime(weights, 'checksum tamper\n');
+    assert.equal((await checkSummaryModelCache(options)).valid, false);
+  } finally {
+    realFs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function addCuda13PrimaryRuntime(catalog) {
@@ -3487,11 +3736,23 @@ test('checkSummaryRuntimeCache keeps an installed CUDA 12 runtime working as a l
   assert.equal(b13023Cuda13.legacyCudaMajor, undefined);
   assert.equal(b13023Cuda13.repairMessage, 'This model uses an older runtime. Run Repair to upgrade to the shared llama.cpp b13171 runtime.');
 
-  // Once the CUDA 13.5 primary is installed it takes precedence and nothing is flagged.
+  // A CUDA 13.5 folder whose files are not the pinned build is flagged, never trusted.
   const cuda13Dir = path.join(runtimeRoot, 'llama-cpp-b13171-win32-x64-cuda-13.5', 'extract');
   fsModule.mkdirSync(cuda13Dir, { recursive: true });
   fsModule.writeFileSync(path.join(cuda13Dir, 'llama-cli.exe'), 'cuda13-bin');
-  const upgradedCache = await check();
+  const unpinnedCache = await check();
+  assert.equal(unpinnedCache.installed, true);
+  assert.equal(unpinnedCache.valid, false);
+  assert.equal(unpinnedCache.runtimeArtifact.id, 'llama-cpp-b13171-win32-x64-cuda-13.5');
+
+  // Once the pinned CUDA 13.5 primary is installed it takes precedence and nothing is flagged.
+  const tinyPinnedCatalog = structuredClone(AI_MODEL_CATALOG);
+  const [cuda13Archive, cudartArchive] = tinyPinnedCatalog.summary.currentRuntimeArtifacts['win32-x64'].artifacts;
+  cuda13Archive.requiredFiles = [{ path: 'llama-cli.exe', sha256: sha256Text('cuda13-bin'), sizeBytes: 10 }];
+  cudartArchive.requiredFiles = [];
+  const upgradedCache = await checkSummaryRuntimeCache({
+    userDataDir, platform: 'win32', arch: 'x64', modelId: 'gemma-4-e4b', fsModule, catalog: tinyPinnedCatalog, verifyChecksum: true,
+  });
   assert.equal(upgradedCache.installed, true);
   assert.equal(upgradedCache.valid, true);
   assert.equal(upgradedCache.legacyRuntimeFallback, undefined);

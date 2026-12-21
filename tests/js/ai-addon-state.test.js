@@ -844,3 +844,27 @@ test('retired bonsai-2-27b-q2-0 stays resolvable for existing installs and norma
   assert.equal(Object.hasOwn(postRemoval.summaryLibrary.models, 'bonsai-2-27b-q2-0'), false);
   assert.equal(postRemoval.features.summary.modelId, 'bonsai-2.5-27b-q2-0');
 });
+
+test('every current summary runtime pins its extracted files, including both executables', () => {
+  const expected = {
+    'win32-x64': { cli: 'llama-cli.exe', server: 'llama-server.exe', archives: 2 },
+    'darwin-arm64': { cli: 'llama-b13171/llama-cli', server: 'llama-b13171/llama-server', archives: 1 },
+    'linux-x64': { cli: 'llama-b13171/llama-cli', server: 'llama-b13171/llama-server', archives: 2 },
+  };
+  for (const [platformKey, { cli, server, archives }] of Object.entries(expected)) {
+    const runtime = CURRENT_SUMMARY_RUNTIME_ARTIFACTS[platformKey];
+    assert.equal(runtime.artifacts.length, archives, platformKey);
+    const pins = runtime.artifacts.flatMap((archive) => {
+      assert.ok(archive.requiredFiles.length > 0, `${platformKey} ${archive.fileName} has extracted-file pins`);
+      return archive.requiredFiles;
+    });
+    for (const pin of pins) {
+      assert.match(pin.sha256, /^[a-f0-9]{64}$/, `${platformKey} ${pin.path}`);
+      assert.ok(Number.isSafeInteger(pin.sizeBytes) && pin.sizeBytes > 0, `${platformKey} ${pin.path}`);
+    }
+    assert.equal(new Set(pins.map((pin) => pin.path)).size, pins.length, `${platformKey} pins are unique`);
+    assert.equal(pins.filter((pin) => path.posix.basename(pin.path) === runtime.executableName).length, 1, platformKey);
+    assert.ok(pins.some((pin) => pin.path === cli), `${platformKey} pins ${cli}`);
+    assert.ok(pins.some((pin) => pin.path === server), `${platformKey} pins ${server}`);
+  }
+});

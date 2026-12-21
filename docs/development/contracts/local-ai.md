@@ -40,7 +40,17 @@ The add-on manifest holds a `summaryLibrary` of catalog model IDs and one
 `defaultModelId`. The legacy ready entry becomes the default without fetching
 weights. Models own their weights and cache under `ai-addons/models/summary`.
 `ai-addons/runtimes/llama-cpp/<runtime-id>` is shared by installations that pin the
-same runtime. A verified private runtime remains readable during adoption.
+same runtime. Every current runtime (Windows, macOS and Linux) pins the SHA-256 and
+size of each extracted library, both executables and the licence. Status checks stat
+those files and require exactly one executable of the pinned name under `extract/`,
+at its pinned path, because every launcher finds it by name; checksum checks also
+hash them. An older per-model `models/summary/<id>/runtime/<platform>-<arch>`
+folder stays readable, but its files match no current pin, so the model reports a
+runtime that fails validation and needs Repair. Setup adopts a private runtime into
+the shared folder only when the current runtime has extracted-file pins and every
+file matches them; otherwise Repair downloads the pinned build. Older runtimes are
+removed only once a verified current runtime is in place, and after a download only
+once it passes validation.
 Setup stages runtime downloads and reserves the resource queue before promotion. Parakeet setup
 hard-links installed model and VAD files into staging only after a full SHA-256 match
 with the catalog; anything else is downloaded. Windows Python children always use
@@ -189,7 +199,7 @@ default. Unrelated library weights and speaker models are outside that hash scop
   `summary_prose()` reads the selected template's prose fields for language checks
   and uses the `meeting` template for legacy summaries without template information.
 
-**Accepted tradeoff — summary checksum skip.** `generate-summary` calls `checkAiAddonSetupStatus({ verifyChecksums: true, verifyChecksumsIfChanged: true })`. After the first full SHA-256 match in a process, later generates skip re-hashing when the `path`/`size`/`mtimeMs` fingerprint is unchanged. A local attacker preserving size and mtime could bypass it. This is deliberate for an already-locally-trusted file. **Setup and validate paths still full-hash — do not weaken those gates.**
+**Accepted tradeoff — summary checksum skip.** `generate-summary` calls `checkAiAddonSetupStatus({ verifyChecksums: true, verifyChecksumsIfChanged: true })`. After the first full SHA-256 match in a process, later generates skip re-hashing when the `path`/`size`/`mtimeMs`/`ctimeMs` fingerprint is unchanged, for model weights and runtime files alike. Rewriting a file changes its `ctimeMs` even when size and mtime are restored, so the next check hashes it again. This is deliberate for an already-locally-trusted file. **Setup and validate paths still full-hash — do not weaken those gates.**
 
 ### Summary finalization must not be interrupted
 

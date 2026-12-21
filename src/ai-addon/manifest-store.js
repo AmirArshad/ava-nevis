@@ -1777,7 +1777,7 @@ async function verifySummaryPinnedFile({
       return null;
     }
     const realFile = path.resolve(realpathSync(filePath));
-    const fingerprint = `${realFile}\0${Number(stats.size)}\0${Number(stats.mtimeMs)}`;
+    const fingerprint = `${realFile}\0${Number(stats.size)}\0${Number(stats.mtimeMs)}\0${Number(stats.ctimeMs)}`;
     if (verifyChecksumIfChanged) {
       const cached = summaryRuntimeDependencyFingerprintCache.get(fingerprint);
       if (cached && cached.expectedSha256 === pin.sha256 && cached.actualSha256 === pin.sha256) {
@@ -1886,16 +1886,43 @@ async function verifySummaryRuntimeDynamicLibraries({
   return null;
 }
 
+// Every launcher (main, Chat, the Python runner) finds the executable by name
+// under extract/, so a pinned runtime must hold exactly one file of that name,
+// at its pinned path.
+function findPinnedSummaryRuntimeExecutableError(rootPath, runtimeArtifact, requiredFiles, fsModule) {
+  const executableName = String(runtimeArtifact?.executableName || '');
+  const pin = requiredFiles.find((file) => path.posix.basename(String(file.path || '').replace(/\\/g, '/')) === executableName);
+  if (!executableName || !pin) {
+    return 'Summary runtime pins do not include its executable.';
+  }
+  const readdirSync = bindFsMethod(fsModule, 'readdirSync');
+  const pinnedPath = path.join(rootPath, ...String(pin.path).replace(/\\/g, '/').split('/'));
+  const found = [];
+  const queue = [rootPath];
+  while (queue.length) {
+    const currentDir = queue.shift();
+    for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+      const entryPath = path.join(currentDir, entry.name);
+      if (entry.isDirectory()) {
+        queue.push(entryPath);
+      } else if (String(entry.name).toLowerCase() === executableName.toLowerCase()) {
+        found.push(entryPath);
+      }
+    }
+  }
+  return found.length === 1 && found[0] === pinnedPath ? null : `Summary runtime does not run the pinned ${executableName}.`;
+}
+
 async function verifySummaryRuntimeFiles(runtimeDir, runtimeArtifact, fsModule = fs, verifyChecksum = false, verifyChecksumIfChanged = false) {
   const requiredFiles = getSummaryRuntimeRequiredFiles(runtimeArtifact);
-  if (!verifyChecksum || requiredFiles.length === 0) {
+  if (requiredFiles.length === 0) {
     return { ok: true, checksumSkippedUnchanged: false, error: null };
   }
   const existsSync = bindFsMethod(fsModule, 'existsSync');
   const lstatSync = bindFsMethod(fsModule, 'lstatSync');
   const realpathSync = bindFsMethod(fsModule, 'realpathSync');
   const statSync = bindFsMethod(fsModule, 'statSync');
-  if (!existsSync || !lstatSync || !realpathSync || !statSync) {
+  if (!existsSync || !lstatSync || !realpathSync || !statSync || !bindFsMethod(fsModule, 'readdirSync')) {
     return { ok: false, checksumSkippedUnchanged: false, error: 'File system cannot validate the summary runtime files.' };
   }
 
@@ -1905,6 +1932,14 @@ async function verifySummaryRuntimeFiles(runtimeDir, runtimeArtifact, fsModule =
     realRoot = path.resolve(realpathSync(rootPath));
   } catch (error) {
     return { ok: false, checksumSkippedUnchanged: false, error: 'Summary runtime extraction directory is not available.' };
+  }
+  try {
+    const executableError = findPinnedSummaryRuntimeExecutableError(rootPath, runtimeArtifact, requiredFiles, fsModule);
+    if (executableError) {
+      return { ok: false, checksumSkippedUnchanged: false, error: executableError };
+    }
+  } catch (error) {
+    return { ok: false, checksumSkippedUnchanged: false, error: 'Summary runtime extraction directory cannot be read.' };
   }
   let skippedAll = true;
   for (const file of requiredFiles) {
@@ -1927,7 +1962,10 @@ async function verifySummaryRuntimeFiles(runtimeDir, runtimeArtifact, fsModule =
       if (!stats?.isFile?.() || Number(stats.size) !== Number(file.sizeBytes)) {
         return { ok: false, checksumSkippedUnchanged: false, error: `Summary runtime file size mismatch: ${path.basename(filePath)}` };
       }
-      const fingerprint = `${realFile}\0${Number(stats.size)}\0${Number(stats.mtimeMs)}`;
+      if (!verifyChecksum) {
+        continue;
+      }
+      const fingerprint = `${realFile}\0${Number(stats.size)}\0${Number(stats.mtimeMs)}\0${Number(stats.ctimeMs)}`;
       if (verifyChecksumIfChanged) {
         const cached = summaryRuntimeChecksumFingerprintCache.get(fingerprint);
         if (cached && cached.expectedSha256 === file.sha256 && cached.actualSha256 === file.sha256) {
@@ -1946,8 +1984,12 @@ async function verifySummaryRuntimeFiles(runtimeDir, runtimeArtifact, fsModule =
         });
       }
     } catch (error) {
-      return { ok: false, checksumSkippedUnchanged: false, error: error.message || `Summary runtime file is missing: ${path.basename(filePath)}` };
+      const missing = `Summary runtime file is missing: ${path.basename(filePath)}`;
+      return { ok: false, checksumSkippedUnchanged: false, error: (error.code !== 'ENOENT' && error.message) || missing };
     }
+  }
+  if (!verifyChecksum) {
+    return { ok: true, checksumSkippedUnchanged: false, error: null };
   }
   const unexpectedLoaderFiles = collectUnexpectedSummaryRuntimeLoaderFiles({
     runtimeDir: rootPath,
@@ -2665,7 +2707,7 @@ function getSummaryArtifactFingerprint(artifactPath, fsModule = fs) {
     if (!stat) {
       return null;
     }
-    return `${artifactPath}\0${Number(stat.size)}\0${Number(stat.mtimeMs)}`;
+    return `${artifactPath}\0${Number(stat.size)}\0${Number(stat.mtimeMs)}\0${Number(stat.ctimeMs)}`;
   } catch (_error) {
     return null;
   }
@@ -3452,6 +3494,7 @@ module.exports = {
   validateSpeakrsModelTransport,
   inspectNativeSpeakrsPath,
   validateSummaryRuntimeArtifact,
+  getSummaryRuntimeRequiredFiles,
   isPinnedByteSize,
   validateSummarySetupArtifact,
   validatePinnedSummarySetup,
