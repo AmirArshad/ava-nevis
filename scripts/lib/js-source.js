@@ -66,7 +66,7 @@ const isNode = (value) => Boolean(value) && typeof value === 'object' && typeof 
 function childNodes(node) {
   const out = [];
   for (const key of Object.keys(node)) {
-    if (key === 'loc' || key === 'range' || key === 'parent') continue;
+    if (key === 'loc' || key === 'range') continue;
     const value = node[key];
     if (Array.isArray(value)) {
       for (const item of value) if (isNode(item)) out.push([item, key]);
@@ -86,9 +86,9 @@ function walk(root, enter) {
   visit(root, null, null);
 }
 
-/** Sets `parent` on every node, so a node can be asked how it is used. */
+/** Sets `parent` on every node, hidden from code that walks the keys of a node. */
 function linkParents(ast) {
-  walk(ast, (node, parent) => { node.parent = parent; });
+  walk(ast, (node, parent) => { Object.defineProperty(node, 'parent', { value: parent, configurable: true }); });
   return ast;
 }
 
