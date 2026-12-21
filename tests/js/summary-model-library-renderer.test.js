@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const { readAppSource } = require('./renderer-source-helpers');
+const { readAppSource, readRendererFile } = require('./renderer-source-helpers');
 const { formatAiAddonProgressText } = require('../../src/renderer/formatters');
 const {
   getIpcErrorMessage,
@@ -14,6 +14,14 @@ const {
 } = require('../../src/renderer/ai-addon-ui-helpers');
 
 const source = readAppSource();
+const libraryFile = readRendererFile('summary-model-library.js');
+/** The model library, then the add-on settings from the Chat eligibility up to `next`. */
+function librarySource(next) {
+  const start = source.indexOf('async function refreshChatEligibility(');
+  const end = source.indexOf(next, start);
+  assert.ok(start >= 0 && end > start, next);
+  return `${libraryFile}\n${source.slice(start, end)}`;
+}
 const helpers = source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('function renderSummaryModelLibrary('));
 const requireSetupSuccessSource = source.slice(
   source.indexOf('function requireAiAddonSetupSuccess('),
@@ -86,7 +94,7 @@ test('replacement dialog uses modal structure, traps keyboard focus, and restore
   const makeElement = (tag) => ({ tag, children: [], attributes: {}, append(...items) { this.children.push(...items); }, appendChild(item) { this.children.push(item); }, setAttribute(k, v) { this.attributes[k] = v; }, remove() { this.removed = true; }, focus() { document.activeElement = this; } });
   const prior = makeElement('button'); prior.isConnected = true;
   const document = { activeElement: prior, body: makeElement('body'), createElement: makeElement };
-  const dialogSource = source.slice(source.indexOf('function chooseSummaryReplacement('), source.indexOf('async function refreshChatEligibility('));
+  const dialogSource = libraryFile.slice(libraryFile.indexOf('function chooseSummaryReplacement('));
   const ctx = vm.createContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, formatBytes: () => '1 GB', Option: function Option(name, value) { this.text = name; this.value = value; } });
   // The dialog only needs the native select's add method in addition to ordinary elements.
   document.createElement = (tag) => { const element = makeElement(tag); if (tag === 'select') element.add = (item) => element.children.push(item); return element; };
@@ -340,7 +348,7 @@ test('in-place progress updates preserve Cancel button node, hide legacy summary
   vm.runInContext(
     source.slice(source.indexOf('function renderAiAddonProgress('), source.indexOf('const aiAddonProgressHideTimers'))
     + '\n'
-    + source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('async function refreshAiAddonSettings(')),
+    + librarySource('async function refreshAiAddonSettings('),
     ctx,
   );
   ctx.renderSummaryModelLibrary(library);
@@ -689,7 +697,7 @@ test('retired library cards show No longer recommended badge, replacement text, 
     },
   });
   vm.runInContext(
-    source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('function updateAiAddonSettings(')),
+    librarySource('function updateAiAddonSettings('),
     ctx,
   );
   ctx.chooseSummaryReplacement = (_model, others) => {
@@ -1004,7 +1012,7 @@ test('library progress text avoids duplicate percentages, preserves 95% extracti
   vm.runInContext(
     source.slice(source.indexOf('function renderAiAddonProgress('), source.indexOf('function renderFootprintRows('))
     + '\n'
-    + source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('async function refreshAiAddonSettings(')),
+    + librarySource('async function refreshAiAddonSettings('),
     ctx,
   );
   ctx.hideAiAddonProgressSoon = () => { hideCalls += 1; };
@@ -1188,7 +1196,7 @@ function createLibraryLifecycleHarness(overrides = {}) {
   vm.runInContext(
     source.slice(source.indexOf('function renderAiAddonProgress('), source.indexOf('function renderFootprintRows('))
     + '\n'
-    + source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('async function refreshAiAddonSettings('))
+    + librarySource('async function refreshAiAddonSettings(')
     + '\n'
     + requireSetupSuccessSource,
     ctx,

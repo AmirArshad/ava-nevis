@@ -1,0 +1,18 @@
+{
+  "description": "Move summary-model-library.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/summary-model-library.js",
+      "header": [
+        "// The cards of the Summaries & Chat model library.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "9174-10354"
+        }
+      ]
+    }
+  ]
+}
