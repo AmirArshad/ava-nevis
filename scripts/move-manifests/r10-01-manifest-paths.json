@@ -1,0 +1,66 @@
+{
+  "description": "Move the shared path and file helpers out of manifest-store.js",
+  "targets": [
+    {
+      "path": "src/ai-addon/manifest-paths.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// Path, size and file primitives that the add-on cache, runtime and setup files share.",
+        "",
+        "const crypto = require('crypto');",
+        "const fs = require('fs');",
+        "const path = require('path');",
+        "const {",
+        "  AI_MODEL_CATALOG,",
+        "  getAiAddonPaths,",
+        "  getRetiredSummaryModelList,",
+        "  getSummaryRuntimeArtifactForPlatform,",
+        "  loadAiAddonManifest,",
+        "  normalizeAiAddonManifest,",
+        "} = require('../ai-addon-state');",
+        "const { SPEAKRS_MODEL_PACK_REVISION } = require('./speakrs-pack-spec');",
+        "const { getLinuxCudaDriverLibraryAllowlist } = require('../main-process/linux-cuda-runtime-catalog');",
+        "const { isAllowedDownloadUrl } = require('./download-helpers');",
+        "const { normalizeDistributionCapabilities } = require('../main/distribution-mode');",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/ai-addon/manifest-store.js",
+          "lines": "64-64, 85-136, 142-196, 205-217, 365-399, 711-755, 784-876, 1480-1521"
+        }
+      ],
+      "footer": [
+        "",
+        "module.exports = {",
+        "  getDirectorySizeBytes,",
+        "  getFileSizeBytes,",
+        "  safePathSegment,",
+        "  getSummaryModelCacheDir,",
+        "  getSpeakrsModelCacheDir,",
+        "  getSpeakrsOrtRuntimeDir,",
+        "  getSpeakrsModelRevisionDir,",
+        "  getNativeSpeakrsModelDir,",
+        "  validateSpeakrsModelTransport,",
+        "  inspectNativeSpeakrsPath,",
+        "  getSpeakrsCliExecutableName,",
+        "  getBundledSpeakrsCliPath,",
+        "  linuxAllowlistedLibraryExists,",
+        "  getBundledSummaryRuntimeDir,",
+        "  isStoreSummaryDistribution,",
+        "  getSharedSummaryRuntimeDir,",
+        "  getLegacySummaryRuntimeDir,",
+        "  getSummaryRuntimeDir,",
+        "  findRuntimeExecutablePath,",
+        "  bindFsMethod,",
+        "  loadManifest,",
+        "  dropHiddenRetiredSummaryRecords,",
+        "  hashFileSha256,",
+        "  isPinnedSha256,",
+        "  isPinnedByteSize,",
+        "};"
+      ]
+    }
+  ]
+}

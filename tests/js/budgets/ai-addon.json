@@ -2,7 +2,7 @@
   "covers": "src/ai-addon-state.js and src/ai-addon/",
   "files": {
     "src/ai-addon-state.js": 2264,
-    "src/ai-addon/manifest-store.js": 3800,
+    "src/ai-addon/manifest-store.js": 3480,
     "src/ai-addon/summary-setup.js": 2137
   },
   "functions": {
