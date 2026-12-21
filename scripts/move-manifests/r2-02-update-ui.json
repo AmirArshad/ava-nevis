@@ -1,0 +1,18 @@
+{
+  "description": "Move update-ui.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/update-ui.js",
+      "header": [
+        "// App updates: the indicator, the popover and the Settings card.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "13604-14271"
+        }
+      ]
+    }
+  ]
+}
