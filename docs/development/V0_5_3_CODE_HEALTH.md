@@ -554,6 +554,18 @@ Files still over 1,500 lines under `src/` and `backend/`: `summary-setup.js` (pa
 - **Audit finding 15 of the recording area** (unused in-memory helpers and duplicate thresholds in `streaming_post_processor.py`) is not done by `R.7`. It needs code deleted, which a move commit may not do. It goes to `R.8`.
 - **A forced shutdown does not signal the process group of `llama-server`.** `src/main/history-qa/llama-server-lifecycle.js` imports `signalProcessTree` from a module that does not export it. The bug is older than this phase. The server itself is still killed. It is listed under `KNOWN_LOST` in `scripts/check-free-identifiers.js`, and the entry goes with the fix.
 
+### Review of part A
+
+An independent review compared the old and new trees and found no change in behaviour. It found five gaps in the tests, all closed before the push:
+
+| Gap | Closed by |
+|---|---|
+| No test ran `src/main.js`, so broken wiring there passed every check | `tests/js/main-startup.test.js`. Nine planted faults each fail it |
+| A copy of a state object was not always caught | `tests/js/shared-state-objects.test.js` |
+| The test that recorder stderr must not drive events read two files | It reads `recorder-service.js` and all of `src/main/recorder/` |
+| The Parakeet isolated-launcher test read three files | It reads `transcription-service.js` and all of `src/main/transcription/` |
+| The cold-start test checked a fixed list of new files | It checks every file `main.js` requires, except five services that loaded a heavy module before the split |
+
 ### Corrections to the map
 
 - **`parakeet-setup.js`** gave three files. `resolveTarget` and `getStatus` call each other, so both are in `src/main/parakeet/status.js`.
