@@ -1,0 +1,36 @@
+{
+  "description": "Move the Parakeet probe cache out of transcription-service.js",
+  "targets": [
+    {
+      "path": "src/main/transcription/parakeet-probe-cache.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// The cache of verified Parakeet device probes and the fingerprint that guards it.",
+        "",
+        "const { invalidateStatusCache: invalidateParakeetStatusCache } = require('../parakeet-setup');",
+        "",
+        "function createParakeetProbeCache(context) {",
+        "  const { path, fs, getCachedCudaStatus, getSystemCudaStatus } = context;",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main/transcription-service.js",
+          "lines": "289-432"
+        }
+      ],
+      "footer": [
+        "",
+        "  return {",
+        "    verifiedParakeetProbeCache, invalidateParakeetProbeCache, getParakeetRuntimeDirStamp,",
+        "    buildCudaProbeFingerprint, buildParakeetProbeCacheKey, recordVerifiedParakeetProbe,",
+        "    resolveValidatedPreparedAudioPath,",
+        "  };",
+        "}",
+        "",
+        "module.exports = { createParakeetProbeCache };"
+      ]
+    }
+  ]
+}
