@@ -30,6 +30,7 @@ import numpy as np
 import pyaudiowpatch as pyaudio
 
 from . import recorder_stdout as _recorder_stdout
+from .recorder_cli import add_capture_arguments, read_stdin_commands
 from .compressor import log_recorder_ffmpeg_path
 
 
@@ -1281,16 +1282,7 @@ def main():
     parser = argparse.ArgumentParser(description="Audio Recorder CLI")
     parser.add_argument("--mic", type=int, required=True, help="Microphone device ID")
     parser.add_argument("--loopback", type=int, required=True, help="Loopback device ID")
-    parser.add_argument(
-        "--capture-mode",
-        choices=("mic-and-desktop", "mic-only", "desktop-only"),
-        default="mic-and-desktop",
-        help="Requested capture sources",
-    )
-    parser.add_argument("--output", required=True, help="Output file path")
-    parser.add_argument("--transcription-selection", default="", help="Capture-time transcription selection JSON")
-    parser.add_argument("--audio-only", action="store_true", help="Keep this recording without transcribing it")
-    parser.add_argument("--duration", type=int, default=0, help="Duration in seconds (0 for manual stop)")
+    add_capture_arguments(parser)
     
     args = parser.parse_args()
     log_recorder_ffmpeg_path()
@@ -1326,26 +1318,7 @@ def main():
 
     def input_listener():
         try:
-            for line in sys.stdin:
-                control = parse_recorder_stdin_control(line)
-                if control is None:
-                    continue
-                if control[0] == "terminal":
-                    stdin_command["cmd"] = control[1]
-                    stop_event.set()
-                    break
-                if control[0] == "mute":
-                    source, muted = control[1]
-                    if recorder is not None:
-                        try:
-                            recorder.set_source_muted(source, muted)
-                        except Exception as mute_err:
-                            print(f"Warning: Failed to update mute state: {mute_err}", file=sys.stderr)
-                    continue
-            else:
-                # stdin EOF while capture is active — stop cleanly (no orphan).
-                stdin_command["cmd"] = "stop"
-                stop_event.set()
+            read_stdin_commands(lambda: recorder, stdin_command, stop_event)
         except Exception:
             stdin_command["cmd"] = "stop"
             stop_event.set()

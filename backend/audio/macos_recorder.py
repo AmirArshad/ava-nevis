@@ -38,6 +38,7 @@ from .macos_desktop_diagnostics import (
     format_desktop_diagnostics_summary,
 )
 from .macos_stereo_repair import repair_one_sided_stereo
+from .recorder_cli import add_capture_arguments, read_stdin_commands
 from .recorder_temp_paths import (
     build_recorder_temp_pcm_path,
     build_stable_wav_path_for_output,
@@ -1427,16 +1428,7 @@ def main():
     parser = argparse.ArgumentParser(description="macOS Audio Recorder CLI")
     parser.add_argument("--mic", type=int, required=True, help="Microphone device ID")
     parser.add_argument("--loopback", type=int, required=True, help="Desktop audio device ID (reserved for future use)")
-    parser.add_argument(
-        "--capture-mode",
-        choices=("mic-and-desktop", "mic-only", "desktop-only"),
-        default="mic-and-desktop",
-        help="Requested capture sources",
-    )
-    parser.add_argument("--output", required=True, help="Output file path")
-    parser.add_argument("--transcription-selection", default="", help="Capture-time transcription selection JSON")
-    parser.add_argument("--audio-only", action="store_true", help="Keep this recording without transcribing it")
-    parser.add_argument("--duration", type=int, default=0, help="Duration in seconds (0 for manual stop)")
+    add_capture_arguments(parser)
 
     args = parser.parse_args()
     log_recorder_ffmpeg_path()
@@ -1572,26 +1564,7 @@ def main():
     def input_listener():
         """Listen for stop/cancel/mute commands from Electron via stdin (exact-token)."""
         try:
-            for line in sys.stdin:
-                control = parse_recorder_stdin_control(line)
-                if control is None:
-                    continue
-                if control[0] == "terminal":
-                    stdin_command["cmd"] = control[1]
-                    stop_event.set()
-                    break
-                if control[0] == "mute":
-                    source, muted = control[1]
-                    if recorder is not None:
-                        try:
-                            recorder.set_source_muted(source, muted)
-                        except Exception as mute_err:
-                            print(f"Warning: Failed to update mute state: {mute_err}", file=sys.stderr)
-                    continue
-            else:
-                # stdin EOF while capture is active — stop cleanly (no orphan).
-                stdin_command["cmd"] = "stop"
-                stop_event.set()
+            read_stdin_commands(lambda: recorder, stdin_command, stop_event)
         except Exception as e:
             print(f"Error in command listener: {e}", file=sys.stderr)
             stdin_command["cmd"] = "stop"
