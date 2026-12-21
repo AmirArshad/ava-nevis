@@ -1,0 +1,853 @@
+// Chat threads, scope, sending a question and set-up.
+
+async function refreshChatThreadList({ selectThreadId = null } = {}) {
+  if (!window.electronAPI || typeof window.electronAPI.listChatThreads !== 'function') return;
+  const navigation = chatState.navigation;
+  const request = ++chatState.listRequest;
+  const res = await window.electronAPI.listChatThreads();
+  if (request !== chatState.listRequest) return;
+  chatState.threads = Array.isArray(res && res.threads) ? res.threads : [];
+  renderChatThreadSidebar();
+  if (navigation !== chatState.navigation) return;
+  const targetId = selectThreadId || chatState.activeThread?.id;
+  if (targetId && chatState.threads.some((t) => t.id === targetId)) {
+    const detail = await window.electronAPI.getChatThread(targetId);
+    if (navigation !== chatState.navigation || request !== chatState.listRequest) return;
+    chatState.activeThread = detail && detail.thread ? detail.thread : null;
+  } else if (chatState.activeThread && !chatState.threads.some((t) => t.id === chatState.activeThread.id)) {
+    chatState.activeThread = null;
+  }
+  renderChatThreadSidebar();
+  renderChatOnboardingAndComposer();
+  renderChatStream();
+}
+
+async function selectChatThread(threadId) {
+  const navigation = ++chatState.navigation;
+  switchChatDraft(threadId ? `thread:${threadId}` : `new:${++chatState.nextDraft}`);
+  chatState.activeThread = null;
+  renderChatThreadSidebar();
+  renderChatOnboardingAndComposer();
+  renderChatStream();
+  if (!threadId) return;
+  try {
+    const res = await window.electronAPI.getChatThread(threadId);
+    if (navigation !== chatState.navigation) return;
+    chatState.activeThread = res && res.thread ? res.thread : null;
+    closeChatMobileSidebar();
+    renderChatThreadSidebar();
+    renderChatOnboardingAndComposer();
+    renderChatStream();
+  } catch (error) {
+    if (navigation === chatState.navigation) showAppToast(`Could not load chat: ${error.message}`, 'error');
+  }
+}
+
+async function startNewChatThread(scope = null) {
+  ++chatState.navigation;
+  const wasNew = chatState.draftKey.startsWith('new:');
+  if (wasNew) chatState.newDraftKey = `new:${++chatState.nextDraft}`;
+  switchChatDraft(chatState.newDraftKey);
+  chatState.activeThread = null;
+  if (scope && typeof scope === 'object') {
+    const normalizedType = scope.type === 'selected_meetings'
+      ? 'selected_meetings'
+      : (scope.type === 'none' ? 'none' : 'all');
+    chatState.pendingScope = normalizedType === 'none'
+      ? { type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] }
+      : {
+        type: normalizedType,
+        meetingIds: Array.isArray(scope.meetingIds) ? [...scope.meetingIds] : [],
+        dateFrom: scope.dateFrom || null,
+        dateTo: scope.dateTo || null,
+        tags: Array.isArray(scope.tags) ? [...scope.tags] : [],
+      };
+  }
+  closeChatMobileSidebar();
+  renderChatThreadSidebar();
+  renderChatOnboardingAndComposer();
+  renderChatStream();
+  document.getElementById('chat-input')?.focus();
+}
+
+async function deleteChatThreadWithConfirm(threadId, title) {
+  if (!confirm(`Delete "${title || 'New chat'}"? This cannot be undone.`)) return;
+  try {
+    await window.electronAPI.deleteChatThread(threadId);
+    if (chatState.draftKey === `thread:${threadId}`) {
+      await startNewChatThread();
+    }
+    chatState.drafts.delete(`thread:${threadId}`);
+    await refreshChatThreadList();
+  } catch (error) {
+    showAppToast(`Could not delete chat: ${error.message}`, 'error');
+  }
+}
+
+function renderScopePopover(focusedTag) {
+  const allBtn = document.getElementById('chat-scope-all-btn');
+  const selBtn = document.getElementById('chat-scope-selected-btn');
+  const noneBtn = document.getElementById('chat-scope-none-btn');
+  const noneNote = document.getElementById('chat-scope-none-note');
+  const selPanel = document.getElementById('chat-scope-selected-panel');
+  const tagsSection = document.getElementById('chat-scope-tags-section');
+  const datesRow = document.getElementById('chat-scope-dates-row');
+  const clearContextBtn = document.getElementById('chat-scope-clear-context-btn');
+  const listEl = document.getElementById('chat-scope-meetings-list');
+  const tagsRow = document.getElementById('chat-scope-tags-row');
+  const tagsToggleBtn = document.getElementById('chat-scope-tags-toggle-btn');
+  const fromEl = document.getElementById('chat-scope-date-from');
+  const toEl = document.getElementById('chat-scope-date-to');
+  const draft = chatState.scopeDraft || getCurrentChatScope();
+  const isNone = draft.type === 'none';
+
+  if (allBtn) allBtn.classList.toggle('is-selected', draft.type === 'all');
+  if (selBtn) selBtn.classList.toggle('is-selected', draft.type === 'selected_meetings');
+  if (noneBtn) noneBtn.classList.toggle('is-selected', isNone);
+  if (noneNote) noneNote.hidden = !isNone;
+  if (selPanel) selPanel.hidden = draft.type !== 'selected_meetings';
+  if (tagsSection) tagsSection.hidden = isNone;
+  if (datesRow) datesRow.hidden = isNone;
+  if (clearContextBtn) clearContextBtn.hidden = true;
+  if (fromEl) fromEl.value = draft.dateFrom ? String(draft.dateFrom).slice(0, 10) : '';
+  if (toEl) toEl.value = draft.dateTo ? String(draft.dateTo).slice(0, 10) : '';
+
+  if (tagsRow) {
+    if (focusedTag === undefined && tagsRow.contains(document.activeElement)) {
+      focusedTag = document.activeElement.dataset.tag;
+    }
+    clearElement(tagsRow);
+    const usedEntries = getUsedRecordingTags(meetings);
+    const usedSlugs = new Set(usedEntries.map((entry) => entry.slug));
+    const selectedTags = new Set(
+      (Array.isArray(draft.tags) ? draft.tags : [])
+        .map((t) => normalizeTag(t))
+        .filter(Boolean),
+    );
+    const showAll = usedEntries.length === 0 || chatState.showAllScopeTags;
+    const entriesToShow = showAll
+      ? RECORDING_TAGS
+      : RECORDING_TAGS.filter((entry) => usedSlugs.has(entry.slug) || selectedTags.has(entry.slug));
+
+    if (tagsToggleBtn) {
+      tagsToggleBtn.hidden = usedEntries.length === 0 || usedEntries.length >= RECORDING_TAGS.length;
+      tagsToggleBtn.textContent = chatState.showAllScopeTags ? 'Used tags' : 'All 11 types';
+    }
+
+    let focusTarget = tagsToggleBtn;
+    for (const entry of entriesToShow) {
+      const selected = selectedTags.has(entry.slug);
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'chat-scope-tag-pill';
+      pill.dataset.tag = entry.slug;
+      pill.setAttribute('aria-pressed', String(selected));
+      if (selected) {
+        pill.classList.add('is-selected');
+      }
+
+      const dot = document.createElement('span');
+      dot.className = 'recording-tag-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      pill.appendChild(dot);
+      pill.appendChild(document.createTextNode(entry.shortLabel || entry.label));
+
+      pill.addEventListener('click', () => {
+        if (!chatState.scopeDraft) {
+          chatState.scopeDraft = {
+            type: draft.type === 'selected_meetings' ? 'selected_meetings' : 'all',
+            meetingIds: Array.isArray(draft.meetingIds) ? [...draft.meetingIds] : [],
+            dateFrom: draft.dateFrom || null,
+            dateTo: draft.dateTo || null,
+            tags: [...selectedTags],
+          };
+        }
+        const nextSet = new Set(
+          (Array.isArray(chatState.scopeDraft.tags) ? chatState.scopeDraft.tags : [])
+            .map((t) => normalizeTag(t))
+            .filter(Boolean),
+        );
+        if (nextSet.has(entry.slug)) {
+          nextSet.delete(entry.slug);
+        } else {
+          nextSet.add(entry.slug);
+        }
+        chatState.scopeDraft.tags = [...nextSet];
+        renderScopePopover(entry.slug);
+      });
+
+      tagsRow.appendChild(pill);
+      if (focusedTag === entry.slug) focusTarget = pill;
+    }
+    if (focusedTag !== undefined) focusTarget?.focus({ preventScroll: true });
+  }
+
+  if (listEl) {
+    clearElement(listEl);
+    const filterTerm = chatState.scopeFilter.trim().toLowerCase();
+    const visible = filterTerm
+      ? meetings.filter((m) => String(m.title || '').toLowerCase().includes(filterTerm))
+      : meetings;
+    if (!visible.length) {
+      setPlaceholder(listEl, 'No matching recordings');
+    } else {
+      const selectedSet = new Set(Array.isArray(draft.meetingIds) ? draft.meetingIds.map(String) : []);
+      for (const m of visible) {
+        const label = document.createElement('label');
+        label.className = 'chat-scope-meeting-option';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = selectedSet.has(String(m.id));
+        cb.addEventListener('change', () => {
+          const nextIds = new Set(Array.isArray(chatState.scopeDraft.meetingIds) ? chatState.scopeDraft.meetingIds : []);
+          if (cb.checked) nextIds.add(String(m.id));
+          else nextIds.delete(String(m.id));
+          chatState.scopeDraft.meetingIds = [...nextIds];
+        });
+        const titleText = m.title || 'Untitled recording';
+        const span = document.createElement('span');
+        span.className = 'chat-scope-meeting-title';
+        span.textContent = titleText;
+        span.title = titleText;
+        label.append(cb, span);
+        const shortDate = formatScopeMeetingDate(m.date);
+        if (shortDate) {
+          const dateEl = document.createElement('span');
+          dateEl.className = 'chat-scope-meeting-date';
+          dateEl.textContent = shortDate;
+          const fullDate = formatScopeMeetingDateTooltip(m.date);
+          if (fullDate) {
+            dateEl.title = fullDate;
+          }
+          label.appendChild(dateEl);
+        }
+        listEl.appendChild(label);
+      }
+    }
+  }
+}
+
+async function applyChatScope(nextScope) {
+  if (chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending()) return false;
+
+  const navigation = chatState.navigation;
+  toggleChatScopePopover(false);
+  if (!chatState.activeThread) {
+    chatState.pendingScope = nextScope;
+    renderChatOnboardingAndComposer();
+    renderChatStream();
+    return true;
+  }
+
+  chatState.scopeUpdatePending = true;
+  renderChatOnboardingAndComposer();
+  renderChatStream();
+  try {
+    const { thread } = await window.electronAPI.updateChatThreadScope(chatState.activeThread.id, nextScope);
+    if (navigation === chatState.navigation) chatState.activeThread = thread;
+    try {
+      await refreshChatThreadList();
+    } catch (error) {
+      showAppToast(`Could not refresh chats: ${error.message}`, 'error');
+    }
+    return navigation === chatState.navigation;
+  } catch (error) {
+    if (navigation === chatState.navigation) showAppToast(`Could not update scope: ${error.message}`, 'error');
+    return false;
+  } finally {
+    chatState.scopeUpdatePending = false;
+    renderChatOnboardingAndComposer();
+    renderChatStream();
+  }
+}
+
+function toggleChatScopePopover(forceOpen = null) {
+  const popover = document.getElementById('chat-scope-popover');
+  const btn = document.getElementById('chat-scope-btn');
+  if (!popover || !btn) return;
+  const open = forceOpen !== null ? forceOpen : !chatState.popoverOpen;
+  if (open && typeof isChatModelEligible === 'function' && !isChatModelEligible()) {
+    return;
+  }
+  chatState.popoverOpen = open;
+  popover.hidden = !open;
+  btn.setAttribute('aria-expanded', String(open));
+  if (open) {
+    const cur = getCurrentChatScope();
+    const curType = cur.type === 'selected_meetings'
+      ? 'selected_meetings'
+      : (cur.type === 'none' ? 'none' : 'all');
+    chatState.showAllScopeTags = false;
+    chatState.scopeDraft = curType === 'none'
+      ? { type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] }
+      : {
+        type: curType,
+        meetingIds: Array.isArray(cur.meetingIds) ? [...cur.meetingIds] : [],
+        dateFrom: cur.dateFrom || null,
+        dateTo: cur.dateTo || null,
+        tags: Array.isArray(cur.tags) ? [...cur.tags] : [],
+      };
+    renderScopePopover();
+  }
+}
+
+let chatMobileDrawerOpener = null;
+let chatMobileDrawerAnimTimer = null;
+
+function openChatMobileSidebar(opener = null) {
+  const tab = document.getElementById('chat-tab');
+  const scrim = document.getElementById('chat-sidebar-scrim');
+  const main = tab?.querySelector('.chat-main');
+  const sidebar = document.getElementById('chat-sidebar');
+  if (!tab) return;
+  toggleChatScopePopover(false);
+  chatMobileDrawerOpener = opener || document.activeElement || document.getElementById('chat-sidebar-open-btn');
+  if (chatMobileDrawerAnimTimer) {
+    clearTimeout(chatMobileDrawerAnimTimer);
+    chatMobileDrawerAnimTimer = null;
+  }
+  tab.classList.add('is-sidebar-drawer-animating');
+  tab.classList.add('is-sidebar-drawer-open');
+  if (scrim) scrim.hidden = false;
+  if (main) main.inert = true;
+  chatMobileDrawerAnimTimer = setTimeout(() => {
+    chatMobileDrawerAnimTimer = null;
+    tab.classList.remove('is-sidebar-drawer-animating');
+  }, 180);
+  const firstFocusable = sidebar?.querySelector('button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden])');
+  firstFocusable?.focus();
+}
+
+function closeChatMobileSidebar({ restoreFocus = false, animate = true } = {}) {
+  const tab = document.getElementById('chat-tab');
+  const scrim = document.getElementById('chat-sidebar-scrim');
+  const main = tab?.querySelector('.chat-main');
+  if (!tab) return;
+  const wasOpen = tab.classList.contains('is-sidebar-drawer-open');
+  if (chatMobileDrawerAnimTimer) {
+    clearTimeout(chatMobileDrawerAnimTimer);
+    chatMobileDrawerAnimTimer = null;
+  }
+  if (animate && wasOpen) {
+    tab.classList.add('is-sidebar-drawer-animating');
+    chatMobileDrawerAnimTimer = setTimeout(() => {
+      chatMobileDrawerAnimTimer = null;
+      tab.classList.remove('is-sidebar-drawer-animating');
+    }, 180);
+  } else {
+    tab.classList.remove('is-sidebar-drawer-animating');
+  }
+  tab.classList.remove('is-sidebar-drawer-open');
+  if (scrim) scrim.hidden = true;
+  if (main) main.inert = false;
+  const openerTarget = chatMobileDrawerOpener;
+  chatMobileDrawerOpener = null;
+  if (restoreFocus && wasOpen) {
+    const target = openerTarget?.isConnected
+      ? openerTarget
+      : document.getElementById('chat-sidebar-open-btn');
+    target?.focus();
+  }
+}
+
+async function sendChatQuestionText(rawQuestion, { overrideScope = null, restoreInputOnError = false } = {}) {
+  if (chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending()) {
+    return;
+  }
+  const question = String(rawQuestion || '').replace(/\s+/g, ' ').trim();
+  if (!question) {
+    return;
+  }
+
+  const input = document.getElementById('chat-input');
+  const navigation = chatState.navigation;
+  const originKey = chatState.draftKey;
+  const originThreadId = chatState.activeThread?.id || null;
+  const library = summaryLibrary();
+  const newThreadOverride = chatState.activeThread ? null : chatState.pendingModelId;
+  const effectiveModelId = (chatState.activeThread ? chatState.activeThread.modelId : newThreadOverride) || library?.defaultModelId;
+  if (library ? !usableSummaryModels(library).some((model) => model.modelId === effectiveModelId) : (chatState.eligibility && chatState.eligibility.eligible === false)) {
+    if (restoreInputOnError && input) {
+      const currentDraft = chatState.draftKey === originKey ? input.value : (chatState.drafts.get(originKey) || '');
+      const restored = currentDraft ? `${question}\n${currentDraft}` : question;
+      chatState.drafts.set(originKey, restored);
+      if (chatState.draftKey === originKey) {
+        input.value = restored;
+        if (typeof autoResizeChatInput === 'function') autoResizeChatInput();
+      }
+    }
+    return;
+  }
+
+  const scope = overrideScope || getCurrentChatScope();
+  chatState.sending = true;
+  chatState.sendingKey = originKey;
+  chatState.optimisticQuestion = question;
+  chatState.streamingDraft = '';
+  chatState.progress = scope.type === 'none'
+    ? { phase: 'generating', message: 'Thinking locally…' }
+    : { phase: 'retrieving', message: 'Searching your transcripts…' };
+  renderChatOnboardingAndComposer();
+  renderChatStream();
+
+  lastHistoryQaErrorEvent = null;
+  try {
+    const res = await window.electronAPI.askHistory({
+      threadId: originThreadId,
+      question,
+      scope,
+      ...(effectiveModelId ? { modelId: effectiveModelId } : {}),
+      ...(!originThreadId && newThreadOverride ? { threadModelId: newThreadOverride } : {}),
+    });
+    if (res && res.thread) {
+      const threadKey = `thread:${res.thread.id}`;
+      if (originKey !== threadKey) {
+        const draft = chatState.draftKey === originKey && input ? input.value : chatState.drafts.get(originKey);
+        if (draft) chatState.drafts.set(threadKey, draft);
+        if (chatState.draftKey === originKey) chatState.draftKey = threadKey;
+        if (chatState.newDraftKey === originKey) chatState.newDraftKey = `new:${++chatState.nextDraft}`;
+      }
+      if (navigation === chatState.navigation) { chatState.activeThread = res.thread; chatState.pendingModelId = null; }
+    }
+    chatState.optimisticQuestion = null;
+    chatState.streamingDraft = '';
+    try {
+      await refreshChatThreadList();
+    } catch (error) {
+      showAppToast(`Could not refresh chats: ${error.message}`, 'error');
+    }
+  } catch (error) {
+    chatState.optimisticQuestion = null;
+    chatState.streamingDraft = '';
+    if (restoreInputOnError && input) {
+      const currentDraft = chatState.draftKey === originKey ? input.value : (chatState.drafts.get(originKey) || '');
+      const restored = currentDraft ? `${question}\n${currentDraft}` : question;
+      chatState.drafts.set(originKey, restored);
+      if (chatState.draftKey === originKey) {
+        input.value = restored;
+        autoResizeChatInput();
+      }
+    }
+    const isCancelled = error && (error.code === 'HISTORY_QA_CANCELLED' || /stopped|cancell?ed/i.test(error.message || ''));
+    const qaErrorEvent = lastHistoryQaErrorEvent;
+    lastHistoryQaErrorEvent = null;
+    if (isCancelled) {
+      showAppToast('Response generation stopped.', 'info');
+    } else {
+      // Only the Repair refusal has wording that fits Chat. The other codes
+      // describe a summary of a recording, so Chat shows its own message.
+      const chatErrorCode = qaErrorEvent?.errorCode || error?.code;
+      const isRepairRefusal = chatErrorCode === 'SUMMARY_RUNTIME_REPAIR_REQUIRED';
+      const failureView = formatSummaryFailureView({
+        errorCode: isRepairRefusal ? chatErrorCode : null,
+        errorDetails: isRepairRefusal ? (qaErrorEvent?.errorDetails || error?.details) : null,
+        fallbackMessage: error?.message || 'Could not generate local answer.',
+      });
+      const toastText = failureView.coded && failureView.detailsLine
+        ? `${failureView.message} (Details: ${failureView.detailsLine})`
+        : (failureView.message || 'Could not generate local answer.');
+      showAppToast(toastText, 'error');
+      if (failureView.code === 'SUMMARY_RUNTIME_REPAIR_REQUIRED') {
+        void refreshChatEligibility();
+      }
+    }
+  } finally {
+    lastHistoryQaErrorEvent = null;
+    chatState.sending = false;
+    chatState.sendingKey = null;
+    chatState.streamingDraft = '';
+    chatState.progress = null;
+    renderChatOnboardingAndComposer();
+    renderChatStream();
+    if (navigation === chatState.navigation && input) input.focus();
+  }
+}
+
+async function sendCurrentChatQuestion() {
+  if (chatState.sending) {
+    try {
+      await window.electronAPI.cancelHistoryQa();
+    } catch (_error) {
+      // Ignore cancel errors.
+    }
+    return;
+  }
+
+  if (chatState.scopeUpdatePending || chatThreadDetailPending()) return;
+  const input = document.getElementById('chat-input');
+  if (!input || input.disabled || (typeof isChatModelEligible === 'function' && !isChatModelEligible())) return;
+  const question = input.value.replace(/\s+/g, ' ').trim();
+  if (!question) {
+    return;
+  }
+
+  const originKey = chatState.draftKey;
+  input.value = '';
+  chatState.drafts.set(originKey, '');
+  autoResizeChatInput();
+  await sendChatQuestionText(question, { restoreInputOnError: true });
+}
+
+async function openHistoryMeetingInChat(meetingId) {
+  const targetId = String(meetingId || '').trim();
+  if (!targetId) return;
+  const meeting = meetings.find((m) => String(m.id) === targetId);
+  const scope = { type: 'selected_meetings', meetingIds: [targetId], dateFrom: null, dateTo: null, tags: [] };
+
+  activateTab('chat');
+  const navigation = ++chatState.navigation;
+  await initChatTab();
+  if (navigation !== chatState.navigation) return;
+  // Chat cannot run on this hardware: its empty state says why, so do not add a chat nobody can use.
+  if (
+    chatState.eligibility?.eligible === false
+    && typeof isSummaryHardwareEligible === 'function'
+    && !isSummaryHardwareEligible(getSummaryHardwareContext())
+  ) return;
+
+  // Reuse an empty thread already scoped solely to this meeting if present, else create one.
+  const reusable = chatState.threads.find((t) => (
+    t.messageCount === 0
+    && t.scope?.type === 'selected_meetings'
+    && Array.isArray(t.scope.meetingIds)
+    && t.scope.meetingIds.length === 1
+    && String(t.scope.meetingIds[0]) === targetId
+    && (!Array.isArray(t.scope?.tags) || t.scope.tags.length === 0)
+  ));
+
+  if (reusable) {
+    await selectChatThread(reusable.id);
+  } else if (window.electronAPI && typeof window.electronAPI.createChatThread === 'function') {
+    const title = meeting?.title ? `Ask: ${meeting.title.slice(0, 60)}` : 'New chat';
+    const created = await window.electronAPI.createChatThread({ title, scope });
+    if (navigation !== chatState.navigation) { void refreshChatThreadList(); return; }
+    if (created && created.thread) {
+      switchChatDraft(`thread:${created.thread.id}`);
+      chatState.activeThread = created.thread;
+      await refreshChatThreadList({ selectThreadId: created.thread.id });
+    }
+  } else {
+    await startNewChatThread(scope);
+  }
+  closeChatMobileSidebar({ restoreFocus: false, animate: false });
+  document.getElementById('chat-input')?.focus();
+}
+
+async function initChatTab() {
+  if (!window.electronAPI || typeof window.electronAPI.getHistoryQaEligibility !== 'function') {
+    return;
+  }
+  try {
+    if (typeof summaryLibrary === 'function' && !summaryLibrary() && typeof refreshHomeAiAddonPrompt === 'function') {
+      await refreshHomeAiAddonPrompt();
+      if (typeof openOnboardingWizardAfterDeviceCheck === 'function') {
+        void openOnboardingWizardAfterDeviceCheck();
+      }
+    }
+    const [elig, mState] = await Promise.all([
+      window.electronAPI.getHistoryQaEligibility(),
+      window.electronAPI.getHistoryQaModelState(),
+    ]);
+    chatState.eligibility = elig;
+    if (mState) {
+      chatState.modelState = mState;
+    }
+  } catch (error) {
+    console.warn('Could not refresh Chat eligibility/model state:', error);
+  }
+  renderChatModelPill();
+  await refreshChatThreadList({
+    selectThreadId: chatState.activeThread ? chatState.activeThread.id : undefined,
+  });
+}
+
+function setupChatWorkspace() {
+  if (chatState.listenersBound) {
+    return;
+  }
+  chatState.listenersBound = true;
+
+  if (window.electronAPI && typeof window.electronAPI.onHistoryQaModelState === 'function') {
+    registerCleanup(window.electronAPI.onHistoryQaModelState((state) => {
+      if (state) {
+        const prevStatus = chatState.modelState?.status;
+        const unloadedFromResident = (prevStatus === 'loaded' || prevStatus === 'unloading' || prevStatus === 'release_error')
+          && state.status === 'unloaded';
+        chatState.modelState = state;
+        if (unloadedFromResident) onSummaryModelUnloaded();
+        renderChatModelPill();
+        if (unloadedFromResident) {
+          void refreshAiAddonSettings();
+        } else {
+          renderSummaryModelLibrary(summaryLibrary());
+        }
+        if (chatState.sending && state.status === 'unloading') {
+          chatState.progress = { phase: 'releasing', message: `Releasing ${state.modelName || 'model'}…` };
+          syncChatProgressBanner();
+        }
+      }
+    }));
+  }
+
+  if (window.electronAPI && typeof window.electronAPI.onHistoryQaProgress === 'function') {
+    registerCleanup(window.electronAPI.onHistoryQaProgress((progress) => {
+      if (!progress || !chatState.sending) {
+        return;
+      }
+      if (progress.threadId && chatState.activeThread?.id && progress.threadId !== chatState.activeThread.id) {
+        return;
+      }
+      if (progress.phase === 'error' && progress.errorCode) {
+        lastHistoryQaErrorEvent = {
+          errorCode: progress.errorCode,
+          errorDetails: progress.errorDetails || null,
+        };
+      }
+      const selectedId = (chatState.activeThread ? chatState.activeThread.modelId : chatState.pendingModelId) || summaryLibrary()?.defaultModelId;
+      chatState.progress = progress.phase === 'loading_model'
+        ? { ...progress, message: `Loading ${summaryModelName(selectedId)}…` }
+        : progress.phase === 'queued' ? { ...progress, message: 'Waiting for current work…' } : progress;
+      if (typeof progress.draftMarkdown === 'string' && progress.draftMarkdown) {
+        const hadDraft = Boolean(chatState.streamingDraft);
+        chatState.streamingDraft = progress.draftMarkdown;
+        if (!chatSendVisible()) {
+          return;
+        }
+        if (!hadDraft) {
+          renderChatStream();
+        } else {
+          const draftEl = document.getElementById('chat-streaming-draft-body');
+          if (draftEl) {
+            renderGroundedMarkdown(draftEl, chatState.streamingDraft, [], {
+              markedLib: window.marked,
+              domPurifyLib: window.DOMPurify,
+              documentObj: document,
+            });
+            syncChatProgressBanner();
+            const scrollContainer = document.getElementById('chat-stream-scroll');
+            if (scrollContainer) {
+              scrollContainer.scrollTop = scrollContainer.scrollHeight;
+            }
+          } else {
+            renderChatStream();
+          }
+        }
+      } else if (chatSendVisible()) {
+        syncChatProgressBanner();
+      }
+    }));
+  }
+
+  document.getElementById('chat-new-thread-btn')?.addEventListener('click', () => {
+    void startNewChatThread({ type: 'all', meetingIds: [], dateFrom: null, dateTo: null, tags: [] });
+  });
+
+  document.getElementById('chat-sidebar-toggle')?.addEventListener('click', () => {
+    const tab = document.getElementById('chat-tab');
+    if (!tab) return;
+    if (window.innerWidth <= 900) {
+      closeChatMobileSidebar({ restoreFocus: true });
+    } else {
+      tab.classList.toggle('is-sidebar-collapsed', true);
+    }
+  });
+
+  document.getElementById('chat-sidebar-open-btn')?.addEventListener('click', (event) => {
+    const tab = document.getElementById('chat-tab');
+    if (!tab) return;
+    if (window.innerWidth <= 900) {
+      if (tab.classList.contains('is-sidebar-drawer-open')) {
+        closeChatMobileSidebar({ restoreFocus: true });
+      } else {
+        openChatMobileSidebar(event.currentTarget);
+      }
+    } else {
+      tab.classList.remove('is-sidebar-collapsed');
+    }
+  });
+
+  document.getElementById('chat-sidebar-scrim')?.addEventListener('click', () => {
+    closeChatMobileSidebar({ restoreFocus: true });
+  });
+
+  document.addEventListener('keydown', (event) => {
+    const tab = document.getElementById('chat-tab');
+    if (!tab || !tab.classList.contains('active') || !tab.classList.contains('is-sidebar-drawer-open')) return;
+    if (document.querySelector('.modal-overlay:not(.hidden)')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeChatMobileSidebar({ restoreFocus: true });
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const sidebar = document.getElementById('chat-sidebar');
+    if (!sidebar) return;
+    const focusables = [...sidebar.querySelectorAll('button, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => !el.disabled && !el.hidden && el.getClientRects().length);
+    if (!focusables.length) return;
+    const index = focusables.indexOf(document.activeElement);
+    if (event.shiftKey && index <= 0) {
+      event.preventDefault();
+      focusables[focusables.length - 1].focus();
+    } else if (!event.shiftKey && (index === focusables.length - 1 || index < 0)) {
+      event.preventDefault();
+      focusables[0].focus();
+    }
+  });
+
+  if (typeof window.matchMedia === 'function') {
+    const chatNarrowMq = window.matchMedia('(max-width: 900px)');
+    const onChatBreakpointChange = (e) => {
+      if (!e.matches) {
+        closeChatMobileSidebar({ restoreFocus: false, animate: false });
+      }
+    };
+    if (typeof chatNarrowMq.addEventListener === 'function') {
+      chatNarrowMq.addEventListener('change', onChatBreakpointChange);
+    }
+  }
+
+  document.getElementById('chat-thread-search')?.addEventListener('input', (e) => {
+    chatState.threadFilter = e.target.value || '';
+    renderChatThreadSidebar();
+  });
+
+  document.getElementById('chat-unload-model-btn')?.addEventListener('click', async () => {
+    try {
+      const needsRefresh = await unloadSummaryModelFromUi();
+      if (needsRefresh) {
+        renderChatModelPill();
+        void refreshAiAddonSettings();
+      }
+      showAppToast('Local model unloaded from memory.', 'success');
+    } catch (error) {
+      showAppToast(`Could not unload model: ${error.message}`, 'error');
+    }
+  });
+
+  document.getElementById('chat-open-ai-settings-btn')?.addEventListener('click', () => {
+    openSettingsAtAiAddons();
+  });
+
+  document.getElementById('chat-search-history-btn')?.addEventListener('click', () => {
+    activateTab('history');
+    document.getElementById('meeting-search')?.focus();
+  });
+
+  document.getElementById('chat-onboarding-dismiss-btn')?.addEventListener('click', () => {
+    dismissSummarySetupPrompts();
+  });
+
+  document.getElementById('ask-meeting-in-chat-btn')?.addEventListener('click', () => {
+    if (currentMeetingId) {
+      void openHistoryMeetingInChat(currentMeetingId);
+    }
+  });
+
+  const chatInput = document.getElementById('chat-input');
+  if (chatInput) {
+    chatInput.addEventListener('input', () => {
+      autoResizeChatInput();
+      renderChatOnboardingAndComposer();
+    });
+    chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        void sendCurrentChatQuestion();
+      }
+    });
+  }
+
+  document.getElementById('chat-send-btn')?.addEventListener('click', () => {
+    void sendCurrentChatQuestion();
+  });
+
+  document.getElementById('chat-scope-btn')?.addEventListener('click', () => {
+    toggleChatScopePopover();
+  });
+
+  document.getElementById('chat-scope-all-btn')?.addEventListener('click', () => {
+    if (!chatState.scopeDraft) return;
+    chatState.scopeDraft.type = 'all';
+    chatState.scopeDraft.meetingIds = [];
+    renderScopePopover();
+  });
+
+  document.getElementById('chat-scope-selected-btn')?.addEventListener('click', () => {
+    if (!chatState.scopeDraft) return;
+    chatState.scopeDraft.type = 'selected_meetings';
+    renderScopePopover();
+  });
+
+  document.getElementById('chat-scope-none-btn')?.addEventListener('click', () => {
+    if (!chatState.scopeDraft) return;
+    chatState.scopeDraft = { type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] };
+    renderScopePopover();
+  });
+
+  document.getElementById('chat-scope-clear-context-btn')?.addEventListener('click', async () => {
+    await applyChatScope({ type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] });
+  });
+
+  document.getElementById('chat-scope-meeting-filter')?.addEventListener('input', (e) => {
+    chatState.scopeFilter = e.target.value || '';
+    renderScopePopover();
+  });
+
+  for (const [id, field] of [['chat-scope-date-from', 'dateFrom'], ['chat-scope-date-to', 'dateTo']]) {
+    const input = document.getElementById(id);
+    const syncDraft = () => { if (chatState.scopeDraft) chatState.scopeDraft[field] = input.value || null; };
+    input?.addEventListener('input', syncDraft);
+    input?.addEventListener('change', syncDraft);
+  }
+
+  document.getElementById('chat-scope-tags-toggle-btn')?.addEventListener('click', () => {
+    chatState.showAllScopeTags = !chatState.showAllScopeTags;
+    renderScopePopover();
+  });
+
+  document.getElementById('chat-scope-clear-btn')?.addEventListener('click', () => {
+    chatState.scopeDraft = { type: 'all', meetingIds: [], dateFrom: null, dateTo: null, tags: [] };
+    chatState.scopeFilter = '';
+    chatState.showAllScopeTags = false;
+    const filterEl = document.getElementById('chat-scope-meeting-filter');
+    if (filterEl) filterEl.value = '';
+    renderScopePopover();
+  });
+
+  document.getElementById('chat-scope-apply-btn')?.addEventListener('click', async () => {
+    const draftType = chatState.scopeDraft?.type;
+    if (draftType === 'none') {
+      await applyChatScope({ type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] });
+      return;
+    }
+    const fromVal = document.getElementById('chat-scope-date-from')?.value || null;
+    const toVal = document.getElementById('chat-scope-date-to')?.value || null;
+    const nextScope = {
+      type: draftType === 'selected_meetings' ? 'selected_meetings' : 'all',
+      meetingIds: Array.isArray(chatState.scopeDraft?.meetingIds) ? [...chatState.scopeDraft.meetingIds] : [],
+      dateFrom: fromVal || null,
+      dateTo: toVal || null,
+      tags: Array.isArray(chatState.scopeDraft?.tags) ? [...chatState.scopeDraft.tags] : [],
+    };
+    await applyChatScope(nextScope);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !chatState.popoverOpen) return;
+    event.preventDefault();
+    toggleChatScopePopover(false);
+    document.getElementById('chat-scope-btn')?.focus();
+  });
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!chatState.popoverOpen) return;
+    const popover = document.getElementById('chat-scope-popover');
+    const btn = document.getElementById('chat-scope-btn');
+    if (popover?.contains(e.target) || btn?.contains(e.target)) {
+      return;
+    }
+    toggleChatScopePopover(false);
+  });
+}

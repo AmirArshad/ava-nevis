@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
+const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
 const { readAppSource } = require('./renderer-source-helpers');
 const tagHelpers = require('../../src/renderer/tag-helpers');
 
@@ -122,8 +123,8 @@ test('unsaved scope dates survive tag pills and the tag list toggle', () => {
   };
   loadRendererFunctions(context, [
     ['function renderScopePopover(', '\nfunction toggleChatScopePopover('],
-    ['function setupChatWorkspace()', '\nsetupChatWorkspace();'],
   ]);
+  vm.runInContext(extractTopLevelFunctionSource(source, 'setupChatWorkspace'), context);
   context.setupChatWorkspace();
   context.renderScopePopover();
   from.value = '2026-11-01';

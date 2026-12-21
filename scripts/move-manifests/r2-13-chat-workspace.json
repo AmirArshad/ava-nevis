@@ -1,0 +1,18 @@
+{
+  "description": "Move chat-workspace.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/chat-workspace.js",
+      "header": [
+        "// Chat threads, scope, sending a question and set-up.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "12521-13371"
+        }
+      ]
+    }
+  ]
+}
