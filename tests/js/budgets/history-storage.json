@@ -1,0 +1,11 @@
+{
+  "covers": "history-qa-service, meeting-manager-client and storage-export-service, and the files split from them",
+  "files": {
+    "src/main/history-qa-service.js": 2528,
+    "src/main/meeting-manager-client.js": 1645,
+    "src/main/storage-export-service.js": 1642
+  },
+  "functions": {
+    "askHistory": [355]
+  }
+}

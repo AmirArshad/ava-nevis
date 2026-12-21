@@ -1,0 +1,23 @@
+{
+  "covers": "src/renderer/ (the app page, its scripts and styles)",
+  "files": {
+    "src/renderer/app.js": 20425,
+    "src/renderer/index.html": 2580,
+    "src/renderer/onboarding-wizard-helpers.js": 1744,
+    "src/renderer/styles.css": 11019
+  },
+  "functions": {
+    "startRecording": [363],
+    "renderModelCard": [299],
+    "checkGPUStatus": [365],
+    "renderUpdateUi": [264],
+    "renderChatStream": [251],
+    "renderOnboardingTranscriptionStep": [275],
+    "buildStoreGpuStatusViewModel": [288],
+    "buildBackendGpuGuidance": [386],
+    "start": [278],
+    "buildOnboardingTranscriptionStepView": [265],
+    "buildOnboardingAddonsStepView": [251],
+    "buildUpdateViewModel": [519]
+  }
+}

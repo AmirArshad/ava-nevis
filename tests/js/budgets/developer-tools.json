@@ -1,0 +1,7 @@
+{
+  "covers": "scripts/ (developer tools, not product code)",
+  "files": {
+    "scripts/benchmarks/v0_5_performance_baseline.js": 2227,
+    "scripts/build-msix.js": 1555
+  }
+}

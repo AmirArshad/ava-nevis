@@ -1,0 +1,18 @@
+{
+  "covers": "backend/ (Python)",
+  "files": {
+    "backend/audio/linux_recorder.py": 1567,
+    "backend/audio/macos_recorder.py": 1765,
+    "backend/audio/streaming_post_processor.py": 1563,
+    "backend/audio/windows_recorder.py": 1524,
+    "backend/history_qa/retrieval.py": 1670,
+    "backend/meeting_manager.py": 1773,
+    "backend/search/history_index.py": 2839
+  },
+  "pythonFunctions": {
+    "finalize_capture": [384],
+    "scan_and_sync_recordings": [274],
+    "main": [275],
+    "_sync_connection": [323]
+  }
+}
