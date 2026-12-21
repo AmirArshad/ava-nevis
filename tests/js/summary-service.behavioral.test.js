@@ -1711,8 +1711,10 @@ test('generate-summary forwards whitelisted errorCode and enriches errorDetails 
   let createdJobTempDir = null;
 
   const service = createSummaryService({
-    // Pinned so the test does not take the host's Linux CUDA 13 admission path.
+    // Pinned so the test does not take the host's Linux CUDA 13 admission path, and so
+    // the pair is a supported one on an Apple Silicon host too.
     platform: 'win32',
+    arch: 'x64',
     app: { getPath: () => tmpDir },
     path,
     fs,
@@ -1840,8 +1842,10 @@ test('generate-summary does not start the runner when its job temp folder cannot
   let runnerSpawns = 0;
 
   const service = createSummaryService({
-    // Pinned so the test does not take the host's Linux CUDA 13 admission path.
+    // Pinned so the test does not take the host's Linux CUDA 13 admission path, and so
+    // the pair is a supported one on an Apple Silicon host too.
     platform: 'win32',
+    arch: 'x64',
     app: { getPath: () => tmpDir },
     path,
     fs,
@@ -1941,8 +1945,10 @@ test('cancelling a summary removes only that job temp folder after the child exi
   const spawned = new Promise((resolve) => { markSpawned = resolve; });
 
   const service = createSummaryService({
-    // Pinned so the test does not take the host's Linux CUDA 13 admission path.
+    // Pinned so the test does not take the host's Linux CUDA 13 admission path, and so
+    // the pair is a supported one on an Apple Silicon host too.
     platform: 'win32',
+    arch: 'x64',
     app: { getPath: () => tmpDir },
     path,
     fs,
