@@ -57,7 +57,7 @@ function createDiarizationArtifacts(context) {
    * are ordinary opt-out states, NOT failures: `packCache.reason` and
    * `runtimeCache.reason` are non-null whenever the artifacts are simply absent
    * (see `checkSpeakrsModelCache` / `checkSpeakrsRuntimeCache` in
-   * `src/ai-addon/manifest-store.js`). Treating those reasons as failures makes
+   * `src/ai-addon/speakrs-runtime.js`). Treating those reasons as failures makes
    * every meeting on every platform carry durable `ai.diarization` error
    * metadata for a feature the user never enabled.
    */

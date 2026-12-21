@@ -175,7 +175,7 @@ test('Linux guided admission preserves Speakrs integrity failure for fallback me
 // artifacts are merely absent — see `checkSpeakrsModelCache` (reason:
 // 'Speakrs model pack is not installed.') and `checkSpeakrsRuntimeCache`
 // (reason: 'Speakrs ONNX Runtime is not installed. Missing: ...') in
-// src/ai-addon/manifest-store.js. A fresh manifest also defaults to
+// src/ai-addon/speakrs-runtime.js. A fresh manifest also defaults to
 // `engine: 'speakrs'` (normalizeDiarizationSelection in src/ai-addon-state.js).
 // Reading those reasons without checking the owning status/`valid` turns "user
 // never enabled speaker identification" into a per-meeting failure.
