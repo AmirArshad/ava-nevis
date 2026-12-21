@@ -1,0 +1,51 @@
+{
+  "description": "Move stop, cancel and the two waits out of the recorder service",
+  "targets": [
+    {
+      "path": "src/main/recorder/stop-cancel.js",
+      "header": [
+        "'use strict';",
+        "",
+        "/**",
+        " * Sends stop or cancel to the recorder, first command wins, and waits for its result",
+        " * with a limit.",
+        " */",
+        "",
+        "const {",
+        "  getRecorderResultAudioPath,",
+        "  resolveStopTimeoutAction,",
+        "  appendCappedSpawnLogBuffer,",
+        "  SPAWN_JSON_RESULT_BUFFER_MAX_CHARS,",
+        "} = require('../../main-process-helpers');",
+        "",
+        "function createStopCancel(context) {",
+        "  const {",
+        "    getRecordingStopTimeoutMs,",
+        "    recordingCancelSettleGraceMs,",
+        "    terminateProcessBestEffort,",
+        "    recorderState,",
+        "    publishCaptureState,",
+        "    getCaptureState,",
+        "    clearRecordingRuntimeState,",
+        "    resetStopWorkflowState,",
+        "    settleActiveStartupAsCancelled,",
+        "    parseRecordingStopResultFromStdout,",
+        "  } = context;",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main/recorder-service.js",
+          "lines": "561-975"
+        }
+      ],
+      "footer": [
+        "",
+        "  return { stopRecordingProcess, cancelRecordingProcess, waitForRecordingStop, waitForRecordingCancel };",
+        "}",
+        "",
+        "module.exports = { createStopCancel };"
+      ]
+    }
+  ]
+}
