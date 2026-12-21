@@ -1,5 +1,17 @@
 // One recording from preflight and countdown to stop, discard and transcription.
 
+/** Capture-time engine/language/model. Stop and finalize use this, not live Settings. */
+let activeRecordingTranscriptionSelection = null;
+let activeRecordingAudioOnly = false;
+let parakeetPreRecordModalOpen = false;
+let parakeetPreRecordCheckInFlight = false;
+/** Bumped to invalidate an in-flight startRecording() when Discard wins during starting/countdown. */
+let startRecordingEpoch = 0;
+/** Set when the user confirms Discard during starting/countdown/preflight. */
+let discardRequestedForStart = false;
+let currentAudioFile = null;
+let currentRecordingDurationSeconds = 0;
+
 async function runRecordingPreflightChecks({ micId, desktopId, captureMode }) {
   const report = await window.electronAPI.runRecordingPreflight({
     micId: toOpaqueDeviceId(micId),

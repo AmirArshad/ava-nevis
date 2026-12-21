@@ -308,29 +308,8 @@ let activeCaptureMode = 'mic-and-desktop';
 const discardRecordingBtn = document.getElementById('discard-recording-btn');
 const micMuteBtn = document.getElementById('mic-mute-btn');
 const desktopMuteBtn = document.getElementById('desktop-mute-btn');
-const micVisualizerTrackEl = document.getElementById('mic-visualizer-track');
-const desktopVisualizerTrackEl = document.getElementById('desktop-visualizer-track');
-const micWaveformCanvas = document.getElementById('mic-waveform');
-const desktopWaveformCanvas = document.getElementById('desktop-waveform');
 const statusIndicator = document.getElementById('status-indicator');
 const statusText = document.getElementById('status-text');
-const timer = document.getElementById('timer');
-const recordingPresenceEl = document.getElementById('recording-presence');
-const recordingPresenceLabel = document.getElementById('recording-presence-label');
-const recordingPresenceTime = document.getElementById('recording-presence-time');
-const recoveryBannerEl = document.getElementById('recording-recovery-banner');
-const recoveryBannerText = document.getElementById('recording-recovery-banner-text');
-const recoveryBannerSpinner = document.getElementById('recording-recovery-banner-spinner');
-const recoveryBannerPrimary = document.getElementById('recording-recovery-banner-primary');
-const recoveryBannerSecondary = document.getElementById('recording-recovery-banner-secondary');
-const recoveryModalEl = document.getElementById('recording-recovery-modal');
-const recoveryModalTitle = document.getElementById('recording-recovery-title');
-const recoveryModalBody = document.getElementById('recording-recovery-body');
-const recoveryModalDetail = document.getElementById('recording-recovery-detail');
-const recoveryModalCandidateList = document.getElementById('recording-recovery-candidate-list');
-const recoveryModalFooter = document.getElementById('recording-recovery-footer');
-const recoveryModalNowBtn = document.getElementById('recording-recovery-now-btn');
-const recoveryModalLaterBtn = document.getElementById('recording-recovery-later-btn');
 const progressLog = document.getElementById('progress-log');
 const activityListEl = document.getElementById('activity-list');
 const resumePendingBannerEl = document.getElementById('resume-pending-banner');
@@ -359,7 +338,6 @@ let recordingStartTime = null;
 let activeRecordingSessionId = null;
 let activeRecordingMutedSources = { mic: false, desktop: false };
 let activeDesktopDegraded = false;
-const muteToggleInFlight = { mic: false, desktop: false };
 const LATE_DESKTOP_FAILURE_WARNING_CODES = new Set([
   'DESKTOP_RECORDING_FAILED',
   'DESKTOP_MONITOR_VANISHED',
@@ -367,8 +345,6 @@ const LATE_DESKTOP_FAILURE_WARNING_CODES = new Set([
   'DESKTOP_AUDIO_FAILED',
   'DESKTOP_AUDIO_RESOURCE_EXHAUSTED',
 ]);
-/** Capture-time engine/language/model. Stop and finalize use this, not live Settings. */
-let activeRecordingTranscriptionSelection = null;
 let transcriptionEnginePreferences = {
   schemaVersion: 1,
   activeEngine: 'parakeet',
@@ -410,11 +386,8 @@ const cudaMigrationUiState = {
   ranParakeetStep: false,
   ranSummaryStep: false,
 };
-let activeRecordingAudioOnly = false;
 /** Audio-only recordings whose Transcribe request from History has not settled yet. */
 const audioOnlyTranscriptionsInFlight = new Set();
-let parakeetPreRecordModalOpen = false;
-let parakeetPreRecordCheckInFlight = false;
 let parakeetEngineOperation = null;
 let parakeetSetupProgress = null;
 let parakeetSetupOperationId = null;
@@ -431,30 +404,8 @@ let downloadsIndicatorState = typeof createDownloadsIndicatorState === 'function
 let downloadsIndicatorPopoverOpen = false;
 const downloadsIndicatorCustomCancelHandlers = new Map();
 let activeCountdownCancel = null;
-/** Bumped to invalidate an in-flight startRecording() when Discard wins during starting/countdown. */
-let startRecordingEpoch = 0;
-/** Set when the user confirms Discard during starting/countdown/preflight. */
-let discardRequestedForStart = false;
-let timerInterval = null;
-let recordingPresencePollTimer = null;
 let frozenPresenceElapsedText = null;
-let recoveryState = {
-  status: 'idle',
-  candidates: [],
-  totals: { count: 0, approxBytes: 0 },
-  activeCandidateIndex: null,
-  failed: [],
-  promptEligible: false,
-};
-let recoveryQueryPromise = null;
-let recoveryQueryNeedsRefresh = false;
-let recoveryPromptQueued = false;
 let recoveryPromptOpen = false;
-let recoveryPromptClaimHeld = false;
-let recoveryFocusRestoreEl = null;
-let recoveryActionBusy = false;
-let currentAudioFile = null;
-let currentRecordingDurationSeconds = 0;
 let currentMeetingId = null;
 let historySpeakers = null;
 let stopSpeakerPreview = null;
@@ -488,8 +439,6 @@ let audioVisualizer = null;
 let isFirstRecording = true; // Track if this is first recording (for longer timeout)
 let isInitializing = true; // Track if app is still initializing
 let recordingHydrated = false; // Authoritative main capture state loaded; gates Start/Stop
-let recordingHydrationFailed = false; // Prior capture probe failed; next success logs recovery
-let hydratedCaptureState = false; // ensureRecordingHydration ran to completion; false allows retry
 let rendererQuitCommitted = false; // Set on app-quit-progress; rejects new Start/Stop
 const checkedMeetingIds = new Set();
 let meetingSearchQuery = '';

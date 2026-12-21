@@ -1,5 +1,19 @@
 // The Record button, mute, the recording mode menu, the timer and the recording state.
 
+const micVisualizerTrackEl = document.getElementById('mic-visualizer-track');
+const desktopVisualizerTrackEl = document.getElementById('desktop-visualizer-track');
+const micWaveformCanvas = document.getElementById('mic-waveform');
+const desktopWaveformCanvas = document.getElementById('desktop-waveform');
+const timer = document.getElementById('timer');
+const recordingPresenceEl = document.getElementById('recording-presence');
+const recordingPresenceLabel = document.getElementById('recording-presence-label');
+const recordingPresenceTime = document.getElementById('recording-presence-time');
+const muteToggleInFlight = { mic: false, desktop: false };
+let timerInterval = null;
+let recordingPresencePollTimer = null;
+let recordingHydrationFailed = false; // Prior capture probe failed; next success logs recovery
+let hydratedCaptureState = false; // ensureRecordingHydration ran to completion; false allows retry
+
 function handleMacOSPermissionFailure(permissionStatus) {
   const missingMicrophone = permissionStatus?.missingMicrophone;
   const missingScreenRecording = permissionStatus?.missingScreenRecording;

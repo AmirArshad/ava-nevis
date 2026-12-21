@@ -1,5 +1,33 @@
 // Interrupted recordings: the banner and the recovery dialog.
 
+const recoveryBannerEl = document.getElementById('recording-recovery-banner');
+const recoveryBannerText = document.getElementById('recording-recovery-banner-text');
+const recoveryBannerSpinner = document.getElementById('recording-recovery-banner-spinner');
+const recoveryBannerPrimary = document.getElementById('recording-recovery-banner-primary');
+const recoveryBannerSecondary = document.getElementById('recording-recovery-banner-secondary');
+const recoveryModalEl = document.getElementById('recording-recovery-modal');
+const recoveryModalTitle = document.getElementById('recording-recovery-title');
+const recoveryModalBody = document.getElementById('recording-recovery-body');
+const recoveryModalDetail = document.getElementById('recording-recovery-detail');
+const recoveryModalCandidateList = document.getElementById('recording-recovery-candidate-list');
+const recoveryModalFooter = document.getElementById('recording-recovery-footer');
+const recoveryModalNowBtn = document.getElementById('recording-recovery-now-btn');
+const recoveryModalLaterBtn = document.getElementById('recording-recovery-later-btn');
+let recoveryState = {
+  status: 'idle',
+  candidates: [],
+  totals: { count: 0, approxBytes: 0 },
+  activeCandidateIndex: null,
+  failed: [],
+  promptEligible: false,
+};
+let recoveryQueryPromise = null;
+let recoveryQueryNeedsRefresh = false;
+let recoveryPromptQueued = false;
+let recoveryPromptClaimHeld = false;
+let recoveryFocusRestoreEl = null;
+let recoveryActionBusy = false;
+
 function updateRecordingRecoveryBanner() {
   if (!recoveryBannerEl) {
     return;
