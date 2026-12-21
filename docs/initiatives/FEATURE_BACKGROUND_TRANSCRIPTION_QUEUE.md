@@ -82,7 +82,7 @@ Do not promise “instant next recording” across encode. Promise **“record a
 |-------|--------|-------|
 | Meeting metadata (durable) | `pending`, `failed`, `completed` | Unknown values coerce via `normalize_transcription_status` — never write `processing`. |
 | Main queue state (in-memory) | `queued`, `active`, phases (`transcribing`, `identifying_speakers`, …), `cancelled` | Source of truth for Home chips while app is running. Durable mapping: `cancelled` → `failed` ("Cancelled by user"); quit-killed → stays `pending`. |
-| Home chips | Queued / Transcribing / Identifying speakers / Waiting for GPU or model setup / Ready / Failed | Ready = session-only completed; Failed/Queued backed by durable metadata. |
+| Home chips | Queued / Preparing to transcribe / Transcribing / Identifying speakers / Ready / Failed | Ready = session-only completed; Failed/Queued backed by durable metadata. |
 
 ## User stories
 

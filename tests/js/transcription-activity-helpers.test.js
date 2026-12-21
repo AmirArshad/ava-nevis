@@ -62,7 +62,19 @@ test('activity chips map queue phases and optional percent', () => {
     getActivityChipLabel({ status: 'active', phase: 'identifying_speakers', percent: 41.2 }),
     'Identifying speakers · 41%',
   );
-  assert.equal(getActivityChipLabel({ status: 'active', phase: 'waiting_resource' }), 'Waiting for GPU or model setup');
+  assert.equal(getActivityChipLabel({ status: 'active', phase: 'waiting_resource' }), 'Preparing to transcribe');
+  // A CPU job passes through the same step, so the label must not promise a GPU.
+  for (const job of [
+    { status: 'active', phase: 'waiting_resource', executionDevice: 'cpu' },
+    { status: 'active', phase: 'waiting_resource', engine: 'parakeet', device: 'cpu' },
+  ]) {
+    assert.doesNotMatch(getActivityChipLabel(job), /GPU|model setup/i);
+  }
+  const [cpuRow] = buildActivityRows({
+    queueState: { jobs: [{ meetingId: 'm-cpu', status: 'active', phase: 'waiting_resource', executionDevice: 'cpu' }] },
+    hostContext: { platform: 'win32', arch: 'x64', cudaInstalled: false },
+  });
+  assert.equal(cpuRow.chip, 'Preparing to transcribe');
   assert.equal(getActivityChipLabel({ status: 'ready', phase: 'completed' }), 'Ready');
   assert.equal(getActivityChipLabel({ status: 'failed' }), 'Failed');
   assert.equal(getActivityChipLabel({ status: 'failed', phase: 'cancelled' }), 'Cancelled');

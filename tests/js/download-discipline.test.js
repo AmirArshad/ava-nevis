@@ -893,6 +893,10 @@ test('downloadFile failures read the same for every feature and keep the technic
   await assert.rejects(downloadFile({ url: 'https://example.com/a.bin', destinationPath: '/unused' }), {
     message: 'Download failed: example.com is not an approved download source.',
   });
+  // Parakeet downloads go through the same function; this rejection once said "Summary setup artifact".
+  await assert.rejects(downloadFile({ url: 'http://huggingface.co/a.bin', destinationPath: '/unused' }), {
+    message: 'Download failed: the download source does not use HTTPS.',
+  });
   // The shared downloader may not name one feature.
   const source = readUtf8(path.join(ROOT, 'src/ai-addon/download-helpers.js'));
   const shared = source.slice(source.indexOf('function createDownloadError('), source.indexOf('module.exports'));

@@ -8,7 +8,9 @@
     queued: 'Queued',
     transcribing: 'Transcribing',
     identifying_speakers: 'Identifying speakers',
-    waiting_resource: 'Waiting for GPU or model setup',
+    // Set after the job takes the compute slot, while main checks the saved request and
+    // Speaker Identification before the engine starts. CPU jobs pass through it too.
+    waiting_resource: 'Preparing to transcribe',
     persisting: 'Saving transcript',
     ready: 'Ready',
     failed: 'Failed',
