@@ -6,11 +6,12 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const { ROOT, readUtf8, extractTopLevelFunctionSource } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 const canvasHelpers = require('../../src/renderer/canvas-helpers');
 const { getCaptureModeSources } = require('../../src/renderer/recording-state-helpers');
 
 const cssSource = readUtf8(path.join(ROOT, 'src/renderer/styles.css')).replace(/\r\n/g, '\n');
-const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+const appSource = readAppSource();
 
 function extractAudioVisualizerSource(source) {
   const start = source.indexOf('const VISUALIZER_BAR_WIDTH = 3;');

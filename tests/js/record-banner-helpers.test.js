@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readAppSource } = require('./renderer-source-helpers');
 
 const {
   DIARIZATION_SETUP_PROMPT_DISMISSED_STORAGE_KEY,
@@ -535,7 +536,7 @@ test('index.html, styles.css, and app.js enforce single-banner hierarchy and per
 
   const html = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'styles.css'), 'utf8');
-  const appSource = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+  const appSource = readAppSource();
 
   assert.ok(html.indexOf('history-detail-helpers.js') < html.indexOf('record-banner-helpers.js'));
   assert.ok(html.indexOf('gpu-status-helpers.js') < html.indexOf('record-banner-helpers.js'));

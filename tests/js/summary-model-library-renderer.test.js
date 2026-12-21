@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
+const { readAppSource } = require('./renderer-source-helpers');
 const { formatAiAddonProgressText } = require('../../src/renderer/formatters');
 const {
   getIpcErrorMessage,
@@ -12,7 +13,7 @@ const {
   resolveAiAddonSetupOutcome,
 } = require('../../src/renderer/ai-addon-ui-helpers');
 
-const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+const source = readAppSource();
 const helpers = source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('function renderSummaryModelLibrary('));
 const requireSetupSuccessSource = source.slice(
   source.indexOf('function requireAiAddonSetupSuccess('),
@@ -1931,7 +1932,7 @@ test('isSummaryRuntimeOnlyRepair rejects checksum/replacement error and full re-
 
 test('a failed setup shows as failed, whatever words its download error contains', () => {
   const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
-  const appSource = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const appSource = readAppSource();
   const ctx = vm.createContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered });
   vm.runInContext(extractTopLevelFunctionSource(appSource, 'formatSummaryModelStateBadge'), ctx);
   const badge = (progress) => ctx.formatSummaryModelStateBadge({}, { activeModel: true, progress }).text;

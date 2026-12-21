@@ -5,8 +5,9 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const path = require('node:path');
 const { ROOT, readUtf8 } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 
-const source = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+const source = readAppSource();
 
 function extractBalanced(marker) {
   const start = source.indexOf(marker);

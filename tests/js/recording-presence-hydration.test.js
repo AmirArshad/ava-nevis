@@ -1,14 +1,13 @@
 'use strict';
 
-const fs = require('node:fs');
-const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { extractTopLevelFunctionSource, ROOT } = require('./source-scan-helpers');
+const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 
 test('presence poll restores capture mode when starting transitions to recording', async () => {
-  const appSource = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'app.js'), 'utf8');
+  const appSource = readAppSource();
   const pollSource = extractTopLevelFunctionSource(appSource, 'startRecordingPresencePoll');
   assert.ok(pollSource);
 

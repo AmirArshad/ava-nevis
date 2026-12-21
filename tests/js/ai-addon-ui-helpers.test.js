@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { readAppSource } = require('./renderer-source-helpers');
 
 const {
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
@@ -141,7 +142,7 @@ test('add-on button labels are Speakrs-only', () => {
 });
 
 test('Settings and Home wire setup locking and Speakrs-only labels', () => {
-  const appJs = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'app.js'), 'utf8');
+  const appJs = readAppSource();
   assert.match(appJs, /getDiarizationSetupButtonLabel/);
   assert.match(appJs, /getSummarySetupButtonLabel/);
   assert.match(appJs, /getAiAddonValidateButtonLabel/);

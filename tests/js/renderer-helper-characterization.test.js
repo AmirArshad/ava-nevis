@@ -9,6 +9,7 @@ const {
   ROOT,
   readUtf8,
 } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 
 const {
   getRecordButtonAction,
@@ -36,11 +37,7 @@ const { meetingIdsEqual } = require('../../src/renderer/meeting-helpers');
 const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage } = require('../../src/renderer/gpu-settings-helpers');
 const { roundedBar } = require('../../src/renderer/canvas-helpers');
 
-const APP_JS = path.join(ROOT, 'src', 'renderer', 'app.js');
 const INDEX_HTML = path.join(ROOT, 'src', 'renderer', 'index.html');
-// Windows checkouts use CRLF, which breaks the LF slice markers below.
-// Normalize once at the read site so character offsets stay platform-stable.
-const readAppSource = () => readUtf8(APP_JS).replace(/\r\n/g, '\n');
 const STYLES_CSS = path.join(ROOT, 'src', 'renderer', 'styles.css');
 
 const EXPECTED_RENDERER_GLOBALS = [
@@ -81,6 +78,11 @@ const VENDOR_SCRIPT_SRCS = new Set([
   '../../node_modules/dompurify/dist/purify.min.js',
 ]);
 
+// Plain scripts that share one scope. They have no global of their own.
+const APP_SCRIPTS = [
+  'app.js',
+];
+
 const EXPECTED_SCRIPT_ORDER = [
   'recording-state-helpers.js',
   'transcription-activity-helpers.js',
@@ -114,7 +116,7 @@ const EXPECTED_SCRIPT_ORDER = [
   'downloads-indicator-helpers.js',
   'cuda-migration-helpers.js',
   'onboarding-wizard-helpers.js',
-  'app.js',
+  ...APP_SCRIPTS,
 ];
 
 const EXTRACTED_PURE_HELPER_NAMES = [
@@ -254,7 +256,7 @@ test('index.html loads renderer helpers before app.js with unique globals', () =
 
   assert.deepEqual(scriptSrcs, EXPECTED_SCRIPT_ORDER);
 
-  const helperFiles = EXPECTED_SCRIPT_ORDER.slice(0, -1);
+  const helperFiles = EXPECTED_SCRIPT_ORDER.slice(0, -APP_SCRIPTS.length);
   const globals = [];
   for (const fileName of helperFiles) {
     const resolvedPath = path.join(ROOT, 'src', 'renderer', fileName);

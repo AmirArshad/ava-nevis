@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
+const { readAppSource } = require('./renderer-source-helpers');
 
 const { createAiAddonIpc } = require('../../src/main/ai-addon-ipc');
 const { createAppState } = require('../../src/main/app-state');
@@ -427,7 +428,7 @@ test('quit-drain safety and unknown modelId prevent unloading a resident model',
 });
 
 test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL_LOADED_IN_MEMORY, and syncs state on unload', async () => {
-  const appSource = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const appSource = readAppSource();
   const makeElement = (tag = 'div') => ({
     tag,
     className: '',

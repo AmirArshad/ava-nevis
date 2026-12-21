@@ -5,10 +5,11 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const { ROOT, extractTopLevelFunctionSource, readUtf8 } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 const summaryUiHelpers = require('../../src/renderer/summary-ui-helpers');
 const engineHelpers = require('../../src/renderer/transcription-engine-helpers');
 
-const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+const appSource = readAppSource();
 
 const settle = () => new Promise((resolve) => { setImmediate(resolve); });
 

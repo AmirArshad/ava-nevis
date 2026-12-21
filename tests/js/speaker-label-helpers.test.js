@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readAppSource } = require('./renderer-source-helpers');
 const {
   isCanonicalSpeakerKey,
   extractSpeakerSamples,
@@ -129,10 +130,8 @@ test('summarizeSpeakerChips caps visible named chips, reports +N overflow, and c
 });
 
 test('renderHistorySpeakers resets saved drawer choice when attemptId or speaker count changes and auto-collapse does not record userInitiated', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
   const vm = require('node:vm');
-  const appSource = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const appSource = readAppSource();
   const start = appSource.indexOf('function setHistorySpeakerLabel(');
   const end = appSource.indexOf('function updateHistorySpeakerLabels(', start);
   assert.notEqual(start, -1);

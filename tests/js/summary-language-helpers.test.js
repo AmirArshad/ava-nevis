@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 
 test('checked language policy unlocks product languages for all chat-ready models and rejects unknown/unsupported runtimes', () => {
   assert.deepEqual(policy.languages, ['en', 'es', 'fr', 'de', 'zh', 'ja', 'it', 'pa', 'hi', 'ko', 'pt']);
@@ -115,7 +116,7 @@ function createDialogHarness() {
     currentMeetingId: null,
     closeSummaryLanguageConfirmation: null,
   });
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const source = readAppSource();
   const dialogSource = source.slice(source.indexOf('function confirmSummaryTranscriptLanguage('), source.indexOf('async function generateSummaryForMeeting('));
   vm.runInContext(dialogSource, context);
   return { context, elements, focused };
@@ -295,7 +296,7 @@ test('Prepare summary skips allocating preview audio when all speakers are named
 
 function loadRendererFunctions(globals, ...names) {
   const context = vm.createContext(globals);
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const source = readAppSource();
   for (const name of names) vm.runInContext(extractTopLevelFunctionSource(source, name), context);
   return context;
 }
@@ -722,7 +723,7 @@ test('rendered history captions replace previous meetings and ignore add-on name
     currentMeetingId: null,
     meetingIdsEqual,
   });
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const source = readAppSource();
   vm.runInContext(extractTopLevelFunctionSource(source, 'updateSummaryLanguageCaptions'), context);
 
   context.updateSummaryLanguageCaptions({
@@ -859,7 +860,7 @@ test('a deferred summary response cannot replace the selected meeting captions o
     updateHomeAiAddonCTA() {},
     console,
   });
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const source = readAppSource();
   for (const name of [
     'confirmSummaryTranscriptLanguage',
     'updateSummaryLanguageCaptions',
@@ -945,7 +946,7 @@ test('real regeneration cannot bypass the dialog for a reusable language', async
       generateSummary: () => assert.fail('Cancelling the dialog must not start inference'),
     } },
   });
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const source = readAppSource();
   vm.runInContext(extractTopLevelFunctionSource(source, 'restoreCurrentHistorySummary'), context);
   vm.runInContext(extractTopLevelFunctionSource(source, 'generateSummaryForMeeting'), context);
   const pending = context.generateSummaryForMeeting('meeting');
@@ -986,7 +987,7 @@ test('Generate summary without a model stays on the recording and offers Setting
       generateSummary: () => assert.fail('No model is installed'),
     } },
   });
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const source = readAppSource();
   vm.runInContext(extractTopLevelFunctionSource(source, 'offerSummarySetupInSettings'), context);
   vm.runInContext(extractTopLevelFunctionSource(source, 'generateSummaryForMeeting'), context);
 

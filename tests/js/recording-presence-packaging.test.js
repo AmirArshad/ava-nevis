@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { readAppSource } = require('./renderer-source-helpers');
 
 const pkg = require('../../package.json');
 const ROOT = path.join(__dirname, '..', '..');
@@ -99,7 +100,7 @@ test('createWindow refreshes presence after window recreation', () => {
 });
 
 test('renderer init finally hydrates recording state after partial init failure', () => {
-  const appSource = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'app.js'), 'utf8');
+  const appSource = readAppSource();
 
   assert.match(
     appSource,

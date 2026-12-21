@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const { ROOT, readUtf8 } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 const { clearElement } = require('../../src/renderer/dom-helpers');
 const { formatAiAddonProgressText, formatBytes, formatStatusLabel } = require('../../src/renderer/formatters');
 const historyDetailHelpers = require('../../src/renderer/history-detail-helpers');
@@ -14,8 +15,6 @@ const speakerLabelHelpers = require('../../src/renderer/speaker-label-helpers');
 const meetingHelpers = require('../../src/renderer/meeting-helpers');
 const { formatJumpTimestamp } = require('../../src/renderer/history-search-helpers');
 
-const APP_JS = path.join(ROOT, 'src', 'renderer', 'app.js');
-const readAppSource = () => readUtf8(APP_JS).replace(/\r\n/g, '\n');
 
 function extractBalancedSource(source, startMarker) {
   const start = source.indexOf(startMarker);

@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readAppSource } = require('./renderer-source-helpers');
 
 const {
   buildAiAddonControlState,
@@ -392,9 +393,7 @@ test('Linux add-on control state is fully disabled and shows future-version copy
 });
 
 test('startup status refresh reapplies History summary availability', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const appSource = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'app.js'), 'utf8');
+  const appSource = readAppSource();
   const refreshStart = appSource.indexOf('async function refreshHomeAiAddonPrompt()');
   const refreshEnd = appSource.indexOf('\n}', refreshStart);
   const refreshSource = appSource.slice(refreshStart, refreshEnd + 2);

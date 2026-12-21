@@ -15,6 +15,7 @@ const {
   extractPreloadInvokeChannels,
   extractPreloadListenerChannels,
 } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 
 const PRELOAD_PATH = path.join(ROOT, 'src', 'preload.js');
 
@@ -342,7 +343,7 @@ test('AI_ADDON_PROGRESS_CHANNEL and AI_ADDON_CANCEL_CODE keep their pinned strin
 });
 
 test('renderer retry entry points send saved-request retries only; no Whisper retry remains (H-2)', () => {
-  const appSource = readUtf8(path.join(ROOT, 'src', 'renderer', 'app.js'));
+  const appSource = readAppSource();
   const preloadSource = readUtf8(PRELOAD_PATH);
   const indexSource = readUtf8(path.join(ROOT, 'src', 'renderer', 'index.html'));
   const functionSource = (declaration) => {

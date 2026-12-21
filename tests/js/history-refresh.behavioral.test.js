@@ -1,13 +1,12 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 
-const appSource = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+const appSource = readAppSource();
 
 test('only the latest History refresh can update History and Activity', async (t) => {
   for (const outcome of ['success', 'error']) {

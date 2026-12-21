@@ -20,6 +20,7 @@ const {
   extractTopLevelFunctionSource,
   readUtf8,
 } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 
 function sha256Hash(text) {
   return `sha256:${crypto.createHash('sha256').update(String(text), 'utf8').digest('hex')}`;
@@ -505,7 +506,7 @@ test('save-transcript-as rejects symlinked transcript/sidecar and paths outside 
 
 test('renderer export modal markup, script order, and summary/transcript save wiring stay intact', () => {
   const indexHtml = readUtf8(path.join(ROOT, 'src', 'renderer', 'index.html'));
-  const appJs = readUtf8(path.join(ROOT, 'src', 'renderer', 'app.js'));
+  const appJs = readAppSource();
 
   assert.match(indexHtml, /id="transcript-export-modal"/);
   assert.match(indexHtml, /id="transcript-export-options"/);

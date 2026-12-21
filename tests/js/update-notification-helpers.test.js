@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { readAppSource } = require('./renderer-source-helpers');
 
 const {
   RAIL_UPDATE_RING_CIRCUMFERENCE,
@@ -527,7 +528,7 @@ test('Update popover hides unused buttons, collapses empty body/footer, uses SVG
   const renderer = path.join(__dirname, '../../src/renderer');
   const html = fs.readFileSync(path.join(renderer, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(renderer, 'styles.css'), 'utf8');
-  const appJs = fs.readFileSync(path.join(renderer, 'app.js'), 'utf8');
+  const appJs = readAppSource();
 
   assert.match(css, /#update-popover \[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(css, /\.update-popover-body:not\(:has\(> :not\(\[hidden\]\)\)\)/);

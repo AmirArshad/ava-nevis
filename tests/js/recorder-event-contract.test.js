@@ -8,6 +8,7 @@ const {
   ROOT,
   readUtf8,
 } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 
 const {
   parseRecorderMessageLine,
@@ -25,7 +26,6 @@ const LINUX_RECORDER = path.join(ROOT, 'backend', 'audio', 'linux_recorder.py');
 // The two files that listen to the recorder's stderr.
 const RECORDER_STDERR_FILES = ['recorder-ipc.js', 'stop-cancel.js']
   .map((name) => path.join(ROOT, 'src', 'main', 'recorder', name));
-const RENDERER_APP_JS = path.join(ROOT, 'src', 'renderer', 'app.js');
 
 function assertEmitterDefinesFinalKey(source, keyName) {
   // Match dict/object literals that emit the platform final-result key.
@@ -65,7 +65,7 @@ test('recorder stdout message shapes parse as levels/event/warning/error', () =>
 });
 
 test('renderer scopes recording cancel calls to the known session', () => {
-  const source = readUtf8(RENDERER_APP_JS);
+  const source = readAppSource();
   assert.equal(source.includes('window.electronAPI.cancelRecording()'), false);
   assert.match(
     source,

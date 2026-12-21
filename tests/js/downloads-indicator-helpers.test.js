@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const { ROOT, readUtf8 } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 const downloadsHelpers = require('../../src/renderer/downloads-indicator-helpers');
 const {
   CUDA_MIGRATION_STEP_KINDS,
@@ -551,7 +552,7 @@ test('index.html and styles.css wire top-bar downloads indicator with accessible
 });
 
 test('renderer wiring subscribes Parakeet progress once, hydrates after reload, cancels with operationId, and handles Escape focus restore without listener leaks', async () => {
-  const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+  const appSource = readAppSource();
 
   function extractBalanced(marker) {
     const start = appSource.indexOf(marker);
@@ -949,7 +950,7 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
 });
 
 test('renderer clears or replaces stale failures at every setup and removal entry point', () => {
-  const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+  const appSource = readAppSource();
   assert.match(appSource, /const runSetup = async \(shouldUnload\) => \{[\s\S]{0,120}beginDownloadsIndicatorAttempt\('summary', model\.modelId\)/);
   assert.match(appSource, /async function withAiAddonSetupAction\([^)]*\) \{[\s\S]{0,120}beginDownloadsIndicatorAttempt\(feature\)/);
   assert.match(appSource, /async function startOnboardingSummarySetup\(\) \{[\s\S]{0,320}beginDownloadsIndicatorAttempt\('summary', modelId\)/);
@@ -1115,7 +1116,7 @@ test('hydrateActiveDownloadsSnapshot restores Qwen3-ASR downloads by source, fea
 });
 
 test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navigates to Qwen tab, and updates progress in place (M5/M6/L2)', async () => {
-  const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+  const appSource = readAppSource();
   const transcriptionHelpers = require('../../src/renderer/transcription-engine-helpers');
 
   function extractBalanced(marker) {

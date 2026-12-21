@@ -19,6 +19,7 @@ const {
   readUtf8,
   extractTopLevelFunctionSource,
 } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 
 function createDeferredChildProcess() {
   const proc = new EventEmitter();
@@ -610,7 +611,7 @@ test('src/renderer/index.html defers all scripts in <head> in exact order and us
 
 test('L5: preload forwards validated { refresh: true } for getAudioDevices/checkAudioOutput and Refresh Devices uses it', () => {
   const preloadSource = readUtf8(path.join(ROOT, 'src', 'preload.js'));
-  const appSource = readUtf8(path.join(ROOT, 'src', 'renderer', 'app.js'));
+  const appSource = readAppSource();
   assert.match(preloadSource, /getAudioDevices:\s*\(options\)\s*=>\s*ipcRenderer\.invoke\(\s*'get-audio-devices'[\s\S]*?options\.refresh === true/);
   assert.match(preloadSource, /checkAudioOutput:\s*\(options\)\s*=>\s*ipcRenderer\.invoke\(\s*'check-audio-output'[\s\S]*?options\.refresh === true/);
   assert.match(appSource, /loadAudioDevices\(\{\s*refresh:\s*true\s*\}\)/);

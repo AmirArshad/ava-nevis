@@ -2,9 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const vm = require('node:vm');
-const path = require('node:path');
+const { readAppSource } = require('./renderer-source-helpers');
 
 function deferred() {
   let resolve, reject;
@@ -21,7 +20,7 @@ function fixture(api) {
     summaryLibrary: () => null,
     formatSummaryFailureView: require('../../src/renderer/summary-ui-helpers').formatSummaryFailureView,
   });
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const source = readAppSource();
   const start = source.indexOf('const chatState = {');
   const end = source.indexOf('function setupChatWorkspace()', start);
   vm.runInContext(source.slice(start, end) + `
@@ -148,7 +147,7 @@ test('sendCurrentChatQuestion sends thread override even when default eligibilit
   f.chatState.eligibility = { eligible: false, reason: 'Default unavailable' };
   f.chatState.pendingModelId = 'gemma-4-e4b';
   // Inject summaryLibrary in the VM context so usableSummaryModels sees gemma-4-e4b.
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const source = readAppSource();
   const libHelpers = source.slice(source.indexOf('function usableSummaryModels('), source.indexOf('function summaryModelHasFiles('));
   const ctx = vm.createContext({
     window: { electronAPI: {
@@ -189,7 +188,7 @@ test('sendCurrentChatQuestion sends thread override even when default eligibilit
 test('renderChatOnboardingAndComposer does not flash onboarding while resetting removed thread override', () => {
   const onboarding = { hidden: true };
   const sendBtn = { textContent: '', disabled: false, classList: { add() {}, remove() {} } };
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const source = readAppSource();
   const fnSource = source.slice(source.indexOf('function isChatModelEligible('), source.indexOf('function renderChatThreadSidebar('));
   const ctx = vm.createContext({
     document: { getElementById: (id) => (id === 'chat-onboarding-card' ? onboarding : id === 'chat-send-btn' ? sendBtn : null) },
@@ -220,7 +219,7 @@ test('renderChatOnboardingAndComposer does not flash onboarding while resetting 
 
 test('extractChatAnswerCopyText preserves markdown paragraphs/code without Snippet chrome and DOM fallback keeps block breaks', () => {
   const { formatAssistantAnswerCopyText } = require('../../src/renderer/chat-helpers');
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const source = readAppSource();
   const start = source.indexOf('function extractChatAnswerCopyText(');
   const end = source.indexOf('function renderChatThreadSidebar(', start);
   const ctx = vm.createContext({
@@ -264,7 +263,7 @@ test('extractChatAnswerCopyText preserves markdown paragraphs/code without Snipp
 });
 
 test('narrow Chat drawer closes scope popover on open, clears inert on tab switch and Ask in Chat, and clears opener ref on close', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const source = readAppSource();
   const classSet = (initial = []) => {
     const s = new Set(initial);
     return {
@@ -377,7 +376,7 @@ test('sendCurrentChatQuestion and sendChatQuestionText refuse to send and never 
   let openedSettings = 0;
   let activatedTabs = [];
   const input = { value: 'What did we decide?', disabled: false, style: {}, scrollHeight: 24, focus() {} };
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const source = readAppSource();
   const libHelpers = source.slice(source.indexOf('function usableSummaryModels('), source.indexOf('function summaryModelHasFiles('));
   const start = source.indexOf('const chatState = {');
   const end = source.indexOf('function setupChatWorkspace()', start);
@@ -455,7 +454,7 @@ test('sendCurrentChatQuestion and sendChatQuestionText refuse to send and never 
 });
 
 test('toasts drop the prefix Electron adds to errors from main', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8').replace(/\r\n/g, '\n');
+  const source = readAppSource();
   const functionSource = (name) => {
     const start = source.indexOf(`function ${name}(`);
     return source.slice(start, source.indexOf('\n}\n', start) + 2);

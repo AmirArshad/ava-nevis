@@ -2,12 +2,11 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
+const { readAppSource } = require('./renderer-source-helpers');
 const tagHelpers = require('../../src/renderer/tag-helpers');
 
-const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+const source = readAppSource();
 
 function loadRendererFunctions(context, ranges) {
   vm.createContext(context);

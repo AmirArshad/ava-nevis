@@ -5,17 +5,17 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
 const vm = require('node:vm');
 
-const { ROOT, readUtf8, extractTopLevelFunctionSource } = require('./source-scan-helpers');
+const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 const downloadsHelpers = require('../../src/renderer/downloads-indicator-helpers');
 const engineHelpers = require('../../src/renderer/transcription-engine-helpers');
 const historyDetailHelpers = require('../../src/renderer/history-detail-helpers');
 const recordBannerHelpers = require('../../src/renderer/record-banner-helpers');
 const aiAddonUiHelpers = require('../../src/renderer/ai-addon-ui-helpers');
 
-const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+const appSource = readAppSource();
 
 const SETTING_UP = { title: 'Setting up Parakeet v3…', button: 'View progress' };
 const SET_UP = { title: 'Set up Parakeet v3 to transcribe recordings', button: 'Set up Parakeet' };

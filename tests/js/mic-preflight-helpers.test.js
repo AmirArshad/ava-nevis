@@ -2,9 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
+const { readAppSource } = require('./renderer-source-helpers');
 
 const {
   MIC_PREFLIGHT_STATES,
@@ -429,7 +428,7 @@ test('createMicPreflightController stops late-resolving getUserMedia streams and
 });
 
 test('renderMicPreflightState keeps 18px reserved status line, uses scaleX, marks fallback amber, and disables empty mic selection', () => {
-  const appSource = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'app.js'), 'utf8');
+  const appSource = readAppSource();
   const start = appSource.indexOf('let micPreflightController = null;');
   const end = appSource.indexOf('function setupMicPreflightControls()', start);
   assert.notEqual(start, -1);
@@ -685,7 +684,7 @@ function parakeetStateSource(appSource) {
 }
 
 test('startRecording transitions synchronously to starting before awaiting stopMicPreflight', async () => {
-  const appSource = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const appSource = readAppSource();
   const start = appSource.indexOf('async function startRecording(');
   const end = appSource.indexOf('async function stopRecording(', start);
   assert.notEqual(start, -1);
@@ -747,7 +746,7 @@ test('startRecording transitions synchronously to starting before awaiting stopM
 test('a Parakeet status check that hangs or fails never blocks Start', async () => {
   const { PRE_RECORD_STATUS_TIMEOUT_MS, readPreRecordParakeetStatus } = require('../../src/renderer/record-banner-helpers');
   assert.ok(PRE_RECORD_STATUS_TIMEOUT_MS > 0 && PRE_RECORD_STATUS_TIMEOUT_MS <= 5000);
-  const appSource = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const appSource = readAppSource();
   const source = parakeetStateSource(appSource) + appSource.slice(
     appSource.indexOf('async function startRecording('),
     appSource.indexOf('async function stopRecording('),

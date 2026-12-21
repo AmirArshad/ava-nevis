@@ -2,14 +2,13 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
 const vm = require('node:vm');
 
-const { ROOT, readUtf8 } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 const gpuStatusHelpers = require('../../src/renderer/gpu-status-helpers');
 const gpuSettingsHelpers = require('../../src/renderer/gpu-settings-helpers');
 
-const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+const appSource = readAppSource();
 
 function extractBalancedSource(source, startMarker) {
   const start = source.indexOf(startMarker);

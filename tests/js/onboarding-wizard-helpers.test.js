@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const { ROOT, readUtf8, extractTopLevelFunctionSource } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 
 const {
   ONBOARDING_VERSION,
@@ -924,7 +925,7 @@ test('resolveOnboardingFocusTrapAction wraps Tab / Shift+Tab and maps Escape to 
 test('index.html, styles.css, and app.js wire accessible onboarding wizard without forbidden identifiers or auto-downloads', () => {
   const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
   const css = readUtf8(path.join(ROOT, 'src/renderer/styles.css'));
-  const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+  const appSource = readAppSource();
 
   // Forbidden legacy identifiers must never appear
   assert.doesNotMatch(html, /id="ftue-modal"|showFirstTimeSetup/);
@@ -997,7 +998,7 @@ test('index.html, styles.css, and app.js wire accessible onboarding wizard witho
 });
 
 test('maybeOpenOnboardingWizard behavioral test: fresh install opens without starting downloads; upgrade marks complete silently', () => {
-  const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+  const appSource = readAppSource();
   const start = appSource.indexOf('function maybeOpenOnboardingWizard(');
   assert.notEqual(start, -1);
   const open = appSource.indexOf('{', start);
@@ -1063,7 +1064,6 @@ test('maybeOpenOnboardingWizard behavioral test: fresh install opens without sta
   assert.equal(noModal.opened.length, 0);
 });
 
-const readAppSource = () => readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
 
 // First get-ai-addon-status reply on a healthy Linux GPU: unsupported only because
 // the CUDA probe is still running.

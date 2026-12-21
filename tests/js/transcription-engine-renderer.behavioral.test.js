@@ -6,12 +6,13 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const { ROOT, readUtf8 } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 const engineHelpers = require('../../src/renderer/transcription-engine-helpers');
 const {
   isMeetingTranscriptionRetryable,
 } = require('../../src/renderer/summary-ui-helpers');
 
-const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+const appSource = readAppSource();
 
 function extractBalancedSource(source, startMarker) {
   const start = source.indexOf(startMarker);

@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
+const { readAppSource } = require('./renderer-source-helpers');
 
 const { createRecorderService } = require('../../src/main/recorder-service');
 const { createTranscriptionService } = require('../../src/main/transcription-service');
@@ -15,7 +16,6 @@ const {
 } = require('../../src/main-process/recorder-output-helpers');
 const catalog = require('../../src/main/transcription-engine-catalog');
 
-const APP_JS = path.join(__dirname, '../../src/renderer/app.js');
 
 function createProcess() {
   const proc = new EventEmitter();
@@ -279,7 +279,7 @@ test('quit save excludes a pending row when the request is not stored', async ()
 });
 
 test('renderer stop uses the capture snapshot instead of live settings', () => {
-  const source = fs.readFileSync(APP_JS, 'utf8');
+  const source = readAppSource();
   assert.match(source, /activeRecordingTranscriptionSelection = snapshotTranscriptionSelection\(\)/);
   assert.match(source, /transcriptionSelection: activeRecordingTranscriptionSelection/);
   assert.match(
@@ -644,7 +644,7 @@ test('a stop that fails and is retried still reports audio only, and the next re
 });
 
 test('renderer stop keeps the audio-only choice until a stop returns, then uses main\'s answer', async () => {
-  const source = fs.readFileSync(APP_JS, 'utf8').replace(/\r\n/g, '\n');
+  const source = readAppSource();
   const start = source.indexOf('async function stopRecording() {');
   const stopSource = source.slice(start, source.indexOf('async function discardRecording() {', start));
   const transcribed = [];

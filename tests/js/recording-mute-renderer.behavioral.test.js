@@ -10,17 +10,17 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
 const vm = require('node:vm');
 
-const { ROOT, readUtf8, extractTopLevelFunctionSource } = require('./source-scan-helpers');
+const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 const recordingStateHelpers = require('../../src/renderer/recording-state-helpers');
 const {
   getIdleStatusPillText,
   getRecordButtonLabel,
 } = require('../../src/renderer/transcription-activity-helpers');
 
-const appSource = readUtf8(path.join(ROOT, 'src/renderer/app.js')).replace(/\r\n/g, '\n');
+const appSource = readAppSource();
 
 function extractFn(name) {
   const fnSource = extractTopLevelFunctionSource(appSource, name);

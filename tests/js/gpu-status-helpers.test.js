@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { readAppSource } = require('./renderer-source-helpers');
 
 const {
   STORE_NVIDIA_URLS,
@@ -168,7 +169,7 @@ test('buildStoreGpuStatusViewModel surfaces visible recheckError guidance when r
 });
 
 test('Settings displays the rejected recheck error alongside the last known GPU status', async () => {
-  const app = fs.readFileSync(path.join(__dirname, '../../src/renderer/app.js'), 'utf8');
+  const app = readAppSource();
   const handlers = app.slice(app.indexOf('function renderStoreGpuStatusPanel('), app.indexOf('\nasync function ', app.indexOf('async function recheckStoreSystemCuda(') + 1));
   const elements = {
     'store-gpu-panel': { hidden: true },
