@@ -176,71 +176,71 @@ function createRecorderService(deps) {
   }
 
   // Single shared recording lifecycle state — never copy these lets into main.js.
-  let pythonProcess = null;
-  let recordingStartTime = null;
-  let powerSaveId = null;
-  let recordingHeartbeat = null;
-  let lastLevelUpdate = null;
-  let heartbeatLostWarningActive = false;
-  let recordingStopPromise = null;
-  let recordingCancelPromise = null;
-  let stopCommandSent = false;
-  let cancelCommandSent = false;
-  let retireActiveCancelAttempt = null;
-  /** Settles an in-flight start-recording Promise when cancel wins during starting. */
-  let activeStartupCancelSettle = null;
-  /**
-   * Monotonic cancel generation for start attempts.
-   * Each start snapshots the value before admission; cancel bumps it so a discarded
-   * waiter cannot spawn even if a later Start clears other renderer state.
-   */
-  let startupCancelGeneration = 0;
-  let recordingSessionCounter = 0;
-  let activeRecordingSessionId = null;
-  let publishedCaptureState = {
-    state: 'idle',
-    sessionId: null,
-    startedAt: null,
-    captureMode: DEFAULT_CAPTURE_MODE,
-    mutedSources: { mic: false, desktop: false },
-    desktopDegraded: false,
-  };
-  /** Capture mode of the in-flight/active recording (main-process authority). */
-  let activeCaptureMode = DEFAULT_CAPTURE_MODE;
-  let activeMutedSources = { mic: false, desktop: false };
-  let pendingMuteAcks = { mic: 0, desktop: 0 };
-  let activeDesktopDegraded = false;
-  let activeCaptureTranscriptionRequest = null;
-  // The user chose to keep this capture without transcribing it. Lives exactly as long as the request.
-  let activeCaptureAudioOnly = false;
-  // Last structured result seen by the live stdout listener (not only stop buffer).
-  let lastLiveRecorderResult = null;
-  // Suppress unexpected_exit UI after a stop-timeout force-kill (renderer already failed).
-  let suppressUnexpectedExitAfterStopTimeout = false;
+  const recorderState = { pythonProcess: null,
+    recordingStartTime: null,
+    powerSaveId: null,
+    recordingHeartbeat: null,
+    lastLevelUpdate: null,
+    heartbeatLostWarningActive: false,
+    recordingStopPromise: null,
+    recordingCancelPromise: null,
+    stopCommandSent: false,
+    cancelCommandSent: false,
+    retireActiveCancelAttempt: null,
+    /** Settles an in-flight start-recording Promise when cancel wins during starting. */
+    activeStartupCancelSettle: null,
+    /**
+     * Monotonic cancel generation for start attempts.
+     * Each start snapshots the value before admission; cancel bumps it so a discarded
+     * waiter cannot spawn even if a later Start clears other renderer state.
+     */
+    startupCancelGeneration: 0,
+    recordingSessionCounter: 0,
+    activeRecordingSessionId: null,
+    publishedCaptureState: {
+      state: 'idle',
+      sessionId: null,
+      startedAt: null,
+      captureMode: DEFAULT_CAPTURE_MODE,
+      mutedSources: { mic: false, desktop: false },
+      desktopDegraded: false,
+    },
+    /** Capture mode of the in-flight/active recording (main-process authority). */
+    activeCaptureMode: DEFAULT_CAPTURE_MODE,
+    activeMutedSources: { mic: false, desktop: false },
+    pendingMuteAcks: { mic: 0, desktop: 0 },
+    activeDesktopDegraded: false,
+    activeCaptureTranscriptionRequest: null,
+    // The user chose to keep this capture without transcribing it. Lives exactly as long as the request.
+    activeCaptureAudioOnly: false,
+    // Last structured result seen by the live stdout listener (not only stop buffer).
+    lastLiveRecorderResult: null,
+    // Suppress unexpected_exit UI after a stop-timeout force-kill (renderer already failed).
+    suppressUnexpectedExitAfterStopTimeout: false,
+    // In-flight quit-cancel persist; stop IPC awaits this before returning so the
+    // alreadyPersistedForQuit flag is visible (avoids double transcribe/save).
+    quitStopRecoveryPromise: null,
+    diskSpaceMonitor: null,
+    lastEmittedDiskSpaceLevel: null,
+
+    // Interrupted-capture recovery (Task 10). Process-owned; push is invalidation only.
+    recoveryStatus: 'idle', // idle|discovering|available|recovering|error
+    /** @type {Array<object>} */
+    recoveryInternalCandidates: [],
+    /** @type {Array<object>} */
+    recoveryFailed: [],
+    recoveryActiveCandidateIndex: null,
+    recoveryPromptClaimed: false,
+    recoveryActionPromise: null,
+    recoveryProcess: null,
+    recoveryScanImportPending: false,
+    /** Recovered audio whose capture-time request is not staged or excluded yet. */
+    pendingRecoveredSelections: [],
+    recoveryProgressMessage: null,
+    recoveryLastBatchSize: 0,
+    recoveryLastSuccessCount: 0 };
   // Audio paths persisted by quit-cancel recovery; stop IPC should not re-save/transcribe.
   const quitPersistedAudioPaths = new Set();
-  // In-flight quit-cancel persist; stop IPC awaits this before returning so the
-  // alreadyPersistedForQuit flag is visible (avoids double transcribe/save).
-  let quitStopRecoveryPromise = null;
-  let diskSpaceMonitor = null;
-  let lastEmittedDiskSpaceLevel = null;
-
-  // Interrupted-capture recovery (Task 10). Process-owned; push is invalidation only.
-  let recoveryStatus = 'idle'; // idle|discovering|available|recovering|error
-  /** @type {Array<object>} */
-  let recoveryInternalCandidates = [];
-  /** @type {Array<object>} */
-  let recoveryFailed = [];
-  let recoveryActiveCandidateIndex = null;
-  let recoveryPromptClaimed = false;
-  let recoveryActionPromise = null;
-  let recoveryProcess = null;
-  let recoveryScanImportPending = false;
-  /** Recovered audio whose capture-time request is not staged or excluded yet. */
-  let pendingRecoveredSelections = [];
-  let recoveryProgressMessage = null;
-  let recoveryLastBatchSize = 0;
-  let recoveryLastSuccessCount = 0;
 
   function diskSpaceLevelSeverity(level) {
     if (level === 'critical') {
@@ -253,17 +253,17 @@ function createRecorderService(deps) {
   }
 
   function stopDiskSpaceMonitor() {
-    if (diskSpaceMonitor) {
-      clearIntervalFn(diskSpaceMonitor);
-      diskSpaceMonitor = null;
+    if (recorderState.diskSpaceMonitor) {
+      clearIntervalFn(recorderState.diskSpaceMonitor);
+      recorderState.diskSpaceMonitor = null;
     }
-    lastEmittedDiskSpaceLevel = null;
+    recorderState.lastEmittedDiskSpaceLevel = null;
   }
 
   async function evaluateDiskSpaceDuringRecording(sessionId) {
     if (
-      publishedCaptureState.state !== 'recording'
-      || activeRecordingSessionId !== sessionId
+      recorderState.publishedCaptureState.state !== 'recording'
+      || recorderState.activeRecordingSessionId !== sessionId
     ) {
       return;
     }
@@ -277,20 +277,20 @@ function createRecorderService(deps) {
     }
 
     if (
-      publishedCaptureState.state !== 'recording'
-      || activeRecordingSessionId !== sessionId
+      recorderState.publishedCaptureState.state !== 'recording'
+      || recorderState.activeRecordingSessionId !== sessionId
     ) {
       return;
     }
 
     const level = result?.level || null;
     const nextSeverity = diskSpaceLevelSeverity(level);
-    const previousSeverity = diskSpaceLevelSeverity(lastEmittedDiskSpaceLevel);
+    const previousSeverity = diskSpaceLevelSeverity(recorderState.lastEmittedDiskSpaceLevel);
     if (nextSeverity <= previousSeverity) {
       return;
     }
 
-    lastEmittedDiskSpaceLevel = level;
+    recorderState.lastEmittedDiskSpaceLevel = level;
     const message = result.warning
       || (level === 'critical'
         ? 'Less than 2 GB is available. Long recordings may run out of space.'
@@ -325,31 +325,31 @@ function createRecorderService(deps) {
     const intervalMs = Number.isFinite(diskSpaceCheckIntervalMs) && diskSpaceCheckIntervalMs > 0
       ? diskSpaceCheckIntervalMs
       : 5 * 60 * 1000;
-    diskSpaceMonitor = setIntervalFn(() => {
+    recorderState.diskSpaceMonitor = setIntervalFn(() => {
       evaluateDiskSpaceDuringRecording(sessionId).catch((error) => {
         console.warn('Recording disk-space monitor error:', error?.message || error);
       });
     }, intervalMs);
   }
 
-  function publishCaptureState(state, sessionId = activeRecordingSessionId, startedAt = recordingStartTime) {
-    const previousState = publishedCaptureState.state;
+  function publishCaptureState(state, sessionId = recorderState.activeRecordingSessionId, startedAt = recorderState.recordingStartTime) {
+    const previousState = recorderState.publishedCaptureState.state;
     const isIdle = state === 'idle';
-    publishedCaptureState = {
+    recorderState.publishedCaptureState = {
       state,
       sessionId: Number.isInteger(sessionId) ? sessionId : null,
       startedAt: Number.isFinite(startedAt) ? startedAt : null,
       // Authoritative capture mode so a reloaded/hydrated renderer restores
       // source-accurate status copy and visualizer tracks instead of assuming
       // the two-source default. Idle carries the default.
-      captureMode: isIdle ? DEFAULT_CAPTURE_MODE : activeCaptureMode,
+      captureMode: isIdle ? DEFAULT_CAPTURE_MODE : recorderState.activeCaptureMode,
       mutedSources: isIdle
         ? { mic: false, desktop: false }
         : {
-          mic: Boolean(activeMutedSources.mic),
-          desktop: Boolean(activeMutedSources.desktop),
+          mic: Boolean(recorderState.activeMutedSources.mic),
+          desktop: Boolean(recorderState.activeMutedSources.desktop),
         },
-      desktopDegraded: isIdle ? false : Boolean(activeDesktopDegraded),
+      desktopDegraded: isIdle ? false : Boolean(recorderState.activeDesktopDegraded),
     };
     try {
       onCaptureStateChanged(getCaptureState());
@@ -357,15 +357,15 @@ function createRecorderService(deps) {
       console.warn('onCaptureStateChanged failed:', error?.message || error);
     }
     // When capture returns to idle, re-push recovery so a deferred prompt claim can fire.
-    if (previousState !== 'idle' && state === 'idle' && recoveryStatus === 'available') {
+    if (previousState !== 'idle' && state === 'idle' && recorderState.recoveryStatus === 'available') {
       publishRecoveryStateInvalidation();
     }
   }
 
   function getCaptureState() {
     return {
-      ...publishedCaptureState,
-      mutedSources: { ...publishedCaptureState.mutedSources },
+      ...recorderState.publishedCaptureState,
+      mutedSources: { ...recorderState.publishedCaptureState.mutedSources },
     };
   }
 
@@ -408,13 +408,13 @@ function createRecorderService(deps) {
   }
 
   function buildRecoveryStateSnapshot({ claimPrompt = false } = {}) {
-    const displayCandidates = recoveryInternalCandidates.map(toDisplayCandidate);
+    const displayCandidates = recorderState.recoveryInternalCandidates.map(toDisplayCandidate);
     let totals = computeRecoveryTotals(displayCandidates);
     // Scan-import-only pending: keep a non-zero count so Dismiss cannot hide the banner.
-    if (totals.count === 0 && recoveryScanImportPending
-        && (recoveryLastSuccessCount > 0 || pendingRecoveredSelections.length > 0)) {
+    if (totals.count === 0 && recorderState.recoveryScanImportPending
+        && (recorderState.recoveryLastSuccessCount > 0 || recorderState.pendingRecoveredSelections.length > 0)) {
       totals = {
-        count: Math.max(recoveryLastSuccessCount, pendingRecoveredSelections.length),
+        count: Math.max(recorderState.recoveryLastSuccessCount, recorderState.pendingRecoveredSelections.length),
         approxBytes: null,
       };
     }
@@ -423,28 +423,28 @@ function createRecorderService(deps) {
     if (
       claimPrompt
       && captureIdle
-      && recoveryStatus === 'available'
-      && (displayCandidates.length > 0 || recoveryScanImportPending)
-      && !recoveryPromptClaimed
+      && recorderState.recoveryStatus === 'available'
+      && (displayCandidates.length > 0 || recorderState.recoveryScanImportPending)
+      && !recorderState.recoveryPromptClaimed
     ) {
-      recoveryPromptClaimed = true;
+      recorderState.recoveryPromptClaimed = true;
       promptEligible = true;
     }
     return {
-      status: recoveryStatus,
+      status: recorderState.recoveryStatus,
       candidates: displayCandidates,
       totals,
-      activeCandidateIndex: recoveryActiveCandidateIndex,
-      failed: recoveryFailed.map((entry) => ({
+      activeCandidateIndex: recorderState.recoveryActiveCandidateIndex,
+      failed: recorderState.recoveryFailed.map((entry) => ({
         candidateIndex: entry.candidateIndex,
         code: entry.code || 'RECOVERY_FAILED',
         message: sanitizeRecoveryMessage(entry.message),
       })),
       promptEligible,
-      progressMessage: recoveryProgressMessage,
-      lastBatchSize: recoveryLastBatchSize || null,
-      lastSuccessCount: recoveryLastSuccessCount || null,
-      scanImportPending: Boolean(recoveryScanImportPending),
+      progressMessage: recorderState.recoveryProgressMessage,
+      lastBatchSize: recorderState.recoveryLastBatchSize || null,
+      lastSuccessCount: recorderState.recoveryLastSuccessCount || null,
+      scanImportPending: Boolean(recorderState.recoveryScanImportPending),
     };
   }
 
@@ -457,7 +457,7 @@ function createRecorderService(deps) {
   }
 
   function setRecoveryStatus(nextStatus, { invalidate = true } = {}) {
-    recoveryStatus = nextStatus;
+    recorderState.recoveryStatus = nextStatus;
     if (invalidate) {
       publishRecoveryStateInvalidation();
     }
@@ -493,7 +493,7 @@ function createRecorderService(deps) {
       ...extraArgs,
     ]);
     const python = spawnTrackedPython(args, { cwd: pythonConfig.backendPath });
-    recoveryProcess = python;
+    recorderState.recoveryProcess = python;
     const processOutput = collectPythonProcessOutput(python, { jsonResult: true });
 
     return new Promise((resolve, reject) => {
@@ -513,8 +513,8 @@ function createRecorderService(deps) {
       };
 
       python.on('close', (code) => {
-        if (recoveryProcess === python) {
-          recoveryProcess = null;
+        if (recorderState.recoveryProcess === python) {
+          recorderState.recoveryProcess = null;
         }
         if (timedOut) {
           finish(reject, new Error('Capture recovery timed out.'));
@@ -535,8 +535,8 @@ function createRecorderService(deps) {
         }
       });
       python.on('error', (error) => {
-        if (recoveryProcess === python) {
-          recoveryProcess = null;
+        if (recorderState.recoveryProcess === python) {
+          recorderState.recoveryProcess = null;
         }
         if (timedOut) {
           finish(reject, new Error('Capture recovery timed out.'));
@@ -554,8 +554,8 @@ function createRecorderService(deps) {
             } catch (_) {
               // Best-effort terminate.
             }
-            if (recoveryProcess === python) {
-              recoveryProcess = null;
+            if (recorderState.recoveryProcess === python) {
+              recorderState.recoveryProcess = null;
             }
             finish(reject, new Error('Capture recovery timed out.'));
           })();
@@ -572,7 +572,7 @@ function createRecorderService(deps) {
   }
 
   async function discoverInterruptedCaptures({ unrefTimeout = false } = {}) {
-    if (recoveryStatus === 'recovering') {
+    if (recorderState.recoveryStatus === 'recovering') {
       return buildRecoveryStateSnapshot();
     }
     setRecoveryStatus('discovering');
@@ -587,10 +587,10 @@ function createRecorderService(deps) {
             || `Discovery exited with code ${code}`,
         );
       }
-      pendingRecoveredSelections = mergeRecoveredSelections(pendingRecoveredSelections,
+      recorderState.pendingRecoveredSelections = mergeRecoveredSelections(recorderState.pendingRecoveredSelections,
         Array.isArray(result.handoffs) ? result.handoffs : []);
       const candidates = Array.isArray(result.candidates) ? result.candidates : [];
-      recoveryInternalCandidates = candidates
+      recorderState.recoveryInternalCandidates = candidates
         .filter((item) => item && typeof item.captureDir === 'string' && item.captureDir)
         .map((item) => ({
           captureDir: item.captureDir,
@@ -605,45 +605,45 @@ function createRecorderService(deps) {
             ? { transcriptionSelection: item.transcriptionSelection }
             : {}),
         }));
-      recoveryFailed = [];
-      recoveryActiveCandidateIndex = null;
-      recoveryProgressMessage = null;
-      recoveryScanImportPending = pendingRecoveredSelections.length > 0;
-      if (recoveryInternalCandidates.length > 0 || pendingRecoveredSelections.length > 0) {
+      recorderState.recoveryFailed = [];
+      recorderState.recoveryActiveCandidateIndex = null;
+      recorderState.recoveryProgressMessage = null;
+      recorderState.recoveryScanImportPending = recorderState.pendingRecoveredSelections.length > 0;
+      if (recorderState.recoveryInternalCandidates.length > 0 || recorderState.pendingRecoveredSelections.length > 0) {
         setRecoveryStatus('available');
       } else {
         setRecoveryStatus('idle');
       }
     } catch (error) {
       console.warn('Interrupted capture discovery failed:', error?.message || error);
-      recoveryInternalCandidates = [];
-      recoveryFailed = [{
+      recorderState.recoveryInternalCandidates = [];
+      recorderState.recoveryFailed = [{
         candidateIndex: null,
         code: 'DISCOVERY_FAILED',
         message: sanitizeRecoveryMessage(error?.message || 'Discovery failed'),
       }];
-      recoveryActiveCandidateIndex = null;
-      recoveryProgressMessage = null;
+      recorderState.recoveryActiveCandidateIndex = null;
+      recorderState.recoveryProgressMessage = null;
       setRecoveryStatus('error');
     }
     return buildRecoveryStateSnapshot();
   }
 
   function notifyScanImportSucceeded() {
-    if (!recoveryScanImportPending) {
+    if (!recorderState.recoveryScanImportPending) {
       return;
     }
-    recoveryScanImportPending = false;
+    recorderState.recoveryScanImportPending = false;
     if (
-      recoveryStatus === 'error'
-      && recoveryInternalCandidates.length === 0
-      && recoveryFailed.every((entry) => entry.code === 'SCAN_IMPORT_FAILED')
+      recorderState.recoveryStatus === 'error'
+      && recorderState.recoveryInternalCandidates.length === 0
+      && recorderState.recoveryFailed.every((entry) => entry.code === 'SCAN_IMPORT_FAILED')
     ) {
-      recoveryFailed = [];
+      recorderState.recoveryFailed = [];
       setRecoveryStatus('idle');
       return;
     }
-    if (recoveryStatus === 'available' && recoveryInternalCandidates.length === 0) {
+    if (recorderState.recoveryStatus === 'available' && recorderState.recoveryInternalCandidates.length === 0) {
       setRecoveryStatus('idle');
       return;
     }
@@ -656,12 +656,12 @@ function createRecorderService(deps) {
   }
 
   function deferRecordingRecovery() {
-    if (recoveryStatus === 'error') {
+    if (recorderState.recoveryStatus === 'error') {
       // Dismiss: error → available over unresolved work; banner stays visible.
-      recoveryFailed = [];
-      recoveryActiveCandidateIndex = null;
-      recoveryProgressMessage = null;
-      if (recoveryInternalCandidates.length > 0 || recoveryScanImportPending) {
+      recorderState.recoveryFailed = [];
+      recorderState.recoveryActiveCandidateIndex = null;
+      recorderState.recoveryProgressMessage = null;
+      if (recorderState.recoveryInternalCandidates.length > 0 || recorderState.recoveryScanImportPending) {
         setRecoveryStatus('available');
       } else {
         setRecoveryStatus('idle');
@@ -669,9 +669,9 @@ function createRecorderService(deps) {
       return buildRecoveryStateSnapshot();
     }
 
-    if (recoveryStatus === 'available') {
+    if (recorderState.recoveryStatus === 'available') {
       // Later: stay available; consume prompt eligibility for this launch.
-      recoveryPromptClaimed = true;
+      recorderState.recoveryPromptClaimed = true;
       publishRecoveryStateInvalidation();
       return buildRecoveryStateSnapshot();
     }
@@ -756,20 +756,20 @@ function createRecorderService(deps) {
       };
     }
 
-    const batch = recoveryInternalCandidates.slice();
-    if (batch.length === 0 && !recoveryScanImportPending && pendingRecoveredSelections.length === 0) {
+    const batch = recorderState.recoveryInternalCandidates.slice();
+    if (batch.length === 0 && !recorderState.recoveryScanImportPending && recorderState.pendingRecoveredSelections.length === 0) {
       recordingsMaintenanceGate.release('recovery');
       setRecoveryStatus('idle');
       return { success: true, recovered: 0, failed: 0 };
     }
 
     setRecoveryStatus('recovering');
-    recoveryFailed = [];
-    recoveryActiveCandidateIndex = 0;
-    recoveryProgressMessage = null;
-    recoveryLastBatchSize = batch.length || recoveryLastBatchSize || recoveryLastSuccessCount || 0;
+    recorderState.recoveryFailed = [];
+    recorderState.recoveryActiveCandidateIndex = 0;
+    recorderState.recoveryProgressMessage = null;
+    recorderState.recoveryLastBatchSize = batch.length || recorderState.recoveryLastBatchSize || recorderState.recoveryLastSuccessCount || 0;
     if (batch.length > 0) {
-      recoveryLastSuccessCount = 0;
+      recorderState.recoveryLastSuccessCount = 0;
     }
 
     const unresolved = [];
@@ -788,7 +788,7 @@ function createRecorderService(deps) {
           break;
         }
 
-        recoveryActiveCandidateIndex = index;
+        recorderState.recoveryActiveCandidateIndex = index;
         publishRecoveryStateInvalidation();
         const candidate = batch[index];
         try {
@@ -807,7 +807,7 @@ function createRecorderService(deps) {
               message: outcome.message || 'Recovery failed',
             };
             unresolved.push(failure);
-            recoveryFailed.push({
+            recorderState.recoveryFailed.push({
               candidateIndex: index,
               code: failure.code,
               message: failure.message,
@@ -821,7 +821,7 @@ function createRecorderService(deps) {
             message: error?.message || 'Recovery failed',
           };
           unresolved.push(failure);
-          recoveryFailed.push({
+          recorderState.recoveryFailed.push({
             candidateIndex: index,
             code: failure.code,
             message: failure.message,
@@ -831,10 +831,10 @@ function createRecorderService(deps) {
       }
 
       const anySucceeded = unresolved.length < batch.length;
-      const selectionsForScan = mergeRecoveredSelections(pendingRecoveredSelections, recoveredItems);
+      const selectionsForScan = mergeRecoveredSelections(recorderState.pendingRecoveredSelections, recoveredItems);
       let scanOk = true;
       let selectionHookRan = false;
-      if ((anySucceeded || recoveryScanImportPending || selectionsForScan.length > 0) && typeof scanRecordings === 'function') {
+      if ((anySucceeded || recorderState.recoveryScanImportPending || selectionsForScan.length > 0) && typeof scanRecordings === 'function') {
         // Hand off recovery → scan without releasing to idle (blocks start).
         if (heldOwner === 'recovery' && recordingsMaintenanceGate.transfer('recovery', 'scan')) {
           heldOwner = 'scan';
@@ -848,7 +848,7 @@ function createRecorderService(deps) {
             heldOwner = 'scan';
           } else {
             scanOk = false;
-            recoveryScanImportPending = true;
+            recorderState.recoveryScanImportPending = true;
           }
         }
 
@@ -861,52 +861,52 @@ function createRecorderService(deps) {
                 await stageRecoveredTranscriptionRequests(selectionsForScan);
               },
             });
-            pendingRecoveredSelections = [];
-            recoveryScanImportPending = false;
+            recorderState.pendingRecoveredSelections = [];
+            recorderState.recoveryScanImportPending = false;
           } catch (error) {
             scanOk = false;
-            recoveryScanImportPending = true;
+            recorderState.recoveryScanImportPending = true;
           }
         }
       } else if (selectionsForScan.length > 0) {
         scanOk = false;
-        recoveryScanImportPending = true;
+        recorderState.recoveryScanImportPending = true;
       }
       if (!scanOk && !selectionHookRan) {
-        pendingRecoveredSelections = selectionsForScan;
+        recorderState.pendingRecoveredSelections = selectionsForScan;
       }
 
       if (unresolved.length === 0 && scanOk) {
-        recoveryInternalCandidates = [];
-        pendingRecoveredSelections = [];
-        recoveryFailed = [];
-        recoveryActiveCandidateIndex = null;
-        recoveryProgressMessage = null;
-        recoveryLastBatchSize = 0;
-        recoveryLastSuccessCount = 0;
-        recoveryScanImportPending = false;
+        recorderState.recoveryInternalCandidates = [];
+        recorderState.pendingRecoveredSelections = [];
+        recorderState.recoveryFailed = [];
+        recorderState.recoveryActiveCandidateIndex = null;
+        recorderState.recoveryProgressMessage = null;
+        recorderState.recoveryLastBatchSize = 0;
+        recorderState.recoveryLastSuccessCount = 0;
+        recorderState.recoveryScanImportPending = false;
         setRecoveryStatus('idle');
         return { success: true, recovered: batch.length, failed: 0 };
       }
 
-      recoveryLastSuccessCount = batch.length > 0
+      recorderState.recoveryLastSuccessCount = batch.length > 0
         ? batch.length - unresolved.length
-        : recoveryLastSuccessCount;
-      recoveryInternalCandidates = unresolved.map((entry) => entry.candidate);
-      recoveryFailed = unresolved.map((entry, index) => ({
+        : recorderState.recoveryLastSuccessCount;
+      recorderState.recoveryInternalCandidates = unresolved.map((entry) => entry.candidate);
+      recorderState.recoveryFailed = unresolved.map((entry, index) => ({
         candidateIndex: index,
         code: entry.code || 'RECOVERY_FAILED',
         message: entry.message || 'Recovery failed',
       }));
       if (!scanOk) {
-        recoveryFailed.push({
+        recorderState.recoveryFailed.push({
           candidateIndex: null,
           code: 'SCAN_IMPORT_FAILED',
           message: 'Recovered audio still needs to be added to History.',
         });
       }
-      recoveryActiveCandidateIndex = null;
-      recoveryProgressMessage = null;
+      recorderState.recoveryActiveCandidateIndex = null;
+      recorderState.recoveryProgressMessage = null;
       setRecoveryStatus('error');
       const recoveredThisCall = batch.length > 0
         ? Math.max(0, batch.length - unresolved.length)
@@ -920,30 +920,30 @@ function createRecorderService(deps) {
       if (heldOwner) {
         recordingsMaintenanceGate.release(heldOwner);
       }
-      recoveryProcess = null;
+      recorderState.recoveryProcess = null;
     }
   }
 
   function recoverInterruptedCaptures() {
-    if (recoveryActionPromise) {
-      return recoveryActionPromise;
+    if (recorderState.recoveryActionPromise) {
+      return recorderState.recoveryActionPromise;
     }
 
-    const discoveryFailed = recoveryStatus === 'error'
-      && recoveryFailed.some((entry) => entry.code === 'DISCOVERY_FAILED');
+    const discoveryFailed = recorderState.recoveryStatus === 'error'
+      && recorderState.recoveryFailed.some((entry) => entry.code === 'DISCOVERY_FAILED');
     if (discoveryFailed) {
-      recoveryActionPromise = discoverInterruptedCaptures().finally(() => {
-        recoveryActionPromise = null;
+      recorderState.recoveryActionPromise = discoverInterruptedCaptures().finally(() => {
+        recorderState.recoveryActionPromise = null;
       });
-      return recoveryActionPromise;
+      return recorderState.recoveryActionPromise;
     }
 
     // Retry from error already has candidates narrowed to unresolved failures.
     // Scan-import-only Retry keeps an empty candidate list with the pending flag.
-    recoveryActionPromise = runRecoveryBatch().finally(() => {
-      recoveryActionPromise = null;
+    recorderState.recoveryActionPromise = runRecoveryBatch().finally(() => {
+      recorderState.recoveryActionPromise = null;
     });
-    return recoveryActionPromise;
+    return recorderState.recoveryActionPromise;
   }
 
   function clearRecordingRuntimeState(reason, options = {}) {
@@ -953,38 +953,38 @@ function createRecorderService(deps) {
       publishIdle = true,
     } = options;
 
-    if (expectedProcess && pythonProcess && pythonProcess !== expectedProcess) {
+    if (expectedProcess && recorderState.pythonProcess && recorderState.pythonProcess !== expectedProcess) {
       return false;
     }
-    if (expectedSessionId !== undefined && activeRecordingSessionId !== expectedSessionId) {
+    if (expectedSessionId !== undefined && recorderState.activeRecordingSessionId !== expectedSessionId) {
       return false;
     }
 
-    if (recordingHeartbeat) {
-      clearInterval(recordingHeartbeat);
-      recordingHeartbeat = null;
+    if (recorderState.recordingHeartbeat) {
+      clearInterval(recorderState.recordingHeartbeat);
+      recorderState.recordingHeartbeat = null;
       console.log(`Recording heartbeat monitor stopped (${reason})`);
     }
 
     stopDiskSpaceMonitor();
 
-    pythonProcess = null;
-    recordingStartTime = null;
-    activeRecordingSessionId = null;
-    lastLevelUpdate = null;
-    heartbeatLostWarningActive = false;
-    lastLiveRecorderResult = null;
-    suppressUnexpectedExitAfterStopTimeout = false;
+    recorderState.pythonProcess = null;
+    recorderState.recordingStartTime = null;
+    recorderState.activeRecordingSessionId = null;
+    recorderState.lastLevelUpdate = null;
+    recorderState.heartbeatLostWarningActive = false;
+    recorderState.lastLiveRecorderResult = null;
+    recorderState.suppressUnexpectedExitAfterStopTimeout = false;
     disableRecordingPowerSaveBlocker(reason);
     resetStopWorkflowState();
 
-    activeCaptureTranscriptionRequest = null;
-    activeCaptureAudioOnly = false;
-    activeMutedSources = { mic: false, desktop: false };
-    pendingMuteAcks = { mic: 0, desktop: 0 };
-    activeDesktopDegraded = false;
+    recorderState.activeCaptureTranscriptionRequest = null;
+    recorderState.activeCaptureAudioOnly = false;
+    recorderState.activeMutedSources = { mic: false, desktop: false };
+    recorderState.pendingMuteAcks = { mic: 0, desktop: 0 };
+    recorderState.activeDesktopDegraded = false;
     if (publishIdle) {
-      activeCaptureMode = DEFAULT_CAPTURE_MODE;
+      recorderState.activeCaptureMode = DEFAULT_CAPTURE_MODE;
       publishCaptureState('idle', null, null);
     }
     return true;
@@ -1012,25 +1012,25 @@ function createRecorderService(deps) {
   }
 
   function disableRecordingPowerSaveBlocker(reason = 'recording stopped') {
-    if (powerSaveId !== null) {
-      powerSaveBlocker.stop(powerSaveId);
-      powerSaveId = null;
+    if (recorderState.powerSaveId !== null) {
+      powerSaveBlocker.stop(recorderState.powerSaveId);
+      recorderState.powerSaveId = null;
       console.log(`Power save blocker disabled (${reason})`);
     }
   }
 
   function resetStopWorkflowState() {
-    recordingStopPromise = null;
-    recordingCancelPromise = null;
-    retireActiveCancelAttempt = null;
-    stopCommandSent = false;
-    cancelCommandSent = false;
+    recorderState.recordingStopPromise = null;
+    recorderState.recordingCancelPromise = null;
+    recorderState.retireActiveCancelAttempt = null;
+    recorderState.stopCommandSent = false;
+    recorderState.cancelCommandSent = false;
   }
 
   function settleActiveStartupAsCancelled() {
-    if (typeof activeStartupCancelSettle === 'function') {
-      const settle = activeStartupCancelSettle;
-      activeStartupCancelSettle = null;
+    if (typeof recorderState.activeStartupCancelSettle === 'function') {
+      const settle = recorderState.activeStartupCancelSettle;
+      recorderState.activeStartupCancelSettle = null;
       try {
         settle();
       } catch (error) {
@@ -1100,27 +1100,27 @@ function createRecorderService(deps) {
   }
 
   function stopRecordingProcess() {
-    if (recordingCancelPromise || cancelCommandSent) {
-      return recordingCancelPromise || Promise.resolve({ success: true, cancelled: true });
+    if (recorderState.recordingCancelPromise || recorderState.cancelCommandSent) {
+      return recorderState.recordingCancelPromise || Promise.resolve({ success: true, cancelled: true });
     }
 
-    if (!pythonProcess) {
+    if (!recorderState.pythonProcess) {
       return Promise.resolve({ success: true });
     }
 
-    if (recordingStopPromise) {
-      return recordingStopPromise;
+    if (recorderState.recordingStopPromise) {
+      return recorderState.recordingStopPromise;
     }
 
-    if (recordingHeartbeat) {
-      clearInterval(recordingHeartbeat);
-      recordingHeartbeat = null;
+    if (recorderState.recordingHeartbeat) {
+      clearInterval(recorderState.recordingHeartbeat);
+      recorderState.recordingHeartbeat = null;
       console.log('Recording heartbeat monitor stopped');
     }
 
-    const currentProcess = pythonProcess;
-    let selectionSnapshot = activeCaptureTranscriptionRequest;
-    const audioOnlySnapshot = activeCaptureAudioOnly;
+    const currentProcess = recorderState.pythonProcess;
+    let selectionSnapshot = recorderState.activeCaptureTranscriptionRequest;
+    const audioOnlySnapshot = recorderState.activeCaptureAudioOnly;
 
     let sendFailed = false;
     const stopPromise = new Promise((resolve, reject) => {
@@ -1145,8 +1145,8 @@ function createRecorderService(deps) {
       };
 
       const finalizeState = () => {
-        selectionSnapshot = activeCaptureTranscriptionRequest || selectionSnapshot;
-        if (pythonProcess === currentProcess) {
+        selectionSnapshot = recorderState.activeCaptureTranscriptionRequest || selectionSnapshot;
+        if (recorderState.pythonProcess === currentProcess) {
           clearRecordingRuntimeState('recording completed', {
             expectedProcess: currentProcess,
           });
@@ -1194,12 +1194,12 @@ function createRecorderService(deps) {
       currentProcess.once('close', closeHandler);
 
       try {
-        if (stopCommandSent) {
+        if (recorderState.stopCommandSent) {
           return;
         }
 
         currentProcess.stdin.write('stop\n');
-        stopCommandSent = true;
+        recorderState.stopCommandSent = true;
         publishCaptureState('stopping');
       } catch (error) {
         settled = true;
@@ -1212,14 +1212,14 @@ function createRecorderService(deps) {
 
     // A stop that never reached the recorder is over: keeping its rejected promise would make every
     // retry fail the same way and hide the recorder's own exit.
-    recordingStopPromise = sendFailed ? null : stopPromise;
+    recorderState.recordingStopPromise = sendFailed ? null : stopPromise;
     return stopPromise;
   }
 
   function cancelRecordingProcess(expectedSessionId = null) {
     if (
       Number.isInteger(expectedSessionId)
-      && activeRecordingSessionId !== expectedSessionId
+      && recorderState.activeRecordingSessionId !== expectedSessionId
     ) {
       const error = new Error(
         'Recording session changed before cancel could run. (RECORDING_SESSION_MISMATCH)',
@@ -1228,7 +1228,7 @@ function createRecorderService(deps) {
       return Promise.reject(error);
     }
 
-    if (stopCommandSent || recordingStopPromise) {
+    if (recorderState.stopCommandSent || recorderState.recordingStopPromise) {
       const error = new Error(
         'Recording is already stopping and cannot be discarded. (RECORDING_STOP_IN_PROGRESS)',
       );
@@ -1236,29 +1236,29 @@ function createRecorderService(deps) {
       return Promise.reject(error);
     }
 
-    if (recordingCancelPromise) {
-      return recordingCancelPromise;
+    if (recorderState.recordingCancelPromise) {
+      return recorderState.recordingCancelPromise;
     }
 
     // Bump before any early return so a start still waiting on maintenance
     // admission cannot spawn after Cancel reported success — including when a
     // later Start B begins before the gate releases (attempt-scoped via generation).
-    startupCancelGeneration += 1;
+    recorderState.startupCancelGeneration += 1;
 
     const captureState = getCaptureState().state;
-    if (captureState === 'idle' && !activeStartupCancelSettle) {
+    if (captureState === 'idle' && !recorderState.activeStartupCancelSettle) {
       return Promise.resolve({ success: true, cancelled: true });
     }
 
-    if (recordingHeartbeat) {
-      clearInterval(recordingHeartbeat);
-      recordingHeartbeat = null;
+    if (recorderState.recordingHeartbeat) {
+      clearInterval(recorderState.recordingHeartbeat);
+      recorderState.recordingHeartbeat = null;
       console.log('Recording heartbeat monitor stopped (cancel)');
     }
 
     publishCaptureState('cancelling');
 
-    const currentProcess = pythonProcess;
+    const currentProcess = recorderState.pythonProcess;
     if (!currentProcess) {
       settleActiveStartupAsCancelled();
       clearRecordingRuntimeState('cancel with no recorder process');
@@ -1287,21 +1287,21 @@ function createRecorderService(deps) {
         currentProcess.removeListener('close', closeHandler);
       };
 
-      retireActiveCancelAttempt = (error) => {
-        if (settled || recordingCancelPromise !== cancelAttemptPromise) {
+      recorderState.retireActiveCancelAttempt = (error) => {
+        if (settled || recorderState.recordingCancelPromise !== cancelAttemptPromise) {
           return false;
         }
         settled = true;
         cleanupListeners();
-        recordingCancelPromise = null;
-        retireActiveCancelAttempt = null;
-        cancelCommandSent = false;
+        recorderState.recordingCancelPromise = null;
+        recorderState.retireActiveCancelAttempt = null;
+        recorderState.cancelCommandSent = false;
         reject(error);
         return true;
       };
 
       const finalizeState = () => {
-        if (pythonProcess === currentProcess) {
+        if (recorderState.pythonProcess === currentProcess) {
           settleActiveStartupAsCancelled();
           clearRecordingRuntimeState('recording cancelled', {
             expectedProcess: currentProcess,
@@ -1324,7 +1324,7 @@ function createRecorderService(deps) {
           return;
         }
         settled = true;
-        retireActiveCancelAttempt = null;
+        recorderState.retireActiveCancelAttempt = null;
         cleanupListeners();
         finalizeState();
 
@@ -1380,16 +1380,16 @@ function createRecorderService(deps) {
       currentProcess.once('close', closeHandler);
 
       try {
-        if (cancelCommandSent) {
+        if (recorderState.cancelCommandSent) {
           return;
         }
         currentProcess.stdin.write('cancel\n');
-        cancelCommandSent = true;
+        recorderState.cancelCommandSent = true;
       } catch (writeError) {
         // Starting/hung child may not accept stdin — terminate. Do not claim
         // success unless the child emits a cancelled result (closeHandler).
         console.warn('Could not send cancel to recorder; terminating child:', writeError.message);
-        cancelCommandSent = true;
+        recorderState.cancelCommandSent = true;
         Promise.resolve()
           .then(() => terminateProcessBestEffort(currentProcess))
           .catch(() => {
@@ -1402,14 +1402,14 @@ function createRecorderService(deps) {
       }
     });
 
-    recordingCancelPromise = cancelAttemptPromise;
+    recorderState.recordingCancelPromise = cancelAttemptPromise;
 
-    return recordingCancelPromise;
+    return recorderState.recordingCancelPromise;
   }
 
   async function waitForRecordingStop({ forceKillOnTimeout, timeoutMessage }) {
     const stopPromise = stopRecordingProcess();
-    const timeoutMs = getRecordingStopTimeoutMs(recordingStartTime);
+    const timeoutMs = getRecordingStopTimeoutMs(recorderState.recordingStartTime);
 
     let timeoutHandle;
 
@@ -1427,16 +1427,16 @@ function createRecorderService(deps) {
         forceKillOnTimeout,
         errorMessage: error.message,
         timeoutMessage,
-        hasRecordingProcess: Boolean(pythonProcess),
+        hasRecordingProcess: Boolean(recorderState.pythonProcess),
       });
 
-      if (timeoutAction.shouldKillProcess && pythonProcess) {
+      if (timeoutAction.shouldKillProcess && recorderState.pythonProcess) {
         try {
           // Keep recordingStopPromise set so the subsequent close is classified as
           // stop_in_progress (not unexpected_exit). Also arm an explicit suppress
           // flag in case close ordering clears the stop promise first.
-          suppressUnexpectedExitAfterStopTimeout = true;
-          pythonProcess.kill();
+          recorderState.suppressUnexpectedExitAfterStopTimeout = true;
+          recorderState.pythonProcess.kill();
         } catch (killError) {
           console.warn('Failed to kill recorder after timeout:', killError.message);
         }
@@ -1455,7 +1455,7 @@ function createRecorderService(deps) {
    */
   async function waitForRecordingCancel({ forceKillOnTimeout, timeoutMessage }) {
     const cancelPromise = cancelRecordingProcess();
-    const timeoutMs = getRecordingStopTimeoutMs(recordingStartTime);
+    const timeoutMs = getRecordingStopTimeoutMs(recorderState.recordingStartTime);
 
     let timeoutHandle;
 
@@ -1473,16 +1473,16 @@ function createRecorderService(deps) {
         forceKillOnTimeout,
         errorMessage: error.message,
         timeoutMessage,
-        hasRecordingProcess: Boolean(pythonProcess),
+        hasRecordingProcess: Boolean(recorderState.pythonProcess),
       });
 
-      if (timeoutAction.shouldKillProcess && pythonProcess) {
+      if (timeoutAction.shouldKillProcess && recorderState.pythonProcess) {
         try {
-          await terminateProcessBestEffort(pythonProcess);
+          await terminateProcessBestEffort(recorderState.pythonProcess);
         } catch (killError) {
           console.warn('Failed to kill recorder after cancel timeout:', killError.message);
           try {
-            pythonProcess.kill();
+            recorderState.pythonProcess.kill();
           } catch (_) {
             // Ignore.
           }
@@ -1491,10 +1491,10 @@ function createRecorderService(deps) {
 
       // Prefer the cancel promise settlement when the child exits after kill;
       // otherwise surface the timeout (or the original stop-in-progress reject).
-      if (recordingCancelPromise && error.message === timeoutMessage) {
+      if (recorderState.recordingCancelPromise && error.message === timeoutMessage) {
         try {
           return await Promise.race([
-            recordingCancelPromise,
+            recorderState.recordingCancelPromise,
             new Promise((_, reject) => {
               setTimeout(() => reject(error), recordingCancelSettleGraceMs);
             }),
@@ -1502,8 +1502,8 @@ function createRecorderService(deps) {
         } catch (_) {
           const timeoutError = new Error(timeoutMessage);
           timeoutError.code = 'RECORDING_CANCEL_TIMEOUT';
-          if (typeof retireActiveCancelAttempt === 'function') {
-            retireActiveCancelAttempt(timeoutError);
+          if (typeof recorderState.retireActiveCancelAttempt === 'function') {
+            recorderState.retireActiveCancelAttempt(timeoutError);
           }
           throw timeoutError;
         }
@@ -1566,8 +1566,8 @@ function createRecorderService(deps) {
       let result;
       if (outstandingStopPromise) {
         result = await outstandingStopPromise;
-      } else if (recordingStopPromise) {
-        result = await recordingStopPromise;
+      } else if (recorderState.recordingStopPromise) {
+        result = await recorderState.recordingStopPromise;
       } else {
         result = await waitForRecordingStop({
           forceKillOnTimeout: false,
@@ -1596,7 +1596,7 @@ function createRecorderService(deps) {
       });
     })();
 
-    quitStopRecoveryPromise = recoveryWork;
+    recorderState.quitStopRecoveryPromise = recoveryWork;
     try {
       await recoveryWork;
     } catch (recoverError) {
@@ -1612,8 +1612,8 @@ function createRecorderService(deps) {
         level: 'warning',
       });
     } finally {
-      if (quitStopRecoveryPromise === recoveryWork) {
-        quitStopRecoveryPromise = null;
+      if (recorderState.quitStopRecoveryPromise === recoveryWork) {
+        recorderState.quitStopRecoveryPromise = null;
       }
     }
   }
@@ -1639,8 +1639,8 @@ function createRecorderService(deps) {
 
       // Captured across the dialog so F7 still recovers if closeHandler clears
       // stopCommandSent / recordingStopPromise while the dialog is open.
-      let stopWasAttempted = Boolean(stopCommandSent || recordingStopPromise);
-      let outstandingStopPromise = recordingStopPromise;
+      let stopWasAttempted = Boolean(recorderState.stopCommandSent || recorderState.recordingStopPromise);
+      let outstandingStopPromise = recorderState.recordingStopPromise;
 
       try {
         const result = await waitForRecordingStop({
@@ -1653,7 +1653,7 @@ function createRecorderService(deps) {
       } catch (error) {
         // waitForRecordingStop always sends stop (or reuses an in-flight stop).
         stopWasAttempted = true;
-        outstandingStopPromise = outstandingStopPromise || recordingStopPromise;
+        outstandingStopPromise = outstandingStopPromise || recorderState.recordingStopPromise;
 
         console.warn('Graceful quit stop failed:', error.message);
         const response = await promptForForcedQuit(quitState.state, error);
@@ -1839,7 +1839,7 @@ function createRecorderService(deps) {
 
   async function stageRecoveredTranscriptionRequests(recoveredItems) {
     const selected = mergeRecoveredSelections([], recoveredItems);
-    pendingRecoveredSelections = selected.slice();
+    recorderState.pendingRecoveredSelections = selected.slice();
     if (selected.length === 0) {
       return;
     }
@@ -1881,7 +1881,7 @@ function createRecorderService(deps) {
         stillPending.push(item);
       }
     }
-    pendingRecoveredSelections = stillPending;
+    recorderState.pendingRecoveredSelections = stillPending;
     if (stillPending.length > 0) {
       throw recoveredSelectionPersistError('Recovered transcription requests were not saved.');
     }
@@ -1911,21 +1911,21 @@ function createRecorderService(deps) {
 
   function getQuitInterceptInputs() {
     return {
-      hasRecordingProcess: Boolean(pythonProcess),
-      recordingStartTime,
-      stopInProgress: Boolean(recordingStopPromise),
-      cancelInProgress: Boolean(recordingCancelPromise),
+      hasRecordingProcess: Boolean(recorderState.pythonProcess),
+      recordingStartTime: recorderState.recordingStartTime,
+      stopInProgress: Boolean(recorderState.recordingStopPromise),
+      cancelInProgress: Boolean(recorderState.recordingCancelPromise),
     };
   }
 
   function forceKillRecordingOnShutdown() {
-    if (recordingHeartbeat) {
-      clearInterval(recordingHeartbeat);
-      recordingHeartbeat = null;
+    if (recorderState.recordingHeartbeat) {
+      clearInterval(recorderState.recordingHeartbeat);
+      recorderState.recordingHeartbeat = null;
     }
-    if (pythonProcess) {
+    if (recorderState.pythonProcess) {
       try {
-        signalProcessTree(pythonProcess, 'SIGKILL');
+        signalProcessTree(recorderState.pythonProcess, 'SIGKILL');
       } catch (e) {
         // Process might already be dead, ignore
       }
@@ -2064,7 +2064,7 @@ function createRecorderService(deps) {
       // Snapshot cancel generation before admission. Do not reset it — a Cancel
       // that armed while this attempt waited must still abort this attempt even if
       // a newer Start B began afterward.
-      const attemptCancelGeneration = startupCancelGeneration;
+      const attemptCancelGeneration = recorderState.startupCancelGeneration;
 
       let startGateHeld = false;
       if (recordingsMaintenanceGate) {
@@ -2090,7 +2090,7 @@ function createRecorderService(deps) {
       // in-flight cancel (matching generation) must surface as RECORDER_BUSY so
       // the renderer does not treat it as a successful discard of a new Start.
       const startCancelledDuringAdmission = () => (
-        attemptCancelGeneration !== startupCancelGeneration
+        attemptCancelGeneration !== recorderState.startupCancelGeneration
       );
 
       if (startCancelledDuringAdmission()) {
@@ -2106,21 +2106,21 @@ function createRecorderService(deps) {
         };
       }
 
-      if (isRecorderBusy({ pythonProcess, recordingStopPromise, recordingCancelPromise })) {
+      if (isRecorderBusy({ pythonProcess: recorderState.pythonProcess, recordingStopPromise: recorderState.recordingStopPromise, recordingCancelPromise: recorderState.recordingCancelPromise })) {
         if (startGateHeld) {
           recordingsMaintenanceGate.release('start');
         }
         return buildRecorderBusyResponse();
       }
 
-      const sessionId = ++recordingSessionCounter;
-      activeRecordingSessionId = sessionId;
+      const sessionId = ++recorderState.recordingSessionCounter;
+      recorderState.activeRecordingSessionId = sessionId;
       // Latch the mode before the first non-idle publish so every capture-state
       // consumer (tray presence, hydrated renderer) sees the real sources.
-      activeCaptureMode = captureMode;
-      activeMutedSources = { mic: false, desktop: false };
-      pendingMuteAcks = { mic: 0, desktop: 0 };
-      activeDesktopDegraded = false;
+      recorderState.activeCaptureMode = captureMode;
+      recorderState.activeMutedSources = { mic: false, desktop: false };
+      recorderState.pendingMuteAcks = { mic: 0, desktop: 0 };
+      recorderState.activeDesktopDegraded = false;
       // Publish non-idle before releasing the start reservation so recovery
       // cannot race in between admission and capture-state publication.
       publishCaptureState('starting', sessionId, null);
@@ -2140,9 +2140,9 @@ function createRecorderService(deps) {
         let timeoutHandle = null;
 
         const startCancelled = () => (
-          attemptCancelGeneration !== startupCancelGeneration
-          || cancelCommandSent
-          || Boolean(recordingCancelPromise)
+          attemptCancelGeneration !== recorderState.startupCancelGeneration
+          || recorderState.cancelCommandSent
+          || Boolean(recorderState.recordingCancelPromise)
         );
 
         const detachLiveStdout = () => {
@@ -2163,8 +2163,8 @@ function createRecorderService(deps) {
           }
 
           startupSettled = true;
-          if (activeStartupCancelSettle) {
-            activeStartupCancelSettle = null;
+          if (recorderState.activeStartupCancelSettle) {
+            recorderState.activeStartupCancelSettle = null;
           }
           detachLiveStdout();
           if (timeoutHandle) {
@@ -2190,7 +2190,7 @@ function createRecorderService(deps) {
           }
 
           startupSettled = true;
-          activeStartupCancelSettle = null;
+          recorderState.activeStartupCancelSettle = null;
           detachLiveStdout();
           if (timeoutHandle) {
             clearTimeout(timeoutHandle);
@@ -2209,7 +2209,7 @@ function createRecorderService(deps) {
           });
         };
 
-        activeStartupCancelSettle = settleStartupCancelled;
+        recorderState.activeStartupCancelSettle = settleStartupCancelled;
 
         if (startCancelled()) {
           settleStartupCancelled();
@@ -2238,11 +2238,11 @@ function createRecorderService(deps) {
         // Platform-specific approach:
         // - macOS: Use 'prevent-app-suspension' to prevent App Nap from pausing recording
         // - Windows: Use 'prevent-display-sleep' for better battery life (Python process is separate)
-        if (powerSaveId === null) {
+        if (recorderState.powerSaveId === null) {
           const isMacForPower = process.platform === 'darwin';
           const blockerType = isMacForPower ? 'prevent-app-suspension' : 'prevent-display-sleep';
 
-          powerSaveId = powerSaveBlocker.start(blockerType);
+          recorderState.powerSaveId = powerSaveBlocker.start(blockerType);
           console.log(
             `Power save blocker enabled (${blockerType}) - recording will continue in background`
           );
@@ -2265,15 +2265,15 @@ function createRecorderService(deps) {
         if (audioOnly) {
           recorderArgs.push('--audio-only');
         }
-        activeCaptureTranscriptionRequest = resolvedTranscriptionRequest;
-        activeCaptureAudioOnly = audioOnly;
+        recorderState.activeCaptureTranscriptionRequest = resolvedTranscriptionRequest;
+        recorderState.activeCaptureAudioOnly = audioOnly;
         const recorderFfmpeg = pythonConfig?.ffmpegPath || 'ffmpeg';
         proc = spawnTrackedPython(recorderArgs, {
           cwd: pythonConfig.backendPath,
           env: { AVANEVIS_FFMPEG: recorderFfmpeg },
         });
         proc.stdin?.on?.('error', () => {});
-        pythonProcess = proc;
+        recorderState.pythonProcess = proc;
 
         if (startCancelled()) {
           // Discard won the race against spawn — cancel/kill the child and settle.
@@ -2290,7 +2290,7 @@ function createRecorderService(deps) {
         if (process.platform === 'win32' && proc.pid) {
           const procPid = proc.pid;
           setTimeout(() => {
-            if (pythonProcess !== proc || !procPid) {
+            if (recorderState.pythonProcess !== proc || !procPid) {
               return;
             }
 
@@ -2308,9 +2308,9 @@ function createRecorderService(deps) {
           }, 100); // 100ms delay to ensure process initialization
         }
 
-        lastLiveRecorderResult = null;
-        suppressUnexpectedExitAfterStopTimeout = false;
-        heartbeatLostWarningActive = false;
+        recorderState.lastLiveRecorderResult = null;
+        recorderState.suppressUnexpectedExitAfterStopTimeout = false;
+        recorderState.heartbeatLostWarningActive = false;
 
         const sendInitProgress = (stage, message) => {
           progressStage = stage;
@@ -2327,7 +2327,7 @@ function createRecorderService(deps) {
             sessionId,
           };
 
-          if (pythonProcess === proc) {
+          if (recorderState.pythonProcess === proc) {
             clearRecordingRuntimeState('recording failed', {
               expectedProcess: proc,
               expectedSessionId: sessionId,
@@ -2361,19 +2361,19 @@ function createRecorderService(deps) {
           if (
             warning.code
             && LATE_DESKTOP_FAILURE_WARNING_CODES.has(warning.code)
-            && pythonProcess === proc
-            && activeRecordingSessionId === sessionId
-            && !activeDesktopDegraded
+            && recorderState.pythonProcess === proc
+            && recorderState.activeRecordingSessionId === sessionId
+            && !recorderState.activeDesktopDegraded
           ) {
-            activeDesktopDegraded = true;
-            activeMutedSources = { ...activeMutedSources, desktop: false };
-            pendingMuteAcks.desktop = 0;
-            if (publishedCaptureState.state === 'recording') {
-              publishCaptureState('recording', sessionId, recordingStartTime);
+            recorderState.activeDesktopDegraded = true;
+            recorderState.activeMutedSources = { ...recorderState.activeMutedSources, desktop: false };
+            recorderState.pendingMuteAcks.desktop = 0;
+            if (recorderState.publishedCaptureState.state === 'recording') {
+              publishCaptureState('recording', sessionId, recorderState.recordingStartTime);
             }
             sendToRenderer('recording-mute-state-changed', {
               sessionId,
-              mutedSources: { ...activeMutedSources },
+              mutedSources: { ...recorderState.activeMutedSources },
               source: 'desktop',
               muted: false,
               desktopDegraded: true,
@@ -2395,8 +2395,8 @@ function createRecorderService(deps) {
           if (
             recordingStarted
             || startupSettled
-            || pythonProcess !== proc
-            || activeRecordingSessionId !== sessionId
+            || recorderState.pythonProcess !== proc
+            || recorderState.activeRecordingSessionId !== sessionId
           ) {
             return;
           }
@@ -2407,19 +2407,19 @@ function createRecorderService(deps) {
           }
 
           recordingStarted = true;
-          recordingStartTime = Date.now();
-          publishCaptureState('recording', sessionId, recordingStartTime);
+          recorderState.recordingStartTime = Date.now();
+          publishCaptureState('recording', sessionId, recorderState.recordingStartTime);
 
           // Heartbeat monitor: warn once per stall episode (not every 5s).
-          lastLevelUpdate = Date.now();
-          heartbeatLostWarningActive = false;
-          recordingHeartbeat = setInterval(() => {
-            const timeSinceUpdate = Date.now() - lastLevelUpdate;
+          recorderState.lastLevelUpdate = Date.now();
+          recorderState.heartbeatLostWarningActive = false;
+          recorderState.recordingHeartbeat = setInterval(() => {
+            const timeSinceUpdate = Date.now() - recorderState.lastLevelUpdate;
 
             // If no audio level updates for 10 seconds, something is wrong
-            if (timeSinceUpdate > 10000 && pythonProcess === proc && !proc.killed) {
-              if (!heartbeatLostWarningActive) {
-                heartbeatLostWarningActive = true;
+            if (timeSinceUpdate > 10000 && recorderState.pythonProcess === proc && !proc.killed) {
+              if (!recorderState.heartbeatLostWarningActive) {
+                recorderState.heartbeatLostWarningActive = true;
                 console.error(`Recording heartbeat lost - no audio levels for ${timeSinceUpdate / 1000}s`);
                 sendToRenderer('recording-warning', {
                   type: 'heartbeat_lost',
@@ -2436,13 +2436,13 @@ function createRecorderService(deps) {
 
           sendInitProgress('started', message);
           startupSettled = true;
-          activeStartupCancelSettle = null;
+          recorderState.activeStartupCancelSettle = null;
           resolve({
             success: true,
             message: 'Recording started',
             sessionId,
-            startedAt: recordingStartTime,
-            desktopDegraded: Boolean(activeDesktopDegraded),
+            startedAt: recorderState.recordingStartTime,
+            desktopDegraded: Boolean(recorderState.activeDesktopDegraded),
           });
         };
 
@@ -2458,9 +2458,9 @@ function createRecorderService(deps) {
           for (const message of parsedChunk.messages) {
             switch (message.kind) {
               case 'levels': {
-                lastLevelUpdate = Date.now();
+                recorderState.lastLevelUpdate = Date.now();
                 // Levels resumed — allow a fresh warning if the stall returns.
-                heartbeatLostWarningActive = false;
+                recorderState.heartbeatLostWarningActive = false;
 
                 const now = Date.now();
                 const shouldSendUpdate = (now - lastLevelSentTime) >= LEVEL_UPDATE_THROTTLE_MS;
@@ -2484,46 +2484,46 @@ function createRecorderService(deps) {
                   sendStructuredWarning(eventAction.warning);
                 }
 
-                if (eventAction.muteState && pythonProcess === proc && activeRecordingSessionId === sessionId) {
+                if (eventAction.muteState && recorderState.pythonProcess === proc && recorderState.activeRecordingSessionId === sessionId) {
                   const ackSource = eventAction.muteState.source === 'mic' || eventAction.muteState.source === 'desktop'
                     ? eventAction.muteState.source
                     : null;
-                  if (ackSource && pendingMuteAcks[ackSource] > 0) {
-                    pendingMuteAcks[ackSource] -= 1;
+                  if (ackSource && recorderState.pendingMuteAcks[ackSource] > 0) {
+                    recorderState.pendingMuteAcks[ackSource] -= 1;
                   }
-                  const staleAckForSource = Boolean(ackSource && pendingMuteAcks[ackSource] > 0);
-                  activeMutedSources = {
-                    mic: pendingMuteAcks.mic > 0
-                      ? activeMutedSources.mic
+                  const staleAckForSource = Boolean(ackSource && recorderState.pendingMuteAcks[ackSource] > 0);
+                  recorderState.activeMutedSources = {
+                    mic: recorderState.pendingMuteAcks.mic > 0
+                      ? recorderState.activeMutedSources.mic
                       : Boolean(eventAction.muteState.micMuted),
-                    desktop: activeDesktopDegraded
+                    desktop: recorderState.activeDesktopDegraded
                       ? false
-                      : (pendingMuteAcks.desktop > 0
-                        ? activeMutedSources.desktop
+                      : (recorderState.pendingMuteAcks.desktop > 0
+                        ? recorderState.activeMutedSources.desktop
                         : Boolean(eventAction.muteState.desktopMuted)),
                   };
                   if (!staleAckForSource) {
-                    if (publishedCaptureState.state === 'recording') {
-                      publishCaptureState('recording', sessionId, recordingStartTime);
+                    if (recorderState.publishedCaptureState.state === 'recording') {
+                      publishCaptureState('recording', sessionId, recorderState.recordingStartTime);
                     }
                     sendToRenderer('recording-mute-state-changed', {
                       sessionId,
-                      mutedSources: { ...activeMutedSources },
+                      mutedSources: { ...recorderState.activeMutedSources },
                       source: eventAction.muteState.source,
                       muted: Boolean(eventAction.muteState.muted),
-                      desktopDegraded: Boolean(activeDesktopDegraded),
+                      desktopDegraded: Boolean(recorderState.activeDesktopDegraded),
                     });
                   }
                 }
 
                 if (eventAction.recordingStartedMessage) {
                   if (
-                    activeCaptureMode !== 'mic-only'
+                    recorderState.activeCaptureMode !== 'mic-only'
                     && message.payload?.desktopStatus === 'unavailable'
-                    && pythonProcess === proc
-                    && activeRecordingSessionId === sessionId
+                    && recorderState.pythonProcess === proc
+                    && recorderState.activeRecordingSessionId === sessionId
                   ) {
-                    activeDesktopDegraded = true;
+                    recorderState.activeDesktopDegraded = true;
                   }
                   markRecordingStarted(eventAction.recordingStartedMessage);
                 } else if (eventAction.progressMessage) {
@@ -2567,10 +2567,10 @@ function createRecorderService(deps) {
                   existsSync: fs.existsSync,
                 });
                 if (normalizedLive && !normalizedLive.error) {
-                  lastLiveRecorderResult = attachCapturedTranscriptionSelection(
+                  recorderState.lastLiveRecorderResult = attachCapturedTranscriptionSelection(
                     normalizedLive,
-                    activeCaptureTranscriptionRequest,
-                    activeCaptureAudioOnly,
+                    recorderState.activeCaptureTranscriptionRequest,
+                    recorderState.activeCaptureAudioOnly,
                   );
                 }
                 break;
@@ -2598,22 +2598,22 @@ function createRecorderService(deps) {
           clearTimeout(timeoutHandle);
 
           // Stale close from an older child must not clear a newer session.
-          if (pythonProcess && pythonProcess !== proc) {
+          if (recorderState.pythonProcess && recorderState.pythonProcess !== proc) {
             return;
           }
-          if (activeRecordingSessionId != null && activeRecordingSessionId !== sessionId) {
+          if (recorderState.activeRecordingSessionId != null && recorderState.activeRecordingSessionId !== sessionId) {
             return;
           }
 
-          const recoveredStopResult = lastLiveRecorderResult;
+          const recoveredStopResult = recorderState.lastLiveRecorderResult;
           const closeAction = getRecorderCloseAction({
             recordingStarted,
-            stopInProgress: Boolean(recordingStopPromise || recordingCancelPromise),
+            stopInProgress: Boolean(recorderState.recordingStopPromise || recorderState.recordingCancelPromise),
             startupSettled,
             startupFailureMessage,
             progressStage,
             exitCode: code,
-            suppressUnexpectedExitWarning: suppressUnexpectedExitAfterStopTimeout,
+            suppressUnexpectedExitWarning: recorderState.suppressUnexpectedExitAfterStopTimeout,
             recoveredStopResult,
           });
 
@@ -2706,16 +2706,16 @@ function createRecorderService(deps) {
         proc.on('close', handleProcessClosed);
 
         proc.on('error', (spawnError) => {
-          if (proc !== pythonProcess) {
+          if (proc !== recorderState.pythonProcess) {
             return;
           }
-          if (activeRecordingSessionId != null && activeRecordingSessionId !== sessionId) {
+          if (recorderState.activeRecordingSessionId != null && recorderState.activeRecordingSessionId !== sessionId) {
             return;
           }
 
           clearTimeout(timeoutHandle);
 
-          if (recordingStopPromise) {
+          if (recorderState.recordingStopPromise) {
             return;
           }
 
@@ -2750,9 +2750,9 @@ function createRecorderService(deps) {
           // Discard already owns teardown — do not kill mid-tombstone or
           // surface STARTUP_FAILED for a user-initiated cancel.
           if (
-            recordingCancelPromise
-            || cancelCommandSent
-            || attemptCancelGeneration !== startupCancelGeneration
+            recorderState.recordingCancelPromise
+            || recorderState.cancelCommandSent
+            || attemptCancelGeneration !== recorderState.startupCancelGeneration
           ) {
             return;
           }
@@ -2771,7 +2771,7 @@ function createRecorderService(deps) {
             errorMessage += '\nTry selecting different audio devices or restarting the app.';
           }
 
-          if (pythonProcess === proc && !proc.killed) {
+          if (recorderState.pythonProcess === proc && !proc.killed) {
             proc.kill();
           }
           settleStartupFailure(errorMessage);
@@ -2805,9 +2805,9 @@ function createRecorderService(deps) {
           // Quit workflow errors are already reported on the quit path.
         }
       }
-      if (quitStopRecoveryPromise) {
+      if (recorderState.quitStopRecoveryPromise) {
         try {
-          await quitStopRecoveryPromise;
+          await recorderState.quitStopRecoveryPromise;
         } catch (_) {
           // Recovery errors are already reported on the quit path.
         }
@@ -2842,7 +2842,7 @@ function createRecorderService(deps) {
         : null;
       if (
         expectedSessionId != null
-        && activeRecordingSessionId !== expectedSessionId
+        && recorderState.activeRecordingSessionId !== expectedSessionId
       ) {
         const error = new Error(
           'Recording session changed before cancel could run. (RECORDING_SESSION_MISMATCH)',
@@ -2860,17 +2860,17 @@ function createRecorderService(deps) {
       assertTrustedRendererSender(event);
 
       if (
-        publishedCaptureState.state !== 'recording'
-        || stopCommandSent
-        || cancelCommandSent
-        || !pythonProcess
-        || pythonProcess.killed
-        || pythonProcess.exitCode != null
-        || pythonProcess.signalCode != null
-        || !pythonProcess.stdin
-        || pythonProcess.stdin.destroyed
-        || pythonProcess.stdin.writableEnded
-        || pythonProcess.stdin.writable === false
+        recorderState.publishedCaptureState.state !== 'recording'
+        || recorderState.stopCommandSent
+        || recorderState.cancelCommandSent
+        || !recorderState.pythonProcess
+        || recorderState.pythonProcess.killed
+        || recorderState.pythonProcess.exitCode != null
+        || recorderState.pythonProcess.signalCode != null
+        || !recorderState.pythonProcess.stdin
+        || recorderState.pythonProcess.stdin.destroyed
+        || recorderState.pythonProcess.stdin.writableEnded
+        || recorderState.pythonProcess.stdin.writable === false
       ) {
         return {
           success: false,
@@ -2881,7 +2881,7 @@ function createRecorderService(deps) {
 
       if (
         !Number.isInteger(options?.sessionId)
-        || options.sessionId !== activeRecordingSessionId
+        || options.sessionId !== recorderState.activeRecordingSessionId
       ) {
         return {
           success: false,
@@ -2900,7 +2900,7 @@ function createRecorderService(deps) {
         };
       }
 
-      if (source === 'mic' && activeCaptureMode === 'desktop-only') {
+      if (source === 'mic' && recorderState.activeCaptureMode === 'desktop-only') {
         return {
           success: false,
           code: 'RECORDING_SOURCE_UNAVAILABLE',
@@ -2908,18 +2908,18 @@ function createRecorderService(deps) {
         };
       }
 
-      if (source === 'desktop' && (activeCaptureMode === 'mic-only' || activeDesktopDegraded)) {
+      if (source === 'desktop' && (recorderState.activeCaptureMode === 'mic-only' || recorderState.activeDesktopDegraded)) {
         return {
           success: false,
           code: 'RECORDING_SOURCE_UNAVAILABLE',
-          message: activeDesktopDegraded
+          message: recorderState.activeDesktopDegraded
             ? 'Desktop audio is no longer active for this recording.'
             : 'Desktop audio is not part of this recording.',
         };
       }
 
-      const targetProc = pythonProcess;
-      const targetSessionId = activeRecordingSessionId;
+      const targetProc = recorderState.pythonProcess;
+      const targetSessionId = recorderState.activeRecordingSessionId;
       const token = `${muted ? 'mute' : 'unmute'}_${source}\n`;
       try {
         const stdin = targetProc.stdin;
@@ -2959,11 +2959,11 @@ function createRecorderService(deps) {
       }
 
       if (
-        pythonProcess !== targetProc
-        || activeRecordingSessionId !== targetSessionId
-        || publishedCaptureState.state !== 'recording'
-        || stopCommandSent
-        || cancelCommandSent
+        recorderState.pythonProcess !== targetProc
+        || recorderState.activeRecordingSessionId !== targetSessionId
+        || recorderState.publishedCaptureState.state !== 'recording'
+        || recorderState.stopCommandSent
+        || recorderState.cancelCommandSent
       ) {
         return {
           success: false,
@@ -2972,7 +2972,7 @@ function createRecorderService(deps) {
         };
       }
 
-      if (source === 'desktop' && activeDesktopDegraded) {
+      if (source === 'desktop' && recorderState.activeDesktopDegraded) {
         return {
           success: false,
           code: 'RECORDING_SOURCE_UNAVAILABLE',
@@ -2980,16 +2980,16 @@ function createRecorderService(deps) {
         };
       }
 
-      pendingMuteAcks[source] += 1;
-      activeMutedSources = {
-        ...activeMutedSources,
+      recorderState.pendingMuteAcks[source] += 1;
+      recorderState.activeMutedSources = {
+        ...recorderState.activeMutedSources,
         [source]: muted,
       };
-      publishCaptureState('recording', activeRecordingSessionId, recordingStartTime);
+      publishCaptureState('recording', recorderState.activeRecordingSessionId, recorderState.recordingStartTime);
       return {
         success: true,
-        sessionId: activeRecordingSessionId,
-        mutedSources: { ...activeMutedSources },
+        sessionId: recorderState.activeRecordingSessionId,
+        mutedSources: { ...recorderState.activeMutedSources },
       };
     });
   }
