@@ -1,0 +1,18 @@
+{
+  "description": "Move navigation.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/navigation.js",
+      "header": [
+        "// The tabs and the keyboard shortcuts.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "928-985, 993-1038, 1070-1292, 3871-3891"
+        }
+      ]
+    }
+  ]
+}

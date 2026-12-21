@@ -7,6 +7,7 @@ const vm = require('node:vm');
 
 const {
   ROOT,
+  extractTopLevelFunctionSource,
   readUtf8,
 } = require('./source-scan-helpers');
 const { readAppSource } = require('./renderer-source-helpers');
@@ -85,6 +86,7 @@ const APP_SCRIPTS = [
   'activity-list.js',
   'history-speakers.js',
   'history-detail.js',
+  'navigation.js',
   'home-prompts.js',
   'settings-tab.js',
   'history-tags.js',
@@ -371,10 +373,8 @@ test('responsive recording controls stay grouped when the visualizer stacks', ()
 
 test('activateTab synchronizes active navigation styling and accessibility state', () => {
   const appSource = readAppSource();
-  const start = appSource.indexOf('function activateTab(targetTab)');
-  const end = appSource.indexOf('\nfunction getPreferredScrollBehavior()', start);
-  assert.notEqual(start, -1);
-  assert.notEqual(end, -1);
+  const activateTabSource = extractTopLevelFunctionSource(appSource, 'activateTab');
+  assert.ok(activateTabSource);
 
   const makeClassList = () => {
     const values = new Set();
@@ -412,7 +412,7 @@ test('activateTab synchronizes active navigation styling and accessibility state
   };
 
   let closedTagPopover = false;
-  const activateTab = vm.runInNewContext(`(${appSource.slice(start, end)})`, {
+  const activateTab = vm.runInNewContext(`(${activateTabSource})`, {
     document,
     closeActiveTagPopover: () => { closedTagPopover = true; },
     stopMicPreflight: () => { stoppedMicPreflight += 1; },
@@ -487,12 +487,9 @@ test('Record UI hides unavailable split cap during active recording, uses Deskto
 
 test('Settings navigation disables explicit smooth scrolling for reduced motion', () => {
   const appSource = readAppSource();
-  const start = appSource.indexOf('function getPreferredScrollBehavior()');
-  const end = appSource.indexOf('\nfunction openSettingsAtAiAddons()', start);
-  assert.notEqual(start, -1);
-  assert.notEqual(end, -1);
+  const functionSource = extractTopLevelFunctionSource(appSource, 'getPreferredScrollBehavior');
+  assert.ok(functionSource);
 
-  const functionSource = appSource.slice(start, end);
   const reduceMotion = vm.runInNewContext(`(${functionSource})`, {
     window: { matchMedia: () => ({ matches: true }) },
   });

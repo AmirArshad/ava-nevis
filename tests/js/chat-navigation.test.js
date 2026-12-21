@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
+const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
 const { readAppSource, readRendererFile } = require('./renderer-source-helpers');
 
 function deferred() {
@@ -301,8 +302,6 @@ test('narrow Chat drawer closes scope popover on open, clears inert on tab switc
   };
   const drawerStart = source.indexOf('function toggleChatScopePopover(');
   const drawerEnd = source.indexOf('async function sendChatQuestionText(', drawerStart);
-  const activateStart = source.indexOf('function activateTab(');
-  const activateEnd = source.indexOf('function getPreferredScrollBehavior(', activateStart);
   const openHistoryStart = source.indexOf('async function openHistoryMeetingInChat(');
   const openHistoryEnd = source.indexOf('async function initChatTab(', openHistoryStart);
 
@@ -332,7 +331,7 @@ test('narrow Chat drawer closes scope popover on open, clears inert on tab switc
   });
   vm.runInContext(
     source.slice(drawerStart, drawerEnd)
-    + '\n' + source.slice(activateStart, activateEnd)
+    + '\n' + extractTopLevelFunctionSource(source, 'activateTab')
     + '\n' + source.slice(openHistoryStart, openHistoryEnd)
     + '\nglobalThis.drawerTest = { openChatMobileSidebar, closeChatMobileSidebar, activateTab, openHistoryMeetingInChat, getOpener: () => chatMobileDrawerOpener };',
     ctx,
