@@ -1,0 +1,18 @@
+{
+  "description": "Move audio-import.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/audio-import.js",
+      "header": [
+        "// The dialog that imports an audio file.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "12521-12858"
+        }
+      ]
+    }
+  ]
+}
