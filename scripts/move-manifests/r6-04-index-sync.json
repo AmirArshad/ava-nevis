@@ -1,0 +1,116 @@
+{
+  "description": "Move the fingerprint, scan context, snapshots and sync out of history_index.py",
+  "targets": [
+    {
+      "path": "backend/search/index_sync.py",
+      "header": [
+        "\"\"\"Fingerprints, file snapshots and incremental sync for the History search index.\"\"\"",
+        "",
+        "from __future__ import annotations",
+        "",
+        "import hashlib",
+        "import json",
+        "import os",
+        "import sqlite3",
+        "import sys",
+        "import time",
+        "from datetime import datetime, timezone",
+        "from pathlib import Path",
+        "from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple",
+        "",
+        "from .index_common import (",
+        "    INDEX_SCHEMA_VERSION,",
+        "    _clean_inline,",
+        "    _get_meeting_norm,",
+        "    _strip_sentinels,",
+        ")",
+        "from .passages import (",
+        "    _build_markdown_passages,",
+        "    _chunk_plain_paragraphs,",
+        "    _group_caption_cues,",
+        "    _is_placeholder_transcript,",
+        "    _parse_duration_seconds,",
+        ")",
+        "from .win_files import directory_change_times",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "backend/search/history_index.py",
+          "lines": "46",
+          "before": []
+        },
+        {
+          "source": "backend/search/history_index.py",
+          "lines": "49",
+          "before": [
+            ""
+          ]
+        },
+        {
+          "source": "backend/search/history_index.py",
+          "lines": "51",
+          "before": [
+            ""
+          ]
+        },
+        {
+          "source": "backend/search/history_index.py",
+          "lines": "54-56",
+          "before": [
+            "",
+            ""
+          ]
+        },
+        {
+          "source": "backend/search/history_index.py",
+          "lines": "59-61",
+          "before": [
+            "",
+            ""
+          ]
+        },
+        {
+          "source": "backend/search/history_index.py",
+          "lines": "64-69",
+          "before": [
+            "",
+            ""
+          ]
+        },
+        {
+          "source": "backend/search/history_index.py",
+          "lines": "72-73",
+          "before": [
+            "",
+            ""
+          ]
+        },
+        {
+          "source": "backend/search/history_index.py",
+          "lines": "76-99",
+          "before": [
+            "",
+            ""
+          ]
+        },
+        {
+          "source": "backend/search/history_index.py",
+          "lines": "132-523",
+          "before": [
+            "",
+            ""
+          ]
+        },
+        {
+          "source": "backend/search/history_index.py",
+          "lines": "691-1371",
+          "before": [
+            "",
+            ""
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -786,7 +786,7 @@ def test_mixed_markdown_speaker_boundaries_overlays_and_highlighting(tmp_path):
 def test_warm_noop_sync_is_o1_and_detects_external_file_and_metadata_edits(tmp_path, monkeypatch):
     import os
     import time
-    from backend.search import history_index as history_index_module
+    from backend.search import index_sync as index_sync_module
 
     rec_dir = tmp_path / "recordings"
     index_path = tmp_path / "search" / "history-index.sqlite"
@@ -820,7 +820,7 @@ def test_warm_noop_sync_is_o1_and_detects_external_file_and_metadata_edits(tmp_p
     def fail_manager():
         raise AssertionError("O(1) warm no-op sync must not instantiate MeetingManager")
 
-    monkeypatch.setattr(history_index_module, "_get_meeting_manager_cls", fail_manager)
+    monkeypatch.setattr(index_sync_module, "_get_meeting_manager_cls", fail_manager)
     noop_stats = sync_history_index(rec_dir, index_path)
     assert noop_stats["rebuilt"] is False
     assert noop_stats["syncedMeetings"] == 0
@@ -831,13 +831,13 @@ def test_warm_noop_sync_is_o1_and_detects_external_file_and_metadata_edits(tmp_p
 
     # 1. Updating 1 recording in meetings.json re-indexes only that 1 recording without reading the untouched one.
     read_paths = []
-    real_read = history_index_module._read_utf8_and_hash
+    real_read = index_sync_module._read_utf8_and_hash
 
     def tracking_read(file_path, label):
         read_paths.append(Path(file_path).name)
         return real_read(file_path, label)
 
-    monkeypatch.setattr(history_index_module, "_read_utf8_and_hash", tracking_read)
+    monkeypatch.setattr(index_sync_module, "_read_utf8_and_hash", tracking_read)
     metadata = json.loads((rec_dir / "meetings.json").read_text(encoding="utf-8"))
     for row in metadata:
         if row["id"] == "m_alpha":
@@ -958,7 +958,7 @@ def test_concurrent_delete_during_sync_refuses_stale_fingerprint_and_removes_on_
     """H3: A delete interleaving right after list_meetings() must not survive into warm no-op sync."""
     import os
     import time
-    from backend.search import history_index as history_index_module
+    from backend.search import index_sync as index_sync_module
 
     rec_dir = tmp_path / "recordings"
     index_path = tmp_path / "search" / "history-index.sqlite"
@@ -993,7 +993,7 @@ def test_concurrent_delete_during_sync_refuses_stale_fingerprint_and_removes_on_
     for item in list(rec_dir.iterdir()) + [rec_dir]:
         os.utime(item, (old_ts2, old_ts2))
 
-    real_mm_cls = history_index_module._get_meeting_manager_cls()
+    real_mm_cls = index_sync_module._get_meeting_manager_cls()
     deleted_once = {"done": False}
 
     class InterleavingMeetingManager(real_mm_cls):
@@ -1005,7 +1005,7 @@ def test_concurrent_delete_during_sync_refuses_stale_fingerprint_and_removes_on_
                 super().delete_meeting("m_delete_me")
             return rows
 
-    monkeypatch.setattr(history_index_module, "_get_meeting_manager_cls", lambda: InterleavingMeetingManager)
+    monkeypatch.setattr(index_sync_module, "_get_meeting_manager_cls", lambda: InterleavingMeetingManager)
     sync_history_index(rec_dir, index_path)
     monkeypatch.undo()
 
@@ -1114,7 +1114,7 @@ def test_transient_read_error_on_transcript_summary_and_captions_self_heals_on_n
     import os
     import time
     from contextlib import closing
-    from backend.search import history_index as history_index_module
+    from backend.search import index_sync as index_sync_module
     from backend.transcription.captions import hash_transcript_text
 
     rec_dir = tmp_path / "recordings"
@@ -1157,7 +1157,7 @@ def test_transient_read_error_on_transcript_summary_and_captions_self_heals_on_n
     for item in list(rec_dir.iterdir()) + [rec_dir]:
         os.utime(item, (old_ts, old_ts))
 
-    real_read = history_index_module._read_utf8_and_hash
+    real_read = index_sync_module._read_utf8_and_hash
 
     for fail_label, expected_token in (
         ("transcript", "caption_beta_token"),
@@ -1175,7 +1175,7 @@ def test_transient_read_error_on_transcript_summary_and_captions_self_heals_on_n
                 return "", ""
             return real_read(file_path, label)
 
-        monkeypatch.setattr(history_index_module, "_read_utf8_and_hash", flaky_read)
+        monkeypatch.setattr(index_sync_module, "_read_utf8_and_hash", flaky_read)
         sync_history_index(rec_dir, index_path)
         assert failed_once["hit"] is True
 
@@ -1281,6 +1281,7 @@ def test_l2_fingerprint_version_racy_per_meeting_dual_captions_and_zero_inode(
     import os
     import time
     from backend.search import history_index as history_index_module
+    from backend.search import index_sync as index_sync_module
     from backend.transcription.captions import hash_transcript_text
 
     rec_dir = tmp_path / "recordings"
@@ -1319,7 +1320,7 @@ def test_l2_fingerprint_version_racy_per_meeting_dual_captions_and_zero_inode(
     # check, and the signature is then correctly saved.
     now_s = time.time()
     os.utime(entry["transcriptPath"], (now_s, now_s))
-    racy_now_ns = os.stat(entry["transcriptPath"]).st_mtime_ns + history_index_module._RACY_MTIME_WINDOW_NS - 1
+    racy_now_ns = os.stat(entry["transcriptPath"]).st_mtime_ns + index_sync_module._RACY_MTIME_WINDOW_NS - 1
     with monkeypatch.context() as clock:
         clock.setattr(history_index_module.time, "time_ns", lambda: racy_now_ns)
         sync_history_index(rec_dir, index_path)
@@ -1352,19 +1353,19 @@ def test_l2_fingerprint_version_racy_per_meeting_dual_captions_and_zero_inode(
     os.utime(rec_dir / "meetings.json", (old_ts2, old_ts2))
 
     read_files = []
-    real_read = history_index_module._read_utf8_and_hash
+    real_read = index_sync_module._read_utf8_and_hash
 
     def spy_read(file_path, label):
         read_files.append(Path(file_path).name)
         return real_read(file_path, label)
 
-    monkeypatch.setattr(history_index_module, "_read_utf8_and_hash", spy_read)
+    monkeypatch.setattr(index_sync_module, "_read_utf8_and_hash", spy_read)
     inc = sync_history_index(rec_dir, index_path)
     assert inc["syncedMeetings"] == 1
     assert read_files == [], f"dual-caption meeting should hit fast path with 0 file reads, got {read_files}"
 
     # 3. Bumping INDEX_FINGERPRINT_VERSION invalidates both global fingerprint and per-meeting stats.
-    monkeypatch.setattr(history_index_module, "INDEX_FINGERPRINT_VERSION", "fp-v999")
+    monkeypatch.setattr(index_sync_module, "INDEX_FINGERPRINT_VERSION", "fp-v999")
     sync_history_index(rec_dir, index_path)
     assert len(read_files) >= 1, "version bump must force re-reading meeting files"
     monkeypatch.undo()
@@ -1374,9 +1375,9 @@ def test_l2_fingerprint_version_racy_per_meeting_dual_captions_and_zero_inode(
 
     fake_st_a = SimpleNamespace(st_mtime_ns=2_000_000_000, st_ctime_ns=3_000_000_000, st_size=120, st_ino=0)
     fake_st_b = SimpleNamespace(st_mtime_ns=2_000_000_000, st_ctime_ns=3_000_000_001, st_size=120, st_ino=0)
-    sig_a = history_index_module._format_stat_sig(rec_dir / "a.md", fake_st_a, base_dir=rec_dir)
-    sig_b = history_index_module._format_stat_sig(rec_dir / "a.md", fake_st_b, base_dir=rec_dir)
-    sig_c = history_index_module._format_stat_sig(rec_dir / "b.md", fake_st_a, base_dir=rec_dir)
+    sig_a = index_sync_module._format_stat_sig(rec_dir / "a.md", fake_st_a, base_dir=rec_dir)
+    sig_b = index_sync_module._format_stat_sig(rec_dir / "a.md", fake_st_b, base_dir=rec_dir)
+    sig_c = index_sync_module._format_stat_sig(rec_dir / "b.md", fake_st_a, base_dir=rec_dir)
     assert sig_a != sig_b, "ctime_ns change must differentiate st_ino==0 signatures"
     assert sig_a != sig_c, "relative path must differentiate st_ino==0 signatures"
 
@@ -1587,7 +1588,7 @@ def test_win_files_directory_change_times_normalizes_keys_with_normcase(tmp_path
 
 def test_history_index_change_time_lookups_normalize_windows_case(tmp_path, monkeypatch):
     import os
-    from backend.search import history_index as history_index_module
+    from backend.search import index_sync as index_sync_module
 
     rec_dir = tmp_path / "recordings"
     sub_dir = rec_dir / "SubDir"
@@ -1604,28 +1605,28 @@ def test_history_index_change_time_lookups_normalize_windows_case(tmp_path, monk
         str(sub_dir).lower(): {"extra_note.md": 3003},
     }
     monkeypatch.setattr(
-        history_index_module,
+        index_sync_module,
         "directory_change_times",
         lambda d: dict(change_map.get(str(d).lower(), {})),
     )
 
-    fp1, _ = history_index_module._compute_sync_fingerprint(rec_dir, extra_dirs=("SubDir",))
+    fp1, _ = index_sync_module._compute_sync_fingerprint(rec_dir, extra_dirs=("SubDir",))
     # Bump meetings.json change time -> fingerprint must change even with identical mtime/size.
     change_map[str(rec_dir).lower()]["meetings.json"] = 1002
-    fp2, _ = history_index_module._compute_sync_fingerprint(rec_dir, extra_dirs=("SubDir",))
+    fp2, _ = index_sync_module._compute_sync_fingerprint(rec_dir, extra_dirs=("SubDir",))
     assert fp1 != fp2
 
     # Bump mixed-case root file change time -> fingerprint must change.
     change_map[str(rec_dir).lower()]["meeting_a.md"] = 2003
-    fp3, _ = history_index_module._compute_sync_fingerprint(rec_dir, extra_dirs=("SubDir",))
+    fp3, _ = index_sync_module._compute_sync_fingerprint(rec_dir, extra_dirs=("SubDir",))
     assert fp2 != fp3
 
     # Bump mixed-case extra_dir file change time -> fingerprint must change.
     change_map[str(sub_dir).lower()]["extra_note.md"] = 3004
-    fp4, _ = history_index_module._compute_sync_fingerprint(rec_dir, extra_dirs=("SubDir",))
+    fp4, _ = index_sync_module._compute_sync_fingerprint(rec_dir, extra_dirs=("SubDir",))
     assert fp3 != fp4
 
     # _RecordingsScanContext._change_time must normalize both dir_path and entry name.
-    scan_ctx = history_index_module._RecordingsScanContext(rec_dir)
+    scan_ctx = index_sync_module._RecordingsScanContext(rec_dir)
     assert scan_ctx._change_time(str(rec_dir), "MEETINGS.JSON") == 1002
     assert scan_ctx._change_time(str(sub_dir), "EXTRA_NOTE.MD") == 3004
