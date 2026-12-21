@@ -34,7 +34,12 @@ LLAMA_CLI_SCHEMA_MIN_BUILD = 13171
 LLAMA_SERVER_URL_ENV = "AVANEVIS_LLAMA_SERVER_URL"
 LLAMA_API_KEY_ENV = "LLAMA_API_KEY"
 MAX_LLAMA_SERVER_RESPONSE_BYTES = 16 * 1024 * 1024
+MAX_LLAMA_SERVER_ERROR_BYTES = 16 * 1024
 SERVER_STOPPED_MESSAGE = "The local model quit before finishing the summary. Generate it again to restart it."
+SUMMARY_ERROR_CONTEXT_OVERFLOW = "SUMMARY_CONTEXT_OVERFLOW"
+SUMMARY_ERROR_REQUEST_REJECTED = "SUMMARY_REQUEST_REJECTED"
+SUMMARY_ERROR_SERVER_ERROR = "SUMMARY_SERVER_ERROR"
+_SERVER_ERROR_TYPE_RE = re.compile(r"[a-z0-9_]{1,64}")
 
 
 def _is_valid_number(value: Any) -> bool:
@@ -93,6 +98,105 @@ def apply_inference_descriptor(runtime: Dict[str, Any], descriptor: Optional[Dic
 
 class SummaryRuntimeError(ValueError):
     """Raised when the local summary runtime cannot be resolved safely."""
+
+
+class LlamaServerHttpError(SummaryRuntimeError):
+    """Typed HTTP failure from llama-server with whitelisted non-private details."""
+
+    def __init__(self, message: str, *, code: str, details: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(message)
+        self.code = str(code)
+        self.details: Dict[str, Any] = dict(details or {})
+
+
+def _is_non_bool_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def classify_llama_server_http_error(
+    exc: urllib.error.HTTPError,
+    *,
+    subject: str = "summary",
+) -> LlamaServerHttpError:
+    """Read a bounded HTTP error body from llama-server and map to a safe error.
+
+    Never copies ``error.message`` or raw response text into the exception
+    message or ``details``, because llama-server can quote the user's prompt.
+    """
+    try:
+        status = int(exc.code)
+    except (TypeError, ValueError):
+        status = 0
+
+    raw_bytes: Optional[bytes] = None
+    try:
+        data = exc.read(MAX_LLAMA_SERVER_ERROR_BYTES + 1)
+        if isinstance(data, (bytes, bytearray)) and len(data) <= MAX_LLAMA_SERVER_ERROR_BYTES:
+            raw_bytes = bytes(data)
+    except (OSError, http.client.HTTPException, ValueError):
+        raw_bytes = None
+    finally:
+        try:
+            exc.close()
+        except Exception:
+            pass
+
+    if not (400 <= status < 500) or not raw_bytes:
+        return LlamaServerHttpError(
+            f"Local {subject} server returned HTTP {status}.",
+            code=SUMMARY_ERROR_SERVER_ERROR,
+            details={"httpStatus": status},
+        )
+
+    try:
+        parsed = json.loads(raw_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        return LlamaServerHttpError(
+            f"Local {subject} server returned HTTP {status}.",
+            code=SUMMARY_ERROR_SERVER_ERROR,
+            details={"httpStatus": status},
+        )
+
+    if not isinstance(parsed, dict):
+        return LlamaServerHttpError(
+            f"Local {subject} server returned HTTP {status}.",
+            code=SUMMARY_ERROR_SERVER_ERROR,
+            details={"httpStatus": status},
+        )
+
+    error_obj = parsed.get("error")
+    error_dict = error_obj if isinstance(error_obj, dict) else {}
+    raw_type = error_dict.get("type")
+
+    if raw_type == "exceed_context_size_error":
+        details: Dict[str, Any] = {}
+        prompt_tokens = error_dict.get("n_prompt_tokens")
+        context_tokens = error_dict.get("n_ctx")
+        if _is_non_bool_int(prompt_tokens) and prompt_tokens >= 0:
+            details["promptTokens"] = prompt_tokens
+        if _is_non_bool_int(context_tokens) and context_tokens > 0:
+            details["contextTokens"] = context_tokens
+        if "promptTokens" in details and "contextTokens" in details:
+            message = (
+                f"Local {subject} prompt ({details['promptTokens']} tokens) "
+                f"exceeds the model context ({details['contextTokens']} tokens)."
+            )
+        else:
+            message = f"Local {subject} prompt exceeds the model context size."
+        return LlamaServerHttpError(
+            message,
+            code=SUMMARY_ERROR_CONTEXT_OVERFLOW,
+            details=details,
+        )
+
+    details = {"httpStatus": status}
+    if isinstance(raw_type, str) and _SERVER_ERROR_TYPE_RE.fullmatch(raw_type):
+        details["serverErrorType"] = raw_type
+    return LlamaServerHttpError(
+        f"Local {subject} server rejected the request (HTTP {status}).",
+        code=SUMMARY_ERROR_REQUEST_REJECTED,
+        details=details,
+    )
 
 
 def decode_process_output(value: Any) -> str:
@@ -737,7 +841,7 @@ def run_llama_server_prompt(
                 raise SummaryRuntimeError("Local summary server response exceeded maximum allowed size.")
             raw_body = raw_bytes.decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
-        raise SummaryRuntimeError(f"Local summary server returned HTTP {exc.code}.") from exc
+        raise classify_llama_server_http_error(exc, subject="summary") from exc
     except urllib.error.URLError as exc:
         raise SummaryRuntimeError(f"Could not reach local summary server: {exc.reason}") from exc
     except (ConnectionError, http.client.HTTPException) as exc:
@@ -858,6 +962,8 @@ def build_summary_progress_event(
     message: str,
     chunk_index: Optional[int] = None,
     chunk_total: Optional[int] = None,
+    error_code: Optional[str] = None,
+    error_details: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     event: Dict[str, Any] = {
         "meetingId": str(meeting_id),
@@ -868,4 +974,8 @@ def build_summary_progress_event(
         event["chunkIndex"] = int(chunk_index)
     if chunk_total is not None:
         event["chunkTotal"] = int(chunk_total)
+    if error_code:
+        event["errorCode"] = str(error_code)
+        if isinstance(error_details, dict):
+            event["errorDetails"] = dict(error_details)
     return event

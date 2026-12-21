@@ -19,6 +19,7 @@ from meetings.speaker_names import normalize_speaker_names, speaker_names_hash
 from .llama_runtime import (
     LLAMA_API_KEY_ENV,
     LLAMA_SERVER_URL_ENV,
+    SummaryRuntimeError,
     apply_inference_descriptor,
     build_summary_progress_event,
     load_summary_prompt_messages,
@@ -59,7 +60,16 @@ def _safe_message(message: Any) -> str:
     return redact_sensitive_text(message)
 
 
-def emit_progress(meeting_id: str, phase: str, message: str, *, chunk_index: Optional[int] = None, chunk_total: Optional[int] = None) -> None:
+def emit_progress(
+    meeting_id: str,
+    phase: str,
+    message: str,
+    *,
+    chunk_index: Optional[int] = None,
+    chunk_total: Optional[int] = None,
+    error_code: Optional[str] = None,
+    error_details: Optional[Dict[str, Any]] = None,
+) -> None:
     event = {
         "type": "progress",
         "feature": "summary",
@@ -69,6 +79,8 @@ def emit_progress(meeting_id: str, phase: str, message: str, *, chunk_index: Opt
             message=_safe_message(message),
             chunk_index=chunk_index,
             chunk_total=chunk_total,
+            error_code=error_code,
+            error_details=error_details,
         ),
     }
     print(json.dumps(event), file=sys.stderr, flush=True)
@@ -576,7 +588,15 @@ def main() -> None:
         )
         print(json.dumps(result, ensure_ascii=True))
     except Exception as exc:
-        emit_progress(args.meeting_id, "error", "Local summary generation failed.")
+        error_code = getattr(exc, "code", None) if isinstance(exc, SummaryRuntimeError) else None
+        error_details = getattr(exc, "details", None) if isinstance(exc, SummaryRuntimeError) else None
+        emit_progress(
+            args.meeting_id,
+            "error",
+            "Local summary generation failed.",
+            error_code=error_code if isinstance(error_code, str) and error_code else None,
+            error_details=error_details if isinstance(error_details, dict) else None,
+        )
         token = os.environ.get(LLAMA_API_KEY_ENV, "").strip()
         safe_err = _safe_message(exc)
         if token:

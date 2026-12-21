@@ -2444,3 +2444,103 @@ def test_qa_runner_reports_one_error_line_without_a_traceback(monkeypatch, capsy
     assert exit_info.value.code == 1
     stderr = capsys.readouterr().err
     assert stderr.strip() == "ERROR: The model stopped (Bearer [redacted-token])."
+
+
+def test_call_llama_server_classifies_http_errors_without_leaking_body():
+    secret_transcript = "SECRET_CHAT_TRANSCRIPT_LINE_77"
+    response_spec = {"status": 400, "body": b""}
+
+    class ErrorHandler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            payload = response_spec["body"]
+            self.send_response(response_spec["status"])
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ErrorHandler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    try:
+        cases = [
+            (
+                400,
+                json.dumps({
+                    "error": {
+                        "code": 400,
+                        "message": f"exceeds context {secret_transcript}",
+                        "type": "exceed_context_size_error",
+                        "n_prompt_tokens": 9000,
+                        "n_ctx": 8192,
+                    }
+                }).encode("utf-8"),
+                "9000",
+                "8192",
+            ),
+            (
+                400,
+                json.dumps({
+                    "error": {
+                        "code": 400,
+                        "message": f"invalid format {secret_transcript}",
+                        "type": "invalid_request_error",
+                    }
+                }).encode("utf-8"),
+                "rejected",
+                "HTTP 400",
+            ),
+            (
+                500,
+                json.dumps({
+                    "error": {
+                        "code": 500,
+                        "message": f"crash {secret_transcript}",
+                        "type": "server_error",
+                    }
+                }).encode("utf-8"),
+                "returned HTTP 500",
+                "500",
+            ),
+            (
+                400,
+                f"unparseable {secret_transcript}".encode("utf-8"),
+                "returned HTTP 400",
+                "400",
+            ),
+            (
+                400,
+                json.dumps({
+                    "error": {
+                        "type": "exceed_context_size_error",
+                        "n_prompt_tokens": 9000,
+                        "n_ctx": 8192,
+                        "message": secret_transcript + ("x" * 20000),
+                    }
+                }).encode("utf-8"),
+                "returned HTTP 400",
+                "400",
+            ),
+        ]
+        for status, body, expected_a, expected_b in cases:
+            response_spec["status"] = status
+            response_spec["body"] = body
+            with pytest.raises(RuntimeError) as exc_info:
+                call_llama_server(
+                    server_url=f"http://127.0.0.1:{port}",
+                    server_token="tok",
+                    messages=[{"role": "user", "content": "hi"}],
+                )
+            msg = str(exc_info.value)
+            assert expected_a in msg
+            assert expected_b in msg
+            assert secret_transcript not in msg
+            assert "stopped" not in msg.lower()
+            assert "cancelled" not in msg.lower()
+    finally:
+        server.shutdown()
+        server.server_close()

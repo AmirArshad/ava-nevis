@@ -1328,3 +1328,209 @@ def test_run_llama_server_prompt_rejects_finish_reason_length_and_loads_schema_s
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_run_llama_server_prompt_classifies_http_errors_without_leaking_body(tmp_path):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from backend.summaries.llama_runtime import (
+        LlamaServerHttpError,
+        MAX_LLAMA_SERVER_ERROR_BYTES,
+        SummaryRuntimeError,
+        build_summary_progress_event,
+        run_llama_server_prompt,
+    )
+
+    secret_transcript = "CONFIDENTIAL_TRANSCRIPT_PHRASE_ALPHA_99"
+    response_spec = {"status": 400, "body": b""}
+
+    class ErrorHandler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            payload = response_spec["body"]
+            self.send_response(response_spec["status"])
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ErrorHandler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    prompt_path = tmp_path / "prompt.txt"
+    prompt_path.write_text("Summarize this.", encoding="utf-8")
+
+    def call():
+        return run_llama_server_prompt(
+            {},
+            prompt_path=str(prompt_path),
+            max_tokens=128,
+            server_url=f"http://127.0.0.1:{port}",
+            server_token="tok-err",
+        )
+
+    try:
+        # 1. Context overflow (exact llama-server b13171 shape)
+        response_spec["status"] = 400
+        response_spec["body"] = json.dumps({
+            "error": {
+                "code": 400,
+                "message": f"request (35000 tokens) exceeds {secret_transcript}",
+                "type": "exceed_context_size_error",
+                "n_prompt_tokens": 35000,
+                "n_ctx": 32768,
+            }
+        }).encode("utf-8")
+        with pytest.raises(LlamaServerHttpError) as exc_info:
+            call()
+        err = exc_info.value
+        assert isinstance(err, SummaryRuntimeError)
+        assert err.code == "SUMMARY_CONTEXT_OVERFLOW"
+        assert err.details == {"promptTokens": 35000, "contextTokens": 32768}
+        assert secret_transcript not in str(err)
+        assert secret_transcript not in json.dumps(err.details)
+
+        # 2. Invalid/rejected 4xx request (e.g. bad response_format / grammar)
+        response_spec["status"] = 400
+        response_spec["body"] = json.dumps({
+            "error": {
+                "code": 400,
+                "message": f"bad schema near {secret_transcript}",
+                "type": "invalid_request_error",
+            }
+        }).encode("utf-8")
+        with pytest.raises(LlamaServerHttpError) as exc_info:
+            call()
+        err = exc_info.value
+        assert err.code == "SUMMARY_REQUEST_REJECTED"
+        assert err.details == {"httpStatus": 400, "serverErrorType": "invalid_request_error"}
+        assert secret_transcript not in str(err)
+        assert secret_transcript not in json.dumps(err.details)
+
+        # 3. 4xx with untrusted/malformed error.type omits serverErrorType
+        response_spec["status"] = 422
+        response_spec["body"] = json.dumps({
+            "error": {
+                "message": secret_transcript,
+                "type": f"BAD-TYPE {secret_transcript}",
+            }
+        }).encode("utf-8")
+        with pytest.raises(LlamaServerHttpError) as exc_info:
+            call()
+        err = exc_info.value
+        assert err.code == "SUMMARY_REQUEST_REJECTED"
+        assert err.details == {"httpStatus": 422}
+        assert secret_transcript not in str(err)
+        assert secret_transcript not in json.dumps(err.details)
+
+        # 4. HTTP 5xx (b13171 returns 500 for invalid JSON schema)
+        response_spec["status"] = 500
+        response_spec["body"] = json.dumps({
+            "error": {
+                "code": 500,
+                "message": f"JSON schema error at #: {secret_transcript}",
+                "type": "server_error",
+            }
+        }).encode("utf-8")
+        with pytest.raises(LlamaServerHttpError) as exc_info:
+            call()
+        err = exc_info.value
+        assert err.code == "SUMMARY_SERVER_ERROR"
+        assert err.details == {"httpStatus": 500}
+        assert secret_transcript not in str(err)
+        assert secret_transcript not in json.dumps(err.details)
+
+        # 5. Unparseable body on 4xx
+        response_spec["status"] = 400
+        response_spec["body"] = f"<html>{secret_transcript}</html>".encode("utf-8")
+        with pytest.raises(LlamaServerHttpError) as exc_info:
+            call()
+        err = exc_info.value
+        assert err.code == "SUMMARY_SERVER_ERROR"
+        assert err.details == {"httpStatus": 400}
+        assert secret_transcript not in str(err)
+
+        # 6. Oversized body (> hard cap) on 4xx
+        response_spec["status"] = 400
+        padding = "x" * (MAX_LLAMA_SERVER_ERROR_BYTES + 1024)
+        response_spec["body"] = json.dumps({
+            "error": {
+                "code": 400,
+                "type": "exceed_context_size_error",
+                "n_prompt_tokens": 35000,
+                "n_ctx": 32768,
+                "message": f"{secret_transcript} {padding}",
+            }
+        }).encode("utf-8")
+        with pytest.raises(LlamaServerHttpError) as exc_info:
+            call()
+        err = exc_info.value
+        assert err.code == "SUMMARY_SERVER_ERROR"
+        assert err.details == {"httpStatus": 400}
+        assert secret_transcript not in str(err)
+
+        # Progress event carries errorCode / errorDetails only when provided.
+        plain_event = build_summary_progress_event(
+            meeting_id="m1", phase="error", message="Local summary generation failed."
+        )
+        assert "errorCode" not in plain_event
+        assert "errorDetails" not in plain_event
+
+        coded_event = build_summary_progress_event(
+            meeting_id="m1",
+            phase="error",
+            message="Local summary generation failed.",
+            error_code="SUMMARY_CONTEXT_OVERFLOW",
+            error_details={"promptTokens": 35000, "contextTokens": 32768},
+        )
+        assert coded_event["errorCode"] == "SUMMARY_CONTEXT_OVERFLOW"
+        assert coded_event["errorDetails"] == {"promptTokens": 35000, "contextTokens": 32768}
+        assert secret_transcript not in json.dumps(coded_event)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_classify_llama_server_http_error_validates_bounds_and_unreadable_stream():
+    import urllib.error
+    from backend.summaries.llama_runtime import classify_llama_server_http_error
+
+    class FailingBody:
+        def read(self, _n=-1):
+            raise OSError("boom")
+
+        def close(self):
+            return None
+
+    exc = urllib.error.HTTPError("http://127.0.0.1:1/v1/chat/completions", 400, "Bad Request", None, FailingBody())
+    classified = classify_llama_server_http_error(exc)
+    assert classified.code == "SUMMARY_SERVER_ERROR"
+    assert classified.details == {"httpStatus": 400}
+
+    import io
+    bad_nums = json.dumps({
+        "error": {
+            "type": "exceed_context_size_error",
+            "n_prompt_tokens": True,
+            "n_ctx": -5,
+        }
+    }).encode("utf-8")
+    exc2 = urllib.error.HTTPError("http://127.0.0.1:1/v1/chat/completions", 400, "Bad Request", None, io.BytesIO(bad_nums))
+    classified2 = classify_llama_server_http_error(exc2)
+    assert classified2.code == "SUMMARY_CONTEXT_OVERFLOW"
+    assert classified2.details == {}
+
+    long_type = json.dumps({
+        "error": {
+            "type": "a" * 65,
+            "message": "private text",
+        }
+    }).encode("utf-8")
+    exc3 = urllib.error.HTTPError("http://127.0.0.1:1/v1/chat/completions", 400, "Bad Request", None, io.BytesIO(long_type))
+    classified3 = classify_llama_server_http_error(exc3)
+    assert classified3.code == "SUMMARY_REQUEST_REJECTED"
+    assert classified3.details == {"httpStatus": 400}
+    assert "private text" not in str(classified3)

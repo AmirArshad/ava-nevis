@@ -28,6 +28,7 @@ from summaries.llama_runtime import (
     _is_valid_number,
     _validate_sampling_descriptor,
     apply_inference_descriptor,
+    classify_llama_server_http_error,
     resolve_llama_runtime,
     run_llama_prompt,
 )
@@ -681,7 +682,8 @@ def call_llama_server(
 
             raw_body = response.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"Local Q&A server returned HTTP {exc.code}.") from exc
+        classified = classify_llama_server_http_error(exc, subject="Q&A")
+        raise RuntimeError(str(classified)) from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Could not reach local Q&A server: {exc.reason}") from exc
     except TimeoutError as exc:

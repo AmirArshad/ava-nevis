@@ -713,3 +713,61 @@ def test_summary_runner_regenerates_concisely_on_truncation_without_quoting_runa
             tag="meeting",
             run_prompt=lambda _rt, _pp, _mt: truncated_cli_output,
         )
+
+
+def test_summary_runner_main_emits_error_code_and_details_without_leaking_body(monkeypatch, capsys, tmp_path):
+    import backend.summaries.summary_runner as sr
+    from backend.summaries.llama_runtime import LlamaServerHttpError
+
+    transcript = tmp_path / "meeting.md"
+    transcript.write_text("**[00:01 - 00:05]** **Alice:** Hello world.\n", encoding="utf-8")
+    tx_hash = sr.hash_transcript_text(transcript.read_text(encoding="utf-8"))
+
+    def fail_overflow(**_kwargs):
+        raise LlamaServerHttpError(
+            "Local summary prompt (35000 tokens) exceeds the model context (32768 tokens).",
+            code="SUMMARY_CONTEXT_OVERFLOW",
+            details={"promptTokens": 35000, "contextTokens": 32768},
+        )
+
+    monkeypatch.setattr(sr, "generate_summary", fail_overflow)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "summary_runner.py",
+            "--meeting-id", "m-err-code",
+            "--transcript", str(transcript),
+            "--runtime-dir", str(tmp_path),
+            "--model-path", str(tmp_path / "model.gguf"),
+            "--language", "en",
+            "--source-transcript-hash", tx_hash,
+            "--model-id", "qwen3.5-9b-q4-k-m",
+        ],
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        sr.main()
+    assert exit_info.value.code == 1
+    lines = [line for line in capsys.readouterr().err.splitlines() if line.strip()]
+    event = json.loads(lines[0])
+    assert event == {
+        "type": "progress",
+        "feature": "summary",
+        "meetingId": "m-err-code",
+        "phase": "error",
+        "message": "Local summary generation failed.",
+        "errorCode": "SUMMARY_CONTEXT_OVERFLOW",
+        "errorDetails": {"promptTokens": 35000, "contextTokens": 32768},
+    }
+    assert lines[1] == "ERROR: Local summary prompt (35000 tokens) exceeds the model context (32768 tokens)."
+
+    # Plain errors without a code omit errorCode / errorDetails completely.
+    monkeypatch.setattr(sr, "generate_summary", lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("plain failure")))
+    with pytest.raises(SystemExit) as exit_info2:
+        sr.main()
+    assert exit_info2.value.code == 1
+    lines2 = [line for line in capsys.readouterr().err.splitlines() if line.strip()]
+    event2 = json.loads(lines2[0])
+    assert "errorCode" not in event2
+    assert "errorDetails" not in event2
+    assert lines2[1] == "ERROR: plain failure"
