@@ -308,6 +308,11 @@ def normalize_transcript_segments(segments: Iterable[Dict[str, Any]]) -> List[Di
     return normalized
 
 
+_DIARISED_LINE_PREFIX_RE = re.compile(
+    r"^\[(?:\d{1,2}:)?\d{2}:\d{2}\s+-\s+(?:\d{1,2}:)?\d{2}:\d{2}\]\s+[^:\n]{1,64}:\s*"
+)
+
+
 def estimate_token_count(text: str) -> int:
     """Estimate chunk tokens from UTF-8 bytes without tokenizer dependencies.
 
@@ -318,6 +323,30 @@ def estimate_token_count(text: str) -> int:
     if not text:
         return 0
     return max(1, (len(text.encode("utf-8")) + 3) // 4)
+
+
+def estimate_diarized_token_count(text: str) -> int:
+    """Cautious token estimate that accounts for digit-by-digit timestamp prefixes.
+
+    Measured on llama.cpp b13171 (Gemma 4 12B): ``[00:12:03 - 00:12:09] Speaker 2: ``
+    (33 bytes) costs 25 tokens, nearly 1 token per byte. Plain prose without
+    timestamped speaker prefixes keeps the exact ``estimate_token_count`` result.
+    """
+    if not text:
+        return 0
+    lines = text.splitlines()
+    if not any(_DIARISED_LINE_PREFIX_RE.match(line) for line in lines):
+        return estimate_token_count(text)
+    total = max(0, len(lines) - 1)
+    for line in lines:
+        match = _DIARISED_LINE_PREFIX_RE.match(line)
+        if match:
+            prefix_bytes = len(match.group(0).encode("utf-8"))
+            body = line[match.end():]
+            total += prefix_bytes + estimate_token_count(body)
+        elif line:
+            total += estimate_token_count(line)
+    return max(1, total)
 
 
 def is_topic_boundary_segment(segment: Dict[str, Any]) -> bool:
@@ -355,6 +384,51 @@ def _split_oversized_segment(segment: Dict[str, Any], max_bytes: int) -> Iterabl
             yield {**segment, "text": body.strip(), "line": prefix + body.strip()}
 
 
+def _split_oversized_segment_by_tokens(
+    segment: Dict[str, Any],
+    max_tokens: int,
+    token_estimator,
+) -> Iterable[Dict[str, Any]]:
+    if token_estimator(segment["line"]) <= max_tokens:
+        yield segment
+        return
+
+    prefix = segment["line"][:-len(segment["text"])]
+    prefix_tokens = token_estimator(prefix) if prefix else 0
+    if prefix and prefix_tokens >= max_tokens:
+        prefix = ""
+        prefix_tokens = 0
+    raw_bytes = segment["text"].encode("utf-8")
+    offset = 0
+    while offset < len(raw_bytes):
+        remaining = len(raw_bytes) - offset
+        body_budget = max(4, min(remaining, max(1, max_tokens - prefix_tokens) * 4))
+        while True:
+            body = raw_bytes[offset : offset + body_budget].decode("utf-8", errors="ignore")
+            if offset + body_budget < len(raw_bytes):
+                sentence_ends = list(re.finditer(r"(?:[.!?؟](?=\s)|[。！？])", body))
+                if sentence_ends:
+                    body = body[:sentence_ends[-1].end()]
+                elif " " in body:
+                    body = body.rsplit(" ", 1)[0] or body
+            candidate_text = body.strip()
+            candidate_line = prefix + candidate_text
+            if not candidate_text or token_estimator(candidate_line) <= max_tokens or body_budget <= 4:
+                break
+            body_budget = max(4, len(body.encode("utf-8")) // 2)
+        consumed = len(body.encode("utf-8"))
+        if consumed <= 0:
+            # Ensure forward progress even on a single multibyte code point.
+            consumed = min(4, remaining)
+            candidate_text = raw_bytes[offset : offset + consumed].decode("utf-8", errors="ignore").strip()
+            candidate_line = prefix + candidate_text
+        offset += consumed
+        if offset < len(raw_bytes) and raw_bytes[offset] == ord(" "):
+            offset += 1
+        if candidate_text:
+            yield {**segment, "text": candidate_text, "line": candidate_line}
+
+
 def chunk_transcript(
     segments: Iterable[Dict[str, Any]],
     *,
@@ -362,6 +436,7 @@ def chunk_transcript(
     overlap_segments: int = 0,
     prefer_topic_boundaries: bool = True,
     min_topic_chunk_tokens: Optional[int] = None,
+    token_estimator=None,
 ) -> List[Dict[str, Any]]:
     """Split normalized transcript lines into timestamped chunks.
 
@@ -376,14 +451,67 @@ def chunk_transcript(
     if min_topic_chunk_tokens is not None and min_topic_chunk_tokens < 0:
         raise ValueError("min_topic_chunk_tokens must not be negative")
 
+    if token_estimator is not None:
+        normalized = (
+            piece
+            for segment in normalize_transcript_segments(segments)
+            for piece in _split_oversized_segment_by_tokens(segment, max_tokens, token_estimator)
+        )
+        chunks: List[Dict[str, Any]] = []
+        current_segments: List[Dict[str, Any]] = []
+        current_tokens = 0
+        topic_threshold = min_topic_chunk_tokens if min_topic_chunk_tokens is not None else max(1, int(max_tokens * 0.5))
+
+        def flush_current_tokens() -> None:
+            nonlocal current_segments, current_tokens
+            if not current_segments:
+                return
+            text = "\n".join(item["line"] for item in current_segments)
+            chunks.append({
+                "index": len(chunks) + 1,
+                "start": current_segments[0]["start"],
+                "end": current_segments[-1]["end"],
+                "text": text,
+                "segments": [dict(item) for item in current_segments],
+                "estimatedTokens": token_estimator(text),
+            })
+            current_segments = current_segments[-overlap_segments:] if overlap_segments else []
+            current_tokens = token_estimator("\n".join(item["line"] for item in current_segments)) if current_segments else 0
+
+        for segment in normalized:
+            segment_tokens = token_estimator(segment["line"])
+            sep_tokens = 1 if current_segments else 0
+            if current_segments and (
+                current_tokens + sep_tokens + segment_tokens > max_tokens
+                or (prefer_topic_boundaries
+                    and current_tokens >= topic_threshold
+                    and is_topic_boundary_segment(segment))
+            ):
+                flush_current_tokens()
+                while current_segments and current_tokens + 1 + segment_tokens > max_tokens:
+                    current_segments.pop(0)
+                    current_tokens = (
+                        token_estimator("\n".join(item["line"] for item in current_segments))
+                        if current_segments else 0
+                    )
+            current_segments.append(segment)
+            current_tokens = (
+                token_estimator("\n".join(item["line"] for item in current_segments))
+                if len(current_segments) <= 1
+                else current_tokens + 1 + segment_tokens
+            )
+
+        flush_current_tokens()
+        return chunks
+
     max_bytes = max_tokens * 4
     normalized = (
         piece
         for segment in normalize_transcript_segments(segments)
         for piece in _split_oversized_segment(segment, max_bytes)
     )
-    chunks: List[Dict[str, Any]] = []
-    current_segments: List[Dict[str, Any]] = []
+    chunks = []
+    current_segments = []
     current_bytes = 0
     topic_threshold = min_topic_chunk_tokens if min_topic_chunk_tokens is not None else max(1, int(max_tokens * 0.5))
 
@@ -416,6 +544,8 @@ def chunk_transcript(
             flush_current()
             while current_segments and current_bytes + 1 + segment_bytes > max_bytes:
                 current_bytes -= len(current_segments.pop(0)["line"].encode("utf-8")) + 1
+            if not current_segments:
+                current_bytes = 0
 
         current_bytes += segment_bytes + bool(current_segments)
         current_segments.append(segment)

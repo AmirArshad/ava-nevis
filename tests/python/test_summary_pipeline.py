@@ -800,3 +800,53 @@ def test_summary_json_schema_bounds_timestamps_and_keeps_all_templates_compact()
         parsed_example = json.loads(lines[1])
         assert set(parsed_example.keys()) == {"summary", *template["array_fields"]}
         assert "never invent timestamps" in instruction
+
+
+def test_estimate_diarized_token_count_charges_prefix_cost_without_changing_plain_prose():
+    from backend.summaries.summary_pipeline import (
+        chunk_transcript,
+        estimate_diarized_token_count,
+        estimate_token_count,
+    )
+
+    plain = "The team approved the release schedule and reviewed the rollout milestones."
+    assert estimate_diarized_token_count(plain) == estimate_token_count(plain)
+
+    multiline_plain = "First sentence here.\nSecond sentence here."
+    assert estimate_diarized_token_count(multiline_plain) == estimate_token_count(multiline_plain)
+
+    # Measured on real Gemma 4 12B (b13171): 33-byte prefix = 25 tokens, 51-byte line = 29 tokens.
+    diarised_line = "[00:12:03 - 00:12:09] Speaker 2: Yeah, sounds good."
+    assert estimate_token_count(diarised_line) == 13
+    assert estimate_diarized_token_count(diarised_line) >= 29
+
+    # Chunking diarised lines with the cautious estimator stays within budget.
+    segments = [
+        {"start": i * 6, "end": i * 6 + 5, "speaker": "Speaker 2", "text": "Yeah, sounds good."}
+        for i in range(20)
+    ]
+    chunks = chunk_transcript(segments, max_tokens=200, token_estimator=estimate_diarized_token_count)
+    assert len(chunks) > 1
+    assert all(chunk["estimatedTokens"] <= 200 for chunk in chunks)
+    assert sum(len(chunk["segments"]) for chunk in chunks) == 20
+
+
+def test_chunk_transcript_resets_current_bytes_when_overlap_is_popped():
+    from backend.summaries import summary_pipeline
+
+    # Untimed "Unknown: " is 9 bytes. max_tokens=16 -> max_bytes=64.
+    # seg[0]=49 bytes, seg[1]=29 bytes (pops seg[0], buggy current_bytes=-1 -> 28),
+    # seg[2]=35 bytes (28+1+35=64 would wrongly pack 29+1+35=65 bytes into chunk 2).
+    chunks = summary_pipeline.chunk_transcript(
+        [
+            {"text": "a" * 40},
+            {"text": "b" * 20},
+            {"text": "c" * 26},
+        ],
+        max_tokens=16,
+        overlap_segments=1,
+        prefer_topic_boundaries=False,
+    )
+    assert len(chunks) == 3
+    for chunk in chunks:
+        assert len(chunk["text"].encode("utf-8")) <= 64

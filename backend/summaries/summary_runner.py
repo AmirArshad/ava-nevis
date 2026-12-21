@@ -18,10 +18,15 @@ from meetings.speaker_names import normalize_speaker_names, speaker_names_hash
 
 from .llama_runtime import (
     LLAMA_API_KEY_ENV,
+    LLAMA_CONTEXT_TOKENS,
     LLAMA_SERVER_URL_ENV,
+    LlamaServerHttpError,
+    SUMMARY_ERROR_CONTEXT_OVERFLOW,
     SummaryRuntimeError,
     apply_inference_descriptor,
     build_summary_progress_event,
+    count_llama_server_messages_tokens,
+    fetch_llama_server_context_tokens,
     load_summary_prompt_messages,
     resolve_llama_runtime,
     run_llama_prompt,
@@ -41,6 +46,7 @@ from .summary_pipeline import (
     build_final_merge_prompt,
     chunk_transcript,
     clear_summary_timestamps,
+    estimate_diarized_token_count,
     get_summary_profile,
     parse_markdown_transcript,
     repair_summary_json,
@@ -52,7 +58,9 @@ from .summary_pipeline import (
 
 DEFAULT_PROFILE = "balanced"
 MAX_SUMMARY_REPAIR_ATTEMPTS = 1
+MAX_CHUNK_OVERFLOW_SPLITS = 3
 CHUNK_PROMPT_TOKEN_RESERVE = 6000
+CONTEXT_SAFETY_MARGIN_TOKENS = 512
 JSON_REPAIR_OUTPUT_BYTE_LIMIT = 12000
 
 
@@ -169,6 +177,7 @@ def build_json_repair_messages(
     grounded_prompt: str = "",
     *,
     tag: Optional[str] = None,
+    output_byte_limit: int = JSON_REPAIR_OUTPUT_BYTE_LIMIT,
 ) -> List[Dict[str, str]]:
     """Build structured [system, user] messages for JSON repair.
 
@@ -183,13 +192,14 @@ def build_json_repair_messages(
         language_instruction(language) if language else "Preserve the transcript language.",
         summary_json_schema_instruction(template["template_id"]),
     ])
+    bounded_limit = max(0, int(output_byte_limit))
     user_text = "\n\n".join([
         "Original grounded instructions and source (retain their language and evidence):",
         grounded_prompt,
         "Invalid model output (quoted data):",
         # Match the byte-based chunk estimate: at most 3,000 estimated tokens
         # of quoted output, leaving reserve for instructions/template overhead.
-        sanitize_prompt_control_tokens(raw_output).encode("utf-8")[:JSON_REPAIR_OUTPUT_BYTE_LIMIT].decode("utf-8", errors="ignore"),
+        sanitize_prompt_control_tokens(raw_output).encode("utf-8")[:bounded_limit].decode("utf-8", errors="ignore"),
     ])
     return [
         {"role": "system", "content": system_text},
@@ -208,6 +218,19 @@ def build_json_repair_prompt(
     return "\n\n".join(msg["content"] for msg in messages)
 
 
+def _overflow_error(prompt_tokens: int, context_tokens: Optional[int]) -> LlamaServerHttpError:
+    details: Dict[str, Any] = {"promptTokens": int(prompt_tokens)}
+    if isinstance(context_tokens, int) and not isinstance(context_tokens, bool) and context_tokens > 0:
+        details["contextTokens"] = context_tokens
+        message = (
+            f"Local summary prompt ({details['promptTokens']} tokens) "
+            f"exceeds the model context ({context_tokens} tokens)."
+        )
+    else:
+        message = "Local summary prompt exceeds the model context size."
+    return LlamaServerHttpError(message, code=SUMMARY_ERROR_CONTEXT_OVERFLOW, details=details)
+
+
 def run_summary_prompt_with_repair(
     *,
     meeting_id: str,
@@ -220,6 +243,9 @@ def run_summary_prompt_with_repair(
     chunk_text: str = "",
     language: Optional[str] = None,
     tag: Optional[str] = None,
+    count_tokens: Optional[Callable[[List[Dict[str, str]]], int]] = None,
+    max_prompt_tokens: Optional[int] = None,
+    context_tokens: Optional[int] = None,
 ) -> Dict[str, Any]:
     current_prompt_path = prompt_path
     last_error: Optional[ValueError] = None
@@ -233,7 +259,18 @@ def run_summary_prompt_with_repair(
             summary = repair_summary_json(raw_output, tag=template_id)
             summary = assert_summary_grounded_in_transcript(summary, chunk_text, language=language, tag=template_id)
             if language:
-                check_summary_language(summary, language, runtime, run_prompt, work_path, repair_name, tag=template_id)
+                check_summary_language(
+                    summary,
+                    language,
+                    runtime,
+                    run_prompt,
+                    work_path,
+                    repair_name,
+                    tag=template_id,
+                    count_tokens=count_tokens,
+                    max_prompt_tokens=max_prompt_tokens,
+                    context_tokens=context_tokens,
+                )
             return summary
         except (SummaryValidationError, SummaryLanguageError) as exc:
             last_error = exc
@@ -264,6 +301,10 @@ def run_summary_prompt_with_repair(
                 # the model to repeat the same runaway list and hit the limit again.
                 retry_prompt_path = work_path / f"{repair_name}-retry-{attempt + 1}.prompt.txt"
                 retry_messages = build_truncation_retry_messages(prompt_path)
+                if count_tokens is not None and max_prompt_tokens is not None:
+                    retry_tokens = count_tokens(retry_messages)
+                    if retry_tokens > max_prompt_tokens:
+                        raise _overflow_error(retry_tokens, context_tokens)
                 write_prompt(
                     retry_prompt_path,
                     "\n\n".join(msg["content"] for msg in retry_messages),
@@ -278,12 +319,29 @@ def run_summary_prompt_with_repair(
                 continue
 
             repair_prompt_path = work_path / f"{repair_name}-repair-{attempt + 1}.prompt.txt"
+            grounded_prompt = prompt_path.read_text(encoding="utf-8")
+            output_limit = JSON_REPAIR_OUTPUT_BYTE_LIMIT
             repair_messages = build_json_repair_messages(
                 raw_output,
                 language,
-                prompt_path.read_text(encoding="utf-8"),
+                grounded_prompt,
                 tag=template_id,
+                output_byte_limit=output_limit,
             )
+            if count_tokens is not None and max_prompt_tokens is not None:
+                repair_tokens = count_tokens(repair_messages)
+                while repair_tokens > max_prompt_tokens and output_limit > 0:
+                    output_limit = output_limit // 2 if output_limit > 64 else 0
+                    repair_messages = build_json_repair_messages(
+                        raw_output,
+                        language,
+                        grounded_prompt,
+                        tag=template_id,
+                        output_byte_limit=output_limit,
+                    )
+                    repair_tokens = count_tokens(repair_messages)
+                if repair_tokens > max_prompt_tokens:
+                    raise _overflow_error(repair_tokens, context_tokens)
             write_prompt(
                 repair_prompt_path,
                 "\n\n".join(msg["content"] for msg in repair_messages),
@@ -293,6 +351,170 @@ def run_summary_prompt_with_repair(
             current_prompt_path = repair_prompt_path
 
     raise last_error or SummaryValidationError("summary JSON repair failed")
+
+
+def _context_safety_margin(context_tokens: int) -> int:
+    return min(CONTEXT_SAFETY_MARGIN_TOKENS, max(16, int(context_tokens) // 16))
+
+
+def _make_chunk_from_segments(segments: List[Dict[str, Any]], index: int) -> Dict[str, Any]:
+    text = "\n".join(item["line"] for item in segments)
+    return {
+        "index": index,
+        "start": segments[0]["start"],
+        "end": segments[-1]["end"],
+        "text": text,
+        "segments": [dict(item) for item in segments],
+        "estimatedTokens": estimate_diarized_token_count(text),
+    }
+
+
+def _split_chunk_in_half(chunk: Dict[str, Any]) -> Optional[tuple[Dict[str, Any], Dict[str, Any]]]:
+    segments = list(chunk.get("segments") or [])
+    if len(segments) >= 2:
+        mid = len(segments) // 2
+        return (
+            _make_chunk_from_segments(segments[:mid], int(chunk.get("index") or 1)),
+            _make_chunk_from_segments(segments[mid:], int(chunk.get("index") or 1)),
+        )
+    if len(segments) != 1:
+        return None
+    seg = segments[0]
+    raw_text = str(seg.get("text") or "")
+    if len(raw_text) <= 1:
+        return None
+    mid = len(raw_text) // 2
+    split_pos = raw_text.rfind(" ", 1, mid + max(1, mid // 4))
+    if split_pos <= 0:
+        split_pos = raw_text.find(" ", mid)
+    if split_pos <= 0 or split_pos >= len(raw_text) - 1:
+        split_pos = mid
+    left_text = raw_text[:split_pos].strip()
+    right_text = raw_text[split_pos:].strip()
+    if not left_text or not right_text:
+        return None
+    full_line = str(seg.get("line") or "")
+    prefix = full_line[:-len(raw_text)] if raw_text and full_line.endswith(raw_text) else ""
+    left_seg = {**seg, "text": left_text, "line": prefix + left_text}
+    right_seg = {**seg, "text": right_text, "line": prefix + right_text}
+    return (
+        _make_chunk_from_segments([left_seg], int(chunk.get("index") or 1)),
+        _make_chunk_from_segments([right_seg], int(chunk.get("index") or 1)),
+    )
+
+
+def _merge_chunk_summaries(
+    *,
+    meeting_id: str,
+    chunk_summaries: List[Dict[str, Any]],
+    runtime: Dict[str, Any],
+    profile: str,
+    profile_config: Dict[str, Any],
+    language: Optional[str],
+    template_id: str,
+    timed: bool,
+    run_prompt: Callable[[Dict[str, Any], str, int], str],
+    work_path: Path,
+    count_tokens: Optional[Callable[[List[Dict[str, str]]], int]],
+    max_prompt_tokens: Optional[int],
+    context_tokens: Optional[int],
+) -> Dict[str, Any]:
+    summary_schema = build_summary_json_schema(template_id)
+    max_output_tokens = int(profile_config["max_output_tokens"])
+    merge_counter = 0
+
+    def run_one_merge(items: List[Dict[str, Any]], overflow_depth: int = 0) -> Dict[str, Any]:
+        nonlocal merge_counter
+        merge_counter += 1
+        repair_name = "final-merge" if len(items) == len(chunk_summaries) and merge_counter == 1 else f"merge-{merge_counter}"
+        merge_messages = build_final_merge_messages(items, profile=profile, language=language, tag=template_id)
+        merge_prompt_path = work_path / f"{repair_name}.prompt.txt"
+        write_prompt(
+            merge_prompt_path,
+            "\n\n".join(msg["content"] for msg in merge_messages),
+            messages=merge_messages,
+            response_format=summary_schema,
+        )
+        try:
+            merged = run_summary_prompt_with_repair(
+                meeting_id=meeting_id,
+                runtime=runtime,
+                prompt_path=merge_prompt_path,
+                max_tokens=max_output_tokens,
+                run_prompt=run_prompt,
+                work_path=work_path,
+                repair_name=repair_name,
+                language=language,
+                chunk_text="\n".join(str((item or {}).get("summary") or "") for item in items),
+                tag=template_id,
+                count_tokens=count_tokens,
+                max_prompt_tokens=max_prompt_tokens,
+                context_tokens=context_tokens,
+            )
+        except LlamaServerHttpError as exc:
+            if (
+                exc.code != SUMMARY_ERROR_CONTEXT_OVERFLOW
+                or overflow_depth >= MAX_CHUNK_OVERFLOW_SPLITS
+                or len(items) < 3
+            ):
+                raise
+            mid = len(items) // 2
+            left = run_one_merge(items[:mid], overflow_depth + 1) if mid >= 2 else items[0]
+            right = run_one_merge(items[mid:], overflow_depth + 1) if len(items) - mid >= 2 else items[-1]
+            return run_one_merge([left, right], overflow_depth + 1)
+        if not timed:
+            merged = clear_summary_timestamps(merged, tag=template_id)
+        return merged
+
+    def fits_merge(items: List[Dict[str, Any]]) -> tuple[bool, int]:
+        if count_tokens is None or max_prompt_tokens is None:
+            return True, 0
+        msgs = build_final_merge_messages(items, profile=profile, language=language, tag=template_id)
+        tokens = count_tokens(msgs)
+        return tokens <= max_prompt_tokens, tokens
+
+    current = list(chunk_summaries)
+    emit_progress(meeting_id, "final-merge", "Merging chunk summaries.")
+    while len(current) > 1:
+        fits, total_tokens = fits_merge(current)
+        if fits:
+            return run_one_merge(current)
+
+        # Partition into maximal fitting batches (k >= 2), carrying lone items forward.
+        next_level: List[Dict[str, Any]] = []
+        pos = 0
+        merged_any = False
+        first_fail_tokens = total_tokens
+        while pos < len(current):
+            remaining = len(current) - pos
+            if remaining == 1:
+                next_level.append(current[pos])
+                break
+            pair_fits, pair_tokens = fits_merge(current[pos:pos + 2])
+            if not pair_fits:
+                first_fail_tokens = pair_tokens
+                next_level.append(current[pos])
+                pos += 1
+                continue
+            low, high = 2, remaining
+            while low < high:
+                mid = (low + high + 1) // 2
+                ok, _ = fits_merge(current[pos:pos + mid])
+                if ok:
+                    low = mid
+                else:
+                    high = mid - 1
+            batch = current[pos:pos + low]
+            pos += low
+            next_level.append(run_one_merge(batch))
+            merged_any = True
+
+        # Strict-progress guard: if no batch of >= 2 items fit, fail cleanly.
+        if not merged_any or len(next_level) >= len(current):
+            raise _overflow_error(first_fail_tokens, context_tokens)
+        current = next_level
+
+    return current[0]
 
 
 def resolve_chunk_token_budget(runtime: Dict[str, Any], profile_config: Dict[str, Any]) -> int:
@@ -308,6 +530,34 @@ def resolve_chunk_token_budget(runtime: Dict[str, Any], profile_config: Dict[str
     return max(profile_budget, context_budget)
 
 
+def _build_server_token_counter(runtime: Dict[str, Any]) -> tuple[Optional[Callable[[List[Dict[str, str]]], int]], Optional[int]]:
+    server_url = str(runtime.get("serverUrl") or "").strip()
+    if not server_url:
+        return None, None
+    server_token = str(runtime.get("serverToken") or "")
+    effective_context = fetch_llama_server_context_tokens(server_url, server_token)
+    if effective_context is None:
+        raw_ctx = runtime.get("contextTokens")
+        effective_context = int(raw_ctx) if isinstance(raw_ctx, int) and not isinstance(raw_ctx, bool) and raw_ctx > 0 else LLAMA_CONTEXT_TOKENS
+
+    fallback_active = {"flag": False}
+
+    def count_tokens(messages: List[Dict[str, str]]) -> int:
+        if not fallback_active["flag"]:
+            try:
+                return count_llama_server_messages_tokens(
+                    runtime,
+                    messages,
+                    server_url=server_url,
+                    server_token=server_token,
+                )
+            except SummaryRuntimeError:
+                fallback_active["flag"] = True
+        return sum(estimate_diarized_token_count(str(m.get("content") or "")) + 16 for m in messages)
+
+    return count_tokens, effective_context
+
+
 def generate_summary_from_segments(
     *,
     meeting_id: str,
@@ -321,7 +571,28 @@ def generate_summary_from_segments(
     segments = list(segments)
     template_id = resolve_template_id(tag, fallback="other")
     profile_config = get_summary_profile(profile)
-    chunks = chunk_transcript(segments, max_tokens=resolve_chunk_token_budget(runtime, profile_config), overlap_segments=1)
+    max_output_tokens = int(profile_config["max_output_tokens"])
+
+    count_tokens, effective_context = _build_server_token_counter(runtime)
+    max_prompt_tokens: Optional[int] = None
+    if count_tokens is not None and effective_context is not None:
+        safety_margin = _context_safety_margin(effective_context)
+        max_prompt_tokens = effective_context - max_output_tokens - safety_margin
+        overhead_tokens = count_tokens(
+            build_chunk_summary_messages({"index": 1, "text": ""}, profile=profile, language=language, tag=template_id)
+        )
+        if max_prompt_tokens <= 0 or overhead_tokens > max_prompt_tokens:
+            raise _overflow_error(overhead_tokens, effective_context)
+        initial_chunk_budget = max(1, max_prompt_tokens - overhead_tokens)
+    else:
+        initial_chunk_budget = resolve_chunk_token_budget(runtime, profile_config)
+
+    chunks = chunk_transcript(
+        segments,
+        max_tokens=initial_chunk_budget,
+        overlap_segments=1,
+        token_estimator=estimate_diarized_token_count,
+    )
     if not chunks:
         raise SummaryValidationError("Transcript has no summary-ready segments.")
 
@@ -342,30 +613,73 @@ def generate_summary_from_segments(
                 "transcript",
                 transcript=True,
                 tag=template_id,
+                count_tokens=count_tokens,
+                max_prompt_tokens=max_prompt_tokens,
+                context_tokens=effective_context,
             )
         summary_schema = build_summary_json_schema(template_id)
-        for chunk in chunks:
-            emit_progress(meeting_id, "chunk-summary", "Summarizing transcript chunk.", chunk_index=chunk["index"], chunk_total=len(chunks))
-            prompt_path = work_path / f"chunk-{chunk['index']}.prompt.txt"
-            chunk_messages = build_chunk_summary_messages(chunk, profile=profile, language=language, tag=template_id)
+        pending: List[tuple[Dict[str, Any], int]] = [(chunk, 0) for chunk in chunks]
+        next_chunk_number = 0
+        while pending:
+            chunk, overflow_depth = pending.pop(0)
+            # Pre-flight exact token measurement: split before sending if over budget.
+            if count_tokens is not None and max_prompt_tokens is not None:
+                candidate = dict(chunk)
+                candidate["index"] = next_chunk_number + 1
+                chunk_messages = build_chunk_summary_messages(candidate, profile=profile, language=language, tag=template_id)
+                actual_tokens = count_tokens(chunk_messages)
+                if actual_tokens > max_prompt_tokens:
+                    halves = _split_chunk_in_half(chunk)
+                    if halves is None:
+                        raise _overflow_error(actual_tokens, effective_context)
+                    pending.insert(0, (halves[1], overflow_depth))
+                    pending.insert(0, (halves[0], overflow_depth))
+                    continue
+
+            next_chunk_number += 1
+            active_chunk = {**chunk, "index": next_chunk_number}
+            chunk_total = len(chunk_summaries) + 1 + len(pending)
+            emit_progress(
+                meeting_id,
+                "chunk-summary",
+                "Summarizing transcript chunk.",
+                chunk_index=active_chunk["index"],
+                chunk_total=chunk_total,
+            )
+            prompt_path = work_path / f"chunk-{active_chunk['index']}.prompt.txt"
+            chunk_messages = build_chunk_summary_messages(active_chunk, profile=profile, language=language, tag=template_id)
             write_prompt(
                 prompt_path,
                 "\n\n".join(msg["content"] for msg in chunk_messages),
                 messages=chunk_messages,
                 response_format=summary_schema,
             )
-            chunk_summary = run_summary_prompt_with_repair(
-                meeting_id=meeting_id,
-                runtime=runtime,
-                prompt_path=prompt_path,
-                max_tokens=int(profile_config["max_output_tokens"]),
-                run_prompt=run_prompt,
-                work_path=work_path,
-                repair_name=f"chunk-{chunk['index']}",
-                language=language,
-                chunk_text=str(chunk.get("text") or ""),
-                tag=template_id,
-            )
+            try:
+                chunk_summary = run_summary_prompt_with_repair(
+                    meeting_id=meeting_id,
+                    runtime=runtime,
+                    prompt_path=prompt_path,
+                    max_tokens=max_output_tokens,
+                    run_prompt=run_prompt,
+                    work_path=work_path,
+                    repair_name=f"chunk-{active_chunk['index']}",
+                    language=language,
+                    chunk_text=str(active_chunk.get("text") or ""),
+                    tag=template_id,
+                    count_tokens=count_tokens,
+                    max_prompt_tokens=max_prompt_tokens,
+                    context_tokens=effective_context,
+                )
+            except LlamaServerHttpError as exc:
+                if exc.code != SUMMARY_ERROR_CONTEXT_OVERFLOW or overflow_depth >= MAX_CHUNK_OVERFLOW_SPLITS:
+                    raise
+                halves = _split_chunk_in_half(active_chunk)
+                if halves is None:
+                    raise
+                emit_progress(meeting_id, "chunk-summary", "Splitting transcript chunk to fit model context.")
+                pending.insert(0, (halves[1], overflow_depth + 1))
+                pending.insert(0, (halves[0], overflow_depth + 1))
+                continue
             if not timed:
                 chunk_summary = clear_summary_timestamps(chunk_summary, tag=template_id)
             chunk_summaries.append(chunk_summary)
@@ -373,31 +687,21 @@ def generate_summary_from_segments(
         if len(chunk_summaries) == 1:
             return validate_summary_json(chunk_summaries[0], tag=template_id)
 
-        emit_progress(meeting_id, "final-merge", "Merging chunk summaries.")
-        final_prompt_path = work_path / "final-merge.prompt.txt"
-        merge_messages = build_final_merge_messages(chunk_summaries, profile=profile, language=language, tag=template_id)
-        write_prompt(
-            final_prompt_path,
-            "\n\n".join(msg["content"] for msg in merge_messages),
-            messages=merge_messages,
-            response_format=summary_schema,
-        )
-        final_summary = run_summary_prompt_with_repair(
+        final_summary = _merge_chunk_summaries(
             meeting_id=meeting_id,
+            chunk_summaries=chunk_summaries,
             runtime=runtime,
-            prompt_path=final_prompt_path,
-            max_tokens=int(profile_config["max_output_tokens"]),
+            profile=profile,
+            profile_config=profile_config,
+            language=language,
+            template_id=template_id,
+            timed=timed,
             run_prompt=run_prompt,
             work_path=work_path,
-            repair_name="final-merge",
-            language=language,
-            chunk_text="\n".join(
-                str((item or {}).get("summary") or "") for item in chunk_summaries
-            ),
-            tag=template_id,
+            count_tokens=count_tokens,
+            max_prompt_tokens=max_prompt_tokens,
+            context_tokens=effective_context,
         )
-        if not timed:
-            final_summary = clear_summary_timestamps(final_summary, tag=template_id)
 
     return validate_summary_json(final_summary, tag=template_id)
 

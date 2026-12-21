@@ -598,9 +598,40 @@ def test_generate_summary_multi_chunk_uses_loopback_llama_server_with_stable_pre
     seen_requests = []
 
     class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/props":
+                body = json.dumps({"default_generation_settings": {"n_ctx": 2500}}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+
         def do_POST(self):
             length = int(self.headers.get("Content-Length") or 0)
             req = json.loads(self.rfile.read(length).decode("utf-8"))
+            if self.path == "/apply-template":
+                prompt = "\n".join(m["content"] for m in req["messages"])
+                body = json.dumps({"prompt": prompt}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path == "/tokenize":
+                text = req["content"]
+                tokens = list(range(max(1, len(text) // 4)))
+                body = json.dumps({"tokens": tokens}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             seen_requests.append(req)
             user_msg = req["messages"][-1]["content"]
             if user_msg.startswith("Quoted prose data:"):
@@ -771,3 +802,350 @@ def test_summary_runner_main_emits_error_code_and_details_without_leaking_body(m
     assert "errorCode" not in event2
     assert "errorDetails" not in event2
     assert lines2[1] == "ERROR: plain failure"
+
+
+def _make_fake_llama_server(
+    *,
+    effective_n_ctx: int,
+    tokenize_fn,
+    on_completion=None,
+):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    completions = []
+
+    class FakeServerHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/props":
+                body = json.dumps({
+                    "default_generation_settings": {"n_ctx": effective_n_ctx},
+                    "total_slots": 1,
+                    "build_info": "b13171-fake",
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            req = json.loads(self.rfile.read(length).decode("utf-8"))
+            if self.path == "/apply-template":
+                prompt = "\n".join(f"<{m['role']}>{m['content']}" for m in req["messages"])
+                body = json.dumps({"prompt": prompt}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path == "/tokenize":
+                count = int(tokenize_fn(req["content"]))
+                body = json.dumps({"tokens": [0] * count}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path == "/v1/chat/completions":
+                rendered = "\n".join(f"<{m['role']}>{m['content']}" for m in req["messages"])
+                prompt_tokens = int(tokenize_fn(rendered))
+                completions.append({"prompt_tokens": prompt_tokens, "req": req})
+                if prompt_tokens > effective_n_ctx:
+                    err = json.dumps({
+                        "error": {
+                            "code": 400,
+                            "message": f"request ({prompt_tokens} tokens) exceeds context ({effective_n_ctx} tokens)",
+                            "type": "exceed_context_size_error",
+                            "n_prompt_tokens": prompt_tokens,
+                            "n_ctx": effective_n_ctx,
+                        }
+                    }).encode("utf-8")
+                    self.send_response(400)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(err)))
+                    self.end_headers()
+                    self.wfile.write(err)
+                    return
+                if on_completion is not None:
+                    override = on_completion(req, prompt_tokens, len(completions))
+                    if isinstance(override, tuple):
+                        status, payload = override
+                        body = json.dumps(payload).encode("utf-8")
+                        self.send_response(status)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+                    reply = override
+                else:
+                    reply = json.dumps({"summary": "Chunk summary ok.", "topics": []})
+                body = json.dumps({"choices": [{"message": {"content": reply}}]}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FakeServerHandler)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+    thread.start()
+    return server, completions
+
+
+def _diarised_digit_tokenizer(text: str) -> int:
+    # Emulates Gemma/Qwen digit-by-digit tokenization on timestamped speaker prefixes:
+    # every char in "[HH:MM:SS - HH:MM:SS] Speaker N: " costs ~1 token; prose ~1 per 4 bytes.
+    import re
+    total = 0
+    for line in text.splitlines():
+        m = re.match(r"^\[[0-9: -]+\]\s+Speaker\s+\d+:\s*", line)
+        if m:
+            total += len(m.group(0)) + (len(line[m.end():].encode("utf-8")) + 3) // 4
+        else:
+            total += (len(line.encode("utf-8")) + 3) // 4
+    return max(1, total)
+
+
+def test_diarised_transcript_never_exceeds_fake_server_context_and_respects_shrunk_n_ctx(tmp_path):
+    import backend.summaries.summary_runner as sr
+
+    # 80 short timestamped speaker lines -> tiny in bytes, huge in digit-by-digit tokens.
+    lines = ["# Standup", ""]
+    for i in range(80):
+        mins, secs = divmod(i * 6, 60)
+        lines.append(f"**[00:{mins:02d}:{secs:02d} - 00:{mins:02d}:{(secs + 5) % 60:02d}] Speaker 2:** Okay.")
+    transcript = tmp_path / "diarised.md"
+    transcript.write_text("\n".join(lines), encoding="utf-8")
+    tx_hash = sr.hash_transcript_text(transcript.read_text(encoding="utf-8"))
+
+    # Server reports smaller n_ctx (2500) than requested runtime contextTokens (32768).
+    server, completions = _make_fake_llama_server(
+        effective_n_ctx=2500,
+        tokenize_fn=_diarised_digit_tokenizer,
+        on_completion=lambda req, _pt, _n: (
+            json.dumps({"language": "en", "certain": True, "share": 1.0})
+            if req["messages"][-1]["content"].startswith("Quoted prose data:")
+            else json.dumps({"summary": "Speakers confirmed status updates across the short diarised standup recording.", "topics": []})
+        ),
+    )
+    runtime_dir = tmp_path / "rt"
+    (runtime_dir / "extract").mkdir(parents=True)
+    cli_name = "llama-cli.exe" if sys.platform.startswith("win") else "llama-cli"
+    (runtime_dir / "extract" / cli_name).write_text("cli", encoding="utf-8")
+    model_path = tmp_path / "model.gguf"
+    model_path.write_text("gguf", encoding="utf-8")
+
+    try:
+        result = sr.generate_summary(
+            meeting_id="m-diarised",
+            transcript_path=str(transcript),
+            runtime_dir=str(runtime_dir),
+            model_path=str(model_path),
+            output_json=str(tmp_path / "out.summary.json"),
+            output_markdown=str(tmp_path / "out.summary.md"),
+            profile="concise",
+            language="en",
+            tag="meeting",
+            model_id="gemma-4-12b",
+            source_transcript_hash=tx_hash,
+            server_url=f"http://127.0.0.1:{server.server_address[1]}",
+            server_token="tok-d",
+        )
+        assert result["status"] == "completed"
+        assert len(completions) >= 2
+        assert all(c["prompt_tokens"] <= 2500 for c in completions)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_forced_overflow_splits_and_retries_bounded_then_raises_code(tmp_path):
+    import backend.summaries.summary_runner as sr
+    from backend.summaries.llama_runtime import LlamaServerHttpError
+
+    def always_overflow(_req, _pt, _n):
+        return (
+            400,
+            {
+                "error": {
+                    "code": 400,
+                    "message": "request (5000 tokens) exceeds context (4000 tokens)",
+                    "type": "exceed_context_size_error",
+                    "n_prompt_tokens": 5000,
+                    "n_ctx": 4000,
+                }
+            },
+        )
+
+    server, completions = _make_fake_llama_server(
+        effective_n_ctx=8192,
+        tokenize_fn=lambda text: max(1, len(text) // 4),
+        on_completion=always_overflow,
+    )
+    runtime_dir = tmp_path / "rt"
+    (runtime_dir / "extract").mkdir(parents=True)
+    cli_name = "llama-cli.exe" if sys.platform.startswith("win") else "llama-cli"
+    (runtime_dir / "extract" / cli_name).write_text("cli", encoding="utf-8")
+    model_path = tmp_path / "model.gguf"
+    model_path.write_text("gguf", encoding="utf-8")
+    segments = [
+        {"start": i * 10, "end": i * 10 + 9, "speaker": "Speaker 1", "text": f"Sentence number {i} discussing release plans."}
+        for i in range(16)
+    ]
+
+    try:
+        with pytest.raises(LlamaServerHttpError) as exc_info:
+            sr.generate_summary_from_segments(
+                meeting_id="m-ovf",
+                segments=segments,
+                runtime={
+                    "runtime": "llama.cpp",
+                    "contextTokens": 8192,
+                    "serverUrl": f"http://127.0.0.1:{server.server_address[1]}",
+                    "serverToken": "tok-ovf",
+                },
+                profile="concise",
+                tag="meeting",
+                run_prompt=lambda rt, pp, mt: sr.run_llama_prompt(rt, prompt_path=pp, max_tokens=mt),
+            )
+        assert exc_info.value.code == "SUMMARY_CONTEXT_OVERFLOW"
+        assert exc_info.value.details == {"promptTokens": 5000, "contextTokens": 4000}
+        # Bounded retry count: 1 initial + 3 splits along the left-most lineage = 4 calls.
+        assert 2 <= len(completions) <= 5
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_final_merge_batches_when_chunk_summaries_exceed_server_context(tmp_path):
+    import backend.summaries.summary_runner as sr
+
+    # Each chunk summary is ~250 chars (~63 tokens), and 20 of them exceed n_ctx=2200
+    # once system prompt + max_output_tokens (900) + safety margin are reserved.
+    long_chunk_summary = "Detailed discussion covering release planning, testing, and deployment readiness. " * 4
+
+    def on_completion(req, _pt, _n):
+        user_msg = req["messages"][-1]["content"]
+        if user_msg.startswith("Validated chunk summaries JSON:"):
+            return json.dumps({
+                "summary": "Merged batch summary covering release planning and readiness.",
+                "topics": [{"title": "Release"}],
+            })
+        return json.dumps({
+            "summary": long_chunk_summary,
+            "topics": [{"title": "Readiness"}],
+        })
+
+    server, completions = _make_fake_llama_server(
+        effective_n_ctx=2200,
+        tokenize_fn=lambda text: max(1, len(text) // 4),
+        on_completion=on_completion,
+    )
+    segments = [
+        {"start": i * 30, "end": i * 30 + 25, "speaker": "Speaker 1", "text": ("Orion update sentence. " * 90)}
+        for i in range(12)
+    ]
+
+    try:
+        summary = sr.generate_summary_from_segments(
+            meeting_id="m-batch-merge",
+            segments=segments,
+            runtime={
+                "runtime": "llama.cpp",
+                "contextTokens": 2200,
+                "serverUrl": f"http://127.0.0.1:{server.server_address[1]}",
+                "serverToken": "tok-merge",
+            },
+            profile="concise",
+            tag="meeting",
+            run_prompt=lambda rt, pp, mt: sr.run_llama_prompt(rt, prompt_path=pp, max_tokens=mt),
+        )
+        assert summary["summary"].startswith("Merged batch summary")
+        merge_calls = [
+            c for c in completions
+            if c["req"]["messages"][-1]["content"].startswith("Validated chunk summaries JSON:")
+        ]
+        assert len(merge_calls) >= 2
+        assert all(c["prompt_tokens"] <= 2200 for c in completions)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_json_repair_shrinks_quoted_output_when_over_budget(tmp_path):
+    import backend.summaries.summary_runner as sr
+
+    prompt_path = tmp_path / "chunk-1.prompt.txt"
+    sr.write_prompt(
+        prompt_path,
+        "sys\n\nChunk 1 transcript:\n\nshort speech",
+        messages=[
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "Chunk 1 transcript:\n\nshort speech"},
+        ],
+    )
+    seen = []
+
+    def fake_run(_rt, path, _mt):
+        text = Path(path).read_text(encoding="utf-8")
+        seen.append((Path(path).name, text))
+        if len(seen) == 1:
+            return "not-json " + ("x" * 10000)
+        return json.dumps({"summary": "Repaired cleanly.", "topics": []})
+
+    result = sr.run_summary_prompt_with_repair(
+        meeting_id="m-repair-fit",
+        runtime={},
+        prompt_path=prompt_path,
+        max_tokens=256,
+        run_prompt=fake_run,
+        work_path=tmp_path,
+        repair_name="chunk-1",
+        chunk_text="short speech",
+        tag="meeting",
+        count_tokens=lambda msgs: sum(len(m["content"]) for m in msgs),
+        max_prompt_tokens=1500,
+    )
+    assert result["summary"] == "Repaired cleanly."
+    assert len(seen) == 2
+    assert "repair" in seen[1][0]
+    assert len(seen[1][1]) <= 1500
+
+
+def test_cli_path_chunks_diarised_transcripts_cautiously_without_server():
+    import backend.summaries.summary_runner as sr
+
+    segments = [
+        {"start": i * 6, "end": i * 6 + 5, "speaker": "Speaker 2", "text": "Sounds good."}
+        for i in range(60)
+    ]
+    seen_chunks = []
+
+    def fake_run(_rt, prompt_path, _max_tokens):
+        seen_chunks.append(Path(prompt_path).read_text(encoding="utf-8"))
+        return json.dumps({"summary": "Ok.", "topics": []})
+
+    sr.generate_summary_from_segments(
+        meeting_id="m-cli",
+        segments=segments,
+        runtime={"runtime": "llama.cpp", "contextTokens": 1500},
+        profile="concise",
+        tag="meeting",
+        run_prompt=fake_run,
+    )
+    # Without a server, cautious prefix costing still runs cleanly.
+    assert seen_chunks

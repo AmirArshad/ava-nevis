@@ -322,3 +322,46 @@ def test_check_summary_language_adds_bounded_reasoning_budget_headroom(tmp_path)
         run_prompt, tmp_path, 'capped', transcript=True,
     )
     assert budgets == [96, 352, 608]
+
+
+def test_check_summary_language_propagates_runtime_http_error_and_shrinks_oversized_prose(tmp_path):
+    from summaries.llama_runtime import LlamaServerHttpError
+
+    def raise_overflow(_rt, _path, _max_tokens):
+        raise LlamaServerHttpError(
+            'Local summary prompt (9000 tokens) exceeds the model context (8192 tokens).',
+            code='SUMMARY_CONTEXT_OVERFLOW',
+            details={'promptTokens': 9000, 'contextTokens': 8192},
+        )
+
+    with pytest.raises(LlamaServerHttpError) as exc_info:
+        check_summary_language({'summary': SPANISH}, 'es', {}, raise_overflow, tmp_path, 'ovf', transcript=True)
+    assert exc_info.value.code == 'SUMMARY_CONTEXT_OVERFLOW'
+
+    long_prose = (SPANISH + ' ') * 60
+    measured = []
+
+    def count_tokens(messages):
+        total = sum(len(m['content']) for m in messages)
+        measured.append(total)
+        return total
+
+    seen_prompts = []
+
+    def capture_prompt(_rt, path, _max_tokens):
+        seen_prompts.append(Path(path).read_text(encoding='utf-8'))
+        return '{"language":"es","certain":true,"share":1}'
+
+    check_summary_language(
+        {'summary': long_prose},
+        'es',
+        {},
+        capture_prompt,
+        tmp_path,
+        'shrunk',
+        transcript=True,
+        count_tokens=count_tokens,
+        max_prompt_tokens=1800,
+    )
+    assert len(measured) >= 2
+    assert len(seen_prompts[0]) <= 1800

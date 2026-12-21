@@ -118,7 +118,38 @@ def build_language_check_prompt(prose, *, transcript=False):
     return "\n\n".join(msg["content"] for msg in messages)
 
 
-def check_summary_language(summary, language, runtime, run_prompt, work_path, name, *, transcript=False, tag: Optional[str] = None):
+def _slice_language_sample(prose: str, limit: int) -> str:
+    if len(prose) <= limit:
+        return prose
+    if limit <= 0:
+        return ""
+    head = limit // 3
+    tail = limit // 3
+    mid = limit - head - tail
+    middle = len(prose) // 2
+    half_mid = mid // 2
+    return prose[:head] + "\n" + prose[middle - half_mid:middle + (mid - half_mid)] + "\n" + prose[-tail:]
+
+
+def check_summary_language(
+    summary,
+    language,
+    runtime,
+    run_prompt,
+    work_path,
+    name,
+    *,
+    transcript=False,
+    tag: Optional[str] = None,
+    count_tokens=None,
+    max_prompt_tokens: Optional[int] = None,
+    context_tokens: Optional[int] = None,
+):
+    from .llama_runtime import (
+        LlamaServerHttpError,
+        SUMMARY_ERROR_CONTEXT_OVERFLOW,
+        SummaryRuntimeError,
+    )
     from .summary_pipeline import extract_json_object
 
     prose = summary_prose(summary, tag=tag)
@@ -127,6 +158,24 @@ def check_summary_language(summary, language, runtime, run_prompt, work_path, na
         raise SummaryLanguageError("Summary language is indeterminate: too little substantive prose.")
     path = work_path / f"{name}-language.prompt.txt"
     messages = build_language_check_messages(prose, transcript=transcript)
+    if count_tokens is not None and max_prompt_tokens is not None and max_prompt_tokens > 0:
+        sample = _slice_language_sample(prose, 6000)
+        tokens = count_tokens(messages)
+        limit = len(sample)
+        while tokens > max_prompt_tokens and limit > 0:
+            limit = limit // 2 if limit > 120 else 0
+            sample = _slice_language_sample(prose, limit)
+            messages = build_language_check_messages(sample, transcript=transcript)
+            tokens = count_tokens(messages)
+        if tokens > max_prompt_tokens:
+            details: Dict[str, Any] = {"promptTokens": tokens}
+            if isinstance(context_tokens, int) and not isinstance(context_tokens, bool) and context_tokens > 0:
+                details["contextTokens"] = context_tokens
+            raise LlamaServerHttpError(
+                "Local summary prompt exceeds the model context size.",
+                code=SUMMARY_ERROR_CONTEXT_OVERFLOW,
+                details=details,
+            )
     path.write_text("\n\n".join(msg["content"] for msg in messages), encoding="utf-8")
     path.with_name(f"{path.name}.messages.json").write_text(
         json.dumps(messages, ensure_ascii=False),
@@ -140,6 +189,8 @@ def check_summary_language(summary, language, runtime, run_prompt, work_path, na
             max_tokens += min(reasoning_budget, 512)
     try:
         result = extract_json_object(run_prompt(runtime, str(path), max_tokens))
+    except SummaryRuntimeError:
+        raise
     except ValueError as exc:
         raise SummaryLanguageError("Summary language check was indeterminate.") from exc
     share = result.get("share")

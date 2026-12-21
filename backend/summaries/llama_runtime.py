@@ -35,6 +35,8 @@ LLAMA_SERVER_URL_ENV = "AVANEVIS_LLAMA_SERVER_URL"
 LLAMA_API_KEY_ENV = "LLAMA_API_KEY"
 MAX_LLAMA_SERVER_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_LLAMA_SERVER_ERROR_BYTES = 16 * 1024
+MAX_LLAMA_SERVER_META_BYTES = 2 * 1024 * 1024
+LLAMA_SERVER_META_TIMEOUT_SECONDS = 30
 SERVER_STOPPED_MESSAGE = "The local model quit before finishing the summary. Generate it again to restart it."
 SUMMARY_ERROR_CONTEXT_OVERFLOW = "SUMMARY_CONTEXT_OVERFLOW"
 SUMMARY_ERROR_REQUEST_REJECTED = "SUMMARY_REQUEST_REJECTED"
@@ -713,6 +715,134 @@ def load_summary_prompt_schema(prompt_path: str) -> Optional[Dict[str, Any]]:
             parsed = None
         return _validate_response_format(parsed)
     return None
+
+
+def _llama_server_request_json(
+    server_url: str,
+    server_token: str,
+    *,
+    method: str,
+    path: str,
+    payload: Optional[Dict[str, Any]] = None,
+    timeout_seconds: int = LLAMA_SERVER_META_TIMEOUT_SECONDS,
+    max_bytes: int = MAX_LLAMA_SERVER_META_BYTES,
+) -> Dict[str, Any]:
+    """Perform a loopback, proxy-free, no-redirect JSON call to llama-server."""
+    base_url, _port = validate_loopback_server_url(server_url)
+    token = str(server_token or "").strip()
+    if not token:
+        raise SummaryRuntimeError("Missing llama-server bearer token.")
+    headers = {"Authorization": f"Bearer {token}"}
+    body: Optional[bytes] = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(payload, allow_nan=False).encode("utf-8")
+    request = urllib.request.Request(f"{base_url}{path}", data=body, headers=headers, method=method)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _RejectRedirects())
+    try:
+        with opener.open(request, timeout=timeout_seconds) as response:
+            raw_bytes = response.read(max_bytes + 1)
+            if len(raw_bytes) > max_bytes:
+                raise SummaryRuntimeError("Local summary server response exceeded maximum allowed size.")
+            raw_body = raw_bytes.decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        raise classify_llama_server_http_error(exc, subject="summary") from exc
+    except urllib.error.URLError as exc:
+        raise SummaryRuntimeError(f"Could not reach local summary server: {exc.reason}") from exc
+    except (ConnectionError, http.client.HTTPException, TimeoutError) as exc:
+        raise SummaryRuntimeError(SERVER_STOPPED_MESSAGE) from exc
+    try:
+        parsed = json.loads(raw_body)
+    except json.JSONDecodeError as exc:
+        raise SummaryRuntimeError("Local summary server returned invalid JSON.") from exc
+    if not isinstance(parsed, dict):
+        raise SummaryRuntimeError("Local summary server returned unexpected JSON.")
+    return parsed
+
+
+def fetch_llama_server_context_tokens(
+    server_url: str,
+    server_token: str,
+    *,
+    timeout_seconds: int = LLAMA_SERVER_META_TIMEOUT_SECONDS,
+) -> Optional[int]:
+    """Read the server's active slot context size (``n_ctx``) from ``GET /props``.
+
+    Verified against llama.cpp b13171: ``default_generation_settings.n_ctx``
+    reports the effective context after rounding or auto-fit.
+    """
+    try:
+        props = _llama_server_request_json(
+            server_url,
+            server_token,
+            method="GET",
+            path="/props",
+            timeout_seconds=timeout_seconds,
+        )
+    except (SummaryRuntimeError, OSError, ValueError):
+        return None
+    defaults = props.get("default_generation_settings")
+    n_ctx = defaults.get("n_ctx") if isinstance(defaults, dict) else None
+    if _is_non_bool_int(n_ctx) and n_ctx > 0:
+        return n_ctx
+    return None
+
+
+def count_llama_server_messages_tokens(
+    runtime: Dict[str, Any],
+    messages: List[Dict[str, str]],
+    *,
+    server_url: str,
+    server_token: str,
+    timeout_seconds: int = LLAMA_SERVER_META_TIMEOUT_SECONDS,
+) -> int:
+    """Measure the exact prompt token count via ``/apply-template`` + ``/tokenize``.
+
+    Verified against llama.cpp b13171 (Gemma 4 12B): applying the chat template
+    with matching ``chat_template_kwargs`` and tokenizing with
+    ``add_special=True, parse_special=True`` matches ``n_prompt_tokens`` exactly.
+    Falls back to concatenating message contents with a small per-message margin
+    when ``/apply-template`` is unavailable.
+    """
+    inference = runtime.get("inference") if isinstance(runtime, dict) else None
+    inference = inference if isinstance(inference, dict) else {}
+    apply_payload: Dict[str, Any] = {"messages": list(messages)}
+    if inference.get("disableThinking") is not False:
+        apply_payload["chat_template_kwargs"] = {"enable_thinking": False}
+
+    rendered: Optional[str] = None
+    fallback_overhead = 0
+    try:
+        tpl_resp = _llama_server_request_json(
+            server_url,
+            server_token,
+            method="POST",
+            path="/apply-template",
+            payload=apply_payload,
+            timeout_seconds=timeout_seconds,
+        )
+        prompt_str = tpl_resp.get("prompt")
+        if isinstance(prompt_str, str) and prompt_str:
+            rendered = prompt_str
+    except SummaryRuntimeError:
+        rendered = None
+
+    if rendered is None:
+        rendered = "\n\n".join(str(msg.get("content") or "") for msg in messages)
+        fallback_overhead = 16 * len(messages)
+
+    tok_resp = _llama_server_request_json(
+        server_url,
+        server_token,
+        method="POST",
+        path="/tokenize",
+        payload={"content": rendered, "add_special": True, "parse_special": True},
+        timeout_seconds=timeout_seconds,
+    )
+    tokens = tok_resp.get("tokens")
+    if not isinstance(tokens, list):
+        raise SummaryRuntimeError("Local summary server returned invalid token count response.")
+    return len(tokens) + fallback_overhead
 
 
 def run_llama_server_prompt(

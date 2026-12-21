@@ -1534,3 +1534,113 @@ def test_classify_llama_server_http_error_validates_bounds_and_unreadable_stream
     assert classified3.code == "SUMMARY_REQUEST_REJECTED"
     assert classified3.details == {"httpStatus": 400}
     assert "private text" not in str(classified3)
+
+
+def test_fetch_context_tokens_and_count_messages_tokens_use_b13171_endpoints(monkeypatch):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from backend.summaries.llama_runtime import (
+        count_llama_server_messages_tokens,
+        fetch_llama_server_context_tokens,
+    )
+
+    state = {"n_ctx": 16384, "apply_template_status": 200}
+    seen = []
+
+    class PropsAndTokenizeHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(("GET", self.path, self.headers.get("Authorization"), None))
+            if self.path == "/props":
+                body = json.dumps({
+                    "default_generation_settings": {"n_ctx": state["n_ctx"]},
+                    "total_slots": 1,
+                    "build_info": "b13171-88405c1af",
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            req = json.loads(self.rfile.read(length).decode("utf-8"))
+            seen.append(("POST", self.path, self.headers.get("Authorization"), req))
+            if self.path == "/apply-template":
+                if state["apply_template_status"] != 200:
+                    body = json.dumps({"error": {"code": 404, "message": "not found", "type": "not_found_error"}}).encode("utf-8")
+                    self.send_response(state["apply_template_status"])
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                rendered = "".join(f"<{m['role']}>{m['content']}" for m in req["messages"])
+                if (req.get("chat_template_kwargs") or {}).get("enable_thinking") is False:
+                    rendered += "<no-think>"
+                body = json.dumps({"prompt": rendered}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path == "/tokenize":
+                content = req["content"]
+                tokens = list(range(len(content) + (1 if req.get("add_special") else 0)))
+                body = json.dumps({"tokens": tokens}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), PropsAndTokenizeHandler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    try:
+        base_url = f"http://127.0.0.1:{port}"
+        assert fetch_llama_server_context_tokens(base_url, "tok-meta") == 16384
+        assert seen[-1][:3] == ("GET", "/props", "Bearer tok-meta")
+
+        state["n_ctx"] = 0
+        assert fetch_llama_server_context_tokens(base_url, "tok-meta") is None
+
+        msgs = [{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}]
+        count = count_llama_server_messages_tokens(
+            {"inference": {"disableThinking": True}},
+            msgs,
+            server_url=base_url,
+            server_token="tok-meta",
+        )
+        # "<system>sys<user>hi<no-think>" (29 chars) + add_special (1) = 30
+        assert count == 30
+        apply_req = seen[-2][3]
+        assert apply_req["chat_template_kwargs"] == {"enable_thinking": False}
+        tok_req = seen[-1][3]
+        assert tok_req["add_special"] is True
+        assert tok_req["parse_special"] is True
+
+        # Fallback when /apply-template is unavailable.
+        state["apply_template_status"] = 404
+        fallback_count = count_llama_server_messages_tokens(
+            {},
+            msgs,
+            server_url=base_url,
+            server_token="tok-meta",
+        )
+        # "sys\n\nhi" (7 chars) + add_special (1) + 16*2 overhead = 40
+        assert fallback_count == 40
+    finally:
+        server.shutdown()
+        server.server_close()
