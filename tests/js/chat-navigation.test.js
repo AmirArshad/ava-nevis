@@ -3,12 +3,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const { readAppSource } = require('./renderer-source-helpers');
+const { readAppSource, readRendererFile } = require('./renderer-source-helpers');
 
 function deferred() {
   let resolve, reject;
   const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
   return { promise, resolve, reject };
+}
+
+/** The Chat code from chatState up to setupChatWorkspace(). */
+function chatSource(source) {
+  const workspace = source.indexOf('async function refreshChatThreadList(');
+  const end = source.indexOf('function setupChatWorkspace()', workspace);
+  assert.ok(workspace >= 0 && end > workspace, 'Chat workspace markers');
+  return readRendererFile('chat-view.js') + source.slice(workspace, end);
 }
 
 function fixture(api) {
@@ -21,9 +29,7 @@ function fixture(api) {
     formatSummaryFailureView: require('../../src/renderer/summary-ui-helpers').formatSummaryFailureView,
   });
   const source = readAppSource();
-  const start = source.indexOf('const chatState = {');
-  const end = source.indexOf('function setupChatWorkspace()', start);
-  vm.runInContext(source.slice(start, end) + `
+  vm.runInContext(chatSource(source) + `
     renderChatThreadSidebar = () => {};
     renderChatOnboardingAndComposer = () => {};
     renderChatStream = () => {};
@@ -165,9 +171,7 @@ test('sendCurrentChatQuestion sends thread override even when default eligibilit
       ],
     }),
   });
-  const start = source.indexOf('const chatState = {');
-  const end = source.indexOf('function setupChatWorkspace()', start);
-  vm.runInContext(libHelpers + '\n' + source.slice(start, end) + `
+  vm.runInContext(libHelpers + '\n' + chatSource(source) + `
     renderChatThreadSidebar = () => {};
     renderChatOnboardingAndComposer = () => {};
     renderChatStream = () => {};
@@ -378,8 +382,6 @@ test('sendCurrentChatQuestion and sendChatQuestionText refuse to send and never 
   const input = { value: 'What did we decide?', disabled: false, style: {}, scrollHeight: 24, focus() {} };
   const source = readAppSource();
   const libHelpers = source.slice(source.indexOf('function usableSummaryModels('), source.indexOf('function summaryModelHasFiles('));
-  const start = source.indexOf('const chatState = {');
-  const end = source.indexOf('function setupChatWorkspace()', start);
 
   // Case 1: summaryLibrary reports 0 usable models.
   const ctx = vm.createContext({
@@ -401,7 +403,7 @@ test('sendCurrentChatQuestion and sendChatQuestionText refuse to send and never 
       ],
     }),
   });
-  vm.runInContext(libHelpers + '\n' + source.slice(start, end) + `
+  vm.runInContext(libHelpers + '\n' + chatSource(source) + `
     renderChatThreadSidebar = () => {};
     renderChatOnboardingAndComposer = () => {};
     renderChatStream = () => {};
@@ -436,7 +438,7 @@ test('sendCurrentChatQuestion and sendChatQuestionText refuse to send and never 
     activateTab: (tab) => { activatedTabs.push(tab); },
     summaryLibrary: () => null,
   });
-  vm.runInContext(source.slice(start, end) + `
+  vm.runInContext(chatSource(source) + `
     renderChatThreadSidebar = () => {};
     renderChatOnboardingAndComposer = () => {};
     renderChatStream = () => {};

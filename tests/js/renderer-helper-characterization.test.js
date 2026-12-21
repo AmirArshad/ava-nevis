@@ -87,6 +87,7 @@ const APP_SCRIPTS = [
   'audio-player.js',
   'audio-import.js',
   'downloads-indicator.js',
+  'chat-view.js',
   'mic-preflight.js',
   'storage-settings.js',
   'onboarding-wizard-view.js',

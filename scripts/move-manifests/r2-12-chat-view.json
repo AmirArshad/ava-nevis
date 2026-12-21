@@ -1,0 +1,18 @@
+{
+  "description": "Move chat-view.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/chat-view.js",
+      "header": [
+        "// Chat state and how a conversation is drawn.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "12521-13435"
+        }
+      ]
+    }
+  ]
+}
