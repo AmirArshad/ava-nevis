@@ -1,0 +1,66 @@
+{
+  "description": "Move the transcription queue and job state out of transcription-service.js",
+  "targets": [
+    {
+      "path": "src/main/transcription/queue-jobs.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// The transcription queue: admission, job epochs, delete guards and meeting status updates.",
+        "",
+        "const {",
+        "  AI_COMPUTE_TIMEOUT_MS,",
+        "  USER_CANCELLED_TRANSCRIPTION_ERROR,",
+        "  QUEUE_JOB_STATUSES,",
+        "  QUEUE_JOB_PHASES,",
+        "  createTranscriptionQueueState,",
+        "  upsertQueueJob,",
+        "  removeQueueJob,",
+        "  isTranscriptionJobCancelled,",
+        "  clearTranscriptionJobCancelFlag,",
+        "  countBusyTranscriptionJobs,",
+        "  buildTranscriptionQueueStatePayload,",
+        "  markTranscriptionJobDeleted,",
+        "  isTranscriptionJobDeleted,",
+        "  clearTranscriptionJobDeleteTombstone,",
+        "  getTranscriptionDeleteGuardGeneration,",
+        "  shouldTerminateComputeJobsForMeeting,",
+        "} = require('../../main-process-helpers');",
+        "const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');",
+        "",
+        "function createQueueJobs(context) {",
+        "  const {",
+        "    pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput, sendToRenderer,",
+        "    getRecordingsDir, terminateProcessBestEffort, sanitizeTranscriptionError, updateMeetingAiMetadata,",
+        "    isQuitCommitted, getActiveWallClockJobs, runWallClockComputeAction, runParakeetMeetingJob,",
+        "    runQwen3AsrMeetingJob, createRetiredWhisperError, snapshotTranscriptionRequest,",
+        "  } = context;",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main/transcription-service.js",
+          "lines": "232-242"
+        },
+        {
+          "source": "src/main/transcription-service.js",
+          "lines": "274-710"
+        }
+      ],
+      "footer": [
+        "",
+        "  return {",
+        "    enqueueMeetingControl, transcriptionQueueState, inFlightJobsByMeetingId, inFlightAttemptTokenByMeetingId,",
+        "    publishTranscriptionQueueState, getBusyTranscriptionJobCount, getTranscriptionQueueStatePayload,",
+        "    syncMeetingTitleToQueue, getJobEpoch, bumpJobEpoch, throwIfJobBlocked,",
+        "    terminateActiveTranscriptionComputeJobs, awaitInFlightJobSettlement, cancelJobForDelete,",
+        "    clearMeetingDeleteGuard, admitMeetingTranscriptionJob, lookupMeetingById,",
+        "    updateMeetingTranscriptionStatus, updateMeetingAiMetadataBounded,",
+        "  };",
+        "}",
+        "",
+        "module.exports = { createQueueJobs };"
+      ]
+    }
+  ]
+}
