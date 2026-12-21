@@ -254,6 +254,8 @@ It lands in two pushes. **Part A** is every move a script can prove. **Part B** 
 **Phase R part A gate, still open for the owner:**
 
 - [ ] A real recording on Windows and one on macOS from the part A tree: record, stop, transcribe, cancel, quit while recording.
+- [ ] Hosted CI green on Windows. The run on `be176d0f` failed seven JS tests there. Six have failed since slice `2.1` to `2.3`: the in-memory file system in `ai-addon-setup.test.js` did not find a file by its drive path, so the app itself is not affected. The seventh was `check-state-object-roundtrip.js` with a short Windows folder name. Both are fixed and need a hosted run.
+- [ ] `npm audit` fails on a new high advisory for `plist` (GHSA-rwwr-mcmf-whxp), which `electron-builder` uses. It is a build tool and is not shipped in the app. Part A did not change it.
 - [ ] Decide when to fix the lost `signalProcessTree` import in the Chat service. The reason is in the [map](docs/development/V0_5_3_CODE_HEALTH.md#still-open).
 
 ### Phase 3 — Small fixes
