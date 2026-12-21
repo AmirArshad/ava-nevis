@@ -80,6 +80,7 @@ const VENDOR_SCRIPT_SRCS = new Set([
 
 // Plain scripts that share one scope. They have no global of their own.
 const APP_SCRIPTS = [
+  'gpu-settings.js',
   'cuda-migration.js',
   'update-ui.js',
   'audio-visualizer.js',

@@ -1,0 +1,18 @@
+{
+  "description": "Move gpu-settings.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/gpu-settings.js",
+      "header": [
+        "// Settings for the GPU: checks, status and guidance.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "12485-13031, 13033-13111, 15497-15624"
+        }
+      ]
+    }
+  ]
+}
