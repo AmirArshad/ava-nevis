@@ -142,7 +142,11 @@ hash or validation) removes only what that run downloaded: a shard that was on
 disk before the run and matched its full pinned SHA-256 again in that run stays,
 and every partial `.download` file and every shard the run fetched is removed. A
 shard from an earlier run that the cancelled run had not hashed yet is removed
-too, so no file survives that was not verified in the run.
+too, so no file survives that was not verified in the run. Hashing a kept shard
+is not interrupted: when a cancel arrives during it, the shard is kept only if
+the finished hash matches. While a cancel keeps verified shards, the model keeps
+the setup record the earlier run left (as a failed run does) instead of losing
+its library entry.
 
 **Check this device** reads the local machine before download. It probes current
 free GPU memory where the NVIDIA device can be identified (using a 10 s

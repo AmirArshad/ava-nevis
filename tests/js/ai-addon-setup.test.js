@@ -4925,6 +4925,85 @@ test('a cancelled multi-shard setup removes only what it downloaded and keeps sh
   }
 });
 
+test('a cancel that lands while an earlier shard is being verified keeps it only when the hash matches, and keeps its setup record', async (t) => {
+  const realFs = require('fs');
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  const { getSummaryModelCacheDir, getSharedSummaryRuntimeDir, loadManifest } = require('../../src/ai-addon/manifest-store');
+  const modelId = 'qwen4-35b-a3b';
+  const shardBytes = [Buffer.from('qwen4-shard-one-real-bytes\n'), Buffer.from('qwen4-shard-two-real-bytes-longer\n')];
+  const catalog = structuredClone(AI_MODEL_CATALOG);
+  const model = catalog.summary.models.find((item) => item.id === modelId);
+  const repin = (files) => files.forEach((file, index) => {
+    file.sha256 = crypto.createHash('sha256').update(shardBytes[index]).digest('hex');
+    file.sizeBytes = shardBytes[index].length;
+  });
+  const totalBytes = shardBytes[0].length + shardBytes[1].length;
+  for (const holder of [model.artifact, ...Object.values(model.artifact.platformArtifacts)]) {
+    if (holder.files) repin(holder.files);
+    if (holder.source?.files) repin(holder.source.files);
+    if (holder.files || holder.source?.files) holder.sha256 = (holder.files || holder.source.files)[0].sha256;
+    if (holder.estimatedSizeBytes) holder.estimatedSizeBytes = totalBytes;
+    if (holder.source) {
+      holder.source.lfsSha256 = (holder.files || holder.source.files || model.artifact.files)[0].sha256;
+      holder.source.sizeBytes = totalBytes;
+    }
+  }
+  model.memoryGuidance = { ...model.memoryGuidance, minRuntimeBytes: totalBytes, residentWeightBytes: totalBytes };
+  const artifact = getSummaryArtifactForPlatform(modelId, 'win32', 'x64', catalog);
+  const [llamaArchive, cudartArchive] = catalog.summary.currentRuntimeArtifacts['win32-x64'].artifacts;
+  llamaArchive.requiredFiles = [{ path: 'llama-cli.exe', sha256: sha256Text('bin'), sizeBytes: 3 }];
+  cudartArchive.requiredFiles = [];
+
+  for (const shardOne of ['matches', 'tampered']) {
+    const tmpRoot = realFs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qwen4-hash-cancel-'));
+    t.after(() => realFs.rmSync(tmpRoot, { recursive: true, force: true }));
+    const userDataDir = path.join(tmpRoot, 'profile');
+    const runtimeExtractDir = path.join(getSharedSummaryRuntimeDir(userDataDir, artifact, catalog), 'extract');
+    realFs.mkdirSync(runtimeExtractDir, { recursive: true });
+    realFs.writeFileSync(path.join(runtimeExtractDir, 'llama-cli.exe'), 'bin');
+    const modelDir = getSummaryModelCacheDir(userDataDir, modelId);
+    const [shard1Path, shard2Path] = artifact.files.map((file) => path.join(modelDir, file.fileName));
+    let controller = null;
+    // The cancel arrives while shard 1 is being read for its hash; the hash still completes.
+    const fsModule = {
+      ...realFs,
+      createReadStream(filePath, ...rest) {
+        if (controller && filePath === shard1Path) controller.abort();
+        return realFs.createReadStream(filePath, ...rest);
+      },
+    };
+    const downloadedUrls = [];
+    const runSetup = (cancelSignal) => setupSummaryModel({
+      userDataDir, platform: 'win32', arch: 'x64', modelId, fsModule, catalog, cancelSignal,
+      deviceMemory: { totalBytes: 32 * 1024 ** 3, availableBytes: 30 * 1024 ** 3 },
+      downloader: async ({ url, destinationPath }) => {
+        downloadedUrls.push(url);
+        realFs.writeFileSync(destinationPath, url.includes('00001-of-00002') ? shardBytes[0] : Buffer.from('qwen4-shard-two-wrong-bytes\n'));
+      },
+      runtimeValidator: async () => ({ ok: true }),
+    });
+    await runSetup();
+    assert.equal(realFs.readFileSync(shard1Path).equals(shardBytes[0]), true, `${shardOne}: run 1 keeps verified shard 1`);
+    const recordAfterFailure = loadManifest({ userDataDir, fsModule: realFs, catalog }).summaryLibrary.models[modelId];
+    assert.equal(recordAfterFailure?.status, 'error', `${shardOne}: the failed run keeps an error record`);
+    if (shardOne === 'tampered') realFs.writeFileSync(shard1Path, Buffer.from('qwen4-shard-one-tampered!!\n'));
+
+    controller = new AbortController();
+    downloadedUrls.length = 0;
+    await runSetup(controller.signal);
+    assert.deepEqual(downloadedUrls, [], `${shardOne}: nothing is downloaded after the cancel`);
+    const record = loadManifest({ userDataDir, fsModule: realFs, catalog }).summaryLibrary.models[modelId];
+    if (shardOne === 'matches') {
+      assert.equal(realFs.readFileSync(shard1Path).equals(shardBytes[0]), true, 'a shard whose hash matched before the cancel is kept');
+      assert.equal(record?.status, 'error', 'its setup record stays while a verified shard is kept');
+    } else {
+      assert.equal(realFs.existsSync(shard1Path), false, 'a shard that failed its hash is not kept');
+      assert.equal(record, undefined);
+    }
+    assert.equal(realFs.existsSync(shard2Path), false);
+  }
+});
+
 test('multi-shard GGUF setup verifies all shards, aggregates progress/storage, and cleans up on cancel, corruption, and removal', async (t) => {
   const realFs = require('fs');
   const os = require('os');

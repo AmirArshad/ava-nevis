@@ -993,6 +993,12 @@ async function setupSummaryModel({
   // Shards that were on disk before this run and matched their full pinned
   // SHA-256 again in it. A cancel removes only what this run downloaded.
   const keptShardPathsOnCancel = new Set();
+  // A cancel that keeps verified shards keeps the record the earlier run left,
+  // as a failed run does, so the shards stay visible and removable.
+  const clearCanceledNewModelEntry = (message) => {
+    if (keptShardPathsOnCancel.size > 0 && statusBeforeSetup) return;
+    clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
+  };
   const commitPromotedRuntime = async () => {
     if (!promotedRuntimeState) {
       return;
@@ -1200,7 +1206,7 @@ async function setupSummaryModel({
         const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
         const canceledStatus = hadValidModelBeforeSetup ? canceledValidModelStatus : 'notConfigured';
         if (!hadValidModelBeforeSetup) {
-          clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
+          clearCanceledNewModelEntry(message);
         } else {
           updateManifestFeature({
             userDataDir,
@@ -1349,12 +1355,19 @@ async function setupSummaryModel({
             resourcesPath,
           });
         }
+        // Record a full-hash match before looking at a cancel, so a cancel that
+        // arrived while this shard was hashed still keeps it. A hash that does
+        // not match keeps nothing.
+        if (existingSha256 === shard.sha256) {
+          verifiedShardPaths.add(artifactPath);
+          keptShardPathsOnCancel.add(artifactPath);
+        }
         try {
           throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
         } catch (cancelError) {
           const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
           if (!hadValidModelBeforeSetup) {
-            clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
+            clearCanceledNewModelEntry(message);
           } else {
             updateManifestFeature({
               userDataDir,
@@ -1389,8 +1402,6 @@ async function setupSummaryModel({
           });
         }
         if (existingSha256 === shard.sha256) {
-          verifiedShardPaths.add(artifactPath);
-          keptShardPathsOnCancel.add(artifactPath);
           completedModelBytes += shardBytes;
           emitSafeProgress(emitProgress, {
             feature: 'summary',
@@ -1507,7 +1518,7 @@ async function setupSummaryModel({
         if (isAiAddonCancelError(downloadError)) {
           const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
           if (!hadValidModelBeforeSetup) {
-            clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
+            clearCanceledNewModelEntry(message);
           } else {
             updateManifestFeature({
               userDataDir,
@@ -1598,7 +1609,7 @@ async function setupSummaryModel({
         }
         const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
         if (!hadValidModelBeforeSetup) {
-          clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
+          clearCanceledNewModelEntry(message);
         } else {
           updateManifestFeature({
             userDataDir,
@@ -1660,7 +1671,7 @@ async function setupSummaryModel({
         if (isAiAddonCancelError(verifyError)) {
           const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
           if (!hadValidModelBeforeSetup) {
-            clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
+            clearCanceledNewModelEntry(message);
           } else {
             updateManifestFeature({
               userDataDir,
@@ -1907,7 +1918,7 @@ async function setupSummaryModel({
         keepModelPaths: keptShardPathsOnCancel,
       });
       if (!hadValidModelBeforeSetup) {
-        clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
+        clearCanceledNewModelEntry(message);
       } else {
         updateManifestFeature({
           userDataDir,
