@@ -1,0 +1,48 @@
+{
+  "description": "Move the saving of recovered recordings out of the recorder service",
+  "targets": [
+    {
+      "path": "src/main/recorder/recovered-recordings.js",
+      "header": [
+        "'use strict';",
+        "",
+        "/**",
+        " * Saves a recovered recording to History and stages its capture-time transcription",
+        " * request, or excludes the recording when the request cannot be saved.",
+        " */",
+        "",
+        "const {",
+        "  AUDIO_ONLY_TRANSCRIPTION_ERROR,",
+        "  buildTranscriptionPlaceholderMarkdown,",
+        "} = require('../../main-process/transcription-placeholder');",
+        "",
+        "function createRecoveredRecordings(context) {",
+        "  const {",
+        "    path,",
+        "    fs,",
+        "    addMeetingToHistory,",
+        "    formatDurationForTranscript,",
+        "    listMeetings,",
+        "    stageTranscriptionRequest,",
+        "    excludeIncompleteTranscription,",
+        "    recorderState,",
+        "    runCaptureRecoveryPython,",
+        "  } = context;",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main/recorder-service.js",
+          "lines": "1167-1350"
+        }
+      ],
+      "footer": [
+        "",
+        "  return { mergeRecoveredSelections, stageRecoveredTranscriptionRequests, persistRecoveredRecording };",
+        "}",
+        "",
+        "module.exports = { createRecoveredRecordings };"
+      ]
+    }
+  ]
+}
