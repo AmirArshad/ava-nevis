@@ -1,5 +1,6 @@
 'use strict';
 
+const os = require('os');
 const pathModule = require('path');
 const { createHash } = require('crypto');
 const { getSummaryLanguagePolicy } = require('../summary-language-policy');
@@ -29,6 +30,8 @@ const {
 } = require('../main-process-helpers');
 const {
   SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,
+  sanitizeSummaryErrorDetails,
+  extractSummaryRuntimeBuild,
   isSummaryRuntimeRepairRequired,
   createSummaryRuntimeRepairError,
 } = require('../main-process/ai-progress-helpers');
@@ -48,6 +51,44 @@ const { withSummaryKvCacheType } = require('../ai-addon/summary-kv-cache');
 const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
 const { normalizeTag } = require('../renderer/tag-helpers');
 const { getSummarySlotCoordinator } = require('./summary-process-slot');
+
+const SUMMARY_JOB_TEMP_DIR_NAME_RE = /^avanevis-summary-[A-Za-z0-9._-]+$/;
+
+function comparableTempJailPath(targetPath, pathLib, platform) {
+  const normalized = pathLib.normalize(String(targetPath || ''));
+  return (platform === 'win32' || platform === 'darwin') ? normalized.toLowerCase() : normalized;
+}
+
+async function removeSummaryJobTempDir({ dir, baseDir, fsModule, pathModule: pathLib, platform }) {
+  if (!dir || !baseDir || typeof dir !== 'string' || typeof baseDir !== 'string') {
+    return;
+  }
+  const baseName = pathLib.basename(dir);
+  if (!SUMMARY_JOB_TEMP_DIR_NAME_RE.test(baseName)) {
+    return;
+  }
+  try {
+    const stat = await fsModule.promises.lstat(dir);
+    if (!stat || stat.isSymbolicLink() || !stat.isDirectory()) {
+      return;
+    }
+    const realBase = await fsModule.promises.realpath(baseDir);
+    const realDir = await fsModule.promises.realpath(dir);
+    if (comparableTempJailPath(pathLib.dirname(realDir), pathLib, platform) !== comparableTempJailPath(realBase, pathLib, platform)) {
+      return;
+    }
+    await fsModule.promises.rm(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 3,
+      retryDelay: 25,
+    });
+  } catch (error) {
+    if (!error || error.code !== 'ENOENT') {
+      console.warn('Could not clean up summary temp directory:', error?.message || error);
+    }
+  }
+}
 
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -142,6 +183,7 @@ function createSummaryService(deps) {
     distributionMode = null,
     getSystemCudaDllDirs = () => [],
     resourcesPath = process.resourcesPath,
+    getTempBaseDir = () => os.tmpdir(),
     onSummaryCommitted = () => {},
   } = deps;
 
@@ -588,6 +630,25 @@ function createSummaryService(deps) {
         let summaryRunnerFinishedNormally = false;
         let borrowedServer = null;
         let cleanupServerAbort = () => {};
+        let jobTempDir = null;
+        let jobTempDirRemoved = false;
+        let jobTempBaseDir = null;
+        const cleanupJobTempDir = async () => {
+          if (jobTempDirRemoved || !jobTempDir) {
+            return;
+          }
+          jobTempDirRemoved = true;
+          await removeSummaryJobTempDir({
+            dir: jobTempDir,
+            baseDir: jobTempBaseDir,
+            fsModule: fs,
+            pathModule: path,
+            platform,
+          });
+        };
+        const runtimeBuildForDetails = extractSummaryRuntimeBuild(
+          admittedStatus.features.summary.runtimeCache?.runtimeArtifact || null,
+        );
         const serverHost = getSummarySlotCoordinator(ensureSummaryProcessExited)?.getServerHost?.() || null;
         try {
         if (serverHost) {
@@ -656,6 +717,24 @@ function createSummaryService(deps) {
             AVANEVIS_LLAMA_SERVER_URL: '',
             LLAMA_API_KEY: '',
           };
+        }
+        if (typeof fs?.promises?.mkdtemp === 'function' && typeof getTempBaseDir === 'function') {
+          try {
+            const candidateBase = getTempBaseDir();
+            if (typeof candidateBase === 'string' && candidateBase.trim()) {
+              jobTempBaseDir = candidateBase.trim();
+              jobTempDir = await fs.promises.mkdtemp(path.join(jobTempBaseDir, 'avanevis-summary-'));
+              summaryEnv = {
+                ...summaryEnv,
+                TMPDIR: jobTempDir,
+                TEMP: jobTempDir,
+                TMP: jobTempDir,
+              };
+            }
+          } catch (_tempErr) {
+            jobTempDir = null;
+            jobTempBaseDir = null;
+          }
         }
         return await new Promise((resolve, reject) => {
         if (!activeSummaryGeneration || activeSummaryGeneration.controller !== controller || controller.signal.aborted) {
@@ -735,13 +814,27 @@ function createSummaryService(deps) {
           for (const line of stderrChunk.split(/\r?\n/)) {
             const progressEvent = parseAiBackendProgressLine(line, 'summary');
             if (progressEvent) {
-              sendToRenderer('summary-progress', progressEvent);
+              if (progressEvent.phase === 'error' && progressEvent.errorCode) {
+                const enrichedDetails = sanitizeSummaryErrorDetails({
+                  ...(progressEvent.errorDetails || {}),
+                  ...(selectedModelId ? { modelId: selectedModelId } : {}),
+                  ...(runtimeBuildForDetails ? { runtimeBuild: runtimeBuildForDetails } : {}),
+                });
+                sendToRenderer('summary-progress', {
+                  ...progressEvent,
+                  meetingId: normalizedMeetingId,
+                  ...(enrichedDetails ? { errorDetails: enrichedDetails } : {}),
+                });
+              } else {
+                sendToRenderer('summary-progress', progressEvent);
+              }
             }
           }
         });
 
         python.on('close', async (code) => {
           let metadataCommitted = false;
+          await cleanupJobTempDir();
           const cleanupTempFiles = () => removeSummarySidecarFiles([
             outputJsonTemp,
             outputMarkdownTemp,
@@ -956,6 +1049,7 @@ function createSummaryService(deps) {
           if (summarySettled) {
             return;
           }
+          await cleanupJobTempDir();
           await removeSummarySidecarFiles([
             outputJsonTemp,
             outputMarkdownTemp,
@@ -965,6 +1059,9 @@ function createSummaryService(deps) {
         });
         } finally {
           cleanupServerAbort();
+          if (!summaryRunnerSpawned) {
+            await cleanupJobTempDir();
+          }
           if (borrowedServer) {
             const abortedMidRequest = summaryRunnerSpawned
               && !summaryRunnerFinishedNormally

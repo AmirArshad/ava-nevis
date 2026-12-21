@@ -1634,3 +1634,237 @@ test('generate-summary refuses a runtime that becomes Repair-required while queu
   );
   assert.equal(harness.getSpawnedArgs().some((args) => args.includes('summaries.summary_runner')), false);
 });
+
+test('generate-summary forwards whitelisted errorCode and enriches errorDetails with modelId and runtimeBuild', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-summary-error-fwd-'));
+  const tempBaseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-summary-tmpbase-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(tempBaseDir, { recursive: true, force: true }));
+  const recordingsDir = path.join(tmpDir, 'recordings');
+  fs.mkdirSync(recordingsDir, { recursive: true });
+  const transcriptPath = path.join(recordingsDir, 'meeting.md');
+  fs.writeFileSync(transcriptPath, '# Meeting\n');
+  const hash = `sha256:${createHash('sha256').update('# Meeting\n').digest('hex')}`;
+  const progressEvents = [];
+  let createdJobTempDir = null;
+
+  const service = createSummaryService({
+    app: { getPath: () => tmpDir },
+    path,
+    fs,
+    getTempBaseDir: () => tempBaseDir,
+    pythonConfig: { backendPath: recordingsDir },
+    spawnTrackedPython(args, opts) {
+      const proc = createProcess();
+      if (args.includes('get')) {
+        setImmediate(() => {
+          proc.stdout.emit('data', Buffer.from(JSON.stringify({
+            id: 'meeting_1',
+            transcriptPath,
+            transcriptionStatus: 'completed',
+            ai: {},
+          })));
+          proc.emit('close', 0);
+        });
+      } else {
+        createdJobTempDir = opts?.env?.TMPDIR || null;
+        setImmediate(() => {
+          if (createdJobTempDir) {
+            fs.writeFileSync(path.join(createdJobTempDir, 'chunk-1.prompt.txt'), 'secret transcript');
+          }
+          proc.stderr.emit('data', Buffer.from(`${JSON.stringify({
+            type: 'progress',
+            feature: 'summary',
+            phase: 'error',
+            message: 'Context overflow.',
+            errorCode: 'SUMMARY_CONTEXT_OVERFLOW',
+            errorDetails: {
+              promptTokens: 35000,
+              contextTokens: 32768,
+              rawBody: 'do not leak',
+              extraField: 'drop me',
+            },
+          })}\nERROR: Local summary server returned HTTP 400.\n`));
+          proc.emit('close', 1);
+        });
+      }
+      return proc;
+    },
+    getBackendModuleArgs: (mod, extra = []) => ['-m', mod, ...extra],
+    enqueueAiComputeAction: (action) => action(),
+    createAiAddonCancelError: createAiAddonCancelErrorStandalone,
+    getAiAddonRuntimeOptions: (opts) => opts || {},
+    buildSummaryArgs: () => ['-m', 'summaries.summary_runner'],
+    collectPythonProcessOutput(python) {
+      let stdout = '';
+      let stderr = '';
+      python.stdout.on('data', (d) => { stdout += String(d); });
+      python.stderr.on('data', (d) => { stderr += String(d); });
+      return { getStdout: () => stdout, getStderr: () => stderr, assertStdoutWithinLimit() {} };
+    },
+    sendToRenderer(channel, payload) {
+      if (channel === 'summary-progress') progressEvents.push(payload);
+    },
+    appendSpawnLogBuffer: (a, c) => a + String(c),
+    appendSpawnJsonStdout: (a, c) => a + String(c),
+    assertTrustedRendererSender: () => {},
+    assertSafeExistingTranscriptPath: (p) => p,
+    assertSafeExistingSegmentsPath: (p) => p,
+    terminateProcessBestEffort: async () => {},
+    summarizeSummaryValidationError: (m) => m || 'failed',
+    checkAiAddonSetupStatus: async () => ({
+      features: {
+        summary: {
+          status: 'ready',
+          setupComplete: true,
+          modelId: 'gemma-4-e4b',
+          cache: { valid: true, installed: true },
+          runtimeCache: {
+            valid: true,
+            installed: true,
+            runtimeArtifact: { id: 'llama-cpp-b13171-win32-x64-cuda-13.5', version: 'b13171' },
+          },
+        },
+      },
+    }),
+    getSummaryArtifactForPlatform: () => ({ modelId: 'gemma-4-e4b', modelLabel: 'Gemma 4 E4B', filename: 'model.gguf' }),
+    getSummaryArtifactPath: () => path.join(tmpDir, 'model.gguf'),
+    getSummaryRuntimeDir: () => path.join(tmpDir, 'runtime'),
+  });
+
+  const handlers = {};
+  service.registerIpc({ handle: (ch, fn) => { handlers[ch] = fn; } });
+
+  await assert.rejects(() => handlers['generate-summary']({}, {
+    meetingId: 'meeting_1',
+    transcriptLanguage: 'en',
+    sourceTranscriptHash: hash,
+  }));
+
+  const errEvent = progressEvents.find((evt) => evt.phase === 'error');
+  assert.deepEqual(errEvent, {
+    feature: 'summary',
+    meetingId: 'meeting_1',
+    phase: 'error',
+    message: 'Context overflow.',
+    errorCode: 'SUMMARY_CONTEXT_OVERFLOW',
+    errorDetails: {
+      promptTokens: 35000,
+      contextTokens: 32768,
+      modelId: 'gemma-4-e4b',
+      runtimeBuild: 'b13171',
+    },
+  });
+  // Failed job temp directory is cleaned up after child exit.
+  assert.ok(createdJobTempDir, 'expected per-job TMPDIR to be created');
+  assert.equal(fs.existsSync(createdJobTempDir), false);
+});
+
+test('cancelling a summary removes only that job temp folder after the child exits', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-summary-cancel-tmp-'));
+  const tempBaseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-summary-cancel-base-'));
+  const otherJobDir = path.join(tempBaseDir, 'avanevis-summary-other-job');
+  fs.mkdirSync(otherJobDir, { recursive: true });
+  fs.writeFileSync(path.join(otherJobDir, 'chunk-1.prompt.txt'), 'other job transcript');
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(tempBaseDir, { recursive: true, force: true }));
+
+  const recordingsDir = path.join(tmpDir, 'recordings');
+  fs.mkdirSync(recordingsDir, { recursive: true });
+  const transcriptPath = path.join(recordingsDir, 'meeting.md');
+  fs.writeFileSync(transcriptPath, '# Meeting\n');
+  const hash = `sha256:${createHash('sha256').update('# Meeting\n').digest('hex')}`;
+
+  let runnerProc = null;
+  let createdJobTempDir = null;
+  let markSpawned;
+  const spawned = new Promise((resolve) => { markSpawned = resolve; });
+
+  const service = createSummaryService({
+    app: { getPath: () => tmpDir },
+    path,
+    fs,
+    getTempBaseDir: () => tempBaseDir,
+    pythonConfig: { backendPath: recordingsDir },
+    spawnTrackedPython(args, opts) {
+      const proc = createProcess();
+      if (args.includes('get')) {
+        setImmediate(() => {
+          proc.stdout.emit('data', Buffer.from(JSON.stringify({
+            id: 'm_tmp_cancel',
+            transcriptPath,
+            transcriptionStatus: 'completed',
+            ai: {},
+          })));
+          proc.emit('close', 0);
+        });
+      } else {
+        runnerProc = proc;
+        createdJobTempDir = opts?.env?.TMPDIR || null;
+        assert.equal(opts?.env?.TEMP, createdJobTempDir);
+        assert.equal(opts?.env?.TMP, createdJobTempDir);
+        fs.writeFileSync(path.join(createdJobTempDir, 'chunk-1.prompt.txt'), 'cancelled job transcript');
+        markSpawned();
+      }
+      return proc;
+    },
+    getBackendModuleArgs: (mod, extra = []) => ['-m', mod, ...extra],
+    enqueueAiComputeAction: (action) => action(),
+    createAiAddonCancelError: createAiAddonCancelErrorStandalone,
+    getAiAddonRuntimeOptions: (opts) => opts || {},
+    buildSummaryArgs: () => ['-m', 'summaries.summary_runner'],
+    collectPythonProcessOutput(python) {
+      let stdout = '';
+      let stderr = '';
+      python.stdout.on('data', (d) => { stdout += String(d); });
+      python.stderr.on('data', (d) => { stderr += String(d); });
+      return { getStdout: () => stdout, getStderr: () => stderr, assertStdoutWithinLimit() {} };
+    },
+    sendToRenderer: () => {},
+    appendSpawnLogBuffer: (a, c) => a + String(c),
+    appendSpawnJsonStdout: (a, c) => a + String(c),
+    assertTrustedRendererSender: () => {},
+    assertSafeExistingTranscriptPath: (p) => p,
+    assertSafeExistingSegmentsPath: (p) => p,
+    terminateProcessBestEffort: async () => {},
+    summarizeSummaryValidationError: (m) => m || 'failed',
+    checkAiAddonSetupStatus: async () => ({
+      features: {
+        summary: {
+          status: 'ready',
+          setupComplete: true,
+          modelId: 'qwen3.5-9b-q4-k-m',
+          cache: { valid: true, installed: true },
+          runtimeCache: { valid: true, installed: true, runtimeArtifact: { id: 'llama-cpp-b13171-win32-x64-cuda-13.5' } },
+        },
+      },
+    }),
+    getSummaryArtifactForPlatform: () => ({ modelId: 'qwen3.5-9b-q4-k-m', modelLabel: 'Test', filename: 'model.gguf' }),
+    getSummaryArtifactPath: () => path.join(tmpDir, 'model.gguf'),
+    getSummaryRuntimeDir: () => path.join(tmpDir, 'runtime'),
+  });
+
+  const handlers = {};
+  service.registerIpc({ handle: (ch, fn) => { handlers[ch] = fn; } });
+
+  const genPromise = handlers['generate-summary']({}, {
+    meetingId: 'm_tmp_cancel',
+    transcriptLanguage: 'en',
+    sourceTranscriptHash: hash,
+  });
+  await spawned;
+  assert.ok(createdJobTempDir);
+  assert.match(path.basename(createdJobTempDir), /^avanevis-summary-[A-Za-z0-9._-]+$/);
+  assert.equal(fs.existsSync(createdJobTempDir), true);
+
+  // Cancel MUST NOT delete the temp directory while the child is still running.
+  const cancelRes = await handlers['cancel-summary-generation']({}, { meetingId: 'm_tmp_cancel' });
+  assert.equal(cancelRes.canceled, true);
+  assert.equal(fs.existsSync(createdJobTempDir), true);
+
+  // Once the child exits, only this job's temp directory is removed.
+  runnerProc.emit('close', 1);
+  await assert.rejects(genPromise, (err) => err && err.code === 'AI_ADDON_SETUP_CANCELLED');
+  assert.equal(fs.existsSync(createdJobTempDir), false);
+  assert.equal(fs.existsSync(path.join(otherJobDir, 'chunk-1.prompt.txt')), true);
+});

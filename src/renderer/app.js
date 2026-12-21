@@ -189,6 +189,7 @@ const {
   shouldAbortSummaryGenerationAfterPreflight,
   shouldPromptSpeakerNamesBeforeSummary,
   haveSummarySpeakerNamesChanged,
+  formatSummaryFailureView,
 } = window.summaryUiHelpers;
 const {
   readDiarizationSetupPromptDismissed,
@@ -788,14 +789,17 @@ async function restoreCurrentHistorySummary(meetingId, message, { isError = fals
 
 // Generate summary never opens Settings by itself. When no model is ready it
 // leaves the user on the recording with a button that does.
-function offerSummarySetupInSettings(meetingId, message, { buttonLabel = 'Open AI Add-ons in Settings', detailsLine = '' } = {}) {
+function offerSummarySetupInSettings(meetingId, message, { showButton = true, buttonLabel = 'Open AI Add-ons in Settings', detailsLine = '' } = {}) {
   const summaryEl = document.getElementById('meeting-summary');
   if (!summaryEl || !meetingIdsEqual(currentMeetingId, meetingId)) {
     return;
   }
+  const hasSavedSummary = !summaryEl.classList.contains('is-empty');
+  if (!hasSavedSummary && !showButton && !detailsLine) {
+    return;
+  }
   const notice = document.createElement('div');
   notice.className = 'summary-setup-notice';
-  const hasSavedSummary = !summaryEl.classList.contains('is-empty');
   if (hasSavedSummary) {
     const text = document.createElement('p');
     text.textContent = message;
@@ -807,12 +811,14 @@ function offerSummarySetupInSettings(meetingId, message, { buttonLabel = 'Open A
     details.textContent = `Details: ${detailsLine}`;
     notice.appendChild(details);
   }
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'btn btn-small btn-secondary';
-  button.textContent = buttonLabel;
-  button.addEventListener('click', openSettingsAtAiAddons);
-  notice.appendChild(button);
+  if (showButton) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-small btn-secondary';
+    button.textContent = buttonLabel;
+    button.addEventListener('click', openSettingsAtAiAddons);
+    notice.appendChild(button);
+  }
   if (hasSavedSummary) summaryEl.prepend(notice);
   else summaryEl.appendChild(notice);
 }
@@ -5394,6 +5400,14 @@ function setupEventListeners() {
 
   if (window.electronAPI.onSummaryProgress) {
     registerCleanup(window.electronAPI.onSummaryProgress((progress) => {
+      if (progress && progress.phase === 'error' && progress.errorCode) {
+        lastSummaryErrorEvent = {
+          meetingId: progress.meetingId || null,
+          errorCode: progress.errorCode,
+          errorDetails: progress.errorDetails || null,
+        };
+        return;
+      }
       if (progress && progress.message) {
         addLog(progress.message);
       }
@@ -7448,6 +7462,9 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
   });
 }
 
+let lastSummaryErrorEvent = null;
+let lastHistoryQaErrorEvent = null;
+
 async function generateSummaryForMeeting(meetingId) {
   if (!meetingId) {
     addLog('Save a transcript before generating a summary.', 'warning');
@@ -7529,6 +7546,7 @@ async function generateSummaryForMeeting(meetingId) {
     }
     if (meetingIdsEqual(currentMeetingId, normalizedMeetingId)) showSummaryMessage(`Generating local summary in ${policy.names[transcriptLanguage]}…`);
     addLog(`Generating local summary in ${policy.names[transcriptLanguage]}...`);
+    lastSummaryErrorEvent = null;
     const summaryProfileSelect = document.getElementById('summary-profile-select');
     const result = await window.electronAPI.generateSummary({
       meetingId: normalizedMeetingId,
@@ -7564,6 +7582,30 @@ async function generateSummaryForMeeting(meetingId) {
     if (wasCancelled) {
       addLog('Summary generation cancelled. Transcript is unchanged.', 'warning');
       await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary generation cancelled. Transcript is unchanged.');
+      return;
+    }
+
+    const matchingErrorEvent = lastSummaryErrorEvent
+      && (!lastSummaryErrorEvent.meetingId || meetingIdsEqual(lastSummaryErrorEvent.meetingId, normalizedMeetingId))
+      ? lastSummaryErrorEvent
+      : null;
+    lastSummaryErrorEvent = null;
+    const failureView = formatSummaryFailureView({
+      errorCode: matchingErrorEvent?.errorCode || error?.code,
+      errorDetails: matchingErrorEvent?.errorDetails || error?.details,
+      fallbackMessage: stripIpcErrorPrefix(error.message),
+    });
+    if (failureView.coded) {
+      const logMessage = failureView.detailsLine
+        ? `${failureView.message} (${failureView.detailsLine})`
+        : failureView.message;
+      addLog(logMessage, 'error');
+      await restoreCurrentHistorySummary(normalizedMeetingId, failureView.message, { isError: true });
+      offerSummarySetupInSettings(normalizedMeetingId, failureView.message, {
+        showButton: failureView.showRepairButton,
+        buttonLabel: 'Open Repair in Settings',
+        detailsLine: failureView.detailsLine,
+      });
       return;
     }
 
@@ -17597,6 +17639,7 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
   renderChatOnboardingAndComposer();
   renderChatStream();
 
+  lastHistoryQaErrorEvent = null;
   try {
     const res = await window.electronAPI.askHistory({
       threadId: originThreadId,
@@ -17635,7 +17678,24 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
       }
     }
     const isCancelled = error && (error.code === 'HISTORY_QA_CANCELLED' || /stopped|cancell?ed/i.test(error.message || ''));
-    showAppToast(isCancelled ? 'Response generation stopped.' : (error?.message || 'Could not generate local answer.'), isCancelled ? 'info' : 'error');
+    const qaErrorEvent = lastHistoryQaErrorEvent;
+    lastHistoryQaErrorEvent = null;
+    if (isCancelled) {
+      showAppToast('Response generation stopped.', 'info');
+    } else {
+      const failureView = formatSummaryFailureView({
+        errorCode: qaErrorEvent?.errorCode || error?.code,
+        errorDetails: qaErrorEvent?.errorDetails || error?.details,
+        fallbackMessage: error?.message || 'Could not generate local answer.',
+      });
+      const toastText = failureView.coded && failureView.detailsLine
+        ? `${failureView.message} (Details: ${failureView.detailsLine})`
+        : (failureView.message || 'Could not generate local answer.');
+      showAppToast(toastText, 'error');
+      if (failureView.code === 'SUMMARY_RUNTIME_REPAIR_REQUIRED') {
+        void refreshChatEligibility();
+      }
+    }
   } finally {
     chatState.sending = false;
     chatState.sendingKey = null;
@@ -17780,6 +17840,12 @@ function setupChatWorkspace() {
       }
       if (progress.threadId && chatState.activeThread?.id && progress.threadId !== chatState.activeThread.id) {
         return;
+      }
+      if (progress.phase === 'error' && progress.errorCode) {
+        lastHistoryQaErrorEvent = {
+          errorCode: progress.errorCode,
+          errorDetails: progress.errorDetails || null,
+        };
       }
       const selectedId = (chatState.activeThread ? chatState.activeThread.modelId : chatState.pendingModelId) || summaryLibrary()?.defaultModelId;
       chatState.progress = progress.phase === 'loading_model'

@@ -16,6 +16,10 @@ const {
   haveSummarySpeakerNamesChanged,
   isMeetingTranscriptionRetryable,
   shouldAbortSummaryGenerationAfterPreflight,
+  SUMMARY_FAILURE_CODES,
+  SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,
+  formatSummaryFailureDetails,
+  formatSummaryFailureView,
 } = require('../../src/renderer/summary-ui-helpers');
 
 test('isMeetingTranscriptionRetryable only for failed or pending', () => {
@@ -234,4 +238,97 @@ test('recordings that are not audio-only keep the ordinary Retry button', () => 
     { retryAvailable: true },
   );
   assert.equal(hiddenView.visible, false);
+});
+
+test('formatSummaryFailureView maps each summary error code to a plain sentence and safe Details line', () => {
+  assert.deepEqual(
+    [...SUMMARY_FAILURE_CODES].sort(),
+    [
+      'SUMMARY_CONTEXT_OVERFLOW',
+      'SUMMARY_REQUEST_REJECTED',
+      'SUMMARY_RUNTIME_REPAIR_REQUIRED',
+      'SUMMARY_SERVER_ERROR',
+    ],
+  );
+
+  const overflow = formatSummaryFailureView({
+    errorCode: 'SUMMARY_CONTEXT_OVERFLOW',
+    errorDetails: {
+      promptTokens: 34500,
+      contextTokens: 32768,
+      modelId: 'gemma-4-e4b',
+      runtimeBuild: 'b13171',
+      rawBody: 'TRANSCRIPT SECRET',
+    },
+    fallbackMessage: 'HTTP 400 TRANSCRIPT SECRET',
+  });
+  assert.equal(overflow.coded, true);
+  assert.equal(overflow.code, 'SUMMARY_CONTEXT_OVERFLOW');
+  assert.match(overflow.message, /recording.*too long.*context/i);
+  assert.doesNotMatch(overflow.message, /TRANSCRIPT SECRET|SUMMARY_/);
+  assert.equal(overflow.showRepairButton, false);
+  assert.equal(overflow.detailsLine, 'Prompt tokens: 34500 · Context size: 32768 · Model: gemma-4-e4b · Runtime: b13171');
+  assert.doesNotMatch(overflow.detailsLine, /TRANSCRIPT SECRET|rawBody/);
+
+  const rejected = formatSummaryFailureView({
+    errorCode: 'SUMMARY_REQUEST_REJECTED',
+    errorDetails: {
+      httpStatus: 400,
+      serverErrorType: 'invalid_request_error',
+      modelId: 'gemma-4-e4b',
+      runtimeBuild: 'b13023',
+    },
+    fallbackMessage: 'raw server text',
+  });
+  assert.equal(rejected.coded, true);
+  assert.match(rejected.message, /rejected the request.*Repair/i);
+  assert.doesNotMatch(rejected.message, /raw server text|SUMMARY_/);
+  assert.equal(rejected.showRepairButton, true);
+  assert.equal(rejected.detailsLine, 'Error type: invalid_request_error · HTTP 400 · Model: gemma-4-e4b · Runtime: b13023');
+
+  const serverErr = formatSummaryFailureView({
+    errorCode: 'SUMMARY_SERVER_ERROR',
+    errorDetails: { httpStatus: 500, modelId: 'qwen3.5-9b-q4-k-m', runtimeBuild: 'b13171' },
+    fallbackMessage: 'server dump',
+  });
+  assert.equal(serverErr.coded, true);
+  assert.match(serverErr.message, /server stopped with an error.*Try again/i);
+  assert.doesNotMatch(serverErr.message, /server dump|SUMMARY_/);
+  assert.equal(serverErr.showRepairButton, false);
+  assert.equal(serverErr.detailsLine, 'HTTP 500 · Model: qwen3.5-9b-q4-k-m · Runtime: b13171');
+
+  const repair = formatSummaryFailureView({
+    errorCode: 'SUMMARY_RUNTIME_REPAIR_REQUIRED',
+    errorDetails: { modelId: 'gemma-4-e4b' },
+    fallbackMessage: 'other text',
+  });
+  assert.equal(repair.coded, true);
+  assert.equal(repair.message, SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE);
+  assert.equal(repair.message, 'This model needs Repair before it can run.');
+  assert.equal(repair.showRepairButton, true);
+  assert.equal(repair.detailsLine, 'Model: gemma-4-e4b');
+
+  // Uncoded, unknown, and inherited keys fall back to existing message with no details.
+  for (const code of [undefined, null, '', 'UNKNOWN_CODE', 'toString', 'constructor']) {
+    const uncoded = formatSummaryFailureView({
+      errorCode: code,
+      errorDetails: { modelId: 'gemma-4-e4b' },
+      fallbackMessage: 'Existing failure text',
+    });
+    assert.equal(uncoded.coded, false);
+    assert.equal(uncoded.code, null);
+    assert.equal(uncoded.message, 'Existing failure text');
+    assert.equal(uncoded.detailsLine, '');
+    assert.equal(uncoded.showRepairButton, false);
+  }
+
+  // formatSummaryFailureDetails drops unsafe values.
+  assert.equal(formatSummaryFailureDetails({
+    serverErrorType: 'Has Spaces',
+    promptTokens: -5,
+    contextTokens: '32768',
+    modelId: '../bad',
+    runtimeBuild: 'bad/build',
+    raw: 'secret',
+  }), '');
 });

@@ -244,8 +244,95 @@
     return 'You can cancel or retry a download without affecting existing recordings or installed models.';
   }
 
+  const SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE = 'This model needs Repair before it can run.';
+  const SUMMARY_FAILURE_CODES = Object.freeze([
+    'SUMMARY_CONTEXT_OVERFLOW',
+    'SUMMARY_REQUEST_REJECTED',
+    'SUMMARY_SERVER_ERROR',
+    'SUMMARY_RUNTIME_REPAIR_REQUIRED',
+  ]);
+  const SUMMARY_FAILURE_COPY = Object.freeze({
+    SUMMARY_CONTEXT_OVERFLOW: Object.freeze({
+      message: 'This recording is too long for this model’s context even after splitting. Choose a model with a larger context or summarise a shorter part.',
+      showRepairButton: false,
+    }),
+    SUMMARY_REQUEST_REJECTED: Object.freeze({
+      message: 'The installed summary runtime rejected the request. Run Repair for this model in Settings > AI Add-ons.',
+      showRepairButton: true,
+    }),
+    SUMMARY_SERVER_ERROR: Object.freeze({
+      message: 'The local summary server stopped with an error. Try again.',
+      showRepairButton: false,
+    }),
+    SUMMARY_RUNTIME_REPAIR_REQUIRED: Object.freeze({
+      message: SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,
+      showRepairButton: true,
+    }),
+  });
+  const SAFE_ERROR_TYPE_RE = /^[a-z0-9_]{1,64}$/;
+  const SAFE_MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+  const SAFE_RUNTIME_BUILD_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+  function hasOwn(obj, key) {
+    return Boolean(obj) && Object.prototype.hasOwnProperty.call(obj, key);
+  }
+
+  function isNonNegativeSafeInt(value) {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  }
+
+  function formatSummaryFailureDetails(details) {
+    if (!details || typeof details !== 'object' || Array.isArray(details)) {
+      return '';
+    }
+    const parts = [];
+    if (hasOwn(details, 'serverErrorType') && typeof details.serverErrorType === 'string' && SAFE_ERROR_TYPE_RE.test(details.serverErrorType)) {
+      parts.push(`Error type: ${details.serverErrorType}`);
+    }
+    if (hasOwn(details, 'promptTokens') && isNonNegativeSafeInt(details.promptTokens)) {
+      parts.push(`Prompt tokens: ${details.promptTokens}`);
+    }
+    if (hasOwn(details, 'contextTokens') && isNonNegativeSafeInt(details.contextTokens)) {
+      parts.push(`Context size: ${details.contextTokens}`);
+    }
+    if (hasOwn(details, 'httpStatus') && isNonNegativeSafeInt(details.httpStatus)) {
+      parts.push(`HTTP ${details.httpStatus}`);
+    }
+    if (hasOwn(details, 'modelId') && typeof details.modelId === 'string' && SAFE_MODEL_ID_RE.test(details.modelId)) {
+      parts.push(`Model: ${details.modelId}`);
+    }
+    if (hasOwn(details, 'runtimeBuild') && typeof details.runtimeBuild === 'string' && SAFE_RUNTIME_BUILD_RE.test(details.runtimeBuild)) {
+      parts.push(`Runtime: ${details.runtimeBuild}`);
+    }
+    return parts.join(' · ');
+  }
+
+  function formatSummaryFailureView({ errorCode, errorDetails, fallbackMessage = '' } = {}) {
+    if (typeof errorCode === 'string' && hasOwn(SUMMARY_FAILURE_COPY, errorCode)) {
+      const entry = SUMMARY_FAILURE_COPY[errorCode];
+      return {
+        coded: true,
+        code: errorCode,
+        message: entry.message,
+        detailsLine: formatSummaryFailureDetails(errorDetails),
+        showRepairButton: entry.showRepairButton,
+      };
+    }
+    return {
+      coded: false,
+      code: null,
+      message: String(fallbackMessage || '').trim(),
+      detailsLine: '',
+      showRepairButton: false,
+    };
+  }
+
   return {
     AUDIO_ONLY_TRANSCRIPTION_ERROR,
+    SUMMARY_FAILURE_CODES,
+    SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,
+    formatSummaryFailureDetails,
+    formatSummaryFailureView,
     isAudioOnlyMeeting,
     resolveAudioOnlyTranscriptionState,
     getHistoryRetryButtonView,

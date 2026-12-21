@@ -167,6 +167,16 @@ function parseAiBackendProgressLine(line, expectedFeature = null) {
   if (feature === 'history-qa' && typeof parsed.draftMarkdown === 'string' && parsed.draftMarkdown) {
     event.draftMarkdown = redactSensitiveText(parsed.draftMarkdown).slice(0, 16000);
   }
+  if ((feature === 'summary' || feature === 'history-qa')
+    && event.phase === 'error'
+    && typeof parsed.errorCode === 'string'
+    && SUMMARY_ERROR_CODES.has(parsed.errorCode)) {
+    event.errorCode = parsed.errorCode;
+    const safeErrorDetails = sanitizeSummaryErrorDetails(parsed.errorDetails);
+    if (safeErrorDetails) {
+      event.errorDetails = safeErrorDetails;
+    }
+  }
 
   for (const key of Object.keys(parsed)) {
     if (SENSITIVE_PROGRESS_KEY_SET.has(key)) {

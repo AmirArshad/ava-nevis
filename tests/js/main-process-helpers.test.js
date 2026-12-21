@@ -454,6 +454,115 @@ test('parseAiBackendProgressLine returns redacted progress events only', () => {
   assert.equal(summaryWithDraft.draftMarkdown, undefined);
 });
 
+test('parseAiBackendProgressLine strictly whitelists summary errorCode and errorDetails', () => {
+  const valid = parseAiBackendProgressLine(JSON.stringify({
+    type: 'progress',
+    feature: 'summary',
+    phase: 'error',
+    message: 'Context limit exceeded.',
+    errorCode: 'SUMMARY_CONTEXT_OVERFLOW',
+    errorDetails: {
+      promptTokens: 34012,
+      contextTokens: 32768,
+      httpStatus: 400,
+      serverErrorType: 'exceed_context_size_error',
+      modelId: 'gemma-4-e4b',
+      runtimeBuild: 'b13171',
+      rawBody: 'secret transcript text',
+      message: 'prompt quoted here',
+      prompt: 'hidden prompt',
+    },
+  }), 'summary');
+  assert.deepEqual(valid.errorCode, 'SUMMARY_CONTEXT_OVERFLOW');
+  assert.deepEqual(valid.errorDetails, {
+    promptTokens: 34012,
+    contextTokens: 32768,
+    httpStatus: 400,
+    serverErrorType: 'exceed_context_size_error',
+    modelId: 'gemma-4-e4b',
+    runtimeBuild: 'b13171',
+  });
+
+  // All 4 whitelisted codes pass on phase=error for summary and history-qa.
+  for (const code of [
+    'SUMMARY_CONTEXT_OVERFLOW',
+    'SUMMARY_REQUEST_REJECTED',
+    'SUMMARY_SERVER_ERROR',
+    'SUMMARY_RUNTIME_REPAIR_REQUIRED',
+  ]) {
+    const evt = parseAiBackendProgressLine(JSON.stringify({
+      type: 'progress',
+      feature: 'summary',
+      phase: 'error',
+      message: 'Failed.',
+      errorCode: code,
+      errorDetails: { httpStatus: 500 },
+    }), 'summary');
+    assert.equal(evt.errorCode, code);
+  }
+  const qaError = parseAiBackendProgressLine(JSON.stringify({
+    type: 'progress',
+    feature: 'history-qa',
+    phase: 'error',
+    message: 'Failed.',
+    errorCode: 'SUMMARY_SERVER_ERROR',
+    errorDetails: { httpStatus: 502 },
+  }), 'history-qa');
+  assert.equal(qaError.errorCode, 'SUMMARY_SERVER_ERROR');
+  assert.deepEqual(qaError.errorDetails, { httpStatus: 502 });
+
+  // Unknown code, non-error phase, or invalid detail values are dropped.
+  const unknownCode = parseAiBackendProgressLine(JSON.stringify({
+    type: 'progress',
+    feature: 'summary',
+    phase: 'error',
+    message: 'Failed.',
+    errorCode: 'ARBITRARY_CODE',
+    errorDetails: { httpStatus: 400 },
+  }), 'summary');
+  assert.equal(unknownCode.errorCode, undefined);
+  assert.equal(unknownCode.errorDetails, undefined);
+
+  const nonErrorPhase = parseAiBackendProgressLine(JSON.stringify({
+    type: 'progress',
+    feature: 'summary',
+    phase: 'chunk-summary',
+    message: 'Working…',
+    errorCode: 'SUMMARY_SERVER_ERROR',
+    errorDetails: { httpStatus: 500 },
+  }), 'summary');
+  assert.equal(nonErrorPhase.errorCode, undefined);
+  assert.equal(nonErrorPhase.errorDetails, undefined);
+
+  const badDetails = parseAiBackendProgressLine(JSON.stringify({
+    type: 'progress',
+    feature: 'summary',
+    phase: 'error',
+    message: 'Failed.',
+    errorCode: 'SUMMARY_REQUEST_REJECTED',
+    errorDetails: {
+      promptTokens: -1,
+      contextTokens: 12.5,
+      httpStatus: '400',
+      serverErrorType: 'Invalid_Type_With_Caps',
+      modelId: '../escape',
+      runtimeBuild: `b${'1'.repeat(80)}`,
+    },
+  }), 'summary');
+  assert.equal(badDetails.errorCode, 'SUMMARY_REQUEST_REJECTED');
+  assert.equal(badDetails.errorDetails, undefined);
+
+  const tooLongType = parseAiBackendProgressLine(JSON.stringify({
+    type: 'progress',
+    feature: 'summary',
+    phase: 'error',
+    message: 'Failed.',
+    errorCode: 'SUMMARY_REQUEST_REJECTED',
+    errorDetails: { serverErrorType: 'a'.repeat(65) },
+  }), 'summary');
+  assert.equal(tooLongType.errorDetails, undefined);
+});
+
 
 test('redactSensitiveText removes bearer tokens and URL credentials', () => {
   const redacted = redactSensitiveText('Authorization: Bearer abc.DEF_123 Authorization: token ghp_secret X-Api-Key: key123 https://user:secret@huggingface.co/model?token=secret&access_token=other&api_key=third hf_secret_token');
