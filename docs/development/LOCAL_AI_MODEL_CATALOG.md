@@ -198,6 +198,58 @@ The first three decisions below record the pre-Workstream-H assessment. Current 
     - `config.json` (`244,093` B, `f320f1292511f34ec47f513755fe20fd01dbfc09a925d42730e66059a6e1ef4c`), `model.safetensors` (`2,508,288,736` B, `05e01c7f396c298cf7d23f61da7b504adeab698f0aaeafd9c82d198625464592`).
     - Runtime: `parakeet-mlx 0.8.1` (`parakeet_mlx-0.8.1-py3-none-any.whl`, `42,857` B, `cd3cfcd4bfb3cd2ecf6918dc44dbb2ae81a624c020b3afe811544a0cf6e7e889`; `v0.5.1` `executionPrecision: "bfloat16"` `lockDigest` `603f70ed8d522f267efcd6c535dc08593c617ba1cb2df8397d633fe78a46012b`, updated from `v0.5.0` `float32` `f80912e27d21f83167a1dce222fed0612c61d48cdefe8f15829b0480c86207b7`; upgraded from `0.8.0` for commit `ab9a23744`, fixing out-of-bounds Metal STFT reads when `win_length < n_fft`).
 
+### Mistral 5 Nano and Flash Preview: evaluated and left out (`2026-12-21`)
+
+Mistral released both models on `2026-12-17`. They were checked on `2026-12-21`
+against the Hugging Face and GitHub APIs (model cards, licence files, GGUF file
+trees, llama.cpp pull requests and releases). No weights were downloaded and
+nothing was run. The owner decided to leave both out for now because they are
+too big. There is no catalogue or code change and no qualification claim. There
+is no Mistral model called "Lite"; Flash is the only other model released that day.
+
+- **`mistralai/NemoChonk-Nano-95B-A7B-Preview` (Mistral 5 Nano Preview) — Defer:**
+  95.2B total, about 6.7B active, new `nemochonk` architecture, not gated.
+  - **Size:** the smallest GGUF from a reputable publisher is unsloth
+    `UD-IQ2_XXS` at 26,760,020,512 B (about 26.8 GB); ggml-org `Q2_K` is
+    44,222,280,096 B (about 44.2 GB). Estimated total memory for the smaller
+    file at 8K–32K context is about 27–29 GiB (an estimate, not measured), above
+    the top tier (High-Capability: 24 GiB GPU / 32 GiB unified). It needs a
+    32 GB GPU or 48 GB of unified memory with full GPU offload.
+  - **Runtime:** support arrived in llama.cpp PRs #35028 and #35052. The first
+    published release with binaries that contains both is `b13465`, newer than
+    every pinned build (current `b13171`). The support was days old, with open
+    issues for wrong results in the CUDA sparse flash-attention kernel on sm_86
+    (#35232) and Metal failures after prompts of 64K tokens or more (#35215).
+  - **Licence:** "Mistral 5 Ecosystem Open-Weight License", not Apache-2.0. It
+    requires a separate commercial licence for "Model as a Service" businesses
+    and for organisations with more than US$1B of revenue.
+    `buildHuggingFaceModelSource()` in `src/ai-addon-state.js` hard-codes
+    `license: 'apache-2.0'`, and the revenue clause would need disclosure.
+  - **Reasoning cannot be disabled:** the chat template raises an error unless
+    `reasoning_effort` is `low`, `high` or `max`. That conflicts with how the
+    app turns thinking off for its single-turn JSON summaries.
+  - **Preview status:** the model card was still being edited on `2026-12-21`,
+    and further fixes to the llama.cpp support were still open (#35176).
+  - The model card does not list Panjabi (`pa`), one of the app's 11 summary languages.
+- **`mistralai/NemoChonk-Flash-422B-A24B-Preview` (Mistral 5 Flash Preview) — Reject:**
+  422.1B total, about 24.1B active. The smallest GGUF is ggml-org `Q2_K` in
+  three parts, 192,123,067,488 B (about 192 GB) in total, far beyond any consumer
+  memory tier. It has the same runtime, licence, reasoning and Preview issues as Nano.
+
+**What would have to be true to revisit Nano:**
+- A shared runtime bump to `b13465` or later, with every catalogue model
+  re-qualified on that build.
+- A new memory tier above High-Capability, qualified on real hardware. A 48 GB
+  Apple Silicon machine is the smallest that could try the 26.8 GB file.
+- A licence field per model rather than the hard-coded Apache-2.0, plus
+  disclosure of the revenue clause.
+
+**Candidate pin (candidate, not qualified; re-check the revision before use):**
+`unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF` at revision
+`230bd63684ec5070de38c6feecec8ce2767de429`, file
+`NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf`, 26,760,020,512 B, SHA-256
+`72a642e0b534291b6af359d08813d31d674d33cd0c5312ee035c0dc081b55839`.
+
 ### Local-model runtime evaluation and tuning reference (`2026-12-12`)
 
 This table records the v0.5.0 decisions. The v0.5.1 decisions that replace its `llama.cpp`
