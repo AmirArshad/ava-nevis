@@ -363,7 +363,7 @@ test('src/main.js keeps app.whenReady() critical path non-blocking and defers he
   const topSection = [
     mainSource.slice(0, mainSource.indexOf('installSessionNetworkPrivacy(app);')),
     // The files with the start-up work. main.js requires them at its top, so their own top counts too.
-    ...['startup-cleanup'].map(readStartupModuleTop),
+    ...['startup-cleanup', 'updater-wiring'].map(readStartupModuleTop),
   ].join('\n');
   assert.equal(topSection.includes("require('./ai-addon-setup')"), false);
   assert.equal(topSection.includes("require('./main/updater-service')"), false);
@@ -371,7 +371,7 @@ test('src/main.js keeps app.whenReady() critical path non-blocking and defers he
   assert.equal(topSection.includes("require('./main-process/retired-linux-cuda-cleanup')"), false);
 
   // Updater signing probe uses async execFile, never spawnSync.
-  const probeFn = extractTopLevelFunctionSource(mainSource, 'probeMacAppDeveloperIdSignedAsync');
+  const probeFn = extractTopLevelFunctionSource(readUtf8(path.join(ROOT, 'src', 'main', 'updater-wiring.js')), 'probeMacAppDeveloperIdSignedAsync');
   assert.ok(probeFn, 'expected probeMacAppDeveloperIdSignedAsync');
   assert.match(probeFn, /execFile\(\s*['"]\/usr\/bin\/codesign['"]/);
   assert.doesNotMatch(probeFn, /spawnSync/);

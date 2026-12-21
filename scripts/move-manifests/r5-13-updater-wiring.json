@@ -1,0 +1,58 @@
+{
+  "description": "Move the updater service creation out of main.js. The lazy require line stays out of the ranges, because its relative path changes.",
+  "targets": [
+    {
+      "path": "src/main/updater-wiring.js",
+      "header": [
+        "'use strict';",
+        "",
+        "/**",
+        " * Creates the updater service on first use, after an asynchronous check of the macOS",
+        " * signature. main.js registers the channels.",
+        " */",
+        "",
+        "const { execFile } = require('child_process');",
+        "const fs = require('fs');",
+        "const path = require('path');",
+        "const { getQuitInterceptState } = require('../main-process-helpers');",
+        "",
+        "function createUpdaterWiring(context) {",
+        "  const {",
+        "    app,",
+        "    appState,",
+        "    distributionMode,",
+        "    sendToRenderer,",
+        "    assertTrustedRendererSender,",
+        "    audioImportService,",
+        "    hasInFlightAiWork,",
+        "    drainAiWorkBeforeQuit,",
+        "    markQuitCommitted,",
+        "    clearQuitCommitted,",
+        "  } = context;",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main.js",
+          "lines": "938-983",
+          "indent": 2
+        },
+        {
+          "source": "src/main.js",
+          "lines": "985-1036",
+          "indent": 2,
+          "before": [
+            "        const { createUpdaterService } = require('./updater-service');"
+          ]
+        }
+      ],
+      "footer": [
+        "",
+        "  return { ensureUpdaterService };",
+        "}",
+        "",
+        "module.exports = { createUpdaterWiring };"
+      ]
+    }
+  ]
+}
