@@ -1,5 +1,7 @@
 // Recording tags: the pickers and the History filter.
 
+const meetingTagMutationVersions = new Map();
+
 function applyTagPillView(btn, labelEl, rawTag, { untaggedLabel = 'Add tag' } = {}) {
   if (!btn || !labelEl) return;
   const meta = getTagMeta(rawTag);

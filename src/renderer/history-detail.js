@@ -1,5 +1,10 @@
 // The open recording: selection, title, transcript, retry, copy and delete.
 
+let meetingDetailRequestEpoch = 0;
+let meetingSelectionRequestEpoch = 0;
+let activeHistoryDetailTab = 'transcript';
+let activeCitationHighlightTimer = null;
+
 function activateHistoryDetailTab(targetTab) {
   activeHistoryDetailTab = normalizeHistoryDetailTab(targetTab);
 

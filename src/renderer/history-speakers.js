@@ -1,5 +1,7 @@
 // The speaker panel of the open recording: names, samples and audio seek.
 
+let pendingAudioSeekCleanup = null;
+
 function setMeetingAudioSource(audioPath) {
   stopSpeakerPreview?.();
   if (typeof pendingAudioSeekCleanup === 'function') {

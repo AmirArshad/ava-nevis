@@ -1,5 +1,16 @@
 // The History list: loading and caching recordings, search, refresh and the list rows.
 
+let meetingHistoryRequestEpoch = 0;
+let inFlightQueueHistoryRefreshPromise = null;
+const inFlightMeetingDetailRequests = new Map();
+const prefetchedMeetingDetails = new Map();
+const meetingDetailGenerationById = new Map();
+let globalMeetingDetailGeneration = 0;
+let prefetchExpiryTimer = null;
+const PREFETCHED_MEETING_TTL_MS = 3000;
+const PREFETCHED_MEETING_MAX_ENTRIES = 12;
+const checkedMeetingIds = new Set();
+
 function getMeetingDetailGeneration(meetingId) {
   const key = String(meetingId || '');
   if (!key) return globalMeetingDetailGeneration;

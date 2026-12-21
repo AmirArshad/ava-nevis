@@ -1,5 +1,7 @@
 // Summaries of the open recording: generation, progress, errors and the language confirmation.
 
+let summaryGenerationCancelling = false;
+
 function showSummaryMessage(message, isError = false) {
   updateSummaryTagMismatchBanner(null);
   const summaryEl = document.getElementById('meeting-summary');

@@ -1,5 +1,15 @@
 // The Home activity list: queued and running jobs, rename, and the completion toast.
 
+const resumePendingBannerEl = document.getElementById('resume-pending-banner');
+const resumePendingBannerText = document.getElementById('resume-pending-banner-text');
+/** Last applied queue-state seq; ignore stale init snapshots / out-of-order pushes. */
+let lastAppliedTranscriptionQueueSeq = 0;
+let activityActionBusyMeetingId = null;
+let activityRenameDraft = '';
+let activityRenameOriginal = '';
+const activityJobStartedAt = new Map();
+let activityPacingRefreshTimer = null;
+
 function setTranscriptMessage(message, isError = false) {
   // Home Activity replaced the inline transcript panel; keep messages in the log.
   addLog(message, isError ? 'error' : 'info');
