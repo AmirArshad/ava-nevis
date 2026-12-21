@@ -7,7 +7,7 @@
     "backend/audio/windows_recorder.py": 1524,
     "backend/history_qa/retrieval.py": 1670,
     "backend/meeting_manager.py": 1773,
-    "backend/search/history_index.py": 2814
+    "backend/search/history_index.py": 2290
   },
   "pythonFunctions": {
     "finalize_capture": [384],
