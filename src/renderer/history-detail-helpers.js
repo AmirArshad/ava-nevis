@@ -734,8 +734,8 @@
   }
 
   // An earlier runtime blocks a model only when Repair is reachable for it.
-  // A retired model has no Repair and a device that cannot take the pinned
-  // runtime has Repair disabled; both keep running on the runtime they have.
+  // A retired model (whose runtime-only Repair stays optional) and a device that
+  // cannot take the pinned runtime keep running on the runtime they have.
   function summaryModelNeedsRepair(model) {
     return Boolean(
       model

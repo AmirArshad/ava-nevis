@@ -310,7 +310,10 @@ Chat Repair in the plan succeeded. A failed or canceled upgrade therefore leaves
 the files of models that are not upgraded yet in place. Those models stay behind
 the Repair gate until their Repair succeeds. When a legacy model cannot be
 repaired, the plan keeps the tree and says so, and that model keeps running on
-CUDA 12. A step counts as done only when the
+CUDA 12. Every Summaries & Chat step is a runtime-only Repair: a retired model
+with valid weights gets one, like its library row, and a retired model whose
+weights are missing or damaged is listed as a blocker that says to remove it and
+download its replacement. A step counts as done only when the
 returned status shows the result it needs. Parakeet setup elsewhere stays disabled
 until the upgrade has settled.
 

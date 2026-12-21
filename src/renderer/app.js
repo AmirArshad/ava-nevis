@@ -9179,10 +9179,11 @@ function usableSummaryModels(library = summaryLibrary()) {
   return (library?.models || []).filter((model) => model.installed && model.setupComplete && model.status === 'ready' && !summaryModelNeedsRepair(model) && (model.fit?.blocked !== true || (typeof isSummaryModelBlockedOnlyByLoadedModel === 'function' && isSummaryModelBlockedOnlyByLoadedModel(model))));
 }
 
-// An earlier runtime blocks a model only when Repair is reachable for it: a
-// retired model has no Repair, and a device that cannot take the pinned runtime
-// has Repair disabled. Same rule as summaryModelNeedsRepair in
-// history-detail-helpers.js and isSummaryRuntimeRepairRequired in main.
+// An earlier runtime blocks a model only when Repair is reachable for it. A
+// retired model keeps running on it (its runtime-only Repair stays optional), and
+// a device that cannot take the pinned runtime has Repair disabled. Same rule as
+// summaryModelNeedsRepair in history-detail-helpers.js and
+// isSummaryRuntimeRepairRequired in main.
 function summaryModelNeedsRepair(model) {
   return Boolean(model && model.runtimeOutdated === true && model.retired !== true && model.repairAvailable !== false);
 }

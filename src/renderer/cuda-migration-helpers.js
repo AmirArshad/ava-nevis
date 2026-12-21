@@ -64,10 +64,13 @@
   }
 
   // Reasons the runtime-only Repair step would always refuse this model, whatever the hardware.
+  // A retired model with valid weights gets runtime-only Repair, as on its library row;
+  // its weights are never downloaded again, so without them it can only be replaced.
   function getSummaryRepairRefusal(model) {
     if (model.retired === true) {
+      if (model.modelWeightsValid === true) return null;
       const replacement = String(model.replacedByModelName || '').trim() || 'a newer model';
-      return `This model was replaced by ${replacement}. Remove it below and download ${replacement} instead.`;
+      return `Some of its model files are missing or damaged, and this model was replaced by ${replacement}, so they cannot be downloaded again. Remove it below and download ${replacement} instead.`;
     }
     if (model.modelWeightsValid === false) {
       return 'Some of its model files are missing or damaged. Use Repair on this model below, which also downloads new model files.';

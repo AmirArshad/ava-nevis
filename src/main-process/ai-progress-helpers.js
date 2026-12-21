@@ -78,9 +78,10 @@ function extractSummaryRuntimeBuild(runtimeArtifact) {
 
 // True when a job must not start until the user runs Repair.
 // An earlier runtime that still works is blocked only when Repair is reachable
-// for that model. A retired model has no Repair, and a device that cannot take
-// the pinned runtime has Repair disabled: both keep running on what they have,
-// so nobody is left with neither a working model nor a way to fix it.
+// for that model. A retired model keeps running on it (its runtime-only Repair
+// stays optional), and a device that cannot take the pinned runtime has Repair
+// disabled: both keep running on what they have, so nobody is left with neither
+// a working model nor a way to fix it.
 function isSummaryRuntimeRepairRequired(summaryStatus, libraryModel = null) {
   if (!summaryStatus || typeof summaryStatus !== 'object') {
     return false;

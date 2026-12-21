@@ -488,7 +488,7 @@ test('models that Repair always refuses are blockers, and keep the Linux CUDA 12
     aiStatus: {
       summaryLibrary: {
         models: [
-          makeLegacySummaryModel({ modelId: 'm1', modelName: 'Retired', retired: true, replacedByModelName: 'New Model' }),
+          makeLegacySummaryModel({ modelId: 'm1', modelName: 'Retired', retired: true, replacedByModelName: 'New Model', modelWeightsValid: false }),
           makeLegacySummaryModel({ modelId: 'm2', modelName: 'Damaged', modelWeightsValid: false }),
           makeLegacySummaryModel({ modelId: 'm3', modelName: 'Fine' }),
         ],
@@ -497,6 +497,7 @@ test('models that Repair always refuses are blockers, and keep the Linux CUDA 12
   }));
   assert.deepEqual(detection.blockedItems.map((item) => item.label), ['Retired', 'Damaged']);
   assert.match(detection.blockedItems[0].reason, /replaced by New Model/);
+  assert.match(detection.blockedItems[0].reason, /Remove it below and download New Model instead/);
   assert.match(detection.blockedItems[1].reason, /missing or damaged/);
   assert.equal(detection.keepsLinuxRuntimeForBlockedModels, true);
   const plan = buildCudaMigrationPlan(detection);
@@ -506,6 +507,24 @@ test('models that Repair always refuses are blockers, and keep the Linux CUDA 12
   const view = buildCudaMigrationCardView({ detection, plan });
   assert.match(view.blockerNote, /shared CUDA 12 runtime stays installed/);
   assert.doesNotMatch(view.preview.notes.join(' '), /stays installed/);
+});
+
+test('a retired model with valid weights gets the runtime-only Repair step, like its library row', () => {
+  const detection = detectCudaMigrationState(makeDirectInput({
+    aiStatus: {
+      summaryLibrary: {
+        models: [
+          makeLegacySummaryModel({ modelId: 'retired-ok', modelName: 'Retired OK', retired: true, replacedByModelName: 'New Model' }),
+          makeLegacySummaryModel({ modelId: 'retired-unknown', modelName: 'Retired Unknown', retired: true, replacedByModelName: 'New Model', modelWeightsValid: undefined }),
+        ],
+      },
+    },
+  }));
+  assert.deepEqual(detection.blockedItems.map((item) => item.label), ['Retired Unknown']);
+  assert.match(detection.blockedItems[0].reason, /cannot be downloaded again/);
+  const plan = buildCudaMigrationPlan(detection);
+  assert.ok(plan.steps.some((step) => step.id === 'repair-summary-retired-ok'));
+  assert.ok(!plan.steps.some((step) => step.id === 'repair-summary-retired-unknown'));
 });
 
 test('a partly blocked plan names what this run upgrades, and completion claims only that', () => {
