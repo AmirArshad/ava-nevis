@@ -239,11 +239,8 @@ test('both commands work on a repository, before and after the commit', (t) => {
   assert.match(broken.text, /:lgo is not declared/);
 });
 
-test('the service files that need a state object can be rewritten', () => {
-  // Their variable names, once rewritten, leave nothing for this test to do.
-  for (const [file, scope] of [['src/main/recorder-service.js', 'createRecorderService'], ['src/main/history-qa-service.js', 'createHistoryQaService']]) {
-    const text = fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
-    if (!/^ {2}let \w+ = /m.test(text.slice(text.indexOf(`function ${scope}(`)))) continue;
-    assert.ok(rewrite(text, { scope, object: 'checkedState', label: file }).names.length > 0);
-  }
+test('a real service file can be rewritten', () => {
+  const file = 'src/main/meeting-manager-client.js';
+  const text = fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(rewrite(text, { scope: 'createMeetingManagerClient', object: 'checkedState', label: file }).names.length > 0);
 });
