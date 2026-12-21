@@ -2138,15 +2138,21 @@ async function verifySummaryRuntimeFiles(runtimeDir, runtimeArtifact, fsModule =
   if (!verifyChecksum) {
     return { ok: true, checksumSkippedUnchanged: false, error: null };
   }
-  const unexpectedLoaderFiles = collectUnexpectedSummaryRuntimeLoaderFiles({
-    runtimeDir: rootPath,
-    runtimeArtifact,
-    requiredFiles,
-    executablePath: requiredFiles
-      .map((file) => path.join(rootPath, ...String(file.path || '').replace(/\\/g, '/').split('/')))
-      .find((filePath) => path.basename(filePath) === runtimeArtifact?.executableName),
-    fsModule,
-  });
+  let unexpectedLoaderFiles;
+  try {
+    unexpectedLoaderFiles = collectUnexpectedSummaryRuntimeLoaderFiles({
+      runtimeDir: rootPath,
+      runtimeArtifact,
+      requiredFiles,
+      executablePath: requiredFiles
+        .map((file) => path.join(rootPath, ...String(file.path || '').replace(/\\/g, '/').split('/')))
+        .find((filePath) => path.basename(filePath) === runtimeArtifact?.executableName),
+      fsModule,
+    });
+  } catch (_error) {
+    // Fail closed: a scan that cannot finish leaves the runtime invalid.
+    return { ok: false, checksumSkippedUnchanged: false, error: 'Summary runtime loader directories cannot be read.' };
+  }
   if (unexpectedLoaderFiles.length > 0) {
     return {
       ok: false,

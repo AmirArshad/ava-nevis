@@ -51,7 +51,8 @@ libraries or the executable fails. On Windows and macOS every symbolic link unde
 (`libllama.1.dylib` and the like, which `llama-cli` loads) are bound to the pinned
 dylibs, and a link to an unpinned file, a link out of the root or a directory link
 fails. Unpinned files that a loader does not resolve, such as the extra tools in
-the upstream archives, are allowed. An older per-model `models/summary/<id>/runtime/<platform>-<arch>`
+the upstream archives, are allowed. A file system error during either scan
+leaves the runtime invalid; it never fails the status call. An older per-model `models/summary/<id>/runtime/<platform>-<arch>`
 folder stays readable but is never the current runtime. `checkSummaryRuntimeCache`
 checks it against the model's legacy runtimes: a pinned legacy build (every Linux
 build) is accepted only when its files match its pins, and on Windows and macOS,

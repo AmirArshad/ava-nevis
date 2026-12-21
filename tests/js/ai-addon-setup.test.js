@@ -3106,7 +3106,7 @@ function createPinnedLoaderRuntimeFixture(platform) {
     userDataDir: root, platform, arch: 'x64', modelId: 'summary-model', fsModule: realFs, catalog,
     verifyChecksum: true, runtimeDirOverride: runtimeDir,
   });
-  return { realFs, root, libDir, extract, check, cleanup: () => realFs.rmSync(root, { recursive: true, force: true }) };
+  return { realFs, root, libDir, extract, runtimeDir, catalog, check, cleanup: () => realFs.rmSync(root, { recursive: true, force: true }) };
 }
 
 test('macOS summary runtime pins bind the dylibs the loader resolves, including alias links', async () => {
@@ -3171,6 +3171,30 @@ test('Windows summary runtime pins refuse a planted DLL and any link', async () 
     assert.equal((await check()).valid, false, 'a link out of the root');
     realFs.rmSync(path.join(libDir, 'link.txt'));
     assert.equal((await check()).valid, true);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test('a file system error in the loader-file scan reports an invalid runtime instead of failing the status call', async () => {
+  const fixture = createPinnedLoaderRuntimeFixture('win32');
+  const { realFs, root, extract, runtimeDir, catalog } = fixture;
+  try {
+    const fsModule = {
+      ...realFs,
+      lstatSync(targetPath, ...rest) {
+        if (path.resolve(targetPath) === path.resolve(extract)) {
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        }
+        return realFs.lstatSync(targetPath, ...rest);
+      },
+    };
+    const cache = await checkSummaryRuntimeCache({
+      userDataDir: root, platform: 'win32', arch: 'x64', modelId: 'summary-model', fsModule, catalog,
+      verifyChecksum: true, runtimeDirOverride: runtimeDir,
+    });
+    assert.equal(cache.valid, false);
+    assert.equal(cache.installed, true);
   } finally {
     fixture.cleanup();
   }
