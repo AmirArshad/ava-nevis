@@ -677,7 +677,8 @@ def test_generate_summary_multi_chunk_uses_loopback_llama_server_with_stable_pre
         assert all(r["cache_prompt"] is True for r in seen_requests)
         assert all(r["response_format"]["type"] == "json_schema" for r in chunk_calls)
         lang_calls = [r for r in seen_requests if r["messages"][-1]["content"].startswith("Quoted prose data:")]
-        assert all(r["response_format"] == {"type": "json_object"} for r in lang_calls)
+        assert lang_calls
+        assert all(r["response_format"]["type"] == "json_schema" for r in lang_calls)
     finally:
         server.shutdown()
         server.server_close()

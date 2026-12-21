@@ -365,3 +365,25 @@ def test_check_summary_language_propagates_runtime_http_error_and_shrinks_oversi
     )
     assert len(measured) >= 2
     assert len(seen_prompts[0]) <= 1800
+
+
+def test_check_summary_language_writes_json_schema_sidecar(tmp_path):
+    from summaries.summary_language import build_language_check_json_schema
+
+    seen = {}
+
+    def capture(_rt, path, _max_tokens):
+        p = Path(path)
+        seen['schema'] = json.loads(p.with_name(f'{p.name}.schema.json').read_text(encoding='utf-8'))
+        return '{"language":"es","certain":true,"share":1}'
+
+    check_summary_language({'summary': SPANISH}, 'es', {}, capture, tmp_path, 'tx', transcript=True)
+    assert seen['schema'] == build_language_check_json_schema(transcript=True)
+    assert seen['schema']['type'] == 'json_schema'
+    assert set(seen['schema']['json_schema']['schema']['required']) == {'language', 'certain', 'share'}
+    assert seen['schema']['json_schema']['schema']['additionalProperties'] is False
+
+    check_summary_language({'summary': SPANISH}, 'es', {}, capture, tmp_path, 'out', transcript=False)
+    assert seen['schema'] == build_language_check_json_schema(transcript=False)
+    assert set(seen['schema']['json_schema']['schema']['required']) == {'language', 'certain'}
+    assert 'share' not in seen['schema']['json_schema']['schema']['properties']

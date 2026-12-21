@@ -118,6 +118,31 @@ def build_language_check_prompt(prose, *, transcript=False):
     return "\n\n".join(msg["content"] for msg in messages)
 
 
+def build_language_check_json_schema(*, transcript: bool = False) -> Dict[str, Any]:
+    """Build the json_schema response format for local language checks."""
+    properties: Dict[str, Any] = {
+        "language": {"type": "string"},
+        "certain": {"type": "boolean"},
+    }
+    required = ["language", "certain"]
+    if transcript:
+        properties["share"] = {"type": "number"}
+        required.append("share")
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "summary_language_check",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": properties,
+                "required": required,
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
 def _slice_language_sample(prose: str, limit: int) -> str:
     if len(prose) <= limit:
         return prose
@@ -179,6 +204,10 @@ def check_summary_language(
     path.write_text("\n\n".join(msg["content"] for msg in messages), encoding="utf-8")
     path.with_name(f"{path.name}.messages.json").write_text(
         json.dumps(messages, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    path.with_name(f"{path.name}.schema.json").write_text(
+        json.dumps(build_language_check_json_schema(transcript=transcript), ensure_ascii=False),
         encoding="utf-8",
     )
     max_tokens = 96
