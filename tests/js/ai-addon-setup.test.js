@@ -68,6 +68,12 @@ function createMemoryFs() {
     return [...new Set([targetPath, path.normalize(targetPath), path.resolve(targetPath)])];
   }
 
+  // On Windows a file written to /tmp/x is also found as D:/tmp/x, as on a real drive.
+  function findFile(filePath) {
+    return pathVariants(filePath).find((variant) => files.has(variant))
+      ?? [...files.keys()].find((key) => path.resolve(key) === path.resolve(filePath));
+  }
+
   function addDirTree(targetPath) {
     const normalized = path.normalize(targetPath);
     const root = path.parse(normalized).root;
@@ -111,7 +117,7 @@ function createMemoryFs() {
       files.set(filePath, Buffer.isBuffer(data) ? data : Buffer.from(String(data)));
     },
     readFileSync(filePath, encoding) {
-      const resolvedFilePath = pathVariants(filePath).find((variant) => files.has(variant));
+      const resolvedFilePath = findFile(filePath);
       if (!resolvedFilePath) {
         throw new Error(`Missing file: ${filePath}`);
       }
@@ -119,7 +125,7 @@ function createMemoryFs() {
       return encoding ? data.toString(encoding) : data;
     },
     existsSync(filePath) {
-      return pathVariants(filePath).some((variant) => files.has(variant) || dirs.has(variant));
+      return findFile(filePath) !== undefined || pathVariants(filePath).some((variant) => dirs.has(variant));
     },
     unlinkSync(filePath) {
       files.delete(filePath);
@@ -177,7 +183,7 @@ function createMemoryFs() {
       const names = new Set();
       const parentVariants = pathVariants(dirPath);
       for (const filePath of files.keys()) {
-        if (parentVariants.includes(path.dirname(filePath)) || parentVariants.includes(path.normalize(path.dirname(filePath)))) {
+        if (pathVariants(path.dirname(filePath)).some((variant) => parentVariants.includes(variant))) {
           names.add(path.basename(filePath));
         }
       }
@@ -196,7 +202,7 @@ function createMemoryFs() {
       }));
     },
     statSync(targetPath) {
-      const resolvedFilePath = pathVariants(targetPath).find((variant) => files.has(variant));
+      const resolvedFilePath = findFile(targetPath);
       return {
         isDirectory: () => pathVariants(targetPath).some((variant) => dirs.has(variant)),
         isFile: () => Boolean(resolvedFilePath),
@@ -215,7 +221,7 @@ function createMemoryFs() {
       return path.resolve(targetPath);
     },
     createReadStream(filePath) {
-      const resolvedFilePath = pathVariants(filePath).find((variant) => files.has(variant));
+      const resolvedFilePath = findFile(filePath);
       if (!resolvedFilePath) {
         throw new Error(`Missing file: ${filePath}`);
       }
