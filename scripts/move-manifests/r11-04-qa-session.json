@@ -1,0 +1,43 @@
+{
+  "description": "Move the Python question sessions out of history-qa-service.js",
+  "targets": [
+    {
+      "path": "src/main/history-qa/qa-session.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// The Python child of a Chat question: the two-phase session and the single JSON call.",
+        "",
+        "const os = require('os');",
+        "const { StringDecoder } = require('node:string_decoder');",
+        "const {",
+        "  parseAiBackendProgressLine,",
+        "  splitBufferedLines,",
+        "  summarizeAiBackendError,",
+        "} = require('../../main-process-helpers');",
+        "const { createQaCancelError } = require('./llama-server-binary');",
+        "",
+        "function createQaSession(context) {",
+        "  const {",
+        "    qaState, emitQaProgress, confirmSummaryProcessExit, app, pythonConfig, spawnTrackedPython,",
+        "    spawnSummaryPython, getBackendModuleArgs, collectPythonProcessOutput, historySearchService,",
+        "    terminateProcessBestEffort, answerCloseGraceMs,",
+        "  } = context;",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main/history-qa-service.js",
+          "lines": "238-669"
+        }
+      ],
+      "footer": [
+        "",
+        "  return { startTwoPhaseQaSession, runPythonStdinJson };",
+        "}",
+        "",
+        "module.exports = { createQaSession };"
+      ]
+    }
+  ]
+}
