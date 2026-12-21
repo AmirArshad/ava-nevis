@@ -1,0 +1,207 @@
+'use strict';
+
+/**
+ * Loads the real src/main.js in plain Node with a stub in place of Electron, runs the ready
+ * callback, then quits while AI work is in flight. Nothing is spawned and no real user folder
+ * is used. Prints one `MAIN_STARTUP {json}` line for tests/js/main-startup.test.js.
+ *
+ * Usage: node run-main.js <path to main.js> <empty folder for user data>
+ */
+
+const childProcess = require('node:child_process');
+const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const Module = require('node:module');
+const path = require('node:path');
+const { PassThrough } = require('node:stream');
+
+const mainFile = path.resolve(process.argv[2]);
+const home = path.resolve(process.argv[3]);
+const mainFactoryDir = path.join(path.dirname(mainFile), 'main') + path.sep;
+
+process.resourcesPath = path.join(home, 'resources');
+
+const report = { channels: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, errors: [] };
+const appEvents = new EventEmitter();
+let quitCalls = 0;
+let whenReady = null;
+
+process.on('uncaughtException', (error) => report.errors.push(String(error && error.stack)));
+process.on('unhandledRejection', (error) => report.errors.push(String(error && error.stack)));
+for (const name of ['log', 'info', 'warn', 'error', 'debug']) console[name] = () => {};
+
+/** An object whose unknown methods do nothing. */
+function stub(known = {}) {
+  return new Proxy(known, {
+    get(target, key) {
+      if (key in target) return target[key];
+      return typeof key === 'symbol' || key === 'then' ? undefined : () => undefined;
+    },
+  });
+}
+
+const app = stub({
+  isPackaged: false,
+  commandLine: stub(),
+  getPath: (name) => {
+    const dir = path.join(home, name);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  },
+  getAppPath: () => path.dirname(path.dirname(mainFile)),
+  getName: () => 'AvaNevis',
+  getVersion: () => '0.0.0',
+  requestSingleInstanceLock: () => true,
+  isReady: () => false,
+  whenReady: () => ({ then: (callback) => { whenReady = callback; } }),
+  on: (event, listener) => { appEvents.on(event, listener); return app; },
+  once: (event, listener) => { appEvents.once(event, listener); return app; },
+  quit: () => { quitCalls += 1; },
+});
+
+const session = stub({ webRequest: stub() });
+
+class BrowserWindow {
+  static all = [];
+
+  static getAllWindows() { return BrowserWindow.all; }
+
+  constructor(options) {
+    this.webContents = stub({ session, isDestroyed: () => false, getURL: () => '' });
+    this.record = { preload: options.webPreferences.preload, page: null };
+    BrowserWindow.all.push(this);
+    report.windows.push(this.record);
+    return stub(this);
+  }
+
+  loadFile(file) { this.record.page = file; return Promise.resolve(); }
+
+  isDestroyed() { return false; }
+
+  isMinimized() { return false; }
+
+  isVisible() { return true; }
+}
+
+class Notification {
+  static isSupported() { return false; }
+}
+
+const electron = {
+  app,
+  BrowserWindow,
+  Notification,
+  ipcMain: stub({ handle: (channel) => { report.channels.push(channel); } }),
+  dialog: stub({
+    showErrorBox: (title, text) => { report.errors.push(`${title}: ${text}`); },
+    showMessageBox: async () => ({ response: 0 }),
+  }),
+  shell: stub(),
+  session: { defaultSession: session, fromPartition: () => session },
+  Menu: stub({ buildFromTemplate: () => stub() }),
+  Tray: class { constructor() { return stub(); } },
+  nativeImage: stub({ createFromPath: () => stub({ isEmpty: () => true }) }),
+  powerSaveBlocker: stub({ start: () => 1 }),
+  safeStorage: stub({ isEncryptionAvailable: () => false }),
+  net: stub({ fetch: async () => { throw new Error('no network in this test'); } }),
+};
+
+/** Every command fails as if the program were not installed. */
+function failedChild(...args) {
+  const child = new EventEmitter();
+  const error = Object.assign(new Error('no processes in this test'), { code: 'ENOENT' });
+  Object.assign(child, {
+    stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, kill: () => true,
+  });
+  const callback = args.find((item) => typeof item === 'function');
+  setImmediate(() => {
+    if (callback) callback(error, '', '');
+    if (child.listenerCount('error') > 0) child.emit('error', error);
+    child.emit('close', 1, null);
+  });
+  return child;
+}
+for (const name of ['spawn', 'fork', 'exec', 'execFile']) childProcess[name] = failedChild;
+childProcess.spawnSync = () => ({ status: 1, stdout: '', stderr: '', error: new Error('ENOENT') });
+for (const name of ['execSync', 'execFileSync']) {
+  childProcess[name] = () => { throw new Error('ENOENT'); };
+}
+
+// Quit has to wait for each of these. The test lets them finish one at a time.
+const waits = {};
+function heldWait(name) {
+  waits[name] = { called: false };
+  const promise = new Promise((resolve) => { waits[name].finish = resolve; });
+  return () => { waits[name].called = true; return promise; };
+}
+const serviceOverrides = {
+  createAiAddonIpc: { hasInFlightAiAddonSetup: () => true },
+  createAudioImportService: { drain: heldWait('audioImport') },
+  createStorageExportService: { waitForCacheMutationIdle: heldWait('cacheMutation') },
+};
+
+/** Notes each name a service reads from its context that src/main.js does not pass. */
+function watchContext(factoryName, context) {
+  return new Proxy(context, {
+    get(target, key) {
+      if (typeof key === 'string' && !(key in target)) report.missing.push(`${factoryName}.${key}`);
+      return target[key];
+    },
+  });
+}
+
+function wrapFactories(exported) {
+  const wrapped = { ...exported };
+  for (const [name, factory] of Object.entries(exported)) {
+    if (typeof factory !== 'function' || !/^(create|register)[A-Z]/.test(name)) continue;
+    wrapped[name] = (...args) => {
+      const last = args.length - 1;
+      if (last >= 0 && args[last] && Object.getPrototypeOf(args[last]) === Object.prototype) {
+        args[last] = watchContext(name, args[last]);
+      }
+      const service = factory(...args);
+      return serviceOverrides[name] ? Object.assign(service, serviceOverrides[name]) : service;
+    };
+  }
+  return wrapped;
+}
+
+const originalLoad = Module._load;
+Module._load = function load(request, parent, isMain) {
+  if (request === 'electron') return electron;
+  const exported = originalLoad.call(this, request, parent, isMain);
+  if (!parent || parent.filename !== mainFile) return exported;
+  const file = Module._resolveFilename(request, parent, isMain);
+  return file.startsWith(mainFactoryDir) ? wrapFactories(exported) : exported;
+};
+
+const settle = () => new Promise((resolve) => { setTimeout(resolve, 50); });
+
+async function run() {
+  require(mainFile);
+  report.loadedBeforeReady = Object.keys(require.cache)
+    .filter((file) => file.startsWith(path.dirname(mainFile) + path.sep))
+    .map((file) => path.relative(path.dirname(mainFile), file).replaceAll(path.sep, '/'));
+  await whenReady();
+  await settle();
+
+  const requestQuit = async () => {
+    let prevented = false;
+    appEvents.emit('before-quit', { preventDefault: () => { prevented = true; } });
+    await settle();
+    return prevented;
+  };
+  report.quit = { firstPrevented: await requestQuit(), steps: [] };
+  for (const name of ['audioImport', 'cacheMutation']) {
+    report.quit.steps.push({ name, waitedFor: waits[name].called, quitBefore: quitCalls > 0 });
+    waits[name].finish();
+    await settle();
+  }
+  report.quit.quitCalls = quitCalls;
+  report.quit.secondPrevented = await requestQuit();
+}
+
+run().catch((error) => report.errors.push(String(error && error.stack))).then(() => {
+  report.missing = [...new Set(report.missing)].sort();
+  process.stdout.write(`MAIN_STARTUP ${JSON.stringify(report)}\n`, () => process.exit(0));
+});
