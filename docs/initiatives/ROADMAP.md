@@ -185,7 +185,7 @@ Work runs on `release/0.5.3` in seven phases, each cut into slices and closed by
 
 - **CRITICAL — Fix local summary HTTP 400 failures and opaque error reporting on `llama-server`.** Parse and surface `llama-server` HTTP 400 error bodies, fail fast with a clear Repair notice when a summary runtime needs Repair, and fix long diarised meeting chunk budgeting / token estimation so timestamped chunks never overflow `n_ctx`.
 - **Local AI LLM catalogue cleanup & new Mistral Nano / Lite models.** Trim superseded/redundant models of similar sizes from the Summaries & Chat catalogue and add the two new Mistral **Nano** and **Lite** models (released `2026-12-17`).
-- **Changeable storage location & ZIP64 Import/Restore.** Move recordings and Chat threads to a folder you choose, and restore a `v0.5.0+` ZIP64 export (Merge by default, with a separate confirmed option to replace all local data).
+- **Changeable storage location & ZIP64 Import/Restore.** Move recordings and Chat threads to a folder you choose, and restore a `v0.5.0+` ZIP64 export (Merge by default, with a separate confirmed option to replace all local data). A move is verified file by file before the old copy is removed, and the search index stays in the app folder.
 
 - **Bundled FFmpeg security upgrade** (`8.1.2 → 8.1.3` / `9.1+`) once cross-platform static builds are available.
 - **macOS Metal & Linux CUDA `q8_0` KV cache measurement** before enabling quantized KV cache beyond Windows CUDA.
@@ -193,7 +193,7 @@ Work runs on `release/0.5.3` in seven phases, each cut into slices and closed by
 - **Small fixes from the `v0.5.1` Windows smoke**, such as a dropped first word in a speaker turn, private paths left in the ZIP export, and the stale desktop / blank pinned taskbar icon after an upgrade. The full list is in [todo.md](../../todo.md#planned-release-v053--runtime-maintenance-kv-cache--deep-qualification).
 - **Half-size (`fp16`) Parakeet for GPU**, a 1.5 GB download instead of 2.5 GB. Speed and VRAM still need measuring.
 - **Held runtime & packaging upgrades** (`onnx-asr 0.13.0`, `@electron/asar 4.3.4+` with `electron-builder` 27, Python `3.15`, and `H-10` Stage 2 `backend/` bytecode).
-- **Deep hardware, summary & accessibility qualification** (real CUDA 12 → 13 migration, Linux `tmpfs`/`ENOSPC` & GPU-hidden stress checks, macOS 25-language `bfloat16` WER & forced mic-stall check, `llama-server` vs `llama-cli` A/B summary quality, and formal HiDPI/focus accessibility pass).
+- **Deep hardware, summary & accessibility qualification** (Linux `tmpfs`/`ENOSPC` & GPU-hidden stress checks, macOS 25-language `bfloat16` WER & forced mic-stall check, `llama-server` vs `llama-cli` A/B summary quality, and formal HiDPI/focus accessibility pass).
 
 ### Supporting work
 
