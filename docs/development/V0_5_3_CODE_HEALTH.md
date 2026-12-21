@@ -1,6 +1,6 @@
 # v0.5.3 Code Health — Extraction Map
 
-Status: **proposal, waiting for the owner's approval.** No code moves before that.
+Status: **second proposal, waiting for the owner's approval.** No code moves before that. The first proposal sent the hardest files to a backlog. The owner asked for a complete pass instead, so this version takes every file and says how.
 
 This is slice `R.0` of the `v0.5.3` code-health phase in [todo.md](../../todo.md). It says, for each large file, what the file mixes, where each part goes, who owns the shared state, the order of the moves and the tests that pin behaviour first. The phase changes where code lives. It changes no behaviour.
 
@@ -8,24 +8,34 @@ The rules for a move are the [extraction rules](../initiatives/AVANEVIS_CODEBASE
 
 ## Sizes and targets
 
-| File | Lines now | Target | Slice | Verdict |
+The goal: **no source file under `src/` or `backend/` over 1,500 lines, and no function over 250 lines,** with the exceptions listed at the end of this section.
+
+| File | Lines now | Target | Slice | How |
 |---|---|---|---|---|
-| `src/renderer/app.js` | 20,425 | 1,450 or less | R.2 | Split into 30 files. Plain moves. |
-| `src/renderer/styles.css` | 11,019 | Replaced by 16 files, each 1,400 or less | R.3 | Cut at 15 points. Plain moves. |
-| `src/main/transcription-service.js` | 5,311 | 1,800 or less. 3,300 if stage 2 is abandoned | R.4 | Two stages. The queue and request core waits. |
-| `src/ai-addon/manifest-store.js` | 3,800 | 1,600 or less | R.5 | Plain moves behind the same exports. |
-| `src/main/recorder-service.js` | 3,026 | Unchanged | — | **Waits.** No plain move exists. |
-| `backend/search/history_index.py` | 2,839 | Same size. `_sync_connection` 80 lines or less | R.6 | Split one function by job. |
-| `src/main.js` | 2,638 | 2,350 or less | R.5 | Four small moves. The rest waits. |
-| `src/main/history-qa-service.js` | 2,528 | 2,250 or less | R.5 | Top-level helpers move. The service body waits. |
-| `backend/meeting_manager.py` | 1,773 | Same size. `scan_and_sync_recordings` 70 lines or less | R.6 | Split one method by job. |
-| `backend/audio/streaming_post_processor.py` | 1,563 | Same size. `finalize_capture` 150 lines or less | R.7 | Split one function by job. |
-| `backend/audio/{windows,macos,linux}_recorder.py` | 1,524 / 1,765 / 1,567 | Each smaller by the shared code. Each `main()` 200 lines or less | R.7 | Shared code moves to `base_recorder.py`. |
-| `backend/history_qa/retrieval.py` | 1,670 | Unchanged | — | **Waits.** See [What waits](#what-waits). |
+| `src/renderer/app.js` | 20,425 | 1,000 or less | R.2 | 30 files by feature, then state moves to its owner, then the long functions split |
+| `src/renderer/styles.css` | 11,019 | Replaced by 16 files, each 1,400 or less | R.3 | Cut at 15 points |
+| `src/renderer/onboarding-wizard-helpers.js` | 1,744 | 1,000 or less | R.2 | Second helper module behind the same global |
+| `src/main/transcription-service.js` | 5,311 | 1,000 or less | R.4 | Ten job files, then the queue and request core |
+| `src/main/parakeet-setup.js` | 2,348 | 1,200 or less | R.4 | Plain moves, then `getStatus` and `setupParakeet` split |
+| `src/main/recorder-service.js` | 3,026 | 800 or less | R.5 | State object first, then five job files, then `start-recording` split |
+| `src/main.js` | 2,638 | 1,400 or less | R.5 | Lifecycle state object first, then eight files |
+| `src/ai-addon/manifest-store.js` | 3,800 | 1,500 or less | R.10 | Four files behind the same exports |
+| `src/ai-addon-state.js` | 2,264 | 800 or less | R.10 | Catalogue data moves out |
+| `src/ai-addon/summary-setup.js` | 2,137 | 900 or less | R.10 | `setupSummaryModel` (1,282 lines) split by job |
+| `src/main/history-qa-service.js` | 2,528 | 1,200 or less | R.11 | Helpers move, then server lifecycle and `askHistory` split |
+| `src/main/meeting-manager-client.js` | 1,645 | 1,200 or less | R.11 | Normalisers and handlers move |
+| `src/main/storage-export-service.js` | 1,642 | 1,100 or less | R.11 | Export plan and archive writing move |
+| `backend/search/history_index.py` | 2,839 | 1,000 or less | R.6 | Three modules behind the same imports, and `_sync_connection` split |
+| `backend/meeting_manager.py` | 1,773 | 1,400 or less | R.6 | `scan_and_sync_recordings` split, command line moves out |
+| `backend/history_qa/retrieval.py` | 1,670 | 1,300 or less | R.6 | Test set first, then `retrieve_evidence` split |
+| `backend/audio/streaming_post_processor.py` | 1,563 | 1,450 or less | R.7 | `finalize_capture` split |
+| `backend/audio/{windows,macos,linux}_recorder.py` | 1,524 / 1,765 / 1,567 | 1,450 or less each | R.7 | Shared code moves to `base_recorder.py` |
 
-The plan's figures for `manifest-store.js` (3,460) and `main.js` (2,674) were measured before the local-AI runtime phase. The figures above are current.
+Exceptions, each with a recorded ceiling instead of a split:
 
-Other source files over 1,500 lines that this phase does not split: `src/main/parakeet-setup.js` (2,348), `src/ai-addon-state.js` (2,264), `src/ai-addon/summary-setup.js` (2,137), `src/renderer/onboarding-wizard-helpers.js` (1,744), `src/main/meeting-manager-client.js` (1,645), `src/main/storage-export-service.js` (1,642). Slice `R.1` records a ceiling for each at its current size.
+- `src/renderer/index.html` (2,614 lines) is markup. It cannot be split without a build step, which this app does not have.
+- `scripts/benchmarks/v0_5_performance_baseline.js` (2,227) and `scripts/build-msix.js` (1,555) are developer tools, not product code.
+- A function over 250 lines that is one table, one catalogue or one render template may stay whole with a one-line reason in this page.
 
 ## Rules that apply to every move
 
@@ -34,7 +44,22 @@ Other source files over 1,500 lines that this phase does not split: `src/main/pa
 3. **A test that reads source is pointed at the new files.** It is not deleted or loosened.
 4. **The public surface stays:** IPC channel names and payloads, the export keys of every imported file, the recorder output contract, Python command-line arguments and JSON output.
 5. **Mutable state moves only together with every function that reads or writes it.** If one reader has to stay behind, the state stays too. A `let` is never passed by value into another file.
-6. **If a move breaks a test it did not mean to change, revert it** and retry as a smaller move, or leave the code where it is and add it to [What waits](#what-waits).
+6. **If a move breaks a test it did not mean to change, revert it** and retry as a smaller move. If it still cannot be done safely, stop and ask the owner. Nothing is quietly left behind.
+
+## Three techniques
+
+Every change in this phase is one of these three. A commit uses exactly one.
+
+**Technique 1 — plain move.** Text leaves one file and lands in another unchanged. The move check proves it.
+
+**Technique 2 — state object, then move.** This is what makes the hardest files safe. Code that shares mutable variables cannot move as text, because a variable passed to another file becomes a copy. So the work is done in two commits:
+
+1. *In place:* every shared `let` of the service becomes a property of one `state` object, and every read and write becomes `state.name`. A parser-based script does the rewrite, never a hand edit. The proof is a round trip: the same script turns `state.name` back into `name`, and the result must equal the file before the commit, byte for byte. The full tests run on this commit alone.
+2. *Then:* jobs move to new files as plain moves. Each receives the one `state` object and the functions it calls. Where two jobs call each other, the service passes a one-line forwarding function.
+
+After step 1 nothing is a closure variable any more, so step 2 is technique 1.
+
+**Technique 3 — split a long function by job.** A test that pins the function's behaviour comes first, in its own commit, when the existing tests do not already cover each branch. Then the function becomes a short one that calls named steps, with every statement in its current order. The move check does not apply, so the reviewer reads these commits line by line.
 
 ## R.1 — Guard rails
 
@@ -109,7 +134,7 @@ What each file holds:
 
 | State | Owner after `R.2` | Note |
 |---|---|---|
-| Helper imports, DOM references and the state at `app.js` lines 296–693 | `app.js` | 162 names. 87 are used by one file only, 29 by two and 46 by three or more. All stay in `app.js` this release. Moving the single-feature ones is a later step. |
+| Helper imports, DOM references and the state at `app.js` lines 296–693 | `app.js` | 162 names. 87 are used by one file only, 29 by two and 46 by three or more. They stay in `app.js` during the moves. The 87 single-file names then move to their owner, see [After the moves](#after-the-moves). |
 | `chatState` | `chat-view.js` | Also read by `chat-workspace.js`, `summary-model-library.js`, `cuda-migration.js`, `ai-addon-settings.js`, `history-tags.js`, `summary-ui.js`. |
 | Distribution mode and the GPU and CUDA check results (`cachedDistributionMode`, `lastGpuCheckInfo`, `lastCudaCheckInfo`, `lastStoreSystemCudaStatus`) | `settings-tab.js` | Read by nine files. |
 | Onboarding wizard state (14 names) | `onboarding-wizard-view.js` | Also read by `onboarding-wizard.js`, `transcription-engine-settings.js`, `settings-tab.js`. |
@@ -128,6 +153,16 @@ What each file holds:
 4. After each move: the move check, the start-up smoke and the renderer tests.
 
 Tests whose markers will sit in more than one file, and so need the joined source or a new anchor: `chat-navigation`, `summary-setup-prompts`, `speaker-setup-ux.behavioral`, `transcription-engine-renderer.behavioral`, `renderer-helper-characterization`, `ipc-contract-snapshot`, `downloads-indicator-helpers`, `mic-preflight-helpers`, `onboarding-wizard-helpers`, `perf-gpu-renderer`, `tag-interactions.behavioral`, and seven more with two files each.
+
+### After the moves
+
+These run once the 30 files exist, each as its own commit.
+
+1. **State moves to its owner.** The 87 names declared in `app.js` that one file uses move to that file. They are DOM references and literal initialisers, so each is a plain move. A name that two or more files use stays in `app.js`, which is then the place for shared state only.
+2. **Long functions split** with technique 3: `setupEventListeners` (546 lines) into one listener set-up function per feature, each in that feature's file; `renderSummaryModelLibrary` (672); `startRecording` (378); `checkGPUStatus` (371); `renderChatStream` (335); `setupAudioImport` (336); `renderActivityList` (306); `setupChatWorkspace` (290); `renderOnboardingTranscriptionStep` (286); `renderUpdateUi` (264). The `AudioVisualizer` class (844 lines) stays whole in its own file.
+3. **`onboarding-wizard-helpers.js`** (1,744 lines, one wrapped module of pure helpers) gives its step-view builders to a new `onboarding-wizard-step-helpers.js`. The old global keeps every key by re-exporting them, so no caller changes.
+
+Because the renderer has no DOM tests, each split in step 2 is checked by the start-up smoke from `R.1`, extended to open every tab and the onboarding wizard, and by one manual pass through the app at the gate.
 
 ## R.3 — `src/renderer/styles.css`
 
@@ -186,19 +221,76 @@ After stage 1 the file is about 3,100 lines.
 | `parakeet-job.js` | 1688–2410 | 723 | Probe, temp folder, process and the Parakeet meeting job |
 | `qwen3-asr-job.js` | 2777–3272 | 496 | Bootstrap validation, process and the Qwen3-ASR meeting job |
 
-The queue calls the job runners and the job runners call back into the queue. Stage 2 is done only if the bodies move unchanged with forwarding functions. If a runner needs an edit inside its body to move, it stays, and the file ends near 3,300 lines.
+The queue calls the job runners and the job runners call back into the queue, so the service passes forwarding functions in both directions. The bodies move unchanged.
 
-### What stays in the file
+### Stage 3 — the queue and request core
 
-The dependency list, the per-meeting control queue (lines 404–412), the queue and job state (lines 907–1343: admission, epochs, delete guards, status updates) and request resolution with finalize and resume (lines 3323–3887). This is where the two-way calls meet. Splitting it needs a state container and is in [What waits](#what-waits).
+What is left is the dependency list, the per-meeting control queue (lines 404–412), the queue and job state (lines 907–1343) and request resolution with finalize and resume (lines 3323–3887). Only two mutable variables exist in the whole service and stage 2 has already moved them, so the rest is shared through maps and sets, which are safe to pass. The core moves as two files, `queue-jobs.js` (admission, epochs, delete guards, status updates) and `request-resolution.js` (request staging, finalize, resume), with forwarding functions between them. The service file becomes the wiring: build the context, call each `create…` function once, return the same export keys.
+
+Then technique 3 for the long functions: `runParakeetMeetingJob` (371 lines), `runQwen3AsrMeetingJob` (271), the `setup-transcription-engine` handler (250) and the `validate-transcription-engine` handler (219).
+
+### `src/main/parakeet-setup.js` (2,348 → 1,200 or less)
+
+68 top-level functions and two module variables. Target resolution and catalogue verification move to `src/main/parakeet/target.js` and `src/main/parakeet/catalog-verify.js` as plain moves behind the same exports. The two variables move with every function that uses them. Then `getStatus` (313 lines) and `setupParakeet` (357) split with technique 3.
 
 ### Tests that pin behaviour
 
 `tests/js/transcription-service-admission.test.js` and the other tests that build the service with fake dependencies pass without edits. The IPC contract snapshot and the compute-queue membership tests scan every file under `src/main/`, so they follow the moves. One added test compares the export keys of the service object before and after.
 
-## R.5 — Main process, second tier
+## R.5 — `src/main.js` and `src/main/recorder-service.js`
 
-### `src/ai-addon/manifest-store.js` (3,800 → 1,600 or less)
+One builder owns both, because the recorder split changes how `main.js` wires the service.
+
+### `src/main/recorder-service.js` (3,026 → 800 or less)
+
+The service function is 2,908 lines with 38 mutable variables that every job reads. This is the file technique 2 exists for.
+
+1. **State object, in place.** The 38 variables become `state`. Round-trip proof and the full tests.
+2. **Moves,** into `src/main/recorder/`:
+
+| New file | Source lines | Job |
+|---|---|---|
+| `capture-recovery.js` | 410–947 | Interrupted-capture discovery, the recovery batch and its prompt state |
+| `recovered-recordings.js` | 1705–1888 | Persisting a recovered recording and staging its transcription request |
+| `stop-cancel.js` | 1102–1516 | Stop, cancel and the two waits |
+| `quit-during-recording.js` | 1532–1703 | The quit workflow while a recording runs |
+| `recorder-ipc.js` | 1935–2995 | The nine handlers |
+
+3. **`start-recording` handler split** (about 790 lines) with technique 3: validate the request, resolve devices and arguments, spawn the recorder, wire its output, confirm start-up.
+
+The 38 variables stay in one object owned by the service file. Giving each job its own state is not attempted.
+
+Proof: the recorder tests, `tests/js/recorder-event-contract.test.js`, and a real recording on each platform. Linux is run from this machine. Windows and macOS are manual gates for the owner.
+
+### `src/main.js` (2,638 → 1,400 or less)
+
+1. **Four plain moves first:**
+
+| New file in `src/main/` | Source lines | Job |
+|---|---|---|
+| `recording-path-guards.js` | 2371–2468 | The three safe-path checks, `validateAiMetadataPaths` and the two error summaries |
+| `process-termination.js` | 2470–2523 | `terminateProcessBestEffort` |
+| `managed-process-args.js` | 1389–1480 | Speaker-ID path, diarization validation, Python module and summary argument builders |
+| `summary-device-memory.js` | 247–310 | `getSummaryDeviceMemory` with its four cache variables |
+
+2. **Lifecycle state object, in place.** The 31 module variables (`mainWindow`, `isQuitting`, the service references, the quit and updater flags) become one `appState` object in `src/main/app-state.js`.
+3. **Moves:**
+
+| New file in `src/main/` | Source lines | Job |
+|---|---|---|
+| `quit-drain.js` | 499–640 | In-flight AI work checks and the drain before quit |
+| `startup-cleanup.js` | 642–757 | The three scheduled clean-ups |
+| `updater-wiring.js` | 1223–1345 | Updater service creation and its handlers |
+| `startup-diagnostics.js` | 1483–1930 | Python and FFmpeg checks, deferred start-up tasks |
+| `app-window.js` | 1941–2176 | Window, menu and macOS permission check |
+
+`main.js` keeps the imports, the service wiring, `app.whenReady`, the `before-quit` handler and the two small handlers. `tests/js/ipc-contract-snapshot.test.js` passes unchanged. `tests/js/perf-cold-start.test.js` slices the start-up section by position and is pointed at the new file.
+
+## R.10 — AI add-on files
+
+`src/ai-addon-state.js` and `src/ai-addon/manifest-store.js` are hot files with one writer, so one builder does this slice in order.
+
+### `src/ai-addon/manifest-store.js` (3,800 → 1,500 or less)
 
 109 top-level functions and no mutable module state, so this is a plain move behind the same 62 export keys. A new file must never `require` `manifest-store.js` back. The order below prevents that.
 
@@ -209,35 +301,39 @@ The dependency list, the per-meeting control queue (lines 404–412), the queue 
 | 3 | `summary-runtime-env.js` | `buildSummaryRuntimeEnv`, lines 2701–2984 | 284 |
 | 4 | `speakrs-runtime.js` | Speaker-ID command-line path and spawn environment (lines 230–494) and cache checks (lines 1048–1434), with its fingerprint cache | about 640 |
 
-`manifest-store.js` keeps reading and writing the manifest, the storage footprints, the model cache check, `checkAiAddonSetupStatus` and set-up validation. The builder computes the exact membership of `manifest-paths.js` as everything files 2 to 4 use from the rest. The test is the unchanged export-key list plus the existing add-on tests.
+The builder computes the exact membership of `manifest-paths.js` as everything files 2 to 4 use from the rest. Then technique 3 for `checkAiAddonSetupStatus` (385 lines) and `buildSummaryRuntimeEnv` (284).
 
-### `src/main/history-qa-service.js` (2,528 → 2,250 or less)
+### `src/ai-addon-state.js` (2,264 → 800 or less)
 
-Only the module-level helpers move. They are plain moves, re-exported under the same keys.
+More than half of this file is frozen data: the summary runtime artifacts (lines 85–380), the retired models (1031–1161) and the model catalogue (1163–1370). The data moves to `src/ai-addon/catalog/summary-runtime-artifacts.js`, `retired-summary-models.js` and `model-catalog.js`, and the file re-exports the same keys. These are plain moves. The checks that pin catalogue hashes and sizes read the new files.
+
+### `src/ai-addon/summary-setup.js` (2,137 → 900 or less)
+
+`setupSummaryModel` is one function of 1,282 lines. Technique 3, in this order: resolve and check the artifact (lines 792–889), repair or install the runtime (1194–1318), download and verify the model files (1320–1868), validate and record the result (1870–1997). The download step is itself 549 lines and splits again into plan, fetch and verify. `installSummaryRuntime` (247 lines) moves to `src/ai-addon/summary-runtime-install.js` as a plain move.
+
+This file was changed in the local-AI runtime phase, and its error paths decide whether a half-installed model is cleaned up. A test that pins each failure branch comes first.
+
+## R.11 — History, Chat and storage services
+
+### `src/main/history-qa-service.js` (2,528 → 1,200 or less)
+
+1. Plain moves of the module-level helpers, re-exported under the same keys:
 
 | New file in `src/main/history-qa/` | Source lines | Job |
 |---|---|---|
 | `chat-history.js` | 76–126 | Chat history turns for the prompt |
 | `llama-server-binary.js` | 128–396 | Loopback port, spawn, file hash, binary lookup, health probe and abortable waits |
 
-The service function (2,119 lines, with `askHistory` at 677 and `startTwoPhaseQaSession` at 295) waits.
+2. Technique 2 on the service function, then `llama-server-lifecycle.js` (eligibility, start, stop, unload, shutdown; lines 543–1184) and `qa-session.js` (`startTwoPhaseQaSession` and `runPythonStdinJson`; lines 1199–1617) move out.
+3. Technique 3 on `askHistory` (677 lines): resolve scope and eligibility, retrieve, build the prompt, run the session, record the answer.
 
-### `src/main.js` (2,638 → 2,350 or less)
+### `src/main/meeting-manager-client.js` (1,645 → 1,200 or less)
 
-Most of what is not wiring closes over the app's lifecycle variables (`mainWindow`, `isQuitting`, the service references). Only four groups are free of them.
+The module-level normalisers (lines 1–472) move to `src/main/meetings/normalize-records.js`, and `registerIpc` (181 lines) to `src/main/meetings/meeting-ipc.js`. Plain moves behind the same exports.
 
-| New file in `src/main/` | Source lines | Job |
-|---|---|---|
-| `recording-path-guards.js` | 2371–2468 | The three safe-path checks, `validateAiMetadataPaths` and the two error summaries. Receives `getRecordingsDir`. |
-| `process-termination.js` | 2470–2523 | `terminateProcessBestEffort` |
-| `managed-process-args.js` | 1389–1480 | The Speaker-ID command-line path, diarization validation, Python module and summary argument builders |
-| `summary-device-memory.js` | 247–310 | `getSummaryDeviceMemory` with its four cache variables |
+### `src/main/storage-export-service.js` (1,642 → 1,100 or less)
 
-The quit and drain workflow, updater wiring, start-up diagnostics, window and menu creation wait. `tests/js/ipc-contract-snapshot.test.js` passes unchanged.
-
-### `src/main/recorder-service.js` (3,026, unchanged)
-
-The service function is 2,908 lines with 38 mutable variables that every job reads: stop and cancel, quit, recovery and the handlers. The `start-recording` handler alone is about 790 lines. Nothing can move as plain text except 46 lines of module-level helpers, which is not worth a commit. This file is on the recording path and needs hardware on three platforms to check. It waits.
+`buildExportPlan` (221 lines) and `exportUserDataZip` (289) move to `src/main/storage/export-plan.js` and `src/main/storage/export-archive.js`. The later storage-location and import phases add code here, so the split gives them a place to land.
 
 ## R.6 — Library and search
 
@@ -267,7 +363,16 @@ Kept exactly: the first fingerprint is taken before `list_meetings()`, the secon
 
 Kept exactly: the scan-recovery guard wraps the whole method, the metadata guard is held only in the first and last step, and every call still goes through `meeting_scan.<name>` and `self.<name>` so the tests' patches keep working.
 
-**`retrieve_evidence` in `backend/history_qa/retrieval.py` (338 lines) waits.** No later slice of this release edits it, so splitting it buys nothing now. Its branch order decides which evidence Chat sees, and there is no retrieval test set to prove a split changed nothing.
+**`retrieve_evidence` in `backend/history_qa/retrieval.py` (338 lines).** Its branch order decides which evidence Chat sees, and no test set proves a split changed nothing. So the first commit adds one: a fixed small library and a list of questions, with the exact passages and order the function returns today. Then the function splits by job with technique 3: parse the question, choose the route, gather candidates, rank and trim. The test set stays in the suite.
+
+**File splits, as plain moves behind the same imports.**
+
+| File | New modules | What moves |
+|---|---|---|
+| `backend/search/history_index.py` (68 top-level definitions) | `backend/search/passages.py`, `backend/search/index_sync.py`, `backend/search/index_query.py` | Snippet and passage building (lines 258–688); fingerprint, scan context, snapshots and sync (801–1986); query and search (2335–2713). `history_index.py` keeps the schema, the connection and the public functions, and imports the rest so every existing import still works. |
+| `backend/meeting_manager.py` | `backend/meetings/cli.py` | `main()` (275 lines) and its argument handling. `python -m backend.meeting_manager` keeps working through a three-line call. |
+
+A test that patches a name on `history_index` keeps working only if the code that reads the name still looks it up there. The builder lists those patches first, and a function whose patched name would stop taking effect stays in `history_index.py`.
 
 ## R.7 — Recorder backend
 
@@ -302,24 +407,35 @@ The 21 findings marked "Refactor backlog" in the [audit record](V0_5_3_AUDIT.md)
 
 Order: unused code, then duplicates, then slow paths. A slow path is changed only when a measurement shows the gain. Otherwise the finding gets a written reason for waiting.
 
-## What waits
+## What is not attempted
 
-| Item | Why it waits |
+| Item | Why |
 |---|---|
-| `src/main/recorder-service.js` | 38 shared mutable variables. A split needs a state container and a recording check on three platforms. |
-| Queue and request core of `transcription-service.js` | Two-way calls between admission, the job runners and resume. Needs a state container. |
-| `main.js` quit and drain, updater wiring, start-up diagnostics, window and menu | They share the lifecycle variables. A test also slices the start-up section by position. |
-| Service body of `history-qa-service.js` | `askHistory` is one 677-line function. Splitting it is a logic change. |
-| `retrieve_evidence` | No retrieval test set, and no later slice edits it. |
-| `setupEventListeners` (546 lines) and `renderSummaryModelLibrary` (672 lines) in the renderer | Each is one function. They move whole and are not split. |
-| State declared in `app.js` that one file uses (87 names) | Safe to move, but it touches the start-up order for little gain now. |
-| Per-area renderer state | Needs a decision on DOM testing first. |
-| Other files over 1,500 lines (listed under the first table) | Not in the scope the owner agreed. Each gets a ceiling. |
+| Separate modules in the renderer | After `R.2` every file still shares one script scope. Turning each into a closed module means making every cross-file call explicit, with no DOM tests to catch a missed one. See question 1. |
+| One state object per job in `recorder-service.js` and `main.js` | The single `state` object is enough to split the files. Dividing it by job is a design change with no size gain. |
+| `index.html` and the two developer scripts | Listed as exceptions under the first table. |
+
+## Lanes
+
+The work is seven lanes instead of three. No two lanes edit the same file.
+
+| Lane | Slices | Files |
+|---|---|---|
+| A | R.1 | Guard rails, before anything else |
+| B | R.2, R.3 | `src/renderer/` |
+| C | R.4 | `transcription-service.js`, `parakeet-setup.js` |
+| D | R.5 | `main.js`, `recorder-service.js` |
+| E | R.6, R.7 | Python backend |
+| F | R.10 | `ai-addon-state.js`, `src/ai-addon/` |
+| G | R.11 | `history-qa-service.js`, `meeting-manager-client.js`, `storage-export-service.js` |
+| — | R.8, then R.9 | Audit clean-up and records, after all lanes |
+
+Lanes B, C, D and E start together after `R.1`. Lanes F and G start when two of those finish, so at most four builders run at once.
 
 ## Questions for the owner
 
-1. **`onboarding-wizard-helpers.js` is 1,744 lines.** The acceptance line for `R.2` says no renderer script is over 1,500 lines. This file is an existing tested helper module, not part of `app.js`. Proposal: it gets a ceiling and waits, and the acceptance line is read as "no script produced by the split, and not `app.js`".
-2. **`recorder-service.js` gets no split.** The plan lists it for `R.5` "as far as plain moves allow". The finding is that none allow it. Slices that edit it later keep working in the large file.
-3. **`main.js` ends near 2,350 lines,** not the 1,700 of a composition root. Getting further needs the lifecycle variables in a state container, which is a design change.
-4. **Stage 2 of `R.4` may be abandoned** under the rule in that section. The fallback of 3,300 lines is agreed in advance by approving this map.
-5. **`R.6` and `R.7` change the shape of functions,** not only their place. They are covered by the existing tests, and `R.7` by a real recording. The move check does not apply to them, so the reviewer reads those commits line by line.
+1. **Renderer modules.** This map leaves the renderer files sharing one scope, with state owned by the file that uses it. Closing each file into a module is the one item not attempted. Doing it safely needs DOM tests first, which means a decision on adding a DOM test library. Is the shared scope acceptable for this release?
+2. **Manual gates grow.** `recorder-service.js` and the three recorders need a real recording on Windows and macOS before the push. Linux is run from the lead's machine. The phase cannot be pushed as passed without the owner's Windows and macOS runs, or it is pushed with those gates recorded as open.
+3. **Seven lanes and four builders at once,** instead of three lanes. This also makes the phase roughly three times the size of the first proposal.
+4. **Technique 3 commits are not proved by the move check.** There are about 30 of them. The reviewer reads each line by line, and `R.6`, `R.7`, `R.10` and the `start-recording` split are on paths where a mistake loses data or a model install.
+5. **For the files added in this version** (`parakeet-setup.js`, `ai-addon-state.js`, `summary-setup.js`, `meeting-manager-client.js`, `storage-export-service.js`, and the `history_index.py` file split) this page gives the jobs and targets. Each builder writes the exact line list as its first step and the lead checks it before any move.
