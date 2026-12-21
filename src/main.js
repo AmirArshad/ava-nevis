@@ -155,56 +155,69 @@ if (process.platform === 'win32') {
 // This is typically: C:\Users\<username>\AppData\Roaming\AvaNevis
 // No need to set a custom path - Electron manages this properly
 
-let mainWindow;
-let tray = null;
-let isQuitting = false;
-let quitWorkflowPromise = null;
-let aiQuitDrainPromise = null;
-let allowImmediateQuit = false;
-/** Once a quit drain begins, reject new recording/summary work until quit completes or is canceled. */
-let quitCommitted = false;
-let pendingUpdateInstall = false;
-// Assigned at composition root after services are constructed.
-let aiAddonIpc = null;
-let gpuRuntimeService = null;
-let summaryService = null;
-let historyQaService = null;
-let transcriptionService = null;
-let recorderService = null;
-let recordingPresenceService = null;
-let updaterService = null;
-let appStartupComplete = false;
-let revealWindowWhenReady = false;
+const appState = { mainWindow: undefined,
+  tray: null,
+  isQuitting: false,
+  quitWorkflowPromise: null,
+  aiQuitDrainPromise: null,
+  allowImmediateQuit: false,
+  /** Once a quit drain begins, reject new recording/summary work until quit completes or is canceled. */
+  quitCommitted: false,
+  pendingUpdateInstall: false,
+  // Assigned at composition root after services are constructed.
+  aiAddonIpc: null,
+  gpuRuntimeService: null,
+  summaryService: null,
+  historyQaService: null,
+  transcriptionService: null,
+  recorderService: null,
+  recordingPresenceService: null,
+  updaterService: null,
+  appStartupComplete: false,
+  revealWindowWhenReady: false,
+  summaryDeviceMemoryProbe: null,
+  summaryDeviceMemorySnapshot: null,
+  summaryDeviceMemoryReadAt: 0,
+  summaryWindowsGpuCompatibility: null,
+  updaterServicePromise: null,
+  updaterIpcHandlers: null,
+  updaterDisposed: false,
+  cachedPythonVersionOutput: null,
+  inFlightPythonVersionCheck: null,
+  deferredStartupTasksScheduled: false,
+  deferredStartupTasksStarted: false,
+  startupRecoveryCheckStarted: false,
+  applicationMenuInitialized: false };
 
 function showMainWindow() {
-  if (!appStartupComplete) {
-    revealWindowWhenReady = true;
+  if (!appState.appStartupComplete) {
+    appState.revealWindowWhenReady = true;
     return;
   }
-  if (!mainWindow || mainWindow.isDestroyed()) {
+  if (!appState.mainWindow || appState.mainWindow.isDestroyed()) {
     createWindow();
-    if (!mainWindow || mainWindow.isDestroyed()) {
+    if (!appState.mainWindow || appState.mainWindow.isDestroyed()) {
       return;
     }
   }
-  if (mainWindow.isMinimized()) {
-    mainWindow.restore();
+  if (appState.mainWindow.isMinimized()) {
+    appState.mainWindow.restore();
   }
-  mainWindow.show();
-  mainWindow.focus();
+  appState.mainWindow.show();
+  appState.mainWindow.focus();
 }
 
 function toggleMainWindow() {
-  if (mainWindow && mainWindow.isVisible() && !mainWindow.isMinimized()) {
+  if (appState.mainWindow && appState.mainWindow.isVisible() && !appState.mainWindow.isMinimized()) {
     if (
       process.platform === 'win32'
-      && recordingPresenceService
-      && recordingPresenceService.getCaptureState().state !== 'idle'
+      && appState.recordingPresenceService
+      && appState.recordingPresenceService.getCaptureState().state !== 'idle'
     ) {
-      mainWindow.minimize();
+      appState.mainWindow.minimize();
       return;
     }
-    mainWindow.hide();
+    appState.mainWindow.hide();
     return;
   }
   showMainWindow();
@@ -242,15 +255,11 @@ const summaryProcessSlot = createSummaryProcessSlot({
   }),
 });
 
-let summaryDeviceMemoryProbe = null;
-let summaryDeviceMemorySnapshot = null;
-let summaryDeviceMemoryReadAt = 0;
-let summaryWindowsGpuCompatibility = null;
 
 async function getSummaryDeviceMemory({ live = false, fresh = false } = {}) {
   if (fresh) {
     // A shared probe may have sampled VRAM before the model process exited.
-    if (summaryDeviceMemoryProbe) await summaryDeviceMemoryProbe;
+    if (appState.summaryDeviceMemoryProbe) await appState.summaryDeviceMemoryProbe;
     if (isQuitCommitted()) return null;
   }
   const systemTotalBytes = os.totalmem();
@@ -259,27 +268,27 @@ async function getSummaryDeviceMemory({ live = false, fresh = false } = {}) {
   const withSystemMemory = async (snapshot) => {
     let gpuCompatibility = null;
     if (snapshot) {
-      summaryWindowsGpuCompatibility = null;
+      appState.summaryWindowsGpuCompatibility = null;
       gpuCompatibility = 'unknown';
     } else if (process.platform === 'win32') {
       if (live) {
         try {
           const gpuInfo = await app.getGPUInfo('basic');
-          summaryWindowsGpuCompatibility = classifyWindowsGpuAdapters(gpuInfo?.gpuDevice);
+          appState.summaryWindowsGpuCompatibility = classifyWindowsGpuAdapters(gpuInfo?.gpuDevice);
         } catch { /* An unavailable probe is not evidence of incompatible hardware. */ }
       }
-      gpuCompatibility = summaryWindowsGpuCompatibility;
+      gpuCompatibility = appState.summaryWindowsGpuCompatibility;
     }
     return { ...(snapshot || {}), systemTotalBytes, systemAvailableBytes, gpuCompatibility };
   };
   if (process.platform === 'darwin') {
     return withSystemMemory({ totalBytes: systemTotalBytes, availableBytes: null });
   }
-  if (!live && !fresh && Date.now() - summaryDeviceMemoryReadAt < 30000) {
-    const snapshot = summaryDeviceMemorySnapshot;
+  if (!live && !fresh && Date.now() - appState.summaryDeviceMemoryReadAt < 30000) {
+    const snapshot = appState.summaryDeviceMemorySnapshot;
     return withSystemMemory(snapshot && { ...snapshot, availableBytes: null });
   }
-  if (!summaryDeviceMemoryProbe) {
+  if (!appState.summaryDeviceMemoryProbe) {
     const candidates = process.platform === 'win32'
       ? [
         process.env.SystemRoot && path.join(process.env.SystemRoot, 'System32', 'nvidia-smi.exe'),
@@ -289,21 +298,21 @@ async function getSummaryDeviceMemory({ live = false, fresh = false } = {}) {
     const executable = candidates.find((candidate) => candidate && fs.existsSync(candidate))
       || (process.platform === 'win32' ? 'nvidia-smi.exe' : (process.platform === 'linux' ? 'nvidia-smi' : null));
     if (!executable) {
-      summaryDeviceMemorySnapshot = null;
-      summaryDeviceMemoryReadAt = Date.now();
+      appState.summaryDeviceMemorySnapshot = null;
+      appState.summaryDeviceMemoryReadAt = Date.now();
       return withSystemMemory(null);
     }
-    summaryDeviceMemoryProbe = new Promise((resolve) => {
+    appState.summaryDeviceMemoryProbe = new Promise((resolve) => {
       execFile(executable, ['--query-gpu=index,uuid,memory.total,memory.free', '--format=csv,noheader,nounits'], {
         timeout: 10000, windowsHide: true,
       }, (error, stdout) => {
-        summaryDeviceMemorySnapshot = error ? null : parseNvidiaMemory(stdout, process.env.CUDA_VISIBLE_DEVICES);
-        summaryDeviceMemoryReadAt = summaryDeviceMemorySnapshot ? Date.now() : 0;
-        resolve(summaryDeviceMemorySnapshot);
+        appState.summaryDeviceMemorySnapshot = error ? null : parseNvidiaMemory(stdout, process.env.CUDA_VISIBLE_DEVICES);
+        appState.summaryDeviceMemoryReadAt = appState.summaryDeviceMemorySnapshot ? Date.now() : 0;
+        resolve(appState.summaryDeviceMemorySnapshot);
       });
-    }).finally(() => { summaryDeviceMemoryProbe = null; });
+    }).finally(() => { appState.summaryDeviceMemoryProbe = null; });
   }
-  const snapshot = await summaryDeviceMemoryProbe;
+  const snapshot = await appState.summaryDeviceMemoryProbe;
   return withSystemMemory(live || !snapshot ? snapshot : { ...snapshot, availableBytes: null });
 }
 
@@ -329,8 +338,8 @@ function spawnSummaryServer(executable, args, options) {
 }
 
 async function releaseSummaryModel(reason) {
-  if (historyQaService) {
-    await historyQaService.ensureUnloadedForCompetingWork(reason);
+  if (appState.historyQaService) {
+    await appState.historyQaService.ensureUnloadedForCompetingWork(reason);
   }
   await summaryProcessSlot.ensureExited();
 }
@@ -379,7 +388,7 @@ const createGpuExclusiveAbortableComputeAction = ({ cancelSignal, cancelMessage,
     })
 );
 const enqueueGpuExclusiveRemovalAction = (action) => {
-  if (quitCommitted) {
+  if (appState.quitCommitted) {
     const error = new Error('Cannot remove local AI files while the app is quitting.');
     error.code = 'QUIT_IN_PROGRESS';
     throw error;
@@ -392,7 +401,7 @@ const enqueueGpuExclusiveRemovalAction = (action) => {
   // Reserve the resource queue synchronously. New compute/preload/runtime work
   // queues behind this deletion instead of racing files that are being removed.
   return gpuResourceActionQueue.enqueue(async () => {
-    if (quitCommitted) {
+    if (appState.quitCommitted) {
       const error = new Error('Cannot remove local AI files while the app is quitting.');
       error.code = 'QUIT_IN_PROGRESS';
       throw error;
@@ -427,8 +436,8 @@ function getWindowIconPath() {
 }
 
 function sendToRenderer(channel, payload) {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send(channel, payload);
+  if (appState.mainWindow && !appState.mainWindow.isDestroyed()) {
+    appState.mainWindow.webContents.send(channel, payload);
   }
 }
 
@@ -489,74 +498,74 @@ function isDevToolsEnabled() {
 }
 
 function assertTrustedRendererSender(event) {
-  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+  if (!appState.mainWindow || appState.mainWindow.isDestroyed() || event.sender !== appState.mainWindow.webContents) {
     throw new Error('Untrusted IPC sender.');
   }
 }
 
 function hasInFlightAiWork() {
-  return (audioImportService && audioImportService.hasActive()) || (aiAddonIpc ? aiAddonIpc.hasInFlightAiAddonSetup() : false)
-    || (summaryService ? summaryService.hasActiveSummaryGeneration() : false)
-    || (historyQaService ? historyQaService.hasLoadedOrActiveWork() : false)
+  return (audioImportService && audioImportService.hasActive()) || (appState.aiAddonIpc ? appState.aiAddonIpc.hasInFlightAiAddonSetup() : false)
+    || (appState.summaryService ? appState.summaryService.hasActiveSummaryGeneration() : false)
+    || (appState.historyQaService ? appState.historyQaService.hasLoadedOrActiveWork() : false)
     || summaryProcessSlot.hasOutstandingProcess()
     || aiComputeActionQueue.hasPendingWork()
     || gpuResourceActionQueue.hasPendingWork()
-    || (gpuRuntimeService ? gpuRuntimeService.hasInFlightGpuRuntimeAction() : false);
+    || (appState.gpuRuntimeService ? appState.gpuRuntimeService.hasInFlightGpuRuntimeAction() : false);
 }
 
 function consumeAllowImmediateQuit() {
-  if (!allowImmediateQuit) {
+  if (!appState.allowImmediateQuit) {
     return false;
   }
-  allowImmediateQuit = false;
+  appState.allowImmediateQuit = false;
   return true;
 }
 
 function isQuitCommitted() {
-  return quitCommitted;
+  return appState.quitCommitted;
 }
 
 function markQuitCommitted() {
-  quitCommitted = true;
+  appState.quitCommitted = true;
 }
 
 function clearQuitCommitted() {
-  quitCommitted = false;
-  pendingUpdateInstall = false;
-  if (updaterService && typeof updaterService.cancelPendingInstall === 'function') {
-    updaterService.cancelPendingInstall();
+  appState.quitCommitted = false;
+  appState.pendingUpdateInstall = false;
+  if (appState.updaterService && typeof appState.updaterService.cancelPendingInstall === 'function') {
+    appState.updaterService.cancelPendingInstall();
   }
 }
 
 function abortInFlightAiSetup() {
-  if (aiAddonIpc) {
-    aiAddonIpc.abortInFlightAiSetup();
+  if (appState.aiAddonIpc) {
+    appState.aiAddonIpc.abortInFlightAiSetup();
   }
 }
 
 function abortInFlightAiWork() {
   abortInFlightAiSetup();
-  if (summaryService) {
-    summaryService.abortActiveSummaryForQuit('Summary generation was cancelled because the app is quitting.');
+  if (appState.summaryService) {
+    appState.summaryService.abortActiveSummaryForQuit('Summary generation was cancelled because the app is quitting.');
   }
-  if (historyQaService) {
-    historyQaService.cancelActiveQuestion('Local Q&A was cancelled because the app is quitting.');
+  if (appState.historyQaService) {
+    appState.historyQaService.cancelActiveQuestion('Local Q&A was cancelled because the app is quitting.');
   }
 }
 
 function getProtectedQuitProcess() {
-  if (!summaryService || summaryService.getActiveSummaryPhase() !== 'metadata') {
+  if (!appState.summaryService || appState.summaryService.getActiveSummaryPhase() !== 'metadata') {
     return null;
   }
-  return summaryService.getActiveSummaryProcess();
+  return appState.summaryService.getActiveSummaryProcess();
 }
 
 async function drainAiWorkBeforeQuit() {
   markQuitCommitted();
   if (audioImportService) await audioImportService.drain();
-  const busyTranscriptionCount = transcriptionService
-    && typeof transcriptionService.getBusyTranscriptionJobCount === 'function'
-    ? transcriptionService.getBusyTranscriptionJobCount()
+  const busyTranscriptionCount = appState.transcriptionService
+    && typeof appState.transcriptionService.getBusyTranscriptionJobCount === 'function'
+    ? appState.transcriptionService.getBusyTranscriptionJobCount()
     : 0;
   const quitPendingDetail = busyTranscriptionCount > 0
     ? `${busyTranscriptionCount} recording${busyTranscriptionCount === 1 ? '' : 's'} will finish transcribing next time you open AvaNevis.`
@@ -569,16 +578,16 @@ async function drainAiWorkBeforeQuit() {
     pendingTranscriptionCount: busyTranscriptionCount,
   });
 
-  const metadataPhaseActive = summaryService
-    && summaryService.getActiveSummaryPhase() === 'metadata';
-  const gpuRuntimeBusy = gpuRuntimeService
-    && gpuRuntimeService.hasInFlightGpuRuntimeAction();
+  const metadataPhaseActive = appState.summaryService
+    && appState.summaryService.getActiveSummaryPhase() === 'metadata';
+  const gpuRuntimeBusy = appState.gpuRuntimeService
+    && appState.gpuRuntimeService.hasInFlightGpuRuntimeAction();
   const activeComputeJob = getActiveWallClockComputeJob();
   const skipComputeDrain = shouldSkipQuitComputeDrain(activeComputeJob);
 
   abortInFlightAiSetup();
-  if (summaryService) {
-    summaryService.abortActiveSummaryForQuit('Summary generation was cancelled because the app is quitting.');
+  if (appState.summaryService) {
+    appState.summaryService.abortActiveSummaryForQuit('Summary generation was cancelled because the app is quitting.');
   }
 
   if (skipComputeDrain) {
@@ -600,17 +609,17 @@ async function drainAiWorkBeforeQuit() {
   const drainTimeoutMs = metadataPhaseActive || gpuRuntimeBusy ? 90000 : 30000;
   try {
     const drains = [];
-    if (historyQaService) {
-      drains.push(historyQaService.abortActiveAndUnloadForQuit());
+    if (appState.historyQaService) {
+      drains.push(appState.historyQaService.abortActiveAndUnloadForQuit());
     }
     if (!skipComputeDrain) {
       drains.push(aiComputeActionQueue.drain());
     }
-    if (aiAddonIpc) {
-      drains.push(aiAddonIpc.aiAddonActionQueue.drain());
+    if (appState.aiAddonIpc) {
+      drains.push(appState.aiAddonIpc.aiAddonActionQueue.drain());
     }
-    if (gpuRuntimeService) {
-      drains.push(gpuRuntimeService.waitForGpuRuntimeIdle());
+    if (appState.gpuRuntimeService) {
+      drains.push(appState.gpuRuntimeService.waitForGpuRuntimeIdle());
     }
     if (storageExportService && typeof storageExportService.waitForCacheMutationIdle === 'function') {
       drains.push(storageExportService.waitForCacheMutationIdle());
@@ -629,8 +638,8 @@ async function drainAiWorkBeforeQuit() {
     console.warn('Quit drain for local AI work did not finish cleanly:', error.message);
     // Only mark repair when we are about to force-kill an in-flight GPU action.
     // (Armed pass falls through to force-quit, which also writes the marker.)
-    if (gpuRuntimeBusy && gpuRuntimeService && gpuRuntimeService.hasInFlightGpuRuntimeAction()) {
-      gpuRuntimeService.markGpuRepairRecommendedAfterQuitKill(
+    if (gpuRuntimeBusy && appState.gpuRuntimeService && appState.gpuRuntimeService.hasInFlightGpuRuntimeAction()) {
+      appState.gpuRuntimeService.markGpuRepairRecommendedAfterQuitKill(
         'GPU runtime setup was interrupted because the app quit.',
       );
     }
@@ -638,25 +647,25 @@ async function drainAiWorkBeforeQuit() {
 }
 
 function isLocalAiActivityBlockingCleanup() {
-  const transcriptionBusy = Boolean(transcriptionService && (
-    (typeof transcriptionService.getBusyTranscriptionJobCount === 'function'
-      && transcriptionService.getBusyTranscriptionJobCount() > 0)
-    || (typeof transcriptionService.hasActiveDownloadsOrSetup === 'function'
-      && transcriptionService.hasActiveDownloadsOrSetup())
+  const transcriptionBusy = Boolean(appState.transcriptionService && (
+    (typeof appState.transcriptionService.getBusyTranscriptionJobCount === 'function'
+      && appState.transcriptionService.getBusyTranscriptionJobCount() > 0)
+    || (typeof appState.transcriptionService.hasActiveDownloadsOrSetup === 'function'
+      && appState.transcriptionService.hasActiveDownloadsOrSetup())
   ));
   return transcriptionBusy
     || (audioImportService && audioImportService.hasActive())
-    || (aiAddonIpc ? aiAddonIpc.hasInFlightAiAddonSetup() : false)
-    || (summaryService ? summaryService.hasActiveSummaryGeneration() : false)
-    || (historyQaService ? historyQaService.hasLoadedOrActiveWork() : false)
+    || (appState.aiAddonIpc ? appState.aiAddonIpc.hasInFlightAiAddonSetup() : false)
+    || (appState.summaryService ? appState.summaryService.hasActiveSummaryGeneration() : false)
+    || (appState.historyQaService ? appState.historyQaService.hasLoadedOrActiveWork() : false)
     || summaryProcessSlot.hasOutstandingProcess()
     || aiComputeActionQueue.hasPendingWork()
-    || (gpuRuntimeService ? gpuRuntimeService.hasInFlightGpuRuntimeAction() : false);
+    || (appState.gpuRuntimeService ? appState.gpuRuntimeService.hasInFlightGpuRuntimeAction() : false);
 }
 
 function isRecorderActiveForCleanup() {
-  const recorderState = recorderService && typeof recorderService.getQuitInterceptInputs === 'function'
-    ? recorderService.getQuitInterceptInputs()
+  const recorderState = appState.recorderService && typeof appState.recorderService.getQuitInterceptInputs === 'function'
+    ? appState.recorderService.getQuitInterceptInputs()
     : null;
   return Boolean(recorderState && (
     recorderState.hasRecordingProcess || recorderState.stopInProgress || recorderState.cancelInProgress
@@ -714,7 +723,7 @@ function scheduleRetiredLinuxCudaCleanup() {
       shouldContinue: canContinueCleanup,
     });
     if (report.removed.length || report.refused.length || report.errors.length || report.stopped) {
-      gpuRuntimeService?.invalidateCachedCudaStatus();
+      appState.gpuRuntimeService?.invalidateCachedCudaStatus();
       console.log('Retired Linux CUDA cleanup:', JSON.stringify(report));
     }
   }).catch((error) => {
@@ -739,9 +748,9 @@ function scheduleStaleParakeetStagingCleanup() {
     const { cleanupParakeetStagingLeftovers } = require('./main-process/parakeet-staging-cleanup');
     const report = await cleanupParakeetStagingLeftovers({
       userDataDir: app.getPath('userData'),
-      activeOperationIds: () => (transcriptionService
-        && typeof transcriptionService.getActiveDownloadsSnapshot === 'function'
-        ? transcriptionService.getActiveDownloadsSnapshot()
+      activeOperationIds: () => (appState.transcriptionService
+        && typeof appState.transcriptionService.getActiveDownloadsSnapshot === 'function'
+        ? appState.transcriptionService.getActiveDownloadsSnapshot()
         : []),
       platform: process.platform,
       shouldContinue: canContinueCleanup,
@@ -833,14 +842,14 @@ const meetingManagerClient = registerMeetingManagerClient(ipcMain, {
   terminateProcessBestEffort,
   recordingsMaintenanceGate,
   beforeDeleteMeeting: async (meetingId) => {
-    if (transcriptionService && typeof transcriptionService.cancelJobForDelete === 'function') {
-      return transcriptionService.cancelJobForDelete(meetingId);
+    if (appState.transcriptionService && typeof appState.transcriptionService.cancelJobForDelete === 'function') {
+      return appState.transcriptionService.cancelJobForDelete(meetingId);
     }
     return { cancelled: false, tombstoned: false };
   },
   afterDeleteMeeting: async (meetingId, prep = null) => {
-    if (transcriptionService && typeof transcriptionService.clearMeetingDeleteGuard === 'function') {
-      return transcriptionService.clearMeetingDeleteGuard(
+    if (appState.transcriptionService && typeof appState.transcriptionService.clearMeetingDeleteGuard === 'function') {
+      return appState.transcriptionService.clearMeetingDeleteGuard(
         meetingId,
         prep && prep.generation != null ? prep.generation : null,
       );
@@ -849,28 +858,28 @@ const meetingManagerClient = registerMeetingManagerClient(ipcMain, {
   },
   afterUpdateMeeting: async (updatedMeeting) => {
     if (
-      transcriptionService
-      && typeof transcriptionService.syncMeetingTitleToQueue === 'function'
+      appState.transcriptionService
+      && typeof appState.transcriptionService.syncMeetingTitleToQueue === 'function'
       && updatedMeeting
       && updatedMeeting.id
     ) {
-      return transcriptionService.syncMeetingTitleToQueue(updatedMeeting.id, updatedMeeting.title);
+      return appState.transcriptionService.syncMeetingTitleToQueue(updatedMeeting.id, updatedMeeting.title);
     }
     return { updated: false };
   },
   isRecorderBusy: () => {
-    const state = recorderService && recorderService.getQuitInterceptInputs();
+    const state = appState.recorderService && appState.recorderService.getQuitInterceptInputs();
     return Boolean(state && (
       state.hasRecordingProcess || state.stopInProgress || state.cancelInProgress
     ));
   },
   onScanSucceeded: () => {
-    if (recorderService && typeof recorderService.notifyScanImportSucceeded === 'function') {
-      recorderService.notifyScanImportSucceeded();
+    if (appState.recorderService && typeof appState.recorderService.notifyScanImportSucceeded === 'function') {
+      appState.recorderService.notifyScanImportSucceeded();
     }
     // Phase 2: auto-resume durable pending after scan/import (never failed).
-    if (transcriptionService && typeof transcriptionService.resumePendingTranscriptions === 'function') {
-      void transcriptionService.resumePendingTranscriptions({ reason: 'post-scan' }).catch((error) => {
+    if (appState.transcriptionService && typeof appState.transcriptionService.resumePendingTranscriptions === 'function') {
+      void appState.transcriptionService.resumePendingTranscriptions({ reason: 'post-scan' }).catch((error) => {
         console.warn(
           'Auto-resume after scan failed:',
           (error && error.message) || error,
@@ -936,7 +945,7 @@ registerFileExportIpc(ipcMain, {
 // Transcription/summary/recorder lifecycle handlers stay in this file (Phase 3c).
 // ============================================================================
 
-gpuRuntimeService = createGpuRuntimeService({
+appState.gpuRuntimeService = createGpuRuntimeService({
   app,
   path,
   fs,
@@ -953,7 +962,7 @@ gpuRuntimeService = createGpuRuntimeService({
   enqueueGpuResourceAction: enqueueGpuResourceActionWithUnload,
   isQuitCommitted,
   onCudaStatusInvalidated: () => {
-    transcriptionService?.invalidateParakeetProbeCache?.();
+    appState.transcriptionService?.invalidateParakeetProbeCache?.();
   },
   distributionMode,
   // Linux has no CUDA install since H-7; the surface exists only for a leftover
@@ -961,7 +970,7 @@ gpuRuntimeService = createGpuRuntimeService({
   isLinuxCudaProfileEnabled: () => process.platform === 'linux' && process.arch === 'x64'
     && require('./main-process/linux-cuda-runtime-helpers').managedLinuxCudaRuntimeExists(app.getPath('userData'), fs),
 });
-gpuRuntimeService.registerIpc(ipcMain);
+appState.gpuRuntimeService.registerIpc(ipcMain);
 const {
   getCachedCudaStatus,
   resolveCudaStatusForTranscription,
@@ -969,9 +978,9 @@ const {
   getCachedSummaryCudaStatus,
   buildCudaRuntimeEnv,
   getSystemCudaDllDirs,
-} = gpuRuntimeService;
+} = appState.gpuRuntimeService;
 
-aiAddonIpc = createAiAddonIpc({
+appState.aiAddonIpc = createAiAddonIpc({
   app,
   path,
   fs,
@@ -993,7 +1002,7 @@ aiAddonIpc = createAiAddonIpc({
   resolveSummaryCudaStatus,
   getCachedSummaryCudaStatus,
   getSummaryDeviceMemory,
-  getResidentSummaryModelState: () => historyQaService?.getModelState(),
+  getResidentSummaryModelState: () => appState.historyQaService?.getModelState(),
   releaseSummaryModel,
   runExclusiveSummaryMutation: enqueueGpuResourceActionWithUnload,
   buildSummaryArgs,
@@ -1006,13 +1015,13 @@ aiAddonIpc = createAiAddonIpc({
   isQuitCommitted,
   distributionMode,
   getSystemCudaDllDirs,
-  getExtraActiveDownloadsSnapshots: () => (transcriptionService ? transcriptionService.getActiveDownloadsSnapshot() : []),
+  getExtraActiveDownloadsSnapshots: () => (appState.transcriptionService ? appState.transcriptionService.getActiveDownloadsSnapshot() : []),
 });
-aiAddonIpc.registerIpc(ipcMain);
+appState.aiAddonIpc.registerIpc(ipcMain);
 const {
   createAiAddonCancelError,
   getAiAddonRuntimeOptions,
-} = aiAddonIpc;
+} = appState.aiAddonIpc;
 
 // ============================================================================
 // Phase 3c: transcription + summary + recorder lifecycle (Pattern C)
@@ -1029,7 +1038,7 @@ const capturedTranscriptionBridge = {
   },
 };
 
-transcriptionService = createTranscriptionService({
+appState.transcriptionService = createTranscriptionService({
   app,
   path,
   fs,
@@ -1073,14 +1082,14 @@ transcriptionService = createTranscriptionService({
   isQuitCommitted,
   resolveSpeakrsCliPath: resolveAppSpeakrsCliPath,
   distributionMode,
-  getSystemCudaStatus: gpuRuntimeService.getSystemCudaStatus,
+  getSystemCudaStatus: appState.gpuRuntimeService.getSystemCudaStatus,
   getSystemCudaDllDirs,
 });
-transcriptionService.registerIpc(ipcMain);
+appState.transcriptionService.registerIpc(ipcMain);
 const audioImportService = createAudioImportService({
-  dialog, getMainWindow: () => mainWindow, getRecordingsDir, ffmpegPath: pythonConfig.ffmpegPath,
-  finalizeRecordingTranscription: transcriptionService.finalizeRecordingTranscription,
-  validateImportSelection: transcriptionService.validateImportSelection,
+  dialog, getMainWindow: () => appState.mainWindow, getRecordingsDir, ffmpegPath: pythonConfig.ffmpegPath,
+  finalizeRecordingTranscription: appState.transcriptionService.finalizeRecordingTranscription,
+  validateImportSelection: appState.transcriptionService.validateImportSelection,
   assertTrustedRendererSender, sendToRenderer, isQuitCommitted,
 });
 audioImportService.registerIpc(ipcMain);
@@ -1088,9 +1097,9 @@ const {
   cleanupGuidedTranscriptTempFiles,
   cleanupParakeetDecodeTempDirs,
   cleanupQwen3AsrTempDirs,
-} = transcriptionService;
+} = appState.transcriptionService;
 
-summaryService = createSummaryService({
+appState.summaryService = createSummaryService({
   app,
   path,
   fs,
@@ -1124,7 +1133,7 @@ summaryService = createSummaryService({
     historySearchService.triggerBackgroundSync();
   },
 });
-summaryService.registerIpc(ipcMain);
+appState.summaryService.registerIpc(ipcMain);
 
 const chatThreadStore = createChatThreadStore({
   app,
@@ -1132,7 +1141,7 @@ const chatThreadStore = createChatThreadStore({
   fs,
 });
 
-historyQaService = createHistoryQaService({
+appState.historyQaService = createHistoryQaService({
   app,
   path,
   fs,
@@ -1142,14 +1151,14 @@ historyQaService = createHistoryQaService({
   spawnServerProcess: spawnSummaryServer,
   ensureSummaryProcessExited: summaryProcessSlot.ensureExited,
   getOutstandingSummaryProcess: summaryProcessSlot.getOutstandingProcess,
-  hasActiveSummaryGeneration: (proc) => summaryService.getActiveSummaryProcess() === proc,
+  hasActiveSummaryGeneration: (proc) => appState.summaryService.getActiveSummaryProcess() === proc,
   getSummaryDeviceMemory,
   getBackendModuleArgs,
   collectPythonProcessOutput,
   enqueueAiComputeAction,
   enqueueGpuResourceActionForQa: gpuResourceActionQueue.enqueue,
   hasPendingAiComputeWork: () => aiComputeActionQueue.hasPendingWork(),
-  hasInFlightAiAddonSetup: () => Boolean(aiAddonIpc?.hasInFlightAiAddonSetup()),
+  hasInFlightAiAddonSetup: () => Boolean(appState.aiAddonIpc?.hasInFlightAiAddonSetup()),
   getAiAddonRuntimeOptions,
   buildSummaryRuntimeEnv,
   resolveCudaStatusForTranscription,
@@ -1163,9 +1172,9 @@ historyQaService = createHistoryQaService({
   distributionMode,
   getSystemCudaDllDirs,
 });
-historyQaService.registerIpc(ipcMain);
+appState.historyQaService.registerIpc(ipcMain);
 
-recorderService = createRecorderService({
+appState.recorderService = createRecorderService({
   app,
   path,
   fs,
@@ -1175,12 +1184,12 @@ recorderService = createRecorderService({
   spawnTrackedPython,
   sendToRenderer,
   assertTrustedRendererSender,
-  getMainWindow: () => mainWindow,
-  setIsQuitting: (value) => { isQuitting = value; },
-  getAllowImmediateQuit: () => allowImmediateQuit,
-  setAllowImmediateQuit: (value) => { allowImmediateQuit = value; },
-  getQuitWorkflowPromise: () => quitWorkflowPromise,
-  setQuitWorkflowPromise: (value) => { quitWorkflowPromise = value; },
+  getMainWindow: () => appState.mainWindow,
+  setIsQuitting: (value) => { appState.isQuitting = value; },
+  getAllowImmediateQuit: () => appState.allowImmediateQuit,
+  setAllowImmediateQuit: (value) => { appState.allowImmediateQuit = value; },
+  getQuitWorkflowPromise: () => appState.quitWorkflowPromise,
+  setQuitWorkflowPromise: (value) => { appState.quitWorkflowPromise = value; },
   hasInFlightAiWork,
   drainAiWorkBeforeQuit,
   isQuitCommitted,
@@ -1202,32 +1211,32 @@ recorderService = createRecorderService({
   collectPythonProcessOutput,
   scanRecordings,
   terminateProcessBestEffort,
-  getTranscriptionTargetOptions: () => transcriptionService.getNewWorkTargetOptions(),
+  getTranscriptionTargetOptions: () => appState.transcriptionService.getNewWorkTargetOptions(),
   onCaptureStateChanged: (state) => {
-    if (recordingPresenceService) {
-      recordingPresenceService.updateCaptureState(state);
+    if (appState.recordingPresenceService) {
+      appState.recordingPresenceService.updateCaptureState(state);
     }
   },
   notifyRecordingSafety: (copy) => {
-    if (recordingPresenceService && typeof recordingPresenceService.showSafetyNotification === 'function') {
-      recordingPresenceService.showSafetyNotification(copy);
+    if (appState.recordingPresenceService && typeof appState.recordingPresenceService.showSafetyNotification === 'function') {
+      appState.recordingPresenceService.showSafetyNotification(copy);
     }
   },
 });
-capturedTranscriptionBridge.consume = (audioPath) => recorderService.consumeCapturedTranscriptionRequest(audioPath);
-capturedTranscriptionBridge.consumeAudioOnly = (audioPath) => recorderService.consumeCapturedAudioOnly(audioPath);
-capturedTranscriptionBridge.isAudioOnly = (audioPath) => recorderService.isCapturedAudioOnly(audioPath);
-recorderService.registerIpc(ipcMain);
+capturedTranscriptionBridge.consume = (audioPath) => appState.recorderService.consumeCapturedTranscriptionRequest(audioPath);
+capturedTranscriptionBridge.consumeAudioOnly = (audioPath) => appState.recorderService.consumeCapturedAudioOnly(audioPath);
+capturedTranscriptionBridge.isAudioOnly = (audioPath) => appState.recorderService.isCapturedAudioOnly(audioPath);
+appState.recorderService.registerIpc(ipcMain);
 
 // Presence may be constructed before ready; tray/Dock/taskbar mutations wait for createTray().
-recordingPresenceService = createRecordingPresenceService({
+appState.recordingPresenceService = createRecordingPresenceService({
   app,
   path,
   Tray,
   Menu,
   Notification,
   nativeImage,
-  getMainWindow: () => mainWindow,
+  getMainWindow: () => appState.mainWindow,
   showMainWindow,
   toggleMainWindow,
   quitApp: () => app.quit(),
@@ -1245,9 +1254,6 @@ const UPDATER_IPC_CHANNELS = [
   'set-auto-download-updates',
   'open-update-release-page',
 ];
-let updaterServicePromise = null;
-let updaterIpcHandlers = null;
-let updaterDisposed = false;
 
 function resolveMacAppBundlePathForSigning() {
   if (typeof process.resourcesPath === 'string' && process.resourcesPath.trim()) {
@@ -1289,11 +1295,11 @@ function probeMacAppDeveloperIdSignedAsync() {
 }
 
 function ensureUpdaterService() {
-  if (updaterService) {
-    return Promise.resolve(updaterService);
+  if (appState.updaterService) {
+    return Promise.resolve(appState.updaterService);
   }
-  if (!updaterServicePromise) {
-    updaterServicePromise = (async () => {
+  if (!appState.updaterServicePromise) {
+    appState.updaterServicePromise = (async () => {
       const macAppDeveloperIdSigned = await probeMacAppDeveloperIdSignedAsync();
       const { createUpdaterService } = require('./main/updater-service');
       const service = createUpdaterService({
@@ -1307,24 +1313,24 @@ function ensureUpdaterService() {
         sendToRenderer,
         getQuitInterceptState,
         getRecorderQuitInputs: () => (
-          recorderService
-            ? recorderService.getQuitInterceptInputs()
+          appState.recorderService
+            ? appState.recorderService.getQuitInterceptInputs()
             : { hasRecordingProcess: false, recordingStartTime: null, stopInProgress: false }
         ),
         hasActiveAudioImport: () => Boolean(audioImportService && audioImportService.hasActive()),
-        hasProtectedSummaryWrite: () => Boolean(summaryService && summaryService.getActiveSummaryPhase() === 'metadata'),
+        hasProtectedSummaryWrite: () => Boolean(appState.summaryService && appState.summaryService.getActiveSummaryPhase() === 'metadata'),
         hasInFlightAiWork,
         drainAiWorkBeforeQuit,
         armUpdateQuit: () => {
-          pendingUpdateInstall = true;
-          allowImmediateQuit = true;
-          isQuitting = true;
+          appState.pendingUpdateInstall = true;
+          appState.allowImmediateQuit = true;
+          appState.isQuitting = true;
           markQuitCommitted();
         },
         disarmUpdateQuit: () => {
-          pendingUpdateInstall = false;
-          allowImmediateQuit = false;
-          isQuitting = false;
+          appState.pendingUpdateInstall = false;
+          appState.allowImmediateQuit = false;
+          appState.isQuitting = false;
           clearQuitCommitted();
           sendToRenderer('app-quit-progress', { code: 'QUIT_CANCELLED' });
         },
@@ -1335,24 +1341,24 @@ function ensureUpdaterService() {
           captured.set(channel, handler);
         },
       }, assertTrustedRendererSender);
-      updaterIpcHandlers = captured;
-      updaterService = service;
-      if (updaterDisposed) {
+      appState.updaterIpcHandlers = captured;
+      appState.updaterService = service;
+      if (appState.updaterDisposed) {
         service.dispose();
       }
       return service;
     })().catch((error) => {
-      updaterServicePromise = null;
+      appState.updaterServicePromise = null;
       throw error;
     });
   }
-  return updaterServicePromise;
+  return appState.updaterServicePromise;
 }
 
 for (const channel of UPDATER_IPC_CHANNELS) {
   ipcMain.handle(channel, async (event, ...args) => {
     await ensureUpdaterService();
-    const handler = updaterIpcHandlers && updaterIpcHandlers.get(channel);
+    const handler = appState.updaterIpcHandlers && appState.updaterIpcHandlers.get(channel);
     if (typeof handler !== 'function') {
       throw new Error(`Updater handler unavailable for channel: ${channel}`);
     }
@@ -1372,18 +1378,18 @@ const storageExportService = createStorageExportService({
   assertTrustedRendererSender,
   isQuitCommitted,
   hasActiveDownloadsOrCompute: () => {
-    const recorderState = recorderService && typeof recorderService.getQuitInterceptInputs === 'function'
-      ? recorderService.getQuitInterceptInputs()
+    const recorderState = appState.recorderService && typeof appState.recorderService.getQuitInterceptInputs === 'function'
+      ? appState.recorderService.getQuitInterceptInputs()
       : null;
     const isRecorderActive = Boolean(recorderState && (
       recorderState.hasRecordingProcess || recorderState.stopInProgress || recorderState.cancelInProgress
     ));
     const hasBusyTranscription = Boolean(
-      transcriptionService && (
-        (typeof transcriptionService.getBusyTranscriptionJobCount === 'function'
-          && transcriptionService.getBusyTranscriptionJobCount() > 0)
-        || (typeof transcriptionService.hasActiveDownloadsOrSetup === 'function'
-          && transcriptionService.hasActiveDownloadsOrSetup())
+      appState.transcriptionService && (
+        (typeof appState.transcriptionService.getBusyTranscriptionJobCount === 'function'
+          && appState.transcriptionService.getBusyTranscriptionJobCount() > 0)
+        || (typeof appState.transcriptionService.hasActiveDownloadsOrSetup === 'function'
+          && appState.transcriptionService.hasActiveDownloadsOrSetup())
       ),
     );
     return isRecorderActive || hasBusyTranscription || hasInFlightAiWork();
@@ -1479,8 +1485,6 @@ function runProcessWithTimeout(command, args, timeoutMs = 10000) {
   });
 }
 
-let cachedPythonVersionOutput = null;
-let inFlightPythonVersionCheck = null;
 
 async function verifyPythonInstallationUncached() {
   try {
@@ -1542,24 +1546,24 @@ async function verifyPythonInstallationUncached() {
  * GRACEFUL: Always returns, never throws. Failure is non-fatal in dev mode.
  */
 function verifyPythonInstallation() {
-  if (cachedPythonVersionOutput) {
-    const version = cachedPythonVersionOutput.replace('Python ', '').trim();
-    return Promise.resolve({ success: true, version, output: cachedPythonVersionOutput });
+  if (appState.cachedPythonVersionOutput) {
+    const version = appState.cachedPythonVersionOutput.replace('Python ', '').trim();
+    return Promise.resolve({ success: true, version, output: appState.cachedPythonVersionOutput });
   }
-  if (inFlightPythonVersionCheck) {
-    return inFlightPythonVersionCheck;
+  if (appState.inFlightPythonVersionCheck) {
+    return appState.inFlightPythonVersionCheck;
   }
   const probe = verifyPythonInstallationUncached().then((result) => {
     if (result.success && result.output) {
-      cachedPythonVersionOutput = result.output;
+      appState.cachedPythonVersionOutput = result.output;
     }
     return result;
   }).finally(() => {
-    if (inFlightPythonVersionCheck === probe) {
-      inFlightPythonVersionCheck = null;
+    if (appState.inFlightPythonVersionCheck === probe) {
+      appState.inFlightPythonVersionCheck = null;
     }
   });
-  inFlightPythonVersionCheck = probe;
+  appState.inFlightPythonVersionCheck = probe;
   return probe;
 }
 
@@ -1623,10 +1627,6 @@ async function verifyFFmpegInstallation() {
 
 const DEFERRED_STARTUP_IDLE_DELAY_MS = 250;
 const DEFERRED_STARTUP_FALLBACK_MS = 2500;
-let deferredStartupTasksScheduled = false;
-let deferredStartupTasksStarted = false;
-let startupRecoveryCheckStarted = false;
-let applicationMenuInitialized = false;
 
 /**
  * Fast filesystem pre-check before spawning Python capture_recovery --list.
@@ -1708,18 +1708,18 @@ async function runDeferredStartupDiagnostics() {
 }
 
 async function checkStartupInterruptedCaptures() {
-  if (startupRecoveryCheckStarted || isQuitCommitted()) {
+  if (appState.startupRecoveryCheckStarted || isQuitCommitted()) {
     return;
   }
-  startupRecoveryCheckStarted = true;
-  if (!recorderService || typeof recorderService.discoverInterruptedCaptures !== 'function') {
+  appState.startupRecoveryCheckStarted = true;
+  if (!appState.recorderService || typeof appState.recorderService.discoverInterruptedCaptures !== 'function') {
     return;
   }
   const hasCandidates = await hasStartupRecoveryCandidates(getRecordingsDir());
   if (!hasCandidates || isQuitCommitted()) {
     return;
   }
-  await recorderService.discoverInterruptedCaptures({ unrefTimeout: true }).catch((error) => {
+  await appState.recorderService.discoverInterruptedCaptures({ unrefTimeout: true }).catch((error) => {
     console.warn('Interrupted capture discovery failed:', error?.message || error);
   });
 }
@@ -1752,10 +1752,10 @@ function logStartupDiagnostics() {
 }
 
 function runDeferredStartupTasks() {
-  if (deferredStartupTasksStarted || isQuitCommitted()) {
+  if (appState.deferredStartupTasksStarted || isQuitCommitted()) {
     return;
   }
-  deferredStartupTasksStarted = true;
+  appState.deferredStartupTasksStarted = true;
 
   logStartupDiagnostics();
 
@@ -1790,10 +1790,10 @@ function runDeferredStartupTasks() {
   // Direct and Store builds (Decision C1, H-8; never blocks launch).
   if (
     process.platform === 'win32'
-    && gpuRuntimeService
-    && typeof gpuRuntimeService.getSystemCudaStatus === 'function'
+    && appState.gpuRuntimeService
+    && typeof appState.gpuRuntimeService.getSystemCudaStatus === 'function'
   ) {
-    void gpuRuntimeService.getSystemCudaStatus().then((systemCuda) => {
+    void appState.gpuRuntimeService.getSystemCudaStatus().then((systemCuda) => {
       console.log('Windows system CUDA startup check:', JSON.stringify({
         distributionMode: distributionMode.distributionMode,
         overallStatus: systemCuda.overallStatus,
@@ -1810,7 +1810,7 @@ function runDeferredStartupTasks() {
 
   // Start periodic update checks after app loads (5 second startup delay).
   void ensureUpdaterService().then((service) => {
-    if (service && !updaterDisposed && !isQuitCommitted()) {
+    if (service && !appState.updaterDisposed && !isQuitCommitted()) {
       service.startPeriodicChecks();
     }
   }).catch((error) => {
@@ -1819,10 +1819,10 @@ function runDeferredStartupTasks() {
 }
 
 function scheduleDeferredStartupTasks(win) {
-  if (deferredStartupTasksScheduled) {
+  if (appState.deferredStartupTasksScheduled) {
     return;
   }
-  deferredStartupTasksScheduled = true;
+  appState.deferredStartupTasksScheduled = true;
 
   let idleTimer = null;
   const triggerDeferred = () => {
@@ -1831,7 +1831,7 @@ function scheduleDeferredStartupTasks(win) {
       fallbackTimer = null;
     }
     void checkStartupInterruptedCaptures();
-    if (!idleTimer && !deferredStartupTasksStarted) {
+    if (!idleTimer && !appState.deferredStartupTasksStarted) {
       idleTimer = setTimeout(() => {
         idleTimer = null;
         runDeferredStartupTasks();
@@ -1854,15 +1854,15 @@ function scheduleDeferredStartupTasks(win) {
 
 // Create the system tray via the recording presence service (Gate A menu intentionally replaced).
 function createTray() {
-  if (!recordingPresenceService) {
+  if (!appState.recordingPresenceService) {
     return;
   }
-  tray = recordingPresenceService.createTray();
+  appState.tray = appState.recordingPresenceService.createTray();
 }
 
 // Create the main application window
 function createWindow() {
-  if (mainWindow && !mainWindow.isDestroyed()) {
+  if (appState.mainWindow && !appState.mainWindow.isDestroyed()) {
     showMainWindow();
     return;
   }
@@ -1871,7 +1871,7 @@ function createWindow() {
   const rendererEntryPath = path.join(__dirname, 'renderer', 'index.html');
   const rendererEntryUrl = pathToFileURL(rendererEntryPath).toString();
 
-  mainWindow = new BrowserWindow({
+  appState.mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
     webPreferences: buildMainWindowWebPreferences({
@@ -1881,7 +1881,7 @@ function createWindow() {
     icon: windowIcon || undefined
   });
 
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  appState.mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     void openTrustedExternalUrl(url).catch((error) => {
       console.warn(error.message);
     });
@@ -1889,8 +1889,8 @@ function createWindow() {
     return { action: 'deny' };
   });
 
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    const currentUrl = mainWindow.webContents.getURL();
+  appState.mainWindow.webContents.on('will-navigate', (event, url) => {
+    const currentUrl = appState.mainWindow.webContents.getURL();
     if (url === currentUrl || url === rendererEntryUrl) {
       return;
     }
@@ -1902,37 +1902,37 @@ function createWindow() {
   });
 
   // Load the HTML file
-  mainWindow.loadFile(rendererEntryPath);
+  appState.mainWindow.loadFile(rendererEntryPath);
 
   // Open DevTools in development mode
   if (process.argv.includes('--dev')) {
-    mainWindow.webContents.openDevTools();
+    appState.mainWindow.webContents.openDevTools();
   }
 
   // Prevent window from closing; recording-aware minimize/hide vs quit.
-  mainWindow.on('close', (event) => {
-    if (!isQuitting) {
+  appState.mainWindow.on('close', (event) => {
+    if (!appState.isQuitting) {
       event.preventDefault();
 
-      const captureState = recordingPresenceService
-        ? recordingPresenceService.getCaptureState()
+      const captureState = appState.recordingPresenceService
+        ? appState.recordingPresenceService.getCaptureState()
         : { state: 'idle', sessionId: null, startedAt: null };
-      const pendingTranscriptionCount = transcriptionService
-        && typeof transcriptionService.getBusyTranscriptionJobCount === 'function'
-        ? transcriptionService.getBusyTranscriptionJobCount()
+      const pendingTranscriptionCount = appState.transcriptionService
+        && typeof appState.transcriptionService.getBusyTranscriptionJobCount === 'function'
+        ? appState.transcriptionService.getBusyTranscriptionJobCount()
         : 0;
       const dialogOptions = buildWindowCloseDialogOptions(captureState, process.platform, {
         pendingTranscriptionCount,
-        trayAvailable: recordingPresenceService ? recordingPresenceService.hasTray() : false,
+        trayAvailable: appState.recordingPresenceService ? appState.recordingPresenceService.hasTray() : false,
       });
       const { keepRecordingAction, ...messageBoxOptions } = dialogOptions;
 
-      dialog.showMessageBox(mainWindow, messageBoxOptions).then(result => {
+      dialog.showMessageBox(appState.mainWindow, messageBoxOptions).then(result => {
         if (result.response === 0) {
           if (keepRecordingAction === 'minimize') {
-            mainWindow.minimize();
+            appState.mainWindow.minimize();
           } else {
-            mainWindow.hide();
+            appState.mainWindow.hide();
           }
         } else if (result.response === 1) {
           app.quit();
@@ -1942,20 +1942,20 @@ function createWindow() {
     }
   });
 
-  mainWindow.on('closed', () => {
-    mainWindow = null;
+  appState.mainWindow.on('closed', () => {
+    appState.mainWindow = null;
   });
 
   // Set up application menu once on first window creation
-  if (!applicationMenuInitialized) {
-    applicationMenuInitialized = true;
+  if (!appState.applicationMenuInitialized) {
+    appState.applicationMenuInitialized = true;
     createApplicationMenu();
   }
 
   // Replacement windows must regain the taskbar overlay / Dock badge for an
   // in-progress capture (presence only reapplies on state transitions otherwise).
-  if (recordingPresenceService) {
-    recordingPresenceService.refreshPresentation();
+  if (appState.recordingPresenceService) {
+    appState.recordingPresenceService.refreshPresentation();
   }
 }
 
@@ -2006,7 +2006,7 @@ function createApplicationMenu() {
             click: () => {
               showMainWindow();
               void ensureUpdaterService().then((service) => {
-                if (service && !updaterDisposed) {
+                if (service && !appState.updaterDisposed) {
                   return service.checkForUpdates({ manual: true });
                 }
                 return null;
@@ -2120,9 +2120,9 @@ app.whenReady().then(async () => {
 
   // Critical path: open the window and begin loading index.html immediately.
   createWindow();
-  appStartupComplete = true;
-  if (revealWindowWhenReady) {
-    revealWindowWhenReady = false;
+  appState.appStartupComplete = true;
+  if (appState.revealWindowWhenReady) {
+    appState.revealWindowWhenReady = false;
     showMainWindow();
   }
 
@@ -2133,8 +2133,8 @@ app.whenReady().then(async () => {
       return;
     }
     createTray();
-    if (recordingPresenceService) {
-      recordingPresenceService.refreshPresentation();
+    if (appState.recordingPresenceService) {
+      appState.recordingPresenceService.refreshPresentation();
     }
     void ensureUpdaterService().catch((error) => {
       console.warn('Updater initialization failed:', error?.message || error);
@@ -2144,7 +2144,7 @@ app.whenReady().then(async () => {
 
   // Defer non-critical checks, disk cleanups, and periodic update checks off
   // the first-paint / interactive critical path.
-  scheduleDeferredStartupTasks(mainWindow);
+  scheduleDeferredStartupTasks(appState.mainWindow);
 
   // macOS Screen Recording checks can trigger OS prompts, so they run only as
   // part of recording preflight when the user explicitly starts recording.
@@ -2169,8 +2169,8 @@ app.on('before-quit', (event) => {
   const immediateQuitArmed = consumeAllowImmediateQuit();
 
   const quitState = getQuitInterceptState(
-    recorderService
-      ? recorderService.getQuitInterceptInputs()
+    appState.recorderService
+      ? appState.recorderService.getQuitInterceptInputs()
       : { hasRecordingProcess: false, recordingStartTime: null, stopInProgress: false },
   );
 
@@ -2178,7 +2178,7 @@ app.on('before-quit', (event) => {
     immediateQuitArmed,
     interceptQuit: Boolean(quitState.interceptQuit),
     hasInFlightAiWork: hasInFlightAiWork(),
-    pendingUpdateInstall,
+    pendingUpdateInstall: appState.pendingUpdateInstall,
   });
 
   // Armed pass: re-check recording only (new recording during drain needs graceful
@@ -2188,35 +2188,35 @@ app.on('before-quit', (event) => {
     onInterceptRecording: () => {
       event.preventDefault();
       markQuitCommitted();
-      void recorderService.handleQuitDuringRecording(quitState);
+      void appState.recorderService.handleQuitDuringRecording(quitState);
     },
     onDrainAi: () => {
       event.preventDefault();
       markQuitCommitted();
-      if (!aiQuitDrainPromise) {
-        aiQuitDrainPromise = (async () => {
+      if (!appState.aiQuitDrainPromise) {
+        appState.aiQuitDrainPromise = (async () => {
           try {
             await drainAiWorkBeforeQuit();
           } finally {
-            aiQuitDrainPromise = null;
-            allowImmediateQuit = true;
+            appState.aiQuitDrainPromise = null;
+            appState.allowImmediateQuit = true;
             app.quit();
           }
         })();
       }
     },
     onForceQuit: () => {
-      isQuitting = true;
+      appState.isQuitting = true;
       markQuitCommitted();
       abortInFlightAiWork();
       // Best-effort, synchronous: never delays quit, removes a partial export ZIP.
       storageExportService.abortActiveExportForQuit();
 
-      if (recorderService) {
-        recorderService.forceKillRecordingOnShutdown();
+      if (appState.recorderService) {
+        appState.recorderService.forceKillRecordingOnShutdown();
       }
-      if (historyQaService) {
-        historyQaService.forceKillOnShutdown();
+      if (appState.historyQaService) {
+        appState.historyQaService.forceKillOnShutdown();
       }
       const summaryProcess = summaryProcessSlot.getOutstandingProcess();
       if (summaryProcess) {
@@ -2242,35 +2242,35 @@ app.on('before-quit', (event) => {
         }
       }
 
-      if (gpuRuntimeService && gpuRuntimeService.hasInFlightGpuRuntimeAction()) {
-        gpuRuntimeService.markGpuRepairRecommendedAfterQuitKill(
+      if (appState.gpuRuntimeService && appState.gpuRuntimeService.hasInFlightGpuRuntimeAction()) {
+        appState.gpuRuntimeService.markGpuRepairRecommendedAfterQuitKill(
           'GPU runtime setup was interrupted because the app quit.',
         );
       }
 
       pythonRuntime.drainActiveProcesses();
 
-      updaterDisposed = true;
-      if (updaterService) {
-        updaterService.dispose();
+      appState.updaterDisposed = true;
+      if (appState.updaterService) {
+        appState.updaterService.dispose();
       }
 
       // Clean up tray / presence
-      if (recordingPresenceService) {
-        recordingPresenceService.destroy();
-        tray = null;
-      } else if (tray) {
-        tray.destroy();
-        tray = null;
+      if (appState.recordingPresenceService) {
+        appState.recordingPresenceService.destroy();
+        appState.tray = null;
+      } else if (appState.tray) {
+        appState.tray.destroy();
+        appState.tray = null;
       }
     },
   });
 });
 
 app.on('will-quit', () => {
-  updaterDisposed = true;
-  if (updaterService) {
-    updaterService.dispose();
+  appState.updaterDisposed = true;
+  if (appState.updaterService) {
+    appState.updaterService.dispose();
   }
 });
 
@@ -2341,16 +2341,16 @@ ipcMain.handle('open-system-settings', async (event, type) => {
  * Get system info (versions)
  */
 ipcMain.handle('get-system-info', async () => {
-  if (cachedPythonVersionOutput) {
-    const version = cachedPythonVersionOutput.replace('Python ', '').trim() || 'unavailable';
+  if (appState.cachedPythonVersionOutput) {
+    const version = appState.cachedPythonVersionOutput.replace('Python ', '').trim() || 'unavailable';
     return {
       app: app.getVersion(),
       electron: process.versions.electron,
       python: version,
     };
   }
-  if (inFlightPythonVersionCheck) {
-    const check = await inFlightPythonVersionCheck;
+  if (appState.inFlightPythonVersionCheck) {
+    const check = await appState.inFlightPythonVersionCheck;
     if (check && check.success && check.version) {
       return {
         app: app.getVersion(),
@@ -2388,7 +2388,7 @@ ipcMain.handle('get-system-info', async () => {
     python.on('close', (code) => {
       const trimmed = pythonVersion.trim();
       if (code === 0 && trimmed) {
-        cachedPythonVersionOutput = trimmed;
+        appState.cachedPythonVersionOutput = trimmed;
       }
       finish(trimmed.replace('Python ', '').trim() || 'unavailable');
     });

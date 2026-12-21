@@ -392,7 +392,7 @@ test('src/main.js keeps app.whenReady() critical path non-blocking and defers he
       `${blockedWork} must not run before createWindow() in app.whenReady()`,
     );
   }
-  assert.match(whenReadyBody, /scheduleDeferredStartupTasks\(mainWindow\)/);
+  assert.match(whenReadyBody.replaceAll('appState.', ''), /scheduleDeferredStartupTasks\(mainWindow\)/);
 
   // The disk cleanups run from the deferred tasks, on the shared queue and behind the activity guards.
   const deferredTasks = extractTopLevelFunctionSource(mainSource, 'runDeferredStartupTasks');
@@ -466,7 +466,7 @@ test('hasStartupRecoveryCandidates skips Python spawn on empty/normal recordings
 });
 
 function extractPythonVersionProbeSource(mainSource) {
-  const start = mainSource.indexOf('let cachedPythonVersionOutput = null;');
+  const start = mainSource.indexOf('async function verifyPythonInstallationUncached() {');
   const end = mainSource.indexOf('/**\n * Verify FFmpeg', start);
   assert.ok(start >= 0 && end > start, 'expected Python version probe block in src/main.js');
   return mainSource.slice(start, end);
@@ -494,6 +494,7 @@ test('main.js caches and coalesces python --version across verifyPythonInstallat
   let resolveRun = null;
   const handlers = {};
   const ctx = vm.createContext({
+    appState: { cachedPythonVersionOutput: null, inFlightPythonVersionCheck: null },
     app: { isPackaged: false, getVersion: () => '0.5.1' },
     process: { versions: { electron: '40.0.0' } },
     fs: { existsSync: () => true },
@@ -545,6 +546,7 @@ test('main.js does not cache a failed python --version probe so retries run live
   const probeSource = extractPythonVersionProbeSource(mainSource);
   let attempts = 0;
   const ctx = vm.createContext({
+    appState: { cachedPythonVersionOutput: null, inFlightPythonVersionCheck: null },
     app: { isPackaged: false },
     fs: { existsSync: () => true },
     pythonConfig: { pythonExe: 'python3' },

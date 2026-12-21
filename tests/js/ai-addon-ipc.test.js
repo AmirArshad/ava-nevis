@@ -367,6 +367,7 @@ test('a fresh VRAM read replaces an in-flight pre-unload probe', async () => {
   const mainSource = fs.readFileSync(path.join(__dirname, '../../src/main.js'), 'utf8');
   const probes = [];
   const ctx = vm.createContext({
+    appState: { summaryDeviceMemoryProbe: null, summaryDeviceMemorySnapshot: null, summaryDeviceMemoryReadAt: 0, summaryWindowsGpuCompatibility: null },
     os: { totalmem: () => 0, freemem: () => 0 },
     process: { platform: 'linux', env: {} },
     fs: { existsSync: () => true },
@@ -374,7 +375,7 @@ test('a fresh VRAM read replaces an in-flight pre-unload probe', async () => {
     parseNvidiaMemory: (availableBytes) => ({ availableBytes }),
     execFile: (_file, _args, _options, done) => { probes.push(done); },
   });
-  vm.runInContext(mainSource.slice(mainSource.indexOf('let summaryDeviceMemoryProbe'), mainSource.indexOf('function spawnSummaryPython')), ctx);
+  vm.runInContext(mainSource.slice(mainSource.indexOf('async function getSummaryDeviceMemory'), mainSource.indexOf('function spawnSummaryPython')), ctx);
   const stale = ctx.getSummaryDeviceMemory({ live: true });
   const fresh = ctx.getSummaryDeviceMemory({ live: true, fresh: true });
   assert.equal(probes.length, 1);

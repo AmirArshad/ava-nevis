@@ -81,7 +81,8 @@ test('installer artifactName stays aligned with updater INSTALLER_NAME_TOKEN', (
 });
 
 test('createWindow refreshes presence after window recreation', () => {
-  const mainSource = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
+  // The window and the services are properties of appState.
+  const mainSource = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8').replaceAll('appState.', '');
 
   // showMainWindow must recreate a destroyed BrowserWindow before show/focus.
   assert.match(
