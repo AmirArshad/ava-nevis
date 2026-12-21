@@ -1,0 +1,18 @@
+{
+  "description": "Move history-speakers.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/history-speakers.js",
+      "header": [
+        "// The speaker panel of the open recording: names, samples and audio seek.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "2030-2553"
+        }
+      ]
+    }
+  ]
+}
