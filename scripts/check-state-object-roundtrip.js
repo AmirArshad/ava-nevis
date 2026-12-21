@@ -17,6 +17,7 @@
  * the file. Exit code 0 ok, 1 failed, 2 wrong usage.
  */
 
+const fs = require('node:fs');
 const path = require('node:path');
 const { checkMainFile } = require('./check-free-identifiers');
 const { createGit } = require('./check-move-only');
@@ -37,7 +38,9 @@ function main(argv) {
     return 2;
   }
   const repo = createGit(process.cwd());
-  const file = path.relative(repo.root, path.resolve(options.file)).split(path.sep).join('/');
+  // Git gives the long form of the root, and on Windows the current folder can be a short name (RUNNER~1).
+  const cwd = fs.realpathSync.native(process.cwd());
+  const file = path.relative(repo.root, path.resolve(cwd, options.file)).split(path.sep).join('/');
   const before = repo.show(options.commit ? `${options.commit}^` : 'HEAD', file);
   const after = options.commit ? repo.show(options.commit, file) : repo.readDisk(file);
   if (before === null || after === null) {
