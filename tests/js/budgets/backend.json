@@ -4,8 +4,7 @@
     "backend/audio/linux_recorder.py": 1567,
     "backend/audio/macos_recorder.py": 1765,
     "backend/audio/streaming_post_processor.py": 1563,
-    "backend/audio/windows_recorder.py": 1524,
-    "backend/meeting_manager.py": 1773
+    "backend/audio/windows_recorder.py": 1524
   },
   "pythonFunctions": {
     "finalize_capture": [384],

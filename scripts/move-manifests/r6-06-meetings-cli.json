@@ -1,0 +1,38 @@
+{
+  "description": "Move the command line of the meeting manager out of meeting_manager.py",
+  "targets": [
+    {
+      "path": "backend/meetings/cli.py",
+      "header": [
+        "\"\"\"Command line of the meeting manager.",
+        "",
+        "``meeting_manager`` passes its class and its \"not given\" marker in. Importing it here would",
+        "load a second copy when it runs as the main module, with a marker of its own.",
+        "\"\"\"",
+        "",
+        "import errno",
+        "import json",
+        "import sys",
+        "",
+        "from . import normalization as meeting_norm",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "backend/meeting_manager.py",
+          "lines": "46-47",
+          "before": []
+        },
+        {
+          "source": "backend/meeting_manager.py",
+          "lines": "1496-1769",
+          "before": [
+            "",
+            "",
+            "def main(MeetingManager, _UNSET):"
+          ]
+        }
+      ]
+    }
+  ]
+}
