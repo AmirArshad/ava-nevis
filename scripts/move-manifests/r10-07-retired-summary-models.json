@@ -1,0 +1,36 @@
+{
+  "description": "Move the retired summary models out of ai-addon-state.js",
+  "targets": [
+    {
+      "path": "src/ai-addon/catalog/retired-summary-models.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// Summary models that are no longer offered but still run where they are installed.",
+        "",
+        "const {",
+        "  MiB,",
+        "  deepFreeze,",
+        "  SUMMARY_PROFILES,",
+        "  buildSummaryArtifact,",
+        "  QWEN_INFERENCE_SAMPLING,",
+        "  MINISTRAL3_INFERENCE_SAMPLING,",
+        "  gemmaSummaryModel,",
+        "} = require('./catalog-helpers');",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/ai-addon-state.js",
+          "lines": "61-191"
+        }
+      ],
+      "footer": [
+        "",
+        "module.exports = {",
+        "  RETIRED_SUMMARY_MODELS,",
+        "};"
+      ]
+    }
+  ]
+}
