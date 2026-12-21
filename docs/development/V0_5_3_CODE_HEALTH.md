@@ -553,6 +553,27 @@ Files still over 1,500 lines under `src/` and `backend/`: `summary-setup.js` (pa
 
 - **Audit finding 15 of the recording area** (unused in-memory helpers and duplicate thresholds in `streaming_post_processor.py`) is not done by `R.7`. It needs code deleted, which a move commit may not do. It goes to `R.8`.
 - **A forced shutdown does not signal the process group of `llama-server`.** `src/main/history-qa/llama-server-lifecycle.js` imports `signalProcessTree` from a module that does not export it. The bug is older than this phase. The server itself is still killed. It is listed under `KNOWN_LOST` in `scripts/check-free-identifiers.js`, and the entry goes with the fix.
+- **Crash recovery loses desktop audio.** Two faults meet. When only the app dies, the macOS recorder should stop and save by itself, but it fails on a closed output pipe before it does, so the capture is left for recovery. The recorders also write `includeDesktop` to the capture manifest only when a recording stops. After a crash the key is missing, and `finalize_capture` in `backend/audio/streaming_post_processor.py` reads a missing key as "no desktop track". A recording of microphone and desktop audio is recovered with the microphone only, and the capture is then deleted. Two copies of one interrupted capture that differed only in that key showed it: with the key, the desktop speech was in the recovered file. The offset between the two tracks is also written only at stop, so a fix has to cover both. The old tree and `v0.5.2` have the same code, and so do the Windows and Linux recorders, where it was read and not run.
+
+### Part A on macOS
+
+Run on Apple Silicon (macOS 26.7.4) at `1213e436`, with a separate user data folder and synthetic speech and tones as the desktop audio. The old tree is `8814691c`.
+
+| Check | Result |
+|---|---|
+| `npm run test:all` | At `1213e436` it stopped at three failed JS tests (2,211 passed, 11 skipped), so the Python suite was run on its own: 1,199 passed, 11 skipped. The three fail on the old tree too, because they pinned Windows but not the arch. With those tests fixed the whole command passes |
+| Move check over the whole range | 92 move commits, 0 failed. Every name resolves except the recorded exceptions, one of them `signalProcessTree` |
+| State-object check on the four state-object commits | Pass: 39, 31, 7 and 2 variables |
+| Lines in `src/` outside the renderer that name macOS, Metal or MLX | The same in both trees, except for wiring: `app-window.js` now receives `__dirname`, and one function name is passed on to `recorder/` |
+| Record, mute, unmute, stop, transcribe from source | Pass, and the old tree gives the same result, there with a different FFmpeg build (8.0.1, where the new tree used the bundled 8.1.2). The CoreAudio tap delivered the desktop audio, both muted sources left silence, and all 20 checked words of the desktop speech reached the transcript |
+| Record, History, search, Chat and Settings | No renderer error. A Chat question on Metal got an answer with a citation. Cancel and unload worked |
+| Cancel a recording | Nothing left behind |
+| Quit while recording | Saved, and transcribed on the next start. The old tree does the same |
+| Kill while recording, alone and with its recorder | Recovery was offered and saved a recording of the right length, but without the desktop audio. See [Still open](#still-open) |
+| `npm run build:mac:dir` and the packaging verifier, ad-hoc signed | Pass with `plist` 5.0.1. The app and helper plists match the released `v0.5.2` app except for the `asar` hash, which matches the file. The entitlements match, and every JS, CSS and HTML file in `src/` and every Python file in `backend/` is in the package |
+| Record, mute, stop, transcribe in the packaged app | Pass, with the bundled helper, Python and FFmpeg |
+
+Not run: a signed and notarized build, macOS permission prompts for the packaged app under its own identity, and the ScreenCaptureKit fallback. Speaker Identification runs by itself after a transcription. It completed in the packaged app, where its result was not assessed. From source it failed on both trees because the Speakrs command-line tool was not available there.
 
 ### Review of part A
 
